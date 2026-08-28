@@ -733,6 +733,7 @@ TEST_F(RpcTest, sessionGet)
         TR_KEY_alt_speed_up,
         TR_KEY_anti_brute_force_enabled,
         TR_KEY_anti_brute_force_threshold,
+        TR_KEY_bind_interface,
         TR_KEY_blocklist_date,
         TR_KEY_blocklist_enabled,
         TR_KEY_blocklist_size,
@@ -816,6 +817,27 @@ TEST_F(RpcTest, sessionGet)
 
     // cleanup
     tr_torrentRemove(tor, false);
+}
+
+TEST_F(RpcTest, sessionBindInterface)
+{
+    auto params = tr_variant::Map{ 1U };
+    params.try_emplace(TR_KEY_bind_interface, "lo0"sv);
+    auto response = rpcCall(session_, TR_KEY_session_set, std::move(params));
+    EXPECT_TRUE(waitFor([this] { return tr_sessionGetBindInterface(session_) == "lo0"sv; }, 5s));
+    EXPECT_NE(nullptr, response.find_if<tr_variant::Map>(TR_KEY_result));
+
+    params = tr_variant::Map{ 1U };
+    auto fields = tr_variant::Vector{};
+    fields.emplace_back(tr_quark_get_string_view(TR_KEY_bind_interface));
+    params.try_emplace(TR_KEY_fields, std::move(fields));
+    response = rpcCall(session_, TR_KEY_session_get, std::move(params));
+
+    auto* const result = response.find_if<tr_variant::Map>(TR_KEY_result);
+    ASSERT_NE(result, nullptr);
+    auto const bind_interface = result->value_if<std::string_view>(TR_KEY_bind_interface);
+    ASSERT_TRUE(bind_interface);
+    EXPECT_EQ("lo0"sv, *bind_interface);
 }
 
 TEST_F(RpcTest, torrentGet)
