@@ -1085,3 +1085,44 @@ TEST_F(NetTest, isValidForPeers)
         }
     }
 }
+
+TEST_F(NetTest, interfaceHasIpv4)
+{
+    for (auto const name : { ""sv, "blocked"sv, "tr-no-such-interface"sv }) {
+        EXPECT_FALSE(tr_net_interface_has_ipv4(tr_interface_binding::resolve(name))) << '"' << name << '"';
+    }
+
+#if defined(__APPLE__)
+    EXPECT_TRUE(tr_net_interface_has_ipv4(tr_interface_binding::resolve("lo0"sv)));
+#endif
+}
+
+TEST_F(NetTest, interfaceBindingResolves)
+{
+    using Kind = tr_interface_binding::Kind;
+
+    EXPECT_EQ(tr_interface_binding{}, tr_interface_binding::resolve(""sv));
+
+    auto binding = tr_interface_binding::resolve("blocked"sv);
+    EXPECT_EQ(Kind::Blocked, binding.kind);
+    EXPECT_EQ(0U, binding.index);
+    EXPECT_TRUE(binding.refuses_sockets());
+
+    binding = tr_interface_binding::resolve("tr-no-such-interface"sv);
+    EXPECT_EQ(Kind::Unavailable, binding.kind);
+    EXPECT_EQ("tr-no-such-interface"sv, binding.name);
+    EXPECT_EQ(0U, binding.index);
+    EXPECT_TRUE(binding.refuses_sockets());
+
+#if defined(__APPLE__)
+    binding = tr_interface_binding::resolve("lo0"sv);
+    EXPECT_EQ(Kind::Interface, binding.kind);
+    EXPECT_NE(0U, binding.index);
+    EXPECT_FALSE(binding.refuses_sockets());
+#elif defined(__linux__)
+    // only macOS binds sockets to an interface by name
+    binding = tr_interface_binding::resolve("lo"sv);
+    EXPECT_EQ(Kind::Unavailable, binding.kind);
+    EXPECT_EQ(0U, binding.index);
+#endif
+}

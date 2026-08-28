@@ -534,6 +534,19 @@ public:
 
     // peer networking
 
+    // session thread, or under unique_lock()
+    [[nodiscard]] constexpr auto const& bind_interface() const noexcept
+    {
+        return settings().bind_interface;
+    }
+
+    // What the sockets are bound to.
+    // session thread, or under unique_lock()
+    [[nodiscard]] constexpr auto const& interface_binding() const noexcept
+    {
+        return interface_binding_;
+    }
+
     [[nodiscard]] constexpr auto const& peerCongestionAlgorithm() const noexcept
     {
         return settings().peer_congestion_algorithm;
@@ -1271,6 +1284,9 @@ private:
     /// but are self-contained / don't hold references to others
 
     mutable std::recursive_mutex session_mutex_;
+
+    // settings_.bind_interface as it resolved just before the sockets were bound.
+    tr_interface_binding interface_binding_;
 
     tr_stats session_stats_{ config_dir_, time(nullptr), mayWriteConfigDir() };
 

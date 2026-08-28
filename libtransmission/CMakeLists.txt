@@ -106,6 +106,8 @@ target_sources(${TR_NAME}
         makemeta.cc
         makemeta.h
         mime-types.h
+        net-interface.cc
+        net-interface.h
         net.cc
         net.h
         open-files.cc
