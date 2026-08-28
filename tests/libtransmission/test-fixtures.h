@@ -31,6 +31,7 @@
 #include <libtransmission/error.h>
 #include <libtransmission/file-utils.h> // tr_file_read()
 #include <libtransmission/file.h> // tr_sys_file_*()
+#include <libtransmission/log.h>
 #include <libtransmission/macros.h> // TR_PROJ_APPNAME
 #include <libtransmission/quark.h>
 #include <libtransmission/shared-string.h>
@@ -122,6 +123,33 @@ inline bool waitFor(
 #endif
     return false;
 }
+
+// Queues the log messages of `level` and above, for tr_logGetQueue(), while it lives.
+class LogCapture
+{
+public:
+    explicit LogCapture(tr_log_level const level)
+    {
+        tr_logSetLevel(level);
+        tr_logSetQueueEnabled(true);
+        tr_logClearQueue();
+    }
+
+    ~LogCapture()
+    {
+        tr_logSetQueueEnabled(false);
+        tr_logClearQueue();
+        tr_logSetLevel(old_level_);
+    }
+
+    LogCapture(LogCapture const&) = delete;
+    LogCapture(LogCapture&&) = delete;
+    LogCapture& operator=(LogCapture const&) = delete;
+    LogCapture& operator=(LogCapture&&) = delete;
+
+private:
+    tr_log_level old_level_ = tr_logGetLevel();
+};
 
 class TransmissionTest : public ::testing::Test
 {
