@@ -2,12 +2,16 @@
 // It may be used under the MIT (SPDX: MIT) license.
 // License text can be found in the licenses/ folder.
 
+#include <libtransmission/transmission.h>
 #include <libtransmission/web-utils.h> //tr_addressIsIP()
+
+#import "Controller.h"
 #import "TrackerIconLoader.h"
 
 @interface TrackerIconLoader ()
 @property(nonatomic, readonly) NSCache<NSString*, NSImage*>* iconCache;
 @property(nonatomic, readonly) NSMutableSet<NSString*>* loadingAddresses;
+@property(nonatomic, readonly) NSURLSession* urlSession;
 @end
 
 @implementation TrackerIconLoader
@@ -28,6 +32,7 @@
         _iconCache = [[NSCache alloc] init];
         _iconCache.countLimit = 100;
         _loadingAddresses = [[NSMutableSet alloc] init];
+        _urlSession = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.defaultSessionConfiguration];
     }
     return self;
 }
@@ -71,6 +76,13 @@
 
     completion([NSImage imageWithSystemSymbolName:@"globe" accessibilityDescription:nil]);
 
+    // the fetch goes through NSURLSession, which can't be bound to the session's
+    // interface, so with a binding set it isn't made at all
+    if (tr_session* const session = ((Controller*)NSApp.delegate).sessionHandle;
+        session != nullptr && !tr_sessionGetBindInterface(session).empty()) {
+        return;
+    }
+
     if ([_loadingAddresses containsObject:baseAddress]) {
         return;
     }
@@ -82,7 +94,15 @@
                                          timeoutInterval:15.0];
 
     __weak TrackerIconLoader* weakSelf = self;
-    [[NSURLSession.sharedSession dataTaskWithRequest:request completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
+    [[_urlSession dataTaskWithRequest:request completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
+        if (error.code == NSURLErrorCancelled) {
+            // the tracker may have an icon, so don't cache that it has none
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [weakSelf.loadingAddresses removeObject:baseAddress];
+            });
+            return;
+        }
+
         NSImage* icon = nil;
         if (!error && ((NSHTTPURLResponse*)response).statusCode == 200) {
             icon = [[NSImage alloc] initWithData:data];
@@ -90,5 +110,12 @@
 
         [weakSelf onDidLoadIcon:icon baseAddress:baseAddress completion:completion];
     }] resume];
+}
+
+- (void)cancelRequests
+{
+    [_urlSession getAllTasksWithCompletionHandler:^(NSArray<__kindof NSURLSessionTask*>* _Nonnull tasks) {
+        [tasks makeObjectsPerformSelector:@selector(cancel)];
+    }];
 }
 @end

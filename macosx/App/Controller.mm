@@ -23,6 +23,8 @@
 #include <libtransmission/torrent-metainfo.h>
 #include <libtransmission/values.h>
 #include <libtransmission/variant.h>
+#include <libtransmission/web-utils.h>
+#include <libtransmission/web.h>
 
 #import "CocoaCompatibility.h"
 
@@ -66,6 +68,7 @@
 #import "MenuProvider.h"
 #import "NSMenuAdditions.h"
 #import "TorrentMainWindow.h"
+#import "TrackerIconLoader.h"
 #import "TorrentMainView.h"
 
 typedef NS_ENUM(NSUInteger, AddType) { //
@@ -162,6 +165,9 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
     }
     if ([defaults objectForKey:@"BindAddressIPv6"]) {
         settings.insert_or_assign(TR_KEY_bind_address_ipv6, [defaults stringForKey:@"BindAddressIPv6"].UTF8String);
+    }
+    if ([defaults objectForKey:@"BindInterface"]) {
+        settings.insert_or_assign(TR_KEY_bind_interface, [defaults stringForKey:@"BindInterface"].UTF8String);
     }
 
     settings.insert_or_assign(TR_KEY_blocklist_enabled, static_cast<bool>([defaults boolForKey:@"BlocklistNew"]));
@@ -1243,10 +1249,15 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         return;
     }
 
+    [self showDownloadFailureFromURL:task.originalRequest.URL reason:error.localizedDescription];
+}
+
+- (void)showDownloadFailureFromURL:(NSURL*)url reason:(NSString*)reason
+{
     NSString* message = [NSString
         stringWithFormat:NSLocalizedString(@"The torrent could not be downloaded from %@: %@.", "Torrent download failed -> message"),
-                         task.originalRequest.URL.absoluteString.stringByRemovingPercentEncoding,
-                         error.localizedDescription];
+                         url.absoluteString.stringByRemovingPercentEncoding,
+                         reason];
     dispatch_async(dispatch_get_main_queue(), ^{
         NSAlert* alert = [[NSAlert alloc] init];
         [alert addButtonWithTitle:NSLocalizedString(@"OK", "Torrent download failed -> button")];
@@ -1596,6 +1607,51 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 }
 
+// For use with an interface binding, which NSURLSession can't keep to.
+// NSURLSession is the default because it follows the system's proxy settings.
+- (void)downloadThroughSession:(NSURL*)url
+{
+    __weak __auto_type weakSelf = self;
+    auto on_done = [weakSelf, url](tr_web::FetchResponse const& response) {
+        if (auto const redirect = response.magnet_redirect()) {
+            NSString* magnet = tr_strv_to_utf8_nsstring(*redirect);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [weakSelf openMagnet:magnet];
+            });
+            return;
+        }
+
+        if (response.errmsg || response.status != 200) {
+            auto const reason = response.errmsg.value_or(tr_webGetResponseStr(response.status));
+            [weakSelf showDownloadFailureFromURL:url reason:tr_strv_to_utf8_nsstring(reason)];
+            return;
+        }
+
+        NSData* contents = [NSData dataWithBytes:response.body.data() length:response.body.size()];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSFileManager* const fileManager = NSFileManager.defaultManager;
+            // the URL picks the file's name, so the folder must hold no other file
+            NSString* const folder = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+            // the alerts of -openFiles: show this name
+            // a %2F in the URL is a slash here, so take the last component again
+            NSString* name = url.lastPathComponent.lastPathComponent;
+            if (name.length == 0 || [@[ @"/", @".", @".." ] containsObject:name]) {
+                name = url.host;
+            }
+            NSString* path = [folder stringByAppendingPathComponent:name];
+            NSError* error;
+            if ([fileManager createDirectoryAtPath:folder withIntermediateDirectories:NO attributes:nil error:&error] &&
+                [contents writeToFile:path options:NSDataWritingAtomic error:&error]) {
+                [weakSelf openFiles:@[ path ] addType:AddTypeURL forcePath:nil];
+            } else {
+                [weakSelf showDownloadFailureFromURL:url reason:error.localizedDescription];
+            }
+            [fileManager removeItemAtPath:folder error:NULL];
+        });
+    };
+    tr_sessionFetch(self.fLib, { url.absoluteString.UTF8String, std::move(on_done), nullptr });
+}
+
 - (void)openURL:(NSString*)urlString
 {
     if ([urlString rangeOfString:@"magnet:" options:(NSAnchoredSearch | NSCaseInsensitiveSearch)].location != NSNotFound) {
@@ -1622,6 +1678,11 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
             return;
         }
 
+        if (!tr_sessionGetBindInterface(self.fLib).empty()) {
+            [self downloadThroughSession:url];
+            return;
+        }
+
         [self.fSession getAllTasksWithCompletionHandler:^(NSArray<__kindof NSURLSessionTask*>* _Nonnull tasks) {
             for (NSURLSessionTask* task in tasks) {
                 if ([task.originalRequest.URL isEqual:url]) {
@@ -1629,8 +1690,19 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
                     return;
                 }
             }
-            NSURLSessionDataTask* download = [self.fSession dataTaskWithURL:url];
-            [download resume];
+            // on the main queue, as is the cancel in -rpcControllerDidChangeSession:,
+            // so a new binding either shows here or cancels the task
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (self.fQuitting) {
+                    return; // tr_sessionClose() may have freed the session
+                }
+                if (!tr_sessionGetBindInterface(self.fLib).empty()) {
+                    [self downloadThroughSession:url];
+                    return;
+                }
+                NSURLSessionDataTask* download = [self.fSession dataTaskWithURL:url];
+                [download resume];
+            });
         }];
     }
 }
@@ -4226,6 +4298,23 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 - (void)rpcControllerDidChangeSession:(RpcController*)controller
 {
     [self.prefsController rpcUpdatePrefs];
+
+    // NSURLSession can't keep to an interface binding, so what it still runs must end
+    if (!tr_sessionGetBindInterface(self.fLib).empty()) {
+        [self.fSession getAllTasksWithCompletionHandler:^(NSArray<__kindof NSURLSessionTask*>* _Nonnull tasks) {
+            [tasks makeObjectsPerformSelector:@selector(cancel)];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (self.fQuitting) {
+                    return;
+                }
+                for (NSURLSessionTask* task in tasks) {
+                    [self showDownloadFailureFromURL:task.originalRequest.URL
+                                              reason:NSLocalizedString(@"the network interface setting changed", "Torrent download failed -> reason")];
+                }
+            });
+        }];
+        [[TrackerIconLoader sharedInstance] cancelRequests];
+    }
 }
 
 - (void)rpcControllerDidRequestSessionClose:(RpcController*)controller

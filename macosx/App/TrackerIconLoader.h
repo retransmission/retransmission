@@ -8,5 +8,6 @@
 
 + (instancetype)sharedInstance;
 - (void)fetchIconForAddress:(NSString*)addressString completion:(void (^)(NSImage* image))completion;
+- (void)cancelRequests;
 
 @end
