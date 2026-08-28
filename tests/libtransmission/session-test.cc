@@ -977,6 +977,10 @@ public:
         return true;
     }
 
+    void reset_connections() noexcept override
+    {
+    }
+
 private:
     Messages& messages_;
 };

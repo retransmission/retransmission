@@ -100,6 +100,7 @@ struct http_announce_data {
 
     response.did_connect = did_connect;
     response.did_timeout = did_timeout;
+    response.cancelled = cancelled;
     tr_logAddTrace("Got announce response", log_name);
 
     if (errmsg) {
@@ -448,6 +449,7 @@ void onScrapeDone(tr_web::FetchResponse const& web_response)
     auto& response = data->response();
     response.did_connect = did_connect;
     response.did_timeout = did_timeout;
+    response.cancelled = cancelled;
 
     auto const scrape_url_sv = response.scrape_url.sv();
     tr_logAddTrace(fmt::format("Got scrape response for '{}'", scrape_url_sv), data->log_name());

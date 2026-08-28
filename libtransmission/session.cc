@@ -363,6 +363,11 @@ public:
         return tr_address::from_string(session_.announceIP());
     }
 
+    [[nodiscard]] tr_interface_binding const& interface_binding() const override
+    {
+        return session_.interface_binding_;
+    }
+
 private:
     tr_session& session_;
 };

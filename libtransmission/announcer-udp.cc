@@ -421,8 +421,10 @@ struct tau_tracker {
         for (ipp_t ipp = 0; ipp < NUM_TR_AF_INET_TYPES; ++ipp) {
             auto const ipp_enum = static_cast<tr_address_type>(ipp);
 
-            // update the addr if our lookup is past its shelf date
-            if (auto& dns = addr_pending_dns_[ipp]; !dns && addr_expires_at_[ipp] <= now) {
+            // update the addr if our lookup is past its shelf date.
+            // A "blocked" binding refuses the request sockets, but not the system resolver.
+            if (auto& dns = addr_pending_dns_[ipp];
+                !dns && addr_expires_at_[ipp] <= now && !mediator_.interface_binding().refuses_sockets()) {
                 addr_[ipp].reset();
                 dns = std::async(std::launch::async, [this, ipp_enum] {
                     return mediator_.dns_lookup(ipp_enum, host_lookup, port.host(), log_name());
@@ -470,6 +472,24 @@ struct tau_tracker {
     [[nodiscard]] constexpr bool is_idle() const noexcept
     {
         return std::empty(announces) && std::empty(scrapes);
+    }
+
+    // a pending connect is dropped too: its reply would reach the old socket
+    void reset_connection()
+    {
+        connecting_at = {};
+        connection_expiration_time = {};
+        connection_id = {};
+        connection_transaction_id = {};
+
+        // the replies would reach the old socket
+        for (auto& req : scrapes) {
+            req.response.cancelled = true;
+        }
+        for (auto& req : announces) {
+            req.response.cancelled = true;
+        }
+        fail_all(false, false, "connection reset");
     }
 
 private:
@@ -722,6 +742,13 @@ public:
     [[nodiscard]] bool is_idle() const noexcept override
     {
         return std::ranges::all_of(trackers_, [](auto const& tracker) { return tracker.is_idle(); });
+    }
+
+    void reset_connections() override
+    {
+        for (auto& tracker : trackers_) {
+            tracker.reset_connection();
+        }
     }
 
 private:

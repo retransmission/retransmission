@@ -138,6 +138,7 @@ public:
     void stopTorrent(tr_torrent* tor) override;
     void resetTorrent(tr_torrent* tor) override;
     void removeTorrent(tr_torrent* tor) override;
+    void leave_binding() override;
 
     void startShutdown() override;
 
@@ -199,6 +200,9 @@ public:
     // When upkeep() next looks at which torrents: see tr_torrent_announcer::wake().
     // The other torrents cost upkeep() nothing. An entry may be stale, so upkeep() checks.
     std::set<std::pair<time_t, tr_torrent_id_t>> wakeups;
+
+    // How many times leave_binding() ran: an answer to an older announce is from a binding given up.
+    size_t binding_generation = 0U;
 
 private:
     // Queues a "stopped" for each tier that told its tracker it started.
@@ -954,12 +958,18 @@ void tr_announcer_impl::onAnnounceDone(
 
     // An answer from a tracker the tier has left, e.g. one an edit removed,
     // says nothing about the tracker it uses now, which gets the same event next.
-    if (auto const* const current = tier->currentTracker(); current == nullptr || current->announce_url != announce_url) {
+    // The same holds for a fetch that a binding change cut off.
+    if (auto const* const current = tier->currentTracker();
+        response.cancelled || current == nullptr || current->announce_url != announce_url) {
         tier->isAnnouncing = false;
+        if (response.cancelled && event == TR_ANNOUNCE_EVENT_STOPPED) {
+            tier->isRunning = false; // or removing the torrent would send another
+        }
 
-        // a stopped torrent has nothing to start or to ask peers for
-        auto const is_stale = !tier->tor->is_running() &&
-            (event == TR_ANNOUNCE_EVENT_STARTED || event == TR_ANNOUNCE_EVENT_NONE);
+        // a stopped torrent has nothing to start or to ask peers for, and a
+        // cut off "stopped" must not leave over the new binding
+        auto const is_stale = (response.cancelled && event == TR_ANNOUNCE_EVENT_STOPPED) ||
+            (!tier->tor->is_running() && (event == TR_ANNOUNCE_EVENT_STARTED || event == TR_ANNOUNCE_EVENT_NONE));
         if (current != nullptr && !is_stale) {
             // The event goes ahead of those queued since, under the queue's usual rules.
             // A plain announce queued behind it would only repeat it.
@@ -1213,6 +1223,53 @@ void tr_announcer_impl::removeTorrent(tr_torrent* tor)
     delete ta;
 }
 
+void tr_announcer_impl::leave_binding()
+{
+    using namespace announce_helpers;
+
+    ++binding_generation;
+
+    auto const now = tr_time();
+    for (auto* const tor : session->torrents()) {
+        auto* const ta = tor->torrent_announcer;
+        if (ta == nullptr) {
+            continue;
+        }
+
+        for (auto& tier : ta->tiers) {
+            auto& events = tier.announce_events;
+
+            // a torrent whose start still looks for its files has not announced yet
+            bool const restart = tor->is_running() && (tier.isRunning || tier.isAnnouncing || !std::empty(events));
+            if (restart) {
+                tier_announce_event_push(&tier, TR_ANNOUNCE_EVENT_STOPPED, now);
+            } else if (std::empty(events) || events.back() != TR_ANNOUNCE_EVENT_STOPPED) {
+                continue;
+            }
+
+            // It goes out now, ahead of an announce in flight or a queued "completed":
+            // a later one would leave over the next binding.
+            events.pop_back();
+            tier_update_announce_priority(&tier);
+
+            // skip trackers that never saw us start; one with an announce in flight may have
+            if (tier.isAnnouncing || (tier.isRunning && tier.lastAnnounceSucceeded)) {
+                // the stop reports these; the next "started" counts afresh
+                stops_.emplace(create_announce_request(this, tor, &tier, TR_ANNOUNCE_EVENT_STOPPED));
+                tier.byteCounts = {};
+            }
+            tier.isRunning = false;
+
+            if (restart) {
+                tier_announce_event_push(&tier, TR_ANNOUNCE_EVENT_STARTED, now);
+            }
+        }
+        ta->wake();
+    }
+
+    flushCloseMessages();
+}
+
 // --- SCRAPE
 
 namespace
@@ -1332,6 +1389,13 @@ void tr_announcer_impl::onScrapeDone(tr_scrape_response const& response)
                 std::empty(response.errmsg) ? "none"sv : response.errmsg));
 
         tier->isScraping = false;
+
+        // cut off by a binding change: upkeep() scrapes again
+        if (response.cancelled) {
+            tor->torrent_announcer->wake();
+            continue;
+        }
+
         tier->lastScrapeTime = now;
         tier->lastScrapeSucceeded = false;
         tier->lastScrapeTimedOut = response.did_timeout;
@@ -1493,11 +1557,28 @@ void tierAnnounce(tr_announcer_impl* announcer, tr_tier* tier)
 
     announcer->announce(
         req,
-        [session = announcer->session, announcer, tier_id, announce_url = req.announce_url, event, is_running_on_success](
-            tr_announce_response const& response) {
-            if (session->announcer_) {
-                announcer->onAnnounceDone(tier_id, announce_url, event, is_running_on_success, response);
+        [session = announcer->session,
+         announcer,
+         tier_id,
+         announce_url = req.announce_url,
+         event,
+         is_running_on_success,
+         binding_generation = announcer->binding_generation](tr_announce_response response) {
+            if (!session->announcer_) {
+                return;
             }
+
+            if (binding_generation != announcer->binding_generation) {
+                response.external_ip.reset();
+
+                // a retry would leave over the new binding
+                if (event == TR_ANNOUNCE_EVENT_STOPPED &&
+                    (!response.did_connect || response.did_timeout || !std::empty(response.errmsg))) {
+                    response.cancelled = true;
+                }
+            }
+
+            announcer->onAnnounceDone(tier_id, announce_url, event, is_running_on_success, response);
         });
 }
 
