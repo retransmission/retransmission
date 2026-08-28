@@ -587,8 +587,9 @@ std::optional<std::string_view> tr_session::WebMediator::userAgent() const
     return TR_USER_AGENT;
 }
 
-tr_web::BindAddresses tr_session::WebMediator::bind_addresses() const
+tr_web::Binding tr_session::WebMediator::binding() const
 {
+    // fetch() can run on any thread: one lock keeps both parts from the same settings
     auto const lock = session_->unique_lock();
     auto addresses = tr_web::BindAddresses{};
     for (auto const type : { TR_AF_INET, TR_AF_INET6 }) {
@@ -596,7 +597,7 @@ tr_web::BindAddresses tr_session::WebMediator::bind_addresses() const
             addresses[type] = addr.display_name();
         }
     }
-    return addresses;
+    return { .bind_addresses = addresses, .bind_interface = session_->interface_binding() };
 }
 
 size_t tr_session::WebMediator::clamp(int torrent_id, size_t byte_count) const

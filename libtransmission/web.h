@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "libtransmission/constants.h"
+#include "libtransmission/net-interface.h"
 #include "libtransmission/types.h"
 
 // The response struct passed to the user's tr_web::FetchDoneFunc callback
@@ -40,11 +41,15 @@ struct tr_web_fetch_response {
     bool did_connect = false;
     bool did_timeout = false;
     Failure failure = Failure::Other;
+    bool cancelled = false; // cancel_fetches() ended it; shutdown does not set it
 
     void* user_data = nullptr; // from tr_web::FetchOptions::done_func_user_data
 
     // Case-insensitive lookup of a response header value.
     [[nodiscard]] std::optional<std::string_view> header(std::string_view name) const;
+
+    // The magnet link that the server redirected to, which curl can't follow.
+    [[nodiscard]] std::optional<std::string_view> magnet_redirect() const;
 };
 
 class tr_web
@@ -56,6 +61,14 @@ public:
     using FetchDoneFunc = std::function<void(FetchResponse const&)>;
 
     using BindAddresses = std::array<std::optional<std::string>, NUM_TR_AF_INET_TYPES>;
+
+    struct Binding {
+        BindAddresses bind_addresses;
+        tr_interface_binding bind_interface;
+
+        [[nodiscard]] bool operator==(Binding const&) const = default;
+        [[nodiscard]] auto operator<=>(Binding const&) const = default;
+    };
 
     class FetchOptions
     {
@@ -145,9 +158,10 @@ public:
         // Maximum time to wait before timeout
         std::chrono::seconds timeout_secs = DefaultTimeoutSecs;
 
-        // Whether shutdown waits for this fetch, up to its deadline, as for a
-        // tracker's "stopped" announce. Shutdown cancels every other fetch.
-        bool finish_at_shutdown = false;
+        // Whether shutdown waits for this fetch, up to its deadline, and
+        // cancel_fetches() spares it, as for a tracker's "stopped" announce.
+        // Both cancel every other fetch.
+        bool must_finish = false;
 
         // If set, overrides the default TLS certificate verification (which is
         // otherwise controlled by the TR_CURL_SSL_NO_VERIFY env var).
@@ -184,7 +198,7 @@ public:
 
     // Notify tr_web that it's going to be destroyed soon.
     // New fetch() tasks are rejected and running ones cancelled, except
-    // those marked finish_at_shutdown, which may run until the deadline.
+    // those marked must_finish, which may run until the deadline.
     void startShutdown(std::chrono::milliseconds /*deadline*/);
 
     // Cancel all tasks and join the curl thread. Idempotent.
@@ -192,9 +206,14 @@ public:
 
     void network_changed();
 
+    // Ends, as failed connections, the fetches made before this call, except those
+    // marked must_finish, and does what network_changed() does. Call it when
+    // the interface they use is given up, on the thread that calls fetch().
+    void cancel_fetches();
+
     [[nodiscard]] bool is_idle() const;
 
-    // To give finish_at_shutdown tasks a chance to finish,
+    // To give must_finish tasks a chance to finish,
     // call startShutdown() before destroying the tr_web object.
     // Deleting the object will cancel all of its tasks.
     ~tr_web();
@@ -221,8 +240,9 @@ public:
             return std::nullopt;
         }
 
-        // Called synchronously by fetch(); unset entries leave binding to the OS.
-        [[nodiscard]] virtual BindAddresses bind_addresses() const
+        // Called synchronously by fetch(). Unset addresses leave binding to the OS,
+        // and a "blocked" interface refuses the fetch.
+        [[nodiscard]] virtual Binding binding() const
         {
             return {};
         }
