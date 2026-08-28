@@ -167,7 +167,7 @@ public:
     {
         tr_logAddTrace("Uninitializing DHT");
 
-        // nobody is left to use its nodes
+        // nobody is left to use its nodes, and the binding may now be "blocked"
         bootstrap_lookup_->canceled = true;
 
         // Since we only save known good nodes,

@@ -57,6 +57,7 @@
 #include "libtransmission/rpc-server.h"
 #include "libtransmission/session-alt-speeds.h"
 #include "libtransmission/session.h"
+#include "libtransmission/string-utils.h"
 #include "libtransmission/timer-ev.h"
 #include "libtransmission/torrent.h"
 #include "libtransmission/torrent-builder.h"
@@ -315,6 +316,11 @@ public:
         }
     }
 
+    [[nodiscard]] tr_interface_binding const& interface_binding() override
+    {
+        return session_.interface_binding_;
+    }
+
     [[nodiscard]] std::span<std::string const> settings_ip_endpoint(tr_address_type const type) noexcept override
     {
         switch (type) {
@@ -455,6 +461,11 @@ public:
         return session_.bind_address(TR_AF_INET);
     }
 
+    [[nodiscard]] tr_interface_binding const& interface_binding() const override
+    {
+        return session_.interface_binding_;
+    }
+
     [[nodiscard]] tr_port advertised_peer_port() const override
     {
         return session_.advertisedPeerPort();
@@ -503,6 +514,16 @@ public:
     [[nodiscard]] tr_address bind_address(tr_address_type const type) const override
     {
         return session_.bind_address(type);
+    }
+
+    [[nodiscard]] tr_interface_binding const& interface_binding() const override
+    {
+        return session_.interface_binding_;
+    }
+
+    [[nodiscard]] std::optional<tr_address> source_address(tr_address_type const type) const override
+    {
+        return session_.source_address(type);
     }
 
     [[nodiscard]] tr_port port() const override
@@ -673,11 +694,12 @@ tr_session::BoundSocket::BoundSocket(
     struct event_base* evbase,
     tr_address const& addr,
     tr_port port,
+    tr_interface_binding const& binding,
     IncomingCallback cb,
     void* cb_data)
     : cb_{ cb }
     , cb_data_{ cb_data }
-    , socket_{ tr_netBindTCP(addr, port, false) }
+    , socket_{ tr_netBindTCP(addr, port, false, binding) }
     , ev_{ tr::evhelpers::event_new_pri2(
           evbase,
           static_cast<evutil_socket_t>(socket_),
@@ -734,25 +756,37 @@ void tr_session::maybe_add_dht_node(tr_address const& addr, tr_port const port)
     }
 }
 
+void tr_session::restart_lpd()
+{
+    lpd_.reset();
+
+    // a binding that refuses LPD's sockets: don't try
+    if (settings_.lpd_enabled && !interface_binding_.refuses_sockets()) {
+        // the peers it reaches now have not heard of any torrent
+        for (auto* const tor : torrents()) {
+            tor->lpdAnnounceAt = 0;
+        }
+        lpd_ = tr_lpd::create(*lpd_mediator_, event_base());
+    }
+}
+
+void tr_session::start_dht()
+{
+    dht_ = tr_dht::create(*dht_mediator_, advertisedPeerPort(), udp_core_->socket4(), udp_core_->socket6());
+}
+
 tr_address tr_session::bind_address(tr_address_type type) const noexcept
 {
-    if (type == TR_AF_INET) {
-        // if user provided an address, use it.
-        // otherwise, use any_ipv4 (0.0.0.0).
-        return ip_cache_->bind_addr(type);
-    }
-
-    if (type == TR_AF_INET6) {
-        // if user provided an address, use it.
-        // otherwise, if we can determine which one to use via global_source_address(ipv6) magic, use it.
-        // otherwise, use any_ipv6 (::).
+    // with no user address and no interface binding, IPv6 uses the address
+    // global_source_address(ipv6) magic found, if any, else any_ipv6 (::)
+    if (type == TR_AF_INET6 && !tr_address::from_string(settings_.bind_address_ipv6) && std::empty(bind_interface())) {
         auto const source_addr = source_address(type);
-        auto const default_addr = source_addr && source_addr->is_global_unicast() ? *source_addr : tr_address::any(TR_AF_INET6);
-        return tr_address::from_string(settings_.bind_address_ipv6).value_or(default_addr);
+        return source_addr && source_addr->is_global_unicast() ? *source_addr : tr_address::any(TR_AF_INET6);
     }
 
-    TR_ASSERT_MSG(false, "invalid type");
-    return {};
+    // otherwise, if user provided an address, use it; else use any (0.0.0.0, ::),
+    // and an interface binding chooses the source address
+    return ip_cache_->bind_addr(type);
 }
 
 // ---
@@ -952,6 +986,7 @@ void tr_session::on_now_timer()
     busy_window_.store(compute_busy_window(), std::memory_order_relaxed);
     collect_files_created();
     local_data.release_memory_sometimes();
+    check_bind_interface();
 
     // set the timer to kick again right after (10ms after) the next second
     auto const target_time = std::chrono::time_point_cast<std::chrono::seconds>(now) + 1s + 10ms;
@@ -1162,6 +1197,19 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
 {
     auto const lock = unique_lock();
 
+    // A closing session has given up its sockets and services. A change
+    // would build them again, or use one that is gone.
+    if (isClosing()) {
+        return;
+    }
+
+    // stripped once, here, so that every reader sees one form of each value
+    settings_in.bind_interface = tr_strv_strip(settings_in.bind_interface);
+    bool const interface_changed = settings_in.bind_interface != settings_.bind_interface;
+    if (interface_changed) {
+        leave_network_binding();
+    }
+
     std::swap(settings_, settings_in);
     auto const& new_settings = settings_;
     auto const& old_settings = settings_in;
@@ -1198,18 +1246,9 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
     }
 #endif
 
-    if (auto const& val = new_settings.bind_address_ipv4; force || val != old_settings.bind_address_ipv4) {
-        ip_cache_->update_addr(TR_AF_INET);
-    }
-    if (auto const& val = new_settings.bind_address_ipv6; force || val != old_settings.bind_address_ipv6) {
-        ip_cache_->update_addr(TR_AF_INET6);
-    }
-
     if (auto const& val = new_settings.default_trackers_str; force || val != old_settings.default_trackers_str) {
         setDefaultTrackers(val);
     }
-
-    bool const utp_changed = new_settings.utp_enabled != old_settings.utp_enabled;
 
     set_blocklist_enabled(new_settings.blocklist_enabled);
 
@@ -1221,52 +1260,15 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
         port_changed = true;
     }
 
-    bool addr_changed = false;
-    if (new_settings.tcp_enabled) {
-        if (auto const& val = new_settings.bind_address_ipv4; force || port_changed || val != old_settings.bind_address_ipv4) {
-            auto const addr = bind_address(TR_AF_INET);
-            bound_ipv4_.emplace(event_base(), addr, local_peer_port_, &tr_session::onIncomingPeerConnection, this);
-            addr_changed = true;
-        }
-
-        if (auto const& val = new_settings.bind_address_ipv6; force || port_changed || val != old_settings.bind_address_ipv6) {
-            auto const addr = bind_address(TR_AF_INET6);
-            bound_ipv6_.emplace(event_base(), addr, local_peer_port_, &tr_session::onIncomingPeerConnection, this);
-            addr_changed = true;
-        }
-    } else {
-        bound_ipv4_.reset();
-        bound_ipv6_.reset();
-        addr_changed = true;
-    }
-
-    if (auto const& val = new_settings.port_forwarding_enabled; force || val != old_settings.port_forwarding_enabled) {
-        tr_sessionSetPortForwardingEnabled(this, val);
-    }
-
-    if (port_changed) {
-        port_forwarding_->local_port_changed();
-    }
-
-    if (!udp_core_ || force || addr_changed || port_changed || utp_changed) {
-        udp_core_ = std::make_unique<tr_session::tr_udp_core>(*this, udpPort());
-    }
-
-    // Sends out announce messages with advertisedPeerPort(), so this
-    // section needs to happen here after the peer port settings changes
-    if (auto const& val = new_settings.lpd_enabled; force || val != old_settings.lpd_enabled) {
-        if (val) {
-            lpd_ = tr_lpd::create(*lpd_mediator_, event_base());
-        } else {
-            lpd_.reset();
-        }
-    }
-
-    if (!new_settings.dht_enabled) {
-        dht_.reset();
-    } else if (force || !dht_ || port_changed || addr_changed || new_settings.dht_enabled != old_settings.dht_enabled) {
-        dht_ = tr_dht::create(*dht_mediator_, advertisedPeerPort(), udp_core_->socket4(), udp_core_->socket6());
-    }
+    apply_network_bindings(
+        { .force = force,
+          .port_changed = port_changed,
+          .utp_changed = new_settings.utp_enabled != old_settings.utp_enabled,
+          .bind_address_ipv4_changed = new_settings.bind_address_ipv4 != old_settings.bind_address_ipv4,
+          .bind_address_ipv6_changed = new_settings.bind_address_ipv6 != old_settings.bind_address_ipv6,
+          .port_forwarding_changed = new_settings.port_forwarding_enabled != old_settings.port_forwarding_enabled,
+          .lpd_changed = new_settings.lpd_enabled != old_settings.lpd_enabled,
+          .interface_changed = interface_changed });
 
     if (auto const& val = new_settings.sleep_per_seconds_during_verify;
         force || val != old_settings.sleep_per_seconds_during_verify) {

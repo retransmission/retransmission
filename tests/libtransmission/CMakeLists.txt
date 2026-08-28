@@ -60,6 +60,7 @@ target_sources(libtransmission-test
         serializer-tests.cc
         session-alt-speeds-test.cc
         session-fixtures.h
+        session-network-test.cc
         session-test.cc
         settings-fixtures.h
         settings-test.cc

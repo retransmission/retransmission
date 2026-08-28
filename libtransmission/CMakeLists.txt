@@ -153,6 +153,7 @@ target_sources(${TR_NAME}
         session-alt-speeds.h
         session-id.cc
         session-id.h
+        session-network.cc
         session-settings.h
         session-thread.cc
         session-thread.h

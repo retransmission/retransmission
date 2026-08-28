@@ -211,6 +211,16 @@ public:
     tr_lpd_impl& operator=(tr_lpd_impl&&) = delete;
     tr_lpd_impl& operator=(tr_lpd_impl const&) = delete;
 
+    [[nodiscard]] bool is_stale() const override
+    {
+        if (!mediator_.interface_binding().is_set()) {
+            return false;
+        }
+
+        auto const addr = mediator_.source_address(TR_AF_INET);
+        return addr && addr != source_addr4_;
+    }
+
     // NOLINTNEXTLINE(bugprone-exception-escape): logging throws
     ~tr_lpd_impl() override
     {
@@ -292,6 +302,10 @@ private:
             return false;
         }
 
+        if (!tr_netSetSocketInterface(sock, ip_protocol, mediator_.interface_binding())) {
+            return false;
+        }
+
 #if HAVE_SO_REUSEPORT
         if (setsockopt(sock, SOL_SOCKET, SO_REUSEPORT, reinterpret_cast<char const*>(&opt_on), sizeof(opt_on)) == -1) {
             return false;
@@ -320,10 +334,28 @@ private:
         if constexpr (ip_protocol == TR_AF_INET) {
             std::memcpy(&mcast_addr_, &mcast_ss, mcast_sslen);
 
+            // multicast picks its own egress interface, so IP_BOUND_IF alone
+            // isn't enough: the group join and IP_MULTICAST_IF must name the
+            // bound interface too. IP_ADD_MEMBERSHIP selects it by address
+            // everywhere but Linux. The session's source address is the one
+            // the bound interface sends from; without one, don't start.
+            auto mcast_if_addr = mediator_.bind_address(ip_protocol).addr.addr4;
+            if (auto const& binding = mediator_.interface_binding(); binding.is_set()) {
+                if (!source_addr4_) {
+                    tr_logAddDebug(
+                        fmt::format(
+                            "No IPv4 source address via interface '{}'; not starting IPv4 Local Peer Discovery",
+                            binding.name));
+                    set_sockerrno(EADDRNOTAVAIL); // init() reports it
+                    return false;
+                }
+                mcast_if_addr = source_addr4_->addr.addr4;
+            }
+
             // we want to join that LPD multicast group
             struct ip_mreq mcast_req = {};
             mcast_req.imr_multiaddr = mcast_addr_.sin_addr;
-            mcast_req.imr_interface = mediator_.bind_address(ip_protocol).addr.addr4;
+            mcast_req.imr_interface = mcast_if_addr;
 
             if (setsockopt(sock, IPPROTO_IP, IP_ADD_MEMBERSHIP, reinterpret_cast<char const*>(&mcast_req), sizeof(mcast_req)) ==
                 -1) {
@@ -344,8 +376,8 @@ private:
                     sock,
                     IPPROTO_IP,
                     IP_MULTICAST_IF,
-                    reinterpret_cast<char const*>(&mcast_req.imr_interface),
-                    sizeof(mcast_req.imr_interface)) == -1) {
+                    reinterpret_cast<char const*>(&mcast_if_addr),
+                    sizeof(mcast_if_addr)) == -1) {
                 return false;
             }
 
@@ -360,7 +392,11 @@ private:
             // we want to join that LPD multicast group
             struct ipv6_mreq mcast_req = {};
             mcast_req.ipv6mr_multiaddr = mcast6_addr_.sin6_addr;
-            mcast_req.ipv6mr_interface = mediator_.bind_address(ip_protocol).to_interface_index().value_or(0);
+            // as for IPv4: the group join and IPV6_MULTICAST_IF must name the bound interface
+            mcast_req.ipv6mr_interface = mediator_.interface_binding().index;
+            if (mcast_req.ipv6mr_interface == 0U) {
+                mcast_req.ipv6mr_interface = mediator_.bind_address(ip_protocol).to_interface_index().value_or(0);
+            }
 
             if (setsockopt(sock, IPPROTO_IPV6, IPV6_JOIN_GROUP, reinterpret_cast<char const*>(&mcast_req), sizeof(mcast_req)) ==
                 -1) {
@@ -584,6 +620,8 @@ private:
 
     std::string const cookie_ = makeCookie();
     Mediator& mediator_;
+    // read once, so is_stale() compares with what initImpl() used
+    std::optional<tr_address> const source_addr4_ = mediator_.source_address(TR_AF_INET);
     std::array<tr_socket_t, NUM_TR_AF_INET_TYPES> mcast_sockets_ = { TR_BAD_SOCKET, TR_BAD_SOCKET }; // multicast sockets
     std::array<tr::evhelpers::event_unique_ptr, NUM_TR_AF_INET_TYPES> events_;
 

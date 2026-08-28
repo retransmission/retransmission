@@ -91,9 +91,6 @@ struct tr_upnp {
 
     ~tr_upnp()
     {
-        TR_ASSERT(!isMapped);
-        TR_ASSERT(state == UpnpState::Idle || state == UpnpState::WillDiscover || state == UpnpState::Discovering);
-
         FreeUPNPUrls(&urls);
     }
 
@@ -307,6 +304,18 @@ tr_upnp* tr_upnpInit()
 }
 
 void tr_upnpClose(tr_upnp const* const handle)
+{
+    if (handle != nullptr) {
+        TR_ASSERT(!handle->isMapped);
+        TR_ASSERT(
+            handle->state == UpnpState::Idle || handle->state == UpnpState::WillDiscover ||
+            handle->state == UpnpState::Discovering);
+    }
+
+    delete handle;
+}
+
+void tr_upnpDiscard(tr_upnp* handle)
 {
     delete handle;
 }
