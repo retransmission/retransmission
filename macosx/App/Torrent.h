@@ -37,6 +37,9 @@ extern NSString* const kTorrentDidChangeGroupNotification;
 
 - (void)closeRemoveTorrent:(BOOL)trashFiles;
 
++ (Torrent*)torrentForId:(tr_torrent_id_t)identifier inTorrents:(NSArray<Torrent*>*)torrents;
+
+- (NSString*)applyGroupDownloadLocation;
 - (void)changeDownloadFolderBeforeUsing:(NSString*)folder determinationType:(TorrentDeterminationType)determinationType;
 
 @property(nonatomic, readonly) NSString* currentDirectory;

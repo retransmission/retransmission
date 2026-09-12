@@ -133,6 +133,8 @@ target_sources(${TR_NAME}-mac
         ProgressBarView.mm
         ProgressColors.h
         ProgressColors.mm
+        RpcController.h
+        RpcController.mm
         SmallTorrentCell.h
         SmallTorrentCell.mm
         SparkleProxy.mm
