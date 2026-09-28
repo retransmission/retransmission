@@ -258,7 +258,7 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
 
         torrentCell.fTorrentTableView = self;
 
-        // set this so that we can draw bar in torrentCell drawRect
+        // setting objectValue updates the cell's progress bar
         torrentCell.objectValue = torrent;
 
         torrentCell.fTorrentTitleField.stringValue = torrent.name;
@@ -715,7 +715,7 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
             self.piecesBarPercent = 1.0 - progress;
         }
 
-        self.needsDisplay = YES;
+        [self reloadVisibleRows];
     }
 }
 

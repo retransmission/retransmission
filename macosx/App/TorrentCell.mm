@@ -87,7 +87,7 @@ static CGFloat const kErrorImageSize = 20.0;
     torrentStatusField.textColor = NSColor.secondaryLabelColor;
     torrentStatusField.font = [NSFont systemFontOfSize:10.0 weight:NSFontWeightRegular];
 
-    auto torrentProgressBarView = [[NSView alloc] init];
+    auto torrentProgressBarView = [[ProgressBarView alloc] init];
 
     auto controlButton = [[TorrentCellControlButton alloc] init];
     auto revealButton = [[TorrentCellRevealButton alloc] init];
@@ -280,23 +280,19 @@ static CGFloat const kErrorImageSize = 20.0;
     ]];
 }
 
-- (void)drawRect:(NSRect)dirtyRect
-{
-    if (self.fTorrentTableView) {
-        Torrent* torrent = (Torrent*)self.objectValue;
-
-        // draw progress bar
-        NSRect barRect = self.fTorrentProgressBarView.frame;
-        [ProgressBarView.sharedInstance drawBarInRect:barRect forTableView:self.fTorrentTableView withTorrent:torrent];
-    }
-
-    [super drawRect:dirtyRect];
-}
-
 - (void)setObjectValue:(id)objectValue
 {
     [super setObjectValue:objectValue];
-    [self setTorrentPriority:[(Torrent*)objectValue priority]];
+
+    auto torrent = (Torrent*)objectValue;
+
+    if (self.fTorrentTableView) {
+        auto view = self.fTorrentProgressBarView;
+        auto tableView = self.fTorrentTableView;
+        [view updateWithTorrent:torrent tableView:tableView];
+    }
+
+    [self setTorrentPriority:torrent.priority];
 }
 
 - (void)setTorrentPriority:(tr_priority_t)priority
@@ -314,12 +310,6 @@ static CGFloat const kErrorImageSize = 20.0;
 
     self.fTorrentPriorityView.image = image;
     [self.fStackView setVisibilityPriority:visibility forView:self.fTorrentPriorityView];
-}
-
-// otherwise progress bar is inverted
-- (BOOL)isFlipped
-{
-    return YES;
 }
 
 - (void)setBackgroundStyle:(NSBackgroundStyle)backgroundStyle
