@@ -271,6 +271,7 @@ The 'source' column here corresponds to the data structure there.
 | `is_folder` | boolean| tr_torrent_view
 | `is_private` | boolean| tr_torrent
 | `is_stalled` | boolean| tr_stat
+| `known_peers` | array (see below)| n/a
 | `labels` | array of strings | tr_torrent
 | `left_until_done` | number| tr_stat
 | `magnet_link` | string| n/a
@@ -375,6 +376,29 @@ Files are returned in the order they are laid out in the torrent. References to 
 | `rate_to_client` (B/s)  | number     | tr_peer_stat
 | `rate_to_peer` (B/s)    | number     | tr_peer_stat
 | `supports_holepunch`    | boolean    | tr_peer_stat
+| `supports_pex`          | boolean    | tr_peer_stat: we and the peer swap peer lists (PEX)
+| `canonical_priority`    | number     | tr_known_peer_stat: BEP 40 priority
+| `is_blocklisted`        | boolean    | tr_known_peer_stat
+| `is_seed`               | boolean or null | tr_known_peer_stat: has every piece; null until the peer's bitfield is known
+| `is_upload_only`        | boolean or null | tr_known_peer_stat: the peer downloads nothing more (BEP 21 `upload_only`, PEX flag, or a swarm of only seeds); not that it has every piece
+| `prefers_encryption`    | boolean or null | tr_known_peer_stat
+| `supports_utp`          | boolean or null | tr_known_peer_stat
+
+`known_peers`: an array of objects, one per peer the torrent knows of, connected or not. Connected peers come first. A `null` boolean means not yet known.
+
+| Key | Value Type | transmission.h source
+|:--|:--|:--
+| `address`               | string     | tr_known_peer_stat: the address the peer listens on
+| `canonical_priority`    | number     | tr_known_peer_stat: BEP 40 priority
+| `is_blocklisted`        | boolean    | tr_known_peer_stat
+| `is_connected`          | boolean    | tr_known_peer_stat
+| `is_connecting`         | boolean    | tr_known_peer_stat: outgoing handshake in progress
+| `is_seed`               | boolean or null | tr_known_peer_stat: has every piece; null until the peer's bitfield is known
+| `is_upload_only`        | boolean or null | tr_known_peer_stat: the peer downloads nothing more (BEP 21 `upload_only`, PEX flag, or a swarm of only seeds); not that it has every piece
+| `port`                  | number     | tr_known_peer_stat
+| `prefers_encryption`    | boolean or null | tr_known_peer_stat
+| `supports_holepunch`    | boolean or null | tr_known_peer_stat
+| `supports_utp`          | boolean or null | tr_known_peer_stat
 
 `peers_from`: an object containing:
 
@@ -1206,3 +1230,10 @@ Transmission 4.2.0 (`rpc_version_semver` 6.1.0, `rpc_version`: 20)
 | `session_set` | new arg `blocklist_updates_enabled`
 | `session_stats` | :warning: **DEPRECATED** `active_torrent_count`. Use `unpaused_torrent_count` instead; it will be removed in Transmission 5.0.0.
 | `session_get` | :warning: **DEPRECATED** `cache_size_mib`. The memory cache is being removed, making this setting moot. The setting will still be gettable and settable via RPC `session_get` and `session_set` until Transmission 5.0.0 to avoid client breakage, but it will be otherwise unused in libtransmission. Clients should stop using this key.
+| `torrent_get` | new arg `known_peers`
+| `torrent_get` | new arg `peers.canonical_priority`
+| `torrent_get` | new arg `peers.is_blocklisted`
+| `torrent_get` | new arg `peers.is_seed`
+| `torrent_get` | new arg `peers.is_upload_only`
+| `torrent_get` | new arg `peers.prefers_encryption`
+| `torrent_get` | new arg `peers.supports_utp`
