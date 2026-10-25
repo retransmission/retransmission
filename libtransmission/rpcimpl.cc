@@ -12,6 +12,8 @@
 #include <limits>
 #include <memory>
 #include <numeric>
+#include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <string_view>
@@ -585,13 +587,70 @@ namespace make_torrent_field_helpers
     return tr_variant{ std::move(vec) };
 }
 
+[[nodiscard]] constexpr std::string_view peer_from_name(tr_peer_from const from) noexcept
+{
+    switch (from) {
+    case TR_PEER_FROM_INCOMING:
+        return "incoming"sv;
+    case TR_PEER_FROM_LPD:
+        return "lpd"sv;
+    case TR_PEER_FROM_TRACKER:
+        return "tracker"sv;
+    case TR_PEER_FROM_DHT:
+        return "dht"sv;
+    case TR_PEER_FROM_PEX:
+        return "pex"sv;
+    case TR_PEER_FROM_RESUME:
+        return "resume"sv;
+    case TR_PEER_FROM_LTEP:
+        return "ltep"sv;
+    case TR_PEER_FROM_HOLEPUNCH:
+        return "holepunch"sv;
+    default:
+        return ""sv;
+    }
+}
+
+// unknown answers are serialized as null
+[[nodiscard]] tr_variant make_tristate(std::optional<bool> const value)
+{
+    if (value) {
+        return *value;
+    }
+
+    return nullptr;
+}
+
+void add_known_peer_keys(tr_variant::Map& peer_map, tr_known_peer_stat const& known)
+{
+    peer_map.try_emplace(TR_KEY_canonical_priority, known.canonical_priority);
+    peer_map.try_emplace(TR_KEY_connection_changed_time, known.connection_changed_time);
+    peer_map.try_emplace(TR_KEY_from_best, tr_variant::unmanaged_string(peer_from_name(known.from_best)));
+    peer_map.try_emplace(TR_KEY_from_first, tr_variant::unmanaged_string(peer_from_name(known.from_first)));
+    peer_map.try_emplace(TR_KEY_fruitless_count, known.fruitless_count);
+    peer_map.try_emplace(TR_KEY_holepunch_attempts, known.holepunch_attempts);
+    peer_map.try_emplace(TR_KEY_is_banned, known.is_banned);
+    peer_map.try_emplace(TR_KEY_is_blocklisted, known.is_blocklisted);
+    peer_map.try_emplace(TR_KEY_is_connectable, make_tristate(known.is_connectable));
+    peer_map.try_emplace(TR_KEY_is_connected, known.is_connected);
+    peer_map.try_emplace(TR_KEY_is_connecting, known.is_connecting);
+    peer_map.try_emplace(TR_KEY_is_inactive, known.is_inactive);
+    peer_map.try_emplace(TR_KEY_is_seed, make_nullable(known.is_seed));
+    peer_map.try_emplace(TR_KEY_is_upload_only, make_nullable(known.is_upload_only));
+    peer_map.try_emplace(TR_KEY_last_attempt_time, known.last_attempt_time);
+    peer_map.try_emplace(TR_KEY_last_piece_data_time, known.last_piece_data_time);
+    peer_map.try_emplace(TR_KEY_next_attempt_time, known.next_attempt_time);
+    peer_map.try_emplace(TR_KEY_prefers_encryption, make_tristate(known.prefers_encryption));
+    peer_map.try_emplace(TR_KEY_supports_utp, make_tristate(known.supports_utp));
+}
+
 [[nodiscard]] auto make_peer_vec(tr_torrent const& tor)
 {
     auto const peers = tr_torrentPeers(&tor);
     auto peers_vec = tr_variant::Vector{};
     peers_vec.reserve(std::size(peers));
     for (auto const& peer : peers) {
-        auto peer_map = tr_variant::Map{ 23U };
+        auto peer_map = tr_variant::Map{ 41U };
         peer_map.try_emplace(TR_KEY_active_reqs_to_client, peer.active_reqs_to_client);
         peer_map.try_emplace(TR_KEY_active_reqs_to_peer, peer.active_reqs_to_peer);
         peer_map.try_emplace(TR_KEY_address, peer.addr);
@@ -615,9 +674,28 @@ namespace make_torrent_field_helpers
         peer_map.try_emplace(TR_KEY_rate_to_peer, peer.rate_to_peer.base_quantity());
         peer_map.try_emplace(TR_KEY_bytes_to_peer, peer.bytes_to_peer);
         peer_map.try_emplace(TR_KEY_bytes_to_client, peer.bytes_to_client);
+        add_known_peer_keys(peer_map, peer.known);
         peers_vec.emplace_back(std::move(peer_map));
     }
+
     return tr_variant{ std::move(peers_vec) };
+}
+
+[[nodiscard]] auto make_known_peer_vec(tr_torrent const& tor)
+{
+    auto const known_peers = tr_torrentKnownPeers(&tor, true);
+    auto known_vec = tr_variant::Vector{};
+    known_vec.reserve(std::size(known_peers));
+    for (auto const& known : known_peers) {
+        auto peer_map = tr_variant::Map{ 22U };
+        peer_map.try_emplace(TR_KEY_address, known.addr);
+        peer_map.try_emplace(TR_KEY_port, known.port);
+        peer_map.try_emplace(TR_KEY_supports_holepunch, make_nullable(known.supports_holepunch));
+        add_known_peer_keys(peer_map, known);
+        known_vec.emplace_back(std::move(peer_map));
+    }
+
+    return tr_variant{ std::move(known_vec) };
 }
 
 [[nodiscard]] auto make_peer_counts_map(tr_stat const& st)
@@ -695,6 +773,7 @@ namespace make_torrent_field_helpers
     case TR_KEY_is_folder:
     case TR_KEY_is_private:
     case TR_KEY_is_stalled:
+    case TR_KEY_known_peers:
     case TR_KEY_labels:
     case TR_KEY_left_until_done:
     case TR_KEY_magnet_link:
@@ -850,6 +929,8 @@ namespace make_torrent_field_helpers
         return st.metadata_size;
     case TR_KEY_name:
         return tor.name();
+    case TR_KEY_known_peers:
+        return make_known_peer_vec(tor);
     case TR_KEY_peer_limit:
         return tor.peer_limit();
     case TR_KEY_peers:

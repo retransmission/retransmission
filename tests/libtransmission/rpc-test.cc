@@ -19,8 +19,19 @@
 #include <utility> // std::move
 #include <vector>
 
+#ifdef _WIN32
+#include <ws2tcpip.h>
+#else
+#include <sys/socket.h>
+#endif
+
+#include <event2/util.h>
+
 #include <gtest/gtest.h>
 
+#include <libtransmission/net.h>
+#include <libtransmission/peer-mgr.h>
+#include <libtransmission/peer-socket-tcp.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/transmission.h>
 #include <libtransmission/rpcimpl.h>
@@ -1132,6 +1143,98 @@ TEST_F(RpcTest, sessionSetIgnoresOutOfRangeIntegers)
         return result != nullptr ? result->value_if<int64_t>(key) : std::nullopt;
     };
     expectOutOfRangeIgnored(Cases, set, get);
+}
+
+TEST_F(RpcTest, torrentGetKnownPeersListsConnectedFirst)
+{
+    auto* tor = zeroTorrentInit(ZeroTorrentState::NoFiles);
+    ASSERT_NE(nullptr, tor);
+
+    // a connected peer: an incoming handshake over a socket pair
+    tr_torrentStart(tor);
+    ASSERT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, 2000));
+    auto sockets = std::array<evutil_socket_t, 2>{};
+    ASSERT_EQ(0, evutil_socketpair(TR_IF_WIN32(AF_INET, AF_UNIX), SOCK_STREAM, 0, std::data(sockets)));
+    ASSERT_EQ(0, evutil_make_socket_nonblocking(sockets[0]));
+    ASSERT_EQ(0, evutil_make_socket_nonblocking(sockets[1]));
+    auto wire = std::string{ "\023BitTorrent protocol" };
+    wire.append(8, '\0');
+    auto const& hash = tor->info_hash();
+    wire.append(reinterpret_cast<char const*>(std::data(hash)), std::size(hash));
+    wire.append("-TEST00-000000000000");
+    ASSERT_EQ(static_cast<int>(std::size(wire)), send(sockets[1], std::data(wire), std::size(wire), 0));
+    blockingRunInSessionThread([this, fd = sockets[0]] {
+        auto const address = tr_socket_address{ *tr_address::from_string("127.0.0.1"), tr_port::from_host(48000U) };
+        tr_peerMgrAddIncoming(peerManager(), tr_peer_socket_tcp::create(*session_, address, static_cast<tr_socket_t>(fd)));
+    });
+    ASSERT_TRUE(waitForInSessionThread([tor] { return std::size(tr_peerMgrPeerStats(tor)) == 1U; }, 2000));
+
+    auto const addr = tr_address::from_string("1.2.3.4"sv);
+    ASSERT_TRUE(addr);
+    auto const pex = tr_pex{ tr_socket_address{ *addr, tr_port::from_host(51413) }, ADDED_F_UTP_FLAGS };
+    EXPECT_EQ(1U, tr_peerMgrAddPex(tor, TR_PEER_FROM_PEX, std::span{ &pex, 1U }));
+
+    auto request_map = tr_variant::Map{ 4U };
+    request_map.try_emplace(TR_KEY_jsonrpc, JsonRpc::Version);
+    request_map.try_emplace(TR_KEY_method, tr_variant::unmanaged_string(TR_KEY_torrent_get));
+    request_map.try_emplace(TR_KEY_id, 12345);
+    auto params = tr_variant::Map{ 1U };
+    auto fields = tr_variant::Vector{};
+    fields.emplace_back(tr_quark_get_string_view(TR_KEY_peers));
+    fields.emplace_back(tr_quark_get_string_view(TR_KEY_known_peers));
+    params.try_emplace(TR_KEY_fields, std::move(fields));
+    request_map.try_emplace(TR_KEY_params, std::move(params));
+
+    auto request = tr_variant{ std::move(request_map) };
+    auto response = tr_variant{};
+    tr_rpc_request_exec(session_, std::move(request), [&response](tr_variant&& resp) { response = std::move(resp); });
+
+    auto* const response_map = response.get_if<tr_variant::Map>();
+    ASSERT_NE(response_map, nullptr);
+    auto* const result = response_map->find_if<tr_variant::Map>(TR_KEY_result);
+    ASSERT_NE(result, nullptr);
+    auto* const torrents = result->find_if<tr_variant::Vector>(TR_KEY_torrents);
+    ASSERT_NE(torrents, nullptr);
+    ASSERT_EQ(1U, std::size(*torrents));
+    auto* const torrent = (*torrents)[0].get_if<tr_variant::Map>();
+    ASSERT_NE(torrent, nullptr);
+    auto* const peers = torrent->find_if<tr_variant::Vector>(TR_KEY_peers);
+    ASSERT_NE(peers, nullptr);
+    EXPECT_EQ(1U, std::size(*peers));
+    auto* const known_peers = torrent->find_if<tr_variant::Vector>(TR_KEY_known_peers);
+    ASSERT_NE(known_peers, nullptr);
+    ASSERT_EQ(2U, std::size(*known_peers));
+
+    auto* const connected = (*known_peers)[0].get_if<tr_variant::Map>();
+    ASSERT_NE(connected, nullptr);
+    EXPECT_EQ(true, connected->value_if<bool>(TR_KEY_is_connected));
+    EXPECT_EQ("incoming"sv, connected->value_if<std::string_view>(TR_KEY_from_first).value_or(""sv));
+
+    auto* const peer = (*known_peers)[1].get_if<tr_variant::Map>();
+    ASSERT_NE(peer, nullptr);
+    EXPECT_EQ("1.2.3.4"sv, peer->value_if<std::string_view>(TR_KEY_address).value_or(""sv));
+    EXPECT_EQ(51413, peer->value_if<int64_t>(TR_KEY_port).value_or(0));
+    EXPECT_EQ(false, peer->value_if<bool>(TR_KEY_is_connected));
+    EXPECT_EQ(false, peer->value_if<bool>(TR_KEY_is_connecting));
+    EXPECT_EQ("pex"sv, peer->value_if<std::string_view>(TR_KEY_from_first).value_or(""sv));
+    EXPECT_EQ(true, peer->value_if<bool>(TR_KEY_supports_utp));
+
+    // the pex flags left these unknown
+    auto const* const connectable = peer->find_if<std::nullptr_t>(TR_KEY_is_connectable);
+    EXPECT_NE(connectable, nullptr);
+    auto const* const encryption = peer->find_if<std::nullptr_t>(TR_KEY_prefers_encryption);
+    EXPECT_NE(encryption, nullptr);
+    // no bitfield yet, and the pex flags had no upload-only bit
+    EXPECT_NE(peer->find_if<std::nullptr_t>(TR_KEY_is_seed), nullptr);
+    EXPECT_NE(peer->find_if<std::nullptr_t>(TR_KEY_is_upload_only), nullptr);
+
+    // connection-only keys belong to peers
+    EXPECT_FALSE(peer->contains(TR_KEY_rate_to_client));
+
+
+    // cleanup
+    tr_torrentRemove(tor, false);
+    evutil_closesocket(sockets[1]);
 }
 
 TEST_F(RpcTest, recentlyActiveEmptyOnStartup)
