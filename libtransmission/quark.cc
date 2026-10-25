@@ -96,6 +96,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "cache-size-mb"sv, // rpc, tr_session::Settings
     "cache_size_mib"sv, // rpc, tr_session::Settings
     "cached_reads"sv, // rpc
+    "canonical_priority"sv, // rpc
     "checked_bytes"sv, // rpc
     "clientIsChoked"sv, // rpc
     "clientIsInterested"sv, // rpc
@@ -111,6 +112,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "completion_move_pending"sv, // .resume
     "config-dir"sv, // rpc
     "config_dir"sv, // rpc
+    "connection_changed_time"sv, // rpc
     "cookies"sv, // rpc
     "corrupt"sv, // .resume
     "corruptEver"sv, // rpc
@@ -219,14 +221,17 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "fromLtep"sv, // rpc
     "fromPex"sv, // rpc
     "fromTracker"sv, // rpc
+    "from_best"sv, // rpc
     "from_cache"sv, // rpc
     "from_dht"sv, // rpc
+    "from_first"sv, // rpc
     "from_holepunch"sv, // rpc
     "from_incoming"sv, // rpc
     "from_lpd"sv, // rpc
     "from_ltep"sv, // rpc
     "from_pex"sv, // rpc
     "from_tracker"sv, // rpc
+    "fruitless_count"sv, // rpc
     "group"sv, // .resume, rpc
     "group-get"sv, // rpc
     "group-set"sv, // rpc
@@ -245,6 +250,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "have_total"sv, // rpc
     "have_unchecked"sv, // rpc
     "have_valid"sv, // rpc
+    "holepunch_attempts"sv, // rpc
     "honorsSessionLimits"sv, // rpc
     "honors_session_limits"sv, // rpc
     "host"sv, // rpc
@@ -282,13 +288,20 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "isUTP"sv, // rpc
     "isUploadingTo"sv, // rpc
     "is_backup"sv, // rpc
+    "is_banned"sv, // rpc
+    "is_blocklisted"sv, // rpc
+    "is_connectable"sv, // rpc
+    "is_connected"sv, // rpc
+    "is_connecting"sv, // rpc
     "is_downloading"sv, // rpc
     "is_downloading_from"sv, // rpc
     "is_encrypted"sv, // rpc
     "is_finished"sv, // rpc
     "is_folder"sv, // rpc
+    "is_inactive"sv, // rpc
     "is_incoming"sv, // rpc
     "is_private"sv, // rpc
+    "is_seed"sv, // rpc
     "is_stalled"sv, // rpc
     "is_uploading_to"sv, // rpc
     "is_utp"sv, // rpc
@@ -311,6 +324,8 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "last_announce_succeeded"sv, // rpc
     "last_announce_time"sv, // rpc
     "last_announce_timed_out"sv, // rpc
+    "last_attempt_time"sv, // rpc
+    "last_piece_data_time"sv, // rpc
     "last_scrape_result"sv, // rpc
     "last_scrape_start_time"sv, // rpc
     "last_scrape_succeeded"sv, // rpc
@@ -363,6 +378,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "nextAnnounceTime"sv, // rpc
     "nextScrapeTime"sv, // rpc
     "next_announce_time"sv, // rpc
+    "next_attempt_time"sv, // rpc
     "next_scrape_time"sv, // rpc
     "nodes"sv, // dht.dat
     "nodes6"sv, // dht.dat
@@ -432,6 +448,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "port_test"sv, // rpc
     "preallocation"sv, // tr_session::Settings
     "preferred_transports"sv, // rpc, tr_session::Settings
+    "prefers_encryption"sv, // rpc
     "primary-mime-type"sv, // rpc
     "primary_mime_type"sv, // rpc
     "priorities"sv, // rpc
@@ -650,6 +667,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "statusbar-stats"sv, // gtk app, qt app
     "statusbar_stats"sv, // gtk app, qt app
     "supports_holepunch"sv, // rpc
+    "supports_utp"sv, // rpc
     "tag"sv, // rpc
     "tcp-enabled"sv, // rpc, tr_session::Settings
     "tcp_enabled"sv, // rpc, tr_session::Settings

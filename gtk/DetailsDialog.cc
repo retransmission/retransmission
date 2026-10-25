@@ -1011,6 +1011,10 @@ void DetailsDialog::Impl::refreshPeerList(std::vector<tr::app::Torrent const*> c
 
     for (auto const* const tor : torrents) {
         for (auto const& peer : tor->peers()) {
+            if (!peer.is_connected) {
+                continue;
+            }
+
             auto item = tr::app::PeerListItem{ *tor, peer };
             auto const key = item.key();
             peer_rows_.add_or_update(

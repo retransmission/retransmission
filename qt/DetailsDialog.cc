@@ -849,6 +849,10 @@ void DetailsDialog::refreshUI()
 
     for (Torrent const* const tor : torrents) {
         for (auto const& peer : tor->peers()) {
+            if (!peer.is_connected) {
+                continue;
+            }
+
             auto item = PeerListItem{ *tor, peer };
             auto const key = item.key();
             peers_.add_or_update(

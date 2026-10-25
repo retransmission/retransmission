@@ -73,6 +73,7 @@ struct Peer {
     size_t active_reqs_to_client = 0;
     size_t active_reqs_to_peer = 0;
     uint16_t port = 0;
+    bool is_connected = true; // older daemons list only connected peers and do not send the key
     bool is_encrypted = false;
 
     template<auto MemberPtr>
@@ -85,6 +86,7 @@ struct Peer {
         Field<&Peer::client_name>{ TR_KEY_client_name },
         Field<&Peer::flags>{ TR_KEY_flag_str },
         Field<&Peer::have_total>{ TR_KEY_have_total },
+        Field<&Peer::is_connected>{ TR_KEY_is_connected },
         Field<&Peer::is_encrypted>{ TR_KEY_is_encrypted },
         Field<&Peer::port>{ TR_KEY_port },
         Field<&Peer::progress>{ TR_KEY_progress },
