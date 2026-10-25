@@ -410,7 +410,42 @@ struct tr_file_view {
     bool wanted = {}; // do we want to download this file?
 };
 
+// What the swarm remembers about a peer, whether or not it is connected.
+// Times are epoch seconds; 0 means never.
+struct tr_known_peer_stat {
+    // the peer's listening address, which may differ from a connected socket's address
+    std::string addr;
+    uint16_t port = {};
+
+    tr_peer_from from_first = {};
+    tr_peer_from from_best = {};
+
+    // nullopt when we have not learned the answer yet
+    std::optional<bool> is_connectable;
+    std::optional<bool> supports_utp;
+    std::optional<bool> prefers_encryption;
+    std::optional<bool> supports_holepunch;
+
+    time_t last_attempt_time = {};
+    time_t connection_changed_time = {};
+    time_t last_piece_data_time = {};
+    time_t next_attempt_time = {};
+
+    uint32_t canonical_priority = {};
+    uint8_t fruitless_count = {};
+    uint8_t holepunch_attempts = {};
+
+    bool is_connected = {};
+    bool is_connecting = {};
+    bool is_seed = {};
+    bool is_banned = {};
+    bool is_blocklisted = {};
+    bool is_inactive = {};
+};
+
 struct tr_peer_stat {
+    tr_known_peer_stat known;
+
     std::string addr;
     std::string flag_str;
 
