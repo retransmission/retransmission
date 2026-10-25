@@ -225,9 +225,13 @@ void tr_peer_info::merge(tr_peer_info& that) noexcept
     }
     /* is_connected_ should already be set */
     /* keep is_seed_ as-is */
-    /* preserve upload_only_ when peer is still connected */
+    /* the connected peer's upload_only_ replaces any older guess, unknown included */
     if (that.is_connected()) {
-        set_upload_only(that.is_upload_only());
+        if (that.is_seed()) {
+            set_upload_only();
+        } else {
+            is_upload_only_ = that.is_upload_only_;
+        }
     }
 
     if (that.outgoing_handshake_) {
@@ -2005,9 +2009,39 @@ namespace
 namespace peer_stat_helpers
 {
 
+[[nodiscard]] auto get_known_peer_stats(tr_torrent const& tor, tr_peer_info const& info, time_t now)
+{
+    return tr_known_peer_stat{
+        .addr = info.listen_address().display_name(),
+        .port = info.listen_port().host(),
+        .from_first = info.from_first(),
+        .from_best = info.from_best(),
+        .is_connectable = info.is_connectable(),
+        .supports_utp = info.supports_utp(),
+        .prefers_encryption = info.prefers_encryption(),
+        .supports_holepunch = info.supports_holepunch(),
+        .is_seed = info.seed_status(),
+        .is_upload_only = info.upload_only_hint(),
+        .last_attempt_time = info.connection_attempt_time(),
+        .connection_changed_time = info.connection_changed_time(),
+        .last_piece_data_time = info.latest_piece_data_time(),
+        .next_attempt_time = info.next_connection_attempt_time(now),
+        .canonical_priority = info.get_canonical_priority(),
+        .fruitless_count = info.fruitless_connection_count(),
+        .holepunch_attempts = info.holepunch_attempt_count(),
+        .is_connected = info.is_connected(),
+        .is_connecting = info.has_handshake(),
+        .is_banned = info.is_banned(),
+        .is_blocklisted = info.is_blocklisted(tor.session->blocklist()),
+        .is_inactive = info.is_inactive(now),
+    };
+}
+
 [[nodiscard]] auto get_peer_stats(tr_peerMsgs const* peer, time_t now, uint64_t now_msec)
 {
     auto stats = tr_peer_stat{};
+
+    stats.known = get_known_peer_stats(*peer->swarm->tor, *peer->peer_info, now);
 
     auto const [addr, port] = peer->socket_address();
 
@@ -2115,6 +2149,28 @@ std::vector<tr_peer_stat> tr_peerMgrPeerStats(tr_torrent const* tor)
     std::ranges::transform(peers, std::data(ret), [now, now_msec](auto const& peer) {
         return peer_stat_helpers::get_peer_stats(peer.get(), now, now_msec);
     });
+    return ret;
+}
+
+std::vector<tr_known_peer_stat> tr_peerMgrKnownPeerStats(tr_torrent const* tor, bool const with_connected)
+{
+    TR_ASSERT(tr_isTorrent(tor));
+    TR_ASSERT(tor->swarm->manager != nullptr);
+
+    auto const lock = tor->unique_lock();
+    auto const now = tr_time();
+    auto ret = std::vector<tr_known_peer_stat>{};
+    if (with_connected) {
+        for (auto const& peer : tor->swarm->peers) {
+            ret.emplace_back(peer_stat_helpers::get_known_peer_stats(*tor, *peer->peer_info, now));
+        }
+    }
+    for (auto const& peer_info : std::views::values(tor->swarm->connectable_pool)) {
+        if (!peer_info->is_connected()) {
+            ret.emplace_back(peer_stat_helpers::get_known_peer_stats(*tor, *peer_info, now));
+        }
+    }
+
     return ret;
 }
 
