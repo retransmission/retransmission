@@ -666,6 +666,7 @@ void add_known_peer_keys(tr_variant::Map& peer_map, tr_known_peer_stat const& kn
         peer_map.try_emplace(TR_KEY_is_utp, peer.is_utp);
         peer_map.try_emplace(TR_KEY_is_uploading_to, peer.is_uploading_to);
         peer_map.try_emplace(TR_KEY_supports_holepunch, peer.supports_holepunch);
+        peer_map.try_emplace(TR_KEY_supports_pex, peer.supports_pex);
         peer_map.try_emplace(TR_KEY_peer_is_choked, peer.peer_is_choked);
         peer_map.try_emplace(TR_KEY_peer_is_interested, peer.peer_is_interested);
         peer_map.try_emplace(TR_KEY_port, peer.port);
@@ -681,7 +682,7 @@ void add_known_peer_keys(tr_variant::Map& peer_map, tr_known_peer_stat const& kn
     // Not-connected peers carry neutral values for the connection-only keys
     // so that clients which read them unconditionally keep working.
     for (auto const& known : known_peers) {
-        auto peer_map = tr_variant::Map{ 40U };
+        auto peer_map = tr_variant::Map{ 41U };
         peer_map.try_emplace(TR_KEY_active_reqs_to_client, 0);
         peer_map.try_emplace(TR_KEY_active_reqs_to_peer, 0);
         peer_map.try_emplace(TR_KEY_address, known.addr);
@@ -696,6 +697,7 @@ void add_known_peer_keys(tr_variant::Map& peer_map, tr_known_peer_stat const& kn
         peer_map.try_emplace(TR_KEY_is_utp, false);
         peer_map.try_emplace(TR_KEY_is_uploading_to, false);
         peer_map.try_emplace(TR_KEY_supports_holepunch, make_tristate(known.supports_holepunch));
+        peer_map.try_emplace(TR_KEY_supports_pex, false);
         peer_map.try_emplace(TR_KEY_peer_is_choked, true);
         peer_map.try_emplace(TR_KEY_peer_is_interested, false);
         peer_map.try_emplace(TR_KEY_port, known.port);

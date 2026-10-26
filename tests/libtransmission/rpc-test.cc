@@ -1179,6 +1179,7 @@ TEST_F(RpcTest, torrentGetPeersIncludesNotConnected)
     EXPECT_EQ("pex"sv, peer->value_if<std::string_view>(TR_KEY_from_first).value_or(""sv));
     EXPECT_EQ(true, peer->value_if<bool>(TR_KEY_supports_utp));
     EXPECT_EQ(0, peer->value_if<int64_t>(TR_KEY_rate_to_client).value_or(-1));
+    EXPECT_EQ(false, peer->value_if<bool>(TR_KEY_supports_pex));
 
     // the pex flags left these unknown
     auto const* const connectable = peer->find_if<std::nullptr_t>(TR_KEY_is_connectable);

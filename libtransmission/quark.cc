@@ -667,6 +667,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "statusbar-stats"sv, // gtk app, qt app
     "statusbar_stats"sv, // gtk app, qt app
     "supports_holepunch"sv, // rpc
+    "supports_pex"sv, // rpc
     "supports_utp"sv, // rpc
     "tag"sv, // rpc
     "tcp-enabled"sv, // rpc, tr_session::Settings

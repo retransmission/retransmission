@@ -2072,6 +2072,7 @@ namespace peer_stat_helpers
     stats.is_uploading_to = peer->is_active(tr_direction::ClientToPeer);
     stats.is_seed = peer->is_seed();
     stats.supports_holepunch = peer->can_ut_holepunch();
+    stats.supports_pex = peer->can_ut_pex();
 
     stats.bytes_to_peer = peer->bytes_sent_to_peer.count(now, CancelHistorySec);
     stats.bytes_to_client = peer->bytes_sent_to_client.count(now, CancelHistorySec);

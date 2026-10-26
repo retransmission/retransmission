@@ -1241,4 +1241,5 @@ Transmission 4.2.0 (`rpc_version_semver` 7.0.0, `rpc_version`: 21)
 | `torrent_get` | new arg `peers.last_piece_data_time`
 | `torrent_get` | new arg `peers.next_attempt_time`
 | `torrent_get` | new arg `peers.prefers_encryption`
+| `torrent_get` | new arg `peers.supports_pex`
 | `torrent_get` | new arg `peers.supports_utp`
