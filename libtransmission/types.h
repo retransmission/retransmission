@@ -488,6 +488,8 @@ struct tr_peer_stat {
     bool peer_is_choked = {};
     bool peer_is_interested = {};
     bool supports_holepunch = {};
+    // we and the peer swap peer lists (ut_pex); false for private torrents
+    bool supports_pex = {};
 };
 
 /** @brief Used by `tr_sessionGetStats()` and `tr_sessionGetCumulativeStats()` */
