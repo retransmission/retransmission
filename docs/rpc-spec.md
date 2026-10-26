@@ -1236,4 +1236,5 @@ Transmission 4.2.0 (`rpc_version_semver` 6.1.0, `rpc_version`: 20)
 | `torrent_get` | new arg `peers.is_seed`
 | `torrent_get` | new arg `peers.is_upload_only`
 | `torrent_get` | new arg `peers.prefers_encryption`
+| `torrent_get` | new arg `peers.supports_pex`
 | `torrent_get` | new arg `peers.supports_utp`

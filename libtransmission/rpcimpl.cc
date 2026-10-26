@@ -666,6 +666,7 @@ void add_known_peer_keys(tr_variant::Map& peer_map, tr_known_peer_stat const& kn
         peer_map.try_emplace(TR_KEY_is_utp, peer.is_utp);
         peer_map.try_emplace(TR_KEY_is_uploading_to, peer.is_uploading_to);
         peer_map.try_emplace(TR_KEY_supports_holepunch, peer.supports_holepunch);
+        peer_map.try_emplace(TR_KEY_supports_pex, peer.supports_pex);
         peer_map.try_emplace(TR_KEY_peer_is_choked, peer.peer_is_choked);
         peer_map.try_emplace(TR_KEY_peer_is_interested, peer.peer_is_interested);
         peer_map.try_emplace(TR_KEY_port, peer.port);

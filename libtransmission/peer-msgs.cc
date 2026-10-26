@@ -587,6 +587,11 @@ public:
         return active;
     }
 
+    [[nodiscard]] bool can_ut_pex() const noexcept override
+    {
+        return can_send_ut_pex();
+    }
+
     [[nodiscard]] bool can_ut_holepunch() const noexcept override
     {
         return tor_.allows_holepunch() && ut_holepunch_id_ != 0U;
