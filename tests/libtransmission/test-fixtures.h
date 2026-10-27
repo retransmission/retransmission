@@ -74,6 +74,15 @@ inline constexpr auto LoopbackInterface = "lo"sv;
 inline constexpr auto LoopbackInterface = "lo0"sv;
 #endif
 
+// a network interface other than loopback, for tests that bind to two interfaces,
+// or nullopt when the host has none
+[[nodiscard]] inline std::optional<std::string> otherInterface()
+{
+    auto const interfaces = tr_net_interfaces();
+    auto const other = std::ranges::find_if(interfaces, [](auto const& iface) { return iface.name != LoopbackInterface; });
+    return other != std::end(interfaces) ? std::optional{ other->name } : std::nullopt;
+}
+
 // the index of the interface the kernel has `sock` bound to, 0 when it has none,
 // or nullopt when the kernel can't report it
 [[nodiscard]] inline std::optional<unsigned> readBoundInterfaceIndex(
