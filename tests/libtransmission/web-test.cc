@@ -671,11 +671,7 @@ TEST_F(WebTest, timeoutIsReported)
     EXPECT_NE(std::string::npos, response.errmsg->find("curl error: ")) << *response.errmsg;
 }
 
-#if defined(__linux__)
-auto constexpr LoopbackInterface = "lo"sv;
-#elif !defined(_WIN32)
-auto constexpr LoopbackInterface = "lo0"sv;
-#endif
+using tr::test::LoopbackInterface;
 
 TEST_F(WebTest, interfaceBindingKeepsBindAddress)
 {
@@ -695,6 +691,18 @@ TEST_F(WebTest, interfaceBindingKeepsBindAddress)
     auto const response = fetch(options());
     EXPECT_EQ(200, response.status) << response.errmsg.value_or("");
     EXPECT_EQ("127.0.0.1"sv, response.primary_ip);
+}
+
+TEST_F(WebTest, missingInterfaceFailsInsteadOfFallingBack)
+{
+    // the default route reaches the server, so a fetch that
+    // drops the failed binding would succeed
+    mediator_.bind_interface_ = "tr-no-such-interface";
+
+    auto const response = fetch(options());
+    EXPECT_EQ(0, response.status);
+    EXPECT_FALSE(response.did_connect);
+    EXPECT_TRUE(std::empty(server4_->lastRequest().method));
 }
 
 TEST_F(WebTest, blockedInterfaceIsRefused)

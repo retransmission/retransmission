@@ -520,7 +520,7 @@ private:
 struct tr_session;
 
 // whether tr_netSetSocketInterface() can bind a socket to a named interface
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(__linux__)
 inline constexpr bool TrNetCanBindInterface = true;
 #else
 inline constexpr bool TrNetCanBindInterface = false;
