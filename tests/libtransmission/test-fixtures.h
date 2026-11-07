@@ -478,6 +478,11 @@ protected:
         return session_->peer_mgr_.get();
     }
 
+    [[nodiscard]] tr_rpc_server* rpcServer() const noexcept
+    {
+        return session_->rpc_server_.get();
+    }
+
     // Whether a request refill is waiting for finished disk writes. Session thread only.
     [[nodiscard]] bool requestsDeferred() const noexcept
     {
