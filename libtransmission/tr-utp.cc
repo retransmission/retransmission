@@ -29,6 +29,10 @@ void tr_utp_init(tr_session* /*session*/)
 {
 }
 
+void tr_utp_set_udp_buffers(tr_session* /*session*/, int /*udp_rcvbuf*/, int /*udp_sndbuf*/)
+{
+}
+
 bool tr_utp_packet(
     unsigned char const* /*buf*/,
     size_t /*buflen*/,
@@ -177,6 +181,37 @@ void tr_utp_init(tr_session* session)
     session->utp_context = ctx;
     session->utp_timer = session->timerMaker().create(timer_callback, session);
     restart_timer(session);
+
+    if (session->udp_core_) {
+        tr_utp_set_udp_buffers(session, session->udp_core_->receive_buffer(), session->udp_core_->send_buffer());
+    }
+}
+
+void tr_utp_set_udp_buffers(tr_session* session, int const udp_rcvbuf, int const udp_sndbuf)
+{
+    auto* const ctx = session->utp_context;
+    if (ctx == nullptr) {
+        return;
+    }
+
+    utp_context_set_option(ctx, UTP_SNDBUF, tr_peer_socket_utp::socket_window(udp_sndbuf));
+
+    auto const window = tr_peer_socket_utp::socket_window(udp_rcvbuf);
+    if (window == utp_context_get_option(ctx, UTP_RCVBUF)) {
+        return; // a rebuilt UDP core with the same buffers: nothing to set or report
+    }
+
+    utp_context_set_option(ctx, UTP_RCVBUF, window);
+    if (window < tr_peer_socket_utp::socket_window(0)) {
+        tr_logAddInfo(
+            fmt::format("The UDP receive buffer holds {} bytes, which limits each µTP download to that window", window));
+#ifdef __linux__
+        // the receive buffer tr-udp.cc asks for, shared by every µTP connection
+        static auto constexpr RecommendedRmemMax = 4 * 1024 * 1024;
+        tr_logAddInfo(
+            fmt::format("For faster µTP downloads, add 'net.core.rmem_max = {}' to /etc/sysctl.conf", RecommendedRmemMax));
+#endif
+    }
 }
 
 // NOLINTNEXTLINE(misc-const-correctness)

@@ -36,6 +36,10 @@ public:
 
     static void init(struct_utp_context* ctx);
 
+    // libutp's per-connection window (UTP_RCVBUF or UTP_SNDBUF) for a UDP socket whose
+    // SO_RCVBUF or SO_SNDBUF, as getsockopt() reports it, is `udp_buffer`; 0 or less means unknown.
+    [[nodiscard]] static int socket_window(int udp_buffer) noexcept;
+
 protected:
     explicit tr_peer_socket_utp(tr_socket_address const& socket_address);
 };

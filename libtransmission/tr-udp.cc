@@ -13,7 +13,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utility> // std::cmp_less
+#include <utility> // std::cmp_less, std::pair
 
 #ifdef _WIN32
 #include <ws2tcpip.h>
@@ -54,8 +54,9 @@ namespace
 }
 
 // Since we use a single UDP socket in order to implement multiple
-// µTP sockets, try to set up huge buffers.
-void set_socket_buffers(tr_socket_t fd, bool large)
+// µTP sockets, try to set up huge buffers. Returns the receive and send
+// buffers getsockopt() reports, each 0 for small buffers or when it is unknown.
+std::pair<int, int> set_socket_buffers(tr_socket_t fd, bool large)
 {
     static auto constexpr RecvBufferSize = 4 * 1024 * 1024;
     static auto constexpr SendBufferSize = 1 * 1024 * 1024;
@@ -85,13 +86,6 @@ void set_socket_buffers(tr_socket_t fd, bool large)
             sbuf = 0;
         }
 
-        if (rbuf < RecvBufferSize) {
-            tr_logAddDebug(fmt::format("Couldn't set receive buffer: requested {}, got {}", RecvBufferSize, rbuf));
-#ifdef __linux__
-            tr_logAddDebug(fmt::format("Please add the line 'net.core.rmem_max = {}' to /etc/sysctl.conf", RecvBufferSize));
-#endif
-        }
-
         if (sbuf < SendBufferSize) {
             tr_logAddDebug(fmt::format("Couldn't set send buffer: requested {}, got {}", SendBufferSize, sbuf));
 #ifdef __linux__
@@ -99,6 +93,8 @@ void set_socket_buffers(tr_socket_t fd, bool large)
 #endif
         }
     }
+
+    return { rbuf, sbuf };
 }
 
 // Hands one datagram to its protocol. Returns true for a µTP packet.
@@ -813,6 +809,17 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
         return;
     }
 
+    // keeps the smallest known size: every µTP connection may use either socket
+    auto const note_buffers = [this](std::pair<int, int> const buffers) {
+        auto const keep_smallest = [](int& kept, int const size) {
+            if (size > 0 && (kept == 0 || size < kept)) {
+                kept = size;
+            }
+        };
+        keep_smallest(receive_buffer_, buffers.first);
+        keep_smallest(send_buffer_, buffers.second);
+    };
+
     if (!session.has_ip_protocol(TR_AF_INET)) {
         // no IPv4; do nothing
     } else if (tr_socket_t const sock = socket(PF_INET, SOCK_DGRAM, 0); is_valid_socket(sock)) {
@@ -844,7 +851,7 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
         } else {
             tr_logAddInfo(fmt::format("Bound UDP IPv4 address {:s}", tr_socket_address::display_name(addr, udp_port_)));
             session_.setSocketDiffServ(sock, TR_AF_INET);
-            set_socket_buffers(sock, session_.allowsUTP());
+            note_buffers(set_socket_buffers(sock, session_.allowsUTP()));
             enable_receive_coalescing(sock);
             if (send_queue4_) {
                 send_queue4_->enable_segmentation(sock);
@@ -896,7 +903,7 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
         } else {
             tr_logAddInfo(fmt::format("Bound UDP IPv6 address {:s}", tr_socket_address::display_name(addr, udp_port_)));
             session_.setSocketDiffServ(sock, TR_AF_INET6);
-            set_socket_buffers(sock, session_.allowsUTP());
+            note_buffers(set_socket_buffers(sock, session_.allowsUTP()));
             enable_receive_coalescing(sock);
             if (send_queue6_) {
                 send_queue6_->enable_segmentation(sock);
@@ -918,6 +925,11 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
 
     if (!is_valid_socket(udp4_socket_) && !is_valid_socket(udp6_socket_)) {
         tr_logAddError("Couldn't create any UDP sockets.");
+    }
+
+    // At session start, tr_utp_init() applies them instead: the µTP context doesn't exist yet.
+    if (session_.allowsUTP()) {
+        tr_utp_set_udp_buffers(&session_, receive_buffer_, send_buffer_);
     }
 }
 
