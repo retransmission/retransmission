@@ -25,8 +25,8 @@ void tr_utp_init(tr_session* session);
 // The clock µTP runs on, in microseconds: monotonic, with an arbitrary epoch.
 [[nodiscard]] uint64_t tr_utp_now_us();
 
-// Hands one datagram to µTP, which takes received_us (on tr_utp_now_us()'s clock) as the time it
-// arrived and the current time while it handles it. Returns true for a µTP packet.
+// Hands one datagram to µTP. received_us, on tr_utp_now_us()'s clock, is when it arrived, which
+// libutp takes for its one-way delay sample. Returns true for a µTP packet.
 [[nodiscard]] bool tr_utp_packet(
     unsigned char const* buf,
     size_t buflen,
@@ -37,14 +37,13 @@ void tr_utp_init(tr_session* session);
 
 void tr_utp_issue_deferred_acks(tr_session* ss);
 
-// While alive, everything libutp does on ctx takes one time as the current time instead of
-// reading the clock for each packet: the given time, or one reading of ctx's clock. A scope
-// opened while another holds ctx's time changes nothing.
+// While alive, everything libutp does on ctx takes one reading of ctx's clock as the current
+// time instead of reading the clock several times per packet. A scope opened while another
+// holds ctx's time changes nothing.
 class tr_utp_time_scope
 {
 public:
     explicit tr_utp_time_scope(struct_utp_context* ctx);
-    tr_utp_time_scope(struct_utp_context* ctx, uint64_t now_us);
     ~tr_utp_time_scope();
 
     tr_utp_time_scope(tr_utp_time_scope const&) = delete;

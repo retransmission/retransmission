@@ -5,10 +5,11 @@
 
 #ifdef WITH_UTP
 
+#include <algorithm> // std::max
 #include <array>
 #include <cerrno> // ENOBUFS
 #include <cstddef> // size_t, std::byte
-#include <cstdint> // SIZE_MAX, uint32_t
+#include <cstdint> // SIZE_MAX, uint32_t, uint64_t
 #include <deque>
 #include <memory>
 #include <optional>
@@ -56,6 +57,7 @@ protected:
         size_t n_received = 0;
         size_t n_batches = 0;
         size_t n_clock_reads = 0;
+        uint32_t max_stamp_lag_us = 0; // how far the timestamps of sent packets trail the clock
     };
 
     void SetUp() override
@@ -109,19 +111,29 @@ protected:
     {
         ++now_msec_;
         ++endpoint.n_batches;
+        auto const scope = held_time_ ? std::optional<tr_utp_time_scope>{ std::in_place, endpoint.ctx } : std::nullopt;
         auto const [from, fromlen] = endpoint.peer->address.to_sockaddr();
         for (auto batch = std::exchange(endpoint.inbox, {}); auto const& packet : batch) {
             ++endpoint.n_received;
-            auto const scope = held_time_ ? std::optional<tr_utp_time_scope>{ std::in_place, endpoint.ctx, now_msec_ * 1000U } :
-                                            std::nullopt;
-            utp_process_udp(
-                endpoint.ctx,
-                reinterpret_cast<byte const*>(std::data(packet)),
-                std::size(packet),
-                reinterpret_cast<sockaddr const*>(&from),
-                fromlen);
+            auto const processing = ScopedFlag{ is_processing_udp_ };
+            if (held_time_) {
+                // as with kernel receive timestamps, the packet arrived before the batch was read
+                utp_process_udp_received(
+                    endpoint.ctx,
+                    reinterpret_cast<byte const*>(std::data(packet)),
+                    std::size(packet),
+                    reinterpret_cast<sockaddr const*>(&from),
+                    fromlen,
+                    now_msec_ * 1000U - ArrivalLagUs);
+            } else {
+                utp_process_udp(
+                    endpoint.ctx,
+                    reinterpret_cast<byte const*>(std::data(packet)),
+                    std::size(packet),
+                    reinterpret_cast<sockaddr const*>(&from),
+                    fromlen);
+            }
         }
-        auto const scope = held_time_ ? std::optional<tr_utp_time_scope>{ std::in_place, endpoint.ctx } : std::nullopt;
         tr_peer_socket_utp::read_received();
         utp_issue_deferred_acks(endpoint.ctx);
     }
@@ -182,14 +194,43 @@ protected:
     FakeTimerMaker timer_maker_;
     std::array<std::byte, 1024> chunk_ = {};
     uint64_t now_msec_ = 1000;
-    bool held_time_ = false; // whether deliverAll() holds libutp's time per packet and batch, as tr-udp does
+    bool is_processing_udp_ = false; // inside utp_process_udp()
+
+    struct ScopedFlag {
+        explicit ScopedFlag(bool& flag)
+            : flag_{ flag }
+        {
+            flag_ = true;
+        }
+        ScopedFlag(ScopedFlag const&) = delete;
+        ScopedFlag& operator=(ScopedFlag const&) = delete;
+        ScopedFlag(ScopedFlag&&) = delete;
+        ScopedFlag& operator=(ScopedFlag&&) = delete;
+        ~ScopedFlag()
+        {
+            flag_ = false;
+        }
+        bool& flag_;
+    };
+    bool held_time_ = false; // whether deliverAll() holds libutp's time per batch, as tr-udp does
+    static constexpr auto ArrivalLagUs = uint64_t{ 500U };
 
 private:
     static uint64 onSendto(utp_callback_arguments* const args)
     {
-        auto const* const self = static_cast<Endpoint*>(utp_context_get_userdata(args->context));
+        auto* const self = static_cast<Endpoint*>(utp_context_get_userdata(args->context));
         auto const* const bytes = reinterpret_cast<std::byte const*>(args->buf);
         self->peer->inbox.emplace_back(bytes, bytes + args->len);
+
+        // a µTP header's send time, big-endian, follows its type, extension and connection id
+        if (args->len >= 8U) {
+            auto const stamp = (uint32_t{ args->buf[4] } << 24U) |
+                (uint32_t{ args->buf[5] } << 16U) |
+                (uint32_t{ args->buf[6] } << 8U) |
+                uint32_t{ args->buf[7] };
+            auto const now = static_cast<uint32_t>(self->test->now_msec_ * 1000U);
+            self->max_stamp_lag_us = std::max(self->max_stamp_lag_us, now - stamp);
+        }
         return 0;
     }
 
@@ -430,6 +471,20 @@ TEST_F(PeerSocketUtpTest, heldTimeReadsClockOncePerBatch)
 
     ASSERT_GT(receiver_.n_received, size_t{ 40U });
     EXPECT_LE(receiver_.n_clock_reads, 2U * (receiver_.n_batches + 1U)); // + 1 for readAll()
+}
+
+// A packet's arrival time goes into libutp's delay sample only. Packets sent while it is handled,
+// such as the reply to a connection request, carry the time they were sent.
+TEST_F(PeerSocketUtpTest, sentPacketsCarrySendTimeNotArrivalTime)
+{
+    held_time_ = true;
+    connect();
+    writeTwiceTheWindow();
+    EXPECT_GT(readAll(), size_t{});
+    deliverAll();
+
+    EXPECT_EQ(0U, receiver_.max_stamp_lag_us);
+    EXPECT_EQ(0U, sender_.max_stamp_lag_us);
 }
 
 } // namespace
