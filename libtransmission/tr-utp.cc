@@ -54,10 +54,6 @@ tr_utp_time_scope::tr_utp_time_scope(struct_utp_context* /*ctx*/)
 {
 }
 
-tr_utp_time_scope::tr_utp_time_scope(struct_utp_context* /*ctx*/, uint64_t /*now_us*/)
-{
-}
-
 tr_utp_time_scope::~tr_utp_time_scope() = default;
 
 void tr_utp_close(tr_session* /*session*/)
@@ -216,9 +212,8 @@ bool tr_utp_packet(
     tr_session* ss,
     uint64_t const received_us)
 {
-    // the delay libutp measures is from when the packet arrived
-    auto const scope = tr_utp_time_scope{ ss->utp_context, received_us };
-    return utp_process_udp(ss->utp_context, buf, buflen, from, fromlen) != 0;
+    auto const scope = tr_utp_time_scope{ ss->utp_context };
+    return utp_process_udp_received(ss->utp_context, buf, buflen, from, fromlen, received_us) != 0;
 }
 
 // NOLINTNEXTLINE(misc-const-correctness)
@@ -230,14 +225,8 @@ void tr_utp_issue_deferred_acks(tr_session* ss)
 }
 
 tr_utp_time_scope::tr_utp_time_scope(struct_utp_context* const ctx)
-    : ctx_{ utp_context_hold_time(ctx) != 0 ? ctx : nullptr }
+    : ctx_{ ctx != nullptr && utp_context_hold_time(ctx) != 0 ? ctx : nullptr }
 {
-}
-
-tr_utp_time_scope::tr_utp_time_scope(struct_utp_context* const ctx, uint64_t const now_us)
-    : ctx_{ ctx }
-{
-    utp_context_set_time(ctx, now_us);
 }
 
 tr_utp_time_scope::~tr_utp_time_scope()

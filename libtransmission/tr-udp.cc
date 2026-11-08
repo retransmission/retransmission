@@ -367,6 +367,7 @@ bool read_datagrams(evutil_socket_t const s, tr_session* const session)
         }
 
         auto const clock = ReceiveClock{};
+        auto const time_scope = tr_utp_time_scope{ session->utp_context }; // one clock read per batch
         for (int i = 0; i < n_read; ++i) {
             auto& datagram = datagrams[i];
             auto& header = headers[i];
