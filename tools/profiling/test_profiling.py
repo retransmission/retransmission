@@ -298,6 +298,22 @@ class HarnessTest(unittest.TestCase):
             launch.assert_not_called()
             rpc.assert_not_called()
 
+    @unittest.skipUnless(sys.platform == "linux", "Linux lets SO_REUSEADDR sockets share a UDP port")
+    def test_busy_udp_port_fails_when_its_socket_reuses_the_address(self):
+        # A daemon's UDP socket that set SO_REUSEADDR still makes the peer port busy.
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp, \
+                socket.socket(socket.AF_INET, socket.SOCK_STREAM) as rpc_probe:
+            udp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            udp.bind(("0.0.0.0", 0))
+            rpc_probe.bind(("0.0.0.0", 0))
+            peer_port, rpc_port = udp.getsockname()[1], rpc_probe.getsockname()[1]
+            rpc_probe.close()
+            with ExitStack() as stack, patch("benchmark.subprocess.Popen") as launch, patch("benchmark.Rpc") as rpc:
+                with self.assertRaises(OSError):
+                    start_daemon(stack, Path("daemon"), Path("unused"), Path("unused"), "seed", rpc_port, peer_port)
+                launch.assert_not_called()
+                rpc.assert_not_called()
+
     def test_verified_throughput_uses_unique_verified_bytes(self):
         samples = [
             {"elapsed_seconds": t, "left_until_done": remaining, "downloaded_ever": 999999}
@@ -395,7 +411,7 @@ class RunScriptTest(unittest.TestCase):
             docker.write_text(
                 "#!/usr/bin/env python3\nimport json, os, sys\n"
                 "print(json.dumps({'command': sys.argv[1:], 'profiling': os.environ['BLOCK_PROFILING'], "
-                "'workers': os.environ['DISK_IO_WORKERS'], 'encryption': os.environ['PEER_ENCRYPTION']}))\n")
+                "'workers': os.environ['DISK_IO_WORKERS'], 'encryption': os.environ['PEER_ENCRYPTION'], 'transport': os.environ['PEER_TRANSPORT']}))\n")
             git.chmod(0o755)
             docker.chmod(0o755)
             script = Path(__file__).with_name("run.sh").resolve()
@@ -405,7 +421,7 @@ class RunScriptTest(unittest.TestCase):
                 with self.subTest(storage=storage):
                     result = subprocess.run(
                         ["bash", str(script), "--block-profiling", "OFF", "--disk-io-workers", "4",
-                         "--encryption", "allowed", "--storage", storage],
+                         "--encryption", "allowed", "--transport", "utp", "--storage", storage],
                         env=dict(env, WORK_DIRECTORY=str(root / "payload")), check=True, capture_output=True, text=True)
                     calls = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
                     self.assertEqual(len(calls), 2)  # docker info output is redirected.
@@ -416,6 +432,7 @@ class RunScriptTest(unittest.TestCase):
                         self.assertEqual(call["profiling"], "OFF")
                         self.assertEqual(call["workers"], "4")
                         self.assertEqual(call["encryption"], "allowed")
+                        self.assertEqual(call["transport"], "utp")
 
             # With no override, both compose invocations use run.sh's default.
             default_env = dict(env)
