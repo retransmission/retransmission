@@ -2,19 +2,28 @@
 // It may be used under the MIT (SPDX: MIT) license.
 // License text can be found in the licenses/ folder.
 
+#include <algorithm> // std::min, std::ranges::find_if
 #include <array>
 #include <cerrno>
 #include <cstddef>
+#include <cstdint> // uint16_t
 #include <cstring> // std::memcpy
+#include <ctime> // time_t
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility> // std::cmp_less
 
 #ifdef _WIN32
 #include <ws2tcpip.h>
 #else
+#include <netinet/in.h> // IPPROTO_UDP
 #include <sys/socket.h> // setsockopt, SOL_SOCKET, bind
+#endif
+
+#ifdef __linux__
+#include <netinet/udp.h> // UDP_GRO, UDP_SEGMENT
 #endif
 
 #include <event2/event.h>
@@ -29,6 +38,7 @@
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/macros.h"
 #include "libtransmission/tr-utp.h"
+#include "libtransmission/utils.h" // tr_time()
 
 namespace
 {
@@ -135,12 +145,58 @@ bool handle_packet(
     return false;
 }
 
-auto constexpr DatagramBufferSize = size_t{ 8192U };
+// The largest UDP datagram, and the most a coalesced read of several datagrams holds.
+auto constexpr DatagramBufferSize = size_t{ 65536U };
+
+// Lets the kernel coalesce incoming datagrams of one flow into one read, where it can.
+void enable_receive_coalescing([[maybe_unused]] tr_socket_t const sock)
+{
+    // Only the recvmmsg() version of read_datagrams() splits a UDP_GRO read.
+#if defined(UDP_GRO) && defined(HAVE_RECVMMSG)
+    static int constexpr On = 1;
+    (void)setsockopt(sock, IPPROTO_UDP, UDP_GRO, &On, sizeof(On));
+#endif
+}
+
+#if defined(HAVE_RECVMMSG) && defined(UDP_GRO)
+// Hands each datagram in `buf` to handle_packet(). With UDP_GRO, `buf` can hold several
+// datagrams of `segment_size` bytes each, the last possibly shorter.
+bool handle_read(
+    tr_session* const session,
+    unsigned char* const buf,
+    size_t const buflen,
+    size_t const segment_size,
+    sockaddr* const from_sa,
+    socklen_t const fromlen)
+{
+    if (segment_size >= buflen) {
+        return handle_packet(session, buf, buflen, from_sa, fromlen);
+    }
+
+    auto got_utp_packet = false;
+    for (size_t offset = 0; offset < buflen; offset += segment_size) {
+        auto* const segment = buf + offset;
+        auto const len = std::min(segment_size, buflen - offset);
+        if (segment[0] == 'd') {
+            // handle_packet() zero-terminates DHT packets, which would overwrite the next segment.
+            // On the heap: see read_datagrams().
+            thread_local auto const copy = std::make_unique<std::array<unsigned char, DatagramBufferSize>>();
+            std::memcpy(std::data(*copy), segment, len);
+            got_utp_packet |= handle_packet(session, std::data(*copy), len, from_sa, fromlen);
+        } else {
+            got_utp_packet |= handle_packet(session, segment, len, from_sa, fromlen);
+        }
+    }
+    return got_utp_packet;
+}
+#endif
 
 #ifdef HAVE_RECVMMSG
-// Datagrams read per recvmmsg() call. µTP at full speed delivers tens of thousands of
+// Reads per recvmmsg() call. µTP at full speed delivers tens of thousands of
 // packets per second, so one syscall per datagram is a large part of its cost.
-auto constexpr DatagramsPerRead = size_t{ 16U };
+// Each read gets a buffer of DatagramBufferSize, and every thread that reads keeps
+// its own, so the buffers are capped at 512 KiB: 8 reads.
+auto constexpr DatagramsPerRead = size_t{ 512U * 1024U } / DatagramBufferSize;
 
 // Reads every pending datagram; returns true if any was a µTP packet.
 bool read_datagrams(evutil_socket_t const s, tr_session* const session)
@@ -149,6 +205,7 @@ bool read_datagrams(evutil_socket_t const s, tr_session* const session)
         std::array<unsigned char, DatagramBufferSize> buf;
         sockaddr_storage from;
         iovec iov;
+        alignas(cmsghdr) std::array<unsigned char, CMSG_SPACE(sizeof(int))> control;
     };
     // Per thread, so that a read neither shares nor value-initialises the buffers. On the heap, because
     // a thread_local object takes up space in every thread of the process, whether it reads or not.
@@ -166,6 +223,8 @@ bool read_datagrams(evutil_socket_t const s, tr_session* const session)
             headers[i].msg_hdr.msg_namelen = sizeof(datagram.from);
             headers[i].msg_hdr.msg_iov = &datagram.iov;
             headers[i].msg_hdr.msg_iovlen = 1U;
+            headers[i].msg_hdr.msg_control = std::data(datagram.control);
+            headers[i].msg_hdr.msg_controllen = std::size(datagram.control);
         }
 
         auto const n_read = recvmmsg(s, std::data(headers), DatagramsPerRead, 0, nullptr);
@@ -175,18 +234,37 @@ bool read_datagrams(evutil_socket_t const s, tr_session* const session)
 
         for (int i = 0; i < n_read; ++i) {
             auto& datagram = datagrams[i];
-            auto const& header = headers[i];
+            auto& header = headers[i];
             // An empty datagram leaves the buffer's old bytes in place, and a truncated one
-            // is not the datagram its sender wrote; no protocol here sends either.
-            if (header.msg_len == 0U || (header.msg_hdr.msg_flags & MSG_TRUNC) != 0) {
+            // is not the datagram its sender wrote; no protocol here sends either. Without
+            // all its control data, a read's segment size is unknown.
+            if (header.msg_len == 0U || (header.msg_hdr.msg_flags & (MSG_TRUNC | MSG_CTRUNC)) != 0) {
                 continue;
             }
+#ifdef UDP_GRO
+            auto segment_size = static_cast<size_t>(header.msg_len);
+            for (auto* cmsg = CMSG_FIRSTHDR(&header.msg_hdr); cmsg != nullptr; cmsg = CMSG_NXTHDR(&header.msg_hdr, cmsg)) {
+                if (cmsg->cmsg_level == SOL_UDP && cmsg->cmsg_type == UDP_GRO) {
+                    auto gso_size = int{};
+                    std::memcpy(&gso_size, CMSG_DATA(cmsg), sizeof(gso_size));
+                    segment_size = gso_size > 0 ? static_cast<size_t>(gso_size) : segment_size;
+                }
+            }
+            got_utp_packet |= handle_read(
+                session,
+                std::data(datagram.buf),
+                header.msg_len,
+                segment_size,
+                reinterpret_cast<sockaddr*>(&datagram.from),
+                header.msg_hdr.msg_namelen);
+#else
             got_utp_packet |= handle_packet(
                 session,
                 std::data(datagram.buf),
                 header.msg_len,
                 reinterpret_cast<sockaddr*>(&datagram.from),
                 header.msg_hdr.msg_namelen);
+#endif
         }
 
         // a short batch means the socket is drained
@@ -233,17 +311,19 @@ void event_callback(evutil_socket_t s, [[maybe_unused]] short type, void* vsessi
     // so the flush timer would hold these ACKs while another batch is read.
     session->udp_core_->flush();
 }
+
+[[nodiscard]] std::string display_name(sockaddr const* const to)
+{
+    auto const addrport = tr_socket_address::from_sockaddr(to);
+    return addrport ? addrport->display_name() : std::string{};
+}
+
 void log_send_error(sockaddr const* const to, int const error_code)
 {
-    auto display_name = std::string{};
-    if (auto const addrport = tr_socket_address::from_sockaddr(to)) {
-        display_name = addrport->display_name();
-    }
-
     tr_logAddWarn(
         fmt::format(
             "Couldn't send to {address}: {errno} ({error})",
-            fmt::arg("address", display_name),
+            fmt::arg("address", display_name(to)),
             fmt::arg("errno", error_code),
             fmt::arg("error", tr_net_strerror(error_code))));
 }
@@ -287,12 +367,18 @@ void log_send_error(sockaddr const* const to, int const error_code)
 
 #ifdef HAVE_SENDMMSG
 // Datagrams waiting to go out on one socket in one sendmmsg() call.
+//
+// With UDP_SEGMENT, consecutive datagrams to one address and of one size (the last may be
+// shorter) go out as one message that the kernel splits as late as it can, as it does
+// for TCP. That saves per-datagram work through the whole network stack.
 class tr_session::tr_udp_core::SendQueue
 {
 public:
     // µTP packets stay below 1500 bytes; anything larger is sent on its own.
     static constexpr auto MaxDatagramSize = size_t{ 2048U };
-    static constexpr auto Capacity = size_t{ 32U };
+    // Enough for one flush to fill a segmented message to MaxSegmentedBytes with full-size µTP packets
+    // (about 44) or to MaxSegments with smaller ones. Each slot costs 2 KiB.
+    static constexpr auto Capacity = size_t{ 64U };
 
     [[nodiscard]] static constexpr bool fits(size_t const buflen, socklen_t const tolen) noexcept
     {
@@ -308,39 +394,253 @@ public:
         auto& datagram = datagrams_[size_];
         std::memcpy(std::data(datagram.buf), buf, buflen);
         std::memcpy(&datagram.to, to, tolen);
-        datagram.iov = { .iov_base = std::data(datagram.buf), .iov_len = buflen };
-        headers_[size_] = {};
-        headers_[size_].msg_hdr.msg_name = &datagram.to;
-        headers_[size_].msg_hdr.msg_namelen = tolen;
-        headers_[size_].msg_hdr.msg_iov = &datagram.iov;
-        headers_[size_].msg_hdr.msg_iovlen = 1;
+        datagram.tolen = tolen;
+        iovs_[size_] = { .iov_base = std::data(datagram.buf), .iov_len = buflen };
         return ++size_ == Capacity;
+    }
+
+    // Segments sends on `sock` if the kernel can. Before Linux 4.18 it ignores UDP_SEGMENT
+    // without an error and sends each message as one datagram.
+    void enable_segmentation([[maybe_unused]] tr_socket_t const sock)
+    {
+#ifdef UDP_SEGMENT
+        auto gso_size = int{};
+        auto len = socklen_t{ sizeof(gso_size) };
+        use_gso_ = getsockopt(sock, IPPROTO_UDP, UDP_SEGMENT, &gso_size, &len) == 0;
+#endif
     }
 
     void flush(tr_socket_t const sock)
     {
-        for (size_t i = 0; i < size_;) {
-            if (auto const n_sent = sendmmsg(sock, &headers_[i], size_ - i, 0); n_sent > 0) {
-                i += static_cast<size_t>(n_sent);
-            } else {
-                // sendmmsg() reports an error only for the first datagram; skip it
-                log_send_error(reinterpret_cast<sockaddr const*>(&datagrams_[i].to), errno);
-                ++i;
+        for (size_t next = 0; next < size_;) {
+            auto const n_messages = build_messages(next);
+            auto const n_sent = sendmmsg(sock, std::data(messages_), n_messages, 0);
+            if (n_sent > 0) {
+                next = message_ends_[n_sent - 1];
+                continue;
             }
+            if (n_sent == 0) {
+                // Linux returns 0 only for an empty vector, which build_messages() never makes;
+                // skipping the message keeps the loop finite.
+                next = message_ends_[0];
+                continue;
+            }
+
+            // sendmmsg() fails only when its first message does, so none of this call's messages went out.
+            // Earlier calls sent everything before `next`.
+            auto const error_code = sockerrno;
+            if (message_ends_[0] - next > 1U && is_gso_error(error_code)) {
+                // Rebuilt without segmentation, these datagrams go out on the next try;
+                // the kernel fragments an oversized one.
+                refuse_gso(next, error_code);
+                continue;
+            }
+            if (is_send_buffer_full(error_code)) {
+                // The rest of the queue would fail the same way. µTP takes the drop as loss and backs off.
+                tr_logAddDebug(
+                    fmt::format(
+                        "Dropped {count} UDP datagrams: {error} ({error_code})",
+                        fmt::arg("count", size_ - next),
+                        fmt::arg("error", tr_net_strerror(error_code)),
+                        fmt::arg("error_code", error_code)));
+                break;
+            }
+            // Drop only the datagram that failed; the next call starts with the one after it.
+            log_send_error(reinterpret_cast<sockaddr const*>(&datagrams_[next].to), error_code);
+            ++next;
         }
         size_ = 0;
     }
 
 private:
+#ifdef UDP_SEGMENT
+    // Linux's UDP_MAX_SEGMENTS
+    static constexpr auto MaxSegments = size_t{ 64U };
+    // Linux refuses a message whose IP packet exceeds 64 KiB; 1 KiB is left for the IP and UDP headers,
+    // IPv4 options and IPv6 extension headers.
+    static constexpr auto MaxSegmentedBytes = size_t{ 63U * 1024U };
+#endif
+    // How long a refusal stops segmentation: Linux's default for forgetting a learnt path MTU
+    // (net.ipv4.route.mtu_expires), after which a route may take larger segments again.
+    // Retrying costs one refused call.
+    static constexpr auto GsoRetrySeconds = time_t{ 600 };
+
+    [[nodiscard]] static bool constexpr is_gso_error(int const error_code) noexcept
+    {
+        return error_code == EMSGSIZE || error_code == EIO || error_code == EINVAL;
+    }
+
+    // The socket's send buffer (EAGAIN) or the device queue (ENOBUFS) is full.
+    [[nodiscard]] static bool constexpr is_send_buffer_full(int const error_code) noexcept
+    {
+#if EWOULDBLOCK != EAGAIN // POSIX lets them differ; where they don't, gcc warns of a repeated test
+        if (error_code == EWOULDBLOCK) {
+            return true;
+        }
+#endif
+        return error_code == EAGAIN || error_code == ENOBUFS;
+    }
+
+    // EMSGSIZE and EINVAL: the segment size exceeds the MTU towards this address, so segmentation
+    // stops for it at that size and above. EIO: the route cannot offload segmentation at any size, as
+    // over IPsec; a socket's peers mostly share one route, so segmentation stops for the socket.
+    // So it does when more addresses refuse than gso_refused_ holds: the cause is then local, not
+    // one route. Either lasts GsoRetrySeconds.
+    void refuse_gso(size_t const datagram, int const error_code)
+    {
+        auto const now = tr_time();
+        auto const until = now + GsoRetrySeconds;
+        auto const segment_size = iovs_[datagram].iov_len;
+        auto const* const to = reinterpret_cast<sockaddr const*>(&datagrams_[datagram].to);
+        if (error_code == EIO) {
+            gso_refused_until_ = until;
+            log_gso_refused(to, error_code, "sending unsegmented on this socket");
+            return;
+        }
+        if (auto const known = find_gso_refused(datagram)) {
+            auto& refused = gso_refused_[*known];
+            auto const expired = refused.until <= now;
+            refused.segment_size = expired ? segment_size : std::min(refused.segment_size, segment_size);
+            refused.until = until;
+            log_gso_refused(to, error_code, "sending unsegmented to this address");
+            return;
+        }
+        auto const refused = std::ranges::find_if(gso_refused_, [now](Destination const& known) { return known.until <= now; });
+        if (refused == std::end(gso_refused_)) {
+            gso_refused_until_ = until;
+            log_gso_refused(
+                to,
+                error_code,
+                fmt::format("{} other addresses refuse too, sending unsegmented on this socket", std::size(gso_refused_)));
+            return;
+        }
+        refused->tolen = datagrams_[datagram].tolen;
+        std::memcpy(&refused->to, &datagrams_[datagram].to, refused->tolen);
+        refused->segment_size = segment_size;
+        refused->until = until;
+        log_gso_refused(to, error_code, "sending unsegmented to this address");
+    }
+
+    // Info, not a warning: the datagrams still go out unsegmented, and the user can't act on it.
+    static void log_gso_refused(sockaddr const* const to, int const error_code, std::string_view const action)
+    {
+        tr_logAddInfo(
+            fmt::format(
+                "UDP segmentation refused for {address}: {error} ({error_code}); {action} for {minutes} minutes",
+                fmt::arg("address", display_name(to)),
+                fmt::arg("error", tr_net_strerror(error_code)),
+                fmt::arg("error_code", error_code),
+                fmt::arg("action", action),
+                fmt::arg("minutes", GsoRetrySeconds / 60)));
+    }
+
+    // Where gso_refused_ holds the address of `datagram`, if it does.
+    [[nodiscard]] std::optional<size_t> find_gso_refused(size_t const datagram) const noexcept
+    {
+        auto const& sent = datagrams_[datagram];
+        for (size_t i = 0; i < std::size(gso_refused_); ++i) {
+            if (auto const& refused = gso_refused_[i];
+                refused.tolen == sent.tolen && std::memcmp(&refused.to, &sent.to, sent.tolen) == 0) {
+                return i;
+            }
+        }
+        return std::nullopt;
+    }
+
+    [[nodiscard]] bool is_gso_refused(size_t const datagram, time_t const now) const noexcept
+    {
+        if (now < gso_refused_until_) {
+            return true;
+        }
+        auto const known = find_gso_refused(datagram);
+        return known && now < gso_refused_[*known].until && iovs_[datagram].iov_len >= gso_refused_[*known].segment_size;
+    }
+
+    [[nodiscard]] bool same_destination(size_t const a, size_t const b) const noexcept
+    {
+        return datagrams_[a].tolen == datagrams_[b].tolen &&
+            std::memcmp(&datagrams_[a].to, &datagrams_[b].to, datagrams_[a].tolen) == 0;
+    }
+
+    // Fills messages_ from datagram `first` on; returns how many messages it made.
+    size_t build_messages(size_t const first)
+    {
+        [[maybe_unused]] auto const now = tr_time();
+        auto n_messages = size_t{};
+        for (auto start = first; start < size_; ++n_messages) {
+            auto n_datagrams = size_t{ 1U };
+            [[maybe_unused]] auto const segment_size = iovs_[start].iov_len;
+#ifdef UDP_SEGMENT
+            auto const may_segment = use_gso_ && start + n_datagrams < size_ && !is_gso_refused(start, now);
+            for (auto bytes = segment_size; may_segment && start + n_datagrams < size_ && n_datagrams < MaxSegments;) {
+                auto const len = iovs_[start + n_datagrams].iov_len;
+                if (!same_destination(start, start + n_datagrams) || len > segment_size || bytes + len > MaxSegmentedBytes) {
+                    break;
+                }
+                bytes += len;
+                ++n_datagrams;
+                if (len < segment_size) {
+                    break; // only the last segment may be shorter
+                }
+            }
+#endif
+
+            auto& message = messages_[n_messages];
+            message = {};
+            message.msg_hdr.msg_name = &datagrams_[start].to;
+            message.msg_hdr.msg_namelen = datagrams_[start].tolen;
+            message.msg_hdr.msg_iov = &iovs_[start];
+            message.msg_hdr.msg_iovlen = n_datagrams;
+#ifdef UDP_SEGMENT
+            if (n_datagrams > 1U) {
+                auto& control = controls_[n_messages];
+                message.msg_hdr.msg_control = std::data(control);
+                message.msg_hdr.msg_controllen = std::size(control);
+                auto* const cmsg = CMSG_FIRSTHDR(&message.msg_hdr);
+                cmsg->cmsg_level = SOL_UDP;
+                cmsg->cmsg_type = UDP_SEGMENT;
+                cmsg->cmsg_len = CMSG_LEN(sizeof(uint16_t));
+                auto const gso_size = static_cast<uint16_t>(segment_size);
+                std::memcpy(CMSG_DATA(cmsg), &gso_size, sizeof(gso_size));
+            }
+#endif
+            start += n_datagrams;
+            message_ends_[n_messages] = start;
+        }
+        return n_messages;
+    }
+
     struct Datagram {
         std::array<unsigned char, MaxDatagramSize> buf;
         sockaddr_storage to;
-        iovec iov;
+        socklen_t tolen;
     };
 
     std::array<Datagram, Capacity> datagrams_ = {};
-    std::array<mmsghdr, Capacity> headers_ = {};
+    std::array<iovec, Capacity> iovs_ = {}; // contiguous, so one message can span several datagrams
+    std::array<mmsghdr, Capacity> messages_ = {};
+    std::array<size_t, Capacity> message_ends_ = {}; // one past each message's last datagram
+#ifdef UDP_SEGMENT
+    struct alignas(cmsghdr) Control : std::array<unsigned char, CMSG_SPACE(sizeof(uint16_t))> {};
+    std::array<Control, Capacity> controls_ = {};
+#endif
+    struct Destination {
+        sockaddr_storage to;
+        socklen_t tolen;
+        size_t segment_size; // the smallest the kernel refused; smaller segments may still go out
+        time_t until; // free once passed; unused entries are 0
+    };
+    // Addresses the kernel refused segmented sends to. Routes with a smaller MTU, such as tunnels, are
+    // few: 8 is more than one host normally reaches.
+    // TODO: keep this per µTP connection instead, where its packet size lives. It needs each queued
+    // datagram to know its connection, which may be destroyed before the flush.
+    std::array<Destination, 8> gso_refused_ = {};
+    time_t gso_refused_until_ = 0; // no segmentation on this socket before then
+
     size_t size_ = 0;
+#ifdef UDP_SEGMENT
+    bool use_gso_ = false;
+#endif
 };
 #else
 // No batched sends here: sendto_soon() always falls back to sendto().
@@ -350,6 +650,11 @@ public:
     [[nodiscard]] static constexpr bool fits(size_t /*buflen*/, socklen_t /*tolen*/) noexcept
     {
         return false;
+    }
+
+    // NOLINTNEXTLINE(readability-convert-member-functions-to-static): same calls as the batching SendQueue
+    void enable_segmentation(tr_socket_t /*sock*/)
+    {
     }
 
     // NOLINTNEXTLINE(readability-convert-member-functions-to-static): same calls as the batching SendQueue
@@ -412,6 +717,8 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
             tr_logAddInfo(fmt::format("Bound UDP IPv4 address {:s}", tr_socket_address::display_name(addr, udp_port_)));
             session_.setSocketDiffServ(sock, TR_AF_INET);
             set_socket_buffers(sock, session_.allowsUTP());
+            enable_receive_coalescing(sock);
+            send_queue4_->enable_segmentation(sock);
             udp4_socket_ = sock;
             udp4_event_.reset(
                 tr::evhelpers::event_new_pri2(
@@ -457,6 +764,8 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
             tr_logAddInfo(fmt::format("Bound UDP IPv6 address {:s}", tr_socket_address::display_name(addr, udp_port_)));
             session_.setSocketDiffServ(sock, TR_AF_INET6);
             set_socket_buffers(sock, session_.allowsUTP());
+            enable_receive_coalescing(sock);
+            send_queue6_->enable_segmentation(sock);
             udp6_socket_ = sock;
             udp6_event_.reset(
                 tr::evhelpers::event_new_pri2(
