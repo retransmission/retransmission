@@ -232,7 +232,7 @@ public:
 #ifdef SO_TIMESTAMPNS
         auto real = timespec{};
         (void)clock_gettime(CLOCK_REALTIME, &real);
-        real_minus_now_ns_ = to_ns(real) - static_cast<int64_t>(now_us_) * 1000;
+        real_minus_now_ns_ = to_ns(real) - (static_cast<int64_t>(now_us_) * 1000);
 #endif
     }
 
@@ -252,7 +252,7 @@ public:
 private:
     [[nodiscard]] static int64_t to_ns(timespec const& ts) noexcept
     {
-        return static_cast<int64_t>(ts.tv_sec) * 1000000000 + ts.tv_nsec;
+        return (static_cast<int64_t>(ts.tv_sec) * 1000000000) + ts.tv_nsec;
     }
 
     uint64_t now_us_;

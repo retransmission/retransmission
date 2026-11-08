@@ -124,7 +124,7 @@ protected:
                     std::size(packet),
                     reinterpret_cast<sockaddr const*>(&from),
                     fromlen,
-                    now_msec_ * 1000U - ArrivalLagUs);
+                    (now_msec_ * 1000U) - ArrivalLagUs);
             } else {
                 utp_process_udp(
                     endpoint.ctx,
