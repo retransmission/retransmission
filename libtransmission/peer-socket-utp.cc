@@ -6,7 +6,7 @@
 #include <cerrno> // ENOBUFS
 #include <cstddef> // size_t
 #include <memory>
-#include <utility> // std::exchange
+#include <utility> // std::cmp_greater
 #include <vector>
 
 #ifdef _WIN32
@@ -395,16 +395,21 @@ std::shared_ptr<tr_peer_socket_utp> tr_peer_socket_utp::create(
 void tr_peer_socket_utp::read_received()
 {
 #ifdef WITH_UTP
+    // The two lists trade places each pass, so both keep their capacity.
+    thread_local auto reading = std::vector<std::weak_ptr<tr_peer_socket_utp_impl>>{};
+    reading.swap(received_sockets);
+
     is_reading_received = true;
     // read_cb() can close sockets but not add any, and read_batch() clears each
     // socket's flag first, so a socket that gets more data in the meantime is added
-    // to the fresh list for the next pass.
-    for (auto const& weak : std::exchange(received_sockets, {})) {
+    // to the emptied list for the next pass.
+    for (auto const& weak : reading) {
         if (auto const socket = weak.lock()) {
             socket->read_batch();
         }
     }
     is_reading_received = false;
+    reading.clear();
 #endif
 }
 
