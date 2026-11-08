@@ -398,6 +398,19 @@ private:
         void sendto(void const* buf, size_t buflen, struct sockaddr const* to, socklen_t tolen, bool dont_fragment = false)
             const;
 
+        // Like sendto(), but may hold the datagram to send it together with others in one
+        // system call: at the next flush(), or in the next pass of the event loop at the latest.
+        // A `dont_fragment` datagram is sent at once.
+        void sendto_soon(
+            void const* buf,
+            size_t buflen,
+            struct sockaddr const* to,
+            socklen_t tolen,
+            bool dont_fragment = false);
+
+        // Sends every datagram sendto_soon() holds.
+        void flush();
+
         [[nodiscard]] constexpr auto socket4() const noexcept
         {
             return udp4_socket_;
@@ -409,12 +422,18 @@ private:
         }
 
     private:
+        class SendQueue;
+
         tr_port const udp_port_;
         tr_session& session_;
         tr_socket_t udp4_socket_ = TR_BAD_SOCKET;
         tr_socket_t udp6_socket_ = TR_BAD_SOCKET;
         tr::evhelpers::event_unique_ptr udp4_event_;
         tr::evhelpers::event_unique_ptr udp6_event_;
+        std::unique_ptr<SendQueue> send_queue4_;
+        std::unique_ptr<SendQueue> send_queue6_;
+        std::unique_ptr<tr::Timer> flush_timer_;
+        bool is_flush_scheduled_ = false;
     };
 
 public:

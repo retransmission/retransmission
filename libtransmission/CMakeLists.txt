@@ -11,6 +11,7 @@ check_symbol_exists(SO_REUSEPORT "sys/types.h;sys/socket.h" HAVE_SO_REUSEPORT)
 cmake_push_check_state()
 list(APPEND CMAKE_REQUIRED_DEFINITIONS -D_GNU_SOURCE)
 check_symbol_exists(recvmmsg "sys/types.h;sys/socket.h" HAVE_RECVMMSG)
+check_symbol_exists(sendmmsg "sys/types.h;sys/socket.h" HAVE_SENDMMSG)
 cmake_pop_check_state()
 
 add_compile_options(
@@ -258,6 +259,7 @@ target_compile_definitions(${TR_NAME}
         $<$<BOOL:${ENABLE_UTP}>:WITH_UTP>
         $<$<BOOL:${HAVE_SO_REUSEPORT}>:HAVE_SO_REUSEPORT=1>
         $<$<BOOL:${HAVE_RECVMMSG}>:HAVE_RECVMMSG=1>
+        $<$<BOOL:${HAVE_SENDMMSG}>:HAVE_SENDMMSG=1>
         # macOS declares IPV6_DONTFRAG only in its RFC 3542 socket API
         $<$<PLATFORM_ID:Darwin>:__APPLE_USE_RFC_3542>
     PUBLIC
