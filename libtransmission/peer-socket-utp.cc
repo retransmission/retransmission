@@ -4,6 +4,10 @@
 // License text can be found in the licenses/ folder.
 
 #include <cerrno> // ENOBUFS
+#include <cstddef> // size_t
+#include <memory>
+#include <utility> // std::exchange
+#include <vector>
 
 #ifdef _WIN32
 #include <ws2tcpip.h>
@@ -66,6 +70,13 @@ void get_bufsize(tr_socket_t const fd, int const optname, int& ret)
     tr_logAddTrace(fmt::format("max UDP option {} was {}", optname, ret));
     return ret;
 }
+
+class tr_peer_socket_utp_impl;
+
+// Sockets that received data in the UDP batch being processed. Each session processes its
+// µTP context on its own thread, so each thread has its own list.
+thread_local auto received_sockets = std::vector<std::weak_ptr<tr_peer_socket_utp_impl>>{};
+thread_local auto is_reading_received = false;
 
 class tr_peer_socket_utp_impl final
     : public tr_peer_socket_utp
@@ -134,11 +145,6 @@ public:
         return tr_transport_protocol::UTP;
     }
 
-    [[nodiscard]] constexpr auto& read_buffer() noexcept
-    {
-        return inbuf_;
-    }
-
     [[nodiscard]] auto read_buffer_size() const noexcept
     {
         return std::size(inbuf_);
@@ -169,6 +175,27 @@ public:
     }
 
     // --- libutp
+
+    void on_utp_read(unsigned char const* const data, size_t const len)
+    {
+        inbuf_.add(data, len);
+        if (!is_received_) {
+            is_received_ = true;
+            received_sockets.emplace_back(weak_from_this());
+        }
+        maybe_read_soon();
+    }
+
+    // Reads now what the read timer would read on its next tick. After an overrun the read timer
+    // carries the report, once, as maybe_read_soon() arranges; nothing is read after it.
+    void read_batch()
+    {
+        is_received_ = false;
+        if (!is_overflowed_ && is_read_enabled() && !std::empty(inbuf_)) {
+            read_timer_->stop();
+            read_now();
+        }
+    }
 
     void on_utp_state_change(int const state)
     {
@@ -247,9 +274,11 @@ protected:
         // otherwise it schedules an ACK, and scheduled ACKs wait for the next incoming UDP batch.
         // Waiting is safe if the window before this read fit a packet: the sender still had room,
         // so its next packet brings that batch. With less room it may have stopped, so flush now.
+        // While a UDP batch's sockets are being read, the batch's own ACK pass follows, so leave
+        // it to that.
         if (n_bytes > 0U) {
             utp_read_drained(sock_);
-            if (window_before < MaxPacketSize) {
+            if (!is_reading_received && window_before < MaxPacketSize) {
                 utp_issue_deferred_acks(utp_get_context(sock_));
             }
         }
@@ -319,6 +348,7 @@ private:
     bool is_read_enabled_ = false;
     bool is_write_enabled_ = false;
     bool is_overflowed_ = false;
+    bool is_received_ = false; // in received_sockets
 
     bool is_connected_;
 };
@@ -357,6 +387,22 @@ std::shared_ptr<tr_peer_socket_utp> tr_peer_socket_utp::create(
     return {};
 }
 
+void tr_peer_socket_utp::read_received()
+{
+#ifdef WITH_UTP
+    is_reading_received = true;
+    // read_cb() can close sockets but not add any, and read_batch() clears each
+    // socket's flag first, so a socket that gets more data in the meantime is added
+    // to the fresh list for the next pass.
+    for (auto const& weak : std::exchange(received_sockets, {})) {
+        if (auto const socket = weak.lock()) {
+            socket->read_batch();
+        }
+    }
+    is_reading_received = false;
+#endif
+}
+
 void tr_peer_socket_utp::init([[maybe_unused]] struct_utp_context* ctx)
 {
 #ifdef WITH_UTP
@@ -373,8 +419,7 @@ void tr_peer_socket_utp::init([[maybe_unused]] struct_utp_context* ctx)
 
     utp_set_callback(ctx, UTP_ON_READ, [](utp_callback_arguments* const args) -> uint64 {
         if (auto* const s = static_cast<tr_peer_socket_utp_impl*>(utp_get_userdata(args->socket)); s != nullptr) {
-            s->read_buffer().add(args->buf, args->len);
-            s->maybe_read_soon();
+            s->on_utp_read(args->buf, args->len);
 
             // utp_read_drained() notifies libutp that we read a packet from them.
             // It opens up the congestion window by sending an ACK (soonish) if

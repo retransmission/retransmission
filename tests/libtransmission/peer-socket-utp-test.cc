@@ -8,7 +8,7 @@
 #include <array>
 #include <cerrno> // ENOBUFS
 #include <cstddef> // size_t, std::byte
-#include <cstdint> // SIZE_MAX
+#include <cstdint> // SIZE_MAX, uint32_t
 #include <deque>
 #include <memory>
 #include <string_view>
@@ -86,30 +86,46 @@ protected:
     }
 
     // Delivers packets until none are in flight, 1 ms per hop so that libutp measures a
-    // delay and grows its congestion window. Like tr-udp, each endpoint issues its
-    // deferred ACKs after a batch of incoming packets and at no other time.
+    // delay and grows its congestion window. Like tr_utp_issue_deferred_acks(), each
+    // endpoint reads the batch into the peer IOs and then issues its deferred ACKs, after
+    // a batch of incoming packets and at no other time.
     void deliverAll()
     {
         while (!std::empty(sender_.inbox) || !std::empty(receiver_.inbox)) {
             for (auto* const endpoint : { &sender_, &receiver_ }) {
-                if (std::empty(endpoint->inbox)) {
-                    continue;
+                if (!std::empty(endpoint->inbox)) {
+                    deliverBatch(*endpoint);
                 }
-
-                ++now_msec_;
-                auto const [from, fromlen] = endpoint->peer->address.to_sockaddr();
-                for (auto batch = std::exchange(endpoint->inbox, {}); auto const& packet : batch) {
-                    ++endpoint->n_received;
-                    utp_process_udp(
-                        endpoint->ctx,
-                        reinterpret_cast<byte const*>(std::data(packet)),
-                        std::size(packet),
-                        reinterpret_cast<sockaddr const*>(&from),
-                        fromlen);
-                }
-                utp_issue_deferred_acks(endpoint->ctx);
             }
         }
+    }
+
+    // Delivers the packets waiting for `endpoint` as one batch.
+    void deliverBatch(Endpoint& endpoint)
+    {
+        ++now_msec_;
+        auto const [from, fromlen] = endpoint.peer->address.to_sockaddr();
+        for (auto batch = std::exchange(endpoint.inbox, {}); auto const& packet : batch) {
+            ++endpoint.n_received;
+            utp_process_udp(
+                endpoint.ctx,
+                reinterpret_cast<byte const*>(std::data(packet)),
+                std::size(packet),
+                reinterpret_cast<sockaddr const*>(&from),
+                fromlen);
+        }
+        tr_peer_socket_utp::read_received();
+        utp_issue_deferred_acks(endpoint.ctx);
+    }
+
+    // The receive window a uTP packet advertises: wnd_size, bytes 12-15 of the header (BEP 29).
+    [[nodiscard]] static uint32_t advertisedWindow(std::vector<std::byte> const& packet)
+    {
+        auto window = uint32_t{};
+        for (auto i = 12U; i < 16U; ++i) {
+            window = (window << 8U) | std::to_integer<uint32_t>(packet.at(i));
+        }
+        return window;
     }
 
     void connect()
@@ -298,6 +314,32 @@ TEST_F(PeerSocketUtpTest, overrunIsReportedOnce)
     EXPECT_EQ(0, n_reads);
 }
 
+// Data that reaches the socket in later UDP batches does not report the overrun again.
+TEST_F(PeerSocketUtpTest, overrunIsNotReportedAgainByLaterBatches)
+{
+    ASSERT_NO_FATAL_FAILURE(connect());
+    ASSERT_NO_FATAL_FAILURE(writeTwiceTheWindow());
+    utp_setsockopt(accepted_sock_, UTP_RCVBUF, ReceiveWindow / 4);
+
+    auto n_errors = 0;
+    accepted_->set_error_cb([&](tr_error const& /*error*/) { ++n_errors; });
+    accepted_->set_read_enabled(true);
+    timer_maker_.timers().front()->fire();
+    ASSERT_EQ(1, n_errors);
+
+    // open the window again and send more, as a peer that ignores the window would
+    accepted_->set_read_enabled(true);
+    utp_setsockopt(accepted_sock_, UTP_RCVBUF, 8 * ReceiveWindow);
+    utp_read_drained(accepted_sock_);
+    utp_issue_deferred_acks(receiver_.ctx);
+    auto const n_received = receiver_.n_received;
+    deliverAll();
+    ASSERT_GT(utp_write(sock_, std::data(chunk_), std::size(chunk_)), 0);
+    deliverAll();
+    ASSERT_GT(receiver_.n_received, n_received);
+    EXPECT_EQ(1, n_errors);
+}
+
 // The overrun is reported even when the peer IO stops reading before the report goes out.
 TEST_F(PeerSocketUtpTest, overrunIsReportedAfterReadsStop)
 {
@@ -332,6 +374,77 @@ TEST_F(PeerSocketUtpTest, connectingWritesQueuedData)
     deliverAll();
     EXPECT_NE(nullptr, accepted_);
     EXPECT_EQ(1, n_writes);
+}
+
+// A batch of received data reaches the peer IO before the batch's ACKs go out, so the
+// ACKs advertise the window after the read rather than the window minus the batch.
+TEST_F(PeerSocketUtpTest, receivedDataIsReadBeforeAcking)
+{
+    ASSERT_NO_FATAL_FAILURE(connect());
+
+    auto n_read = size_t{};
+    accepted_->set_read_cb([&] {
+        auto inbuf = tr_peer_socket::PeerBuffer{};
+        auto error = tr_error{};
+        n_read += accepted_->try_read(inbuf, SIZE_MAX, &error);
+        accepted_->set_read_enabled(true); // as tr_peerIo does while it has bandwidth
+    });
+    accepted_->set_read_enabled(true);
+
+    ASSERT_GT(utp_write(sock_, std::data(chunk_), std::size(chunk_)), 0);
+    ASSERT_FALSE(std::empty(receiver_.inbox));
+    deliverBatch(receiver_);
+    EXPECT_EQ(std::size(chunk_), n_read);
+    EXPECT_FALSE(timer_maker_.timers().front()->isRunning());
+
+    // one ACK pass for the batch, and it advertises the window the read reopened
+    ASSERT_EQ(1U, std::size(sender_.inbox));
+    EXPECT_EQ(uint32_t{ ReceiveWindow }, advertisedWindow(sender_.inbox.front()));
+    deliverAll();
+}
+
+// A read with less than a packet of window left flushes deferred ACKs, except during the
+// batch's read pass: there the flush would send the ACKs of sockets not read yet, with
+// their window from before their read.
+TEST_F(PeerSocketUtpTest, batchReadLeavesOtherSocketsAcksToThePass)
+{
+    ASSERT_NO_FATAL_FAILURE(connect());
+    auto* const first_sock = std::exchange(sock_, nullptr);
+    auto const first = std::exchange(accepted_, {});
+    ASSERT_NO_FATAL_FAILURE(connect());
+    auto const second = accepted_;
+
+    // fill the first socket's window to 8 KiB, less than a packet
+    for (auto total = size_t{}; total < size_t{ ReceiveWindow } - (size_t{ 8U } * 1024U);) {
+        auto const n = utp_write(first_sock, std::data(chunk_), std::size(chunk_));
+        ASSERT_GT(n, 0);
+        total += static_cast<size_t>(n);
+        deliverAll();
+    }
+
+    for (auto const& socket : { first, second }) {
+        socket->set_read_cb([s = socket.get()] {
+            auto inbuf = tr_peer_socket::PeerBuffer{};
+            auto error = tr_error{};
+            EXPECT_GT(s->try_read(inbuf, SIZE_MAX, &error), size_t{});
+        });
+        socket->set_read_enabled(true);
+    }
+
+    // one batch: the first socket's data, read first, then the second's
+    for (auto i = 0; i < 4; ++i) {
+        ASSERT_GT(utp_write(first_sock, std::data(chunk_), std::size(chunk_)), 0);
+    }
+    ASSERT_GT(utp_write(sock_, std::data(chunk_), std::size(chunk_)), 0);
+    deliverBatch(receiver_);
+
+    // one ACK each, both with the window after the read
+    ASSERT_EQ(2U, std::size(sender_.inbox));
+    for (auto const& packet : sender_.inbox) {
+        EXPECT_EQ(uint32_t{ ReceiveWindow }, advertisedWindow(packet));
+    }
+    deliverAll();
+    utp_close(first_sock);
 }
 
 } // namespace
