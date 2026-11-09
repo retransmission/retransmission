@@ -53,6 +53,21 @@ namespace
     return addrport && (addrport->address().is_ipv4_loopback() || addrport->address().is_ipv6_loopback());
 }
 
+// Sets a socket buffer size. With `force` on Linux, a process with CAP_NET_ADMIN may
+// exceed net.core.rmem_max and wmem_max with the *FORCE options; others fall back to the
+// plain option, which the kernel caps at those limits. Only the large µTP buffers force:
+// each *FORCE attempt is a capability check, which an LSM may audit.
+int set_buffer_size(tr_socket_t fd, int optname, int size, [[maybe_unused]] bool force)
+{
+#ifdef __linux__
+    auto const force_optname = optname == SO_RCVBUF ? SO_RCVBUFFORCE : SO_SNDBUFFORCE;
+    if (force && setsockopt(fd, SOL_SOCKET, force_optname, reinterpret_cast<char const*>(&size), sizeof(size)) == 0) {
+        return 0;
+    }
+#endif
+    return setsockopt(fd, SOL_SOCKET, optname, reinterpret_cast<char const*>(&size), sizeof(size));
+}
+
 // Since we use a single UDP socket in order to implement multiple
 // µTP sockets, try to set up huge buffers. Returns the receive and send
 // buffers getsockopt() reports, each 0 for small buffers or when it is unknown.
@@ -68,12 +83,12 @@ std::pair<int, int> set_socket_buffers(tr_socket_t fd, bool large)
     socklen_t sbuf_len = sizeof(sbuf);
 
     int size = large ? RecvBufferSize : SmallBufferSize;
-    if (setsockopt(fd, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<char const*>(&size), sizeof(size)) < 0) {
+    if (set_buffer_size(fd, SO_RCVBUF, size, large) < 0) {
         tr_logAddDebug(fmt::format("Couldn't set receive buffer: {}", tr_net_strerror(sockerrno)));
     }
 
     size = large ? SendBufferSize : SmallBufferSize;
-    if (setsockopt(fd, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<char const*>(&size), sizeof(size)) < 0) {
+    if (set_buffer_size(fd, SO_SNDBUF, size, large) < 0) {
         tr_logAddDebug(fmt::format("Couldn't set send buffer: {}", tr_net_strerror(sockerrno)));
     }
 
