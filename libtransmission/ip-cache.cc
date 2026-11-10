@@ -277,8 +277,13 @@ void tr_ip_cache::update_source_addr(tr_address_type type)
         upkeep_timers_[type]->set_interval(RetryUpkeepInterval);
 
         tr_logAddDebug(fmt::format("Couldn't obtain source {} address: {} ({})", protocol, tr_net_strerror(err), err));
+        // a binding that stops all traffic (blocked, missing, or unsupported here)
+        // was reported once when it took effect
+        auto const& bind_interface = mediator_.settings_bind_interface();
+        auto const binding_works = tr_net_interface_is_default(bind_interface) ||
+            (TrNetCanBindInterface && tr_net_interface_index(bind_interface) != 0U);
         if (std::ranges::all_of(source_addr_checked_, std::identity{}) &&
-            std::ranges::all_of(source_addr_, std::logical_not{})) {
+            std::ranges::all_of(source_addr_, std::logical_not{}) && binding_works) {
             tr_logAddError("Couldn't obtain source address in any IP protocol, no network connections possible");
         }
 
