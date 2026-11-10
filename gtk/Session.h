@@ -114,6 +114,7 @@ public:
     struct NetworkInterface {
         std::string name;
         std::vector<NetworkAddress> addresses; // IPv4 first
+        std::string managed_by; // e.g. "networkmanager"; empty from a session that doesn't report it
     };
 
     // What the session reports about its interface binding.
