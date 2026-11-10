@@ -535,6 +535,9 @@ inline constexpr bool TrNetCanBindInterface = false;
 // the interface name to bind to, or empty when `bind_interface` means normal OS routing
 [[nodiscard]] std::string_view tr_net_effective_bind_interface(std::string_view bind_interface);
 
+// true when the named interface exists and has an IPv4 address
+[[nodiscard]] bool tr_net_interface_has_ipv4(std::string_view bind_interface);
+
 // the OS index of the named interface, or 0 when `bind_interface` is
 // empty, blocked, or names an interface that doesn't exist
 [[nodiscard]] unsigned tr_net_interface_index(std::string_view bind_interface);
