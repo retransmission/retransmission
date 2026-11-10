@@ -102,6 +102,16 @@ python3 tools/profiling/transport/transport-link.py $B --rtt-ms 25 -- --transpor
 python3 tools/profiling/transport/transport-link.py $B --rtt-ms 25 --rate-mbit 100 -- --transport utp --size-mib 64
 ```
 
+Loopback rates depend on which CPUs the scheduler picks, so one run can differ
+from the next by 2x. With `--listen` and `--connect` on one host, 4 GiB of TCP
+ran at 950 MiB/s on two threads of one core and at 1740 MiB/s with both ends on
+one CPU. To compare builds, pin each run to the same CPUs with `taskset` and
+compare the middle of several `--repeat` runs:
+
+```sh
+taskset -c 2 $B --transport both --size-mib 1024 --repeat 5
+```
+
 µTP exists to move data in the background without slowing the user's other
 traffic: LEDBAT backs off as soon as it sees queueing delay build up. A change
 that makes µTP faster can break that, and throughput numbers will not show it.
@@ -150,6 +160,22 @@ The container mounts the host's root read-only and chroots into it, so the
 benchmark runs with the host's libraries, as the invoking user. It needs
 Docker and the host's `ip`, `tc`, `ping` and `setpriv`, and `perf` for
 `--perf`.
+
+Loopback and netem leave out the network card: on a real link, segmentation and
+receive coalescing happen in the driver or the card, and the kernel splits what
+loopback passes whole. To measure through a real card, run the two ends on two
+hosts. `--listen` receives and `--connect` sends; start the listening end first
+and give both the same `--transport`, `--size-mib` and `--repeat`. TCP and µTP
+both use the given port, so open it for both in the firewall. Retransmission
+sends UDP only once it has a route to the internet, so µTP needs a default route
+on each host, even on an isolated link. Each end prints its own CPU cost from its
+first byte; the receiving end's rate is the transfer's. A 4 GiB run on a slow link
+outlasts the default 60 s `--timeout`, so give it more.
+
+```sh
+$B --listen 10.0.0.2:51500 --transport both --size-mib 4096 --repeat 3 --timeout 600   # on 10.0.0.2
+$B --connect 10.0.0.2:51500 --transport both --size-mib 4096 --repeat 3 --timeout 600  # on the other host
+```
 
 ## Comparing branches
 
