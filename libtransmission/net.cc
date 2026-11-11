@@ -128,6 +128,17 @@ std::string_view tr_net_effective_bind_interface(std::string_view const bind_int
     return tr_strv_strip(bind_interface);
 }
 
+std::optional<unsigned> tr_net_try_interface_index(std::string_view const bind_interface)
+{
+    errno = 0;
+    auto const index = tr_net_interface_index(bind_interface);
+    // if_nametoindex() reports a missing interface as ENODEV or ENXIO
+    if (auto const err = errno; index == 0U && err != 0 && err != ENODEV && err != ENXIO) {
+        return {};
+    }
+    return index;
+}
+
 unsigned tr_net_interface_index(std::string_view const bind_interface)
 {
     auto const name = tr_net_effective_bind_interface(bind_interface);
