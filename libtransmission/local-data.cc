@@ -216,7 +216,7 @@ using DiskOpKind = tr_disk_activity::Op::Kind;
 }
 
 // The first `n` bytes of `scratch`, which grows to hold them and never
-// shrinks. A read or a copy overwrites them, so zeroing them first would
+// shrinks. A read overwrites them, so zeroing them first would
 // waste a pass over up to MaxReadRunBytes.
 [[nodiscard]] std::span<uint8_t> scratch_bytes(std::vector<uint8_t>& scratch, size_t const n)
 {
@@ -1172,7 +1172,7 @@ public:
             auto const lock = std::scoped_lock{ work_mutex_ };
             worker.turn = take_turn(worker.next);
         } else {
-            run_turn(std::exchange(worker.turn, {}), threads.scratch, threads.write_slot);
+            run_turn(std::exchange(worker.turn, {}), threads.scratch, threads.writeme, threads.write_slot);
         }
 
         return true;
@@ -1352,6 +1352,7 @@ private:
         std::mt19937 rng;
         std::vector<Worker> workers;
         std::vector<uint8_t> scratch;
+        std::vector<std::span<uint8_t const>> writeme;
         DiskActivityBoard::WriteSlot& write_slot;
         // guarded by work_mutex_
         bool pump_scheduled = false;
@@ -1961,14 +1962,18 @@ private:
             !std::empty(pending_hash_spans_);
     }
 
-    void run_turn(Turn turn, std::vector<uint8_t>& scratch, DiskActivityBoard::WriteSlot& write_slot)
+    void run_turn(
+        Turn turn,
+        std::vector<uint8_t>& scratch,
+        std::vector<std::span<uint8_t const>>& writeme,
+        DiskActivityBoard::WriteSlot& write_slot)
     {
         if (turn.test) {
             exec_test(std::move(*turn.test));
         } else if (!std::empty(turn.reads)) {
             exec_read_run(std::move(turn.reads), scratch);
         } else if (!std::empty(turn.writes.ops)) {
-            exec_write_run(std::move(turn.writes.ops), scratch, write_slot);
+            exec_write_run(std::move(turn.writes.ops), writeme, write_slot);
             release_files(turn.writes.tor_id, turn.writes.files);
         } else if (turn.hash_span) {
             exec_hash_span(std::move(*turn.hash_span), scratch);
@@ -1978,6 +1983,7 @@ private:
     void worker_main()
     {
         auto scratch = std::vector<uint8_t>{};
+        auto writeme = std::vector<std::span<uint8_t const>>{};
         auto& write_slot = board_.add_write_slot();
         auto next = size_t{};
 
@@ -2016,7 +2022,7 @@ private:
                 return;
             }
 
-            run_turn(std::move(turn), scratch, write_slot);
+            run_turn(std::move(turn), scratch, writeme, write_slot);
         }
     }
 
@@ -2511,7 +2517,12 @@ private:
         workers_.clear();
     }
 
-    void exec_write_run(std::vector<PendingWrite> run, std::vector<uint8_t>& scratch, DiskActivityBoard::WriteSlot& write_slot)
+    // `writeme` is the worker's own, kept between runs so that its
+    // capacity is reused.
+    void exec_write_run(
+        std::vector<PendingWrite> run,
+        std::vector<std::span<uint8_t const>>& writeme,
+        DiskActivityBoard::WriteSlot& write_slot)
     {
         TR_PROFILE_SCOPE("storage.write_run");
         TR_ASSERT(!std::empty(run));
@@ -2520,21 +2531,17 @@ private:
         auto const begin = run.front().span.begin;
         auto const n_bytes = static_cast<size_t>(run.back().span.end - begin);
 
-        auto writeme = std::span<uint8_t const>{ *run.front().data }.first(run.front().span.size());
-        if (std::size(run) > 1U) {
-            // Adjacent blocks go to the disk as one write.
-            auto const buf = scratch_bytes(scratch, n_bytes);
-            for (auto const& op : run) {
-                std::copy_n(std::data(*op.data), op.span.size(), std::data(buf) + (op.span.begin - begin));
-            }
-
-            writeme = buf;
-        }
-
 #ifdef TR_ENABLE_BLOCK_PROFILING
         auto const trace_batch = tr::profile::Collector::instance().batches_enabled();
         auto const write_start = trace_batch ? tr::profile::Clock::now() : tr::profile::Clock::time_point{};
 #endif
+
+        // Adjacent blocks go to the disk as one write, straight from their buffers.
+        writeme.clear();
+        for (auto const& op : run) {
+            writeme.emplace_back(std::span<uint8_t const>{ *op.data }.first(op.span.size()));
+        }
+
         auto error = tr_error{};
         {
             auto const showing = DiskActivityBoard::WriteSlot::Showing{ write_slot, desc, n_bytes };
