@@ -141,6 +141,8 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "dht_enabled"sv, // daemon, rpc, tr_session::Settings
     "disk_io_threads"sv, // tr_session::Settings
     "disk_stats"sv, // rpc
+    "disk_write_batch_mib"sv, // tr_session::Settings
+    "disk_write_batch_ms"sv, // tr_session::Settings
     "disk_write_budget_mib"sv, // tr_session::Settings
     "dnd"sv, // .resume
     "done-date"sv, // .resume
