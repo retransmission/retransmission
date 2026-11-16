@@ -4,6 +4,7 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cerrno> // ECANCELED, EINVAL
 #include <chrono>
@@ -37,6 +38,7 @@
 #include <libtransmission/file-piece-map.h>
 #include <libtransmission/file-utils.h>
 #include <libtransmission/file.h>
+#include <libtransmission/inout.h>
 #include <libtransmission/local-data.h>
 #include <libtransmission/open-files.h>
 #include <libtransmission/retained-blocks.h>
@@ -577,6 +579,37 @@ TEST_F(LocalDataWorkersTest, adjacentWritesAreCombined)
     EXPECT_EQ(patternString(0U, FileSize), readFile("data.bin"));
 
     shutdown(*local_data);
+}
+
+TEST_F(LocalDataWorkersTest, gatheredWriteOfMoreBuffersThanOneCallTakesLands)
+{
+    // More buffers than one gathered write call takes, so the write needs several calls.
+    static auto constexpr NBlocks = size_t{ 1100U };
+    auto const desc = makeDescriptor({ { "data.bin", BlockSize * NBlocks } }, 4194304U);
+    auto const data = patternString(0U, BlockSize * NBlocks);
+    auto const bytes = std::span{ reinterpret_cast<uint8_t const*>(std::data(data)), std::size(data) };
+    auto bufs = std::vector<std::span<uint8_t const>>{};
+    for (auto offset = size_t{}; offset < std::size(bytes); offset += BlockSize) {
+        bufs.push_back(bytes.subspan(offset, BlockSize));
+    }
+
+    EXPECT_FALSE(tr_ioWrite(*desc, open_files_, 0U, bufs));
+    EXPECT_EQ(data, readFile("data.bin"));
+}
+
+TEST_F(LocalDataWorkersTest, gatheredWriteLandsBufferByBufferAcrossFiles)
+{
+    // Three buffers back to back. The middle one straddles the two files.
+    static auto constexpr FileASize = size_t{ 5000U };
+    static auto constexpr FileBSize = size_t{ 7000U };
+    auto const desc = makeDescriptor({ { "a.bin", FileASize }, { "b.bin", FileBSize } }, 32768U);
+    auto const data = patternString(0U, FileASize + FileBSize);
+    auto const bytes = std::span{ reinterpret_cast<uint8_t const*>(std::data(data)), std::size(data) };
+    auto const bufs = std::array{ bytes.first(3000U), bytes.subspan(3000U, 4000U), bytes.subspan(7000U) };
+
+    EXPECT_FALSE(tr_ioWrite(*desc, open_files_, 0U, bufs));
+    EXPECT_EQ(patternString(0U, FileASize), readFile("a.bin"));
+    EXPECT_EQ(patternString(FileASize, FileBSize), readFile("b.bin"));
 }
 
 TEST_F(LocalDataWorkersTest, writesCrossFileBoundaries)

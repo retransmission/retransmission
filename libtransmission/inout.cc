@@ -13,6 +13,8 @@
 
 #include <fmt/format.h>
 
+#include <small/vector.hpp>
+
 #include "libtransmission/block-info.h" // tr_block_info
 #include "libtransmission/crypto-utils.h" // tr_sha1
 #include "libtransmission/error.h"
@@ -36,30 +38,30 @@ using namespace std::literals;
 namespace
 {
 
-// Calls `fn(file_index, file_offset, chunk, error)` for each file's share
-// of `buf`, which holds torrent bytes from `begin` on, in order, until one
-// sets `error`. Returns that error, or EINVAL if `buf` ends past the torrent.
-template<typename Byte, typename Fn>
-[[nodiscard]] tr_error for_each_file_chunk(
+// Calls `fn(file_index, file_offset, done, n_bytes, error)` for each
+// file's share of the `len` torrent bytes from `begin` on, in order, until
+// one sets `error`. `done` counts the bytes before that share. Returns
+// that error, or EINVAL if the bytes end past the torrent.
+template<typename Fn>
+[[nodiscard]] tr_error for_each_file_range(
     tr::StorageDescriptor const& desc,
     uint64_t const begin,
-    std::span<Byte> const buf,
+    uint64_t const len,
     Fn const& fn)
 {
-    if (std::empty(buf)) {
+    if (len == 0U) {
         return {};
     }
 
-    if (begin + std::size(buf) > desc.block_info.total_size()) {
+    if (begin + len > desc.block_info.total_size()) {
         return tr_error::from_errno(EINVAL);
     }
 
     auto error = tr_error{};
     auto [file_index, file_offset] = desc.fpm->file_offset(begin);
-    for (auto done = size_t{}; done < std::size(buf) && !error;) {
-        auto const n_bytes = static_cast<size_t>(
-            std::min<uint64_t>(std::size(buf) - done, desc.files->file_size(file_index) - file_offset));
-        fn(file_index, file_offset, buf.subspan(done, n_bytes), error);
+    for (auto done = uint64_t{}; done < len && !error;) {
+        auto const n_bytes = std::min(len - done, desc.files->file_size(file_index) - file_offset);
+        fn(file_index, file_offset, done, n_bytes, error);
 
         done += n_bytes;
         ++file_index;
@@ -67,6 +69,28 @@ template<typename Byte, typename Fn>
     }
 
     return error;
+}
+
+// Calls `fn(file_index, file_offset, chunk, error)` for each file's share
+// of `buf`, which holds torrent bytes from `begin` on. See for_each_file_range().
+template<typename Byte, typename Fn>
+[[nodiscard]] tr_error for_each_file_chunk(
+    tr::StorageDescriptor const& desc,
+    uint64_t const begin,
+    std::span<Byte> const buf,
+    Fn const& fn)
+{
+    return for_each_file_range(
+        desc,
+        begin,
+        std::size(buf),
+        [&](tr_file_index_t const file_index,
+            uint64_t const file_offset,
+            uint64_t const done,
+            uint64_t const n_bytes,
+            tr_error& error) {
+            fn(file_index, file_offset, buf.subspan(static_cast<size_t>(done), static_cast<size_t>(n_bytes)), error);
+        });
 }
 
 bool read_entire_buf(tr_sys_file_t const fd, uint64_t file_offset, std::span<uint8_t> buf, tr_error& error)
@@ -91,9 +115,9 @@ bool read_entire_buf(tr_sys_file_t const fd, uint64_t file_offset, std::span<uin
     return true;
 }
 
+// Runs inside write_entire_bufs(), whose profile scope it counts toward.
 bool write_entire_buf(tr_sys_file_t const fd, uint64_t file_offset, std::span<uint8_t const> buf, tr_error& error)
 {
-    TR_PROFILE_SCOPE("disk.write_syscall_loop");
     while (!std::empty(buf)) {
         auto n_written = uint64_t{};
 
@@ -107,6 +131,59 @@ bool write_entire_buf(tr_sys_file_t const fd, uint64_t file_offset, std::span<ui
 
     return true;
 }
+
+} // namespace
+
+bool tr::detail::write_entire_bufs(
+    tr_sys_file_t const fd,
+    uint64_t file_offset,
+    std::span<std::span<uint8_t const> const> bufs,
+    tr_error& error,
+    WriteAtV const write_at_v)
+{
+    TR_PROFILE_SCOPE("disk.write_syscall_loop");
+    // An empty buffer leading a call would let it write nothing, which reads as a failure below.
+    auto const is_empty = [](auto const buf) {
+        return std::empty(buf);
+    };
+    for (;;) {
+        bufs = bufs.subspan(std::ranges::find_if_not(bufs, is_empty) - std::begin(bufs));
+        if (std::empty(bufs)) {
+            break;
+        }
+
+        auto n_written = uint64_t{};
+        if (!write_at_v(fd, bufs, file_offset, &n_written, &error)) {
+            return false;
+        }
+
+        if (n_written == 0U) {
+            error.set_from_errno(EIO);
+            return false;
+        }
+
+        file_offset += n_written;
+        while (!std::empty(bufs) && n_written >= std::size(bufs.front())) {
+            n_written -= std::size(bufs.front());
+            bufs = bufs.subspan(1U);
+        }
+
+        // A short write can stop inside a buffer. Finish that one alone.
+        if (n_written > 0U) {
+            auto const rest = bufs.front().subspan(n_written);
+            if (!write_entire_buf(fd, file_offset, rest, error)) {
+                return false;
+            }
+            file_offset += std::size(rest);
+            bufs = bufs.subspan(1U);
+        }
+    }
+
+    return true;
+}
+
+namespace
+{
 
 // Returns a RAII reference to the open file. A file that isn't open yet is
 // opened to write if `writable`, and for one pass, front to back, if
@@ -215,13 +292,19 @@ void write_bytes(
     tr_open_files& open_files,
     tr_file_index_t const file_index,
     uint64_t const file_offset,
-    std::span<uint8_t const> buf,
+    std::span<std::span<uint8_t const> const> bufs,
     tr_error& error)
 {
     TR_ASSERT(file_index < desc.files->file_count());
     auto const file_size = desc.files->file_size(file_index);
     TR_ASSERT(file_size == 0U || file_offset < file_size);
-    TR_ASSERT(file_offset + std::size(buf) <= file_size);
+#ifdef TR_ENABLE_ASSERTS
+    auto n_bytes = uint64_t{};
+    for (auto const& buf : bufs) {
+        n_bytes += std::size(buf);
+    }
+    TR_ASSERT(file_offset + n_bytes <= file_size);
+#endif
     if (file_size == 0U) {
         return;
     }
@@ -232,7 +315,7 @@ void write_bytes(
     }
 
     auto const io_lock = file->io_lock();
-    write_entire_buf(file->fd(), file_offset, buf, error);
+    tr::detail::write_entire_bufs(file->fd(), file_offset, bufs, error, tr_sys_file_write_at_v);
 
     if (error) {
         tr_logAddError(
@@ -270,15 +353,67 @@ tr_error tr_ioWrite(
     uint64_t const begin,
     std::span<uint8_t const> const writeme)
 {
+    return tr_ioWrite(desc, open_files, begin, std::span{ &writeme, 1U });
+}
+
+tr_error tr_ioWrite(
+    tr::StorageDescriptor const& desc,
+    tr_open_files& open_files,
+    uint64_t const begin,
+    std::span<std::span<uint8_t const> const> const writeme)
+{
     TR_PROFILE_SCOPE("disk.write_block");
-    return for_each_file_chunk(
+    auto len = uint64_t{};
+    for (auto const& buf : writeme) {
+        len += std::size(buf);
+    }
+
+    // Each chunk gets the buffers, or the parts of them, that land in its file.
+    auto next = std::begin(writeme);
+    auto pending = std::span<uint8_t const>{};
+    // Holds every buffer of a chunk that splits one. Only a file edge that is not block-aligned splits a
+    // buffer, and a chunk beside such an edge goes to the heap if it has more than 4 buffers.
+    auto file_bufs = small::vector<std::span<uint8_t const>, 4U>{};
+    return for_each_file_range(
         desc,
         begin,
-        writeme,
+        len,
         [&](tr_file_index_t const file_index,
             uint64_t const file_offset,
-            std::span<uint8_t const> const chunk,
-            tr_error& error) { write_bytes(desc, open_files, file_index, file_offset, chunk, error); });
+            uint64_t /*done*/,
+            uint64_t const n_bytes,
+            tr_error& error) {
+            // A chunk that starts and ends on buffer edges, such as a run
+            // within one file, takes its buffers as they are.
+            if (std::empty(pending)) {
+                auto end = next;
+                auto sum = uint64_t{};
+                while (end != std::end(writeme) && sum < n_bytes) {
+                    sum += std::size(*end);
+                    ++end;
+                }
+
+                if (sum == n_bytes) {
+                    write_bytes(desc, open_files, file_index, file_offset, std::span{ next, end }, error);
+                    next = end;
+                    return;
+                }
+            }
+
+            file_bufs.clear();
+            for (auto left = n_bytes; left > 0U;) {
+                while (std::empty(pending)) {
+                    pending = *next++;
+                }
+
+                auto const n = std::min<uint64_t>(left, std::size(pending));
+                file_bufs.push_back(pending.first(n));
+                pending = pending.subspan(n);
+                left -= n;
+            }
+
+            write_bytes(desc, open_files, file_index, file_offset, file_bufs, error);
+        });
 }
 
 tr_error tr_ioRecalculateHash(
