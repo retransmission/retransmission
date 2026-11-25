@@ -17,6 +17,7 @@
 
 #ifdef _WIN32
 #include <ws2tcpip.h>
+#include <mswsock.h> // LPFN_WSARECVMSG, WSAID_WSARECVMSG
 #else
 #include <netinet/in.h> // IPPROTO_UDP
 #include <sys/socket.h> // setsockopt, SOL_SOCKET, bind
@@ -148,6 +149,28 @@ bool handle_packet(
 // The largest UDP datagram, and the most a coalesced read of several datagrams holds.
 auto constexpr DatagramBufferSize = size_t{ 65536U };
 
+#ifdef UDP_COALESCED_INFO
+// WSARecvMsg() is reachable only through a pointer from the socket's provider. A layered provider
+// installed over only one IP protocol hands out its own, so each socket looks up its own.
+LPFN_WSARECVMSG find_wsa_recvmsg(tr_socket_t const sock)
+{
+    auto guid = GUID(WSAID_WSARECVMSG);
+    auto ptr = LPFN_WSARECVMSG{};
+    auto bytes = DWORD{};
+    auto const err = WSAIoctl(
+        sock,
+        SIO_GET_EXTENSION_FUNCTION_POINTER,
+        &guid,
+        sizeof(guid),
+        static_cast<void*>(&ptr),
+        sizeof(ptr),
+        &bytes,
+        nullptr,
+        nullptr);
+    return err == 0 ? ptr : nullptr;
+}
+#endif
+
 // Lets the kernel coalesce incoming datagrams of one flow into one read, where it can.
 void enable_receive_coalescing([[maybe_unused]] tr_socket_t const sock)
 {
@@ -155,12 +178,26 @@ void enable_receive_coalescing([[maybe_unused]] tr_socket_t const sock)
 #if defined(UDP_GRO) && defined(HAVE_RECVMMSG)
     static int constexpr On = 1;
     (void)setsockopt(sock, IPPROTO_UDP, UDP_GRO, &On, sizeof(On));
+#elif defined(UDP_COALESCED_INFO)
+    // Windows before 10 version 2004 refuses the option and keeps datagrams apart.
+    if (find_wsa_recvmsg(sock) != nullptr) {
+        static DWORD constexpr MaxSize = DatagramBufferSize - 1U;
+        if (setsockopt(
+                sock,
+                IPPROTO_UDP,
+                UDP_RECV_MAX_COALESCED_SIZE,
+                reinterpret_cast<char const*>(&MaxSize),
+                sizeof(MaxSize)) != 0) {
+            auto const error_code = sockerrno;
+            tr_logAddDebug(fmt::format("UDP receive coalescing refused: {} ({})", tr_net_strerror(error_code), error_code));
+        }
+    }
 #endif
 }
 
-#if defined(HAVE_RECVMMSG) && defined(UDP_GRO)
-// Hands each datagram in `buf` to handle_packet(). With UDP_GRO, `buf` can hold several
-// datagrams of `segment_size` bytes each, the last possibly shorter.
+#if (defined(HAVE_RECVMMSG) && defined(UDP_GRO)) || defined(UDP_COALESCED_INFO)
+// Hands each datagram in `buf` to handle_packet(). A coalesced read (UDP_GRO, UDP_COALESCED_INFO)
+// holds several datagrams of `segment_size` bytes each, the last possibly shorter.
 bool handle_read(
     tr_session* const session,
     unsigned char* const buf,
@@ -188,6 +225,29 @@ bool handle_read(
         }
     }
     return got_utp_packet;
+}
+#endif
+
+#ifndef HAVE_RECVMMSG
+// Reads every pending datagram, one per recvfrom() call; returns true if any was a µTP packet.
+bool read_datagrams_one_at_a_time(evutil_socket_t const s, tr_session* const session)
+{
+    // On the heap: see the recvmmsg() version of read_datagrams()
+    thread_local auto const heap_buf = std::make_unique<std::array<unsigned char, DatagramBufferSize>>();
+    auto& buf = *heap_buf;
+    auto got_utp_packet = false;
+
+    for (;;) {
+        auto from = sockaddr_storage{};
+        auto fromlen = socklen_t{ sizeof(from) };
+        auto* const from_sa = reinterpret_cast<sockaddr*>(&from);
+        auto const n_read = recvfrom(s, reinterpret_cast<char*>(std::data(buf)), std::size(buf) - 1, 0, from_sa, &fromlen);
+        if (n_read <= 0) {
+            return got_utp_packet;
+        }
+
+        got_utp_packet |= handle_packet(session, std::data(buf), static_cast<size_t>(n_read), from_sa, fromlen);
+    }
 }
 #endif
 
@@ -273,10 +333,15 @@ bool read_datagrams(evutil_socket_t const s, tr_session* const session)
         }
     }
 }
-#else
+#elif defined(UDP_COALESCED_INFO)
 // Reads every pending datagram; returns true if any was a µTP packet.
 bool read_datagrams(evutil_socket_t const s, tr_session* const session)
 {
+    auto* const recvmsg = session->udp_core_->wsa_recvmsg(static_cast<tr_socket_t>(s));
+    if (recvmsg == nullptr) {
+        return read_datagrams_one_at_a_time(s, session);
+    }
+
     // On the heap: see the recvmmsg() version of read_datagrams()
     thread_local auto const heap_buf = std::make_unique<std::array<unsigned char, DatagramBufferSize>>();
     auto& buf = *heap_buf;
@@ -284,15 +349,41 @@ bool read_datagrams(evutil_socket_t const s, tr_session* const session)
 
     for (;;) {
         auto from = sockaddr_storage{};
-        auto fromlen = socklen_t{ sizeof(from) };
-        auto* const from_sa = reinterpret_cast<sockaddr*>(&from);
-        auto const n_read = recvfrom(s, reinterpret_cast<char*>(std::data(buf)), std::size(buf) - 1, 0, from_sa, &fromlen);
-        if (n_read <= 0) {
+        alignas(WSACMSGHDR) auto control = std::array<char, WSA_CMSG_SPACE(sizeof(DWORD))>{};
+        auto data = WSABUF{ .len = static_cast<ULONG>(std::size(buf) - 1U), .buf = reinterpret_cast<char*>(std::data(buf)) };
+        auto msg = WSAMSG{};
+        msg.name = reinterpret_cast<sockaddr*>(&from);
+        msg.namelen = sizeof(from);
+        msg.lpBuffers = &data;
+        msg.dwBufferCount = 1U;
+        msg.Control = { .len = static_cast<ULONG>(std::size(control)), .buf = std::data(control) };
+
+        auto n_read = DWORD{};
+        if (recvmsg(s, &msg, &n_read, nullptr, nullptr) != 0) {
             return got_utp_packet;
         }
+        // See the recvmmsg() version of read_datagrams()
+        if (n_read == 0U || (msg.dwFlags & (MSG_TRUNC | MSG_CTRUNC)) != 0) {
+            continue;
+        }
 
-        got_utp_packet |= handle_packet(session, std::data(buf), static_cast<size_t>(n_read), from_sa, fromlen);
+        auto segment_size = static_cast<size_t>(n_read);
+        for (auto* cmsg = WSA_CMSG_FIRSTHDR(&msg); cmsg != nullptr; cmsg = WSA_CMSG_NXTHDR(&msg, cmsg)) {
+            if (cmsg->cmsg_level == IPPROTO_UDP && cmsg->cmsg_type == UDP_COALESCED_INFO) {
+                auto coalesced_size = DWORD{};
+                std::memcpy(&coalesced_size, WSA_CMSG_DATA(cmsg), sizeof(coalesced_size));
+                segment_size = coalesced_size > 0U ? static_cast<size_t>(coalesced_size) : segment_size;
+            }
+        }
+
+        got_utp_packet |= handle_read(session, std::data(buf), n_read, segment_size, msg.name, msg.namelen);
     }
+}
+#else
+// Reads every pending datagram; returns true if any was a µTP packet.
+bool read_datagrams(evutil_socket_t const s, tr_session* const session)
+{
+    return read_datagrams_one_at_a_time(s, session);
 }
 #endif
 
@@ -644,6 +735,8 @@ private:
 };
 #else
 // No batched sends here: sendto_soon() always falls back to sendto().
+// TODO: Windows 10 version 2004 and later can segment sends as UDP_SEGMENT does on Linux,
+// with UDP_SEND_MSG_SIZE (WSASetUdpSendMessageSize()) and WSASendMsg().
 class tr_session::tr_udp_core::SendQueue
 {
 public:
@@ -720,6 +813,9 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
             enable_receive_coalescing(sock);
             send_queue4_->enable_segmentation(sock);
             udp4_socket_ = sock;
+#ifdef UDP_COALESCED_INFO
+            wsa_recvmsg4_ = find_wsa_recvmsg(sock);
+#endif
             udp4_event_.reset(
                 tr::evhelpers::event_new_pri2(
                     session_.event_base(),
@@ -767,6 +863,9 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
             enable_receive_coalescing(sock);
             send_queue6_->enable_segmentation(sock);
             udp6_socket_ = sock;
+#ifdef UDP_COALESCED_INFO
+            wsa_recvmsg6_ = find_wsa_recvmsg(sock);
+#endif
             udp6_event_.reset(
                 tr::evhelpers::event_new_pri2(
                     session_.event_base(),

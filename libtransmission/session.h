@@ -28,6 +28,7 @@
 
 #ifdef _WIN32
 #include <ws2tcpip.h>
+#include <mswsock.h> // LPFN_WSARECVMSG
 #else
 #include <sys/socket.h> // socklen_t
 #endif
@@ -421,6 +422,14 @@ private:
             return udp6_socket_;
         }
 
+#ifdef UDP_COALESCED_INFO
+        // WSARecvMsg() from the provider of `sock`, or nullptr when reads use recvfrom()
+        [[nodiscard]] constexpr LPFN_WSARECVMSG wsa_recvmsg(tr_socket_t const sock) const noexcept
+        {
+            return sock == udp4_socket_ ? wsa_recvmsg4_ : wsa_recvmsg6_;
+        }
+#endif
+
     private:
         class SendQueue;
 
@@ -428,6 +437,10 @@ private:
         tr_session& session_;
         tr_socket_t udp4_socket_ = TR_BAD_SOCKET;
         tr_socket_t udp6_socket_ = TR_BAD_SOCKET;
+#ifdef UDP_COALESCED_INFO
+        LPFN_WSARECVMSG wsa_recvmsg4_ = nullptr;
+        LPFN_WSARECVMSG wsa_recvmsg6_ = nullptr;
+#endif
         tr::evhelpers::event_unique_ptr udp4_event_;
         tr::evhelpers::event_unique_ptr udp6_event_;
         std::unique_ptr<SendQueue> send_queue4_;
