@@ -221,6 +221,9 @@ TEST_F(PeerSocketTcpTest, readWaitsForLowWatermark)
 #if !defined(__linux__) && !defined(__FreeBSD__) && !defined(__APPLE__)
     GTEST_SKIP() << "SO_RCVLOWAT is only known to hold back read events on Linux, FreeBSD and macOS";
 #endif
+    if (!tr_peer_socket_tcp::kernel_handles_read_low_watermark()) {
+        GTEST_SKIP() << "This kernel stalls the sender while SO_RCVLOWAT is unmet, so the mark stays at 1";
+    }
     ASSERT_EQ(0, listen(endpoint_sock_, 1));
 
     auto inbuf = tr_peer_socket::PeerBuffer{};

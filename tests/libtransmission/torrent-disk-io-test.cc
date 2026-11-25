@@ -1930,6 +1930,9 @@ TEST_F(UploadTest, rejectsAPieceLostDuringItsRead)
 // without honoring it, so this checks the mark the reader asks for.
 TEST_F(UploadTest, readerWaitsForTheRestOfABlock)
 {
+    if (!tr_peer_socket_tcp::kernel_handles_read_low_watermark()) {
+        GTEST_SKIP() << "This kernel stalls the sender while SO_RCVLOWAT is unmet, so the mark stays at 1";
+    }
     auto* const tor = makeSeed();
     ASSERT_NE(nullptr, tor);
     blockingRunInSessionThread([tor] { loseFirstBlock(tor, 0U); });
