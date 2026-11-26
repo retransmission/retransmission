@@ -73,8 +73,11 @@ services:
       - "${WRITE_MIB_PER_SECOND:-0}"
       - --write-iops
       - "${WRITE_IOPS:-0}"
+      # The syscall shim's settings, and the leechers' piece order.
       - --inline-reads
       - "${INLINE_READS:-on}"
+      - --sequential
+      - "${SEQUENTIAL:-0}"
       - --sync-on-close
       - "${SYNC_ON_CLOSE:-0}"
 
@@ -110,6 +113,8 @@ services:
       - /downloads
       - --encryption
       - "${PEER_ENCRYPTION:-preferred}"
+      - --sequential
+      - "${SEQUENTIAL:-0}"
 
   baseline-seed:
     <<: *swarm-service

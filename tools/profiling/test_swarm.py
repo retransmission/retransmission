@@ -123,6 +123,13 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(check_run(reports, 2, 100 * MIB, SEED, 200 * MIB * 0.999, tolerance), [])
         self.assertEqual(len(check_run(reports, 2, 100 * MIB, SEED, 200 * MIB * 0.998, tolerance)), 1)
 
+    def test_report_shows_the_piece_order(self):
+        reports = [leecher("a", 10, 20, piece_order_displacement=0.01), leecher("b", 10, 20, piece_order_displacement=0.03),
+                   leecher("c", 10, 20)]
+        metrics = {"settings": {"leechers": 3, "seed_client": "retransmission"}, **aggregate(reports, 1000)}
+        self.assertEqual(metrics["leechers"][0]["piece_order_displacement"], 0.01)
+        self.assertIn("Piece order displacement, median of leechers: 0.020", swarm_report(metrics))
+
     def test_report_shows_a_leecher_without_a_rate(self):
         # A download that finishes between two polls has its first byte and finish at one time.
         reports = [leecher("a", 10, 20), leecher("b", 10, 10.0001, mib_per_second=None)]
@@ -276,6 +283,7 @@ class HelperTest(unittest.TestCase):
                                        (["--inline-reads", "off", "--direction", "download"], "upload direction"),
                                        (["--inline-reads", "off", "--seed-client", "libtorrent"], "upload direction"),
                                        (["--sync-on-close", "1"], "download direction"),
+                                       (["--direction", "download", "--sequential", "1"], "upload direction"),
                                        (["--direction", "download", "--io-device", "259:0", "--write-iops", "5"],
                                         "need --sync-on-close 1"),
                                        (["--files", "0"], "between 1 and 10000"),
@@ -528,7 +536,7 @@ class RunSwarmScriptTest(unittest.TestCase):
             "'EVICT_CACHE', 'SEED_VERIFY_MODE', 'WORK_STORAGE', 'SWARM_RESULTS', 'RUN_ID', 'LIBRARY_TMPFS_MIB', "
             "'DOWNLOAD_TMPFS_MIB', 'DIRECTION', 'SEEDS', 'SEED_UPLOAD_MBIT', 'FAST_SEED_UPLOAD_MBIT', 'FILES', "
             "'IO_DEVICE_NUMBER', 'DAEMON_MEMORY_MIB', 'DAEMON_CPUS', 'READ_MIB_PER_SECOND', 'READ_IOPS', "
-            "'INLINE_READS', 'SYNC_ON_CLOSE', 'WRITE_MIB_PER_SECOND', 'WRITE_IOPS')\n"
+            "'INLINE_READS', 'SYNC_ON_CLOSE', 'WRITE_MIB_PER_SECOND', 'WRITE_IOPS', 'SEQUENTIAL')\n"
             "limits = [open(path).read() for path in sys.argv if path.endswith('compose.limits.yaml')]\n"
             "with open(os.environ['STUB_CALLS'], 'a') as log:\n"
             "    log.write(json.dumps({'command': sys.argv[1:], 'limits': limits,\n"
@@ -555,7 +563,7 @@ class RunSwarmScriptTest(unittest.TestCase):
                     "SEED_CLIENT", "EVICT_CACHE", "SEED_VERIFY_MODE", "SIZE_MIB", "DIRECTION", "SEEDS",
                     "SEED_UPLOAD_MBIT", "FAST_SEED_UPLOAD_MBIT", "FILES", "DAEMON_MEMORY_MIB", "DAEMON_CPUS",
                     "READ_MIB_PER_SECOND", "READ_IOPS", "INLINE_READS", "SYNC_ON_CLOSE", "WRITE_MIB_PER_SECOND",
-                    "WRITE_IOPS"):
+                    "WRITE_IOPS", "SEQUENTIAL"):
             self.env.pop(key, None)
 
     def run_script(self, *arguments, **env):
@@ -590,7 +598,8 @@ class RunSwarmScriptTest(unittest.TestCase):
     def test_flags_and_environment_reach_compose(self):
         result, calls = self.run_script("--block-profiling", "OFF", "--disk-io-workers", "4", "--encryption", "allowed",
                                         "--storage", "bind", LEECHERS="16", SEED_CLIENT="libtorrent", EVICT_CACHE="1",
-                                        SEED_VERIFY_MODE="full", SIZE_MIB="64", BLOCK_PROFILING="ON", FILES="100")
+                                        SEED_VERIFY_MODE="full", SIZE_MIB="64", BLOCK_PROFILING="ON", FILES="100",
+                                        SEQUENTIAL="1")
         self.assertEqual(result.returncode, 0, result.stderr)
         up = next(call for call in calls if "up" in call["command"])
         self.assertEqual(up["command"][:7], ["compose", "-f", "tools/profiling/compose.swarm.yaml",
@@ -598,7 +607,7 @@ class RunSwarmScriptTest(unittest.TestCase):
         self.assertIn("leecher=16", up["command"])
         self.assertEqual((up["BLOCK_PROFILING"], up["DISK_IO_WORKERS"], up["PEER_ENCRYPTION"]), ("OFF", "4", "allowed"))
         self.assertEqual((up["WORK_STORAGE"], up["EVICT_CACHE"], up["DOWNLOAD_TMPFS_MIB"]), ("bind", "1", "128"))
-        self.assertEqual((up["SEED_VERIFY_MODE"], up["FILES"]), ("full", "100"))
+        self.assertEqual((up["SEED_VERIFY_MODE"], up["FILES"], up["SEQUENTIAL"]), ("full", "100", "1"))
 
     def test_limits_go_to_the_daemons_container_alone(self):
         result, calls = self.run_script("--storage", "bind", DAEMON_MEMORY_MIB="256", DAEMON_CPUS="1.5",
@@ -721,6 +730,8 @@ services:
                                         ([], {"DIRECTION": "download", "INLINE_READS": "off"}, "INLINE_READS does not"),
                                         ([], {"SYNC_ON_CLOSE": "1"}, "SYNC_ON_CLOSE does not apply to the upload"),
                                         ([], {"DIRECTION": "download", "SYNC_ON_CLOSE": "2"}, "0 or 1"),
+                                        ([], {"SEQUENTIAL": "yes"}, "0 or 1"),
+                                        ([], {"DIRECTION": "download", "SEQUENTIAL": "1"}, "SEQUENTIAL does not apply"),
                                         (["--storage", "bind"], {"DIRECTION": "download", "WRITE_MIB_PER_SECOND": "20"},
                                          "needs SYNC_ON_CLOSE=1"),
                                         ([], {"DIRECTION": "download", "SYNC_ON_CLOSE": "1", "WRITE_IOPS": "100",

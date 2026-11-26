@@ -359,7 +359,8 @@ def aggregate(reports, starting_line):
                      "finished_seconds": since["finished"], "durations": report.get("seconds"),
                      **{key: report.get(key) for key in ("payload_bytes", "total_bytes", "done_bytes", "failed_bytes",
                                                          "redundant_bytes", "mib_per_second", "hash_failures",
-                                                         "peers", "encryption", "cpu")}})
+                                                         "peers", "encryption", "cpu", "sequential",
+                                                         "piece_order_displacement")}})
     swarm = {"reported": len(rows), "finished": sum(row["finished_seconds"] is not None for row in rows)}
     if rows and swarm["finished"] == len(rows):
         last = max(row["finished_seconds"] for row in rows)
@@ -539,6 +540,11 @@ def number(value, width, digits):
     return f"{'-':>{width}}" if value is None else f"{value:{width}.{digits}f}"
 
 
+def round_trip_line(trips):
+    return (f"session_stats round trip: {trips['count']} calls, p50 {trips['p50_ms']:.2f} ms, "
+            f"p99 {trips['p99_ms']:.2f} ms, max {trips['max_ms']:.2f} ms")
+
+
 def swarm_report(metrics):
     swarm = metrics["swarm"]
     lines = [f"{metrics['settings']['leechers']} leechers, seed: {metrics['settings']['seed_client']}",
@@ -548,13 +554,15 @@ def swarm_report(metrics):
         lines.append(f"{row['name'][:16]:16} {row['first_byte_seconds']:12.2f} {row['finished_seconds']:10.2f} "
                      f"{number(row['mib_per_second'], 8, 1)} {row['hash_failures']:10d}")
     lines.append(f"Aggregate {swarm['mib_per_second']:.1f} MiB/s to the last finish at {swarm['last_finish_seconds']:.2f} s")
+    if displacements := [row["piece_order_displacement"] for row in metrics["leechers"]
+                         if row["piece_order_displacement"] is not None]:
+        lines.append(f"Piece order displacement, median of leechers: {statistics.median(displacements):.3f} "
+                     f"(0 is index order, about 0.33 random)")
     window = swarm["after_last_first_byte"]
     if window["mib_per_second"] is not None:
         lines.append(f"After the last first byte: {window['mib_per_second']:.1f} MiB/s over {window['seconds']:.2f} s")
-    trips = metrics.get("session_stats_round_trip")
-    if trips and trips["count"]:
-        lines.append(f"session_stats round trip: {trips['count']} calls, p50 {trips['p50_ms']:.2f} ms, "
-                     f"p99 {trips['p99_ms']:.2f} ms, max {trips['max_ms']:.2f} ms")
+    if (trips := metrics.get("session_stats_round_trip")) and trips["count"]:
+        lines.append(round_trip_line(trips))
     return "\n".join(lines)
 
 
@@ -605,10 +613,8 @@ def download_report(metrics):
         lines.append(f"{row['name'][:16]:16} {limit * 8 / 1e6 if limit else '-':>12} "
                      f"{row['uploaded_payload_bytes'] / MIB:12.1f} {row['share_of_payload']:6.3f} "
                      f"{number(row['mib_per_second'], 8, 2)}")
-    trips = metrics["session_stats_round_trip"]
-    if trips["count"]:
-        lines.append(f"session_stats round trip: {trips['count']} calls, p50 {trips['p50_ms']:.2f} ms, "
-                     f"p99 {trips['p99_ms']:.2f} ms, max {trips['max_ms']:.2f} ms")
+    if (trips := metrics["session_stats_round_trip"])["count"]:
+        lines.append(round_trip_line(trips))
     return "\n".join(lines)
 
 
@@ -670,6 +676,7 @@ def run(args, results):
                             "block_profiling": os.environ.get("TR_PROFILE_BUILD_ENABLED", "unknown"),
                             "poll_interval_seconds": POLL_SECONDS,
                             "inline_reads": args.inline_reads, "sync_on_close": args.sync_on_close,
+                            "sequential": args.sequential if not downloading else None,
                             "limits": {"memory_mib": args.memory_mib or None, "cpus": args.cpus or None,
                                        "io_device": args.io_device,
                                        "read_mib_per_second": args.read_mib_per_second or None,
@@ -1001,6 +1008,8 @@ def main():
                         help="The container's writeback cap, with --sync-on-close 1; 0 is none")
     parser.add_argument("--write-iops", type=int, default=0,
                         help="The container's writeback IOPS cap, with --sync-on-close 1; 0 is none")
+    parser.add_argument("--sequential", choices=["0", "1"], default="0",
+                        help="Upload: 1 has every leecher download pieces in index order")
     parser.add_argument("--inline-reads", choices=["on", "off"], default="on",
                         help="Upload: off makes cachestat(2) fail in the daemon, so every block read goes to a "
                              "disk worker")
@@ -1013,6 +1022,7 @@ def main():
     args = parser.parse_args()
     args.evict_cache = args.evict_cache == "1"
     args.sync_on_close = args.sync_on_close == "1"
+    args.sequential = args.sequential == "1"
     if not 1 <= args.leechers <= MAX_PEERS:
         parser.error(f"leechers must be between 1 and {MAX_PEERS}")
     if not 1 <= args.seeds <= MAX_PEERS:
@@ -1030,6 +1040,8 @@ def main():
         parser.error("inline reads are our seed's: --inline-reads off is for the upload direction and our daemon")
     if (args.write_mib_per_second or args.write_iops) and not args.sync_on_close:
         parser.error("write caps need --sync-on-close 1: they cap writeback, which only fdatasync() waits for")
+    if args.sequential and args.direction != "upload":
+        parser.error("--sequential is for the upload direction's leechers")
     if args.sync_on_close and args.direction != "download":
         parser.error("--sync-on-close is for the download direction, where the daemon writes")
     if args.direction == "download" and args.evict_cache:

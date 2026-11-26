@@ -48,6 +48,11 @@ class PeerTest(unittest.TestCase):
         self.assertFalse(allowed["prefer_rc4"])
         self.assertTrue(peer.session_settings("", "preferred")["prefer_rc4"])
 
+    def test_piece_order_displacement_is_zero_in_index_order(self):
+        self.assertEqual(peer.piece_order_displacement([0, 1, 2, 3]), 0)
+        self.assertEqual(peer.piece_order_displacement([3, 2, 1, 0]), 0.5)
+        self.assertIsNone(peer.piece_order_displacement([]))
+
     def test_upload_limits_are_bytes_per_second(self):
         self.assertEqual(peer.upload_limit(8), 1_000_000)
         self.assertEqual(peer.upload_limit(0.5), 62_500)
@@ -64,10 +69,11 @@ class PeerTest(unittest.TestCase):
         counters = {"payload_bytes": 20 * peer.MIB, "done_bytes": 20 * peer.MIB}
         events = {"added": (100.0, 0.0), "first_byte": (101.0, 1.0), "finished": (111.0, 11.0)}
         report = peer.leech_report("a", {"address": "192.0.2.1", "port": 51413}, events, counters, 0,
-                                   {"192.0.2.1:51413"}, {"rc4"}, [], "finished", None, {})
+                                   {"192.0.2.1:51413"}, {"rc4"}, [], "finished", None, {}, True, [1, 0])
         self.assertEqual(report["mib_per_second"], 2)
         self.assertEqual(report["seed"], "192.0.2.1:51413")
         self.assertEqual(report["times"]["finished"], 111.0)
+        self.assertEqual((report["sequential"], report["piece_order_displacement"]), (True, 0.5))
         events.pop("finished")
         self.assertIsNone(peer.leech_report("a", {"address": "192.0.2.1", "port": 1}, events, counters, 0, set(), set(),
                                             [], "timeout", None, {})["mib_per_second"])
@@ -187,7 +193,7 @@ class LoopbackTest(unittest.TestCase):
         seed = self.start("--role", "seed", "--address", "127.0.0.1", "--port", str(port), "--payload-dir", str(library),
                           "--name", "seed")
         leech = self.start("--role", "leech", "--download-dir", str(downloads), "--listen", "127.0.0.1:0",
-                           "--name", "loopback")
+                           "--name", "loopback", "--sequential", "1")
         seed_report = self.results / "seeds/seed.json"
         ready = self.wait_for(seed_report, [seed, leech])
         self.assertEqual((ready["port"], ready["error"], ready["final"]), (port, None, False))
@@ -197,6 +203,9 @@ class LoopbackTest(unittest.TestCase):
         report = self.wait_for(self.results / "peers/loopback.json", [seed, leech])
         self.assertEqual(report["outcome"], "finished")
         self.assertEqual(report["hash_failures"], 0)
+        # 64 pieces in index order but for the few in flight at once.
+        self.assertTrue(report["sequential"])
+        self.assertLess(report["piece_order_displacement"], 0.1)
         self.assertEqual(report["done_bytes"], 2 * peer.MIB)
         self.assertEqual(report["seed"], f"127.0.0.1:{port}")
         self.assertTrue(report["peers"])

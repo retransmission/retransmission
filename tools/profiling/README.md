@@ -301,6 +301,7 @@ BLOCK_PROFILING=OFF DIRECTION=download SEEDS=8 SEED_UPLOAD_MBIT=40 bash tools/pr
 | `TIMEOUT` | | 180 | seconds for seed preparation, and again for each download and for the forced verify |
 | `BUILD_JOBS` | | 2 | as for `run.sh` |
 | `WORK_DIRECTORY` | | `tools/profiling/work` | the `bind` library; a temporary subdirectory is used and removed |
+| `SEQUENTIAL` | | 0 | upload: 1 has every leecher download pieces in index order (libtorrent's `sequential_download`) |
 | `INLINE_READS` | | `on` | upload: `off` makes every block read go to a disk worker, as without `cachestat(2)` |
 | `SYNC_ON_CLOSE` | | 0 | download: 1 makes the daemon `fdatasync()` each file it wrote before closing it |
 | `DAEMON_MEMORY_MIB` | | none | memory limit on the daemon's container, swap not allowed |
@@ -455,7 +456,12 @@ monotonic clock.
 
 - `leechers`: per leecher, when it connected, received its first payload
   byte, and finished; payload, failed and redundant bytes; MiB/s from first
-  byte to finish; hash failures; every peer it saw; negotiated encryption.
+  byte to finish; hash failures; every peer it saw; negotiated encryption;
+  whether it downloaded sequentially, and `piece_order_displacement`: the
+  mean distance between each piece's index and its place in the order the
+  leecher finished them, over the piece count. 0 is index order and random
+  order is about 0.33; two leechers of 256 MiB measured 0.32 and 0.34
+  without `SEQUENTIAL` and 0.000 and 0.001 with it.
 - `swarm.mib_per_second`: all payload bytes from the starting line to the
   last finish, including the wait for the first byte.
 - `swarm.after_last_first_byte`: the rate from the moment every leecher was

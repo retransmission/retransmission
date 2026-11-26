@@ -70,7 +70,7 @@ ENCRYPTION = {
 
 ALERTS = (lt.alert.category_t.status_notification | lt.alert.category_t.error_notification
           | lt.alert.category_t.storage_notification | lt.alert.category_t.connect_notification
-          | lt.alert.category_t.peer_notification)
+          | lt.alert.category_t.peer_notification | lt.alert.category_t.piece_progress_notification)
 
 stop_requested = threading.Event()
 
@@ -154,7 +154,18 @@ def durations(events):
             "connected_to_finished": between("connected", "finished")}
 
 
-def leech_report(name, seed, events, status, hash_failures, peers, encryption, samples, outcome, error, cpu):
+def piece_order_displacement(finished):
+    """Mean distance between each piece's index and its place in the finishing order, over the piece count.
+
+    0 is strictly in index order; random order averages about a third.
+    """
+    if not finished:
+        return None
+    return sum(abs(rank - index) for rank, index in enumerate(finished)) / len(finished) ** 2
+
+
+def leech_report(name, seed, events, status, hash_failures, peers, encryption, samples, outcome, error, cpu,
+                 sequential=False, finished_pieces=()):
     spans = durations(events)
     seconds = spans["first_byte_to_finished"]
     payload = status["payload_bytes"]
@@ -170,6 +181,8 @@ def leech_report(name, seed, events, status, hash_failures, peers, encryption, s
         "peers": sorted(peers),
         "encryption": sorted(encryption),
         "cpu": cpu,
+        "sequential": sequential,
+        "piece_order_displacement": piece_order_displacement(finished_pieces),
         "samples": samples,
     }
 
@@ -221,11 +234,13 @@ def download(args, name, session, seed):
     params = lt.add_torrent_params()
     params.ti = lt.torrent_info(str(results / "payload.torrent"))
     params.save_path = str(args.download_dir)
+    if args.sequential:
+        params.flags |= lt.torrent_flags.sequential_download
     handle = session.add_torrent(params)
     events = {"added": now()}
     seed_address = seed["address"]
     handle.connect_peer((seed_address, seed["port"]))
-    peers, encryption, samples = set(), set(), []
+    peers, encryption, samples, finished_pieces = set(), set(), [], []
     hash_failures = 0
     error = None
     outcome = None
@@ -236,6 +251,8 @@ def download(args, name, session, seed):
         for alert in session.pop_alerts():
             if isinstance(alert, lt.hash_failed_alert):
                 hash_failures += 1
+            elif isinstance(alert, lt.piece_finished_alert):
+                finished_pieces.append(alert.piece_index)
             elif isinstance(alert, (lt.peer_connect_alert, lt.incoming_connection_alert)):
                 peers.add(endpoint_text(alert.endpoint))
                 if alert.endpoint[0] == seed_address:
@@ -266,7 +283,7 @@ def download(args, name, session, seed):
             outcome = "stopped"
     handle.pause()
     report = leech_report(name, seed, events, status_counters(handle.status()), hash_failures, peers, encryption,
-                          samples, outcome, error, cpu_delta(cpu_start, cpu_times()))
+                          samples, outcome, error, cpu_delta(cpu_start, cpu_times()), args.sequential, finished_pieces)
     write_json(results / "peers" / f"{name}.json", report)
     print(f"{name}: {outcome}, {report['payload_bytes']} bytes, {hash_failures} hash failures", flush=True)
 
@@ -348,6 +365,8 @@ def main():
     parser.add_argument("--download-dir", type=Path, help="Leech: where the download goes")
     parser.add_argument("--listen", default="0.0.0.0:6881", help="Leech: libtorrent listen_interfaces")
     parser.add_argument("--name", help="Report name (default: the host name)")
+    parser.add_argument("--sequential", choices=["0", "1"], default="0",
+                        help="Leech: 1 downloads pieces in index order (libtorrent's sequential_download)")
     parser.add_argument("--payload-dir", type=Path, help="Seed: the directory that holds the payload")
     parser.add_argument("--address", help="Seed: the address leechers connect to (default: the host name's)")
     parser.add_argument("--port", type=int, default=51413, help="Seed: listening port")
@@ -365,6 +384,7 @@ def main():
         parser.error("the seed role needs --payload-dir")
     if args.upload_mbit < 0:
         parser.error("the upload limit cannot be negative")
+    args.sequential = args.sequential == "1"
     args.address = args.address or socket.gethostbyname(socket.gethostname())
     signal.signal(signal.SIGTERM, lambda *_: stop_requested.set())
     signal.signal(signal.SIGINT, lambda *_: stop_requested.set())
