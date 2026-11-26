@@ -16,7 +16,6 @@ import os
 from pathlib import Path
 import shutil
 import signal
-import struct
 import subprocess
 import sys
 import tempfile
@@ -24,7 +23,7 @@ import unittest
 
 import cgroup_v2
 from filesystem_benchmark import disk_target_eligible, filesystem_info
-from swarm_benchmark import (LIBTORRENT_UPLOAD_TOLERANCE, MIB, aggregate, bytes_at, check_download, check_room,
+from swarm_benchmark import (LIBTORRENT_UPLOAD_TOLERANCE, MIB, SHIM_COUNTERS, aggregate, bytes_at, check_download, check_room,
                              check_run, disk_counters, download_report, evict, expected_upload_limits, finish,
                              generate_payload, memory_available, memory_summary, oom_kills, payload_layout, percentile,
                              process_memory, ram_copies, record_failure, resident_bytes, round_trips, seed_rows, setup,
@@ -284,6 +283,9 @@ class HelperTest(unittest.TestCase):
                                        (["--inline-reads", "off", "--seed-client", "libtorrent"], "upload direction"),
                                        (["--sync-on-close", "1"], "download direction"),
                                        (["--direction", "download", "--sequential", "1"], "upload direction"),
+                                       (["--write-pace-mib-per-second", "30"], "download direction"),
+                                       (["--io-delay-ms", "-1"], "cannot be negative"),
+                                       (["--io-delay-ms", "1", "--seed-client", "libtorrent"], "not to the baseline"),
                                        (["--direction", "download", "--io-device", "259:0", "--write-iops", "5"],
                                         "need --sync-on-close 1"),
                                        (["--files", "0"], "between 1 and 10000"),
@@ -365,42 +367,55 @@ class DownloadTest(unittest.TestCase):
 
 
 class ShimTest(unittest.TestCase):
+    LIBRARY = Path("/build/swarm-shim.so")
+
     def test_the_shim_loads_only_when_a_setting_asks(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            idle = Shim(Path("/build/swarm-shim.so"), "on", False, root)
+            idle = Shim(self.LIBRARY, root, data_directory=Path("/library/payload"))
             self.assertEqual((idle.env, idle.counters, idle.read()), ({}, None, None))
-            reads = Shim(Path("/build/swarm-shim.so"), "off", False, root)
-            self.assertEqual(reads.env, {"LD_PRELOAD": "/build/swarm-shim.so", "SWARM_SHIM_COUNTERS": str(root / "shim.counters"),
+            reads = Shim(self.LIBRARY, root, inline_reads="off")
+            self.assertEqual(reads.env, {"LD_PRELOAD": str(self.LIBRARY), "SWARM_SHIM_COUNTERS": str(root / "shim.counters"),
                                          "SWARM_SHIM_INLINE_READS": "off"})
-            syncs = Shim(Path("/build/swarm-shim.so"), "on", True, root)
+            syncs = Shim(self.LIBRARY, root, sync_on_close=True)
             self.assertEqual(syncs.env["SWARM_SHIM_SYNC_ON_CLOSE"], "1")
             self.assertNotIn("SWARM_SHIM_INLINE_READS", syncs.env)
+            shaped = Shim(self.LIBRARY, root, write_pace_mib_per_second=30, io_delay_ms=0.5,
+                          data_directory=Path("/library/leech/data"))
+            self.assertEqual({key: shaped.env[key] for key in shaped.env if key.startswith("SWARM_SHIM_")
+                              and key != "SWARM_SHIM_COUNTERS"},
+                             {"SWARM_SHIM_WRITE_PACE_BYTES_PER_SECOND": str(30 * MIB),
+                              "SWARM_SHIM_IO_DELAY_NANOSECONDS": "500000",
+                              "SWARM_SHIM_DIRECTORY": "/library/leech/data"})
 
     def test_the_daemon_must_map_the_shim_exactly_when_asked(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             maps = root / "maps"
             maps.write_text("7f00-7f01 r-xp 00000000 00:2a 12 /build/swarm-shim.so\n")
-            self.assertTrue(Shim(Path("/build/swarm-shim.so"), "off", False, root).check(1, maps))
+            self.assertTrue(Shim(self.LIBRARY, root, inline_reads="off").check(1, maps))
             with self.assertRaisesRegex(RuntimeError, "has /build/swarm-shim.so"):
-                Shim(Path("/build/swarm-shim.so"), "on", False, root).check(1, maps)
+                Shim(self.LIBRARY, root).check(1, maps)
             maps.write_text("7f00-7f01 r-xp 00000000 00:2a 12 /usr/lib/libc.so.6\n")
-            self.assertFalse(Shim(Path("/build/swarm-shim.so"), "on", False, root).check(1, maps))
+            self.assertFalse(Shim(self.LIBRARY, root).check(1, maps))
             with self.assertRaisesRegex(RuntimeError, "lacks"):
-                Shim(Path("/build/swarm-shim.so"), "on", True, root).check(1, maps)
+                Shim(self.LIBRARY, root, io_delay_ms=1).check(1, maps)
 
     def test_counts_are_deltas_in_seconds(self):
         with tempfile.TemporaryDirectory() as directory:
-            shim = Shim(Path("/build/swarm-shim.so"), "on", True, Path(directory))
-            shim.counters.write_bytes(struct.pack("=3Q", 0, 2, 500_000_000))
+            shim = Shim(self.LIBRARY, Path(directory), sync_on_close=True)
+            shim.counters.write_bytes(SHIM_COUNTERS.pack(0, 2, 500_000_000, 1, MIB, 250_000_000, 3, 500_000_000))
             before = shim.read()
-            shim.counters.write_bytes(struct.pack("=3Q", 0, 12, 3_000_000_000))
+            shim.counters.write_bytes(SHIM_COUNTERS.pack(0, 12, 3_000_000_000, 5, 5 * MIB, 1_250_000_000, 13,
+                                                  1_000_000_000))
             delta = shim_delta(before, shim.read())
-            self.assertEqual(delta, {"cachestat_refused": 0, "syncs": 10, "sync_seconds": 2.5})
+            self.assertEqual(delta, {"cachestat_refused": 0, "syncs": 10, "sync_seconds": 2.5, "paced_writes": 4,
+                                     "paced_bytes": 4 * MIB, "pace_wait_seconds": 1.0, "delayed_calls": 10,
+                                     "delay_seconds": 0.5})
             self.assertIsNone(shim_delta(None, None))
             self.assertEqual(shim_report({"loaded": True, "transfer": delta}),
-                             "Shim over the transfer: 0 cachestat calls refused, 10 fdatasync calls on close taking 2.50 s")
+                             "Shim over the transfer: 0 cachestat calls refused, 10 fdatasync calls on close taking "
+                             "2.50 s, 4 writes paced (4.0 MiB) waiting 1.00 s, 10 calls delayed 0.50 s")
 
 
 class CgroupTest(unittest.TestCase):
@@ -536,7 +551,8 @@ class RunSwarmScriptTest(unittest.TestCase):
             "'EVICT_CACHE', 'SEED_VERIFY_MODE', 'WORK_STORAGE', 'SWARM_RESULTS', 'RUN_ID', 'LIBRARY_TMPFS_MIB', "
             "'DOWNLOAD_TMPFS_MIB', 'DIRECTION', 'SEEDS', 'SEED_UPLOAD_MBIT', 'FAST_SEED_UPLOAD_MBIT', 'FILES', "
             "'IO_DEVICE_NUMBER', 'DAEMON_MEMORY_MIB', 'DAEMON_CPUS', 'READ_MIB_PER_SECOND', 'READ_IOPS', "
-            "'INLINE_READS', 'SYNC_ON_CLOSE', 'WRITE_MIB_PER_SECOND', 'WRITE_IOPS', 'SEQUENTIAL')\n"
+            "'INLINE_READS', 'SYNC_ON_CLOSE', 'WRITE_MIB_PER_SECOND', 'WRITE_IOPS', 'SEQUENTIAL', "
+            "'WRITE_PACE_MIB_PER_SECOND', 'IO_DELAY_MS')\n"
             "limits = [open(path).read() for path in sys.argv if path.endswith('compose.limits.yaml')]\n"
             "with open(os.environ['STUB_CALLS'], 'a') as log:\n"
             "    log.write(json.dumps({'command': sys.argv[1:], 'limits': limits,\n"
@@ -563,7 +579,7 @@ class RunSwarmScriptTest(unittest.TestCase):
                     "SEED_CLIENT", "EVICT_CACHE", "SEED_VERIFY_MODE", "SIZE_MIB", "DIRECTION", "SEEDS",
                     "SEED_UPLOAD_MBIT", "FAST_SEED_UPLOAD_MBIT", "FILES", "DAEMON_MEMORY_MIB", "DAEMON_CPUS",
                     "READ_MIB_PER_SECOND", "READ_IOPS", "INLINE_READS", "SYNC_ON_CLOSE", "WRITE_MIB_PER_SECOND",
-                    "WRITE_IOPS", "SEQUENTIAL"):
+                    "WRITE_IOPS", "SEQUENTIAL", "WRITE_PACE_MIB_PER_SECOND", "IO_DELAY_MS"):
             self.env.pop(key, None)
 
     def run_script(self, *arguments, **env):
@@ -674,6 +690,11 @@ services:
         self.assertIn("seed=4", up["command"])
         self.assertIn("fast-seed=0", up["command"])
 
+    def test_the_pace_and_the_delay_reach_compose(self):
+        result, calls = self.run_script(DIRECTION="download", WRITE_PACE_MIB_PER_SECOND="30", IO_DELAY_MS="0.5")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((calls[2]["WRITE_PACE_MIB_PER_SECOND"], calls[2]["IO_DELAY_MS"]), ("30", "0.5"))
+
     def test_the_run_exits_with_the_benchmark_status_and_still_cleans_up(self):
         result, calls = self.run_script(STUB_UP_STATUS="3")
         self.assertEqual(result.returncode, 3)
@@ -711,7 +732,7 @@ services:
                                         ([], {"DIRECTION": "download", "FAST_SEED_UPLOAD_MBIT": "-1"}, "or 0 for none"),
                                         ([], {"DAEMON_MEMORY_MIB": "0"}, "positive whole number"),
                                         ([], {"READ_IOPS": "1.5"}, "positive whole number"),
-                                        ([], {"DAEMON_CPUS": "0"}, "positive number of CPUs"),
+                                        ([], {"DAEMON_CPUS": "0"}, "DAEMON_CPUS must be a positive number"),
                                         ([], {"READ_MIB_PER_SECOND": "30"}, "needs bind storage"),
                                         ([], {"SEED_CLIENT": "libtorrent", "DAEMON_CPUS": "2"}, "not to the baseline"),
                                         ([], {"DIRECTION": "download", "DAEMON_MEMORY_MIB": "256"},
@@ -731,6 +752,11 @@ services:
                                         ([], {"SYNC_ON_CLOSE": "1"}, "SYNC_ON_CLOSE does not apply to the upload"),
                                         ([], {"DIRECTION": "download", "SYNC_ON_CLOSE": "2"}, "0 or 1"),
                                         ([], {"SEQUENTIAL": "yes"}, "0 or 1"),
+                                        ([], {"WRITE_PACE_MIB_PER_SECOND": "30"}, "does not apply to the upload"),
+                                        ([], {"DIRECTION": "download", "WRITE_PACE_MIB_PER_SECOND": "0"},
+                                         "positive number"),
+                                        ([], {"IO_DELAY_MS": "-1"}, "positive number"),
+                                        ([], {"IO_DELAY_MS": "1", "SEED_CLIENT": "libtorrent"}, "not to the baseline"),
                                         ([], {"DIRECTION": "download", "SEQUENTIAL": "1"}, "SEQUENTIAL does not apply"),
                                         (["--storage", "bind"], {"DIRECTION": "download", "WRITE_MIB_PER_SECOND": "20"},
                                          "needs SYNC_ON_CLOSE=1"),

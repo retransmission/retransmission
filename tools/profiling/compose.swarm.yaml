@@ -80,6 +80,10 @@ services:
       - "${SEQUENTIAL:-0}"
       - --sync-on-close
       - "${SYNC_ON_CLOSE:-0}"
+      - --write-pace-mib-per-second
+      - "${WRITE_PACE_MIB_PER_SECOND:-0}"
+      - --io-delay-ms
+      - "${IO_DELAY_MS:-0}"
 
   # Generates the payload and the torrent before the daemon starts, so that
   # nothing the run measures pays for them. It stays up until the run ends,

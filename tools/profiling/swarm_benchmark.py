@@ -99,8 +99,10 @@ LIBTORRENT_UPLOAD_TOLERANCE = 0.001
 REPORT_GRACE_SECONDS = 15
 DISK_COUNTERS = ("blocks_read", "blocks_written", "cached_reads", "hashes_from_buffers", "hashes_from_disk",
                  "read_runs", "write_runs")
-# swarm_shim.c's counters file: refused cachestat calls, fdatasync calls, their nanoseconds.
-SHIM_COUNTERS = struct.Struct("=3Q")
+# swarm_shim.c's struct counters, in order.
+SHIM_COUNTER_NAMES = ("cachestat_refused", "syncs", "sync_nanoseconds", "paced_writes", "paced_bytes",
+                      "pace_wait_nanoseconds", "delayed_calls", "delay_nanoseconds")
+SHIM_COUNTERS = struct.Struct(f"={len(SHIM_COUNTER_NAMES)}Q")
 # /proc/<pid>/status lines, which give kB, and their names in the metrics.
 MEMORY_FIELDS = {"VmHWM": "vm_hwm_bytes", "VmRSS": "rss_bytes", "RssAnon": "rss_anon_bytes",
                  "RssFile": "rss_file_bytes", "RssShmem": "rss_shmem_bytes"}
@@ -113,17 +115,30 @@ class RunFailed(Exception):
 class Shim:
     """swarm_shim.c in the daemon: loaded only when a setting asks for it."""
 
-    def __init__(self, library, inline_reads, sync_on_close, directory):
+    def __init__(self, library, counters_directory, inline_reads="on", sync_on_close=False,
+                 write_pace_mib_per_second=0, io_delay_ms=0, data_directory=None):
+        """data_directory: where the torrent's files are, the only files that pacing and delays apply to."""
         self.library = library
-        self.wanted = inline_reads == "off" or sync_on_close
-        self.counters = directory / "shim.counters" if self.wanted else None
+        settings = {}
+        if inline_reads == "off":
+            settings["SWARM_SHIM_INLINE_READS"] = "off"
+        if sync_on_close:
+            settings["SWARM_SHIM_SYNC_ON_CLOSE"] = "1"
+        if write_pace_mib_per_second > 0:
+            settings["SWARM_SHIM_WRITE_PACE_BYTES_PER_SECOND"] = str(round(write_pace_mib_per_second * MIB))
+        if io_delay_ms > 0:
+            settings["SWARM_SHIM_IO_DELAY_NANOSECONDS"] = str(round(io_delay_ms * 1_000_000))
+        self.counters = None
         self.env = {}
-        if self.wanted:
-            self.env = {"LD_PRELOAD": str(library), "SWARM_SHIM_COUNTERS": str(self.counters)}
-            if inline_reads == "off":
-                self.env["SWARM_SHIM_INLINE_READS"] = "off"
-            if sync_on_close:
-                self.env["SWARM_SHIM_SYNC_ON_CLOSE"] = "1"
+        if settings:
+            self.counters = counters_directory / "shim.counters"
+            self.env = {"LD_PRELOAD": str(library), "SWARM_SHIM_COUNTERS": str(self.counters), **settings}
+            if data_directory is not None:
+                self.env["SWARM_SHIM_DIRECTORY"] = str(data_directory)
+
+    @property
+    def wanted(self):
+        return self.counters is not None
 
     def check(self, pid, maps=None):
         """Fail unless the daemon has the shim mapped exactly when a setting asks for it."""
@@ -133,10 +148,14 @@ class Shim:
         return loaded
 
     def read(self):
-        if self.counters is None:
+        if not self.wanted:
             return None
-        refused, syncs, nanoseconds = SHIM_COUNTERS.unpack(self.counters.read_bytes())
-        return {"cachestat_refused": refused, "syncs": syncs, "sync_seconds": nanoseconds / 1e9}
+        counts = {}
+        for name, value in zip(SHIM_COUNTER_NAMES, SHIM_COUNTERS.unpack(self.counters.read_bytes())):
+            if name.endswith("_nanoseconds"):
+                name, value = name.removesuffix("_nanoseconds") + "_seconds", value / 1e9
+            counts[name] = value
+        return counts
 
 
 def shim_delta(before, after):
@@ -587,7 +606,10 @@ def shim_report(shim):
     for window, label in (("transfer", "over the transfer"), ("through_verify", "through the forced verify")):
         if counts := shim.get(window):
             lines.append(f"Shim {label}: {counts['cachestat_refused']} cachestat calls refused, "
-                         f"{counts['syncs']} fdatasync calls on close taking {counts['sync_seconds']:.2f} s")
+                         f"{counts['syncs']} fdatasync calls on close taking {counts['sync_seconds']:.2f} s, "
+                         f"{counts['paced_writes']} writes paced ({counts['paced_bytes'] / MIB:.1f} MiB) "
+                         f"waiting {counts['pace_wait_seconds']:.2f} s, "
+                         f"{counts['delayed_calls']} calls delayed {counts['delay_seconds']:.2f} s")
     return "\n".join(lines)
 
 
@@ -676,6 +698,8 @@ def run(args, results):
                             "block_profiling": os.environ.get("TR_PROFILE_BUILD_ENABLED", "unknown"),
                             "poll_interval_seconds": POLL_SECONDS,
                             "inline_reads": args.inline_reads, "sync_on_close": args.sync_on_close,
+                            "write_pace_mib_per_second": args.write_pace_mib_per_second or None,
+                            "io_delay_ms": args.io_delay_ms or None,
                             "sequential": args.sequential if not downloading else None,
                             "limits": {"memory_mib": args.memory_mib or None, "cpus": args.cpus or None,
                                        "io_device": args.io_device,
@@ -697,8 +721,11 @@ def run(args, results):
     with ExitStack() as stack:
         stack.callback(shutil.rmtree, args.library, ignore_errors=True)
         metrics["library_filesystem"] = filesystem_info(args.library)
-        shim = Shim(args.shim, args.inline_reads, args.sync_on_close,
-                    Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="swarm-shim-"))))
+        # The torrent's files: where the payload is, or where benchmark.start_daemon puts our download.
+        data_directory = args.library / "leech" / "data" if downloading else Path(prepared["content_root"])
+        shim = Shim(args.shim, Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="swarm-shim-"))),
+                    args.inline_reads, args.sync_on_close, args.write_pace_mib_per_second, args.io_delay_ms,
+                    data_directory)
         if downloading:
             name, section = "leech", download(args, results, metrics, prepared, stack, shim)
         else:
@@ -1015,8 +1042,12 @@ def main():
                              "disk worker")
     parser.add_argument("--sync-on-close", choices=["0", "1"], default="0",
                         help="Download: 1 makes the daemon fdatasync() each file it wrote before closing it")
+    parser.add_argument("--write-pace-mib-per-second", type=float, default=0,
+                        help="Download: the shim paces the daemon's writes of the torrent to this rate; 0 is none")
+    parser.add_argument("--io-delay-ms", type=float, default=0,
+                        help="The shim delays each blocking read or write of the torrent this long; 0 is none")
     parser.add_argument("--shim", type=Path, default=Path("/build/swarm-shim.so"),
-                        help="swarm_shim.c, preloaded into the daemon when --inline-reads or --sync-on-close asks")
+                        help="swarm_shim.c, preloaded into the daemon when a shim setting asks for it")
     parser.add_argument("--daemon", type=Path, default=Path("/build/daemon/transmission-daemon"))
     parser.add_argument("--create", type=Path, default=Path("/build/utils/transmission-create"))
     args = parser.parse_args()
@@ -1042,6 +1073,12 @@ def main():
         parser.error("write caps need --sync-on-close 1: they cap writeback, which only fdatasync() waits for")
     if args.sequential and args.direction != "upload":
         parser.error("--sequential is for the upload direction's leechers")
+    if args.write_pace_mib_per_second < 0 or args.io_delay_ms < 0:
+        parser.error("the write pace and the IO delay cannot be negative")
+    if args.write_pace_mib_per_second and args.direction != "download":
+        parser.error("--write-pace-mib-per-second is for the download direction, where the daemon writes")
+    if args.io_delay_ms and args.seed_client != "retransmission":
+        parser.error("--io-delay-ms applies to our daemon, not to the baseline seed")
     if args.sync_on_close and args.direction != "download":
         parser.error("--sync-on-close is for the download direction, where the daemon writes")
     if args.direction == "download" and args.evict_cache:

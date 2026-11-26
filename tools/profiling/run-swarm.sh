@@ -4,7 +4,7 @@ set -euo pipefail
 DIRECTION="${DIRECTION:-upload}"
 # Each direction refuses the other's settings rather than ignore them.
 case "$DIRECTION" in
-    upload) other_direction=(SEEDS SEED_UPLOAD_MBIT FAST_SEED_UPLOAD_MBIT SYNC_ON_CLOSE) ;;
+    upload) other_direction=(SEEDS SEED_UPLOAD_MBIT FAST_SEED_UPLOAD_MBIT SYNC_ON_CLOSE WRITE_PACE_MIB_PER_SECOND) ;;
     download) other_direction=(LEECHERS SEED_CLIENT EVICT_CACHE INLINE_READS SEQUENTIAL) ;;
     *) echo 'Direction must be upload or download' >&2; exit 1 ;;
 esac
@@ -50,8 +50,9 @@ while (( $# )); do
             echo "Usage: bash tools/profiling/run-swarm.sh [--block-profiling ON|OFF] [--disk-io-workers 0..64] [--encryption preferred|allowed|required] [--storage tmpfs|bind]"
             echo "Also: DIRECTION=upload|download SIZE_MIB FILES=1..10000 PIECE_SIZE_KIB SEED_VERIFY_MODE TIMEOUT BUILD_JOBS WORK_DIRECTORY"
             echo "Upload: LEECHERS=1..50 SEED_CLIENT=retransmission|libtorrent EVICT_CACHE=0|1 INLINE_READS=on|off SEQUENTIAL=0|1"
-            echo "Download: SEEDS=1..50 SEED_UPLOAD_MBIT FAST_SEED_UPLOAD_MBIT SYNC_ON_CLOSE=0|1"
-            echo "Daemon limits: DAEMON_MEMORY_MIB DAEMON_CPUS; with bind storage READ_MIB_PER_SECOND READ_IOPS, and with SYNC_ON_CLOSE=1 WRITE_MIB_PER_SECOND WRITE_IOPS"
+            echo "Download: SEEDS=1..50 SEED_UPLOAD_MBIT FAST_SEED_UPLOAD_MBIT SYNC_ON_CLOSE=0|1 WRITE_PACE_MIB_PER_SECOND"
+            echo "Shim: IO_DELAY_MS, and INLINE_READS, SYNC_ON_CLOSE, WRITE_PACE_MIB_PER_SECOND above"
+            echo "Daemon limits: DAEMON_MEMORY_MIB DAEMON_CPUS; with bind storage READ_MIB_PER_SECOND READ_IOPS (and EVICT_CACHE=1 or DAEMON_MEMORY_MIB), and with SYNC_ON_CLOSE=1 and FILES above 32 WRITE_MIB_PER_SECOND WRITE_IOPS"
             exit 0
             ;;
         *)
@@ -82,8 +83,14 @@ if [[ ! "$SEEDS" =~ ^([1-9]|[1-4][0-9]|50)$ ]]; then
     exit 1
 fi
 number='^([0-9]+|[0-9]*\.[0-9]+)$'
-if [[ -v SEED_UPLOAD_MBIT && ( ! "$SEED_UPLOAD_MBIT" =~ $number || "$SEED_UPLOAD_MBIT" =~ ^[0.]*$ ) ]]; then
-    echo 'The seed upload limit must be a positive number of Mbit/s' >&2
+for name in SEED_UPLOAD_MBIT WRITE_PACE_MIB_PER_SECOND IO_DELAY_MS DAEMON_CPUS; do
+    if [[ -v "$name" && ( ! "${!name}" =~ $number || "${!name}" =~ ^[0.]*$ ) ]]; then
+        echo "$name must be a positive number" >&2
+        exit 1
+    fi
+done
+if [[ -v IO_DELAY_MS && "$SEED_CLIENT" != retransmission ]]; then
+    echo 'IO_DELAY_MS applies to our daemon, not to the baseline seed' >&2
     exit 1
 fi
 if [[ -v FAST_SEED_UPLOAD_MBIT && ! "$FAST_SEED_UPLOAD_MBIT" =~ $number ]]; then
@@ -131,7 +138,7 @@ if [[ "$EVICT_CACHE" == 1 && "$SEED_VERIFY_MODE" != full ]]; then
     exit 1
 fi
 export DIRECTION BLOCK_PROFILING DISK_IO_WORKERS PEER_ENCRYPTION WORK_STORAGE LEECHERS SEED_CLIENT EVICT_CACHE \
-    SEED_VERIFY_MODE SIZE_MIB FILES SEEDS INLINE_READS SYNC_ON_CLOSE SEQUENTIAL
+    SEED_VERIFY_MODE SIZE_MIB FILES SEEDS INLINE_READS SYNC_ON_CLOSE SEQUENTIAL WRITE_PACE_MIB_PER_SECOND IO_DELAY_MS
 
 cd "$(dirname "$0")/../.."
 swarm_args=(-f tools/profiling/compose.swarm.yaml)
@@ -158,10 +165,10 @@ if [[ "$DIRECTION" == download ]]; then
     fast_seeds=$(( ${FAST_SEED_UPLOAD_MBIT+1} + 0 ))
     swarm_args+=(--profile download)
     scale_args=(--scale leecher=0 --scale "seed=$((SEEDS - fast_seeds))" --scale "fast-seed=$fast_seeds")
-    echo "Swarm settings: DIRECTION=download SEEDS=$SEEDS SEED_UPLOAD_MBIT=${SEED_UPLOAD_MBIT:-none} FAST_SEED_UPLOAD_MBIT=${FAST_SEED_UPLOAD_MBIT:-none} BLOCK_PROFILING=$BLOCK_PROFILING DISK_IO_WORKERS=$DISK_IO_WORKERS PEER_ENCRYPTION=$PEER_ENCRYPTION WORK_STORAGE=$WORK_STORAGE SEED_VERIFY_MODE=$SEED_VERIFY_MODE SYNC_ON_CLOSE=$SYNC_ON_CLOSE"
+    echo "Swarm settings: DIRECTION=download SEEDS=$SEEDS SEED_UPLOAD_MBIT=${SEED_UPLOAD_MBIT:-none} FAST_SEED_UPLOAD_MBIT=${FAST_SEED_UPLOAD_MBIT:-none} BLOCK_PROFILING=$BLOCK_PROFILING DISK_IO_WORKERS=$DISK_IO_WORKERS PEER_ENCRYPTION=$PEER_ENCRYPTION WORK_STORAGE=$WORK_STORAGE SEED_VERIFY_MODE=$SEED_VERIFY_MODE SYNC_ON_CLOSE=$SYNC_ON_CLOSE WRITE_PACE_MIB_PER_SECOND=${WRITE_PACE_MIB_PER_SECOND:-none} IO_DELAY_MS=${IO_DELAY_MS:-none}"
 else
     scale_args=(--scale "leecher=$LEECHERS")
-    echo "Swarm settings: SEED_CLIENT=$SEED_CLIENT LEECHERS=$LEECHERS BLOCK_PROFILING=$BLOCK_PROFILING DISK_IO_WORKERS=$DISK_IO_WORKERS PEER_ENCRYPTION=$PEER_ENCRYPTION WORK_STORAGE=$WORK_STORAGE EVICT_CACHE=$EVICT_CACHE SEED_VERIFY_MODE=$SEED_VERIFY_MODE INLINE_READS=$INLINE_READS SEQUENTIAL=$SEQUENTIAL"
+    echo "Swarm settings: SEED_CLIENT=$SEED_CLIENT LEECHERS=$LEECHERS BLOCK_PROFILING=$BLOCK_PROFILING DISK_IO_WORKERS=$DISK_IO_WORKERS PEER_ENCRYPTION=$PEER_ENCRYPTION WORK_STORAGE=$WORK_STORAGE EVICT_CACHE=$EVICT_CACHE SEED_VERIFY_MODE=$SEED_VERIFY_MODE INLINE_READS=$INLINE_READS SEQUENTIAL=$SEQUENTIAL IO_DELAY_MS=${IO_DELAY_MS:-none}"
 fi
 
 # Limits on the daemon's container. Each is unset by default.
@@ -176,13 +183,7 @@ for name in DAEMON_MEMORY_MIB "${io_caps[@]}"; do
         fi
     fi
 done
-if [[ -v DAEMON_CPUS ]]; then
-    limited=1
-    if [[ ! "$DAEMON_CPUS" =~ $number || "$DAEMON_CPUS" =~ ^[0.]*$ ]]; then
-        echo 'DAEMON_CPUS must be a positive number of CPUs' >&2
-        exit 1
-    fi
-fi
+[[ -v DAEMON_CPUS ]] && limited=1
 # The kernel caps writeback, not the writes that fill the page cache, so a
 # write cap holds back only what waits for writeback: fdatasync().
 for name in WRITE_MIB_PER_SECOND WRITE_IOPS; do

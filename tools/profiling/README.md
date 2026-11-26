@@ -304,6 +304,8 @@ BLOCK_PROFILING=OFF DIRECTION=download SEEDS=8 SEED_UPLOAD_MBIT=40 bash tools/pr
 | `SEQUENTIAL` | | 0 | upload: 1 has every leecher download pieces in index order (libtorrent's `sequential_download`) |
 | `INLINE_READS` | | `on` | upload: `off` makes every block read go to a disk worker, as without `cachestat(2)` |
 | `SYNC_ON_CLOSE` | | 0 | download: 1 makes the daemon `fdatasync()` each file it wrote before closing it |
+| `WRITE_PACE_MIB_PER_SECOND` | | none | download: the daemon's writes of the torrent go no faster than this, as onto a slow disk |
+| `IO_DELAY_MS` | | none | each blocking read or write of the torrent by the daemon waits this long first, as on a network mount |
 | `DAEMON_MEMORY_MIB` | | none | memory limit on the daemon's container, swap not allowed |
 | `DAEMON_CPUS` | | none | CPU limit on the daemon's container, in CPUs |
 | `READ_MIB_PER_SECOND`, `READ_IOPS` | | none | `bind` only, and `EVICT_CACHE=1` to upload or `DAEMON_MEMORY_MIB` to download: caps on the daemon container's reads from the disk behind `WORK_DIRECTORY` |
@@ -369,7 +371,8 @@ behind `WORK_DIRECTORY`, because the kernel refuses them on a partition.
   OOM-killed rather than slowed (600 MiB under 256 MiB; 1 GiB under
   512 MiB). Only `fdatasync()` waits for writeback, so the write caps need
   `SYNC_ON_CLOSE=1`; the daemon's memory while it downloads faster than
-  its disk writes cannot be measured with them.
+  its disk writes cannot be measured with them. `WRITE_PACE_MIB_PER_SECOND`
+  paces the writes themselves instead.
 - A memory limit counts the page cache the daemon fills. With `bind`
   storage, `EVICT_CACHE=1` and a payload larger than the limit, the payload
   stays mostly out of the cache for the whole run.
@@ -400,11 +403,11 @@ including the wait for the first byte.
 
 ### Syscall shim
 
-`INLINE_READS=off` and `SYNC_ON_CLOSE=1` preload `swarm_shim.c`, which the
-daemon image builds as `/build/swarm-shim.so`, into the daemon alone. With
-neither set the daemon runs without it. The orchestrator fails the run
-unless the daemon's `/proc/<pid>/maps` has the shim exactly when a setting
-asks for it.
+`INLINE_READS=off`, `SYNC_ON_CLOSE=1`, `WRITE_PACE_MIB_PER_SECOND` and
+`IO_DELAY_MS` preload `swarm_shim.c`, which the daemon image builds as
+`/build/swarm-shim.so`, into the daemon alone. With none set the daemon runs
+without it. The orchestrator fails the run unless the daemon's
+`/proc/<pid>/maps` has the shim exactly when a setting asks for it.
 
 - `INLINE_READS=off`: `syscall(__NR_cachestat, ...)` fails with `ENOSYS`,
   which is what the daemon sees on Linux before 6.5.
@@ -414,10 +417,36 @@ asks for it.
   see what platforms without `cachestat()` pay.
 - `SYNC_ON_CLOSE=1`: `close()` of a regular file open for writing calls
   `fdatasync()` first, which the daemon does not do. It counts every such
-  close, the daemon's own state files too. The daemon keeps 32 files open,
-  so `FILES` above that makes closes frequent.
+  close, the daemon's own state files too. The daemon closes a torrent
+  file once it completes or once more than 32 are open, so `FILES` above 32
+  makes closes frequent. With fewer, the closes wait for files to complete,
+  mostly near the end of the download, and the last comes after
+  `download.seconds` stops.
+- `WRITE_PACE_MIB_PER_SECOND`: each write to a torrent file first waits its
+  turn on one clock for the whole daemon, which advances by the write's
+  size over the rate, so the daemon's writes block as they do behind a full
+  dirty-page cache on a slow disk, in steady state. It works without
+  `SYNC_ON_CLOSE`. It does not model the page cache's own memory, nor the
+  burst before the cache fills: the writes only wait.
+- `IO_DELAY_MS`: each blocking read or write of a torrent file sleeps that
+  long first, on its own thread, so operations in flight at once overlap
+  their delays and throughput grows with them, as on a network mount at
+  about that round trip. A `preadv2()` with `RWF_NOWAIT`, the session
+  thread's cached read, is not delayed. It does not model the server's
+  cache, readahead, or metadata calls such as `open()` and `fstat()`.
+- Both apply to regular files beneath the torrent's directory alone: the
+  daemon's resume and settings files, its log and its sockets go untouched.
+  They cover `read`, `readv`, `pread`, `preadv`, `preadv2`, `write`,
+  `writev`, `pwrite`, `pwritev`, `pwritev2` and their 64-bit names, not
+  `copy_file_range()`, `sendfile()` or `splice()`. The daemon calls
+  `pread()`, `pwrite()` and `preadv2()` on torrent files, and
+  `copy_file_range()` only to move a torrent's files to another
+  filesystem, which the rig never asks for. Each call costs the daemon one
+  more `fstat()` while one of the two is set.
 - `shim` in `metrics.json`: whether it was loaded, and over the transfer the
-  `cachestat` calls it refused, the `fdatasync()` calls and their seconds.
+  `cachestat` calls it refused, the `fdatasync()` calls and their seconds,
+  the writes it paced with their bytes and the seconds they waited, and the
+  calls it delayed with the seconds they slept.
   Downloading, `shim.through_verify` also counts the closes when the forced
   verify stops the torrent.
 
@@ -426,6 +455,18 @@ asks for it.
 | 2 leechers | `cached_reads` 32768, `blocks_read` 0; shim not loaded |
 | 2 leechers, `INLINE_READS=off` | `cached_reads` 0, `blocks_read` 32768; 32760 `cachestat` calls refused |
 | download from 2 seeds, `FILES=100`, `SYNC_ON_CLOSE=1` | 795 `fdatasync()` calls on close over the transfer, 0.35 s in all |
+
+| Run | Evidence in `metrics.json` |
+| :-- | :-- |
+| download 1 GiB from 4 uncapped seeds, `bind`, `WRITE_PACE_MIB_PER_SECOND=30` | 29.7 MiB/s after the first piece; 3917 writes paced; `VmHWM` 120.0 MiB, `RssAnon` at most 103.8 MiB, against the default write budget of 64 MiB |
+| the same without the pace | 425 MiB/s after the first piece; `VmHWM` 67.8 MiB, `RssAnon` at most 40.2 MiB |
+| seed 2 GiB to 2 leechers, `bind`, `EVICT_CACHE=1`, `DAEMON_MEMORY_MIB=256`, `DISK_IO_WORKERS=1`, `IO_DELAY_MS=1` | 258 MiB/s after the last first byte; 11826 reads delayed, 11.8 s of the 15.8 s |
+| the same with `DISK_IO_WORKERS=4` | 540 MiB/s |
+| the same with 1 worker and no delay | 655 MiB/s |
+
+The daemon reads about 300 KiB per call while seeding here, so a 1 ms
+delay costs one worker more than half its rate, and four workers win most
+of it back.
 
 ### Results
 
@@ -545,6 +586,13 @@ kills from `memory.events`.
   more leechers some wait for a slot; the first-byte spread shows it.
 - Not covered: network latency, CPU pinning, more than one torrent, and
   leecher rate caps.
+- No NFS library; `IO_DELAY_MS` stands in for one. The one user-space NFS
+  server that Debian packages, nfs-ganesha, opens every file by handle, and
+  `open_by_handle_at(2)` fails with `EPERM` in a container without
+  `CAP_DAC_READ_SEARCH`, which would let that container open any file on
+  the host's filesystem by handle. With that capability as a probe, a
+  Docker volume of type `nfs` mounted the export and `tc netem` delayed it,
+  but listing the export's root failed.
 
 ## Code Blocks
 

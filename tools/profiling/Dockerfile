@@ -38,7 +38,7 @@ RUN --mount=type=cache,id=retransmission-profile-ccache-${TARGETARCH},target=/ro
     && cp /build-tree/utils/transmission-create /build/utils/ \
     && rm -rf /build-tree \
     && ccache --show-stats
-# The swarm rig preloads this into the daemon for INLINE_READS=off and SYNC_ON_CLOSE=1.
+# The swarm rig preloads this into the daemon when a shim setting asks for it.
 RUN cc -O2 -Wall -Wextra -Werror -shared -fPIC -o /build/swarm-shim.so tools/profiling/swarm_shim.c -ldl
 
 ENTRYPOINT ["python3", "/src/tools/profiling/benchmark.py"]
