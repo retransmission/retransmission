@@ -57,6 +57,18 @@ services:
       - "${EVICT_CACHE:-0}"
       - --expect-block-profiling
       - "${BLOCK_PROFILING:-ON}"
+      # Limits that run-swarm.sh puts on this container; the orchestrator
+      # checks that the kernel holds them. 0 is no limit.
+      - --memory-mib
+      - "${DAEMON_MEMORY_MIB:-0}"
+      - --cpus
+      - "${DAEMON_CPUS:-0}"
+      - --io-device
+      - "${IO_DEVICE_NUMBER:-none}"
+      - --read-mib-per-second
+      - "${READ_MIB_PER_SECOND:-0}"
+      - --read-iops
+      - "${READ_IOPS:-0}"
 
   # Generates the payload and the torrent before the daemon starts, so that
   # nothing the run measures pays for them. It stays up until the run ends,

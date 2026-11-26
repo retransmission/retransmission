@@ -48,6 +48,7 @@ while (( $# )); do
             echo "Also: DIRECTION=upload|download SIZE_MIB FILES=1..10000 PIECE_SIZE_KIB SEED_VERIFY_MODE TIMEOUT BUILD_JOBS WORK_DIRECTORY"
             echo "Upload: LEECHERS=1..50 SEED_CLIENT=retransmission|libtorrent EVICT_CACHE=0|1"
             echo "Download: SEEDS=1..50 SEED_UPLOAD_MBIT FAST_SEED_UPLOAD_MBIT"
+            echo "Daemon limits: DAEMON_MEMORY_MIB DAEMON_CPUS; with bind storage READ_MIB_PER_SECOND READ_IOPS"
             exit 0
             ;;
         *)
@@ -143,6 +144,77 @@ else
     scale_args=(--scale "leecher=$LEECHERS")
     echo "Swarm settings: SEED_CLIENT=$SEED_CLIENT LEECHERS=$LEECHERS BLOCK_PROFILING=$BLOCK_PROFILING DISK_IO_WORKERS=$DISK_IO_WORKERS PEER_ENCRYPTION=$PEER_ENCRYPTION WORK_STORAGE=$WORK_STORAGE EVICT_CACHE=$EVICT_CACHE SEED_VERIFY_MODE=$SEED_VERIFY_MODE"
 fi
+
+# Limits on the daemon's container. Each is unset by default.
+io_caps=(READ_MIB_PER_SECOND READ_IOPS)
+limited=0
+for name in DAEMON_MEMORY_MIB "${io_caps[@]}"; do
+    if [[ -v "$name" ]]; then
+        limited=1
+        if [[ ! "${!name}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "$name must be a positive whole number" >&2
+            exit 1
+        fi
+    fi
+done
+if [[ -v DAEMON_CPUS ]]; then
+    limited=1
+    if [[ ! "$DAEMON_CPUS" =~ $number || "$DAEMON_CPUS" =~ ^[0.]*$ ]]; then
+        echo 'DAEMON_CPUS must be a positive number of CPUs' >&2
+        exit 1
+    fi
+fi
+if (( limited )) && [[ "$DIRECTION" == upload && "$SEED_CLIENT" == libtorrent ]]; then
+    echo 'Daemon limits apply to our daemon, not to the baseline seed' >&2
+    exit 1
+fi
+if [[ -v DAEMON_MEMORY_MIB && "$WORK_STORAGE" == tmpfs && "$DIRECTION" == download ]]; then
+    echo 'A memory limit needs bind storage to download: what the daemon writes to a tmpfs library counts against it' >&2
+    exit 1
+fi
+IO_DEVICE=
+IO_DEVICE_NUMBER=none
+for name in "${io_caps[@]}"; do
+    if [[ -v "$name" && "$WORK_STORAGE" != bind ]]; then
+        echo "$name needs bind storage: it caps the block device behind the library" >&2
+        exit 1
+    fi
+done
+if [[ "$WORK_STORAGE" == bind ]]; then
+    # The whole disk behind the library: the kernel's IO caps refuse partitions.
+    library_source="$(findmnt --noheadings --output SOURCE --target "$WORK_DIRECTORY" || true)"
+    library_source="${library_source%%[*}"
+    # lsblk pads its columns.
+    if library_type="$(lsblk --noheadings --nodeps --output TYPE "$library_source" 2> /dev/null)"; then
+        if [[ "${library_type// /}" == part ]]; then
+            library_source="/dev/$(lsblk --noheadings --nodeps --output PKNAME "$library_source" | tr -d ' ')"
+        fi
+        IO_DEVICE="$library_source"
+        IO_DEVICE_NUMBER="$(lsblk --noheadings --nodeps --output MAJ:MIN "$library_source" | tr -d ' ')"
+    fi
+fi
+for name in "${io_caps[@]}"; do
+    if [[ -v "$name" && -z "$IO_DEVICE" ]]; then
+        echo "$name needs WORK_DIRECTORY on a block device; it is on ${library_source:-an unknown filesystem}" >&2
+        exit 1
+    fi
+done
+# A read cap holds back only reads that miss the page cache.
+for name in READ_MIB_PER_SECOND READ_IOPS; do
+    if [[ -v "$name" && "$DIRECTION" == upload && "$EVICT_CACHE" != 1 ]]; then
+        echo "$name needs EVICT_CACHE=1 to upload: the page cache holds the payload otherwise" >&2
+        exit 1
+    fi
+    if [[ -v "$name" && "$DIRECTION" == download && ! -v DAEMON_MEMORY_MIB ]]; then
+        echo "$name needs DAEMON_MEMORY_MIB to download: the page cache holds what the daemon wrote otherwise" >&2
+        exit 1
+    fi
+done
+if (( limited )); then
+    echo "Daemon limits: DAEMON_MEMORY_MIB=${DAEMON_MEMORY_MIB:-none} DAEMON_CPUS=${DAEMON_CPUS:-none} READ_MIB_PER_SECOND=${READ_MIB_PER_SECOND:-none} READ_IOPS=${READ_IOPS:-none} on ${IO_DEVICE:-no device}"
+fi
+export IO_DEVICE_NUMBER DAEMON_MEMORY_MIB DAEMON_CPUS "${io_caps[@]}"
+
 if git submodule status --recursive | grep '^-' > /dev/null; then
     echo 'Initialize dependencies first: git submodule update --init --recursive' >&2
     exit 1
@@ -167,6 +239,34 @@ docker compose "${swarm_args[@]}" build
 
 mkdir -p "$SWARM_RESULTS"
 echo "Results: $SWARM_RESULTS"
+if (( limited )); then
+    limits="$SWARM_RESULTS/compose.limits.yaml"
+    {
+        echo "# The daemon's limits for this run, from run-swarm.sh."
+        echo 'services:'
+        echo '  benchmark:'
+        if [[ -v DAEMON_MEMORY_MIB ]]; then
+            # The same total for memory and swap allows no swap.
+            echo "    mem_limit: $((DAEMON_MEMORY_MIB * 1048576))"
+            echo "    memswap_limit: $((DAEMON_MEMORY_MIB * 1048576))"
+        fi
+        if [[ -v DAEMON_CPUS ]]; then
+            echo "    cpus: $DAEMON_CPUS"
+        fi
+        if [[ -v READ_MIB_PER_SECOND || -v READ_IOPS ]]; then
+            echo '    blkio_config:'
+        fi
+        for cap in device_read_bps:READ_MIB_PER_SECOND:1048576 device_read_iops:READ_IOPS:1; do
+            IFS=: read -r key name unit <<< "$cap"
+            if [[ -v "$name" ]]; then
+                echo "      $key:"
+                echo "        - path: $IO_DEVICE"
+                echo "          rate: $((${!name} * unit))"
+            fi
+        done
+    } > "$limits"
+    swarm_args+=(-f "$limits")
+fi
 cleanup() {
     docker compose "${swarm_args[@]}" logs --no-color > "$SWARM_RESULTS/containers.log" 2>&1 || true
     docker compose "${swarm_args[@]}" down --volumes --remove-orphans --timeout 30 > /dev/null 2>&1 || true

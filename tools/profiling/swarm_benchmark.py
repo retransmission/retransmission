@@ -59,6 +59,7 @@ import os
 from pathlib import Path
 import platform
 import random
+import resource
 import signal
 import shutil
 import socket
@@ -66,12 +67,15 @@ import statistics
 import subprocess
 import time
 
+import cgroup_v2
 from benchmark import (RPC_TIMEOUT_SECONDS, complete, is_complete, process_cpu, start_daemon, thread_cpu,
                        thread_cpu_delta, thread_report, thread_roles, torrent_state, wait_for)
 from filesystem_benchmark import filesystem_info
 from report import summarize
 
 LIBC = ctypes.CDLL(None, use_errno=True)
+# mincore(2) sets the low bit of a page's byte when the page is resident.
+RESIDENT = bytes(byte & 1 for byte in range(256))
 MIB = 1024 * 1024
 GIB = 1024 * MIB
 PEER_PORT = 51413
@@ -158,8 +162,11 @@ def generate_payload(content_root, size_mib, files=1):
 
 
 def resident_bytes(path):
-    """Bytes of the file in the page cache, from mincore(2)."""
-    size = path.stat().st_size
+    """Bytes of the file in the page cache, from mincore(2); 0 for a file that does not exist."""
+    try:
+        size = path.stat().st_size
+    except FileNotFoundError:
+        return 0
     pages = (size + mmap.PAGESIZE - 1) // mmap.PAGESIZE
     if pages == 0:
         return 0
@@ -172,7 +179,7 @@ def resident_bytes(path):
                 raise OSError(ctypes.get_errno(), f"mincore failed on {path}")
         finally:
             del start
-    return min(size, sum(page & 1 for page in vector) * mmap.PAGESIZE)
+    return min(size, bytes(vector).translate(RESIDENT).count(1) * mmap.PAGESIZE)
 
 
 def evict(paths):
@@ -188,6 +195,24 @@ def evict(paths):
     if after := sum(resident_bytes(path) for path in paths):
         raise RuntimeError(f"Evicting the cache left {after} bytes of the payload in the page cache")
     return {"done": True, "resident_bytes_before": before}
+
+
+def snapshot():
+    """The container's cgroup counters, and the orchestrator's own CPU time."""
+    times = os.times()
+    return {"cgroup": cgroup_v2.counters(), "orchestrator_cpu_seconds": times.user + times.system}
+
+
+def transfer_window(before, seconds, device):
+    """What the daemon's container did since `before`, and the orchestrator's share of it.
+
+    The orchestrator shares the container, so its CPU time and memory count
+    against the container's limits too.
+    """
+    after = snapshot()
+    return {"container": cgroup_v2.delta(before["cgroup"], after["cgroup"], seconds, device),
+            "orchestrator": {"cpu_seconds": after["orchestrator_cpu_seconds"] - before["orchestrator_cpu_seconds"],
+                             "max_rss_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024}}
 
 
 def memory_available(meminfo=Path("/proc/meminfo")):
@@ -493,6 +518,22 @@ def swarm_report(metrics):
     return "\n".join(lines)
 
 
+def container_report(metrics):
+    """The daemon's container over the transfer: what its limits act on."""
+    container, cache = metrics["container"], metrics["payload_page_cache"]
+    events, peak = container["memory_events"], container["memory_peak_bytes"]
+    lines = [f"Payload in the page cache: {cache['before_bytes'] / MIB:.1f} MiB at the starting line, "
+             f"{cache['end_bytes'] / MIB:.1f} MiB at the end",
+             f"Benchmark container: memory peak {number(None if peak is None else peak / MIB, 0, 1).strip()} MiB in its life, "
+             f"{events.get('max', 0)} times at its limit, {events.get('oom_kill', 0)} OOM kills; "
+             f"CPU throttled in {number(container['cpu_throttled_share'], 0, 3).strip()} of periods"]
+    if io := container["io"]:
+        lines.append(f"Library disk {io['device']}: read {io['read_mib_per_second']:.1f} MiB/s, "
+                     f"{io['read_iops']:.0f} IOPS; write {io['write_mib_per_second']:.1f} MiB/s, "
+                     f"{io['write_iops']:.0f} IOPS")
+    return "\n".join(lines)
+
+
 def download_report(metrics):
     download, downloader = metrics["download"], metrics["downloader"]
     after = download["after_first_piece"]
@@ -578,13 +619,21 @@ def run(args, results):
                             "encryption": args.encryption, "seed_verify_mode": args.seed_verify_mode,
                             "storage": args.storage, "evict_cache": args.evict_cache,
                             "block_profiling": os.environ.get("TR_PROFILE_BUILD_ENABLED", "unknown"),
-                            "poll_interval_seconds": POLL_SECONDS},
+                            "poll_interval_seconds": POLL_SECONDS,
+                            "limits": {"memory_mib": args.memory_mib or None, "cpus": args.cpus or None,
+                                       "io_device": args.io_device,
+                                       "read_mib_per_second": args.read_mib_per_second or None,
+                                       "read_iops": args.read_iops or None}},
                "platform": platform.platform(), "started_utc": datetime.now(timezone.utc).isoformat()}
     print("Swarm settings: " + " ".join(f"{key}={value}" for key, value in metrics["settings"].items()), flush=True)
     metrics["daemon_version"] = subprocess.check_output([str(args.daemon), "--version"], stderr=subprocess.STDOUT,
                                                         text=True).strip()
     prepared = wait_for_setup(results, args.timeout)
     metrics["setup"] = {key: prepared[key] for key in ("generate_seconds", "torrent_seconds")}
+    metrics["limits"] = cgroup_v2.limits()
+    io = {"rbps": args.read_mib_per_second * MIB, "riops": args.read_iops}
+    if problems := cgroup_v2.limit_problems(metrics["limits"], args.memory_mib * MIB, args.cpus, args.io_device, io):
+        raise RuntimeError("The daemon's container does not have the limits asked for: " + "; ".join(problems))
     with ExitStack() as stack:
         stack.callback(shutil.rmtree, args.library, ignore_errors=True)
         metrics["library_filesystem"] = filesystem_info(args.library)
@@ -594,7 +643,7 @@ def run(args, results):
             name, section = "seed", upload(args, results, metrics, prepared, stack)
     # The daemon writes its block profile when it stops.
     profiles = sorted(results.glob("*.csv"))
-    sections = [download_report(metrics) if downloading else swarm_report(metrics)]
+    sections = [download_report(metrics) if downloading else swarm_report(metrics), container_report(metrics)]
     if ours:
         check_profile(metrics["settings"]["block_profiling"], name, profiles)
         roles = thread_roles(results / f"{name}.csv")
@@ -634,6 +683,8 @@ def upload(args, results, metrics, prepared, stack):
         disk_before = rpc.call("session_stats")["disk_stats"]
         cpu_before, threads_before = process_cpu(process.pid), thread_cpu(process.pid)
     address = seed["address"]
+    page_cache_before = sum(resident_bytes(path) for path in payload)
+    window = snapshot()
     starting_line, started = time.time(), time.monotonic()
     write_json(results / "seed.json", {**seed, "time": starting_line, "timeout_seconds": args.timeout})
     metrics["starting_line_utc"] = datetime.fromtimestamp(starting_line, timezone.utc).isoformat()
@@ -675,6 +726,9 @@ def upload(args, results, metrics, prepared, stack):
     if ours:
         cpu_after, threads_after = process_cpu(process.pid), thread_cpu(process.pid)
         peak = process_memory(process.pid)
+    metrics.update(transfer_window(window, transfer_seconds, device(args)))
+    metrics["payload_page_cache"] = {"before_bytes": page_cache_before,
+                                     "end_bytes": sum(resident_bytes(path) for path in payload)}
     # The baseline seed writes its final totals.
     finish(results)
     reports = read_reports(peers_directory)
@@ -727,6 +781,9 @@ def download(args, results, metrics, prepared, stack):
     disk_before = rpc.call("session_stats")["disk_stats"]
     cpu_before, threads_before = process_cpu(process.pid), thread_cpu(process.pid)
     address = socket.gethostbyname(socket.gethostname())
+    payload = [download_dir / name for name in prepared["files"]]
+    page_cache_before = sum(resident_bytes(path) for path in payload)
+    window = snapshot()
     starting_line, started = time.time(), time.monotonic()
     write_json(results / "downloader.json", {"address": address, "port": PEER_PORT, "time": starting_line,
                                              "timeout_seconds": args.timeout})
@@ -768,6 +825,9 @@ def download(args, results, metrics, prepared, stack):
     seconds = time.monotonic() - started
     cpu_after, threads_after = process_cpu(process.pid), thread_cpu(process.pid)
     peak = process_memory(process.pid)
+    metrics.update(transfer_window(window, seconds, device(args)))
+    metrics["payload_page_cache"] = {"before_bytes": page_cache_before,
+                                     "end_bytes": sum(resident_bytes(path) for path in payload)}
     disk_after = rpc.call("session_stats")["disk_stats"]
     totals = rpc.call("torrent_get", ids=[torrent_id], fields=["downloaded_ever", "corrupt_ever"])["torrents"][0]
     # The daemon asks peers for pieces only after its next rechoke, up to 10 s after they connect.
@@ -800,15 +860,29 @@ def download(args, results, metrics, prepared, stack):
     return downloader
 
 
+def device(args):
+    return None if args.io_device == "none" else args.io_device
+
+
 def optional_number(text):
     return None if text == "none" else float(text)
 
 
-def record_failure(results, error):
-    """The first failure is the cause: any container's exit stops the others, which then fail too."""
+def oom_kills(root=cgroup_v2.ROOT):
+    """Processes that the container's memory limit killed, from memory.events."""
+    return cgroup_v2.flat_keyed(cgroup_v2.read(root, "memory.events")).get("oom_kill", 0)
+
+
+def record_failure(results, error, kills=0):
+    """The first failure is the cause: any container's exit stops the others, which then fail too.
+
+    kills: the container's OOM kills. A daemon that its memory limit killed reports only its status, -9.
+    """
     try:
         with (results / "failure.txt").open("x") as stream:
             stream.write(f"{type(error).__name__}: {error}\n")
+            if kills:
+                stream.write(f"The container's memory limit killed {kills} of its processes (memory.events oom_kill)\n")
     except FileExistsError:
         pass
 
@@ -851,6 +925,12 @@ def main():
                         help="1: drop the payload from the page cache just before the starting line "
                              "(bind storage and full verify mode only)")
     parser.add_argument("--expect-block-profiling", choices=["ON", "OFF"], help="Fail if the image's profiling mode differs")
+    parser.add_argument("--memory-mib", type=int, default=0, help="The container's memory limit; 0 is none")
+    parser.add_argument("--cpus", type=float, default=0, help="The container's CPU limit; 0 is none")
+    parser.add_argument("--io-device", default="none",
+                        help="MAJ:MIN of the disk behind the library, whose IO the metrics count")
+    parser.add_argument("--read-mib-per-second", type=int, default=0, help="The container's read cap; 0 is none")
+    parser.add_argument("--read-iops", type=int, default=0, help="The container's read IOPS cap; 0 is none")
     parser.add_argument("--daemon", type=Path, default=Path("/build/daemon/transmission-daemon"))
     parser.add_argument("--create", type=Path, default=Path("/build/utils/transmission-create"))
     args = parser.parse_args()
@@ -863,8 +943,17 @@ def main():
         parser.error("upload limits cannot be negative")
     if args.direction == "download" and args.seed_client != "retransmission":
         parser.error("the download direction measures our daemon; the baseline seed is for the upload direction")
+    if min(args.memory_mib, args.cpus, args.read_mib_per_second, args.read_iops) < 0:
+        parser.error("limits cannot be negative")
+    if (args.read_mib_per_second or args.read_iops) and args.io_device == "none":
+        parser.error("IO caps need --io-device")
     if args.direction == "download" and args.evict_cache:
         parser.error("evicting the cache is for the upload direction; a download starts with no payload")
+    # A read cap holds back only reads that miss the page cache.
+    if (args.read_mib_per_second or args.read_iops) and args.direction == "upload" and not args.evict_cache:
+        parser.error("read caps need --evict-cache 1 to upload: the page cache holds the payload otherwise")
+    if (args.read_mib_per_second or args.read_iops) and args.direction == "download" and not args.memory_mib:
+        parser.error("read caps need --memory-mib to download: the page cache holds what the daemon wrote otherwise")
     if args.size_mib <= 0 or args.timeout <= 0:
         parser.error("size and timeout must be positive")
     if not 1 <= args.files <= min(MAX_FILES, args.size_mib * MIB):
@@ -888,7 +977,7 @@ def main():
     try:
         (setup if args.setup else run)(args, results)
     except BaseException as error:
-        record_failure(results, error)
+        record_failure(results, error, oom_kills())
         raise
     finally:
         if not args.setup:

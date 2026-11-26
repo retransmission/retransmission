@@ -292,7 +292,7 @@ BLOCK_PROFILING=OFF DIRECTION=download SEEDS=8 SEED_UPLOAD_MBIT=40 bash tools/pr
 | `FAST_SEED_UPLOAD_MBIT` | | none | download: one seed's cap instead, 0 for none: one fast seed among slow ones |
 | `WORK_STORAGE` | `--storage` | `tmpfs` | the library in RAM, or `bind` for `WORK_DIRECTORY` |
 | `BLOCK_PROFILING` | `--block-profiling` | `ON` | as for `run.sh`; measure throughput with `OFF` |
-| `DISK_IO_WORKERS` | `--disk-io-workers` | 2 | our seed only |
+| `DISK_IO_WORKERS` | `--disk-io-workers` | 2 | our daemon only |
 | `PEER_ENCRYPTION` | `--encryption` | `preferred` | the seed's and leechers' mode |
 | `SIZE_MIB` | | 1024 | payload size |
 | `FILES` | | 1 | up to 10000: splits the payload into that many files in one directory, whose sizes differ by at most a byte |
@@ -301,6 +301,9 @@ BLOCK_PROFILING=OFF DIRECTION=download SEEDS=8 SEED_UPLOAD_MBIT=40 bash tools/pr
 | `TIMEOUT` | | 180 | seconds for seed preparation, and again for each download and for the forced verify |
 | `BUILD_JOBS` | | 2 | as for `run.sh` |
 | `WORK_DIRECTORY` | | `tools/profiling/work` | the `bind` library; a temporary subdirectory is used and removed |
+| `DAEMON_MEMORY_MIB` | | none | memory limit on the daemon's container, swap not allowed |
+| `DAEMON_CPUS` | | none | CPU limit on the daemon's container, in CPUs |
+| `READ_MIB_PER_SECOND`, `READ_IOPS` | | none | `bind` only: caps on the daemon container's reads from the disk behind `WORK_DIRECTORY` |
 
 Important: RAM use is about (`LEECHERS` + 1) x `SIZE_MIB`, because every
 leecher keeps what it downloads in RAM and so does a `tmpfs` library. With
@@ -309,8 +312,9 @@ seeds share one copy in RAM, so it is 2 x `SIZE_MIB`, or `SIZE_MIB` with
 `bind`. The setup compares this with the host's available memory before
 generating the payload.
 
-Each direction refuses the other's settings. A setting that applies to
-neither our daemon nor the run fails before any container starts.
+Each direction refuses the other's settings, and the baseline seed refuses
+the daemon's limits: a setting that would not apply fails before any
+container starts.
 
 `EVICT_CACHE=1` makes the first read of each block come from the disk.
 `evict_cache` in `metrics.json` records the payload's page-cache bytes
@@ -318,6 +322,63 @@ before eviction, and the run fails if any of the payload stays cached. It
 needs `SEED_VERIFY_MODE=full`, and the eviction follows that check: in
 `fast` mode either seed reads each piece from the disk to check it just
 before serving it, which puts the piece back in the cache.
+
+### Limits on the daemon
+
+`DAEMON_MEMORY_MIB`, `DAEMON_CPUS`, `READ_MIB_PER_SECOND` and `READ_IOPS`
+are cgroup v2 limits on the `benchmark` container, which run-swarm.sh
+writes to `compose.limits.yaml` in the results. The read caps act on the
+whole disk behind `WORK_DIRECTORY`, because the kernel refuses them on a
+partition.
+
+- What they limit: the daemon, and the orchestrator that shares its
+  container. `orchestrator` in `metrics.json` has the orchestrator's CPU
+  seconds over the transfer and its peak resident size, so its share of the
+  limits shows. The setup container generates the payload and the torrent,
+  so neither counts against a limit.
+- A memory limit has to exceed the daemon's own memory while it seeds,
+  which grows with its leechers. On this rig's host, 128 MiB held 8
+  leechers of 512 MiB (`RssAnon` at most 69 MiB) and 72 MiB did not;
+  256 MiB did not hold 16 leechers of 2 GiB at any worker count.
+- Proof that they are in effect: before the daemon starts, the orchestrator
+  reads the container's `memory.max`, `memory.swap.max`, `cpu.max` and
+  `io.max`, records them in `limits`, and fails unless each holds what was
+  asked.
+- Proof that they bind: `container` holds what the container's cgroup
+  counted over the transfer: CPU periods throttled, `memory.events`,
+  `memory.stat` at the end, and with `bind` storage the library disk's
+  bytes and operations read and written, per second. Its peak memory spans
+  the container's life. In a baseline run the seed has a container of its
+  own, so `container` covers the orchestrator alone.
+  `payload_page_cache` has the payload's page-cache bytes at the starting
+  line and at the end of the transfer, from `mincore(2)`.
+- The read caps throttle buffered reads, not only direct IO: a page-cache
+  miss reads in the reader's cgroup. On this rig's host, a 200 MiB cold
+  file read with `dd` took 9.9 s at a 20 MiB/s cap and 0.05 s without; at
+  200 IOPS, 16 KiB reads moved 25 MiB/s, one 128 KiB readahead per
+  operation.
+- A memory limit counts the page cache the daemon fills. With `bind`
+  storage, `EVICT_CACHE=1` and a payload larger than the limit, the payload
+  stays mostly out of the cache for the whole run.
+- Important: the read caps throttle only reads that miss the page cache.
+  Uploading, the setup leaves the payload in the cache, so they need
+  `EVICT_CACHE=1`. Downloading, the daemon reads back only what it just
+  wrote, so they need `DAEMON_MEMORY_MIB` to push that out of the cache.
+
+One small run per limit showed each binding; 2 or 4 leechers, the rest
+default, `BLOCK_PROFILING=OFF`:
+
+| Limit | Run | Evidence in `metrics.json` |
+| :-- | :-- | :-- |
+| `DAEMON_MEMORY_MIB=256` | 1 GiB, `bind`, `EVICT_CACHE=1` | payload cached: 0 MiB at the starting line, 125 MiB at the end; `memory.peak` 256.0 MiB; `memory.events` `max` 5563; 2 GiB read from the disk for 2 leechers |
+| `DAEMON_CPUS=0.5` | 1 GiB, `tmpfs` | CPU throttled in 55% of periods; aggregate 187 MiB/s against 289 without the limit |
+| `READ_MIB_PER_SECOND=40` | 512 MiB, `bind`, `EVICT_CACHE=1` | 40.0 MiB/s after the leecher's first byte |
+| `READ_IOPS=100` | 256 MiB, `bind`, `EVICT_CACHE=1` | 12.2 MiB/s after the first byte: 100 readaheads of 128 KiB a second |
+
+The disk rates in `container.io` average over the whole transfer,
+including the wait for the first byte.
+- Downloading into a `tmpfs` library with a memory limit is refused: tmpfs
+  pages the daemon writes count against the limit.
 
 ### Results
 
@@ -417,7 +478,9 @@ upload cap differs from the settings; or when the seeds uploaded less than
 99.9% of the payload between them.
 A failed or interrupted run exits nonzero, writes `failure.txt` with the
 first container's failure, keeps the peer reports, and removes its
-containers, network and volumes.
+containers, network and volumes. A daemon that its memory limit killed
+exits with status -9; `failure.txt` then also counts the container's OOM
+kills from `memory.events`.
 
 ### Limits
 
@@ -428,9 +491,8 @@ containers, network and volumes.
 - Both seeds unchoke 8 peers at a time by default (Transmission's
   `upload_slots_per_torrent`, libtorrent's `unchoke_slots_limit`), so with
   more leechers some wait for a slot; the first-byte spread shows it.
-- Not covered: a memory limit that keeps the library cold, disk throttling,
-  network latency, CPU pinning, more than one torrent, and leecher rate
-  caps.
+- Not covered: network latency, CPU pinning, more than one torrent, and
+  leecher rate caps.
 
 ## Code Blocks
 

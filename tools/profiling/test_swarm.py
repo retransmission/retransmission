@@ -21,10 +21,11 @@ import sys
 import tempfile
 import unittest
 
+import cgroup_v2
 from filesystem_benchmark import disk_target_eligible, filesystem_info
 from swarm_benchmark import (LIBTORRENT_UPLOAD_TOLERANCE, MIB, aggregate, bytes_at, check_download, check_room,
                              check_run, disk_counters, download_report, evict, expected_upload_limits, finish,
-                             generate_payload, memory_available, memory_summary, payload_layout, percentile,
+                             generate_payload, memory_available, memory_summary, oom_kills, payload_layout, percentile,
                              process_memory, ram_copies, record_failure, resident_bytes, round_trips, seed_rows, setup,
                              swarm_report, wait_for_reports, wait_for_setup)
 
@@ -237,6 +238,17 @@ class HelperTest(unittest.TestCase):
             record_failure(root, TimeoutError("stopped by SIGTERM"))
             self.assertEqual((root / "failure.txt").read_text(), "RuntimeError: the setup failed\n")
 
+    def test_a_failure_names_the_containers_oom_kills(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.assertEqual(oom_kills(root), 0)
+            (root / "memory.events").write_text("low 0\nhigh 0\nmax 40\noom 1\noom_kill 1\n")
+            self.assertEqual(oom_kills(root), 1)
+            record_failure(root, RuntimeError("Daemon exited with status -9"), oom_kills(root))
+            self.assertEqual((root / "failure.txt").read_text(),
+                             "RuntimeError: Daemon exited with status -9\n"
+                             "The container's memory limit killed 1 of its processes (memory.events oom_kill)\n")
+
     def test_the_run_waits_for_the_setup(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -267,6 +279,10 @@ class HelperTest(unittest.TestCase):
                                          "--seed-verify-mode", "full"], "upload direction"),
                                        (["--evict-cache", "1"], "needs bind storage"),
                                        (["--evict-cache", "1", "--storage", "bind"], "needs full verify mode"),
+                                       (["--io-device", "259:0", "--read-iops", "5", "--storage", "bind"],
+                                        "need --evict-cache 1 to upload"),
+                                       (["--direction", "download", "--io-device", "259:0", "--read-mib-per-second",
+                                         "5", "--storage", "bind"], "need --memory-mib to download"),
                                        (["--expect-block-profiling", "OFF"], "image profiling mode differs")):
                 with self.subTest(arguments=arguments):
                     result = subprocess.run([sys.executable, str(script), "--results", directory, *arguments],
@@ -330,6 +346,61 @@ class DownloadTest(unittest.TestCase):
         self.assertIn("Hashes from buffers: -; write budget: not reported", lines)
         self.assertRegex(lines[7], r"^a +8\.0 +100\.0 +1\.000 +10\.00$")
         self.assertRegex(lines[8], r"^b +- +0\.0 +0\.000 +0\.00$")
+
+
+class CgroupTest(unittest.TestCase):
+    def write(self, root, files):
+        for name, text in files.items():
+            (root / name).write_text(text)
+
+    def test_limits_match_what_was_asked_for(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.write(root, {"memory.max": "268435456\n", "memory.swap.max": "0\n", "cpu.max": "150000 100000\n",
+                              "io.max": "259:0 rbps=31457280 wbps=max riops=max wiops=500\n"})
+            held = cgroup_v2.limits(root)
+            self.assertEqual(held["io.max"], {"259:0": {"rbps": 31457280, "wbps": "max", "riops": "max", "wiops": 500}})
+            io = {"rbps": 30 * MIB, "riops": 0, "wbps": 0, "wiops": 500}
+            self.assertEqual(cgroup_v2.limit_problems(held, 256 * MIB, 1.5, "259:0", io), [])
+            self.assertEqual(cgroup_v2.limit_problems(held), [])
+            self.assertEqual(cgroup_v2.limit_problems(held, 128 * MIB, 2, "259:1", {"rbps": 30 * MIB}),
+                             ["memory.max is 268435456, not 134217728", "cpu.max is 150000 100000, not 200000 100000",
+                              "io.max rbps for 259:1 is None, not 31457280"])
+            (root / "memory.swap.max").write_text("max\n")
+            self.assertEqual(cgroup_v2.limit_problems(cgroup_v2.limits(root), 256 * MIB),
+                             ["memory.swap.max is max, not 0"])
+
+    def test_a_missing_file_is_not_a_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            held = cgroup_v2.limits(Path(directory))
+            self.assertEqual(held, {"memory.max": None, "memory.swap.max": None, "cpu.max": None, "io.max": {}})
+            self.assertEqual(len(cgroup_v2.limit_problems(held, MIB, 1)), 3)
+
+    def test_counters_change_over_a_transfer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.write(root, {"memory.peak": "1000\n", "memory.events": "low 0\nhigh 0\nmax 1\noom 0\noom_kill 0\n",
+                              "memory.stat": "anon 10\nfile 20\nfile_dirty 3\nsock 0\n",
+                              "cpu.stat": "usage_usec 100\nuser_usec 60\nsystem_usec 40\nnr_periods 10\n"
+                                          "nr_throttled 1\nthrottled_usec 5\n",
+                              "io.stat": "259:0 rbytes=0 wbytes=0 rios=0 wios=0 dbytes=0 dios=0\n"})
+            before = cgroup_v2.counters(root)
+            self.write(root, {"memory.peak": "4000\n", "memory.events": "low 0\nhigh 0\nmax 7\noom 0\noom_kill 0\n",
+                              "memory.stat": "anon 11\nfile 2000\nfile_dirty 0\nsock 0\n",
+                              "cpu.stat": "usage_usec 2100\nuser_usec 1060\nsystem_usec 1040\nnr_periods 30\n"
+                                          "nr_throttled 11\nthrottled_usec 905\n",
+                              "io.stat": "259:0 rbytes=20971520 wbytes=1048576 rios=200 wios=8 dbytes=0 dios=0\n"
+                                         "8:0 rbytes=1 wbytes=0 rios=1 wios=0 dbytes=0 dios=0\n"})
+            change = cgroup_v2.delta(before, cgroup_v2.counters(root), 2, "259:0")
+            self.assertEqual(change["cpu"]["usage_usec"], 2000)
+            self.assertEqual(change["cpu_throttled_share"], 0.5)
+            self.assertEqual(change["memory_events"]["max"], 6)
+            self.assertEqual(change["memory_peak_bytes"], 4000)
+            self.assertEqual(change["memory_stat"], {"anon": 11, "file": 2000, "file_dirty": 0})
+            self.assertEqual(change["io"], {"device": "259:0", "rbytes": 20 * MIB, "wbytes": MIB, "rios": 200,
+                                            "wios": 8, "read_mib_per_second": 10, "write_mib_per_second": 0.5,
+                                            "read_iops": 100, "write_iops": 4})
+            self.assertIsNone(cgroup_v2.delta(before, before, 1)["io"])
 
 
 class SetupTest(unittest.TestCase):
@@ -408,20 +479,34 @@ class RunSwarmScriptTest(unittest.TestCase):
             "#!/usr/bin/env python3\nimport json, os, sys\n"
             "keys = ('BLOCK_PROFILING', 'DISK_IO_WORKERS', 'PEER_ENCRYPTION', 'LEECHERS', 'SEED_CLIENT', "
             "'EVICT_CACHE', 'SEED_VERIFY_MODE', 'WORK_STORAGE', 'SWARM_RESULTS', 'RUN_ID', 'LIBRARY_TMPFS_MIB', "
-            "'DOWNLOAD_TMPFS_MIB', 'DIRECTION', 'SEEDS', 'SEED_UPLOAD_MBIT', 'FAST_SEED_UPLOAD_MBIT', 'FILES')\n"
+            "'DOWNLOAD_TMPFS_MIB', 'DIRECTION', 'SEEDS', 'SEED_UPLOAD_MBIT', 'FAST_SEED_UPLOAD_MBIT', 'FILES', "
+            "'IO_DEVICE_NUMBER', 'DAEMON_MEMORY_MIB', 'DAEMON_CPUS', 'READ_MIB_PER_SECOND', 'READ_IOPS')\n"
+            "limits = [open(path).read() for path in sys.argv if path.endswith('compose.limits.yaml')]\n"
             "with open(os.environ['STUB_CALLS'], 'a') as log:\n"
-            "    log.write(json.dumps({'command': sys.argv[1:], **{key: os.environ.get(key) for key in keys}}) + '\\n')\n"
+            "    log.write(json.dumps({'command': sys.argv[1:], 'limits': limits,\n"
+            "                          **{key: os.environ.get(key) for key in keys}}) + '\\n')\n"
             # As the setup service does, with bind storage.
             "if 'up' in sys.argv and os.environ['WORK_STORAGE'] == 'bind':\n"
             "    os.mkdir(os.path.join(os.environ['WORK_DIRECTORY'], os.environ['RUN_ID']))\n"
             "sys.exit(int(os.environ.get('STUB_UP_STATUS', '0')) if 'up' in sys.argv else 0)\n")
-        git.chmod(0o755)
-        docker.chmod(0o755)
+        # A library on the third partition of a disk whose device number is 259:0.
+        (root / "findmnt").write_text("#!/bin/sh\nif [ -n \"$STUB_NO_DEVICE\" ]; then echo tmpfs; else echo /dev/fake0p3; fi\n")
+        (root / "lsblk").write_text(
+            "#!/usr/bin/env python3\nimport sys\n"
+            "column, device = sys.argv[sys.argv.index('--output') + 1], sys.argv[-1]\n"
+            "rows = {'/dev/fake0p3': {'TYPE': 'part', 'PKNAME': 'fake0', 'MAJ:MIN': '259:3'},\n"
+            "        '/dev/fake0': {'TYPE': 'disk', 'PKNAME': '', 'MAJ:MIN': '259:0'}}\n"
+            "if device not in rows:\n"
+            "    sys.exit(32)\n"
+            "print(' ' + rows[device][column])\n")
+        for stub in (git, docker, root / "findmnt", root / "lsblk"):
+            stub.chmod(0o755)
         self.env = dict(os.environ, PATH=f"{root}{os.pathsep}{os.environ['PATH']}", STUB_CALLS=str(self.calls),
                         WORK_DIRECTORY=str(root / "work"))
         for key in ("BLOCK_PROFILING", "DISK_IO_WORKERS", "PEER_ENCRYPTION", "WORK_STORAGE", "LEECHERS",
                     "SEED_CLIENT", "EVICT_CACHE", "SEED_VERIFY_MODE", "SIZE_MIB", "DIRECTION", "SEEDS",
-                    "SEED_UPLOAD_MBIT", "FAST_SEED_UPLOAD_MBIT", "FILES"):
+                    "SEED_UPLOAD_MBIT", "FAST_SEED_UPLOAD_MBIT", "FILES", "DAEMON_MEMORY_MIB", "DAEMON_CPUS",
+                    "READ_MIB_PER_SECOND", "READ_IOPS"):
             self.env.pop(key, None)
 
     def run_script(self, *arguments, **env):
@@ -464,6 +549,41 @@ class RunSwarmScriptTest(unittest.TestCase):
         self.assertEqual((up["BLOCK_PROFILING"], up["DISK_IO_WORKERS"], up["PEER_ENCRYPTION"]), ("OFF", "4", "allowed"))
         self.assertEqual((up["WORK_STORAGE"], up["EVICT_CACHE"], up["DOWNLOAD_TMPFS_MIB"]), ("bind", "1", "128"))
         self.assertEqual((up["SEED_VERIFY_MODE"], up["FILES"]), ("full", "100"))
+
+    def test_limits_go_to_the_daemons_container_alone(self):
+        result, calls = self.run_script("--storage", "bind", DAEMON_MEMORY_MIB="256", DAEMON_CPUS="1.5",
+                                        READ_MIB_PER_SECOND="30", READ_IOPS="500", EVICT_CACHE="1",
+                                        SEED_VERIFY_MODE="full")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        up = calls[2]
+        self.assertIn("up", up["command"])
+        self.assertEqual(up["command"][5], "-f")
+        self.assertTrue(up["command"][6].endswith("/compose.limits.yaml"))
+        self.assertEqual(up["IO_DEVICE_NUMBER"], "259:0")
+        self.assertEqual((up["DAEMON_MEMORY_MIB"], up["DAEMON_CPUS"], up["READ_MIB_PER_SECOND"], up["READ_IOPS"]),
+                         ("256", "1.5", "30", "500"))
+        self.assertEqual(up["limits"], ["""# The daemon's limits for this run, from run-swarm.sh.
+services:
+  benchmark:
+    mem_limit: 268435456
+    memswap_limit: 268435456
+    cpus: 1.5
+    blkio_config:
+      device_read_bps:
+        - path: /dev/fake0
+          rate: 31457280
+      device_read_iops:
+        - path: /dev/fake0
+          rate: 500
+"""])
+
+    def test_no_limits_no_override(self):
+        result, calls = self.run_script("--storage", "bind")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(all(call["limits"] == [] for call in calls))
+        self.assertEqual(calls[-1]["IO_DEVICE_NUMBER"], "259:0")
+        result, calls = self.run_script()
+        self.assertEqual(calls[-1]["IO_DEVICE_NUMBER"], "none")
 
     def test_the_download_direction_scales_the_seeds(self):
         result, calls = self.run_script(DIRECTION="download", SEEDS="5", SEED_UPLOAD_MBIT="8",
@@ -514,7 +634,20 @@ class RunSwarmScriptTest(unittest.TestCase):
                                         ([], {"DIRECTION": "download", "SEEDS": "51"}, "between 1 and 50"),
                                         ([], {"DIRECTION": "download", "SEED_UPLOAD_MBIT": "0"}, "positive number"),
                                         ([], {"DIRECTION": "download", "SEED_UPLOAD_MBIT": "1e3"}, "positive number"),
-                                        ([], {"DIRECTION": "download", "FAST_SEED_UPLOAD_MBIT": "-1"}, "or 0 for none")):
+                                        ([], {"DIRECTION": "download", "FAST_SEED_UPLOAD_MBIT": "-1"}, "or 0 for none"),
+                                        ([], {"DAEMON_MEMORY_MIB": "0"}, "positive whole number"),
+                                        ([], {"READ_IOPS": "1.5"}, "positive whole number"),
+                                        ([], {"DAEMON_CPUS": "0"}, "positive number of CPUs"),
+                                        ([], {"READ_MIB_PER_SECOND": "30"}, "needs bind storage"),
+                                        ([], {"SEED_CLIENT": "libtorrent", "DAEMON_CPUS": "2"}, "not to the baseline"),
+                                        ([], {"DIRECTION": "download", "DAEMON_MEMORY_MIB": "256"},
+                                         "needs bind storage to download"),
+                                        (["--storage", "bind"], {"READ_MIB_PER_SECOND": "30"},
+                                         "needs EVICT_CACHE=1 to upload"),
+                                        (["--storage", "bind"], {"DIRECTION": "download", "READ_IOPS": "100"},
+                                         "needs DAEMON_MEMORY_MIB to download"),
+                                        (["--storage", "bind"], {"READ_IOPS": "100", "STUB_NO_DEVICE": "1"},
+                                         "on a block device")):
             with self.subTest(arguments=arguments, env=env):
                 result, calls = self.run_script(*arguments, **env)
                 self.assertEqual(result.returncode, 1)
