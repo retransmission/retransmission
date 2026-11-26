@@ -231,17 +231,21 @@ transfer progress polls at 20 ms. No cache-dropping or host sysctl changes are p
 
 ## Swarm rig
 
-`run-swarm.sh` measures seeding. N libtorrent leechers, each in a container
-of its own, download one torrent from a single seed under test:
-Retransmission's daemon, or libtorrent itself as a baseline. It answers two
-questions: does the seed serve correct bytes to many peers at once, and how
-fast does it serve them while its session thread stays responsive.
-`benchmark.py` measures one download instead.
+`run-swarm.sh` measures our daemon against libtorrent peers, each in a
+container of its own. In the upload direction, N leechers download one
+torrent from a single seed under test: Retransmission's daemon, or
+libtorrent itself as a baseline. It answers two questions: does the seed
+serve correct bytes to many peers at once, and how fast does it serve them
+while its session thread stays responsive. In the download direction, the
+daemon downloads the torrent from N libtorrent seeds, which may have upload
+caps: how fast, at what CPU and memory cost, and how evenly the seeds share
+the work. `benchmark.py` measures one daemon downloading from another.
 
 ```sh
 bash tools/profiling/run-swarm.sh
 BLOCK_PROFILING=OFF LEECHERS=16 DISK_IO_WORKERS=4 bash tools/profiling/run-swarm.sh
 BLOCK_PROFILING=OFF SEED_CLIENT=libtorrent bash tools/profiling/run-swarm.sh
+BLOCK_PROFILING=OFF DIRECTION=download SEEDS=8 SEED_UPLOAD_MBIT=40 bash tools/profiling/run-swarm.sh
 ```
 
 ### How a run works
@@ -262,8 +266,15 @@ BLOCK_PROFILING=OFF SEED_CLIENT=libtorrent bash tools/profiling/run-swarm.sh
   line; the baseline seed says it serves in `seeds/<container>.json`. Each
   leecher connects to the address in `seed.json`, downloads into a tmpfs of
   its own with hash checks on, and pauses once finished, so it serves no one.
-- Every byte must come from the seed: neither client uses a tracker, DHT,
-  LSD, PEX, UPnP, NAT-PMP or uTP, and a leecher reports every peer it saw.
+- In the download direction, setup writes the payload to a tmpfs volume
+  instead, and every `seed` container serves it, mounted read-only. The
+  daemon adds the torrent with no peers. Once every seed serves, the
+  orchestrator writes `downloader.json`, the starting line, and each seed
+  connects to the daemon's address in it: the daemon has no RPC to add a
+  peer, and there is no tracker. The daemon downloads into the library.
+- Every byte must come from a peer under test: neither client uses a
+  tracker, DHT, LSD, PEX, UPnP, NAT-PMP or uTP, and every libtorrent peer
+  reports every peer it saw.
 - The containers share one directory per run, which is both rendezvous and
   results. Leechers stay up until the orchestrator ends the run, because
   any container's exit stops the others.
@@ -272,24 +283,33 @@ BLOCK_PROFILING=OFF SEED_CLIENT=libtorrent bash tools/profiling/run-swarm.sh
 
 | Variable | Flag | Default | Meaning |
 | :-- | :-- | :-- | :-- |
-| `LEECHERS` | | 4 | 1 to 50, the daemon's per-torrent peer limit |
-| `SEED_CLIENT` | | `retransmission` | or `libtorrent`, the baseline |
+| `DIRECTION` | | `upload` | or `download`: the daemon downloads from libtorrent seeds |
+| `LEECHERS` | | 4 | upload: 1 to 50, the daemon's per-torrent peer limit |
+| `SEED_CLIENT` | | `retransmission` | upload: or `libtorrent`, the baseline |
+| `EVICT_CACHE` | | 0 | upload: 1 drops the payload from the page cache just before the starting line; needs `bind` and `SEED_VERIFY_MODE=full` |
+| `SEEDS` | | 4 | download: 1 to 50 libtorrent seeds |
+| `SEED_UPLOAD_MBIT` | | none | download: each seed's upload cap in Mbit/s (libtorrent's `upload_rate_limit`) |
+| `FAST_SEED_UPLOAD_MBIT` | | none | download: one seed's cap instead, 0 for none: one fast seed among slow ones |
 | `WORK_STORAGE` | `--storage` | `tmpfs` | the library in RAM, or `bind` for `WORK_DIRECTORY` |
-| `EVICT_CACHE` | | 0 | 1 drops the payload from the page cache just before the starting line; needs `bind` and `SEED_VERIFY_MODE=full` |
 | `BLOCK_PROFILING` | `--block-profiling` | `ON` | as for `run.sh`; measure throughput with `OFF` |
 | `DISK_IO_WORKERS` | `--disk-io-workers` | 2 | our seed only |
 | `PEER_ENCRYPTION` | `--encryption` | `preferred` | the seed's and leechers' mode |
 | `SIZE_MIB` | | 1024 | payload size |
 | `PIECE_SIZE_KIB` | | 256 | |
-| `SEED_VERIFY_MODE` | | `fast` | `full` checks every piece before the starting line; `fast` puts the baseline in libtorrent's seed mode |
-| `TIMEOUT` | | 180 | seconds for seed preparation, and again for each leecher's download |
+| `SEED_VERIFY_MODE` | | `fast` | `full` checks every piece before the starting line; `fast` puts a libtorrent seed in its seed mode |
+| `TIMEOUT` | | 180 | seconds for seed preparation, and again for each download and for the forced verify |
 | `BUILD_JOBS` | | 2 | as for `run.sh` |
 | `WORK_DIRECTORY` | | `tools/profiling/work` | the `bind` library; a temporary subdirectory is used and removed |
 
 Important: RAM use is about (`LEECHERS` + 1) x `SIZE_MIB`, because every
 leecher keeps what it downloads in RAM and so does a `tmpfs` library. With
-`bind` storage it is `LEECHERS` x `SIZE_MIB`. The orchestrator compares this
-with the host's available memory before generating the payload.
+`bind` storage it is `LEECHERS` x `SIZE_MIB`. In the download direction the
+seeds share one copy in RAM, so it is 2 x `SIZE_MIB`, or `SIZE_MIB` with
+`bind`. The setup compares this with the host's available memory before
+generating the payload.
+
+Each direction refuses the other's settings. A setting that applies to
+neither our daemon nor the run fails before any container starts.
 
 `EVICT_CACHE=1` makes the first read of each block come from the disk.
 `evict_cache` in `metrics.json` records the payload's page-cache bytes
@@ -306,17 +326,20 @@ Each run writes `tools/profiling/results/swarm-<UTC time>/`:
   daemon's and libtorrent's versions, the platform, the library's
   filesystem, and the sections below.
 - `peers/<container>.json`: each leecher's report and its samples, about one
-  a second. Kept when a run fails.
+  a second. `seeds/<container>.json`: each libtorrent seed's report. Both
+  are kept when a run fails.
 - `transfer.jsonl`: the seed's upload total and peer counts once a second
   during the transfer, from `torrent_get` for our seed and from
-  `seeds/<container>.json` for the baseline. For our seed, a line for each poll
-  (every 100 ms) also has that poll's `session_stats` round trip.
+  `seeds/<container>.json` for the baseline. For our daemon, a line for each
+  poll (every 100 ms) also has that poll's `session_stats` round trip, and
+  the once-a-second lines have its resident memory. Downloading, every line
+  has the daemon's progress.
 - `report.txt`: per-leecher times and rates, the seed's CPU per thread, and
   the block profile with `BLOCK_PROFILING=ON`.
 - `setup.json` (where the payload is, and how long generating it and making
-  the torrent took), `seed.log`, `create.log`, `containers.log` (every
-  container's output), `seed.csv` (block profile), and `failure.txt` when a
-  run fails.
+  the torrent took), `seed.log` or `leech.log`, `create.log`,
+  `containers.log` (every container's output), `seed.csv` or `leech.csv`
+  (block profile), and `failure.txt` when a run fails.
 
 Times are seconds since the starting line. They come from wall clocks, which
 the containers share with the host; durations within one process use its
@@ -335,7 +358,13 @@ monotonic clock.
   blocks per read run, and `cached_read_share`, the share of block reads
   that the session thread answered from the page cache without a disk
   worker. That share stays 0 on a `tmpfs` library, which refuses the
-  non-blocking read it needs. Every counter stays 0 with 0 disk workers.
+  non-blocking read it needs. `hashes_from_buffers_share` is
+  `hashes_from_buffers` over every piece hash. Every counter stays 0 with 0
+  disk workers.
+- `seed.memory`, `downloader.memory`: our daemon's `VmRSS`, `RssAnon` and
+  `RssFile` from `/proc/<pid>/status` once a second during the transfer, the
+  largest `RssAnon` and `RssFile` among them, and `VmHWM`, the peak resident
+  size over the daemon's whole life.
 - `seed.transfer_cpu`, `seed.thread_cpu`: as in `benchmark.py`, for our seed.
   For the baseline, `seed` holds libtorrent's own upload total and CPU time,
   which it reports itself.
@@ -347,27 +376,60 @@ monotonic clock.
   that the daemon's session thread accepts and answers, so it stands in for
   how responsive that thread stays under load.
 
-A run fails when a leecher reports a hash failure, has not finished by the
-timeout, or saw a peer other than the seed; when the daemon exits early; or
-when the seed uploaded less than `LEECHERS` x the payload. The baseline
-needs 99.9% of that, because libtorrent's own upload counter can miss a few
-blocks.
+Downloading, `metrics.json` has these instead of `leechers`, `swarm` and
+`seed`:
+
+- `download.seconds`, `download.mib_per_second`: from the starting line to
+  the poll, every 100 ms, that finds the daemon holding every piece.
+  `download.after_first_piece`: from the poll that finds its first piece,
+  which leaves out the wait for the daemon's next rechoke (it asks for
+  pieces only from then on, up to 10 s after the seeds connect).
+  `download.verify_seconds`: the forced verify afterwards.
+- `downloader.transfer_cpu`: the daemon's user and system CPU seconds over
+  the download, as a share of one core and as `seconds_per_gib` downloaded.
+  `downloader.thread_cpu` has both per thread.
+- `downloader.disk_stats`: as for `seed.disk_stats`.
+  `hashes_from_buffers_share` is the share of pieces the daemon hashed from
+  the blocks it had in memory rather than by reading them back.
+- `downloader.disk_write_budget_mib`: `disk_write_budget_mib` from
+  `session_get`, or `null` when the daemon does not report it.
+- `seeds`: per seed, its upload cap, the payload bytes it uploaded, its
+  share of the payload, and `mib_per_second`, those bytes over
+  `download.after_first_piece.seconds`, so an uneven split shows. The bytes
+  count from the starting line but the seconds only from the daemon's
+  first piece, so a capped seed can show a little over its cap: 4.94 MiB/s
+  under a 4.77 MiB/s cap in one run. libtorrent counts protocol overhead
+  against the cap: over loopback a 16 MiB transfer at a 1 MB/s cap took
+  19.5 s.
+- `downloader.peers`: every address the daemon had as a peer.
+
+An upload run fails when a leecher reports a hash failure, has not finished
+by the timeout, or saw a peer other than the seed; when the daemon exits
+early; or when the seed uploaded less than `LEECHERS` x the payload. The
+baseline needs 99.9% of that, because libtorrent's own upload counter can
+miss a few blocks.
+A download run fails when the daemon has not finished by the timeout,
+discarded a piece that failed its hash check, or had a peer other than the
+seeds; when the forced verify afterwards finds a piece missing or bad; when
+a seed reports an error or saw a peer other than the daemon; when a seed's
+upload cap differs from the settings; or when the seeds uploaded less than
+99.9% of the payload between them.
 A failed or interrupted run exits nonzero, writes `failure.txt` with the
-first container's failure, keeps the leecher reports, and removes its
-containers, network and volume.
+first container's failure, keeps the peer reports, and removes its
+containers, network and volumes.
 
 ### Limits
 
-- Leechers and the seed share one machine's CPUs, so leecher work slows the
-  seed.
+- Peers and the daemon share one machine's CPUs, so libtorrent's work slows
+  the daemon.
 - The page cache serves each block to every leecher after the first reads
   it. `EVICT_CACHE=1` makes only that first read come from the disk.
 - Both seeds unchoke 8 peers at a time by default (Transmission's
   `upload_slots_per_torrent`, libtorrent's `unchoke_slots_limit`), so with
   more leechers some wait for a slot; the first-byte spread shows it.
-- Not covered: our daemon downloading from libtorrent, a memory limit that
-  keeps the library cold, disk throttling, network latency, CPU pinning, more
-  than one torrent or file, and leecher rate caps.
+- Not covered: a memory limit that keeps the library cold, disk throttling,
+  network latency, CPU pinning, more than one torrent or file, and leecher
+  rate caps.
 
 ## Code Blocks
 

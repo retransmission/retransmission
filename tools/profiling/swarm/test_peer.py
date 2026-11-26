@@ -48,6 +48,11 @@ class PeerTest(unittest.TestCase):
         self.assertFalse(allowed["prefer_rc4"])
         self.assertTrue(peer.session_settings("", "preferred")["prefer_rc4"])
 
+    def test_upload_limits_are_bytes_per_second(self):
+        self.assertEqual(peer.upload_limit(8), 1_000_000)
+        self.assertEqual(peer.upload_limit(0.5), 62_500)
+        self.assertEqual(peer.upload_limit(0), 0)
+
     def test_durations_use_the_monotonic_clock(self):
         events = {"added": (1000.0, 5.0), "connected": (999.0, 5.5), "first_byte": (1010.0, 15.5),
                   "finished": (1020.0, 25.5)}
@@ -119,19 +124,64 @@ class LoopbackTest(unittest.TestCase):
         self.assertEqual(leech.wait(timeout=15), 0)
         self.assertFalse((self.results / "peers").exists())
 
-    def test_leech_downloads_every_byte_from_the_seed(self):
+    def make_payload(self, size):
         library = self.root / "library"
         library.mkdir()
         payload = library / "payload.bin"
-        payload.write_bytes(os.urandom(2 * peer.MIB))
+        payload.write_bytes(os.urandom(size))
         files = lt.file_storage()
         lt.add_files(files, str(payload))
         torrent = lt.create_torrent(files, 32 * 1024)
         lt.set_piece_hashes(torrent, str(library))
         (self.results / "payload.torrent").write_bytes(lt.bencode(torrent.generate()))
+        return library, payload
+
+    @staticmethod
+    def free_port():
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
-            port = probe.getsockname()[1]
+            return probe.getsockname()[1]
+
+    def test_a_connecting_seed_serves_the_downloader_at_its_upload_limit(self):
+        # Loopback counts as a private network, which libtorrent's default peer classes exempt from limits.
+        library, payload = self.make_payload(4 * peer.MIB)
+        payload.chmod(0o444)
+        library.chmod(0o555)
+        self.addCleanup(library.chmod, 0o755)
+        seed = self.start("--role", "seed", "--address", "127.0.0.1", "--port", str(self.free_port()),
+                          "--payload-dir", str(library), "--name", "capped", "--connect", "--upload-mbit", "8")
+        ready = self.wait_for(self.results / "seeds/capped.json", [seed])
+        self.assertEqual(ready["upload_limit_bytes_per_second"], 1_000_000)
+        downloads = self.root / "downloads"
+        downloads.mkdir()
+        session = peer.new_session("127.0.0.1:0", "preferred")
+        params = lt.add_torrent_params()
+        params.ti = lt.torrent_info(str(self.results / "payload.torrent"))
+        params.save_path = str(downloads)
+        handle = session.add_torrent(params)
+        started = time.monotonic()
+        peer.write_json(self.results / "downloader.json", {"address": "127.0.0.1", "port": session.listen_port(),
+                                                           "time": time.time(), "timeout_seconds": 60})
+        while not handle.status(0).is_finished:
+            self.assertLess(time.monotonic() - started, 30)
+            self.assertIsNone(seed.poll())
+            session.pop_alerts()
+            time.sleep(0.1)
+        elapsed = time.monotonic() - started
+        # 4 MiB at 1 MB/s; on loopback the seed sends it in about a second without the limit.
+        self.assertGreater(elapsed, 3.5)
+        self.assertEqual((downloads / "payload.bin").read_bytes(), payload.read_bytes())
+        (self.results / "done").touch()
+        self.assertEqual(seed.wait(timeout=15), 0)
+        stats = json.loads((self.results / "seeds/capped.json").read_text())
+        self.assertTrue(stats["final"])
+        self.assertIsNone(stats["error"])
+        self.assertGreaterEqual(stats["uploaded_payload_bytes"], 4 * peer.MIB)
+        self.assertEqual({address.rpartition(":")[0] for address in stats["peers"]}, {"127.0.0.1"})
+
+    def test_leech_downloads_every_byte_from_the_seed(self):
+        library, payload = self.make_payload(2 * peer.MIB)
+        port = self.free_port()
         downloads = self.root / "downloads"
         downloads.mkdir()
         seed = self.start("--role", "seed", "--address", "127.0.0.1", "--port", str(port), "--payload-dir", str(library),

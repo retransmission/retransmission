@@ -1,20 +1,32 @@
-"""Run one swarm: libtorrent leechers download one torrent from a single seed.
+"""Run one swarm: libtorrent leechers download one torrent from a single seed,
+or Retransmission's daemon downloads it from libtorrent seeds.
 
 Overview
 --------
-The seed under test is Retransmission's daemon, which this script starts, or
-libtorrent in the baseline-seed container. Each leecher is swarm/peer.py in a
-container of its own. Before any of them start, this script runs once with
---setup in a container of its own: it generates a deterministic payload in
-the library directory and makes a torrent with no tracker. The run then
-coordinates through files in --results; swarm/peer.py lists them. Once the
-seed serves, this script writes seed.json, the starting line.
+In the upload direction, the seed under test is Retransmission's daemon,
+which this script starts, or libtorrent in the baseline-seed container. Each
+leecher is swarm/peer.py in a container of its own. In the download
+direction, the daemon downloads from seeds that are swarm/peer.py, one
+container each, all serving one read-only copy of the payload.
 
-Leechers reach the seed through seed.json alone, so every byte they download
-must come from it. A run fails when a leecher reports a hash failure, has not
-finished by the timeout, or saw a peer other than the seed; when the daemon
-exits early; or when the seed uploaded less than leechers x payload (99.9% of
-it for libtorrent).
+Before any of them start, this script runs once with --setup in a container
+of its own: it generates a deterministic payload, in the library for the
+upload direction and in the seeds' copy for the download direction, and
+makes a torrent with no tracker. The run then coordinates through files in
+--results; swarm/peer.py lists them. Once the seed serves, this script writes
+seed.json, the starting line; once the seeds serve, it writes downloader.json
+instead, and each seed connects to the daemon.
+
+Peers reach each other through those files alone, so every byte must come
+from a peer under test. An upload run fails when a leecher reports a hash
+failure, has not finished by the timeout, or saw a peer other than the seed;
+when the daemon exits early; or when the seed uploaded less than leechers x
+payload (99.9% of it for libtorrent). A download run fails when the daemon
+has not finished by the timeout, discarded a piece that failed its hash
+check, or had a peer other than the seeds; when a forced verify afterwards
+finds a piece missing or bad; when a seed reports an error or saw a peer
+other than the daemon; or when the seeds uploaded less than 99.9% of the
+payload between them.
 
 Usage
 -----
@@ -28,10 +40,11 @@ transmission-create. Imports benchmark.py's helpers; no third-party modules.
 Outputs
 -------
 In --results: metrics.json (written only after every check passes),
-report.txt, transfer.jsonl (the seed's upload totals and peer counts during
+report.txt, transfer.jsonl (the daemon's or the baseline seed's state during
 the transfer, and for our daemon the round trip of each session_stats call),
-seed.log, create.log, setup.json, seed.csv with block profiling, and
-failure.txt when a run fails. Leecher reports stay in peers/ either way.
+seed.log or leech.log, create.log, setup.json, seed.csv or leech.csv with
+block profiling, and failure.txt when a run fails. Leecher reports stay in
+peers/, and seed reports in seeds/, either way.
 """
 
 import argparse
@@ -53,18 +66,19 @@ import statistics
 import subprocess
 import time
 
-from benchmark import (RPC_TIMEOUT_SECONDS, complete, process_cpu, start_daemon, thread_cpu, thread_cpu_delta,
-                       thread_report, thread_roles, wait_for)
+from benchmark import (RPC_TIMEOUT_SECONDS, complete, is_complete, process_cpu, start_daemon, thread_cpu,
+                       thread_cpu_delta, thread_report, thread_roles, torrent_state, wait_for)
 from filesystem_benchmark import filesystem_info
 from report import summarize
 
 LIBC = ctypes.CDLL(None, use_errno=True)
 MIB = 1024 * 1024
+GIB = 1024 * MIB
 PEER_PORT = 51413
 RPC_PORT = 19091
 POLL_SECONDS = 0.1
 # The daemon's default per-torrent peer limit.
-MAX_LEECHERS = 50
+MAX_PEERS = 50
 # libtorrent's own upload counter can fall a little short of what the
 # leechers received: it has missed up to 61 blocks in 16 GiB. Our seed's
 # counter gets no margin. A leecher with a peer other than the seed fails the
@@ -75,6 +89,9 @@ LIBTORRENT_UPLOAD_TOLERANCE = 0.001
 REPORT_GRACE_SECONDS = 15
 DISK_COUNTERS = ("blocks_read", "blocks_written", "cached_reads", "hashes_from_buffers", "hashes_from_disk",
                  "read_runs", "write_runs")
+# /proc/<pid>/status lines, which give kB, and their names in the metrics.
+MEMORY_FIELDS = {"VmHWM": "vm_hwm_bytes", "VmRSS": "rss_bytes", "RssAnon": "rss_anon_bytes",
+                 "RssFile": "rss_file_bytes", "RssShmem": "rss_shmem_bytes"}
 
 
 class RunFailed(Exception):
@@ -148,18 +165,20 @@ def memory_available(meminfo=Path("/proc/meminfo")):
     raise RuntimeError("MemAvailable missing from /proc/meminfo")
 
 
-def ram_copies(leechers, storage):
-    """Every leecher keeps a RAM-backed copy, and so does a tmpfs library."""
-    return leechers + (1 if storage == "tmpfs" else 0)
+def ram_copies(direction, leechers, storage):
+    """Every leecher keeps a RAM-backed copy, so do the seeds between them, and so does a tmpfs library."""
+    return (1 if direction == "download" else leechers) + (1 if storage == "tmpfs" else 0)
 
 
-def check_room(copies, size_bytes, available, library_free):
+def check_room(copies, size_bytes, available, free_space):
+    """free_space: free bytes in each place that will hold a copy of the payload, by name."""
     needed = copies * size_bytes * 1.1
     if available < needed:
         raise RuntimeError(f"{copies} copies of the payload need {needed / MIB:.0f} MiB of RAM; "
                            f"{available / MIB:.0f} MiB is available. Reduce LEECHERS or SIZE_MIB")
-    if library_free < size_bytes:
-        raise RuntimeError(f"The library has {library_free / MIB:.0f} MiB free; the payload needs {size_bytes / MIB:.0f}")
+    for place, free in free_space.items():
+        if free < size_bytes:
+            raise RuntimeError(f"The {place} has {free / MIB:.1f} MiB free; the payload needs {size_bytes / MIB:.1f}")
 
 
 def make_torrent(create, payload, piece_size_kib, output, timeout):
@@ -286,6 +305,106 @@ def check_run(reports, leechers, size_bytes, seed_address, seed_uploaded, tolera
     return problems
 
 
+def upload_limit(mbit):
+    """Megabits per second as libtorrent's bytes per second, as swarm/peer.py converts them; 0 is no limit."""
+    return round(mbit * 1_000_000 / 8)
+
+
+def expected_upload_limits(seeds, mbit, fast_mbit):
+    """Each seed's upload limit, sorted: one seed has the fast limit when there is one."""
+    limits = [upload_limit(mbit)] * seeds
+    if fast_mbit is not None:
+        limits[0] = upload_limit(fast_mbit)
+    return sorted(limits)
+
+
+def seed_rows(seeds, size_bytes, seconds):
+    """Each seed's share of the download, and its MiB/s over `seconds`, if that is a second or more."""
+    return [{"name": seed["name"], "address": seed["address"],
+             "upload_limit_bytes_per_second": seed["upload_limit_bytes_per_second"],
+             "uploaded_payload_bytes": seed["uploaded_payload_bytes"],
+             "share_of_payload": seed["uploaded_payload_bytes"] / size_bytes,
+             "mib_per_second": seed["uploaded_payload_bytes"] / MIB / seconds if seconds >= 1 else None,
+             "cpu": seed["cpu"], "peers": seed["peers"], "error": seed["error"]}
+            for seed in sorted(seeds, key=lambda seed: seed["name"])]
+
+
+def check_download(seeds, count, size_bytes, downloader, seed_addresses, downloader_peers, corrupt_bytes):
+    problems = []
+    if len(seeds) < count:
+        problems.append(f"{count - len(seeds)} of {count} seeds did not report")
+    for seed in sorted(seeds, key=lambda seed: seed["name"]):
+        if seed.get("error"):
+            problems.append(f"{seed['name']}: {seed['error']}")
+        others = [peer for peer in seed.get("peers", []) if peer.rpartition(":")[0] != downloader]
+        if others:
+            problems.append(f"{seed['name']}: had peers other than the downloader {downloader}: {', '.join(others)}")
+    if strangers := sorted(set(downloader_peers) - set(seed_addresses)):
+        problems.append(f"The downloader had peers other than the seeds: {', '.join(strangers)}")
+    uploaded = sum(seed.get("uploaded_payload_bytes", 0) for seed in seeds)
+    if uploaded < size_bytes * (1 - LIBTORRENT_UPLOAD_TOLERANCE):
+        problems.append(f"The seeds uploaded {uploaded} bytes between them, less than "
+                        f"{1 - LIBTORRENT_UPLOAD_TOLERANCE:.1%} of {size_bytes}")
+    if corrupt_bytes:
+        problems.append(f"The downloader discarded {corrupt_bytes} bytes that failed their hash check")
+    return problems
+
+
+def add_torrent(rpc, torrent, download_dir):
+    metainfo = base64.b64encode(torrent.read_bytes()).decode()
+    return rpc.call("torrent_add", metainfo=metainfo, download_dir=str(download_dir))["torrent_added"]["id"]
+
+
+def time_session_stats(rpc, process, timeout):
+    """Milliseconds for one session_stats call, which the daemon's session thread accepts and answers."""
+    if process.poll() is not None:
+        raise RuntimeError(f"Daemon exited ({process.returncode}) during the transfer")
+    sent = time.monotonic()
+    rpc.call("session_stats", timeout=timeout)
+    return (time.monotonic() - sent) * 1000
+
+
+def verify(rpc, torrent_id, process, timeout):
+    """Stop the torrent and check every piece against its hash. Returns the check's seconds."""
+    rpc.call("torrent_stop", ids=[torrent_id])
+    wait_for(lambda: torrent_state(rpc, torrent_id)["status"] == 0, timeout, "the torrent to stop", process)
+    started = time.monotonic()
+    # The daemon queues the check before it answers, so any later status
+    # other than waiting to check or checking means the check is over.
+    rpc.call("torrent_verify", ids=[torrent_id])
+    wait_for(lambda: torrent_state(rpc, torrent_id)["status"] not in (1, 2), timeout, "verification", process)
+    seconds = time.monotonic() - started
+    state = torrent_state(rpc, torrent_id)
+    if state["percent_done"] != 1 or state["left_until_done"] != 0:
+        raise RunFailed(f"The forced verify found {state['left_until_done']} bytes missing or bad")
+    return seconds
+
+
+def process_memory(pid, proc=Path("/proc")):
+    """A process's resident memory from /proc/<pid>/status, in bytes."""
+    memory = {}
+    for line in (proc / str(pid) / "status").read_text().splitlines():
+        key, _, value = line.partition(":")
+        if key in MEMORY_FIELDS:
+            memory[MEMORY_FIELDS[key]] = int(value.split()[0]) * 1024
+    return memory
+
+
+def memory_sample(pid, seconds):
+    memory = process_memory(pid)
+    del memory["vm_hwm_bytes"]
+    return {"seconds": seconds, **memory}
+
+
+def memory_summary(samples, final):
+    """The once-a-second samples, and the peaks. VmHWM spans the daemon's life; the others, the samples."""
+    everything = [*samples, final]
+    return {"vm_hwm_bytes": final["vm_hwm_bytes"],
+            "rss_anon_max_bytes": max(sample["rss_anon_bytes"] for sample in everything),
+            "rss_file_max_bytes": max(sample["rss_file_bytes"] for sample in everything),
+            "samples": samples}
+
+
 def seed_state(rpc, torrent_id, timeout=RPC_TIMEOUT_SECONDS):
     state = rpc.call("torrent_get", timeout=timeout, ids=[torrent_id],
                      fields=["uploaded_ever", "rate_upload", "peers_connected", "peers_getting_from_us", "error",
@@ -300,18 +419,20 @@ def seed_state(rpc, torrent_id, timeout=RPC_TIMEOUT_SECONDS):
 def disk_counters(before, after):
     delta = {key: after.get(key, 0) - before.get(key, 0) for key in DISK_COUNTERS}
     reads = delta["blocks_read"] + delta["cached_reads"]
+    hashes = delta["hashes_from_buffers"] + delta["hashes_from_disk"]
     return {"delta": delta,
             "blocks_per_read_run": delta["blocks_read"] / delta["read_runs"] if delta["read_runs"] else None,
-            "cached_read_share": delta["cached_reads"] / reads if reads else None}
+            "cached_read_share": delta["cached_reads"] / reads if reads else None,
+            "hashes_from_buffers_share": delta["hashes_from_buffers"] / hashes if hashes else None}
 
 
 def cpu_percent(cpu, seconds):
     return dict(cpu, percent_of_one_core=(cpu["user_seconds"] + cpu["system_seconds"]) / seconds * 100)
 
 
-def check_profile(block_profiling, profiles):
+def check_profile(block_profiling, name, profiles):
     written = {path.name for path in profiles}
-    if block_profiling == "ON" and "seed.csv" not in written:
+    if block_profiling == "ON" and f"{name}.csv" not in written:
         raise RuntimeError("The instrumented daemon wrote no profile; check seed.log")
     if block_profiling == "OFF" and written:
         raise RuntimeError(f"Run labelled profiling OFF wrote {sorted(written)}; the daemon is instrumented")
@@ -340,14 +461,46 @@ def swarm_report(metrics):
     return "\n".join(lines)
 
 
+def download_report(metrics):
+    download, downloader = metrics["download"], metrics["downloader"]
+    after = download["after_first_piece"]
+    cpu, memory, disk = downloader["transfer_cpu"], downloader["memory"], downloader["disk_stats"]
+    budget = downloader["disk_write_budget_mib"]
+    lines = [f"{len(metrics['seeds'])} seeds, downloader: retransmission",
+             f"Downloaded {metrics['settings']['size_mib']} MiB in {download['seconds']:.2f} s, "
+             f"{download['mib_per_second']:.1f} MiB/s; forced verify {download['verify_seconds']:.2f} s",
+             f"After the first piece at {after['start_seconds']:.2f} s: "
+             f"{number(after['mib_per_second'], 0, 1).strip()} MiB/s over {after['seconds']:.2f} s",
+             f"Downloader CPU: {cpu['seconds_per_gib']:.2f} s per GiB, {cpu['percent_of_one_core']:.1f}% of one core",
+             f"Downloader memory: VmHWM {memory['vm_hwm_bytes'] / MIB:.1f} MiB, "
+             f"RssAnon max {memory['rss_anon_max_bytes'] / MIB:.1f} MiB, "
+             f"RssFile max {memory['rss_file_max_bytes'] / MIB:.1f} MiB",
+             f"Hashes from buffers: {number(disk['hashes_from_buffers_share'], 0, 3).strip()}; "
+             f"write budget: {'not reported' if budget is None else f'{budget} MiB'}",
+             f"{'Seed':16} {'Limit Mbit/s':>12} {'Uploaded MiB':>12} {'Share':>6} {'MiB/s':>8}"]
+    for row in metrics["seeds"]:
+        limit = row["upload_limit_bytes_per_second"]
+        lines.append(f"{row['name'][:16]:16} {limit * 8 / 1e6 if limit else '-':>12} "
+                     f"{row['uploaded_payload_bytes'] / MIB:12.1f} {row['share_of_payload']:6.3f} "
+                     f"{number(row['mib_per_second'], 8, 2)}")
+    trips = metrics["session_stats_round_trip"]
+    if trips["count"]:
+        lines.append(f"session_stats round trip: {trips['count']} calls, p50 {trips['p50_ms']:.2f} ms, "
+                     f"p99 {trips['p99_ms']:.2f} ms, max {trips['max_ms']:.2f} ms")
+    return "\n".join(lines)
+
+
 def setup(args, results):
     """Generate the payload and its torrent, outside the containers that the run measures."""
     size_bytes = args.size_mib * MIB
     args.library.mkdir()
-    check_room(ram_copies(args.leechers, args.storage), size_bytes, memory_available(),
-               shutil.disk_usage(args.library).free)
-    content_root = args.library / "payload"
-    content_root.mkdir()
+    downloading = args.direction == "download"
+    content_root = args.seed_payload if downloading else args.library / "payload"
+    free = {"library": shutil.disk_usage(args.library).free}
+    if downloading:
+        free["seeds' copy"] = shutil.disk_usage(content_root).free
+    check_room(ram_copies(args.direction, args.leechers, args.storage), size_bytes, memory_available(), free)
+    content_root.mkdir(exist_ok=downloading)
     started = time.monotonic()
     files = generate_payload(content_root / "payload.bin", args.size_mib)
     generated = time.monotonic()
@@ -378,9 +531,14 @@ def wait_for_setup(results, timeout):
 
 
 def run(args, results):
-    size_bytes = args.size_mib * MIB
-    ours = args.seed_client == "retransmission"
-    metrics = {"settings": {"seed_client": args.seed_client, "leechers": args.leechers, "size_mib": args.size_mib,
+    ours = args.direction == "download" or args.seed_client == "retransmission"
+    downloading = args.direction == "download"
+    metrics = {"settings": {"direction": args.direction, "seed_client": None if downloading else args.seed_client,
+                            "leechers": None if downloading else args.leechers,
+                            "seeds": args.seeds if downloading else None,
+                            "seed_upload_mbit": args.seed_upload_mbit if downloading else None,
+                            "fast_seed_upload_mbit": args.fast_seed_upload_mbit if downloading else None,
+                            "size_mib": args.size_mib,
                             "piece_size_kib": args.piece_size_kib, "timeout_seconds": args.timeout,
                             "disk_io_workers": args.disk_io_workers if ours else None,
                             "encryption": args.encryption, "seed_verify_mode": args.seed_verify_mode,
@@ -391,118 +549,225 @@ def run(args, results):
     print("Swarm settings: " + " ".join(f"{key}={value}" for key, value in metrics["settings"].items()), flush=True)
     metrics["daemon_version"] = subprocess.check_output([str(args.daemon), "--version"], stderr=subprocess.STDOUT,
                                                         text=True).strip()
-    peers_directory = results / "peers"
-    seeds_directory = results / "seeds"
     prepared = wait_for_setup(results, args.timeout)
     metrics["setup"] = {key: prepared[key] for key in ("generate_seconds", "torrent_seconds")}
-    root = args.library
-    content_root = Path(prepared["content_root"])
-    payload = content_root / prepared["files"][0]
     with ExitStack() as stack:
-        stack.callback(shutil.rmtree, root, ignore_errors=True)
-        metrics["library_filesystem"] = filesystem_info(root)
-        seed_started = time.monotonic()
-        if ours:
-            process, rpc, _ = start_daemon(stack, args.daemon, root, results, "seed", RPC_PORT, PEER_PORT,
-                                           args.disk_io_workers, args.encryption, args.seed_verify_mode)
-            metainfo = base64.b64encode((results / "payload.torrent").read_bytes()).decode()
-            torrent_id = rpc.call("torrent_add", metainfo=metainfo, download_dir=str(content_root))["torrent_added"]["id"]
-            wait_for(lambda: complete(rpc, torrent_id), args.timeout, "seed verification", process)
-            seed = {"address": socket.gethostbyname(socket.gethostname()), "port": PEER_PORT}
+        stack.callback(shutil.rmtree, args.library, ignore_errors=True)
+        metrics["library_filesystem"] = filesystem_info(args.library)
+        if downloading:
+            name, section = "leech", download(args, results, metrics, prepared, stack)
         else:
-            seed = wait_for_reports(seeds_directory, 1, args.timeout, "the baseline seed")[0]
-            seed = {key: seed[key] for key in ("address", "port")}
-        metrics["seed_ready_seconds"] = time.monotonic() - seed_started
-        # After the seed's own check, which reads every piece in full verify mode.
-        metrics["evict_cache"] = evict(payload) if args.evict_cache else {"done": False}
-        if ours:
-            disk_before = rpc.call("session_stats")["disk_stats"]
-            cpu_before, threads_before = process_cpu(process.pid), thread_cpu(process.pid)
-        address = seed["address"]
-        starting_line, started = time.time(), time.monotonic()
-        write_json(results / "seed.json", {**seed, "time": starting_line, "timeout_seconds": args.timeout})
-        metrics["starting_line_utc"] = datetime.fromtimestamp(starting_line, timezone.utc).isoformat()
-        print(f"Starting line: {args.leechers} leechers, seed {address}", flush=True)
-
-        milliseconds = []
-        last_seed_stats = None
-        next_state = started
-        # Each leecher reports by its own timeout; this deadline catches one that cannot.
-        deadline = started + args.timeout + REPORT_GRACE_SECONDS
-
-        def time_left():
-            # A session-thread stall is a sample to record, up to the deadline.
-            return max(deadline - time.monotonic(), RPC_TIMEOUT_SECONDS)
-
-        with (results / "transfer.jsonl").open("w") as stream:
-            while (reports := len(list(peers_directory.glob("*.json")))) < args.leechers and time.monotonic() < deadline:
-                if ours:
-                    if process.poll() is not None:
-                        raise RuntimeError(f"Daemon exited ({process.returncode}) during the transfer")
-                    sent = time.monotonic()
-                    rpc.call("session_stats", timeout=time_left())
-                    milliseconds.append((time.monotonic() - sent) * 1000)
-                    sample = {"session_stats_ms": milliseconds[-1]}
-                    if sent >= next_state:
-                        next_state = sent + 1
-                        sample.update(seed_state(rpc, torrent_id, time_left()))
-                else:
-                    sample = next(iter(read_reports(seeds_directory)), None)
-                    if sample is None or sample.get("time") in (None, last_seed_stats):
-                        sample = None
-                    else:
-                        last_seed_stats = sample["time"]
-                if sample is not None:
-                    stream.write(json.dumps({"time": time.time(), "elapsed_seconds": time.monotonic() - started,
-                                             "reports": reports, **sample}) + "\n")
-                time.sleep(POLL_SECONDS)
-        transfer_seconds = time.monotonic() - started
-        if ours:
-            cpu_after, threads_after = process_cpu(process.pid), thread_cpu(process.pid)
-        # The baseline seed writes its final totals.
-        finish(results)
-        reports = read_reports(peers_directory)
-        expected = args.leechers * size_bytes
-        if ours:
-            uploaded = seed_state(rpc, torrent_id)["uploaded_ever"]
-            metrics["seed"] = {"client": "retransmission", "uploaded_bytes": uploaded,
-                               "disk_stats": disk_counters(disk_before, rpc.call("session_stats")["disk_stats"]),
-                               "thread_cpu": thread_cpu_delta(threads_before, threads_after, transfer_seconds)}
-            if cpu_before is not None and cpu_after is not None:
-                metrics["seed"]["transfer_cpu"] = cpu_percent(
-                    {key: cpu_after[key] - cpu_before[key] for key in cpu_before}, transfer_seconds)
-            metrics["session_stats_round_trip"] = round_trips(milliseconds)
-        else:
-            stats = wait_for_reports(seeds_directory, 1, REPORT_GRACE_SECONDS, "the baseline seed's final totals",
-                                     ready=lambda stats: stats["final"])[0]
-            uploaded = stats["uploaded_payload_bytes"]
-            metrics["seed"] = {"client": "libtorrent", "version": stats["libtorrent"], "uploaded_bytes": uploaded,
-                               "transfer_cpu": cpu_percent(stats["cpu"], stats["seconds"])}
-        metrics["seed"]["expected_upload_bytes"] = expected
-        metrics["seed"]["upload_ratio_to_expected"] = uploaded / expected
-        metrics["transfer_seconds"] = transfer_seconds
-        metrics["libtorrent_versions"] = sorted({report.get("libtorrent") for report in reports} - {None})
-        metrics.update(aggregate(reports, starting_line))
-        problems = check_run(reports, args.leechers, size_bytes, address, uploaded,
-                             0 if ours else LIBTORRENT_UPLOAD_TOLERANCE)
-        if problems:
-            raise RunFailed("\n".join(problems))
+            name, section = "seed", upload(args, results, metrics, prepared, stack)
     # The daemon writes its block profile when it stops.
     profiles = sorted(results.glob("*.csv"))
+    sections = [download_report(metrics) if downloading else swarm_report(metrics)]
     if ours:
-        check_profile(metrics["settings"]["block_profiling"], profiles)
-        roles = thread_roles(results / "seed.csv")
-        for row in metrics["seed"]["thread_cpu"]:
+        check_profile(metrics["settings"]["block_profiling"], name, profiles)
+        roles = thread_roles(results / f"{name}.csv")
+        for row in section["thread_cpu"]:
             row["role"] = roles.get(row["tid"], "unknown")
-    sections = [swarm_report(metrics)]
-    if ours:
-        sections.append(thread_report("seed", metrics["seed"]["thread_cpu"]))
+        sections.append(thread_report(name, section["thread_cpu"]))
     sections += [summarize(path) for path in profiles]
     report = "\n\n".join(sections)
     (results / "report.txt").write_text(report + "\n")
     # metrics.json is proof of a complete run, so it comes last.
     write_json(results / "metrics.json", metrics)
     print(report, flush=True)
+
+
+def upload(args, results, metrics, prepared, stack):
+    """Leechers download from one seed: our daemon or the baseline. Returns our daemon's section of the metrics."""
+    size_bytes = args.size_mib * MIB
+    ours = args.seed_client == "retransmission"
+    peers_directory = results / "peers"
+    seeds_directory = results / "seeds"
+    content_root = Path(prepared["content_root"])
+    payload = content_root / prepared["files"][0]
+    seed_started = time.monotonic()
+    if ours:
+        process, rpc, _ = start_daemon(stack, args.daemon, args.library, results, "seed", RPC_PORT, PEER_PORT,
+                                       args.disk_io_workers, args.encryption, args.seed_verify_mode)
+        torrent_id = add_torrent(rpc, results / "payload.torrent", content_root)
+        wait_for(lambda: complete(rpc, torrent_id), args.timeout, "seed verification", process)
+        seed = {"address": socket.gethostbyname(socket.gethostname()), "port": PEER_PORT}
+    else:
+        seed = wait_for_reports(seeds_directory, 1, args.timeout, "the baseline seed")[0]
+        seed = {key: seed[key] for key in ("address", "port")}
+    metrics["seed_ready_seconds"] = time.monotonic() - seed_started
+    # After the seed's own check, which reads every piece in full verify mode.
+    metrics["evict_cache"] = evict(payload) if args.evict_cache else {"done": False}
+    if ours:
+        disk_before = rpc.call("session_stats")["disk_stats"]
+        cpu_before, threads_before = process_cpu(process.pid), thread_cpu(process.pid)
+    address = seed["address"]
+    starting_line, started = time.time(), time.monotonic()
+    write_json(results / "seed.json", {**seed, "time": starting_line, "timeout_seconds": args.timeout})
+    metrics["starting_line_utc"] = datetime.fromtimestamp(starting_line, timezone.utc).isoformat()
+    print(f"Starting line: {args.leechers} leechers, seed {address}", flush=True)
+
+    milliseconds = []
+    memory = []
+    last_seed_stats = None
+    next_state = started
+    # Each leecher reports by its own timeout; this deadline catches one that cannot.
+    deadline = started + args.timeout + REPORT_GRACE_SECONDS
+
+    def time_left():
+        # A session-thread stall is a sample to record, up to the deadline.
+        return max(deadline - time.monotonic(), RPC_TIMEOUT_SECONDS)
+
+    with (results / "transfer.jsonl").open("w") as stream:
+        while (reports := len(list(peers_directory.glob("*.json")))) < args.leechers and time.monotonic() < deadline:
+            if ours:
+                sent = time.monotonic()
+                milliseconds.append(time_session_stats(rpc, process, time_left()))
+                sample = {"session_stats_ms": milliseconds[-1]}
+                if sent >= next_state:
+                    next_state = sent + 1
+                    sample.update(seed_state(rpc, torrent_id, time_left()))
+                    memory.append(memory_sample(process.pid, sent - started))
+                    sample["memory"] = memory[-1]
+            else:
+                sample = next(iter(read_reports(seeds_directory)), None)
+                if sample is None or sample.get("time") in (None, last_seed_stats):
+                    sample = None
+                else:
+                    last_seed_stats = sample["time"]
+            if sample is not None:
+                stream.write(json.dumps({"time": time.time(), "elapsed_seconds": time.monotonic() - started,
+                                         "reports": reports, **sample}) + "\n")
+            time.sleep(POLL_SECONDS)
+    transfer_seconds = time.monotonic() - started
+    if ours:
+        cpu_after, threads_after = process_cpu(process.pid), thread_cpu(process.pid)
+        peak = process_memory(process.pid)
+    # The baseline seed writes its final totals.
+    finish(results)
+    reports = read_reports(peers_directory)
+    expected = args.leechers * size_bytes
+    if ours:
+        uploaded = seed_state(rpc, torrent_id)["uploaded_ever"]
+        metrics["seed"] = {"client": "retransmission", "uploaded_bytes": uploaded,
+                           "disk_stats": disk_counters(disk_before, rpc.call("session_stats")["disk_stats"]),
+                           "thread_cpu": thread_cpu_delta(threads_before, threads_after, transfer_seconds),
+                           "memory": memory_summary(memory, peak)}
+        if cpu_before is not None and cpu_after is not None:
+            metrics["seed"]["transfer_cpu"] = cpu_percent(
+                {key: cpu_after[key] - cpu_before[key] for key in cpu_before}, transfer_seconds)
+        metrics["session_stats_round_trip"] = round_trips(milliseconds)
+    else:
+        stats = wait_for_reports(seeds_directory, 1, REPORT_GRACE_SECONDS, "the baseline seed's final totals",
+                                 ready=lambda stats: stats["final"])[0]
+        uploaded = stats["uploaded_payload_bytes"]
+        metrics["seed"] = {"client": "libtorrent", "version": stats["libtorrent"], "uploaded_bytes": uploaded,
+                           "transfer_cpu": cpu_percent(stats["cpu"], stats["seconds"])}
+    metrics["seed"]["expected_upload_bytes"] = expected
+    metrics["seed"]["upload_ratio_to_expected"] = uploaded / expected
+    metrics["transfer_seconds"] = transfer_seconds
+    metrics["libtorrent_versions"] = sorted({report.get("libtorrent") for report in reports} - {None})
+    metrics.update(aggregate(reports, starting_line))
+    problems = check_run(reports, args.leechers, size_bytes, address, uploaded,
+                         0 if ours else LIBTORRENT_UPLOAD_TOLERANCE)
+    if problems:
+        raise RunFailed("\n".join(problems))
+    return metrics["seed"]
+
+
+def download(args, results, metrics, prepared, stack):
+    """Our daemon downloads from libtorrent seeds. Returns its section of the metrics."""
+    size_bytes = args.size_mib * MIB
+    seeds_directory = results / "seeds"
+    process, rpc, download_dir = start_daemon(stack, args.daemon, args.library, results, "leech", RPC_PORT, PEER_PORT,
+                                              args.disk_io_workers, args.encryption)
+    downloader = {"client": "retransmission",
+                  "disk_write_budget_mib": rpc.call("session_get", fields=["disk_write_budget_mib"]).get(
+                      "disk_write_budget_mib")}
+    torrent_id = add_torrent(rpc, results / "payload.torrent", download_dir)
+    seeds_started = time.monotonic()
+    seeds = wait_for_reports(seeds_directory, args.seeds, args.timeout, f"{args.seeds} seeds")
+    metrics["seed_ready_seconds"] = time.monotonic() - seeds_started
+    limits = sorted(seed["upload_limit_bytes_per_second"] for seed in seeds)
+    if limits != (expected := expected_upload_limits(args.seeds, args.seed_upload_mbit, args.fast_seed_upload_mbit)):
+        raise RuntimeError(f"The seeds' upload limits are {limits} bytes per second; the settings ask for {expected}")
+    seed_addresses = {seed["address"] for seed in seeds}
+    disk_before = rpc.call("session_stats")["disk_stats"]
+    cpu_before, threads_before = process_cpu(process.pid), thread_cpu(process.pid)
+    address = socket.gethostbyname(socket.gethostname())
+    starting_line, started = time.time(), time.monotonic()
+    write_json(results / "downloader.json", {"address": address, "port": PEER_PORT, "time": starting_line,
+                                             "timeout_seconds": args.timeout})
+    metrics["starting_line_utc"] = datetime.fromtimestamp(starting_line, timezone.utc).isoformat()
+    print(f"Starting line: {args.seeds} seeds, downloader {address}", flush=True)
+
+    milliseconds = []
+    memory = []
+    peers = set()
+    first_piece = None
+    next_second = started
+    deadline = started + args.timeout
+
+    def time_left():
+        return max(deadline - time.monotonic(), RPC_TIMEOUT_SECONDS)
+
+    with (results / "transfer.jsonl").open("w") as stream:
+        while True:
+            sent = time.monotonic()
+            milliseconds.append(time_session_stats(rpc, process, time_left()))
+            state = torrent_state(rpc, torrent_id, progress=sent >= next_second)
+            if sent >= next_second:
+                next_second = sent + 1
+                peers.update(peer["address"] for peer in state.pop("peers"))
+                memory.append(memory_sample(process.pid, sent - started))
+                state["memory"] = memory[-1]
+                if failed := [seed for seed in read_reports(seeds_directory) if seed.get("error")]:
+                    raise RunFailed("\n".join(f"{seed['name']}: {seed['error']}" for seed in failed))
+            stream.write(json.dumps({"time": time.time(), "elapsed_seconds": time.monotonic() - started,
+                                     "session_stats_ms": milliseconds[-1], **state}) + "\n")
+            if first_piece is None and state["left_until_done"] < size_bytes:
+                first_piece = {"start_seconds": sent - started, "done_bytes": size_bytes - state["left_until_done"]}
+            if is_complete(state):
+                break
+            if time.monotonic() >= deadline:
+                raise RunFailed(f"The daemon did not finish the download in {args.timeout:g} s: "
+                                f"{size_bytes - state['left_until_done']} of {size_bytes} bytes")
+            time.sleep(POLL_SECONDS)
+    seconds = time.monotonic() - started
+    cpu_after, threads_after = process_cpu(process.pid), thread_cpu(process.pid)
+    peak = process_memory(process.pid)
+    disk_after = rpc.call("session_stats")["disk_stats"]
+    totals = rpc.call("torrent_get", ids=[torrent_id], fields=["downloaded_ever", "corrupt_ever"])["torrents"][0]
+    # The daemon asks peers for pieces only after its next rechoke, up to 10 s after they connect.
+    active = seconds - first_piece["start_seconds"]
+    first_piece.update({"seconds": active, "mib_per_second": (size_bytes - first_piece["done_bytes"]) / MIB / active
+                        if active >= 1 else None})
+    metrics["download"] = {"seconds": seconds, "mib_per_second": size_bytes / MIB / seconds,
+                           "after_first_piece": first_piece,
+                           "downloaded_bytes": totals["downloaded_ever"], "corrupt_bytes": totals["corrupt_ever"],
+                           "verify_seconds": verify(rpc, torrent_id, process, args.timeout)}
+    gib = size_bytes / GIB
+    cpu = cpu_percent({key: cpu_after[key] - cpu_before[key] for key in cpu_before}, seconds)
+    cpu["seconds_per_gib"] = (cpu["user_seconds"] + cpu["system_seconds"]) / gib
+    threads = thread_cpu_delta(threads_before, threads_after, seconds)
+    for row in threads:
+        row["seconds_per_gib"] = (row["user_seconds"] + row["system_seconds"]) / gib
+    downloader.update({"disk_stats": disk_counters(disk_before, disk_after), "transfer_cpu": cpu,
+                       "thread_cpu": threads, "memory": memory_summary(memory, peak), "peers": sorted(peers)})
+    metrics["downloader"] = downloader
+    metrics["session_stats_round_trip"] = round_trips(milliseconds)
+    # The seeds write their final totals.
+    finish(results)
+    seeds = wait_for_reports(seeds_directory, args.seeds, REPORT_GRACE_SECONDS, "the seeds' final totals",
+                             ready=lambda seed: seed["final"])
+    metrics["libtorrent_versions"] = sorted({seed["libtorrent"] for seed in seeds})
+    metrics["seeds"] = seed_rows(seeds, size_bytes, active)
+    problems = check_download(seeds, args.seeds, size_bytes, address, seed_addresses, peers, totals["corrupt_ever"])
+    if problems:
+        raise RunFailed("\n".join(problems))
+    return downloader
+
+
+def optional_number(text):
+    return None if text == "none" else float(text)
 
 
 def record_failure(results, error):
@@ -526,12 +791,23 @@ def main():
                              "for this")
     parser.add_argument("--library", type=Path, default=Path("/library/swarm"),
                         help="This run's directory for the seed's payload and the daemon's files; --setup creates it")
-    parser.add_argument("--seed-client", choices=["retransmission", "libtorrent"], default="retransmission")
-    parser.add_argument("--leechers", type=int, default=4)
+    parser.add_argument("--direction", choices=["upload", "download"], default="upload",
+                        help="upload: leechers download from the seed; download: the daemon downloads from seeds")
+    parser.add_argument("--seed-client", choices=["retransmission", "libtorrent"], default="retransmission",
+                        help="Upload: the seed under test")
+    parser.add_argument("--leechers", type=int, default=4, help="Upload: how many leechers")
+    parser.add_argument("--seeds", type=int, default=4, help="Download: how many libtorrent seeds")
+    parser.add_argument("--seed-payload", type=Path, default=Path("/seed-payload"),
+                        help="Download: where --setup writes the seeds' copy of the payload")
+    parser.add_argument("--seed-upload-mbit", type=float, default=0,
+                        help="Download: each seed's upload limit in megabits per second; 0 is none")
+    parser.add_argument("--fast-seed-upload-mbit", type=optional_number, default=None,
+                        help="Download: one seed's upload limit instead, 0 for none; 'none' for no such seed")
     parser.add_argument("--size-mib", type=int, default=1024)
     parser.add_argument("--piece-size-kib", type=int, default=256)
     parser.add_argument("--timeout", type=float, default=180,
-                        help="Seconds for the setup, for seed preparation, and for each leecher's download")
+                        help="Seconds for the setup, for seed preparation, and again for each download and for the "
+                             "forced verify")
     parser.add_argument("--disk-io-workers", type=int, default=2)
     parser.add_argument("--encryption", choices=["preferred", "allowed", "required"], default="preferred")
     parser.add_argument("--seed-verify-mode", choices=["fast", "full"], default="fast")
@@ -544,8 +820,16 @@ def main():
     parser.add_argument("--create", type=Path, default=Path("/build/utils/transmission-create"))
     args = parser.parse_args()
     args.evict_cache = args.evict_cache == "1"
-    if not 1 <= args.leechers <= MAX_LEECHERS:
-        parser.error(f"leechers must be between 1 and {MAX_LEECHERS}")
+    if not 1 <= args.leechers <= MAX_PEERS:
+        parser.error(f"leechers must be between 1 and {MAX_PEERS}")
+    if not 1 <= args.seeds <= MAX_PEERS:
+        parser.error(f"seeds must be between 1 and {MAX_PEERS}")
+    if args.seed_upload_mbit < 0 or (args.fast_seed_upload_mbit or 0) < 0:
+        parser.error("upload limits cannot be negative")
+    if args.direction == "download" and args.seed_client != "retransmission":
+        parser.error("the download direction measures our daemon; the baseline seed is for the upload direction")
+    if args.direction == "download" and args.evict_cache:
+        parser.error("evicting the cache is for the upload direction; a download starts with no payload")
     if args.size_mib <= 0 or args.timeout <= 0:
         parser.error("size and timeout must be positive")
     if args.piece_size_kib < 16 or args.piece_size_kib & (args.piece_size_kib - 1):

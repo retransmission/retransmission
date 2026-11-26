@@ -1,4 +1,5 @@
-# The swarm rig: libtorrent leechers against one seed. Start it with run-swarm.sh.
+# The swarm rig: libtorrent leechers against one seed, or our daemon
+# downloading from libtorrent seeds. Start it with run-swarm.sh.
 name: profiling-swarm
 
 # What every service shares.
@@ -14,7 +15,7 @@ services:
     image: profiling-benchmark
     pull_policy: never
     entrypoint: ["python3", "/src/tools/profiling/swarm_benchmark.py"]
-    # Room to stop the daemon and write the results after the leechers exit.
+    # Room to stop the daemon and write the results after the peers exit.
     stop_grace_period: 2m
     volumes:
       - &results ${SWARM_RESULTS:?Set SWARM_RESULTS to this run's results directory}:/results
@@ -24,6 +25,14 @@ services:
       - /results
       - --library
       - /library/${RUN_ID:?Set RUN_ID to this run's name}
+      - --direction
+      - "${DIRECTION:-upload}"
+      - --seeds
+      - "${SEEDS:-4}"
+      - --seed-upload-mbit
+      - "${SEED_UPLOAD_MBIT:-0}"
+      - --fast-seed-upload-mbit
+      - "${FAST_SEED_UPLOAD_MBIT:-none}"
       - --seed-client
       - "${SEED_CLIENT:-retransmission}"
       - --leechers
@@ -58,6 +67,7 @@ services:
     volumes:
       - *results
       - library:/library
+      - seed-payload:/seed-payload
     command: *benchmark-arguments
 
   leecher:
@@ -99,15 +109,49 @@ services:
       - --verify-mode
       - "${SEED_VERIFY_MODE:-fast}"
 
+  # The download direction's seeds, which connect to our daemon. run-swarm.sh
+  # scales both: fast-seed to one when FAST_SEED_UPLOAD_MBIT is set.
+  seed: &download-seed
+    <<: *swarm-service
+    image: profiling-swarm-peer
+    pull_policy: never
+    profiles: [download]
+    volumes:
+      - *results
+      - seed-payload:/payload:ro
+    entrypoint:
+      - python3
+      - /opt/swarm/peer.py
+      - --role
+      - seed
+      - --results
+      - /results
+      - --payload-dir
+      - /payload
+      - --connect
+      - --encryption
+      - "${PEER_ENCRYPTION:-preferred}"
+      - --verify-mode
+      - "${SEED_VERIFY_MODE:-fast}"
+    command: ["--upload-mbit", "${SEED_UPLOAD_MBIT:-0}"]
+
+  fast-seed:
+    <<: *download-seed
+    command: ["--upload-mbit", "${FAST_SEED_UPLOAD_MBIT:-0}"]
+
 networks:
   swarm:
     internal: true
 
 volumes:
   # The seed's copy of the payload, which the setup service generates for
-  # either seed. RAM-backed; compose.swarm.bind.yaml puts it on a disk.
-  library:
+  # either seed, or what our daemon downloads. RAM-backed;
+  # compose.swarm.bind.yaml puts it on a disk.
+  library: &tmpfs-volume
     driver_opts:
       type: tmpfs
       device: tmpfs
       o: "size=${LIBRARY_TMPFS_MIB:-1088}m,uid=${PROFILE_UID:-1000},gid=${PROFILE_GID:-1000},mode=0700"
+  # The download direction's payload, which the setup service generates and
+  # every seed reads.
+  seed-payload: *tmpfs-volume

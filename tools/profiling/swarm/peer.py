@@ -4,6 +4,7 @@ Usage
 -----
     python3 peer.py --role leech --results /results --download-dir /downloads
     python3 peer.py --role seed --results /results --payload-dir /library/payload
+    python3 peer.py --role seed --results /results --payload-dir /payload --connect --upload-mbit 100
     python3 peer.py --help
 
 Needs Python 3.11+ and libtorrent's Python bindings (Debian: python3-libtorrent).
@@ -19,10 +20,12 @@ waits for is written under a temporary name and renamed into place.
 - seed.json: the seed's address and port, written once the seed serves. Its
   `time` is the starting line, and `timeout_seconds` is how long each
   leecher has to download.
-- seeds/<name>.json: one seed's address and port, written once it serves.
-  From the starting line on it also holds the seed's upload and CPU totals
-  since then, rewritten every second; the last, with `final` true, comes
-  once the run is over.
+- downloader.json: the same for a run where the daemon under test downloads
+  from libtorrent seeds. Each seed connects to the address in it.
+- seeds/<name>.json: one seed's address, port and upload limit, written once
+  it serves. From the starting line on it also holds the seed's upload and
+  CPU totals since then, rewritten every second; the last, with `final`
+  true, comes once the run is over.
 - peers/<name>.json: one leecher's report, written when it has finished or
   has given up.
 - done: the run is over. Every peer exits.
@@ -31,7 +34,8 @@ The leech role adds the torrent once seed.json appears, connects to the seed,
 and keeps what it downloads. Once finished it pauses, so it serves no one.
 The seed role adds the torrent from the payload in --payload-dir, announces
 itself in seeds/ once it serves, and counts its totals from the starting
-line on.
+line on. With --connect it waits for downloader.json instead of seed.json,
+and connects to that address.
 
 Neither role finds peers by itself: no tracker, DHT, local service
 discovery, UPnP, NAT-PMP or uTP. PEX comes from one of libtorrent's default
@@ -86,6 +90,21 @@ def session_settings(listen, encryption):
 def new_session(listen, encryption):
     # No flags: without add_default_plugins there is no ut_pex.
     return lt.session(session_settings(listen, encryption), 0)
+
+
+def upload_limit(mbit):
+    """Megabits per second as libtorrent's bytes per second; 0 is no limit."""
+    return round(mbit * 1_000_000 / 8)
+
+
+def limit_upload(session, bytes_per_second):
+    session.apply_settings({"upload_rate_limit": bytes_per_second})
+    # libtorrent's default filter puts peers on private networks, such as
+    # the rig's, in a local peer class that the session's rate limit skips.
+    every_peer = lt.ip_filter()
+    every_peer.add_rule("0.0.0.0", "255.255.255.255", 1 << lt.session.global_peer_class_id)
+    every_peer.add_rule("::", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", 1 << lt.session.global_peer_class_id)
+    session.set_peer_class_filter(every_peer)
 
 
 def write_json(path, value):
@@ -263,6 +282,9 @@ def seed(args):
         if run_over(results):
             return
         time.sleep(POLL_SECONDS)
+    limit = upload_limit(args.upload_mbit)
+    if limit:
+        limit_upload(session, limit)
     params = lt.add_torrent_params()
     params.ti = lt.torrent_info(str(torrent))
     params.save_path = str(args.payload_dir)
@@ -270,7 +292,8 @@ def seed(args):
         # Each piece is checked against its hash the first time a peer asks for it.
         params.flags |= lt.torrent_flags.seed_mode
     handle = session.add_torrent(params)
-    serving = {"name": name, "address": args.address, "libtorrent": lt.__version__}
+    serving = {"name": name, "address": args.address, "libtorrent": lt.__version__,
+               "upload_limit_bytes_per_second": limit}
     # The orchestrator times this wait, and ends the run when it gives up.
     while not ((status := handle.status(0)).is_seeding and session.is_listening()):
         if run_over(results):
@@ -283,8 +306,11 @@ def seed(args):
     # The starting line waits for this, so a cache eviction can follow the check of every piece.
     write_json(report, {**serving, "error": None, "final": False})
     print(f"{name}: serving on {args.address}:{serving['port']}", flush=True)
-    if wait_for_json(results / "seed.json", results) is None:
+    start = wait_for_json(results / ("downloader.json" if args.connect else "seed.json"), results)
+    if start is None:
         return
+    if args.connect:
+        handle.connect_peer((start["address"], start["port"]))
     cpu_start = cpu_times()
     upload_start = handle.status(0).total_payload_upload
     started = time.monotonic()
@@ -328,11 +354,17 @@ def main():
     parser.add_argument("--verify-mode", choices=["fast", "full"], default="fast",
                         help="Seed: fast trusts the payload and checks each piece on first upload; "
                              "full checks every piece before serving")
+    parser.add_argument("--connect", action="store_true",
+                        help="Seed: connect to the downloader in downloader.json instead of waiting for leechers")
+    parser.add_argument("--upload-mbit", type=float, default=0,
+                        help="Seed: upload limit in megabits per second, protocol overhead included; 0 is none")
     args = parser.parse_args()
     if args.role == "leech" and args.download_dir is None:
         parser.error("the leech role needs --download-dir")
     if args.role == "seed" and args.payload_dir is None:
         parser.error("the seed role needs --payload-dir")
+    if args.upload_mbit < 0:
+        parser.error("the upload limit cannot be negative")
     args.address = args.address or socket.gethostbyname(socket.gethostname())
     signal.signal(signal.SIGTERM, lambda *_: stop_requested.set())
     signal.signal(signal.SIGINT, lambda *_: stop_requested.set())

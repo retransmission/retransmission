@@ -1,6 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+DIRECTION="${DIRECTION:-upload}"
+# Each direction refuses the other's settings rather than ignore them.
+case "$DIRECTION" in
+    upload) other_direction=(SEEDS SEED_UPLOAD_MBIT FAST_SEED_UPLOAD_MBIT) ;;
+    download) other_direction=(LEECHERS SEED_CLIENT EVICT_CACHE) ;;
+    *) echo 'Direction must be upload or download' >&2; exit 1 ;;
+esac
+for name in "${other_direction[@]}"; do
+    if [[ -v "$name" ]]; then
+        echo "$name does not apply to the $DIRECTION direction" >&2
+        exit 1
+    fi
+done
 BLOCK_PROFILING="${BLOCK_PROFILING:-ON}"
 DISK_IO_WORKERS="${DISK_IO_WORKERS:-2}"
 PEER_ENCRYPTION="${PEER_ENCRYPTION:-preferred}"
@@ -10,6 +23,7 @@ SEED_CLIENT="${SEED_CLIENT:-retransmission}"
 EVICT_CACHE="${EVICT_CACHE:-0}"
 SEED_VERIFY_MODE="${SEED_VERIFY_MODE:-fast}"
 SIZE_MIB="${SIZE_MIB:-1024}"
+SEEDS="${SEEDS:-4}"
 while (( $# )); do
     case "$1" in
         --block-profiling)
@@ -30,7 +44,9 @@ while (( $# )); do
             ;;
         --help|-h)
             echo "Usage: bash tools/profiling/run-swarm.sh [--block-profiling ON|OFF] [--disk-io-workers 0..64] [--encryption preferred|allowed|required] [--storage tmpfs|bind]"
-            echo "Also: LEECHERS=1..50 SEED_CLIENT=retransmission|libtorrent EVICT_CACHE=0|1 SIZE_MIB PIECE_SIZE_KIB SEED_VERIFY_MODE TIMEOUT BUILD_JOBS WORK_DIRECTORY"
+            echo "Also: DIRECTION=upload|download SIZE_MIB PIECE_SIZE_KIB SEED_VERIFY_MODE TIMEOUT BUILD_JOBS WORK_DIRECTORY"
+            echo "Upload: LEECHERS=1..50 SEED_CLIENT=retransmission|libtorrent EVICT_CACHE=0|1"
+            echo "Download: SEEDS=1..50 SEED_UPLOAD_MBIT FAST_SEED_UPLOAD_MBIT"
             exit 0
             ;;
         *)
@@ -56,6 +72,19 @@ if [[ ! "$LEECHERS" =~ ^([1-9]|[1-4][0-9]|50)$ ]]; then
     echo 'Leechers must be between 1 and 50' >&2
     exit 1
 fi
+if [[ ! "$SEEDS" =~ ^([1-9]|[1-4][0-9]|50)$ ]]; then
+    echo 'Seeds must be between 1 and 50' >&2
+    exit 1
+fi
+number='^([0-9]+|[0-9]*\.[0-9]+)$'
+if [[ -v SEED_UPLOAD_MBIT && ( ! "$SEED_UPLOAD_MBIT" =~ $number || "$SEED_UPLOAD_MBIT" =~ ^[0.]*$ ) ]]; then
+    echo 'The seed upload limit must be a positive number of Mbit/s' >&2
+    exit 1
+fi
+if [[ -v FAST_SEED_UPLOAD_MBIT && ! "$FAST_SEED_UPLOAD_MBIT" =~ $number ]]; then
+    echo 'The fast seed upload limit must be a number of Mbit/s, or 0 for none' >&2
+    exit 1
+fi
 case "$SEED_CLIENT" in
     retransmission|libtorrent) ;;
     *) echo 'Seed client must be retransmission or libtorrent' >&2; exit 1 ;;
@@ -76,7 +105,8 @@ if [[ "$EVICT_CACHE" == 1 && "$SEED_VERIFY_MODE" != full ]]; then
     echo 'Evicting the cache needs full verify mode; in fast mode the seed reads each piece back to check it just before serving it' >&2
     exit 1
 fi
-export BLOCK_PROFILING DISK_IO_WORKERS PEER_ENCRYPTION WORK_STORAGE LEECHERS SEED_CLIENT EVICT_CACHE SEED_VERIFY_MODE SIZE_MIB
+export DIRECTION BLOCK_PROFILING DISK_IO_WORKERS PEER_ENCRYPTION WORK_STORAGE LEECHERS SEED_CLIENT EVICT_CACHE \
+    SEED_VERIFY_MODE SIZE_MIB SEEDS
 
 cd "$(dirname "$0")/../.."
 swarm_args=(-f tools/profiling/compose.swarm.yaml)
@@ -99,7 +129,15 @@ esac
 if [[ "$SEED_CLIENT" == libtorrent ]]; then
     swarm_args+=(--profile baseline)
 fi
-echo "Swarm settings: SEED_CLIENT=$SEED_CLIENT LEECHERS=$LEECHERS BLOCK_PROFILING=$BLOCK_PROFILING DISK_IO_WORKERS=$DISK_IO_WORKERS PEER_ENCRYPTION=$PEER_ENCRYPTION WORK_STORAGE=$WORK_STORAGE EVICT_CACHE=$EVICT_CACHE SEED_VERIFY_MODE=$SEED_VERIFY_MODE"
+if [[ "$DIRECTION" == download ]]; then
+    fast_seeds=$(( ${FAST_SEED_UPLOAD_MBIT+1} + 0 ))
+    swarm_args+=(--profile download)
+    scale_args=(--scale leecher=0 --scale "seed=$((SEEDS - fast_seeds))" --scale "fast-seed=$fast_seeds")
+    echo "Swarm settings: DIRECTION=download SEEDS=$SEEDS SEED_UPLOAD_MBIT=${SEED_UPLOAD_MBIT:-none} FAST_SEED_UPLOAD_MBIT=${FAST_SEED_UPLOAD_MBIT:-none} BLOCK_PROFILING=$BLOCK_PROFILING DISK_IO_WORKERS=$DISK_IO_WORKERS PEER_ENCRYPTION=$PEER_ENCRYPTION WORK_STORAGE=$WORK_STORAGE SEED_VERIFY_MODE=$SEED_VERIFY_MODE"
+else
+    scale_args=(--scale "leecher=$LEECHERS")
+    echo "Swarm settings: SEED_CLIENT=$SEED_CLIENT LEECHERS=$LEECHERS BLOCK_PROFILING=$BLOCK_PROFILING DISK_IO_WORKERS=$DISK_IO_WORKERS PEER_ENCRYPTION=$PEER_ENCRYPTION WORK_STORAGE=$WORK_STORAGE EVICT_CACHE=$EVICT_CACHE SEED_VERIFY_MODE=$SEED_VERIFY_MODE"
+fi
 if git submodule status --recursive | grep '^-' > /dev/null; then
     echo 'Initialize dependencies first: git submodule update --init --recursive' >&2
     exit 1
@@ -107,6 +145,7 @@ fi
 docker info > /dev/null
 
 # A tmpfs for each copy of the payload, with room for the daemon's own files.
+# The seeds' copy, in the download direction, has the library's size.
 LIBRARY_TMPFS_MIB=$((SIZE_MIB + 64))
 DOWNLOAD_TMPFS_MIB=$((SIZE_MIB + 64))
 # Names this run's results and its directory in the library.
@@ -135,7 +174,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 # Any container's exit stops the rest, and the run's status is the benchmark service's.
 status=0
-docker compose "${swarm_args[@]}" up --scale "leecher=$LEECHERS" --exit-code-from benchmark || status=$?
+docker compose "${swarm_args[@]}" up "${scale_args[@]}" --exit-code-from benchmark || status=$?
 if (( status == 0 )); then
     echo "Swarm run complete: $SWARM_RESULTS"
 else
