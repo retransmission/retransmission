@@ -69,6 +69,10 @@ services:
       - "${READ_MIB_PER_SECOND:-0}"
       - --read-iops
       - "${READ_IOPS:-0}"
+      - --write-mib-per-second
+      - "${WRITE_MIB_PER_SECOND:-0}"
+      - --write-iops
+      - "${WRITE_IOPS:-0}"
       - --inline-reads
       - "${INLINE_READS:-on}"
       - --sync-on-close

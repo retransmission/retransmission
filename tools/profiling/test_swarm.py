@@ -276,6 +276,8 @@ class HelperTest(unittest.TestCase):
                                        (["--inline-reads", "off", "--direction", "download"], "upload direction"),
                                        (["--inline-reads", "off", "--seed-client", "libtorrent"], "upload direction"),
                                        (["--sync-on-close", "1"], "download direction"),
+                                       (["--direction", "download", "--io-device", "259:0", "--write-iops", "5"],
+                                        "need --sync-on-close 1"),
                                        (["--files", "0"], "between 1 and 10000"),
                                        (["--seed-upload-mbit", "-1"], "cannot be negative"),
                                        (["--direction", "download", "--seed-client", "libtorrent"], "upload direction"),
@@ -287,6 +289,8 @@ class HelperTest(unittest.TestCase):
                                         "need --evict-cache 1 to upload"),
                                        (["--direction", "download", "--io-device", "259:0", "--read-mib-per-second",
                                          "5", "--storage", "bind"], "need --memory-mib to download"),
+                                       (["--direction", "download", "--io-device", "259:0", "--write-iops", "5",
+                                         "--sync-on-close", "1", "--files", "32"], "need --files above 32"),
                                        (["--expect-block-profiling", "OFF"], "image profiling mode differs")):
                 with self.subTest(arguments=arguments):
                     result = subprocess.run([sys.executable, str(script), "--results", directory, *arguments],
@@ -524,7 +528,7 @@ class RunSwarmScriptTest(unittest.TestCase):
             "'EVICT_CACHE', 'SEED_VERIFY_MODE', 'WORK_STORAGE', 'SWARM_RESULTS', 'RUN_ID', 'LIBRARY_TMPFS_MIB', "
             "'DOWNLOAD_TMPFS_MIB', 'DIRECTION', 'SEEDS', 'SEED_UPLOAD_MBIT', 'FAST_SEED_UPLOAD_MBIT', 'FILES', "
             "'IO_DEVICE_NUMBER', 'DAEMON_MEMORY_MIB', 'DAEMON_CPUS', 'READ_MIB_PER_SECOND', 'READ_IOPS', "
-            "'INLINE_READS', 'SYNC_ON_CLOSE')\n"
+            "'INLINE_READS', 'SYNC_ON_CLOSE', 'WRITE_MIB_PER_SECOND', 'WRITE_IOPS')\n"
             "limits = [open(path).read() for path in sys.argv if path.endswith('compose.limits.yaml')]\n"
             "with open(os.environ['STUB_CALLS'], 'a') as log:\n"
             "    log.write(json.dumps({'command': sys.argv[1:], 'limits': limits,\n"
@@ -550,7 +554,8 @@ class RunSwarmScriptTest(unittest.TestCase):
         for key in ("BLOCK_PROFILING", "DISK_IO_WORKERS", "PEER_ENCRYPTION", "WORK_STORAGE", "LEECHERS",
                     "SEED_CLIENT", "EVICT_CACHE", "SEED_VERIFY_MODE", "SIZE_MIB", "DIRECTION", "SEEDS",
                     "SEED_UPLOAD_MBIT", "FAST_SEED_UPLOAD_MBIT", "FILES", "DAEMON_MEMORY_MIB", "DAEMON_CPUS",
-                    "READ_MIB_PER_SECOND", "READ_IOPS", "INLINE_READS", "SYNC_ON_CLOSE"):
+                    "READ_MIB_PER_SECOND", "READ_IOPS", "INLINE_READS", "SYNC_ON_CLOSE", "WRITE_MIB_PER_SECOND",
+                    "WRITE_IOPS"):
             self.env.pop(key, None)
 
     def run_script(self, *arguments, **env):
@@ -622,6 +627,21 @@ services:
           rate: 500
 """])
 
+    def test_write_caps_come_with_syncs_on_close(self):
+        result, calls = self.run_script("--storage", "bind", DIRECTION="download", SYNC_ON_CLOSE="1",
+                                        WRITE_MIB_PER_SECOND="20", WRITE_IOPS="300", FILES="33")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        up = calls[2]
+        self.assertEqual((up["WRITE_MIB_PER_SECOND"], up["WRITE_IOPS"]), ("20", "300"))
+        self.assertTrue(up["limits"][0].endswith("""    blkio_config:
+      device_write_bps:
+        - path: /dev/fake0
+          rate: 20971520
+      device_write_iops:
+        - path: /dev/fake0
+          rate: 300
+"""))
+
     def test_no_limits_no_override(self):
         result, calls = self.run_script("--storage", "bind")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -691,13 +711,20 @@ services:
                                          "needs EVICT_CACHE=1 to upload"),
                                         (["--storage", "bind"], {"DIRECTION": "download", "READ_IOPS": "100"},
                                          "needs DAEMON_MEMORY_MIB to download"),
+                                        (["--storage", "bind"], {"DIRECTION": "download", "SYNC_ON_CLOSE": "1",
+                                                                 "WRITE_IOPS": "100", "FILES": "32"},
+                                         "needs FILES above 32"),
                                         (["--storage", "bind"], {"READ_IOPS": "100", "STUB_NO_DEVICE": "1"},
                                          "on a block device"),
                                         ([], {"INLINE_READS": "maybe"}, "on or off"),
                                         ([], {"INLINE_READS": "off", "SEED_CLIENT": "libtorrent"}, "not to the baseline"),
                                         ([], {"DIRECTION": "download", "INLINE_READS": "off"}, "INLINE_READS does not"),
                                         ([], {"SYNC_ON_CLOSE": "1"}, "SYNC_ON_CLOSE does not apply to the upload"),
-                                        ([], {"DIRECTION": "download", "SYNC_ON_CLOSE": "2"}, "0 or 1")):
+                                        ([], {"DIRECTION": "download", "SYNC_ON_CLOSE": "2"}, "0 or 1"),
+                                        (["--storage", "bind"], {"DIRECTION": "download", "WRITE_MIB_PER_SECOND": "20"},
+                                         "needs SYNC_ON_CLOSE=1"),
+                                        ([], {"DIRECTION": "download", "SYNC_ON_CLOSE": "1", "WRITE_IOPS": "100",
+                                              "FILES": "33"}, "needs bind storage")):
             with self.subTest(arguments=arguments, env=env):
                 result, calls = self.run_script(*arguments, **env)
                 self.assertEqual(result.returncode, 1)

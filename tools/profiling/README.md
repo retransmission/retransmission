@@ -305,7 +305,8 @@ BLOCK_PROFILING=OFF DIRECTION=download SEEDS=8 SEED_UPLOAD_MBIT=40 bash tools/pr
 | `SYNC_ON_CLOSE` | | 0 | download: 1 makes the daemon `fdatasync()` each file it wrote before closing it |
 | `DAEMON_MEMORY_MIB` | | none | memory limit on the daemon's container, swap not allowed |
 | `DAEMON_CPUS` | | none | CPU limit on the daemon's container, in CPUs |
-| `READ_MIB_PER_SECOND`, `READ_IOPS` | | none | `bind` only: caps on the daemon container's reads from the disk behind `WORK_DIRECTORY` |
+| `READ_MIB_PER_SECOND`, `READ_IOPS` | | none | `bind` only, and `EVICT_CACHE=1` to upload or `DAEMON_MEMORY_MIB` to download: caps on the daemon container's reads from the disk behind `WORK_DIRECTORY` |
+| `WRITE_MIB_PER_SECOND`, `WRITE_IOPS` | | none | `bind`, `SYNC_ON_CLOSE=1` and `FILES` above 32 only: caps on the daemon container's writeback to that disk |
 
 Important: RAM use is about (`LEECHERS` + 1) x `SIZE_MIB`, because every
 leecher keeps what it downloads in RAM and so does a `tmpfs` library. With
@@ -327,11 +328,10 @@ before serving it, which puts the piece back in the cache.
 
 ### Limits on the daemon
 
-`DAEMON_MEMORY_MIB`, `DAEMON_CPUS`, `READ_MIB_PER_SECOND` and `READ_IOPS`
-are cgroup v2 limits on the `benchmark` container, which run-swarm.sh
-writes to `compose.limits.yaml` in the results. The read caps act on the
-whole disk behind `WORK_DIRECTORY`, because the kernel refuses them on a
-partition.
+`DAEMON_MEMORY_MIB`, `DAEMON_CPUS` and the read and write caps are cgroup
+v2 limits on the `benchmark` container, which run-swarm.sh writes to
+`compose.limits.yaml` in the results. The IO caps act on the whole disk
+behind `WORK_DIRECTORY`, because the kernel refuses them on a partition.
 
 - What they limit: the daemon, and the orchestrator that shares its
   container. `orchestrator` in `metrics.json` has the orchestrator's CPU
@@ -359,16 +359,29 @@ partition.
   file read with `dd` took 9.9 s at a 20 MiB/s cap and 0.05 s without; at
   200 IOPS, 16 KiB reads moved 25 MiB/s, one 128 KiB readahead per
   operation.
+- Important: the write caps throttle writeback, not the writes that fill
+  the page cache, so they cannot make the disk look slow to the daemon's
+  buffered writes. On this rig's host, `dd` wrote 200 MiB in 0.03 s under
+  a 20 MiB/s cap and `sync` then took 10 s. Under a 1 GiB memory limit,
+  600 MiB stayed dirty after the write returned: the kernel did not hold
+  the writer back. A write larger than the memory limit got the container
+  OOM-killed rather than slowed (600 MiB under 256 MiB; 1 GiB under
+  512 MiB). Only `fdatasync()` waits for writeback, so the write caps need
+  `SYNC_ON_CLOSE=1`; the daemon's memory while it downloads faster than
+  its disk writes cannot be measured with them.
 - A memory limit counts the page cache the daemon fills. With `bind`
   storage, `EVICT_CACHE=1` and a payload larger than the limit, the payload
   stays mostly out of the cache for the whole run.
-- Important: the read caps throttle only reads that miss the page cache.
-  Uploading, the setup leaves the payload in the cache, so they need
-  `EVICT_CACHE=1`. Downloading, the daemon reads back only what it just
-  wrote, so they need `DAEMON_MEMORY_MIB` to push that out of the cache.
+- Important: a read that the page cache answers never reaches the disk,
+  so the read caps need the payload out of the cache. Uploading, the setup
+  leaves it there: they need `EVICT_CACHE=1`. Downloading, the daemon reads
+  back only what it just wrote: they need a `DAEMON_MEMORY_MIB` small
+  enough to push that out; `container.io` shows how much reached the disk.
+- The write caps also need `FILES` above 32, so that the daemon closes,
+  and syncs, files throughout the download: see `SYNC_ON_CLOSE` below.
 
-One small run per limit showed each binding; 2 or 4 leechers, the rest
-default, `BLOCK_PROFILING=OFF`:
+One small run per limit showed each binding, the rest default,
+`BLOCK_PROFILING=OFF`:
 
 | Limit | Run | Evidence in `metrics.json` |
 | :-- | :-- | :-- |
@@ -376,6 +389,8 @@ default, `BLOCK_PROFILING=OFF`:
 | `DAEMON_CPUS=0.5` | 1 GiB, `tmpfs` | CPU throttled in 55% of periods; aggregate 187 MiB/s against 289 without the limit |
 | `READ_MIB_PER_SECOND=40` | 512 MiB, `bind`, `EVICT_CACHE=1` | 40.0 MiB/s after the leecher's first byte |
 | `READ_IOPS=100` | 256 MiB, `bind`, `EVICT_CACHE=1` | 12.2 MiB/s after the first byte: 100 readaheads of 128 KiB a second |
+| `WRITE_MIB_PER_SECOND=20` | download 256 MiB from 2 seeds, `bind`, `FILES=100`, `SYNC_ON_CLOSE=1` | 20.4 MiB/s after the first piece; 423 `fdatasync()` calls taking 23.5 s between the threads that closed files |
+| `WRITE_IOPS=50` | download 128 MiB, the same | 4.1 MiB/s after the first piece; 50 write IOPS over those 30 s |
 
 The disk rates in `container.io` average over the whole transfer,
 including the wait for the first byte.

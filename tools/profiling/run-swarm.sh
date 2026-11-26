@@ -50,7 +50,7 @@ while (( $# )); do
             echo "Also: DIRECTION=upload|download SIZE_MIB FILES=1..10000 PIECE_SIZE_KIB SEED_VERIFY_MODE TIMEOUT BUILD_JOBS WORK_DIRECTORY"
             echo "Upload: LEECHERS=1..50 SEED_CLIENT=retransmission|libtorrent EVICT_CACHE=0|1 INLINE_READS=on|off"
             echo "Download: SEEDS=1..50 SEED_UPLOAD_MBIT FAST_SEED_UPLOAD_MBIT SYNC_ON_CLOSE=0|1"
-            echo "Daemon limits: DAEMON_MEMORY_MIB DAEMON_CPUS; with bind storage READ_MIB_PER_SECOND READ_IOPS"
+            echo "Daemon limits: DAEMON_MEMORY_MIB DAEMON_CPUS; with bind storage READ_MIB_PER_SECOND READ_IOPS, and with SYNC_ON_CLOSE=1 WRITE_MIB_PER_SECOND WRITE_IOPS"
             exit 0
             ;;
         *)
@@ -160,7 +160,7 @@ else
 fi
 
 # Limits on the daemon's container. Each is unset by default.
-io_caps=(READ_MIB_PER_SECOND READ_IOPS)
+io_caps=(READ_MIB_PER_SECOND READ_IOPS WRITE_MIB_PER_SECOND WRITE_IOPS)
 limited=0
 for name in DAEMON_MEMORY_MIB "${io_caps[@]}"; do
     if [[ -v "$name" ]]; then
@@ -178,6 +178,18 @@ if [[ -v DAEMON_CPUS ]]; then
         exit 1
     fi
 fi
+# The kernel caps writeback, not the writes that fill the page cache, so a
+# write cap holds back only what waits for writeback: fdatasync().
+for name in WRITE_MIB_PER_SECOND WRITE_IOPS; do
+    if [[ -v "$name" && "$SYNC_ON_CLOSE" != 1 ]]; then
+        echo "$name needs SYNC_ON_CLOSE=1: it caps writeback, which only fdatasync() waits for" >&2
+        exit 1
+    fi
+    if [[ -v "$name" && "$FILES" -le 32 ]]; then
+        echo "$name needs FILES above 32: with fewer, the daemon closes, and so syncs, a file only once it completes, mostly at the end" >&2
+        exit 1
+    fi
+done
 if (( limited )) && [[ "$DIRECTION" == upload && "$SEED_CLIENT" == libtorrent ]]; then
     echo 'Daemon limits apply to our daemon, not to the baseline seed' >&2
     exit 1
@@ -225,7 +237,7 @@ for name in READ_MIB_PER_SECOND READ_IOPS; do
     fi
 done
 if (( limited )); then
-    echo "Daemon limits: DAEMON_MEMORY_MIB=${DAEMON_MEMORY_MIB:-none} DAEMON_CPUS=${DAEMON_CPUS:-none} READ_MIB_PER_SECOND=${READ_MIB_PER_SECOND:-none} READ_IOPS=${READ_IOPS:-none} on ${IO_DEVICE:-no device}"
+    echo "Daemon limits: DAEMON_MEMORY_MIB=${DAEMON_MEMORY_MIB:-none} DAEMON_CPUS=${DAEMON_CPUS:-none} READ_MIB_PER_SECOND=${READ_MIB_PER_SECOND:-none} READ_IOPS=${READ_IOPS:-none} WRITE_MIB_PER_SECOND=${WRITE_MIB_PER_SECOND:-none} WRITE_IOPS=${WRITE_IOPS:-none} on ${IO_DEVICE:-no device}"
 fi
 export IO_DEVICE_NUMBER DAEMON_MEMORY_MIB DAEMON_CPUS "${io_caps[@]}"
 
@@ -267,10 +279,11 @@ if (( limited )); then
         if [[ -v DAEMON_CPUS ]]; then
             echo "    cpus: $DAEMON_CPUS"
         fi
-        if [[ -v READ_MIB_PER_SECOND || -v READ_IOPS ]]; then
+        if [[ -v READ_MIB_PER_SECOND || -v READ_IOPS || -v WRITE_MIB_PER_SECOND || -v WRITE_IOPS ]]; then
             echo '    blkio_config:'
         fi
-        for cap in device_read_bps:READ_MIB_PER_SECOND:1048576 device_read_iops:READ_IOPS:1; do
+        for cap in device_read_bps:READ_MIB_PER_SECOND:1048576 device_read_iops:READ_IOPS:1 \
+                   device_write_bps:WRITE_MIB_PER_SECOND:1048576 device_write_iops:WRITE_IOPS:1; do
             IFS=: read -r key name unit <<< "$cap"
             if [[ -v "$name" ]]; then
                 echo "      $key:"

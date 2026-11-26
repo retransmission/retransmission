@@ -86,6 +86,9 @@ POLL_SECONDS = 0.1
 # The daemon's default per-torrent peer limit.
 MAX_PEERS = 50
 MAX_FILES = 10000
+# The daemon's open-file limit, tr_open_files::MaxOpenFiles: it closes a file once more than this many are open,
+# or once the file completes.
+DAEMON_OPEN_FILES = 32
 # libtorrent's own upload counter can fall a little short of what the
 # leechers received: it has missed up to 61 blocks in 16 GiB. Our seed's
 # counter gets no margin. A leecher with a peer other than the seed fails the
@@ -670,7 +673,9 @@ def run(args, results):
                             "limits": {"memory_mib": args.memory_mib or None, "cpus": args.cpus or None,
                                        "io_device": args.io_device,
                                        "read_mib_per_second": args.read_mib_per_second or None,
-                                       "read_iops": args.read_iops or None}},
+                                       "read_iops": args.read_iops or None,
+                                       "write_mib_per_second": args.write_mib_per_second or None,
+                                       "write_iops": args.write_iops or None}},
                "platform": platform.platform(), "started_utc": datetime.now(timezone.utc).isoformat()}
     print("Swarm settings: " + " ".join(f"{key}={value}" for key, value in metrics["settings"].items()), flush=True)
     metrics["daemon_version"] = subprocess.check_output([str(args.daemon), "--version"], stderr=subprocess.STDOUT,
@@ -678,7 +683,8 @@ def run(args, results):
     prepared = wait_for_setup(results, args.timeout)
     metrics["setup"] = {key: prepared[key] for key in ("generate_seconds", "torrent_seconds")}
     metrics["limits"] = cgroup_v2.limits()
-    io = {"rbps": args.read_mib_per_second * MIB, "riops": args.read_iops}
+    io = {"rbps": args.read_mib_per_second * MIB, "riops": args.read_iops,
+          "wbps": args.write_mib_per_second * MIB, "wiops": args.write_iops}
     if problems := cgroup_v2.limit_problems(metrics["limits"], args.memory_mib * MIB, args.cpus, args.io_device, io):
         raise RuntimeError("The daemon's container does not have the limits asked for: " + "; ".join(problems))
     with ExitStack() as stack:
@@ -991,6 +997,10 @@ def main():
                         help="MAJ:MIN of the disk behind the library, whose IO the metrics count")
     parser.add_argument("--read-mib-per-second", type=int, default=0, help="The container's read cap; 0 is none")
     parser.add_argument("--read-iops", type=int, default=0, help="The container's read IOPS cap; 0 is none")
+    parser.add_argument("--write-mib-per-second", type=int, default=0,
+                        help="The container's writeback cap, with --sync-on-close 1; 0 is none")
+    parser.add_argument("--write-iops", type=int, default=0,
+                        help="The container's writeback IOPS cap, with --sync-on-close 1; 0 is none")
     parser.add_argument("--inline-reads", choices=["on", "off"], default="on",
                         help="Upload: off makes cachestat(2) fail in the daemon, so every block read goes to a "
                              "disk worker")
@@ -1011,12 +1021,15 @@ def main():
         parser.error("upload limits cannot be negative")
     if args.direction == "download" and args.seed_client != "retransmission":
         parser.error("the download direction measures our daemon; the baseline seed is for the upload direction")
-    if min(args.memory_mib, args.cpus, args.read_mib_per_second, args.read_iops) < 0:
+    io_caps = (args.read_mib_per_second, args.read_iops, args.write_mib_per_second, args.write_iops)
+    if min(args.memory_mib, args.cpus, *io_caps) < 0:
         parser.error("limits cannot be negative")
-    if (args.read_mib_per_second or args.read_iops) and args.io_device == "none":
+    if any(io_caps) and args.io_device == "none":
         parser.error("IO caps need --io-device")
     if args.inline_reads == "off" and (args.direction == "download" or args.seed_client != "retransmission"):
         parser.error("inline reads are our seed's: --inline-reads off is for the upload direction and our daemon")
+    if (args.write_mib_per_second or args.write_iops) and not args.sync_on_close:
+        parser.error("write caps need --sync-on-close 1: they cap writeback, which only fdatasync() waits for")
     if args.sync_on_close and args.direction != "download":
         parser.error("--sync-on-close is for the download direction, where the daemon writes")
     if args.direction == "download" and args.evict_cache:
@@ -1026,6 +1039,9 @@ def main():
         parser.error("read caps need --evict-cache 1 to upload: the page cache holds the payload otherwise")
     if (args.read_mib_per_second or args.read_iops) and args.direction == "download" and not args.memory_mib:
         parser.error("read caps need --memory-mib to download: the page cache holds what the daemon wrote otherwise")
+    if (args.write_mib_per_second or args.write_iops) and args.files <= DAEMON_OPEN_FILES:
+        parser.error(f"write caps need --files above {DAEMON_OPEN_FILES}: with fewer, the daemon closes, and so "
+                     "syncs, a file only once it completes, mostly at the end")
     if args.size_mib <= 0 or args.timeout <= 0:
         parser.error("size and timeout must be positive")
     if not 1 <= args.files <= min(MAX_FILES, args.size_mib * MIB):
