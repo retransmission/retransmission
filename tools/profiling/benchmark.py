@@ -140,7 +140,8 @@ def stop(process):
 
 
 def start_daemon(stack, binary, root, output, name, rpc_port, peer_port, disk_io_workers=2,
-                 encryption="preferred", verify_mode="fast", disk_write_budget_mib=None, peer_limit=None, cpus=None):
+                 encryption="preferred", verify_mode="fast", disk_write_budget_mib=None, peer_limit=None, cpus=None,
+                 extra_env=None):
     # Fail before launching or sending RPC to an unrelated running daemon.
     with ExitStack() as ports:
         for port in (rpc_port, peer_port):
@@ -177,7 +178,7 @@ def start_daemon(stack, binary, root, output, name, rpc_port, peer_port, disk_io
         settings["peer_limit_per_torrent"] = peer_limit
     (config / "settings.json").write_text(json.dumps(settings))
     log = stack.enter_context((output / f"{name}.log").open("w"))
-    env = dict(os.environ, TR_PROFILE_OUTPUT=str(output / f"{name}.csv"))
+    env = dict(os.environ, TR_PROFILE_OUTPUT=str(output / f"{name}.csv"), **(extra_env or {}))
     command = [str(binary), "--foreground", "--config-dir", str(config)]
     if cpus:
         command = ["taskset", "--cpu-list", cpus, *command]

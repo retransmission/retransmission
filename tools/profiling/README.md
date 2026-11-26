@@ -301,6 +301,8 @@ BLOCK_PROFILING=OFF DIRECTION=download SEEDS=8 SEED_UPLOAD_MBIT=40 bash tools/pr
 | `TIMEOUT` | | 180 | seconds for seed preparation, and again for each download and for the forced verify |
 | `BUILD_JOBS` | | 2 | as for `run.sh` |
 | `WORK_DIRECTORY` | | `tools/profiling/work` | the `bind` library; a temporary subdirectory is used and removed |
+| `INLINE_READS` | | `on` | upload: `off` makes every block read go to a disk worker, as without `cachestat(2)` |
+| `SYNC_ON_CLOSE` | | 0 | download: 1 makes the daemon `fdatasync()` each file it wrote before closing it |
 | `DAEMON_MEMORY_MIB` | | none | memory limit on the daemon's container, swap not allowed |
 | `DAEMON_CPUS` | | none | CPU limit on the daemon's container, in CPUs |
 | `READ_MIB_PER_SECOND`, `READ_IOPS` | | none | `bind` only: caps on the daemon container's reads from the disk behind `WORK_DIRECTORY` |
@@ -379,6 +381,35 @@ The disk rates in `container.io` average over the whole transfer,
 including the wait for the first byte.
 - Downloading into a `tmpfs` library with a memory limit is refused: tmpfs
   pages the daemon writes count against the limit.
+
+### Syscall shim
+
+`INLINE_READS=off` and `SYNC_ON_CLOSE=1` preload `swarm_shim.c`, which the
+daemon image builds as `/build/swarm-shim.so`, into the daemon alone. With
+neither set the daemon runs without it. The orchestrator fails the run
+unless the daemon's `/proc/<pid>/maps` has the shim exactly when a setting
+asks for it.
+
+- `INLINE_READS=off`: `syscall(__NR_cachestat, ...)` fails with `ENOSYS`,
+  which is what the daemon sees on Linux before 6.5.
+  `tr_sys_file_read_cached_at()` then returns false, so the session thread
+  answers no block read from the page cache and every read goes to a disk
+  worker. With 0 workers the daemon never asks, so compare with 0 workers to
+  see what platforms without `cachestat()` pay.
+- `SYNC_ON_CLOSE=1`: `close()` of a regular file open for writing calls
+  `fdatasync()` first, which the daemon does not do. It counts every such
+  close, the daemon's own state files too. The daemon keeps 32 files open,
+  so `FILES` above that makes closes frequent.
+- `shim` in `metrics.json`: whether it was loaded, and over the transfer the
+  `cachestat` calls it refused, the `fdatasync()` calls and their seconds.
+  Downloading, `shim.through_verify` also counts the closes when the forced
+  verify stops the torrent.
+
+| Run, 256 MiB, `bind` | Evidence in `metrics.json` |
+| :-- | :-- |
+| 2 leechers | `cached_reads` 32768, `blocks_read` 0; shim not loaded |
+| 2 leechers, `INLINE_READS=off` | `cached_reads` 0, `blocks_read` 32768; 32760 `cachestat` calls refused |
+| download from 2 seeds, `FILES=100`, `SYNC_ON_CLOSE=1` | 795 `fdatasync()` calls on close over the transfer, 0.35 s in all |
 
 ### Results
 

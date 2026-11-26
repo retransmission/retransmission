@@ -69,6 +69,10 @@ services:
       - "${READ_MIB_PER_SECOND:-0}"
       - --read-iops
       - "${READ_IOPS:-0}"
+      - --inline-reads
+      - "${INLINE_READS:-on}"
+      - --sync-on-close
+      - "${SYNC_ON_CLOSE:-0}"
 
   # Generates the payload and the torrent before the daemon starts, so that
   # nothing the run measures pays for them. It stays up until the run ends,

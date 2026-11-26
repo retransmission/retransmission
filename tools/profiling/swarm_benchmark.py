@@ -64,7 +64,9 @@ import signal
 import shutil
 import socket
 import statistics
+import struct
 import subprocess
+import tempfile
 import time
 
 import cgroup_v2
@@ -94,6 +96,8 @@ LIBTORRENT_UPLOAD_TOLERANCE = 0.001
 REPORT_GRACE_SECONDS = 15
 DISK_COUNTERS = ("blocks_read", "blocks_written", "cached_reads", "hashes_from_buffers", "hashes_from_disk",
                  "read_runs", "write_runs")
+# swarm_shim.c's counters file: refused cachestat calls, fdatasync calls, their nanoseconds.
+SHIM_COUNTERS = struct.Struct("=3Q")
 # /proc/<pid>/status lines, which give kB, and their names in the metrics.
 MEMORY_FIELDS = {"VmHWM": "vm_hwm_bytes", "VmRSS": "rss_bytes", "RssAnon": "rss_anon_bytes",
                  "RssFile": "rss_file_bytes", "RssShmem": "rss_shmem_bytes"}
@@ -101,6 +105,39 @@ MEMORY_FIELDS = {"VmHWM": "vm_hwm_bytes", "VmRSS": "rss_bytes", "RssAnon": "rss_
 
 class RunFailed(Exception):
     pass
+
+
+class Shim:
+    """swarm_shim.c in the daemon: loaded only when a setting asks for it."""
+
+    def __init__(self, library, inline_reads, sync_on_close, directory):
+        self.library = library
+        self.wanted = inline_reads == "off" or sync_on_close
+        self.counters = directory / "shim.counters" if self.wanted else None
+        self.env = {}
+        if self.wanted:
+            self.env = {"LD_PRELOAD": str(library), "SWARM_SHIM_COUNTERS": str(self.counters)}
+            if inline_reads == "off":
+                self.env["SWARM_SHIM_INLINE_READS"] = "off"
+            if sync_on_close:
+                self.env["SWARM_SHIM_SYNC_ON_CLOSE"] = "1"
+
+    def check(self, pid, maps=None):
+        """Fail unless the daemon has the shim mapped exactly when a setting asks for it."""
+        loaded = str(self.library) in Path(maps or f"/proc/{pid}/maps").read_text()
+        if loaded != self.wanted:
+            raise RuntimeError(f"The daemon {'lacks' if self.wanted else 'has'} {self.library}")
+        return loaded
+
+    def read(self):
+        if self.counters is None:
+            return None
+        refused, syncs, nanoseconds = SHIM_COUNTERS.unpack(self.counters.read_bytes())
+        return {"cachestat_refused": refused, "syncs": syncs, "sync_seconds": nanoseconds / 1e9}
+
+
+def shim_delta(before, after):
+    return None if before is None else {key: after[key] - before[key] for key in before}
 
 
 class Interrupted(Exception):
@@ -534,6 +571,15 @@ def container_report(metrics):
     return "\n".join(lines)
 
 
+def shim_report(shim):
+    lines = []
+    for window, label in (("transfer", "over the transfer"), ("through_verify", "through the forced verify")):
+        if counts := shim.get(window):
+            lines.append(f"Shim {label}: {counts['cachestat_refused']} cachestat calls refused, "
+                         f"{counts['syncs']} fdatasync calls on close taking {counts['sync_seconds']:.2f} s")
+    return "\n".join(lines)
+
+
 def download_report(metrics):
     download, downloader = metrics["download"], metrics["downloader"]
     after = download["after_first_piece"]
@@ -620,6 +666,7 @@ def run(args, results):
                             "storage": args.storage, "evict_cache": args.evict_cache,
                             "block_profiling": os.environ.get("TR_PROFILE_BUILD_ENABLED", "unknown"),
                             "poll_interval_seconds": POLL_SECONDS,
+                            "inline_reads": args.inline_reads, "sync_on_close": args.sync_on_close,
                             "limits": {"memory_mib": args.memory_mib or None, "cpus": args.cpus or None,
                                        "io_device": args.io_device,
                                        "read_mib_per_second": args.read_mib_per_second or None,
@@ -637,13 +684,17 @@ def run(args, results):
     with ExitStack() as stack:
         stack.callback(shutil.rmtree, args.library, ignore_errors=True)
         metrics["library_filesystem"] = filesystem_info(args.library)
+        shim = Shim(args.shim, args.inline_reads, args.sync_on_close,
+                    Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="swarm-shim-"))))
         if downloading:
-            name, section = "leech", download(args, results, metrics, prepared, stack)
+            name, section = "leech", download(args, results, metrics, prepared, stack, shim)
         else:
-            name, section = "seed", upload(args, results, metrics, prepared, stack)
+            name, section = "seed", upload(args, results, metrics, prepared, stack, shim)
     # The daemon writes its block profile when it stops.
     profiles = sorted(results.glob("*.csv"))
     sections = [download_report(metrics) if downloading else swarm_report(metrics), container_report(metrics)]
+    if metrics.get("shim", {}).get("loaded"):
+        sections.append(shim_report(metrics["shim"]))
     if ours:
         check_profile(metrics["settings"]["block_profiling"], name, profiles)
         roles = thread_roles(results / f"{name}.csv")
@@ -658,7 +709,7 @@ def run(args, results):
     print(report, flush=True)
 
 
-def upload(args, results, metrics, prepared, stack):
+def upload(args, results, metrics, prepared, stack, shim):
     """Leechers download from one seed: our daemon or the baseline. Returns our daemon's section of the metrics."""
     size_bytes = args.size_mib * MIB
     ours = args.seed_client == "retransmission"
@@ -669,7 +720,9 @@ def upload(args, results, metrics, prepared, stack):
     seed_started = time.monotonic()
     if ours:
         process, rpc, _ = start_daemon(stack, args.daemon, args.library, results, "seed", RPC_PORT, PEER_PORT,
-                                       args.disk_io_workers, args.encryption, args.seed_verify_mode)
+                                       args.disk_io_workers, args.encryption, args.seed_verify_mode,
+                                       extra_env=shim.env)
+        metrics["shim"] = {"loaded": shim.check(process.pid)}
         torrent_id = add_torrent(rpc, results / "payload.torrent", content_root)
         wait_for(lambda: complete(rpc, torrent_id), args.timeout, "seed verification", process)
         seed = {"address": socket.gethostbyname(socket.gethostname()), "port": PEER_PORT}
@@ -682,6 +735,7 @@ def upload(args, results, metrics, prepared, stack):
     if ours:
         disk_before = rpc.call("session_stats")["disk_stats"]
         cpu_before, threads_before = process_cpu(process.pid), thread_cpu(process.pid)
+        shim_before = shim.read()
     address = seed["address"]
     page_cache_before = sum(resident_bytes(path) for path in payload)
     window = snapshot()
@@ -726,6 +780,7 @@ def upload(args, results, metrics, prepared, stack):
     if ours:
         cpu_after, threads_after = process_cpu(process.pid), thread_cpu(process.pid)
         peak = process_memory(process.pid)
+        metrics["shim"]["transfer"] = shim_delta(shim_before, shim.read())
     metrics.update(transfer_window(window, transfer_seconds, device(args)))
     metrics["payload_page_cache"] = {"before_bytes": page_cache_before,
                                      "end_bytes": sum(resident_bytes(path) for path in payload)}
@@ -761,12 +816,13 @@ def upload(args, results, metrics, prepared, stack):
     return metrics["seed"]
 
 
-def download(args, results, metrics, prepared, stack):
+def download(args, results, metrics, prepared, stack, shim):
     """Our daemon downloads from libtorrent seeds. Returns its section of the metrics."""
     size_bytes = args.size_mib * MIB
     seeds_directory = results / "seeds"
     process, rpc, download_dir = start_daemon(stack, args.daemon, args.library, results, "leech", RPC_PORT, PEER_PORT,
-                                              args.disk_io_workers, args.encryption)
+                                              args.disk_io_workers, args.encryption, extra_env=shim.env)
+    metrics["shim"] = {"loaded": shim.check(process.pid)}
     downloader = {"client": "retransmission",
                   "disk_write_budget_mib": rpc.call("session_get", fields=["disk_write_budget_mib"]).get(
                       "disk_write_budget_mib")}
@@ -784,6 +840,7 @@ def download(args, results, metrics, prepared, stack):
     payload = [download_dir / name for name in prepared["files"]]
     page_cache_before = sum(resident_bytes(path) for path in payload)
     window = snapshot()
+    shim_before = shim.read()
     starting_line, started = time.time(), time.monotonic()
     write_json(results / "downloader.json", {"address": address, "port": PEER_PORT, "time": starting_line,
                                              "timeout_seconds": args.timeout})
@@ -825,6 +882,7 @@ def download(args, results, metrics, prepared, stack):
     seconds = time.monotonic() - started
     cpu_after, threads_after = process_cpu(process.pid), thread_cpu(process.pid)
     peak = process_memory(process.pid)
+    metrics["shim"]["transfer"] = shim_delta(shim_before, shim.read())
     metrics.update(transfer_window(window, seconds, device(args)))
     metrics["payload_page_cache"] = {"before_bytes": page_cache_before,
                                      "end_bytes": sum(resident_bytes(path) for path in payload)}
@@ -838,6 +896,8 @@ def download(args, results, metrics, prepared, stack):
                            "after_first_piece": first_piece,
                            "downloaded_bytes": totals["downloaded_ever"], "corrupt_bytes": totals["corrupt_ever"],
                            "verify_seconds": verify(rpc, torrent_id, process, args.timeout)}
+    # Stopping the torrent closes its files, which syncs them with SYNC_ON_CLOSE=1.
+    metrics["shim"]["through_verify"] = shim_delta(shim_before, shim.read())
     gib = size_bytes / GIB
     cpu = cpu_percent({key: cpu_after[key] - cpu_before[key] for key in cpu_before}, seconds)
     cpu["seconds_per_gib"] = (cpu["user_seconds"] + cpu["system_seconds"]) / gib
@@ -931,10 +991,18 @@ def main():
                         help="MAJ:MIN of the disk behind the library, whose IO the metrics count")
     parser.add_argument("--read-mib-per-second", type=int, default=0, help="The container's read cap; 0 is none")
     parser.add_argument("--read-iops", type=int, default=0, help="The container's read IOPS cap; 0 is none")
+    parser.add_argument("--inline-reads", choices=["on", "off"], default="on",
+                        help="Upload: off makes cachestat(2) fail in the daemon, so every block read goes to a "
+                             "disk worker")
+    parser.add_argument("--sync-on-close", choices=["0", "1"], default="0",
+                        help="Download: 1 makes the daemon fdatasync() each file it wrote before closing it")
+    parser.add_argument("--shim", type=Path, default=Path("/build/swarm-shim.so"),
+                        help="swarm_shim.c, preloaded into the daemon when --inline-reads or --sync-on-close asks")
     parser.add_argument("--daemon", type=Path, default=Path("/build/daemon/transmission-daemon"))
     parser.add_argument("--create", type=Path, default=Path("/build/utils/transmission-create"))
     args = parser.parse_args()
     args.evict_cache = args.evict_cache == "1"
+    args.sync_on_close = args.sync_on_close == "1"
     if not 1 <= args.leechers <= MAX_PEERS:
         parser.error(f"leechers must be between 1 and {MAX_PEERS}")
     if not 1 <= args.seeds <= MAX_PEERS:
@@ -947,6 +1015,10 @@ def main():
         parser.error("limits cannot be negative")
     if (args.read_mib_per_second or args.read_iops) and args.io_device == "none":
         parser.error("IO caps need --io-device")
+    if args.inline_reads == "off" and (args.direction == "download" or args.seed_client != "retransmission"):
+        parser.error("inline reads are our seed's: --inline-reads off is for the upload direction and our daemon")
+    if args.sync_on_close and args.direction != "download":
+        parser.error("--sync-on-close is for the download direction, where the daemon writes")
     if args.direction == "download" and args.evict_cache:
         parser.error("evicting the cache is for the upload direction; a download starts with no payload")
     # A read cap holds back only reads that miss the page cache.
