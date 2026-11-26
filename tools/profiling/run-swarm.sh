@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+BLOCK_PROFILING="${BLOCK_PROFILING:-ON}"
+DISK_IO_WORKERS="${DISK_IO_WORKERS:-2}"
+PEER_ENCRYPTION="${PEER_ENCRYPTION:-preferred}"
+WORK_STORAGE="${WORK_STORAGE:-tmpfs}"
+LEECHERS="${LEECHERS:-4}"
+SEED_CLIENT="${SEED_CLIENT:-retransmission}"
+EVICT_CACHE="${EVICT_CACHE:-0}"
+SEED_VERIFY_MODE="${SEED_VERIFY_MODE:-fast}"
+SIZE_MIB="${SIZE_MIB:-1024}"
+while (( $# )); do
+    case "$1" in
+        --block-profiling)
+            BLOCK_PROFILING="${2:?--block-profiling requires ON or OFF}"
+            shift 2
+            ;;
+        --disk-io-workers)
+            DISK_IO_WORKERS="${2:?--disk-io-workers requires a count}"
+            shift 2
+            ;;
+        --encryption)
+            PEER_ENCRYPTION="${2:?--encryption requires preferred, allowed, or required}"
+            shift 2
+            ;;
+        --storage)
+            WORK_STORAGE="${2:?--storage requires tmpfs or bind}"
+            shift 2
+            ;;
+        --help|-h)
+            echo "Usage: bash tools/profiling/run-swarm.sh [--block-profiling ON|OFF] [--disk-io-workers 0..64] [--encryption preferred|allowed|required] [--storage tmpfs|bind]"
+            echo "Also: LEECHERS=1..50 SEED_CLIENT=retransmission|libtorrent EVICT_CACHE=0|1 SIZE_MIB PIECE_SIZE_KIB SEED_VERIFY_MODE TIMEOUT BUILD_JOBS WORK_DIRECTORY"
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            exit 1
+            ;;
+    esac
+done
+if [[ "$BLOCK_PROFILING" != ON && "$BLOCK_PROFILING" != OFF ]]; then
+    echo 'Block profiling must be ON or OFF' >&2
+    exit 1
+fi
+if [[ ! "$DISK_IO_WORKERS" =~ ^([0-9]|[1-5][0-9]|6[0-4])$ ]]; then
+    echo 'Disk IO workers must be between 0 and 64' >&2
+    exit 1
+fi
+case "$PEER_ENCRYPTION" in
+    preferred|allowed|required) ;;
+    *) echo 'Encryption must be preferred, allowed, or required' >&2; exit 1 ;;
+esac
+# The daemon's default per-torrent peer limit is 50.
+if [[ ! "$LEECHERS" =~ ^([1-9]|[1-4][0-9]|50)$ ]]; then
+    echo 'Leechers must be between 1 and 50' >&2
+    exit 1
+fi
+case "$SEED_CLIENT" in
+    retransmission|libtorrent) ;;
+    *) echo 'Seed client must be retransmission or libtorrent' >&2; exit 1 ;;
+esac
+if [[ ! "$SIZE_MIB" =~ ^[1-9][0-9]*$ ]]; then
+    echo 'Size must be a positive number of MiB' >&2
+    exit 1
+fi
+case "$EVICT_CACHE" in
+    0|1) ;;
+    *) echo 'Evict cache must be 0 or 1' >&2; exit 1 ;;
+esac
+case "$SEED_VERIFY_MODE" in
+    fast|full) ;;
+    *) echo 'Seed verify mode must be fast or full' >&2; exit 1 ;;
+esac
+if [[ "$EVICT_CACHE" == 1 && "$SEED_VERIFY_MODE" != full ]]; then
+    echo 'Evicting the cache needs full verify mode; in fast mode the seed reads each piece back to check it just before serving it' >&2
+    exit 1
+fi
+export BLOCK_PROFILING DISK_IO_WORKERS PEER_ENCRYPTION WORK_STORAGE LEECHERS SEED_CLIENT EVICT_CACHE SEED_VERIFY_MODE SIZE_MIB
+
+cd "$(dirname "$0")/../.."
+swarm_args=(-f tools/profiling/compose.swarm.yaml)
+case "$WORK_STORAGE" in
+    tmpfs)
+        if [[ "$EVICT_CACHE" == 1 ]]; then
+            echo 'Evicting the cache needs bind storage; a tmpfs library is the cache' >&2
+            exit 1
+        fi
+        ;;
+    bind)
+        WORK_DIRECTORY="${WORK_DIRECTORY:-$PWD/tools/profiling/work}"
+        mkdir -p "$WORK_DIRECTORY"
+        WORK_DIRECTORY="$(realpath "$WORK_DIRECTORY")"
+        export WORK_DIRECTORY
+        swarm_args+=(-f tools/profiling/compose.swarm.bind.yaml)
+        ;;
+    *) echo 'Storage must be tmpfs or bind' >&2; exit 1 ;;
+esac
+if [[ "$SEED_CLIENT" == libtorrent ]]; then
+    swarm_args+=(--profile baseline)
+fi
+echo "Swarm settings: SEED_CLIENT=$SEED_CLIENT LEECHERS=$LEECHERS BLOCK_PROFILING=$BLOCK_PROFILING DISK_IO_WORKERS=$DISK_IO_WORKERS PEER_ENCRYPTION=$PEER_ENCRYPTION WORK_STORAGE=$WORK_STORAGE EVICT_CACHE=$EVICT_CACHE SEED_VERIFY_MODE=$SEED_VERIFY_MODE"
+if git submodule status --recursive | grep '^-' > /dev/null; then
+    echo 'Initialize dependencies first: git submodule update --init --recursive' >&2
+    exit 1
+fi
+docker info > /dev/null
+
+# A tmpfs for each copy of the payload, with room for the daemon's own files.
+LIBRARY_TMPFS_MIB=$((SIZE_MIB + 64))
+DOWNLOAD_TMPFS_MIB=$((SIZE_MIB + 64))
+SWARM_RESULTS="$PWD/tools/profiling/results/swarm-$(date -u +%Y%m%dT%H%M%SZ)"
+PROFILE_UID="$(id -u)"
+PROFILE_GID="$(id -g)"
+SOURCE_REVISION="$(git rev-parse HEAD)"
+export LIBRARY_TMPFS_MIB DOWNLOAD_TMPFS_MIB SWARM_RESULTS PROFILE_UID PROFILE_GID SOURCE_REVISION
+
+# The daemon image is the one run.sh uses.
+docker compose -f tools/profiling/compose.yaml build
+docker compose "${swarm_args[@]}" build
+
+mkdir -p "$SWARM_RESULTS"
+echo "Results: $SWARM_RESULTS"
+cleanup() {
+    docker compose "${swarm_args[@]}" logs --no-color > "$SWARM_RESULTS/containers.log" 2>&1 || true
+    docker compose "${swarm_args[@]}" down --volumes --remove-orphans --timeout 30 > /dev/null 2>&1 || true
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+# Any container's exit stops the rest, and the run's status is the benchmark service's.
+status=0
+docker compose "${swarm_args[@]}" up --scale "leecher=$LEECHERS" --exit-code-from benchmark || status=$?
+if (( status == 0 )); then
+    echo "Swarm run complete: $SWARM_RESULTS"
+else
+    echo "Swarm run failed; see $SWARM_RESULTS/failure.txt and containers.log" >&2
+fi
+exit "$status"

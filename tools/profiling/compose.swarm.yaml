@@ -1,0 +1,98 @@
+# The swarm rig: libtorrent leechers against one seed. Start it with run-swarm.sh.
+name: profiling-swarm
+
+# What every service shares.
+x-swarm-service: &swarm-service
+  networks: [swarm]
+  init: true
+  user: "${PROFILE_UID:-1000}:${PROFILE_GID:-1000}"
+
+services:
+  benchmark:
+    <<: *swarm-service
+    # The daemon image, built by compose.yaml.
+    image: profiling-benchmark
+    pull_policy: never
+    entrypoint: ["python3", "/src/tools/profiling/swarm_benchmark.py"]
+    # Room to stop the daemon and write the results after the leechers exit.
+    stop_grace_period: 2m
+    volumes:
+      - &results ${SWARM_RESULTS:?Set SWARM_RESULTS to this run's results directory}:/results
+      - library:/library
+    command:
+      - --results
+      - /results
+      - --library
+      - /library
+      - --seed-client
+      - "${SEED_CLIENT:-retransmission}"
+      - --leechers
+      - "${LEECHERS:-4}"
+      - --size-mib
+      - "${SIZE_MIB:-1024}"
+      - --piece-size-kib
+      - "${PIECE_SIZE_KIB:-256}"
+      - --timeout
+      - "${TIMEOUT:-180}"
+      - --disk-io-workers
+      - "${DISK_IO_WORKERS:-2}"
+      - --encryption
+      - "${PEER_ENCRYPTION:-preferred}"
+      - --seed-verify-mode
+      - "${SEED_VERIFY_MODE:-fast}"
+      - --storage
+      - "${WORK_STORAGE:-tmpfs}"
+      - --evict-cache
+      - "${EVICT_CACHE:-0}"
+      - --expect-block-profiling
+      - "${BLOCK_PROFILING:-ON}"
+
+  leecher:
+    <<: *swarm-service
+    image: profiling-swarm-peer
+    build:
+      context: swarm
+    volumes:
+      - *results
+    tmpfs:
+      - /downloads:size=${DOWNLOAD_TMPFS_MIB:-1088}m,mode=1777
+    command:
+      - --role
+      - leech
+      - --results
+      - /results
+      - --download-dir
+      - /downloads
+      - --encryption
+      - "${PEER_ENCRYPTION:-preferred}"
+
+  baseline-seed:
+    <<: *swarm-service
+    image: profiling-swarm-peer
+    pull_policy: never
+    profiles: [baseline]
+    volumes:
+      - *results
+      - library:/library
+    command:
+      - --role
+      - seed
+      - --results
+      - /results
+      - --encryption
+      - "${PEER_ENCRYPTION:-preferred}"
+      - --verify-mode
+      - "${SEED_VERIFY_MODE:-fast}"
+
+networks:
+  swarm:
+    internal: true
+
+volumes:
+  # The seed's copy of the payload, which the benchmark service generates
+  # for either seed. RAM-backed; compose.swarm.bind.yaml puts it on a disk.
+  library:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=${LIBRARY_TMPFS_MIB:-1088}m,uid=${PROFILE_UID:-1000},gid=${PROFILE_GID:-1000},mode=0700"

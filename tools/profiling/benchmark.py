@@ -83,19 +83,22 @@ class Tracker(BaseHTTPRequestHandler):
         pass
 
 
+RPC_TIMEOUT_SECONDS = 5
+
+
 class Rpc:
     def __init__(self, port):
         self.url = f"http://127.0.0.1:{port}/transmission/rpc"
         self.token = ""
         self.opener = build_opener(ProxyHandler({}))
 
-    def call(self, method, **params):
+    def call(self, method, timeout=RPC_TIMEOUT_SECONDS, **params):
         data = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
         for _ in range(2):
             request = Request(self.url, data, {"X-Transmission-Session-Id": self.token,
                                               "Content-Type": "application/json"})
             try:
-                with self.opener.open(request, timeout=5) as response:
+                with self.opener.open(request, timeout=timeout) as response:
                     result = json.load(response)
                 if "error" in result:
                     raise RuntimeError(f"{method}: {result['error']}")
