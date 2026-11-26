@@ -251,13 +251,17 @@ BLOCK_PROFILING=OFF SEED_CLIENT=libtorrent bash tools/profiling/run-swarm.sh
   peer image: Debian's `python3-libtorrent` and `swarm/peer.py`. libtorrent
   exists only in that image, and `swarm/` uses nothing else from this
   repository.
-- The orchestrator generates a deterministic payload in the library (the
-  seed's copy), makes a torrent with no tracker, and either seeds it with
-  the daemon or hands it to the `baseline-seed` container.
+- The `setup` service, in the daemon image, generates a deterministic
+  payload in the library (the seed's copy) and makes a torrent with no
+  tracker. The `benchmark` service waits for it, then either seeds the
+  torrent with the daemon or waits for the `baseline-seed` container to seed
+  it. Neither the payload nor the torrent costs the measured containers any
+  CPU, memory or disk bandwidth. The setup container stays up until the run
+  ends, because a tmpfs volume lasts only while a container has it mounted.
 - Once the seed serves, the orchestrator writes `seed.json`, the starting
-  line; the baseline seed says it serves in `seed-ready.json`. Each leecher
-  connects to the address in `seed.json`, downloads into a tmpfs of its own
-  with hash checks on, and pauses once finished, so it serves no one.
+  line; the baseline seed says it serves in `seeds/<container>.json`. Each
+  leecher connects to the address in `seed.json`, downloads into a tmpfs of
+  its own with hash checks on, and pauses once finished, so it serves no one.
 - Every byte must come from the seed: neither client uses a tracker, DHT,
   LSD, PEX, UPnP, NAT-PMP or uTP, and a leecher reports every peer it saw.
 - The containers share one directory per run, which is both rendezvous and
@@ -305,12 +309,14 @@ Each run writes `tools/profiling/results/swarm-<UTC time>/`:
   a second. Kept when a run fails.
 - `transfer.jsonl`: the seed's upload total and peer counts once a second
   during the transfer, from `torrent_get` for our seed and from
-  `seed-stats.json` for the baseline. For our seed, a line for each poll
+  `seeds/<container>.json` for the baseline. For our seed, a line for each poll
   (every 100 ms) also has that poll's `session_stats` round trip.
 - `report.txt`: per-leecher times and rates, the seed's CPU per thread, and
   the block profile with `BLOCK_PROFILING=ON`.
-- `seed.log`, `create.log`, `containers.log` (every container's output),
-  `seed.csv` (block profile), and `failure.txt` when a run fails.
+- `setup.json` (where the payload is, and how long generating it and making
+  the torrent took), `seed.log`, `create.log`, `containers.log` (every
+  container's output), `seed.csv` (block profile), and `failure.txt` when a
+  run fails.
 
 Times are seconds since the starting line. They come from wall clocks, which
 the containers share with the host; durations within one process use its
@@ -346,8 +352,9 @@ timeout, or saw a peer other than the seed; when the daemon exits early; or
 when the seed uploaded less than `LEECHERS` x the payload. The baseline
 needs 99.9% of that, because libtorrent's own upload counter can miss a few
 blocks.
-A failed or interrupted run exits nonzero, writes `failure.txt`, keeps the
-leecher reports, and removes its containers, network and volume.
+A failed or interrupted run exits nonzero, writes `failure.txt` with the
+first container's failure, keeps the leecher reports, and removes its
+containers, network and volume.
 
 ### Limits
 

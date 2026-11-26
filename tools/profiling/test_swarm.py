@@ -10,6 +10,7 @@ reports, and runs run-swarm.sh against a stub docker that records its calls.
 Also runs swarm/test_peer.py, which skips when libtorrent is not installed.
 """
 
+import argparse
 import json
 import os
 from pathlib import Path
@@ -22,8 +23,8 @@ import unittest
 
 from filesystem_benchmark import disk_target_eligible, filesystem_info
 from swarm_benchmark import (LIBTORRENT_UPLOAD_TOLERANCE, MIB, aggregate, bytes_at, check_room, check_run,
-                             disk_counters, evict, finish, memory_available, percentile, resident_bytes, round_trips,
-                             swarm_report)
+                             disk_counters, evict, finish, memory_available, percentile, ram_copies, record_failure,
+                             resident_bytes, round_trips, setup, swarm_report, wait_for_reports, wait_for_setup)
 
 SEED = "172.18.0.2"
 
@@ -148,11 +149,27 @@ class HelperTest(unittest.TestCase):
 
     def test_room_for_every_copy(self):
         # tmpfs holds the library's copy too; bind storage keeps it on disk.
-        check_room(4, MIB, "bind", 4.4 * MIB, MIB)
+        self.assertEqual(ram_copies(4, "bind"), 4)
+        self.assertEqual(ram_copies(4, "tmpfs"), 5)
+        check_room(4, MIB, 4.4 * MIB, MIB)
         with self.assertRaisesRegex(RuntimeError, "5 copies"):
-            check_room(4, MIB, "tmpfs", 4.4 * MIB, MIB)
+            check_room(5, MIB, 4.4 * MIB, MIB)
         with self.assertRaisesRegex(RuntimeError, "library"):
-            check_room(1, MIB, "bind", 100 * MIB, MIB - 1)
+            check_room(1, MIB, 100 * MIB, MIB - 1)
+
+    def test_waiting_for_reports_needs_every_one_ready(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "a.json").write_text(json.dumps({"name": "a", "final": True}))
+            with self.assertRaisesRegex(TimeoutError, "two seeds"):
+                wait_for_reports(root, 2, 0.2, "two seeds")
+            (root / "b.json").write_text(json.dumps({"name": "b", "final": False}))
+            with self.assertRaisesRegex(TimeoutError, "final totals"):
+                wait_for_reports(root, 2, 0.2, "final totals", ready=lambda report: report["final"])
+            self.assertEqual([report["name"] for report in wait_for_reports(root, 2, 0.2, "two seeds")], ["a", "b"])
+            (root / "b.json").write_text(json.dumps({"name": "b", "error": "disk full"}))
+            with self.assertRaisesRegex(RuntimeError, "b: disk full"):
+                wait_for_reports(root, 2, 0.2, "two seeds")
 
     def test_memory_available_reads_meminfo(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -189,6 +206,21 @@ class HelperTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, f"left {MIB} bytes"):
                 evict(path)
 
+    def test_the_first_failure_is_kept(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            record_failure(root, RuntimeError("the setup failed"))
+            record_failure(root, TimeoutError("stopped by SIGTERM"))
+            self.assertEqual((root / "failure.txt").read_text(), "RuntimeError: the setup failed\n")
+
+    def test_the_run_waits_for_the_setup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaisesRegex(TimeoutError, "the setup"):
+                wait_for_setup(root, 0.2)
+            (root / "setup.json").write_text('{"files": ["payload.bin"]}')
+            self.assertEqual(wait_for_setup(root, 0.2), {"files": ["payload.bin"]})
+
     def test_finishing_ignores_later_stop_requests(self):
         previous = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)
         self.addCleanup(signal.signal, signal.SIGTERM, previous[0])
@@ -214,6 +246,35 @@ class HelperTest(unittest.TestCase):
                     self.assertEqual(os.listdir(directory), [])
 
 
+class SetupTest(unittest.TestCase):
+    def test_setup_writes_the_payload_and_the_torrent(self):
+        previous = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)
+        self.addCleanup(signal.signal, signal.SIGTERM, previous[0])
+        self.addCleanup(signal.signal, signal.SIGINT, previous[1])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            create = root / "create"
+            # Stands in for transmission-create: writes the --outfile it is given.
+            create.write_text("#!/bin/sh\nwhile [ $# -gt 1 ]; do [ \"$1\" = --outfile ] && echo torrent > \"$2\"; shift; done\n")
+            create.chmod(0o755)
+            results = root / "results"
+            results.mkdir()
+            args = argparse.Namespace(library=root / "library" / "swarm-1", leechers=1, storage="bind", size_mib=2,
+                                      piece_size_kib=16, timeout=10, create=create)
+            args.library.parent.mkdir()
+            # The setup stays up until the run is over.
+            (results / "done").touch()
+            setup(args, results)
+            prepared = json.loads((results / "setup.json").read_text())
+            self.assertEqual(prepared["content_root"], str(args.library / "payload"))
+            self.assertEqual(prepared["files"], ["payload.bin"])
+            self.assertEqual((args.library / "payload" / "payload.bin").stat().st_size, 2 * MIB)
+            self.assertEqual((results / "payload.torrent").read_text(), "torrent\n")
+            # A second setup into the same directory would mix two runs.
+            with self.assertRaises(FileExistsError):
+                setup(args, results)
+
+
 class RunSwarmScriptTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -226,10 +287,13 @@ class RunSwarmScriptTest(unittest.TestCase):
         docker.write_text(
             "#!/usr/bin/env python3\nimport json, os, sys\n"
             "keys = ('BLOCK_PROFILING', 'DISK_IO_WORKERS', 'PEER_ENCRYPTION', 'LEECHERS', 'SEED_CLIENT', "
-            "'EVICT_CACHE', 'SEED_VERIFY_MODE', 'WORK_STORAGE', 'SWARM_RESULTS', 'LIBRARY_TMPFS_MIB', "
+            "'EVICT_CACHE', 'SEED_VERIFY_MODE', 'WORK_STORAGE', 'SWARM_RESULTS', 'RUN_ID', 'LIBRARY_TMPFS_MIB', "
             "'DOWNLOAD_TMPFS_MIB')\n"
             "with open(os.environ['STUB_CALLS'], 'a') as log:\n"
             "    log.write(json.dumps({'command': sys.argv[1:], **{key: os.environ.get(key) for key in keys}}) + '\\n')\n"
+            # As the setup service does, with bind storage.
+            "if 'up' in sys.argv and os.environ['WORK_STORAGE'] == 'bind':\n"
+            "    os.mkdir(os.path.join(os.environ['WORK_DIRECTORY'], os.environ['RUN_ID']))\n"
             "sys.exit(int(os.environ.get('STUB_UP_STATUS', '0')) if 'up' in sys.argv else 0)\n")
         git.chmod(0o755)
         docker.chmod(0o755)
@@ -265,6 +329,7 @@ class RunSwarmScriptTest(unittest.TestCase):
                          ("retransmission", "tmpfs", "0", "fast"))
         self.assertEqual((run["LIBRARY_TMPFS_MIB"], run["DOWNLOAD_TMPFS_MIB"]), ("1088", "1088"))
         self.assertRegex(run["SWARM_RESULTS"], r"tools/profiling/results/swarm-\d{8}T\d{6}Z$")
+        self.assertEqual(run["RUN_ID"], Path(run["SWARM_RESULTS"]).name)
 
     def test_flags_and_environment_reach_compose(self):
         result, calls = self.run_script("--block-profiling", "OFF", "--disk-io-workers", "4", "--encryption", "allowed",
@@ -284,6 +349,13 @@ class RunSwarmScriptTest(unittest.TestCase):
         self.assertEqual(result.returncode, 3)
         self.assertIn("failure.txt", result.stderr)
         self.assertIn("down", calls[-1]["command"])
+
+    def test_a_failed_run_removes_its_library_directory(self):
+        work = Path(self.env["WORK_DIRECTORY"])
+        result, calls = self.run_script("--storage", "bind", STUB_UP_STATUS="2")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("down", calls[-1]["command"])
+        self.assertEqual(os.listdir(work), [])
 
     def test_bad_settings_fail_before_docker(self):
         for arguments, env, message in (([], {"LEECHERS": "0"}, "between 1 and 50"),

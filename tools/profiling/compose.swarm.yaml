@@ -19,11 +19,11 @@ services:
     volumes:
       - &results ${SWARM_RESULTS:?Set SWARM_RESULTS to this run's results directory}:/results
       - library:/library
-    command:
+    command: &benchmark-arguments
       - --results
       - /results
       - --library
-      - /library
+      - /library/${RUN_ID:?Set RUN_ID to this run's name}
       - --seed-client
       - "${SEED_CLIENT:-retransmission}"
       - --leechers
@@ -46,6 +46,19 @@ services:
       - "${EVICT_CACHE:-0}"
       - --expect-block-profiling
       - "${BLOCK_PROFILING:-ON}"
+
+  # Generates the payload and the torrent before the daemon starts, so that
+  # nothing the run measures pays for them. It stays up until the run ends,
+  # because a tmpfs volume lasts only while a container has it mounted.
+  setup:
+    <<: *swarm-service
+    image: profiling-benchmark
+    pull_policy: never
+    entrypoint: ["python3", "/src/tools/profiling/swarm_benchmark.py", "--setup"]
+    volumes:
+      - *results
+      - library:/library
+    command: *benchmark-arguments
 
   leecher:
     <<: *swarm-service
@@ -79,6 +92,8 @@ services:
       - seed
       - --results
       - /results
+      - --payload-dir
+      - /library/${RUN_ID}/payload
       - --encryption
       - "${PEER_ENCRYPTION:-preferred}"
       - --verify-mode
@@ -89,8 +104,8 @@ networks:
     internal: true
 
 volumes:
-  # The seed's copy of the payload, which the benchmark service generates
-  # for either seed. RAM-backed; compose.swarm.bind.yaml puts it on a disk.
+  # The seed's copy of the payload, which the setup service generates for
+  # either seed. RAM-backed; compose.swarm.bind.yaml puts it on a disk.
   library:
     driver_opts:
       type: tmpfs

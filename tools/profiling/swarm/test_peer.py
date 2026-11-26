@@ -134,13 +134,15 @@ class LoopbackTest(unittest.TestCase):
             port = probe.getsockname()[1]
         downloads = self.root / "downloads"
         downloads.mkdir()
-        seed = self.start("--role", "seed", "--address", "127.0.0.1", "--port", str(port))
+        seed = self.start("--role", "seed", "--address", "127.0.0.1", "--port", str(port), "--payload-dir", str(library),
+                          "--name", "seed")
         leech = self.start("--role", "leech", "--download-dir", str(downloads), "--listen", "127.0.0.1:0",
                            "--name", "loopback")
-        peer.write_json(self.results / "baseline.json", {"payload_dir": str(library)})
-        ready = self.wait_for(self.results / "seed-ready.json", [seed, leech])
-        self.assertEqual(ready["port"], port)
-        peer.write_json(self.results / "seed.json", {**ready, "time": time.time(), "timeout_seconds": 60})
+        seed_report = self.results / "seeds/seed.json"
+        ready = self.wait_for(seed_report, [seed, leech])
+        self.assertEqual((ready["port"], ready["error"], ready["final"]), (port, None, False))
+        peer.write_json(self.results / "seed.json", {"address": ready["address"], "port": ready["port"],
+                                                     "time": time.time(), "timeout_seconds": 60})
 
         report = self.wait_for(self.results / "peers/loopback.json", [seed, leech])
         self.assertEqual(report["outcome"], "finished")
@@ -154,19 +156,19 @@ class LoopbackTest(unittest.TestCase):
         self.assertLessEqual(report["times"]["first_byte"], report["times"]["finished"])
         self.assertEqual((downloads / "payload.bin").read_bytes(), payload.read_bytes())
 
-        stats = self.wait_for(self.results / "seed-stats.json", [seed, leech])
         deadline = time.monotonic() + 10
-        while stats["uploaded_payload_bytes"] < 2 * peer.MIB and time.monotonic() < deadline:
+        while (stats := json.loads(seed_report.read_text())).get("uploaded_payload_bytes", 0) < 2 * peer.MIB:
+            self.assertLess(time.monotonic(), deadline)
             time.sleep(0.2)
-            stats = json.loads((self.results / "seed-stats.json").read_text())
-        self.assertGreaterEqual(stats["uploaded_payload_bytes"], 2 * peer.MIB)
         self.assertFalse(stats["final"])
         (self.results / "done").touch()
         self.assertEqual(seed.wait(timeout=15), 0)
         self.assertEqual(leech.wait(timeout=15), 0)
-        stats = json.loads((self.results / "seed-stats.json").read_text())
+        stats = json.loads(seed_report.read_text())
         self.assertTrue(stats["final"])
         self.assertGreaterEqual(stats["uploaded_payload_bytes"], 2 * peer.MIB)
+        self.assertEqual({address.rpartition(":")[0] for address in stats["peers"]}, {"127.0.0.1"})
+        self.assertIsNone(stats["error"])
 
 
 if __name__ == "__main__":

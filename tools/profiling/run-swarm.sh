@@ -109,11 +109,13 @@ docker info > /dev/null
 # A tmpfs for each copy of the payload, with room for the daemon's own files.
 LIBRARY_TMPFS_MIB=$((SIZE_MIB + 64))
 DOWNLOAD_TMPFS_MIB=$((SIZE_MIB + 64))
-SWARM_RESULTS="$PWD/tools/profiling/results/swarm-$(date -u +%Y%m%dT%H%M%SZ)"
+# Names this run's results and its directory in the library.
+RUN_ID="swarm-$(date -u +%Y%m%dT%H%M%SZ)"
+SWARM_RESULTS="$PWD/tools/profiling/results/$RUN_ID"
 PROFILE_UID="$(id -u)"
 PROFILE_GID="$(id -g)"
 SOURCE_REVISION="$(git rev-parse HEAD)"
-export LIBRARY_TMPFS_MIB DOWNLOAD_TMPFS_MIB SWARM_RESULTS PROFILE_UID PROFILE_GID SOURCE_REVISION
+export LIBRARY_TMPFS_MIB DOWNLOAD_TMPFS_MIB RUN_ID SWARM_RESULTS PROFILE_UID PROFILE_GID SOURCE_REVISION
 
 # The daemon image is the one run.sh uses.
 docker compose -f tools/profiling/compose.yaml build
@@ -124,6 +126,9 @@ echo "Results: $SWARM_RESULTS"
 cleanup() {
     docker compose "${swarm_args[@]}" logs --no-color > "$SWARM_RESULTS/containers.log" 2>&1 || true
     docker compose "${swarm_args[@]}" down --volumes --remove-orphans --timeout 30 > /dev/null 2>&1 || true
+    if [[ "$WORK_STORAGE" == bind ]]; then
+        rm -rf "${WORK_DIRECTORY:?}/$RUN_ID"
+    fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT

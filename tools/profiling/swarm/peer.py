@@ -1,9 +1,9 @@
-"""Run one libtorrent peer of the swarm rig: a leecher, or the baseline seed.
+"""Run one libtorrent peer of the swarm rig: a leecher, or a seed.
 
 Usage
 -----
     python3 peer.py --role leech --results /results --download-dir /downloads
-    python3 peer.py --role seed --results /results
+    python3 peer.py --role seed --results /results --payload-dir /library/payload
     python3 peer.py --help
 
 Needs Python 3.11+ and libtorrent's Python bindings (Debian: python3-libtorrent).
@@ -15,24 +15,23 @@ Rendezvous
 Peers coordinate through files in --results. Each file that another process
 waits for is written under a temporary name and renamed into place.
 
-- payload.torrent: the torrent, written by whoever made the payload.
-- baseline.json: for the seed role, the payload's directory.
-- seed-ready.json: the seed role's address and port, written once it
-  serves.
+- payload.torrent: the torrent. A seed waits for it.
 - seed.json: the seed's address and port, written once the seed serves. Its
   `time` is the starting line, and `timeout_seconds` is how long each
   leecher has to download.
+- seeds/<name>.json: one seed's address and port, written once it serves.
+  From the starting line on it also holds the seed's upload and CPU totals
+  since then, rewritten every second; the last, with `final` true, comes
+  once the run is over.
 - peers/<name>.json: one leecher's report, written when it has finished or
   has given up.
-- seed-stats.json: the seed role's upload and CPU totals since the starting
-  line, rewritten every second. The last, with `final` true, comes once the
-  run is over.
 - done: the run is over. Every peer exits.
 
 The leech role adds the torrent once seed.json appears, connects to the seed,
 and keeps what it downloads. Once finished it pauses, so it serves no one.
-The seed role adds the torrent from baseline.json, writes seed-ready.json
-once it serves, and counts its totals from seed.json on.
+The seed role adds the torrent from the payload in --payload-dir, announces
+itself in seeds/ once it serves, and counts its totals from the starting
+line on.
 
 Neither role finds peers by itself: no tracker, DHT, local service
 discovery, UPnP, NAT-PMP or uTP. PEX comes from one of libtorrent's default
@@ -255,49 +254,64 @@ def download(args, name, session, seed):
 
 def seed(args):
     results = args.results
+    name = args.name or socket.gethostname()
+    report = results / "seeds" / f"{name}.json"
+    report.parent.mkdir(exist_ok=True)
     session = new_session(f"0.0.0.0:{args.port}", args.encryption)
-    request = wait_for_json(results / "baseline.json", results)
-    if request is None:
-        print("seed: the run ended before the payload was ready", flush=True)
-        return
+    torrent = results / "payload.torrent"
+    while not torrent.exists():
+        if run_over(results):
+            return
+        time.sleep(POLL_SECONDS)
     params = lt.add_torrent_params()
-    params.ti = lt.torrent_info(str(results / "payload.torrent"))
-    params.save_path = request["payload_dir"]
+    params.ti = lt.torrent_info(str(torrent))
+    params.save_path = str(args.payload_dir)
     if args.verify_mode == "fast":
         # Each piece is checked against its hash the first time a peer asks for it.
         params.flags |= lt.torrent_flags.seed_mode
     handle = session.add_torrent(params)
+    serving = {"name": name, "address": args.address, "libtorrent": lt.__version__}
     # The orchestrator times this wait, and ends the run when it gives up.
     while not ((status := handle.status(0)).is_seeding and session.is_listening()):
         if run_over(results):
             return
         if status.errc.value():
+            write_json(report, {**serving, "error": status.errc.message(), "final": True})
             raise RuntimeError(status.errc.message())
         time.sleep(POLL_SECONDS)
+    serving["port"] = session.listen_port()
     # The starting line waits for this, so a cache eviction can follow the check of every piece.
-    write_json(results / "seed-ready.json", {"address": args.address, "port": session.listen_port()})
-    print(f"seed: serving on {args.address}:{session.listen_port()}", flush=True)
+    write_json(report, {**serving, "error": None, "final": False})
+    print(f"{name}: serving on {args.address}:{serving['port']}", flush=True)
     if wait_for_json(results / "seed.json", results) is None:
         return
     cpu_start = cpu_times()
     upload_start = handle.status(0).total_payload_upload
     started = time.monotonic()
+    peers = set()
+    error = None
 
     def stats(final):
         status = handle.status(0)
-        return {"time": time.time(), "seconds": time.monotonic() - started, "libtorrent": lt.__version__,
+        for peer in handle.get_peer_info():
+            peers.add(endpoint_text(peer.ip))
+        return {**serving, "time": time.time(), "seconds": time.monotonic() - started,
                 "uploaded_payload_bytes": status.total_payload_upload - upload_start,
-                "uploaded_bytes": status.total_upload, "peers": status.num_peers,
-                "cpu": cpu_delta(cpu_start, cpu_times()), "final": final}
+                "uploaded_bytes": status.total_upload, "peers": sorted(peers),
+                "cpu": cpu_delta(cpu_start, cpu_times()), "error": error, "final": final}
 
     while not run_over(results):
-        write_json(results / "seed-stats.json", stats(False))
+        write_json(report, stats(False))
         for _ in range(10):
             if run_over(results):
                 break
-            session.pop_alerts()
+            for alert in session.pop_alerts():
+                if isinstance(alert, (lt.peer_connect_alert, lt.incoming_connection_alert)):
+                    peers.add(endpoint_text(alert.endpoint))
+                elif isinstance(alert, (lt.file_error_alert, lt.torrent_error_alert)):
+                    error = alert.message()
             time.sleep(POLL_SECONDS)
-    write_json(results / "seed-stats.json", stats(True))
+    write_json(report, stats(True))
 
 
 def main():
@@ -307,7 +321,8 @@ def main():
     parser.add_argument("--encryption", choices=sorted(ENCRYPTION), default="preferred")
     parser.add_argument("--download-dir", type=Path, help="Leech: where the download goes")
     parser.add_argument("--listen", default="0.0.0.0:6881", help="Leech: libtorrent listen_interfaces")
-    parser.add_argument("--name", help="Leech: report name (default: the host name)")
+    parser.add_argument("--name", help="Report name (default: the host name)")
+    parser.add_argument("--payload-dir", type=Path, help="Seed: the directory that holds the payload")
     parser.add_argument("--address", help="Seed: the address leechers connect to (default: the host name's)")
     parser.add_argument("--port", type=int, default=51413, help="Seed: listening port")
     parser.add_argument("--verify-mode", choices=["fast", "full"], default="fast",
@@ -316,6 +331,8 @@ def main():
     args = parser.parse_args()
     if args.role == "leech" and args.download_dir is None:
         parser.error("the leech role needs --download-dir")
+    if args.role == "seed" and args.payload_dir is None:
+        parser.error("the seed role needs --payload-dir")
     args.address = args.address or socket.gethostbyname(socket.gethostname())
     signal.signal(signal.SIGTERM, lambda *_: stop_requested.set())
     signal.signal(signal.SIGINT, lambda *_: stop_requested.set())

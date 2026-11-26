@@ -4,10 +4,11 @@ Overview
 --------
 The seed under test is Retransmission's daemon, which this script starts, or
 libtorrent in the baseline-seed container. Each leecher is swarm/peer.py in a
-container of its own. This script generates a deterministic payload in the
-library directory, makes a torrent with no tracker, and coordinates the run
-through files in --results; swarm/peer.py lists them. Once the seed serves,
-this script writes seed.json, the starting line.
+container of its own. Before any of them start, this script runs once with
+--setup in a container of its own: it generates a deterministic payload in
+the library directory and makes a torrent with no tracker. The run then
+coordinates through files in --results; swarm/peer.py lists them. Once the
+seed serves, this script writes seed.json, the starting line.
 
 Leechers reach the seed through seed.json alone, so every byte they download
 must come from it. A run fails when a leecher reports a hash failure, has not
@@ -17,7 +18,7 @@ it for libtorrent).
 
 Usage
 -----
-Start it through run-swarm.sh, which also starts the leechers:
+Start it through run-swarm.sh, which also runs the setup and starts the leechers:
     bash tools/profiling/run-swarm.sh
     python3 tools/profiling/swarm_benchmark.py --help
 
@@ -29,8 +30,8 @@ Outputs
 In --results: metrics.json (written only after every check passes),
 report.txt, transfer.jsonl (the seed's upload totals and peer counts during
 the transfer, and for our daemon the round trip of each session_stats call),
-seed.log, create.log, seed.csv with block profiling, and failure.txt when a
-run fails. Leecher reports stay in peers/ either way.
+seed.log, create.log, setup.json, seed.csv with block profiling, and
+failure.txt when a run fails. Leecher reports stay in peers/ either way.
 """
 
 import argparse
@@ -50,7 +51,6 @@ import shutil
 import socket
 import statistics
 import subprocess
-import tempfile
 import time
 
 from benchmark import (RPC_TIMEOUT_SECONDS, complete, process_cpu, start_daemon, thread_cpu, thread_cpu_delta,
@@ -106,6 +106,7 @@ def generate_payload(path, size_mib):
             stream.write(rng.randbytes(MIB))
         stream.flush()
         os.fsync(stream.fileno())
+    return [path]
 
 
 def resident_bytes(path):
@@ -147,9 +148,12 @@ def memory_available(meminfo=Path("/proc/meminfo")):
     raise RuntimeError("MemAvailable missing from /proc/meminfo")
 
 
-def check_room(leechers, size_bytes, storage, available, library_free):
+def ram_copies(leechers, storage):
     """Every leecher keeps a RAM-backed copy, and so does a tmpfs library."""
-    copies = leechers + (1 if storage == "tmpfs" else 0)
+    return leechers + (1 if storage == "tmpfs" else 0)
+
+
+def check_room(copies, size_bytes, available, library_free):
     needed = copies * size_bytes * 1.1
     if available < needed:
         raise RuntimeError(f"{copies} copies of the payload need {needed / MIB:.0f} MiB of RAM; "
@@ -161,21 +165,14 @@ def check_room(leechers, size_bytes, storage, available, library_free):
 def make_torrent(create, payload, piece_size_kib, output, timeout):
     """A torrent with no tracker. transmission-create refuses a private one without a tracker."""
     torrent = output / "payload.torrent"
+    # Seeds read the torrent as soon as it appears.
+    temporary = torrent.with_name(f".{torrent.name}.{os.getpid()}.tmp")
     with (output / "create.log").open("w") as log:
-        subprocess.run([str(create), "--piecesize", str(piece_size_kib), "--outfile", str(torrent), str(payload)],
+        subprocess.run([str(create), "--piecesize", str(piece_size_kib), "--outfile", str(temporary), str(payload)],
                        check=True, stdout=log, stderr=subprocess.STDOUT, timeout=timeout,
                        env={key: value for key, value in os.environ.items() if key != "TR_PROFILE_OUTPUT"})
+    os.replace(temporary, torrent)
     return torrent
-
-
-def wait_for_json(path, timeout, label, ready=lambda value: True):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        value = read_json(path)
-        if value is not None and ready(value):
-            return value
-        time.sleep(POLL_SECONDS)
-    raise TimeoutError(f"Timed out after {timeout}s waiting for {label}")
 
 
 def read_json(path):
@@ -187,6 +184,20 @@ def read_json(path):
 
 def read_reports(directory):
     return [json.loads(path.read_text()) for path in sorted(directory.glob("*.json"))]
+
+
+def wait_for_reports(directory, count, timeout, label, ready=lambda report: True):
+    """Every report in the directory once `count` of them are ready."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        reports = read_reports(directory)
+        for report in reports:
+            if report.get("error"):
+                raise RuntimeError(f"{report['name']}: {report['error']}")
+        if len(reports) >= count and all(ready(report) for report in reports):
+            return reports
+        time.sleep(POLL_SECONDS)
+    raise TimeoutError(f"Timed out after {timeout}s waiting for {label}")
 
 
 def percentile(values, q):
@@ -329,6 +340,43 @@ def swarm_report(metrics):
     return "\n".join(lines)
 
 
+def setup(args, results):
+    """Generate the payload and its torrent, outside the containers that the run measures."""
+    size_bytes = args.size_mib * MIB
+    args.library.mkdir()
+    check_room(ram_copies(args.leechers, args.storage), size_bytes, memory_available(),
+               shutil.disk_usage(args.library).free)
+    content_root = args.library / "payload"
+    content_root.mkdir()
+    started = time.monotonic()
+    files = generate_payload(content_root / "payload.bin", args.size_mib)
+    generated = time.monotonic()
+    make_torrent(args.create, files[0], args.piece_size_kib, results, args.timeout)
+    write_json(results / "setup.json", {
+        "content_root": str(content_root), "files": [str(path.relative_to(content_root)) for path in files],
+        "generate_seconds": generated - started, "torrent_seconds": time.monotonic() - generated})
+    # A tmpfs volume lasts only while some container has it mounted.
+    stay_until_the_end(results)
+
+
+def stay_until_the_end(results):
+    """Return once the run is over, or quietly on a stop request: the setup's work is done."""
+    stopping = []
+    for signum in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(signum, lambda *_: stopping.append(True))
+    while not stopping and not (results / "done").exists():
+        time.sleep(POLL_SECONDS)
+
+
+def wait_for_setup(results, timeout):
+    deadline = time.monotonic() + timeout
+    while (prepared := read_json(results / "setup.json")) is None:
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"Timed out after {timeout}s waiting for the setup")
+        time.sleep(POLL_SECONDS)
+    return prepared
+
+
 def run(args, results):
     size_bytes = args.size_mib * MIB
     ours = args.seed_client == "retransmission"
@@ -344,28 +392,26 @@ def run(args, results):
     metrics["daemon_version"] = subprocess.check_output([str(args.daemon), "--version"], stderr=subprocess.STDOUT,
                                                         text=True).strip()
     peers_directory = results / "peers"
+    seeds_directory = results / "seeds"
+    prepared = wait_for_setup(results, args.timeout)
+    metrics["setup"] = {key: prepared[key] for key in ("generate_seconds", "torrent_seconds")}
+    root = args.library
+    content_root = Path(prepared["content_root"])
+    payload = content_root / prepared["files"][0]
     with ExitStack() as stack:
-        root = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="swarm-library-", dir=args.library)))
+        stack.callback(shutil.rmtree, root, ignore_errors=True)
         metrics["library_filesystem"] = filesystem_info(root)
-        check_room(args.leechers, size_bytes, args.storage, memory_available(), shutil.disk_usage(root).free)
-        if ours:
-            process, rpc, payload_dir = start_daemon(stack, args.daemon, root, results, "seed", RPC_PORT, PEER_PORT,
-                                                     args.disk_io_workers, args.encryption, args.seed_verify_mode)
-        else:
-            payload_dir = root / "payload"
-            payload_dir.mkdir()
-        payload = payload_dir / "payload.bin"
-        generate_payload(payload, args.size_mib)
-        torrent = make_torrent(args.create, payload, args.piece_size_kib, results, args.timeout)
         seed_started = time.monotonic()
         if ours:
-            torrent_id = rpc.call("torrent_add", metainfo=base64.b64encode(torrent.read_bytes()).decode(),
-                                  download_dir=str(payload_dir))["torrent_added"]["id"]
+            process, rpc, _ = start_daemon(stack, args.daemon, root, results, "seed", RPC_PORT, PEER_PORT,
+                                           args.disk_io_workers, args.encryption, args.seed_verify_mode)
+            metainfo = base64.b64encode((results / "payload.torrent").read_bytes()).decode()
+            torrent_id = rpc.call("torrent_add", metainfo=metainfo, download_dir=str(content_root))["torrent_added"]["id"]
             wait_for(lambda: complete(rpc, torrent_id), args.timeout, "seed verification", process)
             seed = {"address": socket.gethostbyname(socket.gethostname()), "port": PEER_PORT}
         else:
-            write_json(results / "baseline.json", {"payload_dir": str(payload_dir)})
-            seed = wait_for_json(results / "seed-ready.json", args.timeout, "the baseline seed")
+            seed = wait_for_reports(seeds_directory, 1, args.timeout, "the baseline seed")[0]
+            seed = {key: seed[key] for key in ("address", "port")}
         metrics["seed_ready_seconds"] = time.monotonic() - seed_started
         # After the seed's own check, which reads every piece in full verify mode.
         metrics["evict_cache"] = evict(payload) if args.evict_cache else {"done": False}
@@ -401,8 +447,8 @@ def run(args, results):
                         next_state = sent + 1
                         sample.update(seed_state(rpc, torrent_id, time_left()))
                 else:
-                    sample = read_json(results / "seed-stats.json")
-                    if sample is None or sample["time"] == last_seed_stats:
+                    sample = next(iter(read_reports(seeds_directory)), None)
+                    if sample is None or sample.get("time") in (None, last_seed_stats):
                         sample = None
                     else:
                         last_seed_stats = sample["time"]
@@ -427,8 +473,8 @@ def run(args, results):
                     {key: cpu_after[key] - cpu_before[key] for key in cpu_before}, transfer_seconds)
             metrics["session_stats_round_trip"] = round_trips(milliseconds)
         else:
-            stats = wait_for_json(results / "seed-stats.json", REPORT_GRACE_SECONDS, "the baseline seed's final totals",
-                                  ready=lambda stats: stats["final"])
+            stats = wait_for_reports(seeds_directory, 1, REPORT_GRACE_SECONDS, "the baseline seed's final totals",
+                                     ready=lambda stats: stats["final"])[0]
             uploaded = stats["uploaded_payload_bytes"]
             metrics["seed"] = {"client": "libtorrent", "version": stats["libtorrent"], "uploaded_bytes": uploaded,
                                "transfer_cpu": cpu_percent(stats["cpu"], stats["seconds"])}
@@ -459,6 +505,15 @@ def run(args, results):
     print(report, flush=True)
 
 
+def record_failure(results, error):
+    """The first failure is the cause: any container's exit stops the others, which then fail too."""
+    try:
+        with (results / "failure.txt").open("x") as stream:
+            stream.write(f"{type(error).__name__}: {error}\n")
+    except FileExistsError:
+        pass
+
+
 def stop_requested(signum, _frame):
     raise Interrupted(f"Stopped by {signal.Signals(signum).name}: the run was interrupted, or a peer container exited")
 
@@ -466,13 +521,17 @@ def stop_requested(signum, _frame):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--results", type=Path, required=True, help="This run's rendezvous and results directory")
-    parser.add_argument("--library", type=Path, default=Path("/library"), help="Where the seed's payload goes")
+    parser.add_argument("--setup", action="store_true",
+                        help="Generate the payload and the torrent, then wait for the run to end; the run waits "
+                             "for this")
+    parser.add_argument("--library", type=Path, default=Path("/library/swarm"),
+                        help="This run's directory for the seed's payload and the daemon's files; --setup creates it")
     parser.add_argument("--seed-client", choices=["retransmission", "libtorrent"], default="retransmission")
     parser.add_argument("--leechers", type=int, default=4)
     parser.add_argument("--size-mib", type=int, default=1024)
     parser.add_argument("--piece-size-kib", type=int, default=256)
     parser.add_argument("--timeout", type=float, default=180,
-                        help="Seconds for seed preparation, and for each leecher's download")
+                        help="Seconds for the setup, for seed preparation, and for each leecher's download")
     parser.add_argument("--disk-io-workers", type=int, default=2)
     parser.add_argument("--encryption", choices=["preferred", "allowed", "required"], default="preferred")
     parser.add_argument("--seed-verify-mode", choices=["fast", "full"], default="fast")
@@ -506,12 +565,13 @@ def main():
     signal.signal(signal.SIGTERM, stop_requested)
     signal.signal(signal.SIGINT, stop_requested)
     try:
-        run(args, results)
+        (setup if args.setup else run)(args, results)
     except BaseException as error:
-        (results / "failure.txt").write_text(f"{type(error).__name__}: {error}\n")
+        record_failure(results, error)
         raise
     finally:
-        finish(results)
+        if not args.setup:
+            finish(results)
 
 
 if __name__ == "__main__":
