@@ -41,6 +41,8 @@ services:
       - "${SIZE_MIB:-1024}"
       - --piece-size-kib
       - "${PIECE_SIZE_KIB:-256}"
+      - --files
+      - "${FILES:-1}"
       - --timeout
       - "${TIMEOUT:-180}"
       - --disk-io-workers

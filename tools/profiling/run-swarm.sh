@@ -23,6 +23,7 @@ SEED_CLIENT="${SEED_CLIENT:-retransmission}"
 EVICT_CACHE="${EVICT_CACHE:-0}"
 SEED_VERIFY_MODE="${SEED_VERIFY_MODE:-fast}"
 SIZE_MIB="${SIZE_MIB:-1024}"
+FILES="${FILES:-1}"
 SEEDS="${SEEDS:-4}"
 while (( $# )); do
     case "$1" in
@@ -44,7 +45,7 @@ while (( $# )); do
             ;;
         --help|-h)
             echo "Usage: bash tools/profiling/run-swarm.sh [--block-profiling ON|OFF] [--disk-io-workers 0..64] [--encryption preferred|allowed|required] [--storage tmpfs|bind]"
-            echo "Also: DIRECTION=upload|download SIZE_MIB PIECE_SIZE_KIB SEED_VERIFY_MODE TIMEOUT BUILD_JOBS WORK_DIRECTORY"
+            echo "Also: DIRECTION=upload|download SIZE_MIB FILES=1..10000 PIECE_SIZE_KIB SEED_VERIFY_MODE TIMEOUT BUILD_JOBS WORK_DIRECTORY"
             echo "Upload: LEECHERS=1..50 SEED_CLIENT=retransmission|libtorrent EVICT_CACHE=0|1"
             echo "Download: SEEDS=1..50 SEED_UPLOAD_MBIT FAST_SEED_UPLOAD_MBIT"
             exit 0
@@ -93,6 +94,10 @@ if [[ ! "$SIZE_MIB" =~ ^[1-9][0-9]*$ ]]; then
     echo 'Size must be a positive number of MiB' >&2
     exit 1
 fi
+if [[ ! "$FILES" =~ ^[1-9][0-9]{0,3}$|^10000$ ]]; then
+    echo 'Files must be between 1 and 10000' >&2
+    exit 1
+fi
 case "$EVICT_CACHE" in
     0|1) ;;
     *) echo 'Evict cache must be 0 or 1' >&2; exit 1 ;;
@@ -106,7 +111,7 @@ if [[ "$EVICT_CACHE" == 1 && "$SEED_VERIFY_MODE" != full ]]; then
     exit 1
 fi
 export DIRECTION BLOCK_PROFILING DISK_IO_WORKERS PEER_ENCRYPTION WORK_STORAGE LEECHERS SEED_CLIENT EVICT_CACHE \
-    SEED_VERIFY_MODE SIZE_MIB SEEDS
+    SEED_VERIFY_MODE SIZE_MIB FILES SEEDS
 
 cd "$(dirname "$0")/../.."
 swarm_args=(-f tools/profiling/compose.swarm.yaml)

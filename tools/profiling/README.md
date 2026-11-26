@@ -295,6 +295,7 @@ BLOCK_PROFILING=OFF DIRECTION=download SEEDS=8 SEED_UPLOAD_MBIT=40 bash tools/pr
 | `DISK_IO_WORKERS` | `--disk-io-workers` | 2 | our seed only |
 | `PEER_ENCRYPTION` | `--encryption` | `preferred` | the seed's and leechers' mode |
 | `SIZE_MIB` | | 1024 | payload size |
+| `FILES` | | 1 | up to 10000: splits the payload into that many files in one directory, whose sizes differ by at most a byte |
 | `PIECE_SIZE_KIB` | | 256 | |
 | `SEED_VERIFY_MODE` | | `fast` | `full` checks every piece before the starting line; `fast` puts a libtorrent seed in its seed mode |
 | `TIMEOUT` | | 180 | seconds for seed preparation, and again for each download and for the forced verify |
@@ -428,8 +429,8 @@ containers, network and volumes.
   `upload_slots_per_torrent`, libtorrent's `unchoke_slots_limit`), so with
   more leechers some wait for a slot; the first-byte spread shows it.
 - Not covered: a memory limit that keeps the library cold, disk throttling,
-  network latency, CPU pinning, more than one torrent or file, and leecher
-  rate caps.
+  network latency, CPU pinning, more than one torrent, and leecher rate
+  caps.
 
 ## Code Blocks
 

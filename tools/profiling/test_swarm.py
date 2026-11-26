@@ -24,9 +24,9 @@ import unittest
 from filesystem_benchmark import disk_target_eligible, filesystem_info
 from swarm_benchmark import (LIBTORRENT_UPLOAD_TOLERANCE, MIB, aggregate, bytes_at, check_download, check_room,
                              check_run, disk_counters, download_report, evict, expected_upload_limits, finish,
-                             memory_available, memory_summary, percentile, process_memory, ram_copies, record_failure,
-                             resident_bytes, round_trips, seed_rows, setup, swarm_report, wait_for_reports,
-                             wait_for_setup)
+                             generate_payload, memory_available, memory_summary, payload_layout, percentile,
+                             process_memory, ram_copies, record_failure, resident_bytes, round_trips, seed_rows, setup,
+                             swarm_report, wait_for_reports, wait_for_setup)
 
 SEED = "172.18.0.2"
 
@@ -216,7 +216,7 @@ class HelperTest(unittest.TestCase):
             path.write_bytes(os.urandom(MIB))
             os.sync()
             self.assertEqual(resident_bytes(path), MIB)
-            result = evict(path)
+            result = evict([path])
             self.assertEqual(result, {"done": True, "resident_bytes_before": MIB})
             (Path(directory) / "empty").touch()
             self.assertEqual(resident_bytes(Path(directory) / "empty"), 0)
@@ -228,7 +228,7 @@ class HelperTest(unittest.TestCase):
             path = Path(directory) / "payload.bin"
             path.write_bytes(os.urandom(MIB))
             with self.assertRaisesRegex(RuntimeError, f"left {MIB} bytes"):
-                evict(path)
+                evict([path])
 
     def test_the_first_failure_is_kept(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -259,6 +259,8 @@ class HelperTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             for arguments, message in ((["--leechers", "51"], "between 1 and 50"),
                                        (["--seeds", "0"], "between 1 and 50"),
+                                       (["--files", "10001"], "between 1 and 10000"),
+                                       (["--files", "0"], "between 1 and 10000"),
                                        (["--seed-upload-mbit", "-1"], "cannot be negative"),
                                        (["--direction", "download", "--seed-client", "libtorrent"], "upload direction"),
                                        (["--direction", "download", "--evict-cache", "1", "--storage", "bind",
@@ -331,6 +333,24 @@ class DownloadTest(unittest.TestCase):
 
 
 class SetupTest(unittest.TestCase):
+    def test_a_payload_of_many_files_splits_it_evenly(self):
+        self.assertEqual(payload_layout(MIB, 1), [("payload.bin", MIB)])
+        layout = payload_layout(10, 4)
+        self.assertEqual(layout, [("payload/file-0.bin", 3), ("payload/file-1.bin", 3), ("payload/file-2.bin", 2),
+                                  ("payload/file-3.bin", 2)])
+        self.assertEqual(payload_layout(MIB, 1000)[-1][0], "payload/file-999.bin")
+
+    def test_the_payload_bytes_do_not_depend_on_the_number_of_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            one, many = Path(directory) / "one", Path(directory) / "many"
+            one.mkdir()
+            many.mkdir()
+            [single] = generate_payload(one, 3)
+            files = generate_payload(many, 3, 7)
+            self.assertEqual([path.relative_to(many).as_posix() for path in files],
+                             [name for name, _ in payload_layout(3 * MIB, 7)])
+            self.assertEqual(b"".join(path.read_bytes() for path in files), single.read_bytes())
+
     def test_setup_writes_the_payload_and_the_torrent(self):
         previous = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)
         self.addCleanup(signal.signal, signal.SIGTERM, previous[0])
@@ -344,7 +364,8 @@ class SetupTest(unittest.TestCase):
             results = root / "results"
             results.mkdir()
             args = argparse.Namespace(library=root / "library" / "swarm-1", direction="upload", leechers=1,
-                                      storage="bind", size_mib=2, piece_size_kib=16, timeout=10, create=create)
+                                      storage="bind", size_mib=2, files=1, piece_size_kib=16, timeout=10,
+                                      create=create)
             args.library.parent.mkdir()
             # The setup stays up until the run is over.
             (results / "done").touch()
@@ -364,6 +385,14 @@ class SetupTest(unittest.TestCase):
             self.assertEqual(json.loads((results / "setup.json").read_text())["content_root"], str(root / "seeds"))
             self.assertEqual((root / "seeds" / "payload.bin").stat().st_size, 2 * MIB)
             self.assertEqual(os.listdir(args.library), [])
+            # transmission-create gets the directory of files.
+            create.write_text(f"#!/bin/sh\necho \"$@\" > {root}/arguments\n" + create.read_text().partition("\n")[2])
+            args.library, args.seed_payload, args.files = root / "library" / "swarm-3", root / "more-seeds", 3
+            args.seed_payload.mkdir()
+            setup(args, results)
+            self.assertEqual(json.loads((results / "setup.json").read_text())["files"],
+                             ["payload/file-0.bin", "payload/file-1.bin", "payload/file-2.bin"])
+            self.assertTrue((root / "arguments").read_text().strip().endswith(f"{root}/more-seeds/payload"))
 
 
 class RunSwarmScriptTest(unittest.TestCase):
@@ -379,7 +408,7 @@ class RunSwarmScriptTest(unittest.TestCase):
             "#!/usr/bin/env python3\nimport json, os, sys\n"
             "keys = ('BLOCK_PROFILING', 'DISK_IO_WORKERS', 'PEER_ENCRYPTION', 'LEECHERS', 'SEED_CLIENT', "
             "'EVICT_CACHE', 'SEED_VERIFY_MODE', 'WORK_STORAGE', 'SWARM_RESULTS', 'RUN_ID', 'LIBRARY_TMPFS_MIB', "
-            "'DOWNLOAD_TMPFS_MIB', 'DIRECTION', 'SEEDS', 'SEED_UPLOAD_MBIT', 'FAST_SEED_UPLOAD_MBIT')\n"
+            "'DOWNLOAD_TMPFS_MIB', 'DIRECTION', 'SEEDS', 'SEED_UPLOAD_MBIT', 'FAST_SEED_UPLOAD_MBIT', 'FILES')\n"
             "with open(os.environ['STUB_CALLS'], 'a') as log:\n"
             "    log.write(json.dumps({'command': sys.argv[1:], **{key: os.environ.get(key) for key in keys}}) + '\\n')\n"
             # As the setup service does, with bind storage.
@@ -392,7 +421,7 @@ class RunSwarmScriptTest(unittest.TestCase):
                         WORK_DIRECTORY=str(root / "work"))
         for key in ("BLOCK_PROFILING", "DISK_IO_WORKERS", "PEER_ENCRYPTION", "WORK_STORAGE", "LEECHERS",
                     "SEED_CLIENT", "EVICT_CACHE", "SEED_VERIFY_MODE", "SIZE_MIB", "DIRECTION", "SEEDS",
-                    "SEED_UPLOAD_MBIT", "FAST_SEED_UPLOAD_MBIT"):
+                    "SEED_UPLOAD_MBIT", "FAST_SEED_UPLOAD_MBIT", "FILES"):
             self.env.pop(key, None)
 
     def run_script(self, *arguments, **env):
@@ -426,7 +455,7 @@ class RunSwarmScriptTest(unittest.TestCase):
     def test_flags_and_environment_reach_compose(self):
         result, calls = self.run_script("--block-profiling", "OFF", "--disk-io-workers", "4", "--encryption", "allowed",
                                         "--storage", "bind", LEECHERS="16", SEED_CLIENT="libtorrent", EVICT_CACHE="1",
-                                        SEED_VERIFY_MODE="full", SIZE_MIB="64", BLOCK_PROFILING="ON")
+                                        SEED_VERIFY_MODE="full", SIZE_MIB="64", BLOCK_PROFILING="ON", FILES="100")
         self.assertEqual(result.returncode, 0, result.stderr)
         up = next(call for call in calls if "up" in call["command"])
         self.assertEqual(up["command"][:7], ["compose", "-f", "tools/profiling/compose.swarm.yaml",
@@ -434,7 +463,7 @@ class RunSwarmScriptTest(unittest.TestCase):
         self.assertIn("leecher=16", up["command"])
         self.assertEqual((up["BLOCK_PROFILING"], up["DISK_IO_WORKERS"], up["PEER_ENCRYPTION"]), ("OFF", "4", "allowed"))
         self.assertEqual((up["WORK_STORAGE"], up["EVICT_CACHE"], up["DOWNLOAD_TMPFS_MIB"]), ("bind", "1", "128"))
-        self.assertEqual(up["SEED_VERIFY_MODE"], "full")
+        self.assertEqual((up["SEED_VERIFY_MODE"], up["FILES"]), ("full", "100"))
 
     def test_the_download_direction_scales_the_seeds(self):
         result, calls = self.run_script(DIRECTION="download", SEEDS="5", SEED_UPLOAD_MBIT="8",
@@ -473,6 +502,8 @@ class RunSwarmScriptTest(unittest.TestCase):
                                         ([], {"SEED_VERIFY_MODE": "slow"}, "fast or full"),
                                         ([], {"EVICT_CACHE": "yes"}, "0 or 1"),
                                         ([], {"SIZE_MIB": "0"}, "positive"),
+                                        ([], {"FILES": "0"}, "between 1 and 10000"),
+                                        ([], {"FILES": "10001"}, "between 1 and 10000"),
                                         (["--storage", "container-layer"], {}, "tmpfs or bind"),
                                         (["--disk-io-workers", "65"], {}, "between 0 and 64"),
                                         (["--leechers", "4"], {}, "Unknown option"),

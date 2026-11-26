@@ -79,6 +79,7 @@ RPC_PORT = 19091
 POLL_SECONDS = 0.1
 # The daemon's default per-torrent peer limit.
 MAX_PEERS = 50
+MAX_FILES = 10000
 # libtorrent's own upload counter can fall a little short of what the
 # leechers received: it has missed up to 61 blocks in 16 GiB. Our seed's
 # counter gets no margin. A leecher with a peer other than the seed fails the
@@ -116,14 +117,44 @@ def finish(results):
     (results / "done").touch()
 
 
-def generate_payload(path, size_mib):
+def payload_layout(size_bytes, files):
+    """Each file's path, relative to the payload's directory, and length.
+
+    One file is a single-file torrent. More are a directory of files whose
+    lengths differ by at most a byte.
+    """
+    if files == 1:
+        return [("payload.bin", size_bytes)]
+    length, longer = divmod(size_bytes, files)
+    width = len(str(files - 1))
+    return [(f"payload/file-{index:0{width}d}.bin", length + (index < longer)) for index in range(files)]
+
+
+def generate_payload(content_root, size_mib, files=1):
+    """Deterministic: the same bytes in the same order, however many files hold them. Returns the files."""
     rng = random.Random(0)
-    with path.open("wb") as stream:
-        for _ in range(size_mib):
-            stream.write(rng.randbytes(MIB))
-        stream.flush()
-        os.fsync(stream.fileno())
-    return [path]
+    pending = memoryview(b"")
+    paths = []
+    for relative, length in payload_layout(size_mib * MIB, files):
+        path = content_root / relative
+        path.parent.mkdir(exist_ok=True)
+        with path.open("wb") as stream:
+            while length:
+                if not pending:
+                    pending = memoryview(rng.randbytes(MIB))
+                chunk = pending[:length]
+                stream.write(chunk)
+                pending = pending[len(chunk):]
+                length -= len(chunk)
+        paths.append(path)
+    # One syncfs(2) rather than an fsync(2), and a journal commit, per file.
+    descriptor = os.open(content_root, os.O_RDONLY)
+    try:
+        if LIBC.syncfs(descriptor):
+            raise OSError(ctypes.get_errno(), f"syncfs failed on {content_root}")
+    finally:
+        os.close(descriptor)
+    return paths
 
 
 def resident_bytes(path):
@@ -144,16 +175,17 @@ def resident_bytes(path):
     return min(size, sum(page & 1 for page in vector) * mmap.PAGESIZE)
 
 
-def evict(path):
+def evict(paths):
     """Drop the payload's pages from the page cache, so the first read of each block goes to the disk."""
-    before = resident_bytes(path)
-    descriptor = os.open(path, os.O_RDONLY)
-    try:
-        os.posix_fadvise(descriptor, 0, 0, os.POSIX_FADV_DONTNEED)
-    finally:
-        os.close(descriptor)
+    before = sum(resident_bytes(path) for path in paths)
+    for path in paths:
+        descriptor = os.open(path, os.O_RDONLY)
+        try:
+            os.posix_fadvise(descriptor, 0, 0, os.POSIX_FADV_DONTNEED)
+        finally:
+            os.close(descriptor)
     # The kernel skips pages that are dirty or mapped, and some filesystems ignore the advice.
-    if after := resident_bytes(path):
+    if after := sum(resident_bytes(path) for path in paths):
         raise RuntimeError(f"Evicting the cache left {after} bytes of the payload in the page cache")
     return {"done": True, "resident_bytes_before": before}
 
@@ -502,9 +534,11 @@ def setup(args, results):
     check_room(ram_copies(args.direction, args.leechers, args.storage), size_bytes, memory_available(), free)
     content_root.mkdir(exist_ok=downloading)
     started = time.monotonic()
-    files = generate_payload(content_root / "payload.bin", args.size_mib)
+    files = generate_payload(content_root, args.size_mib, args.files)
     generated = time.monotonic()
-    make_torrent(args.create, files[0], args.piece_size_kib, results, args.timeout)
+    # payload.bin, or the directory that holds the files.
+    top = content_root / files[0].relative_to(content_root).parts[0]
+    make_torrent(args.create, top, args.piece_size_kib, results, args.timeout)
     write_json(results / "setup.json", {
         "content_root": str(content_root), "files": [str(path.relative_to(content_root)) for path in files],
         "generate_seconds": generated - started, "torrent_seconds": time.monotonic() - generated})
@@ -538,7 +572,7 @@ def run(args, results):
                             "seeds": args.seeds if downloading else None,
                             "seed_upload_mbit": args.seed_upload_mbit if downloading else None,
                             "fast_seed_upload_mbit": args.fast_seed_upload_mbit if downloading else None,
-                            "size_mib": args.size_mib,
+                            "size_mib": args.size_mib, "files": args.files,
                             "piece_size_kib": args.piece_size_kib, "timeout_seconds": args.timeout,
                             "disk_io_workers": args.disk_io_workers if ours else None,
                             "encryption": args.encryption, "seed_verify_mode": args.seed_verify_mode,
@@ -582,7 +616,7 @@ def upload(args, results, metrics, prepared, stack):
     peers_directory = results / "peers"
     seeds_directory = results / "seeds"
     content_root = Path(prepared["content_root"])
-    payload = content_root / prepared["files"][0]
+    payload = [content_root / name for name in prepared["files"]]
     seed_started = time.monotonic()
     if ours:
         process, rpc, _ = start_daemon(stack, args.daemon, args.library, results, "seed", RPC_PORT, PEER_PORT,
@@ -805,6 +839,7 @@ def main():
                         help="Download: one seed's upload limit instead, 0 for none; 'none' for no such seed")
     parser.add_argument("--size-mib", type=int, default=1024)
     parser.add_argument("--piece-size-kib", type=int, default=256)
+    parser.add_argument("--files", type=int, default=1, help="Split the payload into this many files")
     parser.add_argument("--timeout", type=float, default=180,
                         help="Seconds for the setup, for seed preparation, and again for each download and for the "
                              "forced verify")
@@ -832,6 +867,8 @@ def main():
         parser.error("evicting the cache is for the upload direction; a download starts with no payload")
     if args.size_mib <= 0 or args.timeout <= 0:
         parser.error("size and timeout must be positive")
+    if not 1 <= args.files <= min(MAX_FILES, args.size_mib * MIB):
+        parser.error(f"files must be between 1 and {MAX_FILES}, and no more than the payload's bytes")
     if args.piece_size_kib < 16 or args.piece_size_kib & (args.piece_size_kib - 1):
         parser.error("piece size must be a power of two of at least 16 KiB")
     if not 0 <= args.disk_io_workers <= 64:
