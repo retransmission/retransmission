@@ -1,0 +1,173 @@
+"""Check the swarm rig's libtorrent peer.
+
+Usage (from this directory)
+---------------------------
+    python3 -m unittest -v
+
+tools/profiling/test_swarm.py runs these too. Every test skips when the
+libtorrent Python bindings cannot be imported. The end-to-end test runs the
+seed role and the leech role as two processes on loopback with a 2 MiB torrent,
+and plays the orchestrator's part in the rendezvous.
+"""
+
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+try:
+    import libtorrent as lt
+    import peer
+except ImportError:
+    lt = peer = None
+
+PEER = Path(__file__).with_name("peer.py")
+
+
+@unittest.skipIf(peer is None, "libtorrent's Python bindings are not installed")
+class PeerTest(unittest.TestCase):
+    def test_settings_find_no_peers_and_use_no_utp(self):
+        settings = peer.session_settings("127.0.0.1:0", "preferred")
+        for key in ("enable_dht", "enable_lsd", "enable_upnp", "enable_natpmp",
+                    "enable_incoming_utp", "enable_outgoing_utp"):
+            self.assertIs(settings[key], False, key)
+
+    def test_encryption_modes_match_transmissions(self):
+        required = peer.session_settings("", "required")
+        self.assertEqual(required["out_enc_policy"], int(lt.enc_policy.forced))
+        self.assertEqual(required["in_enc_policy"], int(lt.enc_policy.forced))
+        self.assertEqual(required["allowed_enc_level"], int(lt.enc_level.rc4))
+        allowed = peer.session_settings("", "allowed")
+        self.assertEqual(allowed["out_enc_policy"], int(lt.enc_policy.disabled))
+        self.assertEqual(allowed["in_enc_policy"], int(lt.enc_policy.enabled))
+        self.assertFalse(allowed["prefer_rc4"])
+        self.assertTrue(peer.session_settings("", "preferred")["prefer_rc4"])
+
+    def test_durations_use_the_monotonic_clock(self):
+        events = {"added": (1000.0, 5.0), "connected": (999.0, 5.5), "first_byte": (1010.0, 15.5),
+                  "finished": (1020.0, 25.5)}
+        self.assertEqual(peer.durations(events), {"added_to_connected": 0.5, "connected_to_first_byte": 10.0,
+                                                  "first_byte_to_finished": 10.0, "connected_to_finished": 20.0})
+        self.assertIsNone(peer.durations({"added": (1, 1)})["first_byte_to_finished"])
+
+    def test_report_rate_spans_first_byte_to_finish(self):
+        counters = {"payload_bytes": 20 * peer.MIB, "done_bytes": 20 * peer.MIB}
+        events = {"added": (100.0, 0.0), "first_byte": (101.0, 1.0), "finished": (111.0, 11.0)}
+        report = peer.leech_report("a", {"address": "192.0.2.1", "port": 51413}, events, counters, 0,
+                                   {"192.0.2.1:51413"}, {"rc4"}, [], "finished", None, {})
+        self.assertEqual(report["mib_per_second"], 2)
+        self.assertEqual(report["seed"], "192.0.2.1:51413")
+        self.assertEqual(report["times"]["finished"], 111.0)
+        events.pop("finished")
+        self.assertIsNone(peer.leech_report("a", {"address": "192.0.2.1", "port": 1}, events, counters, 0, set(), set(),
+                                            [], "timeout", None, {})["mib_per_second"])
+
+    def test_write_json_replaces_whole_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "seed.json"
+            peer.write_json(path, {"port": 1})
+            peer.write_json(path, {"port": 2})
+            self.assertEqual(json.loads(path.read_text()), {"port": 2})
+            self.assertEqual(os.listdir(directory), ["seed.json"])
+
+    def test_waiting_ends_when_the_run_is_done(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "done").touch()
+            self.assertIsNone(peer.wait_for_json(root / "seed.json", root))
+            (root / "done").unlink()
+            peer.write_json(root / "seed.json", {"port": 3})
+            self.assertEqual(peer.wait_for_json(root / "seed.json", root), {"port": 3})
+
+
+@unittest.skipIf(peer is None, "libtorrent's Python bindings are not installed")
+class LoopbackTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.results = self.root / "results"
+        self.results.mkdir()
+
+    def start(self, *args):
+        process = subprocess.Popen([sys.executable, str(PEER), "--results", str(self.results), *args],
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(process.wait)
+        self.addCleanup(lambda: process.poll() is None and process.kill())
+        return process
+
+    def wait_for(self, path, processes, timeout=60):
+        deadline = time.monotonic() + timeout
+        while not path.exists():
+            for process in processes:
+                if process.poll() is not None:
+                    self.fail(f"peer exited ({process.returncode}): {process.stdout.read()}")
+            if time.monotonic() > deadline:
+                self.fail(f"no {path.name} after {timeout}s")
+            time.sleep(0.1)
+        return json.loads(path.read_text())
+
+    def test_leech_ends_quietly_when_the_run_ends_before_the_starting_line(self):
+        leech = self.start("--role", "leech", "--download-dir", str(self.root), "--listen", "127.0.0.1:0")
+        (self.results / "done").touch()
+        self.assertEqual(leech.wait(timeout=15), 0)
+        self.assertFalse((self.results / "peers").exists())
+
+    def test_leech_downloads_every_byte_from_the_seed(self):
+        library = self.root / "library"
+        library.mkdir()
+        payload = library / "payload.bin"
+        payload.write_bytes(os.urandom(2 * peer.MIB))
+        files = lt.file_storage()
+        lt.add_files(files, str(payload))
+        torrent = lt.create_torrent(files, 32 * 1024)
+        lt.set_piece_hashes(torrent, str(library))
+        (self.results / "payload.torrent").write_bytes(lt.bencode(torrent.generate()))
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        downloads = self.root / "downloads"
+        downloads.mkdir()
+        seed = self.start("--role", "seed", "--address", "127.0.0.1", "--port", str(port))
+        leech = self.start("--role", "leech", "--download-dir", str(downloads), "--listen", "127.0.0.1:0",
+                           "--name", "loopback")
+        peer.write_json(self.results / "baseline.json", {"payload_dir": str(library)})
+        ready = self.wait_for(self.results / "seed-ready.json", [seed, leech])
+        self.assertEqual(ready["port"], port)
+        peer.write_json(self.results / "seed.json", {**ready, "time": time.time(), "timeout_seconds": 60})
+
+        report = self.wait_for(self.results / "peers/loopback.json", [seed, leech])
+        self.assertEqual(report["outcome"], "finished")
+        self.assertEqual(report["hash_failures"], 0)
+        self.assertEqual(report["done_bytes"], 2 * peer.MIB)
+        self.assertEqual(report["seed"], f"127.0.0.1:{port}")
+        self.assertTrue(report["peers"])
+        self.assertEqual({address.rpartition(":")[0] for address in report["peers"]}, {"127.0.0.1"})
+        self.assertLessEqual(json.loads((self.results / "seed.json").read_text())["time"], report["times"]["connected"])
+        self.assertLessEqual(report["times"]["connected"], report["times"]["first_byte"])
+        self.assertLessEqual(report["times"]["first_byte"], report["times"]["finished"])
+        self.assertEqual((downloads / "payload.bin").read_bytes(), payload.read_bytes())
+
+        stats = self.wait_for(self.results / "seed-stats.json", [seed, leech])
+        deadline = time.monotonic() + 10
+        while stats["uploaded_payload_bytes"] < 2 * peer.MIB and time.monotonic() < deadline:
+            time.sleep(0.2)
+            stats = json.loads((self.results / "seed-stats.json").read_text())
+        self.assertGreaterEqual(stats["uploaded_payload_bytes"], 2 * peer.MIB)
+        self.assertFalse(stats["final"])
+        (self.results / "done").touch()
+        self.assertEqual(seed.wait(timeout=15), 0)
+        self.assertEqual(leech.wait(timeout=15), 0)
+        stats = json.loads((self.results / "seed-stats.json").read_text())
+        self.assertTrue(stats["final"])
+        self.assertGreaterEqual(stats["uploaded_payload_bytes"], 2 * peer.MIB)
+
+
+if __name__ == "__main__":
+    unittest.main()
