@@ -37,6 +37,8 @@ services:
       - "${SEED_CLIENT:-retransmission}"
       - --leechers
       - "${LEECHERS:-4}"
+      - --leecher-download-mbit
+      - "${LEECHER_DOWNLOAD_MBIT:-0}"
       - --size-mib
       - "${SIZE_MIB:-1024}"
       - --piece-size-kib
@@ -123,6 +125,8 @@ services:
       - "${PEER_TRANSPORT:-tcp}"
       - --sequential
       - "${SEQUENTIAL:-0}"
+      - --download-mbit
+      - "${LEECHER_DOWNLOAD_MBIT:-0}"
 
   baseline-seed:
     <<: *swarm-service

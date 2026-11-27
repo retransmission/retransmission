@@ -5,6 +5,7 @@ Usage
     python3 peer.py --role leech --results /results --download-dir /downloads
     python3 peer.py --role seed --results /results --payload-dir /library/payload
     python3 peer.py --role seed --results /results --payload-dir /payload --connect --upload-mbit 100
+    python3 peer.py --role leech --results /results --download-dir /downloads --download-mbit 60
     python3 peer.py --role leech --results /results --download-dir /downloads --transport utp
     python3 peer.py --help
 
@@ -32,7 +33,8 @@ waits for is written under a temporary name and renamed into place.
 - done: the run is over. Every peer exits.
 
 The leech role adds the torrent once seed.json appears, connects to the seed,
-and keeps what it downloads. Once finished it pauses, so it serves no one.
+and keeps what it downloads, no faster than --download-mbit. Once finished it
+pauses, so it serves no one.
 The seed role adds the torrent from the payload in --payload-dir, announces
 itself in seeds/ once it serves, and counts its totals from the starting
 line on. With --connect it waits for downloader.json instead of seed.json,
@@ -105,19 +107,25 @@ def new_session(listen, encryption, transport="tcp"):
     return lt.session(session_settings(listen, encryption, transport), 0)
 
 
-def upload_limit(mbit):
+def rate_limit(mbit):
     """Megabits per second as libtorrent's bytes per second; 0 is no limit."""
     return round(mbit * 1_000_000 / 8)
 
 
-def limit_upload(session, bytes_per_second):
-    session.apply_settings({"upload_rate_limit": bytes_per_second})
-    # libtorrent's default filter puts peers on private networks, such as
-    # the rig's, in a local peer class that the session's rate limit skips.
-    every_peer = lt.ip_filter()
-    every_peer.add_rule("0.0.0.0", "255.255.255.255", 1 << lt.session.global_peer_class_id)
-    every_peer.add_rule("::", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", 1 << lt.session.global_peer_class_id)
-    session.set_peer_class_filter(every_peer)
+def limit_rate(session, setting, bytes_per_second):
+    """Caps every peer at bytes_per_second, 0 being no cap; setting: upload_rate_limit or download_rate_limit.
+
+    Returns the cap that libtorrent holds, which is 0 for one it cannot hold.
+    """
+    if bytes_per_second:
+        session.apply_settings({setting: bytes_per_second})
+        # libtorrent's default filter puts peers on private networks, such as
+        # the rig's, in a local peer class that the session's rate limit skips.
+        every_peer = lt.ip_filter()
+        every_peer.add_rule("0.0.0.0", "255.255.255.255", 1 << lt.session.global_peer_class_id)
+        every_peer.add_rule("::", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", 1 << lt.session.global_peer_class_id)
+        session.set_peer_class_filter(every_peer)
+    return session.get_settings()[setting]
 
 
 def write_json(path, value):
@@ -191,7 +199,7 @@ def piece_order_displacement(finished):
 
 
 def leech_report(name, seed, events, status, hash_failures, peers, encryption, samples, outcome, error, cpu,
-                 sequential=False, finished_pieces=(), seen=()):
+                 sequential=False, finished_pieces=(), seen=(), download_limit=0):
     spans = durations(events)
     seconds = spans["first_byte_to_finished"]
     payload = status["payload_bytes"]
@@ -209,6 +217,7 @@ def leech_report(name, seed, events, status, hash_failures, peers, encryption, s
         "connections": connection_rows(seen),
         "cpu": cpu,
         "sequential": sequential,
+        "download_limit_bytes_per_second": download_limit,
         "piece_order_displacement": piece_order_displacement(finished_pieces),
         "samples": samples,
     }
@@ -258,6 +267,7 @@ def leech(args):
 def download(args, name, session, seed):
     results = args.results
     cpu_start = cpu_times()
+    limit = limit_rate(session, "download_rate_limit", rate_limit(args.download_mbit))
     params = lt.add_torrent_params()
     params.ti = lt.torrent_info(str(results / "payload.torrent"))
     params.save_path = str(args.download_dir)
@@ -314,7 +324,7 @@ def download(args, name, session, seed):
     handle.pause()
     report = leech_report(name, seed, events, status_counters(handle.status()), hash_failures, peers, encryption,
                           samples, outcome, error, cpu_delta(cpu_start, cpu_times()), args.sequential, finished_pieces,
-                          seen)
+                          seen, limit)
     write_json(results / "peers" / f"{name}.json", report)
     print(f"{name}: {outcome}, {report['payload_bytes']} bytes, {hash_failures} hash failures", flush=True)
 
@@ -330,9 +340,7 @@ def seed(args):
         if run_over(results):
             return
         time.sleep(POLL_SECONDS)
-    limit = upload_limit(args.upload_mbit)
-    if limit:
-        limit_upload(session, limit)
+    limit = limit_rate(session, "upload_rate_limit", rate_limit(args.upload_mbit))
     params = lt.add_torrent_params()
     params.ti = lt.torrent_info(str(torrent))
     params.save_path = str(args.payload_dir)
@@ -401,6 +409,8 @@ def main():
     parser.add_argument("--name", help="Report name (default: the host name)")
     parser.add_argument("--sequential", choices=["0", "1"], default="0",
                         help="Leech: 1 downloads pieces in index order (libtorrent's sequential_download)")
+    parser.add_argument("--download-mbit", type=float, default=0,
+                        help="Leech: download limit in megabits per second, protocol overhead included; 0 is none")
     parser.add_argument("--payload-dir", type=Path, help="Seed: the directory that holds the payload")
     parser.add_argument("--address", help="Seed: the address leechers connect to (default: the host name's)")
     parser.add_argument("--port", type=int, default=51413, help="Seed: listening port")
@@ -416,8 +426,8 @@ def main():
         parser.error("the leech role needs --download-dir")
     if args.role == "seed" and args.payload_dir is None:
         parser.error("the seed role needs --payload-dir")
-    if args.upload_mbit < 0:
-        parser.error("the upload limit cannot be negative")
+    if args.upload_mbit < 0 or args.download_mbit < 0:
+        parser.error("rate limits cannot be negative")
     args.sequential = args.sequential == "1"
     args.address = args.address or socket.gethostbyname(socket.gethostname())
     signal.signal(signal.SIGTERM, lambda *_: stop_requested.set())

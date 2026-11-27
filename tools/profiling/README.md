@@ -244,6 +244,7 @@ the work. `benchmark.py` measures one daemon downloading from another.
 ```sh
 bash tools/profiling/run-swarm.sh
 BLOCK_PROFILING=OFF LEECHERS=16 DISK_IO_WORKERS=4 bash tools/profiling/run-swarm.sh
+BLOCK_PROFILING=OFF LEECHERS=16 LEECHER_DOWNLOAD_MBIT=60 bash tools/profiling/run-swarm.sh
 BLOCK_PROFILING=OFF SEED_CLIENT=libtorrent bash tools/profiling/run-swarm.sh
 BLOCK_PROFILING=OFF DIRECTION=download SEEDS=8 SEED_UPLOAD_MBIT=40 bash tools/profiling/run-swarm.sh
 BLOCK_PROFILING=OFF PEER_TRANSPORT=utp bash tools/profiling/run-swarm.sh
@@ -286,6 +287,7 @@ BLOCK_PROFILING=OFF PEER_TRANSPORT=utp bash tools/profiling/run-swarm.sh
 | :-- | :-- | :-- | :-- |
 | `DIRECTION` | | `upload` | or `download`: the daemon downloads from libtorrent seeds |
 | `LEECHERS` | | 4 | upload: 1 to 50, the daemon's per-torrent peer limit |
+| `LEECHER_DOWNLOAD_MBIT` | | none | upload: each leecher's download cap in Mbit/s (libtorrent's `download_rate_limit`), to measure the seed at realistic rates rather than at loopback speed |
 | `SEED_CLIENT` | | `retransmission` | upload: or `libtorrent`, the baseline |
 | `EVICT_CACHE` | | 0 | upload: 1 drops the payload from the page cache just before the starting line; needs `bind` and `SEED_VERIFY_MODE=full` |
 | `SEEDS` | | 4 | download: 1 to 50 libtorrent seeds |
@@ -367,8 +369,8 @@ built on libtorrent, which tries µTP first, so µTP is the common case.
   4 MiB of receive buffer and 1 MiB of send buffer; it gets no more than
   `net.core.rmem_max` and `net.core.wmem_max`, which the daemon's
   `transports` records.
-- Every other setting works over either transport. `SEED_UPLOAD_MBIT` caps
-  µTP as it caps TCP.
+- Every other setting works over either transport. `SEED_UPLOAD_MBIT` and
+  `LEECHER_DOWNLOAD_MBIT` cap µTP as they cap TCP.
 
 ### Limits on the daemon
 
@@ -540,6 +542,7 @@ monotonic clock.
   handshake, when it received its first payload byte, and when it finished;
   payload, failed and redundant bytes; MiB/s from first byte to finish; hash
   failures; every peer it saw; negotiated encryption;
+  `download_limit_bytes_per_second`, the cap libtorrent holds, 0 for none;
   whether it downloaded sequentially, and `piece_order_displacement`: the
   mean distance between each piece's index and its place in the order the
   leecher finished them, over the piece count. 0 is index order and random
@@ -608,8 +611,9 @@ Downloading, `metrics.json` has these instead of `leechers`, `swarm` and
   19.5 s.
 - `downloader.peers`: every address the daemon had as a peer.
 
-An upload run fails when a leecher reports a hash failure, has not finished
-by the timeout, or saw a peer other than the seed; when the daemon exits
+An upload run fails when a leecher reports a hash failure or a download cap
+other than the settings', has not finished by the timeout, or saw a peer
+other than the seed; when the daemon exits
 early; or when the seed uploaded less than `LEECHERS` x the payload. The
 baseline needs 99.9% of that, because libtorrent's own upload counter can
 miss a few blocks.
@@ -636,9 +640,9 @@ kills from `memory.events`.
   it. `EVICT_CACHE=1` makes only that first read come from the disk.
 - Both seeds unchoke 8 peers at a time by default (Transmission's
   `upload_slots_per_torrent`, libtorrent's `unchoke_slots_limit`), so with
-  more leechers some wait for a slot; the first-byte spread shows it.
-- Not covered: network latency, CPU pinning, more than one torrent, and
-  leecher rate caps.
+  more leechers some wait for a slot; the first-byte spread shows it. With
+  `LEECHER_DOWNLOAD_MBIT`, the seed uploads at no more than 8 times the cap.
+- Not covered: network latency, CPU pinning, and more than one torrent.
 - µTP's congestion control backs off as queuing delay grows, and the rig's
   network adds no delay of its own: a `utp` run measures µTP's per-packet
   costs, not how it yields to other traffic.

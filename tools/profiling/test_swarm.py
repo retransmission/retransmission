@@ -25,7 +25,7 @@ import cgroup_v2
 from filesystem_benchmark import disk_target_eligible, filesystem_info
 from swarm_benchmark import (LIBTORRENT_UPLOAD_TOLERANCE, MIB, SHIM_COUNTERS, add_default_route, aggregate, bytes_at,
                              check_download, check_room, check_run, connection_rows, daemon_connections, daemon_transports, disk_counters,
-                             download_report, evict, expected_upload_limits, finish, generate_payload, memory_available,
+                             download_limit_problems, download_report, evict, expected_upload_limits, finish, generate_payload, memory_available,
                              memory_summary, oom_kills, payload_layout, percentile, process_memory, ram_copies,
                              record_failure, resident_bytes, round_trips, seed_rows, setup, shim_delta, shim_report,
                              source_address_problems, swarm_report, transport_counts, transport_problems, udp_buffer_max, wait_for_reports,
@@ -138,6 +138,19 @@ class CheckTest(unittest.TestCase):
         metrics = {"settings": {"leechers": 2, "seed_client": "libtorrent"}, **aggregate(reports, 1000)}
         lines = swarm_report(metrics).splitlines()
         self.assertRegex(lines[3], r"^b +10\.00 +10\.00 +- +0$")
+
+    def test_leechers_must_report_the_download_limit_asked_for(self):
+        reports = [leecher("a", 10, 20, download_limit_bytes_per_second=7_500_000),
+                   leecher("b", 10, 20, download_limit_bytes_per_second=0),
+                   {"name": "c", "outcome": "error", "error": "boom"}]
+        rows = aggregate(reports, 1000)["leechers"]
+        self.assertEqual(rows[0]["download_limit_bytes_per_second"], 7_500_000)
+        self.assertEqual(download_limit_problems(rows, 60),
+                         ["b: download limit 0 bytes per second; the settings ask for 7500000"])
+        metrics = {"settings": {"leechers": 1, "seed_client": "retransmission", "leecher_download_mbit": 60},
+                   **aggregate(reports[:1], 1000)}
+        self.assertEqual(swarm_report(metrics).splitlines()[0],
+                         "1 leechers, each downloading at up to 60 Mbit/s, seed: retransmission")
 
 
 class TransportTest(unittest.TestCase):
@@ -388,7 +401,14 @@ class HelperTest(unittest.TestCase):
                                         "need --sync-on-close 1"),
                                        (["--files", "0"], "between 1 and 10000"),
                                        (["--transport", "quic"], "invalid choice"),
-                                       (["--seed-upload-mbit", "-1"], "cannot be negative"),
+                                       (["--seed-upload-mbit", "-1"], "rate limits must be 0"),
+                                       (["--leecher-download-mbit", "-1"], "rate limits must be 0"),
+                                       (["--leecher-download-mbit", "17180"], "(17179 Mbit/s), as libtorrent holds them"),
+                                       (["--leecher-download-mbit", "0.000001"], "rate limits must be 0"),
+                                       (["--direction", "download", "--fast-seed-upload-mbit", "20000"],
+                                        "as libtorrent holds them"),
+                                       (["--direction", "download", "--leecher-download-mbit", "60"],
+                                        "upload direction"),
                                        (["--direction", "download", "--seed-client", "libtorrent"], "upload direction"),
                                        (["--direction", "download", "--evict-cache", "1", "--storage", "bind",
                                          "--seed-verify-mode", "full"], "upload direction"),
@@ -655,7 +675,7 @@ class RunSwarmScriptTest(unittest.TestCase):
             "'DOWNLOAD_TMPFS_MIB', 'DIRECTION', 'SEEDS', 'SEED_UPLOAD_MBIT', 'FAST_SEED_UPLOAD_MBIT', 'FILES', "
             "'IO_DEVICE_NUMBER', 'DAEMON_MEMORY_MIB', 'DAEMON_CPUS', 'READ_MIB_PER_SECOND', 'READ_IOPS', "
             "'INLINE_READS', 'SYNC_ON_CLOSE', 'WRITE_MIB_PER_SECOND', 'WRITE_IOPS', 'SEQUENTIAL', "
-            "'WRITE_PACE_MIB_PER_SECOND', 'IO_DELAY_MS', 'PEER_TRANSPORT')\n"
+            "'WRITE_PACE_MIB_PER_SECOND', 'IO_DELAY_MS', 'PEER_TRANSPORT', 'LEECHER_DOWNLOAD_MBIT')\n"
             "limits = [open(path).read() for path in sys.argv if path.endswith('compose.limits.yaml')]\n"
             "with open(os.environ['STUB_CALLS'], 'a') as log:\n"
             "    log.write(json.dumps({'command': sys.argv[1:], 'limits': limits,\n"
@@ -682,7 +702,8 @@ class RunSwarmScriptTest(unittest.TestCase):
                     "SEED_CLIENT", "EVICT_CACHE", "SEED_VERIFY_MODE", "SIZE_MIB", "DIRECTION", "SEEDS",
                     "SEED_UPLOAD_MBIT", "FAST_SEED_UPLOAD_MBIT", "FILES", "DAEMON_MEMORY_MIB", "DAEMON_CPUS",
                     "READ_MIB_PER_SECOND", "READ_IOPS", "INLINE_READS", "SYNC_ON_CLOSE", "WRITE_MIB_PER_SECOND",
-                    "WRITE_IOPS", "SEQUENTIAL", "WRITE_PACE_MIB_PER_SECOND", "IO_DELAY_MS", "PEER_TRANSPORT"):
+                    "WRITE_IOPS", "SEQUENTIAL", "WRITE_PACE_MIB_PER_SECOND", "IO_DELAY_MS", "PEER_TRANSPORT",
+                    "LEECHER_DOWNLOAD_MBIT"):
             self.env.pop(key, None)
 
     def run_script(self, *arguments, **env):
@@ -801,6 +822,13 @@ services:
                 self.assertEqual(calls[2]["PEER_TRANSPORT"], "utp")
                 self.assertIn("PEER_TRANSPORT=utp", result.stdout)
 
+    def test_the_leecher_download_cap_reaches_compose(self):
+        result, calls = self.run_script(LEECHER_DOWNLOAD_MBIT="60")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls[2]["LEECHER_DOWNLOAD_MBIT"], "60")
+        self.assertIn("LEECHER_DOWNLOAD_MBIT=60", result.stdout)
+        self.assertEqual(self.run_script(LEECHER_DOWNLOAD_MBIT="17179")[0].returncode, 0)
+
     def test_only_our_daemon_over_utp_gets_the_route_override(self):
         route = "tools/profiling/compose.swarm.route.yaml"
         for settings, wanted in (({"PEER_TRANSPORT": "utp"}, True), ({"PEER_TRANSPORT": "both"}, True),
@@ -875,6 +903,14 @@ services:
                                         ([], {"DIRECTION": "download", "SYNC_ON_CLOSE": "2"}, "0 or 1"),
                                         ([], {"SEQUENTIAL": "yes"}, "0 or 1"),
                                         ([], {"PEER_TRANSPORT": "quic"}, "tcp, utp, or both"),
+                                        ([], {"LEECHER_DOWNLOAD_MBIT": "0"}, "positive number"),
+                                        ([], {"LEECHER_DOWNLOAD_MBIT": "17180"}, "17179 Mbit/s"),
+                                        ([], {"LEECHER_DOWNLOAD_MBIT": "0.000001"}, "from 1 to 2147483647 bytes"),
+                                        ([], {"DIRECTION": "download", "SEED_UPLOAD_MBIT": "20000"}, "17179 Mbit/s"),
+                                        ([], {"DIRECTION": "download", "FAST_SEED_UPLOAD_MBIT": "20000"},
+                                         "17179 Mbit/s"),
+                                        ([], {"DIRECTION": "download", "LEECHER_DOWNLOAD_MBIT": "60"},
+                                         "LEECHER_DOWNLOAD_MBIT does not apply"),
                                         ([], {"WRITE_PACE_MIB_PER_SECOND": "30"}, "does not apply to the upload"),
                                         ([], {"DIRECTION": "download", "WRITE_PACE_MIB_PER_SECOND": "0"},
                                          "positive number"),

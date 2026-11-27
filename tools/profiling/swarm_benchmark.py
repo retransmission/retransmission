@@ -19,7 +19,8 @@ instead, and each seed connects to the daemon.
 
 Peers reach each other through those files alone, so every byte must come
 from a peer under test. An upload run fails when a leecher reports a hash
-failure, has not finished by the timeout, or saw a peer other than the seed;
+failure or a download limit other than --leecher-download-mbit, has not
+finished by the timeout, or saw a peer other than the seed;
 when the daemon exits early; or when the seed uploaded less than leechers x
 payload (99.9% of it for libtorrent). A download run fails when the daemon
 has not finished by the timeout, discarded a piece that failed its hash
@@ -389,7 +390,8 @@ def aggregate(reports, starting_line):
                      **{key: report.get(key) for key in ("payload_bytes", "total_bytes", "done_bytes", "failed_bytes",
                                                          "redundant_bytes", "mib_per_second", "hash_failures",
                                                          "peers", "encryption", "connections", "cpu",
-                                                         "sequential", "piece_order_displacement")}})
+                                                         "sequential", "piece_order_displacement",
+                                                         "download_limit_bytes_per_second")}})
     swarm = {"reported": len(rows), "finished": sum(row["finished_seconds"] is not None for row in rows)}
     if rows and swarm["finished"] == len(rows):
         last = max(row["finished_seconds"] for row in rows)
@@ -539,17 +541,28 @@ def transport_line(counts, sides):
         for side in sides)
 
 
-def upload_limit(mbit):
+# libtorrent holds a rate limit as an int of bytes per second, and takes a larger one as 0, no limit.
+LIBTORRENT_RATE_LIMIT_MAX = 2**31 - 1
+
+
+def rate_limit(mbit):
     """Megabits per second as libtorrent's bytes per second, as swarm/peer.py converts them; 0 is no limit."""
     return round(mbit * 1_000_000 / 8)
 
 
 def expected_upload_limits(seeds, mbit, fast_mbit):
     """Each seed's upload limit, sorted: one seed has the fast limit when there is one."""
-    limits = [upload_limit(mbit)] * seeds
+    limits = [rate_limit(mbit)] * seeds
     if fast_mbit is not None:
-        limits[0] = upload_limit(fast_mbit)
+        limits[0] = rate_limit(fast_mbit)
     return sorted(limits)
+
+
+def download_limit_problems(rows, mbit):
+    """Leechers whose reported download limit differs from mbit's."""
+    expected = rate_limit(mbit)
+    return [f"{row['name']}: download limit {limit} bytes per second; the settings ask for {expected}"
+            for row in rows if (limit := row["download_limit_bytes_per_second"]) not in (None, expected)]
 
 
 def seed_rows(seeds, size_bytes, seconds):
@@ -684,7 +697,9 @@ def round_trip_line(trips):
 
 def swarm_report(metrics):
     swarm = metrics["swarm"]
-    lines = [f"{metrics['settings']['leechers']} leechers, seed: {metrics['settings']['seed_client']}",
+    settings = metrics["settings"]
+    cap = f", each downloading at up to {mbit:g} Mbit/s" if (mbit := settings.get("leecher_download_mbit")) else ""
+    lines = [f"{settings['leechers']} leechers{cap}, seed: {settings['seed_client']}",
              f"{'Leecher':16} {'First byte s':>12} {'Finished s':>10} {'MiB/s':>8} {'Hash fails':>10}"]
     for row in metrics["leechers"]:
         # A download that finishes between two of the leecher's polls has no rate.
@@ -809,6 +824,7 @@ def run(args, results):
     downloading = args.direction == "download"
     metrics = {"settings": {"direction": args.direction, "seed_client": None if downloading else args.seed_client,
                             "leechers": None if downloading else args.leechers,
+                            "leecher_download_mbit": None if downloading else args.leecher_download_mbit,
                             "seeds": args.seeds if downloading else None,
                             "seed_upload_mbit": args.seed_upload_mbit if downloading else None,
                             "fast_seed_upload_mbit": args.fast_seed_upload_mbit if downloading else None,
@@ -994,6 +1010,7 @@ def upload(args, results, metrics, prepared, stack, shim):
                               "leechers": transport_counts(leecher_connections)}
     problems = check_run(reports, args.leechers, size_bytes, address, uploaded,
                          0 if ours else LIBTORRENT_UPLOAD_TOLERANCE)
+    problems += download_limit_problems(metrics["leechers"], args.leecher_download_mbit)
     if ours and utp:
         problems += source_address_problems(results / "seed.log")
     problems += transport_problems(args.transport, [("The seed", metrics["seed"]["connections"])]
@@ -1160,6 +1177,8 @@ def main():
     parser.add_argument("--seed-client", choices=["retransmission", "libtorrent"], default="retransmission",
                         help="Upload: the seed under test")
     parser.add_argument("--leechers", type=int, default=4, help="Upload: how many leechers")
+    parser.add_argument("--leecher-download-mbit", type=float, default=0,
+                        help="Upload: each leecher's download limit in megabits per second; 0 is none")
     parser.add_argument("--seeds", type=int, default=4, help="Download: how many libtorrent seeds")
     parser.add_argument("--seed-payload", type=Path, default=Path("/seed-payload"),
                         help="Download: where --setup writes the seeds' copy of the payload")
@@ -1219,8 +1238,13 @@ def main():
         parser.error(f"leechers must be between 1 and {MAX_PEERS}")
     if not 1 <= args.seeds <= MAX_PEERS:
         parser.error(f"seeds must be between 1 and {MAX_PEERS}")
-    if args.seed_upload_mbit < 0 or (args.fast_seed_upload_mbit or 0) < 0:
-        parser.error("upload limits cannot be negative")
+    # A rate under a byte per second rounds to 0, which is no limit.
+    if any(mbit and not 1 <= rate_limit(mbit) <= LIBTORRENT_RATE_LIMIT_MAX
+           for mbit in (args.seed_upload_mbit, args.fast_seed_upload_mbit, args.leecher_download_mbit)):
+        parser.error(f"rate limits must be 0, for none, or from 1 to {LIBTORRENT_RATE_LIMIT_MAX} bytes per second "
+                     f"({LIBTORRENT_RATE_LIMIT_MAX * 8 // 1_000_000} Mbit/s), as libtorrent holds them")
+    if args.leecher_download_mbit and args.direction != "upload":
+        parser.error("--leecher-download-mbit is for the upload direction's leechers")
     if args.direction == "download" and args.seed_client != "retransmission":
         parser.error("the download direction measures our daemon; the baseline seed is for the upload direction")
     io_caps = (args.read_mib_per_second, args.read_iops, args.write_mib_per_second, args.write_iops)

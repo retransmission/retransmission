@@ -61,10 +61,17 @@ class PeerTest(unittest.TestCase):
         self.assertEqual(peer.piece_order_displacement([3, 2, 1, 0]), 0.5)
         self.assertIsNone(peer.piece_order_displacement([]))
 
-    def test_upload_limits_are_bytes_per_second(self):
-        self.assertEqual(peer.upload_limit(8), 1_000_000)
-        self.assertEqual(peer.upload_limit(0.5), 62_500)
-        self.assertEqual(peer.upload_limit(0), 0)
+    def test_rate_limits_are_bytes_per_second(self):
+        self.assertEqual(peer.rate_limit(8), 1_000_000)
+        self.assertEqual(peer.rate_limit(0.5), 62_500)
+        self.assertEqual(peer.rate_limit(0), 0)
+
+    def test_a_cap_reports_what_libtorrent_holds(self):
+        session = peer.new_session("127.0.0.1:0", "preferred")
+        self.assertEqual(peer.limit_rate(session, "download_rate_limit", 7_500_000), 7_500_000)
+        self.assertEqual(peer.limit_rate(session, "upload_rate_limit", 0), 0)
+        # One past the largest int leaves no cap at all.
+        self.assertEqual(peer.limit_rate(session, "download_rate_limit", 2**31), 0)
 
     def test_durations_use_the_monotonic_clock(self):
         events = {"added": (1000.0, 5.0), "connected": (999.0, 5.5), "first_byte": (1010.0, 15.5),
@@ -78,12 +85,13 @@ class PeerTest(unittest.TestCase):
         events = {"added": (100.0, 0.0), "first_byte": (101.0, 1.0), "finished": (111.0, 11.0)}
         report = peer.leech_report("a", {"address": "192.0.2.1", "port": 51413}, events, counters, 0,
                                    {"192.0.2.1:51413"}, {"rc4"}, [], "finished", None, {}, True, [1, 0],
-                                   {("192.0.2.1:51413", "utp", False)})
+                                   {("192.0.2.1:51413", "utp", False)}, 7_500_000)
         self.assertEqual(report["mib_per_second"], 2)
         self.assertEqual(report["seed"], "192.0.2.1:51413")
         self.assertEqual(report["times"]["finished"], 111.0)
         self.assertEqual((report["sequential"], report["piece_order_displacement"]), (True, 0.5))
         self.assertEqual(report["connections"], [{"peer": "192.0.2.1:51413", "transport": "utp", "incoming": False}])
+        self.assertEqual(report["download_limit_bytes_per_second"], 7_500_000)
         events.pop("finished")
         self.assertIsNone(peer.leech_report("a", {"address": "192.0.2.1", "port": 1}, events, counters, 0, set(), set(),
                                             [], "timeout", None, {})["mib_per_second"])
@@ -208,7 +216,7 @@ class LoopbackTest(unittest.TestCase):
         # The seed opened the connection.
         self.assertEqual({(row["transport"], row["incoming"]) for row in stats["connections"]}, {(transport, False)})
 
-    def test_leech_downloads_every_byte_from_the_seed(self):
+    def test_leech_downloads_every_byte_from_the_seed_at_its_download_limit(self):
         for transport in ("tcp", "utp"):
             with self.subTest(transport=transport):
                 self.fresh(f"leech-{transport}")
@@ -219,11 +227,12 @@ class LoopbackTest(unittest.TestCase):
         port = self.free_port()
         downloads = self.root / "downloads"
         downloads.mkdir()
-        # 2 MiB at 5 MB/s outlasts several of the seed's looks at its connections, 0.1 s apart.
         seed = self.start("--role", "seed", "--address", "127.0.0.1", "--port", str(port), "--payload-dir", str(library),
-                          "--name", "seed", "--transport", transport, "--upload-mbit", "40")
+                          "--name", "seed", "--transport", transport)
+        # 2 MiB at 2 MB/s; on loopback the seed sends it in a fraction of that without the limit. That also outlasts
+        # several of the seed's looks at its connections, 0.1 s apart.
         leech = self.start("--role", "leech", "--download-dir", str(downloads), "--listen", "127.0.0.1:0",
-                           "--name", "loopback", "--sequential", "1", "--transport", transport)
+                           "--name", "loopback", "--sequential", "1", "--transport", transport, "--download-mbit", "16")
         seed_report = self.results / "seeds/seed.json"
         ready = self.wait_for(seed_report, [seed, leech])
         self.assertEqual((ready["port"], ready["error"], ready["final"]), (port, None, False))
@@ -233,6 +242,8 @@ class LoopbackTest(unittest.TestCase):
         report = self.wait_for(self.results / "peers/loopback.json", [seed, leech])
         self.assertEqual(report["outcome"], "finished")
         self.assertEqual(report["hash_failures"], 0)
+        self.assertEqual(report["download_limit_bytes_per_second"], 2_000_000)
+        self.assertGreater(report["seconds"]["first_byte_to_finished"], 0.8)
         # 64 pieces in index order but for the few in flight at once.
         self.assertTrue(report["sequential"])
         self.assertLess(report["piece_order_displacement"], 0.1)
