@@ -72,6 +72,7 @@ import socket
 import statistics
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -171,6 +172,10 @@ class Shim:
 
 def shim_delta(before, after):
     return None if before is None else {key: after[key] - before[key] for key in before}
+
+
+class Refused(Exception):
+    """The command line asked for something the benchmark does not do."""
 
 
 class Interrupted(Exception):
@@ -1164,8 +1169,32 @@ def stop_requested(signum, _frame):
     raise Interrupted(f"Stopped by {signal.Signals(signum).name}: the run was interrupted, or a peer container exited")
 
 
+def results_argument(argv):
+    """--results as given, or None. Read apart from the other arguments, for when those are refused."""
+    for index, argument in enumerate(argv):
+        if argument == "--results" and index + 1 < len(argv):
+            return Path(argv[index + 1])
+        if argument.startswith("--results="):
+            return Path(argument.partition("=")[2])
+    return None
+
+
+class Parser(argparse.ArgumentParser):
+    """Ends the run when it refuses the command line.
+
+    Compose can start a peer after this process has exited, and that peer waits for `done`.
+    """
+
+    def error(self, message):
+        results = results_argument(sys.argv[1:])
+        if results is not None and results.is_dir():
+            record_failure(results, Refused(message))
+            (results / "done").touch()
+        super().error(message)
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = Parser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--results", type=Path, required=True, help="This run's rendezvous and results directory")
     parser.add_argument("--setup", action="store_true",
                         help="Generate the payload and the torrent, then wait for the run to end; the run waits "

@@ -384,7 +384,7 @@ class HelperTest(unittest.TestCase):
             self.assertTrue((Path(directory) / "done").exists())
             self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
 
-    def test_arguments_fail_before_any_work(self):
+    def test_a_refused_argument_ends_the_run_before_any_work(self):
         script = Path(__file__).with_name("swarm_benchmark.py")
         with tempfile.TemporaryDirectory() as directory:
             for arguments, message in ((["--leechers", "51"], "between 1 and 50"),
@@ -427,7 +427,21 @@ class HelperTest(unittest.TestCase):
                                             capture_output=True, text=True)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(message, result.stderr)
+                    self.assertEqual(sorted(os.listdir(directory)), ["done", "failure.txt"])
+                    reason = Path(directory, "failure.txt").read_text()
+                    self.assertTrue(reason.startswith("Refused: "), reason)
+                    self.assertIn(message, reason)
+                    for name in ("done", "failure.txt"):
+                        os.unlink(os.path.join(directory, name))
+            for arguments in (["--results", directory, "--help"], [f"--results={directory}", "--help"]):
+                with self.subTest(arguments=arguments):
+                    result = subprocess.run([sys.executable, str(script), *arguments], capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0)
                     self.assertEqual(os.listdir(directory), [])
+            result = subprocess.run([sys.executable, str(script), f"--results={directory}", "--leechers", "51"],
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(sorted(os.listdir(directory)), ["done", "failure.txt"])
 
 
 def seed(name, uploaded, limit=0, **changes):
