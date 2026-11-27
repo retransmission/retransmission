@@ -158,6 +158,8 @@ def start_daemon(stack, binary, root, output, name, rpc_port, peer_port, disk_io
         "rpc_host_whitelist_enabled": False, "peer_port": peer_port,
         "peer_port_random_on_start": False, "dht_enabled": False,
         "lpd_enabled": False, "pex_enabled": False, "utp_enabled": utp,
+        # No lookup of the daemon's global address, which it makes once it has a route out.
+        "ip_endpoints_ipv4": [], "ip_endpoints_ipv6": [],
         "port_forwarding_enabled": False, "speed_limit_up_enabled": False,
         "speed_limit_down_enabled": False, "alt_speed_enabled": False,
         "download_dir": str(download), "incomplete_dir_enabled": False,

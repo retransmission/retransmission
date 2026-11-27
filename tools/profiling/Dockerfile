@@ -40,5 +40,10 @@ RUN --mount=type=cache,id=retransmission-profile-ccache-${TARGETARCH},target=/ro
     && ccache --show-stats
 # The swarm rig preloads this into the daemon when a shim setting asks for it.
 RUN cc -O2 -Wall -Wextra -Werror -shared -fPIC -o /build/swarm-shim.so tools/profiling/swarm_shim.c -ldl
+# The swarm rig runs this for µTP runs. Its file capability, CAP_NET_ADMIN
+# (bit 12) permitted and effective in revision 2 of security.capability,
+# works only in a container that run-swarm.sh gives that capability.
+RUN cc -O2 -Wall -Wextra -Werror -o /build/swarm-route tools/profiling/swarm_route.c \
+    && python3 -c 'import os, struct; os.setxattr("/build/swarm-route", "security.capability", struct.pack("<5I", 0x02000001, 1 << 12, 0, 0, 0))'
 
 ENTRYPOINT ["python3", "/src/tools/profiling/benchmark.py"]

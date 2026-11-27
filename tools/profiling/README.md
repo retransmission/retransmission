@@ -343,13 +343,13 @@ built on libtorrent, which tries µTP first, so µTP is the common case.
 | `utp` | µTP and TCP on | µTP on; TCP off, incoming and outgoing |
 | `both` | µTP and TCP on | µTP and TCP on |
 
-- Important: our daemon cannot use µTP in the rig. It sends no UDP to an
-  address other than loopback until it finds a route to the internet, by
-  connecting a UDP socket to a public address, and the rig's network has
-  no route out. A `utp` run with our daemon times out with no payload, and
-  `both` falls back to TCP once libtorrent's µTP attempt goes unanswered.
-  The daemon's log says "Couldn't obtain source address in any IP
-  protocol".
+- Our daemon sends no UDP to another host until it finds its source
+  address by routing to a public address, so for `utp` and `both`
+  run-swarm.sh gives its container an on-link default route
+  (`compose.swarm.route.yaml`, `swarm_route.c`). Packets for outside
+  addresses still go nowhere: no host on the internal network answers for
+  them. Every daemon in the rig has empty `ip_endpoints_ipv4` and
+  `ip_endpoints_ipv6`, so it does not look up its global address.
 - `utp` leaves our daemon at its default transports, as in `both`. A TCP
   connection needs both ends, and libtorrent neither opens nor accepts one.
 - libtorrent opens every connection in the rig: leechers connect to the
@@ -362,8 +362,6 @@ built on libtorrent, which tries µTP first, so µTP is the common case.
   0.1 s. The orchestrator reads our daemon's from
   `torrent_get` `peers` (`is_utp`, `is_incoming`) once a second, so a
   connection shorter than that can go unseen there.
-- A `tcp` or `utp` run fails when a connection on either side used the
-  other transport.
 - µTP needs UDP between the containers, which the rig's network carries.
   Our daemon runs every µTP connection over one UDP socket, and asks for
   4 MiB of receive buffer and 1 MiB of send buffer; it gets no more than
@@ -576,7 +574,8 @@ monotonic clock.
   connections: peer, `transport` (`tcp` or `utp`), and `incoming`.
 - `seed.transports`, `downloader.transports`: `tcp_enabled` and
   `utp_enabled` as our daemon reports them in `session_get`, and with µTP on
-  `udp_buffer_max_bytes`, the kernel's caps on its UDP buffers.
+  `udp_buffer_max_bytes`, the kernel's caps on its UDP buffers, and
+  `added_default_route`, the interface of the route the rig added.
 - `session_stats_round_trip`: count, p50, p99 and max of the orchestrator's
   `session_stats` calls during the transfer. Each is a new HTTP connection
   that the daemon's session thread accepts and answers, so it stands in for
@@ -621,7 +620,8 @@ a seed reports an error or saw a peer other than the daemon; when a seed's
 upload cap differs from the settings; or when the seeds uploaded less than
 99.9% of the payload between them.
 Either fails when `PEER_TRANSPORT` is `tcp` or `utp` and a connection used
-the other transport.
+the other transport, or when it is `utp` or `both` and our daemon has no
+source address.
 A failed or interrupted run exits nonzero, writes `failure.txt` with the
 first container's failure, keeps the peer reports, and removes its
 containers, network and volumes. A daemon that its memory limit killed

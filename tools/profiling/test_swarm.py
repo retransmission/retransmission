@@ -23,12 +23,12 @@ import unittest
 
 import cgroup_v2
 from filesystem_benchmark import disk_target_eligible, filesystem_info
-from swarm_benchmark import (LIBTORRENT_UPLOAD_TOLERANCE, MIB, SHIM_COUNTERS, aggregate, bytes_at, check_download, check_room,
-                             check_run, connection_rows, daemon_connections, daemon_transports, disk_counters,
+from swarm_benchmark import (LIBTORRENT_UPLOAD_TOLERANCE, MIB, SHIM_COUNTERS, add_default_route, aggregate, bytes_at,
+                             check_download, check_room, check_run, connection_rows, daemon_connections, daemon_transports, disk_counters,
                              download_report, evict, expected_upload_limits, finish, generate_payload, memory_available,
                              memory_summary, oom_kills, payload_layout, percentile, process_memory, ram_copies,
                              record_failure, resident_bytes, round_trips, seed_rows, setup, shim_delta, shim_report,
-                             swarm_report, transport_counts, transport_problems, udp_buffer_max, wait_for_reports,
+                             source_address_problems, swarm_report, transport_counts, transport_problems, udp_buffer_max, wait_for_reports,
                              wait_for_setup, Shim)
 
 SEED = "172.18.0.2"
@@ -168,9 +168,59 @@ class TransportTest(unittest.TestCase):
                 return {"tcp_enabled": True, "utp_enabled": self.utp}
 
         self.assertEqual(daemon_transports(Rpc(False), utp=False), {"tcp_enabled": True, "utp_enabled": False})
-        self.assertIn("udp_buffer_max_bytes", daemon_transports(Rpc(True), utp=True))
+        transports = daemon_transports(Rpc(True), utp=True, route="eth0")
+        self.assertIn("udp_buffer_max_bytes", transports)
+        self.assertEqual(transports["added_default_route"], "eth0")
         with self.assertRaisesRegex(RuntimeError, "ENABLE_UTP"):
             daemon_transports(Rpc(False), utp=True)
+
+    ROUTES = ("Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+              "eth0\t000012AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n")
+    DEFAULT = "eth0\t00000000\t00000000\t0001\t0\t0\t0\t00000000\t0\t0\t0\n"
+
+    def route_fixture(self, helper_body):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        routes, helper = directory / "route", directory / "swarm-route"
+        routes.write_text(self.ROUTES)
+        helper.write_text(f"#!/bin/sh\n{helper_body}\n")
+        helper.chmod(0o755)
+        return routes, helper
+
+    def test_the_route_goes_through_the_one_interface(self):
+        routes, helper = self.route_fixture(f"echo \"$1\" > \"$(dirname \"$0\")/interface\"; "
+                                            f"printf '{self.DEFAULT}' >> \"$(dirname \"$0\")/route\"")
+        self.assertEqual(add_default_route(helper, routes), "eth0")
+        self.assertEqual((helper.parent / "interface").read_text(), "eth0\n")
+
+    def test_a_route_that_fails_or_is_missing_stops_the_run(self):
+        routes, helper = self.route_fixture("echo 'Operation not permitted' >&2; exit 1")
+        with self.assertRaisesRegex(RuntimeError, "Operation not permitted.*CAP_NET_ADMIN"):
+            add_default_route(helper, routes)
+        routes, helper = self.route_fixture("true")
+        with self.assertRaisesRegex(RuntimeError, "no default route"):
+            add_default_route(helper, routes)
+        helper.chmod(0o644)
+        with self.assertRaisesRegex(RuntimeError, "Permission denied.*CAP_NET_ADMIN"):
+            add_default_route(helper, routes)
+
+    def test_a_network_with_a_way_out_gets_no_route(self):
+        routes, helper = self.route_fixture("exit 1")
+        routes.write_text(self.ROUTES + self.DEFAULT)
+        with self.assertRaisesRegex(RuntimeError, "must be internal"):
+            add_default_route(helper, routes)
+        routes.write_text(self.ROUTES + self.ROUTES.splitlines()[1].replace("eth0", "eth1") + "\n")
+        with self.assertRaisesRegex(RuntimeError, "one network interface"):
+            add_default_route(helper, routes)
+
+    def test_no_source_address_is_a_named_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "seed.log"
+            log.write_text("[2026-11-27 00:00:00.000] ERR ip-cache.cc:275 Couldn't obtain source address in any IP "
+                           "protocol, no network connections possible\n")
+            self.assertEqual(source_address_problems(log), [
+                "Our daemon has no source address, so it sends no µTP: seed.log has \"Couldn't obtain source address\""])
+            log.write_text("[2026-11-27 00:00:00.000] INF session.cc:1 Transmission started\n")
+            self.assertEqual(source_address_problems(log), [])
 
     def test_udp_buffer_caps_are_bytes_or_none(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -750,6 +800,17 @@ services:
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(calls[2]["PEER_TRANSPORT"], "utp")
                 self.assertIn("PEER_TRANSPORT=utp", result.stdout)
+
+    def test_only_our_daemon_over_utp_gets_the_route_override(self):
+        route = "tools/profiling/compose.swarm.route.yaml"
+        for settings, wanted in (({"PEER_TRANSPORT": "utp"}, True), ({"PEER_TRANSPORT": "both"}, True),
+                                 ({"PEER_TRANSPORT": "both", "DIRECTION": "download"}, True),
+                                 ({}, False), ({"DIRECTION": "download"}, False),
+                                 ({"PEER_TRANSPORT": "utp", "SEED_CLIENT": "libtorrent"}, False)):
+            with self.subTest(**settings):
+                result, calls = self.run_script(**settings)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(all((route in call["command"]) == wanted for call in calls[1:]))
 
     def test_the_pace_and_the_delay_reach_compose(self):
         result, calls = self.run_script(DIRECTION="download", WRITE_PACE_MIB_PER_SECOND="30", IO_DELAY_MS="0.5")

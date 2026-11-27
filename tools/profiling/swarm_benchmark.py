@@ -27,7 +27,11 @@ check, or had a peer other than the seeds; when a forced verify afterwards
 finds a piece missing or bad; when a seed reports an error or saw a peer
 other than the daemon; or when the seeds uploaded less than 99.9% of the
 payload between them. Either fails when --transport is tcp or utp and any
-peer, or our daemon, had a connection over the other transport.
+peer, or our daemon, had a connection over the other transport; or when
+--transport is utp or both and our daemon logs that it has no source address.
+
+For µTP, this script first gives our daemon's container an on-link default
+route: see add_default_route.
 
 Usage
 -----
@@ -101,6 +105,10 @@ REPORT_GRACE_SECONDS = 15
 DISK_COUNTERS = ("blocks_read", "blocks_written", "cached_reads", "hashes_from_buffers", "hashes_from_disk",
                  "read_runs", "write_runs")
 PEER_TRANSPORTS = ("tcp", "utp", "both")
+# What our daemon logs when it cannot route to a public address, after which it sends no UDP to other hosts.
+SOURCE_ADDRESS_ERROR = "Couldn't obtain source address"
+# What our daemon logs once its session has started, after it looks for its source address.
+SESSION_STARTED = "Loading settings from"
 # swarm_shim.c's struct counters, in order.
 SHIM_COUNTER_NAMES = ("cachestat_refused", "syncs", "sync_nanoseconds", "paced_writes", "paced_bytes",
                       "pace_wait_nanoseconds", "delayed_calls", "delay_nanoseconds")
@@ -451,15 +459,64 @@ def transport_problems(setting, sides):
     return problems
 
 
-def daemon_transports(rpc, utp):
-    """What our daemon reports it allows, and with µTP on the UDP buffers the kernel lets it have."""
+def daemon_transports(rpc, utp, route=None):
+    """What our daemon reports it allows; with µTP on, the UDP buffers the kernel lets it have and the interface of
+    the default route that add_default_route gave it."""
     enabled = rpc.call("session_get", fields=["tcp_enabled", "utp_enabled"])
     if utp and not enabled.get("utp_enabled"):
         raise RuntimeError("The daemon does not allow µTP; was it built with ENABLE_UTP?")
     transports = {"tcp_enabled": enabled.get("tcp_enabled"), "utp_enabled": enabled.get("utp_enabled")}
     if utp:
         transports["udp_buffer_max_bytes"] = udp_buffer_max()
+        transports["added_default_route"] = route
     return transports
+
+
+def ipv4_routes(path=Path("/proc/net/route")):
+    """(interface, destination) of each IPv4 route in this network namespace."""
+    rows = [line.split() for line in path.read_text().splitlines()[1:]]
+    # The kernel prints each address as a native-endian number.
+    return [(row[0], socket.inet_ntoa(struct.pack("=I", int(row[1], 16)))) for row in rows]
+
+
+def add_default_route(helper, routes=Path("/proc/net/route")):
+    """Gives this container an on-link IPv4 default route through its one interface, which it returns.
+
+    Our daemon sends no UDP, and so no µTP, to another host until it has a source address, which it finds by
+    routing to a public address. With every address on the link, that routing succeeds, and packets for outside
+    addresses go nowhere: no host on the internal swarm network answers for them.
+    """
+    table = ipv4_routes(routes)
+    if any(destination == "0.0.0.0" for _, destination in table):
+        raise RuntimeError("The daemon's container already has a default route; the swarm network must be internal")
+    if len(interfaces := sorted({interface for interface, _ in table})) != 1:
+        raise RuntimeError(f"The daemon's container should have one network interface, not {interfaces}")
+    try:
+        subprocess.run([str(helper), interfaces[0]], check=True, capture_output=True, text=True)
+    except (OSError, subprocess.CalledProcessError) as error:
+        detail = error.strerror if isinstance(error, OSError) else error.stderr.strip()
+        raise RuntimeError(f"{helper} could not add a default route through {interfaces[0]}: {detail}. "
+                           "It needs CAP_NET_ADMIN in the daemon's container, which run-swarm.sh adds for µTP "
+                           "runs") from error
+    if (interfaces[0], "0.0.0.0") not in ipv4_routes(routes):
+        raise RuntimeError(f"{helper} succeeded, but the daemon's container has no default route")
+    return interfaces[0]
+
+
+def check_source_address(log, process):
+    """Stops the run if our daemon has no source address."""
+    # The daemon writes what it logs once a second.
+    wait_for(lambda: SESSION_STARTED in log.read_text(errors="replace"), RPC_TIMEOUT_SECONDS,
+             f"\"{SESSION_STARTED}\" in {log.name}", process)
+    if problems := source_address_problems(log):
+        raise RunFailed("\n".join(problems))
+
+
+def source_address_problems(log):
+    """Our daemon's log line saying that it has no source address, with which it sends no µTP."""
+    if SOURCE_ADDRESS_ERROR in log.read_text(errors="replace"):
+        return [f"Our daemon has no source address, so it sends no µTP: {log.name} has \"{SOURCE_ADDRESS_ERROR}\""]
+    return []
 
 
 def udp_buffer_max(proc=Path("/proc/sys/net/core")):
@@ -815,6 +872,17 @@ def run(args, results):
     print(report, flush=True)
 
 
+def start_our_daemon(args, stack, results, metrics, shim, name, utp, **options):
+    """Starts our daemon as `name`, with µTP if `utp`. Returns start_daemon's three values and the daemon's
+    transports."""
+    route = add_default_route(args.route_helper) if utp else None
+    process, rpc, download_dir = start_daemon(stack, args.daemon, args.library, results, name, RPC_PORT, PEER_PORT,
+                                              args.disk_io_workers, args.encryption, extra_env=shim.env, utp=utp,
+                                              **options)
+    metrics["shim"] = {"loaded": shim.check(process.pid)}
+    return process, rpc, download_dir, daemon_transports(rpc, utp, route)
+
+
 def upload(args, results, metrics, prepared, stack, shim):
     """Leechers download from one seed: our daemon or the baseline. Returns our daemon's section of the metrics."""
     size_bytes = args.size_mib * MIB
@@ -823,15 +891,15 @@ def upload(args, results, metrics, prepared, stack, shim):
     seeds_directory = results / "seeds"
     content_root = Path(prepared["content_root"])
     payload = [content_root / name for name in prepared["files"]]
+    utp = args.transport != "tcp"
     seed_started = time.monotonic()
     if ours:
-        process, rpc, _ = start_daemon(stack, args.daemon, args.library, results, "seed", RPC_PORT, PEER_PORT,
-                                       args.disk_io_workers, args.encryption, args.seed_verify_mode,
-                                       extra_env=shim.env, utp=args.transport != "tcp")
-        metrics["shim"] = {"loaded": shim.check(process.pid)}
-        transports = daemon_transports(rpc, args.transport != "tcp")
+        process, rpc, _, transports = start_our_daemon(args, stack, results, metrics, shim, "seed", utp,
+                                                       verify_mode=args.seed_verify_mode)
         torrent_id = add_torrent(rpc, results / "payload.torrent", content_root)
         wait_for(lambda: complete(rpc, torrent_id), args.timeout, "seed verification", process)
+        if utp:
+            check_source_address(results / "seed.log", process)
         seed = {"address": socket.gethostbyname(socket.gethostname()), "port": PEER_PORT}
     else:
         seed = wait_for_reports(seeds_directory, 1, args.timeout, "the baseline seed")[0]
@@ -926,6 +994,8 @@ def upload(args, results, metrics, prepared, stack, shim):
                               "leechers": transport_counts(leecher_connections)}
     problems = check_run(reports, args.leechers, size_bytes, address, uploaded,
                          0 if ours else LIBTORRENT_UPLOAD_TOLERANCE)
+    if ours and utp:
+        problems += source_address_problems(results / "seed.log")
     problems += transport_problems(args.transport, [("The seed", metrics["seed"]["connections"])]
                                    + [(row["name"], row["connections"] or []) for row in metrics["leechers"]])
     if problems:
@@ -937,17 +1007,17 @@ def download(args, results, metrics, prepared, stack, shim):
     """Our daemon downloads from libtorrent seeds. Returns its section of the metrics."""
     size_bytes = args.size_mib * MIB
     seeds_directory = results / "seeds"
-    process, rpc, download_dir = start_daemon(stack, args.daemon, args.library, results, "leech", RPC_PORT, PEER_PORT,
-                                              args.disk_io_workers, args.encryption, extra_env=shim.env,
-                                              utp=args.transport != "tcp")
-    metrics["shim"] = {"loaded": shim.check(process.pid)}
-    downloader = {"client": "retransmission", "transports": daemon_transports(rpc, args.transport != "tcp"),
+    utp = args.transport != "tcp"
+    process, rpc, download_dir, transports = start_our_daemon(args, stack, results, metrics, shim, "leech", utp)
+    downloader = {"client": "retransmission", "transports": transports,
                   "disk_write_budget_mib": rpc.call("session_get", fields=["disk_write_budget_mib"]).get(
                       "disk_write_budget_mib")}
     torrent_id = add_torrent(rpc, results / "payload.torrent", download_dir)
     seeds_started = time.monotonic()
     seeds = wait_for_reports(seeds_directory, args.seeds, args.timeout, f"{args.seeds} seeds")
     metrics["seed_ready_seconds"] = time.monotonic() - seeds_started
+    if utp:
+        check_source_address(results / "leech.log", process)
     limits = sorted(seed["upload_limit_bytes_per_second"] for seed in seeds)
     if limits != (expected := expected_upload_limits(args.seeds, args.seed_upload_mbit, args.fast_seed_upload_mbit)):
         raise RuntimeError(f"The seeds' upload limits are {limits} bytes per second; the settings ask for {expected}")
@@ -1037,6 +1107,8 @@ def download(args, results, metrics, prepared, stack, shim):
     metrics["connections"] = {"downloader": transport_counts(downloader["connections"]),
                               "seeds": transport_counts([row for seed in metrics["seeds"] for row in seed["connections"]])}
     problems = check_download(seeds, args.seeds, size_bytes, address, seed_addresses, peers, totals["corrupt_ever"])
+    if utp:
+        problems += source_address_problems(results / "leech.log")
     problems += transport_problems(args.transport, [("The downloader", downloader["connections"])]
                                    + [(row["name"], row["connections"]) for row in metrics["seeds"]])
     if problems:
@@ -1133,6 +1205,8 @@ def main():
                         help="Download: the shim paces the daemon's writes of the torrent to this rate; 0 is none")
     parser.add_argument("--io-delay-ms", type=float, default=0,
                         help="The shim delays each blocking read or write of the torrent this long; 0 is none")
+    parser.add_argument("--route-helper", type=Path, default=Path("/build/swarm-route"),
+                        help="swarm_route.c, which gives our daemon's container a default route for µTP runs")
     parser.add_argument("--shim", type=Path, default=Path("/build/swarm-shim.so"),
                         help="swarm_shim.c, preloaded into the daemon when a shim setting asks for it")
     parser.add_argument("--daemon", type=Path, default=Path("/build/daemon/transmission-daemon"))

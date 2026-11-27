@@ -166,6 +166,10 @@ esac
 if [[ "$SEED_CLIENT" == libtorrent ]]; then
     swarm_args+=(--profile baseline)
 fi
+# Our daemon sends no µTP without a default route, which swarm_route.c adds.
+if [[ "$PEER_TRANSPORT" != tcp && ( "$DIRECTION" == download || "$SEED_CLIENT" == retransmission ) ]]; then
+    swarm_args+=(-f tools/profiling/compose.swarm.route.yaml)
+fi
 if [[ "$DIRECTION" == download ]]; then
     fast_seeds=$(( ${FAST_SEED_UPLOAD_MBIT+1} + 0 ))
     swarm_args+=(--profile download)
