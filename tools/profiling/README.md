@@ -246,6 +246,7 @@ bash tools/profiling/run-swarm.sh
 BLOCK_PROFILING=OFF LEECHERS=16 DISK_IO_WORKERS=4 bash tools/profiling/run-swarm.sh
 BLOCK_PROFILING=OFF SEED_CLIENT=libtorrent bash tools/profiling/run-swarm.sh
 BLOCK_PROFILING=OFF DIRECTION=download SEEDS=8 SEED_UPLOAD_MBIT=40 bash tools/profiling/run-swarm.sh
+BLOCK_PROFILING=OFF PEER_TRANSPORT=utp bash tools/profiling/run-swarm.sh
 ```
 
 ### How a run works
@@ -273,7 +274,7 @@ BLOCK_PROFILING=OFF DIRECTION=download SEEDS=8 SEED_UPLOAD_MBIT=40 bash tools/pr
   connects to the daemon's address in it: the daemon has no RPC to add a
   peer, and there is no tracker. The daemon downloads into the library.
 - Every byte must come from a peer under test: neither client uses a
-  tracker, DHT, LSD, PEX, UPnP, NAT-PMP or uTP, and every libtorrent peer
+  tracker, DHT, LSD, PEX, UPnP or NAT-PMP, and every libtorrent peer
   reports every peer it saw.
 - The containers share one directory per run, which is both rendezvous and
   results. Leechers stay up until the orchestrator ends the run, because
@@ -294,6 +295,7 @@ BLOCK_PROFILING=OFF DIRECTION=download SEEDS=8 SEED_UPLOAD_MBIT=40 bash tools/pr
 | `BLOCK_PROFILING` | `--block-profiling` | `ON` | as for `run.sh`; measure throughput with `OFF` |
 | `DISK_IO_WORKERS` | `--disk-io-workers` | 2 | our daemon only |
 | `PEER_ENCRYPTION` | `--encryption` | `preferred` | the seed's and leechers' mode |
+| `PEER_TRANSPORT` | | `tcp` | or `utp`, or `both`: see [Peer transport](#peer-transport) |
 | `SIZE_MIB` | | 1024 | payload size |
 | `FILES` | | 1 | up to 10000: splits the payload into that many files in one directory, whose sizes differ by at most a byte |
 | `PIECE_SIZE_KIB` | | 256 | |
@@ -328,6 +330,47 @@ before eviction, and the run fails if any of the payload stays cached. It
 needs `SEED_VERIFY_MODE=full`, and the eviction follows that check: in
 `fast` mode either seed reads each piece from the disk to check it just
 before serving it, which puts the piece back in the cache.
+
+### Peer transport
+
+Run benchmarks over both `tcp` and `utp`. Most clients in real swarms are
+built on libtorrent, which tries µTP first, so µTP is the common case.
+`PEER_TRANSPORT` applies to both directions and to the baseline seed:
+
+| Value | Our daemon | libtorrent peers |
+| :-- | :-- | :-- |
+| `tcp` | µTP off | µTP off |
+| `utp` | µTP and TCP on | µTP on; TCP off, incoming and outgoing |
+| `both` | µTP and TCP on | µTP and TCP on |
+
+- Important: our daemon cannot use µTP in the rig. It sends no UDP to an
+  address other than loopback until it finds a route to the internet, by
+  connecting a UDP socket to a public address, and the rig's network has
+  no route out. A `utp` run with our daemon times out with no payload, and
+  `both` falls back to TCP once libtorrent's µTP attempt goes unanswered.
+  The daemon's log says "Couldn't obtain source address in any IP
+  protocol".
+- `utp` leaves our daemon at its default transports, as in `both`. A TCP
+  connection needs both ends, and libtorrent neither opens nor accepts one.
+- libtorrent opens every connection in the rig: leechers connect to the
+  seed, and seeds connect to the downloader. So `both` shows libtorrent's
+  choice, not our daemon's. libtorrent tries µTP first with a peer that has
+  not failed over µTP, and TCP only once a µTP attempt goes unanswered,
+  about 4 s later.
+- Each libtorrent peer lists its connections that completed the handshake,
+  with transport and direction, from a look at its peers at least every
+  0.1 s. The orchestrator reads our daemon's from
+  `torrent_get` `peers` (`is_utp`, `is_incoming`) once a second, so a
+  connection shorter than that can go unseen there.
+- A `tcp` or `utp` run fails when a connection on either side used the
+  other transport.
+- µTP needs UDP between the containers, which the rig's network carries.
+  Our daemon runs every µTP connection over one UDP socket, and asks for
+  4 MiB of receive buffer and 1 MiB of send buffer; it gets no more than
+  `net.core.rmem_max` and `net.core.wmem_max`, which the daemon's
+  `transports` records.
+- Every other setting works over either transport. `SEED_UPLOAD_MBIT` caps
+  µTP as it caps TCP.
 
 ### Limits on the daemon
 
@@ -495,9 +538,10 @@ Times are seconds since the starting line. They come from wall clocks, which
 the containers share with the host; durations within one process use its
 monotonic clock.
 
-- `leechers`: per leecher, when it connected, received its first payload
-  byte, and finished; payload, failed and redundant bytes; MiB/s from first
-  byte to finish; hash failures; every peer it saw; negotiated encryption;
+- `leechers`: per leecher, when its connection to the seed completed the
+  handshake, when it received its first payload byte, and when it finished;
+  payload, failed and redundant bytes; MiB/s from first byte to finish; hash
+  failures; every peer it saw; negotiated encryption;
   whether it downloaded sequentially, and `piece_order_displacement`: the
   mean distance between each piece's index and its place in the order the
   leecher finished them, over the piece count. 0 is index order and random
@@ -526,6 +570,13 @@ monotonic clock.
 - `seed.upload_ratio_to_expected`: the seed's upload counter over
   `LEECHERS` x the payload. Our daemon counts each block's 13-byte message
   header with it, so its ratio is about 1.0008.
+- `connections`: how many connections each side had over each transport:
+  `seed` and `leechers` uploading, `downloader` and `seeds` downloading.
+  Each leecher's row, each seed's row and our daemon's section list those
+  connections: peer, `transport` (`tcp` or `utp`), and `incoming`.
+- `seed.transports`, `downloader.transports`: `tcp_enabled` and
+  `utp_enabled` as our daemon reports them in `session_get`, and with µTP on
+  `udp_buffer_max_bytes`, the kernel's caps on its UDP buffers.
 - `session_stats_round_trip`: count, p50, p99 and max of the orchestrator's
   `session_stats` calls during the transfer. Each is a new HTTP connection
   that the daemon's session thread accepts and answers, so it stands in for
@@ -569,6 +620,8 @@ seeds; when the forced verify afterwards finds a piece missing or bad; when
 a seed reports an error or saw a peer other than the daemon; when a seed's
 upload cap differs from the settings; or when the seeds uploaded less than
 99.9% of the payload between them.
+Either fails when `PEER_TRANSPORT` is `tcp` or `utp` and a connection used
+the other transport.
 A failed or interrupted run exits nonzero, writes `failure.txt` with the
 first container's failure, keeps the peer reports, and removes its
 containers, network and volumes. A daemon that its memory limit killed
@@ -586,6 +639,9 @@ kills from `memory.events`.
   more leechers some wait for a slot; the first-byte spread shows it.
 - Not covered: network latency, CPU pinning, more than one torrent, and
   leecher rate caps.
+- µTP's congestion control backs off as queuing delay grows, and the rig's
+  network adds no delay of its own: a `utp` run measures µTP's per-packet
+  costs, not how it yields to other traffic.
 - No NFS library; `IO_DELAY_MS` stands in for one. The one user-space NFS
   server that Debian packages, nfs-ganesha, opens every file by handle, and
   `open_by_handle_at(2)` fails with `EPERM` in a container without

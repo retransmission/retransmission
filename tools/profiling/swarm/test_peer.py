@@ -5,9 +5,10 @@ Usage (from this directory)
     python3 -m unittest -v
 
 tools/profiling/test_swarm.py runs these too. Every test skips when the
-libtorrent Python bindings cannot be imported. The end-to-end test runs the
-seed role and the leech role as two processes on loopback with a 2 MiB torrent,
-and plays the orchestrator's part in the rendezvous.
+libtorrent Python bindings cannot be imported. The end-to-end tests run the
+seed role and the leech role as two processes on loopback with a small
+torrent, over TCP and over µTP, and play the orchestrator's part in the
+rendezvous.
 """
 
 import json
@@ -31,11 +32,18 @@ PEER = Path(__file__).with_name("peer.py")
 
 @unittest.skipIf(peer is None, "libtorrent's Python bindings are not installed")
 class PeerTest(unittest.TestCase):
-    def test_settings_find_no_peers_and_use_no_utp(self):
+    def test_settings_find_no_peers(self):
         settings = peer.session_settings("127.0.0.1:0", "preferred")
-        for key in ("enable_dht", "enable_lsd", "enable_upnp", "enable_natpmp",
-                    "enable_incoming_utp", "enable_outgoing_utp"):
+        for key in ("enable_dht", "enable_lsd", "enable_upnp", "enable_natpmp"):
             self.assertIs(settings[key], False, key)
+
+    def test_each_transport_is_on_in_both_directions_or_off(self):
+        for transport, tcp, utp in (("tcp", True, False), ("utp", False, True), ("both", True, True)):
+            with self.subTest(transport=transport):
+                settings = peer.session_settings("", "preferred", transport)
+                self.assertEqual((settings["enable_incoming_tcp"], settings["enable_outgoing_tcp"]), (tcp, tcp))
+                self.assertEqual((settings["enable_incoming_utp"], settings["enable_outgoing_utp"]), (utp, utp))
+        self.assertIs(peer.session_settings("", "preferred")["enable_outgoing_utp"], False)
 
     def test_encryption_modes_match_transmissions(self):
         required = peer.session_settings("", "required")
@@ -69,11 +77,13 @@ class PeerTest(unittest.TestCase):
         counters = {"payload_bytes": 20 * peer.MIB, "done_bytes": 20 * peer.MIB}
         events = {"added": (100.0, 0.0), "first_byte": (101.0, 1.0), "finished": (111.0, 11.0)}
         report = peer.leech_report("a", {"address": "192.0.2.1", "port": 51413}, events, counters, 0,
-                                   {"192.0.2.1:51413"}, {"rc4"}, [], "finished", None, {}, True, [1, 0])
+                                   {"192.0.2.1:51413"}, {"rc4"}, [], "finished", None, {}, True, [1, 0],
+                                   {("192.0.2.1:51413", "utp", False)})
         self.assertEqual(report["mib_per_second"], 2)
         self.assertEqual(report["seed"], "192.0.2.1:51413")
         self.assertEqual(report["times"]["finished"], 111.0)
         self.assertEqual((report["sequential"], report["piece_order_displacement"]), (True, 0.5))
+        self.assertEqual(report["connections"], [{"peer": "192.0.2.1:51413", "transport": "utp", "incoming": False}])
         events.pop("finished")
         self.assertIsNone(peer.leech_report("a", {"address": "192.0.2.1", "port": 1}, events, counters, 0, set(), set(),
                                             [], "timeout", None, {})["mib_per_second"])
@@ -101,9 +111,13 @@ class LoopbackTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.fresh("first")
+
+    def fresh(self, name):
+        """A directory of its own for one run of the peers."""
+        self.root = Path(self.temp.name) / name
         self.results = self.root / "results"
-        self.results.mkdir()
+        self.results.mkdir(parents=True)
 
     def start(self, *args):
         process = subprocess.Popen([sys.executable, str(PEER), "--results", str(self.results), *args],
@@ -149,18 +163,25 @@ class LoopbackTest(unittest.TestCase):
             return probe.getsockname()[1]
 
     def test_a_connecting_seed_serves_the_downloader_at_its_upload_limit(self):
+        for transport in ("tcp", "utp"):
+            with self.subTest(transport=transport):
+                self.fresh(f"capped-{transport}")
+                self.serve_at_the_upload_limit(transport)
+
+    def serve_at_the_upload_limit(self, transport):
         # Loopback counts as a private network, which libtorrent's default peer classes exempt from limits.
         library, payload = self.make_payload(4 * peer.MIB)
         payload.chmod(0o444)
         library.chmod(0o555)
         self.addCleanup(library.chmod, 0o755)
         seed = self.start("--role", "seed", "--address", "127.0.0.1", "--port", str(self.free_port()),
-                          "--payload-dir", str(library), "--name", "capped", "--connect", "--upload-mbit", "8")
+                          "--payload-dir", str(library), "--name", "capped", "--connect", "--upload-mbit", "8",
+                          "--transport", transport)
         ready = self.wait_for(self.results / "seeds/capped.json", [seed])
         self.assertEqual(ready["upload_limit_bytes_per_second"], 1_000_000)
         downloads = self.root / "downloads"
         downloads.mkdir()
-        session = peer.new_session("127.0.0.1:0", "preferred")
+        session = peer.new_session("127.0.0.1:0", "preferred", transport)
         params = lt.add_torrent_params()
         params.ti = lt.torrent_info(str(self.results / "payload.torrent"))
         params.save_path = str(downloads)
@@ -184,16 +205,25 @@ class LoopbackTest(unittest.TestCase):
         self.assertIsNone(stats["error"])
         self.assertGreaterEqual(stats["uploaded_payload_bytes"], 4 * peer.MIB)
         self.assertEqual({address.rpartition(":")[0] for address in stats["peers"]}, {"127.0.0.1"})
+        # The seed opened the connection.
+        self.assertEqual({(row["transport"], row["incoming"]) for row in stats["connections"]}, {(transport, False)})
 
     def test_leech_downloads_every_byte_from_the_seed(self):
+        for transport in ("tcp", "utp"):
+            with self.subTest(transport=transport):
+                self.fresh(f"leech-{transport}")
+                self.download_every_byte(transport)
+
+    def download_every_byte(self, transport):
         library, payload = self.make_payload(2 * peer.MIB)
         port = self.free_port()
         downloads = self.root / "downloads"
         downloads.mkdir()
+        # 2 MiB at 5 MB/s outlasts several of the seed's looks at its connections, 0.1 s apart.
         seed = self.start("--role", "seed", "--address", "127.0.0.1", "--port", str(port), "--payload-dir", str(library),
-                          "--name", "seed")
+                          "--name", "seed", "--transport", transport, "--upload-mbit", "40")
         leech = self.start("--role", "leech", "--download-dir", str(downloads), "--listen", "127.0.0.1:0",
-                           "--name", "loopback", "--sequential", "1")
+                           "--name", "loopback", "--sequential", "1", "--transport", transport)
         seed_report = self.results / "seeds/seed.json"
         ready = self.wait_for(seed_report, [seed, leech])
         self.assertEqual((ready["port"], ready["error"], ready["final"]), (port, None, False))
@@ -208,6 +238,7 @@ class LoopbackTest(unittest.TestCase):
         self.assertLess(report["piece_order_displacement"], 0.1)
         self.assertEqual(report["done_bytes"], 2 * peer.MIB)
         self.assertEqual(report["seed"], f"127.0.0.1:{port}")
+        self.assertEqual(report["connections"], [{"peer": f"127.0.0.1:{port}", "transport": transport, "incoming": False}])
         self.assertTrue(report["peers"])
         self.assertEqual({address.rpartition(":")[0] for address in report["peers"]}, {"127.0.0.1"})
         self.assertLessEqual(json.loads((self.results / "seed.json").read_text())["time"], report["times"]["connected"])
@@ -227,6 +258,7 @@ class LoopbackTest(unittest.TestCase):
         self.assertTrue(stats["final"])
         self.assertGreaterEqual(stats["uploaded_payload_bytes"], 2 * peer.MIB)
         self.assertEqual({address.rpartition(":")[0] for address in stats["peers"]}, {"127.0.0.1"})
+        self.assertEqual({(row["transport"], row["incoming"]) for row in stats["connections"]}, {(transport, True)})
         self.assertIsNone(stats["error"])
 
 

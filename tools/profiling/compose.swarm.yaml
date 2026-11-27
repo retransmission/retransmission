@@ -49,6 +49,8 @@ services:
       - "${DISK_IO_WORKERS:-2}"
       - --encryption
       - "${PEER_ENCRYPTION:-preferred}"
+      - --transport
+      - "${PEER_TRANSPORT:-tcp}"
       - --seed-verify-mode
       - "${SEED_VERIFY_MODE:-fast}"
       - --storage
@@ -117,6 +119,8 @@ services:
       - /downloads
       - --encryption
       - "${PEER_ENCRYPTION:-preferred}"
+      - --transport
+      - "${PEER_TRANSPORT:-tcp}"
       - --sequential
       - "${SEQUENTIAL:-0}"
 
@@ -137,6 +141,8 @@ services:
       - /library/${RUN_ID}/payload
       - --encryption
       - "${PEER_ENCRYPTION:-preferred}"
+      - --transport
+      - "${PEER_TRANSPORT:-tcp}"
       - --verify-mode
       - "${SEED_VERIFY_MODE:-fast}"
 
@@ -162,6 +168,8 @@ services:
       - --connect
       - --encryption
       - "${PEER_ENCRYPTION:-preferred}"
+      - --transport
+      - "${PEER_TRANSPORT:-tcp}"
       - --verify-mode
       - "${SEED_VERIFY_MODE:-fast}"
     command: ["--upload-mbit", "${SEED_UPLOAD_MBIT:-0}"]

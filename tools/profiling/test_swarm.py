@@ -24,10 +24,12 @@ import unittest
 import cgroup_v2
 from filesystem_benchmark import disk_target_eligible, filesystem_info
 from swarm_benchmark import (LIBTORRENT_UPLOAD_TOLERANCE, MIB, SHIM_COUNTERS, aggregate, bytes_at, check_download, check_room,
-                             check_run, disk_counters, download_report, evict, expected_upload_limits, finish,
-                             generate_payload, memory_available, memory_summary, oom_kills, payload_layout, percentile,
-                             process_memory, ram_copies, record_failure, resident_bytes, round_trips, seed_rows, setup,
-                             shim_delta, shim_report, swarm_report, wait_for_reports, wait_for_setup, Shim)
+                             check_run, connection_rows, daemon_connections, daemon_transports, disk_counters,
+                             download_report, evict, expected_upload_limits, finish, generate_payload, memory_available,
+                             memory_summary, oom_kills, payload_layout, percentile, process_memory, ram_copies,
+                             record_failure, resident_bytes, round_trips, seed_rows, setup, shim_delta, shim_report,
+                             swarm_report, transport_counts, transport_problems, udp_buffer_max, wait_for_reports,
+                             wait_for_setup, Shim)
 
 SEED = "172.18.0.2"
 
@@ -46,7 +48,8 @@ def leecher(name, first_byte, finished, size=100 * MIB, **changes):
                         "finished": 1000 + finished},
               "seconds": {}, "payload_bytes": size, "total_bytes": size, "done_bytes": size,
               "failed_bytes": 0, "redundant_bytes": 0, "mib_per_second": size / MIB / (finished - first_byte),
-              "peers": [f"{SEED}:51413"], "encryption": ["rc4"], "cpu": {},
+              "peers": [f"{SEED}:51413"], "encryption": ["rc4"],
+              "connections": [{"peer": f"{SEED}:51413", "transport": "tcp", "incoming": False}], "cpu": {},
               "samples": [{"time": 1000 + first_byte, "payload_bytes": 0},
                           {"time": 1000 + finished, "payload_bytes": size}]}
     report.update(changes)
@@ -135,6 +138,51 @@ class CheckTest(unittest.TestCase):
         metrics = {"settings": {"leechers": 2, "seed_client": "libtorrent"}, **aggregate(reports, 1000)}
         lines = swarm_report(metrics).splitlines()
         self.assertRegex(lines[3], r"^b +10\.00 +10\.00 +- +0$")
+
+
+class TransportTest(unittest.TestCase):
+    def test_the_daemons_peers_become_connections(self):
+        rpc_peers = [{"address": "172.18.0.5", "port": 6881, "is_utp": True, "is_incoming": True},
+                     {"address": "172.18.0.4", "port": 40000, "is_utp": False, "is_incoming": True}]
+        self.assertEqual(connection_rows(daemon_connections(rpc_peers)),
+                         [{"peer": "172.18.0.4:40000", "transport": "tcp", "incoming": True},
+                          {"peer": "172.18.0.5:6881", "transport": "utp", "incoming": True}])
+
+    def test_a_run_over_one_transport_fails_on_any_connection_over_the_other(self):
+        utp = [{"peer": "172.18.0.5:6881", "transport": "utp", "incoming": True}]
+        mixed = utp + [{"peer": "172.18.0.4:40000", "transport": "tcp", "incoming": True}]
+        sides = [("The seed", mixed), ("a", utp)]
+        self.assertEqual(transport_problems("utp", sides), ["The seed: connections not over utp: 172.18.0.4:40000"])
+        self.assertEqual(transport_problems("tcp", sides), ["The seed: connections not over tcp: 172.18.0.5:6881",
+                                                            "a: connections not over tcp: 172.18.0.5:6881"])
+        self.assertEqual(transport_problems("both", sides), [])
+        self.assertEqual(transport_counts(mixed), {"tcp": 1, "utp": 1})
+        self.assertEqual(transport_counts([]), {"tcp": 0, "utp": 0})
+
+    def test_the_daemon_must_allow_utp_when_asked(self):
+        class Rpc:
+            def __init__(self, utp):
+                self.utp = utp
+
+            def call(self, method, **arguments):
+                return {"tcp_enabled": True, "utp_enabled": self.utp}
+
+        self.assertEqual(daemon_transports(Rpc(False), utp=False), {"tcp_enabled": True, "utp_enabled": False})
+        self.assertIn("udp_buffer_max_bytes", daemon_transports(Rpc(True), utp=True))
+        with self.assertRaisesRegex(RuntimeError, "ENABLE_UTP"):
+            daemon_transports(Rpc(False), utp=True)
+
+    def test_udp_buffer_caps_are_bytes_or_none(self):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "rmem_max").write_text("7340032\n")
+            self.assertEqual(udp_buffer_max(Path(directory)), {"receive": 7340032, "send": None})
+
+    def test_reports_count_connections_by_transport(self):
+        reports = [leecher("a", 10, 20)]
+        metrics = {"settings": {"leechers": 1, "seed_client": "retransmission"}, **aggregate(reports, 1000),
+                   "connections": {"seed": {"tcp": 0, "utp": 1}, "leechers": {"tcp": 0, "utp": 1}}}
+        self.assertEqual(metrics["leechers"][0]["connections"], reports[0]["connections"])
+        self.assertIn("Connections by transport: seed tcp 0, utp 1; leechers tcp 0, utp 1", swarm_report(metrics))
 
 
 class HelperTest(unittest.TestCase):
@@ -289,6 +337,7 @@ class HelperTest(unittest.TestCase):
                                        (["--direction", "download", "--io-device", "259:0", "--write-iops", "5"],
                                         "need --sync-on-close 1"),
                                        (["--files", "0"], "between 1 and 10000"),
+                                       (["--transport", "quic"], "invalid choice"),
                                        (["--seed-upload-mbit", "-1"], "cannot be negative"),
                                        (["--direction", "download", "--seed-client", "libtorrent"], "upload direction"),
                                        (["--direction", "download", "--evict-cache", "1", "--storage", "bind",
@@ -314,7 +363,8 @@ class HelperTest(unittest.TestCase):
 def seed(name, uploaded, limit=0, **changes):
     report = {"name": name, "address": f"172.18.0.{len(name) + 10}", "libtorrent": "2.0.11.0", "port": 51413,
               "upload_limit_bytes_per_second": limit, "uploaded_payload_bytes": uploaded, "cpu": {},
-              "peers": [f"{SEED}:51413"], "error": None, "final": True}
+              "peers": [f"{SEED}:51413"], "connections": [{"peer": f"{SEED}:51413", "transport": "tcp", "incoming": False}],
+              "error": None, "final": True}
     report.update(changes)
     return report
 
@@ -332,6 +382,7 @@ class DownloadTest(unittest.TestCase):
         self.assertEqual([row["name"] for row in rows], ["a", "b"])
         self.assertEqual((rows[0]["share_of_payload"], rows[0]["mib_per_second"]), (0.25, 2.5))
         self.assertEqual(rows[0]["upload_limit_bytes_per_second"], 1_000_000)
+        self.assertEqual(rows[0]["connections"], [{"peer": f"{SEED}:51413", "transport": "tcp", "incoming": False}])
 
     def test_a_clean_download_passes(self):
         seeds = [seed("a", 60 * MIB), seed("b", 40 * MIB)]
@@ -357,6 +408,7 @@ class DownloadTest(unittest.TestCase):
                                   "memory": memory, "disk_stats": {"hashes_from_buffers_share": None},
                                   "disk_write_budget_mib": None},
                    "seeds": seed_rows([seed("a", 100 * MIB, limit=1_000_000), seed("b", 0)], 100 * MIB, 10),
+                   "connections": {"downloader": {"tcp": 2, "utp": 0}, "seeds": {"tcp": 2, "utp": 0}},
                    "session_stats_round_trip": round_trips([1, 2])}
         lines = download_report(metrics).splitlines()
         self.assertEqual(lines[2], "After the first piece at 2.00 s: - MiB/s over 8.00 s")
@@ -364,6 +416,7 @@ class DownloadTest(unittest.TestCase):
         self.assertIn("Hashes from buffers: -; write budget: not reported", lines)
         self.assertRegex(lines[7], r"^a +8\.0 +100\.0 +1\.000 +10\.00$")
         self.assertRegex(lines[8], r"^b +- +0\.0 +0\.000 +0\.00$")
+        self.assertEqual(lines[9], "Connections by transport: downloader tcp 2, utp 0; seeds tcp 2, utp 0")
 
 
 class ShimTest(unittest.TestCase):
@@ -552,7 +605,7 @@ class RunSwarmScriptTest(unittest.TestCase):
             "'DOWNLOAD_TMPFS_MIB', 'DIRECTION', 'SEEDS', 'SEED_UPLOAD_MBIT', 'FAST_SEED_UPLOAD_MBIT', 'FILES', "
             "'IO_DEVICE_NUMBER', 'DAEMON_MEMORY_MIB', 'DAEMON_CPUS', 'READ_MIB_PER_SECOND', 'READ_IOPS', "
             "'INLINE_READS', 'SYNC_ON_CLOSE', 'WRITE_MIB_PER_SECOND', 'WRITE_IOPS', 'SEQUENTIAL', "
-            "'WRITE_PACE_MIB_PER_SECOND', 'IO_DELAY_MS')\n"
+            "'WRITE_PACE_MIB_PER_SECOND', 'IO_DELAY_MS', 'PEER_TRANSPORT')\n"
             "limits = [open(path).read() for path in sys.argv if path.endswith('compose.limits.yaml')]\n"
             "with open(os.environ['STUB_CALLS'], 'a') as log:\n"
             "    log.write(json.dumps({'command': sys.argv[1:], 'limits': limits,\n"
@@ -579,7 +632,7 @@ class RunSwarmScriptTest(unittest.TestCase):
                     "SEED_CLIENT", "EVICT_CACHE", "SEED_VERIFY_MODE", "SIZE_MIB", "DIRECTION", "SEEDS",
                     "SEED_UPLOAD_MBIT", "FAST_SEED_UPLOAD_MBIT", "FILES", "DAEMON_MEMORY_MIB", "DAEMON_CPUS",
                     "READ_MIB_PER_SECOND", "READ_IOPS", "INLINE_READS", "SYNC_ON_CLOSE", "WRITE_MIB_PER_SECOND",
-                    "WRITE_IOPS", "SEQUENTIAL", "WRITE_PACE_MIB_PER_SECOND", "IO_DELAY_MS"):
+                    "WRITE_IOPS", "SEQUENTIAL", "WRITE_PACE_MIB_PER_SECOND", "IO_DELAY_MS", "PEER_TRANSPORT"):
             self.env.pop(key, None)
 
     def run_script(self, *arguments, **env):
@@ -609,7 +662,7 @@ class RunSwarmScriptTest(unittest.TestCase):
         self.assertEqual((run["LIBRARY_TMPFS_MIB"], run["DOWNLOAD_TMPFS_MIB"]), ("1088", "1088"))
         self.assertRegex(run["SWARM_RESULTS"], r"tools/profiling/results/swarm-\d{8}T\d{6}Z$")
         self.assertEqual(run["RUN_ID"], Path(run["SWARM_RESULTS"]).name)
-        self.assertEqual((run["INLINE_READS"], run["SYNC_ON_CLOSE"]), ("on", "0"))
+        self.assertEqual((run["INLINE_READS"], run["SYNC_ON_CLOSE"], run["PEER_TRANSPORT"]), ("on", "0", "tcp"))
 
     def test_flags_and_environment_reach_compose(self):
         result, calls = self.run_script("--block-profiling", "OFF", "--disk-io-workers", "4", "--encryption", "allowed",
@@ -690,6 +743,14 @@ services:
         self.assertIn("seed=4", up["command"])
         self.assertIn("fast-seed=0", up["command"])
 
+    def test_the_peer_transport_reaches_compose_in_either_direction(self):
+        for direction in ("upload", "download"):
+            with self.subTest(direction=direction):
+                result, calls = self.run_script(DIRECTION=direction, PEER_TRANSPORT="utp")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(calls[2]["PEER_TRANSPORT"], "utp")
+                self.assertIn("PEER_TRANSPORT=utp", result.stdout)
+
     def test_the_pace_and_the_delay_reach_compose(self):
         result, calls = self.run_script(DIRECTION="download", WRITE_PACE_MIB_PER_SECOND="30", IO_DELAY_MS="0.5")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -752,6 +813,7 @@ services:
                                         ([], {"SYNC_ON_CLOSE": "1"}, "SYNC_ON_CLOSE does not apply to the upload"),
                                         ([], {"DIRECTION": "download", "SYNC_ON_CLOSE": "2"}, "0 or 1"),
                                         ([], {"SEQUENTIAL": "yes"}, "0 or 1"),
+                                        ([], {"PEER_TRANSPORT": "quic"}, "tcp, utp, or both"),
                                         ([], {"WRITE_PACE_MIB_PER_SECOND": "30"}, "does not apply to the upload"),
                                         ([], {"DIRECTION": "download", "WRITE_PACE_MIB_PER_SECOND": "0"},
                                          "positive number"),

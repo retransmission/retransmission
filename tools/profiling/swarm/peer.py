@@ -5,6 +5,7 @@ Usage
     python3 peer.py --role leech --results /results --download-dir /downloads
     python3 peer.py --role seed --results /results --payload-dir /library/payload
     python3 peer.py --role seed --results /results --payload-dir /payload --connect --upload-mbit 100
+    python3 peer.py --role leech --results /results --download-dir /downloads --transport utp
     python3 peer.py --help
 
 Needs Python 3.11+ and libtorrent's Python bindings (Debian: python3-libtorrent).
@@ -24,8 +25,8 @@ waits for is written under a temporary name and renamed into place.
   from libtorrent seeds. Each seed connects to the address in it.
 - seeds/<name>.json: one seed's address, port and upload limit, written once
   it serves. From the starting line on it also holds the seed's upload and
-  CPU totals since then, rewritten every second; the last, with `final`
-  true, comes once the run is over.
+  CPU totals since then and its connections, rewritten every second; the
+  last, with `final` true, comes once the run is over.
 - peers/<name>.json: one leecher's report, written when it has finished or
   has given up.
 - done: the run is over. Every peer exits.
@@ -38,8 +39,13 @@ line on. With --connect it waits for downloader.json instead of seed.json,
 and connects to that address.
 
 Neither role finds peers by itself: no tracker, DHT, local service
-discovery, UPnP, NAT-PMP or uTP. PEX comes from one of libtorrent's default
+discovery, UPnP or NAT-PMP. PEX comes from one of libtorrent's default
 plugins, and the session starts without them.
+
+--transport picks the peer transports, each on in both directions: TCP
+alone, µTP alone, or both, where libtorrent chooses. Each report lists
+every connection that completed the handshake, with its transport, from a
+look at the torrent's peers at least every 0.1 s.
 
 Wall-clock times line up events across processes; durations within one
 process use the monotonic clock.
@@ -68,6 +74,11 @@ ENCRYPTION = {
     "allowed": (lt.enc_policy.disabled, lt.enc_policy.enabled, lt.enc_level.both, False),
 }
 
+# PEER_TRANSPORT in libtorrent's terms: (TCP, µTP).
+TRANSPORTS = {"tcp": (True, False), "utp": (False, True), "both": (True, True)}
+# libtorrent's peer_info::utp_socket flag, which the Python bindings do not name.
+UTP_SOCKET = 1 << 17
+
 ALERTS = (lt.alert.category_t.status_notification | lt.alert.category_t.error_notification
           | lt.alert.category_t.storage_notification | lt.alert.category_t.connect_notification
           | lt.alert.category_t.peer_notification | lt.alert.category_t.piece_progress_notification)
@@ -75,21 +86,23 @@ ALERTS = (lt.alert.category_t.status_notification | lt.alert.category_t.error_no
 stop_requested = threading.Event()
 
 
-def session_settings(listen, encryption):
+def session_settings(listen, encryption, transport="tcp"):
     out_policy, in_policy, level, prefer_rc4 = ENCRYPTION[encryption]
+    tcp, utp = TRANSPORTS[transport]
     return {
         "listen_interfaces": listen,
         "enable_dht": False, "enable_lsd": False, "enable_upnp": False, "enable_natpmp": False,
-        "enable_incoming_utp": False, "enable_outgoing_utp": False,
+        "enable_incoming_tcp": tcp, "enable_outgoing_tcp": tcp,
+        "enable_incoming_utp": utp, "enable_outgoing_utp": utp,
         "out_enc_policy": int(out_policy), "in_enc_policy": int(in_policy),
         "allowed_enc_level": int(level), "prefer_rc4": prefer_rc4,
         "alert_mask": int(ALERTS),
     }
 
 
-def new_session(listen, encryption):
+def new_session(listen, encryption, transport="tcp"):
     # No flags: without add_default_plugins there is no ut_pex.
-    return lt.session(session_settings(listen, encryption), 0)
+    return lt.session(session_settings(listen, encryption, transport), 0)
 
 
 def upload_limit(mbit):
@@ -133,6 +146,19 @@ def endpoint_text(endpoint):
     return f"{address}:{port}"
 
 
+def connections(handle):
+    """(peer, transport, incoming) of each of the torrent's connections that has completed the handshake."""
+    return {(endpoint_text(peer.ip), "utp" if peer.flags & UTP_SOCKET else "tcp",
+             not peer.flags & lt.peer_info.outgoing_connection)
+            for peer in handle.get_peer_info()
+            if not peer.flags & (lt.peer_info.connecting | lt.peer_info.handshake)}
+
+
+def connection_rows(seen):
+    return [{"peer": peer, "transport": transport, "incoming": incoming}
+            for peer, transport, incoming in sorted(seen)]
+
+
 def cpu_times():
     times = os.times()
     return {"user_seconds": times.user, "system_seconds": times.system}
@@ -165,7 +191,7 @@ def piece_order_displacement(finished):
 
 
 def leech_report(name, seed, events, status, hash_failures, peers, encryption, samples, outcome, error, cpu,
-                 sequential=False, finished_pieces=()):
+                 sequential=False, finished_pieces=(), seen=()):
     spans = durations(events)
     seconds = spans["first_byte_to_finished"]
     payload = status["payload_bytes"]
@@ -180,6 +206,7 @@ def leech_report(name, seed, events, status, hash_failures, peers, encryption, s
         "hash_failures": hash_failures,
         "peers": sorted(peers),
         "encryption": sorted(encryption),
+        "connections": connection_rows(seen),
         "cpu": cpu,
         "sequential": sequential,
         "piece_order_displacement": piece_order_displacement(finished_pieces),
@@ -213,7 +240,7 @@ def mark_finished(events):
 def leech(args):
     results = args.results
     name = args.name or socket.gethostname()
-    session = new_session(args.listen, args.encryption)
+    session = new_session(args.listen, args.encryption, args.transport)
     seed = wait_for_json(results / "seed.json", results)
     if seed is None:
         print(f"{name}: the run ended before the starting line", flush=True)
@@ -240,12 +267,12 @@ def download(args, name, session, seed):
     events = {"added": now()}
     seed_address = seed["address"]
     handle.connect_peer((seed_address, seed["port"]))
-    peers, encryption, samples, finished_pieces = set(), set(), [], []
+    peers, encryption, seen, samples, finished_pieces = set(), set(), set(), [], []
     hash_failures = 0
     error = None
     outcome = None
     deadline = time.monotonic() + seed["timeout_seconds"]
-    next_sample = time.monotonic()
+    next_sample = next_look = time.monotonic()
     while outcome is None:
         session.wait_for_alert(int(POLL_SECONDS * 1000))
         for alert in session.pop_alerts():
@@ -255,10 +282,15 @@ def download(args, name, session, seed):
                 finished_pieces.append(alert.piece_index)
             elif isinstance(alert, (lt.peer_connect_alert, lt.incoming_connection_alert)):
                 peers.add(endpoint_text(alert.endpoint))
-                if alert.endpoint[0] == seed_address:
-                    events.setdefault("connected", now())
             elif isinstance(alert, (lt.file_error_alert, lt.torrent_error_alert)):
                 error = alert.message()
+        # After every batch of alerts until the seed's connection, so that it comes no later than the first byte.
+        if "connected" not in events or time.monotonic() >= next_look:
+            next_look = time.monotonic() + POLL_SECONDS
+            seen |= connections(handle)
+            # A connection, not an attempt: one over µTP can go unanswered, and libtorrent then tries TCP.
+            if any(peer.rpartition(":")[0] == seed_address for peer, _, _ in seen):
+                events.setdefault("connected", now())
         # Without the optional fields, which cost a walk over every piece.
         status = handle.status(0)
         if status.total_payload_download > 0:
@@ -271,8 +303,6 @@ def download(args, name, session, seed):
             for peer in handle.get_peer_info():
                 peers.add(endpoint_text(peer.ip))
                 encryption.add("rc4" if peer.flags & lt.peer_info.rc4_encrypted else "plaintext")
-                if peer.ip[0] == seed_address:
-                    events.setdefault("connected", now())
         if "finished" in events:
             outcome = "finished"
         elif error is not None:
@@ -283,7 +313,8 @@ def download(args, name, session, seed):
             outcome = "stopped"
     handle.pause()
     report = leech_report(name, seed, events, status_counters(handle.status()), hash_failures, peers, encryption,
-                          samples, outcome, error, cpu_delta(cpu_start, cpu_times()), args.sequential, finished_pieces)
+                          samples, outcome, error, cpu_delta(cpu_start, cpu_times()), args.sequential, finished_pieces,
+                          seen)
     write_json(results / "peers" / f"{name}.json", report)
     print(f"{name}: {outcome}, {report['payload_bytes']} bytes, {hash_failures} hash failures", flush=True)
 
@@ -293,7 +324,7 @@ def seed(args):
     name = args.name or socket.gethostname()
     report = results / "seeds" / f"{name}.json"
     report.parent.mkdir(exist_ok=True)
-    session = new_session(f"0.0.0.0:{args.port}", args.encryption)
+    session = new_session(f"0.0.0.0:{args.port}", args.encryption, args.transport)
     torrent = results / "payload.torrent"
     while not torrent.exists():
         if run_over(results):
@@ -331,7 +362,7 @@ def seed(args):
     cpu_start = cpu_times()
     upload_start = handle.status(0).total_payload_upload
     started = time.monotonic()
-    peers = set()
+    peers, seen = set(), set()
     error = None
 
     def stats(final):
@@ -340,7 +371,7 @@ def seed(args):
             peers.add(endpoint_text(peer.ip))
         return {**serving, "time": time.time(), "seconds": time.monotonic() - started,
                 "uploaded_payload_bytes": status.total_payload_upload - upload_start,
-                "uploaded_bytes": status.total_upload, "peers": sorted(peers),
+                "uploaded_bytes": status.total_upload, "peers": sorted(peers), "connections": connection_rows(seen),
                 "cpu": cpu_delta(cpu_start, cpu_times()), "error": error, "final": final}
 
     while not run_over(results):
@@ -353,6 +384,7 @@ def seed(args):
                     peers.add(endpoint_text(alert.endpoint))
                 elif isinstance(alert, (lt.file_error_alert, lt.torrent_error_alert)):
                     error = alert.message()
+            seen.update(connections(handle))
             time.sleep(POLL_SECONDS)
     write_json(report, stats(True))
 
@@ -362,6 +394,8 @@ def main():
     parser.add_argument("--role", choices=["leech", "seed"], required=True)
     parser.add_argument("--results", type=Path, required=True, help="Rendezvous and results directory")
     parser.add_argument("--encryption", choices=sorted(ENCRYPTION), default="preferred")
+    parser.add_argument("--transport", choices=list(TRANSPORTS), default="tcp",
+                        help="Peer transports, each on in both directions: tcp, utp, or both")
     parser.add_argument("--download-dir", type=Path, help="Leech: where the download goes")
     parser.add_argument("--listen", default="0.0.0.0:6881", help="Leech: libtorrent listen_interfaces")
     parser.add_argument("--name", help="Report name (default: the host name)")
