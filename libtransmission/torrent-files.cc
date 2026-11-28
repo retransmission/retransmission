@@ -353,7 +353,6 @@ void tr_torrent_files::MoveLeftovers::remove() const
     }
 
     // Protect the roots themselves while still cleaning their siblings and ancestors.
-    // If identity cannot be checked, leave the directory alone.
     auto const skip_directory = [this](std::string_view directory) {
         return std::ranges::any_of(roots, [this, directory](std::string_view const root) {
             auto path_error = tr_error{};
