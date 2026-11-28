@@ -603,6 +603,7 @@ struct tr_torrent {
     void set_name(std::string_view name)
     {
         metainfo_.set_name(name);
+        invalidate_storage_descriptor();
     }
 
     [[nodiscard]] constexpr auto const& name() const noexcept
