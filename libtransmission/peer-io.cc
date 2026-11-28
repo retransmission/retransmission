@@ -20,6 +20,7 @@
 #include "libtransmission/constants.h"
 #include "libtransmission/digest.h"
 #include "libtransmission/error.h"
+#include "libtransmission/local-data.h"
 #include "libtransmission/log.h"
 #include "libtransmission/net.h"
 #include "libtransmission/peer-io.h"
@@ -56,7 +57,10 @@ namespace
     // A fast peer keeps thousands of requests queued, and the disk can
     // answer them faster than the socket takes the answers. Past this
     // size they wait as requests, a few bytes each, not as blocks.
-    static auto constexpr Ceil = uint64_t{ 8U * 1024U * 1024U };
+    // A peer's block reads in flight count against its buffer's free
+    // space, so a smaller cap would cut tr::LocalData's read-ahead.
+    static auto constexpr Ceil = uint64_t{ 2U * 1024U * 1024U };
+    static_assert(Ceil >= tr::LocalData::read_ahead_bytes());
 
     auto const current_speed = io->get_piece_speed(now, tr_direction::Up);
     return std::clamp(current_speed.base_quantity() * PeriodSecs, Floor, Ceil);
