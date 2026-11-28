@@ -672,10 +672,11 @@ private:
         filling_ = was_filling;
     }
 
-    // A read that finished on its own, outside a fill pass, made room for
-    // the next one. Reads finish in batches, so refill once, after the
-    // batch is delivered.
-    void on_read_finished()
+    // Refills once, after the session thread's current event.
+    // Reads finish in batches, and one refill serves the batch.
+    // The socket takes piece data inside tr_bandwidth::phase_one(), whose
+    // loop a refill made there would keep going while the disk keeps up.
+    void refill_soon()
     {
         if (filling_ || std::exchange(refill_queued_, true)) {
             return;
@@ -810,7 +811,7 @@ private:
     // true while fill_output_buffer() runs
     bool filling_ = false;
 
-    // true from when on_read_finished() queues a refill until it runs
+    // true from when refill_soon() queues a refill until it runs
     bool refill_queued_ = false;
 
     std::array<std::vector<tr_pex>, NUM_TR_AF_INET_TYPES> pex_;
@@ -1898,6 +1899,11 @@ void tr_peerMsgsImpl::did_write(tr_peerIo* /*io*/, size_t bytes_written, bool wa
         msgs->peer_info->set_latest_piece_data_time(now);
         msgs->publish(tr_peer_event::SentPieceData(bytes_written));
         msgs->bytes_sent_to_peer.add(now, bytes_written);
+
+        // the socket made room for more of the peer's requests
+        if (!std::empty(msgs->peer_requested_)) {
+            msgs->refill_soon();
+        }
     }
 }
 
@@ -2226,7 +2232,7 @@ void tr_peerMsgsImpl::on_upload_read(
         }
     }
 
-    on_read_finished();
+    refill_soon();
 }
 
 // ---

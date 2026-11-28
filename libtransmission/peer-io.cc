@@ -56,9 +56,6 @@ namespace
     // A fast peer keeps thousands of requests queued, and the disk can
     // answer them faster than the socket takes the answers. Past this
     // size they wait as requests, a few bytes each, not as blocks.
-    // A request from the peer refills the buffer. After the peer's last
-    // request only the peer manager's pulse does, so the rest of its
-    // queue leaves at this much per pulse.
     static auto constexpr Ceil = uint64_t{ 8U * 1024U * 1024U };
 
     auto const current_speed = io->get_piece_speed(now, tr_direction::Up);
