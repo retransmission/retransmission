@@ -43,7 +43,7 @@
 - (instancetype)init
 {
     if ((self = [super init])) {
-        _log = os_log_create(TR_PROJ_DOMAIN_APEX_REVERSED, "power");
+        _log = os_log_create(TR_PROJ_APPNAME_RDNS, "power");
         _listening = NO;
     }
 
