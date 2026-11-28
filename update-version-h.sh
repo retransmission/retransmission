@@ -45,7 +45,7 @@ if [ "$is_dev" = true ] || [ -n "${beta_number}" ]; then
 fi
 
 # client name and version in the HTTP User-Agent and the BEP 10 handshake
-user_agent_name="${TR_USER_AGENT_NAME:-$(sed -n 's/^#define TR_PROJ_APPNAME_CAPITALIZED "\(.*\)"$/\1/p' libtransmission/macros.h)}"
+user_agent_name="${TR_USER_AGENT_NAME:-$(sed -n 's/^#define TR_PROJ_APPNAME_TITLECASE "\(.*\)"$/\1/p' libtransmission/macros.h)}"
 user_agent_version="${TR_USER_AGENT_VERSION:-${semver}}"
 
 # derived from above: peer-id prefix. https://www.bittorrent.org/beps/bep_0020.html

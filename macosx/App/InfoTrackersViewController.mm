@@ -443,14 +443,14 @@ typedef NS_ENUM(NSInteger, TrackerSegment) {
                                                                    @"Once removed, %@ will no longer attempt to contact them."
                                                                     " This cannot be undone.",
                                                                    "Remove trackers alert -> message"),
-                                                               @TR_PROJ_APPNAME_CAPITALIZED];
+                                                               @TR_PROJ_APPNAME_TITLECASE];
         } else {
             alert.messageText = NSLocalizedString(@"Are you sure you want to remove this tracker?", "Remove trackers alert -> title");
             alert.informativeText = [NSString stringWithFormat:NSLocalizedString(
                                                                    @"Once removed, %@ will no longer attempt to contact it."
                                                                     " This cannot be undone.",
                                                                    "Remove trackers alert -> message"),
-                                                               @TR_PROJ_APPNAME_CAPITALIZED];
+                                                               @TR_PROJ_APPNAME_TITLECASE];
         }
         [alert addButtonWithTitle:NSLocalizedString(@"Remove", @"Remove trackers alert -> button")];
         [alert addButtonWithTitle:NSLocalizedString(@"Cancel", @"Remove trackers alert -> button")];

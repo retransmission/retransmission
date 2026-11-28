@@ -800,7 +800,7 @@ void gtr_unrecognized_url_dialog(Gtk::Widget& parent, Glib::ustring const& url)
 
     gstr += fmt::format(
         fmt::runtime(_("{appname} doesn't know how to use '{url}'")),
-        fmt::arg("appname", TR_PROJ_APPNAME_CAPITALIZED),
+        fmt::arg("appname", TR_PROJ_APPNAME_TITLECASE),
         fmt::arg("url", url));
 
     if (tr_magnet_metainfo{}.parseMagnet(url.raw())) {
@@ -897,5 +897,5 @@ std::string gtr_get_full_resource_path(std::string const& rel_path)
 
 Glib::ustring gtr_with_app_name(Glib::ustring const& text)
 {
-    return fmt::format(fmt::runtime(text.raw()), fmt::arg("appname", TR_PROJ_APPNAME_CAPITALIZED));
+    return fmt::format(fmt::runtime(text.raw()), fmt::arg("appname", TR_PROJ_APPNAME_TITLECASE));
 }

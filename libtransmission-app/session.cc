@@ -1211,7 +1211,7 @@ bool Session::should_inhibit_sleep() const
 void Session::update_sleep_inhibit()
 {
     if (should_inhibit_sleep()) {
-        sleep_inhibitor_.inhibit(TR_PROJ_APPNAME_CAPITALIZED, "Torrents are active");
+        sleep_inhibitor_.inhibit(TR_PROJ_APPNAME_TITLECASE, "Torrents are active");
     } else {
         sleep_inhibitor_.uninhibit();
     }
@@ -1220,7 +1220,7 @@ void Session::update_sleep_inhibit()
 void Session::update_nap_inhibit()
 {
     if (should_inhibit_nap()) {
-        nap_inhibitor_.inhibit(TR_PROJ_APPNAME_CAPITALIZED, "Application is running");
+        nap_inhibitor_.inhibit(TR_PROJ_APPNAME_TITLECASE, "Application is running");
     } else {
         nap_inhibitor_.uninhibit();
     }

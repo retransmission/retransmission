@@ -705,7 +705,7 @@ void MainWindow::onRefreshTimer()
 
 void MainWindow::refreshTitle()
 {
-    QString title(QStringLiteral(TR_PROJ_APPNAME_CAPITALIZED));
+    QString title(QStringLiteral(TR_PROJ_APPNAME_TITLECASE));
 
     if (auto const url = QUrl{ session_.getRemoteUrl() }; !url.isEmpty()) {
         //: Second (optional) part of main window title "Appname - host:port" (added when connected to remote session)

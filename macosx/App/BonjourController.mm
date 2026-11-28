@@ -38,7 +38,7 @@ static BonjourController* fDefaultController = nil;
     [self stop];
 
     NSMutableString* serviceName = [NSMutableString
-        stringWithFormat:@TR_PROJ_APPNAME_CAPITALIZED " (%@ - %@)", NSUserName(), [NSHost currentHost].localizedName];
+        stringWithFormat:@TR_PROJ_APPNAME_TITLECASE " (%@ - %@)", NSUserName(), [NSHost currentHost].localizedName];
     if (serviceName.length > kBonjourServiceNameMaxLength) {
         [serviceName deleteCharactersInRange:NSMakeRange(kBonjourServiceNameMaxLength, serviceName.length - kBonjourServiceNameMaxLength)];
     }

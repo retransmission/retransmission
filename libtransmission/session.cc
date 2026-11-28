@@ -696,7 +696,7 @@ void tr_session::initImpl(init_data& data)
     tr_logAddInfo(
         fmt::format(
             "{appname} version {version} starting",
-            fmt::arg("appname", TR_PROJ_APPNAME_CAPITALIZED),
+            fmt::arg("appname", TR_PROJ_APPNAME_TITLECASE),
             fmt::arg("version", LONG_VERSION_STRING)));
 
     setSettings(settings, true);
@@ -1556,7 +1556,7 @@ void tr_sessionClose(
     tr_logAddInfo(
         fmt::format(
             "{appname} version {version} shutting down",
-            fmt::arg("appname", TR_PROJ_APPNAME_CAPITALIZED),
+            fmt::arg("appname", TR_PROJ_APPNAME_TITLECASE),
             fmt::arg("version", LONG_VERSION_STRING)));
 
     auto closed_promise = std::promise<void>{};

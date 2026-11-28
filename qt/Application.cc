@@ -477,7 +477,7 @@ void Application::notifyApp(QString const& title, QString const& body, QStringLi
             FDONotificationsInterfaceName,
             QStringLiteral("Notify"));
         QVariantList args;
-        args.append(QStringLiteral(TR_PROJ_APPNAME_CAPITALIZED)); // app_name
+        args.append(QStringLiteral(TR_PROJ_APPNAME_TITLECASE)); // app_name
         args.append(0U); // replaces_id
         args.append(QStringLiteral(TR_QT_ICON_NAME)); // icon
         args.append(title); // summary

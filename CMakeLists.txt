@@ -121,7 +121,7 @@ set(TR_NAME ${PROJECT_NAME})
 
 # The app's names, read from libtransmission/macros.h.
 # The code looks up installed data under TR_PROJ_APPNAME, e.g. <datadir>/retransmission/public_html.
-foreach(NAME IN ITEMS TR_PROJ_APPNAME TR_PROJ_APPNAME_CAPITALIZED TR_PROJ_DOMAIN_TLD TR_PROJ_DOMAIN_SLD)
+foreach(NAME IN ITEMS TR_PROJ_APPNAME TR_PROJ_APPNAME_TITLECASE TR_PROJ_DOMAIN_TLD TR_PROJ_DOMAIN_SLD)
     tr_read_header_define(${PROJECT_SOURCE_DIR}/libtransmission/macros.h ${NAME} ${NAME})
 endforeach()
 
@@ -194,7 +194,7 @@ endif()
 
 # client name and version in the HTTP User-Agent and the BEP 10 handshake
 if(NOT DEFINED TR_USER_AGENT_NAME)
-    set(TR_USER_AGENT_NAME "${TR_PROJ_APPNAME_CAPITALIZED}")
+    set(TR_USER_AGENT_NAME "${TR_PROJ_APPNAME_TITLECASE}")
 endif()
 if(NOT DEFINED TR_USER_AGENT_VERSION)
     set(TR_USER_AGENT_VERSION "${TR_SEMVER}")

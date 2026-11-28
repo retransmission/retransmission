@@ -80,15 +80,15 @@ namespace
 {
 auto constexpr MyName = MY_NAME;
 
-auto constexpr Usage = TR_PROJ_APPNAME_CAPITALIZED " " LONG_VERSION_STRING "  " TR_PROJ_URL_HOMEPAGE
-                                                   "\n"
-                                                   "A fast and easy BitTorrent client\n"
-                                                   "\n" MY_NAME " is a headless " TR_PROJ_APPNAME_CAPITALIZED
-                                                   " session that can be\n"
-                                                   "controlled via " TR_PROJ_APPNAME "-qt, " TR_PROJ_APPNAME
-                                                   "-remote, or its web interface.\n"
-                                                   "\n"
-                                                   "Usage: " MY_NAME " [options]";
+auto constexpr Usage = TR_PROJ_APPNAME_TITLECASE " " LONG_VERSION_STRING "  " TR_PROJ_URL_HOMEPAGE
+                                                 "\n"
+                                                 "A fast and easy BitTorrent client\n"
+                                                 "\n" MY_NAME " is a headless " TR_PROJ_APPNAME_TITLECASE
+                                                 " session that can be\n"
+                                                 "controlled via " TR_PROJ_APPNAME "-qt, " TR_PROJ_APPNAME
+                                                 "-remote, or its web interface.\n"
+                                                 "\n"
+                                                 "Usage: " MY_NAME " [options]";
 
 using Arg = tr_option::Arg;
 static_assert(TrDefaultRpcWhitelist == "127.0.0.1,::1", "update 'allowed' desc");
