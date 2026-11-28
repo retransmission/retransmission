@@ -30,19 +30,23 @@ fi
 # '4.0.0-beta.1.dev' (a dev release between beta 1 and 2)
 # '4.0.0-beta.2'
 # '4.0.0'
-user_agent_prefix="${major_version}.${minor_version}.${patch_version}"
+semver="${major_version}.${minor_version}.${patch_version}"
 if [ "$is_dev" = true ] || [ -n "${beta_number}" ]; then
-  user_agent_prefix="${user_agent_prefix}-"
+  semver="${semver}-"
   if [ -n "${beta_number}" ]; then
-    user_agent_prefix="${user_agent_prefix}beta.${beta_number}"
+    semver="${semver}beta.${beta_number}"
   fi
   if [ "$is_dev" = true ] && [ -n "${beta_number}" ]; then
-    user_agent_prefix="${user_agent_prefix}."
+    semver="${semver}."
   fi
   if [ "$is_dev" = true ]; then
-    user_agent_prefix="${user_agent_prefix}dev";
+    semver="${semver}dev";
   fi
 fi
+
+# client name and version in the HTTP User-Agent and the BEP 10 handshake
+user_agent_name="${TR_USER_AGENT_NAME:-$(sed -n 's/^#define TR_PROJ_APPNAME_CAPITALIZED "\(.*\)"$/\1/p' libtransmission/macros.h)}"
+user_agent_version="${TR_USER_AGENT_VERSION:-${semver}}"
 
 # derived from above: peer-id prefix. https://www.bittorrent.org/beps/bep_0020.html
 # chars 4, 5, 6 are major, minor, patch in https://en.wikipedia.org/wiki/Base62
@@ -60,6 +64,7 @@ else
   peer_id_prefix="${peer_id_prefix}0"
 fi
 peer_id_prefix="${peer_id_prefix}-"
+peer_id_prefix="${TR_PEER_ID_PREFIX:-${peer_id_prefix}}"
 
 vcs_revision=
 vcs_revision_file=REVISION
@@ -92,11 +97,12 @@ curl_minimum_version_num=$(printf '%#x' $((${curl_minimum_major} << 16 | ${curl_
 cat > libtransmission/version.h.new << EOF
 #pragma once
 
-#define PEERID_PREFIX             "${peer_id_prefix}"
-#define USERAGENT_PREFIX          "${user_agent_prefix}"
-#define SHORT_VERSION_STRING      "${user_agent_prefix}"
-#define LONG_VERSION_STRING       "${user_agent_prefix} (${vcs_revision})"
-#define VERSION_STRING_INFOPLIST  ${user_agent_prefix}
+#define TR_PEER_ID_PREFIX         "${peer_id_prefix}"
+#define TR_USER_AGENT_NAME        "${user_agent_name}"
+#define TR_USER_AGENT_VERSION     "${user_agent_version}"
+#define SHORT_VERSION_STRING      "${semver}"
+#define LONG_VERSION_STRING       "${semver} (${vcs_revision})"
+#define VERSION_STRING_INFOPLIST  ${semver}
 #define BUILD_STRING_INFOPLIST    $((major_version + 14714)).${minor_version}.$((patch_version * 100 + release_number * 99 + beta_number))
 #define MAJOR_VERSION             ${major_version}
 #define MINOR_VERSION             ${minor_version}

@@ -211,7 +211,7 @@ TEST_F(SessionTest, recentRelocateDirs)
 
 TEST_F(SessionTest, peerId)
 {
-    auto const peer_id_prefix = std::string{ PEERID_PREFIX };
+    auto const peer_id_prefix = std::string{ TR_PEER_ID_PREFIX };
 
     for (int i = 0; i < 100000; ++i) {
         // get a new peer-id

@@ -174,17 +174,14 @@ tr_port tr_session::randomPort() const
     return tr_port::from_host(lower + tr_rand_int(range + 1U));
 }
 
-/* Generate a peer id : "-TRxyzb-" + 12 random alphanumeric
-   characters, where x is the major version number, y is the
-   minor version number, z is the maintenance number, and b
-   designates beta (Azureus-style) */
+// TR_PEER_ID_PREFIX + random alphanumerics, the last one a checksum
 tr_peer_id_t tr_peerIdInit()
 {
     auto peer_id = tr_peer_id_t{};
     auto* it = std::data(peer_id);
 
-    // starts with -TRXXXX-
-    auto constexpr Prefix = std::string_view{ PEERID_PREFIX };
+    auto constexpr Prefix = std::string_view{ TR_PEER_ID_PREFIX };
+    static_assert(std::size(Prefix) < std::size(tr_peer_id_t{}));
     auto const* const end = it + std::size(peer_id);
     it = std::copy_n(std::data(Prefix), std::size(Prefix), it);
 
@@ -305,7 +302,7 @@ std::optional<std::string> tr_session::WebMediator::cookieFile() const
 
 std::optional<std::string_view> tr_session::WebMediator::userAgent() const
 {
-    return TR_PROJ_APPNAME_CAPITALIZED "/" SHORT_VERSION_STRING;
+    return TR_USER_AGENT_NAME "/" TR_USER_AGENT_VERSION;
 }
 
 tr_web::BindAddresses tr_session::WebMediator::bind_addresses() const
