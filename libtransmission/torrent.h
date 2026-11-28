@@ -702,7 +702,7 @@ struct tr_torrent {
 
     /// METAINFO - PIECE CHECKSUMS
 
-    // Checks the piece on disk now, on the session thread, unless it's been
+    // Checks the piece on disk now, on the calling thread, unless it's been
     // checked since its files last changed.
     [[nodiscard]] bool ensure_piece_is_checked(tr_piece_index_t piece);
 
@@ -1276,8 +1276,6 @@ private:
 
         return n_secs;
     }
-
-    [[nodiscard]] bool check_piece(tr_piece_index_t piece) const;
 
     // Hashes pieces we just finished downloading and records the results.
     // An answer arrives later, by which time its piece may have been

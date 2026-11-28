@@ -21,11 +21,9 @@
 #include "libtransmission/log.h"
 #include "libtransmission/open-files.h"
 #include "libtransmission/profile.h"
-#include "libtransmission/session.h"
 #include "libtransmission/storage-descriptor.h"
 #include "libtransmission/string-utils.h"
 #include "libtransmission/torrent-files.h"
-#include "libtransmission/torrent.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/tr-strbuf.h" // tr_pathbuf
 #include "libtransmission/types.h"
@@ -355,11 +353,4 @@ tr_error tr_ioRecalculateHash(
 
     setme = *hash;
     return {};
-}
-
-bool tr_ioTestPiece(tr_torrent const& tor, tr_piece_index_t const piece)
-{
-    auto hash = tr_sha1_digest_t{};
-    return !tr_ioRecalculateHash(*tor.storage_descriptor(), tor.session->openFiles(), piece, hash) &&
-        hash == tor.piece_hash(piece);
 }

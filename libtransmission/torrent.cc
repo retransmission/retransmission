@@ -29,7 +29,7 @@
 #include "libtransmission/error.h"
 #include "libtransmission/file-utils.h"
 #include "libtransmission/file.h"
-#include "libtransmission/inout.h" // tr_ioTestPiece()
+#include "libtransmission/inout.h" // tr_ioRecalculateHash()
 #include "libtransmission/log.h"
 #include "libtransmission/magnet-metainfo.h"
 #include "libtransmission/peer-common.h"
@@ -2180,15 +2180,6 @@ void tr_torrent::set_file_priorities(std::span<tr_file_index_t const> const file
 
 // ---
 
-bool tr_torrent::check_piece(tr_piece_index_t const piece) const
-{
-    auto const pass = tr_ioTestPiece(*this, piece);
-    tr_logAddTraceTor(this, fmt::format("[LAZY] tr_torrent.checkPiece tested piece {}, pass=={}", piece, pass));
-    return pass;
-}
-
-// ---
-
 bool tr_torrent::set_announce_list(std::string_view announce_list_str)
 {
     auto ann = tr_announce_list{};
@@ -2828,7 +2819,10 @@ void tr_torrent::mark_changed()
         return true;
     }
 
-    bool const checked = check_piece(piece);
+    auto hash = tr_sha1_digest_t{};
+    auto const checked = !tr_ioRecalculateHash(*storage_descriptor(), session->openFiles(), piece, hash) &&
+        hash == piece_hash(piece);
+    tr_logAddTraceTor(this, fmt::format("tested piece {}, pass=={}", piece, checked));
     mark_changed();
     set_dirty();
 
