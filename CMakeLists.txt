@@ -156,11 +156,7 @@ set(TR_VERSION_BETA_NUMBER "") # empty string for not beta
 set(TR_VERSION_DEV TRUE)
 
 # derived from above: release type
-if(TR_VERSION_DEV)
-    set(TR_NIGHTLY_RELEASE 1)
-elseif(NOT "${TR_VERSION_BETA_NUMBER}" STREQUAL "")
-    set(TR_BETA_RELEASE 1)
-else()
+if(NOT TR_VERSION_DEV AND "${TR_VERSION_BETA_NUMBER}" STREQUAL "")
     set(TR_STABLE_RELEASE 1)
 endif()
 

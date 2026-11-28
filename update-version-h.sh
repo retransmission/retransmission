@@ -94,7 +94,6 @@ cat > libtransmission/version.h.new << EOF
 
 #define PEERID_PREFIX             "${peer_id_prefix}"
 #define USERAGENT_PREFIX          "${user_agent_prefix}"
-#define VCS_REVISION              "${vcs_revision}"
 #define SHORT_VERSION_STRING      "${user_agent_prefix}"
 #define LONG_VERSION_STRING       "${user_agent_prefix} (${vcs_revision})"
 #define VERSION_STRING_INFOPLIST  ${user_agent_prefix}
@@ -106,12 +105,5 @@ cat > libtransmission/version.h.new << EOF
 #define TR_CURL_MINIMUM_VERSION      "${curl_minimum}"
 #define TR_CURL_MINIMUM_VERSION_NUM  ${curl_minimum_version_num}
 EOF
-
-# Add a release definition
-case "${peer_id_prefix}" in
-  *X-) echo '#define TR_BETA_RELEASE           1' ;;
-  *Z-) echo '#define TR_NIGHTLY_RELEASE        1' ;;
-  *)   echo '#define TR_STABLE_RELEASE         1' ;;
-esac >> "libtransmission/version.h.new"
 
 replace_if_differs libtransmission/version.h.new libtransmission/version.h
