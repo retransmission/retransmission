@@ -144,11 +144,6 @@ public:
             size_ = std::min(size, std::size(buf_));
         }
 
-        constexpr void clear() noexcept
-        {
-            size_ = 0U;
-        }
-
         [[nodiscard]] constexpr auto* data() noexcept
         {
             return std::data(buf_);
