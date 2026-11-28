@@ -8,6 +8,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstddef> // size_t
+#include <cstdlib> // setenv(), unsetenv()
 #include <deque>
 #include <functional>
 #include <future>
@@ -18,6 +19,12 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+
+#ifdef _WIN32
+#include <windows.h>
+#define setenv(key, value, unused) SetEnvironmentVariableA(key, value)
+#define unsetenv(key) SetEnvironmentVariableA(key, nullptr)
+#endif
 
 #include <fmt/format.h>
 
@@ -160,6 +167,7 @@ protected:
 
     void TearDown() override
     {
+        unsetenv("TR_CURL_SSL_NO_VERIFY");
         g_ui_queue = nullptr;
     }
 
@@ -378,6 +386,10 @@ TEST_F(FaviconCacheTest, fetchesWaitingForAConnectionKeepTheirTimeout)
     GTEST_SKIP() << "127.0.0.2 and up are not loopback addresses here";
 #else
     tr_lib_init(); // sockets need it on Windows
+
+    // No site here speaks TLS. Verifying would load the CA certs for each https fetch,
+    // which on slow builds takes longer than the 1 s timeout.
+    setenv("TR_CURL_SSL_NO_VERIFY", "1", 1);
 
     auto answered = false;
     auto got_icon = false;
