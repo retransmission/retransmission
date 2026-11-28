@@ -2014,6 +2014,56 @@ TEST_F(RequestBudgetTest, duplicateWebseedResponseReleasesItsReservation)
     EXPECT_TRUE(waitFor([this] { return spareBlocks() == BudgetBlocks; }, MaxWaitMsec));
 }
 
+// A webseed's block that the torrent can't take, here because a move is
+// under way, is reported as rejected. Nothing else puts a block that a
+// webseed asked for back among the blocks to request.
+TEST_F(RequestBudgetTest, aWebseedBlockTheTorrentTurnsDownIsRejected)
+{
+    auto release_response = std::promise<void>{};
+    auto const response_allowed = release_response.get_future().share();
+    auto requested = std::promise<void>{};
+    auto server = LoopbackServer::create(TR_AF_INET);
+    if (!server) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+    server->setHandler([&](evhttp_request* const request) {
+        requested.set_value();
+        EXPECT_EQ(std::future_status::ready, response_allowed.wait_for(5s));
+        LoopbackServer::reply(request, 206, "Partial Content", std::string(TrBlockSize, '\0'));
+    });
+    auto* const tor = startBudgetTorrent("turned-down.bin");
+
+    // counted on the session thread, where the webseed reports
+    auto n_rejected = size_t{};
+    static auto constexpr CountRejections = [](tr_peer* /*peer*/, tr_peer_event const& event, void* const count) {
+        if (event.type == tr_peer_event::Type::ClientGotRej) {
+            ++*static_cast<size_t*>(count);
+        }
+    };
+
+    // the move waits for a worker
+    session_->local_data.set_workers_paused(true);
+    auto& state = newLocationState();
+    blockingRunInSessionThread([&] {
+        webseed_ = tr_webseed::create(*tor, server->url(), CountRejections, &n_rejected);
+        auto const span = tr_block_span_t{ .begin = 0U, .end = 1U };
+        webseed_->request_blocks(&span, 1U);
+        tr_torrentSetLocation(tor, tr_pathbuf{ session_->configDir(), "/target"sv }, true, &state);
+        EXPECT_TRUE(session_->local_data.admin_op_pending(tor->id()));
+    });
+    EXPECT_EQ(std::future_status::ready, requested.get_future().wait_for(5s));
+    release_response.set_value();
+
+    EXPECT_TRUE(waitForInSessionThread([this] { return webseed_->active_requests().count() == 0U; }, MaxWaitMsec));
+    blockingRunInSessionThread([tor, &n_rejected] {
+        EXPECT_EQ(1U, n_rejected);
+        EXPECT_FALSE(tor->has_block_or_pending(0U));
+    });
+
+    session_->local_data.set_workers_paused(false);
+    EXPECT_TRUE(waitFor([&state] { return state == TR_LOC_DONE; }, MaxWaitMsec));
+}
+
 TEST_P(WebseedRequestBudgetTest, rangeRequestsResumeAfterTheDiskQueueDrains)
 {
     auto const peer_blocks = GetParam() ? size_t{ 32U } : size_t{};
