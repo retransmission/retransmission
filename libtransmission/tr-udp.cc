@@ -171,13 +171,29 @@ LPFN_WSARECVMSG find_wsa_recvmsg(tr_socket_t const sock)
 }
 #endif
 
+#ifdef HAVE_RECVMMSG
+// Linux before 2.6.33 declares recvmmsg() but fails it with ENOSYS; syscall filters refuse it with ENOSYS
+// or EPERM. A call on no socket tells which: only a kernel that runs the call gets to EBADF.
+[[nodiscard]] bool has_recvmmsg()
+{
+    // One message, not none: FreeBSD's libc reads the first one before it calls the kernel.
+    static auto const has = [] {
+        auto msg = mmsghdr{};
+        return recvmmsg(TR_BAD_SOCKET, &msg, 1U, 0, nullptr) != -1 || sockerrno == EBADF;
+    }();
+    return has;
+}
+#endif
+
 // Lets the kernel coalesce incoming datagrams of one flow into one read, where it can.
 void enable_receive_coalescing([[maybe_unused]] tr_socket_t const sock)
 {
     // Only the recvmmsg() version of read_datagrams() splits a UDP_GRO read.
 #if defined(UDP_GRO) && defined(HAVE_RECVMMSG)
-    static int constexpr On = 1;
-    (void)setsockopt(sock, IPPROTO_UDP, UDP_GRO, &On, sizeof(On));
+    if (has_recvmmsg()) {
+        static int constexpr On = 1;
+        (void)setsockopt(sock, IPPROTO_UDP, UDP_GRO, &On, sizeof(On));
+    }
 #elif defined(UDP_COALESCED_INFO)
     // Windows before 10 version 2004 refuses the option and keeps datagrams apart.
     if (find_wsa_recvmsg(sock) != nullptr) {
@@ -228,7 +244,6 @@ bool handle_read(
 }
 #endif
 
-#ifndef HAVE_RECVMMSG
 // Reads every pending datagram, one per recvfrom() call; returns true if any was a µTP packet.
 bool read_datagrams_one_at_a_time(evutil_socket_t const s, tr_session* const session)
 {
@@ -249,7 +264,6 @@ bool read_datagrams_one_at_a_time(evutil_socket_t const s, tr_session* const ses
         got_utp_packet |= handle_packet(session, std::data(buf), static_cast<size_t>(n_read), from_sa, fromlen);
     }
 }
-#endif
 
 #ifdef HAVE_RECVMMSG
 // Reads per recvmmsg() call. µTP at full speed delivers tens of thousands of
@@ -261,6 +275,10 @@ auto constexpr DatagramsPerRead = size_t{ 512U * 1024U } / DatagramBufferSize;
 // Reads every pending datagram; returns true if any was a µTP packet.
 bool read_datagrams(evutil_socket_t const s, tr_session* const session)
 {
+    if (!has_recvmmsg()) {
+        return read_datagrams_one_at_a_time(s, session);
+    }
+
     struct Datagram {
         std::array<unsigned char, DatagramBufferSize> buf;
         sockaddr_storage from;
@@ -474,6 +492,18 @@ public:
     [[nodiscard]] static constexpr bool fits(size_t const buflen, socklen_t const tolen) noexcept
     {
         return buflen <= MaxDatagramSize && tolen <= sizeof(sockaddr_storage);
+    }
+
+    // Linux before 3.0 declares sendmmsg() but fails it with ENOSYS; syscall filters refuse it with ENOSYS
+    // or EPERM. A call on no socket tells which: only a kernel that runs the call gets to EBADF.
+    [[nodiscard]] static bool is_available()
+    {
+        // One message, not none: FreeBSD's libc reads the first one before it calls the kernel.
+        static auto const available = [] {
+            auto msg = mmsghdr{};
+            return sendmmsg(TR_BAD_SOCKET, &msg, 1U, 0) != -1 || sockerrno == EBADF;
+        }();
+        return available;
     }
 
     // Returns true when the queue is full.
@@ -740,6 +770,11 @@ private:
 class tr_session::tr_udp_core::SendQueue
 {
 public:
+    [[nodiscard]] static constexpr bool is_available() noexcept
+    {
+        return false;
+    }
+
     [[nodiscard]] static constexpr bool fits(size_t /*buflen*/, socklen_t /*tolen*/) noexcept
     {
         return false;
@@ -767,8 +802,8 @@ public:
 tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
     : udp_port_{ udp_port }
     , session_{ session }
-    , send_queue4_{ std::make_unique<SendQueue>() }
-    , send_queue6_{ std::make_unique<SendQueue>() }
+    , send_queue4_{ SendQueue::is_available() ? std::make_unique<SendQueue>() : nullptr }
+    , send_queue6_{ SendQueue::is_available() ? std::make_unique<SendQueue>() : nullptr }
     , flush_timer_{ session.timerMaker().create([this] {
         is_flush_scheduled_ = false;
         flush();
@@ -811,7 +846,9 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
             session_.setSocketDiffServ(sock, TR_AF_INET);
             set_socket_buffers(sock, session_.allowsUTP());
             enable_receive_coalescing(sock);
-            send_queue4_->enable_segmentation(sock);
+            if (send_queue4_) {
+                send_queue4_->enable_segmentation(sock);
+            }
             udp4_socket_ = sock;
 #ifdef UDP_COALESCED_INFO
             wsa_recvmsg4_ = find_wsa_recvmsg(sock);
@@ -861,7 +898,9 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
             session_.setSocketDiffServ(sock, TR_AF_INET6);
             set_socket_buffers(sock, session_.allowsUTP());
             enable_receive_coalescing(sock);
-            send_queue6_->enable_segmentation(sock);
+            if (send_queue6_) {
+                send_queue6_->enable_segmentation(sock);
+            }
             udp6_socket_ = sock;
 #ifdef UDP_COALESCED_INFO
             wsa_recvmsg6_ = find_wsa_recvmsg(sock);
