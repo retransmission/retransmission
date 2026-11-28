@@ -1427,17 +1427,26 @@ private:
 
     void update_file_path(tr_file_index_t file, std::optional<bool> has_file) const;
 
-    void set_location_in_session_thread(std::function<std::string()> path, bool move_from_old_path, int volatile* setme_state);
+    // With `clear_killed_move`, the move also clears the copies that an
+    // earlier move, killed partway, left at the old location.
+    void set_location_in_session_thread(
+        std::function<std::string()> path,
+        bool move_from_old_path,
+        int volatile* setme_state,
+        bool clear_killed_move = false);
 
     // The two session-thread halves of rename_path(), on either side of the disk work.
     [[nodiscard]] tr_error check_rename(std::string_view oldpath, std::string_view newname) const;
     void apply_rename(std::string_view oldpath, std::string_view newname);
 
     // Once done, move the files from the incomplete dir to the download dir.
-    void leave_incomplete_dir();
+    void leave_incomplete_dir(bool clear_killed_move);
 
     // Moves a done torrent's files to where they end up, then runs the done step.
-    void finish_completion(bool recent_change, bool was_running) const;
+    // `after_kill` says a kill interrupted this move in an earlier session.
+    // Only then are same-named files left in the incomplete dir known to be
+    // this torrent's copies, and cleared.
+    void finish_completion(bool recent_change, bool was_running, bool after_kill = false) const;
 
     void start_in_session_thread();
 

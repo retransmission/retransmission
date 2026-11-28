@@ -2740,6 +2740,47 @@ TEST_F(IncompleteDirWorkersTest, failedSetLocationStillLeavesTheIncompleteDir)
     expectFilesIn(tor, download_dir);
 }
 
+// A completion clears nothing from the incomplete dir that it didn't move
+// out itself. A file there with a torrent file's name and size may be
+// another torrent's: only the retry of a move that a kill interrupted
+// knows it for a leftover copy.
+TEST_F(IncompleteDirWorkersTest, aCompletionLeavesSameNamedFilesInTheIncompleteDir)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    auto const download_dir = std::string{ tor->download_dir().sv() };
+    auto const incomplete_dir = std::string{ tor->incomplete_dir().sv() };
+
+    // The torrent's files are in the download dir already, as when it
+    // was added over existing data...
+    auto others = std::vector<std::pair<std::string, uint64_t>>{};
+    blockingRunInSessionThread([tor, &download_dir, &incomplete_dir, &others] {
+        for (auto file = tr_file_index_t{}; file < tor->file_count(); ++file) {
+            auto const found = tor->find_file(file);
+            ASSERT_TRUE(found);
+            ASSERT_EQ(incomplete_dir, found->base);
+            auto const old_path = found->filename();
+            auto const new_path = found->filename_under(download_dir);
+            ASSERT_TRUE(tr_sys_dir_create(tr_sys_path_dirname(new_path), TR_SYS_DIR_CREATE_PARENTS, 0700));
+            ASSERT_TRUE(tr_sys_path_rename(old_path, new_path));
+            if (!found->is_partial) {
+                others.emplace_back(old_path, found->size);
+            }
+        }
+    });
+    ASSERT_FALSE(std::empty(others));
+
+    // ...and files of the same names and sizes are in the incomplete dir.
+    for (auto const& [path, size] : others) {
+        createFileWithContents(path, std::string(static_cast<size_t>(size), 'x'));
+    }
+
+    EXPECT_EQ(download_dir, completeBehindAWrite(tor));
+    expectFilesIn(tor, download_dir);
+    for (auto const& [path, size] : others) {
+        EXPECT_TRUE(tr_sys_path_exists(path)) << path;
+    }
+}
+
 // A download whose last piece lands while the session closes is still
 // seen to be done, and leaves the incomplete dir, before the close ends.
 // The next session would never do it: it finds a seed from the start.
