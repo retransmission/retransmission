@@ -125,7 +125,7 @@ namespace
 struct OutOfRangeCase {
     tr_quark key;
     int64_t in_range;
-    int64_t out_of_range; // narrows to a valid value other than `in_range`
+    int64_t out_of_range; // a valid value other than `in_range` if cast to the setting's type
 };
 
 // Sets each case's `in_range` value and then its `out_of_range` value,
@@ -1041,8 +1041,8 @@ TEST_F(RpcTest, torrentAddIgnoresOutOfRangeIntegers)
     auto params = tr_variant::Map{ 4U };
     params.try_emplace(TR_KEY_filename, "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"sv);
     params.try_emplace(TR_KEY_paused, true);
-    params.try_emplace(TR_KEY_bandwidth_priority, 257); // narrows to TR_PRI_HIGH
-    params.try_emplace(TR_KEY_peer_limit, 99999); // narrows to 34463
+    params.try_emplace(TR_KEY_bandwidth_priority, 257); // TR_PRI_HIGH if cast to int8_t
+    params.try_emplace(TR_KEY_peer_limit, 99999); // 34463 if cast to uint16_t
     std::ignore = rpcCall(session_, TR_KEY_torrent_add, std::move(params));
 
     auto const fields = torrentGetFirst(session_, { TR_KEY_id, TR_KEY_bandwidth_priority, TR_KEY_peer_limit });
@@ -1061,7 +1061,7 @@ TEST_F(RpcTest, torrentAddRejectsOutOfRangeSequentialDownloadFromPiece)
     auto params = tr_variant::Map{ 3U };
     params.try_emplace(TR_KEY_filename, "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"sv);
     params.try_emplace(TR_KEY_paused, true);
-    params.try_emplace(TR_KEY_sequential_download_from_piece, int64_t{ 1 } << 32); // narrows to 0
+    params.try_emplace(TR_KEY_sequential_download_from_piece, int64_t{ 1 } << 32); // 0 if cast to uint32_t
     auto const response = rpcCall(session_, TR_KEY_torrent_add, std::move(params));
 
     auto const* const error = response.find_if<tr_variant::Map>(TR_KEY_error);
