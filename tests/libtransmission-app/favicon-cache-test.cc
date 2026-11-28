@@ -168,6 +168,7 @@ protected:
     void TearDown() override
     {
         unsetenv("TR_CURL_SSL_NO_VERIFY");
+        unsetenv("http_proxy");
         g_ui_queue = nullptr;
     }
 
@@ -416,6 +417,54 @@ TEST_F(FaviconCacheTest, fetchesWaitingForAConnectionKeepTheirTimeout)
         tr::test::LoopbackServer::reply(req, HTTP_OK, "OK", "icon"sv);
     });
     cache.load(server->url("/announce"), [&](TestIcon const* const icon) {
+        answered = true;
+        got_icon = icon != nullptr;
+    });
+
+    EXPECT_TRUE(ui_queue_.run_until([&answered] { return answered; }, 30s));
+    EXPECT_TRUE(got_icon);
+    ui_queue_.close();
+#endif
+}
+
+TEST_F(FaviconCacheTest, fetchesWaitingForAProxyConnectionKeepTheirTimeout)
+{
+#if !defined(__linux__) && !defined(_WIN32)
+    GTEST_SKIP() << "127.0.0.2 and up are not loopback addresses here";
+#else
+    tr_lib_init(); // sockets need it on Windows
+
+    // Each silent site sends 8 plain-http fetches through the proxy: 4 suffixes on each of its 2 ports.
+    // Together they need every connection that curl allows the proxy.
+    // Their https fetches skip the proxy and are refused at once.
+    static auto constexpr NumSilentSites = tr_web::MaxHostConnections / 8U;
+    auto const icon_host = fmt::format("127.0.0.{:d}", NumSilentSites + 2U);
+
+    // The proxy never answers the silent sites, so their fetches hold its connections until they time out.
+    // A fetch that waited in curl's queue would time out before the icon host's first reply, sent after 200 ms.
+    // Only that reply waits. The proxy answers in turn, so waits would add up past the timeout.
+    auto first_reply = std::once_flag{};
+    auto proxy = tr::test::LoopbackServer::create();
+    ASSERT_TRUE(proxy);
+    proxy->setHandler([&first_reply, icon_host](evhttp_request* const req) {
+        if (auto const* const host = evhttp_request_get_host(req); host != nullptr && host == icon_host) {
+            std::call_once(first_reply, [] { std::this_thread::sleep_for(200ms); });
+            tr::test::LoopbackServer::reply(req, HTTP_OK, "OK", "icon"sv);
+        }
+    });
+    // a no_proxy that covers loopback would bypass the proxy
+    setenv("http_proxy", proxy->url("").c_str(), 1);
+    unsetenv("no_proxy");
+    unsetenv("NO_PROXY");
+
+    auto cache = tr::app::FaviconCache<TestIcon>{};
+    for (size_t i = 0; i < NumSilentSites; ++i) {
+        cache.load(fmt::format("http://127.0.0.{:d}:81/announce", i + 2U), [](TestIcon const* /*icon*/) {});
+    }
+
+    auto answered = false;
+    auto got_icon = false;
+    cache.load(fmt::format("http://{:s}:81/announce", icon_host), [&](TestIcon const* const icon) {
         answered = true;
         got_icon = icon != nullptr;
     });
