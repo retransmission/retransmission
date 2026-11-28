@@ -789,29 +789,6 @@ public:
         submit(id, WriteOp{ .span = span, .data = std::move(data), .on_write = std::move(on_write) });
     }
 
-    // Enqueue an admin op. `body` runs exclusively on the session
-    // thread once the ops in flight have drained: every op on the
-    // torrent, or with `file`, every op that touches that file. It
-    // must deliver its own completion.
-    void barrier(tr_torrent_id_t const id, std::function<void()> body, std::optional<tr_file_index_t> const file = {})
-    {
-        auto span = std::optional<tr_byte_span_t>{};
-        if (file) {
-            if (auto const desc = provider_(id); desc && *file < desc->files.file_count()) {
-                span = desc->fpm.byte_span_for_file(*file);
-            }
-        }
-
-        submit(
-            id,
-            BarrierOp{ .body =
-                           [body = std::move(body)] {
-                               body();
-                               return false;
-                           },
-                       .span = span });
-    }
-
     // The ops below are barriers on the whole torrent whose disk work runs
     // on an admin lane. They resolve paths through the descriptor, as the
     // data ops do, and touch torrent state only through their callbacks.
@@ -892,25 +869,53 @@ public:
         submit_disk_work(id, std::move(body));
     }
 
-    // The two closes below run inside a barrier. They take the files out
-    // of the pool, so that the next op opens them afresh, and leave the
-    // closing itself to the short lane: close() can wait on the disk.
-    // The lane works in order, so the files are closed before any removal,
-    // rename, move, or cleanup that is enqueued afterwards gets to run.
+    // The two closes below are barriers that are done once the session
+    // thread reaches them. They take the files out of the pool, so that
+    // the next op opens them afresh, and leave the closing itself to the
+    // short lane: close() can wait on the disk. The lane works in order,
+    // so the files are closed before any removal, rename, move, or cleanup
+    // that is enqueued afterwards gets to run.
 
-    void close_torrent(tr_torrent_id_t const id)
+    void close_torrent(tr_torrent_id_t const id, OnClose on_close)
     {
-        close_on_short_lane(open_files_.close_torrent(id));
-        forget(id);
+        submit(
+            id,
+            BarrierOp{ .body =
+                           [this, id, on_close = std::move(on_close)] {
+                               close_on_short_lane(open_files_.close_torrent(id));
+                               forget(id);
+                               if (on_close) {
+                                   on_close(id);
+                               }
+                               return false;
+                           },
+                       .span = {} });
     }
 
-    void close_file(tr_torrent_id_t const id, tr_file_index_t const file)
+    // A barrier on the file's bytes alone, or on the whole torrent if the
+    // torrent has no such file.
+    void close_file(tr_torrent_id_t const id, tr_file_index_t const file, OnClose on_close)
     {
-        auto files = std::vector<tr_open_files::Handle>{};
-        if (auto handle = open_files_.close_file(id, file); handle) {
-            files.emplace_back(std::move(handle));
+        auto span = std::optional<tr_byte_span_t>{};
+        if (auto const desc = provider_(id); desc && file < desc->files.file_count()) {
+            span = desc->fpm.byte_span_for_file(file);
         }
-        close_on_short_lane(std::move(files));
+
+        submit(
+            id,
+            BarrierOp{ .body =
+                           [this, id, file, on_close = std::move(on_close)] {
+                               auto files = std::vector<tr_open_files::Handle>{};
+                               if (auto handle = open_files_.close_file(id, file); handle) {
+                                   files.emplace_back(std::move(handle));
+                               }
+                               close_on_short_lane(std::move(files));
+                               if (on_close) {
+                                   on_close(id);
+                               }
+                               return false;
+                           },
+                       .span = span });
     }
 
     [[nodiscard]] bool admin_op_pending(tr_torrent_id_t const id) const
@@ -2534,32 +2539,17 @@ void LocalData::write(
     }
 }
 
-// Run an admin op as a barrier: wait for the ops in flight, run
-// exclusively, and hold back the ops enqueued behind it (rule 3).
-// With `file`, only the ops that touch that file count. `body` is the
-// whole op. It calls the backend and delivers its own completion.
-void LocalData::admin(tr_torrent_id_t const id, std::function<void()> body, std::optional<tr_file_index_t> const file)
+void LocalData::close_torrent(tr_torrent_id_t const tor_id, OnClose on_close) // NOLINT(performance-unnecessary-value-param)
 {
     if (threaded_) {
-        threaded_->barrier(id, std::move(body), file);
+        threaded_->close_torrent(tor_id, std::move(on_close));
         return;
     }
 
-    body();
-}
-
-void LocalData::close_torrent(tr_torrent_id_t const tor_id, OnClose on_close) // NOLINT(performance-unnecessary-value-param)
-{
-    admin(tor_id, [this, tor_id, on_close = std::move(on_close)] mutable {
-        if (threaded_) {
-            threaded_->close_torrent(tor_id);
-        } else {
-            backend_->close_torrent(tor_id);
-        }
-        if (on_close) {
-            std::move(on_close)(tor_id);
-        }
-    });
+    backend_->close_torrent(tor_id);
+    if (on_close) {
+        on_close(tor_id);
+    }
 }
 
 void LocalData::close_file(
@@ -2567,19 +2557,15 @@ void LocalData::close_file(
     tr_file_index_t const file_num,
     OnClose on_close) // NOLINT(performance-unnecessary-value-param)
 {
-    admin(
-        tor_id,
-        [this, tor_id, file_num, on_close = std::move(on_close)] mutable {
-            if (threaded_) {
-                threaded_->close_file(tor_id, file_num);
-            } else {
-                backend_->close_file(tor_id, file_num);
-            }
-            if (on_close) {
-                std::move(on_close)(tor_id);
-            }
-        },
-        file_num);
+    if (threaded_) {
+        threaded_->close_file(tor_id, file_num, std::move(on_close));
+        return;
+    }
+
+    backend_->close_file(tor_id, file_num);
+    if (on_close) {
+        on_close(tor_id);
+    }
 }
 
 void LocalData::close_all()

@@ -415,10 +415,6 @@ public:
 private:
     friend struct detail::LocalDataTestAccess;
 
-    // Run an admin op as a barrier on the torrent, or with `file`, on
-    // that file alone. See the definition.
-    void admin(tr_torrent_id_t id, std::function<void()> body, std::optional<tr_file_index_t> file = {});
-
     // The threaded backend. See start_workers().
     class Threaded;
 
