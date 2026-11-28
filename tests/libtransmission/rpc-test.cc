@@ -55,45 +55,6 @@ namespace
     return {};
 }
 
-// the first torrent in a `torrent_get` response for `keys`
-[[nodiscard]] tr_variant::Map torrentGetFirst(tr_session* const session, std::initializer_list<tr_quark> const keys)
-{
-    auto fields = tr_variant::Vector{};
-    for (auto const key : keys) {
-        fields.emplace_back(tr_quark_get_string_view(key));
-    }
-
-    auto params = tr_variant::Map{ 1U };
-    params.try_emplace(TR_KEY_fields, std::move(fields));
-
-    auto request = tr_variant::Map{ 4U };
-    request.try_emplace(TR_KEY_id, 12345);
-    request.try_emplace(TR_KEY_jsonrpc, JsonRpc::Version);
-    request.try_emplace(TR_KEY_method, tr_variant::unmanaged_string(TR_KEY_torrent_get));
-    request.try_emplace(TR_KEY_params, std::move(params));
-
-    auto response = tr_variant{};
-    tr_rpc_request_exec(session, std::move(request), [&response](tr_variant&& resp) { response = std::move(resp); });
-
-    auto* const response_map = response.get_if<tr_variant::Map>();
-    if (response_map == nullptr) {
-        return {};
-    }
-
-    auto* const result = response_map->find_if<tr_variant::Map>(TR_KEY_result);
-    if (result == nullptr) {
-        return {};
-    }
-
-    auto* const torrents = result->find_if<tr_variant::Vector>(TR_KEY_torrents);
-    if (torrents == nullptr || std::empty(*torrents)) {
-        return {};
-    }
-
-    auto* const first = torrents->front().get_if<tr_variant::Map>();
-    return first != nullptr ? std::move(*first) : tr_variant::Map{};
-}
-
 // the response to a `method` request with `params`
 [[nodiscard]] tr_variant::Map rpcCall(tr_session* const session, tr_quark const method, tr_variant::Map params)
 {
@@ -108,6 +69,32 @@ namespace
 
     auto* const response_map = response.get_if<tr_variant::Map>();
     return response_map != nullptr ? std::move(*response_map) : tr_variant::Map{};
+}
+
+// the first torrent in a `torrent_get` response for `keys`
+[[nodiscard]] tr_variant::Map torrentGetFirst(tr_session* const session, std::initializer_list<tr_quark> const keys)
+{
+    auto fields = tr_variant::Vector{};
+    for (auto const key : keys) {
+        fields.emplace_back(tr_quark_get_string_view(key));
+    }
+
+    auto params = tr_variant::Map{ 1U };
+    params.try_emplace(TR_KEY_fields, std::move(fields));
+
+    auto response = rpcCall(session, TR_KEY_torrent_get, std::move(params));
+    auto* const result = response.find_if<tr_variant::Map>(TR_KEY_result);
+    if (result == nullptr) {
+        return {};
+    }
+
+    auto* const torrents = result->find_if<tr_variant::Vector>(TR_KEY_torrents);
+    if (torrents == nullptr || std::empty(*torrents)) {
+        return {};
+    }
+
+    auto* const first = torrents->front().get_if<tr_variant::Map>();
+    return first != nullptr ? std::move(*first) : tr_variant::Map{};
 }
 
 // `key` in the first object of the `list_key` array in `response`'s result
