@@ -2216,7 +2216,7 @@ bool tr_peerMsgsImpl::is_valid_request(peer_request const& req) const
         err = 1;
     } else if (req.length < 1) {
         err = 2;
-    } else if (req.offset + req.length > tor_.piece_size(req.index)) {
+    } else if (uint64_t{ req.offset } + req.length > tor_.piece_size(req.index)) {
         err = 3;
     } else if (req.length > TrBlockSize) {
         err = 4;
