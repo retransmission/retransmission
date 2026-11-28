@@ -209,7 +209,7 @@ using DiskOpKind = tr_disk_activity::Op::Kind;
     return is_span_in_torrent(desc, span, TrBlockSize);
 }
 
-// A verify's span is short enough for the session thread to hash.
+// A verify's span is at most what a worker reads in one go.
 [[nodiscard]] bool is_valid_hash_span(StorageDescriptor const* const desc, tr_byte_span_t const span) noexcept
 {
     return is_span_in_torrent(desc, span, LocalData::max_hash_span_bytes());
@@ -1741,8 +1741,7 @@ private:
         wake_one_worker();
     }
 
-    // The completion closures own move-only state, so they can't live
-    // in a std::function. Park them instead.
+    // Parks `fn` for the session thread to run. See Parked.
     template<typename Fn>
     void post_completion(Fn&& fn)
     {

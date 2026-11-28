@@ -1065,8 +1065,9 @@ struct tr_torrent {
     }
 
     // Call this when a block arrives from a peer.
-    // Returns false if we already have the block, or are already saving
-    // it. Discard the data in that case.
+    // Returns false if the block can't be saved now: we have it or are
+    // saving it, or the torrent is being verified, moved, renamed, or
+    // removed. Discard the data in that case.
     [[nodiscard]] bool on_block_received(tr_block_index_t block);
 
     // Writes a block that on_block_received() accepted.
