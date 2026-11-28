@@ -290,7 +290,7 @@ using DiskOpKind = tr_disk_activity::Op::Kind;
         });
     };
 
-    auto const paths = search_paths(desc->download_dir, desc->incomplete_dir);
+    auto const paths = desc->search_paths();
     auto leftovers = desc->files.move(paths, target.parent, desc->name, &error, needs_copy, on_progress);
     if (!leftovers) {
         if (!error && (needs_copy == nullptr || !*needs_copy)) {
@@ -334,7 +334,7 @@ void remove_leftovers(
     };
 
     auto error = tr_error{};
-    desc->files.remove(search_paths(desc->download_dir, desc->incomplete_dir), desc->name, remove_func, &error, on_progress);
+    desc->files.remove(desc->search_paths(), desc->name, remove_func, &error, on_progress);
     return error;
 }
 
@@ -350,7 +350,7 @@ void remove_leftovers(
     op.file_name = oldpath;
     auto const posting = DiskActivityBoard::Posting{ board, std::move(op) };
 
-    for (auto const parent : search_paths(desc->download_dir, desc->incomplete_dir)) {
+    for (auto const parent : desc->search_paths()) {
         auto src = tr_pathbuf{ parent, '/', oldpath };
         if (!tr_sys_path_exists(src)) {
             src += tr_torrent_files::PartialFileSuffix;

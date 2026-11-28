@@ -34,7 +34,7 @@ small::max_size_vector<std::string_view, 2> search_paths(
 
 std::optional<tr_torrent_files::FoundFile> StorageDescriptor::find(tr_file_index_t const file_index) const
 {
-    return files.find(file_index, search_paths(download_dir, incomplete_dir));
+    return files.find(file_index, search_paths());
 }
 
 } // namespace tr
