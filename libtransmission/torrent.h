@@ -703,10 +703,6 @@ struct tr_torrent {
 
     /// METAINFO - PIECE CHECKSUMS
 
-    // Checks the piece on disk now, on the calling thread, unless it's been
-    // checked since its files last changed.
-    [[nodiscard]] bool ensure_piece_is_checked(tr_piece_index_t piece);
-
     // Reads `length` bytes at `offset` in a piece we have, to send to a
     // peer. A piece whose files changed since it was last checked is
     // hashed first, as a tr::LocalData data op. If that check fails, so
@@ -1277,6 +1273,10 @@ private:
 
         return n_secs;
     }
+
+    // Checks the piece on disk now, on the calling thread, unless it's been
+    // checked since its files last changed.
+    [[nodiscard]] bool ensure_piece_is_checked(tr_piece_index_t piece);
 
     // Hashes pieces we just finished downloading and records the results.
     // An answer arrives later, by which time its piece may have been
