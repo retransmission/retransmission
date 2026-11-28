@@ -141,7 +141,7 @@ def stop(process):
 
 def start_daemon(stack, binary, root, output, name, rpc_port, peer_port, disk_io_workers=2,
                  encryption="preferred", verify_mode="fast", disk_write_budget_mib=None, peer_limit=None, cpus=None,
-                 extra_env=None, utp=False):
+                 extra_env=None, transport="tcp"):
     # Fail before launching or sending RPC to an unrelated running daemon.
     with ExitStack() as ports:
         for port in (rpc_port, peer_port):
@@ -157,7 +157,9 @@ def start_daemon(stack, binary, root, output, name, rpc_port, peer_port, disk_io
         "rpc_authentication_required": False, "rpc_whitelist_enabled": False,
         "rpc_host_whitelist_enabled": False, "peer_port": peer_port,
         "peer_port_random_on_start": False, "dht_enabled": False,
-        "lpd_enabled": False, "pex_enabled": False, "utp_enabled": utp,
+        "lpd_enabled": False, "pex_enabled": False,
+        # "tcp" or "utp" allows only that transport; "both" leaves the choice to the daemon, peer by peer.
+        "tcp_enabled": transport != "utp", "utp_enabled": transport != "tcp",
         # No lookup of the daemon's global address, which it makes once it has a route out.
         "ip_endpoints_ipv4": [], "ip_endpoints_ipv6": [],
         "port_forwarding_enabled": False, "speed_limit_up_enabled": False,

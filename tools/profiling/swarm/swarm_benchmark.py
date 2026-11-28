@@ -901,8 +901,8 @@ def start_our_daemon(args, stack, results, metrics, shim, name, utp, **options):
     transports."""
     route = add_default_route(args.route_helper) if utp else None
     process, rpc, download_dir = start_daemon(stack, args.daemon, args.library, results, name, RPC_PORT, PEER_PORT,
-                                              args.disk_io_workers, args.encryption, extra_env=shim.env, utp=utp,
-                                              **options)
+                                              args.disk_io_workers, args.encryption, extra_env=shim.env,
+                                              transport="both" if utp else "tcp", **options)
     metrics["shim"] = {"loaded": shim.check(process.pid)}
     return process, rpc, download_dir, daemon_transports(rpc, utp, route)
 
