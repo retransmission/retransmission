@@ -333,8 +333,6 @@ TEST(LocalData, AdminOperationsDelegate)
 
     local_data.close_all();
     EXPECT_TRUE(raw_backend->close_all_called);
-
-    local_data.shutdown();
 }
 
 TEST(LocalData, ErrorsKeepTheBackendsMessage)
@@ -369,8 +367,6 @@ TEST(LocalData, ErrorsKeepTheBackendsMessage)
         EXPECT_EQ(expected.message(), error.message());
         EXPECT_EQ(expected.code(), error.code());
     }
-
-    local_data.shutdown();
 }
 
 // ---
