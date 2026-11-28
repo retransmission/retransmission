@@ -597,12 +597,6 @@ protected:
         return n_writes;
     }
 
-    // Run what the session thread has been asked to run so far.
-    void pumpOnce()
-    {
-        EXPECT_TRUE(pumpUntil([]() { return true; }));
-    }
-
     tr_torrents torrents_;
     tr_open_files open_files_;
 
@@ -1664,7 +1658,7 @@ TEST_F(LocalDataWorkersTest, hashesTakeTurnsWithReadsAndWrites)
         EXPECT_FALSE(error) << error;
         events.emplace_back("read");
     });
-    pumpOnce();
+    runMarshaled();
     writeBlocks(*local_data, 3U * BlockSize, 4U * BlockSize, [&events] { events.emplace_back("wrote"); });
     local_data->set_workers_paused(false);
 
