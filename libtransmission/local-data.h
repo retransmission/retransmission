@@ -352,8 +352,10 @@ public:
     void remove(tr_torrent_id_t id, tr_torrent_remove_func remove_func, OnRemove on_remove = {});
     void rename(tr_torrent_id_t id, std::string_view oldpath, std::string_view newname, RenameCheck check, OnRename on_rename);
 
-    // Deliver every outstanding completion and stop the workers.
-    // Later ops run on the synchronous backend.
+    // For tests. Deliver every outstanding completion and stop the
+    // workers, blocking until that's done. Later ops run on the
+    // synchronous backend. A session closes with begin_shutdown() and
+    // try_finish_shutdown(), which don't block.
     void shutdown();
 
     // For a closing session. Reads that haven't started, and reads enqueued

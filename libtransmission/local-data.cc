@@ -983,12 +983,6 @@ public:
         }
     }
 
-    void shutdown()
-    {
-        drain_all();
-        stop_workers();
-    }
-
     // Cancel the reads that no worker has taken, then let the workers
     // finish the rest. Nothing holds a closing session's workers back.
     void begin_shutdown()
@@ -2614,8 +2608,8 @@ void LocalData::rename(
 void LocalData::shutdown()
 {
     if (threaded_) {
-        threaded_->shutdown();
-        threaded_.reset();
+        threaded_->drain_all();
+        threaded_.reset(); // which stops the workers
     }
 }
 
