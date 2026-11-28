@@ -60,15 +60,12 @@ class DiskActivityBoard
 public:
     using Op = tr_disk_activity::Op;
 
-    // Shows an op on the board while it's in scope. The op is named after
-    // `desc`'s torrent when the board is read, so that a write, which runs
-    // all session long, posts without allocating.
+    // Shows an op on the board while it's in scope.
     class Posting
     {
     public:
-        Posting(DiskActivityBoard& board, std::shared_ptr<StorageDescriptor const> desc, Op op)
+        Posting(DiskActivityBoard& board, Op op)
             : board_{ board }
-            , desc_{ std::move(desc) }
             , op_{ std::move(op) }
         {
             auto const lock = std::scoped_lock{ board_.mutex_ };
@@ -97,13 +94,13 @@ public:
         friend class DiskActivityBoard;
 
         DiskActivityBoard& board_;
-        std::shared_ptr<StorageDescriptor const> const desc_;
         Op op_;
     };
 
     // The write one disk worker is doing. Writes run all session long,
     // so each worker shows its own here: a write locks no mutex that
-    // another worker takes.
+    // another worker takes, and is named after its torrent only when the
+    // board is read.
     class WriteSlot
     {
     public:
@@ -155,10 +152,7 @@ public:
         auto ops = std::vector<Op>{};
         ops.reserve(std::size(postings_) + std::size(write_slots_));
         for (auto const* const posting : postings_) {
-            auto& op = ops.emplace_back(posting->op_);
-            if (posting->desc_) {
-                op.torrent_name = posting->desc_->name;
-            }
+            ops.emplace_back(posting->op_);
         }
         for (auto const& slot : write_slots_) {
             auto const slot_lock = std::scoped_lock{ slot->mutex_ };
@@ -185,10 +179,14 @@ namespace
 {
 using DiskOpKind = tr_disk_activity::Op::Kind;
 
-[[nodiscard]] tr_disk_activity::Op make_op(DiskOpKind const kind, std::string_view const destination = {})
+[[nodiscard]] tr_disk_activity::Op make_op(
+    DiskOpKind const kind,
+    std::string_view const torrent_name = {},
+    std::string_view const destination = {})
 {
     auto op = tr_disk_activity::Op{};
     op.kind = kind;
+    op.torrent_name = torrent_name;
     op.destination = destination;
     return op;
 }
@@ -281,7 +279,7 @@ using DiskOpKind = tr_disk_activity::Op::Kind;
     tr_error& error,
     bool* const needs_copy = nullptr)
 {
-    auto posting = DiskActivityBoard::Posting{ board, desc, make_op(DiskOpKind::Move, target.parent) };
+    auto posting = DiskActivityBoard::Posting{ board, make_op(DiskOpKind::Move, desc->name, target.parent) };
     auto const on_progress = [&posting](tr_torrent_files::MoveProgress const& progress) {
         posting.update([&progress](tr_disk_activity::Op& op) {
             op.file_name = progress.subpath;
@@ -314,9 +312,7 @@ void remove_leftovers(
     tr_torrent_files::MoveLeftovers const& leftovers,
     LocalData::MoveTarget const& target)
 {
-    auto op = make_op(DiskOpKind::Move, target.parent);
-    op.torrent_name = leftovers.parent_name;
-    auto const posting = DiskActivityBoard::Posting{ board, {}, std::move(op) };
+    auto const posting = DiskActivityBoard::Posting{ board, make_op(DiskOpKind::Move, leftovers.parent_name, target.parent) };
     leftovers.remove();
 }
 
@@ -329,7 +325,7 @@ void remove_leftovers(
         remove_func = tr_sys_path_remove;
     }
 
-    auto posting = DiskActivityBoard::Posting{ board, desc, make_op(DiskOpKind::Remove) };
+    auto posting = DiskActivityBoard::Posting{ board, make_op(DiskOpKind::Remove, desc->name) };
     auto const on_progress = [&posting](size_t const n_removed, size_t const n_files) {
         posting.update([n_removed, n_files](tr_disk_activity::Op& op) {
             op.done = n_removed;
@@ -350,9 +346,9 @@ void remove_leftovers(
     std::string_view const oldpath,
     std::string_view const newname)
 {
-    auto op = make_op(DiskOpKind::Rename, newname);
+    auto op = make_op(DiskOpKind::Rename, desc->name, newname);
     op.file_name = oldpath;
-    auto const posting = DiskActivityBoard::Posting{ board, desc, std::move(op) };
+    auto const posting = DiskActivityBoard::Posting{ board, std::move(op) };
 
     for (auto const parent : search_paths(desc->download_dir, desc->incomplete_dir)) {
         auto src = tr_pathbuf{ parent, '/', oldpath };
@@ -2034,7 +2030,7 @@ private:
     {
         if (!std::empty(files)) {
             post_admin(short_lane_, [this, files = std::move(files)] mutable {
-                auto const posting = DiskActivityBoard::Posting{ board_, {}, make_op(DiskOpKind::Close) };
+                auto const posting = DiskActivityBoard::Posting{ board_, make_op(DiskOpKind::Close) };
                 files.clear();
             });
         }
