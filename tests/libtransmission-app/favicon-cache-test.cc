@@ -22,6 +22,8 @@
 
 #include <gtest/gtest.h>
 
+#include <libtransmission/web.h> // tr_web::MaxTotalConnections
+
 #include "libtransmission-app/favicon-cache.h"
 
 #include "test-fixtures.h"
@@ -260,13 +262,13 @@ TEST_F(FaviconCacheTest, sitesQueuedForAConnectionAreAnswered)
 #if !defined(__linux__) && !defined(_WIN32)
     GTEST_SKIP() << "127.0.0.2 and up are not loopback addresses here";
 #else
-    // 16 fetches per site, one site more than 96 connections allow
-    static auto constexpr NumSites = 7;
+    // 8 http and 8 https fetches per site; enough sites that both kinds wait
+    static auto constexpr NumSites = (tr_web::MaxTotalConnections - tr_web::MaxHostConnections) / 8U + 1U;
 
     auto n_calls = std::array<int, NumSites>{};
     auto cache = tr::app::FaviconCache<TestIcon>{};
-    for (auto i = 0; i < NumSites; ++i) {
-        cache.load(fmt::format("http://127.0.0.{:d}:81/announce", i + 1), [&n_calls, i](TestIcon const* /*icon*/) {
+    for (size_t i = 0; i < NumSites; ++i) {
+        cache.load(fmt::format("http://127.0.0.{:d}:81/announce", i + 1U), [&n_calls, i](TestIcon const* /*icon*/) {
             ++n_calls[i];
         });
     }

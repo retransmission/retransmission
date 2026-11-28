@@ -17,6 +17,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <utility> // std::pair
 
 #include <fmt/format.h>
 
@@ -79,10 +80,11 @@ public:
 
         auto& site = in_flight_[sitename];
         site.callback = std::move(callback);
+        auto const queues = std::array{ std::pair{ "http", &waiting_http_ }, std::pair{ "https", &waiting_https_ } };
         for (auto i = 0; i < n_ports; ++i) {
-            for (auto const* const scheme : { "http", "https" }) {
+            for (auto const& [scheme, waiting] : queues) {
                 for (auto const* const suffix : { "ico", "png", "gif", "jpg" }) {
-                    waiting_.emplace_back(
+                    waiting->emplace_back(
                         sitename,
                         fmt::format("{:s}://{:s}:{:d}/favicon.{:s}", scheme, url->host, ports[i], suffix));
                     ++site.n_unanswered;
@@ -177,20 +179,30 @@ private:
     {
         static auto constexpr TimeoutSecs = std::chrono::seconds{ 15 };
 
-        while (!std::empty(waiting_) && n_fetches_ < tr_web::MaxTotalConnections) {
-            auto fetch = std::move(waiting_.front());
-            waiting_.pop_front();
+        while (n_fetches_ < tr_web::MaxTotalConnections) {
+            // plain http may all go through one HTTP proxy, which curl can take from the environment
+            auto const is_http = !std::empty(waiting_http_) && n_http_fetches_ < tr_web::MaxHostConnections;
+            auto& waiting = is_http ? waiting_http_ : waiting_https_;
+            if (std::empty(waiting)) {
+                return;
+            }
+
+            auto fetch = std::move(waiting.front());
+            waiting.pop_front();
             if (!in_flight_.contains(fetch.sitename)) { // already answered
                 continue;
             }
 
             ++n_fetches_;
+            if (is_http) {
+                ++n_http_fetches_;
+            }
 
             auto on_fetch_response =
-                [this, alive = std::weak_ptr{ alive_ }, sitename = std::move(fetch.sitename)](auto const& response) {
-                    add_to_ui_thread([this, alive, sitename, body = response.body, code = response.status] {
+                [this, alive = std::weak_ptr{ alive_ }, sitename = std::move(fetch.sitename), is_http](auto const& response) {
+                    add_to_ui_thread([this, alive, sitename, is_http, body = response.body, code = response.status] {
                         if (!alive.expired()) {
-                            check_response(sitename, body, code);
+                            check_response(sitename, is_http, body, code);
                         }
                     });
                 };
@@ -198,9 +210,12 @@ private:
         }
     }
 
-    void check_response(std::string const& sitename, std::string const& contents, long const code)
+    void check_response(std::string const& sitename, bool const is_http, std::string const& contents, long const code)
     {
         --n_fetches_;
+        if (is_http) {
+            --n_http_fetches_;
+        }
 
         auto notify = IconFunc{};
         Icon const* icon = nullptr;
@@ -230,8 +245,10 @@ private:
     std::map<std::string /*sitename*/, Icon, std::less<>> icons_;
 
     std::map<std::string /*sitename*/, InFlight, std::less<>> in_flight_;
-    std::deque<WaitingFetch> waiting_;
+    std::deque<WaitingFetch> waiting_http_;
+    std::deque<WaitingFetch> waiting_https_;
     size_t n_fetches_ = 0; // in tr_web, including those of answered sites
+    size_t n_http_fetches_ = 0; // the plain-http part of n_fetches_
 
     // expires with the cache, which UI tasks can outlive
     std::shared_ptr<bool> const alive_ = std::make_shared<bool>();

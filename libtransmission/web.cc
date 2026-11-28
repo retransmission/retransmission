@@ -506,7 +506,6 @@ public:
     static auto constexpr BandwidthPauseMsec = long{ 500 };
     static auto constexpr DnsCacheTimeoutSecs = long{ 60 * 60 };
     static auto constexpr MaxRedirects = long{ 10 };
-    static auto constexpr MaxHostConnections = long{ 16 };
     static auto constexpr MaxCachedConnections = static_cast<long>(MaxTotalConnections);
     static auto constexpr MaxlifetimeConn = long{ 24 * 60 * 60 }; // default since curl 8.17.0, disabled by default before
 
@@ -899,7 +898,7 @@ public:
         }
         (void)curl_multi_setopt(multi.get(), CURLMOPT_MAXCONNECTS, MaxCachedConnections);
         (void)curl_multi_setopt(multi.get(), CURLMOPT_MAX_TOTAL_CONNECTIONS, static_cast<long>(MaxTotalConnections));
-        (void)curl_multi_setopt(multi.get(), CURLMOPT_MAX_HOST_CONNECTIONS, MaxHostConnections);
+        (void)curl_multi_setopt(multi.get(), CURLMOPT_MAX_HOST_CONNECTIONS, static_cast<long>(MaxHostConnections));
 
         auto const lock = std::unique_lock{ multi_pool_mutex_ };
         multi_pool_.emplace_back(std::move(multi), bind_addresses);
