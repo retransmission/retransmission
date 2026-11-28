@@ -1732,16 +1732,6 @@ protected:
         ASSERT_TRUE(tr_sys_dir_create(tr_sys_path_dirname(path), TR_SYS_DIR_CREATE_PARENTS, 0700));
         ASSERT_TRUE(tr_file_save(path, contents));
     }
-
-    // Take steps until no thread of `which` has one left. Returns how many.
-    static size_t stepAll(tr::LocalData& local_data, DiskThread const which = DiskThread::Any)
-    {
-        auto n_steps = size_t{};
-        while (tr::detail::step(local_data, which)) {
-            ++n_steps;
-        }
-        return n_steps;
-    }
 };
 
 } // namespace
