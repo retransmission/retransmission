@@ -5,15 +5,15 @@ Overview
 --------
 In the upload direction, the seed under test is Retransmission's daemon,
 which this script starts, or libtorrent in the baseline-seed container. Each
-leecher is swarm/peer.py in a container of its own. In the download
-direction, the daemon downloads from seeds that are swarm/peer.py, one
+leecher is peer/peer.py in a container of its own. In the download
+direction, the daemon downloads from seeds that are peer/peer.py, one
 container each, all serving one read-only copy of the payload.
 
 Before any of them start, this script runs once with --setup in a container
 of its own: it generates a deterministic payload, in the library for the
 upload direction and in the seeds' copy for the download direction, and
 makes a torrent with no tracker. The run then coordinates through files in
---results; swarm/peer.py lists them. Once the seed serves, this script writes
+--results; peer/peer.py lists them. Once the seed serves, this script writes
 seed.json, the starting line; once the seeds serve, it writes downloader.json
 instead, and each seed connects to the daemon.
 
@@ -37,8 +37,8 @@ route: see add_default_route.
 Usage
 -----
 Start it through run-swarm.sh, which also runs the setup and starts the leechers:
-    bash tools/profiling/run-swarm.sh
-    python3 tools/profiling/swarm_benchmark.py --help
+    bash tools/profiling/swarm/run-swarm.sh
+    python3 tools/profiling/swarm/swarm_benchmark.py --help
 
 Requires Python 3.11+, Linux, and the daemon image's transmission-daemon and
 transmission-create. Imports benchmark.py's helpers; no third-party modules.
@@ -75,6 +75,9 @@ import subprocess
 import sys
 import tempfile
 import time
+
+# benchmark.py and filesystem_benchmark.py are one directory up.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cgroup_v2
 from benchmark import (RPC_TIMEOUT_SECONDS, complete, is_complete, process_cpu, start_daemon, thread_cpu,
@@ -440,7 +443,7 @@ def check_run(reports, leechers, size_bytes, seed_address, seed_uploaded, tolera
 
 
 def daemon_connections(rpc_peers):
-    """(peer, transport, incoming) of each peer in our daemon's torrent_get, as swarm/peer.py records libtorrent's."""
+    """(peer, transport, incoming) of each peer in our daemon's torrent_get, as peer/peer.py records libtorrent's."""
     return {(f"{peer['address']}:{peer['port']}", "utp" if peer["is_utp"] else "tcp", peer["is_incoming"])
             for peer in rpc_peers}
 
@@ -551,7 +554,7 @@ LIBTORRENT_RATE_LIMIT_MAX = 2**31 - 1
 
 
 def rate_limit(mbit):
-    """Megabits per second as libtorrent's bytes per second, as swarm/peer.py converts them; 0 is no limit."""
+    """Megabits per second as libtorrent's bytes per second, as peer/peer.py converts them; 0 is no limit."""
     return round(mbit * 1_000_000 / 8)
 
 

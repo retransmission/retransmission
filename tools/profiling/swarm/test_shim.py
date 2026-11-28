@@ -2,8 +2,8 @@
 
 Usage (from the repository root)
 -------------------------------
-    python3 -m unittest discover -s tools/profiling -v
-    PYTHONPATH=tools/profiling python3 -m unittest test_shim -v
+    python3 -m unittest discover -s tools/profiling/swarm -v
+    PYTHONPATH=tools/profiling/swarm python3 -m unittest test_shim -v
 
 Compiles the shim with the system's C compiler and runs probes under
 LD_PRELOAD: a cachestat(2) call through glibc's syscall(), as the daemon

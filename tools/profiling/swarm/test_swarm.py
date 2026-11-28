@@ -2,12 +2,12 @@
 
 Usage (from the repository root)
 -------------------------------
-    python3 -m unittest discover -s tools/profiling -v
-    PYTHONPATH=tools/profiling python3 -m unittest test_swarm -v
+    python3 -m unittest discover -s tools/profiling/swarm -v
+    PYTHONPATH=tools/profiling/swarm python3 -m unittest test_swarm -v
 
 Feeds swarm_benchmark.py's aggregation and failure checks made-up leecher
 reports, and runs run-swarm.sh against a stub docker that records its calls.
-Also runs swarm/test_peer.py, which skips when libtorrent is not installed.
+Also runs peer/test_peer.py, which skips when libtorrent is not installed.
 """
 
 import argparse
@@ -20,6 +20,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+
+# filesystem_benchmark.py is one directory up.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cgroup_v2
 from filesystem_benchmark import disk_target_eligible, filesystem_info
@@ -35,8 +38,8 @@ SEED = "172.18.0.2"
 
 
 def load_tests(loader, tests, pattern):
-    # swarm/ is not a package, so discovery from here does not reach its tests.
-    sys.path.insert(0, str(Path(__file__).with_name("swarm")))
+    # peer/ is not a package, so discovery from here does not reach its tests.
+    sys.path.insert(0, str(Path(__file__).with_name("peer")))
     tests.addTests(loader.loadTestsFromName("test_peer"))
     return tests
 
@@ -326,7 +329,7 @@ class HelperTest(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "linux", "mincore and posix_fadvise")
     def test_eviction_drops_the_payload_from_the_page_cache(self):
         # The bind library's default directory, which git ignores. A RAM-backed one cannot drop the pages.
-        work = Path(__file__).with_name("work")
+        work = Path(__file__).parent.with_name("work")
         work.mkdir(exist_ok=True)
         if not disk_target_eligible(filesystem_info(work), "bind"):
             self.skipTest(f"{work} is not on a disk")
@@ -735,7 +738,7 @@ class RunSwarmScriptTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         commands = [call["command"] for call in calls]
         self.assertEqual(commands[0], ["compose", "-f", "tools/profiling/compose.yaml", "build"])
-        swarm = ["compose", "-f", "tools/profiling/compose.swarm.yaml"]
+        swarm = ["compose", "-f", "tools/profiling/swarm/compose.swarm.yaml"]
         self.assertEqual(commands[1], swarm + ["build"])
         self.assertEqual(commands[2], swarm + ["up", "--scale", "leecher=4", "--exit-code-from", "benchmark"])
         self.assertEqual(commands[3], swarm + ["logs", "--no-color"])
@@ -756,8 +759,8 @@ class RunSwarmScriptTest(unittest.TestCase):
                                         SEQUENTIAL="1")
         self.assertEqual(result.returncode, 0, result.stderr)
         up = next(call for call in calls if "up" in call["command"])
-        self.assertEqual(up["command"][:7], ["compose", "-f", "tools/profiling/compose.swarm.yaml",
-                                             "-f", "tools/profiling/compose.swarm.bind.yaml", "--profile", "baseline"])
+        self.assertEqual(up["command"][:7], ["compose", "-f", "tools/profiling/swarm/compose.swarm.yaml",
+                                             "-f", "tools/profiling/swarm/compose.swarm.bind.yaml", "--profile", "baseline"])
         self.assertIn("leecher=16", up["command"])
         self.assertEqual((up["BLOCK_PROFILING"], up["DISK_IO_WORKERS"], up["PEER_ENCRYPTION"]), ("OFF", "4", "allowed"))
         self.assertEqual((up["WORK_STORAGE"], up["EVICT_CACHE"], up["DOWNLOAD_TMPFS_MIB"]), ("bind", "1", "128"))
@@ -818,7 +821,7 @@ services:
                                         FAST_SEED_UPLOAD_MBIT="0")
         self.assertEqual(result.returncode, 0, result.stderr)
         up = next(call for call in calls if "up" in call["command"])
-        self.assertEqual(up["command"], ["compose", "-f", "tools/profiling/compose.swarm.yaml", "--profile", "download",
+        self.assertEqual(up["command"], ["compose", "-f", "tools/profiling/swarm/compose.swarm.yaml", "--profile", "download",
                                          "up", "--scale", "leecher=0", "--scale", "seed=4", "--scale", "fast-seed=1",
                                          "--exit-code-from", "benchmark"])
         self.assertEqual((up["DIRECTION"], up["SEEDS"], up["SEED_UPLOAD_MBIT"], up["FAST_SEED_UPLOAD_MBIT"]),
@@ -844,7 +847,7 @@ services:
         self.assertEqual(self.run_script(LEECHER_DOWNLOAD_MBIT="17179")[0].returncode, 0)
 
     def test_only_our_daemon_over_utp_gets_the_route_override(self):
-        route = "tools/profiling/compose.swarm.route.yaml"
+        route = "tools/profiling/swarm/compose.swarm.route.yaml"
         for settings, wanted in (({"PEER_TRANSPORT": "utp"}, True), ({"PEER_TRANSPORT": "both"}, True),
                                  ({"PEER_TRANSPORT": "both", "DIRECTION": "download"}, True),
                                  ({}, False), ({"DIRECTION": "download"}, False),

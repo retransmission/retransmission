@@ -4,7 +4,7 @@ Usage (from this directory)
 ---------------------------
     python3 -m unittest -v
 
-tools/profiling/test_swarm.py runs these too. Every test skips when the
+../test_swarm.py runs these too. Every test skips when the
 libtorrent Python bindings cannot be imported. The end-to-end tests run the
 seed role and the leech role as two processes on loopback with a small
 torrent, over TCP and over µTP, and play the orchestrator's part in the

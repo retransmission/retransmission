@@ -14,7 +14,7 @@ services:
     # The daemon image, built by compose.yaml.
     image: profiling-benchmark
     pull_policy: never
-    entrypoint: ["python3", "/src/tools/profiling/swarm_benchmark.py"]
+    entrypoint: ["python3", "/src/tools/profiling/swarm/swarm_benchmark.py"]
     # Room to stop the daemon and write the results after the peers exit.
     stop_grace_period: 2m
     volumes:
@@ -96,7 +96,7 @@ services:
     <<: *swarm-service
     image: profiling-benchmark
     pull_policy: never
-    entrypoint: ["python3", "/src/tools/profiling/swarm_benchmark.py", "--setup"]
+    entrypoint: ["python3", "/src/tools/profiling/swarm/swarm_benchmark.py", "--setup"]
     volumes:
       - *results
       - library:/library
@@ -107,7 +107,7 @@ services:
     <<: *swarm-service
     image: profiling-swarm-peer
     build:
-      context: swarm
+      context: peer
     volumes:
       - *results
     tmpfs:

@@ -48,7 +48,7 @@ while (( $# )); do
             shift 2
             ;;
         --help|-h)
-            echo "Usage: bash tools/profiling/run-swarm.sh [--block-profiling ON|OFF] [--disk-io-workers 0..64] [--encryption preferred|allowed|required] [--storage tmpfs|bind]"
+            echo "Usage: bash tools/profiling/swarm/run-swarm.sh [--block-profiling ON|OFF] [--disk-io-workers 0..64] [--encryption preferred|allowed|required] [--storage tmpfs|bind]"
             echo "Also: DIRECTION=upload|download PEER_TRANSPORT=tcp|utp|both SIZE_MIB FILES=1..10000 PIECE_SIZE_KIB SEED_VERIFY_MODE TIMEOUT BUILD_JOBS WORK_DIRECTORY"
             echo "Upload: LEECHERS=1..50 LEECHER_DOWNLOAD_MBIT SEED_CLIENT=retransmission|libtorrent EVICT_CACHE=0|1 INLINE_READS=on|off SEQUENTIAL=0|1"
             echo "Download: SEEDS=1..50 SEED_UPLOAD_MBIT FAST_SEED_UPLOAD_MBIT SYNC_ON_CLOSE=0|1 WRITE_PACE_MIB_PER_SECOND"
@@ -156,8 +156,8 @@ export DIRECTION BLOCK_PROFILING DISK_IO_WORKERS PEER_ENCRYPTION PEER_TRANSPORT 
     SEED_VERIFY_MODE SIZE_MIB FILES SEEDS INLINE_READS SYNC_ON_CLOSE SEQUENTIAL WRITE_PACE_MIB_PER_SECOND IO_DELAY_MS \
     LEECHER_DOWNLOAD_MBIT
 
-cd "$(dirname "$0")/../.."
-swarm_args=(-f tools/profiling/compose.swarm.yaml)
+cd "$(dirname "$0")/../../.."
+swarm_args=(-f tools/profiling/swarm/compose.swarm.yaml)
 case "$WORK_STORAGE" in
     tmpfs)
         if [[ "$EVICT_CACHE" == 1 ]]; then
@@ -170,7 +170,7 @@ case "$WORK_STORAGE" in
         mkdir -p "$WORK_DIRECTORY"
         WORK_DIRECTORY="$(realpath "$WORK_DIRECTORY")"
         export WORK_DIRECTORY
-        swarm_args+=(-f tools/profiling/compose.swarm.bind.yaml)
+        swarm_args+=(-f tools/profiling/swarm/compose.swarm.bind.yaml)
         ;;
     *) echo 'Storage must be tmpfs or bind' >&2; exit 1 ;;
 esac
@@ -179,7 +179,7 @@ if [[ "$SEED_CLIENT" == libtorrent ]]; then
 fi
 # Our daemon sends no µTP without a default route, which swarm_route.c adds.
 if [[ "$PEER_TRANSPORT" != tcp && ( "$DIRECTION" == download || "$SEED_CLIENT" == retransmission ) ]]; then
-    swarm_args+=(-f tools/profiling/compose.swarm.route.yaml)
+    swarm_args+=(-f tools/profiling/swarm/compose.swarm.route.yaml)
 fi
 if [[ "$DIRECTION" == download ]]; then
     fast_seeds=$(( ${FAST_SEED_UPLOAD_MBIT+1} + 0 ))
