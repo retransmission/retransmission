@@ -2254,6 +2254,7 @@ TEST_F(TorrentDiskIoWorkersTest, blockCountsOnlyAfterItsWriteFinishes)
         tor->save_block(block, zeroBlock(tor, block));
 
         // the write is on a worker, so the block is pending but not ours
+        EXPECT_FALSE(tor->has_block(block));
         EXPECT_TRUE(tor->has_block_or_pending(block));
         EXPECT_FALSE(tor->on_block_received(block));
     });
