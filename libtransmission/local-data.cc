@@ -764,9 +764,7 @@ public:
     void write(tr_torrent_id_t const id, tr_byte_span_t const span, std::unique_ptr<BlockData> data, OnWrite on_write)
     {
         if (!span.is_valid() || data == nullptr || span.size() > std::size(*data)) {
-            if (on_write) {
-                std::move(on_write)(id, span, tr_error::from_errno(EINVAL));
-            }
+            std::move(on_write)(id, span, tr_error::from_errno(EINVAL));
             return;
         }
 
@@ -774,9 +772,7 @@ public:
         // backend. The gate keys a write by its first byte, so an empty
         // span would collide with the write that starts there.
         if (span.size() == 0U) {
-            if (on_write) {
-                std::move(on_write)(id, span, tr_error{});
-            }
+            std::move(on_write)(id, span, tr_error{});
             return;
         }
 
@@ -1015,9 +1011,7 @@ public:
         for (auto& [key, read] : reads) {
             auto const id = read.tor_id;
             unregister_running_read(gate_of(id), read.span);
-            if (read.on_read) {
-                std::move(read.on_read)(id, read.span, tr_error::from_errno(ECANCELED), nullptr);
-            }
+            std::move(read.on_read)(id, read.span, tr_error::from_errno(ECANCELED), nullptr);
             release(id);
         }
     }
@@ -1590,17 +1584,13 @@ private:
     {
         auto const span = op.span;
         if (cancel_reads_) {
-            if (op.on_read) {
-                std::move(op.on_read)(id, span, tr_error::from_errno(ECANCELED), nullptr);
-            }
+            std::move(op.on_read)(id, span, tr_error::from_errno(ECANCELED), nullptr);
             return;
         }
 
         auto desc = provider_(id);
         if (!is_valid_read(desc.get(), span)) {
-            if (op.on_read) {
-                std::move(op.on_read)(id, span, tr_error::from_errno(EINVAL), nullptr);
-            }
+            std::move(op.on_read)(id, span, tr_error::from_errno(EINVAL), nullptr);
             return;
         }
 
@@ -1608,9 +1598,7 @@ private:
         data->resize(static_cast<size_t>(span.size()));
         if (tr_ioReadCached(*desc, open_files_, span.begin, std::span{ data->data(), data->size() })) {
             cached_reads_.fetch_add(1U, std::memory_order_relaxed);
-            if (op.on_read) {
-                std::move(op.on_read)(id, span, tr_error{}, std::move(data));
-            }
+            std::move(op.on_read)(id, span, tr_error{}, std::move(data));
             return;
         }
 
@@ -1658,9 +1646,7 @@ private:
     {
         auto desc = provider_(id);
         if (!desc || op.piece >= desc->block_info.piece_count()) {
-            if (op.on_test) {
-                std::move(op.on_test)(id, op.piece, tr_error::from_errno(EINVAL), {});
-            }
+            std::move(op.on_test)(id, op.piece, tr_error::from_errno(EINVAL), {});
             return;
         }
 
@@ -1713,9 +1699,7 @@ private:
         // open forever.
         if (!desc || span.end > desc->block_info.total_size() || overlaps_running_write(gate, span)) {
             board_.queued_write_bytes.fetch_sub(span.size(), std::memory_order_relaxed);
-            if (op.on_write) {
-                std::move(op.on_write)(id, span, tr_error::from_errno(EINVAL));
-            }
+            std::move(op.on_write)(id, span, tr_error::from_errno(EINVAL));
             return;
         }
 
@@ -2241,9 +2225,7 @@ private:
             auto& gate = gate_of(id);
             for (auto const& op : run) {
                 unregister_running_write(gate, op.span);
-                if (op.on_write) {
-                    op.on_write(id, op.span, error);
-                }
+                op.on_write(id, op.span, error);
             }
             release(id, std::size(run));
         });
@@ -2297,10 +2279,8 @@ private:
             for (auto i = size_t{}; i < std::size(run); ++i) {
                 auto& op = run[i];
                 unregister_running_read(gate, op.span);
-                if (op.on_read) {
-                    auto data = errors[i] ? nullptr : std::move(op.data);
-                    std::move(op.on_read)(id, op.span, errors[i], std::move(data));
-                }
+                auto data = errors[i] ? nullptr : std::move(op.data);
+                std::move(op.on_read)(id, op.span, errors[i], std::move(data));
             }
             release(id, std::size(run));
         });
@@ -2352,9 +2332,7 @@ private:
         post_completion([this, op = std::move(op), error = std::move(error), hash] mutable {
             auto const id = op.tor_id;
             unregister_running_hash(gate_of(id), op.desc->block_info.byte_span_for_piece(op.piece));
-            if (op.on_test) {
-                std::move(op.on_test)(id, op.piece, error, !error ? std::optional<tr_sha1_digest_t>{ hash } : std::nullopt);
-            }
+            std::move(op.on_test)(id, op.piece, error, !error ? std::optional<tr_sha1_digest_t>{ hash } : std::nullopt);
             release(id);
         });
     }
@@ -2467,6 +2445,8 @@ void LocalData::start_workers(size_t worker_count, tr_open_files& open_files, Ma
 
 void LocalData::read(tr_torrent_id_t const id, tr_byte_span_t const byte_span, OnRead on_read)
 {
+    TR_ASSERT(on_read);
+
     if (threaded_) {
         threaded_->read(id, byte_span, std::move(on_read));
         return;
@@ -2478,13 +2458,13 @@ void LocalData::read(tr_torrent_id_t const id, tr_byte_span_t const byte_span, O
         data = nullptr;
     }
 
-    if (on_read) {
-        std::move(on_read)(id, byte_span, error, std::move(data));
-    }
+    std::move(on_read)(id, byte_span, error, std::move(data));
 }
 
 void LocalData::test_piece(tr_torrent_id_t const id, tr_piece_index_t const piece, OnTest on_test)
 {
+    TR_ASSERT(on_test);
+
     if (threaded_) {
         threaded_->test_piece(id, piece, std::move(on_test));
         return;
@@ -2492,10 +2472,7 @@ void LocalData::test_piece(tr_torrent_id_t const id, tr_piece_index_t const piec
 
     auto hash = tr_sha1_digest_t{};
     auto const error = backend_->test_piece(id, piece, hash);
-
-    if (on_test) {
-        std::move(on_test)(id, piece, error, !error ? std::optional<tr_sha1_digest_t>{ hash } : std::nullopt);
-    }
+    std::move(on_test)(id, piece, error, !error ? std::optional<tr_sha1_digest_t>{ hash } : std::nullopt);
 }
 
 void LocalData::hash_span(
@@ -2522,16 +2499,15 @@ void LocalData::write(
     std::unique_ptr<BlockData> data,
     OnWrite on_write) // NOLINT(performance-unnecessary-value-param)
 {
+    TR_ASSERT(on_write);
+
     if (threaded_) {
         threaded_->write(id, byte_span, std::move(data), std::move(on_write));
         return;
     }
 
     auto const error = data != nullptr ? backend_->write(id, byte_span, *data) : tr_error::from_errno(EINVAL);
-
-    if (on_write) {
-        std::move(on_write)(id, byte_span, error);
-    }
+    std::move(on_write)(id, byte_span, error);
 }
 
 void LocalData::close_torrent(tr_torrent_id_t const tor_id, OnClose on_close) // NOLINT(performance-unnecessary-value-param)

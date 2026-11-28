@@ -189,9 +189,11 @@ public:
         size_t size_ = 0U;
     };
 
+    // Required. `data` is null if the read failed.
     using OnRead = std::function<
         void(tr_torrent_id_t, tr_byte_span_t byte_span, tr_error const& error, std::unique_ptr<BlockData> data)>;
 
+    // Required. `hash` is empty if the piece couldn't be read.
     using OnTest = std::function<
         void(tr_torrent_id_t, tr_piece_index_t piece, tr_error const& error, std::optional<tr_sha1_digest_t> hash)>;
 
@@ -205,6 +207,7 @@ public:
         std::vector<tr_sha1_digest_t> hashes,
         std::unique_ptr<tr_sha1> sha)>;
 
+    // Required.
     using OnWrite = std::function<void(tr_torrent_id_t, tr_byte_span_t byte_span, tr_error const& error)>;
 
     struct MoveTarget {

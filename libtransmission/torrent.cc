@@ -2857,7 +2857,7 @@ void tr_torrent::read_piece_data(
         [session = this->session, tor_id = id(), span, on_read = std::move(on_read)](bool const ok) mutable {
             if (ok) {
                 session->local_data.read(tor_id, span, std::move(on_read));
-            } else if (on_read) {
+            } else {
                 std::move(on_read)(tor_id, span, tr_error::from_errno(EIO), nullptr);
             }
         });
