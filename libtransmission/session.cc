@@ -1409,6 +1409,17 @@ void tr_session::closeImplPart2(std::promise<void>* closed_promise)
     // The disk IO gets as long as it takes. A torrent's files would
     // otherwise be left with blocks that its resume file doesn't list.
     if (close_phase_ == tr_close_phase::DrainingDisk) {
+        // A download whose last piece has just landed is done. See to it
+        // here: the peer manager's pulse comes round too seldom to be
+        // counted on before the disk is idle, and the next session finds
+        // a seed from the start, with nothing left to notice.
+        {
+            auto const lock = unique_lock();
+            for (auto* const tor : torrents_.get_all()) {
+                tor->do_idle_work();
+            }
+        }
+
         if (!local_data.try_finish_shutdown()) {
             log_slow_close();
             announcer_->upkeep();

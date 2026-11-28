@@ -2740,6 +2740,37 @@ TEST_F(IncompleteDirWorkersTest, failedSetLocationStillLeavesTheIncompleteDir)
     expectFilesIn(tor, download_dir);
 }
 
+// A download whose last piece lands while the session closes is still
+// seen to be done, and leaves the incomplete dir, before the close ends.
+// The next session would never do it: it finds a seed from the start.
+TEST_F(IncompleteDirWorkersTest, aDownloadThatCompletesDuringTheCloseLeavesTheIncompleteDir)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    auto const span = tor->block_span_for_piece(0);
+    auto const hash = tor->info_hash();
+    auto const download_dir = std::string{ tor->download_dir().sv() };
+    ASSERT_FALSE(tor->has_piece(0));
+    ASSERT_NE(download_dir, tor->current_dir().sv());
+
+    // the writes wait until the close resumes the workers
+    session_->local_data.set_workers_paused(true);
+    blockingRunInSessionThread([tor, span] {
+        for (auto block = span.begin; block < span.end; ++block) {
+            ASSERT_TRUE(tor->on_block_received(block));
+            tor->save_block(block, zeroBlock(tor, block));
+        }
+    });
+    closeSession();
+
+    session_ = tr_sessionInit(sandboxDir(), false, settings());
+    auto builder = tr_torrent_builder{ session_ };
+    ASSERT_EQ(1U, tr_sessionLoadTorrents(session_, &builder));
+    auto const* const reloaded = session_->torrents().get(hash);
+    ASSERT_NE(nullptr, reloaded);
+    EXPECT_TRUE(reloaded->is_done());
+    EXPECT_EQ(download_dir, reloaded->current_dir().sv());
+}
+
 TEST_F(UploadTest, servesEveryRequestedBlock)
 {
     auto* const tor = makeSeed();
