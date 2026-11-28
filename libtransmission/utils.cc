@@ -17,7 +17,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <stdexcept> // std::runtime_error
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -278,8 +277,7 @@ template<std::integral T>
         return std::nullopt;
     }
     if (remainder != nullptr) {
-        *remainder = str;
-        remainder->remove_prefix(result.ptr - std::data(str));
+        *remainder = std::string_view{ result.ptr, end_ch };
     }
     return val;
 }
@@ -307,8 +305,7 @@ template<std::floating_point T>
         return std::nullopt;
     }
     if (remainder != nullptr) {
-        *remainder = str;
-        remainder->remove_prefix(result.ptr - std::data(str));
+        *remainder = std::string_view{ result.ptr, end_ch };
     }
     return val;
 }

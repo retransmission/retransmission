@@ -55,7 +55,8 @@ cache pruning. See Docker's [cache guide](https://docs.docker.com/build/cache/op
 Use the same command for subsequent runs; changing `SIZE_MIB`, `TIMEOUT`, or
 `DISK_IO_WORKERS` changes runtime settings and does not invalidate the image build.
 
-`DISK_IO_WORKERS` defaults to 2, matching the application default. Workers handle
+`DISK_IO_WORKERS` sets each daemon's `disk_io_threads` and defaults to 2; the
+application's default is 4. Workers handle
 writes and finished-piece hashing; upload reads remain on the session thread.
 Explicitly select 0 for synchronous I/O. Positive counts enable the `storage.*`
 timing scopes in instrumented builds. Compare 0, 1, 2, and 4 with the worker study.
@@ -148,10 +149,10 @@ transfer, including startup. A percentage is relative to one CPU core and may
 exceed 100% with workers. Counters are omitted when /proc access is unavailable.
 
 `thread_cpu` breaks the same interval down per thread, busiest first. With
-profiling ON, each thread gets a role from the scopes it recorded: `session`,
-`disk worker` or `verify`. A session thread near 100% means the single-threaded
-peer path is the limit; well below it means the transfer is waiting on
-something else.
+profiling ON, each thread gets a role from the scopes it recorded: `session`
+or `disk worker`. A verify runs on the disk workers, or on the session thread
+without them. A session thread near 100% means the single-threaded peer path is
+the limit; well below it means the transfer is waiting on something else.
 
 `--disk-write-budget-mib` sets the daemon's `disk_write_budget_mib`: how much
 downloaded data may be in flight toward the disk. It only applies with disk

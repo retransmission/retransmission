@@ -44,6 +44,7 @@
 #include "libtransmission/peer-mgr.h"
 #include "libtransmission/peer-socket-tcp.h"
 #include "libtransmission/peer-socket.h"
+#include "libtransmission/platform.h"
 #include "libtransmission/port-forwarding.h"
 #include "libtransmission/quark.h"
 #include "libtransmission/profile.h"
@@ -60,6 +61,7 @@
 #include "libtransmission/tr-strbuf.h"
 #include "libtransmission/tr-utp.h"
 #include "libtransmission/types.h"
+#include "libtransmission/utils.h" // _()
 #include "libtransmission/variant.h"
 #include "libtransmission/version.h"
 #include "libtransmission/web.h"
@@ -73,6 +75,9 @@ static_assert(tr::serializer::has_unique_keys<tr::SessionSettings, tr::SessionAl
 
 namespace
 {
+// how often a slow close says what it's waiting for
+auto constexpr SlowCloseLogInterval = 10s;
+
 namespace bandwidth_group_helpers
 {
 [[nodiscard]] auto get_bandwidth_filename(std::string_view const config_dir)
@@ -721,26 +726,11 @@ void tr_session::initImpl(init_data& data)
 
     setSettings(settings, true);
 
-    // Runtime changes to disk_io_workers take effect on restart.
+    // Runtime changes to disk_io_threads take effect on restart.
     // Stopping a running worker pool safely isn't worth the
     // complexity of a live switch.
     try {
-        local_data.start_workers(
-            settings_.disk_io_workers,
-            open_files_,
-            // Completions change torrent state, which clients read from
-            // their own threads while holding the session lock.
-            [this](std::function<void()> fn) {
-                queue_session_thread([this, fn = std::move(fn)] {
-                    auto const lock = unique_lock();
-                    fn();
-                    resume_deferred_requests();
-                });
-            },
-            [this](tr_torrent_id_t const id) -> std::shared_ptr<tr::StorageDescriptor const> {
-                auto const* const tor = torrents_.get(id);
-                return tor != nullptr ? tor->storage_descriptor() : nullptr;
-            });
+        local_data.start_workers(settings_.disk_io_threads, open_files_, local_data_marshal(), storage_descriptor_provider());
     } catch (std::exception const& e) {
         tr_logAddError(
             fmt::format("Couldn't start disk IO workers, continuing without them: {error}", fmt::arg("error", e.what())));
@@ -831,7 +821,7 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
 
     if (auto const& val = new_settings.sleep_per_seconds_during_verify;
         force || val != old_settings.sleep_per_seconds_during_verify) {
-        verifier_->set_sleep_per_seconds_during_verify(val);
+        verifier_.set_sleep_per_seconds_during_verify(val);
     }
 
     if (new_settings.preallocation_mode != old_settings.preallocation_mode ||
@@ -994,10 +984,10 @@ void tr::SessionSettings::fixup_from_preferred_transports() noexcept
     tcp_enabled = false;
     for (auto const& transport : preferred_transports) {
         switch (transport) {
-        case tr_preferred_transport::UTP:
+        case tr_transport_protocol::UTP:
             utp_enabled = true;
             break;
-        case tr_preferred_transport::TCP:
+        case tr_transport_protocol::TCP:
             tcp_enabled = true;
             break;
         default:
@@ -1009,19 +999,19 @@ void tr::SessionSettings::fixup_from_preferred_transports() noexcept
 void tr::SessionSettings::fixup_to_preferred_transports()
 {
     if (!utp_enabled) {
-        auto const [first, last] = std::ranges::remove(preferred_transports, tr_preferred_transport::UTP);
+        auto const [first, last] = std::ranges::remove(preferred_transports, tr_transport_protocol::UTP);
         preferred_transports.erase(first, last);
-    } else if (std::ranges::find(preferred_transports, tr_preferred_transport::UTP) == std::ranges::end(preferred_transports)) {
+    } else if (std::ranges::find(preferred_transports, tr_transport_protocol::UTP) == std::ranges::end(preferred_transports)) {
         TR_ASSERT(std::size(preferred_transports) < preferred_transports.max_size());
-        preferred_transports.emplace(std::begin(preferred_transports), tr_preferred_transport::UTP);
+        preferred_transports.emplace(std::begin(preferred_transports), tr_transport_protocol::UTP);
     }
 
     if (!tcp_enabled) {
-        auto const [first, last] = std::ranges::remove(preferred_transports, tr_preferred_transport::TCP);
+        auto const [first, last] = std::ranges::remove(preferred_transports, tr_transport_protocol::TCP);
         preferred_transports.erase(first, last);
-    } else if (std::ranges::find(preferred_transports, tr_preferred_transport::TCP) == std::ranges::end(preferred_transports)) {
+    } else if (std::ranges::find(preferred_transports, tr_transport_protocol::TCP) == std::ranges::end(preferred_transports)) {
         TR_ASSERT(std::size(preferred_transports) < preferred_transports.max_size());
-        preferred_transports.emplace_back(tr_preferred_transport::TCP);
+        preferred_transports.emplace_back(tr_transport_protocol::TCP);
     }
 }
 
@@ -1444,13 +1434,33 @@ double tr_sessionGetRawSpeed_KBps(tr_session const* session, tr_direction dir)
     return {};
 }
 
+tr::LocalData::Marshal tr_session::local_data_marshal()
+{
+    // Completions change torrent state, which clients read from
+    // their own threads while holding the session lock.
+    return [this](std::function<void()> fn) {
+        queue_session_thread([this, fn = std::move(fn)] {
+            auto const lock = unique_lock();
+            fn();
+            resume_deferred_requests();
+        });
+    };
+}
+
+tr::LocalData::DescriptorProvider tr_session::storage_descriptor_provider()
+{
+    return [this](tr_torrent_id_t const id) -> std::shared_ptr<tr::StorageDescriptor const> {
+        auto const* const tor = torrents_.get(id);
+        return tor != nullptr ? tor->storage_descriptor() : nullptr;
+    };
+}
+
 void tr_session::closeImplPart1(std::promise<void>* closed_promise, std::chrono::milliseconds const tracker_wait)
 {
-    is_closing_ = true;
+    close_phase_ = tr_close_phase::Quiescing;
 
     // close the low-hanging fruit that can be closed immediately w/o consequences
     utp_timer.reset();
-    verifier_.reset();
     save_timer_.reset();
     queue_timer_.reset();
     now_timer_.reset();
@@ -1470,34 +1480,27 @@ void tr_session::closeImplPart1(std::promise<void>* closed_promise, std::chrono:
         save_bandwidth_groups_if_dirty();
     }
 
-    // Deliver any pending completions while their torrents still exist.
-    // They change torrent state, so they need the session lock here too.
+    // Stop every torrent now, so that no more blocks arrive to be written.
+    // Each saves its resume file once its own writes in flight have landed,
+    // so another torrent's long move can't hold that save back.
     {
         auto const lock = unique_lock();
-        local_data.shutdown();
-    }
+        for (auto* const tor : torrents_.get_all()) {
+            tor->stop_now();
+        }
 
-    // Close the torrents in order of most active to least active
-    // so that the most important announce=stopped events are
-    // fired out first...
-    auto torrents = torrents_.get_all();
-    std::ranges::sort(torrents, [](auto const* a, auto const* b) {
-        auto const a_cur = a->bytes_downloaded_.ever();
-        auto const b_cur = b->bytes_downloaded_.ever();
-        return a_cur > b_cur; // larger xfers go first
-    });
-    for (auto* tor : torrents) {
-        tr_torrentFreeInSessionThread(tor);
+        // Queued reads have nobody left to answer. Everything else finishes.
+        local_data.begin_shutdown();
     }
-    torrents.clear();
+    close_phase_ = tr_close_phase::DrainingDisk;
+
     // Save the stats now and again at the end, so that nothing
     // is lost if the process ends during the wait for the trackers.
     collect_files_created();
     stats().save();
-    // ...now that all the torrents have been closed, any remaining
-    // `&event=stopped` announce messages are queued in the announcer.
-    // Tell the announcer to start shutdown, which sends out the stop
-    // events and stops scraping.
+
+    // The trackers hear "stopped" while the disk IO drains.
+    // This also stops scraping.
     this->announcer_->startShutdown();
     // ...since global_ip_cache_ relies on web_ to update global addresses,
     // we tell it to stop updating before web_ starts to refuse new requests.
@@ -1508,26 +1511,49 @@ void tr_session::closeImplPart1(std::promise<void>* closed_promise, std::chrono:
     // new tasks.
     this->web_->startShutdown(tracker_wait);
 
-    // recycle the now-unused save_timer_ here to wait for UDP shutdown
-    // The wait starts here so that slow disk work above can't use it up.
+    // recycle the now-unused save_timer_ here to wait for the disk and the trackers
     TR_ASSERT(!save_timer_);
-    auto const deadline = std::chrono::steady_clock::now() + tracker_wait;
+    auto const now = std::chrono::steady_clock::now();
+    auto const deadline = now + tracker_wait;
+    close_tracker_deadline_ = deadline;
+    next_slow_close_log_ = now + SlowCloseLogInterval;
     save_timer_ = timerMaker().create([this, closed_promise, deadline] { closeImplPart2(closed_promise, deadline); });
     save_timer_->start_repeating(50ms);
 }
 
 void tr_session::closeImplPart2(std::promise<void>* closed_promise, std::chrono::time_point<std::chrono::steady_clock> deadline)
 {
+    auto const [n_sent, n_answered] = announcer_->stopsSentAndAnswered();
+    close_stops_sent_ = n_sent;
+    close_stops_answered_ = n_answered;
+
+    // The disk IO gets as long as it takes. A torrent's files would
+    // otherwise be left with blocks that its resume file doesn't list.
+    if (close_phase_ == tr_close_phase::DrainingDisk) {
+        if (!local_data.try_finish_shutdown()) {
+            log_slow_close();
+            announcer_->upkeep();
+            return;
+        }
+
+        close_phase_ = tr_close_phase::Finalizing;
+        for (auto* const tor : torrents_.get_all()) {
+            tr_torrentFreeInSessionThread(tor);
+        }
+    }
+
     // try to keep web_ and the UDP announcer alive long enough to send out
     // all the &event=stopped tracker announces.
     // also wait for all ip cache updates to finish so that web_ can
     // safely destruct.
     if ((!web_->is_idle() || !announcer_udp_->is_idle() || !ip_cache_->try_shutdown()) &&
         std::chrono::steady_clock::now() < deadline) {
+        close_phase_ = tr_close_phase::WaitingTrackers;
         announcer_->upkeep();
         return;
     }
 
+    close_phase_ = tr_close_phase::TearingDown;
     save_timer_.reset();
 
     this->announcer_.reset();
@@ -1544,7 +1570,104 @@ void tr_session::closeImplPart2(std::promise<void>* closed_promise, std::chrono:
     closed_promise->set_value();
 }
 
-void tr_sessionClose(tr_session* session, double const timeout_secs)
+void tr_session::log_slow_close()
+{
+    auto const now = std::chrono::steady_clock::now();
+    if (now < next_slow_close_log_) {
+        return;
+    }
+    next_slow_close_log_ = now + SlowCloseLogInterval;
+
+    using Kind = tr_disk_activity::Op::Kind;
+    auto const activity = local_data.activity();
+    for (auto const& op : activity.in_flight) {
+        switch (op.kind) {
+        case Kind::Write:
+            tr_logAddWarn(
+                fmt::format(fmt::runtime(_("Still writing '{name}' before shutting down")), fmt::arg("name", op.torrent_name)));
+            break;
+        case Kind::Move:
+            // no counts before the first file, or while the old location is cleared
+            if (op.total == 0U) {
+                tr_logAddWarn(
+                    fmt::format(
+                        fmt::runtime(_("Still moving '{name}' to '{path}' before shutting down")),
+                        fmt::arg("name", op.torrent_name),
+                        fmt::arg("path", op.destination)));
+                break;
+            }
+            tr_logAddWarn(
+                fmt::format(
+                    fmt::runtime(
+                        _("Still moving '{name}' to '{path}' before shutting down: "
+                          "file {file} of {files}, {done} of {total} bytes")),
+                    fmt::arg("name", op.torrent_name),
+                    fmt::arg("path", op.destination),
+                    fmt::arg("file", op.file_index + 1U),
+                    fmt::arg("files", op.file_count),
+                    fmt::arg("done", op.done),
+                    fmt::arg("total", op.total)));
+            break;
+        case Kind::Remove:
+            tr_logAddWarn(
+                fmt::format(
+                    fmt::runtime(_("Still removing '{name}' before shutting down: {done} of {total} files")),
+                    fmt::arg("name", op.torrent_name),
+                    fmt::arg("done", op.done),
+                    fmt::arg("total", op.total)));
+            break;
+        case Kind::Rename:
+            tr_logAddWarn(
+                fmt::format(
+                    fmt::runtime(_("Still renaming '{path}' to '{new_name}' in '{name}' before shutting down")),
+                    fmt::arg("path", op.file_name),
+                    fmt::arg("new_name", op.destination),
+                    fmt::arg("name", op.torrent_name)));
+            break;
+        case Kind::Close:
+            tr_logAddWarn(_("Still closing files before shutting down"));
+            break;
+        }
+    }
+
+    if (activity.queued_write_bytes != 0U || activity.queued_admin_count != 0U) {
+        tr_logAddWarn(
+            fmt::format(
+                fmt::runtime(
+                    _("Still waiting before shutting down: {bytes} bytes to write, and {count} "
+                      "moves, removals, and renames")),
+                fmt::arg("bytes", activity.queued_write_bytes),
+                fmt::arg("count", activity.queued_admin_count)));
+    }
+}
+
+tr_disk_activity tr_session::disk_activity() const
+{
+    auto activity = local_data.activity();
+    activity.phase = close_phase_;
+    if (activity.phase == tr_close_phase::None) {
+        return activity;
+    }
+
+    auto const n_sent = close_stops_sent_.load();
+    activity.trackers_total = n_sent;
+    activity.trackers_pending = n_sent - std::min(n_sent, close_stops_answered_.load());
+    auto const time_left = close_tracker_deadline_.load() - std::chrono::steady_clock::now();
+    activity.trackers_time_left = std::max(std::chrono::seconds{}, std::chrono::ceil<std::chrono::seconds>(time_left));
+    return activity;
+}
+
+tr_disk_activity tr_sessionGetDiskActivity(tr_session const* const session)
+{
+    TR_ASSERT(session != nullptr);
+
+    return session->disk_activity();
+}
+
+void tr_sessionClose(
+    tr_session* session,
+    double const timeout_secs,
+    std::function<void(tr_disk_activity const&)> const& on_progress)
 {
     TR_PROFILE_SCOPE("session.close");
     TR_ASSERT(session != nullptr);
@@ -1561,6 +1684,11 @@ void tr_sessionClose(tr_session* session, double const timeout_secs)
     auto const tracker_wait = std::chrono::milliseconds{ static_cast<int64_t>(timeout_secs * 1000.0) };
     session->run_in_session_thread(
         [&closed_promise, tracker_wait, session] { session->closeImplPart1(&closed_promise, tracker_wait); });
+
+    static auto constexpr ProgressInterval = 500ms;
+    while (on_progress && closed_future.wait_for(ProgressInterval) != std::future_status::ready) {
+        on_progress(session->disk_activity());
+    }
     closed_future.wait();
 
     delete session;
@@ -2105,16 +2233,12 @@ size_t tr_sessionGetQueueStalledMinutes(tr_session const* session)
 void tr_session::verify_remove(tr_torrent* const tor)
 {
     tor->cancel_pending_verify();
-    if (verifier_) {
-        verifier_->remove(tor->info_hash());
-    }
+    verifier_.remove(tor->id());
 }
 
-void tr_session::verify_add(tr_torrent* const tor)
+void tr_session::verify_add(tr_torrent* const tor, bool const has_local_data)
 {
-    if (verifier_) {
-        verifier_->add(std::make_unique<tr_torrent::VerifyMediator>(tor), tor->get_priority());
-    }
+    verifier_.add(std::make_unique<tr_torrent::VerifyMediator>(tor), tor->get_priority(), has_local_data);
 }
 
 // ---
@@ -2140,14 +2264,13 @@ void tr_session::resume_deferred_requests()
         return;
     }
 
-    // While writes are queued, wait for an eighth of the budget. A disk
-    // that keeps the budget full would otherwise get a pass over every
-    // peer per finished write, and the queued writes keep it busy
-    // meanwhile. Once the queue is empty, no later write will free more.
-    // With nothing spare, a pass could send no requests.
+    // While writes are queued, wait for the refill threshold. A disk that
+    // keeps the budget full would otherwise get a pass over every peer per
+    // finished write, and the queued writes keep it busy meanwhile. Once
+    // the queue is empty, no later write will free more. With nothing
+    // spare, a pass could send no requests.
     auto const spare = spare_request_blocks();
-    auto const enough = effective_write_budget_bytes() / TrBlockSize / 8U;
-    if (!spare || *spare == 0U || (*spare < enough && local_data.enqueued_write_bytes() != 0U)) {
+    if (!spare || *spare == 0U || (*spare < request_refill_threshold_blocks() && local_data.enqueued_write_bytes() != 0U)) {
         return;
     }
 
@@ -2165,12 +2288,29 @@ std::optional<size_t> tr_session::spare_request_blocks() const noexcept
     return {};
 }
 
+size_t tr_session::request_refill_threshold_blocks() const noexcept
+{
+    return static_cast<size_t>(effective_write_budget_bytes() / TrBlockSize / 8U);
+}
+
 uint64_t tr_session::effective_write_budget_bytes() const noexcept
 {
-    // The setting is in MiB, so zero is the only value below one MiB.
-    // A budget of zero admits no requests. Treat it as one MiB.
-    static auto constexpr MinBudget = uint64_t{ 1024U } * 1024U;
-    return std::max(uint64_t{ settings_.disk_write_budget_mib } * 1024U * 1024U, MinBudget);
+    auto const bytes = uint64_t{ settings_.disk_write_budget_mib } * 1024U * 1024U;
+    return bytes != 0U ? bytes : automatic_write_budget_;
+}
+
+uint64_t tr::detail::write_budget_for_memory(std::optional<uint64_t> const memory) noexcept
+{
+    static auto constexpr MiB = uint64_t{ 1024U } * 1024U;
+
+    // A machine that doesn't report its memory is taken for a small one.
+    static auto constexpr AssumedMemory = 512U * MiB;
+
+    // A sixteenth of memory keeps the budget and the retained-block
+    // cache, which is half the budget, under a tenth of memory together.
+    // 64 MiB keeps up with a gigabit link at a half-second request round
+    // trip. One MiB is the least the setting itself can ask for.
+    return std::clamp(memory.value_or(AssumedMemory) / 16U, MiB, 64U * MiB);
 }
 
 void tr_session::invalidate_storage_descriptors()
@@ -2284,6 +2424,7 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
     , peer_mgr_{ tr_peerMgrNew(this), &tr_peerMgrFree }
     , rpc_server_{ std::make_unique<tr_rpc_server>(this, tr_rpc_server::Settings{ settings }) }
     , now_timer_{ timer_maker_->create([this] { on_now_timer(); }) }
+    , automatic_write_budget_{ tr::detail::write_budget_for_memory(tr::platform::get_memory_size()) }
     , queue_timer_{ timer_maker_->create([this] { on_queue_timer(); }) }
     , save_timer_{ timer_maker_->create([this] { on_save_timer(); }) }
 {

@@ -54,11 +54,6 @@
 #import "AddMagnetWindowController.h"
 #import "MessageWindowController.h"
 #import "GlobalOptionsPopoverViewController.h"
-#import "ButtonToolbarItem.h"
-#import "GroupToolbarItem.h"
-#import "ShareToolbarItem.h"
-#import "ShareTorrentFileHelper.h"
-#import "Toolbar.h"
 #import "StatusBarController.h"
 #import "FilterBarController.h"
 #import "FileRenameSheetController.h"
@@ -86,11 +81,7 @@ static ToolbarItemIdentifier const ToolbarItemIdentifierOpenFile = @"Toolbar Ope
 static ToolbarItemIdentifier const ToolbarItemIdentifierOpenWeb = @"Toolbar Open Web";
 static ToolbarItemIdentifier const ToolbarItemIdentifierRemove = @"Toolbar Remove";
 static ToolbarItemIdentifier const ToolbarItemIdentifierInfo = @"Toolbar Info";
-static ToolbarItemIdentifier const ToolbarItemIdentifierPauseAll = @"Toolbar Pause All";
-static ToolbarItemIdentifier const ToolbarItemIdentifierResumeAll = @"Toolbar Resume All";
 static ToolbarItemIdentifier const ToolbarItemIdentifierPauseResumeAll = @"Toolbar Pause / Resume All";
-static ToolbarItemIdentifier const ToolbarItemIdentifierPauseSelected = @"Toolbar Pause Selected";
-static ToolbarItemIdentifier const ToolbarItemIdentifierResumeSelected = @"Toolbar Resume Selected";
 static ToolbarItemIdentifier const ToolbarItemIdentifierPauseResumeSelected = @"Toolbar Pause / Resume Selected";
 static ToolbarItemIdentifier const ToolbarItemIdentifierFilter = @"Toolbar Toggle Filter";
 static ToolbarItemIdentifier const ToolbarItemIdentifierQuickLook = @"Toolbar QuickLook";
@@ -148,8 +139,6 @@ static NSString* const kForumURL = @TR_PROJ_URL_FORUM;
 static NSString* const kGithubURL = @TR_PROJ_URL_GIT;
 static NSString* const kDonateURL = @TR_PROJ_URL_DONATE;
 static NSString* const kHelpURL = @TR_PROJ_URL_HELP;
-
-static NSTimeInterval const kDonateNagTime = 60 * 60 * 24 * 7;
 
 // Upstream Transmission's bundle ID, and the app name it passes to get_default_config_dir().
 static NSString* const kTransmissionBundleIdentifier = @"org.m0k.transmission";
@@ -299,7 +288,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
     return settings;
 }
 
-@interface Controller ()<NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServicePickerDelegate, NSToolbarDelegate, NSToolbarItemValidation, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, QLPreviewPanelDataSource, QLPreviewPanelDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate, VDKQueueDelegate>
+@interface Controller ()<NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSSharingServicePickerToolbarItemDelegate, NSToolbarDelegate, NSToolbarItemValidation, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, QLPreviewPanelDataSource, QLPreviewPanelDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate, VDKQueueDelegate>
 
 @property(nonatomic) NSLayoutConstraint* fMinHeightConstraint;
 @property(nonatomic) TorrentMainWindow* fWindow;
@@ -317,6 +306,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic, readonly) NSMutableArray<Torrent*>* fTorrents;
 @property(nonatomic, readonly) NSMutableArray* fDisplayedTorrents;
 @property(nonatomic, readonly) NSMutableDictionary<NSString*, Torrent*>* fTorrentHashes;
+@property(nonatomic, readonly) NSArray<Torrent*>* selectedTorrents;
 
 @property(nonatomic, readonly) InfoWindowController* fInfoController;
 @property(nonatomic) MessageWindowController* fMessageController;
@@ -419,11 +409,11 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
                isEqualToString:transmissionWatchFolder.stringByExpandingTildeInPath.stringByStandardizingPath];
 }
 
-// Copies Transmission's preferences, except Sparkle's state, this app's own donation request, and AutoSize.
+// Copies Transmission's preferences, except Sparkle's state and AutoSize.
 static void importTransmissionDefaults(NSDictionary<NSString*, id>* const transmissionDefaults)
 {
-    // The donation request is this app's own to show, and this app has no AutoSize preference.
-    NSSet<NSString*>* const skippedKeys = [NSSet setWithArray:@[ @"WarningDonate", @"DonateAskDate", @"AutoSize" ]];
+    // This app has no AutoSize preference.
+    NSSet<NSString*>* const skippedKeys = [NSSet setWithArray:@[ @"AutoSize" ]];
 
     // Sparkle's state describes Transmission's own updates, but how to update is the user's choice.
     NSSet<NSString*>* const sparkleChoiceKeys = [NSSet setWithArray:@[
@@ -593,10 +583,7 @@ static void offerToImportFromTransmission()
 
     if (canCopyTransfers) {
         NSError* error = nil;
-        if (copyTransmissionFolderShowingProgress(transmissionFolder, configFolder, &error)) {
-            // Delays the first donation request a week, because the copied stats.json makes this launch count as a later one.
-            [defaults setObject:[NSDate date] forKey:@"DonateAskDate"];
-        } else {
+        if (!copyTransmissionFolderShowingProgress(transmissionFolder, configFolder, &error)) {
             NSAlert* const errorAlert = [[NSAlert alloc] init];
             [errorAlert addButtonWithTitle:NSLocalizedString(@"OK", "Transmission import error alert -> button")];
             errorAlert.messageText = NSLocalizedString(@"Transmission's transfers couldn't be copied.", "Transmission import error alert -> title");
@@ -988,7 +975,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)configureMainWindowLayout
 {
-    Toolbar* toolbar = [[Toolbar alloc] initWithIdentifier:@"TRMainToolbar"];
+    NSToolbar* toolbar = [[NSToolbar alloc] initWithIdentifier:@"TRMainToolbar"];
     toolbar.delegate = self;
     toolbar.allowsUserCustomization = YES;
     toolbar.autosavesConfiguration = YES;
@@ -1125,8 +1112,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     [nc addObserver:self selector:@selector(applyFilter) name:@"UpdateGroups" object:nil];
 
-    [nc addObserver:self selector:@selector(updateWindowAfterToolbarChange) name:@"ToolbarDidChange" object:nil];
-
     [self updateMainWindow];
 
     //timer to update the interface every second
@@ -1205,54 +1190,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     //older versions saved "AutoSize" for the removed "Automatically size window to fit all torrents" preference
     [self.fDefaults removeObjectForKey:@"AutoSize"];
-
-    //shamelessly ask for donations
-    if ([self.fDefaults boolForKey:@"WarningDonate"]) {
-        BOOL const firstLaunch = tr_sessionGetCumulativeStats(self.fLib).sessionCount <= 1;
-
-        NSDate* lastDonateDate = [self.fDefaults objectForKey:@"DonateAskDate"];
-        BOOL const timePassed = !lastDonateDate || (-1 * lastDonateDate.timeIntervalSinceNow) >= kDonateNagTime;
-
-        if (!firstLaunch && timePassed) {
-            [self.fDefaults setObject:[NSDate date] forKey:@"DonateAskDate"];
-
-            NSAlert* alert = [[NSAlert alloc] init];
-            alert.messageText = NSLocalizedString(@"Support open-source indie software", "Donation beg -> title");
-
-            NSString* donateMessage = [NSString
-                stringWithFormat:@"%@\n\n%@",
-                                 [NSString stringWithFormat:NSLocalizedString(
-                                                                @"%@ is a full-featured torrent application."
-                                                                 " A lot of time and effort have gone into development, coding, and refinement."
-                                                                 " If you enjoy using it, please consider showing your love with a donation.",
-                                                                "Donation beg -> message"),
-                                                            @TR_PROJ_APPNAME_CAPITALIZED],
-                                 NSLocalizedString(@"Donate or not, there will be no difference to your torrenting experience.", "Donation beg -> message")];
-
-            alert.informativeText = donateMessage;
-            alert.alertStyle = NSAlertStyleInformational;
-
-            [alert addButtonWithTitle:[NSLocalizedString(@"Donate", "Donation beg -> button") stringByAppendingEllipsis]];
-            NSButton* noDonateButton = [alert addButtonWithTitle:NSLocalizedString(@"Nope", "Donation beg -> button")];
-            noDonateButton.keyEquivalent = @"\e"; //escape key
-
-            // hide the "don't show again" check the first time - give them time to try the app
-            BOOL const allowNeverAgain = lastDonateDate != nil;
-            alert.showsSuppressionButton = allowNeverAgain;
-            if (allowNeverAgain) {
-                alert.suppressionButton.title = NSLocalizedString(@"Don't bug me about this ever again.", "Donation beg -> button");
-            }
-
-            NSInteger const donateResult = [alert runModal];
-            if (donateResult == NSAlertFirstButtonReturn) {
-                [self linkDonate:self];
-            }
-
-            if (allowNeverAgain) {
-                [self.fDefaults setBool:(alert.suppressionButton.state != NSControlStateValueOn) forKey:@"WarningDonate"];
-            }
-        }
-    }
 }
 
 - (void)workspaceDidLaunchApplication:(NSNotification*)notification
@@ -3533,11 +3470,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
             [menu addItem:item];
         }
     } else if (menu.isShareSubmenu) {
-        [menu removeAllItems];
-
-        for (NSMenuItem* item in ShareTorrentFileHelper.sharedHelper.menuItems) {
-            [menu addItem:item];
-        }
+        [self updateShareMenu:menu];
     }
 }
 
@@ -4151,16 +4084,48 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 }
 
-- (void)showToolbarShare:(id)sender
+#pragma mark - Sharing
+
+- (NSArray<NSURL*>*)selectedTorrentFileURLs
 {
-    NSParameterAssert([sender isKindOfClass:[NSButton class]]);
-    NSButton* senderButton = sender;
-
-    NSSharingServicePicker* picker = [[NSSharingServicePicker alloc] initWithItems:ShareTorrentFileHelper.sharedHelper.shareTorrentURLs];
-    picker.delegate = self;
-
-    [picker showRelativeToRect:senderButton.bounds ofView:senderButton preferredEdge:NSMinYEdge];
+    NSArray<Torrent*>* torrents = self.selectedTorrents;
+    NSMutableArray<NSURL*>* fileURLs = [NSMutableArray arrayWithCapacity:torrents.count];
+    for (Torrent* torrent in torrents) {
+        NSString* location = torrent.torrentLocation;
+        if (location.length > 0) {
+            [fileURLs addObject:[NSURL fileURLWithPath:location]];
+        }
+    }
+    return fileURLs;
 }
+
+- (void)performShareMenuAction:(NSMenuItem*)sender
+{
+    NSSharingService* service = sender.representedObject;
+    service.delegate = self;
+    [service performWithItems:self.selectedTorrentFileURLs];
+}
+
+- (void)updateShareMenu:(NSMenu*)menu
+{
+    [menu removeAllItems];
+    NSArray<NSURL*>* urls = [self selectedTorrentFileURLs];
+    if (urls.count == 0) {
+        return;
+    }
+
+    NSArray<NSSharingService*>* services = [NSSharingService sharingServicesForItems:urls];
+    for (NSSharingService* service in services) {
+        NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:service.title action:@selector(performShareMenuAction:)
+                                               keyEquivalent:@""];
+        item.image = service.image;
+        item.representedObject = service;
+        item.target = self;
+        [menu addItem:item];
+    }
+}
+
+#pragma mark - NSSharingServicePickerDelegate
 
 - (id<NSSharingServiceDelegate>)sharingServicePicker:(NSSharingServicePicker*)sharingServicePicker
                            delegateForSharingService:(NSSharingService*)sharingService
@@ -4175,28 +4140,35 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     return self.fWindow;
 }
 
-- (ButtonToolbarItem*)standardToolbarButtonWithIdentifier:(NSString*)ident
+#pragma mark - NSSharingServicePickerToolbarItemDelegate
+
+- (NSArray*)itemsForSharingServicePickerToolbarItem:(NSSharingServicePickerToolbarItem*)pickerToolbarItem
 {
-    return [self toolbarButtonWithIdentifier:ident forToolbarButtonClass:[ButtonToolbarItem class]];
+    return self.selectedTorrentFileURLs;
 }
 
-- (__kindof ButtonToolbarItem*)toolbarButtonWithIdentifier:(NSString*)ident forToolbarButtonClass:(Class)klass
+#pragma mark - Toolbar
+
+- (NSToolbarItem*)toolbarItemWithIdentifier:(NSString*)identifier
 {
-    ButtonToolbarItem* item = [[klass alloc] initWithItemIdentifier:ident];
-
-    NSButton* button = [[NSButton alloc] init];
-    button.bezelStyle = NSBezelStyleTexturedRounded;
-    button.stringValue = @"";
-
-    item.view = button;
-
+    NSToolbarItem* item = [[NSToolbarItem alloc] initWithItemIdentifier:identifier];
     return item;
+}
+
+- (NSImage*)toolbarSymbol:(NSString*)symbolName active:(BOOL)active
+{
+    NSImage* img = [NSImage imageWithSystemSymbolName:symbolName accessibilityDescription:nil];
+    if (active) {
+        NSImageSymbolConfiguration* config = [NSImageSymbolConfiguration configurationWithHierarchicalColor:[NSColor controlAccentColor]];
+        return [img imageWithSymbolConfiguration:config];
+    }
+    return img;
 }
 
 - (NSToolbarItem*)toolbar:(NSToolbar*)toolbar itemForItemIdentifier:(NSString*)ident willBeInsertedIntoToolbar:(BOOL)flag
 {
     if ([ident isEqualToString:ToolbarItemIdentifierCreate]) {
-        ButtonToolbarItem* item = [self standardToolbarButtonWithIdentifier:ident];
+        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
 
         item.label = NSLocalizedString(@"Create", "Create toolbar item -> label");
         item.paletteLabel = NSLocalizedString(@"Create Torrent File", "Create toolbar item -> palette label");
@@ -4208,7 +4180,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
         return item;
     } else if ([ident isEqualToString:ToolbarItemIdentifierOpenFile]) {
-        ButtonToolbarItem* item = [self standardToolbarButtonWithIdentifier:ident];
+        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
 
         item.label = NSLocalizedString(@"Open", "Open toolbar item -> label");
         item.paletteLabel = NSLocalizedString(@"Open Torrent Files", "Open toolbar item -> palette label");
@@ -4220,7 +4192,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
         return item;
     } else if ([ident isEqualToString:ToolbarItemIdentifierOpenWeb]) {
-        ButtonToolbarItem* item = [self standardToolbarButtonWithIdentifier:ident];
+        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
 
         item.label = NSLocalizedString(@"Open URL", "Open address toolbar item -> label");
         item.paletteLabel = NSLocalizedString(@"Open URL", "Open address toolbar item -> palette label");
@@ -4232,7 +4204,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
         return item;
     } else if ([ident isEqualToString:ToolbarItemIdentifierRemove]) {
-        ButtonToolbarItem* item = [self standardToolbarButtonWithIdentifier:ident];
+        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
 
         item.label = NSLocalizedString(@"Remove", "Remove toolbar item -> label");
         item.paletteLabel = NSLocalizedString(@"Remove Selected", "Remove toolbar item -> palette label");
@@ -4244,8 +4216,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
         return item;
     } else if ([ident isEqualToString:ToolbarItemIdentifierInfo]) {
-        ButtonToolbarItem* item = [self standardToolbarButtonWithIdentifier:ident];
-        ((NSButtonCell*)((NSButton*)item.view).cell).showsStateBy = NSContentsCellMask; //blue when enabled
+        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
 
         item.label = NSLocalizedString(@"Inspector", "Inspector toolbar item -> label");
         item.paletteLabel = NSLocalizedString(@"Inspector", "Inspector toolbar item -> palette label");
@@ -4256,92 +4227,63 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
         return item;
     } else if ([ident isEqualToString:ToolbarItemIdentifierPauseResumeAll]) {
-        GroupToolbarItem* groupItem = [[GroupToolbarItem alloc] initWithItemIdentifier:ident];
+        NSArray* images = @[
+            [NSImage imageWithSystemSymbolName:@"pause.circle.fill" accessibilityDescription:nil],
+            [NSImage imageWithSystemSymbolName:@"arrow.clockwise.circle.fill" accessibilityDescription:nil]
+        ];
 
-        NSToolbarItem* itemPause = [self standardToolbarButtonWithIdentifier:ToolbarItemIdentifierPauseAll];
-        NSToolbarItem* itemResume = [self standardToolbarButtonWithIdentifier:ToolbarItemIdentifierResumeAll];
+        NSArray* labels = @[
+            NSLocalizedString(@"Pause all torrents", "All toolbar item -> segment label"),
+            NSLocalizedString(@"Start all torrents", "All toolbar item -> segment label")
+        ];
 
-        NSSegmentedControl* segmentedControl = [[NSSegmentedControl alloc] initWithFrame:NSZeroRect];
-        segmentedControl.segmentStyle = NSSegmentStyleTexturedRounded;
-        segmentedControl.trackingMode = NSSegmentSwitchTrackingMomentary;
-        segmentedControl.segmentCount = 2;
+        NSToolbarItemGroup* groupItem = [NSToolbarItemGroup groupWithItemIdentifier:ident images:images
+                                                                      selectionMode:NSToolbarItemGroupSelectionModeMomentary
+                                                                             labels:labels
+                                                                             target:self
+                                                                             action:@selector(allToolbarClicked:)];
 
-        [segmentedControl setTag:ToolbarGroupTagPause forSegment:ToolbarGroupTagPause];
-        [segmentedControl setImage:[NSImage imageWithSystemSymbolName:@"pause.circle.fill" accessibilityDescription:nil]
-                        forSegment:ToolbarGroupTagPause];
-        [segmentedControl setToolTip:NSLocalizedString(@"Pause all torrents", "All toolbar item -> tooltip")
-                          forSegment:ToolbarGroupTagPause];
-
-        [segmentedControl setTag:ToolbarGroupTagResume forSegment:ToolbarGroupTagResume];
-        [segmentedControl setImage:[NSImage imageWithSystemSymbolName:@"arrow.clockwise.circle.fill" accessibilityDescription:nil]
-                        forSegment:ToolbarGroupTagResume];
-        [segmentedControl setToolTip:NSLocalizedString(@"Start all torrents", "All toolbar item -> tooltip")
-                          forSegment:ToolbarGroupTagResume];
-        if ([toolbar isKindOfClass:Toolbar.class] && ((Toolbar*)toolbar).isRunningCustomizationPalette) {
-            // On macOS 13.2, the palette autolayout will hang unless the segmentedControl width is longer than the groupItem paletteLabel (matters especially in Russian and French).
-            [segmentedControl setWidth:64 forSegment:ToolbarGroupTagPause];
-            [segmentedControl setWidth:64 forSegment:ToolbarGroupTagResume];
-        }
+        groupItem.controlRepresentation = NSToolbarItemGroupControlRepresentationExpanded;
 
         groupItem.label = NSLocalizedString(@"Apply All", "All toolbar item -> label");
-        groupItem.paletteLabel = NSLocalizedString(@"Pause / Start All", "All toolbar item -> palette label");
+        groupItem.paletteLabel = NSLocalizedString(@"Pause / Resume All", "All toolbar item -> palette label");
         groupItem.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
-        groupItem.subitems = @[ itemPause, itemResume ];
-        groupItem.view = segmentedControl;
-        groupItem.target = self;
-        groupItem.action = @selector(allToolbarClicked:);
-
-        [groupItem createMenu:@[
-            NSLocalizedString(@"Pause All", "All toolbar item -> label"),
-            NSLocalizedString(@"Start All", "All toolbar item -> label")
-        ]];
+        groupItem.subitems[ToolbarGroupTagPause].autovalidates = NO;
+        groupItem.subitems[ToolbarGroupTagResume].autovalidates = NO;
+        groupItem.subitems[ToolbarGroupTagPause].toolTip = labels[ToolbarGroupTagPause];
+        groupItem.subitems[ToolbarGroupTagResume].toolTip = labels[ToolbarGroupTagResume];
 
         return groupItem;
     } else if ([ident isEqualToString:ToolbarItemIdentifierPauseResumeSelected]) {
-        GroupToolbarItem* groupItem = [[GroupToolbarItem alloc] initWithItemIdentifier:ident];
+        NSArray* images = @[
+            [NSImage imageWithSystemSymbolName:@"pause" accessibilityDescription:nil],
+            [NSImage imageWithSystemSymbolName:@"arrow.clockwise" accessibilityDescription:nil]
+        ];
 
-        NSToolbarItem* itemPause = [self standardToolbarButtonWithIdentifier:ToolbarItemIdentifierPauseSelected];
-        NSToolbarItem* itemResume = [self standardToolbarButtonWithIdentifier:ToolbarItemIdentifierResumeSelected];
+        NSArray* labels = @[
+            NSLocalizedString(@"Pause torrent", "Selected toolbar item -> segment label"),
+            NSLocalizedString(@"Start torrent", "Selected toolbar item -> segment label")
+        ];
 
-        NSSegmentedControl* segmentedControl = [[NSSegmentedControl alloc] initWithFrame:NSZeroRect];
-        segmentedControl.segmentStyle = NSSegmentStyleTexturedRounded;
-        segmentedControl.trackingMode = NSSegmentSwitchTrackingMomentary;
-        segmentedControl.segmentCount = 2;
+        NSToolbarItemGroup* groupItem = [NSToolbarItemGroup groupWithItemIdentifier:ident images:images
+                                                                      selectionMode:NSToolbarItemGroupSelectionModeMomentary
+                                                                             labels:labels
+                                                                             target:self
+                                                                             action:@selector(selectedToolbarClicked:)];
 
-        [segmentedControl setTag:ToolbarGroupTagPause forSegment:ToolbarGroupTagPause];
-        [segmentedControl setImage:[NSImage imageWithSystemSymbolName:@"pause" accessibilityDescription:nil]
-                        forSegment:ToolbarGroupTagPause];
-        [segmentedControl setToolTip:NSLocalizedString(@"Pause torrent", "Selected toolbar item -> tooltip")
-                          forSegment:ToolbarGroupTagPause];
-
-        [segmentedControl setTag:ToolbarGroupTagResume forSegment:ToolbarGroupTagResume];
-        [segmentedControl setImage:[NSImage imageWithSystemSymbolName:@"arrow.clockwise" accessibilityDescription:nil]
-                        forSegment:ToolbarGroupTagResume];
-        [segmentedControl setToolTip:NSLocalizedString(@"Start torrent", "Selected toolbar item -> tooltip")
-                          forSegment:ToolbarGroupTagResume];
-        if ([toolbar isKindOfClass:Toolbar.class] && ((Toolbar*)toolbar).isRunningCustomizationPalette) {
-            // On macOS 13.2, the palette autolayout will hang unless the segmentedControl width is longer than the groupItem paletteLabel (matters especially in Russian and French).
-            [segmentedControl setWidth:64 forSegment:ToolbarGroupTagPause];
-            [segmentedControl setWidth:64 forSegment:ToolbarGroupTagResume];
-        }
+        groupItem.controlRepresentation = NSToolbarItemGroupControlRepresentationExpanded;
 
         groupItem.label = NSLocalizedString(@"Apply Selected", "Selected toolbar item -> label");
-        groupItem.paletteLabel = NSLocalizedString(@"Pause / Start Selected", "Selected toolbar item -> palette label");
+        groupItem.paletteLabel = NSLocalizedString(@"Pause / Resume Selected", "Selected toolbar item -> palette label");
         groupItem.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
-        groupItem.subitems = @[ itemPause, itemResume ];
-        groupItem.view = segmentedControl;
-        groupItem.target = self;
-        groupItem.action = @selector(selectedToolbarClicked:);
-
-        [groupItem createMenu:@[
-            NSLocalizedString(@"Pause", "Selected toolbar item -> label"),
-            NSLocalizedString(@"Start", "Selected toolbar item -> label")
-        ]];
+        groupItem.subitems[ToolbarGroupTagPause].autovalidates = NO;
+        groupItem.subitems[ToolbarGroupTagResume].autovalidates = NO;
+        groupItem.subitems[ToolbarGroupTagPause].toolTip = labels[ToolbarGroupTagPause];
+        groupItem.subitems[ToolbarGroupTagResume].toolTip = labels[ToolbarGroupTagResume];
 
         return groupItem;
     } else if ([ident isEqualToString:ToolbarItemIdentifierFilter]) {
-        ButtonToolbarItem* item = [self standardToolbarButtonWithIdentifier:ident];
-        ((NSButtonCell*)((NSButton*)item.view).cell).showsStateBy = NSContentsCellMask; //blue when enabled
+        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
 
         item.label = NSLocalizedString(@"Filter", "Filter toolbar item -> label");
         item.paletteLabel = NSLocalizedString(@"Toggle Filter", "Filter toolbar item -> palette label");
@@ -4352,31 +4294,26 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
         return item;
     } else if ([ident isEqualToString:ToolbarItemIdentifierQuickLook]) {
-        ButtonToolbarItem* item = [self standardToolbarButtonWithIdentifier:ident];
-        ((NSButtonCell*)((NSButton*)item.view).cell).showsStateBy = NSContentsCellMask; //blue when enabled
+        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
 
         item.label = NSLocalizedString(@"Quick Look", "QuickLook toolbar item -> label");
         item.paletteLabel = NSLocalizedString(@"Quick Look", "QuickLook toolbar item -> palette label");
         item.toolTip = NSLocalizedString(@"Quick Look", "QuickLook toolbar item -> tooltip");
-        item.image = [NSImage imageNamed:NSImageNameQuickLookTemplate];
+        item.image = [NSImage imageWithSystemSymbolName:@"eye" accessibilityDescription:nil];
         item.target = self;
         item.action = @selector(toggleQuickLook:);
         item.visibilityPriority = NSToolbarItemVisibilityPriorityLow;
 
         return item;
     } else if ([ident isEqualToString:ToolbarItemIdentifierShare]) {
-        ShareToolbarItem* item = [self toolbarButtonWithIdentifier:ident forToolbarButtonClass:[ShareToolbarItem class]];
+        NSSharingServicePickerToolbarItem* item = [[NSSharingServicePickerToolbarItem alloc] initWithItemIdentifier:ident];
+
+        item.delegate = self;
 
         item.label = NSLocalizedString(@"Share", "Share toolbar item -> label");
         item.paletteLabel = NSLocalizedString(@"Share", "Share toolbar item -> palette label");
         item.toolTip = NSLocalizedString(@"Share torrent file", "Share toolbar item -> tooltip");
-        item.image = [NSImage imageNamed:NSImageNameShareTemplate];
         item.visibilityPriority = NSToolbarItemVisibilityPriorityLow;
-
-        NSButton* itemButton = (NSButton*)item.view;
-        itemButton.target = self;
-        itemButton.action = @selector(showToolbarShare:);
-        [itemButton sendActionOn:NSEventMaskLeftMouseDown];
 
         return item;
     } else {
@@ -4384,11 +4321,10 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 }
 
-- (void)allToolbarClicked:(id)sender
+- (void)allToolbarClicked:(NSToolbarItemGroup*)sender
 {
-    NSInteger tagValue = [sender isKindOfClass:[NSSegmentedControl class]] ? [(NSSegmentedControl*)sender selectedTag] :
-                                                                             ((NSControl*)sender).tag;
-    switch (tagValue) {
+    NSInteger segment = sender.selectedIndex;
+    switch (segment) {
     case ToolbarGroupTagPause:
         [self stopAllTorrents:sender];
         break;
@@ -4398,11 +4334,10 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 }
 
-- (void)selectedToolbarClicked:(id)sender
+- (void)selectedToolbarClicked:(NSToolbarItemGroup*)sender
 {
-    NSInteger tagValue = [sender isKindOfClass:[NSSegmentedControl class]] ? [(NSSegmentedControl*)sender selectedTag] :
-                                                                             ((NSControl*)sender).tag;
-    switch (tagValue) {
+    NSInteger segment = sender.selectedIndex;
+    switch (segment) {
     case ToolbarGroupTagPause:
         [self stopSelectedTorrents:sender];
         break;
@@ -4455,67 +4390,74 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         return self.fTableView.numberOfSelectedRows > 0;
     }
 
-    //enable pause all item
-    if ([ident isEqualToString:ToolbarItemIdentifierPauseAll]) {
+    // enable all torrents pause/resume segment
+    if ([ident isEqualToString:ToolbarItemIdentifierPauseResumeAll]) {
+        NSToolbarItemGroup* group = (NSToolbarItemGroup*)toolbarItem;
+
+        BOOL canPauseAll = NO;
         for (Torrent* torrent in self.fTorrents) {
             if (torrent.active || torrent.waitingToStart) {
-                return YES;
+                canPauseAll = YES;
+                break;
             }
         }
-        return NO;
-    }
 
-    //enable resume all item
-    if ([ident isEqualToString:ToolbarItemIdentifierResumeAll]) {
+        BOOL canResumeAll = NO;
         for (Torrent* torrent in self.fTorrents) {
             if (!torrent.active && !torrent.waitingToStart && !torrent.finishedSeeding) {
-                return YES;
+                canResumeAll = YES;
+                break;
             }
         }
-        return NO;
+
+        group.subitems[ToolbarGroupTagPause].enabled = canPauseAll;
+        group.subitems[ToolbarGroupTagResume].enabled = canResumeAll;
+
+        return canPauseAll || canResumeAll;
     }
 
-    //enable pause item
-    if ([ident isEqualToString:ToolbarItemIdentifierPauseSelected]) {
+    // enable selected torrents pause/resume segment
+    if ([ident isEqualToString:ToolbarItemIdentifierPauseResumeSelected]) {
+        NSToolbarItemGroup* group = (NSToolbarItemGroup*)toolbarItem;
+
+        BOOL canPauseSelected = NO;
         for (Torrent* torrent in self.fTableView.selectedTorrents) {
             if (torrent.active || torrent.waitingToStart) {
-                return YES;
+                canPauseSelected = YES;
+                break;
             }
         }
-        return NO;
-    }
 
-    //enable resume item
-    if ([ident isEqualToString:ToolbarItemIdentifierResumeSelected]) {
+        BOOL canResumeSelected = NO;
         for (Torrent* torrent in self.fTableView.selectedTorrents) {
             if (!torrent.active && !torrent.waitingToStart) {
-                return YES;
+                canResumeSelected = YES;
+                break;
             }
         }
-        return NO;
+
+        group.subitems[ToolbarGroupTagPause].enabled = canPauseSelected;
+        group.subitems[ToolbarGroupTagResume].enabled = canResumeSelected;
+
+        return canPauseSelected || canResumeSelected;
     }
 
     //set info item
     if ([ident isEqualToString:ToolbarItemIdentifierInfo]) {
-        ((NSButton*)toolbarItem.view).state = self.fInfoController.window.visible;
+        toolbarItem.image = [self toolbarSymbol:@"info.circle" active:self.fInfoController.window.visible];
         return YES;
     }
 
     //set filter item
     if ([ident isEqualToString:ToolbarItemIdentifierFilter]) {
         BOOL shown = !(self.fFilterBar == nil || self.fFilterBar.isHidden);
-        ((NSButton*)toolbarItem.view).state = shown ? NSControlStateValueOn : NSControlStateValueOff;
+        toolbarItem.image = [self toolbarSymbol:@"magnifyingglass" active:shown];
         return YES;
     }
 
     //set quick look item
     if ([ident isEqualToString:ToolbarItemIdentifierQuickLook]) {
-        ((NSButton*)toolbarItem.view).state = self.fPreviewPanel != nil;
-        return self.fTableView.numberOfSelectedRows > 0;
-    }
-
-    //enable share item
-    if ([ident isEqualToString:ToolbarItemIdentifierShare]) {
+        toolbarItem.image = [self toolbarSymbol:@"eye" active:(self.fPreviewPanel != nil)];
         return self.fTableView.numberOfSelectedRows > 0;
     }
 
@@ -4972,25 +4914,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 
     [self fullUpdateUI];
-}
-
-- (void)updateWindowAfterToolbarChange
-{
-    //this fixes a macOS bug where on toggling the toolbar item bezels will show
-    if (!(self.fWindow.styleMask & NSWindowStyleMaskFullScreen)) {
-        [self hideToolBarBezels:YES];
-
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [self hideToolBarBezels:NO];
-        });
-    }
-}
-
-- (void)hideToolBarBezels:(BOOL)hide
-{
-    for (NSToolbarItem* item in self.fWindow.toolbar.items) {
-        item.view.hidden = hide;
-    }
 }
 
 - (void)updateBottomCountText

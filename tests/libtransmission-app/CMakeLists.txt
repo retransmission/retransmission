@@ -21,7 +21,9 @@ target_sources(libtransmission-app-test
 		torrent-list-test.cc
 		torrent-sort-test.cc
 		torrent-test.cc
-		trash-test.cc)
+		tracker-status-test.cc
+		trash-test.cc
+		watch-dir-test.cc)
 
 set_property(
 	TARGET libtransmission-app-test

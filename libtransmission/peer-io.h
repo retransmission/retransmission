@@ -16,6 +16,8 @@
 #include <optional>
 #include <utility> // std::pair
 
+#include <small/vector.hpp>
+
 #include "libtransmission/bandwidth.h"
 #include "libtransmission/digest.h"
 #include "libtransmission/peer-mse.h"
@@ -91,6 +93,16 @@ public:
 
     void set_socket(std::shared_ptr<tr_peer_socket> socket_in);
 
+    [[nodiscard]] auto is_connected() const noexcept
+    {
+        return socket_ ? socket_->is_connected() : false;
+    }
+
+    [[nodiscard]] auto transport_protocol() const noexcept
+    {
+        return socket_ ? socket_->type() : tr_transport_protocol{};
+    }
+
     [[nodiscard]] auto is_utp() const noexcept
     {
         return socket_ ? socket_->is_utp() : false;
@@ -98,7 +110,7 @@ public:
 
     void clear();
 
-    [[nodiscard]] bool reconnect();
+    [[nodiscard]] bool reconnect(bool keep_transport);
 
     void set_enabled(tr_direction dir, bool is_enabled);
 
@@ -145,15 +157,21 @@ public:
 
     [[nodiscard]] size_t get_write_buffer_space(uint64_t now) const noexcept;
 
-    void write_bytes(void const* bytes, size_t n_bytes, bool is_piece_data);
+    // When a write is sent.
+    enum class Flush : uint8_t {
+        Soon, // on the next event-loop pass
+        WithNext, // with the next Soon write, or on the bandwidth pulse
+    };
+
+    void write_bytes(void const* bytes, size_t n_bytes, bool is_piece_data, Flush flush = Flush::Soon);
 
     // Write all the data from `buf`.
     // This is a destructive add: `buf` is empty after this call.
     template<typename T>
-    void write(tr::BufferReader<T>& buf, bool is_piece_data)
+    void write(tr::BufferReader<T>& buf, bool is_piece_data, Flush flush = Flush::Soon)
     {
         auto const n_bytes = std::size(buf);
-        write_bytes(std::data(buf), n_bytes, is_piece_data);
+        write_bytes(std::data(buf), n_bytes, is_piece_data, flush);
         buf.drain(n_bytes);
     }
 
@@ -308,6 +326,10 @@ public:
     }
 
 private:
+    using SocketFactories = small::max_size_vector<
+        std::shared_ptr<tr_peer_socket> (*)(tr_session& session, tr_socket_address const& socket_address, bool client_is_seed),
+        TransportProtocolCount>;
+
     // Our target socket receive buffer size.
     // Gets read from the socket buffer into the incoming PeerBuffer.
     static constexpr auto RcvBuf = size_t{ 256 * 1024 };
@@ -318,6 +340,7 @@ private:
 
     tr_peerIo(
         tr_session* session,
+        SocketFactories&& socket_factories,
         tr_bandwidth* parent_bandwidth,
         tr_sha1_digest_t const* info_hash,
         bool is_incoming,
@@ -347,9 +370,19 @@ private:
     size_t try_read(size_t max);
     size_t try_write(size_t max);
 
+    [[nodiscard]] static std::shared_ptr<tr_peer_socket> utp_factory(
+        tr_session& session,
+        tr_socket_address const& socket_address,
+        bool /*client_is_seed*/);
+    [[nodiscard]] static std::shared_ptr<tr_peer_socket> tcp_factory(
+        tr_session& session,
+        tr_socket_address const& socket_address,
+        bool client_is_seed);
+
     [[nodiscard]] static std::shared_ptr<tr_peerIo> create(
         tr_session* session,
         std::shared_ptr<tr_peer_socket> socket,
+        SocketFactories&& socket_factories,
         tr_bandwidth* parent,
         tr_sha1_digest_t const* info_hash,
         bool is_incoming,
@@ -361,6 +394,7 @@ private:
     std::deque<std::pair<size_t /*n_bytes*/, bool /*is_piece_data*/>> outbuf_info_;
 
     std::shared_ptr<tr_peer_socket> socket_;
+    SocketFactories socket_factories_;
 
     tr_socket_address socket_address_;
 

@@ -3,6 +3,8 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <cerrno> // ENOBUFS
+
 #ifdef _WIN32
 #include <ws2tcpip.h>
 #else
@@ -26,21 +28,18 @@
 #define tr_logAddErrorSock(sock, msg) tr_logAddError(msg, (sock)->display_name())
 #define tr_logAddTraceSock(sock, msg) tr_logAddTrace(msg, (sock)->display_name())
 
-// The read buffer will grow indefinitely if libutp keeps buffering data faster
-// than the bandwidth limit allows. This is a possibility because libutp lacks
-// the ability to drop data that does not fit in the receive window[1], which
-// allows malicious peers to flood our read buffer.
-//
-// [1]: "Receive window" here refers to BEP-29 wnd_size.
-//      https://www.bittorrent.org/beps/bep_0029.html
-//
-// Define this macro to enable logic that protects the read buffer from growing
-// too large.
-#define RCVBUF_OVERFLOW_PROTECTION
-
 namespace
 {
 #ifdef WITH_UTP
+// libutp cannot drop data that does not fit in the receive window[1], so a peer that
+// ignores the window could grow the read buffer without bound. An honest sender stays
+// within it, apart from libutp's one-packet zero-window probes. A connection whose
+// buffer passes this many windows is closed.
+//
+// [1]: "Receive window" here refers to BEP-29 wnd_size.
+//      https://www.bittorrent.org/beps/bep_0029.html
+auto constexpr MaxBufferedWindows = 2U;
+
 void get_bufsize(tr_socket_t const fd, int const optname, int& ret)
 {
     auto tmp = int{};
@@ -73,10 +72,16 @@ class tr_peer_socket_utp_impl final
     , public std::enable_shared_from_this<tr_peer_socket_utp_impl>
 {
 public:
-    tr_peer_socket_utp_impl(tr_socket_address const& socket_address, UTPSocket* sock, tr::TimerMaker& timer_maker)
+    tr_peer_socket_utp_impl(
+        tr_socket_address const& socket_address,
+        UTPSocket* sock,
+        tr::TimerMaker& timer_maker,
+        bool const is_connected)
         : tr_peer_socket_utp{ socket_address }
         , sock_{ sock }
         , read_timer_{ timer_maker.create([this] { read_now(); }) }
+        , is_connected_{ is_connected }
+
     {
         TR_ASSERT(sock != nullptr);
         utp_set_userdata(sock_, this);
@@ -99,7 +104,7 @@ public:
         is_read_enabled_ = enabled;
         if (enabled) {
             maybe_read_soon();
-        } else {
+        } else if (!is_overflowed_) { // the timer carries the overrun report
             read_timer_->stop();
         }
     }
@@ -117,6 +122,16 @@ public:
     [[nodiscard]] bool is_write_enabled() const override
     {
         return is_write_enabled_;
+    }
+
+    [[nodiscard]] constexpr bool is_connected() const noexcept override
+    {
+        return is_connected_;
+    }
+
+    [[nodiscard]] constexpr tr_transport_protocol type() const noexcept override
+    {
+        return tr_transport_protocol::UTP;
     }
 
     [[nodiscard]] constexpr auto& read_buffer() noexcept
@@ -139,25 +154,37 @@ public:
 
     void maybe_read_soon()
     {
-        if ((is_read_enabled() && !std::empty(inbuf_))
-#ifdef RCVBUF_OVERFLOW_PROTECTION
-            || std::cmp_greater(read_buffer_size(), utp_getsockopt(sock_, UTP_RCVBUF))
-#endif
-        ) {
+        if (is_overflowed_) {
+            return; // the overrun is reported once; nothing is read after it
+        }
+
+        if (std::cmp_greater(read_buffer_size(), MaxBufferedWindows * utp_getsockopt(sock_, UTP_RCVBUF))) {
+            // Report it from the timer: this runs inside libutp and peer IO calls,
+            // and the error callback can destroy the socket.
+            is_overflowed_ = true;
+            read_timer_->start_single_shot(std::chrono::milliseconds::zero());
+        } else if (is_read_enabled() && !std::empty(inbuf_)) {
             read_timer_->start_single_shot(std::chrono::milliseconds::zero());
         }
     }
 
     // --- libutp
 
-    void on_utp_state_change(int const state) const
+    void on_utp_state_change(int const state)
     {
         // The socket can destruct inside the callbacks, so keep it alive for the duration of this code block.
         auto const keep_alive = shared_from_this();
 
         switch (state) {
         case UTP_STATE_CONNECT:
+            // utp_write() takes nothing before the connection is up, and libutp raises
+            // UTP_STATE_WRITABLE only for a socket that a utp_write() found full, so this is
+            // the first chance to send what was queued while connecting. Writes can still be
+            // off: a peer IO enables them for a short message, such as the plaintext
+            // handshake, only at its next bandwidth pulse.
             tr_logAddTraceSock(this, "utp_on_state_change -- changed to connected");
+            is_connected_ = true;
+            write_cb();
             break;
         case UTP_STATE_WRITABLE:
             tr_logAddTraceSock(this, "utp_on_state_change -- changed to writable");
@@ -207,11 +234,6 @@ public:
     }
 
 protected:
-    [[nodiscard]] constexpr Type type() const noexcept override
-    {
-        return Type::UTP;
-    }
-
     size_t try_read_impl(InBuf& buf, size_t n_bytes, tr_error* /*error*/) override
     {
         auto const window_before = window_left();
@@ -268,6 +290,13 @@ private:
         // for the duration of this code block. This can happen when
         // a BT handshake did not complete successfully for example.
         auto const keep_alive = shared_from_this();
+
+        if (is_overflowed_) {
+            tr_logAddTraceSock(this, "µTP peer overran the receive window");
+            error_cb(tr_net_error(ENOBUFS));
+            return;
+        }
+
         tr_logAddTraceSock(this, "this µTP socket is ready for reading");
 
         is_read_enabled_ = false;
@@ -289,6 +318,9 @@ private:
 
     bool is_read_enabled_ = false;
     bool is_write_enabled_ = false;
+    bool is_overflowed_ = false;
+
+    bool is_connected_;
 };
 #endif
 } // namespace
@@ -304,7 +336,7 @@ std::shared_ptr<tr_peer_socket_utp> tr_peer_socket_utp::create(
     tr::TimerMaker& timer_maker)
 {
 #ifdef WITH_UTP
-    return std::make_shared<tr_peer_socket_utp_impl>(socket_address, sock, timer_maker);
+    return std::make_shared<tr_peer_socket_utp_impl>(socket_address, sock, timer_maker, true);
 #else
     return {};
 #endif
@@ -319,7 +351,7 @@ std::shared_ptr<tr_peer_socket_utp> tr_peer_socket_utp::create(
     auto* const sock = utp_create_socket(ctx);
     auto const [ss, sslen] = socket_address.to_sockaddr();
     if (utp_connect(sock, reinterpret_cast<sockaddr const*>(&ss), sslen) == 0) {
-        return std::make_shared<tr_peer_socket_utp_impl>(socket_address, sock, timer_maker);
+        return std::make_shared<tr_peer_socket_utp_impl>(socket_address, sock, timer_maker, false);
     }
 #endif
     return {};
@@ -367,7 +399,7 @@ void tr_peer_socket_utp::init([[maybe_unused]] struct_utp_context* ctx)
     });
 
     utp_set_callback(ctx, UTP_ON_STATE_CHANGE, [](utp_callback_arguments* const args) -> uint64 {
-        if (auto const* const s = static_cast<tr_peer_socket_utp_impl*>(utp_get_userdata(args->socket)); s != nullptr) {
+        if (auto* const s = static_cast<tr_peer_socket_utp_impl*>(utp_get_userdata(args->socket)); s != nullptr) {
             s->on_utp_state_change(args->state);
         }
         return {};

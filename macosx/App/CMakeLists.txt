@@ -22,8 +22,6 @@ target_sources(${TR_NAME}-mac
         BlocklistDownloaderViewController.mm
         BonjourController.h
         BonjourController.mm
-        ButtonToolbarItem.h
-        ButtonToolbarItem.mm
         CocoaCompatibility.h
         ColorTextField.h
         ColorTextField.mm
@@ -59,14 +57,10 @@ target_sources(${TR_NAME}-mac
         GlobalOptionsPopoverViewController.mm
         GroupCell.h
         GroupCell.mm
-        GroupPopUpButtonCell.h
-        GroupPopUpButtonCell.mm
         GroupRulesWindowController.h
         GroupRulesWindowController.mm
         GroupsController.h
         GroupsController.mm
-        GroupToolbarItem.h
-        GroupToolbarItem.mm
         InfoActivityViewController.h
         InfoActivityViewController.mm
         InfoFileViewController.h
@@ -137,16 +131,10 @@ target_sources(${TR_NAME}-mac
         PrefsTransfersTabViewController.mm
         PrefsUI.h
         PrefsUI.mm
-        PriorityPopUpButtonCell.h
-        PriorityPopUpButtonCell.mm
         ProgressBarView.h
         ProgressBarView.mm
         ProgressGradients.h
         ProgressGradients.mm
-        ShareToolbarItem.h
-        ShareToolbarItem.mm
-        ShareTorrentFileHelper.h
-        ShareTorrentFileHelper.mm
         SmallTorrentCell.h
         SmallTorrentCell.mm
         SparkleProxy.mm
@@ -154,8 +142,6 @@ target_sources(${TR_NAME}-mac
         StatsWindowController.mm
         StatusBarController.h
         StatusBarController.mm
-        Toolbar.h
-        Toolbar.mm
         Torrent.h
         Torrent.mm
         TorrentCell.h
@@ -218,12 +204,6 @@ set(IMAGESETS
     PauseOff
     PauseOn
     PinTemplate
-    PriorityControlHigh
-    PriorityControlLow
-    PriorityControlNormal
-    PriorityHighTemplate
-    PriorityLowTemplate
-    PriorityNormalTemplate
     ResumeHover
     ResumeNoWaitHover
     ResumeNoWaitOff

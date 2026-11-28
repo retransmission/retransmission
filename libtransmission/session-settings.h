@@ -27,7 +27,7 @@
 // serializer header does not have to pull in `<small/vector.hpp>`.
 namespace tr::serializer
 {
-using PreferredTransports = small::max_size_vector<tr_preferred_transport, PreferredTransportCount>;
+using PreferredTransports = small::max_size_vector<tr_transport_protocol, TransportProtocolCount>;
 TR_DECLARE_CONVERTER(PreferredTransports)
 } // namespace tr::serializer
 
@@ -106,14 +106,16 @@ public:
     size_t unused_cache_size_mbytes = 4U; // TODO(TR5): remove
     // Threads for writing torrent data to disk and hashing finished
     // pieces. Zero runs all disk IO on the session thread instead.
-    size_t disk_io_workers = 0U;
+    size_t disk_io_threads = 4U;
     // The most memory that downloaded data may occupy while it waits for
     // the disk: blocks requested but not yet received, plus blocks
-    // received but not yet written. Enforced by disk_io_workers > 0.
+    // received but not yet written. Enforced by disk_io_threads > 0.
     // Counting requests bounds the burst that lands when the disk falls
     // behind. It also caps throughput at the budget divided by the
     // request round-trip time.
-    size_t disk_write_budget_mib = 64U;
+    // Zero sizes it from the machine's memory. Saving a size instead
+    // would carry one machine's budget to the next in settings.json.
+    size_t disk_write_budget_mib = 0U;
     size_t download_queue_size = 5U;
     size_t peer_limit_global = TrDefaultPeerLimitGlobal;
     size_t peer_limit_per_torrent = TrDefaultPeerLimitTorrent;
@@ -123,9 +125,9 @@ public:
     size_t speed_limit_down = 100U;
     size_t speed_limit_up = 100U;
     size_t upload_slots_per_torrent = 8U;
-    small::max_size_vector<tr_preferred_transport, PreferredTransportCount> preferred_transports = {
-        tr_preferred_transport::UTP,
-        tr_preferred_transport::TCP,
+    small::max_size_vector<tr_transport_protocol, TransportProtocolCount> preferred_transports = {
+        tr_transport_protocol::UTP,
+        tr_transport_protocol::TCP,
     };
     std::chrono::milliseconds sleep_per_seconds_during_verify = std::chrono::milliseconds{ 100 };
     std::optional<std::string> proxy_url;
@@ -175,7 +177,7 @@ public:
         Field<&SessionSettings::blocklist_url>{ TR_KEY_blocklist_url },
         Field<&SessionSettings::default_trackers_str>{ TR_KEY_default_trackers },
         Field<&SessionSettings::dht_enabled>{ TR_KEY_dht_enabled },
-        Field<&SessionSettings::disk_io_workers>{ TR_KEY_disk_io_workers },
+        Field<&SessionSettings::disk_io_threads>{ TR_KEY_disk_io_threads },
         Field<&SessionSettings::disk_write_budget_mib>{ TR_KEY_disk_write_budget_mib },
         Field<&SessionSettings::download_dir>{ TR_KEY_download_dir },
         Field<&SessionSettings::download_queue_enabled>{ TR_KEY_download_queue_enabled },

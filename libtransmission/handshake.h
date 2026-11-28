@@ -9,7 +9,6 @@
 #error only libtransmission should #include this header.
 #endif
 
-#include <algorithm> // for std::copy()
 #include <array>
 #include <chrono>
 #include <cstdint> // for uintX_t
@@ -70,10 +69,13 @@ public:
         [[nodiscard]] virtual std::optional<TorrentInfo> torrent_from_obfuscated(tr_sha1_digest_t const& info_hash) const = 0;
         [[nodiscard]] virtual tr::TimerMaker& timer_maker() = 0;
         [[nodiscard]] virtual bool allows_dht() const = 0;
-        [[nodiscard]] virtual size_t pad(void* setme, size_t max_bytes) const = 0;
-        [[nodiscard]] virtual DH::private_key_bigend_t private_key() const
+        [[nodiscard]] virtual uint16_t pad(void* setme, uint16_t max_bytes) const = 0;
+        [[nodiscard]] virtual DH get_dh() const
         {
-            return DH::randomPrivateKey();
+            if (auto recycled = pop_dh_pool()) {
+                return std::move(*recycled);
+            }
+            return DH{ DH::randomPrivateKey() };
         }
 
         virtual void set_utp_failed(tr_sha1_digest_t const& info_hash, tr_socket_address const& socket_address) = 0;
@@ -118,7 +120,7 @@ public:
         std::tuple_size_v<tr_peer_id_t>;
     static_assert(HandshakeSize == 68U);
 
-    // Length of handhshake up through the info_hash. From theory.org:
+    // Length of handshake up through the info_hash. From theory.org:
     // > The recipient may wait for the initiator's handshake... however,
     // > the recipient must respond as soon as it sees the info_hash part
     // > of the handshake (the peer id will presumably be sent after the
@@ -232,21 +234,10 @@ private:
 
     [[nodiscard]] bool build_handshake_message(tr_peerIo* io, tr::BufferWriter<std::byte>& buf) const;
 
-    bool send_handshake(tr_peerIo* io);
+    [[nodiscard]] bool send_handshake(tr_peerIo* io);
 
-    template<size_t PadMax>
-    [[nodiscard]] auto send_public_key_and_pad(tr_peerIo* io)
-    {
-        auto const public_key = get_dh().publicKey();
-        auto outbuf = std::array<std::byte, std::size(public_key) + PadMax>{};
-        auto const data = std::data(outbuf);
-        auto walk = data;
-        walk = std::copy(std::begin(public_key), std::end(public_key), walk);
-        auto const pad_len = mediator_->pad(walk, PadMax);
-        walk += pad_len;
-        io->write_bytes(data, walk - data, false);
-        return pad_len;
-    }
+    template<uint16_t PadMax>
+    [[nodiscard]] uint16_t send_public_key_and_pad(tr_peerIo* io);
 
     [[nodiscard]] uint32_t crypto_provide() const noexcept;
 
@@ -284,7 +275,7 @@ private:
     [[nodiscard]] DH& get_dh()
     {
         if (!dh_) {
-            dh_.emplace(pop_dh_pool().value_or(DH{ mediator_->private_key() }));
+            dh_.emplace(mediator_->get_dh());
         }
 
         return *dh_;
@@ -323,6 +314,7 @@ private:
     State state_ = State::AwaitingHandshake;
 
     tr_encryption_mode encryption_mode_;
+    std::optional<bool> retried_mse_;
 
     // Used when resynchronizing in read_vc(). This value is cached to avoid
     // the cost of recomputing it. MSE spec: "Since the length of [PadB is]
@@ -331,8 +323,8 @@ private:
 
     uint32_t crypto_select_ = {};
     uint32_t crypto_provide_ = {};
-    uint16_t pad_a_len_ = {};
-    uint16_t pad_b_len_ = {};
+    size_t pad_a_len_ = {};
+    size_t pad_b_len_ = {};
     uint16_t pad_c_len_ = {};
     uint16_t pad_d_len_ = {};
     uint16_t ia_len_ = {};

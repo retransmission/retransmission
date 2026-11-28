@@ -16,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -74,12 +75,17 @@ public:
     virtual void stopTorrent(tr_torrent* tor) = 0;
     virtual void resetTorrent(tr_torrent* tor) = 0;
     virtual void removeTorrent(tr_torrent* tor) = 0;
+
+    // Sends every torrent's "stopped" and stops announcing and scraping.
     virtual void startShutdown() = 0;
 
     // Send now every "stopped" that is the only event left in its tier's queue,
     // bypassing upkeep()'s per-pass limit. An HTTP stop is bound to the network
     // binding of the moment; a UDP one, only if its tracker connection is live.
     virtual void flushStops() = 0;
+
+    // "stopped" announces sent since startShutdown(), and how many trackers answered
+    [[nodiscard]] virtual std::pair<size_t, size_t> stopsSentAndAnswered() const = 0;
 
     virtual void upkeep() = 0;
 };
@@ -96,7 +102,7 @@ void tr_announcerTorrentCompleted(tr_torrent* tor);
 
 enum : uint8_t { TR_ANN_UP, TR_ANN_DOWN, TR_ANN_CORRUPT };
 
-void tr_announcerAddBytes(tr_torrent const* tor, int type, uint32_t n_bytes);
+void tr_announcerAddBytes(tr_torrent const* tor, uint8_t type, uint32_t n_bytes);
 
 [[nodiscard]] time_t tr_announcerNextManualAnnounce(tr_torrent const* tor);
 

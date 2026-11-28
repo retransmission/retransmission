@@ -42,8 +42,12 @@ target_sources(${LIBNAME}
         torrent-sort.h
         torrent.cc
         torrent.h
+        tracker-status.cc
+        tracker-status.h
         trash.cc
-        trash.h)
+        trash.h
+        watch-dir.cc
+        watch-dir.h)
 
 target_include_directories(${LIBNAME}
     PUBLIC

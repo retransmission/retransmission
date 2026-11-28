@@ -443,10 +443,7 @@ public:
 
     void set_choke(bool peer_is_choked) override
     {
-        auto const now = tr_time();
-        auto const fibrillation_time = now - MinChokePeriodSec;
-
-        if (choke_changed_at_ > fibrillation_time) {
+        if (is_choke_locked()) {
             logtrace(this, fmt::format("Not changing choke to {} to avoid fibrillation", peer_is_choked));
         } else if (this->peer_is_choked() != peer_is_choked) {
             set_peer_choked(peer_is_choked);
@@ -459,9 +456,14 @@ public:
                 reject_all_requests();
             }
 
-            choke_changed_at_ = now;
+            choke_changed_at_ = tr_time();
             update_active(tr_direction::ClientToPeer);
         }
+    }
+
+    [[nodiscard]] bool is_choke_locked() const override
+    {
+        return choke_changed_at_ > tr_time() - MinChokePeriodSec;
     }
 
     void pulse() override;
@@ -470,18 +472,11 @@ public:
     {
         update_desired_request_count();
         maybe_send_block_requests();
-
-        // A few requests stay below the size that peer-io sends on its
-        // own, and would wait for the peer manager's pulse to flush them.
-        io_->flush_outgoing_protocol_msgs();
     }
 
     void on_piece_completed(tr_piece_index_t piece) override
     {
         protocol_send_have(piece);
-
-        // since we have more pieces now, we might not be interested in this peer
-        update_interest();
     }
 
     void set_interested(bool interested) override
@@ -575,17 +570,6 @@ public:
     }
 
 private:
-    // ---
-
-    void update_interest()
-    {
-        // TODO(ckerr) -- might need to poke the mgr on startup
-
-        // additional note (tearfur)
-        // by "poke the mgr", Charles probably meant calling isPeerInteresting(),
-        // then pass the result to set_interesting()
-    }
-
     // ---
 
     [[nodiscard]] bool is_valid_request(peer_request const& req) const;
@@ -833,7 +817,8 @@ private:
 
     std::queue<int64_t> peer_requested_metadata_pieces_;
 
-    time_t client_sent_at_ = 0;
+    // when we last wrote to the peer, starting with the handshake
+    time_t client_sent_at_ = tr_time();
 
     time_t choke_changed_at_ = 0;
 
@@ -1016,7 +1001,9 @@ size_t tr_peerMsgsImpl::protocol_send_message(uint8_t type, Args const&... args)
     [[maybe_unused]] auto const msg_len = build_peer_message(out, type, args...);
     TR_ASSERT(is_message_length_correct(tor_, type, msg_len));
     auto const n_bytes_added = std::size(out);
-    io_->write(out, type == BtPeerMsgs::Piece);
+    // Every completed piece queues a HAVE for every peer, and nothing waits on one,
+    // so HAVEs ride along with the next flush instead of each scheduling their own.
+    io_->write(out, type == BtPeerMsgs::Piece, type == BtPeerMsgs::Have ? tr_peerIo::Flush::WithNext : tr_peerIo::Flush::Soon);
     return n_bytes_added;
 }
 
@@ -1593,8 +1580,11 @@ ReadResult tr_peerMsgsImpl::process_peer_message(uint8_t id, MessageReader& payl
 
     case BtPeerMsgs::Interested:
         logtrace(this, "got Interested");
-        set_peer_interested(true);
-        update_active(tr_direction::ClientToPeer);
+        if (!peer_is_interested()) {
+            set_peer_interested(true);
+            update_active(tr_direction::ClientToPeer);
+            publish(tr_peer_event::GotInterested());
+        }
         break;
 
     case BtPeerMsgs::NotInterested:
@@ -1903,9 +1893,10 @@ bool tr_peerMsgsImpl::client_got_block(std::unique_ptr<tr::LocalData::BlockData>
 void tr_peerMsgsImpl::did_write(tr_peerIo* /*io*/, size_t bytes_written, bool was_piece_data, void* vmsgs)
 {
     auto const msgs = static_cast<tr_peerMsgsImpl*>(vmsgs)->shared_from_this();
+    auto const now = tr_time();
+    msgs->client_sent_at_ = now;
 
     if (was_piece_data) {
-        auto const now = tr_time();
         msgs->peer_info->set_latest_piece_data_time(now);
         msgs->publish(tr_peer_event::SentPieceData(bytes_written));
         msgs->bytes_sent_to_peer.add(now, bytes_written);
@@ -2133,8 +2124,9 @@ void tr_peerMsgsImpl::check_request_timeout(time_t const now)
     while (start_next_read(now_msec)) {
     }
 
-    if (client_sent_at_ != 0 && now_sec - client_sent_at_ > KeepaliveIntervalSecs) {
+    if (now_sec - client_sent_at_ >= KeepaliveIntervalSecs) {
         n_bytes_written += protocol_send_keepalive();
+        client_sent_at_ = now_sec; // did_write() stamps it only once flushed
     }
 
     return n_bytes_written;
