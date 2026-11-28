@@ -1394,14 +1394,13 @@ void tr_session::closeImplPart1(std::promise<void>* closed_promise, std::chrono:
     // recycle the now-unused save_timer_ here to wait for the disk and the trackers
     TR_ASSERT(!save_timer_);
     auto const now = std::chrono::steady_clock::now();
-    auto const deadline = now + tracker_wait;
-    close_tracker_deadline_ = deadline;
+    close_tracker_deadline_ = now + tracker_wait;
     next_slow_close_log_ = now + SlowCloseLogInterval;
-    save_timer_ = timerMaker().create([this, closed_promise, deadline] { closeImplPart2(closed_promise, deadline); });
+    save_timer_ = timerMaker().create([this, closed_promise] { closeImplPart2(closed_promise); });
     save_timer_->start_repeating(50ms);
 }
 
-void tr_session::closeImplPart2(std::promise<void>* closed_promise, std::chrono::time_point<std::chrono::steady_clock> deadline)
+void tr_session::closeImplPart2(std::promise<void>* closed_promise)
 {
     auto const [n_sent, n_answered] = announcer_->stopsSentAndAnswered();
     close_stops_sent_ = n_sent;
@@ -1427,7 +1426,7 @@ void tr_session::closeImplPart2(std::promise<void>* closed_promise, std::chrono:
     // also wait for all ip cache updates to finish so that web_ can
     // safely destruct.
     if ((!web_->is_idle() || !announcer_udp_->is_idle() || !ip_cache_->try_shutdown()) &&
-        std::chrono::steady_clock::now() < deadline) {
+        std::chrono::steady_clock::now() < close_tracker_deadline_.load()) {
         close_phase_ = tr_close_phase::WaitingTrackers;
         announcer_->upkeep();
         return;

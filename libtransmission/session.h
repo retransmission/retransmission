@@ -1267,7 +1267,7 @@ private:
     void setSettings(Settings&& settings, bool force);
 
     void closeImplPart1(std::promise<void>* closed_promise, std::chrono::milliseconds tracker_wait);
-    void closeImplPart2(std::promise<void>* closed_promise, std::chrono::time_point<std::chrono::steady_clock> deadline);
+    void closeImplPart2(std::promise<void>* closed_promise);
     void log_slow_close();
 
     void on_now_timer();
