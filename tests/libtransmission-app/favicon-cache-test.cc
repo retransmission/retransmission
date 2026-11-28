@@ -396,7 +396,7 @@ TEST_F(FaviconCacheTest, fetchesWaitingForAConnectionKeepTheirTimeout)
 
     // Each silent site holds 8 connections until they time out:
     // http and https, 4 suffixes each, on its port. Port 80 refuses at once.
-    // Together they take every connection that tr_web allows.
+    // Together they need every connection that tr_web allows.
     static auto constexpr NumSilentSites = tr_web::MaxTotalConnections / 8U;
     auto silent_servers = std::deque<SilentServer>{};
     auto cache = tr::app::FaviconCache<TestIcon>{};
