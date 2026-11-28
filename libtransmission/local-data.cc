@@ -387,20 +387,14 @@ public:
 
     [[nodiscard]] tr_error read(tr_torrent_id_t const id, tr_byte_span_t const byte_span, LocalData::BlockData& setme) override
     {
-        auto const* const tor = torrents_.get(id);
-        auto const desc = tor != nullptr ? tor->storage_descriptor() : nullptr;
-        return read_block(desc.get(), open_files_, byte_span, setme);
+        return read_block(descriptor(id).get(), open_files_, byte_span, setme);
     }
 
     [[nodiscard]] tr_error test_piece(tr_torrent_id_t const id, tr_piece_index_t const piece, tr_sha1_digest_t& setme_hash)
         override
     {
-        auto const* const tor = torrents_.get(id);
-        if (tor == nullptr) {
-            return tr_error::from_errno(EINVAL);
-        }
-
-        return tr_ioRecalculateHash(*tor->storage_descriptor(), open_files_, piece, setme_hash);
+        auto const desc = descriptor(id);
+        return desc ? tr_ioRecalculateHash(*desc, open_files_, piece, setme_hash) : tr_error::from_errno(EINVAL);
     }
 
     [[nodiscard]] tr_error write(tr_torrent_id_t const id, tr_byte_span_t const byte_span, LocalData::BlockData const& data)
@@ -416,12 +410,9 @@ public:
         }
         auto const span_size = static_cast<size_t>(len);
 
-        auto const* const tor = torrents_.get(id);
-        if (tor == nullptr) {
-            return tr_error::from_errno(EINVAL);
-        }
-
-        return tr_ioWrite(*tor->storage_descriptor(), open_files_, byte_span.begin, std::span{ std::data(data), span_size });
+        auto const desc = descriptor(id);
+        return desc ? tr_ioWrite(*desc, open_files_, byte_span.begin, std::span{ std::data(data), span_size }) :
+                      tr_error::from_errno(EINVAL);
     }
 
     [[nodiscard]] tr_error hash_span(
@@ -431,8 +422,7 @@ public:
         std::vector<tr_sha1_digest_t>& setme_hashes) override
     {
         TR_PROFILE_SCOPE("storage.hash_span");
-        auto const* const tor = torrents_.get(id);
-        auto const desc = tor != nullptr ? tor->storage_descriptor() : nullptr;
+        auto const desc = descriptor(id);
         if (!is_valid_hash_span(desc.get(), span)) {
             return tr_error::from_errno(EINVAL);
         }
@@ -445,13 +435,13 @@ public:
         LocalData::MoveTarget const& target,
         std::function<void()> const& on_placed) override
     {
-        auto const* const tor = torrents_.get(id);
-        if (tor == nullptr) {
+        auto const desc = descriptor(id);
+        if (!desc) {
             return tr_error::from_errno(EINVAL);
         }
 
         auto error = tr_error{};
-        auto const leftovers = place_files(board_, tor->storage_descriptor(), target, error);
+        auto const leftovers = place_files(board_, desc, target, error);
         if (!leftovers) {
             return error;
         }
@@ -463,17 +453,15 @@ public:
 
     [[nodiscard]] tr_error remove(tr_torrent_id_t const id, tr_torrent_remove_func remove_func) override
     {
-        auto const* const tor = torrents_.get(id);
-        return tor != nullptr ? remove_files(board_, tor->storage_descriptor(), std::move(remove_func)) :
-                                tr_error::from_errno(EINVAL);
+        auto const desc = descriptor(id);
+        return desc ? remove_files(board_, desc, std::move(remove_func)) : tr_error::from_errno(EINVAL);
     }
 
     [[nodiscard]] tr_error rename(tr_torrent_id_t const id, std::string_view const oldpath, std::string_view const newname)
         override
     {
-        auto const* const tor = torrents_.get(id);
-        return tor != nullptr ? rename_on_disk(board_, tor->storage_descriptor(), oldpath, newname) :
-                                tr_error::from_errno(EINVAL);
+        auto const desc = descriptor(id);
+        return desc ? rename_on_disk(board_, desc, oldpath, newname) : tr_error::from_errno(EINVAL);
     }
 
     void close_all() override
@@ -492,6 +480,13 @@ public:
     }
 
 private:
+    // Null if the torrent is gone.
+    [[nodiscard]] std::shared_ptr<StorageDescriptor const> descriptor(tr_torrent_id_t const id) const
+    {
+        auto const* const tor = torrents_.get(id);
+        return tor != nullptr ? tor->storage_descriptor() : nullptr;
+    }
+
     tr_open_files& open_files_;
     tr_torrents const& torrents_;
     std::vector<uint8_t> scratch_;
