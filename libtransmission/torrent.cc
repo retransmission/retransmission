@@ -2844,8 +2844,7 @@ void tr_torrent::read_piece_data(
 {
     TR_ASSERT(piece < this->piece_count());
 
-    auto const loc = piece_loc(piece, offset);
-    auto const span = tr_byte_span_t{ .begin = loc.byte, .end = loc.byte + length };
+    auto const span = block_info().byte_span_for_req(piece, offset, length);
 
     // Most pieces are already checked, and skip building a callback.
     if (is_piece_checked(piece)) {
