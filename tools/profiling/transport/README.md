@@ -102,6 +102,16 @@ python3 tools/profiling/transport/transport-link.py $B --rtt-ms 25 -- --transpor
 python3 tools/profiling/transport/transport-link.py $B --rtt-ms 25 --rate-mbit 100 -- --transport utp --size-mib 64
 ```
 
+Loopback rates depend on which CPUs the scheduler picks, so one run can differ
+from the next by 2x. With `--listen` and `--connect` on one host, 4 GiB of TCP
+ran at 950 MiB/s on two threads of one core and at 1740 MiB/s with both ends on
+one CPU. To compare builds, pin each run to the same CPUs with `taskset` and
+compare the middle of several `--repeat` runs:
+
+```sh
+taskset -c 2 $B --transport both --size-mib 1024 --repeat 5
+```
+
 µTP exists to move data in the background without slowing the user's other
 traffic: LEDBAT backs off as soon as it sees queueing delay build up. A change
 that makes µTP faster can break that, and throughput numbers will not show it.
