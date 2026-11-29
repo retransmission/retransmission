@@ -436,12 +436,14 @@ void measureIdle([[maybe_unused]] std::string_view const phase, [[maybe_unused]]
     if (options.idle == std::chrono::seconds::zero()) {
         return;
     }
-    auto const switches = []() -> std::optional<long> {
+    auto const switches = [] -> std::optional<long> {
         auto usage = rusage{};
         if (getrusage(RUSAGE_SELF, &usage) != 0) {
             fmt::print(stderr, "getrusage: {} ({})\n", std::strerror(errno), errno);
             return {};
         }
+        // glibc declares ru_nvcsw in an anonymous union, beside a padding word.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access)
         return usage.ru_nvcsw;
     };
     auto const cpu_before = processCpuSeconds();
