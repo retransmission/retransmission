@@ -5,5 +5,17 @@
 # address outside it answers on eth0. Then the benchmark runs as the invoking user.
 set -e
 ip route add default dev eth0
+# LINK_RATE_MBIT shapes the path between the two daemons, which share this container and so talk
+# over loopback, as tools/profiling/transport/transport-link.py does: netem adds LINK_RTT_MS (half
+# per crossing), then tbf limits the rate into a queue of LINK_QUEUE_MS, at an Ethernet MTU.
+if [ -n "${LINK_RATE_MBIT:-}" ]; then
+    mtu=1500
+    limit=$(( LINK_RATE_MBIT * 125 * ${LINK_QUEUE_MS:-50} ))
+    [ "$limit" -ge $((2 * mtu)) ] || limit=$((2 * mtu))
+    ip link set lo mtu $mtu
+    tc qdisc add dev lo root handle 1: netem delay "$(( ${LINK_RTT_MS:-0} * 500 ))us" limit 1000
+    tc qdisc add dev lo parent 1:1 handle 10: tbf rate "${LINK_RATE_MBIT}mbit" burst $((2 * mtu)) limit "$limit"
+    tc qdisc show dev lo >&2
+fi
 exec setpriv --reuid="${PROFILE_UID:-1000}" --regid="${PROFILE_GID:-1000}" --clear-groups \
     env HOME=/tmp python3 /src/tools/profiling/benchmark.py "$@"

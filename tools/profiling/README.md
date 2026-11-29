@@ -105,6 +105,15 @@ Idle peers connect over TCP, so `IDLE_PEERS` needs `tcp`.
 sudo BLOCK_PROFILING=OFF PEER_TRANSPORT=utp bash tools/profiling/run.sh
 ```
 
+The two daemons share one container and talk over loopback, which has no delay and no
+bottleneck. `LINK_RATE_MBIT` gives that path a rate limit at an Ethernet MTU, as
+`transport/transport-link.py` does: netem adds `LINK_RTT_MS` (default 0), then tbf limits the
+rate into a queue of `LINK_QUEUE_MS` (default 50). Unset, loopback is left as it is.
+
+```sh
+sudo BLOCK_PROFILING=OFF PEER_TRANSPORT=utp LINK_RATE_MBIT=1000 LINK_RTT_MS=20 bash tools/profiling/run.sh
+```
+
 `PIECE_SIZE_KIB` defaults to 256; use 4096 to measure the effect of larger
 torrent pieces. `SEED_VERIFY_MODE` defaults to `fast`, which can defer most
 seed-side hashing until upload. Set it to `full` to fully verify the seed
