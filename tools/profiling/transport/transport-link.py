@@ -88,9 +88,9 @@ class Phase:
 
 
 def netem_args(rtt_ms: float, rate_mbit: float | None, loss_percent: float = 0.0,
-               reorder_percent: float = 0.0) -> str:
+               reorder_percent: float = 0.0, limit: int = NETEM_LIMIT) -> str:
     # Every packet crosses loopback's egress once each way, so half the RTT per crossing.
-    args = f"delay {int(rtt_ms * 500)}us limit {NETEM_LIMIT}"
+    args = f"delay {int(rtt_ms * 500)}us limit {limit}"
     if loss_percent:
         args += f" loss {loss_percent}%"
     if reorder_percent:
@@ -117,10 +117,13 @@ def link_setup(rtt_ms: float, rate_mbit: float | None, loss_percent: float, queu
         # tbf splits GSO packets into datagrams, then netem delays, drops and reorders them,
         # and with --queue-ms a second tbf rate-limits them into a byte-limited queue.
         split_rate = rate_mbit if rate_mbit and not queue_ms else SPLIT_RATE_MBIT
+        # netem's limit also counts the split datagrams waiting out their delay; a whole RTT at
+        # split_rate covers both directions.
+        delay_line = math.ceil(split_rate * 1e6 / 8 * rtt_ms / 1000 / mtu)
         setup = [f"tc qdisc add dev lo root handle 1: tbf rate {split_rate}mbit burst {2 * mtu} "
                  f"limit {NETEM_LIMIT * mtu}",
                  f"tc qdisc add dev lo parent 1:1 handle 10: netem "
-                 f"{netem_args(rtt_ms, None, loss_percent, reorder_percent)}"]
+                 f"{netem_args(rtt_ms, None, loss_percent, reorder_percent, NETEM_LIMIT + delay_line)}"]
         if queue_ms:
             setup.append(f"tc qdisc add dev lo parent 10:1 handle 20: tbf {tbf_args(rate_mbit, queue_ms, mtu)}")
         return setup
