@@ -28,7 +28,8 @@
 // --idle-seconds N measures what the sessions cost with nothing to send: it sleeps N seconds before the
 // first connection, and again after each transfer with the connection still open. Each sleep prints
 // `idle <phase> seconds=N cpu_ms_per_s=X wakeups_per_s=Y`, where wake-ups are the process's voluntary
-// context switches. It needs both ends in one process and getrusage(), so not on Windows.
+// context switches. It needs both ends in one process and getrusage(), so not on Windows. It also needs a
+// --size-mib run: a --seconds run ends with bytes still in flight, and their cost swamps the idle reading.
 
 #include <algorithm>
 #include <array>
@@ -820,6 +821,10 @@ auto constexpr ConnectDelay = 1s;
     }
     if ((options.listen || options.connect) && options.idle > std::chrono::seconds::zero()) {
         fmt::print(stderr, "--idle-seconds needs both ends in one process\n");
+        return {};
+    }
+    if (options.duration && options.idle > std::chrono::seconds::zero()) {
+        fmt::print(stderr, "--idle-seconds needs a --size-mib run: --seconds ends with bytes still in flight\n");
         return {};
     }
 #ifdef _WIN32
