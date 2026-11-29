@@ -347,8 +347,11 @@ def evaluate(transport: str, phases: list[Phase], settle: float, samples: list[t
                 failures.append(f"rate {rate:.2f} MiB/s > link {link_mib:.2f}")
             if min(rates) <= 0.0:
                 failures.append("stalled")
-        if transport == "utp" and delay is not None and delay > MAX_UTP_QUEUE_DELAY_MS:
-            failures.append(f"queue delay {delay:.0f} ms > {MAX_UTP_QUEUE_DELAY_MS:.0f}")
+        if transport == "utp":
+            if delay is None:
+                failures.append("no pings")
+            elif delay > MAX_UTP_QUEUE_DELAY_MS:
+                failures.append(f"queue delay {delay:.0f} ms > {MAX_UTP_QUEUE_DELAY_MS:.0f}")
         results.append(PhaseResult(phase, rate, min(rates, default=0.0), delay, failures))
     return results
 

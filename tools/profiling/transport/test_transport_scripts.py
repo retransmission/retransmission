@@ -204,8 +204,12 @@ class EvaluateTest(unittest.TestCase):
 
     def test_samples_before_settling_are_ignored(self):
         samples = [(0.25, 0.0), (1.0, LINK_60), (2.0, LINK_60)]
-        result = link.evaluate("utp", [self.phase], 0.5, samples, [], 10.0)[0]
+        result = link.evaluate("utp", [self.phase], 0.5, samples, [(1.0, 10.0)], 10.0)[0]
         self.assertEqual([], result.failures)
+
+    def test_utp_without_pings_fails(self):
+        self.assertIn("no pings", self.evaluate("utp", [LINK_60] * 5).failures)
+        self.assertEqual([], self.evaluate("tcp", [LINK_60] * 5).failures)
 
 
 QDISC = ("qdisc netem 8001: root refcnt 2 limit 1000 delay 5ms rate 60Mbit  Sent 1048576 bytes 700 pkt "
