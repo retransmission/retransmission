@@ -155,6 +155,13 @@ add_test(
     NAME transport-benchmark-tcp-smoke
     COMMAND transport-benchmark --transport tcp --size-mib 4 --timeout 30)
 
+# --idle-seconds reads getrusage(), which Windows lacks.
+if(NOT WIN32)
+    add_test(
+        NAME transport-benchmark-idle-smoke
+        COMMAND transport-benchmark --transport tcp --size-mib 4 --timeout 30 --idle-seconds 1)
+endif()
+
 if(ENABLE_UTP)
     add_test(
         NAME transport-benchmark-utp-smoke
