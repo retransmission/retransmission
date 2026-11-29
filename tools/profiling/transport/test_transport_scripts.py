@@ -82,6 +82,8 @@ class QueueTest(unittest.TestCase):
                 "(dropped 4, overlimits 9 requeues 0)  backlog 3000b 2p requeues 0 ")
         values = link.parse_stats("qdisc", text)
         self.assertEqual(7, values["dropped"])
+        self.assertEqual(9, values["overlimits"])
+        self.assertEqual(1, values["requeues"])
         self.assertEqual(18140, values["backlog_bytes"])
         self.assertEqual(1048576, values["sent_bytes"])  # the root's
 
@@ -200,6 +202,7 @@ class StatsTest(unittest.TestCase):
         values = link.parse_stats("qdisc", QDISC)
         self.assertEqual(1048576, values["sent_bytes"])
         self.assertEqual(3, values["dropped"])
+        self.assertEqual(1, values["requeues"])
         self.assertEqual(10, values["backlog_pkts"])
         self.assertEqual(15140, values["backlog_bytes"])
 

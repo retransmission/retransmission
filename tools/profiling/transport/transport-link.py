@@ -253,8 +253,10 @@ def parse_stats(kind: str, text: str) -> dict[str, float]:
     values: dict[str, float] = {}
     if kind == "qdisc":
         # With --queue-ms, a netem and a tbf: drops and backlogs add up; the root counts what was sent.
-        for name in ("dropped", "overlimits", "requeues"):
-            values[name] = float(sum(int(n) for n in re.findall(rf"\b{name} (\d+)", text)))
+        # Each qdisc repeats "requeues N" after its backlog; count the one in parentheses.
+        for name, pattern in (("dropped", r"\bdropped (\d+)"), ("overlimits", r"\boverlimits (\d+)"),
+                              ("requeues", r"\brequeues (\d+)\)")):
+            values[name] = float(sum(int(n) for n in re.findall(pattern, text)))
         if m := re.search(r"Sent (\d+) bytes (\d+) pkt", text):
             values["sent_bytes"], values["sent_pkts"] = float(m[1]), float(m[2])
         backlogs = re.findall(r"backlog (\d+(?:\.\d+)?)([KMG]?)b (\d+)p", text)
