@@ -9,10 +9,15 @@ container mounts the host's root read-only and chroots into it, so the benchmark
 the host's libraries and the invoking user's uid; only the link setup (and perf, with
 --perf) runs as root, and only inside the container.
 
-    transport-link.py BENCHMARK [--rtt-ms N] [--rate-mbit N [--queue-ms N]] [--loss-percent N] [--perf]
-                      [-- BENCHMARK-ARGS...]
+    transport-link.py BENCHMARK [--rtt-ms N] [--rate-mbit N [--queue-ms N]] [--loss-percent N]
+                      [--reorder-percent N] [--perf] [-- BENCHMARK-ARGS...]
     transport-link.py BENCHMARK --choke short|long [--transport utp|tcp|both] [--rtt-ms N] [--queue-ms N]
                       [--csv FILE]
+
+--reorder-percent N sends N% of packets without netem's delay, so they overtake the packets
+queued ahead of them. netem reorders whole packets, and loopback hands it GSO super-packets of
+up to 64 KiB, so a tbf in front first splits them into MTU-sized datagrams, as a network card
+would. The tbf also carries --rate-mbit; without one it runs at REORDER_SPLIT_RATE_MBIT.
 
 --perf records a CPU profile of the run and prints the most expensive binaries and
 functions. The host's perf_event_paranoid usually keeps an unprivileged user from
@@ -66,6 +71,10 @@ MAX_UTP_QUEUE_DELAY_MS = 150.0
 # TCP's GSO super-packets count as one packet each, so for TCP the queue holds more bytes.
 NETEM_LIMIT = 1000
 
+# The split-only tbf in front of a reordering netem, when no --rate-mbit limits the link.
+# Far above what one µTP or TCP connection on loopback reaches.
+REORDER_SPLIT_RATE_MBIT = 100_000
+
 DEFAULT_IMAGE = "debian:trixie-slim"
 
 
@@ -76,11 +85,14 @@ class Phase:
     start: float = 0.0  # seconds after the benchmark started
 
 
-def netem_args(rtt_ms: float, rate_mbit: float | None, loss_percent: float = 0.0) -> str:
+def netem_args(rtt_ms: float, rate_mbit: float | None, loss_percent: float = 0.0,
+               reorder_percent: float = 0.0) -> str:
     # Every packet crosses loopback's egress once each way, so half the RTT per crossing.
     args = f"delay {int(rtt_ms * 500)}us limit {NETEM_LIMIT}"
     if loss_percent:
         args += f" loss {loss_percent}%"
+    if reorder_percent:
+        args += f" reorder {reorder_percent}%"
     if rate_mbit:
         args += f" rate {rate_mbit}mbit"
     return args
@@ -98,7 +110,13 @@ def tbf_args(rate_mbit: float, queue_ms: float, mtu: int) -> str:
 
 
 def link_setup(rtt_ms: float, rate_mbit: float | None, loss_percent: float, queue_ms: float | None,
-               mtu: int) -> list[str]:
+               mtu: int, reorder_percent: float = 0.0) -> list[str]:
+    if reorder_percent:
+        # tbf splits GSO packets into datagrams, then netem delays, drops and reorders them.
+        rate = rate_mbit or REORDER_SPLIT_RATE_MBIT
+        return [f"tc qdisc add dev lo root handle 1: tbf rate {rate}mbit burst {2 * mtu} limit {NETEM_LIMIT * mtu}",
+                f"tc qdisc add dev lo parent 1:1 handle 10: netem "
+                f"{netem_args(rtt_ms, None, loss_percent, reorder_percent)}"]
     if not queue_ms:
         return [f"tc qdisc add dev lo root netem {netem_args(rtt_ms, rate_mbit, loss_percent)}"]
     # netem delays (and drops), then tbf rate-limits into a byte-limited queue.
@@ -139,13 +157,13 @@ def record_pid(run: str) -> str:
 
 def container_script(benchmark_cmd: list[str], rtt_ms: float, phases: list[Phase] | None,
                      rate_mbit: float | None, mtu: int, loss_percent: float = 0.0, perf: bool = False,
-                     queue_ms: float | None = None) -> str:
+                     queue_ms: float | None = None, reorder_percent: float = 0.0) -> str:
     uid, gid = os.getuid(), os.getgid()
     first_rate = phases[0].rate_mbit if phases else rate_mbit
     lines = [
         "set -e",
         f"ip link set lo up mtu {mtu}",
-        *link_setup(rtt_ms, first_rate, loss_percent, queue_ms, mtu),
+        *link_setup(rtt_ms, first_rate, loss_percent, queue_ms, mtu, reorder_percent),
         "mkdir -m 1777 -p /tmp/link",
     ]
     run = (f"setpriv --reuid={uid} --regid={gid} --clear-groups env HOME=/tmp TMPDIR=/tmp "
@@ -472,6 +490,9 @@ def main() -> int:
                         help="loopback MTU (loopback's own is 65536, far above any internet path)")
     parser.add_argument("--loss-percent", type=float, default=0.0,
                         help="drop this share of packets each way, for loss recovery (not with --choke)")
+    parser.add_argument("--reorder-percent", type=float, default=0.0,
+                        help="send this share of packets undelayed, ahead of the queue (not with --choke "
+                             "or --queue-ms)")
     parser.add_argument("--perf", action="store_true",
                         help="print a CPU profile of the run (not with --choke)")
     parser.add_argument("--rate-mbit", type=float, help="fixed bottleneck rate (not with --choke)")
@@ -496,8 +517,10 @@ def main() -> int:
         parser.error("--csv needs --choke")
     if args.queue_ms and not (args.rate_mbit or args.choke):
         parser.error("--queue-ms needs --rate-mbit or --choke: without a rate there is no queue")
+    if args.reorder_percent and args.queue_ms:
+        parser.error("--reorder-percent can't be combined with --queue-ms")
     if args.choke:
-        if args.rate_mbit or args.loss_percent or args.perf or extra:
+        if args.rate_mbit or args.loss_percent or args.reorder_percent or args.perf or extra:
             parser.error("--choke sets the rate and the benchmark arguments itself")
         transport = args.transport or "utp"
         transports = ["tcp", "utp"] if transport == "both" else [transport]
@@ -511,7 +534,7 @@ def main() -> int:
             parser.error("--transport given twice: before and after --")
         extra = ["--transport", args.transport, *extra]
     script = container_script([str(args.benchmark), *extra], args.rtt_ms, None, args.rate_mbit, args.mtu,
-                              args.loss_percent, args.perf, args.queue_ms)
+                              args.loss_percent, args.perf, args.queue_ms, args.reorder_percent)
     proc = run_in_container(script, args.image, args.perf)
     sys.stdout.write(proc.stdout)
     sys.stderr.write(proc.stderr)

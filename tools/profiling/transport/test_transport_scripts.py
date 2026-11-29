@@ -58,6 +58,18 @@ class QueueTest(unittest.TestCase):
         self.assertEqual("tc qdisc add dev lo parent 1:1 handle 10: tbf rate 15mbit burst 3000 limit 93750",
                          setup[1])
 
+    def test_reorder_splits_gso_packets_before_netem(self):
+        setup = link.link_setup(10, None, 0.0, None, 1500, reorder_percent=5)
+        self.assertEqual("tc qdisc add dev lo root handle 1: tbf rate 100000mbit burst 3000 limit 1500000", setup[0])
+        self.assertEqual("tc qdisc add dev lo parent 1:1 handle 10: netem delay 5000us limit 1000 reorder 5%",
+                         setup[1])
+
+    def test_reorder_moves_the_rate_to_the_splitting_tbf(self):
+        setup = link.link_setup(10, 15, 1.0, None, 1500, reorder_percent=5)
+        self.assertIn("tbf rate 15mbit ", setup[0])
+        self.assertNotIn("rate", setup[1])
+        self.assertIn("loss 1.0% reorder 5%", setup[1])
+
     def test_choke_resizes_the_queue_with_each_rate(self):
         phases = [link.Phase(60, 4), link.Phase(15, 4)]
         script = link.container_script(["/b"], 10, phases, None, 1500, queue_ms=50)
