@@ -19,6 +19,9 @@ services:
       TR_PROFILE_STORAGE: container-layer
       TR_PROFILE_DISK_BASELINE: "${DISK_BASELINE:-0}"
       DISK_WRITE_BUDGET_MIB: "${DISK_WRITE_BUDGET_MIB:-}"
+      LINK_RATE_MBIT: "${LINK_RATE_MBIT:-}"
+      LINK_RTT_MS: "${LINK_RTT_MS:-0}"
+      LINK_QUEUE_MS: "${LINK_QUEUE_MS:-50}"
     volumes:
       - ./results:/results
     command:
