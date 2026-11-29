@@ -463,6 +463,24 @@ void measureIdle([[maybe_unused]] std::string_view const phase, [[maybe_unused]]
 #endif
 }
 
+// Prints why a transfer failed and returns true, or returns false if it succeeded.
+// A transfer that ended without its first byte failed with `nothing`.
+[[nodiscard]] bool transferFailed(
+    std::string_view const transport,
+    Transfer const& transfer,
+    std::string error,
+    std::string_view const nothing)
+{
+    if (std::empty(error) && !transfer.first_byte_at) {
+        error = nothing;
+    }
+    if (std::empty(error)) {
+        return false;
+    }
+    fmt::print(stderr, "{}: {}\n", transport, error);
+    return true;
+}
+
 // Tear down on each session's thread, where its callbacks run.
 void stopSender(tr_session* const session, Transfer& transfer)
 {
@@ -623,12 +641,7 @@ void stopReceiver(tr_session* const session, Transfer& transfer)
     stopSender(sender.get(), transfer);
     stopReceiver(receiver.get(), transfer);
 
-    if (std::empty(error) && !transfer.first_byte_at) {
-        error = "received nothing";
-    }
-
-    if (!std::empty(error)) {
-        fmt::print(stderr, "{}: {}\n", transport, error);
+    if (transferFailed(transport, transfer, std::move(error), "received nothing"sv)) {
         return {};
     }
 
@@ -691,11 +704,7 @@ auto constexpr ConnectDelay = 1s;
     }
     stopReceiver(session, transfer);
 
-    if (std::empty(error) && !transfer.first_byte_at) {
-        error = "received nothing";
-    }
-    if (!std::empty(error)) {
-        fmt::print(stderr, "{}: {}\n", transport, error);
+    if (transferFailed(transport, transfer, std::move(error), "received nothing"sv)) {
         return {};
     }
 
@@ -743,11 +752,7 @@ auto constexpr ConnectDelay = 1s;
     auto const cpu_ended = processCpuSeconds();
     stopSender(session, transfer);
 
-    if (std::empty(error) && !transfer.first_byte_at) {
-        error = "sent nothing";
-    }
-    if (!std::empty(error)) {
-        fmt::print(stderr, "{}: {}\n", transport, error);
+    if (transferFailed(transport, transfer, std::move(error), "sent nothing"sv)) {
         return {};
     }
 
