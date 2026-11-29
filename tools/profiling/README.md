@@ -114,6 +114,13 @@ rate into a queue of `LINK_QUEUE_MS` (default 50). Unset, loopback is left as it
 sudo BLOCK_PROFILING=OFF PEER_TRANSPORT=utp LINK_RATE_MBIT=1000 LINK_RTT_MS=20 bash tools/profiling/run.sh
 ```
 
+`SEED_CPUS` and `LEECH_CPUS` pin each daemon to a Linux CPU list with taskset, so the two do
+not share cores. Unset, the scheduler places them.
+
+```sh
+sudo BLOCK_PROFILING=OFF SEED_CPUS=0-1 LEECH_CPUS=2-3 bash tools/profiling/run.sh
+```
+
 `PIECE_SIZE_KIB` defaults to 256; use 4096 to measure the effect of larger
 torrent pieces. `SEED_VERIFY_MODE` defaults to `fast`, which can defer most
 seed-side hashing until upload. Set it to `full` to fully verify the seed

@@ -51,6 +51,11 @@ services:
       - "${SEED_VERIFY_MODE:-fast}"
       - --preallocation
       - "${PREALLOCATION:-auto}"
+      # SEED_CPUS and LEECH_CPUS pin each daemon with taskset; empty leaves it to the scheduler.
+      - --seed-cpus
+      - "${SEED_CPUS:-}"
+      - --leech-cpus
+      - "${LEECH_CPUS:-}"
 
 networks:
   benchmark:
