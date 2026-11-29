@@ -282,6 +282,7 @@ def main() -> int:
     args.tools_ref = args.tools_ref or git(HERE, "rev-parse", "HEAD")
     args.build_dir = (args.build_dir or args.worktree / ".transport-compare" / "build").resolve()
     args.out = args.out.resolve()
+    args.libutp_from = args.libutp_from and args.libutp_from.resolve()
     if os.path.samefile(args.worktree, HERE.parent.parent.parent):
         parser.error("--worktree must not be the checkout this script runs from")
 
