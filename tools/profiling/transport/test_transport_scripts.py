@@ -64,6 +64,19 @@ class QueueTest(unittest.TestCase):
         self.assertEqual("tc qdisc add dev lo parent 1:1 handle 10: netem delay 5000us limit 1000 reorder 5%",
                          setup[1])
 
+    def test_loss_splits_gso_packets_before_netem(self):
+        setup = link.link_setup(10, 15, 1.0, None, 1500)
+        self.assertEqual("tc qdisc add dev lo root handle 1: tbf rate 15mbit burst 3000 limit 1500000", setup[0])
+        self.assertEqual("tc qdisc add dev lo parent 1:1 handle 10: netem delay 5000us limit 1000 loss 1.0%",
+                         setup[1])
+
+    def test_loss_with_queue_ms_queues_after_netem(self):
+        setup = link.link_setup(10, 15, 1.0, 50, 1500)
+        self.assertEqual("tc qdisc add dev lo root handle 1: tbf rate 100000mbit burst 3000 limit 1500000", setup[0])
+        self.assertIn("netem delay 5000us limit 1000 loss 1.0%", setup[1])
+        self.assertEqual("tc qdisc add dev lo parent 10:1 handle 20: tbf rate 15mbit burst 3000 limit 93750",
+                         setup[2])
+
     def test_reorder_moves_the_rate_to_the_splitting_tbf(self):
         setup = link.link_setup(10, 15, 1.0, None, 1500, reorder_percent=5)
         self.assertIn("tbf rate 15mbit ", setup[0])

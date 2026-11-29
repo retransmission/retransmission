@@ -14,10 +14,12 @@ the host's libraries and the invoking user's uid; only the link setup (and perf,
     transport-link.py BENCHMARK --choke short|long [--transport utp|tcp|both] [--rtt-ms N] [--queue-ms N]
                       [--csv FILE]
 
---reorder-percent N sends N% of packets without netem's delay, so they overtake the packets
-queued ahead of them. netem reorders whole packets, and loopback hands it GSO super-packets of
-up to 64 KiB, so a tbf in front first splits them into MTU-sized datagrams, as a network card
-would. The tbf also carries --rate-mbit; without one it runs at REORDER_SPLIT_RATE_MBIT.
+--loss-percent N drops N% of packets each way. --reorder-percent N sends N% of packets without
+netem's delay, so they overtake the packets queued ahead of them. netem drops and reorders whole
+packets, and loopback hands it GSO super-packets of up to 64 KiB, so with either option a tbf in
+front first splits them into MTU-sized datagrams, as a network card would. That tbf also carries
+--rate-mbit, unless --queue-ms puts the rate in a tbf after netem; otherwise it runs at
+SPLIT_RATE_MBIT.
 
 --perf records a CPU profile of the run and prints the most expensive binaries and
 functions. The host's perf_event_paranoid usually keeps an unprivileged user from
@@ -71,9 +73,9 @@ MAX_UTP_QUEUE_DELAY_MS = 150.0
 # TCP's GSO super-packets count as one packet each, so for TCP the queue holds more bytes.
 NETEM_LIMIT = 1000
 
-# The split-only tbf in front of a reordering netem, when no --rate-mbit limits the link.
+# The split-only tbf in front of a dropping or reordering netem, when it doesn't carry the link's rate.
 # Far above what one µTP or TCP connection on loopback reaches.
-REORDER_SPLIT_RATE_MBIT = 100_000
+SPLIT_RATE_MBIT = 100_000
 
 DEFAULT_IMAGE = "debian:trixie-slim"
 
@@ -111,16 +113,21 @@ def tbf_args(rate_mbit: float, queue_ms: float, mtu: int) -> str:
 
 def link_setup(rtt_ms: float, rate_mbit: float | None, loss_percent: float, queue_ms: float | None,
                mtu: int, reorder_percent: float = 0.0) -> list[str]:
-    if reorder_percent:
-        # tbf splits GSO packets into datagrams, then netem delays, drops and reorders them.
-        rate = rate_mbit or REORDER_SPLIT_RATE_MBIT
-        return [f"tc qdisc add dev lo root handle 1: tbf rate {rate}mbit burst {2 * mtu} limit {NETEM_LIMIT * mtu}",
-                f"tc qdisc add dev lo parent 1:1 handle 10: netem "
-                f"{netem_args(rtt_ms, None, loss_percent, reorder_percent)}"]
+    if loss_percent or reorder_percent:
+        # tbf splits GSO packets into datagrams, then netem delays, drops and reorders them,
+        # and with --queue-ms a second tbf rate-limits them into a byte-limited queue.
+        split_rate = rate_mbit if rate_mbit and not queue_ms else SPLIT_RATE_MBIT
+        setup = [f"tc qdisc add dev lo root handle 1: tbf rate {split_rate}mbit burst {2 * mtu} "
+                 f"limit {NETEM_LIMIT * mtu}",
+                 f"tc qdisc add dev lo parent 1:1 handle 10: netem "
+                 f"{netem_args(rtt_ms, None, loss_percent, reorder_percent)}"]
+        if queue_ms:
+            setup.append(f"tc qdisc add dev lo parent 10:1 handle 20: tbf {tbf_args(rate_mbit, queue_ms, mtu)}")
+        return setup
     if not queue_ms:
-        return [f"tc qdisc add dev lo root netem {netem_args(rtt_ms, rate_mbit, loss_percent)}"]
-    # netem delays (and drops), then tbf rate-limits into a byte-limited queue.
-    return [f"tc qdisc add dev lo root handle 1: netem {netem_args(rtt_ms, None, loss_percent)}",
+        return [f"tc qdisc add dev lo root netem {netem_args(rtt_ms, rate_mbit)}"]
+    # netem delays, then tbf rate-limits into a byte-limited queue.
+    return [f"tc qdisc add dev lo root handle 1: netem {netem_args(rtt_ms, None)}",
             f"tc qdisc add dev lo parent 1:1 handle 10: tbf {tbf_args(rate_mbit, queue_ms, mtu)}"]
 
 
