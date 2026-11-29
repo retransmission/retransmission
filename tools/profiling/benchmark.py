@@ -148,7 +148,10 @@ def start_daemon(stack, binary, root, output, name, rpc_port, peer_port, disk_io
         for port, kind in ((rpc_port, socket.SOCK_STREAM), (peer_port, socket.SOCK_STREAM),
                            (peer_port, socket.SOCK_DGRAM)):
             listener = ports.enter_context(socket.socket(socket.AF_INET, kind))
-            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            # TCP: a previous run's connections in TIME_WAIT don't make the port busy.
+            # UDP gets no SO_REUSEADDR: with it, the bind would share a daemon's UDP socket instead of failing.
+            if kind == socket.SOCK_STREAM:
+                listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             listener.bind(("0.0.0.0", port))
     config = root / name / "config"
     download = root / name / "data"

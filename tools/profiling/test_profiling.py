@@ -303,6 +303,22 @@ class HarnessTest(unittest.TestCase):
             launch.assert_not_called()
             rpc.assert_not_called()
 
+    @unittest.skipUnless(sys.platform == "linux", "Linux lets SO_REUSEADDR sockets share a UDP port")
+    def test_busy_udp_port_fails_when_its_socket_reuses_the_address(self):
+        # A daemon's UDP socket that set SO_REUSEADDR still makes the peer port busy.
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp, \
+                socket.socket(socket.AF_INET, socket.SOCK_STREAM) as rpc_probe:
+            udp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            udp.bind(("0.0.0.0", 0))
+            rpc_probe.bind(("0.0.0.0", 0))
+            peer_port, rpc_port = udp.getsockname()[1], rpc_probe.getsockname()[1]
+            rpc_probe.close()
+            with ExitStack() as stack, patch("benchmark.subprocess.Popen") as launch, patch("benchmark.Rpc") as rpc:
+                with self.assertRaises(OSError):
+                    start_daemon(stack, Path("daemon"), Path("unused"), Path("unused"), "seed", rpc_port, peer_port)
+                launch.assert_not_called()
+                rpc.assert_not_called()
+
     def test_verified_throughput_uses_unique_verified_bytes(self):
         samples = [
             {"elapsed_seconds": t, "left_until_done": remaining, "downloaded_ever": 999999}
