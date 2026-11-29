@@ -31,8 +31,6 @@
 #include <libtransmission/values.h>
 #include <libtransmission/variant.h>
 
-#import "VDKQueue.h"
-
 #import "CocoaCompatibility.h"
 
 #import "Controller.h"
@@ -273,7 +271,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
     return settings;
 }
 
-@interface Controller ()<NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSSharingServicePickerToolbarItemDelegate, NSToolbarDelegate, NSToolbarItemValidation, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, QLPreviewPanelDataSource, QLPreviewPanelDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate, VDKQueueDelegate>
+@interface Controller ()<NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSSharingServicePickerToolbarItemDelegate, NSToolbarDelegate, NSToolbarItemValidation, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, QLPreviewPanelDataSource, QLPreviewPanelDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate>
 
 @property(nonatomic) NSLayoutConstraint* fMinHeightConstraint;
 @property(nonatomic) TorrentMainWindow* fWindow;
@@ -296,7 +294,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic, readonly) InfoWindowController* fInfoController;
 @property(nonatomic) MessageWindowController* fMessageController;
 
-@property(nonatomic, readonly) VDKQueue* fileWatcherQueue;
+@property(nonatomic) dispatch_source_t fAutoImportSource;
 
 @property(nonatomic, readonly) NSUserDefaults* fDefaults;
 
@@ -723,9 +721,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
         _fInfoController = [[InfoWindowController alloc] init];
 
-        _fileWatcherQueue = [[VDKQueue alloc] init];
-        _fileWatcherQueue.delegate = self;
-
         _prefsController = [[PrefsController alloc] initWithHandle:_fLib];
 
         _fQuitting = NO;
@@ -1119,10 +1114,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     [self.fTimer invalidate];
 
-    if (self.fAutoImportTimer) {
-        if (self.fAutoImportTimer.valid) {
-            [self.fAutoImportTimer invalidate];
-        }
+    if (self.fAutoImportTimer.valid) {
+        [self.fAutoImportTimer invalidate];
     }
 
     //remove all torrent downloads
@@ -1147,7 +1140,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     [self updateTorrentHistory];
     [self.fTableView saveCollapsedGroups];
 
-    _fileWatcherQueue = nil;
+    [self stopAutoImportWatcher];
 
     //complete cleanup: this can take many seconds
     tr_sessionClose(self.fLib);
@@ -3348,27 +3341,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 }
 
-- (void)VDKQueue:(VDKQueue*)queue receivedNotification:(NSString*)notification forPath:(NSString*)fpath
-{
-    //don't assume that just because we're watching for write notification, we'll only receive write notifications
-
-    if ([self autoImportPath] == nil) {
-        return;
-    }
-
-    if (self.fAutoImportTimer.valid) {
-        [self.fAutoImportTimer invalidate];
-    }
-
-    //check again in 10 seconds in case torrent file wasn't complete
-    __weak __auto_type weakSelf = self;
-    self.fAutoImportTimer = [NSTimer scheduledTimerWithTimeInterval:10.0 repeats:NO block:^(NSTimer* _Nonnull) {
-        [weakSelf checkAutoImportDirectory];
-    }];
-
-    [self checkAutoImportDirectory];
-}
-
 - (nullable NSString*)autoImportPath
 {
     if (![self.fDefaults boolForKey:@"AutoImport"]) {
@@ -3379,22 +3351,92 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     return path.length > 0 ? path.stringByExpandingTildeInPath : nil;
 }
 
+- (void)stopAutoImportWatcher
+{
+    if (self.fAutoImportSource != nil) {
+        dispatch_source_cancel(self.fAutoImportSource);
+        self.fAutoImportSource = nil;
+    }
+}
+
 - (void)changeAutoImport
 {
     if (self.fAutoImportTimer.valid) {
         [self.fAutoImportTimer invalidate];
     }
-    self.fAutoImportTimer = nil;
 
+    self.fAutoImportTimer = nil;
     self.fAutoImportedNames = nil;
 
-    [self.fileWatcherQueue removeAllPaths];
+    [self stopAutoImportWatcher];
+    [self startAutoImportWatcher];
 
-    NSString* autoImportPath = [self autoImportPath];
+    [self checkAutoImportDirectory];
+}
 
-    if (autoImportPath) {
-        [self.fileWatcherQueue addPath:autoImportPath notifyingAbout:VDKQueueNotifyAboutWrite];
+/// Watches the folder now at the auto-import path.
+/// Returns NO, keeping any current watcher, when no folder opens there.
+- (BOOL)startAutoImportWatcher
+{
+    NSString* const autoImportPath = [self autoImportPath];
+    if (autoImportPath == nil) {
+        return NO;
     }
+
+    int const fd = open(autoImportPath.fileSystemRepresentation, O_EVTONLY);
+    if (fd < 0) {
+        return NO;
+    }
+
+    [self stopAutoImportWatcher];
+    dispatch_source_t const source = dispatch_source_create(
+        DISPATCH_SOURCE_TYPE_VNODE,
+        fd,
+        DISPATCH_VNODE_WRITE | DISPATCH_VNODE_DELETE | DISPATCH_VNODE_RENAME,
+        dispatch_get_main_queue());
+
+    __weak __auto_type weakSelf = self;
+    dispatch_source_set_event_handler(source, ^{
+        __strong __auto_type strongSelf = weakSelf;
+        if (strongSelf == nil) {
+            return;
+        }
+
+        // folder moved or deleted: watch the folder now at the path, if any;
+        // otherwise keep this source, so moving the folder back re-arms it
+        unsigned long const flags = dispatch_source_get_data(source);
+        if ((flags & (DISPATCH_VNODE_DELETE | DISPATCH_VNODE_RENAME)) != 0 && ![strongSelf startAutoImportWatcher]) {
+            return;
+        }
+
+        [strongSelf handleAutoImportDirectoryChange];
+    });
+
+    dispatch_source_set_cancel_handler(source, ^{
+        close(fd);
+    });
+
+    self.fAutoImportSource = source;
+    dispatch_resume(source);
+
+    return YES;
+}
+
+- (void)handleAutoImportDirectoryChange
+{
+    if ([self autoImportPath] == nil) {
+        return;
+    }
+
+    if (self.fAutoImportTimer.valid) {
+        [self.fAutoImportTimer invalidate];
+    }
+
+    // check again in 10 seconds in case torrent file wasn't complete
+    __weak __auto_type weakSelf = self;
+    self.fAutoImportTimer = [NSTimer scheduledTimerWithTimeInterval:10.0 repeats:NO block:^(NSTimer* _Nonnull) {
+        [weakSelf checkAutoImportDirectory];
+    }];
 
     [self checkAutoImportDirectory];
 }
