@@ -13,6 +13,7 @@
 //
 //     transport-benchmark [--transport tcp|utp|both] [--size-mib N] [--seconds N] [--sample-ms N]
 //                         [--repeat N] [--timeout SECONDS] [--listen ADDRESS:PORT | --connect ADDRESS:PORT]
+//                         [--idle-seconds N]
 //
 // --listen and --connect split the two ends across two processes, normally on two hosts, to measure
 // through real network cards. The --listen side receives and the --connect side sends; start the
@@ -23,6 +24,12 @@
 // rate every N ms as `sample <transport> <seconds since start> <MiB/s>`, which lets a caller
 // follow how the rate reacts to changes on the link. Before the first sample it prints
 // `started <transport> <Unix time>`, so a caller can put samples on its own clock.
+//
+// --idle-seconds N measures what the sessions cost with nothing to send: it sleeps N seconds before the
+// first connection, and again after each transfer with the connection still open. Each sleep prints
+// `idle <phase> seconds=N cpu_ms_per_s=X wakeups_per_s=Y`, where wake-ups are the process's voluntary
+// context switches. It needs both ends in one process and getrusage(), so not on Windows. It also needs a
+// --size-mib run: a --seconds run ends with bytes still in flight, and their cost swamps the idle reading.
 
 #include <algorithm>
 #include <array>
@@ -30,8 +37,10 @@
 #include <charconv>
 #include <chrono>
 #include <cstddef>
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
+#include <cstring> // std::strerror()
 #include <ctime>
 #include <filesystem>
 #include <future>
@@ -50,6 +59,7 @@
 #include <windows.h> // GetProcessTimes()
 #else
 #include <netinet/in.h>
+#include <sys/resource.h> // getrusage()
 #include <sys/socket.h>
 #endif
 
@@ -90,6 +100,7 @@ struct Options {
     std::chrono::seconds timeout = 60s;
     std::optional<tr_socket_address> listen; // receive what a --connect on another host sends
     std::optional<tr_socket_address> connect; // send to a --listen on another host
+    std::chrono::seconds idle = {}; // zero: no idle measurement
 };
 
 struct Result {
@@ -433,6 +444,43 @@ private:
 #endif
 }
 
+// Sleeps for --idle-seconds and prints the process's CPU time and voluntary context switches
+// (wake-ups of its threads) over that time, per second. parseOptions() rejects --idle-seconds on Windows.
+void measureIdle([[maybe_unused]] std::string_view const phase, [[maybe_unused]] Options const& options)
+{
+#ifndef _WIN32
+    if (options.idle == std::chrono::seconds::zero()) {
+        return;
+    }
+    auto const switches = [] -> std::optional<long> {
+        auto usage = rusage{};
+        if (getrusage(RUSAGE_SELF, &usage) != 0) {
+            fmt::print(stderr, "getrusage: {} ({})\n", std::strerror(errno), errno);
+            return {};
+        }
+        // glibc declares ru_nvcsw in an anonymous union, beside a padding word.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access)
+        return usage.ru_nvcsw;
+    };
+    auto const cpu_before = processCpuSeconds();
+    auto const switches_before = switches();
+    std::this_thread::sleep_for(options.idle);
+    auto const cpu_after = processCpuSeconds();
+    auto const switches_after = switches();
+    if (!switches_before || !switches_after) {
+        return;
+    }
+    auto const seconds = static_cast<double>(options.idle.count());
+    fmt::print(
+        "idle {} seconds={:.0f} cpu_ms_per_s={:.3f} wakeups_per_s={:.1f}\n",
+        phase,
+        seconds,
+        (cpu_after - cpu_before) * 1000.0 / seconds,
+        static_cast<double>(*switches_after - *switches_before) / seconds);
+    (void)std::fflush(stdout);
+#endif
+}
+
 // Prints why a transfer failed and returns true, or returns false if it succeeded.
 // A transfer that ended without its first byte failed with `nothing`.
 [[nodiscard]] bool transferFailed(
@@ -602,6 +650,12 @@ void stopReceiver(tr_session* const session, Transfer& transfer)
     }
     auto const cpu_seconds = processCpuSeconds() - cpu_started;
 
+    if (std::empty(error) && options.idle > std::chrono::seconds::zero()) {
+        // The connection stays open with nothing to send.
+        runBlocking(sender.get(), [&] { transfer.refill_timer.reset(); });
+        measureIdle(std::string{ transport } + "-connected", options);
+    }
+
     stopSender(sender.get(), transfer);
     stopReceiver(receiver.get(), transfer);
 
@@ -765,11 +819,13 @@ auto constexpr ConnectDelay = 1s;
             options.listen = at;
         } else if (arg == "--connect"sv && at) {
             options.connect = at;
+        } else if (arg == "--idle-seconds"sv && parse_number(value, seconds)) {
+            options.idle = std::chrono::seconds{ seconds };
         } else {
             fmt::print(
                 stderr,
                 "usage: {} [--transport tcp|utp|both] [--size-mib N] [--seconds N] [--sample-ms N] [--repeat N] "
-                "[--timeout SECONDS] [--listen ADDRESS:PORT | --connect ADDRESS:PORT]\n",
+                "[--timeout SECONDS] [--listen ADDRESS:PORT | --connect ADDRESS:PORT] [--idle-seconds N]\n",
                 argv[0]);
             return {};
         }
@@ -783,6 +839,20 @@ auto constexpr ConnectDelay = 1s;
         fmt::print(stderr, "--seconds needs both ends in one process\n");
         return {};
     }
+    if ((options.listen || options.connect) && options.idle > std::chrono::seconds::zero()) {
+        fmt::print(stderr, "--idle-seconds needs both ends in one process\n");
+        return {};
+    }
+    if (options.duration && options.idle > std::chrono::seconds::zero()) {
+        fmt::print(stderr, "--idle-seconds needs a --size-mib run: --seconds ends with bytes still in flight\n");
+        return {};
+    }
+#ifdef _WIN32
+    if (options.idle > std::chrono::seconds::zero()) {
+        fmt::print(stderr, "--idle-seconds needs getrusage(), which Windows doesn't have\n");
+        return {};
+    }
+#endif
 
     return options;
 }
@@ -846,6 +916,8 @@ int run(int argc, char** argv)
         useThreadSafeUtpClock(sender.get());
         useThreadSafeUtpClock(receiver.get());
 #endif
+
+        measureIdle("unconnected", *options);
 
         // Alternate transports so slow drift on the host affects both alike.
         for (int round = 0; round < options->repeat && !failed; ++round) {
