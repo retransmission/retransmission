@@ -1,5 +1,3 @@
-add_subdirectory(VDKQueue)
-
 add_executable(${TR_NAME}-mac MACOSX_BUNDLE)
 
 target_sources(${TR_NAME}-mac
@@ -375,7 +373,6 @@ target_link_libraries(${TR_NAME}-mac
         ${TR_NAME}
         woke::woke
         transmission::fmt-header-only
-        vdkqueue
         ${SPARKLE_FRAMEWORK}
         "-framework AppKit"
         "-framework Foundation"
