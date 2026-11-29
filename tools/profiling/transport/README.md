@@ -156,12 +156,15 @@ receive coalescing happen in the driver or the card, and the kernel splits what
 loopback passes whole. To measure through a real card, run the two ends on two
 hosts. `--listen` receives and `--connect` sends; start the listening end first
 and give both the same `--transport`, `--size-mib` and `--repeat`. TCP and µTP
-both use the given port, so open it for both in the firewall. Each end prints
-its own CPU cost from its first byte; the receiving end's rate is the transfer's.
+both use the given port, so open it for both in the firewall. Retransmission
+sends UDP only once it has a route to the internet, so µTP needs a default route
+on each host, even on an isolated link. Each end prints its own CPU cost from its
+first byte; the receiving end's rate is the transfer's. A 4 GiB run on a slow link
+outlasts the default 60 s `--timeout`, so give it more.
 
 ```sh
-$B --listen 10.0.0.2:51500 --transport both --size-mib 4096 --repeat 3   # on 10.0.0.2
-$B --connect 10.0.0.2:51500 --transport both --size-mib 4096 --repeat 3  # on the other host
+$B --listen 10.0.0.2:51500 --transport both --size-mib 4096 --repeat 3 --timeout 600   # on 10.0.0.2
+$B --connect 10.0.0.2:51500 --transport both --size-mib 4096 --repeat 3 --timeout 600  # on the other host
 ```
 
 ## Comparing branches
