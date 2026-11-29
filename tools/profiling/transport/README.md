@@ -174,11 +174,11 @@ Use `transport-compare.py` to decide whether a branch helps or hurts: it puts
 another, and waits for the machine to be idle before each, so the rows are
 comparable. It builds `transport-benchmark` for each ref in a scratch worktree
 and runs µTP and TCP on loopback, both at 25 ms RTT, and `--choke short` for
-µTP. It merges the benchmark tools
-(`--tools-ref`, by default the commit the script runs from) into each ref first,
-so refs without them can be measured. A ref is skipped when that merge would
-change files outside the tools, since the build would then include the tools
-ref's base as well.
+µTP. A ref that has the benchmark runs its own copy of the tools. Into a ref
+without it, the script first merges the tools (`--tools-ref`, by default the
+commit the script runs from). It skips such a ref when that merge would change
+files outside the tools, since the build would then include the tools ref's
+base as well.
 
 ```sh
 git worktree add --detach ../compare-worktree

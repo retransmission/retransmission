@@ -12,7 +12,9 @@ checks of the scripts' own logic: run the scripts for real transfers.
 import importlib.util
 import os
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -364,6 +366,20 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(["libtransmission/peer-io.cc", "tests/libtransmission/peer-io-test.cc"],
                          compare.outside_tools(["libtransmission/peer-io.cc", "tools/profiling/README.md",
                                                 "tests/libtransmission/peer-io-test.cc"]))
+
+    def test_has_benchmark_reads_the_checked_out_commit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
+                       GIT_COMMITTER_EMAIL="t@t")
+            for cmd in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "base"]):
+                subprocess.run(["git", "-C", tmp, *cmd], env=env, check=True)
+            self.assertFalse(compare.has_benchmark(repo))
+            (repo / compare.BENCHMARK_SOURCE).parent.mkdir(parents=True)
+            (repo / compare.BENCHMARK_SOURCE).write_text("")
+            for cmd in (["add", "."], ["commit", "-q", "-m", "tools"]):
+                subprocess.run(["git", "-C", tmp, *cmd], env=env, check=True)
+            self.assertTrue(compare.has_benchmark(repo))
 
     def test_table_shows_a_failed_ref(self):
         table = compare.format_table([compare.RefResult("x", error="git merge failed")])

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Build transport-benchmark for several refs and compare them on one suite.
 
-Each ref is checked out, detached, in a scratch worktree, the benchmark tools are merged in
-(so refs without them can be measured), and transport-benchmark is built and run. A ref whose
-merge changes files outside the tools is skipped: it would bring in the tools ref's base, and
-the build would no longer be the ref's code.
+Each ref is checked out, detached, in a scratch worktree, and transport-benchmark is built and run.
+A ref without the benchmark gets the tools merged in first. A ref whose merge changes files outside
+the tools is skipped: it would bring in the tools ref's base, and the build would no longer be the
+ref's code. A ref that has the benchmark runs its own tools.
 
   - loopback: µTP, --repeat runs of --loopback-size-mib MiB (default 16); TCP, 2 runs of the same
     size, at least 64 MiB
@@ -40,8 +40,8 @@ STALL_SECONDS_PER_16_MIB = 5.0
 # TCP's loopback runs never go below this: smaller ones last a few ms at TCP's rate.
 MIN_TCP_LOOPBACK_MIB = 64
 # What --tools-ref may change in a ref when it is merged in.
-TOOL_PATHS = ("tests/libtransmission/CMakeLists.txt", "tests/libtransmission/transport-benchmark.cc",
-              "tools/profiling/")
+BENCHMARK_SOURCE = "tests/libtransmission/transport-benchmark.cc"
+TOOL_PATHS = ("tests/libtransmission/CMakeLists.txt", BENCHMARK_SOURCE, "tools/profiling/")
 
 
 @dataclass
@@ -157,6 +157,11 @@ def outside_tools(paths: list[str]) -> list[str]:
     return [p for p in paths if not any(p == t or (t.endswith("/") and p.startswith(t)) for t in TOOL_PATHS)]
 
 
+def has_benchmark(worktree: Path) -> bool:
+    return subprocess.run(["git", "-C", str(worktree), "cat-file", "-e", f"HEAD:{BENCHMARK_SOURCE}"],
+                          capture_output=True, check=False).returncode == 0
+
+
 def update_submodules(worktree: Path, libutp_from: Path | None) -> None:
     if libutp_from:
         libutp = worktree / "third-party" / "libutp"
@@ -176,12 +181,15 @@ def measure(ref: str, args: argparse.Namespace) -> RefResult:
     out_dir.mkdir(parents=True, exist_ok=True)
     try:
         git(args.worktree, "checkout", "-q", "--detach", ref)
-        git(args.worktree, "merge", "-q", "--no-edit", args.tools_ref)
         result.commit = git(args.worktree, "rev-parse", "--short", ref)
-        if others := outside_tools(git(args.worktree, "diff", "--name-only", ref, "HEAD").splitlines()):
-            more = f" and {len(others) - 2} more" if len(others) > 2 else ""
-            result.error = f"merging the tools changes {', '.join(others[:2])}{more}"
-            return result
+        # Merging into a ref that has the tools would bring in the tools ref's own changes: with the
+        # default --tools-ref, merging into main fast-forwards it to the caller's branch.
+        if not has_benchmark(args.worktree):
+            git(args.worktree, "merge", "-q", "--no-edit", args.tools_ref)
+            if others := outside_tools(git(args.worktree, "diff", "--name-only", ref, "HEAD").splitlines()):
+                more = f" and {len(others) - 2} more" if len(others) > 2 else ""
+                result.error = f"merging the tools changes {', '.join(others[:2])}{more}"
+                return result
         update_submodules(args.worktree, args.libutp_from)
         build(args.worktree, args.build_dir, out_dir / "build.log")
     except subprocess.CalledProcessError as error:
@@ -254,7 +262,7 @@ def main() -> int:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("refs", nargs="+")
     parser.add_argument("--worktree", type=Path, required=True, help="scratch git worktree to build in")
-    parser.add_argument("--tools-ref", help="merged into each ref so it has the benchmark "
+    parser.add_argument("--tools-ref", help="merged into each ref that lacks the benchmark "
                         "(default: the commit checked out where this script runs)")
     parser.add_argument("--build-dir", type=Path, help="default: WORKTREE/.transport-compare/build")
     parser.add_argument("--libutp-from", type=Path,
