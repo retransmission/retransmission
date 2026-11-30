@@ -664,6 +664,35 @@ protected:
         return n_writes;
     }
 
+    // Write the first `n_blocks` blocks of data.bin, wait for every write and check the file.
+    // `queue_first` pauses the workers until all the writes are queued, so they find them all at once.
+    void writeAllAndWait(tr::LocalData& local_data, size_t const n_blocks, bool const queue_first)
+    {
+        if (queue_first) {
+            local_data.set_workers_paused(true);
+        }
+        auto n_done = size_t{};
+        auto const n_writes = writeBlocks(local_data, 0U, BlockSize * n_blocks, [&n_done] { ++n_done; });
+        if (queue_first) {
+            local_data.set_workers_paused(false);
+        }
+
+        EXPECT_TRUE(pumpUntil([&n_done, n_writes]() { return n_done == n_writes; }));
+        EXPECT_EQ(patternString(0U, BlockSize * n_blocks), readFile("data.bin"));
+    }
+
+    // Write block 0, then close file 0; expect the write to finish before the close.
+    void expectWriteThenClose(tr::LocalData& local_data)
+    {
+        auto order = std::vector<std::string>{};
+        writeBlocks(local_data, 0U, BlockSize, [&order] { order.emplace_back("write"); });
+        local_data.close_file(TorId, 0U, [&order](tr_torrent_id_t) { order.emplace_back("close"); });
+
+        EXPECT_TRUE(pumpUntil([&order]() { return std::size(order) == 2U; }));
+        auto const expected = std::vector<std::string>{ "write", "close" };
+        EXPECT_EQ(expected, order);
+    }
+
     // Run what the session thread has been asked to run so far.
     void pumpOnce()
     {
@@ -917,14 +946,8 @@ TEST_F(LocalDataWorkersTest, writeRunTakesUpToHalfTheBudget)
     local_data->set_write_hold_bytes(BlockSize * NBlocks);
     local_data->set_write_budget(BlockSize * NBlocks * 2U);
 
-    local_data->set_workers_paused(true);
-    auto n_done = size_t{};
-    auto const n_writes = writeBlocks(*local_data, 0U, BlockSize * NBlocks, [&n_done] { ++n_done; });
-    local_data->set_workers_paused(false);
-
-    EXPECT_TRUE(pumpUntil([&n_done, n_writes]() { return n_done == n_writes; }));
+    writeAllAndWait(*local_data, NBlocks, true);
     EXPECT_EQ(1U, local_data->stats().write_runs);
-    EXPECT_EQ(patternString(0U, BlockSize * NBlocks), readFile("data.bin"));
 
     local_data->shutdown();
 }
@@ -938,14 +961,8 @@ TEST_F(LocalDataWorkersTest, writeRunStopsAt16MiB)
     local_data->set_write_hold_bytes(BlockSize * NBlocks);
     local_data->set_write_budget(BlockSize * NBlocks * 4U);
 
-    local_data->set_workers_paused(true);
-    auto n_done = size_t{};
-    auto const n_writes = writeBlocks(*local_data, 0U, BlockSize * NBlocks, [&n_done] { ++n_done; });
-    local_data->set_workers_paused(false);
-
-    EXPECT_TRUE(pumpUntil([&n_done, n_writes]() { return n_done == n_writes; }));
+    writeAllAndWait(*local_data, NBlocks, true);
     EXPECT_EQ(2U, local_data->stats().write_runs);
-    EXPECT_EQ(patternString(0U, BlockSize * NBlocks), readFile("data.bin"));
 
     local_data->shutdown();
 }
@@ -957,14 +974,8 @@ TEST_F(LocalDataWorkersTest, smallBudgetSplitsAWriteRun)
     local_data->set_write_hold_time(std::chrono::hours{ 1 });
     local_data->set_write_budget(BlockSize * NBlocks);
 
-    local_data->set_workers_paused(true);
-    auto n_done = size_t{};
-    auto const n_writes = writeBlocks(*local_data, 0U, BlockSize * NBlocks, [&n_done] { ++n_done; });
-    local_data->set_workers_paused(false);
-
-    EXPECT_TRUE(pumpUntil([&n_done, n_writes]() { return n_done == n_writes; }));
+    writeAllAndWait(*local_data, NBlocks, true);
     EXPECT_EQ(2U, local_data->stats().write_runs);
-    EXPECT_EQ(patternString(0U, BlockSize * NBlocks), readFile("data.bin"));
 
     local_data->shutdown();
 }
@@ -976,11 +987,7 @@ TEST_F(LocalDataWorkersTest, smallBudgetEndsTheHold)
     local_data->set_write_hold_time(std::chrono::hours{ 1 });
     local_data->set_write_budget(BlockSize * NBlocks * 2U);
 
-    auto n_done = size_t{};
-    auto const n_writes = writeBlocks(*local_data, 0U, BlockSize * NBlocks, [&n_done] { ++n_done; });
-
-    EXPECT_TRUE(pumpUntil([&n_done, n_writes]() { return n_done == n_writes; }));
-    EXPECT_EQ(patternString(0U, BlockSize * NBlocks), readFile("data.bin"));
+    writeAllAndWait(*local_data, NBlocks, false);
 
     local_data->shutdown();
 }
@@ -992,11 +999,7 @@ TEST_F(LocalDataWorkersTest, holdSizeEndsTheHold)
     local_data->set_write_hold_time(std::chrono::hours{ 1 });
     local_data->set_write_hold_bytes(BlockSize * NBlocks);
 
-    auto n_done = size_t{};
-    auto const n_writes = writeBlocks(*local_data, 0U, BlockSize * NBlocks, [&n_done] { ++n_done; });
-
-    EXPECT_TRUE(pumpUntil([&n_done, n_writes]() { return n_done == n_writes; }));
-    EXPECT_EQ(patternString(0U, BlockSize * NBlocks), readFile("data.bin"));
+    writeAllAndWait(*local_data, NBlocks, false);
 
     local_data->shutdown();
 }
@@ -1077,13 +1080,7 @@ TEST_F(LocalDataWorkersTest, barrierWaitsForAHeldWrite)
     auto const local_data = makeLocalData(makeDescriptor({ { "data.bin", BlockSize * 2U } }, 32768U));
     local_data->set_write_hold_time(std::chrono::milliseconds{ 50 });
 
-    auto order = std::vector<std::string>{};
-    writeBlocks(*local_data, 0U, BlockSize, [&order] { order.emplace_back("write"); });
-    local_data->close_file(TorId, 0U, [&order](tr_torrent_id_t) { order.emplace_back("close"); });
-
-    EXPECT_TRUE(pumpUntil([&order]() { return std::size(order) == 2U; }));
-    auto const expected = std::vector<std::string>{ "write", "close" };
-    EXPECT_EQ(expected, order);
+    expectWriteThenClose(*local_data);
 
     local_data->shutdown();
 }
@@ -1093,13 +1090,7 @@ TEST_F(LocalDataWorkersTest, barrierEndsTheHold)
     auto const local_data = makeLocalData(makeDescriptor({ { "data.bin", BlockSize * 2U } }, 32768U));
     local_data->set_write_hold_time(std::chrono::hours{ 1 });
 
-    auto order = std::vector<std::string>{};
-    writeBlocks(*local_data, 0U, BlockSize, [&order] { order.emplace_back("write"); });
-    local_data->close_file(TorId, 0U, [&order](tr_torrent_id_t) { order.emplace_back("close"); });
-
-    EXPECT_TRUE(pumpUntil([&order]() { return std::size(order) == 2U; }));
-    auto const expected = std::vector<std::string>{ "write", "close" };
-    EXPECT_EQ(expected, order);
+    expectWriteThenClose(*local_data);
 
     local_data->shutdown();
 }
@@ -1242,147 +1233,129 @@ TEST_F(LocalDataWorkersTest, aHashDuringAHoldDoesNotStallTheHeldWrites)
     local_data.shutdown();
 }
 
-TEST_F(LocalDataWorkersTest, anIdleWorkerWritesOtherFilesWhileOneIsBusy)
+namespace
 {
-    // a.bin is new, so writing it stalls a worker in the gate. b.bin exists, so writing it doesn't.
-    auto const desc = makePreallocatingDescriptor({ { "a.bin", BlockSize * 3U }, { "b.bin", BlockSize } });
-    ASSERT_TRUE(tr_file_save(pathOf("b.bin"), std::string(BlockSize, '\0')));
-    auto gate = PreallocationGate{};
-    auto files = tr_open_files{ gate.hook() };
-    auto local_data = tr::LocalData{ torrents_, files };
-    local_data.set_write_hold_time(std::chrono::milliseconds{ 0 });
-    local_data.start_workers(2U, files, marshal(), [desc](tr_torrent_id_t) {
-        return std::shared_ptr<tr::StorageDescriptor const>{ desc };
-    });
 
-    // the first worker stalls creating a.bin
-    auto order = std::vector<size_t>{};
-    auto const write_block = [&local_data, &order](size_t const block) {
-        writeBlocks(local_data, block * BlockSize, (block + 1U) * BlockSize, [&order, block] { order.push_back(block); });
-    };
-    write_block(0U);
-    ASSERT_TRUE(gate.waitForFile(1U));
+// Two workers with writes not held, over new files whose worker stalls in `gate_` as it creates them.
+class LocalDataGatedTest : public LocalDataWorkersTest
+{
+protected:
+    void start(std::vector<std::pair<std::string_view, uint64_t>> const& files)
+    {
+        local_data_.set_write_hold_time(std::chrono::milliseconds{ 0 });
+        local_data_.start_workers(2U, files_, marshal(), [desc = makePreallocatingDescriptor(files)](tr_torrent_id_t) {
+            return desc;
+        });
+    }
+
+    // Blocks 0-2 are a.bin, which is new; block 3 is b.bin, which exists. The worker that takes
+    // block 0 stalls creating a.bin; wait for that with `gate_.waitForFile(1U)`.
+    void startWithABusyFile()
+    {
+        EXPECT_TRUE(tr_file_save(pathOf("b.bin"), std::string(BlockSize, '\0')));
+        start({ { "a.bin", BlockSize * 3U }, { "b.bin", BlockSize } });
+        writeBlock(0U);
+    }
+
+    // Write one block; `order_` gets its index when the write finishes.
+    void writeBlock(size_t const block)
+    {
+        writeBlocks(local_data_, block * BlockSize, (block + 1U) * BlockSize, [this, block] { order_.push_back(block); });
+    }
+
+    PreallocationGate gate_;
+    tr_open_files files_{ gate_.hook() };
+    tr::LocalData local_data_{ torrents_, files_ };
+    std::vector<size_t> order_;
+};
+
+} // namespace
+
+TEST_F(LocalDataGatedTest, anIdleWorkerWritesOtherFilesWhileOneIsBusy)
+{
+    startWithABusyFile();
+    ASSERT_TRUE(gate_.waitForFile(1U));
 
     // Block 2 is a run of its own in a.bin, so it waits for a.bin's worker.
     // Block 3, in b.bin, goes to the idle worker.
-    write_block(2U);
-    write_block(3U);
-    EXPECT_TRUE(pumpUntil([&order]() { return !std::empty(order); }));
-    EXPECT_EQ(std::vector<size_t>{ 3U }, order);
+    writeBlock(2U);
+    writeBlock(3U);
+    EXPECT_TRUE(pumpUntil([this]() { return !std::empty(order_); }));
+    EXPECT_EQ(std::vector<size_t>{ 3U }, order_);
 
-    gate.release();
-    EXPECT_TRUE(pumpUntil([&order]() { return std::size(order) == 3U; }));
-    EXPECT_EQ((std::vector<size_t>{ 3U, 0U, 2U }), order);
+    gate_.release();
+    EXPECT_TRUE(pumpUntil([this]() { return std::size(order_) == 3U; }));
+    EXPECT_EQ((std::vector<size_t>{ 3U, 0U, 2U }), order_);
     EXPECT_EQ(patternString(BlockSize * 3U, BlockSize), readFile("b.bin"));
 
-    local_data.shutdown();
+    local_data_.shutdown();
 }
 
-TEST_F(LocalDataWorkersTest, aWriteToABusyFileThatFillsTheHoldWakesAWorker)
+TEST_F(LocalDataGatedTest, aWriteToABusyFileThatFillsTheHoldWakesAWorker)
 {
-    // a.bin is new, so writing it stalls a worker in the gate. b.bin exists, so writing it doesn't.
-    auto const desc = makePreallocatingDescriptor({ { "a.bin", BlockSize * 3U }, { "b.bin", BlockSize } });
-    ASSERT_TRUE(tr_file_save(pathOf("b.bin"), std::string(BlockSize, '\0')));
-    auto gate = PreallocationGate{};
-    auto files = tr_open_files{ gate.hook() };
-    auto local_data = tr::LocalData{ torrents_, files };
-    local_data.set_write_hold_time(std::chrono::milliseconds{ 0 });
-    local_data.start_workers(2U, files, marshal(), [desc](tr_torrent_id_t) {
-        return std::shared_ptr<tr::StorageDescriptor const>{ desc };
-    });
-
-    // the first worker stalls creating a.bin
-    auto order = std::vector<size_t>{};
-    auto const write_block = [&local_data, &order](size_t const block) {
-        writeBlocks(local_data, block * BlockSize, (block + 1U) * BlockSize, [&order, block] { order.push_back(block); });
-    };
-    write_block(0U);
-    ASSERT_TRUE(gate.waitForFile(1U));
+    startWithABusyFile();
+    ASSERT_TRUE(gate_.waitForFile(1U));
 
     // Block 3, in b.bin, starts an hour-long hold. Block 2, in the busy
     // a.bin, fills it, so block 3 can go to the idle worker at once.
-    local_data.set_write_hold_time(std::chrono::hours{ 1 });
-    local_data.set_write_hold_bytes(BlockSize * 2U);
-    write_block(3U);
-    write_block(2U);
-    EXPECT_TRUE(pumpUntil([&order]() { return !std::empty(order); }));
-    EXPECT_EQ(std::vector<size_t>{ 3U }, order);
+    local_data_.set_write_hold_time(std::chrono::hours{ 1 });
+    local_data_.set_write_hold_bytes(BlockSize * 2U);
+    writeBlock(3U);
+    writeBlock(2U);
+    EXPECT_TRUE(pumpUntil([this]() { return !std::empty(order_); }));
+    EXPECT_EQ(std::vector<size_t>{ 3U }, order_);
 
-    gate.release();
-    EXPECT_TRUE(pumpUntil([&order]() { return std::size(order) == 3U; }));
-    EXPECT_EQ((std::vector<size_t>{ 3U, 0U, 2U }), order);
+    gate_.release();
+    EXPECT_TRUE(pumpUntil([this]() { return std::size(order_) == 3U; }));
+    EXPECT_EQ((std::vector<size_t>{ 3U, 0U, 2U }), order_);
 
-    local_data.shutdown();
+    local_data_.shutdown();
 }
 
-TEST_F(LocalDataWorkersTest, writesToABusyFileLandWithoutAHold)
+TEST_F(LocalDataGatedTest, writesToABusyFileLandWithoutAHold)
 {
     // a.bin is new, so writing it stalls a worker in the gate.
-    auto const desc = makePreallocatingDescriptor({ { "a.bin", BlockSize * 3U } });
-    auto gate = PreallocationGate{};
-    auto files = tr_open_files{ gate.hook() };
-    auto local_data = tr::LocalData{ torrents_, files };
-    local_data.set_write_hold_time(std::chrono::milliseconds{ 0 });
-    local_data.start_workers(2U, files, marshal(), [desc](tr_torrent_id_t) {
-        return std::shared_ptr<tr::StorageDescriptor const>{ desc };
-    });
-
-    auto order = std::vector<size_t>{};
-    auto const write_block = [&local_data, &order](size_t const block) {
-        writeBlocks(local_data, block * BlockSize, (block + 1U) * BlockSize, [&order, block] { order.push_back(block); });
-    };
-    write_block(0U);
-    ASSERT_TRUE(gate.waitForFile(1U));
+    start({ { "a.bin", BlockSize * 3U } });
+    writeBlock(0U);
+    ASSERT_TRUE(gate_.waitForFile(1U));
 
     // No worker is woken for these: the idle one can't take them, and the
     // busy one takes them when it's done with block 0.
-    write_block(1U);
-    write_block(2U);
-    gate.release();
-    EXPECT_TRUE(pumpUntil([&order]() { return std::size(order) == 3U; }));
-    EXPECT_EQ((std::vector<size_t>{ 0U, 1U, 2U }), order);
+    writeBlock(1U);
+    writeBlock(2U);
+    gate_.release();
+    EXPECT_TRUE(pumpUntil([this]() { return std::size(order_) == 3U; }));
+    EXPECT_EQ((std::vector<size_t>{ 0U, 1U, 2U }), order_);
 
-    local_data.shutdown();
+    local_data_.shutdown();
 }
 
-TEST_F(LocalDataWorkersTest, writesToABusyFileWaitForItsSweepWithTwoWorkers)
+TEST_F(LocalDataGatedTest, writesToABusyFileWaitForItsSweepWithTwoWorkers)
 {
     // Blocks 0-5 are a.bin, which is new, so writing it stalls a worker in
     // the gate. Block 6 is b.bin, which exists, so writing it doesn't.
-    auto const desc = makePreallocatingDescriptor({ { "a.bin", BlockSize * 6U }, { "b.bin", BlockSize } });
     ASSERT_TRUE(tr_file_save(pathOf("b.bin"), std::string(BlockSize, '\0')));
-    auto gate = PreallocationGate{};
-    auto files = tr_open_files{ gate.hook() };
-    auto local_data = tr::LocalData{ torrents_, files };
-    local_data.set_write_hold_time(std::chrono::milliseconds{ 0 });
-    local_data.start_workers(2U, files, marshal(), [desc](tr_torrent_id_t) {
-        return std::shared_ptr<tr::StorageDescriptor const>{ desc };
-    });
-
-    auto order = std::vector<size_t>{};
-    auto const write_block = [&local_data, &order](size_t const block) {
-        writeBlocks(local_data, block * BlockSize, (block + 1U) * BlockSize, [&order, block] { order.push_back(block); });
-    };
+    start({ { "a.bin", BlockSize * 6U }, { "b.bin", BlockSize } });
 
     // the sweep is blocks 0 and 5, and the worker writing block 0 stalls
-    local_data.set_workers_paused(true);
-    write_block(0U);
-    write_block(5U);
-    local_data.set_workers_paused(false);
-    ASSERT_TRUE(gate.waitForFile(1U));
+    local_data_.set_workers_paused(true);
+    writeBlock(0U);
+    writeBlock(5U);
+    local_data_.set_workers_paused(false);
+    ASSERT_TRUE(gate_.waitForFile(1U));
 
     // Block 2 arrives ahead of block 5. Block 6 wakes the idle worker,
     // which takes it, but leaves block 2 to wait for a.bin's sweep.
-    write_block(2U);
-    write_block(6U);
-    EXPECT_TRUE(pumpUntil([&order]() { return !std::empty(order); }));
-    EXPECT_EQ(std::vector<size_t>{ 6U }, order);
+    writeBlock(2U);
+    writeBlock(6U);
+    EXPECT_TRUE(pumpUntil([this]() { return !std::empty(order_); }));
+    EXPECT_EQ(std::vector<size_t>{ 6U }, order_);
 
-    gate.release();
-    EXPECT_TRUE(pumpUntil([&order]() { return std::size(order) == 4U; }));
-    EXPECT_EQ((std::vector<size_t>{ 6U, 0U, 5U, 2U }), order);
+    gate_.release();
+    EXPECT_TRUE(pumpUntil([this]() { return std::size(order_) == 4U; }));
+    EXPECT_EQ((std::vector<size_t>{ 6U, 0U, 5U, 2U }), order_);
 
-    local_data.shutdown();
+    local_data_.shutdown();
 }
 
 TEST_F(LocalDataWorkersTest, gatheredWriteOfMoreBuffersThanOneCallTakesLands)
