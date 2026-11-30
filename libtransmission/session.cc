@@ -746,7 +746,7 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
         local_data.set_write_budget(effective_write_budget_bytes());
     }
 
-    // A hold already ends at half the write budget, and a longer one only delays piece checks.
+    // A hold already ends at an eighth of the write budget, and a longer one only delays piece checks.
     static auto constexpr MaxWriteBatchMib = size_t{ 1024U };
     static auto constexpr MaxWriteBatchMsec = size_t{ 5000U };
     if (auto const val = new_settings.disk_write_batch_mib; force || val != old_settings.disk_write_batch_mib) {
