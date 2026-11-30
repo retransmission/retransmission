@@ -167,8 +167,8 @@ protected:
         g_cache_dir = sandbox_dir();
         g_ui_queue = &ui_queue_;
 
-        // No test site speaks TLS. Verifying would load the CA certs for each https fetch,
-        // which on slow builds takes longer than the 1 s timeout.
+        // No test site speaks TLS. Verifying would load the CA certs for each https fetch.
+        // That runs on the curl thread and can take seconds, stalling every other fetch.
         setenv("TR_CURL_SSL_NO_VERIFY", "1", 1);
     }
 
