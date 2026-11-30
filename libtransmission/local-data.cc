@@ -2355,6 +2355,7 @@ private:
     // Call with work_mutex_ held.
     void sweep_writes(std::map<OpKey, PendingWrite>& from, std::map<OpKey, PendingWrite>* const busy_to)
     {
+        // The gate never runs two writes to one span, so no key is in two maps and each insert succeeds.
         auto it = std::begin(from);
         while (it != std::end(from)) {
             auto const& op = it->second;
@@ -2362,13 +2363,13 @@ private:
                 auto const next = from.lower_bound(
                     { .tor_id = op.tor_id, .begin = op.desc->fpm.byte_span_for_file(*busy).end });
                 while (busy_to != nullptr && it != next) {
-                    busy_to->insert(from.extract(it++));
+                    [[maybe_unused]] auto const inserted = busy_to->insert(from.extract(it++)).inserted;
+                    TR_ASSERT(inserted);
                 }
                 it = next;
                 continue;
             }
 
-            // The gate never runs two writes to one span, so no key is in two maps.
             [[maybe_unused]] auto const inserted = write_sweep_.insert(from.extract(it++)).inserted;
             TR_ASSERT(inserted);
         }
