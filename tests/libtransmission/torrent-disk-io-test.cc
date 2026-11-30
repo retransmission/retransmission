@@ -1099,6 +1099,36 @@ TEST_P(WriteBudgetTest, followsTheSettingAtStartupAndRuntime)
 
 INSTANTIATE_TEST_SUITE_P(WriteBudget, WriteBudgetTest, ::testing::Values(int64_t{ 0 }, int64_t{ 1 }, int64_t{ 64 }));
 
+TEST_F(TorrentDiskIoWorkersTest, writeBatchSettingsReachLocalDataAtStartupAndRuntime)
+{
+    // At startup: the default size, and the 0 ms that the fixture's quiet defaults set.
+    blockingRunInSessionThread([this] {
+        EXPECT_EQ(16U * MiB, session_->local_data.write_hold_bytes());
+        EXPECT_EQ(std::chrono::milliseconds{ 0 }, session_->local_data.write_hold_time());
+    });
+
+    struct Case {
+        int64_t mib;
+        int64_t ms;
+        uint64_t hold_bytes;
+        std::chrono::milliseconds hold_time;
+    };
+    // The second case is above the caps of 1024 MiB and 5000 ms.
+    auto const cases = std::array{ Case{ 4, 250, 4U * MiB, std::chrono::milliseconds{ 250 } },
+                                   Case{ 2048, 10000, 1024U * MiB, std::chrono::milliseconds{ 5000 } } };
+    for (auto const& c : cases) {
+        SCOPED_TRACE(c.mib);
+        auto config = tr_sessionGetSettings(session_);
+        config.insert_or_assign(TR_KEY_disk_write_batch_mib, c.mib);
+        config.insert_or_assign(TR_KEY_disk_write_batch_ms, c.ms);
+        tr_sessionSet(session_, config);
+        blockingRunInSessionThread([&] {
+            EXPECT_EQ(c.hold_bytes, session_->local_data.write_hold_bytes());
+            EXPECT_EQ(c.hold_time, session_->local_data.write_hold_time());
+        });
+    }
+}
+
 TEST(WriteBudgetForMemoryTest, isASixteenthOfMemoryFromOneTo64MiB)
 {
     static auto constexpr GiB = 1024U * MiB;

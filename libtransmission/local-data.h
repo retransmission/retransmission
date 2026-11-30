@@ -415,6 +415,17 @@ public:
     // Zero disables holding.
     void set_write_hold_time(std::chrono::milliseconds hold_time);
 
+    // The values last given to the two setters above, if any.
+    [[nodiscard]] std::optional<uint64_t> write_hold_bytes() const noexcept
+    {
+        return write_hold_bytes_;
+    }
+
+    [[nodiscard]] std::optional<std::chrono::milliseconds> write_hold_time() const noexcept
+    {
+        return write_hold_time_;
+    }
+
     // For tests. True while the synchronous backend is in place.
     [[nodiscard]] bool is_synchronous() const noexcept
     {
