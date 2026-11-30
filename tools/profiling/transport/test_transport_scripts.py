@@ -377,7 +377,9 @@ class CompareTest(unittest.TestCase):
     def test_has_benchmark_reads_the_checked_out_commit(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
+            # No global or system config: the caller's settings, such as commit signing, don't apply.
+            env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+                       GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
                        GIT_COMMITTER_EMAIL="t@t")
             for cmd in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "base"]):
                 subprocess.run(["git", "-C", tmp, *cmd], env=env, check=True)
