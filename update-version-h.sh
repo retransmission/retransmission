@@ -44,7 +44,7 @@ if [ "$is_dev" = true ] || [ -n "${beta_number}" ]; then
   fi
 fi
 
-# client name and version in the HTTP User-Agent and the BEP 10 handshake
+# client name and version in the session's HTTP User-Agent and BEP 10 handshake
 user_agent_name="${TR_USER_AGENT_NAME:-$(sed -n 's/^#define TR_PROJ_APPNAME_TITLECASE "\(.*\)"$/\1/p' libtransmission/macros.h)}"
 user_agent_version="${TR_USER_AGENT_VERSION:-${semver}}"
 

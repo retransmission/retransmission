@@ -192,7 +192,7 @@ if(TR_VERSION_DEV OR NOT "${TR_VERSION_BETA_NUMBER}" STREQUAL "")
     endif()
 endif()
 
-# client name and version in the HTTP User-Agent and the BEP 10 handshake
+# client name and version in the session's HTTP User-Agent and BEP 10 handshake
 if(NOT DEFINED TR_USER_AGENT_NAME)
     set(TR_USER_AGENT_NAME "${TR_PROJ_APPNAME_TITLECASE}")
 endif()
