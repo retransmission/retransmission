@@ -1168,6 +1168,7 @@ TEST_F(FileTest, fileWriteAtV)
     auto const test_dir = createTestDir(currentTestName());
     auto const path = tr_pathbuf{ test_dir, "/a"sv };
     auto const fd = tr_sys_file_open(path, TR_SYS_FILE_WRITE | TR_SYS_FILE_CREATE, 0600);
+    ASSERT_NE(TR_BAD_SYS_FILE, fd);
 
     // Buffers of different sizes, written after a gap, and a call may
     // stop short, so loop as a caller does.
@@ -1193,13 +1194,13 @@ TEST_F(FileTest, fileWriteAtV)
         }
     }
 
-    tr_sys_file_close(fd);
+    EXPECT_TRUE(tr_sys_file_close(fd));
 
     auto contents = std::vector<char>{};
     ASSERT_TRUE(tr_file_read(path, contents));
     EXPECT_EQ("\0\0\0hello, world"sv, std::string_view(std::data(contents), std::size(contents)));
 
-    tr_sys_path_remove(path);
+    EXPECT_TRUE(tr_sys_path_remove(path));
 }
 
 TEST_F(FileTest, fileWriteAtVByCopyCopiesUpTo1MiB)
@@ -1207,6 +1208,7 @@ TEST_F(FileTest, fileWriteAtVByCopyCopiesUpTo1MiB)
     auto const test_dir = createTestDir(currentTestName());
     auto const path = tr_pathbuf{ test_dir, "/a"sv };
     auto const fd = tr_sys_file_open(path, TR_SYS_FILE_WRITE | TR_SYS_FILE_CREATE, 0600);
+    ASSERT_NE(TR_BAD_SYS_FILE, fd);
 
     // 80 blocks of 16 KiB, each filled with its own index.
     static auto constexpr BlockSize = size_t{ 16384U };
@@ -1228,13 +1230,13 @@ TEST_F(FileTest, fileWriteAtVByCopyCopiesUpTo1MiB)
     auto const rest = std::span{ bufs }.subspan(n_written / BlockSize);
     ASSERT_TRUE(tr_sys_file_write_at_v_by_copy(fd, rest, n_written, &n_written, &error)) << error;
     EXPECT_EQ(BlockSize * std::size(rest), n_written);
-    tr_sys_file_close(fd);
+    EXPECT_TRUE(tr_sys_file_close(fd));
 
     auto contents = std::vector<char>{};
     ASSERT_TRUE(tr_file_read(path, contents));
     EXPECT_TRUE(std::ranges::equal(data, contents, {}, {}, [](char const ch) { return static_cast<uint8_t>(ch); }));
 
-    tr_sys_path_remove(path);
+    EXPECT_TRUE(tr_sys_path_remove(path));
 }
 
 TEST_F(FileTest, fileTruncate)

@@ -70,7 +70,7 @@ TEST_F(InOutTest, gatheredWriteFinishesAShortWriteThatStopsInsideABuffer)
     n_short_writes = 0U;
     auto error = tr_error{};
     EXPECT_TRUE(tr::detail::write_entire_bufs(fd, 0U, bufs, error, writeAtMost10000)) << error;
-    tr_sys_file_close(fd);
+    EXPECT_TRUE(tr_sys_file_close(fd));
 
     // The rest of the second buffer goes alone, then the third in one more call.
     EXPECT_EQ(2U, n_short_writes);
