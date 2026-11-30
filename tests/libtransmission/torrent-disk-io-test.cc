@@ -1114,8 +1114,10 @@ TEST_F(TorrentDiskIoWorkersTest, writeBatchSettingsReachLocalDataAtStartupAndRun
         std::chrono::milliseconds hold_time;
     };
     // The second case is above the caps of 1024 MiB and 5000 ms.
-    auto const cases = std::array{ Case{ 4, 250, 4U * MiB, std::chrono::milliseconds{ 250 } },
-                                   Case{ 2048, 10000, 1024U * MiB, std::chrono::milliseconds{ 5000 } } };
+    auto const cases = std::array{
+        Case{ .mib = 4, .ms = 250, .hold_bytes = 4U * MiB, .hold_time = std::chrono::milliseconds{ 250 } },
+        Case{ .mib = 2048, .ms = 10000, .hold_bytes = 1024U * MiB, .hold_time = std::chrono::milliseconds{ 5000 } }
+    };
     for (auto const& c : cases) {
         SCOPED_TRACE(c.mib);
         auto config = tr_sessionGetSettings(session_);
