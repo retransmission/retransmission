@@ -1037,7 +1037,7 @@ TEST_F(LocalDataWorkersTest, holdSettingsSetBeforeWorkersStartApply)
     auto const cases = std::array<std::pair<std::optional<uint64_t>, std::function<void(tr::LocalData&)>>, 3U>{ {
         { {}, [](tr::LocalData& unstarted) { unstarted.set_write_hold_time(std::chrono::milliseconds{ 0 }); } },
         { {}, [](tr::LocalData& unstarted) { unstarted.set_write_hold_bytes(0U); } },
-        { uint64_t{ BlockSize * 2U }, {} }, // half the budget is one block
+        { uint64_t{ BlockSize * 2U }, {} }, // an eighth of the budget is under one block
     } };
 
     for (auto const& [write_budget, before_start] : cases) {
@@ -1068,6 +1068,44 @@ TEST_F(LocalDataWorkersTest, shutdownEndsTheHold)
 
     EXPECT_EQ(n_writes, n_done);
     EXPECT_EQ(patternString(0U, BlockSize * 2U), readFile("data.bin"));
+}
+
+TEST_F(LocalDataWorkersTest, beginShutdownEndsTheHoldEvenAfterADrain)
+{
+    auto const local_data = makeLocalData(makeDescriptor({ { "data.bin", BlockSize * 2U } }, 32768U));
+    local_data->set_write_hold_time(std::chrono::hours{ 1 });
+
+    auto n_done = size_t{};
+    auto const n_writes = writeBlocks(*local_data, 0U, BlockSize, [&n_done] { ++n_done; });
+    local_data->begin_shutdown();
+    EXPECT_TRUE(pumpUntil([&n_done, n_writes]() { return n_done == n_writes; }));
+
+    // A drain during shutdown leaves the writes unheld.
+    local_data->close_all();
+    auto const n_more = writeBlocks(*local_data, BlockSize, BlockSize * 2U, [&n_done] { ++n_done; });
+    EXPECT_TRUE(pumpUntil([&n_done, n_writes, n_more]() { return n_done == n_writes + n_more; }));
+    EXPECT_TRUE(pumpUntil([&local_data]() { return local_data->try_finish_shutdown(); }));
+
+    local_data->shutdown();
+}
+
+TEST_F(LocalDataWorkersTest, aFileBarrierEndsTheHoldOnlyForItsFile)
+{
+    auto const local_data = makeLocalData(makeDescriptor({ { "a.bin", BlockSize }, { "b.bin", BlockSize } }, 32768U));
+    local_data->set_write_hold_time(std::chrono::hours{ 1 });
+
+    auto order = std::vector<std::string>{};
+    writeBlocks(*local_data, 0U, BlockSize, [&order] { order.emplace_back("write a"); });
+    writeBlocks(*local_data, BlockSize, BlockSize * 2U, [&order] { order.emplace_back("write b"); });
+    local_data->close_file(TorId, 1U, [&order](tr_torrent_id_t) { order.emplace_back("close b"); });
+
+    // a.bin's write stays held: the close waits only for b.bin's.
+    EXPECT_TRUE(pumpUntil([&order]() { return std::size(order) == 2U; }));
+    auto const expected = std::vector<std::string>{ "write b", "close b" };
+    EXPECT_EQ(expected, order);
+
+    local_data->shutdown();
+    EXPECT_EQ(3U, std::size(order));
 }
 
 TEST_F(LocalDataWorkersTest, closeAllEndsTheHold)

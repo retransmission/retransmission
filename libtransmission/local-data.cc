@@ -970,6 +970,11 @@ public:
         auto next_warning = std::chrono::steady_clock::now() + WarnInterval;
 
         // The caller is blocked on these writes, so nothing is gained by holding them.
+        // After begin_shutdown() nothing is held either, so return to what was set.
+        auto const was_draining = [this] {
+            auto const lock = std::scoped_lock{ work_mutex_ };
+            return draining_;
+        }();
         set_draining(true);
 
         for (;;) {
@@ -980,7 +985,7 @@ public:
             flush_reads();
 
             if (idle()) {
-                set_draining(false);
+                set_draining(was_draining);
                 return;
             }
 
@@ -1574,7 +1579,7 @@ private:
                     // Held writes in its way would make it wait out the hold. A file
                     // barrier waits only for the writes to its file.
                     if (!barrier->span || overlaps_running_write(gate, *barrier->span)) {
-                        cut_hold(id);
+                        cut_hold(id, barrier->span);
                     }
                     return; // still draining
                 }
@@ -1592,7 +1597,7 @@ private:
 
             if (auto const span = span_of(id, gate.queue.front()); span && waits_for_write(gate, gate.queue.front(), *span)) {
                 // Held, that write would make the op, and any barrier behind it, wait out the hold.
-                cut_hold(id);
+                cut_hold(id, span);
                 return; // that write's completion calls advance() again
             }
 
@@ -2273,10 +2278,11 @@ private:
         return std::chrono::steady_clock::now() < deadline ? std::optional{ deadline } : std::nullopt;
     }
 
-    // A barrier waits for its torrent's writes before it, so it ends
-    // their hold by moving them into the write sweep, where workers take
-    // them at once. Other torrents' writes stay held.
-    void cut_hold(tr_torrent_id_t const tor_id)
+    // An op that waits for held writes ends their hold by moving them
+    // into the write sweep, where workers take them at once. Only the
+    // torrent's writes that touch `span` move, or all of them without
+    // one; other writes stay held.
+    void cut_hold(tr_torrent_id_t const tor_id, std::optional<tr_byte_span_t> const span)
     {
         auto moved = false;
         {
@@ -2284,6 +2290,11 @@ private:
             for (auto* const from : { &pending_writes_, &waiting_writes_ }) {
                 auto it = from->lower_bound({ .tor_id = tor_id, .begin = 0U });
                 while (it != std::end(*from) && it->first.tor_id == tor_id) {
+                    if (span && !overlaps(it->second.span, *span)) {
+                        ++it;
+                        continue;
+                    }
+
                     // The gate never runs two writes to one span, so no key is in two maps.
                     [[maybe_unused]] auto const inserted = write_sweep_.insert(from->extract(it++)).inserted;
                     TR_ASSERT(inserted);
