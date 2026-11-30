@@ -413,11 +413,13 @@ TEST_F(FaviconCacheTest, fetchesWaitingForAConnectionKeepTheirTimeout)
     }
 
     // This site's fetches wait for the silent ones to time out.
-    // A fetch that waited in curl's queue would time out before this 200 ms reply.
+    // A fetch that waited in curl's queue would time out before the first reply, sent after 200 ms.
+    // Only that reply waits: the server answers in turn, so 4 waits would delay it to 800 ms.
+    auto first_reply = std::once_flag{};
     auto server = tr::test::LoopbackServer::create();
     ASSERT_TRUE(server);
-    server->setHandler([](evhttp_request* const req) {
-        std::this_thread::sleep_for(200ms);
+    server->setHandler([&first_reply](evhttp_request* const req) {
+        std::call_once(first_reply, [] { std::this_thread::sleep_for(200ms); });
         tr::test::LoopbackServer::reply(req, HTTP_OK, "OK", IconData);
     });
     cache.load(server->url("/announce"), [&](TestIcon const* const icon) {
