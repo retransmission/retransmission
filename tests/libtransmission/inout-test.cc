@@ -60,7 +60,7 @@ TEST_F(InOutTest, gatheredWriteSkipsALeadingEmptyBuffer)
     ASSERT_NE(TR_BAD_SYS_FILE, fd);
 
     // Over 1 MiB, so the copying write takes the second buffer alone.
-    auto const data = std::vector<uint8_t>(2U * 1024U * 1024U, uint8_t{ 7U });
+    auto const data = std::vector<uint8_t>(size_t{ 2U } * 1024U * 1024U, uint8_t{ 7U });
     auto const bufs = std::array{ std::span<uint8_t const>{}, std::span<uint8_t const>{ data } };
 
     auto error = tr_error{};
