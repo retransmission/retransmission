@@ -16,7 +16,6 @@
 #include <deque>
 #include <functional>
 #include <iterator> // std::prev
-#include <limits>
 #include <list>
 #include <map>
 #include <memory>
@@ -2087,8 +2086,9 @@ private:
     }
 
     // Wake the threads for the work just queued. With no threads, have
-    // the session thread do it later instead. Every enqueue goes through
-    // one of these, so that neither kind of backend misses the work.
+    // the session thread do it later instead. An enqueue that wakes the
+    // threads itself, as admit_write() does, still calls schedule_pump(),
+    // so that the threadless backend does not miss the work.
     void wake_one_worker()
     {
         work_cv_.notify_one();

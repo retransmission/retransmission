@@ -13,6 +13,7 @@
 #include <cstdint> // uintX_t
 #include <deque>
 #include <functional>
+#include <limits>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -411,6 +412,16 @@ public:
         {
             auto const lock = std::scoped_lock{ mutex_ };
             n_released_ += n;
+        }
+        cv_.notify_all();
+    }
+
+    // Let every file through, now and from now on.
+    void releaseAll()
+    {
+        {
+            auto const lock = std::scoped_lock{ mutex_ };
+            n_released_ = std::numeric_limits<size_t>::max();
         }
         cv_.notify_all();
     }
@@ -1021,8 +1032,7 @@ TEST_F(LocalDataWorkersTest, zeroHoldSizeDisablesTheHold)
 
 TEST_F(LocalDataWorkersTest, holdSettingsSetBeforeWorkersStartApply)
 {
-    // Each setting alone ends the 1000 ms default hold at the first block,
-    // so the write lands well before the default hold would end.
+    // Each setting alone ends an hour-long hold at the first block.
     auto const cases = std::array<std::pair<std::optional<uint64_t>, std::function<void(tr::LocalData&)>>, 3U>{ {
         { {}, [](tr::LocalData& unstarted) { unstarted.set_write_hold_time(std::chrono::milliseconds{ 0 }); } },
         { {}, [](tr::LocalData& unstarted) { unstarted.set_write_hold_bytes(0U); } },
@@ -1035,11 +1045,11 @@ TEST_F(LocalDataWorkersTest, holdSettingsSetBeforeWorkersStartApply)
             2U,
             write_budget,
             before_start,
-            std::nullopt);
+            std::chrono::hours{ 1 });
 
         auto n_done = size_t{};
         auto const n_writes = writeBlocks(*local_data, 0U, BlockSize, [&n_done] { ++n_done; });
-        EXPECT_TRUE(pumpUntil([&] { return n_done == n_writes; }, std::chrono::milliseconds{ 300 }));
+        EXPECT_TRUE(pumpUntil([&] { return n_done == n_writes; }));
 
         local_data->shutdown();
         EXPECT_EQ(n_writes, n_done);
@@ -1193,57 +1203,25 @@ TEST_F(LocalDataWorkersTest, barrierEndsOnlyItsTorrentsHold)
     EXPECT_EQ(expected, order);
 }
 
-TEST_F(LocalDataWorkersTest, aHashDuringAHoldDoesNotStallTheHeldWrites)
-{
-    // a.bin is new, so writing it stalls a worker in the gate. b.bin exists, so writing it doesn't.
-    // One block per piece, so piece 1 is a.bin's second block.
-    auto const desc = makePreallocatingDescriptor({ { "a.bin", BlockSize * 2U }, { "b.bin", BlockSize } });
-    ASSERT_TRUE(tr_file_save(pathOf("b.bin"), std::string(BlockSize, '\0')));
-    auto gate = PreallocationGate{};
-    auto files = tr_open_files{ gate.hook() };
-    auto local_data = tr::LocalData{ torrents_, files };
-    local_data.set_write_hold_time(std::chrono::milliseconds{ 0 });
-    local_data.start_workers(3U, files, marshal(), [desc](tr_torrent_id_t) {
-        return std::shared_ptr<tr::StorageDescriptor const>{ desc };
-    });
-
-    // the first worker stalls creating a.bin
-    auto n_a_done = size_t{};
-    writeBlocks(local_data, 0U, BlockSize, [&n_a_done] { ++n_a_done; });
-    ASSERT_TRUE(gate.waitForFile(1U));
-
-    // A write to b.bin starts a hold, and a worker wakes to time it. The hash
-    // that follows stalls whichever worker takes it, since a.bin is still being
-    // opened. If that is the one timing the hold, it wakes the third to take over.
-    local_data.set_write_hold_time(std::chrono::milliseconds{ 100 });
-    auto n_b_done = size_t{};
-    writeBlocks(local_data, BlockSize * 2U, BlockSize * 3U, [&n_b_done] { ++n_b_done; });
-    auto hashed = false;
-    local_data.test_piece(TorId, 1U, [&hashed](auto, auto, auto const&, auto) { hashed = true; });
-
-    // the held write lands while both other workers are still stalled
-    EXPECT_TRUE(pumpUntil([&n_b_done]() { return n_b_done == 1U; }));
-    EXPECT_EQ(0U, n_a_done);
-    EXPECT_FALSE(hashed);
-    EXPECT_EQ(patternString(BlockSize * 2U, BlockSize), readFile("b.bin"));
-
-    gate.release();
-    EXPECT_TRUE(pumpUntil([&n_a_done, &hashed]() { return n_a_done == 1U && hashed; }));
-
-    local_data.shutdown();
-}
-
 namespace
 {
 
-// Two workers with writes not held, over new files whose worker stalls in `gate_` as it creates them.
+// Workers with writes not held, over new files whose worker stalls in `gate_` as it creates them.
 class LocalDataGatedTest : public LocalDataWorkersTest
 {
 protected:
-    void start(std::vector<std::pair<std::string_view, uint64_t>> const& files)
+    // A test that stops at a failed ASSERT can leave a worker stalled in the gate.
+    // Destroying `local_data_` would wait for that worker forever.
+    void TearDown() override
+    {
+        gate_.releaseAll();
+        LocalDataWorkersTest::TearDown();
+    }
+
+    void start(std::vector<std::pair<std::string_view, uint64_t>> const& files, size_t const n_workers = 2U)
     {
         local_data_.set_write_hold_time(std::chrono::milliseconds{ 0 });
-        local_data_.start_workers(2U, files_, marshal(), [desc = makePreallocatingDescriptor(files)](tr_torrent_id_t) {
+        local_data_.start_workers(n_workers, files_, marshal(), [desc = makePreallocatingDescriptor(files)](tr_torrent_id_t) {
             return desc;
         });
     }
@@ -1270,6 +1248,39 @@ protected:
 };
 
 } // namespace
+
+TEST_F(LocalDataGatedTest, aHashDuringAHoldDoesNotStallTheHeldWrites)
+{
+    // a.bin is new, so writing it stalls a worker in the gate. b.bin exists, so writing it doesn't.
+    // One block per piece, so piece 1 is a.bin's second block.
+    ASSERT_TRUE(tr_file_save(pathOf("b.bin"), std::string(BlockSize, '\0')));
+    start({ { "a.bin", BlockSize * 2U }, { "b.bin", BlockSize } }, 3U);
+
+    // the first worker stalls creating a.bin
+    auto n_a_done = size_t{};
+    writeBlocks(local_data_, 0U, BlockSize, [&n_a_done] { ++n_a_done; });
+    ASSERT_TRUE(gate_.waitForFile(1U));
+
+    // A write to b.bin starts a hold, and a worker wakes to time it. The hash
+    // that follows stalls whichever worker takes it, since a.bin is still being
+    // opened. If that is the one timing the hold, it wakes the third to take over.
+    local_data_.set_write_hold_time(std::chrono::milliseconds{ 100 });
+    auto n_b_done = size_t{};
+    writeBlocks(local_data_, BlockSize * 2U, BlockSize * 3U, [&n_b_done] { ++n_b_done; });
+    auto hashed = false;
+    local_data_.test_piece(TorId, 1U, [&hashed](auto, auto, auto const&, auto) { hashed = true; });
+
+    // the held write lands while both other workers are still stalled
+    EXPECT_TRUE(pumpUntil([&n_b_done]() { return n_b_done == 1U; }));
+    EXPECT_EQ(0U, n_a_done);
+    EXPECT_FALSE(hashed);
+    EXPECT_EQ(patternString(BlockSize * 2U, BlockSize), readFile("b.bin"));
+
+    gate_.release();
+    EXPECT_TRUE(pumpUntil([&n_a_done, &hashed]() { return n_a_done == 1U && hashed; }));
+
+    local_data_.shutdown();
+}
 
 TEST_F(LocalDataGatedTest, anIdleWorkerWritesOtherFilesWhileOneIsBusy)
 {
