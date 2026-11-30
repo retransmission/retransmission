@@ -684,6 +684,11 @@ auto constexpr ConnectDelay = 1s;
             utp_set_callback(session->utp_context, UTP_ON_ACCEPT, onUtpAccept);
         });
     }
+#else
+    if (transport == "utp"sv) {
+        fmt::print(stderr, "this build has no µTP support\n");
+        return {};
+    }
 #endif
 
     auto const accept_deadline = Clock::now() + AcceptWait;
