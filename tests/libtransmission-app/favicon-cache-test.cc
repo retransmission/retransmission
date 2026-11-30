@@ -441,7 +441,7 @@ TEST_F(FaviconCacheTest, fetchesWaitingForAProxyConnectionKeepTheirTimeout)
     // Each silent site sends 8 plain-http fetches through the proxy: 4 suffixes on each of its 2 ports.
     // Together they need every connection that curl allows the proxy.
     // Their https fetches skip the proxy and are refused at once.
-    static auto constexpr NumSilentSites = tr_web::MaxHostConnections / 8U;
+    static auto constexpr NumSilentSites = (tr_web::MaxHostConnections + 7U) / 8U;
     auto const icon_host = fmt::format("127.0.0.{:d}", NumSilentSites + 2U);
 
     // The proxy never answers the silent sites, so their fetches hold its connections until they time out.
@@ -453,7 +453,7 @@ TEST_F(FaviconCacheTest, fetchesWaitingForAProxyConnectionKeepTheirTimeout)
     proxy->setHandler([&first_reply, icon_host](evhttp_request* const req) {
         if (auto const* const host = evhttp_request_get_host(req); host != nullptr && host == icon_host) {
             std::call_once(first_reply, [] { std::this_thread::sleep_for(200ms); });
-            tr::test::LoopbackServer::reply(req, HTTP_OK, "OK", "icon"sv);
+            tr::test::LoopbackServer::reply(req, HTTP_OK, "OK", IconData);
         }
     });
     // a no_proxy that covers loopback would bypass the proxy
