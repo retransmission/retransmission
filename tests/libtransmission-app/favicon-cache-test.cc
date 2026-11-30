@@ -398,8 +398,8 @@ TEST_F(FaviconCacheTest, fetchesWaitingForAConnectionKeepTheirTimeout)
     auto answered = false;
     auto got_icon = false;
 
-    // Each silent site sends 8 fetches that hang until they time out:
-    // http and https, 4 suffixes each, on its port. Port 80 refuses at once.
+    // Each silent site sends at least 8 fetches that hang until they time out:
+    // http and https, 4 suffixes each, on its port. Its port-80 fetches find no server.
     // Without the cache's limits, together they would take every connection that tr_web allows.
     // With them, only the http limit binds: this site's http fetches wait behind the silent ones'.
     static auto constexpr NumSilentSites = (tr_web::MaxTotalConnections + 7U) / 8U;
@@ -442,7 +442,7 @@ TEST_F(FaviconCacheTest, fetchesWaitingForAProxyConnectionKeepTheirTimeout)
 
     // Each silent site sends 8 plain-http fetches through the proxy: 4 suffixes on each of its 2 ports.
     // Together they need every connection that curl allows the proxy.
-    // Their https fetches skip the proxy and are refused at once.
+    // Their https fetches skip the proxy and find no server.
     static auto constexpr NumSilentSites = (tr_web::MaxHostConnections + 7U) / 8U;
     auto const icon_host = fmt::format("127.0.0.{:d}", NumSilentSites + 2U);
 
