@@ -81,9 +81,9 @@ bool read_entire_buf(tr_sys_file_t const fd, uint64_t file_offset, std::span<uin
     return true;
 }
 
+// Runs inside write_entire_bufs(), whose profile scope it counts toward.
 bool write_entire_buf(tr_sys_file_t const fd, uint64_t file_offset, std::span<uint8_t const> buf, tr_error& error)
 {
-    TR_PROFILE_SCOPE("disk.write_syscall_loop");
     while (!std::empty(buf)) {
         auto n_written = uint64_t{};
 
@@ -114,6 +114,11 @@ bool tr::detail::write_entire_bufs(
     WriteAtV const write_at_v)
 {
     TR_PROFILE_SCOPE("disk.write_syscall_loop");
+    // An empty buffer leading a call would let it write nothing, which reads as a failure below.
+    auto const is_empty = [](auto const buf) {
+        return std::empty(buf);
+    };
+    bufs = bufs.subspan(std::ranges::find_if_not(bufs, is_empty) - std::begin(bufs));
     while (!std::empty(bufs)) {
         auto n_written = uint64_t{};
         if (!write_at_v(fd, bufs, file_offset, &n_written, &error)) {

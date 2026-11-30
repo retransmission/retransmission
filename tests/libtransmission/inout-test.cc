@@ -53,6 +53,26 @@ bool writeAtMost10000(
     return tr_sys_file_write_at_v(fd, clipped, offset, bytes_written, error);
 }
 
+TEST_F(InOutTest, gatheredWriteSkipsALeadingEmptyBuffer)
+{
+    auto const path = tr_pathbuf{ sandboxDir(), "/empty-first.bin"sv };
+    auto const fd = tr_sys_file_open(path, TR_SYS_FILE_WRITE | TR_SYS_FILE_CREATE, 0600);
+    ASSERT_NE(TR_BAD_SYS_FILE, fd);
+
+    // Over 1 MiB, so the copying write takes the second buffer alone.
+    auto const data = std::vector<uint8_t>(2U * 1024U * 1024U, uint8_t{ 7U });
+    auto const bufs = std::array{ std::span<uint8_t const>{}, std::span<uint8_t const>{ data } };
+
+    auto error = tr_error{};
+    EXPECT_TRUE(tr::detail::write_entire_bufs(fd, 0U, bufs, error, tr_sys_file_write_at_v_by_copy)) << error;
+    EXPECT_TRUE(tr_sys_file_close(fd));
+
+    auto contents = std::vector<char>{};
+    ASSERT_TRUE(tr_file_read(path, contents));
+    ASSERT_EQ(std::size(data), std::size(contents));
+    EXPECT_TRUE(std::ranges::all_of(contents, [](char const ch) { return ch == 7; }));
+}
+
 TEST_F(InOutTest, gatheredWriteFinishesAShortWriteThatStopsInsideABuffer)
 {
     auto const path = tr_pathbuf{ sandboxDir(), "/short.bin"sv };
