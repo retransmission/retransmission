@@ -14,6 +14,7 @@
 #include <cstdint> // uint64_t, uint16_t
 #include <ctime>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -714,13 +715,13 @@ struct tr_torrent {
 
     /// METAINFO - MAGNET
 
-    void maybe_start_metadata_transfer(int64_t size);
-
     [[nodiscard]] std::optional<tr_metadata_piece> get_metadata_piece(int64_t piece) const;
 
-    void set_metadata_piece(int64_t piece, void const* data, size_t len);
+    // `size` is the metadata size announced by the peer that sent the piece
+    void set_metadata_piece(int64_t size, int64_t piece, void const* data, size_t len);
 
-    [[nodiscard]] std::optional<int64_t> get_next_metadata_request(time_t now);
+    // `size` is the metadata size announced by the peer that will be asked
+    [[nodiscard]] std::optional<int64_t> get_next_metadata_request(int64_t size, time_t now);
 
     [[nodiscard]] tr::Values::Percent get_metadata_percent() const noexcept;
 
@@ -1407,7 +1408,7 @@ private:
 
     void on_metainfo_updated();
     void on_metainfo_completed();
-    void on_have_all_metainfo();
+    void on_have_all_metainfo(int64_t size);
     void on_piece_completed(tr_piece_index_t piece);
     void on_piece_failed(tr_piece_index_t piece);
 
@@ -1423,7 +1424,7 @@ private:
     void create_empty_files() const;
     void recheck_completeness();
 
-    [[nodiscard]] bool use_new_metainfo(tr_error* error);
+    [[nodiscard]] bool use_new_metainfo(std::vector<char> const& metadata, tr_error* error);
 
     void update_file_path(tr_file_index_t file, std::optional<bool> has_file) const;
 
@@ -1483,10 +1484,9 @@ private:
 
     tr_torrent_metainfo metainfo_;
 
-    /* Used when the torrent has been created with a magnet link
-     * and we're in the process of downloading the metainfo from
-     * other peers */
-    std::unique_ptr<tr_metadata_download> metadata_download_;
+    // A magnet link's info dict downloads, keyed by the size that peers announced.
+    // A peer announcing a wrong size stalls only its own.
+    std::map<int64_t, tr_metadata_download> metadata_downloads_;
 
     tr_bandwidth bandwidth_;
 

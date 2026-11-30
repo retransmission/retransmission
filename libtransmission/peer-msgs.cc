@@ -851,6 +851,9 @@ private:
 
     std::queue<int64_t> peer_requested_metadata_pieces_;
 
+    // the metadata size this peer announced, or 0 (BEP 9)
+    int64_t metadata_size_ = 0;
+
     // when we last wrote to the peer, starting with the handshake
     time_t client_sent_at_ = tr_time();
 
@@ -1448,8 +1451,9 @@ void tr_peerMsgsImpl::parse_ltep_handshake(MessageReader& payload)
         if (auto const metadata_size = map->value_if<int64_t>(TR_KEY_metadata_size)) {
             if (!tr_metadata_download::is_valid_metadata_size(*metadata_size)) {
                 ut_metadata_id_ = 0U;
-            } else {
-                tor_.maybe_start_metadata_transfer(*metadata_size);
+            } else if (metadata_size_ == 0) {
+                // the info dict can't change, so neither can its size
+                metadata_size_ = *metadata_size;
             }
         }
     }
@@ -1547,8 +1551,9 @@ void tr_peerMsgsImpl::parse_ut_metadata(MessageReader& payload_in)
 
     switch (msg_type) {
     case MetadataMsgType::Data:
-        if (auto const piece_len = msg_end - serde.end(); (piece * MetadataPieceSize) + piece_len <= total_size) {
-            tor_.set_metadata_piece(piece, serde.end(), piece_len);
+        // only pieces of the size the peer announced
+        if (total_size == metadata_size_) {
+            tor_.set_metadata_piece(total_size, piece, serde.end(), static_cast<size_t>(msg_end - serde.end()));
         }
         break;
 
@@ -2043,13 +2048,13 @@ void tr_peerMsgsImpl::pulse()
     fill_output_buffer(now_sec, now_msec);
 }
 
-void tr_peerMsgsImpl::maybe_send_metadata_requests(time_t now) const
+void tr_peerMsgsImpl::maybe_send_metadata_requests(time_t const now) const
 {
-    if (!can_xfer_metadata()) {
+    if (!can_xfer_metadata() || metadata_size_ == 0) {
         return;
     }
 
-    if (auto const piece = tor_.get_next_metadata_request(now); piece) {
+    if (auto const piece = tor_.get_next_metadata_request(metadata_size_, now); piece) {
         auto tmp = tr_variant::Map{ 2U };
         tmp.try_emplace(TR_KEY_msg_type, MetadataMsgType::Request);
         tmp.try_emplace(TR_KEY_piece, *piece);
