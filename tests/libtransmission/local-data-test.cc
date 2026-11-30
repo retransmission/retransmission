@@ -1218,12 +1218,22 @@ protected:
         LocalDataWorkersTest::TearDown();
     }
 
+    // OtherId is a torrent with the same files, under other/.
     void start(std::vector<std::pair<std::string_view, uint64_t>> const& files, size_t const n_workers = 2U)
     {
+        auto desc = makePreallocatingDescriptor(files);
+        auto other = std::make_shared<tr::StorageDescriptor>(*desc);
+        other->id = OtherId;
+        other->download_dir = pathOf("other");
+        other->current_dir = pathOf("other");
+
         local_data_.set_write_hold_time(std::chrono::milliseconds{ 0 });
-        local_data_.start_workers(n_workers, files_, marshal(), [desc = makePreallocatingDescriptor(files)](tr_torrent_id_t) {
-            return desc;
-        });
+        local_data_.start_workers(
+            n_workers,
+            files_,
+            marshal(),
+            [desc = std::move(desc), other = std::shared_ptr<tr::StorageDescriptor const>{ std::move(other) }](
+                tr_torrent_id_t const id) { return id == OtherId ? other : desc; });
     }
 
     // Blocks 0-2 are a.bin, which is new; block 3 is b.bin, which exists. The worker that takes
@@ -1240,6 +1250,8 @@ protected:
     {
         writeBlocks(local_data_, block * BlockSize, (block + 1U) * BlockSize, [this, block] { order_.push_back(block); });
     }
+
+    static auto constexpr OtherId = tr_torrent_id_t{ TorId + 1 };
 
     PreallocationGate gate_;
     tr_open_files files_{ gate_.hook() };
@@ -1319,6 +1331,53 @@ TEST_F(LocalDataGatedTest, aWriteToABusyFileThatFillsTheHoldWakesAWorker)
     gate_.release();
     EXPECT_TRUE(pumpUntil([this]() { return std::size(order_) == 3U; }));
     EXPECT_EQ((std::vector<size_t>{ 3U, 0U, 2U }), order_);
+
+    local_data_.shutdown();
+}
+
+TEST_F(LocalDataGatedTest, aWriteThatArrivesBehindTheSweepWakesAWorkerWhenTheSweepIsTaken)
+{
+    // Block 0 is a.bin, which is new, so writing it stalls a worker in the gate.
+    // The other torrent's blocks 1-2 are its b.bin, which exists.
+    ASSERT_TRUE(tr_sys_dir_create(pathOf("other"), 0, 0700));
+    ASSERT_TRUE(tr_file_save(pathOf("other/b.bin"), std::string(BlockSize * 2U, '\0')));
+    start({ { "a.bin", BlockSize }, { "b.bin", BlockSize * 2U } });
+
+    // Block 0 is held, and the worker woken to time the hold goes back to waiting.
+    local_data_.set_write_hold_time(std::chrono::hours{ 1 });
+    local_data_.set_write_hold_bytes(BlockSize * 2U);
+    writeBlock(0U);
+    std::ignore = pumpUntil([] { return false; }, std::chrono::milliseconds{ 100 });
+
+    // Closing a.bin moves block 0 into the sweep and wakes one worker for it. Blocks 1-2 fill the
+    // hold, but find block 0 still in the sweep, so they wake no worker: whichever worker takes
+    // block 0 has to wake the other. Their buffers are built first, so they usually come before that
+    // worker takes block 0. If they come after, the sweep is empty, and they wake the other worker.
+    auto blocks = std::vector<std::unique_ptr<tr::LocalData::BlockData>>{};
+    blocks.emplace_back(patternBlock(BlockSize));
+    blocks.emplace_back(patternBlock(BlockSize * 2U));
+    auto closed = false;
+    local_data_.close_file(TorId, 0U, [&closed](tr_torrent_id_t) { closed = true; });
+    for (auto block = size_t{ 1U }; block <= std::size(blocks); ++block) {
+        local_data_.write(
+            OtherId,
+            { .begin = block * BlockSize, .end = (block + 1U) * BlockSize },
+            std::move(blocks[block - 1U]),
+            [this, block](tr_torrent_id_t, tr_byte_span_t, tr_error const& error) {
+                EXPECT_FALSE(error) << error;
+                order_.push_back(block);
+            });
+    }
+
+    // blocks 1-2 land while block 0's worker is still stalled
+    ASSERT_TRUE(gate_.waitForFile(1U));
+    EXPECT_TRUE(pumpUntil([this]() { return std::size(order_) == 2U; }));
+    EXPECT_EQ((std::vector<size_t>{ 1U, 2U }), order_);
+    EXPECT_EQ(patternString(BlockSize, BlockSize * 2U), readFile("other/b.bin"));
+
+    gate_.release();
+    EXPECT_TRUE(pumpUntil([&closed]() { return closed; }));
+    EXPECT_EQ((std::vector<size_t>{ 1U, 2U, 0U }), order_);
 
     local_data_.shutdown();
 }

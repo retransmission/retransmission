@@ -1314,7 +1314,7 @@ private:
         std::vector<PendingWrite> ops;
         tr_torrent_id_t tor_id = {};
         FileSpan files = {};
-        // The sweep still holds writes that another worker could take.
+        // Another worker could take a write. See has_write_to_take().
         bool more = false;
     };
 
@@ -1838,8 +1838,9 @@ private:
             // then the held writes can go, whichever file this one is
             // for. After the hold, a worker needs waking only if it
             // could take the write: when the sweep still holds writes a
-            // worker can take, an idle worker already has them, and a
-            // write to a file being written waits for that file's worker.
+            // worker can take, a worker is already woken for them, and the
+            // one that takes the last of them wakes another for this write.
+            // A write to a file being written waits for that file's worker.
             auto const held = hold_deadline().has_value();
             wake = held ? was_empty : was_held || (!has_unclaimed_write(write_sweep_) && !file_being_written(id, files));
         }
@@ -2441,9 +2442,10 @@ private:
             it = write_sweep_.erase(it);
         }
 
-        // Writes before the run wait for files that were busy before it,
-        // so only those after it can be free.
-        run.more = skip_files_being_written(write_sweep_, it) != std::end(write_sweep_);
+        // Writes that arrived while the sweep still had one to take woke no
+        // worker (see admit_write()), so the worker that takes the last one
+        // wakes another for them.
+        run.more = has_write_to_take();
         return run;
     }
 
