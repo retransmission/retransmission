@@ -45,7 +45,10 @@ using namespace std::literals;
 namespace
 {
 
-// any data decodes to an icon; a default-constructed one is the no-icon placeholder
+// the body that test servers send for an icon
+auto constexpr IconData = "icon"sv;
+
+// only IconData decodes; a default-constructed one is the no-icon placeholder
 struct TestIcon {
     bool decoded = false;
 
@@ -232,9 +235,9 @@ TestIcon FaviconCache<TestIcon>::create_from_file(std::string_view /*filename*/)
 }
 
 template<>
-TestIcon FaviconCache<TestIcon>::create_from_data(void const* /*data*/, size_t /*datalen*/) const
+TestIcon FaviconCache<TestIcon>::create_from_data(void const* const data, size_t const datalen) const
 {
-    return { .decoded = true };
+    return { .decoded = std::string_view{ static_cast<char const*>(data), datalen } == IconData };
 }
 
 template<>
@@ -395,10 +398,11 @@ TEST_F(FaviconCacheTest, fetchesWaitingForAConnectionKeepTheirTimeout)
     auto answered = false;
     auto got_icon = false;
 
-    // Each silent site holds 8 connections until they time out:
+    // Each silent site sends 8 fetches that hang until they time out:
     // http and https, 4 suffixes each, on its port. Port 80 refuses at once.
-    // Together they need every connection that tr_web allows.
-    static auto constexpr NumSilentSites = tr_web::MaxTotalConnections / 8U;
+    // Without the cache's limits, together they would take every connection that tr_web allows.
+    // With them, only the http limit binds: this site's http fetches wait behind the silent ones'.
+    static auto constexpr NumSilentSites = (tr_web::MaxTotalConnections + 7U) / 8U;
     auto silent_servers = std::deque<SilentServer>{};
     auto cache = tr::app::FaviconCache<TestIcon>{};
     for (size_t i = 0; i < NumSilentSites; ++i) {
@@ -414,7 +418,7 @@ TEST_F(FaviconCacheTest, fetchesWaitingForAConnectionKeepTheirTimeout)
     ASSERT_TRUE(server);
     server->setHandler([](evhttp_request* const req) {
         std::this_thread::sleep_for(200ms);
-        tr::test::LoopbackServer::reply(req, HTTP_OK, "OK", "icon"sv);
+        tr::test::LoopbackServer::reply(req, HTTP_OK, "OK", IconData);
     });
     cache.load(server->url("/announce"), [&](TestIcon const* const icon) {
         answered = true;
