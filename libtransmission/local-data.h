@@ -408,7 +408,7 @@ public:
     void set_workers_paused(bool paused);
 
     // Workers hold pending writes until this many bytes have gathered,
-    // or half the write budget if that is smaller. Zero disables holding.
+    // or an eighth of the write budget if that is smaller. Zero disables holding.
     void set_write_hold_bytes(uint64_t bytes);
 
     // The longest a pending write waits for others to join it.

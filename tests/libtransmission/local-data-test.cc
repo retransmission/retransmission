@@ -993,10 +993,11 @@ TEST_F(LocalDataWorkersTest, smallBudgetSplitsAWriteRun)
 
 TEST_F(LocalDataWorkersTest, smallBudgetEndsTheHold)
 {
+    // The hold ends at an eighth of the budget.
     static auto constexpr NBlocks = size_t{ 2U };
     auto const local_data = makeLocalData(makeDescriptor({ { "data.bin", BlockSize * NBlocks } }, 32768U));
     local_data->set_write_hold_time(std::chrono::hours{ 1 });
-    local_data->set_write_budget(BlockSize * NBlocks * 2U);
+    local_data->set_write_budget(BlockSize * NBlocks * 8U);
 
     writeAllAndWait(*local_data, NBlocks, false);
 

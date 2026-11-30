@@ -2236,19 +2236,20 @@ private:
         finish_barrier(job.id);
     }
 
-    // A hold that outgrew the budget would never fill, and would slow
-    // every download to one budget per hold time, so half the budget
-    // also fills it. Writes that wait for a busy file take budget too,
-    // so they count. Call with work_mutex_ held.
+    // An eighth of the write budget also fills a hold. Held writes take
+    // budget that requests to peers could use, so where the budget limits
+    // a download, a hold shrinks the data in flight; an eighth keeps that
+    // dip small. Writes that wait for a busy file take budget too, so they
+    // count. Call with work_mutex_ held.
     [[nodiscard]] bool hold_is_full() const noexcept
     {
-        auto const limit = write_budget_ ? std::min(hold_bytes_, *write_budget_ / 2U) : hold_bytes_;
+        auto const limit = write_budget_ ? std::min(hold_bytes_, *write_budget_ / 8U) : hold_bytes_;
         auto const n_writes = std::size(pending_writes_) + std::size(waiting_writes_) + std::size(write_sweep_);
         return n_writes * TrBlockSize >= limit;
     }
 
-    // A write run takes up to half the write budget, the most a hold can
-    // gather (see hold_is_full()), so one run can take a whole hold, but no
+    // A write run takes up to half the write budget, more than a hold
+    // gathers (see hold_is_full()), so one run can take a whole hold, but no
     // more than MaxWriteRunBytes, which bounds how long a run keeps its
     // budget and its file. At least one block, the most a write carries,
     // so every run takes something. Call with work_mutex_ held.
