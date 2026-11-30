@@ -182,7 +182,7 @@ protected:
     UiQueue ui_queue_;
 };
 
-// nothing listens there, so every fetch fails fast
+// the test servers listen elsewhere, so no fetch here finds an icon
 auto constexpr AnnounceUrl = "http://127.0.0.1:80/announce"sv;
 
 // Never accepts a connection, so its fetches hang until they time out.
