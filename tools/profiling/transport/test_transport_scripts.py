@@ -10,6 +10,7 @@ checks of the scripts' own logic: run the scripts for real transfers.
 """
 
 import importlib.util
+import io
 import os
 from pathlib import Path
 import subprocess
@@ -420,6 +421,13 @@ class CompareTest(unittest.TestCase):
         argv = ["transport-compare.py", "--worktree", str(HERE.parent.parent.parent), "main"]
         with patch("sys.argv", argv), self.assertRaises(SystemExit), patch("sys.stderr"):
             compare.main()
+
+    def test_refuses_a_build_dir_under_tmp(self):
+        argv = ["transport-compare.py", "--worktree", str(HERE), "--build-dir", "/tmp/build", "main"]
+        with patch("sys.argv", argv), self.assertRaises(SystemExit), \
+                patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            compare.main()
+        self.assertIn("can't be under /tmp", stderr.getvalue())
 
 
 if __name__ == "__main__":

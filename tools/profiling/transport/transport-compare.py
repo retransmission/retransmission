@@ -281,6 +281,9 @@ def main() -> int:
         parser.error(f"--worktree {args.worktree} does not exist; create it with git worktree add --detach")
     args.tools_ref = args.tools_ref or git(HERE, "rev-parse", "HEAD")
     args.build_dir = (args.build_dir or args.worktree / ".transport-compare" / "build").resolve()
+    if args.build_dir.is_relative_to("/tmp"):
+        parser.error(f"build directory {args.build_dir} can't be under /tmp: "
+                     "transport-link.py's container mounts its own /tmp over the host's")
     args.out = args.out.resolve()
     args.libutp_from = args.libutp_from and args.libutp_from.resolve()
     if os.path.samefile(args.worktree, HERE.parent.parent.parent):
