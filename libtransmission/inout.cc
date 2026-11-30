@@ -386,7 +386,7 @@ tr_error tr_ioWrite(
     auto next = std::begin(writeme);
     auto pending = std::span<uint8_t const>{};
     // Holds every buffer of a chunk that splits one. Only a file edge that is not block-aligned splits a
-    // buffer, so the heap is rarely needed.
+    // buffer, and a chunk beside such an edge goes to the heap if it has more than 4 buffers.
     auto file_bufs = small::vector<std::span<uint8_t const>, 4U>{};
     for_each_file_chunk(
         desc,

@@ -758,7 +758,7 @@ bool tr_sys_file_write_at_v(
 #else
         static auto constexpr MaxIov = 16; // _XOPEN_IOV_MAX
 #endif
-        // Not zeroed: the call fills the entries it uses.
+        // Not zeroed: the loop below fills every entry the call reads.
         std::array<iovec, MaxIov> iov; // NOLINT(cppcoreguidelines-pro-type-member-init)
         auto const n_iov = std::min(std::size(bufs), std::size(iov));
         for (size_t i = 0U; i < n_iov; ++i) {
