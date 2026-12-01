@@ -6,8 +6,6 @@
 
 #include <libtransmission/values.h>
 
-#import "TorrentTableView.h"
-
 @interface GroupCell : NSTableCellView
 
 - (void)updateImage:(NSImage*)image;
