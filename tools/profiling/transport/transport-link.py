@@ -13,6 +13,8 @@ the host's libraries and the invoking user's uid; only the link setup (and perf,
                       [--reorder-percent N] [--perf] [-- BENCHMARK-ARGS...]
     transport-link.py BENCHMARK --choke short|long [--transport utp|tcp|both] [--rtt-ms N] [--queue-ms N]
                       [--csv FILE]
+    transport-link.py BENCHMARK --choke short|long --utp-connections N [--tcp-alongside] [--rtt-ms N]
+                      [--queue-ms N]
 
 --loss-percent N drops N% of packets each way. --reorder-percent N sends N% of packets without
 netem's delay, so they overtake the packets queued ahead of them. netem drops and reorders whole
@@ -39,6 +41,12 @@ home router, so congestion shows as delay and nothing is dropped. --queue-ms N s
 at each phase's rate instead, like a shallow router buffer, so a transport that overfills it
 loses packets. --csv writes the run second by second: link rate,
 transfer rate, queueing delay, and the netem queue's drops and length (support/choke-chart.py draws it).
+
+--utp-connections N runs N µTP transfers through the same bottleneck at once, and --tcp-alongside
+adds one TCP transfer next to them: how much of the link many µTP connections leave to a TCP
+upload. Each transfer is its own benchmark process with its own two sessions. Such a run prints
+each phase's TCP and total µTP rate and its queueing delay; it has no verdicts, and its exit
+status is 0 when every transfer completed. With --csv it writes the same figures second by second.
 """
 
 from __future__ import annotations
@@ -167,7 +175,9 @@ def record_pid(run: str) -> str:
 
 def container_script(benchmark_cmd: list[str], rtt_ms: float, phases: list[Phase] | None,
                      rate_mbit: float | None, mtu: int, loss_percent: float = 0.0, perf: bool = False,
-                     queue_ms: float | None = None, reorder_percent: float = 0.0) -> str:
+                     queue_ms: float | None = None, reorder_percent: float = 0.0,
+                     alongside: list[list[str]] = ()) -> str:
+    """alongside: with phases, more benchmark commands that run next to the first one."""
     uid, gid = os.getuid(), os.getgid()
     first_rate = phases[0].rate_mbit if phases else rate_mbit
     lines = [
@@ -176,8 +186,8 @@ def container_script(benchmark_cmd: list[str], rtt_ms: float, phases: list[Phase
         *link_setup(rtt_ms, first_rate, loss_percent, queue_ms, mtu, reorder_percent),
         "mkdir -m 1777 -p /tmp/link",
     ]
-    run = (f"setpriv --reuid={uid} --regid={gid} --clear-groups env HOME=/tmp TMPDIR=/tmp "
-           + shlex.join(benchmark_cmd))
+    as_caller = f"setpriv --reuid={uid} --regid={gid} --clear-groups env HOME=/tmp TMPDIR=/tmp "
+    run = as_caller + shlex.join(benchmark_cmd)
     if not phases and perf:
         report = "perf report -i /tmp/link/perf.data --stdio -g none --percent-limit 1"
         lines += [
@@ -207,7 +217,11 @@ def container_script(benchmark_cmd: list[str], rtt_ms: float, phases: list[Phase
         "echo start $(date +%s.%N)",
         f"{record_pid(run)} > /tmp/link/bench.txt 2>&1 &",
         "BENCH=$!",
+        "ALONGSIDE=",
     ]
+    for i, cmd in enumerate(alongside, 1):
+        lines += [f"{as_caller + shlex.join(cmd)} > /tmp/link/bench-{i}.txt 2>&1 &",
+                  'ALONGSIDE="$ALONGSIDE $!"']
     for previous, phase in zip(phases, phases[1:]):
         lines += [
             f"sleep {previous.seconds}",
@@ -217,8 +231,10 @@ def container_script(benchmark_cmd: list[str], rtt_ms: float, phases: list[Phase
         "set +e",
         "wait $BENCH",
         "STATUS=$?",
+        "for P in $ALONGSIDE; do wait $P || STATUS=$?; done",
         "kill $PING $STATS",
         "cat /tmp/link/bench.txt",
+        *(f"echo flow {i}; cat /tmp/link/bench-{i}.txt" for i in range(1, len(alongside) + 1)),
         "cat /tmp/link/stats.txt",
         "sed -n 's/^\\[\\([0-9.]*\\)\\].*time=\\([0-9.]*\\) ms/ping \\1 \\2/p' /tmp/link/ping.txt",
         "exit $STATUS",
@@ -252,11 +268,13 @@ def run_in_container(script: str, image: str, perf: bool = False) -> subprocess.
 class ChokeOutput:
     start: float | None  # epoch seconds when the benchmark was launched; every time below counts from it
     base_rtt_ms: float | None
-    samples: list[tuple[float, float]]  # (seconds since start, MiB/s)
+    samples: list[tuple[float, float]]  # (seconds since start, MiB/s) of the first transfer
     pings: list[tuple[float, float]]  # (seconds since start, RTT ms)
     other: list[str]
     # per kind of stats line, (seconds since start, values); counters are totals since the namespace began
     stats: dict[str, list[tuple[float, dict[str, float]]]] = field(default_factory=dict)
+    # every transfer's samples, by transport and then by transfer, the first transfer included
+    flows: dict[str, dict[int, list[tuple[float, float]]]] = field(default_factory=dict)
 
 
 def parse_stats(kind: str, text: str) -> dict[str, float]:
@@ -294,16 +312,22 @@ def parse_choke_output(stdout: str) -> ChokeOutput:
     out = ChokeOutput(None, None, [], [], [])
     # The benchmark times its samples from its own start, after its sessions are up.
     sample_offset = 0.0
+    flow = 0  # the transfer whose output this is; "flow N" starts transfer N's
     for line in stdout.splitlines():
         fields = line.split()
-        if fields[:1] == ["start"]:
+        if fields[:1] == ["flow"]:
+            flow, sample_offset = int(fields[1]), 0.0
+        elif fields[:1] == ["start"]:
             out.start = float(fields[1])
         elif fields[:1] == ["base_rtt_ms"]:
             out.base_rtt_ms = float(fields[1])
         elif fields[:1] == ["started"] and out.start is not None:
             sample_offset = float(fields[2]) - out.start
         elif fields[:1] == ["sample"]:
-            out.samples.append((float(fields[2]) + sample_offset, float(fields[3])))
+            sample = (float(fields[2]) + sample_offset, float(fields[3]))
+            out.flows.setdefault(fields[1], {}).setdefault(flow, []).append(sample)
+            if flow == 0:
+                out.samples.append(sample)
         elif fields[:1] == ["ping"] and out.start is not None:
             out.pings.append((float(fields[1]) - out.start, float(fields[2])))
         elif fields[:1] in (["qdisc"], ["snmp"], ["ss"], ["cpu"]) and out.start is not None:
@@ -463,27 +487,41 @@ def write_csv(path: Path, rows: list[dict]) -> None:
         writer.writerows(rows)
 
 
-def choke(args: argparse.Namespace, transport: str) -> tuple[bool, list[dict]]:
+def run_choke(args: argparse.Namespace, transports: list[str],
+              name: str) -> tuple[list[Phase], ChokeOutput, float] | None:
+    """One choke run with a transfer per entry of transports, all at once through the bottleneck.
+
+    Prints the run's heading, or why it failed."""
     phases = [Phase(rate, secs) for rate, secs in CHOKE_SCHEDULES[args.choke]]
     t = 0.0
     for phase in phases:
         phase.start = t
         t += phase.seconds
-    benchmark_cmd = [str(args.benchmark), "--transport", transport, "--seconds", str(int(t)),
-                     "--sample-ms", str(SAMPLE_MS[args.choke])]
-    script = container_script(benchmark_cmd, args.rtt_ms, phases, None, args.mtu, queue_ms=args.queue_ms)
+    benchmark_cmds = [[str(args.benchmark), "--transport", transport, "--seconds", str(int(t)),
+                       "--sample-ms", str(SAMPLE_MS[args.choke])] for transport in transports]
+    script = container_script(benchmark_cmds[0], args.rtt_ms, phases, None, args.mtu, queue_ms=args.queue_ms,
+                              alongside=benchmark_cmds[1:])
     proc = run_in_container(script, args.image)
 
     out = parse_choke_output(proc.stdout)
     base_rtt_ms = out.base_rtt_ms if out.base_rtt_ms is not None else args.rtt_ms
     if proc.returncode != 0 or out.start is None:
         sys.stderr.write(proc.stdout + proc.stderr)
-        print(f"{transport}: benchmark failed (exit {proc.returncode})")
+        print(f"{name}: benchmark failed (exit {proc.returncode})")
+        return None
+
+    queue = f"{args.queue_ms:g} ms queue" if args.queue_ms else f"{NETEM_LIMIT}-packet queue"
+    print(f"{name}: choke {args.choke}, RTT {args.rtt_ms:g} ms (measured {base_rtt_ms:.1f} ms), {queue}")
+    return phases, out, base_rtt_ms
+
+
+def choke(args: argparse.Namespace, transport: str) -> tuple[bool, list[dict]]:
+    run = run_choke(args, [transport], transport)
+    if run is None:
         return False, []
+    phases, out, base_rtt_ms = run
 
     results = evaluate(transport, phases, SETTLE_SECONDS[args.choke], out.samples, out.pings, base_rtt_ms)
-    queue = f"{args.queue_ms:g} ms queue" if args.queue_ms else f"{NETEM_LIMIT}-packet queue"
-    print(f"{transport}: choke {args.choke}, RTT {args.rtt_ms:g} ms (measured {base_rtt_ms:.1f} ms), {queue}")
     print("  phase  link_mbit  link_MiB/s  rate_MiB/s  min_sample  queue_delay_ms  result")
     for i, r in enumerate(results):
         link_mib = link_mib_s(r.phase.rate_mbit)
@@ -494,6 +532,65 @@ def choke(args: argparse.Namespace, transport: str) -> tuple[bool, list[dict]]:
     if args.verbose:
         print("\n".join(out.other))
     return all(not r.failures for r in results), timeline(transport, phases, out, base_rtt_ms, args.queue_ms)
+
+
+def total_rate(flows: dict[int, list[tuple[float, float]]], lo: float, hi: float) -> float:
+    """The transfers' rates over (lo, hi], each one's mean, added up."""
+    return sum(statistics.fmean(rates) for samples in flows.values()
+               if (rates := [mib for t, mib in samples if lo < t <= hi]))
+
+
+SHARED_CSV_FIELDS = ["second", "link_mbit", "tcp_mib_s", "utp_mib_s", "utp_sending", "queue_delay_ms"]
+
+
+def shared_seconds(phases: list[Phase], out: ChokeOutput, base_rtt_ms: float) -> list[dict[str, object]]:
+    """One row per second of a shared run: the link's rate, the TCP and total µTP rate, how many µTP
+    transfers sent, and the median queueing delay ("" without a ping)."""
+    utp = out.flows.get("utp", {})
+    rows = []
+    for second in range(1, math.ceil(phases[-1].start + phases[-1].seconds) + 1):
+        lo, hi = second - 1, second
+        delays = queue_delays(out.pings, base_rtt_ms, lo, hi)
+        rows.append({
+            "second": second,
+            "link_mbit": next(p.rate_mbit for p in phases if lo < p.start + p.seconds),
+            "tcp_mib_s": round(total_rate(out.flows.get("tcp", {}), lo, hi), 3),
+            "utp_mib_s": round(total_rate(utp, lo, hi), 3),
+            "utp_sending": sum(1 for samples in utp.values() if any(lo < t <= hi and mib > 0 for t, mib in samples)),
+            "queue_delay_ms": round(statistics.median(delays)) if delays else "",
+        })
+    return rows
+
+
+def shared_choke(args: argparse.Namespace) -> bool:
+    """--utp-connections N [--tcp-alongside]: how the transfers share each phase's link."""
+    transports = ["utp"] * args.utp_connections + (["tcp"] if args.tcp_alongside else [])
+    name = f"{args.utp_connections} utp" + (" + 1 tcp" if args.tcp_alongside else "")
+    run = run_choke(args, transports, name)
+    if run is None:
+        return False
+    phases, out, base_rtt_ms = run
+
+    settle = SETTLE_SECONDS[args.choke]
+    print("  phase  link_mbit  link_MiB/s  tcp_MiB/s  utp_MiB/s  utp_flows  queue_delay_ms")
+    for i, phase in enumerate(phases):
+        lo, hi = phase.start + settle, phase.start + phase.seconds
+        tcp = f"{total_rate(out.flows.get('tcp', {}), lo, hi):9.2f}" if args.tcp_alongside else f"{'-':>9}"
+        utp = out.flows.get("utp", {})
+        # a µTP transfer without a sample in the phase sent nothing
+        sending = sum(1 for samples in utp.values() if any(lo < t <= hi and mib > 0 for t, mib in samples))
+        delays = queue_delays(out.pings, base_rtt_ms, lo, hi)
+        delay = f"{statistics.median(delays):.0f}" if delays else "-"
+        print(f"  {i:5}  {phase.rate_mbit:9g}  {link_mib_s(phase.rate_mbit):10.2f}  {tcp}  "
+              f"{total_rate(utp, lo, hi):9.2f}  {sending:4}/{args.utp_connections:<4}  {delay:>14}")
+    if args.csv:
+        with args.csv.open("w", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=SHARED_CSV_FIELDS)
+            writer.writeheader()
+            writer.writerows(shared_seconds(phases, out, base_rtt_ms))
+    if args.verbose:
+        print("\n".join(out.other))
+    return True
 
 
 def main() -> int:
@@ -518,6 +615,10 @@ def main() -> int:
                         help="step the bottleneck rate during a transfer")
     parser.add_argument("--transport", choices=["utp", "tcp", "both"],
                         help="with --choke, default utp; otherwise passed to the benchmark")
+    parser.add_argument("--utp-connections", type=int, default=1, metavar="N",
+                        help="with --choke: run N µTP transfers at once through the bottleneck")
+    parser.add_argument("--tcp-alongside", action="store_true",
+                        help="with --choke: run a TCP transfer next to the µTP ones")
     parser.add_argument("--csv", type=Path, help="with --choke: write the run second by second to this file")
     parser.add_argument("--image", default=DEFAULT_IMAGE, help="any image with sh and chroot")
     parser.add_argument("-v", "--verbose", action="store_true")
@@ -530,6 +631,8 @@ def main() -> int:
 
     if args.csv and not args.choke:
         parser.error("--csv needs --choke")
+    if (args.utp_connections != 1 or args.tcp_alongside) and not args.choke:
+        parser.error("--utp-connections and --tcp-alongside need --choke")
     if args.queue_ms and not (args.rate_mbit or args.choke):
         parser.error("--queue-ms needs --rate-mbit or --choke: without a rate there is no queue")
     if args.reorder_percent and args.queue_ms:
@@ -537,6 +640,12 @@ def main() -> int:
     if args.choke:
         if args.rate_mbit or args.loss_percent or args.reorder_percent or args.perf or extra:
             parser.error("--choke sets the rate and the benchmark arguments itself")
+        if args.utp_connections < 1:
+            parser.error("--utp-connections needs at least 1")
+        if args.utp_connections > 1 or args.tcp_alongside:
+            if args.transport:
+                parser.error("--utp-connections and --tcp-alongside choose the transports")
+            return 0 if shared_choke(args) else 1
         transport = args.transport or "utp"
         transports = ["tcp", "utp"] if transport == "both" else [transport]
         runs = [choke(args, t) for t in transports]

@@ -144,6 +144,17 @@ python3 tools/profiling/transport/transport-link.py $B --choke long --transport 
 python3 tools/profiling/transport/support/choke-chart.py choke.csv -o choke.md
 ```
 
+A client seeding to many peers runs many µTP connections at once, often next to
+a TCP upload. `--utp-connections N` runs N µTP transfers through the same
+bottleneck, and `--tcp-alongside` adds one TCP transfer, each its own benchmark
+process. The run prints each phase's TCP rate, total µTP rate, how many µTP
+transfers sent and the queueing delay, with no verdicts; `--csv FILE` writes the
+same second by second:
+
+```sh
+python3 tools/profiling/transport/transport-link.py $B --choke long --utp-connections 40 --tcp-alongside --csv shared.csv
+```
+
 Wi-Fi and mobile links drop packets without any congestion. `--loss-percent N`
 drops that share of packets in each direction, to measure how a transport
 recovers from it. `--mtu` sets the link's MTU, 1500 bytes by default.

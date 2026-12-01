@@ -315,6 +315,9 @@ def main() -> int:
         rows = list(csv.DictReader(f))
     if not rows:
         parser.error(f"{args.csv} has no rows")
+    if "transport" not in rows[0]:
+        parser.error(f"{args.csv} is from a --utp-connections or --tcp-alongside run, "
+                     "which this script doesn't draw")
     markdown = render(rows, args.max_points, args.all)
     if args.out:
         args.out.write_text(markdown)
