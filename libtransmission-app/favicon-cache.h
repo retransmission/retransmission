@@ -49,7 +49,7 @@ public:
         return iter != std::end(icons_) ? &iter->second : nullptr;
     }
 
-    void load(std::string_view url_in, IconFunc callback = [](Icon const&) { /*default callback is a no-op */ })
+    void load(std::string_view url_in, IconFunc callback)
     {
         std::call_once(scan_once_flag_, &FaviconCache::scan_file_cache, this);
 
@@ -182,10 +182,14 @@ private:
         return &perm;
     }
 
+    // a member function so tests can specialize it
+    [[nodiscard]] static constexpr std::chrono::seconds fetch_timeout() noexcept
+    {
+        return std::chrono::seconds{ 15 };
+    }
+
     void fetch_waiting()
     {
-        static auto constexpr TimeoutSecs = std::chrono::seconds{ 15 };
-
         while (n_fetches_ < tr_web::MaxTotalConnections) {
             // plain http may all go through one HTTP proxy, which curl can take from the environment
             auto const is_http = !std::empty(waiting_http_) && n_http_fetches_ < tr_web::MaxHostConnections;
@@ -213,7 +217,7 @@ private:
                         }
                     });
                 };
-            web_->fetch({ std::move(fetch.url), std::move(on_fetch_response), nullptr, TimeoutSecs });
+            web_->fetch({ std::move(fetch.url), std::move(on_fetch_response), nullptr, fetch_timeout() });
         }
     }
 
@@ -252,6 +256,8 @@ private:
     std::map<std::string /*sitename*/, Icon, std::less<>> icons_;
 
     std::map<std::string /*sitename*/, InFlight, std::less<>> in_flight_;
+    // Fetches wait here for a free tr_web connection.
+    // Waiting in curl's queue instead would spend their timeout.
     std::deque<WaitingFetch> waiting_http_;
     std::deque<WaitingFetch> waiting_https_;
     size_t n_fetches_ = 0; // in tr_web, including those of answered sites
