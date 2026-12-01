@@ -136,6 +136,17 @@ class ContainerTest(unittest.TestCase):
         self.assertIn("rate 60mbit", changes[3])
         self.assertIn("tc qdisc add dev lo root netem delay 5000us limit 1000 rate 60mbit", lines)
 
+    def test_alongside_transfers_run_at_once_and_count_in_the_status(self):
+        phases = [link.Phase(60, 4)]
+        script = link.container_script(["/b", "1"], 10, phases, None, 1500, alongside=[["/b", "2"], ["/b", "3"]])
+        lines = script.splitlines()
+        launches = [line for line in lines if "/b " in line]
+        self.assertEqual(3, len(launches))
+        self.assertIn("/b 1 > /tmp/link/bench.txt", launches[0])
+        self.assertIn("/b 3 > /tmp/link/bench-2.txt", launches[2])
+        self.assertIn("for P in $ALONGSIDE; do wait $P || STATUS=$?; done", lines)
+        self.assertLess(lines.index("cat /tmp/link/bench.txt"), lines.index("echo flow 2; cat /tmp/link/bench-2.txt"))
+
     def test_perf_privileges_only_with_perf(self):
         plain = link.docker_command("true", "image")
         perf = link.docker_command("true", "image", perf=True)
@@ -164,6 +175,38 @@ class ChokeOutputTest(unittest.TestCase):
         out = link.parse_choke_output("start 1000.0\nstarted utp 1000.4\nsample utp 0.250 6.1\n")
         self.assertEqual(1, len(out.samples))
         self.assertAlmostEqual(0.65, out.samples[0][0])
+
+    def test_each_flow_has_its_own_startup_and_samples(self):
+        out = link.parse_choke_output(
+            "start 1000.0\n"
+            "started utp 1000.4\nsample utp 0.250 6.0\n"
+            "flow 1\nstarted utp 1000.1\nsample utp 0.250 2.0\n"
+            "flow 2\nsample tcp 0.250 3.0\n")
+        self.assertEqual([(0.65, 6.0)], [(round(t, 2), mib) for t, mib in out.samples])  # the first flow's
+        self.assertEqual([0, 1], sorted(out.flows["utp"]))
+        self.assertAlmostEqual(0.35, out.flows["utp"][1][0][0])
+        self.assertEqual({2: [(0.25, 3.0)]}, out.flows["tcp"])  # no "started": no offset
+
+    def test_total_rate_adds_each_flows_mean(self):
+        flows = {0: [(1.0, 2.0), (2.0, 4.0)], 1: [(1.0, 1.0)], 2: [(9.0, 5.0)]}
+        self.assertEqual(4.0, link.total_rate(flows, 0.5, 2.0))  # 3 + 1; flow 2 is outside
+
+    def test_shared_seconds_give_each_seconds_rates_senders_and_delay(self):
+        out = link.parse_choke_output(
+            "start 1000.0\n"
+            "sample utp 0.5 2.0\nsample utp 1.5 0.0\n"
+            "flow 1\nsample utp 0.5 1.0\n"
+            "flow 2\nsample tcp 0.5 3.0\nsample tcp 1.5 4.0\n"
+            "ping 1000.5 30.0\nping 1000.6 50.0\n")
+        phases = [link.Phase(60, 1, start=0.0), link.Phase(4, 1, start=1.0)]
+        rows = link.shared_seconds(phases, out, base_rtt_ms=10.0)
+        self.assertEqual(
+            [{"second": 1, "link_mbit": 60, "tcp_mib_s": 3.0, "utp_mib_s": 3.0, "utp_sending": 2,
+              "queue_delay_ms": 15},
+             {"second": 2, "link_mbit": 4, "tcp_mib_s": 4.0, "utp_mib_s": 0.0, "utp_sending": 0,
+              "queue_delay_ms": ""}],
+            rows)
+        self.assertEqual(link.SHARED_CSV_FIELDS, list(rows[0]))
 
     def test_pings_before_the_start_are_ignored(self):
         out = link.parse_choke_output("ping 999.0 10.0\nstart 1000.0\n")
