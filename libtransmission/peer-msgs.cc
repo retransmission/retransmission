@@ -1855,6 +1855,8 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
 // draining this peer's input buffer for one pass. It is not a disconnect.
 bool tr_peerMsgsImpl::client_got_block(std::unique_ptr<tr::LocalData::BlockData> block_data, tr_block_index_t const block)
 {
+    unset_active_request(block);
+
     auto const n_expected = tor_.block_size(block);
     auto const n_actual = std::size(*block_data);
     if (n_actual != n_expected) {
@@ -1868,7 +1870,6 @@ bool tr_peerMsgsImpl::client_got_block(std::unique_ptr<tr::LocalData::BlockData>
         return false; // another peer beat us to it
     }
 
-    unset_active_request(block);
     publish(tr_peer_event::GotBlock(tor_.block_info(), block));
 
     // A failed write can pause the torrent, which destroys `this`.
