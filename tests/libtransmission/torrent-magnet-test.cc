@@ -4,12 +4,16 @@
 // License text can be found in the licenses/ folder.
 
 #include <string>
+#include <string_view>
 #include <vector>
+
+#include <fmt/format.h>
 
 #include <gtest/gtest.h>
 
 #include <libtransmission/crypto-utils.h> // tr_base64_decode(), tr_sha1
 #include <libtransmission/error.h>
+#include <libtransmission/file.h> // tr_sys_path_exists()
 #include <libtransmission/torrent-magnet.h>
 #include <libtransmission/torrent-metainfo.h>
 
@@ -148,6 +152,117 @@ TEST_F(TorrentMagnetTest, failedSizeIsRedownloaded)
         tor->set_metadata_piece(size, 0, std::data(metainfo_benc), std::size(metainfo_benc));
     });
     EXPECT_TRUE(waitForInSessionThread([tor] { return tor->has_metainfo(); }, 5000));
+}
+
+TEST_F(TorrentMagnetTest, infoDictThatIsNotCanonicalKeepsItsHash)
+{
+    // "name" is out of order, so re-encoding this dict would change its hash
+    static auto constexpr InfoDict = "d4:name1:a6:lengthi1e12:piece lengthi16384e6:pieces20:xxxxxxxxxxxxxxxxxxxxe"sv;
+    static auto constexpr Size = static_cast<int64_t>(std::size(InfoDict));
+    auto const info_hash = tr_sha1::digest(InfoDict);
+
+    // the tracker is saved in the torrent file too, ahead of the info dict
+    auto const magnet_link = fmt::format(
+        "magnet:?xt=urn:btih:{}&tr=https%3A%2F%2Fexample.com%2Fannounce",
+        tr_sha1_string{ info_hash }.sv());
+    auto builder = tr_torrent_builder{ session_ };
+    EXPECT_TRUE(builder.set_metainfo_from_magnet_link(magnet_link));
+    builder.set_paused(true);
+    auto* const tor = tr_torrentNew(&builder, nullptr);
+    ASSERT_NE(nullptr, tor);
+
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(0, tor->get_next_metadata_request(Size, tr_time()));
+        tor->set_metadata_piece(Size, 0, std::data(InfoDict), std::size(InfoDict));
+    });
+
+    EXPECT_TRUE(waitForInSessionThread([tor] { return tor->has_metainfo(); }, 5000));
+    EXPECT_EQ(info_hash, tor->info_hash());
+    expectContents(tor->torrent_file(), fmt::format("d8:announce28:https://example.com/announce4:info{}e", InfoDict));
+
+    // other peers are sent the dict as it arrived
+    EXPECT_EQ(InfoDict, getMetadata(*tor));
+}
+
+TEST_F(TorrentMagnetTest, sourceIsSavedAfterTheInfoDict)
+{
+    static auto constexpr InfoDict = "d6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:xxxxxxxxxxxxxxxxxxxxe"sv;
+    static auto constexpr Size = static_cast<int64_t>(std::size(InfoDict));
+
+    // "source" sorts after "info".
+    // A magnet link has no field for it.
+    // The parser reads one from a Transmission 3.00-style magnet file.
+    auto const info_hash = tr_sha1::digest(InfoDict);
+    auto const magnet_file = fmt::format(
+        "d11:magnet-infod9:info_hash20:{}e6:source3:fooe",
+        std::string_view{ reinterpret_cast<char const*>(std::data(info_hash)), std::size(info_hash) });
+    auto builder = tr_torrent_builder{ session_ };
+    EXPECT_TRUE(builder.set_metainfo(magnet_file));
+    builder.set_paused(true);
+    auto* const tor = tr_torrentNew(&builder, nullptr);
+    ASSERT_NE(nullptr, tor);
+
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(0, tor->get_next_metadata_request(Size, tr_time()));
+        tor->set_metadata_piece(Size, 0, std::data(InfoDict), std::size(InfoDict));
+    });
+
+    EXPECT_TRUE(waitForInSessionThread([tor] { return tor->has_metainfo(); }, 5000));
+    expectContents(tor->torrent_file(), fmt::format("d4:info{}6:source3:fooe", InfoDict));
+}
+
+TEST_F(TorrentMagnetTest, bytesAfterTheInfoDictAreRefused)
+{
+    // a whole info dict, then what would parse as the torrent file's next entry
+    static auto constexpr Metadata = "d6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:xxxxxxxxxxxxxxxxxxxxe3:foo3:bar"sv;
+    static auto constexpr Size = static_cast<int64_t>(std::size(Metadata));
+    auto const info_hash = tr_sha1::digest(Metadata);
+
+    auto builder = tr_torrent_builder{ session_ };
+    EXPECT_TRUE(builder.set_metainfo_from_magnet_link(tr_sha1_string{ info_hash }.sv()));
+    builder.set_paused(true);
+    auto* const tor = tr_torrentNew(&builder, nullptr);
+    ASSERT_NE(nullptr, tor);
+
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(0, tor->get_next_metadata_request(Size, tr_time()));
+        tor->set_metadata_piece(Size, 0, std::data(Metadata), std::size(Metadata));
+    });
+
+    // the download is dropped and the torrent keeps the hash it was added with
+    EXPECT_TRUE(waitForInSessionThread([tor] { return tor->get_metadata_percent().total() == 0U; }, 5000));
+    EXPECT_FALSE(tor->has_metainfo());
+    EXPECT_EQ(info_hash, tor->info_hash());
+    EXPECT_FALSE(tr_sys_path_exists(tor->torrent_file()));
+}
+
+TEST_F(TorrentMagnetTest, infoDictElsewhereInTheFileIsRefused)
+{
+    // the torrent file's "info" entry gets the string "abc".
+    // A second "info" starts a dict that the metadata doesn't finish.
+    static auto constexpr Metadata = "3:abc4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:xxxxxxxxxx"sv;
+    static auto constexpr Size = static_cast<int64_t>(std::size(Metadata));
+
+    // `6:source1:` supplies the last 10 bytes of "pieces", and the source, "e", ends the dict.
+    // That dict is as long as the metadata but starts 11 bytes into it.
+    auto const info_hash = tr_sha1::digest(Metadata);
+    auto const magnet_file = fmt::format(
+        "d11:magnet-infod9:info_hash20:{}e6:source1:ee",
+        std::string_view{ reinterpret_cast<char const*>(std::data(info_hash)), std::size(info_hash) });
+    auto builder = tr_torrent_builder{ session_ };
+    EXPECT_TRUE(builder.set_metainfo(magnet_file));
+    builder.set_paused(true);
+    auto* const tor = tr_torrentNew(&builder, nullptr);
+    ASSERT_NE(nullptr, tor);
+
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(0, tor->get_next_metadata_request(Size, tr_time()));
+        tor->set_metadata_piece(Size, 0, std::data(Metadata), std::size(Metadata));
+    });
+
+    EXPECT_TRUE(waitForInSessionThread([tor] { return tor->get_metadata_percent().total() == 0U; }, 5000));
+    EXPECT_FALSE(tor->has_metainfo());
+    EXPECT_FALSE(tr_sys_path_exists(tor->torrent_file()));
 }
 
 TEST_F(TorrentMagnetTest, unaskedSizeIsForgotten)
