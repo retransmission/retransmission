@@ -1451,6 +1451,7 @@ private:
     void finish_completion(bool recent_change, bool was_running, bool after_kill = false) const;
 
     void start_in_session_thread();
+    void maybe_finish_stop_close();
 
     [[nodiscard]] bool is_new_torrent_a_seed();
 
@@ -1569,6 +1570,7 @@ private:
 
     bool is_deleting_ = false;
     bool removal_queued_ = false;
+    bool pending_stop_close_ = false;
     bool is_dirty_ = false;
     bool is_queued_ = false;
     bool is_running_ = false;

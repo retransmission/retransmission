@@ -718,16 +718,33 @@ void tr_torrent::stop_now()
     stopped_(this);
     session->announcer_->stopTorrent(this);
 
-    // Save once the writes in flight land, so the resume file lists them.
+    // Close files and save the resume file once in-flight writes and any
+    // piece hashes they trigger have settled, so those hashes can use
+    // retained block buffers and no newly opened fd is left behind.
     // The times above changed without marking the torrent dirty.
     set_dirty();
+    pending_stop_close_ = true;
+    maybe_finish_stop_close();
+
+    set_is_queued(false);
+}
+
+void tr_torrent::maybe_finish_stop_close()
+{
+    if (!pending_stop_close_ || is_running_ || is_deleting_ || verify_state_ != VerifyState::None) {
+        return;
+    }
+
+    if (!blocks_pending_write_.has_none() || !std::empty(hash_tokens_)) {
+        return;
+    }
+
+    pending_stop_close_ = false;
     session->local_data.close_torrent(id(), [session = this->session](tr_torrent_id_t const tor_id) {
         if (auto* const tor = session->torrents().get(tor_id); tor != nullptr && !tor->is_deleting_) {
             tor->save_resume_file();
         }
     });
-
-    set_is_queued(false);
 }
 
 void tr_torrentRemoveInSessionThread(tr_torrent* const tor, bool const delete_flag)
@@ -1696,6 +1713,7 @@ void tr_torrentVerify(tr_torrent* const torrent_in)
         }
 
         tr_logAddTraceTor(tor, "Queued for verification");
+        tor->pending_stop_close_ = false;
         tor->set_verify_state(tr_torrent::VerifyState::Queued);
         auto const token = ++tor->verify_token_;
         session->local_data.close_torrent(tor->id(), [session, token](tr_torrent_id_t const id) {
@@ -2399,16 +2417,16 @@ void tr_torrent::test_pieces(std::span<tr_piece_index_t const> const pieces)
                 // A neighbor that failed its hash takes back the block it shares
                 // with this piece. The result is about data this piece no longer
                 // has, and the piece is hashed again once that block is rewritten.
-                if (!tor->is_piece_written(tested)) {
-                    return;
+                if (tor->is_piece_written(tested)) {
+                    if (hash && *hash == tor->piece_hash(tested)) {
+                        tor->checked_pieces_.set(tested);
+                        tor->count_written_blocks(tor->block_span_for_piece(tested));
+                    } else {
+                        tor->on_piece_failed(tested);
+                    }
                 }
 
-                if (hash && *hash == tor->piece_hash(tested)) {
-                    tor->checked_pieces_.set(tested);
-                    tor->count_written_blocks(tor->block_span_for_piece(tested));
-                } else {
-                    tor->on_piece_failed(tested);
-                }
+                tor->maybe_finish_stop_close();
             });
     }
 }
@@ -2518,6 +2536,7 @@ void tr_torrent::on_block_written(tr_block_index_t const block, tr_error const& 
             error_.set_local_error(error.message());
             tr_torrentStop(this);
         }
+        maybe_finish_stop_close();
         return;
     }
 
@@ -2531,6 +2550,7 @@ void tr_torrent::on_block_written(tr_block_index_t const block, tr_error const& 
     }
     test_pieces(pieces);
     count_written_blocks({ .begin = block, .end = block + 1U });
+    maybe_finish_stop_close();
 }
 
 // ---
