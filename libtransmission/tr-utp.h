@@ -36,10 +36,10 @@ void tr_utp_issue_deferred_acks(tr_session* ss);
 // unfragmented, but never below 576, where libutp's MTU search stops.
 [[nodiscard]] uint16_t tr_utp_udp_mtu(int family, std::optional<size_t> route_mtu) noexcept;
 
-// The MTU of the IPv4 route from `from` (the address µTP's socket is bound to) to `to`, as the system
-// reports it: the outgoing interface's, unless the route sets a lower one; on Linux and Windows also a
-// lower path MTU the system has learnt. Unknown for IPv6, on systems without such a lookup, and where it
-// fails.
+// The MTU of the IPv4 route to `to`, as the system reports it: the outgoing interface's, unless the route
+// sets a lower one. On Linux and Windows the route is the one from `from` (the address µTP's socket is
+// bound to), and a lower path MTU the system has learnt counts too; macOS and the BSDs look up `to` alone.
+// Unknown for IPv6, on systems without such a lookup, and where it fails.
 [[nodiscard]] std::optional<size_t> tr_utp_route_mtu(
     struct sockaddr const* to,
     socklen_t tolen,
