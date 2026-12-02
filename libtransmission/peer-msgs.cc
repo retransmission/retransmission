@@ -12,13 +12,13 @@
 #include <deque>
 #include <functional> // std::greater
 #include <iterator>
+#include <list>
 #include <memory> // std::unique_ptr
 #include <optional>
 #include <queue>
 #include <ratio>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -247,8 +247,9 @@ struct tr_incoming {
     MessageBuffer payload;
 
     struct incoming_piece_data {
-        explicit incoming_piece_data(uint32_t block_size)
-            : buf{ std::make_unique<tr::LocalData::BlockData>() }
+        incoming_piece_data(tr_block_index_t block_in, uint32_t block_size)
+            : block{ block_in }
+            , buf{ std::make_unique<tr::LocalData::BlockData>() }
             , block_size_{ block_size }
         {
             buf->resize(block_size);
@@ -272,6 +273,7 @@ struct tr_incoming {
             return have_.count() >= block_size_;
         }
 
+        tr_block_index_t const block;
         std::unique_ptr<tr::LocalData::BlockData> buf;
 
     private:
@@ -279,7 +281,12 @@ struct tr_incoming {
         uint32_t const block_size_;
     };
 
-    std::unordered_map<tr_block_index_t, incoming_piece_data> blocks;
+    // Blocks arriving in more than one Piece message, oldest first.
+    // A peer sends a block's parts back to back, so one that still waits
+    // for parts while newer blocks arrive was most likely abandoned.
+    // Starting one more than MaxPartialBlocks drops the oldest.
+    static constexpr auto MaxPartialBlocks = size_t{ 8U };
+    std::list<incoming_piece_data> blocks;
 };
 
 #define myLogMacro(msgs, level, text) \
@@ -1819,7 +1826,14 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
     }
 
     auto& blocks = incoming_.blocks;
-    auto& incoming_block = blocks.try_emplace(block, block_size).first->second;
+    auto iter = std::ranges::find(blocks, block, &tr_incoming::incoming_piece_data::block);
+    if (iter == std::ranges::end(blocks)) {
+        if (std::size(blocks) >= tr_incoming::MaxPartialBlocks) {
+            blocks.pop_front();
+        }
+        iter = blocks.emplace(std::end(blocks), block, block_size);
+    }
+    auto& incoming_block = *iter;
     payload.to_buf(std::span{ incoming_block.buf->data() + loc.block_offset, len });
 
     if (!incoming_block.add_span(loc.block_offset, loc.block_offset + len)) {
@@ -1831,7 +1845,7 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
     }
 
     auto block_buf = std::move(incoming_block.buf);
-    blocks.erase(block); // note: invalidates `incoming_block` local
+    blocks.erase(iter); // note: invalidates `incoming_block` local
     auto const ok = client_got_block(std::move(block_buf), block);
     return { ok ? ReadState::Now : ReadState::Err, len };
 }
