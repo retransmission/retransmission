@@ -67,6 +67,12 @@ namespace
     return is_span_in_torrent(desc, span, LocalData::max_hash_span_bytes());
 }
 
+// A write's span fits in its buffer.
+[[nodiscard]] bool is_valid_write(tr_byte_span_t const span, BlockData const* const data) noexcept
+{
+    return data != nullptr && span.is_valid() && span.size() <= std::size(*data);
+}
+
 // The first `n` bytes of `scratch`, which grows to hold them and never
 // shrinks. A read or a copy overwrites them, so zeroing them first would
 // waste a pass over up to MaxRunBytes.
@@ -292,6 +298,13 @@ void sync_partial_suffix_on_disk(StorageDescriptor const& desc, tr_file_index_t 
     }
 }
 
+void sync_partial_suffixes_on_disk(StorageDescriptor const& desc, tr_bitfield const& complete)
+{
+    for (tr_file_index_t file = 0, n_files = desc.files.file_count(); file < n_files; ++file) {
+        sync_partial_suffix_on_disk(desc, file, complete.test(file));
+    }
+}
+
 } // namespace detail
 
 LocalData::LocalData(tr_open_files& open_files, DescriptorProvider provider)
@@ -404,7 +417,7 @@ void LocalData::write(
     }
 
     auto error = tr_error{};
-    if (!byte_span.is_valid() || data == nullptr || byte_span.size() > std::size(*data)) {
+    if (!detail::is_valid_write(byte_span, data.get())) {
         error = tr_error::from_errno(EINVAL);
     } else if (auto const desc = provider_(id); desc) {
         error = tr_ioWrite(
@@ -432,9 +445,7 @@ void LocalData::close_torrent(
     open_files_.close_torrent(tor_id);
     if (sync_complete) {
         if (auto const desc = provider_(tor_id); desc) {
-            for (tr_file_index_t file = 0, n_files = desc->files.file_count(); file < n_files; ++file) {
-                detail::sync_partial_suffix_on_disk(*desc, file, sync_complete->test(file));
-            }
+            detail::sync_partial_suffixes_on_disk(*desc, *sync_complete);
         }
     }
     if (on_close) {
@@ -446,17 +457,17 @@ void LocalData::close_file(
     tr_torrent_id_t const tor_id,
     tr_file_index_t const file_num,
     OnClose on_close, // NOLINT(performance-unnecessary-value-param)
-    std::optional<bool> const sync_complete)
+    bool const strip_partial_suffix)
 {
     if (threaded_) {
-        threaded_->close_file(tor_id, file_num, std::move(on_close), sync_complete);
+        threaded_->close_file(tor_id, file_num, std::move(on_close), strip_partial_suffix);
         return;
     }
 
     open_files_.close_file(tor_id, file_num);
-    if (sync_complete) {
+    if (strip_partial_suffix) {
         if (auto const desc = provider_(tor_id); desc && file_num < desc->files.file_count()) {
-            detail::sync_partial_suffix_on_disk(*desc, file_num, *sync_complete);
+            detail::sync_partial_suffix_on_disk(*desc, file_num, true);
         }
     }
     if (on_close) {
