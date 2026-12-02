@@ -486,14 +486,14 @@ void gtr_text_buffer_set_text(Glib::RefPtr<Gtk::TextBuffer> const& b, Glib::ustr
 }
 
 // the fields that `refreshInfo()` shows
-constexpr auto InfoFields = tr::app::Torrent::have_total_fields() |
+constexpr auto InfoFields = tr::app::Torrent::available_fields() |
+    tr::app::Torrent::have_total_fields() |
     tr::app::Torrent::fields<TR_KEY_activity_date,
                              TR_KEY_added_date,
                              TR_KEY_comment,
                              TR_KEY_corrupt_ever,
                              TR_KEY_creator,
                              TR_KEY_date_created,
-                             TR_KEY_desired_available,
                              TR_KEY_download_dir,
                              TR_KEY_downloaded_ever,
                              TR_KEY_error_string,
@@ -673,12 +673,11 @@ void DetailsDialog::Impl::refreshInfo()
         auto const have_total = sum(torrents, &Torrent::have_total);
         auto const have_unchecked = sum(torrents, &Torrent::have_unchecked);
         auto const left_until_done = sum(torrents, &Torrent::left_until_done);
-        auto const available = size_when_done.base_quantity() - left_until_done.base_quantity() +
-            sum(torrents, &Torrent::desired_available).base_quantity();
+        auto const available = sum(torrents, &Torrent::available);
 
         auto const current_size = tr_strlsize(have_total);
         auto const percent_done = Percent{ have_total.base_quantity(), size_when_done.base_quantity() }.to_string();
-        auto const percent_available = Percent{ available, size_when_done.base_quantity() }.to_string();
+        auto const percent_available = Percent{ available.base_quantity(), size_when_done.base_quantity() }.to_string();
 
         if (have_unchecked.is_zero() && left_until_done.is_zero()) {
             str = fmt::format(

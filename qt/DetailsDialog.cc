@@ -524,8 +524,7 @@ void DetailsDialog::refreshUI()
                 have_verified += tor->have_valid().base_quantity();
                 size_when_done += tor->size_when_done().base_quantity();
                 left_until_done += tor->left_until_done().base_quantity();
-                available += tor->size_when_done().base_quantity() - tor->left_until_done().base_quantity() +
-                    tor->desired_available().base_quantity();
+                available += tor->available().base_quantity();
             }
         }
 
