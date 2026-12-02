@@ -357,6 +357,26 @@ TEST_F(AppRpcClientTest, signalsAuthRequiredOn401)
     EXPECT_EQ(1, auth_signals);
 }
 
+TEST_F(AppRpcClientTest, aStopOnAuthRequiredEndsTheReply)
+{
+    auto const server = MockRpcServer{ /*advertise_tr5=*/false, /*require_auth=*/true };
+    auto loop = UiLoop{};
+    auto client = RpcClient{ loop.marshaler() };
+    client.start(server.url());
+
+    auto network_responses = 0;
+    auto reads = 0;
+    auto const auth_tag = client.auth_required.connect_scoped([&client] { client.stop(); });
+    auto const response_tag = client.network_response.connect_scoped([&network_responses] { ++network_responses; });
+    auto const read_tag = client.data_read_progress.connect_scoped([&reads] { ++reads; });
+
+    auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
+    EXPECT_TRUE(response.network_error);
+    EXPECT_EQ(0, network_responses);
+    EXPECT_EQ(0, reads);
+    EXPECT_FALSE(client.has_network_error());
+}
+
 TEST_F(AppRpcClientTest, authenticatesWithSuppliedCredentials)
 {
     auto server = MockRpcServer{ /*advertise_tr5=*/false, /*require_auth=*/true };
