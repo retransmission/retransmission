@@ -17,6 +17,7 @@
 #include <optional>
 #include <queue>
 #include <ratio>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -704,7 +705,7 @@ private:
     void maybe_send_metadata_requests(time_t now);
     [[nodiscard]] size_t add_next_metadata_piece();
     [[nodiscard]] bool start_next_read(uint64_t now_msec);
-    void on_upload_read(peer_request const& req, tr_error const& error, std::unique_ptr<tr::LocalData::BlockData> data);
+    void on_upload_read(peer_request const& req, tr_error const& error, std::span<uint8_t const> data);
 
     [[nodiscard]] size_t fill_output_buffer_impl(time_t now_sec, uint64_t now_msec);
     void fill_output_buffer(time_t now_sec, uint64_t now_msec)
@@ -2222,17 +2223,14 @@ void tr_peerMsgsImpl::check_request_timeout(time_t const now)
         req.length,
         [weak = weak_from_this(), req](tr_torrent_id_t, tr_byte_span_t, tr_error const& error, auto data) {
             if (auto const self = weak.lock(); self) {
-                self->on_upload_read(req, error, std::move(data));
+                self->on_upload_read(req, error, data);
             }
         });
 
     return true;
 }
 
-void tr_peerMsgsImpl::on_upload_read(
-    peer_request const& req,
-    tr_error const& error,
-    std::unique_ptr<tr::LocalData::BlockData> data)
+void tr_peerMsgsImpl::on_upload_read(peer_request const& req, tr_error const& error, std::span<uint8_t const> const data)
 {
     TR_ASSERT(n_bytes_reading_ >= req.length);
     n_bytes_reading_ -= req.length;
@@ -2251,12 +2249,12 @@ void tr_peerMsgsImpl::on_upload_read(
         // We may have lost the piece while the read was in flight. A piece
         // loses the block it shares with a neighbor that fails its hash,
         // and that block is then written again, maybe under this read.
-        if (error || data == nullptr || std::size(*data) < req.length || !tor_.has_piece(req.index)) {
+        if (error || std::size(data) < req.length || !tor_.has_piece(req.index)) {
             if (io_->supports_fext()) {
                 protocol_send_reject(req);
             }
         } else {
-            auto const piece_data = std::string_view{ reinterpret_cast<char const*>(data->data()), req.length };
+            auto const piece_data = std::string_view{ reinterpret_cast<char const*>(std::data(data)), req.length };
             protocol_send_message(BtPeerMsgs::Piece, req.index, req.offset, piece_data);
         }
     }
