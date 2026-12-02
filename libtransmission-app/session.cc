@@ -910,6 +910,18 @@ void Session::refresh_session_stats()
     });
 }
 
+void Session::reset_session_stats()
+{
+    send(TR_KEY_session_stats_reset, {}, [this](RpcResponse const& response) {
+        if (!response.success) {
+            session_stats_reset_failed(response.errmsg);
+            return;
+        }
+
+        refresh_session_stats();
+    });
+}
+
 void Session::import_session_stats(tr_variant::Map const& args)
 {
     if (auto const* const current = args.find_if<tr_variant::Map>(TR_KEY_current_stats)) {

@@ -763,6 +763,26 @@ TEST_F(AppSessionErrorReplyTest, leavesTheListAlone)
     EXPECT_EQ(1U, session_.torrents().size());
 }
 
+// e.g. a session that predates the method
+TEST_F(AppSessionErrorReplyTest, aFailedStatsResetFiresTheSignal)
+{
+    static auto constexpr ErrorBody = R"({"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"Method not found"}})"sv;
+    auto server = MockRpcServer{ /*advertise_tr5=*/true, /*require_auth=*/false, std::string{ ErrorBody } };
+    rpc_.start(server.url());
+
+    auto errmsg = std::optional<std::string>{};
+    auto const failed_tag = session_.session_stats_reset_failed.connect_scoped(
+        [&errmsg](std::string_view const msg) { errmsg = std::string{ msg }; });
+    auto updates = 0;
+    auto const updated_tag = session_.stats_updated.connect_scoped([&updates] { ++updates; });
+
+    session_.reset_session_stats();
+    ASSERT_TRUE(loop_.pump_until([&errmsg] { return errmsg.has_value(); }));
+    EXPECT_EQ("Method not found"sv, *errmsg);
+    loop_.drain();
+    EXPECT_EQ(0, updates);
+}
+
 // A toolkit's event queue outlives the Session, so a torrent_get reply may be delivered after it is gone.
 TEST_F(AppSessionRpcTest, aTorrentReplyToADestroyedSessionDoesNothing)
 {
@@ -1569,6 +1589,20 @@ TEST_F(AppSessionRpcTest, refreshSessionStatsImportsTheReply)
     EXPECT_EQ(1, updates);
     EXPECT_GE(session_.stats().sessionCount, 1U);
     EXPECT_GE(session_.cumulative_stats().sessionCount, 1U);
+}
+
+TEST_F(AppSessionRpcTest, resetSessionStatsZeroesThemAndRefreshes)
+{
+    auto updates = 0;
+    auto const tag = session_.stats_updated.connect_scoped([&updates] { ++updates; });
+    session_.refresh_session_stats();
+    ASSERT_TRUE(loop_.pump_until([&updates] { return updates == 1; }));
+    ASSERT_GE(session_.cumulative_stats().sessionCount, 1U);
+
+    session_.reset_session_stats();
+    ASSERT_TRUE(loop_.pump_until([&updates] { return updates == 2; }));
+    EXPECT_EQ(0U, session_.stats().sessionCount);
+    EXPECT_EQ(0U, session_.cumulative_stats().sessionCount);
 }
 
 TEST_F(AppSessionRpcTest, refreshSessionInfoImportsTheReply)

@@ -9,7 +9,7 @@
 #include "Session.h"
 #include "Utils.h"
 
-#include <libtransmission/transmission.h>
+#include <libtransmission/values.h>
 
 #include <gtkmm/label.h>
 #include <gtkmm/messagedialog.h>
@@ -21,6 +21,8 @@
 #include <sigslot/signal.hpp>
 
 #include <memory>
+#include <string>
+#include <string_view>
 
 static auto constexpr TR_RESPONSE_RESET = 1;
 
@@ -37,6 +39,7 @@ public:
 private:
     void updateStats();
     void dialogResponse(int response);
+    void onResetFailed(std::string_view errmsg);
 
 private:
     StatsDialog& dialog_;
@@ -55,6 +58,7 @@ private:
     Gtk::Label* all_sessions_lb_;
 
     sigslot::scoped_connection stats_connection_;
+    sigslot::scoped_connection reset_failed_connection_;
 };
 
 namespace
@@ -93,6 +97,20 @@ void StatsDialog::Impl::updateStats()
     setLabelFromRatio(all_ratio_lb_, total.ratio);
 }
 
+void StatsDialog::Impl::onResetFailed(std::string_view const errmsg)
+{
+    auto w = std::make_shared<Gtk::MessageDialog>(
+        dialog_,
+        _("Couldn't reset statistics"),
+        false,
+        TR_GTK_MESSAGE_TYPE(ERROR),
+        TR_GTK_BUTTONS_TYPE(CLOSE),
+        true);
+    w->set_secondary_text(std::string{ errmsg });
+    w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
+    w->show();
+}
+
 void StatsDialog::Impl::dialogResponse(int response)
 {
     if (response == TR_RESPONSE_RESET) {
@@ -109,9 +127,8 @@ void StatsDialog::Impl::dialogResponse(int response)
             _("These statistics are for your information only. "
               "Resetting them doesn't affect the statistics logged by your BitTorrent trackers."));
         w->signal_response().connect([this, w](int inner_response) mutable {
-            if (auto* const session = core_->get_session(); inner_response == TR_RESPONSE_RESET && session != nullptr) {
-                tr_sessionClearStats(session);
-                core_->refresh_session_stats();
+            if (inner_response == TR_RESPONSE_RESET) {
+                core_->reset_session_stats();
             }
             w.reset();
         });
@@ -160,5 +177,6 @@ StatsDialog::Impl::Impl(StatsDialog& dialog, Glib::RefPtr<Gtk::Builder> const& b
 
     // the session poll refreshes the stats every tick
     stats_connection_ = core_->stats_updated.connect_scoped(&Impl::updateStats, this);
+    reset_failed_connection_ = core_->session_stats_reset_failed.connect_scoped(&Impl::onResetFailed, this);
     updateStats();
 }
