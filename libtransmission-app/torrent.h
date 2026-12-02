@@ -758,6 +758,23 @@ public:
         return active_peers_down() + peers_getting_from_us_;
     }
 
+    [[nodiscard]] static consteval TorrentFieldSet shows_speed_fields() noexcept
+    {
+        return metadata_percent_complete_fields() | active_peer_count_fields();
+    }
+
+    // Once the torrent has its metadata, the download speed shows while it downloads,
+    // and the upload speed while it downloads or uploads.
+    [[nodiscard]] bool shows_speed_down() const noexcept
+    {
+        return active_peers_down() != 0U && has_metadata();
+    }
+
+    [[nodiscard]] bool shows_speed_up() const noexcept
+    {
+        return active_peer_count() != 0U && has_metadata();
+    }
+
     [[nodiscard]] constexpr auto peer_limit() const noexcept
     {
         return peer_limit_;

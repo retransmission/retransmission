@@ -737,9 +737,9 @@ void MainWindow::refreshTrayIcon(tr::app::TransferStats const& stats)
 void MainWindow::refreshStatusBar(tr::app::TransferStats const& stats)
 {
     ui_.uploadSpeedLabel->setText(Speed{ stats.speed_up }.toUploadQstring());
-    ui_.uploadSpeedLabel->setVisible(stats.shows_speed_up());
+    ui_.uploadSpeedLabel->setVisible(stats.shows_speed_up);
     ui_.downloadSpeedLabel->setText(Speed{ stats.speed_down }.toDownloadQstring());
-    ui_.downloadSpeedLabel->setVisible(stats.shows_speed_down());
+    ui_.downloadSpeedLabel->setVisible(stats.shows_speed_down);
 
     auto const st = tr::app::statusbar_stats(
         prefs_.get<StatsMode>(TR_KEY_statusbar_stats),
