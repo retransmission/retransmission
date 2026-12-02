@@ -93,7 +93,7 @@ bool Utils::trashOrRemove(std::string_view const filename, tr_error* const error
 
 QString Utils::withAppName(QString text)
 {
-    return text.replace(QStringLiteral("{appname}"), QStringLiteral(TR_PROJ_APPNAME_CAPITALIZED));
+    return text.replace(QStringLiteral("{appname}"), QStringLiteral(TR_PROJ_APPNAME_TITLECASE));
 }
 
 QString Utils::removeTrailingDirSeparator(QString const& path)

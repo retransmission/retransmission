@@ -1363,7 +1363,7 @@ void tr_peerMsgsImpl::send_ltep_handshake()
     // Client name and version (as a utf-8 string). This is a much more
     // reliable way of identifying the client than relying on the
     // peer id encoding.
-    val.try_emplace(TR_KEY_v, tr_variant::unmanaged_string(TR_PROJ_APPNAME_CAPITALIZED " " USERAGENT_PREFIX));
+    val.try_emplace(TR_KEY_v, tr_variant::unmanaged_string(TR_USER_AGENT_NAME " " TR_USER_AGENT_VERSION));
 
     // https://www.bittorrent.org/beps/bep_0021.html
     // A peer that is a partial seed SHOULD include an extra header in

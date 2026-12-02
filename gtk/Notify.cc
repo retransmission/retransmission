@@ -212,7 +212,7 @@ void gtr_notify_torrent_completed(Glib::RefPtr<Session> const& core, tr::app::Pr
         "Notify",
         [n](auto& res) { notify_callback(res, n); },
         gtr_variant_tuple(
-            Glib::ustring(TR_PROJ_APPNAME_CAPITALIZED), // app_name
+            Glib::ustring(TR_PROJ_APPNAME_TITLECASE), // app_name
             0U, // replaces_id
             Glib::ustring(TR_GTK_ICON_NAME), // app_icon
             Glib::ustring(_("Torrent Complete")), // summary
@@ -250,7 +250,7 @@ void gtr_notify_torrent_added(Glib::RefPtr<Session> const& core, tr::app::Prefs 
         "Notify",
         [n](auto& res) { notify_callback(res, n); },
         gtr_variant_tuple(
-            Glib::ustring(TR_PROJ_APPNAME_CAPITALIZED), // app_name
+            Glib::ustring(TR_PROJ_APPNAME_TITLECASE), // app_name
             0U, // replaces
             Glib::ustring(TR_GTK_ICON_NAME), // icon_name
             Glib::ustring(_("Torrent Added")), //  summary

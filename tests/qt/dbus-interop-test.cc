@@ -370,7 +370,7 @@ private slots:
         // Only a private dbus-run-session bus can host what follows.
         if (auto const* const iface = QDBusConnection::sessionBus().interface();
             iface != nullptr && QDBusReply<bool>{ iface->isServiceRegistered(ServiceName) }.value()) {
-            QTest::qSkip("another " TR_PROJ_APPNAME_CAPITALIZED " owns this bus", __FILE__, __LINE__);
+            QTest::qSkip("another " TR_PROJ_APPNAME_TITLECASE " owns this bus", __FILE__, __LINE__);
             return;
         }
     }

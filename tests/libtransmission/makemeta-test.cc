@@ -175,7 +175,7 @@ TEST_F(MakemetaTest, anonymizeFalse)
     auto builder = tr_metainfo_builder{ filename };
     builder.set_anonymize(false);
     auto const metainfo = testBuilder(builder);
-    EXPECT_TRUE(metainfo.creator().sv().contains(TR_PROJ_APPNAME_CAPITALIZED)) << metainfo.creator().sv();
+    EXPECT_TRUE(metainfo.creator().sv().contains(TR_PROJ_APPNAME_TITLECASE)) << metainfo.creator().sv();
     auto const now = time(nullptr);
     EXPECT_LE(metainfo.date_created(), now);
     EXPECT_LE(now - 60, metainfo.date_created());

@@ -65,7 +65,7 @@ struct evbuffer;
  * http://www.webappsec.org/lists/websecurity/archive/2008-04/msg00037.html */
 #define REQUIRE_SESSION_ID
 
-#define MY_REALM TR_PROJ_APPNAME_CAPITALIZED
+#define MY_REALM TR_PROJ_APPNAME_TITLECASE
 
 using namespace std::literals;
 
@@ -489,9 +489,9 @@ void handle_web_client(struct evhttp_request* req, tr_rpc_server const* server)
         send_simple_response(
             req,
             HTTP_NOTFOUND,
-            "<p>Couldn't find " TR_PROJ_APPNAME_CAPITALIZED
+            "<p>Couldn't find " TR_PROJ_APPNAME_TITLECASE
             "'s web interface files!</p>"
-            "<p>Users: to tell " TR_PROJ_APPNAME_CAPITALIZED
+            "<p>Users: to tell " TR_PROJ_APPNAME_TITLECASE
             " where to look, "
             "set the TRANSMISSION_WEB_HOME environment "
             "variable to the folder where the web interface's "
@@ -765,7 +765,7 @@ void handle_request(struct evhttp_request* req, void* arg)
         handle_web_client(req, server);
     } else if (!isHostnameAllowed(server, req)) {
         static auto constexpr Body =
-            "<p>" TR_PROJ_APPNAME_CAPITALIZED
+            "<p>" TR_PROJ_APPNAME_TITLECASE
             " received your request, but the hostname was unrecognized.</p>"
             "<p>To fix this, choose one of the following options:"
             "<ul>"

@@ -427,14 +427,14 @@ void register_magnet_link_handler()
     try {
         auto const app = Gio::AppInfo::create_from_commandline(
             TR_GTK_EXECUTABLE_NAME,
-            TR_PROJ_APPNAME_CAPITALIZED,
+            TR_PROJ_APPNAME_TITLECASE,
             TR_GIO_APP_INFO_CREATE_FLAGS(SUPPORTS_URIS));
         app->set_as_default_for_type(content_type);
     } catch (Gio::Error const& e) {
         gtr_warning(
             fmt::format(
                 "Couldn't register {appname} as a {content_type} handler: {error} ({error_code})",
-                fmt::arg("appname", TR_PROJ_APPNAME_CAPITALIZED),
+                fmt::arg("appname", TR_PROJ_APPNAME_TITLECASE),
                 fmt::arg("content_type", content_type),
                 fmt::arg("error", e.what()),
                 fmt::arg("error_code", static_cast<int>(e.code()))));

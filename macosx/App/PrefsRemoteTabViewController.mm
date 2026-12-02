@@ -19,7 +19,7 @@ typedef NS_ENUM(NSUInteger, RPCIPSegment) {
     RPCIPSegmentRemove = 1,
 };
 
-static char const* const kRPCKeychainService = TR_PROJ_APPNAME_CAPITALIZED ":Remote";
+static char const* const kRPCKeychainService = TR_PROJ_APPNAME_TITLECASE ":Remote";
 static char const* const kRPCKeychainName = "Remote";
 
 static NSString* const kWebUIURLFormat = @"http://localhost:%ld/";
