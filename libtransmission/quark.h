@@ -153,6 +153,8 @@ enum // NOLINT(performance-enum-size)
     TR_KEY_dht_enabled,
     TR_KEY_disk_io_threads,
     TR_KEY_disk_stats,
+    TR_KEY_disk_write_batch_mib,
+    TR_KEY_disk_write_batch_ms,
     TR_KEY_disk_write_budget_mib,
     TR_KEY_dnd,
     TR_KEY_done_date_kebab_APICOMPAT,

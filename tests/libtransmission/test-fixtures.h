@@ -603,13 +603,15 @@ protected:
         return *settings_;
     }
 
-    // Fills in any missing setting with one that keeps a session quiet and off the network.
+    // Fills in any missing setting with one that keeps a session quiet and off the network,
+    // and writes its blocks at once instead of in batches that tests would wait out.
     // Tests that start one of their own want the same treatment.
     void applyQuietDefaults(tr::Settings& settings) const
     {
         settings.try_emplace(TR_KEY_port_forwarding_enabled, false);
         settings.try_emplace(TR_KEY_dht_enabled, false);
         settings.try_emplace(TR_KEY_message_level, verbose_ ? TR_LOG_DEBUG : TR_LOG_ERROR);
+        settings.try_emplace(TR_KEY_disk_write_batch_ms, int64_t{ 0 });
 
         // disable ip query
         settings.insert_or_assign(TR_KEY_ip_endpoints_ipv4, tr_variant::Vector{});
