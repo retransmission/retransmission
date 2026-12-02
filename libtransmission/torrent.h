@@ -1434,14 +1434,16 @@ private:
         std::function<std::string()> path,
         bool move_from_old_path,
         int volatile* setme_state,
-        bool clear_killed_move = false);
+        bool clear_killed_move = false,
+        std::function<void(tr_torrent_id_t, tr_error const&)> on_finished = {});
 
     // The two session-thread halves of rename_path(), on either side of the disk work.
     [[nodiscard]] tr_error check_rename(std::string_view oldpath, std::string_view newname) const;
     void apply_rename(std::string_view oldpath, std::string_view newname);
 
-    // Once done, move the files from the incomplete dir to the download dir.
-    void leave_incomplete_dir(bool clear_killed_move);
+    // Once done, move the files from the incomplete dir to the download dir,
+    // then run `on_moved` if the move succeeded or was unnecessary.
+    void leave_incomplete_dir(bool clear_killed_move, tr::LocalData::OnClose on_moved);
 
     // Moves a done torrent's files to where they end up, then runs the done step.
     // `after_kill` says a kill interrupted this move in an earlier session.
