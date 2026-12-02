@@ -14,6 +14,7 @@ target_sources(libtransmission-app-test
 		interop-test.cc
 		keyed-rows-test.cc
 		mock-rpc-server.h
+		open-path-test.cc
 		option-ranges-test.cc
 		peer-list-test.cc
 		prefs-test.cc
