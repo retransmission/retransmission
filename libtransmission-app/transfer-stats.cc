@@ -37,8 +37,8 @@ TransferStats transfer_stats(TorrentList const& torrents)
     for (auto const& tor : torrents.torrents()) {
         stats.speed_down += tor.download_speed();
         stats.speed_up += tor.upload_speed();
-        stats.peers_sending += tor.active_peers_down();
-        stats.peers_receiving += tor.peers_getting_from_us();
+        stats.shows_speed_down = stats.shows_speed_down || tor.shows_speed_down();
+        stats.shows_speed_up = stats.shows_speed_up || tor.shows_speed_up();
     }
 
     return stats;

@@ -6,7 +6,6 @@
 #pragma once
 
 #include <array>
-#include <cstddef> // size_t
 #include <cstdint> // uint8_t
 
 #include "libtransmission/types.h" // tr_session_stats
@@ -19,24 +18,12 @@ namespace tr::app
 
 class TorrentList;
 
-// Every torrent's speeds added up, and how many peers they come from.
+// Every torrent's speeds added up, and whether any torrent shows them.
 struct TransferStats {
     tr::Values::Speed speed_down;
     tr::Values::Speed speed_up;
-    size_t peers_sending = 0; // peers and webseeds that we download from
-    size_t peers_receiving = 0; // peers that we upload to
-
-    // The download speed shows while anything downloads.
-    [[nodiscard]] constexpr bool shows_speed_down() const noexcept
-    {
-        return peers_sending != 0U;
-    }
-
-    // The upload speed shows while anything downloads or uploads.
-    [[nodiscard]] constexpr bool shows_speed_up() const noexcept
-    {
-        return peers_sending != 0U || peers_receiving != 0U;
-    }
+    bool shows_speed_down = false; // whether any torrent `shows_speed_down()`
+    bool shows_speed_up = false; // whether any torrent `shows_speed_up()`
 };
 
 [[nodiscard]] TransferStats transfer_stats(TorrentList const& torrents);
@@ -56,11 +43,11 @@ enum class TrayTip : uint8_t {
         return TrayTip::NetworkError;
     }
 
-    if (stats.shows_speed_down()) {
+    if (stats.shows_speed_down) {
         return TrayTip::Speeds;
     }
 
-    return stats.shows_speed_up() ? TrayTip::SpeedUp : TrayTip::Idle;
+    return stats.shows_speed_up ? TrayTip::SpeedUp : TrayTip::Idle;
 }
 
 // For each speed unit, from B/s to TB/s, the speed whose `to_string()` is widest, up to 999.9 TB/s.
