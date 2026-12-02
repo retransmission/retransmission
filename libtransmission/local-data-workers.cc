@@ -121,13 +121,10 @@ public:
     using OnHashSpan = LocalData::OnHashSpan;
     using OnWrite = LocalData::OnWrite;
     using MoveTarget = LocalData::MoveTarget;
-    using MoveParent = LocalData::MoveParent;
-    using OnPlaced = LocalData::OnPlaced;
-    using OnMove = LocalData::OnMove;
+    using MoveRequest = LocalData::MoveRequest;
+    using RenameRequest = LocalData::RenameRequest;
     using OnRemove = LocalData::OnRemove;
     using OnClose = LocalData::OnClose;
-    using RenameCheck = LocalData::RenameCheck;
-    using OnRename = LocalData::OnRename;
     using Marshal = LocalData::Marshal;
     using DescriptorProvider = LocalData::DescriptorProvider;
     using Stats = LocalData::Stats;
@@ -231,32 +228,31 @@ public:
     // on an admin lane. They resolve paths through the descriptor, as the
     // data ops do, and touch torrent state only through their callbacks.
 
-    void move(tr_torrent_id_t const id, MoveParent parent, OnMove on_move, OnPlaced on_placed) override
+    void move(tr_torrent_id_t const id, MoveRequest request) override
     {
-        auto body =
-            [this, id, parent = std::move(parent), on_move = std::move(on_move), on_placed = std::move(on_placed)] mutable {
-                auto target = parent();
-                auto desc = provider_(id);
-                if (std::empty(target.parent) || !desc) {
-                    if (on_move) {
-                        on_move(id, target.parent, std::empty(target.parent) ? tr_error{} : tr_error::from_errno(EINVAL));
-                    }
-                    return false;
+        auto body = [this, id, request = std::move(request)] mutable {
+            auto target = request.parent();
+            auto desc = provider_(id);
+            if (std::empty(target.parent) || !desc) {
+                if (request.on_done) {
+                    request.on_done(id, target.parent, std::empty(target.parent) ? tr_error{} : tr_error::from_errno(EINVAL));
                 }
+                return false;
+            }
 
-                post_admin(
-                    short_lane_,
-                    [this,
-                     desc = std::move(desc),
-                     job = MoveJob{ .id = id,
-                                    .target = std::move(target),
-                                    .on_move = std::move(on_move),
-                                    .on_placed = std::move(on_placed) }] mutable {
-                        exec_place(std::move(desc), std::move(job), false);
-                    },
-                    true);
-                return true;
-            };
+            post_admin(
+                short_lane_,
+                [this,
+                 desc = std::move(desc),
+                 job = MoveJob{ .id = id,
+                                .target = std::move(target),
+                                .on_placed = std::move(request.on_placed),
+                                .on_done = std::move(request.on_done) }] mutable {
+                    exec_place(std::move(desc), std::move(job), false);
+                },
+                true);
+            return true;
+        };
 
         submit_disk_work(id, std::move(body));
     }
@@ -283,18 +279,17 @@ public:
         submit_disk_work(id, std::move(body));
     }
 
-    void rename(tr_torrent_id_t const id, std::string oldpath, std::string newname, RenameCheck check, OnRename on_rename)
-        override
+    void rename(tr_torrent_id_t const id, RenameRequest request) override
     {
         auto body = [this,
                      id,
-                     oldpath = std::move(oldpath),
-                     newname = std::move(newname),
-                     check = std::move(check),
-                     on_rename = std::move(on_rename)] mutable {
+                     oldpath = std::string{ request.oldpath },
+                     newname = std::string{ request.newname },
+                     check = std::move(request.check),
+                     on_done = std::move(request.on_done)] mutable {
             auto desc = provider_(id);
             if (auto const rejected = desc ? check() : tr_error::from_errno(EINVAL); rejected) {
-                on_rename(id, rejected);
+                on_done(id, rejected);
                 return false;
             }
 
@@ -303,7 +298,7 @@ public:
                 [this, desc = std::move(desc), oldpath = std::move(oldpath), newname = std::move(newname)] {
                     return detail::rename_on_disk(board_, desc, oldpath, newname);
                 },
-                [id, on_rename = std::move(on_rename)](tr_error const& error) { on_rename(id, error); },
+                [id, on_done = std::move(on_done)](tr_error const& error) { on_done(id, error); },
                 true);
             return true;
         };
@@ -624,8 +619,8 @@ private:
     struct MoveJob {
         tr_torrent_id_t id;
         MoveTarget target;
-        OnMove on_move;
-        OnPlaced on_placed;
+        decltype(MoveRequest::on_placed) on_placed;
+        decltype(MoveRequest::on_done) on_done;
     };
 
     // Admin disk work, one job at a time per lane.
@@ -1577,8 +1572,8 @@ private:
 
     void finish_move(MoveJob const& job, tr_error const& error)
     {
-        if (job.on_move) {
-            job.on_move(job.id, job.target.parent, error);
+        if (job.on_done) {
+            job.on_done(job.id, job.target.parent, error);
         }
         finish_barrier(job.id);
     }
