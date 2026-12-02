@@ -3222,6 +3222,31 @@ TEST_F(TorrentDiskIoWorkersTest, aVerifyClosesTheFilesItReads)
     EXPECT_TRUE(poolHoldsNoFilesOf(tor));
 }
 
+TEST_F(TorrentDiskIoWorkersTest, pausingWhileLastBlockOfPieceWritesHashesFromBuffersAndClosesFiles)
+{
+    auto* const tor = zeroPiecesTorrentInit("pause-in-flight", 2U * TrBlockSize, 2U);
+    auto const span = tor->block_span_for_piece(0U);
+
+    // Pause the torrent while the final block of piece 0 is still writing.
+    // Piece 0 does not finish the file, so stop_now()'s close is the only one.
+    session_->local_data.set_workers_paused(true);
+    blockingRunInSessionThread([tor, span] {
+        for (auto block = span.begin; block < span.end; ++block) {
+            ASSERT_TRUE(tor->on_block_received(block));
+            tor->save_block(block, zeroBlock(tor, block));
+        }
+        tr_torrentStop(tor);
+    });
+
+    session_->local_data.set_workers_paused(false);
+    EXPECT_TRUE(waitForInSessionThread([tor] { return tor->has_piece(0U); }, MaxWaitMsec));
+    EXPECT_TRUE(waitFor([this, tor] { return poolHoldsNoFilesOf(tor); }, MaxWaitMsec));
+
+    auto const stats = session_->local_data.stats();
+    EXPECT_EQ(1U, stats.hashes_from_buffers);
+    EXPECT_EQ(0U, stats.hashes_from_disk);
+}
+
 namespace
 {
 // Covers the verifier on the threaded backend with no threads, a step at a time.
