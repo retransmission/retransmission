@@ -60,8 +60,8 @@ class FilterBarTest : public QObject
     static auto constexpr Rows = std::array<std::pair<char const*, ShowMode>, ShowModeCount>{ {
         { "All", ShowMode::ShowAll },
         { "Active", ShowMode::ShowActive },
-        { "Seeding", ShowMode::ShowSeeding },
         { "Downloading", ShowMode::ShowDownloading },
+        { "Seeding", ShowMode::ShowSeeding },
         { "Paused", ShowMode::ShowPaused },
         { "Seeding complete", ShowMode::ShowFinished },
         { "Verifying", ShowMode::ShowVerifying },
@@ -107,6 +107,21 @@ private slots:
     static void initTestCase()
     {
         TR_QT_SKIP_UNLESS_SIGNALS_WORK();
+    }
+
+    // in GTK's and macOS's order: "All", a separator, then the others
+    static void listsTheShowModesInOrder()
+    {
+        auto client = Client{};
+        auto* const combo = activityCombo(client.bar);
+        QVERIFY(combo != nullptr);
+        QCOMPARE(combo->count(), static_cast<int>(std::size(Rows)) + 1);
+
+        auto row = 0;
+        for (auto const& [label, mode] : Rows) {
+            QCOMPARE(combo->itemText(row), QString::fromUtf8(label));
+            row += row == 0 ? 2 : 1;
+        }
     }
 
     // Picking a row feeds back through the pref's change signal,
