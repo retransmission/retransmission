@@ -746,6 +746,7 @@ private:
     // ---
 
     size_t protocol_send_keepalive() const; // NOLINT(modernize-use-nodiscard)
+    size_t protocol_send_piece(peer_request const& req, std::span<uint8_t const> data) const; // NOLINT(modernize-use-nodiscard)
 
     template<typename... Args>
     size_t protocol_send_message(uint8_t type, Args const&... args) const;
@@ -1030,6 +1031,7 @@ size_t tr_peerMsgsImpl::protocol_send_message(uint8_t type, Args const&... args)
 {
     using namespace protocol_send_message_helpers;
 
+    TR_ASSERT(type != BtPeerMsgs::Piece);
     logtrace(this, build_log_message(type, args...));
 
     auto out = MessageBuffer{};
@@ -1038,7 +1040,28 @@ size_t tr_peerMsgsImpl::protocol_send_message(uint8_t type, Args const&... args)
     auto const n_bytes_added = std::size(out);
     // Every completed piece queues a HAVE for every peer, and nothing waits on one,
     // so HAVEs ride along with the next flush instead of each scheduling their own.
-    io_->write(out, type == BtPeerMsgs::Piece, type == BtPeerMsgs::Have ? tr_peerIo::Flush::WithNext : tr_peerIo::Flush::Soon);
+    io_->write(out, false, type == BtPeerMsgs::Have ? tr_peerIo::Flush::WithNext : tr_peerIo::Flush::Soon);
+    return n_bytes_added;
+}
+
+size_t tr_peerMsgsImpl::protocol_send_piece(peer_request const& req, std::span<uint8_t const> const data) const
+{
+    using namespace protocol_send_message_helpers;
+
+    logtrace(this, build_log_message(BtPeerMsgs::Piece, req.index, req.offset, data));
+
+    auto const msg_len = static_cast<uint32_t>(sizeof(BtPeerMsgs::Piece) + sizeof(req.index) + sizeof(req.offset) + req.length);
+    TR_ASSERT(is_message_length_correct(tor_, BtPeerMsgs::Piece, msg_len));
+
+    auto header = tr::StackBuffer<16U, std::byte>{};
+    header.add_uint32(msg_len);
+    header.add_uint8(BtPeerMsgs::Piece);
+    header.add_uint32(req.index);
+    header.add_uint32(req.offset);
+
+    auto const n_bytes_added = std::size(header) + req.length;
+    io_->write_bytes(std::data(header), std::size(header), true, tr_peerIo::Flush::WithNext);
+    io_->write_bytes(std::data(data), req.length, true, tr_peerIo::Flush::Soon);
     return n_bytes_added;
 }
 
@@ -2224,8 +2247,7 @@ void tr_peerMsgsImpl::on_upload_read(peer_request const& req, tr_error const& er
                 protocol_send_reject(req);
             }
         } else {
-            auto const piece_data = std::string_view{ reinterpret_cast<char const*>(std::data(data)), req.length };
-            protocol_send_message(BtPeerMsgs::Piece, req.index, req.offset, piece_data);
+            protocol_send_piece(req, data);
         }
     }
 
