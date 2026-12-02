@@ -5,14 +5,12 @@
 
 #pragma once
 
+#include <span>
 #include <vector>
 
 #include <QtCore/QAbstractListModel>
 
-#include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/torrent.h>
-
-class TorrentModel;
 
 struct TrackerInfo {
     tr::app::TrackerStat st;
@@ -40,7 +38,8 @@ public:
     TrackerModel& operator=(TrackerModel&&) = delete;
     TrackerModel& operator=(TrackerModel const&) = delete;
 
-    void refresh(TorrentModel const& torrent_model, tr::app::TorrentList::Ids const& ids);
+    // shows the trackers of `torrents`
+    void refresh(std::span<tr::app::Torrent const* const> torrents);
     [[nodiscard]] int find(int torrent_id, QString const& url) const;
 
     // QAbstractItemModel

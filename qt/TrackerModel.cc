@@ -6,12 +6,14 @@
 #include "TrackerModel.h"
 
 #include <algorithm> // std::sort()
+#include <span>
 #include <utility> // std::move()
 
 #include <QtCore/QUrl>
 
+#include <QtGui/QIcon>
+
 #include "Application.h" // Application
-#include "TorrentModel.h"
 #include "Utils.h"
 
 int TrackerModel::rowCount(QModelIndex const& parent) const
@@ -53,7 +55,7 @@ QVariant TrackerModel::data(QModelIndex const& index, int role) const
 ****
 ***/
 
-void TrackerModel::refresh(TorrentModel const& torrent_model, tr::app::TorrentList::Ids const& ids)
+void TrackerModel::refresh(std::span<tr::app::Torrent const* const> const torrents)
 {
     struct CompareTrackers {
         bool operator()(TrackerInfo const& a, TrackerInfo const& b) const
@@ -77,13 +79,9 @@ void TrackerModel::refresh(TorrentModel const& torrent_model, tr::app::TorrentLi
     // build a list of the TrackerInfos
     auto trackers = std::vector<TrackerInfo>{};
 
-    for (int const id : ids) {
-        auto const* const tor = torrent_model.list().find(id);
-
-        if (tor != nullptr) {
-            for (auto const& st : tor->tracker_stats()) {
-                trackers.push_back({ .st = st, .torrent_id = id });
-            }
+    for (auto const* const tor : torrents) {
+        for (auto const& st : tor->tracker_stats()) {
+            trackers.push_back({ .st = st, .torrent_id = tor->id() });
         }
     }
 

@@ -7,11 +7,13 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstddef> // size_t
 #include <cstdint>
 #include <mutex>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple> // std::ignore
 #include <utility>
 #include <vector>
 
@@ -21,9 +23,14 @@
 
 #include <fmt/format.h>
 
+#include <gtest/gtest.h>
+
 #include <libtransmission/constants.h> // TrDefaultHttpServerBasePath, TrHttpServerRpcRelativePath, TrRpcSessionIdHeader, TrRpcVersionHeader
 #include <libtransmission/net.h> // sockaddr_storage, ntohs()
 #include <libtransmission/rpcimpl.h> // TrRpcVersionSemver
+
+#include "../libtransmission/fake-timer.h"
+#include "test-fixtures.h"
 
 auto constexpr SessionId = std::string_view{ "test-session-id" };
 
@@ -208,4 +215,44 @@ private:
 
     std::thread thread_;
     std::atomic<bool> stop_ = false;
+};
+
+// A Session whose client talks to a MockRpcServer that answers every request
+// with an empty success, and a FakeTimerMaker for the object under test.
+class MockRpcSessionTest
+    : public TransmissionTest
+    , public SessionUnderTest<>
+{
+protected:
+    void TearDown() override
+    {
+        loop_.drain();
+    }
+
+    // Starts the client on the mock and completes its CSRF handshake, so every
+    // later request reaches the mock exactly once.
+    void connect()
+    {
+        rpc_.start(server_.url());
+        std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
+        seen_ = std::size(server_.request_bodies());
+    }
+
+    // Waits for `n` more requests to reach the mock and for their replies to land,
+    // then returns every request body sent since the previous call.
+    [[nodiscard]] std::vector<std::string> take_bodies(size_t const n)
+    {
+        EXPECT_TRUE(loop_.pump_until([this, n] { return std::size(server_.request_bodies()) >= seen_ + n; }));
+        loop_.drain();
+
+        auto bodies = server_.request_bodies();
+        bodies.erase(std::begin(bodies), std::begin(bodies) + static_cast<std::ptrdiff_t>(seen_));
+        seen_ += std::size(bodies);
+        return bodies;
+    }
+
+    // after the client, a base: TearDown drains the client's requests before the server goes
+    MockRpcServer server_{ /*advertise_tr5=*/true };
+    tr::test::FakeTimerMaker timer_maker_;
+    size_t seen_ = 0;
 };
