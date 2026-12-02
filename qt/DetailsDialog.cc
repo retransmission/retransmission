@@ -109,20 +109,6 @@ private:
     Ui::TrackersDialog ui_{};
 };
 
-[[nodiscard]] constexpr tr_quark priorityKey(int priority)
-{
-    switch (priority) {
-    case TR_PRI_LOW:
-        return TR_KEY_priority_low;
-
-    case TR_PRI_HIGH:
-        return TR_KEY_priority_high;
-
-    default:
-        return TR_KEY_priority_normal;
-    }
-}
-
 int constexpr DebounceIntervalMSec = 100;
 
 // the peers view's index for `column`
@@ -1064,12 +1050,12 @@ void DetailsDialog::initFilesTab() const
 
 void DetailsDialog::onFilePriorityChanged(file_indices_t const& indices, int const priority)
 {
-    details_.set_torrents(priorityKey(priority), indices);
+    details_.set_files_priority(indices, static_cast<tr_priority_t>(priority));
 }
 
 void DetailsDialog::onFileWantedChanged(file_indices_t const& indices, bool const wanted)
 {
-    details_.set_torrents(wanted ? TR_KEY_files_wanted : TR_KEY_files_unwanted, indices);
+    details_.set_files_wanted(indices, wanted);
 }
 
 void DetailsDialog::onPathEdited(QString const& old_path, QString const& new_name)
