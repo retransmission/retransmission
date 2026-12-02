@@ -375,9 +375,6 @@ void shutdown(LocalData& local_data);
 // takes no steps of its own.
 void set_workers_paused(LocalData& local_data, bool paused);
 
-// True while no worker backend is active.
-[[nodiscard]] bool is_synchronous(LocalData const& local_data) noexcept;
-
 } // namespace detail
 
 } // namespace tr

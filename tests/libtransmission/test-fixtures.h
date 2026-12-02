@@ -660,7 +660,7 @@ protected:
     // asked for it returns.
     [[nodiscard]] bool diskIoIsSynchronous() const
     {
-        return tr::detail::is_synchronous(session_->local_data);
+        return !session_->local_data.has_workers();
     }
 
     // Switches the session from the synchronous disk IO backend to the
