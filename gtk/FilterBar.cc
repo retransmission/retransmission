@@ -451,7 +451,7 @@ void FilterBar::Impl::show_mode_combo_box_init(Gtk::ComboBox& combo)
 
 void FilterBar::Impl::update_filter_text()
 {
-    prefs_.set(TR_KEY_filter_text, gtr_str_strip(entry_->get_text()));
+    prefs_.set(TR_KEY_filter_text, entry_->get_text());
 }
 
 void FilterBar::Impl::update_filter_show_mode()
