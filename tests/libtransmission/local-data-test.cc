@@ -2742,3 +2742,57 @@ TEST_F(LocalDataThreadlessTest, syncPartialSuffixesUpdatesEveryFileOnShortLane)
 
     local_data->shutdown();
 }
+
+TEST_F(LocalDataThreadlessTest, closeAllClearsRetainedBlocks)
+{
+    auto const local_data = makeThreadless(makeDescriptor({ { "data.bin", BlockSize } }, BlockSize));
+    writeBlocks(*local_data, 0U, BlockSize, [] {});
+    tr::test::runThreadlessDiskIo(*local_data);
+
+    local_data->close_all();
+
+    auto hashed = false;
+    local_data->test_piece(TorId, 0U, [&hashed](auto, auto, tr_error const& error, auto const& hash) {
+        EXPECT_FALSE(error) << error;
+        EXPECT_EQ(tr_sha1::digest(patternString(0U, BlockSize)), hash);
+        hashed = true;
+    });
+    tr::test::runThreadlessDiskIo(*local_data);
+    EXPECT_TRUE(hashed);
+    EXPECT_EQ(0U, local_data->stats().hashes_from_buffers);
+    EXPECT_EQ(1U, local_data->stats().hashes_from_disk);
+
+    local_data->shutdown();
+}
+
+TEST_F(LocalDataThreadlessTest, renameRenamesAcrossSplitSearchPaths)
+{
+    auto desc_copy = *makeDescriptor({ { "top/a.bin", BlockSize }, { "top/b.bin", BlockSize } }, BlockSize);
+    desc_copy.download_dir = pathOf("dl");
+    desc_copy.incomplete_dir = pathOf("inc");
+    desc_copy.current_dir = desc_copy.download_dir;
+    auto const desc = std::make_shared<tr::StorageDescriptor const>(std::move(desc_copy));
+
+    saveFile("dl/top/a.bin", patternString(0U, BlockSize));
+    saveFile("inc/top/b.bin", patternString(BlockSize, BlockSize));
+    auto const local_data = makeThreadless(desc, 1U);
+
+    auto renamed = false;
+    local_data->rename(
+        TorId,
+        "top"sv,
+        "renamed"sv,
+        [] { return tr_error{}; },
+        [&renamed](tr_torrent_id_t, tr_error const& error) {
+            EXPECT_FALSE(error) << error;
+            renamed = true;
+        });
+    tr::test::runThreadlessDiskIo(*local_data);
+    EXPECT_TRUE(renamed);
+    EXPECT_TRUE(tr_sys_path_exists(pathOf("dl/renamed/a.bin")));
+    EXPECT_TRUE(tr_sys_path_exists(pathOf("inc/renamed/b.bin")));
+    EXPECT_FALSE(tr_sys_path_exists(pathOf("dl/top")));
+    EXPECT_FALSE(tr_sys_path_exists(pathOf("inc/top")));
+
+    local_data->shutdown();
+}

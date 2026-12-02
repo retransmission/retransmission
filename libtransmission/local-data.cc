@@ -354,6 +354,7 @@ void remove_leftovers(
 
 // Renames `oldpath`, or its partial file, wherever `desc` looks for files.
 // A path that isn't there, or a new name already taken, is not an error.
+// A failure undoes the renames before it, since the torrent then keeps the old name.
 [[nodiscard]] tr_error rename_on_disk(
     DiskActivityBoard& board,
     std::shared_ptr<StorageDescriptor const> const& desc,
@@ -364,6 +365,7 @@ void remove_leftovers(
     op.file_name = oldpath;
     auto const posting = DiskActivityBoard::Posting{ board, std::move(op) };
 
+    auto renamed = std::vector<std::pair<std::string, std::string>>{}; // src, tgt
     for (auto const parent : desc->search_paths()) {
         auto src = tr_pathbuf{ parent, '/', oldpath };
         if (!tr_sys_path_exists(src)) {
@@ -379,11 +381,27 @@ void remove_leftovers(
             tr_pathbuf{ dir, '/', newname, tr_torrent_files::PartialFileSuffix } :
             tr_pathbuf{ dir, '/', newname };
 
-        auto error = tr_error{};
-        if (!tr_sys_path_exists(tgt)) {
-            tr_sys_path_rename(src, tgt, &error);
+        if (tr_sys_path_exists(tgt)) {
+            continue;
         }
-        return error;
+
+        if (auto error = tr_error{}; !tr_sys_path_rename(src, tgt, &error)) {
+            for (auto const& [from, to] : renamed) {
+                if (auto undo_error = tr_error{}; !tr_sys_path_rename(to, from, &undo_error)) {
+                    tr_logAddError(
+                        fmt::format(
+                            "Couldn't move '{path}' back to '{old_path}': {error} ({error_code})",
+                            fmt::arg("path", to),
+                            fmt::arg("old_path", from),
+                            fmt::arg("error", undo_error.message()),
+                            fmt::arg("error_code", undo_error.code())),
+                        desc->name);
+                }
+            }
+            return error;
+        }
+
+        renamed.emplace_back(src.sv(), tgt.sv());
     }
 
     return {};
@@ -661,6 +679,14 @@ public:
         while (it != std::end(entries_) && it->first.tor_id == id) {
             it = erase(it);
         }
+    }
+
+    void clear()
+    {
+        auto const lock = std::scoped_lock{ mutex_ };
+        entries_.clear();
+        lru_.clear();
+        bytes_ = 0U;
     }
 
 private:
@@ -1101,6 +1127,11 @@ public:
     void forget(tr_torrent_id_t const id)
     {
         retained_.forget(id);
+    }
+
+    void forget_all()
+    {
+        retained_.clear();
     }
 
     // Block until every op in flight, and every op those completions
@@ -2652,6 +2683,7 @@ void LocalData::hash_span(
     OnHashSpan on_hashed)
 {
     TR_ASSERT(sha != nullptr);
+    TR_ASSERT(on_hashed);
 
     if (threaded_) {
         threaded_->hash_span(id, span, std::move(sha), std::move(on_hashed));
@@ -2746,6 +2778,7 @@ void LocalData::close_all()
 {
     if (threaded_) {
         threaded_->drain_all();
+        threaded_->forget_all();
     }
 
     backend_->close_all();

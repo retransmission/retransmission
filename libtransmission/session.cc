@@ -2131,7 +2131,7 @@ void tr_session::update_active_request_count(size_t const previous, size_t const
 
 void tr_session::resume_deferred_requests()
 {
-    if (!requests_deferred_) {
+    if (!requests_deferred_ || isClosing()) {
         return;
     }
 
@@ -2164,16 +2164,23 @@ size_t tr_session::request_refill_threshold_blocks() const noexcept
     return static_cast<size_t>(effective_write_budget_bytes() / TrBlockSize / 8U);
 }
 
+namespace
+{
+auto constexpr MiB = uint64_t{ 1024U } * 1024U;
+} // namespace
+
 uint64_t tr_session::effective_write_budget_bytes() const noexcept
 {
-    auto const bytes = uint64_t{ settings_.disk_write_budget_mib } * 1024U * 1024U;
-    return bytes != 0U ? bytes : automatic_write_budget_;
+    if (settings_.disk_write_budget_mib == 0U) {
+        return automatic_write_budget_;
+    }
+
+    static auto constexpr MaxMiB = uint64_t{ std::numeric_limits<size_t>::max() } / MiB;
+    return std::min<uint64_t>(settings_.disk_write_budget_mib, MaxMiB) * MiB;
 }
 
 uint64_t tr::detail::write_budget_for_memory(std::optional<uint64_t> const memory) noexcept
 {
-    static auto constexpr MiB = uint64_t{ 1024U } * 1024U;
-
     // A machine that doesn't report its memory is taken for a small one.
     static auto constexpr AssumedMemory = 512U * MiB;
 
