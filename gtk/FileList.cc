@@ -11,6 +11,7 @@
 #include "Session.h"
 #include "Utils.h"
 
+#include <libtransmission-app/open-path.h>
 #include <libtransmission-app/torrent-details.h>
 #include <libtransmission-app/torrent.h>
 
@@ -34,7 +35,6 @@
 
 #include <glibmm/i18n.h>
 #include <glibmm/markup.h>
-#include <glibmm/miscutils.h>
 #include <glibmm/nodetree.h>
 
 #include <fmt/format.h>
@@ -713,56 +713,31 @@ void renderPriority(Gtk::CellRenderer* renderer, Gtk::TreeModel::const_iterator 
     text_renderer->property_text() = text;
 }
 
-// the torrent's current dir, then the labels of `iter`'s row and its ancestors
-[[nodiscard]] std::string build_filename(std::string_view const current_dir, Gtk::TreeModel::iterator const& iter)
+// `iter`'s row as `TorrentFile::name` spells it: its labels from the root down
+[[nodiscard]] std::string row_subpath(Gtk::TreeModel::iterator const& iter)
 {
-    std::vector<std::string> tokens;
-    for (auto child = iter; child; child = child->parent()) {
-        tokens.push_back(child->get_value(file_cols.label));
+    auto subpath = iter->get_value(file_cols.label).raw();
+
+    for (auto row = iter->parent(); row; row = row->parent()) {
+        subpath.insert(0, 1, '/');
+        subpath.insert(0, row->get_value(file_cols.label).raw());
     }
 
-    tokens.emplace_back(current_dir);
-    std::ranges::reverse(tokens);
-    return Glib::build_filename(tokens);
+    return subpath;
 }
 
-[[nodiscard]] std::optional<std::string> get_filename_to_open(
-    std::string_view const current_dir,
-    Gtk::TreeModel::iterator const& iter)
+[[nodiscard]] tr::app::PathKind row_path_kind(Gtk::TreeModel::iterator const& iter)
 {
-    if (std::empty(current_dir)) {
-        return {};
+    if (!iter->children().empty()) {
+        return tr::app::PathKind::Folder;
     }
 
-    auto file = Gio::File::create_for_path(build_filename(current_dir, iter));
-
-    // if the selected file is complete, use it
-    if (iter->get_value(file_cols.prog) == 100 && file->query_exists()) {
-        return file->get_path();
-    }
-
-    // use nearest existing ancestor instead
-    for (;;) {
-        file = file->get_parent();
-
-        if (!file) {
-            return {};
-        }
-
-        if (file->query_exists()) {
-            return file->get_path();
-        }
-    }
+    return iter->get_value(file_cols.prog) == 100 ? tr::app::PathKind::CompleteFile : tr::app::PathKind::File;
 }
 } // namespace
 
 void FileList::Impl::onRowActivated(Gtk::TreeModel::Path const& path, Gtk::TreeViewColumn* /*col*/)
 {
-    // the files are on the session's machine
-    if (!core_->is_local_filesystem()) {
-        return;
-    }
-
     auto const* const tor = torrent();
     if (tor == nullptr) {
         return;
@@ -773,7 +748,7 @@ void FileList::Impl::onRowActivated(Gtk::TreeModel::Path const& path, Gtk::TreeV
         return;
     }
 
-    if (auto const filename = get_filename_to_open(tor->current_dir().sv(), iter); filename) {
+    if (auto const filename = tr::app::open_path(*core_, *tor, row_subpath(iter), row_path_kind(iter)); filename) {
         gtr_open_file(*filename);
     }
 }
@@ -878,26 +853,12 @@ void FileList::Impl::cell_edited_callback(Glib::ustring const& newname)
         return;
     }
 
-    auto iter = store_->get_iter(row.get_path());
+    auto const iter = store_->get_iter(row.get_path());
     if (!iter) {
         return;
     }
 
-    /* build oldpath, relative to the torrent's top as the session names it */
-    Glib::ustring oldpath;
-
-    for (;;) {
-        oldpath.insert(0, iter->get_value(file_cols.label));
-
-        iter = iter->parent();
-        if (!iter) {
-            break;
-        }
-
-        oldpath.insert(0, 1, '/');
-    }
-
-    core_->rename_torrent_path(details_->ids(), oldpath.raw(), newname.raw());
+    core_->rename_torrent_path(details_->ids(), row_subpath(iter), newname.raw());
 }
 
 FileList::FileList(
