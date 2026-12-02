@@ -125,13 +125,6 @@ std::optional<size_t> tr_utp_route_mtu(
         return {};
     }
 
-    // Give up on the reply after 100 ms, also while other routing messages keep arriving.
-    static auto constexpr Timeout = 100ms;
-    auto const deadline = std::chrono::steady_clock::now() + Timeout;
-    auto const timeout = timeval{ .tv_sec = 0,
-                                  .tv_usec = static_cast<suseconds_t>(std::chrono::microseconds{ Timeout }.count()) };
-    (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
-
     // The kernel pads each address in a routing message to this size.
 #ifdef __APPLE__
     auto constexpr Align = sizeof(uint32_t);
@@ -167,20 +160,32 @@ std::optional<size_t> tr_utp_route_mtu(
     reinterpret_cast<sockaddr*>(std::data(buf) + sizeof(request))->sa_len = static_cast<uint8_t>(tolen);
     std::memcpy(std::data(buf) + sizeof(request) + padded(tolen), &ifp, sizeof(ifp));
 
+    // Give up on the reply after 100 ms, also while other routing messages keep arriving.
+    auto const deadline = std::chrono::steady_clock::now() + 100ms;
     auto mtu = std::optional<size_t>{};
     if (write(fd, std::data(buf), request.rtm_msglen) == request.rtm_msglen) {
         for (;;) {
-            auto const n_read = read(fd, std::data(buf), std::size(buf));
-            if (n_read < static_cast<ssize_t>(sizeof(rt_msghdr))) {
+            // Each read waits only for the time left. A zero timeval would wait forever.
+            auto const left = std::chrono::duration_cast<std::chrono::microseconds>(
+                deadline - std::chrono::steady_clock::now());
+            auto const timeout = timeval{ .tv_sec = 0, .tv_usec = static_cast<suseconds_t>(left.count()) };
+            if (left <= 0us || setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0) {
                 break;
+            }
+
+            auto const n_read = read(fd, std::data(buf), std::size(buf));
+            if (n_read < 0) {
+                break;
+            }
+
+            // Shorter messages, such as RTM_NEWADDR's ifa_msghdr, are not the reply.
+            if (n_read < static_cast<ssize_t>(sizeof(rt_msghdr))) {
+                continue;
             }
 
             auto reply = rt_msghdr{};
             std::memcpy(&reply, std::data(buf), sizeof(reply));
             if (reply.rtm_type != RTM_GET || reply.rtm_pid != request.rtm_pid || reply.rtm_seq != request.rtm_seq) {
-                if (std::chrono::steady_clock::now() >= deadline) {
-                    break;
-                }
                 continue; // another process's routing message
             }
 
