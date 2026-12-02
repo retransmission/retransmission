@@ -199,35 +199,43 @@ void tr_bandwidth::allocate(uint64_t period_msec)
     // keep these peers alive for the scope of this function
     auto refs = std::vector<std::shared_ptr<tr_peerIo>>{};
 
-    auto peer_arrays = std::array<std::vector<tr_peerIo*>, 3>{};
-    auto& high = peer_arrays[0];
-    auto& normal = peer_arrays[1];
-    auto& low = peer_arrays[2];
-
     // allocateBandwidth () is a helper function with two purposes:
     // 1. allocate bandwidth to b and its subtree
     // 2. accumulate an array of all the peerIos from b and its subtree.
     allocate_bandwidth(std::numeric_limits<tr_priority_t>::max(), period_msec, refs);
 
+    // Per direction, the peers under a speed limit, in high, normal and low priority order.
+    // A peer without one in a direction does all its IO there when its socket is ready.
+    auto peer_arrays = std::array<std::array<std::vector<tr_peerIo*>, 3>, 2>{};
+
     for (auto const& io : refs) {
+        // Sends what Flush::WithNext left queued. Nothing else sends it to a µTP peer.
         io->flush_outgoing_protocol_msgs();
 
-        switch (io->priority()) {
-        case TR_PRI_HIGH:
-            high.push_back(io.get());
-            [[fallthrough]];
+        for (auto const dir : { tr_direction::Up, tr_direction::Down }) {
+            if (!io->bandwidth().is_clamped(dir)) {
+                continue;
+            }
 
-        case TR_PRI_NORMAL:
-            normal.push_back(io.get());
-            [[fallthrough]];
+            auto& [high, normal, low] = peer_arrays[static_cast<uint8_t>(dir)];
 
-        case TR_PRI_LOW:
-            low.push_back(io.get());
-            break;
+            switch (io->priority()) {
+            case TR_PRI_HIGH:
+                high.push_back(io.get());
+                [[fallthrough]];
 
-        default:
-            TR_ASSERT_MSG(false, "invalid priority");
-            break;
+            case TR_PRI_NORMAL:
+                normal.push_back(io.get());
+                [[fallthrough]];
+
+            case TR_PRI_LOW:
+                low.push_back(io.get());
+                break;
+
+            default:
+                TR_ASSERT_MSG(false, "invalid priority");
+                break;
+            }
         }
     }
 
@@ -235,13 +243,13 @@ void tr_bandwidth::allocate(uint64_t period_msec)
     // peers from starving the others. Loop through the peers, giving each a
     // small chunk of bandwidth. Keep looping until we run out of bandwidth
     // and/or peers that can use it
-    for (auto& peers : peer_arrays) {
-        phase_one(peers, tr_direction::Up);
-        phase_one(peers, tr_direction::Down);
+    auto& [up, down] = peer_arrays;
+    for (size_t i = 0U; i < std::size(up); ++i) {
+        phase_one(up[i], tr_direction::Up);
+        phase_one(down[i], tr_direction::Down);
     }
 
-    // Second phase of IO. To help us scale in high bandwidth situations,
-    // enable on-demand IO for peers with bandwidth left to burn.
+    // Second phase of IO: enable on-demand IO for peers with bandwidth left to burn.
     // This on-demand IO is enabled until (1) the peer runs out of bandwidth,
     // or (2) the next tr_bandwidth::allocate () call, when we start over again.
     for (auto const& io : refs) {
@@ -265,6 +273,19 @@ size_t tr_bandwidth::clamp(tr_direction const dir, size_t byte_count) const noex
     }
 
     return byte_count;
+}
+
+bool tr_bandwidth::is_clamped(tr_direction const dir) const noexcept
+{
+    auto const idx = static_cast<uint8_t>(dir);
+
+    for (auto const* walk = this; walk != nullptr; walk = walk->band_[idx].honor_parent_limits_ ? walk->parent_ : nullptr) {
+        if (walk->band_[idx].is_limited_) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 void tr_bandwidth::notify_bandwidth_consumed(tr_direction dir, size_t byte_count, bool is_piece_data, uint64_t now)
