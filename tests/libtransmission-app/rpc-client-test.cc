@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple> // std::ignore
 #include <utility>
 #include <vector>
 
@@ -187,6 +188,39 @@ TEST_F(AppRpcClientTest, reportsNetworkErrorWhenServerIsUnreachable)
 
     EXPECT_TRUE(network_error.value_or(false));
     EXPECT_EQ(response.errmsg, network_response_message);
+    EXPECT_EQ(response.errmsg, client.network_error().value_or(""));
+}
+
+TEST_F(AppRpcClientTest, aReplyEndsTheNetworkError)
+{
+    // an unparsable reply is a network error, without a closed port's slow refusal
+    auto const garbled = MockRpcServer{ /*advertise_tr5=*/false, /*require_auth=*/false, "not json" };
+    auto const server = MockRpcServer{ /*advertise_tr5=*/false };
+
+    auto loop = UiLoop{};
+    auto client = RpcClient{ loop.marshaler() };
+    auto reconnects = 0;
+    auto const tag = client.reconnected.connect_scoped([&reconnects] { ++reconnects; });
+
+    client.start(garbled.url());
+    std::ignore = exec_and_wait(client, loop, TR_KEY_session_get);
+    EXPECT_TRUE(client.has_network_error());
+
+    client.start(server.url());
+    auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
+    EXPECT_TRUE(response.success) << response.errmsg;
+    EXPECT_FALSE(client.has_network_error());
+    EXPECT_EQ(1, reconnects);
+
+    // stop() ends it too, so the next reply is no reconnect
+    client.start(garbled.url());
+    std::ignore = exec_and_wait(client, loop, TR_KEY_session_get);
+    ASSERT_TRUE(client.has_network_error());
+    client.stop();
+    EXPECT_FALSE(client.has_network_error());
+    client.start(server.url());
+    EXPECT_TRUE(exec_and_wait(client, loop, TR_KEY_session_get).success);
+    EXPECT_EQ(1, reconnects);
 }
 
 // A reply to a request sent before stop() reaches its caller only as a network error.

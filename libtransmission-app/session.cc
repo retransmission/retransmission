@@ -129,6 +129,10 @@ Session::Session(std::string config_dir, Prefs& prefs, RpcClient& rpc, tr_torren
     , rpc_{ rpc }
 {
     torrents_connection_ = torrents_.changed.connect_scoped(&Session::on_torrents_changed, this);
+    reconnected_connection_ = rpc_.reconnected.connect_scoped([this] {
+        torrents_.clear();
+        refresh_all_torrents(TorrentKeySet::MainAll);
+    });
 
     prefs_connection_ = prefs_.observe_changes([this](tr_quark const key) {
         if (key == TR_KEY_inhibit_desktop_hibernation) {
