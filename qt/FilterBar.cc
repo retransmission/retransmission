@@ -9,6 +9,7 @@
 #include <iterator> // std::size()
 #include <optional>
 #include <string_view>
+#include <utility> // std::pair
 
 #include <QtGui/QPixmap>
 #include <QtGui/QStandardItemModel>
@@ -45,25 +46,39 @@ FilterBarComboBox* FilterBar::createActivityCombo(QStandardItemModel* const mode
     auto* delegate = new FilterBarComboBoxDelegate{ this, c };
     c->setItemDelegate(delegate);
 
-    auto* row = new QStandardItem{ tr("All") };
-    row->setData(QVariant::fromValue(ShowMode::ShowAll), ACTIVITY_ROLE);
-    model->appendRow(row);
-
-    model->appendRow(new QStandardItem{}); // separator
-    FilterBarComboBoxDelegate::setSeparator(model, model->index(1, 0));
-
-    auto add_row = [model](auto const show_mode, QString const& label, std::optional<icons::Type> const type) {
-        auto* new_row = type ? new QStandardItem{ icons::icon(*type), label } : new QStandardItem{ label };
-        new_row->setData(QVariant::fromValue(show_mode), ACTIVITY_ROLE);
-        model->appendRow(new_row);
+    auto const label = [](ShowMode const show_mode) -> std::pair<QString, std::optional<icons::Type>> {
+        switch (show_mode) {
+        case ShowMode::ShowAll:
+            return { tr("All"), std::nullopt };
+        case ShowMode::ShowActive:
+            return { tr("Active"), icons::Type::TorrentStateActive };
+        case ShowMode::ShowDownloading:
+            return { tr("Downloading"), icons::Type::TorrentStateDownloading };
+        case ShowMode::ShowSeeding:
+            return { tr("Seeding"), icons::Type::TorrentStateSeeding };
+        case ShowMode::ShowPaused:
+            return { tr("Paused"), icons::Type::TorrentStatePaused };
+        case ShowMode::ShowFinished:
+            return { tr("Seeding complete"), icons::Type::TorrentStateFinished };
+        case ShowMode::ShowVerifying:
+            return { tr("Verifying"), icons::Type::TorrentStateVerifying };
+        case ShowMode::ShowError:
+            return { tr("Error"), icons::Type::TorrentStateError };
+        }
+        return {};
     };
-    add_row(ShowMode::ShowActive, tr("Active"), icons::Type::TorrentStateActive);
-    add_row(ShowMode::ShowSeeding, tr("Seeding"), icons::Type::TorrentStateSeeding);
-    add_row(ShowMode::ShowDownloading, tr("Downloading"), icons::Type::TorrentStateDownloading);
-    add_row(ShowMode::ShowPaused, tr("Paused"), icons::Type::TorrentStatePaused);
-    add_row(ShowMode::ShowFinished, tr("Seeding complete"), icons::Type::TorrentStateFinished);
-    add_row(ShowMode::ShowVerifying, tr("Verifying"), icons::Type::TorrentStateVerifying);
-    add_row(ShowMode::ShowError, tr("Error"), icons::Type::TorrentStateError);
+
+    for (auto const show_mode : tr::app::ShowModes) {
+        auto const [text, icon] = label(show_mode);
+        auto* const row = icon ? new QStandardItem{ icons::icon(*icon), text } : new QStandardItem{ text };
+        row->setData(QVariant::fromValue(show_mode), ACTIVITY_ROLE);
+        model->appendRow(row);
+
+        if (show_mode == ShowMode::ShowAll) {
+            model->appendRow(new QStandardItem{}); // separator
+            FilterBarComboBoxDelegate::setSeparator(model, model->index(model->rowCount() - 1, 0));
+        }
+    }
 
     c->setModel(model);
     return c;
