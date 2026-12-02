@@ -63,9 +63,9 @@ struct LocalDataTestAccess;
  *    may finish in any order. If op B needs to see op A's result, wait
  *    for A's callback before starting B.
  *
- * 3. Admin ops are barriers. `move`, `rename`, `remove`,
- *    `close_torrent`, and `close_all` wait for the ops already in
- *    flight on their torrent, and ops started later wait for them.
+ * 3. Admin ops are barriers. `move`, `rename`, `remove`, and
+ *    `close_torrent` wait for the ops already in flight on their
+ *    torrent, and ops started later wait for them.
  *    `close_file` does the same for the ops that touch its file.
  *
  * 4. Every callback fires exactly once. It may fire before the enqueue
@@ -98,6 +98,8 @@ struct LocalDataTestAccess;
  * `close_torrent` and `close_file` complete as soon as their barrier is
  * reached: the files are out of the pool by then, and are closed on one
  * of those background threads, ahead of any admin op enqueued later.
+ * A close that also renames `.part` suffixes is the exception: like a
+ * move, it keeps its barrier up until that thread has done the renames.
  */
 class LocalData
 {
@@ -234,6 +236,20 @@ public:
     // Required.
     using OnRename = std::function<void(tr_torrent_id_t, tr_error const& error)>;
 
+    struct MoveRequest {
+        MoveParent parent;
+        // `= {}` keeps -Wextra quiet when a designated initializer leaves these out.
+        OnPlaced on_placed = {}; // NOLINT(readability-redundant-member-init)
+        OnMove on_done = {}; // NOLINT(readability-redundant-member-init)
+    };
+
+    struct RenameRequest {
+        std::string_view oldpath;
+        std::string_view newname;
+        RenameCheck check;
+        OnRename on_done;
+    };
+
     // Runs a function on the session thread. Must be callable from any
     // thread. Disk workers call it to deliver completions.
     using Marshal = std::function<void(std::function<void()>)>;
@@ -312,20 +328,24 @@ public:
     }
 
     void write(tr_torrent_id_t id, tr_byte_span_t byte_span, std::unique_ptr<BlockData> data, OnWrite on_write);
-    void close_torrent(tr_torrent_id_t tor_id, OnClose on_close = {});
-    void close_file(tr_torrent_id_t tor_id, tr_file_index_t file_num, OnClose on_close = {});
-    void sync_file_suffix(tr_torrent_id_t tor_id, tr_file_index_t file_num, bool is_complete, OnClose on_done = {});
-    void sync_partial_suffixes(tr_torrent_id_t tor_id, tr_bitfield files_complete, OnClose on_done = {});
-    void close_all();
-    void move(tr_torrent_id_t id, MoveParent parent, OnMove on_move, OnPlaced on_placed = {});
-    void remove(tr_torrent_id_t id, tr_torrent_remove_func remove_func, OnRemove on_remove = {});
-    void rename(tr_torrent_id_t id, std::string_view oldpath, std::string_view newname, RenameCheck check, OnRename on_rename);
 
-    // For tests. Deliver every outstanding completion and stop the
-    // workers, blocking until that's done. Later ops run on the
-    // synchronous backend. A session closes with begin_shutdown() and
-    // try_finish_shutdown(), which don't block.
-    void shutdown();
+    // Closes every open descriptor of `tor_id` and drops its retained blocks.
+    // When `sync_complete` is supplied, also syncs every file's `.part` suffix
+    // off the session thread after the handles are closed.
+    void close_torrent(tr_torrent_id_t tor_id, OnClose on_close = {}, std::optional<tr_bitfield> sync_complete = {});
+
+    // Closes `file_num` under a per-file barrier so ops on other files keep
+    // flowing. When `sync_complete` is supplied, also syncs its `.part` suffix
+    // off the session thread after the handle is closed.
+    void close_file(
+        tr_torrent_id_t tor_id,
+        tr_file_index_t file_num,
+        OnClose on_close = {},
+        std::optional<bool> sync_complete = {});
+
+    void move(tr_torrent_id_t id, MoveRequest request);
+    void remove(tr_torrent_id_t id, tr_torrent_remove_func remove_func, OnRemove on_remove = {});
+    void rename(tr_torrent_id_t id, RenameRequest request);
 
     // For a closing session. Reads that haven't started, and reads enqueued
     // until try_finish_shutdown() succeeds, fail with ECANCELED instead of
@@ -374,16 +394,6 @@ public:
     [[nodiscard]] static constexpr size_t read_ahead_bytes() noexcept
     {
         return 2U * MaxRunBytes;
-    }
-
-    // For tests. Paused workers take no new ops. With no threads, the
-    // session thread takes no steps of its own.
-    void set_workers_paused(bool paused);
-
-    // For tests. True while the synchronous backend is in place.
-    [[nodiscard]] bool is_synchronous() const noexcept
-    {
-        return !threaded_;
     }
 
 private:
@@ -442,6 +452,17 @@ bool step(LocalData& local_data, DiskThread which = DiskThread::Any);
 // delivers the callbacks of the ops that have finished, and hands the
 // reads that waited for that to the workers.
 void deliver(LocalData& local_data);
+
+// Deliver every outstanding completion and stop the workers, blocking
+// until that's done. Later ops run synchronously.
+void shutdown(LocalData& local_data);
+
+// Paused workers take no new ops. With no threads, the session thread
+// takes no steps of its own.
+void set_workers_paused(LocalData& local_data, bool paused);
+
+// True while no worker backend is active.
+[[nodiscard]] bool is_synchronous(LocalData const& local_data) noexcept;
 
 } // namespace detail
 

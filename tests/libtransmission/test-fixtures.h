@@ -660,7 +660,7 @@ protected:
     // asked for it returns.
     [[nodiscard]] bool diskIoIsSynchronous() const
     {
-        return session_->local_data.is_synchronous();
+        return tr::detail::is_synchronous(session_->local_data);
     }
 
     // Switches the session from the synchronous disk IO backend to the
@@ -673,7 +673,7 @@ protected:
             auto& local_data = session_->local_data;
             tr::detail::start_threadless(local_data, n_workers, seed, session_->local_data_marshal());
             if (paused) {
-                local_data.set_workers_paused(true);
+                tr::detail::set_workers_paused(local_data, true);
             }
         });
     }

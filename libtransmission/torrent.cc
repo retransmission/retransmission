@@ -1245,7 +1245,9 @@ void tr_torrent::set_location_in_session_thread(
     };
 
     // A verify under way carries on at the new location: the move keeps the bytes.
-    session->local_data.move(id(), std::move(target), std::move(on_done), std::move(on_placed));
+    session->local_data.move(
+        id(),
+        { .parent = std::move(target), .on_placed = std::move(on_placed), .on_done = std::move(on_done) });
 }
 
 small::max_size_vector<std::string_view, 2> tr_torrent::search_paths() const
@@ -1853,7 +1855,7 @@ void tr_torrent::VerifyMediator::on_verify_done(bool const aborted)
     // Close the files the verify opened and sync their `.part` suffixes off
     // the session thread so a stopped torrent holds no open fds and renames
     // happen after the handles close.
-    tor_->session->local_data.sync_partial_suffixes(tor_->id(), std::move(files_complete), std::move(finish));
+    tor_->session->local_data.close_torrent(tor_->id(), std::move(finish), std::move(files_complete));
 }
 
 // ---
@@ -2337,16 +2339,20 @@ void tr_torrent::on_file_completed(tr_file_index_t const file) const
     // Close the file and strip its `.part` suffix off the session thread.
     // The per-file barrier lets IO on the torrent's other files keep flowing,
     // and records the file's mtime only once the handle is closed and renamed.
-    session->local_data.sync_file_suffix(id(), file, true, [session = this->session, file](tr_torrent_id_t const tor_id) {
-        auto* const tor = session->torrents().get(tor_id);
-        if (tor == nullptr || tor->is_deleting_) {
-            return;
-        }
+    session->local_data.close_file(
+        id(),
+        file,
+        [session = this->session, file](tr_torrent_id_t const tor_id) {
+            auto* const tor = session->torrents().get(tor_id);
+            if (tor == nullptr || tor->is_deleting_) {
+                return;
+            }
 
-        // Now that the file is complete, closed, and renamed, start watching
-        // its mtime timestamp for changes to know if we need to reverify pieces.
-        tor->file_mtimes_[file] = tr_time();
-    });
+            // Now that the file is complete, closed, and renamed, start watching
+            // its mtime timestamp for changes to know if we need to reverify pieces.
+            tor->file_mtimes_[file] = tr_time();
+        },
+        true);
 }
 
 void tr_torrent::on_piece_completed(tr_piece_index_t const piece)
@@ -2767,7 +2773,9 @@ void tr_torrent::rename_path(std::string_view oldpath, std::string_view newname,
                 }
             };
 
-            session->local_data.rename(tor_id, oldpath, newname, std::move(check), std::move(on_rename));
+            session->local_data.rename(
+                tor_id,
+                { .oldpath = oldpath, .newname = newname, .check = std::move(check), .on_done = std::move(on_rename) });
         },
         std::move(on_gone));
 }

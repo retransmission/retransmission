@@ -392,10 +392,10 @@ protected:
     [[nodiscard]] tr_torrent* createTorrentAndWaitForVerifyDone(tr_torrent_builder* builder) override
     {
         auto& local_data = session_->local_data;
-        local_data.set_workers_paused(false);
+        tr::detail::set_workers_paused(local_data, false);
         auto* const tor = TorrentDiskIoTestBase::createTorrentAndWaitForVerifyDone(builder);
         blockingRunInSessionThread([this] { pump(); });
-        local_data.set_workers_paused(true);
+        tr::detail::set_workers_paused(local_data, true);
         return tor;
     }
 
@@ -526,7 +526,7 @@ protected:
 
     void TearDown() override
     {
-        session_->local_data.set_workers_paused(false);
+        tr::detail::set_workers_paused(session_->local_data, false);
         blockingRunInSessionThread([this] { webseed_.reset(); });
         peers_.clear();
         TorrentDiskIoWorkersTest::TearDown();
@@ -685,7 +685,7 @@ protected:
         EXPECT_EQ(0U, requestCount());
 
         // The peer manager's pulse would hand the spare blocks to the peers above, so it is stopped.
-        session_->local_data.set_workers_paused(true);
+        tr::detail::set_workers_paused(session_->local_data, true);
         auto n_blocks = size_t{};
         blockingRunInSessionThread([this, tor, &peer_torrents, &requester, queued_blocks, &holder, &n_blocks] {
             tr::detail::tr_peerMgrStopBandwidthTimer(peerManager());
@@ -793,7 +793,7 @@ protected:
             called = true;
         });
 
-        session_->local_data.set_workers_paused(true);
+        tr::detail::set_workers_paused(session_->local_data, true);
         blockingRunInSessionThread([tor, &before] {
             auto const block = tor->block_span_for_piece(0U).begin;
             tor->save_block(block, zeroBlock(tor, block));
@@ -806,7 +806,7 @@ protected:
 
         // the callback waits for the move out, which waits for the write
         blockingRunInSessionThread([&called] { EXPECT_FALSE(called); });
-        session_->local_data.set_workers_paused(false);
+        tr::detail::set_workers_paused(session_->local_data, false);
         EXPECT_TRUE(waitFor([&called] { return called.load(); }, MaxWaitMsec));
         tr_sessionSetCompletenessCallback(session_, nullptr);
         return dir;
@@ -976,7 +976,7 @@ protected:
             // a closed file keeps the page cache from answering,
             // and paused workers keep the disk from answering
             session_->openFiles().close_torrent(tor->id());
-            session_->local_data.set_workers_paused(true);
+            tr::detail::set_workers_paused(session_->local_data, true);
         });
 
         // the read starts as soon as the request arrives
@@ -991,7 +991,7 @@ protected:
 
         blockingRunInSessionThread([this, &during] {
             during();
-            session_->local_data.set_workers_paused(false);
+            tr::detail::set_workers_paused(session_->local_data, false);
         });
     }
 
@@ -1324,7 +1324,7 @@ TEST_F(TorrentDiskIoTest, blockArrivingDuringVerificationIsRefused)
     });
 
     // the verify reads through the disk workers
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([&verified]() { return verified.load(); }, MaxWaitMsec));
 }
 
@@ -1597,7 +1597,7 @@ TEST_F(RequestBudgetTest, peersResumeOnlyAfterReceivedDataIsWritten)
             return tor->is_running();
         },
         MaxWaitMsec));
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     auto& first = addPeer(*tor);
     ASSERT_TRUE(waitFor([this] { return requestCount() >= 32U; }, 15000));
     EXPECT_EQ(32U, requestCount());
@@ -1623,7 +1623,7 @@ TEST_F(RequestBudgetTest, peersResumeOnlyAfterReceivedDataIsWritten)
     EXPECT_EQ(0U, spareBlocks());
     EXPECT_EQ(BudgetBlocks, requestCount());
 
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([this] { return session_->local_data.enqueued_write_bytes() == 0U; }, MaxWaitMsec));
     EXPECT_TRUE(waitFor([this] { return requestCount() > BudgetBlocks; }, MaxWaitMsec));
     EXPECT_EQ(BudgetBlocks + 1U, requestCount());
@@ -1642,7 +1642,7 @@ TEST_F(RequestBudgetTest, peersResumeWhenWritesFreePartOfTheBudget)
             return tor->is_running();
         },
         MaxWaitMsec));
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     auto& first = addPeer(*tor);
     ASSERT_TRUE(waitFor([this]() { return requestCount() >= 32U; }, 15000));
     std::ignore = addPeer(*tor);
@@ -1663,7 +1663,7 @@ TEST_F(RequestBudgetTest, peersResumeWhenWritesFreePartOfTheBudget)
     // while that block is still queued.
     blockingRunInSessionThread([this, tor] {
         session_->local_data.close_file(tor->id(), 0U, [this](tr_torrent_id_t) {
-            session_->local_data.set_workers_paused(true);
+            tr::detail::set_workers_paused(session_->local_data, true);
         });
     });
     receiveBlock(first, blocks[NFreed]);
@@ -1673,7 +1673,7 @@ TEST_F(RequestBudgetTest, peersResumeWhenWritesFreePartOfTheBudget)
 
     // The peer manager's pulse would request the freed blocks too, so it is stopped.
     blockingRunInSessionThread([this] { tr::detail::tr_peerMgrStopBandwidthTimer(peerManager()); });
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([this]() { return requestCount() == BudgetBlocks + NFreed; }, MaxWaitMsec));
     EXPECT_EQ(TrBlockSize, session_->local_data.enqueued_write_bytes());
 }
@@ -1688,7 +1688,7 @@ TEST_F(RequestBudgetTest, peersResumeWhenTheDiskQueueDrains)
             return tor->is_running();
         },
         MaxWaitMsec));
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     auto& first = addPeer(*tor);
     ASSERT_TRUE(waitFor([this]() { return requestCount() >= 32U; }, 15000));
     std::ignore = addPeer(*tor);
@@ -1701,7 +1701,7 @@ TEST_F(RequestBudgetTest, peersResumeWhenTheDiskQueueDrains)
     ASSERT_TRUE(waitFor([this]() { return session_->local_data.enqueued_write_bytes() == TrBlockSize; }, MaxWaitMsec));
 
     blockingRunInSessionThread([this] { tr::detail::tr_peerMgrStopBandwidthTimer(peerManager()); });
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor(
         [this]() { return session_->local_data.enqueued_write_bytes() == 0U && requestCount() == BudgetBlocks + 1U; },
         MaxWaitMsec));
@@ -1714,7 +1714,7 @@ TEST_F(RequestBudgetTest, peersRequestNothingWhileTheTorrentMoves)
     ASSERT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, MaxWaitMsec));
 
     // the move waits for a worker...
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     auto& state = newLocationState();
     tr_torrentSetLocation(tor, tr_pathbuf{ session_->configDir(), "/target"sv }, true, &state);
     blockingRunInSessionThread([this, tor] { EXPECT_TRUE(session_->local_data.admin_op_pending(tor->id())); });
@@ -1729,7 +1729,7 @@ TEST_F(RequestBudgetTest, peersRequestNothingWhileTheTorrentMoves)
         15000));
     EXPECT_FALSE(waitFor([this] { return requestCount() != 0U; }, 1000));
 
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([&state] { return state == TR_LOC_DONE; }, MaxWaitMsec));
     EXPECT_TRUE(waitFor([this] { return requestCount() != 0U; }, 15000));
 }
@@ -1744,7 +1744,7 @@ TEST_F(RequestBudgetTest, unrequestedBlockIsRefusedWhileTheBudgetIsSpent)
             return tor->is_running();
         },
         MaxWaitMsec));
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     auto& first = addPeer(*tor);
     ASSERT_TRUE(waitFor([this] { return requestCount() >= 32U; }, 15000));
     auto& second = addPeer(*tor);
@@ -1992,7 +1992,7 @@ TEST_F(RequestBudgetTest, duplicateWebseedResponseReleasesItsReservation)
         },
         MaxWaitMsec));
 
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([&] {
         webseed_ = tr_webseed::create(*tor, server->url(), nullptr, nullptr);
         auto const span = tr_block_span_t{ .begin = 0U, .end = 1U };
@@ -2010,7 +2010,7 @@ TEST_F(RequestBudgetTest, duplicateWebseedResponseReleasesItsReservation)
         EXPECT_EQ(0U, webseed_->active_requests().count());
         EXPECT_EQ(TrBlockSize, session_->local_data.enqueued_write_bytes());
     });
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([this] { return spareBlocks() == BudgetBlocks; }, MaxWaitMsec));
 }
 
@@ -2042,7 +2042,7 @@ TEST_F(RequestBudgetTest, aWebseedBlockTheTorrentTurnsDownIsRejected)
     };
 
     // the move waits for a worker
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     auto& state = newLocationState();
     blockingRunInSessionThread([&] {
         webseed_ = tr_webseed::create(*tor, server->url(), CountRejections, &n_rejected);
@@ -2060,7 +2060,7 @@ TEST_F(RequestBudgetTest, aWebseedBlockTheTorrentTurnsDownIsRejected)
         EXPECT_FALSE(tor->has_block_or_pending(0U));
     });
 
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([&state] { return state == TR_LOC_DONE; }, MaxWaitMsec));
 }
 
@@ -2082,7 +2082,7 @@ TEST_F(RequestBudgetTest, aPeerBlockTheTorrentTurnsDownIsRejectedAndReRequested)
     auto const block = tor->piece_loc(req.piece, req.offset).block;
     auto const spare_before = spareBlocks();
 
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     auto& state = newLocationState();
     blockingRunInSessionThread([&] {
         tr_torrentSetLocation(tor, tr_pathbuf{ session_->configDir(), "/target"sv }, true, &state);
@@ -2096,7 +2096,7 @@ TEST_F(RequestBudgetTest, aPeerBlockTheTorrentTurnsDownIsRejectedAndReRequested)
     blockingRunInSessionThread([tor, block] { EXPECT_FALSE(tor->has_block_or_pending(block)); });
 
     // Once the move finishes, the rejected block is requested again without waiting for timeout.
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     ASSERT_TRUE(waitFor([&state] { return state == TR_LOC_DONE; }, MaxWaitMsec));
     EXPECT_TRUE(waitFor(
         [&peer, initial_requests, req] {
@@ -2166,7 +2166,7 @@ TEST_P(WebseedRequestBudgetTest, rangeRequestsResumeAfterTheDiskQueueDrains)
     });
 
     auto* const tor = makeBudgetTorrent("webseed.bin", server->url());
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     tr_torrentStart(tor);
     ASSERT_TRUE(
         waitFor([this, available_bytes] { return session_->local_data.enqueued_write_bytes() == available_bytes; }, 15000));
@@ -2175,7 +2175,7 @@ TEST_P(WebseedRequestBudgetTest, rangeRequestsResumeAfterTheDiskQueueDrains)
     auto const requests_when_full = requests.load();
     EXPECT_FALSE(waitFor([&requests, requests_when_full]() { return requests.load() != requests_when_full; }, 2500));
 
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     ASSERT_TRUE(waitFor(
         [tor] {
             auto const lock = tor->unique_lock();
@@ -2200,7 +2200,7 @@ TEST_P(TorrentRemovalTest, waitsForWritesAndHashesBeforeUnregistering)
     auto const filename = tr_torrentFindFile(tor, 0U);
     auto hash_completed = false;
 
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([this, tor, id, &hash_completed] {
         tor->save_block(0U, zeroBlock(tor, 0U));
         session_->local_data.test_piece(
@@ -2216,7 +2216,7 @@ TEST_P(TorrentRemovalTest, waitsForWritesAndHashesBeforeUnregistering)
         EXPECT_FALSE(tor->is_running());
         EXPECT_FALSE(tor->on_block_received(1U));
     });
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
 
     EXPECT_TRUE(waitForInSessionThread([this, id]() { return session_->torrents().get(id) == nullptr; }, MaxWaitMsec));
     blockingRunInSessionThread([this, &hash_completed] {
@@ -2233,7 +2233,7 @@ TEST_P(TorrentRemovalTest, rpcSeesTheRemovalBeforeDiskIoDrains)
     auto const filename = tr_torrentFindFile(tor, 0U);
 
     // A paused write holds back the removal.
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([this, tor, id] {
         tor->save_block(0U, zeroBlock(tor, 0U));
         tr_torrentRemove(tor, GetParam());
@@ -2259,7 +2259,7 @@ TEST_P(TorrentRemovalTest, rpcSeesTheRemovalBeforeDiskIoDrains)
         // the torrent itself stays until its disk IO drains
         EXPECT_EQ(tor, session_->torrents().get(id));
     });
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
 
     EXPECT_TRUE(waitForInSessionThread([this, id] { return session_->torrents().get(id) == nullptr; }, MaxWaitMsec));
     // the first request's keep-or-delete choice stands
@@ -2307,14 +2307,14 @@ TEST_F(TorrentDiskIoWorkersTest, queuedWritesConsumeTheRequestBudget)
     EXPECT_GT(*budget, 0U);
 
     // a queued write takes its block out of the budget until it lands
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([this, tor, block, &budget] {
         ASSERT_TRUE(tor->on_block_received(block));
         tor->save_block(block, zeroBlock(tor, block));
         EXPECT_EQ(*budget - 1U, session_->spare_request_blocks());
     });
 
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitForInSessionThread([tor, block]() { return tor->has_block(block); }, MaxWaitMsec));
     blockingRunInSessionThread([this, &budget] { EXPECT_EQ(budget, session_->spare_request_blocks()); });
 }
@@ -2324,7 +2324,7 @@ TEST_F(TorrentDiskIoWorkersTest, writesBehindBarriersConsumeTheRequestBudget)
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
     auto const block = tor->block_span_for_piece(0).begin;
 
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([this, tor, block] {
         auto const budget = session_->spare_request_blocks();
         ASSERT_TRUE(budget.has_value());
@@ -2334,7 +2334,7 @@ TEST_F(TorrentDiskIoWorkersTest, writesBehindBarriersConsumeTheRequestBudget)
         EXPECT_EQ(*budget - 2U, session_->spare_request_blocks());
     });
 
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(
         waitForInSessionThread([tor, block]() { return tor->has_block(block) && tor->has_block(block + 1U); }, MaxWaitMsec));
     EXPECT_EQ(0U, session_->local_data.enqueued_write_bytes());
@@ -2368,7 +2368,7 @@ TEST_F(TorrentDiskIoWorkersTest, blockArrivingDuringAMoveIsDropped)
 
     // The move waits for a worker. A block that was requested before the
     // move began arrives, and isn't queued behind it.
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([this, tor, block, &target, &state] {
         tr_torrentSetLocation(tor, target, true, &state);
         EXPECT_EQ(TR_LOC_MOVING, state);
@@ -2380,7 +2380,7 @@ TEST_F(TorrentDiskIoWorkersTest, blockArrivingDuringAMoveIsDropped)
     });
 
     // once the move is done, the block can be downloaded again
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitForInSessionThread([&state] { return state == TR_LOC_DONE; }, MaxWaitMsec));
     blockingRunInSessionThread([this, tor, block] {
         EXPECT_FALSE(session_->local_data.admin_op_pending(tor->id()));
@@ -2400,7 +2400,7 @@ TEST_F(TorrentDiskIoWorkersTest, queuedMovesUseTheLatestSourceDirectory)
     auto& last_state = newLocationState();
     auto closed = std::atomic<bool>{ false };
 
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([this, tor, block, &first_dir, &last_dir, &first_state, &last_state, &closed] {
         tor->save_block(block, zeroBlock(tor, block));
         tr_torrentSetLocation(tor, first_dir, true, &first_state);
@@ -2410,7 +2410,7 @@ TEST_F(TorrentDiskIoWorkersTest, queuedMovesUseTheLatestSourceDirectory)
         session_->local_data.close_torrent(tor->id(), [&closed](tr_torrent_id_t) { closed = true; });
     });
 
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([&closed] { return closed.load(); }, MaxWaitMsec));
     blockingRunInSessionThread([tor, &last_dir, &first_state, &last_state] {
         EXPECT_EQ(TR_LOC_DONE, first_state);
@@ -2431,7 +2431,7 @@ TEST_F(TorrentDiskIoWorkersTest, verificationWaitsForPendingWrites)
     auto verified = std::atomic<bool>{ false };
     auto const tag = session_->verify_done_.connect_scoped([&verified](tr_torrent_id_t) { verified = true; });
 
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([tor, span] {
         for (auto block = span.begin; block < span.end; ++block) {
             tor->save_block(block, zeroBlock(tor, block));
@@ -2441,7 +2441,7 @@ TEST_F(TorrentDiskIoWorkersTest, verificationWaitsForPendingWrites)
     });
     EXPECT_FALSE(verified);
 
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([&verified]() { return verified.load(); }, MaxWaitMsec));
     blockingRunInSessionThread([this, tor] {
         EXPECT_TRUE(tor->has_piece(0));
@@ -2458,7 +2458,7 @@ TEST_F(TorrentDiskIoWorkersTest, stoppingCancelsVerificationWaitingForWrites)
     auto verified = std::atomic<bool>{ false };
     auto const tag = session_->verify_done_.connect_scoped([&verified](tr_torrent_id_t) { verified = true; });
 
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([this, tor, block, &closed] {
         tor->save_block(block, zeroBlock(tor, block));
         tr_torrentVerify(tor);
@@ -2467,7 +2467,7 @@ TEST_F(TorrentDiskIoWorkersTest, stoppingCancelsVerificationWaitingForWrites)
         session_->local_data.close_torrent(tor->id(), [&closed](tr_torrent_id_t) { closed = true; });
     });
 
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([&closed] { return closed.load(); }, MaxWaitMsec));
     blockingRunInSessionThread([tor, &verified] {
         EXPECT_EQ(TR_STATUS_STOPPED, tor->activity());
@@ -2486,7 +2486,7 @@ TEST_F(TorrentDiskIoWorkersTest, cancelledVerificationRestoresDeferredPieceHashe
         }
     });
 
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([tor, block] {
         // the paused write holds the verify back...
         tor->save_block(block, zeroBlock(tor, block));
@@ -2501,7 +2501,7 @@ TEST_F(TorrentDiskIoWorkersTest, cancelledVerificationRestoresDeferredPieceHashe
         tr_torrentStop(tor);
     });
 
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([&hashed] { return hashed.load(); }, MaxWaitMsec));
 }
 
@@ -2591,7 +2591,7 @@ TEST_F(TorrentDiskIoWorkersTest, closeSavesWritesThatLandWhileItWaits)
     ASSERT_FALSE(tor->has_piece(0));
 
     // the writes wait until the close resumes the workers
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([tor, span] {
         for (auto block = span.begin; block < span.end; ++block) {
             ASSERT_TRUE(tor->on_block_received(block));
@@ -2773,7 +2773,7 @@ TEST_F(TorrentDiskIoWorkersTest, doneStepOfAnUndoneCompletionIsDropped)
     });
 
     // A paused write holds back each completion's done step.
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([tor] {
         auto const block = tor->block_span_for_piece(0U).begin;
         tor->save_block(block, zeroBlock(tor, block));
@@ -2790,7 +2790,7 @@ TEST_F(TorrentDiskIoWorkersTest, doneStepOfAnUndoneCompletionIsDropped)
     auto closed = std::atomic<bool>{ false };
     blockingRunInSessionThread(
         [this, id, &closed] { session_->local_data.close_torrent(id, [&closed](tr_torrent_id_t) { closed = true; }); });
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([&closed] { return closed.load(); }, MaxWaitMsec));
     tr_sessionSetCompletenessCallback(session_, nullptr);
 
@@ -2927,7 +2927,7 @@ TEST_F(IncompleteDirWorkersTest, aDownloadThatCompletesDuringTheCloseLeavesTheIn
     ASSERT_NE(download_dir, tor->current_dir().sv());
 
     // the writes wait until the close resumes the workers
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([tor, span] {
         for (auto block = span.begin; block < span.end; ++block) {
             ASSERT_TRUE(tor->on_block_received(block));
@@ -3109,14 +3109,14 @@ protected:
     void startHeldVerify(tr_torrent* const tor)
     {
         n_verified_before_ = verifiedCount();
-        session_->local_data.set_workers_paused(true);
+        tr::detail::set_workers_paused(session_->local_data, true);
         startVerify(tor);
     }
 
     // Lets the verify go on, and waits for it to finish.
     [[nodiscard]] bool finishVerify(tr_torrent const* const tor)
     {
-        session_->local_data.set_workers_paused(false);
+        tr::detail::set_workers_paused(session_->local_data, false);
         return waitForVerify(tor, n_verified_before_);
     }
 
@@ -3209,7 +3209,7 @@ TEST_F(VerifyDuringPathChangeTest, stoppingEndsAVerify)
     auto closed = std::atomic<bool>{};
     blockingRunInSessionThread(
         [this, tor, &closed] { session_->local_data.close_torrent(tor->id(), [&closed](tr_torrent_id_t) { closed = true; }); });
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([&closed] { return closed.load(); }, MaxWaitMsec));
     EXPECT_EQ(0U, nVerified());
     EXPECT_EQ(TR_STATUS_STOPPED, tr_torrentStat(tor).activity);
@@ -3229,7 +3229,7 @@ TEST_F(TorrentDiskIoWorkersTest, pausingWhileLastBlockOfPieceWritesHashesFromBuf
 
     // Pause the torrent while the final block of piece 0 is still writing.
     // Piece 0 does not finish the file, so stop_now()'s close is the only one.
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([tor, span] {
         for (auto block = span.begin; block < span.end; ++block) {
             ASSERT_TRUE(tor->on_block_received(block));
@@ -3238,7 +3238,7 @@ TEST_F(TorrentDiskIoWorkersTest, pausingWhileLastBlockOfPieceWritesHashesFromBuf
         tr_torrentStop(tor);
     });
 
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitForInSessionThread([tor] { return tor->has_piece(0U); }, MaxWaitMsec));
     EXPECT_TRUE(waitFor([this, tor] { return poolHoldsNoFilesOf(tor); }, MaxWaitMsec));
 
