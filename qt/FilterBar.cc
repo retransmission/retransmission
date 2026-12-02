@@ -288,7 +288,7 @@ void FilterBar::onTextChanged(QString const& str)
 
 void FilterBar::applyText()
 {
-    prefs_.set(TR_KEY_filter_text, line_edit_->text().trimmed());
+    prefs_.set(TR_KEY_filter_text, line_edit_->text());
 }
 
 void FilterBar::onTrackerIndexChanged(int const i)
