@@ -712,16 +712,23 @@ void MainWindow::refreshTitle()
 
 void MainWindow::refreshTrayIcon(tr::app::TransferStats const& stats)
 {
-    QString tip;
+    using tr::app::TrayTip;
 
-    if (session_.has_network_error()) {
+    auto tip = QString{};
+
+    switch (tr::app::tray_tip(stats, session_.has_network_error())) {
+    case TrayTip::NetworkError:
         tip = tr("Network Error");
-    } else if (stats.shows_speed_down()) {
+        break;
+    case TrayTip::Speeds:
         tip = Speed{ stats.speed_down }.toDownloadQstring() + QStringLiteral("   ") + Speed{ stats.speed_up }.toUploadQstring();
-    } else if (stats.shows_speed_up()) {
+        break;
+    case TrayTip::SpeedUp:
         tip = Speed{ stats.speed_up }.toUploadQstring();
-    } else {
+        break;
+    case TrayTip::Idle:
         tip = tr("Idle");
+        break;
     }
 
     tray_icon_.setToolTip(tip);
