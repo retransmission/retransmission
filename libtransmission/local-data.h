@@ -32,7 +32,6 @@
 
 class tr_open_files;
 class tr_sha1;
-class tr_torrents;
 
 namespace tr
 {
@@ -235,35 +234,6 @@ public:
     // Required.
     using OnRename = std::function<void(tr_torrent_id_t, tr_error const& error)>;
 
-    class Backend
-    {
-    public:
-        virtual ~Backend() = default;
-
-        [[nodiscard]] virtual tr_error read(tr_torrent_id_t tor_id, tr_byte_span_t byte_span, BlockData& setme) = 0;
-        [[nodiscard]] virtual tr_error test_piece(
-            tr_torrent_id_t tor_id,
-            tr_piece_index_t piece,
-            tr_sha1_digest_t& setme_hash) = 0;
-        [[nodiscard]] virtual tr_error write(tr_torrent_id_t tor_id, tr_byte_span_t byte_span, BlockData const& data) = 0;
-        [[nodiscard]] virtual tr_error hash_span(
-            tr_torrent_id_t tor_id,
-            tr_byte_span_t span,
-            tr_sha1& sha,
-            std::vector<tr_sha1_digest_t>& setme_hashes) = 0;
-        [[nodiscard]] virtual tr_error move(
-            tr_torrent_id_t id,
-            MoveTarget const& target,
-            std::function<void()> const& on_placed) = 0;
-        [[nodiscard]] virtual tr_error remove(tr_torrent_id_t id, tr_torrent_remove_func remove_func) = 0;
-        [[nodiscard]] virtual tr_error rename(tr_torrent_id_t id, std::string_view oldpath, std::string_view newname) = 0;
-        virtual void close_all() = 0;
-        virtual void close_torrent(tr_torrent_id_t tor_id) = 0;
-        virtual void close_file(tr_torrent_id_t tor_id, tr_file_index_t file_num) = 0;
-        virtual void sync_file_suffix(tr_torrent_id_t tor_id, tr_file_index_t file_num, bool is_complete) = 0;
-        virtual void sync_partial_suffixes(tr_torrent_id_t tor_id, tr_bitfield const& files_complete) = 0;
-    };
-
     // Runs a function on the session thread. Must be callable from any
     // thread. Disk workers call it to deliver completions.
     using Marshal = std::function<void(std::function<void()>)>;
@@ -291,8 +261,7 @@ public:
         uint64_t blocks_read = 0U;
     };
 
-    explicit LocalData(tr_torrents const& torrents, tr_open_files& open_files);
-    explicit LocalData(std::unique_ptr<Backend> backend);
+    LocalData(tr_open_files& open_files, DescriptorProvider provider);
 
     LocalData(LocalData const&) = delete;
     LocalData(LocalData&&) = delete;
@@ -304,8 +273,8 @@ public:
     /**
      * Switch to the threaded backend.
      *
-     * Workers resolve torrent data through `provider` and never touch
-     * `tr_torrent` or `tr_session`.
+     * Workers resolve torrent data through the descriptor provider passed
+     * at construction and never touch `tr_torrent` or `tr_session`.
      *
      * Call at most once, before any ops are enqueued. A `worker_count`
      * of zero keeps the synchronous backend.
@@ -313,7 +282,7 @@ public:
      * Throws if the worker threads can't be spawned. The synchronous
      * backend stays in place when it does.
      */
-    void start_workers(size_t worker_count, tr_open_files& open_files, Marshal marshal, DescriptorProvider provider);
+    void start_workers(size_t worker_count, Marshal marshal);
 
     void read(tr_torrent_id_t id, tr_byte_span_t byte_span, OnRead on_read);
     void test_piece(tr_torrent_id_t id, tr_piece_index_t piece, OnTest on_test);
@@ -435,7 +404,9 @@ private:
     // The backends write it, and any thread reads it, so it outlives them.
     std::unique_ptr<DiskActivityBoard> board_;
 
-    std::unique_ptr<Backend> backend_;
+    tr_open_files& open_files_;
+    DescriptorProvider provider_;
+    std::vector<uint8_t> scratch_;
 
     std::shared_ptr<Threaded> threaded_;
     std::optional<uint64_t> write_budget_;
@@ -457,13 +428,7 @@ namespace detail
 // waiting at each pick.
 // The gate, the queues, and the delivery of callbacks are the ones the
 // threads use.
-void start_threadless(
-    LocalData& local_data,
-    size_t worker_count,
-    uint32_t seed,
-    tr_open_files& open_files,
-    LocalData::Marshal marshal,
-    LocalData::DescriptorProvider provider);
+void start_threadless(LocalData& local_data, size_t worker_count, uint32_t seed, LocalData::Marshal marshal);
 
 enum class DiskThread : uint8_t { Any, Worker, LongLane, ShortLane };
 

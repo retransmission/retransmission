@@ -45,8 +45,6 @@
 #include "libtransmission/open-files.h"
 #include "libtransmission/profile.h"
 #include "libtransmission/storage-descriptor.h"
-#include "libtransmission/torrent.h"
-#include "libtransmission/torrents.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/tr-strbuf.h"
 #include "libtransmission/types.h"
@@ -442,148 +440,6 @@ void sync_partial_suffix_on_disk(StorageDescriptor const& desc, tr_file_index_t 
             desc.name);
     }
 }
-
-class DefaultBackend final : public LocalData::Backend
-{
-public:
-    DefaultBackend(tr_torrents const& torrents, tr_open_files& open_files, DiskActivityBoard& board)
-        : open_files_{ open_files }
-        , torrents_{ torrents }
-        , board_{ board }
-    {
-    }
-
-    [[nodiscard]] tr_error read(tr_torrent_id_t const id, tr_byte_span_t const byte_span, LocalData::BlockData& setme) override
-    {
-        return read_block(descriptor(id).get(), open_files_, byte_span, setme);
-    }
-
-    [[nodiscard]] tr_error test_piece(tr_torrent_id_t const id, tr_piece_index_t const piece, tr_sha1_digest_t& setme_hash)
-        override
-    {
-        auto const desc = descriptor(id);
-        if (!desc) {
-            return tr_error::from_errno(EINVAL);
-        }
-        auto const chunk_size = piece < desc->block_info.piece_count() ?
-            static_cast<size_t>(std::min<uint64_t>(desc->block_info.piece_size(piece), LocalData::max_hash_span_bytes())) :
-            size_t{};
-        return tr_ioRecalculateHash(*desc, open_files_, piece, setme_hash, scratch_bytes(scratch_, chunk_size));
-    }
-
-    [[nodiscard]] tr_error write(tr_torrent_id_t const id, tr_byte_span_t const byte_span, LocalData::BlockData const& data)
-        override
-    {
-        if (!byte_span.is_valid()) {
-            return tr_error::from_errno(EINVAL);
-        }
-
-        auto const len = byte_span.size();
-        if (len > std::size(data)) {
-            return tr_error::from_errno(EINVAL);
-        }
-        auto const span_size = static_cast<size_t>(len);
-
-        auto const desc = descriptor(id);
-        return desc ? tr_ioWrite(*desc, open_files_, byte_span.begin, std::span{ std::data(data), span_size }) :
-                      tr_error::from_errno(EINVAL);
-    }
-
-    [[nodiscard]] tr_error hash_span(
-        tr_torrent_id_t const id,
-        tr_byte_span_t const span,
-        tr_sha1& sha,
-        std::vector<tr_sha1_digest_t>& setme_hashes) override
-    {
-        TR_PROFILE_SCOPE("storage.hash_span");
-        auto const desc = descriptor(id);
-        if (!is_valid_hash_span(desc.get(), span)) {
-            return tr_error::from_errno(EINVAL);
-        }
-
-        return hash_span_from_disk(*desc, open_files_, span, scratch_, sha, setme_hashes);
-    }
-
-    [[nodiscard]] tr_error move(
-        tr_torrent_id_t const id,
-        LocalData::MoveTarget const& target,
-        std::function<void()> const& on_placed) override
-    {
-        auto const desc = descriptor(id);
-        if (!desc) {
-            return tr_error::from_errno(EINVAL);
-        }
-
-        auto error = tr_error{};
-        auto const leftovers = place_files(board_, desc, target, error);
-        if (!leftovers) {
-            return error;
-        }
-
-        on_placed();
-        remove_leftovers(board_, *leftovers, target);
-        return {};
-    }
-
-    [[nodiscard]] tr_error remove(tr_torrent_id_t const id, tr_torrent_remove_func remove_func) override
-    {
-        auto const desc = descriptor(id);
-        return desc ? remove_files(board_, desc, std::move(remove_func)) : tr_error::from_errno(EINVAL);
-    }
-
-    [[nodiscard]] tr_error rename(tr_torrent_id_t const id, std::string_view const oldpath, std::string_view const newname)
-        override
-    {
-        auto const desc = descriptor(id);
-        return desc ? rename_on_disk(board_, desc, oldpath, newname) : tr_error::from_errno(EINVAL);
-    }
-
-    void close_all() override
-    {
-        open_files_.close_all();
-    }
-
-    void close_torrent(tr_torrent_id_t const tor_id) override
-    {
-        open_files_.close_torrent(tor_id);
-    }
-
-    void close_file(tr_torrent_id_t const tor_id, tr_file_index_t const file_num) override
-    {
-        open_files_.close_file(tor_id, file_num);
-    }
-
-    void sync_file_suffix(tr_torrent_id_t const tor_id, tr_file_index_t const file_num, bool const is_complete) override
-    {
-        open_files_.close_file(tor_id, file_num);
-        if (auto const desc = descriptor(tor_id); desc && file_num < desc->files.file_count()) {
-            sync_partial_suffix_on_disk(*desc, file_num, is_complete);
-        }
-    }
-
-    void sync_partial_suffixes(tr_torrent_id_t const tor_id, tr_bitfield const& files_complete) override
-    {
-        open_files_.close_torrent(tor_id);
-        if (auto const desc = descriptor(tor_id); desc) {
-            for (tr_file_index_t file = 0, n_files = desc->files.file_count(); file < n_files; ++file) {
-                sync_partial_suffix_on_disk(*desc, file, files_complete.test(file));
-            }
-        }
-    }
-
-private:
-    // Null if the torrent is gone.
-    [[nodiscard]] std::shared_ptr<StorageDescriptor const> descriptor(tr_torrent_id_t const id) const
-    {
-        auto const* const tor = torrents_.get(id);
-        return tor != nullptr ? tor->storage_descriptor() : nullptr;
-    }
-
-    tr_open_files& open_files_;
-    tr_torrents const& torrents_;
-    std::vector<uint8_t> scratch_;
-    DiskActivityBoard& board_;
-};
 
 /**
  * Block buffers kept after their writes finish, so that a piece can be
@@ -2607,21 +2463,16 @@ private:
     std::optional<Threadless> threadless_;
 };
 
-LocalData::LocalData(tr_torrents const& torrents, tr_open_files& open_files)
+LocalData::LocalData(tr_open_files& open_files, DescriptorProvider provider)
     : board_{ std::make_unique<DiskActivityBoard>() }
-    , backend_{ std::make_unique<DefaultBackend>(torrents, open_files, *board_) }
-{
-}
-
-LocalData::LocalData(std::unique_ptr<Backend> backend)
-    : board_{ std::make_unique<DiskActivityBoard>() }
-    , backend_{ std::move(backend) }
+    , open_files_{ open_files }
+    , provider_{ std::move(provider) }
 {
 }
 
 LocalData::~LocalData() = default;
 
-void LocalData::start_workers(size_t worker_count, tr_open_files& open_files, Marshal marshal, DescriptorProvider provider)
+void LocalData::start_workers(size_t worker_count, Marshal marshal)
 {
     TR_ASSERT(!threaded_);
 
@@ -2635,13 +2486,7 @@ void LocalData::start_workers(size_t worker_count, tr_open_files& open_files, Ma
     static auto constexpr MaxWorkerCount = size_t{ 64U };
     worker_count = std::min(worker_count, MaxWorkerCount);
 
-    threaded_ = std::make_shared<Threaded>(
-        open_files,
-        *board_,
-        std::move(provider),
-        std::move(marshal),
-        worker_count,
-        retained_bytes());
+    threaded_ = std::make_shared<Threaded>(open_files_, *board_, provider_, std::move(marshal), worker_count, retained_bytes());
 }
 
 void LocalData::read(tr_torrent_id_t const id, tr_byte_span_t const byte_span, OnRead on_read)
@@ -2654,7 +2499,7 @@ void LocalData::read(tr_torrent_id_t const id, tr_byte_span_t const byte_span, O
     }
 
     auto data = std::make_unique<BlockData>();
-    auto const error = backend_->read(id, byte_span, *data);
+    auto const error = read_block(provider_(id).get(), open_files_, byte_span, *data);
     if (error) {
         data = nullptr;
     }
@@ -2672,7 +2517,16 @@ void LocalData::test_piece(tr_torrent_id_t const id, tr_piece_index_t const piec
     }
 
     auto hash = tr_sha1_digest_t{};
-    auto const error = backend_->test_piece(id, piece, hash);
+    auto error = tr_error{};
+    if (auto const desc = provider_(id); desc) {
+        auto const chunk_size = piece < desc->block_info.piece_count() ?
+            static_cast<size_t>(std::min<uint64_t>(desc->block_info.piece_size(piece), max_hash_span_bytes())) :
+            size_t{};
+        error = tr_ioRecalculateHash(*desc, open_files_, piece, hash, scratch_bytes(scratch_, chunk_size));
+    } else {
+        error = tr_error::from_errno(EINVAL);
+    }
+
     std::move(on_test)(id, piece, error, !error ? std::optional<tr_sha1_digest_t>{ hash } : std::nullopt);
 }
 
@@ -2690,8 +2544,12 @@ void LocalData::hash_span(
         return;
     }
 
+    TR_PROFILE_SCOPE("storage.hash_span");
     auto hashes = std::vector<tr_sha1_digest_t>{};
-    auto const error = backend_->hash_span(id, span, *sha, hashes);
+    auto const desc = provider_(id);
+    auto const error = is_valid_hash_span(desc.get(), span) ?
+        hash_span_from_disk(*desc, open_files_, span, scratch_, *sha, hashes) :
+        tr_error::from_errno(EINVAL);
     std::move(on_hashed)(id, span, error, std::move(hashes), std::move(sha));
 }
 
@@ -2708,7 +2566,19 @@ void LocalData::write(
         return;
     }
 
-    auto const error = data != nullptr ? backend_->write(id, byte_span, *data) : tr_error::from_errno(EINVAL);
+    auto error = tr_error{};
+    if (!byte_span.is_valid() || data == nullptr || byte_span.size() > std::size(*data)) {
+        error = tr_error::from_errno(EINVAL);
+    } else if (auto const desc = provider_(id); desc) {
+        error = tr_ioWrite(
+            *desc,
+            open_files_,
+            byte_span.begin,
+            std::span{ std::data(*data), static_cast<size_t>(byte_span.size()) });
+    } else {
+        error = tr_error::from_errno(EINVAL);
+    }
+
     std::move(on_write)(id, byte_span, error);
 }
 
@@ -2719,7 +2589,7 @@ void LocalData::close_torrent(tr_torrent_id_t const tor_id, OnClose on_close) //
         return;
     }
 
-    backend_->close_torrent(tor_id);
+    open_files_.close_torrent(tor_id);
     if (on_close) {
         on_close(tor_id);
     }
@@ -2735,7 +2605,7 @@ void LocalData::close_file(
         return;
     }
 
-    backend_->close_file(tor_id, file_num);
+    open_files_.close_file(tor_id, file_num);
     if (on_close) {
         on_close(tor_id);
     }
@@ -2752,7 +2622,10 @@ void LocalData::sync_file_suffix(
         return;
     }
 
-    backend_->sync_file_suffix(tor_id, file_num, is_complete);
+    open_files_.close_file(tor_id, file_num);
+    if (auto const desc = provider_(tor_id); desc && file_num < desc->files.file_count()) {
+        sync_partial_suffix_on_disk(*desc, file_num, is_complete);
+    }
     if (on_done) {
         on_done(tor_id);
     }
@@ -2768,7 +2641,12 @@ void LocalData::sync_partial_suffixes(
         return;
     }
 
-    backend_->sync_partial_suffixes(tor_id, files_complete);
+    open_files_.close_torrent(tor_id);
+    if (auto const desc = provider_(tor_id); desc) {
+        for (tr_file_index_t file = 0, n_files = desc->files.file_count(); file < n_files; ++file) {
+            sync_partial_suffix_on_disk(*desc, file, files_complete.test(file));
+        }
+    }
     if (on_done) {
         on_done(tor_id);
     }
@@ -2781,7 +2659,7 @@ void LocalData::close_all()
         threaded_->forget_all();
     }
 
-    backend_->close_all();
+    open_files_.close_all();
 }
 
 void LocalData::move(
@@ -2796,15 +2674,21 @@ void LocalData::move(
     }
 
     // See Threaded::submit_disk_work().
-    backend_->close_torrent(id);
+    open_files_.close_torrent(id);
 
     auto const target = parent();
-    auto const placed = [&on_placed, id, &target] {
-        if (on_placed) {
-            on_placed(id, target.parent);
+    auto error = tr_error{};
+    if (!std::empty(target.parent)) {
+        if (auto const desc = provider_(id); !desc) {
+            error = tr_error::from_errno(EINVAL);
+        } else if (auto const leftovers = place_files(*board_, desc, target, error); leftovers) {
+            if (on_placed) {
+                on_placed(id, target.parent);
+            }
+            remove_leftovers(*board_, *leftovers, target);
         }
-    };
-    auto const error = std::empty(target.parent) ? tr_error{} : backend_->move(id, target, placed);
+    }
+
     if (on_move) {
         on_move(id, target.parent, error);
     }
@@ -2820,8 +2704,9 @@ void LocalData::remove(
         return;
     }
 
-    backend_->close_torrent(id);
-    auto const error = backend_->remove(id, std::move(remove_func));
+    open_files_.close_torrent(id);
+    auto const desc = provider_(id);
+    auto const error = desc ? remove_files(*board_, desc, std::move(remove_func)) : tr_error::from_errno(EINVAL);
     if (on_remove) {
         on_remove(id, error);
     }
@@ -2841,8 +2726,9 @@ void LocalData::rename(
 
     auto error = check();
     if (!error) {
-        backend_->close_torrent(id);
-        error = backend_->rename(id, oldpath, newname);
+        open_files_.close_torrent(id);
+        auto const desc = provider_(id);
+        error = desc ? rename_on_disk(*board_, desc, oldpath, newname) : tr_error::from_errno(EINVAL);
     }
     on_rename(id, error);
 }
@@ -2932,17 +2818,15 @@ struct detail::LocalDataTestAccess {
         LocalData& local_data,
         size_t const worker_count,
         uint32_t const seed,
-        tr_open_files& open_files,
-        LocalData::Marshal marshal,
-        LocalData::DescriptorProvider provider)
+        LocalData::Marshal marshal)
     {
         TR_ASSERT(!local_data.threaded_);
         TR_ASSERT(worker_count != 0U);
 
         local_data.threaded_ = std::make_shared<LocalData::Threaded>(
-            open_files,
+            local_data.open_files_,
             *local_data.board_,
-            std::move(provider),
+            local_data.provider_,
             std::move(marshal),
             worker_count,
             local_data.retained_bytes(),
@@ -2955,15 +2839,9 @@ struct detail::LocalDataTestAccess {
     }
 };
 
-void detail::start_threadless(
-    LocalData& local_data,
-    size_t const worker_count,
-    uint32_t const seed,
-    tr_open_files& open_files,
-    LocalData::Marshal marshal,
-    LocalData::DescriptorProvider provider)
+void detail::start_threadless(LocalData& local_data, size_t const worker_count, uint32_t const seed, LocalData::Marshal marshal)
 {
-    LocalDataTestAccess::start_threadless(local_data, worker_count, seed, open_files, std::move(marshal), std::move(provider));
+    LocalDataTestAccess::start_threadless(local_data, worker_count, seed, std::move(marshal));
 }
 
 bool detail::step(LocalData& local_data, DiskThread const which)

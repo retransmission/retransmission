@@ -705,7 +705,7 @@ void tr_session::initImpl(init_data& data)
     // Stopping a running worker pool safely isn't worth the
     // complexity of a live switch.
     try {
-        local_data.start_workers(settings_.disk_io_threads, open_files_, local_data_marshal(), storage_descriptor_provider());
+        local_data.start_workers(settings_.disk_io_threads, local_data_marshal());
     } catch (std::exception const& e) {
         tr_logAddError(
             fmt::format("Couldn't start disk IO workers, continuing without them: {error}", fmt::arg("error", e.what())));

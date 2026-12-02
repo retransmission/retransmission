@@ -5,7 +5,7 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cerrno> // EINVAL, ENOSPC
+#include <cerrno> // ECANCELED, EINVAL
 #include <chrono>
 #include <condition_variable>
 #include <cstddef> // size_t
@@ -38,7 +38,6 @@
 #include <libtransmission/open-files.h>
 #include <libtransmission/storage-descriptor.h>
 #include <libtransmission/torrent-files.h>
-#include <libtransmission/torrents.h>
 #include <libtransmission/types.h>
 
 #include "test-fixtures.h"
@@ -48,341 +47,7 @@ using namespace std::literals;
 namespace
 {
 
-class StubBackend final : public tr::LocalData::Backend
-{
-public:
-    [[nodiscard]] tr_error read(
-        [[maybe_unused]] tr_torrent_id_t const tor_id,
-        tr_byte_span_t const byte_span,
-        tr::LocalData::BlockData& setme) override
-    {
-        read_span = byte_span;
-        setme.assign({ uint8_t{ 1U }, uint8_t{ 2U }, uint8_t{ 3U } });
-        return read_err;
-    }
-
-    [[nodiscard]] tr_error test_piece(
-        [[maybe_unused]] tr_torrent_id_t const tor_id,
-        tr_piece_index_t const piece,
-        tr_sha1_digest_t& setme_hash) override
-    {
-        tested_piece = piece;
-        setme_hash = hash;
-        return test_err;
-    }
-
-    [[nodiscard]] tr_error hash_span(
-        [[maybe_unused]] tr_torrent_id_t const tor_id,
-        [[maybe_unused]] tr_byte_span_t const span,
-        [[maybe_unused]] tr_sha1& sha,
-        [[maybe_unused]] std::vector<tr_sha1_digest_t>& setme_hashes) override
-    {
-        return {};
-    }
-
-    [[nodiscard]] tr_error write(
-        [[maybe_unused]] tr_torrent_id_t const tor_id,
-        tr_byte_span_t const byte_span,
-        tr::LocalData::BlockData const& data) override
-    {
-        write_span = byte_span;
-        last_write.assign(std::begin(data), std::end(data));
-        return write_err;
-    }
-
-    [[nodiscard]] tr_error move(
-        [[maybe_unused]] tr_torrent_id_t const id,
-        tr::LocalData::MoveTarget const& target,
-        std::function<void()> const& on_placed) override
-    {
-        moved_to = target.parent;
-        if (!move_err) {
-            on_placed();
-        }
-        return move_err;
-    }
-
-    [[nodiscard]] tr_error remove(
-        [[maybe_unused]] tr_torrent_id_t const id,
-        [[maybe_unused]] tr_torrent_remove_func const remove_func) override
-    {
-        remove_called = true;
-        return remove_err;
-    }
-
-    [[nodiscard]] tr_error rename(
-        [[maybe_unused]] tr_torrent_id_t const id,
-        std::string_view const oldpath,
-        std::string_view const newname) override
-    {
-        renamed_from = std::string{ oldpath };
-        renamed_to = std::string{ newname };
-        return {};
-    }
-
-    void close_all() override
-    {
-        close_all_called = true;
-    }
-
-    void close_torrent(tr_torrent_id_t tor_id) override
-    {
-        closed_torrent = tor_id;
-    }
-
-    void close_file(tr_torrent_id_t tor_id, tr_file_index_t file_num) override
-    {
-        closed_file = std::pair{ tor_id, file_num };
-    }
-
-    void sync_file_suffix(tr_torrent_id_t /*tor_id*/, tr_file_index_t /*file_num*/, bool /*is_complete*/) override
-    {
-    }
-
-    void sync_partial_suffixes(tr_torrent_id_t /*tor_id*/, tr_bitfield const& /*files_complete*/) override
-    {
-    }
-
-    tr_error read_err;
-    tr_error test_err;
-    tr_error write_err;
-    tr_error move_err;
-    tr_error remove_err;
-    bool remove_called = false;
-    bool close_all_called = false;
-    tr_byte_span_t read_span{};
-    tr_byte_span_t write_span{};
-    tr_piece_index_t tested_piece = 0;
-    tr_sha1_digest_t hash = tr_sha1::digest("local-data-test"sv);
-    std::vector<uint8_t> last_write;
-    std::string moved_to;
-    std::string renamed_from;
-    std::string renamed_to;
-    tr_torrent_id_t closed_torrent = -1;
-    std::optional<std::pair<tr_torrent_id_t, tr_file_index_t>> closed_file;
-};
-
-} // namespace
-
-TEST(LocalData, ReadRunsInline)
-{
-    auto backend = std::make_unique<StubBackend>();
-    auto* raw_backend = backend.get();
-    auto local_data = tr::LocalData{ std::move(backend) };
-
-    auto called = false;
-    local_data.read(
-        7,
-        { .begin = 10U, .end = 13U },
-        [&called, raw_backend](tr_torrent_id_t tor_id, tr_byte_span_t byte_span, tr_error const& error, auto data) {
-            called = true;
-            EXPECT_EQ(7, tor_id);
-            EXPECT_EQ(raw_backend->read_span.begin, byte_span.begin);
-            EXPECT_EQ(raw_backend->read_span.end, byte_span.end);
-            EXPECT_FALSE(error);
-            ASSERT_NE(nullptr, data);
-            EXPECT_EQ((std::vector<uint8_t>{ 1U, 2U, 3U }), std::vector<uint8_t>(std::begin(*data), std::end(*data)));
-        });
-
-    EXPECT_TRUE(called);
-}
-
-TEST(LocalData, TestPieceRunsInline)
-{
-    auto backend = std::make_unique<StubBackend>();
-    auto* raw_backend = backend.get();
-    auto local_data = tr::LocalData{ std::move(backend) };
-
-    auto called = false;
-    local_data.test_piece(
-        9,
-        3,
-        [&called, raw_backend](tr_torrent_id_t tor_id, tr_piece_index_t piece, tr_error const& error, auto hash) {
-            called = true;
-            EXPECT_EQ(9, tor_id);
-            EXPECT_EQ(raw_backend->tested_piece, piece);
-            EXPECT_FALSE(error);
-            ASSERT_TRUE(hash.has_value());
-            EXPECT_EQ(raw_backend->hash, *hash);
-        });
-
-    EXPECT_TRUE(called);
-}
-
-TEST(LocalData, WriteRunsInline)
-{
-    auto backend = std::make_unique<StubBackend>();
-    auto* raw_backend = backend.get();
-    auto local_data = tr::LocalData{ std::move(backend) };
-
-    auto data = std::make_unique<tr::LocalData::BlockData>();
-    data->assign({ uint8_t{ 4U }, uint8_t{ 5U }, uint8_t{ 6U } });
-
-    auto called = false;
-    local_data.write(
-        11,
-        { .begin = 20U, .end = 23U },
-        std::move(data),
-        [&called, raw_backend](tr_torrent_id_t tor_id, tr_byte_span_t byte_span, tr_error const& error) {
-            called = true;
-            EXPECT_EQ(11, tor_id);
-            EXPECT_EQ(raw_backend->write_span.begin, byte_span.begin);
-            EXPECT_EQ(raw_backend->write_span.end, byte_span.end);
-            EXPECT_FALSE(error);
-            EXPECT_EQ((std::vector<uint8_t>{ 4U, 5U, 6U }), raw_backend->last_write);
-        });
-
-    EXPECT_TRUE(called);
-    EXPECT_EQ(0U, local_data.enqueued_write_bytes());
-}
-
-TEST(LocalData, AdminOperationsDelegate)
-{
-    auto backend = std::make_unique<StubBackend>();
-    auto* raw_backend = backend.get();
-    auto local_data = tr::LocalData{ std::move(backend) };
-
-    auto move_called = false;
-    local_data.move(
-        5,
-        [] { return tr::LocalData::MoveTarget{ .parent = "/new" }; },
-        [&move_called](tr_torrent_id_t tor_id, std::string_view const parent, tr_error const& error) {
-            move_called = true;
-            EXPECT_EQ(5, tor_id);
-            EXPECT_EQ("/new", parent);
-            EXPECT_FALSE(error);
-        });
-    EXPECT_TRUE(move_called);
-    EXPECT_EQ("/new", raw_backend->moved_to);
-
-    // placing the files comes before the end of the move
-    auto events = std::vector<std::string>{};
-    local_data.move(
-        5,
-        [] { return tr::LocalData::MoveTarget{ .parent = "/newer" }; },
-        [&events](tr_torrent_id_t, std::string_view, tr_error const&) { events.emplace_back("moved"); },
-        [&events](tr_torrent_id_t tor_id, std::string_view const parent) {
-            EXPECT_EQ(5, tor_id);
-            EXPECT_EQ("/newer", parent);
-            events.emplace_back("placed");
-        });
-    EXPECT_EQ((std::vector<std::string>{ "placed", "moved" }), events);
-
-    // an empty parent skips the move
-    auto skip_called = false;
-    local_data.move(
-        5,
-        [] { return tr::LocalData::MoveTarget{}; },
-        [&skip_called](tr_torrent_id_t, std::string_view const parent, tr_error const& error) {
-            skip_called = true;
-            EXPECT_EQ("", parent);
-            EXPECT_FALSE(error);
-        },
-        [](tr_torrent_id_t, std::string_view) { FAIL() << "a skipped move places nothing"; });
-    EXPECT_TRUE(skip_called);
-    EXPECT_EQ("/newer", raw_backend->moved_to);
-
-    auto rename_called = false;
-    local_data.rename(
-        8,
-        "old",
-        "new",
-        [] { return tr_error{}; },
-        [&rename_called](tr_torrent_id_t tor_id, tr_error const& error) {
-            rename_called = true;
-            EXPECT_EQ(8, tor_id);
-            EXPECT_FALSE(error);
-        });
-    EXPECT_TRUE(rename_called);
-    EXPECT_EQ("old", raw_backend->renamed_from);
-    EXPECT_EQ("new", raw_backend->renamed_to);
-
-    // a failed check keeps the rename off the disk
-    raw_backend->renamed_from.clear();
-    auto rename_rejected = false;
-    local_data.rename(
-        8,
-        "old",
-        "new",
-        [] { return tr_error::from_errno(EINVAL); },
-        [&rename_rejected](tr_torrent_id_t, tr_error const& error) {
-            rename_rejected = true;
-            EXPECT_TRUE(error);
-        });
-    EXPECT_TRUE(rename_rejected);
-    EXPECT_EQ("", raw_backend->renamed_from);
-
-    auto remove_called = false;
-    local_data.remove(12, {}, [&remove_called](tr_torrent_id_t tor_id, tr_error const& error) {
-        remove_called = true;
-        EXPECT_EQ(12, tor_id);
-        EXPECT_FALSE(error);
-    });
-    EXPECT_TRUE(remove_called);
-    EXPECT_TRUE(raw_backend->remove_called);
-
-    auto close_file_called = false;
-    local_data.close_file(13, 2, [&close_file_called](tr_torrent_id_t tor_id) {
-        close_file_called = true;
-        EXPECT_EQ(13, tor_id);
-    });
-    EXPECT_TRUE(close_file_called);
-    ASSERT_TRUE(raw_backend->closed_file.has_value());
-    EXPECT_EQ(13, raw_backend->closed_file->first);
-    EXPECT_EQ(2, raw_backend->closed_file->second);
-
-    auto close_torrent_called = false;
-    local_data.close_torrent(14, [&close_torrent_called](tr_torrent_id_t tor_id) {
-        close_torrent_called = true;
-        EXPECT_EQ(14, tor_id);
-    });
-    EXPECT_TRUE(close_torrent_called);
-    EXPECT_EQ(14, raw_backend->closed_torrent);
-
-    local_data.close_all();
-    EXPECT_TRUE(raw_backend->close_all_called);
-}
-
-TEST(LocalData, ErrorsKeepTheBackendsMessage)
-{
-    auto const expected = tr_error{ ENOSPC, "injected backend error" };
-    auto backend = std::make_unique<StubBackend>();
-    backend->read_err = expected;
-    backend->test_err = expected;
-    backend->write_err = expected;
-    backend->move_err = expected;
-    backend->remove_err = expected;
-    auto local_data = tr::LocalData{ std::move(backend) };
-
-    auto errors = std::vector<tr_error>{};
-    local_data.read(1, { .begin = 0U, .end = 3U }, [&errors](auto, auto, tr_error const& error, auto) {
-        errors.push_back(error);
-    });
-    local_data.test_piece(1, 0, [&errors](auto, auto, tr_error const& error, auto) { errors.push_back(error); });
-    local_data.write(
-        1,
-        { .begin = 0U, .end = 3U },
-        std::make_unique<tr::LocalData::BlockData>(),
-        [&errors](auto, auto, tr_error const& error) { errors.push_back(error); });
-    local_data.move(
-        1,
-        [] { return tr::LocalData::MoveTarget{ .parent = "/new" }; },
-        [&errors](auto, auto, tr_error const& error) { errors.push_back(error); });
-    local_data.remove(1, {}, [&errors](auto, tr_error const& error) { errors.push_back(error); });
-
-    ASSERT_EQ(5U, std::size(errors));
-    for (auto const& error : errors) {
-        EXPECT_EQ(expected.message(), error.message());
-        EXPECT_EQ(expected.code(), error.code());
-    }
-}
-
-// ---
-
-namespace
-{
-
-// Exercises the threaded backend against real files in a sandbox.
+// Exercises LocalData against real files in a sandbox.
 // The test thread doubles as the session thread: marshaled functions
 // queue up and run from pumpUntil().
 class LocalDataWorkersTest : public tr::test::SandboxedTest
@@ -548,15 +213,15 @@ protected:
         size_t const n_workers = 2U,
         std::optional<uint64_t> const write_budget = {})
     {
-        auto local_data = std::make_unique<tr::LocalData>(torrents_, open_files_);
+        // Analyzer false positive: the descriptor moved into the lambda is still owned.
+        // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
+        auto local_data = std::make_unique<tr::LocalData>(open_files_, [desc = std::move(desc)](tr_torrent_id_t const id) {
+            return id == TorId ? desc : nullptr;
+        });
         if (write_budget) {
             local_data->set_write_budget(*write_budget);
         }
-        // Analyzer false positive: the descriptor moved into the lambda is still owned.
-        // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
-        local_data->start_workers(n_workers, open_files_, marshal(), [desc = std::move(desc)](tr_torrent_id_t const id) {
-            return id == TorId ? desc : nullptr;
-        });
+        local_data->start_workers(n_workers, marshal());
         return local_data;
     }
 
@@ -605,7 +270,6 @@ protected:
         return n_writes;
     }
 
-    tr_torrents torrents_;
     tr_open_files open_files_;
 
 private:
@@ -616,6 +280,107 @@ private:
 
 } // namespace
 
+TEST_F(LocalDataWorkersTest, synchronousOperationsRunInline)
+{
+    auto const desc = makeDescriptor({ { "data.bin", BlockSize } }, BlockSize);
+    auto current = desc;
+    auto local_data = tr::LocalData{ open_files_,
+                                     [&current](tr_torrent_id_t const id) { return id == TorId ? current : nullptr; } };
+
+    auto wrote = false;
+    writeBlocks(local_data, 0U, BlockSize, [&wrote] { wrote = true; });
+    EXPECT_TRUE(wrote);
+    EXPECT_EQ(0U, local_data.enqueued_write_bytes());
+
+    auto read = ReadResult{};
+    readInto(local_data, 0U, BlockSize, read);
+    EXPECT_TRUE(read.done);
+    EXPECT_FALSE(read.error) << read.error;
+    EXPECT_EQ(patternString(0U, BlockSize), read.data);
+
+    auto hashed = false;
+    local_data.test_piece(
+        TorId,
+        0U,
+        [&hashed](tr_torrent_id_t const tor_id, tr_piece_index_t const piece, tr_error const& error, auto const& hash) {
+            EXPECT_EQ(TorId, tor_id);
+            EXPECT_EQ(0U, piece);
+            EXPECT_FALSE(error) << error;
+            EXPECT_EQ(tr_sha1::digest(patternString(0U, BlockSize)), hash);
+            hashed = true;
+        });
+    EXPECT_TRUE(hashed);
+
+    // Move runs on_placed before on_move; empty parent skips the move.
+    auto events = std::vector<std::string>{};
+    auto moved_desc = std::make_shared<tr::StorageDescriptor>(*desc);
+    moved_desc->download_dir = pathOf("moved");
+    moved_desc->current_dir = pathOf("moved");
+    local_data.move(
+        TorId,
+        [this] { return tr::LocalData::MoveTarget{ .parent = pathOf("moved") }; },
+        [&events](tr_torrent_id_t, std::string_view, tr_error const& error) {
+            EXPECT_FALSE(error) << error;
+            events.emplace_back("moved");
+        },
+        [&events, &current, &moved_desc](tr_torrent_id_t, std::string_view) {
+            current = moved_desc;
+            events.emplace_back("placed");
+        });
+    EXPECT_EQ((std::vector<std::string>{ "placed", "moved" }), events);
+    EXPECT_TRUE(tr_sys_path_exists(pathOf("moved/data.bin")));
+
+    auto skipped = false;
+    local_data.move(
+        TorId,
+        [] { return tr::LocalData::MoveTarget{}; },
+        [&skipped](tr_torrent_id_t, std::string_view const parent, tr_error const& error) {
+            EXPECT_TRUE(parent.empty());
+            EXPECT_FALSE(error) << error;
+            skipped = true;
+        },
+        [](tr_torrent_id_t, std::string_view) { FAIL() << "a skipped move places nothing"; });
+    EXPECT_TRUE(skipped);
+
+    // A rejected rename leaves the disk alone; an accepted one renames inline.
+    auto rejected = false;
+    local_data.rename(
+        TorId,
+        "data.bin"sv,
+        "renamed.bin"sv,
+        [] { return tr_error::from_errno(EINVAL); },
+        [&rejected](tr_torrent_id_t, tr_error const& error) {
+            EXPECT_TRUE(error);
+            rejected = true;
+        });
+    EXPECT_TRUE(rejected);
+    EXPECT_TRUE(tr_sys_path_exists(pathOf("moved/data.bin")));
+
+    auto renamed = false;
+    local_data.rename(
+        TorId,
+        "data.bin"sv,
+        "renamed.bin"sv,
+        [] { return tr_error{}; },
+        [&renamed](tr_torrent_id_t, tr_error const& error) {
+            EXPECT_FALSE(error) << error;
+            renamed = true;
+        });
+    EXPECT_TRUE(renamed);
+    EXPECT_TRUE(tr_sys_path_exists(pathOf("moved/renamed.bin")));
+
+    auto removed_desc = std::make_shared<tr::StorageDescriptor>(*moved_desc);
+    removed_desc->files.set_path(0U, "renamed.bin"sv);
+    current = removed_desc;
+    auto removed = false;
+    local_data.remove(TorId, {}, [&removed](tr_torrent_id_t, tr_error const& error) {
+        EXPECT_FALSE(error) << error;
+        removed = true;
+    });
+    EXPECT_TRUE(removed);
+    EXPECT_FALSE(tr_sys_path_exists(pathOf("moved/renamed.bin")));
+}
+
 TEST_F(LocalDataWorkersTest, failedPreallocationFailsTheWrite)
 {
     auto const desc = std::make_shared<tr::StorageDescriptor>(*makeDescriptor({ { "data.bin", BlockSize } }, BlockSize));
@@ -623,10 +388,9 @@ TEST_F(LocalDataWorkersTest, failedPreallocationFailsTheWrite)
     auto files = tr_open_files{ [](tr_sys_file_t, uint64_t, int, tr_error* const error) {
         return tr::test::failPreallocation(error, true);
     } };
-    auto local_data = tr::LocalData{ torrents_, files };
-    local_data.start_workers(2U, files, marshal(), [desc](tr_torrent_id_t) {
-        return std::shared_ptr<tr::StorageDescriptor const>{ desc };
-    });
+    auto local_data = tr::LocalData{ files,
+                                     [desc](tr_torrent_id_t) { return std::shared_ptr<tr::StorageDescriptor const>{ desc }; } };
+    local_data.start_workers(2U, marshal());
 
     auto done = false;
     local_data.write(
@@ -667,10 +431,9 @@ TEST_F(LocalDataWorkersTest, activityCombinesConcurrentWritesOfTheSameTorrent)
         }
         return tr_sys_file_preallocate(fd, size, flags, error);
     } };
-    auto local_data = tr::LocalData{ torrents_, files };
-    local_data.start_workers(2U, files, marshal(), [desc](tr_torrent_id_t) {
-        return std::shared_ptr<tr::StorageDescriptor const>{ desc };
-    });
+    auto local_data = tr::LocalData{ files,
+                                     [desc](tr_torrent_id_t) { return std::shared_ptr<tr::StorageDescriptor const>{ desc }; } };
+    local_data.start_workers(2U, marshal());
 
     auto n_done = size_t{};
     // Non-adjacent spans so each worker takes one run at the same time.
@@ -864,7 +627,7 @@ TEST_F(LocalDataWorkersTest, pieceIsHashedFromBufferedBlocks)
 TEST_F(LocalDataWorkersTest, retainedCacheIsHalfTheWriteBudgetUpTo32MiB)
 {
     static auto constexpr MiB = size_t{ 1024U } * 1024U;
-    auto local_data = tr::LocalData{ torrents_, open_files_ };
+    auto local_data = tr::LocalData{ open_files_, [](tr_torrent_id_t) { return nullptr; } };
 
     // with no budget set, the cache takes the cap
     EXPECT_EQ(32U * MiB, local_data.retained_bytes());
@@ -1067,8 +830,8 @@ TEST_F(LocalDataWorkersTest, opsBehindAMoveFindTheNewLocation)
     after->current_dir = pathOf("new");
 
     auto current = std::shared_ptr<tr::StorageDescriptor const>{ before };
-    auto local_data = tr::LocalData{ torrents_, open_files_ };
-    local_data.start_workers(2U, open_files_, marshal(), [&current](tr_torrent_id_t) { return current; });
+    auto local_data = tr::LocalData{ open_files_, [&current](tr_torrent_id_t) { return current; } };
+    local_data.start_workers(2U, marshal());
 
     local_data.close_torrent(TorId);
     local_data.move(
@@ -1747,8 +1510,8 @@ protected:
         size_t const n_workers = 2U,
         uint32_t const seed = 1U)
     {
-        auto local_data = std::make_unique<tr::LocalData>(torrents_, open_files_);
-        tr::detail::start_threadless(*local_data, n_workers, seed, open_files_, marshal(), std::move(provider));
+        auto local_data = std::make_unique<tr::LocalData>(open_files_, std::move(provider));
+        tr::detail::start_threadless(*local_data, n_workers, seed, marshal());
         return local_data;
     }
 
@@ -1848,10 +1611,9 @@ TEST_F(LocalDataThreadlessTest, aSeedReplaysItsSchedule)
         }
 
         auto files = tr_open_files{};
-        auto local_data = tr::LocalData{ torrents_, files };
-        tr::detail::start_threadless(local_data, 3U, seed, files, marshal(), [mine, theirs](tr_torrent_id_t const id) {
-            return id == TorId ? mine : theirs;
-        });
+        auto local_data = tr::LocalData{ files,
+                                         [mine, theirs](tr_torrent_id_t const id) { return id == TorId ? mine : theirs; } };
+        tr::detail::start_threadless(local_data, 3U, seed, marshal());
 
         auto events = std::vector<std::string>{};
 
