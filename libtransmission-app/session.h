@@ -114,6 +114,11 @@ public:
     // since a stuck close would otherwise leave a process the user can't see or quit.
     void shut_down();
 
+    [[nodiscard]] constexpr bool is_started() const noexcept
+    {
+        return rpc_.is_started();
+    }
+
     [[nodiscard]] bool is_closing() const noexcept
     {
         return close_thread_.joinable();

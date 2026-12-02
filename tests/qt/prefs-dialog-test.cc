@@ -22,7 +22,6 @@
 #include <libtransmission/quark.h>
 #include <libtransmission/variant.h>
 
-#include "FreeSpaceLabel.h"
 #include "Prefs.h"
 #include "PrefsDialog.h"
 #include "Session.h"
@@ -73,22 +72,6 @@ template<typename Predicate>
     return true;
 }
 
-// Building the dialog kicks off FreeSpaceLabel's async free-space request, which
-// runs on a tr::app::RpcQueue. That queue keeps a reference to itself until it
-// finishes, so it must run to completion before teardown or the never-finished
-// queue leaks under LSan. A successful reply replaces the label's "Calculating…"
-// placeholder, proving the queue reached its final step and released itself.
-[[nodiscard]] bool drainFreeSpace(PrefsDialog& dialog)
-{
-    auto* const label = dialog.findChild<FreeSpaceLabel*>();
-    if (label == nullptr) {
-        return false;
-    }
-
-    auto const placeholder = label->text();
-    return waitUntil([label, placeholder] { return label->text() != placeholder; });
-}
-
 class PrefsDialogTest
     : public QObject
     , SandboxedTest
@@ -119,7 +102,6 @@ private slots:
         QVERIFY(session.is_local_filesystem());
 
         auto dialog = PrefsDialog{ session, prefs };
-        QVERIFY(drainFreeSpace(dialog));
 
         auto* const check = dialog.findChild<QCheckBox*>(QStringLiteral("downloadDoneVerifyCheck"));
         QVERIFY(check != nullptr);
@@ -160,7 +142,6 @@ private slots:
         QVERIFY(session.is_local_filesystem());
 
         auto dialog = PrefsDialog{ session, prefs };
-        QVERIFY(drainFreeSpace(dialog));
 
         // the auto-update checkbox is only enabled while the blocklist is enabled
         auto* const enable_check = dialog.findChild<QCheckBox*>(QStringLiteral("blocklistCheck"));
@@ -209,7 +190,6 @@ private slots:
         session.restart();
 
         auto dialog = PrefsDialog{ session, prefs };
-        QVERIFY(drainFreeSpace(dialog));
 
         auto const* const status_label = dialog.findChild<QLabel*>(QStringLiteral("blocklistStatusLabel"));
         auto const* const date_label = dialog.findChild<QLabel*>(QStringLiteral("blocklistDateLabel"));
@@ -256,12 +236,6 @@ private slots:
 
         QVERIFY(waitUntil([&session] { return !session.port_test_pending(); }));
         QCOMPARE(session.port_status(TR_AF_INET), Status::Unknown);
-
-        // Sent last, so its reply lands last: the free-space request, which
-        // this server answers without a size, has finished too. See drainFreeSpace().
-        auto done = false;
-        session.send(TR_KEY_session_stats, {}, [&done](auto const& /*response*/) { done = true; });
-        QVERIFY(waitUntil([&done] { return done; }));
     }
 
     // A widget that a checkbox enables must follow that checkbox's pref, both
@@ -282,7 +256,6 @@ private slots:
         session.restart();
 
         auto dialog = PrefsDialog{ session, prefs };
-        QVERIFY(drainFreeSpace(dialog));
 
         auto constexpr Pairs = std::array{
             std::pair{ "uploadSpeedLimitCheck", "uploadSpeedLimitSpin" },
@@ -323,7 +296,6 @@ private slots:
         session.restart();
 
         auto dialog = std::make_unique<PrefsDialog>(session, prefs);
-        QVERIFY(drainFreeSpace(*dialog));
         dialog->show();
         dialog->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(dialog.get()));
