@@ -240,9 +240,10 @@ private slots:
         auto* const edit = client.bar.findChild<QLineEdit*>();
         QVERIFY(edit != nullptr);
 
+        // `tr::app::TorrentFilter` trims the text when it reads it
         edit->setText(QStringLiteral("  alpha "));
         QVERIFY(client.prefs.get<QString>(TR_KEY_filter_text).isEmpty());
-        QTRY_COMPARE(client.prefs.get<QString>(TR_KEY_filter_text), QStringLiteral("alpha"));
+        QTRY_COMPARE(client.prefs.get<QString>(TR_KEY_filter_text), QStringLiteral("  alpha "));
     }
 
     static void clearingTheTextSetsThePrefAtOnce()
