@@ -59,7 +59,7 @@ namespace tr
  * Threading model:
  *
  * - Every public method runs on the session thread. Only the session
- *   thread touches the gate state (`gates_`), so it needs no lock.
+ *   thread touches the admission gate (`gate_`), so it needs no lock.
  * - The pending ops and the finished completions are the two
  *   structures shared with the workers, each behind its own mutex.
  *   Workers pull pending ops, run them, and post completion closures
@@ -110,6 +110,386 @@ namespace tr
 namespace
 {
 
+struct ReadOp {
+    tr_byte_span_t span;
+    LocalData::OnRead on_read;
+};
+
+struct TestOp {
+    tr_piece_index_t piece;
+    LocalData::OnTest on_test;
+};
+
+struct WriteOp {
+    tr_byte_span_t span;
+    std::unique_ptr<BlockData> data;
+    LocalData::OnWrite on_write;
+};
+
+struct HashSpanOp {
+    tr_byte_span_t span;
+    std::unique_ptr<tr_sha1> sha;
+    LocalData::OnHashSpan on_hashed;
+};
+
+struct BarrierOp {
+    // Runs exclusively on the session thread. True means it handed
+    // disk work to an admin lane, and the barrier stays up until
+    // that work calls finish_barrier().
+    std::function<bool()> body;
+    // The bytes the op touches. Absent, it touches the whole torrent.
+    std::optional<tr_byte_span_t> span;
+};
+
+using QueuedOp = std::variant<ReadOp, TestOp, WriteOp, HashSpanOp, BarrierOp>;
+
+// Implements rule 3 of LocalData's ordering contract.
+// Session thread only; needs no lock.
+class AdmissionGate
+{
+public:
+    using Dispatch = std::function<void(tr_torrent_id_t, QueuedOp&&)>;
+
+    // Keeps `id`'s gate alive and holds barriers back until a batch of
+    // completions finishes delivering, then advances the gate.
+    class Hold
+    {
+    public:
+        Hold(AdmissionGate& owner, tr_torrent_id_t const id)
+            : owner_{ owner }
+            , id_{ id }
+        {
+            ++owner_.gate_of(id_).n_holds;
+        }
+
+        Hold(Hold const&) = delete;
+        Hold(Hold&&) = delete;
+        Hold& operator=(Hold const&) = delete;
+        Hold& operator=(Hold&&) = delete;
+
+        ~Hold()
+        {
+            auto& gate = owner_.gate_of(id_);
+            TR_ASSERT(gate.n_holds > 0U);
+            --gate.n_holds;
+            owner_.advance(id_);
+        }
+
+    private:
+        AdmissionGate& owner_;
+        tr_torrent_id_t id_;
+    };
+
+    AdmissionGate(LocalData::DescriptorProvider const& provider, Dispatch dispatch)
+        : provider_{ provider }
+        , dispatch_{ std::move(dispatch) }
+    {
+    }
+
+    [[nodiscard]] bool has_gate(tr_torrent_id_t const id) const noexcept
+    {
+        return gates_.contains(id);
+    }
+
+    // Every pending or running op holds an entry in its gate, and advance()
+    // erases a gate once nothing is in flight, held, or queued, so an empty
+    // map means idle.
+    [[nodiscard]] bool idle() const noexcept
+    {
+        return std::empty(gates_);
+    }
+
+    [[nodiscard]] bool admin_op_pending(tr_torrent_id_t const id) const
+    {
+        auto const it = gates_.find(id);
+        if (it == std::end(gates_)) {
+            return false;
+        }
+
+        auto const& gate = it->second;
+        return (gate.running_barrier && !gate.running_barrier->span) || std::ranges::any_of(gate.queue, [](auto const& queued) {
+                   auto const* const barrier = std::get_if<BarrierOp>(&queued);
+                   return barrier != nullptr && !barrier->span;
+               });
+    }
+
+    void log_busy() const
+    {
+        for (auto const& [id, gate] : gates_) {
+            tr_logAddWarn(
+                fmt::format(
+                    "Still waiting for disk IO on torrent {id}: {running} running, {queued} queued",
+                    fmt::arg("id", id),
+                    fmt::arg("running", gate.n_running() + (gate.running_barrier ? 1U : 0U)),
+                    fmt::arg("queued", std::size(gate.queue))));
+        }
+    }
+
+    // Queue the op if a barrier blocks it or it must wait for a write,
+    // else run it, then run whatever the gate allows next. Barriers
+    // always queue; advance() is what grants them.
+    void submit(tr_torrent_id_t const id, QueuedOp&& op)
+    {
+        auto& gate = gates_[id];
+        auto const span = span_of(id, op);
+        if (std::holds_alternative<BarrierOp>(op) || (span && (is_blocked(gate, *span) || waits_for_write(gate, op, *span)))) {
+            gate.queue.emplace_back(std::move(op));
+        } else {
+            dispatch_(id, std::move(op));
+        }
+
+        advance(id);
+    }
+
+    // An admin op's last callback has run. Let the ops behind it go.
+    void finish_barrier(tr_torrent_id_t const id)
+    {
+        gate_of(id).running_barrier.reset();
+        advance(id);
+    }
+
+    [[nodiscard]] Hold hold(tr_torrent_id_t const id)
+    {
+        return { *this, id };
+    }
+
+    [[nodiscard]] bool overlaps_running_write(tr_torrent_id_t const id, tr_byte_span_t const span) const noexcept
+    {
+        auto const it = gates_.find(id);
+        return it != std::end(gates_) && overlaps_running_write(it->second, span);
+    }
+
+    void begin_read(tr_torrent_id_t const id, tr_byte_span_t const span)
+    {
+        gates_[id].running_reads.emplace(span.begin, span.end);
+    }
+
+    void end_read(tr_torrent_id_t const id, tr_byte_span_t const span)
+    {
+        auto& reads = gate_of(id).running_reads;
+        auto const it = reads.find({ span.begin, span.end });
+        TR_ASSERT(it != std::end(reads));
+        if (it != std::end(reads)) {
+            reads.erase(it);
+        }
+    }
+
+    // A hash never overlaps a write in flight: a download hash starts only
+    // after its piece's writes complete, and waits_for_write() holds back
+    // any other. A write may overlap a hash in flight. When a piece
+    // fails its hash, a block it shares with a neighbor is downloaded
+    // again while the neighbor's hash may still be running. The torrent
+    // drops that hash's result, since the neighbor no longer has the
+    // block, and hashes the neighbor again once the new block lands.
+    void begin_hash(tr_torrent_id_t const id, tr_byte_span_t const span)
+    {
+        auto& gate = gate_of(id);
+        TR_ASSERT(!overlaps_running_write(gate, span));
+        gate.running_hashes.emplace_back(span);
+    }
+
+    void end_hash(tr_torrent_id_t const id, tr_byte_span_t const span)
+    {
+        auto& hashes = gate_of(id).running_hashes;
+        // find_if rather than find to avoid STL vectorized find bug in MSVC
+        auto const it = std::ranges::find_if(hashes, [span](tr_byte_span_t const& hash) { return hash == span; });
+        TR_ASSERT(it != std::end(hashes));
+        hashes.erase(it);
+    }
+
+    void begin_write(tr_torrent_id_t const id, tr_byte_span_t const span)
+    {
+        gate_of(id).running_writes.emplace(span.begin, span.end);
+    }
+
+    void end_write(tr_torrent_id_t const id, tr_byte_span_t const span)
+    {
+        [[maybe_unused]] auto const n_erased = gate_of(id).running_writes.erase(span.begin);
+        TR_ASSERT(n_erased == 1U);
+    }
+
+private:
+    struct Gate {
+        size_t n_holds = 0U;
+        std::optional<BarrierOp> running_barrier;
+        std::deque<QueuedOp> queue;
+        // The data ops in flight. Writes never overlap one another, so
+        // an ordered map keyed by begin finds an overlap in two lookups.
+        // Hashes are few, and may overlap writes. Reads may duplicate
+        // one another when two peers ask for the same block.
+        std::map<uint64_t, uint64_t> running_writes; // begin -> end
+        std::vector<tr_byte_span_t> running_hashes;
+        std::multiset<std::pair<uint64_t, uint64_t>> running_reads; // (begin, end)
+
+        [[nodiscard]] size_t n_running() const noexcept
+        {
+            return std::size(running_writes) + std::size(running_hashes) + std::size(running_reads);
+        }
+    };
+
+    [[nodiscard]] static constexpr bool overlaps(tr_byte_span_t const a, tr_byte_span_t const b) noexcept
+    {
+        return a.begin < b.end && b.begin < a.end;
+    }
+
+    // True if the barrier's span covers any byte of `span`. A barrier
+    // without a span covers the whole torrent.
+    [[nodiscard]] static bool touches(std::optional<tr_byte_span_t> const& barrier, tr_byte_span_t const span) noexcept
+    {
+        return !barrier || overlaps(*barrier, span);
+    }
+
+    // True if a write in flight covers any byte of `span`.
+    [[nodiscard]] static bool overlaps_running_write(Gate const& gate, tr_byte_span_t const span) noexcept
+    {
+        auto const& writes = gate.running_writes;
+        auto const it = writes.lower_bound(span.begin);
+        return (it != std::end(writes) && it->first < span.end) ||
+            (it != std::begin(writes) && std::prev(it)->second > span.begin);
+    }
+
+    // True if a hash in flight covers any byte of `span`.
+    [[nodiscard]] static bool overlaps_running_hash(Gate const& gate, tr_byte_span_t const span) noexcept
+    {
+        return std::ranges::any_of(gate.running_hashes, [span](auto const& hash) { return overlaps(hash, span); });
+    }
+
+    // True if a read in flight covers any byte of `span`. A read is at
+    // most a block long, so only reads starting less than a block before
+    // `span` can reach into it.
+    [[nodiscard]] static bool overlaps_running_read(Gate const& gate, tr_byte_span_t const span) noexcept
+    {
+        auto const& reads = gate.running_reads;
+        auto const from = span.begin - std::min(span.begin, uint64_t{ TrBlockSize });
+        return std::any_of(reads.lower_bound({ from, 0U }), reads.lower_bound({ span.end, 0U }), [span](auto const& read) {
+            return read.second > span.begin;
+        });
+    }
+
+    // True if a running or queued barrier holds back an op on `span`.
+    [[nodiscard]] static bool is_blocked(Gate const& gate, tr_byte_span_t const span) noexcept
+    {
+        if (gate.running_barrier && touches(gate.running_barrier->span, span)) {
+            return true;
+        }
+
+        return std::ranges::any_of(gate.queue, [span](auto const& queued) {
+            auto const* const barrier = std::get_if<BarrierOp>(&queued);
+            return barrier != nullptr && touches(barrier->span, span);
+        });
+    }
+
+    // True if `op` is a read or a hash that must wait for a write in flight.
+    // We read and hash only what we have, and never write that, with one
+    // exception: a piece loses the block it shares with a neighbor that
+    // fails its hash, and a read or hash of it that queued behind a barrier
+    // earlier can come up while that block is downloaded again.
+    [[nodiscard]] static bool waits_for_write(Gate const& gate, QueuedOp const& op, tr_byte_span_t const span) noexcept
+    {
+        return !std::holds_alternative<WriteOp>(op) && overlaps_running_write(gate, span);
+    }
+
+    // True if no op in flight touches the barrier's span and no completion
+    // batch is still delivering callbacks.
+    [[nodiscard]] static bool can_run(Gate const& gate, BarrierOp const& barrier) noexcept
+    {
+        if (gate.n_holds != 0U) {
+            return false;
+        }
+
+        if (!barrier.span) {
+            return gate.n_running() == 0U;
+        }
+
+        return !overlaps_running_write(gate, *barrier.span) && !overlaps_running_hash(gate, *barrier.span) &&
+            !overlaps_running_read(gate, *barrier.span);
+    }
+
+    // The bytes a data op touches. Nothing for a barrier, or for a hash
+    // whose torrent is gone.
+    [[nodiscard]] std::optional<tr_byte_span_t> span_of(tr_torrent_id_t const id, QueuedOp const& op) const
+    {
+        if (auto const* const read = std::get_if<ReadOp>(&op); read != nullptr) {
+            return read->span;
+        }
+
+        if (auto const* const write = std::get_if<WriteOp>(&op); write != nullptr) {
+            return write->span;
+        }
+
+        if (auto const* const hash = std::get_if<HashSpanOp>(&op); hash != nullptr) {
+            return hash->span;
+        }
+
+        if (auto const* const test = std::get_if<TestOp>(&op); test != nullptr) {
+            if (auto const desc = provider_(id); desc && test->piece < desc->block_info.piece_count()) {
+                return desc->block_info.byte_span_for_piece(test->piece);
+            }
+        }
+
+        return {};
+    }
+
+    // Run queued ops that the gate now allows, and erase the gate once
+    // nothing references it.
+    void advance(tr_torrent_id_t const id)
+    {
+        for (;;) {
+            auto const it = gates_.find(id);
+            if (it == std::end(gates_)) {
+                return;
+            }
+
+            auto& gate = it->second;
+            if (gate.running_barrier) {
+                return;
+            }
+
+            if (std::empty(gate.queue)) {
+                if (gate.n_running() == 0U && gate.n_holds == 0U) {
+                    gates_.erase(it);
+                }
+                return;
+            }
+
+            if (auto* const barrier = std::get_if<BarrierOp>(&gate.queue.front()); barrier != nullptr) {
+                if (!can_run(gate, *barrier)) {
+                    return; // still draining
+                }
+
+                // Ops the body submits queue behind it and run once it
+                // returns, so nothing erases `gate` under it.
+                gate.running_barrier = std::move(*barrier);
+                gate.queue.pop_front();
+                if (gate.running_barrier->body()) {
+                    return; // finish_barrier() calls advance() again
+                }
+                gate.running_barrier.reset();
+                continue;
+            }
+
+            if (auto const span = span_of(id, gate.queue.front()); span && waits_for_write(gate, gate.queue.front(), *span)) {
+                return; // that write's completion calls advance() again
+            }
+
+            auto op = std::move(gate.queue.front());
+            gate.queue.pop_front();
+            dispatch_(id, std::move(op));
+        }
+    }
+
+    [[nodiscard]] Gate& gate_of(tr_torrent_id_t const id)
+    {
+        auto const it = gates_.find(id);
+        TR_ASSERT(it != std::end(gates_));
+        return it->second;
+    }
+
+    LocalData::DescriptorProvider const& provider_;
+    Dispatch dispatch_;
+    std::map<tr_torrent_id_t, Gate> gates_;
+};
+
 class ThreadedImpl final
     : public detail::ThreadedLocalData
     , public std::enable_shared_from_this<ThreadedImpl>
@@ -142,6 +522,7 @@ public:
         , board_{ board }
         , provider_{ std::move(provider) }
         , marshal_{ std::move(marshal) }
+        , gate_{ provider_, [this](tr_torrent_id_t const id, QueuedOp&& op) { dispatch(id, std::move(op)); } }
         , retained_{ retained_bytes }
     {
         if (threadless_seed) {
@@ -186,23 +567,23 @@ public:
         // A torrent with nothing in flight has no gate and no barrier to
         // wait for. Skip creating a gate for a read the page cache answers,
         // or for one that cancel_reads() fails.
-        if (!gates_.contains(id) || cancel_reads_) {
+        if (!gate_.has_gate(id) || cancel_reads_) {
             admit_read(id, std::move(op));
             return;
         }
 
-        submit(id, std::move(op));
+        gate_.submit(id, std::move(op));
     }
 
     void test_piece(tr_torrent_id_t const id, tr_piece_index_t const piece, OnTest on_test) override
     {
-        submit(id, TestOp{ .piece = piece, .on_test = std::move(on_test) });
+        gate_.submit(id, TestOp{ .piece = piece, .on_test = std::move(on_test) });
     }
 
     void hash_span(tr_torrent_id_t const id, tr_byte_span_t const span, std::unique_ptr<tr_sha1> sha, OnHashSpan on_hashed)
         override
     {
-        submit(id, HashSpanOp{ .span = span, .sha = std::move(sha), .on_hashed = std::move(on_hashed) });
+        gate_.submit(id, HashSpanOp{ .span = span, .sha = std::move(sha), .on_hashed = std::move(on_hashed) });
     }
 
     void write(tr_torrent_id_t const id, tr_byte_span_t const span, std::unique_ptr<BlockData> data, OnWrite on_write) override
@@ -221,7 +602,7 @@ public:
         }
 
         board_.queued_write_bytes.fetch_add(span.size(), std::memory_order_relaxed);
-        submit(id, WriteOp{ .span = span, .data = std::move(data), .on_write = std::move(on_write) });
+        gate_.submit(id, WriteOp{ .span = span, .data = std::move(data), .on_write = std::move(on_write) });
     }
 
     // The ops below are barriers on the whole torrent whose disk work runs
@@ -324,7 +705,7 @@ public:
             return close_barrier(id, std::move(files), std::move(sync), std::move(on_close));
         };
 
-        submit(id, BarrierOp{ .body = std::move(body), .span = {} });
+        gate_.submit(id, BarrierOp{ .body = std::move(body), .span = {} });
     }
 
     // A barrier on the file's bytes alone, or on the whole torrent if the
@@ -344,21 +725,12 @@ public:
             return close_barrier(id, std::move(files), std::move(sync), std::move(on_close));
         };
 
-        submit(id, BarrierOp{ .body = std::move(body), .span = file_span_of(id, file) });
+        gate_.submit(id, BarrierOp{ .body = std::move(body), .span = file_span_of(id, file) });
     }
 
     [[nodiscard]] bool admin_op_pending(tr_torrent_id_t const id) const override
     {
-        auto const it = gates_.find(id);
-        if (it == std::end(gates_)) {
-            return false;
-        }
-
-        auto const& gate = it->second;
-        return (gate.running_barrier && !gate.running_barrier->span) || std::ranges::any_of(gate.queue, [](auto const& queued) {
-                   auto const* const barrier = std::get_if<BarrierOp>(&queued);
-                   return barrier != nullptr && !barrier->span;
-               });
+        return gate_.admin_op_pending(id);
     }
 
     // Drop the buffers kept for a torrent whose files are closed.
@@ -382,7 +754,7 @@ public:
             pump_done();
             flush_reads();
 
-            if (idle()) {
+            if (gate_.idle()) {
                 return;
             }
 
@@ -392,7 +764,7 @@ public:
                     // Nothing is left to run or deliver, so an op was lost.
                     // Only tests get here. Fail them in every build type:
                     // on real threads, the same bug hangs.
-                    log_busy_gates();
+                    gate_.log_busy();
                     fmt::print(stderr, "Lost a disk IO op: the gates are busy, and no work is left to run or deliver\n");
                     std::abort();
                 }
@@ -400,24 +772,12 @@ public:
             }
 
             if (auto const now = std::chrono::steady_clock::now(); now >= next_warning) {
-                log_busy_gates();
+                gate_.log_busy();
                 next_warning = now + WarnInterval;
             }
 
             auto lock = std::unique_lock{ done_mutex_ };
             done_cv_.wait_until(lock, next_warning, [this] { return !std::empty(done_); });
-        }
-    }
-
-    void log_busy_gates() const
-    {
-        for (auto const& [id, gate] : gates_) {
-            tr_logAddWarn(
-                fmt::format(
-                    "Still waiting for disk IO on torrent {id}: {running} running, {queued} queued",
-                    fmt::arg("id", id),
-                    fmt::arg("running", gate.n_running + (gate.running_barrier ? 1U : 0U)),
-                    fmt::arg("queued", std::size(gate.queue))));
         }
     }
 
@@ -442,9 +802,9 @@ public:
 
         for (auto& [key, read] : reads) {
             auto const id = read.tor_id;
-            unregister_running_read(gate_of(id), read.span);
+            auto const hold = gate_.hold(id);
+            gate_.end_read(id, read.span);
             std::move(read.on_read)(id, read.span, tr_error::from_errno(ECANCELED), nullptr);
-            release(id);
         }
     }
 
@@ -452,7 +812,7 @@ public:
     // A file close holds no gate, so the lanes are checked too.
     [[nodiscard]] bool is_quiet() override
     {
-        if (!idle()) {
+        if (!gate_.idle()) {
             return false;
         }
 
@@ -585,37 +945,6 @@ private:
         Fn fn_;
     };
 
-    struct ReadOp {
-        tr_byte_span_t span;
-        OnRead on_read;
-    };
-
-    struct TestOp {
-        tr_piece_index_t piece;
-        OnTest on_test;
-    };
-
-    struct WriteOp {
-        tr_byte_span_t span;
-        std::unique_ptr<BlockData> data;
-        OnWrite on_write;
-    };
-
-    struct HashSpanOp {
-        tr_byte_span_t span;
-        std::unique_ptr<tr_sha1> sha;
-        OnHashSpan on_hashed;
-    };
-
-    struct BarrierOp {
-        // Runs exclusively on the session thread. True means it handed
-        // disk work to an admin lane, and the barrier stays up until
-        // that work calls finish_barrier().
-        std::function<bool()> body;
-        // The bytes the op touches. Absent, it touches the whole torrent.
-        std::optional<tr_byte_span_t> span;
-    };
-
     struct MoveJob {
         tr_torrent_id_t id;
         MoveTarget target;
@@ -625,21 +954,6 @@ private:
 
     // Admin disk work, one job at a time per lane.
     using AdminLane = std::deque<std::function<void()>>;
-
-    using Queued = std::variant<ReadOp, TestOp, WriteOp, HashSpanOp, BarrierOp>;
-
-    struct Gate {
-        size_t n_running = 0U;
-        std::optional<BarrierOp> running_barrier;
-        std::deque<Queued> queue;
-        // The data ops in flight. Writes never overlap one another, so
-        // an ordered map keyed by begin finds an overlap in two lookups.
-        // Hashes are few, and may overlap writes. Reads may duplicate
-        // one another when two peers ask for the same block.
-        std::map<uint64_t, uint64_t> running_writes; // begin -> end
-        std::vector<tr_byte_span_t> running_hashes;
-        std::multiset<std::pair<uint64_t, uint64_t>> running_reads; // (begin, end)
-    };
 
     // A read the page cache couldn't answer, waiting for a worker.
     struct PendingRead {
@@ -724,113 +1038,7 @@ private:
         [[nodiscard]] auto operator<=>(OpKey const&) const noexcept = default;
     };
 
-    // --- the admission gate. Session thread only.
-
-    [[nodiscard]] static constexpr bool overlaps(tr_byte_span_t const a, tr_byte_span_t const b) noexcept
-    {
-        return a.begin < b.end && b.begin < a.end;
-    }
-
-    // True if the barrier's span covers any byte of `span`. A barrier
-    // without a span covers the whole torrent.
-    [[nodiscard]] static bool touches(std::optional<tr_byte_span_t> const& barrier, tr_byte_span_t const span) noexcept
-    {
-        return !barrier || overlaps(*barrier, span);
-    }
-
-    // True if a write in flight covers any byte of `span`.
-    [[nodiscard]] static bool overlaps_running_write(Gate const& gate, tr_byte_span_t const span) noexcept
-    {
-        auto const& writes = gate.running_writes;
-        auto const it = writes.lower_bound(span.begin);
-        return (it != std::end(writes) && it->first < span.end) ||
-            (it != std::begin(writes) && std::prev(it)->second > span.begin);
-    }
-
-    // True if a hash in flight covers any byte of `span`.
-    [[nodiscard]] static bool overlaps_running_hash(Gate const& gate, tr_byte_span_t const span) noexcept
-    {
-        return std::ranges::any_of(gate.running_hashes, [span](auto const& hash) { return overlaps(hash, span); });
-    }
-
-    // True if a read in flight covers any byte of `span`. A read is at
-    // most a block long, so only reads starting less than a block before
-    // `span` can reach into it.
-    [[nodiscard]] static bool overlaps_running_read(Gate const& gate, tr_byte_span_t const span) noexcept
-    {
-        auto const& reads = gate.running_reads;
-        auto const from = span.begin - std::min(span.begin, uint64_t{ TrBlockSize });
-        return std::any_of(reads.lower_bound({ from, 0U }), reads.lower_bound({ span.end, 0U }), [span](auto const& read) {
-            return read.second > span.begin;
-        });
-    }
-
-    // True if a running or queued barrier holds back an op on `span`.
-    [[nodiscard]] static bool is_blocked(Gate const& gate, tr_byte_span_t const span) noexcept
-    {
-        if (gate.running_barrier && touches(gate.running_barrier->span, span)) {
-            return true;
-        }
-
-        return std::ranges::any_of(gate.queue, [span](auto const& queued) {
-            auto const* const barrier = std::get_if<BarrierOp>(&queued);
-            return barrier != nullptr && touches(barrier->span, span);
-        });
-    }
-
-    // True if `op` is a read or a hash that must wait for a write in flight.
-    // We read and hash only what we have, and never write that, with one
-    // exception: a piece loses the block it shares with a neighbor that
-    // fails its hash, and a read or hash of it that queued behind a barrier
-    // earlier can come up while that block is downloaded again.
-    [[nodiscard]] static bool waits_for_write(Gate const& gate, Queued const& op, tr_byte_span_t const span) noexcept
-    {
-        return !std::holds_alternative<WriteOp>(op) && overlaps_running_write(gate, span);
-    }
-
-    // True if no op in flight touches the barrier's span.
-    [[nodiscard]] static bool can_run(Gate const& gate, BarrierOp const& barrier) noexcept
-    {
-        if (!barrier.span) {
-            return gate.n_running == 0U;
-        }
-
-        return !overlaps_running_write(gate, *barrier.span) && !overlaps_running_hash(gate, *barrier.span) &&
-            !overlaps_running_read(gate, *barrier.span);
-    }
-
-    // The bytes a data op touches. Nothing for a barrier, or for a hash
-    // whose torrent is gone.
-    [[nodiscard]] std::optional<tr_byte_span_t> span_of(tr_torrent_id_t const id, Queued const& op) const
-    {
-        if (auto const* const read = std::get_if<ReadOp>(&op); read != nullptr) {
-            return read->span;
-        }
-
-        if (auto const* const write = std::get_if<WriteOp>(&op); write != nullptr) {
-            return write->span;
-        }
-
-        if (auto const* const hash = std::get_if<HashSpanOp>(&op); hash != nullptr) {
-            return hash->span;
-        }
-
-        if (auto const* const test = std::get_if<TestOp>(&op); test != nullptr) {
-            if (auto const desc = provider_(id); desc && test->piece < desc->block_info.piece_count()) {
-                return desc->block_info.byte_span_for_piece(test->piece);
-            }
-        }
-
-        return {};
-    }
-
-    // Every pending or running op holds its gate's n_running, and
-    // advance() erases a gate once nothing is in flight or queued, so
-    // an empty map means idle.
-    [[nodiscard]] bool idle() const noexcept
-    {
-        return std::empty(gates_);
-    }
+    // --- session-thread op admission
 
     // A move, removal, or rename counts as queued admin work while it
     // waits for its barrier. `body` hands the disk work to a lane with
@@ -846,7 +1054,7 @@ private:
     void submit_disk_work(tr_torrent_id_t const id, std::function<bool()> body)
     {
         board_.queued_admin_count.fetch_add(1U, std::memory_order_relaxed);
-        submit(
+        gate_.submit(
             id,
             BarrierOp{ .body =
                            [this, id, body = std::move(body)] {
@@ -858,90 +1066,18 @@ private:
                        .span = {} });
     }
 
-    // Queue the op if a barrier blocks it or it must wait for a write,
-    // else run it, then run whatever the gate allows next. Barriers
-    // always queue; advance() is what grants them.
-    void submit(tr_torrent_id_t const id, Queued&& op)
-    {
-        auto& gate = gates_[id];
-        auto const span = span_of(id, op);
-        if (std::holds_alternative<BarrierOp>(op) || (span && (is_blocked(gate, *span) || waits_for_write(gate, op, *span)))) {
-            gate.queue.emplace_back(std::move(op));
-        } else {
-            dispatch(id, gate, std::move(op));
-        }
-
-        advance(id);
-    }
-
-    void dispatch(tr_torrent_id_t const id, Gate& gate, Queued&& op)
+    void dispatch(tr_torrent_id_t const id, QueuedOp&& op)
     {
         if (auto* const read = std::get_if<ReadOp>(&op); read != nullptr) {
-            // See waits_for_write().
-            TR_ASSERT(!overlaps_running_write(gate, read->span));
+            TR_ASSERT(!gate_.overlaps_running_write(id, read->span));
             admit_read(id, std::move(*read));
         } else if (auto* const test = std::get_if<TestOp>(&op); test != nullptr) {
-            admit_test(id, gate, std::move(*test));
+            admit_test(id, std::move(*test));
         } else if (auto* const hash = std::get_if<HashSpanOp>(&op); hash != nullptr) {
-            admit_hash_span(id, gate, std::move(*hash));
+            admit_hash_span(id, std::move(*hash));
         } else {
-            admit_write(id, gate, std::get<WriteOp>(std::move(op)));
+            admit_write(id, std::get<WriteOp>(std::move(op)));
         }
-    }
-
-    // Run queued ops that the gate now allows, and erase the gate once
-    // nothing references it.
-    void advance(tr_torrent_id_t const id)
-    {
-        for (;;) {
-            auto const it = gates_.find(id);
-            if (it == std::end(gates_)) {
-                return;
-            }
-
-            auto& gate = it->second;
-            if (gate.running_barrier) {
-                return;
-            }
-
-            if (std::empty(gate.queue)) {
-                if (gate.n_running == 0U) {
-                    gates_.erase(it);
-                }
-                return;
-            }
-
-            if (auto* const barrier = std::get_if<BarrierOp>(&gate.queue.front()); barrier != nullptr) {
-                if (!can_run(gate, *barrier)) {
-                    return; // still draining
-                }
-
-                // Ops the body submits queue behind it and run once it
-                // returns, so nothing erases `gate` under it.
-                gate.running_barrier = std::move(*barrier);
-                gate.queue.pop_front();
-                if (gate.running_barrier->body()) {
-                    return; // finish_barrier() calls advance() again
-                }
-                gate.running_barrier.reset();
-                continue;
-            }
-
-            if (auto const span = span_of(id, gate.queue.front()); span && waits_for_write(gate, gate.queue.front(), *span)) {
-                return; // that write's completion calls advance() again
-            }
-
-            auto op = std::move(gate.queue.front());
-            gate.queue.pop_front();
-            dispatch(id, gate, std::move(op));
-        }
-    }
-
-    // An admin op's last callback has run. Let the ops behind it go.
-    void finish_barrier(tr_torrent_id_t const id)
-    {
-        gate_of(id).running_barrier.reset();
-        advance(id);
     }
 
     void finish_remove(tr_torrent_id_t const id, tr_error const& error, OnRemove const& on_remove)
@@ -949,64 +1085,6 @@ private:
         forget(id);
         if (on_remove) {
             on_remove(id, error);
-        }
-    }
-
-    void release(tr_torrent_id_t const id, size_t const n_ops = 1U)
-    {
-        auto& gate = gate_of(id);
-        TR_ASSERT(gate.n_running >= n_ops);
-        gate.n_running -= n_ops;
-        advance(id);
-    }
-
-    [[nodiscard]] Gate& gate_of(tr_torrent_id_t const id)
-    {
-        auto const it = gates_.find(id);
-        TR_ASSERT(it != std::end(gates_));
-        return it->second;
-    }
-
-    static void register_running_write(Gate& gate, tr_byte_span_t const span)
-    {
-        gate.running_writes.emplace(span.begin, span.end);
-    }
-
-    static void unregister_running_write(Gate& gate, tr_byte_span_t const span)
-    {
-        [[maybe_unused]] auto const n_erased = gate.running_writes.erase(span.begin);
-        TR_ASSERT(n_erased == 1U);
-    }
-
-    // A hash never overlaps a write in flight: a download hash starts only
-    // after its piece's writes complete, and waits_for_write() holds back
-    // any other. A write may overlap a hash in flight. When a piece
-    // fails its hash, a block it shares with a neighbor is downloaded
-    // again while the neighbor's hash may still be running. The torrent
-    // drops that hash's result, since the neighbor no longer has the
-    // block, and hashes the neighbor again once the new block lands.
-    static void register_running_hash(Gate& gate, tr_byte_span_t const span)
-    {
-        TR_ASSERT(!overlaps_running_write(gate, span));
-        gate.running_hashes.emplace_back(span);
-    }
-
-    static void unregister_running_hash(Gate& gate, tr_byte_span_t const span)
-    {
-        auto& hashes = gate.running_hashes;
-        // find_if rather than find to avoid STL vectorized find bug in MSVC
-        auto const it = std::ranges::find_if(hashes, [span](tr_byte_span_t const& hash) { return hash == span; });
-        TR_ASSERT(it != std::end(hashes));
-        hashes.erase(it);
-    }
-
-    static void unregister_running_read(Gate& gate, tr_byte_span_t const span)
-    {
-        auto& reads = gate.running_reads;
-        auto const it = reads.find({ span.begin, span.end });
-        TR_ASSERT(it != std::end(reads));
-        if (it != std::end(reads)) {
-            reads.erase(it);
         }
     }
 
@@ -1034,9 +1112,7 @@ private:
             return;
         }
 
-        auto& gate = gates_[id];
-        ++gate.n_running;
-        gate.running_reads.emplace(span.begin, span.end);
+        gate_.begin_read(id, span);
 
         auto const flush_scheduled = !std::empty(staged_reads_);
         staged_reads_.emplace(
@@ -1074,7 +1150,7 @@ private:
         wake_all_workers();
     }
 
-    void admit_test(tr_torrent_id_t const id, Gate& gate, TestOp op)
+    void admit_test(tr_torrent_id_t const id, TestOp op)
     {
         auto desc = provider_(id);
         if (!desc || op.piece >= desc->block_info.piece_count()) {
@@ -1084,13 +1160,13 @@ private:
 
         auto const span = desc->block_info.byte_span_for_piece(op.piece);
         admit_hash(
-            gate,
+            id,
             span,
             pending_tests_,
             PendingTest{ .tor_id = id, .desc = std::move(desc), .piece = op.piece, .on_test = std::move(op.on_test) });
     }
 
-    void admit_hash_span(tr_torrent_id_t const id, Gate& gate, HashSpanOp op)
+    void admit_hash_span(tr_torrent_id_t const id, HashSpanOp op)
     {
         auto desc = provider_(id);
         if (!detail::is_valid_hash_span(desc.get(), op.span)) {
@@ -1100,19 +1176,17 @@ private:
 
         auto const span = op.span;
         admit_hash(
-            gate,
+            id,
             span,
             pending_hash_spans_,
             PendingHashSpan{ .tor_id = id, .desc = std::move(desc), .op = std::move(op) });
     }
 
-    // Counts a hash of `span` as running on `gate`, and hands it to the
-    // workers. Its completion unregisters it and calls release().
+    // Registers a hash of `span` on the gate and hands it to the workers.
     template<typename Pending>
-    void admit_hash(Gate& gate, tr_byte_span_t const span, std::deque<Pending>& queue, Pending pending)
+    void admit_hash(tr_torrent_id_t const id, tr_byte_span_t const span, std::deque<Pending>& queue, Pending pending)
     {
-        ++gate.n_running;
-        register_running_hash(gate, span);
+        gate_.begin_hash(id, span);
 
         {
             auto const lock = std::scoped_lock{ work_mutex_ };
@@ -1121,7 +1195,7 @@ private:
         wake_one_worker();
     }
 
-    void admit_write(tr_torrent_id_t const id, Gate& gate, WriteOp op)
+    void admit_write(tr_torrent_id_t const id, WriteOp op)
     {
         auto const span = op.span;
         auto desc = provider_(id);
@@ -1129,14 +1203,13 @@ private:
         // A write for a block still being written fails rather than
         // queuing under the same key: a dropped op would hold the gate
         // open forever.
-        if (!desc || span.end > desc->block_info.total_size() || overlaps_running_write(gate, span)) {
+        if (!desc || span.end > desc->block_info.total_size() || gate_.overlaps_running_write(id, span)) {
             board_.queued_write_bytes.fetch_sub(span.size(), std::memory_order_relaxed);
             std::move(op.on_write)(id, span, tr_error::from_errno(EINVAL));
             return;
         }
 
-        ++gate.n_running;
-        register_running_write(gate, span);
+        gate_.begin_write(id, span);
 
         {
             auto const lock = std::scoped_lock{ work_mutex_ };
@@ -1519,7 +1592,7 @@ private:
             [this, id, work = std::move(work), done = std::move(done)] mutable {
                 post_completion([this, id, error = work(), done = std::move(done)] {
                     done(error);
-                    finish_barrier(id);
+                    gate_.finish_barrier(id);
                 });
             },
             count_as_admin);
@@ -1575,7 +1648,7 @@ private:
         if (job.on_done) {
             job.on_done(job.id, job.target.parent, error);
         }
-        finish_barrier(job.id);
+        gate_.finish_barrier(job.id);
     }
 
     // Take the sweep's first op, plus the ops in it that continue or
@@ -1718,15 +1791,13 @@ private:
             auto const id = run.front().tor_id;
 
             // Each op stays registered until just before its own callback,
-            // and the run holds its gate until the release below. So no
-            // barrier that one callback enqueues, not even a file close,
-            // overtakes the callbacks still to come.
-            auto& gate = gate_of(id);
+            // and `hold` keeps the gate from running barriers until the loop
+            // ends. So no barrier a callback enqueues overtakes the rest.
+            auto const hold = gate_.hold(id);
             for (auto const& op : run) {
-                unregister_running_write(gate, op.span);
+                gate_.end_write(id, op.span);
                 op.on_write(id, op.span, error);
             }
-            release(id, std::size(run));
         });
     }
 
@@ -1772,16 +1843,14 @@ private:
         post_completion([this, run = std::move(run), errors = std::move(errors)] mutable {
             auto const id = run.front().tor_id;
 
-            // As with writes, the run holds its gate until every callback
-            // has run, so no barrier a callback enqueues overtakes the rest.
-            auto& gate = gate_of(id);
+            // As with writes, `hold` keeps barriers from overtaking the rest.
+            auto const hold = gate_.hold(id);
             for (auto i = size_t{}; i < std::size(run); ++i) {
                 auto& op = run[i];
-                unregister_running_read(gate, op.span);
+                gate_.end_read(id, op.span);
                 auto data = errors[i] ? nullptr : std::move(op.data);
                 std::move(op.on_read)(id, op.span, errors[i], std::move(data));
             }
-            release(id, std::size(run));
         });
     }
 
@@ -1794,9 +1863,9 @@ private:
 
         post_completion(
             [this, id = pending.tor_id, op = std::move(op), error = std::move(error), hashes = std::move(hashes)] mutable {
-                unregister_running_hash(gate_of(id), op.span);
+                auto const hold = gate_.hold(id);
+                gate_.end_hash(id, op.span);
                 std::move(op.on_hashed)(id, op.span, error, std::move(hashes), std::move(op.sha));
-                release(id);
             });
     }
 
@@ -1830,9 +1899,9 @@ private:
 
         post_completion([this, op = std::move(op), error = std::move(error), hash] mutable {
             auto const id = op.tor_id;
-            unregister_running_hash(gate_of(id), op.desc->block_info.byte_span_for_piece(op.piece));
+            auto const hold = gate_.hold(id);
+            gate_.end_hash(id, op.desc->block_info.byte_span_for_piece(op.piece));
             std::move(op.on_test)(id, op.piece, error, !error ? std::optional<tr_sha1_digest_t>{ hash } : std::nullopt);
-            release(id);
         });
     }
 
@@ -1843,7 +1912,7 @@ private:
     DescriptorProvider provider_;
     Marshal marshal_;
 
-    std::map<tr_torrent_id_t, Gate> gates_;
+    AdmissionGate gate_;
 
     // Reads the page cache couldn't answer, waiting for flush_reads().
     // Keyed like pending_reads_, so the flush moves them under the lock
