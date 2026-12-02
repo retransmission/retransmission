@@ -2064,6 +2064,50 @@ TEST_F(RequestBudgetTest, aWebseedBlockTheTorrentTurnsDownIsRejected)
     EXPECT_TRUE(waitFor([&state] { return state == TR_LOC_DONE; }, MaxWaitMsec));
 }
 
+// A peer's block that the torrent turns down while a move is pending frees its
+// request and write budget right away and is re-requested once the move ends.
+TEST_F(RequestBudgetTest, aPeerBlockTheTorrentTurnsDownIsRejectedAndReRequested)
+{
+    auto* const tor = startBudgetTorrent("peer-turned-down.bin");
+    auto& peer = addPeer(*tor);
+    ASSERT_TRUE(waitFor(
+        [&peer] {
+            collectMessages(peer);
+            return !peer.requests.empty();
+        },
+        MaxWaitMsec));
+
+    auto const initial_requests = peer.requests.size();
+    auto const req = peer.requests.front();
+    auto const block = tor->piece_loc(req.piece, req.offset).block;
+    auto const spare_before = spareBlocks();
+
+    session_->local_data.set_workers_paused(true);
+    auto& state = newLocationState();
+    blockingRunInSessionThread([&] {
+        tr_torrentSetLocation(tor, tr_pathbuf{ session_->configDir(), "/target"sv }, true, &state);
+        EXPECT_TRUE(session_->local_data.admin_op_pending(tor->id()));
+    });
+
+    receiveBlock(peer, req);
+
+    // Dropping the block frees its active request and write budget immediately.
+    EXPECT_TRUE(waitFor([this, spare_before] { return spareBlocks() == spare_before + 1U; }, MaxWaitMsec));
+    blockingRunInSessionThread([tor, block] { EXPECT_FALSE(tor->has_block_or_pending(block)); });
+
+    // Once the move finishes, the rejected block is requested again without waiting for timeout.
+    session_->local_data.set_workers_paused(false);
+    ASSERT_TRUE(waitFor([&state] { return state == TR_LOC_DONE; }, MaxWaitMsec));
+    EXPECT_TRUE(waitFor(
+        [&peer, initial_requests, req] {
+            collectMessages(peer);
+            return std::ranges::any_of(std::span{ peer.requests }.subspan(initial_requests), [req](Request const& next) {
+                return next.piece == req.piece && next.offset == req.offset;
+            });
+        },
+        MaxWaitMsec));
+}
+
 TEST_P(WebseedRequestBudgetTest, rangeRequestsResumeAfterTheDiskQueueDrains)
 {
     auto const peer_blocks = GetParam() ? size_t{ 32U } : size_t{};
