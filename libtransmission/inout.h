@@ -121,10 +121,12 @@ template<typename GetBlock> // std::span<uint8_t const>(tr_block_index_t)
 /**
  * Recalculates a piece's hash from the data on disk.
  *
- * Safe to call from any thread.
+ * Uses `scratch` as its read buffer when non-empty, reading in chunks up to
+ * its size. Safe to call from any thread.
  */
 [[nodiscard]] tr_error tr_ioRecalculateHash(
     tr::StorageDescriptor const& desc,
     tr_open_files& open_files,
     tr_piece_index_t piece,
-    tr_sha1_digest_t& setme);
+    tr_sha1_digest_t& setme,
+    std::span<uint8_t> scratch = {});
