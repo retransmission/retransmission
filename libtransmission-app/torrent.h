@@ -409,9 +409,16 @@ public:
         return primary_mime_type_;
     }
 
+    // whether the torrent's files sit in a folder of its own. Sessions older than 4.2
+    // don't send `is_folder`; 4.0 and 4.1 send `file_count`, and several files make one.
     [[nodiscard]] constexpr bool is_folder() const noexcept
     {
-        return is_folder_;
+        return is_folder_ || file_count_ > 1U;
+    }
+
+    [[nodiscard]] static consteval TorrentFieldSet is_folder_fields() noexcept
+    {
+        return fields<TR_KEY_file_count, TR_KEY_is_folder>();
     }
 
     [[nodiscard]] constexpr bool is_private() const noexcept
