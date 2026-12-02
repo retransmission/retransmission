@@ -135,6 +135,14 @@ public:
         closed_file = std::pair{ tor_id, file_num };
     }
 
+    void sync_file_suffix(tr_torrent_id_t /*tor_id*/, tr_file_index_t /*file_num*/, bool /*is_complete*/) override
+    {
+    }
+
+    void sync_partial_suffixes(tr_torrent_id_t /*tor_id*/, tr_bitfield const& /*files_complete*/) override
+    {
+    }
+
     tr_error read_err;
     tr_error test_err;
     tr_error write_err;
@@ -2599,6 +2607,85 @@ TEST_F(LocalDataThreadlessTest, activityCountsAdminWorkWaitingOnALane)
     tr::detail::deliver(*local_data);
     EXPECT_TRUE(moved);
     EXPECT_TRUE(tr_sys_path_exists(pathOf("moved/data.bin")));
+
+    local_data->shutdown();
+}
+
+TEST_F(LocalDataThreadlessTest, syncFileSuffixClosesAndRenamesOnShortLaneWithoutBlockingOtherFiles)
+{
+    auto desc_copy = *makeDescriptor({ { "a.bin", BlockSize }, { "b.bin", BlockSize } }, BlockSize);
+    desc_copy.partial_file_naming = true;
+    auto const desc = std::make_shared<tr::StorageDescriptor const>(std::move(desc_copy));
+    auto const local_data = makeThreadless(desc, 1U);
+
+    // Write file 0 so a.bin.part exists and has an open descriptor in the pool.
+    writeBlocks(*local_data, 0U, BlockSize, [] {});
+    tr::test::runThreadlessDiskIo(*local_data);
+    ASSERT_TRUE(tr_sys_path_exists(pathOf("a.bin.part")));
+
+    auto synced = false;
+    local_data->sync_file_suffix(TorId, 0U, true, [&synced](tr_torrent_id_t) { synced = true; });
+
+    // The rename waits for the short lane; the session thread did not rename it,
+    // and the per-file barrier does not look like a whole-torrent admin op.
+    EXPECT_FALSE(synced);
+    EXPECT_FALSE(local_data->admin_op_pending(TorId));
+    EXPECT_TRUE(tr_sys_path_exists(pathOf("a.bin.part")));
+    EXPECT_FALSE(tr_sys_path_exists(pathOf("a.bin")));
+
+    // File 1's writes still run on workers while file 0 waits on the short lane.
+    auto wrote_b = false;
+    writeBlocks(*local_data, BlockSize, 2U * BlockSize, [&wrote_b] { wrote_b = true; });
+    auto read_a = ReadResult{};
+    readInto(*local_data, 0U, BlockSize, read_a);
+
+    while (tr::detail::step(*local_data, DiskThread::Worker)) {
+    }
+    tr::detail::deliver(*local_data);
+    EXPECT_TRUE(wrote_b);
+    EXPECT_FALSE(read_a.done);
+
+    // Once the short lane closes and renames file 0, the callback fires and the read runs.
+    ASSERT_TRUE(tr::detail::step(*local_data, DiskThread::ShortLane));
+    tr::detail::deliver(*local_data);
+    EXPECT_TRUE(synced);
+    EXPECT_FALSE(tr_sys_path_exists(pathOf("a.bin.part")));
+    EXPECT_TRUE(tr_sys_path_exists(pathOf("a.bin")));
+
+    tr::test::runThreadlessDiskIo(*local_data);
+    EXPECT_TRUE(read_a.done);
+    EXPECT_FALSE(read_a.error) << read_a.error;
+    EXPECT_EQ(patternString(0U, BlockSize), read_a.data);
+
+    local_data->shutdown();
+}
+
+TEST_F(LocalDataThreadlessTest, syncPartialSuffixesUpdatesEveryFileOnShortLane)
+{
+    auto desc_copy = *makeDescriptor({ { "a.bin", BlockSize }, { "b.bin", BlockSize } }, BlockSize);
+    desc_copy.partial_file_naming = true;
+    auto const desc = std::make_shared<tr::StorageDescriptor const>(std::move(desc_copy));
+    saveFile("a.bin.part", patternString(0U, BlockSize));
+    saveFile("b.bin", patternString(BlockSize, BlockSize));
+    auto const local_data = makeThreadless(desc, 1U);
+
+    auto complete = tr_bitfield{ 2U };
+    complete.set(0U);
+
+    auto synced = false;
+    local_data->sync_partial_suffixes(TorId, std::move(complete), [&synced](tr_torrent_id_t) { synced = true; });
+
+    EXPECT_FALSE(synced);
+    EXPECT_TRUE(tr_sys_path_exists(pathOf("a.bin.part")));
+    EXPECT_TRUE(tr_sys_path_exists(pathOf("b.bin")));
+
+    ASSERT_TRUE(tr::detail::step(*local_data, DiskThread::ShortLane));
+    tr::detail::deliver(*local_data);
+    EXPECT_TRUE(synced);
+    EXPECT_TRUE(tr_sys_path_exists(pathOf("a.bin")));
+    EXPECT_FALSE(tr_sys_path_exists(pathOf("a.bin.part")));
+    EXPECT_TRUE(tr_sys_path_exists(pathOf("b.bin.part")));
+    EXPECT_FALSE(tr_sys_path_exists(pathOf("b.bin")));
 
     local_data->shutdown();
 }

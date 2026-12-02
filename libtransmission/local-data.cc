@@ -48,7 +48,10 @@
 #include "libtransmission/torrent.h"
 #include "libtransmission/torrents.h"
 #include "libtransmission/tr-assert.h"
+#include "libtransmission/tr-strbuf.h"
 #include "libtransmission/types.h"
+
+using namespace std::literals;
 
 namespace tr
 {
@@ -375,6 +378,42 @@ void remove_leftovers(
     return {};
 }
 
+// Renames `file` on disk to add or strip `.part` so it matches `is_complete`
+// and `desc.partial_file_naming`.
+void sync_partial_suffix_on_disk(StorageDescriptor const& desc, tr_file_index_t const file, bool const is_complete)
+{
+    auto const found = desc.find(file);
+    if (!found) {
+        return;
+    }
+
+    auto const needs_suffix = desc.partial_file_naming && !is_complete;
+    if (found->is_partial == needs_suffix) {
+        return;
+    }
+
+    auto const oldpath = found->filename<tr_pathbuf>();
+    auto const newpath = tr_pathbuf{ found->base,
+                                     '/',
+                                     found->subpath,
+                                     needs_suffix ? tr_torrent_files::PartialFileSuffix : ""sv };
+
+    if (tr_sys_path_is_same(oldpath, newpath)) {
+        return;
+    }
+
+    if (auto error = tr_error{}; !tr_sys_path_rename(oldpath, newpath, &error)) {
+        tr_logAddError(
+            fmt::format(
+                "Couldn't move '{old_path}' to '{path}': {error} ({error_code})",
+                fmt::arg("old_path", oldpath),
+                fmt::arg("path", newpath),
+                fmt::arg("error", error.message()),
+                fmt::arg("error_code", error.code())),
+            desc.name);
+    }
+}
+
 class DefaultBackend final : public LocalData::Backend
 {
 public:
@@ -477,6 +516,24 @@ public:
     void close_file(tr_torrent_id_t const tor_id, tr_file_index_t const file_num) override
     {
         open_files_.close_file(tor_id, file_num);
+    }
+
+    void sync_file_suffix(tr_torrent_id_t const tor_id, tr_file_index_t const file_num, bool const is_complete) override
+    {
+        open_files_.close_file(tor_id, file_num);
+        if (auto const desc = descriptor(tor_id); desc && file_num < desc->files.file_count()) {
+            sync_partial_suffix_on_disk(*desc, file_num, is_complete);
+        }
+    }
+
+    void sync_partial_suffixes(tr_torrent_id_t const tor_id, tr_bitfield const& files_complete) override
+    {
+        open_files_.close_torrent(tor_id);
+        if (auto const desc = descriptor(tor_id); desc) {
+            for (tr_file_index_t file = 0, n_files = desc->files.file_count(); file < n_files; ++file) {
+                sync_partial_suffix_on_disk(*desc, file, files_complete.test(file));
+            }
+        }
     }
 
 private:
@@ -907,6 +964,106 @@ public:
                                return false;
                            },
                        .span = span });
+    }
+
+    // Closes `file` on the short lane and renames its `.part` suffix there
+    // once the handle is closed. The per-file barrier stays up until done so
+    // ops on other files keep flowing while ops on `file` wait for the rename.
+    void sync_file_suffix(tr_torrent_id_t const id, tr_file_index_t const file, bool const is_complete, OnClose on_done)
+    {
+        auto span = std::optional<tr_byte_span_t>{};
+        if (auto const desc = provider_(id); desc && file < desc->files.file_count()) {
+            span = desc->fpm.byte_span_for_file(file);
+        }
+
+        submit(
+            id,
+            BarrierOp{ .body =
+                           [this, id, file, is_complete, on_done = std::move(on_done)] mutable {
+                               auto handle = open_files_.close_file(id, file);
+                               auto desc = provider_(id);
+                               if (!desc || file >= desc->files.file_count()) {
+                                   if (handle) {
+                                       close_on_short_lane({ std::move(handle) });
+                                   }
+                                   if (on_done) {
+                                       on_done(id);
+                                   }
+                                   return false;
+                               }
+
+                               post_admin(
+                                   short_lane_,
+                                   [this,
+                                    id,
+                                    file,
+                                    is_complete,
+                                    desc = std::move(desc),
+                                    handle = std::move(handle),
+                                    on_done = std::move(on_done)] mutable {
+                                       if (handle) {
+                                           auto const posting = DiskActivityBoard::Posting{ board_,
+                                                                                            make_op(DiskOpKind::Close) };
+                                           handle.reset();
+                                       }
+                                       sync_partial_suffix_on_disk(*desc, file, is_complete);
+                                       post_completion([this, id, on_done = std::move(on_done)] {
+                                           if (on_done) {
+                                               on_done(id);
+                                           }
+                                           finish_barrier(id);
+                                       });
+                                   });
+                               return true;
+                           },
+                       .span = span });
+    }
+
+    // Closes the torrent's files on the short lane and syncs every file's
+    // `.part` suffix there once the handles are closed.
+    void sync_partial_suffixes(tr_torrent_id_t const id, tr_bitfield files_complete, OnClose on_done)
+    {
+        submit(
+            id,
+            BarrierOp{
+                .body =
+                    [this, id, files_complete = std::move(files_complete), on_done = std::move(on_done)] mutable {
+                        auto files = open_files_.close_torrent(id);
+                        forget(id);
+                        auto desc = provider_(id);
+                        if (!desc) {
+                            close_on_short_lane(std::move(files));
+                            if (on_done) {
+                                on_done(id);
+                            }
+                            return false;
+                        }
+
+                        post_admin(
+                            short_lane_,
+                            [this,
+                             id,
+                             files_complete = std::move(files_complete),
+                             desc = std::move(desc),
+                             files = std::move(files),
+                             on_done = std::move(on_done)] mutable {
+                                if (!std::empty(files)) {
+                                    auto const posting = DiskActivityBoard::Posting{ board_, make_op(DiskOpKind::Close) };
+                                    files.clear();
+                                }
+                                for (tr_file_index_t file = 0, n_files = desc->files.file_count(); file < n_files; ++file) {
+                                    sync_partial_suffix_on_disk(*desc, file, files_complete.test(file));
+                                }
+                                post_completion([this, id, on_done = std::move(on_done)] {
+                                    if (on_done) {
+                                        on_done(id);
+                                    }
+                                    finish_barrier(id);
+                                });
+                            });
+                        return true;
+                    },
+                .span = {} });
     }
 
     [[nodiscard]] bool admin_op_pending(tr_torrent_id_t const id) const
@@ -2530,6 +2687,39 @@ void LocalData::close_file(
     backend_->close_file(tor_id, file_num);
     if (on_close) {
         on_close(tor_id);
+    }
+}
+
+void LocalData::sync_file_suffix(
+    tr_torrent_id_t const tor_id,
+    tr_file_index_t const file_num,
+    bool const is_complete,
+    OnClose on_done) // NOLINT(performance-unnecessary-value-param)
+{
+    if (threaded_) {
+        threaded_->sync_file_suffix(tor_id, file_num, is_complete, std::move(on_done));
+        return;
+    }
+
+    backend_->sync_file_suffix(tor_id, file_num, is_complete);
+    if (on_done) {
+        on_done(tor_id);
+    }
+}
+
+void LocalData::sync_partial_suffixes(
+    tr_torrent_id_t const tor_id,
+    tr_bitfield files_complete, // NOLINT(performance-unnecessary-value-param)
+    OnClose on_done) // NOLINT(performance-unnecessary-value-param)
+{
+    if (threaded_) {
+        threaded_->sync_partial_suffixes(tor_id, std::move(files_complete), std::move(on_done));
+        return;
+    }
+
+    backend_->sync_partial_suffixes(tor_id, files_complete);
+    if (on_done) {
+        on_done(tor_id);
     }
 }
 

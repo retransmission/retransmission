@@ -3274,6 +3274,8 @@ protected:
                     while (tr::detail::step(session_->local_data, tr::detail::DiskThread::Worker)) {
                         ++n;
                     }
+                    while (tr::detail::step(session_->local_data, tr::detail::DiskThread::ShortLane)) {
+                    }
                     deliver();
                     return n;
                 });
@@ -3346,12 +3348,14 @@ TEST_F(ThreadlessVerifyTest, aVerifyWaitingForAMoveLetsTheNextOneGo)
     queueMove(moving, target, &state);
     tr_torrentVerify(next);
 
-    EXPECT_TRUE(pumpUntil([this, next, n_before] { return wasVerified(next, n_before); }, tr::detail::DiskThread::Worker));
+    EXPECT_TRUE(
+        pumpUntil([next] { return tr_torrentStat(next).activity == TR_STATUS_STOPPED; }, tr::detail::DiskThread::Worker));
     EXPECT_FALSE(wasVerified(moving, n_before));
     EXPECT_EQ(TR_LOC_MOVING, state);
     EXPECT_TRUE(blockingRunInSessionThread([next] { return next->has_all(); }));
 
-    EXPECT_TRUE(pumpUntil([this, moving, n_before] { return wasVerified(moving, n_before); }));
+    EXPECT_TRUE(
+        pumpUntil([this, moving, next, n_before] { return wasVerified(moving, n_before) && wasVerified(next, n_before); }));
     EXPECT_EQ(TR_LOC_DONE, state);
     EXPECT_TRUE(blockingRunInSessionThread([moving] { return moving->has_all(); }));
     EXPECT_EQ(target.sv(), blockingRunInSessionThread([moving] { return std::string{ moving->current_dir().sv() }; }));
@@ -3403,7 +3407,7 @@ TEST_F(ThreadlessVerifyTest, aStoppedVerifysSpanLeavesTheNextOneAlone)
     tr_torrentStop(stopped);
     EXPECT_TRUE(waitFor([next] { return tr_torrentStat(next).activity == TR_STATUS_CHECK; }, MaxWaitMsec));
 
-    EXPECT_TRUE(pumpUntil([this, next, n_before] { return wasVerified(next, n_before); }, tr::detail::DiskThread::Worker));
+    EXPECT_TRUE(pumpUntil([this, next, n_before] { return wasVerified(next, n_before); }));
     EXPECT_TRUE(blockingRunInSessionThread([next] { return next->has_all(); }));
     EXPECT_FALSE(wasVerified(stopped, n_before));
 }
@@ -3433,11 +3437,12 @@ TEST_F(ThreadlessVerifyTest, aVerifyThatWaitedForARenameGoesBackFirst)
     // the rename finishes, and the renamed torrent's verify goes on first
     EXPECT_TRUE(pumpUntil([&done] { return done.load(); }, tr::detail::DiskThread::ShortLane));
     EXPECT_TRUE(
-        pumpUntil([this, renamed, n_before] { return wasVerified(renamed, n_before); }, tr::detail::DiskThread::Worker));
+        pumpUntil([renamed] { return tr_torrentStat(renamed).activity == TR_STATUS_STOPPED; }, tr::detail::DiskThread::Worker));
     EXPECT_FALSE(wasVerified(other, n_before));
     EXPECT_TRUE(blockingRunInSessionThread([renamed] { return renamed->has_all(); }));
 
-    EXPECT_TRUE(pumpUntil([this, other, n_before] { return wasVerified(other, n_before); }));
+    EXPECT_TRUE(
+        pumpUntil([this, renamed, other, n_before] { return wasVerified(renamed, n_before) && wasVerified(other, n_before); }));
     EXPECT_TRUE(blockingRunInSessionThread([other] { return other->has_all(); }));
 }
 
