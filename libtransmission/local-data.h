@@ -36,6 +36,7 @@ struct StorageDescriptor;
 
 namespace detail
 {
+class ThreadedLocalData;
 // Lets the test hooks declared after LocalData reach its backend.
 struct LocalDataTestAccess;
 } // namespace detail
@@ -314,9 +315,6 @@ public:
 private:
     friend struct detail::LocalDataTestAccess;
 
-    // The threaded backend. See start_workers().
-    class Threaded;
-
     // The threaded backend combines pending ops that continue one another
     // into runs of up to this many bytes, and does each run with one call.
     static auto constexpr MaxRunBytes = size_t{ 1024U * 1024U };
@@ -333,7 +331,7 @@ private:
     DescriptorProvider provider_;
     std::vector<uint8_t> scratch_;
 
-    std::shared_ptr<Threaded> threaded_;
+    std::shared_ptr<detail::ThreadedLocalData> threaded_;
     size_t retained_bytes_ = DefaultRetainedBytes;
 };
 
