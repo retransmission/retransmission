@@ -61,7 +61,7 @@ void gtr_run_on_ui_thread(std::function<void()> func);
 ****
 ***/
 
-enum class GtrUnicode : uint8_t { Up, Down, Inf, Bullet };
+enum class GtrUnicode : uint8_t { Up, Down, Bullet };
 
 [[nodiscard]] Glib::ustring gtr_get_unicode_string(GtrUnicode uni);
 
