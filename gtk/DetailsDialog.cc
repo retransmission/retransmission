@@ -148,6 +148,7 @@ private:
     [[nodiscard]] tr::app::Torrent const* tracker_list_get_current_torrent() const;
 
     [[nodiscard]] std::vector<tr::app::Torrent const*> app_torrents() const; // the shown torrents in `core_->torrents()`
+    [[nodiscard]] bool is_shown(tr_torrent_id_t id) const noexcept;
 
 private:
     DetailsDialog& dialog_;
@@ -229,6 +230,7 @@ private:
     std::vector<tr_torrent_id_t> ids_;
     sigc::connection periodic_refresh_tag_;
     sigc::connection torrents_changed_tag_;
+    sigslot::scoped_connection torrents_edited_tag_;
 
     Glib::Quark const TORRENT_ID_KEY = Glib::Quark("tr-torrent-id-key");
     Glib::Quark const TEXT_BUFFER_KEY = Glib::Quark("tr-text-buffer-key");
@@ -921,6 +923,11 @@ void set_peer_row(Gtk::TreeModel::iterator const& iter, tr::app::PeerListItem co
 }
 
 } // namespace
+
+bool DetailsDialog::Impl::is_shown(tr_torrent_id_t const id) const noexcept
+{
+    return std::ranges::find(ids_, id) != std::end(ids_);
+}
 
 std::vector<tr::app::Torrent const*> DetailsDialog::Impl::app_torrents() const
 {
@@ -1952,10 +1959,7 @@ DetailsDialog::Impl::Impl(
 
     torrents_changed_tag_ = core_->signal_torrents_changed().connect(
         [this](tr::app::TorrentList::Ids const& ids, tr::app::TorrentFieldSet const& fields) {
-            auto const shown = [this](tr_torrent_id_t const id) {
-                return std::ranges::find(ids_, id) != std::end(ids_);
-            };
-            if (!std::ranges::any_of(ids, shown)) {
+            if (std::ranges::none_of(ids, [this](tr_torrent_id_t const id) { return is_shown(id); })) {
                 return;
             }
             if ((fields & tr::app::Torrent::fields<TR_KEY_tracker_stats>()).any()) {
@@ -1971,6 +1975,16 @@ DetailsDialog::Impl::Impl(
                 refreshInfo();
             }
         });
+
+    // No poll re-fetches the `DetailInfo` fields, and an edit changes them,
+    // e.g. when a magnet link's metadata arrives.
+    torrents_edited_tag_ = core_->torrents().changed.connect_scoped([this](tr::app::TorrentList::Changes const& changes) {
+        auto ids = tr::app::TorrentList::Ids{};
+        std::ranges::copy_if(changes.edited, std::back_inserter(ids), [this](tr_torrent_id_t const id) {
+            return is_shown(id);
+        });
+        core_->refresh_torrents(std::move(ids), tr::app::TorrentKeySet::DetailInfo);
+    });
 
     auto* const n = gtr_get_widget<Gtk::Notebook>(builder, "dialog_pages");
     n->set_current_page(static_cast<int>(last_page_));
