@@ -2863,7 +2863,7 @@ void tr_torrent::read_piece_data(
             if (ok) {
                 session->local_data.read(tor_id, span, std::move(on_read));
             } else {
-                std::move(on_read)(tor_id, span, tr_error::from_errno(EIO), nullptr);
+                std::move(on_read)(tor_id, span, tr_error::from_errno(EIO), {});
             }
         });
 }

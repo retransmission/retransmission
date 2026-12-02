@@ -16,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -236,11 +237,11 @@ protected:
         local_data.read(
             TorId,
             { .begin = begin, .end = begin + len },
-            [&result](tr_torrent_id_t, tr_byte_span_t, tr_error const& error, auto data) {
+            [&result](tr_torrent_id_t, tr_byte_span_t, tr_error const& error, std::span<uint8_t const> const data) {
                 result.done = true;
                 result.error = error;
-                if (data) {
-                    result.data.assign(reinterpret_cast<char const*>(data->data()), data->size());
+                if (!std::empty(data)) {
+                    result.data.assign(reinterpret_cast<char const*>(std::data(data)), std::size(data));
                 }
             });
     }
@@ -1935,12 +1936,12 @@ TEST_F(LocalDataThreadlessTest, readsThatArriveDuringASweepWaitForTheNext)
         local_data->read(
             TorId,
             { .begin = block * BlockSize, .end = (block + 1U) * BlockSize },
-            [&order, block](tr_torrent_id_t, tr_byte_span_t, tr_error const& error, auto data) {
+            [&order, block](tr_torrent_id_t, tr_byte_span_t, tr_error const& error, std::span<uint8_t const> const data) {
                 EXPECT_FALSE(error) << error;
-                ASSERT_NE(nullptr, data);
+                ASSERT_FALSE(std::empty(data));
                 EXPECT_EQ(
                     patternString(block * BlockSize, BlockSize),
-                    (std::string{ reinterpret_cast<char const*>(data->data()), data->size() }));
+                    (std::string{ reinterpret_cast<char const*>(std::data(data)), std::size(data) }));
                 order.push_back(block);
             });
     };

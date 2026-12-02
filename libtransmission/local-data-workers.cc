@@ -804,7 +804,7 @@ public:
             auto const id = read.tor_id;
             auto const hold = gate_.hold(id);
             gate_.end_read(id, read.span);
-            std::move(read.on_read)(id, read.span, tr_error::from_errno(ECANCELED), nullptr);
+            std::move(read.on_read)(id, read.span, tr_error::from_errno(ECANCELED), {});
         }
     }
 
@@ -960,7 +960,6 @@ private:
         tr_torrent_id_t tor_id;
         std::shared_ptr<StorageDescriptor const> desc;
         tr_byte_span_t span;
-        std::unique_ptr<BlockData> data; // already sized to `span`
         OnRead on_read;
     };
 
@@ -1094,21 +1093,21 @@ private:
     {
         auto const span = op.span;
         if (cancel_reads_) {
-            std::move(op.on_read)(id, span, tr_error::from_errno(ECANCELED), nullptr);
+            std::move(op.on_read)(id, span, tr_error::from_errno(ECANCELED), {});
             return;
         }
 
         auto desc = provider_(id);
         if (!detail::is_valid_read(desc.get(), span)) {
-            std::move(op.on_read)(id, span, tr_error::from_errno(EINVAL), nullptr);
+            std::move(op.on_read)(id, span, tr_error::from_errno(EINVAL), {});
             return;
         }
 
-        auto data = std::make_unique<BlockData>();
-        data->resize(static_cast<size_t>(span.size()));
-        if (tr_ioReadCached(*desc, open_files_, span.begin, std::span{ data->data(), data->size() })) {
+        auto data = BlockData{};
+        data.resize(static_cast<size_t>(span.size()));
+        if (tr_ioReadCached(*desc, open_files_, span.begin, std::span{ data.data(), data.size() })) {
             cached_reads_.fetch_add(1U, std::memory_order_relaxed);
-            std::move(op.on_read)(id, span, tr_error{}, std::move(data));
+            std::move(op.on_read)(id, span, tr_error{}, std::span<uint8_t const>{ data.data(), data.size() });
             return;
         }
 
@@ -1121,7 +1120,6 @@ private:
                 .tor_id = id,
                 .desc = std::move(desc),
                 .span = span,
-                .data = std::move(data),
                 .on_read = std::move(op.on_read),
             });
 
@@ -1338,7 +1336,7 @@ private:
         if (turn.test) {
             exec_test(std::move(*turn.test), scratch);
         } else if (!std::empty(turn.reads)) {
-            exec_read_run(std::move(turn.reads), scratch);
+            exec_read_run(std::move(turn.reads));
         } else if (!std::empty(turn.writes)) {
             exec_write_run(std::move(turn.writes), scratch, write_slot);
         } else if (turn.hash_span) {
@@ -1801,7 +1799,7 @@ private:
         });
     }
 
-    void exec_read_run(std::vector<PendingRead> run, std::vector<uint8_t>& scratch)
+    void exec_read_run(std::vector<PendingRead> run)
     {
         TR_ASSERT(!std::empty(run));
 
@@ -1812,27 +1810,36 @@ private:
             end = std::max(end, op.span.end);
         }
 
-        // The run comes off the disk as one read into `scratch`, and
-        // each request copies its bytes out. Requests may repeat or
-        // overlap one another, and the copy serves those too. If the one
-        // read fails, each is tried on its own, so that one missing file
-        // of several doesn't fail its neighbors.
+        // The run comes off the disk as one read into a single buffer, and
+        // each request receives its slice. Requests may repeat or overlap
+        // one another, and slicing serves those too. If the merged read
+        // fails, each is tried on its own, so that one missing file of
+        // several doesn't fail its neighbors.
+        auto buf = std::unique_ptr<uint8_t[]>{};
+        auto offsets = std::vector<size_t>(std::size(run));
+        auto errors = std::vector<tr_error>(std::size(run));
         auto merged = false;
         if (std::size(run) > 1U) {
-            auto const buf = detail::scratch_bytes(scratch, static_cast<size_t>(end - begin));
-            merged = !tr_ioRead(desc, open_files_, begin, buf);
+            auto const total = static_cast<size_t>(end - begin);
+            buf = std::make_unique_for_overwrite<uint8_t[]>(total);
+            merged = !tr_ioRead(desc, open_files_, begin, { buf.get(), total });
             if (merged) {
-                for (auto const& op : run) {
-                    std::copy_n(std::data(buf) + (op.span.begin - begin), op.data->size(), op.data->data());
+                for (auto i = size_t{}; i < std::size(run); ++i) {
+                    offsets[i] = static_cast<size_t>(run[i].span.begin - begin);
                 }
             }
         }
 
-        auto errors = std::vector<tr_error>(std::size(run));
         if (!merged) {
+            auto total = size_t{};
             for (auto i = size_t{}; i < std::size(run); ++i) {
-                auto& data = *run[i].data;
-                errors[i] = tr_ioRead(desc, open_files_, run[i].span.begin, std::span{ data.data(), data.size() });
+                offsets[i] = total;
+                total += static_cast<size_t>(run[i].span.size());
+            }
+            buf = std::make_unique_for_overwrite<uint8_t[]>(total);
+            for (auto i = size_t{}; i < std::size(run); ++i) {
+                auto const len = static_cast<size_t>(run[i].span.size());
+                errors[i] = tr_ioRead(desc, open_files_, run[i].span.begin, { buf.get() + offsets[i], len });
             }
         }
 
@@ -1840,7 +1847,11 @@ private:
         read_runs_.fetch_add(merged ? 1U : n_ok, std::memory_order_relaxed);
         blocks_read_.fetch_add(n_ok, std::memory_order_relaxed);
 
-        post_completion([this, run = std::move(run), errors = std::move(errors)] mutable {
+        post_completion([this,
+                         run = std::move(run),
+                         buf = std::move(buf),
+                         offsets = std::move(offsets),
+                         errors = std::move(errors)] mutable {
             auto const id = run.front().tor_id;
 
             // As with writes, `hold` keeps barriers from overtaking the rest.
@@ -1848,8 +1859,10 @@ private:
             for (auto i = size_t{}; i < std::size(run); ++i) {
                 auto& op = run[i];
                 gate_.end_read(id, op.span);
-                auto data = errors[i] ? nullptr : std::move(op.data);
-                std::move(op.on_read)(id, op.span, errors[i], std::move(data));
+                auto const data = errors[i] ?
+                    std::span<uint8_t const>{} :
+                    std::span<uint8_t const>{ buf.get() + offsets[i], static_cast<size_t>(op.span.size()) };
+                std::move(op.on_read)(id, op.span, errors[i], data);
             }
         });
     }

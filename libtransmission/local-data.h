@@ -14,6 +14,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -102,9 +103,9 @@ class LocalData
 public:
     using BlockData = tr::BlockData;
 
-    // Required. `data` is null if the read failed.
+    // Required. `data` is empty if the read failed.
     using OnRead = std::function<
-        void(tr_torrent_id_t, tr_byte_span_t byte_span, tr_error const& error, std::unique_ptr<BlockData> data)>;
+        void(tr_torrent_id_t, tr_byte_span_t byte_span, tr_error const& error, std::span<uint8_t const> data)>;
 
     // Required. `hash` is empty if the piece couldn't be read.
     using OnTest = std::function<

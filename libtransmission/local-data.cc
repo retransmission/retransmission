@@ -362,13 +362,11 @@ void LocalData::read(tr_torrent_id_t const id, tr_byte_span_t const byte_span, O
         return;
     }
 
-    auto data = std::make_unique<BlockData>();
-    auto const error = detail::read_block(provider_(id).get(), open_files_, byte_span, *data);
-    if (error) {
-        data = nullptr;
-    }
+    auto data = BlockData{};
+    auto const error = detail::read_block(provider_(id).get(), open_files_, byte_span, data);
+    auto const bytes = error ? std::span<uint8_t const>{} : std::span<uint8_t const>{ data.data(), data.size() };
 
-    std::move(on_read)(id, byte_span, error, std::move(data));
+    std::move(on_read)(id, byte_span, error, bytes);
 }
 
 void LocalData::test_piece(tr_torrent_id_t const id, tr_piece_index_t const piece, OnTest on_test)
