@@ -41,6 +41,28 @@ struct TransferStats {
 
 [[nodiscard]] TransferStats transfer_stats(TorrentList const& torrents);
 
+// What a tray icon's tooltip says. Each client maps it to its own text.
+enum class TrayTip : uint8_t {
+    NetworkError, // the session's last reply was a network error
+    Speeds, // `speed_down` and `speed_up`
+    SpeedUp, // `speed_up` alone
+    Idle,
+};
+
+// The speeds show as they do in the statusbar.
+[[nodiscard]] constexpr TrayTip tray_tip(TransferStats const& stats, bool const network_error) noexcept
+{
+    if (network_error) {
+        return TrayTip::NetworkError;
+    }
+
+    if (stats.shows_speed_down()) {
+        return TrayTip::Speeds;
+    }
+
+    return stats.shows_speed_up() ? TrayTip::SpeedUp : TrayTip::Idle;
+}
+
 // For each speed unit, from B/s to TB/s, the speed whose `to_string()` is widest, up to 999.9 TB/s.
 // A client sizes its statusbar speed labels to fit the widest of these texts, so the labels keep their width as speeds change.
 [[nodiscard]] std::array<tr::Values::Speed, 5U> speed_width_samples() noexcept;

@@ -32,6 +32,7 @@
 using tr::app::StatsMode;
 using tr::app::StatusbarStats;
 using tr::app::TransferStats;
+using tr::app::TrayTip;
 using tr::Values::Ratio;
 using tr::Values::Speed;
 using tr::Values::Storage;
@@ -130,6 +131,27 @@ TEST(AppTransferStatsShowsTest, showsBothSpeedsWhileDownloading)
     stats.peers_sending = 1U;
     EXPECT_TRUE(stats.shows_speed_down());
     EXPECT_TRUE(stats.shows_speed_up());
+}
+
+// --- tray_tip()
+
+TEST(AppTrayTipTest, followsTheStatusbarsSpeeds)
+{
+    auto stats = TransferStats{};
+    EXPECT_EQ(TrayTip::Idle, tr::app::tray_tip(stats, false));
+
+    stats.peers_receiving = 1U;
+    EXPECT_EQ(TrayTip::SpeedUp, tr::app::tray_tip(stats, false));
+
+    stats.peers_sending = 1U;
+    EXPECT_EQ(TrayTip::Speeds, tr::app::tray_tip(stats, false));
+}
+
+TEST(AppTrayTipTest, aNetworkErrorHidesTheSpeeds)
+{
+    auto stats = TransferStats{};
+    stats.peers_sending = 1U;
+    EXPECT_EQ(TrayTip::NetworkError, tr::app::tray_tip(stats, true));
 }
 
 // --- speed_width_samples()
