@@ -444,7 +444,13 @@ public:
         override
     {
         auto const desc = descriptor(id);
-        return desc ? tr_ioRecalculateHash(*desc, open_files_, piece, setme_hash) : tr_error::from_errno(EINVAL);
+        if (!desc) {
+            return tr_error::from_errno(EINVAL);
+        }
+        auto const chunk_size = piece < desc->block_info.piece_count() ?
+            static_cast<size_t>(std::min<uint64_t>(desc->block_info.piece_size(piece), LocalData::max_hash_span_bytes())) :
+            size_t{};
+        return tr_ioRecalculateHash(*desc, open_files_, piece, setme_hash, scratch_bytes(scratch_, chunk_size));
     }
 
     [[nodiscard]] tr_error write(tr_torrent_id_t const id, tr_byte_span_t const byte_span, LocalData::BlockData const& data)
@@ -1993,7 +1999,7 @@ private:
     void run_turn(Turn turn, std::vector<uint8_t>& scratch, DiskActivityBoard::WriteSlot& write_slot)
     {
         if (turn.test) {
-            exec_test(std::move(*turn.test));
+            exec_test(std::move(*turn.test), scratch);
         } else if (!std::empty(turn.reads)) {
             exec_read_run(std::move(turn.reads), scratch);
         } else if (!std::empty(turn.writes)) {
@@ -2463,7 +2469,7 @@ private:
             });
     }
 
-    void exec_test(PendingTest op)
+    void exec_test(PendingTest op, std::vector<uint8_t>& scratch)
     {
         TR_PROFILE_SCOPE("storage.test_piece");
         auto const& block_info = op.desc->block_info;
@@ -2487,7 +2493,9 @@ private:
             }
             hashes_from_buffers_.fetch_add(1U, std::memory_order_relaxed);
         } else {
-            error = tr_ioRecalculateHash(*op.desc, open_files_, op.piece, hash);
+            auto const chunk_size = static_cast<size_t>(
+                std::min<uint64_t>(block_info.piece_size(op.piece), LocalData::max_hash_span_bytes()));
+            error = tr_ioRecalculateHash(*op.desc, open_files_, op.piece, hash, scratch_bytes(scratch, chunk_size));
             hashes_from_disk_.fetch_add(1U, std::memory_order_relaxed);
         }
 
