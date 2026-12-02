@@ -244,7 +244,7 @@ public:
                     return false;
                 }
 
-                post_disk_work(
+                post_admin(
                     short_lane_,
                     [this,
                      desc = std::move(desc),
@@ -253,7 +253,8 @@ public:
                                     .on_move = std::move(on_move),
                                     .on_placed = std::move(on_placed) }] mutable {
                         exec_place(std::move(desc), std::move(job), false);
-                    });
+                    },
+                    true);
                 return true;
             };
 
@@ -274,7 +275,8 @@ public:
                 [this, desc = std::move(desc), remove_func = std::move(remove_func)] {
                     return detail::remove_files(board_, desc, remove_func);
                 },
-                [this, id, on_remove = std::move(on_remove)](tr_error const& error) { finish_remove(id, error, on_remove); });
+                [this, id, on_remove = std::move(on_remove)](tr_error const& error) { finish_remove(id, error, on_remove); },
+                true);
             return true;
         };
 
@@ -301,7 +303,8 @@ public:
                 [this, desc = std::move(desc), oldpath = std::move(oldpath), newname = std::move(newname)] {
                     return detail::rename_on_disk(board_, desc, oldpath, newname);
                 },
-                [id, on_rename = std::move(on_rename)](tr_error const& error) { on_rename(id, error); });
+                [id, on_rename = std::move(on_rename)](tr_error const& error) { on_rename(id, error); },
+                true);
             return true;
         };
 
@@ -836,7 +839,7 @@ private:
 
     // A move, removal, or rename counts as queued admin work while it
     // waits for its barrier. `body` hands the disk work to a lane with
-    // post_disk_work(), which counts it again before this count is
+    // `count_as_admin`, which counts it again before this count is
     // dropped, so a reader never misses it.
     //
     // It takes the torrent's files out of the pool first, and the lane
@@ -1342,26 +1345,24 @@ private:
         }
     }
 
-    void post_admin(AdminLane& lane, AdminLane::value_type job)
+    // Enqueue a job on `lane`. With `count_as_admin`, it counts toward
+    // queued_admin_count (moves, removals, and renames) until the lane starts it.
+    void post_admin(AdminLane& lane, AdminLane::value_type job, bool const count_as_admin = false)
     {
+        if (count_as_admin) {
+            board_.queued_admin_count.fetch_add(1U, std::memory_order_relaxed);
+            job = [this, inner = std::move(job)] {
+                board_.queued_admin_count.fetch_sub(1U, std::memory_order_relaxed);
+                inner();
+            };
+        }
+
         {
             auto const lock = std::scoped_lock{ work_mutex_ };
             lane.emplace_back(std::move(job));
             ++n_admin_jobs_;
         }
         wake_lanes();
-    }
-
-    // Enqueue one step of a move, removal, or rename. It counts as queued
-    // admin work until the lane starts it. A torrent's steps run one at a
-    // time, so its work is counted once.
-    void post_disk_work(AdminLane& lane, AdminLane::value_type job)
-    {
-        board_.queued_admin_count.fetch_add(1U, std::memory_order_relaxed);
-        post_admin(lane, [this, job = std::move(job)] {
-            board_.queued_admin_count.fetch_sub(1U, std::memory_order_relaxed);
-            job();
-        });
     }
 
     // Wake the threads for the work just queued. With no threads, have
@@ -1505,20 +1506,28 @@ private:
                 if (on_close) {
                     on_close(id);
                 }
-            });
+            },
+            false);
         return true;
     }
 
     // Do a barrier's disk work, deliver its result on the session thread,
     // and let the ops behind the barrier go.
-    void run_on_short_lane(tr_torrent_id_t const id, std::function<tr_error()> work, std::function<void(tr_error const&)> done)
+    void run_on_short_lane(
+        tr_torrent_id_t const id,
+        std::function<tr_error()> work,
+        std::function<void(tr_error const&)> done,
+        bool const count_as_admin)
     {
-        post_disk_work(short_lane_, [this, id, work = std::move(work), done = std::move(done)] mutable {
-            post_completion([this, id, error = work(), done = std::move(done)] {
-                done(error);
-                finish_barrier(id);
-            });
-        });
+        post_admin(
+            short_lane_,
+            [this, id, work = std::move(work), done = std::move(done)] mutable {
+                post_completion([this, id, error = work(), done = std::move(done)] {
+                    done(error);
+                    finish_barrier(id);
+                });
+            },
+            count_as_admin);
     }
 
     // Put the files in place. The session thread saves the new location
@@ -1535,9 +1544,12 @@ private:
         auto needs_copy = false;
         auto leftovers = detail::place_files(board_, desc, job.target, error, may_copy ? nullptr : &needs_copy);
         if (needs_copy) {
-            post_disk_work(long_lane_, [this, desc = std::move(desc), job = std::move(job)] mutable {
-                exec_place(std::move(desc), std::move(job), true);
-            });
+            post_admin(
+                long_lane_,
+                [this, desc = std::move(desc), job = std::move(job)] mutable {
+                    exec_place(std::move(desc), std::move(job), true);
+                },
+                true);
             return;
         }
 
@@ -1553,10 +1565,13 @@ private:
             }
 
             // NOLINTNEXTLINE(bugprone-exception-escape): falsely reports on MSVC STL's std::set move constructor
-            post_disk_work(short_lane_, [this, job = std::move(job), leftovers = std::move(*leftovers)] mutable {
-                detail::remove_leftovers(board_, leftovers, job.target);
-                post_completion([this, job = std::move(job)] { finish_move(job, {}); });
-            });
+            post_admin(
+                short_lane_,
+                [this, job = std::move(job), leftovers = std::move(*leftovers)] mutable {
+                    detail::remove_leftovers(board_, leftovers, job.target);
+                    post_completion([this, job = std::move(job)] { finish_move(job, {}); });
+                },
+                true);
         });
     }
 

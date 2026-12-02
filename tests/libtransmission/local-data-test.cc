@@ -2429,6 +2429,7 @@ TEST_F(LocalDataThreadlessTest, syncFileSuffixClosesAndRenamesOnShortLaneWithout
     // and the per-file barrier does not look like a whole-torrent admin op.
     EXPECT_FALSE(synced);
     EXPECT_FALSE(local_data->admin_op_pending(TorId));
+    EXPECT_EQ(0U, local_data->activity().queued_admin_count);
     EXPECT_TRUE(tr_sys_path_exists(pathOf("a.bin.part")));
     EXPECT_FALSE(tr_sys_path_exists(pathOf("a.bin")));
 
@@ -2475,6 +2476,7 @@ TEST_F(LocalDataThreadlessTest, syncPartialSuffixesUpdatesEveryFileOnShortLane)
     local_data->close_torrent(TorId, [&synced](tr_torrent_id_t) { synced = true; }, std::move(complete));
 
     EXPECT_FALSE(synced);
+    EXPECT_EQ(0U, local_data->activity().queued_admin_count);
     EXPECT_TRUE(tr_sys_path_exists(pathOf("a.bin.part")));
     EXPECT_TRUE(tr_sys_path_exists(pathOf("b.bin")));
 
