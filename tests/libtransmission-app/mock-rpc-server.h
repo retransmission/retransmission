@@ -94,6 +94,13 @@ public:
         return port_;
     }
 
+    // Answers later RPC requests with `body`, or with an empty result if `body` is empty.
+    void set_body_override(std::string body)
+    {
+        auto const lock = std::scoped_lock{ mutex_ };
+        body_override_ = std::move(body);
+    }
+
     // Answers every GET with `body`, as a plain web server would. RPC requests are POSTs.
     void serve_on_get(std::string body)
     {
@@ -164,7 +171,10 @@ private:
         } else {
             evhttp_add_header(out_headers, "Content-Type", "application/json");
             static auto constexpr Body = std::string_view{ R"({"jsonrpc":"2.0","id":1,"result":{}})" };
-            auto const& body = std::empty(body_override_) ? std::string{ Body } : body_override_;
+            auto body = std::string{ Body };
+            if (auto const lock = std::scoped_lock{ mutex_ }; !std::empty(body_override_)) {
+                body = body_override_;
+            }
             evbuffer_add(out, std::data(body), std::size(body));
             evhttp_send_reply(req, 200, "OK", out);
         }

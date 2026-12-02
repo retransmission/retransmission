@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <cstddef> // size_t, ptrdiff_t
 #include <cstdlib> // std::getenv()
 #include <deque>
 #include <functional>
@@ -179,6 +180,26 @@ public:
 
         fn();
         return true;
+    }
+
+    // Waits until `n` closures are queued. Returns false if `timeout` passes first.
+    [[nodiscard]] bool wait_for_queued(size_t const n, std::chrono::milliseconds const timeout = std::chrono::seconds{ 10 })
+    {
+        auto lock = std::unique_lock{ mutex_ };
+        return cv_.wait_for(lock, timeout, [this, n] { return std::size(queue_) >= n; });
+    }
+
+    // Runs the closure queued at `index`, so a test can deliver replies out of order.
+    void pump_at(size_t const index)
+    {
+        auto fn = std::function<void()>{};
+        {
+            auto const lock = std::scoped_lock{ mutex_ };
+            fn = std::move(queue_.at(index));
+            queue_.erase(std::begin(queue_) + static_cast<std::ptrdiff_t>(index));
+        }
+
+        fn();
     }
 
     // Pumps until `pred` holds. Returns false if `timeout` passes first.

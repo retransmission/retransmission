@@ -108,6 +108,12 @@ public:
     // Removes every row as one run. Fires the row signals only: the session keeps its torrents.
     void clear();
 
+    // Incremented by every `clear()`, so a fetch sent before it can drop its reply.
+    [[nodiscard]] constexpr uint64_t generation() const noexcept
+    {
+        return generation_;
+    }
+
     // --- rows, in id order
 
     [[nodiscard]] size_t size() const noexcept
@@ -219,6 +225,7 @@ private:
 
     Prefs const& prefs_;
     std::vector<Entry> entries_; // sorted by id
+    uint64_t generation_ = {};
     bool updating_ = false; // a slot that re-entered `update()` would corrupt the runs
     sigslot::scoped_connection prefs_connection_;
 };

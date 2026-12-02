@@ -129,6 +129,10 @@ Session::Session(std::string config_dir, Prefs& prefs, RpcClient& rpc, tr_torren
     , rpc_{ rpc }
 {
     torrents_connection_ = torrents_.changed.connect_scoped(&Session::on_torrents_changed, this);
+    reconnected_connection_ = rpc_.reconnected.connect_scoped([this] {
+        clear_caches();
+        reconnected();
+    });
 
     prefs_connection_ = prefs_.observe_changes([this](tr_quark const key) {
         if (key == TR_KEY_inhibit_desktop_hibernation) {
@@ -248,11 +252,16 @@ void Session::stop()
         } };
     }
 
+    clear_caches();
+    stopped();
+}
+
+void Session::clear_caches()
+{
     torrents_.clear();
     clear_session_info();
     set_session_type({});
     forget_port_status();
-    stopped();
 }
 
 void Session::restart()
@@ -360,12 +369,16 @@ tr_variant::Map Session::make_torrent_get_params(TorrentKeySet const keys, Torre
 void Session::fetch_torrents(TorrentKeySet const keys, TorrentScope const& scope, RpcClient::ResponseFunc on_done)
 {
     auto const coverage = scope.coverage();
+    auto const generation = torrents_.generation();
     send(
         TR_KEY_torrent_get,
         make_torrent_get_params(keys, scope),
-        [this, coverage, on_done = std::move(on_done)](RpcResponse response) {
-            if (auto const* const args = response.result_map()) {
-                torrents_.update(*args, coverage, std::time(nullptr));
+        [this, coverage, generation, on_done = std::move(on_done)](RpcResponse response) {
+            // a reply to a fetch sent before the list was cleared may name renumbered torrents
+            if (generation == torrents_.generation()) {
+                if (auto const* const args = response.result_map()) {
+                    torrents_.update(*args, coverage, std::time(nullptr));
+                }
             }
 
             if (on_done) {
@@ -491,11 +504,15 @@ void Session::remove_torrents(Ids ids, bool const delete_local_data)
     auto params = tr_variant::Map{ 2U };
     scope->add_to(params);
     params.try_emplace(TR_KEY_delete_local_data, delete_local_data);
-    send(TR_KEY_torrent_remove, std::move(params), [this, ids = std::move(scope->ids)](RpcResponse const& response) {
-        if (response.success) {
-            torrents_.remove(ids); // the rows go now rather than on the next poll
-        }
-    });
+    auto const generation = torrents_.generation();
+    send(
+        TR_KEY_torrent_remove,
+        std::move(params),
+        [this, generation, ids = std::move(scope->ids)](RpcResponse const& response) {
+            if (generation == torrents_.generation() && response.success) {
+                torrents_.remove(ids); // the rows go now rather than on the next poll
+            }
+        });
 }
 
 void Session::set_torrent_location(Ids ids, std::string location, bool const move)

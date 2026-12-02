@@ -42,11 +42,6 @@ TorrentModel::TorrentModel(TorrentList& torrents)
 {
 }
 
-void TorrentModel::clear()
-{
-    torrents_.clear();
-}
-
 int TorrentModel::rowCount(QModelIndex const& parent) const
 {
     return parent.isValid() ? 0 : static_cast<int>(std::size(torrents_));

@@ -162,6 +162,19 @@ TEST_F(AppFreeSpaceTest, aStopClearsStateAndPausesAskingUntilANewSource)
     EXPECT_TRUE(timer().isRunning());
 }
 
+TEST_F(AppFreeSpaceTest, aReconnectAsksAgain)
+{
+    auto free_space = FreeSpace{ session_, timer_maker_ };
+    free_space.set_path(sandbox_dir());
+    ASSERT_TRUE(answered(free_space));
+    ASSERT_EQ(Status::Known, free_space.status());
+
+    session_.reconnected();
+    EXPECT_EQ(Status::Asking, free_space.status());
+    ASSERT_TRUE(answered(free_space));
+    EXPECT_EQ(Status::Known, free_space.status());
+}
+
 struct RemoteSession : SessionUnderTest<> {
     explicit RemoteSession(MockRpcServer const& server)
     {

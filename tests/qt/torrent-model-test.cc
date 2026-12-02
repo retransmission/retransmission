@@ -289,13 +289,13 @@ private slots:
         auto selection = QItemSelectionModel{ &client.filter };
         selection.setCurrentIndex(client.filter.index(0, 0), QItemSelectionModel::SelectCurrent | QItemSelectionModel::Rows);
 
-        client.model.clear();
+        client.list.clear();
         QCOMPARE(client.model.rowCount(), 0);
         QCOMPARE(client.filter.rowCount(), 0);
         QVERIFY(selection.selectedRows().isEmpty());
         QVERIFY(!selection.currentIndex().isValid());
 
-        client.model.clear(); // nothing left to do
+        client.list.clear(); // nothing left to do
 
         client.list.update(make_args(make_row(3, "charlie"sv)), Coverage::Complete, Now);
         QCOMPARE(names_of(client.filter), QStringList{ QStringLiteral("charlie") });

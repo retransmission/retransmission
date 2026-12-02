@@ -56,7 +56,7 @@ public slots:
 signals:
     void dataReadProgress();
     void dataSendProgress();
-    void networkResponse(bool is_network_error, QString const& message);
+    void networkResponse();
     void httpAuthenticationRequired();
 
 private:

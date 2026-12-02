@@ -763,6 +763,38 @@ TEST_F(AppSessionErrorReplyTest, leavesTheListAlone)
     EXPECT_EQ(1U, session_.torrents().size());
 }
 
+// A daemon that restarted may have renumbered its torrents and changed its settings;
+// any `torrent_get` already in flight must not repopulate the cleared list.
+TEST_F(AppSessionErrorReplyTest, aReplyAfterANetworkErrorClearsStateAndDropsInFlightTorrents)
+{
+    static auto constexpr StatsBody = R"({"result":"success","arguments":{"torrents":[{"id":2}]}})"sv;
+    auto const garbled = MockRpcServer{ /*advertise_tr5=*/false, /*require_auth=*/false, "not json" };
+    auto const server = MockRpcServer{ /*advertise_tr5=*/false, /*require_auth=*/false, std::string{ StatsBody } };
+    rpc_.start(garbled.url());
+
+    session_.torrents().update(
+        make_args(make_list(make_row(1, kv(TR_KEY_name, "listed"sv)))),
+        TorrentList::Coverage::Partial,
+        std::time(nullptr));
+    auto info = tr_variant::Map{ 1U };
+    info.try_emplace(TR_KEY_version, "4.0"sv);
+    session_.import_session_info(info);
+    std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
+    ASSERT_TRUE(session_.has_network_error());
+    EXPECT_EQ(1U, session_.torrents().size());
+    EXPECT_EQ("4.0"sv, session_.session_version());
+
+    auto reconnects = 0;
+    auto const tag = session_.reconnected.connect_scoped([&reconnects] { ++reconnects; });
+
+    rpc_.start(server.url());
+    session_.refresh_active_torrents();
+    ASSERT_TRUE(loop_.pump_until([&reconnects] { return reconnects == 1; }));
+    loop_.drain();
+    EXPECT_TRUE(std::empty(session_.torrents()));
+    EXPECT_TRUE(std::empty(session_.session_version()));
+}
+
 // e.g. a session that predates the method
 TEST_F(AppSessionErrorReplyTest, aFailedStatsResetFiresTheSignal)
 {
