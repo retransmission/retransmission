@@ -69,7 +69,8 @@ public:
     // the row in `sites()` of the tracker filter's site; nullopt when no site is filtered, or it isn't listed
     [[nodiscard]] std::optional<size_t> selected_site() const;
 
-    // sets the tracker filter to the site in `row` of `sites()`; nullopt, or a row past the end, clears it
+    // Sets the tracker filter to the site in `row` of `sites()`; nullopt, or a row past the end, clears it.
+    // A call from a slot of this object's signals is ignored: it is a view echoing the update, not a choice.
     void select_site(std::optional<size_t> row);
 
     // `mode_counts()` changed
@@ -100,6 +101,7 @@ private:
     Prefs& prefs_;
     std::array<int, ShowModeCount> mode_counts_ = {};
     std::vector<Site> sites_;
+    bool notifying_ = false; // firing signals, so a `select_site()` is an echo
     std::array<sigslot::scoped_connection, 3U> connections_;
 };
 

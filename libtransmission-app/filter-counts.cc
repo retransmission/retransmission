@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility> // std::exchange()
 
 #include "libtransmission/quark.h"
 #include "libtransmission/shared-string.h"
@@ -45,7 +46,9 @@ FilterCounts::FilterCounts(TorrentList& torrents, Prefs& prefs)
         torrents.changed.connect_scoped(&FilterCounts::on_torrents_changed, this),
         prefs.observe_changes([this](tr_quark const key) {
             if (key == TR_KEY_filter_trackers) {
+                auto const was_notifying = std::exchange(notifying_, true);
                 settle_selected_site(true);
+                notifying_ = was_notifying;
             }
         }),
     }
@@ -78,6 +81,10 @@ std::optional<size_t> FilterCounts::selected_site() const
 
 void FilterCounts::select_site(std::optional<size_t> const row)
 {
+    if (notifying_) {
+        return;
+    }
+
     auto sitename = std::string{};
     if (row && *row < std::size(sites_)) {
         sitename = sites_[*row].sitename.sv();
@@ -95,6 +102,8 @@ void FilterCounts::on_torrents_changed(TorrentList::Changes const& changes)
 
 void FilterCounts::refresh(bool const modes, bool const sites)
 {
+    auto const was_notifying = std::exchange(notifying_, true);
+
     if (modes) {
         if (auto const counts = count_torrents_per_mode(torrents_); counts != mode_counts_) {
             mode_counts_ = counts;
@@ -105,6 +114,8 @@ void FilterCounts::refresh(bool const modes, bool const sites)
     if (sites) {
         settle_selected_site(merge_sites());
     }
+
+    notifying_ = was_notifying;
 }
 
 bool FilterCounts::merge_sites()

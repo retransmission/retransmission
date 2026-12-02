@@ -330,6 +330,28 @@ TEST_F(AppFilterCountsTest, followsTheTrackerFilter)
     EXPECT_EQ(2, moves);
 }
 
+TEST_F(AppFilterCountsTest, ignoresAChoiceEchoedFromItsOwnSignals)
+{
+    update(
+        make_torrent(1, TR_STATUS_SEED, { "a.example"sv }),
+        make_torrent(2, TR_STATUS_SEED, { "b.example"sv }),
+        make_torrent(3, TR_STATUS_SEED, { "c.example"sv }));
+    prefs_.set(TR_KEY_filter_trackers, "b.example"s);
+    auto counts = FilterCounts{ list_, prefs_ };
+
+    {
+        // a combo box picks the row that takes the place of its removed current row
+        auto const tag = counts.site_removed.connect_scoped([&counts](size_t const row) { counts.select_site(row); });
+        update(make_torrent(1, TR_STATUS_SEED, { "a.example"sv }), make_torrent(3, TR_STATUS_SEED, { "c.example"sv }));
+        EXPECT_EQ(""s, filter_trackers());
+    }
+
+    // a combo box that is still between rows reports none picked
+    auto const tag = counts.selected_site_changed.connect_scoped([&counts]() { counts.select_site({}); });
+    prefs_.set(TR_KEY_filter_trackers, "c.example"s);
+    EXPECT_EQ("c.example"s, filter_trackers());
+}
+
 TEST_F(AppFilterCountsTest, selectsASiteByRow)
 {
     update(make_torrent(1, TR_STATUS_SEED, { "a.example"sv, "b.example"sv }));
