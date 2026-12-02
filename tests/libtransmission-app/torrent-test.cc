@@ -304,6 +304,17 @@ TEST_F(AppTorrentTest, parsesObjectRow)
     EXPECT_EQ(changed, Torrent::all_fields());
 }
 
+// sessions older than 4.2 send no `is_folder`
+TEST_F(AppTorrentTest, severalFilesMakeAFolder)
+{
+    auto tor = Torrent{ prefs_, 1 };
+    tor.update(make_row(TR_KEY_file_count, tr_variant{ 1 }));
+    EXPECT_FALSE(tor.is_folder());
+
+    tor.update(make_row(TR_KEY_file_count, tr_variant{ 2 }));
+    EXPECT_TRUE(tor.is_folder());
+}
+
 TEST_F(AppTorrentTest, identicalUpdateChangesNothing)
 {
     auto tor = Torrent{ prefs_, 1 };
