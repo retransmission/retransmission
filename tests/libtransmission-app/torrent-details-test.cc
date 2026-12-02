@@ -51,6 +51,7 @@ struct Request {
     std::string method;
     std::vector<std::string> fields;
     Ids ids;
+    std::vector<tr_quark> param_keys; // in the order sent
 };
 
 [[nodiscard]] Request parse_request(std::string_view const body)
@@ -64,6 +65,9 @@ struct Request {
 
     req.method = map->value_if<std::string_view>(TR_KEY_method).value_or(""sv);
     if (auto const* const params = map->find_if<tr_variant::Map>(TR_KEY_params); params != nullptr) {
+        for (auto const& [key, val] : *params) {
+            req.param_keys.push_back(key);
+        }
         if (auto const* const fields = params->find_if<tr_variant::Vector>(TR_KEY_fields); fields != nullptr) {
             for (auto const& field : *fields) {
                 req.fields.emplace_back(field.value_if<std::string_view>().value_or(""sv));
@@ -330,6 +334,50 @@ TEST_F(AppTorrentDetailsTest, editsArePendingUntilTheSessionAnswersThemAll)
 
     // one redraw, for the editable widgets that held the user's edits
     EXPECT_EQ(std::vector{ Torrent::all_fields() }, fired);
+}
+
+TEST(AppTorrentDetailsKeysTest, fileEditKeys)
+{
+    using namespace tr::app::detail;
+    EXPECT_EQ(file_priority_key(TR_PRI_LOW), TR_KEY_priority_low);
+    EXPECT_EQ(file_priority_key(TR_PRI_NORMAL), TR_KEY_priority_normal);
+    EXPECT_EQ(file_priority_key(TR_PRI_HIGH), TR_KEY_priority_high);
+    EXPECT_EQ(file_wanted_key(true), TR_KEY_files_wanted);
+    EXPECT_EQ(file_wanted_key(false), TR_KEY_files_unwanted);
+}
+
+// The session reads an empty file list as every file, so an edit of no files sends nothing.
+TEST_F(AppTorrentDetailsTest, aFileEditSendsItsKeyForSomeFiles)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+
+    auto const none = std::vector<tr_file_index_t>{};
+    details.set_files_wanted(none, false);
+    details.set_files_priority(none, TR_PRI_HIGH);
+    EXPECT_FALSE(details.edits_pending());
+    EXPECT_TRUE(no_requests());
+
+    auto const some = std::vector<tr_file_index_t>{ 0U, 2U };
+    details.set_files_wanted(some, false);
+    details.set_files_priority(some, TR_PRI_HIGH);
+    EXPECT_TRUE(details.edits_pending());
+
+    // each set, then its re-fetch
+    auto requests = take_requests(4U);
+    ASSERT_EQ(4U, std::size(requests));
+    std::erase_if(requests, [](Request const& req) { return req.method != "torrent_set"sv; });
+    ASSERT_EQ(2U, std::size(requests));
+    auto const sent = [&requests](tr_quark const key) {
+        return std::ranges::any_of(requests, [key](Request const& req) {
+            return std::ranges::find(req.param_keys, key) != std::end(req.param_keys);
+        });
+    };
+    EXPECT_TRUE(sent(TR_KEY_files_unwanted));
+    EXPECT_TRUE(sent(TR_KEY_priority_high));
 }
 
 // Session::set_torrents() returns 0 when it sends nothing, and 0 never fires.
