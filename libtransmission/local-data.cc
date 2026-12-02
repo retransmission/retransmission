@@ -84,6 +84,20 @@ namespace
     return std::span{ scratch }.first(n);
 }
 
+// Hashes `piece` from disk in chunks up to LocalData::max_hash_span_bytes().
+[[nodiscard]] tr_error hash_piece_from_disk(
+    StorageDescriptor const& desc,
+    tr_open_files& open_files,
+    tr_piece_index_t const piece,
+    std::vector<uint8_t>& scratch,
+    tr_sha1_digest_t& setme_hash)
+{
+    auto const chunk_size = piece < desc.block_info.piece_count() ?
+        static_cast<size_t>(std::min<uint64_t>(desc.block_info.piece_size(piece), LocalData::max_hash_span_bytes())) :
+        size_t{};
+    return tr_ioRecalculateHash(desc, open_files, piece, setme_hash, scratch_bytes(scratch, chunk_size));
+}
+
 // Adds `span`'s bytes, as they are on the disk, to `sha`, and finishes each
 // piece that ends in `span` into `setme_hashes`. See LocalData::hash_span().
 [[nodiscard]] tr_error hash_span_from_disk(
@@ -367,15 +381,9 @@ void LocalData::test_piece(tr_torrent_id_t const id, tr_piece_index_t const piec
     }
 
     auto hash = tr_sha1_digest_t{};
-    auto error = tr_error{};
-    if (auto const desc = provider_(id); desc) {
-        auto const chunk_size = piece < desc->block_info.piece_count() ?
-            static_cast<size_t>(std::min<uint64_t>(desc->block_info.piece_size(piece), max_hash_span_bytes())) :
-            size_t{};
-        error = tr_ioRecalculateHash(*desc, open_files_, piece, hash, detail::scratch_bytes(scratch_, chunk_size));
-    } else {
-        error = tr_error::from_errno(EINVAL);
-    }
+    auto const desc = provider_(id);
+    auto const error = desc ? detail::hash_piece_from_disk(*desc, open_files_, piece, scratch_, hash) :
+                              tr_error::from_errno(EINVAL);
 
     std::move(on_test)(id, piece, error, !error ? std::optional<tr_sha1_digest_t>{ hash } : std::nullopt);
 }
@@ -419,6 +427,8 @@ void LocalData::write(
     auto error = tr_error{};
     if (!detail::is_valid_write(byte_span, data.get())) {
         error = tr_error::from_errno(EINVAL);
+    } else if (byte_span.size() == 0U) {
+        error = {};
     } else if (auto const desc = provider_(id); desc) {
         error = tr_ioWrite(
             *desc,
