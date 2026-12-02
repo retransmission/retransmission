@@ -51,7 +51,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utility> // std::cmp_greater_equal(), std::exchange()
+#include <utility> // std::cmp_greater_equal(), std::exchange(), std::pair
 
 using tr::app::DefaultShowMode;
 using tr::app::Prefs;
@@ -372,47 +372,41 @@ void FilterBar::Impl::refresh_mode_counts()
 
 Glib::RefPtr<Gtk::ListStore> FilterBar::Impl::show_mode_filter_model_new()
 {
-    struct FilterTypeInfo {
-        ShowMode show_mode;
-        char const* context;
-        char const* name;
-        char const* icon_name;
+    // a mode's name and icon
+    auto const label = [](ShowMode const show_mode) -> std::pair<Glib::ustring, Glib::ustring> {
+        switch (show_mode) {
+        case ShowMode::ShowAll:
+            return { _("All"), {} };
+        case ShowMode::ShowActive:
+            return { _("Active"), "system-run" };
+        case ShowMode::ShowDownloading:
+            return { C_("Verb", "Downloading"), "network-receive" };
+        case ShowMode::ShowSeeding:
+            return { C_("Verb", "Seeding"), "network-transmit" };
+        case ShowMode::ShowPaused:
+            return { _("Paused"), "media-playback-pause" };
+        case ShowMode::ShowFinished:
+            return { _("Seeding complete"), "media-playback-stop" };
+        case ShowMode::ShowVerifying:
+            return { C_("Verb", "Verifying"), "view-refresh" };
+        case ShowMode::ShowError:
+            return { _("Error"), "dialog-error" };
+        }
+        return {};
     };
-
-    static auto constexpr types = std::to_array<FilterTypeInfo>({
-        { .show_mode = ShowMode::ShowAll, .context = nullptr, .name = N_("All"), .icon_name = nullptr },
-        { .show_mode = ShowModeSeparator, .context = nullptr, .name = nullptr, .icon_name = nullptr },
-        { .show_mode = ShowMode::ShowActive, .context = nullptr, .name = N_("Active"), .icon_name = "system-run" },
-        { .show_mode = ShowMode::ShowDownloading,
-          .context = "Verb",
-          .name = NC_("Verb", "Downloading"),
-          .icon_name = "network-receive" },
-        { .show_mode = ShowMode::ShowSeeding,
-          .context = "Verb",
-          .name = NC_("Verb", "Seeding"),
-          .icon_name = "network-transmit" },
-        { .show_mode = ShowMode::ShowPaused, .context = nullptr, .name = N_("Paused"), .icon_name = "media-playback-pause" },
-        { .show_mode = ShowMode::ShowFinished,
-          .context = nullptr,
-          .name = N_("Seeding complete"),
-          .icon_name = "media-playback-stop" },
-        { .show_mode = ShowMode::ShowVerifying,
-          .context = "Verb",
-          .name = NC_("Verb", "Verifying"),
-          .icon_name = "view-refresh" },
-        { .show_mode = ShowMode::ShowError, .context = nullptr, .name = N_("Error"), .icon_name = "dialog-error" },
-    });
 
     auto store = Gtk::ListStore::create(show_mode_filter_cols);
 
-    for (auto const& type : types) {
-        auto const name = type.name != nullptr ?
-            Glib::ustring(type.context != nullptr ? g_dpgettext2(nullptr, type.context, type.name) : _(type.name)) :
-            Glib::ustring();
+    for (auto const show_mode : tr::app::ShowModes) {
+        auto const [name, icon_name] = label(show_mode);
         auto const iter = store->append();
         iter->set_value(show_mode_filter_cols.name, name);
-        iter->set_value(show_mode_filter_cols.show_mode, type.show_mode);
-        iter->set_value(show_mode_filter_cols.icon_name, Glib::ustring(type.icon_name != nullptr ? type.icon_name : ""));
+        iter->set_value(show_mode_filter_cols.show_mode, show_mode);
+        iter->set_value(show_mode_filter_cols.icon_name, icon_name);
+
+        if (show_mode == ShowMode::ShowAll) {
+            store->append()->set_value(show_mode_filter_cols.show_mode, ShowModeSeparator);
+        }
     }
 
     return store;
