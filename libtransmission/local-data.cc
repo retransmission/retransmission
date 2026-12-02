@@ -616,11 +616,6 @@ struct detail::LocalDataTestAccess {
         }
     }
 
-    [[nodiscard]] static bool is_synchronous(LocalData const& local_data) noexcept
-    {
-        return !local_data.threaded_;
-    }
-
     [[nodiscard]] static detail::ThreadedLocalData* threaded(LocalData& local_data) noexcept
     {
         return local_data.threaded_.get();
@@ -653,11 +648,6 @@ void detail::shutdown(LocalData& local_data)
 void detail::set_workers_paused(LocalData& local_data, bool const paused)
 {
     LocalDataTestAccess::set_workers_paused(local_data, paused);
-}
-
-bool detail::is_synchronous(LocalData const& local_data) noexcept
-{
-    return LocalDataTestAccess::is_synchronous(local_data);
 }
 
 } // namespace tr
