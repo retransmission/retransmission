@@ -30,6 +30,8 @@ target_sources(${LIBNAME}
         peer-list.h
         prefs.cc
         prefs.h
+        remove-prompt.cc
+        remove-prompt.h
         rpc-client.cc
         rpc-client.h
         rpc-queue.h
