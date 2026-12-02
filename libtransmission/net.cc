@@ -145,11 +145,11 @@ std::optional<tr_socket_option> tr_net_dont_fragment_option(int const family)
         // Linux. PROBE, unlike DO, ignores a learnt path MTU: probing above it is the point.
         return tr_socket_option{ .level = IPPROTO_IP, .name = IP_MTU_DISCOVER, .value = IP_PMTUDISC_PROBE };
 #elif defined(IP_DONTFRAG)
-        // Here and below, don't-fragment also obeys a learnt path MTU, as Linux's DO does: a probe above a
-        // stale, too-low one fails with EMSGSIZE until the kernel's entry expires. Windows has PROBE as
-        // IP_MTU_DISCOVER, but its values are enumerators, which the #if above can't see.
+        // Here and for IP_DONTFRAGMENT, IPv4 don't-fragment also obeys a learnt path MTU, as Linux's DO does:
+        // a probe above a stale, too-low one fails with EMSGSIZE until the kernel's entry expires.
         return tr_socket_option{ .level = IPPROTO_IP, .name = IP_DONTFRAG, .value = 1 };
 #elif defined(IP_DONTFRAGMENT)
+        // Windows. Its IP_MTU_DISCOVER has PROBE, but as enumerators, which the first #if can't see.
         return tr_socket_option{ .level = IPPROTO_IP, .name = IP_DONTFRAGMENT, .value = 1 };
 #endif
     } else {

@@ -316,7 +316,8 @@ void tr_session::tr_udp_core::sendto(
     } else if (err = send_datagram(sock, buf, buflen, to, tolen, dont_fragment); err == 0) {
         return;
     } else if (dont_fragment && err == EMSGSIZE) {
-        // Larger than the interface allows. Dropped here like a probe dropped further along the path.
+        // Too large for the interface, or for a learnt IPv4 path MTU. Dropped here like a probe dropped
+        // further along the path.
         return;
     }
 
