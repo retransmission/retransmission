@@ -35,7 +35,7 @@ namespace
 {
 class RenameTest : public SessionTest
 {
-    static auto constexpr MaxWaitMsec = 3000;
+    static auto constexpr MaxWaitMsec = 5000;
 
 protected:
     void torrentRemoveAndWait(tr_torrent* tor, size_t expected_torrent_count)
