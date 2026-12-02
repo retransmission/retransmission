@@ -430,6 +430,27 @@ TEST_F(AppTorrentTest, metadataPercentFallsBackToTheDouble)
     EXPECT_TRUE(tor.has_metadata());
 }
 
+TEST_F(AppTorrentTest, showsSpeedsWhileTransferring)
+{
+    auto tor = Torrent{ prefs_, 1 };
+    EXPECT_FALSE(tor.shows_speed_down());
+    EXPECT_FALSE(tor.shows_speed_up());
+
+    // a magnet's metadata peer isn't a transfer
+    tor.update(make_row(TR_KEY_peers_sending_to_us, tr_variant{ 1 }));
+    EXPECT_FALSE(tor.shows_speed_down());
+    EXPECT_FALSE(tor.shows_speed_up());
+
+    tor.update(make_metadata_row(1000, 1000));
+    EXPECT_TRUE(tor.shows_speed_down());
+    EXPECT_TRUE(tor.shows_speed_up());
+
+    tor.update(make_row(TR_KEY_peers_sending_to_us, tr_variant{ 0 }));
+    tor.update(make_row(TR_KEY_peers_getting_from_us, tr_variant{ 1 }));
+    EXPECT_FALSE(tor.shows_speed_down());
+    EXPECT_TRUE(tor.shows_speed_up());
+}
+
 TEST_F(AppTorrentTest, percentsFromByteCounts)
 {
     auto row = make_metadata_row(1000, 1000);
@@ -893,6 +914,7 @@ TEST_F(AppTorrentTest, fieldMasksCombine)
     static_assert(Torrent::fields<TR_KEY_files, TR_KEY_file_stats>().count() == 1U);
 
     static_assert((Torrent::active_peer_count_fields() & Torrent::fields<TR_KEY_webseeds_sending_to_us>()).any());
+    static_assert((Torrent::shows_speed_fields() & Torrent::fields<TR_KEY_metadata_size>()).any());
     static_assert((Torrent::activity_percent_done_fields() & Torrent::fields<TR_KEY_seed_ratio_mode>()).any());
     static_assert((Torrent::activity_percent_done_fields() & Torrent::fields<TR_KEY_metadata_size>()).any());
     static_assert((Torrent::seed_ratio_percent_done_fields() & Torrent::fields<TR_KEY_metadata_size>()).none());

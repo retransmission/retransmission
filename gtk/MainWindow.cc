@@ -789,10 +789,10 @@ void MainWindow::Impl::updateSpeeds()
     auto const stats = tr::app::transfer_stats(core_->torrents());
 
     dl_lb_->set_text(fmt::format("{} ▾", stats.speed_down.to_string()));
-    dl_lb_->set_visible(stats.shows_speed_down());
+    dl_lb_->set_visible(stats.shows_speed_down);
 
     ul_lb_->set_text(fmt::format("{} ▴", stats.speed_up.to_string()));
-    ul_lb_->set_visible(stats.shows_speed_up());
+    ul_lb_->set_visible(stats.shows_speed_up);
 }
 
 void MainWindow::refresh()
