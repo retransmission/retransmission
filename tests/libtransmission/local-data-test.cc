@@ -645,6 +645,59 @@ TEST_F(LocalDataWorkersTest, failedPreallocationFailsTheWrite)
     local_data.shutdown();
 }
 
+// Multiple workers writing different runs of the same torrent show up as one
+// write entry in activity(), so shutdown status and logs don't overcount torrents.
+TEST_F(LocalDataWorkersTest, activityCombinesConcurrentWritesOfTheSameTorrent)
+{
+    auto const desc = std::make_shared<tr::StorageDescriptor>(
+        *makeDescriptor({ { "a.bin", 2U * BlockSize }, { "b.bin", BlockSize } }, BlockSize));
+    desc->preallocation = tr_file_preallocation::Fast;
+
+    auto mu = std::mutex{};
+    auto cv = std::condition_variable{};
+    auto arrived = size_t{};
+    auto release = false;
+
+    auto files = tr_open_files{ [&](tr_sys_file_t const fd, uint64_t const size, int const flags, tr_error* const error) {
+        {
+            auto lock = std::unique_lock{ mu };
+            ++arrived;
+            cv.notify_all();
+            cv.wait(lock, [&release] { return release; });
+        }
+        return tr_sys_file_preallocate(fd, size, flags, error);
+    } };
+    auto local_data = tr::LocalData{ torrents_, files };
+    local_data.start_workers(2U, files, marshal(), [desc](tr_torrent_id_t) {
+        return std::shared_ptr<tr::StorageDescriptor const>{ desc };
+    });
+
+    auto n_done = size_t{};
+    // Non-adjacent spans so each worker takes one run at the same time.
+    writeBlocks(local_data, 0U, BlockSize, [&n_done] { ++n_done; });
+    writeBlocks(local_data, 2U * BlockSize, 3U * BlockSize, [&n_done] { ++n_done; });
+
+    {
+        auto lock = std::unique_lock{ mu };
+        ASSERT_TRUE(cv.wait_for(lock, 5s, [&arrived] { return arrived == 2U; }));
+    }
+
+    auto const activity = local_data.activity();
+    ASSERT_EQ(1U, std::size(activity.in_flight));
+    EXPECT_EQ(tr_disk_activity::Op::Kind::Write, activity.in_flight.front().kind);
+    EXPECT_EQ("test", activity.in_flight.front().torrent_name);
+    EXPECT_EQ(2U * BlockSize, activity.in_flight.front().total);
+
+    {
+        auto const lock = std::scoped_lock{ mu };
+        release = true;
+    }
+    cv.notify_all();
+
+    EXPECT_TRUE(pumpUntil([&n_done]() { return n_done == 2U; }));
+    local_data.shutdown();
+}
+
 TEST_F(LocalDataWorkersTest, failedReadsKeepTheSystemsMessage)
 {
     static auto constexpr FileSize = size_t{ 65536U };
