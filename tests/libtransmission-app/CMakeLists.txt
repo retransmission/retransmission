@@ -10,6 +10,7 @@ target_sources(libtransmission-app-test
 		duration-test.cc
 		favicon-cache-test.cc
 		filter-counts-test.cc
+		free-space-test.cc
 		interop-test.cc
 		keyed-rows-test.cc
 		mock-rpc-server.h

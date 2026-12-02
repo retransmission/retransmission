@@ -21,6 +21,8 @@ target_sources(${LIBNAME}
         favicon-cache.h
         filter-counts.cc
         filter-counts.h
+        free-space.cc
+        free-space.h
         interop-names.h
         interop.cc
         interop.h
