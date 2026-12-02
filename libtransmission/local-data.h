@@ -131,39 +131,35 @@ public:
         bool clear_killed_move = false;
     };
 
-    // Runs when the move starts, after the ops queued before it.
-    using MoveParent = std::function<MoveTarget()>;
-
-    // Runs once every file is under `parent`, before the old location is cleared.
-    // A location saved here can't name files that a kill has since removed.
-    using OnPlaced = std::function<void(tr_torrent_id_t, std::string_view parent)>;
-
-    // `parent` is the dir the files went under, or empty if the move was skipped.
-    using OnMove = std::function<void(tr_torrent_id_t, std::string_view parent, tr_error const& error)>;
-
     using OnRemove = std::function<void(tr_torrent_id_t, tr_error const& error)>;
 
     using OnClose = std::function<void(tr_torrent_id_t)>;
 
-    // Required. Runs when the rename starts, after the ops queued before it.
-    // An error fails the rename without touching the disk.
-    using RenameCheck = std::function<tr_error()>;
-
-    // Required.
-    using OnRename = std::function<void(tr_torrent_id_t, tr_error const& error)>;
-
     struct MoveRequest {
-        MoveParent parent;
+        // Required. Runs when the move starts, after the ops queued before it.
+        std::function<MoveTarget()> parent;
+
+        // Runs once every file is under `parent`, before the old location is cleared.
+        // A location saved here can't name files that a kill has since removed.
         // `= {}` keeps -Wextra quiet when a designated initializer leaves these out.
-        OnPlaced on_placed = {}; // NOLINT(readability-redundant-member-init)
-        OnMove on_done = {}; // NOLINT(readability-redundant-member-init)
+        std::function<void(tr_torrent_id_t, std::string_view parent)>
+            on_placed = {}; // NOLINT(readability-redundant-member-init)
+
+        // `parent` is the dir the files went under, or empty if the move was skipped.
+        std::function<void(tr_torrent_id_t, std::string_view parent, tr_error const& error)>
+            on_done = {}; // NOLINT(readability-redundant-member-init)
     };
 
     struct RenameRequest {
         std::string_view oldpath;
         std::string_view newname;
-        RenameCheck check;
-        OnRename on_done;
+
+        // Required. Runs when the rename starts, after the ops queued before it.
+        // An error fails the rename without touching the disk.
+        std::function<tr_error()> check;
+
+        // Required.
+        std::function<void(tr_torrent_id_t, tr_error const& error)> on_done;
     };
 
     // Runs a function on the session thread. Must be callable from any

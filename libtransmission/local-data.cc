@@ -488,11 +488,11 @@ void LocalData::close_file(
 void LocalData::move(tr_torrent_id_t const id, MoveRequest request) // NOLINT(performance-unnecessary-value-param)
 {
     if (threaded_) {
-        threaded_->move(id, std::move(request.parent), std::move(request.on_done), std::move(request.on_placed));
+        threaded_->move(id, std::move(request));
         return;
     }
 
-    // See Threaded::submit_disk_work().
+    // See ThreadedImpl::submit_disk_work().
     open_files_.close_torrent(id);
 
     auto const target = request.parent();
@@ -534,12 +534,7 @@ void LocalData::remove(
 void LocalData::rename(tr_torrent_id_t const id, RenameRequest request) // NOLINT(performance-unnecessary-value-param)
 {
     if (threaded_) {
-        threaded_->rename(
-            id,
-            std::string{ request.oldpath },
-            std::string{ request.newname },
-            std::move(request.check),
-            std::move(request.on_done));
+        threaded_->rename(id, std::move(request));
         return;
     }
 

@@ -60,18 +60,9 @@ public:
         tr_byte_span_t span,
         std::unique_ptr<BlockData> data,
         LocalData::OnWrite on_write) = 0;
-    virtual void move(
-        tr_torrent_id_t id,
-        LocalData::MoveParent parent,
-        LocalData::OnMove on_move,
-        LocalData::OnPlaced on_placed) = 0;
+    virtual void move(tr_torrent_id_t id, LocalData::MoveRequest request) = 0;
     virtual void remove(tr_torrent_id_t id, tr_torrent_remove_func remove_func, LocalData::OnRemove on_remove) = 0;
-    virtual void rename(
-        tr_torrent_id_t id,
-        std::string oldpath,
-        std::string newname,
-        LocalData::RenameCheck check,
-        LocalData::OnRename on_rename) = 0;
+    virtual void rename(tr_torrent_id_t id, LocalData::RenameRequest request) = 0;
     virtual void close_torrent(tr_torrent_id_t id, LocalData::OnClose on_close, std::optional<tr_bitfield> sync_complete) = 0;
     virtual void close_file(
         tr_torrent_id_t id,
