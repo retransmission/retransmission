@@ -380,6 +380,13 @@ public:
     // Asks the session for `session_stats`, then `import_session_stats()`.
     void refresh_session_stats();
 
+    // Zeroes the session's statistics, this run's and every run's, then refreshes them.
+    // A failure, e.g. from a session that predates `session_stats_reset`, fires
+    // `session_stats_reset_failed` instead.
+    void reset_session_stats();
+
+    sigslot::signal<std::string_view /*errmsg*/> session_stats_reset_failed;
+
     // Applies a `session_stats` reply's arguments: `stats()`, `cumulative_stats()` and
     // the `busy` flag behind `should_inhibit_sleep()`. Fires `stats_updated`.
     void import_session_stats(tr_variant::Map const& args);

@@ -9,7 +9,7 @@
 #include "Session.h"
 #include "Utils.h"
 
-#include <libtransmission/transmission.h>
+#include <libtransmission/values.h>
 
 #include <gtkmm/label.h>
 #include <gtkmm/messagedialog.h>
@@ -109,9 +109,8 @@ void StatsDialog::Impl::dialogResponse(int response)
             _("These statistics are for your information only. "
               "Resetting them doesn't affect the statistics logged by your BitTorrent trackers."));
         w->signal_response().connect([this, w](int inner_response) mutable {
-            if (auto* const session = core_->get_session(); inner_response == TR_RESPONSE_RESET && session != nullptr) {
-                tr_sessionClearStats(session);
-                core_->refresh_session_stats();
+            if (inner_response == TR_RESPONSE_RESET) {
+                core_->reset_session_stats();
             }
             w.reset();
         });

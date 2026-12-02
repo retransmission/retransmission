@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <string_view>
+
 #include <sigslot/signal.hpp>
 
 #include <QtCore/QObject>
@@ -60,6 +62,7 @@ signals:
 private:
     void onRenameFailed(RenameError const& error) const;
     void onLocationFailed(LocationError const& error) const;
+    void onStatsResetFailed(std::string_view errmsg) const;
     void onAddReport(AddReport const& report) const;
     void showMessage(QMessageBox::Icon icon, QString const& title, QString const& text, QString const& detail = {}) const;
 
@@ -67,5 +70,6 @@ private:
 
     sigslot::scoped_connection rename_failed_connection_;
     sigslot::scoped_connection location_failed_connection_;
+    sigslot::scoped_connection stats_reset_failed_connection_;
     sigslot::scoped_connection add_report_connection_;
 };
