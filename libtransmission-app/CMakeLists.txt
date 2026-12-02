@@ -27,6 +27,8 @@ target_sources(${LIBNAME}
         interop.cc
         interop.h
         keyed-rows.h
+        open-path.cc
+        open-path.h
         option-ranges.h
         peer-list.cc
         peer-list.h

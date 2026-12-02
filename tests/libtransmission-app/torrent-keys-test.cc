@@ -49,7 +49,6 @@ TEST(TorrentKeysTest, statsSetsOmitTheInfoOnlyFields)
         EXPECT_FALSE(has(set, TR_KEY_name));
         EXPECT_FALSE(has(set, TR_KEY_hash_string));
         EXPECT_FALSE(has(set, TR_KEY_added_date));
-        EXPECT_FALSE(has(set, TR_KEY_current_dir));
     }
 }
 
@@ -63,11 +62,11 @@ TEST(TorrentKeysTest, carriesTheFieldsBothClientsShow)
     EXPECT_TRUE(has(TorrentKeySet::DetailStats, TR_KEY_webseeds_ex));
 }
 
-// Only an edit moves a torrent's files, so `current_dir` travels with
-// `download_dir`: every listed torrent has it, not only a details dialog's.
-TEST(TorrentKeysTest, currentDirTravelsWithTheDownloadDir)
+// A finished download's move out of the incomplete dir can land within the
+// second of its add, where `edit_date` can't show it, so a poll carries `current_dir`.
+TEST(TorrentKeysTest, mainStatsCarryCurrentDir)
 {
-    EXPECT_TRUE(has(TorrentKeySet::MainInfo, TR_KEY_current_dir));
+    EXPECT_TRUE(has(TorrentKeySet::MainStats, TR_KEY_current_dir));
 }
 
 // `edit_date` tells a `torrent_set` re-fetch that the metainfo changed; `labels`
