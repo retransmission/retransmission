@@ -2689,27 +2689,12 @@ tr_disk_activity LocalData::activity() const
     return activity;
 }
 
-void LocalData::set_write_budget(uint64_t const bytes)
+void LocalData::set_retained_bytes(size_t const bytes)
 {
-    write_budget_ = bytes;
+    retained_bytes_ = bytes;
     if (threaded_) {
-        threaded_->set_retained_bytes(retained_bytes());
+        threaded_->set_retained_bytes(bytes);
     }
-}
-
-size_t LocalData::retained_bytes() const noexcept
-{
-    return write_budget_ ? static_cast<size_t>(std::min<uint64_t>(MaxRetainedBytes, *write_budget_ / 2U)) : MaxRetainedBytes;
-}
-
-std::optional<uint64_t> LocalData::spare_write_bytes(uint64_t const requested) const noexcept
-{
-    if (!threaded_ || !write_budget_) {
-        return {};
-    }
-
-    auto const in_flight = enqueued_write_bytes() + requested;
-    return *write_budget_ - std::min(*write_budget_, in_flight);
 }
 
 struct detail::LocalDataTestAccess {

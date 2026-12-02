@@ -740,7 +740,9 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
     // the rest of the func is session_ responding to settings changes
 
     if (force || new_settings.disk_write_budget_mib != old_settings.disk_write_budget_mib) {
-        local_data.set_write_budget(effective_write_budget_bytes());
+        static auto constexpr MaxRetainedBytes = size_t{ 32U * 1024U * 1024U };
+        local_data.set_retained_bytes(
+            static_cast<size_t>(std::min<uint64_t>(MaxRetainedBytes, effective_write_budget_bytes() / 2U)));
     }
 
     if (auto const& val = new_settings.log_level; force || val != old_settings.log_level) {
@@ -2151,12 +2153,14 @@ void tr_session::resume_deferred_requests()
 
 std::optional<size_t> tr_session::spare_request_blocks() const noexcept
 {
-    auto const requested = uint64_t{ active_request_count_ } * TrBlockSize;
-    if (auto const spare = local_data.spare_write_bytes(requested); spare) {
-        return static_cast<size_t>(*spare / TrBlockSize);
+    if (!local_data.has_workers()) {
+        return {};
     }
 
-    return {};
+    auto const budget = effective_write_budget_bytes();
+    auto const in_flight = local_data.enqueued_write_bytes() + (uint64_t{ active_request_count_ } * TrBlockSize);
+    auto const spare = budget - std::min(budget, in_flight);
+    return static_cast<size_t>(spare / TrBlockSize);
 }
 
 size_t tr_session::request_refill_threshold_blocks() const noexcept

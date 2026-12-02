@@ -207,19 +207,18 @@ protected:
                                    .partial_file_naming = false });
     }
 
-    // The write budget also sizes the retained-block cache, at half the budget.
     [[nodiscard]] auto makeLocalData(
         std::shared_ptr<tr::StorageDescriptor const> desc,
         size_t const n_workers = 2U,
-        std::optional<uint64_t> const write_budget = {})
+        std::optional<size_t> const retained_bytes = {})
     {
         // Analyzer false positive: the descriptor moved into the lambda is still owned.
         // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
         auto local_data = std::make_unique<tr::LocalData>(open_files_, [desc = std::move(desc)](tr_torrent_id_t const id) {
             return id == TorId ? desc : nullptr;
         });
-        if (write_budget) {
-            local_data->set_write_budget(*write_budget);
+        if (retained_bytes) {
+            local_data->set_retained_bytes(*retained_bytes);
         }
         local_data->start_workers(n_workers, marshal());
         return local_data;
@@ -629,27 +628,11 @@ TEST_F(LocalDataWorkersTest, pieceIsHashedFromBufferedBlocks)
     tr::detail::shutdown(*local_data);
 }
 
-TEST_F(LocalDataWorkersTest, retainedCacheIsHalfTheWriteBudgetUpTo32MiB)
-{
-    static auto constexpr MiB = size_t{ 1024U } * 1024U;
-    auto local_data = tr::LocalData{ open_files_, [](tr_torrent_id_t) { return nullptr; } };
-
-    // with no budget set, the cache takes the cap
-    EXPECT_EQ(32U * MiB, local_data.retained_bytes());
-
-    local_data.set_write_budget(0U);
-    EXPECT_EQ(0U, local_data.retained_bytes());
-    local_data.set_write_budget(MiB);
-    EXPECT_EQ(MiB / 2U, local_data.retained_bytes());
-    local_data.set_write_budget(uint64_t{ 128U } * MiB);
-    EXPECT_EQ(32U * MiB, local_data.retained_bytes());
-}
-
 TEST_F(LocalDataWorkersTest, pieceLargerThanTheRetainedCacheIsReadBack)
 {
     static auto constexpr PieceSize = uint32_t{ 32768U };
     // a cache of one block can't hold a whole piece, so it keeps none of it
-    auto const local_data = makeLocalData(makeDescriptor({ { "data.bin", PieceSize } }, PieceSize), 1U, 2U * BlockSize);
+    auto const local_data = makeLocalData(makeDescriptor({ { "data.bin", PieceSize } }, PieceSize), 1U, BlockSize);
     auto n_done = size_t{};
     auto const n_writes = writeBlocks(*local_data, 0U, PieceSize, [&n_done] { ++n_done; });
     ASSERT_TRUE(pumpUntil([&n_done, n_writes]() { return n_done == n_writes; }));
@@ -689,11 +672,11 @@ TEST_F(LocalDataWorkersTest, resizingRetainedCapacityEvictsOldestPiecesAndAllows
     };
 
     write_pieces();
-    local_data->set_write_budget(2U * PieceSize);
+    local_data->set_retained_bytes(PieceSize);
     hash_pieces();
     EXPECT_EQ(1U, local_data->stats().hashes_from_buffers);
 
-    local_data->set_write_budget(4U * PieceSize);
+    local_data->set_retained_bytes(2U * PieceSize);
     write_pieces();
     hash_pieces();
     EXPECT_EQ(3U, local_data->stats().hashes_from_buffers);
