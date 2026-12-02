@@ -166,8 +166,9 @@ struct tr_torrent {
     class VerifyMediator : public tr_verifier::Mediator
     {
     public:
-        explicit VerifyMediator(tr_torrent* const tor)
+        explicit VerifyMediator(tr_torrent* const tor, bool const has_local_data)
             : tor_{ tor }
+            , has_local_data_{ has_local_data }
         {
         }
 
@@ -183,6 +184,7 @@ struct tr_torrent {
 
     private:
         tr_torrent* const tor_;
+        bool const has_local_data_;
         std::optional<time_t> time_started_;
     };
 
@@ -1425,8 +1427,6 @@ private:
     void recheck_completeness();
 
     [[nodiscard]] bool use_new_metainfo(std::vector<char> const& metadata, tr_error* error);
-
-    void update_file_path(tr_file_index_t file, std::optional<bool> has_file) const;
 
     // With `clear_killed_move`, the move also clears the copies that an
     // earlier move, killed partway, left at the old location.

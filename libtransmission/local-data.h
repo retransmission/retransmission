@@ -22,6 +22,7 @@
 #include <string_view>
 #include <vector>
 
+#include "libtransmission/bitfield.h"
 #include "libtransmission/constants.h"
 #include "libtransmission/digest.h"
 #include "libtransmission/error.h"
@@ -259,6 +260,8 @@ public:
         virtual void close_all() = 0;
         virtual void close_torrent(tr_torrent_id_t tor_id) = 0;
         virtual void close_file(tr_torrent_id_t tor_id, tr_file_index_t file_num) = 0;
+        virtual void sync_file_suffix(tr_torrent_id_t tor_id, tr_file_index_t file_num, bool is_complete) = 0;
+        virtual void sync_partial_suffixes(tr_torrent_id_t tor_id, tr_bitfield const& files_complete) = 0;
     };
 
     // Runs a function on the session thread. Must be callable from any
@@ -342,6 +345,8 @@ public:
     void write(tr_torrent_id_t id, tr_byte_span_t byte_span, std::unique_ptr<BlockData> data, OnWrite on_write);
     void close_torrent(tr_torrent_id_t tor_id, OnClose on_close = {});
     void close_file(tr_torrent_id_t tor_id, tr_file_index_t file_num, OnClose on_close = {});
+    void sync_file_suffix(tr_torrent_id_t tor_id, tr_file_index_t file_num, bool is_complete, OnClose on_done = {});
+    void sync_partial_suffixes(tr_torrent_id_t tor_id, tr_bitfield files_complete, OnClose on_done = {});
     void close_all();
     void move(tr_torrent_id_t id, MoveParent parent, OnMove on_move, OnPlaced on_placed = {});
     void remove(tr_torrent_id_t id, tr_torrent_remove_func remove_func, OnRemove on_remove = {});
