@@ -157,13 +157,24 @@ public:
         for (auto const* const posting : postings_) {
             ops.emplace_back(posting->op_);
         }
+        auto write_index = std::vector<std::pair<tr_torrent_id_t, size_t>>{};
+        write_index.reserve(std::size(write_slots_));
         for (auto const& slot : write_slots_) {
             auto const slot_lock = std::scoped_lock{ slot->mutex_ };
             if (slot->desc_ != nullptr) {
-                auto& op = ops.emplace_back();
-                op.kind = Op::Kind::Write;
-                op.torrent_name = slot->desc_->name;
-                op.total = slot->n_bytes_;
+                // Several workers may write runs of the same torrent at once;
+                // combine them so callers see one write entry per torrent.
+                auto const id = slot->desc_->id;
+                auto const it = std::ranges::find(write_index, id, &std::pair<tr_torrent_id_t, size_t>::first);
+                if (it != std::end(write_index)) {
+                    ops[it->second].total += slot->n_bytes_;
+                } else {
+                    write_index.emplace_back(id, std::size(ops));
+                    auto& op = ops.emplace_back();
+                    op.kind = Op::Kind::Write;
+                    op.torrent_name = slot->desc_->name;
+                    op.total = slot->n_bytes_;
+                }
             }
         }
         return ops;
