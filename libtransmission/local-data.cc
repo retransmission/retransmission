@@ -843,26 +843,17 @@ public:
     // torrent has no such file.
     void close_file(tr_torrent_id_t const id, tr_file_index_t const file, OnClose on_close)
     {
-        auto span = std::optional<tr_byte_span_t>{};
-        if (auto const desc = provider_(id); desc && file < desc->files.file_count()) {
-            span = desc->fpm.byte_span_for_file(file);
-        }
-
         submit(
             id,
             BarrierOp{ .body =
                            [this, id, file, on_close = std::move(on_close)] {
-                               auto files = std::vector<tr_open_files::Handle>{};
-                               if (auto handle = open_files_.close_file(id, file); handle) {
-                                   files.emplace_back(std::move(handle));
-                               }
-                               close_on_short_lane(std::move(files));
+                               close_on_short_lane(take_file_handle(id, file));
                                if (on_close) {
                                    on_close(id);
                                }
                                return false;
                            },
-                       .span = span });
+                       .span = file_span_of(id, file) });
     }
 
     // Closes `file` on the short lane and renames its `.part` suffix there
@@ -870,52 +861,30 @@ public:
     // ops on other files keep flowing while ops on `file` wait for the rename.
     void sync_file_suffix(tr_torrent_id_t const id, tr_file_index_t const file, bool const is_complete, OnClose on_done)
     {
-        auto span = std::optional<tr_byte_span_t>{};
-        if (auto const desc = provider_(id); desc && file < desc->files.file_count()) {
-            span = desc->fpm.byte_span_for_file(file);
-        }
-
         submit(
             id,
             BarrierOp{ .body =
                            [this, id, file, is_complete, on_done = std::move(on_done)] mutable {
-                               auto handle = open_files_.close_file(id, file);
+                               auto files = take_file_handle(id, file);
                                auto desc = provider_(id);
                                if (!desc || file >= desc->files.file_count()) {
-                                   if (handle) {
-                                       close_on_short_lane({ std::move(handle) });
-                                   }
+                                   close_on_short_lane(std::move(files));
                                    if (on_done) {
                                        on_done(id);
                                    }
                                    return false;
                                }
 
-                               post_admin(
-                                   short_lane_,
-                                   [this,
-                                    id,
-                                    file,
-                                    is_complete,
-                                    desc = std::move(desc),
-                                    handle = std::move(handle),
-                                    on_done = std::move(on_done)] mutable {
-                                       if (handle) {
-                                           auto const posting = DiskActivityBoard::Posting{ board_,
-                                                                                            make_op(DiskOpKind::Close) };
-                                           handle.reset();
-                                       }
+                               close_and_run_on_short_lane(
+                                   id,
+                                   std::move(files),
+                                   [desc = std::move(desc), file, is_complete] {
                                        sync_partial_suffix_on_disk(*desc, file, is_complete);
-                                       post_completion([this, id, on_done = std::move(on_done)] {
-                                           if (on_done) {
-                                               on_done(id);
-                                           }
-                                           finish_barrier(id);
-                                       });
-                                   });
+                                   },
+                                   std::move(on_done));
                                return true;
                            },
-                       .span = span });
+                       .span = file_span_of(id, file) });
     }
 
     // Closes the torrent's files on the short lane and syncs every file's
@@ -938,28 +907,15 @@ public:
                             return false;
                         }
 
-                        post_admin(
-                            short_lane_,
-                            [this,
-                             id,
-                             files_complete = std::move(files_complete),
-                             desc = std::move(desc),
-                             files = std::move(files),
-                             on_done = std::move(on_done)] mutable {
-                                if (!std::empty(files)) {
-                                    auto const posting = DiskActivityBoard::Posting{ board_, make_op(DiskOpKind::Close) };
-                                    files.clear();
-                                }
+                        close_and_run_on_short_lane(
+                            id,
+                            std::move(files),
+                            [desc = std::move(desc), files_complete = std::move(files_complete)] {
                                 for (tr_file_index_t file = 0, n_files = desc->files.file_count(); file < n_files; ++file) {
                                     sync_partial_suffix_on_disk(*desc, file, files_complete.test(file));
                                 }
-                                post_completion([this, id, on_done = std::move(on_done)] {
-                                    if (on_done) {
-                                        on_done(id);
-                                    }
-                                    finish_barrier(id);
-                                });
-                            });
+                            },
+                            std::move(on_done));
                         return true;
                     },
                 .span = {} });
@@ -2065,14 +2021,56 @@ private:
         }
     }
 
+    [[nodiscard]] std::optional<tr_byte_span_t> file_span_of(tr_torrent_id_t const id, tr_file_index_t const file) const
+    {
+        if (auto const desc = provider_(id); desc && file < desc->files.file_count()) {
+            return desc->fpm.byte_span_for_file(file);
+        }
+        return {};
+    }
+
+    [[nodiscard]] std::vector<tr_open_files::Handle> take_file_handle(tr_torrent_id_t const id, tr_file_index_t const file)
+    {
+        auto files = std::vector<tr_open_files::Handle>{};
+        if (auto handle = open_files_.close_file(id, file); handle) {
+            files.emplace_back(std::move(handle));
+        }
+        return files;
+    }
+
+    void close_handles_now(std::vector<tr_open_files::Handle>& files)
+    {
+        if (!std::empty(files)) {
+            auto const posting = DiskActivityBoard::Posting{ board_, make_op(DiskOpKind::Close) };
+            files.clear();
+        }
+    }
+
     void close_on_short_lane(std::vector<tr_open_files::Handle> files)
     {
         if (!std::empty(files)) {
-            post_admin(short_lane_, [this, files = std::move(files)] mutable {
-                auto const posting = DiskActivityBoard::Posting{ board_, make_op(DiskOpKind::Close) };
-                files.clear();
-            });
+            post_admin(short_lane_, [this, files = std::move(files)] mutable { close_handles_now(files); });
         }
+    }
+
+    void close_and_run_on_short_lane(
+        tr_torrent_id_t const id,
+        std::vector<tr_open_files::Handle> files,
+        std::function<void()> work,
+        OnClose on_done)
+    {
+        post_admin(
+            short_lane_,
+            [this, id, files = std::move(files), work = std::move(work), on_done = std::move(on_done)] mutable {
+                close_handles_now(files);
+                work();
+                post_completion([this, id, on_done = std::move(on_done)] {
+                    if (on_done) {
+                        on_done(id);
+                    }
+                    finish_barrier(id);
+                });
+            });
     }
 
     // Do a barrier's disk work, deliver its result on the session thread,
