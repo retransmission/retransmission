@@ -2510,6 +2510,11 @@ bool tr_torrent::on_block_received(tr_block_index_t const block)
         return false;
     }
 
+    // Not one of this torrent's blocks, so there is nowhere to store it.
+    if (block >= block_count()) {
+        return false;
+    }
+
     // A verify scans each piece once, so a block written during one could
     // complete a piece it already scanned, and nothing would hash that piece.
     // Stopping the torrent doesn't stop webseed fetches, so their blocks still land.

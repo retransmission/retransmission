@@ -3,18 +3,17 @@ name: "CodeQL"
 on:
   push:
     branches: [ "main" ]
-    paths-ignore:
+    paths-ignore: &paths-ignore
       - 'docs/**'
       - '.github/**'
       - 'macosx/**'
       - '.tx/**'
+      - 'po/**'
+      - 'qt/translations/**'
+      - '**/*.xcodeproj/**'
   pull_request:
     branches: [ "main" ]
-    paths-ignore:
-      - 'docs/**'
-      - '.github/**'
-      - 'macosx/**'
-      - '.tx/**'
+    paths-ignore: *paths-ignore
   schedule:
     - cron: '29 14 * * 1'
 

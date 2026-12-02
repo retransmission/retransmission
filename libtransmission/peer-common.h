@@ -26,7 +26,6 @@
  */
 
 class tr_swarm;
-struct tr_bandwidth;
 struct tr_peer;
 struct tr_torrent;
 
@@ -59,6 +58,7 @@ public:
         ClientGotHaveAll,
         ClientGotHaveNone,
         ClientGotInterested,
+        ClientGotNotInterested,
         ClientSentCancel,
         ClientSentPieceData,
         ClientSentRequest,
@@ -131,6 +131,13 @@ public:
     {
         auto event = tr_peer_event{};
         event.type = Type::ClientGotInterested;
+        return event;
+    }
+
+    [[nodiscard]] constexpr static auto GotNotInterested() noexcept
+    {
+        auto event = tr_peer_event{};
+        event.type = Type::ClientGotNotInterested;
         return event;
     }
 
@@ -301,12 +308,5 @@ struct tr_swarm_stats {
 };
 
 [[nodiscard]] tr_swarm_stats tr_swarmGetStats(tr_swarm const* swarm);
-
-// ---
-
-#ifdef _WIN32
-#undef EMSGSIZE
-#define EMSGSIZE WSAEMSGSIZE
-#endif
 
 /** @} */

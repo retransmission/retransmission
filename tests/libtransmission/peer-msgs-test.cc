@@ -74,8 +74,12 @@ protected:
     // Appends whatever the newest peer has received to `received`.
     void receive(std::string& received) const
     {
-        auto buf = std::array<char, 256>{};
-        if (auto const n = recv(peer_sockets_.back(), std::data(buf), std::size(buf), 0); n > 0) {
+        auto buf = std::array<char, 4096>{};
+        for (;;) {
+            auto const n = recv(peer_sockets_.back(), std::data(buf), std::size(buf), 0);
+            if (n <= 0) {
+                break;
+            }
             received.append(std::data(buf), static_cast<size_t>(n));
         }
     }
@@ -143,6 +147,46 @@ protected:
         settings().insert_or_assign(TR_KEY_upload_slots_per_torrent, 1);
         PeerMsgsTest::SetUp();
     }
+
+    // Connects two downloaders. The first takes the only upload slot.
+    // The unchoke decision is made when Interested arrives, so once both peers
+    // are interested the second one has already been refused the slot.
+    void connectSlotHolderAndWaitingPeer(tr_torrent* const tor)
+    {
+        connectPeer(tor, false, SlotHolderPort);
+        ASSERT_FALSE(HasFatalFailure());
+        ASSERT_TRUE(waitForInSessionThread(
+            [tor] {
+                auto const peers = tr_peerMgrPeerStats(tor);
+                return std::size(peers) == 1U && !peers.front().peer_is_choked;
+            },
+            2000));
+
+        connectPeer(tor, false, WaitingPeerPort);
+        ASSERT_FALSE(HasFatalFailure());
+        ASSERT_TRUE(waitForInSessionThread(
+            [tor] {
+                auto const peers = tr_peerMgrPeerStats(tor);
+                return std::ranges::count_if(peers, [](auto const& peer) { return peer.peer_is_interested; }) == 2;
+            },
+            2000));
+    }
+
+    // The timeout is a fraction of the 10 seconds between periodic rechokes.
+    [[nodiscard]] bool waitForWaitingPeerUnchoke(tr_torrent* const tor)
+    {
+        return waitForInSessionThread(
+            [tor] {
+                auto const peers = tr_peerMgrPeerStats(tor);
+                return std::ranges::any_of(peers, [](auto const& peer) {
+                    return peer.port == WaitingPeerPort && !peer.peer_is_choked;
+                });
+            },
+            2000);
+    }
+
+    static constexpr auto SlotHolderPort = uint16_t{ 48000U };
+    static constexpr auto WaitingPeerPort = uint16_t{ 48001U };
 };
 } // namespace
 
@@ -204,6 +248,71 @@ TEST_F(PeerMsgsTest, deferredWriteWaitsForNextFlush)
 
     blockingRunInSessionThread([&io] { io.reset(); });
 }
+
+TEST_F(PeerMsgsTest, queuedRequestsAreServedWithoutBandwidthPulse)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    auto io = makeIo();
+    ASSERT_TRUE(io);
+
+    auto msgs = blockingRunInSessionThread([tor, &io] {
+        auto info = std::make_shared<tr_peer_info>(*tr_address::from_string("127.0.0.1"), uint8_t{}, TR_PEER_FROM_INCOMING, [] {
+            return tr_port{};
+        });
+        auto peer = tr_peerMsgs::create(*tor, std::move(info), io, tr_peer_id_t{}, [](auto*, auto const&, void*) {}, nullptr);
+        peer->set_choke(false);
+        io->set_enabled(tr_direction::Down, true); // as the handshake leaves it
+        return peer;
+    });
+    ASSERT_TRUE(msgs);
+
+    // The bitfield and the unchoke.
+    auto received = std::string{};
+    ASSERT_TRUE(waitForInSessionThread(
+        [this, &received] {
+            receive(received);
+            return !received.empty();
+        },
+        5000));
+    std::this_thread::sleep_for(50ms);
+    blockingRunInSessionThread([this, &received] { receive(received); });
+    received.clear();
+
+    // More blocks than an idle peer's output buffer holds, then silence.
+    static auto constexpr NBlocks = 16U;
+    static auto constexpr BlockSize = 16384U;
+    auto wire = std::string{};
+    auto const append_uint32 = [&wire](uint32_t const value) {
+        for (auto const shift : { 24U, 16U, 8U, 0U }) {
+            wire.push_back(static_cast<char>(value >> shift));
+        }
+    };
+    for (auto block = 0U; block < NBlocks; ++block) {
+        append_uint32(13U);
+        wire.push_back('\6'); // Request
+        append_uint32(block / 2U); // two blocks per piece
+        append_uint32(block % 2U * BlockSize);
+        append_uint32(BlockSize);
+    }
+    ASSERT_EQ(static_cast<int>(std::size(wire)), send(peer_sockets_.back(), std::data(wire), std::size(wire), 0));
+
+    // Each Piece message: length, id, piece, offset, block
+    static auto constexpr Expected = NBlocks * (13U + BlockSize);
+    EXPECT_TRUE(waitForInSessionThread(
+        [this, &received] {
+            receive(received);
+            return received.size() >= Expected;
+        },
+        5000));
+    EXPECT_EQ(Expected, received.size());
+
+    blockingRunInSessionThread([&msgs, &io] {
+        msgs.reset();
+        io.reset();
+    });
+}
+
 TEST_F(PeerMsgsTest, haveWaitsForInterestedMessage)
 {
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
@@ -359,30 +468,43 @@ TEST_F(PeerMsgsOneSlotTest, DownloaderBeyondUploadSlotsStaysChoked)
     auto* tor = zeroTorrentInit(ZeroTorrentState::Complete);
     ASSERT_NE(nullptr, tor);
 
-    connectPeer(tor, false, 48000U);
+    connectSlotHolderAndWaitingPeer(tor);
     ASSERT_FALSE(HasFatalFailure());
-    ASSERT_TRUE(waitForInSessionThread(
-        [tor] {
-            auto const peers = tr_peerMgrPeerStats(tor);
-            return std::size(peers) == 1U && !peers.front().peer_is_choked;
-        },
-        2000));
-
-    // The unchoke decision is made when Interested arrives, so once both peers are
-    // interested the second one has already been refused the slot.
-    connectPeer(tor, false, 48001U);
-    ASSERT_FALSE(HasFatalFailure());
-    ASSERT_TRUE(waitForInSessionThread(
-        [tor] {
-            auto const peers = tr_peerMgrPeerStats(tor);
-            return std::ranges::count_if(peers, [](auto const& peer) { return peer.peer_is_interested; }) == 2;
-        },
-        2000));
 
     auto const unchoked = blockingRunInSessionThread([tor] {
         auto const peers = tr_peerMgrPeerStats(tor);
         return std::ranges::count_if(peers, [](auto const& peer) { return !peer.peer_is_choked; });
     });
     EXPECT_EQ(1, unchoked);
+}
+
+TEST_F(PeerMsgsOneSlotTest, WaitingDownloaderIsUnchokedWhenSlotHolderLosesInterest)
+{
+    auto* tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+
+    connectSlotHolderAndWaitingPeer(tor);
+    ASSERT_FALSE(HasFatalFailure());
+
+    static constexpr auto NotInterested = "\0\0\0\1\3"sv;
+    ASSERT_EQ(
+        static_cast<int>(std::size(NotInterested)),
+        send(peer_sockets_.front(), std::data(NotInterested), std::size(NotInterested), 0));
+
+    EXPECT_TRUE(waitForWaitingPeerUnchoke(tor));
+}
+
+TEST_F(PeerMsgsOneSlotTest, WaitingDownloaderIsUnchokedWhenSlotHolderDisconnects)
+{
+    auto* tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+
+    connectSlotHolderAndWaitingPeer(tor);
+    ASSERT_FALSE(HasFatalFailure());
+
+    tr_net_close_socket(peer_sockets_.front());
+    peer_sockets_.erase(std::begin(peer_sockets_));
+
+    EXPECT_TRUE(waitForWaitingPeerUnchoke(tor));
 }
 } // namespace tr::test

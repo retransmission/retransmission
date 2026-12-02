@@ -7,8 +7,11 @@ target_sources(libtransmission-app-test
 		add-data-test.cc
 		converter-tests.cc
 		dbus-peer-record-test.cc
+		favicon-cache-test.cc
 		interop-test.cc
+		keyed-rows-test.cc
 		mock-rpc-server.h
+		peer-list-test.cc
 		prefs-test.cc
 		rpc-client-test.cc
 		rpc-queue-test.cc
@@ -23,6 +26,7 @@ target_sources(libtransmission-app-test
 		torrent-test.cc
 		tracker-status-test.cc
 		trash-test.cc
+		uniform-value-test.cc
 		watch-dir-test.cc)
 
 set_property(

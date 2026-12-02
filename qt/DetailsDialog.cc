@@ -6,14 +6,13 @@
 #include "DetailsDialog.h"
 
 #include <algorithm>
-#include <bit>
 #include <cassert>
 #include <ctime>
 #include <functional>
 #include <initializer_list>
 #include <iterator> // std::back_inserter()
 #include <map>
-#include <optional>
+#include <memory>
 #include <ranges>
 #include <set>
 #include <span>
@@ -44,15 +43,15 @@
 #include <QtWidgets/QStyle>
 #include <QtWidgets/QTreeWidgetItem>
 
-#include <QtNetwork/QHostAddress>
-
 #include <libtransmission/announce-list.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/shared-string.h>
 #include <libtransmission/types.h>
 #include <libtransmission/values.h>
 
+#include <libtransmission-app/peer-list.h>
 #include <libtransmission-app/torrent.h>
+#include <libtransmission-app/uniform-value.h>
 
 #include "BaseDialog.h"
 #include "ColumnResizer.h"
@@ -71,8 +70,11 @@
 #include "ui_TrackersDialog.h"
 #include "Utils.h"
 
-using tr::app::Peer;
+using tr::app::PeerColumn;
+using tr::app::PeerFlag;
+using tr::app::PeerListItem;
 using tr::app::Torrent;
+using tr::app::uniform_value;
 
 // ---
 
@@ -126,20 +128,11 @@ private:
 int constexpr DebounceIntervalMSec = 100;
 int constexpr RefreshIntervalMSec = 4000;
 
-// NOLINTNEXTLINE(performance-enum-size)
-enum // peer columns
+// the peers view's index for `column`
+[[nodiscard]] constexpr int col(PeerColumn const column) noexcept
 {
-    COL_LOCK,
-    COL_UP,
-    COL_UP_REQS,
-    COL_DOWN,
-    COL_DOWN_REQS,
-    COL_PERCENT,
-    COL_STATUS,
-    COL_ADDRESS,
-    COL_CLIENT,
-    N_COLUMNS
-};
+    return static_cast<int>(column);
+}
 
 [[nodiscard]] int measureViewItem(QTreeWidget const* view, int column, QString const& text)
 {
@@ -147,23 +140,6 @@ enum // peer columns
     auto const header_width = Utils::measureHeaderItem(view->header(), view->headerItem()->text(column));
 
     return std::max(item_width, header_width);
-}
-
-// The value that `getter` yields for every one of `torrents`,
-// or nullopt when they disagree or there are no torrents.
-template<typename Getter>
-[[nodiscard]] std::optional<std::decay_t<std::invoke_result_t<Getter, Torrent const&>>> uniformValue(
-    QList<Torrent const*> const& torrents,
-    Getter const getter)
-{
-    auto const get = [&getter](Torrent const* const tor) -> decltype(auto) {
-        return std::invoke(getter, *tor);
-    };
-
-    if (!torrents.empty() && std::ranges::adjacent_find(torrents, std::ranges::not_equal_to{}, get) == torrents.end()) {
-        return get(torrents.front());
-    }
-    return {};
 }
 
 // Updates a widget from the model unless the user is editing it, and
@@ -185,61 +161,77 @@ void setIfIdle(SpinBox* const spin, Value const value)
     }
 }
 
-[[nodiscard]] QString peerFlagDescription(QChar const flag)
+// Shows `value`, or partly checked when the torrents differ.
+// A limit check's `spin` is editable only while the check is checked.
+void setCheck(QCheckBox* const check, std::optional<bool> const value, QWidget* const spin = nullptr)
 {
-    switch (flag.unicode()) {
-    case 'O':
-        return DetailsDialog::tr("Optimistic unchoke");
+    auto state = Qt::PartiallyChecked;
+    if (value) {
+        state = *value ? Qt::Checked : Qt::Unchecked;
+    }
+    check->setCheckState(state);
+    check->setTristate(!value); // so a click never cycles back to partly checked
 
-    case 'D':
-        return DetailsDialog::tr("Downloading from this peer");
-
-    case 'd':
-        return DetailsDialog::tr("We would download from this peer if they would let us");
-
-    case 'U':
-        return DetailsDialog::tr("Uploading to peer");
-
-    case 'u':
-        return DetailsDialog::tr("This peer would download from us if we would let them");
-
-    case 'K':
-        return DetailsDialog::tr("Peer has unchoked us, but we're not interested");
-
-    case '?':
-        return DetailsDialog::tr("We unchoked this peer, but they're not interested");
-
-    case 'E':
-        return DetailsDialog::tr("Encrypted connection");
-
-    case 'H':
-        return DetailsDialog::tr("Peer was found through DHT");
-
-    case 'X':
-        return DetailsDialog::tr("Peer was found through Peer Exchange (PEX)");
-
-    case 'I':
-        return DetailsDialog::tr("Peer is an incoming connection");
-
-    case 'T':
-        return DetailsDialog::tr("Peer is connected over µTP");
-
-    case 'h':
-        return DetailsDialog::tr("Peer supports holepunch (BEP 55)");
-
-    default:
-        return {};
+    if (spin != nullptr) {
+        spin->setEnabled(value.value_or(false));
     }
 }
 
-// One line per known flag, e.g. "D: Downloading from this peer"
-[[nodiscard]] QString peerFlagsTooltip(QString const& flags)
+[[nodiscard]] QString peerFlagDescription(PeerFlag const flag)
 {
+    switch (flag) {
+    case PeerFlag::OptimisticUnchoke:
+        return DetailsDialog::tr("Optimistic unchoke");
+
+    case PeerFlag::DownloadingFrom:
+        return DetailsDialog::tr("Downloading from this peer");
+
+    case PeerFlag::WouldDownloadFrom:
+        return DetailsDialog::tr("We would download from this peer if they would let us");
+
+    case PeerFlag::UploadingTo:
+        return DetailsDialog::tr("Uploading to peer");
+
+    case PeerFlag::WouldUploadTo:
+        return DetailsDialog::tr("This peer would download from us if we would let them");
+
+    case PeerFlag::UnchokedUsUninterested:
+        return DetailsDialog::tr("Peer has unchoked us, but we're not interested");
+
+    case PeerFlag::UnchokedPeerUninterested:
+        return DetailsDialog::tr("We unchoked this peer, but they're not interested");
+
+    case PeerFlag::Encrypted:
+        return DetailsDialog::tr("Encrypted connection");
+
+    case PeerFlag::FromDht:
+        return DetailsDialog::tr("Peer was found through DHT");
+
+    case PeerFlag::FromPex:
+        return DetailsDialog::tr("Peer was found through Peer Exchange (PEX)");
+
+    case PeerFlag::Incoming:
+        return DetailsDialog::tr("Peer is an incoming connection");
+
+    case PeerFlag::Utp:
+        return DetailsDialog::tr("Peer is connected over µTP");
+
+    case PeerFlag::SupportsHolepunch:
+        return DetailsDialog::tr("Peer supports holepunch (BEP 55)");
+    }
+
+    return {};
+}
+
+// One line per known flag, e.g. "D: Downloading from this peer"
+[[nodiscard]] QString peerFlagsTooltip(std::string_view const flag_str)
+{
+    auto const flags = tr::app::PeerFlags::from_string(flag_str);
     auto lines = QStringList{};
 
-    for (QChar const flag : flags) {
-        if (auto const description = peerFlagDescription(flag); !description.isEmpty()) {
-            lines << QStringLiteral("%1: %2").arg(flag).arg(description);
+    for (auto const& [flag, letter] : tr::app::PeerFlagLetters) {
+        if (flags.contains(flag)) {
+            lines << QStringLiteral("%1: %2").arg(QLatin1Char{ letter }).arg(peerFlagDescription(flag));
         }
     }
 
@@ -253,37 +245,38 @@ void setIfIdle(SpinBox* const spin, Value const value)
 // A row in the peers table
 class DetailsDialog::PeerItem : public QTreeWidgetItem
 {
-    Peer peer_;
-    tr::Values::Percent progress_;
-    QString collated_address_;
+    PeerListItem item_;
 
 public:
-    PeerItem(Peer p, tr::Values::Percent const progress, QIcon const& encrypted_icon)
-        : peer_{ std::move(p) }
-        , progress_{ progress }
-        , collated_address_{ collateAddress(Utils::qstringFromUtf8(peer_.address)) }
+    PeerItem(PeerListItem item, QIcon const& encrypted_icon)
+        : item_{ std::move(item) }
     {
-        for (auto const column : { COL_UP, COL_UP_REQS, COL_DOWN, COL_DOWN_REQS, COL_PERCENT }) {
-            setTextAlignment(column, Qt::AlignRight | Qt::AlignVCenter);
+        for (
+            auto const column : { PeerColumn::UploadSpeed,
+                                  PeerColumn::UploadRequests,
+                                  PeerColumn::DownloadSpeed,
+                                  PeerColumn::DownloadRequests,
+                                  PeerColumn::Progress }) {
+            setTextAlignment(col(column), Qt::AlignRight | Qt::AlignVCenter);
         }
 
-        setIcon(COL_LOCK, peer_.is_encrypted ? encrypted_icon : QIcon{});
-        setToolTip(COL_LOCK, peer_.is_encrypted ? DetailsDialog::tr("Encrypted connection") : QString{});
-        setText(COL_ADDRESS, Utils::qstringFromUtf8(peer_.address));
-        setText(COL_CLIENT, Utils::qstringFromUtf8(peer_.client_name.sv()));
-        setToolTip(COL_STATUS, peerFlagsTooltip(Utils::qstringFromUtf8(peer_.flags)));
+        auto const& peer = item_.peer();
+        setIcon(col(PeerColumn::Encrypted), peer.is_encrypted ? encrypted_icon : QIcon{});
+        setToolTip(col(PeerColumn::Encrypted), peer.is_encrypted ? DetailsDialog::tr("Encrypted connection") : QString{});
+        setText(col(PeerColumn::Address), Utils::qstringFromUtf8(peer.address));
+        setText(col(PeerColumn::Client), Utils::qstringFromUtf8(peer.client_name.sv()));
+        setToolTip(col(PeerColumn::Flags), peerFlagsTooltip(peer.flags));
         refreshCells();
     }
 
-    // `p` has this item's address: the address is part of the dialog's lookup key
-    void refresh(Peer const& p, tr::Values::Percent const progress)
+    // `item` has this row's key
+    void refresh(PeerListItem item)
     {
-        if (p.flags != peer_.flags) {
-            setToolTip(COL_STATUS, peerFlagsTooltip(Utils::qstringFromUtf8(p.flags)));
+        if (item.peer().flags != item_.peer().flags) {
+            setToolTip(col(PeerColumn::Flags), peerFlagsTooltip(item.peer().flags));
         }
 
-        peer_ = p;
-        progress_ = progress;
+        item_ = std::move(item);
         refreshCells();
     }
 
@@ -291,77 +284,33 @@ public:
     {
         auto const* i = dynamic_cast<PeerItem const*>(&other);
         auto const* tw = treeWidget();
-        int const column = tw != nullptr ? tw->sortColumn() : 0;
+        auto const column = static_cast<PeerColumn>(tw != nullptr ? tw->sortColumn() : col(tr::app::DefaultPeerSortColumn));
 
         assert(i != nullptr);
 
-        switch (column) {
-        case COL_UP:
-            return peer_.rate_to_peer < i->peer_.rate_to_peer;
-
-        case COL_UP_REQS:
-            return peer_.active_reqs_to_client < i->peer_.active_reqs_to_client;
-
-        case COL_DOWN:
-            return peer_.rate_to_client < i->peer_.rate_to_client;
-
-        case COL_DOWN_REQS:
-            return peer_.active_reqs_to_peer < i->peer_.active_reqs_to_peer;
-
-        case COL_PERCENT:
-            return progress_ < i->progress_;
-
-        case COL_STATUS:
-            return peer_.flags < i->peer_.flags;
-
-        case COL_CLIENT:
-            return peer_.client_name < i->peer_.client_name;
-
-        case COL_LOCK:
-            return peer_.is_encrypted && !i->peer_.is_encrypted;
-
-        default:
-            return collated_address_ < i->collated_address_;
-        }
+        return item_.compare(i->item_, column) < 0;
     }
 
 private:
     void refreshCells()
     {
-        setText(COL_UP, peer_.rate_to_peer.is_zero() ? QString{} : Speed{ peer_.rate_to_peer }.toQstring());
-        setText(COL_UP_REQS, peer_.active_reqs_to_client > 0 ? QString::number(peer_.active_reqs_to_client) : QString{});
-        setText(COL_DOWN, peer_.rate_to_client.is_zero() ? QString{} : Speed{ peer_.rate_to_client }.toQstring());
-        setText(COL_DOWN_REQS, peer_.active_reqs_to_peer > 0 ? QString::number(peer_.active_reqs_to_peer) : QString{});
-        setText(COL_PERCENT, progress_ != tr::Values::Percent{} ? Formatter::percentToString(progress_) : QString{});
-        setText(COL_STATUS, Utils::qstringFromUtf8(peer_.flags));
-    }
+        auto const& peer = item_.peer();
+        auto const progress = item_.progress();
 
-    [[nodiscard]] static QString collateAddress(QString const& address)
-    {
-        auto collated = QString{};
-
-        if (auto ip_address = QHostAddress{}; ip_address.setAddress(address)) {
-            if (ip_address.protocol() == QAbstractSocket::IPv4Protocol) {
-                quint32 const ipv4_address = ip_address.toIPv4Address();
-                collated = QStringLiteral("1-") +
-                    QString::fromUtf8(QByteArray::number(ipv4_address, 16).rightJustified(8, '0'));
-            } else if (ip_address.protocol() == QAbstractSocket::IPv6Protocol) {
-                Q_IPV6ADDR const ipv6_address = ip_address.toIPv6Address();
-                QByteArray tmp(16, '\0');
-
-                for (int i = 0; i < 16; ++i) {
-                    tmp[i] = std::bit_cast<char>(ipv6_address[i]);
-                }
-
-                collated = QStringLiteral("2-") + QString::fromUtf8(tmp.toHex());
-            }
-        }
-
-        if (collated.isEmpty()) {
-            collated = QStringLiteral("3-") + address.toLower();
-        }
-
-        return collated;
+        setText(col(PeerColumn::UploadSpeed), peer.rate_to_peer.is_zero() ? QString{} : Speed{ peer.rate_to_peer }.toQstring());
+        setText(
+            col(PeerColumn::UploadRequests),
+            peer.active_reqs_to_client > 0 ? QString::number(peer.active_reqs_to_client) : QString{});
+        setText(
+            col(PeerColumn::DownloadSpeed),
+            peer.rate_to_client.is_zero() ? QString{} : Speed{ peer.rate_to_client }.toQstring());
+        setText(
+            col(PeerColumn::DownloadRequests),
+            peer.active_reqs_to_peer > 0 ? QString::number(peer.active_reqs_to_peer) : QString{});
+        setText(
+            col(PeerColumn::Progress),
+            progress != tr::Values::Percent{} ? Formatter::percentToString(progress) : QString{});
+        setText(col(PeerColumn::Flags), Utils::qstringFromUtf8(peer.flags));
     }
 };
 
@@ -450,8 +399,11 @@ void DetailsDialog::refreshPref(tr_quark const key)
         tracker_filter_->setShowBackupTrackers(prefs_.get<bool>(key));
     } else if (key == TR_KEY_show_extra_peer_details) {
         bool const show = prefs_.get<bool>(key);
-        ui_.peersView->setColumnHidden(COL_UP_REQS, !show);
-        ui_.peersView->setColumnHidden(COL_DOWN_REQS, !show);
+        for (auto const column : tr::app::PeerColumns) {
+            if (tr::app::is_extra_peer_column(column)) {
+                ui_.peersView->setColumnHidden(col(column), !show);
+            }
+        }
     }
 }
 
@@ -552,7 +504,7 @@ void DetailsDialog::refreshUI()
     auto string = QString{};
     if (torrents.empty()) {
         string = none;
-    } else if (auto const activity = uniformValue(torrents, &Torrent::activity); !activity) {
+    } else if (auto const activity = uniform_value(torrents, &Torrent::activity); !activity) {
         string = mixed;
     } else if (*activity != TR_STATUS_STOPPED) {
         string = TorrentDelegate::activityString(*torrents.front());
@@ -666,7 +618,7 @@ void DetailsDialog::refreshUI()
         string = none;
     } else if (std::ranges::all_of(torrents, &Torrent::is_paused)) {
         string = state_string; // paused || finished
-    } else if (auto const started = uniformValue(torrents, &Torrent::start_date); started && *started != 0) {
+    } else if (auto const started = uniform_value(torrents, &Torrent::start_date); started && *started != 0) {
         string = Formatter::timeToString(static_cast<int>(std::difftime(now, *started)));
     } else {
         string = mixed;
@@ -677,7 +629,7 @@ void DetailsDialog::refreshUI()
     // remainingTimeValueLabel
     if (torrents.empty()) {
         string = none;
-    } else if (auto const eta = uniformValue(torrents, &Torrent::eta); !eta) {
+    } else if (auto const eta = uniform_value(torrents, &Torrent::eta); !eta) {
         string = mixed;
     } else if (*eta < 0) {
         string = tr("Unknown");
@@ -708,7 +660,7 @@ void DetailsDialog::refreshUI()
     // errorValueLabel
     if (torrents.empty()) {
         string = none;
-    } else if (auto const error = uniformValue(torrents, &TorrentDelegate::errorString); !error) {
+    } else if (auto const error = uniform_value(torrents, &TorrentDelegate::errorString); !error) {
         string = mixed;
     } else {
         string = error->isEmpty() ? none : *error;
@@ -726,7 +678,7 @@ void DetailsDialog::refreshUI()
     } else {
         auto const pieces = sum(&Torrent::piece_count);
         auto const size = sum(&Torrent::total_size).base_quantity();
-        auto const piece_size = uniformValue(torrents, &Torrent::piece_size).value_or(0U);
+        auto const piece_size = uniform_value(torrents, &Torrent::piece_size).value_or(0U);
 
         if (size == 0) {
             string = none;
@@ -751,7 +703,7 @@ void DetailsDialog::refreshUI()
     // hashValueLabel
     if (torrents.empty()) {
         string = none;
-    } else if (auto const hash = uniformValue(torrents, &Torrent::hash_string)) {
+    } else if (auto const hash = uniform_value(torrents, &Torrent::hash_string)) {
         string = Utils::qstringFromUtf8(*hash);
     } else {
         string = mixed;
@@ -762,7 +714,7 @@ void DetailsDialog::refreshUI()
     // privacyValueLabel
     if (torrents.empty()) {
         string = none;
-    } else if (auto const is_private = uniformValue(torrents, &Torrent::is_private)) {
+    } else if (auto const is_private = uniform_value(torrents, &Torrent::is_private)) {
         string = *is_private ? tr("Private to this tracker -- DHT and PEX disabled") : tr("Public torrent");
     } else {
         string = mixed;
@@ -774,7 +726,7 @@ void DetailsDialog::refreshUI()
     if (labels_need_refresh_) {
         labels_need_refresh_ = false;
 
-        auto const labels = uniformValue(torrents, &Torrent::labels);
+        auto const labels = uniform_value(torrents, &Torrent::labels);
         bool const editable = labels.has_value();
         labels_baseline_ = editable ?
             Utils::qstringFromUtf8(
@@ -787,7 +739,7 @@ void DetailsDialog::refreshUI()
     }
 
     // commentTextEdit
-    auto const comment = uniformValue(torrents, &Torrent::comment);
+    auto const comment = uniform_value(torrents, &Torrent::comment);
     bool const is_comment_mixed = !torrents.empty() && !comment.has_value();
     if (torrents.empty()) {
         string = none;
@@ -804,8 +756,8 @@ void DetailsDialog::refreshUI()
     ui_.commentTextEdit->setEnabled(!is_comment_mixed && !string.isEmpty());
 
     // originValueLabel
-    auto const creator = uniformValue(torrents, &Torrent::creator);
-    auto const created = uniformValue(torrents, &Torrent::date_created);
+    auto const creator = uniform_value(torrents, &Torrent::creator);
+    auto const created = uniform_value(torrents, &Torrent::date_created);
 
     if (torrents.empty()) {
         string = none;
@@ -828,7 +780,7 @@ void DetailsDialog::refreshUI()
     // locationValueLabel
     if (torrents.empty()) {
         string = none;
-    } else if (auto const path = uniformValue(torrents, &Torrent::download_dir)) {
+    } else if (auto const path = uniform_value(torrents, &Torrent::download_dir)) {
         string = Utils::qstringFromUtf8(path->sv());
     } else {
         string = mixed;
@@ -839,7 +791,7 @@ void DetailsDialog::refreshUI()
     // addedValueLabel
     if (torrents.empty()) {
         string = none;
-    } else if (auto const added = uniformValue(torrents, &Torrent::added_date); !added) {
+    } else if (auto const added = uniform_value(torrents, &Torrent::added_date); !added) {
         string = mixed;
     } else if (*added <= 0) {
         string = tr("N/A");
@@ -856,11 +808,11 @@ void DetailsDialog::refreshUI()
     if (canEdit() && !torrents.empty()) {
         Torrent const& baseline = *torrents.front();
 
-        ui_.sessionLimitCheck->setChecked(uniformValue(torrents, &Torrent::honors_session_limits).value_or(false));
-        ui_.singleDownCheck->setChecked(uniformValue(torrents, &Torrent::download_limited).value_or(false));
-        ui_.singleUpCheck->setChecked(uniformValue(torrents, &Torrent::upload_limited).value_or(false));
+        setCheck(ui_.sessionLimitCheck, uniform_value(torrents, &Torrent::honors_session_limits));
+        setCheck(ui_.singleDownCheck, uniform_value(torrents, &Torrent::download_limited), ui_.singleDownSpin);
+        setCheck(ui_.singleUpCheck, uniform_value(torrents, &Torrent::upload_limited), ui_.singleUpSpin);
 
-        auto const priority = uniformValue(torrents, &Torrent::bandwidth_priority);
+        auto const priority = uniform_value(torrents, &Torrent::bandwidth_priority);
         setIfIdle(ui_.bandwidthPriorityCombo, priority ? ui_.bandwidthPriorityCombo->findData(*priority) : -1);
         setIfIdle(ui_.singleDownSpin, static_cast<int>(baseline.download_limit().count(tr::Values::Speed::Units::KByps)));
         setIfIdle(ui_.singleUpSpin, static_cast<int>(baseline.upload_limit().count(tr::Values::Speed::Units::KByps)));
@@ -870,12 +822,12 @@ void DetailsDialog::refreshUI()
     if (!torrents.empty()) {
         Torrent const& baseline = *torrents.front();
 
-        auto const ratio_mode = uniformValue(torrents, &Torrent::seed_ratio_mode);
+        auto const ratio_mode = uniform_value(torrents, &Torrent::seed_ratio_mode);
         setIfIdle(ui_.ratioCombo, ratio_mode ? ui_.ratioCombo->findData(*ratio_mode) : -1);
         ui_.ratioSpin->setVisible(ratio_mode == TR_RATIOLIMIT_SINGLE);
         setIfIdle(ui_.ratioSpin, baseline.seed_ratio_limit());
 
-        auto const idle_mode = uniformValue(torrents, &Torrent::seed_idle_mode);
+        auto const idle_mode = uniform_value(torrents, &Torrent::seed_idle_mode);
         setIfIdle(ui_.idleCombo, idle_mode ? ui_.idleCombo->findData(*idle_mode) : -1);
         ui_.idleSpin->setVisible(idle_mode == TR_IDLELIMIT_SINGLE);
         setIfIdle(ui_.idleSpin, baseline.seed_idle_limit());
@@ -893,37 +845,25 @@ void DetailsDialog::refreshUI()
     ///  Peers tab
     ///
 
-    auto peers2 = decltype(peers_){};
     auto new_items = QList<QTreeWidgetItem*>{};
 
     for (Torrent const* const tor : torrents) {
-        auto const id_str = QString::number(tor->id());
-
-        for (Peer const& peer : tor->peers()) {
-            auto const key = id_str + QLatin1Char(':') + Utils::qstringFromUtf8(peer.address);
-
-            PeerItem* item = nullptr;
-            if (auto const iter = peers_.find(key); iter != std::end(peers_)) {
-                item = iter->second;
-                item->refresh(peer, tor->peer_progress(peer));
-            } else { // new peer has connected
-                item = new PeerItem{ peer, tor->peer_progress(peer), icon_encrypted_ };
-                new_items << item;
-            }
-
-            peers2.try_emplace(key, item);
+        for (auto const& peer : tor->peers()) {
+            auto item = PeerListItem{ *tor, peer };
+            auto const key = item.key();
+            peers_.add_or_update(
+                key,
+                [&] {
+                    auto* const row = new PeerItem{ std::move(item), icon_encrypted_ };
+                    new_items << row;
+                    return row;
+                },
+                [&](PeerItem* const row) { row->refresh(std::move(item)); });
         }
     }
 
     ui_.peersView->addTopLevelItems(new_items);
-
-    for (auto const& [key, item] : peers_) {
-        if (!peers2.contains(key)) { // old peer has disconnected
-            delete item; // ~QTreeWidgetItem removes it from the view
-        }
-    }
-
-    peers_ = std::move(peers2);
+    peers_.remove_unseen([](PeerItem* const row) { delete row; }); // ~QTreeWidgetItem removes it from the view
 
     if (std::size(ids_) == 1) {
         ui_.filesView->update(torrents[0]->files(), canEdit());
@@ -1074,8 +1014,12 @@ void DetailsDialog::initOptionsTab()
     cr->update();
 
     // each control edits one property of every displayed torrent
-    auto const bind_check = [this](QCheckBox* const check, tr_quark const key) {
-        connect(check, &QCheckBox::clicked, this, [this, key](bool const val) { torrentSet(key, val); });
+    // a click on a partly checked box sets it for every torrent
+    auto const bind_check = [this](QCheckBox* const check, tr_quark const key, QWidget* const spin = nullptr) {
+        connect(check, &QCheckBox::clicked, this, [this, check, key, spin](bool const val) {
+            setCheck(check, val, spin);
+            torrentSet(key, val);
+        });
     };
     auto const bind_combo = [this](QComboBox* const combo, tr_quark const key) {
         connect(combo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this, combo, key](int const index) {
@@ -1084,13 +1028,23 @@ void DetailsDialog::initOptionsTab()
             }
         });
     };
+    // `editingFinished` also fires when focus only passes through the spin,
+    // so send a value only if the user changed it: with several torrents
+    // shown, the spin holds the first one's value, not every torrent's
     auto const bind_spin = [this](auto* const spin, tr_quark const key) {
-        connect(spin, &QAbstractSpinBox::editingFinished, this, [this, spin, key] { torrentSet(key, spin->value()); });
+        using Spin = std::remove_pointer_t<decltype(spin)>;
+        auto const edited = std::make_shared<bool>(false);
+        connect(spin, qOverload<decltype(spin->value())>(&Spin::valueChanged), this, [edited] { *edited = true; });
+        connect(spin, &QAbstractSpinBox::editingFinished, this, [this, spin, key, edited] {
+            if (std::exchange(*edited, false)) {
+                torrentSet(key, spin->value());
+            }
+        });
     };
 
     bind_check(ui_.sessionLimitCheck, TR_KEY_honors_session_limits);
-    bind_check(ui_.singleDownCheck, TR_KEY_download_limited);
-    bind_check(ui_.singleUpCheck, TR_KEY_upload_limited);
+    bind_check(ui_.singleDownCheck, TR_KEY_download_limited, ui_.singleDownSpin);
+    bind_check(ui_.singleUpCheck, TR_KEY_upload_limited, ui_.singleUpSpin);
     bind_combo(ui_.bandwidthPriorityCombo, TR_KEY_bandwidth_priority);
     bind_combo(ui_.ratioCombo, TR_KEY_seed_ratio_mode);
     bind_combo(ui_.idleCombo, TR_KEY_seed_idle_mode);
@@ -1142,16 +1096,20 @@ void DetailsDialog::initPeersTab()
 
     ui_.peersView->setHeaderLabels(
         { QString{}, tr("Up"), tr("Up Reqs"), tr("Down"), tr("Dn Reqs"), tr("%"), tr("Flags"), tr("Address"), tr("Client") });
-    ui_.peersView->sortByColumn(COL_ADDRESS, Qt::AscendingOrder);
+    ui_.peersView->sortByColumn(col(tr::app::DefaultPeerSortColumn), Qt::AscendingOrder);
 
-    ui_.peersView->setColumnWidth(COL_LOCK, 20);
-    ui_.peersView->setColumnWidth(COL_UP, measureViewItem(ui_.peersView, COL_UP, speed_width_str));
-    ui_.peersView->setColumnWidth(COL_UP_REQS, measureViewItem(ui_.peersView, COL_UP_REQS, QStringLiteral("888")));
-    ui_.peersView->setColumnWidth(COL_DOWN, measureViewItem(ui_.peersView, COL_DOWN, speed_width_str));
-    ui_.peersView->setColumnWidth(COL_DOWN_REQS, measureViewItem(ui_.peersView, COL_DOWN_REQS, QStringLiteral("888")));
-    ui_.peersView->setColumnWidth(COL_PERCENT, measureViewItem(ui_.peersView, COL_PERCENT, QStringLiteral("100%")));
-    ui_.peersView->setColumnWidth(COL_STATUS, measureViewItem(ui_.peersView, COL_STATUS, QStringLiteral("ODUK?EXI")));
-    ui_.peersView->setColumnWidth(COL_ADDRESS, measureViewItem(ui_.peersView, COL_ADDRESS, QStringLiteral("888.888.888.888")));
+    auto const set_width = [this](PeerColumn const column, QString const& sample) {
+        ui_.peersView->setColumnWidth(col(column), measureViewItem(ui_.peersView, col(column), sample));
+    };
+
+    ui_.peersView->setColumnWidth(col(PeerColumn::Encrypted), 20);
+    set_width(PeerColumn::UploadSpeed, speed_width_str);
+    set_width(PeerColumn::UploadRequests, QStringLiteral("888"));
+    set_width(PeerColumn::DownloadSpeed, speed_width_str);
+    set_width(PeerColumn::DownloadRequests, QStringLiteral("888"));
+    set_width(PeerColumn::Progress, QStringLiteral("100%"));
+    set_width(PeerColumn::Flags, QStringLiteral("ODUK?EXI"));
+    set_width(PeerColumn::Address, QStringLiteral("888.888.888.888"));
 
     bindPrefCheckBox(ui_.showExtraPeerDetailsCheck, TR_KEY_show_extra_peer_details);
 }

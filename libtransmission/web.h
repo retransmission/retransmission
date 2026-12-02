@@ -163,6 +163,12 @@ public:
         static auto constexpr DefaultTimeoutSecs = std::chrono::seconds{ 120 };
     };
 
+    // Fetches beyond either limit wait for a connection.
+    // The wait counts toward their timeout.
+    // Through an HTTP proxy, all plain-http fetches share the proxy's host limit.
+    static auto constexpr MaxTotalConnections = size_t{ 96 };
+    static auto constexpr MaxHostConnections = size_t{ 16 }; // per host and port
+
     void fetch(FetchOptions&& options);
 
     // Notify tr_web that it's going to be destroyed soon.

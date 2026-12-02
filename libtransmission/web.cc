@@ -550,9 +550,7 @@ public:
     static auto constexpr BandwidthPauseMsec = long{ 500 };
     static auto constexpr DnsCacheTimeoutSecs = long{ 60 * 60 };
     static auto constexpr MaxRedirects = long{ 10 };
-    static auto constexpr MaxHostConnections = long{ 16 };
-    static auto constexpr MaxTotalConnections = long{ 96 };
-    static auto constexpr MaxCachedConnections = MaxTotalConnections;
+    static auto constexpr MaxCachedConnections = static_cast<long>(MaxTotalConnections);
     static auto constexpr MaxlifetimeConn = long{ 24 * 60 * 60 }; // default since curl 8.17.0, disabled by default before
 
     bool const curl_verbose = tr_env_key_exists("TR_CURL_VERBOSE");
@@ -744,6 +742,11 @@ public:
 #endif
         (void)curl_easy_setopt(e, CURLOPT_MAXREDIRS, MaxRedirects);
         (void)curl_easy_setopt(e, CURLOPT_NOSIGNAL, 1L);
+#if LIBCURL_VERSION_NUM >= 0x075700 /* 7.87.0 */
+        // when a task is cancelled or times out while its host is still
+        // resolving, detach the resolver thread instead of waiting on it
+        (void)curl_easy_setopt(e, CURLOPT_QUICK_EXIT, 1L);
+#endif
         (void)curl_easy_setopt(e, CURLOPT_PRIVATE, &task);
         (void)curl_easy_setopt(e, CURLOPT_IPRESOLVE, task.ipProtocol());
         (void)curl_easy_setopt(e, CURLOPT_OPENSOCKETDATA, &task);
@@ -957,8 +960,8 @@ public:
             return false;
         }
         (void)curl_multi_setopt(multi.get(), CURLMOPT_MAXCONNECTS, MaxCachedConnections);
-        (void)curl_multi_setopt(multi.get(), CURLMOPT_MAX_TOTAL_CONNECTIONS, MaxTotalConnections);
-        (void)curl_multi_setopt(multi.get(), CURLMOPT_MAX_HOST_CONNECTIONS, MaxHostConnections);
+        (void)curl_multi_setopt(multi.get(), CURLMOPT_MAX_TOTAL_CONNECTIONS, static_cast<long>(MaxTotalConnections));
+        (void)curl_multi_setopt(multi.get(), CURLMOPT_MAX_HOST_CONNECTIONS, static_cast<long>(MaxHostConnections));
 
         auto const lock = std::unique_lock{ multi_pool_mutex_ };
         multi_pool_.emplace_back(std::move(multi), task.bind_addresses, task.bind_interface);

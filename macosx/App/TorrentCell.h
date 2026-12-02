@@ -8,6 +8,7 @@
 @class TorrentCellActionButton;
 @class TorrentCellControlButton;
 @class TorrentCellRevealButton;
+@class ProgressBarView;
 @interface TorrentCell : NSTableCellView
 
 @property(nonatomic) TorrentCellActionButton* fActionButton;
@@ -24,7 +25,7 @@
 @property(nonatomic) NSTextField* fTorrentProgressField;
 @property(nonatomic) NSTextField* fTorrentStatusField;
 
-@property(nonatomic) NSView* fTorrentProgressBarView;
+@property(nonatomic) ProgressBarView* fTorrentProgressBarView;
 
 @property(nonatomic, weak) TorrentTableView* fTorrentTableView;
 
