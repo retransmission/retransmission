@@ -33,6 +33,8 @@ target_sources(${TR_NAME}
         announcer-udp.cc
         announcer.cc
         announcer.h
+        local-data-internal.h
+        local-data-workers.cc
         local-data.cc
         local-data.h
         api-compat.cc
@@ -68,6 +70,7 @@ target_sources(${TR_NAME}
         converters.cc
         converters.h
         digest.h
+        disk-activity-board.h
         error.cc
         error.h
         env.cc
@@ -131,6 +134,7 @@ target_sources(${TR_NAME}
         quark.h
         resume.cc
         resume.h
+        retained-blocks.h
         rpc-server.cc
         rpc-server.h
         rpcimpl.cc

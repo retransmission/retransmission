@@ -408,6 +408,10 @@
 		EDBDFA9E25AFCCA60093D9C1 /* evutil_time.c in Sources */ = {isa = PBXBuildFile; fileRef = EDBDFA9D25AFCCA60093D9C1 /* evutil_time.c */; };
 		EDC0A1B12E5A100100A1B2C3 /* local-data.h in Headers */ = {isa = PBXBuildFile; fileRef = EDC0A1AF2E5A100100A1B2C3 /* local-data.h */; };
 		EDC0A1B22E5A100100A1B2C3 /* local-data.cc in Sources */ = {isa = PBXBuildFile; fileRef = EDC0A1B02E5A100100A1B2C3 /* local-data.cc */; };
+		EDC0A1E32E5A100100A1B2C3 /* disk-activity-board.h in Headers */ = {isa = PBXBuildFile; fileRef = EDC0A1E22E5A100100A1B2C3 /* disk-activity-board.h */; };
+		EDC0A1E52E5A100100A1B2C3 /* retained-blocks.h in Headers */ = {isa = PBXBuildFile; fileRef = EDC0A1E42E5A100100A1B2C3 /* retained-blocks.h */; };
+		EDC0A1E72E5A100100A1B2C3 /* local-data-internal.h in Headers */ = {isa = PBXBuildFile; fileRef = EDC0A1E62E5A100100A1B2C3 /* local-data-internal.h */; };
+		EDC0A1E92E5A100100A1B2C3 /* local-data-workers.cc in Sources */ = {isa = PBXBuildFile; fileRef = EDC0A1E82E5A100100A1B2C3 /* local-data-workers.cc */; };
 		EDC0A1D22E5A100100A1B2C3 /* storage-descriptor.h in Headers */ = {isa = PBXBuildFile; fileRef = EDC0A1D02E5A100100A1B2C3 /* storage-descriptor.h */; };
 		EDC0A1D32E5A100100A1B2C3 /* storage-descriptor.cc in Sources */ = {isa = PBXBuildFile; fileRef = EDC0A1D12E5A100100A1B2C3 /* storage-descriptor.cc */; };
 		EDC37BCD2EE9C2AD001E2612 /* api-compat.cc in Sources */ = {isa = PBXBuildFile; fileRef = EDC37BCC2EE9C2AD001E2612 /* api-compat.cc */; };
@@ -958,6 +962,10 @@
 		EDBDFA9D25AFCCA60093D9C1 /* evutil_time.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = evutil_time.c; sourceTree = "<group>"; };
 		EDC0A1AF2E5A100100A1B2C3 /* local-data.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "local-data.h"; sourceTree = "<group>"; };
 		EDC0A1B02E5A100100A1B2C3 /* local-data.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "local-data.cc"; sourceTree = "<group>"; };
+		EDC0A1E22E5A100100A1B2C3 /* disk-activity-board.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "disk-activity-board.h"; sourceTree = "<group>"; };
+		EDC0A1E42E5A100100A1B2C3 /* retained-blocks.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "retained-blocks.h"; sourceTree = "<group>"; };
+		EDC0A1E62E5A100100A1B2C3 /* local-data-internal.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "local-data-internal.h"; sourceTree = "<group>"; };
+		EDC0A1E82E5A100100A1B2C3 /* local-data-workers.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "local-data-workers.cc"; sourceTree = "<group>"; };
 		EDC0A1D02E5A100100A1B2C3 /* storage-descriptor.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "storage-descriptor.h"; sourceTree = "<group>"; };
 		EDC0A1D12E5A100100A1B2C3 /* storage-descriptor.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "storage-descriptor.cc"; sourceTree = "<group>"; };
 		EDC37BCB2EE9C2AD001E2612 /* api-compat.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "api-compat.h"; sourceTree = "<group>"; };
@@ -1348,8 +1356,12 @@
 				F0A1B2C42F1A2B3C00445566 /* session-settings.h */,
 				CCEBA596277340F6DF9F4481 /* session-alt-speeds.cc */,
 				CCEBA596277340F6DF9F4483 /* session-alt-speeds.h */,
+				EDC0A1E22E5A100100A1B2C3 /* disk-activity-board.h */,
+				EDC0A1E62E5A100100A1B2C3 /* local-data-internal.h */,
+				EDC0A1E82E5A100100A1B2C3 /* local-data-workers.cc */,
 				EDC0A1B02E5A100100A1B2C3 /* local-data.cc */,
 				EDC0A1AF2E5A100100A1B2C3 /* local-data.h */,
+				EDC0A1E42E5A100100A1B2C3 /* retained-blocks.h */,
 				ED67FB402B70FCE400D8A037 /* converters.cc */,
 				ED67FB442B70FCE400D8A037 /* converters.h */,
 				ED67FB412B70FCE400D8A037 /* serializer.h */,
@@ -1790,6 +1802,9 @@
 				CCEBA596277340F6DF9F4482 /* session-alt-speeds.h in Headers */,
 				BEFC1E4E0C07861A00B0BB3C /* inout.h in Headers */,
 				EDC0A1B12E5A100100A1B2C3 /* local-data.h in Headers */,
+				EDC0A1E32E5A100100A1B2C3 /* disk-activity-board.h in Headers */,
+				EDC0A1E52E5A100100A1B2C3 /* retained-blocks.h in Headers */,
+				EDC0A1E72E5A100100A1B2C3 /* local-data-internal.h in Headers */,
 				EDBBE76B2F0FF05500E90EA1 /* peer-socket-tcp.h in Headers */,
 				EDBBE76C2F0FF05500E90EA1 /* peer-socket-utp.h in Headers */,
 				BEFC1E520C07861A00B0BB3C /* open-files.h in Headers */,
@@ -2449,6 +2464,7 @@
 				C1077A4E183EB29600634C22 /* error.cc in Sources */,
 				BEFC1E4F0C07861A00B0BB3C /* inout.cc in Sources */,
 				EDC0A1B22E5A100100A1B2C3 /* local-data.cc in Sources */,
+				EDC0A1E92E5A100100A1B2C3 /* local-data-workers.cc in Sources */,
 				BEFC1E530C07861A00B0BB3C /* open-files.cc in Sources */,
 				C1FEE5781C3223CC00D62832 /* watchdir-generic.cc in Sources */,
 				BEFC1E560C07861A00B0BB3C /* completion.cc in Sources */,
