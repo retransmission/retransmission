@@ -17,9 +17,9 @@
 
 #include "libtransmission/bandwidth.h"
 #include "libtransmission/bitfield.h"
+#include "libtransmission/block-data.h"
 #include "libtransmission/block-info.h"
 #include "libtransmission/constants.h"
-#include "libtransmission/local-data.h"
 #include "libtransmission/peer-common.h"
 #include "libtransmission/peer-mgr.h"
 #include "libtransmission/session.h"
@@ -393,7 +393,7 @@ void tr_webseed_task::use_fetched_blocks()
                     webseed->unset_active_request(loc.block);
 
                     webseed->publish(tr_peer_event::GotBlock(torrent->block_info(), loc.block));
-                    torrent->save_block(loc.block, std::make_unique<tr::LocalData::BlockData>(buf));
+                    torrent->save_block(loc.block, std::make_unique<tr::BlockData>(buf));
                 });
         }
 

@@ -45,6 +45,7 @@ target_sources(${TR_NAME}
         bep55-introducer-store.h
         bitfield.cc
         bitfield.h
+        block-data.h
         block-info.cc
         block-info.h
         blocklist-download.cc
