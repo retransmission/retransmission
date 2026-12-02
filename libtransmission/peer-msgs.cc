@@ -1851,7 +1851,7 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
 }
 
 // Returns false if the block can't be used, either because it is the wrong
-// size or because we already have it. That only stops the caller from
+// size or because the torrent can't save it now. That only stops the caller from
 // draining this peer's input buffer for one pass. It is not a disconnect.
 bool tr_peerMsgsImpl::client_got_block(std::unique_ptr<tr::LocalData::BlockData> block_data, tr_block_index_t const block)
 {
@@ -1865,7 +1865,7 @@ bool tr_peerMsgsImpl::client_got_block(std::unique_ptr<tr::LocalData::BlockData>
     logtrace(this, fmt::format("got block {:d}", block));
 
     if (!tor_.on_block_received(block)) {
-        return false; // another peer beat us to it
+        return false; // we have it already, or the torrent is busy
     }
 
     unset_active_request(block);

@@ -1145,6 +1145,8 @@ TEST_F(TorrentDiskIoTest, failedWriteStopsTorrent)
 {
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
     auto const block = tor->block_span_for_piece(0).begin;
+    tr_torrentStart(tor);
+    ASSERT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, MaxWaitMsec));
 
     blockingRunInSessionThread([tor, block] {
         ASSERT_TRUE(tor->on_block_received(block));
@@ -2012,6 +2014,56 @@ TEST_F(RequestBudgetTest, duplicateWebseedResponseReleasesItsReservation)
     EXPECT_TRUE(waitFor([this] { return spareBlocks() == BudgetBlocks; }, MaxWaitMsec));
 }
 
+// A webseed's block that the torrent can't take, here because a move is
+// under way, is reported as rejected. Nothing else puts a block that a
+// webseed asked for back among the blocks to request.
+TEST_F(RequestBudgetTest, aWebseedBlockTheTorrentTurnsDownIsRejected)
+{
+    auto release_response = std::promise<void>{};
+    auto const response_allowed = release_response.get_future().share();
+    auto requested = std::promise<void>{};
+    auto server = LoopbackServer::create(TR_AF_INET);
+    if (!server) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+    server->setHandler([&](evhttp_request* const request) {
+        requested.set_value();
+        EXPECT_EQ(std::future_status::ready, response_allowed.wait_for(5s));
+        LoopbackServer::reply(request, 206, "Partial Content", std::string(TrBlockSize, '\0'));
+    });
+    auto* const tor = startBudgetTorrent("turned-down.bin");
+
+    // counted on the session thread, where the webseed reports
+    auto n_rejected = size_t{};
+    static auto constexpr CountRejections = [](tr_peer* /*peer*/, tr_peer_event const& event, void* const count) {
+        if (event.type == tr_peer_event::Type::ClientGotRej) {
+            ++*static_cast<size_t*>(count);
+        }
+    };
+
+    // the move waits for a worker
+    session_->local_data.set_workers_paused(true);
+    auto& state = newLocationState();
+    blockingRunInSessionThread([&] {
+        webseed_ = tr_webseed::create(*tor, server->url(), CountRejections, &n_rejected);
+        auto const span = tr_block_span_t{ .begin = 0U, .end = 1U };
+        webseed_->request_blocks(&span, 1U);
+        tr_torrentSetLocation(tor, tr_pathbuf{ session_->configDir(), "/target"sv }, true, &state);
+        EXPECT_TRUE(session_->local_data.admin_op_pending(tor->id()));
+    });
+    EXPECT_EQ(std::future_status::ready, requested.get_future().wait_for(5s));
+    release_response.set_value();
+
+    EXPECT_TRUE(waitForInSessionThread([this] { return webseed_->active_requests().count() == 0U; }, MaxWaitMsec));
+    blockingRunInSessionThread([tor, &n_rejected] {
+        EXPECT_EQ(1U, n_rejected);
+        EXPECT_FALSE(tor->has_block_or_pending(0U));
+    });
+
+    session_->local_data.set_workers_paused(false);
+    EXPECT_TRUE(waitFor([&state] { return state == TR_LOC_DONE; }, MaxWaitMsec));
+}
+
 TEST_P(WebseedRequestBudgetTest, rangeRequestsResumeAfterTheDiskQueueDrains)
 {
     auto const peer_blocks = GetParam() ? size_t{ 32U } : size_t{};
@@ -2254,6 +2306,7 @@ TEST_F(TorrentDiskIoWorkersTest, blockCountsOnlyAfterItsWriteFinishes)
         tor->save_block(block, zeroBlock(tor, block));
 
         // the write is on a worker, so the block is pending but not ours
+        EXPECT_FALSE(tor->has_block(block));
         EXPECT_TRUE(tor->has_block_or_pending(block));
         EXPECT_FALSE(tor->on_block_received(block));
     });
@@ -2738,6 +2791,78 @@ TEST_F(IncompleteDirWorkersTest, failedSetLocationStillLeavesTheIncompleteDir)
               }));
     EXPECT_EQ(TR_LOC_ERROR, state);
     expectFilesIn(tor, download_dir);
+}
+
+// A completion clears nothing from the incomplete dir that it didn't move
+// out itself. A file there with a torrent file's name and size may be
+// another torrent's: only the retry of a move that a kill interrupted
+// knows it for a leftover copy.
+TEST_F(IncompleteDirWorkersTest, aCompletionLeavesSameNamedFilesInTheIncompleteDir)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    auto const download_dir = std::string{ tor->download_dir().sv() };
+    auto const incomplete_dir = std::string{ tor->incomplete_dir().sv() };
+
+    // The torrent's files are in the download dir already, as when it
+    // was added over existing data...
+    auto others = std::vector<std::pair<std::string, uint64_t>>{};
+    blockingRunInSessionThread([tor, &download_dir, &incomplete_dir, &others] {
+        for (auto file = tr_file_index_t{}; file < tor->file_count(); ++file) {
+            auto const found = tor->find_file(file);
+            ASSERT_TRUE(found);
+            ASSERT_EQ(incomplete_dir, found->base);
+            auto const old_path = found->filename();
+            auto const new_path = found->filename_under(download_dir);
+            ASSERT_TRUE(tr_sys_dir_create(tr_sys_path_dirname(new_path), TR_SYS_DIR_CREATE_PARENTS, 0700));
+            ASSERT_TRUE(tr_sys_path_rename(old_path, new_path));
+            if (!found->is_partial) {
+                others.emplace_back(old_path, found->size);
+            }
+        }
+    });
+    ASSERT_FALSE(std::empty(others));
+
+    // ...and files of the same names and sizes are in the incomplete dir.
+    for (auto const& [path, size] : others) {
+        createFileWithContents(path, std::string(static_cast<size_t>(size), 'x'));
+    }
+
+    EXPECT_EQ(download_dir, completeBehindAWrite(tor));
+    expectFilesIn(tor, download_dir);
+    for (auto const& [path, size] : others) {
+        EXPECT_TRUE(tr_sys_path_exists(path)) << path;
+    }
+}
+
+// A download whose last piece lands while the session closes is still
+// seen to be done, and leaves the incomplete dir, before the close ends.
+// The next session would never do it: it finds a seed from the start.
+TEST_F(IncompleteDirWorkersTest, aDownloadThatCompletesDuringTheCloseLeavesTheIncompleteDir)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    auto const span = tor->block_span_for_piece(0);
+    auto const hash = tor->info_hash();
+    auto const download_dir = std::string{ tor->download_dir().sv() };
+    ASSERT_FALSE(tor->has_piece(0));
+    ASSERT_NE(download_dir, tor->current_dir().sv());
+
+    // the writes wait until the close resumes the workers
+    session_->local_data.set_workers_paused(true);
+    blockingRunInSessionThread([tor, span] {
+        for (auto block = span.begin; block < span.end; ++block) {
+            ASSERT_TRUE(tor->on_block_received(block));
+            tor->save_block(block, zeroBlock(tor, block));
+        }
+    });
+    closeSession();
+
+    session_ = tr_sessionInit(sandboxDir(), false, settings());
+    auto builder = tr_torrent_builder{ session_ };
+    ASSERT_EQ(1U, tr_sessionLoadTorrents(session_, &builder));
+    auto const* const reloaded = session_->torrents().get(hash);
+    ASSERT_NE(nullptr, reloaded);
+    EXPECT_TRUE(reloaded->is_done());
+    EXPECT_EQ(download_dir, reloaded->current_dir().sv());
 }
 
 TEST_F(UploadTest, servesEveryRequestedBlock)

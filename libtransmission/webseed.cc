@@ -378,10 +378,19 @@ void tr_webseed_task::use_fetched_blocks()
                         return;
                     }
 
-                    webseed->unset_active_request(loc.block);
                     if (!torrent->on_block_received(loc.block)) {
+                        // The torrent can't take the block now. If it lacks the
+                        // block still, say so: only a rejection puts a block that
+                        // a webseed asked for back among the blocks to request.
+                        if (loc.block < torrent->block_count() && !torrent->has_block_or_pending(loc.block)) {
+                            webseed->on_rejection({ .begin = loc.block, .end = loc.block + 1U });
+                        } else {
+                            webseed->unset_active_request(loc.block);
+                        }
                         return;
                     }
+
+                    webseed->unset_active_request(loc.block);
 
                     webseed->publish(tr_peer_event::GotBlock(torrent->block_info(), loc.block));
                     torrent->save_block(loc.block, std::make_unique<tr::LocalData::BlockData>(buf));

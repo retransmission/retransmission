@@ -60,15 +60,12 @@ class DiskActivityBoard
 public:
     using Op = tr_disk_activity::Op;
 
-    // Shows an op on the board while it's in scope. The op is named after
-    // `desc`'s torrent when the board is read, so that a write, which runs
-    // all session long, posts without allocating.
+    // Shows an op on the board while it's in scope.
     class Posting
     {
     public:
-        Posting(DiskActivityBoard& board, std::shared_ptr<StorageDescriptor const> desc, Op op)
+        Posting(DiskActivityBoard& board, Op op)
             : board_{ board }
-            , desc_{ std::move(desc) }
             , op_{ std::move(op) }
         {
             auto const lock = std::scoped_lock{ board_.mutex_ };
@@ -97,13 +94,13 @@ public:
         friend class DiskActivityBoard;
 
         DiskActivityBoard& board_;
-        std::shared_ptr<StorageDescriptor const> const desc_;
         Op op_;
     };
 
     // The write one disk worker is doing. Writes run all session long,
     // so each worker shows its own here: a write locks no mutex that
-    // another worker takes.
+    // another worker takes, and is named after its torrent only when the
+    // board is read.
     class WriteSlot
     {
     public:
@@ -155,10 +152,7 @@ public:
         auto ops = std::vector<Op>{};
         ops.reserve(std::size(postings_) + std::size(write_slots_));
         for (auto const* const posting : postings_) {
-            auto& op = ops.emplace_back(posting->op_);
-            if (posting->desc_) {
-                op.torrent_name = posting->desc_->name;
-            }
+            ops.emplace_back(posting->op_);
         }
         for (auto const& slot : write_slots_) {
             auto const slot_lock = std::scoped_lock{ slot->mutex_ };
@@ -185,10 +179,14 @@ namespace
 {
 using DiskOpKind = tr_disk_activity::Op::Kind;
 
-[[nodiscard]] tr_disk_activity::Op make_op(DiskOpKind const kind, std::string_view const destination = {})
+[[nodiscard]] tr_disk_activity::Op make_op(
+    DiskOpKind const kind,
+    std::string_view const torrent_name = {},
+    std::string_view const destination = {})
 {
     auto op = tr_disk_activity::Op{};
     op.kind = kind;
+    op.torrent_name = torrent_name;
     op.destination = destination;
     return op;
 }
@@ -209,7 +207,7 @@ using DiskOpKind = tr_disk_activity::Op::Kind;
     return is_span_in_torrent(desc, span, TrBlockSize);
 }
 
-// A verify's span is short enough for the session thread to hash.
+// A verify's span is at most what a worker reads in one go.
 [[nodiscard]] bool is_valid_hash_span(StorageDescriptor const* const desc, tr_byte_span_t const span) noexcept
 {
     return is_span_in_torrent(desc, span, LocalData::max_hash_span_bytes());
@@ -281,7 +279,7 @@ using DiskOpKind = tr_disk_activity::Op::Kind;
     tr_error& error,
     bool* const needs_copy = nullptr)
 {
-    auto posting = DiskActivityBoard::Posting{ board, desc, make_op(DiskOpKind::Move, target.parent) };
+    auto posting = DiskActivityBoard::Posting{ board, make_op(DiskOpKind::Move, desc->name, target.parent) };
     auto const on_progress = [&posting](tr_torrent_files::MoveProgress const& progress) {
         posting.update([&progress](tr_disk_activity::Op& op) {
             op.file_name = progress.subpath;
@@ -292,7 +290,7 @@ using DiskOpKind = tr_disk_activity::Op::Kind;
         });
     };
 
-    auto const paths = search_paths(desc->download_dir, desc->incomplete_dir);
+    auto const paths = desc->search_paths();
     auto leftovers = desc->files.move(paths, target.parent, desc->name, &error, needs_copy, on_progress);
     if (!leftovers) {
         if (!error && (needs_copy == nullptr || !*needs_copy)) {
@@ -314,9 +312,7 @@ void remove_leftovers(
     tr_torrent_files::MoveLeftovers const& leftovers,
     LocalData::MoveTarget const& target)
 {
-    auto op = make_op(DiskOpKind::Move, target.parent);
-    op.torrent_name = leftovers.parent_name;
-    auto const posting = DiskActivityBoard::Posting{ board, {}, std::move(op) };
+    auto const posting = DiskActivityBoard::Posting{ board, make_op(DiskOpKind::Move, leftovers.parent_name, target.parent) };
     leftovers.remove();
 }
 
@@ -329,7 +325,7 @@ void remove_leftovers(
         remove_func = tr_sys_path_remove;
     }
 
-    auto posting = DiskActivityBoard::Posting{ board, desc, make_op(DiskOpKind::Remove) };
+    auto posting = DiskActivityBoard::Posting{ board, make_op(DiskOpKind::Remove, desc->name) };
     auto const on_progress = [&posting](size_t const n_removed, size_t const n_files) {
         posting.update([n_removed, n_files](tr_disk_activity::Op& op) {
             op.done = n_removed;
@@ -338,7 +334,7 @@ void remove_leftovers(
     };
 
     auto error = tr_error{};
-    desc->files.remove(search_paths(desc->download_dir, desc->incomplete_dir), desc->name, remove_func, &error, on_progress);
+    desc->files.remove(desc->search_paths(), desc->name, remove_func, &error, on_progress);
     return error;
 }
 
@@ -350,11 +346,11 @@ void remove_leftovers(
     std::string_view const oldpath,
     std::string_view const newname)
 {
-    auto op = make_op(DiskOpKind::Rename, newname);
+    auto op = make_op(DiskOpKind::Rename, desc->name, newname);
     op.file_name = oldpath;
-    auto const posting = DiskActivityBoard::Posting{ board, desc, std::move(op) };
+    auto const posting = DiskActivityBoard::Posting{ board, std::move(op) };
 
-    for (auto const parent : search_paths(desc->download_dir, desc->incomplete_dir)) {
+    for (auto const parent : desc->search_paths()) {
         auto src = tr_pathbuf{ parent, '/', oldpath };
         if (!tr_sys_path_exists(src)) {
             src += tr_torrent_files::PartialFileSuffix;
@@ -391,20 +387,14 @@ public:
 
     [[nodiscard]] tr_error read(tr_torrent_id_t const id, tr_byte_span_t const byte_span, LocalData::BlockData& setme) override
     {
-        auto const* const tor = torrents_.get(id);
-        auto const desc = tor != nullptr ? tor->storage_descriptor() : nullptr;
-        return read_block(desc.get(), open_files_, byte_span, setme);
+        return read_block(descriptor(id).get(), open_files_, byte_span, setme);
     }
 
     [[nodiscard]] tr_error test_piece(tr_torrent_id_t const id, tr_piece_index_t const piece, tr_sha1_digest_t& setme_hash)
         override
     {
-        auto const* const tor = torrents_.get(id);
-        if (tor == nullptr) {
-            return tr_error::from_errno(EINVAL);
-        }
-
-        return tr_ioRecalculateHash(*tor->storage_descriptor(), open_files_, piece, setme_hash);
+        auto const desc = descriptor(id);
+        return desc ? tr_ioRecalculateHash(*desc, open_files_, piece, setme_hash) : tr_error::from_errno(EINVAL);
     }
 
     [[nodiscard]] tr_error write(tr_torrent_id_t const id, tr_byte_span_t const byte_span, LocalData::BlockData const& data)
@@ -420,12 +410,9 @@ public:
         }
         auto const span_size = static_cast<size_t>(len);
 
-        auto const* const tor = torrents_.get(id);
-        if (tor == nullptr) {
-            return tr_error::from_errno(EINVAL);
-        }
-
-        return tr_ioWrite(*tor->storage_descriptor(), open_files_, byte_span.begin, std::span{ std::data(data), span_size });
+        auto const desc = descriptor(id);
+        return desc ? tr_ioWrite(*desc, open_files_, byte_span.begin, std::span{ std::data(data), span_size }) :
+                      tr_error::from_errno(EINVAL);
     }
 
     [[nodiscard]] tr_error hash_span(
@@ -435,8 +422,7 @@ public:
         std::vector<tr_sha1_digest_t>& setme_hashes) override
     {
         TR_PROFILE_SCOPE("storage.hash_span");
-        auto const* const tor = torrents_.get(id);
-        auto const desc = tor != nullptr ? tor->storage_descriptor() : nullptr;
+        auto const desc = descriptor(id);
         if (!is_valid_hash_span(desc.get(), span)) {
             return tr_error::from_errno(EINVAL);
         }
@@ -449,13 +435,13 @@ public:
         LocalData::MoveTarget const& target,
         std::function<void()> const& on_placed) override
     {
-        auto const* const tor = torrents_.get(id);
-        if (tor == nullptr) {
+        auto const desc = descriptor(id);
+        if (!desc) {
             return tr_error::from_errno(EINVAL);
         }
 
         auto error = tr_error{};
-        auto const leftovers = place_files(board_, tor->storage_descriptor(), target, error);
+        auto const leftovers = place_files(board_, desc, target, error);
         if (!leftovers) {
             return error;
         }
@@ -467,17 +453,15 @@ public:
 
     [[nodiscard]] tr_error remove(tr_torrent_id_t const id, tr_torrent_remove_func remove_func) override
     {
-        auto const* const tor = torrents_.get(id);
-        return tor != nullptr ? remove_files(board_, tor->storage_descriptor(), std::move(remove_func)) :
-                                tr_error::from_errno(EINVAL);
+        auto const desc = descriptor(id);
+        return desc ? remove_files(board_, desc, std::move(remove_func)) : tr_error::from_errno(EINVAL);
     }
 
     [[nodiscard]] tr_error rename(tr_torrent_id_t const id, std::string_view const oldpath, std::string_view const newname)
         override
     {
-        auto const* const tor = torrents_.get(id);
-        return tor != nullptr ? rename_on_disk(board_, tor->storage_descriptor(), oldpath, newname) :
-                                tr_error::from_errno(EINVAL);
+        auto const desc = descriptor(id);
+        return desc ? rename_on_disk(board_, desc, oldpath, newname) : tr_error::from_errno(EINVAL);
     }
 
     void close_all() override
@@ -496,6 +480,13 @@ public:
     }
 
 private:
+    // Null if the torrent is gone.
+    [[nodiscard]] std::shared_ptr<StorageDescriptor const> descriptor(tr_torrent_id_t const id) const
+    {
+        auto const* const tor = torrents_.get(id);
+        return tor != nullptr ? tor->storage_descriptor() : nullptr;
+    }
+
     tr_open_files& open_files_;
     tr_torrents const& torrents_;
     std::vector<uint8_t> scratch_;
@@ -773,9 +764,7 @@ public:
     void write(tr_torrent_id_t const id, tr_byte_span_t const span, std::unique_ptr<BlockData> data, OnWrite on_write)
     {
         if (!span.is_valid() || data == nullptr || span.size() > std::size(*data)) {
-            if (on_write) {
-                std::move(on_write)(id, span, tr_error::from_errno(EINVAL));
-            }
+            std::move(on_write)(id, span, tr_error::from_errno(EINVAL));
             return;
         }
 
@@ -783,37 +772,12 @@ public:
         // backend. The gate keys a write by its first byte, so an empty
         // span would collide with the write that starts there.
         if (span.size() == 0U) {
-            if (on_write) {
-                std::move(on_write)(id, span, tr_error{});
-            }
+            std::move(on_write)(id, span, tr_error{});
             return;
         }
 
         board_.queued_write_bytes.fetch_add(span.size(), std::memory_order_relaxed);
         submit(id, WriteOp{ .span = span, .data = std::move(data), .on_write = std::move(on_write) });
-    }
-
-    // Enqueue an admin op. `body` runs exclusively on the session
-    // thread once the ops in flight have drained: every op on the
-    // torrent, or with `file`, every op that touches that file. It
-    // must deliver its own completion.
-    void barrier(tr_torrent_id_t const id, std::function<void()> body, std::optional<tr_file_index_t> const file = {})
-    {
-        auto span = std::optional<tr_byte_span_t>{};
-        if (file) {
-            if (auto const desc = provider_(id); desc && *file < desc->files.file_count()) {
-                span = desc->fpm.byte_span_for_file(*file);
-            }
-        }
-
-        submit(
-            id,
-            BarrierOp{ .body =
-                           [body = std::move(body)] {
-                               body();
-                               return false;
-                           },
-                       .span = span });
     }
 
     // The ops below are barriers on the whole torrent whose disk work runs
@@ -896,25 +860,53 @@ public:
         submit_disk_work(id, std::move(body));
     }
 
-    // The two closes below run inside a barrier. They take the files out
-    // of the pool, so that the next op opens them afresh, and leave the
-    // closing itself to the short lane: close() can wait on the disk.
-    // The lane works in order, so the files are closed before any removal,
-    // rename, move, or cleanup that is enqueued afterwards gets to run.
+    // The two closes below are barriers that are done once the session
+    // thread reaches them. They take the files out of the pool, so that
+    // the next op opens them afresh, and leave the closing itself to the
+    // short lane: close() can wait on the disk. The lane works in order,
+    // so the files are closed before any removal, rename, move, or cleanup
+    // that is enqueued afterwards gets to run.
 
-    void close_torrent(tr_torrent_id_t const id)
+    void close_torrent(tr_torrent_id_t const id, OnClose on_close)
     {
-        close_on_short_lane(open_files_.close_torrent(id));
-        forget(id);
+        submit(
+            id,
+            BarrierOp{ .body =
+                           [this, id, on_close = std::move(on_close)] {
+                               close_on_short_lane(open_files_.close_torrent(id));
+                               forget(id);
+                               if (on_close) {
+                                   on_close(id);
+                               }
+                               return false;
+                           },
+                       .span = {} });
     }
 
-    void close_file(tr_torrent_id_t const id, tr_file_index_t const file)
+    // A barrier on the file's bytes alone, or on the whole torrent if the
+    // torrent has no such file.
+    void close_file(tr_torrent_id_t const id, tr_file_index_t const file, OnClose on_close)
     {
-        auto files = std::vector<tr_open_files::Handle>{};
-        if (auto handle = open_files_.close_file(id, file); handle) {
-            files.emplace_back(std::move(handle));
+        auto span = std::optional<tr_byte_span_t>{};
+        if (auto const desc = provider_(id); desc && file < desc->files.file_count()) {
+            span = desc->fpm.byte_span_for_file(file);
         }
-        close_on_short_lane(std::move(files));
+
+        submit(
+            id,
+            BarrierOp{ .body =
+                           [this, id, file, on_close = std::move(on_close)] {
+                               auto files = std::vector<tr_open_files::Handle>{};
+                               if (auto handle = open_files_.close_file(id, file); handle) {
+                                   files.emplace_back(std::move(handle));
+                               }
+                               close_on_short_lane(std::move(files));
+                               if (on_close) {
+                                   on_close(id);
+                               }
+                               return false;
+                           },
+                       .span = span });
     }
 
     [[nodiscard]] bool admin_op_pending(tr_torrent_id_t const id) const
@@ -991,12 +983,6 @@ public:
         }
     }
 
-    void shutdown()
-    {
-        drain_all();
-        stop_workers();
-    }
-
     // Cancel the reads that no worker has taken, then let the workers
     // finish the rest. Nothing holds a closing session's workers back.
     void begin_shutdown()
@@ -1019,9 +1005,7 @@ public:
         for (auto& [key, read] : reads) {
             auto const id = read.tor_id;
             unregister_running_read(gate_of(id), read.span);
-            if (read.on_read) {
-                std::move(read.on_read)(id, read.span, tr_error::from_errno(ECANCELED), nullptr);
-            }
+            std::move(read.on_read)(id, read.span, tr_error::from_errno(ECANCELED), nullptr);
             release(id);
         }
     }
@@ -1594,17 +1578,13 @@ private:
     {
         auto const span = op.span;
         if (cancel_reads_) {
-            if (op.on_read) {
-                std::move(op.on_read)(id, span, tr_error::from_errno(ECANCELED), nullptr);
-            }
+            std::move(op.on_read)(id, span, tr_error::from_errno(ECANCELED), nullptr);
             return;
         }
 
         auto desc = provider_(id);
         if (!is_valid_read(desc.get(), span)) {
-            if (op.on_read) {
-                std::move(op.on_read)(id, span, tr_error::from_errno(EINVAL), nullptr);
-            }
+            std::move(op.on_read)(id, span, tr_error::from_errno(EINVAL), nullptr);
             return;
         }
 
@@ -1612,9 +1592,7 @@ private:
         data->resize(static_cast<size_t>(span.size()));
         if (tr_ioReadCached(*desc, open_files_, span.begin, std::span{ data->data(), data->size() })) {
             cached_reads_.fetch_add(1U, std::memory_order_relaxed);
-            if (op.on_read) {
-                std::move(op.on_read)(id, span, tr_error{}, std::move(data));
-            }
+            std::move(op.on_read)(id, span, tr_error{}, std::move(data));
             return;
         }
 
@@ -1662,9 +1640,7 @@ private:
     {
         auto desc = provider_(id);
         if (!desc || op.piece >= desc->block_info.piece_count()) {
-            if (op.on_test) {
-                std::move(op.on_test)(id, op.piece, tr_error::from_errno(EINVAL), {});
-            }
+            std::move(op.on_test)(id, op.piece, tr_error::from_errno(EINVAL), {});
             return;
         }
 
@@ -1717,9 +1693,7 @@ private:
         // open forever.
         if (!desc || span.end > desc->block_info.total_size() || overlaps_running_write(gate, span)) {
             board_.queued_write_bytes.fetch_sub(span.size(), std::memory_order_relaxed);
-            if (op.on_write) {
-                std::move(op.on_write)(id, span, tr_error::from_errno(EINVAL));
-            }
+            std::move(op.on_write)(id, span, tr_error::from_errno(EINVAL));
             return;
         }
 
@@ -1741,8 +1715,7 @@ private:
         wake_one_worker();
     }
 
-    // The completion closures own move-only state, so they can't live
-    // in a std::function. Park them instead.
+    // Parks `fn` for the session thread to run. See Parked.
     template<typename Fn>
     void post_completion(Fn&& fn)
     {
@@ -2035,7 +2008,7 @@ private:
     {
         if (!std::empty(files)) {
             post_admin(short_lane_, [this, files = std::move(files)] mutable {
-                auto const posting = DiskActivityBoard::Posting{ board_, {}, make_op(DiskOpKind::Close) };
+                auto const posting = DiskActivityBoard::Posting{ board_, make_op(DiskOpKind::Close) };
                 files.clear();
             });
         }
@@ -2246,9 +2219,7 @@ private:
             auto& gate = gate_of(id);
             for (auto const& op : run) {
                 unregister_running_write(gate, op.span);
-                if (op.on_write) {
-                    op.on_write(id, op.span, error);
-                }
+                op.on_write(id, op.span, error);
             }
             release(id, std::size(run));
         });
@@ -2302,10 +2273,8 @@ private:
             for (auto i = size_t{}; i < std::size(run); ++i) {
                 auto& op = run[i];
                 unregister_running_read(gate, op.span);
-                if (op.on_read) {
-                    auto data = errors[i] ? nullptr : std::move(op.data);
-                    std::move(op.on_read)(id, op.span, errors[i], std::move(data));
-                }
+                auto data = errors[i] ? nullptr : std::move(op.data);
+                std::move(op.on_read)(id, op.span, errors[i], std::move(data));
             }
             release(id, std::size(run));
         });
@@ -2357,9 +2326,7 @@ private:
         post_completion([this, op = std::move(op), error = std::move(error), hash] mutable {
             auto const id = op.tor_id;
             unregister_running_hash(gate_of(id), op.desc->block_info.byte_span_for_piece(op.piece));
-            if (op.on_test) {
-                std::move(op.on_test)(id, op.piece, error, !error ? std::optional<tr_sha1_digest_t>{ hash } : std::nullopt);
-            }
+            std::move(op.on_test)(id, op.piece, error, !error ? std::optional<tr_sha1_digest_t>{ hash } : std::nullopt);
             release(id);
         });
     }
@@ -2472,6 +2439,8 @@ void LocalData::start_workers(size_t worker_count, tr_open_files& open_files, Ma
 
 void LocalData::read(tr_torrent_id_t const id, tr_byte_span_t const byte_span, OnRead on_read)
 {
+    TR_ASSERT(on_read);
+
     if (threaded_) {
         threaded_->read(id, byte_span, std::move(on_read));
         return;
@@ -2483,13 +2452,13 @@ void LocalData::read(tr_torrent_id_t const id, tr_byte_span_t const byte_span, O
         data = nullptr;
     }
 
-    if (on_read) {
-        std::move(on_read)(id, byte_span, error, std::move(data));
-    }
+    std::move(on_read)(id, byte_span, error, std::move(data));
 }
 
 void LocalData::test_piece(tr_torrent_id_t const id, tr_piece_index_t const piece, OnTest on_test)
 {
+    TR_ASSERT(on_test);
+
     if (threaded_) {
         threaded_->test_piece(id, piece, std::move(on_test));
         return;
@@ -2497,10 +2466,7 @@ void LocalData::test_piece(tr_torrent_id_t const id, tr_piece_index_t const piec
 
     auto hash = tr_sha1_digest_t{};
     auto const error = backend_->test_piece(id, piece, hash);
-
-    if (on_test) {
-        std::move(on_test)(id, piece, error, !error ? std::optional<tr_sha1_digest_t>{ hash } : std::nullopt);
-    }
+    std::move(on_test)(id, piece, error, !error ? std::optional<tr_sha1_digest_t>{ hash } : std::nullopt);
 }
 
 void LocalData::hash_span(
@@ -2527,44 +2493,28 @@ void LocalData::write(
     std::unique_ptr<BlockData> data,
     OnWrite on_write) // NOLINT(performance-unnecessary-value-param)
 {
+    TR_ASSERT(on_write);
+
     if (threaded_) {
         threaded_->write(id, byte_span, std::move(data), std::move(on_write));
         return;
     }
 
     auto const error = data != nullptr ? backend_->write(id, byte_span, *data) : tr_error::from_errno(EINVAL);
-
-    if (on_write) {
-        std::move(on_write)(id, byte_span, error);
-    }
-}
-
-// Run an admin op as a barrier: wait for the ops in flight, run
-// exclusively, and hold back the ops enqueued behind it (rule 3).
-// With `file`, only the ops that touch that file count. `body` is the
-// whole op. It calls the backend and delivers its own completion.
-void LocalData::admin(tr_torrent_id_t const id, std::function<void()> body, std::optional<tr_file_index_t> const file)
-{
-    if (threaded_) {
-        threaded_->barrier(id, std::move(body), file);
-        return;
-    }
-
-    body();
+    std::move(on_write)(id, byte_span, error);
 }
 
 void LocalData::close_torrent(tr_torrent_id_t const tor_id, OnClose on_close) // NOLINT(performance-unnecessary-value-param)
 {
-    admin(tor_id, [this, tor_id, on_close = std::move(on_close)] mutable {
-        if (threaded_) {
-            threaded_->close_torrent(tor_id);
-        } else {
-            backend_->close_torrent(tor_id);
-        }
-        if (on_close) {
-            std::move(on_close)(tor_id);
-        }
-    });
+    if (threaded_) {
+        threaded_->close_torrent(tor_id, std::move(on_close));
+        return;
+    }
+
+    backend_->close_torrent(tor_id);
+    if (on_close) {
+        on_close(tor_id);
+    }
 }
 
 void LocalData::close_file(
@@ -2572,19 +2522,15 @@ void LocalData::close_file(
     tr_file_index_t const file_num,
     OnClose on_close) // NOLINT(performance-unnecessary-value-param)
 {
-    admin(
-        tor_id,
-        [this, tor_id, file_num, on_close = std::move(on_close)] mutable {
-            if (threaded_) {
-                threaded_->close_file(tor_id, file_num);
-            } else {
-                backend_->close_file(tor_id, file_num);
-            }
-            if (on_close) {
-                std::move(on_close)(tor_id);
-            }
-        },
-        file_num);
+    if (threaded_) {
+        threaded_->close_file(tor_id, file_num, std::move(on_close));
+        return;
+    }
+
+    backend_->close_file(tor_id, file_num);
+    if (on_close) {
+        on_close(tor_id);
+    }
 }
 
 void LocalData::close_all()
@@ -2662,8 +2608,8 @@ void LocalData::rename(
 void LocalData::shutdown()
 {
     if (threaded_) {
-        threaded_->shutdown();
-        threaded_.reset();
+        threaded_->drain_all();
+        threaded_.reset(); // which stops the workers
     }
 }
 

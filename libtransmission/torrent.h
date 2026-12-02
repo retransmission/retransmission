@@ -603,6 +603,7 @@ struct tr_torrent {
     void set_name(std::string_view name)
     {
         metainfo_.set_name(name);
+        invalidate_storage_descriptor();
     }
 
     [[nodiscard]] constexpr auto const& name() const noexcept
@@ -701,10 +702,6 @@ struct tr_torrent {
     }
 
     /// METAINFO - PIECE CHECKSUMS
-
-    // Checks the piece on disk now, on the session thread, unless it's been
-    // checked since its files last changed.
-    [[nodiscard]] bool ensure_piece_is_checked(tr_piece_index_t piece);
 
     // Reads `length` bytes at `offset` in a piece we have, to send to a
     // peer. A piece whose files changed since it was last checked is
@@ -1065,8 +1062,9 @@ struct tr_torrent {
     }
 
     // Call this when a block arrives from a peer.
-    // Returns false if we already have the block, or are already saving
-    // it. Discard the data in that case.
+    // Returns false if the block can't be saved now: we have it or are
+    // saving it, or the torrent is being verified, moved, renamed, or
+    // removed. Discard the data in that case.
     [[nodiscard]] bool on_block_received(tr_block_index_t block);
 
     // Writes a block that on_block_received() accepted.
@@ -1276,7 +1274,9 @@ private:
         return n_secs;
     }
 
-    [[nodiscard]] bool check_piece(tr_piece_index_t piece) const;
+    // Checks the piece on disk now, on the calling thread, unless it's been
+    // checked since its files last changed.
+    [[nodiscard]] bool ensure_piece_is_checked(tr_piece_index_t piece);
 
     // Hashes pieces we just finished downloading and records the results.
     // An answer arrives later, by which time its piece may have been
@@ -1427,17 +1427,26 @@ private:
 
     void update_file_path(tr_file_index_t file, std::optional<bool> has_file) const;
 
-    void set_location_in_session_thread(std::function<std::string()> path, bool move_from_old_path, int volatile* setme_state);
+    // With `clear_killed_move`, the move also clears the copies that an
+    // earlier move, killed partway, left at the old location.
+    void set_location_in_session_thread(
+        std::function<std::string()> path,
+        bool move_from_old_path,
+        int volatile* setme_state,
+        bool clear_killed_move = false);
 
     // The two session-thread halves of rename_path(), on either side of the disk work.
     [[nodiscard]] tr_error check_rename(std::string_view oldpath, std::string_view newname) const;
     void apply_rename(std::string_view oldpath, std::string_view newname);
 
     // Once done, move the files from the incomplete dir to the download dir.
-    void leave_incomplete_dir();
+    void leave_incomplete_dir(bool clear_killed_move);
 
     // Moves a done torrent's files to where they end up, then runs the done step.
-    void finish_completion(bool recent_change, bool was_running) const;
+    // `after_kill` says a kill interrupted this move in an earlier session.
+    // Only then are same-named files left in the incomplete dir known to be
+    // this torrent's copies, and cleared.
+    void finish_completion(bool recent_change, bool was_running, bool after_kill = false) const;
 
     void start_in_session_thread();
 

@@ -22,7 +22,6 @@
 #include "libtransmission/types.h"
 
 class tr_open_files;
-struct tr_torrent;
 
 namespace tr
 {
@@ -129,8 +128,3 @@ template<typename GetBlock> // std::span<uint8_t const>(tr_block_index_t)
     tr_open_files& open_files,
     tr_piece_index_t piece,
     tr_sha1_digest_t& setme);
-
-/**
- * @brief Test to see if the piece matches its metainfo's SHA1 checksum.
- */
-[[nodiscard]] bool tr_ioTestPiece(tr_torrent const& tor, tr_piece_index_t piece);
