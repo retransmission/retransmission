@@ -17,6 +17,7 @@
 #include <libtransmission-app/keyed-rows.h>
 #include <libtransmission-app/option-ranges.h>
 #include <libtransmission-app/peer-list.h>
+#include <libtransmission-app/sum.h>
 #include <libtransmission-app/torrent-keys.h>
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/torrent.h>
@@ -70,7 +71,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib> // abort()
-#include <functional> // std::invoke()
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -485,17 +485,6 @@ void gtr_text_buffer_set_text(Glib::RefPtr<Gtk::TextBuffer> const& b, Glib::ustr
     return t == 0 ? _("N/A") : fmt::format("{:%c}", *std::localtime(&t));
 }
 
-// `getter` totalled over `torrents`, in a `T`
-template<typename T, typename Getter>
-[[nodiscard]] T sum(std::vector<tr::app::Torrent const*> const& torrents, Getter const& getter)
-{
-    auto total = T{};
-    for (auto const* const tor : torrents) {
-        total += std::invoke(getter, *tor);
-    }
-    return total;
-}
-
 // the fields that `refreshInfo()` shows
 constexpr auto InfoFields = tr::app::Torrent::have_total_fields() |
     tr::app::Torrent::fields<TR_KEY_activity_date,
@@ -527,6 +516,7 @@ constexpr auto InfoFields = tr::app::Torrent::have_total_fields() |
 
 void DetailsDialog::Impl::refreshInfo()
 {
+    using tr::app::sum;
     using tr::app::Torrent;
     using tr::app::uniform_value;
 
@@ -650,14 +640,14 @@ void DetailsDialog::Impl::refreshInfo()
     eta_lb_->set_text(str);
 
     /* size_lb */
-    if (auto const piece_count = sum<uint64_t>(torrents, &Torrent::piece_count); piece_count == 0) {
+    if (auto const piece_count = sum(torrents, &Torrent::piece_count); piece_count == 0) {
         str.clear();
     } else {
-        auto const file_count = sum<size_t>(torrents, &Torrent::file_count);
+        auto const file_count = sum(torrents, &Torrent::file_count);
 
         str = fmt::format(
             fmt::runtime(ngettext("{total_size} in {file_count:L} file", "{total_size} in {file_count:L} files", file_count)),
-            fmt::arg("total_size", tr_strlsize(sum<Storage>(torrents, &Torrent::total_size))),
+            fmt::arg("total_size", tr_strlsize(sum(torrents, &Torrent::total_size))),
             fmt::arg("file_count", file_count));
 
         if (auto const piece_size = uniform_value(torrents, &Torrent::piece_size)) {
@@ -675,16 +665,16 @@ void DetailsDialog::Impl::refreshInfo()
     size_lb_->set_text(str);
 
     /* have_lb */
-    auto const size_when_done = sum<Storage>(torrents, &Torrent::size_when_done);
+    auto const size_when_done = sum(torrents, &Torrent::size_when_done);
 
     if (std::empty(torrents)) {
         str = no_torrent;
     } else {
-        auto const have_total = sum<Storage>(torrents, &Torrent::have_total);
-        auto const have_unchecked = sum<Storage>(torrents, &Torrent::have_unchecked);
-        auto const left_until_done = sum<Storage>(torrents, &Torrent::left_until_done);
+        auto const have_total = sum(torrents, &Torrent::have_total);
+        auto const have_unchecked = sum(torrents, &Torrent::have_unchecked);
+        auto const left_until_done = sum(torrents, &Torrent::left_until_done);
         auto const available = size_when_done.base_quantity() - left_until_done.base_quantity() +
-            sum<Storage>(torrents, &Torrent::desired_available).base_quantity();
+            sum(torrents, &Torrent::desired_available).base_quantity();
 
         auto const current_size = tr_strlsize(have_total);
         auto const percent_done = Percent{ have_total.base_quantity(), size_when_done.base_quantity() }.to_string();
@@ -720,9 +710,9 @@ void DetailsDialog::Impl::refreshInfo()
     if (std::empty(torrents)) {
         str = no_torrent;
     } else {
-        auto const downloaded_str = tr_strlsize(sum<Storage>(torrents, &Torrent::downloaded_ever));
+        auto const downloaded_str = tr_strlsize(sum(torrents, &Torrent::downloaded_ever));
 
-        if (auto const failed = sum<Storage>(torrents, &Torrent::corrupt_ever); !failed.is_zero()) {
+        if (auto const failed = sum(torrents, &Torrent::corrupt_ever); !failed.is_zero()) {
             str = fmt::format(
                 fmt::runtime(_("{downloaded_size} (+{discarded_size} discarded after failed checksum)")),
                 fmt::arg("downloaded_size", downloaded_str),
@@ -738,7 +728,7 @@ void DetailsDialog::Impl::refreshInfo()
     if (std::empty(torrents)) {
         str = no_torrent;
     } else {
-        auto const uploaded = sum<Storage>(torrents, &Torrent::uploaded_ever);
+        auto const uploaded = sum(torrents, &Torrent::uploaded_ever);
         str = fmt::format(
             fmt::runtime(_("{uploaded_size} (Ratio: {ratio})")),
             fmt::arg("uploaded_size", tr_strlsize(uploaded)),

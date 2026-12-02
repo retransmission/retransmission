@@ -36,6 +36,7 @@ target_sources(${LIBNAME}
         session.h
         startup-coordinator.cc
         startup-coordinator.h
+        sum.h
         torrent-filter.cc
         torrent-filter.h
         torrent-icon.h

@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <cassert>
 #include <ctime>
-#include <functional>
 #include <initializer_list>
 #include <iterator> // std::back_inserter()
 #include <map>
@@ -50,6 +49,7 @@
 #include <libtransmission/values.h>
 
 #include <libtransmission-app/peer-list.h>
+#include <libtransmission-app/sum.h>
 #include <libtransmission-app/torrent.h>
 #include <libtransmission-app/uniform-value.h>
 
@@ -73,6 +73,7 @@
 using tr::app::PeerColumn;
 using tr::app::PeerFlag;
 using tr::app::PeerListItem;
+using tr::app::sum;
 using tr::app::Torrent;
 using tr::app::uniform_value;
 
@@ -485,17 +486,6 @@ void DetailsDialog::refreshUI()
         }
     }
 
-    // `getter` totalled over every torrent
-    auto const sum = [&torrents](auto const getter) {
-        auto total = std::decay_t<std::invoke_result_t<decltype(getter), Torrent const&>>{};
-
-        for (Torrent const* const tor : torrents) {
-            total += std::invoke(getter, *tor);
-        }
-
-        return total;
-    };
-
     ///
     ///  activity tab
     ///
@@ -586,9 +576,9 @@ void DetailsDialog::refreshUI()
     if (torrents.empty()) {
         string = none;
     } else {
-        auto const downloaded_str = Formatter::storageToString(sum(&Torrent::downloaded_ever).base_quantity());
+        auto const downloaded_str = Formatter::storageToString(sum(torrents, &Torrent::downloaded_ever).base_quantity());
 
-        if (auto const failed = sum(&Torrent::corrupt_ever); !failed.is_zero()) {
+        if (auto const failed = sum(torrents, &Torrent::corrupt_ever); !failed.is_zero()) {
             string = TR_FORMAT(
                 "{downloaded_size} (+{discarded_size} discarded after failed checksum)",
                 fmt::arg("downloaded_size", downloaded_str),
@@ -604,11 +594,13 @@ void DetailsDialog::refreshUI()
     if (torrents.empty()) {
         string = none;
     } else {
-        auto const uploaded = sum(&Torrent::uploaded_ever).base_quantity();
+        auto const uploaded = sum(torrents, &Torrent::uploaded_ever).base_quantity();
         string = TR_FORMAT(
             "{uploaded_size} (Ratio: {ratio})",
             fmt::arg("uploaded_size", Formatter::storageToString(uploaded)),
-            fmt::arg("ratio", tr::Values::Ratio{ uploaded, sum(&Torrent::size_when_done).base_quantity() }.to_string()));
+            fmt::arg(
+                "ratio",
+                tr::Values::Ratio{ uploaded, sum(torrents, &Torrent::size_when_done).base_quantity() }.to_string()));
     }
 
     ui_.uploadedValueLabel->setText(string);
@@ -676,8 +668,8 @@ void DetailsDialog::refreshUI()
     if (torrents.empty()) {
         string = none;
     } else {
-        auto const pieces = sum(&Torrent::piece_count);
-        auto const size = sum(&Torrent::total_size).base_quantity();
+        auto const pieces = sum(torrents, &Torrent::piece_count);
+        auto const size = sum(torrents, &Torrent::total_size).base_quantity();
         auto const piece_size = uniform_value(torrents, &Torrent::piece_size).value_or(0U);
 
         if (size == 0) {
