@@ -50,6 +50,8 @@ struct TorrentFile {
         return { have, size };
     }
 
+    [[nodiscard]] constexpr bool operator==(TorrentFile const& that) const noexcept = default;
+
     template<auto MemberPtr>
     using Field = tr::serializer::Field<MemberPtr>;
 
@@ -387,6 +389,14 @@ public:
     [[nodiscard]] constexpr auto const& download_dir() const noexcept
     {
         return download_dir_;
+    }
+
+    // where the torrent's files are now: `download_dir()`, or the incomplete dir
+    // while downloading. `download_dir()` until a row carries `current_dir`, which
+    // sessions older than 4.2 never send.
+    [[nodiscard]] auto const& current_dir() const noexcept
+    {
+        return std::empty(current_dir_) ? download_dir_ : current_dir_;
     }
 
     [[nodiscard]] constexpr auto const& labels() const noexcept
@@ -896,6 +906,7 @@ private:
     std::vector<tr::shared_string> sitenames_;
     tr::shared_string comment_;
     tr::shared_string creator_;
+    tr::shared_string current_dir_;
     tr::shared_string download_dir_;
     tr::shared_string error_string_;
     tr::shared_string primary_mime_type_;
@@ -978,6 +989,7 @@ public:
         Field<&Torrent::comment_>{ TR_KEY_comment },
         Field<&Torrent::corrupt_ever_>{ TR_KEY_corrupt_ever },
         Field<&Torrent::creator_>{ TR_KEY_creator },
+        Field<&Torrent::current_dir_>{ TR_KEY_current_dir },
         Field<&Torrent::date_created_>{ TR_KEY_date_created },
         Field<&Torrent::desired_available_>{ TR_KEY_desired_available },
         Field<&Torrent::download_dir_>{ TR_KEY_download_dir },

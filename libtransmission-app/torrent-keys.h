@@ -45,6 +45,7 @@ namespace detail
 // clang-format off
 inline constexpr auto MainInfoKeys = std::to_array<tr_quark>({
     TR_KEY_added_date,
+    TR_KEY_current_dir,
     TR_KEY_download_dir,
     TR_KEY_file_count,
     TR_KEY_hash_string,
