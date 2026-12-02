@@ -224,7 +224,7 @@ tr_open_files::Handle tr_open_files::get(
     // The descriptor is owned from here on, so returning early closes it.
     auto file = std::make_shared<OpenFile const>(fd, writable, sequential);
 
-    if (writable && !already_existed && allocation != tr_file_preallocation::None) {
+    if (writable && !already_existed && file_size > 0U && allocation != tr_file_preallocation::None) {
         bool success = false;
         char const* type = nullptr;
 
