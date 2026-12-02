@@ -740,9 +740,7 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
     // the rest of the func is session_ responding to settings changes
 
     if (force || new_settings.disk_write_budget_mib != old_settings.disk_write_budget_mib) {
-        static auto constexpr MaxRetainedBytes = size_t{ 32U * 1024U * 1024U };
-        local_data.set_retained_bytes(
-            static_cast<size_t>(std::min<uint64_t>(MaxRetainedBytes, effective_write_budget_bytes() / 2U)));
+        local_data.set_retained_bytes(effective_write_budget_bytes() / 2U);
     }
 
     if (auto const& val = new_settings.log_level; force || val != old_settings.log_level) {

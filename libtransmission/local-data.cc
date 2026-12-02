@@ -573,11 +573,11 @@ tr_disk_activity LocalData::activity() const
     return activity;
 }
 
-void LocalData::set_retained_bytes(size_t const bytes)
+void LocalData::set_retained_bytes(uint64_t const bytes)
 {
-    retained_bytes_ = bytes;
+    retained_bytes_ = static_cast<size_t>(std::min<uint64_t>(bytes, MaxRetainedBytes));
     if (threaded_) {
-        threaded_->set_retained_bytes(bytes);
+        threaded_->set_retained_bytes(retained_bytes_);
     }
 }
 

@@ -295,8 +295,9 @@ public:
     // itself. Leaves the session's fields alone. Callable from any thread.
     [[nodiscard]] tr_disk_activity activity() const;
 
-    // Sizes the cache of recently written blocks kept for piece hashing.
-    void set_retained_bytes(size_t bytes);
+    // Sizes the cache of recently written blocks kept for piece hashing,
+    // up to MaxRetainedBytes.
+    void set_retained_bytes(uint64_t bytes);
 
     [[nodiscard]] size_t retained_bytes() const noexcept
     {
@@ -322,7 +323,7 @@ private:
     // About 10 ms of reading from a USB 2 drive
     static auto constexpr SessionThreadHashSpanBytes = size_t{ 256U * 1024U };
 
-    static auto constexpr DefaultRetainedBytes = size_t{ 32U * 1024U * 1024U };
+    static auto constexpr MaxRetainedBytes = size_t{ 32U * 1024U * 1024U };
 
     // The backends write it, and any thread reads it, so it outlives them.
     std::unique_ptr<DiskActivityBoard> board_;
@@ -332,7 +333,7 @@ private:
     std::vector<uint8_t> scratch_;
 
     std::shared_ptr<detail::ThreadedLocalData> threaded_;
-    size_t retained_bytes_ = DefaultRetainedBytes;
+    size_t retained_bytes_ = MaxRetainedBytes;
 };
 
 namespace detail
