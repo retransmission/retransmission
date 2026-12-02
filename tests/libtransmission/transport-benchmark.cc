@@ -350,6 +350,50 @@ private:
     tr_socket_address address_;
 };
 
+// Whether a socket of this type can bind this address now. A missing address family counts as yes:
+// the session can't bind there either, so it doesn't try.
+[[nodiscard]] bool canBind(tr_socket_address const& at, int const type)
+{
+    auto [addr, len] = at.to_sockaddr();
+    auto const sock = socket(addr.ss_family, type, 0);
+    if (!is_valid_socket(sock)) {
+        return true;
+    }
+    auto const bound = bind(sock, reinterpret_cast<sockaddr*>(&addr), len) == 0;
+    tr_net_close_socket(sock);
+    return bound;
+}
+
+// A port that a loopback session can bind for TCP and UDP on 127.0.0.1 and ::1. A session that picks its
+// own (peer-port-random-on-start) doesn't check, so dozens of benchmarks on one host collide. The kernel
+// picks a free UDP port; the other three binds are checked. Another process can still take the port
+// before the session binds it, but the kernel's random pick makes that unlikely.
+[[nodiscard]] tr_port freeLoopbackPort()
+{
+    auto const ipv4 = *tr_address::from_string("127.0.0.1"sv);
+    auto const ipv6 = *tr_address::from_string("::1"sv);
+    // A port free for UDP is rarely taken for TCP or on ::1, so a few tries are plenty.
+    for (int attempt = 0; attempt < 16; ++attempt) {
+        auto [addr, len] = tr_socket_address{ ipv4, tr_port{} }.to_sockaddr();
+        auto const udp = socket(addr.ss_family, SOCK_DGRAM, 0);
+        if (!is_valid_socket(udp)) {
+            break;
+        }
+        auto port = tr_port{};
+        if (bind(udp, reinterpret_cast<sockaddr*>(&addr), len) == 0 &&
+            getsockname(udp, reinterpret_cast<sockaddr*>(&addr), &len) == 0) {
+            port = tr_socket_address::from_sockaddr(reinterpret_cast<sockaddr const*>(&addr))->port();
+        }
+        auto const usable = !port.empty() && canBind({ ipv4, port }, SOCK_STREAM) && canBind({ ipv6, port }, SOCK_DGRAM) &&
+            canBind({ ipv6, port }, SOCK_STREAM);
+        tr_net_close_socket(udp);
+        if (usable) {
+            return port;
+        }
+    }
+    throw std::runtime_error{ "couldn't find a free loopback port" };
+}
+
 // Where a session binds: loopback when both ends share the process, any address for --connect,
 // and the given address and port for --listen.
 enum class Bind : uint8_t {
@@ -374,10 +418,12 @@ public:
         if (bind == Bind::Listen) {
             (at.address().is_ipv4() ? ipv4 : ipv6) = at.address().display_name();
             settings.insert_or_assign(TR_KEY_peer_port, at.port().host());
+        } else if (bind == Bind::Loopback) {
+            settings.insert_or_assign(TR_KEY_peer_port, freeLoopbackPort().host());
         }
         settings.insert_or_assign(TR_KEY_bind_address_ipv4, ipv4);
         settings.insert_or_assign(TR_KEY_bind_address_ipv6, ipv6);
-        settings.insert_or_assign(TR_KEY_peer_port_random_on_start, bind != Bind::Listen);
+        settings.insert_or_assign(TR_KEY_peer_port_random_on_start, bind == Bind::Any);
         settings.insert_or_assign(TR_KEY_port_forwarding_enabled, false);
         settings.insert_or_assign(TR_KEY_dht_enabled, false);
         settings.insert_or_assign(TR_KEY_lpd_enabled, false);
