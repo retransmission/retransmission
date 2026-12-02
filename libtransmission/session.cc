@@ -1452,7 +1452,7 @@ void tr_session::closeImplPart2(std::promise<void>* closed_promise)
     collect_files_created();
     stats().save();
     peer_mgr_.reset();
-    local_data.close_all();
+    open_files_.close_all();
     tr_utp_close(this);
     this->udp_core_.reset();
 

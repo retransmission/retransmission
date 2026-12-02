@@ -537,14 +537,6 @@ public:
         }
     }
 
-    void clear()
-    {
-        auto const lock = std::scoped_lock{ mutex_ };
-        entries_.clear();
-        lru_.clear();
-        bytes_ = 0U;
-    }
-
 private:
     struct Key {
         tr_torrent_id_t tor_id;
@@ -816,21 +808,39 @@ public:
         submit_disk_work(id, std::move(body));
     }
 
-    // The two closes below are barriers that are done once the session
-    // thread reaches them. They take the files out of the pool, so that
-    // the next op opens them afresh, and leave the closing itself to the
-    // short lane: close() can wait on the disk. The lane works in order,
-    // so the files are closed before any removal, rename, move, or cleanup
-    // that is enqueued afterwards gets to run.
+    // The two closes below are barriers. Without `sync_complete`, they take
+    // the files out of the pool, leave the closing itself to the short lane,
+    // and invoke `on_close` immediately. With `sync_complete`, they keep the
+    // barrier up while the short lane closes the handles and syncs `.part`
+    // suffixes before invoking `on_close`.
 
-    void close_torrent(tr_torrent_id_t const id, OnClose on_close)
+    void close_torrent(tr_torrent_id_t const id, OnClose on_close, std::optional<tr_bitfield> sync_complete)
     {
         submit(
             id,
             BarrierOp{ .body =
-                           [this, id, on_close = std::move(on_close)] {
-                               close_on_short_lane(open_files_.close_torrent(id));
+                           [this, id, on_close = std::move(on_close), sync_complete = std::move(sync_complete)] mutable {
+                               auto files = open_files_.close_torrent(id);
                                forget(id);
+
+                               if (sync_complete) {
+                                   if (auto desc = provider_(id); desc) {
+                                       close_and_run_on_short_lane(
+                                           id,
+                                           std::move(files),
+                                           [desc = std::move(desc), complete = std::move(*sync_complete)] {
+                                               for (
+                                                   tr_file_index_t file = 0, n_files = desc->files.file_count(); file < n_files;
+                                                   ++file) {
+                                                   sync_partial_suffix_on_disk(*desc, file, complete.test(file));
+                                               }
+                                           },
+                                           std::move(on_close));
+                                       return true;
+                                   }
+                               }
+
+                               close_on_short_lane(std::move(files));
                                if (on_close) {
                                    on_close(id);
                                }
@@ -841,84 +851,34 @@ public:
 
     // A barrier on the file's bytes alone, or on the whole torrent if the
     // torrent has no such file.
-    void close_file(tr_torrent_id_t const id, tr_file_index_t const file, OnClose on_close)
+    void close_file(tr_torrent_id_t const id, tr_file_index_t const file, OnClose on_close, std::optional<bool> sync_complete)
     {
         submit(
             id,
             BarrierOp{ .body =
-                           [this, id, file, on_close = std::move(on_close)] {
-                               close_on_short_lane(take_file_handle(id, file));
+                           [this, id, file, on_close = std::move(on_close), sync_complete] mutable {
+                               auto files = take_file_handle(id, file);
+
+                               if (sync_complete) {
+                                   if (auto desc = provider_(id); desc && file < desc->files.file_count()) {
+                                       close_and_run_on_short_lane(
+                                           id,
+                                           std::move(files),
+                                           [desc = std::move(desc), file, is_complete = *sync_complete] {
+                                               sync_partial_suffix_on_disk(*desc, file, is_complete);
+                                           },
+                                           std::move(on_close));
+                                       return true;
+                                   }
+                               }
+
+                               close_on_short_lane(std::move(files));
                                if (on_close) {
                                    on_close(id);
                                }
                                return false;
                            },
                        .span = file_span_of(id, file) });
-    }
-
-    // Closes `file` on the short lane and renames its `.part` suffix there
-    // once the handle is closed. The per-file barrier stays up until done so
-    // ops on other files keep flowing while ops on `file` wait for the rename.
-    void sync_file_suffix(tr_torrent_id_t const id, tr_file_index_t const file, bool const is_complete, OnClose on_done)
-    {
-        submit(
-            id,
-            BarrierOp{ .body =
-                           [this, id, file, is_complete, on_done = std::move(on_done)] mutable {
-                               auto files = take_file_handle(id, file);
-                               auto desc = provider_(id);
-                               if (!desc || file >= desc->files.file_count()) {
-                                   close_on_short_lane(std::move(files));
-                                   if (on_done) {
-                                       on_done(id);
-                                   }
-                                   return false;
-                               }
-
-                               close_and_run_on_short_lane(
-                                   id,
-                                   std::move(files),
-                                   [desc = std::move(desc), file, is_complete] {
-                                       sync_partial_suffix_on_disk(*desc, file, is_complete);
-                                   },
-                                   std::move(on_done));
-                               return true;
-                           },
-                       .span = file_span_of(id, file) });
-    }
-
-    // Closes the torrent's files on the short lane and syncs every file's
-    // `.part` suffix there once the handles are closed.
-    void sync_partial_suffixes(tr_torrent_id_t const id, tr_bitfield files_complete, OnClose on_done)
-    {
-        submit(
-            id,
-            BarrierOp{
-                .body =
-                    [this, id, files_complete = std::move(files_complete), on_done = std::move(on_done)] mutable {
-                        auto files = open_files_.close_torrent(id);
-                        forget(id);
-                        auto desc = provider_(id);
-                        if (!desc) {
-                            close_on_short_lane(std::move(files));
-                            if (on_done) {
-                                on_done(id);
-                            }
-                            return false;
-                        }
-
-                        close_and_run_on_short_lane(
-                            id,
-                            std::move(files),
-                            [desc = std::move(desc), files_complete = std::move(files_complete)] {
-                                for (tr_file_index_t file = 0, n_files = desc->files.file_count(); file < n_files; ++file) {
-                                    sync_partial_suffix_on_disk(*desc, file, files_complete.test(file));
-                                }
-                            },
-                            std::move(on_done));
-                        return true;
-                    },
-                .span = {} });
     }
 
     [[nodiscard]] bool admin_op_pending(tr_torrent_id_t const id) const
@@ -939,11 +899,6 @@ public:
     void forget(tr_torrent_id_t const id)
     {
         retained_.forget(id);
-    }
-
-    void forget_all()
-    {
-        retained_.clear();
     }
 
     // Block until every op in flight, and every op those completions
@@ -2580,14 +2535,24 @@ void LocalData::write(
     std::move(on_write)(id, byte_span, error);
 }
 
-void LocalData::close_torrent(tr_torrent_id_t const tor_id, OnClose on_close) // NOLINT(performance-unnecessary-value-param)
+void LocalData::close_torrent(
+    tr_torrent_id_t const tor_id,
+    OnClose on_close, // NOLINT(performance-unnecessary-value-param)
+    std::optional<tr_bitfield> sync_complete) // NOLINT(performance-unnecessary-value-param)
 {
     if (threaded_) {
-        threaded_->close_torrent(tor_id, std::move(on_close));
+        threaded_->close_torrent(tor_id, std::move(on_close), std::move(sync_complete));
         return;
     }
 
     open_files_.close_torrent(tor_id);
+    if (sync_complete) {
+        if (auto const desc = provider_(tor_id); desc) {
+            for (tr_file_index_t file = 0, n_files = desc->files.file_count(); file < n_files; ++file) {
+                sync_partial_suffix_on_disk(*desc, file, sync_complete->test(file));
+            }
+        }
+    }
     if (on_close) {
         on_close(tor_id);
     }
@@ -2596,99 +2561,50 @@ void LocalData::close_torrent(tr_torrent_id_t const tor_id, OnClose on_close) //
 void LocalData::close_file(
     tr_torrent_id_t const tor_id,
     tr_file_index_t const file_num,
-    OnClose on_close) // NOLINT(performance-unnecessary-value-param)
+    OnClose on_close, // NOLINT(performance-unnecessary-value-param)
+    std::optional<bool> const sync_complete)
 {
     if (threaded_) {
-        threaded_->close_file(tor_id, file_num, std::move(on_close));
+        threaded_->close_file(tor_id, file_num, std::move(on_close), sync_complete);
         return;
     }
 
     open_files_.close_file(tor_id, file_num);
+    if (sync_complete) {
+        if (auto const desc = provider_(tor_id); desc && file_num < desc->files.file_count()) {
+            sync_partial_suffix_on_disk(*desc, file_num, *sync_complete);
+        }
+    }
     if (on_close) {
         on_close(tor_id);
     }
 }
 
-void LocalData::sync_file_suffix(
-    tr_torrent_id_t const tor_id,
-    tr_file_index_t const file_num,
-    bool const is_complete,
-    OnClose on_done) // NOLINT(performance-unnecessary-value-param)
+void LocalData::move(tr_torrent_id_t const id, MoveRequest request) // NOLINT(performance-unnecessary-value-param)
 {
     if (threaded_) {
-        threaded_->sync_file_suffix(tor_id, file_num, is_complete, std::move(on_done));
-        return;
-    }
-
-    open_files_.close_file(tor_id, file_num);
-    if (auto const desc = provider_(tor_id); desc && file_num < desc->files.file_count()) {
-        sync_partial_suffix_on_disk(*desc, file_num, is_complete);
-    }
-    if (on_done) {
-        on_done(tor_id);
-    }
-}
-
-void LocalData::sync_partial_suffixes(
-    tr_torrent_id_t const tor_id,
-    tr_bitfield files_complete, // NOLINT(performance-unnecessary-value-param)
-    OnClose on_done) // NOLINT(performance-unnecessary-value-param)
-{
-    if (threaded_) {
-        threaded_->sync_partial_suffixes(tor_id, std::move(files_complete), std::move(on_done));
-        return;
-    }
-
-    open_files_.close_torrent(tor_id);
-    if (auto const desc = provider_(tor_id); desc) {
-        for (tr_file_index_t file = 0, n_files = desc->files.file_count(); file < n_files; ++file) {
-            sync_partial_suffix_on_disk(*desc, file, files_complete.test(file));
-        }
-    }
-    if (on_done) {
-        on_done(tor_id);
-    }
-}
-
-void LocalData::close_all()
-{
-    if (threaded_) {
-        threaded_->drain_all();
-        threaded_->forget_all();
-    }
-
-    open_files_.close_all();
-}
-
-void LocalData::move(
-    tr_torrent_id_t const id,
-    MoveParent parent, // NOLINT(performance-unnecessary-value-param)
-    OnMove on_move, // NOLINT(performance-unnecessary-value-param)
-    OnPlaced on_placed) // NOLINT(performance-unnecessary-value-param)
-{
-    if (threaded_) {
-        threaded_->move(id, std::move(parent), std::move(on_move), std::move(on_placed));
+        threaded_->move(id, std::move(request.parent), std::move(request.on_done), std::move(request.on_placed));
         return;
     }
 
     // See Threaded::submit_disk_work().
     open_files_.close_torrent(id);
 
-    auto const target = parent();
+    auto const target = request.parent();
     auto error = tr_error{};
     if (!std::empty(target.parent)) {
         if (auto const desc = provider_(id); !desc) {
             error = tr_error::from_errno(EINVAL);
         } else if (auto const leftovers = place_files(*board_, desc, target, error); leftovers) {
-            if (on_placed) {
-                on_placed(id, target.parent);
+            if (request.on_placed) {
+                request.on_placed(id, target.parent);
             }
             remove_leftovers(*board_, *leftovers, target);
         }
     }
 
-    if (on_move) {
-        on_move(id, target.parent, error);
+    if (request.on_done) {
+        request.on_done(id, target.parent, error);
     }
 }
 
@@ -2710,33 +2626,25 @@ void LocalData::remove(
     }
 }
 
-void LocalData::rename(
-    tr_torrent_id_t const id,
-    std::string_view const oldpath,
-    std::string_view const newname,
-    RenameCheck check, // NOLINT(performance-unnecessary-value-param)
-    OnRename on_rename) // NOLINT(performance-unnecessary-value-param)
+void LocalData::rename(tr_torrent_id_t const id, RenameRequest request) // NOLINT(performance-unnecessary-value-param)
 {
     if (threaded_) {
-        threaded_->rename(id, std::string{ oldpath }, std::string{ newname }, std::move(check), std::move(on_rename));
+        threaded_->rename(
+            id,
+            std::string{ request.oldpath },
+            std::string{ request.newname },
+            std::move(request.check),
+            std::move(request.on_done));
         return;
     }
 
-    auto error = check();
+    auto error = request.check();
     if (!error) {
         open_files_.close_torrent(id);
         auto const desc = provider_(id);
-        error = desc ? rename_on_disk(*board_, desc, oldpath, newname) : tr_error::from_errno(EINVAL);
+        error = desc ? rename_on_disk(*board_, desc, request.oldpath, request.newname) : tr_error::from_errno(EINVAL);
     }
-    on_rename(id, error);
-}
-
-void LocalData::shutdown()
-{
-    if (threaded_) {
-        threaded_->drain_all();
-        threaded_.reset(); // which stops the workers
-    }
+    request.on_done(id, error);
 }
 
 void LocalData::begin_shutdown()
@@ -2804,13 +2712,6 @@ std::optional<uint64_t> LocalData::spare_write_bytes(uint64_t const requested) c
     return *write_budget_ - std::min(*write_budget_, in_flight);
 }
 
-void LocalData::set_workers_paused(bool const paused)
-{
-    if (threaded_) {
-        threaded_->set_paused(paused);
-    }
-}
-
 struct detail::LocalDataTestAccess {
     static void start_threadless(
         LocalData& local_data,
@@ -2829,6 +2730,26 @@ struct detail::LocalDataTestAccess {
             worker_count,
             local_data.retained_bytes(),
             seed);
+    }
+
+    static void shutdown(LocalData& local_data)
+    {
+        if (local_data.threaded_) {
+            local_data.threaded_->drain_all();
+            local_data.threaded_.reset();
+        }
+    }
+
+    static void set_workers_paused(LocalData& local_data, bool const paused)
+    {
+        if (local_data.threaded_) {
+            local_data.threaded_->set_paused(paused);
+        }
+    }
+
+    [[nodiscard]] static bool is_synchronous(LocalData const& local_data) noexcept
+    {
+        return !local_data.threaded_;
     }
 
     [[nodiscard]] static LocalData::Threaded* threaded(LocalData& local_data) noexcept
@@ -2853,6 +2774,21 @@ void detail::deliver(LocalData& local_data)
     if (auto* const threaded = LocalDataTestAccess::threaded(local_data); threaded != nullptr) {
         threaded->deliver();
     }
+}
+
+void detail::shutdown(LocalData& local_data)
+{
+    LocalDataTestAccess::shutdown(local_data);
+}
+
+void detail::set_workers_paused(LocalData& local_data, bool const paused)
+{
+    LocalDataTestAccess::set_workers_paused(local_data, paused);
+}
+
+bool detail::is_synchronous(LocalData const& local_data) noexcept
+{
+    return LocalDataTestAccess::is_synchronous(local_data);
 }
 
 } // namespace tr
