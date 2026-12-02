@@ -131,6 +131,11 @@ super-packets as one packet, so for TCP that queue holds more bytes than for µT
 `--queue-ms N` makes it a shallow buffer of N ms at each phase's rate, limited in
 bytes, so a transport that overfills it loses packets.
 
+Only the data crosses the bottleneck. The receiving end binds 127.0.0.2, and the
+ACKs back to the sender take a return path with only the delay, as on a real
+link, where each direction has its own queue. With one shared queue, the ACKs
+would take half its 1000 slots.
+
 A failed phase tells you that congestion control broke, not how. For that,
 `--csv FILE` also writes the run second by second: link and transfer rate,
 queueing delay, the netem queue's throughput, drops and length, the namespace's

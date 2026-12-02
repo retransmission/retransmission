@@ -39,7 +39,9 @@ The exit status is 0 when every phase passes.
 The bottleneck queue holds 1000 packets: seconds of data at these rates, like a bufferbloated
 home router, so congestion shows as delay and nothing is dropped. --queue-ms N sizes it to N ms
 at each phase's rate instead, like a shallow router buffer, so a transport that overfills it
-loses packets. --csv writes the run second by second, or every --csv-interval seconds: link rate,
+loses packets. Only the data crosses the bottleneck: the receiving end binds 127.0.0.2, and the ACKs
+back to the sender take a return path with only the delay, as each direction of a real link has its
+own queue. --csv writes the run second by second, or every --csv-interval seconds: link rate,
 transfer rate, queueing delay, and the netem queue's drops and length (support/choke-chart.py draws it).
 
 --utp-connections N runs N µTP transfers through the same bottleneck at once, and --tcp-alongside
@@ -79,11 +81,20 @@ MAX_UTP_QUEUE_DELAY_MS = 150.0
 # netem's queue, in packets, unless --queue-ms sizes it. At the slowest long phase this holds
 # about 3 s of MTU-sized packets: a deep buffer, in which congestion shows as delay, not loss.
 # TCP's GSO super-packets count as one packet each, so for TCP the queue holds more bytes.
+# netem's limit also counts the packets waiting out their delay; netem_limit() adds room for them.
 NETEM_LIMIT = 1000
 
 # The split-only tbf in front of a dropping or reordering netem, when it doesn't carry the link's rate.
 # Far above what one µTP or TCP connection on loopback reaches.
 SPLIT_RATE_MBIT = 100_000
+
+# The benchmark's receiving end binds this address. Packets to it, the data, cross the bottleneck; packets
+# back to the sender, the ACKs, take a return path with only the delay, as on a real link, where each
+# direction has its own queue.
+RECEIVER_ADDRESS = "127.0.0.2"
+# A netem that only delays, such as the return path's, holds just the packets waiting out half the RTT.
+# ACKs, or µTP's MTU-sized datagrams, at the fastest loopback rates fill a few thousand of its slots.
+DELAY_ONLY_LIMIT = 100_000
 
 DEFAULT_IMAGE = "debian:trixie-slim"
 
@@ -95,8 +106,16 @@ class Phase:
     start: float = 0.0  # seconds after the benchmark started
 
 
+def netem_limit(rtt_ms: float, rate_mbit: float | None, mtu: int) -> int:
+    """NETEM_LIMIT for the queue, plus half an RTT, netem's delay, of MTU-sized packets at rate_mbit for
+    those waiting out their delay. Without a rate the netem isn't the bottleneck and only delays."""
+    if not rate_mbit:
+        return DELAY_ONLY_LIMIT
+    return NETEM_LIMIT + math.ceil(rate_mbit * 1e6 / 8 * rtt_ms / 2 / 1000 / mtu)
+
+
 def netem_args(rtt_ms: float, rate_mbit: float | None, loss_percent: float = 0.0,
-               reorder_percent: float = 0.0, limit: int = NETEM_LIMIT) -> str:
+               reorder_percent: float = 0.0, limit: int = DELAY_ONLY_LIMIT) -> str:
     # Every packet crosses loopback's egress once each way, so half the RTT per crossing.
     args = f"delay {int(rtt_ms * 500)}us limit {limit}"
     if loss_percent:
@@ -121,31 +140,44 @@ def tbf_args(rate_mbit: float, queue_ms: float, mtu: int) -> str:
 
 def link_setup(rtt_ms: float, rate_mbit: float | None, loss_percent: float, queue_ms: float | None,
                mtu: int, reorder_percent: float = 0.0) -> list[str]:
+    """A prio root with two paths: band 1:1, the data path to RECEIVER_ADDRESS, and band 1:2 for
+    everything else, the return path. Everything starts in 1:2; a filter moves the data to 1:1."""
+    paths = [
+        "tc qdisc add dev lo root handle 1: prio bands 2 priomap " + " ".join(["1"] * 16),
+        f"tc qdisc add dev lo parent 1:2 handle 2: netem "
+        f"{netem_args(rtt_ms, None, loss_percent, reorder_percent)}",
+        f"tc filter add dev lo parent 1: protocol ip u32 match ip dst {RECEIVER_ADDRESS}/32 flowid 1:1",
+    ]
+    return paths + data_path(rtt_ms, rate_mbit, loss_percent, queue_ms, mtu, reorder_percent)
+
+
+def data_path(rtt_ms: float, rate_mbit: float | None, loss_percent: float, queue_ms: float | None,
+              mtu: int, reorder_percent: float) -> list[str]:
     if loss_percent or reorder_percent:
         # tbf splits GSO packets into datagrams, then netem delays, drops and reorders them,
         # and with --queue-ms a second tbf rate-limits them into a byte-limited queue.
         split_rate = rate_mbit if rate_mbit and not queue_ms else SPLIT_RATE_MBIT
-        # netem's limit also counts the split datagrams waiting out their delay; a whole RTT at
-        # split_rate covers both directions.
-        delay_line = math.ceil(split_rate * 1e6 / 8 * rtt_ms / 1000 / mtu)
-        setup = [f"tc qdisc add dev lo root handle 1: tbf rate {split_rate}mbit burst {2 * mtu} "
+        limit = netem_limit(rtt_ms, split_rate, mtu)
+        setup = [f"tc qdisc add dev lo parent 1:1 handle 10: tbf rate {split_rate}mbit burst {2 * mtu} "
                  f"limit {NETEM_LIMIT * mtu}",
-                 f"tc qdisc add dev lo parent 1:1 handle 10: netem "
-                 f"{netem_args(rtt_ms, None, loss_percent, reorder_percent, NETEM_LIMIT + delay_line)}"]
+                 f"tc qdisc add dev lo parent 10:1 handle 20: netem "
+                 f"{netem_args(rtt_ms, None, loss_percent, reorder_percent, limit)}"]
         if queue_ms:
-            setup.append(f"tc qdisc add dev lo parent 10:1 handle 20: tbf {tbf_args(rate_mbit, queue_ms, mtu)}")
+            setup.append(f"tc qdisc add dev lo parent 20:1 handle 30: tbf {tbf_args(rate_mbit, queue_ms, mtu)}")
         return setup
     if not queue_ms:
-        return [f"tc qdisc add dev lo root netem {netem_args(rtt_ms, rate_mbit)}"]
+        netem = netem_args(rtt_ms, rate_mbit, limit=netem_limit(rtt_ms, rate_mbit, mtu))
+        return [f"tc qdisc add dev lo parent 1:1 handle 10: netem {netem}"]
     # netem delays, then tbf rate-limits into a byte-limited queue.
-    return [f"tc qdisc add dev lo root handle 1: netem {netem_args(rtt_ms, None)}",
-            f"tc qdisc add dev lo parent 1:1 handle 10: tbf {tbf_args(rate_mbit, queue_ms, mtu)}"]
+    return [f"tc qdisc add dev lo parent 1:1 handle 10: netem {netem_args(rtt_ms, None)}",
+            f"tc qdisc add dev lo parent 10:1 handle 20: tbf {tbf_args(rate_mbit, queue_ms, mtu)}"]
 
 
 def link_change(rtt_ms: float, rate_mbit: float, queue_ms: float | None, mtu: int) -> str:
     if not queue_ms:
-        return f"tc qdisc change dev lo root netem {netem_args(rtt_ms, rate_mbit)}"
-    return f"tc qdisc change dev lo parent 1:1 handle 10: tbf {tbf_args(rate_mbit, queue_ms, mtu)}"
+        netem = netem_args(rtt_ms, rate_mbit, limit=netem_limit(rtt_ms, rate_mbit, mtu))
+        return f"tc qdisc change dev lo parent 1:1 handle 10: netem {netem}"
+    return f"tc qdisc change dev lo parent 10:1 handle 20: tbf {tbf_args(rate_mbit, queue_ms, mtu)}"
 
 
 def link_mib_s(rate_mbit: float) -> float:
@@ -188,7 +220,7 @@ def container_script(benchmark_cmd: list[str], rtt_ms: float, phases: list[Phase
         "mkdir -m 1777 -p /tmp/link",
     ]
     as_caller = f"setpriv --reuid={uid} --regid={gid} --clear-groups env HOME=/tmp TMPDIR=/tmp "
-    run = as_caller + shlex.join(benchmark_cmd)
+    run = as_caller + shlex.join([*benchmark_cmd, "--receiver-address", RECEIVER_ADDRESS])
     if not phases and perf:
         report = "perf report -i /tmp/link/perf.data --stdio -g none --percent-limit 1"
         lines += [
@@ -209,9 +241,9 @@ def container_script(benchmark_cmd: list[str], rtt_ms: float, phases: list[Phase
 
     lines += [
         # base RTT before any load
-        "ping -n -q -c 5 -i 0.2 127.0.0.1"
+        f"ping -n -q -c 5 -i 0.2 {RECEIVER_ADDRESS}"
         " | sed -n 's/^rtt .* = [0-9.]*\\/\\([0-9.]*\\)\\/.*/base_rtt_ms \\1/p'",
-        "ping -n -D -i 0.2 127.0.0.1 > /tmp/link/ping.txt 2>&1 &",
+        f"ping -n -D -i 0.2 {RECEIVER_ADDRESS} > /tmp/link/ping.txt 2>&1 &",
         "PING=$!",
         f"STATS_INTERVAL={stats_interval:g}",
         f"( {STATS_LOGGER} ) > /tmp/link/stats.txt &",
@@ -222,7 +254,8 @@ def container_script(benchmark_cmd: list[str], rtt_ms: float, phases: list[Phase
         "ALONGSIDE=",
     ]
     for i, cmd in enumerate(alongside, 1):
-        lines += [f"{as_caller + shlex.join(cmd)} > /tmp/link/bench-{i}.txt 2>&1 &",
+        lines += [f"{as_caller + shlex.join([*cmd, '--receiver-address', RECEIVER_ADDRESS])} "
+                  f"> /tmp/link/bench-{i}.txt 2>&1 &",
                   'ALONGSIDE="$ALONGSIDE $!"']
     for previous, phase in zip(phases, phases[1:]):
         lines += [
@@ -231,9 +264,11 @@ def container_script(benchmark_cmd: list[str], rtt_ms: float, phases: list[Phase
         ]
     lines += [
         "set +e",
-        "wait $BENCH",
-        "STATUS=$?",
-        "for P in $ALONGSIDE; do wait $P || STATUS=$?; done",
+        "STATUS=0",
+        # "failed N CODE": transfer N (0 is the first) exited with CODE; the others still report.
+        "wait $BENCH || { STATUS=$?; echo failed 0 $STATUS; }",
+        "N=0",
+        "for P in $ALONGSIDE; do N=$((N + 1)); wait $P || { STATUS=$?; echo failed $N $STATUS; }; done",
         "kill $PING $STATS",
         "cat /tmp/link/bench.txt",
         *(f"echo flow {i}; cat /tmp/link/bench-{i}.txt" for i in range(1, len(alongside) + 1)),
@@ -277,23 +312,24 @@ class ChokeOutput:
     stats: dict[str, list[tuple[float, dict[str, float]]]] = field(default_factory=dict)
     # every transfer's samples, by transport and then by transfer, the first transfer included
     flows: dict[str, dict[int, list[tuple[float, float]]]] = field(default_factory=dict)
+    failed: dict[int, int] = field(default_factory=dict)  # exit status of each transfer that failed
 
 
 def parse_stats(kind: str, text: str) -> dict[str, float]:
     values: dict[str, float] = {}
     if kind == "qdisc":
-        # With --queue-ms, a netem and a tbf: drops and backlogs add up; the root counts what was sent.
+        # The data path only: the prio root (1:) adds up both paths, and 2: is the return path.
+        text = "".join(q for q in re.split(r"(?=\bqdisc \w+ )", text) if not re.match(r"qdisc \w+ [12]: ", q))
+        # With --queue-ms, a netem with a tbf below it. The netem's sent, drops and backlog include the
+        # tbf's, so they come from the first qdisc; overlimits are each qdisc's own and add up.
         # Each qdisc repeats "requeues N" after its backlog; count the one in parentheses.
-        for name, pattern in (("dropped", r"\bdropped (\d+)"), ("overlimits", r"\boverlimits (\d+)"),
-                              ("requeues", r"\brequeues (\d+)\)")):
+        for name, pattern in (("overlimits", r"\boverlimits (\d+)"), ("requeues", r"\brequeues (\d+)\)")):
             values[name] = float(sum(int(n) for n in re.findall(pattern, text)))
-        if m := re.search(r"Sent (\d+) bytes (\d+) pkt", text):
-            values["sent_bytes"], values["sent_pkts"] = float(m[1]), float(m[2])
-        backlogs = re.findall(r"backlog (\d+(?:\.\d+)?)([KMG]?)b (\d+)p", text)
-        if backlogs:
+        if m := re.search(r"Sent (\d+) bytes (\d+) pkt \(dropped (\d+)", text):
+            values["sent_bytes"], values["sent_pkts"], values["dropped"] = float(m[1]), float(m[2]), float(m[3])
+        if m := re.search(r"backlog (\d+(?:\.\d+)?)([KMG]?)b (\d+)p", text):
             scale = {"": 1, "K": 1024, "M": 1024**2, "G": 1024**3}
-            values["backlog_bytes"] = sum(float(b) * scale[unit] for b, unit, _ in backlogs)
-            values["backlog_pkts"] = float(sum(int(n) for _, _, n in backlogs))
+            values["backlog_bytes"], values["backlog_pkts"] = float(m[1]) * scale[m[2]], float(m[3])
     elif kind == "snmp":
         for key, value in re.findall(r"(\w+:\w+)=(-?\d+)", text):
             values[key] = float(value)
@@ -321,6 +357,8 @@ def parse_choke_output(stdout: str) -> ChokeOutput:
             flow, sample_offset = int(fields[1]), 0.0
         elif fields[:1] == ["start"]:
             out.start = float(fields[1])
+        elif fields[:1] == ["failed"]:
+            out.failed[int(fields[1])] = int(fields[2])
         elif fields[:1] == ["base_rtt_ms"]:
             out.base_rtt_ms = float(fields[1])
         elif fields[:1] == ["started"] and out.start is not None:
@@ -342,9 +380,9 @@ def parse_choke_output(stdout: str) -> ChokeOutput:
 
 
 def queue_delays(pings: list[tuple[float, float]], base_rtt_ms: float, lo: float, hi: float) -> list[float]:
-    """Queueing delay of each ping in (lo, hi]. Loopback has one queue, and both the ping and its reply
-    wait in it. A ping faster than the base RTT measured no queue."""
-    return [max(0.0, (rtt - base_rtt_ms) / 2) for t, rtt in pings if lo < t <= hi]
+    """Queueing delay of each ping in (lo, hi]. The ping waits in the bottleneck queue; its reply comes
+    back on the return path. A ping faster than the base RTT measured no queue."""
+    return [max(0.0, rtt - base_rtt_ms) for t, rtt in pings if lo < t <= hi]
 
 
 @dataclass
@@ -503,7 +541,8 @@ def run_choke(args: argparse.Namespace, transports: list[str],
               name: str) -> tuple[list[Phase], ChokeOutput, float] | None:
     """One choke run with a transfer per entry of transports, all at once through the bottleneck.
 
-    Prints the run's heading, or why it failed."""
+    Prints the run's heading, and why it failed. A run where only some transfers failed still has the
+    others' output; ChokeOutput.failed names the ones that did."""
     phases = [Phase(rate, secs) for rate, secs in CHOKE_SCHEDULES[args.choke]]
     t = 0.0
     for phase in phases:
@@ -524,7 +563,8 @@ def run_choke(args: argparse.Namespace, transports: list[str],
     if proc.returncode != 0 or out.start is None:
         sys.stderr.write(proc.stdout + proc.stderr)
         print(f"{name}: benchmark failed (exit {proc.returncode})")
-        return None
+        if out.start is None or not out.failed:
+            return None
 
     queue = f"{args.queue_ms:g} ms queue" if args.queue_ms else f"{NETEM_LIMIT}-packet queue"
     print(f"{name}: choke {args.choke}, RTT {args.rtt_ms:g} ms (measured {base_rtt_ms:.1f} ms), {queue}")
@@ -536,6 +576,8 @@ def choke(args: argparse.Namespace, transport: str) -> tuple[bool, list[dict]]:
     if run is None:
         return False, []
     phases, out, base_rtt_ms = run
+    if out.failed:
+        return False, []
 
     results = evaluate(transport, phases, SETTLE_SECONDS[args.choke], out.samples, out.pings, base_rtt_ms)
     print("  phase  link_mbit  link_MiB/s  rate_MiB/s  min_sample  queue_delay_ms  result")
@@ -605,9 +647,13 @@ def shared_choke(args: argparse.Namespace) -> bool:
             writer = csv.DictWriter(f, fieldnames=SHARED_CSV_FIELDS)
             writer.writeheader()
             writer.writerows(shared_timeline(phases, out, base_rtt_ms, args.csv_interval))
+    for i, status in sorted(out.failed.items()):
+        samples = out.flows.get(transports[i], {}).get(i, [])
+        last = f"last sample at {samples[-1][0]:.1f} s" if samples else "no samples"
+        print(f"  FAIL: transfer {i} ({transports[i]}) exited {status}, {last}")
     if args.verbose:
         print("\n".join(out.other))
-    return True
+    return not out.failed
 
 
 def main() -> int:

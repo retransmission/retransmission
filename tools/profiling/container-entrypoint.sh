@@ -7,8 +7,9 @@ set -e
 # Without NET_ADMIN, ip prints its error and only µTP runs fail; TCP does not need the route.
 ip route show default | grep -q . || ip route add default dev eth0 || true
 # LINK_RATE_MBIT shapes the path between the two daemons, which share this container and so talk
-# over loopback, as tools/profiling/transport/transport-link.py does: netem adds LINK_RTT_MS (half
-# per crossing), then tbf limits the rate into a queue of LINK_QUEUE_MS, at an Ethernet MTU.
+# over loopback: netem adds LINK_RTT_MS (half per crossing), then tbf limits the rate into a queue of
+# LINK_QUEUE_MS, at an Ethernet MTU. Both directions share that queue, so the leech's ACKs wait behind
+# the seed's data; tools/profiling/transport/transport-link.py gives them a path of their own.
 if [ -n "${LINK_RATE_MBIT:-}" ]; then
     mtu=1500
     # awk, not $(( )): the settings may be fractional, as transport-link.py's are.
