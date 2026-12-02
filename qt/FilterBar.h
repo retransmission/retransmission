@@ -5,10 +5,10 @@
 
 #pragma once
 
-#include <bitset>
-#include <span>
+#include <array>
+#include <cstddef> // size_t
 
-#include <small/map.hpp>
+#include <sigslot/signal.hpp>
 
 #include <QtCore/QTimer>
 
@@ -17,9 +17,9 @@
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QWidget>
 
-#include <libtransmission/types.h> // tr_torrent_id_t
+#include <libtransmission/quark.h>
 
-#include <libtransmission-app/torrent.h>
+#include <libtransmission-app/filter-counts.h>
 
 #include "Prefs.h"
 
@@ -27,14 +27,18 @@ class QLabel;
 class QString;
 
 class FilterBarComboBox;
-class TorrentModel;
+
+namespace tr::app
+{
+class TorrentList;
+} // namespace tr::app
 
 class FilterBar : public QWidget
 {
     Q_OBJECT
 
 public:
-    FilterBar(Prefs& prefs, TorrentModel const& torrents, QWidget* parent = nullptr);
+    FilterBar(Prefs& prefs, tr::app::TorrentList& torrents, QWidget* parent = nullptr);
     ~FilterBar() override = default;
     FilterBar(FilterBar&&) = delete;
     FilterBar(FilterBar const&) = delete;
@@ -46,57 +50,36 @@ public slots:
 
 private:
     [[nodiscard]] FilterBarComboBox* createTrackerCombo(QStandardItemModel* model);
-    [[nodiscard]] FilterBarComboBox* createActivityCombo();
-    void refreshTrackers();
+    [[nodiscard]] FilterBarComboBox* createActivityCombo(QStandardItemModel* model);
 
-    enum : uint8_t {
-        ACTIVITY,
-        TRACKERS,
-
-        NUM_FLAGS
-    };
-
-    using Pending = std::bitset<NUM_FLAGS>;
+    // these mirror `counts_` in the combo boxes
+    void refreshModeCounts();
+    void insertSite(size_t row);
+    void refreshSiteCount(size_t row);
+    void removeSite(size_t row);
+    void refreshFavicons();
+    void selectSite();
 
     Prefs& prefs_;
-    TorrentModel const& torrents_;
+    tr::app::FilterCounts counts_;
 
+    QStandardItemModel* const activity_model_ = new QStandardItemModel{ this };
     QStandardItemModel* const tracker_model_ = new QStandardItemModel{ this };
 
     QLabel* const count_label_ = {};
-    FilterBarComboBox* const activity_combo_ = createActivityCombo();
+    FilterBarComboBox* const activity_combo_ = createActivityCombo(activity_model_);
     FilterBarComboBox* const tracker_combo_ = createTrackerCombo(tracker_model_);
     QLineEdit* const line_edit_ = new QLineEdit{ this };
 
-    small::map<QString, int> sitename_counts_;
-    QTimer recount_timer_;
+    QTimer favicons_timer_;
     QTimer text_timer_;
-    Pending pending_;
-    bool is_bootstrapping_ = {};
+
+    std::array<sigslot::scoped_connection, 5U> counts_connections_;
 
 private slots:
-    void recount();
-    void recountSoon(Pending const& fields);
-
-    void recountActivitySoon()
-    {
-        recountSoon(Pending().set(ACTIVITY));
-    }
-
-    void recountTrackersSoon()
-    {
-        recountSoon(Pending().set(TRACKERS));
-    }
-
-    void recountAllSoon()
-    {
-        recountSoon(Pending().set(ACTIVITY).set(TRACKERS));
-    }
-
     void refreshPref(tr_quark key);
     void applyText();
     void onActivityIndexChanged(int index);
     void onTextChanged(QString const& str);
-    void onTorrentsChanged(std::span<tr_torrent_id_t const> ids, tr::app::TorrentFieldSet const& fields);
     void onTrackerIndexChanged(int index);
 };
