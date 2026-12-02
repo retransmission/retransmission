@@ -363,6 +363,12 @@ public:
     // Call from the session thread.
     [[nodiscard]] bool admin_op_pending(tr_torrent_id_t id) const;
 
+    // True while worker threads (or the threadless test driver) are active.
+    [[nodiscard]] bool has_workers() const noexcept
+    {
+        return static_cast<bool>(threaded_);
+    }
+
     // Bytes of block data waiting to be written, or being written now.
     // Always zero on the synchronous backend.
     [[nodiscard]] uint64_t enqueued_write_bytes() const noexcept;
@@ -373,19 +379,13 @@ public:
     // itself. Leaves the session's fields alone. Callable from any thread.
     [[nodiscard]] tr_disk_activity activity() const;
 
-    // The most bytes that may wait for the disk, counting blocks
-    // requested from peers as well as blocks received. Also sizes the
-    // retained-block cache.
-    void set_write_budget(uint64_t bytes);
+    // Sizes the cache of recently written blocks kept for piece hashing.
+    void set_retained_bytes(size_t bytes);
 
-    // The retained-block cache's size: half the write budget, up to 32 MiB.
-    [[nodiscard]] size_t retained_bytes() const noexcept;
-
-    // Bytes still spare under the write budget once `requested` bytes
-    // join what waits for the disk. No value means no bound: the
-    // synchronous backend writes a block before it reads the next one
-    // off the wire, so nothing buffers there.
-    [[nodiscard]] std::optional<uint64_t> spare_write_bytes(uint64_t requested) const noexcept;
+    [[nodiscard]] size_t retained_bytes() const noexcept
+    {
+        return retained_bytes_;
+    }
 
     // How many bytes of reads one requester should keep in flight: two
     // runs' worth, so that one run is read while the last is consumed.
@@ -409,7 +409,7 @@ private:
     // About 10 ms of reading from a USB 2 drive
     static auto constexpr SessionThreadHashSpanBytes = size_t{ 256U * 1024U };
 
-    static auto constexpr MaxRetainedBytes = size_t{ 32U * 1024U * 1024U };
+    static auto constexpr DefaultRetainedBytes = size_t{ 32U * 1024U * 1024U };
 
     // The backends write it, and any thread reads it, so it outlives them.
     std::unique_ptr<DiskActivityBoard> board_;
@@ -419,7 +419,7 @@ private:
     std::vector<uint8_t> scratch_;
 
     std::shared_ptr<Threaded> threaded_;
-    std::optional<uint64_t> write_budget_;
+    size_t retained_bytes_ = DefaultRetainedBytes;
 };
 
 namespace detail
