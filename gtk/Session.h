@@ -76,14 +76,6 @@ public:
     *******
     ******/
 
-    // Fetches a torrent that changed outside the session's RPC, e.g. one
-    // renamed through the C API, so the list shows it before the next poll.
-    void fetch_torrent(tr_torrent_id_t id);
-
-    /******
-    *******
-    ******/
-
     // Sets a pref and saves the prefs file. The session learns of a session pref
     // from Prefs, through the tr::app::Session base.
     template<typename T>

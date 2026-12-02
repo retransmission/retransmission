@@ -7,8 +7,6 @@
 
 #include <libtransmission-app/torrent.h> // TorrentFile
 
-#include <libtransmission/types.h>
-
 #include <gtkmm/builder.h>
 #include <gtkmm/scrolledwindow.h>
 
@@ -21,6 +19,11 @@
 
 class Session;
 
+namespace tr::app
+{
+class TorrentDetails;
+} // namespace tr::app
+
 class FileList : public Gtk::ScrolledWindow
 {
 public:
@@ -29,22 +32,24 @@ public:
         Glib::RefPtr<Gtk::Builder> const& builder,
         Glib::ustring const& view_name,
         Glib::RefPtr<Session> const& core,
-        tr_torrent_id_t torrent_id);
+        tr::app::TorrentDetails* details); // the details dialog's, or nullptr to preview an add
     FileList(FileList&&) = delete;
     FileList(FileList const&) = delete;
     FileList& operator=(FileList&&) = delete;
     FileList& operator=(FileList const&) = delete;
     ~FileList() override;
 
-    void clear();
-    void set_torrent(tr_torrent_id_t torrent_id);
+    // Shows the files of the details dialog's one torrent as the session last sent them,
+    // or none while it shows several. The dialog calls this whenever they may have changed;
+    // until the session answers the user's edits, the list keeps showing them.
+    void update();
 
     // Shows the files of a torrent the session doesn't have yet, e.g. one an add dialog
     // asks about. Keeps the user's wanted and priority choices for `preview_files()`.
     void set_preview(std::vector<tr::app::TorrentFile> files);
 
     // the previewed files with the user's choices; empty unless previewing
-    [[nodiscard]] std::span<tr::app::TorrentFile const> preview_files() const;
+    [[nodiscard]] std::span<tr::app::TorrentFile const> preview_files() const noexcept;
 
 private:
     class Impl;

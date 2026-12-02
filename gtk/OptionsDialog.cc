@@ -212,7 +212,7 @@ OptionsDialog::Impl::Impl(
     , add_{ std::move(add) }
     , downloadDir_{ preset.download_dir }
     , source_chooser_(gtr_get_widget_derived<PathButton>(builder, "source_button"))
-    , file_list_(gtr_get_widget_derived<FileList>(builder, "files_view_scroll", "files_view", core_, 0))
+    , file_list_(gtr_get_widget_derived<FileList>(builder, "files_view_scroll", "files_view", core_, nullptr))
     , run_check_(gtr_get_widget<Gtk::CheckButton>(builder, "start_check"))
     , trash_check_(gtr_get_widget<Gtk::CheckButton>(builder, "trash_check"))
     , priority_combo_(gtr_get_widget<Gtk::ComboBox>(builder, "priority_combo"))
