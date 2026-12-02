@@ -413,6 +413,7 @@
 		EDC37BCE2EE9C2AD001E2612 /* api-compat.h in Headers */ = {isa = PBXBuildFile; fileRef = EDC37BCB2EE9C2AD001E2612 /* api-compat.h */; };
 		EDD735D62D83087400852628 /* UniformTypeIdentifiers.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EDD735D52D83087400852628 /* UniformTypeIdentifiers.framework */; settings = {ATTRIBUTES = (Weak, ); }; };
 		F0A1B2C32F1A2B3C00445566 /* session-settings.h in Headers */ = {isa = PBXBuildFile; fileRef = F0A1B2C42F1A2B3C00445566 /* session-settings.h */; };
+		EDC0A1E12E5A100100A1B2C3 /* block-data.h in Headers */ = {isa = PBXBuildFile; fileRef = EDC0A1E02E5A100100A1B2C3 /* block-data.h */; };
 		F11545ACA7C4D7A464F703AB /* block-info.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A044CBD8C049AFCBD4DB411 /* block-info.h */; settings = {ATTRIBUTES = (Project, ); }; };
 /* End PBXBuildFile section */
 
@@ -584,6 +585,7 @@
 		55869925257074EC00F77A43 /* libcurl.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libcurl.tbd; path = usr/lib/libcurl.tbd; sourceTree = SDKROOT; };
 		66F977825E65AD498C028BB1 /* announce-list.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "announce-list.cc"; sourceTree = "<group>"; };
 		66F977825E65AD498C028BB3 /* announce-list.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "announce-list.h"; sourceTree = "<group>"; };
+		EDC0A1E02E5A100100A1B2C3 /* block-data.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "block-data.h"; sourceTree = "<group>"; };
 		6A044CBD8C049AFCBD4DB411 /* block-info.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "block-info.h"; sourceTree = "<group>"; };
 		888A256631B3DE536FEB8B01 /* tr-strbuf.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; fileEncoding = 4; path = "tr-strbuf.h"; sourceTree = "<group>"; };
 		8D1107320486CEB800E47090 /* Retransmission.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Retransmission.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -1259,6 +1261,7 @@
 				0A6169A60FE5C9A200C66CE6 /* bitfield.h */,
 				A54D44C6A7AAF131D9AE29F5 /* block-info.cc */,
 				B10CDDA0000000000000CC02 /* blocklist-download.cc */,
+				EDC0A1E02E5A100100A1B2C3 /* block-data.h */,
 				6A044CBD8C049AFCBD4DB411 /* block-info.h */,
 				B10CDDA0000000000000BB02 /* blocklist-download.h */,
 				A2D3078E0D9EC45F0051FD27 /* blocklist.cc */,
@@ -1843,6 +1846,7 @@
 				A25BFD71167BED3B0039D1AA /* variant-common.h in Headers */,
 				A2EA52321686AC0D00180493 /* quark.h in Headers */,
 				A2AF23C916B44FA0003BC59E /* log.h in Headers */,
+				EDC0A1E12E5A100100A1B2C3 /* block-data.h in Headers */,
 				F11545ACA7C4D7A464F703AB /* block-info.h in Headers */,
 				B10CDDA0000000000000BB01 /* blocklist-download.h in Headers */,
 				9F0B1F3B2E4D1A0100A1B2C3 /* shared-string.h in Headers */,
