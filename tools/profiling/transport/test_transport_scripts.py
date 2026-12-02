@@ -191,7 +191,7 @@ class ChokeOutputTest(unittest.TestCase):
         flows = {0: [(1.0, 2.0), (2.0, 4.0)], 1: [(1.0, 1.0)], 2: [(9.0, 5.0)]}
         self.assertEqual(4.0, link.total_rate(flows, 0.5, 2.0))  # 3 + 1; flow 2 is outside
 
-    def test_shared_seconds_give_each_seconds_rates_senders_and_delay(self):
+    def test_shared_timeline_gives_each_seconds_rates_senders_and_delay(self):
         out = link.parse_choke_output(
             "start 1000.0\n"
             "sample utp 0.5 2.0\nsample utp 1.5 0.0\n"
@@ -199,14 +199,17 @@ class ChokeOutputTest(unittest.TestCase):
             "flow 2\nsample tcp 0.5 3.0\nsample tcp 1.5 4.0\n"
             "ping 1000.5 30.0\nping 1000.6 50.0\n")
         phases = [link.Phase(60, 1, start=0.0), link.Phase(4, 1, start=1.0)]
-        rows = link.shared_seconds(phases, out, base_rtt_ms=10.0)
+        rows = link.shared_timeline(phases, out, base_rtt_ms=10.0)
         self.assertEqual(
-            [{"second": 1, "link_mbit": 60, "tcp_mib_s": 3.0, "utp_mib_s": 3.0, "utp_sending": 2,
+            [{"second": "0", "link_mbit": 60, "tcp_mib_s": 3.0, "utp_mib_s": 3.0, "utp_sending": 2,
               "queue_delay_ms": 15},
-             {"second": 2, "link_mbit": 4, "tcp_mib_s": 4.0, "utp_mib_s": 0.0, "utp_sending": 0,
+             {"second": "1", "link_mbit": 4, "tcp_mib_s": 4.0, "utp_mib_s": 0.0, "utp_sending": 0,
               "queue_delay_ms": ""}],
             rows)
         self.assertEqual(link.SHARED_CSV_FIELDS, list(rows[0]))
+        halves = link.shared_timeline(phases, out, base_rtt_ms=10.0, interval=0.5)
+        self.assertEqual(["0", "0.5", "1", "1.5"], [r["second"] for r in halves])
+        self.assertEqual([2, 0, 0, 0], [r["utp_sending"] for r in halves])  # both µTP samples are at 0.5
 
     def test_pings_before_the_start_are_ignored(self):
         out = link.parse_choke_output("ping 999.0 10.0\nstart 1000.0\n")
@@ -306,6 +309,16 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual("5", rows[1]["dropped"])
         self.assertEqual("90", rows[1]["queued_pkts"])
         self.assertEqual(1, rows[1]["pings"])
+
+    def test_an_interval_sets_the_rows_and_a_partial_last_one_is_left_out(self):
+        phases = [link.Phase(60, 1, start=0), link.Phase(15, 1.2, start=1)]
+        self.assertEqual([(0.0, 0.5), (0.5, 1.0), (1.0, 1.5), (1.5, 2.0)], link.intervals(phases, 0.5))
+        self.assertEqual(2, len(link.intervals(phases, 1.0)))
+        self.assertEqual(22, len(link.intervals(phases, 0.1)))  # 2.2 s: no float shortfall
+        out = link.ChokeOutput(0.0, 10.0, [(0.25, 6.0), (0.75, 2.0)], [], [])
+        rows = link.timeline("utp", phases, out, 10.0, interval=0.5)
+        self.assertEqual(["0", "0.5", "1", "1.5"], [r["second"] for r in rows])
+        self.assertEqual(["6", "2", "", ""], [r["rate_mib_s"] for r in rows])
 
 
 def chart_rows(schedule, transport="utp"):
