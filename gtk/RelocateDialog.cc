@@ -10,28 +10,14 @@
 #include "Session.h"
 #include "Utils.h"
 
-#include <libtransmission/quark.h>
-#include <libtransmission/transmission.h>
+#include <libtransmission-app/session.h>
 
 #include <gtkmm/checkbutton.h>
-#include <gtkmm/messagedialog.h>
 
-#include <glibmm/i18n.h>
-#include <glibmm/main.h>
 #include <glibmm/ustring.h>
 
-#include <fmt/format.h>
-
 #include <memory>
-#include <string>
 #include <vector>
-
-namespace
-{
-
-std::string targetLocation;
-
-}
 
 class RelocateDialog::Impl : public sigc::trackable
 {
@@ -45,117 +31,26 @@ public:
     Impl(Impl const&) = delete;
     Impl& operator=(Impl&&) = delete;
     Impl& operator=(Impl const&) = delete;
-    ~Impl();
+    ~Impl() = default;
 
 private:
-    void on_recent_paths(std::vector<Glib::ustring> const& paths);
     void onResponse(int response);
-    bool onTimer();
 
-    void startMovingNextTorrent();
-
-private:
     RelocateDialog& dialog_;
     Glib::RefPtr<Session> const core_;
-    std::vector<tr_torrent_id_t> torrent_ids_;
+    std::vector<tr_torrent_id_t> const torrent_ids_;
 
-    int done_ = 0;
-    bool do_move_ = false;
-    sigc::connection timer_;
-    std::unique_ptr<Gtk::MessageDialog> message_dialog_;
     PathButton* chooser_ = nullptr;
     Gtk::CheckButton* move_tb_ = nullptr;
 };
 
-RelocateDialog::Impl::~Impl()
-{
-    timer_.disconnect();
-}
-
-/***
-****
-***/
-
-void RelocateDialog::Impl::startMovingNextTorrent()
-{
-    auto* const tor = core_->find_torrent(torrent_ids_.back());
-
-    if (tor != nullptr) {
-        tr_torrentSetLocation(tor, targetLocation, do_move_, &done_);
-    }
-
-    torrent_ids_.pop_back();
-
-    message_dialog_->set_message(
-        fmt::format(fmt::runtime(_("Moving '{torrent_name}'")), fmt::arg("torrent_name", tr_torrentName(tor))),
-        true);
-}
-
-/* every once in awhile, check to see if the move is done.
- * if so, delete the dialog */
-bool RelocateDialog::Impl::onTimer()
-{
-    if (done_ == TR_LOC_ERROR) {
-        auto d = std::make_shared<Gtk::MessageDialog>(
-            *message_dialog_,
-            _("Couldn't move torrent"),
-            false,
-            TR_GTK_MESSAGE_TYPE(ERROR),
-            TR_GTK_BUTTONS_TYPE(CLOSE),
-            true);
-
-        d->signal_response().connect([this, d](int /*response*/) mutable {
-            d.reset();
-            message_dialog_.reset();
-            dialog_.close();
-        });
-
-        d->show();
-        return false;
-    }
-
-    if (done_ == TR_LOC_DONE) {
-        if (!torrent_ids_.empty()) {
-            startMovingNextTorrent();
-        } else {
-            message_dialog_.reset();
-            dialog_.close();
-            return false;
-        }
-    }
-
-    return true;
-}
-
-void RelocateDialog::Impl::onResponse(int response)
+void RelocateDialog::Impl::onResponse(int const response)
 {
     if (response == TR_GTK_RESPONSE_TYPE(APPLY)) {
-        auto const location = chooser_->get_filename();
-
-        do_move_ = move_tb_->get_active();
-
-        /* pop up a dialog saying that the work is in progress */
-        message_dialog_ = std::make_unique<Gtk::MessageDialog>(
-            dialog_,
-            Glib::ustring(),
-            false,
-            TR_GTK_MESSAGE_TYPE(INFO),
-            TR_GTK_BUTTONS_TYPE(CLOSE),
-            true);
-        message_dialog_->set_secondary_text(_("This may take a moment…"));
-        message_dialog_->set_response_sensitive(TR_GTK_RESPONSE_TYPE(CLOSE), false);
-        message_dialog_->show();
-
-        /* remember this location for the next torrent */
-        targetLocation = location;
-
-        /* start the move and periodically check its status */
-        done_ = TR_LOC_DONE;
-        timer_ = Glib::signal_timeout().connect_seconds(sigc::mem_fun(*this, &Impl::onTimer), 1);
-        onTimer();
-    } else {
-        dialog_.close();
+        core_->set_torrent_location(torrent_ids_, chooser_->get_filename(), move_tb_->get_active());
     }
+
+    dialog_.close();
 }
 
 RelocateDialog::RelocateDialog(
@@ -196,13 +91,8 @@ RelocateDialog::Impl::Impl(
     dialog_.set_default_response(TR_GTK_RESPONSE_TYPE(CANCEL));
     dialog_.signal_response().connect(sigc::mem_fun(*this, &Impl::onResponse));
 
-    core_->fetch_recent_paths(TR_KEY_recent_relocate_paths, sigc::mem_fun(*this, &Impl::on_recent_paths));
-}
-
-void RelocateDialog::Impl::on_recent_paths(std::vector<Glib::ustring> const& paths)
-{
-    chooser_->set_recent_paths(paths);
-    if (!paths.empty()) {
-        chooser_->set_filename(paths.front().raw());
-    }
+    auto const choices = core_->location_choices(torrent_ids_);
+    chooser_->set_recent_paths({ std::begin(choices.recent_paths), std::end(choices.recent_paths) });
+    chooser_->set_filename(choices.location);
+    (choices.move ? move_tb_ : gtr_get_widget<Gtk::CheckButton>(builder, "find_data_radio"))->set_active(true);
 }

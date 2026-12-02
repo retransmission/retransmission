@@ -51,6 +51,8 @@
 #include "libtransmission-app/rpc-queue.h"
 #include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent-list.h"
+#include "libtransmission-app/torrent.h"
+#include "libtransmission-app/uniform-value.h"
 
 using namespace std::string_view_literals;
 
@@ -503,11 +505,36 @@ void Session::set_torrent_location(Ids ids, std::string location, bool const mov
         return;
     }
 
+    last_location_move_ = move;
+
     auto params = tr_variant::Map{ 3U };
     scope->add_to(params);
-    params.try_emplace(TR_KEY_location, std::move(location));
+    params.try_emplace(TR_KEY_location, location);
     params.try_emplace(TR_KEY_move, move);
-    send(TR_KEY_torrent_set_location, std::move(params));
+    send(TR_KEY_torrent_set_location, std::move(params), [this, location = std::move(location)](RpcResponse const& response) {
+        if (!response.success) {
+            torrent_location_failed(LocationError{ .location = location, .errmsg = response.errmsg });
+        }
+    });
+}
+
+Session::LocationChoices Session::location_choices(std::span<tr_torrent_id_t const> const ids) const
+{
+    auto choices = LocationChoices{
+        .recent_paths = recent_relocate_paths_,
+        .location = {},
+        .move = last_location_move_,
+    };
+
+    if (auto const shared = uniform_value(torrents_.find(ids), &Torrent::download_dir); shared && !std::empty(*shared)) {
+        choices.location = shared->sv();
+    } else if (!std::empty(choices.recent_paths)) {
+        choices.location = choices.recent_paths.front();
+    } else {
+        choices.location = prefs_.get<std::string>(TR_KEY_download_dir);
+    }
+
+    return choices;
 }
 
 void Session::rename_torrent_path(Ids ids, std::string old_path, std::string new_name)
@@ -1107,6 +1134,11 @@ void Session::import_session_settings(tr_variant::Map const& settings)
 
     if (auto const date = settings.value_if<int64_t>(TR_KEY_blocklist_date)) {
         blocklist_date_ = std::chrono::sys_seconds{ std::chrono::seconds{ *date } };
+    }
+
+    if (auto const iter = settings.find(TR_KEY_recent_relocate_paths); iter != std::end(settings)) {
+        recent_relocate_paths_ = tr::serializer::to_value<std::vector<std::string>>(iter->second)
+                                     .value_or(std::vector<std::string>{});
     }
 
     // For security reasons, the RPC server's own settings aren't in
