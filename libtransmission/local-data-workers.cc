@@ -210,7 +210,7 @@ public:
 
     void write(tr_torrent_id_t const id, tr_byte_span_t const span, std::unique_ptr<BlockData> data, OnWrite on_write) override
     {
-        if (!span.is_valid() || data == nullptr || span.size() > std::size(*data)) {
+        if (!detail::is_valid_write(span, data.get())) {
             std::move(on_write)(id, span, tr_error::from_errno(EINVAL));
             return;
         }
@@ -308,78 +308,45 @@ public:
         submit_disk_work(id, std::move(body));
     }
 
-    // The two closes below are barriers. Without `sync_complete`, they take
-    // the files out of the pool, leave the closing itself to the short lane,
-    // and invoke `on_close` immediately. With `sync_complete`, they keep the
-    // barrier up while the short lane closes the handles and syncs `.part`
-    // suffixes before invoking `on_close`.
+    // The two closes below are barriers. They take the files out of the
+    // pool and leave the closing itself to the short lane. See close_barrier().
 
     void close_torrent(tr_torrent_id_t const id, OnClose on_close, std::optional<tr_bitfield> sync_complete) override
     {
-        submit(
-            id,
-            BarrierOp{ .body =
-                           [this, id, on_close = std::move(on_close), sync_complete = std::move(sync_complete)] mutable {
-                               auto files = open_files_.close_torrent(id);
-                               forget(id);
+        auto body = [this, id, on_close = std::move(on_close), sync_complete = std::move(sync_complete)] mutable {
+            auto files = open_files_.close_torrent(id);
+            forget(id);
 
-                               if (sync_complete) {
-                                   if (auto desc = provider_(id); desc) {
-                                       close_and_run_on_short_lane(
-                                           id,
-                                           std::move(files),
-                                           [desc = std::move(desc), complete = std::move(*sync_complete)] {
-                                               for (
-                                                   tr_file_index_t file = 0, n_files = desc->files.file_count(); file < n_files;
-                                                   ++file) {
-                                                   detail::sync_partial_suffix_on_disk(*desc, file, complete.test(file));
-                                               }
-                                           },
-                                           std::move(on_close));
-                                       return true;
-                                   }
-                               }
+            auto sync = std::function<void()>{};
+            if (auto desc = sync_complete ? provider_(id) : nullptr; desc) {
+                sync = [desc = std::move(desc), complete = std::move(*sync_complete)] {
+                    detail::sync_partial_suffixes_on_disk(*desc, complete);
+                };
+            }
+            return close_barrier(id, std::move(files), std::move(sync), std::move(on_close));
+        };
 
-                               close_on_short_lane(std::move(files));
-                               if (on_close) {
-                                   on_close(id);
-                               }
-                               return false;
-                           },
-                       .span = {} });
+        submit(id, BarrierOp{ .body = std::move(body), .span = {} });
     }
 
     // A barrier on the file's bytes alone, or on the whole torrent if the
     // torrent has no such file.
-    void close_file(tr_torrent_id_t const id, tr_file_index_t const file, OnClose on_close, std::optional<bool> sync_complete)
+    void close_file(tr_torrent_id_t const id, tr_file_index_t const file, OnClose on_close, bool const strip_partial_suffix)
         override
     {
-        submit(
-            id,
-            BarrierOp{ .body =
-                           [this, id, file, on_close = std::move(on_close), sync_complete] mutable {
-                               auto files = take_file_handle(id, file);
+        auto body = [this, id, file, on_close = std::move(on_close), strip_partial_suffix] mutable {
+            auto files = take_file_handle(id, file);
 
-                               if (sync_complete) {
-                                   if (auto desc = provider_(id); desc && file < desc->files.file_count()) {
-                                       close_and_run_on_short_lane(
-                                           id,
-                                           std::move(files),
-                                           [desc = std::move(desc), file, is_complete = *sync_complete] {
-                                               detail::sync_partial_suffix_on_disk(*desc, file, is_complete);
-                                           },
-                                           std::move(on_close));
-                                       return true;
-                                   }
-                               }
+            auto sync = std::function<void()>{};
+            if (auto desc = strip_partial_suffix ? provider_(id) : nullptr; desc && file < desc->files.file_count()) {
+                sync = [desc = std::move(desc), file] {
+                    detail::sync_partial_suffix_on_disk(*desc, file, true);
+                };
+            }
+            return close_barrier(id, std::move(files), std::move(sync), std::move(on_close));
+        };
 
-                               close_on_short_lane(std::move(files));
-                               if (on_close) {
-                                   on_close(id);
-                               }
-                               return false;
-                           },
-                       .span = file_span_of(id, file) });
+        submit(id, BarrierOp{ .body = std::move(body), .span = file_span_of(id, file) });
     }
 
     [[nodiscard]] bool admin_op_pending(tr_torrent_id_t const id) const override
@@ -1509,24 +1476,37 @@ private:
         }
     }
 
-    void close_and_run_on_short_lane(
+    // The end of a close's barrier body, which returns what this does.
+    // Without `sync`, the barrier ends now and `on_close` runs at once.
+    // With it, the barrier stays up while the short lane closes `files`
+    // and runs `sync`, and `on_close` runs after that.
+    [[nodiscard]] bool close_barrier(
         tr_torrent_id_t const id,
         std::vector<tr_open_files::Handle> files,
-        std::function<void()> work,
-        OnClose on_done)
+        std::function<void()> sync,
+        OnClose on_close)
     {
-        post_admin(
-            short_lane_,
-            [this, id, files = std::move(files), work = std::move(work), on_done = std::move(on_done)] mutable {
+        if (!sync) {
+            close_on_short_lane(std::move(files));
+            if (on_close) {
+                on_close(id);
+            }
+            return false;
+        }
+
+        run_on_short_lane(
+            id,
+            [this, files = std::move(files), sync = std::move(sync)] mutable {
                 close_handles_now(files);
-                work();
-                post_completion([this, id, on_done = std::move(on_done)] {
-                    if (on_done) {
-                        on_done(id);
-                    }
-                    finish_barrier(id);
-                });
+                sync();
+                return tr_error{};
+            },
+            [id, on_close = std::move(on_close)](tr_error const& /*error*/) {
+                if (on_close) {
+                    on_close(id);
+                }
             });
+        return true;
     }
 
     // Do a barrier's disk work, deliver its result on the session thread,

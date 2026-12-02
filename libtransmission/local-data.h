@@ -251,13 +251,9 @@ public:
     void close_torrent(tr_torrent_id_t tor_id, OnClose on_close = {}, std::optional<tr_bitfield> sync_complete = {});
 
     // Closes `file_num` under a per-file barrier so ops on other files keep
-    // flowing. When `sync_complete` is supplied, also syncs its `.part` suffix
-    // off the session thread after the handle is closed.
-    void close_file(
-        tr_torrent_id_t tor_id,
-        tr_file_index_t file_num,
-        OnClose on_close = {},
-        std::optional<bool> sync_complete = {});
+    // flowing. With `strip_partial_suffix`, the file is complete: its `.part`
+    // suffix comes off the session thread after the handle is closed.
+    void close_file(tr_torrent_id_t tor_id, tr_file_index_t file_num, OnClose on_close = {}, bool strip_partial_suffix = false);
 
     void move(tr_torrent_id_t id, MoveRequest request);
     void remove(tr_torrent_id_t id, tr_torrent_remove_func remove_func, OnRemove on_remove = {});
