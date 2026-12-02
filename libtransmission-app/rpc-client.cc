@@ -291,6 +291,11 @@ void RpcClient::send_remote_request(std::string body, ResponseFunc on_done)
 
                 if (status == 401) {
                     auth_required();
+
+                    // a handler may have stopped this client, e.g. to ask the user for credentials
+                    if (drop_if_stale(generation, on_done)) {
+                        return;
+                    }
                 }
 
                 if (errmsg) {
