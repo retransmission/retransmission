@@ -135,8 +135,12 @@ A failed phase tells you that congestion control broke, not how. For that,
 `--csv FILE` also writes the run second by second: link and transfer rate,
 queueing delay, the netem queue's throughput, drops and length, the namespace's
 UDP and TCP counters (buffer errors, retransmissions), TCP's congestion window,
-and the benchmark's CPU use. `support/choke-chart.py` draws that as Mermaid charts in
-Markdown, one point per second around each rate change and wider buckets
+and the benchmark's CPU use. `--csv-interval S` writes a row every S seconds
+instead, down to 0.1 s; the benchmark and the counters are then read at least
+that often. Rates stay per second; drops, errors and retransmissions count the
+events in each row.
+`support/choke-chart.py` draws that as Mermaid charts in
+Markdown, one point per row around each rate change and wider buckets
 between them, with a table of how each change settled:
 
 ```sh

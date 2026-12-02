@@ -39,14 +39,14 @@ The exit status is 0 when every phase passes.
 The bottleneck queue holds 1000 packets: seconds of data at these rates, like a bufferbloated
 home router, so congestion shows as delay and nothing is dropped. --queue-ms N sizes it to N ms
 at each phase's rate instead, like a shallow router buffer, so a transport that overfills it
-loses packets. --csv writes the run second by second: link rate,
+loses packets. --csv writes the run second by second, or every --csv-interval seconds: link rate,
 transfer rate, queueing delay, and the netem queue's drops and length (support/choke-chart.py draws it).
 
 --utp-connections N runs N µTP transfers through the same bottleneck at once, and --tcp-alongside
 adds one TCP transfer next to them: how much of the link many µTP connections leave to a TCP
 upload. Each transfer is its own benchmark process with its own two sessions. Such a run prints
 each phase's TCP and total µTP rate and its queueing delay; it has no verdicts, and its exit
-status is 0 when every transfer completed. With --csv it writes the same figures second by second.
+status is 0 when every transfer completed. With --csv it writes the same figures per interval.
 """
 
 from __future__ import annotations
@@ -163,7 +163,7 @@ while :; do
         else { seen[$1] = 1; for (i = 2; i <= NF; i++) key[$1, i] = $i } }' /proc/net/snmp)"
     echo "ss $T $(ss -tinH | tr '\\n' ' ')"
     [ -s /tmp/link/bench.pid ] && echo "cpu $T $(cut -d' ' -f14,15 /proc/$(cat /tmp/link/bench.pid)/stat)"
-    sleep 1
+    sleep $STATS_INTERVAL
 done"""
 
 
@@ -176,8 +176,9 @@ def record_pid(run: str) -> str:
 def container_script(benchmark_cmd: list[str], rtt_ms: float, phases: list[Phase] | None,
                      rate_mbit: float | None, mtu: int, loss_percent: float = 0.0, perf: bool = False,
                      queue_ms: float | None = None, reorder_percent: float = 0.0,
-                     alongside: list[list[str]] = ()) -> str:
-    """alongside: with phases, more benchmark commands that run next to the first one."""
+                     alongside: list[list[str]] = (), stats_interval: float = 1.0) -> str:
+    """alongside: with phases, more benchmark commands that run next to the first one.
+    stats_interval: with phases, seconds between readings of the link's and the benchmark's counters."""
     uid, gid = os.getuid(), os.getgid()
     first_rate = phases[0].rate_mbit if phases else rate_mbit
     lines = [
@@ -212,6 +213,7 @@ def container_script(benchmark_cmd: list[str], rtt_ms: float, phases: list[Phase
         " | sed -n 's/^rtt .* = [0-9.]*\\/\\([0-9.]*\\)\\/.*/base_rtt_ms \\1/p'",
         "ping -n -D -i 0.2 127.0.0.1 > /tmp/link/ping.txt 2>&1 &",
         "PING=$!",
+        f"STATS_INTERVAL={stats_interval:g}",
         f"( {STATS_LOGGER} ) > /tmp/link/stats.txt &",
         "STATS=$!",
         "echo start $(date +%s.%N)",
@@ -383,7 +385,9 @@ def evaluate(transport: str, phases: list[Phase], settle: float, samples: list[t
     return results
 
 
-# Per second of the run. Counters become per-second differences; gauges keep that second's maximum.
+# One row per --csv-interval of the run. Counters become differences over the row: the rates in
+# PER_SECOND are divided by its length, the other counters are events in the row (drops, errors,
+# retransmissions). Gauges keep the row's maximum.
 CSV_FIELDS = [
     "transport", "second", "link_mib_s", "rate_mib_s",
     "queue_delay_ms", "queue_delay_max_ms", "pings",
@@ -408,6 +412,7 @@ COUNTERS = {  # CSV column: (stats kind, counter, scale)
     "tcp_retrans_segs": ("snmp", "Tcp:RetransSegs", 1),
     "cpu_pct": ("cpu", "cpu_ticks", 100 / os.sysconf("SC_CLK_TCK")),
 }
+PER_SECOND = {"netem_mib_s", "netem_pkts", "udp_in", "udp_out", "tcp_out_segs", "cpu_pct"}
 GAUGES = {  # CSV column: (stats kind, value, scale)
     "queued_pkts": ("qdisc", "backlog_pkts", 1),
     "queued_kib": ("qdisc", "backlog_bytes", 1 / 1024),
@@ -448,18 +453,23 @@ def counter_delta(series: Series, key: str, lo: float, hi: float) -> float | Non
     return max(0.0, after - before)  # a counter that went back was reset
 
 
-def timeline(transport: str, phases: list[Phase], out: ChokeOutput, base_rtt_ms: float,
-             queue_ms: float | None = None) -> list[dict]:
-    """One row per whole second of the run; an empty cell where that second has no measurement."""
+def intervals(phases: list[Phase], interval: float) -> list[tuple[float, float]]:
+    """The run cut into (lo, hi] spans of `interval` seconds; a last partial one is left out."""
     end = phases[-1].start + phases[-1].seconds
+    return [(k * interval, (k + 1) * interval) for k in range(int(end / interval + 1e-9))]
+
+
+def timeline(transport: str, phases: list[Phase], out: ChokeOutput, base_rtt_ms: float,
+             queue_ms: float | None = None, interval: float = 1.0) -> list[dict]:
+    """One row per `interval` seconds of the run, labelled with its start; an empty cell where that
+    interval has no measurement."""
     rows = []
-    for second in range(int(end)):
-        lo, hi = float(second), float(second + 1)
+    for lo, hi in intervals(phases, interval):
         phase = next((p for p in phases if p.start <= lo < p.start + p.seconds), phases[-1])
         rates = [mib for t, mib in out.samples if lo < t <= hi]
         delays = queue_delays(out.pings, base_rtt_ms, lo, hi)
         row = {field_name: "" for field_name in CSV_FIELDS}
-        row.update(transport=transport, second=second, link_mib_s=number(link_mib_s(phase.rate_mbit)),
+        row.update(transport=transport, second=number(lo), link_mib_s=number(link_mib_s(phase.rate_mbit)),
                    pings=len(delays))  # replies received; ping sends 5 a second
         if queue_ms:
             row["queue_limit_kib"] = number(phase.rate_mbit * 1e6 / 8 * queue_ms / 1000 / 1024)
@@ -470,8 +480,10 @@ def timeline(transport: str, phases: list[Phase], out: ChokeOutput, base_rtt_ms:
             row["queue_delay_max_ms"] = number(max(delays))
         for column, (kind, key, scale) in COUNTERS.items():
             delta = counter_delta(out.stats.get(kind, []), key, lo, hi)
-            if delta is not None:
-                row[column] = number(delta * scale) if scale != 1 else str(round(delta))
+            if delta is not None and column in PER_SECOND:
+                row[column] = number(delta * scale / (hi - lo))
+            elif delta is not None:
+                row[column] = str(round(delta))
         for column, (kind, key, scale) in GAUGES.items():
             values = [v[key] for t, v in out.stats.get(kind, []) if lo < t <= hi and key in v]
             if values:
@@ -497,10 +509,14 @@ def run_choke(args: argparse.Namespace, transports: list[str],
     for phase in phases:
         phase.start = t
         t += phase.seconds
+    # A CSV row needs at least one sample per interval.
+    sample_ms = min(SAMPLE_MS[args.choke], round(args.csv_interval * 1000)) if args.csv else SAMPLE_MS[args.choke]
     benchmark_cmds = [[str(args.benchmark), "--transport", transport, "--seconds", str(int(t)),
-                       "--sample-ms", str(SAMPLE_MS[args.choke])] for transport in transports]
+                       "--sample-ms", str(sample_ms)] for transport in transports]
+    # A CSV row shorter than a second needs counters read at least once in it.
+    stats_interval = min(1.0, args.csv_interval) if args.csv else 1.0
     script = container_script(benchmark_cmds[0], args.rtt_ms, phases, None, args.mtu, queue_ms=args.queue_ms,
-                              alongside=benchmark_cmds[1:])
+                              alongside=benchmark_cmds[1:], stats_interval=stats_interval)
     proc = run_in_container(script, args.image)
 
     out = parse_choke_output(proc.stdout)
@@ -531,7 +547,8 @@ def choke(args: argparse.Namespace, transport: str) -> tuple[bool, list[dict]]:
               f"{r.min_sample_mib:10.2f}  {delay:>14}  {verdict}")
     if args.verbose:
         print("\n".join(out.other))
-    return all(not r.failures for r in results), timeline(transport, phases, out, base_rtt_ms, args.queue_ms)
+    return all(not r.failures for r in results), timeline(transport, phases, out, base_rtt_ms, args.queue_ms,
+                                                          args.csv_interval)
 
 
 def total_rate(flows: dict[int, list[tuple[float, float]]], lo: float, hi: float) -> float:
@@ -543,16 +560,16 @@ def total_rate(flows: dict[int, list[tuple[float, float]]], lo: float, hi: float
 SHARED_CSV_FIELDS = ["second", "link_mbit", "tcp_mib_s", "utp_mib_s", "utp_sending", "queue_delay_ms"]
 
 
-def shared_seconds(phases: list[Phase], out: ChokeOutput, base_rtt_ms: float) -> list[dict[str, object]]:
-    """One row per second of a shared run: the link's rate, the TCP and total µTP rate, how many µTP
-    transfers sent, and the median queueing delay ("" without a ping)."""
+def shared_timeline(phases: list[Phase], out: ChokeOutput, base_rtt_ms: float,
+                    interval: float = 1.0) -> list[dict[str, object]]:
+    """One row per `interval` seconds of a shared run, labelled with its start: the link's rate, the TCP
+    and total µTP rate, how many µTP transfers sent, and the median queueing delay ("" without a ping)."""
     utp = out.flows.get("utp", {})
     rows = []
-    for second in range(1, math.ceil(phases[-1].start + phases[-1].seconds) + 1):
-        lo, hi = second - 1, second
+    for lo, hi in intervals(phases, interval):
         delays = queue_delays(out.pings, base_rtt_ms, lo, hi)
         rows.append({
-            "second": second,
+            "second": number(lo),
             "link_mbit": next(p.rate_mbit for p in phases if lo < p.start + p.seconds),
             "tcp_mib_s": round(total_rate(out.flows.get("tcp", {}), lo, hi), 3),
             "utp_mib_s": round(total_rate(utp, lo, hi), 3),
@@ -587,7 +604,7 @@ def shared_choke(args: argparse.Namespace) -> bool:
         with args.csv.open("w", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=SHARED_CSV_FIELDS)
             writer.writeheader()
-            writer.writerows(shared_seconds(phases, out, base_rtt_ms))
+            writer.writerows(shared_timeline(phases, out, base_rtt_ms, args.csv_interval))
     if args.verbose:
         print("\n".join(out.other))
     return True
@@ -619,7 +636,10 @@ def main() -> int:
                         help="with --choke: run N µTP transfers at once through the bottleneck")
     parser.add_argument("--tcp-alongside", action="store_true",
                         help="with --choke: run a TCP transfer next to the µTP ones")
-    parser.add_argument("--csv", type=Path, help="with --choke: write the run second by second to this file")
+    parser.add_argument("--csv", type=Path, help="with --choke: write the run second by second (see --csv-interval) to this file")
+    parser.add_argument("--csv-interval", type=float, default=1.0, metavar="S",
+                        help="with --csv: seconds per row, at least 0.1 (default 1); pings are 0.2 s apart, so "
+                             "shorter rows can have no queueing delay")
     parser.add_argument("--image", default=DEFAULT_IMAGE, help="any image with sh and chroot")
     parser.add_argument("-v", "--verbose", action="store_true")
     argv = sys.argv[1:]
@@ -631,6 +651,10 @@ def main() -> int:
 
     if args.csv and not args.choke:
         parser.error("--csv needs --choke")
+    if args.csv_interval != 1.0 and not args.csv:
+        parser.error("--csv-interval needs --csv")
+    if args.csv_interval < 0.1:
+        parser.error("--csv-interval: at least 0.1 s")
     if (args.utp_connections != 1 or args.tcp_alongside) and not args.choke:
         parser.error("--utp-connections and --tcp-alongside need --choke")
     if args.queue_ms and not (args.rate_mbit or args.choke):
