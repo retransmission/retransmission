@@ -1,0 +1,200 @@
+# The swarm rig: libtorrent leechers against one seed, or our daemon
+# downloading from libtorrent seeds. Start it with run-swarm.sh.
+name: profiling-swarm
+
+# What every service shares.
+x-swarm-service: &swarm-service
+  networks: [swarm]
+  init: true
+  user: "${PROFILE_UID:-1000}:${PROFILE_GID:-1000}"
+
+services:
+  benchmark:
+    <<: *swarm-service
+    # The daemon image, built by compose.yaml.
+    image: profiling-benchmark
+    pull_policy: never
+    entrypoint: ["python3", "/src/tools/profiling/swarm/swarm_benchmark.py"]
+    # Room to stop the daemon and write the results after the peers exit.
+    stop_grace_period: 2m
+    volumes:
+      - &results ${SWARM_RESULTS:?Set SWARM_RESULTS to this run's results directory}:/results
+      - library:/library
+    command: &benchmark-arguments
+      - --results
+      - /results
+      - --library
+      - /library/${RUN_ID:?Set RUN_ID to this run's name}
+      - --direction
+      - "${DIRECTION:-upload}"
+      - --seeds
+      - "${SEEDS:-4}"
+      - --seed-upload-mbit
+      - "${SEED_UPLOAD_MBIT:-0}"
+      - --fast-seed-upload-mbit
+      - "${FAST_SEED_UPLOAD_MBIT:-none}"
+      - --seed-client
+      - "${SEED_CLIENT:-retransmission}"
+      - --leechers
+      - "${LEECHERS:-4}"
+      - --leecher-download-mbit
+      - "${LEECHER_DOWNLOAD_MBIT:-0}"
+      - --size-mib
+      - "${SIZE_MIB:-1024}"
+      - --piece-size-kib
+      - "${PIECE_SIZE_KIB:-256}"
+      - --files
+      - "${FILES:-1}"
+      - --timeout
+      - "${TIMEOUT:-180}"
+      - --disk-io-workers
+      - "${DISK_IO_WORKERS:-2}"
+      - --encryption
+      - "${PEER_ENCRYPTION:-preferred}"
+      - --transport
+      - "${PEER_TRANSPORT:-tcp}"
+      - --seed-verify-mode
+      - "${SEED_VERIFY_MODE:-fast}"
+      - --storage
+      - "${WORK_STORAGE:-tmpfs}"
+      - --evict-cache
+      - "${EVICT_CACHE:-0}"
+      - --expect-block-profiling
+      - "${BLOCK_PROFILING:-ON}"
+      # Limits that run-swarm.sh puts on this container; the orchestrator
+      # checks that the kernel holds them. 0 is no limit.
+      - --memory-mib
+      - "${DAEMON_MEMORY_MIB:-0}"
+      - --cpus
+      - "${DAEMON_CPUS:-0}"
+      - --io-device
+      - "${IO_DEVICE_NUMBER:-none}"
+      - --read-mib-per-second
+      - "${READ_MIB_PER_SECOND:-0}"
+      - --read-iops
+      - "${READ_IOPS:-0}"
+      - --write-mib-per-second
+      - "${WRITE_MIB_PER_SECOND:-0}"
+      - --write-iops
+      - "${WRITE_IOPS:-0}"
+      # The syscall shim's settings, and the leechers' piece order.
+      - --inline-reads
+      - "${INLINE_READS:-on}"
+      - --sequential
+      - "${SEQUENTIAL:-0}"
+      - --sync-on-close
+      - "${SYNC_ON_CLOSE:-0}"
+      - --write-pace-mib-per-second
+      - "${WRITE_PACE_MIB_PER_SECOND:-0}"
+      - --io-delay-ms
+      - "${IO_DELAY_MS:-0}"
+
+  # Generates the payload and the torrent before the daemon starts, so that
+  # nothing the run measures pays for them. It stays up until the run ends,
+  # because a tmpfs volume lasts only while a container has it mounted.
+  setup:
+    <<: *swarm-service
+    image: profiling-benchmark
+    pull_policy: never
+    entrypoint: ["python3", "/src/tools/profiling/swarm/swarm_benchmark.py", "--setup"]
+    volumes:
+      - *results
+      - library:/library
+      - seed-payload:/seed-payload
+    command: *benchmark-arguments
+
+  leecher:
+    <<: *swarm-service
+    image: profiling-swarm-peer
+    build:
+      context: peer
+    volumes:
+      - *results
+    tmpfs:
+      - /downloads:size=${DOWNLOAD_TMPFS_MIB:-1088}m,mode=1777
+    command:
+      - --role
+      - leech
+      - --results
+      - /results
+      - --download-dir
+      - /downloads
+      - --encryption
+      - "${PEER_ENCRYPTION:-preferred}"
+      - --transport
+      - "${PEER_TRANSPORT:-tcp}"
+      - --sequential
+      - "${SEQUENTIAL:-0}"
+      - --download-mbit
+      - "${LEECHER_DOWNLOAD_MBIT:-0}"
+
+  baseline-seed:
+    <<: *swarm-service
+    image: profiling-swarm-peer
+    pull_policy: never
+    profiles: [baseline]
+    volumes:
+      - *results
+      - library:/library
+    command:
+      - --role
+      - seed
+      - --results
+      - /results
+      - --payload-dir
+      - /library/${RUN_ID}/payload
+      - --encryption
+      - "${PEER_ENCRYPTION:-preferred}"
+      - --transport
+      - "${PEER_TRANSPORT:-tcp}"
+      - --verify-mode
+      - "${SEED_VERIFY_MODE:-fast}"
+
+  # The download direction's seeds, which connect to our daemon. run-swarm.sh
+  # scales both: fast-seed to one when FAST_SEED_UPLOAD_MBIT is set.
+  seed: &download-seed
+    <<: *swarm-service
+    image: profiling-swarm-peer
+    pull_policy: never
+    profiles: [download]
+    volumes:
+      - *results
+      - seed-payload:/payload:ro
+    entrypoint:
+      - python3
+      - /opt/swarm/peer.py
+      - --role
+      - seed
+      - --results
+      - /results
+      - --payload-dir
+      - /payload
+      - --connect
+      - --encryption
+      - "${PEER_ENCRYPTION:-preferred}"
+      - --transport
+      - "${PEER_TRANSPORT:-tcp}"
+      - --verify-mode
+      - "${SEED_VERIFY_MODE:-fast}"
+    command: ["--upload-mbit", "${SEED_UPLOAD_MBIT:-0}"]
+
+  fast-seed:
+    <<: *download-seed
+    command: ["--upload-mbit", "${FAST_SEED_UPLOAD_MBIT:-0}"]
+
+networks:
+  swarm:
+    internal: true
+
+volumes:
+  # The seed's copy of the payload, which the setup service generates for
+  # either seed, or what our daemon downloads. RAM-backed;
+  # compose.swarm.bind.yaml puts it on a disk.
+  library: &tmpfs-volume
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=${LIBRARY_TMPFS_MIB:-1088}m,uid=${PROFILE_UID:-1000},gid=${PROFILE_GID:-1000},mode=0700"
+  # The download direction's payload, which the setup service generates and
+  # every seed reads.
+  seed-payload: *tmpfs-volume

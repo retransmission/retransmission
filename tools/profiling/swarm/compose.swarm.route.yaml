@@ -1,0 +1,6 @@
+# Lets swarm_route.c give the daemon's container the default route that our
+# daemon needs for µTP. run-swarm.sh adds this file when PEER_TRANSPORT is
+# utp or both and our daemon takes part.
+services:
+  benchmark:
+    cap_add: [NET_ADMIN]
