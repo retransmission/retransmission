@@ -153,7 +153,7 @@ public:
             return;
         }
 
-        workers_.reserve(n_workers);
+        workers_.reserve(n_workers + 2U);
 
         // If a spawn fails partway, join the workers that did start.
         // Letting the exception destroy joinable threads would call
@@ -1829,9 +1829,7 @@ private:
             }
             hashes_from_buffers_.fetch_add(1U, std::memory_order_relaxed);
         } else {
-            auto const chunk_size = static_cast<size_t>(
-                std::min<uint64_t>(block_info.piece_size(op.piece), LocalData::max_hash_span_bytes()));
-            error = tr_ioRecalculateHash(*op.desc, open_files_, op.piece, hash, detail::scratch_bytes(scratch, chunk_size));
+            error = detail::hash_piece_from_disk(*op.desc, open_files_, op.piece, scratch, hash);
             hashes_from_disk_.fetch_add(1U, std::memory_order_relaxed);
         }
 
