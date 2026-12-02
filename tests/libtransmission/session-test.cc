@@ -845,7 +845,7 @@ TEST_F(DontFragmentTest, utpProbeIsNotFragmented)
             std::size(payload),
             to.addr(),
             to.addrLen(),
-            dont_fragment ? UTP_UDP_DONTFRAG : 0U);
+            dont_fragment ? uint32_t{ UTP_UDP_DONTFRAG } : 0U);
     });
 }
 #endif
