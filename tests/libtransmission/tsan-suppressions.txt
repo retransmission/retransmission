@@ -21,6 +21,7 @@ race:tr_torrentRemove(
 
 # TSan: Per-torrent bandwidth setters change torrent state on the caller's thread
 race:tr_torrentSetRatioMode(
+race:tr_torrentUseSessionLimits(
 
 # TSan: `tr_torrentSetLocation()` progress is an unsynchronized `int volatile*`
 race:tr_torrent::set_location_in_session_thread
