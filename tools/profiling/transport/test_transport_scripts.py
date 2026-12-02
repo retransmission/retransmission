@@ -50,40 +50,55 @@ class NetemArgsTest(unittest.TestCase):
 
 
 class QueueTest(unittest.TestCase):
+    def test_data_and_return_paths(self):
+        setup = link.link_setup(10, 15, 0.0, None, 1500)
+        self.assertEqual("tc qdisc add dev lo root handle 1: prio bands 2 priomap " + " ".join(["1"] * 16), setup[0])
+        # The return path only delays, half the RTT, as the data path does.
+        self.assertEqual("tc qdisc add dev lo parent 1:2 handle 2: netem delay 5000us limit 100000", setup[1])
+        self.assertEqual("tc filter add dev lo parent 1: protocol ip u32 match ip dst 127.0.0.2/32 flowid 1:1",
+                         setup[2])
+
+    def test_loss_and_reorder_apply_to_both_paths(self):
+        setup = link.link_setup(10, 15, 1.0, None, 1500, reorder_percent=5)
+        self.assertIn("loss 1.0% reorder 5%", setup[1])
+        self.assertIn("loss 1.0% reorder 5%", setup[4])
+
     def test_default_is_netem_alone_with_a_deep_queue(self):
-        self.assertEqual(["tc qdisc add dev lo root netem delay 5000us limit 1000 rate 15mbit"],
-                         link.link_setup(10, 15, 0.0, None, 1500))
+        self.assertEqual(["tc qdisc add dev lo parent 1:1 handle 10: netem delay 5000us limit 1000 rate 15mbit"],
+                         link.link_setup(10, 15, 0.0, None, 1500)[3:])
 
     def test_queue_ms_is_a_byte_limit_at_the_link_rate(self):
         # 15 Mbit/s for 50 ms is 93750 bytes
-        setup = link.link_setup(10, 15, 0.0, 50, 1500)
-        self.assertEqual("tc qdisc add dev lo root handle 1: netem delay 5000us limit 1000", setup[0])
-        self.assertEqual("tc qdisc add dev lo parent 1:1 handle 10: tbf rate 15mbit burst 3000 limit 93750",
+        setup = link.link_setup(10, 15, 0.0, 50, 1500)[3:]
+        self.assertEqual("tc qdisc add dev lo parent 1:1 handle 10: netem delay 5000us limit 1000", setup[0])
+        self.assertEqual("tc qdisc add dev lo parent 10:1 handle 20: tbf rate 15mbit burst 3000 limit 93750",
                          setup[1])
 
     def test_reorder_splits_gso_packets_before_netem(self):
-        setup = link.link_setup(10, None, 0.0, None, 1500, reorder_percent=5)
-        self.assertEqual("tc qdisc add dev lo root handle 1: tbf rate 100000mbit burst 3000 limit 1500000", setup[0])
+        setup = link.link_setup(10, None, 0.0, None, 1500, reorder_percent=5)[3:]
+        self.assertEqual("tc qdisc add dev lo parent 1:1 handle 10: tbf rate 100000mbit burst 3000 limit 1500000",
+                         setup[0])
         # 1000 plus the delay line: 100 Gbit/s for 10 ms is 83334 datagrams of 1500 bytes
-        self.assertEqual("tc qdisc add dev lo parent 1:1 handle 10: netem delay 5000us limit 84334 reorder 5%",
+        self.assertEqual("tc qdisc add dev lo parent 10:1 handle 20: netem delay 5000us limit 84334 reorder 5%",
                          setup[1])
 
     def test_loss_splits_gso_packets_before_netem(self):
-        setup = link.link_setup(10, 15, 1.0, None, 1500)
-        self.assertEqual("tc qdisc add dev lo root handle 1: tbf rate 15mbit burst 3000 limit 1500000", setup[0])
+        setup = link.link_setup(10, 15, 1.0, None, 1500)[3:]
+        self.assertEqual("tc qdisc add dev lo parent 1:1 handle 10: tbf rate 15mbit burst 3000 limit 1500000", setup[0])
         # 1000 plus the delay line: 15 Mbit/s for 10 ms is 13 datagrams of 1500 bytes
-        self.assertEqual("tc qdisc add dev lo parent 1:1 handle 10: netem delay 5000us limit 1013 loss 1.0%",
+        self.assertEqual("tc qdisc add dev lo parent 10:1 handle 20: netem delay 5000us limit 1013 loss 1.0%",
                          setup[1])
 
     def test_loss_with_queue_ms_queues_after_netem(self):
-        setup = link.link_setup(10, 15, 1.0, 50, 1500)
-        self.assertEqual("tc qdisc add dev lo root handle 1: tbf rate 100000mbit burst 3000 limit 1500000", setup[0])
+        setup = link.link_setup(10, 15, 1.0, 50, 1500)[3:]
+        self.assertEqual("tc qdisc add dev lo parent 1:1 handle 10: tbf rate 100000mbit burst 3000 limit 1500000",
+                         setup[0])
         self.assertIn("netem delay 5000us limit 84334 loss 1.0%", setup[1])
-        self.assertEqual("tc qdisc add dev lo parent 10:1 handle 20: tbf rate 15mbit burst 3000 limit 93750",
+        self.assertEqual("tc qdisc add dev lo parent 20:1 handle 30: tbf rate 15mbit burst 3000 limit 93750",
                          setup[2])
 
     def test_reorder_moves_the_rate_to_the_splitting_tbf(self):
-        setup = link.link_setup(10, 15, 1.0, None, 1500, reorder_percent=5)
+        setup = link.link_setup(10, 15, 1.0, None, 1500, reorder_percent=5)[3:]
         self.assertIn("tbf rate 15mbit ", setup[0])
         self.assertNotIn("rate", setup[1])
         self.assertIn("loss 1.0% reorder 5%", setup[1])
@@ -92,8 +107,15 @@ class QueueTest(unittest.TestCase):
         phases = [link.Phase(60, 4), link.Phase(15, 4)]
         script = link.container_script(["/b"], 10, phases, None, 1500, queue_ms=50)
         self.assertIn("tbf rate 60mbit burst 3000 limit 375000", script)
-        self.assertIn("tc qdisc change dev lo parent 1:1 handle 10: tbf rate 15mbit burst 3000 limit 93750",
+        self.assertIn("tc qdisc change dev lo parent 10:1 handle 20: tbf rate 15mbit burst 3000 limit 93750",
                       script)
+
+    def test_root_and_return_path_are_left_out(self):
+        text = ("qdisc prio 1: root refcnt 2 bands 2  Sent 9999 bytes 99 pkt (dropped 50, overlimits 0 requeues 7)  "
+                "backlog 9999b 99p requeues 7 "
+                "qdisc netem 2: parent 1:2 limit 100000 delay 5ms  Sent 500 bytes 9 pkt "
+                "(dropped 40, overlimits 0 requeues 0)  backlog 100b 2p requeues 0 " + QDISC)
+        self.assertEqual(link.parse_stats("qdisc", QDISC), link.parse_stats("qdisc", text))
 
     def test_two_qdiscs_add_up(self):
         text = (QDISC + "qdisc tbf 10: parent 1:1 rate 15Mbit burst 3000b lat 50ms  Sent 99 bytes 1 pkt "
@@ -134,7 +156,7 @@ class ContainerTest(unittest.TestCase):
                          [line[:15] if line.startswith("tc") else line for line in changes])
         self.assertIn("rate 15mbit", changes[1])
         self.assertIn("rate 60mbit", changes[3])
-        self.assertIn("tc qdisc add dev lo root netem delay 5000us limit 1000 rate 60mbit", lines)
+        self.assertIn("tc qdisc add dev lo parent 1:1 handle 10: netem delay 5000us limit 1000 rate 60mbit", lines)
 
     def test_alongside_transfers_run_at_once_and_count_in_the_status(self):
         phases = [link.Phase(60, 4)]
@@ -142,8 +164,8 @@ class ContainerTest(unittest.TestCase):
         lines = script.splitlines()
         launches = [line for line in lines if "/b " in line]
         self.assertEqual(3, len(launches))
-        self.assertIn("/b 1 > /tmp/link/bench.txt", launches[0])
-        self.assertIn("/b 3 > /tmp/link/bench-2.txt", launches[2])
+        self.assertIn("/b 1 --receiver-address 127.0.0.2 > /tmp/link/bench.txt", launches[0])
+        self.assertIn("/b 3 --receiver-address 127.0.0.2 > /tmp/link/bench-2.txt", launches[2])
         self.assertIn("for P in $ALONGSIDE; do wait $P || STATUS=$?; done", lines)
         self.assertLess(lines.index("cat /tmp/link/bench.txt"), lines.index("echo flow 2; cat /tmp/link/bench-2.txt"))
 
@@ -202,7 +224,7 @@ class ChokeOutputTest(unittest.TestCase):
         rows = link.shared_timeline(phases, out, base_rtt_ms=10.0)
         self.assertEqual(
             [{"second": "0", "link_mbit": 60, "tcp_mib_s": 3.0, "utp_mib_s": 3.0, "utp_sending": 2,
-              "queue_delay_ms": 15},
+              "queue_delay_ms": 30},
              {"second": "1", "link_mbit": 4, "tcp_mib_s": 4.0, "utp_mib_s": 0.0, "utp_sending": 0,
               "queue_delay_ms": ""}],
             rows)
@@ -227,7 +249,7 @@ class EvaluateTest(unittest.TestCase):
     def test_steady_rate_within_the_link_passes(self):
         result = self.evaluate("utp", [LINK_60 * 0.9] * 5, [30.0] * 5)
         self.assertEqual([], result.failures)
-        self.assertAlmostEqual(10.0, result.queue_delay_ms)  # (30 - 10) / 2: the queue counts twice
+        self.assertAlmostEqual(20.0, result.queue_delay_ms)  # 30 - 10: only the ping waits in the queue
 
     def test_a_zero_sample_is_a_stall(self):
         result = self.evaluate("utp", [LINK_60 * 0.9, 0.0, LINK_60 * 0.9])
@@ -305,7 +327,7 @@ class TimelineTest(unittest.TestCase):
         rows = link.timeline("utp", phases, out, 10.0)
         self.assertEqual(["0", "1"], [str(r["second"]) for r in rows])
         self.assertEqual("7.15", rows[0]["link_mib_s"])
-        self.assertEqual("10", rows[0]["queue_delay_ms"])  # (30 - 10) / 2
+        self.assertEqual("20", rows[0]["queue_delay_ms"])  # 30 - 10
         self.assertEqual("5", rows[1]["dropped"])
         self.assertEqual("90", rows[1]["queued_pkts"])
         self.assertEqual(1, rows[1]["pings"])

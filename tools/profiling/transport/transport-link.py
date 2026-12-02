@@ -39,7 +39,9 @@ The exit status is 0 when every phase passes.
 The bottleneck queue holds 1000 packets: seconds of data at these rates, like a bufferbloated
 home router, so congestion shows as delay and nothing is dropped. --queue-ms N sizes it to N ms
 at each phase's rate instead, like a shallow router buffer, so a transport that overfills it
-loses packets. --csv writes the run second by second, or every --csv-interval seconds: link rate,
+loses packets. Only the data crosses the bottleneck: the receiving end binds 127.0.0.2, and the ACKs
+back to the sender take a return path with only the delay, as each direction of a real link has its
+own queue. --csv writes the run second by second, or every --csv-interval seconds: link rate,
 transfer rate, queueing delay, and the netem queue's drops and length (support/choke-chart.py draws it).
 
 --utp-connections N runs N µTP transfers through the same bottleneck at once, and --tcp-alongside
@@ -85,6 +87,14 @@ NETEM_LIMIT = 1000
 # Far above what one µTP or TCP connection on loopback reaches.
 SPLIT_RATE_MBIT = 100_000
 
+# The benchmark's receiving end binds this address. Packets to it, the data, cross the bottleneck; packets
+# back to the sender, the ACKs, take a return path with only the delay, as on a real link, where each
+# direction has its own queue.
+RECEIVER_ADDRESS = "127.0.0.2"
+# The return path only delays, so its netem queue holds the packets waiting out half the RTT. ACKs at the
+# fastest loopback rates fill a few thousand of its slots.
+RETURN_LIMIT = 100_000
+
 DEFAULT_IMAGE = "debian:trixie-slim"
 
 
@@ -121,31 +131,44 @@ def tbf_args(rate_mbit: float, queue_ms: float, mtu: int) -> str:
 
 def link_setup(rtt_ms: float, rate_mbit: float | None, loss_percent: float, queue_ms: float | None,
                mtu: int, reorder_percent: float = 0.0) -> list[str]:
+    """A prio root with two paths: band 1:1, the data path to RECEIVER_ADDRESS, and band 1:2 for
+    everything else, the return path. Everything starts in 1:2; a filter moves the data to 1:1."""
+    paths = [
+        "tc qdisc add dev lo root handle 1: prio bands 2 priomap " + " ".join(["1"] * 16),
+        f"tc qdisc add dev lo parent 1:2 handle 2: netem "
+        f"{netem_args(rtt_ms, None, loss_percent, reorder_percent, RETURN_LIMIT)}",
+        f"tc filter add dev lo parent 1: protocol ip u32 match ip dst {RECEIVER_ADDRESS}/32 flowid 1:1",
+    ]
+    return paths + data_path(rtt_ms, rate_mbit, loss_percent, queue_ms, mtu, reorder_percent)
+
+
+def data_path(rtt_ms: float, rate_mbit: float | None, loss_percent: float, queue_ms: float | None,
+              mtu: int, reorder_percent: float) -> list[str]:
     if loss_percent or reorder_percent:
         # tbf splits GSO packets into datagrams, then netem delays, drops and reorders them,
         # and with --queue-ms a second tbf rate-limits them into a byte-limited queue.
         split_rate = rate_mbit if rate_mbit and not queue_ms else SPLIT_RATE_MBIT
         # netem's limit also counts the split datagrams waiting out their delay; a whole RTT at
-        # split_rate covers both directions.
+        # split_rate covers them.
         delay_line = math.ceil(split_rate * 1e6 / 8 * rtt_ms / 1000 / mtu)
-        setup = [f"tc qdisc add dev lo root handle 1: tbf rate {split_rate}mbit burst {2 * mtu} "
+        setup = [f"tc qdisc add dev lo parent 1:1 handle 10: tbf rate {split_rate}mbit burst {2 * mtu} "
                  f"limit {NETEM_LIMIT * mtu}",
-                 f"tc qdisc add dev lo parent 1:1 handle 10: netem "
+                 f"tc qdisc add dev lo parent 10:1 handle 20: netem "
                  f"{netem_args(rtt_ms, None, loss_percent, reorder_percent, NETEM_LIMIT + delay_line)}"]
         if queue_ms:
-            setup.append(f"tc qdisc add dev lo parent 10:1 handle 20: tbf {tbf_args(rate_mbit, queue_ms, mtu)}")
+            setup.append(f"tc qdisc add dev lo parent 20:1 handle 30: tbf {tbf_args(rate_mbit, queue_ms, mtu)}")
         return setup
     if not queue_ms:
-        return [f"tc qdisc add dev lo root netem {netem_args(rtt_ms, rate_mbit)}"]
+        return [f"tc qdisc add dev lo parent 1:1 handle 10: netem {netem_args(rtt_ms, rate_mbit)}"]
     # netem delays, then tbf rate-limits into a byte-limited queue.
-    return [f"tc qdisc add dev lo root handle 1: netem {netem_args(rtt_ms, None)}",
-            f"tc qdisc add dev lo parent 1:1 handle 10: tbf {tbf_args(rate_mbit, queue_ms, mtu)}"]
+    return [f"tc qdisc add dev lo parent 1:1 handle 10: netem {netem_args(rtt_ms, None)}",
+            f"tc qdisc add dev lo parent 10:1 handle 20: tbf {tbf_args(rate_mbit, queue_ms, mtu)}"]
 
 
 def link_change(rtt_ms: float, rate_mbit: float, queue_ms: float | None, mtu: int) -> str:
     if not queue_ms:
-        return f"tc qdisc change dev lo root netem {netem_args(rtt_ms, rate_mbit)}"
-    return f"tc qdisc change dev lo parent 1:1 handle 10: tbf {tbf_args(rate_mbit, queue_ms, mtu)}"
+        return f"tc qdisc change dev lo parent 1:1 handle 10: netem {netem_args(rtt_ms, rate_mbit)}"
+    return f"tc qdisc change dev lo parent 10:1 handle 20: tbf {tbf_args(rate_mbit, queue_ms, mtu)}"
 
 
 def link_mib_s(rate_mbit: float) -> float:
@@ -187,7 +210,7 @@ def container_script(benchmark_cmd: list[str], rtt_ms: float, phases: list[Phase
         "mkdir -m 1777 -p /tmp/link",
     ]
     as_caller = f"setpriv --reuid={uid} --regid={gid} --clear-groups env HOME=/tmp TMPDIR=/tmp "
-    run = as_caller + shlex.join(benchmark_cmd)
+    run = as_caller + shlex.join([*benchmark_cmd, "--receiver-address", RECEIVER_ADDRESS])
     if not phases and perf:
         report = "perf report -i /tmp/link/perf.data --stdio -g none --percent-limit 1"
         lines += [
@@ -208,9 +231,9 @@ def container_script(benchmark_cmd: list[str], rtt_ms: float, phases: list[Phase
 
     lines += [
         # base RTT before any load
-        "ping -n -q -c 5 -i 0.2 127.0.0.1"
+        f"ping -n -q -c 5 -i 0.2 {RECEIVER_ADDRESS}"
         " | sed -n 's/^rtt .* = [0-9.]*\\/\\([0-9.]*\\)\\/.*/base_rtt_ms \\1/p'",
-        "ping -n -D -i 0.2 127.0.0.1 > /tmp/link/ping.txt 2>&1 &",
+        f"ping -n -D -i 0.2 {RECEIVER_ADDRESS} > /tmp/link/ping.txt 2>&1 &",
         "PING=$!",
         f"( {STATS_LOGGER} ) > /tmp/link/stats.txt &",
         "STATS=$!",
@@ -220,7 +243,8 @@ def container_script(benchmark_cmd: list[str], rtt_ms: float, phases: list[Phase
         "ALONGSIDE=",
     ]
     for i, cmd in enumerate(alongside, 1):
-        lines += [f"{as_caller + shlex.join(cmd)} > /tmp/link/bench-{i}.txt 2>&1 &",
+        lines += [f"{as_caller + shlex.join([*cmd, '--receiver-address', RECEIVER_ADDRESS])} "
+                  f"> /tmp/link/bench-{i}.txt 2>&1 &",
                   'ALONGSIDE="$ALONGSIDE $!"']
     for previous, phase in zip(phases, phases[1:]):
         lines += [
@@ -280,7 +304,9 @@ class ChokeOutput:
 def parse_stats(kind: str, text: str) -> dict[str, float]:
     values: dict[str, float] = {}
     if kind == "qdisc":
-        # With --queue-ms, a netem and a tbf: drops and backlogs add up; the root counts what was sent.
+        # The data path only: the prio root (1:) adds up both paths, and 2: is the return path.
+        text = "".join(q for q in re.split(r"(?=\bqdisc \w+ )", text) if not re.match(r"qdisc \w+ [12]: ", q))
+        # With --queue-ms, a netem and a tbf: drops and backlogs add up; the first counts what was sent.
         # Each qdisc repeats "requeues N" after its backlog; count the one in parentheses.
         for name, pattern in (("dropped", r"\bdropped (\d+)"), ("overlimits", r"\boverlimits (\d+)"),
                               ("requeues", r"\brequeues (\d+)\)")):
@@ -340,9 +366,9 @@ def parse_choke_output(stdout: str) -> ChokeOutput:
 
 
 def queue_delays(pings: list[tuple[float, float]], base_rtt_ms: float, lo: float, hi: float) -> list[float]:
-    """Queueing delay of each ping in (lo, hi]. Loopback has one queue, and both the ping and its reply
-    wait in it. A ping faster than the base RTT measured no queue."""
-    return [max(0.0, (rtt - base_rtt_ms) / 2) for t, rtt in pings if lo < t <= hi]
+    """Queueing delay of each ping in (lo, hi]. The ping waits in the bottleneck queue; its reply comes
+    back on the return path. A ping faster than the base RTT measured no queue."""
+    return [max(0.0, rtt - base_rtt_ms) for t, rtt in pings if lo < t <= hi]
 
 
 @dataclass

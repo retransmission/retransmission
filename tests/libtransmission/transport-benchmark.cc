@@ -13,7 +13,7 @@
 //
 //     transport-benchmark [--transport tcp|utp|both] [--size-mib N] [--seconds N] [--sample-ms N]
 //                         [--repeat N] [--timeout SECONDS] [--listen ADDRESS:PORT | --connect ADDRESS:PORT]
-//                         [--idle-seconds N]
+//                         [--idle-seconds N] [--receiver-address ADDRESS]
 //
 // --listen and --connect split the two ends across two processes, normally on two hosts, to measure
 // through real network cards. The --listen side receives and the --connect side sends; start the
@@ -24,6 +24,10 @@
 // rate every N ms as `sample <transport> <seconds since start> <MiB/s>`, which lets a caller
 // follow how the rate reacts to changes on the link. Before the first sample it prints
 // `started <transport> <Unix time>`, so a caller can put samples on its own clock.
+//
+// --receiver-address ADDRESS binds the receiving session to that loopback address instead of 127.0.0.1,
+// so a caller can tell the two directions apart: transport-link.py sends only the data through its
+// bottleneck queue, and the ACKs back on a path of their own.
 //
 // --idle-seconds N measures what the sessions cost with nothing to send: it sleeps N seconds before the
 // first connection, and again after each transfer with the connection still open. Each sleep prints
@@ -90,6 +94,11 @@ namespace
 {
 using Clock = std::chrono::steady_clock;
 
+[[nodiscard]] tr_address loopbackIpv4()
+{
+    return *tr_address::from_string("127.0.0.1"sv);
+}
+
 struct Options {
     std::vector<std::string_view> transports = { "tcp"sv, "utp"sv };
     uint64_t size_mib = 1024U;
@@ -100,6 +109,7 @@ struct Options {
     std::optional<tr_socket_address> listen; // receive what a --connect on another host sends
     std::optional<tr_socket_address> connect; // send to a --listen on another host
     std::chrono::seconds idle = {}; // zero: no idle measurement
+    tr_address receiver_address = loopbackIpv4(); // with both ends in one process
 };
 
 struct Result {
@@ -364,15 +374,13 @@ private:
     return bound;
 }
 
-// A port that a loopback session can bind for TCP and UDP on 127.0.0.1 and ::1. A session that picks its
-// own (peer-port-random-on-start) doesn't check, so dozens of benchmarks on one host collide. The kernel
-// picks a free UDP port; the other three binds are checked. Another process can still take the port
-// before the session binds it, but the kernel's random pick makes that unlikely.
-[[nodiscard]] tr_port freeLoopbackPort()
+// A port that a session can bind for TCP and UDP on both its addresses. A session that picks its own
+// (peer-port-random-on-start) doesn't check, so dozens of benchmarks on one host collide. The kernel
+// picks a free UDP port on ipv4; the other three binds are checked. Another process can still take the
+// port before the session binds it, but the kernel's random pick makes that unlikely.
+[[nodiscard]] tr_port freePort(tr_address const& ipv4, tr_address const& ipv6)
 {
-    auto const ipv4 = *tr_address::from_string("127.0.0.1"sv);
-    auto const ipv6 = *tr_address::from_string("::1"sv);
-    // A port free for UDP is rarely taken for TCP or on ::1, so a few tries are plenty.
+    // A port free for UDP is rarely taken for TCP or on the other address, so a few tries are plenty.
     for (int attempt = 0; attempt < 16; ++attempt) {
         auto [addr, len] = tr_socket_address{ ipv4, tr_port{} }.to_sockaddr();
         auto const udp = socket(addr.ss_family, SOCK_DGRAM, 0);
@@ -391,11 +399,11 @@ private:
             return port;
         }
     }
-    throw std::runtime_error{ "couldn't find a free loopback port" };
+    throw std::runtime_error{ "couldn't find a free port on " + ipv4.display_name() };
 }
 
-// Where a session binds: loopback when both ends share the process, any address for --connect,
-// and the given address and port for --listen.
+// Where a session binds: the given loopback address when both ends share the process, any address for
+// --connect, and the given address and port for --listen.
 enum class Bind : uint8_t {
     Loopback,
     Any,
@@ -415,11 +423,14 @@ public:
         settings.insert_or_assign(TR_KEY_download_dir, (config_dir / "Downloads").string());
         auto ipv4 = bind == Bind::Loopback ? "127.0.0.1"s : "0.0.0.0"s;
         auto ipv6 = bind == Bind::Loopback ? "::1"s : "::"s;
-        if (bind == Bind::Listen) {
+        if (bind != Bind::Any) {
             (at.address().is_ipv4() ? ipv4 : ipv6) = at.address().display_name();
+        }
+        if (bind == Bind::Listen) {
             settings.insert_or_assign(TR_KEY_peer_port, at.port().host());
         } else if (bind == Bind::Loopback) {
-            settings.insert_or_assign(TR_KEY_peer_port, freeLoopbackPort().host());
+            auto const port = freePort(*tr_address::from_string(ipv4), *tr_address::from_string(ipv6));
+            settings.insert_or_assign(TR_KEY_peer_port, port.host());
         }
         settings.insert_or_assign(TR_KEY_bind_address_ipv4, ipv4);
         settings.insert_or_assign(TR_KEY_bind_address_ipv6, ipv6);
@@ -625,7 +636,7 @@ void stopReceiver(tr_session* const session, Transfer& transfer)
 
     auto listener = std::optional<Listener>{};
     if (transport == "tcp"sv) {
-        listener.emplace(tr_socket_address{ *tr_address::from_string("127.0.0.1"sv), tr_port{} });
+        listener.emplace(tr_socket_address{ options.receiver_address, tr_port{} });
         runBlocking(sender.get(), [&] {
             auto* const session = sender.get();
             if (auto io = tr_peerIo::new_outgoing(
@@ -654,14 +665,13 @@ void stopReceiver(tr_session* const session, Transfer& transfer)
             utp_transfer = &transfer;
             utp_set_callback(receiver.get()->utp_context, UTP_ON_ACCEPT, onUtpAccept);
         });
-        auto const loopback = *tr_address::from_string("127.0.0.1"sv);
         auto const port = tr_port::from_host(tr_sessionGetPeerPort(receiver.get()));
         runBlocking(sender.get(), [&] {
             auto* const session = sender.get();
             if (auto io = tr_peerIo::new_outgoing_utp(
                     session,
                     &session->top_bandwidth_,
-                    tr_socket_address{ loopback, port },
+                    tr_socket_address{ options.receiver_address, port },
                     InfoHash,
                     false /*seed*/)) {
                 startSender(session, transfer, std::move(io));
@@ -852,11 +862,14 @@ auto constexpr ConnectDelay = 1s;
             options.connect = at;
         } else if (arg == "--idle-seconds"sv && parse_number(value, seconds)) {
             options.idle = std::chrono::seconds{ seconds };
+        } else if (auto address = tr_address::from_string(value); arg == "--receiver-address"sv && address) {
+            options.receiver_address = *address;
         } else {
             fmt::print(
                 stderr,
                 "usage: {} [--transport tcp|utp|both] [--size-mib N] [--seconds N] [--sample-ms N] [--repeat N] "
-                "[--timeout SECONDS] [--listen ADDRESS:PORT | --connect ADDRESS:PORT] [--idle-seconds N]\n",
+                "[--timeout SECONDS] [--listen ADDRESS:PORT | --connect ADDRESS:PORT] [--idle-seconds N] "
+                "[--receiver-address ADDRESS]\n",
                 argv[0]);
             return {};
         }
@@ -872,6 +885,10 @@ auto constexpr ConnectDelay = 1s;
     }
     if ((options.listen || options.connect) && options.idle > std::chrono::seconds::zero()) {
         fmt::print(stderr, "--idle-seconds needs both ends in one process\n");
+        return {};
+    }
+    if ((options.listen || options.connect) && options.receiver_address != loopbackIpv4()) {
+        fmt::print(stderr, "--receiver-address needs both ends in one process\n");
         return {};
     }
     if (options.duration && options.idle > std::chrono::seconds::zero()) {
@@ -941,8 +958,8 @@ int run(int argc, char** argv)
             }
         }
     } else {
-        auto const sender = Session{ root / "sender" };
-        auto const receiver = Session{ root / "receiver" };
+        auto const sender = Session{ root / "sender", Bind::Loopback, { loopbackIpv4(), {} } };
+        auto const receiver = Session{ root / "receiver", Bind::Loopback, { options->receiver_address, {} } };
 #ifdef WITH_UTP
         useThreadSafeUtpClock(sender.get());
         useThreadSafeUtpClock(receiver.get());
