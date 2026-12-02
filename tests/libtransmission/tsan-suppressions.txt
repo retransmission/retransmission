@@ -1,0 +1,61 @@
+# ThreadSanitizer suppressions for the libtransmission tests.
+#
+# Each entry is a known race, with the Follow-ups board item that tracks it.
+# Delete an entry when its race is fixed: CI then fails if the race returns.
+# A pattern matches any function or file name in either access's stack.
+#
+# To run the suite this way, build with -fsanitize=thread and set
+#   TSAN_OPTIONS="suppressions=<this file> halt_on_error=0"
+
+# --- Library functions that change torrent or session state on the caller's thread
+
+# TSan: `tr_torrentStart()` writes torrent state on the caller's thread
+race:tr_torrentStart(
+race:tr_torrentStartNow(
+
+# TSan: `tr_torrentNew()` registers the torrent on the caller's thread
+race:tr_torrentNew(
+
+# Not on the board yet: `tr_torrentRemove()` writes torrent state on the caller's thread
+race:tr_torrentRemove(
+
+# TSan: Per-torrent bandwidth setters change torrent state on the caller's thread
+race:tr_torrentSetRatioMode(
+
+# TSan: `tr_torrentSetLocation()` progress is an unsynchronized `int volatile*`
+race:tr_torrent::set_location_in_session_thread
+
+# TSan: `log_level` is a plain global that every thread reads
+race:tr_logLevelIsActive
+
+# --- The web thread
+
+# TSan: Webseed download progress runs on the web thread
+race:tr_webseed_task::
+race:ConnectionLimiter::
+
+# --- Two sessions in one process, which only tests create
+
+# Not on the board yet: libutp keeps its clock in process-wide globals
+race:utp_utils.cpp
+
+# --- Tests that read or change torrent state from the test thread
+
+# TSan: `RenameTest` polls a plain `int` and touches the torrent off-thread
+race:RenameTest
+
+# TSan: `HandshakeTest` builds and drives a live peer IO from the test thread
+race:HandshakeTest
+
+# TSan: `TorrentMagnetTest.setMetadataPiece` reads the torrent on the test thread
+race:TorrentMagnetTest_setMetadataPiece
+
+# TSan: `RpcTest.idAsync` polls the torrent registry from the test thread
+race:RpcTest_idAsync
+
+# Not on the board yet: these read torrent state from the test thread
+race:IncompleteDirTest
+race:MoveTest_setLocation
+race:PeerMsgsTest::connectPeer
+race:ResumeTest_finishesACompletionMoveThatAKillInterrupted
+race:SessionTest_propertiesApi

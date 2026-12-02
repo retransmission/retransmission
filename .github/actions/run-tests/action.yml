@@ -9,6 +9,10 @@ inputs:
     description: "CTest build configuration"
     required: false
     default: ""
+  include-regex:
+    description: "Run only the tests whose names match this regex"
+    required: false
+    default: ""
   timeout:
     description: "CTest timeout in seconds"
     required: false
@@ -40,6 +44,7 @@ runs:
     - name: Run ctest
       shell: bash
       env:
+        INCLUDE_REGEX: ${{ inputs.include-regex }}
         OS_FAMILY: ${{ steps.platform.outputs.os-family }}
       run: |
         set -euo pipefail
@@ -65,6 +70,9 @@ runs:
         fi
         if [[ -n "$timeout" ]]; then
           args+=("--timeout" "$timeout")
+        fi
+        if [[ -n "$INCLUDE_REGEX" ]]; then
+          args+=("--tests-regex" "$INCLUDE_REGEX")
         fi
 
         crash_marker=""
