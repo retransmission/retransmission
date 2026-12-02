@@ -5,7 +5,6 @@
 
 #pragma once
 
-#include <cstddef>
 #include <ctime>
 #include <memory>
 
@@ -19,9 +18,9 @@
 #include <QtWidgets/QSystemTrayIcon>
 
 #include <libtransmission-app/torrent-list.h>
+#include <libtransmission-app/transfer-stats.h>
 
 #include "Prefs.h"
-#include "Speed.h"
 #include "TorrentFilter.h"
 #include "ui_MainWindow.h"
 
@@ -178,14 +177,6 @@ private:
 
     QString const show_options_checkbox_name_ = QStringLiteral("show-options-checkbox");
 
-    struct TransferStats {
-        Speed speed_up;
-        Speed speed_down;
-        size_t peers_sending = 0;
-        size_t peers_receiving = 0;
-    };
-    [[nodiscard]] TransferStats getTransferStats() const;
-
     static constexpr auto RefreshTitle = 1 << 0;
     static constexpr auto RefreshStatusBar = 1 << 1;
     static constexpr auto RefreshTrayIcon = 1 << 2;
@@ -200,8 +191,8 @@ private:
     void onSessionSourceChanged();
     void refreshActionSensitivity();
     void refreshIcons();
-    void refreshStatusBar(TransferStats const& stats);
+    void refreshStatusBar(tr::app::TransferStats const& stats);
     void refreshTitle();
     void refreshTorrentViewHeader();
-    void refreshTrayIcon(TransferStats const& stats);
+    void refreshTrayIcon(tr::app::TransferStats const& stats);
 };

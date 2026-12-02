@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint> // uint16_t
 #include <limits>
 
@@ -32,5 +33,11 @@ inline constexpr auto SeedIdleLimitRange = OptionRange<int>{ 1, std::numeric_lim
 
 // for a torrent's peer limit and the session's per-torrent and global limits
 inline constexpr auto PeerLimitRange = OptionRange<int>{ 1, std::numeric_limits<uint16_t>::max() };
+
+// kB/s, the speeds that the statusbar's speed-limit menus offer
+inline constexpr auto StockSpeedLimits = std::array{ 50, 100, 250, 500, 1'000, 2'500, 5'000, 10'000 };
+
+// the ratios that the statusbar's seed-ratio menu offers
+inline constexpr auto StockSeedRatioLimits = std::array{ 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0 };
 
 } // namespace tr::app
