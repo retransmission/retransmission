@@ -213,6 +213,8 @@ private:
 
     void on_add_prompt(tr::app::AddData const& add, tr::app::AddOptions const& options);
     void on_add_report(tr::app::Session::AddReport const& report);
+    void on_location_failed(tr::app::Session::LocationError const& error);
+    void show_error(Glib::ustring const& primary, Glib::ustring const& secondary);
     void on_prefs_changed(tr_quark key);
 
     [[nodiscard]] std::vector<tr_torrent_id_t> get_selected_torrent_ids() const;
@@ -258,6 +260,7 @@ private:
     sigslot::scoped_connection closed_tag_;
     sigslot::scoped_connection add_prompt_tag_;
     sigslot::scoped_connection add_report_tag_;
+    sigslot::scoped_connection location_failed_tag_;
     sigslot::scoped_connection add_fetch_tag_;
 
     // why a logout should wait, while the session closes
@@ -690,6 +693,7 @@ void Application::Impl::app_setup()
     /* set up core handlers */
     add_prompt_tag_ = core_->torrent_add_prompt.connect_scoped(&Impl::on_add_prompt, this);
     add_report_tag_ = core_->torrent_add_report.connect_scoped(&Impl::on_add_report, this);
+    location_failed_tag_ = core_->torrent_location_failed.connect_scoped(&Impl::on_location_failed, this);
     add_fetch_tag_ = core_->add_fetch_changed.connect_scoped([this] {
         if (wind_ != nullptr) {
             wind_->set_busy(core_->add_fetch_pending());
@@ -954,23 +958,6 @@ void Application::Impl::inhibit_logout(std::string const& reason)
 
 void Application::Impl::on_add_report(tr::app::Session::AddReport const& report)
 {
-    if (wind_ == nullptr) {
-        return;
-    }
-
-    auto const show = [this](Glib::ustring const& primary, Glib::ustring const& secondary) {
-        auto w = std::make_shared<Gtk::MessageDialog>(
-            *wind_,
-            primary,
-            false,
-            TR_GTK_MESSAGE_TYPE(ERROR),
-            TR_GTK_BUTTONS_TYPE(CLOSE),
-            true);
-        w->set_secondary_text(secondary);
-        w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
-        w->show();
-    };
-
     // one dialog per list, with a bullet per entry once there are several
     auto const list = [](auto const& entries, auto const& entry_text) {
         auto const leader = std::size(entries) > 1U ? gtr_get_unicode_string(GtrUnicode::Bullet).raw() + ' ' : std::string{};
@@ -990,16 +977,40 @@ void Application::Impl::on_add_report(tr::app::Session::AddReport const& report)
 
     if (auto const& failed = report.failed; !std::empty(failed)) {
         // picked by count, not ngettext(): no number is shown, and some languages' singular form also covers 21, 31, ...
-        show(
+        show_error(
             std::size(failed) == 1U ? _("Couldn't add torrent") : _("Couldn't add torrents"),
             list(failed, [](auto const& failure) { return fmt::format("{:s}\n    {:s}", failure.name, failure.errmsg); }));
     }
 
     if (auto const& duplicates = report.duplicates; !std::empty(duplicates)) {
-        show(
+        show_error(
             ngettext("Couldn't add duplicate torrent", "Couldn't add duplicate torrents", std::size(duplicates)),
             list(duplicates, &tr::app::Session::AddReport::Duplicate::name));
     }
+}
+
+void Application::Impl::on_location_failed(tr::app::Session::LocationError const& error)
+{
+    show_error(_("Couldn't move torrent"), fmt::format("{:s}\n    {:s}", error.location, error.errmsg));
+}
+
+// a modal error box on the main window, if there is one
+void Application::Impl::show_error(Glib::ustring const& primary, Glib::ustring const& secondary)
+{
+    if (wind_ == nullptr) {
+        return;
+    }
+
+    auto w = std::make_shared<Gtk::MessageDialog>(
+        *wind_,
+        primary,
+        false,
+        TR_GTK_MESSAGE_TYPE(ERROR),
+        TR_GTK_BUTTONS_TYPE(CLOSE),
+        true);
+    w->set_secondary_text(secondary);
+    w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
+    w->show();
 }
 
 void Application::Impl::on_main_window_focus_in()
