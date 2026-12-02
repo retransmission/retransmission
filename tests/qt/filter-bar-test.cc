@@ -188,6 +188,37 @@ private slots:
         QVERIFY(client.prefs.get<QString>(TR_KEY_filter_trackers).isEmpty());
     }
 
+    // The combo box picks a neighbor for a removed current row; the filter must not follow it.
+    static void showsAllWhenTheFilteredSiteGoes()
+    {
+        auto client = Client{};
+        auto* const combo = trackerCombo(client.bar);
+        QVERIFY(combo != nullptr);
+        client.list({ "a.example", "b.example", "c.example" });
+        combo->setCurrentIndex(combo->findText(QStringLiteral("B.example")));
+
+        client.list({ "a.example", "c.example" });
+        QCOMPARE(combo->currentText(), QStringLiteral("All"));
+        QVERIFY(client.prefs.get<QString>(TR_KEY_filter_trackers).isEmpty());
+    }
+
+    // e.g. while reconnecting to a remote session
+    static void keepsTheTrackerPrefWhileNoTorrentsAreListed()
+    {
+        auto client = Client{};
+        auto* const combo = trackerCombo(client.bar);
+        QVERIFY(combo != nullptr);
+        client.list({ "a.example", "b.example" });
+        combo->setCurrentIndex(combo->findText(QStringLiteral("B.example")));
+
+        client.torrents.clear();
+        QCOMPARE(combo->currentText(), QStringLiteral("All"));
+        QCOMPARE(client.prefs.get<QString>(TR_KEY_filter_trackers), QStringLiteral("b.example"));
+
+        client.list({ "a.example", "b.example" });
+        QCOMPARE(combo->currentText(), QStringLiteral("B.example"));
+    }
+
     static void setsTheTextPrefWhenTheUserPauses()
     {
         auto client = Client{};
