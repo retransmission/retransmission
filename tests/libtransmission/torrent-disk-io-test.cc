@@ -2837,6 +2837,42 @@ TEST_F(IncompleteDirWorkersTest, failedSetLocationStillLeavesTheIncompleteDir)
     expectFilesIn(tor, download_dir);
 }
 
+TEST_F(IncompleteDirWorkersTest, failedCompletionMoveKeepsPendingAndSkipsDoneStep)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    auto const incomplete_dir = std::string{ tor->incomplete_dir().sv() };
+
+    // Point download_dir under a regular file so moving out of incomplete_dir fails.
+    auto const blocker = tr_pathbuf{ sandboxDir(), "/blocker" };
+    createFileWithContents(blocker, std::string_view{ "x" });
+    auto const bad_download_dir = tr_pathbuf{ blocker, "/target" };
+    blockingRunInSessionThread([tor, &bad_download_dir] { tor->set_download_dir(bad_download_dir); });
+
+    auto done_called = std::atomic<bool>{ false };
+    auto completeness_called = std::atomic<bool>{ false };
+    auto const done_conn = tor->done_.connect_scoped([&done_called](tr_torrent*, bool) { done_called = true; });
+    tr_sessionSetCompletenessCallback(session_, [&completeness_called](tr_torrent_id_t, tr_completeness, bool) {
+        completeness_called = true;
+    });
+
+    auto const file = tr_file_index_t{ 0U };
+    tr_torrentSetFileDLs(tor, std::span{ &file, 1U }, false);
+
+    EXPECT_TRUE(waitForInSessionThread(
+        [this, tor] { return tor->error().is_local_error() && !session_->local_data.admin_op_pending(tor->id()); },
+        MaxWaitMsec));
+
+    blockingRunInSessionThread([tor, &incomplete_dir, &done_called, &completeness_called] {
+        EXPECT_TRUE(tor->completion_move_pending());
+        EXPECT_EQ(incomplete_dir, tor->incomplete_dir().sv());
+        EXPECT_EQ(incomplete_dir, tor->current_dir().sv());
+        EXPECT_FALSE(done_called.load());
+        EXPECT_FALSE(completeness_called.load());
+    });
+
+    tr_sessionSetCompletenessCallback(session_, nullptr);
+}
+
 // A completion clears nothing from the incomplete dir that it didn't move
 // out itself. A file there with a torrent file's name and size may be
 // another torrent's: only the retry of a move that a kill interrupted

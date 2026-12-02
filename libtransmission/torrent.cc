@@ -1149,7 +1149,8 @@ void tr_torrent::set_location_in_session_thread(
     std::function<std::string()> path,
     bool const move_from_old_path,
     int volatile* setme_state,
-    bool const clear_killed_move)
+    bool const clear_killed_move,
+    std::function<void(tr_torrent_id_t, tr_error const&)> on_finished)
 {
     TR_ASSERT(session->am_in_session_thread());
     auto const lock = unique_lock();
@@ -1173,8 +1174,10 @@ void tr_torrent::set_location_in_session_thread(
         tor->save_resume_file();
     };
 
-    auto on_done = [session = this->session,
-                    setme_state](tr_torrent_id_t const tor_id, std::string_view const path, tr_error const& error) {
+    auto on_done = [session = this->session, setme_state, on_finished = std::move(on_finished)](
+                       tr_torrent_id_t const tor_id,
+                       std::string_view const path,
+                       tr_error const& error) {
         if (auto* const tor = session->torrents().get(tor_id); tor != nullptr && error) {
             tor->error().set_local_error(
                 fmt::format(
@@ -1187,6 +1190,10 @@ void tr_torrent::set_location_in_session_thread(
 
         if (setme_state != nullptr) {
             *setme_state = error ? TR_LOC_ERROR : TR_LOC_DONE;
+        }
+
+        if (on_finished) {
+            on_finished(tor_id, error);
         }
     };
 
@@ -1931,9 +1938,10 @@ void tr_torrent::create_empty_files() const
     }
 }
 
-void tr_torrent::leave_incomplete_dir(bool const clear_killed_move)
+void tr_torrent::leave_incomplete_dir(bool const clear_killed_move, tr::LocalData::OnClose on_moved)
 {
     if (std::empty(incomplete_dir())) {
+        session->local_data.close_torrent(id(), std::move(on_moved));
         return;
     }
 
@@ -1950,7 +1958,16 @@ void tr_torrent::leave_incomplete_dir(bool const clear_killed_move)
             (!std::empty(incomplete) && tor->files().has_any_local_data(std::span{ &incomplete, 1U }));
         return in_incomplete ? std::string{ tor->download_dir().sv() } : std::string{};
     };
-    set_location_in_session_thread(std::move(parent), true, nullptr, clear_killed_move);
+    set_location_in_session_thread(
+        std::move(parent),
+        true,
+        nullptr,
+        clear_killed_move,
+        [on_moved = std::move(on_moved)](tr_torrent_id_t const tor_id, tr_error const& error) {
+            if (!error && on_moved) {
+                on_moved(tor_id);
+            }
+        });
 }
 
 void tr_torrent::recheck_completeness()
@@ -2030,8 +2047,10 @@ void tr_torrent::finish_completion(bool const recent_change, bool const was_runn
         };
 
     // Clients call this on their own threads too, but disk ops
-    // must be enqueued from the session thread. Closing the files
-    // behind the move runs `finish` once the move lands.
+    // must be enqueued from the session thread. `finish` runs only
+    // once the files reach their final directory (or if no move was
+    // needed), so a failed move keeps completion_move_pending_ set
+    // and skips the done step.
     session->run_in_session_thread([session = this->session, tor_id = id(), after_kill, finish = std::move(finish)] mutable {
         if (auto* const tor = session->torrents().get(tor_id); tor != nullptr) {
             auto const lock = tor->unique_lock();
@@ -2042,8 +2061,7 @@ void tr_torrent::finish_completion(bool const recent_change, bool const was_runn
                 tor->save_resume_file();
             }
 
-            tor->leave_incomplete_dir(after_kill);
-            session->local_data.close_torrent(tor_id, std::move(finish));
+            tor->leave_incomplete_dir(after_kill, std::move(finish));
         }
     });
 }
