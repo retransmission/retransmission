@@ -134,6 +134,12 @@ public:
      */
     [[nodiscard]] size_t clamp(tr_direction dir, size_t byte_count) const noexcept;
 
+    /**
+     * @return true if `clamp()` can cut a byte count: this bandwidth, or a parent whose
+     * limits it honors, is limited
+     */
+    [[nodiscard]] bool is_clamped(tr_direction dir) const noexcept;
+
     /** @brief Get the raw total of bytes read or sent by this bandwidth subtree. */
     [[nodiscard]] auto get_raw_speed(uint64_t const now, tr_direction const dir) const
     {
