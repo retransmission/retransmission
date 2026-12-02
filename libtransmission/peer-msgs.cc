@@ -1877,9 +1877,8 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
     return { ok ? ReadState::Now : ReadState::Err, len };
 }
 
-// Returns false if the block can't be used, either because it is the wrong
-// size or because the torrent can't save it now. That only stops the caller from
-// draining this peer's input buffer for one pass. It is not a disconnect.
+// Returns false if the block is the wrong size, stopping the caller from
+// draining this peer's input buffer for one pass.
 bool tr_peerMsgsImpl::client_got_block(std::unique_ptr<tr::LocalData::BlockData> block_data, tr_block_index_t const block)
 {
     auto const n_expected = tor_.block_size(block);
@@ -1892,7 +1891,16 @@ bool tr_peerMsgsImpl::client_got_block(std::unique_ptr<tr::LocalData::BlockData>
     logtrace(this, fmt::format("got block {:d}", block));
 
     if (!tor_.on_block_received(block)) {
-        return false; // we have it already, or the torrent is busy
+        // The torrent can't take the block now (e.g. a move or rename is pending).
+        // Release the request so it doesn't hold write budget until timeout, and
+        // reject missing blocks so the wishlist requests them again once idle.
+        if (active_requests().test(block)) {
+            unset_active_request(block);
+            if (!tor_.has_block_or_pending(block)) {
+                publish(tr_peer_event::GotRejected(tor_.block_info(), block));
+            }
+        }
+        return true;
     }
 
     unset_active_request(block);
