@@ -763,6 +763,33 @@ TEST_F(AppSessionErrorReplyTest, leavesTheListAlone)
     EXPECT_EQ(1U, session_.torrents().size());
 }
 
+// A daemon that restarted may have renumbered its torrents.
+TEST_F(AppSessionErrorReplyTest, aReplyAfterANetworkErrorRebuildsTheList)
+{
+    auto const garbled = MockRpcServer{ /*advertise_tr5=*/false, /*require_auth=*/false, "not json" };
+    auto const server = MockRpcServer{ /*advertise_tr5=*/false };
+    rpc_.start(garbled.url());
+
+    session_.torrents().update(
+        make_args(make_list(make_row(1, kv(TR_KEY_name, "listed"sv)))),
+        TorrentList::Coverage::Partial,
+        std::time(nullptr));
+    std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
+    ASSERT_TRUE(session_.has_network_error());
+    EXPECT_EQ(1U, session_.torrents().size());
+
+    rpc_.start(server.url());
+    ASSERT_TRUE(exec_and_wait(rpc_, loop_, TR_KEY_session_stats).success);
+    EXPECT_TRUE(std::empty(session_.torrents()));
+
+    // and fetches it again
+    EXPECT_TRUE(loop_.pump_until([&server] {
+        return std::ranges::any_of(server.request_bodies(), [](auto const& body) {
+            return body.contains(R"("method":"torrent-get")");
+        });
+    }));
+}
+
 // e.g. a session that predates the method
 TEST_F(AppSessionErrorReplyTest, aFailedStatsResetFiresTheSignal)
 {

@@ -148,7 +148,8 @@ public:
     // --- torrents
 
     // The session's torrents as last fetched. Views connect to its signals.
-    // `stop()` clears it.
+    // `stop()` clears it. A reply that ends a network error rebuilds it with
+    // `refresh_all_torrents(MainAll)`: a daemon that restarted may have renumbered its torrents.
     [[nodiscard]] TorrentList& torrents() noexcept
     {
         return torrents_;
@@ -487,6 +488,17 @@ public:
         return session_type_.value_or(Type::Remote) != Type::Remote;
     }
 
+    // the message of the remote session's last reply, if that reply was a network error
+    [[nodiscard]] constexpr std::optional<std::string> const& network_error() const noexcept
+    {
+        return rpc_.network_error();
+    }
+
+    [[nodiscard]] constexpr bool has_network_error() const noexcept
+    {
+        return rpc_.has_network_error();
+    }
+
     // Issues `method` and runs `on_done` with the reply unless this Session has
     // been destroyed by then. Every request goes through here, this class's own
     // and a client's, so no reply ever reaches a dead Session.
@@ -694,6 +706,7 @@ private:
 
     sigslot::scoped_connection prefs_connection_;
     sigslot::scoped_connection torrents_connection_;
+    sigslot::scoped_connection reconnected_connection_;
 };
 
 } // namespace tr::app
