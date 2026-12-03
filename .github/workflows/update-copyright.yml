@@ -5,9 +5,15 @@ on:
     - cron: '0 3 1 1 *' # 03:00 AM on January 1
   workflow_dispatch: # Allows you to run this workflow manually from the Actions tab
 
+permissions: {}
+
 jobs:
   update-copyright-years:
     runs-on: ubuntu-latest
+    # Pushes a branch and opens a PR.
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

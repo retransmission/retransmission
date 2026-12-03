@@ -14,8 +14,7 @@ on:
   pull_request_review:
     types: [submitted]
 
-permissions:
-  pull-requests: write
+permissions: {}
 
 env:
   LABEL: new
@@ -24,6 +23,8 @@ jobs:
   add-label:
     if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-slim
+    permissions:
+      pull-requests: write
     steps:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:

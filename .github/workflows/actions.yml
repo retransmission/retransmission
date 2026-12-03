@@ -13,8 +13,6 @@ concurrency:
 
 permissions:
   contents: read
-  # ccache jobs and the cache janitor delete superseded cache entries
-  actions: write
 
 env:
   # See .github/CACHE_POLICY.md for cache classes, lifecycle, and budget.
@@ -180,6 +178,10 @@ jobs:
 
   sanitizer-tests-linux:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     needs: [ what-to-make ]
     if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
     steps:
@@ -252,6 +254,10 @@ jobs:
 
   sanitizer-tests-macos-26:
     runs-on: macos-26
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     needs: [ what-to-make ]
     if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
     steps:
@@ -314,6 +320,10 @@ jobs:
 
   sanitizer-tests-windows:
     runs-on: windows-2022
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     needs: [ what-to-make ]
     if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
     steps:
@@ -752,6 +762,10 @@ jobs:
     # The last and only macOS Intel runner GitHub Actions supports.
     # Xref https://github.com/actions/runner-images/issues/13046
     runs-on: macos-15-intel
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     steps:
       - name: Show Configuration
         env:
@@ -945,6 +959,10 @@ jobs:
             runner: windows-11-arm
             publish: true
     runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     steps:
       - name: Show Configuration
         env:
@@ -1103,6 +1121,10 @@ jobs:
             needs.what-to-make.outputs.make-tests == 'true' ||
             needs.what-to-make.outputs.make-utils == 'true' }}
     runs-on: macos-26
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     steps:
       - name: Show Configuration
         env:
@@ -1186,6 +1208,10 @@ jobs:
     needs: [ make-source-tarball, what-to-make ]
     if: ${{ needs.what-to-make.outputs.make-cli == 'true' || needs.what-to-make.outputs.make-daemon == 'true' || needs.what-to-make.outputs.make-gtk == 'true' || needs.what-to-make.outputs.make-qt == 'true' || needs.what-to-make.outputs.make-tests == 'true' || needs.what-to-make.outputs.make-utils == 'true' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     strategy:
       fail-fast: false
       matrix:
@@ -1293,6 +1319,10 @@ jobs:
     needs: [ make-source-tarball, what-to-make ]
     if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     env:
       PKG_CONFIG_LIBDIR: /usr/lib/s390x-linux-gnu/pkgconfig:/usr/share/pkgconfig
       PKG_CONFIG_PATH: ''
@@ -1446,6 +1476,10 @@ jobs:
     needs: [ make-source-tarball, what-to-make ]
     if: ${{ needs.what-to-make.outputs.make-cli == 'true' || needs.what-to-make.outputs.make-daemon == 'true' || needs.what-to-make.outputs.make-gtk == 'true' || needs.what-to-make.outputs.make-qt == 'true' || needs.what-to-make.outputs.make-tests == 'true' || needs.what-to-make.outputs.make-utils == 'true' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     strategy:
       fail-fast: false
       matrix:
@@ -1566,6 +1600,10 @@ jobs:
     needs: [ make-source-tarball, what-to-make ]
     if: ${{ needs.what-to-make.outputs.make-core == 'true' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     steps:
       - name: Show Configuration
         env:
@@ -1725,6 +1763,10 @@ jobs:
       needs.what-to-make.outputs.make-tests == 'true' ||
       needs.what-to-make.outputs.make-utils == 'true'
     runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     steps:
       - name: Show Configuration
         env:
@@ -1895,6 +1937,10 @@ jobs:
     needs: [ make-source-tarball, what-to-make ]
     if: ${{ needs.what-to-make.outputs.make-core == 'true' && needs.what-to-make.outputs.make-tests == 'true' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     strategy:
       fail-fast: false
       matrix:
@@ -2173,6 +2219,10 @@ jobs:
     needs: [ android, clang-tidy-linux, clang-tidy-windows, crypto, debian, freebsd, macos-cmake-arm64-tar-26, macos-cmake-intel-git-15, netbsd, openbsd, rhel-family, s390x, sanitizer-tests-linux, sanitizer-tests-macos-26, sanitizer-tests-windows, ubuntu-24-04-arm64, utp-disabled, windows ]
     if: ${{ always() && github.event_name == 'push' }}
     runs-on: ubuntu-slim
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
     steps:

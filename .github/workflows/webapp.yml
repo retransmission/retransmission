@@ -12,6 +12,10 @@ on:
     paths-ignore:
       - 'docs/**'
       - '.github/**'
+
+permissions:
+  contents: read
+
 jobs:
   decide-what-jobs-to-run:
     runs-on: ubuntu-slim
@@ -141,6 +145,10 @@ jobs:
 
   update-generated-files:
     runs-on: ubuntu-slim
+    # create-pull-request pushes a branch and opens a PR.
+    permissions:
+      contents: write
+      pull-requests: write
     needs: [ decide-what-jobs-to-run ]
     if: ${{ needs.decide-what-jobs-to-run.outputs.update-generated-files == 'true' }}
     steps:
