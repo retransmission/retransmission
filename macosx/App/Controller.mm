@@ -2,17 +2,9 @@
 // It may be used under the MIT (SPDX: MIT) license.
 // License text can be found in the licenses/ folder.
 
-#if __has_feature(modules)
 @import UserNotifications;
-
 @import Sparkle;
-#else
-#import <UserNotifications/UserNotifications.h>
-
-#import <Sparkle/Sparkle.h>
-#endif
-
-#import <Quartz/Quartz.h>
+@import QuickLookUI;
 
 #include <atomic> /* atomic, atomic_fetch_add_explicit, memory_order_relaxed */
 #include <iterator>
