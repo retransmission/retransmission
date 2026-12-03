@@ -23,8 +23,16 @@
 #include <utility>
 #include <vector>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#include <ws2tcpip.h>
+#else
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <sys/time.h> // timeval
+#endif
+
+#ifdef __linux__
+#include <netinet/udp.h> // UDP_SEGMENT
 #endif
 
 #include <gtest/gtest.h>
@@ -35,15 +43,19 @@
 
 #include <libtransmission/transmission.h>
 
+#include <libtransmission/announcer.h>
 #include <libtransmission/bandwidth.h>
 #include <libtransmission/constants.h>
 #include <libtransmission/crypto-utils.h>
 #include <libtransmission/file-utils.h> // tr_file_read(), tr_file_save()
 #include <libtransmission/file.h>
+#include <libtransmission/log.h>
+#include <libtransmission/macros.h>
 #include <libtransmission/net.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/session-id.h>
 #include <libtransmission/session.h>
+#include <libtransmission/tr-dht.h>
 #include <libtransmission/tr-strbuf.h>
 #include <libtransmission/tr-utp.h>
 #include <libtransmission/utils.h>
@@ -849,5 +861,548 @@ TEST_F(DontFragmentTest, utpProbeIsNotFragmented)
     });
 }
 #endif
+
+namespace
+{
+using Messages = std::vector<std::vector<uint8_t>>;
+
+// Keeps the UDP tracker messages the session reads.
+class RecordingAnnouncerUdp final : public tr_announcer_udp
+{
+public:
+    explicit RecordingAnnouncerUdp(Messages& messages)
+        : messages_{ messages }
+    {
+    }
+
+    void announce(tr_announce_request const& /*request*/, tr_announce_response_func /*on_response*/) override
+    {
+    }
+
+    void scrape(tr_scrape_request const& /*request*/, tr_scrape_response_func /*on_response*/) override
+    {
+    }
+
+    void upkeep() override
+    {
+    }
+
+    [[nodiscard]] bool handle_message(uint8_t const* msg, size_t msglen, sockaddr const* /*from*/, socklen_t /*fromlen*/)
+        override
+    {
+        messages_.emplace_back(msg, msg + msglen);
+        return true;
+    }
+
+    [[nodiscard]] bool is_idle() const noexcept override
+    {
+        return true;
+    }
+
+private:
+    Messages& messages_;
+};
+
+// Keeps the DHT messages the session reads.
+class RecordingDht final : public tr_dht
+{
+public:
+    explicit RecordingDht(Messages& messages)
+        : messages_{ messages }
+    {
+    }
+
+    void maybe_add_node(tr_address const& /*address*/, tr_port /*port*/) override
+    {
+    }
+
+    void handle_message(unsigned char const* msg, size_t msglen, sockaddr* /*from*/, socklen_t /*fromlen*/) override
+    {
+        messages_.emplace_back(msg, msg + msglen);
+    }
+
+private:
+    Messages& messages_;
+};
+
+class UdpTest : public SessionTest
+{
+protected:
+    // Each test process binds its own UDP port. Sessions that share one would each get only
+    // some of the datagrams a test sends.
+    void SetUp() override
+    {
+        settings().insert_or_assign(TR_KEY_peer_port_random_on_start, true);
+        SessionTest::SetUp();
+
+        // A session whose random port is taken runs without a UDP socket, so draw another. Ports in
+        // the random range are often taken: it overlaps Linux's ephemeral ports, and on WSL with
+        // mirrored networking, the ports of Windows' own sockets too.
+        static auto constexpr MaxPorts = 10;
+        for (auto n = 1; n < MaxPorts && !is_valid_socket(udpCore()->socket4()); ++n) {
+            blockingRunInSessionThread([this] { std::ignore = tr_sessionSetPeerPortRandom(session_); });
+        }
+        ASSERT_TRUE(is_valid_socket(udpCore()->socket4())) << "no free UDP port in " << MaxPorts << " random tries";
+    }
+
+    void TearDown() override
+    {
+        if (is_valid_socket(rx_)) {
+            tr_net_close_socket(rx_);
+        }
+        if (is_valid_socket(tx_)) {
+            tr_net_close_socket(tx_);
+        }
+        for (auto const sock : receivers_) {
+            if (is_valid_socket(sock)) {
+                tr_net_close_socket(sock);
+            }
+        }
+        if (old_log_level_) {
+            tr_logSetQueueEnabled(false);
+            tr_logSetLevel(*old_log_level_);
+        }
+        if (recording_) {
+            blockingRunInSessionThread([this] {
+                announcerUdp() = std::move(announcer_udp_);
+                dht() = std::move(dht_);
+            });
+        }
+
+        SessionTest::TearDown();
+    }
+
+    // Hands the tracker and DHT messages the session reads to tracker_messages_ and dht_messages_.
+    void recordMessages()
+    {
+        recording_ = true;
+        blockingRunInSessionThread([this] {
+            announcer_udp_ = std::exchange(announcerUdp(), std::make_unique<RecordingAnnouncerUdp>(tracker_messages_));
+            dht_ = std::exchange(dht(), std::make_unique<RecordingDht>(dht_messages_));
+        });
+    }
+
+    // The session's IPv4 UDP address, which a test sends to from tx_.
+    [[nodiscard]] sockaddr_in sessionAddress() const
+    {
+        auto addr = sockaddr_in{};
+        auto addrlen = socklen_t{ sizeof(addr) };
+        EXPECT_EQ(0, getsockname(udpCore()->socket4(), reinterpret_cast<sockaddr*>(&addr), &addrlen))
+            << tr_net_strerror(sockerrno);
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        return addr;
+    }
+
+    // Binds `sock` to a loopback port, `addr`, whose reads time out after 2 s.
+    static void bindReceiver(tr_socket_t& sock, sockaddr_in& addr)
+    {
+        sock = socket(AF_INET, SOCK_DGRAM, 0);
+        ASSERT_TRUE(is_valid_socket(sock)) << tr_net_strerror(sockerrno);
+        addr = sockaddr_in{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        ASSERT_EQ(0, bind(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr))) << tr_net_strerror(sockerrno);
+        auto addrlen = socklen_t{ sizeof(addr) };
+        ASSERT_EQ(0, getsockname(sock, reinterpret_cast<sockaddr*>(&addr), &addrlen)) << tr_net_strerror(sockerrno);
+        // Room for every datagram a test sends before it reads: NetBSD's default, 41600 bytes, holds
+        // about 80 small ones. 128 KiB stays under NetBSD's limit (kern.sbmax, 256 KiB).
+        static auto constexpr BufSize = 128 * 1024;
+        ASSERT_EQ(0, setsockopt(sock, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<char const*>(&BufSize), sizeof(BufSize)))
+            << tr_net_strerror(sockerrno);
+        // SO_RCVTIMEO takes milliseconds in a DWORD on Windows
+        auto const timeout = TR_IF_WIN32(DWORD{ 2000U }, (timeval{ .tv_sec = 2, .tv_usec = 0 }));
+        ASSERT_EQ(0, setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<char const*>(&timeout), sizeof(timeout)))
+            << tr_net_strerror(sockerrno);
+    }
+
+#ifdef UDP_SEGMENT
+    // Makes Linux refuse UDP_SEGMENT on the session's socket with EINVAL, as a route with a smaller MTU
+    // does, without the privileges to add one. The session then logs each run it tries to segment,
+    // which shows what it decided whatever the path does to the datagrams: one with GRO, like a
+    // virtual NIC, merges separately sent ones.
+    void refuseSegmentation()
+    {
+        old_log_level_ = tr_logGetLevel();
+        tr_logSetLevel(TR_LOG_INFO);
+        tr_logClearQueue();
+        tr_logSetQueueEnabled(true);
+        int const on = 1;
+        ASSERT_EQ(0, setsockopt(udpCore()->socket4(), SOL_SOCKET, SO_NO_CHECK, &on, sizeof(on))) << tr_net_strerror(sockerrno);
+    }
+
+    // Sends three datagrams of 1000 bytes to receivers_[i] in one flush at time `now`, checks that they
+    // arrive, and returns how often the session tried to segment them.
+    size_t sendRun(time_t const now, size_t const i, sockaddr_in const& to)
+    {
+        blockingRunInSessionThread([&] {
+            tr_timeUpdate(now);
+            auto const buf = std::vector<uint8_t>(1000U, 7U);
+            for (int n = 0; n < 3; ++n) {
+                udpCore()->sendto_soon(std::data(buf), std::size(buf), reinterpret_cast<sockaddr const*>(&to), sizeof(to));
+            }
+            udpCore()->flush();
+        });
+        for (int n = 0; n < 3; ++n) {
+            auto buf = std::array<uint8_t, 65536>{};
+            auto const len = recv(receivers_[i], std::data(buf), std::size(buf), 0);
+            EXPECT_EQ(1000, len) << tr_net_strerror(sockerrno);
+        }
+
+        auto const address = tr_socket_address::from_sockaddr(reinterpret_cast<sockaddr const*>(&to))->display_name();
+        auto const prefix = "UDP segmentation refused for " + address + ":";
+        return static_cast<size_t>(
+            std::ranges::count_if(tr_logGetQueue(), [&prefix](auto const& msg) { return msg.message.starts_with(prefix); }));
+    }
+#endif
+
+#ifdef UDP_SEGMENT
+    // Sends `iovs` from tx_ to `to` as one run that the kernel cuts into datagrams of `segment_size`.
+    // Returns false if the kernel refuses the run.
+    [[nodiscard]] bool sendSegmented(sockaddr_in to, std::span<iovec> const iovs, uint16_t const segment_size) const
+    {
+        alignas(cmsghdr) auto control = std::array<unsigned char, CMSG_SPACE(sizeof(segment_size))>{};
+        auto msg = msghdr{};
+        msg.msg_name = &to;
+        msg.msg_namelen = sizeof(to);
+        msg.msg_iov = std::data(iovs);
+        msg.msg_iovlen = std::size(iovs);
+        msg.msg_control = std::data(control);
+        msg.msg_controllen = std::size(control);
+        auto* const cmsg = CMSG_FIRSTHDR(&msg);
+        cmsg->cmsg_level = SOL_UDP;
+        cmsg->cmsg_type = UDP_SEGMENT;
+        cmsg->cmsg_len = CMSG_LEN(sizeof(segment_size));
+        std::memcpy(CMSG_DATA(cmsg), &segment_size, sizeof(segment_size));
+        return sendmsg(tx_, &msg, 0) >= 0;
+    }
+
+    // Opens tx_ and checks that a run sent with UDP_SEGMENT arrives as datagrams of the segment size.
+    // Returns why it doesn't, or nothing if it does. qemu-user hands the segment size to the host
+    // kernel in the guest's byte order, so on a big-endian guest the run arrives whole.
+    [[nodiscard]] std::optional<std::string> segmentationProblem()
+    {
+        tx_ = socket(AF_INET, SOCK_DGRAM, 0);
+        if (!is_valid_socket(tx_)) {
+            return tr_net_strerror(sockerrno);
+        }
+
+        auto to = sockaddr_in{};
+        bindReceiver(receivers_.emplace_back(TR_BAD_SOCKET), to);
+        if (::testing::Test::HasFatalFailure()) {
+            return "no receiver";
+        }
+
+        auto run = std::array<uint8_t, 200>{};
+        auto iov = iovec{ .iov_base = std::data(run), .iov_len = std::size(run) };
+        if (!sendSegmented(to, std::span{ &iov, 1U }, 100U)) {
+            return "the kernel can't segment: " + tr_net_strerror(sockerrno);
+        }
+
+        if (auto const n = recv(receivers_.back(), std::data(run), std::size(run), 0); n != 100) {
+            return fmt::format("a run segmented into 100-byte datagrams arrives as {} bytes (qemu-user?)", n);
+        }
+
+        return {};
+    }
+
+    // Opens tx_ and checks that a run sent from it reaches the session as one coalesced read.
+    // Returns why it doesn't, or nothing if it does.
+    [[nodiscard]] std::optional<std::string> coalescedReadProblem()
+    {
+#ifdef UDP_GRO
+        // Without UDP_GRO, the kernel splits the run before the session reads it, and nothing is tested.
+        auto gro = int{};
+        auto gro_len = socklen_t{ sizeof(gro) };
+        if (getsockopt(udpCore()->socket4(), IPPROTO_UDP, UDP_GRO, &gro, &gro_len) != 0 || gro == 0) {
+            return "the session's socket doesn't coalesce reads (no recvmmsg() or UDP_GRO)";
+        }
+#endif
+        return segmentationProblem();
+    }
+#endif
+
+    // A UDP tracker message: a 32-bit action between 0 and 3, then `tag` to the end.
+    [[nodiscard]] static std::vector<uint8_t> trackerMessage(size_t const size, uint8_t const tag)
+    {
+        auto msg = std::vector<uint8_t>(size, tag);
+        msg[0] = msg[1] = msg[2] = 0U;
+        msg[3] = 1U;
+        return msg;
+    }
+
+    tr_socket_t rx_ = TR_BAD_SOCKET;
+    tr_socket_t tx_ = TR_BAD_SOCKET;
+    Messages tracker_messages_; // written on the session thread
+    Messages dht_messages_; // written on the session thread
+
+    std::vector<tr_socket_t> receivers_;
+
+private:
+    bool recording_ = false;
+    std::optional<tr_log_level> old_log_level_;
+    std::unique_ptr<tr_announcer_udp> announcer_udp_;
+    std::unique_ptr<tr_dht> dht_;
+};
+} // namespace
+
+// A datagram larger than any µTP packet still reaches its handler whole.
+TEST_F(UdpTest, readsALargeDatagramWhole)
+{
+    recordMessages();
+
+    tx_ = socket(AF_INET, SOCK_DGRAM, 0);
+    ASSERT_TRUE(is_valid_socket(tx_)) << tr_net_strerror(sockerrno);
+    auto const to = sessionAddress();
+    auto const msg = trackerMessage(9000U, 7U);
+    ASSERT_EQ(
+        static_cast<TR_IF_WIN32(int, ssize_t)>(std::size(msg)),
+        sendto(
+            tx_,
+            reinterpret_cast<char const*>(std::data(msg)),
+            static_cast<TR_IF_WIN32(int, size_t)>(std::size(msg)),
+            0,
+            reinterpret_cast<sockaddr const*>(&to),
+            sizeof(to)))
+        << tr_net_strerror(sockerrno);
+
+    ASSERT_TRUE(waitForInSessionThread([this] { return !std::empty(tracker_messages_); }, 5000));
+    auto const received = blockingRunInSessionThread([this] { return tracker_messages_; });
+    ASSERT_EQ(1U, std::size(received));
+    EXPECT_EQ(msg, received.front());
+}
+
+// One coalesced read holding datagrams of one size, the last shorter, reaches each handler as
+// the datagrams that were sent. A DHT message is zero-terminated after its end, which must not
+// overwrite the next datagram's first byte.
+TEST_F(UdpTest, splitsACoalescedReadIntoItsDatagrams)
+{
+#ifdef UDP_SEGMENT
+    if (auto const problem = coalescedReadProblem()) {
+        GTEST_SKIP() << *problem;
+    }
+    recordMessages();
+
+    auto dht1 = std::vector<uint8_t>(100U, 'd');
+    auto dht2 = std::vector<uint8_t>(100U, 'e');
+    dht2[0] = 'd';
+    auto tracker = trackerMessage(60U, 9U);
+
+    auto iovs = std::array<iovec, 3>{ {
+        { .iov_base = std::data(dht1), .iov_len = std::size(dht1) },
+        { .iov_base = std::data(dht2), .iov_len = std::size(dht2) },
+        { .iov_base = std::data(tracker), .iov_len = std::size(tracker) },
+    } };
+    ASSERT_TRUE(sendSegmented(sessionAddress(), iovs, 100U)) << tr_net_strerror(sockerrno);
+
+    ASSERT_TRUE(waitForInSessionThread([this] { return std::size(dht_messages_) + std::size(tracker_messages_) >= 3U; }, 5000));
+    EXPECT_EQ((Messages{ dht1, dht2 }), blockingRunInSessionThread([this] { return dht_messages_; }));
+    EXPECT_EQ(Messages{ tracker }, blockingRunInSessionThread([this] { return tracker_messages_; }));
+#else
+    GTEST_SKIP() << "no UDP_SEGMENT to send a coalescable run with";
+#endif
+}
+
+// GRO merges datagrams of one flow and one size whatever protocol they carry, so a µTP packet and a
+// DHT message of the same length can share a read. Each is routed by its own first byte.
+TEST_F(UdpTest, routesEachDatagramOfACoalescedReadByItsOwnProtocol)
+{
+#ifdef UDP_SEGMENT
+    if (auto const problem = coalescedReadProblem()) {
+        GTEST_SKIP() << *problem;
+    }
+    recordMessages();
+
+    // A µTP ST_DATA packet: a 20-byte header, then a 24-byte BitTorrent "request".
+    auto utp = std::vector<uint8_t>(44U, 0U);
+    utp[0] = 0x01U; // type ST_DATA (0), version 1
+    // A DHT error message of the same length.
+    auto const dht_str = std::string_view{ "d1:eli201e16:16 character msge1:t2:aa1:y1:ee" };
+    auto dht = std::vector<uint8_t>(std::begin(dht_str), std::end(dht_str));
+    ASSERT_EQ(std::size(utp), std::size(dht));
+
+    auto iovs = std::array<iovec, 3>{ {
+        { .iov_base = std::data(utp), .iov_len = std::size(utp) },
+        { .iov_base = std::data(dht), .iov_len = std::size(dht) },
+        { .iov_base = std::data(utp), .iov_len = std::size(utp) },
+    } };
+    ASSERT_TRUE(sendSegmented(sessionAddress(), iovs, static_cast<uint16_t>(std::size(utp)))) << tr_net_strerror(sockerrno);
+
+    ASSERT_TRUE(waitForInSessionThread([this] { return !std::empty(dht_messages_); }, 5000));
+    EXPECT_EQ(Messages{ dht }, blockingRunInSessionThread([this] { return dht_messages_; }));
+#else
+    GTEST_SKIP() << "no UDP_SEGMENT to send a coalescable run with";
+#endif
+}
+
+// Batched sends must reach a receiver without UDP_GRO with every datagram's own size
+// and payload, whatever mix of sizes goes out in one batch.
+TEST_F(UdpTest, batchedSendsKeepDatagramBoundaries)
+{
+#ifdef UDP_SEGMENT
+    // The session segments runs of these batches where the kernel can.
+    if (auto const problem = segmentationProblem()) {
+        GTEST_SKIP() << *problem;
+    }
+#endif
+
+    auto addr = sockaddr_in{};
+    ASSERT_NO_FATAL_FAILURE(bindReceiver(rx_, addr));
+
+    auto const batches = std::vector<std::vector<size_t>>{
+        { 44, 44, 36 }, // shorter last datagram
+        { 44, 36, 44 }, // shorter datagram in the middle
+        { 44, 36, 36, 44, 44 }, // run of shorter ones
+        { 36, 44, 44 }, // longer after shorter
+        { 1200, 1200, 1200, 20, 1200, 600, 1200 },
+    };
+
+    for (auto const& sizes : batches) {
+        blockingRunInSessionThread([&] {
+            auto tag = uint8_t{ 1 };
+            for (auto const size : sizes) {
+                auto const buf = std::vector<uint8_t>(size, tag++);
+                udpCore()->sendto_soon(std::data(buf), std::size(buf), reinterpret_cast<sockaddr const*>(&addr), sizeof(addr));
+            }
+        });
+
+        auto tag = uint8_t{ 1 };
+        for (auto const size : sizes) {
+            auto buf = std::array<uint8_t, 65536>{};
+            auto const n = recv(
+                rx_,
+                reinterpret_cast<char*>(std::data(buf)),
+                static_cast<TR_IF_WIN32(int, size_t)>(std::size(buf)),
+                0);
+            ASSERT_GE(n, 0) << tr_net_strerror(sockerrno);
+            EXPECT_EQ(size, static_cast<size_t>(n));
+            EXPECT_TRUE(std::all_of(std::data(buf), std::data(buf) + n, [tag](auto b) { return b == tag; }))
+                << "datagram " << int{ tag } << " has bytes of another";
+            ++tag;
+        }
+    }
+}
+
+// More datagrams than the send queue holds (SendQueue::Capacity, 64) flush it while they are being
+// added; every datagram still arrives, in order.
+TEST_F(UdpTest, sendsMoreDatagramsThanTheQueueHolds)
+{
+#ifdef UDP_SEGMENT
+    // The session segments runs of these datagrams where the kernel can.
+    if (auto const problem = segmentationProblem()) {
+        GTEST_SKIP() << *problem;
+    }
+#endif
+
+    auto addr = sockaddr_in{};
+    ASSERT_NO_FATAL_FAILURE(bindReceiver(rx_, addr));
+
+    // Two full queues and two more: two flushes while adding, then one by the flush timer.
+    static auto constexpr Count = size_t{ (64U * 2U) + 2U };
+    blockingRunInSessionThread([&] {
+        for (size_t i = 0; i < Count; ++i) {
+            auto const buf = std::vector<uint8_t>(100U, static_cast<uint8_t>(i));
+            udpCore()->sendto_soon(std::data(buf), std::size(buf), reinterpret_cast<sockaddr const*>(&addr), sizeof(addr));
+        }
+    });
+
+    for (size_t i = 0; i < Count; ++i) {
+        auto buf = std::array<uint8_t, 65536>{};
+        auto const n = recv(
+            rx_,
+            reinterpret_cast<char*>(std::data(buf)),
+            static_cast<TR_IF_WIN32(int, size_t)>(std::size(buf)),
+            0);
+        ASSERT_EQ(100, n) << "datagram " << i << ": " << tr_net_strerror(sockerrno);
+        EXPECT_EQ(static_cast<uint8_t>(i), buf[0]) << "datagram " << i << " arrived out of order";
+    }
+}
+
+// A datagram the kernel refuses is dropped alone: the datagrams queued before and after it arrive.
+TEST_F(UdpTest, dropsOnlyTheDatagramThatFails)
+{
+#ifdef UDP_SEGMENT
+    // The session segments runs of these datagrams where the kernel can.
+    if (auto const problem = segmentationProblem()) {
+        GTEST_SKIP() << *problem;
+    }
+#endif
+
+    auto addr = sockaddr_in{};
+    ASSERT_NO_FATAL_FAILURE(bindReceiver(rx_, addr));
+
+    // Without SO_BROADCAST, the kernel refuses a send to the broadcast address (EACCES).
+    auto broadcast = addr;
+    broadcast.sin_addr.s_addr = htonl(INADDR_BROADCAST);
+
+    blockingRunInSessionThread([&] {
+        for (uint8_t tag = 1; tag <= 7; ++tag) {
+            auto const buf = std::vector<uint8_t>(100U, tag);
+            auto const& to = tag == 4 ? broadcast : addr;
+            udpCore()->sendto_soon(std::data(buf), std::size(buf), reinterpret_cast<sockaddr const*>(&to), sizeof(to));
+        }
+    });
+
+    for (auto const tag : { 1, 2, 3, 5, 6, 7 }) {
+        auto buf = std::array<uint8_t, 65536>{};
+        auto const n = recv(
+            rx_,
+            reinterpret_cast<char*>(std::data(buf)),
+            static_cast<TR_IF_WIN32(int, size_t)>(std::size(buf)),
+            0);
+        ASSERT_EQ(100, n) << "datagram " << tag << ": " << tr_net_strerror(sockerrno);
+        EXPECT_EQ(tag, buf[0]);
+    }
+}
+
+// A run the kernel refuses to segment goes out as single datagrams, and segmentation to that
+// address is tried again 600 s later (SendQueue::GsoRetrySeconds).
+TEST_F(UdpTest, retriesRefusedSegmentationLater)
+{
+#ifdef UDP_SEGMENT
+    auto addr = sockaddr_in{};
+    ASSERT_NO_FATAL_FAILURE(bindReceiver(receivers_.emplace_back(TR_BAD_SOCKET), addr));
+    ASSERT_NO_FATAL_FAILURE(refuseSegmentation());
+
+    auto const t0 = time(nullptr);
+    if (sendRun(t0, 0, addr) != 1U) {
+        GTEST_SKIP() << "the session doesn't segment sends (no sendmmsg() or UDP_SEGMENT)";
+    }
+    EXPECT_EQ(0U, sendRun(t0 + 599, 0, addr)) << "the refusal was forgotten early";
+    EXPECT_EQ(1U, sendRun(t0 + 600, 0, addr)) << "segmentation wasn't tried again";
+
+    blockingRunInSessionThread([] { tr_timeUpdate(time(nullptr)); });
+#else
+    GTEST_SKIP() << "no UDP_SEGMENT to refuse";
+#endif
+}
+
+// Refusals from more addresses than the session keeps (8) turn segmentation off for the whole socket,
+// until 600 s later.
+TEST_F(UdpTest, stopsSegmentingWhenNineAddressesRefuse)
+{
+#ifdef UDP_SEGMENT
+    auto addrs = std::array<sockaddr_in, 10>{};
+    for (auto& addr : addrs) {
+        ASSERT_NO_FATAL_FAILURE(bindReceiver(receivers_.emplace_back(TR_BAD_SOCKET), addr));
+    }
+    auto const unrefused = std::size(addrs) - 1U;
+    ASSERT_NO_FATAL_FAILURE(refuseSegmentation());
+
+    auto const t0 = time(nullptr);
+    if (sendRun(t0, 0, addrs[0]) != 1U) {
+        GTEST_SKIP() << "the session doesn't segment sends (no sendmmsg() or UDP_SEGMENT)";
+    }
+    for (size_t i = 1; i < unrefused; ++i) {
+        EXPECT_EQ(1U, sendRun(t0, i, addrs[i])) << "address " << i;
+    }
+
+    EXPECT_EQ(0U, sendRun(t0, unrefused, addrs[unrefused])) << "an address that never refused still segments";
+    EXPECT_EQ(1U, sendRun(t0 + 600, unrefused, addrs[unrefused])) << "segmentation wasn't tried again";
+
+    blockingRunInSessionThread([] { tr_timeUpdate(time(nullptr)); });
+#else
+    GTEST_SKIP() << "no UDP_SEGMENT to refuse";
+#endif
+}
 
 } // namespace tr::test

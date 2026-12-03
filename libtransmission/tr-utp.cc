@@ -58,7 +58,7 @@ void tr_utp_send_to(
     uint32_t const flags)
 {
     // libutp sets UTP_UDP_DONTFRAG on its MTU probes
-    ss->udp_core_->sendto(buf, buflen, to, tolen, (flags & UTP_UDP_DONTFRAG) != 0);
+    ss->udp_core_->sendto_soon(buf, buflen, to, tolen, (flags & UTP_UDP_DONTFRAG) != 0);
 }
 
 namespace

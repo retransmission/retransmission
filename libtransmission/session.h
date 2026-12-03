@@ -28,6 +28,7 @@
 
 #ifdef _WIN32
 #include <ws2tcpip.h>
+#include <mswsock.h> // LPFN_WSARECVMSG
 #else
 #include <sys/socket.h> // socklen_t
 #endif
@@ -398,6 +399,19 @@ private:
         void sendto(void const* buf, size_t buflen, struct sockaddr const* to, socklen_t tolen, bool dont_fragment = false)
             const;
 
+        // Like sendto(), but may hold the datagram to send it together with others in one
+        // system call: at the next flush(), or in the next pass of the event loop at the latest.
+        // A `dont_fragment` datagram is sent at once.
+        void sendto_soon(
+            void const* buf,
+            size_t buflen,
+            struct sockaddr const* to,
+            socklen_t tolen,
+            bool dont_fragment = false);
+
+        // Sends every datagram sendto_soon() holds.
+        void flush();
+
         [[nodiscard]] constexpr auto socket4() const noexcept
         {
             return udp4_socket_;
@@ -408,13 +422,31 @@ private:
             return udp6_socket_;
         }
 
+#ifdef UDP_COALESCED_INFO
+        // WSARecvMsg() from the provider of `sock`, or nullptr when reads use recvfrom()
+        [[nodiscard]] constexpr LPFN_WSARECVMSG wsa_recvmsg(tr_socket_t const sock) const noexcept
+        {
+            return sock == udp4_socket_ ? wsa_recvmsg4_ : wsa_recvmsg6_;
+        }
+#endif
+
     private:
+        class SendQueue;
+
         tr_port const udp_port_;
         tr_session& session_;
         tr_socket_t udp4_socket_ = TR_BAD_SOCKET;
         tr_socket_t udp6_socket_ = TR_BAD_SOCKET;
+#ifdef UDP_COALESCED_INFO
+        LPFN_WSARECVMSG wsa_recvmsg4_ = nullptr;
+        LPFN_WSARECVMSG wsa_recvmsg6_ = nullptr;
+#endif
         tr::evhelpers::event_unique_ptr udp4_event_;
         tr::evhelpers::event_unique_ptr udp6_event_;
+        std::unique_ptr<SendQueue> send_queue4_;
+        std::unique_ptr<SendQueue> send_queue6_;
+        std::unique_ptr<tr::Timer> flush_timer_;
+        bool is_flush_scheduled_ = false;
     };
 
 public:
@@ -1142,6 +1174,12 @@ public:
     {
         TR_ASSERT(tr_address::is_valid(type));
         return ip_cache_->source_addr(type);
+    }
+
+    [[nodiscard]] bool has_source_address(tr_address_type type) const noexcept
+    {
+        TR_ASSERT(tr_address::is_valid(type));
+        return ip_cache_->has_source_addr(type);
     }
 
     [[nodiscard]] auto speed_limit(tr_direction const dir) const noexcept

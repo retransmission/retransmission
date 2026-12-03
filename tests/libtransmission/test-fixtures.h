@@ -398,6 +398,17 @@ protected:
         return session_->udp_core_.get();
     }
 
+    // Where the session keeps the handlers of incoming UDP tracker and DHT messages, so a test can swap them.
+    [[nodiscard]] std::unique_ptr<tr_announcer_udp>& announcerUdp() const noexcept
+    {
+        return session_->announcer_udp_;
+    }
+
+    [[nodiscard]] std::unique_ptr<tr_dht>& dht() const noexcept
+    {
+        return session_->dht_;
+    }
+
     // Whether a request refill is waiting for finished disk writes. Session thread only.
     [[nodiscard]] bool requestsDeferred() const noexcept
     {
