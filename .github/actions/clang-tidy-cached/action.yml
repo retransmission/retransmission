@@ -43,6 +43,7 @@ runs:
       env:
         INPUTS_CTCACHE_REF: ${{ inputs.ctcache-ref }}
     - name: Fingerprint the toolchain
+      id: fingerprint
       if: ${{ inputs.msvc-env != 'true' }}
       shell: bash
       run: |
@@ -55,10 +56,11 @@ runs:
         mapfile -t libs < <(ldd "$binary" 2>/dev/null | awk '/libLLVM|libclang/ && /=> \// { print $3 }')
         content="$(sha256sum "$binary" "${libs[@]}" | cut -d' ' -f1)"
         printf '%s\n' "$binary" "${libs[@]}" "$version"
-        echo "TIDY_TOOLCHAIN=$(printf '%s\n%s' "$content" "$version" | sha256sum | cut -c1-12)" >> "$GITHUB_ENV"
+        echo "toolchain=$(printf '%s\n%s' "$content" "$version" | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
       env:
         INPUTS_CLANG_TIDY_BINARY: ${{ inputs.clang-tidy-binary }}
     - name: Fingerprint the toolchain (MSVC)
+      id: fingerprint-msvc
       if: ${{ inputs.msvc-env == 'true' }}
       shell: pwsh
       run: |
@@ -80,7 +82,7 @@ runs:
         $Content = (Get-FileHash -Algorithm SHA256 -LiteralPath $Binary).Hash
         $Bytes = [Text.Encoding]::UTF8.GetBytes((@($Content) + $Versions) -join "`n")
         $Hash = (Get-FileHash -Algorithm SHA256 -InputStream ([IO.MemoryStream]::new($Bytes))).Hash.Substring(0, 12).ToLower()
-        "TIDY_TOOLCHAIN=$Hash" | Out-File $Env:GITHUB_ENV -Append
+        "toolchain=$Hash" | Out-File $Env:GITHUB_OUTPUT -Append
       env:
         INPUTS_CLANG_TIDY_BINARY: ${{ inputs.clang-tidy-binary }}
     - name: Set up the ctcache environment
@@ -89,7 +91,7 @@ runs:
         # the toolchain fingerprint retires every entry when clang-tidy or the
         # MSVC toolset changes, since ctcache's own digest covers neither;
         # the negation keeps vendored projects' .clang-tidy files out of the key
-        STORE_KEY: ctcache-${{ inputs.cache-key }}-${{ env.TIDY_TOOLCHAIN }}-${{ hashFiles('**/.clang-tidy', '!third-party/**') }}
+        STORE_KEY: ctcache-${{ inputs.cache-key }}-${{ steps.fingerprint.outputs.toolchain || steps.fingerprint-msvc.outputs.toolchain }}-${{ hashFiles('**/.clang-tidy', '!third-party/**') }}
         INPUTS_REGEX: ${{ inputs.regex }}
         INPUTS_BUILD_PATH: ${{ inputs.build-path }}
         INPUTS_CLANG_TIDY_BINARY: ${{ inputs.clang-tidy-binary }}
