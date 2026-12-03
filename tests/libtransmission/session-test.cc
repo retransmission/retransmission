@@ -848,6 +848,37 @@ TEST_F(DontFragmentTest, utpProbeIsNotFragmented)
             dont_fragment ? uint32_t{ UTP_UDP_DONTFRAG } : 0U);
     });
 }
+
+// The session refuses an incoming µTP connection while µTP is off or the peer limit is reached.
+TEST_F(SessionTest, utpRefusesSynWhenNotAccepting)
+{
+    // Whether the session answers a µTP SYN from a fresh loopback socket.
+    auto const answers_syn = [this] {
+        auto const peer = LoopbackReceiver{ "127.0.0.1" };
+        EXPECT_TRUE(peer.ok());
+
+        // A BEP 29 header: version 1, type ST_SYN (4), no extensions, connection id 0x1234;
+        // timestamps, window, seq_nr and ack_nr zero.
+        auto const syn = std::array<uint8_t, 20>{ 0x41, 0x00, 0x12, 0x34 };
+        blockingRunInSessionThread(
+            [&] { (void)tr_utp_packet(std::data(syn), std::size(syn), peer.addr(), peer.addrLen(), session_); });
+
+        // the reply to an accepted SYN is an ST_STATE; a refused SYN gets none
+        auto buf = std::array<char, 1500>{};
+        return peer.receive(buf, 500ms).has_value();
+    };
+
+    if (!answers_syn()) {
+        GTEST_SKIP() << "the session's UDP socket can't reach IPv4 loopback";
+    }
+
+    tr_sessionSetUTPEnabled(session_, false);
+    EXPECT_FALSE(answers_syn());
+    tr_sessionSetUTPEnabled(session_, true);
+
+    tr_sessionSetPeerLimit(session_, 0);
+    EXPECT_FALSE(answers_syn());
+}
 #endif
 
 } // namespace tr::test
