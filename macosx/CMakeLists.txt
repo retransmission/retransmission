@@ -11,10 +11,8 @@ find_program(CODESIGN_EXECUTABLE codesign REQUIRED)
 set(MAC_BUNDLE_NAME ${TR_PROJ_APPNAME_TITLECASE})
 
 add_compile_options(
-    $<$<COMPILE_LANGUAGE:C>:-fmodules>
-
-    # https://github.com/llvm/llvm-project/issues/57432
-    "$<$<COMPILE_LANG_AND_ID:CXX,AppleClang,Clang>:-fno-modules;-Xclang;-fno-cxx-modules>"
+    $<$<COMPILE_LANGUAGE:C,CXX>:-fmodules>
+    $<$<COMPILE_LANGUAGE:CXX>:-fcxx-modules>
 
     # equivalent of XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC YES for this directory
     $<$<COMPILE_LANGUAGE:C,CXX>:-fobjc-arc>
