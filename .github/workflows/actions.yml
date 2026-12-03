@@ -66,7 +66,7 @@ jobs:
           fi
       - name: Get Source
         id: get-source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           path: src
@@ -123,7 +123,7 @@ jobs:
           echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Get Dependencies
@@ -153,7 +153,7 @@ jobs:
           cat style.diff
           set -e
       - name: Upload Diffs
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ steps.check-for-diffs.outputs.differs == '1' }}
         with:
           name: code-style.diff
@@ -172,7 +172,7 @@ jobs:
     if: ${{ needs.what-to-make.outputs.test-translations == 'true' }}
     steps:
       - name: Get Source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Check translations
@@ -192,7 +192,7 @@ jobs:
           echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
           persist-credentials: false
@@ -264,7 +264,7 @@ jobs:
           echo "$RUNNER_JSON"
           sw_vers
       - name: Get Source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
           persist-credentials: false
@@ -325,7 +325,7 @@ jobs:
           echo $env:NEEDS_JSON
           echo $env:RUNNER_JSON
       - name: Get Source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
           persist-credentials: false
@@ -508,7 +508,7 @@ jobs:
           cat /etc/os-release
       - name: Get Source
         if: matrix.enabled == 'true'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: false
           persist-credentials: false
@@ -625,7 +625,7 @@ jobs:
           echo $env:RUNNER_JSON
       - name: Get Source
         if: matrix.enabled == 'true'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: false
           persist-credentials: false
@@ -728,14 +728,14 @@ jobs:
       - name: Get Dependencies
         run: brew install --formulae xcbeautify
       - name: Get Source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: src
           submodules: recursive
           persist-credentials: false
       - name: Build
         run: set -o pipefail && xcodebuild -project src/Transmission.xcodeproj -scheme Transmission -configuration 'Release+Asserts' -derivedDataPath pfx ONLY_ACTIVE_ARCH=NO build | xcbeautify --renderer github-actions
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
           path: pfx/Build/Products/**/Retransmission.app*
@@ -762,7 +762,7 @@ jobs:
           echo "$RUNNER_JSON"
           sw_vers
       - name: Get Source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
           persist-credentials: false
@@ -816,7 +816,7 @@ jobs:
           build-config: RelWithDebInfo
       - name: Install
         run: cmake --install obj --config RelWithDebInfo --strip
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
           path: pfx/**/*
@@ -873,7 +873,7 @@ jobs:
         if: ${{ needs.what-to-make.outputs.make-qt == 'true' }}
         run: apk add --upgrade qt6-qtbase-dev qt6-qttools-dev qt6-qtsvg-dev xcb-util-cursor
       - name: Get Source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
           persist-credentials: false
@@ -911,7 +911,7 @@ jobs:
           build-config: Release
       - name: Install
         run: cmake --install obj --config Release --strip
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
           path: pfx/**/*
@@ -954,7 +954,7 @@ jobs:
           echo "$NEEDS_JSON"
           echo "$RUNNER_JSON"
       - name: Get Source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
           persist-credentials: false
@@ -1035,12 +1035,12 @@ jobs:
         if: ${{ matrix.publish && (needs.what-to-make.outputs.make-dist == 'true' || (needs.what-to-make.outputs.make-daemon == 'true' && needs.what-to-make.outputs.make-qt == 'true')) }}
         run: |
           cmd /c "`"$Env:VCVARSALL`" $Env:VC_ARCH >nul && cmake --build obj --config RelWithDebInfo --target pack-msi"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ matrix.publish }}
         with:
           name: binaries-${{ github.job }}-${{ matrix.arch }}-${{ matrix.runner }}
           path: pfx/**/*
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ matrix.publish }}
         with:
           name: binaries-${{ github.job }}-${{ matrix.arch }}-${{ matrix.runner }}-msi
@@ -1071,7 +1071,7 @@ jobs:
             libcurl4-openssl-dev \
             libssl-dev
       - name: Get Source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: src
           submodules: recursive
@@ -1084,7 +1084,7 @@ jobs:
             -G Ninja
       - name: Create source tarball
         run: cmake --build obj --target package_source
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: source-tarball
           path: obj/transmission*.tar.*
@@ -1121,14 +1121,14 @@ jobs:
         if: ${{ needs.what-to-make.outputs.make-qt == 'true' }}
         run: brew install --formula qt
       - name: Get Composite Actions
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             .github/actions
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Get Source
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: source-tarball
       - name: Extract Source
@@ -1173,7 +1173,7 @@ jobs:
           build-config: RelWithDebInfo
       - name: Install
         run: cmake --install obj --config RelWithDebInfo --strip
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
           path: pfx/**/*
@@ -1212,7 +1212,7 @@ jobs:
           echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Composite Actions
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             .github/actions
@@ -1233,7 +1233,7 @@ jobs:
           in-container: 'true'
           key-suffix: ${{ matrix.version }}
       - name: Get Source
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: source-tarball
       - name: Extract Source
@@ -1277,7 +1277,7 @@ jobs:
           build-config: Release
       - name: Install
         run: cmake --install obj --config Release --strip
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}-${{ matrix.version }}
           path: pfx/**/*
@@ -1299,14 +1299,14 @@ jobs:
       QEMU_LD_PREFIX: /
     steps:
       - name: Get Composite Actions
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             .github/actions
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Get Source
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: source-tarball
       - name: Extract Source
@@ -1484,7 +1484,7 @@ jobs:
             echo '::warning title=${{ matrix.docker-image }}:${{ matrix.version}} reached EOL::Update or remove this runner.'
           fi
       - name: Get Composite Actions
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             .github/actions
@@ -1505,7 +1505,7 @@ jobs:
           in-container: 'true'
           key-suffix: ${{ matrix.docker-image }}-${{ matrix.version }}
       - name: Get Source
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: source-tarball
       - name: Extract Source
@@ -1550,7 +1550,7 @@ jobs:
           build-config: Release
       - name: Install
         run: cmake --install obj --config Release --strip
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}-${{ matrix.docker-image }}-${{ matrix.version }}
           path: pfx/**/*
@@ -1577,7 +1577,7 @@ jobs:
           cat /etc/os-release
 
       - name: Get Composite Actions
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             .github/actions
@@ -1591,7 +1591,7 @@ jobs:
           use-sudo: true
           enable-mold: true
       - name: Get Source
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: source-tarball
       - name: Extract Source
@@ -1641,7 +1641,7 @@ jobs:
           build-config: Release
       - name: Install
         run: cmake --install obj --config Release --strip
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}-without-utp
           path: pfx/**/*
@@ -1665,19 +1665,19 @@ jobs:
           ninja-build
 
     - name: Get Source
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         submodules: recursive
         persist-credentials: false
 
     - name: Set up JDK 17
-      uses: actions/setup-java@v6
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         java-version: '17'
         distribution: 'temurin'
 
     - name: Setup Gradle
-      uses: gradle/actions/setup-gradle@v6
+      uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       with:
         # Using the default value 'enhanced' opts us into a proprietary license,
         # and I'm playing it safe by NOT doing that.
@@ -1686,7 +1686,7 @@ jobs:
         gradle-version: '9.6.1'
 
     - name: Setup Android SDK
-      uses: android-actions/setup-android@v4
+      uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
       with:
         # https://github.com/android-actions/setup-android/issues/537
         packages: 'platform-tools'
@@ -1695,12 +1695,12 @@ jobs:
       run: sdkmanager "ndk;28.2.13676358"
 
     - name: Setup vcpkg
-      uses: lukka/run-vcpkg@v11
+      uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11.6
       with:
         vcpkgGitCommitId: ${{ env.VCPKG_COMMIT }}
 
     - name: Cache vcpkg binaries
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .vcpkg-binary-cache
         key: vcpkg-${{ env.VCPKG_DEFAULT_TRIPLET }}-${{ env.VCPKG_COMMIT }}
@@ -1735,7 +1735,7 @@ jobs:
           echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Composite Actions
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             .github/actions
@@ -1750,7 +1750,7 @@ jobs:
           use-sudo: true
           enable-mold: true
       - name: Get Source
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: source-tarball
       - name: Extract Source
@@ -1799,7 +1799,7 @@ jobs:
           build-config: Release
       - name: Install
         run: cmake --install obj --config Release --strip
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
           path: pfx/**/*
@@ -1828,11 +1828,11 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Get Source
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: source-tarball
       - name: Extract, Build, Test and Install
-        uses: vmactions/freebsd-vm@v1
+        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
         with:
           usesh: true
           mem: 12288
@@ -1886,7 +1886,7 @@ jobs:
             fi
             cmake --install obj --config Release --strip
             rm -rf obj src
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
           path: pfx/**/*
@@ -1915,7 +1915,7 @@ jobs:
           echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Composite Actions
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             .github/actions
@@ -1930,7 +1930,7 @@ jobs:
       - name: Install Crypto Library
         run: sudo apt-get install -y --no-install-recommends ${{ matrix.crypto.apt }}
       - name: Get Source
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: source-tarball
       - name: Extract Source
@@ -1980,7 +1980,7 @@ jobs:
           build-config: Release
       - name: Install
         run: cmake --install obj --config Release --strip
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}-${{ matrix.crypto.cmake }}
           path: pfx/**/*
@@ -2009,11 +2009,11 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Get Source
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: source-tarball
       - name: Extract, Build, Test and Install
-        uses: vmactions/openbsd-vm@v1
+        uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
         with:
           usesh: true
           mem: 12288
@@ -2065,7 +2065,7 @@ jobs:
             fi
             cmake --install obj --config Release --strip
             rm -rf obj src
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
           path: pfx/**/*
@@ -2092,11 +2092,11 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Get Source
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: source-tarball
       - name: Extract, Build, Test and Install
-        uses: vmactions/netbsd-vm@v1
+        uses: vmactions/netbsd-vm@5957cf330aef2e6ddc63c604364c99ce2e02b91d # v1.5.3
         with:
           usesh: true
           mem: 12288
@@ -2158,7 +2158,7 @@ jobs:
             fi
             cmake --install obj --config Release --strip
             rm -rf obj src
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
           path: pfx/**/*

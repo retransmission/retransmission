@@ -47,7 +47,7 @@ jobs:
     outputs:
       resolve-ids: ${{ steps.queued.outputs.ids }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The commit that carried the label, so the review reads the files
           # it comments on. Full history lets it consult `git log` and
@@ -118,7 +118,7 @@ jobs:
           EOF
           chmod +x "$RUNNER_TEMP/ai-review/pr-review-threads"
 
-      - uses: anthropics/claude-code-action@v1
+      - uses: anthropics/claude-code-action@79726e053e92242dd7646f03bbe761ca2a2a6aa6 # v1.0.293
         with:
           # A long-lived token from `claude setup-token`; runs are billed to
           # that account's Claude subscription rather than to an API key.
@@ -216,7 +216,7 @@ jobs:
       # Last, so a failure here costs only the label, not the round's
       # other work.
       - name: Remove the label
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           # Rides out brief GitHub server errors: waits 1, 4, 9, 16, 25 s.
           retries: 5

@@ -108,7 +108,7 @@ runs:
           echo "TIDY_EXTRA_ARG=${INPUTS_EXTRA_ARG}"
         } >> "$GITHUB_ENV"
     - name: Restore ctcache
-      uses: actions/cache/restore@v5
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         path: ${{ runner.temp }}/ctcache-store
         key: ${{ env.CTCACHE_STORE_KEY }}-${{ github.run_id }}
@@ -137,7 +137,7 @@ runs:
         "$PY" "$CTCACHE_CLIENT" --show-stats | grep -i 'local' || true
     - name: Save ctcache
       if: ${{ always() }}
-      uses: actions/cache/save@v5
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         path: ${{ runner.temp }}/ctcache-store
         key: ${{ env.CTCACHE_STORE_KEY }}-${{ github.run_id }}
