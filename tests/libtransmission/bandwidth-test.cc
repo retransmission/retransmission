@@ -150,6 +150,7 @@ protected:
                 return is_valid_socket(remote_sock_);
             },
             5000));
+        ASSERT_EQ(0, evutil_make_socket_nonblocking(static_cast<evutil_socket_t>(remote_sock_)));
         ASSERT_TRUE(waitForInSessionThread([this] { return peer_io_->is_connected(); }, 5000));
     }
 
@@ -209,7 +210,7 @@ TEST_F(BandwidthPulseTest, leavesUnlimitedIoToTheSocket)
     ASSERT_NO_FATAL_FAILURE(connectTcp());
     EXPECT_EQ(0U, pulseWithQueuedPieceData());
 
-    EXPECT_TRUE(waitForInSessionThread([this] { return n_written_ == std::size(Payload); }, 5000));
+    ASSERT_TRUE(waitForInSessionThread([this] { return n_written_ == std::size(Payload); }, 5000));
     auto received = std::array<char, Payload.size()>{};
     EXPECT_TRUE(waitFor(
         [this, &received] {

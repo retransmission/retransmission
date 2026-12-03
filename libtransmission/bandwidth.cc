@@ -215,7 +215,8 @@ void tr_bandwidth::allocate(uint64_t period_msec)
         io->flush_outgoing_protocol_msgs();
 
         for (auto const dir : { tr_direction::Up, tr_direction::Down }) {
-            if (!io->bandwidth().is_clamped(dir) && !(dir == tr_direction::Up && io->is_utp())) {
+            auto const pulse_does_io = io->bandwidth().is_clamped(dir) || (dir == tr_direction::Up && io->is_utp());
+            if (!pulse_does_io) {
                 continue;
             }
 
