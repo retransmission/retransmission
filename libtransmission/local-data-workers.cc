@@ -1834,13 +1834,13 @@ private:
         // one another, and slicing serves those too. If the merged read
         // fails, each is tried on its own, so that one missing file of
         // several doesn't fail its neighbors.
-        auto buf = std::unique_ptr<uint8_t[]>{};
+        auto buf = std::unique_ptr<uint8_t[]>{}; // NOLINT(modernize-avoid-c-arrays)
         auto offsets = std::vector<size_t>(std::size(run));
         auto errors = std::vector<tr_error>(std::size(run));
         auto merged = false;
         if (std::size(run) > 1U) {
             auto const total = static_cast<size_t>(end - begin);
-            buf = std::make_unique_for_overwrite<uint8_t[]>(total);
+            buf = std::make_unique_for_overwrite<uint8_t[]>(total); // NOLINT(modernize-avoid-c-arrays)
             merged = !tr_ioRead(desc, open_files_, begin, { buf.get(), total });
             if (merged) {
                 for (auto i = size_t{}; i < std::size(run); ++i) {
@@ -1855,7 +1855,7 @@ private:
                 offsets[i] = total;
                 total += static_cast<size_t>(run[i].span.size());
             }
-            buf = std::make_unique_for_overwrite<uint8_t[]>(total);
+            buf = std::make_unique_for_overwrite<uint8_t[]>(total); // NOLINT(modernize-avoid-c-arrays)
             for (auto i = size_t{}; i < std::size(run); ++i) {
                 auto const len = static_cast<size_t>(run[i].span.size());
                 errors[i] = tr_ioRead(desc, open_files_, run[i].span.begin, { buf.get() + offsets[i], len });
