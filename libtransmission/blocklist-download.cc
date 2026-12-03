@@ -54,8 +54,12 @@ auto constexpr MaxBlocklistSize = 128U * 1024U * 1024U;
 
 // Read the first regular file out of `body`, transparently gunzipping it first,
 // using whichever archive formats `configure` enables. Returns nullopt when
-// `body` is none of those formats, so the caller can try a different format set.
-[[nodiscard]] std::optional<std::string> read_archive(std::string_view const body, void (*configure)(struct archive*))
+// `body` is none of those formats, so the caller can try a different format set,
+// or when the file can't be read in full; `found` tells the two apart.
+[[nodiscard]] std::optional<std::string> read_archive(
+    std::string_view const body,
+    bool& found,
+    void (*configure)(struct archive*))
 {
     auto* const arc = archive_read_new();
     if (arc == nullptr) {
@@ -81,6 +85,7 @@ auto constexpr MaxBlocklistSize = 128U * 1024U * 1024U;
         if (archive_entry_filetype(entry) != AE_IFREG) {
             continue;
         }
+        found = true;
 
         auto content = std::string{};
         content.reserve(std::size(body)); // exact for plain text, a lower bound once decompressed
@@ -93,8 +98,7 @@ auto constexpr MaxBlocklistSize = 128U * 1024U * 1024U;
             if (n_read < 0) {
                 // decode error (corrupt or truncated stream): drop it so a
                 // partial list isn't installed as if it were complete
-                content.clear();
-                break;
+                return {};
             }
             content.append(std::data(buf), static_cast<size_t>(n_read));
             if (std::size(content) > MaxBlocklistSize) {
@@ -104,8 +108,7 @@ auto constexpr MaxBlocklistSize = 128U * 1024U * 1024U;
                     fmt::format(
                         "Blocklist is larger than {limit} MiB; ignoring it",
                         fmt::arg("limit", MaxBlocklistSize / (1024U * 1024U))));
-                content.clear();
-                break;
+                return {};
             }
         }
         return content;
@@ -117,18 +120,26 @@ auto constexpr MaxBlocklistSize = 128U * 1024U * 1024U;
 
 // Decompress a downloaded blocklist: txt, gz, tar, tgz, or zip. Other libarchive
 // formats stay disabled -- we don't need them and they widen the attack surface.
-std::string decompress(std::string_view const body)
+std::optional<std::string> decompress(std::string_view const body)
 {
+    // an empty body is an empty list, though no libarchive format will open it
+    if (std::empty(body)) {
+        return std::string{};
+    }
+
     // Container formats first, then raw: libarchive's raw reader can't safely
     // share a reader with tar/zip, so plain/gzip take a separate fallback pass.
-    auto content = read_archive(body, [](struct archive* arc) {
+    // It runs only if tar/zip found no file, since it would read a broken
+    // archive's own bytes as the list.
+    auto found = false;
+    auto content = read_archive(body, found, [](struct archive* arc) {
         archive_read_support_format_tar(arc);
         archive_read_support_format_zip(arc);
     });
-    if (!content) {
-        content = read_archive(body, [](struct archive* arc) { archive_read_support_format_raw(arc); });
+    if (!found) {
+        content = read_archive(body, found, [](struct archive* arc) { archive_read_support_format_raw(arc); });
     }
-    return std::move(content).value_or(std::string{});
+    return content;
 }
 
 // Per-request state, kept alive by the tr_web fetch callback during the fetch.
@@ -183,11 +194,17 @@ void finish_request(tr_web::FetchResponse const& response, std::shared_ptr<Pendi
     }
 
     auto const content = decompress(response.body);
+    if (!content) {
+        // couldn't decompress the body; leave the existing list in place
+        result.status = tr_blocklist_update_status::InvalidData;
+        deliver(*pending, result);
+        return;
+    }
 
     // Defer to the parser for the verdict; the download path deliberately
     // doesn't inspect the payload itself.
     auto error = std::string{};
-    auto const n_rules = pending->mediator->set_blocklist_content(content, error);
+    auto const n_rules = pending->mediator->set_blocklist_content(*content, error);
     if (n_rules) {
         // a valid list -- possibly empty, which intentionally unblocks every peer
         result.status = tr_blocklist_update_status::Ok;

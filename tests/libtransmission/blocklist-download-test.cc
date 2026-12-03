@@ -130,6 +130,12 @@ TEST(BlocklistDecompress, passesPlainTextThrough)
     EXPECT_EQ(Rules, tr::blocklist::decompress(Rules));
 }
 
+TEST(BlocklistDecompress, passesEmptyBodyThrough)
+{
+    // an empty download is an empty list, not a failure
+    EXPECT_EQ(""sv, tr::blocklist::decompress(""sv));
+}
+
 TEST(BlocklistDecompress, unwrapsGzip)
 {
     EXPECT_EQ(Rules, tr::blocklist::decompress(makeArchive(asGzip, "blocklist"sv, Rules)));
@@ -200,7 +206,7 @@ TEST(BlocklistDecompress, rejectsCorruptArchive)
     ASSERT_GT(std::size(corrupt), 64U);
     corrupt.resize(std::size(corrupt) / 2U); // truncate the compressed stream
 
-    EXPECT_TRUE(std::empty(tr::blocklist::decompress(corrupt)));
+    EXPECT_FALSE(tr::blocklist::decompress(corrupt).has_value());
 }
 
 // ---
@@ -691,6 +697,23 @@ TEST_F(BlocklistDownloadTest, unparseableDownloadKeepsExistingBlocklist)
     // a body whose content doesn't parse (e.g. a server error page) is
     // rejected, leaving the installed list untouched
     server_->setHandler([](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", "<html>503</html>\n"sv); });
+    auto const result = runUpdate();
+    EXPECT_EQ(tr_blocklist_update_status::InvalidData, result.status);
+    EXPECT_EQ(2U, tr_blocklistGetRuleCount(session_)); // preserved, not wiped
+}
+
+TEST_F(BlocklistDownloadTest, unreadableDownloadKeepsExistingBlocklist)
+{
+    // install a good list first
+    server_->setHandler([](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", Rules); });
+    ASSERT_EQ(tr_blocklist_update_status::Ok, runUpdate().status);
+    ASSERT_EQ(2U, tr_blocklistGetRuleCount(session_));
+
+    // a body that can't be decompressed (here, a gzip stream cut off midway)
+    // is rejected, leaving the installed list untouched
+    auto truncated = makeArchive(asGzip, "blocklist"sv, Rules);
+    truncated.resize(std::size(truncated) / 2U);
+    server_->setHandler([truncated](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", truncated); });
     auto const result = runUpdate();
     EXPECT_EQ(tr_blocklist_update_status::InvalidData, result.status);
     EXPECT_EQ(2U, tr_blocklistGetRuleCount(session_)); // preserved, not wiped

@@ -33,9 +33,11 @@ struct Pending;
 
 // Peel off any container/compressor a blocklist provider might wrap a list in
 // (gzip, tar (possibly gzipped), zip) and return the first regular file's
-// contents; a plain, unwrapped list is returned as-is. Exposed here so the
-// format matrix can be tested directly, without a session or a download.
-[[nodiscard]] std::string decompress(std::string_view body);
+// contents; a plain, unwrapped list is returned as-is. Returns nullopt when
+// that file can't be read in full: a corrupt or truncated archive, or a list
+// past the size limit. Exposed here so the format matrix can be tested
+// directly, without a session or a download.
+[[nodiscard]] std::optional<std::string> decompress(std::string_view body);
 
 // Downloads the blocklist URL, decompresses it (see decompress()), installs the
 // result, and reports the outcome. Also owns the periodic auto-update timer.
