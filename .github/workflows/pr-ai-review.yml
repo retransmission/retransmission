@@ -64,17 +64,18 @@ jobs:
       # Review threads are reachable only through GraphQL, and `gh api graphql`
       # would let the review run any query or mutation. This helper exposes
       # the two calls it needs instead. It lives outside the checkout so the
-      # PR cannot alter it.
+      # PR cannot alter it, and a root-owned link in /usr/local/bin puts it
+      # on PATH where the review's sandbox cannot replace it.
       - name: Install the review-thread helper
         run: |
           mkdir -p "$RUNNER_TEMP/ai-review"
-          echo "$RUNNER_TEMP/ai-review" >> "$GITHUB_PATH"
           cat > "$RUNNER_TEMP/ai-review/pr-review-threads" <<'EOF'
           #!/bin/sh
           # pr-review-threads list <pr>               unresolved review threads, one JSON object per line
           # pr-review-threads reply <pr> <comment>    reply in a thread; the reply text comes from stdin
           # pr-review-threads resolve <thread>        queue a thread to be marked resolved
           set -eu
+          here=$(dirname "$(readlink -f "$0")")
           usage() { echo 'usage: pr-review-threads list <pr> | reply <pr> <comment-id> | resolve <thread-id>' >&2; exit 2; }
           case "${1-}" in
             list)
@@ -105,7 +106,7 @@ jobs:
               # queue goes to the first of these that accepts it.
               case "${2-}" in PRRT_*) ;; *) usage ;; esac
               case "${2-}" in *[!A-Za-z0-9_=-]*) usage ;; esac
-              for q in "${GITHUB_WORKSPACE:-$PWD}/ai-review-resolve-ids" "$HOME/ai-review-resolve-ids" "$(dirname "$0")/resolve-ids"; do
+              for q in "${GITHUB_WORKSPACE:-$PWD}/ai-review-resolve-ids" "$HOME/ai-review-resolve-ids" "$here/resolve-ids"; do
                 if { echo "$2" >> "$q"; } 2>/dev/null; then
                   echo "queued: $2 will be marked resolved once this review finishes"
                   exit 0
@@ -118,6 +119,7 @@ jobs:
           esac
           EOF
           chmod +x "$RUNNER_TEMP/ai-review/pr-review-threads"
+          sudo ln -sf "$RUNNER_TEMP/ai-review/pr-review-threads" /usr/local/bin/pr-review-threads
 
       - uses: anthropics/claude-code-action@79726e053e92242dd7646f03bbe761ca2a2a6aa6 # v1.0.293
         with:
