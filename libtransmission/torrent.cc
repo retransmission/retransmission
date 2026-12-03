@@ -1191,6 +1191,8 @@ void tr_torrent::set_location_in_session_thread(
         tor->save_resume_file();
     };
 
+    // Analyzer false positive: the std::function moved into `on_done` still owns the closure.
+    // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
     auto on_done = [session = this->session, setme_state, on_finished = std::move(on_finished)](
                        tr_torrent_id_t const tor_id,
                        std::string_view const path,
