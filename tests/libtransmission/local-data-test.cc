@@ -1478,8 +1478,8 @@ TEST_F(LocalDataWorkersTest, hashesTakeTurnsWithReadsAndWrites)
         EXPECT_FALSE(error) << error;
         events.emplace_back("read");
     });
-    runMarshaled();
     writeBlocks(*local_data, 3U * BlockSize, 4U * BlockSize, [&events] { events.emplace_back("wrote"); });
+    runMarshaled();
     tr::detail::set_workers_paused(*local_data, false);
 
     // the second hash waits for its next turn
