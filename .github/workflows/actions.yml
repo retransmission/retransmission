@@ -671,8 +671,10 @@ jobs:
           (Split-Path -Parent "$ActualPath") >> $env:GITHUB_PATH
       - name: Show clang-tidy
         if: matrix.enabled == 'true'
-        shell: cmd
-        run: call "%VCVARSALL%" %VC_ARCH% >nul && pwsh.exe -NoProfile -Command "Get-Item (Get-Command clang-tidy.exe -ErrorAction Stop).Path -ErrorAction Stop"
+        # vcvarsall.bat sets up its environment only for cmd, so ask there.
+        # `where` lists every clang-tidy on PATH; the first one is what runs.
+        shell: pwsh
+        run: cmd /c "`"$env:VCVARSALL`" $env:VC_ARCH >nul && where clang-tidy.exe"
       - name: Configure
         if: matrix.enabled == 'true'
         run: |
