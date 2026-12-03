@@ -1828,7 +1828,7 @@ void tr_session::set_downloaded_default_trackers(tr_announce_list&& trackers)
 
 void tr_session::rebuild_default_trackers()
 {
-    // the downloaded trackers come second, so they never displace a manual one
+    // the downloaded trackers come second, so the manual ones keep their tiers
     auto trackers = manual_default_trackers_;
     if (default_trackers_url_enabled()) {
         trackers.add(downloaded_default_trackers_);

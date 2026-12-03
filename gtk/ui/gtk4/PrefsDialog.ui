@@ -1127,7 +1127,7 @@ To add a new primary URL, add it after a blank line.]]></property>
                               <object class="GtkEntry" id="default_trackers_url_entry">
                                 <property name="sensitive" bind-source="default_trackers_url_check" bind-property="active" bind-flags="sync-create">0</property>
                                 <property name="focusable">1</property>
-                                <property name="tooltip-text" translatable="yes">The address of a list of trackers to use after the ones above.</property>
+                                <property name="tooltip-text" translatable="yes">The address of a list of trackers to add to the ones above.</property>
                                 <property name="hexpand">1</property>
                                 <layout>
                                   <property name="column">1</property>

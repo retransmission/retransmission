@@ -830,7 +830,7 @@ To add a new primary URL, add it after a blank line.</string>
           <item row="1" column="1" colspan="2">
            <widget class="QLineEdit" name="defaultTrackersUrlEdit">
             <property name="toolTip">
-             <string>The address of a list of trackers to use after the ones above.</string>
+             <string>The address of a list of trackers to add to the ones above.</string>
             </property>
            </widget>
           </item>

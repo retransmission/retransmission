@@ -587,7 +587,7 @@ public:
         return settings().default_trackers_str;
     }
 
-    // defaultTrackersStr()'s trackers, then downloaded_default_trackers() while default_trackers_url_enabled()
+    // defaultTrackersStr()'s trackers, plus downloaded_default_trackers() while default_trackers_url_enabled()
     [[nodiscard]] constexpr auto const& defaultTrackers() const noexcept
     {
         return default_trackers_;

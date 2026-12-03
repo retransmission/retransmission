@@ -1518,7 +1518,7 @@ To add a new primary URL, add it after a blank line.]]></property>
                             <property name="visible">True</property>
                             <property name="sensitive" bind-source="default_trackers_url_check" bind-property="active" bind-flags="sync-create">False</property>
                             <property name="can-focus">True</property>
-                            <property name="tooltip-text" translatable="yes">The address of a list of trackers to use after the ones above.</property>
+                            <property name="tooltip-text" translatable="yes">The address of a list of trackers to add to the ones above.</property>
                             <property name="hexpand">True</property>
                           </object>
                           <packing>

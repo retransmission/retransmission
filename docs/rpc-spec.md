@@ -871,7 +871,9 @@ Response parameters: a number `default_trackers_size`
 
 Downloads the tracker list at `default_trackers_url` and returns how many of its
 trackers libtransmission can use. While `default_trackers_url_enabled` is true,
-public torrents get those trackers after the ones in `default_trackers`.
+public torrents also get those trackers, in tiers after the ones in
+`default_trackers`. A tracker with the same host and path as one the torrent
+already has joins that tracker's tier instead.
 
 The list has the format of `default_trackers`, and may be compressed as for
 `blocklist_update`. Lines that aren't usable announce URLs are skipped. On
