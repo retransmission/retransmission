@@ -845,7 +845,7 @@ jobs:
     needs: [ what-to-make ]
     runs-on: ubuntu-latest
     container:
-      image: alpine:latest
+      image: alpine:latest # zizmor: ignore[unpinned-images] tracks Alpine's current release on purpose
     if: ${{ needs.what-to-make.outputs.make-cli == 'true' || needs.what-to-make.outputs.make-daemon == 'true' || needs.what-to-make.outputs.make-gtk == 'true' || needs.what-to-make.outputs.make-qt == 'true' || needs.what-to-make.outputs.make-tests == 'true' || needs.what-to-make.outputs.make-utils == 'true' }}
     steps:
       - name: Show Configuration
@@ -1501,7 +1501,7 @@ jobs:
             gtk: gtk3 # AlmaLinux 9 only has gtk3
             eol: 2027-05-31 # https://wiki.almalinux.org/release-notes/
     container:
-      image: ${{matrix.docker-image}}:${{ matrix.version }}
+      image: ${{matrix.docker-image}}:${{ matrix.version }} # zizmor: ignore[unpinned-images] tracks each distro's current image on purpose
     steps:
       - name: Show Configuration
         env:

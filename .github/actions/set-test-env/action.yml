@@ -26,7 +26,7 @@ runs:
         INPUTS_ENABLE_SANITIZERS: ${{ inputs.enable-sanitizers }}
         INPUTS_ENABLE_ASAN: ${{ inputs.enable-asan }}
         INPUTS_EXTRA_ASAN_OPTIONS: ${{ inputs.extra-asan-options }}
-      run: |
+      run: | # zizmor: ignore[github-env] sets up later build steps; runs only in unprivileged build jobs
         set -euo pipefail
 
         echo "CTEST_OUTPUT_ON_FAILURE=1" >> "$GITHUB_ENV"

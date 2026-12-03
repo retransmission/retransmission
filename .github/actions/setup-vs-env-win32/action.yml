@@ -8,7 +8,7 @@ runs:
   steps:
     - name: Detect vcvarsall
       shell: pwsh
-      run: |
+      run: | # zizmor: ignore[github-env] sets up later build steps; runs only in unprivileged build jobs
         $Arch = $env:INPUTS_ARCH
         if (@('x86', 'x64', 'arm64') -notcontains $Arch) {
           throw "Unsupported architecture for vcvarsall: $Arch"

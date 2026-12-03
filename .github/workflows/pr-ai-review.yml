@@ -23,7 +23,7 @@ on:
   # the action restores CLAUDE.md and .claude/ from the base branch before
   # Claude starts, and Claude's shell access is limited to the commands listed
   # below.
-  pull_request_target:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] see above
     types: [labeled]
 
 permissions: {}
@@ -58,7 +58,7 @@ jobs:
           # actions/checkout refuses fork code under `pull_request_target`
           # without this opt-in. The safeguards described at the top of the
           # file are what make it acceptable here.
-          allow-unsafe-pr-checkout: true
+          allow-unsafe-pr-checkout: true # zizmor: ignore[unsafe-checkout] see above
           persist-credentials: false
 
       # Review threads are reachable only through GraphQL, and `gh api graphql`

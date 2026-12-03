@@ -31,7 +31,7 @@ runs:
       shell: bash
       env:
         KEY_SUFFIX: ${{ inputs.key-suffix }}
-      run: |
+      run: | # zizmor: ignore[github-env] sets up later build steps; runs only in unprivileged build jobs
         if [ -z "$CACHE_SCHEMA" ]; then
           echo '::error::CACHE_SCHEMA is unset; define it in the workflow env'
           exit 1
@@ -40,7 +40,7 @@ runs:
     - name: Point ccache at the container workspace
       if: ${{ inputs.in-container == 'true' }}
       shell: bash
-      run: |
+      run: | # zizmor: ignore[github-env] sets up later build steps; runs only in unprivileged build jobs
         echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
         echo "CCACHE_MAXSIZE=${INPUTS_MAX_SIZE}" >> "$GITHUB_ENV"
       env:

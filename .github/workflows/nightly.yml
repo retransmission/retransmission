@@ -9,7 +9,7 @@ name: Nightly
 # against the latest successful main run, for testing.
 
 on:
-  workflow_run:
+  workflow_run: # zizmor: ignore[dangerous-triggers] publishes only successful push runs on main
     workflows: [ Sanity ]
     types: [ completed ]
     branches: [ main ]
