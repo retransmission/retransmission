@@ -750,9 +750,9 @@ public:
         for (;;) {
             // The marshaled flush can't run while this blocks the session
             // thread, and the completions just delivered may have staged
-            // reads of their own.
+            // ops of their own.
             pump_done();
-            flush_reads();
+            flush_staged();
 
             if (gate_.idle()) {
                 return;
@@ -913,7 +913,7 @@ public:
     void deliver() override
     {
         pump_done();
-        flush_reads();
+        flush_staged();
     }
 
 private:
@@ -1113,7 +1113,7 @@ private:
 
         gate_.begin_read(id, span);
 
-        auto const flush_scheduled = !std::empty(staged_reads_);
+        auto const flush_scheduled = has_staged_ops();
         staged_reads_.emplace(
             OpKey{ .tor_id = id, .begin = span.begin },
             PendingRead{
@@ -1124,28 +1124,46 @@ private:
             });
 
         if (!flush_scheduled) {
-            marshal_([weak = weak_from_this()] {
-                if (auto const self = weak.lock(); self) {
-                    self->flush_reads();
-                }
-            });
+            schedule_flush();
         }
     }
 
-    // Hand the staged reads to the workers. They wait until the session
-    // thread is done with its current event so that the requests it
-    // issued in one pass, from one peer or several, can be merged.
-    void flush_reads()
+    [[nodiscard]] bool has_staged_ops() const noexcept
     {
-        if (std::empty(staged_reads_)) {
+        return !std::empty(staged_reads_) || !std::empty(staged_writes_);
+    }
+
+    void schedule_flush()
+    {
+        marshal_([weak = weak_from_this()] {
+            if (auto const self = weak.lock(); self) {
+                self->flush_staged();
+            }
+        });
+    }
+
+    // Hand staged reads and writes to the workers. They wait until the
+    // session thread is done with its current event so that ops issued in
+    // one pass, from one peer or several, can be merged into larger runs.
+    void flush_staged()
+    {
+        auto const n_staged = std::size(staged_reads_) + std::size(staged_writes_);
+        if (n_staged == 0U) {
             return;
         }
 
         {
             auto const lock = std::scoped_lock{ work_mutex_ };
             pending_reads_.merge(staged_reads_);
+            pending_writes_.merge(staged_writes_);
+            TR_ASSERT(std::empty(staged_writes_));
         }
-        wake_all_workers();
+
+        if (n_staged == 1U) {
+            wake_one_worker();
+        } else {
+            wake_all_workers();
+        }
     }
 
     void admit_test(tr_torrent_id_t const id, TestOp op)
@@ -1209,19 +1227,20 @@ private:
 
         gate_.begin_write(id, span);
 
-        {
-            auto const lock = std::scoped_lock{ work_mutex_ };
-            pending_writes_.emplace(
-                OpKey{ .tor_id = id, .begin = span.begin },
-                PendingWrite{
-                    .tor_id = id,
-                    .desc = std::move(desc),
-                    .span = span,
-                    .data = std::move(op.data),
-                    .on_write = std::move(op.on_write),
-                });
+        auto const flush_scheduled = has_staged_ops();
+        staged_writes_.emplace(
+            OpKey{ .tor_id = id, .begin = span.begin },
+            PendingWrite{
+                .tor_id = id,
+                .desc = std::move(desc),
+                .span = span,
+                .data = std::move(op.data),
+                .on_write = std::move(op.on_write),
+            });
+
+        if (!flush_scheduled) {
+            schedule_flush();
         }
-        wake_one_worker();
     }
 
     // Parks `fn` for the session thread to run. See Parked.
@@ -1927,10 +1946,11 @@ private:
 
     AdmissionGate gate_;
 
-    // Reads the page cache couldn't answer, waiting for flush_reads().
-    // Keyed like pending_reads_, so the flush moves them under the lock
-    // without allocating.
+    // Reads and writes waiting for flush_staged(). Keyed like
+    // pending_reads_ and pending_writes_, so the flush moves them under
+    // the lock without allocating.
     std::multimap<OpKey, PendingRead> staged_reads_;
+    std::map<OpKey, PendingWrite> staged_writes_;
 
     // Set by cancel_reads(). Reads admitted afterwards fail at once.
     bool cancel_reads_ = false;
