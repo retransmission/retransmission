@@ -781,17 +781,19 @@ protected:
     }
 
     // Point the session's default trackers URL at the loopback server, turn
-    // the list on, kick off an update, and wait for it to finish. The update
-    // invokes its callback on the session thread, so hand the result back
-    // via a promise.
+    // the list on, kick off an update, and wait for it to finish.
+    // tr_sessionUpdateDefaultTrackers() invokes its callback on the session
+    // thread, so hand the result back via a promise.
     [[nodiscard]] tr_list_update_result runUpdate()
     {
         auto promise = std::make_shared<std::promise<tr_list_update_result>>();
         auto future = promise->get_future();
         session_->run_in_session_thread([this, promise] {
-            session_->set_default_trackers_url(url());
-            session_->set_default_trackers_url_enabled(true);
-            session_->update_default_trackers([promise](tr_list_update_result const& result) { promise->set_value(result); });
+            tr_sessionSetDefaultTrackersURL(session_, url());
+            tr_sessionSetDefaultTrackersURLEnabled(session_, true);
+            tr_sessionUpdateDefaultTrackers(session_, [promise](tr_list_update_result const& result) {
+                promise->set_value(result);
+            });
         });
 
         if (future.wait_for(15s) != std::future_status::ready) {
@@ -823,6 +825,7 @@ TEST_F(DefaultTrackersDownloadTest, installsTheTrackersItCanUse)
     EXPECT_EQ(tr_list_update_status::Ok, result.status);
     EXPECT_EQ(2U, result.n_entries);
     EXPECT_TRUE(std::empty(result.message));
+    EXPECT_EQ(2U, tr_sessionGetDownloadedDefaultTrackersCount(session_));
     EXPECT_EQ(UsableTrackers, defaultTrackers());
 }
 
@@ -859,7 +862,7 @@ TEST_F(DefaultTrackersDownloadTest, disablingTheListStopsUsingTheDownloadedTrack
     server_->setHandler([](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", TrackerList); });
     ASSERT_EQ(tr_list_update_status::Ok, runUpdate().status);
 
-    blockingRunInSessionThread([this] { session_->set_default_trackers_url_enabled(false); });
+    blockingRunInSessionThread([this] { tr_sessionSetDefaultTrackersURLEnabled(session_, false); });
     EXPECT_EQ(ManualTrackers, defaultTrackers());
 }
 
@@ -869,7 +872,7 @@ TEST_F(DefaultTrackersDownloadTest, changingTheUrlKeepsTheDownloadedTrackers)
     server_->setHandler([](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", TrackerList); });
     ASSERT_EQ(tr_list_update_status::Ok, runUpdate().status);
 
-    blockingRunInSessionThread([this] { session_->set_default_trackers_url(server_->url("/other-trackers"sv)); });
+    blockingRunInSessionThread([this] { tr_sessionSetDefaultTrackersURL(session_, server_->url("/other-trackers"sv)); });
     EXPECT_EQ(UsableTrackers, defaultTrackers());
 }
 
@@ -907,12 +910,25 @@ TEST_F(DefaultTrackersDownloadTest, startingWithoutADownloadedListLogsNoError)
 
 TEST_F(DefaultTrackersDownloadTest, updatesMTimeOnSuccess)
 {
-    EXPECT_EQ(0, session_->downloaded_default_trackers_mtime());
+    EXPECT_EQ(0, tr_sessionGetDownloadedDefaultTrackersMTime(session_));
 
     server_->setHandler([](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", TrackerList); });
     ASSERT_EQ(tr_list_update_status::Ok, runUpdate().status);
 
-    EXPECT_GT(session_->downloaded_default_trackers_mtime(), 0);
+    EXPECT_GT(tr_sessionGetDownloadedDefaultTrackersMTime(session_), 0);
+}
+
+TEST_F(DefaultTrackersDownloadTest, cApiReadsBackWhatItSets)
+{
+    blockingRunInSessionThread([this] {
+        tr_sessionSetDefaultTrackersURL(session_, url());
+        tr_sessionSetDefaultTrackersURLEnabled(session_, true);
+        tr_sessionSetDefaultTrackersUpdatesEnabled(session_, false);
+    });
+
+    EXPECT_EQ(url(), tr_sessionGetDefaultTrackersURL(session_));
+    EXPECT_TRUE(tr_sessionIsDefaultTrackersURLEnabled(session_));
+    EXPECT_FALSE(tr_sessionIsDefaultTrackersUpdatesEnabled(session_));
 }
 
 } // namespace

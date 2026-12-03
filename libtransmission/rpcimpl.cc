@@ -1541,7 +1541,8 @@ void blocklistUpdate(tr_session* session, tr_variant::Map const& /*args_in*/, st
 
 void defaultTrackersUpdate(tr_session* session, tr_variant::Map const& /*args_in*/, struct tr_rpc_idle_data* idle_data)
 {
-    session->update_default_trackers(
+    tr_sessionUpdateDefaultTrackers(
+        session,
         answer_list_update(idle_data, TR_KEY_default_trackers_size, JsonRpc::Error::INVALID_TRACKER_LIST));
 }
 

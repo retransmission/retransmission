@@ -625,9 +625,10 @@ public:
     // When the downloaded default trackers were last updated, or 0 if never.
     [[nodiscard]] time_t downloaded_default_trackers_mtime() const;
 
-    // Download default_trackers_url() and use its trackers.
-    // `on_done` is invoked as tr_blocklistUpdate() describes.
-    void update_default_trackers(tr_list_update_func on_done);
+    [[nodiscard]] tr::list_download::Updater* default_trackers_updater() noexcept
+    {
+        return default_trackers_updater_.get();
+    }
 
     // incomplete dir
 

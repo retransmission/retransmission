@@ -478,13 +478,6 @@ void tr_session::on_default_trackers_settings_changed()
     }
 }
 
-void tr_session::update_default_trackers(tr_list_update_func on_done)
-{
-    if (default_trackers_updater_) {
-        default_trackers_updater_->update(std::move(on_done));
-    }
-}
-
 // --- C API
 
 void tr_blocklistUpdate(tr_session* session, tr_list_update_func on_done)
@@ -519,4 +512,38 @@ void tr_blocklistSetUpdatesEnabled(tr_session* session, bool enabled)
 {
     TR_ASSERT(session != nullptr);
     session->set_blocklist_updates_enabled(enabled);
+}
+
+void tr_sessionUpdateDefaultTrackers(tr_session* session, tr_list_update_func on_done)
+{
+    TR_ASSERT(session != nullptr);
+    if (auto* const updater = session->default_trackers_updater()) {
+        updater->update(std::move(on_done));
+    }
+}
+
+void tr_sessionUpdateDefaultTrackersCancel(tr_session* session)
+{
+    TR_ASSERT(session != nullptr);
+    if (auto* const updater = session->default_trackers_updater()) {
+        updater->cancel();
+    }
+}
+
+time_t tr_sessionGetDownloadedDefaultTrackersMTime(tr_session const* session)
+{
+    TR_ASSERT(session != nullptr);
+    return session->downloaded_default_trackers_mtime();
+}
+
+bool tr_sessionIsDefaultTrackersUpdatesEnabled(tr_session const* session)
+{
+    TR_ASSERT(session != nullptr);
+    return session->default_trackers_updates_enabled();
+}
+
+void tr_sessionSetDefaultTrackersUpdatesEnabled(tr_session* session, bool enabled)
+{
+    TR_ASSERT(session != nullptr);
+    session->set_default_trackers_updates_enabled(enabled);
 }

@@ -1852,6 +1852,41 @@ void tr_sessionSetDefaultTrackers(tr_session* session, std::string_view const tr
     session->setDefaultTrackers(trackers);
 }
 
+size_t tr_sessionGetDownloadedDefaultTrackersCount(tr_session const* session)
+{
+    TR_ASSERT(session != nullptr);
+
+    return std::size(session->downloaded_default_trackers());
+}
+
+bool tr_sessionIsDefaultTrackersURLEnabled(tr_session const* session)
+{
+    TR_ASSERT(session != nullptr);
+
+    return session->default_trackers_url_enabled();
+}
+
+void tr_sessionSetDefaultTrackersURLEnabled(tr_session* session, bool enabled)
+{
+    TR_ASSERT(session != nullptr);
+
+    session->set_default_trackers_url_enabled(enabled);
+}
+
+std::string tr_sessionGetDefaultTrackersURL(tr_session const* session)
+{
+    TR_ASSERT(session != nullptr);
+
+    return session->default_trackers_url();
+}
+
+void tr_sessionSetDefaultTrackersURL(tr_session* session, std::string_view const url)
+{
+    TR_ASSERT(session != nullptr);
+
+    session->set_default_trackers_url(url);
+}
+
 // ---
 
 tr_bandwidth& tr_session::getBandwidthGroup(std::string_view name)
