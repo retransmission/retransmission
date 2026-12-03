@@ -42,7 +42,9 @@ runs:
       shell: bash
       run: |
         echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
-        echo "CCACHE_MAXSIZE=${{ inputs.max-size }}" >> "$GITHUB_ENV"
+        echo "CCACHE_MAXSIZE=${INPUTS_MAX_SIZE}" >> "$GITHUB_ENV"
+      env:
+        INPUTS_MAX_SIZE: ${{ inputs.max-size }}
     - name: Restore ccache
       if: ${{ inputs.in-container == 'true' }}
       uses: actions/cache/restore@v5

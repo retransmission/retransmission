@@ -42,7 +42,7 @@ jobs:
           set -euo pipefail
           if [ "${{ github.event_name }}" = "workflow_run" ]; then
             rid='${{ github.event.workflow_run.id }}'
-            sha='${{ github.event.workflow_run.head_sha }}'
+            sha="${GITHUB_EVENT_WORKFLOW_RUN_HEAD_SHA}"
           else
             read -r rid sha < <(gh api \
               "repos/${{ github.repository }}/actions/workflows/actions.yml/runs?branch=main&event=push&status=success&per_page=1" \
@@ -54,11 +54,13 @@ jobs:
             echo "sha=$sha"
           } >> "$GITHUB_OUTPUT"
           echo "Using Sanity run $rid @ $sha"
+        env:
+          GITHUB_EVENT_WORKFLOW_RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
 
       - name: Download the user-facing artifacts
         run: |
           set -euo pipefail
-          rid='${{ steps.src.outputs.rid }}'
+          rid="${STEPS_SRC_OUTPUTS_RID}"
           mkdir -p in
           inventory="$RUNNER_TEMP/artifacts.json"
           gh api --paginate --slurp \
@@ -79,6 +81,8 @@ jobs:
           dl binaries-windows-arm64-windows-11-arm-msi
           dl binaries-windows-x86-windows-2022-msi
           dl source-tarball
+        env:
+          STEPS_SRC_OUTPUTS_RID: ${{ steps.src.outputs.rid }}
 
       - name: Stage clean release assets
         run: |
@@ -134,7 +138,7 @@ jobs:
         run: |
           set -euo pipefail
           repo='${{ github.repository }}'
-          sha='${{ steps.src.outputs.sha }}'
+          sha="${STEPS_SRC_OUTPUTS_SHA}"
           notes="$RUNNER_TEMP/notes.md"
           {
             printf 'Rolling development build from the tip of main, refreshed on every green push.\n\n'
@@ -170,3 +174,5 @@ jobs:
               -f ref='refs/tags/nightly' -f sha="$sha" >/dev/null
           fi
           gh release edit nightly --repo "$repo" --draft=false --prerelease --notes-file "$notes"
+        env:
+          STEPS_SRC_OUTPUTS_SHA: ${{ steps.src.outputs.sha }}

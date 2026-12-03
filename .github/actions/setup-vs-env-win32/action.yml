@@ -9,7 +9,7 @@ runs:
     - name: Detect vcvarsall
       shell: pwsh
       run: |
-        $Arch = '${{ inputs.arch }}'
+        $Arch = $env:INPUTS_ARCH
         if (@('x86', 'x64', 'arm64') -notcontains $Arch) {
           throw "Unsupported architecture for vcvarsall: $Arch"
         }
@@ -37,3 +37,5 @@ runs:
 
         "VCVARSALL=$VcVarsAll" | Out-File $Env:GITHUB_ENV -Append
         "VC_ARCH=$Arch" | Out-File $Env:GITHUB_ENV -Append
+      env:
+        INPUTS_ARCH: ${{ inputs.arch }}

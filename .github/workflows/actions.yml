@@ -114,9 +114,12 @@ jobs:
     if: ${{ needs.what-to-make.outputs.test-style == 'true' }}
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Source
         uses: actions/checkout@v7
@@ -176,9 +179,12 @@ jobs:
     if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Source
         uses: actions/checkout@v7
@@ -244,9 +250,12 @@ jobs:
     if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           sw_vers
       - name: Get Source
         uses: actions/checkout@v7
@@ -302,9 +311,12 @@ jobs:
     if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo $env:NEEDS_JSON
+          echo $env:RUNNER_JSON
       - name: Get Source
         uses: actions/checkout@v7
         with:
@@ -479,9 +491,12 @@ jobs:
             runner: ubuntu-26.04
     steps:
       - name: Show Configuration
+        env:
+          MATRIX_JSON: ${{ toJSON(matrix) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(matrix) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$MATRIX_JSON"
+          echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Source
         if: matrix.enabled == 'true'
@@ -593,9 +608,12 @@ jobs:
             regex: '(?:tests/)?utils/.*'
     steps:
       - name: Show Configuration
+        env:
+          MATRIX_JSON: ${{ toJSON(matrix) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(matrix) }}'
-          echo '${{ toJSON(runner) }}'
+          echo $env:MATRIX_JSON
+          echo $env:RUNNER_JSON
       - name: Get Source
         if: matrix.enabled == 'true'
         uses: actions/checkout@v7
@@ -688,9 +706,12 @@ jobs:
     if: ${{ needs.what-to-make.outputs.make-mac == 'true' }}
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           sw_vers
       - name: Remove untrusted pre-tapped Homebrew taps
         run: brew tap | grep -qx 'aws/tap' && brew untap aws/tap || true
@@ -722,9 +743,12 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           sw_vers
       - name: Get Source
         uses: actions/checkout@v7
@@ -797,9 +821,12 @@ jobs:
     if: ${{ needs.what-to-make.outputs.make-cli == 'true' || needs.what-to-make.outputs.make-daemon == 'true' || needs.what-to-make.outputs.make-gtk == 'true' || needs.what-to-make.outputs.make-qt == 'true' || needs.what-to-make.outputs.make-tests == 'true' || needs.what-to-make.outputs.make-utils == 'true' }}
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Dependencies
         run: |
@@ -907,9 +934,12 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
       - name: Get Source
         uses: actions/checkout@v7
         with:
@@ -1012,9 +1042,12 @@ jobs:
     if: ${{ needs.what-to-make.outputs.make-source-tarball == 'true' }}
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Dependencies
         run: |
@@ -1057,9 +1090,12 @@ jobs:
     runs-on: macos-26
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           sw_vers
       - name: Get Dependencies
         run: brew install --formulae cmake gettext ninja pkgconf
@@ -1152,9 +1188,12 @@ jobs:
       image: debian:${{ matrix.version }}-slim
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Composite Actions
         uses: actions/checkout@v7
@@ -1412,9 +1451,12 @@ jobs:
       image: ${{matrix.docker-image}}:${{ matrix.version }}
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Check End-of-Life
         if: ${{ matrix.eol != '' }}
@@ -1508,9 +1550,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           cat /etc/os-release
 
       - name: Get Composite Actions
@@ -1662,9 +1707,12 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Composite Actions
         uses: actions/checkout@v7
@@ -1747,9 +1795,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -1835,9 +1886,12 @@ jobs:
             apt: libmbedtls-dev
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Composite Actions
         uses: actions/checkout@v7
@@ -1921,9 +1975,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -2001,9 +2058,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

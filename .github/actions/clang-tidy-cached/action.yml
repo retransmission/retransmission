@@ -39,7 +39,9 @@ runs:
   steps:
     - name: Get ctcache
       shell: bash
-      run: git clone --depth 1 --branch '${{ inputs.ctcache-ref }}' https://github.com/matus-chochlik/ctcache '${{ runner.temp }}/ctcache-tool'
+      run: git clone --depth 1 --branch "${INPUTS_CTCACHE_REF}" https://github.com/matus-chochlik/ctcache '${{ runner.temp }}/ctcache-tool'
+      env:
+        INPUTS_CTCACHE_REF: ${{ inputs.ctcache-ref }}
     - name: Fingerprint the toolchain
       if: ${{ inputs.msvc-env != 'true' }}
       shell: bash
@@ -48,12 +50,14 @@ runs:
         # rebuilds (apt.llvm.org's release branches) would otherwise share a
         # key. Debian's clang-tidy is a thin front-end over libclang-cpp and
         # libLLVM, so those count too when the binary loads them.
-        binary="$(command -v '${{ inputs.clang-tidy-binary }}')"
+        binary="$(command -v "${INPUTS_CLANG_TIDY_BINARY}")"
         version="$("$binary" --version)"
         mapfile -t libs < <(ldd "$binary" 2>/dev/null | awk '/libLLVM|libclang/ && /=> \// { print $3 }')
         content="$(sha256sum "$binary" "${libs[@]}" | cut -d' ' -f1)"
         printf '%s\n' "$binary" "${libs[@]}" "$version"
         echo "TIDY_TOOLCHAIN=$(printf '%s\n%s' "$content" "$version" | sha256sum | cut -c1-12)" >> "$GITHUB_ENV"
+      env:
+        INPUTS_CLANG_TIDY_BINARY: ${{ inputs.clang-tidy-binary }}
     - name: Fingerprint the toolchain (MSVC)
       if: ${{ inputs.msvc-env == 'true' }}
       shell: pwsh
@@ -63,7 +67,7 @@ runs:
         # VCToolsVersion at execution time; a %VCToolsVersion% on this line would
         # be expanded by cmd before vcvarsall defines it. The markers are glued
         # to their `&&` because cmd would otherwise echo a trailing space.
-        $Lines = @(@(cmd /c "`"$Env:VCVARSALL`" $Env:VC_ARCH && echo __PATHS__&& where ${{ inputs.clang-tidy-binary }} && echo __FACTS__&& ${{ inputs.clang-tidy-binary }} --version && set VCToolsVersion") | ForEach-Object { $_.TrimEnd() })
+        $Lines = @(@(cmd /c "`"$Env:VCVARSALL`" $Env:VC_ARCH && echo __PATHS__&& where $env:INPUTS_CLANG_TIDY_BINARY && echo __FACTS__&& $env:INPUTS_CLANG_TIDY_BINARY --version && set VCToolsVersion") | ForEach-Object { $_.TrimEnd() })
         if ($LASTEXITCODE -ne 0) { $Lines | Write-Host; throw "could not query the toolchain (exit $LASTEXITCODE)" }
         $Paths = [Array]::IndexOf($Lines, '__PATHS__')
         $Facts = [Array]::IndexOf($Lines, '__FACTS__')
@@ -77,6 +81,8 @@ runs:
         $Bytes = [Text.Encoding]::UTF8.GetBytes((@($Content) + $Versions) -join "`n")
         $Hash = (Get-FileHash -Algorithm SHA256 -InputStream ([IO.MemoryStream]::new($Bytes))).Hash.Substring(0, 12).ToLower()
         "TIDY_TOOLCHAIN=$Hash" | Out-File $Env:GITHUB_ENV -Append
+      env:
+        INPUTS_CLANG_TIDY_BINARY: ${{ inputs.clang-tidy-binary }}
     - name: Set up the ctcache environment
       shell: bash
       env:
@@ -84,6 +90,10 @@ runs:
         # MSVC toolset changes, since ctcache's own digest covers neither;
         # the negation keeps vendored projects' .clang-tidy files out of the key
         STORE_KEY: ctcache-${{ inputs.cache-key }}-${{ env.TIDY_TOOLCHAIN }}-${{ hashFiles('**/.clang-tidy', '!third-party/**') }}
+        INPUTS_REGEX: ${{ inputs.regex }}
+        INPUTS_BUILD_PATH: ${{ inputs.build-path }}
+        INPUTS_CLANG_TIDY_BINARY: ${{ inputs.clang-tidy-binary }}
+        INPUTS_EXTRA_ARG: ${{ inputs.extra-arg }}
       run: |
         {
           echo "CTCACHE_LOCAL=1"
@@ -92,10 +102,10 @@ runs:
           echo "CTCACHE_CLIENT=${{ runner.temp }}/ctcache-tool/src/ctcache/clang_tidy_cache.py"
           echo "CTCACHE_STORE_KEY=$STORE_KEY"
           echo "PY=$(command -v python3 || command -v python)"
-          echo "TIDY_REGEX=${{ inputs.regex }}"
-          echo "BUILD_PATH=${{ inputs.build-path }}"
-          echo "CLANG_TIDY=${{ inputs.clang-tidy-binary }}"
-          echo "TIDY_EXTRA_ARG=${{ inputs.extra-arg }}"
+          echo "TIDY_REGEX=${INPUTS_REGEX}"
+          echo "BUILD_PATH=${INPUTS_BUILD_PATH}"
+          echo "CLANG_TIDY=${INPUTS_CLANG_TIDY_BINARY}"
+          echo "TIDY_EXTRA_ARG=${INPUTS_EXTRA_ARG}"
         } >> "$GITHUB_ENV"
     - name: Restore ctcache
       uses: actions/cache/restore@v5

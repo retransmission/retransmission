@@ -66,19 +66,19 @@ runs:
           )
 
           # Compiler packages
-          if [[ "${{ inputs.compiler }}" == "clang" ]]; then
+          if [[ "${INPUTS_COMPILER}" == "clang" ]]; then
             BASE_PACKAGES+=(clang)
-          elif [[ "${{ inputs.compiler }}" == "gcc" ]]; then
+          elif [[ "${INPUTS_COMPILER}" == "gcc" ]]; then
             BASE_PACKAGES+=(gcc-c++)
           fi
 
           # Faster linker
-          if [[ "${{ inputs.enable-mold }}" == "true" ]]; then
+          if [[ "${INPUTS_ENABLE_MOLD}" == "true" ]]; then
             BASE_PACKAGES+=(mold)
           fi
 
           # Compiler cache
-          if [[ "${{ inputs.enable-ccache }}" == "true" ]]; then
+          if [[ "${INPUTS_ENABLE_CCACHE}" == "true" ]]; then
             BASE_PACKAGES+=(ccache)
           fi
 
@@ -94,12 +94,12 @@ runs:
         elif [[ "$PKG_FAMILY" == "apt" ]]; then
           # Debian/Ubuntu/APT-based installation
           SUDO_CMD=""
-          if [[ "${{ inputs.use-sudo }}" == "true" ]]; then
+          if [[ "${INPUTS_USE_SUDO}" == "true" ]]; then
             SUDO_CMD="sudo"
           fi
 
           # Setup LLVM repo if clang-tidy is needed.
-          if [[ "${{ inputs.enable-clang-tidy }}" != "false" ]]; then
+          if [[ "${INPUTS_ENABLE_CLANG_TIDY}" != "false" ]]; then
             curl -fsSL 'https://apt.llvm.org/llvm-snapshot.gpg.key' | $SUDO_CMD gpg --dearmor -o /etc/apt/keyrings/llvm-apt.gpg
 
             $SUDO_CMD tee /etc/apt/sources.list.d/llvm-apt.sources << 'EOF' > /dev/null
@@ -109,19 +109,19 @@ runs:
         EOF
 
             if [[ "$DISTRO_VERSION" == "26.04" ]]; then
-              $SUDO_CMD tee -a /etc/apt/sources.list.d/llvm-apt.sources << 'EOF' > /dev/null
+              $SUDO_CMD tee -a /etc/apt/sources.list.d/llvm-apt.sources << EOF > /dev/null
         URIs: https://apt.llvm.org/resolute/
-        Suites: llvm-toolchain-resolute-${{ inputs.enable-clang-tidy }}
+        Suites: llvm-toolchain-resolute-${INPUTS_ENABLE_CLANG_TIDY}
         EOF
             elif [[ "$DISTRO_VERSION" == "24.04" ]]; then
-              $SUDO_CMD tee -a /etc/apt/sources.list.d/llvm-apt.sources << 'EOF' > /dev/null
+              $SUDO_CMD tee -a /etc/apt/sources.list.d/llvm-apt.sources << EOF > /dev/null
         URIs: https://apt.llvm.org/noble/
-        Suites: llvm-toolchain-noble-${{ inputs.enable-clang-tidy }}
+        Suites: llvm-toolchain-noble-${INPUTS_ENABLE_CLANG_TIDY}
         EOF
             elif [[ "$DISTRO_VERSION" == "22.04" ]]; then
-              $SUDO_CMD tee -a /etc/apt/sources.list.d/llvm-apt.sources << 'EOF' > /dev/null
+              $SUDO_CMD tee -a /etc/apt/sources.list.d/llvm-apt.sources << EOF > /dev/null
         URIs: https://apt.llvm.org/jammy/
-        Suites: llvm-toolchain-jammy-${{ inputs.enable-clang-tidy }}
+        Suites: llvm-toolchain-jammy-${INPUTS_ENABLE_CLANG_TIDY}
         EOF
             fi
           fi
@@ -156,37 +156,37 @@ runs:
           fi
 
           # Compiler packages
-          if [[ "${{ inputs.compiler }}" == "clang" ]]; then
-            if [[ "${{ inputs.enable-clang-tidy }}" == "false" ]]; then
+          if [[ "${INPUTS_COMPILER}" == "clang" ]]; then
+            if [[ "${INPUTS_ENABLE_CLANG_TIDY}" == "false" ]]; then
               BASE_PACKAGES+=(clang)
             else
               # Install the specific version of clang that matches the requested clang-tidy version
-              BASE_PACKAGES+=(clang-${{ inputs.enable-clang-tidy }})
+              BASE_PACKAGES+=(clang-${INPUTS_ENABLE_CLANG_TIDY})
             fi
-          elif [[ "${{ inputs.compiler }}" == "gcc" ]]; then
+          elif [[ "${INPUTS_COMPILER}" == "gcc" ]]; then
             BASE_PACKAGES+=(gcc g++)
           fi
 
           # clang-tidy
-          if [[ "${{ inputs.enable-clang-tidy }}" != "false" ]]; then
-            BASE_PACKAGES+=(clang-tidy-${{ inputs.enable-clang-tidy }})
+          if [[ "${INPUTS_ENABLE_CLANG_TIDY}" != "false" ]]; then
+            BASE_PACKAGES+=(clang-tidy-${INPUTS_ENABLE_CLANG_TIDY})
           fi
 
           # Faster linker
-          if [[ "${{ inputs.enable-mold }}" == "true" ]]; then
+          if [[ "${INPUTS_ENABLE_MOLD}" == "true" ]]; then
             BASE_PACKAGES+=(mold)
           fi
 
           # Compiler cache
-          if [[ "${{ inputs.enable-ccache }}" == "true" ]]; then
+          if [[ "${INPUTS_ENABLE_CCACHE}" == "true" ]]; then
             BASE_PACKAGES+=(ccache)
           fi
 
           SUDO_CMD="$SUDO_CMD" bash "$GITHUB_ACTION_PATH/apt-install.sh" "${BASE_PACKAGES[@]}"
 
           # Setup UTF-8 locale for Qt builds
-          if [[ "${{ inputs.enable-qt }}" != "false" ]]; then
-            if [[ "${{ inputs.use-sudo }}" == "true" ]]; then
+          if [[ "${INPUTS_ENABLE_QT}" != "false" ]]; then
+            if [[ "${INPUTS_USE_SUDO}" == "true" ]]; then
               echo "en_US.UTF-8 UTF-8" | $SUDO_CMD tee /etc/locale.gen
               $SUDO_CMD locale-gen
             else
@@ -200,56 +200,69 @@ runs:
           echo "Unsupported package family: $PKG_FAMILY"
           exit 1
         fi
+      env:
+        INPUTS_COMPILER: ${{ inputs.compiler }}
+        INPUTS_ENABLE_MOLD: ${{ inputs.enable-mold }}
+        INPUTS_ENABLE_CCACHE: ${{ inputs.enable-ccache }}
+        INPUTS_USE_SUDO: ${{ inputs.use-sudo }}
+        INPUTS_ENABLE_CLANG_TIDY: ${{ inputs.enable-clang-tidy }}
+        INPUTS_ENABLE_QT: ${{ inputs.enable-qt }}
 
     - name: Install Linux GTK dependencies
       if: env.OS_FAMILY == 'linux' && env.PKG_FAMILY != 'unknown' && inputs.enable-gtk != 'false'
       shell: bash
       run: |
         if [[ "$PKG_FAMILY" == "dnf" ]]; then
-          if [ '${{ inputs.enable-gtk }}' = 'gtk3' ]; then
+          if [ "${INPUTS_ENABLE_GTK}" = 'gtk3' ]; then
             dnf install -y 'pkgconfig(glibmm-2.4)' 'pkgconfig(gtkmm-3.0)'
-          elif [ '${{ inputs.enable-gtk }}' = 'gtk4' ]; then
+          elif [ "${INPUTS_ENABLE_GTK}" = 'gtk4' ]; then
             dnf install -y 'pkgconfig(glibmm-2.68)' 'pkgconfig(gtkmm-4.0)'
           fi
         elif [[ "$PKG_FAMILY" == "apt" ]]; then
           SUDO_CMD=""
-          if [[ "${{ inputs.use-sudo }}" == "true" ]]; then
+          if [[ "${INPUTS_USE_SUDO}" == "true" ]]; then
             SUDO_CMD="sudo"
           fi
-          if [ '${{ inputs.enable-gtk }}' = 'gtk3' ]; then
+          if [ "${INPUTS_ENABLE_GTK}" = 'gtk3' ]; then
             SUDO_CMD="$SUDO_CMD" bash "$GITHUB_ACTION_PATH/apt-install.sh" libgtkmm-3.0-dev
-          elif [ '${{ inputs.enable-gtk }}' = 'gtk4' ]; then
+          elif [ "${INPUTS_ENABLE_GTK}" = 'gtk4' ]; then
             SUDO_CMD="$SUDO_CMD" bash "$GITHUB_ACTION_PATH/apt-install.sh" libgtkmm-4.0-dev
           fi
         else
           echo "Unsupported package family: $PKG_FAMILY"
           exit 1
         fi
+      env:
+        INPUTS_ENABLE_GTK: ${{ inputs.enable-gtk }}
+        INPUTS_USE_SUDO: ${{ inputs.use-sudo }}
 
     - name: Install Linux Qt dependencies
       if: env.OS_FAMILY == 'linux' && env.PKG_FAMILY != 'unknown' && inputs.enable-qt != 'false'
       shell: bash
       run: |
         if [[ "$PKG_FAMILY" == "dnf" ]]; then
-          if [[ "${{ inputs.enable-qt }}" == "qt6" ]]; then
+          if [[ "${INPUTS_ENABLE_QT}" == "qt6" ]]; then
             dnf install -y qt6-qtbase-devel qt6-qtsvg-devel qt6-qttools-devel xcb-util-cursor
-          elif [[ "${{ inputs.enable-qt }}" == "qt5" ]]; then
+          elif [[ "${INPUTS_ENABLE_QT}" == "qt5" ]]; then
             dnf install -y qt5-qtbase-devel qt5-qtsvg-devel qt5-qttools-devel xcb-util-cursor
           fi
         elif [[ "$PKG_FAMILY" == "apt" ]]; then
           SUDO_CMD=""
-          if [[ "${{ inputs.use-sudo }}" == "true" ]]; then
+          if [[ "${INPUTS_USE_SUDO}" == "true" ]]; then
             SUDO_CMD="sudo"
           fi
-          if [[ "${{ inputs.enable-qt }}" == "qt5" ]]; then
+          if [[ "${INPUTS_ENABLE_QT}" == "qt5" ]]; then
             SUDO_CMD="$SUDO_CMD" bash "$GITHUB_ACTION_PATH/apt-install.sh" libxcb-cursor0 qtbase5-dev libqt5svg5-dev qttools5-dev
-          elif [[ "${{ inputs.enable-qt }}" == "qt6" ]]; then
+          elif [[ "${INPUTS_ENABLE_QT}" == "qt6" ]]; then
             SUDO_CMD="$SUDO_CMD" bash "$GITHUB_ACTION_PATH/apt-install.sh" qt6-base-dev qt6-tools-dev qt6-l10n-tools qt6-svg-dev
           fi
         else
           echo "Unsupported package family: $PKG_FAMILY"
           exit 1
         fi
+      env:
+        INPUTS_ENABLE_QT: ${{ inputs.enable-qt }}
+        INPUTS_USE_SUDO: ${{ inputs.use-sudo }}
 
     - name: Remove untrusted pre-tapped Homebrew taps
       if: env.OS_FAMILY == 'macos'
@@ -281,11 +294,13 @@ runs:
       if: env.OS_FAMILY == 'macos' && inputs.enable-gtk != 'false'
       shell: bash
       run: |
-        if [ '${{ inputs.enable-gtk }}' = 'gtk3' ]; then
+        if [ "${INPUTS_ENABLE_GTK}" = 'gtk3' ]; then
           brew install --formula gtkmm3
-        elif [ '${{ inputs.enable-gtk }}' = 'gtk4' ]; then
+        elif [ "${INPUTS_ENABLE_GTK}" = 'gtk4' ]; then
           brew install --formula gtkmm4
         fi
+      env:
+        INPUTS_ENABLE_GTK: ${{ inputs.enable-gtk }}
 
     - name: Install macOS Qt dependencies
       if: env.OS_FAMILY == 'macos' && inputs.enable-qt != 'false'
@@ -317,11 +332,11 @@ runs:
 
         # Compilers
         echo "Compilers:"
-        if [[ "${{ inputs.compiler }}" == "clang" || "${{ inputs.compiler }}" == "system-default" ]]; then
-          clang-${{ inputs.enable-clang-tidy }} --version 2>/dev/null | head -1 || clang --version 2>/dev/null | head -1 || echo "clang: not found"
-          clang++-${{ inputs.enable-clang-tidy }} --version 2>/dev/null | head -1 || clang++ --version 2>/dev/null | head -1 || echo "clang++: not found"
+        if [[ "${INPUTS_COMPILER}" == "clang" || "${INPUTS_COMPILER}" == "system-default" ]]; then
+          clang-${INPUTS_ENABLE_CLANG_TIDY} --version 2>/dev/null | head -1 || clang --version 2>/dev/null | head -1 || echo "clang: not found"
+          clang++-${INPUTS_ENABLE_CLANG_TIDY} --version 2>/dev/null | head -1 || clang++ --version 2>/dev/null | head -1 || echo "clang++: not found"
         fi
-        if [[ "${{ inputs.compiler }}" == "gcc" || "${{ inputs.compiler }}" == "system-default" ]]; then
+        if [[ "${INPUTS_COMPILER}" == "gcc" || "${INPUTS_COMPILER}" == "system-default" ]]; then
           gcc --version 2>/dev/null | head -1 || echo "gcc: not found"
           g++ --version 2>/dev/null | head -1 || echo "g++: not found"
         fi
@@ -337,18 +352,18 @@ runs:
         echo ""
 
         # Qt versions (if enabled)
-        if [[ "${{ inputs.enable-qt }}" != "false" ]]; then
+        if [[ "${INPUTS_ENABLE_QT}" != "false" ]]; then
           echo "Qt:"
-          if [[ "${{ inputs.enable-qt }}" == "qt5" ]]; then
+          if [[ "${INPUTS_ENABLE_QT}" == "qt5" ]]; then
             pkg-config --modversion Qt5Core 2>/dev/null && echo "Qt5Core: $(pkg-config --modversion Qt5Core)" || echo "Qt5Core: not found"
-          elif [[ "${{ inputs.enable-qt }}" == "qt6" ]]; then
+          elif [[ "${INPUTS_ENABLE_QT}" == "qt6" ]]; then
             pkg-config --modversion Qt6Core 2>/dev/null && echo "Qt6Core: $(pkg-config --modversion Qt6Core)" || echo "Qt6Core: not found"
           fi
           echo ""
         fi
 
         # GTK versions (if enabled)
-        if [[ "${{ inputs.enable-gtk }}" != "false" ]]; then
+        if [[ "${INPUTS_ENABLE_GTK}" != "false" ]]; then
           echo "GTK:"
           pkg-config --modversion gtk+-3.0 2>/dev/null && echo "GTK+3: $(pkg-config --modversion gtk+-3.0)" || echo "GTK+3: not found"
           pkg-config --modversion gtk4 2>/dev/null && echo "GTK4: $(pkg-config --modversion gtk4)" || echo "GTK4: not found"
@@ -356,8 +371,13 @@ runs:
         fi
 
         # Development tools (if enabled)
-        if [[ "${{ inputs.enable-clang-tidy }}" != "false" ]]; then
+        if [[ "${INPUTS_ENABLE_CLANG_TIDY}" != "false" ]]; then
           echo "Static Analysis:"
-          clang-tidy-${{ inputs.enable-clang-tidy }} --version 2>/dev/null | head -1 || clang-tidy --version 2>/dev/null | head -1 || echo "clang-tidy: not found"
+          clang-tidy-${INPUTS_ENABLE_CLANG_TIDY} --version 2>/dev/null | head -1 || clang-tidy --version 2>/dev/null | head -1 || echo "clang-tidy: not found"
           echo ""
         fi
+      env:
+        INPUTS_COMPILER: ${{ inputs.compiler }}
+        INPUTS_ENABLE_CLANG_TIDY: ${{ inputs.enable-clang-tidy }}
+        INPUTS_ENABLE_QT: ${{ inputs.enable-qt }}
+        INPUTS_ENABLE_GTK: ${{ inputs.enable-gtk }}
