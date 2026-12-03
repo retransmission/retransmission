@@ -805,6 +805,21 @@ TEST_F(RpcTest, torrentGetOmitsATorrentWhoseRemovalIsPending)
     EXPECT_TRUE(std::empty(torrentGetFirst(session_, { TR_KEY_id })));
 }
 
+// the response may outlive the torrent it describes
+TEST_F(RpcTest, torrentGetHashStringOutlivesItsTorrent)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::NoFiles);
+    ASSERT_NE(nullptr, tor);
+    auto const id = tr_torrentId(tor);
+    auto const expected = std::string{ tor->info_hash_string().sv() };
+    auto const first = torrentGetFirst(session_, { TR_KEY_hash_string });
+
+    tr_torrentRemove(tor, false);
+    EXPECT_TRUE(waitForInSessionThread([this, id] { return session_->torrents().get(id) == nullptr; }, 5000));
+
+    EXPECT_EQ(first.value_if<std::string_view>(TR_KEY_hash_string), expected);
+}
+
 TEST_F(RpcTest, torrentGetIsFolder)
 {
     // the zero torrent holds three files, so its content lands in a directory
