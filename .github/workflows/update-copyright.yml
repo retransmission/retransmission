@@ -12,6 +12,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          # action-update-license-year pushes its branch with `git push`.
+          persist-credentials: true
       - uses: FantasticFiasco/action-update-license-year@v3
         with:
           prTitle: 'chore: update copyright years'

@@ -70,6 +70,7 @@ jobs:
         with:
           fetch-depth: 0
           path: src
+          persist-credentials: false
       - name: Check for diffs
         id: check-diffs
         run: |
@@ -123,6 +124,8 @@ jobs:
           cat /etc/os-release
       - name: Get Source
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Get Dependencies
         run: |
           set -ex
@@ -170,6 +173,8 @@ jobs:
     steps:
       - name: Get Source
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Check translations
         run: release/find-broken-translations.py
 
@@ -190,6 +195,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: recursive
+          persist-credentials: false
       - name: Get Dependencies
         uses: $/.github/actions/install-deps
         with:
@@ -261,6 +267,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: recursive
+          persist-credentials: false
       - name: Get Dependencies
         uses: $/.github/actions/install-deps
         with:
@@ -321,6 +328,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: recursive
+          persist-credentials: false
       - name: Prepare Build Deps
         uses: $/.github/actions/prepare-deps-win32
         with:
@@ -503,6 +511,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: false
+          persist-credentials: false
       - name: Check out submodules (shallow)
         if: matrix.enabled == 'true'
         run: git submodule update --init --recursive --depth 1
@@ -619,6 +628,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: false
+          persist-credentials: false
       - name: Check out submodules (shallow)
         if: matrix.enabled == 'true'
         shell: bash
@@ -722,6 +732,7 @@ jobs:
         with:
           path: src
           submodules: recursive
+          persist-credentials: false
       - name: Build
         run: set -o pipefail && xcodebuild -project src/Transmission.xcodeproj -scheme Transmission -configuration 'Release+Asserts' -derivedDataPath pfx ONLY_ACTIVE_ARCH=NO build | xcbeautify --renderer github-actions
       - uses: actions/upload-artifact@v7
@@ -754,6 +765,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: recursive
+          persist-credentials: false
       - name: Get Dependencies
         uses: $/.github/actions/install-deps
         with:
@@ -864,6 +876,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: recursive
+          persist-credentials: false
       - name: Configure
         run: |
           cmake \
@@ -944,6 +957,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: recursive
+          persist-credentials: false
       - name: Prepare Build Deps
         uses: $/.github/actions/prepare-deps-win32
         with:
@@ -1061,6 +1075,7 @@ jobs:
         with:
           path: src
           submodules: recursive
+          persist-credentials: false
       - name: Configure
         run: |
           cmake \
@@ -1111,6 +1126,7 @@ jobs:
           sparse-checkout: |
             .github/actions
           sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Get Source
         uses: actions/download-artifact@v8
         with:
@@ -1201,6 +1217,7 @@ jobs:
           sparse-checkout: |
             .github/actions
           sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Get Dependencies
         uses: $/.github/actions/install-deps
         with:
@@ -1472,6 +1489,7 @@ jobs:
           sparse-checkout: |
             .github/actions
           sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Get Dependencies
         uses: $/.github/actions/install-deps
         with:
@@ -1564,6 +1582,7 @@ jobs:
           sparse-checkout: |
             .github/actions
           sparse-checkout-cone-mode: false
+          persist-credentials: false
 
       - name: Get Dependencies
         uses: $/.github/actions/install-deps
@@ -1649,6 +1668,7 @@ jobs:
       uses: actions/checkout@v7
       with:
         submodules: recursive
+        persist-credentials: false
 
     - name: Set up JDK 17
       uses: actions/setup-java@v6
@@ -1720,6 +1740,7 @@ jobs:
           sparse-checkout: |
             .github/actions
           sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Get Dependencies
         uses: $/.github/actions/install-deps
         with:
@@ -1899,6 +1920,7 @@ jobs:
           sparse-checkout: |
             .github/actions
           sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Get Dependencies
         uses: $/.github/actions/install-deps
         with:

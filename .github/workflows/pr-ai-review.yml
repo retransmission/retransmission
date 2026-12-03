@@ -58,6 +58,7 @@ jobs:
           # without this opt-in. The safeguards described at the top of the
           # file are what make it acceptable here.
           allow-unsafe-pr-checkout: true
+          persist-credentials: false
 
       # Review threads are reachable only through GraphQL, and `gh api graphql`
       # would let the review run any query or mutation. This helper exposes

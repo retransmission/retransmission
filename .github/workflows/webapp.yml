@@ -25,6 +25,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 2 # HEAD^ is main's previous commit, or the base of a PR's test merge
+          persist-credentials: false
       - name: Check push-to-main
         id: check-main-push
         run: |
@@ -60,6 +61,8 @@ jobs:
     steps:
       - name: Get source
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Get esbuild
         run: |
           set -ex # abort if any command fails; echo commands
@@ -80,6 +83,8 @@ jobs:
     steps:
       - name: Get source
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Check for style diffs
         id: check-for-diffs
         run: |
@@ -117,6 +122,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 2 # HEAD^ is the base of the PR's test merge
+          persist-credentials: false
       - name: Check for changes to generated files
         run: |
           set -e # abort if diff --exit-code fails
@@ -143,6 +149,8 @@ jobs:
           env | sort
       - name: Get source
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Generate webapp files
         run: |
           set -x # echo all executed commands to the terminal
