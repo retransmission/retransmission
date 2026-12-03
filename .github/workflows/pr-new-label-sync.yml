@@ -1,0 +1,118 @@
+name: Keep the "new" label on new pull requests
+
+# An open PR carries the `new` label until it is approved, or until
+# min(2 weekdays, 3 calendar days) have passed since it was opened. Each run
+# adds and removes the label to match, so a missed run is caught up by the
+# next. Once the label has been removed from a PR, by this job or by hand,
+# it is not added back.
+
+on:
+  schedule:
+    # Best-effort: GitHub drops most scheduled events and dispatches the rest
+    # at arbitrary minutes, so this lands roughly hourly — fine for a label
+    # measured in days.
+    - cron: '7,22,37,52 * * * *' # every 15 minutes
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  LABEL: new
+
+jobs:
+  sync-label:
+    runs-on: ubuntu-slim
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const label = process.env.LABEL;
+            const { owner, repo } = context.repo;
+            const now = new Date();
+
+            const DAY_MS = 24 * 60 * 60 * 1000;
+
+            // created + n weekdays (skipping Sat/Sun), preserving time-of-day.
+            const addWeekdays = (start, n) => {
+              const d = new Date(start);
+              while (n > 0) {
+                d.setUTCDate(d.getUTCDate() + 1);
+                const day = d.getUTCDay();
+                if (day !== 0 && day !== 6) n--;
+              }
+              return d;
+            };
+
+            const isRecent = (createdAt) => {
+              const created = new Date(createdAt);
+              const byWeekdays = addWeekdays(created, 2);
+              const byCalendar = new Date(created.getTime() + 3 * DAY_MS);
+              return now < (byWeekdays < byCalendar ? byWeekdays : byCalendar);
+            };
+
+            // Create the label on first use so the repo does not need manual setup.
+            try {
+              await github.rest.issues.getLabel({ owner, repo, name: label });
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              await github.rest.issues.createLabel({
+                owner,
+                repo,
+                name: label,
+                color: 'ff6700',
+                description: 'Newly opened, not yet reviewed',
+              });
+            }
+
+            const prs = await github.paginate(github.rest.pulls.list, {
+              owner,
+              repo,
+              state: 'open',
+              per_page: 100,
+            });
+
+            for (const pr of prs) {
+              const labeled = pr.labels.some((l) => l.name === label);
+              let wanted = isRecent(pr.created_at);
+              if (wanted) {
+                const reviews = await github.paginate(github.rest.pulls.listReviews, {
+                  owner,
+                  repo,
+                  pull_number: pr.number,
+                  per_page: 100,
+                });
+                wanted = !reviews.some((review) => review.state === 'APPROVED');
+              }
+
+              if (wanted && !labeled) {
+                const events = await github.paginate(github.rest.issues.listEvents, {
+                  owner,
+                  repo,
+                  issue_number: pr.number,
+                  per_page: 100,
+                });
+                if (events.some((e) => e.event === 'unlabeled' && e.label?.name === label)) continue;
+                await github.rest.issues.addLabels({
+                  owner,
+                  repo,
+                  issue_number: pr.number,
+                  labels: [label],
+                });
+                core.info(`Added "${label}" to #${pr.number}`);
+              } else if (!wanted && labeled) {
+                try {
+                  await github.rest.issues.removeLabel({
+                    owner,
+                    repo,
+                    issue_number: pr.number,
+                    name: label,
+                  });
+                  core.info(`Removed "${label}" from #${pr.number}`);
+                } catch (error) {
+                  // 404 just means the label was already gone; anything else is real.
+                  if (error.status !== 404) throw error;
+                }
+              }
+            }

@@ -12,6 +12,10 @@ on:
     paths-ignore:
       - 'docs/**'
       - '.github/**'
+
+permissions:
+  contents: read
+
 jobs:
   decide-what-jobs-to-run:
     runs-on: ubuntu-slim
@@ -22,9 +26,10 @@ jobs:
       update-generated-files: ${{ steps.check-diffs.outputs.web-changed == '1' && steps.check-main-push.outputs.is-main-push == '1'}}
     steps:
       - name: Get source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2 # HEAD^ is main's previous commit, or the base of a PR's test merge
+          persist-credentials: false
       - name: Check push-to-main
         id: check-main-push
         run: |
@@ -59,7 +64,9 @@ jobs:
     if: ${{ needs.decide-what-jobs-to-run.outputs.test-cmake-build == 'true' }}
     steps:
       - name: Get source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Get esbuild
         run: |
           set -ex # abort if any command fails; echo commands
@@ -79,7 +86,9 @@ jobs:
     if: ${{ needs.decide-what-jobs-to-run.outputs.test-style == 'true' }}
     steps:
       - name: Get source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Check for style diffs
         id: check-for-diffs
         run: |
@@ -95,7 +104,7 @@ jobs:
           echo ===
           set -e # undo set +e
       - name: Upload diffs
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ steps.check-for-diffs.outputs.differs == '1' }}
         with:
           name: code-style.diff
@@ -114,9 +123,10 @@ jobs:
     if: ${{ needs.decide-what-jobs-to-run.outputs.test-generated-files == 'true' }}
     steps:
       - name: Get source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2 # HEAD^ is the base of the PR's test merge
+          persist-credentials: false
       - name: Check for changes to generated files
         run: |
           set -e # abort if diff --exit-code fails
@@ -135,6 +145,10 @@ jobs:
 
   update-generated-files:
     runs-on: ubuntu-slim
+    # create-pull-request pushes a branch and opens a PR.
+    permissions:
+      contents: write
+      pull-requests: write
     needs: [ decide-what-jobs-to-run ]
     if: ${{ needs.decide-what-jobs-to-run.outputs.update-generated-files == 'true' }}
     steps:
@@ -142,7 +156,9 @@ jobs:
         run: |
           env | sort
       - name: Get source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Generate webapp files
         run: |
           set -x # echo all executed commands to the terminal
@@ -152,7 +168,7 @@ jobs:
           git diff --name-only
           git add --update web
       - name: Create pull request
-        uses: peter-evans/create-pull-request@v8
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           branch: 'chore/update-webapp-files'
           commit-message: 'chore: update generated transmission-web files'

@@ -11,6 +11,8 @@ updates:
       github-actions:
         patterns:
           - "*"
+    cooldown:
+      default-days: 7
   - package-ecosystem: "npm"
     directory: "web/"
     schedule:
@@ -23,3 +25,5 @@ updates:
       webui:
         patterns:
           - "*"
+    cooldown:
+      default-days: 7

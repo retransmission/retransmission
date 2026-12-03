@@ -13,8 +13,6 @@ concurrency:
 
 permissions:
   contents: read
-  # ccache jobs and the cache janitor delete superseded cache entries
-  actions: write
 
 env:
   # See .github/CACHE_POLICY.md for cache classes, lifecycle, and budget.
@@ -66,10 +64,11 @@ jobs:
           fi
       - name: Get Source
         id: get-source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           path: src
+          persist-credentials: false
       - name: Check for diffs
         id: check-diffs
         run: |
@@ -114,12 +113,17 @@ jobs:
     if: ${{ needs.what-to-make.outputs.test-style == 'true' }}
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Get Dependencies
         run: |
           set -ex
@@ -147,7 +151,7 @@ jobs:
           cat style.diff
           set -e
       - name: Upload Diffs
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ steps.check-for-diffs.outputs.differs == '1' }}
         with:
           name: code-style.diff
@@ -166,32 +170,42 @@ jobs:
     if: ${{ needs.what-to-make.outputs.test-translations == 'true' }}
     steps:
       - name: Get Source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Check translations
         run: release/find-broken-translations.py
 
   sanitizer-tests-linux:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     needs: [ what-to-make ]
     if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
+          persist-credentials: false
       - name: Get Dependencies
-        uses: ./.github/actions/install-deps
+        uses: $/.github/actions/install-deps
         with:
           compiler: clang
           enable-qt: qt6
           use-sudo: true
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
       - name: Configure
         run: |
           cmake \
@@ -227,7 +241,7 @@ jobs:
       - name: Make
         run: cmake --build obj --config Debug --target all-tests
       - name: Test with sanitizers
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: Debug
@@ -236,28 +250,36 @@ jobs:
           # that are caused by Qt libraries not being asan instrumented
           extra-asan-options: detect_container_overflow=0
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
 
   sanitizer-tests-macos-26:
     runs-on: macos-26
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     needs: [ what-to-make ]
     if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           sw_vers
       - name: Get Source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
+          persist-credentials: false
       - name: Get Dependencies
-        uses: ./.github/actions/install-deps
+        uses: $/.github/actions/install-deps
         with:
           compiler: clang
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
       - name: Configure
         run: |
           cmake \
@@ -288,38 +310,46 @@ jobs:
       - name: Make
         run: cmake --build obj --config Debug --target all-tests
       - name: Test with sanitizers
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: Debug
           enable-sanitizers: true
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
 
   sanitizer-tests-windows:
     runs-on: windows-2022
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     needs: [ what-to-make ]
     if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo $env:NEEDS_JSON
+          echo $env:RUNNER_JSON
       - name: Get Source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
+          persist-credentials: false
       - name: Prepare Build Deps
-        uses: ./.github/actions/prepare-deps-win32
+        uses: $/.github/actions/prepare-deps-win32
         with:
           arch: x64
           type: Deps
       - name: Setup Visual Studio Environment
-        uses: ./.github/actions/setup-vs-env-win32
+        uses: $/.github/actions/setup-vs-env-win32
         with:
           arch: x64
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
       - name: Configure
         env:
           # MSVC AddressSanitizer is address-only (no leak/undefined sanitizers).
@@ -384,7 +414,7 @@ jobs:
             Write-Host '::warning::llvm-symbolizer.exe not found; ASan stacks may be partially symbolized.'
           }
       - name: Test with AddressSanitizer
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-config: RelWithDebInfo
           build-dir: obj
@@ -392,7 +422,7 @@ jobs:
           extra-asan-options: allocator_may_return_null=0
           timeout: 600
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
         with:
           trim-age: 3d
 
@@ -479,21 +509,25 @@ jobs:
             runner: ubuntu-26.04
     steps:
       - name: Show Configuration
+        env:
+          MATRIX_JSON: ${{ toJSON(matrix) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(matrix) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$MATRIX_JSON"
+          echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Source
         if: matrix.enabled == 'true'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: false
+          persist-credentials: false
       - name: Check out submodules (shallow)
         if: matrix.enabled == 'true'
         run: git submodule update --init --recursive --depth 1
       - name: Get Dependencies
         if: matrix.enabled == 'true'
-        uses: ./.github/actions/install-deps
+        uses: $/.github/actions/install-deps
         with:
           compiler: clang
           enable-clang-tidy: ${{ env.CLANG_TIDY_VERSION }}
@@ -541,7 +575,7 @@ jobs:
           fi
       - name: Run clang-tidy
         if: matrix.enabled == 'true'
-        uses: ./.github/actions/clang-tidy-cached
+        uses: $/.github/actions/clang-tidy-cached
         with:
           regex: ${{ matrix.regex }}
           cache-key: ${{ github.job }}-${{ matrix.toolkit }}
@@ -593,27 +627,31 @@ jobs:
             regex: '(?:tests/)?utils/.*'
     steps:
       - name: Show Configuration
+        env:
+          MATRIX_JSON: ${{ toJSON(matrix) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(matrix) }}'
-          echo '${{ toJSON(runner) }}'
+          echo $env:MATRIX_JSON
+          echo $env:RUNNER_JSON
       - name: Get Source
         if: matrix.enabled == 'true'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: false
+          persist-credentials: false
       - name: Check out submodules (shallow)
         if: matrix.enabled == 'true'
         shell: bash
         run: git submodule update --init --recursive --depth 1
       - name: Prepare Build Deps
         if: matrix.enabled == 'true'
-        uses: ./.github/actions/prepare-deps-win32
+        uses: $/.github/actions/prepare-deps-win32
         with:
           arch: x64
           type: ${{ matrix.deps }}
       - name: Setup Visual Studio Environment
         if: matrix.enabled == 'true'
-        uses: ./.github/actions/setup-vs-env-win32
+        uses: $/.github/actions/setup-vs-env-win32
         with:
           arch: x64
       - name: Get clang-tidy
@@ -633,8 +671,10 @@ jobs:
           (Split-Path -Parent "$ActualPath") >> $env:GITHUB_PATH
       - name: Show clang-tidy
         if: matrix.enabled == 'true'
-        shell: cmd
-        run: call "%VCVARSALL%" %VC_ARCH% >nul && pwsh.exe -NoProfile -Command "Get-Item (Get-Command clang-tidy.exe -ErrorAction Stop).Path -ErrorAction Stop"
+        # vcvarsall.bat sets up its environment only for cmd, so ask there.
+        # `where` lists every clang-tidy on PATH; the first one is what runs.
+        shell: pwsh
+        run: cmd /c "`"$env:VCVARSALL`" $env:VC_ARCH >nul && where clang-tidy.exe"
       - name: Configure
         if: matrix.enabled == 'true'
         run: |
@@ -671,7 +711,7 @@ jobs:
           }
       - name: Run clang-tidy
         if: matrix.enabled == 'true'
-        uses: ./.github/actions/clang-tidy-cached
+        uses: $/.github/actions/clang-tidy-cached
         with:
           regex: ${{ matrix.regex }}
           cache-key: ${{ github.job }}-${{ matrix.toolkit }}
@@ -688,22 +728,26 @@ jobs:
     if: ${{ needs.what-to-make.outputs.make-mac == 'true' }}
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           sw_vers
       - name: Remove untrusted pre-tapped Homebrew taps
         run: brew tap | grep -qx 'aws/tap' && brew untap aws/tap || true
       - name: Get Dependencies
         run: brew install --formulae xcbeautify
       - name: Get Source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: src
           submodules: recursive
+          persist-credentials: false
       - name: Build
         run: set -o pipefail && xcodebuild -project src/Transmission.xcodeproj -scheme Transmission -configuration 'Release+Asserts' -derivedDataPath pfx ONLY_ACTIVE_ARCH=NO build | xcbeautify --renderer github-actions
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
           path: pfx/Build/Products/**/Retransmission.app*
@@ -720,24 +764,32 @@ jobs:
     # The last and only macOS Intel runner GitHub Actions supports.
     # Xref https://github.com/actions/runner-images/issues/13046
     runs-on: macos-15-intel
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           sw_vers
       - name: Get Source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
+          persist-credentials: false
       - name: Get Dependencies
-        uses: ./.github/actions/install-deps
+        uses: $/.github/actions/install-deps
         with:
           compiler: clang
           enable-gtk: ${{ needs.what-to-make.outputs.make-gtk == 'true' && 'gtk4' || 'false' }}
           enable-qt: ${{ needs.what-to-make.outputs.make-qt == 'true' && 'qt6' || 'false' }}
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
         with:
           max-size: 600M
       - name: Configure
@@ -774,18 +826,18 @@ jobs:
         if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
         env:
           TMPDIR: /private/tmp
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: RelWithDebInfo
       - name: Install
         run: cmake --install obj --config RelWithDebInfo --strip
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
           path: pfx/**/*
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
         with:
           trim-age: 3d
 
@@ -793,13 +845,16 @@ jobs:
     needs: [ what-to-make ]
     runs-on: ubuntu-latest
     container:
-      image: alpine:latest
+      image: alpine:latest # zizmor: ignore[unpinned-images] tracks Alpine's current release on purpose
     if: ${{ needs.what-to-make.outputs.make-cli == 'true' || needs.what-to-make.outputs.make-daemon == 'true' || needs.what-to-make.outputs.make-gtk == 'true' || needs.what-to-make.outputs.make-qt == 'true' || needs.what-to-make.outputs.make-tests == 'true' || needs.what-to-make.outputs.make-utils == 'true' }}
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Dependencies
         run: |
@@ -834,9 +889,10 @@ jobs:
         if: ${{ needs.what-to-make.outputs.make-qt == 'true' }}
         run: apk add --upgrade qt6-qtbase-dev qt6-qttools-dev qt6-qtsvg-dev xcb-util-cursor
       - name: Get Source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
+          persist-credentials: false
       - name: Configure
         run: |
           cmake \
@@ -865,13 +921,13 @@ jobs:
         run: cmake --build obj --config Release
       - name: Test
         if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: Release
       - name: Install
         run: cmake --install obj --config Release --strip
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
           path: pfx/**/*
@@ -905,26 +961,34 @@ jobs:
             runner: windows-11-arm
             publish: true
     runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
       - name: Get Source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
+          persist-credentials: false
       - name: Prepare Build Deps
-        uses: ./.github/actions/prepare-deps-win32
+        uses: $/.github/actions/prepare-deps-win32
         with:
           arch: ${{ matrix.arch }}
           type: Deps
       - name: Setup Visual Studio Environment
-        uses: ./.github/actions/setup-vs-env-win32
+        uses: $/.github/actions/setup-vs-env-win32
         with:
           arch: ${{ matrix.arch }}
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
         with:
           # IPO's /GL objects carry IL, so this cell's build is ~2.5x the others
           max-size: ${{ matrix.ipo == 'ON' && '1G' || '400M' }}
@@ -962,7 +1026,7 @@ jobs:
           cmd /c "`"$Env:VCVARSALL`" $Env:VC_ARCH >nul && cmake --build obj --config RelWithDebInfo"
       - name: Test
         if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: RelWithDebInfo
@@ -991,18 +1055,18 @@ jobs:
         if: ${{ matrix.publish && (needs.what-to-make.outputs.make-dist == 'true' || (needs.what-to-make.outputs.make-daemon == 'true' && needs.what-to-make.outputs.make-qt == 'true')) }}
         run: |
           cmd /c "`"$Env:VCVARSALL`" $Env:VC_ARCH >nul && cmake --build obj --config RelWithDebInfo --target pack-msi"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ matrix.publish }}
         with:
           name: binaries-${{ github.job }}-${{ matrix.arch }}-${{ matrix.runner }}
           path: pfx/**/*
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ matrix.publish }}
         with:
           name: binaries-${{ github.job }}-${{ matrix.arch }}-${{ matrix.runner }}-msi
           path: obj/dist/msi/*.msi
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
         with:
           trim-age: 3d
 
@@ -1012,9 +1076,12 @@ jobs:
     if: ${{ needs.what-to-make.outputs.make-source-tarball == 'true' }}
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Dependencies
         run: |
@@ -1024,10 +1091,11 @@ jobs:
             libcurl4-openssl-dev \
             libssl-dev
       - name: Get Source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: src
           submodules: recursive
+          persist-credentials: false
       - name: Configure
         run: |
           cmake \
@@ -1036,7 +1104,7 @@ jobs:
             -G Ninja
       - name: Create source tarball
         run: cmake --build obj --target package_source
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: source-tarball
           path: obj/transmission*.tar.*
@@ -1055,11 +1123,18 @@ jobs:
             needs.what-to-make.outputs.make-tests == 'true' ||
             needs.what-to-make.outputs.make-utils == 'true' }}
     runs-on: macos-26
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           sw_vers
       - name: Get Dependencies
         run: brew install --formulae cmake gettext ninja pkgconf
@@ -1070,19 +1145,20 @@ jobs:
         if: ${{ needs.what-to-make.outputs.make-qt == 'true' }}
         run: brew install --formula qt
       - name: Get Composite Actions
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             .github/actions
           sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Get Source
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: source-tarball
       - name: Extract Source
         run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
         with:
           max-size: 600M
       - name: Configure
@@ -1115,18 +1191,18 @@ jobs:
         if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
         env:
           TMPDIR: /private/tmp
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: RelWithDebInfo
       - name: Install
         run: cmake --install obj --config RelWithDebInfo --strip
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
           path: pfx/**/*
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
         with:
           trim-age: 3d
 
@@ -1134,6 +1210,10 @@ jobs:
     needs: [ make-source-tarball, what-to-make ]
     if: ${{ needs.what-to-make.outputs.make-cli == 'true' || needs.what-to-make.outputs.make-daemon == 'true' || needs.what-to-make.outputs.make-gtk == 'true' || needs.what-to-make.outputs.make-qt == 'true' || needs.what-to-make.outputs.make-tests == 'true' || needs.what-to-make.outputs.make-utils == 'true' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     strategy:
       fail-fast: false
       matrix:
@@ -1152,18 +1232,22 @@ jobs:
       image: debian:${{ matrix.version }}-slim
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Composite Actions
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             .github/actions
           sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Get Dependencies
-        uses: ./.github/actions/install-deps
+        uses: $/.github/actions/install-deps
         with:
           compiler: gcc
           enable-gtk: ${{ needs.what-to-make.outputs.make-gtk == 'true' && matrix.gtk || 'false' }}
@@ -1172,12 +1256,12 @@ jobs:
           enable-mold: true
           enable-ccache: true
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
         with:
           in-container: 'true'
           key-suffix: ${{ matrix.version }}
       - name: Get Source
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: source-tarball
       - name: Extract Source
@@ -1215,18 +1299,18 @@ jobs:
         run: cmake --build obj --config Release
       - name: Test
         if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: Release
       - name: Install
         run: cmake --install obj --config Release --strip
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}-${{ matrix.version }}
           path: pfx/**/*
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
         with:
           trim-age: 3d
       - name: Show ccache stats
@@ -1237,20 +1321,24 @@ jobs:
     needs: [ make-source-tarball, what-to-make ]
     if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     env:
       PKG_CONFIG_LIBDIR: /usr/lib/s390x-linux-gnu/pkgconfig:/usr/share/pkgconfig
       PKG_CONFIG_PATH: ''
       QEMU_LD_PREFIX: /
     steps:
       - name: Get Composite Actions
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             .github/actions
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Get Source
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: source-tarball
       - name: Extract Source
@@ -1338,7 +1426,7 @@ jobs:
           "$RUNNER_TEMP/s390x-endian"
           qemu-s390x "$RUNNER_TEMP/s390x-endian"
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
       - name: Configure
         run: |
           cat > "$RUNNER_TEMP/s390x.cmake" <<'EOF'
@@ -1382,7 +1470,7 @@ jobs:
           # These are the WatchMode::NATIVE (/0) tests that wait for its events.
           GTEST_FILTER='-WatchDir/WatchDirTest.watch/0:WatchDir/WatchDirTest.offersANameAgainAfterItsFileLeaves/0' ctest -j --test-dir obj --output-on-failure --no-tests=error
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
         with:
           trim-age: 3d
 
@@ -1390,6 +1478,10 @@ jobs:
     needs: [ make-source-tarball, what-to-make ]
     if: ${{ needs.what-to-make.outputs.make-cli == 'true' || needs.what-to-make.outputs.make-daemon == 'true' || needs.what-to-make.outputs.make-gtk == 'true' || needs.what-to-make.outputs.make-qt == 'true' || needs.what-to-make.outputs.make-tests == 'true' || needs.what-to-make.outputs.make-utils == 'true' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     strategy:
       fail-fast: false
       matrix:
@@ -1409,12 +1501,15 @@ jobs:
             gtk: gtk3 # AlmaLinux 9 only has gtk3
             eol: 2027-05-31 # https://wiki.almalinux.org/release-notes/
     container:
-      image: ${{matrix.docker-image}}:${{ matrix.version }}
+      image: ${{matrix.docker-image}}:${{ matrix.version }} # zizmor: ignore[unpinned-images] tracks each distro's current image on purpose
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Check End-of-Life
         if: ${{ matrix.eol != '' }}
@@ -1425,13 +1520,14 @@ jobs:
             echo '::warning title=${{ matrix.docker-image }}:${{ matrix.version}} reached EOL::Update or remove this runner.'
           fi
       - name: Get Composite Actions
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             .github/actions
           sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Get Dependencies
-        uses: ./.github/actions/install-deps
+        uses: $/.github/actions/install-deps
         with:
           compiler: ${{ matrix.compiler }}
           enable-gtk: ${{ needs.what-to-make.outputs.make-gtk == 'true' && matrix.gtk || 'false' }}
@@ -1440,12 +1536,12 @@ jobs:
           enable-mold: true
           enable-ccache: true
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
         with:
           in-container: 'true'
           key-suffix: ${{ matrix.docker-image }}-${{ matrix.version }}
       - name: Get Source
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: source-tarball
       - name: Extract Source
@@ -1484,18 +1580,18 @@ jobs:
         run: cmake --build obj --config Release
       - name: Test
         if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: Release
       - name: Install
         run: cmake --install obj --config Release --strip
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}-${{ matrix.docker-image }}-${{ matrix.version }}
           path: pfx/**/*
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
         with:
           trim-age: 3d
       - name: Show ccache stats
@@ -1506,34 +1602,42 @@ jobs:
     needs: [ make-source-tarball, what-to-make ]
     if: ${{ needs.what-to-make.outputs.make-core == 'true' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           cat /etc/os-release
 
       - name: Get Composite Actions
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             .github/actions
           sparse-checkout-cone-mode: false
+          persist-credentials: false
 
       - name: Get Dependencies
-        uses: ./.github/actions/install-deps
+        uses: $/.github/actions/install-deps
         with:
           compiler: clang # Workaround https://gcc.gnu.org/bugzilla/show_bug.cgi?id=109717
           use-sudo: true
           enable-mold: true
       - name: Get Source
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: source-tarball
       - name: Extract Source
         run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
         with:
           max-size: 60M
       - name: Configure
@@ -1571,18 +1675,18 @@ jobs:
         run: cmake --build obj --config Release
       - name: Test
         if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: Release
       - name: Install
         run: cmake --install obj --config Release --strip
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}-without-utp
           path: pfx/**/*
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
 
   android:
     needs: [ what-to-make ]
@@ -1601,18 +1705,19 @@ jobs:
           ninja-build
 
     - name: Get Source
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         submodules: recursive
+        persist-credentials: false
 
     - name: Set up JDK 17
-      uses: actions/setup-java@v6
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         java-version: '17'
         distribution: 'temurin'
 
     - name: Setup Gradle
-      uses: gradle/actions/setup-gradle@v6
+      uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       with:
         # Using the default value 'enhanced' opts us into a proprietary license,
         # and I'm playing it safe by NOT doing that.
@@ -1621,7 +1726,7 @@ jobs:
         gradle-version: '9.6.1'
 
     - name: Setup Android SDK
-      uses: android-actions/setup-android@v4
+      uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
       with:
         # https://github.com/android-actions/setup-android/issues/537
         packages: 'platform-tools'
@@ -1630,12 +1735,12 @@ jobs:
       run: sdkmanager "ndk;28.2.13676358"
 
     - name: Setup vcpkg
-      uses: lukka/run-vcpkg@v11
+      uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11.6
       with:
         vcpkgGitCommitId: ${{ env.VCPKG_COMMIT }}
 
     - name: Cache vcpkg binaries
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .vcpkg-binary-cache
         key: vcpkg-${{ env.VCPKG_DEFAULT_TRIPLET }}-${{ env.VCPKG_COMMIT }}
@@ -1660,20 +1765,28 @@ jobs:
       needs.what-to-make.outputs.make-tests == 'true' ||
       needs.what-to-make.outputs.make-utils == 'true'
     runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Composite Actions
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             .github/actions
           sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Get Dependencies
-        uses: ./.github/actions/install-deps
+        uses: $/.github/actions/install-deps
         with:
           compiler: clang # Workaround https://gcc.gnu.org/bugzilla/show_bug.cgi?id=109717
           enable-gtk: ${{ needs.what-to-make.outputs.make-gtk == 'true' && 'gtk3' || 'false' }}
@@ -1681,13 +1794,13 @@ jobs:
           use-sudo: true
           enable-mold: true
       - name: Get Source
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: source-tarball
       - name: Extract Source
         run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
         with:
           max-size: 150M
       - name: Configure
@@ -1724,18 +1837,18 @@ jobs:
         run: cmake --build obj --config Release
       - name: Test
         if: needs.what-to-make.outputs.make-tests == 'true'
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: Release
       - name: Install
         run: cmake --install obj --config Release --strip
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
           path: pfx/**/*
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
 
   freebsd:
     needs: [ make-source-tarball, what-to-make ]
@@ -1747,20 +1860,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Get Source
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: source-tarball
       - name: Extract, Build, Test and Install
-        uses: vmactions/freebsd-vm@v1
+        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
         with:
           usesh: true
           mem: 12288
@@ -1814,7 +1930,7 @@ jobs:
             fi
             cmake --install obj --config Release --strip
             rm -rf obj src
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
           path: pfx/**/*
@@ -1823,6 +1939,10 @@ jobs:
     needs: [ make-source-tarball, what-to-make ]
     if: ${{ needs.what-to-make.outputs.make-core == 'true' && needs.what-to-make.outputs.make-tests == 'true' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     strategy:
       fail-fast: false
       matrix:
@@ -1835,18 +1955,22 @@ jobs:
             apt: libmbedtls-dev
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Composite Actions
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             .github/actions
           sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Get Dependencies
-        uses: ./.github/actions/install-deps
+        uses: $/.github/actions/install-deps
         with:
           compiler: clang # Workaround https://gcc.gnu.org/bugzilla/show_bug.cgi?id=109717
           use-sudo: true
@@ -1854,13 +1978,13 @@ jobs:
       - name: Install Crypto Library
         run: sudo apt-get install -y --no-install-recommends ${{ matrix.crypto.apt }}
       - name: Get Source
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: source-tarball
       - name: Extract Source
         run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
         with:
           max-size: 100M
           key-suffix: ${{ matrix.crypto.cmake }}
@@ -1898,18 +2022,18 @@ jobs:
       - name: Make
         run: cmake --build obj --config Release
       - name: Test
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: Release
       - name: Install
         run: cmake --install obj --config Release --strip
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}-${{ matrix.crypto.cmake }}
           path: pfx/**/*
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
 
   openbsd:
     needs: [ make-source-tarball, what-to-make ]
@@ -1921,20 +2045,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Get Source
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: source-tarball
       - name: Extract, Build, Test and Install
-        uses: vmactions/openbsd-vm@v1
+        uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
         with:
           usesh: true
           mem: 12288
@@ -1986,7 +2113,7 @@ jobs:
             fi
             cmake --install obj --config Release --strip
             rm -rf obj src
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
           path: pfx/**/*
@@ -2001,20 +2128,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Get Source
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: source-tarball
       - name: Extract, Build, Test and Install
-        uses: vmactions/netbsd-vm@v1
+        uses: vmactions/netbsd-vm@5957cf330aef2e6ddc63c604364c99ce2e02b91d # v1.5.3
         with:
           usesh: true
           mem: 12288
@@ -2076,7 +2206,7 @@ jobs:
             fi
             cmake --install obj --config Release --strip
             rm -rf obj src
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
           path: pfx/**/*
@@ -2091,6 +2221,10 @@ jobs:
     needs: [ android, clang-tidy-linux, clang-tidy-windows, crypto, debian, freebsd, macos-cmake-arm64-tar-26, macos-cmake-intel-git-15, netbsd, openbsd, rhel-family, s390x, sanitizer-tests-linux, sanitizer-tests-macos-26, sanitizer-tests-windows, ubuntu-24-04-arm64, utp-disabled, windows ]
     if: ${{ always() && github.event_name == 'push' }}
     runs-on: ubuntu-slim
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
     steps:

@@ -5,21 +5,29 @@ on:
     - cron: '0 3 1 1 *' # 03:00 AM on January 1
   workflow_dispatch: # Allows you to run this workflow manually from the Actions tab
 
+permissions: {}
+
 jobs:
   update-copyright-years:
     runs-on: ubuntu-latest
+    # Pushes a branch and opens a PR.
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: FantasticFiasco/action-update-license-year@v3
+          # action-update-license-year pushes its branch with `git push`.
+          persist-credentials: true
+      - uses: FantasticFiasco/action-update-license-year@f180e962fa988db222d8f03ef4636750312d1b3d # v3.0.4
         with:
           prTitle: 'chore: update copyright years'
           commitTitle: 'chore: update copyright year in COPYING'
           token: ${{ secrets.GITHUB_TOKEN }}
           path: COPYING
           transform: (?<=Copyright )(?<from>\d{4})?-?(\d{4})?   
-      - uses: FantasticFiasco/action-update-license-year@v3
+      - uses: FantasticFiasco/action-update-license-year@f180e962fa988db222d8f03ef4636750312d1b3d # v3.0.4
         with:
           commitTitle: 'chore: update copyright year in user-facing files'
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -30,7 +38,7 @@ jobs:
             macosx/QuickLookExtension/Info.plist
             macosx/QuickLookExtension/Info.plist.in
           transform: (?<=Copyright © )(?<from>\d{4})?[-–]?(\d{4})
-      - uses: FantasticFiasco/action-update-license-year@v3
+      - uses: FantasticFiasco/action-update-license-year@f180e962fa988db222d8f03ef4636750312d1b3d # v3.0.4
         with:
           commitTitle: 'chore: update copyright year in cmake/app-info.rc.in'
           token: ${{ secrets.GITHUB_TOKEN }}

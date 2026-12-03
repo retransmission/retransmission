@@ -23,12 +23,10 @@ on:
   # the action restores CLAUDE.md and .claude/ from the base branch before
   # Claude starts, and Claude's shell access is limited to the commands listed
   # below.
-  pull_request_target:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] see above
     types: [labeled]
 
-permissions:
-  contents: read
-  pull-requests: write
+permissions: {}
 
 # A new request supersedes a review still in progress on the same PR.
 # Any other label also starts a run, which the job then skips.
@@ -44,10 +42,13 @@ jobs:
       contains(fromJSON(vars.AI_REVIEW_USERS || '[]'), github.event.sender.login)
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: read
+      pull-requests: write
     outputs:
       resolve-ids: ${{ steps.queued.outputs.ids }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The commit that carried the label, so the review reads the files
           # it comments on. Full history lets it consult `git log` and
@@ -57,22 +58,24 @@ jobs:
           # actions/checkout refuses fork code under `pull_request_target`
           # without this opt-in. The safeguards described at the top of the
           # file are what make it acceptable here.
-          allow-unsafe-pr-checkout: true
+          allow-unsafe-pr-checkout: true # zizmor: ignore[unsafe-checkout] see above
+          persist-credentials: false
 
       # Review threads are reachable only through GraphQL, and `gh api graphql`
       # would let the review run any query or mutation. This helper exposes
       # the two calls it needs instead. It lives outside the checkout so the
-      # PR cannot alter it.
+      # PR cannot alter it, and a root-owned link in /usr/local/bin puts it
+      # on PATH where the review's sandbox cannot replace it.
       - name: Install the review-thread helper
         run: |
           mkdir -p "$RUNNER_TEMP/ai-review"
-          echo "$RUNNER_TEMP/ai-review" >> "$GITHUB_PATH"
           cat > "$RUNNER_TEMP/ai-review/pr-review-threads" <<'EOF'
           #!/bin/sh
           # pr-review-threads list <pr>               unresolved review threads, one JSON object per line
           # pr-review-threads reply <pr> <comment>    reply in a thread; the reply text comes from stdin
           # pr-review-threads resolve <thread>        queue a thread to be marked resolved
           set -eu
+          here=$(dirname "$(readlink -f "$0")")
           usage() { echo 'usage: pr-review-threads list <pr> | reply <pr> <comment-id> | resolve <thread-id>' >&2; exit 2; }
           case "${1-}" in
             list)
@@ -103,7 +106,7 @@ jobs:
               # queue goes to the first of these that accepts it.
               case "${2-}" in PRRT_*) ;; *) usage ;; esac
               case "${2-}" in *[!A-Za-z0-9_=-]*) usage ;; esac
-              for q in "${GITHUB_WORKSPACE:-$PWD}/ai-review-resolve-ids" "$HOME/ai-review-resolve-ids" "$(dirname "$0")/resolve-ids"; do
+              for q in "${GITHUB_WORKSPACE:-$PWD}/ai-review-resolve-ids" "$HOME/ai-review-resolve-ids" "$here/resolve-ids"; do
                 if { echo "$2" >> "$q"; } 2>/dev/null; then
                   echo "queued: $2 will be marked resolved once this review finishes"
                   exit 0
@@ -116,8 +119,9 @@ jobs:
           esac
           EOF
           chmod +x "$RUNNER_TEMP/ai-review/pr-review-threads"
+          sudo ln -sf "$RUNNER_TEMP/ai-review/pr-review-threads" /usr/local/bin/pr-review-threads
 
-      - uses: anthropics/claude-code-action@v1
+      - uses: anthropics/claude-code-action@79726e053e92242dd7646f03bbe761ca2a2a6aa6 # v1.0.293
         with:
           # A long-lived token from `claude setup-token`; runs are billed to
           # that account's Claude subscription rather than to an API key.
@@ -215,7 +219,7 @@ jobs:
       # Last, so a failure here costs only the label, not the round's
       # other work.
       - name: Remove the label
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           # Rides out brief GitHub server errors: waits 1, 4, 9, 16, 25 s.
           retries: 5

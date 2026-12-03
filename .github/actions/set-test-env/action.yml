@@ -18,19 +18,22 @@ runs:
   steps:
     - name: Detect platform
       id: platform
-      uses: ./.github/actions/detect-platform
+      uses: $/.github/actions/detect-platform
     - name: Configure test environment
       shell: bash
       env:
         OS_FAMILY: ${{ steps.platform.outputs.os-family }}
-      run: |
+        INPUTS_ENABLE_SANITIZERS: ${{ inputs.enable-sanitizers }}
+        INPUTS_ENABLE_ASAN: ${{ inputs.enable-asan }}
+        INPUTS_EXTRA_ASAN_OPTIONS: ${{ inputs.extra-asan-options }}
+      run: | # zizmor: ignore[github-env] sets up later build steps; runs only in unprivileged build jobs
         set -euo pipefail
 
         echo "CTEST_OUTPUT_ON_FAILURE=1" >> "$GITHUB_ENV"
         echo "QT_QPA_PLATFORM=offscreen" >> "$GITHUB_ENV"
 
-        enable_sanitizers="${{ inputs.enable-sanitizers }}"
-        enable_asan="${{ inputs.enable-asan }}"
+        enable_sanitizers="${INPUTS_ENABLE_SANITIZERS}"
+        enable_asan="${INPUTS_ENABLE_ASAN}"
         enable_ubsan=""
         enable_lsan=""
 
@@ -66,8 +69,8 @@ runs:
             detect_leaks_opt="detect_leaks=0"
           fi
           asan_opts="abort_on_error=1:allocator_may_return_null=1:check_initialization_order=1:${detect_leaks_opt}:halt_on_error=1:print_stacktrace=1:strict_string_checks=1:symbolize=1:verbosity=0"
-          if [[ -n "${{ inputs.extra-asan-options }}" ]]; then
-            asan_opts+="${asan_opts:+:}${{ inputs.extra-asan-options }}"
+          if [[ -n "${INPUTS_EXTRA_ASAN_OPTIONS}" ]]; then
+            asan_opts+="${asan_opts:+:}${INPUTS_EXTRA_ASAN_OPTIONS}"
           fi
           echo "ASAN_OPTIONS=$asan_opts" >> "$GITHUB_ENV"
         fi
