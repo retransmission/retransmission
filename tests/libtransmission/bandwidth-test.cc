@@ -57,8 +57,9 @@ TEST(BandwidthClampTest, followsTheLimitsAChildHonors)
 namespace
 {
 
-// Like libutp, this socket never reports itself writable, so enabling writes sends nothing.
-// It takes every write it is given.
+// A µTP socket that takes every write it is given.
+// Like a libutp socket that no write has found full, it never reports itself writable,
+// so enabling writes sends nothing.
 class UtpSocket final : public tr_peer_socket
 {
 public:
