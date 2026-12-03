@@ -21,6 +21,7 @@
 
 #include "libtransmission/transmission.h"
 
+#include "libtransmission/announce-list.h"
 #include "libtransmission/error.h"
 #include "libtransmission/file-utils.h" // tr_file_save()
 #include "libtransmission/file.h" // tr_sys_path_remove()
@@ -304,7 +305,26 @@ void Updater::on_auto_update_timer()
 }
 } // namespace tr::list_download
 
-// --- tr_session's Updater::Mediator
+// --- tr_session's Updater::Mediators
+
+namespace
+{
+// Save a downloaded list to `filename`, or set `error` to why that failed.
+[[nodiscard]] bool save_list(std::string_view const filename, std::string_view const content, std::string& error)
+{
+    auto err = tr_error{};
+    if (tr_file_save(filename, content, &err)) {
+        return true;
+    }
+
+    error = fmt::format(
+        fmt::runtime(_("Couldn't save '{path}': {error} ({error_code})")),
+        fmt::arg("path", filename),
+        fmt::arg("error", err.message()),
+        fmt::arg("error_code", err.code()));
+    return false;
+}
+} // namespace
 
 tr_session::BlocklistMediator::BlocklistMediator(tr_session& session) noexcept
     : session_{ session }
@@ -348,12 +368,7 @@ std::optional<size_t> tr_session::BlocklistMediator::set_content(std::string_vie
     // tr_blocklistSetContent() needs a source file, so persist the decompressed
     // content into a tmpfile first, then clean it up.
     auto const filename = tr_pathbuf{ session_.configDir(), "/blocklist.tmp"sv };
-    if (auto err = tr_error{}; !tr_file_save(filename, content, &err)) {
-        error = fmt::format(
-            fmt::runtime(_("Couldn't save '{path}': {error} ({error_code})")),
-            fmt::arg("path", filename),
-            fmt::arg("error", err.message()),
-            fmt::arg("error_code", err.code()));
+    if (!save_list(filename, content, error)) {
         return std::nullopt;
     }
 
@@ -377,12 +392,96 @@ tr::list_download::Updater::Messages tr_session::BlocklistMediator::messages() c
     };
 }
 
+tr_session::DefaultTrackersMediator::DefaultTrackersMediator(tr_session& session) noexcept
+    : session_{ session }
+{
+}
+
+void tr_session::DefaultTrackersMediator::fetch(tr_web::FetchOptions&& options)
+{
+    session_.fetch(std::move(options));
+}
+
+void tr_session::DefaultTrackersMediator::run_in_session_thread(std::function<void()> func)
+{
+    session_.run_in_session_thread(std::move(func));
+}
+
+tr::TimerMaker& tr_session::DefaultTrackersMediator::timer_maker() noexcept
+{
+    return session_.timerMaker();
+}
+
+time_t tr_session::DefaultTrackersMediator::mtime() const
+{
+    return session_.downloaded_default_trackers_mtime();
+}
+
+std::string tr_session::DefaultTrackersMediator::url() const
+{
+    return session_.default_trackers_url();
+}
+
+size_t tr_session::DefaultTrackersMediator::max_size() const noexcept
+{
+    // Public tracker lists are tens of KiB; anything past 1 MiB isn't one.
+    return 1024U * 1024U;
+}
+
+// Returns nullopt, keeping the current trackers, if `content` holds no usable tracker.
+std::optional<size_t> tr_session::DefaultTrackersMediator::set_content(std::string_view content, std::string& error)
+{
+    auto trackers = tr_announce_list{};
+    trackers.parse_lenient(content);
+    if (std::empty(trackers)) {
+        return std::nullopt;
+    }
+
+    // save only the usable trackers, so the file holds exactly what's in use
+    if (!save_list(session_.downloaded_default_trackers_filename(), trackers.to_string(), error)) {
+        return std::nullopt;
+    }
+
+    auto const n_trackers = std::size(trackers);
+    session_.set_downloaded_default_trackers(std::move(trackers));
+    return n_trackers;
+}
+
+bool tr_session::DefaultTrackersMediator::updates_enabled() const noexcept
+{
+    return session_.default_trackers_updates_enabled();
+}
+
+tr::list_download::Updater::Messages tr_session::DefaultTrackersMediator::messages() const
+{
+    return {
+        .fetch_failed = _("Couldn't fetch default trackers: {error} ({error_code})"),
+        .fetch_failed_errmsg = _("Couldn't fetch default trackers: {errmsg}, response code: {error} ({error_code})"),
+        .auto_updated = "Automatically downloaded {count} default trackers",
+        .auto_update_failed = "Couldn't update default trackers",
+    };
+}
+
 // --- tr_session
 
 void tr_session::on_blocklist_settings_changed()
 {
     if (auto* const updater = blocklist_updater()) {
         updater->update_timer();
+    }
+}
+
+void tr_session::on_default_trackers_settings_changed()
+{
+    if (default_trackers_updater_) {
+        default_trackers_updater_->update_timer();
+    }
+}
+
+void tr_session::update_default_trackers(tr_list_update_func on_done)
+{
+    if (default_trackers_updater_) {
+        default_trackers_updater_->update(std::move(on_done));
     }
 }
 

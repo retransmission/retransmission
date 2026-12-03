@@ -477,6 +477,45 @@ TEST_F(AnnounceListTest, parseDuplicateUrl)
     EXPECT_FALSE(announce_list.parse(Text));
 }
 
+TEST_F(AnnounceListTest, parseLenientSkipsLinesItCannotAdd)
+{
+    // shaped like a public tracker list: a tracker per tier, including one
+    // whose protocol libtransmission doesn't speak, a comment, and a duplicate
+    auto constexpr Text =
+        "https://www.example.com/a/announce\n"
+        "\n"
+        "wss://www.example.com/b/announce\n"
+        "\n"
+        "# a comment\n"
+        "\n"
+        "udp://www.example.com:6969/c/announce\n"
+        "\n"
+        "https://www.example.com/a/announce\n"sv;
+
+    auto announce_list = tr_announce_list{};
+    EXPECT_FALSE(announce_list.parse(Text));
+    announce_list.parse_lenient(Text);
+
+    // the skipped lines leave no empty tiers behind
+    auto constexpr ExpectedText =
+        "https://www.example.com/a/announce\n"
+        "\n"
+        "udp://www.example.com:6969/c/announce\n"sv;
+    EXPECT_EQ(ExpectedText, announce_list.to_string());
+    ASSERT_EQ(2U, std::size(announce_list));
+    EXPECT_EQ(0U, announce_list.at(0).tier);
+    EXPECT_EQ(1U, announce_list.at(1).tier);
+}
+
+TEST_F(AnnounceListTest, parseLenientReplacesTheList)
+{
+    auto announce_list = tr_announce_list{};
+    EXPECT_TRUE(announce_list.parse("https://www.example.com/a/announce"sv));
+
+    announce_list.parse_lenient("<html>503 Service Unavailable</html>\n"sv);
+    EXPECT_TRUE(std::empty(announce_list));
+}
+
 TEST_F(AnnounceListTest, addAnnounceListWithSingleTracker)
 {
     auto constexpr Trackers =

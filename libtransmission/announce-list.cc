@@ -237,6 +237,16 @@ void tr_announce_list::add_to_map(tr_variant::Map& setme) const
 
 bool tr_announce_list::parse(std::string_view text)
 {
+    return parse(text, false);
+}
+
+void tr_announce_list::parse_lenient(std::string_view text)
+{
+    parse(text, true);
+}
+
+bool tr_announce_list::parse(std::string_view text, bool const skip_unaddable_lines)
+{
     auto scratch = tr_announce_list{};
 
     auto current_tier = tr_tracker_tier_t{ 0 };
@@ -256,7 +266,7 @@ bool tr_announce_list::parse(std::string_view text)
             }
         } else if (scratch.add(line, current_tier)) {
             ++current_tier_size;
-        } else {
+        } else if (!skip_unaddable_lines) {
             return false;
         }
     }

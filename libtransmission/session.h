@@ -383,6 +383,24 @@ private:
         tr_session& session_;
     };
 
+    class DefaultTrackersMediator final : public tr::list_download::Updater::Mediator
+    {
+    public:
+        explicit DefaultTrackersMediator(tr_session& session) noexcept;
+        void fetch(tr_web::FetchOptions&& options) override;
+        void run_in_session_thread(std::function<void()> func) override;
+        [[nodiscard]] time_t mtime() const override;
+        [[nodiscard]] std::string url() const override;
+        [[nodiscard]] size_t max_size() const noexcept override;
+        [[nodiscard]] std::optional<size_t> set_content(std::string_view content, std::string& error) override;
+        [[nodiscard]] bool updates_enabled() const noexcept override;
+        [[nodiscard]] tr::list_download::Updater::Messages messages() const override;
+        [[nodiscard]] tr::TimerMaker& timer_maker() noexcept override;
+
+    private:
+        tr_session& session_;
+    };
+
     // UDP connectivity used for the DHT and µTP
     class tr_udp_core
     {
@@ -569,12 +587,40 @@ public:
         return settings().default_trackers_str;
     }
 
+    // defaultTrackersStr()'s trackers, then downloaded_default_trackers() while there's a default_trackers_url()
     [[nodiscard]] constexpr auto const& defaultTrackers() const noexcept
     {
         return default_trackers_;
     }
 
     void setDefaultTrackers(std::string_view trackers);
+
+    // where to download more default trackers from, or "" for nowhere
+    [[nodiscard]] constexpr auto const& default_trackers_url() const noexcept
+    {
+        return settings().default_trackers_url;
+    }
+
+    void set_default_trackers_url(std::string_view url);
+
+    [[nodiscard]] auto default_trackers_updates_enabled() const noexcept
+    {
+        return settings().default_trackers_updates_enabled;
+    }
+
+    void set_default_trackers_updates_enabled(bool enabled);
+
+    [[nodiscard]] constexpr auto const& downloaded_default_trackers() const noexcept
+    {
+        return downloaded_default_trackers_;
+    }
+
+    // When the downloaded default trackers were last updated, or 0 if never.
+    [[nodiscard]] time_t downloaded_default_trackers_mtime() const;
+
+    // Download default_trackers_url() and use its trackers.
+    // `on_done` is invoked as tr_blocklistUpdate() describes.
+    void update_default_trackers(tr_list_update_func on_done);
 
     // incomplete dir
 
@@ -1294,6 +1340,17 @@ private:
     // (Re)arm or disarm the auto-update timer after a blocklist setting changes.
     void on_blocklist_settings_changed();
 
+    // (Re)arm or disarm the auto-update timer after a default trackers setting changes.
+    void on_default_trackers_settings_changed();
+
+    // where the downloaded default trackers are kept; its mtime is when they were last updated
+    [[nodiscard]] std::string downloaded_default_trackers_filename() const;
+    void load_downloaded_default_trackers();
+    void set_downloaded_default_trackers(tr_announce_list&& trackers);
+
+    // Rebuild defaultTrackers() and, if they changed, give the public torrents the new list.
+    void rebuild_default_trackers();
+
     static void onIncomingPeerConnection(tr_socket_t fd, void* vsession);
 
     friend class tr::test::SessionTest;
@@ -1457,6 +1514,8 @@ private:
     time_t torrents_loaded_time_ = 0;
 
     tr_announce_list default_trackers_;
+    tr_announce_list manual_default_trackers_; // from defaultTrackersStr()
+    tr_announce_list downloaded_default_trackers_;
 
     tr_session_id session_id_;
 
@@ -1556,6 +1615,13 @@ public:
     std::unique_ptr<tr_dht> dht_;
 
 private:
+    // depends-on: settings_, session_thread_, timer_maker_, web_, config_dir_, torrents_, announcer_
+    DefaultTrackersMediator default_trackers_mediator_{ *this };
+
+    // depends-on: default_trackers_mediator_
+    std::unique_ptr<tr::list_download::Updater> default_trackers_updater_ = std::make_unique<tr::list_download::Updater>(
+        default_trackers_mediator_);
+
     // depends-on: session_thread_, timer_maker_, settings_, torrents_, web_
     std::unique_ptr<tr_rpc_server> rpc_server_;
 

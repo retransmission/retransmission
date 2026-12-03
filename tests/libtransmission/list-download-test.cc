@@ -26,8 +26,11 @@
 
 #include <libtransmission/transmission.h>
 
+#include <libtransmission/announce-list.h>
 #include <libtransmission/list-download.h>
 #include <libtransmission/log.h>
+#include <libtransmission/quark.h>
+#include <libtransmission/session.h>
 #include <libtransmission/timer.h>
 #include <libtransmission/web.h>
 
@@ -739,6 +742,146 @@ TEST_F(BlocklistDownloadTest, updatesMTimeOnSuccess)
     ASSERT_EQ(tr_list_update_status::Ok, result.status);
 
     EXPECT_GT(tr_blocklistGetMTime(session_), 0);
+}
+
+// ---
+// Integration smoke tests: the real tr_session DefaultTrackersMediator end to
+// end over the same loopback HTTP server, plus how the session merges the
+// downloaded trackers with the manual ones.
+
+// A published list as every client gets it: two trackers in two tiers, and
+// lines libtransmission can't add -- a wss tracker and a duplicate.
+auto constexpr TrackerList =
+    "https://www.example.com/a/announce\n"
+    "wss://www.example.com/b/announce\n"
+    "\n"
+    "udp://www.example.com:6969/c/announce\n"
+    "udp://www.example.com:6969/c/announce\n"sv;
+
+// TrackerList's trackers that libtransmission uses
+auto constexpr UsableTrackers =
+    "https://www.example.com/a/announce\n"
+    "\n"
+    "udp://www.example.com:6969/c/announce\n"sv;
+
+class DefaultTrackersDownloadTest : public SessionTest
+{
+protected:
+    void SetUp() override
+    {
+        SessionTest::SetUp();
+        if (!server_) {
+            GTEST_SKIP() << "IPv4 loopback is unavailable";
+        }
+    }
+
+    [[nodiscard]] std::string url() const
+    {
+        return server_->url("/trackers"sv);
+    }
+
+    // Point the session's default trackers URL at the loopback server, kick
+    // off an update, and wait for it to finish. The update invokes its
+    // callback on the session thread, so hand the result back via a promise.
+    [[nodiscard]] tr_list_update_result runUpdate()
+    {
+        auto promise = std::make_shared<std::promise<tr_list_update_result>>();
+        auto future = promise->get_future();
+        session_->run_in_session_thread([this, promise] {
+            session_->set_default_trackers_url(url());
+            session_->update_default_trackers([promise](tr_list_update_result const& result) { promise->set_value(result); });
+        });
+
+        if (future.wait_for(15s) != std::future_status::ready) {
+            EXPECT_TRUE(false) << "default trackers update did not complete";
+            return {};
+        }
+        return future.get();
+    }
+
+    void setManualTrackers(std::string_view const trackers)
+    {
+        blockingRunInSessionThread([this, trackers] { session_->setDefaultTrackers(trackers); });
+    }
+
+    // the trackers that the session adds to public torrents
+    [[nodiscard]] std::string defaultTrackers()
+    {
+        return blockingRunInSessionThread([this] { return session_->defaultTrackers().to_string(); });
+    }
+
+    std::unique_ptr<LoopbackServer> server_ = LoopbackServer::create(TR_AF_INET);
+};
+
+TEST_F(DefaultTrackersDownloadTest, installsTheTrackersItCanUse)
+{
+    server_->setHandler([](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", TrackerList); });
+
+    auto const result = runUpdate();
+    EXPECT_EQ(tr_list_update_status::Ok, result.status);
+    EXPECT_EQ(2U, result.n_entries);
+    EXPECT_TRUE(std::empty(result.message));
+    EXPECT_EQ(UsableTrackers, defaultTrackers());
+}
+
+TEST_F(DefaultTrackersDownloadTest, appendsToTheManualTrackers)
+{
+    setManualTrackers("udp://www.example.com:6969/c/announce\n"sv);
+    server_->setHandler([](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", TrackerList); });
+    ASSERT_EQ(tr_list_update_status::Ok, runUpdate().status);
+
+    // the manual tracker keeps its tier, and the download's copy of it is skipped
+    EXPECT_EQ(
+        "udp://www.example.com:6969/c/announce\n"
+        "\n"
+        "https://www.example.com/a/announce\n"sv,
+        defaultTrackers());
+}
+
+TEST_F(DefaultTrackersDownloadTest, unusableDownloadKeepsTheTrackers)
+{
+    server_->setHandler([](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", TrackerList); });
+    ASSERT_EQ(tr_list_update_status::Ok, runUpdate().status);
+
+    // a body without a usable tracker (e.g. a server error page) is rejected
+    server_->setHandler([](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", "<html>503</html>\n"sv); });
+    auto const result = runUpdate();
+    EXPECT_EQ(tr_list_update_status::InvalidData, result.status);
+    EXPECT_EQ(UsableTrackers, defaultTrackers());
+}
+
+TEST_F(DefaultTrackersDownloadTest, clearingTheUrlStopsUsingTheDownloadedTrackers)
+{
+    static auto constexpr ManualTrackers = "udp://www.example.com:6969/manual/announce\n"sv;
+    setManualTrackers(ManualTrackers);
+    server_->setHandler([](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", TrackerList); });
+    ASSERT_EQ(tr_list_update_status::Ok, runUpdate().status);
+
+    blockingRunInSessionThread([this] { session_->set_default_trackers_url(""sv); });
+    EXPECT_EQ(ManualTrackers, defaultTrackers());
+}
+
+TEST_F(DefaultTrackersDownloadTest, usesTheDownloadedTrackersAfterARestart)
+{
+    server_->setHandler([](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", TrackerList); });
+    ASSERT_EQ(tr_list_update_status::Ok, runUpdate().status);
+    closeSession();
+
+    auto settings = quietSettings();
+    settings.insert_or_assign(TR_KEY_default_trackers_url, url());
+    auto* const session = tr_sessionInit(sandboxDir(), false, settings);
+    EXPECT_EQ(UsableTrackers, session->defaultTrackers().to_string());
+    tr_sessionClose(session, 1);
+}
+
+TEST_F(DefaultTrackersDownloadTest, updatesMTimeOnSuccess)
+{
+    EXPECT_EQ(0, session_->downloaded_default_trackers_mtime());
+
+    server_->setHandler([](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", TrackerList); });
+    ASSERT_EQ(tr_list_update_status::Ok, runUpdate().status);
+
+    EXPECT_GT(session_->downloaded_default_trackers_mtime(), 0);
 }
 
 } // namespace

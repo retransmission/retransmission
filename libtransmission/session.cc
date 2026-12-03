@@ -693,6 +693,8 @@ void tr_session::initImpl(init_data& data)
     blocklists_.load(blocklist_dir_, blocklist_enabled());
     blocklist_updater_->update_timer();
 
+    load_downloaded_default_trackers();
+
     tr_logAddInfo(
         fmt::format(
             "{appname} version {version} starting",
@@ -763,6 +765,12 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
     if (auto const& val = new_settings.default_trackers_str; force || val != old_settings.default_trackers_str) {
         setDefaultTrackers(val);
     }
+
+    if (auto const& val = new_settings.default_trackers_url; force || val != old_settings.default_trackers_url) {
+        set_default_trackers_url(val);
+    }
+
+    set_default_trackers_updates_enabled(new_settings.default_trackers_updates_enabled);
 
     bool const utp_changed = new_settings.utp_enabled != old_settings.utp_enabled;
 
@@ -1344,9 +1352,10 @@ void tr_session::closeImplPart1(std::promise<void>* closed_promise, std::chrono:
     save_timer_.reset();
     queue_timer_.reset();
     now_timer_.reset();
-    // before rpc_server_: ~Updater answers pending blocklist_update requests,
+    // before rpc_server_: ~Updater answers pending list update requests, e.g. blocklist_update,
     // and answering one from an HTTP client writes to an evhttp request that rpc_server_ owns.
     blocklist_updater_.reset();
+    default_trackers_updater_.reset();
     rpc_server_.reset();
     dht_.reset();
     lpd_.reset();
@@ -1766,13 +1775,59 @@ void tr_sessionSetCompleteVerifyEnabled(tr_session* session, bool enabled)
 
 void tr_session::setDefaultTrackers(std::string_view trackers)
 {
-    auto const oldval = default_trackers_;
-
     settings_.default_trackers_str = trackers;
-    default_trackers_.parse(trackers);
+    manual_default_trackers_.parse(trackers);
+    rebuild_default_trackers();
+}
+
+void tr_session::set_default_trackers_url(std::string_view url)
+{
+    settings_.default_trackers_url = url;
+    rebuild_default_trackers();
+    on_default_trackers_settings_changed();
+}
+
+void tr_session::set_default_trackers_updates_enabled(bool enabled)
+{
+    settings_.default_trackers_updates_enabled = enabled;
+    on_default_trackers_settings_changed();
+}
+
+std::string tr_session::downloaded_default_trackers_filename() const
+{
+    return std::string{ tr_pathbuf{ configDir(), "/default-trackers.txt"sv }.sv() };
+}
+
+time_t tr_session::downloaded_default_trackers_mtime() const
+{
+    auto const info = tr_sys_path_get_info(downloaded_default_trackers_filename());
+    return info ? info->last_modified_at : 0;
+}
+
+void tr_session::load_downloaded_default_trackers()
+{
+    if (auto content = std::vector<char>{}; tr_file_read(downloaded_default_trackers_filename(), content)) {
+        downloaded_default_trackers_.parse_lenient({ std::data(content), std::size(content) });
+    }
+}
+
+void tr_session::set_downloaded_default_trackers(tr_announce_list&& trackers)
+{
+    downloaded_default_trackers_ = std::move(trackers);
+    rebuild_default_trackers();
+}
+
+void tr_session::rebuild_default_trackers()
+{
+    // the downloaded trackers come second, so they never displace a manual one
+    auto trackers = manual_default_trackers_;
+    if (!std::empty(default_trackers_url())) {
+        trackers.add(downloaded_default_trackers_);
+    }
 
     // if the list changed, update all the public torrents
-    if (default_trackers_ != oldval) {
+    if (trackers != default_trackers_) {
+        default_trackers_ = std::move(trackers);
         for (auto* const tor : torrents()) {
             if (tor->is_public()) {
                 announcer_->resetTorrent(tor);
