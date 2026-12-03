@@ -1649,9 +1649,9 @@ private:
                 job.on_placed(job.id, job.target.parent);
             }
 
-            // NOLINTNEXTLINE(bugprone-exception-escape): falsely reports on MSVC STL's std::set move constructor
             post_admin(
                 short_lane_,
+                // NOLINTNEXTLINE(bugprone-exception-escape): falsely reports on MSVC STL's std::set move constructor
                 [this, job = std::move(job), leftovers = std::move(*leftovers)] mutable {
                     detail::remove_leftovers(board_, leftovers, job.target);
                     post_completion([this, job = std::move(job)] { finish_move(job, {}); });
