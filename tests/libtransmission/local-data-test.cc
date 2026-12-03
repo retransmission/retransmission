@@ -444,6 +444,7 @@ TEST_F(LocalDataWorkersTest, activityCombinesConcurrentWritesOfTheSameTorrent)
     // Non-adjacent spans so each worker takes one run at the same time.
     writeBlocks(local_data, 0U, BlockSize, [&n_done] { ++n_done; });
     writeBlocks(local_data, 2U * BlockSize, 3U * BlockSize, [&n_done] { ++n_done; });
+    runMarshaled();
 
     {
         auto lock = std::unique_lock{ mu };
@@ -1906,14 +1907,35 @@ TEST_F(LocalDataThreadlessTest, writesThatArriveDuringASweepWaitForTheNext)
     write_block(0U);
     write_block(2U);
     write_block(6U);
+    tr::detail::deliver(*local_data);
     ASSERT_TRUE(tr::detail::step(*local_data));
 
     // block 4 arrives ahead of where the sweep has got to...
     write_block(4U);
+    tr::detail::deliver(*local_data);
 
     // ...and is still written after the rest of the sweep
     tr::test::runThreadlessDiskIo(*local_data);
     EXPECT_EQ((std::vector<size_t>{ 0U, 2U, 6U, 4U }), order);
+
+    tr::detail::shutdown(*local_data);
+}
+
+TEST_F(LocalDataThreadlessTest, writesIssuedInOnePassCoalesceBeforeWorkersTakeThem)
+{
+    auto const local_data = makeThreadless(makeDescriptor({ { "data.bin", 4U * BlockSize } }, 4U * BlockSize), 2U);
+    tr::detail::set_workers_paused(*local_data, true);
+
+    auto n_done = size_t{};
+    writeBlocks(*local_data, 0U, 4U * BlockSize, [&n_done] { ++n_done; });
+
+    // Staged writes wait for the pass's flush before any worker sees them.
+    EXPECT_FALSE(tr::detail::step(*local_data, DiskThread::Worker));
+
+    tr::test::runThreadlessDiskIo(*local_data);
+    EXPECT_EQ(4U, n_done);
+    EXPECT_EQ(4U, local_data->stats().blocks_written);
+    EXPECT_EQ(1U, local_data->stats().write_runs);
 
     tr::detail::shutdown(*local_data);
 }
@@ -2287,6 +2309,7 @@ TEST_F(LocalDataThreadlessTest, aVerifyGetsATurnUnderSteadyLoad)
     auto n_turns = size_t{};
     for (auto block = 1U; block <= NBlocks && !hashed; ++block) {
         writeBlocks(*local_data, block * BlockSize, (block + 1U) * BlockSize, [] {});
+        tr::detail::deliver(*local_data);
         EXPECT_TRUE(tr::detail::step(*local_data, DiskThread::Worker)); // takes a turn
         EXPECT_TRUE(tr::detail::step(*local_data, DiskThread::Worker)); // and does it
         tr::detail::deliver(*local_data);
@@ -2440,6 +2463,7 @@ TEST_F(LocalDataThreadlessTest, syncFileSuffixClosesAndRenamesOnShortLaneWithout
     auto read_a = ReadResult{};
     readInto(*local_data, 0U, BlockSize, read_a);
 
+    tr::detail::deliver(*local_data);
     while (tr::detail::step(*local_data, DiskThread::Worker)) {
     }
     tr::detail::deliver(*local_data);

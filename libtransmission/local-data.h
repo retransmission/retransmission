@@ -357,7 +357,7 @@ bool step(LocalData& local_data, DiskThread which = DiskThread::Any);
 
 // Does now what the backend left for the session thread to do later:
 // delivers the callbacks of the ops that have finished, and hands the
-// reads that waited for that to the workers.
+// staged reads and writes to the workers.
 void deliver(LocalData& local_data);
 
 // Deliver every outstanding completion and stop the workers, blocking

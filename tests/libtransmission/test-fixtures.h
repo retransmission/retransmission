@@ -134,11 +134,12 @@ inline bool waitFor(
     return std::empty(rest) ? value : std::nullopt;
 }
 
-// On a tr::LocalData started threadless, does the disk work waiting on
-// the threads of `which`, then delivers its callbacks. What those enqueue
-// waits for the next call.
+// On a tr::LocalData started threadless, flushes any staged ops, does
+// the disk work waiting on the threads of `which`, then delivers its
+// callbacks. What those enqueue waits for the next call.
 inline void runThreadlessDiskIo(tr::LocalData& local_data, tr::detail::DiskThread const which = tr::detail::DiskThread::Any)
 {
+    tr::detail::deliver(local_data);
     while (tr::detail::step(local_data, which)) {
     }
     tr::detail::deliver(local_data);
