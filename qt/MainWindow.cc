@@ -275,12 +275,12 @@ void MainWindow::onSessionSourceChanged()
     model_.clear();
 
     if (session_.is_embedded()) {
+        ui_.networkLabel->hide();
+        network_timer_.stop();
+    } else {
         updateNetworkLabel();
         ui_.networkLabel->show();
         network_timer_.start(1000);
-    } else {
-        ui_.networkLabel->hide();
-        network_timer_.stop();
     }
 }
 
