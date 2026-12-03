@@ -886,6 +886,25 @@ TEST_F(DefaultTrackersDownloadTest, usesTheDownloadedTrackersAfterARestart)
     tr_sessionClose(session, 1);
 }
 
+TEST_F(DefaultTrackersDownloadTest, startingWithoutADownloadedListLogsNoError)
+{
+    // restart with the message queue on, to see what startup logs
+    closeSession();
+    auto const old_level = tr_logGetLevel();
+    tr_logClearQueue();
+    tr_logSetLevel(TR_LOG_ERROR);
+
+    auto* const session = tr_sessionInit(sandboxDir(), true, quietSettings());
+    auto const logged = tr_logGetQueue();
+    tr_sessionClose(session, 1);
+
+    EXPECT_FALSE(
+        std::ranges::any_of(logged, [](tr_log_message const& msg) { return msg.message.contains("default-trackers.txt"sv); }));
+
+    tr_logSetQueueEnabled(false);
+    tr_logSetLevel(old_level);
+}
+
 TEST_F(DefaultTrackersDownloadTest, updatesMTimeOnSuccess)
 {
     EXPECT_EQ(0, session_->downloaded_default_trackers_mtime());

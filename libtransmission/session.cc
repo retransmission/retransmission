@@ -1813,7 +1813,9 @@ time_t tr_session::downloaded_default_trackers_mtime() const
 
 void tr_session::load_downloaded_default_trackers()
 {
-    if (auto content = std::vector<char>{}; tr_file_read(downloaded_default_trackers_filename(), content)) {
+    // Never downloading a list is normal, but tr_file_read() logs a missing file as an error.
+    auto const filename = downloaded_default_trackers_filename();
+    if (auto content = std::vector<char>{}; tr_sys_path_exists(filename) && tr_file_read(filename, content)) {
         downloaded_default_trackers_.parse_lenient({ std::data(content), std::size(content) });
     }
 }
