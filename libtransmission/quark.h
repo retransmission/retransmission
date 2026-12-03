@@ -145,6 +145,7 @@ enum // NOLINT(performance-enum-size)
     TR_KEY_default_trackers_update,
     TR_KEY_default_trackers_updates_enabled,
     TR_KEY_default_trackers_url,
+    TR_KEY_default_trackers_url_enabled,
     TR_KEY_delete_local_data_kebab_APICOMPAT,
     TR_KEY_delete_local_data,
     TR_KEY_desired_available_camel_APICOMPAT,

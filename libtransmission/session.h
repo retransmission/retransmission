@@ -587,7 +587,7 @@ public:
         return settings().default_trackers_str;
     }
 
-    // defaultTrackersStr()'s trackers, then downloaded_default_trackers() while there's a default_trackers_url()
+    // defaultTrackersStr()'s trackers, then downloaded_default_trackers() while default_trackers_url_enabled()
     [[nodiscard]] constexpr auto const& defaultTrackers() const noexcept
     {
         return default_trackers_;
@@ -595,13 +595,20 @@ public:
 
     void setDefaultTrackers(std::string_view trackers);
 
-    // where to download more default trackers from, or "" for nowhere
+    // where to download more default trackers from
     [[nodiscard]] constexpr auto const& default_trackers_url() const noexcept
     {
         return settings().default_trackers_url;
     }
 
     void set_default_trackers_url(std::string_view url);
+
+    [[nodiscard]] auto default_trackers_url_enabled() const noexcept
+    {
+        return settings().default_trackers_url_enabled;
+    }
+
+    void set_default_trackers_url_enabled(bool enabled);
 
     [[nodiscard]] auto default_trackers_updates_enabled() const noexcept
     {

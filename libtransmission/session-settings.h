@@ -79,6 +79,7 @@ public:
     bool blocklist_enabled = false;
     bool blocklist_updates_enabled = true;
     bool default_trackers_updates_enabled = true;
+    bool default_trackers_url_enabled = false;
     bool dht_enabled = true;
     bool download_queue_enabled = true;
     bool idle_seeding_limit_enabled = false;
@@ -137,7 +138,7 @@ public:
     std::string bind_address_ipv6;
     std::string blocklist_url = "http://www.example.com/blocklist";
     std::string default_trackers_str;
-    std::string default_trackers_url;
+    std::string default_trackers_url = "http://www.example.com/trackers";
     std::string download_dir = get_default_download_dir();
     std::string incomplete_dir = download_dir; // declare after download_dir
     std::string peer_congestion_algorithm;
@@ -178,6 +179,7 @@ public:
         Field<&SessionSettings::default_trackers_str>{ TR_KEY_default_trackers },
         Field<&SessionSettings::default_trackers_updates_enabled>{ TR_KEY_default_trackers_updates_enabled },
         Field<&SessionSettings::default_trackers_url>{ TR_KEY_default_trackers_url },
+        Field<&SessionSettings::default_trackers_url_enabled>{ TR_KEY_default_trackers_url_enabled },
         Field<&SessionSettings::dht_enabled>{ TR_KEY_dht_enabled },
         Field<&SessionSettings::disk_io_threads>{ TR_KEY_disk_io_threads },
         Field<&SessionSettings::disk_write_budget_mib>{ TR_KEY_disk_write_budget_mib },

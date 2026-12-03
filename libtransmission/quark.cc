@@ -133,6 +133,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "default_trackers_update"sv, // rpc
     "default_trackers_updates_enabled"sv, // gtk app, qt app, rpc, tr_session::Settings
     "default_trackers_url"sv, // gtk app, qt app, rpc, tr_session::Settings
+    "default_trackers_url_enabled"sv, // gtk app, qt app, rpc, tr_session::Settings
     "delete-local-data"sv, // rpc
     "delete_local_data"sv, // rpc
     "desiredAvailable"sv, // rpc

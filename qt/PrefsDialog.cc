@@ -340,19 +340,17 @@ void PrefsDialog::initNetworkTab()
     initWidget(ui_.enableDhtCheck, TR_KEY_dht_enabled);
     initWidget(ui_.enableLpdCheck, TR_KEY_lpd_enabled);
     initWidget(ui_.defaultTrackersPlainTextEdit, TR_KEY_default_trackers);
+    initWidget(ui_.defaultTrackersUrlCheck, TR_KEY_default_trackers_url_enabled);
     initWidget(ui_.defaultTrackersUrlEdit, TR_KEY_default_trackers_url);
     initWidget(ui_.autoUpdateDefaultTrackersCheck, TR_KEY_default_trackers_updates_enabled);
 
-    // the tracker list's controls need a URL to download the list from
-    auto const url_dependents = QWidgetList{ ui_.defaultTrackersStatusLabel,
-                                             ui_.defaultTrackersDateLabel,
-                                             ui_.updateDefaultTrackersButton,
-                                             ui_.autoUpdateDefaultTrackersCheck };
-    for (auto* const w : url_dependents) {
-        addUpdater<QString>(w, TR_KEY_default_trackers_url, [](QWidget* const widget, QString const& url) {
-            widget->setEnabled(!url.isEmpty());
-        });
-    }
+    bindEnabled(
+        { ui_.defaultTrackersUrlEdit,
+          ui_.defaultTrackersStatusLabel,
+          ui_.defaultTrackersDateLabel,
+          ui_.updateDefaultTrackersButton,
+          ui_.autoUpdateDefaultTrackersCheck },
+        { TR_KEY_default_trackers_url_enabled });
 
     auto* cr = new ColumnResizer{ this };
     cr->addLayout(ui_.incomingPeersSectionLayout);

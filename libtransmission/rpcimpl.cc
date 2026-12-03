@@ -2139,6 +2139,15 @@ using SessionAccessors = std::pair<SessionGetter, SessionSetter>;
         });
 
     map.try_emplace(
+        TR_KEY_default_trackers_url_enabled,
+        [](tr_session const& src) -> tr_variant { return src.default_trackers_url_enabled(); },
+        [](tr_session& tgt, tr_variant const& src, ErrorInfo& /*err*/) {
+            if (auto const val = src.value_if<bool>()) {
+                tgt.set_default_trackers_url_enabled(*val);
+            }
+        });
+
+    map.try_emplace(
         TR_KEY_dht_enabled,
         [](tr_session const& src) -> tr_variant { return src.allowsDHT(); },
         [](tr_session& tgt, tr_variant const& src, ErrorInfo& /*err*/) {

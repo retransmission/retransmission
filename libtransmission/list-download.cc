@@ -449,7 +449,7 @@ std::optional<size_t> tr_session::DefaultTrackersMediator::set_content(std::stri
 
 bool tr_session::DefaultTrackersMediator::updates_enabled() const noexcept
 {
-    return session_.default_trackers_updates_enabled();
+    return session_.default_trackers_url_enabled() && session_.default_trackers_updates_enabled();
 }
 
 tr::list_download::Updater::Messages tr_session::DefaultTrackersMediator::messages() const

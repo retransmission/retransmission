@@ -1010,7 +1010,6 @@ private:
     Gtk::SpinButton* portSpin_ = nullptr;
 
     Gtk::Button* updateDefaultTrackersButton_ = nullptr;
-    Gtk::CheckButton* default_trackers_autoupdate_check_ = nullptr;
     Gtk::Label* default_trackers_label_ = nullptr;
     Gtk::Label* default_trackers_date_label_ = nullptr;
 
@@ -1125,16 +1124,8 @@ void NetworkPage::onDefaultTrackersUpdate()
 
 void NetworkPage::on_default_trackers_url_changed(Gtk::Editable* e)
 {
-    // the tracker list's controls need a URL to download the list from
     auto const url = e->get_chars(0, -1);
-    auto const sensitive = tr_urlIsValid(url.c_str());
-    auto const url_dependents = std::array<Gtk::Widget*, 4U>{ updateDefaultTrackersButton_,
-                                                              default_trackers_autoupdate_check_,
-                                                              default_trackers_label_,
-                                                              default_trackers_date_label_ };
-    for (auto* const widget : url_dependents) {
-        widget->set_sensitive(sensitive);
-    }
+    updateDefaultTrackersButton_->set_sensitive(tr_urlIsValid(url.c_str()));
 }
 
 NetworkPage::NetworkPage(
@@ -1148,8 +1139,6 @@ NetworkPage::NetworkPage(
     , portButton_(get_widget<Gtk::Button>("test_listening_port_button"))
     , portSpin_(init_spin_button<uint16_t>("listening_port_spin", TR_KEY_peer_port, 1, std::numeric_limits<uint16_t>::max(), 1))
     , updateDefaultTrackersButton_(get_widget<Gtk::Button>("update_default_trackers_button"))
-    , default_trackers_autoupdate_check_(
-          init_check_button("default_trackers_autoupdate_check", TR_KEY_default_trackers_updates_enabled))
     , default_trackers_label_(get_widget<Gtk::Label>("default_trackers_stats_label"))
     , default_trackers_date_label_(get_widget<Gtk::Label>("default_trackers_date_label"))
 {
@@ -1176,10 +1165,12 @@ NetworkPage::NetworkPage(
     init_check_button("enable_lpd_check", TR_KEY_lpd_enabled);
     init_text_view("default_trackers_view", TR_KEY_default_trackers);
 
+    init_check_button("default_trackers_url_check", TR_KEY_default_trackers_url_enabled);
     auto* const default_trackers_url_entry = init_entry("default_trackers_url_entry", TR_KEY_default_trackers_url);
     default_trackers_url_entry->signal_changed().connect(
         [this, default_trackers_url_entry] { on_default_trackers_url_changed(default_trackers_url_entry); });
     on_default_trackers_url_changed(default_trackers_url_entry);
+    init_check_button("default_trackers_autoupdate_check", TR_KEY_default_trackers_updates_enabled);
 
     updateDefaultTrackersButton_->signal_clicked().connect([this] { onDefaultTrackersUpdate(); });
     default_trackers_updated_tag_ = core_->default_trackers_updated.connect_scoped(

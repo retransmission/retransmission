@@ -1499,13 +1499,14 @@ To add a new primary URL, add it after a blank line.]]></property>
                           </packing>
                         </child>
                         <child>
-                          <object class="GtkLabel" id="default_trackers_url_label">
+                          <object class="GtkCheckButton" id="default_trackers_url_check">
+                            <property name="label" translatable="yes">Enable trac_ker list:</property>
                             <property name="visible">True</property>
-                            <property name="can-focus">False</property>
-                            <property name="label" translatable="yes">Download _more from:</property>
+                            <property name="can-focus">True</property>
+                            <property name="receives-default">False</property>
+                            <property name="valign">center</property>
                             <property name="use-underline">True</property>
-                            <property name="mnemonic-widget">default_trackers_url_entry</property>
-                            <property name="xalign">0</property>
+                            <property name="draw-indicator">True</property>
                           </object>
                           <packing>
                             <property name="left-attach">0</property>
@@ -1515,6 +1516,7 @@ To add a new primary URL, add it after a blank line.]]></property>
                         <child>
                           <object class="GtkEntry" id="default_trackers_url_entry">
                             <property name="visible">True</property>
+                            <property name="sensitive" bind-source="default_trackers_url_check" bind-property="active" bind-flags="sync-create">False</property>
                             <property name="can-focus">True</property>
                             <property name="tooltip-text" translatable="yes">The address of a list of trackers to use after the ones above.</property>
                             <property name="hexpand">True</property>
@@ -1545,6 +1547,7 @@ To add a new primary URL, add it after a blank line.]]></property>
                             <child>
                               <object class="GtkLabel" id="default_trackers_stats_label">
                                 <property name="visible">True</property>
+                                <property name="sensitive" bind-source="default_trackers_url_check" bind-property="active" bind-flags="sync-create">False</property>
                                 <property name="can-focus">False</property>
                                 <property name="hexpand">True</property>
                                 <property name="xalign">0</property>
@@ -1583,6 +1586,7 @@ To add a new primary URL, add it after a blank line.]]></property>
                           <object class="GtkCheckButton" id="default_trackers_autoupdate_check">
                             <property name="label" translatable="yes">_Automatically update weekly</property>
                             <property name="visible">True</property>
+                            <property name="sensitive" bind-source="default_trackers_url_check" bind-property="active" bind-flags="sync-create">False</property>
                             <property name="can-focus">True</property>
                             <property name="receives-default">False</property>
                             <property name="valign">center</property>
@@ -1599,6 +1603,7 @@ To add a new primary URL, add it after a blank line.]]></property>
                         <child>
                           <object class="GtkLabel" id="default_trackers_date_label">
                             <property name="visible">True</property>
+                            <property name="sensitive" bind-source="default_trackers_url_check" bind-property="active" bind-flags="sync-create">False</property>
                             <property name="can-focus">False</property>
                             <property name="hexpand">True</property>
                             <property name="xalign">0</property>
@@ -2155,7 +2160,7 @@ To add a new primary URL, add it after a blank line.]]></property>
       <widget name="listening_port_label"/>
       <widget name="max_torrent_peers_label"/>
       <widget name="max_total_peers_label"/>
-      <widget name="default_trackers_url_label"/>
+      <widget name="default_trackers_url_check"/>
     </widgets>
   </object>
   <object class="GtkSizeGroup" id="privacy_page_labels_width_group">

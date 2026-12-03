@@ -601,7 +601,8 @@ Response parameters: `path`, `name`, and `id`, holding the torrent ID integer
 | `default_trackers_date` | number | Unix time of the last successful `default_trackers_update`, or 0 if never (read-only)
 | `default_trackers_size` | number | number of trackers that `default_trackers_update` last downloaded (read-only)
 | `default_trackers_updates_enabled` | boolean | true means the `default_trackers_url` list is periodically re-downloaded on its own
-| `default_trackers_url` | string | location of a tracker list whose trackers public torrents get after `default_trackers`, or an empty string for none
+| `default_trackers_url` | string | location of the tracker list to use for `default_trackers_update`
+| `default_trackers_url_enabled` | boolean | true means public torrents get the `default_trackers_url` list's trackers after `default_trackers`
 | `dht_enabled` | boolean | true means allow DHT in public torrents
 | `download_dir` | string | default path to download torrents
 | `download_dir_free_space` | number |  **DEPRECATED** Use the `free_space` method instead.
@@ -869,8 +870,8 @@ Request parameters: none
 Response parameters: a number `default_trackers_size`
 
 Downloads the tracker list at `default_trackers_url` and returns how many of its
-trackers libtransmission can use. Public torrents get those trackers after the
-ones in `default_trackers`.
+trackers libtransmission can use. While `default_trackers_url_enabled` is true,
+public torrents get those trackers after the ones in `default_trackers`.
 
 The list has the format of `default_trackers`, and may be compressed as for
 `blocklist_update`. Lines that aren't usable announce URLs are skipped. On
@@ -1225,5 +1226,7 @@ Transmission 4.2.0 (`rpc_version_semver` 6.1.0, `rpc_version`: 20)
 | `session_set` | new arg `default_trackers_updates_enabled`
 | `session_get` | new arg `default_trackers_url`
 | `session_set` | new arg `default_trackers_url`
+| `session_get` | new arg `default_trackers_url_enabled`
+| `session_set` | new arg `default_trackers_url_enabled`
 | `session_stats` | :warning: **DEPRECATED** `active_torrent_count`. Use `unpaused_torrent_count` instead; it will be removed in Transmission 5.0.0.
 | `session_get` | :warning: **DEPRECATED** `cache_size_mib`. The memory cache is being removed, making this setting moot. The setting will still be gettable and settable via RPC `session_get` and `session_set` until Transmission 5.0.0 to avoid client breakage, but it will be otherwise unused in libtransmission. Clients should stop using this key.

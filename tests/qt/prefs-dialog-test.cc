@@ -13,8 +13,6 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QLabel>
-#include <QLineEdit>
-#include <QPushButton>
 #include <QSignalSpy>
 #include <QString>
 #include <QTabWidget>
@@ -244,46 +242,6 @@ private slots:
         QVERIFY(all_hidden());
     }
 
-    // The tracker list's controls need a URL to download the list from.
-    void default_trackers_controls_follow_the_url()
-    {
-        auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
-        QVERIFY(QDir{}.mkpath(dl_dir));
-
-        auto prefs = Prefs{};
-        writeQuietSettings(sandboxDir());
-        setLocalPrefs(prefs, dl_dir);
-
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
-        session.restart();
-
-        auto dialog = PrefsDialog{ session, prefs };
-        QVERIFY(drainFreeSpace(dialog));
-
-        auto* const url_edit = dialog.findChild<QLineEdit*>(QStringLiteral("defaultTrackersUrlEdit"));
-        auto const* const update_button = dialog.findChild<QPushButton*>(QStringLiteral("updateDefaultTrackersButton"));
-        auto const* const auto_update_check = dialog.findChild<QCheckBox*>(QStringLiteral("autoUpdateDefaultTrackersCheck"));
-        QVERIFY(url_edit != nullptr);
-        QVERIFY(update_button != nullptr);
-        QVERIFY(auto_update_check != nullptr);
-        if (url_edit == nullptr || update_button == nullptr || auto_update_check == nullptr) {
-            return;
-        }
-
-        QVERIFY(url_edit->text().isEmpty());
-        QVERIFY(!update_button->isEnabled());
-        QVERIFY(!auto_update_check->isEnabled());
-
-        auto const url = QStringLiteral("https://example.com/trackers.txt");
-        QTest::keyClicks(url_edit, url);
-        QTest::keyClick(url_edit, Qt::Key_Return);
-
-        QCOMPARE(prefs.get<QString>(TR_KEY_default_trackers_url), url);
-        QVERIFY(update_button->isEnabled());
-        QVERIFY(auto_update_check->isEnabled());
-    }
-
     // A port test's result stays with the dialog that ran it, since the port can change state.
     void opening_the_dialog_forgets_the_last_port_test()
     {
@@ -328,6 +286,7 @@ private slots:
         setLocalPrefs(prefs, dl_dir);
         prefs.set(TR_KEY_speed_limit_up_enabled, false);
         prefs.set(TR_KEY_watch_dir_enabled, false);
+        prefs.set(TR_KEY_default_trackers_url_enabled, false);
 
         auto rpc = RpcClient{};
         auto session = Session{ sandboxDir(), prefs, rpc };
@@ -339,6 +298,7 @@ private slots:
         auto constexpr Pairs = std::array{
             std::pair{ "uploadSpeedLimitCheck", "uploadSpeedLimitSpin" },
             std::pair{ "watchDirCheck", "watchDirStack" },
+            std::pair{ "defaultTrackersUrlCheck", "defaultTrackersUrlEdit" },
         };
         for (auto const& [check_name, dependent_name] : Pairs) {
             auto* const check = dialog.findChild<QCheckBox*>(QString::fromUtf8(check_name));

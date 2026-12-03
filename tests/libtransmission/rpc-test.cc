@@ -686,6 +686,7 @@ TEST_F(RpcTest, sessionGet)
         TR_KEY_default_trackers_size,
         TR_KEY_default_trackers_updates_enabled,
         TR_KEY_default_trackers_url,
+        TR_KEY_default_trackers_url_enabled,
         TR_KEY_dht_enabled,
         TR_KEY_download_dir,
         TR_KEY_download_dir_free_space,

@@ -172,6 +172,7 @@ struct SessionPrefs {
     bool blocklist_enabled_ = {};
     bool blocklist_updates_enabled_ = {};
     bool default_trackers_updates_enabled_ = {};
+    bool default_trackers_url_enabled_ = {};
     bool dht_enabled_ = {};
     bool dspeed_enabled_ = {};
     bool idle_limit_enabled_ = {};
@@ -207,6 +208,7 @@ struct SessionPrefs {
         Field<&SessionPrefs::default_trackers_>{ TR_KEY_default_trackers },
         Field<&SessionPrefs::default_trackers_updates_enabled_>{ TR_KEY_default_trackers_updates_enabled },
         Field<&SessionPrefs::default_trackers_url_>{ TR_KEY_default_trackers_url },
+        Field<&SessionPrefs::default_trackers_url_enabled_>{ TR_KEY_default_trackers_url_enabled },
         Field<&SessionPrefs::dht_enabled_>{ TR_KEY_dht_enabled },
         Field<&SessionPrefs::download_dir_>{ TR_KEY_download_dir },
         Field<&SessionPrefs::download_queue_size_>{ TR_KEY_download_queue_size },

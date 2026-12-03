@@ -197,27 +197,16 @@ export class PrefsDialog extends EventTarget {
     return { check, label, root };
   }
 
-  // Enables `element` while `isEnabled()` holds,
-  // rechecking it whenever the session updates `control`.
-  static _enableWhile(element, control, isEnabled) {
+  static _enableIfChecked(element, check) {
     const callback = () => {
-      const enabled = isEnabled();
       if (element.tagName === 'INPUT') {
-        setEnabled(element, enabled);
+        setEnabled(element, check.checked);
       } else {
-        element.classList.toggle('disabled', !enabled);
+        element.classList.toggle('disabled', !check.checked);
       }
     };
-    control.addEventListener('session-change', callback);
+    check.addEventListener('session-change', callback);
     callback();
-  }
-
-  static _enableIfChecked(element, check) {
-    PrefsDialog._enableWhile(element, check, () => check.checked);
-  }
-
-  static _enableIfFilled(element, input) {
-    PrefsDialog._enableWhile(element, input, () => input.value !== '');
   }
 
   static _getProtocolHandlerRegistered() {
@@ -770,36 +759,41 @@ export class PrefsDialog extends EventTarget {
     root.append(textarea);
     const default_trackers_textarea = textarea;
 
-    label = document.createElement('label');
-    label.textContent = 'Download more from:';
-    root.append(label);
+    cal = PrefsDialog._createCheckAndLabel(
+      'default-trackers-url-enabled-div',
+      'Enable tracker list:',
+    );
+    cal.check.dataset.key = 'default_trackers_url_enabled';
+    root.append(cal.root);
+    const default_trackers_url_enabled_check = cal.check;
 
     input = document.createElement('input');
     input.type = 'url';
+    input.value = 'http://www.example.com/trackers';
     input.dataset.key = 'default_trackers_url';
-    input.id = makeUUID();
     input.title =
       'The address of a list of trackers to use after the ones above.';
-    label.setAttribute('for', input.id);
     root.append(input);
+    PrefsDialog._enableIfChecked(input, cal.check);
     const default_trackers_url_input = input;
 
     label = document.createElement('label');
     label.dataset.key = 'default_trackers_size';
     label.classList.add('default-trackers-size-label');
-    PrefsDialog._enableIfFilled(label, input);
+    PrefsDialog._enableIfChecked(label, cal.check);
     root.append(label);
 
     const button = document.createElement('button');
     button.classList.add('default-trackers-update-button');
     button.textContent = 'Update';
-    PrefsDialog._enableIfFilled(button, input);
     root.append(button);
+    PrefsDialog._enableIfChecked(button, cal.check);
     const default_trackers_update_button = button;
 
     return {
       default_trackers_textarea,
       default_trackers_update_button,
+      default_trackers_url_enabled_check,
       default_trackers_url_input,
       port_forwarding_check,
       port_input,

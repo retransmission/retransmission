@@ -770,6 +770,7 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
         set_default_trackers_url(val);
     }
 
+    set_default_trackers_url_enabled(new_settings.default_trackers_url_enabled);
     set_default_trackers_updates_enabled(new_settings.default_trackers_updates_enabled);
 
     bool const utp_changed = new_settings.utp_enabled != old_settings.utp_enabled;
@@ -1783,6 +1784,12 @@ void tr_session::setDefaultTrackers(std::string_view trackers)
 void tr_session::set_default_trackers_url(std::string_view url)
 {
     settings_.default_trackers_url = url;
+    on_default_trackers_settings_changed();
+}
+
+void tr_session::set_default_trackers_url_enabled(bool enabled)
+{
+    settings_.default_trackers_url_enabled = enabled;
     rebuild_default_trackers();
     on_default_trackers_settings_changed();
 }
@@ -1821,7 +1828,7 @@ void tr_session::rebuild_default_trackers()
 {
     // the downloaded trackers come second, so they never displace a manual one
     auto trackers = manual_default_trackers_;
-    if (!std::empty(default_trackers_url())) {
+    if (default_trackers_url_enabled()) {
         trackers.add(downloaded_default_trackers_);
     }
 

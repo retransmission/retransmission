@@ -821,12 +821,9 @@ To add a new primary URL, add it after a blank line.</string>
            </widget>
           </item>
           <item row="1" column="0">
-           <widget class="QLabel" name="defaultTrackersUrlLabel">
+           <widget class="QCheckBox" name="defaultTrackersUrlCheck">
             <property name="text">
-             <string>Download &amp;more from:</string>
-            </property>
-            <property name="buddy">
-             <cstring>defaultTrackersUrlEdit</cstring>
+             <string>Enable trac&amp;ker list:</string>
             </property>
            </widget>
           </item>
