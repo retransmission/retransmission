@@ -17,7 +17,7 @@
 #include <string>
 #include <string_view>
 
-#include "libtransmission/types.h" // tr_blocklist_update_func
+#include "libtransmission/types.h" // tr_list_update_func
 #include "libtransmission/web.h" // tr_web::FetchOptions
 
 namespace tr
@@ -26,23 +26,33 @@ class Timer;
 class TimerMaker;
 } // namespace tr
 
-namespace tr::blocklist
+namespace tr::list_download
 {
-// opaque per-request state; defined in blocklist-download.cc
+// opaque per-request state; defined in list-download.cc
 struct Pending;
 
-// Peel off any container/compressor a blocklist provider might wrap a list in
+// Peel off any container/compressor a list provider might wrap a list in
 // (gzip, tar (possibly gzipped), zip) and return the first regular file's
-// contents; a plain, unwrapped list is returned as-is. Exposed here so the
-// format matrix can be tested directly, without a session or a download.
-[[nodiscard]] std::string decompress(std::string_view body);
+// contents; a plain, unwrapped list is returned as-is. Contents larger than
+// `max_size` bytes are dropped, returning "". Exposed here so the format
+// matrix can be tested directly, without a session or a download.
+[[nodiscard]] std::string decompress(std::string_view body, size_t max_size);
 
-// Downloads the blocklist URL, decompresses it (see decompress()), installs the
-// result, and reports the outcome. Also owns the periodic auto-update timer.
-// One instance is owned by each tr_session.
+// Downloads a list from its URL, decompresses it (see decompress()), installs
+// the result, and reports the outcome. Also owns the list's periodic
+// auto-update timer. A tr_session owns one per downloadable list.
 class Updater
 {
 public:
+    // How one list's messages read, as fmt format strings. The ones a user
+    // sees come from _(), so they get translated.
+    struct Messages {
+        std::string_view fetch_failed; // {error}, {error_code}
+        std::string_view fetch_failed_errmsg; // {errmsg}, {error}, {error_code}
+        std::string_view auto_updated; // logged; {count}
+        std::string_view auto_update_failed; // logged
+    };
+
     // Seam to the outside world. tr_session in production, a mock in tests.
     struct Mediator {
         virtual ~Mediator() = default;
@@ -50,14 +60,16 @@ public:
         virtual void fetch(tr_web::FetchOptions&& options) = 0;
         virtual void run_in_session_thread(std::function<void()> func) = 0;
         [[nodiscard]] virtual time_t mtime() const = 0;
-        [[nodiscard]] virtual std::string blocklist_url() const = 0;
-        // Install `content` as the blocklist and return its rule count; 0 is a
-        // valid result -- an empty list that unblocks every peer. Returns
+        [[nodiscard]] virtual std::string url() const = 0;
+        // the largest list to accept, in bytes, both downloaded and decompressed
+        [[nodiscard]] virtual size_t max_size() const noexcept = 0;
+        // Install `content` as the list and return its entry count. Returns
         // nullopt on failure: `error` is set when the content couldn't be
-        // saved, and left empty when it held no parseable rules.
-        [[nodiscard]] virtual std::optional<size_t> set_blocklist_content(std::string_view content, std::string& error) = 0;
-        [[nodiscard]] virtual bool enabled() const noexcept = 0;
+        // saved, and left empty when it isn't a valid list.
+        [[nodiscard]] virtual std::optional<size_t> set_content(std::string_view content, std::string& error) = 0;
+        // whether to re-download the list periodically
         [[nodiscard]] virtual bool updates_enabled() const noexcept = 0;
+        [[nodiscard]] virtual Messages messages() const = 0;
         [[nodiscard]] virtual tr::TimerMaker& timer_maker() noexcept = 0;
     };
 
@@ -73,15 +85,15 @@ public:
     // newer update() takes over first, `on_done` waits for that one instead. It
     // is not invoked at all if cancel() is called first.
     // If the Updater is destroyed first, `on_done` gets a DownloadError.
-    void update(tr_blocklist_update_func on_done);
+    void update(tr_list_update_func on_done);
 
     // Abandon the most recent in-flight update: its `on_done` will not fire.
     void cancel();
 
     // (Re)arm or disarm the periodic auto-update timer to match the current
-    // settings (blocklist enabled + URL set + updates enabled). Call from the
-    // main thread only: it queues work capturing `this`, which a concurrent
-    // tr_sessionClose() could tear down first.
+    // settings (URL set + updates enabled). Call from the main thread only: it
+    // queues work capturing `this`, which a concurrent tr_sessionClose() could
+    // tear down first.
     void update_timer();
 
 private:
@@ -94,4 +106,4 @@ private:
     bool closing_ = false; // set by ~Updater
 };
 
-} // namespace tr::blocklist
+} // namespace tr::list_download

@@ -14,7 +14,6 @@ target_sources(libtransmission-test
         bep55-test-utils.h
         bitfield-test.cc
         block-info-test.cc
-        blocklist-download-test.cc
         blocklist-test.cc
         buffer-test.cc
         clients-test.cc
@@ -35,6 +34,7 @@ target_sources(libtransmission-test
         inout-test.cc
         ip-cache-test.cc
         json-test.cc
+        list-download-test.cc
         local-data-test.cc
         lpd-test.cc
         magnet-metainfo-test.cc

@@ -598,7 +598,7 @@ void tr_blocklistSetURL(tr_session* session, std::string_view url);
  * invoked at all if tr_blocklistUpdateCancel() is called first.
  * If the session closes first, `on_done` gets a DownloadError.
  */
-void tr_blocklistUpdate(tr_session* session, tr_blocklist_update_func on_done);
+void tr_blocklistUpdate(tr_session* session, tr_list_update_func on_done);
 
 /** @brief Abandon an in-flight tr_blocklistUpdate(): its callback won't fire. */
 void tr_blocklistUpdateCancel(tr_session* session);

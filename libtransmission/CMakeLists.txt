@@ -47,8 +47,6 @@ target_sources(${TR_NAME}
         bitfield.h
         block-info.cc
         block-info.h
-        blocklist-download.cc
-        blocklist-download.h
         blocklist.cc
         blocklist.h
         clients.cc
@@ -86,6 +84,8 @@ target_sources(${TR_NAME}
         inout.h
         ip-cache.cc
         ip-cache.h
+        list-download.cc
+        list-download.h
         lock-file.cc
         lock-file.h
         log.cc

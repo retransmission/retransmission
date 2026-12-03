@@ -39,12 +39,12 @@
 #include "libtransmission/announce-list.h"
 #include "libtransmission/announcer.h"
 #include "libtransmission/bandwidth.h"
-#include "libtransmission/blocklist-download.h"
 #include "libtransmission/blocklist.h"
 #include "libtransmission/config-dir-lock.h"
 #include "libtransmission/converters.h"
 #include "libtransmission/digest.h"
 #include "libtransmission/ip-cache.h"
+#include "libtransmission/list-download.h"
 #include "libtransmission/local-data.h"
 #include "libtransmission/net.h" // for tr_port, tr_tos_t
 #include "libtransmission/open-files.h"
@@ -365,17 +365,18 @@ private:
         tr_session& session_;
     };
 
-    class BlocklistMediator final : public tr::blocklist::Updater::Mediator
+    class BlocklistMediator final : public tr::list_download::Updater::Mediator
     {
     public:
         explicit BlocklistMediator(tr_session& session) noexcept;
         void fetch(tr_web::FetchOptions&& options) override;
         void run_in_session_thread(std::function<void()> func) override;
         [[nodiscard]] time_t mtime() const override;
-        [[nodiscard]] std::string blocklist_url() const override;
-        [[nodiscard]] std::optional<size_t> set_blocklist_content(std::string_view content, std::string& error) override;
-        [[nodiscard]] bool enabled() const noexcept override;
+        [[nodiscard]] std::string url() const override;
+        [[nodiscard]] size_t max_size() const noexcept override;
+        [[nodiscard]] std::optional<size_t> set_content(std::string_view content, std::string& error) override;
         [[nodiscard]] bool updates_enabled() const noexcept override;
+        [[nodiscard]] tr::list_download::Updater::Messages messages() const override;
         [[nodiscard]] tr::TimerMaker& timer_maker() noexcept override;
 
     private:
@@ -666,7 +667,7 @@ public:
         return blocklists_.mtime();
     }
 
-    [[nodiscard]] tr::blocklist::Updater* blocklist_updater() noexcept
+    [[nodiscard]] tr::list_download::Updater* blocklist_updater() noexcept
     {
         return blocklist_updater_.get();
     }
@@ -1526,7 +1527,8 @@ private:
     BlocklistMediator blocklist_mediator_{ *this };
 
     // depends-on: blocklist_mediator_
-    std::unique_ptr<tr::blocklist::Updater> blocklist_updater_ = std::make_unique<tr::blocklist::Updater>(blocklist_mediator_);
+    std::unique_ptr<tr::list_download::Updater> blocklist_updater_ = std::make_unique<tr::list_download::Updater>(
+        blocklist_mediator_);
 
     // depends-on: timer_maker_, blocklists_, top_bandwidth_, utp_context, torrents_, web_
     std::unique_ptr<struct tr_peerMgr, void (*)(struct tr_peerMgr const*)> peer_mgr_;

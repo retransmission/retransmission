@@ -1507,22 +1507,22 @@ void blocklistUpdate(tr_session* session, tr_variant::Map const& /*args_in*/, st
 {
     using namespace JsonRpc;
 
-    tr_blocklistUpdate(session, [idle_data](tr_blocklist_update_result const& result) {
+    tr_blocklistUpdate(session, [idle_data](tr_list_update_result const& result) {
         switch (result.status) {
-        case tr_blocklist_update_status::Ok:
-            idle_data->args_out.try_emplace(TR_KEY_blocklist_size, result.n_rules);
+        case tr_list_update_status::Ok:
+            idle_data->args_out.try_emplace(TR_KEY_blocklist_size, result.n_entries);
             tr_rpc_idle_done(idle_data, Error::SUCCESS, {});
             break;
 
-        case tr_blocklist_update_status::DownloadError:
+        case tr_list_update_status::DownloadError:
             tr_rpc_idle_done(idle_data, Error::FETCH_ERROR, result.message);
             break;
 
-        case tr_blocklist_update_status::SaveError:
+        case tr_list_update_status::SaveError:
             tr_rpc_idle_done(idle_data, Error::SYSTEM_ERROR, result.message);
             break;
 
-        case tr_blocklist_update_status::InvalidData:
+        case tr_list_update_status::InvalidData:
             tr_rpc_idle_done(idle_data, Error::INVALID_BLOCKLIST_DATA, result.message);
             break;
         }

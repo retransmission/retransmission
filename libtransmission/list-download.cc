@@ -21,10 +21,10 @@
 
 #include "libtransmission/transmission.h"
 
-#include "libtransmission/blocklist-download.h"
 #include "libtransmission/error.h"
 #include "libtransmission/file-utils.h" // tr_file_save()
 #include "libtransmission/file.h" // tr_sys_path_remove()
+#include "libtransmission/list-download.h"
 #include "libtransmission/log.h"
 #include "libtransmission/session.h"
 #include "libtransmission/timer.h"
@@ -36,26 +36,26 @@
 
 using namespace std::literals;
 
-namespace tr::blocklist
+namespace tr::list_download
 {
 namespace
 {
 using namespace std::chrono_literals;
 
-// how often to automatically re-download the blocklist
+// how often to automatically re-download a list
 auto constexpr UpdateInterval = std::chrono::hours{ 24 * 7 };
 
 // wait this long after startup before the first auto-update, so we don't
 // hammer the network the instant the app launches
 auto constexpr StartupDelay = std::chrono::seconds{ 60 };
 
-// Real blocklists are tens of MB; refuse to block anything larger than 128 MiB.
-auto constexpr MaxBlocklistSize = 128U * 1024U * 1024U;
-
 // Read the first regular file out of `body`, transparently gunzipping it first,
 // using whichever archive formats `configure` enables. Returns nullopt when
 // `body` is none of those formats, so the caller can try a different format set.
-[[nodiscard]] std::optional<std::string> read_archive(std::string_view const body, void (*configure)(struct archive*))
+[[nodiscard]] std::optional<std::string> read_archive(
+    std::string_view const body,
+    size_t const max_size,
+    void (*configure)(struct archive*))
 {
     auto* const arc = archive_read_new();
     if (arc == nullptr) {
@@ -76,7 +76,7 @@ auto constexpr MaxBlocklistSize = 128U * 1024U * 1024U;
             break;
         }
 
-        // a blocklist is a single regular file; skip anything that isn't one
+        // a list is a single regular file; skip anything that isn't one
         // (directories, symlinks, ...) and take the first regular file we find
         if (archive_entry_filetype(entry) != AE_IFREG) {
             continue;
@@ -97,13 +97,13 @@ auto constexpr MaxBlocklistSize = 128U * 1024U * 1024U;
                 break;
             }
             content.append(std::data(buf), static_cast<size_t>(n_read));
-            if (std::size(content) > MaxBlocklistSize) {
+            if (std::size(content) > max_size) {
                 // likely a decompression bomb; discard it entirely so a
-                // truncated prefix isn't mistaken for a valid blocklist
+                // truncated prefix isn't mistaken for a valid list
                 tr_logAddWarn(
                     fmt::format(
-                        "Blocklist is larger than {limit} MiB; ignoring it",
-                        fmt::arg("limit", MaxBlocklistSize / (1024U * 1024U))));
+                        "Downloaded list is larger than {limit} MiB; ignoring it",
+                        fmt::arg("limit", max_size / (1024U * 1024U))));
                 content.clear();
                 break;
             }
@@ -115,18 +115,18 @@ auto constexpr MaxBlocklistSize = 128U * 1024U * 1024U;
 }
 } // namespace
 
-// Decompress a downloaded blocklist: txt, gz, tar, tgz, or zip. Other libarchive
+// Decompress a downloaded list: txt, gz, tar, tgz, or zip. Other libarchive
 // formats stay disabled -- we don't need them and they widen the attack surface.
-std::string decompress(std::string_view const body)
+std::string decompress(std::string_view const body, size_t const max_size)
 {
     // Container formats first, then raw: libarchive's raw reader can't safely
     // share a reader with tar/zip, so plain/gzip take a separate fallback pass.
-    auto content = read_archive(body, [](struct archive* arc) {
+    auto content = read_archive(body, max_size, [](struct archive* arc) {
         archive_read_support_format_tar(arc);
         archive_read_support_format_zip(arc);
     });
     if (!content) {
-        content = read_archive(body, [](struct archive* arc) { archive_read_support_format_raw(arc); });
+        content = read_archive(body, max_size, [](struct archive* arc) { archive_read_support_format_raw(arc); });
     }
     return std::move(content).value_or(std::string{});
 }
@@ -136,13 +136,13 @@ std::string decompress(std::string_view const body)
 // inherited from a request it superseded.
 struct Pending {
     Updater::Mediator* mediator = nullptr;
-    std::vector<tr_blocklist_update_func> waiters;
+    std::vector<tr_list_update_func> waiters;
 };
 
 namespace
 {
 // Answer a request's waiters and clear them, so no caller is answered twice.
-void deliver(Pending& pending, tr_blocklist_update_result const& result)
+void deliver(Pending& pending, tr_list_update_result const& result)
 {
     for (auto const& on_done : std::exchange(pending.waiters, {})) {
         if (on_done) {
@@ -158,12 +158,13 @@ void finish_request(tr_web::FetchResponse const& response, std::shared_ptr<Pendi
         return;
     }
 
-    auto result = tr_blocklist_update_result{};
+    auto& mediator = *pending->mediator;
+    auto result = tr_list_update_result{};
 
     if (response.errmsg) {
-        result.status = tr_blocklist_update_status::DownloadError;
+        result.status = tr_list_update_status::DownloadError;
         result.message = fmt::format(
-            fmt::runtime(_("Couldn't fetch blocklist: {errmsg}, response code: {error} ({error_code})")),
+            fmt::runtime(mediator.messages().fetch_failed_errmsg),
             fmt::arg("errmsg", *response.errmsg),
             fmt::arg("error", tr_webGetResponseStr(response.status)),
             fmt::arg("error_code", response.status));
@@ -172,33 +173,32 @@ void finish_request(tr_web::FetchResponse const& response, std::shared_ptr<Pendi
     }
 
     if (response.status != 200) {
-        // we failed to download the blocklist...
-        result.status = tr_blocklist_update_status::DownloadError;
+        // we failed to download the list...
+        result.status = tr_list_update_status::DownloadError;
         result.message = fmt::format(
-            fmt::runtime(_("Couldn't fetch blocklist: {error} ({error_code})")),
+            fmt::runtime(mediator.messages().fetch_failed),
             fmt::arg("error", tr_webGetResponseStr(response.status)),
             fmt::arg("error_code", response.status));
         deliver(*pending, result);
         return;
     }
 
-    auto const content = decompress(response.body);
+    auto const content = decompress(response.body, mediator.max_size());
 
     // Defer to the parser for the verdict; the download path deliberately
     // doesn't inspect the payload itself.
     auto error = std::string{};
-    auto const n_rules = pending->mediator->set_blocklist_content(content, error);
-    if (n_rules) {
-        // a valid list -- possibly empty, which intentionally unblocks every peer
-        result.status = tr_blocklist_update_status::Ok;
-        result.n_rules = *n_rules;
+    auto const n_entries = mediator.set_content(content, error);
+    if (n_entries) {
+        result.status = tr_list_update_status::Ok;
+        result.n_entries = *n_entries;
     } else if (!std::empty(error)) {
         // couldn't write the downloaded content to disk
-        result.status = tr_blocklist_update_status::SaveError;
+        result.status = tr_list_update_status::SaveError;
         result.message = std::move(error);
     } else {
-        // the content held no parseable rules; leave the existing list in place
-        result.status = tr_blocklist_update_status::InvalidData;
+        // the content isn't a valid list; leave the existing list in place
+        result.status = tr_list_update_status::InvalidData;
     }
 
     deliver(*pending, result);
@@ -219,23 +219,23 @@ Updater::~Updater()
     if (auto const pending = latest_.lock()) {
         // A status without a message: composing one allocates, and a
         // destructor has no way to report allocation failure.
-        auto const result = tr_blocklist_update_result{
-            .status = tr_blocklist_update_status::DownloadError,
-            .n_rules = 0U,
+        auto const result = tr_list_update_result{
+            .status = tr_list_update_status::DownloadError,
+            .n_entries = 0U,
             .message = {},
         };
         deliver(*pending, result);
     }
 }
 
-void Updater::update(tr_blocklist_update_func on_done)
+void Updater::update(tr_list_update_func on_done)
 {
     mediator_.run_in_session_thread([this, on_done = std::move(on_done)] mutable {
         // Supersede any in-flight request so only the newest one updates the
         // list. The older fetch still runs, since tr_web doesn't have an abort
         // API, but taking its waiters both silences it and moves those callers
         // onto the update that wins.
-        auto waiters = std::vector<tr_blocklist_update_func>{};
+        auto waiters = std::vector<tr_list_update_func>{};
         if (auto const previous = latest_.lock()) {
             waiters = std::exchange(previous->waiters, {});
         }
@@ -244,11 +244,11 @@ void Updater::update(tr_blocklist_update_func on_done)
         auto const pending = std::make_shared<Pending>(Pending{ .mediator = &mediator_, .waiters = std::move(waiters) });
         latest_ = pending;
         auto options = tr_web::FetchOptions{
-            mediator_.blocklist_url(),
+            mediator_.url(),
             [pending](tr_web::FetchResponse const& response) { finish_request(response, pending); },
             nullptr,
         };
-        options.max_file_size = MaxBlocklistSize;
+        options.max_file_size = mediator_.max_size();
         mediator_.fetch(std::move(options));
     });
 }
@@ -269,7 +269,7 @@ void Updater::update_timer()
 
 void Updater::arm_timer()
 {
-    if (!mediator_.enabled() || std::empty(mediator_.blocklist_url()) || !mediator_.updates_enabled()) {
+    if (std::empty(mediator_.url()) || !mediator_.updates_enabled()) {
         timer_->stop();
         return;
     }
@@ -283,19 +283,18 @@ void Updater::arm_timer()
 void Updater::on_auto_update_timer()
 {
     // Capturing `this` is safe: ~Updater answers every waiter it leaves behind.
-    update([this](tr_blocklist_update_result const& result) {
+    update([this](tr_list_update_result const& result) {
         // A session that is closing needs no warning that its update stopped.
         if (closing_) {
             return;
         }
 
-        if (result.status == tr_blocklist_update_status::Ok) {
-            tr_logAddInfo(
-                fmt::format("Automatically updated blocklist, which now has {count} rules", fmt::arg("count", result.n_rules)));
+        if (result.status == tr_list_update_status::Ok) {
+            tr_logAddInfo(fmt::format(fmt::runtime(mediator_.messages().auto_updated), fmt::arg("count", result.n_entries)));
         } else if (!std::empty(result.message)) {
             tr_logAddWarn(std::string{ result.message });
         } else {
-            tr_logAddWarn("Couldn't update blocklist");
+            tr_logAddWarn(std::string{ mediator_.messages().auto_update_failed });
         }
     });
 
@@ -303,7 +302,7 @@ void Updater::on_auto_update_timer()
     // so a broken URL retries on the normal cadence instead of hot-looping
     timer_->start_single_shot(UpdateInterval);
 }
-} // namespace tr::blocklist
+} // namespace tr::list_download
 
 // --- tr_session's Updater::Mediator
 
@@ -332,12 +331,19 @@ tr::TimerMaker& tr_session::BlocklistMediator::timer_maker() noexcept
     return session_.blocklist_mtime();
 }
 
-std::string tr_session::BlocklistMediator::blocklist_url() const
+std::string tr_session::BlocklistMediator::url() const
 {
     return session_.blocklistUrl();
 }
 
-std::optional<size_t> tr_session::BlocklistMediator::set_blocklist_content(std::string_view content, std::string& error)
+size_t tr_session::BlocklistMediator::max_size() const noexcept
+{
+    // Real blocklists are tens of MB; refuse to block anything larger than 128 MiB.
+    return 128U * 1024U * 1024U;
+}
+
+// Returns 0 for an empty list, which is valid: it unblocks every peer.
+std::optional<size_t> tr_session::BlocklistMediator::set_content(std::string_view content, std::string& error)
 {
     // tr_blocklistSetContent() needs a source file, so persist the decompressed
     // content into a tmpfile first, then clean it up.
@@ -356,14 +362,19 @@ std::optional<size_t> tr_session::BlocklistMediator::set_blocklist_content(std::
     return n_rules;
 }
 
-bool tr_session::BlocklistMediator::enabled() const noexcept
-{
-    return session_.blocklist_enabled();
-}
-
 bool tr_session::BlocklistMediator::updates_enabled() const noexcept
 {
-    return session_.blocklist_updates_enabled();
+    return session_.blocklist_enabled() && session_.blocklist_updates_enabled();
+}
+
+tr::list_download::Updater::Messages tr_session::BlocklistMediator::messages() const
+{
+    return {
+        .fetch_failed = _("Couldn't fetch blocklist: {error} ({error_code})"),
+        .fetch_failed_errmsg = _("Couldn't fetch blocklist: {errmsg}, response code: {error} ({error_code})"),
+        .auto_updated = "Automatically updated blocklist, which now has {count} rules",
+        .auto_update_failed = "Couldn't update blocklist",
+    };
 }
 
 // --- tr_session
@@ -377,7 +388,7 @@ void tr_session::on_blocklist_settings_changed()
 
 // --- C API
 
-void tr_blocklistUpdate(tr_session* session, tr_blocklist_update_func on_done)
+void tr_blocklistUpdate(tr_session* session, tr_list_update_func on_done)
 {
     TR_ASSERT(session != nullptr);
     if (auto* const updater = session->blocklist_updater()) {

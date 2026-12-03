@@ -273,8 +273,8 @@
 		ADD1A0000000000000000104 /* archive_crc32.c in Sources */ = {isa = PBXBuildFile; fileRef = ADD1A0000000000000000103 /* archive_crc32.c */; };
 		ADD1A0000000000000000106 /* archive_umask.c in Sources */ = {isa = PBXBuildFile; fileRef = ADD1A0000000000000000105 /* archive_umask.c */; };
 		ADD1A0000000000000000200 /* libz.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = C88771A92803EE42005C7523 /* libz.tbd */; };
-		B10CDDA0000000000000BB01 /* blocklist-download.h in Headers */ = {isa = PBXBuildFile; fileRef = B10CDDA0000000000000BB02 /* blocklist-download.h */; settings = {ATTRIBUTES = (Project, ); }; };
-		B10CDDA0000000000000CC01 /* blocklist-download.cc in Sources */ = {isa = PBXBuildFile; fileRef = B10CDDA0000000000000CC02 /* blocklist-download.cc */; };
+		B10CDDA0000000000000BB01 /* list-download.h in Headers */ = {isa = PBXBuildFile; fileRef = B10CDDA0000000000000BB02 /* list-download.h */; settings = {ATTRIBUTES = (Project, ); }; };
+		B10CDDA0000000000000CC01 /* list-download.cc in Sources */ = {isa = PBXBuildFile; fileRef = B10CDDA0000000000000CC02 /* list-download.cc */; };
 		BE1183580CE160C50002D0F3 /* miniupnpc_declspec.h in Headers */ = {isa = PBXBuildFile; fileRef = BE11834E0CE160C50002D0F3 /* miniupnpc_declspec.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		BE1183590CE160C50002D0F3 /* igd_desc_parse.h in Headers */ = {isa = PBXBuildFile; fileRef = BE11834F0CE160C50002D0F3 /* igd_desc_parse.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		BE11835A0CE160C50002D0F3 /* minixml.h in Headers */ = {isa = PBXBuildFile; fileRef = BE1183500CE160C50002D0F3 /* minixml.h */; };
@@ -819,8 +819,8 @@
 		ADD1A00000000000000000F7 /* libarchive.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libarchive.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		ADD1A0000000000000000103 /* archive_crc32.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = archive_crc32.c; sourceTree = "<group>"; };
 		ADD1A0000000000000000105 /* archive_umask.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = archive_umask.c; sourceTree = "<group>"; };
-		B10CDDA0000000000000BB02 /* blocklist-download.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "blocklist-download.h"; sourceTree = "<group>"; };
-		B10CDDA0000000000000CC02 /* blocklist-download.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "blocklist-download.cc"; sourceTree = "<group>"; };
+		B10CDDA0000000000000BB02 /* list-download.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "list-download.h"; sourceTree = "<group>"; };
+		B10CDDA0000000000000CC02 /* list-download.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "list-download.cc"; sourceTree = "<group>"; };
 		BE1183480CE160960002D0F3 /* libminiupnp.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libminiupnp.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		BE11834E0CE160C50002D0F3 /* miniupnpc_declspec.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = miniupnpc_declspec.h; sourceTree = "<group>"; };
 		BE11834F0CE160C50002D0F3 /* igd_desc_parse.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = igd_desc_parse.h; sourceTree = "<group>"; };
@@ -1260,9 +1260,9 @@
 				0A6169A50FE5C9A200C66CE6 /* bitfield.cc */,
 				0A6169A60FE5C9A200C66CE6 /* bitfield.h */,
 				A54D44C6A7AAF131D9AE29F5 /* block-info.cc */,
-				B10CDDA0000000000000CC02 /* blocklist-download.cc */,
+				B10CDDA0000000000000CC02 /* list-download.cc */,
 				6A044CBD8C049AFCBD4DB411 /* block-info.h */,
-				B10CDDA0000000000000BB02 /* blocklist-download.h */,
+				B10CDDA0000000000000BB02 /* list-download.h */,
 				A2D3078E0D9EC45F0051FD27 /* blocklist.cc */,
 				A2D307930D9EC4860051FD27 /* blocklist.h */,
 				BEFC1E1F0C07861A00B0BB3C /* clients.cc */,
@@ -1846,7 +1846,7 @@
 				A2EA52321686AC0D00180493 /* quark.h in Headers */,
 				A2AF23C916B44FA0003BC59E /* log.h in Headers */,
 				F11545ACA7C4D7A464F703AB /* block-info.h in Headers */,
-				B10CDDA0000000000000BB01 /* blocklist-download.h in Headers */,
+				B10CDDA0000000000000BB01 /* list-download.h in Headers */,
 				9F0B1F3B2E4D1A0100A1B2C3 /* shared-string.h in Headers */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -2504,7 +2504,7 @@
 				A2EA52311686AC0D00180493 /* quark.cc in Sources */,
 				A2AF23C816B44FA0003BC59E /* log.cc in Sources */,
 				62F644738FE3D8788EBF73A9 /* block-info.cc in Sources */,
-				B10CDDA0000000000000CC01 /* blocklist-download.cc in Sources */,
+				B10CDDA0000000000000CC01 /* list-download.cc in Sources */,
 				E975121263DD973CAF4AEBA4 /* timer-ev.cc in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

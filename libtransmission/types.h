@@ -217,7 +217,7 @@ enum tr_completeness : uint8_t {
     TR_PARTIAL_SEED, /* has the desired pieces, but not the entire torrent */
 };
 
-enum class tr_blocklist_update_status : uint8_t { Ok, DownloadError, SaveError, InvalidData };
+enum class tr_list_update_status : uint8_t { Ok, DownloadError, SaveError, InvalidData };
 
 enum class tr_direction : uint8_t {
     ClientToPeer = 0,
@@ -717,9 +717,9 @@ struct tr_webseed_view {
     uint64_t download_bytes_per_second = {}; // current download speed
 };
 
-struct tr_blocklist_update_result {
-    tr_blocklist_update_status status = tr_blocklist_update_status::Ok;
-    size_t n_rules = 0U; // how many rules were installed; only meaningful when status == Ok
+struct tr_list_update_result {
+    tr_list_update_status status = tr_list_update_status::Ok;
+    size_t n_entries = 0U; // how many entries were installed; only meaningful when status == Ok
     // Human-readable detail for display only. May be empty for any status,
     // including failures, so branch on `status`, not on this.
     std::string message;
@@ -727,7 +727,7 @@ struct tr_blocklist_update_result {
 
 using tr_altSpeedFunc = std::function<void(bool active, bool user_driven)>;
 
-using tr_blocklist_update_func = std::function<void(tr_blocklist_update_result const&)>;
+using tr_list_update_func = std::function<void(tr_list_update_result const&)>;
 
 using tr_session_queue_start_func = std::function<void(tr_torrent_id_t)>;
 
