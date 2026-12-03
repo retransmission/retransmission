@@ -229,6 +229,11 @@ def generate_payload(content_root, size_mib, files=1):
                 pending = pending[len(chunk):]
                 length -= len(chunk)
         paths.append(path)
+    # Backdate mtime so Transmission's fast-seed check (mtime < date_added)
+    # never falls back to a full verify when setup and torrent-add share a second.
+    mtime = time.time() - 10
+    for path in paths:
+        os.utime(path, (mtime, mtime))
     # One syncfs(2) rather than an fsync(2), and a journal commit, per file.
     descriptor = os.open(content_root, os.O_RDONLY)
     try:
