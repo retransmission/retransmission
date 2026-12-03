@@ -11,6 +11,7 @@
 #include <cstdint> // SIZE_MAX, uint32_t
 #include <deque>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -29,6 +30,7 @@
 #include <libtransmission/net.h>
 #include <libtransmission/peer-socket-utp.h>
 #include <libtransmission/peer-socket.h>
+#include <libtransmission/tr-utp.h>
 
 #include "fake-timer.h"
 
@@ -52,6 +54,8 @@ protected:
         PeerSocketUtpTest* test = nullptr;
         std::deque<std::vector<std::byte>> inbox;
         size_t n_received = 0;
+        size_t n_batches = 0;
+        size_t n_clock_reads = 0;
     };
 
     void SetUp() override
@@ -104,9 +108,12 @@ protected:
     void deliverBatch(Endpoint& endpoint)
     {
         ++now_msec_;
+        ++endpoint.n_batches;
         auto const [from, fromlen] = endpoint.peer->address.to_sockaddr();
         for (auto batch = std::exchange(endpoint.inbox, {}); auto const& packet : batch) {
             ++endpoint.n_received;
+            auto const scope = held_time_ ? std::optional<tr_utp_time_scope>{ std::in_place, endpoint.ctx, now_msec_ * 1000U } :
+                                            std::nullopt;
             utp_process_udp(
                 endpoint.ctx,
                 reinterpret_cast<byte const*>(std::data(packet)),
@@ -114,6 +121,7 @@ protected:
                 reinterpret_cast<sockaddr const*>(&from),
                 fromlen);
         }
+        auto const scope = held_time_ ? std::optional<tr_utp_time_scope>{ std::in_place, endpoint.ctx } : std::nullopt;
         tr_peer_socket_utp::read_received();
         utp_issue_deferred_acks(endpoint.ctx);
     }
@@ -174,6 +182,7 @@ protected:
     FakeTimerMaker timer_maker_;
     std::array<std::byte, 1024> chunk_ = {};
     uint64_t now_msec_ = 1000;
+    bool held_time_ = false; // whether deliverAll() holds libutp's time per packet and batch, as tr-udp does
 
 private:
     static uint64 onSendto(utp_callback_arguments* const args)
@@ -186,7 +195,9 @@ private:
 
     static uint64 onGetMilliseconds(utp_callback_arguments* const args)
     {
-        return static_cast<Endpoint*>(utp_context_get_userdata(args->context))->test->now_msec_;
+        auto* const self = static_cast<Endpoint*>(utp_context_get_userdata(args->context));
+        ++self->n_clock_reads;
+        return self->test->now_msec_;
     }
 
     static uint64 onGetMicroseconds(utp_callback_arguments* const args)
@@ -401,6 +412,24 @@ TEST_F(PeerSocketUtpTest, receivedDataIsReadBeforeAcking)
     ASSERT_EQ(1U, std::size(sender_.inbox));
     EXPECT_EQ(uint32_t{ ReceiveWindow }, advertisedWindow(sender_.inbox.front()));
     deliverAll();
+}
+
+// tr-udp holds libutp's time while it hands over a packet or issues a batch's ACKs, and the
+// socket while it reads, so the receiver takes one time per batch of packets. Without that,
+// libutp reads the clock several times per packet. Taking a time reads both clock callbacks:
+// libutp asks UTP_GET_MILLISECONDS too when the caller supplies its own clocks.
+TEST_F(PeerSocketUtpTest, heldTimeReadsClockOncePerBatch)
+{
+    held_time_ = true;
+    connect();
+    receiver_.n_clock_reads = receiver_.n_received = receiver_.n_batches = 0;
+
+    writeTwiceTheWindow();
+    EXPECT_GT(readAll(), size_t{});
+    deliverAll();
+
+    ASSERT_GT(receiver_.n_received, size_t{ 40U });
+    EXPECT_LE(receiver_.n_clock_reads, 2U * (receiver_.n_batches + 1U)); // + 1 for readAll()
 }
 
 } // namespace

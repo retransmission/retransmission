@@ -28,6 +28,7 @@
 #include "libtransmission/timer.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/tr-buffer.h"
+#include "libtransmission/tr-utp.h"
 
 #define tr_logAddErrorSock(sock, msg) tr_logAddError(msg, (sock)->display_name())
 #define tr_logAddTraceSock(sock, msg) tr_logAddTrace(msg, (sock)->display_name())
@@ -282,6 +283,7 @@ protected:
         // While a UDP batch's sockets are being read, the batch's own ACK pass follows, so leave
         // it to that.
         if (n_bytes > 0U) {
+            auto const scope = tr_utp_time_scope{ utp_get_context(sock_) };
             utp_read_drained(sock_);
             if (!is_reading_received && window_before < MaxPacketSize) {
                 utp_issue_deferred_acks(utp_get_context(sock_));
@@ -299,6 +301,7 @@ protected:
         }
 
         set_sockerrno(0);
+        auto const scope = tr_utp_time_scope{ utp_get_context(sock_) };
         // NB: utp_write() does not modify its 2nd arg, but a wart in
         // libutp's public API requires it to be non-const anyway :shrug:
         if (auto const n_written = utp_write(sock_, const_cast<std::byte*>(std::data(buf)), n_bytes); n_written >= 0) {

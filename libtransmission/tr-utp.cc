@@ -23,6 +23,12 @@
 
 using namespace std::literals;
 
+uint64_t tr_utp_now_us()
+{
+    auto const now = std::chrono::steady_clock::now().time_since_epoch();
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(now).count());
+}
+
 #ifndef WITH_UTP
 
 void tr_utp_init(tr_session* /*session*/)
@@ -34,7 +40,8 @@ bool tr_utp_packet(
     size_t /*buflen*/,
     struct sockaddr const* /*from*/,
     socklen_t /*fromlen*/,
-    tr_session* /*ss*/)
+    tr_session* /*ss*/,
+    uint64_t /*received_us*/)
 {
     return false;
 }
@@ -42,6 +49,16 @@ bool tr_utp_packet(
 void tr_utp_issue_deferred_acks(tr_session* /*ss*/)
 {
 }
+
+tr_utp_time_scope::tr_utp_time_scope(struct_utp_context* /*ctx*/)
+{
+}
+
+tr_utp_time_scope::tr_utp_time_scope(struct_utp_context* /*ctx*/, uint64_t /*now_us*/)
+{
+}
+
+tr_utp_time_scope::~tr_utp_time_scope() = default;
 
 void tr_utp_close(tr_session* /*session*/)
 {
@@ -109,6 +126,13 @@ uint64 utp_callback(utp_callback_arguments* args)
         tr_utp_send_to(session, args->buf, args->len, args->address, args->address_len, args->flags);
         break;
 
+    // libutp's own clock keeps unguarded state shared by every context
+    case UTP_GET_MICROSECONDS:
+        return tr_utp_now_us();
+
+    case UTP_GET_MILLISECONDS:
+        return tr_utp_now_us() / 1000U;
+
     default:
         break;
     }
@@ -145,7 +169,10 @@ void timer_callback(void* vsession)
 {
     auto* session = static_cast<tr_session*>(vsession);
 
-    utp_check_timeouts(session->utp_context);
+    {
+        auto const scope = tr_utp_time_scope{ session->utp_context };
+        utp_check_timeouts(session->utp_context);
+    }
     restart_timer(session);
 }
 } // namespace
@@ -165,6 +192,8 @@ void tr_utp_init(tr_session* session)
     utp_context_set_userdata(ctx, session);
     utp_set_callback(ctx, UTP_ON_ACCEPT, &utp_callback);
     utp_set_callback(ctx, UTP_SENDTO, &utp_callback);
+    utp_set_callback(ctx, UTP_GET_MICROSECONDS, &utp_callback);
+    utp_set_callback(ctx, UTP_GET_MILLISECONDS, &utp_callback);
     tr_peer_socket_utp::init(ctx);
 
 #ifdef TR_UTP_TRACE
@@ -179,19 +208,43 @@ void tr_utp_init(tr_session* session)
     restart_timer(session);
 }
 
-// NOLINTNEXTLINE(misc-const-correctness)
-bool tr_utp_packet(unsigned char const* buf, size_t buflen, struct sockaddr const* from, socklen_t fromlen, tr_session* ss)
+bool tr_utp_packet(
+    unsigned char const* buf,
+    size_t buflen,
+    struct sockaddr const* from,
+    socklen_t fromlen,
+    tr_session* ss,
+    uint64_t const received_us)
 {
-    auto const ret = utp_process_udp(ss->utp_context, buf, buflen, from, fromlen);
-
-    return ret != 0;
+    // the delay libutp measures is from when the packet arrived
+    auto const scope = tr_utp_time_scope{ ss->utp_context, received_us };
+    return utp_process_udp(ss->utp_context, buf, buflen, from, fromlen) != 0;
 }
 
 // NOLINTNEXTLINE(misc-const-correctness)
 void tr_utp_issue_deferred_acks(tr_session* ss)
 {
+    auto const scope = tr_utp_time_scope{ ss->utp_context };
     tr_peer_socket_utp::read_received();
     utp_issue_deferred_acks(ss->utp_context);
+}
+
+tr_utp_time_scope::tr_utp_time_scope(struct_utp_context* const ctx)
+    : ctx_{ utp_context_hold_time(ctx) != 0 ? ctx : nullptr }
+{
+}
+
+tr_utp_time_scope::tr_utp_time_scope(struct_utp_context* const ctx, uint64_t const now_us)
+    : ctx_{ ctx }
+{
+    utp_context_set_time(ctx, now_us);
+}
+
+tr_utp_time_scope::~tr_utp_time_scope()
+{
+    if (ctx_ != nullptr) {
+        utp_context_clear_time(ctx_);
+    }
 }
 
 void tr_utp_close(tr_session* session)
