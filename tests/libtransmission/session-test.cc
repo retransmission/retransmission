@@ -1004,6 +1004,11 @@ protected:
         ASSERT_EQ(0, bind(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr))) << tr_net_strerror(sockerrno);
         auto addrlen = socklen_t{ sizeof(addr) };
         ASSERT_EQ(0, getsockname(sock, reinterpret_cast<sockaddr*>(&addr), &addrlen)) << tr_net_strerror(sockerrno);
+        // Room for every datagram a test sends before it reads: NetBSD's default, 41600 bytes, holds
+        // about 80 small ones. 128 KiB stays under NetBSD's limit (kern.sbmax, 256 KiB).
+        static auto constexpr BufSize = 128 * 1024;
+        ASSERT_EQ(0, setsockopt(sock, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<char const*>(&BufSize), sizeof(BufSize)))
+            << tr_net_strerror(sockerrno);
         // SO_RCVTIMEO takes milliseconds in a DWORD on Windows
         auto const timeout = TR_IF_WIN32(DWORD{ 2000U }, (timeval{ .tv_sec = 2, .tv_usec = 0 }));
         ASSERT_EQ(0, setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<char const*>(&timeout), sizeof(timeout)))
@@ -1281,6 +1286,13 @@ TEST_F(UdpTest, batchedSendsKeepDatagramBoundaries)
 // added; every datagram still arrives, in order.
 TEST_F(UdpTest, sendsMoreDatagramsThanTheQueueHolds)
 {
+#ifdef UDP_SEGMENT
+    // The session segments runs of these datagrams where the kernel can.
+    if (auto const problem = segmentationProblem()) {
+        GTEST_SKIP() << *problem;
+    }
+#endif
+
     auto addr = sockaddr_in{};
     ASSERT_NO_FATAL_FAILURE(bindReceiver(rx_, addr));
 
@@ -1308,6 +1320,13 @@ TEST_F(UdpTest, sendsMoreDatagramsThanTheQueueHolds)
 // A datagram the kernel refuses is dropped alone: the datagrams queued before and after it arrive.
 TEST_F(UdpTest, dropsOnlyTheDatagramThatFails)
 {
+#ifdef UDP_SEGMENT
+    // The session segments runs of these datagrams where the kernel can.
+    if (auto const problem = segmentationProblem()) {
+        GTEST_SKIP() << *problem;
+    }
+#endif
+
     auto addr = sockaddr_in{};
     ASSERT_NO_FATAL_FAILURE(bindReceiver(rx_, addr));
 
