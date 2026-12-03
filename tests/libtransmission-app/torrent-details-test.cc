@@ -36,6 +36,7 @@ namespace
 {
 
 using namespace std::literals;
+using tr::app::Session;
 using tr::app::Torrent;
 using tr::app::TorrentDetails;
 using tr::app::TorrentFieldSet;
@@ -301,6 +302,11 @@ TEST_F(AppTorrentDetailsTest, editsArePendingUntilTheSessionAnswersThemAll)
     auto fired = std::vector<TorrentFieldSet>{};
     auto const tag = details.changed.connect_scoped([&fired](TorrentFieldSet const& fields) { fired.push_back(fields); });
 
+    // each set's tag fires once its re-fetch lands, whoever sent it
+    auto sets_done = size_t{};
+    auto const done_tag = session_.torrent_set_done.connect_scoped(
+        [&sets_done](Session::Tag const /*set*/, Session::SetResult const& /*result*/) { ++sets_done; });
+
     ASSERT_TRUE(details.options());
     details.set_torrents(TR_KEY_peer_limit, 7);
     details.set_torrents(Ids{ 1 }, TR_KEY_peer_limit, 8);
@@ -316,7 +322,9 @@ TEST_F(AppTorrentDetailsTest, editsArePendingUntilTheSessionAnswersThemAll)
     EXPECT_EQ(3, std::ranges::count(requests, "torrent_set"sv, &Request::method));
     EXPECT_TRUE(std::ranges::all_of(requests, [](Request const& req) { return req.ids == Ids{ 1 }; }));
 
-    ASSERT_TRUE(loop_.pump_until([&details] { return !details.edits_pending(); }));
+    // with all three tags fired, no reply is in flight
+    ASSERT_TRUE(loop_.pump_until([&sets_done] { return sets_done == 3U; }));
+    EXPECT_FALSE(details.edits_pending());
     EXPECT_TRUE(loop_.quiet_for(50ms));
     EXPECT_TRUE(details.options());
 
