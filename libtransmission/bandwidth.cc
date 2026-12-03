@@ -204,16 +204,18 @@ void tr_bandwidth::allocate(uint64_t period_msec)
     // 2. accumulate an array of all the peerIos from b and its subtree.
     allocate_bandwidth(std::numeric_limits<tr_priority_t>::max(), period_msec, refs);
 
-    // Per direction, the peers under a speed limit, in high, normal and low priority order.
-    // A peer without one in a direction does all its IO there when its socket is ready.
+    // Per direction, the peers whose IO the pulse does, in high, normal and low priority order.
+    // These are the peers under a speed limit, plus every µTP peer's upload.
+    // Other IO happens when the socket is ready.
+    // libutp reports a socket writable only after a write finds its window full,
+    // so without the pulse, a µTP peer's queue would wait for its next Flush::Soon write.
     auto peer_arrays = std::array<std::array<std::vector<tr_peerIo*>, 3>, 2>{};
 
     for (auto const& io : refs) {
-        // Sends what Flush::WithNext left queued. Nothing else sends it to a µTP peer.
         io->flush_outgoing_protocol_msgs();
 
         for (auto const dir : { tr_direction::Up, tr_direction::Down }) {
-            if (!io->bandwidth().is_clamped(dir)) {
+            if (!io->bandwidth().is_clamped(dir) && !(dir == tr_direction::Up && io->is_utp())) {
                 continue;
             }
 
