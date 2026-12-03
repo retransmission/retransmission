@@ -185,13 +185,13 @@ jobs:
         with:
           submodules: recursive
       - name: Get Dependencies
-        uses: ./.github/actions/install-deps
+        uses: $/.github/actions/install-deps
         with:
           compiler: clang
           enable-qt: qt6
           use-sudo: true
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
       - name: Configure
         run: |
           cmake \
@@ -227,7 +227,7 @@ jobs:
       - name: Make
         run: cmake --build obj --config Debug --target all-tests
       - name: Test with sanitizers
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: Debug
@@ -236,7 +236,7 @@ jobs:
           # that are caused by Qt libraries not being asan instrumented
           extra-asan-options: detect_container_overflow=0
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
 
   sanitizer-tests-macos-26:
     runs-on: macos-26
@@ -253,11 +253,11 @@ jobs:
         with:
           submodules: recursive
       - name: Get Dependencies
-        uses: ./.github/actions/install-deps
+        uses: $/.github/actions/install-deps
         with:
           compiler: clang
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
       - name: Configure
         run: |
           cmake \
@@ -288,13 +288,13 @@ jobs:
       - name: Make
         run: cmake --build obj --config Debug --target all-tests
       - name: Test with sanitizers
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: Debug
           enable-sanitizers: true
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
 
   sanitizer-tests-windows:
     runs-on: windows-2022
@@ -310,16 +310,16 @@ jobs:
         with:
           submodules: recursive
       - name: Prepare Build Deps
-        uses: ./.github/actions/prepare-deps-win32
+        uses: $/.github/actions/prepare-deps-win32
         with:
           arch: x64
           type: Deps
       - name: Setup Visual Studio Environment
-        uses: ./.github/actions/setup-vs-env-win32
+        uses: $/.github/actions/setup-vs-env-win32
         with:
           arch: x64
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
       - name: Configure
         env:
           # MSVC AddressSanitizer is address-only (no leak/undefined sanitizers).
@@ -384,7 +384,7 @@ jobs:
             Write-Host '::warning::llvm-symbolizer.exe not found; ASan stacks may be partially symbolized.'
           }
       - name: Test with AddressSanitizer
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-config: RelWithDebInfo
           build-dir: obj
@@ -392,7 +392,7 @@ jobs:
           extra-asan-options: allocator_may_return_null=0
           timeout: 600
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
         with:
           trim-age: 3d
 
@@ -493,7 +493,7 @@ jobs:
         run: git submodule update --init --recursive --depth 1
       - name: Get Dependencies
         if: matrix.enabled == 'true'
-        uses: ./.github/actions/install-deps
+        uses: $/.github/actions/install-deps
         with:
           compiler: clang
           enable-clang-tidy: ${{ env.CLANG_TIDY_VERSION }}
@@ -541,7 +541,7 @@ jobs:
           fi
       - name: Run clang-tidy
         if: matrix.enabled == 'true'
-        uses: ./.github/actions/clang-tidy-cached
+        uses: $/.github/actions/clang-tidy-cached
         with:
           regex: ${{ matrix.regex }}
           cache-key: ${{ github.job }}-${{ matrix.toolkit }}
@@ -607,13 +607,13 @@ jobs:
         run: git submodule update --init --recursive --depth 1
       - name: Prepare Build Deps
         if: matrix.enabled == 'true'
-        uses: ./.github/actions/prepare-deps-win32
+        uses: $/.github/actions/prepare-deps-win32
         with:
           arch: x64
           type: ${{ matrix.deps }}
       - name: Setup Visual Studio Environment
         if: matrix.enabled == 'true'
-        uses: ./.github/actions/setup-vs-env-win32
+        uses: $/.github/actions/setup-vs-env-win32
         with:
           arch: x64
       - name: Get clang-tidy
@@ -671,7 +671,7 @@ jobs:
           }
       - name: Run clang-tidy
         if: matrix.enabled == 'true'
-        uses: ./.github/actions/clang-tidy-cached
+        uses: $/.github/actions/clang-tidy-cached
         with:
           regex: ${{ matrix.regex }}
           cache-key: ${{ github.job }}-${{ matrix.toolkit }}
@@ -731,13 +731,13 @@ jobs:
         with:
           submodules: recursive
       - name: Get Dependencies
-        uses: ./.github/actions/install-deps
+        uses: $/.github/actions/install-deps
         with:
           compiler: clang
           enable-gtk: ${{ needs.what-to-make.outputs.make-gtk == 'true' && 'gtk4' || 'false' }}
           enable-qt: ${{ needs.what-to-make.outputs.make-qt == 'true' && 'qt6' || 'false' }}
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
         with:
           max-size: 600M
       - name: Configure
@@ -774,7 +774,7 @@ jobs:
         if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
         env:
           TMPDIR: /private/tmp
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: RelWithDebInfo
@@ -785,7 +785,7 @@ jobs:
           name: binaries-${{ github.job }}
           path: pfx/**/*
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
         with:
           trim-age: 3d
 
@@ -865,7 +865,7 @@ jobs:
         run: cmake --build obj --config Release
       - name: Test
         if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: Release
@@ -915,16 +915,16 @@ jobs:
         with:
           submodules: recursive
       - name: Prepare Build Deps
-        uses: ./.github/actions/prepare-deps-win32
+        uses: $/.github/actions/prepare-deps-win32
         with:
           arch: ${{ matrix.arch }}
           type: Deps
       - name: Setup Visual Studio Environment
-        uses: ./.github/actions/setup-vs-env-win32
+        uses: $/.github/actions/setup-vs-env-win32
         with:
           arch: ${{ matrix.arch }}
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
         with:
           # IPO's /GL objects carry IL, so this cell's build is ~2.5x the others
           max-size: ${{ matrix.ipo == 'ON' && '1G' || '400M' }}
@@ -962,7 +962,7 @@ jobs:
           cmd /c "`"$Env:VCVARSALL`" $Env:VC_ARCH >nul && cmake --build obj --config RelWithDebInfo"
       - name: Test
         if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: RelWithDebInfo
@@ -1002,7 +1002,7 @@ jobs:
           name: binaries-${{ github.job }}-${{ matrix.arch }}-${{ matrix.runner }}-msi
           path: obj/dist/msi/*.msi
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
         with:
           trim-age: 3d
 
@@ -1082,7 +1082,7 @@ jobs:
       - name: Extract Source
         run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
         with:
           max-size: 600M
       - name: Configure
@@ -1115,7 +1115,7 @@ jobs:
         if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
         env:
           TMPDIR: /private/tmp
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: RelWithDebInfo
@@ -1126,7 +1126,7 @@ jobs:
           name: binaries-${{ github.job }}
           path: pfx/**/*
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
         with:
           trim-age: 3d
 
@@ -1163,7 +1163,7 @@ jobs:
             .github/actions
           sparse-checkout-cone-mode: false
       - name: Get Dependencies
-        uses: ./.github/actions/install-deps
+        uses: $/.github/actions/install-deps
         with:
           compiler: gcc
           enable-gtk: ${{ needs.what-to-make.outputs.make-gtk == 'true' && matrix.gtk || 'false' }}
@@ -1172,7 +1172,7 @@ jobs:
           enable-mold: true
           enable-ccache: true
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
         with:
           in-container: 'true'
           key-suffix: ${{ matrix.version }}
@@ -1215,7 +1215,7 @@ jobs:
         run: cmake --build obj --config Release
       - name: Test
         if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: Release
@@ -1226,7 +1226,7 @@ jobs:
           name: binaries-${{ github.job }}-${{ matrix.version }}
           path: pfx/**/*
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
         with:
           trim-age: 3d
       - name: Show ccache stats
@@ -1338,7 +1338,7 @@ jobs:
           "$RUNNER_TEMP/s390x-endian"
           qemu-s390x "$RUNNER_TEMP/s390x-endian"
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
       - name: Configure
         run: |
           cat > "$RUNNER_TEMP/s390x.cmake" <<'EOF'
@@ -1382,7 +1382,7 @@ jobs:
           # These are the WatchMode::NATIVE (/0) tests that wait for its events.
           GTEST_FILTER='-WatchDir/WatchDirTest.watch/0:WatchDir/WatchDirTest.offersANameAgainAfterItsFileLeaves/0' ctest -j --test-dir obj --output-on-failure --no-tests=error
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
         with:
           trim-age: 3d
 
@@ -1431,7 +1431,7 @@ jobs:
             .github/actions
           sparse-checkout-cone-mode: false
       - name: Get Dependencies
-        uses: ./.github/actions/install-deps
+        uses: $/.github/actions/install-deps
         with:
           compiler: ${{ matrix.compiler }}
           enable-gtk: ${{ needs.what-to-make.outputs.make-gtk == 'true' && matrix.gtk || 'false' }}
@@ -1440,7 +1440,7 @@ jobs:
           enable-mold: true
           enable-ccache: true
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
         with:
           in-container: 'true'
           key-suffix: ${{ matrix.docker-image }}-${{ matrix.version }}
@@ -1484,7 +1484,7 @@ jobs:
         run: cmake --build obj --config Release
       - name: Test
         if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: Release
@@ -1495,7 +1495,7 @@ jobs:
           name: binaries-${{ github.job }}-${{ matrix.docker-image }}-${{ matrix.version }}
           path: pfx/**/*
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
         with:
           trim-age: 3d
       - name: Show ccache stats
@@ -1521,7 +1521,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Get Dependencies
-        uses: ./.github/actions/install-deps
+        uses: $/.github/actions/install-deps
         with:
           compiler: clang # Workaround https://gcc.gnu.org/bugzilla/show_bug.cgi?id=109717
           use-sudo: true
@@ -1533,7 +1533,7 @@ jobs:
       - name: Extract Source
         run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
         with:
           max-size: 60M
       - name: Configure
@@ -1571,7 +1571,7 @@ jobs:
         run: cmake --build obj --config Release
       - name: Test
         if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: Release
@@ -1582,7 +1582,7 @@ jobs:
           name: binaries-${{ github.job }}-without-utp
           path: pfx/**/*
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
 
   android:
     needs: [ what-to-make ]
@@ -1673,7 +1673,7 @@ jobs:
             .github/actions
           sparse-checkout-cone-mode: false
       - name: Get Dependencies
-        uses: ./.github/actions/install-deps
+        uses: $/.github/actions/install-deps
         with:
           compiler: clang # Workaround https://gcc.gnu.org/bugzilla/show_bug.cgi?id=109717
           enable-gtk: ${{ needs.what-to-make.outputs.make-gtk == 'true' && 'gtk3' || 'false' }}
@@ -1687,7 +1687,7 @@ jobs:
       - name: Extract Source
         run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
         with:
           max-size: 150M
       - name: Configure
@@ -1724,7 +1724,7 @@ jobs:
         run: cmake --build obj --config Release
       - name: Test
         if: needs.what-to-make.outputs.make-tests == 'true'
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: Release
@@ -1735,7 +1735,7 @@ jobs:
           name: binaries-${{ github.job }}
           path: pfx/**/*
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
 
   freebsd:
     needs: [ make-source-tarball, what-to-make ]
@@ -1846,7 +1846,7 @@ jobs:
             .github/actions
           sparse-checkout-cone-mode: false
       - name: Get Dependencies
-        uses: ./.github/actions/install-deps
+        uses: $/.github/actions/install-deps
         with:
           compiler: clang # Workaround https://gcc.gnu.org/bugzilla/show_bug.cgi?id=109717
           use-sudo: true
@@ -1860,7 +1860,7 @@ jobs:
       - name: Extract Source
         run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
         with:
           max-size: 100M
           key-suffix: ${{ matrix.crypto.cmake }}
@@ -1898,7 +1898,7 @@ jobs:
       - name: Make
         run: cmake --build obj --config Release
       - name: Test
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: Release
@@ -1909,7 +1909,7 @@ jobs:
           name: binaries-${{ github.job }}-${{ matrix.crypto.cmake }}
           path: pfx/**/*
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
 
   openbsd:
     needs: [ make-source-tarball, what-to-make ]

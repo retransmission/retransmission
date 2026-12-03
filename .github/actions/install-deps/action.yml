@@ -33,7 +33,7 @@ runs:
   using: composite
   steps:
     - name: Detect Platform
-      uses: ./.github/actions/detect-platform
+      uses: $/.github/actions/detect-platform
 
     - name: Install Linux dependencies
       if: env.OS_FAMILY == 'linux'

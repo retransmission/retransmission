@@ -18,7 +18,7 @@ runs:
   steps:
     - name: Detect platform
       id: platform
-      uses: ./.github/actions/detect-platform
+      uses: $/.github/actions/detect-platform
     - name: Configure test environment
       shell: bash
       env:

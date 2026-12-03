@@ -29,14 +29,14 @@ runs:
   using: composite
   steps:
     - name: Set test environment
-      uses: ./.github/actions/set-test-env
+      uses: $/.github/actions/set-test-env
       with:
         enable-sanitizers: ${{ inputs.enable-sanitizers }}
         enable-asan: ${{ inputs.enable-asan }}
         extra-asan-options: ${{ inputs.extra-asan-options }}
     - name: Detect platform
       id: platform
-      uses: ./.github/actions/detect-platform
+      uses: $/.github/actions/detect-platform
     - name: Run ctest
       shell: bash
       env:
