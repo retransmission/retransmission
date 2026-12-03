@@ -52,6 +52,7 @@ protected:
         PeerSocketUtpTest* test = nullptr;
         std::deque<std::vector<std::byte>> inbox;
         size_t n_received = 0;
+        uint32_t window = 0; // the wnd_size this endpoint advertised last
     };
 
     void SetUp() override
@@ -143,7 +144,14 @@ protected:
     void writeTwiceTheWindow()
     {
         for (auto total = size_t{}; total < size_t{ 2U } * ReceiveWindow;) {
-            auto const n = utp_write(sock_, std::data(chunk_), std::size(chunk_));
+            // Packets aren't all a chunk long while libutp searches the path MTU. Fill a window
+            // with room for less than a chunk exactly: libutp sends into a closed window, but
+            // a write that doesn't fit an open one blocks until the window grows.
+            auto size = std::size(chunk_);
+            if (receiver_.window != 0U) {
+                size = std::min(size, size_t{ receiver_.window });
+            }
+            auto const n = utp_write(sock_, std::data(chunk_), size);
             ASSERT_GT(n, 0);
             total += static_cast<size_t>(n);
             deliverAll();
@@ -178,9 +186,18 @@ protected:
 private:
     static uint64 onSendto(utp_callback_arguments* const args)
     {
-        auto const* const self = static_cast<Endpoint*>(utp_context_get_userdata(args->context));
+        auto* const self = static_cast<Endpoint*>(utp_context_get_userdata(args->context));
         auto const* const bytes = reinterpret_cast<std::byte const*>(args->buf);
         self->peer->inbox.emplace_back(bytes, bytes + args->len);
+
+        // BEP 29 header: wnd_size is the big-endian uint32 at offset 12
+        if (static auto constexpr WndSizeOffset = 12U; args->len >= WndSizeOffset + 4U) {
+            auto window = uint32_t{};
+            for (auto i = 0U; i < 4U; ++i) {
+                window = (window << 8U) | args->buf[WndSizeOffset + i];
+            }
+            self->window = window;
+        }
         return 0;
     }
 
@@ -406,10 +423,11 @@ TEST_F(PeerSocketUtpTest, receivedDataIsReadBeforeAcking)
     });
     accepted_->set_read_enabled(true);
 
-    ASSERT_GT(utp_write(sock_, std::data(chunk_), std::size(chunk_)), 0);
+    auto const n_written = utp_write(sock_, std::data(chunk_), std::size(chunk_));
+    ASSERT_GT(n_written, 0);
     ASSERT_FALSE(std::empty(receiver_.inbox));
     deliverBatch(receiver_);
-    EXPECT_EQ(std::size(chunk_), n_read);
+    EXPECT_EQ(static_cast<size_t>(n_written), n_read);
     EXPECT_FALSE(timer_maker_.timers().front()->isRunning());
 
     // one ACK pass for the batch, and it advertises the window the read reopened
