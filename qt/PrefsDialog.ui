@@ -800,8 +800,8 @@
          <property name="title">
           <string>Default Public Trackers</string>
          </property>
-         <layout class="QVBoxLayout" name="defaultTrackersSectionLayout">
-          <item>
+         <layout class="QGridLayout" name="defaultTrackersSectionLayout" columnstretch="0,1,0">
+          <item row="0" column="0" colspan="3">
            <widget class="QPlainTextEdit" name="defaultTrackersPlainTextEdit">
             <property name="toolTip">
              <string>Trackers to use on all public torrents.
@@ -817,6 +817,70 @@ To add a new primary URL, add it after a blank line.</string>
             </property>
             <property name="plainText">
              <string notr="true"/>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="0">
+           <widget class="QLabel" name="defaultTrackersUrlLabel">
+            <property name="text">
+             <string>Download &amp;more from:</string>
+            </property>
+            <property name="buddy">
+             <cstring>defaultTrackersUrlEdit</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="1" colspan="2">
+           <widget class="QLineEdit" name="defaultTrackersUrlEdit">
+            <property name="toolTip">
+             <string>The address of a list of trackers to use after the ones above.</string>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="0" colspan="2">
+           <widget class="QLabel" name="defaultTrackersStatusLabel">
+            <property name="font">
+             <font>
+              <italic>true</italic>
+             </font>
+            </property>
+            <property name="text">
+             <string notr="true"/>
+            </property>
+            <property name="textFormat">
+             <enum>Qt::PlainText</enum>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="2">
+           <widget class="QPushButton" name="updateDefaultTrackersButton">
+            <property name="text">
+             <string>&amp;Update</string>
+            </property>
+            <property name="autoDefault">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="3" column="0" colspan="3">
+           <widget class="QCheckBox" name="autoUpdateDefaultTrackersCheck">
+            <property name="text">
+             <string>&amp;Automatically update weekly</string>
+            </property>
+           </widget>
+          </item>
+          <item row="4" column="0" colspan="3">
+           <widget class="QLabel" name="defaultTrackersDateLabel">
+            <property name="font">
+             <font>
+              <italic>true</italic>
+             </font>
+            </property>
+            <property name="text">
+             <string notr="true"/>
+            </property>
+            <property name="textFormat">
+             <enum>Qt::PlainText</enum>
             </property>
            </widget>
           </item>

@@ -3,6 +3,7 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <utility>
@@ -12,6 +13,8 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
 #include <QSignalSpy>
 #include <QString>
 #include <QTabWidget>
@@ -193,9 +196,9 @@ private slots:
         QCOMPARE(prefs.get<bool>(Key), !was_checked);
     }
 
-    // Each blocklist label stays hidden until the session reports its value.
+    // Each list label stays hidden until the session reports its value.
     // stop() hides them again, because the next session hasn't reported yet.
-    void blocklist_labels_show_only_reported_info()
+    void list_labels_show_only_reported_info()
     {
         auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
         QVERIFY(QDir{}.mkpath(dl_dir));
@@ -211,25 +214,74 @@ private slots:
         auto dialog = PrefsDialog{ session, prefs };
         QVERIFY(drainFreeSpace(dialog));
 
-        auto const* const status_label = dialog.findChild<QLabel*>(QStringLiteral("blocklistStatusLabel"));
-        auto const* const date_label = dialog.findChild<QLabel*>(QStringLiteral("blocklistDateLabel"));
-        QVERIFY(status_label != nullptr);
-        QVERIFY(date_label != nullptr);
-        if (status_label == nullptr || date_label == nullptr) {
+        auto const labels = std::array{
+            dialog.findChild<QLabel*>(QStringLiteral("blocklistStatusLabel")),
+            dialog.findChild<QLabel*>(QStringLiteral("blocklistDateLabel")),
+            dialog.findChild<QLabel*>(QStringLiteral("defaultTrackersStatusLabel")),
+            dialog.findChild<QLabel*>(QStringLiteral("defaultTrackersDateLabel")),
+        };
+        auto const is_missing = [](QLabel const* const label) {
+            return label == nullptr;
+        };
+        QVERIFY(std::ranges::none_of(labels, is_missing));
+        if (std::ranges::any_of(labels, is_missing)) {
             return;
         }
 
         // isHidden(), not isVisible(): the dialog itself is never shown.
-        QVERIFY(status_label->isHidden());
-        QVERIFY(date_label->isHidden());
+        auto const all_hidden = [&labels] {
+            return std::ranges::all_of(labels, &QWidget::isHidden);
+        };
+        auto const none_hidden = [&labels] {
+            return std::ranges::none_of(labels, &QWidget::isHidden);
+        };
+        QVERIFY(all_hidden());
 
         session.refresh_session_info();
-        QVERIFY(waitUntil([status_label] { return !status_label->isHidden(); }));
-        QVERIFY(!date_label->isHidden());
+        QVERIFY(waitUntil(none_hidden));
 
         session.stop();
-        QVERIFY(status_label->isHidden());
-        QVERIFY(date_label->isHidden());
+        QVERIFY(all_hidden());
+    }
+
+    // The tracker list's controls need a URL to download the list from.
+    void default_trackers_controls_follow_the_url()
+    {
+        auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
+        QVERIFY(QDir{}.mkpath(dl_dir));
+
+        auto prefs = Prefs{};
+        writeQuietSettings(sandboxDir());
+        setLocalPrefs(prefs, dl_dir);
+
+        auto rpc = RpcClient{};
+        auto session = Session{ sandboxDir(), prefs, rpc };
+        session.restart();
+
+        auto dialog = PrefsDialog{ session, prefs };
+        QVERIFY(drainFreeSpace(dialog));
+
+        auto* const url_edit = dialog.findChild<QLineEdit*>(QStringLiteral("defaultTrackersUrlEdit"));
+        auto const* const update_button = dialog.findChild<QPushButton*>(QStringLiteral("updateDefaultTrackersButton"));
+        auto const* const auto_update_check = dialog.findChild<QCheckBox*>(QStringLiteral("autoUpdateDefaultTrackersCheck"));
+        QVERIFY(url_edit != nullptr);
+        QVERIFY(update_button != nullptr);
+        QVERIFY(auto_update_check != nullptr);
+        if (url_edit == nullptr || update_button == nullptr || auto_update_check == nullptr) {
+            return;
+        }
+
+        QVERIFY(url_edit->text().isEmpty());
+        QVERIFY(!update_button->isEnabled());
+        QVERIFY(!auto_update_check->isEnabled());
+
+        auto const url = QStringLiteral("https://example.com/trackers.txt");
+        QTest::keyClicks(url_edit, url);
+        QTest::keyClick(url_edit, Qt::Key_Return);
+
+        QCOMPARE(prefs.get<QString>(TR_KEY_default_trackers_url), url);
+        QVERIFY(update_button->isEnabled());
+        QVERIFY(auto_update_check->isEnabled());
     }
 
     // A port test's result stays with the dialog that ran it, since the port can change state.

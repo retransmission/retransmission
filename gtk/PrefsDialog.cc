@@ -976,6 +976,8 @@ SpeedPage::SpeedPage(
 
 class NetworkPage : public PageBase
 {
+    static auto constexpr DefaultTrackersUpdateResultDisplayTimeoutInSeconds = 3U;
+
 public:
     NetworkPage(
         BaseObjectType* cast_item,
@@ -992,6 +994,12 @@ private:
     void portTestSetSensitive();
     void updatePortStatusText();
 
+    void onDefaultTrackersInfo();
+    void updateDefaultTrackersText();
+    void onDefaultTrackersUpdated(bool success);
+    void onDefaultTrackersUpdate();
+    void on_default_trackers_url_changed(Gtk::Editable* e);
+
     [[nodiscard]] static std::string_view getPortStatusText(tr::app::Session::PortStatus status) noexcept;
 
 private:
@@ -1001,10 +1009,27 @@ private:
     Gtk::Button* portButton_ = nullptr;
     Gtk::SpinButton* portSpin_ = nullptr;
 
+    Gtk::Button* updateDefaultTrackersButton_ = nullptr;
+    Gtk::CheckButton* default_trackers_autoupdate_check_ = nullptr;
+    Gtk::Label* default_trackers_label_ = nullptr;
+    Gtk::Label* default_trackers_date_label_ = nullptr;
+
+    size_t tracker_count_ = 0;
+    // True while default_trackers_label_ shows a manual update's progress or result instead of the tracker count.
+    bool showing_default_trackers_update_status_ = false;
+
     sigslot::scoped_connection portTag_;
+    sigslot::scoped_connection default_trackers_updated_tag_;
+    sigslot::scoped_connection default_trackers_update_failed_tag_;
+    sigslot::scoped_connection session_updated_tag_;
+    sigc::connection default_trackers_update_result_tag_;
 };
 
-NetworkPage::~NetworkPage() = default;
+/* prefs dialog is being destroyed, so stop listening to default trackers updates */
+NetworkPage::~NetworkPage()
+{
+    default_trackers_update_result_tag_.disconnect();
+}
 
 std::string_view NetworkPage::getPortStatusText(tr::app::Session::PortStatus const status) noexcept
 {
@@ -1045,6 +1070,73 @@ void NetworkPage::portTestSetSensitive()
     portSpin_->set_sensitive(sensitive);
 }
 
+void NetworkPage::onDefaultTrackersInfo()
+{
+    tracker_count_ = static_cast<size_t>(core_->default_trackers_size().value_or(0));
+    if (!showing_default_trackers_update_status_) {
+        updateDefaultTrackersText();
+    }
+
+    auto const updated_at = core_->default_trackers_date().value_or(std::chrono::sys_seconds{}).time_since_epoch().count();
+    gtr_label_set_text(
+        *default_trackers_date_label_,
+        updated_at == 0 ? _("Tracker list has never been updated") :
+                          fmt::format(
+                              fmt::runtime(_("Tracker list last updated {date}")),
+                              fmt::arg("date", Glib::DateTime::create_now_local(updated_at).format("%c"))));
+}
+
+void NetworkPage::updateDefaultTrackersText()
+{
+    gtr_label_set_text(
+        *default_trackers_label_,
+        fmt::format(
+            fmt::runtime(ngettext("Tracker list has {count:L} tracker", "Tracker list has {count:L} trackers", tracker_count_)),
+            fmt::arg("count", tracker_count_)));
+}
+
+/* core says the tracker list was updated */
+void NetworkPage::onDefaultTrackersUpdated(bool success)
+{
+    updateDefaultTrackersButton_->set_sensitive(true);
+    showing_default_trackers_update_status_ = true;
+    default_trackers_label_->set_text(success ? _("Tracker list updated!") : _("Couldn't update tracker list"));
+
+    default_trackers_update_result_tag_ = Glib::signal_timeout().connect_seconds(
+        [this] {
+            showing_default_trackers_update_status_ = false;
+            updateDefaultTrackersText();
+            return false;
+        },
+        DefaultTrackersUpdateResultDisplayTimeoutInSeconds);
+}
+
+/* user pushed a button to update the tracker list */
+void NetworkPage::onDefaultTrackersUpdate()
+{
+    updateDefaultTrackersButton_->set_sensitive(false);
+
+    showing_default_trackers_update_status_ = true;
+    default_trackers_label_->set_text(_("Getting new tracker list…"));
+    default_trackers_update_result_tag_.disconnect();
+
+    core_->update_default_trackers();
+}
+
+void NetworkPage::on_default_trackers_url_changed(Gtk::Editable* e)
+{
+    // the tracker list's controls need a URL to download the list from
+    auto const url = e->get_chars(0, -1);
+    auto const sensitive = tr_urlIsValid(url.c_str());
+    auto const url_dependents = std::array<Gtk::Widget*, 4U>{ updateDefaultTrackersButton_,
+                                                              default_trackers_autoupdate_check_,
+                                                              default_trackers_label_,
+                                                              default_trackers_date_label_ };
+    for (auto* const widget : url_dependents) {
+        widget->set_sensitive(sensitive);
+    }
+}
+
 NetworkPage::NetworkPage(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
@@ -1055,6 +1147,11 @@ NetworkPage::NetworkPage(
     , portLabel_(get_widget<Gtk::Label>("listening_port_status_label"))
     , portButton_(get_widget<Gtk::Button>("test_listening_port_button"))
     , portSpin_(init_spin_button<uint16_t>("listening_port_spin", TR_KEY_peer_port, 1, std::numeric_limits<uint16_t>::max(), 1))
+    , updateDefaultTrackersButton_(get_widget<Gtk::Button>("update_default_trackers_button"))
+    , default_trackers_autoupdate_check_(
+          init_check_button("default_trackers_autoupdate_check", TR_KEY_default_trackers_updates_enabled))
+    , default_trackers_label_(get_widget<Gtk::Label>("default_trackers_stats_label"))
+    , default_trackers_date_label_(get_widget<Gtk::Label>("default_trackers_date_label"))
 {
     portButton_->signal_clicked().connect([this] { core_->test_port(); });
     portTag_ = core_->port_test_changed.connect_scoped([this] {
@@ -1078,6 +1175,20 @@ NetworkPage::NetworkPage(
     init_check_button("enable_dht_check", TR_KEY_dht_enabled);
     init_check_button("enable_lpd_check", TR_KEY_lpd_enabled);
     init_text_view("default_trackers_view", TR_KEY_default_trackers);
+
+    auto* const default_trackers_url_entry = init_entry("default_trackers_url_entry", TR_KEY_default_trackers_url);
+    default_trackers_url_entry->signal_changed().connect(
+        [this, default_trackers_url_entry] { on_default_trackers_url_changed(default_trackers_url_entry); });
+    on_default_trackers_url_changed(default_trackers_url_entry);
+
+    updateDefaultTrackersButton_->signal_clicked().connect([this] { onDefaultTrackersUpdate(); });
+    default_trackers_updated_tag_ = core_->default_trackers_updated.connect_scoped(
+        [this](int64_t const /*tracker_count*/) { onDefaultTrackersUpdated(true); });
+    default_trackers_update_failed_tag_ = core_->default_trackers_update_failed.connect_scoped(
+        [this](std::string_view const /*errmsg*/) { onDefaultTrackersUpdated(false); });
+    // every session poll brings the tracker list's size and date
+    session_updated_tag_ = core_->session_updated.connect_scoped(&NetworkPage::onDefaultTrackersInfo, this);
+    onDefaultTrackersInfo();
 }
 
 } // namespace

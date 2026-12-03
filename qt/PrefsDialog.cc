@@ -340,10 +340,24 @@ void PrefsDialog::initNetworkTab()
     initWidget(ui_.enableDhtCheck, TR_KEY_dht_enabled);
     initWidget(ui_.enableLpdCheck, TR_KEY_lpd_enabled);
     initWidget(ui_.defaultTrackersPlainTextEdit, TR_KEY_default_trackers);
+    initWidget(ui_.defaultTrackersUrlEdit, TR_KEY_default_trackers_url);
+    initWidget(ui_.autoUpdateDefaultTrackersCheck, TR_KEY_default_trackers_updates_enabled);
+
+    // the tracker list's controls need a URL to download the list from
+    auto const url_dependents = QWidgetList{ ui_.defaultTrackersStatusLabel,
+                                             ui_.defaultTrackersDateLabel,
+                                             ui_.updateDefaultTrackersButton,
+                                             ui_.autoUpdateDefaultTrackersCheck };
+    for (auto* const w : url_dependents) {
+        addUpdater<QString>(w, TR_KEY_default_trackers_url, [](QWidget* const widget, QString const& url) {
+            widget->setEnabled(!url.isEmpty());
+        });
+    }
 
     auto* cr = new ColumnResizer{ this };
     cr->addLayout(ui_.incomingPeersSectionLayout);
     cr->addLayout(ui_.peerLimitsSectionLayout);
+    cr->addLayout(ui_.defaultTrackersSectionLayout);
     cr->update();
 
     connect(ui_.testPeerPortButton, &QAbstractButton::clicked, this, [this] { session_.test_port(); });
@@ -352,27 +366,56 @@ void PrefsDialog::initNetworkTab()
         portTestSetEnabled();
     });
     session_.forget_port_status();
+
+    connect(ui_.updateDefaultTrackersButton, &QAbstractButton::clicked, this, &PrefsDialog::onUpdateDefaultTrackersClicked);
+    default_trackers_updated_connection_ = session_.default_trackers_updated.connect_scoped(
+        &PrefsDialog::onDefaultTrackersUpdated,
+        this);
+    default_trackers_update_failed_connection_ = session_.default_trackers_update_failed.connect_scoped(
+        &PrefsDialog::onDefaultTrackersUpdateFailed,
+        this);
+
+    updateDefaultTrackersLabel();
 }
 
 // ---
 
-void PrefsDialog::onUpdateBlocklistClicked()
+namespace
 {
-    if (blocklist_box_ != nullptr) {
-        blocklist_box_->close();
+// A list update box's text: a bold headline above a detail line.
+// Assembling the markup here keeps it out of the translatable strings.
+[[nodiscard]] QString listUpdateText(QString const& headline, QString const& detail)
+{
+    return QStringLiteral("<b>%1</b><p>%2</p>").arg(headline, detail);
+}
+
+// A failed list update's detail line: libtransmission's own error text when present, or `fallback`.
+[[nodiscard]] QString listUpdateErrorDetail(std::string_view const errmsg, QString const& fallback)
+{
+    // SECURITY: `errmsg` originates from the session -- a remote daemon can be hostile --
+    // and the update boxes render RichText, so toHtmlEscaped() is load-bearing: it stops a
+    // malicious daemon from injecting markup here. Don't drop it.
+    return std::empty(errmsg) ? fallback : Utils::qstringFromUtf8(errmsg).toHtmlEscaped();
+}
+} // namespace
+
+// Opens a box that shows `text` until a list update's outcome replaces it,
+// closing the box that `box` held for an earlier update.
+void PrefsDialog::openListUpdateBox(QPointer<QMessageBox>& box, QString const& text)
+{
+    if (box != nullptr) {
+        box->close();
     }
 
-    blocklist_box_ = new QMessageBox{
-        QMessageBox::Information,
-        QString{},
-        QStringLiteral("<b>%1</b><p>%2</p>").arg(tr("Update Blocklist"), tr("Getting new blocklist…")),
-        QMessageBox::Close,
-        this
-    };
-    blocklist_box_->setAttribute(Qt::WA_DeleteOnClose);
-    blocklist_box_->setTextFormat(Qt::RichText);
-    blocklist_box_->show();
+    box = new QMessageBox{ QMessageBox::Information, QString{}, text, QMessageBox::Close, this };
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setTextFormat(Qt::RichText);
+    box->show();
+}
 
+void PrefsDialog::onUpdateBlocklistClicked()
+{
+    openListUpdateBox(blocklist_box_, listUpdateText(tr("Update Blocklist"), tr("Getting new blocklist…")));
     session_.update_blocklist();
 }
 
@@ -388,19 +431,39 @@ void PrefsDialog::onBlocklistUpdated(int64_t const rule_count) const
 
 void PrefsDialog::onBlocklistUpdateFailed(std::string_view const errmsg) const
 {
-    if (blocklist_box_ == nullptr) {
-        return;
+    // matches the macOS client's wording
+    if (blocklist_box_ != nullptr) {
+        blocklist_box_->setText(listUpdateText(
+            tr("Download of the blocklist failed."),
+            listUpdateErrorDetail(errmsg, tr("Couldn't update blocklist"))));
     }
+}
 
-    // Keep markup out of the translatable strings (assemble it here) and match the
-    // macOS client's wording. The detail line is libtransmission's own error text
-    // when present, or a generic fallback otherwise.
-    //
-    // SECURITY: `errmsg` originates from the session -- a remote daemon can be hostile --
-    // and this dialog renders RichText, so toHtmlEscaped() is load-bearing: it stops a
-    // malicious daemon from injecting markup here. Don't drop it.
-    auto const detail = std::empty(errmsg) ? tr("Couldn't update blocklist") : Utils::qstringFromUtf8(errmsg).toHtmlEscaped();
-    blocklist_box_->setText(QStringLiteral("<b>%1</b><p>%2</p>").arg(tr("Download of the blocklist failed."), detail));
+void PrefsDialog::onUpdateDefaultTrackersClicked()
+{
+    openListUpdateBox(default_trackers_box_, listUpdateText(tr("Update Tracker List"), tr("Getting new tracker list…")));
+    session_.update_default_trackers();
+}
+
+void PrefsDialog::onDefaultTrackersUpdated(int64_t const tracker_count) const
+{
+    if (default_trackers_box_ != nullptr) {
+        default_trackers_box_->setText(listUpdateText(
+            tr("Update succeeded!"),
+            TR_FORMAT_N(
+                "Tracker list now has {count:L} tracker(s).",
+                static_cast<int>(tracker_count),
+                fmt::arg("count", tracker_count))));
+    }
+}
+
+void PrefsDialog::onDefaultTrackersUpdateFailed(std::string_view const errmsg) const
+{
+    if (default_trackers_box_ != nullptr) {
+        default_trackers_box_->setText(listUpdateText(
+            tr("Download of the tracker list failed."),
+            listUpdateErrorDetail(errmsg, tr("Couldn't update tracker list"))));
+    }
 }
 
 void PrefsDialog::initPrivacyTab()
@@ -563,8 +626,11 @@ PrefsDialog::PrefsDialog(Session& session, Prefs& prefs, QWidget* const parent)
     updateLocality();
 
     session_connection_ = session_.session_updated.connect_scoped(&PrefsDialog::sessionUpdated, this);
-    // stop() clears the blocklist info, which the next session reports anew.
-    stopped_connection_ = session_.stopped.connect_scoped(&PrefsDialog::updateBlocklistLabel, this);
+    // stop() clears the lists' info, which the next session reports anew.
+    stopped_connection_ = session_.stopped.connect_scoped([this] {
+        updateBlocklistLabel();
+        updateDefaultTrackersLabel();
+    });
 
     adjustSize();
 }
@@ -586,6 +652,7 @@ void PrefsDialog::sessionUpdated()
     }
 
     updateBlocklistLabel();
+    updateDefaultTrackersLabel();
 }
 
 void PrefsDialog::updateBlocklistLabel()
@@ -609,6 +676,30 @@ void PrefsDialog::updateBlocklistLabel()
                                                "Blocklist last updated {date}",
                                                fmt::arg("date", QDateTime::fromSecsSinceEpoch(secs).toString(Qt::TextDate)));
         ui_.blocklistDateLabel->setText(date_text);
+    }
+}
+
+void PrefsDialog::updateDefaultTrackersLabel()
+{
+    // As with the blocklist's, each label stays hidden until the session reports its value.
+    auto const tracker_count = session_.default_trackers_size();
+    ui_.defaultTrackersStatusLabel->setVisible(tracker_count.has_value());
+    if (tracker_count) {
+        ui_.defaultTrackersStatusLabel->setText(TR_FORMAT_N(
+            "Tracker list contains {count:L} tracker(s)",
+            static_cast<int>(*tracker_count),
+            fmt::arg("count", *tracker_count)));
+    }
+
+    auto const updated_at = session_.default_trackers_date();
+    ui_.defaultTrackersDateLabel->setVisible(updated_at.has_value());
+    if (updated_at) {
+        auto const secs = updated_at->time_since_epoch().count();
+        auto const date_text = secs == 0 ? tr("Tracker list has never been updated") :
+                                           TR_FORMAT(
+                                               "Tracker list last updated {date}",
+                                               fmt::arg("date", QDateTime::fromSecsSinceEpoch(secs).toString(Qt::TextDate)));
+        ui_.defaultTrackersDateLabel->setText(date_text);
     }
 }
 

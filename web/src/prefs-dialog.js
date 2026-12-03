@@ -141,6 +141,9 @@ export class PrefsDialog extends EventTarget {
           const n = Formatter.number(value);
           element.innerHTML = `Blocklist has <span class="blocklist-size-number">${n}</span> rules`;
           setTextContent(this.elements.peers.blocklist_update_button, 'Update');
+        } else if (key === 'default_trackers_size') {
+          const trackers = Formatter.countString('tracker', 'trackers', value);
+          setTextContent(element, `Tracker list has ${trackers}`);
         } else {
           switch (element.type) {
             case 'checkbox':
@@ -194,16 +197,27 @@ export class PrefsDialog extends EventTarget {
     return { check, label, root };
   }
 
-  static _enableIfChecked(element, check) {
+  // Enables `element` while `isEnabled()` holds,
+  // rechecking it whenever the session updates `control`.
+  static _enableWhile(element, control, isEnabled) {
     const callback = () => {
+      const enabled = isEnabled();
       if (element.tagName === 'INPUT') {
-        setEnabled(element, check.checked);
+        setEnabled(element, enabled);
       } else {
-        element.classList.toggle('disabled', !check.checked);
+        element.classList.toggle('disabled', !enabled);
       }
     };
-    check.addEventListener('session-change', callback);
+    control.addEventListener('session-change', callback);
     callback();
+  }
+
+  static _enableIfChecked(element, check) {
+    PrefsDialog._enableWhile(element, check, () => check.checked);
+  }
+
+  static _enableIfFilled(element, input) {
+    PrefsDialog._enableWhile(element, input, () => input.value !== '');
   }
 
   static _getProtocolHandlerRegistered() {
@@ -676,7 +690,7 @@ export class PrefsDialog extends EventTarget {
     label.textContent = 'Peer listening port:';
     root.append(label);
 
-    const input = document.createElement('input');
+    let input = document.createElement('input');
     input.type = 'number';
     input.dataset.key = 'peer_port';
     input.id = makeUUID();
@@ -756,8 +770,37 @@ export class PrefsDialog extends EventTarget {
     root.append(textarea);
     const default_trackers_textarea = textarea;
 
+    label = document.createElement('label');
+    label.textContent = 'Download more from:';
+    root.append(label);
+
+    input = document.createElement('input');
+    input.type = 'url';
+    input.dataset.key = 'default_trackers_url';
+    input.id = makeUUID();
+    input.title =
+      'The address of a list of trackers to use after the ones above.';
+    label.setAttribute('for', input.id);
+    root.append(input);
+    const default_trackers_url_input = input;
+
+    label = document.createElement('label');
+    label.dataset.key = 'default_trackers_size';
+    label.classList.add('default-trackers-size-label');
+    PrefsDialog._enableIfFilled(label, input);
+    root.append(label);
+
+    const button = document.createElement('button');
+    button.classList.add('default-trackers-update-button');
+    button.textContent = 'Update';
+    PrefsDialog._enableIfFilled(button, input);
+    root.append(button);
+    const default_trackers_update_button = button;
+
     return {
       default_trackers_textarea,
+      default_trackers_update_button,
+      default_trackers_url_input,
       port_forwarding_check,
       port_input,
       port_status_label: {
@@ -803,6 +846,18 @@ export class PrefsDialog extends EventTarget {
         setTextContent(event_.target, 'Updating blocklist...');
         this.remote.updateBlocklist();
         this._setBlocklistButtonEnabled(false);
+      },
+    );
+    this.elements.network.default_trackers_update_button.addEventListener(
+      'click',
+      (event_) => {
+        const button = event_.currentTarget;
+        setEnabled(button, false);
+        setTextContent(button, 'Updating tracker list...');
+        this.remote.updateDefaultTrackers(() => {
+          setEnabled(button, true);
+          setTextContent(button, 'Update');
+        });
       },
     );
     this.elements.torrents.register_handler_button.addEventListener(

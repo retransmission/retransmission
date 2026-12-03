@@ -189,6 +189,28 @@ TEST_F(AppSessionTest, importingSettingsReadsBlocklistInfo)
     EXPECT_FALSE(session_.blocklist_date().has_value());
 }
 
+// The default trackers info is read as the blocklist info is.
+TEST_F(AppSessionTest, importingSettingsReadsDefaultTrackersInfo)
+{
+    EXPECT_FALSE(session_.default_trackers_size().has_value());
+    EXPECT_FALSE(session_.default_trackers_date().has_value());
+
+    auto settings = tr_variant::Map{ 2U };
+    settings.insert_or_assign(TR_KEY_default_trackers_size, 7);
+    settings.insert_or_assign(TR_KEY_default_trackers_date, 1700000000);
+    session_.import_session_settings(settings);
+    session_.import_session_settings(tr_variant::Map{});
+
+    EXPECT_EQ(session_.default_trackers_size(), 7);
+    auto const date = session_.default_trackers_date();
+    ASSERT_TRUE(date.has_value());
+    EXPECT_EQ(date->time_since_epoch().count(), 1700000000);
+
+    session_.clear_session_info();
+    EXPECT_FALSE(session_.default_trackers_size().has_value());
+    EXPECT_FALSE(session_.default_trackers_date().has_value());
+}
+
 [[nodiscard]] tr_variant::Map make_stats_map(uint64_t const uploaded, uint64_t const downloaded, uint64_t const session_count)
 {
     auto map = tr_variant::Map{ 3U };
@@ -2325,6 +2347,44 @@ TEST_F(AppSessionLifecycleTest, aBlocklistUpdateWithoutARuleCountFails)
     EXPECT_TRUE(std::empty(updated_));
 }
 
+TEST_F(AppSessionLifecycleTest, aDefaultTrackersUpdateReportsTheTrackerCountAndRefreshesTheInfo)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true,
+                                 /*require_auth=*/false,
+                                 R"({"jsonrpc":"2.0","id":1,"result":{"default_trackers_size":7}})" };
+    start_on(server);
+
+    auto updated = std::vector<int64_t>{};
+    auto const updated_connection = session_.default_trackers_updated.connect_scoped(
+        [&updated](int64_t const n) { updated.push_back(n); });
+    auto refreshed = false;
+    auto const refreshed_connection = session_.session_updated.connect_scoped([&refreshed] { refreshed = true; });
+    session_.update_default_trackers();
+
+    EXPECT_TRUE(loop_.pump_until([&refreshed] { return refreshed; }));
+    EXPECT_EQ(std::vector<int64_t>{ 7 }, updated);
+    EXPECT_TRUE(std::empty(updated_));
+    EXPECT_EQ(7, session_.default_trackers_size());
+    EXPECT_TRUE(std::ranges::any_of(server.request_bodies(), [](auto const& body) {
+        return body.contains(R"("default_trackers_update")");
+    }));
+}
+
+TEST_F(AppSessionLifecycleTest, aDefaultTrackersUpdateErrorReportsItsMessage)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true, /*require_auth=*/false, std::string{ ErrorBody } };
+    start_on(server);
+
+    auto failed = std::vector<std::string>{};
+    auto const failed_connection = session_.default_trackers_update_failed.connect_scoped(
+        [&failed](std::string_view const errmsg) { failed.emplace_back(errmsg); });
+    session_.update_default_trackers();
+
+    EXPECT_TRUE(loop_.pump_until([&failed] { return !std::empty(failed); }));
+    EXPECT_EQ(std::vector<std::string>{ "nope" }, failed);
+    EXPECT_TRUE(std::empty(failed_));
+}
+
 // Its progress UI would otherwise never resolve.
 TEST_F(AppSessionLifecycleTest, aStopFailsAPendingBlocklistUpdate)
 {
@@ -2361,11 +2421,10 @@ TEST_F(AppSessionLifecycleTest, aRestartFailsAPendingEmbeddedBlocklistUpdate)
 // The next session never shows the previous one's values, and numbers its torrents from 1 too.
 TEST_F(AppSessionLifecycleTest, stopForgetsTheSessionsInfoAndTorrents)
 {
-    auto server = MockRpcServer{
-        /*advertise_tr5=*/true,
-        /*require_auth=*/false,
-        R"({"jsonrpc":"2.0","id":1,"result":{"blocklist_date":1700000000,"blocklist_size":42,"version":"9.9.9"}})"
-    };
+    auto server = MockRpcServer{ /*advertise_tr5=*/true,
+                                 /*require_auth=*/false,
+                                 R"({"jsonrpc":"2.0","id":1,"result":{"blocklist_date":1700000000,"blocklist_size":42,)"
+                                 R"("default_trackers_date":1700000000,"default_trackers_size":7,"version":"9.9.9"}})" };
     start_on(server);
 
     auto updates = 0;
@@ -2374,6 +2433,8 @@ TEST_F(AppSessionLifecycleTest, stopForgetsTheSessionsInfoAndTorrents)
     ASSERT_TRUE(loop_.pump_until([&updates] { return updates > 0; }));
     EXPECT_EQ(42, session_.blocklist_size());
     EXPECT_TRUE(session_.blocklist_date().has_value());
+    EXPECT_EQ(7, session_.default_trackers_size());
+    EXPECT_TRUE(session_.default_trackers_date().has_value());
     EXPECT_EQ("9.9.9"sv, session_.session_version());
 
     auto row = make_row(1, kv(TR_KEY_name, "kept"sv));
@@ -2384,6 +2445,8 @@ TEST_F(AppSessionLifecycleTest, stopForgetsTheSessionsInfoAndTorrents)
     EXPECT_EQ(1, stops_);
     EXPECT_FALSE(session_.blocklist_size().has_value());
     EXPECT_FALSE(session_.blocklist_date().has_value());
+    EXPECT_FALSE(session_.default_trackers_size().has_value());
+    EXPECT_FALSE(session_.default_trackers_date().has_value());
     EXPECT_TRUE(std::empty(session_.session_version()));
     EXPECT_EQ(0U, session_.torrents().size());
 }

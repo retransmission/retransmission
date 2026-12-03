@@ -140,6 +140,7 @@ struct SessionPrefs {
     // The real defaults are in the ctor, which gets libtransmission's defaults.
     std::string blocklist_url_;
     std::string default_trackers_;
+    std::string default_trackers_url_;
     std::string download_dir_;
     std::string incomplete_dir_;
     std::string rpc_password_;
@@ -170,6 +171,7 @@ struct SessionPrefs {
     bool alt_speed_limit_time_enabled_ = {};
     bool blocklist_enabled_ = {};
     bool blocklist_updates_enabled_ = {};
+    bool default_trackers_updates_enabled_ = {};
     bool dht_enabled_ = {};
     bool dspeed_enabled_ = {};
     bool idle_limit_enabled_ = {};
@@ -203,6 +205,8 @@ struct SessionPrefs {
         Field<&SessionPrefs::blocklist_updates_enabled_>{ TR_KEY_blocklist_updates_enabled },
         Field<&SessionPrefs::blocklist_url_>{ TR_KEY_blocklist_url },
         Field<&SessionPrefs::default_trackers_>{ TR_KEY_default_trackers },
+        Field<&SessionPrefs::default_trackers_updates_enabled_>{ TR_KEY_default_trackers_updates_enabled },
+        Field<&SessionPrefs::default_trackers_url_>{ TR_KEY_default_trackers_url },
         Field<&SessionPrefs::dht_enabled_>{ TR_KEY_dht_enabled },
         Field<&SessionPrefs::download_dir_>{ TR_KEY_download_dir },
         Field<&SessionPrefs::download_queue_size_>{ TR_KEY_download_queue_size },

@@ -50,10 +50,18 @@ private:
     void updatePortStatusLabel();
     [[nodiscard]] static QString getPortStatusText(tr::app::Session::PortStatus status);
 
+    void openListUpdateBox(QPointer<QMessageBox>& box, QString const& text);
+
     void onUpdateBlocklistClicked();
     void onBlocklistUpdated(int64_t rule_count) const;
     void onBlocklistUpdateFailed(std::string_view errmsg) const;
     void updateBlocklistLabel();
+
+    void onUpdateDefaultTrackersClicked();
+    void onDefaultTrackersUpdated(int64_t tracker_count) const;
+    void onDefaultTrackersUpdateFailed(std::string_view errmsg) const;
+    void updateDefaultTrackersLabel();
+
     void updateLocality();
 
     template<typename T, typename W, typename Setter>
@@ -90,12 +98,15 @@ private:
 
     std::multimap<tr_quark, std::function<void()>> updaters_;
 
-    // the box showing the latest blocklist update, while it is open
+    // the boxes showing the latest blocklist and default trackers updates, while they are open
     QPointer<QMessageBox> blocklist_box_;
+    QPointer<QMessageBox> default_trackers_box_;
 
     sigslot::scoped_connection session_connection_;
     sigslot::scoped_connection stopped_connection_;
     sigslot::scoped_connection port_test_connection_;
     sigslot::scoped_connection blocklist_updated_connection_;
     sigslot::scoped_connection blocklist_update_failed_connection_;
+    sigslot::scoped_connection default_trackers_updated_connection_;
+    sigslot::scoped_connection default_trackers_update_failed_connection_;
 };
