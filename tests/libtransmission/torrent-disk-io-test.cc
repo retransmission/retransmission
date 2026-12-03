@@ -3224,7 +3224,7 @@ TEST_F(TorrentDiskIoWorkersTest, aVerifyClosesTheFilesItReads)
 
 TEST_F(TorrentDiskIoWorkersTest, pausingWhileLastBlockOfPieceWritesHashesFromBuffersAndClosesFiles)
 {
-    auto* const tor = zeroPiecesTorrentInit("pause-in-flight", 2U * TrBlockSize, 2U);
+    auto* const tor = zeroPiecesTorrentInit("pause-in-flight", size_t{ 2U } * TrBlockSize, 2U);
     auto const span = tor->block_span_for_piece(0U);
 
     // Pause the torrent while the final block of piece 0 is still writing.
