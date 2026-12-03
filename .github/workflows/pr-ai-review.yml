@@ -23,6 +23,10 @@ on:
   # the action restores CLAUDE.md and .claude/ from the base branch before
   # Claude starts, and Claude's shell access is limited to the commands listed
   # below.
+  # GitHub blocks `pull_request_target` in public repositories unless an
+  # Actions policy allows it. The repository's policy (Settings > Actions >
+  # Policies) names this file and the events it uses, so renaming the file or
+  # adding an event needs a matching policy change.
   pull_request_target: # zizmor: ignore[dangerous-triggers] see above
     types: [labeled]
 
