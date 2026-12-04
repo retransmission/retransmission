@@ -802,10 +802,8 @@ void MainWindow::refresh()
 
 void MainWindow::Impl::refresh()
 {
-    if (core_ != nullptr && core_->get_session() != nullptr) {
-        updateSpeeds();
-        updateStats();
-    }
+    updateSpeeds();
+    updateStats();
 }
 
 Glib::RefPtr<MainWindow::Impl::TorrentViewSelection> MainWindow::Impl::get_selection() const
