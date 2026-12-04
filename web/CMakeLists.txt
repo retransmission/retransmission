@@ -30,6 +30,7 @@ set(WEB_SOURCES
     src/move-dialog.js
     src/open-dialog.js
     src/overflow-menu.js
+    src/peers.js
     src/prefs-dialog.js
     src/prefs.js
     src/remote.js
