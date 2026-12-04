@@ -366,6 +366,24 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(["0", "0.5", "1", "1.5"], [r["second"] for r in rows])
         self.assertEqual(["6", "2", "", ""], [r["rate_mib_s"] for r in rows])
 
+    def test_rates_are_per_second_and_events_per_row(self):
+        phases = [link.Phase(60, 1, start=0)]
+        out = link.ChokeOutput(0.0, 10.0, [], [], [])
+        ticks = os.sysconf("SC_CLK_TCK")
+        out.stats["qdisc"] = [(0.0, {"sent_pkts": 0.0, "dropped": 0.0}),
+                              (1.0, {"sent_pkts": 100.0, "dropped": 4.0})]
+        out.stats["cpu"] = [(0.0, {"cpu_ticks": 0.0}), (1.0, {"cpu_ticks": float(ticks)})]  # one whole CPU
+        rows = link.timeline("utp", phases, out, 10.0, interval=0.5)
+        self.assertEqual(["100", "100"], [r["netem_pkts"] for r in rows])
+        self.assertEqual(["100", "100"], [r["cpu_pct"] for r in rows])
+        self.assertEqual(["2", "2"], [r["dropped"] for r in rows])
+
+    def test_counters_are_read_once_per_row_below_a_second(self):
+        phases = [link.Phase(60, 1)]
+        script = link.container_script(["/b"], 10, phases, None, 1500, stats_interval=0.25)
+        self.assertIn("STATS_INTERVAL=0.25", script)
+        self.assertIn("STATS_INTERVAL=1", link.container_script(["/b"], 10, phases, None, 1500))
+
 
 def chart_rows(schedule, transport="utp"):
     """Rows like a --csv run: (link Mbit/s, seconds) phases, rate at 90% of the link."""

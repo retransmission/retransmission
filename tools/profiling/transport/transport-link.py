@@ -186,7 +186,7 @@ while :; do
         else { seen[$1] = 1; for (i = 2; i <= NF; i++) key[$1, i] = $i } }' /proc/net/snmp)"
     echo "ss $T $(ss -tinH | tr '\\n' ' ')"
     [ -s /tmp/link/bench.pid ] && echo "cpu $T $(cut -d' ' -f14,15 /proc/$(cat /tmp/link/bench.pid)/stat)"
-    sleep 1
+    sleep $STATS_INTERVAL
 done"""
 
 
@@ -199,8 +199,9 @@ def record_pid(run: str) -> str:
 def container_script(benchmark_cmd: list[str], rtt_ms: float, phases: list[Phase] | None,
                      rate_mbit: float | None, mtu: int, loss_percent: float = 0.0, perf: bool = False,
                      queue_ms: float | None = None, reorder_percent: float = 0.0,
-                     alongside: list[list[str]] = ()) -> str:
-    """alongside: with phases, more benchmark commands that run next to the first one."""
+                     alongside: list[list[str]] = (), stats_interval: float = 1.0) -> str:
+    """alongside: with phases, more benchmark commands that run next to the first one.
+    stats_interval: with phases, seconds between readings of the link's and the benchmark's counters."""
     uid, gid = os.getuid(), os.getgid()
     first_rate = phases[0].rate_mbit if phases else rate_mbit
     lines = [
@@ -235,6 +236,7 @@ def container_script(benchmark_cmd: list[str], rtt_ms: float, phases: list[Phase
         " | sed -n 's/^rtt .* = [0-9.]*\\/\\([0-9.]*\\)\\/.*/base_rtt_ms \\1/p'",
         f"ping -n -D -i 0.2 {RECEIVER_ADDRESS} > /tmp/link/ping.txt 2>&1 &",
         "PING=$!",
+        f"STATS_INTERVAL={stats_interval:g}",
         f"( {STATS_LOGGER} ) > /tmp/link/stats.txt &",
         "STATS=$!",
         "echo start $(date +%s.%N)",
@@ -412,7 +414,9 @@ def evaluate(transport: str, phases: list[Phase], settle: float, samples: list[t
     return results
 
 
-# Per second of the run. Counters become per-second differences; gauges keep that second's maximum.
+# One row per --csv-interval of the run. Counters become differences over the row: the rates in
+# PER_SECOND are divided by its length, the other counters are events in the row (drops, errors,
+# retransmissions). Gauges keep the row's maximum.
 CSV_FIELDS = [
     "transport", "second", "link_mib_s", "rate_mib_s",
     "queue_delay_ms", "queue_delay_max_ms", "pings",
@@ -437,6 +441,7 @@ COUNTERS = {  # CSV column: (stats kind, counter, scale)
     "tcp_retrans_segs": ("snmp", "Tcp:RetransSegs", 1),
     "cpu_pct": ("cpu", "cpu_ticks", 100 / os.sysconf("SC_CLK_TCK")),
 }
+PER_SECOND = {"netem_mib_s", "netem_pkts", "udp_in", "udp_out", "tcp_out_segs", "cpu_pct"}
 GAUGES = {  # CSV column: (stats kind, value, scale)
     "queued_pkts": ("qdisc", "backlog_pkts", 1),
     "queued_kib": ("qdisc", "backlog_bytes", 1 / 1024),
@@ -504,8 +509,10 @@ def timeline(transport: str, phases: list[Phase], out: ChokeOutput, base_rtt_ms:
             row["queue_delay_max_ms"] = number(max(delays))
         for column, (kind, key, scale) in COUNTERS.items():
             delta = counter_delta(out.stats.get(kind, []), key, lo, hi)
-            if delta is not None:
-                row[column] = number(delta * scale) if scale != 1 else str(round(delta))
+            if delta is not None and column in PER_SECOND:
+                row[column] = number(delta * scale / (hi - lo))
+            elif delta is not None:
+                row[column] = str(round(delta))
         for column, (kind, key, scale) in GAUGES.items():
             values = [v[key] for t, v in out.stats.get(kind, []) if lo < t <= hi and key in v]
             if values:
@@ -536,8 +543,10 @@ def run_choke(args: argparse.Namespace, transports: list[str],
     sample_ms = min(SAMPLE_MS[args.choke], round(args.csv_interval * 1000)) if args.csv else SAMPLE_MS[args.choke]
     benchmark_cmds = [[str(args.benchmark), "--transport", transport, "--seconds", str(int(t)),
                        "--sample-ms", str(sample_ms)] for transport in transports]
+    # A CSV row shorter than a second needs counters read at least once in it.
+    stats_interval = min(1.0, args.csv_interval) if args.csv else 1.0
     script = container_script(benchmark_cmds[0], args.rtt_ms, phases, None, args.mtu, queue_ms=args.queue_ms,
-                              alongside=benchmark_cmds[1:])
+                              alongside=benchmark_cmds[1:], stats_interval=stats_interval)
     proc = run_in_container(script, args.image)
 
     out = parse_choke_output(proc.stdout)
