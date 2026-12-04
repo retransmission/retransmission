@@ -63,7 +63,20 @@
 <context>
     <name>DetailsDialog</name>
     <message>
-        <location filename="../DetailsDialog.cc" line="+469"/>
+        <location filename="../DetailsDialog.cc" line="+466"/>
+        <source>{torrent_name} Properties</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <location line="+5"/>
+        <source>Properties - {torrent_count:L} Torrent(s)</source>
+        <translation>
+            <numerusform>Properties - {torrent_count:L} Torrent</numerusform>
+            <numerusform>Properties - {torrent_count:L} Torrents</numerusform>
+        </translation>
+    </message>
+    <message>
+        <location line="+3"/>
         <source>None</source>
         <translation type="unfinished"></translation>
     </message>
@@ -105,19 +118,33 @@
     </message>
     <message numerus="yes">
         <location line="+63"/>
-        <source>{total_size} ({piece_count:L} pieces @ {piece_size})</source>
+        <source>{total_size} in {file_count:L} file(s)</source>
         <translation>
-            <numerusform>{total_size} ({piece_count:L} piece @ {piece_size})</numerusform>
-            <numerusform>{total_size} ({piece_count:L} pieces @ {piece_size})</numerusform>
+            <numerusform>{total_size} in {file_count:L} file</numerusform>
+            <numerusform>{total_size} in {file_count:L} files</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location line="+6"/>
-        <source>{total_size} ({piece_count:L} pieces)</source>
+        <source>({piece_count:L} piece(s) @ {piece_size})</source>
         <translation>
-            <numerusform>{total_size} ({piece_count:L} piece)</numerusform>
-            <numerusform>{total_size} ({piece_count:L} pieces)</numerusform>
+            <numerusform>({piece_count:L} piece @ {piece_size})</numerusform>
+            <numerusform>({piece_count:L} pieces @ {piece_size})</numerusform>
         </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+5"/>
+        <source>({piece_count:L} piece(s))</source>
+        <translation>
+            <numerusform>({piece_count:L} piece)</numerusform>
+            <numerusform>({piece_count:L} pieces)</numerusform>
+        </translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>{files} {pieces}</source>
+        <extracomment>{files} is &quot;{total_size} in {file_count} file(s)&quot; and {pieces} is &quot;({piece_count} piece(s) @ {piece_size})&quot;</extracomment>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+28"/>

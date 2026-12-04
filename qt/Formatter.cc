@@ -5,6 +5,8 @@
 
 #include "Formatter.h"
 
+#include <cstdint>
+
 #include <libtransmission/values.h>
 
 #include <libtransmission-app/duration.h>
@@ -49,25 +51,24 @@ QString Formatter::storageToString(int64_t const bytes)
     return storageToString(static_cast<uint64_t>(bytes));
 }
 
-QString Formatter::timeToString(int const seconds)
+QString Formatter::timeToString(int64_t const seconds)
 {
     using Unit = tr::app::Duration::Unit;
 
     auto const duration = tr::app::Duration::from_seconds(seconds);
-    auto const count = static_cast<int>(duration.count); // no larger than `seconds`
 
     switch (duration.unit) {
     case Unit::Seconds:
-        return TR_FORMAT_N("{seconds:L} second(s)", count, fmt::arg("seconds", count));
+        return TR_FORMAT_N("{seconds:L} second(s)", duration.count, fmt::arg("seconds", duration.count));
 
     case Unit::Minutes:
-        return TR_FORMAT_N("{minutes:L} minute(s)", count, fmt::arg("minutes", count));
+        return TR_FORMAT_N("{minutes:L} minute(s)", duration.count, fmt::arg("minutes", duration.count));
 
     case Unit::Hours:
-        return TR_FORMAT_N("{hours:L} hour(s)", count, fmt::arg("hours", count));
+        return TR_FORMAT_N("{hours:L} hour(s)", duration.count, fmt::arg("hours", duration.count));
 
     case Unit::Days:
-        return TR_FORMAT_N("{days:L} day(s)", count, fmt::arg("days", count));
+        return TR_FORMAT_N("{days:L} day(s)", duration.count, fmt::arg("days", duration.count));
     }
 
     return {};

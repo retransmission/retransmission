@@ -31,10 +31,13 @@
 
 #include <fmt/format.h>
 
+#include <algorithm>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <functional>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -84,9 +87,24 @@ template<typename... Ts>
         std::vector<Glib::VariantBase>{ Glib::Variant<std::remove_cvref_t<Ts>>::create(std::forward<Ts>(args))... });
 }
 
+// Clamps a count to `ngettext()`'s `unsigned long` range so large counts don't wrap into a wrong plural form.
+template<std::integral T>
+[[nodiscard]] constexpr unsigned long gtr_plural_count(T const count) noexcept
+{
+    if constexpr (std::signed_integral<T>) {
+        if (count <= 0) {
+            return 0UL;
+        }
+    }
+
+    return static_cast<unsigned long>(
+        std::min<uint64_t>(static_cast<uint64_t>(count), std::numeric_limits<unsigned long>::max()));
+}
+
 [[nodiscard]] std::string tr_format_time_relative(time_t timestamp, time_t origin);
-[[nodiscard]] std::string tr_format_time_left(time_t timestamp);
-[[nodiscard]] std::string tr_format_time(time_t timestamp);
+[[nodiscard]] std::string tr_format_past_time(int64_t seconds);
+[[nodiscard]] std::string tr_format_time_left(int64_t seconds);
+[[nodiscard]] std::string tr_format_time(int64_t seconds);
 
 /***
 ****

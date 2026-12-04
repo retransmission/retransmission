@@ -152,24 +152,25 @@ namespace
 
 using DurationUnit = tr::app::Duration::Unit;
 
-[[nodiscard]] std::string tr_format_future_time(time_t const seconds)
+[[nodiscard]] std::string tr_format_future_time(int64_t const seconds)
 {
     auto const [unit, count] = tr::app::Duration::from_seconds(seconds);
+    auto const plural = gtr_plural_count(count);
 
     switch (unit) {
     case DurationUnit::Days:
         return fmt::format(
-            fmt::runtime(ngettext("{days_from_now:L} day from now", "{days_from_now:L} days from now", count)),
+            fmt::runtime(ngettext("{days_from_now:L} day from now", "{days_from_now:L} days from now", plural)),
             fmt::arg("days_from_now", count));
 
     case DurationUnit::Hours:
         return fmt::format(
-            fmt::runtime(ngettext("{hours_from_now:L} hour from now", "{hours_from_now:L} hours from now", count)),
+            fmt::runtime(ngettext("{hours_from_now:L} hour from now", "{hours_from_now:L} hours from now", plural)),
             fmt::arg("hours_from_now", count));
 
     case DurationUnit::Minutes:
         return fmt::format(
-            fmt::runtime(ngettext("{minutes_from_now:L} minute from now", "{minutes_from_now:L} minutes from now", count)),
+            fmt::runtime(ngettext("{minutes_from_now:L} minute from now", "{minutes_from_now:L} minutes from now", plural)),
             fmt::arg("minutes_from_now", count));
 
     case DurationUnit::Seconds:
@@ -178,31 +179,34 @@ using DurationUnit = tr::app::Duration::Unit;
         }
 
         return fmt::format(
-            fmt::runtime(ngettext("{seconds_from_now:L} second from now", "{seconds_from_now:L} seconds from now", count)),
+            fmt::runtime(ngettext("{seconds_from_now:L} second from now", "{seconds_from_now:L} seconds from now", plural)),
             fmt::arg("seconds_from_now", count));
     }
 
     return {};
 }
 
-[[nodiscard]] std::string tr_format_past_time(time_t const seconds)
+} // namespace
+
+std::string tr_format_past_time(int64_t const seconds)
 {
     auto const [unit, count] = tr::app::Duration::from_seconds(seconds);
+    auto const plural = gtr_plural_count(count);
 
     switch (unit) {
     case DurationUnit::Days:
         return fmt::format(
-            fmt::runtime(ngettext("{days_ago:L} day ago", "{days_ago:L} days ago", count)),
+            fmt::runtime(ngettext("{days_ago:L} day ago", "{days_ago:L} days ago", plural)),
             fmt::arg("days_ago", count));
 
     case DurationUnit::Hours:
         return fmt::format(
-            fmt::runtime(ngettext("{hours_ago:L} hour ago", "{hours_ago:L} hours ago", count)),
+            fmt::runtime(ngettext("{hours_ago:L} hour ago", "{hours_ago:L} hours ago", plural)),
             fmt::arg("hours_ago", count));
 
     case DurationUnit::Minutes:
         return fmt::format(
-            fmt::runtime(ngettext("{minutes_ago:L} minute ago", "{minutes_ago:L} minutes ago", count)),
+            fmt::runtime(ngettext("{minutes_ago:L} minute ago", "{minutes_ago:L} minutes ago", plural)),
             fmt::arg("minutes_ago", count));
 
     case DurationUnit::Seconds:
@@ -211,29 +215,28 @@ using DurationUnit = tr::app::Duration::Unit;
         }
 
         return fmt::format(
-            fmt::runtime(ngettext("{seconds_ago:L} second ago", "{seconds_ago:L} seconds ago", count)),
+            fmt::runtime(ngettext("{seconds_ago:L} second ago", "{seconds_ago:L} seconds ago", plural)),
             fmt::arg("seconds_ago", count));
     }
 
     return {};
 }
 
-} // namespace
-
-std::string tr_format_time(time_t const timestamp)
+std::string tr_format_time(int64_t const seconds)
 {
-    auto const [unit, count] = tr::app::Duration::from_seconds(timestamp);
+    auto const [unit, count] = tr::app::Duration::from_seconds(seconds);
+    auto const plural = gtr_plural_count(count);
 
     switch (unit) {
     case DurationUnit::Days:
-        return fmt::format(fmt::runtime(ngettext("{days:L} day", "{days:L} days", count)), fmt::arg("days", count));
+        return fmt::format(fmt::runtime(ngettext("{days:L} day", "{days:L} days", plural)), fmt::arg("days", count));
 
     case DurationUnit::Hours:
-        return fmt::format(fmt::runtime(ngettext("{hours:L} hour", "{hours:L} hours", count)), fmt::arg("hours", count));
+        return fmt::format(fmt::runtime(ngettext("{hours:L} hour", "{hours:L} hours", plural)), fmt::arg("hours", count));
 
     case DurationUnit::Minutes:
         return fmt::format(
-            fmt::runtime(ngettext("{minutes:L} minute", "{minutes:L} minutes", count)),
+            fmt::runtime(ngettext("{minutes:L} minute", "{minutes:L} minutes", plural)),
             fmt::arg("minutes", count));
 
     case DurationUnit::Seconds:
@@ -242,31 +245,32 @@ std::string tr_format_time(time_t const timestamp)
         }
 
         return fmt::format(
-            fmt::runtime(ngettext("{seconds:L} second", "{seconds:L} seconds", count)),
+            fmt::runtime(ngettext("{seconds:L} second", "{seconds:L} seconds", plural)),
             fmt::arg("seconds", count));
     }
 
     return {};
 }
 
-std::string tr_format_time_left(time_t const timestamp)
+std::string tr_format_time_left(int64_t const seconds)
 {
-    auto const [unit, count] = tr::app::Duration::from_seconds(timestamp);
+    auto const [unit, count] = tr::app::Duration::from_seconds(seconds);
+    auto const plural = gtr_plural_count(count);
 
     switch (unit) {
     case DurationUnit::Days:
         return fmt::format(
-            fmt::runtime(ngettext("{days_left:L} day left", "{days_left:L} days left", count)),
+            fmt::runtime(ngettext("{days_left:L} day left", "{days_left:L} days left", plural)),
             fmt::arg("days_left", count));
 
     case DurationUnit::Hours:
         return fmt::format(
-            fmt::runtime(ngettext("{hours_left:L} hour left", "{hours_left:L} hours left", count)),
+            fmt::runtime(ngettext("{hours_left:L} hour left", "{hours_left:L} hours left", plural)),
             fmt::arg("hours_left", count));
 
     case DurationUnit::Minutes:
         return fmt::format(
-            fmt::runtime(ngettext("{minutes_left:L} minute left", "{minutes_left:L} minutes left", count)),
+            fmt::runtime(ngettext("{minutes_left:L} minute left", "{minutes_left:L} minutes left", plural)),
             fmt::arg("minutes_left", count));
 
     case DurationUnit::Seconds:
@@ -275,7 +279,7 @@ std::string tr_format_time_left(time_t const timestamp)
         }
 
         return fmt::format(
-            fmt::runtime(ngettext("{seconds_left:L} second left", "{seconds_left:L} seconds left", count)),
+            fmt::runtime(ngettext("{seconds_left:L} second left", "{seconds_left:L} seconds left", plural)),
             fmt::arg("seconds_left", count));
     }
 

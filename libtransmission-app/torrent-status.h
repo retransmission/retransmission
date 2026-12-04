@@ -143,18 +143,20 @@ struct TorrentProgress {
 // Variables, not consteval functions, so each set is computed once: one constant expression
 // that calls all of them as functions exceeds the compiler's step limit.
 
-inline constexpr auto CompactTorrentStatusFields = Torrent::recheck_progress_fields() |
-    Torrent::fields<TR_KEY_is_finished, TR_KEY_status, TR_KEY_upload_ratio>();
+inline constexpr auto ErrorStatusFields = Torrent::fields<TR_KEY_error, TR_KEY_error_string>();
 
-inline constexpr auto TorrentStatusFields = Torrent::active_peers_down_fields() |
+inline constexpr auto ActivityStatusFields = Torrent::fields<TR_KEY_is_finished, TR_KEY_status>();
+
+inline constexpr auto CompactTorrentStatusFields = ActivityStatusFields |
+    Torrent::recheck_progress_fields() |
+    Torrent::fields<TR_KEY_upload_ratio>();
+
+inline constexpr auto TorrentStatusFields = ErrorStatusFields |
+    ActivityStatusFields |
+    Torrent::active_peers_down_fields() |
     Torrent::metadata_percent_complete_fields() |
     Torrent::recheck_progress_fields() |
-    Torrent::fields<TR_KEY_error,
-                    TR_KEY_error_string,
-                    TR_KEY_is_finished,
-                    TR_KEY_peers_connected,
-                    TR_KEY_peers_getting_from_us,
-                    TR_KEY_status>();
+    Torrent::fields<TR_KEY_peers_connected, TR_KEY_peers_getting_from_us>();
 
 // plus the speeds that the indicator stands for
 inline constexpr auto TransferIndicatorFields = Torrent::shows_speed_fields() |
