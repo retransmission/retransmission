@@ -493,7 +493,7 @@ void MainWindow::openPreferences()
 
 void MainWindow::openProperties()
 {
-    Utils::openDialog(details_dialog_, session_, prefs_, model_, this);
+    Utils::openDialog(details_dialog_, session_, prefs_, this);
     details_dialog_->setIds(getSelectedTorrents());
 }
 

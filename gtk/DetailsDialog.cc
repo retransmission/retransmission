@@ -10,14 +10,15 @@
 #include "GtkCompat.h"
 #include "HigWorkarea.h" // GUI_PAD, GUI_PAD_BIG, GUI_PAD_SMALL
 #include "Prefs.h"
-#include "PrefsDialog.h"
 #include "Session.h"
+#include "Timer.h"
 #include "Utils.h"
 
 #include <libtransmission-app/keyed-rows.h>
 #include <libtransmission-app/option-ranges.h>
 #include <libtransmission-app/peer-list.h>
-#include <libtransmission-app/torrent-keys.h>
+#include <libtransmission-app/sum.h>
+#include <libtransmission-app/torrent-details.h>
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/torrent.h>
 #include <libtransmission-app/tracker-status.h>
@@ -54,7 +55,6 @@
 #include <gtkmm/treeview.h>
 
 #include <glibmm/i18n.h>
-#include <glibmm/main.h>
 #include <glibmm/markup.h>
 #include <glibmm/quark.h>
 #include <glibmm/ustring.h>
@@ -72,7 +72,6 @@
 #include <cstdlib> // abort()
 #include <iterator>
 #include <memory>
-#include <numeric>
 #include <optional>
 #include <span>
 #include <sstream>
@@ -80,7 +79,6 @@
 #include <string_view>
 #include <tuple> // std::ignore
 #include <unordered_map>
-#include <unordered_set>
 
 using namespace std::literals;
 
@@ -98,10 +96,12 @@ public:
     Impl(Impl const&) = delete;
     Impl& operator=(Impl&&) = delete;
     Impl& operator=(Impl const&) = delete;
-    ~Impl();
+    ~Impl() = default;
 
     void set_torrents(std::vector<tr_torrent_id_t> const& torrent_ids);
-    void refresh();
+
+    // redraws the tabs that show `fields`, or closes the dialog once its torrents are gone
+    void refresh(tr::app::TorrentFieldSet const& fields = tr::app::Torrent::all_fields());
 
 private:
     void info_page_init(Glib::RefPtr<Gtk::Builder> const& builder);
@@ -123,37 +123,24 @@ private:
     void onScrapeToggled();
     void onBackupToggled();
 
-    // Sets an option on every shown torrent. The Options tab holds still until
-    // the session answers, so an older fetch can't seem to undo the edit.
-    template<typename T>
-    void set_option(tr_quark const key, T const& value)
-    {
-        if (auto const tag = core_->set_torrents(ids_, key, value); tag != 0) {
-            pending_option_sets_.insert(tag);
-        }
-    }
-
-    void on_set_done(Session::Tag tag, Session::SetResult const& result);
-
-    void refreshInfo(std::vector<tr_torrent*> const& torrents);
+    void refreshInfo();
     void refreshPeers();
     void refreshTracker();
-    void refreshFiles(std::vector<tr_torrent*> const& torrents);
+    void refreshFiles();
     void refreshOptions();
 
     void refreshPeerList(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshWebseedList(std::vector<tr::app::Torrent const*> const& torrents);
 
-    [[nodiscard]] tr_torrent_id_t tracker_list_get_current_torrent_id() const;
     [[nodiscard]] tr::app::Torrent const* tracker_list_get_current_torrent() const;
-
-    [[nodiscard]] std::vector<tr_torrent*> getTorrents() const;
-    [[nodiscard]] std::vector<tr::app::Torrent const*> app_torrents() const; // the shown torrents in `core_->torrents()`
 
 private:
     DetailsDialog& dialog_;
     Glib::RefPtr<Session> const core_;
     tr::app::Prefs& prefs_;
+
+    GlibTimerMaker timer_maker_;
+    tr::app::TorrentDetails details_{ *core_, timer_maker_ };
 
     Gtk::CheckButton* honor_limits_check_ = nullptr;
     Gtk::CheckButton* up_limited_check_ = nullptr;
@@ -179,9 +166,6 @@ private:
     sigc::connection idle_combo_tag_;
     sigc::connection idle_spin_tag_;
     sigc::connection max_peers_spin_tag_;
-
-    std::unordered_set<Session::Tag> pending_option_sets_;
-    sigslot::scoped_connection set_done_tag_;
 
     Gtk::Label* added_lb_ = nullptr;
     Gtk::Label* size_lb_ = nullptr;
@@ -227,9 +211,7 @@ private:
     FileList* file_list_ = nullptr;
     Gtk::Label* file_label_ = nullptr;
 
-    std::vector<tr_torrent_id_t> ids_;
-    sigc::connection periodic_refresh_tag_;
-    sigc::connection torrents_changed_tag_;
+    sigslot::scoped_connection details_changed_tag_;
 
     Glib::Quark const TORRENT_ID_KEY = Glib::Quark("tr-torrent-id-key");
     Glib::Quark const TEXT_BUFFER_KEY = Glib::Quark("tr-text-buffer-key");
@@ -239,11 +221,6 @@ private:
 };
 
 guint DetailsDialog::Impl::last_page_ = 0;
-
-std::vector<tr_torrent*> DetailsDialog::Impl::getTorrents() const
-{
-    return core_->find_torrents(ids_);
-}
 
 /****
 *****
@@ -293,70 +270,36 @@ template<typename T>
     return Gtk::Adjustment::create(range.min, range.min, range.max, step);
 }
 
-// the fields that `refreshOptions()` shows
-constexpr auto OptionFields = tr::app::Torrent::fields<
-    TR_KEY_bandwidth_priority,
-    TR_KEY_download_limit,
-    TR_KEY_download_limited,
-    TR_KEY_honors_session_limits,
-    TR_KEY_peer_limit,
-    TR_KEY_seed_idle_limit,
-    TR_KEY_seed_idle_mode,
-    TR_KEY_seed_ratio_limit,
-    TR_KEY_seed_ratio_mode,
-    TR_KEY_upload_limit,
-    TR_KEY_upload_limited>();
-
 } // namespace
 
 void DetailsDialog::Impl::refreshOptions()
 {
-    // a pending set's re-fetch would show the edit; until then, the model has the old value
-    if (!std::empty(pending_option_sets_)) {
-        return;
-    }
-
-    auto const torrents = app_torrents();
-    if (std::empty(torrents)) {
+    auto const opts = details_.options();
+    if (!opts) {
         return;
     }
 
     // When the torrents differ, a check shows the mixed state, a combo shows no choice,
     // and a spin shows the first torrent's value; an edit applies to them all.
-    using tr::app::Torrent;
-    using tr::app::uniform_value;
-    auto const& first = *torrents.front();
+    set_check(honor_limits_check_, honor_limits_check_tag_, opts->honors_session_limits);
 
-    set_check(honor_limits_check_, honor_limits_check_tag_, uniform_value(torrents, &Torrent::honors_session_limits));
+    set_check(down_limited_check_, down_limited_check_tag_, opts->download_limited);
+    set_spin_if_different(down_limit_spin_, down_limit_spin_tag_, opts->download_limit.count(Speed::Units::KByps));
 
-    set_check(down_limited_check_, down_limited_check_tag_, uniform_value(torrents, &Torrent::download_limited));
-    set_spin_if_different(down_limit_spin_, down_limit_spin_tag_, first.download_limit().count(Speed::Units::KByps));
+    set_check(up_limited_check_, up_limited_check_tag_, opts->upload_limited);
+    set_spin_if_different(up_limit_sping_, up_limit_spin_tag_, opts->upload_limit.count(Speed::Units::KByps));
 
-    set_check(up_limited_check_, up_limited_check_tag_, uniform_value(torrents, &Torrent::upload_limited));
-    set_spin_if_different(up_limit_sping_, up_limit_spin_tag_, first.upload_limit().count(Speed::Units::KByps));
+    set_combo_enum(bandwidth_combo_, bandwidth_combo_tag_, opts->bandwidth_priority);
 
-    set_combo_enum(bandwidth_combo_, bandwidth_combo_tag_, uniform_value(torrents, &Torrent::bandwidth_priority));
+    set_combo_enum(ratio_combo_, ratio_combo_tag_, opts->seed_ratio_mode);
+    gtr_widget_set_visible(*ratio_spin_, opts->seed_ratio_mode == TR_RATIOLIMIT_SINGLE);
+    set_spin_if_different(ratio_spin_, ratio_spin_tag_, opts->seed_ratio_limit);
 
-    auto const ratio_mode = uniform_value(torrents, &Torrent::seed_ratio_mode);
-    set_combo_enum(ratio_combo_, ratio_combo_tag_, ratio_mode);
-    gtr_widget_set_visible(*ratio_spin_, ratio_mode == TR_RATIOLIMIT_SINGLE);
-    set_spin_if_different(ratio_spin_, ratio_spin_tag_, first.seed_ratio_limit());
+    set_combo_enum(idle_combo_, idle_combo_tag_, opts->seed_idle_mode);
+    gtr_widget_set_visible(*idle_spin_, opts->seed_idle_mode == TR_IDLELIMIT_SINGLE);
+    set_spin_if_different(idle_spin_, idle_spin_tag_, opts->seed_idle_limit);
 
-    auto const idle_mode = uniform_value(torrents, &Torrent::seed_idle_mode);
-    set_combo_enum(idle_combo_, idle_combo_tag_, idle_mode);
-    gtr_widget_set_visible(*idle_spin_, idle_mode == TR_IDLELIMIT_SINGLE);
-    set_spin_if_different(idle_spin_, idle_spin_tag_, first.seed_idle_limit());
-
-    set_spin_if_different(max_peers_spin_, max_peers_spin_tag_, first.peer_limit());
-}
-
-void DetailsDialog::Impl::on_set_done(Session::Tag const tag, Session::SetResult const& /*result*/)
-{
-    // The session re-fetched the torrents before firing, or, if the set failed,
-    // left them as they were, which puts the session's values back in the widgets.
-    if (pending_option_sets_.erase(tag) > 0) {
-        refreshOptions();
-    }
+    set_spin_if_different(max_peers_spin_, max_peers_spin_tag_, opts->peer_limit);
 }
 
 void DetailsDialog::Impl::options_page_init(Glib::RefPtr<Gtk::Builder> const& /*builder*/)
@@ -367,7 +310,7 @@ void DetailsDialog::Impl::options_page_init(Glib::RefPtr<Gtk::Builder> const& /*
     auto const bind_check = [this](Gtk::CheckButton* const check, tr_quark const key) {
         return check->signal_toggled().connect([this, check, key] {
             check->set_inconsistent(false);
-            set_option(key, check->get_active());
+            details_.set_torrents(key, check->get_active());
         });
     };
 
@@ -379,7 +322,7 @@ void DetailsDialog::Impl::options_page_init(Glib::RefPtr<Gtk::Builder> const& /*
 
     down_limit_spin_->set_adjustment(make_adjustment(tr::app::SpeedLimitRange, 5));
     down_limit_spin_tag_ = down_limit_spin_->signal_value_changed().connect(
-        [this] { set_option(TR_KEY_download_limit, down_limit_spin_->get_value_as_int()); });
+        [this] { details_.set_torrents(TR_KEY_download_limit, down_limit_spin_->get_value_as_int()); });
 
     up_limited_check_->set_label(
         fmt::format(fmt::runtime(up_limited_check_->get_label().raw()), fmt::arg("speed_units", speed_units_kbyps_str)));
@@ -387,11 +330,11 @@ void DetailsDialog::Impl::options_page_init(Glib::RefPtr<Gtk::Builder> const& /*
 
     up_limit_sping_->set_adjustment(make_adjustment(tr::app::SpeedLimitRange, 5));
     up_limit_spin_tag_ = up_limit_sping_->signal_value_changed().connect(
-        [this] { set_option(TR_KEY_upload_limit, up_limit_sping_->get_value_as_int()); });
+        [this] { details_.set_torrents(TR_KEY_upload_limit, up_limit_sping_->get_value_as_int()); });
 
     gtr_priority_combo_init(*bandwidth_combo_);
     bandwidth_combo_tag_ = bandwidth_combo_->signal_changed().connect(
-        [this] { set_option(TR_KEY_bandwidth_priority, gtr_combo_box_get_active_enum(*bandwidth_combo_)); });
+        [this] { details_.set_torrents(TR_KEY_bandwidth_priority, gtr_combo_box_get_active_enum(*bandwidth_combo_)); });
 
     gtr_combo_box_set_enum(
         *ratio_combo_,
@@ -402,14 +345,14 @@ void DetailsDialog::Impl::options_page_init(Glib::RefPtr<Gtk::Builder> const& /*
         });
     ratio_combo_tag_ = ratio_combo_->signal_changed().connect([this] {
         auto const mode = gtr_combo_box_get_active_enum(*ratio_combo_);
-        set_option(TR_KEY_seed_ratio_mode, mode);
+        details_.set_torrents(TR_KEY_seed_ratio_mode, mode);
         gtr_widget_set_visible(*ratio_spin_, mode == TR_RATIOLIMIT_SINGLE);
     });
     ratio_spin_->set_adjustment(make_adjustment(tr::app::SeedRatioLimitRange, .05));
     ratio_spin_->set_digits(2);
     ratio_spin_->set_width_chars(7);
     ratio_spin_tag_ = ratio_spin_->signal_value_changed().connect(
-        [this] { set_option(TR_KEY_seed_ratio_limit, ratio_spin_->get_value()); });
+        [this] { details_.set_torrents(TR_KEY_seed_ratio_limit, ratio_spin_->get_value()); });
 
     gtr_combo_box_set_enum(
         *idle_combo_,
@@ -420,16 +363,16 @@ void DetailsDialog::Impl::options_page_init(Glib::RefPtr<Gtk::Builder> const& /*
         });
     idle_combo_tag_ = idle_combo_->signal_changed().connect([this] {
         auto const mode = gtr_combo_box_get_active_enum(*idle_combo_);
-        set_option(TR_KEY_seed_idle_mode, mode);
+        details_.set_torrents(TR_KEY_seed_idle_mode, mode);
         gtr_widget_set_visible(*idle_spin_, mode == TR_IDLELIMIT_SINGLE);
     });
     idle_spin_->set_adjustment(make_adjustment(tr::app::SeedIdleLimitRange, 5));
     idle_spin_tag_ = idle_spin_->signal_value_changed().connect(
-        [this] { set_option(TR_KEY_seed_idle_limit, idle_spin_->get_value_as_int()); });
+        [this] { details_.set_torrents(TR_KEY_seed_idle_limit, idle_spin_->get_value_as_int()); });
 
     max_peers_spin_->set_adjustment(make_adjustment(tr::app::PeerLimitRange, 5));
     max_peers_spin_tag_ = max_peers_spin_->signal_value_changed().connect(
-        [this] { set_option(TR_KEY_peer_limit, max_peers_spin_->get_value_as_int()); });
+        [this] { details_.set_torrents(TR_KEY_peer_limit, max_peers_spin_->get_value_as_int()); });
 }
 
 /****
@@ -491,85 +434,91 @@ void gtr_text_buffer_set_text(Glib::RefPtr<Gtk::TextBuffer> const& b, Glib::ustr
     return t == 0 ? _("N/A") : fmt::format("{:%c}", *std::localtime(&t));
 }
 
+// the fields that `refreshInfo()` shows
+constexpr auto InfoFields = tr::app::Torrent::available_fields() |
+    tr::app::Torrent::have_total_fields() |
+    tr::app::Torrent::fields<TR_KEY_activity_date,
+                             TR_KEY_added_date,
+                             TR_KEY_comment,
+                             TR_KEY_corrupt_ever,
+                             TR_KEY_creator,
+                             TR_KEY_date_created,
+                             TR_KEY_download_dir,
+                             TR_KEY_downloaded_ever,
+                             TR_KEY_error_string,
+                             TR_KEY_eta,
+                             TR_KEY_file_count,
+                             TR_KEY_hash_string,
+                             TR_KEY_have_unchecked,
+                             TR_KEY_is_finished,
+                             TR_KEY_is_private,
+                             TR_KEY_left_until_done,
+                             TR_KEY_piece_count,
+                             TR_KEY_piece_size,
+                             TR_KEY_size_when_done,
+                             TR_KEY_start_date,
+                             TR_KEY_status,
+                             TR_KEY_total_size,
+                             TR_KEY_uploaded_ever>();
+
 } // namespace
 
-void DetailsDialog::Impl::refreshInfo(std::vector<tr_torrent*> const& torrents)
+void DetailsDialog::Impl::refreshInfo()
 {
+    using tr::app::sum;
+    using tr::app::Torrent;
+    using tr::app::uniform_value;
+
+    auto const torrents = details_.torrents();
     auto const now = time(nullptr);
     Glib::ustring str;
     Glib::ustring const mixed = _("Mixed");
     Glib::ustring const no_torrent = _("No Torrents Selected");
-    Glib::ustring stateString;
-    uint64_t sizeWhenDone = 0;
-
-    auto const stats = tr_torrentStat(torrents);
-
-    std::vector<tr_torrent_view> infos;
-    infos.reserve(torrents.size());
-    for (auto const* const torrent : torrents) {
-        infos.push_back(tr_torrentView(torrent));
-    }
 
     /* privacy_lb */
-    if (infos.empty()) {
+    if (std::empty(torrents)) {
         str = no_torrent;
+    } else if (auto const is_private = uniform_value(torrents, &Torrent::is_private)) {
+        str = *is_private ? _("Private to this tracker -- DHT and PEX disabled") : _("Public torrent");
     } else {
-        bool const baseline = infos.front().is_private;
-        bool const is_uniform = std::ranges::all_of(infos, [baseline](auto const& info) {
-            return info.is_private == baseline;
-        });
-
-        if (is_uniform) {
-            str = baseline ? _("Private to this tracker -- DHT and PEX disabled") : _("Public torrent");
-        } else {
-            str = mixed;
-        }
+        str = mixed;
     }
 
     privacy_lb_->set_text(str);
 
     /* added_lb */
-    if (stats.empty()) {
+    if (std::empty(torrents)) {
         str = no_torrent;
+    } else if (auto const added = uniform_value(torrents, &Torrent::added_date)) {
+        str = get_date_time_string(*added);
     } else {
-        auto const baseline = stats.front().added_date;
-        bool const is_uniform = std::ranges::all_of(stats, [baseline](auto const& stat) {
-            return stat.added_date == baseline;
-        });
-
-        if (is_uniform) {
-            str = get_date_time_string(baseline);
-        } else {
-            str = mixed;
-        }
+        str = mixed;
     }
 
     added_lb_->set_text(str);
 
     /* origin_lb */
-    if (infos.empty()) {
+    auto const creator = uniform_value(torrents, &Torrent::creator);
+    auto const date = uniform_value(torrents, &Torrent::date_created);
+
+    if (std::empty(torrents)) {
         str = no_torrent;
+    } else if (!creator || !date) {
+        str = mixed;
     } else {
-        auto const creator = tr_strv_strip(infos.front().creator != nullptr ? infos.front().creator : "");
-        auto const date = infos.front().date_created;
-        auto const datestr = get_date_string(date);
-        bool const mixed_creator = std::ranges::any_of(infos, [&creator](auto const& info) {
-            return creator != (info.creator != nullptr ? info.creator : "");
-        });
-        bool const mixed_date = std::ranges::any_of(infos, [date](auto const& info) { return date != info.date_created; });
+        auto const creator_sv = tr_strv_strip(creator->sv());
+        auto const datestr = get_date_string(*date);
 
-        bool const empty_creator = std::empty(creator);
-        bool const empty_date = date == 0;
+        bool const empty_creator = std::empty(creator_sv);
+        bool const empty_date = *date == 0;
 
-        if (mixed_creator || mixed_date) {
-            str = mixed;
-        } else if (!empty_creator && !empty_date) {
+        if (!empty_creator && !empty_date) {
             str = fmt::format(
                 fmt::runtime(_("Created by {creator} on {date}")),
-                fmt::arg("creator", creator),
+                fmt::arg("creator", creator_sv),
                 fmt::arg("date", datestr));
         } else if (!empty_creator) {
-            str = fmt::format(fmt::runtime(_("Created by {creator}")), fmt::arg("creator", creator));
+            str = fmt::format(fmt::runtime(_("Created by {creator}")), fmt::arg("creator", creator_sv));
         } else if (!empty_date) {
             str = fmt::format(fmt::runtime(_("Created on {date}")), fmt::arg("date", datestr));
         } else {
@@ -580,196 +529,138 @@ void DetailsDialog::Impl::refreshInfo(std::vector<tr_torrent*> const& torrents)
     origin_lb_->set_text(str);
 
     /* comment_buffer */
-    if (infos.empty()) {
+    if (std::empty(torrents)) {
         str.clear();
+    } else if (auto const comment = uniform_value(torrents, &Torrent::comment)) {
+        str = std::string{ comment->sv() };
     } else {
-        auto const baseline = Glib::ustring(infos.front().comment != nullptr ? infos.front().comment : "");
-        bool const is_uniform = std::ranges::all_of(infos, [&baseline](auto const& info) {
-            return baseline == (info.comment != nullptr ? info.comment : "");
-        });
-
-        str = is_uniform ? baseline : mixed;
+        str = mixed;
     }
 
     gtr_text_buffer_set_text(comment_buffer_, str);
 
     /* destination_lb */
-    if (torrents.empty()) {
+    if (std::empty(torrents)) {
         str = no_torrent;
+    } else if (auto const dir = uniform_value(torrents, &Torrent::download_dir)) {
+        str = std::string{ dir->sv() };
     } else {
-        auto const baseline = tr_torrentGetDownloadDir(torrents.front());
-        bool const is_uniform = std::ranges::all_of(torrents, [&baseline](auto const* torrent) {
-            return baseline == tr_torrentGetDownloadDir(torrent);
-        });
-
-        str = is_uniform ? Glib::ustring{ baseline } : mixed;
+        str = mixed;
     }
 
     destination_lb_->set_text(str);
 
     /* state_lb */
-    if (stats.empty()) {
+    if (std::empty(torrents)) {
         str = no_torrent;
+    } else if (auto const activity = uniform_value(torrents, &Torrent::activity)) {
+        str = activityString(*activity, std::ranges::all_of(torrents, &Torrent::is_finished));
     } else {
-        auto const baseline = stats.front().activity;
-        bool const is_uniform = std::ranges::all_of(stats, [baseline](auto const& st) { return baseline == st.activity; });
-        bool const all_finished = std::ranges::all_of(stats, [](auto const& st) { return st.finished; });
-
-        str = is_uniform ? activityString(baseline, all_finished) : mixed;
+        str = mixed;
     }
 
-    stateString = str;
+    auto const state_string = str;
     state_lb_->set_text(str);
 
     /* date started */
-    if (stats.empty()) {
+    if (std::empty(torrents)) {
         str = no_torrent;
+    } else if (auto const started = uniform_value(torrents, &Torrent::start_date); !started) {
+        str = mixed;
+    } else if (*started <= 0 || torrents.front()->is_paused()) {
+        str = state_string;
     } else {
-        time_t const baseline = stats.front().start_date;
-        bool const is_uniform = std::ranges::all_of(stats, [baseline](auto const& st) { return baseline == st.start_date; });
-
-        if (!is_uniform) {
-            str = mixed;
-        } else if (baseline <= 0 || stats[0].activity == TR_STATUS_STOPPED) {
-            str = stateString;
-        } else {
-            str = tr_format_time(now - baseline);
-        }
+        str = tr_format_time(now - *started);
     }
 
     date_started_lb_->set_text(str);
 
     /* eta */
-    if (stats.empty()) {
+    if (std::empty(torrents)) {
         str = no_torrent;
+    } else if (auto const eta = uniform_value(torrents, &Torrent::eta); !eta) {
+        str = mixed;
+    } else if (*eta < 0) {
+        str = _("Unknown");
     } else {
-        auto const baseline = stats.front().eta;
-        auto const is_uniform = std::ranges::all_of(stats, [baseline](auto const& st) { return baseline == st.eta; });
-
-        if (!is_uniform) {
-            str = mixed;
-        } else if (baseline < 0) {
-            str = _("Unknown");
-        } else {
-            str = tr_format_time_left(baseline);
-        }
+        str = tr_format_time_left(*eta);
     }
 
     eta_lb_->set_text(str);
 
     /* size_lb */
-    {
-        auto const piece_count = std::accumulate(
-            std::begin(infos),
-            std::end(infos),
-            uint64_t{},
-            [](auto sum, auto const& info) { return sum + info.n_pieces; });
+    if (auto const piece_count = sum(torrents, &Torrent::piece_count); piece_count == 0) {
+        str.clear();
+    } else {
+        auto const file_count = sum(torrents, &Torrent::file_count);
 
-        if (piece_count == 0) {
-            str.clear();
-        } else {
-            auto const total_size = std::accumulate(
-                std::begin(infos),
-                std::end(infos),
-                uint64_t{},
-                [](auto sum, auto const& info) { return sum + info.total_size; });
+        str = fmt::format(
+            fmt::runtime(ngettext("{total_size} in {file_count:L} file", "{total_size} in {file_count:L} files", file_count)),
+            fmt::arg("total_size", tr_strlsize(sum(torrents, &Torrent::total_size))),
+            fmt::arg("file_count", file_count));
 
-            auto const file_count = std::accumulate(
-                std::begin(torrents),
-                std::end(torrents),
-                std::size_t{},
-                [](auto sum, auto const* tor) { return sum + tr_torrentFileCount(tor); });
-
-            str = fmt::format(
-                fmt::runtime(
-                    ngettext("{total_size} in {file_count:L} file", "{total_size} in {file_count:L} files", file_count)),
-                fmt::arg("total_size", tr_strlsize(total_size)),
-                fmt::arg("file_count", file_count));
-
-            auto const piece_size = std::empty(infos) ? uint32_t{} : infos.front().piece_size;
-            auto const piece_size_is_uniform = std::ranges::all_of(infos, [piece_size](auto const& info) {
-                return info.piece_size == piece_size;
-            });
-
-            if (piece_size_is_uniform) {
-                str += ' ';
-                str += fmt::format(
-                    fmt::runtime(ngettext(
-                        "({piece_count:L} BitTorrent piece @ {piece_size})",
-                        "({piece_count:L} BitTorrent pieces @ {piece_size})",
-                        piece_count)),
-                    fmt::arg("piece_count", piece_count),
-                    fmt::arg("piece_size", Memory{ piece_size, Memory::Units::Bytes }.to_string()));
-            }
+        if (auto const piece_size = uniform_value(torrents, &Torrent::piece_size)) {
+            str += ' ';
+            str += fmt::format(
+                fmt::runtime(ngettext(
+                    "({piece_count:L} BitTorrent piece @ {piece_size})",
+                    "({piece_count:L} BitTorrent pieces @ {piece_size})",
+                    piece_count)),
+                fmt::arg("piece_count", piece_count),
+                fmt::arg("piece_size", Memory{ *piece_size, Memory::Units::Bytes }.to_string()));
         }
-
-        size_lb_->set_text(str);
     }
 
+    size_lb_->set_text(str);
+
     /* have_lb */
-    if (stats.empty()) {
+    auto const size_when_done = sum(torrents, &Torrent::size_when_done);
+
+    if (std::empty(torrents)) {
         str = no_torrent;
     } else {
-        uint64_t leftUntilDone = 0;
-        uint64_t haveUnchecked = 0;
-        uint64_t haveValid = 0;
-        uint64_t available = 0;
+        auto const have_total = sum(torrents, &Torrent::have_total);
+        auto const have_unchecked = sum(torrents, &Torrent::have_unchecked);
+        auto const left_until_done = sum(torrents, &Torrent::left_until_done);
+        auto const available = sum(torrents, &Torrent::available);
 
-        for (auto const& st : stats) {
-            haveUnchecked += st.have_unchecked;
-            haveValid += st.have_valid;
-            sizeWhenDone += st.size_when_done;
-            leftUntilDone += st.left_until_done;
-            available += st.size_when_done - st.left_until_done + st.desired_available;
-        }
+        auto const current_size = tr_strlsize(have_total);
+        auto const percent_done = Percent{ have_total.base_quantity(), size_when_done.base_quantity() }.to_string();
+        auto const percent_available = Percent{ available.base_quantity(), size_when_done.base_quantity() }.to_string();
 
-        {
-            auto const avail = Percent{ available, sizeWhenDone }.to_string();
-            auto const buf2 = Percent{ haveValid + haveUnchecked, sizeWhenDone }.to_string();
-            auto const total = tr_strlsize(haveUnchecked + haveValid);
-            auto const unver = tr_strlsize(haveUnchecked);
-
-            if (haveUnchecked == 0 && leftUntilDone == 0) {
-                str = fmt::format(
-                    fmt::runtime(_("{current_size} ({percent_done}%)")),
-                    fmt::arg("current_size", total),
-                    fmt::arg("percent_done", buf2));
-            } else if (haveUnchecked == 0) {
-                str = fmt::format(
-                    // xgettext:no-c-format
-                    fmt::runtime(_("{current_size} ({percent_done}% of {percent_available}% available)")),
-                    fmt::arg("current_size", total),
-                    fmt::arg("percent_done", buf2),
-                    fmt::arg("percent_available", avail));
-            } else {
-                str = fmt::format(
-                    // xgettext:no-c-format
-                    fmt::runtime(
-                        _("{current_size} ({percent_done}% of {percent_available}% available; {unverified_size} unverified)")),
-                    fmt::arg("current_size", total),
-                    fmt::arg("percent_done", buf2),
-                    fmt::arg("percent_available", avail),
-                    fmt::arg("unverified_size", unver));
-            }
+        if (have_unchecked.is_zero() && left_until_done.is_zero()) {
+            str = fmt::format(
+                fmt::runtime(_("{current_size} ({percent_done}%)")),
+                fmt::arg("current_size", current_size),
+                fmt::arg("percent_done", percent_done));
+        } else if (have_unchecked.is_zero()) {
+            str = fmt::format(
+                // xgettext:no-c-format
+                fmt::runtime(_("{current_size} ({percent_done}% of {percent_available}% available)")),
+                fmt::arg("current_size", current_size),
+                fmt::arg("percent_done", percent_done),
+                fmt::arg("percent_available", percent_available));
+        } else {
+            str = fmt::format(
+                // xgettext:no-c-format
+                fmt::runtime(
+                    _("{current_size} ({percent_done}% of {percent_available}% available; {unverified_size} unverified)")),
+                fmt::arg("current_size", current_size),
+                fmt::arg("percent_done", percent_done),
+                fmt::arg("percent_available", percent_available),
+                fmt::arg("unverified_size", tr_strlsize(have_unchecked)));
         }
     }
 
     have_lb_->set_text(str);
 
     // dl_lb
-    if (stats.empty()) {
+    if (std::empty(torrents)) {
         str = no_torrent;
     } else {
-        auto const downloaded_str = tr_strlsize(
-            std::accumulate(std::begin(stats), std::end(stats), uint64_t{ 0 }, [](auto sum, auto const& st) {
-                return sum + st.downloaded_ever;
-            }));
+        auto const downloaded_str = tr_strlsize(sum(torrents, &Torrent::downloaded_ever));
 
-        auto const failed = std::accumulate(std::begin(stats), std::end(stats), uint64_t{ 0 }, [](auto sum, auto const& st) {
-            return sum + st.corrupt_ever;
-        });
-
-        if (failed != 0) {
+        if (auto const failed = sum(torrents, &Torrent::corrupt_ever); !failed.is_zero()) {
             str = fmt::format(
                 fmt::runtime(_("{downloaded_size} (+{discarded_size} discarded after failed checksum)")),
                 fmt::arg("downloaded_size", downloaded_str),
@@ -782,28 +673,23 @@ void DetailsDialog::Impl::refreshInfo(std::vector<tr_torrent*> const& torrents)
     dl_lb_->set_text(str);
 
     /* ul_lb */
-    if (stats.empty()) {
+    if (std::empty(torrents)) {
         str = no_torrent;
     } else {
-        auto const uploaded = std::accumulate(std::begin(stats), std::end(stats), uint64_t{}, [](auto sum, auto const& st) {
-            return sum + st.uploaded_ever;
-        });
-        auto const denominator = std::accumulate(std::begin(stats), std::end(stats), uint64_t{}, [](auto sum, auto const& st) {
-            return sum + st.size_when_done;
-        });
+        auto const uploaded = sum(torrents, &Torrent::uploaded_ever);
         str = fmt::format(
             fmt::runtime(_("{uploaded_size} (Ratio: {ratio})")),
             fmt::arg("uploaded_size", tr_strlsize(uploaded)),
-            fmt::arg("ratio", Ratio{ uploaded, denominator }.to_string()));
+            fmt::arg("ratio", Ratio{ uploaded.base_quantity(), size_when_done.base_quantity() }.to_string()));
     }
 
     ul_lb_->set_text(str);
 
     /* hash_lb */
-    if (infos.empty()) {
+    if (std::empty(torrents)) {
         str = no_torrent;
-    } else if (infos.size() == 1) {
-        str = infos.front().hash_string;
+    } else if (auto const hash = uniform_value(torrents, &Torrent::hash_string)) {
+        str = std::string{ hash->sv() };
     } else {
         str = mixed;
     }
@@ -811,29 +697,21 @@ void DetailsDialog::Impl::refreshInfo(std::vector<tr_torrent*> const& torrents)
     hash_lb_->set_text(str);
 
     /* error */
-    if (stats.empty()) {
+    if (std::empty(torrents)) {
         str = no_torrent;
+    } else if (auto const error = uniform_value(torrents, &Torrent::error_string)) {
+        str = error->empty() ? _("No errors") : std::string{ error->sv() };
     } else {
-        auto const& baseline = stats.front().error_string;
-        bool const is_uniform = std::ranges::all_of(stats, [&baseline](auto const& st) { return baseline == st.error_string; });
-
-        str = is_uniform ? Glib::ustring{ baseline } : mixed;
-    }
-
-    if (str.empty()) {
-        str = _("No errors");
+        str = mixed;
     }
 
     error_lb_->set_text(str);
 
     /* activity date */
-    if (stats.empty()) {
+    if (std::empty(torrents)) {
         str = no_torrent;
     } else {
-        auto const iter = std::ranges::max_element(stats, [](auto const& lhs, auto const& rhs) {
-            return lhs.activity_date < rhs.activity_date;
-        });
-        time_t const latest = iter->activity_date;
+        auto const latest = std::ranges::max(torrents, {}, &Torrent::activity_date)->activity_date();
 
         if (latest <= 0) {
             str = _("Never");
@@ -993,18 +871,6 @@ void set_peer_row(Gtk::TreeModel::iterator const& iter, tr::app::PeerListItem co
 
 } // namespace
 
-std::vector<tr::app::Torrent const*> DetailsDialog::Impl::app_torrents() const
-{
-    auto torrents = std::vector<tr::app::Torrent const*>{};
-    torrents.reserve(std::size(ids_));
-    for (auto const id : ids_) {
-        if (auto const* const tor = core_->torrents().find(id); tor != nullptr) {
-            torrents.push_back(tor);
-        }
-    }
-    return torrents;
-}
-
 void DetailsDialog::Impl::refreshPeerList(std::vector<tr::app::Torrent const*> const& torrents)
 {
     auto const& store = peer_store_;
@@ -1069,7 +935,7 @@ void DetailsDialog::Impl::refreshWebseedList(std::vector<tr::app::Torrent const*
 
 void DetailsDialog::Impl::refreshPeers()
 {
-    auto const torrents = app_torrents();
+    auto const torrents = details_.torrents();
     refreshPeerList(torrents);
     refreshWebseedList(torrents);
 }
@@ -1453,25 +1319,20 @@ bool DetailsDialog::Impl::trackerVisibleFunc(Gtk::TreeModel::const_iterator cons
     return !iter->get_value(tracker_cols.is_backup);
 }
 
-tr_torrent_id_t DetailsDialog::Impl::tracker_list_get_current_torrent_id() const
+tr::app::Torrent const* DetailsDialog::Impl::tracker_list_get_current_torrent() const
 {
     // if there's only one torrent in the dialog, always use it
-    if (ids_.size() == 1) {
-        return ids_.front();
+    if (auto const* const tor = details_.single_torrent(); tor != nullptr) {
+        return tor;
     }
 
     // otherwise, use the selected tracker's torrent
     auto const sel = tracker_view_->get_selection();
     if (auto const iter = sel->get_selected(); iter) {
-        return iter->get_value(tracker_cols.torrent_id);
+        return core_->torrents().find(iter->get_value(tracker_cols.torrent_id));
     }
 
-    return -1;
-}
-
-tr::app::Torrent const* DetailsDialog::Impl::tracker_list_get_current_torrent() const
-{
-    return core_->torrents().find(tracker_list_get_current_torrent_id());
+    return nullptr;
 }
 
 namespace
@@ -1499,7 +1360,7 @@ void DetailsDialog::Impl::refreshTracker()
     bool const showScrape = scrape_check_->get_active();
 
     /* step 1: get all the torrents */
-    auto const torrents = app_torrents();
+    auto const torrents = details_.torrents();
 
     // the key to find a tracker's row
     auto const row_key = [](tr::app::Torrent const& tor, tr::app::TrackerStat const& tracker) {
@@ -1564,13 +1425,13 @@ void DetailsDialog::Impl::refreshTracker()
         }
     }
 
-    edit_trackers_button_->set_sensitive(tracker_list_get_current_torrent_id() > 0);
+    edit_trackers_button_->set_sensitive(tracker_list_get_current_torrent() != nullptr);
 }
 
-void DetailsDialog::Impl::refreshFiles(std::vector<tr_torrent*> const& torrents)
+void DetailsDialog::Impl::refreshFiles()
 {
-    if (torrents.size() == 1) {
-        file_list_->set_torrent(tr_torrentId(torrents.front()));
+    if (auto const* const tor = details_.single_torrent(); tor != nullptr) {
+        file_list_->set_torrent(tor->id());
         file_list_->show();
         file_label_->hide();
     } else {
@@ -1829,7 +1690,7 @@ void DetailsDialog::Impl::on_tracker_list_remove_button_clicked()
         auto const tracker_id = iter->get_value(tracker_cols.tracker_id);
 
         // TODO(ckerr): migrate to `TR_KEY_tracker_list`
-        std::ignore = core_->set_torrents({ torrent_id }, TR_KEY_tracker_remove, std::array{ tracker_id });
+        details_.set_torrents({ torrent_id }, TR_KEY_tracker_remove, std::array{ tracker_id });
     }
 }
 
@@ -1891,18 +1752,30 @@ void DetailsDialog::Impl::tracker_page_init(Glib::RefPtr<Gtk::Builder> const& /*
 *****  DIALOG
 ****/
 
-void DetailsDialog::Impl::refresh()
+void DetailsDialog::Impl::refresh(tr::app::TorrentFieldSet const& fields)
 {
-    auto const torrents = getTorrents();
+    using tr::app::Torrent;
 
-    refreshInfo(torrents);
-    refreshPeers();
-    refreshTracker();
-    refreshFiles(torrents);
-    refreshOptions();
-
-    if (torrents.empty()) {
+    // closing destroys this
+    if (std::empty(details_.torrents())) {
         dialog_.response(TR_GTK_RESPONSE_TYPE(CLOSE));
+        return;
+    }
+
+    if ((fields & InfoFields).any()) {
+        refreshInfo();
+    }
+    if ((fields & Torrent::fields<TR_KEY_peers, TR_KEY_webseeds_ex>()).any()) {
+        refreshPeers();
+    }
+    if ((fields & Torrent::fields<TR_KEY_tracker_stats>()).any()) {
+        refreshTracker();
+    }
+    if ((fields & Torrent::fields<TR_KEY_files>()).any()) {
+        refreshFiles();
+    }
+    if ((fields & tr::app::TorrentOptions::Fields).any()) {
+        refreshOptions();
     }
 }
 
@@ -1917,12 +1790,6 @@ void DetailsDialog::Impl::on_details_window_size_allocated()
 #endif
     prefs_.set(TR_KEY_details_window_width, w);
     prefs_.set(TR_KEY_details_window_height, h);
-}
-
-DetailsDialog::Impl::~Impl()
-{
-    torrents_changed_tag_.disconnect();
-    periodic_refresh_tag_.disconnect();
 }
 
 std::unique_ptr<DetailsDialog> DetailsDialog::create(
@@ -2012,33 +1879,7 @@ DetailsDialog::Impl::Impl(
     tracker_page_init(builder);
     options_page_init(builder);
 
-    set_done_tag_ = core_->torrent_set_done.connect_scoped(&Impl::on_set_done, this);
-
-    periodic_refresh_tag_ = Glib::signal_timeout().connect_seconds(
-        [this] {
-            core_->refresh_torrents(ids_, tr::app::TorrentKeySet::DetailStats);
-            return refresh(), true;
-        },
-        SECONDARY_WINDOW_REFRESH_INTERVAL_SECONDS);
-
-    torrents_changed_tag_ = core_->signal_torrents_changed().connect(
-        [this](tr::app::TorrentList::Ids const& ids, tr::app::TorrentFieldSet const& fields) {
-            auto const shown = [this](tr_torrent_id_t const id) {
-                return std::ranges::find(ids_, id) != std::end(ids_);
-            };
-            if (!std::ranges::any_of(ids, shown)) {
-                return;
-            }
-            if ((fields & tr::app::Torrent::fields<TR_KEY_tracker_stats>()).any()) {
-                refreshTracker();
-            }
-            if ((fields & tr::app::Torrent::fields<TR_KEY_peers, TR_KEY_webseeds_ex>()).any()) {
-                refreshPeers();
-            }
-            if ((fields & OptionFields).any()) {
-                refreshOptions();
-            }
-        });
+    details_changed_tag_ = details_.changed.connect_scoped(&Impl::refresh, this);
 
     auto* const n = gtr_get_widget<Gtk::Notebook>(builder, "dialog_pages");
     n->set_current_page(static_cast<int>(last_page_));
@@ -2058,15 +1899,12 @@ void DetailsDialog::refresh()
 void DetailsDialog::Impl::set_torrents(std::vector<tr_torrent_id_t> const& ids)
 {
     Glib::ustring title;
-    auto const len = ids.size();
 
-    ids_ = ids;
-    core_->refresh_torrents(ids_, tr::app::TorrentKeySet::DetailAll);
+    details_.set_ids(ids);
+    auto const len = std::size(details_.ids());
 
-    if (len == 1) {
-        int const id = ids.front();
-        auto const* tor = core_->find_torrent(id);
-        title = fmt::format(fmt::runtime(_("{torrent_name} Properties")), fmt::arg("torrent_name", tr_torrentName(tor)));
+    if (auto const* const tor = details_.single_torrent(); tor != nullptr) {
+        title = fmt::format(fmt::runtime(_("{torrent_name} Properties")), fmt::arg("torrent_name", tor->name()));
     } else {
         title = fmt::format(
             fmt::runtime(ngettext("Properties - {torrent_count:L} Torrent", "Properties - {torrent_count:L} Torrents", len)),

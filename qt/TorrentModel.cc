@@ -147,10 +147,6 @@ void TorrentModel::onChanged(TorrentList::Changes const& changes)
     // moved, so have it place the new rows again now that they have.
     emit_spans(changes.inserted, [](size_t const row) { return row; });
 
-    if (!std::empty(changes.edited)) {
-        emit torrentsEdited(changes.edited);
-    }
-
     if (!std::empty(ids)) {
         emit torrentsChanged(ids, changes.changed_fields);
     }

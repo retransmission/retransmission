@@ -487,6 +487,18 @@ public:
         return desired_available_;
     }
 
+    [[nodiscard]] static consteval TorrentFieldSet available_fields() noexcept
+    {
+        return fields<TR_KEY_desired_available, TR_KEY_left_until_done, TR_KEY_size_when_done>();
+    }
+
+    // the wanted bytes that this client has or that a connected peer can send
+    [[nodiscard]] constexpr auto available() const noexcept
+    {
+        return Storage{ size_when_done_.base_quantity() - left_until_done_.base_quantity() + desired_available_.base_quantity(),
+                        Storage::Units::Bytes };
+    }
+
     [[nodiscard]] constexpr auto downloaded_ever() const noexcept
     {
         return downloaded_ever_;

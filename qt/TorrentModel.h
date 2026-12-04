@@ -58,7 +58,6 @@ signals:
     // The list's `Changes` ids, ascending and unique, as a view that lives for
     // the emit: connect directly, not queued.
     void torrentsChanged(std::span<tr_torrent_id_t const> ids, tr::app::TorrentFieldSet const& fields);
-    void torrentsEdited(std::span<tr_torrent_id_t const> ids);
 
 private:
     // the conversions the delegate asks for on every paint, built on first use

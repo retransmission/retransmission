@@ -17,7 +17,9 @@ target_sources(libtransmission-app-test
 		rpc-queue-test.cc
 		session-poller-test.cc
 		session-test.cc
+		sum-test.cc
 		test-fixtures.h
+		torrent-details-test.cc
 		torrent-filter-test.cc
 		torrent-get-helpers.h
 		torrent-keys-test.cc

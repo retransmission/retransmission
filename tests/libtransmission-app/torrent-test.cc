@@ -203,6 +203,7 @@ TEST_F(AppTorrentTest, parsesObjectRow)
     EXPECT_EQ(tor.creator(), "a creator"sv);
     EXPECT_EQ(tor.date_created(), 1'700'000'003);
     EXPECT_EQ(tor.desired_available(), Storage(12, Storage::Units::Bytes));
+    EXPECT_EQ(tor.available(), Storage(27, Storage::Units::Bytes));
     EXPECT_EQ(tor.download_dir(), "/downloads"sv);
     EXPECT_EQ(tor.download_limit(), Speed(100, Speed::Units::KByps));
     EXPECT_TRUE(tor.download_limited());
