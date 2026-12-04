@@ -2007,9 +2007,40 @@ namespace
 namespace peer_stat_helpers
 {
 
+[[nodiscard]] auto get_known_peer_stats(tr_torrent const& tor, tr_peer_info const& info, time_t now)
+{
+    auto stats = tr_known_peer_stat{};
+
+    stats.addr = info.listen_address().display_name();
+    stats.port = info.listen_port().host();
+    stats.from_first = info.from_first();
+    stats.from_best = info.from_best();
+    stats.is_connectable = info.is_connectable();
+    stats.supports_utp = info.supports_utp();
+    stats.prefers_encryption = info.prefers_encryption();
+    stats.supports_holepunch = info.supports_holepunch();
+    stats.last_attempt_time = info.connection_attempt_time();
+    stats.connection_changed_time = info.connection_changed_time();
+    stats.last_piece_data_time = info.latest_piece_data_time();
+    stats.next_attempt_time = info.next_connection_attempt_time(now);
+    stats.canonical_priority = info.get_canonical_priority();
+    stats.fruitless_count = info.fruitless_connection_count();
+    stats.holepunch_attempts = info.holepunch_attempt_count();
+    stats.is_connected = info.is_connected();
+    stats.is_connecting = info.has_handshake();
+    stats.is_seed = info.is_upload_only();
+    stats.is_banned = info.is_banned();
+    stats.is_blocklisted = info.is_blocklisted(tor.session->blocklist());
+    stats.is_inactive = info.is_inactive(now);
+
+    return stats;
+}
+
 [[nodiscard]] auto get_peer_stats(tr_peerMsgs const* peer, time_t now, uint64_t now_msec)
 {
     auto stats = tr_peer_stat{};
+
+    stats.known = get_known_peer_stats(*peer->swarm->tor, *peer->peer_info, now);
 
     auto const [addr, port] = peer->socket_address();
 
@@ -2029,6 +2060,7 @@ namespace peer_stat_helpers
         stats.progress = Percent{ have.count(), have.size() };
     }
     stats.is_utp = peer->is_utp_connection();
+    stats.transport = peer->transport_stats();
     stats.is_encrypted = peer->is_encrypted();
     stats.rate_to_peer = peer->get_piece_speed(now_msec, tr_direction::ClientToPeer);
     stats.rate_to_client = peer->get_piece_speed(now_msec, tr_direction::PeerToClient);
@@ -2041,6 +2073,7 @@ namespace peer_stat_helpers
     stats.is_uploading_to = peer->is_active(tr_direction::ClientToPeer);
     stats.is_seed = peer->is_seed();
     stats.supports_holepunch = peer->can_ut_holepunch();
+    stats.supports_pex = peer->can_ut_pex();
 
     stats.bytes_to_peer = peer->bytes_sent_to_peer.count(now, CancelHistorySec);
     stats.bytes_to_client = peer->bytes_sent_to_client.count(now, CancelHistorySec);
@@ -2117,6 +2150,23 @@ std::vector<tr_peer_stat> tr_peerMgrPeerStats(tr_torrent const* tor)
     std::ranges::transform(peers, std::data(ret), [now, now_msec](auto const& peer) {
         return peer_stat_helpers::get_peer_stats(peer.get(), now, now_msec);
     });
+    return ret;
+}
+
+std::vector<tr_known_peer_stat> tr_peerMgrKnownPeerStats(tr_torrent const* tor)
+{
+    TR_ASSERT(tr_isTorrent(tor));
+    TR_ASSERT(tor->swarm->manager != nullptr);
+
+    auto const lock = tor->unique_lock();
+    auto const now = tr_time();
+    auto ret = std::vector<tr_known_peer_stat>{};
+    for (auto const& peer_info : std::views::values(tor->swarm->connectable_pool)) {
+        if (!peer_info->is_connected()) {
+            ret.emplace_back(peer_stat_helpers::get_known_peer_stats(*tor, *peer_info, now));
+        }
+    }
+
     return ret;
 }
 
