@@ -3,6 +3,7 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <algorithm> // std::ranges::count()
 #include <array>
 #include <chrono>
 #include <cstddef> // size_t
@@ -428,9 +429,21 @@ size_t tr_session::DefaultTrackersMediator::max_size() const noexcept
     return 1024U * 1024U;
 }
 
-// Returns nullopt, keeping the current trackers, if `content` holds no usable tracker.
+// Returns nullopt, keeping the current trackers, if `content` is too long to be
+// a tracker list or holds no usable tracker.
 std::optional<size_t> tr_session::DefaultTrackersMediator::set_content(std::string_view content, std::string& error)
 {
+    // Public tracker lists are a few hundred lines. Refuse one many times longer
+    // unparsed: parsing checks each line against every tracker before it, and
+    // each tracker can add a tier to every public torrent.
+    static auto constexpr MaxLines = 2000;
+    // the last line counts whether or not a newline ends it
+    if (std::ranges::count(content, '\n') + (content.ends_with('\n') ? 0 : 1) > MaxLines) {
+        tr_logAddWarn(
+            fmt::format("Downloaded tracker list has more than {limit} lines; ignoring it", fmt::arg("limit", MaxLines)));
+        return std::nullopt;
+    }
+
     auto trackers = tr_announce_list{};
     trackers.parse_lenient(content);
     if (std::empty(trackers)) {

@@ -855,6 +855,42 @@ TEST_F(DefaultTrackersDownloadTest, unusableDownloadKeepsTheTrackers)
     EXPECT_EQ(UsableTrackers, defaultTrackers());
 }
 
+TEST_F(DefaultTrackersDownloadTest, overlongDownloadKeepsTheTrackers)
+{
+    server_->setHandler([](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", TrackerList); });
+    ASSERT_EQ(tr_list_update_status::Ok, runUpdate().status);
+
+    // 20000 lines; real lists are a few hundred
+    static auto const LongList = [] {
+        auto list = std::string{};
+        for (auto i = 0; i < 10000; ++i) {
+            list += "udp://tracker" + std::to_string(i) + ".example.com:6969/announce\n\n";
+        }
+        return list;
+    }();
+    server_->setHandler([](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", LongList); });
+    EXPECT_EQ(tr_list_update_status::InvalidData, runUpdate().status);
+    EXPECT_EQ(UsableTrackers, defaultTrackers());
+}
+
+// a last line counts whether or not it ends with a newline
+TEST_F(DefaultTrackersDownloadTest, acceptsAtMost2000Lines)
+{
+    for (auto const ends_with_newline : { true, false }) {
+        for (auto const n_lines : { 2000U, 2001U }) {
+            // empty lines, then a tracker
+            auto list = std::string(n_lines - 1U, '\n') + "udp://www.example.com:6969/c/announce";
+            if (ends_with_newline) {
+                list += '\n';
+            }
+            server_->setHandler([list](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", list); });
+
+            auto const expected = n_lines <= 2000U ? tr_list_update_status::Ok : tr_list_update_status::InvalidData;
+            EXPECT_EQ(expected, runUpdate().status) << n_lines << " lines, ends_with_newline=" << ends_with_newline;
+        }
+    }
+}
+
 TEST_F(DefaultTrackersDownloadTest, disablingTheListStopsUsingTheDownloadedTrackers)
 {
     static auto constexpr ManualTrackers = "udp://www.example.com:6969/manual/announce\n"sv;
