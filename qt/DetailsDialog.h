@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <vector>
+
 #include <sigslot/signal.hpp>
 
 #include <QtCore/QString>
@@ -13,6 +15,7 @@
 #include <libtransmission-app/keyed-rows.h>
 #include <libtransmission-app/peer-list.h>
 #include <libtransmission-app/torrent-details.h>
+#include <libtransmission-app/torrent-info.h>
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/torrent.h>
 
@@ -67,6 +70,15 @@ private:
 
     // Keeps a checkbox and a boolean pref in sync
     void bindPrefCheckBox(QAbstractButton* check, tr_quark key);
+
+    void refreshTitle(std::vector<tr::app::Torrent const*> const& torrents);
+    void refreshInfo(std::vector<tr::app::Torrent const*> const& torrents);
+
+    // The Info tab's words for a field's values. Members, so `TR_FORMAT` finds this class's `tr()`.
+    [[nodiscard]] static QString haveString(tr::app::TorrentInfo::Have const& have);
+    [[nodiscard]] static QString sizeString(tr::app::TorrentInfo::Size const& size);
+    [[nodiscard]] static QString originString(tr::app::TorrentInfo::Origin const& origin);
+    [[nodiscard]] static QString lastActivityString(tr::app::TorrentInfo::LastActivity const& last_activity);
 
 private slots:
     void refreshPref(tr_quark key);
