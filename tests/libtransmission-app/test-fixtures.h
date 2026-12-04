@@ -262,6 +262,14 @@ private:
     return loop.pump_until_ready(fut);
 }
 
+// A Session whose type a test sets, as a live session learns it from the server
+class TypedSession : public tr::app::Session
+{
+public:
+    using tr::app::Session::Session;
+    using tr::app::Session::set_session_type;
+};
+
 // A Session with the client and prefs it needs, declared in the order their
 // lifetimes require: the loop outlives the client, whose late replies call its
 // marshaler, and the client and prefs outlive the Session, which refers to both.
