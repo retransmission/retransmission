@@ -604,7 +604,7 @@ void stopReceiver(tr_session* const session, Transfer& transfer)
             auto const bytes = transfer.bytes_received.load();
             auto const seconds = std::chrono::duration<double>{ now - sampled_at }.count();
             fmt::print(
-                "sample {} {:.3f} {:.1f}\n",
+                "sample {} {:.3f} {:.3f}\n",
                 transport,
                 std::chrono::duration<double>{ now - started }.count(),
                 static_cast<double>(bytes - sampled_bytes) / (1024.0 * 1024.0) / seconds);
