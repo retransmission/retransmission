@@ -49,6 +49,7 @@
 #include "libtransmission-app/prefs.h"
 #include "libtransmission-app/rpc-client.h"
 #include "libtransmission-app/rpc-queue.h"
+#include "libtransmission-app/startup-coordinator.h"
 #include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent-list.h"
 #include "libtransmission-app/torrent.h"
@@ -152,6 +153,10 @@ Session::Session(std::string config_dir, Prefs& prefs, RpcClient& rpc, tr_torren
 // NOLINTNEXTLINE(bugprone-exception-escape): stop() allocates
 Session::~Session()
 {
+    if (startup_coordinator_) {
+        startup_coordinator_->withdraw();
+    }
+
     if (started_session_ != nullptr) {
         stop();
     }
@@ -165,6 +170,8 @@ Session::~Session()
 
 void Session::start()
 {
+    config_dir_contended_ = false;
+
     if (prefs_.get<bool>(TR_KEY_remote_session_enabled)) {
         start_remote();
     } else {
@@ -209,6 +216,7 @@ void Session::start_embedded(bool const paused)
 
     if (tr_sessionConfigDirIsContended(session)) {
         tr_sessionClose(session, 1); // it has loaded no torrents, so no tracker to wait on
+        config_dir_contended_ = true;
         config_dir_contended();
         return;
     }
@@ -292,13 +300,35 @@ void Session::restart()
     start();
 }
 
-void Session::shut_down()
+void Session::publish(std::unique_ptr<tr::interop::StartupCoordinator> coordinator, tr::interop::Instance& self)
+{
+    TR_ASSERT(coordinator != nullptr && startup_coordinator_ == nullptr);
+
+    startup_coordinator_ = std::move(coordinator);
+    if (shutting_down_) {
+        startup_coordinator_->withdraw();
+        return;
+    }
+
+    startup_coordinator_->publish(self);
+}
+
+void Session::shut_down(std::function<void()> const& leave_screen)
 {
     if (std::exchange(shutting_down_, true)) {
         return;
     }
 
     exit_if_shutdown_hangs();
+
+    if (startup_coordinator_) {
+        startup_coordinator_->withdraw();
+    }
+
+    if (leave_screen) {
+        leave_screen();
+    }
+
     prefs_connection_.disconnect();
     reconnected_connection_.disconnect();
     save_prefs();
@@ -360,10 +390,6 @@ void Session::send(
     RpcClient::ResponseFunc on_done,
     std::weak_ptr<void const> alive)
 {
-    if (shutting_down_) {
-        return;
-    }
-
     auto wrapped = on_done ?
         RpcClient::ResponseFunc{ [this, alive = std::move(alive), on_done = std::move(on_done)](RpcResponse response) {
             if (!alive.expired() && !shutting_down_) {
@@ -947,16 +973,17 @@ void Session::dispose_source_file(AddData const& add) const
 
 Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params)
 {
-    if (shutting_down_) {
-        return {};
-    }
-
     auto scope = TorrentScope::of(std::move(ids));
     if (!scope) {
         return {};
     }
 
     scope->add_to(params);
+    if (shutting_down_) {
+        send(TR_KEY_torrent_set, std::move(params)); // no reply comes, so nothing to tag or re-fetch
+        return {};
+    }
+
     auto const tag = next_tag_++;
     auto const result = std::make_shared<SetResult>(SetResult{ .errmsg = {}, .success = true, .network_error = false });
 
@@ -1312,7 +1339,7 @@ std::optional<tr::Settings> Session::embedded_settings() const
 
 void Session::save_prefs() const
 {
-    if (!std::empty(config_dir_)) {
+    if (!std::empty(config_dir_) && !config_dir_contended_) {
         prefs_.save(config_dir_, embedded_settings());
     }
 }

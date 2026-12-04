@@ -105,6 +105,20 @@ public:
     [[nodiscard]] virtual std::unique_ptr<Instance> find_other_instance() = 0;
 };
 
+// This process, as a later launch reaches it through a Transport: it answers for the
+// config dir it was launched on. A client adds its window and its way to add a torrent.
+class ThisProcess : public Instance
+{
+public:
+    explicit ThisProcess(std::string config_dir) noexcept;
+
+    [[nodiscard]] std::string config_dir() override;
+    [[nodiscard]] std::string description() const override;
+
+private:
+    std::string const config_dir_;
+};
+
 // The present-window wire rule, shared by every D-Bus transport. Offer the caller's
 // token through PresentWindowWithToken first; only silence sends the call on to the
 // tokenless PresentWindow, so a client from before the token method still presents, at
@@ -129,12 +143,13 @@ template<typename CallToken, typename CallPlain>
 // Every ConfigDir() answer, every comparison, and every COM moniker item goes through here.
 [[nodiscard]] std::string canonical_config_dir(std::string_view config_dir);
 
-// The canonical form of `config_dir`, creating the directory first if it is not there.
+// The config dir a launch runs on, canonical and created if it is not there:
+// `named`, e.g. from the command line, else the default that every interactive client shares.
 // We cannot resolve a dir that does not exist, so a first launch would otherwise settle on a
 // spelling that later launches disagree with, once the dir exists for them to resolve.
 // D-Bus survives that, because both ends re-canonicalize before comparing.
 // The COM moniker does not. A lookup matches it as an exact string.
-[[nodiscard]] std::string canonical_config_dir_created(std::string_view config_dir);
+[[nodiscard]] std::string launch_config_dir(std::string_view named);
 
 // The running-object-table item a Windows client registers for `config_dir`, and the one a
 // launch looks up. The lookup matches this string exactly and nothing re-canonicalizes it,

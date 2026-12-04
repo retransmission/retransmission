@@ -40,6 +40,12 @@
 
 struct tr_session;
 
+namespace tr::interop
+{
+class Instance;
+class StartupCoordinator;
+} // namespace tr::interop
+
 namespace tr::app
 {
 
@@ -111,17 +117,38 @@ public:
 
     void restart();
 
-    // For a client that has left the screen and is quitting: saves settings.json and stops the session.
-    // From then on no request gets a reply, so nothing fails in front of a user who has quit,
-    // e.g. a blocklist update or dialog request that `stop()` answers with "session stopped".
-    // The Session can't start again, and calls after the first do nothing.
-    // Ends the process if it is still running after `ShutdownGracePeriod`,
-    // since a stuck close would otherwise leave a process the user can't see or quit.
-    void shut_down();
+    // Takes the coordinator that launched this client, and makes `self` reachable through it
+    // to later launches. `shut_down()` withdraws it. `self` must outlive this Session.
+    void publish(std::unique_ptr<tr::interop::StartupCoordinator> coordinator, tr::interop::Instance& self);
+
+    // The exit every client shares, for one that is quitting. On the first call only:
+    // 1. `is_shutting_down()` from here on, and no request gets a reply, so nothing fails in
+    //    front of a user who has quit, e.g. a blocklist update or dialog request that `stop()`
+    //    answers with "session stopped".
+    // 2. The process ends if it is still running after `ShutdownGracePeriod`,
+    //    since a stuck close would otherwise leave a process the user can't see or quit.
+    // 3. The coordinator from `publish()` withdraws, so a later launch waits for this process to exit.
+    // 4. `leave_screen` runs: the client hides its windows. A dialog that commits its edits when
+    //    it hides gets them into the save below.
+    // 5. Saves settings.json unless `is_config_dir_contended()` — the settings there are the other
+    //    process's — and stops the session.
+    // The Session can't start again.
+    void shut_down(std::function<void()> const& leave_screen = {});
 
     [[nodiscard]] constexpr bool is_started() const noexcept
     {
         return rpc_.is_started();
+    }
+
+    [[nodiscard]] constexpr bool is_shutting_down() const noexcept
+    {
+        return shutting_down_;
+    }
+
+    // Whether the last `start()` found the config dir held by another process.
+    [[nodiscard]] constexpr bool is_config_dir_contended() const noexcept
+    {
+        return config_dir_contended_;
     }
 
     [[nodiscard]] bool is_closing() const noexcept
@@ -513,7 +540,9 @@ public:
     }
 
     // Issues `method` and runs `on_done` with the reply unless this Session has
-    // been destroyed or shut down by then; after `shut_down()` it sends nothing.
+    // been destroyed or shut down by then. A dialog's last edit, sent from `shut_down()`'s
+    // `leave_screen`, still goes out, though a daemon may not get it before the process
+    // ends; once `shut_down()` returns, nothing is sent.
     // Every RPC goes through here or through `send_for_session()`, so no reply
     // ever reaches a dead Session.
     void send(tr_quark method, tr_variant::Map params = {}, RpcClient::ResponseFunc on_done = {});
@@ -596,9 +625,10 @@ private:
     void clear_caches();
 
     // Writes settings.json in `config_dir()`: the app prefs, plus the embedded session's
-    // own settings. Sends nothing: a daemon got each change as a `session_set` when it was
-    // made, and saves its settings itself. So while connected to one, the file keeps the
-    // session settings it had, and the next embedded session starts from them.
+    // own settings, unless the dir is contended. Sends nothing: a daemon got each change as
+    // a `session_set` when it was made, and saves its settings itself. So while connected to
+    // one, the file keeps the session settings it had, and the next embedded session starts
+    // from them.
     void save_prefs() const;
     void stop_session();
     void send(tr_quark method, tr_variant::Map params, RpcClient::ResponseFunc on_done, std::weak_ptr<void const> alive);
@@ -693,6 +723,7 @@ private:
         bool paused = false;
     };
     std::optional<PendingStart> start_after_close_;
+    std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator_;
     woke::SleepInhibitor sleep_inhibitor_;
     woke::NapInhibitor nap_inhibitor_;
     std::optional<std::chrono::sys_seconds> blocklist_date_;
@@ -716,6 +747,7 @@ private:
     bool busy_ = false;
     bool importing_settings_ = false;
     bool shutting_down_ = false;
+    bool config_dir_contended_ = false;
     bool last_location_move_ = true;
 
     // the core prefs with a `session_set` in flight, one entry per request

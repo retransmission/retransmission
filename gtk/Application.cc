@@ -134,9 +134,9 @@ public:
     void on_startup();
     void on_activate();
 
-    [[nodiscard]] constexpr bool configDirIsContended() const noexcept
+    [[nodiscard]] bool configDirIsContended() const noexcept
     {
-        return config_dir_contended_;
+        return core_ != nullptr && core_->is_config_dir_contended();
     }
 
     void actions_handler(Glib::ustring const& action_name);
@@ -151,18 +151,17 @@ private:
 
     // Every method here is one call into something Impl already does.
     // Decisions belong in tr::interop::StartupCoordinator, not here.
-    class LocalInstance final : public tr::interop::Instance
+    class LocalInstance final : public tr::interop::ThisProcess
     {
     public:
-        explicit LocalInstance(Impl& impl) noexcept
-            : impl_{ impl }
+        explicit LocalInstance(Impl& impl)
+            : ThisProcess{ impl.config_dir_ }
+            , impl_{ impl }
         {
         }
 
         [[nodiscard]] tr::interop::Reply present_window(std::string_view activation_token) override;
         [[nodiscard]] tr::interop::Reply add_metainfo(std::string_view metainfo) override;
-        [[nodiscard]] std::string config_dir() override;
-        [[nodiscard]] std::string description() const override;
 
     private:
         Impl& impl_;
@@ -201,6 +200,13 @@ private:
     void app_setup();
     void main_window_setup();
 
+    // true from the start of the exit on, and whenever there is no Session to read:
+    // before startup, and after the close has torn it down
+    [[nodiscard]] bool is_shutting_down() const noexcept
+    {
+        return core_ == nullptr || core_->is_shutting_down();
+    }
+
     bool on_session_closed();
     void on_app_exit();
     void on_closing_progress(tr_disk_activity const& activity);
@@ -238,8 +244,6 @@ private:
     bool const start_paused_;
     bool const start_iconified_;
     bool is_iconified_ = false;
-    bool is_closing_ = false;
-    bool config_dir_contended_ = false;
 
     Glib::RefPtr<Gtk::Builder> ui_builder_;
 
@@ -247,19 +251,17 @@ private:
     sigc::connection timer_;
     sigc::connection update_model_soon_tag_;
     sigc::connection refresh_actions_tag_;
-    std::unique_ptr<SystemTrayIcon> icon_;
-    std::unique_ptr<MainWindow> wind_;
 
-    // Declared before core_, which holds a reference to it.
+    // Declared before core_, which holds a reference to each.
     tr::app::RpcClient rpc_{ &gtr_run_on_ui_thread };
+    LocalInstance interop_instance_{ *this };
     Glib::RefPtr<Session> core_;
 
-    // Declared after core_, which they observe.
+    // Declared after core_, which they observe or hold references to.
     GlibTimerMaker timer_maker_;
     GioDirMonitorMaker dir_monitor_maker_;
     std::unique_ptr<tr::app::SessionPoller> poller_;
     std::unique_ptr<tr::app::WatchDir> watch_dir_;
-    sigslot::scoped_connection contended_tag_;
     sigslot::scoped_connection closing_progress_tag_;
     sigslot::scoped_connection closed_tag_;
     sigslot::scoped_connection add_prompt_tag_;
@@ -273,12 +275,14 @@ private:
     guint logout_inhibit_cookie_ = 0U;
     std::string logout_inhibit_reason_;
 
+    std::unique_ptr<MainWindow> wind_;
+    std::unique_ptr<SystemTrayIcon> icon_; // after wind_, whose widget its menu attaches to
     std::unique_ptr<MessageLogWindow> msgwin_;
     std::unique_ptr<PrefsDialog> prefs_dialog_;
     std::map<std::string, std::unique_ptr<DetailsDialog>> details_;
 
-    LocalInstance interop_instance_{ *this };
-    std::unique_ptr<tr::interop::StartupCoordinator> const startup_coordinator_;
+    // until `core_` takes it
+    std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator_;
 };
 
 namespace
@@ -370,7 +374,7 @@ Application::Impl::counts_data Application::Impl::get_selected_torrent_counts() 
 
 bool Application::Impl::refresh_actions()
 {
-    if (!is_closing_) {
+    if (!is_shutting_down()) {
         size_t const total = core_->get_torrent_count();
         size_t const unpaused = core_->get_unpaused_torrent_count();
         auto const torrent_count = core_->get_model()->get_n_items();
@@ -410,7 +414,7 @@ bool Application::Impl::refresh_actions()
 
 void Application::Impl::refresh_actions_soon()
 {
-    if (!is_closing_ && !refresh_actions_tag_.connected()) {
+    if (!is_shutting_down() && !refresh_actions_tag_.connected()) {
         refresh_actions_tag_ = Glib::signal_idle().connect(sigc::mem_fun(*this, &Impl::refresh_actions));
     }
 }
@@ -561,7 +565,6 @@ void Application::Impl::on_startup()
     core_ = Session::create(config_dir_, prefs_, rpc_);
     poller_ = std::make_unique<tr::app::SessionPoller>(*core_, timer_maker_);
     watch_dir_ = std::make_unique<tr::app::WatchDir>(*core_, prefs_, timer_maker_, dir_monitor_maker_);
-    contended_tag_ = core_->config_dir_contended.connect_scoped([this] { config_dir_contended_ = true; });
     closed_tag_ = core_->closed.connect_scoped([this] {
         // `core_` is mid-emit, so tear it down from a later turn of the loop
         Glib::signal_idle().connect(sigc::mem_fun(*this, &Impl::on_session_closed));
@@ -569,7 +572,7 @@ void Application::Impl::on_startup()
 
     // Embedded whatever the remote_session_* prefs say: this client can't drive a remote session.
     core_->start_embedded(start_paused_);
-    if (config_dir_contended_) {
+    if (core_->is_config_dir_contended()) {
         app_.quit();
         return;
     }
@@ -620,7 +623,7 @@ void Application::Impl::on_startup()
     ensure_magnet_handler_exists();
 
     // After the window exists, so present_window() has something to present.
-    startup_coordinator_->publish(interop_instance_);
+    core_->publish(std::move(startup_coordinator_), interop_instance_);
 }
 
 void Application::on_activate()
@@ -632,7 +635,7 @@ void Application::on_activate()
 
 void Application::Impl::on_activate()
 {
-    if (config_dir_contended_) {
+    if (configDirIsContended()) {
         return;
     }
 
@@ -660,7 +663,7 @@ tr::app::AddOptions Application::Impl::handed_add_options() const
 
 void Application::Impl::open_files(std::vector<Glib::RefPtr<Gio::File>> const& files)
 {
-    if (is_closing_) {
+    if (is_shutting_down()) {
         return;
     }
 
@@ -787,7 +790,7 @@ void Application::Impl::hideMainWindow()
 
 void Application::Impl::toggleMainWindow()
 {
-    if (is_closing_) {
+    if (is_shutting_down()) {
         return;
     }
 
@@ -898,13 +901,13 @@ bool Application::Impl::on_session_closed()
     details_.clear();
 
     prefs_dialog_.reset();
+    msgwin_.reset();
+    icon_.reset();
     wind_.reset();
 
     watch_dir_.reset();
     poller_.reset();
     core_.reset();
-
-    icon_.reset();
 
     app_.release();
     return false;
@@ -912,39 +915,46 @@ bool Application::Impl::on_session_closed()
 
 void Application::Impl::on_app_exit()
 {
-    if (is_closing_) {
+    // a contended launch is already quitting, and has no window to leave
+    if (is_shutting_down() || configDirIsContended()) {
         return;
     }
-
-    is_closing_ = true;
 
     refresh_actions_tag_.disconnect();
     update_model_soon_tag_.disconnect();
     timer_.disconnect();
 
-    startup_coordinator_->withdraw();
-
-    auto const message = std::string{ _("Shutting down…") };
-
-    // Tell the desktop why a logout should wait, while the window still exists to name.
-    inhibit_logout(message);
-
-    // A widget commits its typed text when it loses focus, so `shut_down()` below saves that text.
-    for (auto* const window : Gtk::Window::list_toplevels()) {
-        window->unset_focus();
-    }
-
-    hideMainWindow();
-    wind_->get_display()->flush(); // `shut_down()` below clears a long list, which takes time
-
-    if (icon_ != nullptr) {
-        icon_->set_shutting_down(message);
-    }
-
     // The close runs on another thread and ends in `closed`, which tears down the rest.
     closing_progress_tag_ = core_->closing_progress.connect_scoped(
         [this](tr_disk_activity const& activity) { on_closing_progress(activity); });
-    core_->shut_down();
+    core_->shut_down([this] {
+        auto const message = std::string{ _("Shutting down…") };
+
+        // Tell the desktop why a logout should wait, while the window still exists to name.
+        inhibit_logout(message);
+
+        // A widget commits its typed text when it loses focus, so the save that follows gets that text.
+        for (auto* const window : Gtk::Window::list_toplevels()) {
+            window->unset_focus();
+        }
+
+        // The user has quit, so no window stays up while the session closes, dialogs included.
+        hideMainWindow();
+        for (auto* const window : Gtk::Window::list_toplevels()) {
+#if !GTKMM_CHECK_VERSION(4, 0, 0)
+            if (window->get_window_type() != Gtk::WINDOW_TOPLEVEL) {
+                continue;
+            }
+#endif
+            gtr_widget_set_visible(*window, false);
+        }
+
+        wind_->get_display()->flush(); // the save and stop that follow clear a long list, which takes time
+
+        if (icon_ != nullptr) {
+            icon_->set_shutting_down(message);
+        }
+    });
 }
 
 void Application::Impl::on_closing_progress(tr_disk_activity const& activity)
@@ -1142,11 +1152,11 @@ void Application::Impl::update_model_soon()
 
 bool Application::Impl::update_model_loop()
 {
-    if (!is_closing_) {
+    if (!is_shutting_down()) {
         update_model_once();
     }
 
-    return !is_closing_;
+    return !is_shutting_down();
 }
 
 void Application::Impl::show_about_dialog()
@@ -1357,16 +1367,4 @@ bool Application::Impl::add_wire_metainfo(std::string_view const metainfo)
 tr::interop::Reply Application::Impl::LocalInstance::add_metainfo(std::string_view const metainfo)
 {
     return impl_.add_wire_metainfo(metainfo) ? tr::interop::Reply::Yes : tr::interop::Reply::No;
-}
-
-std::string Application::Impl::LocalInstance::config_dir()
-{
-    // We canonicalize here rather than trust however this process was configured.
-    // interop.h requires a canonical answer from every implementation.
-    return tr::interop::canonical_config_dir(impl_.config_dir_);
-}
-
-std::string Application::Impl::LocalInstance::description() const
-{
-    return "this process";
 }

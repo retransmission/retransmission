@@ -15,9 +15,11 @@
 #include <libtransmission/env.h> // tr_env_get_string()
 #include <libtransmission/file-utils.h> // tr_file_read()
 #include <libtransmission/file.h> // tr_sys_path_resolve()
+#include <libtransmission/macros.h> // TR_PROJ_SHARED_CONFIG_DIRNAME
 #include <libtransmission/magnet-metainfo.h>
 #include <libtransmission/torrent-metainfo.h> // tr_torrent_metainfo
 #include <libtransmission/tr-strbuf.h>
+#include <libtransmission/transmission.h> // tr::platform::get_default_config_dir()
 #include <libtransmission/web-utils.h> // tr_urlIsValid()
 
 #include "libtransmission-app/interop-names.h"
@@ -43,12 +45,32 @@ std::string canonical_config_dir(std::string_view const config_dir)
     return std::string{ config_dir };
 }
 
-std::string canonical_config_dir_created(std::string_view const config_dir)
+std::string launch_config_dir(std::string_view const named)
 {
+    auto const dir = std::empty(named) ? tr::platform::get_default_config_dir(TR_PROJ_SHARED_CONFIG_DIRNAME) :
+                                         std::string{ named };
+
     // 0777 defers to the process umask, as every other config-dir create in
     // libtransmission does.
-    tr_sys_dir_create(config_dir, TR_SYS_DIR_CREATE_PARENTS, 0777);
-    return canonical_config_dir(config_dir);
+    tr_sys_dir_create(dir, TR_SYS_DIR_CREATE_PARENTS, 0777);
+    return canonical_config_dir(dir);
+}
+
+ThisProcess::ThisProcess(std::string config_dir) noexcept
+    : config_dir_{ std::move(config_dir) }
+{
+}
+
+std::string ThisProcess::config_dir()
+{
+    // We canonicalize here rather than trust however this process was configured.
+    // An Instance's answer must be canonical.
+    return canonical_config_dir(config_dir_);
+}
+
+std::string ThisProcess::description() const
+{
+    return "this process";
 }
 
 std::string com_config_moniker_item(std::string_view const config_dir)

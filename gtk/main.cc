@@ -16,7 +16,6 @@
 #include <libtransmission-app/units.h>
 
 #include <libtransmission/macros.h>
-#include <libtransmission/transmission.h>
 #include <libtransmission/version.h>
 
 #include <gtkmm.h>
@@ -43,7 +42,6 @@
 
 namespace
 {
-auto const* const AppConfigDirName = TR_PROJ_SHARED_CONFIG_DIRNAME;
 auto const* const AppName = MY_NAME;
 
 [[nodiscard]] Glib::OptionEntry create_option_entry(
@@ -147,14 +145,7 @@ int main(int argc, char** argv)
             .ratio_none = Q_("None"),
         });
 
-    /* set up the config dir */
-    if (std::empty(config_dir)) {
-        config_dir = tr::platform::get_default_config_dir(AppConfigDirName);
-    }
-
-    // Spell the dir the way every client does,
-    // so that `-g dir`, `-g dir/` and a symlink to it all name one instance.
-    config_dir = tr::interop::canonical_config_dir_created(config_dir);
+    config_dir = tr::interop::launch_config_dir(config_dir);
 
     // Try to hand this launch to an instance already running on this config dir before starting ourselves.
     // GApplication would forward the arguments if this were a unique application,
