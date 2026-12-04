@@ -1515,7 +1515,8 @@ void tr_peerMsgsImpl::parse_ltep_handshake(MessageReader& payload)
         logtrace(this, fmt::format("peer's port is now {:d}", *p));
     }
 
-    if (io_->is_incoming()) {
+    // like PEX, these give us an address on a peer's say-so
+    if (io_->is_incoming() && tor_.allows_pex()) {
         if (auto const addr_compact = map->value_if<std::string_view>(TR_KEY_ipv4);
             addr_compact && std::size(*addr_compact) == tr_address::CompactAddrBytes[TR_AF_INET]) {
             auto pex = tr_pex{ peer_info->listen_socket_address(), peer_info->pex_flags() };
