@@ -12,6 +12,7 @@
 #include "Prefs.h"
 #include "Session.h"
 #include "Timer.h"
+#include "Torrent.h"
 #include "Utils.h"
 
 #include <libtransmission-app/keyed-rows.h>
@@ -20,6 +21,7 @@
 #include <libtransmission-app/sum.h>
 #include <libtransmission-app/torrent-details.h>
 #include <libtransmission-app/torrent-list.h>
+#include <libtransmission-app/torrent-status.h>
 #include <libtransmission-app/torrent.h>
 #include <libtransmission-app/tracker-status.h>
 #include <libtransmission-app/uniform-value.h>
@@ -385,37 +387,6 @@ void DetailsDialog::Impl::options_page_init(Glib::RefPtr<Gtk::Builder> const& /*
 namespace
 {
 
-[[nodiscard]] Glib::ustring activityString(int activity, bool finished)
-{
-    switch (activity) {
-    case TR_STATUS_CHECK_WAIT:
-        return _("Queued for verification");
-
-    case TR_STATUS_CHECK:
-        return _("Verifying local data");
-
-    case TR_STATUS_DOWNLOAD_WAIT:
-        return _("Queued for download");
-
-    case TR_STATUS_DOWNLOAD:
-        return C_("Verb", "Downloading");
-
-    case TR_STATUS_SEED_WAIT:
-        return _("Queued for seeding");
-
-    case TR_STATUS_SEED:
-        return C_("Verb", "Seeding");
-
-    case TR_STATUS_STOPPED:
-        return finished ? _("Seeding complete") : _("Paused");
-
-    default:
-        g_assert_not_reached();
-    }
-
-    return {};
-}
-
 /* Only call gtk_text_buffer_set_text () if the new text differs from the old.
  * This way if the user has text selected, refreshing won't deselect it */
 void gtr_text_buffer_set_text(Glib::RefPtr<Gtk::TextBuffer> const& b, Glib::ustring const& str)
@@ -554,8 +525,8 @@ void DetailsDialog::Impl::refreshInfo()
     /* state_lb */
     if (std::empty(torrents)) {
         str = no_torrent;
-    } else if (auto const activity = uniform_value(torrents, &Torrent::activity)) {
-        str = activityString(*activity, std::ranges::all_of(torrents, &Torrent::is_finished));
+    } else if (auto const status = tr::app::activity_status(torrents)) {
+        str = ::Torrent::get_status_text(*status);
     } else {
         str = mixed;
     }
