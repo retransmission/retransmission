@@ -892,6 +892,39 @@ TEST_F(DefaultTrackersDownloadTest, acceptsAtMost2000Lines)
     }
 }
 
+TEST_F(DefaultTrackersDownloadTest, acceptsAtMost500Trackers)
+{
+    for (auto const n_trackers : { 500U, 501U }) {
+        auto list = std::string{};
+        for (auto i = 0U; i < n_trackers; ++i) {
+            list += "udp://tracker" + std::to_string(i) + ".example.com:6969/announce\n";
+        }
+        server_->setHandler([list](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", list); });
+
+        auto const expected = n_trackers <= 500U ? tr_list_update_status::Ok : tr_list_update_status::InvalidData;
+        EXPECT_EQ(expected, runUpdate().status) << n_trackers << " trackers";
+    }
+}
+
+// counts the bytes of the usable trackers, one per line
+TEST_F(DefaultTrackersDownloadTest, acceptsAtMost64KiBOfTrackers)
+{
+    for (auto const extra : { 0U, 1U }) {
+        // 256 trackers padded out to 256 bytes a line, plus `extra` bytes in the last one
+        auto list = std::string{};
+        for (auto i = 0U; i < 256U; ++i) {
+            auto line = "udp://tracker" + std::to_string(1000U + i) + ".example.com:6969/";
+            line.resize(255U, 'a');
+            list += line + '\n';
+        }
+        list.insert(std::size(list) - 1U, extra, 'a');
+        server_->setHandler([list](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", list); });
+
+        auto const expected = extra == 0U ? tr_list_update_status::Ok : tr_list_update_status::InvalidData;
+        EXPECT_EQ(expected, runUpdate().status) << std::size(list) << " bytes";
+    }
+}
+
 TEST_F(DefaultTrackersDownloadTest, disablingTheListStopsUsingTheDownloadedTrackers)
 {
     static auto constexpr ManualTrackers = "udp://www.example.com:6969/manual/announce\n"sv;

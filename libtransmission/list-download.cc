@@ -425,18 +425,22 @@ std::string tr_session::DefaultTrackersMediator::url() const
 
 size_t tr_session::DefaultTrackersMediator::max_size() const noexcept
 {
-    // Public tracker lists are tens of KiB; anything past 1 MiB isn't one.
+    // Public tracker lists are a few KiB; anything past 1 MiB isn't one.
     return 1024U * 1024U;
 }
 
-// Returns nullopt, keeping the current trackers, if `content` is too long to be
+// Returns nullopt, keeping the current trackers, if `content` is too big to be
 // a tracker list or holds no usable tracker.
 std::optional<size_t> tr_session::DefaultTrackersMediator::set_content(std::string_view content, std::string& error)
 {
-    // Public tracker lists are a few hundred lines. Refuse one many times longer
-    // unparsed: parsing checks each line against every tracker before it, and
-    // each tracker can add a tier to every public torrent.
+    // Public lists have a few hundred lines and about a hundred trackers in a few
+    // KiB. Refuse lists many times bigger, since adding a tracker to a list checks
+    // it against every tracker already there: count lines before parsing, then
+    // trackers and bytes before every public torrent adds them.
     static auto constexpr MaxLines = 2000;
+    static auto constexpr MaxTrackers = size_t{ 500U };
+    static auto constexpr MaxKiB = size_t{ 64U };
+
     // the last line counts whether or not a newline ends it
     if (std::ranges::count(content, '\n') + (content.ends_with('\n') ? 0 : 1) > MaxLines) {
         tr_logAddWarn(
@@ -450,10 +454,19 @@ std::optional<size_t> tr_session::DefaultTrackersMediator::set_content(std::stri
         return std::nullopt;
     }
 
+    auto const serialized = trackers.to_string();
+    if (std::size(trackers) > MaxTrackers || std::size(serialized) > MaxKiB * 1024U) {
+        tr_logAddWarn(
+            fmt::format(
+                "Downloaded tracker list has more than {max_trackers} trackers or {max_kib} KiB of them; ignoring it",
+                fmt::arg("max_trackers", MaxTrackers),
+                fmt::arg("max_kib", MaxKiB)));
+        return std::nullopt;
+    }
+
     // Save only the usable trackers, so the file holds exactly what's in use.
     // A session that may not write its config dir uses them unsaved.
-    if (session_.mayWriteConfigDir() &&
-        !save_list(session_.downloaded_default_trackers_filename(), trackers.to_string(), error)) {
+    if (session_.mayWriteConfigDir() && !save_list(session_.downloaded_default_trackers_filename(), serialized, error)) {
         return std::nullopt;
     }
 
