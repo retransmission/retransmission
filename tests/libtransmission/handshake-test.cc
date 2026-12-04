@@ -606,14 +606,14 @@ TEST_F(HandshakeTest, stoppedTorrentErrorsFailWithoutRetry)
 }
 
 // An io can outlive its handshake: tr_bandwidth::allocate() holds every io for a whole pass.
-TEST_F(HandshakeTest, destroyedInFlightClosesItsIo)
+TEST_F(HandshakeTest, destroyedInFlightDetachesItsIo)
 {
     blockingRunInSessionThread([this] {
         auto script = RetryScript{};
         auto mediator = MediatorMock{ session_ };
         mediator.torrents.emplace(UbuntuTorrent.info_hash, UbuntuTorrent);
         constexpr auto Transports = std::array{ tr_transport_protocol::TCP, tr_transport_protocol::UTP };
-        auto io = createRetryIo(script, Transports);
+        auto const io = createRetryIo(script, Transports);
         auto const socket = script.sockets.front();
         auto result = std::optional<tr_handshake::Result>{};
         auto handshake = startHandshake(result, &mediator, io);
@@ -624,13 +624,11 @@ TEST_F(HandshakeTest, destroyedInFlightClosesItsIo)
 
         // ASSERT, because the socket events below run whatever callbacks the io still has.
         ASSERT_FALSE(hasCallbacks(*io));
-        EXPECT_FALSE(io->is_connected());
 
         socket->fail();
         socket->receive(tr_handshake::HandshakeName);
         EXPECT_FALSE(result);
         EXPECT_TRUE(script.attempts.empty());
-        EXPECT_EQ(0U, io->read_buffer_size());
     });
 }
 
@@ -642,7 +640,7 @@ TEST_F(HandshakeTest, destroyedAfterDoneLeavesItsIoOpen)
         auto mediator = MediatorMock{ session_ };
         mediator.torrents.emplace(UbuntuTorrent.info_hash, UbuntuTorrent);
         constexpr auto Transports = std::array{ tr_transport_protocol::TCP };
-        auto io = createRetryIo(script, Transports);
+        auto const io = createRetryIo(script, Transports);
         auto is_connected = std::optional<bool>{};
         auto handshake = std::unique_ptr<tr_handshake>{};
         handshake = std::make_unique<tr_handshake>(&mediator, io, TR_CLEAR_PREFERRED, [&](tr_handshake::Result const& result) {
