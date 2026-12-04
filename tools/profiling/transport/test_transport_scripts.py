@@ -65,13 +65,13 @@ class QueueTest(unittest.TestCase):
         self.assertIn("loss 1.0% reorder 5%", setup[4])
 
     def test_default_is_netem_alone_with_a_deep_queue(self):
-        self.assertEqual(["tc qdisc add dev lo parent 1:1 handle 10: netem delay 5000us limit 1000 rate 15mbit"],
+        self.assertEqual(["tc qdisc add dev lo parent 1:1 handle 10: netem delay 5000us limit 1013 rate 15mbit"],
                          link.link_setup(10, 15, 0.0, None, 1500)[3:])
 
     def test_queue_ms_is_a_byte_limit_at_the_link_rate(self):
         # 15 Mbit/s for 50 ms is 93750 bytes
         setup = link.link_setup(10, 15, 0.0, 50, 1500)[3:]
-        self.assertEqual("tc qdisc add dev lo parent 1:1 handle 10: netem delay 5000us limit 1000", setup[0])
+        self.assertEqual("tc qdisc add dev lo parent 1:1 handle 10: netem delay 5000us limit 100000", setup[0])
         self.assertEqual("tc qdisc add dev lo parent 10:1 handle 20: tbf rate 15mbit burst 3000 limit 93750",
                          setup[1])
 
@@ -156,9 +156,10 @@ class ContainerTest(unittest.TestCase):
         changes = [line for line in lines if line.startswith(("sleep", "tc qdisc change"))]
         self.assertEqual(["sleep 4", "tc qdisc change", "sleep 4", "tc qdisc change"],
                          [line[:15] if line.startswith("tc") else line for line in changes])
-        self.assertIn("rate 15mbit", changes[1])
+        # The limit follows the rate: 1000 queued plus 10 ms of 1500-byte packets at 15 Mbit/s.
+        self.assertIn("limit 1013 rate 15mbit", changes[1])
         self.assertIn("rate 60mbit", changes[3])
-        self.assertIn("tc qdisc add dev lo parent 1:1 handle 10: netem delay 5000us limit 1000 rate 60mbit", lines)
+        self.assertIn("tc qdisc add dev lo parent 1:1 handle 10: netem delay 5000us limit 1050 rate 60mbit", lines)
 
     def test_alongside_transfers_run_at_once_and_count_in_the_status(self):
         phases = [link.Phase(60, 4)]

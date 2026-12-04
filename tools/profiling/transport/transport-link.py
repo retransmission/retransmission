@@ -81,6 +81,7 @@ MAX_UTP_QUEUE_DELAY_MS = 150.0
 # netem's queue, in packets, unless --queue-ms sizes it. At the slowest long phase this holds
 # about 3 s of MTU-sized packets: a deep buffer, in which congestion shows as delay, not loss.
 # TCP's GSO super-packets count as one packet each, so for TCP the queue holds more bytes.
+# netem's limit also counts the packets waiting out their delay; netem_limit() adds room for them.
 NETEM_LIMIT = 1000
 
 # The split-only tbf in front of a dropping or reordering netem, when it doesn't carry the link's rate.
@@ -91,9 +92,9 @@ SPLIT_RATE_MBIT = 100_000
 # back to the sender, the ACKs, take a return path with only the delay, as on a real link, where each
 # direction has its own queue.
 RECEIVER_ADDRESS = "127.0.0.2"
-# The return path only delays, so its netem queue holds the packets waiting out half the RTT. ACKs at the
-# fastest loopback rates fill a few thousand of its slots.
-RETURN_LIMIT = 100_000
+# A netem that only delays, such as the return path's, holds just the packets waiting out half the RTT.
+# ACKs, or µTP's MTU-sized datagrams, at the fastest loopback rates fill a few thousand of its slots.
+DELAY_ONLY_LIMIT = 100_000
 
 DEFAULT_IMAGE = "debian:trixie-slim"
 
@@ -105,8 +106,16 @@ class Phase:
     start: float = 0.0  # seconds after the benchmark started
 
 
+def netem_limit(rtt_ms: float, rate_mbit: float | None, mtu: int) -> int:
+    """NETEM_LIMIT for the queue, plus a whole RTT of MTU-sized packets at rate_mbit for those waiting out
+    their delay. Without a rate the netem isn't the bottleneck and only delays."""
+    if not rate_mbit:
+        return DELAY_ONLY_LIMIT
+    return NETEM_LIMIT + math.ceil(rate_mbit * 1e6 / 8 * rtt_ms / 1000 / mtu)
+
+
 def netem_args(rtt_ms: float, rate_mbit: float | None, loss_percent: float = 0.0,
-               reorder_percent: float = 0.0, limit: int = NETEM_LIMIT) -> str:
+               reorder_percent: float = 0.0, limit: int = DELAY_ONLY_LIMIT) -> str:
     # Every packet crosses loopback's egress once each way, so half the RTT per crossing.
     args = f"delay {int(rtt_ms * 500)}us limit {limit}"
     if loss_percent:
@@ -136,7 +145,7 @@ def link_setup(rtt_ms: float, rate_mbit: float | None, loss_percent: float, queu
     paths = [
         "tc qdisc add dev lo root handle 1: prio bands 2 priomap " + " ".join(["1"] * 16),
         f"tc qdisc add dev lo parent 1:2 handle 2: netem "
-        f"{netem_args(rtt_ms, None, loss_percent, reorder_percent, RETURN_LIMIT)}",
+        f"{netem_args(rtt_ms, None, loss_percent, reorder_percent)}",
         f"tc filter add dev lo parent 1: protocol ip u32 match ip dst {RECEIVER_ADDRESS}/32 flowid 1:1",
     ]
     return paths + data_path(rtt_ms, rate_mbit, loss_percent, queue_ms, mtu, reorder_percent)
@@ -148,18 +157,17 @@ def data_path(rtt_ms: float, rate_mbit: float | None, loss_percent: float, queue
         # tbf splits GSO packets into datagrams, then netem delays, drops and reorders them,
         # and with --queue-ms a second tbf rate-limits them into a byte-limited queue.
         split_rate = rate_mbit if rate_mbit and not queue_ms else SPLIT_RATE_MBIT
-        # netem's limit also counts the split datagrams waiting out their delay; a whole RTT at
-        # split_rate covers them.
-        delay_line = math.ceil(split_rate * 1e6 / 8 * rtt_ms / 1000 / mtu)
+        limit = netem_limit(rtt_ms, split_rate, mtu)
         setup = [f"tc qdisc add dev lo parent 1:1 handle 10: tbf rate {split_rate}mbit burst {2 * mtu} "
                  f"limit {NETEM_LIMIT * mtu}",
                  f"tc qdisc add dev lo parent 10:1 handle 20: netem "
-                 f"{netem_args(rtt_ms, None, loss_percent, reorder_percent, NETEM_LIMIT + delay_line)}"]
+                 f"{netem_args(rtt_ms, None, loss_percent, reorder_percent, limit)}"]
         if queue_ms:
             setup.append(f"tc qdisc add dev lo parent 20:1 handle 30: tbf {tbf_args(rate_mbit, queue_ms, mtu)}")
         return setup
     if not queue_ms:
-        return [f"tc qdisc add dev lo parent 1:1 handle 10: netem {netem_args(rtt_ms, rate_mbit)}"]
+        netem = netem_args(rtt_ms, rate_mbit, limit=netem_limit(rtt_ms, rate_mbit, mtu))
+        return [f"tc qdisc add dev lo parent 1:1 handle 10: netem {netem}"]
     # netem delays, then tbf rate-limits into a byte-limited queue.
     return [f"tc qdisc add dev lo parent 1:1 handle 10: netem {netem_args(rtt_ms, None)}",
             f"tc qdisc add dev lo parent 10:1 handle 20: tbf {tbf_args(rate_mbit, queue_ms, mtu)}"]
@@ -167,7 +175,8 @@ def data_path(rtt_ms: float, rate_mbit: float | None, loss_percent: float, queue
 
 def link_change(rtt_ms: float, rate_mbit: float, queue_ms: float | None, mtu: int) -> str:
     if not queue_ms:
-        return f"tc qdisc change dev lo parent 1:1 handle 10: netem {netem_args(rtt_ms, rate_mbit)}"
+        netem = netem_args(rtt_ms, rate_mbit, limit=netem_limit(rtt_ms, rate_mbit, mtu))
+        return f"tc qdisc change dev lo parent 1:1 handle 10: netem {netem}"
     return f"tc qdisc change dev lo parent 10:1 handle 20: tbf {tbf_args(rate_mbit, queue_ms, mtu)}"
 
 
