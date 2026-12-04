@@ -1926,7 +1926,8 @@ void tr_sessionSetRPCCallback(tr_session* session, tr_rpc_func func)
 {
     TR_ASSERT(session != nullptr);
 
-    session->rpc_func_ = std::move(func);
+    // `rpcNotify()` reads it on the session thread, which serves RPC requests from `tr_sessionInit()` on.
+    session->run_in_session_thread([session, func = std::move(func)] mutable { session->rpc_func_ = std::move(func); });
 }
 
 void tr_sessionSetRPCWhitelist(tr_session* session, std::string_view const whitelist)

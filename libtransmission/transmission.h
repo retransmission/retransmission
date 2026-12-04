@@ -347,6 +347,9 @@ void tr_sessionSetDefaultTrackers(tr_session* session, std::string_view trackers
  * This means func must be fast (to avoid blocking peers),
  * shouldn't call libtransmission functions (to avoid deadlock),
  * and shouldn't modify client-level memory without using a mutex!
+ *
+ * The change takes effect on that thread: a request it serves before then
+ * reaches the previous func, or none.
  */
 void tr_sessionSetRPCCallback(tr_session* session, tr_rpc_func func);
 
