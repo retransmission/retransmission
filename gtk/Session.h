@@ -98,8 +98,6 @@ public:
     // Hides the base's std::function overload on purpose: with both visible, a lambda would be ambiguous.
     void fetch_recent_paths(tr_quark key, sigc::slot<void(std::vector<Glib::ustring> const&)> on_paths);
 
-    void open_folder(tr_torrent_id_t torrent_id) const;
-
     [[nodiscard]] sigc::signal<void(tr_quark)>& signal_prefs_changed();
     // the torrents an update changed, by id, and the union of the fields it changed
     [[nodiscard]] sigc::signal<void(tr::app::TorrentList::Ids const&, Torrent::Fields const&)>& signal_torrents_changed();
