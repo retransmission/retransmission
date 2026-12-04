@@ -135,13 +135,18 @@ struct Transfer {
     std::atomic<bool> connected = false;
 
     // With --connect, the receiver is on another host, and the bytes the peer IO has written stand in
-    // for the bytes received (sender thread only).
+    // for the bytes received. Only the sender thread writes them; the waiting thread reads them on a timeout.
     bool remote_receiver = false;
-    uint64_t bytes_written = 0;
+    std::atomic<uint64_t> bytes_written = 0;
+
+    [[nodiscard]] uint64_t delivered() const noexcept
+    {
+        return remote_receiver ? bytes_written.load() : bytes_received.load();
+    }
 
     [[nodiscard]] uint64_t unreceived() const noexcept
     {
-        return bytes_queued - (remote_receiver ? bytes_written : bytes_received.load());
+        return bytes_queued - delivered();
     }
 
     std::optional<double> cpu_at_first_byte; // with --listen or --connect; that end's thread only
@@ -616,7 +621,7 @@ void stopReceiver(tr_session* const session, Transfer& transfer)
                 transfer.finish({});
                 return {};
             }
-            return "timed out after " + std::to_string(transfer.bytes_received) + " bytes";
+            return "timed out after " + std::to_string(transfer.delivered()) + " bytes";
         }
     }
 }
