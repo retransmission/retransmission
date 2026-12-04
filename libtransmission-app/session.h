@@ -112,9 +112,17 @@ public:
     void restart();
 
     // For a client that has left the screen and is quitting: `stop()`, which saves settings.json.
+    // From then on `send()` delivers no reply, so nothing fails in front of a user who has quit,
+    // e.g. a rename that `stop()` answers with "session stopped". The Session can't start again.
     // Ends the process if it is still running after `ShutdownGracePeriod`,
     // since a stuck close would otherwise leave a process the user can't see or quit.
+    // Does nothing after the first call.
     void shut_down();
+
+    [[nodiscard]] constexpr bool is_shutting_down() const noexcept
+    {
+        return shutting_down_;
+    }
 
     [[nodiscard]] bool is_closing() const noexcept
     {
@@ -502,8 +510,8 @@ public:
     }
 
     // Issues `method` and runs `on_done` with the reply unless this Session has
-    // been destroyed by then. Every request goes through here, this class's own
-    // and a client's, so no reply ever reaches a dead Session.
+    // been destroyed or shut down by then. Every request goes through here, this
+    // class's own and a client's, so no reply ever reaches a dead Session.
     void send(tr_quark method, tr_variant::Map params = {}, RpcClient::ResponseFunc on_done = {});
 
     // Copy the session's settings, e.g. a `session_get` response, into Prefs without echoing them back to the session.

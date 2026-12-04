@@ -264,7 +264,7 @@ Application::~Application() = default;
 
 void Application::beginShutdown()
 {
-    if (config_dir_contended_ || session_->isShuttingDown()) {
+    if (config_dir_contended_ || session_->is_shutting_down()) {
         return;
     }
 
@@ -272,8 +272,7 @@ void Application::beginShutdown()
 
     watch_dir_.reset();
 
-    // Nobody is left to read a message box, or to take a launch.
-    session_->setShuttingDown();
+    // Nobody is left to take a launch.
     startup_coordinator_->withdraw();
 
     // A dialog commits its pending edits when it hides, so this comes before the save.
