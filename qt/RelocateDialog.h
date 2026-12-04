@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <sigslot/signal.hpp>
+
 #include <libtransmission-app/torrent-list.h>
 
 #include "BaseDialog.h"
@@ -28,10 +30,13 @@ private slots:
     void onSetLocation();
 
 private:
+    void setLocationWidget(bool is_local);
+    void updateLocality();
     [[nodiscard]] QString newLocation() const;
 
     Session& session_;
     tr::app::TorrentList::Ids const ids_;
 
     Ui::RelocateDialog ui_ = {};
+    sigslot::scoped_connection type_changed_connection_;
 };

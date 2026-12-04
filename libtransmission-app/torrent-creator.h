@@ -101,13 +101,12 @@ public:
     // Stops a run that is still hashing: it saves nothing, and its progress ends in `Failed` with `ECANCELED`.
     void cancel() noexcept;
 
-    // whether `seed()` may add the run's torrent: it was saved
-    [[nodiscard]] constexpr bool can_seed() const noexcept
-    {
-        return progress_.state == Progress::State::Saved;
-    }
+    // whether `seed()` may add the run's torrent to `session`: the torrent was saved,
+    // and `session` can reach the data it was made from
+    [[nodiscard]] bool can_seed(Session const& session) const noexcept;
 
     // Adds the saved torrent to `session`, to seed it from the data it was made from.
+    // Does nothing unless `can_seed(session)`: the session's type can change after a client checked.
     void seed(Session& session) const;
 
     // when `progress()` changes; polled every `PollInterval` while a run hashes

@@ -130,8 +130,8 @@ Session::Session(std::string config_dir, Prefs& prefs, RpcClient& rpc, tr_torren
     , rpc_{ rpc }
 {
     torrents_connection_ = torrents_.changed.connect_scoped(&Session::on_torrents_changed, this);
-    // A reconnect keeps the recent paths, so the dialogs that follow them don't flicker:
-    // the url names the same machine, and the next `session_get` reply corrects them.
+    // A reconnect keeps the session type and recent paths, so the dialogs that follow them don't
+    // flicker: the url names the same machine, and the next `session_get` reply corrects them.
     reconnected_connection_ = rpc_.reconnected.connect_scoped([this] {
         clear_caches();
         reconnected();
@@ -316,6 +316,7 @@ void Session::stop_session()
         } };
     }
 
+    set_session_type({});
     forget_recent_paths();
     clear_caches();
     stopped();
@@ -325,7 +326,6 @@ void Session::clear_caches()
 {
     torrents_.clear();
     clear_session_info();
-    set_session_type({});
     forget_port_status();
 }
 
@@ -414,6 +414,11 @@ void Session::wait_for_close()
     } else if (auto const pending = std::exchange(start_after_close_, {})) {
         start_embedded(pending->paused);
     }
+}
+
+bool Session::can_open_web_client() const
+{
+    return is_embedded() ? prefs_.get<bool>(TR_KEY_rpc_enabled) : !std::empty(remote_url());
 }
 
 std::string Session::web_client_url() const
@@ -1407,18 +1412,19 @@ void Session::save_prefs() const
 
 void Session::set_session_type(std::optional<Type> const type)
 {
-    if (session_type_ != type) {
-        session_type_ = type;
-        update_sleep_inhibit();
-        update_nap_inhibit();
+    auto const changed = session_type_ != type;
+    session_type_ = type;
+
+    // should_inhibit_sleep() ignores busyness while the session can't inhibit sleep,
+    // so drop it before notifying: a later switch to a session that can starts from a clean slate
+    if (!can_inhibit_sleep()) {
+        busy_ = false;
     }
 
-    // should_inhibit_sleep() ignores busyness once we're non-local,
-    // so a non-local session's remembered busyness is meaningless --
-    // drop it here so a later switch back to a local session
-    // starts from a clean slate.
-    if (!is_local_filesystem()) {
-        busy_ = false;
+    if (changed) {
+        update_sleep_inhibit();
+        update_nap_inhibit();
+        type_changed();
     }
 }
 
@@ -1432,7 +1438,7 @@ void Session::set_busy(bool const busy)
 
 bool Session::should_inhibit_sleep() const
 {
-    return is_local_filesystem() && busy_ && prefs_.get<bool>(TR_KEY_inhibit_desktop_hibernation);
+    return can_inhibit_sleep() && busy_ && prefs_.get<bool>(TR_KEY_inhibit_desktop_hibernation);
 }
 
 void Session::update_sleep_inhibit()

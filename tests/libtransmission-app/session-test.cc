@@ -76,17 +76,16 @@ using namespace tr::app;
 
 // Exposes protected members so the test can drive the inputs directly and watch the close.
 // Its `shut_down()` keeps the test's process, and counts the exit timers it would have started.
-class TestSession : public Session
+class TestSession : public TypedSession
 {
 public:
     using Session::clear_session_info;
     using Session::embedded_session;
     using Session::is_closing;
     using Session::pending_session_sets;
-    using Session::Session;
     using Session::set_busy;
     using Session::set_embedded_session;
-    using Session::set_session_type;
+    using TypedSession::TypedSession;
 
     int exit_timers_ = 0;
 
@@ -148,6 +147,53 @@ TEST_F(AppSessionTest, inhibitsNapOnlyForEmbeddedSession)
 
     session_.set_session_type(Session::Type::Remote);
     EXPECT_FALSE(session_.should_inhibit_nap()); // remote daemon
+}
+
+// What a client may offer, by where the session runs. An unknown type offers nothing.
+TEST_F(AppSessionTest, featuresFollowTheSessionType)
+{
+    struct Expected {
+        std::string_view name;
+        std::optional<Session::Type> type;
+        bool local_filesystem;
+        bool message_log;
+        bool rpc_server_settings;
+        bool sleep_inhibit;
+    };
+
+    static auto constexpr Rows = std::array{
+        Expected{ "unknown", std::nullopt, false, false, false, false },
+        Expected{ "embedded", Session::Type::Embedded, true, true, true, true },
+        Expected{ "local daemon", Session::Type::Local, true, false, false, true },
+        Expected{ "remote daemon", Session::Type::Remote, false, false, false, false },
+    };
+
+    for (auto const& row : Rows) {
+        SCOPED_TRACE(row.name);
+        session_.set_session_type(row.type);
+        EXPECT_EQ(row.local_filesystem, session_.is_local_filesystem());
+        EXPECT_EQ(row.message_log, session_.has_message_log());
+        EXPECT_EQ(row.rpc_server_settings, session_.has_rpc_server_settings());
+        EXPECT_EQ(row.sleep_inhibit, session_.can_inhibit_sleep());
+    }
+}
+
+TEST_F(AppSessionTest, typeChangedFiresOncePerChange)
+{
+    auto changes = 0;
+    auto const tag = session_.type_changed.connect_scoped([&changes] { ++changes; });
+
+    session_.set_session_type(Session::Type::Local);
+    session_.set_session_type(Session::Type::Local);
+    EXPECT_EQ(1, changes);
+
+    session_.set_session_type(Session::Type::Remote);
+    EXPECT_EQ(2, changes);
+
+    // stop() forgets the session, so its type is unknown until the next one reports
+    session_.stop();
+    EXPECT_EQ(3, changes);
+    EXPECT_FALSE(session_.is_local_filesystem());
 }
 
 // message_level applies to this process's logger rather than being
@@ -792,8 +838,11 @@ TEST_F(AppSessionErrorReplyTest, aReplyAfterANetworkErrorClearsStateAndDropsInFl
         make_args(make_list(make_row(1, kv(TR_KEY_name, "listed"sv)))),
         TorrentList::Coverage::Partial,
         std::time(nullptr));
-    auto info = tr_variant::Map{ 1U };
+    auto const recent = std::vector<std::string>{ "/a" };
+    auto info = tr_variant::Map{ 3U };
     info.try_emplace(TR_KEY_version, "4.0"sv);
+    info.try_emplace(TR_KEY_session_id, "not-a-local-session"sv);
+    info.try_emplace(TR_KEY_recent_download_paths, tr::serializer::to_variant(recent));
     session_.import_session_info(info);
     std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
     ASSERT_TRUE(session_.has_network_error());
@@ -802,6 +851,8 @@ TEST_F(AppSessionErrorReplyTest, aReplyAfterANetworkErrorClearsStateAndDropsInFl
 
     auto reconnects = 0;
     auto const tag = session_.reconnected.connect_scoped([&reconnects] { ++reconnects; });
+    auto type_changes = 0;
+    auto const type_tag = session_.type_changed.connect_scoped([&type_changes] { ++type_changes; });
 
     rpc_.start(server.url());
     session_.refresh_active_torrents();
@@ -809,6 +860,9 @@ TEST_F(AppSessionErrorReplyTest, aReplyAfterANetworkErrorClearsStateAndDropsInFl
     loop_.drain();
     EXPECT_TRUE(std::empty(session_.torrents()));
     EXPECT_TRUE(std::empty(session_.session_version()));
+    // a reconnect keeps the type and recent paths, so the dialogs that follow them don't flicker
+    EXPECT_EQ(0, type_changes);
+    EXPECT_EQ(recent, session_.recent_download_paths());
 }
 
 // e.g. a session that predates the method
@@ -1744,6 +1798,23 @@ TEST_F(AppSessionRpcTest, refreshSessionInfoImportsTheReply)
     EXPECT_FALSE(session_.is_embedded());
 }
 
+// A daemon is Local while this machine holds the lock file its session id names,
+// which only a process sharing this machine's temp dir can hold. Any other daemon
+// is Remote, so a client can be wrong only by offering too little.
+TEST_F(AppSessionRpcTest, aSessionOnThisMachineReachedOverRpcIsLocal)
+{
+#ifdef __sun
+    // tr_session_id::is_local() relies on file locking that Solaris lacks
+    GTEST_SKIP();
+#endif
+
+    EXPECT_FALSE(session_.is_local_filesystem()); // unknown until the session reports its id
+
+    session_.refresh_session_info();
+    ASSERT_TRUE(loop_.pump_until([this] { return session_.is_local_filesystem(); }));
+    EXPECT_FALSE(session_.is_embedded());
+}
+
 // The session id can't make an embedded session look like a daemon.
 TEST_F(AppSessionRpcTest, importingInfoKeepsAnEmbeddedSessionEmbedded)
 {
@@ -1989,6 +2060,28 @@ TEST_F(AppSessionLifecycleTest, webClientUrlFollowsTheSource)
     prefs_.set(TR_KEY_remote_session_username, "a b"s);
     prefs_.set(TR_KEY_remote_session_password, "p@ss"s);
     EXPECT_EQ("http://a%20b:p%40ss@example.com:9091/transmission/web/"sv, session_.web_client_url());
+}
+
+// An embedded session serves its web client from its own RPC server; a remote one from its url.
+TEST_F(AppSessionLifecycleTest, canOpenTheWebClientWhereOneIsServed)
+{
+    auto settings = offline_settings(sandbox_dir());
+    settings.insert_or_assign(TR_KEY_rpc_enabled, false);
+    tr::settings::save(tr_sessionGetSettingsFilename(sandbox_dir()), settings);
+    session_.start();
+    EXPECT_FALSE(session_.can_open_web_client());
+    prefs_.set(TR_KEY_rpc_enabled, true);
+    EXPECT_TRUE(session_.can_open_web_client());
+    session_.stop();
+    ASSERT_TRUE(pump_until_closed());
+
+    // the pref is the embedded session's, so it says nothing about a remote one
+    prefs_.set(TR_KEY_rpc_enabled, false);
+    set_remote_prefs("example.com"sv, 9091);
+    session_.start();
+    EXPECT_TRUE(session_.can_open_web_client());
+    session_.stop();
+    EXPECT_FALSE(session_.can_open_web_client());
 }
 
 TEST_F(AppSessionLifecycleTest, aContendedConfigDirStartsNothing)

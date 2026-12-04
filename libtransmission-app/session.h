@@ -188,6 +188,10 @@ public:
     // where a browser finds the session's web client, with any credentials the session needs
     [[nodiscard]] std::string web_client_url() const;
 
+    // whether `web_client_url()` serves a web client: an embedded session's while its RPC server
+    // is enabled, a remote session's once its url is known
+    [[nodiscard]] bool can_open_web_client() const;
+
     // --- torrents
 
     // The session's torrents as last fetched. Views connect to its signals.
@@ -519,9 +523,14 @@ public:
     // when `port_status()` or `port_test_pending()` changes
     sigslot::signal<> port_test_changed;
 
-    // --- session
+    // --- session type, and the features it allows. Each is false while the type is unknown:
+    // an embedded session is Embedded from its start, and a daemon's type arrives with its
+    // first `session_get` reply. `stop()` makes it unknown again.
 
-    // keep the machine awake: a local-filesystem session with active transfers
+    // when the session's type changes, and with it what the session allows
+    sigslot::signal<> type_changed;
+
+    // keep the machine awake: `can_inhibit_sleep()`, active transfers, and the pref allows it
     [[nodiscard]] bool should_inhibit_sleep() const;
 
     // returns true iff the session runs inside this process
@@ -536,10 +545,32 @@ public:
         return is_embedded();
     }
 
-    // returns true iff the session runs on this machine
+    // Whether the session's files are on this machine. Only then may a client open a
+    // torrent's files, browse for a path the session uses, or seed a torrent it created.
     [[nodiscard]] constexpr bool is_local_filesystem() const noexcept
     {
         return session_type_.value_or(Type::Remote) != Type::Remote;
+    }
+
+    // The message log shows this process's log, which holds the session's messages only
+    // when the session runs in this process.
+    [[nodiscard]] constexpr bool has_message_log() const noexcept
+    {
+        return is_embedded();
+    }
+
+    // `session_get` withholds the RPC server's settings, so only an embedded
+    // session's can be shown or changed.
+    [[nodiscard]] constexpr bool has_rpc_server_settings() const noexcept
+    {
+        return is_embedded();
+    }
+
+    // Keeping this machine awake helps only a session whose transfers run on it,
+    // so only then is `inhibit_desktop_hibernation` offered or applied.
+    [[nodiscard]] constexpr bool can_inhibit_sleep() const noexcept
+    {
+        return is_local_filesystem();
     }
 
     // the error of the newest request answered, if that was a network error
@@ -636,7 +667,7 @@ protected:
     virtual void exit_if_shutdown_hangs();
 
 private:
-    // forgets what the session reported: its torrents, info, type and port status
+    // forgets what the session reported: its torrents, info and port status
     void clear_caches();
 
     // A stopped session's recent paths are no session's. A reconnect keeps them.

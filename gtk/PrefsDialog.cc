@@ -62,6 +62,7 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 using namespace tr::Values;
 
@@ -565,6 +566,9 @@ public:
     DesktopPage& operator=(DesktopPage&&) = delete;
     DesktopPage& operator=(DesktopPage const&) = delete;
     ~DesktopPage() override = default;
+
+private:
+    sigslot::scoped_connection type_changed_tag_;
 };
 
 DesktopPage::DesktopPage(
@@ -574,7 +578,12 @@ DesktopPage::DesktopPage(
     tr::app::Prefs const& prefs)
     : PageBase(cast_item, builder, core, prefs)
 {
-    init_check_button("inhibit_hibernation_check", TR_KEY_inhibit_desktop_hibernation);
+    auto* const inhibit_check = init_check_button("inhibit_hibernation_check", TR_KEY_inhibit_desktop_hibernation);
+    auto const show_inhibit_check = [inhibit_check, &session = *core] {
+        inhibit_check->set_visible(session.can_inhibit_sleep());
+    };
+    show_inhibit_check();
+    type_changed_tag_ = core->type_changed.connect_scoped(show_inhibit_check);
 
     // Starting minimized means starting as a tray icon alone, so the
     // start-minimized control is only offered where a tray icon can exist.
@@ -772,6 +781,7 @@ private:
     void onAddWhitelistClicked();
     void onRemoveWhitelistClicked();
     void refreshRPCSensitivity();
+    void updateRPCTooltips();
 
     void onLaunchClutchCB() const;
 
@@ -781,14 +791,18 @@ private:
     Glib::RefPtr<Session> core_;
 
     Gtk::TreeView* view_;
+    Gtk::Button* open_button_;
     Gtk::Button* remove_button_;
     Gtk::CheckButton* rpc_tb_;
     Gtk::CheckButton* auth_tb_;
     Gtk::CheckButton* whitelist_tb_;
 
     Glib::RefPtr<Gtk::ListStore> store_;
+    std::vector<Gtk::Widget*> web_widgets_;
     std::vector<Gtk::Widget*> auth_widgets_;
     std::vector<Gtk::Widget*> whitelist_widgets_;
+    std::vector<std::pair<Gtk::Widget*, Glib::ustring>> rpc_tooltips_;
+    sigslot::scoped_connection type_changed_tag_;
 };
 
 RemotePage::WhitelistModelColumns const RemotePage::whitelist_cols;
@@ -860,12 +874,20 @@ void RemotePage::onRemoveWhitelistClicked()
 
 void RemotePage::refreshRPCSensitivity()
 {
-    bool const rpc_active = rpc_tb_->get_active();
+    bool const has_settings = core_->has_rpc_server_settings();
+    bool const rpc_active = has_settings && rpc_tb_->get_active();
     bool const auth_active = auth_tb_->get_active();
     bool const whitelist_active = whitelist_tb_->get_active();
     auto const sel = view_->get_selection();
     auto const have_addr = sel->get_selected();
     auto const n_rules = store_->children().size();
+
+    rpc_tb_->set_sensitive(has_settings);
+    open_button_->set_sensitive(core_->can_open_web_client());
+
+    for (auto* const widget : web_widgets_) {
+        widget->set_sensitive(rpc_active);
+    }
 
     for (auto* const widget : auth_widgets_) {
         widget->set_sensitive(rpc_active && auth_active);
@@ -876,6 +898,16 @@ void RemotePage::refreshRPCSensitivity()
     }
 
     remove_button_->set_sensitive(rpc_active && whitelist_active && have_addr && n_rules > 1);
+}
+
+void RemotePage::updateRPCTooltips()
+{
+    bool const has_settings = core_->has_rpc_server_settings();
+    auto const unsupported = Glib::ustring{ _("Not supported by remote sessions") };
+
+    for (auto const& [widget, original_tooltip] : rpc_tooltips_) {
+        widget->set_tooltip_text(has_settings ? original_tooltip : unsupported);
+    }
 }
 
 void RemotePage::onLaunchClutchCB() const
@@ -891,16 +923,22 @@ RemotePage::RemotePage(
     : PageBase(cast_item, builder, core, prefs)
     , core_(core)
     , view_(get_widget<Gtk::TreeView>("rpc_whitelist_view"))
+    , open_button_(get_widget<Gtk::Button>("open_web_client_button"))
     , remove_button_(get_widget<Gtk::Button>("remove_from_rpc_whistlist_button"))
     , rpc_tb_(init_check_button("enable_rpc_check", TR_KEY_rpc_enabled))
     , auth_tb_(init_check_button("enable_rpc_auth_check", TR_KEY_rpc_authentication_required))
     , whitelist_tb_(init_check_button("rpc_whitelist_check", TR_KEY_rpc_whitelist_enabled))
 {
     rpc_tb_->signal_toggled().connect([this] { refreshRPCSensitivity(); });
-    auto* const open_button = get_widget<Gtk::Button>("open_web_client_button");
-    open_button->signal_clicked().connect([this] { onLaunchClutchCB(); });
+    open_button_->signal_clicked().connect([this] { onLaunchClutchCB(); });
 
-    init_spin_button<uint16_t>("rpc_port_spin", TR_KEY_rpc_port, 0, std::numeric_limits<uint16_t>::max(), 1);
+    auto* const port_spin = init_spin_button<uint16_t>(
+        "rpc_port_spin",
+        TR_KEY_rpc_port,
+        0,
+        std::numeric_limits<uint16_t>::max(),
+        1);
+    web_widgets_ = { get_widget<Gtk::Label>("rpc_port_label"), port_spin, auth_tb_, whitelist_tb_ };
 
     auth_tb_->signal_toggled().connect([this] { refreshRPCSensitivity(); });
 
@@ -937,12 +975,31 @@ RemotePage::RemotePage(
         whitelist_widgets_.push_back(get_widget<Gtk::Label>("rpc_whitelist_label"));
 
         remove_button_->signal_clicked().connect([this] { onRemoveWhitelistClicked(); });
-        refreshRPCSensitivity();
         auto* add_button = get_widget<Gtk::Button>("add_to_rpc_whitelist_button");
         whitelist_widgets_.push_back(add_button);
         add_button->signal_clicked().connect([this] { onAddWhitelistClicked(); });
     }
 
+    auto const record_tooltip = [this](Gtk::Widget* const widget) {
+        rpc_tooltips_.emplace_back(widget, widget->get_tooltip_text());
+    };
+    record_tooltip(rpc_tb_);
+    for (auto* const widget : web_widgets_) {
+        record_tooltip(widget);
+    }
+    for (auto* const widget : auth_widgets_) {
+        record_tooltip(widget);
+    }
+    for (auto* const widget : whitelist_widgets_) {
+        record_tooltip(widget);
+    }
+    record_tooltip(remove_button_);
+
+    type_changed_tag_ = core_->type_changed.connect_scoped([this] {
+        updateRPCTooltips();
+        refreshRPCSensitivity();
+    });
+    updateRPCTooltips();
     refreshRPCSensitivity();
 }
 

@@ -268,6 +268,8 @@ MainWindow::MainWindow(Session& session, Prefs& prefs, TorrentModel& model, bool
         refreshSoon(RefreshTrayIcon);
     });
     stats_connection_ = session_.stats_updated.connect_scoped(refresh_status_soon);
+    // whether a torrent's folder can be opened depends on the session's type
+    type_changed_connection_ = session_.type_changed.connect_scoped([this] { refreshSoon(RefreshActionSensitivity); });
     connect(&session_, &Session::dataReadProgress, this, &MainWindow::dataReadProgress);
     connect(&session_, &Session::dataSendProgress, this, &MainWindow::dataSendProgress);
     connect(&session_, &Session::httpAuthenticationRequired, this, &MainWindow::wrongAuthentication);
