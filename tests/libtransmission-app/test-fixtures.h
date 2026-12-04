@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <cstddef> // size_t
 #include <cstdlib> // std::getenv()
 #include <deque>
 #include <functional>
@@ -159,8 +160,17 @@ public:
         return [this](std::function<void()> fn) {
             auto const lock = std::scoped_lock{ mutex_ };
             queue_.push_back(std::move(fn));
+            ++n_queued_;
             cv_.notify_one();
         };
+    }
+
+    // How many closures the marshaler has queued, run or not. A reply that reaches
+    // no caller still queues one, so a test can wait for it to land.
+    [[nodiscard]] size_t n_queued() const
+    {
+        auto const lock = std::scoped_lock{ mutex_ };
+        return n_queued_;
     }
 
     // Runs one queued closure, waiting up to `wait` for one to arrive. Returns whether one ran.
@@ -227,9 +237,10 @@ public:
     }
 
 private:
-    std::mutex mutex_;
+    mutable std::mutex mutex_;
     std::condition_variable cv_;
     std::deque<std::function<void()>> queue_;
+    size_t n_queued_ = 0U;
 };
 
 // Sends `method` with no params; the future holds its reply.
