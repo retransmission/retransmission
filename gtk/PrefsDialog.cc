@@ -1101,6 +1101,9 @@ void NetworkPage::onDefaultTrackersUpdated(bool success)
     showing_default_trackers_update_status_ = true;
     default_trackers_label_->set_text(success ? _("Tracker list updated!") : _("Couldn't update tracker list"));
 
+    // One update can answer several clicks, so results can arrive together;
+    // keep only the newest timeout, the one the destructor disconnects.
+    default_trackers_update_result_tag_.disconnect();
     default_trackers_update_result_tag_ = Glib::signal_timeout().connect_seconds(
         [this] {
             showing_default_trackers_update_status_ = false;
