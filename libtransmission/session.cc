@@ -770,8 +770,15 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
         set_default_trackers_url(val);
     }
 
-    set_default_trackers_url_enabled(new_settings.default_trackers_url_enabled);
-    set_default_trackers_updates_enabled(new_settings.default_trackers_updates_enabled);
+    if (auto const& val = new_settings.default_trackers_url_enabled;
+        force || val != old_settings.default_trackers_url_enabled) {
+        set_default_trackers_url_enabled(val);
+    }
+
+    if (auto const& val = new_settings.default_trackers_updates_enabled;
+        force || val != old_settings.default_trackers_updates_enabled) {
+        set_default_trackers_updates_enabled(val);
+    }
 
     bool const utp_changed = new_settings.utp_enabled != old_settings.utp_enabled;
 
