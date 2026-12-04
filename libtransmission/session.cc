@@ -1870,7 +1870,8 @@ void tr_sessionSetDefaultTrackersURLEnabled(tr_session* session, bool enabled)
 {
     TR_ASSERT(session != nullptr);
 
-    session->set_default_trackers_url_enabled(enabled);
+    // in the session thread, since it can reset every public torrent's trackers
+    session->run_in_session_thread([session, enabled] { session->set_default_trackers_url_enabled(enabled); });
 }
 
 std::string tr_sessionGetDefaultTrackersURL(tr_session const* session)

@@ -862,7 +862,8 @@ TEST_F(DefaultTrackersDownloadTest, disablingTheListStopsUsingTheDownloadedTrack
     server_->setHandler([](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", TrackerList); });
     ASSERT_EQ(tr_list_update_status::Ok, runUpdate().status);
 
-    blockingRunInSessionThread([this] { tr_sessionSetDefaultTrackersURLEnabled(session_, false); });
+    // called as a client would, outside the session thread
+    tr_sessionSetDefaultTrackersURLEnabled(session_, false);
     EXPECT_EQ(ManualTrackers, defaultTrackers());
 }
 
