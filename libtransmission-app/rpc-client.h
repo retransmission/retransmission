@@ -5,9 +5,10 @@
 
 #pragma once
 
-#include <cstdint> // uint64_t
+#include <cstdint> // int64_t, uint64_t
 #include <chrono>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -80,6 +81,9 @@ public:
     void start(std::string url, std::optional<std::string> username = {}, std::optional<std::string> password = {});
 
     // Resets our internal url/session bookkeeping. does not stop a tr_session.
+    // Answers every request still awaiting its reply with a "session stopped" network
+    // error, in the order they were sent, on the UI thread after this returns.
+    // A reply that arrives later is dropped.
     void stop();
 
     // the remote server's url, or empty when there isn't one
@@ -110,7 +114,8 @@ public:
     // A request no session can answer, because the client isn't started or
     // because stop() came before the reply, reaches `on_done` only as a network
     // error, without firing signals or changing client state. So every
-    // request gets exactly one reply, and a caller may count on it.
+    // request gets exactly one reply, and a caller may count on it,
+    // unless this client is destroyed first.
     void exec(tr_quark method, tr_variant::Map args, ResponseFunc on_done);
     void exec(tr_quark method, tr_variant* args, ResponseFunc on_done);
 
@@ -127,13 +132,20 @@ public:
     sigslot::signal<> data_send_progress;
 
 private:
-    void send_embedded_request(tr_variant&& req, ResponseFunc on_done);
-    void send_remote_request(std::string body, ResponseFunc on_done);
+    // Sends request `id`, whose `on_done` is in `pending_` if it has one.
+    void send_embedded_request(tr_variant&& req, int64_t id);
+    void send_remote_request(std::string body, int64_t id);
+
+    // Hands request `id` its reply, if `pending_` holds its `on_done`.
+    void answer(int64_t id, RpcResponse response);
 
     [[nodiscard]] tr_web& web();
 
-    // If `generation` predates the last stop(), answers `on_done` with a network error and returns true.
-    [[nodiscard]] bool drop_if_stale(uint64_t generation, ResponseFunc const& on_done) const;
+    // whether `generation` predates the last stop()
+    [[nodiscard]] constexpr bool is_stale(uint64_t const generation) const noexcept
+    {
+        return generation != generation_;
+    }
 
     // the reply to a request no session can answer
     [[nodiscard]] static RpcResponse unreachable_response(std::string errmsg);
@@ -150,6 +162,7 @@ private:
     std::optional<std::string> username_;
     std::optional<std::string> password_;
     uint64_t generation_ = {}; // incremented by stop()
+    std::map<int64_t, ResponseFunc> pending_; // the `on_done` of each request awaiting its reply, by request id
     std::optional<std::string> network_error_;
     bool const verbose_;
 
