@@ -771,8 +771,7 @@ export class PrefsDialog extends EventTarget {
     input.type = 'url';
     input.value = 'http://www.example.com/trackers';
     input.dataset.key = 'default_trackers_url';
-    input.title =
-      'The address of a list of trackers to add to the ones above.';
+    input.title = 'The address of a list of trackers to add to the ones above.';
     root.append(input);
     PrefsDialog._enableIfChecked(input, cal.check);
     const default_trackers_url_input = input;
