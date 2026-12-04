@@ -28,6 +28,7 @@
 
 #include <libtransmission/transmission.h>
 #include <libtransmission/quark.h>
+#include <libtransmission/serializer.h>
 #include <libtransmission/variant.h>
 
 #include <libtransmission-app/add-data.h>
@@ -37,6 +38,7 @@
 #include "PathButton.h"
 #include "Prefs.h"
 #include "Session.h"
+#include "VariantHelpers.h"
 #include "qt-test-fixtures.h"
 #include "rpc-test-fixtures.h"
 
@@ -57,15 +59,37 @@ void setRemotePrefs(Prefs& prefs, std::uint16_t const port)
 }
 
 // The dialog as the app opens it for `Magnet`: `request_add()` hands `torrent_add_prompt` the torrent and the choices to start with.
-[[nodiscard]] std::unique_ptr<OptionsDialog> promptToAdd(Session& session, Prefs const& prefs, tr::app::AddOptions options = {})
+[[nodiscard]] std::unique_ptr<OptionsDialog> promptToAdd(Session& session, tr::app::AddOptions options = {})
 {
     auto dialog = std::unique_ptr<OptionsDialog>{};
     auto const tag = session.torrent_add_prompt.connect_scoped(
-        [&dialog, &session, &prefs](tr::app::AddData const& add, tr::app::AddOptions const& preset) {
-            dialog = std::make_unique<OptionsDialog>(session, prefs, add, preset);
+        [&dialog, &session](tr::app::AddData const& add, tr::app::AddOptions const& preset) {
+            dialog = std::make_unique<OptionsDialog>(session, add, preset);
         });
     session.request_add(tr::app::AddData{ Magnet.toStdString() }, Session::AddPrompt::Always, std::move(options));
     return dialog;
+}
+
+// The session's recent download folders, as its `session_get` reply reports them.
+void setRecentPaths(Session& session, std::vector<QString> const& paths)
+{
+    auto settings = tr_variant::Map{ 1U };
+    settings.try_emplace(TR_KEY_recent_download_paths, tr::serializer::to_variant(paths));
+    session.import_session_settings(settings);
+}
+
+// Building the dialog sends FreeSpaceLabel's free-space request. Waits until the
+// answer replaces the label's "Calculating…" placeholder, so no reply is still
+// in flight when the test tears down.
+[[nodiscard]] bool drainFreeSpace(OptionsDialog& dialog)
+{
+    auto* const label = dialog.findChild<FreeSpaceLabel*>();
+    if (label == nullptr) {
+        return false;
+    }
+
+    auto const placeholder = label->text();
+    return waitUntil([label, placeholder] { return label->text() != placeholder; });
 }
 
 class OptionsDialogTest
@@ -95,14 +119,14 @@ private slots:
 
         auto prefs = Prefs{};
         setRemotePrefs(prefs, server.port());
-        prefs.set(TR_KEY_recent_download_paths, recents);
 
         auto rpc = RpcClient{};
         auto session = Session{ sandboxDir(), prefs, rpc };
         session.restart();
+        setRecentPaths(session, recents);
         QVERIFY(!session.is_local_filesystem());
 
-        auto const dialog = promptToAdd(session, prefs);
+        auto const dialog = promptToAdd(session);
         QVERIFY(dialog != nullptr);
         if (dialog == nullptr) {
             return;
@@ -136,14 +160,14 @@ private slots:
 
         auto prefs = Prefs{};
         setRemotePrefs(prefs, server.port());
-        prefs.set(TR_KEY_recent_download_paths, std::vector<QString>{});
 
         auto rpc = RpcClient{};
         auto session = Session{ sandboxDir(), prefs, rpc };
         session.restart();
+        setRecentPaths(session, std::vector<QString>{});
         QVERIFY(!session.is_local_filesystem());
 
-        auto const dialog = promptToAdd(session, prefs);
+        auto const dialog = promptToAdd(session);
         QVERIFY(dialog != nullptr);
         if (dialog == nullptr) {
             return;
@@ -173,7 +197,7 @@ private slots:
         preset.download_dir = "/data/preset";
         preset.paused = true;
         preset.bandwidth_priority = TR_PRI_HIGH;
-        auto const dialog = promptToAdd(session, prefs, preset);
+        auto const dialog = promptToAdd(session, preset);
         QVERIFY(dialog != nullptr);
         if (dialog == nullptr) {
             return;
@@ -207,12 +231,10 @@ private slots:
         auto rpc = RpcClient{};
         auto session = Session{ sandboxDir(), prefs, rpc };
         session.restart();
+        setRecentPaths(session, recents);
         QVERIFY(session.is_local_filesystem());
 
-        // after the start, which reads back the session's own values
-        prefs.set(TR_KEY_recent_download_paths, recents);
-
-        auto const dialog = promptToAdd(session, prefs);
+        auto const dialog = promptToAdd(session);
         QVERIFY(dialog != nullptr);
         if (dialog == nullptr) {
             return;
@@ -253,12 +275,10 @@ private slots:
         auto rpc = RpcClient{};
         auto session = Session{ sandboxDir(), prefs, rpc };
         session.restart();
+        setRecentPaths(session, std::vector<QString>{});
         QVERIFY(session.is_local_filesystem());
 
-        // after the start, which reads back the session's own values
-        prefs.set(TR_KEY_recent_download_paths, std::vector<QString>{});
-
-        auto const dialog = promptToAdd(session, prefs);
+        auto const dialog = promptToAdd(session);
         QVERIFY(dialog != nullptr);
         if (dialog == nullptr) {
             return;
@@ -303,7 +323,7 @@ private slots:
             }
         });
 
-        auto const dialog = promptToAdd(session, prefs);
+        auto const dialog = promptToAdd(session);
         QVERIFY(dialog != nullptr);
         if (dialog == nullptr) {
             return;

@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <cstddef> // size_t
 #include <cstdint>
@@ -204,19 +203,41 @@ TEST_F(AppSessionTest, importingSettingsReadsBlocklistInfo)
     EXPECT_FALSE(session_.blocklist_date().has_value());
 }
 
-// The recent locations are the session's: once it is forgotten, there are none,
-// and torrents in no shared dir start at the download dir.
+// The recent download folders are the session's, so a forgotten session, or one that doesn't
+// report them, leaves none, and they never land in the prefs, which outlive the session.
+TEST_F(AppSessionTest, recentDownloadPathsAreTheSessions)
+{
+    auto const paths = std::vector<std::string>{ "/a", "/b" };
+    auto settings = tr_variant::Map{ 1U };
+    settings.insert_or_assign(TR_KEY_recent_download_paths, tr::serializer::to_variant(paths));
+    session_.import_session_info(settings);
+    EXPECT_EQ(paths, session_.recent_download_paths());
+    EXPECT_FALSE(tr::app::prefs_is_core(TR_KEY_recent_download_paths));
+
+    session_.import_session_info(tr_variant::Map{});
+    EXPECT_TRUE(std::empty(session_.recent_download_paths()));
+
+    session_.import_session_info(settings);
+    session_.stop();
+    EXPECT_TRUE(std::empty(session_.recent_download_paths()));
+}
+
+// The recent locations are the session's: a session that doesn't report them, or a stopped one,
+// leaves none, and torrents in no shared dir start at the download dir.
 TEST_F(AppSessionTest, locationChoicesTakeTheRecentPathsTheSessionReported)
 {
     auto const paths = std::vector<std::string>{ "/a", "/b" };
     auto settings = tr_variant::Map{ 1U };
     settings.insert_or_assign(TR_KEY_recent_relocate_paths, tr::serializer::to_variant(paths));
-    session_.import_session_settings(settings);
-    session_.import_session_settings(tr_variant::Map{});
+    session_.import_session_info(settings);
     EXPECT_EQ(paths, session_.location_choices({}).recent_paths);
     EXPECT_EQ("/a", session_.location_choices({}).location);
 
-    session_.clear_session_info();
+    session_.import_session_info(tr_variant::Map{});
+    EXPECT_TRUE(std::empty(session_.location_choices({}).recent_paths));
+
+    session_.import_session_info(settings);
+    session_.stop();
     EXPECT_TRUE(std::empty(session_.location_choices({}).recent_paths));
     EXPECT_EQ(prefs_.get<std::string>(TR_KEY_download_dir), session_.location_choices({}).location);
 }
@@ -569,25 +590,6 @@ TEST_F(AppSessionRpcTest, importingSettingsReadsRpcServerSettingsWhenEmbedded)
     session_.import_session_settings(tr_variant::Map{});
     EXPECT_EQ("alice", prefs_.get<std::string>(TR_KEY_rpc_username));
     EXPECT_EQ(rpc_port, prefs_.get<uint16_t>(TR_KEY_rpc_port));
-}
-
-// The recently-used paths come from the session on request,
-// since adding a torrent changes them without a settings-changed notice.
-TEST_F(AppSessionRpcTest, fetchesRecentPathsFromTheSession)
-{
-    auto const download_dir = sandbox_dir() + "/dl";
-    std::ignore = add_torrent(Debian, download_dir);
-
-    auto paths = std::vector<std::string>{};
-    auto replied = std::atomic<bool>{ false };
-    session_.fetch_recent_paths(TR_KEY_recent_download_paths, [&paths, &replied](std::vector<std::string> const& value) {
-        paths = value;
-        replied = true;
-    });
-
-    ASSERT_TRUE(loop_.pump_until([&replied]() { return replied.load(); }));
-    ASSERT_FALSE(std::empty(paths));
-    EXPECT_EQ(download_dir, paths.front());
 }
 
 TEST_F(AppSessionRpcTest, fetchesAMagnetLinkFromTheSession)
@@ -1116,6 +1118,22 @@ TEST_F(AppSessionRpcTest, locationChoicesFallBackToTheNewestRecentPath)
     EXPECT_EQ(recent, choices.recent_paths.front());
     EXPECT_EQ(recent, choices.location);
     EXPECT_FALSE(choices.move); // as the last set_torrent_location() chose
+}
+
+// The session records a new torrent's folder as it adds it, and reports it in its info.
+TEST_F(AppSessionRpcTest, theSessionInfoReportsAnAddedTorrentsFolder)
+{
+    auto const download_dir = fmt::format("{:s}/dl", sandbox_dir());
+    auto options = AddOptions{};
+    options.download_dir = download_dir;
+    session_.add_torrent(AddData{ copy_asset(Arch) }, std::move(options));
+    ASSERT_TRUE(loop_.pump_until([this] { return session_.torrents().size() == 1U; }));
+
+    session_.refresh_session_info();
+    EXPECT_TRUE(loop_.pump_until([this, &download_dir] {
+        auto const& paths = session_.recent_download_paths();
+        return !std::empty(paths) && paths.front() == download_dir;
+    }));
 }
 
 TEST_F(AppSessionRpcTest, addTorrentListsTheNewTorrent)
@@ -1873,6 +1891,18 @@ TEST_F(AppSessionLifecycleTest, startsAnEmbeddedSessionWhenPrefsNameNoRemote)
     EXPECT_TRUE(std::empty(session_.remote_url()));
     EXPECT_EQ(1, source_changes_);
     EXPECT_TRUE(exec_and_wait(rpc_, loop_, TR_KEY_session_stats).success);
+}
+
+// An add prompt can open before the first `session_get` reply.
+TEST_F(AppSessionLifecycleTest, anEmbeddedStartReadsTheRecentDownloadPaths)
+{
+    auto const paths = std::vector<std::string>{ "/a", "/b" };
+    auto settings = offline_settings(sandbox_dir());
+    settings.insert_or_assign(TR_KEY_recent_download_paths, tr::serializer::to_variant(paths));
+    tr::settings::save(tr_sessionGetSettingsFilename(sandbox_dir()), settings);
+
+    session_.start();
+    EXPECT_EQ(paths, session_.recent_download_paths());
 }
 
 TEST_F(AppSessionLifecycleTest, anEmbeddedSessionLoadsItsTorrents)

@@ -130,6 +130,8 @@ Session::Session(std::string config_dir, Prefs& prefs, RpcClient& rpc, tr_torren
     , rpc_{ rpc }
 {
     torrents_connection_ = torrents_.changed.connect_scoped(&Session::on_torrents_changed, this);
+    // A reconnect keeps the recent paths, so the dialogs that follow them don't flicker:
+    // the url names the same machine, and the next `session_get` reply corrects them.
     reconnected_connection_ = rpc_.reconnected.connect_scoped([this] {
         clear_caches();
         reconnected();
@@ -314,6 +316,7 @@ void Session::stop_session()
         } };
     }
 
+    forget_recent_paths();
     clear_caches();
     stopped();
 }
@@ -324,6 +327,15 @@ void Session::clear_caches()
     clear_session_info();
     set_session_type({});
     forget_port_status();
+}
+
+void Session::forget_recent_paths()
+{
+    recent_relocate_paths_.clear();
+    if (!std::empty(recent_download_paths_)) {
+        recent_download_paths_.clear();
+        recent_download_paths_changed();
+    }
 }
 
 void Session::restart()
@@ -1317,10 +1329,7 @@ void Session::import_session_settings(tr_variant::Map const& settings)
         blocklist_date_ = std::chrono::sys_seconds{ std::chrono::seconds{ *date } };
     }
 
-    if (auto const iter = settings.find(TR_KEY_recent_relocate_paths); iter != std::end(settings)) {
-        recent_relocate_paths_ = tr::serializer::to_value<std::vector<std::string>>(iter->second)
-                                     .value_or(std::vector<std::string>{});
-    }
+    import_recent_paths(settings);
 
     // For security reasons, the RPC server's own settings aren't in
     // `session_get` responses; read them directly when the session is embedded.
@@ -1342,22 +1351,25 @@ void Session::import_session_settings(tr_variant::Map const& settings)
     importing_settings_ = false;
 }
 
-void Session::fetch_recent_paths(tr_quark const key, std::function<void(std::vector<std::string> const&)> on_paths)
+void Session::import_recent_paths(tr_variant::Map const& settings)
 {
-    auto params = tr_variant::Map{ 1U };
-    params.try_emplace(TR_KEY_fields, make_fields({ key }));
-
-    send(TR_KEY_session_get, std::move(params), [key, on_paths = std::move(on_paths)](RpcResponse const& response) {
-        auto paths = std::vector<std::string>{};
-
-        if (auto const* const result = response.args_map(); result != nullptr) {
-            if (auto const iter = result->find(key); iter != std::end(*result)) {
-                paths = tr::serializer::to_value<std::vector<std::string>>(iter->second).value_or(std::vector<std::string>{});
-            }
+    // returns true iff `paths` changed
+    auto const import_paths = [&settings](tr_quark const key, std::vector<std::string>& paths) {
+        auto next = std::vector<std::string>{};
+        if (auto const iter = settings.find(key); iter != std::end(settings)) {
+            next = tr::serializer::to_value<std::vector<std::string>>(iter->second).value_or(std::vector<std::string>{});
         }
 
-        on_paths(paths);
-    });
+        if (next == paths) {
+            return false;
+        }
+        paths = std::move(next);
+        return true;
+    };
+    import_paths(TR_KEY_recent_relocate_paths, recent_relocate_paths_);
+    if (import_paths(TR_KEY_recent_download_paths, recent_download_paths_)) {
+        recent_download_paths_changed();
+    }
 }
 
 void Session::fetch_magnet_link(tr_torrent_id_t const id, std::function<void(std::string_view)> on_link)

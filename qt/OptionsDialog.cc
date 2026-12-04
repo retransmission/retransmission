@@ -13,17 +13,16 @@
 #include <QtCore/QFileInfo>
 #include <QtCore/QSignalBlocker>
 #include <QtCore/QString>
+#include <QtCore/QStringList>
 
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QPushButton>
 
-#include <libtransmission/quark.h>
 #include <libtransmission/types.h>
 
 #include "FileTreeModel.h"
 #include "FreeSpaceLabel.h"
-#include "Prefs.h"
 #include "Session.h"
 #include "Utils.h"
 
@@ -31,12 +30,7 @@
 ****
 ***/
 
-OptionsDialog::OptionsDialog(
-    Session& session,
-    Prefs const& prefs,
-    tr::app::AddData addme,
-    tr::app::AddOptions const& preset,
-    QWidget* parent)
+OptionsDialog::OptionsDialog(Session& session, tr::app::AddData addme, tr::app::AddOptions const& preset, QWidget* parent)
     : BaseDialog{ parent }
     , add_{ std::move(addme) }
     , session_{ session }
@@ -76,15 +70,12 @@ OptionsDialog::OptionsDialog(
     ui_.freeSpaceLabel->setSession(session_);
     ui_.freeSpaceLabel->setPath(download_dir);
 
-    auto const recent_download_paths = prefs.get<QStringList>(TR_KEY_recent_download_paths);
-
     ui_.destinationButton->setMode(PathButton::DirectoryMode);
     ui_.destinationButton->setTitle(tr("Select Destination Folder"));
     ui_.destinationButton->setPath(download_dir);
-    ui_.destinationButton->setRecentPaths(recent_download_paths);
 
-    ui_.destinationCombo->addItems(recent_download_paths);
     ui_.destinationCombo->setCurrentText(download_dir);
+    updateRecentPaths();
 
     if (is_local_fs_) {
         local_destination_.setPath(download_dir);
@@ -116,6 +107,7 @@ OptionsDialog::OptionsDialog(
     connect(ui_.filesView, &FileTreeView::wantedChanged, this, &OptionsDialog::onWantedChanged);
 
     session_connection_ = session_.session_updated.connect_scoped(&OptionsDialog::onSessionUpdated, this);
+    recent_paths_connection_ = session_.recent_download_paths_changed.connect_scoped(&OptionsDialog::updateRecentPaths, this);
 
     updateWidgetsLocality();
     reload();
@@ -142,6 +134,21 @@ void OptionsDialog::reload()
     ui_.filesView->hideColumn(FileTreeModel::COL_PROGRESS);
 }
 
+void OptionsDialog::updateRecentPaths()
+{
+    auto recent_download_paths = QStringList{};
+    for (auto const& path : session_.recent_download_paths()) {
+        recent_download_paths << Utils::qstringFromUtf8(path);
+    }
+
+    ui_.destinationButton->setRecentPaths(recent_download_paths);
+
+    auto const blocker = QSignalBlocker{ ui_.destinationCombo };
+    auto const current_text = ui_.destinationCombo->currentText();
+    ui_.destinationCombo->clear();
+    ui_.destinationCombo->addItems(recent_download_paths);
+    ui_.destinationCombo->setCurrentText(current_text);
+}
 void OptionsDialog::updateWidgetsLocality()
 {
     ui_.destinationStack->setCurrentWidget(is_local_fs_ ? static_cast<QWidget*>(ui_.destinationButton) : ui_.destinationCombo);

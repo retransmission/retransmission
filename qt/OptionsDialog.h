@@ -22,7 +22,6 @@
 #include "Typedefs.h" // file_indices_t
 #include "ui_OptionsDialog.h"
 
-class Prefs;
 class Session;
 
 class OptionsDialog : public BaseDialog
@@ -31,12 +30,7 @@ class OptionsDialog : public BaseDialog
 
 public:
     // `addme` and `preset`, the choices the dialog starts with, are what `torrent_add_prompt` fired with
-    OptionsDialog(
-        Session& session,
-        Prefs const& prefs,
-        tr::app::AddData addme,
-        tr::app::AddOptions const& preset,
-        QWidget* parent = nullptr);
+    OptionsDialog(Session& session, tr::app::AddData addme, tr::app::AddOptions const& preset, QWidget* parent = nullptr);
     OptionsDialog& operator=(OptionsDialog&&) = delete;
     OptionsDialog& operator=(OptionsDialog const&) = delete;
     OptionsDialog(OptionsDialog&&) = delete;
@@ -54,6 +48,7 @@ private slots:
 private:
     void onSessionUpdated();
     void reload();
+    void updateRecentPaths();
     void updateWidgetsLocality();
     void clearSource();
 
@@ -69,4 +64,5 @@ private:
     bool is_local_fs_ = {};
 
     sigslot::scoped_connection session_connection_;
+    sigslot::scoped_connection recent_paths_connection_;
 };

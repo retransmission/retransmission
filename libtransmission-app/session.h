@@ -251,7 +251,7 @@ public:
 
     // What a "set location" dialog for some torrents starts with.
     struct LocationChoices {
-        // the session's recent locations, newest first, as of the last `session_get`;
+        // the session's recent locations, newest first, as last read from it;
         // none from a session that doesn't report them
         std::vector<std::string> recent_paths;
 
@@ -283,6 +283,16 @@ public:
     sigslot::signal<RenameError const&> torrent_rename_failed;
 
     // --- adding torrents
+
+    // The session's recent download folders, newest first, as last read from it;
+    // none from a session that doesn't report them
+    [[nodiscard]] constexpr std::vector<std::string> const& recent_download_paths() const noexcept
+    {
+        return recent_download_paths_;
+    }
+
+    // when `recent_download_paths()` changes
+    sigslot::signal<> recent_download_paths_changed;
 
     // Whether to ask the user about a torrent before adding it.
     enum class AddPrompt : uint8_t {
@@ -453,8 +463,7 @@ public:
     // Applies a full `session_get` reply: `import_session_settings()`, the session's
     // `version`, and its type from `session_id` (Embedded while an embedded session is
     // set, else Local or Remote by `tr_session_id::is_local()`, else unknown).
-    // Fires `session_updated`. A reply to a partial `session_get`, e.g. the blocklist
-    // fields alone, lacks `session_id`, so give that to `import_session_settings()`.
+    // Fires `session_updated`.
     void import_session_info(tr_variant::Map const& args);
 
     // the session's version string, empty until a `session_get` reports it
@@ -552,19 +561,14 @@ public:
     // ever reaches a dead Session.
     void send(tr_quark method, tr_variant::Map params = {}, RpcClient::ResponseFunc on_done = {});
 
-    // Copy the session's settings, e.g. a `session_get` response, into Prefs without echoing them back to the session.
+    // Copy all the session's settings, e.g. a full `session_get` response, into Prefs without echoing them back to the session.
     // Leaves alone a key with a `session_set` of ours in flight: a `session_get`
     // queued before that set carries the value it is replacing.
-    // Also refreshes the blocklist info that `settings` reports.
+    // Also refreshes the blocklist info and recent paths that `settings` reports; a recent list it
+    // lacks is one the session doesn't report, so it is empty.
     // Also refreshes the RPC server settings when the session is embedded.
     // For security reasons, an embedded session is the only place to read them.
     void import_session_settings(tr_variant::Map const& settings);
-
-    // Asks the session for its recently-used paths, `TR_KEY_recent_download_paths` or
-    // `TR_KEY_recent_relocate_paths`, and hands them to `on_paths` on the UI thread.
-    // Imported settings carry these lists too, but only as of the last import:
-    // libtransmission adds to them without reporting a settings change.
-    void fetch_recent_paths(tr_quark key, std::function<void(std::vector<std::string> const&)> on_paths);
 
     // Asks the session for `id`'s magnet link and hands it to `on_link` on the UI thread.
     // Calls nothing when the reply has no link, e.g. once the torrent is gone.
@@ -616,12 +620,11 @@ protected:
         }
     }
 
-    // Forget the previous session's blocklist info, recent locations and version, e.g. after disconnecting from it.
+    // Forget the previous session's blocklist info and version, e.g. after disconnecting from it.
     constexpr void clear_session_info() noexcept
     {
         blocklist_size_.reset();
         blocklist_date_.reset();
-        recent_relocate_paths_.clear();
         session_version_.clear();
         probed_id_.reset();
     }
@@ -635,6 +638,9 @@ protected:
 private:
     // forgets what the session reported: its torrents, info, type and port status
     void clear_caches();
+
+    // A stopped session's recent paths are no session's. A reconnect keeps them.
+    void forget_recent_paths();
 
     // Writes settings.json in `config_dir()`: the app prefs, plus the embedded session's
     // own settings, unless the dir is contended. Sends nothing: a daemon got each change as
@@ -709,6 +715,8 @@ private:
     // the list's own needs: `MainAll` for the torrents that lack info or were edited
     void on_torrents_changed(TorrentList::Changes const& changes);
 
+    void import_recent_paths(tr_variant::Map const& settings);
+
     // reads one `session_stats` map, e.g. `current_stats`, into `stats`
     static void load_stats(tr_variant::Map const& map, tr_session_stats& stats);
 
@@ -756,6 +764,7 @@ private:
     tr_session_stats stats_ = {};
     tr_session_stats cumulative_stats_ = {};
     std::string session_version_;
+    std::vector<std::string> recent_download_paths_; // as the session last reported them
     std::vector<std::string> recent_relocate_paths_; // as the session last reported them
     Tag next_tag_ = 1; // 0 is never issued
     bool busy_ = false;

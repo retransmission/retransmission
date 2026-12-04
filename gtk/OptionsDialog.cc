@@ -29,6 +29,9 @@
 
 #include <glibmm/i18n.h>
 
+#include <sigslot/signal.hpp>
+
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -89,6 +92,7 @@ private:
     Gtk::CheckButton* trash_check_ = nullptr;
     Gtk::ComboBox* priority_combo_ = nullptr;
     FreeSpaceLabel* freespace_label_ = nullptr;
+    sigslot::scoped_connection recent_paths_tag_;
 };
 
 void OptionsDialog::Impl::addResponseCB(int response)
@@ -232,7 +236,12 @@ OptionsDialog::Impl::Impl(
 
     auto* destination_chooser = gtr_get_widget_derived<PathButton>(builder, "destination_button");
     destination_chooser->set_filename(downloadDir_);
-    core_->fetch_recent_paths(TR_KEY_recent_download_paths, sigc::mem_fun(*destination_chooser, &PathButton::set_recent_paths));
+    auto const set_recent_paths = [this, destination_chooser] {
+        auto const& recent_paths = core_->recent_download_paths();
+        destination_chooser->set_recent_paths({ std::begin(recent_paths), std::end(recent_paths) });
+    };
+    set_recent_paths();
+    recent_paths_tag_ = core_->recent_download_paths_changed.connect_scoped(set_recent_paths);
 
     destination_chooser->signal_selection_changed().connect(
         [this, destination_chooser] { downloadDirChanged(destination_chooser); });

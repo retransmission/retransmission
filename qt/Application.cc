@@ -188,7 +188,7 @@ Application::Application(
     close_requested_connection_ = session_->close_requested.connect_scoped([] { quit(); });
     add_prompt_connection_ = session_->torrent_add_prompt.connect_scoped(
         [this](tr::app::AddData const& add, tr::app::AddOptions const& options) {
-            auto* const dialog = new OptionsDialog{ *session_, prefs_, add, options, window_.get() };
+            auto* const dialog = new OptionsDialog{ *session_, add, options, window_.get() };
             dialog->show();
             QApplication::alert(dialog);
         });
