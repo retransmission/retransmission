@@ -1123,6 +1123,27 @@ TEST_F(RpcTest, sessionSetIgnoresOutOfRangeIntegers)
     expectOutOfRangeIgnored(Cases, set, get);
 }
 
+// session_set applies the default tracker settings in the session thread
+TEST_F(RpcTest, sessionSetChangesTheDefaultTrackerSettings)
+{
+    static auto constexpr Trackers = "udp://www.example.com:6969/announce\n"sv;
+    static auto constexpr Url = "https://www.example.com/trackers.txt"sv;
+
+    auto params = tr_variant::Map{ 4U };
+    params.try_emplace(TR_KEY_default_trackers, Trackers);
+    params.try_emplace(TR_KEY_default_trackers_updates_enabled, false);
+    params.try_emplace(TR_KEY_default_trackers_url, Url);
+    params.try_emplace(TR_KEY_default_trackers_url_enabled, true);
+    std::ignore = rpcCall(session_, TR_KEY_session_set, std::move(params));
+
+    blockingRunInSessionThread([this] {
+        EXPECT_EQ(Trackers, session_->defaultTrackersStr());
+        EXPECT_FALSE(session_->default_trackers_updates_enabled());
+        EXPECT_EQ(Url, session_->default_trackers_url());
+        EXPECT_TRUE(session_->default_trackers_url_enabled());
+    });
+}
+
 TEST_F(RpcTest, recentlyActiveEmptyOnStartup)
 {
     static auto constexpr TorrentFile = LIBTRANSMISSION_TEST_ASSETS_DIR "/debian-11.2.0-amd64-DVD-1.iso.torrent"sv;

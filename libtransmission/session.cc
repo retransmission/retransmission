@@ -1783,6 +1783,7 @@ void tr_sessionSetCompleteVerifyEnabled(tr_session* session, bool enabled)
 
 void tr_session::setDefaultTrackers(std::string_view trackers)
 {
+    auto const lock = unique_lock();
     settings_.default_trackers_str = trackers;
     manual_default_trackers_.parse(trackers);
     rebuild_default_trackers();
@@ -1790,12 +1791,14 @@ void tr_session::setDefaultTrackers(std::string_view trackers)
 
 void tr_session::set_default_trackers_url(std::string_view url)
 {
+    auto const lock = unique_lock();
     settings_.default_trackers_url = url;
     on_default_trackers_settings_changed();
 }
 
 void tr_session::set_default_trackers_url_enabled(bool enabled)
 {
+    auto const lock = unique_lock();
     settings_.default_trackers_url_enabled = enabled;
     rebuild_default_trackers();
     on_default_trackers_settings_changed();
@@ -1803,6 +1806,7 @@ void tr_session::set_default_trackers_url_enabled(bool enabled)
 
 void tr_session::set_default_trackers_updates_enabled(bool enabled)
 {
+    auto const lock = unique_lock();
     settings_.default_trackers_updates_enabled = enabled;
     on_default_trackers_settings_changed();
 }
@@ -1829,6 +1833,8 @@ void tr_session::load_downloaded_default_trackers()
 
 void tr_session::set_downloaded_default_trackers(tr_announce_list&& trackers)
 {
+    // other threads read the default trackers, and the torrents' trackers, under the session lock
+    auto const lock = unique_lock();
     downloaded_default_trackers_ = std::move(trackers);
     rebuild_default_trackers();
 }
@@ -1856,7 +1862,7 @@ void tr_sessionSetDefaultTrackers(tr_session* session, std::string_view const tr
 {
     TR_ASSERT(session != nullptr);
 
-    session->setDefaultTrackers(trackers);
+    session->run_in_session_thread([session, trackers = std::string{ trackers }] { session->setDefaultTrackers(trackers); });
 }
 
 size_t tr_sessionGetDownloadedDefaultTrackersCount(tr_session const* session)
@@ -1877,7 +1883,6 @@ void tr_sessionSetDefaultTrackersURLEnabled(tr_session* session, bool enabled)
 {
     TR_ASSERT(session != nullptr);
 
-    // in the session thread, since it can reset every public torrent's trackers
     session->run_in_session_thread([session, enabled] { session->set_default_trackers_url_enabled(enabled); });
 }
 
@@ -1892,7 +1897,7 @@ void tr_sessionSetDefaultTrackersURL(tr_session* session, std::string_view const
 {
     TR_ASSERT(session != nullptr);
 
-    session->set_default_trackers_url(url);
+    session->run_in_session_thread([session, url = std::string{ url }] { session->set_default_trackers_url(url); });
 }
 
 // ---

@@ -2107,7 +2107,7 @@ using SessionAccessors = std::pair<SessionGetter, SessionSetter>;
         [](tr_session const& src) -> tr_variant { return src.defaultTrackersStr(); },
         [](tr_session& tgt, tr_variant const& src, ErrorInfo& /*err*/) {
             if (auto const val = src.value_if<std::string_view>()) {
-                tgt.setDefaultTrackers(*val);
+                tr_sessionSetDefaultTrackers(&tgt, *val);
             }
         });
 
@@ -2126,7 +2126,7 @@ using SessionAccessors = std::pair<SessionGetter, SessionSetter>;
         [](tr_session const& src) -> tr_variant { return src.default_trackers_updates_enabled(); },
         [](tr_session& tgt, tr_variant const& src, ErrorInfo& /*err*/) {
             if (auto const val = src.value_if<bool>()) {
-                tgt.set_default_trackers_updates_enabled(*val);
+                tr_sessionSetDefaultTrackersUpdatesEnabled(&tgt, *val);
             }
         });
 
@@ -2135,7 +2135,7 @@ using SessionAccessors = std::pair<SessionGetter, SessionSetter>;
         [](tr_session const& src) -> tr_variant { return src.default_trackers_url(); },
         [](tr_session& tgt, tr_variant const& src, ErrorInfo& /*err*/) {
             if (auto const val = src.value_if<std::string_view>()) {
-                tgt.set_default_trackers_url(*val);
+                tr_sessionSetDefaultTrackersURL(&tgt, *val);
             }
         });
 
@@ -2144,7 +2144,7 @@ using SessionAccessors = std::pair<SessionGetter, SessionSetter>;
         [](tr_session const& src) -> tr_variant { return src.default_trackers_url_enabled(); },
         [](tr_session& tgt, tr_variant const& src, ErrorInfo& /*err*/) {
             if (auto const val = src.value_if<bool>()) {
-                tgt.set_default_trackers_url_enabled(*val);
+                tr_sessionSetDefaultTrackersURLEnabled(&tgt, *val);
             }
         });
 

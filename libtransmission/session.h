@@ -593,29 +593,21 @@ public:
         return default_trackers_;
     }
 
-    void setDefaultTrackers(std::string_view trackers);
-
     // where to download more default trackers from
     [[nodiscard]] constexpr auto const& default_trackers_url() const noexcept
     {
         return settings().default_trackers_url;
     }
 
-    void set_default_trackers_url(std::string_view url);
-
     [[nodiscard]] auto default_trackers_url_enabled() const noexcept
     {
         return settings().default_trackers_url_enabled;
     }
 
-    void set_default_trackers_url_enabled(bool enabled);
-
     [[nodiscard]] auto default_trackers_updates_enabled() const noexcept
     {
         return settings().default_trackers_updates_enabled;
     }
-
-    void set_default_trackers_updates_enabled(bool enabled);
 
     [[nodiscard]] constexpr auto const& downloaded_default_trackers() const noexcept
     {
@@ -1351,6 +1343,14 @@ private:
     // (Re)arm or disarm the auto-update timer after a default trackers setting changes.
     void on_default_trackers_settings_changed();
 
+    // Session thread only: it reads these settings, and the torrents' trackers,
+    // unlocked. These take the session lock, which other threads hold to read the
+    // settings and the default trackers.
+    void setDefaultTrackers(std::string_view trackers);
+    void set_default_trackers_url(std::string_view url);
+    void set_default_trackers_url_enabled(bool enabled);
+    void set_default_trackers_updates_enabled(bool enabled);
+
     // where the downloaded default trackers are kept; its mtime is when they were last updated
     [[nodiscard]] std::string downloaded_default_trackers_filename() const;
     void load_downloaded_default_trackers();
@@ -1402,6 +1402,10 @@ private:
     friend void tr_sessionSetAltSpeed_KBps(tr_session* session, tr_direction dir, size_t limit_kbyps);
     friend void tr_sessionSetCompleteVerifyEnabled(tr_session* session, bool enabled);
     friend void tr_sessionSetDHTEnabled(tr_session* session, bool enabled);
+    friend void tr_sessionSetDefaultTrackers(tr_session* session, std::string_view trackers);
+    friend void tr_sessionSetDefaultTrackersURL(tr_session* session, std::string_view url);
+    friend void tr_sessionSetDefaultTrackersURLEnabled(tr_session* session, bool enabled);
+    friend void tr_sessionSetDefaultTrackersUpdatesEnabled(tr_session* session, bool enabled);
     friend void tr_sessionSetDeleteSource(tr_session* session, bool delete_source);
     friend void tr_sessionSetEncryption(tr_session* session, tr_encryption_mode mode);
     friend void tr_sessionSetIdleLimit(tr_session* session, uint16_t idle_minutes);

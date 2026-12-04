@@ -560,5 +560,5 @@ bool tr_sessionIsDefaultTrackersUpdatesEnabled(tr_session const* session)
 void tr_sessionSetDefaultTrackersUpdatesEnabled(tr_session* session, bool enabled)
 {
     TR_ASSERT(session != nullptr);
-    session->set_default_trackers_updates_enabled(enabled);
+    session->run_in_session_thread([session, enabled] { session->set_default_trackers_updates_enabled(enabled); });
 }

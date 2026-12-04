@@ -809,11 +809,6 @@ protected:
         return runUpdate(session_);
     }
 
-    void setManualTrackers(std::string_view const trackers)
-    {
-        blockingRunInSessionThread([this, trackers] { session_->setDefaultTrackers(trackers); });
-    }
-
     // the trackers that the session adds to public torrents
     [[nodiscard]] std::string defaultTrackers()
     {
@@ -837,7 +832,7 @@ TEST_F(DefaultTrackersDownloadTest, installsTheTrackersItCanUse)
 
 TEST_F(DefaultTrackersDownloadTest, appendsToTheManualTrackers)
 {
-    setManualTrackers("udp://www.example.com:6969/c/announce\n"sv);
+    tr_sessionSetDefaultTrackers(session_, "udp://www.example.com:6969/c/announce\n"sv);
     server_->setHandler([](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", TrackerList); });
     ASSERT_EQ(tr_list_update_status::Ok, runUpdate().status);
 
@@ -900,7 +895,7 @@ TEST_F(DefaultTrackersDownloadTest, acceptsAtMost2000Lines)
 TEST_F(DefaultTrackersDownloadTest, disablingTheListStopsUsingTheDownloadedTrackers)
 {
     static auto constexpr ManualTrackers = "udp://www.example.com:6969/manual/announce\n"sv;
-    setManualTrackers(ManualTrackers);
+    tr_sessionSetDefaultTrackers(session_, ManualTrackers);
     server_->setHandler([](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", TrackerList); });
     ASSERT_EQ(tr_list_update_status::Ok, runUpdate().status);
 
