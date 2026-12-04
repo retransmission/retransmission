@@ -455,6 +455,8 @@ tr::Settings tr_sessionGetDefaultSettings()
 
 tr::Settings tr_sessionGetSettings(tr_session const* session)
 {
+    // the session thread changes settings under this lock
+    auto const lock = session->unique_lock();
     auto settings = tr::serializer::save(session->settings_, session->alt_speeds_.settings(), session->rpc_server_->settings());
     settings.insert_or_assign(TR_KEY_message_level, tr::serializer::to_variant(tr_logGetLevel()));
     return settings;
