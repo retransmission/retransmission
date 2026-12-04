@@ -378,20 +378,19 @@ TEST_F(TimerTest, repeatingStop)
     };
     timer->set_callback(callback);
 
-    // start a repeating timer
+    // start a repeating timer, and stop it halfway through its interval
     static auto constexpr Interval = 200ms;
+    auto halfway = Deadline{ evbase_.get(), [&timer] { timer->stop(); } };
+    auto past = Deadline{ evbase_.get() };
+    halfway.start(Interval / 2);
     timer->start_repeating(Interval);
+    past.start(Interval * 3 / 2);
     EXPECT_EQ(Interval, timer->interval());
     EXPECT_TRUE(timer->is_repeating());
 
-    // wait half the interval, then stop the timer
-    sleepMsec(Interval / 2);
-    EXPECT_EQ(0U, n_calls);
-    timer->stop();
-
     // wait until the timer has gone past.
     // since we stopped it, callback should not have been called.
-    sleepMsec(Interval);
+    EXPECT_TRUE(waitFor(evbase_.get(), [&past] { return past.passed(); }));
     EXPECT_EQ(0U, n_calls);
 }
 
@@ -407,20 +406,19 @@ TEST_F(TimerTest, destroyedTimersStop)
     };
     timer->set_callback(callback);
 
-    // start a repeating timer
+    // start a repeating timer, and destroy it halfway through its interval
     static auto constexpr Interval = 200ms;
+    auto halfway = Deadline{ evbase_.get(), [&timer] { timer.reset(); } };
+    auto past = Deadline{ evbase_.get() };
+    halfway.start(Interval / 2);
     timer->start_repeating(Interval);
+    past.start(Interval * 3 / 2);
     EXPECT_EQ(Interval, timer->interval());
     EXPECT_TRUE(timer->is_repeating());
 
-    // wait half the interval, then destroy the timer
-    sleepMsec(Interval / 2);
-    EXPECT_EQ(0U, n_calls);
-    timer.reset();
-
     // wait until the timer has gone past.
     // since we destroyed it, callback should not have been called.
-    sleepMsec(Interval);
+    EXPECT_TRUE(waitFor(evbase_.get(), [&past] { return past.passed(); }));
     EXPECT_EQ(0U, n_calls);
 }
 
