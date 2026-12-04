@@ -253,9 +253,11 @@ def container_script(benchmark_cmd: list[str], rtt_ms: float, phases: list[Phase
         ]
     lines += [
         "set +e",
-        "wait $BENCH",
-        "STATUS=$?",
-        "for P in $ALONGSIDE; do wait $P || STATUS=$?; done",
+        "STATUS=0",
+        # "failed N CODE": transfer N (0 is the first) exited with CODE; the others still report.
+        "wait $BENCH || { STATUS=$?; echo failed 0 $STATUS; }",
+        "N=0",
+        "for P in $ALONGSIDE; do N=$((N + 1)); wait $P || { STATUS=$?; echo failed $N $STATUS; }; done",
         "kill $PING $STATS",
         "cat /tmp/link/bench.txt",
         *(f"echo flow {i}; cat /tmp/link/bench-{i}.txt" for i in range(1, len(alongside) + 1)),
@@ -299,6 +301,7 @@ class ChokeOutput:
     stats: dict[str, list[tuple[float, dict[str, float]]]] = field(default_factory=dict)
     # every transfer's samples, by transport and then by transfer, the first transfer included
     flows: dict[str, dict[int, list[tuple[float, float]]]] = field(default_factory=dict)
+    failed: dict[int, int] = field(default_factory=dict)  # exit status of each transfer that failed
 
 
 def parse_stats(kind: str, text: str) -> dict[str, float]:
@@ -345,6 +348,8 @@ def parse_choke_output(stdout: str) -> ChokeOutput:
             flow, sample_offset = int(fields[1]), 0.0
         elif fields[:1] == ["start"]:
             out.start = float(fields[1])
+        elif fields[:1] == ["failed"]:
+            out.failed[int(fields[1])] = int(fields[2])
         elif fields[:1] == ["base_rtt_ms"]:
             out.base_rtt_ms = float(fields[1])
         elif fields[:1] == ["started"] and out.start is not None:
@@ -522,7 +527,8 @@ def run_choke(args: argparse.Namespace, transports: list[str],
               name: str) -> tuple[list[Phase], ChokeOutput, float] | None:
     """One choke run with a transfer per entry of transports, all at once through the bottleneck.
 
-    Prints the run's heading, or why it failed."""
+    Prints the run's heading, and why it failed. A run where only some transfers failed still has the
+    others' output; ChokeOutput.failed names the ones that did."""
     phases = [Phase(rate, secs) for rate, secs in CHOKE_SCHEDULES[args.choke]]
     t = 0.0
     for phase in phases:
@@ -541,7 +547,8 @@ def run_choke(args: argparse.Namespace, transports: list[str],
     if proc.returncode != 0 or out.start is None:
         sys.stderr.write(proc.stdout + proc.stderr)
         print(f"{name}: benchmark failed (exit {proc.returncode})")
-        return None
+        if out.start is None or not out.failed:
+            return None
 
     queue = f"{args.queue_ms:g} ms queue" if args.queue_ms else f"{NETEM_LIMIT}-packet queue"
     print(f"{name}: choke {args.choke}, RTT {args.rtt_ms:g} ms (measured {base_rtt_ms:.1f} ms), {queue}")
@@ -553,6 +560,8 @@ def choke(args: argparse.Namespace, transport: str) -> tuple[bool, list[dict]]:
     if run is None:
         return False, []
     phases, out, base_rtt_ms = run
+    if out.failed:
+        return False, []
 
     results = evaluate(transport, phases, SETTLE_SECONDS[args.choke], out.samples, out.pings, base_rtt_ms)
     print("  phase  link_mbit  link_MiB/s  rate_MiB/s  min_sample  queue_delay_ms  result")
@@ -622,9 +631,13 @@ def shared_choke(args: argparse.Namespace) -> bool:
             writer = csv.DictWriter(f, fieldnames=SHARED_CSV_FIELDS)
             writer.writeheader()
             writer.writerows(shared_timeline(phases, out, base_rtt_ms, args.csv_interval))
+    for i, status in sorted(out.failed.items()):
+        samples = out.flows.get(transports[i], {}).get(i, [])
+        last = f"last sample at {samples[-1][0]:.1f} s" if samples else "no samples"
+        print(f"  FAIL: transfer {i} ({transports[i]}) exited {status}, {last}")
     if args.verbose:
         print("\n".join(out.other))
-    return True
+    return not out.failed
 
 
 def main() -> int:

@@ -9,6 +9,7 @@ Uses only the standard library; no Docker, netem or benchmark build is needed. T
 checks of the scripts' own logic: run the scripts for real transfers.
 """
 
+import argparse
 import importlib.util
 import io
 import os
@@ -166,7 +167,9 @@ class ContainerTest(unittest.TestCase):
         self.assertEqual(3, len(launches))
         self.assertIn("/b 1 --receiver-address 127.0.0.2 > /tmp/link/bench.txt", launches[0])
         self.assertIn("/b 3 --receiver-address 127.0.0.2 > /tmp/link/bench-2.txt", launches[2])
-        self.assertIn("for P in $ALONGSIDE; do wait $P || STATUS=$?; done", lines)
+        self.assertIn("wait $BENCH || { STATUS=$?; echo failed 0 $STATUS; }", lines)
+        loop = "for P in $ALONGSIDE; do N=$((N + 1)); wait $P || { STATUS=$?; echo failed $N $STATUS; }; done"
+        self.assertIn(loop, lines)
         self.assertLess(lines.index("cat /tmp/link/bench.txt"), lines.index("echo flow 2; cat /tmp/link/bench-2.txt"))
 
     def test_perf_privileges_only_with_perf(self):
@@ -212,6 +215,26 @@ class ChokeOutputTest(unittest.TestCase):
     def test_total_rate_adds_each_flows_mean(self):
         flows = {0: [(1.0, 2.0), (2.0, 4.0)], 1: [(1.0, 1.0)], 2: [(9.0, 5.0)]}
         self.assertEqual(4.0, link.total_rate(flows, 0.5, 2.0))  # 3 + 1; flow 2 is outside
+
+    def test_a_failed_transfer_is_named_with_its_exit_status(self):
+        out = link.parse_choke_output("start 1000.0\nfailed 2 1\nsample utp 0.5 2.0\n")
+        self.assertEqual({2: 1}, out.failed)
+        self.assertEqual([(0.5, 2.0)], out.samples)
+
+    def test_shared_choke_reports_the_others_when_one_transfer_fails(self):
+        stdout = ("start 1000.0\nbase_rtt_ms 10.0\nfailed 1 1\n"
+                  "sample utp 0.5 2.0\nsample utp 5.0 1.0\nflow 1\nsample utp 0.5 1.0\nError: timed out\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            args = argparse.Namespace(benchmark=Path("/b"), choke="short", csv=Path(tmp) / "run.csv",
+                                      csv_interval=1.0, rtt_ms=10.0, mtu=1500, queue_ms=None, image="i",
+                                      utp_connections=2, tcp_alongside=False, verbose=False)
+            done = subprocess.CompletedProcess([], 1, stdout, "")
+            with patch.object(link, "run_in_container", lambda *_: done), patch("sys.stderr"), \
+                    patch("sys.stdout", new_callable=io.StringIO) as printed:
+                self.assertFalse(link.shared_choke(args))
+            self.assertEqual(13, len(args.csv.read_text().splitlines()))  # a header and 12 seconds
+        self.assertIn("  FAIL: transfer 1 (utp) exited 1, last sample at 0.5 s", printed.getvalue())
+        self.assertIn("      0         60", printed.getvalue())  # the phase table
 
     def test_shared_timeline_gives_each_seconds_rates_senders_and_delay(self):
         out = link.parse_choke_output(
