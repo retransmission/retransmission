@@ -219,8 +219,10 @@ bool tr_utp_packet(
 // NOLINTNEXTLINE(misc-const-correctness)
 void tr_utp_issue_deferred_acks(tr_session* ss)
 {
-    auto const scope = tr_utp_time_scope{ ss->utp_context };
     tr_peer_socket_utp::read_received();
+    // after the read: the peer IOs can spend long enough on it that an earlier time would
+    // date their sends, and these ACKs, too early
+    auto const scope = tr_utp_time_scope{ ss->utp_context };
     utp_issue_deferred_acks(ss->utp_context);
 }
 

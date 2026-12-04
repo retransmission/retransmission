@@ -118,7 +118,6 @@ protected:
         auto const [from, fromlen] = endpoint.peer->address.to_sockaddr();
         for (auto batch = std::exchange(endpoint.inbox, {}); auto const& packet : batch) {
             ++endpoint.n_received;
-            auto const processing = ScopedFlag{ is_processing_udp_ };
             if (held_time_) {
                 // as with kernel receive timestamps, the packet arrived before the batch was read
                 utp_process_udp_received(
@@ -137,7 +136,11 @@ protected:
                     fromlen);
             }
         }
+        scope.reset();
         tr_peer_socket_utp::read_received();
+        if (held_time_) {
+            scope.emplace(endpoint.ctx);
+        }
         utp_issue_deferred_acks(endpoint.ctx);
     }
 
@@ -197,24 +200,6 @@ protected:
     FakeTimerMaker timer_maker_;
     std::array<std::byte, 1024> chunk_ = {};
     uint64_t now_msec_ = 1000;
-    bool is_processing_udp_ = false; // inside utp_process_udp()
-
-    struct ScopedFlag {
-        explicit ScopedFlag(bool& flag)
-            : flag_{ flag }
-        {
-            flag_ = true;
-        }
-        ScopedFlag(ScopedFlag const&) = delete;
-        ScopedFlag& operator=(ScopedFlag const&) = delete;
-        ScopedFlag(ScopedFlag&&) = delete;
-        ScopedFlag& operator=(ScopedFlag&&) = delete;
-        ~ScopedFlag()
-        {
-            flag_ = false;
-        }
-        bool& flag_;
-    };
     bool held_time_ = false; // whether deliverAll() holds libutp's time per batch, as tr-udp does
     static constexpr auto ArrivalLagUs = uint64_t{ 500U };
 
@@ -503,21 +488,22 @@ TEST_F(PeerSocketUtpTest, batchReadLeavesOtherSocketsAcksToThePass)
 }
 
 // tr-udp holds libutp's time while it hands over a packet or issues a batch's ACKs, and the
-// socket while it reads, so the receiver takes one time per batch of packets. Without that,
-// libutp reads the clock several times per packet. Taking a time reads both clock callbacks:
-// libutp asks UTP_GET_MILLISECONDS too when the caller supplies its own clocks.
-TEST_F(PeerSocketUtpTest, heldTimeReadsClockOncePerBatch)
+// socket while it reads, so the receiver takes one time for a batch of packets and one for its
+// ACKs. Without that, libutp reads the clock several times per packet. Taking a time reads both
+// clock callbacks: libutp asks UTP_GET_MILLISECONDS too when the caller supplies its own clocks.
+TEST_F(PeerSocketUtpTest, heldTimeReadsClockPerBatch)
 {
     held_time_ = true;
-    connect();
+    ASSERT_NO_FATAL_FAILURE(connect());
     receiver_.n_clock_reads = receiver_.n_received = receiver_.n_batches = 0;
 
-    writeTwiceTheWindow();
+    ASSERT_NO_FATAL_FAILURE(writeTwiceTheWindow());
     EXPECT_GT(readAll(), size_t{});
     deliverAll();
 
     ASSERT_GT(receiver_.n_received, size_t{ 40U });
-    EXPECT_LE(receiver_.n_clock_reads, 2U * (receiver_.n_batches + 1U)); // + 1 for readAll()
+    // two times per batch (the packets, then the ACKs) + 1 for readAll()
+    EXPECT_LE(receiver_.n_clock_reads, 2U * ((2U * receiver_.n_batches) + 1U));
 }
 
 // A packet's arrival time goes into libutp's delay sample only. Packets sent while it is handled,
@@ -525,8 +511,8 @@ TEST_F(PeerSocketUtpTest, heldTimeReadsClockOncePerBatch)
 TEST_F(PeerSocketUtpTest, sentPacketsCarrySendTimeNotArrivalTime)
 {
     held_time_ = true;
-    connect();
-    writeTwiceTheWindow();
+    ASSERT_NO_FATAL_FAILURE(connect());
+    ASSERT_NO_FATAL_FAILURE(writeTwiceTheWindow());
     EXPECT_GT(readAll(), size_t{});
     deliverAll();
 
