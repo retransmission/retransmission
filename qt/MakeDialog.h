@@ -7,9 +7,12 @@
 
 #include <optional>
 
-#include <libtransmission/makemeta.h>
+#include <libtransmission/announce-list.h>
+
+#include <libtransmission-app/torrent-creator.h>
 
 #include "BaseDialog.h"
+#include "Timer.h"
 #include "ui_MakeDialog.h"
 
 class QAbstractButton;
@@ -40,9 +43,12 @@ private slots:
 private:
     [[nodiscard]] QString getSource() const;
     void updatePiecesLabel();
+    void showTrackersError(tr_announce_list::ParseError const& error);
+
     Session& session_;
 
     Ui::MakeDialog ui_ = {};
 
-    std::optional<tr_metainfo_builder> builder_;
+    QtTimerMaker timer_maker_;
+    std::optional<tr::app::TorrentCreator> creator_;
 };

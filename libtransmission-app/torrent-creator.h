@@ -1,0 +1,120 @@
+// This file Copyright © Mnemosaic LLC.
+// It may be used under GPLv2 (SPDX: GPL-2.0-only), GPLv3 (SPDX: GPL-3.0-only),
+// or any future license endorsed by Mnemosaic LLC.
+// License text can be found in the licenses/ folder.
+
+#pragma once
+
+#include <chrono>
+#include <cstdint>
+#include <future>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include <sigslot/signal.hpp>
+
+#include "libtransmission/announce-list.h"
+#include "libtransmission/error.h"
+#include "libtransmission/makemeta.h"
+#include "libtransmission/timer.h"
+
+namespace tr::app
+{
+
+class Session;
+
+// One .torrent made from local data, as a client's New Torrent dialog makes it: planned from the file
+// or folder the user picks, then hashed in a worker thread and saved once the user confirms their choices.
+// The data and the .torrent stay on this machine, whichever session the client drives.
+class TorrentCreator
+{
+public:
+    // The piece sizes a client offers, as powers of two: 16 KiB to 256 MiB.
+    static constexpr int MinPieceSizeExponent = 14;
+    static constexpr int MaxPieceSizeExponent = 28;
+
+    // how often a run's progress is polled while it hashes
+    static constexpr auto PollInterval = std::chrono::milliseconds{ 100 };
+
+    // What the user chose besides the source and the piece size. An empty comment or source is left out.
+    struct Choices {
+        std::string destination_dir; // where the .torrent goes
+        std::string trackers; // as `tr_announce_list::parse()` takes them
+        std::string comment;
+        std::string source;
+        bool is_private = false;
+    };
+
+    struct Progress {
+        enum class State : uint8_t {
+            Hashing,
+            Saved,
+            Failed,
+        };
+
+        State state = State::Hashing;
+        double fraction = 0.0; // of the pieces hashed: 0 to 1, and 1 once hashing ends
+        uint64_t bytes_hashed = 0U;
+        tr_error error; // if `Failed`: from hashing, `ECANCELED`, or from saving
+    };
+
+    // Plans a torrent of `top`, the file or folder to share: its files, and a default piece size.
+    // `timer_maker` must outlive this object.
+    TorrentCreator(std::string_view top, tr::TimerMaker& timer_maker);
+    TorrentCreator(TorrentCreator&&) = delete;
+    TorrentCreator(TorrentCreator const&) = delete;
+    TorrentCreator& operator=(TorrentCreator&&) = delete;
+    TorrentCreator& operator=(TorrentCreator const&) = delete;
+    ~TorrentCreator(); // cancels a run that is still hashing
+
+    // the planned torrent: its name, files and pieces
+    [[nodiscard]] constexpr tr_metainfo_builder const& builder() const noexcept
+    {
+        return builder_;
+    }
+
+    [[nodiscard]] int piece_size_exponent() const noexcept;
+
+    // `exponent` is clamped to the offered range
+    void set_piece_size_exponent(int exponent) noexcept;
+
+    // Applies `choices` and starts hashing, cancelling a run that is still hashing.
+    // Starts nothing if a line of `choices.trackers` can't be taken, and returns that line.
+    // The run saves the .torrent as `<destination_dir>/<name>.torrent` once hashing ends.
+    [[nodiscard]] std::optional<tr_announce_list::ParseError> start(Choices const& choices);
+
+    [[nodiscard]] constexpr Progress const& progress() const noexcept
+    {
+        return progress_;
+    }
+
+    // Stops a run that is still hashing: it saves nothing, and its progress ends in `Failed` with `ECANCELED`.
+    void cancel() noexcept;
+
+    // whether `seed()` may add the run's torrent: it was saved
+    [[nodiscard]] constexpr bool can_seed() const noexcept
+    {
+        return progress_.state == Progress::State::Saved;
+    }
+
+    // Adds the saved torrent to `session`, to seed it from the data it was made from.
+    void seed(Session& session) const;
+
+    // when `progress()` changes: every `PollInterval` while a run hashes, and when it ends
+    sigslot::signal<> progress_changed;
+
+private:
+    // the poll that sees hashing end saves the .torrent
+    void poll();
+
+    tr_metainfo_builder builder_;
+    std::future<tr_metainfo_builder::Checksums> checksums_;
+    std::string torrent_file_;
+    Progress progress_;
+    bool cancelled_ = false;
+    std::unique_ptr<tr::Timer> const timer_;
+};
+
+} // namespace tr::app
