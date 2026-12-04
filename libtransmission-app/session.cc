@@ -221,6 +221,10 @@ void Session::start_embedded(bool const paused)
 
 void Session::stop()
 {
+    if (started_session_ != nullptr || shutting_down_) {
+        save_prefs();
+    }
+
     start_after_close_.reset();
     rpc_.stop();
     set_embedded_session(nullptr);
@@ -267,9 +271,14 @@ void Session::restart()
 
 void Session::shut_down()
 {
-    exit_process_after();
-    save_prefs();
+    shutting_down_ = true;
+    exit_if_shutdown_hangs();
     stop();
+}
+
+void Session::exit_if_shutdown_hangs()
+{
+    exit_process_after();
 }
 
 void Session::wait_for_close()
