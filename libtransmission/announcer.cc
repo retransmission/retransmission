@@ -1681,6 +1681,7 @@ void tr_announcer_impl::resetTorrent(tr_torrent* tor)
 
     // A tier whose current tracker is still listed carries on as it was,
     // down to its announce schedule and any announce in flight.
+    // When one new tier lists the current trackers of several, only the first carries on.
     // Find them all before moving any.
     auto old_tiers = std::vector<tr_tier*>{};
     old_tiers.reserve(std::size(fresh.tiers));
