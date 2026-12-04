@@ -39,12 +39,12 @@
 #include <libtransmission/macros.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/transmission.h> // tr_sessionGetSettingsFilename
-#include <libtransmission/values.h>
 
 #include <libtransmission-app/interop.h>
 #include <libtransmission-app/session-poller.h>
 #include <libtransmission-app/startup-coordinator.h>
 #include <libtransmission-app/torrent-list.h>
+#include <libtransmission-app/units.h>
 #include <libtransmission-app/watch-dir.h>
 
 #include "AccessibleSqueezeLabel.h"
@@ -86,30 +86,25 @@ auto const FDONotificationsInterfaceName = QStringLiteral("org.freedesktop.Notif
 
 void initUnits()
 {
-    using tr::Values::Config;
-
-    Config::speed = { Config::Base::Kilo,
-                      QObject::tr("B/s").toStdString(),
-                      QObject::tr("kB/s").toStdString(),
-                      QObject::tr("MB/s").toStdString(),
-                      QObject::tr("GB/s").toStdString(),
-                      QObject::tr("TB/s").toStdString() };
-
-    Config::memory = { Config::Base::Kibi,
-                       QObject::tr("B").toStdString(),
-                       QObject::tr("KiB").toStdString(),
-                       QObject::tr("MiB").toStdString(),
-                       QObject::tr("GiB").toStdString(),
-                       QObject::tr("TiB").toStdString() };
-
-    Config::storage = { Config::Base::Kilo,
-                        QObject::tr("B").toStdString(),
-                        QObject::tr("kB").toStdString(),
-                        QObject::tr("MB").toStdString(),
-                        QObject::tr("GB").toStdString(),
-                        QObject::tr("TB").toStdString() };
-
-    Config::ratio = { .none = Formatter::tr("None").toStdString(), .infinity = "\xE2\x88\x9E" };
+    tr::app::set_units(
+        {
+            .speed = { QObject::tr("B/s").toStdString(),
+                       QObject::tr("kB/s").toStdString(),
+                       QObject::tr("MB/s").toStdString(),
+                       QObject::tr("GB/s").toStdString(),
+                       QObject::tr("TB/s").toStdString() },
+            .memory = { QObject::tr("B").toStdString(),
+                        QObject::tr("KiB").toStdString(),
+                        QObject::tr("MiB").toStdString(),
+                        QObject::tr("GiB").toStdString(),
+                        QObject::tr("TiB").toStdString() },
+            .storage = { QObject::tr("B").toStdString(),
+                         QObject::tr("kB").toStdString(),
+                         QObject::tr("MB").toStdString(),
+                         QObject::tr("GB").toStdString(),
+                         QObject::tr("TB").toStdString() },
+            .ratio_none = Formatter::tr("None").toStdString(),
+        });
 }
 
 [[nodiscard]] auto makeWindowIcon()

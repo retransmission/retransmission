@@ -32,6 +32,7 @@
 #include "libtransmission/magnet-metainfo.h"
 #include "libtransmission/version.h"
 
+#include "libtransmission-app/option-ranges.h"
 #include "libtransmission-app/torrent.h"
 
 #include "AboutDialog.h"
@@ -292,9 +293,11 @@ void MainWindow::initStatusBar()
 {
     ui_.optionsButton->setMenu(createOptionsMenu());
 
-    int const minimum_speed_width = ui_.downloadSpeedLabel->fontMetrics()
-                                        .size(0, Speed{ 999.99, Speed::Units::KByps }.toQstring())
-                                        .width();
+    auto const metrics = ui_.downloadSpeedLabel->fontMetrics();
+    auto minimum_speed_width = 0;
+    for (auto const& speed : tr::app::speed_width_samples()) {
+        minimum_speed_width = std::max(minimum_speed_width, metrics.size(0, Speed{ speed }.toDownloadQstring()).width());
+    }
     ui_.downloadSpeedLabel->setMinimumWidth(minimum_speed_width);
     ui_.uploadSpeedLabel->setMinimumWidth(minimum_speed_width);
 
@@ -340,7 +343,7 @@ QMenu* MainWindow::createOptionsMenu()
 
             menu->addSeparator();
 
-            for (auto const kbyps : { 50, 100, 250, 500, 1000, 2500, 5000, 10000 }) {
+            for (auto const kbyps : tr::app::StockSpeedLimits) {
                 auto* const action = menu->addAction(Speed{ kbyps, Speed::Units::KByps }.toQstring());
                 connect(action, &QAction::triggered, this, [set_limit, kbyps] { set_limit(kbyps); });
             }
@@ -348,7 +351,6 @@ QMenu* MainWindow::createOptionsMenu()
 
     auto const init_seed_ratio_sub_menu =
         [this](QMenu* menu, QAction*& off_action, QAction*& on_action, tr_quark pref, tr_quark enabled_pref) {
-            static constexpr std::array<double, 7> StockRatios = { 0.25, 0.50, 0.75, 1, 1.5, 2, 3 };
             auto const set_enabled = [this, enabled_pref](bool enabled) {
                 prefs_.set(enabled_pref, enabled);
             };
@@ -382,7 +384,7 @@ QMenu* MainWindow::createOptionsMenu()
 
             menu->addSeparator();
 
-            for (double const i : StockRatios) {
+            for (double const i : tr::app::StockSeedRatioLimits) {
                 QAction* action = menu->addAction(QString::fromStdString(tr::Values::Ratio::from_double(i).to_string()));
                 connect(action, &QAction::triggered, this, [set_ratio, i] { set_ratio(i); });
             }
@@ -655,20 +657,6 @@ void MainWindow::refreshSoon(int fields)
     }
 }
 
-MainWindow::TransferStats MainWindow::getTransferStats() const
-{
-    TransferStats stats;
-
-    for (auto const& tor : model_.list().torrents()) {
-        stats.speed_up += tor.upload_speed();
-        stats.speed_down += tor.download_speed();
-        stats.peers_sending += tor.active_peers_down();
-        stats.peers_receiving += tor.peers_getting_from_us();
-    }
-
-    return stats;
-}
-
 void MainWindow::onRefreshTimer()
 {
     int fields = 0;
@@ -683,7 +671,7 @@ void MainWindow::onRefreshTimer()
     }
 
     if (fields & (RefreshTrayIcon | RefreshStatusBar)) {
-        auto const stats = getTransferStats();
+        auto const stats = tr::app::transfer_stats(model_.list());
 
         if (fields & RefreshTrayIcon) {
             refreshTrayIcon(stats);
@@ -716,41 +704,46 @@ void MainWindow::refreshTitle()
     setWindowTitle(title);
 }
 
-void MainWindow::refreshTrayIcon(TransferStats const& stats)
+void MainWindow::refreshTrayIcon(tr::app::TransferStats const& stats)
 {
     QString tip;
 
     if (network_error_) {
         tip = tr("Network Error");
-    } else if (stats.peers_sending == 0 && stats.peers_receiving == 0) {
+    } else if (stats.shows_speed_down()) {
+        tip = Speed{ stats.speed_down }.toDownloadQstring() + QStringLiteral("   ") + Speed{ stats.speed_up }.toUploadQstring();
+    } else if (stats.shows_speed_up()) {
+        tip = Speed{ stats.speed_up }.toUploadQstring();
+    } else {
         tip = tr("Idle");
-    } else if (stats.peers_sending != 0) {
-        tip = stats.speed_down.toDownloadQstring() + QStringLiteral("   ") + stats.speed_up.toUploadQstring();
-    } else if (stats.peers_receiving != 0) {
-        tip = stats.speed_up.toUploadQstring();
     }
 
     tray_icon_.setToolTip(tip);
 }
 
-void MainWindow::refreshStatusBar(TransferStats const& stats)
+void MainWindow::refreshStatusBar(tr::app::TransferStats const& stats)
 {
-    ui_.uploadSpeedLabel->setText(stats.speed_up.toUploadQstring());
-    ui_.uploadSpeedLabel->setVisible(stats.peers_sending || stats.peers_receiving);
-    ui_.downloadSpeedLabel->setText(stats.speed_down.toDownloadQstring());
-    ui_.downloadSpeedLabel->setVisible(stats.peers_sending);
+    ui_.uploadSpeedLabel->setText(Speed{ stats.speed_up }.toUploadQstring());
+    ui_.uploadSpeedLabel->setVisible(stats.shows_speed_up());
+    ui_.downloadSpeedLabel->setText(Speed{ stats.speed_down }.toDownloadQstring());
+    ui_.downloadSpeedLabel->setVisible(stats.shows_speed_down());
 
-    static_assert(StatsModeCount == 4U && "StatsMode changed: update this code");
-    auto const mode = prefs_.get<StatsMode>(TR_KEY_statusbar_stats);
-    auto const use_session_stats = mode == StatsMode::SessionRatio || mode == StatsMode::SessionTransfer;
-    auto const& st = use_session_stats ? session_.stats() : session_.cumulative_stats();
-    ui_.statsLabel->setText(
-        mode == StatsMode::SessionTransfer || mode == StatsMode::TotalTransfer ?
-            TR_FORMAT(
-                "Down: {downloaded_size}, Up: {uploaded_size}",
-                fmt::arg("downloaded_size", Formatter::storageToString(st.downloadedBytes)),
-                fmt::arg("uploaded_size", Formatter::storageToString(st.uploadedBytes))) :
-            TR_FORMAT("Ratio: {ratio}", fmt::arg("ratio", st.ratio.to_string())));
+    auto const st = tr::app::statusbar_stats(
+        prefs_.get<StatsMode>(TR_KEY_statusbar_stats),
+        session_.stats(),
+        session_.cumulative_stats());
+    switch (st.phrase) {
+    case tr::app::StatusbarStats::Phrase::Ratio:
+        ui_.statsLabel->setText(TR_FORMAT("Ratio: {ratio}", fmt::arg("ratio", st.ratio.to_string())));
+        break;
+
+    case tr::app::StatusbarStats::Phrase::Transfer:
+        ui_.statsLabel->setText(TR_FORMAT(
+            "Down: {downloaded_size}, Up: {uploaded_size}",
+            fmt::arg("downloaded_size", Formatter::storageToString(st.downloaded.base_quantity())),
+            fmt::arg("uploaded_size", Formatter::storageToString(st.uploaded.base_quantity()))));
+        break;
+    }
 }
 
 void MainWindow::refreshTorrentViewHeader()

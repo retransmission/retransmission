@@ -7,10 +7,12 @@ target_sources(libtransmission-app-test
 		add-data-test.cc
 		converter-tests.cc
 		dbus-peer-record-test.cc
+		duration-test.cc
 		favicon-cache-test.cc
 		interop-test.cc
 		keyed-rows-test.cc
 		mock-rpc-server.h
+		option-ranges-test.cc
 		peer-list-test.cc
 		prefs-test.cc
 		rpc-client-test.cc
@@ -27,8 +29,10 @@ target_sources(libtransmission-app-test
 		torrent-sort-test.cc
 		torrent-test.cc
 		tracker-status-test.cc
+		transfer-stats-test.cc
 		trash-test.cc
 		uniform-value-test.cc
+		units-test.cc
 		watch-dir-test.cc)
 
 set_property(

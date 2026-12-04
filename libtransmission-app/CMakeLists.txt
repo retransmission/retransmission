@@ -17,6 +17,7 @@ target_sources(${LIBNAME}
         dbus-peer-record.cc
         dbus-peer-record.h
         display-modes.h
+        duration.h
         favicon-cache.h
         interop-names.h
         interop.cc
@@ -51,9 +52,13 @@ target_sources(${LIBNAME}
         torrent.h
         tracker-status.cc
         tracker-status.h
+        transfer-stats.cc
+        transfer-stats.h
         trash.cc
         trash.h
         uniform-value.h
+        units.cc
+        units.h
         watch-dir.cc
         watch-dir.h)
 
