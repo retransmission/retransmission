@@ -14,6 +14,7 @@
 #include "Utils.h"
 
 #include <libtransmission-app/option-ranges.h>
+#include <libtransmission-app/prefs.h>
 
 #include <libtransmission/transmission.h>
 #include <libtransmission/types.h>
@@ -333,6 +334,11 @@ void PageBase::chosen_cb(PathButton& w, tr_quark const key)
 PathButton* PageBase::init_chooser_button(Glib::ustring const& name, tr_quark const key)
 {
     auto* const button = get_widget_derived<PathButton>(name);
+
+    // a session pref's path is on the session's machine
+    if (tr::app::prefs_is_core(key)) {
+        button->set_session(core_);
+    }
 
     if (auto const path = prefs_.get<std::string>(key); !path.empty()) {
         button->set_filename(path);

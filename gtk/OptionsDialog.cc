@@ -29,9 +29,10 @@
 
 #include <glibmm/i18n.h>
 
+#include <sigc++/trackable.h>
+
 #include <sigslot/signal.hpp>
 
-#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -55,7 +56,7 @@ auto const ShowOptionsDialogChoice = "show_options_dialog"sv; // TODO(C++20): Us
 *****
 ****/
 
-class OptionsDialog::Impl
+class OptionsDialog::Impl : public sigc::trackable
 {
 public:
     Impl(
@@ -72,7 +73,7 @@ public:
 
 private:
     void sourceChanged();
-    void downloadDirChanged(PathButton* b);
+    void downloadDirChanged();
     void updateFiles();
 
     void addResponseCB(int response);
@@ -81,12 +82,12 @@ private:
     OptionsDialog& dialog_;
     Glib::RefPtr<Session> const core_;
     tr::app::AddData add_;
-    std::string downloadDir_;
 
     // the current source's `resolve_add()` token
     std::shared_ptr<std::monostate const> resolving_;
 
     PathButton* source_chooser_ = nullptr;
+    PathButton* destination_chooser_ = nullptr;
     FileList* file_list_ = nullptr;
     Gtk::CheckButton* run_check_ = nullptr;
     Gtk::CheckButton* trash_check_ = nullptr;
@@ -101,7 +102,7 @@ void OptionsDialog::Impl::addResponseCB(int response)
 
     if (response == TR_GTK_RESPONSE_TYPE(ACCEPT) && add_.type != tr::app::AddData::Type::None) {
         auto options = tr::app::AddOptions{};
-        options.download_dir = downloadDir_;
+        options.download_dir = destination_chooser_->get_filename();
         options.paused = !run_check_->get_active();
         options.bandwidth_priority = static_cast<tr_priority_t>(gtr_combo_box_get_active_enum(*priority_combo_));
         options.set_file_choices(file_list_->preview_files());
@@ -146,14 +147,9 @@ void OptionsDialog::Impl::sourceChanged()
     });
 }
 
-void OptionsDialog::Impl::downloadDirChanged(PathButton* b)
+void OptionsDialog::Impl::downloadDirChanged()
 {
-    auto const fname = b->get_filename();
-
-    if (!fname.empty() && (downloadDir_.empty() || !tr_sys_path_is_same(fname, downloadDir_))) {
-        downloadDir_ = fname;
-        freespace_label_->set_dir(downloadDir_);
-    }
+    freespace_label_->set_dir(destination_chooser_->get_filename());
 }
 
 namespace
@@ -214,13 +210,13 @@ OptionsDialog::Impl::Impl(
     : dialog_(dialog)
     , core_(core)
     , add_{ std::move(add) }
-    , downloadDir_{ preset.download_dir }
     , source_chooser_(gtr_get_widget_derived<PathButton>(builder, "source_button"))
+    , destination_chooser_(gtr_get_widget_derived<PathButton>(builder, "destination_button"))
     , file_list_(gtr_get_widget_derived<FileList>(builder, "files_view_scroll", "files_view", core_, nullptr))
     , run_check_(gtr_get_widget<Gtk::CheckButton>(builder, "start_check"))
     , trash_check_(gtr_get_widget<Gtk::CheckButton>(builder, "trash_check"))
     , priority_combo_(gtr_get_widget<Gtk::ComboBox>(builder, "priority_combo"))
-    , freespace_label_(gtr_get_widget_derived<FreeSpaceLabel>(builder, "free_space_label", core_, downloadDir_))
+    , freespace_label_(gtr_get_widget_derived<FreeSpaceLabel>(builder, "free_space_label", core_, preset.download_dir))
 {
     dialog_.set_default_response(TR_GTK_RESPONSE_TYPE(ACCEPT));
     dialog.signal_response().connect(sigc::mem_fun(*this, &Impl::addResponseCB));
@@ -234,17 +230,13 @@ OptionsDialog::Impl::Impl(
     }
     source_chooser_->signal_selection_changed().connect(sigc::mem_fun(*this, &Impl::sourceChanged));
 
-    auto* destination_chooser = gtr_get_widget_derived<PathButton>(builder, "destination_button");
-    destination_chooser->set_filename(downloadDir_);
-    auto const set_recent_paths = [this, destination_chooser] {
-        auto const& recent_paths = core_->recent_download_paths();
-        destination_chooser->set_recent_paths({ std::begin(recent_paths), std::end(recent_paths) });
-    };
-    set_recent_paths();
-    recent_paths_tag_ = core_->recent_download_paths_changed.connect_scoped(set_recent_paths);
-
-    destination_chooser->signal_selection_changed().connect(
-        [this, destination_chooser] { downloadDirChanged(destination_chooser); });
+    destination_chooser_->set_recent_paths(core_->recent_download_paths());
+    recent_paths_tag_ = core_->recent_download_paths_changed.connect_scoped(
+        [this] { destination_chooser_->set_recent_paths(core_->recent_download_paths()); });
+    destination_chooser_->set_session(core_);
+    destination_chooser_->set_activates_default(true);
+    destination_chooser_->set_filename(preset.download_dir);
+    destination_chooser_->signal_selection_changed().connect(sigc::mem_fun(*this, &Impl::downloadDirChanged));
 
     run_check_->set_active(!preset.paused.value_or(false));
     trash_check_->set_active(add_.trash_source);
