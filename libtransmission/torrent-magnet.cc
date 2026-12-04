@@ -184,6 +184,35 @@ namespace set_metadata_piece_helpers
 
     return top;
 }
+
+// Returns a torrent file and the offset of `info_dict` in it.
+// `info_dict` is copied as it is.
+// Re-encoding a dict that isn't canonical changes its hash.
+[[nodiscard]] std::pair<std::string, size_t> build_metainfo(tr_torrent_metainfo const& tm, std::string_view const info_dict)
+{
+    static auto constexpr BencodedInfoKey = std::string_view{ "4:info" };
+
+    // entries are written in key order, so the info dict goes between these two
+    auto before = tr_variant::Map{};
+    auto after = tr_variant::Map{};
+    for (auto& [key, val] : build_metainfo_except_info_dict(tm)) {
+        auto& map = tr_quark_get_string_view(key) < tr_quark_get_string_view(TR_KEY_info) ? before : after;
+        map.try_emplace(key, std::move(val));
+    }
+
+    auto const serde = tr_variant_serde::benc();
+    auto const head = serde.to_string(tr_variant{ std::move(before) });
+    auto const tail = serde.to_string(tr_variant{ std::move(after) });
+
+    auto benc = std::string{};
+    benc.reserve(std::size(head) + std::size(BencodedInfoKey) + std::size(info_dict) + std::size(tail));
+    benc.append(head, 0U, std::size(head) - 1U); // all but the closing 'e'
+    benc.append(BencodedInfoKey);
+    auto const offset = std::size(benc);
+    benc.append(info_dict);
+    benc.append(tail, 1U); // all but the opening 'd'
+    return { std::move(benc), offset };
+}
 } // namespace set_metadata_piece_helpers
 } // namespace
 
@@ -200,28 +229,26 @@ namespace set_metadata_piece_helpers
         return false;
     }
 
-    // checksum passed; now try to parse it as benc
-    auto serde = tr_variant_serde::benc().inplace();
-    auto info_dict_v = serde.parse(metadata);
-    if (!info_dict_v) {
-        if (error != nullptr) {
-            *error = std::move(serde.error_);
-            serde.error_ = {};
-        }
-
-        return false;
-    }
-
-    // yay we have an info dict. Let's make a torrent file
-    auto top = build_metainfo_except_info_dict(metainfo());
-    top.try_emplace(TR_KEY_info, std::move(*info_dict_v));
-    auto const benc = serde.to_string(tr_variant{ std::move(top) });
+    // checksum passed; now make a torrent file around `metadata`
+    auto const [benc, offset] = build_metainfo(metainfo(), { std::data(metadata), std::size(metadata) });
 
     // does this synthetic torrent file parse?
     auto metainfo = tr_torrent_metainfo{};
     if (!metainfo.parse_benc(benc, error)) {
         return false;
     }
+
+    // was `metadata`, and nothing else, parsed as the info dict?
+    // Its offset and size answer that exactly, and the matching hash follows from them.
+    if (metainfo.info_dict_offset() != offset || metainfo.info_dict_size() != std::size(metadata)) {
+        if (error != nullptr) {
+            error->set(EINVAL, "metadata isn't a single bencoded dict");
+        }
+
+        return false;
+    }
+
+    TR_ASSERT(metainfo.info_hash() == info_hash());
 
     // save it
     if (!tr_file_save(torrent_file(), benc, error)) {
