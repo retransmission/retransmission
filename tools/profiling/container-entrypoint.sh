@@ -14,7 +14,8 @@ if [ -n "${LINK_RATE_MBIT:-}" ]; then
     limit=$(( LINK_RATE_MBIT * 125 * ${LINK_QUEUE_MS:-50} ))
     [ "$limit" -ge $((2 * mtu)) ] || limit=$((2 * mtu))
     ip link set lo mtu $mtu
-    tc qdisc add dev lo root handle 1: netem delay "$(( ${LINK_RTT_MS:-0} * 500 ))us" limit 1000
+    # netem only delays, and its limit counts every packet waiting out the delay; the queue is tbf's.
+    tc qdisc add dev lo root handle 1: netem delay "$(( ${LINK_RTT_MS:-0} * 500 ))us" limit 100000
     tc qdisc add dev lo parent 1:1 handle 10: tbf rate "${LINK_RATE_MBIT}mbit" burst $((2 * mtu)) limit "$limit"
     tc qdisc show dev lo >&2
 fi
