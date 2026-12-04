@@ -46,7 +46,6 @@ private slots:
     void onDestinationChanged();
 
 private:
-    void onSessionUpdated();
     void reload();
     void updateWidgetsLocality();
     void clearSource();
@@ -60,7 +59,6 @@ private:
     Ui::OptionsDialog ui_ = {};
     QString submitted_source_; // the source edit's text when it last named a source
     std::shared_ptr<std::monostate const> resolving_; // the current source's `resolve_add()` token
-    bool is_local_fs_ = {};
 
-    sigslot::scoped_connection session_connection_;
+    sigslot::scoped_connection type_changed_connection_;
 };

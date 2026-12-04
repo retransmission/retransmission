@@ -29,17 +29,9 @@ namespace
 using namespace std::literals;
 using namespace tr::app;
 
-// exposes the session type, which a live session learns from the server
-class TestSession : public Session
-{
-public:
-    using Session::Session;
-    using Session::set_session_type;
-};
-
 class AppOpenPathTest
     : public SandboxedTest
-    , public SessionUnderTest<TestSession>
+    , public SessionUnderTest<TypedSession>
 {
 protected:
     void SetUp() override

@@ -52,6 +52,7 @@
 #include <chrono>
 #include <cstddef> // size_t
 #include <cstdint> // int64_t
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
@@ -60,6 +61,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <vector>
 
 using namespace tr::Values;
 
@@ -539,6 +541,9 @@ public:
     DesktopPage& operator=(DesktopPage&&) = delete;
     DesktopPage& operator=(DesktopPage const&) = delete;
     ~DesktopPage() override = default;
+
+private:
+    sigslot::scoped_connection type_changed_tag_;
 };
 
 DesktopPage::DesktopPage(
@@ -548,7 +553,12 @@ DesktopPage::DesktopPage(
     tr::app::Prefs const& prefs)
     : PageBase(cast_item, builder, core, prefs)
 {
-    init_check_button("inhibit_hibernation_check", TR_KEY_inhibit_desktop_hibernation);
+    auto* const inhibit_check = init_check_button("inhibit_hibernation_check", TR_KEY_inhibit_desktop_hibernation);
+    auto const show_inhibit_check = [inhibit_check, &session = *core] {
+        inhibit_check->set_visible(session.can_inhibit_sleep());
+    };
+    show_inhibit_check();
+    type_changed_tag_ = core->type_changed.connect_scoped(show_inhibit_check);
 
     // Starting minimized means starting as a tray icon alone, so the
     // start-minimized control is only offered where a tray icon can exist.
@@ -834,7 +844,7 @@ void RemotePage::onRemoveWhitelistClicked()
 
 void RemotePage::refreshRPCSensitivity()
 {
-    bool const rpc_active = rpc_tb_->get_active();
+    bool const rpc_active = core_->has_rpc_server_settings() && rpc_tb_->get_active();
     bool const auth_active = auth_tb_->get_active();
     bool const whitelist_active = whitelist_tb_->get_active();
     auto const sel = view_->get_selection();
@@ -918,6 +928,28 @@ RemotePage::RemotePage(
     }
 
     refreshRPCSensitivity();
+
+    if (!core_->has_rpc_server_settings()) {
+        auto widgets = std::vector<Gtk::Widget*>{
+            rpc_tb_,
+            get_widget<Gtk::Label>("rpc_port_label"),
+            get_widget<Gtk::SpinButton>("rpc_port_spin"),
+            auth_tb_,
+            whitelist_tb_,
+            remove_button_,
+        };
+        widgets.insert(std::end(widgets), std::begin(auth_widgets_), std::end(auth_widgets_));
+        widgets.insert(std::end(widgets), std::begin(whitelist_widgets_), std::end(whitelist_widgets_));
+
+        // .ui binds some of these to the check's state, which can't change once it's insensitive
+        for (auto* const widget : widgets) {
+            widget->set_sensitive(false);
+            widget->set_tooltip_text(_("Not supported by remote sessions"));
+        }
+
+        // the remote session's own web client
+        open_button->set_sensitive(true);
+    }
 }
 
 /****

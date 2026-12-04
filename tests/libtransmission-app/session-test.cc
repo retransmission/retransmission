@@ -75,7 +75,7 @@ using namespace tr::app;
 
 // Exposes protected members so the test can drive the inputs directly and watch the close.
 // Its `shut_down()` keeps the test's process, and counts the exit timers it would have started.
-class TestSession : public Session
+class TestSession : public TypedSession
 {
 public:
     using Session::clear_session_info;
@@ -83,10 +83,9 @@ public:
     using Session::embedded_session;
     using Session::is_closing;
     using Session::pending_session_sets;
-    using Session::Session;
     using Session::set_busy;
     using Session::set_embedded_session;
-    using Session::set_session_type;
+    using TypedSession::TypedSession;
 
     int exit_timers_ = 0;
 
@@ -148,6 +147,53 @@ TEST_F(AppSessionTest, inhibitsNapOnlyForEmbeddedSession)
 
     session_.set_session_type(Session::Type::Remote);
     EXPECT_FALSE(session_.should_inhibit_nap()); // remote daemon
+}
+
+// What a client may offer, by where the session runs. An unknown type offers nothing.
+TEST_F(AppSessionTest, featuresFollowTheSessionType)
+{
+    struct Expected {
+        std::string_view name;
+        std::optional<Session::Type> type;
+        bool local_filesystem;
+        bool message_log;
+        bool rpc_server_settings;
+        bool sleep_inhibit;
+    };
+
+    static auto constexpr Rows = std::array{
+        Expected{ "unknown", std::nullopt, false, false, false, false },
+        Expected{ "embedded", Session::Type::Embedded, true, true, true, true },
+        Expected{ "local daemon", Session::Type::Local, true, false, false, true },
+        Expected{ "remote daemon", Session::Type::Remote, false, false, false, false },
+    };
+
+    for (auto const& row : Rows) {
+        SCOPED_TRACE(row.name);
+        session_.set_session_type(row.type);
+        EXPECT_EQ(row.local_filesystem, session_.is_local_filesystem());
+        EXPECT_EQ(row.message_log, session_.has_message_log());
+        EXPECT_EQ(row.rpc_server_settings, session_.has_rpc_server_settings());
+        EXPECT_EQ(row.sleep_inhibit, session_.can_inhibit_sleep());
+    }
+}
+
+TEST_F(AppSessionTest, typeChangedFiresOncePerChange)
+{
+    auto changes = 0;
+    auto const tag = session_.type_changed.connect_scoped([&changes] { ++changes; });
+
+    session_.set_session_type(Session::Type::Local);
+    session_.set_session_type(Session::Type::Local);
+    EXPECT_EQ(1, changes);
+
+    session_.set_session_type(Session::Type::Remote);
+    EXPECT_EQ(2, changes);
+
+    // stop() forgets the session, so its type is unknown until the next one reports
+    session_.stop();
+    EXPECT_EQ(3, changes);
+    EXPECT_FALSE(session_.is_local_filesystem());
 }
 
 // message_level applies to this process's logger rather than being
@@ -1689,6 +1735,23 @@ TEST_F(AppSessionRpcTest, refreshSessionInfoImportsTheReply)
     EXPECT_EQ(1, updates);
     EXPECT_EQ(session_limit, prefs_.get<size_t>(TR_KEY_peer_limit_global));
     EXPECT_FALSE(std::empty(session_.session_version()));
+    EXPECT_FALSE(session_.is_embedded());
+}
+
+// A daemon is Local while this machine holds the lock file its session id names,
+// which only a process sharing this machine's temp dir can hold. Any other daemon
+// is Remote, so a client can be wrong only by offering too little.
+TEST_F(AppSessionRpcTest, aSessionOnThisMachineReachedOverRpcIsLocal)
+{
+#ifdef __sun
+    // tr_session_id::is_local() relies on file locking that Solaris lacks
+    GTEST_SKIP();
+#endif
+
+    EXPECT_FALSE(session_.is_local_filesystem()); // unknown until the session reports its id
+
+    session_.refresh_session_info();
+    ASSERT_TRUE(loop_.pump_until([this] { return session_.is_local_filesystem(); }));
     EXPECT_FALSE(session_.is_embedded());
 }
 

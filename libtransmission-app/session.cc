@@ -1306,13 +1306,12 @@ void Session::set_session_type(std::optional<Type> const type)
         session_type_ = type;
         update_sleep_inhibit();
         update_nap_inhibit();
+        type_changed();
     }
 
-    // should_inhibit_sleep() ignores busyness once we're non-local,
-    // so a non-local session's remembered busyness is meaningless --
-    // drop it here so a later switch back to a local session
-    // starts from a clean slate.
-    if (!is_local_filesystem()) {
+    // should_inhibit_sleep() ignores busyness while the session can't inhibit sleep,
+    // so drop it: a later switch to a session that can starts from a clean slate
+    if (!can_inhibit_sleep()) {
         busy_ = false;
     }
 }
@@ -1327,7 +1326,7 @@ void Session::set_busy(bool const busy)
 
 bool Session::should_inhibit_sleep() const
 {
-    return is_local_filesystem() && busy_ && prefs_.get<bool>(TR_KEY_inhibit_desktop_hibernation);
+    return can_inhibit_sleep() && busy_ && prefs_.get<bool>(TR_KEY_inhibit_desktop_hibernation);
 }
 
 void Session::update_sleep_inhibit()
