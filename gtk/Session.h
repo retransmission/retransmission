@@ -13,8 +13,6 @@
 #include <libtransmission-app/session.h>
 #include <libtransmission-app/torrent-list.h>
 
-#include <libtransmission/transmission.h>
-#include <libtransmission/types.h>
 #include <libtransmission/variant.h>
 
 #include <gdkmm/pixbuf.h>
@@ -31,9 +29,6 @@
 #include <string>
 #include <vector>
 
-struct tr_session;
-struct tr_torrent;
-
 class Session
     : public Glib::Object
     , public tr::app::Session
@@ -49,26 +44,15 @@ public:
 public:
     ~Session() override;
 
-    // A Session for the embedded session that `start_embedded()` creates in `config_dir`.
+    // A Session whose `start()` connects to the session that prefs name; an embedded one runs in `config_dir`.
     [[nodiscard]] static Glib::RefPtr<Session> create(std::string config_dir, tr::app::Prefs& prefs, tr::app::RpcClient& rpc);
 
     [[nodiscard]] Glib::RefPtr<Gio::ListModel> get_model() const;
     [[nodiscard]] Glib::RefPtr<Model> get_sorted_model() const;
 
-    // the embedded session, or nullptr before `start_embedded()` or after `stop()`
-    [[nodiscard]] tr_session* get_session() const noexcept
-    {
-        return embedded_session();
-    }
-
     [[nodiscard]] size_t get_unpaused_torrent_count() const;
 
     [[nodiscard]] size_t get_torrent_count() const;
-
-    [[nodiscard]] tr_torrent* find_torrent(tr_torrent_id_t id) const;
-
-    // TODO(c++20) std::span
-    [[nodiscard]] std::vector<tr_torrent*> find_torrents(std::vector<tr_torrent_id_t> const& ids) const;
 
     [[nodiscard]] tr::app::FaviconCache<Glib::RefPtr<Gdk::Pixbuf>>& favicon_cache() const;
 
@@ -83,10 +67,6 @@ public:
     {
         prefs_.set(key, val);
     }
-
-    // Copies the embedded session's settings into Prefs without echoing them back,
-    // e.g. after the session changed one itself.
-    void import_embedded_settings();
 
     // ---
 

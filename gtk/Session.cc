@@ -16,7 +16,6 @@
 
 #include <libtransmission/converters.h>
 #include <libtransmission/macros.h>
-#include <libtransmission/transmission.h>
 #include <libtransmission/variant.h>
 
 #include <giomm/liststore.h>
@@ -187,13 +186,6 @@ Session::Impl::Impl(Session& core)
     prefs_changed_tag_ = core_.prefs_.observe_changes([this](tr_quark const key) { signal_prefs_changed_.emit(key); });
 }
 
-void Session::import_embedded_settings()
-{
-    if (auto const settings = embedded_settings(); settings) {
-        import_session_settings(*settings);
-    }
-}
-
 /***
 ****  MIRRORING THE TORRENT LIST
 ***/
@@ -264,34 +256,6 @@ size_t Session::get_torrent_count() const
 size_t Session::get_unpaused_torrent_count() const
 {
     return static_cast<size_t>(std::ranges::count_if(torrents().torrents(), [](auto const& tor) { return !tor.is_paused(); }));
-}
-
-std::vector<tr_torrent*> Session::find_torrents(std::vector<tr_torrent_id_t> const& ids) const
-{
-    auto ret = std::vector<tr_torrent*>{};
-
-    if (auto* const session = get_session()) {
-        ret.reserve(std::size(ids));
-
-        for (auto const& id : ids) {
-            if (auto* const tor = tr_torrentFindFromId(session, id)) {
-                ret.emplace_back(tor);
-            }
-        }
-    }
-
-    return ret;
-}
-
-tr_torrent* Session::find_torrent(tr_torrent_id_t id) const
-{
-    tr_torrent* tor = nullptr;
-
-    if (auto* const session = get_session(); session != nullptr) {
-        tor = tr_torrentFindFromId(session, id);
-    }
-
-    return tor;
 }
 
 FaviconCache<Glib::RefPtr<Gdk::Pixbuf>>& Session::favicon_cache() const

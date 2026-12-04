@@ -286,9 +286,9 @@ void Application::shutdown()
     beginShutdown();
 
     // An event loop rather than wait_for_close(), so that the tray icon stays responsive.
-    if (session_->is_closing()) {
+    if (!session_->has_shut_down()) {
         auto loop = QEventLoop{};
-        auto const closed_connection = session_->closed.connect_scoped([&loop] { loop.quit(); });
+        auto const finished_connection = session_->shut_down_finished.connect_scoped([&loop] { loop.quit(); });
         loop.exec();
     }
 }

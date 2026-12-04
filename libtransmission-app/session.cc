@@ -164,14 +164,14 @@ Session::~Session()
 
 // --- lifecycle
 
-void Session::start()
+void Session::start(bool const paused)
 {
     config_dir_contended_ = false;
 
     if (prefs_.get<bool>(TR_KEY_remote_session_enabled)) {
         start_remote();
     } else {
-        start_embedded();
+        start_embedded(paused);
     }
 }
 
@@ -212,9 +212,26 @@ void Session::start_embedded(bool const paused)
         return;
     }
 
+    // Runs on the session thread. A `session_close` from before a `stop()` finds
+    // `embedded_session_` changed by the time it reaches the UI thread.
+    auto on_rpc = [this, alive = std::weak_ptr{ alive_ }, session](tr_rpc_callback_type const type, auto /*tor_id*/) {
+        if (type == TR_RPC_SESSION_CLOSE) {
+            rpc_.run_on_ui_thread([this, alive, session] {
+                if (alive.lock() && embedded_session_ == session) {
+                    close_requested();
+                }
+            });
+        }
+
+        return TR_RPC_OK;
+    };
+    tr_sessionSetRPCCallback(session, std::move(on_rpc));
+
     started_session_ = session;
     set_embedded_session(session);
     rpc_.start(session);
+
+    import_session_settings(tr_sessionGetSettings(session));
 
     auto builder = tr_torrent_builder{ session };
     if (paused) {
@@ -300,6 +317,15 @@ void Session::shut_down(std::function<void()> const& leave_screen)
     }
 
     stop();
+
+    // An embedded session's close finishes in `wait_for_close()`.
+    if (!is_closing()) {
+        rpc_.run_on_ui_thread([this, alive = std::weak_ptr{ alive_ }] {
+            if (alive.lock()) {
+                shut_down_finished();
+            }
+        });
+    }
 }
 
 void Session::exit_if_shutdown_hangs()
@@ -314,9 +340,11 @@ void Session::wait_for_close()
     }
 
     close_thread_.join();
-    closed();
+    closed_();
 
-    if (auto const pending = std::exchange(start_after_close_, {})) {
+    if (shutting_down_) {
+        shut_down_finished();
+    } else if (auto const pending = std::exchange(start_after_close_, {})) {
         start_embedded(pending->paused);
     }
 }
