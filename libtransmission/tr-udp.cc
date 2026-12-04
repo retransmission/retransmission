@@ -7,12 +7,14 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint> // uint16_t
+#include <cstdlib> // std::abs
 #include <cstring> // std::memcpy
 #include <ctime> // clock_gettime, time_t, timespec
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility> // std::cmp_less
 
 #ifdef _WIN32
@@ -223,17 +225,34 @@ void enable_receive_timestamps([[maybe_unused]] tr_socket_t const sock)
 
 // Turns the kernel's receive timestamps, which are wall-clock time, into times on
 // tr_utp_now_us()'s monotonic clock, with one reading of each clock per batch.
+//
+// Each stamp is converted with the clocks' offset at the time of the read. A wall-clock step
+// or a suspend (CLOCK_REALTIME counts suspended time, steady_clock on Linux does not) between
+// a datagram's arrival and the read would date it wrongly, and libutp echoes the delay sample
+// to the peer, whose LEDBAT takes a low sample as its new delay base. So the stamps are used
+// only while the offset holds still: every datagram in a batch arrived after the last read
+// that emptied its socket, and the offset then must be within MaxOffsetChangeNs of the current.
 class ReceiveClock
 {
 public:
-    ReceiveClock()
+    explicit ReceiveClock([[maybe_unused]] evutil_socket_t const sock)
         : now_us_{ tr_utp_now_us() }
+        , sock_{ sock }
     {
 #ifdef SO_TIMESTAMPNS
         auto real = timespec{};
         (void)clock_gettime(CLOCK_REALTIME, &real);
         real_minus_now_ns_ = to_ns(real) - (static_cast<int64_t>(now_us_) * 1000);
+        auto const emptied = emptied_offset_ns_.find(sock_);
+        stamps_usable_ = emptied != std::end(emptied_offset_ns_) &&
+            std::abs(real_minus_now_ns_ - emptied->second) <= MaxOffsetChangeNs;
 #endif
+    }
+
+    // Call when this batch's read left the socket empty.
+    void socket_emptied() const
+    {
+        emptied_offset_ns_[sock_] = real_minus_now_ns_;
     }
 
     // When the batch was read: the time for a datagram without a timestamp.
@@ -242,9 +261,13 @@ public:
         return now_us_;
     }
 
-    // When a datagram stamped `real` arrived; never after the batch was read.
+    // When a datagram stamped `real` arrived, never after the batch was read; the read time when
+    // the stamps are unusable.
     [[nodiscard]] uint64_t at([[maybe_unused]] timespec const& real) const noexcept
     {
+        if (!stamps_usable_) {
+            return now_us_;
+        }
         auto const ns = to_ns(real) - real_minus_now_ns_;
         return ns > 0 ? std::min(now_us_, static_cast<uint64_t>(ns / 1000)) : now_us_;
     }
@@ -255,8 +278,18 @@ private:
         return (static_cast<int64_t>(ts.tv_sec) * 1000000000) + ts.tv_nsec;
     }
 
+    // 1 ms: a change this small misdates a datagram by no more than that, against LEDBAT's
+    // 100 ms target, and covers the time between the two clock reads
+    static auto constexpr MaxOffsetChangeNs = int64_t{ 1000000 };
+
+    // Per socket, the offset at the last read that emptied it; per thread, as the reads are.
+    // A socket that reuses a closed one's number is newer than that read, so the entry holds.
+    static thread_local inline std::unordered_map<evutil_socket_t, int64_t> emptied_offset_ns_;
+
     uint64_t now_us_;
+    evutil_socket_t sock_;
     int64_t real_minus_now_ns_ = 0;
+    bool stamps_usable_ = false;
 };
 
 #if (defined(HAVE_RECVMMSG) && defined(UDP_GRO)) || defined(UDP_COALESCED_INFO)
@@ -366,7 +399,7 @@ bool read_datagrams(evutil_socket_t const s, tr_session* const session)
             return got_utp_packet;
         }
 
-        auto const clock = ReceiveClock{};
+        auto const clock = ReceiveClock{ s };
         auto const time_scope = tr_utp_time_scope{ session->utp_context }; // one clock read per batch
         for (int i = 0; i < n_read; ++i) {
             auto& datagram = datagrams[i];
@@ -419,6 +452,7 @@ bool read_datagrams(evutil_socket_t const s, tr_session* const session)
 
         // a short batch means the socket is drained
         if (std::cmp_less(n_read, DatagramsPerRead)) {
+            clock.socket_emptied();
             return got_utp_packet;
         }
     }
