@@ -3,7 +3,8 @@
 // License text can be found in the licenses/ folder.
 
 @import AppKit;
-#import "TorrentTableView.h"
+
+@class TorrentTableView;
 
 @interface TorrentMainView : NSView
 
