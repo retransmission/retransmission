@@ -188,7 +188,8 @@ exceed 100% with workers. Counters are omitted when /proc access is unavailable.
 `data_phase` covers only the data transfer: from the first poll that sees
 payload bytes at the leech to completion. Its `cpu_seconds_per_gib` leaves out
 startup, connecting and waiting to be unchoked, so it compares CPU cost across
-runs whose start-up times differ.
+runs whose start-up times differ. Its rates leave out the bytes that arrived
+before that first poll.
 
 `thread_cpu` breaks the same interval down per thread, busiest first. With
 profiling ON, each thread gets a role from the scopes it recorded: `session`

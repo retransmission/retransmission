@@ -415,11 +415,11 @@ class MeasurementWindowTest(unittest.TestCase):
             self.assertIsNone(preallocation_mode("auto"))
 
     def test_data_phase_counts_cpu_from_first_payload(self):
-        start = {"time": 10.0, "cpu": {"seed": {"user_seconds": 1.0, "system_seconds": 0.5},
+        start = {"time": 10.0, "bytes": 1024 * 1024 * 1024, "cpu": {"seed": {"user_seconds": 1.0, "system_seconds": 0.5},
                                        "leech": {"user_seconds": 2.0, "system_seconds": 1.0}}}
         end = {"time": 12.0, "cpu": {"seed": {"user_seconds": 2.0, "system_seconds": 1.0},
                                      "leech": {"user_seconds": 3.5, "system_seconds": 1.5}}}
-        phase = data_phase(start, end, 2048)
+        phase = data_phase(start, end, 3072)  # 1 GiB had arrived at the first poll; 2 GiB arrive after it
         self.assertAlmostEqual(phase["seconds"], 2.0)
         self.assertAlmostEqual(phase["cpu_seconds"], 3.5)
         self.assertAlmostEqual(phase["cpu_seconds_per_gib"], 1.75)
@@ -428,7 +428,7 @@ class MeasurementWindowTest(unittest.TestCase):
     def test_data_phase_absent_without_payload_or_counters(self):
         end = {"time": 1.0, "cpu": {"seed": None, "leech": None}}
         self.assertIsNone(data_phase({}, end, 1024))
-        self.assertIsNone(data_phase({"time": 0.0, "cpu": {"seed": None, "leech": None}}, end, 1024))
+        self.assertIsNone(data_phase({"time": 0.0, "bytes": 0, "cpu": {"seed": None, "leech": None}}, end, 1024))
 
 
 class RunScriptTest(unittest.TestCase):

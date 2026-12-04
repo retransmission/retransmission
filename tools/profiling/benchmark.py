@@ -273,16 +273,19 @@ def preallocation_mode(requested):
 
 
 def data_phase(start, end, size_mib):
-    """CPU from the first payload byte the leech reports to completion: no startup, connecting or unchoke wait."""
+    """CPU from the first payload byte the leech reports to completion: no startup, connecting or unchoke wait.
+
+    The bytes that arrived before that poll cost no CPU in this window, so they do not count."""
     if not start or any(value is None for value in [*start["cpu"].values(), *end["cpu"].values()]):
         return None
     seconds = end["time"] - start["time"]
+    mib = size_mib - start["bytes"] / (1024 * 1024)
     cpu = {name: {key: end["cpu"][name][key] - start["cpu"][name][key] for key in start["cpu"][name]}
            for name in start["cpu"]}
     total = sum(sum(values.values()) for values in cpu.values())
     return {"seconds": seconds, "cpu": cpu, "cpu_seconds": total,
-            "cpu_seconds_per_gib": total / (size_mib / 1024),
-            "mib_per_second": size_mib / seconds if seconds > 0 else None}
+            "cpu_seconds_per_gib": total / (mib / 1024),
+            "mib_per_second": mib / seconds if seconds > 0 else None}
 
 
 def process_cpu(pid):
@@ -520,8 +523,9 @@ def run(args, output):
                     leech, leech_id, started, progress, metrics["transfer_milestones"], args.size_mib * 1024 * 1024,
                     samples, disk_load)
                 if not data_start and "first_payload_seconds" in metrics["transfer_milestones"]:
-                    data_start.update(time=time.monotonic(), cpu={name: process_cpu(process.pid) for name, process in
-                                                                  (("seed", seed_process), ("leech", leech_process))})
+                    data_start.update(time=time.monotonic(), bytes=samples[-1]["downloaded_ever"],
+                                      cpu={name: process_cpu(process.pid) for name, process in
+                                           (("seed", seed_process), ("leech", leech_process))})
                 return done
 
             with (output / "transfer.jsonl").open("w") as progress:
