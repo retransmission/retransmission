@@ -108,6 +108,11 @@ public:
         return socket_ ? socket_->is_utp() : false;
     }
 
+    [[nodiscard]] tr_peer_transport_stat transport_stats() const
+    {
+        return socket_ ? socket_->transport_stats() : tr_peer_transport_stat{};
+    }
+
     void clear();
 
     [[nodiscard]] bool reconnect(bool keep_transport);

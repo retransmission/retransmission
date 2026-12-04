@@ -1230,7 +1230,7 @@ TEST_F(RpcTest, torrentGetKnownPeersListsConnectedFirst)
 
     // connection-only keys belong to peers
     EXPECT_FALSE(peer->contains(TR_KEY_rate_to_client));
-
+    EXPECT_FALSE(peer->contains(TR_KEY_rtt));
 
     // cleanup
     tr_torrentRemove(tor, false);

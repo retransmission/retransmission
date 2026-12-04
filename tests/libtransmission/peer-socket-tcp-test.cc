@@ -83,6 +83,20 @@ protected:
             5000);
     }
 
+    // writes all of payload through peer_socket_, retrying while the socket would block
+    [[nodiscard]] bool writeAll(std::string_view const payload)
+    {
+        auto outbuf = tr_peer_socket::PeerBuffer{ payload };
+        return waitForInSessionThread(
+            [this, &outbuf] {
+                auto error = tr_error{};
+                auto const n_written = peer_socket_->try_write(outbuf, outbuf.size(), &error);
+                EXPECT_TRUE(!error || error.is_transient()) << error;
+                return n_written > 0 && outbuf.empty();
+            },
+            5000);
+    }
+
     tr_socket_t endpoint_sock_ = TR_BAD_SOCKET;
     tr_socket_t remote_sock_ = TR_BAD_SOCKET;
     tr_socket_address endpoint_;
@@ -166,15 +180,7 @@ TEST_F(PeerSocketTcpTest, completesWithoutPayloadPollingAndAcceptedSocketIsReady
 
     static auto constexpr Outgoing = "outgoing"sv;
     static auto constexpr Incoming = "incoming"sv;
-    auto outbuf = tr_peer_socket::PeerBuffer{ Outgoing };
-    ASSERT_TRUE(waitForInSessionThread(
-        [this, &outbuf] {
-            auto error = tr_error{};
-            auto const n_written = peer_socket_->try_write(outbuf, outbuf.size(), &error);
-            EXPECT_TRUE(!error || error.is_transient()) << error;
-            return n_written > 0 && outbuf.empty();
-        },
-        5000));
+    ASSERT_TRUE(writeAll(Outgoing));
 
     auto peek = std::array<char, Outgoing.size()>{};
     ASSERT_TRUE(waitFor(
@@ -210,6 +216,48 @@ TEST_F(PeerSocketTcpTest, completesWithoutPayloadPollingAndAcceptedSocketIsReady
         },
         5000));
     EXPECT_EQ(Incoming, inbuf.to_string_view());
+}
+
+TEST_F(PeerSocketTcpTest, reportsTransportStatsOnceConnected)
+{
+    ASSERT_EQ(0, listen(endpoint_sock_, 1));
+    blockingRunInSessionThread([this] {
+        peer_socket_ = tr_peer_socket_tcp::create(*session_, endpoint_, false);
+        ASSERT_TRUE(peer_socket_);
+        peer_socket_->set_read_enabled(false);
+        peer_socket_->set_write_enabled(false);
+        if (!peer_socket_->is_connected()) {
+            EXPECT_FALSE(peer_socket_->transport_stats().path_mtu);
+        }
+    });
+    ASSERT_TRUE(acceptPeer());
+    ASSERT_TRUE(waitForInSessionThread([this] { return peer_socket_->is_connected(); }, 5000));
+
+    // data the peer acknowledges, so the kernel has a round trip to measure
+    static auto constexpr Outgoing = "outgoing"sv;
+    ASSERT_TRUE(writeAll(Outgoing));
+
+#if defined(__linux__) || defined(__FreeBSD__) || defined(__APPLE__)
+    auto reports_stats = false;
+    blockingRunInSessionThread([&] { reports_stats = peer_socket_->transport_stats().path_mtu.has_value(); });
+    if (!reports_stats) {
+        GTEST_SKIP() << "the kernel reports no TCP info";
+    }
+    ASSERT_TRUE(waitForInSessionThread([this] { return peer_socket_->transport_stats().rtt_usec.has_value(); }, 5000));
+    blockingRunInSessionThread([this] {
+        auto const stats = peer_socket_->transport_stats();
+        EXPECT_LT(0U, stats.rtt_usec.value_or(0U));
+        EXPECT_TRUE(stats.rtt_var_usec);
+        EXPECT_LT(0U, stats.path_mtu.value_or(0U));
+        EXPECT_LT(0U, stats.send_window.value_or(0U));
+        EXPECT_EQ(0U, stats.retransmits.value_or(1U));
+        // µTP only
+        EXPECT_FALSE(stats.queue_delay_ours_usec);
+        EXPECT_FALSE(stats.peer_window);
+    });
+#else
+    blockingRunInSessionThread([this] { EXPECT_FALSE(peer_socket_->transport_stats().rtt_usec); });
+#endif
 }
 
 TEST_F(PeerSocketTcpTest, completesWithExhaustedUploadQuota)

@@ -201,6 +201,21 @@ TEST_F(PeerSocketUtpTest, reportsConnectionProgress)
     EXPECT_TRUE(accepted_->is_connected());
 }
 
+TEST_F(PeerSocketUtpTest, reportsQueuingDelaysOnceConnected)
+{
+    connect();
+    ASSERT_GT(utp_write(sock_, std::data(chunk_), std::size(chunk_)), 0);
+    deliverAll();
+
+    auto const stats = accepted_->transport_stats();
+    EXPECT_TRUE(stats.queue_delay_ours_usec);
+    EXPECT_TRUE(stats.queue_delay_theirs_usec);
+    // libutp has no accessor for these
+    EXPECT_FALSE(stats.rtt_usec);
+    EXPECT_FALSE(stats.send_window);
+    EXPECT_FALSE(stats.peer_window);
+}
+
 // A peer IO that stops reading (before its first bandwidth allocation, under a download
 // limit, or with a full buffer) lets the receive window fill. Reading again must tell the
 // sender the window reopened, because a blocked sender sends nothing to prompt an ACK
