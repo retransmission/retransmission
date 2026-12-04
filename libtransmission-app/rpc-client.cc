@@ -75,6 +75,7 @@ void RpcClient::stop()
     username_.reset();
     password_.reset();
     network_style_ = api_compat::default_style();
+    network_error_.reset();
 }
 
 tr_web& RpcClient::web()
@@ -108,6 +109,21 @@ void RpcClient::fetch(
         tr_sessionFetch(session_, std::move(options));
     } else {
         web().fetch(std::move(options));
+    }
+}
+
+void RpcClient::report_network_response(bool const is_network_error, std::string_view const message)
+{
+    auto const reconnecting = network_error_.has_value() && !is_network_error;
+    if (is_network_error) {
+        network_error_ = std::string{ message };
+    } else {
+        network_error_.reset();
+    }
+
+    network_response(is_network_error, message);
+    if (reconnecting) {
+        reconnected();
     }
 }
 
@@ -246,7 +262,7 @@ void RpcClient::send_remote_request(std::string body, ResponseFunc on_done)
                     result.errmsg = fmt::format(
                         "request body larger than configured limit in the server, consider increasing '{}' in the server settings",
                         tr_quark_get_string_view(TR_KEY_rpc_max_request_body_size));
-                    network_response(false, result.errmsg);
+                    report_network_response(false, result.errmsg);
                     if (on_done) {
                         result.network_error = true;
                         on_done(std::move(result));
@@ -275,12 +291,17 @@ void RpcClient::send_remote_request(std::string body, ResponseFunc on_done)
 
                 if (status == 401) {
                     auth_required();
+
+                    // a handler may have stopped this client, e.g. to ask the user for credentials
+                    if (drop_if_stale(generation, on_done)) {
+                        return;
+                    }
                 }
 
                 if (errmsg) {
                     result.network_error = true;
                     result.errmsg = *errmsg;
-                    network_response(true, result.errmsg);
+                    report_network_response(true, result.errmsg);
                 } else if (status == 0) {
                     result.network_error = true;
                     if (did_timeout) {
@@ -290,14 +311,14 @@ void RpcClient::send_remote_request(std::string body, ResponseFunc on_done)
                     } else {
                         result.errmsg = "the connection was lost";
                     }
-                    network_response(true, result.errmsg);
+                    report_network_response(true, result.errmsg);
                 } else if (parsed) {
                     result = parse_response_data(*parsed);
                     result.http_status = status;
-                    network_response(false, std::string_view{});
+                    report_network_response(false, std::string_view{});
                 } else {
                     result.errmsg = fmt::format("unexpected response (HTTP {:d})", status);
-                    network_response(true, result.errmsg);
+                    report_network_response(true, result.errmsg);
                 }
 
                 if (on_done) {

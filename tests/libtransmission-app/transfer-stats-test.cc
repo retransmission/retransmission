@@ -32,6 +32,7 @@
 using tr::app::StatsMode;
 using tr::app::StatusbarStats;
 using tr::app::TransferStats;
+using tr::app::TrayTip;
 using tr::Values::Ratio;
 using tr::Values::Speed;
 using tr::Values::Storage;
@@ -78,24 +79,55 @@ TEST_F(AppTransferStatsTest, addsUpEveryTorrent)
     auto const args = make_args(make_list(
         make_row(
             1,
+            kv(TR_KEY_metadata_percent_complete, 1.0),
             kv(TR_KEY_rate_download, int64_t{ 1'000 }),
             kv(TR_KEY_rate_upload, int64_t{ 10 }),
             kv(TR_KEY_peers_sending_to_us, int64_t{ 2 }),
             kv(TR_KEY_webseeds_sending_to_us, int64_t{ 1 })),
         make_row(
             2,
+            kv(TR_KEY_metadata_percent_complete, 1.0),
             kv(TR_KEY_rate_download, int64_t{ 500 }),
             kv(TR_KEY_rate_upload, int64_t{ 20 }),
             kv(TR_KEY_peers_getting_from_us, int64_t{ 4 })),
-        make_row(3, kv(TR_KEY_peers_sending_to_us, int64_t{ 1 }), kv(TR_KEY_peers_getting_from_us, int64_t{ 1 }))));
+        make_row(
+            3,
+            kv(TR_KEY_metadata_percent_complete, 1.0),
+            kv(TR_KEY_peers_sending_to_us, int64_t{ 1 }),
+            kv(TR_KEY_peers_getting_from_us, int64_t{ 1 }))));
     auto list = tr::app::TorrentList{ prefs_ };
     list.update(args, tr::app::TorrentList::Coverage::Complete, time_t{ 1 });
 
     auto const stats = tr::app::transfer_stats(list);
     EXPECT_EQ(bytes_per_second(1'500U), stats.speed_down);
     EXPECT_EQ(bytes_per_second(30U), stats.speed_up);
-    EXPECT_EQ(4U, stats.peers_sending);
-    EXPECT_EQ(5U, stats.peers_receiving);
+    EXPECT_TRUE(stats.shows_speed_down);
+    EXPECT_TRUE(stats.shows_speed_up);
+}
+
+TEST_F(AppTransferStatsTest, showsOnlyTheUploadSpeedWhileOnlyUploading)
+{
+    auto const args = make_args(
+        make_list(make_row(1, kv(TR_KEY_metadata_percent_complete, 1.0), kv(TR_KEY_peers_getting_from_us, int64_t{ 1 }))));
+    auto list = tr::app::TorrentList{ prefs_ };
+    list.update(args, tr::app::TorrentList::Coverage::Complete, time_t{ 1 });
+
+    auto const stats = tr::app::transfer_stats(list);
+    EXPECT_FALSE(stats.shows_speed_down);
+    EXPECT_TRUE(stats.shows_speed_up);
+}
+
+// e.g. a magnet fetching its metadata
+TEST_F(AppTransferStatsTest, showsNoSpeedForATorrentWithoutMetadata)
+{
+    auto const args = make_args(
+        make_list(make_row(1, kv(TR_KEY_peers_sending_to_us, int64_t{ 2 }), kv(TR_KEY_peers_getting_from_us, int64_t{ 1 }))));
+    auto list = tr::app::TorrentList{ prefs_ };
+    list.update(args, tr::app::TorrentList::Coverage::Complete, time_t{ 1 });
+
+    auto const stats = tr::app::transfer_stats(list);
+    EXPECT_FALSE(stats.shows_speed_down);
+    EXPECT_FALSE(stats.shows_speed_up);
 }
 
 TEST_F(AppTransferStatsTest, anEmptyListTransfersNothing)
@@ -105,31 +137,30 @@ TEST_F(AppTransferStatsTest, anEmptyListTransfersNothing)
     auto const stats = tr::app::transfer_stats(list);
     EXPECT_TRUE(stats.speed_down.is_zero());
     EXPECT_TRUE(stats.speed_up.is_zero());
-    EXPECT_EQ(0U, stats.peers_sending);
-    EXPECT_EQ(0U, stats.peers_receiving);
+    EXPECT_FALSE(stats.shows_speed_down);
+    EXPECT_FALSE(stats.shows_speed_up);
 }
 
-TEST(AppTransferStatsShowsTest, showsNoSpeedWhileIdle)
-{
-    auto const stats = TransferStats{};
-    EXPECT_FALSE(stats.shows_speed_down());
-    EXPECT_FALSE(stats.shows_speed_up());
-}
+// --- tray_tip()
 
-TEST(AppTransferStatsShowsTest, showsOnlyTheUploadSpeedWhileOnlyUploading)
+TEST(AppTrayTipTest, followsTheStatusbarsSpeeds)
 {
     auto stats = TransferStats{};
-    stats.peers_receiving = 1U;
-    EXPECT_FALSE(stats.shows_speed_down());
-    EXPECT_TRUE(stats.shows_speed_up());
+    EXPECT_EQ(TrayTip::Idle, tr::app::tray_tip(stats, false));
+
+    stats.shows_speed_up = true;
+    EXPECT_EQ(TrayTip::SpeedUp, tr::app::tray_tip(stats, false));
+
+    stats.shows_speed_down = true;
+    EXPECT_EQ(TrayTip::Speeds, tr::app::tray_tip(stats, false));
 }
 
-TEST(AppTransferStatsShowsTest, showsBothSpeedsWhileDownloading)
+TEST(AppTrayTipTest, aNetworkErrorHidesTheSpeeds)
 {
     auto stats = TransferStats{};
-    stats.peers_sending = 1U;
-    EXPECT_TRUE(stats.shows_speed_down());
-    EXPECT_TRUE(stats.shows_speed_up());
+    stats.shows_speed_down = true;
+    stats.shows_speed_up = true;
+    EXPECT_EQ(TrayTip::NetworkError, tr::app::tray_tip(stats, true));
 }
 
 // --- speed_width_samples()

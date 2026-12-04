@@ -10,11 +10,14 @@
 #include "Session.h"
 #include "Utils.h"
 
+#include <libtransmission-app/transfer-stats.h>
+
 #include <libtransmission/macros.h>
-#include <libtransmission/transmission.h>
 
 #include <glibmm/i18n.h>
 #include <glibmm/ustring.h>
+
+#include <fmt/format.h>
 
 #if !GTKMM_CHECK_VERSION(4, 0, 0)
 #include <gtkmm/icontheme.h>
@@ -45,9 +48,6 @@
 #else
 #define TR_SYS_TRAY_IMPL_NONE
 #endif
-
-using namespace std::literals;
-using namespace tr::Values;
 
 namespace
 {
@@ -225,9 +225,20 @@ SystemTrayIcon::Impl::Impl([[maybe_unused]] Gtk::Window& main_window, Glib::RefP
 
 std::string SystemTrayIcon::Impl::make_tooltip_text() const
 {
-    auto const* const session = core_->get_session();
-    return fmt::format(
-        "{} ▴ {} ▾",
-        Speed{ tr_sessionGetRawSpeed_KBps(session, tr_direction::Up), Speed::Units::KByps }.to_string(),
-        Speed{ tr_sessionGetRawSpeed_KBps(session, tr_direction::Down), Speed::Units::KByps }.to_string());
+    using tr::app::TrayTip;
+
+    auto const stats = tr::app::transfer_stats(core_->torrents());
+
+    switch (tr::app::tray_tip(stats, core_->has_network_error())) {
+    case TrayTip::NetworkError:
+        return _("Network error");
+    case TrayTip::Speeds:
+        return fmt::format("{} ▾   {} ▴", stats.speed_down.to_string(), stats.speed_up.to_string());
+    case TrayTip::SpeedUp:
+        return fmt::format("{} ▴", stats.speed_up.to_string());
+    case TrayTip::Idle:
+        return _("Idle");
+    }
+
+    return {};
 }

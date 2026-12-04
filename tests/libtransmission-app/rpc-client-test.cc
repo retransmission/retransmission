@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple> // std::ignore
 #include <utility>
 #include <vector>
 
@@ -187,6 +188,39 @@ TEST_F(AppRpcClientTest, reportsNetworkErrorWhenServerIsUnreachable)
 
     EXPECT_TRUE(network_error.value_or(false));
     EXPECT_EQ(response.errmsg, network_response_message);
+    EXPECT_EQ(response.errmsg, client.network_error().value_or(""));
+}
+
+TEST_F(AppRpcClientTest, aReplyEndsTheNetworkError)
+{
+    // an unparsable reply is a network error, without a closed port's slow refusal
+    auto const garbled = MockRpcServer{ /*advertise_tr5=*/false, /*require_auth=*/false, "not json" };
+    auto const server = MockRpcServer{ /*advertise_tr5=*/false };
+
+    auto loop = UiLoop{};
+    auto client = RpcClient{ loop.marshaler() };
+    auto reconnects = 0;
+    auto const tag = client.reconnected.connect_scoped([&reconnects] { ++reconnects; });
+
+    client.start(garbled.url());
+    std::ignore = exec_and_wait(client, loop, TR_KEY_session_get);
+    EXPECT_TRUE(client.has_network_error());
+
+    client.start(server.url());
+    auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
+    EXPECT_TRUE(response.success) << response.errmsg;
+    EXPECT_FALSE(client.has_network_error());
+    EXPECT_EQ(1, reconnects);
+
+    // stop() ends it too, so the next reply is no reconnect
+    client.start(garbled.url());
+    std::ignore = exec_and_wait(client, loop, TR_KEY_session_get);
+    ASSERT_TRUE(client.has_network_error());
+    client.stop();
+    EXPECT_FALSE(client.has_network_error());
+    client.start(server.url());
+    EXPECT_TRUE(exec_and_wait(client, loop, TR_KEY_session_get).success);
+    EXPECT_EQ(1, reconnects);
 }
 
 // A reply to a request sent before stop() reaches its caller only as a network error.
@@ -261,6 +295,24 @@ TEST_F(AppRpcClientTest, signalsAuthRequiredOn401)
     EXPECT_FALSE(response.success);
     EXPECT_FALSE(response.network_error);
     EXPECT_EQ(1, auth_signals);
+}
+
+TEST_F(AppRpcClientTest, aStopOnAuthRequiredEndsTheReply)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/false, /*require_auth=*/true };
+    auto loop = UiLoop{};
+    auto client = RpcClient{ loop.marshaler() };
+    client.start(server.url());
+
+    auto network_responses = 0;
+    auto const auth_tag = client.auth_required.connect_scoped([&client] { client.stop(); });
+    auto const response_tag = client.network_response.connect_scoped(
+        [&network_responses](bool /*is_network_error*/, std::string_view /*message*/) { ++network_responses; });
+
+    auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
+    EXPECT_TRUE(response.network_error);
+    EXPECT_EQ(0, network_responses);
+    EXPECT_FALSE(client.has_network_error());
 }
 
 TEST_F(AppRpcClientTest, authenticatesWithSuppliedCredentials)
