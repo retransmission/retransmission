@@ -254,20 +254,28 @@ jobs:
 
   tsan-tests-linux:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     needs: [ what-to-make ]
     if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
     steps:
       - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          echo '${{ toJSON(runner) }}'
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
+          persist-credentials: false
       - name: Get Dependencies
-        uses: ./.github/actions/install-deps
+        uses: $/.github/actions/install-deps
         with:
           compiler: clang
           use-sudo: true
@@ -293,7 +301,7 @@ jobs:
           )
           echo "TSAN_OPTIONS=${options[*]}" >> "$GITHUB_ENV"
       - name: Setup ccache
-        uses: ./.github/actions/setup-ccache
+        uses: $/.github/actions/setup-ccache
       - name: Configure
         run: |
           cmake \
@@ -327,13 +335,13 @@ jobs:
       - name: Make
         run: cmake --build obj --config Debug --target libtransmission-test
       - name: Test with ThreadSanitizer
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           build-dir: obj
           build-config: Debug
           include-regex: '^LT\.'
       - name: Finalize ccache
-        uses: ./.github/actions/finalize-ccache
+        uses: $/.github/actions/finalize-ccache
 
   sanitizer-tests-macos-26:
     runs-on: macos-26
