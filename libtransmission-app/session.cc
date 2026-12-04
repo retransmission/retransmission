@@ -49,6 +49,7 @@
 #include "libtransmission-app/prefs.h"
 #include "libtransmission-app/rpc-client.h"
 #include "libtransmission-app/rpc-queue.h"
+#include "libtransmission-app/startup-coordinator.h"
 #include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent-list.h"
 #include "libtransmission-app/torrent.h"
@@ -165,6 +166,8 @@ Session::~Session()
 
 void Session::start()
 {
+    config_dir_contended_ = false;
+
     if (prefs_.get<bool>(TR_KEY_remote_session_enabled)) {
         start_remote();
     } else {
@@ -204,6 +207,7 @@ void Session::start_embedded(bool const paused)
 
     if (tr_sessionConfigDirIsContended(session)) {
         tr_sessionClose(session, 1); // it has loaded no torrents, so no tracker to wait on
+        config_dir_contended_ = true;
         config_dir_contended();
         return;
     }
@@ -223,7 +227,7 @@ void Session::start_embedded(bool const paused)
 
 void Session::stop()
 {
-    if (started_session_ != nullptr || shutting_down_) {
+    if (started_session_ != nullptr || (shutting_down_ && !config_dir_contended_)) {
         save_prefs();
     }
 
@@ -271,13 +275,30 @@ void Session::restart()
     start();
 }
 
-void Session::shut_down()
+void Session::publish(std::unique_ptr<tr::interop::StartupCoordinator> coordinator, tr::interop::Instance& self)
+{
+    TR_ASSERT(coordinator != nullptr && startup_coordinator_ == nullptr);
+
+    startup_coordinator_ = std::move(coordinator);
+    startup_coordinator_->publish(self);
+}
+
+void Session::shut_down(std::function<void()> const& leave_screen)
 {
     if (std::exchange(shutting_down_, true)) {
         return;
     }
 
     exit_if_shutdown_hangs();
+
+    if (startup_coordinator_) {
+        startup_coordinator_->withdraw();
+    }
+
+    if (leave_screen) {
+        leave_screen();
+    }
+
     stop();
 }
 

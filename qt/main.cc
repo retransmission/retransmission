@@ -13,7 +13,6 @@
 
 #include "libtransmission/macros.h"
 #include "libtransmission/tr-getopt.h"
-#include "libtransmission/transmission.h"
 #include "libtransmission/utils.h" // tr_main
 #include "libtransmission/version.h"
 
@@ -212,13 +211,7 @@ int tr_main(int argc, char** argv)
     // Resolve the config dir before asking whether a client is already running. The answer
     // is per config dir, and two clients on different dirs are separate instances,
     // not duplicates.
-    if (config_dir.isNull()) {
-        config_dir = QString::fromStdString(tr::platform::get_default_config_dir(TR_PROJ_SHARED_CONFIG_DIRNAME));
-    }
-
-    // Spell the dir the way every client does,
-    // so that `-g dir`, `-g dir/` and a symlink to it all name one instance.
-    auto const config_dir_str = tr::interop::canonical_config_dir_created(config_dir.toStdString());
+    auto const config_dir_str = tr::interop::launch_config_dir(config_dir.toStdString());
     config_dir = Utils::qstringFromUtf8(config_dir_str);
     auto startup_coordinator = std::make_unique<tr::interop::StartupCoordinator>(
         config_dir_str,
