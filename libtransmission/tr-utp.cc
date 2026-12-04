@@ -198,13 +198,13 @@ void tr_utp_set_udp_buffers(tr_session* session, int const udp_rcvbuf, int const
 
     auto const window = tr_peer_socket_utp::socket_window(udp_rcvbuf);
     if (window == utp_context_get_option(ctx, UTP_RCVBUF)) {
-        return; // a rebuilt UDP core with the same buffers: nothing to set or report
+        return; // the receive window is unchanged: nothing more to set or report
     }
 
     utp_context_set_option(ctx, UTP_RCVBUF, window);
     if (window < tr_peer_socket_utp::socket_window(0)) {
         tr_logAddInfo(
-            fmt::format("The UDP receive buffer holds {} bytes, which limits each µTP download to that window", window));
+            fmt::format("The UDP receive buffer holds {} bytes, which limits each µTP connection to that window", window));
 #ifdef __linux__
         // the receive buffer tr-udp.cc asks for, shared by every µTP connection
         static auto constexpr RecommendedRmemMax = 4 * 1024 * 1024;
