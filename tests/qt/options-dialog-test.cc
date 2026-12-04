@@ -48,13 +48,11 @@ auto const Magnet = QStringLiteral("magnet:?xt=urn:btih:0123456789abcdef01234567
 auto const ListedHash = QStringLiteral("89abcdef0123456789abcdef0123456789abcdef");
 auto const DownloadDir = QStringLiteral("/data/downloads");
 
-// Point prefs at a remote RPC server on the loopback `port`. The session stays
-// "remote" (no server-provided local session id), so the dialog shows the combo.
-void setRemotePrefs(Prefs& prefs, std::uint16_t const port)
+// Point prefs at a remote RPC server on the loopback `port` with `DownloadDir` as its folder.
+// The session stays "remote" (no server-provided local session id), so the dialog shows the combo.
+void setRemoteDownloadPrefs(Prefs& prefs, std::uint16_t const port)
 {
-    prefs.set(TR_KEY_remote_session_enabled, true);
-    prefs.set(TR_KEY_remote_session_host, QStringLiteral("127.0.0.1"));
-    prefs.set(TR_KEY_remote_session_port, static_cast<int>(port));
+    setRemotePrefs(prefs, port);
     prefs.set(TR_KEY_download_dir, DownloadDir);
 }
 
@@ -118,7 +116,7 @@ private slots:
         auto server = MockRpcServer{};
 
         auto prefs = Prefs{};
-        setRemotePrefs(prefs, server.port());
+        setRemoteDownloadPrefs(prefs, server.port());
 
         auto rpc = RpcClient{};
         auto session = Session{ sandboxDir(), prefs, rpc };
@@ -159,7 +157,7 @@ private slots:
         auto server = MockRpcServer{};
 
         auto prefs = Prefs{};
-        setRemotePrefs(prefs, server.port());
+        setRemoteDownloadPrefs(prefs, server.port());
 
         auto rpc = RpcClient{};
         auto session = Session{ sandboxDir(), prefs, rpc };
@@ -186,7 +184,7 @@ private slots:
         auto server = MockRpcServer{};
 
         auto prefs = Prefs{};
-        setRemotePrefs(prefs, server.port());
+        setRemoteDownloadPrefs(prefs, server.port());
         prefs.set(TR_KEY_start_added_torrents, true);
 
         auto rpc = RpcClient{};
@@ -299,7 +297,7 @@ private slots:
         auto server = MockRpcServer{};
 
         auto prefs = Prefs{};
-        setRemotePrefs(prefs, server.port());
+        setRemoteDownloadPrefs(prefs, server.port());
 
         auto rpc = RpcClient{};
         auto session = Session{ sandboxDir(), prefs, rpc };

@@ -500,13 +500,12 @@ void PrefsDialog::initDownloadingTab()
     ui_.incompleteDirButton->setTitle(tr("Select Incomplete Directory"));
     ui_.doneDownloadingScriptButton->setTitle(tr("Select \"Torrent Done Downloading\" Script"));
 
-    ui_.watchDirStack->setMinimumWidth(200);
+    ui_.watchDirButton->setMinimumWidth(200);
 
     ui_.downloadDirFreeSpaceLabel->setSession(session_);
 
     initWidget(ui_.watchDirCheck, TR_KEY_watch_dir_enabled);
     initWidget(ui_.watchDirButton, TR_KEY_watch_dir);
-    initWidget(ui_.watchDirEdit, TR_KEY_watch_dir);
     initWidget(ui_.showTorrentOptionsDialogCheck, TR_KEY_show_options_window);
     initWidget(ui_.startAddedTorrentsCheck, TR_KEY_start_added_torrents);
     initWidget(ui_.detectTorrentFromClipboard, TR_KEY_read_clipboard);
@@ -524,7 +523,7 @@ void PrefsDialog::initDownloadingTab()
     initWidget(ui_.doneDownloadingScriptButton, TR_KEY_script_torrent_done_filename);
     initWidget(ui_.doneDownloadingScriptEdit, TR_KEY_script_torrent_done_filename);
     initWidget(ui_.downloadDoneVerifyCheck, TR_KEY_torrent_complete_verify_enabled);
-    bindEnabled({ ui_.watchDirStack }, { TR_KEY_watch_dir_enabled });
+    bindEnabled({ ui_.watchDirButton }, { TR_KEY_watch_dir_enabled });
     bindEnabled({ ui_.incompleteDirStack }, { TR_KEY_incomplete_dir_enabled });
     bindEnabled({ ui_.doneDownloadingScriptStack }, { TR_KEY_script_torrent_done_enabled });
 
@@ -546,13 +545,12 @@ void PrefsDialog::initDownloadingTab()
 void PrefsDialog::updateLocality()
 {
     // Path pickers browse this machine, so a remote session's paths get text fields.
-    // The watch dir gets one too, even though it is always on this machine.
+    // The watch dir is this client's own, so it keeps its picker.
     auto const show_editor =
         [is_local = session_.is_local_filesystem()](QStackedWidget* const stack, QWidget* const button, QWidget* const edit) {
             stack->setCurrentWidget(is_local ? button : edit);
             stack->setFixedHeight(stack->currentWidget()->sizeHint().height());
         };
-    show_editor(ui_.watchDirStack, ui_.watchDirButton, ui_.watchDirEdit);
     show_editor(ui_.downloadDirStack, ui_.downloadDirButton, ui_.downloadDirEdit);
     show_editor(ui_.incompleteDirStack, ui_.incompleteDirButton, ui_.incompleteDirEdit);
     show_editor(ui_.doneDownloadingScriptStack, ui_.doneDownloadingScriptButton, ui_.doneDownloadingScriptEdit);
