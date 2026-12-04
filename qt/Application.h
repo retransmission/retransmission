@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <sigslot/signal.hpp>
 
@@ -75,7 +76,7 @@ public:
     // We give way rather than write over the files that session owns.
     [[nodiscard]] bool configDirIsContended() const noexcept;
 
-    // Call once the event loop is done. Saves the prefs and leaves the screen right away,
+    // Call once the event loop is done. Leaves the screen and saves the prefs right away,
     // then returns when the session has finished closing, which can take many seconds.
     void shutdown();
 
@@ -107,25 +108,23 @@ private slots:
 private:
     // Every method here is one call into something Application already does.
     // Decisions belong in tr::interop::StartupCoordinator, not here.
-    class LocalInstance final : public tr::interop::Instance
+    class LocalInstance final : public tr::interop::ThisProcess
     {
     public:
-        explicit LocalInstance(Application& app) noexcept
-            : app_{ app }
+        LocalInstance(Application& app, std::string config_dir) noexcept
+            : ThisProcess{ std::move(config_dir) }
+            , app_{ app }
         {
         }
 
         [[nodiscard]] tr::interop::Reply present_window(std::string_view activation_token) override;
         [[nodiscard]] tr::interop::Reply add_metainfo(std::string_view metainfo) override;
-        [[nodiscard]] std::string config_dir() override;
-        [[nodiscard]] std::string description() const override;
 
     private:
         Application& app_;
     };
 
     void beginShutdown();
-    void onConfigDirContended();
     void saveGeometry() const;
     void loadTranslations();
     void onTorrentsAdded(std::span<tr_torrent_id_t const> torrent_ids) const;
@@ -137,10 +136,10 @@ private:
     void loadFavicons(tr::app::Torrent const& tor);
 
     Prefs& prefs_;
-    QString const config_dir_;
 
     QtTimerMaker timer_maker_;
     QtDirMonitorMaker dir_monitor_maker_;
+    LocalInstance interop_instance_; // before session_, which publishes it
     std::unique_ptr<Session> session_;
     std::unique_ptr<tr::app::SessionPoller> poller_;
     std::unique_ptr<TorrentModel> model_;
@@ -154,10 +153,6 @@ private:
     sigslot::scoped_connection contended_connection_;
     sigslot::scoped_connection add_prompt_connection_;
     sigslot::scoped_connection add_fetch_connection_;
-
-    LocalInstance interop_instance_{ *this };
-    std::unique_ptr<tr::interop::StartupCoordinator> const startup_coordinator_;
-    bool config_dir_contended_ = false;
 };
 
 #define trApp (dynamic_cast<Application*>(Application::instance()))

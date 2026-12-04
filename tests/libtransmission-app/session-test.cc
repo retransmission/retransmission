@@ -42,9 +42,11 @@
 #include <libtransmission/variant.h>
 
 #include "libtransmission-app/add-data.h"
+#include "libtransmission-app/interop.h"
 #include "libtransmission-app/prefs.h"
 #include "libtransmission-app/rpc-client.h"
 #include "libtransmission-app/session.h"
+#include "libtransmission-app/startup-coordinator.h"
 #include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent-list.h"
 #include "libtransmission-app/torrent.h"
@@ -1900,6 +1902,7 @@ TEST_F(AppSessionLifecycleTest, aContendedConfigDirStartsNothing)
 
     session_.start();
     EXPECT_EQ(1, contentions_);
+    EXPECT_TRUE(session_.is_config_dir_contended());
     EXPECT_EQ(0, source_changes_);
     EXPECT_FALSE(session_.is_embedded());
 
@@ -1907,8 +1910,28 @@ TEST_F(AppSessionLifecycleTest, aContendedConfigDirStartsNothing)
 
     session_.start();
     EXPECT_EQ(1, contentions_);
+    EXPECT_FALSE(session_.is_config_dir_contended());
     EXPECT_EQ(1, source_changes_);
     EXPECT_TRUE(session_.is_embedded());
+}
+
+// The settings.json in a contended config dir belongs to the process that holds the dir.
+TEST_F(AppSessionLifecycleTest, aShutDownLeavesAContendedConfigDirsSettingsAlone)
+{
+    auto* const holder = tr_sessionInit(sandbox_dir(), false, offline_settings(sandbox_dir()));
+    auto const filename = tr_sessionGetSettingsFilename(sandbox_dir());
+    auto before = std::vector<char>{};
+    ASSERT_TRUE(tr_file_read(filename, before));
+
+    session_.start();
+    ASSERT_TRUE(session_.is_config_dir_contended());
+    prefs_.set(TR_KEY_show_toolbar, !prefs_.get<bool>(TR_KEY_show_toolbar));
+    session_.shut_down();
+
+    auto after = std::vector<char>{};
+    EXPECT_TRUE(tr_file_read(filename, after));
+    EXPECT_EQ(before, after);
+    tr_sessionClose(holder, 0.5);
 }
 
 // The close happens on another thread, so stop() returns while it's under way.
@@ -2583,10 +2606,94 @@ TEST_F(AppSessionLifecycleTest, aSecondShutDownDoesNothing)
     session_.start();
     ASSERT_TRUE(session_.is_embedded());
 
-    session_.shut_down();
-    session_.shut_down();
+    auto screens_left = 0;
+    session_.shut_down([&screens_left] { ++screens_left; });
+    session_.shut_down([&screens_left] { ++screens_left; });
     EXPECT_EQ(1, session_.exit_timers_);
     EXPECT_EQ(1, stops_);
+    EXPECT_EQ(1, screens_left);
+    EXPECT_TRUE(pump_until_closed());
+}
+
+namespace
+{
+
+// This process, as a launch would find it. Answers nothing: no launch asks it here.
+class SilentInstance final : public tr::interop::ThisProcess
+{
+public:
+    using ThisProcess::ThisProcess;
+
+    [[nodiscard]] tr::interop::Reply present_window(std::string_view /*activation_token*/) override
+    {
+        return tr::interop::Reply::Unanswered;
+    }
+
+    [[nodiscard]] tr::interop::Reply add_metainfo(std::string_view /*metainfo*/) override
+    {
+        return tr::interop::Reply::Unanswered;
+    }
+};
+
+// Sets `withdrawn` when the coordinator lets go of it, which `withdraw()` does.
+class WithdrawnTransport final : public tr::interop::Transport
+{
+public:
+    explicit WithdrawnTransport(bool& withdrawn) noexcept
+        : withdrawn_{ withdrawn }
+    {
+    }
+
+    WithdrawnTransport(WithdrawnTransport&&) = delete;
+    WithdrawnTransport(WithdrawnTransport const&) = delete;
+    WithdrawnTransport& operator=(WithdrawnTransport&&) = delete;
+    WithdrawnTransport& operator=(WithdrawnTransport const&) = delete;
+
+    ~WithdrawnTransport() override
+    {
+        withdrawn_ = true;
+    }
+
+    void publish(tr::interop::Instance& /*self*/) override
+    {
+    }
+
+    [[nodiscard]] std::unique_ptr<tr::interop::Instance> find_other_instance() override
+    {
+        return {};
+    }
+
+private:
+    bool& withdrawn_;
+};
+
+} // namespace
+
+// A launch that arrives while the client leaves the screen waits for this process to exit,
+// and a dialog that commits its edits as it hides gets them into the save.
+TEST_F(AppSessionLifecycleTest, shutDownWithdrawsThenLeavesTheScreenThenSaves)
+{
+    auto withdrawn = false;
+    auto self = SilentInstance{ sandbox_dir() };
+    session_.start();
+    session_.publish(
+        std::make_unique<tr::interop::StartupCoordinator>(sandbox_dir(), std::make_unique<WithdrawnTransport>(withdrawn)),
+        self);
+    ASSERT_FALSE(withdrawn);
+
+    auto const old_toolbar = prefs_.get<bool>(TR_KEY_show_toolbar);
+    auto left_screen = false;
+    session_.shut_down([&] {
+        left_screen = true;
+        EXPECT_TRUE(withdrawn);
+        EXPECT_TRUE(session_.is_shutting_down());
+        EXPECT_EQ(0, stops_);
+        prefs_.set(TR_KEY_show_toolbar, !old_toolbar); // a dialog's last edit
+    });
+
+    EXPECT_TRUE(left_screen);
+    EXPECT_EQ(1, stops_);
+    EXPECT_EQ(std::optional{ !old_toolbar }, saved_settings().value_if<bool>(TR_KEY_show_toolbar));
     EXPECT_TRUE(pump_until_closed());
 }
 
