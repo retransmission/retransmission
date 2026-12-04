@@ -7,10 +7,13 @@
 // NOLINTNEXTLINE(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp)
 //#define __TRANSMISSION__ // for libtransmission/net.h (via rpc-test-fixtures.h)
 
+#include <algorithm>
 #include <cstdint>
 #include <ctime>
 #include <memory>
+#include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -18,10 +21,12 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPushButton>
 #include <QStackedWidget>
 #include <QString>
 #include <QStringList>
@@ -49,6 +54,14 @@ namespace
 auto const Magnet = QStringLiteral("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567");
 auto const ListedHash = QStringLiteral("89abcdef0123456789abcdef0123456789abcdef");
 auto const DownloadDir = QStringLiteral("/data/downloads");
+
+// a Session whose type the test sets, as a live session learns it from the server
+class TypedSession : public Session
+{
+public:
+    using Session::Session;
+    using tr::app::Session::set_session_type;
+};
 
 // Point prefs at a remote RPC server on the loopback `port`. The session stays
 // "remote" (no server-provided local session id), so the dialog shows the combo.
@@ -242,6 +255,53 @@ private slots:
         QCOMPARE(combo->currentText(), QStringLiteral("/data/preset"));
         QVERIFY(!start->isChecked());
         QCOMPARE(priority->currentData().toInt(), static_cast<int>(TR_PRI_HIGH));
+    }
+
+    // The dialog can open before the session's type is known. Once the session turns out
+    // to be on this machine, the folder button takes over the destination, and the add goes there.
+    void a_session_found_local_keeps_the_destination()
+    {
+        auto server = MockRpcServer{};
+
+        auto prefs = Prefs{};
+        setRemotePrefs(prefs, server.port());
+
+        auto rpc = RpcClient{};
+        auto session = TypedSession{ sandboxDir(), prefs, rpc };
+        session.restart();
+        QVERIFY(!session.is_local_filesystem());
+
+        auto dialog = promptToAdd(session);
+        QVERIFY(dialog != nullptr);
+        if (dialog == nullptr) {
+            return;
+        }
+        QVERIFY(drainFreeSpace(*dialog));
+
+        session.set_session_type(tr::app::Session::Type::Local);
+
+        auto* const stack = dialog->findChild<QStackedWidget*>(QStringLiteral("destinationStack"));
+        auto* const button = dialog->findChild<PathButton*>(QStringLiteral("destinationButton"));
+        auto* const buttons = dialog->findChild<QDialogButtonBox*>(QStringLiteral("dialogButtons"));
+        QVERIFY(stack != nullptr && button != nullptr && buttons != nullptr);
+        if (stack == nullptr || button == nullptr || buttons == nullptr) {
+            return;
+        }
+
+        QCOMPARE(stack->currentWidget(), static_cast<QWidget*>(button));
+        QCOMPARE(button->path(), DownloadDir);
+
+        buttons->button(QDialogButtonBox::Open)->click();
+        std::ignore = dialog.release(); // accepting deletes the dialog
+
+        auto const added_to_the_destination = [&server] {
+            return std::ranges::any_of(server.request_bodies(), [](std::string const& body) {
+                auto const text = QString::fromStdString(body);
+                return (text.contains(QStringLiteral("torrent_add")) || text.contains(QStringLiteral("torrent-add"))) &&
+                    text.contains(DownloadDir);
+            });
+        };
+        QVERIFY(waitUntil(added_to_the_destination));
     }
 
     // A local session can browse the filesystem, so it shows the path button,

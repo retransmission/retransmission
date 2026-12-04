@@ -10,6 +10,7 @@
 #include <span>
 #include <utility>
 
+#include <QtCore/QDir>
 #include <QtCore/QEventLoop>
 #include <QtCore/QFileInfo>
 #include <QtCore/QLibraryInfo>

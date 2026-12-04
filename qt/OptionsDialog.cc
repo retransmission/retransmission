@@ -82,10 +82,6 @@ OptionsDialog::OptionsDialog(Session& session, tr::app::AddData addme, tr::app::
     ui_.destinationCombo->addItems(recent_download_paths);
     ui_.destinationCombo->setCurrentText(download_dir);
 
-    if (session_.is_local_filesystem()) {
-        local_destination_.setPath(download_dir);
-    }
-
     connect(ui_.destinationButton, &PathButton::pathChanged, this, &OptionsDialog::onDestinationChanged);
     connect(ui_.destinationCombo, &QComboBox::editTextChanged, &edit_timer_, qOverload<>(&QTimer::start));
     connect(ui_.destinationCombo->lineEdit(), &QLineEdit::editingFinished, this, &OptionsDialog::onDestinationChanged);
@@ -138,6 +134,12 @@ void OptionsDialog::reload()
     ui_.filesView->hideColumn(FileTreeModel::COL_PROGRESS);
 }
 
+QString OptionsDialog::destination() const
+{
+    return ui_.destinationStack->currentWidget() == ui_.destinationButton ? ui_.destinationButton->path() :
+                                                                            ui_.destinationCombo->currentText();
+}
+
 void OptionsDialog::updateWidgetsLocality()
 {
     ui_.destinationStack->setCurrentWidget(
@@ -164,10 +166,7 @@ void OptionsDialog::onAccepted()
 {
     auto options = tr::app::AddOptions{};
 
-    options.download_dir = (ui_.destinationStack->currentWidget() == ui_.destinationButton ?
-                                local_destination_.absolutePath() :
-                                ui_.destinationCombo->currentText())
-                               .toStdString();
+    options.download_dir = destination().toStdString();
     options.paused = !ui_.startCheck->isChecked();
     options.bandwidth_priority = static_cast<tr_priority_t>(ui_.priorityCombo->currentData().toInt());
     options.set_file_choices(files_);
@@ -231,10 +230,5 @@ void OptionsDialog::clearSource()
 
 void OptionsDialog::onDestinationChanged()
 {
-    if (ui_.destinationStack->currentWidget() == ui_.destinationButton) {
-        local_destination_.setPath(ui_.destinationButton->path());
-        ui_.freeSpaceLabel->setPath(local_destination_.absolutePath());
-    } else {
-        ui_.freeSpaceLabel->setPath(ui_.destinationCombo->currentText());
-    }
+    ui_.freeSpaceLabel->setPath(destination());
 }
