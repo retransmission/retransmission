@@ -48,6 +48,7 @@
 
 #include <libtransmission-app/peer-list.h>
 #include <libtransmission-app/sum.h>
+#include <libtransmission-app/torrent-status.h>
 #include <libtransmission-app/torrent.h>
 #include <libtransmission-app/uniform-value.h>
 
@@ -431,14 +432,10 @@ void DetailsDialog::refreshUI()
     auto string = QString{};
     if (torrents.empty()) {
         string = none;
-    } else if (auto const activity = uniform_value(torrents, &Torrent::activity); !activity) {
-        string = mixed;
-    } else if (*activity != TR_STATUS_STOPPED) {
-        string = TorrentDelegate::activityString(*torrents.front());
-    } else if (std::ranges::all_of(torrents, &Torrent::is_finished)) {
-        string = tr("Seeding complete");
+    } else if (auto const status = tr::app::activity_status(torrents)) {
+        string = TorrentDelegate::statusText(*status);
     } else {
-        string = tr("Paused");
+        string = mixed;
     }
 
     ui_.stateValueLabel->setText(string);
@@ -588,10 +585,10 @@ void DetailsDialog::refreshUI()
     // errorValueLabel
     if (torrents.empty()) {
         string = none;
-    } else if (auto const error = uniform_value(torrents, &TorrentDelegate::errorString); !error) {
+    } else if (auto const error = uniform_value(torrents, &tr::app::error_status); !error) {
         string = mixed;
     } else {
-        string = error->isEmpty() ? none : *error;
+        string = *error ? TorrentDelegate::statusText(**error) : none;
     }
 
     ui_.errorValueLabel->setText(string);

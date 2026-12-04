@@ -886,6 +886,17 @@ public:
     // The seed ratio that applies to this torrent: its own, the session's, or none.
     [[nodiscard]] std::optional<double> effective_seed_ratio() const;
 
+    [[nodiscard]] static consteval TorrentFieldSet is_seeding_toward_ratio_fields() noexcept
+    {
+        return effective_seed_ratio_fields() | fields<TR_KEY_status>();
+    }
+
+    // seeding, with a seed ratio that will stop it
+    [[nodiscard]] bool is_seeding_toward_ratio() const
+    {
+        return is_seeding() && effective_seed_ratio().has_value();
+    }
+
     [[nodiscard]] static consteval TorrentFieldSet seed_ratio_percent_done_fields() noexcept
     {
         return effective_seed_ratio_fields() | fields<TR_KEY_is_finished, TR_KEY_left_until_done, TR_KEY_upload_ratio>();
@@ -899,7 +910,7 @@ public:
 
     [[nodiscard]] static consteval TorrentFieldSet activity_percent_done_fields() noexcept
     {
-        return seed_ratio_percent_done_fields() | percent_done_fields() | fields<TR_KEY_status>();
+        return is_seeding_toward_ratio_fields() | seed_ratio_percent_done_fields() | percent_done_fields();
     }
 
     // Progress of the current activity: `seed_ratio_percent_done()` while seeding
