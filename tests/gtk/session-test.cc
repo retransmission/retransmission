@@ -11,13 +11,11 @@
 #include <string_view>
 #include <thread>
 #include <tuple>
-#include <vector>
 
 #include <giomm/init.h>
 #include <glibmm/init.h>
 #include <glibmm/main.h>
 #include <glibmm/refptr.h>
-#include <glibmm/ustring.h>
 
 #include <gtest/gtest.h>
 
@@ -188,30 +186,6 @@ TEST_F(GtkSessionTest, setPrefIsSavedWhenTheSessionStops)
 
     core_->stop();
     EXPECT_EQ(!old_value, tr::app::Prefs{ sandbox_dir() }.get<bool>(TR_KEY_compact_view));
-}
-
-// Recent paths arrive on the main loop, and a torrent's download dir is among them.
-TEST_F(GtkSessionTest, fetchesRecentPathsOnTheMainLoop)
-{
-    auto const download_dir = sandbox_dir() + "/dl";
-    auto builder = tr_torrent_builder{ session_ };
-    ASSERT_TRUE(builder.set_metainfo_from_file(LIBTRANSMISSION_TEST_ASSETS_DIR "/debian-11.2.0-amd64-DVD-1.iso.torrent"));
-    builder.set_download_dir(download_dir);
-    builder.set_paused(true);
-    ASSERT_NE(nullptr, tr_torrentNew(&builder, nullptr));
-
-    auto paths = std::vector<Glib::ustring>{};
-    auto replies = 0;
-    core_->fetch_recent_paths(TR_KEY_recent_download_paths, [&paths, &replies](std::vector<Glib::ustring> const& value) {
-        paths = value;
-        ++replies;
-    });
-    EXPECT_EQ(0, replies); // not before the loop runs
-
-    ASSERT_TRUE(wait_for([&replies]() { return replies > 0; }));
-    EXPECT_EQ(1, replies);
-    ASSERT_FALSE(paths.empty());
-    EXPECT_EQ(download_dir, paths.front().raw());
 }
 
 // A torrent the session adds shows up in the list once it is fetched.

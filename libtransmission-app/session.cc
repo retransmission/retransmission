@@ -470,6 +470,10 @@ void Session::on_torrents_changed(TorrentList::Changes const& changes)
     if (auto const scope = TorrentScope::of(std::move(ids))) {
         fetch_torrents(TorrentKeySet::MainAll, *scope);
     }
+
+    if ((changes.changed_fields & Torrent::fields<TR_KEY_download_dir>()).any()) {
+        refresh_recent_paths();
+    }
 }
 
 // --- verbs
@@ -863,6 +867,8 @@ void Session::on_torrent_add_reply(AddData const& add, RpcResponse const& respon
         if (auto const id = added->value_if<int64_t>(TR_KEY_id)) {
             refresh_torrents({ static_cast<tr_torrent_id_t>(*id) }, TorrentKeySet::MainAll);
         }
+
+        refresh_recent_paths();
     } else if (auto const* const duplicate = result->find_if<tr_variant::Map>(TR_KEY_torrent_duplicate)) {
         drop_duplicate(add, duplicate->value_if<std::string_view>(TR_KEY_hash_string).value_or(std::string_view{}));
     }
@@ -1218,10 +1224,7 @@ void Session::import_session_settings(tr_variant::Map const& settings)
         blocklist_date_ = std::chrono::sys_seconds{ std::chrono::seconds{ *date } };
     }
 
-    if (auto const iter = settings.find(TR_KEY_recent_relocate_paths); iter != std::end(settings)) {
-        recent_relocate_paths_ = tr::serializer::to_value<std::vector<std::string>>(iter->second)
-                                     .value_or(std::vector<std::string>{});
-    }
+    import_recent_paths(settings);
 
     // For security reasons, the RPC server's own settings aren't in
     // `session_get` responses; read them directly when the session is embedded.
@@ -1243,22 +1246,27 @@ void Session::import_session_settings(tr_variant::Map const& settings)
     importing_settings_ = false;
 }
 
-void Session::fetch_recent_paths(tr_quark const key, std::function<void(std::vector<std::string> const&)> on_paths)
+void Session::refresh_recent_paths()
 {
     auto params = tr_variant::Map{ 1U };
-    params.try_emplace(TR_KEY_fields, make_fields({ key }));
+    params.try_emplace(TR_KEY_fields, make_fields({ TR_KEY_recent_download_paths, TR_KEY_recent_relocate_paths }));
 
-    send(TR_KEY_session_get, std::move(params), [key, on_paths = std::move(on_paths)](RpcResponse const& response) {
-        auto paths = std::vector<std::string>{};
-
-        if (auto const* const result = response.args_map(); result != nullptr) {
-            if (auto const iter = result->find(key); iter != std::end(*result)) {
-                paths = tr::serializer::to_value<std::vector<std::string>>(iter->second).value_or(std::vector<std::string>{});
-            }
+    send(TR_KEY_session_get, std::move(params), [this](RpcResponse const& response) {
+        if (auto const* const args = response.result_map()) {
+            import_recent_paths(*args);
         }
-
-        on_paths(paths);
     });
+}
+
+void Session::import_recent_paths(tr_variant::Map const& settings)
+{
+    auto const import_paths = [&settings](tr_quark const key, std::vector<std::string>& paths) {
+        if (auto const iter = settings.find(key); iter != std::end(settings)) {
+            paths = tr::serializer::to_value<std::vector<std::string>>(iter->second).value_or(std::vector<std::string>{});
+        }
+    };
+    import_paths(TR_KEY_recent_download_paths, recent_download_paths_);
+    import_paths(TR_KEY_recent_relocate_paths, recent_relocate_paths_);
 }
 
 void Session::fetch_magnet_link(tr_torrent_id_t const id, std::function<void(std::string_view)> on_link)

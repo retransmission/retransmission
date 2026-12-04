@@ -180,16 +180,6 @@ TEST_F(PrefsTest, getSetRoundTripsString)
     expect_get_set_roundtrip(prefs, TR_KEY_download_dir, "/tmp/dir-a"s, "/tmp/dir-b"s);
 }
 
-TEST_F(PrefsTest, getSetRoundTripsStringList)
-{
-    auto prefs = TestPrefs{};
-    expect_get_set_roundtrip(
-        prefs,
-        TR_KEY_recent_download_paths,
-        std::vector<std::string>{ "one", "two", "three" },
-        std::vector<std::string>{ "alpha", "beta" });
-}
-
 TEST_F(PrefsTest, getSetRoundTripsShowMode)
 {
     auto prefs = TestPrefs{};

@@ -13,17 +13,16 @@
 #include <QtCore/QFileInfo>
 #include <QtCore/QSignalBlocker>
 #include <QtCore/QString>
+#include <QtCore/QStringList>
 
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QPushButton>
 
-#include <libtransmission/quark.h>
 #include <libtransmission/types.h>
 
 #include "FileTreeModel.h"
 #include "FreeSpaceLabel.h"
-#include "Prefs.h"
 #include "Session.h"
 #include "Utils.h"
 
@@ -31,12 +30,7 @@
 ****
 ***/
 
-OptionsDialog::OptionsDialog(
-    Session& session,
-    Prefs const& prefs,
-    tr::app::AddData addme,
-    tr::app::AddOptions const& preset,
-    QWidget* parent)
+OptionsDialog::OptionsDialog(Session& session, tr::app::AddData addme, tr::app::AddOptions const& preset, QWidget* parent)
     : BaseDialog{ parent }
     , add_{ std::move(addme) }
     , session_{ session }
@@ -76,7 +70,10 @@ OptionsDialog::OptionsDialog(
     ui_.freeSpaceLabel->setSession(session_);
     ui_.freeSpaceLabel->setPath(download_dir);
 
-    auto const recent_download_paths = prefs.get<QStringList>(TR_KEY_recent_download_paths);
+    auto recent_download_paths = QStringList{};
+    for (auto const& path : session_.recent_download_paths()) {
+        recent_download_paths << Utils::qstringFromUtf8(path);
+    }
 
     ui_.destinationButton->setMode(PathButton::DirectoryMode);
     ui_.destinationButton->setTitle(tr("Select Destination Folder"));
