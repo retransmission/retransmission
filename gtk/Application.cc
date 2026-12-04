@@ -40,7 +40,6 @@
 #include <libtransmission/converters.h>
 #include <libtransmission/macros.h>
 #include <libtransmission/quark.h>
-#include <libtransmission/rpcimpl.h>
 #include <libtransmission/transmission.h>
 #include <libtransmission/version.h>
 
@@ -80,7 +79,6 @@
 #include <iterator> // std::back_inserter
 #include <map>
 #include <memory>
-#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -201,13 +199,13 @@ private:
     void main_window_setup();
 
     // true from the start of the exit on, and whenever there is no Session to read:
-    // before startup, and after the close has torn it down
+    // before startup, and after the exit has torn it down
     [[nodiscard]] bool is_shutting_down() const noexcept
     {
         return core_ == nullptr || core_->is_shutting_down();
     }
 
-    bool on_session_closed();
+    bool on_shut_down_finished();
     void on_app_exit();
     void on_closing_progress(tr_disk_activity const& activity);
     void inhibit_logout(std::string const& reason);
@@ -263,7 +261,8 @@ private:
     std::unique_ptr<tr::app::SessionPoller> poller_;
     std::unique_ptr<tr::app::WatchDir> watch_dir_;
     sigslot::scoped_connection closing_progress_tag_;
-    sigslot::scoped_connection closed_tag_;
+    sigslot::scoped_connection shut_down_finished_tag_;
+    sigslot::scoped_connection close_requested_tag_;
     sigslot::scoped_connection add_prompt_tag_;
     sigslot::scoped_connection add_report_tag_;
     sigslot::scoped_connection location_failed_tag_;
@@ -553,33 +552,19 @@ void Application::Impl::on_startup()
     g_unix_signal_add(SIGTERM, &signal_handler, this);
 #endif
 
-    /* ensure the directories are created */
-    if (auto const str = prefs_.get<std::string>(TR_KEY_download_dir); !str.empty()) {
-        (void)g_mkdir_with_parents(str.c_str(), 0777);
-    }
-
-    if (auto const str = prefs_.get<std::string>(TR_KEY_incomplete_dir); !str.empty()) {
-        (void)g_mkdir_with_parents(str.c_str(), 0777);
-    }
-
     core_ = Session::create(config_dir_, prefs_, rpc_);
     poller_ = std::make_unique<tr::app::SessionPoller>(*core_, timer_maker_);
     watch_dir_ = std::make_unique<tr::app::WatchDir>(*core_, prefs_, timer_maker_, dir_monitor_maker_);
-    closed_tag_ = core_->closed.connect_scoped([this] {
+    shut_down_finished_tag_ = core_->shut_down_finished.connect_scoped([this] {
         // `core_` is mid-emit, so tear it down from a later turn of the loop
-        Glib::signal_idle().connect(sigc::mem_fun(*this, &Impl::on_session_closed));
+        Glib::signal_idle().connect(sigc::mem_fun(*this, &Impl::on_shut_down_finished));
     });
 
-    // Embedded whatever the remote_session_* prefs say: this client can't drive a remote session.
-    core_->start_embedded(start_paused_);
+    core_->start(start_paused_);
     if (core_->is_config_dir_contended()) {
         app_.quit();
         return;
     }
-
-    // Starting the session can change its settings, e.g. a random peer port,
-    // so read them back before anything shows them.
-    core_->import_embedded_settings();
 
     /* init the ui manager */
     ui_builder_ = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("transmission-menus.ui"));
@@ -608,16 +593,7 @@ void Application::Impl::on_startup()
     app_.hold();
     app_setup();
 
-    // Another RPC client's session_close quits the app. The poll brings
-    // every other change, and the session removes torrents itself.
-    auto* const session = core_->get_session();
-    tr_sessionSetRPCCallback(session, [](tr_rpc_callback_type const type, std::optional<tr_torrent_id_t> const /*tor_id*/) {
-        if (type == TR_RPC_SESSION_CLOSE) {
-            gtr_run_on_ui_thread([] { gtr_action_activate("quit"); });
-        }
-
-        return TR_RPC_OK;
-    });
+    close_requested_tag_ = core_->close_requested.connect_scoped([] { gtr_action_activate("quit"); });
 
     /* if there's no magnet link handler registered, register us */
     ensure_magnet_handler_exists();
@@ -895,7 +871,7 @@ void Application::Impl::main_window_setup()
 #endif
 }
 
-bool Application::Impl::on_session_closed()
+bool Application::Impl::on_shut_down_finished()
 {
     closing_progress_tag_.disconnect();
     details_.clear();
@@ -924,7 +900,7 @@ void Application::Impl::on_app_exit()
     update_model_soon_tag_.disconnect();
     timer_.disconnect();
 
-    // The close runs on another thread and ends in `closed`, which tears down the rest.
+    // The exit ends in `shut_down_finished`, which tears down the rest.
     closing_progress_tag_ = core_->closing_progress.connect_scoped(
         [this](tr_disk_activity const& activity) { on_closing_progress(activity); });
     core_->shut_down([this] {

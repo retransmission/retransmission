@@ -168,24 +168,24 @@ Session::~Session()
 
 // --- lifecycle
 
-void Session::start()
-{
-    config_dir_contended_ = false;
-
-    if (prefs_.get<bool>(TR_KEY_remote_session_enabled)) {
-        start_remote();
-    } else {
-        start_embedded();
-    }
-}
-
-void Session::start_remote()
+void Session::start(bool const paused)
 {
     TR_ASSERT(started_session_ == nullptr && std::empty(rpc_.url()));
     if (shutting_down_) {
         return;
     }
 
+    config_dir_contended_ = false;
+
+    if (prefs_.get<bool>(TR_KEY_remote_session_enabled)) {
+        start_remote();
+    } else {
+        start_embedded(paused);
+    }
+}
+
+void Session::start_remote()
+{
     start_after_close_.reset(); // the latest start wins
 
     auto const url = remote_url_for(prefs_, TrHttpServerRpcRelativePath);
@@ -198,13 +198,27 @@ void Session::start_remote()
     source_changed();
 }
 
+namespace
+{
+// The session creates a dir when it first writes there, but a client shows its dirs,
+// and their free space, before that.
+void create_download_dirs(tr_session const* const session)
+{
+    auto const create = [](std::string_view const dir) {
+        if (!std::empty(dir)) {
+            tr_sys_dir_create(dir, TR_SYS_DIR_CREATE_PARENTS, 0777);
+        }
+    };
+
+    create(tr_sessionGetDownloadDir(session));
+    if (tr_sessionIsIncompleteDirEnabled(session)) {
+        create(tr_sessionGetIncompleteDir(session));
+    }
+}
+} // namespace
+
 void Session::start_embedded(bool const paused)
 {
-    TR_ASSERT(started_session_ == nullptr && std::empty(rpc_.url()));
-    if (shutting_down_) {
-        return;
-    }
-
     if (is_closing()) {
         start_after_close_ = PendingStart{ .paused = paused };
         return;
@@ -221,9 +235,27 @@ void Session::start_embedded(bool const paused)
         return;
     }
 
+    // Runs on whichever thread handles the request, e.g. the session thread for the RPC server's.
+    // `session_alive_` ignores a `session_close` that arrives after `stop()`.
+    auto on_rpc = [this, alive = std::weak_ptr{ session_alive_ }](tr_rpc_callback_type const type, auto /*tor_id*/) {
+        if (type == TR_RPC_SESSION_CLOSE) {
+            rpc_.run_on_ui_thread([this, alive] {
+                if (!alive.expired()) {
+                    close_requested();
+                }
+            });
+        }
+
+        return TR_RPC_OK;
+    };
+    tr_sessionSetRPCCallback(session, std::move(on_rpc));
+
+    create_download_dirs(session);
     started_session_ = session;
     set_embedded_session(session);
     rpc_.start(session);
+
+    import_session_settings(tr_sessionGetSettings(session));
 
     auto builder = tr_torrent_builder{ session };
     if (paused) {
@@ -334,6 +366,22 @@ void Session::shut_down(std::function<void()> const& leave_screen)
     save_prefs();
     stop_session();
     torrents_connection_.disconnect();
+
+    // An embedded session's close finishes in `wait_for_close()`.
+    if (!is_closing()) {
+        rpc_.run_on_ui_thread([this, alive = std::weak_ptr{ alive_ }] {
+            if (alive.lock()) {
+                finish_shut_down();
+            }
+        });
+    }
+}
+
+void Session::finish_shut_down()
+{
+    if (!std::exchange(shut_down_finished_, true)) {
+        shut_down_finished();
+    }
 }
 
 void Session::exit_if_shutdown_hangs()
@@ -348,9 +396,10 @@ void Session::wait_for_close()
     }
 
     close_thread_.join();
-    closed();
 
-    if (auto const pending = std::exchange(start_after_close_, {})) {
+    if (shutting_down_) {
+        finish_shut_down();
+    } else if (auto const pending = std::exchange(start_after_close_, {})) {
         start_embedded(pending->paused);
     }
 }

@@ -75,12 +75,14 @@ using namespace tr::app;
     };
 }
 
-// Exposes the protected setters so the test can drive the inputs directly.
+// Exposes protected members so the test can drive the inputs directly and watch the close.
 // Its `shut_down()` keeps the test's process, and counts the exit timers it would have started.
 class TestSession : public Session
 {
 public:
     using Session::clear_session_info;
+    using Session::embedded_session;
+    using Session::is_closing;
     using Session::pending_session_sets;
     using Session::Session;
     using Session::set_busy;
@@ -1848,7 +1850,6 @@ protected:
     size_t n_adds_seen_ = 0U;
     int source_changes_ = 0;
     int stops_ = 0;
-    int closes_ = 0;
     int contentions_ = 0;
     std::vector<int64_t> updated_;
     std::vector<std::string> failed_;
@@ -1857,7 +1858,6 @@ private:
     sigslot::scoped_connection source_changed_connection_ = session_.source_changed.connect_scoped(
         [this] { ++source_changes_; });
     sigslot::scoped_connection stopped_connection_ = session_.stopped.connect_scoped([this] { ++stops_; });
-    sigslot::scoped_connection closed_connection_ = session_.closed.connect_scoped([this] { ++closes_; });
     sigslot::scoped_connection contended_connection_ = session_.config_dir_contended.connect_scoped([this] { ++contentions_; });
     sigslot::scoped_connection updated_connection_ = session_.blocklist_updated.connect_scoped(
         [this](int64_t const n) { updated_.push_back(n); });
@@ -1943,7 +1943,9 @@ TEST_F(AppSessionLifecycleTest, sendsCredentialsOnlyWhenPrefsRequireThem)
 
 TEST_F(AppSessionLifecycleTest, webClientUrlFollowsTheSource)
 {
-    prefs_.set(TR_KEY_rpc_port, 12345);
+    auto settings = offline_settings(sandbox_dir());
+    settings.insert_or_assign(TR_KEY_rpc_port, int64_t{ 12345 });
+    tr::settings::save(tr_sessionGetSettingsFilename(sandbox_dir()), settings);
     session_.start();
     EXPECT_EQ("http://localhost:12345"sv, session_.web_client_url());
     session_.stop();
@@ -2002,6 +2004,72 @@ TEST_F(AppSessionLifecycleTest, aShutDownLeavesAContendedConfigDirsSettingsAlone
     EXPECT_EQ(before, after);
 }
 
+// A random peer port is the commonest such setting: the file can't know it.
+TEST_F(AppSessionLifecycleTest, anEmbeddedStartReadsBackTheSettingsItChanged)
+{
+    auto settings = offline_settings(sandbox_dir());
+    settings.insert_or_assign(TR_KEY_peer_port_random_on_start, true);
+    settings.insert_or_assign(TR_KEY_peer_port_random_low, int64_t{ 50001 });
+    settings.insert_or_assign(TR_KEY_peer_port_random_high, int64_t{ 50999 });
+    tr::settings::save(tr_sessionGetSettingsFilename(sandbox_dir()), settings);
+    auto port_at_source_change = 0;
+    auto const tag = session_.source_changed.connect_scoped(
+        [this, &port_at_source_change] { port_at_source_change = prefs_.get<int>(TR_KEY_peer_port); });
+
+    session_.start();
+    ASSERT_TRUE(session_.is_embedded());
+
+    auto const port = tr_sessionGetPeerPort(session_.embedded_session());
+    EXPECT_LE(50001, port);
+    EXPECT_GE(50999, port);
+    EXPECT_EQ(port, port_at_source_change);
+    EXPECT_EQ(0U, session_.pending_session_sets(TR_KEY_peer_port)); // read back, not sent back
+}
+
+// The incomplete dir only when it is in use.
+TEST_F(AppSessionLifecycleTest, anEmbeddedStartCreatesItsDownloadDirs)
+{
+    auto const download_dir = fmt::format("{:s}/new/downloads", sandbox_dir());
+    auto const incomplete_dir = fmt::format("{:s}/new/incomplete", sandbox_dir());
+    auto const unused_dir = fmt::format("{:s}/unused/incomplete", sandbox_dir());
+    auto const save_with_incomplete_dir = [&](std::string_view const dir, bool const enabled) {
+        auto settings = offline_settings(download_dir);
+        settings.insert_or_assign(TR_KEY_incomplete_dir, dir);
+        settings.insert_or_assign(TR_KEY_incomplete_dir_enabled, enabled);
+        tr::settings::save(tr_sessionGetSettingsFilename(sandbox_dir()), settings);
+    };
+
+    save_with_incomplete_dir(unused_dir, false);
+    session_.start();
+    ASSERT_TRUE(session_.is_embedded());
+    EXPECT_TRUE(tr_sys_path_exists(download_dir));
+    EXPECT_FALSE(tr_sys_path_exists(unused_dir));
+
+    session_.stop();
+    save_with_incomplete_dir(incomplete_dir, true);
+    session_.start();
+    ASSERT_TRUE(loop_.pump_until([this] { return session_.is_embedded(); }));
+    EXPECT_TRUE(tr_sys_path_exists(incomplete_dir));
+}
+
+// A daemon's `session_close` ends the daemon; an embedded session leaves that to its client.
+TEST_F(AppSessionLifecycleTest, aSessionCloseFromAnotherClientFiresCloseRequested)
+{
+    auto requests = 0;
+    auto const tag = session_.close_requested.connect_scoped([&requests] { ++requests; });
+
+    session_.start();
+    auto* const session = session_.embedded_session();
+    ASSERT_NE(nullptr, session);
+
+    auto other = RpcClient{ loop_.marshaler() };
+    other.start(session);
+    ASSERT_TRUE(exec_and_wait(other, loop_, TR_KEY_session_close).success);
+    EXPECT_TRUE(loop_.pump_until([&requests] { return requests == 1; }));
+    EXPECT_TRUE(session_.is_embedded());
+    other.stop();
+}
+
 // The close happens on another thread, so stop() returns while it's under way.
 TEST_F(AppSessionLifecycleTest, stopForgetsTheSessionNowAndClosesItLater)
 {
@@ -2011,10 +2079,8 @@ TEST_F(AppSessionLifecycleTest, stopForgetsTheSessionNowAndClosesItLater)
     EXPECT_FALSE(session_.is_embedded());
     EXPECT_EQ(1, stops_);
     EXPECT_TRUE(session_.is_closing());
-    EXPECT_EQ(0, closes_);
 
     EXPECT_TRUE(pump_until_closed());
-    EXPECT_EQ(1, closes_);
 }
 
 TEST_F(AppSessionLifecycleTest, stoppingWithoutAnEmbeddedSessionHasNothingToClose)
@@ -2030,7 +2096,7 @@ TEST_F(AppSessionLifecycleTest, stoppingWithoutAnEmbeddedSessionHasNothingToClos
     EXPECT_FALSE(session_.is_closing());
 
     loop_.drain();
-    EXPECT_EQ(0, closes_);
+    EXPECT_FALSE(session_.is_closing());
 }
 
 // The closing session holds the config dir, so a start must wait or it would find the dir contended.
@@ -2043,7 +2109,7 @@ TEST_F(AppSessionLifecycleTest, aStartDuringACloseWaitsForIt)
 
     EXPECT_TRUE(loop_.pump_until([this] { return source_changes_ == 2; }));
     EXPECT_TRUE(session_.is_embedded());
-    EXPECT_EQ(1, closes_);
+    EXPECT_FALSE(session_.is_closing());
     EXPECT_EQ(0, contentions_);
 }
 
@@ -2076,7 +2142,7 @@ TEST_F(AppSessionLifecycleTest, aStopCancelsAStartWaitingOnAClose)
 
 TEST_F(AppSessionLifecycleTest, addTorrentNeverDisposesOfTheSessionsOwnCopy)
 {
-    session_.start_embedded();
+    session_.start();
 
     auto const torrents_dir = fmt::format("{:s}/torrents", session_.config_dir());
     ASSERT_TRUE(tr_sys_dir_create(torrents_dir, TR_SYS_DIR_CREATE_PARENTS, 0777));
@@ -2093,7 +2159,7 @@ TEST_F(AppSessionLifecycleTest, addTorrentNeverDisposesOfTheSessionsOwnCopy)
 
 TEST_F(AppSessionLifecycleTest, addTorrentRenamesAWatchDirFileUnderTheConfigDir)
 {
-    session_.start_embedded();
+    session_.start();
 
     auto const watch_dir = fmt::format("{:s}/watch", session_.config_dir());
     ASSERT_TRUE(tr_sys_dir_create(watch_dir, TR_SYS_DIR_CREATE_PARENTS, 0777));
@@ -2425,18 +2491,8 @@ TEST_F(AppSessionLifecycleTest, aStopEndsAPendingFetch)
     EXPECT_EQ(2, changes);
 }
 
-TEST_F(AppSessionLifecycleTest, startEmbeddedIgnoresTheRemotePrefs)
-{
-    set_remote_prefs("example.com"sv, 9091);
-    session_.start_embedded();
-
-    EXPECT_TRUE(session_.is_embedded());
-    EXPECT_TRUE(std::empty(session_.remote_url()));
-    EXPECT_EQ(1, source_changes_);
-}
-
 // Arch has no trackers or webseeds, so running it stays off the network.
-TEST_F(AppSessionLifecycleTest, startEmbeddedCanLoadTheTorrentsPaused)
+TEST_F(AppSessionLifecycleTest, startCanLoadTheTorrentsPaused)
 {
     // whether the session's one torrent is paused, once a fetch brings it back
     auto const fetch_paused = [this]() -> std::optional<bool> {
@@ -2452,7 +2508,7 @@ TEST_F(AppSessionLifecycleTest, startEmbeddedCanLoadTheTorrentsPaused)
 
     session_.stop();
     ASSERT_TRUE(pump_until_closed());
-    session_.start_embedded(true);
+    session_.start(true);
     EXPECT_EQ(std::optional{ true }, fetch_paused());
 
     session_.start_torrents({ session_.torrents()[0].id() });
@@ -2460,12 +2516,12 @@ TEST_F(AppSessionLifecycleTest, startEmbeddedCanLoadTheTorrentsPaused)
 
     // these starts wait for the close
     session_.stop();
-    session_.start_embedded(false);
+    session_.start(false);
     ASSERT_TRUE(loop_.pump_until([this] { return source_changes_ == 3; }));
     EXPECT_EQ(std::optional{ false }, fetch_paused());
 
     session_.stop();
-    session_.start_embedded(true);
+    session_.start(true);
     ASSERT_TRUE(loop_.pump_until([this] { return source_changes_ == 4; }));
     EXPECT_EQ(std::optional{ true }, fetch_paused());
 }
@@ -2477,10 +2533,9 @@ TEST_F(AppSessionLifecycleTest, waitForCloseFinishesTheCloseOnce)
 
     session_.wait_for_close();
     EXPECT_FALSE(session_.is_closing());
-    EXPECT_EQ(1, closes_);
 
     loop_.drain(); // the thread's own report of the finished close
-    EXPECT_EQ(1, closes_);
+    EXPECT_FALSE(session_.is_closing());
 }
 
 // The config dir is free again as soon as the destructor returns.
@@ -2493,7 +2548,7 @@ TEST_F(AppSessionLifecycleTest, destroyingASessionFinishesItsClose)
     }
 
     {
-        auto closing = Session{ sandbox_dir(), prefs_, rpc_ };
+        auto closing = TestSession{ sandbox_dir(), prefs_, rpc_ };
         closing.start();
         ASSERT_TRUE(closing.is_embedded());
         closing.stop();
@@ -2790,6 +2845,61 @@ TEST_F(AppSessionLifecycleTest, nothingFailsAfterAShutDown)
     EXPECT_EQ(0, prompts);
     EXPECT_EQ(0, failures);
     EXPECT_TRUE(std::empty(failed_));
+}
+
+// A client ends its process on `shut_down_finished`, so it fires once whatever the source,
+// and only when nothing is left to wait for.
+TEST_F(AppSessionLifecycleTest, aShutDownFinishesAfterTheEmbeddedSessionsClose)
+{
+    auto finishes = 0;
+    auto closing_at_finish = true;
+    auto const tag = session_.shut_down_finished.connect_scoped([this, &finishes, &closing_at_finish] {
+        ++finishes;
+        closing_at_finish = session_.is_closing();
+    });
+    session_.start();
+    ASSERT_TRUE(session_.is_embedded());
+
+    session_.shut_down();
+    EXPECT_FALSE(session_.has_shut_down());
+    ASSERT_TRUE(loop_.pump_until([&finishes] { return finishes != 0; }));
+    EXPECT_FALSE(closing_at_finish);
+    EXPECT_TRUE(session_.has_shut_down());
+    loop_.drain();
+    EXPECT_EQ(1, finishes);
+}
+
+TEST_F(AppSessionLifecycleTest, aShutDownFinishesOnTheNextTurnWithNoCloseToWaitFor)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_negotiated(server);
+    auto finishes = 0;
+    auto const tag = session_.shut_down_finished.connect_scoped([&finishes] { ++finishes; });
+
+    session_.shut_down();
+    EXPECT_EQ(0, finishes); // not while the client is still in its call
+    EXPECT_FALSE(session_.has_shut_down());
+    EXPECT_FALSE(session_.is_closing());
+    loop_.drain();
+    EXPECT_EQ(1, finishes);
+    EXPECT_TRUE(session_.has_shut_down());
+}
+
+// A process that can't get back to its event loop finishes its exit by waiting.
+TEST_F(AppSessionLifecycleTest, waitForCloseFinishesAShutDown)
+{
+    auto finishes = 0;
+    auto const tag = session_.shut_down_finished.connect_scoped([&finishes] { ++finishes; });
+    session_.start();
+    ASSERT_TRUE(session_.is_embedded());
+
+    session_.shut_down();
+    session_.wait_for_close();
+    EXPECT_EQ(1, finishes);
+    EXPECT_TRUE(session_.has_shut_down());
+
+    loop_.drain(); // the thread's own report of the finished close
+    EXPECT_EQ(1, finishes);
 }
 
 TEST_F(AppSessionLifecycleTest, aSecondShutDownDoesNothing)
