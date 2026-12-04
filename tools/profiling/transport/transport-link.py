@@ -309,18 +309,16 @@ def parse_stats(kind: str, text: str) -> dict[str, float]:
     if kind == "qdisc":
         # The data path only: the prio root (1:) adds up both paths, and 2: is the return path.
         text = "".join(q for q in re.split(r"(?=\bqdisc \w+ )", text) if not re.match(r"qdisc \w+ [12]: ", q))
-        # With --queue-ms, a netem and a tbf: drops and backlogs add up; the first counts what was sent.
+        # With --queue-ms, a netem with a tbf below it. The netem's sent, drops and backlog include the
+        # tbf's, so they come from the first qdisc; overlimits are each qdisc's own and add up.
         # Each qdisc repeats "requeues N" after its backlog; count the one in parentheses.
-        for name, pattern in (("dropped", r"\bdropped (\d+)"), ("overlimits", r"\boverlimits (\d+)"),
-                              ("requeues", r"\brequeues (\d+)\)")):
+        for name, pattern in (("overlimits", r"\boverlimits (\d+)"), ("requeues", r"\brequeues (\d+)\)")):
             values[name] = float(sum(int(n) for n in re.findall(pattern, text)))
-        if m := re.search(r"Sent (\d+) bytes (\d+) pkt", text):
-            values["sent_bytes"], values["sent_pkts"] = float(m[1]), float(m[2])
-        backlogs = re.findall(r"backlog (\d+(?:\.\d+)?)([KMG]?)b (\d+)p", text)
-        if backlogs:
+        if m := re.search(r"Sent (\d+) bytes (\d+) pkt \(dropped (\d+)", text):
+            values["sent_bytes"], values["sent_pkts"], values["dropped"] = float(m[1]), float(m[2]), float(m[3])
+        if m := re.search(r"backlog (\d+(?:\.\d+)?)([KMG]?)b (\d+)p", text):
             scale = {"": 1, "K": 1024, "M": 1024**2, "G": 1024**3}
-            values["backlog_bytes"] = sum(float(b) * scale[unit] for b, unit, _ in backlogs)
-            values["backlog_pkts"] = float(sum(int(n) for _, _, n in backlogs))
+            values["backlog_bytes"], values["backlog_pkts"] = float(m[1]) * scale[m[2]], float(m[3])
     elif kind == "snmp":
         for key, value in re.findall(r"(\w+:\w+)=(-?\d+)", text):
             values[key] = float(value)

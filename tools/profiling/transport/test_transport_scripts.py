@@ -118,15 +118,16 @@ class QueueTest(unittest.TestCase):
                 "(dropped 40, overlimits 0 requeues 0)  backlog 100b 2p requeues 0 " + QDISC)
         self.assertEqual(link.parse_stats("qdisc", QDISC), link.parse_stats("qdisc", text))
 
-    def test_two_qdiscs_add_up(self):
-        text = (QDISC + "qdisc tbf 10: parent 1:1 rate 15Mbit burst 3000b lat 50ms  Sent 99 bytes 1 pkt "
-                "(dropped 4, overlimits 9 requeues 0)  backlog 3000b 2p requeues 0 ")
+    def test_the_netem_counts_its_tbfs_drops_and_backlog(self):
+        text = (QDISC + "qdisc tbf 20: parent 10:1 rate 15Mbit burst 3000b lat 50ms  Sent 1048576 bytes 700 pkt "
+                "(dropped 3, overlimits 9 requeues 0)  backlog 15140b 10p requeues 0 ")
         values = link.parse_stats("qdisc", text)
-        self.assertEqual(7, values["dropped"])
+        self.assertEqual(3, values["dropped"])
         self.assertEqual(9, values["overlimits"])
         self.assertEqual(1, values["requeues"])
-        self.assertEqual(18140, values["backlog_bytes"])
-        self.assertEqual(1048576, values["sent_bytes"])  # the root's
+        self.assertEqual(15140, values["backlog_bytes"])
+        self.assertEqual(10, values["backlog_pkts"])
+        self.assertEqual(1048576, values["sent_bytes"])
 
 
 class ContainerTest(unittest.TestCase):
