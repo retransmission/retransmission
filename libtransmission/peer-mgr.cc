@@ -2061,6 +2061,7 @@ namespace peer_stat_helpers
         stats.progress = Percent{ have.count(), have.size() };
     }
     stats.is_utp = peer->is_utp_connection();
+    stats.transport = peer->transport_stats();
     stats.is_encrypted = peer->is_encrypted();
     stats.rate_to_peer = peer->get_piece_speed(now_msec, tr_direction::ClientToPeer);
     stats.rate_to_client = peer->get_piece_speed(now_msec, tr_direction::PeerToClient);

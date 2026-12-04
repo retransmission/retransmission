@@ -406,6 +406,11 @@ public:
         return io_->socket_address();
     }
 
+    [[nodiscard]] tr_peer_transport_stat transport_stats() const override
+    {
+        return io_->transport_stats();
+    }
+
     [[nodiscard]] std::string display_name() const override
     {
         return socket_address().display_name();

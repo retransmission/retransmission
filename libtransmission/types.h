@@ -444,6 +444,35 @@ struct tr_known_peer_stat {
     bool is_inactive = {};
 };
 
+// What a connection's transport reports about it: TCP from the kernel, µTP from libutp.
+// A value is nullopt where the transport or the platform does not report it.
+struct tr_peer_transport_stat {
+    // smoothed round-trip time and its variation
+    std::optional<uint32_t> rtt_usec;
+    std::optional<uint32_t> rtt_var_usec;
+
+    // bytes the sender may have in flight before an acknowledgement: the congestion window
+    std::optional<uint64_t> send_window;
+
+    // the largest payload a packet on this path carries: TCP's MSS, or the UDP payload of a µTP packet
+    std::optional<uint32_t> path_mtu;
+
+    // packets sent again
+    std::optional<uint64_t> retransmits;
+
+    // µTP only: the one-way queuing delays LEDBAT measures, ours and the peer's
+    std::optional<uint32_t> queue_delay_ours_usec;
+    std::optional<uint32_t> queue_delay_theirs_usec;
+
+    // µTP only: the receive window the peer advertised last, in bytes
+    std::optional<uint32_t> peer_window;
+
+    // µTP only: path MTU discovery's probes sent and lost, and the ICMP "too big" reports received
+    std::optional<uint32_t> mtu_probes;
+    std::optional<uint32_t> mtu_probes_lost;
+    std::optional<uint32_t> icmp_too_big;
+};
+
 struct tr_peer_stat {
     tr_known_peer_stat known;
 
@@ -473,6 +502,9 @@ struct tr_peer_stat {
 
     // how much of the torrent the peer has
     tr::Values::Percent progress;
+
+    // what the connection's transport reports about it
+    tr_peer_transport_stat transport;
 
     uint16_t port = {};
     uint8_t from = {};
