@@ -7,6 +7,7 @@
 
 #include <compare>
 #include <cstddef> // size_t
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -98,12 +99,27 @@ public:
         trackers_.clear();
     }
 
+    // The first line of a text that `parse()` can't take.
+    struct ParseError {
+        enum class Kind : uint8_t {
+            NotATracker, // not a URL that a tracker announces on
+            Duplicate, // the same tracker as an earlier line
+        };
+
+        size_t line = 0U; // counted from 1
+        Kind kind = Kind::NotATracker;
+        std::string url; // the line, without its surrounding whitespace
+
+        [[nodiscard]] bool operator==(ParseError const&) const = default;
+    };
+
     /**
      * Populate the announce list from a text string.
      * - One announce URL per line
      * - Blank line denotes a new tier
+     * On a line it can't take, it leaves the list as it was, names that line in `error`, and returns false.
      */
-    bool parse(std::string_view text);
+    bool parse(std::string_view text, ParseError* error = nullptr);
     [[nodiscard]] std::string to_string() const;
 
     [[nodiscard]] static std::optional<std::string> announce_to_scrape(std::string_view announce);
