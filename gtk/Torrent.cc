@@ -48,7 +48,7 @@ Glib::Value<T>& column_value_cast(Glib::ValueBase& value, Gtk::TreeModelColumn<T
     }
 }
 
-// the full row's progress line, with its time left
+// the full row's progress line and the compact row's status, with their time left
 [[nodiscard]] Glib::ustring with_time_left(Glib::ustring text, Shared const& tor)
 {
     if (tr::app::shows_time_left(tor)) {
@@ -253,7 +253,8 @@ void Torrent::Impl::notify_property_changes(Fields const& fields) const
         { Property::NAME, Shared::fields<TR_KEY_name>() },
         { Property::PERCENT_DONE, Shared::activity_percent_done_fields() },
         { Property::PERCENT_DONE_TEXT, Shared::activity_percent_done_fields() },
-        { Property::SHORT_STATUS, tr::app::CompactTorrentStatusFields | tr::app::TransferIndicatorFields },
+        { Property::SHORT_STATUS,
+          tr::app::CompactTorrentStatusFields | tr::app::TransferIndicatorFields | tr::app::ShowsTimeLeftFields },
         { Property::LONG_PROGRESS, tr::app::TorrentProgressFields | tr::app::ShowsTimeLeftFields },
         { Property::LONG_STATUS, tr::app::TorrentStatusFields | tr::app::TransferIndicatorFields },
         { Property::SENSITIVE, Shared::fields<TR_KEY_status>() },
@@ -315,7 +316,7 @@ Glib::ustring Torrent::Impl::get_short_status_text() const
         text = fmt::format("{:s} {:s}", transfer, text);
     }
 
-    return text;
+    return with_time_left(std::move(text), tor);
 }
 
 Glib::ustring Torrent::Impl::get_long_progress_text() const
