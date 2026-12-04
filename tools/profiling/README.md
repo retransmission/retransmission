@@ -106,9 +106,10 @@ sudo BLOCK_PROFILING=OFF PEER_TRANSPORT=utp bash tools/profiling/run.sh
 ```
 
 The two daemons share one container and talk over loopback, which has no delay and no
-bottleneck. `LINK_RATE_MBIT` gives that path a rate limit at an Ethernet MTU, as
-`transport/transport-link.py` does: netem adds `LINK_RTT_MS` (default 0), then tbf limits the
-rate into a queue of `LINK_QUEUE_MS` (default 50). Unset, loopback is left as it is.
+bottleneck. `LINK_RATE_MBIT` gives that path a rate limit at an Ethernet MTU: netem adds
+`LINK_RTT_MS` (default 0), then tbf limits the rate into a queue of `LINK_QUEUE_MS` (default 50).
+Both directions share that queue, so the leech's ACKs wait behind the seed's data;
+`transport/transport-link.py` gives them a path of their own. Unset, loopback is left as it is.
 
 ```sh
 sudo BLOCK_PROFILING=OFF PEER_TRANSPORT=utp LINK_RATE_MBIT=1000 LINK_RTT_MS=20 bash tools/profiling/run.sh
