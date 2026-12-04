@@ -14,8 +14,6 @@
 
 #include <gtkmm/checkbutton.h>
 
-#include <glibmm/ustring.h>
-
 #include <memory>
 #include <vector>
 
@@ -92,7 +90,8 @@ RelocateDialog::Impl::Impl(
     dialog_.signal_response().connect(sigc::mem_fun(*this, &Impl::onResponse));
 
     auto const choices = core_->location_choices(torrent_ids_);
-    chooser_->set_recent_paths({ std::begin(choices.recent_paths), std::end(choices.recent_paths) });
+    chooser_->set_recent_paths(choices.recent_paths);
+    chooser_->set_session(core_);
     chooser_->set_filename(choices.location);
     (choices.move ? move_tb_ : gtr_get_widget<Gtk::CheckButton>(builder, "find_data_radio"))->set_active(true);
 }
