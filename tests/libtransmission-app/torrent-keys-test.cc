@@ -49,6 +49,7 @@ TEST(TorrentKeysTest, statsSetsOmitTheInfoOnlyFields)
         EXPECT_FALSE(has(set, TR_KEY_name));
         EXPECT_FALSE(has(set, TR_KEY_hash_string));
         EXPECT_FALSE(has(set, TR_KEY_added_date));
+        EXPECT_FALSE(has(set, TR_KEY_current_dir));
     }
 }
 
@@ -60,6 +61,13 @@ TEST(TorrentKeysTest, carriesTheFieldsBothClientsShow)
     EXPECT_TRUE(has(TorrentKeySet::MainStats, TR_KEY_is_stalled));
     EXPECT_TRUE(has(TorrentKeySet::MainInfo, TR_KEY_tracker_list));
     EXPECT_TRUE(has(TorrentKeySet::DetailStats, TR_KEY_webseeds_ex));
+}
+
+// Only an edit moves a torrent's files, so `current_dir` travels with
+// `download_dir`: every listed torrent has it, not only a details dialog's.
+TEST(TorrentKeysTest, currentDirTravelsWithTheDownloadDir)
+{
+    EXPECT_TRUE(has(TorrentKeySet::MainInfo, TR_KEY_current_dir));
 }
 
 // `edit_date` tells a `torrent_set` re-fetch that the metainfo changed; `labels`
