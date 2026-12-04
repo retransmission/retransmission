@@ -73,23 +73,6 @@ TEST_F(TorrentMagnetTest, getMetadataPieceAfterTrackerEdit)
 
 TEST_F(TorrentMagnetTest, setMetadataPiece)
 {
-    static auto constexpr InfoDictBase64 =
-        "ZDU6ZmlsZXNsZDY6bGVuZ3RoaTEwNDg1NzZlNDpwYXRobDc6MTA0ODU3NmVlZDY6bGVuZ3RoaTQw"
-        "OTZlNDpwYXRobDQ6NDA5NmVlZDY6bGVuZ3RoaTUxMmU0OnBhdGhsMzo1MTJlZWU0Om5hbWUyNDpm"
-        "aWxlcy1maWxsZWQtd2l0aC16ZXJvZXMxMjpwaWVjZSBsZW5ndGhpMzI3NjhlNjpwaWVjZXM2NjA6"
-        "UYhDGEm0YTFS/XvbpqP/Ck/WQktRiEMYSbRhMVL9e9umo/8KT9ZCS1GIQxhJtGExUv1726aj/wpP"
-        "1kJLUYhDGEm0YTFS/XvbpqP/Ck/WQktRiEMYSbRhMVL9e9umo/8KT9ZCS1GIQxhJtGExUv1726aj"
-        "/wpP1kJLUYhDGEm0YTFS/XvbpqP/Ck/WQktRiEMYSbRhMVL9e9umo/8KT9ZCS1GIQxhJtGExUv17"
-        "26aj/wpP1kJLUYhDGEm0YTFS/XvbpqP/Ck/WQktRiEMYSbRhMVL9e9umo/8KT9ZCS1GIQxhJtGEx"
-        "Uv1726aj/wpP1kJLUYhDGEm0YTFS/XvbpqP/Ck/WQktRiEMYSbRhMVL9e9umo/8KT9ZCS1GIQxhJ"
-        "tGExUv1726aj/wpP1kJLUYhDGEm0YTFS/XvbpqP/Ck/WQktRiEMYSbRhMVL9e9umo/8KT9ZCS1GI"
-        "QxhJtGExUv1726aj/wpP1kJLUYhDGEm0YTFS/XvbpqP/Ck/WQktRiEMYSbRhMVL9e9umo/8KT9ZC"
-        "S1GIQxhJtGExUv1726aj/wpP1kJLUYhDGEm0YTFS/XvbpqP/Ck/WQktRiEMYSbRhMVL9e9umo/8K"
-        "T9ZCS1GIQxhJtGExUv1726aj/wpP1kJLUYhDGEm0YTFS/XvbpqP/Ck/WQktRiEMYSbRhMVL9e9um"
-        "o/8KT9ZCS1GIQxhJtGExUv1726aj/wpP1kJLUYhDGEm0YTFS/XvbpqP/Ck/WQktRiEMYSbRhMVL9"
-        "e9umo/8KT9ZCS1GIQxhJtGExUv1726aj/wpP1kJLUYhDGEm0YTFS/XvbpqP/Ck/WQktRiEMYSbRh"
-        "MVL9e9umo/8KT9ZCSzpX+QPk899JzAVbjTNoaVd8IP9dNzpwcml2YXRlaTBlZQ==";
-
     auto* const tor = zeroTorrentMagnetInit();
     EXPECT_NE(nullptr, tor);
     EXPECT_FALSE(tor->has_metainfo());
@@ -97,12 +80,13 @@ TEST_F(TorrentMagnetTest, setMetadataPiece)
     EXPECT_EQ(tor->get_metadata_percent().total(), 0U);
     EXPECT_FALSE(tor->get_metadata_percent().is_complete());
 
-    auto const metainfo_benc = tr_base64_decode(InfoDictBase64);
+    auto const metainfo_benc = tr_base64_decode(ZeroTorrentInfoDictBase64);
     auto const metainfo_size = std::size(metainfo_benc);
+    auto const size = static_cast<int64_t>(metainfo_size);
     EXPECT_LE(metainfo_size, MetadataPieceSize);
     session_->run_in_session_thread([&] {
-        tor->maybe_start_metadata_transfer(metainfo_size);
-        tor->set_metadata_piece(0, std::data(metainfo_benc), metainfo_size);
+        EXPECT_EQ(0, tor->get_next_metadata_request(size, tr_time()));
+        tor->set_metadata_piece(size, 0, std::data(metainfo_benc), metainfo_size);
     });
 
     EXPECT_TRUE(waitFor([tor] { return tor->has_metainfo(); }, 5s));
@@ -110,6 +94,111 @@ TEST_F(TorrentMagnetTest, setMetadataPiece)
     EXPECT_TRUE(tor->get_metadata_percent().is_complete());
     EXPECT_EQ(tor->get_metadata_percent().have(), metainfo_size);
     EXPECT_EQ(tor->get_metadata_percent().total(), metainfo_size);
+}
+
+TEST_F(TorrentMagnetTest, wrongSizeDoesNotBlockRightSize)
+{
+    auto* const tor = zeroTorrentMagnetInit();
+    ASSERT_NE(nullptr, tor);
+
+    auto const metainfo_benc = tr_base64_decode(ZeroTorrentInfoDictBase64);
+    auto const size = static_cast<int64_t>(std::size(metainfo_benc));
+    auto const garbage = std::string(MetadataPieceSize, 'x');
+    static auto constexpr WrongSize = int64_t{ MetadataPieceSize + 1 };
+
+    // one peer announced a wrong size before another announced the right one
+    blockingRunInSessionThread([&] {
+        auto const now = tr_time();
+        EXPECT_EQ(0, tor->get_next_metadata_request(WrongSize, now));
+        EXPECT_EQ(0, tor->get_next_metadata_request(size, now));
+
+        // the wrong size's piece doesn't fit the right size
+        tor->set_metadata_piece(WrongSize, 0, std::data(garbage), std::size(garbage));
+        tor->set_metadata_piece(size, 0, std::data(garbage), std::size(garbage));
+        EXPECT_EQ(std::size(garbage), tor->get_metadata_percent().have());
+        EXPECT_EQ(static_cast<uint64_t>(WrongSize), tor->get_metadata_percent().total());
+
+        tor->set_metadata_piece(size, 0, std::data(metainfo_benc), std::size(metainfo_benc));
+    });
+
+    EXPECT_TRUE(waitForInSessionThread([tor] { return tor->has_metainfo(); }, 5000));
+    EXPECT_EQ(tor->info_hash(), tr_sha1::digest(getMetadata(*tor)));
+}
+
+TEST_F(TorrentMagnetTest, failedSizeIsRedownloaded)
+{
+    auto* const tor = zeroTorrentMagnetInit();
+    ASSERT_NE(nullptr, tor);
+
+    auto const metainfo_benc = tr_base64_decode(ZeroTorrentInfoDictBase64);
+    auto const size = static_cast<int64_t>(std::size(metainfo_benc));
+    auto const garbage = std::string(std::size(metainfo_benc), 'x');
+
+    // a piece that doesn't match the info hash
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(0, tor->get_next_metadata_request(size, tr_time()));
+        tor->set_metadata_piece(size, 0, std::data(garbage), std::size(garbage));
+    });
+    EXPECT_TRUE(waitForInSessionThread([tor] { return tor->get_metadata_percent().total() == 0U; }, 5000));
+    EXPECT_FALSE(tor->has_metainfo());
+
+    // the next request starts that size over
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(0, tor->get_next_metadata_request(size, tr_time()));
+        tor->set_metadata_piece(size, 0, std::data(metainfo_benc), std::size(metainfo_benc));
+    });
+    EXPECT_TRUE(waitForInSessionThread([tor] { return tor->has_metainfo(); }, 5000));
+}
+
+TEST_F(TorrentMagnetTest, unaskedSizeIsForgotten)
+{
+    auto* const tor = zeroTorrentMagnetInit();
+    ASSERT_NE(nullptr, tor);
+
+    auto const data = std::string(MetadataPieceSize, 'x');
+    static auto constexpr Abandoned = int64_t{ MetadataPieceSize } * 2;
+    static auto constexpr Fetched = int64_t{ MetadataPieceSize } * 3;
+
+    blockingRunInSessionThread([&] {
+        auto const now = tr_time();
+        EXPECT_EQ(0, tor->get_next_metadata_request(Abandoned, now));
+        tor->set_metadata_piece(Abandoned, 0, std::data(data), std::size(data));
+        EXPECT_EQ(0, tor->get_next_metadata_request(Fetched, now));
+        EXPECT_EQ(static_cast<uint64_t>(Abandoned), tor->get_metadata_percent().total());
+
+        // a minute later, only `Fetched` is still being asked for
+        EXPECT_EQ(1, tor->get_next_metadata_request(Fetched, now + 60));
+        EXPECT_EQ(static_cast<uint64_t>(Fetched), tor->get_metadata_percent().total());
+        EXPECT_EQ(0U, tor->get_metadata_percent().have());
+    });
+}
+
+TEST_F(TorrentMagnetTest, sizesShareOneMemoryLimit)
+{
+    auto* const tor = zeroTorrentMagnetInit();
+    ASSERT_NE(nullptr, tor);
+
+    auto const data = std::string(MetadataPieceSize, 'x');
+    static auto constexpr Biggest = int64_t{ tr_metadata_download::MaxMetadataSize };
+    static auto constexpr Small = int64_t{ MetadataPieceSize } * 3;
+
+    blockingRunInSessionThread([&] {
+        auto const now = tr_time();
+        EXPECT_EQ(0, tor->get_next_metadata_request(Biggest, now));
+        EXPECT_EQ(0, tor->get_next_metadata_request(Small, now));
+
+        // all but the last piece of the biggest size, then a piece of another size: exactly the limit
+        for (auto piece = int64_t{}; piece < (Biggest / MetadataPieceSize) - 1; ++piece) {
+            tor->set_metadata_piece(Biggest, piece, std::data(data), std::size(data));
+        }
+        tor->set_metadata_piece(Small, 0, std::data(data), std::size(data));
+        EXPECT_EQ(static_cast<uint64_t>(Biggest), tor->get_metadata_percent().total());
+
+        // one more piece is over the limit, so the other size is dropped
+        tor->set_metadata_piece(Small, 1, std::data(data), std::size(data));
+        EXPECT_EQ(static_cast<uint64_t>(Small), tor->get_metadata_percent().total());
+        EXPECT_EQ(uint64_t{ MetadataPieceSize } * 2U, tor->get_metadata_percent().have());
+    });
 }
 
 TEST_F(TorrentMagnetTest, metadataHaveCountsReceivedBytes)
@@ -121,12 +210,18 @@ TEST_F(TorrentMagnetTest, metadataHaveCountsReceivedBytes)
     EXPECT_EQ(download.get_metadata_size(), Size);
     EXPECT_EQ(download.get_metadata_have(), 0U);
 
-    auto const data = std::vector<char>(MetadataPieceSize, 'x');
-    EXPECT_FALSE(download.set_metadata_piece(1, std::data(data), LastPieceSize));
+    auto const first = std::vector<char>(MetadataPieceSize, 'a');
+    auto const last = std::vector<char>(LastPieceSize, 'b');
+    EXPECT_FALSE(download.set_metadata_piece(1, std::data(last), std::size(last)));
     EXPECT_EQ(download.get_metadata_have(), LastPieceSize);
 
-    EXPECT_TRUE(download.set_metadata_piece(0, std::data(data), MetadataPieceSize));
+    EXPECT_TRUE(download.set_metadata_piece(0, std::data(first), std::size(first)));
     EXPECT_EQ(download.get_metadata_have(), Size);
+
+    // pieces are joined in order, not arrival order
+    auto expected = first;
+    expected.insert(std::end(expected), std::begin(last), std::end(last));
+    EXPECT_EQ(expected, download.get_metadata());
 }
 
 } // namespace tr::test

@@ -7,10 +7,12 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -21,9 +23,13 @@
 
 #include <event2/util.h>
 
+#include <fmt/format.h>
+
 #include <gtest/gtest.h>
 
 #include <libtransmission/bitfield.h>
+#include <libtransmission/crypto-utils.h> // tr_base64_decode()
+#include <libtransmission/error.h>
 #include <libtransmission/net.h>
 #include <libtransmission/peer-io.h>
 #include <libtransmission/peer-mgr.h>
@@ -41,6 +47,62 @@ namespace tr::test
 {
 namespace
 {
+// a length-prefixed peer message
+[[nodiscard]] std::string makeMessage(uint8_t const id, std::string_view const payload)
+{
+    auto message = std::string{};
+    auto const length = static_cast<uint32_t>(std::size(payload) + 1U);
+    for (auto const shift : { 24U, 16U, 8U, 0U }) {
+        message.push_back(static_cast<char>(length >> shift));
+    }
+    message.push_back(static_cast<char>(id));
+    message.append(payload);
+    return message;
+}
+
+// our ut_metadata id, which the test peers also announce as theirs
+auto constexpr UtMetadataId = uint8_t{ 3U };
+
+[[nodiscard]] std::string makeLtepMessage(uint8_t const ltep_id, std::string_view const payload)
+{
+    auto body = std::string(1U, static_cast<char>(ltep_id));
+    body.append(payload);
+    return makeMessage(20U, body);
+}
+
+[[nodiscard]] std::string makeLtepHandshake(size_t const metadata_size)
+{
+    return makeLtepMessage(0U, fmt::format("d1:md11:ut_metadatai{}ee13:metadata_sizei{}ee", UtMetadataId, metadata_size));
+}
+
+[[nodiscard]] std::string makeMetadataData(size_t const total_size, int const piece, std::string_view const data)
+{
+    auto const dict = fmt::format("d8:msg_typei1e5:piecei{}e10:total_sizei{}ee", piece, total_size);
+    return makeLtepMessage(UtMetadataId, dict + std::string{ data });
+}
+
+auto constexpr MetadataRequest0 = "d8:msg_typei0e5:piecei0ee"sv;
+auto constexpr MetadataRequest1 = "d8:msg_typei0e5:piecei1ee"sv;
+auto constexpr MetadataReject0 = "d8:msg_typei2e5:piecei0ee"sv;
+auto constexpr MetadataReject1 = "d8:msg_typei2e5:piecei1ee"sv;
+
+// a macOS socketpair holds 8 KiB, less than a metadata piece, so this may take several sends
+void sendAll(tr_socket_t const sock, std::string_view bytes)
+{
+    auto const deadline = std::chrono::steady_clock::now() + 5s;
+    while (!std::empty(bytes)) {
+        if (auto const sent = send(sock, std::data(bytes), std::size(bytes), 0); sent > 0) {
+            bytes.remove_prefix(static_cast<size_t>(sent));
+            continue;
+        }
+
+        auto const err = EVUTIL_SOCKET_ERROR();
+        ASSERT_TRUE(tr_error::is_transient(err)) << err;
+        ASSERT_TRUE(std::chrono::steady_clock::now() < deadline) << "the peer never drained its socket";
+        std::this_thread::sleep_for(1ms);
+    }
+}
+
 class PeerMsgsTest : public SessionTest
 {
 protected:
@@ -74,14 +136,62 @@ protected:
     // Appends whatever the newest peer has received to `received`.
     void receive(std::string& received) const
     {
+        receive(peer_sockets_.back(), received);
+    }
+
+    // Appends whatever the peer at `sock` has received to `received`.
+    static void receive(tr_socket_t const sock, std::string& received)
+    {
         auto buf = std::array<char, 4096>{};
         for (;;) {
-            auto const n = recv(peer_sockets_.back(), std::data(buf), std::size(buf), 0);
+            auto const n = recv(sock, std::data(buf), std::size(buf), 0);
             if (n <= 0) {
                 break;
             }
             received.append(std::data(buf), static_cast<size_t>(n));
         }
+    }
+
+    // A peer of `tor`, and the socket that the test talks to it through.
+    [[nodiscard]] std::pair<std::shared_ptr<tr_peerMsgs>, tr_socket_t> makePeer(tr_torrent& tor)
+    {
+        auto io = makeIo();
+        auto msgs = blockingRunInSessionThread([&tor, &io] {
+            auto info = std::make_shared<tr_peer_info>(
+                *tr_address::from_string("127.0.0.1"),
+                uint8_t{},
+                TR_PEER_FROM_INCOMING,
+                [] { return tr_port{}; });
+            auto peer = tr_peerMsgs::create(tor, std::move(info), io, tr_peer_id_t{}, [](auto...) {}, nullptr);
+            // outside the bandwidth tree, nothing else enables reading
+            io->set_enabled(tr_direction::Down, true);
+            return peer;
+        });
+        return { std::move(msgs), peer_sockets_.back() };
+    }
+
+    // Appends what the peer at `sock` receives to `received` until it holds `bytes`.
+    [[nodiscard]] bool waitForReceived(tr_socket_t const sock, std::string& received, std::string_view const bytes)
+    {
+        return waitForInSessionThread(
+            [&] {
+                receive(sock, received);
+                return received.contains(bytes);
+            },
+            5000);
+    }
+
+    // Calls `pulse` in the session thread until the peer at `sock` is asked for metadata piece 0.
+    [[nodiscard]] bool waitForMetadataRequest(tr_socket_t const sock, std::function<void()> const& pulse)
+    {
+        auto received = std::string{};
+        return waitForInSessionThread(
+            [&] {
+                pulse();
+                receive(sock, received);
+                return received.contains(MetadataRequest0);
+            },
+            5000);
     }
 
     // Each peer needs its own port, or the peer manager treats it as already connected.
@@ -117,20 +227,14 @@ protected:
         // Real peers send their bitfield a round trip after the handshake.
         std::this_thread::sleep_for(300ms);
 
-        wire.clear();
         auto pieces = tr_bitfield{ tor->piece_count() };
         if (remote_is_seed) {
             pieces.set_has_all();
         }
         auto const raw = pieces.raw();
-        auto const length = static_cast<uint32_t>(std::size(raw) + 1U);
-        for (auto const shift : { 24U, 16U, 8U, 0U }) {
-            wire.push_back(static_cast<char>(length >> shift));
-        }
-        wire.push_back('\5'); // Bitfield
-        wire.append(reinterpret_cast<char const*>(std::data(raw)), std::size(raw));
+        wire = makeMessage(5U, { reinterpret_cast<char const*>(std::data(raw)), std::size(raw) }); // Bitfield
         if (!remote_is_seed) {
-            wire.append("\0\0\0\1\2", 5); // Interested
+            wire += makeMessage(2U, {}); // Interested
         }
         ASSERT_EQ(static_cast<int>(std::size(wire)), send(peer_socket, std::data(wire), std::size(wire), 0));
     }
@@ -506,5 +610,107 @@ TEST_F(PeerMsgsOneSlotTest, WaitingDownloaderIsUnchokedWhenSlotHolderDisconnects
     peer_sockets_.erase(std::begin(peer_sockets_));
 
     EXPECT_TRUE(waitForWaitingPeerUnchoke(tor));
+}
+
+TEST_F(PeerMsgsTest, wrongMetadataSizeDoesNotBlockRightSize)
+{
+    auto* const tor = zeroTorrentMagnetInit();
+    ASSERT_NE(nullptr, tor);
+    auto const info_dict = tr_base64_decode(ZeroTorrentInfoDictBase64);
+    auto const size = std::size(info_dict);
+
+    // the first peer announces one byte too many and never answers
+    auto [wrong, wrong_sock] = makePeer(*tor);
+    sendAll(wrong_sock, makeLtepHandshake(size + 1U));
+    ASSERT_TRUE(waitForMetadataRequest(wrong_sock, [&] { wrong->pulse(); }));
+
+    auto [right, right_sock] = makePeer(*tor);
+    sendAll(right_sock, makeLtepHandshake(size));
+    ASSERT_TRUE(waitForMetadataRequest(right_sock, [&] { right->pulse(); }));
+    sendAll(right_sock, makeMetadataData(size, 0, info_dict));
+    EXPECT_TRUE(waitForInSessionThread([tor] { return tor->has_metainfo(); }, 5000));
+
+    blockingRunInSessionThread([&] {
+        wrong.reset();
+        right.reset();
+    });
+}
+
+TEST_F(PeerMsgsTest, unrequestedMetadataPieceIsIgnored)
+{
+    auto* const tor = zeroTorrentMagnetInit();
+    ASSERT_NE(nullptr, tor);
+    static auto constexpr LastPieceSize = size_t{ 100U };
+    static auto constexpr Size = MetadataPieceSize + LastPieceSize;
+    auto const piece_0 = std::string(MetadataPieceSize, 'a');
+    auto const piece_1 = std::string(LastPieceSize, 'b');
+
+    auto [msgs, sock] = makePeer(*tor);
+    sendAll(sock, makeLtepHandshake(Size));
+
+    // Our handshake reply shows that the peer's was read.
+    // Then one pulse asks for piece 0 only.
+    auto received = std::string{};
+    ASSERT_TRUE(waitForReceived(sock, received, "11:ut_metadata"sv));
+    blockingRunInSessionThread([&] { msgs->pulse(); });
+    ASSERT_TRUE(waitForReceived(sock, received, MetadataRequest0));
+
+    // Piece 1, which wasn't asked for.
+    // Our reply to the request after it shows that it was read.
+    sendAll(sock, makeMetadataData(Size, 1, piece_1) + makeLtepMessage(UtMetadataId, MetadataRequest0));
+    ASSERT_TRUE(waitForReceived(sock, received, MetadataReject0));
+    EXPECT_EQ(0U, blockingRunInSessionThread([tor] { return tor->get_metadata_percent().have(); }));
+
+    // piece 0, which was
+    sendAll(sock, makeMetadataData(Size, 0, piece_0));
+    EXPECT_TRUE(
+        waitForInSessionThread([tor] { return tor->get_metadata_percent().have() == uint64_t{ MetadataPieceSize }; }, 5000));
+
+    blockingRunInSessionThread([&] { msgs.reset(); });
+}
+
+TEST_F(PeerMsgsTest, eachMetadataReplyAnswersOneRequest)
+{
+    auto* const tor = zeroTorrentMagnetInit();
+    ASSERT_NE(nullptr, tor);
+    static auto constexpr Size = MetadataPieceSize + size_t{ 100U };
+
+    auto [msgs, sock] = makePeer(*tor);
+    sendAll(sock, makeLtepHandshake(Size));
+    auto received = std::string{};
+    ASSERT_TRUE(waitForReceived(sock, received, "11:ut_metadata"sv));
+
+    // pulses in the session thread once a requested piece may be asked for again
+    auto const pulse_later = [&msgs] {
+        auto const now = tr_time();
+        tr_timeUpdate(now + 4);
+        msgs->pulse();
+        tr_timeUpdate(now);
+    };
+
+    // Pieces 0 and 1 are asked for, then nothing more while both are unanswered.
+    // Our reply to a request shows that what the pulses sent has arrived.
+    blockingRunInSessionThread([&] {
+        msgs->pulse();
+        msgs->pulse();
+        pulse_later();
+    });
+    sendAll(sock, makeLtepMessage(UtMetadataId, MetadataRequest0));
+    ASSERT_TRUE(waitForReceived(sock, received, MetadataReject0));
+    EXPECT_TRUE(received.contains(MetadataRequest0));
+    EXPECT_TRUE(received.contains(MetadataRequest1));
+    EXPECT_EQ(received.find(MetadataRequest0), received.rfind(MetadataRequest0)) << "a third request was sent";
+
+    // rejecting piece 1 frees a request, which asks for piece 0 again
+    sendAll(sock, makeLtepMessage(UtMetadataId, MetadataReject1));
+    ASSERT_TRUE(waitForMetadataRequest(sock, pulse_later));
+
+    // rejecting one request for piece 0 leaves the other, which the piece answers
+    auto const piece_0 = std::string(MetadataPieceSize, 'a');
+    sendAll(sock, makeLtepMessage(UtMetadataId, MetadataReject0) + makeMetadataData(Size, 0, piece_0));
+    EXPECT_TRUE(
+        waitForInSessionThread([tor] { return tor->get_metadata_percent().have() == uint64_t{ MetadataPieceSize }; }, 5000));
+
+    blockingRunInSessionThread([&] { msgs.reset(); });
 }
 } // namespace tr::test
