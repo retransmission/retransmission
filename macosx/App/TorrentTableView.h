@@ -7,7 +7,7 @@
 @class Torrent;
 @class Controller;
 
-@interface TorrentTableView : NSOutlineView<NSOutlineViewDelegate, NSAnimationDelegate, NSPopoverDelegate, NSMenuItemValidation>
+@interface TorrentTableView : NSOutlineView<NSOutlineViewDelegate, NSPopoverDelegate, NSMenuItemValidation>
 
 @property(nonatomic, weak) Controller* fController;
 
@@ -27,8 +27,6 @@
 
 - (void)hoverEventBeganForView:(id)view;
 - (void)hoverEventEndedForView:(id)view;
-
-- (void)toggleGroupRowRatio;
 
 - (void)togglePiecesBar;
 @property(nonatomic, readonly) CGFloat piecesBarPercent;
