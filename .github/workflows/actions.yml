@@ -252,6 +252,89 @@ jobs:
       - name: Finalize ccache
         uses: $/.github/actions/finalize-ccache
 
+  tsan-tests-linux:
+    runs-on: ubuntu-latest
+    needs: [ what-to-make ]
+    if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
+    steps:
+      - name: Show Configuration
+        run: |
+          echo '${{ toJSON(needs) }}'
+          echo '${{ toJSON(runner) }}'
+          cat /etc/os-release
+      - name: Get Source
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Get Dependencies
+        uses: ./.github/actions/install-deps
+        with:
+          compiler: clang
+          use-sudo: true
+      - name: Set up ThreadSanitizer
+        run: |
+          # The runtime aborts with "unexpected memory mapping" when the
+          # kernel randomizes more mmap address bits than its layout allows.
+          if (( $(sysctl -n vm.mmap_rnd_bits) > 28 )); then
+            sudo sysctl -w vm.mmap_rnd_bits=28
+          fi
+          # Suppressions match function names, so every report must be symbolized.
+          clang_major=$(clang -dumpversion | cut -d. -f1)
+          symbolizer=$(command -v "llvm-symbolizer-$clang_major" || command -v llvm-symbolizer || true)
+          if [[ -z "$symbolizer" ]]; then
+            echo "::error::no llvm-symbolizer for clang $clang_major"
+            exit 1
+          fi
+          options=(
+            "suppressions=$GITHUB_WORKSPACE/tests/libtransmission/tsan-suppressions.txt"
+            "external_symbolizer_path=$symbolizer"
+            halt_on_error=0
+            second_deadlock_stack=1
+          )
+          echo "TSAN_OPTIONS=${options[*]}" >> "$GITHUB_ENV"
+      - name: Setup ccache
+        uses: ./.github/actions/setup-ccache
+      - name: Configure
+        run: |
+          cmake \
+            -S . \
+            -B obj \
+            -G Ninja \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_COMPILER='clang++' \
+            -DCMAKE_CXX_FLAGS='-gdwarf-4 -O1 -fno-omit-frame-pointer -fsanitize=thread' \
+            -DCMAKE_C_COMPILER='clang' \
+            -DCMAKE_C_FLAGS='-gdwarf-4 -O1 -fno-omit-frame-pointer -fsanitize=thread' \
+            -DENABLE_CLI=OFF \
+            -DENABLE_DAEMON=OFF \
+            -DENABLE_GTK=OFF \
+            -DENABLE_IPO=OFF \
+            -DENABLE_MAC=OFF \
+            -DENABLE_QT=OFF \
+            -DENABLE_TESTS=ON \
+            -DENABLE_UTILS=OFF \
+            -DREBUILD_WEB=OFF \
+            -DRUN_CLANG_TIDY=OFF \
+            -DUSE_SYSTEM_DEFAULT=ON \
+            -DUSE_SYSTEM_DHT=OFF `# Not packaged in Ubuntu` \
+            -DUSE_SYSTEM_FMT=AUTO `# distro may not have fmt >= FMT_MINIMUM` \
+            -DUSE_SYSTEM_SIGSLOT=OFF `# Not packaged in Ubuntu` \
+            -DUSE_SYSTEM_SIMDUTF=OFF `# TODO: YES in 26.04` \
+            -DUSE_SYSTEM_SMALL=OFF `# Not packaged in Ubuntu` \
+            -DUSE_SYSTEM_UTP=OFF `# Not packaged in Ubuntu`
+      - name: Make
+        run: cmake --build obj --config Debug --target libtransmission-test
+      - name: Test with ThreadSanitizer
+        uses: ./.github/actions/run-tests
+        with:
+          build-dir: obj
+          build-config: Debug
+          include-regex: '^LT\.'
+      - name: Finalize ccache
+        uses: ./.github/actions/finalize-ccache
+
   sanitizer-tests-macos-26:
     runs-on: macos-26
     permissions:
@@ -2224,7 +2307,7 @@ jobs:
     # by main. Families that stop being produced age out through the
     # provider's 7-day unused-entry eviction.
     # Runs only on pushes to main: PR runs from forks get a read-only token.
-    needs: [ android, clang-tidy-linux, clang-tidy-windows, crypto, debian, freebsd, macos-cmake-arm64-tar-26, macos-cmake-intel-git-15, netbsd, openbsd, rhel-family, s390x, sanitizer-tests-linux, sanitizer-tests-macos-26, sanitizer-tests-windows, ubuntu-24-04-arm64, utp-disabled, windows ]
+    needs: [ android, clang-tidy-linux, clang-tidy-windows, crypto, debian, freebsd, macos-cmake-arm64-tar-26, macos-cmake-intel-git-15, netbsd, openbsd, rhel-family, s390x, sanitizer-tests-linux, sanitizer-tests-macos-26, sanitizer-tests-windows, tsan-tests-linux, ubuntu-24-04-arm64, utp-disabled, windows ]
     if: ${{ always() && github.event_name == 'push' }}
     runs-on: ubuntu-slim
     permissions:

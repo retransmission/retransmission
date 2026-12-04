@@ -74,8 +74,6 @@ protected:
         SessionTest::SetUp();
     }
 
-    static auto constexpr MaxWaitMsec = 3000;
-
     [[nodiscard]] int setLocation(tr_torrent* const tor, std::string_view const path, bool const move = true)
     {
         auto& state = newLocationState();
