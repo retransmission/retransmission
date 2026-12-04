@@ -108,11 +108,9 @@ template<typename Predicate>
     return dialog;
 }
 
-// Building the dialog kicks off FreeSpaceLabel's async free-space request, which
-// runs on a tr::app::RpcQueue. That queue keeps a reference to itself until it
-// finishes, so it must run to completion before teardown or the never-finished
-// queue leaks under LSan. A successful reply replaces the label's "Calculating…"
-// placeholder, proving the queue reached its final step and released itself.
+// Building the dialog sends FreeSpaceLabel's free-space request. Waits until the
+// answer replaces the label's "Calculating…" placeholder, so no reply is still
+// in flight when the test tears down.
 [[nodiscard]] bool drainFreeSpace(OptionsDialog& dialog)
 {
     auto* const label = dialog.findChild<FreeSpaceLabel*>();

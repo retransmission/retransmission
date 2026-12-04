@@ -7,88 +7,58 @@
 
 #include <utility>
 
-#include <QtCore/QDir>
+#include <QtCore/QStringList>
 
 #include <QtWidgets/QComboBox>
+#include <QtWidgets/QDialogButtonBox>
 #include <QtWidgets/QLineEdit>
 
-#include <libtransmission/quark.h>
+#include <libtransmission-app/session.h>
 
-#include "Prefs.h"
 #include "Session.h"
-#include "TorrentModel.h"
 #include "Utils.h"
 
-// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
-bool RelocateDialog::move_flag = true;
-
-void RelocateDialog::onSetLocation()
-{
-    session_.set_torrent_location(ids_, newLocation().toStdString(), move_flag);
-    close();
-}
-
-void RelocateDialog::onMoveToggled(bool b) const
-{
-    move_flag = b;
-}
-
-RelocateDialog::RelocateDialog(
-    Session& session,
-    Prefs const& prefs,
-    TorrentModel const& model,
-    tr::app::TorrentList::Ids ids,
-    QWidget* parent)
+RelocateDialog::RelocateDialog(Session& session, tr::app::TorrentList::Ids ids, QWidget* const parent)
     : BaseDialog{ parent }
     , session_{ session }
     , ids_{ std::move(ids) }
 {
     ui_.setupUi(this);
 
-    QString path;
+    auto const choices = session_.location_choices(ids_);
 
-    for (int const id : ids_) {
-        auto const* const tor = model.list().find(id);
-        auto const tor_path = tor != nullptr ? Utils::qstringFromUtf8(tor->download_dir().sv()) : QString{};
-
-        if (path.isEmpty()) {
-            path = tor_path;
-        } else if (path != tor_path) {
-            if (session_.is_local_filesystem()) {
-                path = QDir::homePath();
-            } else {
-                path = QDir::rootPath();
-            }
-
-            break;
-        }
+    auto recent_paths = QStringList{};
+    for (auto const& path : choices.recent_paths) {
+        recent_paths << Utils::qstringFromUtf8(path);
     }
+
+    auto const location = Utils::qstringFromUtf8(choices.location);
 
     if (session_.is_local_filesystem()) {
         ui_.newLocationStack->setCurrentWidget(ui_.newLocationButton);
         ui_.newLocationButton->setMode(PathButton::DirectoryMode);
         ui_.newLocationButton->setTitle(tr("Select Location"));
-        ui_.newLocationButton->setPath(path);
-        ui_.newLocationButton->setRecentPaths(prefs.get<QStringList>(TR_KEY_recent_relocate_paths));
+        ui_.newLocationButton->setRecentPaths(recent_paths);
+        ui_.newLocationButton->setPath(location);
     } else {
         ui_.newLocationStack->setCurrentWidget(ui_.newLocationCombo);
-        ui_.newLocationCombo->addItems(prefs.get<QStringList>(TR_KEY_recent_relocate_paths));
-        ui_.newLocationCombo->setCurrentText(path);
+        ui_.newLocationCombo->addItems(recent_paths);
+        ui_.newLocationCombo->setCurrentText(location);
         ui_.newLocationCombo->lineEdit()->selectAll();
     }
 
     ui_.newLocationStack->setFixedHeight(ui_.newLocationStack->currentWidget()->sizeHint().height());
     ui_.newLocationLabel->setBuddy(ui_.newLocationStack->currentWidget());
+    (choices.move ? ui_.moveDataRadio : ui_.findDataRadio)->setChecked(true);
 
-    if (move_flag) {
-        ui_.moveDataRadio->setChecked(true);
-    } else {
-        ui_.findDataRadio->setChecked(true);
-    }
-
-    connect(ui_.moveDataRadio, &QAbstractButton::toggled, this, &RelocateDialog::onMoveToggled);
     connect(ui_.dialogButtons, &QDialogButtonBox::rejected, this, &RelocateDialog::close);
     connect(ui_.dialogButtons, &QDialogButtonBox::accepted, this, &RelocateDialog::onSetLocation);
+}
+
+void RelocateDialog::onSetLocation()
+{
+    session_.set_torrent_location(ids_, newLocation().toStdString(), ui_.moveDataRadio->isChecked());
+    close();
 }
 
 QString RelocateDialog::newLocation() const

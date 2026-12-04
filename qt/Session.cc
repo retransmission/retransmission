@@ -37,6 +37,7 @@ Session::Session(QString const& config_dir, Prefs& prefs, RpcClient& rpc)
     : tr::app::Session{ config_dir.toStdString(), prefs, rpc.impl(), Utils::trashOrRemove }
 {
     rename_failed_connection_ = torrent_rename_failed.connect_scoped(&Session::onRenameFailed, this);
+    location_failed_connection_ = torrent_location_failed.connect_scoped(&Session::onLocationFailed, this);
     add_report_connection_ = torrent_add_report.connect_scoped(&Session::onAddReport, this);
     connect(&rpc, &RpcClient::httpAuthenticationRequired, this, &Session::httpAuthenticationRequired);
     connect(&rpc, &RpcClient::dataReadProgress, this, &Session::dataReadProgress);
@@ -65,6 +66,15 @@ void Session::onRenameFailed(RenameError const& error) const
                                               QStringLiteral("<p>%1</p>").arg(tr("Please correct the errors and try again."));
     auto const text = QStringLiteral("<p><b>%1</b></p>%2").arg(summary, advice);
     showMessage(QMessageBox::Information, title, text);
+}
+
+void Session::onLocationFailed(LocationError const& error) const
+{
+    auto const text = QStringLiteral("<p><b>%1</b></p><p>%2</p>")
+                          .arg(
+                              Utils::qstringFromUtf8(error.errmsg).toHtmlEscaped(),
+                              Utils::qstringFromUtf8(error.location).toHtmlEscaped());
+    showMessage(QMessageBox::Warning, tr("Error Setting Location"), text);
 }
 
 void Session::showMessage(QMessageBox::Icon const icon, QString const& title, QString const& text, QString const& detail) const
