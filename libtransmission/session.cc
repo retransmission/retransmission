@@ -1869,6 +1869,7 @@ size_t tr_sessionGetDownloadedDefaultTrackersCount(tr_session const* session)
 {
     TR_ASSERT(session != nullptr);
 
+    auto const lock = session->unique_lock();
     return std::size(session->downloaded_default_trackers());
 }
 
@@ -1876,6 +1877,7 @@ bool tr_sessionIsDefaultTrackersURLEnabled(tr_session const* session)
 {
     TR_ASSERT(session != nullptr);
 
+    auto const lock = session->unique_lock();
     return session->default_trackers_url_enabled();
 }
 
@@ -1890,6 +1892,7 @@ std::string tr_sessionGetDefaultTrackersURL(tr_session const* session)
 {
     TR_ASSERT(session != nullptr);
 
+    auto const lock = session->unique_lock();
     return session->default_trackers_url();
 }
 

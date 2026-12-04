@@ -567,6 +567,7 @@ time_t tr_sessionGetDownloadedDefaultTrackersMTime(tr_session const* session)
 bool tr_sessionIsDefaultTrackersUpdatesEnabled(tr_session const* session)
 {
     TR_ASSERT(session != nullptr);
+    auto const lock = session->unique_lock();
     return session->default_trackers_updates_enabled();
 }
 
