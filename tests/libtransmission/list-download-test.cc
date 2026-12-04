@@ -27,6 +27,7 @@
 #include <libtransmission/transmission.h>
 
 #include <libtransmission/announce-list.h>
+#include <libtransmission/file-utils.h> // tr_file_read()
 #include <libtransmission/list-download.h>
 #include <libtransmission/log.h>
 #include <libtransmission/quark.h>
@@ -780,18 +781,18 @@ protected:
         return server_->url("/trackers"sv);
     }
 
-    // Point the session's default trackers URL at the loopback server, turn
+    // Point `session`'s default trackers URL at the loopback server, turn
     // the list on, kick off an update, and wait for it to finish.
     // tr_sessionUpdateDefaultTrackers() invokes its callback on the session
     // thread, so hand the result back via a promise.
-    [[nodiscard]] tr_list_update_result runUpdate()
+    [[nodiscard]] tr_list_update_result runUpdate(tr_session* const session)
     {
         auto promise = std::make_shared<std::promise<tr_list_update_result>>();
         auto future = promise->get_future();
-        session_->run_in_session_thread([this, promise] {
-            tr_sessionSetDefaultTrackersURL(session_, url());
-            tr_sessionSetDefaultTrackersURLEnabled(session_, true);
-            tr_sessionUpdateDefaultTrackers(session_, [promise](tr_list_update_result const& result) {
+        session->run_in_session_thread([this, session, promise] {
+            tr_sessionSetDefaultTrackersURL(session, url());
+            tr_sessionSetDefaultTrackersURLEnabled(session, true);
+            tr_sessionUpdateDefaultTrackers(session, [promise](tr_list_update_result const& result) {
                 promise->set_value(result);
             });
         });
@@ -801,6 +802,11 @@ protected:
             return {};
         }
         return future.get();
+    }
+
+    [[nodiscard]] tr_list_update_result runUpdate()
+    {
+        return runUpdate(session_);
     }
 
     void setManualTrackers(std::string_view const trackers)
@@ -943,6 +949,30 @@ TEST_F(DefaultTrackersDownloadTest, startingWithoutADownloadedListLogsNoError)
 
     tr_logSetQueueEnabled(false);
     tr_logSetLevel(old_level);
+}
+
+// A session that finds another one holding its config dir must not write there.
+TEST_F(DefaultTrackersDownloadTest, contendedSessionUsesTheTrackersWithoutSavingThem)
+{
+    // `session_` holds the config dir and has saved a list there
+    server_->setHandler([](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", TrackerList); });
+    ASSERT_EQ(tr_list_update_status::Ok, runUpdate().status);
+
+    auto* const session = tr_sessionInit(sandboxDir(), false, quietSettings());
+    ASSERT_TRUE(tr_sessionConfigDirIsContended(session));
+    server_->setHandler([](evhttp_request* req) {
+        LoopbackServer::reply(req, HTTP_OK, "OK", "udp://www.example.com:6969/other/announce\n"sv);
+    });
+    auto const result = runUpdate(session);
+    auto const n_trackers = tr_sessionGetDownloadedDefaultTrackersCount(session);
+    tr_sessionClose(session, 1);
+
+    EXPECT_EQ(tr_list_update_status::Ok, result.status);
+    EXPECT_EQ(1U, n_trackers);
+    auto contents = std::vector<char>{};
+    ASSERT_TRUE(tr_file_read(sandboxDir() + "/default-trackers.txt", contents));
+    auto const saved = std::string_view{ std::data(contents), std::size(contents) };
+    EXPECT_EQ(UsableTrackers, saved);
 }
 
 TEST_F(DefaultTrackersDownloadTest, updatesMTimeOnSuccess)

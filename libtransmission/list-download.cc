@@ -450,8 +450,10 @@ std::optional<size_t> tr_session::DefaultTrackersMediator::set_content(std::stri
         return std::nullopt;
     }
 
-    // save only the usable trackers, so the file holds exactly what's in use
-    if (!save_list(session_.downloaded_default_trackers_filename(), trackers.to_string(), error)) {
+    // Save only the usable trackers, so the file holds exactly what's in use.
+    // A session that may not write its config dir uses them unsaved.
+    if (session_.mayWriteConfigDir() &&
+        !save_list(session_.downloaded_default_trackers_filename(), trackers.to_string(), error)) {
         return std::nullopt;
     }
 
