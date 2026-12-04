@@ -876,7 +876,8 @@ TEST_F(SessionTest, utpRefusesSynWhenNotAccepting)
     EXPECT_FALSE(answers_syn());
     tr_sessionSetUTPEnabled(session_, true);
 
-    tr_sessionSetPeerLimit(session_, 0);
+    // queued after the re-enable, which writes back a copy of all settings
+    blockingRunInSessionThread([this] { tr_sessionSetPeerLimit(session_, 0); });
     EXPECT_FALSE(answers_syn());
 }
 #endif
