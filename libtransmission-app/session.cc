@@ -175,6 +175,7 @@ void Session::start()
 void Session::start_remote()
 {
     TR_ASSERT(started_session_ == nullptr && std::empty(rpc_.url()));
+    TR_ASSERT(!shutting_down_);
     start_after_close_.reset(); // the latest start wins
 
     auto const url = remote_url_for(prefs_, TrHttpServerRpcRelativePath);
@@ -190,6 +191,7 @@ void Session::start_remote()
 void Session::start_embedded(bool const paused)
 {
     TR_ASSERT(started_session_ == nullptr && std::empty(rpc_.url()));
+    TR_ASSERT(!shutting_down_);
 
     if (is_closing()) {
         start_after_close_ = PendingStart{ .paused = paused };
@@ -221,6 +223,10 @@ void Session::start_embedded(bool const paused)
 
 void Session::stop()
 {
+    if (started_session_ != nullptr || shutting_down_) {
+        save_prefs();
+    }
+
     start_after_close_.reset();
     rpc_.stop();
     set_embedded_session(nullptr);
@@ -267,9 +273,17 @@ void Session::restart()
 
 void Session::shut_down()
 {
-    exit_process_after();
-    save_prefs();
+    if (std::exchange(shutting_down_, true)) {
+        return;
+    }
+
+    exit_if_shutdown_hangs();
     stop();
+}
+
+void Session::exit_if_shutdown_hangs()
+{
+    exit_process_after();
 }
 
 void Session::wait_for_close()
@@ -307,11 +321,14 @@ std::string Session::web_client_url() const
 
 void Session::send(tr_quark const method, tr_variant::Map params, RpcClient::ResponseFunc on_done)
 {
-    rpc_.exec(method, std::move(params), [alive = std::weak_ptr{ alive_ }, on_done = std::move(on_done)](RpcResponse response) {
-        if (on_done && alive.lock()) {
-            on_done(std::move(response));
-        }
-    });
+    rpc_.exec(
+        method,
+        std::move(params),
+        [this, alive = std::weak_ptr{ alive_ }, on_done = std::move(on_done)](RpcResponse response) {
+            if (on_done && alive.lock() && !shutting_down_) {
+                on_done(std::move(response));
+            }
+        });
 }
 
 // --- torrents
