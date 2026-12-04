@@ -598,8 +598,8 @@ Response parameters: `path`, `name`, and `id`, holding the torrent ID integer
 | `cache_size_mib` | number |**DEPRECATED** This property will be removed in Transmission 5.0.0. Clients should stop using this property now.
 | `config_dir` | string | location of transmission's configuration directory
 | `default_trackers` | string | announce URLs, one per line, and a blank line between [tiers](https://www.bittorrent.org/beps/bep_0012.html).
-| `default_trackers_date` | number | Unix time of the last successful `default_trackers_update`, or 0 if never (read-only)
-| `default_trackers_size` | number | number of trackers that `default_trackers_update` last downloaded (read-only)
+| `default_trackers_date` | number | Unix time of the last successful tracker list download, or 0 if never (read-only)
+| `default_trackers_size` | number | number of usable trackers in the last downloaded tracker list (read-only)
 | `default_trackers_updates_enabled` | boolean | true means the `default_trackers_url` list is periodically re-downloaded on its own
 | `default_trackers_url` | string | location of the tracker list to use for `default_trackers_update`
 | `default_trackers_url_enabled` | boolean | true means public torrents get the `default_trackers_url` list's trackers after `default_trackers`

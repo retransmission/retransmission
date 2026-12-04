@@ -337,7 +337,7 @@ export class Remote {
       this._controller.loadDaemonPrefs();
     });
   }
-  // `callback` runs once the update has finished, whether or not it worked
+  // `callback` runs once the server answers, whether or not the update worked
   updateDefaultTrackers(callback) {
     const o = {
       id: 'webui',
