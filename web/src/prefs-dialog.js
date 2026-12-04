@@ -141,6 +141,9 @@ export class PrefsDialog extends EventTarget {
           const n = Formatter.number(value);
           element.innerHTML = `Blocklist has <span class="blocklist-size-number">${n}</span> rules`;
           setTextContent(this.elements.peers.blocklist_update_button, 'Update');
+        } else if (key === 'default_trackers_size') {
+          const trackers = Formatter.countString('tracker', 'trackers', value);
+          setTextContent(element, `Tracker list has ${trackers}`);
         } else {
           switch (element.type) {
             case 'checkbox':
@@ -676,7 +679,7 @@ export class PrefsDialog extends EventTarget {
     label.textContent = 'Peer listening port:';
     root.append(label);
 
-    const input = document.createElement('input');
+    let input = document.createElement('input');
     input.type = 'number';
     input.dataset.key = 'peer_port';
     input.id = makeUUID();
@@ -756,8 +759,41 @@ export class PrefsDialog extends EventTarget {
     root.append(textarea);
     const default_trackers_textarea = textarea;
 
+    cal = PrefsDialog._createCheckAndLabel(
+      'default-trackers-url-enabled-div',
+      'Enable tracker list:',
+    );
+    cal.check.dataset.key = 'default_trackers_url_enabled';
+    root.append(cal.root);
+    const default_trackers_url_enabled_check = cal.check;
+
+    input = document.createElement('input');
+    input.type = 'url';
+    input.value = 'http://www.example.com/trackers';
+    input.dataset.key = 'default_trackers_url';
+    input.title = 'The address of a list of trackers to add to the ones above.';
+    root.append(input);
+    PrefsDialog._enableIfChecked(input, cal.check);
+    const default_trackers_url_input = input;
+
+    label = document.createElement('label');
+    label.dataset.key = 'default_trackers_size';
+    label.classList.add('default-trackers-size-label');
+    PrefsDialog._enableIfChecked(label, cal.check);
+    root.append(label);
+
+    const button = document.createElement('button');
+    button.classList.add('default-trackers-update-button');
+    button.textContent = 'Update';
+    root.append(button);
+    PrefsDialog._enableIfChecked(button, cal.check);
+    const default_trackers_update_button = button;
+
     return {
       default_trackers_textarea,
+      default_trackers_update_button,
+      default_trackers_url_enabled_check,
+      default_trackers_url_input,
       port_forwarding_check,
       port_input,
       port_status_label: {
@@ -803,6 +839,18 @@ export class PrefsDialog extends EventTarget {
         setTextContent(event_.target, 'Updating blocklist...');
         this.remote.updateBlocklist();
         this._setBlocklistButtonEnabled(false);
+      },
+    );
+    this.elements.network.default_trackers_update_button.addEventListener(
+      'click',
+      (event_) => {
+        const button = event_.currentTarget;
+        setEnabled(button, false);
+        setTextContent(button, 'Updating tracker list...');
+        this.remote.updateDefaultTrackers(() => {
+          setEnabled(button, true);
+          setTextContent(button, 'Update');
+        });
       },
     );
     this.elements.torrents.register_handler_button.addEventListener(

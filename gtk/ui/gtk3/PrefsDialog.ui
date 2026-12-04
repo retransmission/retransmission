@@ -1498,6 +1498,125 @@ To add a new primary URL, add it after a blank line.]]></property>
                             <property name="width">2</property>
                           </packing>
                         </child>
+                        <child>
+                          <object class="GtkCheckButton" id="default_trackers_url_check">
+                            <property name="label" translatable="yes">Enable trac_ker list:</property>
+                            <property name="visible">True</property>
+                            <property name="can-focus">True</property>
+                            <property name="receives-default">False</property>
+                            <property name="valign">center</property>
+                            <property name="use-underline">True</property>
+                            <property name="draw-indicator">True</property>
+                          </object>
+                          <packing>
+                            <property name="left-attach">0</property>
+                            <property name="top-attach">1</property>
+                          </packing>
+                        </child>
+                        <child>
+                          <object class="GtkEntry" id="default_trackers_url_entry">
+                            <property name="visible">True</property>
+                            <property name="sensitive" bind-source="default_trackers_url_check" bind-property="active" bind-flags="sync-create">False</property>
+                            <property name="can-focus">True</property>
+                            <property name="tooltip-text" translatable="yes">The address of a list of trackers to add to the ones above.</property>
+                            <property name="hexpand">True</property>
+                          </object>
+                          <packing>
+                            <property name="left-attach">1</property>
+                            <property name="top-attach">1</property>
+                          </packing>
+                        </child>
+                        <child>
+                          <object class="GtkFixed">
+                            <property name="width-request">0</property>
+                            <property name="height-request">0</property>
+                            <property name="visible">True</property>
+                            <property name="can-focus">False</property>
+                          </object>
+                          <packing>
+                            <property name="left-attach">0</property>
+                            <property name="top-attach">2</property>
+                          </packing>
+                        </child>
+                        <child>
+                          <object class="GtkBox" id="default_trackers_info_layout">
+                            <property name="visible">True</property>
+                            <property name="can-focus">False</property>
+                            <property name="hexpand">True</property>
+                            <property name="spacing">12</property>
+                            <child>
+                              <object class="GtkLabel" id="default_trackers_stats_label">
+                                <property name="visible">True</property>
+                                <property name="sensitive" bind-source="default_trackers_url_check" bind-property="active" bind-flags="sync-create">False</property>
+                                <property name="can-focus">False</property>
+                                <property name="hexpand">True</property>
+                                <property name="xalign">0</property>
+                                <attributes>
+                                  <attribute name="style" value="italic"/>
+                                </attributes>
+                              </object>
+                              <packing>
+                                <property name="expand">False</property>
+                                <property name="fill">True</property>
+                                <property name="position">0</property>
+                              </packing>
+                            </child>
+                            <child>
+                              <object class="GtkButton" id="update_default_trackers_button">
+                                <property name="label" translatable="yes">_Update</property>
+                                <property name="visible">True</property>
+                                <property name="can-focus">True</property>
+                                <property name="receives-default">True</property>
+                                <property name="use-underline">True</property>
+                              </object>
+                              <packing>
+                                <property name="expand">False</property>
+                                <property name="fill">True</property>
+                                <property name="pack-type">end</property>
+                                <property name="position">1</property>
+                              </packing>
+                            </child>
+                          </object>
+                          <packing>
+                            <property name="left-attach">1</property>
+                            <property name="top-attach">2</property>
+                          </packing>
+                        </child>
+                        <child>
+                          <object class="GtkCheckButton" id="default_trackers_autoupdate_check">
+                            <property name="label" translatable="yes">_Automatically update weekly</property>
+                            <property name="visible">True</property>
+                            <property name="sensitive" bind-source="default_trackers_url_check" bind-property="active" bind-flags="sync-create">False</property>
+                            <property name="can-focus">True</property>
+                            <property name="receives-default">False</property>
+                            <property name="valign">center</property>
+                            <property name="hexpand">True</property>
+                            <property name="use-underline">True</property>
+                            <property name="draw-indicator">True</property>
+                          </object>
+                          <packing>
+                            <property name="left-attach">0</property>
+                            <property name="top-attach">3</property>
+                            <property name="width">2</property>
+                          </packing>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="default_trackers_date_label">
+                            <property name="visible">True</property>
+                            <property name="sensitive" bind-source="default_trackers_url_check" bind-property="active" bind-flags="sync-create">False</property>
+                            <property name="can-focus">False</property>
+                            <property name="hexpand">True</property>
+                            <property name="xalign">0</property>
+                            <attributes>
+                              <attribute name="style" value="italic"/>
+                            </attributes>
+                          </object>
+                          <packing>
+                            <property name="left-attach">0</property>
+                            <property name="top-attach">4</property>
+                            <property name="width">2</property>
+                          </packing>
+                        </child>
                       </object>
                     </child>
                   </object>
@@ -2041,6 +2160,7 @@ To add a new primary URL, add it after a blank line.]]></property>
       <widget name="listening_port_label"/>
       <widget name="max_torrent_peers_label"/>
       <widget name="max_total_peers_label"/>
+      <widget name="default_trackers_url_check"/>
     </widgets>
   </object>
   <object class="GtkSizeGroup" id="privacy_page_labels_width_group">

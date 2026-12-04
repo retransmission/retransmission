@@ -40,12 +40,12 @@
 #include "libtransmission/announce-list.h"
 #include "libtransmission/announcer.h"
 #include "libtransmission/bandwidth.h"
-#include "libtransmission/blocklist-download.h"
 #include "libtransmission/blocklist.h"
 #include "libtransmission/config-dir-lock.h"
 #include "libtransmission/converters.h"
 #include "libtransmission/digest.h"
 #include "libtransmission/ip-cache.h"
+#include "libtransmission/list-download.h"
 #include "libtransmission/local-data.h"
 #include "libtransmission/net.h" // for tr_port, tr_tos_t
 #include "libtransmission/open-files.h"
@@ -366,17 +366,36 @@ private:
         tr_session& session_;
     };
 
-    class BlocklistMediator final : public tr::blocklist::Updater::Mediator
+    class BlocklistMediator final : public tr::list_download::Updater::Mediator
     {
     public:
         explicit BlocklistMediator(tr_session& session) noexcept;
         void fetch(tr_web::FetchOptions&& options) override;
         void run_in_session_thread(std::function<void()> func) override;
         [[nodiscard]] time_t mtime() const override;
-        [[nodiscard]] std::string blocklist_url() const override;
-        [[nodiscard]] std::optional<size_t> set_blocklist_content(std::string_view content, std::string& error) override;
-        [[nodiscard]] bool enabled() const noexcept override;
+        [[nodiscard]] std::string url() const override;
+        [[nodiscard]] size_t max_size() const noexcept override;
+        [[nodiscard]] std::optional<size_t> set_content(std::string_view content, std::string& error) override;
         [[nodiscard]] bool updates_enabled() const noexcept override;
+        [[nodiscard]] tr::list_download::Updater::Messages messages() const override;
+        [[nodiscard]] tr::TimerMaker& timer_maker() noexcept override;
+
+    private:
+        tr_session& session_;
+    };
+
+    class DefaultTrackersMediator final : public tr::list_download::Updater::Mediator
+    {
+    public:
+        explicit DefaultTrackersMediator(tr_session& session) noexcept;
+        void fetch(tr_web::FetchOptions&& options) override;
+        void run_in_session_thread(std::function<void()> func) override;
+        [[nodiscard]] time_t mtime() const override;
+        [[nodiscard]] std::string url() const override;
+        [[nodiscard]] size_t max_size() const noexcept override;
+        [[nodiscard]] std::optional<size_t> set_content(std::string_view content, std::string& error) override;
+        [[nodiscard]] bool updates_enabled() const noexcept override;
+        [[nodiscard]] tr::list_download::Updater::Messages messages() const override;
         [[nodiscard]] tr::TimerMaker& timer_maker() noexcept override;
 
     private:
@@ -600,12 +619,40 @@ public:
         return settings().default_trackers_str;
     }
 
+    // defaultTrackersStr()'s trackers, plus downloaded_default_trackers() while default_trackers_url_enabled()
     [[nodiscard]] constexpr auto const& defaultTrackers() const noexcept
     {
         return default_trackers_;
     }
 
-    void setDefaultTrackers(std::string_view trackers);
+    // where to download more default trackers from
+    [[nodiscard]] constexpr auto const& default_trackers_url() const noexcept
+    {
+        return settings().default_trackers_url;
+    }
+
+    [[nodiscard]] auto default_trackers_url_enabled() const noexcept
+    {
+        return settings().default_trackers_url_enabled;
+    }
+
+    [[nodiscard]] auto default_trackers_updates_enabled() const noexcept
+    {
+        return settings().default_trackers_updates_enabled;
+    }
+
+    [[nodiscard]] constexpr auto const& downloaded_default_trackers() const noexcept
+    {
+        return downloaded_default_trackers_;
+    }
+
+    // When the downloaded default trackers were last updated, or 0 if never.
+    [[nodiscard]] time_t downloaded_default_trackers_mtime() const;
+
+    [[nodiscard]] tr::list_download::Updater* default_trackers_updater() noexcept
+    {
+        return default_trackers_updater_.get();
+    }
 
     // incomplete dir
 
@@ -698,7 +745,7 @@ public:
         return blocklists_.mtime();
     }
 
-    [[nodiscard]] tr::blocklist::Updater* blocklist_updater() noexcept
+    [[nodiscard]] tr::list_download::Updater* blocklist_updater() noexcept
     {
         return blocklist_updater_.get();
     }
@@ -1331,6 +1378,25 @@ private:
     // (Re)arm or disarm the auto-update timer after a blocklist setting changes.
     void on_blocklist_settings_changed();
 
+    // (Re)arm or disarm the auto-update timer after a default trackers setting changes.
+    void on_default_trackers_settings_changed();
+
+    // Session thread only: it reads these settings, and the torrents' trackers,
+    // unlocked. These take the session lock, which other threads hold to read the
+    // settings and the default trackers.
+    void setDefaultTrackers(std::string_view trackers);
+    void set_default_trackers_url(std::string_view url);
+    void set_default_trackers_url_enabled(bool enabled);
+    void set_default_trackers_updates_enabled(bool enabled);
+
+    // where the downloaded default trackers are kept; its mtime is when they were last updated
+    [[nodiscard]] std::string downloaded_default_trackers_filename() const;
+    void load_downloaded_default_trackers();
+    void set_downloaded_default_trackers(tr_announce_list&& trackers);
+
+    // Rebuild defaultTrackers() and, if they changed, give the public torrents the new list.
+    void rebuild_default_trackers();
+
     static void onIncomingPeerConnection(tr_socket_t fd, void* vsession);
 
     friend class tr::test::SessionTest;
@@ -1374,6 +1440,10 @@ private:
     friend void tr_sessionSetAltSpeed_KBps(tr_session* session, tr_direction dir, size_t limit_kbyps);
     friend void tr_sessionSetCompleteVerifyEnabled(tr_session* session, bool enabled);
     friend void tr_sessionSetDHTEnabled(tr_session* session, bool enabled);
+    friend void tr_sessionSetDefaultTrackers(tr_session* session, std::string_view trackers);
+    friend void tr_sessionSetDefaultTrackersURL(tr_session* session, std::string_view url);
+    friend void tr_sessionSetDefaultTrackersURLEnabled(tr_session* session, bool enabled);
+    friend void tr_sessionSetDefaultTrackersUpdatesEnabled(tr_session* session, bool enabled);
     friend void tr_sessionSetDeleteSource(tr_session* session, bool delete_source);
     friend void tr_sessionSetEncryption(tr_session* session, tr_encryption_mode mode);
     friend void tr_sessionSetIdleLimit(tr_session* session, uint16_t idle_minutes);
@@ -1494,6 +1564,8 @@ private:
     time_t torrents_loaded_time_ = 0;
 
     tr_announce_list default_trackers_;
+    tr_announce_list manual_default_trackers_; // from defaultTrackersStr()
+    tr_announce_list downloaded_default_trackers_;
 
     tr_session_id session_id_;
 
@@ -1564,7 +1636,8 @@ private:
     BlocklistMediator blocklist_mediator_{ *this };
 
     // depends-on: blocklist_mediator_
-    std::unique_ptr<tr::blocklist::Updater> blocklist_updater_ = std::make_unique<tr::blocklist::Updater>(blocklist_mediator_);
+    std::unique_ptr<tr::list_download::Updater> blocklist_updater_ = std::make_unique<tr::list_download::Updater>(
+        blocklist_mediator_);
 
     // depends-on: timer_maker_, blocklists_, top_bandwidth_, utp_context, torrents_, web_
     std::unique_ptr<struct tr_peerMgr, void (*)(struct tr_peerMgr const*)> peer_mgr_;
@@ -1592,6 +1665,13 @@ public:
     std::unique_ptr<tr_dht> dht_;
 
 private:
+    // depends-on: settings_, session_thread_, timer_maker_, web_, config_dir_, torrents_, announcer_
+    DefaultTrackersMediator default_trackers_mediator_{ *this };
+
+    // depends-on: default_trackers_mediator_
+    std::unique_ptr<tr::list_download::Updater> default_trackers_updater_ = std::make_unique<tr::list_download::Updater>(
+        default_trackers_mediator_);
+
     // depends-on: session_thread_, timer_maker_, settings_, torrents_, web_
     std::unique_ptr<tr_rpc_server> rpc_server_;
 

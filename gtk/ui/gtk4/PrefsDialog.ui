@@ -1111,6 +1111,98 @@ To add a new primary URL, add it after a blank line.]]></property>
                                 </layout>
                               </object>
                             </child>
+                            <child>
+                              <object class="GtkCheckButton" id="default_trackers_url_check">
+                                <property name="label" translatable="yes">Enable trac_ker list:</property>
+                                <property name="focusable">1</property>
+                                <property name="valign">center</property>
+                                <property name="use-underline">1</property>
+                                <layout>
+                                  <property name="column">0</property>
+                                  <property name="row">1</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkEntry" id="default_trackers_url_entry">
+                                <property name="sensitive" bind-source="default_trackers_url_check" bind-property="active" bind-flags="sync-create">0</property>
+                                <property name="focusable">1</property>
+                                <property name="tooltip-text" translatable="yes">The address of a list of trackers to add to the ones above.</property>
+                                <property name="hexpand">1</property>
+                                <layout>
+                                  <property name="column">1</property>
+                                  <property name="row">1</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkFixed">
+                                <property name="width-request">0</property>
+                                <property name="height-request">0</property>
+                                <layout>
+                                  <property name="column">0</property>
+                                  <property name="row">2</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkBox" id="default_trackers_info_layout">
+                                <property name="hexpand">1</property>
+                                <property name="spacing">12</property>
+                                <child>
+                                  <object class="GtkLabel" id="default_trackers_stats_label">
+                                    <property name="sensitive" bind-source="default_trackers_url_check" bind-property="active" bind-flags="sync-create">0</property>
+                                    <property name="hexpand">1</property>
+                                    <property name="xalign">0</property>
+                                    <attributes>
+                                      <attribute name="style" value="italic"/>
+                                    </attributes>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkButton" id="update_default_trackers_button">
+                                    <property name="label" translatable="yes">_Update</property>
+                                    <property name="focusable">1</property>
+                                    <property name="receives-default">1</property>
+                                    <property name="use-underline">1</property>
+                                  </object>
+                                </child>
+                                <layout>
+                                  <property name="column">1</property>
+                                  <property name="row">2</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkCheckButton" id="default_trackers_autoupdate_check">
+                                <property name="sensitive" bind-source="default_trackers_url_check" bind-property="active" bind-flags="sync-create">0</property>
+                                <property name="label" translatable="yes">_Automatically update weekly</property>
+                                <property name="focusable">1</property>
+                                <property name="valign">center</property>
+                                <property name="hexpand">1</property>
+                                <property name="use-underline">1</property>
+                                <layout>
+                                  <property name="column">0</property>
+                                  <property name="row">3</property>
+                                  <property name="column-span">2</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel" id="default_trackers_date_label">
+                                <property name="sensitive" bind-source="default_trackers_url_check" bind-property="active" bind-flags="sync-create">0</property>
+                                <property name="hexpand">1</property>
+                                <property name="xalign">0</property>
+                                <attributes>
+                                  <attribute name="style" value="italic"/>
+                                </attributes>
+                                <layout>
+                                  <property name="column">0</property>
+                                  <property name="row">4</property>
+                                  <property name="column-span">2</property>
+                                </layout>
+                              </object>
+                            </child>
                           </object>
                         </child>
                       </object>
@@ -1550,6 +1642,7 @@ To add a new primary URL, add it after a blank line.]]></property>
       <widget name="listening_port_label"/>
       <widget name="max_torrent_peers_label"/>
       <widget name="max_total_peers_label"/>
+      <widget name="default_trackers_url_check"/>
     </widgets>
   </object>
   <object class="GtkSizeGroup" id="privacy_page_labels_width_group">

@@ -938,21 +938,39 @@ Session::Type Session::probe_session_type(std::string_view const id)
     return probed_id_->type;
 }
 
-// --- blocklist
+// --- downloaded lists
 
-void Session::update_blocklist()
+void Session::update_list(
+    tr_quark const method,
+    tr_quark const size_key,
+    sigslot::signal<int64_t>& updated,
+    sigslot::signal<std::string_view>& update_failed)
 {
-    send(TR_KEY_blocklist_update, {}, [this](RpcResponse const& response) {
+    send(method, {}, [this, size_key, &updated, &update_failed](RpcResponse const& response) {
         auto const* const args = response.result_map();
-        auto const rule_count = args != nullptr ? args->value_if<int64_t>(TR_KEY_blocklist_size) : std::nullopt;
-        if (!rule_count) {
-            blocklist_update_failed(response.errmsg);
+        auto const count = args != nullptr ? args->value_if<int64_t>(size_key) : std::nullopt;
+        if (!count) {
+            update_failed(response.errmsg);
             return;
         }
 
         refresh_session_info();
-        blocklist_updated(*rule_count);
+        updated(*count);
     });
+}
+
+void Session::update_blocklist()
+{
+    update_list(TR_KEY_blocklist_update, TR_KEY_blocklist_size, blocklist_updated, blocklist_update_failed);
+}
+
+void Session::update_default_trackers()
+{
+    update_list(
+        TR_KEY_default_trackers_update,
+        TR_KEY_default_trackers_size,
+        default_trackers_updated,
+        default_trackers_update_failed);
 }
 
 // --- port test
@@ -1107,6 +1125,14 @@ void Session::import_session_settings(tr_variant::Map const& settings)
 
     if (auto const date = settings.value_if<int64_t>(TR_KEY_blocklist_date)) {
         blocklist_date_ = std::chrono::sys_seconds{ std::chrono::seconds{ *date } };
+    }
+
+    if (auto const size = settings.value_if<int64_t>(TR_KEY_default_trackers_size)) {
+        default_trackers_size_ = size;
+    }
+
+    if (auto const date = settings.value_if<int64_t>(TR_KEY_default_trackers_date)) {
+        default_trackers_date_ = std::chrono::sys_seconds{ std::chrono::seconds{ *date } };
     }
 
     // For security reasons, the RPC server's own settings aren't in

@@ -739,12 +739,15 @@ a {
 
   .blocklist-size-label,
   .blocklist-update-button,
+  .default-trackers-size-label,
+  .default-trackers-update-button,
   .register-handler-button,
   .port-status {
     grid-column: 2 / 3;
   }
 
-  .blocklist-size-label {
+  .blocklist-size-label,
+  .default-trackers-size-label {
     font-size: smaller;
   }
 

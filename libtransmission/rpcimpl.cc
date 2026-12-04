@@ -1503,30 +1503,47 @@ void portTest(tr_session* session, tr_variant::Map const& args_in, struct tr_rpc
 
 // ---
 
-void blocklistUpdate(tr_session* session, tr_variant::Map const& /*args_in*/, struct tr_rpc_idle_data* idle_data)
+// Answer a list update request with the update's outcome.
+// On success, the response's `size_key` holds the list's new entry count.
+[[nodiscard]] tr_list_update_func answer_list_update(
+    struct tr_rpc_idle_data* const idle_data,
+    tr_quark const size_key,
+    JsonRpc::Error::Code const invalid_data_error)
 {
     using namespace JsonRpc;
 
-    tr_blocklistUpdate(session, [idle_data](tr_blocklist_update_result const& result) {
+    return [idle_data, size_key, invalid_data_error](tr_list_update_result const& result) {
         switch (result.status) {
-        case tr_blocklist_update_status::Ok:
-            idle_data->args_out.try_emplace(TR_KEY_blocklist_size, result.n_rules);
+        case tr_list_update_status::Ok:
+            idle_data->args_out.try_emplace(size_key, result.n_entries);
             tr_rpc_idle_done(idle_data, Error::SUCCESS, {});
             break;
 
-        case tr_blocklist_update_status::DownloadError:
+        case tr_list_update_status::DownloadError:
             tr_rpc_idle_done(idle_data, Error::FETCH_ERROR, result.message);
             break;
 
-        case tr_blocklist_update_status::SaveError:
+        case tr_list_update_status::SaveError:
             tr_rpc_idle_done(idle_data, Error::SYSTEM_ERROR, result.message);
             break;
 
-        case tr_blocklist_update_status::InvalidData:
-            tr_rpc_idle_done(idle_data, Error::INVALID_BLOCKLIST_DATA, result.message);
+        case tr_list_update_status::InvalidData:
+            tr_rpc_idle_done(idle_data, invalid_data_error, result.message);
             break;
         }
-    });
+    };
+}
+
+void blocklistUpdate(tr_session* session, tr_variant::Map const& /*args_in*/, struct tr_rpc_idle_data* idle_data)
+{
+    tr_blocklistUpdate(session, answer_list_update(idle_data, TR_KEY_blocklist_size, JsonRpc::Error::INVALID_BLOCKLIST_DATA));
+}
+
+void defaultTrackersUpdate(tr_session* session, tr_variant::Map const& /*args_in*/, struct tr_rpc_idle_data* idle_data)
+{
+    tr_sessionUpdateDefaultTrackers(
+        session,
+        answer_list_update(idle_data, TR_KEY_default_trackers_size, JsonRpc::Error::INVALID_TRACKER_LIST));
 }
 
 // ---
@@ -2090,7 +2107,44 @@ using SessionAccessors = std::pair<SessionGetter, SessionSetter>;
         [](tr_session const& src) -> tr_variant { return src.defaultTrackersStr(); },
         [](tr_session& tgt, tr_variant const& src, ErrorInfo& /*err*/) {
             if (auto const val = src.value_if<std::string_view>()) {
-                tgt.setDefaultTrackers(*val);
+                tr_sessionSetDefaultTrackers(&tgt, *val);
+            }
+        });
+
+    map.try_emplace(
+        TR_KEY_default_trackers_date,
+        [](tr_session const& src) -> tr_variant { return static_cast<int64_t>(src.downloaded_default_trackers_mtime()); },
+        nullptr);
+
+    map.try_emplace(
+        TR_KEY_default_trackers_size,
+        [](tr_session const& src) -> tr_variant { return std::size(src.downloaded_default_trackers()); },
+        nullptr);
+
+    map.try_emplace(
+        TR_KEY_default_trackers_updates_enabled,
+        [](tr_session const& src) -> tr_variant { return src.default_trackers_updates_enabled(); },
+        [](tr_session& tgt, tr_variant const& src, ErrorInfo& /*err*/) {
+            if (auto const val = src.value_if<bool>()) {
+                tr_sessionSetDefaultTrackersUpdatesEnabled(&tgt, *val);
+            }
+        });
+
+    map.try_emplace(
+        TR_KEY_default_trackers_url,
+        [](tr_session const& src) -> tr_variant { return src.default_trackers_url(); },
+        [](tr_session& tgt, tr_variant const& src, ErrorInfo& /*err*/) {
+            if (auto const val = src.value_if<std::string_view>()) {
+                tr_sessionSetDefaultTrackersURL(&tgt, *val);
+            }
+        });
+
+    map.try_emplace(
+        TR_KEY_default_trackers_url_enabled,
+        [](tr_session const& src) -> tr_variant { return src.default_trackers_url_enabled(); },
+        [](tr_session& tgt, tr_variant const& src, ErrorInfo& /*err*/) {
+            if (auto const val = src.value_if<bool>()) {
+                tr_sessionSetDefaultTrackersURLEnabled(&tgt, *val);
             }
         });
 
@@ -2627,8 +2681,9 @@ auto const sync_handlers = small::max_size_map<tr_quark, std::pair<SyncHandler, 
 
 using AsyncHandler = void (*)(tr_session*, tr_variant::Map const&, tr_rpc_idle_data*);
 
-auto const async_handlers = small::max_size_map<tr_quark, std::pair<AsyncHandler, bool /*has_side_effects*/>, 4U>{ {
+auto const async_handlers = small::max_size_map<tr_quark, std::pair<AsyncHandler, bool /*has_side_effects*/>, 5U>{ {
     { TR_KEY_blocklist_update, { blocklistUpdate, true } },
+    { TR_KEY_default_trackers_update, { defaultTrackersUpdate, true } },
     { TR_KEY_port_test, { portTest, false } },
     { TR_KEY_torrent_add, { torrentAdd, true } },
     { TR_KEY_torrent_rename_path, { torrentRenamePath, true } },

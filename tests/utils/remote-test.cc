@@ -271,4 +271,24 @@ TEST(RemoteLoopback, ratioFilterKeepsInfiniteRatios)
     EXPECT_EQ((std::vector<int64_t>{ 1, 4 }), ids.value_or(std::vector<int64_t>{})) << server.last_request();
 }
 
+TEST(RemoteLoopback, defaultTrackersUpdatePrintsTheListSize)
+{
+    tr_lib_init();
+
+    // a default_trackers_update result as the daemon sends it, per rpc-spec section 4.9
+    auto server = MockRpcServer{ R"({"default_trackers_size":7})"sv };
+
+    auto const command = fmt::format(R"("{:s}" 127.0.0.1:{:d} --default-trackers-update 2>&1)", TR_REMOTE_EXE, server.port());
+    auto const result = run(command);
+
+    EXPECT_EQ(0, result.exit_code) << result.output;
+    EXPECT_EQ("Default trackers size: 7\n", result.output);
+
+    auto const request = tr_variant_serde::json().parse(server.last_request());
+    ASSERT_TRUE(request);
+    auto const* const map = request->get_if<tr_variant::Map>();
+    ASSERT_NE(nullptr, map);
+    EXPECT_EQ("default_trackers_update"sv, map->value_if<std::string_view>(TR_KEY_method).value_or(""sv));
+}
+
 } // namespace

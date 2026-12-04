@@ -102,13 +102,24 @@ public:
      * Populate the announce list from a text string.
      * - One announce URL per line
      * - Blank line denotes a new tier
+     * Fails, leaving the list unchanged, on a line it can't add.
      */
     bool parse(std::string_view text);
+
+    /**
+     * Like parse(), but skips the lines it can't add instead of failing.
+     * Tracker lists published for every client have such lines, e.g.
+     * trackers whose protocol libtransmission doesn't speak.
+     */
+    void parse_lenient(std::string_view text);
+
     [[nodiscard]] std::string to_string() const;
 
     [[nodiscard]] static std::optional<std::string> announce_to_scrape(std::string_view announce);
 
 private:
+    bool parse(std::string_view text, bool skip_unaddable_lines);
+
     [[nodiscard]] tr_variant to_tiers_variant() const;
 
     [[nodiscard]] tr_tracker_tier_t get_tier(tr_tracker_tier_t tier, tr_url_parsed_t const& announce) const;

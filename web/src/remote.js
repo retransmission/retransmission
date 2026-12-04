@@ -337,6 +337,18 @@ export class Remote {
       this._controller.loadDaemonPrefs();
     });
   }
+  // `callback` runs once the server answers, whether or not the update worked
+  updateDefaultTrackers(callback) {
+    const o = {
+      id: 'webui',
+      jsonrpc: RPC._JsonRpcVersion,
+      method: 'default_trackers_update',
+    };
+    this.sendRequest(o, () => {
+      this._controller.loadDaemonPrefs();
+      callback();
+    });
+  }
 
   // Added queue calls
   moveTorrentsToTop(torrent_ids, callback, context) {

@@ -682,6 +682,11 @@ TEST_F(RpcTest, sessionGet)
         TR_KEY_cache_size_mib,
         TR_KEY_config_dir,
         TR_KEY_default_trackers,
+        TR_KEY_default_trackers_date,
+        TR_KEY_default_trackers_size,
+        TR_KEY_default_trackers_updates_enabled,
+        TR_KEY_default_trackers_url,
+        TR_KEY_default_trackers_url_enabled,
         TR_KEY_dht_enabled,
         TR_KEY_download_dir,
         TR_KEY_download_dir_free_space,
@@ -1131,6 +1136,27 @@ TEST_F(RpcTest, sessionSetIgnoresOutOfRangeIntegers)
         return result != nullptr ? result->value_if<int64_t>(key) : std::nullopt;
     };
     expectOutOfRangeIgnored(Cases, set, get);
+}
+
+// session_set applies the default tracker settings in the session thread
+TEST_F(RpcTest, sessionSetChangesTheDefaultTrackerSettings)
+{
+    static auto constexpr Trackers = "udp://www.example.com:6969/announce\n"sv;
+    static auto constexpr Url = "https://www.example.com/trackers.txt"sv;
+
+    auto params = tr_variant::Map{ 4U };
+    params.try_emplace(TR_KEY_default_trackers, Trackers);
+    params.try_emplace(TR_KEY_default_trackers_updates_enabled, false);
+    params.try_emplace(TR_KEY_default_trackers_url, Url);
+    params.try_emplace(TR_KEY_default_trackers_url_enabled, true);
+    std::ignore = rpcCall(session_, TR_KEY_session_set, std::move(params));
+
+    blockingRunInSessionThread([this] {
+        EXPECT_EQ(Trackers, session_->defaultTrackersStr());
+        EXPECT_FALSE(session_->default_trackers_updates_enabled());
+        EXPECT_EQ(Url, session_->default_trackers_url());
+        EXPECT_TRUE(session_->default_trackers_url_enabled());
+    });
 }
 
 TEST_F(RpcTest, recentlyActiveEmptyOnStartup)

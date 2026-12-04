@@ -396,6 +396,15 @@ public:
     sigslot::signal<int64_t /*rule_count*/> blocklist_updated;
     sigslot::signal<std::string_view /*errmsg*/> blocklist_update_failed;
 
+    // --- default trackers
+
+    // Asks the session to download the trackers at its `TR_KEY_default_trackers_url`.
+    // Answered as `update_blocklist()` is, by one of the two signals below.
+    void update_default_trackers();
+
+    sigslot::signal<int64_t /*tracker_count*/> default_trackers_updated;
+    sigslot::signal<std::string_view /*errmsg*/> default_trackers_update_failed;
+
     // --- port test
 
     enum class PortStatus : uint8_t {
@@ -462,7 +471,7 @@ public:
     // Copy the session's settings, e.g. a `session_get` response, into Prefs without echoing them back to the session.
     // Leaves alone a key with a `session_set` of ours in flight: a `session_get`
     // queued before that set carries the value it is replacing.
-    // Also refreshes the blocklist info that `settings` reports.
+    // Also refreshes the blocklist and default trackers info that `settings` reports.
     // Also refreshes the RPC server settings when the session is embedded.
     // For security reasons, an embedded session is the only place to read them.
     void import_session_settings(tr_variant::Map const& settings);
@@ -488,6 +497,20 @@ public:
     [[nodiscard]] constexpr std::optional<std::chrono::sys_seconds> blocklist_date() const noexcept
     {
         return blocklist_date_;
+    }
+
+    // How many trackers the session last downloaded from its default trackers URL,
+    // or nullopt until the session reports it.
+    [[nodiscard]] constexpr std::optional<int64_t> default_trackers_size() const noexcept
+    {
+        return default_trackers_size_;
+    }
+
+    // When the session last downloaded its default trackers, or the epoch if never.
+    // nullopt until the session reports it, which daemons older than 4.2 never do.
+    [[nodiscard]] constexpr std::optional<std::chrono::sys_seconds> default_trackers_date() const noexcept
+    {
+        return default_trackers_date_;
     }
 
     // The embedded session's settings, e.g. for `Prefs::save()`;
@@ -520,11 +543,13 @@ protected:
         }
     }
 
-    // Forget the previous session's blocklist info and version, e.g. after disconnecting from it.
+    // Forget the previous session's version and its lists' info, e.g. after disconnecting from it.
     constexpr void clear_session_info() noexcept
     {
         blocklist_size_.reset();
         blocklist_date_.reset();
+        default_trackers_size_.reset();
+        default_trackers_date_.reset();
         session_version_.clear();
         probed_id_.reset();
     }
@@ -600,6 +625,13 @@ private:
     // lock file; every poll repeats the id, so it is probed once
     [[nodiscard]] Type probe_session_type(std::string_view id);
 
+    // Sends `method`, a list update, and answers it with `updated(size_key's count)` or `update_failed`.
+    void update_list(
+        tr_quark method,
+        tr_quark size_key,
+        sigslot::signal<int64_t>& updated,
+        sigslot::signal<std::string_view>& update_failed);
+
     void on_port_tested(tr_address_type ip_protocol, RpcResponse const& response);
     void update_sleep_inhibit();
     void update_nap_inhibit();
@@ -624,6 +656,8 @@ private:
     woke::NapInhibitor nap_inhibitor_;
     std::optional<std::chrono::sys_seconds> blocklist_date_;
     std::optional<int64_t> blocklist_size_;
+    std::optional<std::chrono::sys_seconds> default_trackers_date_;
+    std::optional<int64_t> default_trackers_size_;
     std::optional<Type> session_type_;
 
     // the last `session_id` probed and its answer

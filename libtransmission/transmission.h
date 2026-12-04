@@ -339,6 +339,39 @@ void tr_sessionSetRPCPasswordEnabled(tr_session* session, bool is_enabled);
 
 void tr_sessionSetDefaultTrackers(tr_session* session, std::string_view trackers);
 
+/** @brief How many trackers the downloaded tracker list has */
+[[nodiscard]] size_t tr_sessionGetDownloadedDefaultTrackersCount(tr_session const* session);
+
+/** @brief Whether public torrents also get the downloaded tracker list's trackers */
+[[nodiscard]] bool tr_sessionIsDefaultTrackersURLEnabled(tr_session const* session);
+
+void tr_sessionSetDefaultTrackersURLEnabled(tr_session* session, bool enabled);
+
+/** @brief Where tr_sessionUpdateDefaultTrackers() downloads the tracker list from */
+[[nodiscard]] std::string tr_sessionGetDefaultTrackersURL(tr_session const* session);
+
+void tr_sessionSetDefaultTrackersURL(tr_session* session, std::string_view url);
+
+/**
+ * Download the tracker list at tr_sessionGetDefaultTrackersURL(), install it,
+ * and report the outcome.
+ *
+ * `on_done` is invoked exactly once, on the session thread, with the outcome of
+ * the update that installs a list: if a newer tr_sessionUpdateDefaultTrackers()
+ * takes over before this one completes, `on_done` waits for that one instead.
+ * If the session closes first, `on_done` gets a DownloadError.
+ */
+void tr_sessionUpdateDefaultTrackers(tr_session* session, tr_list_update_func on_done);
+
+/** @brief When the tracker list was last successfully downloaded (its file's mtime),
+           or 0 if none has been downloaded yet. */
+[[nodiscard]] time_t tr_sessionGetDownloadedDefaultTrackersMTime(tr_session const* session);
+
+/** @brief Whether the tracker list is periodically re-downloaded on its own. */
+[[nodiscard]] bool tr_sessionIsDefaultTrackersUpdatesEnabled(tr_session const* session);
+
+void tr_sessionSetDefaultTrackersUpdatesEnabled(tr_session* session, bool enabled);
+
 /**
  * Register to be notified whenever something is changed via RPC,
  * such as a torrent being added, removed, started, stopped, etc.
@@ -598,7 +631,7 @@ void tr_blocklistSetURL(tr_session* session, std::string_view url);
  * invoked at all if tr_blocklistUpdateCancel() is called first.
  * If the session closes first, `on_done` gets a DownloadError.
  */
-void tr_blocklistUpdate(tr_session* session, tr_blocklist_update_func on_done);
+void tr_blocklistUpdate(tr_session* session, tr_list_update_func on_done);
 
 /** @brief Abandon an in-flight tr_blocklistUpdate(): its callback won't fire. */
 void tr_blocklistUpdateCancel(tr_session* session);

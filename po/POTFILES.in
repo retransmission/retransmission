@@ -56,7 +56,6 @@ libtransmission/announcer.cc
 libtransmission/announcer-http.cc
 libtransmission/announcer-udp.cc
 libtransmission/blocklist.cc
-libtransmission/blocklist-download.cc
 libtransmission/converters.cc
 libtransmission/crypto-utils-ccrypto.cc
 libtransmission/crypto-utils-mbedtls.cc
@@ -65,6 +64,7 @@ libtransmission/crypto-utils-wolfssl.cc
 libtransmission/file-utils.cc
 libtransmission/inout.cc
 libtransmission/ip-cache.cc
+libtransmission/list-download.cc
 libtransmission/local-data.cc
 libtransmission/log.cc
 libtransmission/makemeta.cc

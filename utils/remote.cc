@@ -203,6 +203,7 @@ enum : uint8_t {
     ID_TORRENT_ADD,
     ID_TRACKERS,
     ID_BLOCKLIST,
+    ID_DEFAULT_TRACKERS,
 };
 
 // --- Command-Line Arguments
@@ -273,6 +274,12 @@ auto constexpr Options = std::to_array<tr_option>({
     { .val = 963,
       .longName = "blocklist-update",
       .description = "Blocklist update",
+      .shortName = nullptr,
+      .arg = Arg::None,
+      .argName = nullptr },
+    { .val = 966,
+      .longName = "default-trackers-update",
+      .description = "Default trackers update",
       .shortName = nullptr,
       .arg = Arg::None,
       .argName = nullptr },
@@ -1065,6 +1072,7 @@ enum : uint8_t {
     case 963: /* blocklist-update */
     case 964: /* rename */
     case 965: /* path */
+    case 966: /* default-trackers-update */
         return {};
 
     default:
@@ -2495,10 +2503,10 @@ void filter_ids(tr_variant::Map const& result, RemoteConfig& config)
     }
 }
 
-void print_blocklist_size(tr_variant::Map const& result)
+void print_list_size(tr_variant::Map const& result, tr_quark const key, std::string_view const name)
 {
-    if (auto const i = result.value_if<int64_t>(TR_KEY_blocklist_size)) {
-        fmt::print("Blocklist size: {:d}\n", *i);
+    if (auto const i = result.value_if<int64_t>(key)) {
+        fmt::print("{:s} size: {:d}\n", name, *i);
     }
 }
 
@@ -2596,7 +2604,11 @@ void print_blocklist_size(tr_variant::Map const& result)
         break;
 
     case ID_BLOCKLIST:
-        print_blocklist_size(*result);
+        print_list_size(*result, TR_KEY_blocklist_size, "Blocklist"sv);
+        break;
+
+    case ID_DEFAULT_TRACKERS:
+        print_list_size(*result, TR_KEY_default_trackers_size, "Default trackers"sv);
         break;
 
     case ID_TORRENT_ADD:
@@ -2619,7 +2631,9 @@ namespace flush_utils
 {
 [[nodiscard]] long get_timeout_secs(std::string_view req)
 {
-    if (req.contains(R"("method":"blocklist-update")") || req.contains(R"("method":"blocklist_update")")) {
+    // list updates wait for the daemon to download the list
+    if (req.contains(R"("method":"blocklist-update")") || req.contains(R"("method":"blocklist_update")") ||
+        req.contains(R"("method":"default_trackers_update")")) {
         return 300L;
     }
 
@@ -3519,6 +3533,17 @@ tr_variant::Map& ensure_tadd(tr_variant& tadd)
                     map.try_emplace(TR_KEY_jsonrpc, tr_variant::unmanaged_string(JsonRpc::Version));
                     map.try_emplace(TR_KEY_method, tr_variant::unmanaged_string(TR_KEY_blocklist_update));
                     map.try_emplace(TR_KEY_id, ID_BLOCKLIST);
+                    auto top = tr_variant{ std::move(map) };
+                    status |= flush(rpcurl, &top, config);
+                }
+                break;
+
+            case 966:
+                {
+                    auto map = tr_variant::Map{ 3U };
+                    map.try_emplace(TR_KEY_jsonrpc, tr_variant::unmanaged_string(JsonRpc::Version));
+                    map.try_emplace(TR_KEY_method, tr_variant::unmanaged_string(TR_KEY_default_trackers_update));
+                    map.try_emplace(TR_KEY_id, ID_DEFAULT_TRACKERS);
                     auto top = tr_variant{ std::move(map) };
                     status |= flush(rpcurl, &top, config);
                 }

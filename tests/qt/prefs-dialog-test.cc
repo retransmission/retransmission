@@ -3,6 +3,7 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <utility>
@@ -193,9 +194,9 @@ private slots:
         QCOMPARE(prefs.get<bool>(Key), !was_checked);
     }
 
-    // Each blocklist label stays hidden until the session reports its value.
+    // Each list label stays hidden until the session reports its value.
     // stop() hides them again, because the next session hasn't reported yet.
-    void blocklist_labels_show_only_reported_info()
+    void list_labels_show_only_reported_info()
     {
         auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
         QVERIFY(QDir{}.mkpath(dl_dir));
@@ -211,25 +212,34 @@ private slots:
         auto dialog = PrefsDialog{ session, prefs };
         QVERIFY(drainFreeSpace(dialog));
 
-        auto const* const status_label = dialog.findChild<QLabel*>(QStringLiteral("blocklistStatusLabel"));
-        auto const* const date_label = dialog.findChild<QLabel*>(QStringLiteral("blocklistDateLabel"));
-        QVERIFY(status_label != nullptr);
-        QVERIFY(date_label != nullptr);
-        if (status_label == nullptr || date_label == nullptr) {
+        auto const labels = std::array{
+            dialog.findChild<QLabel*>(QStringLiteral("blocklistStatusLabel")),
+            dialog.findChild<QLabel*>(QStringLiteral("blocklistDateLabel")),
+            dialog.findChild<QLabel*>(QStringLiteral("defaultTrackersStatusLabel")),
+            dialog.findChild<QLabel*>(QStringLiteral("defaultTrackersDateLabel")),
+        };
+        auto const is_missing = [](QLabel const* const label) {
+            return label == nullptr;
+        };
+        QVERIFY(std::ranges::none_of(labels, is_missing));
+        if (std::ranges::any_of(labels, is_missing)) {
             return;
         }
 
         // isHidden(), not isVisible(): the dialog itself is never shown.
-        QVERIFY(status_label->isHidden());
-        QVERIFY(date_label->isHidden());
+        auto const all_hidden = [&labels] {
+            return std::ranges::all_of(labels, &QWidget::isHidden);
+        };
+        auto const none_hidden = [&labels] {
+            return std::ranges::none_of(labels, &QWidget::isHidden);
+        };
+        QVERIFY(all_hidden());
 
         session.refresh_session_info();
-        QVERIFY(waitUntil([status_label] { return !status_label->isHidden(); }));
-        QVERIFY(!date_label->isHidden());
+        QVERIFY(waitUntil(none_hidden));
 
         session.stop();
-        QVERIFY(status_label->isHidden());
-        QVERIFY(date_label->isHidden());
+        QVERIFY(all_hidden());
     }
 
     // A port test's result stays with the dialog that ran it, since the port can change state.
@@ -276,6 +286,7 @@ private slots:
         setLocalPrefs(prefs, dl_dir);
         prefs.set(TR_KEY_speed_limit_up_enabled, false);
         prefs.set(TR_KEY_watch_dir_enabled, false);
+        prefs.set(TR_KEY_default_trackers_url_enabled, false);
 
         auto rpc = RpcClient{};
         auto session = Session{ sandboxDir(), prefs, rpc };
@@ -287,6 +298,7 @@ private slots:
         auto constexpr Pairs = std::array{
             std::pair{ "uploadSpeedLimitCheck", "uploadSpeedLimitSpin" },
             std::pair{ "watchDirCheck", "watchDirStack" },
+            std::pair{ "defaultTrackersUrlCheck", "defaultTrackersUrlEdit" },
         };
         for (auto const& [check_name, dependent_name] : Pairs) {
             auto* const check = dialog.findChild<QCheckBox*>(QString::fromUtf8(check_name));
