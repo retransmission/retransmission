@@ -251,8 +251,9 @@ TEST_F(WebTest, httpErrorStatusIsSurfaced)
 
 TEST_F(WebTest, curlErrorIsReported)
 {
-    // trailing dot: a fully-qualified name, so no DNS search domain can make it resolve
-    auto const response = fetch(tr_web::FetchOptions{ "http://example.invalid.", nullptr, nullptr });
+    // curl rejects an unknown scheme before it resolves or connects, so this error
+    // never waits on the system resolver the way an unresolvable host does
+    auto const response = fetch(tr_web::FetchOptions{ "unsupported-scheme://127.0.0.1/", nullptr, nullptr });
     EXPECT_EQ(0, response.status);
     EXPECT_FALSE(response.did_timeout);
     ASSERT_TRUE(response.errmsg);
