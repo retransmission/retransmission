@@ -1,0 +1,209 @@
+// This file Copyright © Mnemosaic LLC.
+// It may be used under GPLv2 (SPDX: GPL-2.0-only), GPLv3 (SPDX: GPL-3.0-only),
+// or any future license endorsed by Mnemosaic LLC.
+// License text can be found in the licenses/ folder.
+
+#include "libtransmission-app/torrent-status.h"
+
+#include <algorithm> // std::ranges::all_of()
+#include <cstddef> // size_t
+#include <optional>
+#include <span>
+
+#include "libtransmission/transmission.h" // tr_stat
+#include "libtransmission/types.h" // tr_torrent_activity
+#include "libtransmission/values.h"
+
+#include "libtransmission-app/torrent.h"
+#include "libtransmission-app/uniform-value.h"
+
+namespace tr::app
+{
+namespace
+{
+
+using Phrase = TorrentStatus::Phrase;
+using ProgressPhrase = TorrentProgress::Phrase;
+
+[[nodiscard]] constexpr Phrase activity_phrase(tr_torrent_activity const activity, bool const finished) noexcept
+{
+    switch (activity) {
+    case TR_STATUS_CHECK_WAIT:
+        return Phrase::QueuedToVerify;
+
+    case TR_STATUS_CHECK:
+        return Phrase::Verifying;
+
+    case TR_STATUS_DOWNLOAD_WAIT:
+        return Phrase::QueuedToDownload;
+
+    case TR_STATUS_DOWNLOAD:
+        return Phrase::Downloading;
+
+    case TR_STATUS_SEED_WAIT:
+        return Phrase::QueuedToSeed;
+
+    case TR_STATUS_SEED:
+        return Phrase::Seeding;
+
+    case TR_STATUS_STOPPED:
+        break;
+    }
+
+    return finished ? Phrase::SeedingComplete : Phrase::Paused;
+}
+
+[[nodiscard]] std::optional<Phrase> error_phrase(tr_stat::Error const error) noexcept
+{
+    switch (error) {
+    case tr_stat::Error::TrackerWarning:
+        return Phrase::TrackerWarning;
+
+    case tr_stat::Error::TrackerError:
+        return Phrase::TrackerError;
+
+    case tr_stat::Error::LocalError:
+        return Phrase::LocalError;
+
+    default:
+        return {};
+    }
+}
+
+// a torrent that is stopped, verifying, or queued
+[[nodiscard]] TorrentStatus idle_status(Torrent const& tor) noexcept
+{
+    if (tor.is_verifying()) {
+        return { .phrase = Phrase::VerifyingProgress, .percent = tor.recheck_progress() };
+    }
+
+    return { .phrase = activity_phrase(tor.activity(), tor.is_finished()) };
+}
+
+[[nodiscard]] TorrentStatus downloading_status(Torrent const& tor) noexcept
+{
+    auto const connected = size_t{ tor.peers_connected() };
+    auto const peers = size_t{ tor.peers_sending_to_us() };
+    auto const webseeds = size_t{ tor.webseeds_sending_to_us() };
+
+    if (!tor.has_metadata()) {
+        return { .phrase = Phrase::DownloadingMetadata, .active_count = connected, .percent = tor.metadata_percent_complete() };
+    }
+
+    // `peers_connected` leaves out webseeds
+    if (peers != 0U && webseeds != 0U) {
+        return { .phrase = Phrase::DownloadingFromPeersAndWebseeds,
+                 .active_count = tor.active_peers_down(),
+                 .connected_count = connected + webseeds };
+    }
+
+    if (webseeds != 0U) {
+        return { .phrase = Phrase::DownloadingFromWebseeds, .active_count = webseeds };
+    }
+
+    return { .phrase = Phrase::DownloadingFromPeers, .active_count = peers, .connected_count = connected };
+}
+
+} // namespace
+
+std::optional<TorrentStatus> error_status(Torrent const& tor) noexcept
+{
+    if (auto const phrase = error_phrase(tor.error_code())) {
+        return TorrentStatus{ .phrase = *phrase, .message = tor.error_string().sv() };
+    }
+
+    return {};
+}
+
+TorrentStatus torrent_status(Torrent const& tor) noexcept
+{
+    if (auto status = error_status(tor)) {
+        return *status;
+    }
+
+    if (tor.is_downloading()) {
+        return downloading_status(tor);
+    }
+
+    if (tor.is_seeding()) {
+        return { .phrase = Phrase::SeedingToPeers,
+                 .active_count = tor.peers_getting_from_us(),
+                 .connected_count = tor.peers_connected() };
+    }
+
+    return idle_status(tor);
+}
+
+TorrentStatus compact_torrent_status(Torrent const& tor) noexcept
+{
+    if (tor.is_ready_to_transfer()) {
+        return { .phrase = Phrase::Ratio, .ratio = tor.upload_ratio() };
+    }
+
+    return idle_status(tor);
+}
+
+TransferIndicator transfer_indicator(Torrent const& tor) noexcept
+{
+    if (!tor.is_ready_to_transfer()) {
+        return TransferIndicator::None;
+    }
+
+    if (tor.shows_speed_down()) {
+        return TransferIndicator::Speeds;
+    }
+
+    if (tor.shows_speed_up()) {
+        return TransferIndicator::SpeedUp;
+    }
+
+    return tor.is_stalled() ? TransferIndicator::Stalled : TransferIndicator::None;
+}
+
+TorrentProgress torrent_progress(Torrent const& tor)
+{
+    if (!tor.has_metadata()) {
+        return { .phrase = ProgressPhrase::Metadata, .percent = tor.metadata_percent_complete() };
+    }
+
+    if (!tor.is_done()) {
+        return { .phrase = ProgressPhrase::Downloading,
+                 .have = tor.have_total(),
+                 .size = tor.size_when_done(),
+                 .percent = tor.percent_done() };
+    }
+
+    auto const seed_ratio = tor.effective_seed_ratio();
+    auto progress = TorrentProgress{ .size = tor.total_size(), .uploaded = tor.uploaded_ever(), .ratio = tor.upload_ratio() };
+    if (seed_ratio) {
+        progress.seed_ratio = tr::Values::Ratio::from_double(*seed_ratio);
+    }
+
+    if (tor.is_seed()) {
+        progress.phrase = seed_ratio ? ProgressPhrase::SeedWithGoal : ProgressPhrase::Seed;
+    } else {
+        progress.phrase = seed_ratio ? ProgressPhrase::PartialSeedWithGoal : ProgressPhrase::PartialSeed;
+        progress.have = tor.have_total();
+        progress.percent = tor.percent_complete();
+    }
+
+    return progress;
+}
+
+bool shows_time_left(Torrent const& tor)
+{
+    return tor.is_downloading() || (tor.is_seeding() && tor.effective_seed_ratio().has_value());
+}
+
+std::optional<TorrentStatus> activity_status(std::span<Torrent const* const> const torrents) noexcept
+{
+    auto const activity = uniform_value(torrents, &Torrent::activity);
+    if (!activity) {
+        return {};
+    }
+
+    auto const finished = *activity == TR_STATUS_STOPPED && std::ranges::all_of(torrents, &Torrent::is_finished);
+    return TorrentStatus{ .phrase = activity_phrase(*activity, finished) };
+}
+
+} // namespace tr::app
