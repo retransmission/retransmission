@@ -243,8 +243,8 @@ public:
         auto real = timespec{};
         (void)clock_gettime(CLOCK_REALTIME, &real);
         real_minus_now_ns_ = to_ns(real) - (static_cast<int64_t>(now_us_) * 1000);
-        auto const emptied = emptied_offset_ns_.find(sock_);
-        stamps_usable_ = emptied != std::end(emptied_offset_ns_) &&
+        auto const emptied = emptied_offset_ns.find(sock_);
+        stamps_usable_ = emptied != std::end(emptied_offset_ns) &&
             std::abs(real_minus_now_ns_ - emptied->second) <= MaxOffsetChangeNs;
 #endif
     }
@@ -252,7 +252,7 @@ public:
     // Call when this batch's read left the socket empty.
     void socket_emptied() const
     {
-        emptied_offset_ns_[sock_] = real_minus_now_ns_;
+        emptied_offset_ns[sock_] = real_minus_now_ns_;
     }
 
     // When the batch was read: the time for a datagram without a timestamp.
@@ -284,7 +284,7 @@ private:
 
     // Per socket, the offset at the last read that emptied it; per thread, as the reads are.
     // A socket that reuses a closed one's number is newer than that read, so the entry holds.
-    static thread_local inline std::unordered_map<evutil_socket_t, int64_t> emptied_offset_ns_;
+    static thread_local inline std::unordered_map<evutil_socket_t, int64_t> emptied_offset_ns;
 
     uint64_t now_us_;
     evutil_socket_t sock_;
