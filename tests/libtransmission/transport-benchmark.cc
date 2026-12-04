@@ -365,8 +365,9 @@ private:
     tr_socket_address address_;
 };
 
-// Whether a socket of this type can bind this address now. A missing address family counts as yes:
-// the session can't bind there either, so it doesn't try.
+// Whether a socket of this type can bind this address now. Only a port in use counts as no: where the
+// host lacks the address family or the address, such as ::1 with IPv6 turned off, the session's own
+// bind fails too, and it carries on without it.
 [[nodiscard]] bool canBind(tr_socket_address const& at, int const type)
 {
     auto [addr, len] = at.to_sockaddr();
@@ -374,9 +375,9 @@ private:
     if (!is_valid_socket(sock)) {
         return true;
     }
-    auto const bound = bind(sock, reinterpret_cast<sockaddr*>(&addr), len) == 0;
+    auto const in_use = bind(sock, reinterpret_cast<sockaddr*>(&addr), len) != 0 && sockerrno == EADDRINUSE;
     tr_net_close_socket(sock);
-    return bound;
+    return !in_use;
 }
 
 // A port that a session can bind for TCP and UDP on both its addresses. A session that picks its own
