@@ -1112,6 +1112,7 @@ public:
 
     auto rpcNotify(tr_rpc_callback_type type, std::optional<tr_torrent_id_t> tor_id = {})
     {
+        auto const lock = unique_lock();
         if (rpc_func_) {
             return rpc_func_(type, tor_id);
         }

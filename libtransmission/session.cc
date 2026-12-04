@@ -1926,6 +1926,7 @@ void tr_sessionSetRPCCallback(tr_session* session, tr_rpc_func func)
 {
     TR_ASSERT(session != nullptr);
 
+    auto const lock = session->unique_lock();
     session->rpc_func_ = std::move(func);
 }
 
