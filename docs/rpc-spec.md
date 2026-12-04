@@ -352,6 +352,8 @@ Files are returned in the order they are laid out in the torrent. References to 
 Connected peers come first. Not-connected peers follow with `is_connected: false`;
 their connection-only keys (rates, bytes, progress, choke/interest state, `client_name`, `peer_id`, `flag_str`, `is_encrypted`, `is_incoming`, `is_utp`, `supports_pex`) hold neutral values.
 Times are epoch seconds; 0 means never. A `null` boolean means not yet known.
+The transport keys from `tr_peer_transport_stat` are `null` where the connection's transport or the platform does not report them, and for not-connected peers.
+TCP reports them on Linux, FreeBSD and macOS. µTP reports the queuing delays, plus `path_mtu` and `retransmits` in libutp builds that keep statistics; libutp has no accessor yet for the others.
 
 | Key | Value Type | transmission.h source
 |:--|:--|:--
@@ -397,6 +399,17 @@ Times are epoch seconds; 0 means never. A `null` boolean means not yet known.
 | `next_attempt_time`       | number          | tr_known_peer_stat: earliest reconnect; 0 while connected or connecting
 | `prefers_encryption`      | boolean or null | tr_known_peer_stat
 | `supports_utp`            | boolean or null | tr_known_peer_stat
+| `icmp_too_big`            | number or null  | tr_peer_transport_stat: µTP only; ICMP "fragmentation needed" or "packet too big" reports received
+| `mtu_probes`              | number or null  | tr_peer_transport_stat: µTP only; path MTU probes sent
+| `mtu_probes_lost`         | number or null  | tr_peer_transport_stat: µTP only; path MTU probes lost
+| `path_mtu` (bytes)        | number or null  | tr_peer_transport_stat: the largest payload a packet on this path carries; TCP's MSS, or a µTP packet's UDP payload
+| `peer_window` (bytes)     | number or null  | tr_peer_transport_stat: µTP only; the receive window the peer advertised last
+| `queue_delay_ours` (µs)   | number or null  | tr_peer_transport_stat: µTP only; the one-way queuing delay LEDBAT measures on our side
+| `queue_delay_theirs` (µs) | number or null  | tr_peer_transport_stat: µTP only; the same, measured by the peer
+| `retransmits`             | number or null  | tr_peer_transport_stat: packets sent again
+| `rtt` (µs)                | number or null  | tr_peer_transport_stat: smoothed round-trip time
+| `rtt_var` (µs)            | number or null  | tr_peer_transport_stat: round-trip time variation
+| `send_window` (bytes)     | number or null  | tr_peer_transport_stat: the congestion window: bytes that may be in flight unacknowledged
 
 `peers_from`: an object containing:
 
@@ -1243,3 +1256,14 @@ Transmission 4.2.0 (`rpc_version_semver` 7.0.0, `rpc_version`: 21)
 | `torrent_get` | new arg `peers.prefers_encryption`
 | `torrent_get` | new arg `peers.supports_pex`
 | `torrent_get` | new arg `peers.supports_utp`
+| `torrent_get` | new arg `peers.icmp_too_big`
+| `torrent_get` | new arg `peers.mtu_probes`
+| `torrent_get` | new arg `peers.mtu_probes_lost`
+| `torrent_get` | new arg `peers.path_mtu`
+| `torrent_get` | new arg `peers.peer_window`
+| `torrent_get` | new arg `peers.queue_delay_ours`
+| `torrent_get` | new arg `peers.queue_delay_theirs`
+| `torrent_get` | new arg `peers.retransmits`
+| `torrent_get` | new arg `peers.rtt`
+| `torrent_get` | new arg `peers.rtt_var`
+| `torrent_get` | new arg `peers.send_window`

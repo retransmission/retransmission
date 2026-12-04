@@ -1187,6 +1187,10 @@ TEST_F(RpcTest, torrentGetPeersIncludesNotConnected)
     auto const* const encryption = peer->find_if<std::nullptr_t>(TR_KEY_prefers_encryption);
     EXPECT_NE(encryption, nullptr);
 
+    // a not-connected peer has no transport to report
+    EXPECT_NE(peer->find_if<std::nullptr_t>(TR_KEY_rtt), nullptr);
+    EXPECT_NE(peer->find_if<std::nullptr_t>(TR_KEY_queue_delay_ours), nullptr);
+
     // cleanup
     tr_torrentRemove(tor, false);
 }
