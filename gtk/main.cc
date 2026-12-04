@@ -13,6 +13,7 @@
 #include <libtransmission-app/app.h>
 #include <libtransmission-app/interop.h>
 #include <libtransmission-app/startup-coordinator.h>
+#include <libtransmission-app/units.h>
 
 #include <libtransmission/macros.h>
 #include <libtransmission/transmission.h>
@@ -138,11 +139,13 @@ int main(int argc, char** argv)
     }
 
     // init the unit formatters
-    using tr::Values::Config;
-    Config::speed = { Config::Base::Kilo, _("B/s"), _("kB/s"), _("MB/s"), _("GB/s"), _("TB/s") };
-    Config::memory = { Config::Base::Kibi, _("B"), _("KiB"), _("MiB"), _("GiB"), _("TiB") };
-    Config::storage = { Config::Base::Kilo, _("B"), _("kB"), _("MB"), _("GB"), _("TB") };
-    Config::ratio = { .none = Q_("None"), .infinity = gtr_get_unicode_string(GtrUnicode::Inf) };
+    tr::app::set_units(
+        {
+            .speed = { _("B/s"), _("kB/s"), _("MB/s"), _("GB/s"), _("TB/s") },
+            .memory = { _("B"), _("KiB"), _("MiB"), _("GiB"), _("TiB") },
+            .storage = { _("B"), _("kB"), _("MB"), _("GB"), _("TB") },
+            .ratio_none = Q_("None"),
+        });
 
     /* set up the config dir */
     if (std::empty(config_dir)) {
