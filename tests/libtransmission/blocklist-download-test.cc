@@ -209,6 +209,15 @@ TEST(BlocklistDecompress, rejectsCorruptArchive)
     EXPECT_FALSE(tr::blocklist::decompress(corrupt).has_value());
 }
 
+TEST(BlocklistDecompress, rejectsTruncatedTar)
+{
+    // a tar cut off inside its file is rejected, not handed to the raw reader,
+    // whose copy of the archive's bytes would include the first rule
+    auto truncated = makeArchive(asUstar, "blocklist"sv, Rules);
+    truncated.resize(512U + Rules.find('\n') + 1U); // the header block, then the first rule
+    EXPECT_FALSE(tr::blocklist::decompress(truncated).has_value());
+}
+
 // ---
 // Updater control flow, driven through a mock Mediator: no real session, no
 // network, no threads, no timers. run_in_session_thread() runs inline, so every
