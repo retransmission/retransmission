@@ -145,7 +145,7 @@ instead, down to 0.1 s; the benchmark and the counters are then read at least
 that often. Rates stay per second; drops, errors and retransmissions count the
 events in each row.
 `support/choke-chart.py` draws that as Mermaid charts in
-Markdown, one point per second around each rate change and wider buckets
+Markdown, one point per row around each rate change and wider buckets
 between them, with a table of how each change settled:
 
 ```sh

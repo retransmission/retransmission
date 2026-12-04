@@ -385,16 +385,16 @@ class TimelineTest(unittest.TestCase):
         self.assertIn("STATS_INTERVAL=1", link.container_script(["/b"], 10, phases, None, 1500))
 
 
-def chart_rows(schedule, transport="utp"):
-    """Rows like a --csv run: (link Mbit/s, seconds) phases, rate at 90% of the link."""
-    rows, second = [], 0
+def chart_rows(schedule, transport="utp", step=1.0):
+    """Rows like a --csv run with --csv-interval step: (link Mbit/s, seconds) phases, rate at 90% of link."""
+    rows, k = [], 0
     for mbit, seconds in schedule:
-        for _ in range(seconds):
+        for _ in range(round(seconds / step)):
             mib = mbit * 1e6 / 8 / (1024 * 1024)
-            rows.append({"transport": transport, "second": str(second), "link_mib_s": f"{mib:.2f}",
+            rows.append({"transport": transport, "second": link.number(k * step), "link_mib_s": f"{mib:.2f}",
                          "rate_mib_s": f"{mib * 0.9:.2f}", "queue_delay_ms": "20", "queue_delay_max_ms": "30",
                          "dropped": "0", "tcp_cwnd": ""})
-            second += 1
+            k += 1
     return rows
 
 
@@ -406,6 +406,20 @@ class ChokeChartTest(unittest.TestCase):
         singles = {g.start for g in groups if len(g) == 1}
         self.assertTrue(set(range(28, 38)) <= singles)  # 2 s before to 8 s after the change at 30
         self.assertEqual(list(range(60)), [i for g in groups for i in g])  # every second, once
+
+    def test_short_rows_keep_the_window_in_seconds(self):
+        rows = chart_rows([(60, 30), (15, 30)], step=0.25)
+        singles = {g.start for g in chart.buckets(rows, 200) if len(g) == 1}
+        self.assertTrue(set(range(112, 152)) <= singles)  # 2 s before to 8 s after the change at 30 s
+        self.assertNotIn(111, singles)
+
+    def test_settling_is_in_seconds_with_short_rows(self):
+        rows = chart_rows([(60, 3), (15, 4)], step=0.25)
+        for row in rows[12:16]:  # the first second after the change
+            row["queue_delay_ms"] = row["queue_delay_max_ms"] = "300"
+        markdown = chart.render(rows, 200, show_all=False)
+        self.assertIn("| 3 | 60 → 15 | µTP | 0 | 300 | 1 | 0 |", markdown)
+        self.assertIn("One point per 0.25 s around each link change", markdown)
 
     def test_many_changes_narrow_the_window(self):
         rows = chart_rows([(60, 30), (15, 30), (4, 30), (60, 30), (15, 30)])

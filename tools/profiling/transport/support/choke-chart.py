@@ -104,15 +104,21 @@ FINE_BEFORE_S = 2
 FINE_AFTER_S = 8
 
 
+def row_seconds(rows: list[dict]) -> float:
+    """The seconds between rows: the run's --csv-interval."""
+    return (value(rows[1]["second"]) or 0.0) - (value(rows[0]["second"]) or 0.0) if len(rows) > 1 else 1.0
+
+
 def changes(rows: list[dict]) -> list[int]:
     """Row indexes where the link rate differs from the row before, and the start: the ramp from nothing."""
     return [0] + [i for i in range(1, len(rows)) if rows[i]["link_mib_s"] != rows[i - 1]["link_mib_s"]]
 
 
 def buckets(rows: list[dict], max_points: int) -> list[range]:
-    """Row ranges: single seconds around each change, wider buckets between them."""
-    n = len(rows)
-    for before, after in [(FINE_BEFORE_S, FINE_AFTER_S), (1, 4), (0, 2), (0, 0)]:
+    """Row ranges: single rows around each change, wider buckets between them."""
+    n, step = len(rows), row_seconds(rows)
+    for before_s, after_s in [(FINE_BEFORE_S, FINE_AFTER_S), (1, 4), (0, 2), (0, 0)]:
+        before, after = round(before_s / step), round(after_s / step)
         fine = set()
         for c in changes(rows):
             fine.update(range(max(0, c - before), min(n, c + after)))
@@ -230,10 +236,10 @@ def below(x: float | None, limit: float) -> bool:
 
 
 def settle_s(rows: list[dict], start: int, end: int, ok) -> str:
-    """Seconds from start until the first second in [start, end) where ok(row) holds, or "-"."""
+    """Seconds from start until the first row in [start, end) where ok(row) holds, or "-"."""
     for i in range(start, end):
         if ok(rows[i]):
-            return str(i - start)
+            return fmt((value(rows[i]["second"]) or 0.0) - (value(rows[start]["second"]) or 0.0))
     return "-"
 
 
@@ -273,9 +279,10 @@ def render(rows: list[dict], max_points: int, show_all: bool) -> str:
             r["ledbat_target_ms"] = fmt(LEDBAT_TARGET_MS)
     longest = max(by_transport.values(), key=len)
     groups = buckets(longest, max_points)
+    step = row_seconds(longest)
     widest = max(len(g) for g in groups)
-    parts = ["One point per second around each link change"
-             + (f", up to {widest} s per point between them (rates averaged, events summed)."
+    parts = [f"One point per {fmt(step)} s around each link change"
+             + (f", up to {fmt(widest * step)} s per point between them (rates averaged, events summed)."
                 if widest > 1 else ".")]
     parts.append(transitions_table(by_transport))
     hidden_all: list[str] = []
@@ -296,7 +303,7 @@ def render(rows: list[dict], max_points: int, show_all: bool) -> str:
         parts += [f"### {TRANSPORT_NAMES.get(t, t)}", *drawn]
         hidden_all += [f"{TRANSPORT_NAMES.get(t, t)}: {h}" for h in hidden]
         columns = [c for c in by_transport[t][0] if c not in ("transport", "ledbat_target_ms")]
-        parts.append(f"<details><summary>{TRANSPORT_NAMES.get(t, t)} per second</summary>\n\n"
+        parts.append(f"<details><summary>{TRANSPORT_NAMES.get(t, t)} every {fmt(step)} s</summary>\n\n"
                      f"{table(by_transport[t], columns)}\n\n</details>")
     if hidden_all:
         parts.append("Left out, all zero: " + "; ".join(hidden_all) + ".")
