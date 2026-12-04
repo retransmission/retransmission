@@ -1408,7 +1408,7 @@ TEST_F(UdpTest, stopsSegmentingWhenNineAddressesRefuse)
 #ifdef WITH_UTP
 // The UDP sockets open before the µTP context exists, so the context must still get the
 // windows that fit them: a whole window may arrive or leave at once.
-TEST_F(SessionTest, utpWindowsFitUdpSocketBuffers)
+TEST_F(UdpTest, utpWindowsFitUdpSocketBuffers)
 {
     struct Sizes {
         int rcvbuf = 0;
