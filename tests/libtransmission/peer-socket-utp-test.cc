@@ -111,7 +111,10 @@ protected:
     {
         ++now_msec_;
         ++endpoint.n_batches;
-        auto const scope = held_time_ ? std::optional<tr_utp_time_scope>{ std::in_place, endpoint.ctx } : std::nullopt;
+        auto scope = std::optional<tr_utp_time_scope>{};
+        if (held_time_) {
+            scope.emplace(endpoint.ctx);
+        }
         auto const [from, fromlen] = endpoint.peer->address.to_sockaddr();
         for (auto batch = std::exchange(endpoint.inbox, {}); auto const& packet : batch) {
             ++endpoint.n_received;
