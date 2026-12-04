@@ -11,7 +11,6 @@
 
 #include <sigslot/signal.hpp>
 
-#include <QtCore/QDir>
 #include <QtCore/QString>
 #include <QtCore/QTimer>
 
@@ -47,14 +46,17 @@ private slots:
 
 private:
     void reload();
+    void setDestinationWidget(bool is_local);
     void updateRecentPaths();
     void updateWidgetsLocality();
+
+    // the folder to add to, as the shown widget has it
+    [[nodiscard]] QString destination() const;
     void clearSource();
 
     tr::app::AddData add_;
     std::vector<tr::app::TorrentFile> files_;
 
-    QDir local_destination_;
     QTimer edit_timer_;
     Session& session_;
     Ui::OptionsDialog ui_ = {};
