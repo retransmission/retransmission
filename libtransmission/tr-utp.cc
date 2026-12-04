@@ -13,6 +13,7 @@
 #include <netinet/in.h> // IP_MTU
 #include <sys/socket.h>
 #elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
+#include <atomic>
 #include <cstring> // std::memcpy
 #include <net/if.h> // if_indextoname(), ifreq
 #include <net/if_dl.h> // sockaddr_dl
@@ -150,7 +151,9 @@ std::optional<size_t> tr_utp_route_mtu(
     request.rtm_type = RTM_GET;
     request.rtm_addrs = RTA_DST | RTA_IFP;
     request.rtm_pid = getpid();
-    request.rtm_seq = 1;
+    // Replies go to every routing socket, so one that comes after its lookup gave up must not match the next.
+    static auto seq = std::atomic<int>{};
+    request.rtm_seq = ++seq;
 #ifdef __OpenBSD__
     // the process's routing table, which `route -T` or rcctl's rtable may have set
     request.rtm_tableid = static_cast<u_short>(getrtable());
