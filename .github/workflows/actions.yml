@@ -753,6 +753,9 @@ jobs:
           path: pfx/Build/Products/**/Retransmission.app*
 
   macos-cmake-intel-git-15:
+    env:
+      CCACHE_DEPEND: '1'
+      CCACHE_SLOPPINESS: modules
     needs: [what-to-make]
     if: ${{ needs.what-to-make.outputs.make-cli == 'true' ||
             needs.what-to-make.outputs.make-daemon == 'true' ||
@@ -1110,6 +1113,9 @@ jobs:
           path: obj/transmission*.tar.*
 
   macos-cmake-arm64-tar-26:
+    env:
+      CCACHE_DEPEND: '1'
+      CCACHE_SLOPPINESS: modules
     # This job covers source tarballs and bundled dependencies on Tahoe
     # (runner notes: https://github.com/actions/runner-images/pull/13007).
     # macos-cmake-intel-git-15 covers Intel with system dependencies; the
