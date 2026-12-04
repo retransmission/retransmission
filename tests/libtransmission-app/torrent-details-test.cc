@@ -100,8 +100,7 @@ protected:
         connect();
     }
 
-    // Waits for `n` more requests to reach the mock and for their replies to land,
-    // then returns every request sent since the previous call.
+    // take_bodies(), each body parsed into a Request
     [[nodiscard]] std::vector<Request> take_requests(size_t const n)
     {
         auto requests = std::vector<Request>{};
@@ -334,6 +333,25 @@ TEST_F(AppTorrentDetailsTest, editsArePendingUntilTheSessionAnswersThemAll)
 
     // one redraw, for the editable widgets that held the user's edits
     EXPECT_EQ(std::vector{ Torrent::all_fields() }, fired);
+}
+
+// A stop answers the edits it cut short, so the view stops holding its widgets
+// even when the old session never answers them.
+TEST_F(AppTorrentDetailsTest, aStopEndsTheEditsItCutShort)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+
+    server_.answer_nothing();
+    details.set_torrents(TR_KEY_peer_limit, 7);
+    std::ignore = take_requests(1U);
+    EXPECT_TRUE(details.edits_pending());
+
+    session_.stop();
+    EXPECT_TRUE(loop_.pump_until([&details] { return !details.edits_pending(); }));
 }
 
 TEST(AppTorrentDetailsKeysTest, fileEditKeys)
