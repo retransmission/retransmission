@@ -33,6 +33,7 @@
 #include "libtransmission/version.h"
 
 #include "libtransmission-app/option-ranges.h"
+#include "libtransmission-app/remove-prompt.h"
 #include "libtransmission-app/torrent.h"
 
 #include "AboutDialog.h"
@@ -1294,67 +1295,69 @@ void MainWindow::addTorrents(QStringList const& filenames)
 
 void MainWindow::removeTorrents(bool const delete_files)
 {
-    auto ids = tr::app::TorrentList::Ids{};
-    QMessageBox msg_box(this);
-    QString primary_text;
-    QString secondary_text;
-    int incomplete = 0;
-    int connected = 0;
+    using Note = tr::app::RemovePrompt::Note;
+    using Question = tr::app::RemovePrompt::Question;
 
-    for (QModelIndex const& index : ui_.listView->selectionModel()->selectedRows()) {
-        auto const* const tor = index.data(TorrentModel::TorrentRole).value<tr::app::Torrent const*>();
-        ids.push_back(tor->id());
-
-        if (tor->peers_connected() != 0) {
-            ++connected;
-        }
-
-        if (!tor->is_done()) {
-            ++incomplete;
-        }
-    }
-
-    if (ids.empty()) {
+    auto ids = getSelectedTorrents();
+    auto const prompt = tr::app::remove_prompt(model_.list(), ids, delete_files);
+    if (!prompt) {
         return;
     }
 
-    auto const count = static_cast<int>(ids.size());
-
-    if (!delete_files) {
-        primary_text = count == 1 ? tr("Remove torrent?") :
-                                    TR_FORMAT_N("Remove {count:L} torrent(s)?", count, fmt::arg("count", count));
-    } else {
-        primary_text = count == 1 ?
-            tr("Delete this torrent's downloaded files?") :
-            TR_FORMAT_N("Delete these {count:L} torrent(s)' downloaded files?", count, fmt::arg("count", count));
-    }
-
-    if (incomplete == 0 && connected == 0) {
-        secondary_text = count == 1 ? tr("Once removed, you'll need the torrent file or magnet link to add it again.") :
-                                      tr("Once removed, you'll need the torrent files or magnet links to add them again.");
-    } else if (count == incomplete) {
-        secondary_text = count == 1 ? tr("This torrent has not finished downloading.") :
-                                      tr("These torrents have not finished downloading.");
-    } else if (count == connected) {
-        secondary_text = count == 1 ? tr("This torrent is connected to peers.") : tr("These torrents are connected to peers.");
-    } else {
-        if (connected != 0) {
-            secondary_text = connected == 1 ? tr("One of these torrents is connected to peers.") :
-                                              tr("Some of these torrents are connected to peers.");
+    auto const question_text = [count = static_cast<int>(prompt->count)](Question const question) -> QString {
+        switch (question) {
+        case Question::RemoveOne:
+            return tr("Remove torrent?");
+        case Question::RemoveMany:
+            return TR_FORMAT_N("Remove {count:L} torrent(s)?", count, fmt::arg("count", count));
+        case Question::DeleteOne:
+            return tr("Delete this torrent's downloaded files?");
+        case Question::DeleteMany:
+            return TR_FORMAT_N("Delete these {count:L} torrent(s)' downloaded files?", count, fmt::arg("count", count));
         }
 
-        if (connected != 0 && incomplete != 0) {
+        return {};
+    };
+
+    auto const note_text = [](Note const note) -> QString {
+        switch (note) {
+        case Note::AddAgainOne:
+            return tr("Once removed, you'll need the torrent file or magnet link to add it again.");
+        case Note::AddAgainMany:
+            return tr("Once removed, you'll need the torrent files or magnet links to add them again.");
+        case Note::IncompleteThis:
+            return tr("This torrent has not finished downloading.");
+        case Note::IncompleteThese:
+            return tr("These torrents have not finished downloading.");
+        case Note::IncompleteOneOfThese:
+            return tr("One of these torrents has not finished downloading.");
+        case Note::IncompleteSomeOfThese:
+            return tr("Some of these torrents have not finished downloading.");
+        case Note::ConnectedThis:
+            return tr("This torrent is connected to peers.");
+        case Note::ConnectedThese:
+            return tr("These torrents are connected to peers.");
+        case Note::ConnectedOneOfThese:
+            return tr("One of these torrents is connected to peers.");
+        case Note::ConnectedSomeOfThese:
+            return tr("Some of these torrents are connected to peers.");
+        }
+
+        return {};
+    };
+
+    auto secondary_text = QString{};
+    for (auto const note : prompt->notes) {
+        if (!secondary_text.isEmpty()) {
             secondary_text += QLatin1Char('\n');
         }
 
-        if (incomplete != 0) {
-            secondary_text += incomplete == 1 ? tr("One of these torrents has not finished downloading.") :
-                                                tr("Some of these torrents have not finished downloading.");
-        }
+        secondary_text += note_text(note);
     }
 
+    QMessageBox msg_box(this);
     msg_box.setWindowTitle(QStringLiteral(" "));
-    msg_box.setText(QStringLiteral("<big><b>%1</big></b>").arg(primary_text));
+    msg_box.setText(QStringLiteral("<big><b>%1</big></b>").arg(question_text(prompt->question)));
     msg_box.setInformativeText(secondary_text);
     msg_box.setStandardButtons(QMessageBox::Ok | QMessageBox::Cancel);
     msg_box.setDefaultButton(QMessageBox::Cancel);
