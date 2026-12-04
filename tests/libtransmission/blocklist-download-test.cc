@@ -141,6 +141,11 @@ TEST(BlocklistDecompress, unwrapsGzip)
     EXPECT_EQ(Rules, tr::blocklist::decompress(makeArchive(asGzip, "blocklist"sv, Rules)));
 }
 
+TEST(BlocklistDecompress, unwrapsEmptyGzip)
+{
+    EXPECT_EQ(""sv, tr::blocklist::decompress(makeArchive(asGzip, "blocklist"sv, ""sv)));
+}
+
 TEST(BlocklistDecompress, unwrapsUstar)
 {
     EXPECT_EQ(Rules, tr::blocklist::decompress(makeArchive(asUstar, "blocklist"sv, Rules)));
@@ -215,6 +220,15 @@ TEST(BlocklistDecompress, rejectsTruncatedTar)
     // whose copy of the archive's bytes would include the first rule
     auto truncated = makeArchive(asUstar, "blocklist"sv, Rules);
     truncated.resize(512U + Rules.find('\n') + 1U); // the header block, then the first rule
+    EXPECT_FALSE(tr::blocklist::decompress(truncated).has_value());
+}
+
+TEST(BlocklistDecompress, rejectsGzipCutOffAfterItsHeader)
+{
+    // like an empty gzip, it yields no bytes, but because reading them fails:
+    // a corrupt list, not an empty one
+    auto truncated = makeArchive(asGzip, "blocklist"sv, Rules);
+    truncated.resize(10U); // just the gzip header
     EXPECT_FALSE(tr::blocklist::decompress(truncated).has_value());
 }
 

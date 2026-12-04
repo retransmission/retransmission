@@ -114,6 +114,10 @@ auto constexpr MaxBlocklistSize = 128U * 1024U * 1024U;
         return content;
     }
 
+    // an empty body, or a gzip stream that holds nothing, is an empty list
+    if (archive_format(arc) == ARCHIVE_FORMAT_EMPTY) {
+        return std::string{};
+    }
     return {};
 }
 } // namespace
@@ -122,11 +126,6 @@ auto constexpr MaxBlocklistSize = 128U * 1024U * 1024U;
 // formats stay disabled -- we don't need them and they widen the attack surface.
 std::optional<std::string> decompress(std::string_view const body)
 {
-    // an empty body is an empty list, though no libarchive format will open it
-    if (std::empty(body)) {
-        return std::string{};
-    }
-
     // Container formats first, then raw: libarchive's raw reader can't safely
     // share a reader with tar/zip, so plain/gzip take a separate fallback pass.
     // It runs only if tar/zip found no file, since it would read a broken
@@ -137,7 +136,10 @@ std::optional<std::string> decompress(std::string_view const body)
         archive_read_support_format_zip(arc);
     });
     if (!found) {
-        content = read_archive(body, found, [](struct archive* arc) { archive_read_support_format_raw(arc); });
+        content = read_archive(body, found, [](struct archive* arc) {
+            archive_read_support_format_raw(arc);
+            archive_read_support_format_empty(arc); // for zero bytes, which raw won't open
+        });
     }
     return content;
 }
