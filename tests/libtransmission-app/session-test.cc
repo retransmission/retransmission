@@ -2550,6 +2550,46 @@ TEST_F(AppSessionLifecycleTest, shuttingDownOnADaemonSavesOnlyTheAppPrefs)
     EXPECT_EQ(n_requests, std::size(server.request_bodies()));
 }
 
+// The user has quit, so the "session stopped" that `stop()` gives each request in flight fails in front of nobody.
+TEST_F(AppSessionLifecycleTest, nothingFailsAfterAShutDown)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_negotiated(server);
+    server.answer_nothing();
+
+    auto failures = 0;
+    auto const rename_tag = session_.torrent_rename_failed.connect_scoped(
+        [&failures](Session::RenameError const& /*error*/) { ++failures; });
+    auto const location_tag = session_.torrent_location_failed.connect_scoped(
+        [&failures](Session::LocationError const& /*error*/) { ++failures; });
+    auto const add_tag = session_.torrent_add_report.connect_scoped(
+        [&failures](Session::AddReport const& /*report*/) { ++failures; });
+    session_.add_torrent(AddData{ MagnetLink });
+    session_.update_blocklist();
+    session_.rename_torrent_path({ 1 }, "old", "new");
+    session_.set_torrent_location({ 1 }, "/new/location", true);
+    session_.send(TR_KEY_session_stats, {}, [&failures](RpcResponse const& /*response*/) { ++failures; });
+
+    session_.shut_down();
+    loop_.drain();
+
+    EXPECT_TRUE(session_.is_shutting_down());
+    EXPECT_EQ(0, failures);
+    EXPECT_TRUE(std::empty(failed_));
+}
+
+TEST_F(AppSessionLifecycleTest, aSecondShutDownDoesNothing)
+{
+    session_.start();
+    ASSERT_TRUE(session_.is_embedded());
+
+    session_.shut_down();
+    session_.shut_down();
+    EXPECT_EQ(1, session_.exit_timers_);
+    EXPECT_EQ(1, stops_);
+    EXPECT_TRUE(pump_until_closed());
+}
+
 // The next session never shows the previous one's values, and numbers its torrents from 1 too.
 TEST_F(AppSessionLifecycleTest, stopForgetsTheSessionsInfoAndTorrents)
 {
