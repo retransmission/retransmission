@@ -151,6 +151,7 @@ private:
     tr::app::FaviconCache<QPixmap> favicon_cache_;
     sigslot::scoped_connection torrents_connection_;
     sigslot::scoped_connection contended_connection_;
+    sigslot::scoped_connection close_requested_connection_;
     sigslot::scoped_connection add_prompt_connection_;
     sigslot::scoped_connection add_fetch_connection_;
 };

@@ -184,6 +184,7 @@ Application::Application(
     // A session started from the connection dialog finds the dir held after exec() is under way,
     // where returning from the constructor no longer ends the launch.
     contended_connection_ = session_->config_dir_contended.connect_scoped([] { quit(); });
+    close_requested_connection_ = session_->close_requested.connect_scoped([] { quit(); });
     add_prompt_connection_ = session_->torrent_add_prompt.connect_scoped(
         [this](tr::app::AddData const& add, tr::app::AddOptions const& options) {
             auto* const dialog = new OptionsDialog{ *session_, prefs_, add, options, window_.get() };
