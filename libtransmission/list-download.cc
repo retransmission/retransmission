@@ -550,14 +550,6 @@ void tr_sessionUpdateDefaultTrackers(tr_session* session, tr_list_update_func on
     }
 }
 
-void tr_sessionUpdateDefaultTrackersCancel(tr_session* session)
-{
-    TR_ASSERT(session != nullptr);
-    if (auto* const updater = session->default_trackers_updater()) {
-        updater->cancel();
-    }
-}
-
 time_t tr_sessionGetDownloadedDefaultTrackersMTime(tr_session const* session)
 {
     TR_ASSERT(session != nullptr);
