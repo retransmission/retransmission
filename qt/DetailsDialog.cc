@@ -15,6 +15,7 @@
 #include <set>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include <fmt/format.h>
 #include <fmt/ranges.h> // fmt::join()
@@ -37,6 +38,7 @@
 #include <QtWidgets/QInputDialog>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QMessageBox>
+#include <QtWidgets/QPlainTextEdit>
 #include <QtWidgets/QStyle>
 #include <QtWidgets/QTreeWidgetItem>
 
@@ -47,8 +49,7 @@
 #include <libtransmission/values.h>
 
 #include <libtransmission-app/peer-list.h>
-#include <libtransmission-app/sum.h>
-#include <libtransmission-app/torrent-status.h>
+#include <libtransmission-app/torrent-info.h>
 #include <libtransmission-app/torrent.h>
 #include <libtransmission-app/uniform-value.h>
 
@@ -71,7 +72,6 @@
 using tr::app::PeerColumn;
 using tr::app::PeerFlag;
 using tr::app::PeerListItem;
-using tr::app::sum;
 using tr::app::Torrent;
 using tr::app::uniform_value;
 
@@ -158,6 +158,14 @@ void setCheck(QCheckBox* const check, std::optional<bool> const value, QWidget* 
 
     if (spin != nullptr) {
         spin->setEnabled(value.value_or(false));
+    }
+}
+
+// `setPlainText()` resets the scroll position and the selection, so it runs only on a change
+void setPlainText(QPlainTextEdit* const edit, QString const& text)
+{
+    if (edit->toPlainText() != text) {
+        edit->setPlainText(text);
     }
 }
 
@@ -420,232 +428,11 @@ void DetailsDialog::refreshUI()
 {
     auto const none = tr("None");
     auto const mixed = tr("Mixed");
-    auto const now = time(nullptr);
 
     auto const torrents = details_.torrents();
 
-    ///
-    ///  activity tab
-    ///
-
-    // stateValueLabel
-    auto string = QString{};
-    if (torrents.empty()) {
-        string = none;
-    } else if (auto const status = tr::app::activity_status(torrents)) {
-        string = TorrentDelegate::statusText(*status);
-    } else {
-        string = mixed;
-    }
-
-    ui_.stateValueLabel->setText(string);
-    auto const state_string = string;
-
-    // haveValueLabel
-    uint64_t size_when_done = 0;
-    uint64_t available = 0;
-
-    if (torrents.empty()) {
-        string = none;
-    } else {
-        uint64_t left_until_done = 0;
-        uint64_t have_verified = 0;
-        uint64_t have_unverified = 0;
-
-        for (Torrent const* const tor : torrents) {
-            if (tor->has_metadata()) {
-                have_unverified += tor->have_unchecked().base_quantity();
-                have_verified += tor->have_valid().base_quantity();
-                size_when_done += tor->size_when_done().base_quantity();
-                left_until_done += tor->left_until_done().base_quantity();
-                available += tor->available().base_quantity();
-            }
-        }
-
-        auto const pct = tr::Values::Percent{ size_when_done - left_until_done, size_when_done }.to_string();
-        auto const size_when_done_str = Formatter::storageToString(size_when_done);
-
-        if (have_unverified == 0U && left_until_done == 0U) {
-            //: Text following the "Have:" label in torrent properties dialog;
-            //: {current_size} is amount of downloaded and verified data
-            string = TR_FORMAT("{current_size} (100%)", fmt::arg("current_size", Formatter::storageToString(have_verified)));
-        } else if (have_unverified == 0U) {
-            //: Text following the "Have:" label in torrent properties dialog;
-            //: {current_size} is amount of downloaded and verified data,
-            //: {complete_size} is overall size of torrent data,
-            //: {percent_done} is percentage ({current_size}/{complete_size}*100)
-            string = TR_FORMAT(
-                "{current_size} of {complete_size} ({percent_done}%)",
-                fmt::arg("current_size", Formatter::storageToString(have_verified)),
-                fmt::arg("complete_size", size_when_done_str),
-                fmt::arg("percent_done", pct));
-        } else {
-            //: Text following the "Have:" label in torrent properties dialog;
-            //: {current_size} is amount of downloaded data (both verified and unverified),
-            //: {complete_size} is overall size of torrent data,
-            //: {percent_done} is percentage ({current_size}/{complete_size}*100),
-            //: {unverified_size} is amount of downloaded but not yet verified data
-            string = TR_FORMAT(
-                "{current_size} of {complete_size} ({percent_done}%), {unverified_size} Unverified",
-                fmt::arg("current_size", Formatter::storageToString(have_verified + have_unverified)),
-                fmt::arg("complete_size", size_when_done_str),
-                fmt::arg("percent_done", pct),
-                fmt::arg("unverified_size", Formatter::storageToString(have_unverified)));
-        }
-    }
-
-    ui_.haveValueLabel->setText(string);
-
-    // availabilityValueLabel
-    if (torrents.empty() || size_when_done == 0) {
-        string = none;
-    } else {
-        string = TR_FORMAT("{percent}%", fmt::arg("percent", tr::Values::Percent{ available, size_when_done }.to_string()));
-    }
-
-    ui_.availabilityValueLabel->setText(string);
-
-    // downloadedValueLabel
-    if (torrents.empty()) {
-        string = none;
-    } else {
-        auto const downloaded_str = Formatter::storageToString(sum(torrents, &Torrent::downloaded_ever).base_quantity());
-
-        if (auto const failed = sum(torrents, &Torrent::corrupt_ever); !failed.is_zero()) {
-            string = TR_FORMAT(
-                "{downloaded_size} (+{discarded_size} discarded after failed checksum)",
-                fmt::arg("downloaded_size", downloaded_str),
-                fmt::arg("discarded_size", Formatter::storageToString(failed.base_quantity())));
-        } else {
-            string = downloaded_str;
-        }
-    }
-
-    ui_.downloadedValueLabel->setText(string);
-
-    // uploadedValueLabel
-    if (torrents.empty()) {
-        string = none;
-    } else {
-        auto const uploaded = sum(torrents, &Torrent::uploaded_ever).base_quantity();
-        string = TR_FORMAT(
-            "{uploaded_size} (Ratio: {ratio})",
-            fmt::arg("uploaded_size", Formatter::storageToString(uploaded)),
-            fmt::arg(
-                "ratio",
-                tr::Values::Ratio{ uploaded, sum(torrents, &Torrent::size_when_done).base_quantity() }.to_string()));
-    }
-
-    ui_.uploadedValueLabel->setText(string);
-
-    // runningTimeValueLabel
-    if (torrents.empty()) {
-        string = none;
-    } else if (std::ranges::all_of(torrents, &Torrent::is_paused)) {
-        string = state_string; // paused || finished
-    } else if (auto const started = uniform_value(torrents, &Torrent::start_date); started && *started != 0) {
-        string = Formatter::timeToString(static_cast<int>(std::difftime(now, *started)));
-    } else {
-        string = mixed;
-    }
-
-    ui_.runningTimeValueLabel->setText(string);
-
-    // remainingTimeValueLabel
-    if (torrents.empty()) {
-        string = none;
-    } else if (auto const eta = uniform_value(torrents, &Torrent::eta); !eta) {
-        string = mixed;
-    } else if (*eta < 0) {
-        string = tr("Unknown");
-    } else {
-        string = Formatter::timeToString(static_cast<int>(*eta));
-    }
-
-    ui_.remainingTimeValueLabel->setText(string);
-
-    // lastActivityValueLabel
-    if (torrents.empty()) {
-        string = none;
-    } else {
-        auto const latest = std::ranges::max(torrents, {}, &Torrent::activity_date)->activity_date();
-        auto const seconds = static_cast<int>(std::difftime(now, latest));
-
-        if (latest == 0) {
-            string = none;
-        } else if (seconds < 5) {
-            string = tr("Active now");
-        } else {
-            string = TR_FORMAT("{time_span} ago", fmt::arg("time_span", Formatter::timeToString(seconds)));
-        }
-    }
-
-    ui_.lastActivityValueLabel->setText(string);
-
-    // errorValueLabel
-    if (torrents.empty()) {
-        string = none;
-    } else if (auto const error = uniform_value(torrents, &TorrentDelegate::errorString); !error) {
-        string = mixed;
-    } else {
-        string = error->isEmpty() ? none : *error;
-    }
-
-    ui_.errorValueLabel->setText(string);
-
-    ///
-    /// information tab
-    ///
-
-    // sizeValueLabel
-    if (torrents.empty()) {
-        string = none;
-    } else {
-        auto const pieces = sum(torrents, &Torrent::piece_count);
-        auto const size = sum(torrents, &Torrent::total_size).base_quantity();
-        auto const piece_size = uniform_value(torrents, &Torrent::piece_size).value_or(0U);
-
-        if (size == 0) {
-            string = none;
-        } else if (piece_size > 0U) {
-            string = TR_FORMAT_N(
-                "{total_size} ({piece_count:L} pieces @ {piece_size})",
-                pieces,
-                fmt::arg("total_size", Formatter::storageToString(size)),
-                fmt::arg("piece_count", pieces),
-                fmt::arg("piece_size", Formatter::memoryToString(piece_size)));
-        } else {
-            string = TR_FORMAT_N(
-                "{total_size} ({piece_count:L} pieces)",
-                pieces,
-                fmt::arg("total_size", Formatter::storageToString(size)),
-                fmt::arg("piece_count", pieces));
-        }
-    }
-
-    ui_.sizeValueLabel->setText(string);
-
-    // hashValueLabel
-    if (torrents.empty()) {
-        string = none;
-    } else if (auto const hash = uniform_value(torrents, &Torrent::hash_string)) {
-        string = Utils::qstringFromUtf8(*hash);
-    } else {
-        string = mixed;
-    }
-
-    ui_.hashValueLabel->setText(string);
-
-    // privacyValueLabel
-    if (torrents.empty()) {
-        string = none;
-    } else if (auto const is_private = uniform_value(torrents, &Torrent::is_private)) {
-        string = *is_private ? tr("Private to this tracker -- DHT and PEX disabled") : tr("Public torrent");
-    } else {
-        string = mixed;
-    }
-
-    ui_.privacyValueLabel->setText(string);
+    refreshTitle(torrents);
+    refreshInfo(torrents);
 
     // labelsTextEdit
     if (labels_need_refresh_) {
@@ -662,69 +449,6 @@ void DetailsDialog::refreshUI()
         ui_.labelsTextEdit->setReadOnly(!editable);
         ui_.labelsTextEdit->setEnabled(editable || torrents.empty());
     }
-
-    // commentTextEdit
-    auto const comment = uniform_value(torrents, &Torrent::comment);
-    bool const is_comment_mixed = !torrents.empty() && !comment.has_value();
-    if (torrents.empty()) {
-        string = none;
-    } else if (is_comment_mixed) {
-        string = mixed;
-    } else {
-        string = Utils::qstringFromUtf8(comment->sv());
-    }
-
-    if (ui_.commentTextEdit->toPlainText() != string) {
-        ui_.commentTextEdit->setPlainText(string);
-    }
-
-    ui_.commentTextEdit->setEnabled(!is_comment_mixed && !string.isEmpty());
-
-    // originValueLabel
-    auto const creator = uniform_value(torrents, &Torrent::creator);
-    auto const created = uniform_value(torrents, &Torrent::date_created);
-
-    if (torrents.empty()) {
-        string = none;
-    } else if (!creator || !created) {
-        string = mixed;
-    } else if (creator->empty() && *created <= 0) {
-        string = tr("N/A");
-    } else if (*created <= 0) {
-        string = TR_FORMAT("Created by {creator}", fmt::arg("creator", creator->sv()));
-    } else if (creator->empty()) {
-        auto const date_str = QDateTime::fromSecsSinceEpoch(*created).toString();
-        string = TR_FORMAT("Created on {date}", fmt::arg("date", date_str));
-    } else {
-        auto const date_str = QDateTime::fromSecsSinceEpoch(*created).toString();
-        string = TR_FORMAT("Created by {creator} on {date}", fmt::arg("creator", creator->sv()), fmt::arg("date", date_str));
-    }
-
-    ui_.originValueLabel->setText(string);
-
-    // locationValueLabel
-    if (torrents.empty()) {
-        string = none;
-    } else if (auto const path = uniform_value(torrents, &Torrent::download_dir)) {
-        string = Utils::qstringFromUtf8(path->sv());
-    } else {
-        string = mixed;
-    }
-
-    ui_.locationValueLabel->setText(string);
-
-    // addedValueLabel
-    if (torrents.empty()) {
-        string = none;
-    } else if (auto const added = uniform_value(torrents, &Torrent::added_date); !added) {
-        string = mixed;
-    } else if (*added <= 0) {
-        string = tr("N/A");
-    } else {
-        string = QDateTime::fromSecsSinceEpoch(*added).toString();
-    }
-
-    ui_.addedValueLabel->setText(string);
 
     ///
     ///  Options Tab
@@ -789,6 +513,240 @@ void DetailsDialog::refreshUI()
     } else {
         ui_.filesView->clear();
     }
+}
+
+void DetailsDialog::refreshTitle(std::vector<Torrent const*> const& torrents)
+{
+    if (torrents.empty()) {
+        setWindowTitle(tr("Torrent Properties"));
+    } else if (torrents.size() == 1U) {
+        setWindowTitle(TR_FORMAT("{torrent_name} Properties", fmt::arg("torrent_name", torrents.front()->name())));
+    } else {
+        setWindowTitle(TR_FORMAT_N(
+            "Properties - {torrent_count:L} Torrent(s)",
+            static_cast<int>(torrents.size()),
+            fmt::arg("torrent_count", torrents.size())));
+    }
+}
+
+void DetailsDialog::refreshInfo(std::vector<Torrent const*> const& torrents)
+{
+    using tr::app::TorrentInfo;
+
+    auto const info = tr::app::torrent_info(torrents, time(nullptr));
+    auto const none = tr("None");
+    auto const mixed = tr("Mixed");
+    auto const unknown = tr("Unknown");
+
+    if (!info) {
+        for (
+            auto* const label : { ui_.stateValueLabel,
+                                  ui_.haveValueLabel,
+                                  ui_.availabilityValueLabel,
+                                  ui_.downloadedValueLabel,
+                                  ui_.uploadedValueLabel,
+                                  ui_.runningTimeValueLabel,
+                                  ui_.remainingTimeValueLabel,
+                                  ui_.lastActivityValueLabel,
+                                  ui_.errorValueLabel,
+                                  ui_.sizeValueLabel,
+                                  ui_.hashValueLabel,
+                                  ui_.privacyValueLabel,
+                                  ui_.originValueLabel,
+                                  ui_.locationValueLabel,
+                                  ui_.addedValueLabel }) {
+            label->setText(none);
+        }
+
+        setPlainText(ui_.commentTextEdit, none);
+        ui_.commentTextEdit->setEnabled(false);
+        return;
+    }
+
+    ///
+    ///  activity section
+    ///
+
+    auto const state_string = info->state ? TorrentDelegate::statusText(*info->state) : mixed;
+    ui_.stateValueLabel->setText(state_string);
+
+    ui_.haveValueLabel->setText(info->have ? haveString(*info->have) : unknown);
+    ui_.availabilityValueLabel->setText(
+        info->have ? TR_FORMAT("{percent}%", fmt::arg("percent", info->have->available.to_string())) : unknown);
+
+    if (auto const downloaded = Formatter::storageToString(info->downloaded.base_quantity()); info->discarded.is_zero()) {
+        ui_.downloadedValueLabel->setText(downloaded);
+    } else {
+        ui_.downloadedValueLabel->setText(TR_FORMAT(
+            "{downloaded_size} (+{discarded_size} discarded after failed checksum)",
+            fmt::arg("downloaded_size", downloaded),
+            fmt::arg("discarded_size", Formatter::storageToString(info->discarded.base_quantity()))));
+    }
+
+    ui_.uploadedValueLabel->setText(TR_FORMAT(
+        "{uploaded_size} (Ratio: {ratio})",
+        fmt::arg("uploaded_size", Formatter::storageToString(info->uploaded.base_quantity())),
+        fmt::arg("ratio", info->ratio.to_string())));
+
+    if (auto const& running = info->running_time; !running) {
+        ui_.runningTimeValueLabel->setText(mixed);
+    } else if (running->phrase == TorrentInfo::RunningTime::Phrase::State) {
+        ui_.runningTimeValueLabel->setText(state_string);
+    } else {
+        ui_.runningTimeValueLabel->setText(Formatter::timeToString(static_cast<int>(running->seconds)));
+    }
+
+    if (auto const& remaining = info->remaining_time; !remaining) {
+        ui_.remainingTimeValueLabel->setText(mixed);
+    } else if (remaining->phrase == TorrentInfo::RemainingTime::Phrase::Unknown) {
+        ui_.remainingTimeValueLabel->setText(unknown);
+    } else {
+        ui_.remainingTimeValueLabel->setText(Formatter::timeToString(static_cast<int>(remaining->seconds)));
+    }
+
+    ui_.lastActivityValueLabel->setText(lastActivityString(info->last_activity));
+
+    if (auto const& error = info->error; !error) {
+        ui_.errorValueLabel->setText(mixed);
+    } else if (!error->status) {
+        ui_.errorValueLabel->setText(none);
+    } else {
+        ui_.errorValueLabel->setText(TorrentDelegate::statusText(*error->status));
+    }
+
+    ///
+    /// details section
+    ///
+
+    ui_.sizeValueLabel->setText(info->size ? sizeString(*info->size) : unknown);
+    ui_.hashValueLabel->setText(info->hash ? Utils::qstringFromUtf8(info->hash->sv()) : mixed);
+
+    if (!info->is_private) {
+        ui_.privacyValueLabel->setText(mixed);
+    } else {
+        ui_.privacyValueLabel->setText(
+            *info->is_private ? tr("Private to this tracker -- DHT and PEX disabled") : tr("Public torrent"));
+    }
+
+    setPlainText(ui_.commentTextEdit, info->comment ? Utils::qstringFromUtf8(*info->comment) : mixed);
+    ui_.commentTextEdit->setEnabled(info->comment && !info->comment->empty());
+
+    ui_.originValueLabel->setText(info->origin ? originString(*info->origin) : mixed);
+    ui_.locationValueLabel->setText(info->location ? Utils::qstringFromUtf8(*info->location) : mixed);
+
+    if (!info->added) {
+        ui_.addedValueLabel->setText(mixed);
+    } else if (*info->added == 0) {
+        ui_.addedValueLabel->setText(tr("N/A"));
+    } else {
+        ui_.addedValueLabel->setText(QDateTime::fromSecsSinceEpoch(*info->added).toString());
+    }
+}
+
+QString DetailsDialog::haveString(tr::app::TorrentInfo::Have const& have)
+{
+    using Phrase = tr::app::TorrentInfo::Have::Phrase;
+
+    auto const current_size = Formatter::storageToString(have.have.base_quantity());
+    auto const complete_size = Formatter::storageToString(have.wanted.base_quantity());
+    auto const percent_done = have.done.to_string();
+
+    switch (have.phrase) {
+    case Phrase::Done:
+        //: Text following the "Have:" label in torrent properties dialog;
+        //: {current_size} is amount of downloaded and verified data
+        return TR_FORMAT("{current_size} (100%)", fmt::arg("current_size", current_size));
+
+    case Phrase::Partial:
+        //: Text following the "Have:" label in torrent properties dialog;
+        //: {current_size} is amount of downloaded and verified data,
+        //: {complete_size} is overall size of torrent data,
+        //: {percent_done} is percentage ({current_size}/{complete_size}*100)
+        return TR_FORMAT(
+            "{current_size} of {complete_size} ({percent_done}%)",
+            fmt::arg("current_size", current_size),
+            fmt::arg("complete_size", complete_size),
+            fmt::arg("percent_done", percent_done));
+
+    case Phrase::Unverified:
+        //: Text following the "Have:" label in torrent properties dialog;
+        //: {current_size} is amount of downloaded data (both verified and unverified),
+        //: {complete_size} is overall size of torrent data,
+        //: {percent_done} is percentage ({current_size}/{complete_size}*100),
+        //: {unverified_size} is amount of downloaded but not yet verified data
+        return TR_FORMAT(
+            "{current_size} of {complete_size} ({percent_done}%), {unverified_size} Unverified",
+            fmt::arg("current_size", current_size),
+            fmt::arg("complete_size", complete_size),
+            fmt::arg("percent_done", percent_done),
+            fmt::arg("unverified_size", Formatter::storageToString(have.unverified.base_quantity())));
+    }
+
+    return {};
+}
+
+QString DetailsDialog::sizeString(tr::app::TorrentInfo::Size const& size)
+{
+    auto const piece_count = static_cast<int>(size.piece_count);
+    auto const files = TR_FORMAT_N(
+        "{total_size} in {file_count:L} file(s)",
+        static_cast<int>(size.file_count),
+        fmt::arg("total_size", Formatter::storageToString(size.total.base_quantity())),
+        fmt::arg("file_count", size.file_count));
+    auto const pieces = size.piece_size ?
+        TR_FORMAT_N(
+            "({piece_count:L} piece(s) @ {piece_size})",
+            piece_count,
+            fmt::arg("piece_count", size.piece_count),
+            fmt::arg("piece_size", Formatter::memoryToString(*size.piece_size))) :
+        TR_FORMAT_N("({piece_count:L} piece(s))", piece_count, fmt::arg("piece_count", size.piece_count));
+
+    //: {files} is "{total_size} in {file_count} file(s)" and {pieces} is "({piece_count} piece(s) @ {piece_size})"
+    return TR_FORMAT("{files} {pieces}", fmt::arg("files", files), fmt::arg("pieces", pieces));
+}
+
+QString DetailsDialog::originString(tr::app::TorrentInfo::Origin const& origin)
+{
+    using Phrase = tr::app::TorrentInfo::Origin::Phrase;
+
+    switch (origin.phrase) {
+    case Phrase::CreatedByOn:
+        return TR_FORMAT(
+            "Created by {creator} on {date}",
+            fmt::arg("creator", origin.creator),
+            fmt::arg("date", QDateTime::fromSecsSinceEpoch(origin.date).toString()));
+
+    case Phrase::CreatedBy:
+        return TR_FORMAT("Created by {creator}", fmt::arg("creator", origin.creator));
+
+    case Phrase::CreatedOn:
+        return TR_FORMAT("Created on {date}", fmt::arg("date", QDateTime::fromSecsSinceEpoch(origin.date).toString()));
+
+    case Phrase::Unknown:
+        break;
+    }
+
+    return tr("N/A");
+}
+
+QString DetailsDialog::lastActivityString(tr::app::TorrentInfo::LastActivity const& last_activity)
+{
+    using Phrase = tr::app::TorrentInfo::LastActivity::Phrase;
+
+    switch (last_activity.phrase) {
+    case Phrase::Never:
+        return tr("None");
+
+    case Phrase::Now:
+        return tr("Active now");
+
+    case Phrase::Ago:
+        return TR_FORMAT(
+            "{time_span} ago",
+            fmt::arg("time_span", Formatter::timeToString(static_cast<int>(last_activity.seconds))));
+    }
+
+    return {};
 }
 
 // ---

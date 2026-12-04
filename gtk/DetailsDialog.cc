@@ -18,16 +18,13 @@
 #include <libtransmission-app/keyed-rows.h>
 #include <libtransmission-app/option-ranges.h>
 #include <libtransmission-app/peer-list.h>
-#include <libtransmission-app/sum.h>
 #include <libtransmission-app/torrent-details.h>
+#include <libtransmission-app/torrent-info.h>
 #include <libtransmission-app/torrent-list.h>
-#include <libtransmission-app/torrent-status.h>
 #include <libtransmission-app/torrent.h>
 #include <libtransmission-app/tracker-status.h>
-#include <libtransmission-app/uniform-value.h>
 
 #include <libtransmission/quark.h>
-#include <libtransmission/string-utils.h>
 #include <libtransmission/types.h>
 #include <libtransmission/utils.h>
 #include <libtransmission/values.h>
@@ -66,7 +63,6 @@
 #include <fmt/format.h>
 #include <sigslot/signal.hpp>
 
-#include <algorithm>
 #include <array>
 #include <cmath> // std::llround(), std::pow()
 #include <compare>
@@ -126,6 +122,7 @@ private:
     void onScrapeToggled();
     void onBackupToggled();
 
+    void refreshTitle();
     void refreshInfo();
     void refreshPeers();
     void refreshTracker();
@@ -398,7 +395,7 @@ void gtr_text_buffer_set_text(Glib::RefPtr<Gtk::TextBuffer> const& b, Glib::ustr
 
 [[nodiscard]] std::string get_date_string(time_t t)
 {
-    return t == 0 ? _("N/A") : fmt::format("{:%x}", *std::localtime(&t));
+    return fmt::format("{:%x}", *std::localtime(&t));
 }
 
 [[nodiscard]] std::string get_date_time_string(time_t t)
@@ -406,295 +403,183 @@ void gtr_text_buffer_set_text(Glib::RefPtr<Gtk::TextBuffer> const& b, Glib::ustr
     return t == 0 ? _("N/A") : fmt::format("{:%c}", *std::localtime(&t));
 }
 
-// the fields that `refreshInfo()` shows
-constexpr auto InfoFields = tr::app::Torrent::available_fields() |
-    tr::app::Torrent::have_total_fields() |
-    tr::app::Torrent::fields<TR_KEY_activity_date,
-                             TR_KEY_added_date,
-                             TR_KEY_comment,
-                             TR_KEY_corrupt_ever,
-                             TR_KEY_creator,
-                             TR_KEY_date_created,
-                             TR_KEY_download_dir,
-                             TR_KEY_downloaded_ever,
-                             TR_KEY_error_string,
-                             TR_KEY_eta,
-                             TR_KEY_file_count,
-                             TR_KEY_hash_string,
-                             TR_KEY_have_unchecked,
-                             TR_KEY_is_finished,
-                             TR_KEY_is_private,
-                             TR_KEY_left_until_done,
-                             TR_KEY_piece_count,
-                             TR_KEY_piece_size,
-                             TR_KEY_size_when_done,
-                             TR_KEY_start_date,
-                             TR_KEY_status,
-                             TR_KEY_total_size,
-                             TR_KEY_uploaded_ever>();
+[[nodiscard]] Glib::ustring errorString(tr::app::TorrentInfo::Error const& error)
+{
+    return error.status ? ::Torrent::get_status_text(*error.status) : Glib::ustring{ _("No errors") };
+}
+
+[[nodiscard]] Glib::ustring haveString(tr::app::TorrentInfo::Have const& have)
+{
+    using Phrase = tr::app::TorrentInfo::Have::Phrase;
+
+    auto const current_size = tr_strlsize(have.have);
+    auto const percent_done = have.done.to_string();
+    auto const percent_available = have.available.to_string();
+
+    switch (have.phrase) {
+    case Phrase::Done:
+        return fmt::format(
+            fmt::runtime(_("{current_size} ({percent_done}%)")),
+            fmt::arg("current_size", current_size),
+            fmt::arg("percent_done", percent_done));
+
+    case Phrase::Partial:
+        return fmt::format(
+            // xgettext:no-c-format
+            fmt::runtime(_("{current_size} ({percent_done}% of {percent_available}% available)")),
+            fmt::arg("current_size", current_size),
+            fmt::arg("percent_done", percent_done),
+            fmt::arg("percent_available", percent_available));
+
+    case Phrase::Unverified:
+        return fmt::format(
+            // xgettext:no-c-format
+            fmt::runtime(_("{current_size} ({percent_done}% of {percent_available}% available; {unverified_size} unverified)")),
+            fmt::arg("current_size", current_size),
+            fmt::arg("percent_done", percent_done),
+            fmt::arg("percent_available", percent_available),
+            fmt::arg("unverified_size", tr_strlsize(have.unverified)));
+    }
+
+    return {};
+}
+
+[[nodiscard]] Glib::ustring sizeString(tr::app::TorrentInfo::Size const& size)
+{
+    auto str = fmt::format(
+        fmt::runtime(ngettext("{total_size} in {file_count:L} file", "{total_size} in {file_count:L} files", size.file_count)),
+        fmt::arg("total_size", tr_strlsize(size.total)),
+        fmt::arg("file_count", size.file_count));
+
+    str += ' ';
+
+    if (size.piece_size) {
+        str += fmt::format(
+            fmt::runtime(ngettext(
+                "({piece_count:L} BitTorrent piece @ {piece_size})",
+                "({piece_count:L} BitTorrent pieces @ {piece_size})",
+                size.piece_count)),
+            fmt::arg("piece_count", size.piece_count),
+            fmt::arg("piece_size", Memory{ *size.piece_size, Memory::Units::Bytes }.to_string()));
+    } else {
+        str += fmt::format(
+            fmt::runtime(
+                ngettext("({piece_count:L} BitTorrent piece)", "({piece_count:L} BitTorrent pieces)", size.piece_count)),
+            fmt::arg("piece_count", size.piece_count));
+    }
+
+    return str;
+}
+
+[[nodiscard]] Glib::ustring originString(tr::app::TorrentInfo::Origin const& origin)
+{
+    using Phrase = tr::app::TorrentInfo::Origin::Phrase;
+
+    switch (origin.phrase) {
+    case Phrase::CreatedByOn:
+        return fmt::format(
+            fmt::runtime(_("Created by {creator} on {date}")),
+            fmt::arg("creator", origin.creator),
+            fmt::arg("date", get_date_string(origin.date)));
+
+    case Phrase::CreatedBy:
+        return fmt::format(fmt::runtime(_("Created by {creator}")), fmt::arg("creator", origin.creator));
+
+    case Phrase::CreatedOn:
+        return fmt::format(fmt::runtime(_("Created on {date}")), fmt::arg("date", get_date_string(origin.date)));
+
+    case Phrase::Unknown:
+        break;
+    }
+
+    return _("N/A");
+}
+
+[[nodiscard]] Glib::ustring lastActivityString(tr::app::TorrentInfo::LastActivity const& last_activity, time_t const now)
+{
+    using Phrase = tr::app::TorrentInfo::LastActivity::Phrase;
+
+    switch (last_activity.phrase) {
+    case Phrase::Never:
+        return _("Never");
+
+    case Phrase::Now:
+        return _("Active now");
+
+    case Phrase::Ago:
+        return tr_format_time_relative(now, now - last_activity.seconds);
+    }
+
+    return {};
+}
 
 } // namespace
 
 void DetailsDialog::Impl::refreshInfo()
 {
-    using tr::app::sum;
-    using tr::app::Torrent;
-    using tr::app::uniform_value;
+    using tr::app::TorrentInfo;
 
-    auto const torrents = details_.torrents();
     auto const now = time(nullptr);
-    Glib::ustring str;
+    auto const info = tr::app::torrent_info(details_.torrents(), now);
+    if (!info) {
+        return; // `refresh()` closes the dialog
+    }
+
     Glib::ustring const mixed = _("Mixed");
-    Glib::ustring const no_torrent = _("No Torrents Selected");
+    Glib::ustring const unknown = _("Unknown");
 
-    /* privacy_lb */
-    if (std::empty(torrents)) {
-        str = no_torrent;
-    } else if (auto const is_private = uniform_value(torrents, &Torrent::is_private)) {
-        str = *is_private ? _("Private to this tracker -- DHT and PEX disabled") : _("Public torrent");
+    if (!info->is_private) {
+        privacy_lb_->set_text(mixed);
     } else {
-        str = mixed;
+        privacy_lb_->set_text(*info->is_private ? _("Private to this tracker -- DHT and PEX disabled") : _("Public torrent"));
     }
 
-    privacy_lb_->set_text(str);
+    added_lb_->set_text(info->added ? Glib::ustring{ get_date_time_string(*info->added) } : mixed);
+    origin_lb_->set_text(info->origin ? originString(*info->origin) : mixed);
+    gtr_text_buffer_set_text(comment_buffer_, info->comment ? Glib::ustring{ std::string{ *info->comment } } : mixed);
+    destination_lb_->set_text(info->location ? Glib::ustring{ std::string{ *info->location } } : mixed);
 
-    /* added_lb */
-    if (std::empty(torrents)) {
-        str = no_torrent;
-    } else if (auto const added = uniform_value(torrents, &Torrent::added_date)) {
-        str = get_date_time_string(*added);
+    auto const state_string = info->state ? ::Torrent::get_status_text(*info->state) : mixed;
+    state_lb_->set_text(state_string);
+
+    if (auto const& running = info->running_time; !running) {
+        date_started_lb_->set_text(mixed);
+    } else if (running->phrase == TorrentInfo::RunningTime::Phrase::State) {
+        date_started_lb_->set_text(state_string);
     } else {
-        str = mixed;
+        date_started_lb_->set_text(tr_format_time(running->seconds));
     }
 
-    added_lb_->set_text(str);
-
-    /* origin_lb */
-    auto const creator = uniform_value(torrents, &Torrent::creator);
-    auto const date = uniform_value(torrents, &Torrent::date_created);
-
-    if (std::empty(torrents)) {
-        str = no_torrent;
-    } else if (!creator || !date) {
-        str = mixed;
+    if (auto const& remaining = info->remaining_time; !remaining) {
+        eta_lb_->set_text(mixed);
+    } else if (remaining->phrase == TorrentInfo::RemainingTime::Phrase::Unknown) {
+        eta_lb_->set_text(unknown);
     } else {
-        auto const creator_sv = tr_strv_strip(creator->sv());
-        auto const datestr = get_date_string(*date);
-
-        bool const empty_creator = std::empty(creator_sv);
-        bool const empty_date = *date == 0;
-
-        if (!empty_creator && !empty_date) {
-            str = fmt::format(
-                fmt::runtime(_("Created by {creator} on {date}")),
-                fmt::arg("creator", creator_sv),
-                fmt::arg("date", datestr));
-        } else if (!empty_creator) {
-            str = fmt::format(fmt::runtime(_("Created by {creator}")), fmt::arg("creator", creator_sv));
-        } else if (!empty_date) {
-            str = fmt::format(fmt::runtime(_("Created on {date}")), fmt::arg("date", datestr));
-        } else {
-            str = _("N/A");
-        }
+        eta_lb_->set_text(tr_format_time_left(remaining->seconds));
     }
 
-    origin_lb_->set_text(str);
+    size_lb_->set_text(info->size ? sizeString(*info->size) : unknown);
+    have_lb_->set_text(info->have ? haveString(*info->have) : unknown);
 
-    /* comment_buffer */
-    if (std::empty(torrents)) {
-        str.clear();
-    } else if (auto const comment = uniform_value(torrents, &Torrent::comment)) {
-        str = std::string{ comment->sv() };
+    if (info->discarded.is_zero()) {
+        dl_lb_->set_text(tr_strlsize(info->downloaded));
     } else {
-        str = mixed;
-    }
-
-    gtr_text_buffer_set_text(comment_buffer_, str);
-
-    /* destination_lb */
-    if (std::empty(torrents)) {
-        str = no_torrent;
-    } else if (auto const dir = uniform_value(torrents, &Torrent::download_dir)) {
-        str = std::string{ dir->sv() };
-    } else {
-        str = mixed;
-    }
-
-    destination_lb_->set_text(str);
-
-    /* state_lb */
-    if (std::empty(torrents)) {
-        str = no_torrent;
-    } else if (auto const status = tr::app::activity_status(torrents)) {
-        str = ::Torrent::get_status_text(*status);
-    } else {
-        str = mixed;
-    }
-
-    auto const state_string = str;
-    state_lb_->set_text(str);
-
-    /* date started */
-    if (std::empty(torrents)) {
-        str = no_torrent;
-    } else if (auto const started = uniform_value(torrents, &Torrent::start_date); !started) {
-        str = mixed;
-    } else if (*started <= 0 || torrents.front()->is_paused()) {
-        str = state_string;
-    } else {
-        str = tr_format_time(now - *started);
-    }
-
-    date_started_lb_->set_text(str);
-
-    /* eta */
-    if (std::empty(torrents)) {
-        str = no_torrent;
-    } else if (auto const eta = uniform_value(torrents, &Torrent::eta); !eta) {
-        str = mixed;
-    } else if (*eta < 0) {
-        str = _("Unknown");
-    } else {
-        str = tr_format_time_left(*eta);
-    }
-
-    eta_lb_->set_text(str);
-
-    /* size_lb */
-    if (auto const piece_count = sum(torrents, &Torrent::piece_count); piece_count == 0) {
-        str.clear();
-    } else {
-        auto const file_count = sum(torrents, &Torrent::file_count);
-
-        str = fmt::format(
-            fmt::runtime(ngettext("{total_size} in {file_count:L} file", "{total_size} in {file_count:L} files", file_count)),
-            fmt::arg("total_size", tr_strlsize(sum(torrents, &Torrent::total_size))),
-            fmt::arg("file_count", file_count));
-
-        if (auto const piece_size = uniform_value(torrents, &Torrent::piece_size)) {
-            str += ' ';
-            str += fmt::format(
-                fmt::runtime(ngettext(
-                    "({piece_count:L} BitTorrent piece @ {piece_size})",
-                    "({piece_count:L} BitTorrent pieces @ {piece_size})",
-                    piece_count)),
-                fmt::arg("piece_count", piece_count),
-                fmt::arg("piece_size", Memory{ *piece_size, Memory::Units::Bytes }.to_string()));
-        }
-    }
-
-    size_lb_->set_text(str);
-
-    /* have_lb */
-    auto const size_when_done = sum(torrents, &Torrent::size_when_done);
-
-    if (std::empty(torrents)) {
-        str = no_torrent;
-    } else {
-        auto const have_total = sum(torrents, &Torrent::have_total);
-        auto const have_unchecked = sum(torrents, &Torrent::have_unchecked);
-        auto const left_until_done = sum(torrents, &Torrent::left_until_done);
-        auto const available = sum(torrents, &Torrent::available);
-
-        auto const current_size = tr_strlsize(have_total);
-        auto const percent_done = Percent{ have_total.base_quantity(), size_when_done.base_quantity() }.to_string();
-        auto const percent_available = Percent{ available.base_quantity(), size_when_done.base_quantity() }.to_string();
-
-        if (have_unchecked.is_zero() && left_until_done.is_zero()) {
-            str = fmt::format(
-                fmt::runtime(_("{current_size} ({percent_done}%)")),
-                fmt::arg("current_size", current_size),
-                fmt::arg("percent_done", percent_done));
-        } else if (have_unchecked.is_zero()) {
-            str = fmt::format(
-                // xgettext:no-c-format
-                fmt::runtime(_("{current_size} ({percent_done}% of {percent_available}% available)")),
-                fmt::arg("current_size", current_size),
-                fmt::arg("percent_done", percent_done),
-                fmt::arg("percent_available", percent_available));
-        } else {
-            str = fmt::format(
-                // xgettext:no-c-format
-                fmt::runtime(
-                    _("{current_size} ({percent_done}% of {percent_available}% available; {unverified_size} unverified)")),
-                fmt::arg("current_size", current_size),
-                fmt::arg("percent_done", percent_done),
-                fmt::arg("percent_available", percent_available),
-                fmt::arg("unverified_size", tr_strlsize(have_unchecked)));
-        }
-    }
-
-    have_lb_->set_text(str);
-
-    // dl_lb
-    if (std::empty(torrents)) {
-        str = no_torrent;
-    } else {
-        auto const downloaded_str = tr_strlsize(sum(torrents, &Torrent::downloaded_ever));
-
-        if (auto const failed = sum(torrents, &Torrent::corrupt_ever); !failed.is_zero()) {
-            str = fmt::format(
+        dl_lb_->set_text(
+            fmt::format(
                 fmt::runtime(_("{downloaded_size} (+{discarded_size} discarded after failed checksum)")),
-                fmt::arg("downloaded_size", downloaded_str),
-                fmt::arg("discarded_size", tr_strlsize(failed)));
-        } else {
-            str = downloaded_str;
-        }
+                fmt::arg("downloaded_size", tr_strlsize(info->downloaded)),
+                fmt::arg("discarded_size", tr_strlsize(info->discarded))));
     }
 
-    dl_lb_->set_text(str);
-
-    /* ul_lb */
-    if (std::empty(torrents)) {
-        str = no_torrent;
-    } else {
-        auto const uploaded = sum(torrents, &Torrent::uploaded_ever);
-        str = fmt::format(
+    ul_lb_->set_text(
+        fmt::format(
             fmt::runtime(_("{uploaded_size} (Ratio: {ratio})")),
-            fmt::arg("uploaded_size", tr_strlsize(uploaded)),
-            fmt::arg("ratio", Ratio{ uploaded.base_quantity(), size_when_done.base_quantity() }.to_string()));
-    }
+            fmt::arg("uploaded_size", tr_strlsize(info->uploaded)),
+            fmt::arg("ratio", info->ratio.to_string())));
 
-    ul_lb_->set_text(str);
-
-    /* hash_lb */
-    if (std::empty(torrents)) {
-        str = no_torrent;
-    } else if (auto const hash = uniform_value(torrents, &Torrent::hash_string)) {
-        str = std::string{ hash->sv() };
-    } else {
-        str = mixed;
-    }
-
-    hash_lb_->set_text(str);
-
-    /* error */
-    if (std::empty(torrents)) {
-        str = no_torrent;
-    } else if (auto const error = uniform_value(torrents, &Torrent::error_string)) {
-        str = error->empty() ? _("No errors") : std::string{ error->sv() };
-    } else {
-        str = mixed;
-    }
-
-    error_lb_->set_text(str);
-
-    /* activity date */
-    if (std::empty(torrents)) {
-        str = no_torrent;
-    } else {
-        auto const latest = std::ranges::max(torrents, {}, &Torrent::activity_date)->activity_date();
-
-        if (latest <= 0) {
-            str = _("Never");
-        } else if ((now - latest) < 5U) {
-            str = _("Active now");
-        } else {
-            str = tr_format_time_relative(now, latest);
-        }
-    }
-
-    last_activity_lb_->set_text(str);
+    hash_lb_->set_text(info->hash ? Glib::ustring{ std::string{ info->hash->sv() } } : mixed);
+    error_lb_->set_text(info->error ? errorString(*info->error) : mixed);
+    last_activity_lb_->set_text(lastActivityString(info->last_activity, now));
 }
 
 void DetailsDialog::Impl::info_page_init(Glib::RefPtr<Gtk::Builder> const& builder)
@@ -1730,7 +1615,10 @@ void DetailsDialog::Impl::refresh(tr::app::TorrentFieldSet const& fields)
         return;
     }
 
-    if ((fields & InfoFields).any()) {
+    if ((fields & Torrent::fields<TR_KEY_name>()).any()) {
+        refreshTitle();
+    }
+    if ((fields & tr::app::TorrentInfo::Fields).any()) {
         refreshInfo();
     }
     if ((fields & Torrent::fields<TR_KEY_peers, TR_KEY_webseeds_ex>()).any()) {
@@ -1866,20 +1754,26 @@ void DetailsDialog::refresh()
 
 void DetailsDialog::Impl::set_torrents(std::vector<tr_torrent_id_t> const& ids)
 {
-    Glib::ustring title;
-
     details_.set_ids(ids);
-    auto const len = std::size(details_.ids());
+    refresh();
+}
 
-    if (auto const* const tor = details_.single_torrent(); tor != nullptr) {
-        title = fmt::format(fmt::runtime(_("{torrent_name} Properties")), fmt::arg("torrent_name", tor->name()));
+void DetailsDialog::Impl::refreshTitle()
+{
+    auto const torrents = details_.torrents();
+    auto title = Glib::ustring{};
+
+    if (std::size(torrents) == 1U) {
+        title = fmt::format(fmt::runtime(_("{torrent_name} Properties")), fmt::arg("torrent_name", torrents.front()->name()));
     } else {
+        auto const len = std::size(torrents);
         title = fmt::format(
             fmt::runtime(ngettext("Properties - {torrent_count:L} Torrent", "Properties - {torrent_count:L} Torrents", len)),
             fmt::arg("torrent_count", len));
     }
 
-    dialog_.set_title(title);
-
-    refresh();
+    // each poll reports every field as changed, and setting a window title is not free
+    if (dialog_.get_title() != title) {
+        dialog_.set_title(title);
+    }
 }
