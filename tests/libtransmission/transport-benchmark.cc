@@ -229,7 +229,7 @@ void onSenderWrote(tr_peerIo* const io, size_t const bytes_written, bool /*was_p
     transfer.bytes_written += bytes_written;
     // Refill once half the cap is free, not after every write: each refill reads the clock and the
     // bandwidth history, and doing that for every packet libutp takes made the sender's own
-    // bookkeeping, not the transport, set the rate on a slow CPU (pve2's G4620: 1,000 MiB/s falling
+    // bookkeeping, not the transport, set the rate on a slow CPU (a Pentium G4620: 1,000 MiB/s falling
     // to 170 within a minute, the session thread busy throughout).
     if (transfer.unreceived() < MaxUnreceived / 2U) {
         refill(io, transfer);
