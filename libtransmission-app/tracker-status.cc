@@ -16,21 +16,21 @@ namespace
 
 using Phrase = TrackerStatusLine::Phrase;
 
-void add_announce_lines(TrackerStat const& tracker, TrackerStatusLines& lines)
+void add_announce_lines(TrackerStat const& tracker, time_t const now, TrackerStatusLines& lines)
 {
     // a stopped torrent's last announce is stale
     if (tracker.has_announced && tracker.announce_state != TR_TRACKER_INACTIVE) {
         if (tracker.last_announce_succeeded) {
             lines.push_back(
                 { .phrase = Phrase::LastAnnounceGotPeers,
-                  .time = tracker.last_announce_time,
+                  .seconds = now - tracker.last_announce_time,
                   .peer_count = tracker.last_announce_peer_count });
         } else if (tracker.last_announce_timed_out) {
-            lines.push_back({ .phrase = Phrase::LastAnnounceTimedOut, .time = tracker.last_announce_time });
+            lines.push_back({ .phrase = Phrase::LastAnnounceTimedOut, .seconds = now - tracker.last_announce_time });
         } else {
             lines.push_back(
                 { .phrase = Phrase::LastAnnounceError,
-                  .time = tracker.last_announce_time,
+                  .seconds = now - tracker.last_announce_time,
                   .message = tracker.last_announce_result.sv() });
         }
     }
@@ -41,7 +41,7 @@ void add_announce_lines(TrackerStat const& tracker, TrackerStatusLines& lines)
         break;
 
     case TR_TRACKER_WAITING:
-        lines.push_back({ .phrase = Phrase::AnnounceWaiting, .time = tracker.next_announce_time });
+        lines.push_back({ .phrase = Phrase::AnnounceWaiting, .seconds = tracker.next_announce_time - now });
         break;
 
     case TR_TRACKER_QUEUED:
@@ -49,27 +49,27 @@ void add_announce_lines(TrackerStat const& tracker, TrackerStatusLines& lines)
         break;
 
     case TR_TRACKER_ACTIVE:
-        lines.push_back({ .phrase = Phrase::AnnounceActive, .time = tracker.last_announce_start_time });
+        lines.push_back({ .phrase = Phrase::AnnounceActive, .seconds = now - tracker.last_announce_start_time });
         break;
     }
 }
 
-void add_scrape_lines(TrackerStat const& tracker, TrackerStatusLines& lines)
+void add_scrape_lines(TrackerStat const& tracker, time_t const now, TrackerStatusLines& lines)
 {
     if (tracker.has_scraped) {
         if (!tracker.last_scrape_succeeded) {
             lines.push_back(
                 { .phrase = Phrase::LastScrapeError,
-                  .time = tracker.last_scrape_time,
+                  .seconds = now - tracker.last_scrape_time,
                   .message = tracker.last_scrape_result.sv() });
         } else if (tracker.seeder_count >= 0 && tracker.leecher_count >= 0) {
             lines.push_back(
                 { .phrase = Phrase::LastScrapeGotCounts,
-                  .time = tracker.last_scrape_time,
+                  .seconds = now - tracker.last_scrape_time,
                   .seeder_count = tracker.seeder_count,
                   .leecher_count = tracker.leecher_count });
         } else {
-            lines.push_back({ .phrase = Phrase::LastScrapeNoCounts, .time = tracker.last_scrape_time });
+            lines.push_back({ .phrase = Phrase::LastScrapeNoCounts, .seconds = now - tracker.last_scrape_time });
         }
     }
 
@@ -78,7 +78,7 @@ void add_scrape_lines(TrackerStat const& tracker, TrackerStatusLines& lines)
         break;
 
     case TR_TRACKER_WAITING:
-        lines.push_back({ .phrase = Phrase::ScrapeWaiting, .time = tracker.next_scrape_time });
+        lines.push_back({ .phrase = Phrase::ScrapeWaiting, .seconds = tracker.next_scrape_time - now });
         break;
 
     case TR_TRACKER_QUEUED:
@@ -86,14 +86,14 @@ void add_scrape_lines(TrackerStat const& tracker, TrackerStatusLines& lines)
         break;
 
     case TR_TRACKER_ACTIVE:
-        lines.push_back({ .phrase = Phrase::ScrapeActive, .time = tracker.last_scrape_start_time });
+        lines.push_back({ .phrase = Phrase::ScrapeActive, .seconds = now - tracker.last_scrape_start_time });
         break;
     }
 }
 
 } // namespace
 
-TrackerStatusLines tracker_status_lines(TrackerStat const& tracker, bool const with_scrape)
+TrackerStatusLines tracker_status_lines(TrackerStat const& tracker, bool const with_scrape, time_t const now)
 {
     auto lines = TrackerStatusLines{};
 
@@ -101,10 +101,10 @@ TrackerStatusLines tracker_status_lines(TrackerStat const& tracker, bool const w
         return lines;
     }
 
-    add_announce_lines(tracker, lines);
+    add_announce_lines(tracker, now, lines);
 
     if (with_scrape) {
-        add_scrape_lines(tracker, lines);
+        add_scrape_lines(tracker, now, lines);
     }
 
     return lines;

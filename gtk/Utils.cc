@@ -147,12 +147,9 @@ Glib::ustring tr_strlsize(guint64 n_bytes)
     return tr_strlsize(Storage{ n_bytes, Storage::Units::Bytes });
 }
 
-namespace
-{
-
 using DurationUnit = tr::app::Duration::Unit;
 
-[[nodiscard]] std::string tr_format_future_time(time_t const seconds)
+std::string tr_format_time_from_now(time_t const seconds)
 {
     auto const [unit, count] = tr::app::Duration::from_seconds(seconds);
 
@@ -173,10 +170,6 @@ using DurationUnit = tr::app::Duration::Unit;
             fmt::arg("minutes_from_now", count));
 
     case DurationUnit::Seconds:
-        if (count == 0) {
-            return _("now");
-        }
-
         return fmt::format(
             fmt::runtime(ngettext("{seconds_from_now:L} second from now", "{seconds_from_now:L} seconds from now", count)),
             fmt::arg("seconds_from_now", count));
@@ -185,7 +178,7 @@ using DurationUnit = tr::app::Duration::Unit;
     return {};
 }
 
-[[nodiscard]] std::string tr_format_past_time(time_t const seconds)
+std::string tr_format_time_ago(time_t const seconds)
 {
     auto const [unit, count] = tr::app::Duration::from_seconds(seconds);
 
@@ -206,10 +199,6 @@ using DurationUnit = tr::app::Duration::Unit;
             fmt::arg("minutes_ago", count));
 
     case DurationUnit::Seconds:
-        if (count == 0) {
-            return _("now");
-        }
-
         return fmt::format(
             fmt::runtime(ngettext("{seconds_ago:L} second ago", "{seconds_ago:L} seconds ago", count)),
             fmt::arg("seconds_ago", count));
@@ -218,11 +207,9 @@ using DurationUnit = tr::app::Duration::Unit;
     return {};
 }
 
-} // namespace
-
-std::string tr_format_time(time_t const timestamp)
+std::string tr_format_time(time_t const seconds)
 {
-    auto const [unit, count] = tr::app::Duration::from_seconds(timestamp);
+    auto const [unit, count] = tr::app::Duration::from_seconds(seconds);
 
     switch (unit) {
     case DurationUnit::Days:
@@ -237,10 +224,6 @@ std::string tr_format_time(time_t const timestamp)
             fmt::arg("minutes", count));
 
     case DurationUnit::Seconds:
-        if (count == 0) {
-            return _("now");
-        }
-
         return fmt::format(
             fmt::runtime(ngettext("{seconds:L} second", "{seconds:L} seconds", count)),
             fmt::arg("seconds", count));
@@ -249,9 +232,9 @@ std::string tr_format_time(time_t const timestamp)
     return {};
 }
 
-std::string tr_format_time_left(time_t const timestamp)
+std::string tr_format_time_left(time_t const seconds)
 {
-    auto const [unit, count] = tr::app::Duration::from_seconds(timestamp);
+    auto const [unit, count] = tr::app::Duration::from_seconds(seconds);
 
     switch (unit) {
     case DurationUnit::Days:
@@ -270,21 +253,12 @@ std::string tr_format_time_left(time_t const timestamp)
             fmt::arg("minutes_left", count));
 
     case DurationUnit::Seconds:
-        if (count == 0) {
-            return _("now");
-        }
-
         return fmt::format(
             fmt::runtime(ngettext("{seconds_left:L} second left", "{seconds_left:L} seconds left", count)),
             fmt::arg("seconds_left", count));
     }
 
     return {};
-}
-
-std::string tr_format_time_relative(time_t const timestamp, time_t const origin)
-{
-    return timestamp < origin ? tr_format_future_time(origin - timestamp) : tr_format_past_time(timestamp - origin);
 }
 
 std::string gtr_add_key(Glib::RefPtr<Gio::File> const& file)

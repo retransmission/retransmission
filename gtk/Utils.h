@@ -84,9 +84,11 @@ template<typename... Ts>
         std::vector<Glib::VariantBase>{ Glib::Variant<std::remove_cvref_t<Ts>>::create(std::forward<Ts>(args))... });
 }
 
-[[nodiscard]] std::string tr_format_time_relative(time_t timestamp, time_t origin);
-[[nodiscard]] std::string tr_format_time_left(time_t timestamp);
-[[nodiscard]] std::string tr_format_time(time_t timestamp);
+// durations, as in "5 minutes", "5 minutes ago", "5 minutes from now", "5 minutes left"
+[[nodiscard]] std::string tr_format_time(time_t seconds);
+[[nodiscard]] std::string tr_format_time_ago(time_t seconds);
+[[nodiscard]] std::string tr_format_time_from_now(time_t seconds);
+[[nodiscard]] std::string tr_format_time_left(time_t seconds);
 
 /***
 ****

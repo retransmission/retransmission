@@ -20,30 +20,30 @@ namespace tr::app
 // Each client maps `phrase` to its own sentence, filled from the fields that phrase names.
 struct TrackerStatusLine {
     enum class Phrase : uint8_t {
-        // the last announce, at `time`
+        // the last announce, `seconds` ago
         LastAnnounceGotPeers, // `peer_count`
         LastAnnounceTimedOut,
         LastAnnounceError, // `message`
 
         // the announce state
         AnnounceInactive,
-        AnnounceWaiting, // next announce at `time`
+        AnnounceWaiting, // next announce in `seconds`
         AnnounceQueued,
-        AnnounceActive, // started at `time`
+        AnnounceActive, // started `seconds` ago
 
-        // the last scrape, at `time`
+        // the last scrape, `seconds` ago
         LastScrapeGotCounts, // `seeder_count` and `leecher_count`
         LastScrapeNoCounts, // the tracker omitted a count
         LastScrapeError, // `message`
 
         // the scrape state; an inactive scrape has no line
-        ScrapeWaiting, // next scrape at `time`
+        ScrapeWaiting, // next scrape in `seconds`
         ScrapeQueued,
-        ScrapeActive, // started at `time`
+        ScrapeActive, // started `seconds` ago
     };
 
     Phrase phrase = {};
-    time_t time = 0;
+    int64_t seconds = 0; // negative for an overdue announce or scrape, which `Duration` reads as 0 seconds
     int64_t peer_count = 0;
     int64_t seeder_count = 0;
     int64_t leecher_count = 0;
@@ -54,9 +54,9 @@ struct TrackerStatusLine {
 
 using TrackerStatusLines = small::max_size_vector<TrackerStatusLine, 4>;
 
-// `tracker`'s last announce and announce state, then, if `with_scrape`, its last scrape and scrape state.
+// `tracker`'s last announce and announce state, then, if `with_scrape`, its last scrape and scrape state, as of `now`.
 // A backup tracker has no lines.
 // The views refer to `tracker`, not to the returned container.
-[[nodiscard]] TrackerStatusLines tracker_status_lines(TrackerStat const& tracker, bool with_scrape);
+[[nodiscard]] TrackerStatusLines tracker_status_lines(TrackerStat const& tracker, bool with_scrape, time_t now);
 
 } // namespace tr::app
