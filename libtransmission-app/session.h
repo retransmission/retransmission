@@ -289,8 +289,8 @@ public:
     // Moves `ids` to `location`, moving their files when `move`. No re-fetch: the
     // session moves asynchronously, so a reply-time fetch would still carry the old
     // `download_dir`. The move marks the torrent edited, and `edited` fetches `MainAll`.
-    // A request the session refuses or never answers fires `torrent_location_failed`.
-    // A move that fails later sets the torrent's error instead.
+    // A request the session refuses or never answers fires `torrent_location_failed`,
+    // unless a `stop()` came first. A move that fails later sets the torrent's error instead.
     void set_torrent_location(Ids ids, std::string location, bool move);
 
     struct LocationError {
@@ -318,7 +318,8 @@ public:
     [[nodiscard]] LocationChoices location_choices(std::span<tr_torrent_id_t const> ids) const;
 
     // Renames `old_path`, relative to the torrent root, to `new_name`, then
-    // re-fetches `Rename`. On failure fires `torrent_rename_failed` instead.
+    // re-fetches `Rename`. On failure fires `torrent_rename_failed` instead,
+    // unless a `stop()` came first.
     void rename_torrent_path(Ids ids, std::string old_path, std::string new_name);
 
     struct RenameError {
@@ -479,7 +480,7 @@ public:
 
     // Zeroes the session's statistics, this run's and every run's, then refreshes them.
     // A failure, e.g. from a session that predates `session_stats_reset`, fires
-    // `session_stats_reset_failed` instead.
+    // `session_stats_reset_failed` instead, unless a `stop()` came first.
     void reset_session_stats();
 
     sigslot::signal<RequestError const&> session_stats_reset_failed;
@@ -859,8 +860,9 @@ private:
     size_t adds_in_flight_ = 0U; // `torrent_add` requests
     size_t add_fetches_in_flight_ = 0U; // URL fetches: `resolve_add()`'s, and the session's for a URL sent to it
 
-    // Like `alive_`, and replaced by `stop()`: an add from before a stop is forgotten.
-    std::shared_ptr<std::monostate const> adds_alive_ = std::make_shared<std::monostate const>();
+    // Like `alive_`, and replaced by `stop()`. The user is done with the session they left,
+    // so its requests report nothing: an add is forgotten, and a failure goes unsaid.
+    std::shared_ptr<std::monostate const> started_alive_ = std::make_shared<std::monostate const>();
 
     // Reply closures hold a weak_ptr to this token, so a reply the UI thread
     // delivers after this Session is destroyed does nothing.

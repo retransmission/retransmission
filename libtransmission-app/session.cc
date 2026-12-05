@@ -261,7 +261,7 @@ void Session::stop()
     daemon_endpoint_.reset();
     set_embedded_session(nullptr);
 
-    adds_alive_ = std::make_shared<std::monostate const>();
+    started_alive_ = std::make_shared<std::monostate const>();
     add_report_ = {};
     adds_in_flight_ = 0U;
     set_add_fetches_in_flight(0U); // nothing from before the stop will end one
@@ -674,11 +674,14 @@ void Session::set_torrent_location(Ids ids, std::string location, bool const mov
     scope->add_to(params);
     params.try_emplace(TR_KEY_location, location);
     params.try_emplace(TR_KEY_move, move);
-    send(TR_KEY_torrent_set_location, std::move(params), [this, location = std::move(location)](RpcResponse const& response) {
-        if (response.error) {
-            torrent_location_failed(LocationError{ .location = location, .error = *response.error });
-        }
-    });
+    send(
+        TR_KEY_torrent_set_location,
+        std::move(params),
+        [this, started = std::weak_ptr{ started_alive_ }, location = std::move(location)](RpcResponse const& response) {
+            if (response.error && started.lock()) {
+                torrent_location_failed(LocationError{ .location = location, .error = *response.error });
+            }
+        });
 }
 
 Session::LocationChoices Session::location_choices(std::span<tr_torrent_id_t const> const ids) const
@@ -723,8 +726,9 @@ void Session::rename_torrent_path(Ids ids, std::string old_path, std::string new
             [this, params = std::move(params)](RpcClient::ResponseFunc done) mutable {
                 send(TR_KEY_torrent_rename_path, std::move(params), std::move(done));
             },
-            [this, failure = std::move(failure)](RpcResponse const& response) mutable {
-                if (response.error) {
+            [this, started = std::weak_ptr{ started_alive_ }, failure = std::move(failure)](
+                RpcResponse const& response) mutable {
+                if (response.error && started.lock()) {
                     failure.error = *response.error;
                     torrent_rename_failed(failure);
                 }
@@ -823,7 +827,7 @@ void Session::resolve_add(
         std::move(url),
         Timeout,
         [this,
-         alive = std::weak_ptr{ adds_alive_ },
+         alive = std::weak_ptr{ started_alive_ },
          wanted = std::move(wanted),
          add = std::move(add),
          on_resolved = std::move(on_resolved)](tr_web::FetchResponse const& response) mutable {
@@ -916,7 +920,7 @@ void Session::add_torrent(AddData add, AddOptions options)
     send(
         TR_KEY_torrent_add,
         std::move(args),
-        [this, alive = std::weak_ptr{ adds_alive_ }, add = std::move(add)](RpcResponse const& response) {
+        [this, alive = std::weak_ptr{ started_alive_ }, add = std::move(add)](RpcResponse const& response) {
             if (alive.expired()) {
                 return;
             }
@@ -988,7 +992,7 @@ void Session::schedule_add_report()
         return;
     }
 
-    rpc_.run_on_ui_thread([this, alive = std::weak_ptr{ adds_alive_ }] {
+    rpc_.run_on_ui_thread([this, alive = std::weak_ptr{ started_alive_ }] {
         // Nothing to report if an add started since then, which ends the batch later,
         // or if another of these already fired the report.
         if (!alive.expired() && !adds_pending() && !add_report_.empty()) {
@@ -1075,7 +1079,11 @@ void Session::refresh_session_stats()
 
 void Session::reset_session_stats()
 {
-    send(TR_KEY_session_stats_reset, {}, [this](RpcResponse const& response) {
+    send(TR_KEY_session_stats_reset, {}, [this, started = std::weak_ptr{ started_alive_ }](RpcResponse const& response) {
+        if (!started.lock()) {
+            return;
+        }
+
         if (response.error) {
             session_stats_reset_failed(*response.error);
             return;

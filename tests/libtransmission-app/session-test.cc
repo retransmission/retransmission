@@ -3134,6 +3134,44 @@ TEST_F(AppSessionLifecycleTest, rejectedCredentialsStopTheSession)
     EXPECT_EQ(1, rejections);
 }
 
+// The user has left that session, so its failures would only be noise.
+TEST_F(AppSessionLifecycleTest, aStopSilencesTheFailuresOfEarlierRequests)
+{
+    auto location_failures = 0;
+    auto rename_failures = 0;
+    auto reset_failures = 0;
+    auto const location_tag = session_.torrent_location_failed.connect_scoped(
+        [&location_failures](Session::LocationError const& /*error*/) { ++location_failures; });
+    auto const rename_tag = session_.torrent_rename_failed.connect_scoped(
+        [&rename_failures](Session::RenameError const& /*error*/) { ++rename_failures; });
+    auto const reset_tag = session_.session_stats_reset_failed.connect_scoped(
+        [&reset_failures](RequestError const& /*error*/) { ++reset_failures; });
+    auto const send_all = [this] {
+        session_.set_torrent_location({ 1 }, "/elsewhere", true);
+        session_.rename_torrent_path({ 1 }, "a", "b");
+        session_.reset_session_stats();
+    };
+
+    for (auto const stop : { false, true }) {
+        auto server = MockRpcServer{ /*advertise_tr5=*/true, /*require_auth=*/false, std::string{ ErrorBody } };
+        location_failures = rename_failures = reset_failures = 0;
+        start_on(server);
+
+        send_all();
+        if (stop) {
+            session_.stop();
+            loop_.drain();
+            EXPECT_EQ(0, location_failures);
+            EXPECT_EQ(0, rename_failures);
+            EXPECT_EQ(0, reset_failures);
+        } else {
+            EXPECT_TRUE(loop_.pump_until([&] { return location_failures + rename_failures + reset_failures == 3; }));
+            session_.stop();
+            loop_.drain();
+        }
+    }
+}
+
 // --- the connection to a daemon
 
 TEST_F(AppSessionLifecycleTest, daemonEndpointNamesTheDaemon)
