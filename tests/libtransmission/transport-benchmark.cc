@@ -48,6 +48,7 @@
 #include <ctime>
 #include <filesystem>
 #include <future>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -228,7 +229,7 @@ void onSenderWrote(tr_peerIo* const io, size_t const bytes_written, bool /*was_p
     }
     transfer.bytes_written += bytes_written;
     // Refill once half the cap is free, not after every write: each refill reads the clock and the
-    // bandwidth history, and doing that for every packet libutp takes made the sender's own
+    // bandwidth history, and doing that for every packet libutp takes lets the sender's own
     // bookkeeping, not the transport, set the rate on a slow CPU (a Pentium G4620: 1,000 MiB/s falling
     // to 170 within a minute, the session thread busy throughout).
     if (transfer.unreceived() < MaxUnreceived / 2U) {
@@ -476,6 +477,7 @@ private:
     tr_session* session_;
 };
 
+// NaN when the clock can't be read, so the CPU columns print nan, not a wrong number.
 [[nodiscard]] double processCpuSeconds()
 {
 #ifdef _WIN32
@@ -485,14 +487,18 @@ private:
     auto kernel = FILETIME{};
     auto user = FILETIME{};
     if (GetProcessTimes(GetCurrentProcess(), &creation, &exit, &kernel, &user) == 0) {
-        return 0.0;
+        return std::numeric_limits<double>::quiet_NaN();
     }
     auto const ticks = [](FILETIME const& ft) {
         return (static_cast<uint64_t>(ft.dwHighDateTime) << 32U) | ft.dwLowDateTime;
     };
     return static_cast<double>(ticks(kernel) + ticks(user)) / 1e7; // 100 ns ticks
 #else
-    return static_cast<double>(std::clock()) / CLOCKS_PER_SEC;
+    auto const ticks = std::clock();
+    if (ticks == static_cast<std::clock_t>(-1)) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    return static_cast<double>(ticks) / CLOCKS_PER_SEC;
 #endif
 }
 
@@ -624,7 +630,7 @@ void stopReceiver(tr_session* const session, Transfer& transfer)
             if (options.duration) {
                 transfer.ended.emplace(transfer.bytes_received.load(), Clock::now());
                 transfer.finish({});
-                return {};
+                return done.get(); // an error that came in after wait_until() returned wins
             }
             return "timed out after " + std::to_string(transfer.delivered()) + " bytes";
         }
@@ -660,7 +666,7 @@ void stopReceiver(tr_session* const session, Transfer& transfer)
             }
         });
         auto const deadline = Clock::now() + options.timeout;
-        while (transfer.sender && !transfer.receiver && Clock::now() < deadline) {
+        while (transfer.sender && !transfer.receiver && !transfer.finished && Clock::now() < deadline) {
             runBlocking(receiver.get(), [&] {
                 if (auto incoming = tr_netAccept(receiver.get(), listener->sock()); incoming) {
                     auto& [socket_address, sock] = *incoming;
