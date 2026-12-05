@@ -20,7 +20,6 @@
 
 #include <libtransmission/transmission.h>
 #include <libtransmission/quark.h>
-#include <libtransmission/variant.h>
 
 #include "FreeSpaceLabel.h"
 #include "Prefs.h"
@@ -37,24 +36,9 @@ namespace
 {
 // Point prefs at an in-process session. Such a session reports
 // is_local_filesystem(), which is what makes the dialog show the path button.
-void setLocalPrefs(Prefs& prefs, QString const& dl_dir)
+void setLocalPrefs(Prefs& prefs)
 {
     prefs.set(TR_KEY_remote_session_enabled, false);
-    prefs.set(TR_KEY_download_dir, dl_dir);
-}
-
-// Keep an in-process session off the network so the test stays fast and
-// deterministic (mirrors the libtransmission session fixture defaults).
-void writeQuietSettings(QString const& config_dir)
-{
-    auto settings = tr::Settings{};
-    settings.insert_or_assign(TR_KEY_dht_enabled, false);
-    settings.insert_or_assign(TR_KEY_lpd_enabled, false);
-    settings.insert_or_assign(TR_KEY_pex_enabled, false);
-    settings.insert_or_assign(TR_KEY_port_forwarding_enabled, false);
-    settings.insert_or_assign(TR_KEY_utp_enabled, false);
-
-    tr::settings::save(tr_sessionGetSettingsFilename(config_dir.toStdString()), settings);
 }
 
 // Pump the Qt event loop until `pred` is true or we time out. Returning control
@@ -108,8 +92,8 @@ private slots:
         QVERIFY(QDir{}.mkpath(dl_dir));
 
         auto prefs = Prefs{};
-        writeQuietSettings(sandboxDir());
-        setLocalPrefs(prefs, dl_dir);
+        writeQuietSettings(sandboxDir(), dl_dir);
+        setLocalPrefs(prefs);
 
         auto rpc = RpcClient{};
         auto session = Session{ sandboxDir(), prefs, rpc };
@@ -149,8 +133,8 @@ private slots:
         QVERIFY(QDir{}.mkpath(dl_dir));
 
         auto prefs = Prefs{};
-        writeQuietSettings(sandboxDir());
-        setLocalPrefs(prefs, dl_dir);
+        writeQuietSettings(sandboxDir(), dl_dir);
+        setLocalPrefs(prefs);
 
         auto rpc = RpcClient{};
         auto session = Session{ sandboxDir(), prefs, rpc };
@@ -199,8 +183,8 @@ private slots:
         QVERIFY(QDir{}.mkpath(dl_dir));
 
         auto prefs = Prefs{};
-        writeQuietSettings(sandboxDir());
-        setLocalPrefs(prefs, dl_dir);
+        writeQuietSettings(sandboxDir(), dl_dir);
+        setLocalPrefs(prefs);
 
         auto rpc = RpcClient{};
         auto session = Session{ sandboxDir(), prefs, rpc };
@@ -270,8 +254,8 @@ private slots:
         QVERIFY(QDir{}.mkpath(dl_dir));
 
         auto prefs = Prefs{};
-        writeQuietSettings(sandboxDir());
-        setLocalPrefs(prefs, dl_dir);
+        writeQuietSettings(sandboxDir(), dl_dir);
+        setLocalPrefs(prefs);
         prefs.set(TR_KEY_speed_limit_up_enabled, false);
         prefs.set(TR_KEY_watch_dir_enabled, false);
 
@@ -312,13 +296,13 @@ private slots:
         QVERIFY(QDir{}.mkpath(dl_dir));
 
         auto prefs = Prefs{};
-        writeQuietSettings(sandboxDir());
-        setLocalPrefs(prefs, dl_dir);
-        prefs.set(TR_KEY_alt_speed_time_enabled, true);
+        writeQuietSettings(sandboxDir(), dl_dir);
+        setLocalPrefs(prefs);
 
         auto rpc = RpcClient{};
         auto session = Session{ sandboxDir(), prefs, rpc };
         session.restart();
+        prefs.set(TR_KEY_alt_speed_time_enabled, true); // after the start, which reads back the session's own value
 
         auto dialog = std::make_unique<PrefsDialog>(session, prefs);
         QVERIFY(drainFreeSpace(*dialog));

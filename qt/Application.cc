@@ -142,8 +142,7 @@ Application::Application(
     char** argv)
     : QApplication{ argc, argv }
     , prefs_{ prefs }
-    , config_dir_{ config_dir }
-    , startup_coordinator_{ std::move(startup_coordinator) }
+    , interop_instance_{ *this, config_dir.toStdString() }
 {
     setApplicationName(ConfigName);
     loadTranslations();
@@ -154,13 +153,6 @@ Application::Application(
 #ifdef __APPLE__
     setAttribute(Qt::AA_DontShowIconsInMenus);
 #endif
-
-    // ensure our config directory exists
-    QDir const dir(config_dir);
-
-    if (!dir.exists()) {
-        dir.mkpath(config_dir);
-    }
 
     // is this the first time we've run transmission?
     bool const first_time = !QFileInfo::exists(Utils::qstringFromUtf8(tr_sessionGetSettingsFilename(config_dir.toStdString())));
@@ -189,7 +181,10 @@ Application::Application(
         Qt::DirectConnection);
 #endif
 
-    contended_connection_ = session_->config_dir_contended.connect_scoped(&Application::onConfigDirContended, this);
+    // A session started from the connection dialog finds the dir held after exec() is under way,
+    // where returning from the constructor no longer ends the launch.
+    contended_connection_ = session_->config_dir_contended.connect_scoped([] { quit(); });
+    close_requested_connection_ = session_->close_requested.connect_scoped([] { quit(); });
     add_prompt_connection_ = session_->torrent_add_prompt.connect_scoped(
         [this](tr::app::AddData const& add, tr::app::AddOptions const& options) {
             auto* const dialog = new OptionsDialog{ *session_, prefs_, add, options, window_.get() };
@@ -257,41 +252,34 @@ Application::Application(
     // Publish whichever session this client shows. A launch handed here lands in that
     // session, a remote one included; the click reaches the window the user has open
     // on this config dir rather than starting a second client beside it.
-    startup_coordinator_->publish(interop_instance_);
+    session_->publish(std::move(startup_coordinator), interop_instance_);
 }
 
 Application::~Application() = default;
 
 void Application::beginShutdown()
 {
-    if (config_dir_contended_ || session_->is_shutting_down()) {
-        return;
-    }
+    session_->shut_down([this] {
+        saveGeometry();
 
-    saveGeometry();
+        watch_dir_.reset();
 
-    watch_dir_.reset();
+        // A dialog commits its pending edits when it hides, which is why this comes before the save.
+        // The save still misses a session key's edit that the session hasn't applied yet.
+        setQuitOnLastWindowClosed(false);
+        for (auto* const widget : topLevelWidgets()) {
+            widget->hide();
+        }
 
-    // Nobody is left to take a launch.
-    startup_coordinator_->withdraw();
-
-    // A dialog commits its pending edits when it hides, so this comes before the save.
-    // The save still misses a session key's edit that the session hasn't applied yet.
-    setQuitOnLastWindowClosed(false);
-    for (auto* const widget : topLevelWidgets()) {
-        widget->hide();
-    }
-
-    auto const message = tr("Shutting down…");
-    window_->setShuttingDown(message);
+        auto const message = tr("Shutting down…");
+        window_->setShuttingDown(message);
 
 #ifdef Q_OS_WIN
-    // Windows ignores the reason unless it has a window, and hide() can change the window's id.
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr): a WId is an HWND
-    ::ShutdownBlockReasonCreate(reinterpret_cast<HWND>(window_->effectiveWinId()), message.toStdWString().c_str());
+        // Windows ignores the reason unless it has a window, and hide() can change the window's id.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr): a WId is an HWND
+        ::ShutdownBlockReasonCreate(reinterpret_cast<HWND>(window_->effectiveWinId()), message.toStdWString().c_str());
 #endif
-
-    session_->shut_down();
+    });
 }
 
 void Application::shutdown()
@@ -299,16 +287,16 @@ void Application::shutdown()
     beginShutdown();
 
     // An event loop rather than wait_for_close(), so that the tray icon stays responsive.
-    if (session_->is_closing()) {
+    if (!session_->has_shut_down()) {
         auto loop = QEventLoop{};
-        auto const closed_connection = session_->closed.connect_scoped([&loop] { loop.quit(); });
+        auto const finished_connection = session_->shut_down_finished.connect_scoped([&loop] { loop.quit(); });
         loop.exec();
     }
 }
 
 bool Application::configDirIsContended() const noexcept
 {
-    return config_dir_contended_;
+    return session_->is_config_dir_contended();
 }
 
 void Application::loadTranslations()
@@ -432,17 +420,6 @@ void Application::saveGeometry() const
 
 // ---
 
-void Application::onConfigDirContended()
-{
-    // beginShutdown() checks this flag and skips the shutdown, whose save would
-    // overwrite the holder's settings.json.
-    config_dir_contended_ = true;
-
-    // A session started from the connection dialog gets here after exec() is under way,
-    // where returning from the constructor no longer ends the launch.
-    quit();
-}
-
 /***
 ****
 ***/
@@ -523,16 +500,4 @@ tr::interop::Reply Application::LocalInstance::add_metainfo(std::string_view con
 
     app_.addTorrent(std::move(add));
     return tr::interop::Reply::Yes;
-}
-
-std::string Application::LocalInstance::config_dir()
-{
-    // We canonicalize here rather than trust however this process was configured.
-    // interop.h requires a canonical answer from every implementation.
-    return tr::interop::canonical_config_dir(app_.config_dir_.toStdString());
-}
-
-std::string Application::LocalInstance::description() const
-{
-    return "this process";
 }

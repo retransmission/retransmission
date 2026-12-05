@@ -40,7 +40,6 @@
 #include <libtransmission/converters.h>
 #include <libtransmission/macros.h>
 #include <libtransmission/quark.h>
-#include <libtransmission/rpcimpl.h>
 #include <libtransmission/transmission.h>
 #include <libtransmission/version.h>
 
@@ -80,7 +79,6 @@
 #include <iterator> // std::back_inserter
 #include <map>
 #include <memory>
-#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -134,9 +132,9 @@ public:
     void on_startup();
     void on_activate();
 
-    [[nodiscard]] constexpr bool configDirIsContended() const noexcept
+    [[nodiscard]] bool configDirIsContended() const noexcept
     {
-        return config_dir_contended_;
+        return core_ != nullptr && core_->is_config_dir_contended();
     }
 
     void actions_handler(Glib::ustring const& action_name);
@@ -151,18 +149,17 @@ private:
 
     // Every method here is one call into something Impl already does.
     // Decisions belong in tr::interop::StartupCoordinator, not here.
-    class LocalInstance final : public tr::interop::Instance
+    class LocalInstance final : public tr::interop::ThisProcess
     {
     public:
-        explicit LocalInstance(Impl& impl) noexcept
-            : impl_{ impl }
+        explicit LocalInstance(Impl& impl)
+            : ThisProcess{ impl.config_dir_ }
+            , impl_{ impl }
         {
         }
 
         [[nodiscard]] tr::interop::Reply present_window(std::string_view activation_token) override;
         [[nodiscard]] tr::interop::Reply add_metainfo(std::string_view metainfo) override;
-        [[nodiscard]] std::string config_dir() override;
-        [[nodiscard]] std::string description() const override;
 
     private:
         Impl& impl_;
@@ -201,7 +198,14 @@ private:
     void app_setup();
     void main_window_setup();
 
-    bool on_session_closed();
+    // true from the start of the exit on, and whenever there is no Session to read:
+    // before startup, and after the exit has torn it down
+    [[nodiscard]] bool is_shutting_down() const noexcept
+    {
+        return core_ == nullptr || core_->is_shutting_down();
+    }
+
+    bool on_shut_down_finished();
     void on_app_exit();
     void on_closing_progress(tr_disk_activity const& activity);
     void inhibit_logout(std::string const& reason);
@@ -237,8 +241,6 @@ private:
     bool const start_paused_;
     bool const start_iconified_;
     bool is_iconified_ = false;
-    bool is_closing_ = false;
-    bool config_dir_contended_ = false;
 
     Glib::RefPtr<Gtk::Builder> ui_builder_;
 
@@ -249,8 +251,9 @@ private:
     std::unique_ptr<SystemTrayIcon> icon_;
     std::unique_ptr<MainWindow> wind_;
 
-    // Declared before core_, which holds a reference to it.
+    // Declared before core_, which holds a reference to each.
     tr::app::RpcClient rpc_{ &gtr_run_on_ui_thread };
+    LocalInstance interop_instance_{ *this };
     Glib::RefPtr<Session> core_;
 
     // Declared after core_, which they observe.
@@ -258,9 +261,9 @@ private:
     GioDirMonitorMaker dir_monitor_maker_;
     std::unique_ptr<tr::app::SessionPoller> poller_;
     std::unique_ptr<tr::app::WatchDir> watch_dir_;
-    sigslot::scoped_connection contended_tag_;
     sigslot::scoped_connection closing_progress_tag_;
-    sigslot::scoped_connection closed_tag_;
+    sigslot::scoped_connection shut_down_finished_tag_;
+    sigslot::scoped_connection close_requested_tag_;
     sigslot::scoped_connection add_prompt_tag_;
     sigslot::scoped_connection add_report_tag_;
     sigslot::scoped_connection location_failed_tag_;
@@ -275,8 +278,8 @@ private:
     std::unique_ptr<PrefsDialog> prefs_dialog_;
     std::map<std::string, std::unique_ptr<DetailsDialog>> details_;
 
-    LocalInstance interop_instance_{ *this };
-    std::unique_ptr<tr::interop::StartupCoordinator> const startup_coordinator_;
+    // until `core_` takes it
+    std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator_;
 };
 
 namespace
@@ -368,7 +371,7 @@ Application::Impl::counts_data Application::Impl::get_selected_torrent_counts() 
 
 bool Application::Impl::refresh_actions()
 {
-    if (!is_closing_) {
+    if (!is_shutting_down()) {
         size_t const total = core_->get_torrent_count();
         size_t const unpaused = core_->get_unpaused_torrent_count();
         auto const torrent_count = core_->get_model()->get_n_items();
@@ -408,7 +411,7 @@ bool Application::Impl::refresh_actions()
 
 void Application::Impl::refresh_actions_soon()
 {
-    if (!is_closing_ && !refresh_actions_tag_.connected()) {
+    if (!is_shutting_down() && !refresh_actions_tag_.connected()) {
         refresh_actions_tag_ = Glib::signal_idle().connect(sigc::mem_fun(*this, &Impl::refresh_actions));
     }
 }
@@ -559,22 +562,16 @@ void Application::Impl::on_startup()
     core_ = Session::create(config_dir_, prefs_, rpc_);
     poller_ = std::make_unique<tr::app::SessionPoller>(*core_, timer_maker_);
     watch_dir_ = std::make_unique<tr::app::WatchDir>(*core_, prefs_, timer_maker_, dir_monitor_maker_);
-    contended_tag_ = core_->config_dir_contended.connect_scoped([this] { config_dir_contended_ = true; });
-    closed_tag_ = core_->closed.connect_scoped([this] {
+    shut_down_finished_tag_ = core_->shut_down_finished.connect_scoped([this] {
         // `core_` is mid-emit, so tear it down from a later turn of the loop
-        Glib::signal_idle().connect(sigc::mem_fun(*this, &Impl::on_session_closed));
+        Glib::signal_idle().connect(sigc::mem_fun(*this, &Impl::on_shut_down_finished));
     });
 
-    // Embedded whatever the remote_session_* prefs say: this client can't drive a remote session.
-    core_->start_embedded(start_paused_);
-    if (config_dir_contended_) {
+    core_->start(start_paused_);
+    if (core_->is_config_dir_contended()) {
         app_.quit();
         return;
     }
-
-    // Starting the session can change its settings, e.g. a random peer port,
-    // so read them back before anything shows them.
-    core_->import_embedded_settings();
 
     /* init the ui manager */
     ui_builder_ = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("transmission-menus.ui"));
@@ -603,22 +600,13 @@ void Application::Impl::on_startup()
     app_.hold();
     app_setup();
 
-    // Another RPC client's session_close quits the app. The poll brings
-    // every other change, and the session removes torrents itself.
-    auto* const session = core_->get_session();
-    tr_sessionSetRPCCallback(session, [](tr_rpc_callback_type const type, std::optional<tr_torrent_id_t> const /*tor_id*/) {
-        if (type == TR_RPC_SESSION_CLOSE) {
-            gtr_run_on_ui_thread([] { gtr_action_activate("quit"); });
-        }
-
-        return TR_RPC_OK;
-    });
+    close_requested_tag_ = core_->close_requested.connect_scoped([] { gtr_action_activate("quit"); });
 
     /* if there's no magnet link handler registered, register us */
     ensure_magnet_handler_exists();
 
     // After the window exists, so present_window() has something to present.
-    startup_coordinator_->publish(interop_instance_);
+    core_->publish(std::move(startup_coordinator_), interop_instance_);
 }
 
 void Application::on_activate()
@@ -630,7 +618,7 @@ void Application::on_activate()
 
 void Application::Impl::on_activate()
 {
-    if (config_dir_contended_) {
+    if (configDirIsContended()) {
         return;
     }
 
@@ -780,7 +768,7 @@ void Application::Impl::hideMainWindow()
 
 void Application::Impl::toggleMainWindow()
 {
-    if (is_closing_) {
+    if (is_shutting_down()) {
         return;
     }
 
@@ -885,7 +873,7 @@ void Application::Impl::main_window_setup()
 #endif
 }
 
-bool Application::Impl::on_session_closed()
+bool Application::Impl::on_shut_down_finished()
 {
     closing_progress_tag_.disconnect();
     details_.clear();
@@ -905,34 +893,35 @@ bool Application::Impl::on_session_closed()
 
 void Application::Impl::on_app_exit()
 {
-    if (is_closing_) {
+    if (is_shutting_down()) {
         return;
     }
-
-    is_closing_ = true;
 
     refresh_actions_tag_.disconnect();
     update_model_soon_tag_.disconnect();
     timer_.disconnect();
 
-    startup_coordinator_->withdraw();
-
-    auto const message = std::string{ _("Shutting down…") };
-
-    // Tell the desktop why a logout should wait, while the window still exists to name.
-    inhibit_logout(message);
-
-    hideMainWindow();
-    wind_->get_display()->flush(); // `shut_down()` below clears a long list, which takes time
-
-    if (icon_ != nullptr) {
-        icon_->set_shutting_down(message);
-    }
-
-    // The close runs on another thread and ends in `closed`, which tears down the rest.
+    // The exit ends in `shut_down_finished`, which tears down the rest.
     closing_progress_tag_ = core_->closing_progress.connect_scoped(
         [this](tr_disk_activity const& activity) { on_closing_progress(activity); });
-    core_->shut_down();
+    core_->shut_down([this] {
+        auto const message = std::string{ _("Shutting down…") };
+
+        // Tell the desktop why a logout should wait, while the window still exists to name.
+        inhibit_logout(message);
+
+        // The user has quit, so no window stays up while the session closes, dialogs included.
+        hideMainWindow();
+        for (auto* const window : app_.get_windows()) {
+            gtr_widget_set_visible(*window, false);
+        }
+
+        wind_->get_display()->flush(); // the save and stop that follow clear a long list, which takes time
+
+        if (icon_ != nullptr) {
+            icon_->set_shutting_down(message);
+        }
+    });
 }
 
 void Application::Impl::on_closing_progress(tr_disk_activity const& activity)
@@ -1120,11 +1109,11 @@ void Application::Impl::update_model_soon()
 
 bool Application::Impl::update_model_loop()
 {
-    if (!is_closing_) {
+    if (!is_shutting_down()) {
         update_model_once();
     }
 
-    return !is_closing_;
+    return !is_shutting_down();
 }
 
 void Application::Impl::show_about_dialog()
@@ -1335,16 +1324,4 @@ bool Application::Impl::add_wire_metainfo(std::string_view const metainfo)
 tr::interop::Reply Application::Impl::LocalInstance::add_metainfo(std::string_view const metainfo)
 {
     return impl_.add_wire_metainfo(metainfo) ? tr::interop::Reply::Yes : tr::interop::Reply::No;
-}
-
-std::string Application::Impl::LocalInstance::config_dir()
-{
-    // We canonicalize here rather than trust however this process was configured.
-    // interop.h requires a canonical answer from every implementation.
-    return tr::interop::canonical_config_dir(impl_.config_dir_);
-}
-
-std::string Application::Impl::LocalInstance::description() const
-{
-    return "this process";
 }

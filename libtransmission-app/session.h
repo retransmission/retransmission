@@ -40,6 +40,12 @@
 
 struct tr_session;
 
+namespace tr::interop
+{
+class Instance;
+class StartupCoordinator;
+} // namespace tr::interop
+
 namespace tr::app
 {
 
@@ -91,54 +97,75 @@ public:
     // --- lifecycle
 
     // Connects to the session that prefs name: `remote_session_*`, or else an embedded one.
+    // An embedded session loads its saved torrents paused when `paused`, and reads back the
+    // settings its start changed, e.g. a random peer port, before anything can show them.
     // Fires `source_changed`, or `config_dir_contended` if the embedded session can't have
-    // its config dir. An embedded session started during a close waits until `closed` has
-    // fired, since the closing session holds that dir until then.
+    // its config dir. An embedded session started during a close waits until that close has
+    // finished, since the closing session holds that dir until then.
     // A started Session must `stop()` before it starts again.
-    void start();
-
-    // Starts an embedded session whatever prefs name, as `start()` would, for a client
-    // that can't drive a remote session. Its saved torrents load paused when `paused`.
-    void start_embedded(bool paused = false);
+    void start(bool paused = false);
 
     // Disconnects from the session, forgets its info and torrents, and fires `stopped`.
     // First saves settings.json when it ends an embedded session that `start()` started,
-    // or during `shut_down()`. libtransmission never saves an embedded session's settings.
+    // or during `shut_down()` unless `is_config_dir_contended()`.
+    // libtransmission never saves an embedded session's settings.
     // `tr_sessionClose()` can wait on trackers for seconds, so an embedded session
-    // closes on another thread: `is_closing()` until `closed` fires on the UI thread.
+    // closes on another thread, and `closing_progress` reports on it until it finishes.
     // Cancels a start that is waiting on an earlier close.
     void stop();
 
     void restart();
 
-    // For a client that has left the screen and is quitting: `stop()`, which saves settings.json.
-    // From then on `send()` delivers no reply, so nothing fails in front of a user who has quit,
-    // e.g. a rename that `stop()` answers with "session stopped". The Session can't start again.
-    // Ends the process if it is still running after `ShutdownGracePeriod`,
-    // since a stuck close would otherwise leave a process the user can't see or quit.
-    // Does nothing after the first call.
-    void shut_down();
+    // Takes the coordinator that launched this client, and makes `self` reachable through it
+    // to later launches. `shut_down()` withdraws it. `self` must outlive this Session.
+    void publish(std::unique_ptr<tr::interop::StartupCoordinator> coordinator, tr::interop::Instance& self);
+
+    // The exit every client shares, for one that is quitting. On the first call only:
+    // 1. `is_shutting_down()` from here on, and `send()` delivers no reply, so nothing fails in
+    //    front of a user who has quit, e.g. a rename that `stop()` answers with "session stopped".
+    // 2. The process ends if it is still running after `ShutdownGracePeriod`,
+    //    since a stuck close would otherwise leave a process the user can't see or quit.
+    // 3. The coordinator from `publish()` withdraws, so a later launch waits for this process to exit.
+    // 4. `leave_screen` runs: the client hides its windows. A dialog that commits its edits when
+    //    it hides gets them into the save below.
+    // 5. `stop()`, which saves settings.json, unless `is_config_dir_contended()`: the settings
+    //    there are the other process's.
+    // 6. `shut_down_finished` fires once nothing is left to wait for: when an embedded session's
+    //    close finishes, else on the UI loop's next turn. The client ends its process then.
+    // The Session can't start again.
+    void shut_down(std::function<void()> const& leave_screen = {});
 
     [[nodiscard]] constexpr bool is_shutting_down() const noexcept
     {
         return shutting_down_;
     }
 
-    [[nodiscard]] bool is_closing() const noexcept
+    // Whether a shut-down has nothing left to wait for: no close is under way.
+    [[nodiscard]] bool has_shut_down() const noexcept
     {
-        return close_thread_.joinable();
+        return shutting_down_ && !is_closing();
     }
 
-    // Blocks until a close has finished, then fires `closed`.
+    // Whether the last `start()` found the config dir held by another process.
+    [[nodiscard]] constexpr bool is_config_dir_contended() const noexcept
+    {
+        return config_dir_contended_;
+    }
+
+    // Blocks until a close has finished, then fires `shut_down_finished` if this is a shut-down.
     // For a process that can't get back to its event loop, e.g. during an OS shutdown.
     void wait_for_close();
 
     sigslot::signal<> source_changed;
     sigslot::signal<> stopped;
-    // what an embedded session's close is waiting for, about twice a second until `closed`
+    // what an embedded session's close is waiting for, about twice a second until it finishes
     sigslot::signal<tr_disk_activity const&> closing_progress;
-    sigslot::signal<> closed;
     sigslot::signal<> config_dir_contended;
+    sigslot::signal<> shut_down_finished;
+
+    // Another RPC client sent the embedded session `session_close`. A client quits, as the
+    // daemon does. Never fires for a daemon, which closes itself.
+    sigslot::signal<> close_requested;
 
     // where an embedded session keeps its settings and torrents
     [[nodiscard]] constexpr std::string const& config_dir() const noexcept
@@ -428,7 +455,7 @@ public:
         return session_version_;
     }
 
-    // after `import_session_info()`, and after a derived class imports settings another way
+    // after `import_session_info()`
     sigslot::signal<> session_updated;
 
     // --- blocklist
@@ -550,11 +577,21 @@ public:
     [[nodiscard]] std::optional<tr::Settings> embedded_settings() const;
 
 protected:
+    // Whether an embedded session's close is under way. A client waits on
+    // `shut_down_finished` instead, which fires for a daemon's session too.
+    [[nodiscard]] bool is_closing() const noexcept
+    {
+        return close_thread_.joinable();
+    }
+
+    // An embedded session's close has finished, and its config dir is free.
+    sigslot::signal<> closed_;
+
     void set_session_type(std::optional<Type> type);
     void set_busy(bool busy);
 
     // The embedded session, or nullptr when there isn't one, e.g. after `stop()`.
-    // For a client's features that still use the C API instead of RPC.
+    // For a test that drives it with the C API: a client goes through RPC.
     [[nodiscard]] constexpr tr_session* embedded_session() const noexcept
     {
         return embedded_session_;
@@ -666,6 +703,7 @@ private:
     void update_nap_inhibit();
     void sync_pref_to_session(tr_quark key);
     void start_remote();
+    void start_embedded(bool paused);
 
     std::string const config_dir_;
     tr_torrent_remove_func const remove_func_;
@@ -676,11 +714,12 @@ private:
     tr_session* started_session_ = nullptr; // the embedded session, when this class started it
     std::thread close_thread_;
 
-    // an embedded start that waits for `closed`
+    // an embedded start that waits for `closed_`
     struct PendingStart {
         bool paused = false;
     };
     std::optional<PendingStart> start_after_close_;
+    std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator_;
     woke::SleepInhibitor sleep_inhibitor_;
     woke::NapInhibitor nap_inhibitor_;
     std::optional<std::chrono::sys_seconds> blocklist_date_;
@@ -704,6 +743,7 @@ private:
     bool busy_ = false;
     bool importing_settings_ = false;
     bool shutting_down_ = false;
+    bool config_dir_contended_ = false;
     bool last_location_move_ = true;
 
     // the core prefs with a `session_set` in flight, one entry per request

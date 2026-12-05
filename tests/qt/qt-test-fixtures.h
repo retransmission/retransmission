@@ -15,6 +15,8 @@
 #include <fmt/format.h>
 
 #include <libtransmission/converters.h>
+#include <libtransmission/quark.h>
+#include <libtransmission/transmission.h>
 #include <libtransmission/variant.h>
 
 #include "TrQtInit.h"
@@ -75,6 +77,24 @@ void trcompare(T const& actual, U const& expected, bool const negate)
                 "(likely prebuilt with a compiler too old for it); skipping Qt runtime tests."); \
         } \
     } while (false)
+
+// Writes the settings.json of an in-process session in `config_dir` that keeps it off the network,
+// so the test stays fast and deterministic, and its downloads in `dl_dir`.
+// That includes its public-address lookup, which a closing session would wait on.
+inline void writeQuietSettings(QString const& config_dir, QString const& dl_dir)
+{
+    auto settings = tr::Settings{};
+    settings.insert_or_assign(TR_KEY_download_dir, dl_dir.toStdString());
+    settings.insert_or_assign(TR_KEY_dht_enabled, false);
+    settings.insert_or_assign(TR_KEY_lpd_enabled, false);
+    settings.insert_or_assign(TR_KEY_pex_enabled, false);
+    settings.insert_or_assign(TR_KEY_port_forwarding_enabled, false);
+    settings.insert_or_assign(TR_KEY_utp_enabled, false);
+    settings.insert_or_assign(TR_KEY_ip_endpoints_ipv4, tr_variant::Vector{});
+    settings.insert_or_assign(TR_KEY_ip_endpoints_ipv6, tr_variant::Vector{});
+
+    tr::settings::save(tr_sessionGetSettingsFilename(config_dir.toStdString()), settings);
+}
 
 class BasicTest
 {
