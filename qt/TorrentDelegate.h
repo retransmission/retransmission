@@ -21,7 +21,9 @@ class QStyleOptionProgressBar;
 namespace tr::app
 {
 class Torrent;
-}
+struct TorrentProgress;
+struct TorrentStatus;
+} // namespace tr::app
 
 class TorrentDelegate : public QStyledItemDelegate
 {
@@ -39,8 +41,8 @@ public:
     QSize sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const override;
     void paint(QPainter* painter, QStyleOptionViewItem const& option, QModelIndex const& index) const override;
 
-    // The words for a torrent's state and error. Here until libtransmission-app can translate.
-    [[nodiscard]] static QString activityString(tr::app::Torrent const& tor);
+    // The words for a torrent's status and error. Here until libtransmission-app can translate.
+    [[nodiscard]] static QString statusText(tr::app::TorrentStatus const& status);
     [[nodiscard]] static QString errorString(tr::app::Torrent const& tor);
 
 protected:
@@ -67,7 +69,6 @@ protected:
     [[nodiscard]] static QString statusString(tr::app::Torrent const& tor);
     [[nodiscard]] static QString progressString(tr::app::Torrent const& tor);
     [[nodiscard]] static QString shortStatusString(tr::app::Torrent const& tor);
-    [[nodiscard]] static QString shortTransferString(tr::app::Torrent const& tor);
 
     static inline QColor const BlueBack{ "lightgrey" };
     static inline QColor const BlueBrush{ "steelblue" };
@@ -79,6 +80,10 @@ protected:
     mutable QStyleOptionProgressBar progress_bar_style_;
 
 private:
+    [[nodiscard]] static QString progressText(tr::app::TorrentProgress const& progress);
+    [[nodiscard]] static QString transferText(tr::app::Torrent const& tor);
+    [[nodiscard]] static QString timeLeftText(tr::app::Torrent const& tor);
+
     QIcon const warning_emblem_ = icons::icon(icons::Type::TorrentErrorEmblem);
     mutable std::optional<int> height_hint_;
     mutable QFont height_font_;

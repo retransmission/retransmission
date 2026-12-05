@@ -58,6 +58,8 @@ target_sources(${LIBNAME}
         torrent-list.h
         torrent-sort.cc
         torrent-sort.h
+        torrent-status.cc
+        torrent-status.h
         torrent.cc
         torrent.h
         tracker-status.cc
