@@ -286,7 +286,8 @@ def main() -> int:
                      "transport-link.py's container mounts its own /tmp over the host's")
     args.out = args.out.resolve()
     args.libutp_from = args.libutp_from and args.libutp_from.resolve()
-    if os.path.samefile(args.worktree, HERE.parent.parent.parent):
+    if os.path.samefile(git(args.worktree, "rev-parse", "--show-toplevel"),
+                        git(HERE, "rev-parse", "--show-toplevel")):
         parser.error("--worktree must not be the checkout this script runs from")
 
     results = []
