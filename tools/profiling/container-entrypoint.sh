@@ -12,11 +12,13 @@ ip route show default | grep -q . || ip route add default dev eth0 || true
 # the seed's data; tools/profiling/transport/transport-link.py gives them a path of their own.
 if [ -n "${LINK_RATE_MBIT:-}" ]; then
     mtu=1500
-    limit=$(( LINK_RATE_MBIT * 125 * ${LINK_QUEUE_MS:-50} ))
+    # awk, not $(( )): the settings may be fractional, as transport-link.py's are.
+    limit=$(awk -v rate="$LINK_RATE_MBIT" -v queue="${LINK_QUEUE_MS:-50}" 'BEGIN { printf "%d", rate * 125 * queue }')
+    delay_us=$(awk -v rtt="${LINK_RTT_MS:-0}" 'BEGIN { printf "%d", rtt * 500 }')
     [ "$limit" -ge $((2 * mtu)) ] || limit=$((2 * mtu))
     ip link set lo mtu $mtu
     # netem only delays, and its limit counts every packet waiting out the delay; the queue is tbf's.
-    tc qdisc add dev lo root handle 1: netem delay "$(( ${LINK_RTT_MS:-0} * 500 ))us" limit 100000
+    tc qdisc add dev lo root handle 1: netem delay "${delay_us}us" limit 100000
     tc qdisc add dev lo parent 1:1 handle 10: tbf rate "${LINK_RATE_MBIT}mbit" burst $((2 * mtu)) limit "$limit"
     tc qdisc show dev lo >&2
 fi
