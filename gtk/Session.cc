@@ -16,12 +16,14 @@
 
 #include <libtransmission/converters.h>
 #include <libtransmission/macros.h>
+#include <libtransmission/quark.h>
 #include <libtransmission/variant.h>
 
 #include <giomm/liststore.h>
 
 #include <glibmm/i18n.h>
 
+#include <fmt/format.h>
 #include <sigslot/signal.hpp>
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
@@ -250,6 +252,38 @@ size_t Session::get_unpaused_torrent_count() const
 FaviconCache<Glib::RefPtr<Gdk::Pixbuf>>& Session::favicon_cache() const
 {
     return impl_->favicon_cache();
+}
+
+std::string Session::error_text(tr::app::RequestError const& error)
+{
+    using Kind = tr::app::RequestError::Kind;
+
+    switch (error.kind) {
+    case Kind::Refused:
+    case Kind::Transport:
+        return error.message;
+    case Kind::NotATorrent:
+        return _("can't be read as a torrent");
+    case Kind::NotConnected:
+        return _("not connected to a session");
+    case Kind::SessionStopped:
+        return _("session stopped");
+    case Kind::TimedOut:
+        return _("request timed out");
+    case Kind::CouldNotConnect:
+        return _("couldn't connect to the server");
+    case Kind::ConnectionLost:
+        return _("the connection was lost");
+    case Kind::RequestTooLarge:
+        return fmt::format(
+            fmt::runtime(_(
+                "request body larger than configured limit in the server, consider increasing '{key}' in the server settings")),
+            fmt::arg("key", tr_quark_get_string_view(TR_KEY_rpc_max_request_body_size)));
+    case Kind::UnexpectedReply:
+        return fmt::format(fmt::runtime(_("unexpected response (HTTP {status})")), fmt::arg("status", error.http_status));
+    }
+
+    return {};
 }
 
 sigc::signal<void(tr_quark)>& Session::signal_prefs_changed()

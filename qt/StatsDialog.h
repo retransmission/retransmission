@@ -5,14 +5,17 @@
 
 #pragma once
 
-#include <string_view>
-
 #include <sigslot/signal.hpp>
 
 #include "BaseDialog.h"
 #include "ui_StatsDialog.h"
 
 class Session;
+
+namespace tr::app
+{
+struct RequestError;
+} // namespace tr::app
 
 class StatsDialog : public BaseDialog
 {
@@ -29,7 +32,7 @@ public:
 private:
     void updateStats();
     void confirmReset();
-    void onResetFailed(std::string_view errmsg);
+    void onResetFailed(tr::app::RequestError const& error);
 
     Session& session_;
 

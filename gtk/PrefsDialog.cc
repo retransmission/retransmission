@@ -15,6 +15,7 @@
 
 #include <libtransmission-app/option-ranges.h>
 #include <libtransmission-app/prefs.h>
+#include <libtransmission-app/rpc-client.h>
 
 #include <libtransmission/transmission.h>
 #include <libtransmission/types.h>
@@ -719,7 +720,7 @@ PrivacyPage::PrivacyPage(
     blocklist_updated_tag_ = core_->blocklist_updated.connect_scoped(
         [this](int64_t const /*rule_count*/) { onBlocklistUpdated(true); });
     blocklist_update_failed_tag_ = core_->blocklist_update_failed.connect_scoped(
-        [this](std::string_view const /*errmsg*/) { onBlocklistUpdated(false); });
+        [this](std::optional<tr::app::RequestError> const& /*error*/) { onBlocklistUpdated(false); });
     // every session poll brings the blocklist's size and date
     session_updated_tag_ = core_->session_updated.connect_scoped(&PrivacyPage::onBlocklistInfo, this);
     onBlocklistInfo();

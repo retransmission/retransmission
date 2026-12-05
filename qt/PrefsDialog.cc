@@ -12,7 +12,6 @@
 #include <functional>
 #include <iterator> // std::empty()
 #include <optional>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -386,20 +385,21 @@ void PrefsDialog::onBlocklistUpdated(int64_t const rule_count) const
     }
 }
 
-void PrefsDialog::onBlocklistUpdateFailed(std::string_view const errmsg) const
+void PrefsDialog::onBlocklistUpdateFailed(std::optional<tr::app::RequestError> const& error) const
 {
     if (blocklist_box_ == nullptr) {
         return;
     }
 
     // Keep markup out of the translatable strings (assemble it here) and match the
-    // macOS client's wording. The detail line is libtransmission's own error text
-    // when present, or a generic fallback otherwise.
+    // macOS client's wording. The detail line says why the request failed, when
+    // anything does, or is a generic fallback otherwise.
     //
-    // SECURITY: `errmsg` originates from the session -- a remote daemon can be hostile --
+    // SECURITY: `error`'s message originates from the session -- a remote daemon can be hostile --
     // and this dialog renders RichText, so toHtmlEscaped() is load-bearing: it stops a
     // malicious daemon from injecting markup here. Don't drop it.
-    auto const detail = std::empty(errmsg) ? tr("Couldn't update blocklist") : Utils::qstringFromUtf8(errmsg).toHtmlEscaped();
+    auto const why = error ? Session::errorText(*error) : QString{};
+    auto const detail = why.isEmpty() ? tr("Couldn't update blocklist") : why.toHtmlEscaped();
     blocklist_box_->setText(QStringLiteral("<b>%1</b><p>%2</p>").arg(tr("Download of the blocklist failed."), detail));
 }
 

@@ -13,6 +13,7 @@
 
 #include <QtWidgets/QMessageBox>
 
+#include <libtransmission-app/rpc-client.h>
 #include <libtransmission-app/session.h>
 
 #include "Prefs.h"
@@ -36,13 +37,16 @@ public:
 
     void copyMagnetLinkToClipboard(int torrent_id);
 
+    // why a request failed, in words
+    [[nodiscard]] static QString errorText(tr::app::RequestError const& error);
+
 public slots:
     void launchWebInterface() const;
 
 signals:
     void dataReadProgress();
     void dataSendProgress();
-    void networkResponse(bool is_network_error, QString const& message);
+    void networkResponse();
     void httpAuthenticationRequired();
 
 private:

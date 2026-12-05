@@ -5,14 +5,14 @@
 
 #pragma once
 
-#include <cstdint> // int64_t, uint64_t
+#include <compare>
+#include <cstdint> // int64_t, uint8_t, uint64_t
 #include <chrono>
 #include <functional>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <utility>
 
 #include <sigslot/signal.hpp>
@@ -27,12 +27,48 @@ struct tr_session;
 namespace tr::app
 {
 
+// Why a request failed. Each client maps `kind` to its own sentence, filled from the fields that kind names.
+struct RequestError {
+    enum class Kind : uint8_t {
+        // the request was turned down
+        Refused, // `message`: the session refused the request, for this reason
+        RequestTooLarge, // HTTP 413: the request is over the server's `rpc_max_request_body_size`
+        NotATorrent, // the file to add isn't a torrent, as this client found before sending it
+
+        // the network errors: the session couldn't be reached, or didn't answer in JSON-RPC
+        NotConnected, // the client isn't started
+        SessionStopped, // `RpcClient::stop()` came before the reply
+        TimedOut,
+        CouldNotConnect,
+        ConnectionLost,
+        Transport, // `message`: the transport failed, for this reason, e.g. curl's
+        UnexpectedReply, // `http_status`: the server's reply isn't a JSON-RPC response
+    };
+
+    Kind kind = Kind::Refused;
+    long http_status = 0; // `UnexpectedReply`'s
+    // `Refused`'s and `Transport`'s, untranslated
+    std::string message = {}; // NOLINT(readability-redundant-member-init): lets designated initializers omit it
+
+    // whether the session couldn't be reached or didn't answer in JSON-RPC,
+    // rather than turning the request down
+    [[nodiscard]] constexpr bool is_network_error() const noexcept
+    {
+        return kind != Kind::Refused && kind != Kind::RequestTooLarge && kind != Kind::NotATorrent;
+    }
+
+    [[nodiscard]] auto operator<=>(RequestError const&) const = default;
+};
+
 struct RpcResponse {
-    std::string errmsg;
     std::shared_ptr<tr_variant> args;
-    bool success = false;
-    bool network_error = false; // true if no valid HTTP response
+    std::optional<RequestError> error; // set when the request failed
     long http_status = 0; // HTTP status, or 0 for no response, or 200 for embedded
+
+    [[nodiscard]] bool success() const noexcept
+    {
+        return !error;
+    }
 
     // `args` as a map, or nullptr when the reply carries none, e.g. a network error
     [[nodiscard]] tr_variant::Map const* args_map() const noexcept
@@ -43,7 +79,7 @@ struct RpcResponse {
     // `args` as a map if the request succeeded. An error reply can carry `args` too, its `data.result`.
     [[nodiscard]] tr_variant::Map const* result_map() const noexcept
     {
-        return success ? args_map() : nullptr;
+        return success() ? args_map() : nullptr;
     }
 };
 
@@ -92,9 +128,9 @@ public:
         return url_;
     }
 
-    // The message of the network error `network_response` last reported, if it reported one.
-    // Empty after `stop()`.
-    [[nodiscard]] constexpr std::optional<std::string> const& network_error() const noexcept
+    // The network error of the remote session's last reply, if it had one. The network
+    // errors that `exec()` and `stop()` answer with don't count. Empty after `stop()`.
+    [[nodiscard]] constexpr std::optional<RequestError> const& network_error() const noexcept
     {
         return network_error_;
     }
@@ -125,7 +161,7 @@ public:
     void fetch(std::string url, std::chrono::seconds timeout, std::function<void(tr_web::FetchResponse const&)> on_done);
 
     // Signals, fired on the UI thread. Connect with connect_scoped().
-    sigslot::signal<bool /*is_network_error*/, std::string_view /*message*/> network_response;
+    sigslot::signal<> network_response; // after a remote reply sets or clears `network_error()`
     sigslot::signal<> reconnected; // after `network_response`, when a reply ends a network error
     sigslot::signal<> auth_required;
     sigslot::signal<> data_read_progress;
@@ -148,12 +184,13 @@ private:
     }
 
     // the reply to a request no session can answer
-    [[nodiscard]] static RpcResponse unreachable_response(std::string errmsg);
+    [[nodiscard]] static RpcResponse unreachable_response(RequestError::Kind kind);
 
+    // `response`, an HTTP 200 body, as a reply; a network error unless it's a JSON-RPC response
     [[nodiscard]] static RpcResponse parse_response_data(tr_variant& response);
 
     // sets `network_error()`, then fires `network_response` and maybe `reconnected`
-    void report_network_response(bool is_network_error, std::string_view message);
+    void report_network_response(std::optional<RequestError> network_error);
 
     tr::api_compat::Style network_style_ = tr::api_compat::default_style();
     tr_session* session_ = nullptr;
@@ -163,7 +200,7 @@ private:
     std::optional<std::string> password_;
     uint64_t generation_ = {}; // incremented by stop()
     std::map<int64_t, ResponseFunc> pending_; // the `on_done` of each request awaiting its reply, by request id
-    std::optional<std::string> network_error_;
+    std::optional<RequestError> network_error_;
     bool const verbose_;
 
     UiThreadFunc run_on_ui_thread_;
@@ -173,5 +210,14 @@ private:
     tr_web::Mediator web_mediator_;
     std::unique_ptr<tr_web> web_;
 };
+
+namespace detail
+{
+
+// The network error of a remote reply whose HTTP exchange failed, if it did.
+// Public for tests; clients get it from `RpcClient`.
+[[nodiscard]] std::optional<RequestError> transport_error(tr_web::FetchResponse const& response);
+
+} // namespace detail
 
 } // namespace tr::app
