@@ -4,7 +4,12 @@
 // License text can be found in the licenses/ folder.
 
 #include <array>
+#include <ctime> // time_t
+#include <initializer_list>
+#include <string_view>
 #include <utility>
+
+#include <fmt/format.h>
 
 #include <QApplication>
 #include <QComboBox>
@@ -13,20 +18,40 @@
 #include <QTest>
 
 #include <libtransmission/quark.h>
+#include <libtransmission/types.h> // tr_torrent_id_t
+#include <libtransmission/variant.h>
 
 #include <libtransmission-app/torrent-list.h>
 
 #include "FilterBar.h"
+#include "FilterBarComboBox.h"
 #include "Prefs.h"
-#include "TorrentModel.h"
 #include "TrQtInit.h"
 #include "UserMetaType.h"
 #include "qt-test-fixtures.h"
 
+#include "../libtransmission-app/torrent-get-helpers.h"
+
 namespace
 {
+
+// a `torrent_get` response's arguments: torrent 1 has a tracker on the first sitename, torrent 2 on the second, ...
+[[nodiscard]] tr_variant::Map torrentsOn(std::initializer_list<std::string_view> const sitenames)
+{
+    auto torrents = tr_variant::Vector{};
+    auto id = tr_torrent_id_t{};
+    for (auto const sitename : sitenames) {
+        auto const announce = fmt::format("https://tracker.{:s}/announce", sitename);
+        torrents.emplace_back(
+            make_row(++id, kv(TR_KEY_name, sitename), kv(TR_KEY_trackers, make_list(make_tracker(announce, sitename)))));
+    }
+
+    return make_args(std::move(torrents));
+}
+
 // The activity combo and the show-mode pref mirror each other:
 // picking a row sets the pref, and a pref change selects its row.
+// The tracker combo lists the torrents' sites and follows the tracker pref.
 class FilterBarTest : public QObject
 {
     Q_OBJECT
@@ -35,8 +60,8 @@ class FilterBarTest : public QObject
     static auto constexpr Rows = std::array<std::pair<char const*, ShowMode>, ShowModeCount>{ {
         { "All", ShowMode::ShowAll },
         { "Active", ShowMode::ShowActive },
-        { "Seeding", ShowMode::ShowSeeding },
         { "Downloading", ShowMode::ShowDownloading },
+        { "Seeding", ShowMode::ShowSeeding },
         { "Paused", ShowMode::ShowPaused },
         { "Seeding complete", ShowMode::ShowFinished },
         { "Verifying", ShowMode::ShowVerifying },
@@ -46,15 +71,21 @@ class FilterBarTest : public QObject
     struct Client {
         Prefs prefs;
         tr::app::TorrentList torrents{ prefs };
-        TorrentModel model{ torrents };
-        FilterBar bar{ prefs, model };
+        FilterBar bar{ prefs, torrents };
+        time_t now = 1;
+
+        // a complete response: torrents it omits are removed
+        void list(std::initializer_list<std::string_view> const sitenames)
+        {
+            torrents.update(torrentsOn(sitenames), tr::app::TorrentList::Coverage::Complete, now++);
+        }
     };
 
     // The tracker combo has no "Active" row.
-    [[nodiscard]] static QComboBox* activityCombo(FilterBar const& bar)
+    [[nodiscard]] static QComboBox* findCombo(FilterBar const& bar, bool const activity)
     {
         for (auto* const combo : bar.findChildren<QComboBox*>()) {
-            if (combo->findText(QStringLiteral("Active")) != -1) {
+            if ((combo->findText(QStringLiteral("Active")) != -1) == activity) {
                 return combo;
             }
         }
@@ -62,10 +93,35 @@ class FilterBarTest : public QObject
         return nullptr;
     }
 
+    [[nodiscard]] static QComboBox* activityCombo(FilterBar const& bar)
+    {
+        return findCombo(bar, true);
+    }
+
+    [[nodiscard]] static QComboBox* trackerCombo(FilterBar const& bar)
+    {
+        return findCombo(bar, false);
+    }
+
 private slots:
     static void initTestCase()
     {
         TR_QT_SKIP_UNLESS_SIGNALS_WORK();
+    }
+
+    // in GTK's and macOS's order: "All", a separator, then the others
+    static void listsTheShowModesInOrder()
+    {
+        auto client = Client{};
+        auto* const combo = activityCombo(client.bar);
+        QVERIFY(combo != nullptr);
+        QCOMPARE(combo->count(), static_cast<int>(std::size(Rows)) + 1);
+
+        auto row = 0;
+        for (auto const& [label, mode] : Rows) {
+            QCOMPARE(combo->itemText(row), QString::fromUtf8(label));
+            row += row == 0 ? 2 : 1;
+        }
     }
 
     // Picking a row feeds back through the pref's change signal,
@@ -100,15 +156,94 @@ private slots:
         }
     }
 
+    static void listsTheSitesWithTheirCounts()
+    {
+        auto client = Client{};
+        auto* const combo = trackerCombo(client.bar);
+        QVERIFY(combo != nullptr);
+
+        client.list({ "b.example", "a.example", "b.example" });
+
+        // "All", the separator, then the sites by name
+        QCOMPARE(combo->count(), 4);
+        QCOMPARE(combo->itemText(0), QStringLiteral("All"));
+        QCOMPARE(combo->itemText(2), QStringLiteral("A.example"));
+        QCOMPARE(combo->itemText(3), QStringLiteral("B.example"));
+        QCOMPARE(combo->itemData(0, FilterBarComboBox::CountRole).toInt(), 3);
+        QCOMPARE(combo->itemData(2, FilterBarComboBox::CountRole).toInt(), 1);
+        QCOMPARE(combo->itemData(3, FilterBarComboBox::CountRole).toInt(), 2);
+    }
+
+    static void selectsTheTrackerPrefSiteOnceItIsListed()
+    {
+        auto client = Client{};
+        auto* const combo = trackerCombo(client.bar);
+        QVERIFY(combo != nullptr);
+
+        // the torrents haven't loaded yet
+        client.prefs.set(TR_KEY_filter_trackers, QStringLiteral("b.example"));
+        QCOMPARE(combo->currentText(), QStringLiteral("All"));
+
+        client.list({ "a.example", "b.example" });
+        QCOMPARE(combo->currentText(), QStringLiteral("B.example"));
+        QCOMPARE(client.prefs.get<QString>(TR_KEY_filter_trackers), QStringLiteral("b.example"));
+    }
+
+    static void setsTheTrackerPrefToThePickedSite()
+    {
+        auto client = Client{};
+        auto* const combo = trackerCombo(client.bar);
+        QVERIFY(combo != nullptr);
+        client.list({ "a.example", "b.example" });
+
+        combo->setCurrentIndex(combo->findText(QStringLiteral("B.example")));
+        QCOMPARE(client.prefs.get<QString>(TR_KEY_filter_trackers), QStringLiteral("b.example"));
+
+        combo->setCurrentIndex(0);
+        QVERIFY(client.prefs.get<QString>(TR_KEY_filter_trackers).isEmpty());
+    }
+
+    // The combo box picks a neighbor for a removed current row; the filter must not follow it.
+    static void showsAllWhenTheFilteredSiteGoes()
+    {
+        auto client = Client{};
+        auto* const combo = trackerCombo(client.bar);
+        QVERIFY(combo != nullptr);
+        client.list({ "a.example", "b.example", "c.example" });
+        combo->setCurrentIndex(combo->findText(QStringLiteral("B.example")));
+
+        client.list({ "a.example", "c.example" });
+        QCOMPARE(combo->currentText(), QStringLiteral("All"));
+        QVERIFY(client.prefs.get<QString>(TR_KEY_filter_trackers).isEmpty());
+    }
+
+    // e.g. while reconnecting to a remote session
+    static void keepsTheTrackerPrefWhileNoTorrentsAreListed()
+    {
+        auto client = Client{};
+        auto* const combo = trackerCombo(client.bar);
+        QVERIFY(combo != nullptr);
+        client.list({ "a.example", "b.example" });
+        combo->setCurrentIndex(combo->findText(QStringLiteral("B.example")));
+
+        client.torrents.clear();
+        QCOMPARE(combo->currentText(), QStringLiteral("All"));
+        QCOMPARE(client.prefs.get<QString>(TR_KEY_filter_trackers), QStringLiteral("b.example"));
+
+        client.list({ "a.example", "b.example" });
+        QCOMPARE(combo->currentText(), QStringLiteral("B.example"));
+    }
+
     static void setsTheTextPrefWhenTheUserPauses()
     {
         auto client = Client{};
         auto* const edit = client.bar.findChild<QLineEdit*>();
         QVERIFY(edit != nullptr);
 
+        // `tr::app::TorrentFilter` trims the text when it reads it
         edit->setText(QStringLiteral("  alpha "));
         QVERIFY(client.prefs.get<QString>(TR_KEY_filter_text).isEmpty());
-        QTRY_COMPARE(client.prefs.get<QString>(TR_KEY_filter_text), QStringLiteral("alpha"));
+        QTRY_COMPARE(client.prefs.get<QString>(TR_KEY_filter_text), QStringLiteral("  alpha "));
     }
 
     static void clearingTheTextSetsThePrefAtOnce()

@@ -9,6 +9,7 @@ target_sources(libtransmission-app-test
 		dbus-peer-record-test.cc
 		duration-test.cc
 		favicon-cache-test.cc
+		filter-counts-test.cc
 		interop-test.cc
 		keyed-rows-test.cc
 		mock-rpc-server.h

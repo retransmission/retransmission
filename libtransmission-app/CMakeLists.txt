@@ -19,6 +19,8 @@ target_sources(${LIBNAME}
         display-modes.h
         duration.h
         favicon-cache.h
+        filter-counts.cc
+        filter-counts.h
         interop-names.h
         interop.cc
         interop.h
