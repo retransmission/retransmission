@@ -147,12 +147,9 @@ Glib::ustring tr_strlsize(guint64 n_bytes)
     return tr_strlsize(Storage{ n_bytes, Storage::Units::Bytes });
 }
 
-namespace
-{
-
 using DurationUnit = tr::app::Duration::Unit;
 
-[[nodiscard]] std::string tr_format_future_time(int64_t const seconds)
+std::string tr_format_time_from_now(int64_t const seconds)
 {
     auto const [unit, count] = tr::app::Duration::from_seconds(seconds);
     auto const plural = gtr_plural_count(count);
@@ -174,10 +171,6 @@ using DurationUnit = tr::app::Duration::Unit;
             fmt::arg("minutes_from_now", count));
 
     case DurationUnit::Seconds:
-        if (count == 0) {
-            return _("now");
-        }
-
         return fmt::format(
             fmt::runtime(ngettext("{seconds_from_now:L} second from now", "{seconds_from_now:L} seconds from now", plural)),
             fmt::arg("seconds_from_now", count));
@@ -186,9 +179,7 @@ using DurationUnit = tr::app::Duration::Unit;
     return {};
 }
 
-} // namespace
-
-std::string tr_format_past_time(int64_t const seconds)
+std::string tr_format_time_ago(int64_t const seconds)
 {
     auto const [unit, count] = tr::app::Duration::from_seconds(seconds);
     auto const plural = gtr_plural_count(count);
@@ -210,10 +201,6 @@ std::string tr_format_past_time(int64_t const seconds)
             fmt::arg("minutes_ago", count));
 
     case DurationUnit::Seconds:
-        if (count == 0) {
-            return _("now");
-        }
-
         return fmt::format(
             fmt::runtime(ngettext("{seconds_ago:L} second ago", "{seconds_ago:L} seconds ago", plural)),
             fmt::arg("seconds_ago", count));
@@ -240,10 +227,6 @@ std::string tr_format_time(int64_t const seconds)
             fmt::arg("minutes", count));
 
     case DurationUnit::Seconds:
-        if (count == 0) {
-            return _("now");
-        }
-
         return fmt::format(
             fmt::runtime(ngettext("{seconds:L} second", "{seconds:L} seconds", plural)),
             fmt::arg("seconds", count));
@@ -274,21 +257,12 @@ std::string tr_format_time_left(int64_t const seconds)
             fmt::arg("minutes_left", count));
 
     case DurationUnit::Seconds:
-        if (count == 0) {
-            return _("now");
-        }
-
         return fmt::format(
             fmt::runtime(ngettext("{seconds_left:L} second left", "{seconds_left:L} seconds left", plural)),
             fmt::arg("seconds_left", count));
     }
 
     return {};
-}
-
-std::string tr_format_time_relative(time_t const timestamp, time_t const origin)
-{
-    return timestamp < origin ? tr_format_future_time(origin - timestamp) : tr_format_past_time(timestamp - origin);
 }
 
 std::string gtr_add_key(Glib::RefPtr<Gio::File> const& file)

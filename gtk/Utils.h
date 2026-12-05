@@ -101,10 +101,11 @@ template<std::integral T>
         std::min<uint64_t>(static_cast<uint64_t>(count), std::numeric_limits<unsigned long>::max()));
 }
 
-[[nodiscard]] std::string tr_format_time_relative(time_t timestamp, time_t origin);
-[[nodiscard]] std::string tr_format_past_time(int64_t seconds);
-[[nodiscard]] std::string tr_format_time_left(int64_t seconds);
+// durations, as in "5 minutes", "5 minutes ago", "5 minutes from now", "5 minutes left"
 [[nodiscard]] std::string tr_format_time(int64_t seconds);
+[[nodiscard]] std::string tr_format_time_ago(int64_t seconds);
+[[nodiscard]] std::string tr_format_time_from_now(int64_t seconds);
+[[nodiscard]] std::string tr_format_time_left(int64_t seconds);
 
 /***
 ****

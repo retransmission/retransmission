@@ -4,6 +4,8 @@
 // License text can be found in the licenses/ folder.
 
 #include <cstdint> // int64_t, INT64_MAX, INT64_MIN
+#include <ctime> // time_t
+#include <limits>
 
 #include <gtest/gtest.h>
 
@@ -39,4 +41,26 @@ TEST(AppDurationTest, zeroAndNegativeAreZeroSeconds)
     EXPECT_EQ(Zero, Duration::from_seconds(-1));
     EXPECT_EQ(Zero, Duration::from_seconds(-86'400));
     EXPECT_EQ(Zero, Duration::from_seconds(INT64_MIN));
+}
+
+TEST(AppDurationTest, secondsBetweenCountsForwardOnly)
+{
+    using tr::app::seconds_between;
+
+    static_assert(seconds_between(100, 160) == 60);
+    EXPECT_EQ(0, seconds_between(160, 100));
+    EXPECT_EQ(0, seconds_between(100, 100));
+}
+
+TEST(AppDurationTest, secondsBetweenHandlesAnyTimes)
+{
+    using tr::app::seconds_between;
+
+    auto constexpr Min = std::numeric_limits<time_t>::min();
+    auto constexpr Max = std::numeric_limits<time_t>::max();
+    EXPECT_EQ(int64_t{ Max } - 1, seconds_between(1, Max));
+    EXPECT_EQ(0, seconds_between(Max, Min));
+    // the clamp to INT64_MAX applies only where `time_t` is 64 bits
+    auto constexpr Widest = sizeof(time_t) < sizeof(int64_t) ? int64_t{ Max } - int64_t{ Min } : INT64_MAX;
+    EXPECT_EQ(Widest, seconds_between(Min, Max));
 }
