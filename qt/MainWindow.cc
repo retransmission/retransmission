@@ -1385,7 +1385,7 @@ void MainWindow::updateNetworkLabel()
     QString const host = session_.getRemoteUrl().host();
 
     if (auto const& error = session_.network_error(); error) {
-        tip = Utils::qstringFromUtf8(*error);
+        tip = Session::errorText(*error);
     } else if (last_read_time_ == 0) {
         tip = TR_FORMAT("{host} has not responded yet", fmt::arg("host", host));
     } else if (seconds_since_last_read < 30) {

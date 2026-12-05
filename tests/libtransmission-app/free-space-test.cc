@@ -215,7 +215,7 @@ TEST_F(AppFreeSpaceRemoteTest, aRestartDropsTheStaleReplyAndResumesPolling)
     auto free_space = FreeSpace{ remote.session_, remote.timer_maker_ };
     free_space.set_path("/downloads");
     remote.session_.send(TR_KEY_session_stats, {}, [&stale_landed](tr::app::RpcResponse const& response) {
-        EXPECT_FALSE(response.success);
+        EXPECT_FALSE(response.success());
         stale_landed = true;
     });
     EXPECT_EQ(Status::Asking, free_space.status());

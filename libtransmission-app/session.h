@@ -248,7 +248,7 @@ public:
 
     struct LocationError {
         std::string location;
-        std::string errmsg; // the session's message, or the transport's
+        RequestError error;
     };
 
     sigslot::signal<LocationError const&> torrent_location_failed;
@@ -280,8 +280,13 @@ public:
         Ids ids;
         std::string old_path;
         std::string new_name;
-        std::string errmsg; // the session's message, or the transport's
-        bool network_error = false; // the user can't fix a network error by editing the path
+        RequestError error;
+
+        // whether editing the name might help: a network error isn't the name's fault
+        [[nodiscard]] constexpr bool may_fix_by_editing() const noexcept
+        {
+            return !error.is_network_error();
+        }
     };
 
     sigslot::signal<RenameError const&> torrent_rename_failed;
@@ -359,7 +364,7 @@ public:
     struct AddReport {
         struct Failure {
             std::string name; // the add's `readable_name()`
-            std::string errmsg; // the session's message, the transport's, or `resolve_add()`'s
+            RequestError error;
 
             [[nodiscard]] auto operator<=>(Failure const&) const = default;
         };
@@ -400,9 +405,12 @@ public:
 
     // How the session answered a `set_torrents()` call's `torrent_set`.
     struct SetResult {
-        std::string errmsg; // on failure, the session's message or the transport's
-        bool success = false;
-        bool network_error = false; // the session never answered
+        std::optional<RequestError> error; // set when it failed
+
+        [[nodiscard]] constexpr bool success() const noexcept
+        {
+            return !error;
+        }
     };
 
     // Sends `torrent_set` with `params` for `ids` (this adds `ids` to `params`),
@@ -439,7 +447,7 @@ public:
     // `session_stats_reset_failed` instead.
     void reset_session_stats();
 
-    sigslot::signal<std::string_view /*errmsg*/> session_stats_reset_failed;
+    sigslot::signal<RequestError const&> session_stats_reset_failed;
 
     // Applies a `session_stats` reply's arguments: `stats()`, `cumulative_stats()` and
     // the `busy` flag behind `should_inhibit_sleep()`. Fires `stats_updated`.
@@ -486,7 +494,7 @@ public:
     void update_blocklist();
 
     sigslot::signal<int64_t /*rule_count*/> blocklist_updated;
-    sigslot::signal<std::string_view /*errmsg*/> blocklist_update_failed;
+    sigslot::signal<std::optional<RequestError> const& /*why, unless the reply just lacked the count*/> blocklist_update_failed;
 
     // --- port test
 
@@ -573,8 +581,8 @@ public:
         return is_local_filesystem();
     }
 
-    // the error of the newest request answered, if that was a network error
-    [[nodiscard]] constexpr std::optional<std::string> const& network_error() const noexcept
+    // the network error of the newest remote request answered, if it had one
+    [[nodiscard]] constexpr std::optional<RequestError> const& network_error() const noexcept
     {
         return rpc_.network_error();
     }

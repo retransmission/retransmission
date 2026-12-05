@@ -7,12 +7,18 @@
 
 #include <string_view>
 
+#include <fmt/format.h>
+
 #include <QtGui/QClipboard>
 #include <QtGui/QDesktopServices>
 
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QStyle>
+
+#include <libtransmission/quark.h>
+
+#include <libtransmission-app/rpc-client.h>
 
 #include "Prefs.h"
 #include "TrFormat.h"
@@ -48,6 +54,38 @@ Session::Session(QString const& config_dir, Prefs& prefs, RpcClient& rpc)
 
 Session::~Session() = default;
 
+QString Session::errorText(tr::app::RequestError const& error)
+{
+    using Kind = tr::app::RequestError::Kind;
+
+    switch (error.kind) {
+    case Kind::Refused:
+        return std::empty(error.message) ? tr("unknown error") : Utils::qstringFromUtf8(error.message);
+    case Kind::Transport:
+        return Utils::qstringFromUtf8(error.message);
+    case Kind::NotATorrent:
+        return tr("can't be read as a torrent");
+    case Kind::NotConnected:
+        return tr("not connected to a session");
+    case Kind::SessionStopped:
+        return tr("session stopped");
+    case Kind::TimedOut:
+        return tr("request timed out");
+    case Kind::CouldNotConnect:
+        return tr("couldn't connect to the server");
+    case Kind::ConnectionLost:
+        return tr("the connection was lost");
+    case Kind::RequestTooLarge:
+        return TR_FORMAT(
+            "request body larger than configured limit in the server, consider increasing '{key}' in the server settings",
+            fmt::arg("key", tr_quark_get_string_view(TR_KEY_rpc_max_request_body_size)));
+    case Kind::UnexpectedReply:
+        return TR_FORMAT("unexpected response (HTTP {status})", fmt::arg("status", error.http_status));
+    }
+
+    return {};
+}
+
 QUrl Session::getRemoteUrl() const
 {
     return QUrl{ Utils::qstringFromUtf8(remote_url()) };
@@ -62,9 +100,10 @@ void Session::onRenameFailed(RenameError const& error) const
         R"(Unable to rename "{old_path}" as "{path}": {error}.)",
         fmt::arg("old_path", Utils::qstringFromUtf8(error.old_path)),
         fmt::arg("path", Utils::qstringFromUtf8(error.new_name)),
-        fmt::arg("error", Utils::qstringFromUtf8(error.errmsg)));
-    auto const advice = error.network_error ? QString{} :
-                                              QStringLiteral("<p>%1</p>").arg(tr("Please correct the errors and try again."));
+        fmt::arg("error", errorText(error.error)));
+    auto const advice = error.may_fix_by_editing() ?
+        QStringLiteral("<p>%1</p>").arg(tr("Please correct the errors and try again.")) :
+        QString{};
     auto const text = QStringLiteral("<p><b>%1</b></p>%2").arg(summary, advice);
     showMessage(QMessageBox::Information, title, text);
 }
@@ -72,17 +111,14 @@ void Session::onRenameFailed(RenameError const& error) const
 void Session::onLocationFailed(LocationError const& error) const
 {
     auto const text = QStringLiteral("<p><b>%1</b></p><p>%2</p>")
-                          .arg(
-                              Utils::qstringFromUtf8(error.errmsg).toHtmlEscaped(),
-                              Utils::qstringFromUtf8(error.location).toHtmlEscaped());
+                          .arg(errorText(error.error).toHtmlEscaped(), Utils::qstringFromUtf8(error.location).toHtmlEscaped());
     showMessage(QMessageBox::Warning, tr("Error Setting Location"), text);
 }
 
-void Session::onStatsResetFailed(std::string_view const errmsg) const
+void Session::onStatsResetFailed(tr::app::RequestError const& error) const
 {
     auto const summary = QStringLiteral("<p><b>%1</b></p>").arg(tr("Couldn't reset statistics").toHtmlEscaped());
-    auto const detail = std::empty(errmsg) ? QString{} :
-                                             QStringLiteral("<p>%1</p>").arg(Utils::qstringFromUtf8(errmsg).toHtmlEscaped());
+    auto const detail = QStringLiteral("<p>%1</p>").arg(errorText(error).toHtmlEscaped());
     showMessage(QMessageBox::Warning, tr("Statistics"), summary + detail);
 }
 
@@ -104,13 +140,13 @@ void Session::onAddReport(AddReport const& report) const
 
     if (auto const& failed = report.failed; std::size(failed) == 1U) {
         auto const text = QStringLiteral("<p><b>%1</b></p><p>%2</p>")
-                              .arg(Utils::qstringFromUtf8(failed.front().errmsg), Utils::qstringFromUtf8(failed.front().name));
+                              .arg(errorText(failed.front().error), Utils::qstringFromUtf8(failed.front().name));
         showMessage(QMessageBox::Warning, tr("Error Adding Torrent"), text);
     } else if (!std::empty(failed)) {
         auto lines = QStringList{};
         for (auto const& failure : failed) {
             lines.push_back(Utils::qstringFromUtf8(failure.name));
-            lines.push_back(QStringLiteral("    ") + Utils::qstringFromUtf8(failure.errmsg));
+            lines.push_back(QStringLiteral("    ") + errorText(failure.error));
         }
 
         showMessage(

@@ -5,8 +5,6 @@
 
 #pragma once
 
-#include <string_view>
-
 #include <sigslot/signal.hpp>
 
 #include <QtCore/QObject>
@@ -15,6 +13,7 @@
 
 #include <QtWidgets/QMessageBox>
 
+#include <libtransmission-app/rpc-client.h>
 #include <libtransmission-app/session.h>
 
 #include "Prefs.h"
@@ -38,6 +37,9 @@ public:
 
     void copyMagnetLinkToClipboard(int torrent_id);
 
+    // why a request failed, in words
+    [[nodiscard]] static QString errorText(tr::app::RequestError const& error);
+
 public slots:
     void launchWebInterface() const;
 
@@ -50,7 +52,7 @@ signals:
 private:
     void onRenameFailed(RenameError const& error) const;
     void onLocationFailed(LocationError const& error) const;
-    void onStatsResetFailed(std::string_view errmsg) const;
+    void onStatsResetFailed(tr::app::RequestError const& error) const;
     void onAddReport(AddReport const& report) const;
     void showMessage(QMessageBox::Icon icon, QString const& title, QString const& text, QString const& detail = {}) const;
 
