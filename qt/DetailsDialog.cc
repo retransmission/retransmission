@@ -593,7 +593,7 @@ void DetailsDialog::refreshInfo(std::vector<Torrent const*> const& torrents)
     } else if (running->phrase == TorrentInfo::RunningTime::Phrase::State) {
         ui_.runningTimeValueLabel->setText(state_string);
     } else {
-        ui_.runningTimeValueLabel->setText(Formatter::timeToString(static_cast<int>(running->seconds)));
+        ui_.runningTimeValueLabel->setText(Formatter::timeToString(running->seconds));
     }
 
     if (auto const& remaining = info->remaining_time; !remaining) {
@@ -601,7 +601,7 @@ void DetailsDialog::refreshInfo(std::vector<Torrent const*> const& torrents)
     } else if (remaining->phrase == TorrentInfo::RemainingTime::Phrase::Unknown) {
         ui_.remainingTimeValueLabel->setText(unknown);
     } else {
-        ui_.remainingTimeValueLabel->setText(Formatter::timeToString(static_cast<int>(remaining->seconds)));
+        ui_.remainingTimeValueLabel->setText(Formatter::timeToString(remaining->seconds));
     }
 
     ui_.lastActivityValueLabel->setText(lastActivityString(info->last_activity));
@@ -741,9 +741,7 @@ QString DetailsDialog::lastActivityString(tr::app::TorrentInfo::LastActivity con
         return tr("Active now");
 
     case Phrase::Ago:
-        return TR_FORMAT(
-            "{time_span} ago",
-            fmt::arg("time_span", Formatter::timeToString(static_cast<int>(last_activity.seconds))));
+        return TR_FORMAT("{time_span} ago", fmt::arg("time_span", Formatter::timeToString(last_activity.seconds)));
     }
 
     return {};

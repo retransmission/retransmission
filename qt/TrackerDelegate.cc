@@ -198,7 +198,7 @@ QString TrackerDelegate::getLineText(TrackerStatusLine const& line)
     auto const success_markup_end = QStringLiteral("</span>");
 
     auto const time_span = [&line] {
-        return Formatter::timeToString(static_cast<int>(line.seconds));
+        return Formatter::timeToString(line.seconds);
     };
     auto const message = [&line] {
         return Utils::qstringFromUtf8(line.message).toHtmlEscaped();

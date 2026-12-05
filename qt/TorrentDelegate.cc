@@ -368,7 +368,7 @@ QString TorrentDelegate::timeLeftText(Torrent const& tor)
     }
 
     //: {time_span} is a duration
-    return TR_FORMAT("{time_span} left", fmt::arg("time_span", Formatter::timeToString(static_cast<int>(tor.eta()))));
+    return TR_FORMAT("{time_span} left", fmt::arg("time_span", Formatter::timeToString(tor.eta())));
 }
 
 QString TorrentDelegate::progressString(Torrent const& tor)

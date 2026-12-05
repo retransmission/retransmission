@@ -1382,7 +1382,7 @@ void MainWindow::updateNetworkLabel()
         tip = TR_FORMAT(
             "{host} last responded {time_span} ago",
             fmt::arg("host", host),
-            fmt::arg("time_span", Formatter::timeToString(static_cast<int>(seconds_since_last_read))));
+            fmt::arg("time_span", Formatter::timeToString(seconds_since_last_read)));
     } else {
         tip = TR_FORMAT("{host} is not responding", fmt::arg("host", host));
     }
