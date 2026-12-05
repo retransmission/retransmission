@@ -85,8 +85,8 @@ def parse_runs(stdout: str) -> list[Run]:
 
 def loopback_commands(benchmark: str, size_mib: int, repeat: int) -> tuple[list[str], list[str]]:
     """The µTP and TCP loopback runs: µTP at size_mib, TCP at size_mib but at least MIN_TCP_LOOPBACK_MIB."""
-    # A run that times out counts as a stall, so the timeout is never shorter than the stall limit.
-    timeout = max(60, math.ceil(STALL_SECONDS_PER_16_MIB * size_mib / 16))
+    # The timeout includes connecting, so it is the stall limit plus 30 s: a run it cuts off is a stall.
+    timeout = max(60, math.ceil(STALL_SECONDS_PER_16_MIB * size_mib / 16) + 30)
     utp = [benchmark, "--transport", "utp", "--size-mib", str(size_mib), "--repeat", str(repeat),
            "--timeout", str(timeout)]
     tcp_mib = max(size_mib, MIN_TCP_LOOPBACK_MIB)
