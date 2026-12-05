@@ -104,6 +104,11 @@ struct Transfer {
     std::optional<Clock::time_point> first_byte_at; // receiver thread only
     Clock::time_point last_byte_at;
 
+    [[nodiscard]] uint64_t unreceived() const noexcept
+    {
+        return bytes_queued - bytes_received.load();
+    }
+
     std::promise<std::string> done; // empty on success, else an error message
     std::atomic<bool> finished = false;
 
@@ -149,12 +154,9 @@ void refill(tr_peerIo* const io, Transfer& transfer)
     }
 
     auto space = io->get_write_buffer_space(tr_time_msec());
-    auto const received = transfer.bytes_received.load();
-    while (space > 0U && transfer.bytes_queued < transfer.total_bytes && transfer.bytes_queued - received < MaxUnreceived) {
-        auto const n = std::min<uint64_t>({ ChunkSize,
-                                            space,
-                                            transfer.total_bytes - transfer.bytes_queued,
-                                            MaxUnreceived - (transfer.bytes_queued - received) });
+    while (space > 0U && transfer.bytes_queued < transfer.total_bytes && transfer.unreceived() < MaxUnreceived) {
+        auto const n = std::min<uint64_t>(
+            { ChunkSize, space, transfer.total_bytes - transfer.bytes_queued, MaxUnreceived - transfer.unreceived() });
         io->write_bytes(std::data(Chunk), n, true /*is_piece_data*/);
         transfer.bytes_queued += n;
         space -= n;
@@ -168,7 +170,14 @@ void onError(tr_peerIo* /*io*/, tr_error const& error, void* vtransfer)
 
 void onSenderWrote(tr_peerIo* const io, size_t /*bytes_written*/, bool /*was_piece_data*/, void* vtransfer)
 {
-    refill(io, *static_cast<Transfer*>(vtransfer));
+    auto& transfer = *static_cast<Transfer*>(vtransfer);
+    // Refill once half the cap is free, not after every write: each refill reads the clock and the
+    // bandwidth history, and doing that for every packet libutp takes made the sender's own
+    // bookkeeping, not the transport, set the rate on a slow CPU (pve2's G4620: 1,000 MiB/s falling
+    // to 170 within a minute, the session thread busy throughout).
+    if (transfer.unreceived() < MaxUnreceived / 2U) {
+        refill(io, transfer);
+    }
 }
 
 ReadState onSenderReadable(tr_peerIo* const io, void* /*vtransfer*/, size_t* /*setme_piece_byte_count*/)
