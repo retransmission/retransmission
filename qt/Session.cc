@@ -96,9 +96,9 @@ void Session::onRenameFailed(RenameError const& error) const
     auto const title = tr("Error Renaming Path");
     auto const summary = TR_FORMAT(
         R"(Unable to rename "{old_path}" as "{path}": {error}.)",
-        fmt::arg("old_path", Utils::qstringFromUtf8(error.old_path)),
-        fmt::arg("path", Utils::qstringFromUtf8(error.new_name)),
-        fmt::arg("error", errorText(error.error)));
+        fmt::arg("old_path", Utils::qstringFromUtf8(error.old_path).toHtmlEscaped()),
+        fmt::arg("path", Utils::qstringFromUtf8(error.new_name).toHtmlEscaped()),
+        fmt::arg("error", errorText(error.error).toHtmlEscaped()));
     auto const advice = error.error.is_network_error() ?
         QString{} :
         QStringLiteral("<p>%1</p>").arg(tr("Please correct the errors and try again."));
@@ -116,6 +116,7 @@ void Session::onLocationFailed(LocationError const& error) const
 void Session::showMessage(QMessageBox::Icon const icon, QString const& title, QString const& text, QString const& detail) const
 {
     auto* const d = new QMessageBox{ icon, title, text, QMessageBox::Close, QApplication::activeWindow() };
+    d->setTextFormat(Qt::RichText);
     d->setDetailedText(detail);
     QObject::connect(d, &QMessageBox::rejected, d, &QMessageBox::deleteLater);
     d->show();
@@ -131,7 +132,9 @@ void Session::onAddReport(AddReport const& report) const
 
     if (auto const& failed = report.failed; std::size(failed) == 1U) {
         auto const text = QStringLiteral("<p><b>%1</b></p><p>%2</p>")
-                              .arg(errorText(failed.front().error), Utils::qstringFromUtf8(failed.front().name));
+                              .arg(
+                                  errorText(failed.front().error).toHtmlEscaped(),
+                                  Utils::qstringFromUtf8(failed.front().name).toHtmlEscaped());
         showMessage(QMessageBox::Warning, tr("Error Adding Torrent"), text);
     } else if (!std::empty(failed)) {
         auto lines = QStringList{};
@@ -162,7 +165,7 @@ void Session::onAddReport(AddReport const& report) const
         auto const detail = lines.join(QStringLiteral("\n"));
         auto const detail_text = TR_FORMAT_N("Unable to add {count:L} duplicate torrent(s)", count, fmt::arg("count", count));
         auto const use_detail = lines.size() > 1;
-        auto const text = use_detail ? detail_text : detail;
+        auto const text = use_detail ? detail_text : detail.toHtmlEscaped();
 
         showMessage(QMessageBox::Warning, title, text, use_detail ? detail : QString{});
     }

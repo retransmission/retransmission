@@ -63,6 +63,7 @@ void StatsDialog::onResetFailed(tr::app::RequestError const& error)
                                        tr("Couldn't reset statistics"),
                                        QMessageBox::Close,
                                        this };
+    box->setTextFormat(Qt::PlainText); // the session's message may hold markup
     box->setInformativeText(Session::errorText(error));
     box->setAttribute(Qt::WA_DeleteOnClose);
     box->open();

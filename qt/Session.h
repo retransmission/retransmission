@@ -53,6 +53,7 @@ private:
     void onRenameFailed(RenameError const& error) const;
     void onLocationFailed(LocationError const& error) const;
     void onAddReport(AddReport const& report) const;
+    // `text` is rich text, so escape the values in it; `detail` is plain text
     void showMessage(QMessageBox::Icon icon, QString const& title, QString const& text, QString const& detail = {}) const;
 
     sigslot::scoped_connection rename_failed_connection_;
