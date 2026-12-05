@@ -76,6 +76,8 @@
     [_bottomBar addSubview:_speedLimitButton];
     _clearCompletedButton = [self createButtonWithImage:@"CleanupTemplate" label:@"Clear Completed"];
     [_bottomBar addSubview:_clearCompletedButton];
+
+    _bottomBar.hidden = YES;
 }
 
 - (NSButton*)createButtonWithImage:(NSString*)imageName label:(NSString*)label

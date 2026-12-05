@@ -74,6 +74,10 @@ static ToolbarItemIdentifier const ToolbarItemIdentifierPauseResumeSelected = @"
 static ToolbarItemIdentifier const ToolbarItemIdentifierFilter = @"Toolbar Toggle Filter";
 static ToolbarItemIdentifier const ToolbarItemIdentifierQuickLook = @"Toolbar QuickLook";
 static ToolbarItemIdentifier const ToolbarItemIdentifierShare = @"Toolbar Share";
+static ToolbarItemIdentifier const ToolbarItemIdentifierCountOfTorrents = @"Toolbar Count of Torrents";
+static ToolbarItemIdentifier const ToolbarItemIdentifierGlobalActionsPopover = @"Toolbar Global Actions Popover";
+static ToolbarItemIdentifier const ToolbarItemIdentifierSpeedLimits = @"Toolbar Speed Limits";
+static ToolbarItemIdentifier const ToolbarItemIdentifierClearCompleted = @"Toolbar Clear Completed";
 
 typedef NS_ENUM(NSUInteger, ToolbarGroupTag) { //
     ToolbarGroupTagPause = 0,
@@ -275,6 +279,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic, readonly) NSButton* fSpeedLimitButton;
 @property(nonatomic, readonly) NSButton* fClearCompletedButton;
 @property(nonatomic, readonly) NSTextField* fTotalTorrentsField;
+@property(nonatomic) NSTextField* totalTorrentsField;
 
 @property(nonatomic, readonly) tr_session* fLib;
 
@@ -795,6 +800,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     toolbar.allowsUserCustomization = YES;
     toolbar.autosavesConfiguration = YES;
     toolbar.displayMode = NSToolbarDisplayModeIconOnly;
+    toolbar.centeredItemIdentifier = ToolbarItemIdentifierCountOfTorrents;
     self.fWindow.toolbar = toolbar;
 
     self.fWindow.toolbarStyle = NSWindowToolbarStyleUnified;
@@ -2398,6 +2404,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 
     self.fTotalTorrentsField.stringValue = totalTorrentsString;
+    self.totalTorrentsField.stringValue = totalTorrentsString;
 }
 
 #pragma mark - UNUserNotificationCenterDelegate
@@ -3235,25 +3242,15 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         return;
     }
 
+    if (![sender isKindOfClass:NSToolbarItem.class]) {
+        return;
+    }
+
     NSPopover* popover = [[NSPopover alloc] init];
     popover.behavior = NSPopoverBehaviorTransient;
     GlobalOptionsPopoverViewController* viewController = [[GlobalOptionsPopoverViewController alloc] initWithHandle:self.fLib];
     popover.contentViewController = viewController;
     popover.delegate = self;
-
-    NSView* senderView = sender;
-    CGFloat width = NSWidth(senderView.frame);
-
-    if (NSMinX(self.fWindow.frame) < width || NSMaxX(self.fWindow.screen.visibleFrame) - NSMinX(self.fWindow.frame) < width * 2) {
-        // Ugly hack to hide NSPopover arrow.
-        self.fPositioningView = [[NSView alloc] initWithFrame:senderView.bounds];
-        self.fPositioningView.identifier = @"positioningView";
-        [senderView addSubview:self.fPositioningView];
-        [popover showRelativeToRect:self.fPositioningView.bounds ofView:self.fPositioningView preferredEdge:NSMaxYEdge];
-        self.fPositioningView.bounds = NSOffsetRect(self.fPositioningView.bounds, 0, NSHeight(self.fPositioningView.bounds));
-    } else {
-        [popover showRelativeToRect:senderView.bounds ofView:senderView preferredEdge:NSMaxYEdge];
-    }
 }
 
 //don't show multiple popovers when clicking the gear button repeatedly
@@ -3264,7 +3261,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)popoverDidClose:(NSNotification*)notification
 {
-    [self.fPositioningView removeFromSuperview];
     self.fGlobalPopoverShown = NO;
 }
 
@@ -4028,7 +4024,63 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (NSToolbarItem*)toolbar:(NSToolbar*)toolbar itemForItemIdentifier:(NSString*)ident willBeInsertedIntoToolbar:(BOOL)flag
 {
-    if ([ident isEqualToString:ToolbarItemIdentifierCreate]) {
+    if ([ident isEqualToString:ToolbarItemIdentifierCountOfTorrents]) {
+        NSToolbarItem* item = [[NSToolbarItem alloc] initWithItemIdentifier:ident];
+
+        NSTextField* statusField = [NSTextField labelWithString:@"0 torrents"];
+        statusField.font = [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightRegular];
+        statusField.textColor = [NSColor secondaryLabelColor];
+        statusField.alignment = NSTextAlignmentCenter;
+
+        self.totalTorrentsField = statusField;
+
+        statusField.translatesAutoresizingMaskIntoConstraints = NO;
+        [statusField setContentHuggingPriority:NSLayoutPriorityDefaultHigh forOrientation:NSLayoutConstraintOrientationHorizontal];
+        [statusField setContentCompressionResistancePriority:NSLayoutPriorityRequired
+                                              forOrientation:NSLayoutConstraintOrientationHorizontal];
+
+        //        [statusField.heightAnchor constraintEqualToConstant:22].active = YES;
+
+        item.view = statusField;
+
+        return item;
+    } else if ([ident isEqualToString:ToolbarItemIdentifierGlobalActionsPopover]) {
+        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
+
+        item.label = NSLocalizedString(@"Show global settings", "Create toolbar item -> label");
+        item.paletteLabel = NSLocalizedString(@"Show global settings", "Create toolbar item -> palette label");
+        item.toolTip = NSLocalizedString(@"Show global settings", "Create toolbar item -> tooltip");
+        item.image = [NSImage imageWithSystemSymbolName:@"gear" accessibilityDescription:nil];
+        item.target = self;
+        item.action = @selector(showGlobalPopover:);
+        item.autovalidates = NO;
+
+        return item;
+    } else if ([ident isEqualToString:ToolbarItemIdentifierSpeedLimits]) {
+        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
+
+        item.label = NSLocalizedString(@"Speed limit", "Create toolbar item -> label");
+        item.paletteLabel = NSLocalizedString(@"Speed limit", "Create toolbar item -> palette label");
+        item.toolTip = NSLocalizedString(@"Speed limit", "Create toolbar item -> tooltip");
+        item.image = [NSImage imageWithSystemSymbolName:@"tortoise.fill" accessibilityDescription:nil];
+        item.target = self;
+        item.action = @selector(toggleSpeedLimit:);
+        item.autovalidates = NO;
+
+        return item;
+    } else if ([ident isEqualToString:ToolbarItemIdentifierClearCompleted]) {
+        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
+
+        item.label = NSLocalizedString(@"Clear Completed", "Clear completed toolbar item -> label");
+        item.paletteLabel = NSLocalizedString(@"Clear Completed", "Clear completed toolbar item -> palette label");
+        item.toolTip = NSLocalizedString(@"Clear Completed", "Clear completed toolbar item -> tooltip");
+        item.image = [NSImage imageWithSystemSymbolName:@"arrow.3.trianglepath" accessibilityDescription:nil];
+        item.target = self;
+        item.action = @selector(clearCompleted:);
+        item.autovalidates = NO;
+
+        return item;
+    } else if ([ident isEqualToString:ToolbarItemIdentifierCreate]) {
         NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
 
         item.label = NSLocalizedString(@"Create", "Create toolbar item -> label");
@@ -4222,7 +4274,11 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         ToolbarItemIdentifierFilter,
         ToolbarItemIdentifierInfo,
         NSToolbarSpaceItemIdentifier,
-        NSToolbarFlexibleSpaceItemIdentifier
+        NSToolbarFlexibleSpaceItemIdentifier,
+        ToolbarItemIdentifierCountOfTorrents,
+        ToolbarItemIdentifierGlobalActionsPopover,
+        ToolbarItemIdentifierSpeedLimits,
+        ToolbarItemIdentifierClearCompleted,
     ];
 }
 
