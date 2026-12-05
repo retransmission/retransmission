@@ -12,7 +12,8 @@ ref's code. A ref that has the benchmark runs its own tools.
   - transport-link.py --choke short, µTP; its per-second log in choke.csv, drawn in choke.md
 A run that fails counts in the "failed" column; a µTP loopback run that fails counts as a stall.
 
-Before measuring each ref, it waits until at most --max-load CPUs (default 4) are busy over 20 s.
+Before measuring each ref, it waits until at most --max-load CPUs (default 4) are busy: one reading
+over 5 s, then one every 20 s until the host is quiet.
 
     transport-compare.py --worktree DIR [--tools-ref REF] [--libutp-from DIR] [--out DIR]
                          [--loopback-size-mib N] REF...
@@ -277,7 +278,7 @@ def main() -> int:
                              f"TCP runs are at least {MIN_TCP_LOOPBACK_MIB} MiB")
     parser.add_argument("--max-load", type=float, default=4.0,
                         help="before measuring each ref, wait until at most this many CPUs are busy, "
-                             "averaged over 20 s and rechecked every 20 s; 0 disables the wait")
+                             "averaged over 5 s, then over 20 s until it is quiet; 0 disables the wait")
     args = parser.parse_args()
     args.worktree = args.worktree.resolve()
     if not args.worktree.is_dir():
