@@ -207,6 +207,7 @@ private:
     bool browsable_ = true;
 
     sigslot::scoped_connection type_changed_tag_;
+    sigslot::scoped_connection stopped_tag_;
 };
 
 PathButton::Impl::Impl(PathButton& widget)
@@ -301,6 +302,7 @@ void PathButton::Impl::set_session(Glib::RefPtr<Session> const& core)
     };
     follow();
     type_changed_tag_ = core->type_changed.connect_scoped(follow);
+    stopped_tag_ = core->stopped.connect_scoped([this] { entry_->set_text(current_file_); });
 }
 
 void PathButton::Impl::set_browsable(bool const browsable)
