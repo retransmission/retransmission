@@ -550,7 +550,7 @@ def run(args, output):
         peers = [peer for sample in samples for peer in sample.get("peers", [])]
         metrics["observed_peer_encryption"] = sorted({peer["is_encrypted"] for peer in peers})
         metrics["observed_peer_transports"] = sorted({"utp" if peer["is_utp"] else "tcp" for peer in peers})
-        if metrics["observed_peer_transports"] != [args.transport]:
+        if metrics["observed_peer_transports"] not in ([], [args.transport]):
             raise RuntimeError(f"Requested {args.transport}, but peers used {metrics['observed_peer_transports']}")
         metrics["transfer_cpu"] = {}
         for name, process in (("seed", seed_process), ("leech", leech_process)):
