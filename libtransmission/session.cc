@@ -705,7 +705,7 @@ void tr_session::initImpl(init_data& data)
     // Stopping a running worker pool safely isn't worth the
     // complexity of a live switch.
     try {
-        local_data.start_workers(settings_.disk_io_threads, open_files_, local_data_marshal(), storage_descriptor_provider());
+        local_data.start_workers(settings_.disk_io_threads, local_data_marshal());
     } catch (std::exception const& e) {
         tr_logAddError(
             fmt::format("Couldn't start disk IO workers, continuing without them: {error}", fmt::arg("error", e.what())));
@@ -740,7 +740,7 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
     // the rest of the func is session_ responding to settings changes
 
     if (force || new_settings.disk_write_budget_mib != old_settings.disk_write_budget_mib) {
-        local_data.set_write_budget(effective_write_budget_bytes());
+        local_data.set_retained_bytes(effective_write_budget_bytes() / 2U);
     }
 
     if (auto const& val = new_settings.log_level; force || val != old_settings.log_level) {
@@ -1452,7 +1452,7 @@ void tr_session::closeImplPart2(std::promise<void>* closed_promise)
     collect_files_created();
     stats().save();
     peer_mgr_.reset();
-    local_data.close_all();
+    open_files_.close_all();
     tr_utp_close(this);
     this->udp_core_.reset();
 
@@ -2109,7 +2109,7 @@ void tr_session::verify_remove(tr_torrent* const tor)
 
 void tr_session::verify_add(tr_torrent* const tor, bool const has_local_data)
 {
-    verifier_.add(std::make_unique<tr_torrent::VerifyMediator>(tor), tor->get_priority(), has_local_data);
+    verifier_.add(std::make_unique<tr_torrent::VerifyMediator>(tor, has_local_data), tor->get_priority(), has_local_data);
 }
 
 // ---
@@ -2131,7 +2131,7 @@ void tr_session::update_active_request_count(size_t const previous, size_t const
 
 void tr_session::resume_deferred_requests()
 {
-    if (!requests_deferred_) {
+    if (!requests_deferred_ || isClosing()) {
         return;
     }
 
@@ -2151,12 +2151,14 @@ void tr_session::resume_deferred_requests()
 
 std::optional<size_t> tr_session::spare_request_blocks() const noexcept
 {
-    auto const requested = uint64_t{ active_request_count_ } * TrBlockSize;
-    if (auto const spare = local_data.spare_write_bytes(requested); spare) {
-        return static_cast<size_t>(*spare / TrBlockSize);
+    if (!local_data.has_workers()) {
+        return {};
     }
 
-    return {};
+    auto const budget = effective_write_budget_bytes();
+    auto const in_flight = local_data.enqueued_write_bytes() + (uint64_t{ active_request_count_ } * TrBlockSize);
+    auto const spare = budget - std::min(budget, in_flight);
+    return static_cast<size_t>(spare / TrBlockSize);
 }
 
 size_t tr_session::request_refill_threshold_blocks() const noexcept
@@ -2164,16 +2166,23 @@ size_t tr_session::request_refill_threshold_blocks() const noexcept
     return static_cast<size_t>(effective_write_budget_bytes() / TrBlockSize / 8U);
 }
 
+namespace
+{
+auto constexpr MiB = uint64_t{ 1024U } * 1024U;
+} // namespace
+
 uint64_t tr_session::effective_write_budget_bytes() const noexcept
 {
-    auto const bytes = uint64_t{ settings_.disk_write_budget_mib } * 1024U * 1024U;
-    return bytes != 0U ? bytes : automatic_write_budget_;
+    if (settings_.disk_write_budget_mib == 0U) {
+        return automatic_write_budget_;
+    }
+
+    static auto constexpr MaxMiB = uint64_t{ std::numeric_limits<size_t>::max() } / MiB;
+    return std::min<uint64_t>(settings_.disk_write_budget_mib, MaxMiB) * MiB;
 }
 
 uint64_t tr::detail::write_budget_for_memory(std::optional<uint64_t> const memory) noexcept
 {
-    static auto constexpr MiB = uint64_t{ 1024U } * 1024U;
-
     // A machine that doesn't report its memory is taken for a small one.
     static auto constexpr AssumedMemory = 512U * MiB;
 

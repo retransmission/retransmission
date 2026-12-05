@@ -145,8 +145,9 @@ protected:
             session_->run_in_session_thread([session = session_, tor, target = std::string{ target_dir.sv() }, result] {
                 session->local_data.move(
                     tor->id(),
-                    [target] { return tr::LocalData::MoveTarget{ .parent = target }; },
-                    [result](auto, auto, tr_error const& error) { result->set_value(error ? error.code() : 0); });
+                    { .parent = [target] { return tr::LocalData::MoveTarget{ .parent = target }; },
+                      .on_done =
+                          [result](auto, auto, tr_error const& error) { result->set_value(error ? error.code() : 0); } });
             });
             ASSERT_EQ(std::future_status::ready, ready.wait_for(5s));
             ASSERT_EQ(0, ready.get());
@@ -411,9 +412,9 @@ TEST_F(MoveTest, backendSweepsTheOldLocationAfterPlacingFiles)
     session_->run_in_session_thread([session = session_, tor, target = std::string{ target_dir.sv() }, junk, placed, moved] {
         session->local_data.move(
             tor->id(),
-            [target] { return tr::LocalData::MoveTarget{ .parent = target }; },
-            [moved, junk](auto, auto, tr_error const&) { moved->set_value(tr_sys_path_exists(junk)); },
-            [placed, junk](auto, auto) { placed->set_value(tr_sys_path_exists(junk)); });
+            { .parent = [target] { return tr::LocalData::MoveTarget{ .parent = target }; },
+              .on_placed = [placed, junk](auto, auto) { placed->set_value(tr_sys_path_exists(junk)); },
+              .on_done = [moved, junk](auto, auto, tr_error const&) { moved->set_value(tr_sys_path_exists(junk)); } });
     });
     ASSERT_EQ(std::future_status::ready, placed_future.wait_for(5s));
     ASSERT_EQ(std::future_status::ready, moved_future.wait_for(5s));

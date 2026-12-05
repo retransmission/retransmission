@@ -4,17 +4,17 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
-#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include <fmt/format.h>
 
 #include "libtransmission/block-info.h" // tr_block_info
-#include "libtransmission/constants.h" // TrBlockSize
+#include "libtransmission/crypto-utils.h" // tr_sha1
 #include "libtransmission/error.h"
 #include "libtransmission/file.h"
 #include "libtransmission/inout.h"
@@ -324,7 +324,8 @@ tr_error tr_ioRecalculateHash(
     tr::StorageDescriptor const& desc,
     tr_open_files& open_files,
     tr_piece_index_t const piece,
-    tr_sha1_digest_t& setme)
+    tr_sha1_digest_t& setme,
+    std::span<uint8_t> scratch)
 {
     TR_PROFILE_SCOPE("disk.recalculate_piece_hash");
     auto const& block_info = desc.block_info;
@@ -332,25 +333,26 @@ tr_error tr_ioRecalculateHash(
         return tr_error::from_errno(EINVAL);
     }
 
-    auto error = tr_error{};
-    auto buffer = std::array<uint8_t, TrBlockSize>{};
-    auto const hash = tr_ioHashPiece(
-        block_info,
-        piece,
-        [&desc, &open_files, &block_info, &buffer, &error](tr_block_index_t const block) -> std::span<uint8_t const> {
-            auto const byte_span = block_info.byte_span_for_block(block);
-            auto const data = std::span{ buffer }.first(static_cast<size_t>(byte_span.size()));
-            error = tr_ioRead(desc, open_files, byte_span.begin, data);
-            return !error ? data : std::span<uint8_t>{};
-        });
+    auto const [begin_byte, end_byte] = block_info.byte_span_for_piece(piece);
 
-    if (!hash) {
-        if (!error) {
-            error.set_from_errno(EIO);
-        }
-        return error;
+    static auto constexpr DefaultChunkSize = size_t{ 256U * 1024U };
+    auto owned = std::vector<uint8_t>{};
+    if (std::empty(scratch)) {
+        owned.resize(static_cast<size_t>(std::min<uint64_t>(end_byte - begin_byte, DefaultChunkSize)));
+        scratch = owned;
     }
 
-    setme = *hash;
+    auto sha = tr_sha1{};
+    for (auto pos = begin_byte; pos < end_byte;) {
+        auto const n_bytes = static_cast<size_t>(std::min<uint64_t>(end_byte - pos, std::size(scratch)));
+        auto const chunk = scratch.first(n_bytes);
+        if (auto error = tr_ioRead(desc, open_files, pos, chunk); error) {
+            return error;
+        }
+        sha.add(chunk);
+        pos += n_bytes;
+    }
+
+    setme = sha.finish();
     return {};
 }

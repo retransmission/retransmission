@@ -134,11 +134,12 @@ inline bool waitFor(
     return std::empty(rest) ? value : std::nullopt;
 }
 
-// On a tr::LocalData started threadless, does the disk work waiting on
-// the threads of `which`, then delivers its callbacks. What those enqueue
-// waits for the next call.
+// On a tr::LocalData started threadless, flushes any staged ops, does
+// the disk work waiting on the threads of `which`, then delivers its
+// callbacks. What those enqueue waits for the next call.
 inline void runThreadlessDiskIo(tr::LocalData& local_data, tr::detail::DiskThread const which = tr::detail::DiskThread::Any)
 {
+    tr::detail::deliver(local_data);
     while (tr::detail::step(local_data, which)) {
     }
     tr::detail::deliver(local_data);
@@ -689,7 +690,7 @@ protected:
     // asked for it returns.
     [[nodiscard]] bool diskIoIsSynchronous() const
     {
-        return session_->local_data.is_synchronous();
+        return !session_->local_data.has_workers();
     }
 
     // Switches the session from the synchronous disk IO backend to the
@@ -700,15 +701,9 @@ protected:
     {
         blockingRunInSessionThread([this, seed, n_workers, paused] {
             auto& local_data = session_->local_data;
-            tr::detail::start_threadless(
-                local_data,
-                n_workers,
-                seed,
-                session_->openFiles(),
-                session_->local_data_marshal(),
-                session_->storage_descriptor_provider());
+            tr::detail::start_threadless(local_data, n_workers, seed, session_->local_data_marshal());
             if (paused) {
-                local_data.set_workers_paused(true);
+                tr::detail::set_workers_paused(local_data, true);
             }
         });
     }
