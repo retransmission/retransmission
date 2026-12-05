@@ -293,7 +293,8 @@ uint64 onUtpAccept(utp_callback_arguments* const args)
     auto len = socklen_t{ sizeof(storage) };
     utp_getpeername(args->socket, reinterpret_cast<sockaddr*>(&storage), &len);
     auto const address = tr_socket_address::from_sockaddr(reinterpret_cast<sockaddr const*>(&storage));
-    if (utp_transfer == nullptr || !address) {
+    // A second connection, such as a scan of the --listen port, would replace the measured one.
+    if (utp_transfer == nullptr || utp_transfer->receiver || !address) {
         utp_close(args->socket);
         return 0;
     }
@@ -335,6 +336,9 @@ public:
         if (!is_valid_socket(sock_) || evutil_make_listen_socket_reuseable(sock_) != 0 ||
             bind(sock_, reinterpret_cast<sockaddr*>(&addr), len) != 0 || listen(sock_, 1) != 0 ||
             getsockname(sock_, reinterpret_cast<sockaddr*>(&addr), &len) != 0 || evutil_make_socket_nonblocking(sock_) != 0) {
+            if (is_valid_socket(sock_)) {
+                tr_net_close_socket(sock_);
+            }
             throw std::runtime_error{ "couldn't open a TCP listener on " + at.display_name() };
         }
         address_ = *tr_socket_address::from_sockaddr(reinterpret_cast<sockaddr const*>(&addr));
