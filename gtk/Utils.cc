@@ -120,23 +120,6 @@ void gtr_run_on_ui_thread(std::function<void()> func)
 ****
 ***/
 
-Glib::ustring gtr_get_unicode_string(GtrUnicode uni)
-{
-    switch (uni) {
-    case GtrUnicode::Up:
-        return "\xE2\x96\xB4";
-
-    case GtrUnicode::Down:
-        return "\xE2\x96\xBE";
-
-    case GtrUnicode::Bullet:
-        return "\xE2\x88\x99";
-
-    default:
-        return "err";
-    }
-}
-
 Glib::ustring tr_strlsize(tr::Values::Storage const& storage)
 {
     return storage.is_zero() ? Q_("None") : storage.to_string();

@@ -729,10 +729,10 @@ MainWindow::Impl::Impl(
         // size the speed labels to fit any speed, so they keep their width as the speeds change
         auto width = 0;
         auto height = 0;
-        for (auto const& speed : tr::app::speed_width_samples()) {
+        for (auto const& sample : tr::app::speed_label_width_samples()) {
             auto sample_width = 0;
             auto sample_height = 0;
-            ul_lb_->create_pango_layout(fmt::format("{} ▴", speed.to_string()))->get_pixel_size(sample_width, sample_height);
+            ul_lb_->create_pango_layout(sample)->get_pixel_size(sample_width, sample_height);
             width = std::max(width, sample_width);
             height = std::max(height, sample_height);
         }
@@ -788,10 +788,10 @@ void MainWindow::Impl::updateSpeeds()
 {
     auto const stats = tr::app::transfer_stats(core_->torrents());
 
-    dl_lb_->set_text(fmt::format("{} ▾", stats.speed_down.to_string()));
+    dl_lb_->set_text(tr::app::speed_down_text(stats.speed_down));
     dl_lb_->set_visible(stats.shows_speed_down);
 
-    ul_lb_->set_text(fmt::format("{} ▴", stats.speed_up.to_string()));
+    ul_lb_->set_text(tr::app::speed_up_text(stats.speed_up));
     ul_lb_->set_visible(stats.shows_speed_up);
 }
 

@@ -38,16 +38,6 @@ public:
         return QString::fromStdString(to_string());
     }
 
-    [[nodiscard]] QString toUploadQstring() const
-    {
-        return toQstring() + QStringLiteral(" ▴");
-    }
-
-    [[nodiscard]] QString toDownloadQstring() const
-    {
-        return toQstring() + QStringLiteral(" ▾");
-    }
-
     [[nodiscard]] static auto displayName(Speed::Units const units)
     {
         auto const speed_unit_sv = Speed::units().display_name(units);

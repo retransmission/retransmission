@@ -10,6 +10,7 @@
 #include "Utils.h"
 
 #include <libtransmission-app/torrent-status.h>
+#include <libtransmission-app/transfer-stats.h>
 
 #include <libtransmission/values.h>
 
@@ -63,10 +64,10 @@ Glib::Value<T>& column_value_cast(Glib::ValueBase& value, Gtk::TreeModelColumn<T
 {
     switch (tr::app::transfer_indicator(tor)) {
     case tr::app::TransferIndicator::Speeds:
-        return fmt::format("{} ▾  {} ▴", tor.download_speed().to_string(), tor.upload_speed().to_string());
+        return tr::app::speeds_text(tor.download_speed(), tor.upload_speed());
 
     case tr::app::TransferIndicator::SpeedUp:
-        return fmt::format("{} ▴", tor.upload_speed().to_string());
+        return tr::app::speed_up_text(tor.upload_speed());
 
     case tr::app::TransferIndicator::Stalled:
         return _("Stalled");

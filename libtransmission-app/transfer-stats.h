@@ -5,8 +5,9 @@
 
 #pragma once
 
-#include <array>
 #include <cstdint> // uint8_t
+#include <string>
+#include <vector>
 
 #include "libtransmission/types.h" // tr_session_stats
 #include "libtransmission/values.h"
@@ -50,9 +51,17 @@ enum class TrayTip : uint8_t {
     return stats.shows_speed_up ? TrayTip::SpeedUp : TrayTip::Idle;
 }
 
-// For each speed unit, from B/s to TB/s, the speed whose `to_string()` is widest, up to 999.9 TB/s.
-// A client sizes its statusbar speed labels to fit the widest of these texts, so the labels keep their width as speeds change.
-[[nodiscard]] std::array<tr::Values::Speed, 5U> speed_width_samples() noexcept;
+// A speed and its direction's arrow, as the statusbar, the tray and torrent rows show it, e.g. "5.20 MB/s ▾".
+// The arrows are symbols, not words, so the text needs no translation.
+[[nodiscard]] std::string speed_down_text(tr::Values::Speed speed);
+[[nodiscard]] std::string speed_up_text(tr::Values::Speed speed);
+
+// Both speeds, download first, e.g. "5.20 MB/s ▾   1.10 MB/s ▴".
+[[nodiscard]] std::string speeds_text(tr::Values::Speed down, tr::Values::Speed up);
+
+// For each speed unit, from B/s to TB/s, the widest `speed_down_text()` and the widest `speed_up_text()`, up to 999.9 TB/s.
+// A client sizes both statusbar speed labels to fit the widest of these texts, so the labels keep their width as speeds change.
+[[nodiscard]] std::vector<std::string> speed_label_width_samples();
 
 // What the statusbar's statistics label shows in one `StatsMode`.
 // Each client maps `phrase` to its own sentence, filled from the fields that phrase names.

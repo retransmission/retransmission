@@ -32,7 +32,6 @@
 #include <fmt/format.h>
 
 #include <cstddef>
-#include <cstdint>
 #include <ctime>
 #include <functional>
 #include <string>
@@ -60,10 +59,6 @@ void gtr_run_on_ui_thread(std::function<void()> func);
 /***
 ****
 ***/
-
-enum class GtrUnicode : uint8_t { Up, Down, Bullet };
-
-[[nodiscard]] Glib::ustring gtr_get_unicode_string(GtrUnicode uni);
 
 /* return a human-readable string for the size given in bytes. */
 [[nodiscard]] Glib::ustring tr_strlsize(guint64 size_in_bytes);

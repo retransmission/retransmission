@@ -23,9 +23,9 @@
 
 #include <libtransmission-app/torrent-status.h>
 #include <libtransmission-app/torrent.h>
+#include <libtransmission-app/transfer-stats.h>
 
 #include "Formatter.h"
-#include "Speed.h"
 #include "StyleHelper.h"
 #include "TorrentModel.h"
 #include "TrFormat.h"
@@ -346,11 +346,10 @@ QString TorrentDelegate::transferText(Torrent const& tor)
 {
     switch (tr::app::transfer_indicator(tor)) {
     case tr::app::TransferIndicator::Speeds:
-        return Speed{ tor.download_speed() }.toDownloadQstring() + QStringLiteral("   ") +
-            Speed{ tor.upload_speed() }.toUploadQstring();
+        return QString::fromStdString(tr::app::speeds_text(tor.download_speed(), tor.upload_speed()));
 
     case tr::app::TransferIndicator::SpeedUp:
-        return Speed{ tor.upload_speed() }.toUploadQstring();
+        return QString::fromStdString(tr::app::speed_up_text(tor.upload_speed()));
 
     case tr::app::TransferIndicator::Stalled:
         return tr("Stalled");
