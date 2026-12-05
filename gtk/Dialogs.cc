@@ -14,6 +14,7 @@
 #include <glibmm/i18n.h>
 
 #include <fmt/format.h>
+#include <sigslot/signal.hpp>
 
 #include <memory>
 #include <string>
@@ -116,7 +117,12 @@ void gtr_confirm_remove(
     d->add_button(delete_files ? _("_Delete") : _("_Remove"), TR_GTK_RESPONSE_TYPE(ACCEPT));
     d->set_default_response(TR_GTK_RESPONSE_TYPE(CANCEL));
 
-    d->signal_response().connect([d, core, torrent_ids, delete_files](int response) mutable {
+    // The ids name torrents in this session only. The response handler owns the connection,
+    // so it lasts as long as the dialog.
+    auto stopped_tag = std::make_shared<sigslot::scoped_connection>(
+        core->stopped.connect_scoped([dialog = d.get()] { dialog->response(TR_GTK_RESPONSE_TYPE(CANCEL)); }));
+
+    d->signal_response().connect([d, core, torrent_ids, delete_files, stopped_tag](int response) mutable {
         if (response == TR_GTK_RESPONSE_TYPE(ACCEPT)) {
             core->remove_torrents(torrent_ids, delete_files);
         }

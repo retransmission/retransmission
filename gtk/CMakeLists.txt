@@ -56,6 +56,8 @@ target_sources(${TR_NAME}-gtk-lib
         PrefsDialog.h
         RelocateDialog.cc
         RelocateDialog.h
+        SessionDialog.cc
+        SessionDialog.h
         Session.cc
         Session.h
         ShutdownStatus.cc
@@ -100,6 +102,7 @@ target_sources(${TR_NAME}-gtk-lib
         ui/gtk3/OptionsDialog.ui
         ui/gtk3/PrefsDialog.ui
         ui/gtk3/RelocateDialog.ui
+        ui/gtk3/SessionDialog.ui
         ui/gtk3/StatsDialog.ui
         ui/gtk3/TorrentUrlChooserDialog.ui)
 
@@ -120,6 +123,7 @@ target_sources(${TR_NAME}-gtk-lib
         ui/gtk4/OptionsDialog.ui
         ui/gtk4/PrefsDialog.ui
         ui/gtk4/RelocateDialog.ui
+        ui/gtk4/SessionDialog.ui
         ui/gtk4/StatsDialog.ui
         ui/gtk4/TorrentListItemCompact.ui
         ui/gtk4/TorrentListItemFull.ui
