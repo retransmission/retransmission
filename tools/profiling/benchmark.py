@@ -284,7 +284,7 @@ def data_phase(start, end, size_mib):
            for name in start["cpu"]}
     total = sum(sum(values.values()) for values in cpu.values())
     return {"seconds": seconds, "cpu": cpu, "cpu_seconds": total,
-            "cpu_seconds_per_gib": total / (mib / 1024),
+            "cpu_seconds_per_gib": total / (mib / 1024) if mib > 0 else None,
             "mib_per_second": mib / seconds if seconds > 0 else None}
 
 
