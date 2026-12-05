@@ -1759,7 +1759,6 @@ To add a new primary URL, add it after a blank line.]]></property>
                               <object class="GtkButton" id="open_web_client_button">
                                 <property name="label" translatable="yes">_Open Web Client</property>
                                 <property name="visible">True</property>
-                                <property name="sensitive" bind-source="enable_rpc_check" bind-property="active" bind-flags="sync-create">False</property>
                                 <property name="can-focus">True</property>
                                 <property name="receives-default">True</property>
                                 <property name="use-underline">True</property>
@@ -1781,7 +1780,6 @@ To add a new primary URL, add it after a blank line.]]></property>
                         <child>
                           <object class="GtkLabel" id="rpc_port_label">
                             <property name="visible">True</property>
-                            <property name="sensitive" bind-source="enable_rpc_check" bind-property="active" bind-flags="sync-create">False</property>
                             <property name="can-focus">False</property>
                             <property name="label" translatable="yes">HTTP _port:</property>
                             <property name="use-underline">True</property>
@@ -1797,7 +1795,6 @@ To add a new primary URL, add it after a blank line.]]></property>
                           <object class="GtkCheckButton" id="enable_rpc_auth_check">
                             <property name="label" translatable="yes">Use _authentication</property>
                             <property name="visible">True</property>
-                            <property name="sensitive" bind-source="enable_rpc_check" bind-property="active" bind-flags="sync-create">False</property>
                             <property name="can-focus">True</property>
                             <property name="receives-default">False</property>
                             <property name="valign">center</property>
@@ -1843,7 +1840,6 @@ To add a new primary URL, add it after a blank line.]]></property>
                           <object class="GtkCheckButton" id="rpc_whitelist_check">
                             <property name="label" translatable="yes">Only allow these IP a_ddresses:</property>
                             <property name="visible">True</property>
-                            <property name="sensitive" bind-source="enable_rpc_check" bind-property="active" bind-flags="sync-create">False</property>
                             <property name="can-focus">True</property>
                             <property name="receives-default">False</property>
                             <property name="valign">center</property>
@@ -1889,7 +1885,6 @@ To add a new primary URL, add it after a blank line.]]></property>
                         <child>
                           <object class="GtkSpinButton" id="rpc_port_spin">
                             <property name="visible">True</property>
-                            <property name="sensitive" bind-source="enable_rpc_check" bind-property="active" bind-flags="sync-create">False</property>
                             <property name="can-focus">True</property>
                             <property name="hexpand">True</property>
                           </object>
