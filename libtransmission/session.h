@@ -430,6 +430,18 @@ private:
         }
 #endif
 
+        // The smallest SO_RCVBUF and SO_SNDBUF that getsockopt() reported for the sockets;
+        // 0 if unknown.
+        [[nodiscard]] constexpr auto receive_buffer() const noexcept
+        {
+            return receive_buffer_;
+        }
+
+        [[nodiscard]] constexpr auto send_buffer() const noexcept
+        {
+            return send_buffer_;
+        }
+
     private:
         class SendQueue;
 
@@ -446,6 +458,8 @@ private:
         std::unique_ptr<SendQueue> send_queue4_;
         std::unique_ptr<SendQueue> send_queue6_;
         std::unique_ptr<tr::Timer> flush_timer_;
+        int receive_buffer_ = 0;
+        int send_buffer_ = 0;
         bool is_flush_scheduled_ = false;
     };
 

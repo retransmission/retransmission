@@ -3,6 +3,7 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <algorithm> // std::clamp, std::max
 #include <cerrno> // ENOBUFS
 
 #ifdef _WIN32
@@ -39,33 +40,6 @@ namespace
 // [1]: "Receive window" here refers to BEP-29 wnd_size.
 //      https://www.bittorrent.org/beps/bep_0029.html
 auto constexpr MaxBufferedWindows = 2U;
-
-void get_bufsize(tr_socket_t const fd, int const optname, int& ret)
-{
-    auto tmp = int{};
-    socklen_t len = sizeof(tmp);
-    if (getsockopt(fd, SOL_SOCKET, optname, reinterpret_cast<char*>(&tmp), &len) == 0) {
-        ret = std::max(tmp, ret);
-    }
-}
-
-[[nodiscard]] int default_udp_bufsize(int const optname)
-{
-    int ret = -1;
-
-    if (auto const fd = socket(PF_INET, SOCK_DGRAM, 0); is_valid_socket(fd)) {
-        get_bufsize(fd, optname, ret);
-        tr_net_close_socket(fd);
-    }
-
-    if (auto const fd = socket(PF_INET6, SOCK_DGRAM, 0); is_valid_socket(fd)) {
-        get_bufsize(fd, optname, ret);
-        tr_net_close_socket(fd);
-    }
-
-    tr_logAddTrace(fmt::format("max UDP option {} was {}", optname, ret));
-    return ret;
-}
 
 class tr_peer_socket_utp_impl final
     : public tr_peer_socket_utp
@@ -357,16 +331,36 @@ std::shared_ptr<tr_peer_socket_utp> tr_peer_socket_utp::create(
     return {};
 }
 
+int tr_peer_socket_utp::socket_window(int const udp_buffer) noexcept
+{
+    // libutp's default UTP_RCVBUF and UTP_SNDBUF
+    static auto constexpr MaxWindow = 1024 * 1024;
+
+    if (udp_buffer <= 0) {
+        return MaxWindow;
+    }
+
+    // A whole window may arrive, or leave, at once. If the socket can't queue it, the kernel
+    // drops datagrams on receive or fails the send with EAGAIN, and libutp waits at least 1 s to
+    // resend them. The window is not split among connections: the sockets are shared, but bursts
+    // from several connections rarely meet in one read or flush, and ACK-paced data arrives at
+    // the connections' combined rate, not a window at a time. Several bursts at once can still
+    // overflow the buffer.
+#ifdef __linux__
+    // Linux reports twice the payload the buffer holds; the rest is per-datagram bookkeeping.
+    auto const payload = udp_buffer / 2;
+#else
+    auto const payload = udp_buffer;
+#endif
+    return std::clamp(payload, 1, MaxWindow);
+}
+
 void tr_peer_socket_utp::init([[maybe_unused]] struct_utp_context* ctx)
 {
 #ifdef WITH_UTP
-    // Mimic OS UDP socket buffer
-    if (auto const rcvbuf = default_udp_bufsize(SO_RCVBUF); rcvbuf > 0) {
-        utp_context_set_option(ctx, UTP_RCVBUF, rcvbuf);
-    }
-    if (auto const sndbuf = default_udp_bufsize(SO_SNDBUF); sndbuf > 0) {
-        utp_context_set_option(ctx, UTP_SNDBUF, sndbuf);
-    }
+    // UTP_RCVBUF and UTP_SNDBUF start at libutp's 1 MiB. They cap each connection's
+    // window, so at a 50 ms RTT a connection can reach 20 MiB/s. tr_utp_set_udp_buffers()
+    // lowers them when the UDP sockets can't hold that much.
 
     // note: all the callback handlers here need to check `userdata` for nullptr
     // because libutp can fire callbacks on a socket after utp_close() is called
