@@ -4,7 +4,8 @@
 # route without a gateway: the lookup succeeds, and nothing can leave the network, because no
 # address outside it answers on eth0. Then the benchmark runs as the invoking user.
 set -e
-ip route add default dev eth0
+# Without NET_ADMIN, ip prints its error and only µTP runs fail; TCP does not need the route.
+ip route show default | grep -q . || ip route add default dev eth0 || true
 # LINK_RATE_MBIT shapes the path between the two daemons, which share this container and so talk
 # over loopback: netem adds LINK_RTT_MS (half per crossing), then tbf limits the rate into a queue of
 # LINK_QUEUE_MS, at an Ethernet MTU. Both directions share that queue, so the leech's ACKs wait behind
