@@ -630,7 +630,6 @@ public:
 
 private:
     void onBlocklistInfo();
-    void updateBlocklistText();
     void onBlocklistUpdated(bool success);
     void onBlocklistUpdate();
     void on_blocklist_url_changed(Gtk::Editable* e);
@@ -643,39 +642,47 @@ private:
     Gtk::Label* date_label_ = nullptr;
     Gtk::CheckButton* check_ = nullptr;
 
-    size_t rule_count_ = 0;
     // True while label_ shows a manual update's progress or result instead of the rule count.
     bool showing_update_status_ = false;
 
     sigslot::scoped_connection blocklist_updated_tag_;
     sigslot::scoped_connection blocklist_update_failed_tag_;
     sigslot::scoped_connection session_updated_tag_;
+    sigslot::scoped_connection stopped_tag_;
     sigc::connection blocklist_update_result_tag_;
 };
 
+// Each label stays hidden until the session reports its value; the size label also shows a manual update's progress.
 void PrivacyPage::onBlocklistInfo()
 {
-    rule_count_ = static_cast<size_t>(core_->blocklist_size().value_or(0));
     if (!showing_update_status_) {
-        updateBlocklistText();
+        auto const rule_count = core_->blocklist_size();
+        label_->set_visible(rule_count.has_value());
+        if (rule_count) {
+            gtr_label_set_text(
+                *label_,
+                fmt::format(
+                    fmt::runtime(ngettext(
+                        "Blocklist has {count:L} entry",
+                        "Blocklist has {count:L} entries",
+                        static_cast<size_t>(*rule_count))),
+                    fmt::arg("count", *rule_count)));
+        }
     }
 
-    auto const updated_at = core_->blocklist_date().value_or(std::chrono::sys_seconds{}).time_since_epoch().count();
+    auto const updated_at = core_->blocklist_date();
+    date_label_->set_visible(updated_at.has_value());
+    if (!updated_at) {
+        return;
+    }
+
+    auto const secs = updated_at->time_since_epoch().count();
     gtr_label_set_text(
         *date_label_,
-        updated_at == 0 ? _("Blocklist has never been updated") :
-                          fmt::format(
-                              fmt::runtime(_("Blocklist last updated {date}")),
-                              fmt::arg("date", Glib::DateTime::create_now_local(updated_at).format("%c"))));
-}
-
-void PrivacyPage::updateBlocklistText()
-{
-    gtr_label_set_text(
-        *label_,
-        fmt::format(
-            fmt::runtime(ngettext("Blocklist has {count:L} entry", "Blocklist has {count:L} entries", rule_count_)),
-            fmt::arg("count", rule_count_)));
+        secs == 0 ? _("Blocklist has never been updated") :
+                    fmt::format(
+                        fmt::runtime(_("Blocklist last updated {date}")),
+                        fmt::arg("date", Glib::DateTime::create_now_local(secs).format("%c"))));
 }
 
 /* prefs dialog is being destroyed, so stop listening to blocklist updates */
@@ -694,7 +701,7 @@ void PrivacyPage::onBlocklistUpdated(bool success)
     blocklist_update_result_tag_ = Glib::signal_timeout().connect_seconds(
         [this] {
             showing_update_status_ = false;
-            updateBlocklistText();
+            onBlocklistInfo();
             return false;
         },
         BlocklistUpdateResultDisplayTimeoutInSeconds);
@@ -707,6 +714,7 @@ void PrivacyPage::onBlocklistUpdate()
 
     showing_update_status_ = true;
     label_->set_text(_("Getting new blocklist…"));
+    label_->set_visible(true);
     blocklist_update_result_tag_.disconnect();
 
     core_->update_blocklist();
@@ -748,6 +756,8 @@ PrivacyPage::PrivacyPage(
         [this](std::optional<tr::app::RequestError> const& /*error*/) { onBlocklistUpdated(false); });
     // every session poll brings the blocklist's size and date
     session_updated_tag_ = core_->session_updated.connect_scoped(&PrivacyPage::onBlocklistInfo, this);
+    // stop() clears the blocklist info, which the next session reports anew
+    stopped_tag_ = core_->stopped.connect_scoped(&PrivacyPage::onBlocklistInfo, this);
     onBlocklistInfo();
 }
 
@@ -810,6 +820,8 @@ private:
     std::vector<Gtk::Widget*> whitelist_widgets_;
     std::vector<std::pair<Gtk::Widget*, Glib::ustring>> rpc_tooltips_;
     sigslot::scoped_connection type_changed_tag_;
+    sigslot::scoped_connection source_changed_tag_;
+    sigslot::scoped_connection stopped_tag_;
 };
 
 RemotePage::WhitelistModelColumns const RemotePage::whitelist_cols;
@@ -1006,6 +1018,9 @@ RemotePage::RemotePage(
         updateRPCTooltips();
         refreshRPCSensitivity();
     });
+    // `can_open_web_client()` also follows the remote session's url, which changes with these
+    source_changed_tag_ = core_->source_changed.connect_scoped(&RemotePage::refreshRPCSensitivity, this);
+    stopped_tag_ = core_->stopped.connect_scoped(&RemotePage::refreshRPCSensitivity, this);
     updateRPCTooltips();
     refreshRPCSensitivity();
 }
