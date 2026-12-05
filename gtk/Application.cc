@@ -983,7 +983,7 @@ void Application::Impl::on_add_report(tr::app::Session::AddReport const& report)
 {
     // one dialog per list, with a bullet per entry once there are several
     auto const list = [](auto const& entries, auto const& entry_text) {
-        auto const leader = std::size(entries) > 1U ? gtr_get_unicode_string(GtrUnicode::Bullet).raw() + ' ' : std::string{};
+        auto const leader = std::size(entries) > 1U ? std::string{ "∙ " } : std::string{};
 
         auto text = std::string{};
         for (auto const& entry : entries) {
