@@ -3203,6 +3203,20 @@ TEST_F(AppSessionLifecycleTest, daemonEndpointNamesTheDaemon)
     }
 }
 
+// A daemon serves its own web client; an embedded session's serves one only while enabled.
+TEST_F(AppSessionLifecycleTest, hasAWebClientWhileOneAnswers)
+{
+    prefs_.set(TR_KEY_rpc_enabled, false);
+    session_.start();
+    EXPECT_FALSE(session_.has_web_client());
+    session_.stop();
+    ASSERT_TRUE(pump_until_closed());
+
+    set_remote_prefs("example.com"sv, 9091);
+    session_.start();
+    EXPECT_TRUE(session_.has_web_client());
+}
+
 TEST_F(AppSessionLifecycleTest, connectionStatusFollowsTheReplies)
 {
     using Health = Session::ConnectionStatus::Health;

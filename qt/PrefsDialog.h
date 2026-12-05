@@ -15,6 +15,8 @@
 
 #include <QtCore/QPointer>
 
+#include <QtGui/QWidgetList>
+
 #include "BaseDialog.h"
 #include "Prefs.h"
 #include "Session.h"
@@ -54,12 +56,13 @@ private:
     void onBlocklistUpdateFailed(std::optional<tr::app::RequestError> const& error) const;
     void updateBlocklistLabel();
     void updateLocality();
+    void updateRpcServerGate();
 
     template<typename T, typename W, typename Setter>
     void addUpdater(W* w, tr_quark key, Setter setter);
     template<typename T, typename W, typename Setter, typename Signal>
     void bind(W* w, tr_quark key, Setter setter, Signal signal);
-    void bindEnabled(QWidgetList const& widgets, std::initializer_list<tr_quark> keys);
+    void bindEnabled(QWidgetList const& widgets, std::initializer_list<tr_quark> keys, std::function<bool()> gate = {});
 
     template<typename T>
     void initCombo(QComboBox* w, tr_quark key);
@@ -86,6 +89,8 @@ private:
     Ui::PrefsDialog ui_ = {};
 
     std::multimap<tr_quark, std::function<void()>> updaters_;
+
+    QWidgetList rpc_server_widgets_;
 
     // the box showing the latest blocklist update, while it is open
     QPointer<QMessageBox> blocklist_box_;

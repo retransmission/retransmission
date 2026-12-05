@@ -394,6 +394,11 @@ std::string Session::web_client_url() const
     return remote_url_for(source, TrHttpServerWebRelativePath, userinfo);
 }
 
+bool Session::has_web_client() const
+{
+    return !is_embedded() || prefs_.get<bool>(TR_KEY_rpc_enabled);
+}
+
 Session::ConnectionStatus Session::connection_status() const noexcept
 {
     return detail::make_connection_status(has_network_error(), last_reply_, last_send_, ConnectionStatus::Clock::now());

@@ -13,6 +13,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QLabel>
+#include <QPushButton>
 #include <QSignalSpy>
 #include <QStackedWidget>
 #include <QString>
@@ -257,6 +258,51 @@ private slots:
         QVERIFY(waitUntil([&session] { return !session.port_test_pending(); }));
         QCOMPARE(session.port_status(TR_AF_INET), Status::Unknown);
 
+        QVERIFY(drainReplies(session));
+    }
+
+    // Preferences can stay open while the session switches.
+    void the_rpc_server_settings_follow_a_session_switch()
+    {
+        auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
+        QVERIFY(QDir{}.mkpath(dl_dir));
+
+        auto prefs = Prefs{};
+        writeQuietSettings(sandboxDir(), dl_dir);
+        setLocalPrefs(prefs);
+        prefs.set(TR_KEY_rpc_enabled, false);
+
+        auto rpc = RpcClient{};
+        auto session = Session{ sandboxDir(), prefs, rpc };
+        session.restart();
+
+        auto dialog = PrefsDialog{ session, prefs };
+        QVERIFY(drainFreeSpace(dialog));
+        auto const* const enable_check = dialog.findChild<QCheckBox*>(QStringLiteral("enableRpcCheck"));
+        auto const* const web_client_button = dialog.findChild<QPushButton*>(QStringLiteral("openWebClientButton"));
+        QVERIFY(enable_check != nullptr && web_client_button != nullptr);
+        if (enable_check == nullptr || web_client_button == nullptr) {
+            return;
+        }
+
+        QVERIFY(enable_check->isEnabled());
+        QVERIFY(enable_check->toolTip().isEmpty());
+        QVERIFY(!web_client_button->isEnabled()); // nothing serves it while the RPC server is off
+
+        auto server = MockRpcServer{};
+        setRemotePrefs(prefs, server.port());
+        session.restart();
+        QVERIFY(!enable_check->isEnabled());
+        QVERIFY(!enable_check->toolTip().isEmpty());
+        QVERIFY(web_client_button->isEnabled()); // the daemon's own
+        QVERIFY(drainReplies(session));
+
+        setLocalPrefs(prefs);
+        session.restart();
+        QVERIFY(waitUntil([&session] { return session.is_embedded(); }));
+        QVERIFY(enable_check->isEnabled());
+        QVERIFY(enable_check->toolTip().isEmpty());
+        QVERIFY(!web_client_button->isEnabled());
         QVERIFY(drainReplies(session));
     }
 

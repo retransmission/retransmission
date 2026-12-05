@@ -69,11 +69,15 @@ void PrefsDialog::bind(W* const w, tr_quark const key, Setter const setter, Sign
     connect(w, signal, this, [this, key](T const& val) { set(key, val); });
 }
 
-// Enables `widgets` iff every pref in `keys` is true.
-void PrefsDialog::bindEnabled(QWidgetList const& widgets, std::initializer_list<tr_quark> const keys)
+// Enables `widgets` iff every pref in `keys` is true, and `gate()` too if given.
+void PrefsDialog::bindEnabled(
+    QWidgetList const& widgets,
+    std::initializer_list<tr_quark> const keys,
+    std::function<bool()> gate)
 {
-    auto updater = [this, widgets, keys = std::vector<tr_quark>{ keys }] {
-        auto const enabled = std::ranges::all_of(keys, [this](tr_quark const key) { return prefs_.get<bool>(key); });
+    auto updater = [this, widgets, keys = std::vector<tr_quark>{ keys }, gate = std::move(gate)] {
+        auto const enabled = (!gate || gate()) &&
+            std::ranges::all_of(keys, [this](tr_quark const key) { return prefs_.get<bool>(key); });
         for (auto* const w : widgets) {
             w->setEnabled(enabled);
         }
@@ -191,17 +195,27 @@ void PrefsDialog::initRemoteTab()
                                            ui_.rpcPasswordEdit };
     auto const whitelist_widgets = QWidgetList{ ui_.rpcWhitelistLabel, ui_.rpcWhitelistEdit };
 
-    if (session_.has_rpc_server_settings()) {
-        bindEnabled(web_widgets, { TR_KEY_rpc_enabled });
-        bindEnabled(auth_widgets, { TR_KEY_rpc_enabled, TR_KEY_rpc_authentication_required });
-        bindEnabled(whitelist_widgets, { TR_KEY_rpc_enabled, TR_KEY_rpc_whitelist_enabled });
-        return;
-    }
+    // each gated widget depends on `rpc_enabled`, so updateRpcServerGate() refreshes it
+    auto const gate = [this] {
+        return session_.has_rpc_server_settings();
+    };
+    bindEnabled(web_widgets, { TR_KEY_rpc_enabled }, gate);
+    bindEnabled(auth_widgets, { TR_KEY_rpc_enabled, TR_KEY_rpc_authentication_required }, gate);
+    bindEnabled(whitelist_widgets, { TR_KEY_rpc_enabled, TR_KEY_rpc_whitelist_enabled }, gate);
+    updaters_.emplace(TR_KEY_rpc_enabled, [this] { ui_.openWebClientButton->setEnabled(session_.has_web_client()); });
+    rpc_server_widgets_ = QWidgetList{ ui_.enableRpcCheck } + web_widgets + auth_widgets + whitelist_widgets;
+}
 
-    // a remote session doesn't expose its RPC server settings
-    for (auto* const w : QWidgetList{ ui_.enableRpcCheck } + web_widgets + auth_widgets + whitelist_widgets) {
-        w->setToolTip(tr("Not supported by remote sessions"));
-        w->setEnabled(false);
+// Only a session with RPC server settings shows them. Each widget's prefs decide within that.
+void PrefsDialog::updateRpcServerGate()
+{
+    auto const supported = session_.has_rpc_server_settings();
+    ui_.enableRpcCheck->setEnabled(supported);
+    refreshPref(TR_KEY_rpc_enabled);
+
+    auto const tip = supported ? QString{} : tr("Not supported by remote sessions");
+    for (auto* const w : rpc_server_widgets_) {
+        w->setToolTip(tip);
     }
 }
 
@@ -557,8 +571,12 @@ PrefsDialog::PrefsDialog(Session& session, Prefs& prefs, QWidget* const parent)
     initRemoteTab();
 
     updateLocality();
+    updateRpcServerGate();
 
-    type_changed_connection_ = session_.type_changed.connect_scoped(&PrefsDialog::updateLocality, this);
+    type_changed_connection_ = session_.type_changed.connect_scoped([this] {
+        updateLocality();
+        updateRpcServerGate();
+    });
     session_connection_ = session_.session_updated.connect_scoped(&PrefsDialog::updateBlocklistLabel, this);
     // stop() clears the blocklist info, which the next session reports anew.
     stopped_connection_ = session_.stopped.connect_scoped(&PrefsDialog::updateBlocklistLabel, this);

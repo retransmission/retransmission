@@ -193,6 +193,10 @@ public:
     // where a browser finds the session's web client, with any credentials the session needs
     [[nodiscard]] std::string web_client_url() const;
 
+    // Whether `web_client_url()` answers: a daemon always serves its web client,
+    // and an embedded session serves one while `rpc_enabled`.
+    [[nodiscard]] bool has_web_client() const;
+
     // --- the connection to a daemon, which a client shows while it has one:
     // e.g. in its window title, and with an indicator. It changes with `source_changed`
     // and `stopped`.
