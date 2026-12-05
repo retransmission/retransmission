@@ -985,7 +985,11 @@ int run(int argc, char** argv)
             }
         }
     }
-    std::filesystem::remove_all(root);
+    auto ec = std::error_code{};
+    std::filesystem::remove_all(root, ec);
+    if (ec) {
+        fmt::print(stderr, "couldn't remove {}: {}\n", root.string(), ec.message());
+    }
 
     // Throughput counts from the first byte received, so the connect time is excluded.
     // CPU is the whole process: both sessions' threads, or with --listen or --connect, this end's
