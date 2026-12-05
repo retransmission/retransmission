@@ -23,6 +23,11 @@
 #include <string>
 #include <vector>
 
+namespace tr::app
+{
+struct TorrentStatus;
+} // namespace tr::app
+
 // One row of the session's `tr::app::TorrentList`, as a GLib object for the torrent views.
 // Its properties are what a row shows; `update()` tells the views which of them changed.
 class Torrent
@@ -77,6 +82,9 @@ public:
     [[nodiscard]] static Glib::RefPtr<Torrent> create(tr::app::Torrent const& torrent);
 
     [[nodiscard]] static Columns const& get_columns();
+
+    // the words for a torrent's status, in a row or a details dialog
+    [[nodiscard]] static Glib::ustring get_status_text(tr::app::TorrentStatus const& status);
 
     [[nodiscard]] static int get_item_id(Glib::RefPtr<Glib::ObjectBase const> const& item);
     static void get_item_value(Glib::RefPtr<Glib::ObjectBase const> const& item, int column, Glib::ValueBase& value);
