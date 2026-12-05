@@ -5,6 +5,7 @@ ASSETCATALOG_COMPILER_APPICON_NAME = Transmission_Tahoe
 // Info.plist and code signing
 INFOPLIST_FILE = macosx/App/Info.plist
 CODE_SIGN_ENTITLEMENTS = macosx/App/Transmission.entitlements
+CODE_SIGN_ENTITLEMENTS[config=Debug] = macosx/App/Transmission.Debug.entitlements
 ENABLE_HARDENED_RUNTIME = YES
 
 // Search paths
