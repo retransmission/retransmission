@@ -1363,6 +1363,7 @@ private:
     Gtk::TextView* const urls_view_;
     Session::Tag pending_set_ = {};
     sigslot::scoped_connection set_done_tag_;
+    sigslot::scoped_connection stopped_tag_;
 };
 
 EditTrackersDialog::EditTrackersDialog(
@@ -1376,6 +1377,8 @@ EditTrackersDialog::EditTrackersDialog(
     , torrent_id_(torrent.id())
     , urls_view_(gtr_get_widget<Gtk::TextView>(builder, "urls_view"))
     , set_done_tag_(core->torrent_set_done.connect_scoped(&EditTrackersDialog::on_set_done, this))
+    // the torrent id names a torrent in this session only
+    , stopped_tag_(core->stopped.connect_scoped([this] { gtr_window_close_now(*this); }))
 {
     set_title(fmt::format(fmt::runtime(_("{torrent_name} - Edit Trackers")), fmt::arg("torrent_name", torrent.name())));
     set_transient_for(parent);
@@ -1482,6 +1485,7 @@ private:
     Glib::RefPtr<Session> const core_;
     tr_torrent_id_t const torrent_id_;
     Gtk::Entry* const url_entry_;
+    sigslot::scoped_connection stopped_tag_;
 };
 
 AddTrackerDialog::AddTrackerDialog(
@@ -1494,6 +1498,8 @@ AddTrackerDialog::AddTrackerDialog(
     , core_(core)
     , torrent_id_(torrent.id())
     , url_entry_(gtr_get_widget<Gtk::Entry>(builder, "url_entry"))
+    // the torrent id names a torrent in this session only
+    , stopped_tag_(core->stopped.connect_scoped([this] { gtr_window_close_now(*this); }))
 {
     set_title(fmt::format(fmt::runtime(_("{torrent_name} - Add Tracker")), fmt::arg("torrent_name", torrent.name())));
     set_transient_for(parent);

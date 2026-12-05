@@ -749,6 +749,31 @@ void gtr_window_raise([[maybe_unused]] Gtk::Window& window)
 #endif
 }
 
+void gtr_window_close_now(Gtk::Window& window)
+{
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    window.close(); // runs `close-request` before it returns
+#else
+    auto* const widget = GTK_WIDGET(window.gobj());
+    auto* const gdk_window = gtk_widget_get_window(widget);
+    if (gdk_window == nullptr) {
+        window.close();
+        return;
+    }
+
+    // what gtk_main_do_event() does with a delete event, minus its check for a grab
+    g_object_ref(widget); // a `delete-event` handler may free `window`
+    auto* const event = gdk_event_new(GDK_DELETE);
+    event->any.window = GDK_WINDOW(g_object_ref(gdk_window));
+    event->any.send_event = TRUE;
+    if (gtk_widget_event(widget, event) == FALSE) {
+        gtk_widget_destroy(widget);
+    }
+    gdk_event_free(event);
+    g_object_unref(widget);
+#endif
+}
+
 // ---
 
 void gtr_unrecognized_url_dialog(Gtk::Widget& parent, Glib::ustring const& url)

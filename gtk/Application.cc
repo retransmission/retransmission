@@ -20,6 +20,7 @@
 #include "PrefsDialog.h"
 #include "RelocateDialog.h"
 #include "Session.h"
+#include "SessionDialog.h"
 #include "ShutdownStatus.h"
 #include "StatsDialog.h"
 #include "SystemTrayIcon.h"
@@ -263,6 +264,9 @@ private:
     sigslot::scoped_connection closing_progress_tag_;
     sigslot::scoped_connection shut_down_finished_tag_;
     sigslot::scoped_connection close_requested_tag_;
+    sigslot::scoped_connection credentials_rejected_tag_;
+    sigslot::scoped_connection contended_tag_;
+    sigslot::scoped_connection stopped_tag_;
     sigslot::scoped_connection add_prompt_tag_;
     sigslot::scoped_connection add_report_tag_;
     sigslot::scoped_connection location_failed_tag_;
@@ -279,6 +283,7 @@ private:
     std::unique_ptr<SystemTrayIcon> icon_; // after wind_, whose widget its menu attaches to
     std::unique_ptr<MessageLogWindow> msgwin_;
     std::unique_ptr<PrefsDialog> prefs_dialog_;
+    std::unique_ptr<SessionDialog> session_dialog_;
     std::map<std::string, std::unique_ptr<DetailsDialog>> details_;
 
     // until `core_` takes it
@@ -596,6 +601,11 @@ void Application::Impl::on_startup()
     app_setup();
 
     close_requested_tag_ = core_->close_requested.connect_scoped([] { gtr_action_activate("quit"); });
+    credentials_rejected_tag_ = core_->credentials_rejected.connect_scoped([] { gtr_action_activate("change-session"); });
+    // As at startup: `main()` reports the busy config dir once the app has quit.
+    contended_tag_ = core_->config_dir_contended.connect_scoped([this] { app_.quit(); });
+    // A details window's torrent ids name torrents in the stopped session only.
+    stopped_tag_ = core_->stopped.connect_scoped([this] { details_.clear(); });
 
     /* if there's no magnet link handler registered, register us */
     ensure_magnet_handler_exists();
@@ -699,7 +709,7 @@ void Application::Impl::app_setup()
     core_->signal_prefs_changed().connect(sigc::mem_fun(*this, &Impl::on_prefs_changed));
     type_changed_tag_ = core_->type_changed.connect_scoped([this] {
         if (msgwin_ != nullptr && !core_->has_message_log()) {
-            msgwin_->close();
+            gtr_window_close_now(*msgwin_); // e.g. while the connection dialog holds a modal grab
         }
 
         refresh_actions_soon();
@@ -886,6 +896,7 @@ bool Application::Impl::on_shut_down_finished()
     details_.clear();
 
     prefs_dialog_.reset();
+    session_dialog_.reset();
     msgwin_.reset();
     icon_.reset();
     wind_.reset();
@@ -1300,6 +1311,13 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
         wind_->select_all();
     } else if (action_name == "deselect-all") {
         wind_->unselect_all();
+    } else if (action_name == "change-session") {
+        if (session_dialog_ == nullptr) {
+            session_dialog_ = SessionDialog::create(*wind_, core_, prefs_);
+            gtr_window_on_close(*session_dialog_, [this] { session_dialog_.reset(); });
+        }
+
+        gtr_window_present(session_dialog_);
     } else if (action_name == "edit-preferences") {
         if (prefs_dialog_ == nullptr) {
             prefs_dialog_ = PrefsDialog::create(*wind_, core_, prefs_);
