@@ -9,6 +9,8 @@
 
 #include <fmt/format.h>
 
+#include <QtCore/QUrl>
+
 #include <QtGui/QClipboard>
 #include <QtGui/QDesktopServices>
 
@@ -45,9 +47,6 @@ Session::Session(QString const& config_dir, Prefs& prefs, RpcClient& rpc)
     rename_failed_connection_ = torrent_rename_failed.connect_scoped(&Session::onRenameFailed, this);
     location_failed_connection_ = torrent_location_failed.connect_scoped(&Session::onLocationFailed, this);
     add_report_connection_ = torrent_add_report.connect_scoped(&Session::onAddReport, this);
-    connect(&rpc, &RpcClient::httpAuthenticationRequired, this, &Session::httpAuthenticationRequired);
-    connect(&rpc, &RpcClient::dataReadProgress, this, &Session::dataReadProgress);
-    connect(&rpc, &RpcClient::dataSendProgress, this, &Session::dataSendProgress);
     connect(&rpc, &RpcClient::networkResponse, this, &Session::networkResponse);
 }
 
@@ -82,11 +81,6 @@ QString Session::errorText(tr::app::RequestError const& error)
     }
 
     return {};
-}
-
-QUrl Session::getRemoteUrl() const
-{
-    return QUrl{ Utils::qstringFromUtf8(remote_url()) };
 }
 
 // ---

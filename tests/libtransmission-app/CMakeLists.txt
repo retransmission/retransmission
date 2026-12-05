@@ -22,6 +22,7 @@ target_sources(libtransmission-app-test
 		rpc-client-test.cc
 		rpc-queue-test.cc
 		session-poller-test.cc
+		session-source-test.cc
 		session-test.cc
 		sum-test.cc
 		test-fixtures.h

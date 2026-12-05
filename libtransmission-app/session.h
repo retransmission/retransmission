@@ -35,6 +35,7 @@
 
 #include "libtransmission-app/add-data.h"
 #include "libtransmission-app/rpc-client.h"
+#include "libtransmission-app/session-source.h"
 #include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent-list.h"
 
@@ -116,6 +117,11 @@ public:
 
     void restart();
 
+    // Applies a connection dialog's `source`: saves it to the `remote_session_*` prefs, then
+    // restarts, unless this Session has started the session that `source` starts.
+    // Returns false, and changes nothing, when `source.problem()`.
+    [[nodiscard]] bool change_source(SessionSource const& source);
+
     // Takes the coordinator that launched this client, and makes `self` reachable through it
     // to later launches. `shut_down()` withdraws it. `self` must outlive this Session.
     void publish(std::unique_ptr<tr::interop::StartupCoordinator> coordinator, tr::interop::Instance& self);
@@ -167,6 +173,11 @@ public:
     // daemon does. Never fires for a daemon, which closes itself.
     sigslot::signal<> close_requested;
 
+    // A daemon refused this Session's credentials, or asked for some. This Session has
+    // stopped, so it doesn't keep asking; a client asks the user, e.g. with its connection
+    // dialog, whose `change_source()` starts it again.
+    sigslot::signal<> credentials_rejected;
+
     // where an embedded session keeps its settings and torrents
     [[nodiscard]] constexpr std::string const& config_dir() const noexcept
     {
@@ -181,6 +192,51 @@ public:
 
     // where a browser finds the session's web client, with any credentials the session needs
     [[nodiscard]] std::string web_client_url() const;
+
+    // --- the connection to a daemon, which a client shows while it has one:
+    // e.g. in its window title, and with an indicator. It changes with `source_changed`
+    // and `stopped`.
+
+    struct DaemonEndpoint {
+        std::string host; // as a URL writes it, so an IPv6 address is in brackets
+        int port = 0;
+    };
+
+    // the daemon this Session is connected to; nullopt for an embedded session, or none
+    [[nodiscard]] constexpr std::optional<DaemonEndpoint> const& daemon_endpoint() const noexcept
+    {
+        return daemon_endpoint_;
+    }
+
+    // What the indicator shows: an icon for `activity`, and a sentence for `health`.
+    struct ConnectionStatus {
+        using Clock = std::chrono::steady_clock;
+
+        // the traffic of the last few seconds
+        enum class Activity : uint8_t {
+            Error, // the last reply was a network error
+            Idle,
+            Receiving,
+            Sending,
+            SendingAndReceiving,
+        };
+
+        enum class Health : uint8_t {
+            Error, // the last reply was a network error, which `network_error()` describes
+            NoReplyYet,
+            Responding,
+            LastResponded, // `since_last_reply` ago
+            NotResponding,
+        };
+
+        Activity activity = Activity::Idle;
+        Health health = Health::NoReplyYet;
+        std::chrono::seconds since_last_reply = {};
+    };
+
+    // Counts the requests and replies since the last `stop()`.
+    // A client refreshes its indicator about once a second.
+    [[nodiscard]] ConnectionStatus connection_status() const noexcept;
 
     // --- torrents
 
@@ -574,7 +630,8 @@ public:
 
     // Issues `method` and runs `on_done` with the reply unless this Session has
     // been destroyed or shut down by then. Every request goes through here, this
-    // class's own and a client's, so no reply ever reaches a dead Session.
+    // class's own and a client's, so no reply ever reaches a dead Session, and
+    // `connection_status()` sees all the traffic.
     void send(tr_quark method, tr_variant::Map params = {}, RpcClient::ResponseFunc on_done = {});
 
     // Copy the session's settings, e.g. a `session_get` response, into Prefs without echoing them back to the session.
@@ -740,6 +797,13 @@ private:
     void update_sleep_inhibit();
     void update_nap_inhibit();
     void sync_pref_to_session(tr_quark key);
+
+    // from `start()` until `stop()`, unless the start found the config dir contended
+    [[nodiscard]] bool is_started() const noexcept
+    {
+        return embedded_session_ != nullptr || !std::empty(rpc_.url()) || start_after_close_.has_value();
+    }
+
     void start_remote();
     void start_embedded(bool paused);
 
@@ -780,6 +844,9 @@ private:
     std::vector<std::string> recent_relocate_paths_; // as the session last reported them
     Tag next_tag_ = 1; // 0 is never issued
     bool busy_ = false;
+    std::optional<ConnectionStatus::Clock::time_point> last_reply_; // that wasn't a network error
+    std::optional<ConnectionStatus::Clock::time_point> last_send_;
+    std::optional<DaemonEndpoint> daemon_endpoint_; // from `start_remote()` until `stop()`
     bool importing_settings_ = false;
     bool shutting_down_ = false;
     bool config_dir_contended_ = false;
@@ -802,6 +869,20 @@ private:
     sigslot::scoped_connection prefs_connection_;
     sigslot::scoped_connection torrents_connection_;
     sigslot::scoped_connection reconnected_connection_;
+    sigslot::scoped_connection auth_required_connection_;
 };
+
+namespace detail
+{
+
+// `Session::connection_status()`'s rule, public for tests: clients call that instead.
+// `last_reply` is the time of the last reply that wasn't a network error.
+[[nodiscard]] Session::ConnectionStatus make_connection_status(
+    bool network_error,
+    std::optional<Session::ConnectionStatus::Clock::time_point> last_reply,
+    std::optional<Session::ConnectionStatus::Clock::time_point> last_send,
+    Session::ConnectionStatus::Clock::time_point now) noexcept;
+
+} // namespace detail
 
 } // namespace tr::app

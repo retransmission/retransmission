@@ -28,10 +28,7 @@ RpcClient::RpcClient(QObject* parent)
     : QObject{ parent }
     , impl_{ makeUiMarshaler(this) }
 {
-    connections_[0] = impl_.network_response.connect_scoped([this] { emit networkResponse(); });
-    connections_[1] = impl_.auth_required.connect_scoped([this] { emit httpAuthenticationRequired(); });
-    connections_[2] = impl_.data_read_progress.connect_scoped([this] { emit dataReadProgress(); });
-    connections_[3] = impl_.data_send_progress.connect_scoped([this] { emit dataSendProgress(); });
+    network_response_connection_ = impl_.network_response.connect_scoped([this] { emit networkResponse(); });
 }
 
 RpcClient::~RpcClient() = default;

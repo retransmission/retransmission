@@ -164,8 +164,6 @@ public:
     sigslot::signal<> network_response; // after a remote reply sets or clears `network_error()`
     sigslot::signal<> reconnected; // after `network_response`, when a reply ends a network error
     sigslot::signal<> auth_required;
-    sigslot::signal<> data_read_progress;
-    sigslot::signal<> data_send_progress;
 
 private:
     // Sends request `id`, whose `on_done` is in `pending_` if it has one.

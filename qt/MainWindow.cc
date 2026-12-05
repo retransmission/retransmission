@@ -259,12 +259,11 @@ MainWindow::MainWindow(Session& session, Prefs& prefs, TorrentModel& model, bool
         refreshSoon(RefreshStatusBar);
     };
     source_changed_connection_ = session_.source_changed.connect_scoped(&MainWindow::onSessionSourceChanged, this);
+    stopped_connection_ = session_.stopped.connect_scoped(&MainWindow::refreshDaemonIndicators, this);
     stats_connection_ = session_.stats_updated.connect_scoped(refresh_status_soon);
     // whether a torrent's folder can be opened depends on the session's type
     type_changed_connection_ = session_.type_changed.connect_scoped([this] { refreshSoon(RefreshActionSensitivity); });
-    connect(&session_, &Session::dataReadProgress, this, &MainWindow::dataReadProgress);
-    connect(&session_, &Session::dataSendProgress, this, &MainWindow::dataSendProgress);
-    connect(&session_, &Session::httpAuthenticationRequired, this, &MainWindow::wrongAuthentication);
+    credentials_rejected_connection_ = session_.credentials_rejected.connect_scoped(&MainWindow::openSession, this);
     connect(&session_, &Session::networkResponse, this, &MainWindow::onNetworkResponse);
 
     connect(&network_timer_, &QTimer::timeout, this, &MainWindow::updateNetworkLabel);
@@ -276,8 +275,15 @@ MainWindow::MainWindow(Session& session, Prefs& prefs, TorrentModel& model, bool
 void MainWindow::onSessionSourceChanged()
 {
     model_.clear();
+    refreshDaemonIndicators();
+}
 
-    if (session_.is_embedded()) {
+// The title and the network label name the daemon, while there is one.
+void MainWindow::refreshDaemonIndicators()
+{
+    refreshSoon(RefreshTitle);
+
+    if (session_.daemon_endpoint()) {
         updateNetworkLabel();
         ui_.networkLabel->show();
         network_timer_.start(1000);
@@ -648,10 +654,10 @@ void MainWindow::refreshTitle()
 {
     QString title(QStringLiteral(TR_PROJ_APPNAME_TITLECASE));
 
-    if (auto const url = QUrl{ session_.getRemoteUrl() }; !url.isEmpty()) {
+    if (auto const endpoint = session_.daemon_endpoint()) {
         //: Second (optional) part of main window title "Appname - host:port" (added when connected to remote session)
         //: notice that leading space (before the dash) is included here
-        title += TR_FORMAT(" - {host}:{port}", fmt::arg("host", url.host()), fmt::arg("port", url.port()));
+        title += TR_FORMAT(" - {host}:{port}", fmt::arg("host", endpoint->host), fmt::arg("port", endpoint->port));
     }
 
     setWindowTitle(title);
@@ -1349,70 +1355,57 @@ void MainWindow::removeTorrents(bool const delete_files)
 
 void MainWindow::updateNetworkLabel()
 {
-    static constexpr int const Period = 3;
-    time_t const now = time(nullptr);
-    time_t const seconds_since_last_send = now - last_send_time_;
-    time_t const seconds_since_last_read = now - last_read_time_;
-    bool const is_sending = seconds_since_last_send <= Period;
-    bool const is_reading = seconds_since_last_read <= Period;
-    QPixmap pixmap;
+    using Status = tr::app::Session::ConnectionStatus;
+    auto const status = session_.connection_status();
 
-    if (session_.has_network_error()) {
-        pixmap = pixmap_network_error_;
-    } else if (is_sending && is_reading) {
-        pixmap = pixmap_network_transmit_receive_;
-    } else if (is_sending) {
-        pixmap = pixmap_network_transmit_;
-    } else if (is_reading) {
-        pixmap = pixmap_network_receive_;
-    } else {
-        pixmap = pixmap_network_idle_;
-    }
+    auto const pixmap = [this, &status] {
+        switch (status.activity) {
+        case Status::Activity::Error:
+            return pixmap_network_error_;
+        case Status::Activity::SendingAndReceiving:
+            return pixmap_network_transmit_receive_;
+        case Status::Activity::Sending:
+            return pixmap_network_transmit_;
+        case Status::Activity::Receiving:
+            return pixmap_network_receive_;
+        case Status::Activity::Idle:
+            break;
+        }
+        return pixmap_network_idle_;
+    }();
 
-    QString tip;
-    QString const host = session_.getRemoteUrl().host();
-
-    if (last_read_time_ == 0) {
-        tip = TR_FORMAT("{host} has not responded yet", fmt::arg("host", host));
-    } else if (auto const& error = session_.network_error(); error) {
-        tip = Session::errorText(*error);
-    } else if (seconds_since_last_read < 30) {
-        tip = TR_FORMAT("{host} is responding", fmt::arg("host", host));
-    } else if (seconds_since_last_read < 120) {
-        tip = TR_FORMAT(
-            "{host} last responded {time_span} ago",
-            fmt::arg("host", host),
-            fmt::arg("time_span", Formatter::timeToString(seconds_since_last_read)));
-    } else {
-        tip = TR_FORMAT("{host} is not responding", fmt::arg("host", host));
-    }
+    auto const endpoint = session_.daemon_endpoint();
+    auto const host = endpoint ? Utils::qstringFromUtf8(endpoint->host) : QString{};
+    auto const tip = [&status, &host, this] -> QString {
+        switch (status.health) {
+        case Status::Health::Error:
+            if (auto const& error = session_.network_error()) {
+                return Session::errorText(*error);
+            }
+            return {};
+        case Status::Health::NoReplyYet:
+            return TR_FORMAT("{host} has not responded yet", fmt::arg("host", host));
+        case Status::Health::Responding:
+            return TR_FORMAT("{host} is responding", fmt::arg("host", host));
+        case Status::Health::LastResponded:
+            return TR_FORMAT(
+                "{host} last responded {time_span} ago",
+                fmt::arg("host", host),
+                fmt::arg("time_span", Formatter::timeToString(status.since_last_reply.count())));
+        case Status::Health::NotResponding:
+            break;
+        }
+        return TR_FORMAT("{host} is not responding", fmt::arg("host", host));
+    }();
 
     ui_.networkLabel->setPixmap(pixmap);
     ui_.networkLabel->setToolTip(tip);
-}
-
-void MainWindow::dataReadProgress()
-{
-    if (!session_.has_network_error()) {
-        last_read_time_ = time(nullptr);
-    }
-}
-
-void MainWindow::dataSendProgress()
-{
-    last_send_time_ = time(nullptr);
 }
 
 void MainWindow::onNetworkResponse()
 {
     refreshSoon(RefreshTrayIcon);
     updateNetworkLabel();
-}
-
-void MainWindow::wrongAuthentication()
-{
-    session_.stop();
-    openSession();
 }
 
 /***

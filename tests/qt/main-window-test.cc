@@ -6,6 +6,7 @@
 #include <memory>
 
 #include <QApplication>
+#include <QLabel>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -27,6 +28,7 @@ private slots:
     void presentsAWindowThatStartedInTheTray();
     void presentsAWindowThatIsAlreadyShowing();
     void placesTheActivationTokenWhereTheWaylandBackendLooks();
+    void namesTheDaemonItIsConnectedTo();
 
 private:
     // Built per test so neither one inherits the other's window state.
@@ -98,6 +100,32 @@ void MainWindowTest::placesTheActivationTokenWhereTheWaylandBackendLooks()
     qunsetenv("XDG_ACTIVATION_TOKEN");
     client->window.presentWindow();
     QCOMPARE(qgetenv("XDG_ACTIVATION_TOKEN"), QByteArray{});
+}
+
+// The title names the daemon, and the status bar shows how it responds.
+void MainWindowTest::namesTheDaemonItIsConnectedTo()
+{
+    auto dir = QTemporaryDir{};
+    QVERIFY(dir.isValid());
+
+    auto client = std::make_unique<Client>(dir.path());
+    auto const* const label = client->window.findChild<QLabel*>(QStringLiteral("networkLabel"));
+    QVERIFY(label != nullptr);
+
+    // Starting a remote session sends nothing, so no daemon needs to be listening.
+    client->prefs.set(TR_KEY_remote_session_enabled, true);
+    client->prefs.set(TR_KEY_remote_session_host, QStringLiteral("::1"));
+    client->prefs.set(TR_KEY_remote_session_port, 9092);
+    client->session.start();
+
+    // The window starts in the tray, so ask whether the label would show with it.
+    QVERIFY(label->isVisibleTo(&client->window));
+    QTRY_VERIFY(client->window.windowTitle().endsWith(QStringLiteral(" - [::1]:9092")));
+
+    // e.g. after the daemon rejected the credentials, while the user picks a session
+    client->session.stop();
+    QVERIFY(!label->isVisibleTo(&client->window));
+    QTRY_VERIFY(!client->window.windowTitle().contains(QStringLiteral("9092")));
 }
 
 } // namespace

@@ -55,6 +55,7 @@
 #include "libtransmission-app/torrent.h"
 #include "libtransmission-app/uniform-value.h"
 
+using namespace std::chrono_literals;
 using namespace std::string_view_literals;
 
 namespace tr::app
@@ -84,40 +85,41 @@ void exit_process_after(std::chrono::milliseconds const delay)
 namespace
 {
 
-struct Credentials {
-    std::string username;
-    std::string password;
-};
-
-// what the remote session requires, if anything
-[[nodiscard]] std::optional<Credentials> remote_credentials(Prefs const& prefs)
+// the remote session the prefs name, as a start reads it
+[[nodiscard]] SessionSource remote_source(Prefs const& prefs)
 {
-    auto username = prefs.get<std::string>(TR_KEY_remote_session_username);
-    if (!prefs.get<bool>(TR_KEY_remote_session_requires_authentication) || std::empty(username)) {
-        return {};
+    return SessionSource::from_prefs(prefs).normalized();
+}
+
+// whether the remote session needs credentials: a source without a user name sends none
+[[nodiscard]] bool sends_credentials(SessionSource const& source) noexcept
+{
+    return source.requires_authentication && !std::empty(source.username);
+}
+
+// `source.host` as a URL writes it
+[[nodiscard]] std::string url_host(SessionSource const& source)
+{
+    if (source.host.contains(':') && !source.host.starts_with('[')) {
+        return fmt::format("[{:s}]", source.host); // a bare IPv6 literal
     }
 
-    return Credentials{ .username = std::move(username), .password = prefs.get<std::string>(TR_KEY_remote_session_password) };
+    return source.host;
 }
 
 // `relative_path` on the remote session. `userinfo` is empty or ends with '@'.
 [[nodiscard]] std::string remote_url_for(
-    Prefs const& prefs,
+    SessionSource const& source,
     std::string_view const relative_path,
     std::string_view const userinfo = {})
 {
-    auto host = prefs.get<std::string>(TR_KEY_remote_session_host);
-    if (host.contains(':') && !host.starts_with('[')) {
-        host = fmt::format("[{:s}]", host); // a bare IPv6 literal
-    }
-
     return fmt::format(
         "{:s}://{:s}{:s}:{:d}{:s}{:s}",
-        prefs.get<bool>(TR_KEY_remote_session_https) ? "https"sv : "http"sv,
+        source.https ? "https"sv : "http"sv,
         userinfo,
-        host,
-        prefs.get<int>(TR_KEY_remote_session_port),
-        prefs.get<std::string>(TR_KEY_remote_session_url_base_path),
+        url_host(source),
+        source.port,
+        source.url_base_path,
         relative_path);
 }
 
@@ -133,6 +135,10 @@ Session::Session(std::string config_dir, Prefs& prefs, RpcClient& rpc, tr_torren
     reconnected_connection_ = rpc_.reconnected.connect_scoped([this] {
         torrents_.clear();
         refresh_all_torrents(TorrentKeySet::MainAll);
+    });
+    auth_required_connection_ = rpc_.auth_required.connect_scoped([this] {
+        stop();
+        credentials_rejected();
     });
 
     prefs_connection_ = prefs_.observe_changes([this](tr_quark const key) {
@@ -181,11 +187,13 @@ void Session::start_remote()
     TR_ASSERT(!shutting_down_);
     start_after_close_.reset(); // the latest start wins
 
-    auto const url = remote_url_for(prefs_, TrHttpServerRpcRelativePath);
-    if (auto credentials = remote_credentials(prefs_)) {
-        rpc_.start(url, std::move(credentials->username), std::move(credentials->password));
+    auto source = remote_source(prefs_);
+    daemon_endpoint_ = DaemonEndpoint{ .host = url_host(source), .port = source.port };
+    auto url = remote_url_for(source, TrHttpServerRpcRelativePath);
+    if (sends_credentials(source)) {
+        rpc_.start(std::move(url), std::move(source.username), std::move(source.password));
     } else {
-        rpc_.start(url);
+        rpc_.start(std::move(url));
     }
 
     source_changed();
@@ -250,6 +258,7 @@ void Session::stop()
 
     start_after_close_.reset();
     rpc_.stop();
+    daemon_endpoint_.reset();
     set_embedded_session(nullptr);
 
     adds_alive_ = std::make_shared<std::monostate const>();
@@ -283,6 +292,8 @@ void Session::stop()
     clear_session_info();
     set_session_type({});
     forget_port_status();
+    last_reply_.reset();
+    last_send_.reset();
     stopped();
 }
 
@@ -290,6 +301,22 @@ void Session::restart()
 {
     stop();
     start();
+}
+
+bool Session::change_source(SessionSource const& source)
+{
+    if (source.problem()) {
+        return false;
+    }
+
+    auto const unchanged = is_started() && source.starts_same_session_as(SessionSource::from_prefs(prefs_));
+    source.save(prefs_);
+
+    if (!unchanged) {
+        restart();
+    }
+
+    return true;
 }
 
 void Session::publish(std::unique_ptr<tr::interop::StartupCoordinator> coordinator, tr::interop::Instance& self)
@@ -355,26 +382,88 @@ std::string Session::web_client_url() const
         return fmt::format("http://localhost:{:d}", prefs_.get<int>(TR_KEY_rpc_port));
     }
 
+    auto const source = remote_source(prefs_);
     auto userinfo = std::string{};
-    if (auto const credentials = remote_credentials(prefs_)) {
-        tr_urlPercentEncode(userinfo, credentials->username);
+    if (sends_credentials(source)) {
+        tr_urlPercentEncode(userinfo, source.username);
         userinfo += ':';
-        tr_urlPercentEncode(userinfo, credentials->password);
+        tr_urlPercentEncode(userinfo, source.password);
         userinfo += '@';
     }
 
-    return remote_url_for(prefs_, TrHttpServerWebRelativePath, userinfo);
+    return remote_url_for(source, TrHttpServerWebRelativePath, userinfo);
+}
+
+Session::ConnectionStatus Session::connection_status() const noexcept
+{
+    return detail::make_connection_status(has_network_error(), last_reply_, last_send_, ConnectionStatus::Clock::now());
+}
+
+Session::ConnectionStatus detail::make_connection_status(
+    bool const network_error,
+    std::optional<Session::ConnectionStatus::Clock::time_point> const last_reply,
+    std::optional<Session::ConnectionStatus::Clock::time_point> const last_send,
+    Session::ConnectionStatus::Clock::time_point const now) noexcept
+{
+    using Activity = Session::ConnectionStatus::Activity;
+    using Health = Session::ConnectionStatus::Health;
+
+    // how long a request or a reply counts as traffic
+    static auto constexpr ActivityPeriod = 3s;
+
+    auto status = Session::ConnectionStatus{};
+    if (last_reply) {
+        status.since_last_reply = std::chrono::duration_cast<std::chrono::seconds>(now - *last_reply);
+    }
+
+    auto const receiving = last_reply && now - *last_reply <= ActivityPeriod;
+    auto const sending = last_send && now - *last_send <= ActivityPeriod;
+    if (network_error) {
+        status.activity = Activity::Error;
+    } else if (sending && receiving) {
+        status.activity = Activity::SendingAndReceiving;
+    } else if (sending) {
+        status.activity = Activity::Sending;
+    } else if (receiving) {
+        status.activity = Activity::Receiving;
+    } else {
+        status.activity = Activity::Idle;
+    }
+
+    if (network_error) {
+        status.health = Health::Error;
+    } else if (!last_reply) {
+        status.health = Health::NoReplyYet;
+    } else if (status.since_last_reply < 30s) {
+        status.health = Health::Responding;
+    } else if (status.since_last_reply < 2min) {
+        status.health = Health::LastResponded;
+    } else {
+        status.health = Health::NotResponding;
+    }
+
+    return status;
 }
 
 // --- rpc
 
 void Session::send(tr_quark const method, tr_variant::Map params, RpcClient::ResponseFunc on_done)
 {
+    last_send_ = ConnectionStatus::Clock::now();
+
     rpc_.exec(
         method,
         std::move(params),
         [this, alive = std::weak_ptr{ alive_ }, on_done = std::move(on_done)](RpcResponse response) {
-            if (on_done && alive.lock() && !shutting_down_) {
+            if (!alive.lock()) {
+                return;
+            }
+
+            if (!response.error || !response.error->is_network_error()) {
+                last_reply_ = ConnectionStatus::Clock::now();
+            }
+
+            if (on_done && !shutting_down_) {
                 on_done(std::move(response));
             }
         });
