@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <cstddef> // size_t
 #include <cstdint>
@@ -76,7 +75,7 @@ using namespace tr::app;
 
 // Exposes protected members so the test can drive the inputs directly and watch the close.
 // Its `shut_down()` keeps the test's process, and counts the exit timers it would have started.
-class TestSession : public Session
+class TestSession : public TypedSession
 {
 public:
     using Session::clear_session_info;
@@ -84,10 +83,9 @@ public:
     using Session::embedded_session;
     using Session::is_closing;
     using Session::pending_session_sets;
-    using Session::Session;
     using Session::set_busy;
     using Session::set_embedded_session;
-    using Session::set_session_type;
+    using TypedSession::TypedSession;
 
     int exit_timers_ = 0;
 
@@ -151,6 +149,53 @@ TEST_F(AppSessionTest, inhibitsNapOnlyForEmbeddedSession)
     EXPECT_FALSE(session_.should_inhibit_nap()); // remote daemon
 }
 
+// What a client may offer, by where the session runs. An unknown type offers nothing.
+TEST_F(AppSessionTest, featuresFollowTheSessionType)
+{
+    struct Expected {
+        std::string_view name;
+        std::optional<Session::Type> type;
+        bool local_filesystem;
+        bool message_log;
+        bool rpc_server_settings;
+        bool sleep_inhibit;
+    };
+
+    static auto constexpr Rows = std::array{
+        Expected{ "unknown", std::nullopt, false, false, false, false },
+        Expected{ "embedded", Session::Type::Embedded, true, true, true, true },
+        Expected{ "local daemon", Session::Type::Local, true, false, false, true },
+        Expected{ "remote daemon", Session::Type::Remote, false, false, false, false },
+    };
+
+    for (auto const& row : Rows) {
+        SCOPED_TRACE(row.name);
+        session_.set_session_type(row.type);
+        EXPECT_EQ(row.local_filesystem, session_.is_local_filesystem());
+        EXPECT_EQ(row.message_log, session_.has_message_log());
+        EXPECT_EQ(row.rpc_server_settings, session_.has_rpc_server_settings());
+        EXPECT_EQ(row.sleep_inhibit, session_.can_inhibit_sleep());
+    }
+}
+
+TEST_F(AppSessionTest, typeChangedFiresOncePerChange)
+{
+    auto changes = 0;
+    auto const tag = session_.type_changed.connect_scoped([&changes] { ++changes; });
+
+    session_.set_session_type(Session::Type::Local);
+    session_.set_session_type(Session::Type::Local);
+    EXPECT_EQ(1, changes);
+
+    session_.set_session_type(Session::Type::Remote);
+    EXPECT_EQ(2, changes);
+
+    // stop() forgets the session, so its type is unknown until the next one reports
+    session_.stop();
+    EXPECT_EQ(3, changes);
+    EXPECT_FALSE(session_.is_local_filesystem());
+}
+
 // message_level applies to this process's logger rather than being
 // sent over RPC, so it works without any session at all.
 TEST_F(AppSessionTest, appliesMessageLevelToTheProcessLogger)
@@ -202,6 +247,22 @@ TEST_F(AppSessionTest, importingSettingsReadsBlocklistInfo)
     session_.clear_session_info();
     EXPECT_FALSE(session_.blocklist_size().has_value());
     EXPECT_FALSE(session_.blocklist_date().has_value());
+}
+
+// The recent download folders are the session's, so a forgotten session leaves none
+// and they never land in the prefs, which outlive the session.
+TEST_F(AppSessionTest, recentDownloadPathsAreTheSessions)
+{
+    auto const paths = std::vector<std::string>{ "/a", "/b" };
+    auto settings = tr_variant::Map{ 1U };
+    settings.insert_or_assign(TR_KEY_recent_download_paths, tr::serializer::to_variant(paths));
+    session_.import_session_settings(settings);
+    session_.import_session_settings(tr_variant::Map{});
+    EXPECT_EQ(paths, session_.recent_download_paths());
+    EXPECT_FALSE(tr::app::prefs_is_core(TR_KEY_recent_download_paths));
+
+    session_.clear_session_info();
+    EXPECT_TRUE(std::empty(session_.recent_download_paths()));
 }
 
 // The recent locations are the session's: once it is forgotten, there are none,
@@ -569,25 +630,6 @@ TEST_F(AppSessionRpcTest, importingSettingsReadsRpcServerSettingsWhenEmbedded)
     session_.import_session_settings(tr_variant::Map{});
     EXPECT_EQ("alice", prefs_.get<std::string>(TR_KEY_rpc_username));
     EXPECT_EQ(rpc_port, prefs_.get<uint16_t>(TR_KEY_rpc_port));
-}
-
-// The recently-used paths come from the session on request,
-// since adding a torrent changes them without a settings-changed notice.
-TEST_F(AppSessionRpcTest, fetchesRecentPathsFromTheSession)
-{
-    auto const download_dir = sandbox_dir() + "/dl";
-    std::ignore = add_torrent(Debian, download_dir);
-
-    auto paths = std::vector<std::string>{};
-    auto replied = std::atomic<bool>{ false };
-    session_.fetch_recent_paths(TR_KEY_recent_download_paths, [&paths, &replied](std::vector<std::string> const& value) {
-        paths = value;
-        replied = true;
-    });
-
-    ASSERT_TRUE(loop_.pump_until([&replied]() { return replied.load(); }));
-    ASSERT_FALSE(std::empty(paths));
-    EXPECT_EQ(download_dir, paths.front());
 }
 
 TEST_F(AppSessionRpcTest, fetchesAMagnetLinkFromTheSession)
@@ -1086,6 +1128,38 @@ TEST_F(AppSessionRpcTest, locationChoicesFallBackToTheNewestRecentPath)
     EXPECT_EQ(recent, choices.recent_paths.front());
     EXPECT_EQ(recent, choices.location);
     EXPECT_FALSE(choices.move); // as the last set_torrent_location() chose
+}
+
+// The session records a relocation's folder as it places the files, and the fetch that sees the
+// torrent's new `download_dir` refreshes the recent paths, so the folder is offered without a poll.
+TEST_F(AppSessionRpcTest, aPlacedRelocationRefreshesTheRecentLocations)
+{
+    auto const id = add_torrent(Debian);
+    seed_unedited_row(id);
+
+    auto const location = fmt::format("{:s}/moved", sandbox_dir());
+    session_.set_torrent_location({ id }, location, false);
+    ASSERT_TRUE(loop_.pump_until([this, id, &location] { return session_download_dir(id) == location; }));
+
+    session_.refresh_torrents({ id }, TorrentKeySet::MainStats);
+    EXPECT_TRUE(loop_.pump_until([this, &location] {
+        auto const& paths = session_.location_choices({}).recent_paths;
+        return !std::empty(paths) && paths.front() == location;
+    }));
+}
+
+// The session records a new torrent's folder as it adds it, so the add refreshes the info.
+TEST_F(AppSessionRpcTest, addingATorrentRefreshesTheRecentDownloadPaths)
+{
+    auto const download_dir = fmt::format("{:s}/dl", sandbox_dir());
+    auto options = AddOptions{};
+    options.download_dir = download_dir;
+    session_.add_torrent(AddData{ copy_asset(Arch) }, std::move(options));
+
+    EXPECT_TRUE(loop_.pump_until([this, &download_dir] {
+        auto const& paths = session_.recent_download_paths();
+        return !std::empty(paths) && paths.front() == download_dir;
+    }));
 }
 
 TEST_F(AppSessionRpcTest, addTorrentListsTheNewTorrent)
@@ -1664,6 +1738,23 @@ TEST_F(AppSessionRpcTest, refreshSessionInfoImportsTheReply)
     EXPECT_FALSE(session_.is_embedded());
 }
 
+// A daemon is Local while this machine holds the lock file its session id names,
+// which only a process sharing this machine's temp dir can hold. Any other daemon
+// is Remote, so a client can be wrong only by offering too little.
+TEST_F(AppSessionRpcTest, aSessionOnThisMachineReachedOverRpcIsLocal)
+{
+#ifdef __sun
+    // tr_session_id::is_local() relies on file locking that Solaris lacks
+    GTEST_SKIP();
+#endif
+
+    EXPECT_FALSE(session_.is_local_filesystem()); // unknown until the session reports its id
+
+    session_.refresh_session_info();
+    ASSERT_TRUE(loop_.pump_until([this] { return session_.is_local_filesystem(); }));
+    EXPECT_FALSE(session_.is_embedded());
+}
+
 // The session id can't make an embedded session look like a daemon.
 TEST_F(AppSessionRpcTest, importingInfoKeepsAnEmbeddedSessionEmbedded)
 {
@@ -1813,6 +1904,18 @@ TEST_F(AppSessionLifecycleTest, startsAnEmbeddedSessionWhenPrefsNameNoRemote)
     EXPECT_TRUE(std::empty(session_.remote_url()));
     EXPECT_EQ(1, source_changes_);
     EXPECT_TRUE(exec_and_wait(rpc_, loop_, TR_KEY_session_stats).success);
+}
+
+// An add prompt can open before the first `session_get` reply.
+TEST_F(AppSessionLifecycleTest, anEmbeddedStartReadsTheRecentDownloadPaths)
+{
+    auto const paths = std::vector<std::string>{ "/a", "/b" };
+    auto settings = offline_settings(sandbox_dir());
+    settings.insert_or_assign(TR_KEY_recent_download_paths, tr::serializer::to_variant(paths));
+    tr::settings::save(tr_sessionGetSettingsFilename(sandbox_dir()), settings);
+
+    session_.start();
+    EXPECT_EQ(paths, session_.recent_download_paths());
 }
 
 TEST_F(AppSessionLifecycleTest, anEmbeddedSessionLoadsItsTorrents)

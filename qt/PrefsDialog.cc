@@ -192,7 +192,7 @@ void PrefsDialog::initRemoteTab()
                                            ui_.rpcPasswordEdit };
     auto const whitelist_widgets = QWidgetList{ ui_.rpcWhitelistLabel, ui_.rpcWhitelistEdit };
 
-    if (session_.is_embedded()) {
+    if (session_.has_rpc_server_settings()) {
         bindEnabled(web_widgets, { TR_KEY_rpc_enabled });
         bindEnabled(auth_widgets, { TR_KEY_rpc_enabled, TR_KEY_rpc_authentication_required });
         bindEnabled(whitelist_widgets, { TR_KEY_rpc_enabled, TR_KEY_rpc_whitelist_enabled });
@@ -478,13 +478,12 @@ void PrefsDialog::initDownloadingTab()
     ui_.incompleteDirButton->setTitle(tr("Select Incomplete Directory"));
     ui_.doneDownloadingScriptButton->setTitle(tr("Select \"Torrent Done Downloading\" Script"));
 
-    ui_.watchDirStack->setMinimumWidth(200);
+    ui_.watchDirButton->setMinimumWidth(200);
 
     ui_.downloadDirFreeSpaceLabel->setSession(session_);
 
     initWidget(ui_.watchDirCheck, TR_KEY_watch_dir_enabled);
     initWidget(ui_.watchDirButton, TR_KEY_watch_dir);
-    initWidget(ui_.watchDirEdit, TR_KEY_watch_dir);
     initWidget(ui_.showTorrentOptionsDialogCheck, TR_KEY_show_options_window);
     initWidget(ui_.startAddedTorrentsCheck, TR_KEY_start_added_torrents);
     initWidget(ui_.detectTorrentFromClipboard, TR_KEY_read_clipboard);
@@ -502,7 +501,7 @@ void PrefsDialog::initDownloadingTab()
     initWidget(ui_.doneDownloadingScriptButton, TR_KEY_script_torrent_done_filename);
     initWidget(ui_.doneDownloadingScriptEdit, TR_KEY_script_torrent_done_filename);
     initWidget(ui_.downloadDoneVerifyCheck, TR_KEY_torrent_complete_verify_enabled);
-    bindEnabled({ ui_.watchDirStack }, { TR_KEY_watch_dir_enabled });
+    bindEnabled({ ui_.watchDirButton }, { TR_KEY_watch_dir_enabled });
     bindEnabled({ ui_.incompleteDirStack }, { TR_KEY_incomplete_dir_enabled });
     bindEnabled({ ui_.doneDownloadingScriptStack }, { TR_KEY_script_torrent_done_enabled });
 
@@ -524,21 +523,19 @@ void PrefsDialog::initDownloadingTab()
 void PrefsDialog::updateLocality()
 {
     // Path pickers browse this machine, so a remote session's paths get text fields.
-    // The watch dir gets one too, even though it is always on this machine.
+    // The watch dir is this client's own, so it keeps its picker.
     auto const show_editor =
-        [is_local = is_local_fs_](QStackedWidget* const stack, QWidget* const button, QWidget* const edit) {
+        [is_local = session_.is_local_filesystem()](QStackedWidget* const stack, QWidget* const button, QWidget* const edit) {
             stack->setCurrentWidget(is_local ? button : edit);
             stack->setFixedHeight(stack->currentWidget()->sizeHint().height());
         };
-    show_editor(ui_.watchDirStack, ui_.watchDirButton, ui_.watchDirEdit);
     show_editor(ui_.downloadDirStack, ui_.downloadDirButton, ui_.downloadDirEdit);
     show_editor(ui_.incompleteDirStack, ui_.incompleteDirButton, ui_.incompleteDirEdit);
     show_editor(ui_.doneDownloadingScriptStack, ui_.doneDownloadingScriptButton, ui_.doneDownloadingScriptEdit);
     show_editor(ui_.doneSeedingScriptStack, ui_.doneSeedingScriptButton, ui_.doneSeedingScriptEdit);
     ui_.downloadDirLabel->setBuddy(ui_.downloadDirStack->currentWidget());
 
-    // inhibiting sleep only makes sense when the session runs on this machine
-    ui_.preventSleepCheck->setVisible(is_local_fs_);
+    ui_.preventSleepCheck->setVisible(session_.can_inhibit_sleep());
 }
 
 // ---
@@ -547,7 +544,6 @@ PrefsDialog::PrefsDialog(Session& session, Prefs& prefs, QWidget* const parent)
     : BaseDialog{ parent }
     , session_{ session }
     , prefs_{ prefs }
-    , is_local_fs_{ session_.is_local_filesystem() }
 {
     ui_.setupUi(this);
     setWindowTitle(Utils::withAppName(windowTitle()));
@@ -562,7 +558,8 @@ PrefsDialog::PrefsDialog(Session& session, Prefs& prefs, QWidget* const parent)
 
     updateLocality();
 
-    session_connection_ = session_.session_updated.connect_scoped(&PrefsDialog::sessionUpdated, this);
+    type_changed_connection_ = session_.type_changed.connect_scoped(&PrefsDialog::updateLocality, this);
+    session_connection_ = session_.session_updated.connect_scoped(&PrefsDialog::updateBlocklistLabel, this);
     // stop() clears the blocklist info, which the next session reports anew.
     stopped_connection_ = session_.stopped.connect_scoped(&PrefsDialog::updateBlocklistLabel, this);
 
@@ -577,16 +574,6 @@ PrefsDialog::~PrefsDialog()
 }
 
 // ---
-
-void PrefsDialog::sessionUpdated()
-{
-    if (auto const is_local_fs = session_.is_local_filesystem(); is_local_fs_ != is_local_fs) {
-        is_local_fs_ = is_local_fs;
-        updateLocality();
-    }
-
-    updateBlocklistLabel();
-}
 
 void PrefsDialog::updateBlocklistLabel()
 {

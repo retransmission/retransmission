@@ -92,6 +92,7 @@ private:
     Gtk::Label* progress_label_ = nullptr;
     Gtk::ProgressBar* progress_bar_ = nullptr;
     sigslot::scoped_connection progress_connection_;
+    sigslot::scoped_connection type_changed_connection_;
 };
 
 } // namespace
@@ -203,7 +204,7 @@ void MakeProgressDialog::onProgressDialogRefresh()
     /* buttons */
     set_response_sensitive(TR_GTK_RESPONSE_TYPE(CANCEL), !is_done);
     set_response_sensitive(TR_GTK_RESPONSE_TYPE(CLOSE), is_done);
-    set_response_sensitive(TR_GTK_RESPONSE_TYPE(ACCEPT), creator_.can_seed());
+    set_response_sensitive(TR_GTK_RESPONSE_TYPE(ACCEPT), creator_.can_seed(*core_));
 }
 
 void MakeProgressDialog::onProgressDialogResponse(int response)
@@ -242,6 +243,8 @@ MakeProgressDialog::MakeProgressDialog(
     signal_response().connect(sigc::mem_fun(*this, &MakeProgressDialog::onProgressDialogResponse));
 
     progress_connection_ = creator_.progress_changed.connect_scoped(&MakeProgressDialog::onProgressDialogRefresh, this);
+    // whether the torrent can be seeded also depends on the session's type
+    type_changed_connection_ = core_->type_changed.connect_scoped(&MakeProgressDialog::onProgressDialogRefresh, this);
     onProgressDialogRefresh();
 }
 
@@ -284,7 +287,7 @@ void MakeDialog::Impl::onResponse(int response)
     progress_dialog_->set_transient_for(dialog_);
     gtr_window_on_close(*progress_dialog_, [this] {
         progress_dialog_.reset();
-        if (creator_->can_seed()) {
+        if (creator_->progress().state == TorrentCreator::Progress::State::Saved) {
             dialog_.close();
         }
     });

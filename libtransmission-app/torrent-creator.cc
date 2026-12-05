@@ -110,11 +110,16 @@ void TorrentCreator::cancel() noexcept
     cancelled_ = true;
 }
 
+bool TorrentCreator::can_seed(Session const& session) const noexcept
+{
+    return progress_.state == Progress::State::Saved && session.is_local_filesystem();
+}
+
 void TorrentCreator::seed(Session& session) const
 {
-    TR_ASSERT(can_seed());
-
-    session.add_created_torrent(torrent_file_, builder_.top());
+    if (can_seed(session)) {
+        session.add_created_torrent(torrent_file_, builder_.top());
+    }
 }
 
 } // namespace tr::app
