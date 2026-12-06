@@ -235,14 +235,17 @@ void tr_announce_list::add_to_map(tr_variant::Map& setme) const
     }
 }
 
-bool tr_announce_list::parse(std::string_view text)
+bool tr_announce_list::parse(std::string_view text, ParseError* const error)
 {
     auto scratch = tr_announce_list{};
 
     auto current_tier = tr_tracker_tier_t{ 0 };
     auto current_tier_size = size_t{ 0 };
+    auto line_number = size_t{ 0 };
     auto line = std::string_view{};
     while (tr_strv_sep(&text, &line, '\n')) {
+        ++line_number;
+
         if (line.ends_with('\r')) {
             line = line.substr(0, std::size(line) - 1);
         }
@@ -257,6 +260,12 @@ bool tr_announce_list::parse(std::string_view text)
         } else if (scratch.add(line, current_tier)) {
             ++current_tier_size;
         } else {
+            if (error != nullptr) {
+                // `add()` takes every tracker URL that isn't already in the list
+                auto const kind = tr_urlParseTracker(line) ? ParseError::Kind::Duplicate : ParseError::Kind::NotATracker;
+                *error = ParseError{ .line = line_number, .kind = kind, .url = std::string{ line } };
+            }
+
             return false;
         }
     }
