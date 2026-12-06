@@ -707,16 +707,23 @@ void MainWindow::refreshTitle()
 
 void MainWindow::refreshTrayIcon(tr::app::TransferStats const& stats)
 {
-    QString tip;
+    using tr::app::TrayTip;
 
-    if (network_error_) {
+    auto tip = QString{};
+
+    switch (tr::app::tray_tip(stats, session_.has_network_error())) {
+    case TrayTip::NetworkError:
         tip = tr("Network Error");
-    } else if (stats.shows_speed_down()) {
+        break;
+    case TrayTip::Speeds:
         tip = Speed{ stats.speed_down }.toDownloadQstring() + QStringLiteral("   ") + Speed{ stats.speed_up }.toUploadQstring();
-    } else if (stats.shows_speed_up()) {
+        break;
+    case TrayTip::SpeedUp:
         tip = Speed{ stats.speed_up }.toUploadQstring();
-    } else {
+        break;
+    case TrayTip::Idle:
         tip = tr("Idle");
+        break;
     }
 
     tray_icon_.setToolTip(tip);
@@ -725,9 +732,9 @@ void MainWindow::refreshTrayIcon(tr::app::TransferStats const& stats)
 void MainWindow::refreshStatusBar(tr::app::TransferStats const& stats)
 {
     ui_.uploadSpeedLabel->setText(Speed{ stats.speed_up }.toUploadQstring());
-    ui_.uploadSpeedLabel->setVisible(stats.shows_speed_up());
+    ui_.uploadSpeedLabel->setVisible(stats.shows_speed_up);
     ui_.downloadSpeedLabel->setText(Speed{ stats.speed_down }.toDownloadQstring());
-    ui_.downloadSpeedLabel->setVisible(stats.shows_speed_down());
+    ui_.downloadSpeedLabel->setVisible(stats.shows_speed_down);
 
     auto const st = tr::app::statusbar_stats(
         prefs_.get<StatsMode>(TR_KEY_statusbar_stats),
@@ -1393,7 +1400,7 @@ void MainWindow::updateNetworkLabel()
     bool const is_reading = seconds_since_last_read <= Period;
     QPixmap pixmap;
 
-    if (network_error_) {
+    if (session_.has_network_error()) {
         pixmap = pixmap_network_error_;
     } else if (is_sending && is_reading) {
         pixmap = pixmap_network_transmit_receive_;
@@ -1410,8 +1417,8 @@ void MainWindow::updateNetworkLabel()
 
     if (last_read_time_ == 0) {
         tip = TR_FORMAT("{host} has not responded yet", fmt::arg("host", host));
-    } else if (network_error_) {
-        tip = tr(error_message_.toLatin1().constData());
+    } else if (auto const& error = session_.network_error(); error) {
+        tip = Utils::qstringFromUtf8(*error);
     } else if (seconds_since_last_read < 30) {
         tip = TR_FORMAT("{host} is responding", fmt::arg("host", host));
     } else if (seconds_since_last_read < 120) {
@@ -1429,7 +1436,7 @@ void MainWindow::updateNetworkLabel()
 
 void MainWindow::dataReadProgress()
 {
-    if (!network_error_) {
+    if (!session_.has_network_error()) {
         last_read_time_ = time(nullptr);
     }
 }
@@ -1439,20 +1446,10 @@ void MainWindow::dataSendProgress()
     last_send_time_ = time(nullptr);
 }
 
-void MainWindow::onNetworkResponse(bool const is_network_error, QString const& message)
+void MainWindow::onNetworkResponse()
 {
-    auto const was_network_error = network_error_;
-
-    network_error_ = is_network_error;
-    error_message_ = message;
     refreshSoon(RefreshTrayIcon);
     updateNetworkLabel();
-
-    // Refresh our model if we've just gotten a clean connection to the session.
-    // That way we can rebuild after restarting the daemon
-    if (was_network_error && !is_network_error) {
-        model_.clear();
-    }
 }
 
 void MainWindow::wrongAuthentication()

@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <string_view>
+
 #include <sigslot/signal.hpp>
 
 #include "BaseDialog.h"
@@ -26,10 +28,13 @@ public:
 
 private:
     void updateStats();
+    void confirmReset();
+    void onResetFailed(std::string_view errmsg);
 
     Session& session_;
 
     Ui::StatsDialog ui_ = {};
 
     sigslot::scoped_connection stats_connection_;
+    sigslot::scoped_connection reset_failed_connection_;
 };

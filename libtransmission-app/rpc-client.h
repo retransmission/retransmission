@@ -88,6 +88,18 @@ public:
         return url_;
     }
 
+    // The message of the network error `network_response` last reported, if it reported one.
+    // Empty after `stop()`.
+    [[nodiscard]] constexpr std::optional<std::string> const& network_error() const noexcept
+    {
+        return network_error_;
+    }
+
+    [[nodiscard]] constexpr bool has_network_error() const noexcept
+    {
+        return network_error_.has_value();
+    }
+
     // Queues `fn` on the UI thread. Safe to call from any thread.
     void run_on_ui_thread(std::function<void()> fn) const
     {
@@ -109,6 +121,7 @@ public:
 
     // Signals, fired on the UI thread. Connect with connect_scoped().
     sigslot::signal<bool /*is_network_error*/, std::string_view /*message*/> network_response;
+    sigslot::signal<> reconnected; // after `network_response`, when a reply ends a network error
     sigslot::signal<> auth_required;
     sigslot::signal<> data_read_progress;
     sigslot::signal<> data_send_progress;
@@ -127,6 +140,9 @@ private:
 
     [[nodiscard]] static RpcResponse parse_response_data(tr_variant& response);
 
+    // sets `network_error()`, then fires `network_response` and maybe `reconnected`
+    void report_network_response(bool is_network_error, std::string_view message);
+
     tr::api_compat::Style network_style_ = tr::api_compat::default_style();
     tr_session* session_ = nullptr;
     std::string session_id_;
@@ -134,6 +150,7 @@ private:
     std::optional<std::string> username_;
     std::optional<std::string> password_;
     uint64_t generation_ = {}; // incremented by stop()
+    std::optional<std::string> network_error_;
     bool const verbose_;
 
     UiThreadFunc run_on_ui_thread_;
