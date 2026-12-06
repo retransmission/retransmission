@@ -269,6 +269,7 @@ private:
     sigslot::scoped_connection location_failed_tag_;
     sigslot::scoped_connection rename_failed_tag_;
     sigslot::scoped_connection add_fetch_tag_;
+    sigslot::scoped_connection type_changed_tag_;
 
     // why a logout should wait, while the session closes
     guint logout_inhibit_cookie_ = 0U;
@@ -398,6 +399,7 @@ bool Application::Impl::refresh_actions()
         gtr_action_set_sensitive("show-torrent-properties", has_selection);
         gtr_action_set_sensitive("open-torrent-folder", sel_counts.total_count == 1 && sel_counts.openable_count == 1);
         gtr_action_set_sensitive("copy-magnet-link-to-clipboard", sel_counts.total_count == 1);
+        gtr_action_set_sensitive("toggle-message-log", core_->has_message_log());
 
         bool const can_update = wind_ != nullptr &&
             wind_->for_each_selected_torrent_until(
@@ -697,6 +699,13 @@ void Application::Impl::app_setup()
         }
     });
     core_->signal_prefs_changed().connect(sigc::mem_fun(*this, &Impl::on_prefs_changed));
+    type_changed_tag_ = core_->type_changed.connect_scoped([this] {
+        if (msgwin_ != nullptr && !core_->has_message_log()) {
+            msgwin_->close();
+        }
+
+        refresh_actions_soon();
+    });
 
     poller_->start();
 

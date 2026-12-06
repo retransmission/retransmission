@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple> // std::ignore
 #include <utility>
 #include <vector>
 
@@ -23,6 +24,7 @@
 
 #include "libtransmission-app/session.h"
 #include "libtransmission-app/torrent-creator.h"
+#include "libtransmission-app/torrent-keys.h"
 
 #include "../libtransmission/fake-timer.h"
 #include "test-fixtures.h"
@@ -116,8 +118,6 @@ TEST_F(AppTorrentCreatorTest, savesTheTorrentWithTheUsersChoices)
     auto creator = TorrentCreator{ path("data/My.Show.S01"sv), timer_maker_ };
     EXPECT_EQ(2U, creator.builder().file_count());
     EXPECT_EQ(70000U, creator.builder().total_size());
-    EXPECT_FALSE(creator.can_seed());
-
     EXPECT_FALSE(creator.start(
         {
             .destination_dir = path("out"sv),
@@ -131,7 +131,6 @@ TEST_F(AppTorrentCreatorTest, savesTheTorrentWithTheUsersChoices)
     ASSERT_EQ(State::Saved, progress.state) << progress.error.message();
     EXPECT_EQ(1.0, progress.fraction);
     EXPECT_EQ(70000U, progress.bytes_hashed);
-    EXPECT_TRUE(creator.can_seed());
 
     // the name keeps every dot: it is the folder's
     auto metainfo = tr_torrent_metainfo{};
@@ -226,7 +225,6 @@ TEST_F(AppTorrentCreatorTest, aCancelledRunSavesNothing)
     auto const& progress = finish(creator, timer_maker_);
     EXPECT_EQ(State::Failed, progress.state);
     EXPECT_EQ(ECANCELED, progress.error.code());
-    EXPECT_FALSE(creator.can_seed());
     EXPECT_FALSE(tr_sys_path_exists(path("alpha.torrent"sv)));
 }
 
@@ -241,7 +239,6 @@ TEST_F(AppTorrentCreatorTest, failsWhenTheDataIsEmpty)
     auto const& progress = finish(creator, timer_maker_);
     EXPECT_EQ(State::Failed, progress.state);
     EXPECT_TRUE(progress.error);
-    EXPECT_FALSE(creator.can_seed());
     EXPECT_FALSE(tr_sys_path_exists(path("alpha.torrent"sv)));
 }
 
@@ -258,7 +255,37 @@ TEST_F(AppTorrentCreatorTest, failsWhenTheTorrentCanNotBeSaved)
     EXPECT_NE(ECANCELED, progress.error.code());
 }
 
-using AppTorrentCreatorSeedTest = EmbeddedRpcSessionTest<>;
+using AppTorrentCreatorSeedTest = EmbeddedRpcSessionTest<TypedSession>;
+
+// The new torrent is seeded from the data it was made from, so only a session on this machine can.
+TEST_F(AppTorrentCreatorSeedTest, seedsOnlyASavedTorrentOnThisMachine)
+{
+    make_file(fmt::format("{:s}/alpha", sandbox_dir()));
+
+    auto timer_maker = tr::test::FakeTimerMaker{};
+    auto creator = TorrentCreator{ fmt::format("{:s}/alpha", sandbox_dir()), timer_maker };
+    session_.set_session_type(Session::Type::Embedded);
+    EXPECT_FALSE(creator.can_seed(session_)); // nothing saved yet
+
+    EXPECT_FALSE(creator.start(choices_for(sandbox_dir())));
+    ASSERT_EQ(State::Saved, finish(creator, timer_maker).state);
+    EXPECT_TRUE(creator.can_seed(session_));
+
+    session_.set_session_type(Session::Type::Local);
+    EXPECT_TRUE(creator.can_seed(session_));
+
+    session_.set_session_type(Session::Type::Remote);
+    EXPECT_FALSE(creator.can_seed(session_));
+
+    session_.set_session_type({});
+    EXPECT_FALSE(creator.can_seed(session_));
+
+    // a seed() from a client that checked before the type changed adds nothing
+    creator.seed(session_);
+    session_.refresh_all_torrents(TorrentKeySet::MainStats);
+    std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
+    EXPECT_EQ(0U, session_.torrents().size());
+}
 
 TEST_F(AppTorrentCreatorSeedTest, seedsFromTheDataItWasMadeFrom)
 {
@@ -269,6 +296,9 @@ TEST_F(AppTorrentCreatorSeedTest, seedsFromTheDataItWasMadeFrom)
     auto creator = TorrentCreator{ fmt::format("{:s}/alpha", data_dir), timer_maker };
     EXPECT_FALSE(creator.start(choices_for(sandbox_dir())));
     ASSERT_EQ(State::Saved, finish(creator, timer_maker).state);
+
+    session_.set_session_type(Session::Type::Local);
+    ASSERT_TRUE(creator.can_seed(session_));
 
     creator.seed(session_);
     ASSERT_TRUE(loop_.pump_until([this] { return session_.torrents().size() == 1U && session_.torrents()[0].has_name(); }));

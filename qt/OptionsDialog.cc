@@ -13,17 +13,16 @@
 #include <QtCore/QFileInfo>
 #include <QtCore/QSignalBlocker>
 #include <QtCore/QString>
+#include <QtCore/QStringList>
 
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QPushButton>
 
-#include <libtransmission/quark.h>
 #include <libtransmission/types.h>
 
 #include "FileTreeModel.h"
 #include "FreeSpaceLabel.h"
-#include "Prefs.h"
 #include "Session.h"
 #include "Utils.h"
 
@@ -31,16 +30,10 @@
 ****
 ***/
 
-OptionsDialog::OptionsDialog(
-    Session& session,
-    Prefs const& prefs,
-    tr::app::AddData addme,
-    tr::app::AddOptions const& preset,
-    QWidget* parent)
+OptionsDialog::OptionsDialog(Session& session, tr::app::AddData addme, tr::app::AddOptions const& preset, QWidget* parent)
     : BaseDialog{ parent }
     , add_{ std::move(addme) }
     , session_{ session }
-    , is_local_fs_{ session_.is_local_filesystem() }
 {
     ui_.setupUi(this);
 
@@ -76,7 +69,10 @@ OptionsDialog::OptionsDialog(
     ui_.freeSpaceLabel->setSession(session_);
     ui_.freeSpaceLabel->setPath(download_dir);
 
-    auto const recent_download_paths = prefs.get<QStringList>(TR_KEY_recent_download_paths);
+    auto recent_download_paths = QStringList{};
+    for (auto const& path : session_.recent_download_paths()) {
+        recent_download_paths << Utils::qstringFromUtf8(path);
+    }
 
     ui_.destinationButton->setMode(PathButton::DirectoryMode);
     ui_.destinationButton->setTitle(tr("Select Destination Folder"));
@@ -85,10 +81,6 @@ OptionsDialog::OptionsDialog(
 
     ui_.destinationCombo->addItems(recent_download_paths);
     ui_.destinationCombo->setCurrentText(download_dir);
-
-    if (is_local_fs_) {
-        local_destination_.setPath(download_dir);
-    }
 
     connect(ui_.destinationButton, &PathButton::pathChanged, this, &OptionsDialog::onDestinationChanged);
     connect(ui_.destinationCombo, &QComboBox::editTextChanged, &edit_timer_, qOverload<>(&QTimer::start));
@@ -115,7 +107,7 @@ OptionsDialog::OptionsDialog(
     connect(ui_.filesView, &FileTreeView::priorityChanged, this, &OptionsDialog::onPriorityChanged);
     connect(ui_.filesView, &FileTreeView::wantedChanged, this, &OptionsDialog::onWantedChanged);
 
-    session_connection_ = session_.session_updated.connect_scoped(&OptionsDialog::onSessionUpdated, this);
+    type_changed_connection_ = session_.type_changed.connect_scoped(&OptionsDialog::updateWidgetsLocality, this);
 
     updateWidgetsLocality();
     reload();
@@ -142,21 +134,18 @@ void OptionsDialog::reload()
     ui_.filesView->hideColumn(FileTreeModel::COL_PROGRESS);
 }
 
-void OptionsDialog::updateWidgetsLocality()
+QString OptionsDialog::destination() const
 {
-    ui_.destinationStack->setCurrentWidget(is_local_fs_ ? static_cast<QWidget*>(ui_.destinationButton) : ui_.destinationCombo);
-    ui_.destinationStack->setFixedHeight(ui_.destinationStack->currentWidget()->sizeHint().height());
-    ui_.destinationLabel->setBuddy(ui_.destinationStack->currentWidget());
+    return ui_.destinationStack->currentWidget() == ui_.destinationButton ? ui_.destinationButton->path() :
+                                                                            ui_.destinationCombo->currentText();
 }
 
-void OptionsDialog::onSessionUpdated()
+void OptionsDialog::updateWidgetsLocality()
 {
-    auto const is_local_fs = session_.is_local_filesystem();
-
-    if (is_local_fs_ != is_local_fs) {
-        is_local_fs_ = is_local_fs;
-        updateWidgetsLocality();
-    }
+    ui_.destinationStack->setCurrentWidget(
+        session_.is_local_filesystem() ? static_cast<QWidget*>(ui_.destinationButton) : ui_.destinationCombo);
+    ui_.destinationStack->setFixedHeight(ui_.destinationStack->currentWidget()->sizeHint().height());
+    ui_.destinationLabel->setBuddy(ui_.destinationStack->currentWidget());
 }
 
 void OptionsDialog::onPriorityChanged(file_indices_t const& file_indices, int priority)
@@ -177,10 +166,7 @@ void OptionsDialog::onAccepted()
 {
     auto options = tr::app::AddOptions{};
 
-    options.download_dir = (ui_.destinationStack->currentWidget() == ui_.destinationButton ?
-                                local_destination_.absolutePath() :
-                                ui_.destinationCombo->currentText())
-                               .toStdString();
+    options.download_dir = destination().toStdString();
     options.paused = !ui_.startCheck->isChecked();
     options.bandwidth_priority = static_cast<tr_priority_t>(ui_.priorityCombo->currentData().toInt());
     options.set_file_choices(files_);
@@ -244,10 +230,5 @@ void OptionsDialog::clearSource()
 
 void OptionsDialog::onDestinationChanged()
 {
-    if (ui_.destinationStack->currentWidget() == ui_.destinationButton) {
-        local_destination_.setPath(ui_.destinationButton->path());
-        ui_.freeSpaceLabel->setPath(local_destination_.absolutePath());
-    } else {
-        ui_.freeSpaceLabel->setPath(ui_.destinationCombo->currentText());
-    }
+    ui_.freeSpaceLabel->setPath(destination());
 }

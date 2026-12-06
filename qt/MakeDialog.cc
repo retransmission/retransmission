@@ -53,6 +53,7 @@ private:
     TorrentCreator& creator_;
     Ui::MakeProgressDialog ui_ = {};
     sigslot::scoped_connection progress_connection_;
+    sigslot::scoped_connection type_changed_connection_;
 };
 
 } // namespace
@@ -70,6 +71,8 @@ MakeProgressDialog::MakeProgressDialog(Session& session, TorrentCreator& creator
     connect(this, &QDialog::rejected, this, [this] { creator_.cancel(); });
 
     progress_connection_ = creator_.progress_changed.connect_scoped(&MakeProgressDialog::refresh, this);
+    // whether the torrent can be seeded also depends on the session's type
+    type_changed_connection_ = session_.type_changed.connect_scoped(&MakeProgressDialog::refresh, this);
     refresh();
 }
 
@@ -117,7 +120,7 @@ void MakeProgressDialog::refresh()
     // buttons
     ui_.dialogButtons->button(QDialogButtonBox::Abort)->setEnabled(!is_done);
     ui_.dialogButtons->button(QDialogButtonBox::Ok)->setEnabled(is_done);
-    ui_.dialogButtons->button(QDialogButtonBox::Open)->setEnabled(creator_.can_seed());
+    ui_.dialogButtons->button(QDialogButtonBox::Open)->setEnabled(creator_.can_seed(session_));
 }
 
 #include "MakeDialog.moc"

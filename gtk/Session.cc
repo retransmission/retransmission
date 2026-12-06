@@ -237,17 +237,6 @@ void Session::Impl::on_torrents_changed(TorrentList::Changes const& changes)
     signal_torrents_changed_.emit(ids, changes.changed_fields);
 }
 
-void Session::fetch_recent_paths(tr_quark const key, sigc::slot<void(std::vector<Glib::ustring> const&)> on_paths)
-{
-    tr::app::Session::fetch_recent_paths(key, [on_paths = std::move(on_paths)](std::vector<std::string> const& paths) {
-        on_paths(std::vector<Glib::ustring>{ std::begin(paths), std::end(paths) });
-    });
-}
-
-/***
-****
-***/
-
 size_t Session::get_torrent_count() const
 {
     return std::size(torrents());

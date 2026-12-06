@@ -44,7 +44,6 @@ private:
     }
 
     void refreshPref(tr_quark key);
-    void sessionUpdated();
 
     void portTestSetEnabled();
     void updatePortStatusLabel();
@@ -86,13 +85,12 @@ private:
 
     Ui::PrefsDialog ui_ = {};
 
-    bool is_local_fs_ = {};
-
     std::multimap<tr_quark, std::function<void()>> updaters_;
 
     // the box showing the latest blocklist update, while it is open
     QPointer<QMessageBox> blocklist_box_;
 
+    sigslot::scoped_connection type_changed_connection_;
     sigslot::scoped_connection session_connection_;
     sigslot::scoped_connection stopped_connection_;
     sigslot::scoped_connection port_test_connection_;
