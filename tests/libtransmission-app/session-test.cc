@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdlib> // EXIT_FAILURE
 #include <ctime> // std::time()
+#include <filesystem>
 #include <functional>
 #include <future>
 #include <iterator>
@@ -1160,6 +1161,38 @@ TEST_F(AppSessionRpcTest, aCreatedTorrentKeepsItsFileAndSeedsItsData)
     EXPECT_EQ(data_dir, session_.torrents()[0].download_dir());
     EXPECT_TRUE(tr_sys_path_exists(source));
     EXPECT_EQ(0, prompts);
+}
+
+TEST_F(AppSessionRpcTest, aCreatedTorrentAnchorsARelativeTopPathWithoutFollowingItsLeafSymlink)
+{
+    auto const data_dir = fmt::format("{:s}/data", sandbox_dir());
+    ASSERT_TRUE(tr_sys_dir_create(data_dir, TR_SYS_DIR_CREATE_PARENTS, 0777));
+
+#ifndef _WIN32
+    auto const top = fmt::format("{:s}/what-it-shares", data_dir);
+    auto const target_dir = fmt::format("{:s}/elsewhere", sandbox_dir());
+    ASSERT_TRUE(tr_sys_dir_create(target_dir, TR_SYS_DIR_CREATE_PARENTS, 0777));
+    auto const target = fmt::format("{:s}/raw", target_dir);
+    ASSERT_TRUE(tr_file_save(target, "data"sv));
+    std::filesystem::create_symlink(target, top);
+#endif
+
+    auto const data_path = std::filesystem::path{ std::u8string{ std::begin(data_dir), std::end(data_dir) } };
+    auto const relative_dir_u8 = std::filesystem::relative(data_path).generic_u8string();
+    if (std::empty(relative_dir_u8)) {
+        GTEST_SKIP() << "the sandbox has no path relative to the working directory";
+    }
+
+    auto const relative = fmt::format(
+        "{:s}/what-it-shares",
+        std::string{ std::begin(relative_dir_u8), std::end(relative_dir_u8) });
+
+    session_.add_created_torrent(copy_asset(Arch), relative);
+
+    ASSERT_TRUE(loop_.pump_until([this] { return session_.torrents().size() == 1U && session_.torrents()[0].has_name(); }));
+    auto const download_dir = session_.torrents()[0].download_dir().sv();
+    EXPECT_FALSE(tr_sys_path_is_relative(download_dir));
+    EXPECT_TRUE(tr_sys_path_is_same(data_dir, download_dir)) << download_dir;
 }
 
 TEST_F(AppSessionRpcTest, addTorrentReportsADuplicateAndDisposesOfItsSourceFile)
