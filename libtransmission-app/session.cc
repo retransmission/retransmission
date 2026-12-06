@@ -49,6 +49,7 @@
 #include "libtransmission-app/prefs.h"
 #include "libtransmission-app/rpc-client.h"
 #include "libtransmission-app/rpc-queue.h"
+#include "libtransmission-app/startup-coordinator.h"
 #include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent-list.h"
 #include "libtransmission-app/torrent.h"
@@ -163,12 +164,14 @@ Session::~Session()
 
 // --- lifecycle
 
-void Session::start()
+void Session::start(bool const paused)
 {
+    config_dir_contended_ = false;
+
     if (prefs_.get<bool>(TR_KEY_remote_session_enabled)) {
         start_remote();
     } else {
-        start_embedded();
+        start_embedded(paused);
     }
 }
 
@@ -204,13 +207,31 @@ void Session::start_embedded(bool const paused)
 
     if (tr_sessionConfigDirIsContended(session)) {
         tr_sessionClose(session, 1); // it has loaded no torrents, so no tracker to wait on
+        config_dir_contended_ = true;
         config_dir_contended();
         return;
     }
 
+    // Runs on the session thread. A `session_close` from before a `stop()` finds
+    // `embedded_session_` changed by the time it reaches the UI thread.
+    auto on_rpc = [this, alive = std::weak_ptr{ alive_ }, session](tr_rpc_callback_type const type, auto /*tor_id*/) {
+        if (type == TR_RPC_SESSION_CLOSE) {
+            rpc_.run_on_ui_thread([this, alive, session] {
+                if (alive.lock() && embedded_session_ == session) {
+                    close_requested();
+                }
+            });
+        }
+
+        return TR_RPC_OK;
+    };
+    tr_sessionSetRPCCallback(session, std::move(on_rpc));
+
     started_session_ = session;
     set_embedded_session(session);
     rpc_.start(session);
+
+    import_session_settings(tr_sessionGetSettings(session));
 
     auto builder = tr_torrent_builder{ session };
     if (paused) {
@@ -223,7 +244,7 @@ void Session::start_embedded(bool const paused)
 
 void Session::stop()
 {
-    if (started_session_ != nullptr || shutting_down_) {
+    if (started_session_ != nullptr || (shutting_down_ && !config_dir_contended_)) {
         save_prefs();
     }
 
@@ -271,14 +292,40 @@ void Session::restart()
     start();
 }
 
-void Session::shut_down()
+void Session::publish(std::unique_ptr<tr::interop::StartupCoordinator> coordinator, tr::interop::Instance& self)
+{
+    TR_ASSERT(coordinator != nullptr && startup_coordinator_ == nullptr);
+
+    startup_coordinator_ = std::move(coordinator);
+    startup_coordinator_->publish(self);
+}
+
+void Session::shut_down(std::function<void()> const& leave_screen)
 {
     if (std::exchange(shutting_down_, true)) {
         return;
     }
 
     exit_if_shutdown_hangs();
+
+    if (startup_coordinator_) {
+        startup_coordinator_->withdraw();
+    }
+
+    if (leave_screen) {
+        leave_screen();
+    }
+
     stop();
+
+    // An embedded session's close finishes in `wait_for_close()`.
+    if (!is_closing()) {
+        rpc_.run_on_ui_thread([this, alive = std::weak_ptr{ alive_ }] {
+            if (alive.lock()) {
+                shut_down_finished();
+            }
+        });
+    }
 }
 
 void Session::exit_if_shutdown_hangs()
@@ -293,9 +340,11 @@ void Session::wait_for_close()
     }
 
     close_thread_.join();
-    closed();
+    closed_();
 
-    if (auto const pending = std::exchange(start_after_close_, {})) {
+    if (shutting_down_) {
+        shut_down_finished();
+    } else if (auto const pending = std::exchange(start_after_close_, {})) {
         start_embedded(pending->paused);
     }
 }
