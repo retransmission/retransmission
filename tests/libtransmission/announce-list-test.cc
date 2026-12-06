@@ -455,26 +455,47 @@ TEST_F(AnnounceListTest, parseMultiTrackerInTier)
 TEST_F(AnnounceListTest, parseInvalidUrl)
 {
     auto announce_list = tr_announce_list{};
+    ASSERT_TRUE(announce_list.parse("https://www.example.com/a/announce"sv));
 
     auto constexpr Text =
-        "siojfaiojf"
-        "\n"
         "https://www.example.com/b/announce\n"
         "\n"
-        "https://www.example.com/c/announce\n"sv;
+        "  not a url \r\n"
+        "ftp://www.example.com/c/announce\n"sv;
+
+    auto error = tr_announce_list::ParseError{};
+    EXPECT_FALSE(announce_list.parse(Text, &error));
+    EXPECT_EQ(
+        (tr_announce_list::ParseError{ .line = 3U,
+                                       .kind = tr_announce_list::ParseError::Kind::NotATracker,
+                                       .url = "not a url" }),
+        error);
+
+    // omitting `error` still rejects the list
     EXPECT_FALSE(announce_list.parse(Text));
+
+    // the list is left as it was
+    ASSERT_EQ(1U, std::size(announce_list));
+    EXPECT_EQ("https://www.example.com/a/announce"sv, announce_list.at(0).announce.sv());
 }
 
 TEST_F(AnnounceListTest, parseDuplicateUrl)
 {
-    auto announce_list = tr_announce_list{};
-
     auto constexpr Text =
-        "https://www.example.com/a/announce\n"
-        "\r\n"
-        "https://www.example.com/a/announce"sv;
+        "http://www.example.com/a/announce\n"
+        "https://www.example.com/b/announce\n"
+        "\n"
+        "http://www.example.com:80/a/announce\n"
+        "not a url\n"sv;
 
-    EXPECT_FALSE(announce_list.parse(Text));
+    auto announce_list = tr_announce_list{};
+    auto error = tr_announce_list::ParseError{};
+    EXPECT_FALSE(announce_list.parse(Text, &error));
+    EXPECT_EQ(
+        (tr_announce_list::ParseError{ .line = 4U,
+                                       .kind = tr_announce_list::ParseError::Kind::Duplicate,
+                                       .url = "http://www.example.com:80/a/announce" }),
+        error);
 }
 
 TEST_F(AnnounceListTest, addAnnounceListWithSingleTracker)
