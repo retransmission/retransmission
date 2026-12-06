@@ -5,27 +5,29 @@
 
 #include "MakeDialog.h"
 
-#include <chrono>
-#include <cmath>
-#include <future>
-#include <utility>
-#include <vector>
+#include <cstddef> // size_t
 
+#include <sigslot/signal.hpp>
+
+#include <QtCore/QChar>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
 #include <QtCore/QMimeData>
 #include <QtCore/QString>
-#include <QtCore/QTimer>
+
+#include <QtGui/QTextCursor>
 
 #include <QtWidgets/QDialogButtonBox>
+#include <QtWidgets/QMessageBox>
 #include <QtWidgets/QPushButton>
 
 #include <libtransmission/announce-list.h>
-#include <libtransmission/error.h>
-#include <libtransmission/makemeta.h>
+
+#include <libtransmission-app/torrent-creator.h>
 
 #include "ColumnResizer.h"
 #include "Formatter.h"
+#include "QtCompat.h"
 #include "Session.h"
 #include "TrFormat.h"
 #include "ui_MakeProgressDialog.h"
@@ -33,116 +35,94 @@
 namespace
 {
 
+using tr::app::TorrentCreator;
+
 class MakeProgressDialog : public BaseDialog
 {
     Q_OBJECT
 
 public:
-    MakeProgressDialog(
-        Session& session,
-        tr_metainfo_builder& builder,
-        std::future<tr_metainfo_builder::Checksums> future,
-        QString outfile,
-        QWidget* parent = nullptr);
+    MakeProgressDialog(Session& session, TorrentCreator& creator, QWidget* parent = nullptr);
 
 private slots:
     void onButtonBoxClicked(QAbstractButton* button);
-    void onProgress();
 
 private:
+    void refresh();
+
     Session& session_;
-    tr_metainfo_builder& builder_;
-    std::future<tr_metainfo_builder::Checksums> future_;
-    QString const outfile_;
+    TorrentCreator& creator_;
     Ui::MakeProgressDialog ui_ = {};
-    QTimer timer_;
+    sigslot::scoped_connection progress_connection_;
 };
 
 } // namespace
 
-MakeProgressDialog::MakeProgressDialog(
-    Session& session,
-    tr_metainfo_builder& builder,
-    std::future<tr_metainfo_builder::Checksums> future,
-    QString outfile,
-    QWidget* parent)
+MakeProgressDialog::MakeProgressDialog(Session& session, TorrentCreator& creator, QWidget* const parent)
     : BaseDialog{ parent }
     , session_{ session }
-    , builder_{ builder }
-    , future_{ std::move(future) }
-    , outfile_{ std::move(outfile) }
+    , creator_{ creator }
 {
     ui_.setupUi(this);
+    ui_.progressLabel->setTextFormat(Qt::PlainText);
 
     connect(ui_.dialogButtons, &QDialogButtonBox::clicked, this, &MakeProgressDialog::onButtonBoxClicked);
 
-    connect(&timer_, &QTimer::timeout, this, &MakeProgressDialog::onProgress);
-    timer_.start(100);
+    // closing the dialog stops a run that is still hashing: Abort, Escape, or the window's close button
+    connect(this, &QDialog::rejected, this, [this] { creator_.cancel(); });
 
-    onProgress();
+    progress_connection_ = creator_.progress_changed.connect_scoped(&MakeProgressDialog::refresh, this);
+    refresh();
 }
 
-void MakeProgressDialog::onButtonBoxClicked(QAbstractButton* button)
+void MakeProgressDialog::onButtonBoxClicked(QAbstractButton* const button)
 {
     switch (ui_.dialogButtons->standardButton(button)) {
     case QDialogButtonBox::Open:
-        session_.add_created_torrent(outfile_.toStdString(), builder_.top());
+        creator_.seed(session_);
+        accept();
         break;
 
-    case QDialogButtonBox::Abort:
-        builder_.cancel_checksums();
+    case QDialogButtonBox::Ok:
+        accept();
         break;
 
-    default: // QDialogButtonBox::Ok:
+    default: // QDialogButtonBox::Abort
+        reject();
         break;
     }
-
-    close();
 }
 
-void MakeProgressDialog::onProgress()
+void MakeProgressDialog::refresh()
 {
-    auto const is_done = !future_.valid() || future_.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    using State = TorrentCreator::Progress::State;
 
-    if (is_done) {
-        timer_.stop();
-    }
+    auto const& progress = creator_.progress();
+    auto const is_done = progress.state != State::Hashing;
+    ui_.progressBar->setValue(static_cast<int>(progress.percent.to_whole()));
 
-    // progress bar
-    auto progress = 100; // [0..100]
-    if (!is_done) {
-        auto const [current, total] = builder_.checksum_status();
-        progress = static_cast<int>((100.0 * current) / total);
-    }
-    ui_.progressBar->setValue(progress);
+    auto const name = creator_.builder().name();
+    auto str = QString{};
 
-    // progress label
-    auto const top = QString::fromStdString(builder_.top());
-    auto const base = QFileInfo{ top }.completeBaseName();
-    QString str;
+    switch (progress.state) {
+    case State::Idle:
+        break;
 
-    auto success = false;
-    if (!is_done) {
-        str = TR_FORMAT("Creating '{path}'", fmt::arg("path", base));
-    } else {
-        auto checksums = future_.get();
-        auto error = std::move(checksums.error);
+    case State::Hashing:
+        str = TR_FORMAT("Creating '{path}'", fmt::arg("path", name));
+        break;
 
-        if (!error) {
-            builder_.set_piece_hashes(std::move(checksums.piece_hashes));
-            builder_.save(outfile_.toStdString(), &error);
-        }
+    case State::Saved:
+        str = TR_FORMAT("Created '{path}'", fmt::arg("path", name));
+        break;
 
-        if (!error) {
-            str = TR_FORMAT("Created '{path}'", fmt::arg("path", base));
-            success = true;
-        } else {
-            str = TR_FORMAT(
-                "Couldn't create '{path}': {error} ({error_code})",
-                fmt::arg("path", base),
-                fmt::arg("error", error.message()),
-                fmt::arg("error_code", error.code()));
-        }
+    case State::Failed:
+        str = TR_FORMAT(
+            "Couldn't create '{path}': {error} ({error_code})",
+            fmt::arg("path", name),
+            fmt::arg("error", progress.error.message()),
+            fmt::arg("error_code", progress.error.code()));
+        break;
     }
 
     ui_.progressLabel->setText(str);
@@ -150,7 +130,7 @@ void MakeProgressDialog::onProgress()
     // buttons
     ui_.dialogButtons->button(QDialogButtonBox::Abort)->setEnabled(!is_done);
     ui_.dialogButtons->button(QDialogButtonBox::Ok)->setEnabled(is_done);
-    ui_.dialogButtons->button(QDialogButtonBox::Open)->setEnabled(is_done && success);
+    ui_.dialogButtons->button(QDialogButtonBox::Open)->setEnabled(creator_.can_seed());
 }
 
 #include "MakeDialog.moc"
@@ -161,36 +141,64 @@ void MakeProgressDialog::onProgress()
 
 void MakeDialog::makeTorrent()
 {
-    if (!builder_) {
+    if (!creator_) {
         return;
     }
 
-    // get the announce list
-    auto trackers = tr_announce_list();
-    trackers.parse(ui_.trackersEdit->toPlainText().toStdString());
-    builder_->set_announce_list(std::move(trackers));
-
-    // the file to create
-    auto const path = QString::fromStdString(builder_->top());
-    auto const torrent_name = QFileInfo{ path }.completeBaseName() + QStringLiteral(".torrent");
-    auto const outfile = QDir{ ui_.destinationButton->path() }.filePath(torrent_name);
-
-    // comment
+    auto choices = TorrentCreator::Choices{};
+    choices.destination_dir = ui_.destinationButton->path().toStdString();
+    choices.trackers = ui_.trackersEdit->toPlainText().toStdString();
     if (ui_.commentCheck->isChecked()) {
-        builder_->set_comment(ui_.commentEdit->text().toStdString());
+        choices.comment = ui_.commentEdit->text().toStdString();
     }
-
-    // source
     if (ui_.sourceCheck->isChecked()) {
-        builder_->set_source(ui_.sourceEdit->text().toStdString());
+        choices.source = ui_.sourceEdit->text().toStdString();
     }
+    choices.is_private = ui_.privateCheck->isChecked();
 
-    builder_->set_private(ui_.privateCheck->isChecked());
+    if (auto const error = creator_->start(choices)) {
+        showTrackersError(*error);
+        return;
+    }
 
     // pop up the dialog
-    auto* dialog = new MakeProgressDialog{ session_, *builder_, builder_->make_checksums(), outfile, this };
+    auto* const dialog = new MakeProgressDialog{ session_, *creator_, this };
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->open();
+}
+
+void MakeDialog::showTrackersError(tr_announce_list::ParseError const& error)
+{
+    auto const text = error.kind == tr_announce_list::ParseError::Kind::Duplicate ?
+        TR_FORMAT("Line {line} repeats an earlier tracker: {url}", fmt::arg("line", error.line), fmt::arg("url", error.url)) :
+        TR_FORMAT("Line {line} is not a tracker announce URL: {url}", fmt::arg("line", error.line), fmt::arg("url", error.url));
+
+    // select the line, ready to fix; count `\n` in `toPlainText()` so soft line breaks match `parse()`
+    auto const plain = ui_.trackersEdit->toPlainText();
+    auto start = QtrSizeArgType{ 0 };
+    for (auto line = size_t{ 1U }; line < error.line; ++line) {
+        auto const nl = plain.indexOf(QLatin1Char{ '\n' }, start);
+        if (nl < 0) {
+            start = plain.size();
+            break;
+        }
+        start = nl + 1;
+    }
+    auto end = QtrSizeArgType{ plain.indexOf(QLatin1Char{ '\n' }, start) };
+    if (end < 0) {
+        end = plain.size();
+    }
+
+    auto cursor = ui_.trackersEdit->textCursor();
+    cursor.setPosition(static_cast<int>(start));
+    cursor.setPosition(static_cast<int>(end), QTextCursor::KeepAnchor);
+    ui_.trackersEdit->setTextCursor(cursor);
+    ui_.trackersEdit->setFocus();
+
+    auto* const box = new QMessageBox{ QMessageBox::Warning, tr("Error"), text, QMessageBox::Ok, this };
+    box->setTextFormat(Qt::PlainText);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->open();
 }
 
 /***
@@ -208,16 +216,16 @@ QString MakeDialog::getSource() const
 
 void MakeDialog::onSourceChanged()
 {
-    builder_.reset();
+    creator_.reset();
 
     if (auto const filename = getSource(); !filename.isEmpty()) {
-        builder_.emplace(filename.toStdString());
+        creator_.emplace(filename.toStdString(), timer_maker_);
     }
 
     updatePiecesLabel();
 
-    if (builder_) {
-        ui_.pieceSizeSlider->setValue(static_cast<int>(log2(builder_->piece_size())));
+    if (creator_) {
+        ui_.pieceSizeSlider->setValue(creator_->piece_size_exponent());
     }
 }
 
@@ -232,6 +240,8 @@ MakeDialog::MakeDialog(Session& session, QWidget* parent)
 
     ui_.sourceFolderButton->setMode(PathButton::DirectoryMode);
     ui_.sourceFileButton->setMode(PathButton::FileMode);
+
+    ui_.pieceSizeSlider->setRange(TorrentCreator::MinPieceSizeExponent, TorrentCreator::MaxPieceSizeExponent);
 
     auto* cr = new ColumnResizer{ this };
     cr->addLayout(ui_.filesSectionLayout);
@@ -286,12 +296,13 @@ void MakeDialog::updatePiecesLabel()
 {
     QString text;
 
-    if (!builder_) {
+    if (!creator_) {
         text = QStringLiteral("<i>%1</i>").arg(tr("No source selected"));
         ui_.pieceSizeSlider->setEnabled(false);
     } else {
-        auto const file_count = builder_->file_count();
-        auto const piece_count = builder_->piece_count();
+        auto const& builder = creator_->builder();
+        auto const file_count = builder.file_count();
+        auto const piece_count = builder.piece_count();
         auto const files = TR_FORMAT_N(
             "{file_count:L} File(s)",
             static_cast<int>(file_count),
@@ -303,22 +314,20 @@ void MakeDialog::updatePiecesLabel()
         //: {files} is "{file_count} File(s)" and {pieces} is "{piece_count} Piece(s)"
         text = TR_FORMAT(
             "{total_size} in {files}; {pieces} @ {piece_size}",
-            fmt::arg("total_size", Formatter::storageToString(builder_->total_size())),
+            fmt::arg("total_size", Formatter::storageToString(builder.total_size())),
             fmt::arg("files", files),
             fmt::arg("pieces", pieces),
-            fmt::arg("piece_size", Formatter::memoryToString(builder_->piece_size())));
+            fmt::arg("piece_size", Formatter::memoryToString(builder.piece_size())));
         ui_.pieceSizeSlider->setEnabled(true);
     }
 
     ui_.sourceSizeLabel->setText(text);
 }
 
-void MakeDialog::onPieceSizeUpdated(int value)
+void MakeDialog::onPieceSizeUpdated(int const value)
 {
-    auto new_size = static_cast<uint64_t>(pow(2, value));
-
-    if (builder_) {
-        builder_->set_piece_size(new_size);
+    if (creator_) {
+        creator_->set_piece_size_exponent(value);
     }
 
     updatePiecesLabel();
