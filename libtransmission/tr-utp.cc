@@ -190,6 +190,7 @@ bool tr_utp_packet(unsigned char const* buf, size_t buflen, struct sockaddr cons
 // NOLINTNEXTLINE(misc-const-correctness)
 void tr_utp_issue_deferred_acks(tr_session* ss)
 {
+    tr_peer_socket_utp::read_received();
     utp_issue_deferred_acks(ss->utp_context);
 }
 
