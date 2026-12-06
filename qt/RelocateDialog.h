@@ -10,21 +10,14 @@
 #include "BaseDialog.h"
 #include "ui_RelocateDialog.h"
 
-class Prefs;
 class Session;
-class TorrentModel;
 
 class RelocateDialog : public BaseDialog
 {
     Q_OBJECT
 
 public:
-    RelocateDialog(
-        Session& session,
-        Prefs const& prefs,
-        TorrentModel const& model,
-        tr::app::TorrentList::Ids ids,
-        QWidget* parent = nullptr);
+    RelocateDialog(Session& session, tr::app::TorrentList::Ids ids, QWidget* parent = nullptr);
     ~RelocateDialog() override = default;
     RelocateDialog(RelocateDialog&&) = delete;
     RelocateDialog(RelocateDialog const&) = delete;
@@ -33,7 +26,6 @@ public:
 
 private slots:
     void onSetLocation();
-    void onMoveToggled(bool b) const;
 
 private:
     [[nodiscard]] QString newLocation() const;
@@ -42,6 +34,4 @@ private:
     tr::app::TorrentList::Ids const ids_;
 
     Ui::RelocateDialog ui_ = {};
-
-    static bool move_flag;
 };

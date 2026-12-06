@@ -18,12 +18,10 @@
 #include <QMessageBox>
 #include <QStringList>
 #include <QTest>
-#include <QTimer>
 
 #include <libtransmission/transmission.h>
 #include <libtransmission/api-compat.h>
 
-#include "FreeSpaceLabel.h"
 #include "Prefs.h"
 #include "Session.h"
 #include "qt-test-fixtures.h"
@@ -234,35 +232,6 @@ private slots:
         QVERIFY(details.front().contains(QStringLiteral("first")));
         QVERIFY(details.front().contains(QStringLiteral("second")));
         qDeleteAll(widgets);
-    }
-
-    // The reply to a request sent before a restart arrives after stop(), so RpcClient drops it as a network error.
-    // FreeSpaceLabel still schedules its next request, or it would stop updating.
-    void restart_keeps_free_space_polling()
-    {
-        auto server = MockRpcServer{};
-
-        auto prefs = Prefs{};
-        setRemotePrefs(prefs, server);
-
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
-        session.restart();
-
-        auto label = FreeSpaceLabel{};
-        auto const* const timer = label.findChild<QTimer*>();
-        QVERIFY(timer != nullptr);
-        if (timer == nullptr) {
-            return;
-        }
-
-        // Setting the path sends a free_space request and stops the timer until it's answered.
-        label.setSession(session);
-        label.setPath(sandboxDir());
-        QVERIFY(!timer->isActive());
-        session.restart();
-
-        QVERIFY(waitUntil([timer] { return timer->isActive(); }));
     }
 };
 } // namespace

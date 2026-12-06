@@ -299,6 +299,10 @@ TEST_F(AppTorrentListTest, lookupsAgree)
     EXPECT_EQ(list_.find(3), nullptr);
     EXPECT_EQ(list_.row_of(3), std::nullopt);
     EXPECT_EQ(ids_of(list_), (Ids{ 2, 4, 6 }));
+
+    // unlisted ids are skipped, and the rest keep the order they were asked in
+    EXPECT_EQ(list_.find(Ids{ 6, 3, 2 }), (std::vector{ list_.find(6), list_.find(2) }));
+    EXPECT_TRUE(std::empty(list_.find(Ids{})));
 }
 
 TEST_F(AppTorrentListTest, findsATorrentByItsHash)
