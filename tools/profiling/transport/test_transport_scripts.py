@@ -566,6 +566,20 @@ class CompareTest(unittest.TestCase):
             compare.main()
         self.assertIn("can't be under /tmp", stderr.getvalue())
 
+    def test_a_failed_configure_leaves_no_cmake_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            build_dir = Path(tmp)
+            cache = build_dir / "CMakeCache.txt"
+
+            def configure(cmd, **_kwargs):  # CMake saves its cache even when configuring fails
+                cache.write_text("")
+                raise subprocess.CalledProcessError(1, cmd)
+
+            with patch.object(compare.subprocess, "run", configure), \
+                    self.assertRaises(subprocess.CalledProcessError):
+                compare.build(build_dir, build_dir, build_dir / "log")
+            self.assertFalse(cache.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

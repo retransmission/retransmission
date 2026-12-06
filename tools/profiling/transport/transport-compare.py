@@ -106,12 +106,17 @@ def git(worktree: Path, *args: str) -> str:
 def build(worktree: Path, build_dir: Path, log: Path) -> None:
     with log.open("w") as out:
         if not (build_dir / "CMakeCache.txt").exists():
-            subprocess.run(
-                ["nice", "-n", "19", "cmake", "-S", str(worktree), "-B", str(build_dir), "-G", "Ninja",
-                 "-DCMAKE_BUILD_TYPE=Release", "-DENABLE_TESTS=ON", "-DENABLE_GTK=OFF", "-DENABLE_QT=OFF",
-                 "-DENABLE_MAC=OFF", "-DENABLE_CLI=OFF", "-DENABLE_DAEMON=OFF", "-DENABLE_UTILS=OFF",
-                 "-DREBUILD_WEB=OFF", "-DRUN_CLANG_TIDY=OFF"],
-                check=True, stdout=out, stderr=subprocess.STDOUT)
+            try:
+                subprocess.run(
+                    ["nice", "-n", "19", "cmake", "-S", str(worktree), "-B", str(build_dir), "-G", "Ninja",
+                     "-DCMAKE_BUILD_TYPE=Release", "-DENABLE_TESTS=ON", "-DENABLE_GTK=OFF", "-DENABLE_QT=OFF",
+                     "-DENABLE_MAC=OFF", "-DENABLE_CLI=OFF", "-DENABLE_DAEMON=OFF", "-DENABLE_UTILS=OFF",
+                     "-DREBUILD_WEB=OFF", "-DRUN_CLANG_TIDY=OFF"],
+                    check=True, stdout=out, stderr=subprocess.STDOUT)
+            except subprocess.CalledProcessError:
+                # CMake saves its cache even when configuring fails; later refs would then skip configuring.
+                (build_dir / "CMakeCache.txt").unlink(missing_ok=True)
+                raise
         subprocess.run(
             ["nice", "-n", "19", "cmake", "--build", str(build_dir), "--target", "transport-benchmark"],
             check=True, stdout=out, stderr=subprocess.STDOUT)
