@@ -19,23 +19,27 @@
 namespace
 {
 
+using tr::app::RequestError;
 using tr::app::RpcClient;
 using tr::app::RpcQueue;
 using tr::app::RpcResponse;
 
 [[nodiscard]] RpcResponse ok_response()
 {
+    return {};
+}
+
+[[nodiscard]] RpcResponse error_response(std::string errmsg)
+{
     auto ret = RpcResponse{};
-    ret.success = true;
+    ret.error = RequestError{ .kind = RequestError::Kind::Refused, .message = std::move(errmsg) };
     return ret;
 }
 
-[[nodiscard]] RpcResponse error_response(std::string errmsg, bool const network_error = false)
+[[nodiscard]] RpcResponse network_error_response()
 {
     auto ret = RpcResponse{};
-    ret.success = false;
-    ret.network_error = network_error;
-    ret.errmsg = std::move(errmsg);
+    ret.error = RequestError{ .kind = RequestError::Kind::ConnectionLost };
     return ret;
 }
 
@@ -52,7 +56,7 @@ TEST(AppRpcQueueTest, runsStepsInOrderAndForwardsResponses)
         })
         .add([&events](RpcResponse const& prev, RpcClient::ResponseFunc done) {
             events.emplace_back("second");
-            EXPECT_TRUE(prev.success);
+            EXPECT_TRUE(prev.success());
             ASSERT_NE(nullptr, prev.args);
             EXPECT_EQ(prev.args->value_if<int64_t>(), 42);
             done(ok_response());
@@ -96,7 +100,10 @@ TEST(AppRpcQueueTest, stepFailureRunsItsErrorHandlerAndStopsTheChain)
                 events.emplace_back("first");
                 done(error_response("boom"));
             },
-            [&events](RpcResponse const& response) { events.emplace_back("handler:" + response.errmsg); })
+            [&events](RpcResponse const& response) {
+                ASSERT_TRUE(response.error);
+                events.emplace_back("handler:" + response.error->message);
+            })
         .add([&events]() { events.emplace_back("second"); })
         .finally([&events]() { events.emplace_back("finally"); })
         .run();
@@ -124,14 +131,18 @@ TEST(AppRpcQueueTest, networkErrorRunsTheErrorHandler)
         .add(
             [&events](RpcClient::ResponseFunc done) {
                 events.emplace_back("first");
-                done(error_response("lost", /*network_error=*/true));
+                done(network_error_response());
             },
-            [&events](RpcResponse const& response) { events.emplace_back("handler:" + response.errmsg); })
+            [&events](RpcResponse const& response) {
+                ASSERT_TRUE(response.error);
+                EXPECT_TRUE(response.error->is_network_error());
+                events.emplace_back("handler");
+            })
         .add([&events]() { events.emplace_back("second"); })
         .finally([&events]() { events.emplace_back("finally"); })
         .run();
 
-    EXPECT_EQ((std::vector<std::string>{ "first", "handler:lost", "finally" }), events);
+    EXPECT_EQ((std::vector<std::string>{ "first", "handler", "finally" }), events);
 }
 
 TEST(AppRpcQueueTest, finallyRunsOnAnEmptyQueue)

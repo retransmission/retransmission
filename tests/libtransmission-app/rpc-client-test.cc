@@ -3,6 +3,7 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -23,15 +24,18 @@
 #include <libtransmission/transmission.h> // tr_sessionInit()
 #include <libtransmission/utils.h> // tr_lib_init()
 #include <libtransmission/variant.h>
+#include <libtransmission/web.h>
 
 #include <libtransmission-app/rpc-client.h>
 
 #include <gtest/gtest.h>
 
+#include "../libtransmission/loopback-server.h"
 #include "mock-rpc-server.h"
 #include "test-fixtures.h"
 
 namespace api_compat = tr::api_compat;
+using tr::app::RequestError;
 using tr::app::RpcClient;
 using tr::app::RpcResponse;
 using namespace std::literals;
@@ -65,16 +69,14 @@ TEST_F(AppRpcClientTest, answersARequestMadeBeforeStartWithANetworkError)
     auto loop = UiLoop{};
     auto client = RpcClient{ loop.marshaler() };
     auto network_responses = 0;
-    auto const tag = client.network_response.connect_scoped(
-        [&network_responses](bool /*is_network_error*/, std::string_view /*message*/) { ++network_responses; });
+    auto const tag = client.network_response.connect_scoped([&network_responses] { ++network_responses; });
 
     auto fut = exec_async(client, TR_KEY_session_get);
     EXPECT_NE(fut.wait_for(0s), std::future_status::ready); // answered on the UI thread, not inside exec()
 
     auto const response = loop.pump_until_ready(fut);
-    EXPECT_FALSE(response.success);
-    EXPECT_TRUE(response.network_error);
-    EXPECT_FALSE(std::empty(response.errmsg));
+    EXPECT_FALSE(response.success());
+    EXPECT_EQ(RequestError{ .kind = RequestError::Kind::NotConnected }, response.error);
     EXPECT_EQ(0, network_responses);
 }
 
@@ -89,7 +91,7 @@ TEST_F(AppRpcClientTest, firstPostUsesDefaultStyleTr4)
 
     auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
     EXPECT_EQ(200, response.http_status);
-    EXPECT_FALSE(response.network_error);
+    EXPECT_FALSE(response.error);
 
     auto const bodies = server.request_bodies();
     ASSERT_FALSE(std::empty(bodies));
@@ -174,22 +176,18 @@ TEST_F(AppRpcClientTest, reportsNetworkErrorWhenServerIsUnreachable)
     auto client = RpcClient{ loop.marshaler() };
     client.start(url_str);
 
-    auto network_error = std::optional<bool>{};
-    auto network_response_message = std::string{};
-    auto const tag = client.network_response.connect_scoped([&](bool const is_network_error, std::string_view const message) {
-        network_error = is_network_error;
-        network_response_message = std::string{ message };
-    });
+    auto signaled_error = std::optional<RequestError>{};
+    auto const tag = client.network_response.connect_scoped([&] { signaled_error = client.network_error(); });
 
     auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
-    EXPECT_TRUE(response.network_error);
-    EXPECT_FALSE(response.success);
+    EXPECT_FALSE(response.success());
     EXPECT_EQ(0, response.http_status);
-    EXPECT_FALSE(std::empty(response.errmsg));
+    ASSERT_TRUE(response.error);
+    EXPECT_EQ(RequestError::Kind::Transport, response.error->kind); // curl's error
+    EXPECT_FALSE(std::empty(response.error->message));
 
-    EXPECT_TRUE(network_error.value_or(false));
-    EXPECT_EQ(response.errmsg, network_response_message);
-    EXPECT_EQ(response.errmsg, client.network_error().value_or(""));
+    EXPECT_EQ(response.error, signaled_error);
+    EXPECT_EQ(response.error, client.network_error());
 }
 
 TEST_F(AppRpcClientTest, aReplyEndsTheNetworkError)
@@ -209,7 +207,7 @@ TEST_F(AppRpcClientTest, aReplyEndsTheNetworkError)
 
     client.start(server.url());
     auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
-    EXPECT_TRUE(response.success) << response.errmsg;
+    EXPECT_TRUE(response.success());
     EXPECT_FALSE(client.has_network_error());
     EXPECT_EQ(1, reconnects);
 
@@ -220,7 +218,31 @@ TEST_F(AppRpcClientTest, aReplyEndsTheNetworkError)
     client.stop();
     EXPECT_FALSE(client.has_network_error());
     client.start(server.url());
-    EXPECT_TRUE(exec_and_wait(client, loop, TR_KEY_session_get).success);
+    EXPECT_TRUE(exec_and_wait(client, loop, TR_KEY_session_get).success());
+    EXPECT_EQ(1, reconnects);
+}
+
+// A refusal is the session's answer, not a network error, so it ends one too.
+TEST_F(AppRpcClientTest, aRefusalEndsTheNetworkError)
+{
+    auto const garbled = MockRpcServer{ /*advertise_tr5=*/true, /*require_auth=*/false, "not json" };
+    auto const refusing = MockRpcServer{ /*advertise_tr5=*/true,
+                                         /*require_auth=*/false,
+                                         R"({"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"Method not found"}})" };
+
+    auto loop = UiLoop{};
+    auto client = RpcClient{ loop.marshaler() };
+    auto reconnects = 0;
+    auto const tag = client.reconnected.connect_scoped([&reconnects] { ++reconnects; });
+
+    client.start(garbled.url());
+    std::ignore = exec_and_wait(client, loop, TR_KEY_session_get);
+    ASSERT_TRUE(client.has_network_error());
+
+    client.start(refusing.url());
+    auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
+    EXPECT_EQ((RequestError{ .kind = RequestError::Kind::Refused, .message = "Method not found" }), response.error);
+    EXPECT_FALSE(client.has_network_error());
     EXPECT_EQ(1, reconnects);
 }
 
@@ -235,8 +257,7 @@ TEST_F(AppRpcClientTest, stopAnswersEachPendingRequestOnceInOrder)
     client.start(server.url());
 
     auto network_responses = 0;
-    auto const tag = client.network_response.connect_scoped(
-        [&network_responses](bool /*is_network_error*/, std::string_view /*message*/) { ++network_responses; });
+    auto const tag = client.network_response.connect_scoped([&network_responses] { ++network_responses; });
 
     auto replies = std::vector<std::pair<int, RpcResponse>>{};
     for (auto const request : { 1, 2 }) {
@@ -253,9 +274,8 @@ TEST_F(AppRpcClientTest, stopAnswersEachPendingRequestOnceInOrder)
 
     ASSERT_EQ(2U, std::size(replies));
     for (auto const& [request, response] : replies) {
-        EXPECT_FALSE(response.success) << request;
-        EXPECT_TRUE(response.network_error) << request;
-        EXPECT_FALSE(std::empty(response.errmsg)) << request;
+        EXPECT_FALSE(response.success()) << request;
+        EXPECT_EQ(RequestError{ .kind = RequestError::Kind::SessionStopped }, response.error) << request;
     }
     EXPECT_EQ(1, replies[0].first);
     EXPECT_EQ(2, replies[1].first);
@@ -276,10 +296,10 @@ TEST_F(AppRpcClientTest, aRestartAfterStopWorksNormally)
     ASSERT_TRUE(loop.pump_until([&lost] { return std::size(lost.request_bodies()) == 1U; }));
     client.stop();
     client.start(server.url());
-    EXPECT_TRUE(loop.pump_until_ready(fut).network_error);
+    EXPECT_TRUE(loop.pump_until_ready(fut).error);
 
     auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
-    EXPECT_TRUE(response.success) << response.errmsg;
+    EXPECT_TRUE(response.success());
     EXPECT_FALSE(client.has_network_error());
     EXPECT_EQ(2U, std::size(server.request_bodies())); // the handshake, then the request
 }
@@ -293,8 +313,7 @@ TEST_F(AppRpcClientTest, stopDropsRepliesToEarlierRequests)
     client.start(server.url());
 
     auto network_responses = 0;
-    auto const tag = client.network_response.connect_scoped(
-        [&network_responses](bool /*is_network_error*/, std::string_view /*message*/) { ++network_responses; });
+    auto const tag = client.network_response.connect_scoped([&network_responses] { ++network_responses; });
 
     auto replies = std::vector<RpcResponse>{};
     client.exec(TR_KEY_session_get, tr_variant::Map{}, [&replies](RpcResponse response) {
@@ -307,15 +326,15 @@ TEST_F(AppRpcClientTest, stopDropsRepliesToEarlierRequests)
     ASSERT_TRUE(loop.pump_until([&loop] { return loop.n_queued() == 2U; }));
     loop.drain();
     ASSERT_EQ(1U, std::size(replies));
-    EXPECT_TRUE(replies.front().network_error);
-    EXPECT_FALSE(replies.front().success);
+    EXPECT_TRUE(replies.front().error);
+    EXPECT_FALSE(replies.front().success());
     EXPECT_EQ(0, network_responses);
     EXPECT_EQ(1U, std::size(server.request_bodies()));
 
     // The stale 409 didn't hand its session id to the restarted client,
     // so the next request repeats the handshake.
     auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
-    EXPECT_TRUE(response.success) << response.errmsg;
+    EXPECT_TRUE(response.success());
     EXPECT_EQ(3U, std::size(server.request_bodies()));
 }
 
@@ -338,10 +357,10 @@ TEST_F(AppRpcClientTest, stopDropsTheRpcStyleOfEarlierReplies)
     // stop()'s answer and the 409
     ASSERT_TRUE(loop.pump_until([&loop] { return loop.n_queued() == 2U; }));
     loop.drain();
-    EXPECT_TRUE(fut.get().network_error);
+    EXPECT_TRUE(fut.get().error);
 
     auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
-    EXPECT_TRUE(response.success) << response.errmsg;
+    EXPECT_TRUE(response.success());
     auto const bodies = tr4_server.request_bodies();
     ASSERT_FALSE(std::empty(bodies));
     for (auto const& body : bodies) {
@@ -362,8 +381,9 @@ TEST_F(AppRpcClientTest, signalsAuthRequiredOn401)
 
     auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
     EXPECT_EQ(401, response.http_status);
-    EXPECT_FALSE(response.success);
-    EXPECT_FALSE(response.network_error);
+    EXPECT_FALSE(response.success());
+    EXPECT_EQ((RequestError{ .kind = RequestError::Kind::UnexpectedReply, .http_status = 401 }), response.error);
+    EXPECT_EQ(response.error, client.network_error());
     EXPECT_EQ(1, auth_signals);
 }
 
@@ -376,11 +396,10 @@ TEST_F(AppRpcClientTest, aStopOnAuthRequiredEndsTheReply)
 
     auto network_responses = 0;
     auto const auth_tag = client.auth_required.connect_scoped([&client] { client.stop(); });
-    auto const response_tag = client.network_response.connect_scoped(
-        [&network_responses](bool /*is_network_error*/, std::string_view /*message*/) { ++network_responses; });
+    auto const response_tag = client.network_response.connect_scoped([&network_responses] { ++network_responses; });
 
     auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
-    EXPECT_TRUE(response.network_error);
+    EXPECT_EQ(RequestError{ .kind = RequestError::Kind::SessionStopped }, response.error);
     EXPECT_EQ(0, network_responses);
     EXPECT_FALSE(client.has_network_error());
 }
@@ -394,22 +413,81 @@ TEST_F(AppRpcClientTest, authenticatesWithSuppliedCredentials)
 
     auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
     EXPECT_EQ(200, response.http_status);
-    EXPECT_TRUE(response.success) << response.errmsg;
+    EXPECT_TRUE(response.success());
     EXPECT_TRUE(server.saw_authorization());
 }
 
-TEST_F(AppRpcClientTest, reportsAnUnparseableBodyAsAnError)
+// A reply that isn't a JSON-RPC response fails its request with a network error,
+// and sets the client's too.
+TEST_F(AppRpcClientTest, reportsABodyThatIsNotJsonRpcAsANetworkError)
 {
-    auto server = MockRpcServer{ /*advertise_tr5=*/false, /*require_auth=*/false, "this is not json" };
+    static auto constexpr Bodies = std::array{ "this is not json"sv, R"({"jsonrpc":"2.0","id":1})"sv };
+
+    for (auto const body : Bodies) {
+        auto server = MockRpcServer{ /*advertise_tr5=*/true, /*require_auth=*/false, std::string{ body } };
+        auto loop = UiLoop{};
+        auto client = RpcClient{ loop.marshaler() };
+        client.start(server.url());
+
+        auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
+        EXPECT_EQ(200, response.http_status) << body;
+        EXPECT_FALSE(response.success()) << body;
+        EXPECT_EQ((RequestError{ .kind = RequestError::Kind::UnexpectedReply, .http_status = 200 }), response.error) << body;
+        EXPECT_EQ(response.error, client.network_error()) << body;
+    }
+}
+
+// An HTTP 413 is the server turning one request down, not a network error, so it ends one.
+TEST_F(AppRpcClientTest, aTooLargeRequestEndsTheNetworkError)
+{
+    auto const garbled = MockRpcServer{ /*advertise_tr5=*/false, /*require_auth=*/false, "not json" };
+    auto const server = tr::test::LoopbackServer::create();
+    ASSERT_TRUE(server);
+    server->setHandler([](evhttp_request* const req) { tr::test::LoopbackServer::reply(req, 413, "Payload Too Large", {}); });
+
     auto loop = UiLoop{};
     auto client = RpcClient{ loop.marshaler() };
-    client.start(server.url());
+    auto reconnects = 0;
+    auto const tag = client.reconnected.connect_scoped([&reconnects] { ++reconnects; });
 
+    client.start(garbled.url());
+    std::ignore = exec_and_wait(client, loop, TR_KEY_session_get);
+    ASSERT_TRUE(client.has_network_error());
+
+    client.start(server->url());
     auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
-    EXPECT_EQ(200, response.http_status);
-    EXPECT_FALSE(response.success);
-    EXPECT_FALSE(response.network_error);
-    EXPECT_FALSE(std::empty(response.errmsg));
+    EXPECT_EQ(413, response.http_status);
+    EXPECT_EQ(RequestError{ .kind = RequestError::Kind::RequestTooLarge }, response.error);
+    EXPECT_FALSE(client.has_network_error());
+    EXPECT_EQ(1, reconnects);
+}
+
+TEST_F(AppRpcClientTest, transportErrorNamesHowTheExchangeFailed)
+{
+    using Kind = RequestError::Kind;
+    using tr::app::detail::transport_error;
+
+    auto response = tr_web::FetchResponse{};
+    response.status = 200;
+    EXPECT_EQ(std::nullopt, transport_error(response));
+
+    // a timeout comes with curl's message, but has a kind of its own
+    response = {};
+    response.errmsg = "curl error: Timeout was reached (28)";
+    response.did_connect = true;
+    response.did_timeout = true;
+    EXPECT_EQ((RequestError{ .kind = Kind::TimedOut }), transport_error(response));
+
+    response = {};
+    response.errmsg = "curl error: Couldn't connect to server (7)";
+    EXPECT_EQ((RequestError{ .kind = Kind::Transport, .message = *response.errmsg }), transport_error(response));
+
+    response = {};
+    EXPECT_EQ((RequestError{ .kind = Kind::CouldNotConnect }), transport_error(response));
+
+    response = {};
+    response.did_connect = true;
+    EXPECT_EQ((RequestError{ .kind = Kind::ConnectionLost }), transport_error(response));
 }
 
 // exec against a real tr_session, exercising the tr_rpc_request_exec dispatch
@@ -422,10 +500,9 @@ TEST_F(AppRpcClientSessionTest, execParsesSuccessResponse)
     client.start(core_);
 
     auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
-    EXPECT_TRUE(response.success);
-    EXPECT_FALSE(response.network_error);
+    EXPECT_TRUE(response.success());
+    EXPECT_FALSE(response.error);
     EXPECT_EQ(200, response.http_status);
-    EXPECT_TRUE(std::empty(response.errmsg));
 
     auto const* const args = response.args_map();
     ASSERT_NE(nullptr, args);
@@ -449,12 +526,12 @@ TEST_F(AppRpcClientSessionTest, stopDropsRepliesToEarlierRequests)
     loop.drain();
 
     ASSERT_EQ(1U, std::size(replies));
-    EXPECT_TRUE(replies.front().network_error);
-    EXPECT_FALSE(replies.front().success);
+    EXPECT_TRUE(replies.front().error);
+    EXPECT_FALSE(replies.front().success());
     EXPECT_EQ(nullptr, replies.front().args);
 
     // the restarted client answers as before
-    EXPECT_TRUE(exec_and_wait(client, loop, TR_KEY_session_get).success);
+    EXPECT_TRUE(exec_and_wait(client, loop, TR_KEY_session_get).success());
 }
 
 TEST_F(AppRpcClientSessionTest, execReportsAnUnknownMethodAsAnError)
@@ -465,9 +542,10 @@ TEST_F(AppRpcClientSessionTest, execReportsAnUnknownMethodAsAnError)
 
     // any quark that isn't an RPC method name will do
     auto const response = exec_and_wait(client, loop, TR_KEY_compact_view);
-    EXPECT_FALSE(response.success);
-    EXPECT_FALSE(response.network_error);
-    EXPECT_FALSE(std::empty(response.errmsg));
+    EXPECT_FALSE(response.success());
+    ASSERT_TRUE(response.error);
+    EXPECT_EQ(RequestError::Kind::Refused, response.error->kind);
+    EXPECT_FALSE(std::empty(response.error->message));
 }
 
 } // namespace

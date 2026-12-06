@@ -10,11 +10,12 @@
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QPushButton>
 
+#include <libtransmission-app/rpc-client.h>
+
 #include "ColumnResizer.h"
 #include "Formatter.h"
 #include "Session.h"
 #include "TrFormat.h"
-#include "Utils.h"
 
 StatsDialog::StatsDialog(Session& session, QWidget* parent)
     : BaseDialog{ parent }
@@ -55,14 +56,15 @@ void StatsDialog::confirmReset()
     box->open();
 }
 
-void StatsDialog::onResetFailed(std::string_view const errmsg)
+void StatsDialog::onResetFailed(tr::app::RequestError const& error)
 {
     auto* const box = new QMessageBox{ QMessageBox::Warning,
                                        windowTitle(),
                                        tr("Couldn't reset statistics"),
                                        QMessageBox::Close,
                                        this };
-    box->setInformativeText(Utils::qstringFromUtf8(errmsg));
+    box->setTextFormat(Qt::PlainText); // the session's message may hold markup
+    box->setInformativeText(Session::errorText(error));
     box->setAttribute(Qt::WA_DeleteOnClose);
     box->open();
 }

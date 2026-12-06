@@ -13,6 +13,7 @@
 
 #include <QtWidgets/QMessageBox>
 
+#include <libtransmission-app/rpc-client.h>
 #include <libtransmission-app/session.h>
 
 #include "Prefs.h"
@@ -36,19 +37,23 @@ public:
 
     void copyMagnetLinkToClipboard(int torrent_id);
 
+    // why a request failed, in words
+    [[nodiscard]] static QString errorText(tr::app::RequestError const& error);
+
 public slots:
     void launchWebInterface() const;
 
 signals:
     void dataReadProgress();
     void dataSendProgress();
-    void networkResponse(bool is_network_error, QString const& message);
+    void networkResponse();
     void httpAuthenticationRequired();
 
 private:
     void onRenameFailed(RenameError const& error) const;
     void onLocationFailed(LocationError const& error) const;
     void onAddReport(AddReport const& report) const;
+    // `text` is rich text, so escape the values in it; `detail` is plain text
     void showMessage(QMessageBox::Icon icon, QString const& title, QString const& text, QString const& detail = {}) const;
 
     sigslot::scoped_connection rename_failed_connection_;

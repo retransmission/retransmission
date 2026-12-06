@@ -993,7 +993,9 @@ void Application::Impl::on_add_report(tr::app::Session::AddReport const& report)
         // picked by count, not ngettext(): no number is shown, and some languages' singular form also covers 21, 31, ...
         show_error(
             std::size(failed) == 1U ? _("Couldn't add torrent") : _("Couldn't add torrents"),
-            list(failed, [](auto const& failure) { return fmt::format("{:s}\n    {:s}", failure.name, failure.errmsg); }));
+            list(failed, [](auto const& failure) {
+                return fmt::format("{:s}\n    {:s}", failure.name, Session::error_text(failure.error));
+            }));
     }
 
     if (auto const& duplicates = report.duplicates; !std::empty(duplicates)) {
@@ -1005,7 +1007,7 @@ void Application::Impl::on_add_report(tr::app::Session::AddReport const& report)
 
 void Application::Impl::on_location_failed(tr::app::Session::LocationError const& error)
 {
-    show_error(_("Couldn't move torrent"), fmt::format("{:s}\n    {:s}", error.location, error.errmsg));
+    show_error(_("Couldn't move torrent"), fmt::format("{:s}\n    {:s}", error.location, Session::error_text(error.error)));
 }
 
 void Application::Impl::on_rename_failed(tr::app::Session::RenameError const& error)
@@ -1015,8 +1017,8 @@ void Application::Impl::on_rename_failed(tr::app::Session::RenameError const& er
             fmt::runtime(_("Couldn't rename '{old_path}' as '{path}': {error}")),
             fmt::arg("old_path", error.old_path),
             fmt::arg("path", error.new_name),
-            fmt::arg("error", error.errmsg)),
-        error.network_error ? Glib::ustring{} : _("Please correct the errors and try again."));
+            fmt::arg("error", Session::error_text(error.error))),
+        error.error.is_network_error() ? Glib::ustring{} : _("Please correct the errors and try again."));
 }
 
 // a modal error box on the main window, if there is one; `secondary` may be empty

@@ -9,6 +9,8 @@
 #include "Session.h"
 #include "Utils.h"
 
+#include <libtransmission-app/rpc-client.h>
+
 #include <libtransmission/values.h>
 
 #include <gtkmm/label.h>
@@ -22,7 +24,6 @@
 
 #include <memory>
 #include <string>
-#include <string_view>
 
 static auto constexpr TR_RESPONSE_RESET = 1;
 
@@ -39,7 +40,7 @@ public:
 private:
     void updateStats();
     void dialogResponse(int response);
-    void onResetFailed(std::string_view errmsg);
+    void onResetFailed(tr::app::RequestError const& error);
 
 private:
     StatsDialog& dialog_;
@@ -97,7 +98,7 @@ void StatsDialog::Impl::updateStats()
     setLabelFromRatio(all_ratio_lb_, total.ratio);
 }
 
-void StatsDialog::Impl::onResetFailed(std::string_view const errmsg)
+void StatsDialog::Impl::onResetFailed(tr::app::RequestError const& error)
 {
     auto w = std::make_shared<Gtk::MessageDialog>(
         dialog_,
@@ -106,7 +107,7 @@ void StatsDialog::Impl::onResetFailed(std::string_view const errmsg)
         TR_GTK_MESSAGE_TYPE(ERROR),
         TR_GTK_BUTTONS_TYPE(CLOSE),
         true);
-    w->set_secondary_text(std::string{ errmsg });
+    w->set_secondary_text(Session::error_text(error));
     w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
     w->show();
 }

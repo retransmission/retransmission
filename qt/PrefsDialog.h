@@ -9,7 +9,7 @@
 #include <functional>
 #include <initializer_list>
 #include <map>
-#include <string_view>
+#include <optional>
 
 #include <sigslot/signal.hpp>
 
@@ -51,7 +51,7 @@ private:
 
     void onUpdateBlocklistClicked();
     void onBlocklistUpdated(int64_t rule_count) const;
-    void onBlocklistUpdateFailed(std::string_view errmsg) const;
+    void onBlocklistUpdateFailed(std::optional<tr::app::RequestError> const& error) const;
     void updateBlocklistLabel();
     void updateLocality();
 
