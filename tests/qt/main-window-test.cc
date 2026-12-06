@@ -6,6 +6,7 @@
 #include <memory>
 
 #include <QApplication>
+#include <QLabel>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -27,6 +28,7 @@ private slots:
     void presentsAWindowThatStartedInTheTray();
     void presentsAWindowThatIsAlreadyShowing();
     void placesTheActivationTokenWhereTheWaylandBackendLooks();
+    void showsTheNetworkLabelForARemoteSession();
 
 private:
     // Built per test so neither one inherits the other's window state.
@@ -98,6 +100,24 @@ void MainWindowTest::placesTheActivationTokenWhereTheWaylandBackendLooks()
     qunsetenv("XDG_ACTIVATION_TOKEN");
     client->window.presentWindow();
     QCOMPARE(qgetenv("XDG_ACTIVATION_TOKEN"), QByteArray{});
+}
+
+// The network label reports RPC traffic with a remote session's daemon.
+void MainWindowTest::showsTheNetworkLabelForARemoteSession()
+{
+    auto dir = QTemporaryDir{};
+    QVERIFY(dir.isValid());
+
+    auto client = std::make_unique<Client>(dir.path());
+    auto const* const label = client->window.findChild<QLabel*>(QStringLiteral("networkLabel"));
+    QVERIFY(label != nullptr);
+
+    // Starting a remote session sends nothing, so no daemon needs to be listening.
+    client->prefs.set(TR_KEY_remote_session_enabled, true);
+    client->session.start();
+
+    // The window starts in the tray, so ask whether the label would show with it.
+    QVERIFY(label->isVisibleTo(&client->window));
 }
 
 } // namespace
