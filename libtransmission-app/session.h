@@ -102,6 +102,8 @@ public:
     void start_embedded(bool paused = false);
 
     // Disconnects from the session, forgets its info and torrents, and fires `stopped`.
+    // First saves settings.json when it ends an embedded session that `start()` started,
+    // or during `shut_down()`. libtransmission never saves an embedded session's settings.
     // `tr_sessionClose()` can wait on trackers for seconds, so an embedded session
     // closes on another thread: `is_closing()` until `closed` fires on the UI thread.
     // Cancels a start that is waiting on an earlier close.
@@ -109,10 +111,18 @@ public:
 
     void restart();
 
-    // For a client that has left the screen and is quitting: `save_prefs()`, then
-    // `stop()`. Ends the process if it is still running after `ShutdownGracePeriod`,
+    // For a client that has left the screen and is quitting: `stop()`, which saves settings.json.
+    // From then on `send()` delivers no reply, so nothing fails in front of a user who has quit,
+    // e.g. a rename that `stop()` answers with "session stopped". The Session can't start again.
+    // Ends the process if it is still running after `ShutdownGracePeriod`,
     // since a stuck close would otherwise leave a process the user can't see or quit.
+    // Does nothing after the first call.
     void shut_down();
+
+    [[nodiscard]] constexpr bool is_shutting_down() const noexcept
+    {
+        return shutting_down_;
+    }
 
     [[nodiscard]] bool is_closing() const noexcept
     {
@@ -500,8 +510,8 @@ public:
     }
 
     // Issues `method` and runs `on_done` with the reply unless this Session has
-    // been destroyed by then. Every request goes through here, this class's own
-    // and a client's, so no reply ever reaches a dead Session.
+    // been destroyed or shut down by then. Every request goes through here, this
+    // class's own and a client's, so no reply ever reaches a dead Session.
     void send(tr_quark method, tr_variant::Map params = {}, RpcClient::ResponseFunc on_done = {});
 
     // Copy the session's settings, e.g. a `session_get` response, into Prefs without echoing them back to the session.
@@ -539,10 +549,6 @@ public:
     // nullopt when there is no embedded session.
     [[nodiscard]] std::optional<tr::Settings> embedded_settings() const;
 
-    // Writes settings.json: the app prefs plus the embedded session's own settings.
-    // Comes before `stop()`, which ends the embedded session.
-    void save_prefs() const;
-
 protected:
     void set_session_type(std::optional<Type> type);
     void set_busy(bool busy);
@@ -578,7 +584,16 @@ protected:
     // how many `session_set` requests for `key` await their reply
     [[nodiscard]] size_t pending_session_sets(tr_quark key) const noexcept;
 
+    // `shut_down()`'s exit timer. A test overrides it to keep its process.
+    virtual void exit_if_shutdown_hangs();
+
 private:
+    // Writes settings.json in `config_dir()`: the app prefs, plus the embedded session's
+    // own settings. Sends nothing: a daemon got each change as a `session_set` when it was
+    // made, and saves its settings itself. So while connected to one, the file keeps the
+    // session settings it had, and the next embedded session starts from them.
+    void save_prefs() const;
+
     // Which torrents a `torrent_get` names. Owned, so it can ride in a reply closure.
     // Only `All` lets the reply remove by absence.
     struct TorrentScope {
@@ -688,6 +703,7 @@ private:
     Tag next_tag_ = 1; // 0 is never issued
     bool busy_ = false;
     bool importing_settings_ = false;
+    bool shutting_down_ = false;
     bool last_location_move_ = true;
 
     // the core prefs with a `session_set` in flight, one entry per request

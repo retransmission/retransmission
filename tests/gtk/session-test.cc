@@ -159,14 +159,15 @@ TEST_F(GtkSessionTest, setPrefSyncsSessionPrefsToTheSession)
     EXPECT_TRUE(wait_for([this]() { return tr_sessionGetPeerLimit(session_) == new_limit; }));
 }
 
-// set_pref() saves settings.json, and the saved copy holds the app pref that was set.
-TEST_F(GtkSessionTest, setPrefSavesSettings)
+// set_pref() leaves settings.json alone, and stopping the session saves the pref.
+TEST_F(GtkSessionTest, setPrefIsSavedWhenTheSessionStops)
 {
     auto const old_value = prefs_->get<bool>(TR_KEY_compact_view);
     core_->set_pref(TR_KEY_compact_view, !old_value);
+    EXPECT_EQ(old_value, tr::app::Prefs{ sandbox_dir() }.get<bool>(TR_KEY_compact_view));
 
-    auto const reloaded = tr::app::Prefs{ sandbox_dir() };
-    EXPECT_EQ(!old_value, reloaded.get<bool>(TR_KEY_compact_view));
+    core_->stop();
+    EXPECT_EQ(!old_value, tr::app::Prefs{ sandbox_dir() }.get<bool>(TR_KEY_compact_view));
 }
 
 // Importing copies the session's own values into Prefs without echoing them back.
