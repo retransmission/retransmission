@@ -763,6 +763,7 @@ private:
     void onAddWhitelistClicked();
     void onRemoveWhitelistClicked();
     void refreshRPCSensitivity();
+    void refresh_rpc_server_gate();
 
     void onLaunchClutchCB() const;
 
@@ -776,10 +777,16 @@ private:
     Gtk::CheckButton* rpc_tb_;
     Gtk::CheckButton* auth_tb_;
     Gtk::CheckButton* whitelist_tb_;
+    Gtk::Button* web_client_button_;
 
     Glib::RefPtr<Gtk::ListStore> store_;
     std::vector<Gtk::Widget*> auth_widgets_;
     std::vector<Gtk::Widget*> whitelist_widgets_;
+
+    // sensitive while the session's RPC server is enabled
+    std::vector<Gtk::Widget*> rpc_bound_widgets_;
+
+    sigslot::scoped_connection type_changed_tag_;
 };
 
 RemotePage::WhitelistModelColumns const RemotePage::whitelist_cols;
@@ -858,6 +865,12 @@ void RemotePage::refreshRPCSensitivity()
     auto const have_addr = sel->get_selected();
     auto const n_rules = store_->children().size();
 
+    for (auto* const widget : rpc_bound_widgets_) {
+        widget->set_sensitive(rpc_active);
+    }
+
+    web_client_button_->set_sensitive(core_->has_web_client());
+
     for (auto* const widget : auth_widgets_) {
         widget->set_sensitive(rpc_active && auth_active);
     }
@@ -886,10 +899,16 @@ RemotePage::RemotePage(
     , rpc_tb_(init_check_button("enable_rpc_check", TR_KEY_rpc_enabled))
     , auth_tb_(init_check_button("enable_rpc_auth_check", TR_KEY_rpc_authentication_required))
     , whitelist_tb_(init_check_button("rpc_whitelist_check", TR_KEY_rpc_whitelist_enabled))
+    , web_client_button_(get_widget<Gtk::Button>("open_web_client_button"))
+    , rpc_bound_widgets_{
+        get_widget<Gtk::Label>("rpc_port_label"),
+        get_widget<Gtk::SpinButton>("rpc_port_spin"),
+        auth_tb_,
+        whitelist_tb_,
+    }
 {
     rpc_tb_->signal_toggled().connect([this] { refreshRPCSensitivity(); });
-    auto* const open_button = get_widget<Gtk::Button>("open_web_client_button");
-    open_button->signal_clicked().connect([this] { onLaunchClutchCB(); });
+    web_client_button_->signal_clicked().connect([this] { onLaunchClutchCB(); });
 
     init_spin_button<uint16_t>("rpc_port_spin", TR_KEY_rpc_port, 0, std::numeric_limits<uint16_t>::max(), 1);
 
@@ -934,28 +953,27 @@ RemotePage::RemotePage(
         add_button->signal_clicked().connect([this] { onAddWhitelistClicked(); });
     }
 
+    refresh_rpc_server_gate();
+    type_changed_tag_ = core_->type_changed.connect_scoped(&RemotePage::refresh_rpc_server_gate, this);
+}
+
+// Only a session with RPC server settings shows them. Each widget's own rule decides within that.
+void RemotePage::refresh_rpc_server_gate()
+{
+    auto const supported = core_->has_rpc_server_settings();
+    rpc_tb_->set_sensitive(supported);
     refreshRPCSensitivity();
 
-    if (!core_->has_rpc_server_settings()) {
-        auto widgets = std::vector<Gtk::Widget*>{
-            rpc_tb_,
-            get_widget<Gtk::Label>("rpc_port_label"),
-            get_widget<Gtk::SpinButton>("rpc_port_spin"),
-            auth_tb_,
-            whitelist_tb_,
-            remove_button_,
-        };
-        widgets.insert(std::end(widgets), std::begin(auth_widgets_), std::end(auth_widgets_));
-        widgets.insert(std::end(widgets), std::begin(whitelist_widgets_), std::end(whitelist_widgets_));
-
-        // .ui binds some of these to the check's state, which can't change once it's insensitive
-        for (auto* const widget : widgets) {
-            widget->set_sensitive(false);
+    auto widgets = std::vector<Gtk::Widget*>{ rpc_tb_, remove_button_ };
+    widgets.insert(std::end(widgets), std::begin(rpc_bound_widgets_), std::end(rpc_bound_widgets_));
+    widgets.insert(std::end(widgets), std::begin(auth_widgets_), std::end(auth_widgets_));
+    widgets.insert(std::end(widgets), std::begin(whitelist_widgets_), std::end(whitelist_widgets_));
+    for (auto* const widget : widgets) {
+        if (supported) {
+            widget->set_has_tooltip(false);
+        } else {
             widget->set_tooltip_text(_("Not supported by remote sessions"));
         }
-
-        // the remote session's own web client
-        open_button->set_sensitive(true);
     }
 }
 

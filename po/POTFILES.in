@@ -17,6 +17,7 @@ gtk/PathButton.cc
 gtk/PrefsDialog.cc
 gtk/RelocateDialog.cc
 gtk/Session.cc
+gtk/SessionDialog.cc
 gtk/StatsDialog.cc
 gtk/SystemTrayIcon.cc
 gtk/Torrent.cc
@@ -35,6 +36,7 @@ gtk/ui/gtk3/MessageLogWindow.ui
 gtk/ui/gtk3/OptionsDialog.ui
 gtk/ui/gtk3/PrefsDialog.ui
 gtk/ui/gtk3/RelocateDialog.ui
+gtk/ui/gtk3/SessionDialog.ui
 gtk/ui/gtk3/StatsDialog.ui
 gtk/ui/gtk3/TorrentUrlChooserDialog.ui
 gtk/ui/gtk4/AboutDialog.ui
@@ -49,6 +51,7 @@ gtk/ui/gtk4/MessageLogWindow.ui
 gtk/ui/gtk4/OptionsDialog.ui
 gtk/ui/gtk4/PrefsDialog.ui
 gtk/ui/gtk4/RelocateDialog.ui
+gtk/ui/gtk4/SessionDialog.ui
 gtk/ui/gtk4/StatsDialog.ui
 gtk/ui/gtk4/TorrentUrlChooserDialog.ui
 gtk/Utils.cc

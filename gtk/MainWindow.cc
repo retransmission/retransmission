@@ -26,6 +26,7 @@
 
 #include <gdkmm/cursor.h>
 #include <gdkmm/rectangle.h>
+#include <gtkmm/button.h>
 #include <gtkmm/image.h>
 #include <gtkmm/label.h>
 #include <gtkmm/menubutton.h>
@@ -48,6 +49,8 @@
 #include <glibmm/ustring.h>
 #include <glibmm/variant.h>
 
+#include <sigslot/signal.hpp>
+
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 #include <gtkmm/listitemfactory.h>
 #include <gtkmm/multiselection.h>
@@ -62,6 +65,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <memory>
 #include <string>
 
@@ -145,6 +149,10 @@ private:
 
     void update_filter_notice(guint visible_count);
 
+    // the title and the network indicator name the daemon, while there is one
+    void refresh_daemon_indicators();
+    void refresh_network_indicator();
+
     void onOptionsClicked();
     void alt_speed_toggled_cb();
 
@@ -180,7 +188,12 @@ private:
     Gtk::Label* stats_lb_ = nullptr;
     Gtk::Image* alt_speed_image_ = nullptr;
     Gtk::ToggleButton* alt_speed_button_ = nullptr;
+    Gtk::Button* network_button_ = nullptr;
+    Gtk::Image* network_image_ = nullptr;
     sigc::connection pref_handler_id_;
+    sigc::connection network_timer_;
+    sigslot::scoped_connection source_changed_tag_;
+    sigslot::scoped_connection stopped_tag_;
     IF_GTKMM4(Gtk::PopoverMenu*, Gtk::Menu*) popup_menu_ = nullptr;
 };
 
@@ -370,6 +383,7 @@ void MainWindow::Impl::prefsChanged(tr_quark const key)
 
 MainWindow::Impl::~Impl()
 {
+    network_timer_.disconnect();
     pref_handler_id_.disconnect();
 }
 
@@ -657,6 +671,87 @@ MainWindow::MainWindow(
     app.add_window(*this);
 }
 
+void MainWindow::Impl::refresh_daemon_indicators()
+{
+    auto const endpoint = core_->daemon_endpoint();
+
+    if (endpoint) {
+        window_.set_title(
+            fmt::format(
+                fmt::runtime(_("{appname} - {host}:{port}")),
+                fmt::arg("appname", Glib::get_application_name().raw()),
+                fmt::arg("host", endpoint->host),
+                fmt::arg("port", endpoint->port)));
+    } else {
+        window_.set_title(Glib::get_application_name());
+    }
+
+    network_timer_.disconnect();
+    network_button_->set_visible(endpoint.has_value());
+    if (endpoint) {
+        refresh_network_indicator();
+        network_timer_ = Glib::signal_timeout().connect_seconds(
+            [this] {
+                refresh_network_indicator();
+                return true;
+            },
+            1U);
+    }
+}
+
+void MainWindow::Impl::refresh_network_indicator()
+{
+    using Status = tr::app::Session::ConnectionStatus;
+    auto const status = core_->connection_status();
+
+    auto const icon_name = [&status] {
+        switch (status.activity) {
+        case Status::Activity::Error:
+            return "network-error-symbolic";
+        case Status::Activity::SendingAndReceiving:
+            return "network-transmit-receive-symbolic";
+        case Status::Activity::Sending:
+            return "network-transmit-symbolic";
+        case Status::Activity::Receiving:
+            return "network-receive-symbolic";
+        case Status::Activity::Idle:
+            break;
+        }
+        return "network-idle-symbolic";
+    }();
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    network_image_->set_from_icon_name(icon_name);
+#else
+    network_image_->set_from_icon_name(icon_name, Gtk::ICON_SIZE_MENU);
+#endif
+
+    auto const endpoint = core_->daemon_endpoint();
+    auto const host = endpoint ? endpoint->host : std::string{};
+    auto const health = [&status, &host, this] -> std::string {
+        switch (status.health) {
+        case Status::Health::Error:
+            if (auto const& error = core_->network_error()) {
+                return Session::error_text(*error);
+            }
+            return {};
+        case Status::Health::NoReplyYet:
+            return fmt::format(fmt::runtime(_("{host} has not responded yet")), fmt::arg("host", host));
+        case Status::Health::Responding:
+            return fmt::format(fmt::runtime(_("{host} is responding")), fmt::arg("host", host));
+        case Status::Health::LastResponded:
+            return fmt::format(
+                fmt::runtime(_("{host} last responded {time_span} ago")),
+                fmt::arg("host", host),
+                fmt::arg("time_span", tr_format_time(status.since_last_reply.count())));
+        case Status::Health::NotResponding:
+            break;
+        }
+        return fmt::format(fmt::runtime(_("{host} is not responding")), fmt::arg("host", host));
+    }();
+
+    network_button_->set_tooltip_text(fmt::format("{:s}\n{:s}", health, _("Click to change the session")));
+}
+
 MainWindow::~MainWindow() = default;
 
 MainWindow::Impl::Impl(
@@ -679,9 +774,10 @@ MainWindow::Impl::Impl(
     , stats_lb_(gtr_get_widget<Gtk::Label>(builder, "statistics_label"))
     , alt_speed_image_(gtr_get_widget<Gtk::Image>(builder, "alt_speed_button_image"))
     , alt_speed_button_(gtr_get_widget<Gtk::ToggleButton>(builder, "alt_speed_button"))
+    , network_button_(gtr_get_widget<Gtk::Button>(builder, "network_button"))
+    , network_image_(gtr_get_widget<Gtk::Image>(builder, "network_button_image"))
 {
     /* make the window */
-    window.set_title(Glib::get_application_name());
     window.set_default_size(prefs_.get<int>(TR_KEY_main_window_width), prefs_.get<int>(TR_KEY_main_window_height));
 #if !GTKMM_CHECK_VERSION(4, 0, 0)
     window.move(prefs_.get<int>(TR_KEY_main_window_x), prefs_.get<int>(TR_KEY_main_window_y));
@@ -748,6 +844,10 @@ MainWindow::Impl::Impl(
     prefsChanged(TR_KEY_show_toolbar);
     prefsChanged(TR_KEY_alt_speed_enabled);
     pref_handler_id_ = core_->signal_prefs_changed().connect(sigc::mem_fun(*this, &Impl::prefsChanged));
+
+    refresh_daemon_indicators();
+    source_changed_tag_ = core_->source_changed.connect_scoped(&Impl::refresh_daemon_indicators, this);
+    stopped_tag_ = core_->stopped.connect_scoped(&Impl::refresh_daemon_indicators, this);
 
     refresh();
 
