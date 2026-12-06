@@ -214,6 +214,7 @@ private:
     void on_add_prompt(tr::app::AddData const& add, tr::app::AddOptions const& options);
     void on_add_report(tr::app::Session::AddReport const& report);
     void on_location_failed(tr::app::Session::LocationError const& error);
+    void on_rename_failed(tr::app::Session::RenameError const& error);
     void show_error(Glib::ustring const& primary, Glib::ustring const& secondary);
     void on_prefs_changed(tr_quark key);
 
@@ -261,6 +262,7 @@ private:
     sigslot::scoped_connection add_prompt_tag_;
     sigslot::scoped_connection add_report_tag_;
     sigslot::scoped_connection location_failed_tag_;
+    sigslot::scoped_connection rename_failed_tag_;
     sigslot::scoped_connection add_fetch_tag_;
 
     // why a logout should wait, while the session closes
@@ -694,6 +696,7 @@ void Application::Impl::app_setup()
     add_prompt_tag_ = core_->torrent_add_prompt.connect_scoped(&Impl::on_add_prompt, this);
     add_report_tag_ = core_->torrent_add_report.connect_scoped(&Impl::on_add_report, this);
     location_failed_tag_ = core_->torrent_location_failed.connect_scoped(&Impl::on_location_failed, this);
+    rename_failed_tag_ = core_->torrent_rename_failed.connect_scoped(&Impl::on_rename_failed, this);
     add_fetch_tag_ = core_->add_fetch_changed.connect_scoped([this] {
         if (wind_ != nullptr) {
             wind_->set_busy(core_->add_fetch_pending());
@@ -994,7 +997,18 @@ void Application::Impl::on_location_failed(tr::app::Session::LocationError const
     show_error(_("Couldn't move torrent"), fmt::format("{:s}\n    {:s}", error.location, error.errmsg));
 }
 
-// a modal error box on the main window, if there is one
+void Application::Impl::on_rename_failed(tr::app::Session::RenameError const& error)
+{
+    show_error(
+        fmt::format(
+            fmt::runtime(_("Couldn't rename '{old_path}' as '{path}': {error}")),
+            fmt::arg("old_path", error.old_path),
+            fmt::arg("path", error.new_name),
+            fmt::arg("error", error.errmsg)),
+        error.network_error ? Glib::ustring{} : _("Please correct the errors and try again."));
+}
+
+// a modal error box on the main window, if there is one; `secondary` may be empty
 void Application::Impl::show_error(Glib::ustring const& primary, Glib::ustring const& secondary)
 {
     if (wind_ == nullptr) {
@@ -1008,7 +1022,9 @@ void Application::Impl::show_error(Glib::ustring const& primary, Glib::ustring c
         TR_GTK_MESSAGE_TYPE(ERROR),
         TR_GTK_BUTTONS_TYPE(CLOSE),
         true);
-    w->set_secondary_text(secondary);
+    if (!std::empty(secondary)) {
+        w->set_secondary_text(secondary);
+    }
     w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
     w->show();
 }
