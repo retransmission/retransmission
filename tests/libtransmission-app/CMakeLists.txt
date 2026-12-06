@@ -32,6 +32,7 @@ target_sources(libtransmission-app-test
 		torrent-keys-test.cc
 		torrent-list-test.cc
 		torrent-sort-test.cc
+		torrent-status-test.cc
 		torrent-test.cc
 		tracker-status-test.cc
 		transfer-stats-test.cc
