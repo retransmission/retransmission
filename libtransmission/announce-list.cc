@@ -4,6 +4,7 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
+#include <atomic>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -140,8 +141,8 @@ tr_tracker_tier_t tr_announce_list::nextTier() const
 
 tr_tracker_id_t tr_announce_list::next_unique_id() noexcept
 {
-    static tr_tracker_id_t id = 0;
-    return id++;
+    static auto id = std::atomic<tr_tracker_id_t>{ 0 };
+    return id.fetch_add(1U, std::memory_order_relaxed);
 }
 
 tr_announce_list::trackers_t::iterator tr_announce_list::find(tr_tracker_id_t id)
