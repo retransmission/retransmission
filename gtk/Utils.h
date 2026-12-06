@@ -106,7 +106,6 @@ template<typename T>
     return dummy_value.create_param_spec(name, nick, blurb, TR_GLIB_PARAM_FLAGS(READABLE));
 }
 
-void gtr_open_file(std::string_view base, std::string_view relative_path);
 void gtr_open_file(std::string_view filename);
 void gtr_open_uri(std::string_view uri);
 

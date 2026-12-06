@@ -184,7 +184,9 @@ void Torrent::Impl::notify_property_changes(Fields const& fields) const
 {
     static auto constexpr PropertiesFields = std::to_array<std::pair<Property, Fields>>({
         { Property::ICON,
-          Shared::metadata_percent_complete_fields() | Shared::fields<TR_KEY_is_folder, TR_KEY_primary_mime_type>() },
+          Shared::metadata_percent_complete_fields() |
+              Shared::is_folder_fields() |
+              Shared::fields<TR_KEY_primary_mime_type>() },
         { Property::NAME, Shared::fields<TR_KEY_name>() },
         { Property::PERCENT_DONE, Shared::activity_percent_done_fields() },
         { Property::PERCENT_DONE_TEXT, Shared::activity_percent_done_fields() },

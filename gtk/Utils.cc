@@ -13,7 +13,6 @@
 #include <libtransmission/macros.h>
 #include <libtransmission/string-utils.h>
 #include <libtransmission/torrent-metainfo.h>
-#include <libtransmission/tr-strbuf.h>
 #include <libtransmission/types.h> // TR_PRI_*
 #include <libtransmission/values.h>
 #include <libtransmission/version.h> /* SHORT_VERSION_STRING */
@@ -565,12 +564,6 @@ void gtr_object_notify_emit(Glib::ObjectBase& object)
 std::string gtr_get_help_uri(std::string_view const relative_path)
 {
     return fmt::format("{:s}/gtk/{}.{}x/{}", TR_PROJ_URL_HELP, MAJOR_VERSION, MINOR_VERSION / 10, relative_path);
-}
-
-void gtr_open_file(std::string_view const base, std::string_view const relative_path)
-{
-    auto const filename = tr_pathbuf{ base, "/"sv, relative_path };
-    gtr_open_file(filename.sv());
 }
 
 void gtr_open_file(std::string_view const filename)
