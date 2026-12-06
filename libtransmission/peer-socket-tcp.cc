@@ -8,7 +8,7 @@
 #else
 #include <sys/socket.h>
 #include <netinet/in.h>
-#include <netinet/tcp.h> // TCP_CONGESTION
+#include <netinet/tcp.h> // TCP_CONGESTION, TCP_INFO, TCP_CONNECTION_INFO
 #endif
 
 #include <utility> // std::cmp_equal
@@ -151,6 +151,47 @@ void set_congestion_control([[maybe_unused]] tr_socket_t const s, [[maybe_unused
 #endif
 }
 
+// What the kernel reports about the connection. The round-trip times stay empty until its first sample.
+[[nodiscard]] tr_peer_transport_stat get_transport_stats([[maybe_unused]] tr_socket_t const s)
+{
+    auto stats = tr_peer_transport_stat{};
+#if defined(TCP_INFO) && (defined(__linux__) || defined(__FreeBSD__))
+    auto info = tcp_info{};
+    auto len = socklen_t{ sizeof(info) };
+    if (getsockopt(s, IPPROTO_TCP, TCP_INFO, &info, &len) != 0) {
+        return stats;
+    }
+    if (info.tcpi_rtt != 0U) {
+        stats.rtt_usec = info.tcpi_rtt;
+        stats.rtt_var_usec = info.tcpi_rttvar;
+    }
+    stats.path_mtu = info.tcpi_snd_mss;
+#ifdef __linux__
+    // Linux counts the congestion window in segments
+    stats.send_window = uint64_t{ info.tcpi_snd_cwnd } * info.tcpi_snd_mss;
+    stats.retransmits = info.tcpi_total_retrans;
+#else
+    stats.send_window = info.tcpi_snd_cwnd;
+    stats.retransmits = info.tcpi_snd_rexmitpack;
+#endif
+#elif defined(TCP_CONNECTION_INFO)
+    auto info = tcp_connection_info{};
+    auto len = socklen_t{ sizeof(info) };
+    if (getsockopt(s, IPPROTO_TCP, TCP_CONNECTION_INFO, &info, &len) != 0) {
+        return stats;
+    }
+    // macOS reports the round-trip times in milliseconds
+    if (info.tcpi_srtt != 0U) {
+        stats.rtt_usec = info.tcpi_srtt * 1000U;
+        stats.rtt_var_usec = info.tcpi_rttvar * 1000U;
+    }
+    stats.send_window = info.tcpi_snd_cwnd;
+    stats.path_mtu = info.tcpi_maxseg;
+    stats.retransmits = info.tcpi_txretransmitpackets;
+#endif
+    return stats;
+}
+
 class tr_peer_socket_tcp_impl final
     : public tr_peer_socket_tcp
     , public std::enable_shared_from_this<tr_peer_socket_tcp_impl>
@@ -266,6 +307,11 @@ public:
     [[nodiscard]] constexpr tr_transport_protocol type() const noexcept override
     {
         return tr_transport_protocol::TCP;
+    }
+
+    [[nodiscard]] tr_peer_transport_stat transport_stats() const override
+    {
+        return is_connected() ? get_transport_stats(sock_) : tr_peer_transport_stat{};
     }
 
 protected:

@@ -348,7 +348,12 @@ Files are returned in the order they are laid out in the torrent. References to 
 | `wanted` | boolean | tr_file_view
 | `priority` | number | tr_file_view
 
-`peers`: an array of objects, each containing:
+`peers`: an array of objects, one per peer the torrent knows of.
+Connected peers come first. Not-connected peers follow with `is_connected: false`;
+their connection-only keys (rates, bytes, progress, choke/interest state, `client_name`, `peer_id`, `flag_str`, `is_encrypted`, `is_incoming`, `is_utp`, `supports_pex`) hold neutral values.
+Times are epoch seconds; 0 means never. A `null` boolean means not yet known.
+The transport keys from `tr_peer_transport_stat` are `null` where the connection's transport or the platform does not report them, and for not-connected peers.
+TCP reports them on Linux, FreeBSD and macOS. µTP reports the queuing delays, plus `path_mtu` and `retransmits` in libutp builds that keep statistics; libutp has no accessor yet for the others.
 
 | Key | Value Type | transmission.h source
 |:--|:--|:--
@@ -374,7 +379,37 @@ Files are returned in the order they are laid out in the torrent. References to 
 | `progress`              | double     | tr_peer_stat; an estimate before the torrent has metadata, afterwards `have_total` / `total_size`
 | `rate_to_client` (B/s)  | number     | tr_peer_stat
 | `rate_to_peer` (B/s)    | number     | tr_peer_stat
-| `supports_holepunch`    | boolean    | tr_peer_stat
+| `supports_holepunch`   | boolean or null | tr_peer_stat; tr_known_peer_stat for not-connected peers
+| `supports_pex`         | boolean    | tr_peer_stat: we and the peer swap peer lists (PEX)
+| `canonical_priority`      | number          | tr_known_peer_stat: BEP 40 priority
+| `connection_changed_time` | number          | tr_known_peer_stat: last connect or disconnect
+| `from_best`               | string          | tr_known_peer_stat: most trusted source: `incoming`, `lpd`, `tracker`, `dht`, `pex`, `resume`, `ltep` or `holepunch`
+| `from_first`              | string          | tr_known_peer_stat: where the peer was first found; same values as `from_best`
+| `fruitless_count`         | number          | tr_known_peer_stat: consecutive connections that transferred no piece data
+| `holepunch_attempts`      | number          | tr_known_peer_stat
+| `is_banned`               | boolean         | tr_known_peer_stat
+| `is_blocklisted`          | boolean         | tr_known_peer_stat
+| `is_connectable`          | boolean or null | tr_known_peer_stat
+| `is_connected`            | boolean         | tr_known_peer_stat
+| `is_connecting`           | boolean         | tr_known_peer_stat: outgoing handshake in progress
+| `is_inactive`             | boolean         | tr_known_peer_stat: idle over an hour; pruned first
+| `is_seed`                 | boolean         | tr_known_peer_stat
+| `last_attempt_time`       | number          | tr_known_peer_stat
+| `last_piece_data_time`    | number          | tr_known_peer_stat
+| `next_attempt_time`       | number          | tr_known_peer_stat: earliest reconnect; 0 while connected or connecting
+| `prefers_encryption`      | boolean or null | tr_known_peer_stat
+| `supports_utp`            | boolean or null | tr_known_peer_stat
+| `icmp_too_big`            | number or null  | tr_peer_transport_stat: µTP only; ICMP "fragmentation needed" or "packet too big" reports received
+| `mtu_probes`              | number or null  | tr_peer_transport_stat: µTP only; path MTU probes sent
+| `mtu_probes_lost`         | number or null  | tr_peer_transport_stat: µTP only; path MTU probes lost
+| `path_mtu` (bytes)        | number or null  | tr_peer_transport_stat: the largest payload a packet on this path carries; TCP's MSS, or a µTP packet's UDP payload
+| `peer_window` (bytes)     | number or null  | tr_peer_transport_stat: µTP only; the receive window the peer advertised last
+| `queue_delay_ours` (µs)   | number or null  | tr_peer_transport_stat: µTP only; the one-way queuing delay LEDBAT measures on our side
+| `queue_delay_theirs` (µs) | number or null  | tr_peer_transport_stat: µTP only; the same, measured by the peer
+| `retransmits`             | number or null  | tr_peer_transport_stat: packets sent again
+| `rtt` (µs)                | number or null  | tr_peer_transport_stat: smoothed round-trip time
+| `rtt_var` (µs)            | number or null  | tr_peer_transport_stat: round-trip time variation
+| `send_window` (bytes)     | number or null  | tr_peer_transport_stat: the congestion window: bytes that may be in flight unacknowledged
 
 `peers_from`: an object containing:
 
@@ -1196,3 +1231,39 @@ Transmission 4.2.0 (`rpc_version_semver` 6.1.0, `rpc_version`: 20)
 | `session_set` | new arg `blocklist_updates_enabled`
 | `session_stats` | :warning: **DEPRECATED** `active_torrent_count`. Use `unpaused_torrent_count` instead; it will be removed in Transmission 5.0.0.
 | `session_get` | :warning: **DEPRECATED** `cache_size_mib`. The memory cache is being removed, making this setting moot. The setting will still be gettable and settable via RPC `session_get` and `session_set` until Transmission 5.0.0 to avoid client breakage, but it will be otherwise unused in libtransmission. Clients should stop using this key.
+
+Transmission 4.2.0 (`rpc_version_semver` 7.0.0, `rpc_version`: 21)
+
+| Method | Description
+|:---|:---
+| `torrent_get` | :bomb: `peers` now also lists peers that are not connected; filter on `is_connected`
+| `torrent_get` | new arg `peers.canonical_priority`
+| `torrent_get` | new arg `peers.connection_changed_time`
+| `torrent_get` | new arg `peers.from_best`
+| `torrent_get` | new arg `peers.from_first`
+| `torrent_get` | new arg `peers.fruitless_count`
+| `torrent_get` | new arg `peers.holepunch_attempts`
+| `torrent_get` | new arg `peers.is_banned`
+| `torrent_get` | new arg `peers.is_blocklisted`
+| `torrent_get` | new arg `peers.is_connectable`
+| `torrent_get` | new arg `peers.is_connected`
+| `torrent_get` | new arg `peers.is_connecting`
+| `torrent_get` | new arg `peers.is_inactive`
+| `torrent_get` | new arg `peers.is_seed`
+| `torrent_get` | new arg `peers.last_attempt_time`
+| `torrent_get` | new arg `peers.last_piece_data_time`
+| `torrent_get` | new arg `peers.next_attempt_time`
+| `torrent_get` | new arg `peers.prefers_encryption`
+| `torrent_get` | new arg `peers.supports_pex`
+| `torrent_get` | new arg `peers.supports_utp`
+| `torrent_get` | new arg `peers.icmp_too_big`
+| `torrent_get` | new arg `peers.mtu_probes`
+| `torrent_get` | new arg `peers.mtu_probes_lost`
+| `torrent_get` | new arg `peers.path_mtu`
+| `torrent_get` | new arg `peers.peer_window`
+| `torrent_get` | new arg `peers.queue_delay_ours`
+| `torrent_get` | new arg `peers.queue_delay_theirs`
+| `torrent_get` | new arg `peers.retransmits`
+| `torrent_get` | new arg `peers.rtt`
+| `torrent_get` | new arg `peers.rtt_var`
+| `torrent_get` | new arg `peers.send_window`

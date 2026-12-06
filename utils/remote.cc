@@ -1801,7 +1801,7 @@ void print_peers_impl(tr_variant::Vector const& peers, std::optional<uint64_t> c
 
     for (auto const& peer_var : peers) {
         auto* const peer = peer_var.get_if<tr_variant::Map>();
-        if (peer == nullptr) {
+        if (peer == nullptr || !peer->value_if<bool>(TR_KEY_is_connected).value_or(true)) {
             continue;
         }
 
