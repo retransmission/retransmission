@@ -101,6 +101,12 @@ public:
         get_body_ = std::move(body);
     }
 
+    // From now on, records each request but answers none, as a server that hangs would.
+    void answer_nothing() noexcept
+    {
+        silent_.store(true, std::memory_order_release);
+    }
+
     [[nodiscard]] std::vector<std::string> request_bodies() const
     {
         auto const lock = std::scoped_lock{ mutex_ };
@@ -137,6 +143,11 @@ private:
         auto const* const session_id = evhttp_find_header(in_headers, std::data(TrRpcSessionIdHeader));
 
         record_request(req, in_headers);
+
+        // the request stays open until its connection closes
+        if (silent_.load(std::memory_order_acquire)) {
+            return;
+        }
 
         auto* const out_headers = evhttp_request_get_output_headers(req);
         auto* const out = evbuffer_new();
@@ -201,6 +212,7 @@ private:
     bool advertise_tr5_;
     bool require_auth_;
     std::string body_override_;
+    std::atomic<bool> silent_ = false;
 
     mutable std::mutex mutex_;
     bool saw_authorization_ = false;
@@ -218,7 +230,8 @@ private:
 };
 
 // A Session whose client talks to a MockRpcServer that answers every request
-// with an empty success, and a FakeTimerMaker for the object under test.
+// with an empty success, unless a test calls `answer_nothing()`, and a
+// FakeTimerMaker for the object under test.
 class MockRpcSessionTest
     : public TransmissionTest
     , public SessionUnderTest<>
@@ -238,7 +251,7 @@ protected:
         seen_ = std::size(server_.request_bodies());
     }
 
-    // Waits for `n` more requests to reach the mock and for their replies to land,
+    // Waits for `n` more requests to reach the mock and for their replies, if any, to land,
     // then returns every request body sent since the previous call.
     [[nodiscard]] std::vector<std::string> take_bodies(size_t const n)
     {

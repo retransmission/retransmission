@@ -6,6 +6,7 @@
 #include "libtransmission-app/rpc-client.h"
 
 #include <cstdint> // int64_t
+#include <ranges> // std::views::values
 #include <string>
 #include <string_view>
 #include <utility>
@@ -31,12 +32,12 @@ namespace
     return id++;
 }
 
-[[nodiscard]] tr_variant build_request(tr_quark const method, tr_variant::Map params)
+[[nodiscard]] tr_variant build_request(tr_quark const method, int64_t const id, tr_variant::Map params)
 {
     auto req = tr_variant::Map{ 4U };
     req.try_emplace(TR_KEY_jsonrpc, tr_variant::unmanaged_string(JsonRpc::Version));
     req.try_emplace(TR_KEY_method, tr_variant::unmanaged_string(method));
-    req.try_emplace(TR_KEY_id, next_id());
+    req.try_emplace(TR_KEY_id, id);
     if (!std::empty(params)) {
         req.try_emplace(TR_KEY_params, std::move(params));
     }
@@ -76,6 +77,16 @@ void RpcClient::stop()
     password_.reset();
     network_style_ = api_compat::default_style();
     network_error_.reset();
+
+    // Answer on the UI thread like every other reply, so no `on_done` runs inside stop().
+    if (!std::empty(pending_)) {
+        // NOLINTNEXTLINE(bugprone-exception-escape): MSVC STL's std::map move constructor allocates
+        run_on_ui_thread_([pending = std::exchange(pending_, {})] {
+            for (auto const& on_done : pending | std::views::values) {
+                on_done(unreachable_response("session stopped"));
+            }
+        });
+    }
 }
 
 tr_web& RpcClient::web()
@@ -97,7 +108,7 @@ void RpcClient::fetch(
         // A plain capture of a const& would make every move of this closure a copy.
         // NOLINTNEXTLINE(bugprone-exception-escape): MSVC STL's std::map move constructor allocates
         run_on_ui_thread_([this, generation, on_done, response = tr_web::FetchResponse{ response }] {
-            if (generation == generation_) {
+            if (!is_stale(generation)) {
                 on_done(response);
             }
         });
@@ -135,34 +146,38 @@ RpcResponse RpcClient::unreachable_response(std::string errmsg)
     return response;
 }
 
-bool RpcClient::drop_if_stale(uint64_t const generation, ResponseFunc const& on_done) const
+void RpcClient::answer(int64_t const id, RpcResponse response)
 {
-    if (generation == generation_) {
-        return false;
+    // out of `pending_` first: `on_done` may call exec() or stop()
+    if (auto node = pending_.extract(id); node) {
+        node.mapped()(std::move(response));
     }
-
-    if (on_done) {
-        on_done(unreachable_response("the RPC client stopped before the reply arrived"));
-    }
-
-    return true;
 }
 
 void RpcClient::exec(tr_quark const method, tr_variant::Map args, ResponseFunc on_done)
 {
-    auto req = build_request(method, std::move(args));
-
-    if (session_ != nullptr) {
-        send_embedded_request(std::move(req), std::move(on_done));
-    } else if (!std::empty(url_)) {
-        api_compat::convert(req, network_style_);
-        auto body = tr_variant_serde::json().compact().to_string(req);
-        send_remote_request(std::move(body), std::move(on_done));
-    } else if (on_done) {
+    if (session_ == nullptr && std::empty(url_)) {
         // Not started. Answer on the UI thread like every other reply, so a
         // caller never sees its callback run inside exec().
-        run_on_ui_thread_(
-            [on_done = std::move(on_done)] mutable { on_done(unreachable_response("not connected to a session")); });
+        if (on_done) {
+            run_on_ui_thread_(
+                [on_done = std::move(on_done)] mutable { on_done(unreachable_response("not connected to a session")); });
+        }
+        return;
+    }
+
+    auto const id = next_id();
+    auto req = build_request(method, id, std::move(args));
+    if (on_done) {
+        pending_.try_emplace(id, std::move(on_done));
+    }
+
+    if (session_ != nullptr) {
+        send_embedded_request(std::move(req), id);
+    } else {
+        api_compat::convert(req, network_style_);
+        auto body = tr_variant_serde::json().compact().to_string(req);
+        send_remote_request(std::move(body), id);
     }
 }
 
@@ -178,49 +193,37 @@ void RpcClient::exec(tr_quark const method, tr_variant* args, ResponseFunc on_do
     exec(method, tr_variant::Map{}, std::move(on_done));
 }
 
-void RpcClient::send_embedded_request(tr_variant&& req, ResponseFunc on_done)
+void RpcClient::send_embedded_request(tr_variant&& req, int64_t const id)
 {
     if (verbose_) {
         fmt::print("{:s}:{:d} sending req:\n{:s}\n", __FILE__, __LINE__, tr_variant_serde::json().to_string(req));
     }
 
-    tr_rpc_request_exec(
-        session_,
-        std::move(req),
-        [this, generation = generation_, on_done = std::move(on_done)](tr_variant&& response) mutable {
-            api_compat::convert_incoming_data(response);
+    // runs inside this call for a sync method, or later on the libtransmission thread
+    tr_rpc_request_exec(session_, std::move(req), [this, id](tr_variant response) {
+        api_compat::convert_incoming_data(response);
+        auto result = parse_response_data(response);
+        result.http_status = 200;
 
-            // this callback runs on the libtransmission thread; do the parse
-            // here and hop the result over to the UI thread.
-            auto const shared = std::make_shared<tr_variant>(std::move(response));
-            run_on_ui_thread_([this, generation, shared, on_done = std::move(on_done)] mutable {
-                if (drop_if_stale(generation, on_done)) {
-                    return;
-                }
-
-                auto result = parse_response_data(*shared);
-                result.http_status = 200;
-                if (on_done) {
-                    on_done(std::move(result));
-                }
-            });
-        });
+        // answer() drops the reply to a request that stop() already answered
+        run_on_ui_thread_([this, id, result = std::move(result)] mutable { answer(id, std::move(result)); });
+    });
 }
 
-void RpcClient::send_remote_request(std::string body, ResponseFunc on_done)
+void RpcClient::send_remote_request(std::string body, int64_t const id)
 {
     data_send_progress();
 
     auto options = tr_web::FetchOptions{
         url_,
-        [this, body, generation = generation_, on_done = std::move(on_done)](tr_web::FetchResponse const& response) mutable {
+        [this, body, generation = generation_, id](tr_web::FetchResponse const& response) mutable {
             // this runs on tr_web's worker thread. Parse here (per design), then
             // hop all shared-state handling and the callback to the UI thread.
             auto const status = response.status;
 
             auto new_session_id = std::optional<std::string>{};
-            if (auto const id = response.header(TrRpcSessionIdHeader); id) {
-                new_session_id = std::string{ *id };
+            if (auto const session_id = response.header(TrRpcSessionIdHeader); session_id) {
+                new_session_id = std::string{ *session_id };
             }
 
             auto const is_tr5 = response.header(TrRpcVersionHeader).has_value();
@@ -240,8 +243,8 @@ void RpcClient::send_remote_request(std::string body, ResponseFunc on_done)
 
             run_on_ui_thread_([this,
                                generation,
+                               id,
                                body = std::move(body),
-                               on_done = std::move(on_done),
                                errmsg = response.errmsg,
                                new_session_id,
                                is_tr5,
@@ -249,9 +252,9 @@ void RpcClient::send_remote_request(std::string body, ResponseFunc on_done)
                                did_connect,
                                status,
                                parsed] mutable {
-                // A reply from before stop() belongs to the previous server,
-                // so it must not set this server's session id or RPC style.
-                if (drop_if_stale(generation, on_done)) {
+                // A reply from before stop() belongs to the previous server: it must not
+                // change this client's state, fire signals or resend. stop() answered its caller.
+                if (is_stale(generation)) {
                     return;
                 }
 
@@ -263,10 +266,8 @@ void RpcClient::send_remote_request(std::string body, ResponseFunc on_done)
                         "request body larger than configured limit in the server, consider increasing '{}' in the server settings",
                         tr_quark_get_string_view(TR_KEY_rpc_max_request_body_size));
                     report_network_response(false, result.errmsg);
-                    if (on_done) {
-                        result.network_error = true;
-                        on_done(std::move(result));
-                    }
+                    result.network_error = true;
+                    answer(id, std::move(result));
 
                     // Early return before modifying the client state, because this response
                     // won't contain any of the HTTP headers this handler usually expects
@@ -283,7 +284,7 @@ void RpcClient::send_remote_request(std::string body, ResponseFunc on_done)
 
                 if (status == 409 && new_session_id) {
                     // session id expired; we've captured the new one, so resend.
-                    send_remote_request(std::move(body), std::move(on_done));
+                    send_remote_request(std::move(body), id);
                     return;
                 }
 
@@ -293,7 +294,7 @@ void RpcClient::send_remote_request(std::string body, ResponseFunc on_done)
                     auth_required();
 
                     // a handler may have stopped this client, e.g. to ask the user for credentials
-                    if (drop_if_stale(generation, on_done)) {
+                    if (is_stale(generation)) {
                         return;
                     }
                 }
@@ -321,15 +322,13 @@ void RpcClient::send_remote_request(std::string body, ResponseFunc on_done)
                     report_network_response(true, result.errmsg);
                 }
 
-                if (on_done) {
-                    on_done(std::move(result));
-                }
+                answer(id, std::move(result));
             });
         },
         nullptr,
     };
 
-    options.body = body;
+    options.body = std::move(body); // the closure keeps its own copy, for a resend
     options.auth_scheme = tr_web::FetchOptions::AuthScheme::Any;
     options.headers.insert_or_assign("Content-Type", "application/json; charset=UTF-8");
     options.headers.insert_or_assign("User-Agent", TR_PROJ_APPNAME_TITLECASE "/" SHORT_VERSION_STRING);
@@ -345,7 +344,7 @@ void RpcClient::send_remote_request(std::string body, ResponseFunc on_done)
     }
 
     if (verbose_) {
-        fmt::print("{:s}:{:d} POST {:s}\n{:s}\n", __FILE__, __LINE__, url_, body);
+        fmt::print("{:s}:{:d} POST {:s}\n{:s}\n", __FILE__, __LINE__, url_, *options.body);
     }
 
     web().fetch(std::move(options));
