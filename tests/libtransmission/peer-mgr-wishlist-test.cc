@@ -1458,6 +1458,47 @@ TEST_F(PeerMgrWishlistTest, settingSequentialDownloadResortsCandidates)
     }
 }
 
+TEST_F(PeerMgrWishlistTest, settingSequentialDownloadStopsPreferringNearlyCompletePieces)
+{
+    auto mediator = MockMediator{};
+
+    // setup: three pieces, all missing
+    mediator.block_span_[0] = { .begin = 0, .end = 100 };
+    mediator.block_span_[1] = { .begin = 100, .end = 200 };
+    mediator.block_span_[2] = { .begin = 200, .end = 300 };
+
+    // peer has all pieces
+    mediator.piece_replication_[0] = 1;
+    mediator.piece_replication_[1] = 1;
+    mediator.piece_replication_[2] = 1;
+
+    // and we want everything
+    for (tr_piece_index_t i = 0; i < mediator.piece_count(); ++i) {
+        mediator.client_wants_piece_.insert(i);
+    }
+
+    // allow the wishlist to build its cache
+    auto wishlist = Wishlist{ mediator };
+
+    // we already requested most of piece 1, which puts it
+    // first in line as long as the download is not sequential
+    wishlist.on_sent_request(tr_block_span_t{ .begin = 100, .end = 190 });
+
+    // the sequential download setting was changed
+    mediator.is_sequential_download_ = true;
+    wishlist.on_sequential_download_changed();
+
+    // the first piece comes first, then the last piece, then piece 1
+    auto requested = tr_bitfield{ 300 };
+    for (auto const& [begin, end] : wishlist.next(205, PeerHasAllPieces)) {
+        requested.set_span(begin, end);
+    }
+    EXPECT_EQ(205U, requested.count());
+    EXPECT_EQ(100U, requested.count(0, 100));
+    EXPECT_EQ(5U, requested.count(100, 200));
+    EXPECT_EQ(100U, requested.count(200, 300));
+}
+
 TEST_F(PeerMgrWishlistTest, sequentialDownloadFromPieceResortsCandidates)
 {
     auto const get_spans = [](size_t n_wanted) {
