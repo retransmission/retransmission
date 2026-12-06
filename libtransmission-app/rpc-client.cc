@@ -206,8 +206,6 @@ void RpcClient::send_embedded_request(tr_variant&& req, int64_t const id)
 
 void RpcClient::send_remote_request(std::string body, int64_t const id)
 {
-    data_send_progress();
-
     auto options = tr_web::FetchOptions{
         url_,
         [this, body, generation = generation_, id](tr_web::FetchResponse const& response) mutable {
@@ -262,8 +260,6 @@ void RpcClient::send_remote_request(std::string body, int64_t const id)
                     send_remote_request(std::move(body), id);
                     return;
                 }
-
-                data_read_progress();
 
                 if (status == 401) {
                     auth_required();

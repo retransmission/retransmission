@@ -5,8 +5,6 @@
 
 #pragma once
 
-#include <array>
-
 #include <sigslot/signal.hpp>
 
 #include <QtCore/QObject>
@@ -37,12 +35,9 @@ public:
     }
 
 signals:
-    void httpAuthenticationRequired();
-    void dataReadProgress();
-    void dataSendProgress();
     void networkResponse();
 
 private:
     tr::app::RpcClient impl_;
-    std::array<sigslot::scoped_connection, 4> connections_;
+    sigslot::scoped_connection network_response_connection_;
 };

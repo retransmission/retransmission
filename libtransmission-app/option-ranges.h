@@ -34,6 +34,9 @@ inline constexpr auto SeedIdleLimitRange = OptionRange<int>{ 1, std::numeric_lim
 // for a torrent's peer limit and the session's per-torrent and global limits
 inline constexpr auto PeerLimitRange = OptionRange<int>{ 1, std::numeric_limits<uint16_t>::max() };
 
+// for the port of the daemon that a connection dialog connects to
+inline constexpr auto RemoteSessionPortRange = OptionRange<int>{ 1, std::numeric_limits<uint16_t>::max() };
+
 // kB/s, the speeds that the statusbar's speed-limit menus offer
 inline constexpr auto StockSpeedLimits = std::array{ 50, 100, 250, 500, 1'000, 2'500, 5'000, 10'000 };
 

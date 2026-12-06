@@ -84,7 +84,6 @@ public slots:
     void setFilterbarVisible(bool visible);
     void setStatusbarVisible(bool visible);
     void setCompactView(bool visible);
-    void wrongAuthentication();
 
     void openSession();
 
@@ -100,8 +99,6 @@ protected:
 private slots:
     void addTorrents(QStringList const& filenames);
     void copyMagnetLinkToClipboard();
-    void dataReadProgress();
-    void dataSendProgress();
     void newTorrent();
     void onNetworkResponse();
     void onRefreshTimer();
@@ -159,8 +156,6 @@ private:
     TorrentFilter filter_model_;
     TorrentDelegate* torrent_delegate_ = {};
     TorrentDelegateMin* torrent_delegate_min_ = {};
-    time_t last_send_time_ = {};
-    time_t last_read_time_ = {};
     QTimer network_timer_;
     QAction* dlimit_off_action_ = {};
     QAction* dlimit_on_action_ = {};
@@ -185,9 +180,12 @@ private:
     QTimer refresh_timer_;
     sigslot::scoped_connection stats_connection_;
     sigslot::scoped_connection source_changed_connection_;
+    sigslot::scoped_connection credentials_rejected_connection_;
+    sigslot::scoped_connection stopped_connection_;
     sigslot::scoped_connection type_changed_connection_;
 
     void onSessionSourceChanged();
+    void refreshDaemonIndicators();
     void refreshActionSensitivity();
     void refreshIcons();
     void refreshStatusBar(tr::app::TransferStats const& stats);

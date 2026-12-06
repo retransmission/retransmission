@@ -55,6 +55,7 @@
 #include "libtransmission-app/torrent.h"
 #include "libtransmission-app/uniform-value.h"
 
+using namespace std::chrono_literals;
 using namespace std::string_view_literals;
 
 namespace tr::app
@@ -84,40 +85,41 @@ void exit_process_after(std::chrono::milliseconds const delay)
 namespace
 {
 
-struct Credentials {
-    std::string username;
-    std::string password;
-};
-
-// what the remote session requires, if anything
-[[nodiscard]] std::optional<Credentials> remote_credentials(Prefs const& prefs)
+// the remote session the prefs name, as a start reads it
+[[nodiscard]] SessionSource remote_source(Prefs const& prefs)
 {
-    auto username = prefs.get<std::string>(TR_KEY_remote_session_username);
-    if (!prefs.get<bool>(TR_KEY_remote_session_requires_authentication) || std::empty(username)) {
-        return {};
+    return SessionSource::from_prefs(prefs).normalized();
+}
+
+// whether the remote session needs credentials: a source without a user name sends none
+[[nodiscard]] bool sends_credentials(SessionSource const& source) noexcept
+{
+    return source.requires_authentication && !std::empty(source.username);
+}
+
+// `source.host` as a URL writes it
+[[nodiscard]] std::string url_host(SessionSource const& source)
+{
+    if (source.host.contains(':') && !source.host.starts_with('[')) {
+        return fmt::format("[{:s}]", source.host); // a bare IPv6 literal
     }
 
-    return Credentials{ .username = std::move(username), .password = prefs.get<std::string>(TR_KEY_remote_session_password) };
+    return source.host;
 }
 
 // `relative_path` on the remote session. `userinfo` is empty or ends with '@'.
 [[nodiscard]] std::string remote_url_for(
-    Prefs const& prefs,
+    SessionSource const& source,
     std::string_view const relative_path,
     std::string_view const userinfo = {})
 {
-    auto host = prefs.get<std::string>(TR_KEY_remote_session_host);
-    if (host.contains(':') && !host.starts_with('[')) {
-        host = fmt::format("[{:s}]", host); // a bare IPv6 literal
-    }
-
     return fmt::format(
         "{:s}://{:s}{:s}:{:d}{:s}{:s}",
-        prefs.get<bool>(TR_KEY_remote_session_https) ? "https"sv : "http"sv,
+        source.https ? "https"sv : "http"sv,
         userinfo,
-        host,
-        prefs.get<int>(TR_KEY_remote_session_port),
-        prefs.get<std::string>(TR_KEY_remote_session_url_base_path),
+        url_host(source),
+        source.port,
+        source.url_base_path,
         relative_path);
 }
 
@@ -133,6 +135,10 @@ Session::Session(std::string config_dir, Prefs& prefs, RpcClient& rpc, tr_torren
     reconnected_connection_ = rpc_.reconnected.connect_scoped([this] {
         torrents_.clear();
         refresh_all_torrents(TorrentKeySet::MainAll);
+    });
+    auth_required_connection_ = rpc_.auth_required.connect_scoped([this] {
+        stop();
+        credentials_rejected();
     });
 
     prefs_connection_ = prefs_.observe_changes([this](tr_quark const key) {
@@ -181,11 +187,13 @@ void Session::start_remote()
     TR_ASSERT(!shutting_down_);
     start_after_close_.reset(); // the latest start wins
 
-    auto const url = remote_url_for(prefs_, TrHttpServerRpcRelativePath);
-    if (auto credentials = remote_credentials(prefs_)) {
-        rpc_.start(url, std::move(credentials->username), std::move(credentials->password));
+    auto source = remote_source(prefs_);
+    daemon_endpoint_ = DaemonEndpoint{ .host = url_host(source), .port = source.port };
+    auto url = remote_url_for(source, TrHttpServerRpcRelativePath);
+    if (sends_credentials(source)) {
+        rpc_.start(std::move(url), std::move(source.username), std::move(source.password));
     } else {
-        rpc_.start(url);
+        rpc_.start(std::move(url));
     }
 
     source_changed();
@@ -250,9 +258,10 @@ void Session::stop()
 
     start_after_close_.reset();
     rpc_.stop();
+    daemon_endpoint_.reset();
     set_embedded_session(nullptr);
 
-    adds_alive_ = std::make_shared<std::monostate const>();
+    started_alive_ = std::make_shared<std::monostate const>();
     add_report_ = {};
     adds_in_flight_ = 0U;
     set_add_fetches_in_flight(0U); // nothing from before the stop will end one
@@ -283,6 +292,8 @@ void Session::stop()
     clear_session_info();
     set_session_type({});
     forget_port_status();
+    last_reply_.reset();
+    last_send_.reset();
     stopped();
 }
 
@@ -290,6 +301,22 @@ void Session::restart()
 {
     stop();
     start();
+}
+
+bool Session::change_source(SessionSource const& source)
+{
+    if (source.problem()) {
+        return false;
+    }
+
+    auto const unchanged = is_started() && source.starts_same_session_as(SessionSource::from_prefs(prefs_));
+    source.save(prefs_);
+
+    if (!unchanged) {
+        restart();
+    }
+
+    return true;
 }
 
 void Session::publish(std::unique_ptr<tr::interop::StartupCoordinator> coordinator, tr::interop::Instance& self)
@@ -355,26 +382,93 @@ std::string Session::web_client_url() const
         return fmt::format("http://localhost:{:d}", prefs_.get<int>(TR_KEY_rpc_port));
     }
 
+    auto const source = remote_source(prefs_);
     auto userinfo = std::string{};
-    if (auto const credentials = remote_credentials(prefs_)) {
-        tr_urlPercentEncode(userinfo, credentials->username);
+    if (sends_credentials(source)) {
+        tr_urlPercentEncode(userinfo, source.username);
         userinfo += ':';
-        tr_urlPercentEncode(userinfo, credentials->password);
+        tr_urlPercentEncode(userinfo, source.password);
         userinfo += '@';
     }
 
-    return remote_url_for(prefs_, TrHttpServerWebRelativePath, userinfo);
+    return remote_url_for(source, TrHttpServerWebRelativePath, userinfo);
+}
+
+bool Session::has_web_client() const
+{
+    return !is_embedded() || prefs_.get<bool>(TR_KEY_rpc_enabled);
+}
+
+Session::ConnectionStatus Session::connection_status() const noexcept
+{
+    return detail::make_connection_status(has_network_error(), last_reply_, last_send_, ConnectionStatus::Clock::now());
+}
+
+Session::ConnectionStatus detail::make_connection_status(
+    bool const network_error,
+    std::optional<Session::ConnectionStatus::Clock::time_point> const last_reply,
+    std::optional<Session::ConnectionStatus::Clock::time_point> const last_send,
+    Session::ConnectionStatus::Clock::time_point const now) noexcept
+{
+    using Activity = Session::ConnectionStatus::Activity;
+    using Health = Session::ConnectionStatus::Health;
+
+    // how long a request or a reply counts as traffic
+    static auto constexpr ActivityPeriod = 3s;
+
+    auto status = Session::ConnectionStatus{};
+    if (last_reply) {
+        status.since_last_reply = std::chrono::duration_cast<std::chrono::seconds>(now - *last_reply);
+    }
+
+    auto const receiving = last_reply && now - *last_reply <= ActivityPeriod;
+    auto const sending = last_send && now - *last_send <= ActivityPeriod;
+    if (network_error) {
+        status.activity = Activity::Error;
+    } else if (sending && receiving) {
+        status.activity = Activity::SendingAndReceiving;
+    } else if (sending) {
+        status.activity = Activity::Sending;
+    } else if (receiving) {
+        status.activity = Activity::Receiving;
+    } else {
+        status.activity = Activity::Idle;
+    }
+
+    if (network_error) {
+        status.health = Health::Error;
+    } else if (!last_reply) {
+        status.health = Health::NoReplyYet;
+    } else if (status.since_last_reply < 30s) {
+        status.health = Health::Responding;
+    } else if (status.since_last_reply < 2min) {
+        status.health = Health::LastResponded;
+    } else {
+        status.health = Health::NotResponding;
+    }
+
+    return status;
 }
 
 // --- rpc
 
 void Session::send(tr_quark const method, tr_variant::Map params, RpcClient::ResponseFunc on_done)
 {
+    last_send_ = ConnectionStatus::Clock::now();
+
     rpc_.exec(
         method,
         std::move(params),
         [this, alive = std::weak_ptr{ alive_ }, on_done = std::move(on_done)](RpcResponse response) {
-            if (on_done && alive.lock() && !shutting_down_) {
+            if (!alive.lock()) {
+                return;
+            }
+
+            if (!response.error || !response.error->is_network_error()) {
+                last_reply_ = ConnectionStatus::Clock::now();
+            }
+
+            if (on_done && !shutting_down_) {
                 on_done(std::move(response));
             }
         });
@@ -585,11 +679,14 @@ void Session::set_torrent_location(Ids ids, std::string location, bool const mov
     scope->add_to(params);
     params.try_emplace(TR_KEY_location, location);
     params.try_emplace(TR_KEY_move, move);
-    send(TR_KEY_torrent_set_location, std::move(params), [this, location = std::move(location)](RpcResponse const& response) {
-        if (response.error) {
-            torrent_location_failed(LocationError{ .location = location, .error = *response.error });
-        }
-    });
+    send(
+        TR_KEY_torrent_set_location,
+        std::move(params),
+        [this, started = std::weak_ptr{ started_alive_ }, location = std::move(location)](RpcResponse const& response) {
+            if (response.error && started.lock()) {
+                torrent_location_failed(LocationError{ .location = location, .error = *response.error });
+            }
+        });
 }
 
 Session::LocationChoices Session::location_choices(std::span<tr_torrent_id_t const> const ids) const
@@ -634,8 +731,9 @@ void Session::rename_torrent_path(Ids ids, std::string old_path, std::string new
             [this, params = std::move(params)](RpcClient::ResponseFunc done) mutable {
                 send(TR_KEY_torrent_rename_path, std::move(params), std::move(done));
             },
-            [this, failure = std::move(failure)](RpcResponse const& response) mutable {
-                if (response.error) {
+            [this, started = std::weak_ptr{ started_alive_ }, failure = std::move(failure)](
+                RpcResponse const& response) mutable {
+                if (response.error && started.lock()) {
                     failure.error = *response.error;
                     torrent_rename_failed(failure);
                 }
@@ -734,7 +832,7 @@ void Session::resolve_add(
         std::move(url),
         Timeout,
         [this,
-         alive = std::weak_ptr{ adds_alive_ },
+         alive = std::weak_ptr{ started_alive_ },
          wanted = std::move(wanted),
          add = std::move(add),
          on_resolved = std::move(on_resolved)](tr_web::FetchResponse const& response) mutable {
@@ -827,7 +925,7 @@ void Session::add_torrent(AddData add, AddOptions options)
     send(
         TR_KEY_torrent_add,
         std::move(args),
-        [this, alive = std::weak_ptr{ adds_alive_ }, add = std::move(add)](RpcResponse const& response) {
+        [this, alive = std::weak_ptr{ started_alive_ }, add = std::move(add)](RpcResponse const& response) {
             if (alive.expired()) {
                 return;
             }
@@ -899,7 +997,7 @@ void Session::schedule_add_report()
         return;
     }
 
-    rpc_.run_on_ui_thread([this, alive = std::weak_ptr{ adds_alive_ }] {
+    rpc_.run_on_ui_thread([this, alive = std::weak_ptr{ started_alive_ }] {
         // Nothing to report if an add started since then, which ends the batch later,
         // or if another of these already fired the report.
         if (!alive.expired() && !adds_pending() && !add_report_.empty()) {
@@ -986,7 +1084,11 @@ void Session::refresh_session_stats()
 
 void Session::reset_session_stats()
 {
-    send(TR_KEY_session_stats_reset, {}, [this](RpcResponse const& response) {
+    send(TR_KEY_session_stats_reset, {}, [this, started = std::weak_ptr{ started_alive_ }](RpcResponse const& response) {
+        if (!started.lock()) {
+            return;
+        }
+
         if (response.error) {
             session_stats_reset_failed(*response.error);
             return;

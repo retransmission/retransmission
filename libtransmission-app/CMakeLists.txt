@@ -41,6 +41,8 @@ target_sources(${LIBNAME}
         rpc-queue.h
         session-poller.cc
         session-poller.h
+        session-source.cc
+        session-source.h
         session.cc
         session.h
         startup-coordinator.cc
