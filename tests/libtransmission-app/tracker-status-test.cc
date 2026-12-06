@@ -29,7 +29,7 @@ namespace tr::app
 // so failures print the lines instead of their bytes
 void PrintTo(TrackerStatusLine const& line, std::ostream* os)
 {
-    *os << "{ phrase " << static_cast<int>(line.phrase) << ", time " << line.time << ", peers " << line.peer_count
+    *os << "{ phrase " << static_cast<int>(line.phrase) << ", seconds " << line.seconds << ", peers " << line.peer_count
         << ", seeders " << line.seeder_count << ", leechers " << line.leecher_count << ", message '" << line.message << "' }";
 }
 } // namespace tr::app
@@ -43,6 +43,7 @@ auto constexpr NextAnnounce = time_t{ 2800 };
 auto constexpr LastScrapeStart = time_t{ 1100 };
 auto constexpr LastScrape = time_t{ 1105 };
 auto constexpr NextScrape = time_t{ 2900 };
+auto constexpr Now = time_t{ 2000 };
 
 // a running torrent's primary tracker that has announced and scraped, and waits to do both again
 [[nodiscard]] TrackerStat make_tracker()
@@ -69,14 +70,14 @@ auto constexpr NextScrape = time_t{ 2900 };
 
 [[nodiscard]] std::vector<TrackerStatusLine> lines_of(TrackerStat const& st, bool const with_scrape)
 {
-    auto const lines = tracker_status_lines(st, with_scrape);
+    auto const lines = tracker_status_lines(st, with_scrape, Now);
     return { std::begin(lines), std::end(lines) };
 }
 
 [[nodiscard]] std::vector<Phrase> phrases_of(TrackerStat const& st, bool const with_scrape)
 {
     auto ret = std::vector<Phrase>{};
-    for (auto const& line : tracker_status_lines(st, with_scrape)) {
+    for (auto const& line : tracker_status_lines(st, with_scrape, Now)) {
         ret.push_back(line.phrase);
     }
     return ret;
@@ -87,10 +88,10 @@ auto constexpr NextScrape = time_t{ 2900 };
 TEST(AppTrackerStatusTest, listsLastAnnounceAnnounceStateLastScrapeAndScrapeStateInOrder)
 {
     auto const expected = std::vector<TrackerStatusLine>{
-        { .phrase = Phrase::LastAnnounceGotPeers, .time = LastAnnounce, .peer_count = 50 },
-        { .phrase = Phrase::AnnounceWaiting, .time = NextAnnounce },
-        { .phrase = Phrase::LastScrapeGotCounts, .time = LastScrape, .seeder_count = 12, .leecher_count = 7 },
-        { .phrase = Phrase::ScrapeWaiting, .time = NextScrape },
+        { .phrase = Phrase::LastAnnounceGotPeers, .seconds = Now - LastAnnounce, .peer_count = 50 },
+        { .phrase = Phrase::AnnounceWaiting, .seconds = NextAnnounce - Now },
+        { .phrase = Phrase::LastScrapeGotCounts, .seconds = Now - LastScrape, .seeder_count = 12, .leecher_count = 7 },
+        { .phrase = Phrase::ScrapeWaiting, .seconds = NextScrape - Now },
     };
     EXPECT_EQ(expected, lines_of(make_tracker(), true));
 }
@@ -105,7 +106,7 @@ TEST(AppTrackerStatusTest, backupTrackersHaveNoLines)
 {
     auto st = make_tracker();
     st.is_backup = true;
-    EXPECT_TRUE(std::empty(tracker_status_lines(st, true)));
+    EXPECT_TRUE(std::empty(tracker_status_lines(st, true, Now)));
 }
 
 TEST(AppTrackerStatusTest, lastAnnounceTimedOut)
@@ -116,9 +117,9 @@ TEST(AppTrackerStatusTest, lastAnnounceTimedOut)
     st.last_announce_timed_out = true;
     st.last_announce_result = tr::shared_string{ "Tracker announce timed out" };
 
-    auto const lines = tracker_status_lines(st, false);
+    auto const lines = tracker_status_lines(st, false, Now);
     ASSERT_EQ(2U, std::size(lines));
-    EXPECT_EQ((TrackerStatusLine{ .phrase = Phrase::LastAnnounceTimedOut, .time = LastAnnounce }), lines[0]);
+    EXPECT_EQ((TrackerStatusLine{ .phrase = Phrase::LastAnnounceTimedOut, .seconds = Now - LastAnnounce }), lines[0]);
 }
 
 TEST(AppTrackerStatusTest, lastAnnounceError)
@@ -127,11 +128,11 @@ TEST(AppTrackerStatusTest, lastAnnounceError)
     st.last_announce_succeeded = false;
     st.last_announce_result = tr::shared_string{ "<b>Unregistered torrent</b>" };
 
-    auto const lines = tracker_status_lines(st, false);
+    auto const lines = tracker_status_lines(st, false, Now);
     ASSERT_EQ(2U, std::size(lines));
     EXPECT_EQ(
         (TrackerStatusLine{ .phrase = Phrase::LastAnnounceError,
-                            .time = LastAnnounce,
+                            .seconds = Now - LastAnnounce,
                             .message = "<b>Unregistered torrent</b>"sv }),
         lines[0]);
 }
@@ -161,9 +162,9 @@ TEST(AppTrackerStatusTest, announceStates)
     EXPECT_EQ((std::vector{ Phrase::LastAnnounceGotPeers, Phrase::AnnounceQueued }), phrases_of(st, false));
 
     st.announce_state = TR_TRACKER_ACTIVE;
-    auto const lines = tracker_status_lines(st, false);
+    auto const lines = tracker_status_lines(st, false, Now);
     ASSERT_EQ(2U, std::size(lines));
-    EXPECT_EQ((TrackerStatusLine{ .phrase = Phrase::AnnounceActive, .time = LastAnnounceStart }), lines[1]);
+    EXPECT_EQ((TrackerStatusLine{ .phrase = Phrase::AnnounceActive, .seconds = Now - LastAnnounceStart }), lines[1]);
 }
 
 TEST(AppTrackerStatusTest, lastScrapeError)
@@ -172,10 +173,12 @@ TEST(AppTrackerStatusTest, lastScrapeError)
     st.last_scrape_succeeded = false;
     st.last_scrape_result = tr::shared_string{ "Tracker scrape timed out" };
 
-    auto const lines = tracker_status_lines(st, true);
+    auto const lines = tracker_status_lines(st, true, Now);
     ASSERT_EQ(4U, std::size(lines));
     EXPECT_EQ(
-        (TrackerStatusLine{ .phrase = Phrase::LastScrapeError, .time = LastScrape, .message = "Tracker scrape timed out"sv }),
+        (TrackerStatusLine{ .phrase = Phrase::LastScrapeError,
+                            .seconds = Now - LastScrape,
+                            .message = "Tracker scrape timed out"sv }),
         lines[2]);
 }
 
@@ -187,9 +190,9 @@ TEST(AppTrackerStatusTest, lastScrapeWithoutCounts)
         st.seeder_count = seeders;
         st.leecher_count = leechers;
 
-        auto const lines = tracker_status_lines(st, true);
+        auto const lines = tracker_status_lines(st, true, Now);
         ASSERT_EQ(4U, std::size(lines));
-        EXPECT_EQ((TrackerStatusLine{ .phrase = Phrase::LastScrapeNoCounts, .time = LastScrape }), lines[2]);
+        EXPECT_EQ((TrackerStatusLine{ .phrase = Phrase::LastScrapeNoCounts, .seconds = Now - LastScrape }), lines[2]);
     }
 }
 
@@ -199,9 +202,9 @@ TEST(AppTrackerStatusTest, lastScrapeWithZeroCounts)
     st.seeder_count = 0;
     st.leecher_count = 0;
 
-    auto const lines = tracker_status_lines(st, true);
+    auto const lines = tracker_status_lines(st, true, Now);
     ASSERT_EQ(4U, std::size(lines));
-    EXPECT_EQ((TrackerStatusLine{ .phrase = Phrase::LastScrapeGotCounts, .time = LastScrape }), lines[2]);
+    EXPECT_EQ((TrackerStatusLine{ .phrase = Phrase::LastScrapeGotCounts, .seconds = Now - LastScrape }), lines[2]);
 }
 
 TEST(AppTrackerStatusTest, scrapeStates)
@@ -218,9 +221,9 @@ TEST(AppTrackerStatusTest, scrapeStates)
         phrases_of(st, true));
 
     st.scrape_state = TR_TRACKER_ACTIVE;
-    auto const lines = tracker_status_lines(st, true);
+    auto const lines = tracker_status_lines(st, true, Now);
     ASSERT_EQ(3U, std::size(lines));
-    EXPECT_EQ((TrackerStatusLine{ .phrase = Phrase::ScrapeActive, .time = LastScrapeStart }), lines[2]);
+    EXPECT_EQ((TrackerStatusLine{ .phrase = Phrase::ScrapeActive, .seconds = Now - LastScrapeStart }), lines[2]);
 }
 
 TEST(AppTrackerStatusTest, inactiveScrapeKeepsTheLastScrape)
@@ -230,4 +233,16 @@ TEST(AppTrackerStatusTest, inactiveScrapeKeepsTheLastScrape)
     EXPECT_EQ(
         (std::vector{ Phrase::LastAnnounceGotPeers, Phrase::AnnounceWaiting, Phrase::LastScrapeGotCounts }),
         phrases_of(st, true));
+}
+
+TEST(AppTrackerStatusTest, overdueAnnounceAndScrapeHaveNegativeSeconds)
+{
+    auto st = make_tracker();
+    st.next_announce_time = Now - 5;
+    st.next_scrape_time = Now - 7;
+
+    auto const lines = tracker_status_lines(st, true, Now);
+    ASSERT_EQ(4U, std::size(lines));
+    EXPECT_EQ((TrackerStatusLine{ .phrase = Phrase::AnnounceWaiting, .seconds = -5 }), lines[1]);
+    EXPECT_EQ((TrackerStatusLine{ .phrase = Phrase::ScrapeWaiting, .seconds = -7 }), lines[3]);
 }

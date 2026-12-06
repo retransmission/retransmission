@@ -5,6 +5,13 @@
 
 #include "libtransmission-app/transfer-stats.h"
 
+#include <array>
+#include <iterator> // std::size()
+#include <string>
+#include <vector>
+
+#include <fmt/format.h>
+
 #include "libtransmission/types.h" // tr_session_stats
 #include "libtransmission/values.h"
 
@@ -44,17 +51,41 @@ TransferStats transfer_stats(TorrentList const& torrents)
     return stats;
 }
 
-std::array<Speed, 5U> speed_width_samples() noexcept
+std::string speed_down_text(Speed const speed)
+{
+    return fmt::format("{:s} ▾", speed.to_string());
+}
+
+std::string speed_up_text(Speed const speed)
+{
+    return fmt::format("{:s} ▴", speed.to_string());
+}
+
+std::string speeds_text(Speed const down, Speed const up)
+{
+    return fmt::format("{:s}   {:s}", speed_down_text(down), speed_up_text(up));
+}
+
+std::vector<std::string> speed_label_width_samples()
 {
     // up to 999.9 TB/s, each unit above bytes shows at most four digits and a point, as in "999.9";
     // bytes show whole, as in "999"
     auto constexpr Widest = 999.9;
+    auto constexpr AllUnits = std::array{ Speed::Units::Byps,
+                                          Speed::Units::KByps,
+                                          Speed::Units::MByps,
+                                          Speed::Units::GByps,
+                                          Speed::Units::TByps };
 
-    return { Speed{ Widest, Speed::Units::Byps },
-             Speed{ Widest, Speed::Units::KByps },
-             Speed{ Widest, Speed::Units::MByps },
-             Speed{ Widest, Speed::Units::GByps },
-             Speed{ Widest, Speed::Units::TByps } };
+    auto samples = std::vector<std::string>{};
+    samples.reserve(std::size(AllUnits) * 2U);
+    for (auto const units : AllUnits) {
+        auto const speed = Speed{ Widest, units };
+        samples.emplace_back(speed_down_text(speed));
+        samples.emplace_back(speed_up_text(speed));
+    }
+
+    return samples;
 }
 
 StatusbarStats statusbar_stats(

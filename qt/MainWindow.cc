@@ -297,8 +297,8 @@ void MainWindow::initStatusBar()
 
     auto const metrics = ui_.downloadSpeedLabel->fontMetrics();
     auto minimum_speed_width = 0;
-    for (auto const& speed : tr::app::speed_width_samples()) {
-        minimum_speed_width = std::max(minimum_speed_width, metrics.size(0, Speed{ speed }.toDownloadQstring()).width());
+    for (auto const& sample : tr::app::speed_label_width_samples()) {
+        minimum_speed_width = std::max(minimum_speed_width, metrics.size(0, QString::fromStdString(sample)).width());
     }
     ui_.downloadSpeedLabel->setMinimumWidth(minimum_speed_width);
     ui_.uploadSpeedLabel->setMinimumWidth(minimum_speed_width);
@@ -668,10 +668,10 @@ void MainWindow::refreshTrayIcon(tr::app::TransferStats const& stats)
         tip = tr("Network Error");
         break;
     case TrayTip::Speeds:
-        tip = Speed{ stats.speed_down }.toDownloadQstring() + QStringLiteral("   ") + Speed{ stats.speed_up }.toUploadQstring();
+        tip = QString::fromStdString(tr::app::speeds_text(stats.speed_down, stats.speed_up));
         break;
     case TrayTip::SpeedUp:
-        tip = Speed{ stats.speed_up }.toUploadQstring();
+        tip = QString::fromStdString(tr::app::speed_up_text(stats.speed_up));
         break;
     case TrayTip::Idle:
         tip = tr("Idle");
@@ -683,9 +683,9 @@ void MainWindow::refreshTrayIcon(tr::app::TransferStats const& stats)
 
 void MainWindow::refreshStatusBar(tr::app::TransferStats const& stats)
 {
-    ui_.uploadSpeedLabel->setText(Speed{ stats.speed_up }.toUploadQstring());
+    ui_.uploadSpeedLabel->setText(QString::fromStdString(tr::app::speed_up_text(stats.speed_up)));
     ui_.uploadSpeedLabel->setVisible(stats.shows_speed_up);
-    ui_.downloadSpeedLabel->setText(Speed{ stats.speed_down }.toDownloadQstring());
+    ui_.downloadSpeedLabel->setText(QString::fromStdString(tr::app::speed_down_text(stats.speed_down)));
     ui_.downloadSpeedLabel->setVisible(stats.shows_speed_down);
 
     auto const st = tr::app::statusbar_stats(
@@ -1382,7 +1382,7 @@ void MainWindow::updateNetworkLabel()
         tip = TR_FORMAT(
             "{host} last responded {time_span} ago",
             fmt::arg("host", host),
-            fmt::arg("time_span", Formatter::timeToString(static_cast<int>(seconds_since_last_read))));
+            fmt::arg("time_span", Formatter::timeToString(seconds_since_last_read)));
     } else {
         tip = TR_FORMAT("{host} is not responding", fmt::arg("host", host));
     }

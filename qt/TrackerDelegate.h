@@ -5,8 +5,6 @@
 
 #pragma once
 
-#include <ctime> // time_t
-
 #include <QtWidgets/QItemDelegate>
 
 class QStyle;
@@ -47,7 +45,7 @@ protected:
     void drawTracker(QPainter* painter, QStyleOptionViewItem const& option, TrackerInfo const& info) const;
 
 private:
-    [[nodiscard]] static QString getLineText(tr::app::TrackerStatusLine const& line, time_t now);
+    [[nodiscard]] static QString getLineText(tr::app::TrackerStatusLine const& line);
 
     bool show_more_ = false;
 };

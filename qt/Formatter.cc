@@ -5,6 +5,10 @@
 
 #include "Formatter.h"
 
+#include <algorithm> // std::min()
+#include <cstdint> // int64_t
+#include <limits>
+
 #include <libtransmission/values.h>
 
 #include <libtransmission-app/duration.h>
@@ -49,25 +53,27 @@ QString Formatter::storageToString(int64_t const bytes)
     return storageToString(static_cast<uint64_t>(bytes));
 }
 
-QString Formatter::timeToString(int const seconds)
+QString Formatter::timeToString(int64_t const seconds)
 {
     using Unit = tr::app::Duration::Unit;
 
-    auto const duration = tr::app::Duration::from_seconds(seconds);
-    auto const count = static_cast<int>(duration.count); // no larger than `seconds`
+    auto const [unit, count] = tr::app::Duration::from_seconds(seconds);
 
-    switch (duration.unit) {
+    // `tr()` takes the plural count as an int; only a count of days, past five million years, can exceed it
+    auto const n = static_cast<int>(std::min(count, int64_t{ std::numeric_limits<int>::max() }));
+
+    switch (unit) {
     case Unit::Seconds:
-        return TR_FORMAT_N("{seconds:L} second(s)", count, fmt::arg("seconds", count));
+        return TR_FORMAT_N("{seconds:L} second(s)", n, fmt::arg("seconds", count));
 
     case Unit::Minutes:
-        return TR_FORMAT_N("{minutes:L} minute(s)", count, fmt::arg("minutes", count));
+        return TR_FORMAT_N("{minutes:L} minute(s)", n, fmt::arg("minutes", count));
 
     case Unit::Hours:
-        return TR_FORMAT_N("{hours:L} hour(s)", count, fmt::arg("hours", count));
+        return TR_FORMAT_N("{hours:L} hour(s)", n, fmt::arg("hours", count));
 
     case Unit::Days:
-        return TR_FORMAT_N("{days:L} day(s)", count, fmt::arg("days", count));
+        return TR_FORMAT_N("{days:L} day(s)", n, fmt::arg("days", count));
     }
 
     return {};

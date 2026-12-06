@@ -11,7 +11,7 @@ namespace tr::app
 {
 
 // A span of time in its largest whole unit, rounded down: 5,400 seconds is 1 hour.
-// Each client maps `unit` to its own plural phrase.
+// Each client maps `unit` to its own plural phrase, and words a count of 0 like any other: "0 seconds left".
 struct Duration {
     enum class Unit : uint8_t { Seconds, Minutes, Hours, Days };
 
