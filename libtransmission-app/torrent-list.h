@@ -132,6 +132,9 @@ public:
     // nullptr if no torrent has this info hash; a linear search, for duplicate checks when adding
     [[nodiscard]] Torrent const* find(tr_sha1_digest_t const& hash) const noexcept;
 
+    // the listed torrents among `ids`, in `ids` order
+    [[nodiscard]] std::vector<Torrent const*> find(std::span<tr_torrent_id_t const> ids) const;
+
     // nullopt if no row has this id
     [[nodiscard]] std::optional<size_t> row_of(tr_torrent_id_t id) const noexcept;
 

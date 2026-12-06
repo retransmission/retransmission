@@ -82,6 +82,12 @@ public:
     // Resets our internal url/session bookkeeping. does not stop a tr_session.
     void stop();
 
+    // whether the client has an embedded session or a remote url
+    [[nodiscard]] constexpr bool is_started() const noexcept
+    {
+        return session_ != nullptr || !std::empty(url_);
+    }
+
     // the remote server's url, or empty when there isn't one
     [[nodiscard]] constexpr std::string const& url() const noexcept
     {

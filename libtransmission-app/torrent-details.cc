@@ -52,14 +52,7 @@ bool TorrentDetails::is_shown(tr_torrent_id_t const id) const noexcept
 
 std::vector<Torrent const*> TorrentDetails::torrents() const
 {
-    auto torrents = std::vector<Torrent const*>{};
-    torrents.reserve(std::size(ids_));
-    for (auto const id : ids_) {
-        if (auto const* const tor = session_.torrents().find(id); tor != nullptr) {
-            torrents.push_back(tor);
-        }
-    }
-    return torrents;
+    return session_.torrents().find(ids_);
 }
 
 Torrent const* TorrentDetails::single_torrent() const noexcept
