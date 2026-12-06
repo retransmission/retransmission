@@ -6,6 +6,7 @@
 #include <algorithm> // std::clamp, std::min
 #include <cstdint>
 #include <ranges>
+#include <span>
 #include <utility>
 
 #ifdef _WIN32
@@ -345,7 +346,8 @@ size_t tr_peerIo::try_write(size_t max)
     }
 
     auto error = tr_error{};
-    auto const n_written = socket_->try_write(buf, max, &error);
+    auto const n_written = socket_->try_write(buf.peek(max), &error);
+    buf.drain(n_written);
     // enable further writes if there's more data to write
     set_enabled(Dir, !std::empty(buf) && (!error || error.is_transient()));
 
@@ -536,9 +538,10 @@ void tr_peerIo::write_bytes(void const* bytes, size_t n_bytes, bool is_piece_dat
         outbuf_info_.emplace_back(n_bytes, is_piece_data);
     }
 
-    auto [resbuf, reslen] = outbuf_.reserve_space(n_bytes);
-    filter_.encrypt(static_cast<std::byte const*>(bytes), n_bytes, resbuf);
-    outbuf_.commit_space(n_bytes);
+    outbuf_.write(n_bytes, [this, src = static_cast<std::byte const*>(bytes)](std::span<std::byte> const dst) mutable noexcept {
+        filter_.encrypt(src, std::size(dst), std::data(dst));
+        src += std::size(dst);
+    });
 
     if (flush == Flush::Soon) {
         flush_outbuf_soon();

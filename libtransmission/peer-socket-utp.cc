@@ -3,10 +3,13 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
-#include <algorithm> // std::clamp, std::max
+#include <algorithm> // std::clamp, std::max, std::min
+#include <array>
 #include <cerrno> // ENOBUFS
 #include <cstddef> // size_t
+#include <limits>
 #include <memory>
+#include <span>
 #include <utility> // std::cmp_greater
 #include <vector>
 
@@ -302,18 +305,29 @@ protected:
         return n_bytes;
     }
 
-    size_t try_write_impl(OutBuf& buf, size_t n_bytes, tr_error* error) override
+    [[nodiscard]] size_t try_write_impl(OutBufs const bufs, tr_error* const error) override
     {
-        n_bytes = std::min(n_bytes, std::size(buf));
-        if (n_bytes == 0U) {
-            return {};
-        }
+        static_assert(MaxWriteIov <= UTP_IOV_MAX);
+        using UtpWriteResult = decltype(utp_writev(nullptr, nullptr, 0U));
+        static auto constexpr MaxBytes = static_cast<size_t>(std::numeric_limits<UtpWriteResult>::max());
+
+        // Not zeroed: pack_iovecs() fills every entry utp_writev() reads.
+        std::array<utp_iovec, MaxWriteIov> iov; // NOLINT(cppcoreguidelines-pro-type-member-init)
+        auto const n_iov = pack_iovecs(
+            bufs,
+            std::span{ iov },
+            MaxBytes,
+            [](std::byte const* const data, size_t const len) noexcept {
+                // NB: utp_writev() does not modify its buffers, but a wart in
+                // libutp's public API requires iov_base to be non-const anyway :shrug:
+                return utp_iovec{
+                    .iov_base = const_cast<std::byte*>(data),
+                    .iov_len = len,
+                };
+            });
 
         set_sockerrno(0);
-        // NB: utp_write() does not modify its 2nd arg, but a wart in
-        // libutp's public API requires it to be non-const anyway :shrug:
-        if (auto const n_written = utp_write(sock_, const_cast<std::byte*>(std::data(buf)), n_bytes); n_written >= 0) {
-            buf.drain(n_written);
+        if (auto const n_written = utp_writev(sock_, std::data(iov), n_iov); n_written >= 0) {
             return static_cast<size_t>(n_written);
         }
 

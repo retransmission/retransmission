@@ -133,7 +133,7 @@ protected:
         return {};
     }
 
-    [[nodiscard]] constexpr size_t try_write_impl(OutBuf& /*buf*/, size_t /*n_bytes*/, tr_error* /*error*/) noexcept override
+    [[nodiscard]] constexpr size_t try_write_impl(OutBufs /*bufs*/, tr_error* /*error*/) noexcept override
     {
         return {};
     }

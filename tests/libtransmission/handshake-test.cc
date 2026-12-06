@@ -136,11 +136,13 @@ protected:
         return n;
     }
 
-    size_t try_write_impl(OutBuf& buf, size_t max, tr_error* /*error*/) override
+    [[nodiscard]] size_t try_write_impl(OutBufs const bufs, tr_error* /*error*/) override
     {
-        auto const n = std::min(max, buf.size());
-        output.append(reinterpret_cast<char const*>(buf.data()), n);
-        buf.drain(n);
+        auto n = size_t{};
+        for (auto const buf : bufs) {
+            output.append(reinterpret_cast<char const*>(std::data(buf)), std::size(buf));
+            n += std::size(buf);
+        }
         return n;
     }
 

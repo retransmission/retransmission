@@ -7,7 +7,12 @@
 #include <array>
 #include <cstddef> // std::byte
 #include <cstdint> // uint16_t, uint32_t, uint64_t
+#include <limits>
 #include <memory>
+#include <new> // std::bad_alloc
+#include <ratio>
+#include <span>
+#include <string>
 #include <string_view>
 
 #include <libtransmission/crypto-utils.h>
@@ -169,4 +174,191 @@ TEST_F(BufferTest, Numbers)
         EXPECT_EQ(expected_u16, buf.to_uint16());
         EXPECT_EQ(expected_u8, buf.to_uint8());
     }
+}
+
+namespace
+{
+using Ring = tr::RingBuffer<16, char>;
+
+template<size_t N, typename GrowthFactor>
+[[nodiscard]] std::string peekBytes(
+    tr::RingBuffer<N, char, GrowthFactor> const& ring,
+    size_t const max = std::numeric_limits<size_t>::max())
+{
+    auto out = std::string{};
+    for (auto const span : ring.peek(max)) {
+        out.append(std::data(span), std::size(span));
+    }
+    return out;
+}
+
+template<size_t N, typename GrowthFactor>
+[[nodiscard]] std::string drainBytes(
+    tr::RingBuffer<N, char, GrowthFactor>& ring,
+    size_t const max = std::numeric_limits<size_t>::max())
+{
+    auto out = peekBytes(ring, max);
+    ring.drain(std::size(out));
+    return out;
+}
+} // namespace
+
+TEST_F(BufferTest, ringWrapsWithoutMovingOrGrowing)
+{
+    auto ring = Ring{};
+    ring.add("0123456789ab"sv);
+    ring.drain(8U);
+    EXPECT_EQ(1U, std::size(ring.peek()));
+    EXPECT_EQ("89ab", peekBytes(ring));
+
+    // 4 bytes fit at the end, 2 wrap to the front: no growth and two spans
+    ring.add("cdefgh"sv);
+    EXPECT_EQ(16U, ring.capacity());
+    EXPECT_EQ(10U, ring.size());
+    auto const spans = ring.peek();
+    ASSERT_EQ(2U, std::size(spans));
+    EXPECT_EQ("89abcdef"sv, (std::string_view{ std::data(spans[0]), std::size(spans[0]) }));
+    EXPECT_EQ("gh"sv, (std::string_view{ std::data(spans[1]), std::size(spans[1]) }));
+
+    // draining across the wrap boundary leaves only the tail of piece 2
+    ring.drain(9U);
+    EXPECT_EQ(1U, ring.size());
+    EXPECT_EQ(1U, std::size(ring.peek()));
+    EXPECT_EQ("h", drainBytes(ring));
+    EXPECT_TRUE(ring.empty());
+}
+
+TEST_F(BufferTest, ringFillsExactCapacityWithoutGrowing)
+{
+    auto ring = Ring{};
+    ring.add("0123456789ab"sv);
+    ring.drain(11U); // 1 byte left near the end: 4 bytes free at end, 11 at front
+
+    ring.add("cdefghijklmnopq"sv); // 15 bytes: fills all 16 without growing
+    EXPECT_EQ(16U, ring.capacity());
+    EXPECT_EQ(16U, ring.size());
+    EXPECT_EQ("bcdefghijklmnopq", drainBytes(ring));
+}
+
+TEST_F(BufferTest, ringGrowsKeepingBothPiecesInOrder)
+{
+    auto ring = Ring{};
+    ring.add("0123456789ab"sv);
+    ring.drain(8U);
+    ring.add("cdefgh"sv); // wrapped: [89abcdef][gh]
+
+    ring.add("ijklmnop"sv); // total 18 > 16
+    EXPECT_EQ(24U, ring.capacity());
+    EXPECT_EQ(1U, std::size(ring.peek()));
+    EXPECT_EQ("89abcdefghijklmnop", drainBytes(ring));
+}
+
+TEST_F(BufferTest, ringPeekClampsAcrossBothPieces)
+{
+    auto ring = Ring{};
+    ring.add("0123456789ab"sv);
+    ring.drain(8U);
+    ring.add("cdefgh"sv); // wrapped: [89abcdef][gh]
+
+    EXPECT_TRUE(ring.peek(0U).empty());
+    EXPECT_EQ(1U, std::size(ring.peek(5U)));
+    EXPECT_EQ("89abc", peekBytes(ring, 5U));
+    EXPECT_EQ(1U, std::size(ring.peek(8U)));
+    EXPECT_EQ("89abcdef", peekBytes(ring, 8U));
+    EXPECT_EQ(2U, std::size(ring.peek(9U)));
+    EXPECT_EQ("89abcdefg", peekBytes(ring, 9U));
+    EXPECT_EQ("89abcdefgh", peekBytes(ring, 99U));
+}
+
+TEST_F(BufferTest, ringClearDropsBothPieces)
+{
+    auto ring = Ring{};
+    ring.add("0123456789ab"sv);
+    ring.drain(8U);
+    ring.add("cdefgh"sv);
+
+    ring.clear();
+    EXPECT_TRUE(ring.empty());
+    EXPECT_EQ(0U, ring.size());
+    EXPECT_TRUE(ring.peek().empty());
+    ring.add("xyz"sv);
+    EXPECT_EQ(1U, std::size(ring.peek()));
+    EXPECT_EQ("xyz", drainBytes(ring));
+}
+
+TEST_F(BufferTest, ringWriteSpansWrapBoundary)
+{
+    auto ring = Ring{};
+    ring.add("0123456789ab"sv);
+    ring.drain(8U); // 4 bytes free at end, 8 at front
+
+    auto n_spans = size_t{};
+    auto next = 'A';
+    ring.write(10U, [&](std::span<char> const dst) noexcept {
+        ++n_spans;
+        for (auto& ch : dst) {
+            ch = next++;
+        }
+    });
+
+    EXPECT_EQ(2U, n_spans);
+    EXPECT_EQ(16U, ring.capacity());
+    EXPECT_EQ("89abABCDEFGHIJ", drainBytes(ring));
+}
+
+TEST_F(BufferTest, ringKeepsTheStreamOverManyWraps)
+{
+    auto ring = tr::RingBuffer<64, char>{};
+    auto expected = std::string{};
+    auto got = std::string{};
+    auto chunk = std::string{};
+    char next = 'a';
+    for (size_t i = 0; i < 2000U; ++i) {
+        auto const n_add = 1U + ((i * 7U) % 41U);
+        chunk.resize(n_add);
+        for (auto& ch : chunk) {
+            ch = next;
+            next = next == 'z' ? 'a' : static_cast<char>(next + 1);
+        }
+        expected += chunk;
+        ring.add(chunk);
+        got += drainBytes(ring, (i * 5U) % 47U);
+    }
+    got += drainBytes(ring);
+    EXPECT_EQ(expected, got);
+    EXPECT_GE(256U, ring.capacity());
+}
+
+TEST_F(BufferTest, overflowSizeThrowsBadAlloc)
+{
+    auto ring = Ring{};
+    ring.add("abcd"sv);
+    EXPECT_THROW(ring.write(std::numeric_limits<size_t>::max(), [](std::span<char>) noexcept {}), std::bad_alloc);
+    EXPECT_EQ("abcd", drainBytes(ring));
+
+    auto stack = tr::StackBuffer<16, char>{};
+    stack.add("abcd"sv);
+    EXPECT_THROW((void)stack.reserve_space(std::numeric_limits<size_t>::max()), std::bad_alloc);
+    EXPECT_EQ("abcd"sv, stack.to_string_view());
+}
+
+TEST_F(BufferTest, smallGrowthFactorStrictlyGrows)
+{
+    auto ring = tr::RingBuffer<8, char, std::ratio<11, 10>>{};
+    ring.add("01234567"sv);
+    ring.add("8"sv);
+    EXPECT_GT(ring.capacity(), 8U);
+    EXPECT_EQ("012345678", drainBytes(ring));
+
+    auto stack = tr::StackBuffer<8, char, std::ratio<11, 10>>{};
+    stack.add("01234567"sv);
+    stack.drain(1U);
+    stack.add("8"sv);
+    EXPECT_EQ("12345678"sv, stack.to_string_view());
+
+    auto zero_inline = tr::RingBuffer<0, char>{};
+    EXPECT_TRUE(zero_inline.empty());
+    EXPECT_TRUE(zero_inline.peek().empty());
+    zero_inline.add("hi"sv);
+    EXPECT_EQ("hi", drainBytes(zero_inline));
 }
