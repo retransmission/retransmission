@@ -337,4 +337,25 @@ TEST_F(PeerSocketUtpTest, connectingWritesQueuedData)
 } // namespace
 } // namespace tr::test
 
+// A whole window may arrive or leave at once, so the window must fit the UDP socket's
+// buffer: what it holds of payload, at most libutp's 1 MiB.
+TEST(PeerSocketUtpWindowTest, fitsTheUdpSocketBuffer)
+{
+    static auto constexpr FullWindow = 1024 * 1024;
+
+    EXPECT_EQ(FullWindow, tr_peer_socket_utp::socket_window(0));
+    EXPECT_EQ(FullWindow, tr_peer_socket_utp::socket_window(-1));
+    EXPECT_EQ(1, tr_peer_socket_utp::socket_window(1));
+#ifdef __linux__
+    // getsockopt() reports twice the payload. net.core.rmem_max = 4194304: the 4 MiB request
+    EXPECT_EQ(FullWindow, tr_peer_socket_utp::socket_window(8 * 1024 * 1024));
+    // the common net.core.rmem_max = 212992
+    EXPECT_EQ(212992, tr_peer_socket_utp::socket_window(2 * 212992));
+#else
+    // getsockopt() reports the payload, e.g. FreeBSD's default 42080-byte receive buffer
+    EXPECT_EQ(FullWindow, tr_peer_socket_utp::socket_window(4 * 1024 * 1024));
+    EXPECT_EQ(42080, tr_peer_socket_utp::socket_window(42080));
+#endif
+}
+
 #endif // WITH_UTP
