@@ -1384,6 +1384,45 @@ TEST_F(SynchronousDiskIoTest, aMoveClosesTheTorrentsFiles)
     EXPECT_TRUE(poolHoldsNoFilesOf(tor));
 }
 
+TEST_F(SynchronousDiskIoTest, webseedInlineWriteErrorDoesNotUseAfterFree)
+{
+    static auto constexpr TwoBlocks = size_t{ 2U } * TrBlockSize;
+    auto const server = LoopbackServer::create(TR_AF_INET);
+    if (!server) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+    server->setHandler([](evhttp_request* const request) {
+        LoopbackServer::reply(request, 206, "Partial Content", std::string(TwoBlocks, '\0'));
+    });
+
+    auto* const tor = zeroPiecesTorrentInit("webseed-inline-err", TwoBlocks, 1U);
+    ASSERT_NE(nullptr, tor);
+
+    // Put a directory at the target file path so opening for write fails inline.
+    auto const target = tr_pathbuf{ tor->current_dir().sv(), '/', tor->file_subpath(0U) };
+    ASSERT_TRUE(tr_sys_dir_create(target, TR_SYS_DIR_CREATE_PARENTS, 0777));
+
+    tr_torrentStart(tor);
+    ASSERT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, MaxWaitMsec));
+
+    auto webseed = std::unique_ptr<tr_webseed>{};
+    auto tag = tor->stopped_.connect_scoped([&webseed](tr_torrent*) { webseed.reset(); });
+
+    blockingRunInSessionThread([tor, &server, &webseed] {
+        webseed = tr_webseed::create(*tor, server->url(), nullptr, nullptr);
+        auto const span = tr_block_span_t{ .begin = 0U, .end = 2U };
+        webseed->request_blocks(&span, 1U);
+    });
+
+    EXPECT_TRUE(waitForInSessionThread([tor] { return !tor->is_running() && tor->error().is_local_error(); }, MaxWaitMsec));
+    EXPECT_TRUE(blockingRunInSessionThread([&tag, &webseed] {
+        tag.disconnect();
+        auto const was_reset = webseed == nullptr;
+        webseed.reset();
+        return was_reset;
+    }));
+}
+
 // ---
 
 TEST_F(TorrentAdminOpsTest, doneStepRunsAfterTheMoveOutAndSeesTheDownloadDir)

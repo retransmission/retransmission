@@ -358,7 +358,7 @@ void tr_webseed_task::use_fetched_blocks()
 {
     TR_ASSERT(session_->am_in_session_thread());
 
-    auto const& tor = webseed_->tor;
+    auto& tor = webseed_->tor;
 
     for (;;) {
         auto const block_size = tor.block_size(loc_.block);
@@ -369,35 +369,27 @@ void tr_webseed_task::use_fetched_blocks()
         if (tor.has_block_or_pending(loc_.block)) {
             webseed_->unset_active_request(loc_.block);
             content_.drain(block_size);
+        } else if (!tor.on_block_received(loc_.block)) {
+            // The torrent can't take the block now. Put valid blocks it still
+            // lacks back among the blocks to request so another peer can fetch them.
+            if (loc_.block < tor.block_count() && !tor.has_block_or_pending(loc_.block)) {
+                webseed_->on_rejection({ .begin = loc_.block, .end = loc_.block + 1U });
+            } else {
+                webseed_->unset_active_request(loc_.block);
+            }
+            content_.drain(block_size);
         } else {
-            auto block_buf = std::vector<uint8_t>{};
-            block_buf.resize(block_size);
-            content_.to_buf(block_buf);
+            auto block_buf = std::make_unique<tr::BlockData>();
+            block_buf->resize(block_size);
+            content_.to_buf(block_buf->data(), block_size);
 
-            session_->run_in_session_thread(
-                [buf = std::move(block_buf), loc = loc_, session = session_, tor_id = tor.id(), webseed = webseed_] {
-                    auto* const torrent = session->torrents().get(tor_id);
-                    if (torrent == nullptr) {
-                        return;
-                    }
+            webseed_->unset_active_request(loc_.block);
+            webseed_->publish(tr_peer_event::GotBlock(tor.block_info(), loc_.block));
+            tor.save_block(loc_.block, std::move(block_buf));
+        }
 
-                    if (!torrent->on_block_received(loc.block)) {
-                        // The torrent can't take the block now. If it lacks the
-                        // block still, say so: only a rejection puts a block that
-                        // a webseed asked for back among the blocks to request.
-                        if (loc.block < torrent->block_count() && !torrent->has_block_or_pending(loc.block)) {
-                            webseed->on_rejection({ .begin = loc.block, .end = loc.block + 1U });
-                        } else {
-                            webseed->unset_active_request(loc.block);
-                        }
-                        return;
-                    }
-
-                    webseed->unset_active_request(loc.block);
-
-                    webseed->publish(tr_peer_event::GotBlock(torrent->block_info(), loc.block));
-                    torrent->save_block(loc.block, std::make_unique<tr::BlockData>(buf));
-                });
+        if (dead) {
+            return;
         }
 
         loc_ = tor.byte_loc(loc_.byte + block_size);
@@ -431,11 +423,10 @@ void tr_webseed_task::on_partial_data_fetched(tr_web::FetchResponse const& web_r
     // coming in. The piece hash verifier will catch any corrupt data.
     auto const success = !body.empty() && status == 206;
 
-    auto* const task = static_cast<tr_webseed_task*>(vtask);
+    auto task = std::unique_ptr<tr_webseed_task>{ static_cast<tr_webseed_task*>(vtask) };
     auto const lock = task->session_->unique_lock();
 
     if (task->dead) {
-        delete task;
         return;
     }
 
@@ -444,26 +435,29 @@ void tr_webseed_task::on_partial_data_fetched(tr_web::FetchResponse const& web_r
 
     if (!success) {
         webseed->on_rejection({ .begin = task->loc_.block, .end = task->blocks.end });
-        webseed->tasks.erase(task);
-        delete task;
+        webseed->tasks.erase(task.get());
         return;
     }
 
     task->content_.add(std::data(body), std::size(body));
     task->use_fetched_blocks();
 
+    if (task->dead) {
+        return;
+    }
+
     if (task->loc_.byte < task->end_byte_) {
         // Request finished successfully but there's still data missing.
         // That means we've reached the end of a file and need to request
         // the next one
-        task->request_next_chunk();
+        task.release()->request_next_chunk();
         return;
     }
 
     TR_ASSERT(std::empty(task->content_));
     TR_ASSERT(task->loc_.byte == task->end_byte_);
-    webseed->tasks.erase(task);
-    delete task;
+    webseed->tasks.erase(task.get());
+    task.reset();
 
     webseed->on_idle();
 }
