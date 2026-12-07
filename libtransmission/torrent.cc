@@ -1980,42 +1980,6 @@ void tr_torrent::create_empty_files() const
     }
 }
 
-void tr_torrent::leave_incomplete_dir(bool const clear_killed_move, tr::LocalData::OnClose on_moved)
-{
-    if (std::empty(incomplete_dir())) {
-        session->local_data.close_torrent(id(), std::move(on_moved));
-        return;
-    }
-
-    // Decide when the move starts, once the set-locations queued before
-    // it have landed. Skip it if one of them took the files elsewhere,
-    // or if the torrent is being deleted or is no longer on this completion.
-    auto parent = [session = this->session, tor_id = id(), completeness_token = completeness_token_] -> std::string {
-        auto const lock = session->unique_lock();
-        auto const* const tor = session->torrents().get(tor_id);
-        if (tor == nullptr || tor->is_deleting_ || tor->completeness_token_ != completeness_token) {
-            return {};
-        }
-
-        auto const incomplete = tor->incomplete_dir().sv();
-        auto const in_incomplete = tor->current_dir() == incomplete ||
-            (!std::empty(incomplete) && tor->files().has_any_local_data(std::span{ &incomplete, 1U }));
-        return in_incomplete ? std::string{ tor->download_dir().sv() } : std::string{};
-    };
-    set_location_in_session_thread(
-        std::move(parent),
-        true,
-        nullptr,
-        clear_killed_move,
-        [on_moved = std::move(on_moved)](tr_torrent_id_t const tor_id, tr_error const& error) {
-            if (!error && on_moved) {
-                on_moved(tor_id);
-            }
-        });
-    // Analyzer false positive: the std::function moved into the move's barrier still owns the closure.
-    // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
-}
-
 void tr_torrent::recheck_completeness()
 {
     using namespace completeness_helpers;
@@ -2067,15 +2031,19 @@ void tr_torrent::finish_completion(bool const recent_change, bool const was_runn
 {
     using namespace completeness_helpers;
 
+    // The torrent, or null if a removal is queued or its completeness
+    // changed again. A newer completion queues its own done step.
+    auto const current = [session = this->session, token = completeness_token_](tr_torrent_id_t const tor_id) -> tr_torrent* {
+        auto* const tor = session->torrents().get(tor_id);
+        return tor != nullptr && !tor->is_deleting_ && tor->completeness_token_ == token ? tor : nullptr;
+    };
+
     // The rest waits until the files are where they end up.
     // The done script, for one, is told where they are.
-    auto const token = completeness_token_;
-    auto finish = [session = this->session, recent_change, was_running, token](tr_torrent_id_t const tor_id) {
+    auto finish = [session = this->session, current, recent_change, was_running](tr_torrent_id_t const tor_id) {
         auto const lock = session->unique_lock();
-        auto* const tor = session->torrents().get(tor_id);
-        // Skip it if a removal is queued, or if the completeness changed again.
-        // A newer completion queues its own done step.
-        if (tor == nullptr || tor->is_deleting_ || tor->completeness_token_ != token) {
+        auto* const tor = current(tor_id);
+        if (tor == nullptr) {
             return;
         }
 
@@ -2094,21 +2062,48 @@ void tr_torrent::finish_completion(bool const recent_change, bool const was_runn
     // needed), so a failed move keeps completion_move_pending_ set
     // and skips the done step.
     session->run_in_session_thread(
-        [session = this->session, tor_id = id(), token, after_kill, finish = std::move(finish)] mutable {
+        [session = this->session, tor_id = id(), current, after_kill, finish = std::move(finish)] mutable {
             auto const lock = session->unique_lock();
-            if (auto* const tor = session->torrents().get(tor_id); tor != nullptr) {
-                if (tor->is_deleting_ || tor->completeness_token_ != token) {
-                    return;
-                }
-
-                if (!std::empty(tor->incomplete_dir())) {
-                    tor->completion_move_pending_ = true;
-                    tor->set_dirty();
-                    tor->save_resume_file();
-                }
-
-                tor->leave_incomplete_dir(after_kill, std::move(finish));
+            auto* const tor = current(tor_id);
+            if (tor == nullptr) {
+                return;
             }
+
+            if (std::empty(tor->incomplete_dir())) {
+                session->local_data.close_torrent(tor_id, std::move(finish));
+                return;
+            }
+
+            tor->completion_move_pending_ = true;
+            tor->set_dirty();
+            tor->save_resume_file();
+
+            // Decide when the move starts, once the set-locations queued before
+            // it have landed. Skip it if one of them took the files elsewhere.
+            auto parent = [session, tor_id, current] -> std::string {
+                auto const parent_lock = session->unique_lock();
+                auto const* const moving = current(tor_id);
+                if (moving == nullptr) {
+                    return {};
+                }
+
+                auto const incomplete = moving->incomplete_dir().sv();
+                auto const in_incomplete = moving->current_dir() == incomplete ||
+                    (!std::empty(incomplete) && moving->files().has_any_local_data(std::span{ &incomplete, 1U }));
+                return in_incomplete ? std::string{ moving->download_dir().sv() } : std::string{};
+            };
+            tor->set_location_in_session_thread(
+                std::move(parent),
+                true,
+                nullptr,
+                after_kill,
+                [finish = std::move(finish)](tr_torrent_id_t const id, tr_error const& error) {
+                    if (!error) {
+                        finish(id);
+                    }
+                });
+            // Analyzer false positive: the std::function moved into the move's barrier still owns the closure.
+            // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
         });
 }
 
