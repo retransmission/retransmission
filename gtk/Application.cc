@@ -215,6 +215,7 @@ private:
     void on_add_report(tr::app::Session::AddReport const& report);
     void on_location_failed(tr::app::Session::LocationError const& error) const;
     void on_rename_failed(tr::app::Session::RenameError const& error) const;
+    void on_stats_reset_failed(std::string_view errmsg) const;
     void show_error(Glib::ustring const& primary, Glib::ustring const& secondary, Gtk::Window* parent = nullptr) const;
     void on_prefs_changed(tr_quark key);
 
@@ -263,6 +264,7 @@ private:
     sigslot::scoped_connection add_report_tag_;
     sigslot::scoped_connection location_failed_tag_;
     sigslot::scoped_connection rename_failed_tag_;
+    sigslot::scoped_connection stats_reset_failed_tag_;
     sigslot::scoped_connection add_fetch_tag_;
 
     // why a logout should wait, while the session closes
@@ -697,6 +699,7 @@ void Application::Impl::app_setup()
     add_report_tag_ = core_->torrent_add_report.connect_scoped(&Impl::on_add_report, this);
     location_failed_tag_ = core_->torrent_location_failed.connect_scoped(&Impl::on_location_failed, this);
     rename_failed_tag_ = core_->torrent_rename_failed.connect_scoped(&Impl::on_rename_failed, this);
+    stats_reset_failed_tag_ = core_->session_stats_reset_failed.connect_scoped(&Impl::on_stats_reset_failed, this);
     add_fetch_tag_ = core_->add_fetch_changed.connect_scoped([this] {
         if (wind_ != nullptr) {
             wind_->set_busy(core_->add_fetch_pending());
@@ -1009,6 +1012,11 @@ void Application::Impl::on_rename_failed(tr::app::Session::RenameError const& er
             fmt::arg("error", error.errmsg)),
         error.network_error ? Glib::ustring{} : _("Please correct the errors and try again."),
         parent);
+}
+
+void Application::Impl::on_stats_reset_failed(std::string_view const errmsg) const
+{
+    show_error(_("Couldn't reset statistics"), std::string{ errmsg });
 }
 
 // a modal error box on `parent` (or the main window), unless shutting down; `secondary` may be empty

@@ -5,6 +5,7 @@
 
 #include "libtransmission-app/rpc-client.h"
 
+#include <algorithm> // std::max
 #include <cstdint> // int64_t
 #include <string>
 #include <string_view>
@@ -75,6 +76,7 @@ void RpcClient::stop()
     username_.reset();
     password_.reset();
     network_style_ = api_compat::default_style();
+    network_error_.reset();
 }
 
 tr_web& RpcClient::web()
@@ -109,6 +111,37 @@ void RpcClient::fetch(
     } else {
         web().fetch(std::move(options));
     }
+}
+
+bool RpcClient::fire(sigslot::signal<>& signal, uint64_t const generation, ResponseFunc const& on_done)
+{
+    signal();
+    return drop_if_stale(generation, on_done);
+}
+
+bool RpcClient::report_network_response(
+    uint64_t const generation,
+    uint64_t const request,
+    ResponseFunc const& on_done,
+    std::optional<std::string_view> const error)
+{
+    // e.g. a timeout that arrives after later requests got through says nothing about the connection now
+    auto const is_newest = request > newest_answered_;
+    auto const reconnecting = is_newest && network_error_.has_value() && !error.has_value();
+    if (is_newest) {
+        newest_answered_ = request;
+        network_error_ = error.transform([](std::string_view const msg) { return std::string{ msg }; });
+    }
+
+    if (!error && fire(data_read_progress, generation, on_done)) {
+        return true;
+    }
+
+    if (fire(network_response, generation, on_done)) {
+        return true;
+    }
+
+    return reconnecting && fire(reconnected, generation, on_done);
 }
 
 RpcResponse RpcClient::unreachable_response(std::string errmsg)
@@ -197,7 +230,8 @@ void RpcClient::send_remote_request(std::string body, ResponseFunc on_done)
 
     auto options = tr_web::FetchOptions{
         url_,
-        [this, body, generation = generation_, on_done = std::move(on_done)](tr_web::FetchResponse const& response) mutable {
+        [this, body, generation = generation_, request = ++request_count_, on_done = std::move(on_done)](
+            tr_web::FetchResponse const& response) mutable {
             // this runs on tr_web's worker thread. Parse here (per design), then
             // hop all shared-state handling and the callback to the UI thread.
             auto const status = response.status;
@@ -224,6 +258,7 @@ void RpcClient::send_remote_request(std::string body, ResponseFunc on_done)
 
             run_on_ui_thread_([this,
                                generation,
+                               request,
                                body = std::move(body),
                                on_done = std::move(on_done),
                                errmsg = response.errmsg,
@@ -246,14 +281,16 @@ void RpcClient::send_remote_request(std::string body, ResponseFunc on_done)
                     result.errmsg = fmt::format(
                         "request body larger than configured limit in the server, consider increasing '{}' in the server settings",
                         tr_quark_get_string_view(TR_KEY_rpc_max_request_body_size));
-                    network_response(false, result.errmsg);
+                    if (report_network_response(generation, request, on_done)) {
+                        return;
+                    }
                     if (on_done) {
                         result.network_error = true;
                         on_done(std::move(result));
                     }
 
-                    // Early return before modifying the client state, because this response
-                    // won't contain any of the HTTP headers this handler usually expects
+                    // Early return before taking a session id or RPC style from the headers,
+                    // because this response won't contain any of the ones this handler usually expects
                     return;
                 }
 
@@ -267,20 +304,22 @@ void RpcClient::send_remote_request(std::string body, ResponseFunc on_done)
 
                 if (status == 409 && new_session_id) {
                     // session id expired; we've captured the new one, so resend.
+                    // The server did answer, so an older request's late error stays stale.
+                    newest_answered_ = std::max(newest_answered_, request);
                     send_remote_request(std::move(body), std::move(on_done));
                     return;
                 }
 
-                data_read_progress();
-
-                if (status == 401) {
-                    auth_required();
+                // a handler may stop this client, e.g. to ask the user for credentials
+                if (status == 401 && fire(auth_required, generation, on_done)) {
+                    return;
                 }
 
+                auto network_err = std::optional<std::string_view>{};
                 if (errmsg) {
                     result.network_error = true;
                     result.errmsg = *errmsg;
-                    network_response(true, result.errmsg);
+                    network_err = result.errmsg;
                 } else if (status == 0) {
                     result.network_error = true;
                     if (did_timeout) {
@@ -290,14 +329,17 @@ void RpcClient::send_remote_request(std::string body, ResponseFunc on_done)
                     } else {
                         result.errmsg = "the connection was lost";
                     }
-                    network_response(true, result.errmsg);
+                    network_err = result.errmsg;
                 } else if (parsed) {
                     result = parse_response_data(*parsed);
                     result.http_status = status;
-                    network_response(false, std::string_view{});
                 } else {
                     result.errmsg = fmt::format("unexpected response (HTTP {:d})", status);
-                    network_response(true, result.errmsg);
+                    network_err = result.errmsg;
+                }
+
+                if (report_network_response(generation, request, on_done, network_err)) {
+                    return;
                 }
 
                 if (on_done) {

@@ -391,6 +391,8 @@ void TorrentList::clear()
 {
     TR_ASSERT(!updating_);
 
+    ++generation_;
+
     if (std::empty(entries_)) {
         return;
     }

@@ -23,7 +23,7 @@ namespace tr::app
 class Session;
 
 // Free space in a folder on the session's machine, asked again `Interval` after each answer.
-// A new path or session is asked at once; a stopped session pauses the asking.
+// A new path, session or reconnect is asked at once; a stopped session pauses the asking.
 class FreeSpace
 {
 public:
@@ -88,6 +88,7 @@ private:
     std::shared_ptr<std::monostate const> request_ = std::make_shared<std::monostate const>();
 
     sigslot::scoped_connection source_changed_connection_;
+    sigslot::scoped_connection reconnected_connection_;
     sigslot::scoped_connection stopped_connection_;
 };
 

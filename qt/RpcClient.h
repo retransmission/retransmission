@@ -10,7 +10,6 @@
 #include <sigslot/signal.hpp>
 
 #include <QtCore/QObject>
-#include <QtCore/QString>
 
 #include <libtransmission-app/rpc-client.h>
 
@@ -40,7 +39,7 @@ signals:
     void httpAuthenticationRequired();
     void dataReadProgress();
     void dataSendProgress();
-    void networkResponse(bool is_network_error, QString const& message);
+    void networkResponse();
 
 private:
     tr::app::RpcClient impl_;

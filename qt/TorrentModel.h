@@ -47,9 +47,6 @@ public:
         return torrents_;
     }
 
-    // forgets every torrent, e.g. when the session changes
-    void clear();
-
     // QAbstractItemModel
     [[nodiscard]] int rowCount(QModelIndex const& parent = QModelIndex{}) const override;
     [[nodiscard]] QVariant data(QModelIndex const& index, int role = Qt::DisplayRole) const override;

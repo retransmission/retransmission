@@ -258,6 +258,27 @@ TEST_F(AppTorrentDetailsTest, anEditReFetchesTheShownTorrentsInfo)
     EXPECT_EQ((Ids{ 1 }), info->ids);
 }
 
+TEST_F(AppTorrentDetailsTest, aReinsertAfterClearReFetchesTheShownTorrentsDetails)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+
+    auto fired = TorrentFieldSet{};
+    auto const tag = details.changed.connect_scoped([&fired](TorrentFieldSet const& fields) { fired |= fields; });
+
+    session_.torrents().clear();
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv))));
+
+    auto const requests = take_requests(1U);
+    ASSERT_EQ(1U, std::size(requests));
+    EXPECT_EQ(field_names(TorrentKeySet::DetailAll), requests.front().fields);
+    EXPECT_EQ((Ids{ 1 }), requests.front().ids);
+    EXPECT_EQ(Torrent::all_fields(), fired);
+}
+
 TEST_F(AppTorrentDetailsTest, changedNamesTheShownTorrentsChangedFields)
 {
     update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv)), make_row(2, kv(TR_KEY_name, "bravo"sv))));

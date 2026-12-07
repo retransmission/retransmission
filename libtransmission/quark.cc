@@ -592,6 +592,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "session_id"sv, // rpc
     "session_set"sv, // rpc
     "session_stats"sv, // rpc
+    "session_stats_reset"sv, // rpc
     "show-backup-trackers"sv, // gtk app, qt app
     "show-extra-peer-details"sv, // gtk app, qt app
     "show-filterbar"sv, // gtk app, qt app

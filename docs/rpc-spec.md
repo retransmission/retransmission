@@ -734,6 +734,16 @@ Every count is 0 when `disk_io_threads` is 0.
 | `read_runs`           | number | disk reads; adjacent requests share one
 | `write_runs`          | number | disk writes; adjacent blocks share one
 
+#### 4.2.1 Resetting session statistics
+This method sets every count in `current_stats` and `cumulative_stats` to zero,
+`session_count` included, and restarts their `seconds_active`.
+
+Method name: `session_stats_reset`
+
+Request parameters: none
+
+Response parameters: none
+
 ### 4.3 Blocklist
 Method name: `blocklist_update`
 
@@ -1191,6 +1201,7 @@ Transmission 4.2.0 (`rpc_version_semver` 6.1.0, `rpc_version`: 20)
 | `session_stats` | new arg `busy`
 | `session_stats` | new arg `unpaused_torrent_count`
 | `session_stats` | new arg `disk_stats`
+| `session_stats_reset` | new method
 | `session_get` | new arg `blocklist_date`
 | `session_get` | new arg `blocklist_updates_enabled`
 | `session_set` | new arg `blocklist_updates_enabled`

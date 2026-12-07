@@ -604,6 +604,7 @@ enum // NOLINT(performance-enum-size)
     TR_KEY_session_id,
     TR_KEY_session_set,
     TR_KEY_session_stats,
+    TR_KEY_session_stats_reset,
     TR_KEY_show_backup_trackers_kebab_APICOMPAT,
     TR_KEY_show_extra_peer_details_kebab_APICOMPAT,
     TR_KEY_show_filterbar_kebab_APICOMPAT,

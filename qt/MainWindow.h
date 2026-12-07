@@ -103,7 +103,7 @@ private slots:
     void dataReadProgress();
     void dataSendProgress();
     void newTorrent();
-    void onNetworkResponse(bool is_network_error, QString const& message);
+    void onNetworkResponse();
     void onRefreshTimer();
     void onSortModeChanged(QAction const* action);
     void onStatsModeChanged(QAction const* action);
@@ -162,7 +162,6 @@ private:
     time_t last_send_time_ = {};
     time_t last_read_time_ = {};
     QTimer network_timer_;
-    bool network_error_ = {};
     QAction* dlimit_off_action_ = {};
     QAction* dlimit_on_action_ = {};
     QAction* ulimit_off_action_ = {};
@@ -171,7 +170,6 @@ private:
     QAction* ratio_on_action_ = {};
     QWidget* filter_bar_ = {};
     QAction* alt_speed_action_ = {};
-    QString error_message_;
     bool auto_add_clipboard_links_ = {};
     QStringList clipboard_processed_keys_;
 
@@ -187,6 +185,7 @@ private:
     QTimer refresh_timer_;
     sigslot::scoped_connection stats_connection_;
     sigslot::scoped_connection source_changed_connection_;
+    sigslot::scoped_connection stopped_connection_;
 
     void onSessionSourceChanged();
     void refreshActionSensitivity();

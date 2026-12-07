@@ -114,20 +114,36 @@ void TorrentDetails::on_set_done(Session::Tag const tag)
 
 void TorrentDetails::on_torrents_changed(TorrentList::Changes const& changes)
 {
+    if (std::empty(ids_)) {
+        return;
+    }
+
     // no poll re-fetches the `DetailInfo` fields, and an edit changes them,
     // e.g. when a magnet link's metadata arrives
     auto edited = Ids{};
     std::ranges::set_intersection(ids_, changes.edited, std::back_inserter(edited));
     session_.refresh_torrents(std::move(edited), TorrentKeySet::DetailInfo);
 
+    // a reconnect rebuilds the list with `MainAll`, so freshly inserted shown torrents need all detail fields
+    auto inserted = Ids{};
+    auto const& list = session_.torrents();
+    for (auto const row : changes.inserted) {
+        if (auto const id = list[row].id(); is_shown(id)) {
+            inserted.push_back(id);
+        }
+    }
+    auto const had_inserted = !std::empty(inserted);
+    session_.refresh_torrents(std::move(inserted), TorrentKeySet::DetailAll);
+
+    if (had_inserted || std::ranges::any_of(changes.removed, [this](tr_torrent_id_t const id) { return is_shown(id); })) {
+        changed(Torrent::all_fields());
+        return;
+    }
+
     auto fields = TorrentFieldSet{};
-    if (std::ranges::any_of(changes.removed, [this](tr_torrent_id_t const id) { return is_shown(id); })) {
-        fields = Torrent::all_fields();
-    } else {
-        for (auto const& change : changes.changed) {
-            if (is_shown(change.id)) {
-                fields |= change.fields;
-            }
+    for (auto const& change : changes.changed) {
+        if (is_shown(change.id)) {
+            fields |= change.fields;
         }
     }
 

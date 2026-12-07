@@ -129,6 +129,7 @@ public:
     void wait_for_close();
 
     sigslot::signal<> source_changed;
+    sigslot::signal<> reconnected; // a remote reply ended a network error; caches are cleared
     sigslot::signal<> stopped;
     // what an embedded session's close is waiting for, about twice a second until `closed`
     sigslot::signal<tr_disk_activity const&> closing_progress;
@@ -153,7 +154,7 @@ public:
     // --- torrents
 
     // The session's torrents as last fetched. Views connect to its signals.
-    // `stop()` clears it.
+    // `stop()` and `reconnected` clear it: a daemon that restarted may have renumbered its torrents.
     [[nodiscard]] TorrentList& torrents() noexcept
     {
         return torrents_;
@@ -380,6 +381,13 @@ public:
     // Asks the session for `session_stats`, then `import_session_stats()`.
     void refresh_session_stats();
 
+    // Zeroes the session's statistics, this run's and every run's, then refreshes them.
+    // A failure, e.g. from a session that predates `session_stats_reset`, fires
+    // `session_stats_reset_failed` instead.
+    void reset_session_stats();
+
+    sigslot::signal<std::string_view /*errmsg*/> session_stats_reset_failed;
+
     // Applies a `session_stats` reply's arguments: `stats()`, `cumulative_stats()` and
     // the `busy` flag behind `should_inhibit_sleep()`. Fires `stats_updated`.
     void import_session_stats(tr_variant::Map const& args);
@@ -486,6 +494,17 @@ public:
         return session_type_.value_or(Type::Remote) != Type::Remote;
     }
 
+    // the error of the newest request answered, if that was a network error
+    [[nodiscard]] constexpr std::optional<std::string> const& network_error() const noexcept
+    {
+        return rpc_.network_error();
+    }
+
+    [[nodiscard]] constexpr bool has_network_error() const noexcept
+    {
+        return rpc_.has_network_error();
+    }
+
     // Issues `method` and runs `on_done` with the reply unless this Session has
     // been destroyed by then. Every request goes through here, this class's own
     // and a client's, so no reply ever reaches a dead Session.
@@ -566,6 +585,9 @@ protected:
     [[nodiscard]] size_t pending_session_sets(tr_quark key) const noexcept;
 
 private:
+    // forgets what the session reported: its torrents, info, type and port status
+    void clear_caches();
+
     // Which torrents a `torrent_get` names. Owned, so it can ride in a reply closure.
     // Only `All` lets the reply remove by absence.
     struct TorrentScope {
@@ -693,6 +715,7 @@ private:
 
     sigslot::scoped_connection prefs_connection_;
     sigslot::scoped_connection torrents_connection_;
+    sigslot::scoped_connection reconnected_connection_;
 };
 
 } // namespace tr::app

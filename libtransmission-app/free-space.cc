@@ -27,6 +27,7 @@ FreeSpace::FreeSpace(Session& session, tr::TimerMaker& timer_maker)
     : session_{ session }
     , timer_{ timer_maker.create([this] { ask(); }) }
     , source_changed_connection_{ session.source_changed.connect_scoped([this] { ask_anew(); }) }
+    , reconnected_connection_{ session.reconnected.connect_scoped([this] { ask_anew(); }) }
     , stopped_connection_{ session.stopped.connect_scoped([this] { on_stopped(); }) }
 {
 }

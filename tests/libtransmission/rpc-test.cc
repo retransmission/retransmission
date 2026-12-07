@@ -1179,6 +1179,45 @@ TEST_F(RpcTest, recentlyActiveEmptyOnStartup)
     EXPECT_EQ(0UL, std::size(*torrents));
 }
 
+TEST_F(RpcTest, sessionStatsResetZeroesEveryCount)
+{
+    session_->stats().add_uploaded(1000U);
+    session_->stats().add_downloaded(2000U);
+    session_->stats().add_files_created(3U);
+
+    auto const reset = rpcCall(session_, TR_KEY_session_stats_reset, {});
+    EXPECT_NE(nullptr, reset.find_if<tr_variant::Map>(TR_KEY_result));
+    EXPECT_EQ(nullptr, reset.find_if<tr_variant::Map>(TR_KEY_error));
+
+    auto const response = rpcCall(session_, TR_KEY_session_stats, {});
+    auto const* const result = response.find_if<tr_variant::Map>(TR_KEY_result);
+    ASSERT_NE(nullptr, result);
+    for (auto const stats_key : { TR_KEY_current_stats, TR_KEY_cumulative_stats }) {
+        auto const* const stats = result->find_if<tr_variant::Map>(stats_key);
+        ASSERT_NE(nullptr, stats) << tr_quark_get_string_view(stats_key);
+        for (auto const key : { TR_KEY_uploaded_bytes, TR_KEY_downloaded_bytes, TR_KEY_files_added, TR_KEY_session_count }) {
+            EXPECT_EQ(int64_t{ 0 }, stats->value_if<int64_t>(key))
+                << tr_quark_get_string_view(stats_key) << '.' << tr_quark_get_string_view(key);
+        }
+    }
+}
+
+// A client sends legacy requests until it learns that the session speaks JSON-RPC,
+// so a method with no legacy name must still answer one.
+TEST_F(RpcTest, sessionStatsResetLegacy)
+{
+    session_->stats().add_uploaded(1000U);
+
+    auto constexpr Request = R"json({"method":"session_stats_reset","tag":7})json"sv;
+    auto constexpr Expected = R"json({
+    "arguments": {},
+    "result": "success",
+    "tag": 7
+})json"sv;
+    EXPECT_EQ(Expected, makeRequest(session_, Request));
+    EXPECT_EQ(0U, session_->stats().cumulative().uploadedBytes);
+}
+
 TEST_F(RpcTest, torrentGetLegacy)
 {
     auto* tor = zeroTorrentInit(ZeroTorrentState::NoFiles);

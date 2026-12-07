@@ -94,6 +94,18 @@ public:
         return url_;
     }
 
+    // The error of the newest request answered, if that was a network error.
+    // Empty after `stop()`.
+    [[nodiscard]] constexpr std::optional<std::string> const& network_error() const noexcept
+    {
+        return network_error_;
+    }
+
+    [[nodiscard]] constexpr bool has_network_error() const noexcept
+    {
+        return network_error_.has_value();
+    }
+
     // Queues `fn` on the UI thread. Safe to call from any thread.
     void run_on_ui_thread(std::function<void()> fn) const
     {
@@ -114,7 +126,8 @@ public:
     void fetch(std::string url, std::chrono::seconds timeout, std::function<void(tr_web::FetchResponse const&)> on_done);
 
     // Signals, fired on the UI thread. Connect with connect_scoped().
-    sigslot::signal<bool /*is_network_error*/, std::string_view /*message*/> network_response;
+    sigslot::signal<> network_response;
+    sigslot::signal<> reconnected; // after `network_response`, when a reply ends a network error
     sigslot::signal<> auth_required;
     sigslot::signal<> data_read_progress;
     sigslot::signal<> data_send_progress;
@@ -133,6 +146,18 @@ private:
 
     [[nodiscard]] static RpcResponse parse_response_data(tr_variant& response);
 
+    // Fires `signal`. Returns true if a handler stopped the client and `on_done` was answered as stale.
+    [[nodiscard]] bool fire(sigslot::signal<>& signal, uint64_t generation, ResponseFunc const& on_done);
+
+    // Sets `network_error()` if `request` is the newest answered yet, then fires
+    // `data_read_progress` (unless `error`), `network_response`, and maybe `reconnected`.
+    // Returns true if any handler stopped the client and `on_done` was answered as stale.
+    [[nodiscard]] bool report_network_response(
+        uint64_t generation,
+        uint64_t request,
+        ResponseFunc const& on_done,
+        std::optional<std::string_view> error = {});
+
     tr::api_compat::Style network_style_ = tr::api_compat::default_style();
     tr_session* session_ = nullptr;
     std::string session_id_;
@@ -140,6 +165,9 @@ private:
     std::optional<std::string> username_;
     std::optional<std::string> password_;
     uint64_t generation_ = {}; // incremented by stop()
+    uint64_t request_count_ = {}; // numbers each remote request
+    uint64_t newest_answered_ = {}; // the newest request answered; a reply to an older one leaves `network_error_` alone
+    std::optional<std::string> network_error_;
     bool const verbose_;
 
     UiThreadFunc run_on_ui_thread_;
