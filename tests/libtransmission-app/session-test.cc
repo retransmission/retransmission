@@ -2557,8 +2557,37 @@ TEST_F(AppSessionLifecycleTest, aStopIgnoresAPendingStatsResetFailure)
     EXPECT_EQ(0U, failures);
 }
 
+// Stopping or switching sessions cancels an in-flight rename's error signal.
+TEST_F(AppSessionLifecycleTest, aStopIgnoresAPendingRenameFailure)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_negotiated(server);
+    server.answer_nothing();
+
+    auto failures = 0U;
+    auto const tag = session_.torrent_rename_failed.connect_scoped(
+        [&failures](Session::RenameError const& /*error*/) { ++failures; });
+
+    auto stopped = false;
+    session_.rename_torrent_path({ 1 }, "old", "new");
+    session_.send(TR_KEY_session_stats, {}, [&stopped](RpcResponse const& response) {
+        EXPECT_FALSE(response.success);
+        stopped = true;
+    });
+    ASSERT_TRUE(loop_.pump_until([&server] {
+        return std::ranges::any_of(server.request_bodies(), [](std::string const& body) {
+            return body.contains("torrent_rename_path");
+        });
+    }));
+
+    session_.stop();
+    ASSERT_TRUE(loop_.pump_until([&stopped] { return stopped; }));
+    loop_.drain();
+    EXPECT_EQ(0U, failures);
+}
+
 // Nothing listens on port 1, so the download fails without leaving this machine.
-// That failure reaches the session thread only after the close that restart() queues.
+// stop() answers the pending update at once, and the late embedded failure after close is dropped.
 TEST_F(AppSessionLifecycleTest, aRestartFailsAPendingEmbeddedBlocklistUpdate)
 {
     auto settings = offline_settings(sandbox_dir());
@@ -2572,6 +2601,8 @@ TEST_F(AppSessionLifecycleTest, aRestartFailsAPendingEmbeddedBlocklistUpdate)
     session_.restart();
 
     EXPECT_TRUE(loop_.pump_until([this] { return !std::empty(failed_); }));
+    ASSERT_TRUE(pump_until_closed());
+    loop_.drain();
     EXPECT_EQ(1U, std::size(failed_));
     EXPECT_TRUE(std::empty(updated_));
 }

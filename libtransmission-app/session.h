@@ -230,7 +230,8 @@ public:
     [[nodiscard]] LocationChoices location_choices(std::span<tr_torrent_id_t const> ids) const;
 
     // Renames `old_path`, relative to the torrent root, to `new_name`, then
-    // re-fetches `Rename`. On failure fires `torrent_rename_failed` instead.
+    // re-fetches `Rename`. On failure fires `torrent_rename_failed` instead,
+    // unless `stop()` came first.
     // Sends nothing if `new_name` is already `old_path`'s last name.
     void rename_torrent_path(Ids ids, std::string old_path, std::string new_name);
 

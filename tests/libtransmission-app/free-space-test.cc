@@ -202,7 +202,7 @@ class AppFreeSpaceRemoteTest : public TransmissionTest
 {
 };
 
-// A real remote restart drops the in-flight reply via RpcClient::drop_if_stale(),
+// A real remote restart answers the in-flight request via RpcClient::stop() and drops the late reply,
 // asks the restarted session at once, and keeps polling.
 TEST_F(AppFreeSpaceRemoteTest, aRestartDropsTheStaleReplyAndResumesPolling)
 {

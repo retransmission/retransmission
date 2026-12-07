@@ -586,10 +586,12 @@ void Session::rename_torrent_path(Ids ids, std::string old_path, std::string new
             [this, params = std::move(params)](RpcClient::ResponseFunc done) mutable {
                 send(TR_KEY_torrent_rename_path, std::move(params), std::move(done));
             },
-            [this, failure = std::move(failure)](RpcResponse const& response) mutable {
-                failure.errmsg = response.errmsg;
-                failure.network_error = response.network_error;
-                torrent_rename_failed(failure);
+            [this, alive = std::weak_ptr{ session_alive_ }, failure = std::move(failure)](RpcResponse const& response) mutable {
+                if (!alive.expired()) {
+                    failure.errmsg = response.errmsg;
+                    failure.network_error = response.network_error;
+                    torrent_rename_failed(failure);
+                }
             })
         .add([this, scope = std::move(*scope)](RpcClient::ResponseFunc done) {
             fetch_torrents(TorrentKeySet::Rename, scope, std::move(done));
