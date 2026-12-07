@@ -252,6 +252,97 @@ jobs:
       - name: Finalize ccache
         uses: $/.github/actions/finalize-ccache
 
+  tsan-tests-linux:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
+    needs: [ what-to-make ]
+    if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
+    steps:
+      - name: Show Configuration
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RUNNER_JSON: ${{ toJSON(runner) }}
+        run: |
+          echo "$NEEDS_JSON"
+          echo "$RUNNER_JSON"
+          cat /etc/os-release
+      - name: Get Source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Get Dependencies
+        uses: $/.github/actions/install-deps
+        with:
+          compiler: clang
+          use-sudo: true
+      - name: Set up ThreadSanitizer
+        run: |
+          # The runtime aborts with "unexpected memory mapping" when the
+          # kernel randomizes more mmap address bits than its layout allows.
+          if (( $(sysctl -n vm.mmap_rnd_bits) > 28 )); then
+            sudo sysctl -w vm.mmap_rnd_bits=28
+          fi
+          # Suppressions match function names, so every report must be symbolized.
+          clang_major=$(clang -dumpversion | cut -d. -f1)
+          symbolizer=$(command -v "llvm-symbolizer-$clang_major" || command -v llvm-symbolizer || true)
+          if [[ -z "$symbolizer" ]]; then
+            echo "::error::no llvm-symbolizer for clang $clang_major"
+            exit 1
+          fi
+          options=(
+            "suppressions=$GITHUB_WORKSPACE/tests/libtransmission/tsan-suppressions.txt"
+            "external_symbolizer_path=$symbolizer"
+            halt_on_error=0
+            second_deadlock_stack=1
+          )
+          echo "TSAN_OPTIONS=${options[*]}" >> "$GITHUB_ENV"
+      - name: Setup ccache
+        uses: $/.github/actions/setup-ccache
+      - name: Configure
+        run: |
+          cmake \
+            -S . \
+            -B obj \
+            -G Ninja \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_COMPILER='clang++' \
+            -DCMAKE_CXX_FLAGS='-gdwarf-4 -O1 -fno-omit-frame-pointer -fsanitize=thread' \
+            -DCMAKE_C_COMPILER='clang' \
+            -DCMAKE_C_FLAGS='-gdwarf-4 -O1 -fno-omit-frame-pointer -fsanitize=thread' \
+            -DENABLE_CLI=OFF \
+            -DENABLE_DAEMON=OFF \
+            -DENABLE_GTK=OFF \
+            -DENABLE_IPO=OFF \
+            -DENABLE_MAC=OFF \
+            -DENABLE_QT=OFF \
+            -DENABLE_TESTS=ON \
+            -DENABLE_UTILS=OFF \
+            -DREBUILD_WEB=OFF \
+            -DRUN_CLANG_TIDY=OFF \
+            -DUSE_SYSTEM_DEFAULT=ON \
+            -DUSE_SYSTEM_DHT=OFF `# Not packaged in Ubuntu` \
+            -DUSE_SYSTEM_FMT=AUTO `# distro may not have fmt >= FMT_MINIMUM` \
+            -DUSE_SYSTEM_SIGSLOT=OFF `# Not packaged in Ubuntu` \
+            -DUSE_SYSTEM_SIMDUTF=OFF `# TODO: YES in 26.04` \
+            -DUSE_SYSTEM_SMALL=OFF `# Not packaged in Ubuntu` \
+            -DUSE_SYSTEM_UTP=OFF `# Not packaged in Ubuntu`
+      - name: Make
+        run: cmake --build obj --config Debug --target libtransmission-test
+      - name: Test with ThreadSanitizer
+        uses: $/.github/actions/run-tests
+        with:
+          build-dir: obj
+          build-config: Debug
+          include-regex: '^LT\.'
+      - name: Finalize ccache
+        uses: $/.github/actions/finalize-ccache
+
   sanitizer-tests-macos-26:
     runs-on: macos-26
     permissions:
@@ -753,6 +844,9 @@ jobs:
           path: pfx/Build/Products/**/Retransmission.app*
 
   macos-cmake-intel-git-15:
+    env:
+      CCACHE_DEPEND: '1'
+      CCACHE_SLOPPINESS: modules
     needs: [what-to-make]
     if: ${{ needs.what-to-make.outputs.make-cli == 'true' ||
             needs.what-to-make.outputs.make-daemon == 'true' ||
@@ -808,6 +902,7 @@ jobs:
             -DENABLE_CLI=${{ (needs.what-to-make.outputs.make-cli == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_DAEMON=${{ (needs.what-to-make.outputs.make-daemon == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_GTK=${{ (needs.what-to-make.outputs.make-gtk == 'true') && 'ON' || 'OFF' }} \
+            -DENABLE_IPO=OFF `# AppleClang LTO is covered by macos-cmake-arm64-tar-26` \
             -DENABLE_MAC=${{ (needs.what-to-make.outputs.make-mac == 'true') && 'ON' || 'OFF' }}  \
             -DENABLE_QT=${{ (needs.what-to-make.outputs.make-qt == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
@@ -904,6 +999,7 @@ jobs:
             -DENABLE_CLI=${{ (needs.what-to-make.outputs.make-cli == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_DAEMON=${{ (needs.what-to-make.outputs.make-daemon == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_GTK=${{ (needs.what-to-make.outputs.make-gtk == 'true') && 'ON' || 'OFF' }} \
+            -DENABLE_IPO=OFF `# GCC LTO is covered by debian:stable` \
             -DENABLE_MAC=OFF \
             -DENABLE_QT=${{ (needs.what-to-make.outputs.make-qt == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
@@ -1110,6 +1206,9 @@ jobs:
           path: obj/transmission*.tar.*
 
   macos-cmake-arm64-tar-26:
+    env:
+      CCACHE_DEPEND: '1'
+      CCACHE_SLOPPINESS: modules
     # This job covers source tarballs and bundled dependencies on Tahoe
     # (runner notes: https://github.com/actions/runner-images/pull/13007).
     # macos-cmake-intel-git-15 covers Intel with system dependencies; the
@@ -1177,6 +1276,7 @@ jobs:
             -DENABLE_CLI=${{ (needs.what-to-make.outputs.make-cli == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_DAEMON=${{ (needs.what-to-make.outputs.make-daemon == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_GTK=${{ (needs.what-to-make.outputs.make-gtk == 'true') && 'ON' || 'OFF' }} \
+            -DENABLE_IPO=ON `# reference cell for AppleClang LTO coverage` \
             -DENABLE_MAC=${{ (needs.what-to-make.outputs.make-mac == 'true') && 'ON' || 'OFF' }}  \
             -DENABLE_QT=${{ (needs.what-to-make.outputs.make-qt == 'true') && 'ON' || 'OFF' }}  \
             -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
@@ -1222,11 +1322,14 @@ jobs:
           # So the `oldstable` tag is the oldest Docker tag we can use without ever ending up
           # testing on an EOL release, while not needing periodic updates to the workflow.
           # Ref: https://wiki.debian.org/DebianReleases
+          # IPO only on stable: it carries GCC LTO coverage.
           - version: oldstable
             gtk: gtk3
+            ipo: 'OFF'
             qt: qt5
           - version: stable
             gtk: gtk4
+            ipo: 'ON'
             qt: qt6
     container:
       image: debian:${{ matrix.version }}-slim
@@ -1280,6 +1383,7 @@ jobs:
             -DENABLE_CLI=${{ (needs.what-to-make.outputs.make-cli == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_DAEMON=${{ (needs.what-to-make.outputs.make-daemon == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_GTK=${{ (needs.what-to-make.outputs.make-gtk == 'true') && 'ON' || 'OFF' }} \
+            -DENABLE_IPO=${{ matrix.ipo }} \
             -DENABLE_MAC=OFF \
             -DENABLE_QT=${{ (needs.what-to-make.outputs.make-qt == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
@@ -1561,6 +1665,7 @@ jobs:
             -DENABLE_CLI=${{ (needs.what-to-make.outputs.make-cli == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_DAEMON=${{ (needs.what-to-make.outputs.make-daemon == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_GTK=${{ (needs.what-to-make.outputs.make-gtk == 'true') && 'ON' || 'OFF' }} \
+            -DENABLE_IPO=OFF `# LTO is covered by debian:stable (GCC) and ubuntu-24-04-arm64 (Clang)` \
             -DENABLE_MAC=OFF \
             -DENABLE_QT=${{ (needs.what-to-make.outputs.make-qt == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
@@ -1655,6 +1760,7 @@ jobs:
             -DENABLE_CLI=OFF \
             -DENABLE_DAEMON=OFF \
             -DENABLE_GTK=OFF \
+            -DENABLE_IPO=OFF `# Clang LTO is covered by ubuntu-24-04-arm64` \
             -DENABLE_MAC=OFF \
             -DENABLE_QT=OFF \
             -DENABLE_TESTS=OFF \
@@ -1819,6 +1925,7 @@ jobs:
             -DENABLE_CLI=${{ (needs.what-to-make.outputs.make-cli == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_DAEMON=${{ (needs.what-to-make.outputs.make-daemon == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_GTK=${{ (needs.what-to-make.outputs.make-gtk == 'true') && 'ON' || 'OFF' }} \
+            -DENABLE_IPO=ON `# reference cell for Clang LTO coverage` \
             -DENABLE_MAC=OFF \
             -DENABLE_QT=${{ (needs.what-to-make.outputs.make-qt == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
@@ -2003,6 +2110,7 @@ jobs:
             -DENABLE_CLI=OFF \
             -DENABLE_DAEMON=OFF \
             -DENABLE_GTK=OFF \
+            -DENABLE_IPO=OFF `# Clang LTO is covered by ubuntu-24-04-arm64` \
             -DENABLE_MAC=OFF \
             -DENABLE_QT=OFF \
             -DENABLE_TESTS=ON \
@@ -2218,7 +2326,7 @@ jobs:
     # by main. Families that stop being produced age out through the
     # provider's 7-day unused-entry eviction.
     # Runs only on pushes to main: PR runs from forks get a read-only token.
-    needs: [ android, clang-tidy-linux, clang-tidy-windows, crypto, debian, freebsd, macos-cmake-arm64-tar-26, macos-cmake-intel-git-15, netbsd, openbsd, rhel-family, s390x, sanitizer-tests-linux, sanitizer-tests-macos-26, sanitizer-tests-windows, ubuntu-24-04-arm64, utp-disabled, windows ]
+    needs: [ android, clang-tidy-linux, clang-tidy-windows, crypto, debian, freebsd, macos-cmake-arm64-tar-26, macos-cmake-intel-git-15, netbsd, openbsd, rhel-family, s390x, sanitizer-tests-linux, sanitizer-tests-macos-26, sanitizer-tests-windows, tsan-tests-linux, ubuntu-24-04-arm64, utp-disabled, windows ]
     if: ${{ always() && github.event_name == 'push' }}
     runs-on: ubuntu-slim
     permissions:

@@ -19,6 +19,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 # filesystem_benchmark.py is one directory up.
@@ -631,6 +632,13 @@ class SetupTest(unittest.TestCase):
             self.assertEqual([path.relative_to(many).as_posix() for path in files],
                              [name for name, _ in payload_layout(3 * MIB, 7)])
             self.assertEqual(b"".join(path.read_bytes() for path in files), single.read_bytes())
+
+    def test_generated_payload_mtime_precedes_torrent_add(self):
+        with tempfile.TemporaryDirectory() as directory:
+            before = time.time()
+            files = generate_payload(Path(directory), 1, 2)
+            for path in files:
+                self.assertLess(path.stat().st_mtime, before - 1)
 
     def test_setup_writes_the_payload_and_the_torrent(self):
         previous = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)

@@ -86,6 +86,7 @@ auto constexpr HashString = "f0e1d2c3b4a5968778695a4b3c2d1e0f10203040"sv;
     row.try_emplace(TR_KEY_comment, "a comment"sv);
     row.try_emplace(TR_KEY_corrupt_ever, 11);
     row.try_emplace(TR_KEY_creator, "a creator"sv);
+    row.try_emplace(TR_KEY_current_dir, "/incomplete"sv);
     row.try_emplace(TR_KEY_date_created, 1'700'000'003);
     row.try_emplace(TR_KEY_desired_available, 12);
     row.try_emplace(TR_KEY_download_dir, "/downloads"sv);
@@ -201,8 +202,10 @@ TEST_F(AppTorrentTest, parsesObjectRow)
     EXPECT_EQ(tor.comment(), "a comment"sv);
     EXPECT_EQ(tor.corrupt_ever(), Storage(11, Storage::Units::Bytes));
     EXPECT_EQ(tor.creator(), "a creator"sv);
+    EXPECT_EQ(tor.current_dir(), "/incomplete"sv);
     EXPECT_EQ(tor.date_created(), 1'700'000'003);
     EXPECT_EQ(tor.desired_available(), Storage(12, Storage::Units::Bytes));
+    EXPECT_EQ(tor.available(), Storage(27, Storage::Units::Bytes));
     EXPECT_EQ(tor.download_dir(), "/downloads"sv);
     EXPECT_EQ(tor.download_limit(), Speed(100, Speed::Units::KByps));
     EXPECT_TRUE(tor.download_limited());
@@ -299,6 +302,17 @@ TEST_F(AppTorrentTest, parsesObjectRow)
 
     // every field changed from its default
     EXPECT_EQ(changed, Torrent::all_fields());
+}
+
+// sessions older than 4.2 send no `is_folder`
+TEST_F(AppTorrentTest, severalFilesMakeAFolder)
+{
+    auto tor = Torrent{ prefs_, 1 };
+    tor.update(make_row(TR_KEY_file_count, tr_variant{ 1 }));
+    EXPECT_FALSE(tor.is_folder());
+
+    tor.update(make_row(TR_KEY_file_count, tr_variant{ 2 }));
+    EXPECT_TRUE(tor.is_folder());
 }
 
 TEST_F(AppTorrentTest, identicalUpdateChangesNothing)
@@ -427,6 +441,32 @@ TEST_F(AppTorrentTest, metadataPercentFallsBackToTheDouble)
     EXPECT_TRUE(tor.has_metadata());
 }
 
+TEST_F(AppTorrentTest, showsSpeedsWhileTransferring)
+{
+    auto tor = Torrent{ prefs_, 1 };
+    EXPECT_FALSE(tor.shows_speed_down());
+    EXPECT_FALSE(tor.shows_speed_up());
+
+    // a magnet's metadata peer isn't a transfer
+    tor.update(make_row(TR_KEY_peers_sending_to_us, tr_variant{ 1 }));
+    EXPECT_FALSE(tor.shows_speed_down());
+    EXPECT_FALSE(tor.shows_speed_up());
+
+    tor.update(make_metadata_row(1000, 1000));
+    EXPECT_TRUE(tor.shows_speed_down());
+    EXPECT_TRUE(tor.shows_speed_up());
+
+    tor.update(make_row(TR_KEY_peers_sending_to_us, tr_variant{ 0 }));
+    tor.update(make_row(TR_KEY_peers_getting_from_us, tr_variant{ 1 }));
+    EXPECT_FALSE(tor.shows_speed_down());
+    EXPECT_TRUE(tor.shows_speed_up());
+
+    tor.update(make_row(TR_KEY_peers_getting_from_us, tr_variant{ 0 }));
+    tor.update(make_row(TR_KEY_webseeds_sending_to_us, tr_variant{ 1 }));
+    EXPECT_TRUE(tor.shows_speed_down());
+    EXPECT_TRUE(tor.shows_speed_up());
+}
+
 TEST_F(AppTorrentTest, percentsFromByteCounts)
 {
     auto row = make_metadata_row(1000, 1000);
@@ -532,6 +572,18 @@ TEST_F(AppTorrentTest, fileProgressFromByteCounts)
 
     // an empty file is complete
     EXPECT_TRUE(tr::app::TorrentFile{}.progress().is_complete());
+}
+
+TEST_F(AppTorrentTest, currentDirFallsBackToTheDownloadDir)
+{
+    auto tor = Torrent{ prefs_, 1 };
+    auto const download_changed = tor.update(make_row(TR_KEY_download_dir, tr_variant{ "/downloads"sv }));
+    EXPECT_EQ(download_changed, Torrent::fields<TR_KEY_download_dir>());
+    EXPECT_EQ(tor.current_dir(), "/downloads"sv);
+
+    auto const current_changed = tor.update(make_row(TR_KEY_current_dir, tr_variant{ "/incomplete"sv }));
+    EXPECT_EQ(current_changed, Torrent::fields<TR_KEY_current_dir>());
+    EXPECT_EQ(tor.current_dir(), "/incomplete"sv);
 }
 
 TEST_F(AppTorrentTest, uploadRatioDecodesTheWireStates)
@@ -880,6 +932,7 @@ TEST_F(AppTorrentTest, fieldMasksCombine)
     static_assert(Torrent::fields<TR_KEY_files, TR_KEY_file_stats>().count() == 1U);
 
     static_assert((Torrent::active_peer_count_fields() & Torrent::fields<TR_KEY_webseeds_sending_to_us>()).any());
+    static_assert((Torrent::shows_speed_fields() & Torrent::fields<TR_KEY_metadata_size>()).any());
     static_assert((Torrent::activity_percent_done_fields() & Torrent::fields<TR_KEY_seed_ratio_mode>()).any());
     static_assert((Torrent::activity_percent_done_fields() & Torrent::fields<TR_KEY_metadata_size>()).any());
     static_assert((Torrent::seed_ratio_percent_done_fields() & Torrent::fields<TR_KEY_metadata_size>()).none());

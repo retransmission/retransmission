@@ -374,13 +374,7 @@ target_link_libraries(${TR_NAME}-mac
         woke::woke
         transmission::fmt-header-only
         ${SPARKLE_FRAMEWORK}
-        "-framework AppKit"
-        "-framework Foundation"
-        "-framework Quartz"
-        "-framework Security"
-        "-weak_framework Sparkle"
-        "-weak_framework UniformTypeIdentifiers"
-        "-weak_framework UserNotifications")
+        "-weak_framework Sparkle")
 
 if(NOT CMAKE_GENERATOR STREQUAL Xcode)
     add_custom_command(

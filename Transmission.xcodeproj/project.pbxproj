@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0A529AAC30C42EAA00708816 /* libcurl.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 55869925257074EC00F77A43 /* libcurl.tbd */; };
+		0A529AAD30C42EC000708816 /* libz.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = C88771A92803EE42005C7523 /* libz.tbd */; };
+		0A529AAE30C4376100708816 /* IOKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0FFEE000000000000000016 /* IOKit.framework */; };
+		0A529AAF30C438AD00708816 /* libwoke.a in Frameworks */ = {isa = PBXBuildFile; fileRef = C0FFEE000000000000000005 /* libwoke.a */; };
 		0A6169A70FE5C9A200C66CE6 /* bitfield.cc in Sources */ = {isa = PBXBuildFile; fileRef = 0A6169A50FE5C9A200C66CE6 /* bitfield.cc */; };
 		0A6169A80FE5C9A200C66CE6 /* bitfield.h in Headers */ = {isa = PBXBuildFile; fileRef = 0A6169A60FE5C9A200C66CE6 /* bitfield.h */; };
 		0A89346B736DBCF81F3A4850 /* torrent-metainfo.cc in Sources */ = {isa = PBXBuildFile; fileRef = 0A89346B736DBCF81F3A4851 /* torrent-metainfo.cc */; };
@@ -40,12 +44,10 @@
 		51D0F7010000000000000003 /* simdutf.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 51D0F7010000000000000001 /* simdutf.cpp */; };
 		51D0F7010000000000000006 /* simdutf.h in Headers */ = {isa = PBXBuildFile; fileRef = 51D0F7010000000000000002 /* simdutf.h */; };
 		51D0F701000000000000000F /* libsimdutf.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 51D0F7010000000000000005 /* libsimdutf.a */; };
-		55869926257074EC00F77A43 /* libcurl.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 55869925257074EC00F77A43 /* libcurl.tbd */; };
 		62F644738FE3D8788EBF73A9 /* block-info.cc in Sources */ = {isa = PBXBuildFile; fileRef = A54D44C6A7AAF131D9AE29F5 /* block-info.cc */; };
 		66F977825E65AD498C028BB0 /* announce-list.cc in Sources */ = {isa = PBXBuildFile; fileRef = 66F977825E65AD498C028BB1 /* announce-list.cc */; };
 		66F977825E65AD498C028BB2 /* announce-list.h in Headers */ = {isa = PBXBuildFile; fileRef = 66F977825E65AD498C028BB3 /* announce-list.h */; };
 		888A256631B3DE536FEB8B00 /* tr-strbuf.h in Headers */ = {isa = PBXBuildFile; fileRef = 888A256631B3DE536FEB8B01 /* tr-strbuf.h */; };
-		8D11072F0486CEB800E47090 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1058C7A1FEA54F0111CA2CBB /* Cocoa.framework */; };
 		9F0B1F302E4D1A0100A1B2C3 /* env.h in Headers */ = {isa = PBXBuildFile; fileRef = 9F0B1F2A2E4D1A0100A1B2C3 /* env.h */; };
 		9F0B1F312E4D1A0100A1B2C3 /* file-utils.h in Headers */ = {isa = PBXBuildFile; fileRef = 9F0B1F2C2E4D1A0100A1B2C3 /* file-utils.h */; };
 		9F0B1F322E4D1A0100A1B2C3 /* string-utils.h in Headers */ = {isa = PBXBuildFile; fileRef = 9F0B1F2E2E4D1A0100A1B2C3 /* string-utils.h */; };
@@ -83,7 +85,6 @@
 		A21FBBAC0EDA78C300BC3C51 /* bandwidth.cc in Sources */ = {isa = PBXBuildFile; fileRef = A21FBBAA0EDA78C300BC3C51 /* bandwidth.cc */; };
 		A220EC5B118C8A060022B4BE /* tr-lpd.cc in Sources */ = {isa = PBXBuildFile; fileRef = A220EC59118C8A060022B4BE /* tr-lpd.cc */; };
 		A220EC5C118C8A060022B4BE /* tr-lpd.h in Headers */ = {isa = PBXBuildFile; fileRef = A220EC5A118C8A060022B4BE /* tr-lpd.h */; };
-		A221DCC8104B3660008A642D /* Quartz.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A221DCC7104B3660008A642D /* Quartz.framework */; };
 		A226FDAC0D0CDF20005A7F71 /* libnatpmp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 3C7A118D0D0B2EB800B5701F /* libnatpmp.a */; };
 		A22B00B2116A9E9F003315FC /* connecthostport.h in Headers */ = {isa = PBXBuildFile; fileRef = A22B00AF116A9E90003315FC /* connecthostport.h */; };
 		A22B00B3116A9EA4003315FC /* connecthostport.c in Sources */ = {isa = PBXBuildFile; fileRef = A22B00AE116A9E90003315FC /* connecthostport.c */; };
@@ -138,7 +139,6 @@
 		A2E384DD130DFB3A001F501B /* utp_utils.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A2E384D5130DFB3A001F501B /* utp_utils.cpp */; };
 		A2E384DE130DFB3A001F501B /* utp_utils.h in Headers */ = {isa = PBXBuildFile; fileRef = A2E384D6130DFB3A001F501B /* utp_utils.h */; };
 		A2E384E0130DFB3A001F501B /* include/libutp/utp.h in Headers */ = {isa = PBXBuildFile; fileRef = A2E384D8130DFB3A001F501B /* include/libutp/utp.h */; };
-		A2E669790F5B8E5A00B4251A /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A2E669780F5B8E5A00B4251A /* Security.framework */; };
 		A2EA52311686AC0D00180493 /* quark.cc in Sources */ = {isa = PBXBuildFile; fileRef = A2EA522F1686AC0D00180493 /* quark.cc */; };
 		A2EA52321686AC0D00180493 /* quark.h in Headers */ = {isa = PBXBuildFile; fileRef = A2EA52301686AC0D00180493 /* quark.h */; };
 		A2EE726F14DCCC950093C99A /* port-forwarding-natpmp.h in Headers */ = {isa = PBXBuildFile; fileRef = A2EE726E14DCCC950093C99A /* port-forwarding-natpmp.h */; };
@@ -320,10 +320,8 @@
 		BEFC1E580C07861A00B0BB3C /* clients.cc in Sources */ = {isa = PBXBuildFile; fileRef = BEFC1E1F0C07861A00B0BB3C /* clients.cc */; };
 		C0FFEE000000000000000003 /* woke.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE000000000000000001 /* woke.cpp */; };
 		C0FFEE000000000000000006 /* woke.hpp in Headers */ = {isa = PBXBuildFile; fileRef = C0FFEE000000000000000002 /* woke.hpp */; };
-		C0FFEE00000000000000000F /* libwoke.a in Frameworks */ = {isa = PBXBuildFile; fileRef = C0FFEE000000000000000005 /* libwoke.a */; };
 		C0FFEE000000000000000014 /* backend_sleep_macos.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE000000000000000012 /* backend_sleep_macos.cpp */; };
 		C0FFEE000000000000000015 /* backend_nap_macos.mm in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE000000000000000013 /* backend_nap_macos.mm */; };
-		C0FFEE000000000000000017 /* IOKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0FFEE000000000000000016 /* IOKit.framework */; };
 		C1033E081A3279B800EF44D8 /* crypto-utils-ccrypto.cc in Sources */ = {isa = PBXBuildFile; fileRef = C1033E041A3279B800EF44D8 /* crypto-utils-ccrypto.cc */; };
 		C1033E091A3279B800EF44D8 /* crypto-utils.cc in Sources */ = {isa = PBXBuildFile; fileRef = C1033E051A3279B800EF44D8 /* crypto-utils.cc */; };
 		C1033E0A1A3279B800EF44D8 /* crypto-utils.h in Headers */ = {isa = PBXBuildFile; fileRef = C1033E061A3279B800EF44D8 /* crypto-utils.h */; };
@@ -367,10 +365,7 @@
 		C3D9062F27B7F7E200EF2386 /* libpsl.a in Frameworks */ = {isa = PBXBuildFile; fileRef = C3D9062127B7E3C900EF2386 /* libpsl.a */; };
 		C83B17212B7341BC00B2EAE4 /* tr-assert.cc in Sources */ = {isa = PBXBuildFile; fileRef = C1425B321EE9C5EA001DB85F /* tr-assert.cc */; };
 		C843FC8429C51B9400491854 /* string-utils.mm in Sources */ = {isa = PBXBuildFile; fileRef = C843FC8329C51B9400491854 /* string-utils.mm */; };
-		C87369652809984200573C90 /* UserNotifications.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C87369642809984200573C90 /* UserNotifications.framework */; settings = {ATTRIBUTES = (Weak, ); }; };
 		C8748D8A29891EA100D9E979 /* suffixes_dafsa.h in Headers */ = {isa = PBXBuildFile; fileRef = C8748D8929891EA100D9E979 /* suffixes_dafsa.h */; };
-		C88771B52803EEB1005C7523 /* libiconv.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = C88771AB2803EE53005C7523 /* libiconv.tbd */; };
-		C88771B62803EEB5005C7523 /* libz.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = C88771A92803EE42005C7523 /* libz.tbd */; };
 		C8ED0FB1281C10F100B44472 /* addr_is_reserved.c in Sources */ = {isa = PBXBuildFile; fileRef = C8ED0FAF281C10F100B44472 /* addr_is_reserved.c */; };
 		C8ED0FB2281C10F100B44472 /* addr_is_reserved.h in Headers */ = {isa = PBXBuildFile; fileRef = C8ED0FB0281C10F100B44472 /* addr_is_reserved.h */; };
 		CAB35C64252F6F5E00552A55 /* mime-types.h in Headers */ = {isa = PBXBuildFile; fileRef = CAB35C62252F6F5E00552A55 /* mime-types.h */; };
@@ -381,7 +376,6 @@
 		E975121263DD973CAF4AEBA4 /* timer-ev.cc in Sources */ = {isa = PBXBuildFile; fileRef = E975121263DD973CAF4AEBA5 /* timer-ev.cc */; };
 		ED0C0D1A2E5F400100112233 /* config-dir-lock.cc in Sources */ = {isa = PBXBuildFile; fileRef = ED0C0D1B2E5F400100112233 /* config-dir-lock.cc */; };
 		ED0C0D1D2E5F400100112233 /* lock-file.cc in Sources */ = {isa = PBXBuildFile; fileRef = ED0C0D1E2E5F400100112233 /* lock-file.cc */; };
-		ED5E0E7E2CD30B180071433B /* Quartz.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = ED5E0E7D2CD30B180071433B /* Quartz.framework */; };
 		ED5E0E8D2CD30B180071433B /* QuickLookExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = ED5E0E7C2CD30B180071433B /* QuickLookExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		ED5E0E9D2CD3134B0071433B /* libtransmission.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 4D18389709DEC0030047D688 /* libtransmission.a */; };
 		ED5E0EA02CD3147B0071433B /* libcurl.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 55869925257074EC00F77A43 /* libcurl.tbd */; };
@@ -409,14 +403,25 @@
 		EDC0A1B22E5A100100A1B2C3 /* local-data.cc in Sources */ = {isa = PBXBuildFile; fileRef = EDC0A1B02E5A100100A1B2C3 /* local-data.cc */; };
 		EDC0A1D22E5A100100A1B2C3 /* storage-descriptor.h in Headers */ = {isa = PBXBuildFile; fileRef = EDC0A1D02E5A100100A1B2C3 /* storage-descriptor.h */; };
 		EDC0A1D32E5A100100A1B2C3 /* storage-descriptor.cc in Sources */ = {isa = PBXBuildFile; fileRef = EDC0A1D12E5A100100A1B2C3 /* storage-descriptor.cc */; };
+		EDC0A1E12E5A100100A1B2C3 /* block-data.h in Headers */ = {isa = PBXBuildFile; fileRef = EDC0A1E02E5A100100A1B2C3 /* block-data.h */; };
+		EDC0A1E32E5A100100A1B2C3 /* disk-activity-board.h in Headers */ = {isa = PBXBuildFile; fileRef = EDC0A1E22E5A100100A1B2C3 /* disk-activity-board.h */; };
+		EDC0A1E52E5A100100A1B2C3 /* retained-blocks.h in Headers */ = {isa = PBXBuildFile; fileRef = EDC0A1E42E5A100100A1B2C3 /* retained-blocks.h */; };
+		EDC0A1E72E5A100100A1B2C3 /* local-data-internal.h in Headers */ = {isa = PBXBuildFile; fileRef = EDC0A1E62E5A100100A1B2C3 /* local-data-internal.h */; };
+		EDC0A1E92E5A100100A1B2C3 /* local-data-workers.cc in Sources */ = {isa = PBXBuildFile; fileRef = EDC0A1E82E5A100100A1B2C3 /* local-data-workers.cc */; };
 		EDC37BCD2EE9C2AD001E2612 /* api-compat.cc in Sources */ = {isa = PBXBuildFile; fileRef = EDC37BCC2EE9C2AD001E2612 /* api-compat.cc */; };
 		EDC37BCE2EE9C2AD001E2612 /* api-compat.h in Headers */ = {isa = PBXBuildFile; fileRef = EDC37BCB2EE9C2AD001E2612 /* api-compat.h */; };
-		EDD735D62D83087400852628 /* UniformTypeIdentifiers.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EDD735D52D83087400852628 /* UniformTypeIdentifiers.framework */; settings = {ATTRIBUTES = (Weak, ); }; };
 		F0A1B2C32F1A2B3C00445566 /* session-settings.h in Headers */ = {isa = PBXBuildFile; fileRef = F0A1B2C42F1A2B3C00445566 /* session-settings.h */; };
 		F11545ACA7C4D7A464F703AB /* block-info.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A044CBD8C049AFCBD4DB411 /* block-info.h */; settings = {ATTRIBUTES = (Project, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		0A529AB030C438AD00708816 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 29B97313FDCFA39411CA2CEA /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C0FFEE000000000000000007;
+			remoteInfo = woke;
+		};
 		4D1838E509DEC1170047D688 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 29B97313FDCFA39411CA2CEA /* Project object */;
@@ -472,13 +477,6 @@
 			proxyType = 1;
 			remoteGlobalIDString = BE75C3480C729E9500DBEFE0;
 			remoteInfo = event;
-		};
-		C0FFEE000000000000000010 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 29B97313FDCFA39411CA2CEA /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = C0FFEE000000000000000007;
-			remoteInfo = woke;
 		};
 		C3D9062D27B7F7CE00EF2386 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -549,13 +547,10 @@
 		0A6169A60FE5C9A200C66CE6 /* bitfield.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = bitfield.h; sourceTree = "<group>"; };
 		0A89346B736DBCF81F3A4851 /* torrent-metainfo.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "torrent-metainfo.cc"; sourceTree = "<group>"; };
 		0A89346B736DBCF81F3A4853 /* torrent-metainfo.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "torrent-metainfo.h"; sourceTree = "<group>"; };
-		1058C7A1FEA54F0111CA2CBB /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = System/Library/Frameworks/Cocoa.framework; sourceTree = SDKROOT; };
 		10D3CB271270C579F589D5A8 /* announcer-common.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "announcer-common.cc"; sourceTree = "<group>"; };
 		1BB44E07B1B52E28291B4E30 /* file-piece-map.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "file-piece-map.cc"; sourceTree = "<group>"; };
 		1BB44E07B1B52E28291B4E31 /* file-piece-map.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "file-piece-map.h"; sourceTree = "<group>"; };
 		2856E0656A49F2665D69E761 /* benc.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; fileEncoding = 4; path = benc.h; sourceTree = "<group>"; };
-		29B97324FDCFA39411CA2CEA /* AppKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppKit.framework; path = System/Library/Frameworks/AppKit.framework; sourceTree = SDKROOT; };
-		29B97325FDCFA39411CA2CEA /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		2B9BA6C508B488FE586A0AB1 /* torrents.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = torrents.cc; sourceTree = "<group>"; };
 		2B9BA6C508B488FE586A0AB3 /* torrents.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = torrents.h; sourceTree = "<group>"; };
 		3C7A118D0D0B2EB800B5701F /* libnatpmp.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libnatpmp.a; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -624,7 +619,6 @@
 		A21FBBAA0EDA78C300BC3C51 /* bandwidth.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = bandwidth.cc; sourceTree = "<group>"; };
 		A220EC59118C8A060022B4BE /* tr-lpd.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "tr-lpd.cc"; sourceTree = "<group>"; };
 		A220EC5A118C8A060022B4BE /* tr-lpd.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "tr-lpd.h"; sourceTree = "<group>"; };
-		A221DCC7104B3660008A642D /* Quartz.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Quartz.framework; path = System/Library/Frameworks/Quartz.framework; sourceTree = SDKROOT; };
 		A22B00AE116A9E90003315FC /* connecthostport.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = connecthostport.c; sourceTree = "<group>"; };
 		A22B00AF116A9E90003315FC /* connecthostport.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = connecthostport.h; sourceTree = "<group>"; };
 		A22CFCA60FC24ED80009BD3E /* tr-dht.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "tr-dht.cc"; sourceTree = "<group>"; };
@@ -681,13 +675,9 @@
 		A2E384D6130DFB3A001F501B /* utp_utils.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = utp_utils.h; sourceTree = "<group>"; };
 		A2E384D8130DFB3A001F501B /* include/libutp/utp.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = include/libutp/utp.h; sourceTree = "<group>"; };
 		A2E38544130DFEE3001F501B /* libutp.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libutp.a; sourceTree = BUILT_PRODUCTS_DIR; };
-		A2E669780F5B8E5A00B4251A /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
 		A2EA522F1686AC0D00180493 /* quark.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = quark.cc; sourceTree = "<group>"; };
 		A2EA52301686AC0D00180493 /* quark.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = quark.h; sourceTree = "<group>"; };
 		A2EE726E14DCCC950093C99A /* port-forwarding-natpmp.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "port-forwarding-natpmp.h"; sourceTree = "<group>"; };
-		A2F35BBB15C5A0A100EBF632 /* QuickLook.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuickLook.framework; path = System/Library/Frameworks/QuickLook.framework; sourceTree = SDKROOT; };
-		A2F35BC115C5A0A100EBF632 /* CoreFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreFoundation.framework; path = System/Library/Frameworks/CoreFoundation.framework; sourceTree = SDKROOT; };
-		A2F35BE215C5A7F900EBF632 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		A2F8CD420F3D0F4A00DB356A /* miniupnpcstrings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = miniupnpcstrings.h; sourceTree = "<group>"; };
 		A47A7C87B8B57BE50DF0D411 /* torrent-files.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "torrent-files.cc"; sourceTree = "<group>"; };
 		A47A7C87B8B57BE50DF0D413 /* torrent-files.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "torrent-files.h"; sourceTree = "<group>"; };
@@ -915,10 +905,8 @@
 		C3D9061B27B7E31100EF2386 /* libpsl.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = libpsl.h; path = include/libpsl.h; sourceTree = "<group>"; };
 		C3D9062127B7E3C900EF2386 /* libpsl.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libpsl.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		C843FC8329C51B9400491854 /* string-utils.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = "string-utils.mm"; sourceTree = "<group>"; };
-		C87369642809984200573C90 /* UserNotifications.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UserNotifications.framework; path = System/Library/Frameworks/UserNotifications.framework; sourceTree = SDKROOT; };
 		C8748D8929891EA100D9E979 /* suffixes_dafsa.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = suffixes_dafsa.h; path = "third-party/suffixes_dafsa.h"; sourceTree = SOURCE_ROOT; };
 		C88771A92803EE42005C7523 /* libz.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libz.tbd; path = usr/lib/libz.tbd; sourceTree = SDKROOT; };
-		C88771AB2803EE53005C7523 /* libiconv.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libiconv.tbd; path = usr/lib/libiconv.tbd; sourceTree = SDKROOT; };
 		C8ED0FAF281C10F100B44472 /* addr_is_reserved.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = addr_is_reserved.c; sourceTree = "<group>"; };
 		C8ED0FB0281C10F100B44472 /* addr_is_reserved.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = addr_is_reserved.h; sourceTree = "<group>"; };
 		CAB35C62252F6F5E00552A55 /* mime-types.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; fileEncoding = 4; path = "mime-types.h"; sourceTree = "<group>"; };
@@ -932,7 +920,6 @@
 		ED0C0D1E2E5F400100112233 /* lock-file.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "lock-file.cc"; sourceTree = "<group>"; };
 		ED0C0D1F2E5F400100112233 /* lock-file.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "lock-file.h"; sourceTree = "<group>"; };
 		ED5E0E7C2CD30B180071433B /* QuickLookExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = QuickLookExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		ED5E0E7D2CD30B180071433B /* Quartz.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Quartz.framework; path = System/Library/Frameworks/Quartz.framework; sourceTree = SDKROOT; };
 		ED67FB402B70FCE400D8A037 /* converters.cc */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = converters.cc; sourceTree = "<group>"; };
 		ED67FB412B70FCE400D8A037 /* serializer.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; fileEncoding = 4; path = serializer.h; sourceTree = "<group>"; };
 		ED67FB442B70FCE400D8A037 /* converters.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; fileEncoding = 4; path = converters.h; sourceTree = "<group>"; };
@@ -957,9 +944,13 @@
 		EDC0A1B02E5A100100A1B2C3 /* local-data.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "local-data.cc"; sourceTree = "<group>"; };
 		EDC0A1D02E5A100100A1B2C3 /* storage-descriptor.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "storage-descriptor.h"; sourceTree = "<group>"; };
 		EDC0A1D12E5A100100A1B2C3 /* storage-descriptor.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "storage-descriptor.cc"; sourceTree = "<group>"; };
+		EDC0A1E02E5A100100A1B2C3 /* block-data.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "block-data.h"; sourceTree = "<group>"; };
+		EDC0A1E22E5A100100A1B2C3 /* disk-activity-board.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "disk-activity-board.h"; sourceTree = "<group>"; };
+		EDC0A1E42E5A100100A1B2C3 /* retained-blocks.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "retained-blocks.h"; sourceTree = "<group>"; };
+		EDC0A1E62E5A100100A1B2C3 /* local-data-internal.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "local-data-internal.h"; sourceTree = "<group>"; };
+		EDC0A1E82E5A100100A1B2C3 /* local-data-workers.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "local-data-workers.cc"; sourceTree = "<group>"; };
 		EDC37BCB2EE9C2AD001E2612 /* api-compat.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "api-compat.h"; sourceTree = "<group>"; };
 		EDC37BCC2EE9C2AD001E2612 /* api-compat.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "api-compat.cc"; sourceTree = "<group>"; };
-		EDD735D52D83087400852628 /* UniformTypeIdentifiers.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UniformTypeIdentifiers.framework; path = System/Library/Frameworks/UniformTypeIdentifiers.framework; sourceTree = SDKROOT; };
 		EDEB86BE2BDF9E9D00112233 /* constants.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = constants.h; sourceTree = "<group>"; };
 		EDEB86BF2BDF9E9D00112233 /* types.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = types.h; sourceTree = "<group>"; };
 		F0A1B2C42F1A2B3C00445566 /* session-settings.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "session-settings.h"; sourceTree = "<group>"; };
@@ -1046,16 +1037,11 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				EDD735D62D83087400852628 /* UniformTypeIdentifiers.framework in Frameworks */,
-				C87369652809984200573C90 /* UserNotifications.framework in Frameworks */,
-				8D11072F0486CEB800E47090 /* Cocoa.framework in Frameworks */,
+				0A529AAE30C4376100708816 /* IOKit.framework in Frameworks */,
+				0A529AAD30C42EC000708816 /* libz.tbd in Frameworks */,
 				4D1838DD09DEC0E80047D688 /* libtransmission.a in Frameworks */,
-				C0FFEE000000000000000017 /* IOKit.framework in Frameworks */,
-				C88771B52803EEB1005C7523 /* libiconv.tbd in Frameworks */,
-				55869926257074EC00F77A43 /* libcurl.tbd in Frameworks */,
-				A2E669790F5B8E5A00B4251A /* Security.framework in Frameworks */,
-				A221DCC8104B3660008A642D /* Quartz.framework in Frameworks */,
-				C88771B62803EEB5005C7523 /* libz.tbd in Frameworks */,
+				0A529AAC30C42EAA00708816 /* libcurl.tbd in Frameworks */,
+				0A529AAF30C438AD00708816 /* libwoke.a in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1100,7 +1086,6 @@
 			files = (
 				ADD1A00000000000000000F8 /* libarchive.a in Frameworks */,
 				51D0F701000000000000000F /* libsimdutf.a in Frameworks */,
-				C0FFEE00000000000000000F /* libwoke.a in Frameworks */,
 				ED91F3962CBDAAED008388AA /* libmadler-crcany.a in Frameworks */,
 				C3D9062F27B7F7E200EF2386 /* libpsl.a in Frameworks */,
 				A22CFCCB0FC24FDA0009BD3E /* libdht.a in Frameworks */,
@@ -1129,7 +1114,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				ED5E0E7E2CD30B180071433B /* Quartz.framework in Frameworks */,
 				ED5E0E9D2CD3134B0071433B /* libtransmission.a in Frameworks */,
 				ADD1A0000000000000000200 /* libz.tbd in Frameworks */,
 				ED5E0EA02CD3147B0071433B /* libcurl.tbd in Frameworks */,
@@ -1149,7 +1133,6 @@
 		080E96DDFE201D6D7F000001 /* Sources */ = {
 			isa = PBXGroup;
 			children = (
-				29B97323FDCFA39411CA2CEA /* Frameworks */,
 				A2795C5828EFC6700002C8D9 /* public_html */,
 				A2CB38AE0E1E6896002B514C /* COPYING */,
 			);
@@ -1211,19 +1194,6 @@
 			sourceTree = "<group>";
 			usesTabs = 0;
 		};
-		29B97323FDCFA39411CA2CEA /* Frameworks */ = {
-			isa = PBXGroup;
-			children = (
-				1058C7A1FEA54F0111CA2CBB /* Cocoa.framework */,
-				29B97324FDCFA39411CA2CEA /* AppKit.framework */,
-				29B97325FDCFA39411CA2CEA /* Foundation.framework */,
-				A2E669780F5B8E5A00B4251A /* Security.framework */,
-				A221DCC7104B3660008A642D /* Quartz.framework */,
-				C0FFEE000000000000000016 /* IOKit.framework */,
-			);
-			name = Frameworks;
-			sourceTree = "<group>";
-		};
 		3C7A11880D0B2E6700B5701F /* libnatpmp */ = {
 			isa = PBXGroup;
 			children = (
@@ -1259,6 +1229,7 @@
 				0A6169A60FE5C9A200C66CE6 /* bitfield.h */,
 				A54D44C6A7AAF131D9AE29F5 /* block-info.cc */,
 				B10CDDA0000000000000CC02 /* blocklist-download.cc */,
+				EDC0A1E02E5A100100A1B2C3 /* block-data.h */,
 				6A044CBD8C049AFCBD4DB411 /* block-info.h */,
 				B10CDDA0000000000000BB02 /* blocklist-download.h */,
 				A2D3078E0D9EC45F0051FD27 /* blocklist.cc */,
@@ -1343,8 +1314,12 @@
 				F0A1B2C42F1A2B3C00445566 /* session-settings.h */,
 				CCEBA596277340F6DF9F4481 /* session-alt-speeds.cc */,
 				CCEBA596277340F6DF9F4483 /* session-alt-speeds.h */,
+				EDC0A1E22E5A100100A1B2C3 /* disk-activity-board.h */,
+				EDC0A1E62E5A100100A1B2C3 /* local-data-internal.h */,
+				EDC0A1E82E5A100100A1B2C3 /* local-data-workers.cc */,
 				EDC0A1B02E5A100100A1B2C3 /* local-data.cc */,
 				EDC0A1AF2E5A100100A1B2C3 /* local-data.h */,
+				EDC0A1E42E5A100100A1B2C3 /* retained-blocks.h */,
 				ED67FB402B70FCE400D8A037 /* converters.cc */,
 				ED67FB442B70FCE400D8A037 /* converters.h */,
 				ED67FB412B70FCE400D8A037 /* serializer.h */,
@@ -1473,15 +1448,9 @@
 		A2F35BBA15C5A0A100EBF632 /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
-				EDD735D52D83087400852628 /* UniformTypeIdentifiers.framework */,
-				C87369642809984200573C90 /* UserNotifications.framework */,
+				C0FFEE000000000000000016 /* IOKit.framework */,
 				55869925257074EC00F77A43 /* libcurl.tbd */,
-				C88771AB2803EE53005C7523 /* libiconv.tbd */,
 				C88771A92803EE42005C7523 /* libz.tbd */,
-				A2F35BBB15C5A0A100EBF632 /* QuickLook.framework */,
-				A2F35BE215C5A7F900EBF632 /* Foundation.framework */,
-				A2F35BC115C5A0A100EBF632 /* CoreFoundation.framework */,
-				ED5E0E7D2CD30B180071433B /* Quartz.framework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
@@ -1785,6 +1754,9 @@
 				CCEBA596277340F6DF9F4482 /* session-alt-speeds.h in Headers */,
 				BEFC1E4E0C07861A00B0BB3C /* inout.h in Headers */,
 				EDC0A1B12E5A100100A1B2C3 /* local-data.h in Headers */,
+				EDC0A1E32E5A100100A1B2C3 /* disk-activity-board.h in Headers */,
+				EDC0A1E52E5A100100A1B2C3 /* retained-blocks.h in Headers */,
+				EDC0A1E72E5A100100A1B2C3 /* local-data-internal.h in Headers */,
 				EDBBE76B2F0FF05500E90EA1 /* peer-socket-tcp.h in Headers */,
 				EDBBE76C2F0FF05500E90EA1 /* peer-socket-utp.h in Headers */,
 				BEFC1E520C07861A00B0BB3C /* open-files.h in Headers */,
@@ -1843,6 +1815,7 @@
 				A25BFD71167BED3B0039D1AA /* variant-common.h in Headers */,
 				A2EA52321686AC0D00180493 /* quark.h in Headers */,
 				A2AF23C916B44FA0003BC59E /* log.h in Headers */,
+				EDC0A1E12E5A100100A1B2C3 /* block-data.h in Headers */,
 				F11545ACA7C4D7A464F703AB /* block-info.h in Headers */,
 				B10CDDA0000000000000BB01 /* blocklist-download.h in Headers */,
 				9F0B1F3B2E4D1A0100A1B2C3 /* shared-string.h in Headers */,
@@ -1972,7 +1945,6 @@
 				ED91F3952CBDA9BD008388AA /* PBXTargetDependency */,
 				ADD1A0000000000000000102 /* PBXTargetDependency */,
 				51D0F7010000000000000011 /* PBXTargetDependency */,
-				C0FFEE000000000000000011 /* PBXTargetDependency */,
 				A226FDB10D0CDF6E005A7F71 /* PBXTargetDependency */,
 				BE1183760CE161040002D0F3 /* PBXTargetDependency */,
 				BE75C34F0C729ED300DBEFE0 /* PBXTargetDependency */,
@@ -2018,6 +1990,7 @@
 			dependencies = (
 				4D1838E609DEC1170047D688 /* PBXTargetDependency */,
 				ED5E0E8C2CD30B180071433B /* PBXTargetDependency */,
+				0A529AB130C438AD00708816 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				0AA3C8C7309E27BE00AA8A9E /* App */,
@@ -2443,6 +2416,7 @@
 				C1077A4E183EB29600634C22 /* error.cc in Sources */,
 				BEFC1E4F0C07861A00B0BB3C /* inout.cc in Sources */,
 				EDC0A1B22E5A100100A1B2C3 /* local-data.cc in Sources */,
+				EDC0A1E92E5A100100A1B2C3 /* local-data-workers.cc in Sources */,
 				BEFC1E530C07861A00B0BB3C /* open-files.cc in Sources */,
 				C1FEE5781C3223CC00D62832 /* watchdir-generic.cc in Sources */,
 				BEFC1E560C07861A00B0BB3C /* completion.cc in Sources */,
@@ -2760,6 +2734,11 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		0A529AB130C438AD00708816 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C0FFEE000000000000000007 /* woke */;
+			targetProxy = 0A529AB030C438AD00708816 /* PBXContainerItemProxy */;
+		};
 		4D1838E609DEC1170047D688 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 4D18389609DEC0030047D688 /* libtransmission */;
@@ -2799,11 +2778,6 @@
 			isa = PBXTargetDependency;
 			target = BE75C3480C729E9500DBEFE0 /* event */;
 			targetProxy = BE75C34E0C729ED300DBEFE0 /* PBXContainerItemProxy */;
-		};
-		C0FFEE000000000000000011 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = C0FFEE000000000000000007 /* woke */;
-			targetProxy = C0FFEE000000000000000010 /* PBXContainerItemProxy */;
 		};
 		C3D9062E27B7F7CE00EF2386 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;

@@ -50,11 +50,8 @@ Glib::Value<T>& column_value_cast(Glib::ValueBase& value, Gtk::TreeModelColumn<T
 
 // --- the fields each piece of text reads
 
-auto constexpr HasMetadataFields = Shared::metadata_percent_complete_fields();
-
-auto constexpr ShortTransferFields = HasMetadataFields |
-    Shared::active_peers_down_fields() |
-    Shared::fields<TR_KEY_is_stalled, TR_KEY_peers_getting_from_us, TR_KEY_rate_download, TR_KEY_rate_upload>();
+auto constexpr ShortTransferFields = Shared::shows_speed_fields() |
+    Shared::fields<TR_KEY_is_stalled, TR_KEY_rate_download, TR_KEY_rate_upload>();
 
 auto constexpr ShortStatusFields = ShortTransferFields |
     Shared::recheck_progress_fields() |
@@ -186,7 +183,10 @@ void Torrent::Impl::update_names()
 void Torrent::Impl::notify_property_changes(Fields const& fields) const
 {
     static auto constexpr PropertiesFields = std::to_array<std::pair<Property, Fields>>({
-        { Property::ICON, HasMetadataFields | Shared::fields<TR_KEY_is_folder, TR_KEY_primary_mime_type>() },
+        { Property::ICON,
+          Shared::metadata_percent_complete_fields() |
+              Shared::is_folder_fields() |
+              Shared::fields<TR_KEY_primary_mime_type>() },
         { Property::NAME, Shared::fields<TR_KEY_name>() },
         { Property::PERCENT_DONE, Shared::activity_percent_done_fields() },
         { Property::PERCENT_DONE_TEXT, Shared::activity_percent_done_fields() },
@@ -359,15 +359,7 @@ Glib::ustring Torrent::Impl::get_long_status_text() const
         status_str = get_activity_text();
     }
 
-    switch (shared().activity()) {
-    case TR_STATUS_CHECK_WAIT:
-    case TR_STATUS_CHECK:
-    case TR_STATUS_DOWNLOAD_WAIT:
-    case TR_STATUS_SEED_WAIT:
-    case TR_STATUS_STOPPED:
-        break;
-
-    default:
+    if (shared().is_ready_to_transfer()) {
         if (auto const buf = get_short_transfer_text(); !std::empty(buf)) {
             status_str += fmt::format(" - {:s}", buf);
         }
@@ -438,11 +430,11 @@ Glib::ustring Torrent::Impl::get_short_transfer_text() const
 {
     auto const& tor = shared();
 
-    if (tor.has_metadata() && tor.active_peers_down() > 0) {
+    if (tor.shows_speed_down()) {
         return fmt::format("{} ▾  {} ▴", tor.download_speed().to_string(), tor.upload_speed().to_string());
     }
 
-    if (tor.has_metadata() && tor.peers_getting_from_us() > 0) {
+    if (tor.shows_speed_up()) {
         return fmt::format("{} ▴", tor.upload_speed().to_string());
     }
 

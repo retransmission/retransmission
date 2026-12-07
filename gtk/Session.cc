@@ -37,7 +37,6 @@
 #include <initializer_list>
 #include <memory>
 #include <string>
-#include <string_view>
 #include <utility>
 
 using tr::app::FaviconCache;
@@ -246,13 +245,6 @@ void Session::Impl::on_torrents_changed(TorrentList::Changes const& changes)
     signal_torrents_changed_.emit(ids, changes.changed_fields);
 }
 
-void Session::fetch_torrent(tr_torrent_id_t const id)
-{
-    refresh_torrents({ id }, tr::app::TorrentKeySet::MainAll);
-}
-
-// ---
-
 void Session::fetch_recent_paths(tr_quark const key, sigc::slot<void(std::vector<Glib::ustring> const&)> on_paths)
 {
     tr::app::Session::fetch_recent_paths(key, [on_paths = std::move(on_paths)](std::vector<std::string> const& paths) {
@@ -291,38 +283,9 @@ std::vector<tr_torrent*> Session::find_torrents(std::vector<tr_torrent_id_t> con
     return ret;
 }
 
-tr_torrent* Session::find_torrent(tr_torrent_id_t id) const
-{
-    tr_torrent* tor = nullptr;
-
-    if (auto* const session = get_session(); session != nullptr) {
-        tor = tr_torrentFindFromId(session, id);
-    }
-
-    return tor;
-}
-
 FaviconCache<Glib::RefPtr<Gdk::Pixbuf>>& Session::favicon_cache() const
 {
     return impl_->favicon_cache();
-}
-
-void Session::open_folder(tr_torrent_id_t torrent_id) const
-{
-    if (auto const* tor = find_torrent(torrent_id); tor != nullptr) {
-        auto const current_dir = tr_torrentGetCurrentDir(tor);
-
-        if (tr_torrentFileCount(tor) == 1) {
-            auto const subpath = std::string_view{ tr_torrentFile(tor, 0).name };
-            if (auto const slash = subpath.find('/'); slash != std::string_view::npos) {
-                gtr_open_file(current_dir, subpath.substr(0, slash));
-            } else {
-                gtr_open_file(current_dir);
-            }
-        } else {
-            gtr_open_file(current_dir, tr_torrentName(tor));
-        }
-    }
 }
 
 sigc::signal<void(tr_quark)>& Session::signal_prefs_changed()

@@ -61,7 +61,7 @@ void gtr_run_on_ui_thread(std::function<void()> func);
 ****
 ***/
 
-enum class GtrUnicode : uint8_t { Up, Down, Inf, Bullet };
+enum class GtrUnicode : uint8_t { Up, Down, Bullet };
 
 [[nodiscard]] Glib::ustring gtr_get_unicode_string(GtrUnicode uni);
 
@@ -106,7 +106,6 @@ template<typename T>
     return dummy_value.create_param_spec(name, nick, blurb, TR_GLIB_PARAM_FLAGS(READABLE));
 }
 
-void gtr_open_file(std::string_view base, std::string_view relative_path);
 void gtr_open_file(std::string_view filename);
 void gtr_open_uri(std::string_view uri);
 

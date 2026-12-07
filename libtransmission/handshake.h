@@ -85,6 +85,8 @@ public:
 
     ~tr_handshake()
     {
+        peer_io_->clear_callbacks();
+
         maybe_recycle_dh();
     }
 

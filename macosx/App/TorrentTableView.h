@@ -2,12 +2,12 @@
 // It may be used under the MIT (SPDX: MIT) license.
 // License text can be found in the licenses/ folder.
 
-#import <AppKit/AppKit.h>
+@import AppKit;
 
 @class Torrent;
 @class Controller;
 
-@interface TorrentTableView : NSOutlineView<NSOutlineViewDelegate, NSAnimationDelegate, NSPopoverDelegate, NSMenuItemValidation>
+@interface TorrentTableView : NSOutlineView<NSOutlineViewDelegate, NSPopoverDelegate, NSMenuItemValidation>
 
 @property(nonatomic, weak) Controller* fController;
 
@@ -27,8 +27,6 @@
 
 - (void)hoverEventBeganForView:(id)view;
 - (void)hoverEventEndedForView:(id)view;
-
-- (void)toggleGroupRowRatio;
 
 - (void)togglePiecesBar;
 @property(nonatomic, readonly) CGFloat piecesBarPercent;

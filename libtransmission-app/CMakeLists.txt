@@ -17,16 +17,25 @@ target_sources(${LIBNAME}
         dbus-peer-record.cc
         dbus-peer-record.h
         display-modes.h
+        duration.h
         favicon-cache.h
+        filter-counts.cc
+        filter-counts.h
+        free-space.cc
+        free-space.h
         interop-names.h
         interop.cc
         interop.h
         keyed-rows.h
+        open-path.cc
+        open-path.h
         option-ranges.h
         peer-list.cc
         peer-list.h
         prefs.cc
         prefs.h
+        remove-prompt.cc
+        remove-prompt.h
         rpc-client.cc
         rpc-client.h
         rpc-queue.h
@@ -36,6 +45,9 @@ target_sources(${LIBNAME}
         session.h
         startup-coordinator.cc
         startup-coordinator.h
+        sum.h
+        torrent-details.cc
+        torrent-details.h
         torrent-filter.cc
         torrent-filter.h
         torrent-icon.h
@@ -48,9 +60,13 @@ target_sources(${LIBNAME}
         torrent.h
         tracker-status.cc
         tracker-status.h
+        transfer-stats.cc
+        transfer-stats.h
         trash.cc
         trash.h
         uniform-value.h
+        units.cc
+        units.h
         watch-dir.cc
         watch-dir.h)
 

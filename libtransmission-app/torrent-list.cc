@@ -74,6 +74,18 @@ Torrent const* TorrentList::find(tr_sha1_digest_t const& hash) const noexcept
     return iter != std::end(entries_) ? iter->torrent.get() : nullptr;
 }
 
+std::vector<Torrent const*> TorrentList::find(std::span<tr_torrent_id_t const> const ids) const
+{
+    auto torrents = std::vector<Torrent const*>{};
+    torrents.reserve(std::size(ids));
+    for (auto const id : ids) {
+        if (auto const* const tor = find(id); tor != nullptr) {
+            torrents.push_back(tor);
+        }
+    }
+    return torrents;
+}
+
 // --- update
 
 TorrentList::Parsed TorrentList::parse_rows(tr_variant::Vector const& torrents)
@@ -378,6 +390,8 @@ void TorrentList::normalize(Ids& ids)
 void TorrentList::clear()
 {
     TR_ASSERT(!updating_);
+
+    ++generation_;
 
     if (std::empty(entries_)) {
         return;

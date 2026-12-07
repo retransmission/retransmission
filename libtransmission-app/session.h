@@ -114,6 +114,11 @@ public:
     // since a stuck close would otherwise leave a process the user can't see or quit.
     void shut_down();
 
+    [[nodiscard]] constexpr bool is_started() const noexcept
+    {
+        return rpc_.is_started();
+    }
+
     [[nodiscard]] bool is_closing() const noexcept
     {
         return close_thread_.joinable();
@@ -124,6 +129,7 @@ public:
     void wait_for_close();
 
     sigslot::signal<> source_changed;
+    sigslot::signal<> reconnected; // a remote reply ended a network error; caches are cleared
     sigslot::signal<> stopped;
     // what an embedded session's close is waiting for, about twice a second until `closed`
     sigslot::signal<tr_disk_activity const&> closing_progress;
@@ -148,7 +154,7 @@ public:
     // --- torrents
 
     // The session's torrents as last fetched. Views connect to its signals.
-    // `stop()` clears it.
+    // `stop()` and `reconnected` clear it: a daemon that restarted may have renumbered its torrents.
     [[nodiscard]] TorrentList& torrents() noexcept
     {
         return torrents_;
@@ -195,10 +201,38 @@ public:
     // Moves `ids` to `location`, moving their files when `move`. No re-fetch: the
     // session moves asynchronously, so a reply-time fetch would still carry the old
     // `download_dir`. The move marks the torrent edited, and `edited` fetches `MainAll`.
+    // A request the session refuses or never answers fires `torrent_location_failed`,
+    // unless `stop()` came first. A move that fails later sets the torrent's error instead.
     void set_torrent_location(Ids ids, std::string location, bool move);
 
+    struct LocationError {
+        std::string location;
+        std::string errmsg; // the session's message, or the transport's
+    };
+
+    sigslot::signal<LocationError const&> torrent_location_failed;
+
+    // What a "set location" dialog for some torrents starts with.
+    struct LocationChoices {
+        // the session's recent locations, newest first, as of the last `session_get`;
+        // none from a session that doesn't report them
+        std::vector<std::string> recent_paths;
+
+        // the torrents' shared `download_dir`, else the newest recent location,
+        // else the session's `download_dir`
+        std::string location;
+
+        // as the last `set_torrent_location()` chose; true before the first
+        bool move = true;
+    };
+
+    // The choices for `ids`. Torrents that have left the list don't count.
+    [[nodiscard]] LocationChoices location_choices(std::span<tr_torrent_id_t const> ids) const;
+
     // Renames `old_path`, relative to the torrent root, to `new_name`, then
-    // re-fetches `Rename`. On failure fires `torrent_rename_failed` instead.
+    // re-fetches `Rename`. On failure fires `torrent_rename_failed` instead,
+    // unless `stop()` came first.
+    // Sends nothing if `new_name` is already `old_path`'s last name.
     void rename_torrent_path(Ids ids, std::string old_path, std::string new_name);
 
     struct RenameError {
@@ -348,6 +382,13 @@ public:
     // Asks the session for `session_stats`, then `import_session_stats()`.
     void refresh_session_stats();
 
+    // Zeroes the session's statistics, this run's and every run's, then refreshes them.
+    // A failure, e.g. from a session that predates `session_stats_reset`, fires
+    // `session_stats_reset_failed` instead.
+    void reset_session_stats();
+
+    sigslot::signal<std::string_view /*errmsg*/> session_stats_reset_failed;
+
     // Applies a `session_stats` reply's arguments: `stats()`, `cumulative_stats()` and
     // the `busy` flag behind `should_inhibit_sleep()`. Fires `stats_updated`.
     void import_session_stats(tr_variant::Map const& args);
@@ -454,6 +495,17 @@ public:
         return session_type_.value_or(Type::Remote) != Type::Remote;
     }
 
+    // the error of the newest request answered, if that was a network error
+    [[nodiscard]] constexpr std::optional<std::string> const& network_error() const noexcept
+    {
+        return rpc_.network_error();
+    }
+
+    [[nodiscard]] constexpr bool has_network_error() const noexcept
+    {
+        return rpc_.has_network_error();
+    }
+
     // Issues `method` and runs `on_done` with the reply unless this Session has
     // been destroyed by then. Every request goes through here, this class's own
     // and a client's, so no reply ever reaches a dead Session.
@@ -520,11 +572,12 @@ protected:
         }
     }
 
-    // Forget the previous session's blocklist info and version, e.g. after disconnecting from it.
+    // Forget the previous session's blocklist info, recent locations and version, e.g. after disconnecting from it.
     constexpr void clear_session_info() noexcept
     {
         blocklist_size_.reset();
         blocklist_date_.reset();
+        recent_relocate_paths_.clear();
         session_version_.clear();
         probed_id_.reset();
     }
@@ -533,6 +586,9 @@ protected:
     [[nodiscard]] size_t pending_session_sets(tr_quark key) const noexcept;
 
 private:
+    // forgets what the session reported: its torrents, info, type and port status
+    void clear_caches();
+
     // Which torrents a `torrent_get` names. Owned, so it can ride in a reply closure.
     // Only `All` lets the reply remove by absence.
     struct TorrentScope {
@@ -638,9 +694,11 @@ private:
     tr_session_stats stats_ = {};
     tr_session_stats cumulative_stats_ = {};
     std::string session_version_;
+    std::vector<std::string> recent_relocate_paths_; // as the session last reported them
     Tag next_tag_ = 1; // 0 is never issued
     bool busy_ = false;
     bool importing_settings_ = false;
+    bool last_location_move_ = true;
 
     // the core prefs with a `session_set` in flight, one entry per request
     std::vector<tr_quark> session_sets_in_flight_;
@@ -649,8 +707,8 @@ private:
     size_t adds_in_flight_ = 0U; // `torrent_add` requests
     size_t add_fetches_in_flight_ = 0U; // URL fetches: `resolve_add()`'s, and the session's for a URL sent to it
 
-    // Like `alive_`, and replaced by `stop()`: an add from before a stop is forgotten.
-    std::shared_ptr<std::monostate const> adds_alive_ = std::make_shared<std::monostate const>();
+    // Like `alive_`, and replaced by `stop()`: replies from before a stop are ignored where checked.
+    std::shared_ptr<std::monostate const> session_alive_ = std::make_shared<std::monostate const>();
 
     // Reply closures hold a weak_ptr to this token, so a reply the UI thread
     // delivers after this Session is destroyed does nothing.
@@ -658,6 +716,7 @@ private:
 
     sigslot::scoped_connection prefs_connection_;
     sigslot::scoped_connection torrents_connection_;
+    sigslot::scoped_connection reconnected_connection_;
 };
 
 } // namespace tr::app

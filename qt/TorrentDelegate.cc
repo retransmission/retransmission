@@ -328,14 +328,11 @@ QString TorrentDelegate::progressString(Torrent const& tor)
 QString TorrentDelegate::shortTransferString(Torrent const& tor)
 {
     QString str;
-    bool const have_meta = tor.has_metadata();
-    bool const have_down = have_meta && tor.active_peers_down() > 0;
-    bool const have_up = have_meta && tor.peers_getting_from_us() > 0;
 
-    if (have_down) {
+    if (tor.shows_speed_down()) {
         str = Speed{ tor.download_speed() }.toDownloadQstring() + QStringLiteral("   ") +
             Speed{ tor.upload_speed() }.toUploadQstring();
-    } else if (have_up) {
+    } else if (tor.shows_speed_up()) {
         str = Speed{ tor.upload_speed() }.toUploadQstring();
     }
 

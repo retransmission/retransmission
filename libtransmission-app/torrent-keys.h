@@ -58,8 +58,12 @@ inline constexpr auto MainInfoKeys = std::to_array<tr_quark>({
     TR_KEY_trackers,
 });
 
+// `current_dir` rides with the stats: a finished download leaves the incomplete
+// dir on its own, and `edit_date` misses that move when it lands within the
+// second of the torrent's last edit, e.g. a small torrent's add.
 inline constexpr auto MainStatsKeys = std::to_array<tr_quark>({
     TR_KEY_checked_bytes,
+    TR_KEY_current_dir,
     TR_KEY_downloaded_ever,
     TR_KEY_edit_date,
     TR_KEY_error,
@@ -116,6 +120,7 @@ inline constexpr auto DetailStatsKeys = std::to_array<tr_quark>({
     TR_KEY_activity_date,
     TR_KEY_bandwidth_priority,
     TR_KEY_corrupt_ever,
+    TR_KEY_current_dir,
     TR_KEY_desired_available,
     TR_KEY_download_limit,
     TR_KEY_download_limited,
@@ -145,6 +150,7 @@ inline constexpr auto RenameKeys = std::to_array<tr_quark>({
     TR_KEY_files,
     TR_KEY_id,
     TR_KEY_name,
+    TR_KEY_primary_mime_type,
 });
 // clang-format on
 

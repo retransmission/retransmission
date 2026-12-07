@@ -1,16 +1,17 @@
 name: Keep the "new" label on new pull requests
 
 # An open PR carries the `new` label until it is approved, or until
-# min(2 weekdays, 3 calendar days) have passed since it was opened. Each run
-# adds and removes the label to match, so a missed run is caught up by the
-# next. Once the label has been removed from a PR, by this job or by hand,
-# it is not added back.
+# min(2 weekdays, 3 calendar days) have passed since it was opened.
+# pr-new-label.yml adds the label when a PR opens. Each run of this job adds
+# and removes it to match, so anything missed is caught up by the next run.
+# Once the label has been removed from a PR, by this job or by hand, it is
+# not added back.
 
 on:
   schedule:
     # Best-effort: GitHub drops most scheduled events and dispatches the rest
-    # at arbitrary minutes, so this lands roughly hourly — fine for a label
-    # measured in days.
+    # at arbitrary times, so runs can be most of a day apart. Removals can
+    # wait that long; pr-new-label.yml adds the label without waiting.
     - cron: '7,22,37,52 * * * *' # every 15 minutes
   workflow_dispatch:
 

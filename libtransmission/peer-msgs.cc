@@ -17,6 +17,7 @@
 #include <optional>
 #include <queue>
 #include <ratio>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -704,7 +705,7 @@ private:
     void maybe_send_metadata_requests(time_t now);
     [[nodiscard]] size_t add_next_metadata_piece();
     [[nodiscard]] bool start_next_read(uint64_t now_msec);
-    void on_upload_read(peer_request const& req, tr_error const& error, std::unique_ptr<tr::LocalData::BlockData> data);
+    void on_upload_read(peer_request const& req, tr_error const& error, std::span<uint8_t const> data);
 
     [[nodiscard]] size_t fill_output_buffer_impl(time_t now_sec, uint64_t now_msec);
     void fill_output_buffer(time_t now_sec, uint64_t now_msec)
@@ -761,6 +762,7 @@ private:
     // ---
 
     size_t protocol_send_keepalive() const; // NOLINT(modernize-use-nodiscard)
+    size_t protocol_send_piece(peer_request const& req, std::span<uint8_t const> data) const; // NOLINT(modernize-use-nodiscard)
 
     template<typename... Args>
     size_t protocol_send_message(uint8_t type, Args const&... args) const;
@@ -1051,6 +1053,7 @@ size_t tr_peerMsgsImpl::protocol_send_message(uint8_t type, Args const&... args)
 {
     using namespace protocol_send_message_helpers;
 
+    TR_ASSERT(type != BtPeerMsgs::Piece);
     logtrace(this, build_log_message(type, args...));
 
     auto out = MessageBuffer{};
@@ -1059,7 +1062,28 @@ size_t tr_peerMsgsImpl::protocol_send_message(uint8_t type, Args const&... args)
     auto const n_bytes_added = std::size(out);
     // Every completed piece queues a HAVE for every peer, and nothing waits on one,
     // so HAVEs ride along with the next flush instead of each scheduling their own.
-    io_->write(out, type == BtPeerMsgs::Piece, type == BtPeerMsgs::Have ? tr_peerIo::Flush::WithNext : tr_peerIo::Flush::Soon);
+    io_->write(out, false, type == BtPeerMsgs::Have ? tr_peerIo::Flush::WithNext : tr_peerIo::Flush::Soon);
+    return n_bytes_added;
+}
+
+size_t tr_peerMsgsImpl::protocol_send_piece(peer_request const& req, std::span<uint8_t const> const data) const
+{
+    using namespace protocol_send_message_helpers;
+
+    logtrace(this, build_log_message(BtPeerMsgs::Piece, req.index, req.offset, data));
+
+    auto const msg_len = static_cast<uint32_t>(sizeof(BtPeerMsgs::Piece) + sizeof(req.index) + sizeof(req.offset) + req.length);
+    TR_ASSERT(is_message_length_correct(tor_, BtPeerMsgs::Piece, msg_len));
+
+    auto header = tr::StackBuffer<16U, std::byte>{};
+    header.add_uint32(msg_len);
+    header.add_uint8(BtPeerMsgs::Piece);
+    header.add_uint32(req.index);
+    header.add_uint32(req.offset);
+
+    auto const n_bytes_added = std::size(header) + req.length;
+    io_->write_bytes(std::data(header), std::size(header), true, tr_peerIo::Flush::WithNext);
+    io_->write_bytes(std::data(data), req.length, true, tr_peerIo::Flush::Soon);
     return n_bytes_added;
 }
 
@@ -1515,7 +1539,8 @@ void tr_peerMsgsImpl::parse_ltep_handshake(MessageReader& payload)
         logtrace(this, fmt::format("peer's port is now {:d}", *p));
     }
 
-    if (io_->is_incoming()) {
+    // like PEX, these give us an address on a peer's say-so
+    if (io_->is_incoming() && tor_.allows_pex()) {
         if (auto const addr_compact = map->value_if<std::string_view>(TR_KEY_ipv4);
             addr_compact && std::size(*addr_compact) == tr_address::CompactAddrBytes[TR_AF_INET]) {
             auto pex = tr_pex{ peer_info->listen_socket_address(), peer_info->pex_flags() };
@@ -1877,9 +1902,8 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
     return { ok ? ReadState::Now : ReadState::Err, len };
 }
 
-// Returns false if the block can't be used, either because it is the wrong
-// size or because the torrent can't save it now. That only stops the caller from
-// draining this peer's input buffer for one pass. It is not a disconnect.
+// Returns false if the block is the wrong size, stopping the caller from
+// draining this peer's input buffer for one pass.
 bool tr_peerMsgsImpl::client_got_block(std::unique_ptr<tr::LocalData::BlockData> block_data, tr_block_index_t const block)
 {
     auto const n_expected = tor_.block_size(block);
@@ -1892,7 +1916,16 @@ bool tr_peerMsgsImpl::client_got_block(std::unique_ptr<tr::LocalData::BlockData>
     logtrace(this, fmt::format("got block {:d}", block));
 
     if (!tor_.on_block_received(block)) {
-        return false; // we have it already, or the torrent is busy
+        // The torrent can't take the block now (e.g. a move or rename is pending).
+        // Release the request so it doesn't hold write budget until timeout, and
+        // reject missing blocks so the wishlist requests them again once idle.
+        if (active_requests().test(block)) {
+            unset_active_request(block);
+            if (!tor_.has_block_or_pending(block)) {
+                publish(tr_peer_event::GotRejected(tor_.block_info(), block));
+            }
+        }
+        return true;
     }
 
     unset_active_request(block);
@@ -2214,17 +2247,14 @@ void tr_peerMsgsImpl::check_request_timeout(time_t const now)
         req.length,
         [weak = weak_from_this(), req](tr_torrent_id_t, tr_byte_span_t, tr_error const& error, auto data) {
             if (auto const self = weak.lock(); self) {
-                self->on_upload_read(req, error, std::move(data));
+                self->on_upload_read(req, error, data);
             }
         });
 
     return true;
 }
 
-void tr_peerMsgsImpl::on_upload_read(
-    peer_request const& req,
-    tr_error const& error,
-    std::unique_ptr<tr::LocalData::BlockData> data)
+void tr_peerMsgsImpl::on_upload_read(peer_request const& req, tr_error const& error, std::span<uint8_t const> const data)
 {
     TR_ASSERT(n_bytes_reading_ >= req.length);
     n_bytes_reading_ -= req.length;
@@ -2243,13 +2273,12 @@ void tr_peerMsgsImpl::on_upload_read(
         // We may have lost the piece while the read was in flight. A piece
         // loses the block it shares with a neighbor that fails its hash,
         // and that block is then written again, maybe under this read.
-        if (error || data == nullptr || std::size(*data) < req.length || !tor_.has_piece(req.index)) {
+        if (error || std::size(data) < req.length || !tor_.has_piece(req.index)) {
             if (io_->supports_fext()) {
                 protocol_send_reject(req);
             }
         } else {
-            auto const piece_data = std::string_view{ reinterpret_cast<char const*>(data->data()), req.length };
-            protocol_send_message(BtPeerMsgs::Piece, req.index, req.offset, piece_data);
+            protocol_send_piece(req, data);
         }
     }
 

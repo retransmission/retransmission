@@ -5,7 +5,6 @@
 
 #pragma once
 
-#include <cstddef>
 #include <ctime>
 #include <memory>
 
@@ -19,9 +18,9 @@
 #include <QtWidgets/QSystemTrayIcon>
 
 #include <libtransmission-app/torrent-list.h>
+#include <libtransmission-app/transfer-stats.h>
 
 #include "Prefs.h"
-#include "Speed.h"
 #include "TorrentFilter.h"
 #include "ui_MainWindow.h"
 
@@ -104,7 +103,7 @@ private slots:
     void dataReadProgress();
     void dataSendProgress();
     void newTorrent();
-    void onNetworkResponse(bool is_network_error, QString const& message);
+    void onNetworkResponse();
     void onRefreshTimer();
     void onSortModeChanged(QAction const* action);
     void onStatsModeChanged(QAction const* action);
@@ -163,7 +162,6 @@ private:
     time_t last_send_time_ = {};
     time_t last_read_time_ = {};
     QTimer network_timer_;
-    bool network_error_ = {};
     QAction* dlimit_off_action_ = {};
     QAction* dlimit_on_action_ = {};
     QAction* ulimit_off_action_ = {};
@@ -172,19 +170,10 @@ private:
     QAction* ratio_on_action_ = {};
     QWidget* filter_bar_ = {};
     QAction* alt_speed_action_ = {};
-    QString error_message_;
     bool auto_add_clipboard_links_ = {};
     QStringList clipboard_processed_keys_;
 
     QString const show_options_checkbox_name_ = QStringLiteral("show-options-checkbox");
-
-    struct TransferStats {
-        Speed speed_up;
-        Speed speed_down;
-        size_t peers_sending = 0;
-        size_t peers_receiving = 0;
-    };
-    [[nodiscard]] TransferStats getTransferStats() const;
 
     static constexpr auto RefreshTitle = 1 << 0;
     static constexpr auto RefreshStatusBar = 1 << 1;
@@ -196,12 +185,13 @@ private:
     QTimer refresh_timer_;
     sigslot::scoped_connection stats_connection_;
     sigslot::scoped_connection source_changed_connection_;
+    sigslot::scoped_connection stopped_connection_;
 
     void onSessionSourceChanged();
     void refreshActionSensitivity();
     void refreshIcons();
-    void refreshStatusBar(TransferStats const& stats);
+    void refreshStatusBar(tr::app::TransferStats const& stats);
     void refreshTitle();
     void refreshTorrentViewHeader();
-    void refreshTrayIcon(TransferStats const& stats);
+    void refreshTrayIcon(tr::app::TransferStats const& stats);
 };

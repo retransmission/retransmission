@@ -2,6 +2,8 @@
 // It may be used under the MIT (SPDX: MIT) license.
 // License text can be found in the licenses/ folder.
 
+#import <QuartzCore/QuartzCore.h>
+
 #import "CocoaCompatibility.h"
 
 #import "TorrentTableView.h"
@@ -44,7 +46,6 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
 @property(nonatomic) NSMenu* fContextNoRow;
 
 @property(nonatomic) CGFloat piecesBarPercent;
-@property(nonatomic) NSAnimation* fPiecesBarAnimation;
 
 @property(nonatomic) BOOL fActionPopoverShown;
 @property(nonatomic) NSView* fPositioningView;
@@ -54,6 +55,17 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
 @end
 
 @implementation TorrentTableView
+
++ (id)defaultAnimationForKey:(NSAnimatablePropertyKey)key
+{
+    if ([key isEqualToString:@"piecesBarPercent"]) {
+        auto animation = [CABasicAnimation animation];
+        animation.duration = kToggleProgressSeconds;
+        animation.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        return animation;
+    }
+    return [super defaultAnimationForKey:key];
+}
 
 - (instancetype)initWithFrame:(NSRect)frameRect
 {
@@ -99,11 +111,20 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
 - (void)setupUI
 {
     self.headerView = nil;
+    self.target = self;
+    self.doubleAction = @selector(handleDoubleClick:);
+
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reloadVisibleRows) name:@"RefreshTorrentTable"
                                              object:nil];
 }
 
-//make sure we don't lose selection on manual reloads
+- (void)setPiecesBarPercent:(CGFloat)piecesBarPercent
+{
+    _piecesBarPercent = piecesBarPercent;
+    [self reloadVisibleRows];
+}
+
+// make sure we don't lose selection on manual reloads
 - (void)reloadData
 {
     // remember the items, not selectedTorrents: a collapsed group's torrents have no rows
@@ -122,7 +143,7 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
     NSRect visibleRect = self.visibleRect;
     NSRange range = [self rowsInRect:visibleRect];
 
-    //since we use floating group rows, we need some magic to find visible group rows
+    // since we use floating group rows, we need some magic to find visible group rows
     if ([self.fDefaults boolForKey:@"SortByGroup"]) {
         NSInteger location = range.location;
         NSInteger length = range.length;
@@ -149,7 +170,7 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
 {
     [super reloadDataForRowIndexes:rowIndexes columnIndexes:columnIndexes];
 
-    //redraw fControlButton
+    // redraw fControlButton
     BOOL minimal = [self.fDefaults boolForKey:@"SmallView"];
     [rowIndexes enumerateIndexesUsingBlock:^(NSUInteger row, BOOL*) {
         id rowItem = [self itemAtRow:row];
@@ -290,6 +311,10 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
         if (!groupCell) {
             groupCell = [[GroupCell alloc] initWithFrame:NSZeroRect];
             groupCell.identifier = @"GroupCell";
+            __weak __auto_type weakSelf = self;
+            groupCell.statusItemsClickHandler = ^(GroupCell* cell) {
+                [weakSelf groupCellDidClicked:cell];
+            };
         }
 
         NSInteger groupIndex = group.groupIndex;
@@ -351,41 +376,23 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
     [NSNotificationCenter.defaultCenter postNotificationName:@"OutlineExpandCollapse" object:self];
 }
 
-- (void)mouseDown:(NSEvent*)event
+- (void)handleDoubleClick:(id)sender
 {
-    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-    NSInteger const row = [self rowAtPoint:point];
-
-    [super mouseDown:event];
-
-    id item = nil;
-    if (row != -1) {
-        item = [self itemAtRow:row];
-    }
-
-    if (event.clickCount == 2) //double click
-    {
-        if (!item || [item isKindOfClass:[Torrent class]]) {
-            [self.fController showInfo];
-        } else {
-            if ([self isItemExpanded:item]) {
-                [self collapseItem:item];
-            } else {
-                [self expandItem:item];
-            }
-        }
-    } else if ([self pointInGroupStatusRect:point]) {
-        //we check for this here rather than in the GroupCell
-        //as using floating group rows causes all sorts of weirdness...
-        [self toggleGroupRowRatio];
+    NSInteger const row = self.clickedRow;
+    id item = (row != -1) ? [self itemAtRow:row] : nil;
+    if (!item || [item isKindOfClass:[Torrent class]]) {
+        [self.fController showInfo];
+    } else if ([self isItemExpanded:item]) {
+        [self collapseItem:item];
+    } else {
+        [self expandItem:item];
     }
 }
 
 - (NSArray<Torrent*>*)selectedTorrents
 {
     NSIndexSet* selectedIndexes = self.selectedRowIndexes;
-    NSMutableArray* torrents = [NSMutableArray arrayWithCapacity:selectedIndexes.count]; //take a shot at guessing capacity
-
+    NSMutableArray* torrents = [NSMutableArray arrayWithCapacity:selectedIndexes.count]; // take a shot at guessing capacity
     for (NSUInteger i = selectedIndexes.firstIndex; i != NSNotFound; i = [selectedIndexes indexGreaterThanIndex:i]) {
         id item = [self itemAtRow:i];
         if ([item isKindOfClass:[Torrent class]]) {
@@ -421,7 +428,7 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
     }
 }
 
-//make sure that the pause buttons become orange when holding down the option key
+// make sure that the pause buttons become orange when holding down the option key
 - (void)flagsChanged:(NSEvent*)event
 {
     [super flagsChanged:event];
@@ -435,18 +442,25 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
     }
 }
 
-//option-command-f will focus the filter bar's search field
+- (void)cancelOperation:(id)sender
+{
+    // Esc only: AppKit also sends this for Command-period, the Pause shortcut, when Pause is disabled
+    if (NSApp.currentEvent.modifierFlags & NSEventModifierFlagCommand) {
+        return;
+    }
+    [self deselectAll:sender];
+}
+
+// option-command-f will focus the filter bar's search field
 - (void)keyDown:(NSEvent*)event
 {
-    unichar const firstChar = [event.charactersIgnoringModifiers characterAtIndex:0];
-
-    if (firstChar == 'f' && event.modifierFlags & NSEventModifierFlagOption && event.modifierFlags & NSEventModifierFlagCommand) {
+    unichar const firstChar = event.charactersIgnoringModifiers.length > 0 ? [event.charactersIgnoringModifiers characterAtIndex:0] : 0;
+    if (firstChar == 'f' && (event.modifierFlags & NSEventModifierFlagOption) && (event.modifierFlags & NSEventModifierFlagCommand)) {
         [self.fController focusFilterField];
     } else if (firstChar == ' ') {
-        [self.fController toggleQuickLook];
-    } else if (event.keyCode == 53) //esc key
-    {
-        [self deselectAll:nil];
+        if (!event.isARepeat) {
+            [self.fController toggleQuickLook];
+        }
     } else {
         [super keyDown:event];
     }
@@ -473,7 +487,7 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
 
 - (BOOL)acceptsFirstResponder
 {
-    // add support to `copy:`
+    // add support to copy:
     return YES;
 }
 
@@ -526,9 +540,7 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
 // renders when it builds the cell.
 - (void)updateStatusTextForTorrent:(nullable Torrent*)torrent
 {
-    NSInteger const row = [self rowForItem:torrent];
-
-    // if torrent is nil, row will be -1.
+    NSInteger const row = [self rowForItem:torrent]; // if torrent is nil, row will be -1.
     if (row < 0) {
         return;
     }
@@ -604,6 +616,42 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
     [self updateStatusTextForTorrent:previousHoveredTorrent];
 }
 
+- (void)groupCellDidClicked:(GroupCell*)cell
+{
+    NSInteger const row = [self rowForView:cell];
+    if (NSApp.currentEvent.clickCount != 2) {
+        if (row >= 0) {
+            [self.window makeFirstResponder:self];
+            NSEventModifierFlags const flags = NSApp.currentEvent.modifierFlags;
+            if (flags & NSEventModifierFlagCommand) {
+                if ([self isRowSelected:row]) {
+                    [self deselectRow:row];
+                } else {
+                    [self selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:YES];
+                }
+            } else if (flags & NSEventModifierFlagShift) {
+                NSInteger const anchor = self.selectedRow;
+                NSRange const range = anchor < 0 ? NSMakeRange(row, 1) : NSMakeRange(MIN(anchor, row), labs(anchor - row) + 1);
+                [self selectRowIndexes:[NSIndexSet indexSetWithIndexesInRange:range] byExtendingSelection:YES];
+            } else {
+                [self selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
+            }
+        }
+        [self toggleGroupRowRatio];
+        return;
+    }
+
+    if (row < 0) {
+        return;
+    }
+    id item = [self itemAtRow:row];
+    if ([self isItemExpanded:item]) {
+        [self collapseItem:item];
+    } else {
+        [self expandItem:item];
+    }
+}
+
 - (void)toggleGroupRowRatio
 {
     BOOL displayGroupRowRatio = [self.fDefaults boolForKey:@"DisplayGroupRowRatio"];
@@ -613,7 +661,10 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
 
 - (void)toggleControlForTorrent:(id)sender
 {
-    Torrent* torrent = [self itemAtRow:[self rowForView:[sender superview]]];
+    Torrent* torrent = [self torrentForSender:sender];
+    if (!torrent) {
+        return;
+    }
     if (torrent.active) {
         [self.fController stopTorrents:@[ torrent ]];
     } else {
@@ -629,7 +680,7 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
 
 - (void)revealTorrentFile:(id)sender
 {
-    Torrent* torrent = [self itemAtRow:[self rowForView:[sender superview]]];
+    Torrent* torrent = [self torrentForSender:sender];
     NSString* location = torrent.dataLocation;
     if (location) {
         NSURL* file = [NSURL fileURLWithPath:location];
@@ -642,8 +693,10 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
     if (self.fActionPopoverShown) {
         return;
     }
-
-    Torrent* torrent = [self itemAtRow:[self rowForView:[sender superview]]];
+    Torrent* torrent = [self torrentForSender:sender];
+    if (!torrent) {
+        return;
+    }
     NSRect rect = [sender bounds];
 
     NSPopover* popover = [[NSPopover alloc] init];
@@ -670,7 +723,7 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
     }
 }
 
-//don't show multiple popovers when clicking the gear button repeatedly
+// don't show multiple popovers when clicking the gear button repeatedly
 - (void)popoverWillShow:(NSNotification*)notification
 {
     self.fActionPopoverShown = YES;
@@ -685,38 +738,8 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
 
 - (void)togglePiecesBar
 {
-    NSMutableArray* progressMarks = [NSMutableArray arrayWithCapacity:16];
-    for (NSAnimationProgress i = 0.0625; i <= 1.0; i += 0.0625) {
-        [progressMarks addObject:@(i)];
-    }
-
-    //this stops a previous animation
-    self.fPiecesBarAnimation = [[NSAnimation alloc] initWithDuration:kToggleProgressSeconds animationCurve:NSAnimationEaseInOut];
-    self.fPiecesBarAnimation.animationBlockingMode = NSAnimationNonblocking;
-    self.fPiecesBarAnimation.progressMarks = progressMarks;
-    self.fPiecesBarAnimation.delegate = self;
-
-    [self.fPiecesBarAnimation startAnimation];
-}
-
-- (void)animationDidEnd:(NSAnimation*)animation
-{
-    if (animation == self.fPiecesBarAnimation) {
-        self.fPiecesBarAnimation = nil;
-    }
-}
-
-- (void)animation:(NSAnimation*)animation didReachProgressMark:(NSAnimationProgress)progress
-{
-    if (animation == self.fPiecesBarAnimation) {
-        if ([self.fDefaults boolForKey:@"PiecesBar"]) {
-            self.piecesBarPercent = progress;
-        } else {
-            self.piecesBarPercent = 1.0 - progress;
-        }
-
-        [self reloadVisibleRows];
-    }
+    CGFloat const targetPercent = [self.fDefaults boolForKey:@"PiecesBar"] ? 1.0 : 0.0;
+    self.animator.piecesBarPercent = targetPercent;
 }
 
 - (void)selectAndScrollToRow:(NSInteger)row
@@ -739,6 +762,18 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
 }
 
 #pragma mark - Private
+- (nullable Torrent*)torrentForSender:(id)sender
+{
+    if (![sender isKindOfClass:[NSView class]]) {
+        return nil;
+    }
+    NSInteger const row = [self rowForView:(NSView*)sender];
+    if (row < 0) {
+        return nil;
+    }
+    id item = [self itemAtRow:row];
+    return [item isKindOfClass:[Torrent class]] ? item : nil;
+}
 
 - (void)selectItems:(NSArray*)items
 {
@@ -752,18 +787,4 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
     }
     [self selectRowIndexes:selectedIndexes byExtendingSelection:NO];
 }
-
-- (BOOL)pointInGroupStatusRect:(NSPoint)point
-{
-    NSInteger row = [self rowAtPoint:point];
-    if (![[self itemAtRow:row] isKindOfClass:[TorrentGroup class]]) {
-        return NO;
-    }
-
-    //check if click is within the status/ratio rect
-    GroupCell* groupCell = [self viewAtColumn:0 row:row makeIfNecessary:NO];
-
-    return [groupCell isPointInStatusArea:[groupCell convertPoint:point fromView:self]];
-}
-
 @end

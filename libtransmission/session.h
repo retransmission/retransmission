@@ -1545,7 +1545,7 @@ private:
 
 public:
     // depends-on: open_files_, torrents_
-    tr::LocalData local_data{ torrents_, open_files_ };
+    tr::LocalData local_data{ open_files_, storage_descriptor_provider() };
 
     // How `tr_torrentRemove()` deletes local data; empty means `tr_sys_path_remove()`.
     // Set at init and never changed, so any thread may read it.

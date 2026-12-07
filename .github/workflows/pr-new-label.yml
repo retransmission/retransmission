@@ -1,0 +1,35 @@
+name: Label new pull requests
+
+# Adds the `new` label as soon as a PR opens. pr-new-label-sync.yml removes it
+# once the PR is approved or no longer new.
+
+on:
+  # `pull_request_target` (rather than `pull_request`) so the GITHUB_TOKEN has
+  # write access even for PRs opened from forks. This workflow only calls the
+  # labels API and never checks out or runs PR-supplied code, so it is safe.
+  # GitHub blocks `pull_request_target` in public repositories unless an
+  # Actions policy allows it. The repository's policy (Settings > Actions >
+  # Policies) names this file and the events it uses, so renaming the file or
+  # adding an event needs a matching policy change.
+  pull_request_target: # zizmor: ignore[dangerous-triggers] see above
+    types: [opened]
+
+permissions: {}
+
+env:
+  LABEL: new
+
+jobs:
+  add-label:
+    runs-on: ubuntu-slim
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            await github.rest.issues.addLabels({
+              ...context.repo,
+              issue_number: context.payload.pull_request.number,
+              labels: [process.env.LABEL],
+            });

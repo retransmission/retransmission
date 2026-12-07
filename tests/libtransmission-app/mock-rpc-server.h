@@ -7,11 +7,13 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstddef> // size_t
 #include <cstdint>
 #include <mutex>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple> // std::ignore
 #include <utility>
 #include <vector>
 
@@ -21,9 +23,14 @@
 
 #include <fmt/format.h>
 
+#include <gtest/gtest.h>
+
 #include <libtransmission/constants.h> // TrDefaultHttpServerBasePath, TrHttpServerRpcRelativePath, TrRpcSessionIdHeader, TrRpcVersionHeader
 #include <libtransmission/net.h> // sockaddr_storage, ntohs()
 #include <libtransmission/rpcimpl.h> // TrRpcVersionSemver
+
+#include "../libtransmission/fake-timer.h"
+#include "test-fixtures.h"
 
 auto constexpr SessionId = std::string_view{ "test-session-id" };
 
@@ -87,11 +94,24 @@ public:
         return port_;
     }
 
+    // Answers later RPC requests with `body`, or with an empty result if `body` is empty.
+    void set_body_override(std::string body)
+    {
+        auto const lock = std::scoped_lock{ mutex_ };
+        body_override_ = std::move(body);
+    }
+
     // Answers every GET with `body`, as a plain web server would. RPC requests are POSTs.
     void serve_on_get(std::string body)
     {
         auto const lock = std::scoped_lock{ mutex_ };
         get_body_ = std::move(body);
+    }
+
+    // From now on, records each request but answers none, as a server that hangs would.
+    void answer_nothing() noexcept
+    {
+        silent_.store(true, std::memory_order_release);
     }
 
     [[nodiscard]] std::vector<std::string> request_bodies() const
@@ -131,6 +151,11 @@ private:
 
         record_request(req, in_headers);
 
+        // the request stays open until this server is destroyed
+        if (silent_.load(std::memory_order_acquire)) {
+            return;
+        }
+
         auto* const out_headers = evhttp_request_get_output_headers(req);
         auto* const out = evbuffer_new();
 
@@ -157,7 +182,10 @@ private:
         } else {
             evhttp_add_header(out_headers, "Content-Type", "application/json");
             static auto constexpr Body = std::string_view{ R"({"jsonrpc":"2.0","id":1,"result":{}})" };
-            auto const& body = std::empty(body_override_) ? std::string{ Body } : body_override_;
+            auto body = std::string{ Body };
+            if (auto const lock = std::scoped_lock{ mutex_ }; !std::empty(body_override_)) {
+                body = body_override_;
+            }
             evbuffer_add(out, std::data(body), std::size(body));
             evhttp_send_reply(req, 200, "OK", out);
         }
@@ -194,6 +222,7 @@ private:
     bool advertise_tr5_;
     bool require_auth_;
     std::string body_override_;
+    std::atomic<bool> silent_ = false;
 
     mutable std::mutex mutex_;
     bool saw_authorization_ = false;
@@ -208,4 +237,45 @@ private:
 
     std::thread thread_;
     std::atomic<bool> stop_ = false;
+};
+
+// A Session whose client talks to a MockRpcServer, and a FakeTimerMaker for the
+// object under test. The server answers every request with an empty success,
+// unless a test calls `answer_nothing()`.
+class MockRpcSessionTest
+    : public TransmissionTest
+    , public SessionUnderTest<>
+{
+protected:
+    void TearDown() override
+    {
+        loop_.drain();
+    }
+
+    // Starts the client on the mock and completes its CSRF handshake, so every
+    // later request reaches the mock exactly once.
+    void connect()
+    {
+        rpc_.start(server_.url());
+        std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
+        seen_ = std::size(server_.request_bodies());
+    }
+
+    // Waits for `n` more requests to reach the mock and for their replies, if any, to land,
+    // then returns every request body sent since the previous call.
+    [[nodiscard]] std::vector<std::string> take_bodies(size_t const n)
+    {
+        EXPECT_TRUE(loop_.pump_until([this, n] { return std::size(server_.request_bodies()) >= seen_ + n; }));
+        loop_.drain();
+
+        auto bodies = server_.request_bodies();
+        bodies.erase(std::begin(bodies), std::begin(bodies) + static_cast<std::ptrdiff_t>(seen_));
+        seen_ += std::size(bodies);
+        return bodies;
+    }
+
+    // after the client, a base: TearDown drains the client's requests before the server goes
+    MockRpcServer server_{ /*advertise_tr5=*/true };
+    tr::test::FakeTimerMaker timer_maker_;
+    size_t seen_ = 0;
 };

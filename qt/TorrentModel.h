@@ -47,9 +47,6 @@ public:
         return torrents_;
     }
 
-    // forgets every torrent, e.g. when the session changes
-    void clear();
-
     // QAbstractItemModel
     [[nodiscard]] int rowCount(QModelIndex const& parent = QModelIndex{}) const override;
     [[nodiscard]] QVariant data(QModelIndex const& index, int role = Qt::DisplayRole) const override;
@@ -58,7 +55,6 @@ signals:
     // The list's `Changes` ids, ascending and unique, as a view that lives for
     // the emit: connect directly, not queued.
     void torrentsChanged(std::span<tr_torrent_id_t const> ids, tr::app::TorrentFieldSet const& fields);
-    void torrentsEdited(std::span<tr_torrent_id_t const> ids);
 
 private:
     // the conversions the delegate asks for on every paint, built on first use

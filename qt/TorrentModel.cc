@@ -27,7 +27,7 @@ namespace
 
 // the fields behind the cached conversions
 auto constexpr NameFields = Torrent::fields<TR_KEY_name>();
-auto constexpr IconFields = Torrent::fields<TR_KEY_file_count, TR_KEY_is_folder, TR_KEY_primary_mime_type>();
+auto constexpr IconFields = Torrent::is_folder_fields() | Torrent::fields<TR_KEY_file_count, TR_KEY_primary_mime_type>();
 
 } // namespace
 
@@ -40,11 +40,6 @@ TorrentModel::TorrentModel(TorrentList& torrents)
                     torrents.rows_removed.connect_scoped(&TorrentModel::onRowsRemoved, this),
                     torrents.changed.connect_scoped(&TorrentModel::onChanged, this) }
 {
-}
-
-void TorrentModel::clear()
-{
-    torrents_.clear();
 }
 
 int TorrentModel::rowCount(QModelIndex const& parent) const
@@ -146,10 +141,6 @@ void TorrentModel::onChanged(TorrentList::Changes const& changes)
     // A sorting proxy placed each new row among the old rows before those
     // moved, so have it place the new rows again now that they have.
     emit_spans(changes.inserted, [](size_t const row) { return row; });
-
-    if (!std::empty(changes.edited)) {
-        emit torrentsEdited(changes.edited);
-    }
 
     if (!std::empty(ids)) {
         emit torrentsChanged(ids, changes.changed_fields);

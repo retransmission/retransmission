@@ -84,6 +84,7 @@ jobs:
       with:
         languages: ${{ matrix.language }}
         config-file: ./.github/codeql/codeql-config-js.yml
+        trap-caching: false
 
     - name: Initialize CodeQL
       if: ${{ matrix.language == 'cpp' }}

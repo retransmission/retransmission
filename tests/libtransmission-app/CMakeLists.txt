@@ -7,17 +7,25 @@ target_sources(libtransmission-app-test
 		add-data-test.cc
 		converter-tests.cc
 		dbus-peer-record-test.cc
+		duration-test.cc
 		favicon-cache-test.cc
+		filter-counts-test.cc
+		free-space-test.cc
 		interop-test.cc
 		keyed-rows-test.cc
 		mock-rpc-server.h
+		open-path-test.cc
+		option-ranges-test.cc
 		peer-list-test.cc
 		prefs-test.cc
+		remove-prompt-test.cc
 		rpc-client-test.cc
 		rpc-queue-test.cc
 		session-poller-test.cc
 		session-test.cc
+		sum-test.cc
 		test-fixtures.h
+		torrent-details-test.cc
 		torrent-filter-test.cc
 		torrent-get-helpers.h
 		torrent-keys-test.cc
@@ -25,8 +33,10 @@ target_sources(libtransmission-app-test
 		torrent-sort-test.cc
 		torrent-test.cc
 		tracker-status-test.cc
+		transfer-stats-test.cc
 		trash-test.cc
 		uniform-value-test.cc
+		units-test.cc
 		watch-dir-test.cc)
 
 set_property(

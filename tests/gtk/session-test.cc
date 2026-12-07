@@ -3,7 +3,6 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
-#include <atomic>
 #include <chrono>
 #include <clocale>
 #include <cstddef>
@@ -30,6 +29,7 @@
 #include <libtransmission-app/display-modes.h>
 #include <libtransmission-app/prefs.h>
 #include <libtransmission-app/rpc-client.h>
+#include <libtransmission-app/torrent-keys.h>
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/torrent.h>
 
@@ -109,7 +109,7 @@ protected:
         EXPECT_NE(nullptr, tor);
         auto const id = tr_torrentId(tor);
 
-        core_->fetch_torrent(id);
+        core_->refresh_torrents({ id }, tr::app::TorrentKeySet::MainAll);
         EXPECT_TRUE(wait_for([this, id] { return core_->torrents().find(id) != nullptr; }));
         return id;
     }
@@ -267,15 +267,7 @@ TEST_F(GtkSessionTest, aFetchedChangeReachesTheObject)
             changed_fields |= fields;
         }) };
 
-    // the rename finishes on another thread, so fetch once it has
-    auto renamed = std::atomic<bool>{ false };
-    tr_torrentRenamePath(
-        core_->find_torrent(id),
-        "debian-11.2.0-amd64-DVD-1.iso",
-        "renamed.iso",
-        [&renamed](auto /*id*/, auto /*oldpath*/, auto /*newname*/, auto const& /*error*/) { renamed = true; });
-    ASSERT_TRUE(wait_for([&renamed] { return renamed.load(); }));
-    core_->fetch_torrent(id);
+    core_->rename_torrent_path({ id }, "debian-11.2.0-amd64-DVD-1.iso", "renamed.iso");
     ASSERT_TRUE(wait_for([&changed_fields] { return (changed_fields & NameField).any(); }));
 
     tr::app::TorrentList::normalize(changed_ids);

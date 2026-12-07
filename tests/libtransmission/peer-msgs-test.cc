@@ -567,6 +567,48 @@ TEST_F(PeerMsgsTest, NewDownloaderIsUnchokedBeforePeriodicRechoke)
         2000));
 }
 
+TEST_F(PeerMsgsTest, handshakeAddressKeysNeedPeerExchange)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    tr_sessionSetPexEnabled(session_, false);
+    connectPeer(tor, false);
+    ASSERT_FALSE(HasFatalFailure());
+
+    // an LTEP handshake with the peer's listening port and another address for it
+    auto dict = "d4:ipv44:"s;
+    dict.append("\xc0\x00\x02\x01", 4U); // 192.0.2.1
+    dict.append("1:pi6881ee");
+    auto wire = std::string{};
+    auto const length = static_cast<uint32_t>(std::size(dict) + 2U);
+    for (auto const shift : { 24U, 16U, 8U, 0U }) {
+        wire.push_back(static_cast<char>(length >> shift));
+    }
+    wire.push_back('\x14'); // Ltep
+    wire.push_back('\0'); // handshake
+    wire.append(dict);
+    auto const peer_socket = peer_sockets_.back();
+    auto const known_from_handshakes = [tor] {
+        return tr_torrentStat(tor).known_peers_from[TR_PEER_FROM_LTEP];
+    };
+
+    // our own handshake goes out once the peer's has been read
+    sendAll(peer_socket, wire);
+    auto received = std::string{};
+    EXPECT_TRUE(waitForInSessionThread(
+        [this, &received] {
+            receive(received);
+            return received.contains("4:reqq");
+        },
+        2000));
+    EXPECT_EQ(0U, known_from_handshakes());
+
+    // with peer exchange on, the same handshake adds the address
+    tr_sessionSetPexEnabled(session_, true);
+    sendAll(peer_socket, wire);
+    EXPECT_TRUE(waitForInSessionThread([&known_from_handshakes] { return known_from_handshakes() == 1U; }, 2000));
+}
+
 TEST_F(PeerMsgsOneSlotTest, DownloaderBeyondUploadSlotsStaysChoked)
 {
     auto* tor = zeroTorrentInit(ZeroTorrentState::Complete);

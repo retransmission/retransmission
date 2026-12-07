@@ -166,8 +166,9 @@ struct tr_torrent {
     class VerifyMediator : public tr_verifier::Mediator
     {
     public:
-        explicit VerifyMediator(tr_torrent* const tor)
+        explicit VerifyMediator(tr_torrent* const tor, bool const has_local_data)
             : tor_{ tor }
+            , has_local_data_{ has_local_data }
         {
         }
 
@@ -183,6 +184,7 @@ struct tr_torrent {
 
     private:
         tr_torrent* const tor_;
+        bool const has_local_data_;
         std::optional<time_t> time_started_;
     };
 
@@ -1426,22 +1428,22 @@ private:
 
     [[nodiscard]] bool use_new_metainfo(std::vector<char> const& metadata, tr_error* error);
 
-    void update_file_path(tr_file_index_t file, std::optional<bool> has_file) const;
-
     // With `clear_killed_move`, the move also clears the copies that an
     // earlier move, killed partway, left at the old location.
     void set_location_in_session_thread(
         std::function<std::string()> path,
         bool move_from_old_path,
         int volatile* setme_state,
-        bool clear_killed_move = false);
+        bool clear_killed_move = false,
+        std::function<void(tr_torrent_id_t, tr_error const&)> on_finished = {});
 
     // The two session-thread halves of rename_path(), on either side of the disk work.
     [[nodiscard]] tr_error check_rename(std::string_view oldpath, std::string_view newname) const;
     void apply_rename(std::string_view oldpath, std::string_view newname);
 
-    // Once done, move the files from the incomplete dir to the download dir.
-    void leave_incomplete_dir(bool clear_killed_move);
+    // Once done, move the files from the incomplete dir to the download dir,
+    // then run `on_moved` if the move succeeded or was unnecessary.
+    void leave_incomplete_dir(bool clear_killed_move, tr::LocalData::OnClose on_moved);
 
     // Moves a done torrent's files to where they end up, then runs the done step.
     // `after_kill` says a kill interrupted this move in an earlier session.
@@ -1450,6 +1452,7 @@ private:
     void finish_completion(bool recent_change, bool was_running, bool after_kill = false) const;
 
     void start_in_session_thread();
+    void maybe_finish_stop_close();
 
     [[nodiscard]] bool is_new_torrent_a_seed();
 
@@ -1567,6 +1570,7 @@ private:
 
     bool is_deleting_ = false;
     bool removal_queued_ = false;
+    bool pending_stop_close_ = false;
     bool is_dirty_ = false;
     bool is_queued_ = false;
     bool is_running_ = false;

@@ -9,12 +9,9 @@
 #error only libtransmission should #include this header.
 #endif
 
-#include <algorithm>
-#include <array>
 #include <cstddef> // size_t
 #include <cstdint> // uintX_t
 #include <functional>
-#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <span>
@@ -22,16 +19,15 @@
 #include <string_view>
 #include <vector>
 
-#include "libtransmission/constants.h"
+#include "libtransmission/bitfield.h"
+#include "libtransmission/block-data.h"
 #include "libtransmission/digest.h"
 #include "libtransmission/error.h"
-#include "libtransmission/tr-assert.h"
 #include "libtransmission/transmission.h"
 #include "libtransmission/types.h"
 
 class tr_open_files;
 class tr_sha1;
-class tr_torrents;
 
 namespace tr
 {
@@ -41,6 +37,7 @@ struct StorageDescriptor;
 
 namespace detail
 {
+class ThreadedLocalData;
 // Lets the test hooks declared after LocalData reach its backend.
 struct LocalDataTestAccess;
 } // namespace detail
@@ -63,9 +60,9 @@ struct LocalDataTestAccess;
  *    may finish in any order. If op B needs to see op A's result, wait
  *    for A's callback before starting B.
  *
- * 3. Admin ops are barriers. `move`, `rename`, `remove`,
- *    `close_torrent`, and `close_all` wait for the ops already in
- *    flight on their torrent, and ops started later wait for them.
+ * 3. Admin ops are barriers. `move`, `rename`, `remove`, and
+ *    `close_torrent` wait for the ops already in flight on their
+ *    torrent, and ops started later wait for them.
  *    `close_file` does the same for the ops that touch its file.
  *
  * 4. Every callback fires exactly once. It may fire before the enqueue
@@ -98,95 +95,17 @@ struct LocalDataTestAccess;
  * `close_torrent` and `close_file` complete as soon as their barrier is
  * reached: the files are out of the pool by then, and are closed on one
  * of those background threads, ahead of any admin op enqueued later.
+ * A close that also renames `.part` suffixes is the exception: like a
+ * move, it keeps its barrier up until that thread has done the renames.
  */
 class LocalData
 {
 public:
-    /**
-     * A fixed-capacity buffer holding up to one block of data.
-     *
-     * Growing the buffer leaves the new bytes uninitialized. Callers
-     * always overwrite them, so zeroing them first would waste a pass
-     * over 16 KiB on every block.
-     */
-    class BlockData
-    {
-    public:
-        using value_type = uint8_t;
+    using BlockData = tr::BlockData;
 
-        // Don't replace this with `= default`. That would make the
-        // constructor trivial, and `BlockData{}` would zero all 16 KiB.
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init,modernize-use-equals-default)
-        BlockData() noexcept
-        {
-        }
-
-        explicit BlockData(std::span<value_type const> const data) // NOLINT(cppcoreguidelines-pro-type-member-init)
-        {
-            assign(data);
-        }
-
-        void assign(std::span<value_type const> const data) noexcept
-        {
-            TR_ASSERT(std::size(data) <= std::size(buf_));
-            size_ = std::min(std::size(data), std::size(buf_));
-            std::copy_n(std::begin(data), size_, std::begin(buf_));
-        }
-
-        void assign(std::initializer_list<value_type> const data) noexcept
-        {
-            assign(std::span{ std::data(data), std::size(data) });
-        }
-
-        constexpr void resize(size_t const size) noexcept
-        {
-            TR_ASSERT(size <= std::size(buf_));
-            size_ = std::min(size, std::size(buf_));
-        }
-
-        [[nodiscard]] constexpr auto* data() noexcept
-        {
-            return std::data(buf_);
-        }
-
-        [[nodiscard]] constexpr auto const* data() const noexcept
-        {
-            return std::data(buf_);
-        }
-
-        [[nodiscard]] constexpr auto size() const noexcept
-        {
-            return size_;
-        }
-
-        [[nodiscard]] constexpr auto begin() noexcept
-        {
-            return std::begin(buf_);
-        }
-
-        [[nodiscard]] constexpr auto begin() const noexcept
-        {
-            return std::begin(buf_);
-        }
-
-        [[nodiscard]] constexpr auto end() noexcept
-        {
-            return std::begin(buf_) + size_;
-        }
-
-        [[nodiscard]] constexpr auto end() const noexcept
-        {
-            return std::begin(buf_) + size_;
-        }
-
-    private:
-        std::array<value_type, TrBlockSize> buf_;
-        size_t size_ = 0U;
-    };
-
-    // Required. `data` is null if the read failed.
+    // Required. `data` is empty if the read failed.
     using OnRead = std::function<
-        void(tr_torrent_id_t, tr_byte_span_t byte_span, tr_error const& error, std::unique_ptr<BlockData> data)>;
+        void(tr_torrent_id_t, tr_byte_span_t byte_span, tr_error const& error, std::span<uint8_t const> data)>;
 
     // Required. `hash` is empty if the piece couldn't be read.
     using OnTest = std::function<
@@ -213,52 +132,35 @@ public:
         bool clear_killed_move = false;
     };
 
-    // Runs when the move starts, after the ops queued before it.
-    using MoveParent = std::function<MoveTarget()>;
-
-    // Runs once every file is under `parent`, before the old location is cleared.
-    // A location saved here can't name files that a kill has since removed.
-    using OnPlaced = std::function<void(tr_torrent_id_t, std::string_view parent)>;
-
-    // `parent` is the dir the files went under, or empty if the move was skipped.
-    using OnMove = std::function<void(tr_torrent_id_t, std::string_view parent, tr_error const& error)>;
-
     using OnRemove = std::function<void(tr_torrent_id_t, tr_error const& error)>;
 
     using OnClose = std::function<void(tr_torrent_id_t)>;
 
-    // Required. Runs when the rename starts, after the ops queued before it.
-    // An error fails the rename without touching the disk.
-    using RenameCheck = std::function<tr_error()>;
+    struct MoveRequest {
+        // Required. Runs when the move starts, after the ops queued before it.
+        std::function<MoveTarget()> parent;
 
-    // Required.
-    using OnRename = std::function<void(tr_torrent_id_t, tr_error const& error)>;
+        // Runs once every file is under `parent`, before the old location is cleared.
+        // A location saved here can't name files that a kill has since removed.
+        // `= {}` keeps -Wextra quiet when a designated initializer leaves these out.
+        std::function<void(tr_torrent_id_t, std::string_view parent)>
+            on_placed = {}; // NOLINT(readability-redundant-member-init)
 
-    class Backend
-    {
-    public:
-        virtual ~Backend() = default;
+        // `parent` is the dir the files went under, or empty if the move was skipped.
+        std::function<void(tr_torrent_id_t, std::string_view parent, tr_error const& error)>
+            on_done = {}; // NOLINT(readability-redundant-member-init)
+    };
 
-        [[nodiscard]] virtual tr_error read(tr_torrent_id_t tor_id, tr_byte_span_t byte_span, BlockData& setme) = 0;
-        [[nodiscard]] virtual tr_error test_piece(
-            tr_torrent_id_t tor_id,
-            tr_piece_index_t piece,
-            tr_sha1_digest_t& setme_hash) = 0;
-        [[nodiscard]] virtual tr_error write(tr_torrent_id_t tor_id, tr_byte_span_t byte_span, BlockData const& data) = 0;
-        [[nodiscard]] virtual tr_error hash_span(
-            tr_torrent_id_t tor_id,
-            tr_byte_span_t span,
-            tr_sha1& sha,
-            std::vector<tr_sha1_digest_t>& setme_hashes) = 0;
-        [[nodiscard]] virtual tr_error move(
-            tr_torrent_id_t id,
-            MoveTarget const& target,
-            std::function<void()> const& on_placed) = 0;
-        [[nodiscard]] virtual tr_error remove(tr_torrent_id_t id, tr_torrent_remove_func remove_func) = 0;
-        [[nodiscard]] virtual tr_error rename(tr_torrent_id_t id, std::string_view oldpath, std::string_view newname) = 0;
-        virtual void close_all() = 0;
-        virtual void close_torrent(tr_torrent_id_t tor_id) = 0;
-        virtual void close_file(tr_torrent_id_t tor_id, tr_file_index_t file_num) = 0;
+    struct RenameRequest {
+        std::string_view oldpath;
+        std::string_view newname;
+
+        // Required. Runs when the rename starts, after the ops queued before it.
+        // An error fails the rename without touching the disk.
+        std::function<tr_error()> check;
+
+        // Required.
+        std::function<void(tr_torrent_id_t, tr_error const& error)> on_done;
     };
 
     // Runs a function on the session thread. Must be callable from any
@@ -288,8 +190,7 @@ public:
         uint64_t blocks_read = 0U;
     };
 
-    explicit LocalData(tr_torrents const& torrents, tr_open_files& open_files);
-    explicit LocalData(std::unique_ptr<Backend> backend);
+    LocalData(tr_open_files& open_files, DescriptorProvider provider);
 
     LocalData(LocalData const&) = delete;
     LocalData(LocalData&&) = delete;
@@ -301,8 +202,8 @@ public:
     /**
      * Switch to the threaded backend.
      *
-     * Workers resolve torrent data through `provider` and never touch
-     * `tr_torrent` or `tr_session`.
+     * Workers resolve torrent data through the descriptor provider passed
+     * at construction and never touch `tr_torrent` or `tr_session`.
      *
      * Call at most once, before any ops are enqueued. A `worker_count`
      * of zero keeps the synchronous backend.
@@ -310,7 +211,7 @@ public:
      * Throws if the worker threads can't be spawned. The synchronous
      * backend stays in place when it does.
      */
-    void start_workers(size_t worker_count, tr_open_files& open_files, Marshal marshal, DescriptorProvider provider);
+    void start_workers(size_t worker_count, Marshal marshal);
 
     void read(tr_torrent_id_t id, tr_byte_span_t byte_span, OnRead on_read);
     void test_piece(tr_torrent_id_t id, tr_piece_index_t piece, OnTest on_test);
@@ -340,18 +241,20 @@ public:
     }
 
     void write(tr_torrent_id_t id, tr_byte_span_t byte_span, std::unique_ptr<BlockData> data, OnWrite on_write);
-    void close_torrent(tr_torrent_id_t tor_id, OnClose on_close = {});
-    void close_file(tr_torrent_id_t tor_id, tr_file_index_t file_num, OnClose on_close = {});
-    void close_all();
-    void move(tr_torrent_id_t id, MoveParent parent, OnMove on_move, OnPlaced on_placed = {});
-    void remove(tr_torrent_id_t id, tr_torrent_remove_func remove_func, OnRemove on_remove = {});
-    void rename(tr_torrent_id_t id, std::string_view oldpath, std::string_view newname, RenameCheck check, OnRename on_rename);
 
-    // For tests. Deliver every outstanding completion and stop the
-    // workers, blocking until that's done. Later ops run on the
-    // synchronous backend. A session closes with begin_shutdown() and
-    // try_finish_shutdown(), which don't block.
-    void shutdown();
+    // Closes every open descriptor of `tor_id` and drops its retained blocks.
+    // When `sync_complete` is supplied, also syncs every file's `.part` suffix
+    // off the session thread after the handles are closed.
+    void close_torrent(tr_torrent_id_t tor_id, OnClose on_close = {}, std::optional<tr_bitfield> sync_complete = {});
+
+    // Closes `file_num` under a per-file barrier so ops on other files keep
+    // flowing. With `strip_partial_suffix`, the file is complete: its `.part`
+    // suffix comes off the session thread after the handle is closed.
+    void close_file(tr_torrent_id_t tor_id, tr_file_index_t file_num, OnClose on_close = {}, bool strip_partial_suffix = false);
+
+    void move(tr_torrent_id_t id, MoveRequest request);
+    void remove(tr_torrent_id_t id, tr_torrent_remove_func remove_func, OnRemove on_remove = {});
+    void rename(tr_torrent_id_t id, RenameRequest request);
 
     // For a closing session. Reads that haven't started, and reads enqueued
     // until try_finish_shutdown() succeeds, fail with ECANCELED instead of
@@ -369,6 +272,12 @@ public:
     // Call from the session thread.
     [[nodiscard]] bool admin_op_pending(tr_torrent_id_t id) const;
 
+    // True while worker threads (or the threadless test driver) are active.
+    [[nodiscard]] bool has_workers() const noexcept
+    {
+        return static_cast<bool>(threaded_);
+    }
+
     // Bytes of block data waiting to be written, or being written now.
     // Always zero on the synchronous backend.
     [[nodiscard]] uint64_t enqueued_write_bytes() const noexcept;
@@ -379,19 +288,14 @@ public:
     // itself. Leaves the session's fields alone. Callable from any thread.
     [[nodiscard]] tr_disk_activity activity() const;
 
-    // The most bytes that may wait for the disk, counting blocks
-    // requested from peers as well as blocks received. Also sizes the
-    // retained-block cache.
-    void set_write_budget(uint64_t bytes);
+    // Sizes the cache of recently written blocks kept for piece hashing,
+    // up to MaxRetainedBytes.
+    void set_retained_bytes(uint64_t bytes);
 
-    // The retained-block cache's size: half the write budget, up to 32 MiB.
-    [[nodiscard]] size_t retained_bytes() const noexcept;
-
-    // Bytes still spare under the write budget once `requested` bytes
-    // join what waits for the disk. No value means no bound: the
-    // synchronous backend writes a block before it reads the next one
-    // off the wire, so nothing buffers there.
-    [[nodiscard]] std::optional<uint64_t> spare_write_bytes(uint64_t requested) const noexcept;
+    [[nodiscard]] size_t retained_bytes() const noexcept
+    {
+        return retained_bytes_;
+    }
 
     // How many bytes of reads one requester should keep in flight: two
     // runs' worth, so that one run is read while the last is consumed.
@@ -402,21 +306,8 @@ public:
         return 2U * MaxRunBytes;
     }
 
-    // For tests. Paused workers take no new ops. With no threads, the
-    // session thread takes no steps of its own.
-    void set_workers_paused(bool paused);
-
-    // For tests. True while the synchronous backend is in place.
-    [[nodiscard]] bool is_synchronous() const noexcept
-    {
-        return !threaded_;
-    }
-
 private:
     friend struct detail::LocalDataTestAccess;
-
-    // The threaded backend. See start_workers().
-    class Threaded;
 
     // The threaded backend combines pending ops that continue one another
     // into runs of up to this many bytes, and does each run with one call.
@@ -430,10 +321,12 @@ private:
     // The backends write it, and any thread reads it, so it outlives them.
     std::unique_ptr<DiskActivityBoard> board_;
 
-    std::unique_ptr<Backend> backend_;
+    tr_open_files& open_files_;
+    DescriptorProvider provider_;
+    std::vector<uint8_t> scratch_;
 
-    std::shared_ptr<Threaded> threaded_;
-    std::optional<uint64_t> write_budget_;
+    std::shared_ptr<detail::ThreadedLocalData> threaded_;
+    size_t retained_bytes_ = MaxRetainedBytes;
 };
 
 namespace detail
@@ -452,13 +345,7 @@ namespace detail
 // waiting at each pick.
 // The gate, the queues, and the delivery of callbacks are the ones the
 // threads use.
-void start_threadless(
-    LocalData& local_data,
-    size_t worker_count,
-    uint32_t seed,
-    tr_open_files& open_files,
-    LocalData::Marshal marshal,
-    LocalData::DescriptorProvider provider);
+void start_threadless(LocalData& local_data, size_t worker_count, uint32_t seed, LocalData::Marshal marshal);
 
 enum class DiskThread : uint8_t { Any, Worker, LongLane, ShortLane };
 
@@ -470,8 +357,16 @@ bool step(LocalData& local_data, DiskThread which = DiskThread::Any);
 
 // Does now what the backend left for the session thread to do later:
 // delivers the callbacks of the ops that have finished, and hands the
-// reads that waited for that to the workers.
+// staged reads and writes to the workers.
 void deliver(LocalData& local_data);
+
+// Deliver every outstanding completion and stop the workers, blocking
+// until that's done. Later ops run synchronously.
+void shutdown(LocalData& local_data);
+
+// Paused workers take no new ops. With no threads, the session thread
+// takes no steps of its own.
+void set_workers_paused(LocalData& local_data, bool paused);
 
 } // namespace detail
 

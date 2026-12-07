@@ -5,6 +5,7 @@
 
 #include "Utils.h"
 
+#include <libtransmission-app/duration.h>
 #include <libtransmission-app/interop.h>
 #include <libtransmission-app/trash.h>
 
@@ -12,7 +13,6 @@
 #include <libtransmission/macros.h>
 #include <libtransmission/string-utils.h>
 #include <libtransmission/torrent-metainfo.h>
-#include <libtransmission/tr-strbuf.h>
 #include <libtransmission/types.h> // TR_PRI_*
 #include <libtransmission/values.h>
 #include <libtransmission/version.h> /* SHORT_VERSION_STRING */
@@ -129,9 +129,6 @@ Glib::ustring gtr_get_unicode_string(GtrUnicode uni)
     case GtrUnicode::Down:
         return "\xE2\x96\xBE";
 
-    case GtrUnicode::Inf:
-        return "\xE2\x88\x9E";
-
     case GtrUnicode::Bullet:
         return "\xE2\x88\x99";
 
@@ -152,127 +149,140 @@ Glib::ustring tr_strlsize(guint64 n_bytes)
 
 namespace
 {
-auto constexpr SecondsPerMinute = time_t{ 60 };
-auto constexpr SecondsPerHour = time_t{ 3600 };
-auto constexpr SecondsPerDay = time_t{ 86400 };
 
-[[nodiscard]] std::string tr_format_future_time(time_t seconds)
+using DurationUnit = tr::app::Duration::Unit;
+
+[[nodiscard]] std::string tr_format_future_time(time_t const seconds)
 {
-    if (auto const days_from_now = seconds / SecondsPerDay; days_from_now > 0) {
+    auto const [unit, count] = tr::app::Duration::from_seconds(seconds);
+
+    switch (unit) {
+    case DurationUnit::Days:
         return fmt::format(
-            fmt::runtime(ngettext("{days_from_now:L} day from now", "{days_from_now:L} days from now", days_from_now)),
-            fmt::arg("days_from_now", days_from_now));
+            fmt::runtime(ngettext("{days_from_now:L} day from now", "{days_from_now:L} days from now", count)),
+            fmt::arg("days_from_now", count));
+
+    case DurationUnit::Hours:
+        return fmt::format(
+            fmt::runtime(ngettext("{hours_from_now:L} hour from now", "{hours_from_now:L} hours from now", count)),
+            fmt::arg("hours_from_now", count));
+
+    case DurationUnit::Minutes:
+        return fmt::format(
+            fmt::runtime(ngettext("{minutes_from_now:L} minute from now", "{minutes_from_now:L} minutes from now", count)),
+            fmt::arg("minutes_from_now", count));
+
+    case DurationUnit::Seconds:
+        if (count == 0) {
+            return _("now");
+        }
+
+        return fmt::format(
+            fmt::runtime(ngettext("{seconds_from_now:L} second from now", "{seconds_from_now:L} seconds from now", count)),
+            fmt::arg("seconds_from_now", count));
     }
 
-    if (auto const hours_from_now = (seconds % SecondsPerDay) / SecondsPerHour; hours_from_now > 0) {
-        return fmt::format(
-            fmt::runtime(ngettext("{hours_from_now:L} hour from now", "{hours_from_now:L} hours from now", hours_from_now)),
-            fmt::arg("hours_from_now", hours_from_now));
-    }
-
-    if (auto const minutes_from_now = (seconds % SecondsPerHour) / SecondsPerMinute; minutes_from_now > 0) {
-        return fmt::format(
-            fmt::runtime(
-                ngettext("{minutes_from_now:L} minute from now", "{minutes_from_now:L} minutes from now", minutes_from_now)),
-            fmt::arg("minutes_from_now", minutes_from_now));
-    }
-
-    if (auto const seconds_from_now = seconds % SecondsPerMinute; seconds_from_now > 0) {
-        return fmt::format(
-            fmt::runtime(
-                ngettext("{seconds_from_now:L} second from now", "{seconds_from_now:L} seconds from now", seconds_from_now)),
-            fmt::arg("seconds_from_now", seconds_from_now));
-    }
-
-    return _("now");
+    return {};
 }
 
-[[nodiscard]] std::string tr_format_past_time(time_t seconds)
+[[nodiscard]] std::string tr_format_past_time(time_t const seconds)
 {
-    if (auto const days_ago = seconds / SecondsPerDay; days_ago > 0) {
+    auto const [unit, count] = tr::app::Duration::from_seconds(seconds);
+
+    switch (unit) {
+    case DurationUnit::Days:
         return fmt::format(
-            fmt::runtime(ngettext("{days_ago:L} day ago", "{days_ago:L} days ago", days_ago)),
-            fmt::arg("days_ago", days_ago));
+            fmt::runtime(ngettext("{days_ago:L} day ago", "{days_ago:L} days ago", count)),
+            fmt::arg("days_ago", count));
+
+    case DurationUnit::Hours:
+        return fmt::format(
+            fmt::runtime(ngettext("{hours_ago:L} hour ago", "{hours_ago:L} hours ago", count)),
+            fmt::arg("hours_ago", count));
+
+    case DurationUnit::Minutes:
+        return fmt::format(
+            fmt::runtime(ngettext("{minutes_ago:L} minute ago", "{minutes_ago:L} minutes ago", count)),
+            fmt::arg("minutes_ago", count));
+
+    case DurationUnit::Seconds:
+        if (count == 0) {
+            return _("now");
+        }
+
+        return fmt::format(
+            fmt::runtime(ngettext("{seconds_ago:L} second ago", "{seconds_ago:L} seconds ago", count)),
+            fmt::arg("seconds_ago", count));
     }
 
-    if (auto const hours_ago = (seconds % SecondsPerDay) / SecondsPerHour; hours_ago > 0) {
-        return fmt::format(
-            fmt::runtime(ngettext("{hours_ago:L} hour ago", "{hours_ago:L} hours ago", hours_ago)),
-            fmt::arg("hours_ago", hours_ago));
-    }
-
-    if (auto const minutes_ago = (seconds % SecondsPerHour) / SecondsPerMinute; minutes_ago > 0) {
-        return fmt::format(
-            fmt::runtime(ngettext("{minutes_ago:L} minute ago", "{minutes_ago:L} minutes ago", minutes_ago)),
-            fmt::arg("minutes_ago", minutes_ago));
-    }
-
-    if (auto const seconds_ago = seconds % SecondsPerMinute; seconds_ago > 0) {
-        return fmt::format(
-            fmt::runtime(ngettext("{seconds_ago:L} second ago", "{seconds_ago:L} seconds ago", seconds_ago)),
-            fmt::arg("seconds_ago", seconds_ago));
-    }
-
-    return _("now");
+    return {};
 }
 
 } // namespace
 
-std::string tr_format_time(time_t timestamp)
+std::string tr_format_time(time_t const timestamp)
 {
-    if (auto const days = timestamp / SecondsPerDay; days > 0) {
-        return fmt::format(fmt::runtime(ngettext("{days:L} day", "{days:L} days", days)), fmt::arg("days", days));
-    }
+    auto const [unit, count] = tr::app::Duration::from_seconds(timestamp);
 
-    if (auto const hours = (timestamp % SecondsPerDay) / SecondsPerHour; hours > 0) {
-        return fmt::format(fmt::runtime(ngettext("{hours:L} hour", "{hours:L} hours", hours)), fmt::arg("hours", hours));
-    }
+    switch (unit) {
+    case DurationUnit::Days:
+        return fmt::format(fmt::runtime(ngettext("{days:L} day", "{days:L} days", count)), fmt::arg("days", count));
 
-    if (auto const minutes = (timestamp % SecondsPerHour) / SecondsPerMinute; minutes > 0) {
+    case DurationUnit::Hours:
+        return fmt::format(fmt::runtime(ngettext("{hours:L} hour", "{hours:L} hours", count)), fmt::arg("hours", count));
+
+    case DurationUnit::Minutes:
         return fmt::format(
-            fmt::runtime(ngettext("{minutes:L} minute", "{minutes:L} minutes", minutes)),
-            fmt::arg("minutes", minutes));
-    }
+            fmt::runtime(ngettext("{minutes:L} minute", "{minutes:L} minutes", count)),
+            fmt::arg("minutes", count));
 
-    if (auto const seconds = timestamp % SecondsPerMinute; seconds > 0) {
+    case DurationUnit::Seconds:
+        if (count == 0) {
+            return _("now");
+        }
+
         return fmt::format(
-            fmt::runtime(ngettext("{seconds:L} second", "{seconds:L} seconds", seconds)),
-            fmt::arg("seconds", seconds));
+            fmt::runtime(ngettext("{seconds:L} second", "{seconds:L} seconds", count)),
+            fmt::arg("seconds", count));
     }
 
-    return _("now");
+    return {};
 }
 
-std::string tr_format_time_left(time_t timestamp)
+std::string tr_format_time_left(time_t const timestamp)
 {
-    if (auto const days_left = timestamp / SecondsPerDay; days_left > 0) {
+    auto const [unit, count] = tr::app::Duration::from_seconds(timestamp);
+
+    switch (unit) {
+    case DurationUnit::Days:
         return fmt::format(
-            fmt::runtime(ngettext("{days_left:L} day left", "{days_left:L} days left", days_left)),
-            fmt::arg("days_left", days_left));
+            fmt::runtime(ngettext("{days_left:L} day left", "{days_left:L} days left", count)),
+            fmt::arg("days_left", count));
+
+    case DurationUnit::Hours:
+        return fmt::format(
+            fmt::runtime(ngettext("{hours_left:L} hour left", "{hours_left:L} hours left", count)),
+            fmt::arg("hours_left", count));
+
+    case DurationUnit::Minutes:
+        return fmt::format(
+            fmt::runtime(ngettext("{minutes_left:L} minute left", "{minutes_left:L} minutes left", count)),
+            fmt::arg("minutes_left", count));
+
+    case DurationUnit::Seconds:
+        if (count == 0) {
+            return _("now");
+        }
+
+        return fmt::format(
+            fmt::runtime(ngettext("{seconds_left:L} second left", "{seconds_left:L} seconds left", count)),
+            fmt::arg("seconds_left", count));
     }
 
-    if (auto const hours_left = (timestamp % SecondsPerDay) / SecondsPerHour; hours_left > 0) {
-        return fmt::format(
-            fmt::runtime(ngettext("{hours_left:L} hour left", "{hours_left:L} hours left", hours_left)),
-            fmt::arg("hours_left", hours_left));
-    }
-
-    if (auto const minutes_left = (timestamp % SecondsPerHour) / SecondsPerMinute; minutes_left > 0) {
-        return fmt::format(
-            fmt::runtime(ngettext("{minutes_left:L} minute left", "{minutes_left:L} minutes left", minutes_left)),
-            fmt::arg("minutes_left", minutes_left));
-    }
-
-    if (auto const seconds_left = timestamp % SecondsPerMinute; seconds_left > 0) {
-        return fmt::format(
-            fmt::runtime(ngettext("{seconds_left:L} second left", "{seconds_left:L} seconds left", seconds_left)),
-            fmt::arg("seconds_left", seconds_left));
-    }
-
-    return _("now");
+    return {};
 }
 
-std::string tr_format_time_relative(time_t timestamp, time_t origin)
+std::string tr_format_time_relative(time_t const timestamp, time_t const origin)
 {
     return timestamp < origin ? tr_format_future_time(origin - timestamp) : tr_format_past_time(timestamp - origin);
 }
@@ -554,12 +564,6 @@ void gtr_object_notify_emit(Glib::ObjectBase& object)
 std::string gtr_get_help_uri(std::string_view const relative_path)
 {
     return fmt::format("{:s}/gtk/{}.{}x/{}", TR_PROJ_URL_HELP, MAJOR_VERSION, MINOR_VERSION / 10, relative_path);
-}
-
-void gtr_open_file(std::string_view const base, std::string_view const relative_path)
-{
-    auto const filename = tr_pathbuf{ base, "/"sv, relative_path };
-    gtr_open_file(filename.sv());
 }
 
 void gtr_open_file(std::string_view const filename)

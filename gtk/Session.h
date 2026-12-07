@@ -65,20 +65,10 @@ public:
 
     [[nodiscard]] size_t get_torrent_count() const;
 
-    [[nodiscard]] tr_torrent* find_torrent(tr_torrent_id_t id) const;
-
     // TODO(c++20) std::span
     [[nodiscard]] std::vector<tr_torrent*> find_torrents(std::vector<tr_torrent_id_t> const& ids) const;
 
     [[nodiscard]] tr::app::FaviconCache<Glib::RefPtr<Gdk::Pixbuf>>& favicon_cache() const;
-
-    /******
-    *******
-    ******/
-
-    // Fetches a torrent that changed outside the session's RPC, e.g. one
-    // renamed through the C API, so the list shows it before the next poll.
-    void fetch_torrent(tr_torrent_id_t id);
 
     /******
     *******
@@ -105,8 +95,6 @@ public:
     // A slot bound to a widget or other sigc::trackable is skipped once that object is gone.
     // Hides the base's std::function overload on purpose: with both visible, a lambda would be ambiguous.
     void fetch_recent_paths(tr_quark key, sigc::slot<void(std::vector<Glib::ustring> const&)> on_paths);
-
-    void open_folder(tr_torrent_id_t torrent_id) const;
 
     [[nodiscard]] sigc::signal<void(tr_quark)>& signal_prefs_changed();
     // the torrents an update changed, by id, and the union of the fields it changed

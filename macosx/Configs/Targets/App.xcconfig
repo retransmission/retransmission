@@ -16,4 +16,4 @@ SYSTEM_HEADER_SEARCH_PATHS = $(inherited) third-party/fmt/include third-party/si
 LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 
 // Compiler flags
-OTHER_CPLUSPLUSFLAGS = $(inherited) -fno-modules -Xclang -fno-cxx-modules
+OTHER_CPLUSPLUSFLAGS = $(inherited) -fmodules -fcxx-modules

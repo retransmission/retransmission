@@ -18,6 +18,8 @@
 #endif
 
 #include <libtransmission-app/display-modes.h>
+#include <libtransmission-app/option-ranges.h>
+#include <libtransmission-app/transfer-stats.h>
 
 #include <libtransmission/transmission.h>
 #include <libtransmission/values.h>
@@ -58,6 +60,7 @@
 #include <gtkmm/treeviewcolumn.h>
 #endif
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <string>
@@ -458,7 +461,7 @@ Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createSpeedMenu(
             onSpeedSet(dir, Glib::VariantBase::cast_dynamic<VariantInt>(value).get());
         });
 
-    for (auto const KBps : { 50, 100, 250, 500, 1000, 2500, 5000, 10000 }) {
+    for (auto const KBps : tr::app::StockSpeedLimits) {
         auto item = Gio::MenuItem::create(Speed{ KBps, Speed::Units::KByps }.to_string(), full_stock_action_name);
         item->set_action_and_target(full_stock_action_name, VariantInt::create(KBps));
         section->append_item(item);
@@ -486,8 +489,6 @@ void MainWindow::Impl::onRatioSet(double ratio)
 
 Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createRatioMenu(Glib::RefPtr<Gio::SimpleActionGroup> const& actions)
 {
-    static auto const stockRatios = std::array<double, 7>({ 0.25, 0.5, 0.75, 1, 1.5, 2, 3 });
-
     auto& info = ratio_menu_info_;
 
     auto m = Gio::Menu::create();
@@ -519,7 +520,7 @@ Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createRatioMenu(Glib::RefPtr<Gio:
         VariantDouble::variant_type(),
         [this](Glib::VariantBase const& value) { onRatioSet(Glib::VariantBase::cast_dynamic<VariantDouble>(value).get()); });
 
-    for (auto const ratio : stockRatios) {
+    for (auto const ratio : tr::app::StockSeedRatioLimits) {
         auto item = Gio::MenuItem::create(Ratio::from_double(ratio).to_string(), full_stock_action_name);
         item->set_action_and_target(full_stock_action_name, VariantDouble::create(ratio));
         section->append_item(item);
@@ -725,11 +726,16 @@ MainWindow::Impl::Impl(
     filter_->signal_visible_count_changed().connect(sigc::mem_fun(*this, &Impl::update_filter_notice));
 
     {
-        /* this is to determine the maximum width/height for the label */
-        int width = 0;
-        int height = 0;
-        auto const pango_layout = ul_lb_->create_pango_layout("999.99 kB/s");
-        pango_layout->get_pixel_size(width, height);
+        // size the speed labels to fit any speed, so they keep their width as the speeds change
+        auto width = 0;
+        auto height = 0;
+        for (auto const& speed : tr::app::speed_width_samples()) {
+            auto sample_width = 0;
+            auto sample_height = 0;
+            ul_lb_->create_pango_layout(fmt::format("{} ▴", speed.to_string()))->get_pixel_size(sample_width, sample_height);
+            width = std::max(width, sample_width);
+            height = std::max(height, sample_height);
+        }
         ul_lb_->set_size_request(width, height);
         dl_lb_->set_size_request(width, height);
     }
@@ -756,44 +762,37 @@ MainWindow::Impl::Impl(
 #endif
 }
 
-namespace
-{
-} // namespace
-
 void MainWindow::Impl::updateStats()
 {
-    static_assert(StatsModeCount == 4U, "StatsMode changed: update this code");
-    auto const mode = prefs_.get<StatsMode>(TR_KEY_statusbar_stats);
-    auto const use_session_stats = mode == StatsMode::SessionRatio || mode == StatsMode::SessionTransfer;
-    auto const& stats = use_session_stats ? core_->stats() : core_->cumulative_stats();
-    stats_lb_->set_text(
-        mode == StatsMode::SessionTransfer || mode == StatsMode::TotalTransfer ?
+    auto const stats = tr::app::statusbar_stats(
+        prefs_.get<StatsMode>(TR_KEY_statusbar_stats),
+        core_->stats(),
+        core_->cumulative_stats());
+
+    switch (stats.phrase) {
+    case tr::app::StatusbarStats::Phrase::Ratio:
+        stats_lb_->set_text(fmt::format(fmt::runtime(_("Ratio: {ratio}")), fmt::arg("ratio", stats.ratio.to_string())));
+        break;
+
+    case tr::app::StatusbarStats::Phrase::Transfer:
+        stats_lb_->set_text(
             fmt::format(
                 fmt::runtime(_("Down: {downloaded_size}, Up: {uploaded_size}")),
-                fmt::arg("downloaded_size", tr_strlsize(stats.downloadedBytes)),
-                fmt::arg("uploaded_size", tr_strlsize(stats.uploadedBytes))) :
-            fmt::format(fmt::runtime(_("Ratio: {ratio}")), fmt::arg("ratio", stats.ratio.to_string())));
+                fmt::arg("downloaded_size", tr_strlsize(stats.downloaded)),
+                fmt::arg("uploaded_size", tr_strlsize(stats.uploaded))));
+        break;
+    }
 }
 
 void MainWindow::Impl::updateSpeeds()
 {
-    auto dn_count = int{};
-    auto dn_speed = Speed{};
-    auto up_count = int{};
-    auto up_speed = Speed{};
+    auto const stats = tr::app::transfer_stats(core_->torrents());
 
-    for (auto const& tor : core_->torrents().torrents()) {
-        dn_count += static_cast<int>(tor.active_peers_down());
-        dn_speed += tor.download_speed();
-        up_count += tor.peers_getting_from_us();
-        up_speed += tor.upload_speed();
-    }
+    dl_lb_->set_text(fmt::format("{} ▾", stats.speed_down.to_string()));
+    dl_lb_->set_visible(stats.shows_speed_down);
 
-    dl_lb_->set_text(fmt::format("{} ▾", dn_speed.to_string()));
-    dl_lb_->set_visible(dn_count > 0);
-
-    ul_lb_->set_text(fmt::format("{} ▴", up_speed.to_string()));
-    ul_lb_->set_visible(dn_count > 0 || up_count > 0);
+    ul_lb_->set_text(fmt::format("{} ▴", stats.speed_up.to_string()));
+    ul_lb_->set_visible(stats.shows_speed_up);
 }
 
 void MainWindow::refresh()

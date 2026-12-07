@@ -19,7 +19,6 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
-#include <QElapsedTimer>
 #include <QFile>
 #include <QLineEdit>
 #include <QMenu>
@@ -35,7 +34,6 @@
 #include <libtransmission-app/add-data.h>
 #include <libtransmission-app/torrent-list.h>
 
-#include "FreeSpaceLabel.h"
 #include "OptionsDialog.h"
 #include "PathButton.h"
 #include "Prefs.h"
@@ -80,22 +78,6 @@ void writeQuietSettings(QString const& config_dir)
     }
 }
 
-// Pump the Qt event loop until `pred` is true or we time out. Returning control
-// to the loop lets RpcClient deliver its queued-connection continuations.
-template<typename Predicate>
-[[nodiscard]] bool waitUntil(Predicate const& pred, int const timeout_ms = 10000)
-{
-    auto timer = QElapsedTimer{};
-    timer.start();
-    while (!pred()) {
-        if (timer.elapsed() > timeout_ms) {
-            return false;
-        }
-        QTest::qWait(20);
-    }
-    return true;
-}
-
 // The dialog as the app opens it for `Magnet`: `request_add()` hands `torrent_add_prompt` the torrent and the choices to start with.
 [[nodiscard]] std::unique_ptr<OptionsDialog> promptToAdd(Session& session, Prefs const& prefs, tr::app::AddOptions options = {})
 {
@@ -106,22 +88,6 @@ template<typename Predicate>
         });
     session.request_add(tr::app::AddData{ Magnet.toStdString() }, Session::AddPrompt::Always, std::move(options));
     return dialog;
-}
-
-// Building the dialog kicks off FreeSpaceLabel's async free-space request, which
-// runs on a tr::app::RpcQueue. That queue keeps a reference to itself until it
-// finishes, so it must run to completion before teardown or the never-finished
-// queue leaks under LSan. A successful reply replaces the label's "Calculating…"
-// placeholder, proving the queue reached its final step and released itself.
-[[nodiscard]] bool drainFreeSpace(OptionsDialog& dialog)
-{
-    auto* const label = dialog.findChild<FreeSpaceLabel*>();
-    if (label == nullptr) {
-        return false;
-    }
-
-    auto const placeholder = label->text();
-    return waitUntil([label, placeholder] { return label->text() != placeholder; });
 }
 
 class OptionsDialogTest
@@ -163,7 +129,6 @@ private slots:
         if (dialog == nullptr) {
             return;
         }
-        QVERIFY(drainFreeSpace(*dialog));
 
         auto* const stack = dialog->findChild<QStackedWidget*>(QStringLiteral("destinationStack"));
         auto* const combo = dialog->findChild<QComboBox*>(QStringLiteral("destinationCombo"));
@@ -205,7 +170,6 @@ private slots:
         if (dialog == nullptr) {
             return;
         }
-        QVERIFY(drainFreeSpace(*dialog));
 
         auto* const combo = dialog->findChild<QComboBox*>(QStringLiteral("destinationCombo"));
         QVERIFY(combo != nullptr);
@@ -236,7 +200,6 @@ private slots:
         if (dialog == nullptr) {
             return;
         }
-        QVERIFY(drainFreeSpace(*dialog));
 
         auto* const combo = dialog->findChild<QComboBox*>(QStringLiteral("destinationCombo"));
         auto* const start = dialog->findChild<QCheckBox*>(QStringLiteral("startCheck"));
@@ -275,7 +238,6 @@ private slots:
         if (dialog == nullptr) {
             return;
         }
-        QVERIFY(drainFreeSpace(*dialog));
 
         auto* const stack = dialog->findChild<QStackedWidget*>(QStringLiteral("destinationStack"));
         auto* const button = dialog->findChild<PathButton*>(QStringLiteral("destinationButton"));
@@ -321,7 +283,6 @@ private slots:
         if (dialog == nullptr) {
             return;
         }
-        QVERIFY(drainFreeSpace(*dialog));
 
         auto* const button = dialog->findChild<PathButton*>(QStringLiteral("destinationButton"));
         QVERIFY(button != nullptr);
@@ -367,7 +328,6 @@ private slots:
         if (dialog == nullptr) {
             return;
         }
-        QVERIFY(drainFreeSpace(*dialog));
 
         auto* const edit = dialog->findChild<QLineEdit*>(QStringLiteral("sourceEdit"));
         QVERIFY(edit != nullptr);

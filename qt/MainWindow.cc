@@ -9,9 +9,7 @@
 #include <array>
 #include <cassert>
 #include <memory>
-#include <string_view>
 #include <utility>
-#include <vector>
 
 #include <QtCore/QMimeData>
 #include <QtCore/QProcess> // openSelect() on Windows and macOS
@@ -32,6 +30,9 @@
 #include "libtransmission/magnet-metainfo.h"
 #include "libtransmission/version.h"
 
+#include "libtransmission-app/open-path.h"
+#include "libtransmission-app/option-ranges.h"
+#include "libtransmission-app/remove-prompt.h"
 #include "libtransmission-app/torrent.h"
 
 #include "AboutDialog.h"
@@ -214,7 +215,7 @@ MainWindow::MainWindow(Session& session, Prefs& prefs, TorrentModel& model, bool
     toggleWindows(!minimized);
 
     initStatusBar();
-    auto* filter_bar = new FilterBar{ prefs_, model_ };
+    auto* filter_bar = new FilterBar{ prefs_, session_.torrents() };
     ui_.verticalLayout->insertWidget(0, filter_bar);
     filter_bar_ = filter_bar;
 
@@ -258,6 +259,13 @@ MainWindow::MainWindow(Session& session, Prefs& prefs, TorrentModel& model, bool
         refreshSoon(RefreshStatusBar);
     };
     source_changed_connection_ = session_.source_changed.connect_scoped(&MainWindow::onSessionSourceChanged, this);
+    stopped_connection_ = session_.stopped.connect_scoped([this] {
+        last_send_time_ = {};
+        last_read_time_ = {};
+        ui_.networkLabel->hide();
+        network_timer_.stop();
+        refreshSoon(RefreshTrayIcon);
+    });
     stats_connection_ = session_.stats_updated.connect_scoped(refresh_status_soon);
     connect(&session_, &Session::dataReadProgress, this, &MainWindow::dataReadProgress);
     connect(&session_, &Session::dataSendProgress, this, &MainWindow::dataSendProgress);
@@ -272,8 +280,6 @@ MainWindow::MainWindow(Session& session, Prefs& prefs, TorrentModel& model, bool
 
 void MainWindow::onSessionSourceChanged()
 {
-    model_.clear();
-
     if (session_.is_embedded()) {
         updateNetworkLabel();
         ui_.networkLabel->show();
@@ -292,9 +298,11 @@ void MainWindow::initStatusBar()
 {
     ui_.optionsButton->setMenu(createOptionsMenu());
 
-    int const minimum_speed_width = ui_.downloadSpeedLabel->fontMetrics()
-                                        .size(0, Speed{ 999.99, Speed::Units::KByps }.toQstring())
-                                        .width();
+    auto const metrics = ui_.downloadSpeedLabel->fontMetrics();
+    auto minimum_speed_width = 0;
+    for (auto const& speed : tr::app::speed_width_samples()) {
+        minimum_speed_width = std::max(minimum_speed_width, metrics.size(0, Speed{ speed }.toDownloadQstring()).width());
+    }
     ui_.downloadSpeedLabel->setMinimumWidth(minimum_speed_width);
     ui_.uploadSpeedLabel->setMinimumWidth(minimum_speed_width);
 
@@ -340,7 +348,7 @@ QMenu* MainWindow::createOptionsMenu()
 
             menu->addSeparator();
 
-            for (auto const kbyps : { 50, 100, 250, 500, 1000, 2500, 5000, 10000 }) {
+            for (auto const kbyps : tr::app::StockSpeedLimits) {
                 auto* const action = menu->addAction(Speed{ kbyps, Speed::Units::KByps }.toQstring());
                 connect(action, &QAction::triggered, this, [set_limit, kbyps] { set_limit(kbyps); });
             }
@@ -348,7 +356,6 @@ QMenu* MainWindow::createOptionsMenu()
 
     auto const init_seed_ratio_sub_menu =
         [this](QMenu* menu, QAction*& off_action, QAction*& on_action, tr_quark pref, tr_quark enabled_pref) {
-            static constexpr std::array<double, 7> StockRatios = { 0.25, 0.50, 0.75, 1, 1.5, 2, 3 };
             auto const set_enabled = [this, enabled_pref](bool enabled) {
                 prefs_.set(enabled_pref, enabled);
             };
@@ -382,7 +389,7 @@ QMenu* MainWindow::createOptionsMenu()
 
             menu->addSeparator();
 
-            for (double const i : StockRatios) {
+            for (double const i : tr::app::StockSeedRatioLimits) {
                 QAction* action = menu->addAction(QString::fromStdString(tr::Values::Ratio::from_double(i).to_string()));
                 connect(action, &QAction::triggered, this, [set_ratio, i] { set_ratio(i); });
             }
@@ -493,20 +500,18 @@ void MainWindow::openPreferences()
 
 void MainWindow::openProperties()
 {
-    Utils::openDialog(details_dialog_, session_, prefs_, model_, this);
+    Utils::openDialog(details_dialog_, session_, prefs_, this);
     details_dialog_->setIds(getSelectedTorrents());
 }
 
 void MainWindow::setLocation()
 {
-    auto* d = new RelocateDialog{ session_, prefs_, model_, getSelectedTorrents(), this };
+    auto* d = new RelocateDialog{ session_, getSelectedTorrents(), this };
     d->setAttribute(Qt::WA_DeleteOnClose, true);
     d->show();
 }
 
 namespace
-{
-namespace open_folder_helpers
 {
 #if defined(Q_OS_WIN)
 void openSelect(QString const& path)
@@ -538,57 +543,10 @@ void openSelect(QString const& path)
     QDesktopServices::openUrl(QUrl::fromLocalFile(path));
 }
 #endif
-
-// if all torrents in a list have the same top folder, return it
-[[nodiscard]] QString getTopFolder(std::vector<tr::app::TorrentFile> const& files)
-{
-    if (std::empty(files)) {
-        return {};
-    }
-
-    auto const first_name = std::string_view{ files.front().name };
-    auto const slash_index = first_name.find('/');
-    if (slash_index == std::string_view::npos) {
-        return {};
-    }
-
-    auto const top = first_name.substr(0, slash_index);
-    if (!std::ranges::all_of(files, [top](auto const& file) { return std::string_view{ file.name }.starts_with(top); })) {
-        return {};
-    }
-
-    return Utils::qstringFromUtf8(top);
-}
-
-[[nodiscard]] bool isTopFolder(QDir const& parent, QString const& child)
-{
-    if (child.isEmpty()) {
-        return false;
-    }
-
-    auto const info = QFileInfo{ parent, child };
-    return info.exists() && info.isDir();
-}
-
-[[nodiscard]] QString getTopFolder(QDir const& parent, tr::app::Torrent const* const tor)
-{
-    if (auto top = getTopFolder(tor->files()); isTopFolder(parent, top)) {
-        return top;
-    }
-
-    if (auto const top = Utils::qstringFromUtf8(tor->name()); isTopFolder(parent, top)) {
-        return top;
-    }
-
-    return {};
-}
-} // namespace open_folder_helpers
 } // namespace
 
 void MainWindow::openFolder()
 {
-    using namespace open_folder_helpers;
-
     auto const selected_torrents = getSelectedTorrents();
     if (std::size(selected_torrents) != 1U) {
         return;
@@ -600,9 +558,9 @@ void MainWindow::openFolder()
         return;
     }
 
-    auto const parent = QDir{ Utils::qstringFromUtf8(tor->download_dir().sv()) };
-    auto const child = getTopFolder(parent, tor);
-    openSelect(parent.filePath(child));
+    if (auto const path = tr::app::open_folder_path(session_, *tor); path) {
+        openSelect(Utils::qstringFromUtf8(*path));
+    }
 }
 
 void MainWindow::copyMagnetLinkToClipboard()
@@ -655,20 +613,6 @@ void MainWindow::refreshSoon(int fields)
     }
 }
 
-MainWindow::TransferStats MainWindow::getTransferStats() const
-{
-    TransferStats stats;
-
-    for (auto const& tor : model_.list().torrents()) {
-        stats.speed_up += tor.upload_speed();
-        stats.speed_down += tor.download_speed();
-        stats.peers_sending += tor.active_peers_down();
-        stats.peers_receiving += tor.peers_getting_from_us();
-    }
-
-    return stats;
-}
-
 void MainWindow::onRefreshTimer()
 {
     int fields = 0;
@@ -683,7 +627,7 @@ void MainWindow::onRefreshTimer()
     }
 
     if (fields & (RefreshTrayIcon | RefreshStatusBar)) {
-        auto const stats = getTransferStats();
+        auto const stats = tr::app::transfer_stats(model_.list());
 
         if (fields & RefreshTrayIcon) {
             refreshTrayIcon(stats);
@@ -716,41 +660,53 @@ void MainWindow::refreshTitle()
     setWindowTitle(title);
 }
 
-void MainWindow::refreshTrayIcon(TransferStats const& stats)
+void MainWindow::refreshTrayIcon(tr::app::TransferStats const& stats)
 {
-    QString tip;
+    using tr::app::TrayTip;
 
-    if (network_error_) {
+    auto tip = QString{};
+
+    switch (tr::app::tray_tip(stats, session_.has_network_error())) {
+    case TrayTip::NetworkError:
         tip = tr("Network Error");
-    } else if (stats.peers_sending == 0 && stats.peers_receiving == 0) {
+        break;
+    case TrayTip::Speeds:
+        tip = Speed{ stats.speed_down }.toDownloadQstring() + QStringLiteral("   ") + Speed{ stats.speed_up }.toUploadQstring();
+        break;
+    case TrayTip::SpeedUp:
+        tip = Speed{ stats.speed_up }.toUploadQstring();
+        break;
+    case TrayTip::Idle:
         tip = tr("Idle");
-    } else if (stats.peers_sending != 0) {
-        tip = stats.speed_down.toDownloadQstring() + QStringLiteral("   ") + stats.speed_up.toUploadQstring();
-    } else if (stats.peers_receiving != 0) {
-        tip = stats.speed_up.toUploadQstring();
+        break;
     }
 
     tray_icon_.setToolTip(tip);
 }
 
-void MainWindow::refreshStatusBar(TransferStats const& stats)
+void MainWindow::refreshStatusBar(tr::app::TransferStats const& stats)
 {
-    ui_.uploadSpeedLabel->setText(stats.speed_up.toUploadQstring());
-    ui_.uploadSpeedLabel->setVisible(stats.peers_sending || stats.peers_receiving);
-    ui_.downloadSpeedLabel->setText(stats.speed_down.toDownloadQstring());
-    ui_.downloadSpeedLabel->setVisible(stats.peers_sending);
+    ui_.uploadSpeedLabel->setText(Speed{ stats.speed_up }.toUploadQstring());
+    ui_.uploadSpeedLabel->setVisible(stats.shows_speed_up);
+    ui_.downloadSpeedLabel->setText(Speed{ stats.speed_down }.toDownloadQstring());
+    ui_.downloadSpeedLabel->setVisible(stats.shows_speed_down);
 
-    static_assert(StatsModeCount == 4U && "StatsMode changed: update this code");
-    auto const mode = prefs_.get<StatsMode>(TR_KEY_statusbar_stats);
-    auto const use_session_stats = mode == StatsMode::SessionRatio || mode == StatsMode::SessionTransfer;
-    auto const& st = use_session_stats ? session_.stats() : session_.cumulative_stats();
-    ui_.statsLabel->setText(
-        mode == StatsMode::SessionTransfer || mode == StatsMode::TotalTransfer ?
-            TR_FORMAT(
-                "Down: {downloaded_size}, Up: {uploaded_size}",
-                fmt::arg("downloaded_size", Formatter::storageToString(st.downloadedBytes)),
-                fmt::arg("uploaded_size", Formatter::storageToString(st.uploadedBytes))) :
-            TR_FORMAT("Ratio: {ratio}", fmt::arg("ratio", st.ratio.to_string())));
+    auto const st = tr::app::statusbar_stats(
+        prefs_.get<StatsMode>(TR_KEY_statusbar_stats),
+        session_.stats(),
+        session_.cumulative_stats());
+    switch (st.phrase) {
+    case tr::app::StatusbarStats::Phrase::Ratio:
+        ui_.statsLabel->setText(TR_FORMAT("Ratio: {ratio}", fmt::arg("ratio", st.ratio.to_string())));
+        break;
+
+    case tr::app::StatusbarStats::Phrase::Transfer:
+        ui_.statsLabel->setText(TR_FORMAT(
+            "Down: {downloaded_size}, Up: {uploaded_size}",
+            fmt::arg("downloaded_size", Formatter::storageToString(st.downloaded.base_quantity())),
+            fmt::arg("uploaded_size", Formatter::storageToString(st.uploaded.base_quantity()))));
+        break;
+    }
 }
 
 void MainWindow::refreshTorrentViewHeader()
@@ -781,6 +737,7 @@ void MainWindow::refreshActionSensitivity()
     auto selected_and_paused = int{};
     auto selected_and_queued = int{};
     auto selected_with_metadata = int{};
+    auto selected_and_openable = int{};
     auto const now = time(nullptr);
     for (auto const& row : selection_model->selectedRows()) {
         auto const* const tor = model->data(row, TorrentModel::TorrentRole).value<tr::app::Torrent const*>();
@@ -800,6 +757,10 @@ void MainWindow::refreshActionSensitivity()
 
         if (tor->has_metadata()) {
             ++selected_with_metadata;
+        }
+
+        if (tr::app::can_open_path(session_, *tor)) {
+            ++selected_and_openable;
         }
 
         if (tor->can_manual_announce_at(now)) {
@@ -825,7 +786,7 @@ void MainWindow::refreshActionSensitivity()
     ui_.action_DeselectAll->setEnabled(have_selection);
     ui_.action_SetLocation->setEnabled(have_selection);
 
-    ui_.action_OpenFolder->setEnabled(one_selection && have_selection_with_metadata && session_.is_local_filesystem());
+    ui_.action_OpenFolder->setEnabled(one_selection && selected_and_openable == 1);
     ui_.action_CopyMagnetToClipboard->setEnabled(one_selection);
 
     ui_.action_SelectAll->setEnabled(selected < row_count);
@@ -1301,67 +1262,69 @@ void MainWindow::addTorrents(QStringList const& filenames)
 
 void MainWindow::removeTorrents(bool const delete_files)
 {
-    auto ids = tr::app::TorrentList::Ids{};
-    QMessageBox msg_box(this);
-    QString primary_text;
-    QString secondary_text;
-    int incomplete = 0;
-    int connected = 0;
+    using Note = tr::app::RemovePrompt::Note;
+    using Question = tr::app::RemovePrompt::Question;
 
-    for (QModelIndex const& index : ui_.listView->selectionModel()->selectedRows()) {
-        auto const* const tor = index.data(TorrentModel::TorrentRole).value<tr::app::Torrent const*>();
-        ids.push_back(tor->id());
-
-        if (tor->peers_connected() != 0) {
-            ++connected;
-        }
-
-        if (!tor->is_done()) {
-            ++incomplete;
-        }
-    }
-
-    if (ids.empty()) {
+    auto ids = getSelectedTorrents();
+    auto const prompt = tr::app::remove_prompt(model_.list(), ids, delete_files);
+    if (!prompt) {
         return;
     }
 
-    auto const count = static_cast<int>(ids.size());
-
-    if (!delete_files) {
-        primary_text = count == 1 ? tr("Remove torrent?") :
-                                    TR_FORMAT_N("Remove {count:L} torrent(s)?", count, fmt::arg("count", count));
-    } else {
-        primary_text = count == 1 ?
-            tr("Delete this torrent's downloaded files?") :
-            TR_FORMAT_N("Delete these {count:L} torrent(s)' downloaded files?", count, fmt::arg("count", count));
-    }
-
-    if (incomplete == 0 && connected == 0) {
-        secondary_text = count == 1 ? tr("Once removed, you'll need the torrent file or magnet link to add it again.") :
-                                      tr("Once removed, you'll need the torrent files or magnet links to add them again.");
-    } else if (count == incomplete) {
-        secondary_text = count == 1 ? tr("This torrent has not finished downloading.") :
-                                      tr("These torrents have not finished downloading.");
-    } else if (count == connected) {
-        secondary_text = count == 1 ? tr("This torrent is connected to peers.") : tr("These torrents are connected to peers.");
-    } else {
-        if (connected != 0) {
-            secondary_text = connected == 1 ? tr("One of these torrents is connected to peers.") :
-                                              tr("Some of these torrents are connected to peers.");
+    auto const question_text = [count = static_cast<int>(prompt->count)](Question const question) -> QString {
+        switch (question) {
+        case Question::RemoveOne:
+            return tr("Remove torrent?");
+        case Question::RemoveMany:
+            return TR_FORMAT_N("Remove {count:L} torrent(s)?", count, fmt::arg("count", count));
+        case Question::DeleteOne:
+            return tr("Delete this torrent's downloaded files?");
+        case Question::DeleteMany:
+            return TR_FORMAT_N("Delete these {count:L} torrent(s)' downloaded files?", count, fmt::arg("count", count));
         }
 
-        if (connected != 0 && incomplete != 0) {
+        return {};
+    };
+
+    auto const note_text = [](Note const note) -> QString {
+        switch (note) {
+        case Note::AddAgainOne:
+            return tr("Once removed, you'll need the torrent file or magnet link to add it again.");
+        case Note::AddAgainMany:
+            return tr("Once removed, you'll need the torrent files or magnet links to add them again.");
+        case Note::IncompleteThis:
+            return tr("This torrent has not finished downloading.");
+        case Note::IncompleteThese:
+            return tr("These torrents have not finished downloading.");
+        case Note::IncompleteOneOfThese:
+            return tr("One of these torrents has not finished downloading.");
+        case Note::IncompleteSomeOfThese:
+            return tr("Some of these torrents have not finished downloading.");
+        case Note::ConnectedThis:
+            return tr("This torrent is connected to peers.");
+        case Note::ConnectedThese:
+            return tr("These torrents are connected to peers.");
+        case Note::ConnectedOneOfThese:
+            return tr("One of these torrents is connected to peers.");
+        case Note::ConnectedSomeOfThese:
+            return tr("Some of these torrents are connected to peers.");
+        }
+
+        return {};
+    };
+
+    auto secondary_text = QString{};
+    for (auto const note : prompt->notes) {
+        if (!secondary_text.isEmpty()) {
             secondary_text += QLatin1Char('\n');
         }
 
-        if (incomplete != 0) {
-            secondary_text += incomplete == 1 ? tr("One of these torrents has not finished downloading.") :
-                                                tr("Some of these torrents have not finished downloading.");
-        }
+        secondary_text += note_text(note);
     }
 
+    QMessageBox msg_box(this);
     msg_box.setWindowTitle(QStringLiteral(" "));
-    msg_box.setText(QStringLiteral("<big><b>%1</big></b>").arg(primary_text));
+    msg_box.setText(QStringLiteral("<big><b>%1</big></b>").arg(question_text(prompt->question)));
     msg_box.setInformativeText(secondary_text);
     msg_box.setStandardButtons(QMessageBox::Ok | QMessageBox::Cancel);
     msg_box.setDefaultButton(QMessageBox::Cancel);
@@ -1397,7 +1360,7 @@ void MainWindow::updateNetworkLabel()
     bool const is_reading = seconds_since_last_read <= Period;
     QPixmap pixmap;
 
-    if (network_error_) {
+    if (session_.has_network_error()) {
         pixmap = pixmap_network_error_;
     } else if (is_sending && is_reading) {
         pixmap = pixmap_network_transmit_receive_;
@@ -1412,10 +1375,10 @@ void MainWindow::updateNetworkLabel()
     QString tip;
     QString const host = session_.getRemoteUrl().host();
 
-    if (last_read_time_ == 0) {
+    if (auto const& error = session_.network_error(); error) {
+        tip = Utils::qstringFromUtf8(*error);
+    } else if (last_read_time_ == 0) {
         tip = TR_FORMAT("{host} has not responded yet", fmt::arg("host", host));
-    } else if (network_error_) {
-        tip = tr(error_message_.toLatin1().constData());
     } else if (seconds_since_last_read < 30) {
         tip = TR_FORMAT("{host} is responding", fmt::arg("host", host));
     } else if (seconds_since_last_read < 120) {
@@ -1433,9 +1396,7 @@ void MainWindow::updateNetworkLabel()
 
 void MainWindow::dataReadProgress()
 {
-    if (!network_error_) {
-        last_read_time_ = time(nullptr);
-    }
+    last_read_time_ = time(nullptr);
 }
 
 void MainWindow::dataSendProgress()
@@ -1443,20 +1404,10 @@ void MainWindow::dataSendProgress()
     last_send_time_ = time(nullptr);
 }
 
-void MainWindow::onNetworkResponse(bool const is_network_error, QString const& message)
+void MainWindow::onNetworkResponse()
 {
-    auto const was_network_error = network_error_;
-
-    network_error_ = is_network_error;
-    error_message_ = message;
     refreshSoon(RefreshTrayIcon);
     updateNetworkLabel();
-
-    // Refresh our model if we've just gotten a clean connection to the session.
-    // That way we can rebuild after restarting the daemon
-    if (was_network_error && !is_network_error) {
-        model_.clear();
-    }
 }
 
 void MainWindow::wrongAuthentication()
