@@ -172,11 +172,10 @@ private:
 
     Preallocate const preallocate_;
 
-    // Guards pool_ and opening_. File initialization runs outside the lock,
-    // and so does every close: a close can flush the file to a slow disk,
-    // and the session thread takes this lock for each read it tries to
-    // answer from the page cache. So nothing drops what may be the last
-    // reference to a file while holding the lock.
+    // Guards pool_ and opening_. File initialization and close run outside
+    // the lock: a close can flush dirty pages to a slow disk, and the
+    // session thread takes this lock to detach files on close. Nothing
+    // drops what may be the last reference to a file while holding the lock.
     std::mutex mutex_;
     std::condition_variable opening_cv_;
     Paths opening_;

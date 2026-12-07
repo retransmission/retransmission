@@ -728,7 +728,6 @@ Every count is 0 when `disk_io_threads` is 0.
 |:--|:--|:--
 | `blocks_read`         | number | block requests answered by reading the disk
 | `blocks_written`      | number | blocks written to disk
-| `cached_reads`        | number | block requests answered from the operating system's cache without waiting for the disk
 | `hashes_from_buffers` | number | pieces checked from blocks still in memory
 | `hashes_from_disk`    | number | pieces checked by reading them back from disk
 | `read_runs`           | number | disk reads; adjacent requests share one

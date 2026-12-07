@@ -50,8 +50,7 @@ struct LocalDataTestAccess;
  * Every backend follows these rules. No caller may assume more.
  *
  * The rules are weaker than FIFO on purpose. They leave a backend free
- * to merge ops, to reorder them to suit the disk, and to answer from the
- * page cache without a thread hop.
+ * to merge ops and to reorder them to suit the disk.
  *
  * 1. Ops on different torrents are unordered.
  *
@@ -84,14 +83,11 @@ struct LocalDataTestAccess;
  * The synchronous backend runs every op on the session thread before
  * the enqueue call returns. A LocalData starts on it.
  *
- * start_workers() switches to the threaded backend. Writes and piece
- * hashes then run on worker threads and complete later, from the
- * session thread. A read completes inline when the page cache can
- * answer it without waiting for the disk, and otherwise runs on a
- * worker like the rest. `move`, `rename`, and `remove` do their disk
- * work on background threads of their own, so that a long copy doesn't
- * hold up other torrents' data ops. Their callbacks run on the session
- * thread, and the barrier stays up until the last of them has returned.
+ * start_workers() switches to the threaded backend. Reads, writes, and
+ * piece hashes then run on worker threads and complete later, from the
+ * session thread. `move`, `rename`, and `remove` do their disk work on
+ * background threads of their own, so that a long copy doesn't hold up
+ * other torrents' data ops. Their callbacks run on the session thread, and the barrier stays up until the last of them has returned.
  * `close_torrent` and `close_file` complete as soon as their barrier is
  * reached: the files are out of the pool by then, and are closed on one
  * of those background threads, ahead of any admin op enqueued later.
@@ -182,8 +178,6 @@ public:
         uint64_t hashes_from_buffers = 0U;
         // piece hashes that read the piece back from disk
         uint64_t hashes_from_disk = 0U;
-        // reads answered from the page cache on the session thread
-        uint64_t cached_reads = 0U;
         // disk reads that succeeded, after adjacent requests were combined
         uint64_t read_runs = 0U;
         // read requests those disk reads answered

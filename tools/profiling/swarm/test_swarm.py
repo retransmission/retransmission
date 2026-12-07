@@ -262,17 +262,16 @@ class HelperTest(unittest.TestCase):
         self.assertEqual(round_trips([])["count"], 0)
 
     def test_disk_counters_are_deltas(self):
-        before = dict(blocks_read=10, read_runs=5, cached_reads=0, blocks_written=4, hashes_from_buffers=1)
-        after = dict(blocks_read=410, read_runs=105, cached_reads=100, blocks_written=4, hashes_from_buffers=31,
+        before = dict(blocks_read=10, read_runs=5, blocks_written=4, hashes_from_buffers=1)
+        after = dict(blocks_read=410, read_runs=105, blocks_written=4, hashes_from_buffers=31,
                      hashes_from_disk=10)
         result = disk_counters(before, after)
         self.assertEqual(result["delta"]["blocks_read"], 400)
         self.assertEqual(result["delta"]["blocks_written"], 0)
         self.assertEqual(result["blocks_per_read_run"], 4)
-        self.assertEqual(result["cached_read_share"], 0.2)
         self.assertEqual(result["hashes_from_buffers_share"], 0.75)
         self.assertEqual(disk_counters({}, {}), {"delta": dict.fromkeys(result["delta"], 0),
-                                                 "blocks_per_read_run": None, "cached_read_share": None,
+                                                 "blocks_per_read_run": None,
                                                  "hashes_from_buffers_share": None})
 
     def test_room_for_every_copy(self):
@@ -394,8 +393,6 @@ class HelperTest(unittest.TestCase):
             for arguments, message in ((["--leechers", "51"], "between 1 and 50"),
                                        (["--seeds", "0"], "between 1 and 50"),
                                        (["--files", "10001"], "between 1 and 10000"),
-                                       (["--inline-reads", "off", "--direction", "download"], "upload direction"),
-                                       (["--inline-reads", "off", "--seed-client", "libtorrent"], "upload direction"),
                                        (["--sync-on-close", "1"], "download direction"),
                                        (["--direction", "download", "--sequential", "1"], "upload direction"),
                                        (["--write-pace-mib-per-second", "30"], "download direction"),
@@ -515,12 +512,9 @@ class ShimTest(unittest.TestCase):
             root = Path(directory)
             idle = Shim(self.LIBRARY, root, data_directory=Path("/library/payload"))
             self.assertEqual((idle.env, idle.counters, idle.read()), ({}, None, None))
-            reads = Shim(self.LIBRARY, root, inline_reads="off")
-            self.assertEqual(reads.env, {"LD_PRELOAD": str(self.LIBRARY), "SWARM_SHIM_COUNTERS": str(root / "shim.counters"),
-                                         "SWARM_SHIM_INLINE_READS": "off"})
             syncs = Shim(self.LIBRARY, root, sync_on_close=True)
-            self.assertEqual(syncs.env["SWARM_SHIM_SYNC_ON_CLOSE"], "1")
-            self.assertNotIn("SWARM_SHIM_INLINE_READS", syncs.env)
+            self.assertEqual(syncs.env, {"LD_PRELOAD": str(self.LIBRARY), "SWARM_SHIM_COUNTERS": str(root / "shim.counters"),
+                                         "SWARM_SHIM_SYNC_ON_CLOSE": "1"})
             shaped = Shim(self.LIBRARY, root, write_pace_mib_per_second=30, io_delay_ms=0.5,
                           data_directory=Path("/library/leech/data"))
             self.assertEqual({key: shaped.env[key] for key in shaped.env if key.startswith("SWARM_SHIM_")
@@ -534,7 +528,7 @@ class ShimTest(unittest.TestCase):
             root = Path(directory)
             maps = root / "maps"
             maps.write_text("7f00-7f01 r-xp 00000000 00:2a 12 /build/swarm-shim.so\n")
-            self.assertTrue(Shim(self.LIBRARY, root, inline_reads="off").check(1, maps))
+            self.assertTrue(Shim(self.LIBRARY, root, sync_on_close=True).check(1, maps))
             with self.assertRaisesRegex(RuntimeError, "has /build/swarm-shim.so"):
                 Shim(self.LIBRARY, root).check(1, maps)
             maps.write_text("7f00-7f01 r-xp 00000000 00:2a 12 /usr/lib/libc.so.6\n")
@@ -545,17 +539,17 @@ class ShimTest(unittest.TestCase):
     def test_counts_are_deltas_in_seconds(self):
         with tempfile.TemporaryDirectory() as directory:
             shim = Shim(self.LIBRARY, Path(directory), sync_on_close=True)
-            shim.counters.write_bytes(SHIM_COUNTERS.pack(0, 2, 500_000_000, 1, MIB, 250_000_000, 3, 500_000_000))
+            shim.counters.write_bytes(SHIM_COUNTERS.pack(2, 500_000_000, 1, MIB, 250_000_000, 3, 500_000_000))
             before = shim.read()
-            shim.counters.write_bytes(SHIM_COUNTERS.pack(0, 12, 3_000_000_000, 5, 5 * MIB, 1_250_000_000, 13,
+            shim.counters.write_bytes(SHIM_COUNTERS.pack(12, 3_000_000_000, 5, 5 * MIB, 1_250_000_000, 13,
                                                   1_000_000_000))
             delta = shim_delta(before, shim.read())
-            self.assertEqual(delta, {"cachestat_refused": 0, "syncs": 10, "sync_seconds": 2.5, "paced_writes": 4,
+            self.assertEqual(delta, {"syncs": 10, "sync_seconds": 2.5, "paced_writes": 4,
                                      "paced_bytes": 4 * MIB, "pace_wait_seconds": 1.0, "delayed_calls": 10,
                                      "delay_seconds": 0.5})
             self.assertIsNone(shim_delta(None, None))
             self.assertEqual(shim_report({"loaded": True, "transfer": delta}),
-                             "Shim over the transfer: 0 cachestat calls refused, 10 fdatasync calls on close taking "
+                             "Shim over the transfer: 10 fdatasync calls on close taking "
                              "2.50 s, 4 writes paced (4.0 MiB) waiting 1.00 s, 10 calls delayed 0.50 s")
 
 
@@ -699,7 +693,7 @@ class RunSwarmScriptTest(unittest.TestCase):
             "'EVICT_CACHE', 'SEED_VERIFY_MODE', 'WORK_STORAGE', 'SWARM_RESULTS', 'RUN_ID', 'LIBRARY_TMPFS_MIB', "
             "'DOWNLOAD_TMPFS_MIB', 'DIRECTION', 'SEEDS', 'SEED_UPLOAD_MBIT', 'FAST_SEED_UPLOAD_MBIT', 'FILES', "
             "'IO_DEVICE_NUMBER', 'DAEMON_MEMORY_MIB', 'DAEMON_CPUS', 'READ_MIB_PER_SECOND', 'READ_IOPS', "
-            "'INLINE_READS', 'SYNC_ON_CLOSE', 'WRITE_MIB_PER_SECOND', 'WRITE_IOPS', 'SEQUENTIAL', "
+            "'SYNC_ON_CLOSE', 'WRITE_MIB_PER_SECOND', 'WRITE_IOPS', 'SEQUENTIAL', "
             "'WRITE_PACE_MIB_PER_SECOND', 'IO_DELAY_MS', 'PEER_TRANSPORT', 'LEECHER_DOWNLOAD_MBIT')\n"
             "limits = [open(path).read() for path in sys.argv if path.endswith('compose.limits.yaml')]\n"
             "with open(os.environ['STUB_CALLS'], 'a') as log:\n"
@@ -726,7 +720,7 @@ class RunSwarmScriptTest(unittest.TestCase):
         for key in ("BLOCK_PROFILING", "DISK_IO_WORKERS", "PEER_ENCRYPTION", "WORK_STORAGE", "LEECHERS",
                     "SEED_CLIENT", "EVICT_CACHE", "SEED_VERIFY_MODE", "SIZE_MIB", "DIRECTION", "SEEDS",
                     "SEED_UPLOAD_MBIT", "FAST_SEED_UPLOAD_MBIT", "FILES", "DAEMON_MEMORY_MIB", "DAEMON_CPUS",
-                    "READ_MIB_PER_SECOND", "READ_IOPS", "INLINE_READS", "SYNC_ON_CLOSE", "WRITE_MIB_PER_SECOND",
+                    "READ_MIB_PER_SECOND", "READ_IOPS", "SYNC_ON_CLOSE", "WRITE_MIB_PER_SECOND",
                     "WRITE_IOPS", "SEQUENTIAL", "WRITE_PACE_MIB_PER_SECOND", "IO_DELAY_MS", "PEER_TRANSPORT",
                     "LEECHER_DOWNLOAD_MBIT"):
             self.env.pop(key, None)
@@ -758,7 +752,7 @@ class RunSwarmScriptTest(unittest.TestCase):
         self.assertEqual((run["LIBRARY_TMPFS_MIB"], run["DOWNLOAD_TMPFS_MIB"]), ("1088", "1088"))
         self.assertRegex(run["SWARM_RESULTS"], r"tools/profiling/results/swarm-\d{8}T\d{6}Z$")
         self.assertEqual(run["RUN_ID"], Path(run["SWARM_RESULTS"]).name)
-        self.assertEqual((run["INLINE_READS"], run["SYNC_ON_CLOSE"], run["PEER_TRANSPORT"]), ("on", "0", "tcp"))
+        self.assertEqual((run["SYNC_ON_CLOSE"], run["PEER_TRANSPORT"]), ("0", "tcp"))
 
     def test_flags_and_environment_reach_compose(self):
         result, calls = self.run_script("--block-profiling", "OFF", "--disk-io-workers", "4", "--encryption", "allowed",
@@ -921,9 +915,6 @@ services:
                                          "needs FILES above 32"),
                                         (["--storage", "bind"], {"READ_IOPS": "100", "STUB_NO_DEVICE": "1"},
                                          "on a block device"),
-                                        ([], {"INLINE_READS": "maybe"}, "on or off"),
-                                        ([], {"INLINE_READS": "off", "SEED_CLIENT": "libtorrent"}, "not to the baseline"),
-                                        ([], {"DIRECTION": "download", "INLINE_READS": "off"}, "INLINE_READS does not"),
                                         ([], {"SYNC_ON_CLOSE": "1"}, "SYNC_ON_CLOSE does not apply to the upload"),
                                         ([], {"DIRECTION": "download", "SYNC_ON_CLOSE": "2"}, "0 or 1"),
                                         ([], {"SEQUENTIAL": "yes"}, "0 or 1"),

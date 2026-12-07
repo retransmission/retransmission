@@ -107,7 +107,6 @@ enum // NOLINT(performance-enum-size)
     TR_KEY_bytes_to_peer,
     TR_KEY_cache_size_mb_kebab_APICOMPAT,
     TR_KEY_cache_size_mib,
-    TR_KEY_cached_reads,
     TR_KEY_checked_bytes,
     TR_KEY_client_is_choked_camel_APICOMPAT,
     TR_KEY_client_is_interested_camel_APICOMPAT,

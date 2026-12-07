@@ -79,7 +79,6 @@ BLOCK_PROFILING=OFF PEER_TRANSPORT=utp bash tools/profiling/swarm/run-swarm.sh
 | `BUILD_JOBS` | | 2 | as for `run.sh` |
 | `WORK_DIRECTORY` | | `tools/profiling/work` | the `bind` library; a temporary subdirectory is used and removed |
 | `SEQUENTIAL` | | 0 | upload: 1 has every leecher download pieces in index order (libtorrent's `sequential_download`) |
-| `INLINE_READS` | | `on` | upload: `off` makes every block read go to a disk worker, as without `cachestat(2)` |
 | `SYNC_ON_CLOSE` | | 0 | download: 1 makes the daemon `fdatasync()` each file it wrote before closing it |
 | `WRITE_PACE_MIB_PER_SECOND` | | none | download: the daemon's writes of the torrent go no faster than this, as onto a slow disk |
 | `IO_DELAY_MS` | | none | each blocking read or write of the torrent by the daemon waits this long first, as on a network mount |
@@ -219,18 +218,12 @@ including the wait for the first byte.
 
 ## Syscall shim
 
-`INLINE_READS=off`, `SYNC_ON_CLOSE=1`, `WRITE_PACE_MIB_PER_SECOND` and
-`IO_DELAY_MS` preload `swarm_shim.c`, which the daemon image builds as
-`/build/swarm-shim.so`, into the daemon alone. With none set the daemon runs
-without it. The orchestrator fails the run unless the daemon's
-`/proc/<pid>/maps` has the shim exactly when a setting asks for it.
+`SYNC_ON_CLOSE=1`, `WRITE_PACE_MIB_PER_SECOND` and `IO_DELAY_MS` preload
+`swarm_shim.c`, which the daemon image builds as `/build/swarm-shim.so`,
+into the daemon alone. With none set the daemon runs without it. The
+orchestrator fails the run unless the daemon's `/proc/<pid>/maps` has the
+shim exactly when a setting asks for it.
 
-- `INLINE_READS=off`: `syscall(__NR_cachestat, ...)` fails with `ENOSYS`,
-  which is what the daemon sees on Linux before 6.5.
-  `tr_sys_file_read_cached_at()` then returns false, so the session thread
-  answers no block read from the page cache and every read goes to a disk
-  worker. With 0 workers the daemon never asks, so compare with 0 workers to
-  see what platforms without `cachestat()` pay.
 - `SYNC_ON_CLOSE=1`: `close()` of a regular file open for writing calls
   `fdatasync()` first, which the daemon does not do. It counts every such
   close, the daemon's own state files too. The daemon closes a torrent
@@ -247,29 +240,27 @@ without it. The orchestrator fails the run unless the daemon's
 - `IO_DELAY_MS`: each blocking read or write of a torrent file sleeps that
   long first, on its own thread, so operations in flight at once overlap
   their delays and throughput grows with them, as on a network mount at
-  about that round trip. A `preadv2()` with `RWF_NOWAIT`, the session
-  thread's cached read, is not delayed. It does not model the server's
-  cache, readahead, or metadata calls such as `open()` and `fstat()`.
+  about that round trip. Non-blocking `preadv2(..., RWF_NOWAIT)` calls are
+  not delayed. It does not model the server's cache, readahead, or metadata
+  calls such as `open()` and `fstat()`.
 - Both apply to regular files beneath the torrent's directory alone: the
   daemon's resume and settings files, its log and its sockets go untouched.
   They cover `read`, `readv`, `pread`, `preadv`, `preadv2`, `write`,
   `writev`, `pwrite`, `pwritev`, `pwritev2` and their 64-bit names, not
   `copy_file_range()`, `sendfile()` or `splice()`. The daemon calls
-  `pread()`, `pwrite()` and `preadv2()` on torrent files, and
-  `copy_file_range()` only to move a torrent's files to another
-  filesystem, which the rig never asks for. Each call costs the daemon one
-  more `fstat()` while one of the two is set.
+  `pread()` and `pwrite()` on torrent files, and `copy_file_range()` only to
+  move a torrent's files to another filesystem, which the rig never asks
+  for. Each call costs the daemon one more `fstat()` while one of the two is
+  set.
 - `shim` in `metrics.json`: whether it was loaded, and over the transfer the
-  `cachestat` calls it refused, the `fdatasync()` calls and their seconds,
-  the writes it paced with their bytes and the seconds they waited, and the
-  calls it delayed with the seconds they slept.
+  `fdatasync()` calls and their seconds, the writes it paced with their
+  bytes and the seconds they waited, and the calls it delayed with the
+  seconds they slept.
   Downloading, `shim.through_verify` also counts the closes when the forced
   verify stops the torrent.
 
 | Run, 256 MiB, `bind` | Evidence in `metrics.json` |
 | :-- | :-- |
-| 2 leechers | `cached_reads` 32768, `blocks_read` 0; shim not loaded |
-| 2 leechers, `INLINE_READS=off` | `cached_reads` 0, `blocks_read` 32768; 32760 `cachestat` calls refused |
 | download from 2 seeds, `FILES=100`, `SYNC_ON_CLOSE=1` | 795 `fdatasync()` calls on close over the transfer, 0.35 s in all |
 
 | Run | Evidence in `metrics.json` |
@@ -328,12 +319,8 @@ monotonic clock.
 - `swarm.first_byte_seconds`, `swarm.finished_seconds`: first, median, last,
   and spread.
 - `seed.disk_stats`: the change in each `session_stats` `disk_stats` counter,
-  blocks per read run, and `cached_read_share`, the share of block reads
-  that the session thread answered from the page cache without a disk
-  worker. That share stays 0 on a `tmpfs` library, which refuses the
-  non-blocking read it needs. `hashes_from_buffers_share` is
-  `hashes_from_buffers` over every piece hash. Every counter stays 0 with 0
-  disk workers.
+  blocks per read run, and `hashes_from_buffers_share` (`hashes_from_buffers`
+  over every piece hash). Every counter stays 0 with 0 disk workers.
 - `seed.memory`, `downloader.memory`: our daemon's `VmRSS`, `RssAnon` and
   `RssFile` from `/proc/<pid>/status` once a second during the transfer, the
   largest `RssAnon` and `RssFile` among them, and `VmHWM`, the peak resident

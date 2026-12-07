@@ -148,24 +148,7 @@ protected:
         return { std::data(contents), std::size(contents) };
     }
 
-    // True if the whole file can be read from the page cache alone. Not on
-    // every platform, or every filesystem, and only once the data is cached.
-    [[nodiscard]] bool canReadCached(std::string_view const subpath) const
-    {
-        auto const fd = tr_sys_file_open(pathOf(subpath), TR_SYS_FILE_READ, 0);
-        if (fd == TR_BAD_SYS_FILE) {
-            return false;
-        }
-
-        auto const size = tr_sys_path_get_info(pathOf(subpath))->size;
-        auto buf = std::vector<uint8_t>(static_cast<size_t>(size));
-        auto const read = tr_sys_file_read_cached_at(fd, std::data(buf), size, 0U);
-        tr_sys_file_close(fd);
-        return read;
-    }
-
     // Opens a torrent file into the pool, as a read through a worker would.
-    // Cached reads only use files that are already open.
     void openInPool(tr_file_index_t const file_index, std::string_view const subpath)
     {
         auto error = tr_error{};
@@ -1004,36 +987,37 @@ TEST_F(LocalDataWorkersTest, shutdownFinishesAMoveInFlight)
 
 TEST_F(LocalDataWorkersTest, closingAFileWaitsOnlyForOpsThatTouchIt)
 {
-    auto const local_data = makeLocalData(makeDescriptor({ { "a.bin", BlockSize }, { "b.bin", BlockSize } }, BlockSize));
+    auto const local_data = makeLocalData(makeDescriptor({ { "a.bin", BlockSize }, { "b.bin", BlockSize } }, BlockSize), 1U);
 
     // a write to a.bin is in flight...
     tr::detail::set_workers_paused(*local_data, true);
-    auto n_written = size_t{};
-    writeBlocks(*local_data, 0U, BlockSize, [&n_written] { ++n_written; });
+    auto events = std::vector<std::string>{};
+    writeBlocks(*local_data, 0U, BlockSize, [&events] { events.emplace_back("wrote a.bin"); });
 
     // ...so closing b.bin runs at once, while closing a.bin waits
     auto b_closed = false;
     local_data->close_file(TorId, 1U, [&b_closed](tr_torrent_id_t) { b_closed = true; });
     EXPECT_TRUE(b_closed);
     auto a_closed = false;
-    local_data->close_file(TorId, 0U, [&a_closed](tr_torrent_id_t) { a_closed = true; });
+    local_data->close_file(TorId, 0U, [&a_closed, &events](tr_torrent_id_t) {
+        a_closed = true;
+        events.emplace_back("closed a.bin");
+    });
     EXPECT_FALSE(a_closed);
 
     // ...and the queued close of a.bin does not hold back a read of b.bin.
-    // With b.bin open and cached, the read needs no worker and completes
-    // at once, wherever the platform can read from the cache alone.
+    // With one worker, reads take their turn before writes, so the read of
+    // b.bin finishes ahead of a.bin's write and close.
     ASSERT_TRUE(tr_file_save(pathOf("b.bin"), patternString(BlockSize, BlockSize)));
-    auto const cached = canReadCached("b.bin");
-    openInPool(1U, "b.bin");
-    auto read_done = false;
-    local_data->read(TorId, { .begin = BlockSize, .end = 2U * BlockSize }, [&read_done](auto, auto, auto const&, auto) {
-        read_done = true;
+    local_data->read(TorId, { .begin = BlockSize, .end = 2U * BlockSize }, [&events](auto, auto, auto const& error, auto) {
+        EXPECT_FALSE(error) << error;
+        events.emplace_back("read b.bin");
     });
-    EXPECT_EQ(cached, read_done);
+    runMarshaled();
 
     tr::detail::set_workers_paused(*local_data, false);
-    EXPECT_TRUE(pumpUntil([&a_closed, &read_done]() { return a_closed && read_done; }));
-    EXPECT_EQ(1U, n_written);
+    EXPECT_TRUE(pumpUntil([&events]() { return std::size(events) == 3U; }));
+    EXPECT_EQ((std::vector<std::string>{ "read b.bin", "wrote a.bin", "closed a.bin" }), events);
 
     tr::detail::shutdown(*local_data);
 }
@@ -1227,13 +1211,12 @@ TEST_F(LocalDataWorkersTest, unwritableFileFailsTheWrite)
     tr::detail::shutdown(*local_data);
 }
 
-TEST_F(LocalDataWorkersTest, readMissCompletesLaterFromAWorker)
+TEST_F(LocalDataWorkersTest, readCompletesLaterFromAWorker)
 {
     static auto constexpr FileSize = size_t{ 4U * BlockSize };
     auto const local_data = makeLocalData(makeDescriptor({ { "data.bin", FileSize } }, 2U * BlockSize));
     ASSERT_TRUE(tr_file_save(pathOf("data.bin"), patternString(0U, FileSize)));
 
-    // data.bin isn't open yet, so the page cache can't answer
     auto result = ReadResult{};
     readInto(*local_data, BlockSize, BlockSize, result);
     EXPECT_FALSE(result.done);
@@ -1243,36 +1226,7 @@ TEST_F(LocalDataWorkersTest, readMissCompletesLaterFromAWorker)
     EXPECT_EQ(patternString(BlockSize, BlockSize), result.data);
 
     auto const stats = local_data->stats();
-    EXPECT_EQ(0U, stats.cached_reads);
     EXPECT_EQ(1U, stats.read_runs);
-    EXPECT_EQ(1U, stats.blocks_read);
-
-    tr::detail::shutdown(*local_data);
-}
-
-TEST_F(LocalDataWorkersTest, cachedReadCompletesInline)
-{
-    static auto constexpr FileSize = size_t{ 2U * BlockSize };
-    auto const local_data = makeLocalData(makeDescriptor({ { "data.bin", FileSize } }, BlockSize));
-    ASSERT_TRUE(tr_file_save(pathOf("data.bin"), patternString(0U, FileSize)));
-    if (!canReadCached("data.bin")) {
-        GTEST_SKIP() << "this platform or filesystem can't read from the page cache alone";
-    }
-
-    // the first read opens the file on a worker...
-    auto first = ReadResult{};
-    readInto(*local_data, 0U, BlockSize, first);
-    ASSERT_TRUE(pumpUntil([&first]() { return first.done; }));
-
-    // ...so the next one is answered before read() returns
-    auto second = ReadResult{};
-    readInto(*local_data, BlockSize, BlockSize, second);
-    EXPECT_TRUE(second.done);
-    EXPECT_FALSE(second.error) << second.error;
-    EXPECT_EQ(patternString(BlockSize, BlockSize), second.data);
-
-    auto const stats = local_data->stats();
-    EXPECT_EQ(1U, stats.cached_reads);
     EXPECT_EQ(1U, stats.blocks_read);
 
     tr::detail::shutdown(*local_data);
@@ -1381,7 +1335,6 @@ TEST_F(LocalDataWorkersTest, barriersWaitForReadsAndHoldBackLaterOnes)
 
 TEST_F(LocalDataWorkersTest, shutdownDeliversReadsThatCompletionsStart)
 {
-    // Neither file is open yet, so the page cache answers neither read.
     auto const local_data = makeLocalData(makeDescriptor({ { "a.bin", BlockSize }, { "b.bin", BlockSize } }, BlockSize));
     ASSERT_TRUE(tr_file_save(pathOf("a.bin"), patternString(0U, BlockSize)));
     ASSERT_TRUE(tr_file_save(pathOf("b.bin"), patternString(BlockSize, BlockSize)));
@@ -1449,8 +1402,7 @@ TEST_F(LocalDataWorkersTest, queuedHashWaitsForAWriteThatOverlapsIt)
 
 TEST_F(LocalDataWorkersTest, hashesTakeTurnsWithReadsAndWrites)
 {
-    // Pieces 0-2 are on disk in their own files, none of them open yet, so
-    // they are hashed from the disk and the page cache can't answer a read.
+    // Pieces 0-2 are already on disk, so they are hashed from disk.
     // Piece 3 is written. One worker, so the callbacks arrive in the order
     // the worker took the ops.
     auto const local_data = makeLocalData(
@@ -1581,9 +1533,7 @@ TEST_F(LocalDataThreadlessTest, aSeedReplaysItsSchedule)
     static auto constexpr NWritten = size_t{ 8U };
     static auto constexpr NRead = size_t{ 3U };
 
-    // Eight blocks to write in two files, then three files to read. Each
-    // is read once and never written, so no file is open when its read
-    // arrives and the page cache answers none of them.
+    // Eight blocks to write in two files, then three files to read.
     auto const layout = makeDescriptor(
         { { "w0.bin", 4U * BlockSize },
           { "w1.bin", 4U * BlockSize },
@@ -1799,26 +1749,6 @@ TEST_F(LocalDataThreadlessTest, aPausedSessionThreadTakesNoStepsOfItsOwn)
     tr::detail::shutdown(*local_data);
 }
 
-TEST_F(LocalDataThreadlessTest, aCachedReadStillCompletesInline)
-{
-    auto const local_data = makeThreadless(makeDescriptor({ { "data.bin", BlockSize } }, BlockSize));
-    ASSERT_TRUE(tr_file_save(pathOf("data.bin"), patternString(0U, BlockSize)));
-    if (!canReadCached("data.bin")) {
-        GTEST_SKIP() << "this platform or filesystem can't read from the page cache alone";
-    }
-    openInPool(0U, "data.bin");
-
-    // rule 4: answered before read() returns, with no step taken
-    auto result = ReadResult{};
-    readInto(*local_data, 0U, BlockSize, result);
-    EXPECT_TRUE(result.done);
-    EXPECT_FALSE(result.error) << result.error;
-    EXPECT_EQ(patternString(0U, BlockSize), result.data);
-    EXPECT_EQ(1U, local_data->stats().cached_reads);
-
-    tr::detail::shutdown(*local_data);
-}
-
 TEST_F(LocalDataThreadlessTest, aCloseReachesTheShortLaneAheadOfALaterRemoval)
 {
     ASSERT_TRUE(tr_file_save(pathOf("data.bin"), patternString(0U, BlockSize)));
@@ -1942,9 +1872,7 @@ TEST_F(LocalDataThreadlessTest, writesIssuedInOnePassCoalesceBeforeWorkersTakeTh
 
 TEST_F(LocalDataThreadlessTest, readsThatArriveDuringASweepWaitForTheNext)
 {
-    // Blocks 0, 2 and 4 each start a file of their own, so none is open
-    // yet and the page cache answers none. One worker, so the callbacks
-    // arrive in the order the disk was used.
+    // One worker, so the callbacks arrive in the order the disk was used.
     auto const local_data = makeThreadless(
         makeDescriptor({ { "a.bin", 2U * BlockSize }, { "b.bin", 2U * BlockSize }, { "c.bin", 2U * BlockSize } }, BlockSize),
         1U);

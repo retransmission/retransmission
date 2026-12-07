@@ -262,36 +262,6 @@ tr_error tr_ioRead(
     return error;
 }
 
-bool tr_ioReadCached(
-    tr::StorageDescriptor const& desc,
-    tr_open_files& open_files,
-    uint64_t const begin,
-    std::span<uint8_t> const setme)
-{
-    if (!tr_sys_file_can_read_cached() || std::empty(setme) || begin + std::size(setme) > desc.block_info.total_size()) {
-        return false;
-    }
-
-    return for_each_file_chunk(
-        desc,
-        begin,
-        std::size(setme),
-        [&](tr_file_index_t const file_index, uint64_t const file_offset, uint64_t const done, uint64_t const n_bytes) {
-            if (n_bytes == 0U) {
-                return true;
-            }
-
-            // Only a file that's already open: opening one can wait on the disk.
-            auto const file = open_files.get(desc.id, file_index, false);
-            if (!file) {
-                return false;
-            }
-
-            auto const io_lock = file->io_lock();
-            return tr_sys_file_read_cached_at(file->fd(), std::data(setme) + done, n_bytes, file_offset);
-        });
-}
-
 tr_error tr_ioWrite(
     tr::StorageDescriptor const& desc,
     tr_open_files& open_files,

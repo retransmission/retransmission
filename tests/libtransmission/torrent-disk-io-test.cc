@@ -964,7 +964,7 @@ protected:
     // Has the peer send its one request with `send_request`, and runs
     // `during` on the session thread while the read for that request is
     // in flight.
-    void runDuringARead(tr_torrent* const tor, std::function<void()> const& send_request, std::function<void()> const& during)
+    void runDuringARead(std::function<void()> const& send_request, std::function<void()> const& during)
     {
         // A read is never in flight on the synchronous backend, so this
         // moves a session that has it to the backend with no threads.
@@ -972,12 +972,7 @@ protected:
             startThreadlessDiskIo(1U);
         }
 
-        blockingRunInSessionThread([this, tor] {
-            // a closed file keeps the page cache from answering,
-            // and paused workers keep the disk from answering
-            session_->openFiles().close_torrent(tor->id());
-            tr::detail::set_workers_paused(session_->local_data, true);
-        });
+        blockingRunInSessionThread([this] { tr::detail::set_workers_paused(session_->local_data, true); });
 
         // the read starts as soon as the request arrives
         send_request();
@@ -2553,7 +2548,7 @@ TEST_F(TorrentDiskIoWorkersTest, sessionStatsReportsDiskCounters)
     EXPECT_EQ(static_cast<int64_t>(expected.write_runs), disk->value_if<int64_t>(TR_KEY_write_runs));
     EXPECT_EQ(int64_t{ 1 }, disk->value_if<int64_t>(TR_KEY_hashes_from_buffers));
     EXPECT_EQ(int64_t{ 0 }, disk->value_if<int64_t>(TR_KEY_hashes_from_disk));
-    for (auto const key : { TR_KEY_blocks_read, TR_KEY_cached_reads, TR_KEY_read_runs }) {
+    for (auto const key : { TR_KEY_blocks_read, TR_KEY_read_runs }) {
         EXPECT_EQ(int64_t{ 0 }, disk->value_if<int64_t>(key)) << tr_quark_get_string_view(key);
     }
 }
@@ -3061,7 +3056,6 @@ TEST_F(UploadTest, rejectsAPieceLostDuringItsRead)
     connectPeer(tor);
 
     runDuringARead(
-        tor,
         [this] { request(1U, TrBlockSize); },
         [tor] {
             loseFirstBlock(tor, 1U);

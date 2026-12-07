@@ -186,11 +186,6 @@ public:
     {
     }
 
-    [[nodiscard]] bool has_gate(tr_torrent_id_t const id) const noexcept
-    {
-        return gates_.contains(id);
-    }
-
     // Every pending or running op holds an entry in its gate, and advance()
     // erases a gate once nothing is in flight, held, or queued, so an empty
     // map means idle.
@@ -261,7 +256,7 @@ public:
 
     void begin_read(tr_torrent_id_t const id, tr_byte_span_t const span)
     {
-        gates_[id].running_reads.emplace(span.begin, span.end);
+        gate_of(id).running_reads.emplace(span.begin, span.end);
     }
 
     void end_read(tr_torrent_id_t const id, tr_byte_span_t const span)
@@ -562,17 +557,12 @@ public:
 
     void read(tr_torrent_id_t const id, tr_byte_span_t const span, OnRead on_read) override
     {
-        auto op = ReadOp{ .span = span, .on_read = std::move(on_read) };
-
-        // A torrent with nothing in flight has no gate and no barrier to
-        // wait for. Skip creating a gate for a read the page cache answers,
-        // or for one that cancel_reads() fails.
-        if (!gate_.has_gate(id) || cancel_reads_) {
-            admit_read(id, std::move(op));
+        if (cancel_reads_) {
+            std::move(on_read)(id, span, tr_error::from_errno(ECANCELED), {});
             return;
         }
 
-        gate_.submit(id, std::move(op));
+        gate_.submit(id, ReadOp{ .span = span, .on_read = std::move(on_read) });
     }
 
     void test_piece(tr_torrent_id_t const id, tr_piece_index_t const piece, OnTest on_test) override
@@ -827,7 +817,6 @@ public:
             .blocks_written = blocks_written_.load(std::memory_order_relaxed),
             .hashes_from_buffers = hashes_from_buffers_.load(std::memory_order_relaxed),
             .hashes_from_disk = hashes_from_disk_.load(std::memory_order_relaxed),
-            .cached_reads = cached_reads_.load(std::memory_order_relaxed),
             .read_runs = read_runs_.load(std::memory_order_relaxed),
             .blocks_read = blocks_read_.load(std::memory_order_relaxed),
         };
@@ -1100,14 +1089,6 @@ private:
         auto desc = provider_(id);
         if (!detail::is_valid_read(desc.get(), span)) {
             std::move(op.on_read)(id, span, tr_error::from_errno(EINVAL), {});
-            return;
-        }
-
-        auto data = BlockData{};
-        data.resize(static_cast<size_t>(span.size()));
-        if (tr_ioReadCached(*desc, open_files_, span.begin, std::span{ data.data(), data.size() })) {
-            cached_reads_.fetch_add(1U, std::memory_order_relaxed);
-            std::move(op.on_read)(id, span, tr_error{}, std::span<uint8_t const>{ data.data(), data.size() });
             return;
         }
 
@@ -1999,7 +1980,6 @@ private:
     std::atomic<uint64_t> blocks_written_ = 0U;
     std::atomic<uint64_t> hashes_from_buffers_ = 0U;
     std::atomic<uint64_t> hashes_from_disk_ = 0U;
-    std::atomic<uint64_t> cached_reads_ = 0U;
     std::atomic<uint64_t> read_runs_ = 0U;
     std::atomic<uint64_t> blocks_read_ = 0U;
 

@@ -46,19 +46,6 @@ struct StorageDescriptor;
     bool verify = false);
 
 /**
- * Like tr_ioRead(), but succeeds only if it never waits for the disk:
- * every file it touches is already open in `open_files`, and every byte
- * is already in the page cache. False means call tr_ioRead() instead.
- *
- * Safe to call from any thread.
- */
-[[nodiscard]] bool tr_ioReadCached(
-    tr::StorageDescriptor const& desc,
-    tr_open_files& open_files,
-    uint64_t begin,
-    std::span<uint8_t> setme);
-
-/**
  * Writes torrent data starting at byte `begin`.
  *
  * Creates, preallocates, and truncates files as needed.
