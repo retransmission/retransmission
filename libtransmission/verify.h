@@ -115,6 +115,8 @@ private:
     };
 
     void step();
+    [[nodiscard]] std::set<Node>::const_iterator find_runnable(Node const* limit = nullptr) const;
+    void activate(std::set<Node>::const_iterator iter);
     [[nodiscard]] tr_byte_span_t next_span(Node const& node) const;
     void start_next();
     void report_missing(Node& active);
@@ -134,7 +136,6 @@ private:
     void finish(bool aborted);
 
     tr::LocalData& local_data_;
-    std::unique_ptr<tr::Timer> const step_timer_;
 
     std::set<Node> todo_;
     std::optional<Node> active_;
@@ -144,6 +145,8 @@ private:
 
     // True while step() waits for the backend, which may answer before it returns.
     bool in_step_ = false;
+
+    std::unique_ptr<tr::Timer> const step_timer_;
 
     std::chrono::milliseconds sleep_per_seconds_during_verify_ = {};
     std::chrono::steady_clock::time_point last_slept_at_;

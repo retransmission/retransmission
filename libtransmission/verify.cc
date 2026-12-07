@@ -71,6 +71,19 @@ void tr_verifier::remove(tr_torrent_id_t const id)
 // finishes the active verify once its pieces are done.
 void tr_verifier::step()
 {
+    // Yield between spans only if a move or rename arrived for this torrent
+    // or a runnable queued verify ahead of it in priority order can preempt it.
+    // A verify with no pieces left stays active to finish below.
+    if (active_ && active_->sha && active_->piece < active_->mediator->block_info().piece_count()) {
+        if (local_data_.admin_op_pending(active_->mediator->id())) {
+            todo_.insert(std::move(*active_));
+            active_.reset();
+        } else if (auto const iter = find_runnable(&*active_); iter != std::end(todo_)) {
+            todo_.insert(std::move(*active_));
+            activate(iter);
+        }
+    }
+
     if (!active_) {
         start_next();
     }
@@ -106,6 +119,30 @@ void tr_verifier::step()
     in_step_ = false;
 }
 
+std::set<tr_verifier::Node>::const_iterator tr_verifier::find_runnable(Node const* const limit) const
+{
+    for (auto iter = std::begin(todo_); iter != std::end(todo_); ++iter) {
+        if (limit != nullptr && !(*iter < *limit)) {
+            return std::end(todo_);
+        }
+        if (!local_data_.admin_op_pending(iter->mediator->id())) {
+            return iter;
+        }
+    }
+
+    return std::end(todo_);
+}
+
+void tr_verifier::activate(std::set<Node>::const_iterator const iter)
+{
+    auto& active = active_.emplace(std::move(todo_.extract(iter).value()));
+    ++active_token_;
+    if (!active.sha) {
+        active.sha = std::make_unique<tr_sha1>();
+        active.mediator->on_verify_started();
+    }
+}
+
 // The active verify's next span: as many whole pieces as fit in one, or
 // the next part of a piece too big to fit. A piece at a time while it
 // reads a span that failed again.
@@ -129,9 +166,7 @@ tr_byte_span_t tr_verifier::next_span(Node const& node) const
 // pending the active one.
 void tr_verifier::start_next()
 {
-    auto const iter = std::ranges::find_if(todo_, [this](Node const& node) {
-        return !local_data_.admin_op_pending(node.mediator->id());
-    });
+    auto const iter = find_runnable();
     if (iter == std::end(todo_)) {
         // Nothing says when a move or rename is done, so look again later.
         if (!std::empty(todo_)) {
@@ -140,12 +175,7 @@ void tr_verifier::start_next()
         return;
     }
 
-    auto& active = active_.emplace(std::move(todo_.extract(iter).value()));
-    ++active_token_;
-    if (!active.sha) {
-        active.sha = std::make_unique<tr_sha1>();
-        active.mediator->on_verify_started();
-    }
+    activate(iter);
 }
 
 // Reports a batch of the pieces known to be missing, unread, so that each
@@ -229,14 +259,6 @@ void tr_verifier::on_span_hashed(
         active.single_piece_spans_end = block_info.byte_loc(span.end - 1U).piece + 1U;
     }
 
-    // The next span goes to the first verify in line, which may be one
-    // that waited for a move or rename. A verify with no pieces left stays
-    // active, and finishes at the next step.
-    if (active_ && token == active_token_ && active_->piece < active_->mediator->block_info().piece_count()) {
-        todo_.insert(std::move(*active_));
-        active_.reset();
-    }
-
     // A threaded backend answers on a turn of its own, so go on at once.
     // The synchronous one answers inside step(), which mustn't recurse.
     if (in_step_ || sleep_due()) {
@@ -259,7 +281,8 @@ void tr_verifier::finish(bool const aborted)
 }
 
 // Sleeping a few msec once a second goes a long way toward reducing the IO
-// load. Only a verify under way sleeps. Between its spans, it's first in line.
+// load. Only a verify under way sleeps: either `active_`, or first in `todo_`
+// when yielded for a move, rename, or preemption.
 bool tr_verifier::sleep_due() const
 {
     auto const under_way = active_ || (!std::empty(todo_) && std::begin(todo_)->sha != nullptr);
