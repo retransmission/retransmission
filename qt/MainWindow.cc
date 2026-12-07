@@ -1460,9 +1460,6 @@ bool MainWindow::event(QEvent* e)
 {
     switch (e->type()) {
     case QEvent::WindowActivate:
-        addTorrentFromClipboard();
-        break;
-
     case QEvent::Clipboard:
         if (auto_add_clipboard_links_) {
             addTorrentFromClipboard();
