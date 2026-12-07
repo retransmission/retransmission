@@ -537,10 +537,11 @@ struct tr_torrent {
     // metainfo.
     //
     // Dirs and file subpaths change inside disk-IO barriers, so no op in
-    // flight holds a stale layout. Wanted files, the preallocation mode,
-    // and the partial-file suffix may change at any time. They only decide
-    // how a missing file gets created, and an op in flight at worst
-    // creates it the old way.
+    // flight holds a stale layout, except that tr_torrentSetDownloadDir()
+    // changes the download dir at once, on the caller's thread. Wanted
+    // files, the preallocation mode, and the partial-file suffix may
+    // change at any time. They only decide how a missing file gets
+    // created, and an op in flight at worst creates it the old way.
     void invalidate_storage_descriptor() noexcept
     {
         auto const lock = std::scoped_lock{ storage_descriptor_mutex_ };
@@ -1040,8 +1041,8 @@ struct tr_torrent {
 
     // Call this when a block arrives from a peer.
     // Returns false if the block can't be saved now: we have it or are
-    // saving it, or the torrent is being verified, moved, renamed, or
-    // removed. Discard the data in that case.
+    // saving it, the torrent is being verified, or an admin op on the
+    // whole torrent is pending. Discard the data in that case.
     [[nodiscard]] bool on_block_received(tr_block_index_t block);
 
     // Writes a block that on_block_received() accepted.
@@ -1260,7 +1261,8 @@ private:
     // Hashes pieces we just finished downloading and records the results.
     // An answer arrives later, by which time its piece may have been
     // invalidated and downloaded again. A token says which version of a
-    // piece was hashed, so a hash of an older version is dropped.
+    // piece was hashed, so a hash of an older version is dropped. While a
+    // verify is queued, it only records the tokens: see hash_tokens_.
     void test_pieces(std::span<tr_piece_index_t const> pieces);
 
     // The blocks in `span` that are held back until a hash passes, in order.
@@ -1459,12 +1461,14 @@ private:
     tr_bitfield blocks_pending_write_ = tr_bitfield{ 0 };
 
     // Written blocks that complete a piece whose hash hasn't passed.
-    // completion_ counts them once it passes, so it never counts a
-    // piece that might be bad.
+    // completion_ counts them once no piece they belong to is being
+    // hashed, so it never counts a piece that might be bad.
     small::set<tr_block_index_t> blocks_awaiting_hash_;
 
-    // which version of a piece each in-flight hash is checking.
-    // An entry lives only as long as its hash.
+    // Which version of a piece each hash is checking. An entry lives until
+    // its hash's result arrives or the piece loses a block. While a verify
+    // is queued, test_pieces() adds entries without starting their hashes;
+    // cancelling the verify starts them, and starting it drops them.
     std::unordered_map<tr_piece_index_t, uint64_t> hash_tokens_;
     uint64_t next_hash_token_ = 0U;
 

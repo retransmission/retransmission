@@ -260,9 +260,10 @@ public:
     // calls it after begin_shutdown(). Doesn't block.
     [[nodiscard]] bool try_finish_shutdown();
 
-    // True while an admin op on the whole torrent is queued or running.
-    // Blocks requested now would wait behind it, holding write budget that
-    // other torrents need, so callers shouldn't request any.
+    // True while an admin op on the whole torrent (a move, rename,
+    // removal, or close) is queued or running. Blocks requested now would
+    // wait behind it, holding write budget that other torrents need, so
+    // callers shouldn't request any.
     // Call from the session thread.
     [[nodiscard]] bool admin_op_pending(tr_torrent_id_t id) const;
 
