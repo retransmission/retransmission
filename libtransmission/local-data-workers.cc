@@ -1006,7 +1006,8 @@ private:
             }
 
             static_assert(std::has_single_bit(MaxRunBytes) && MaxRunBytes >= TrBlockSize);
-            auto const alloc_bytes = n_bytes <= MaxRunBytes ? std::bit_ceil(std::max(n_bytes, size_t{ TrBlockSize })) : n_bytes;
+            TR_ASSERT(n_bytes <= MaxRunBytes);
+            auto const alloc_bytes = std::bit_ceil(std::max(n_bytes, size_t{ TrBlockSize }));
             return {
                 .data = std::make_unique_for_overwrite<uint8_t[]>(alloc_bytes), // NOLINT(modernize-avoid-c-arrays)
                 .capacity = alloc_bytes,
@@ -1015,7 +1016,7 @@ private:
 
         void release(Buffer buf)
         {
-            if (!buf.data || buf.capacity > MaxRunBytes) {
+            if (!buf.data) {
                 return;
             }
 
@@ -2030,51 +2031,30 @@ private:
         // The run comes off the disk as one read into a single buffer, and
         // each request receives its slice. Requests may repeat or overlap
         // one another, and slicing serves those too. If a merged read
-        // fails, each is tried on its own, so that one missing file of
-        // several doesn't fail its neighbors.
-        auto const merged_total = static_cast<size_t>(end - begin);
-        auto buf = read_buf_pool_.acquire(merged_total);
-        auto error = tr_ioRead(desc, open_files_, begin, { buf.data.get(), merged_total });
-        auto errors = std::vector<tr_error>{};
-        auto any_ok = false;
+        // fails, each is read again into its slice on its own, so that one
+        // missing file of several doesn't fail its neighbors.
+        auto buf = read_buf_pool_.acquire(static_cast<size_t>(end - begin));
+        // `buf` moves into the completion below, keeping this address.
+        auto const slice = [base = buf.data.get(), begin](tr_byte_span_t const span) {
+            return std::span{ base + (span.begin - begin), static_cast<size_t>(span.size()) };
+        };
 
+        auto error = tr_ioRead(desc, open_files_, begin, slice({ .begin = begin, .end = end }));
+        auto errors = std::vector<tr_error>{};
         if (!error) {
-            any_ok = true;
             read_runs_.fetch_add(1U, std::memory_order_relaxed);
             blocks_read_.fetch_add(std::size(run), std::memory_order_relaxed);
         } else if (std::size(run) > 1U) {
-            auto total = size_t{};
-            for (auto const& op : run) {
-                total += static_cast<size_t>(op.span.size());
-            }
-            if (buf.capacity < total) {
-                read_buf_pool_.release(std::move(buf));
-                buf = read_buf_pool_.acquire(total);
-            }
-
-            errors.resize(std::size(run));
+            errors.reserve(std::size(run));
             auto n_ok = uint64_t{};
-            auto offset = size_t{};
-            for (auto i = size_t{}; i < std::size(run); ++i) {
-                auto const len = static_cast<size_t>(run[i].span.size());
-                errors[i] = tr_ioRead(
-                    desc,
-                    open_files_,
-                    run[i].span.begin,
-                    len == 0U ? std::span<uint8_t>{} : std::span<uint8_t>{ buf.data.get() + offset, len });
-                if (!errors[i]) {
+            for (auto const& op : run) {
+                if (!errors.emplace_back(tr_ioRead(desc, open_files_, op.span.begin, slice(op.span)))) {
                     ++n_ok;
                 }
-                offset += len;
             }
 
-            any_ok = n_ok > 0U;
             read_runs_.fetch_add(n_ok, std::memory_order_relaxed);
             blocks_read_.fetch_add(n_ok, std::memory_order_relaxed);
-        }
-
-        if (!any_ok) {
-            read_buf_pool_.release(std::exchange(buf, {}));
         }
 
         for (auto& op : run) {
@@ -2086,22 +2066,16 @@ private:
                          buf = std::move(buf),
                          error = std::move(error),
                          errors = std::move(errors),
-                         begin] mutable {
+                         slice] mutable {
             auto const id = run.front().tor_id;
 
             // As with writes, `hold` keeps barriers from overtaking the rest.
             auto hold = gate_.hold(id);
-            auto const per_op = !std::empty(errors);
-            auto offset = size_t{};
             for (auto i = size_t{}; i < std::size(run); ++i) {
                 auto& op = run[i];
-                auto const len = static_cast<size_t>(op.span.size());
-                auto const& op_error = per_op ? errors[i] : error;
+                auto const& op_error = std::empty(errors) ? error : errors[i];
                 hold.end_read(op.read_slot);
-                auto const slice_offset = per_op ? offset : static_cast<size_t>(op.span.begin - begin);
-                auto const data = (op_error || len == 0U) ? std::span<uint8_t const>{} :
-                                                            std::span<uint8_t const>{ buf.data.get() + slice_offset, len };
-                offset += len;
+                auto const data = op_error ? std::span<uint8_t const>{} : slice(op.span);
                 std::move(op.on_read)(id, op.span, op_error, data);
             }
             read_buf_pool_.release(std::move(buf));
