@@ -108,6 +108,17 @@ void set_file_for_single_pass(tr_sys_file_t handle)
     auto const sz_path = tr_pathbuf{ path };
     return lstat(sz_path.c_str(), sb);
 }
+
+template<typename Fn>
+[[nodiscard]] auto retry_eintr(Fn const& fn) noexcept
+{
+    for (;;) {
+        auto const ret = fn();
+        if (ret != -1 || errno != EINTR) {
+            return ret;
+        }
+    }
+}
 } // namespace
 
 std::optional<tr_sys_path_info> tr_sys_path_get_info(std::string_view const path, int const flags, tr_error* const error)
@@ -311,133 +322,96 @@ bool tr_sys_path_copy(
     }
 
     uint64_t file_size = info->size;
-    int errno_cpy = 0; /* keep errno intact across copy attempts */
+    bool use_fallback = true;
 
-#if defined(USE_COPY_FILE_RANGE)
+#if defined(USE_COPY_FILE_RANGE) || defined(USE_SENDFILE64)
 
-    /* Kernel copy by copy_file_range */
-    /* try this first if available, no need to check previous copy attempts */
-    /* might throw EXDEV when used between filesystems in most kernels */
+    auto constexpr IsFallbackErrno = [](int const err) noexcept {
+        return err == EXDEV || err == EINVAL || err == ENOSYS || err == EOPNOTSUPP;
+    };
 
     while (file_size > 0U) {
         size_t const chunk_size = std::min({ file_size, uint64_t{ SSIZE_MAX }, MaxChunk });
-        auto const copied = copy_file_range(in, nullptr, out, nullptr, chunk_size, 0);
-
-        TR_ASSERT(copied == -1 || copied >= 0); /* -1 for error; some non-negative value otherwise. */
+#if defined(USE_COPY_FILE_RANGE)
+        auto const copied = retry_eintr([&] { return copy_file_range(in, nullptr, out, nullptr, chunk_size, 0); });
+#else
+        auto const copied = retry_eintr([&] { return sendfile64(out, in, nullptr, chunk_size); });
+#endif
 
         if (copied == -1) {
-            errno_cpy = errno; /* remember me for later */
-            if (errno != EXDEV) /* EXDEV is expected, don't log error */
-            {
-                error->set_from_errno(errno);
+            if (int const err = errno; IsFallbackErrno(err)) {
+                file_size = info->size; /* restore file_size for user-space fallback */
+            } else {
+                error->set_from_errno(err);
+                use_fallback = false;
             }
-            if (file_size > 0U) {
-                file_size = info->size; /* restore file_size for next fallback */
-            }
-            break; /* break copy */
+            break;
         }
 
-        TR_ASSERT(copied >= 0 && ((uint64_t)copied) <= file_size);
-        TR_ASSERT(copied >= 0 && ((uint64_t)copied) <= chunk_size);
-        file_size -= copied;
+        if (copied == 0) {
+            // Source was truncated before EOF; stop instead of spinning.
+            error->set_from_errno(EIO);
+            use_fallback = false;
+            break;
+        }
+
+        auto const n_copied = static_cast<uint64_t>(copied);
+        TR_ASSERT(n_copied <= file_size);
+        TR_ASSERT(n_copied <= chunk_size);
+        file_size -= n_copied;
         report(info->size - file_size);
-    } /* end file_size loop */
-    /* at this point errno_cpy is either set or file_size is 0 due to while condition */
+    }
 
-#endif /* USE_COPY_FILE_RANGE */
-
-#if defined(USE_SENDFILE64)
-
-    /* Kernel copy by sendfile64 */
-    /* if file_size>0 and errno_cpy==0, we probably never entered any previous copy attempt, also: */
-    /* if we (still) got something to copy and we encountered certain error in copy_file_range */
-
-    /* duplicated code, this could be refactored in a function */
-    /* keeping the copy paths in blocks helps with error tracing though */
-    /* trying sendfile after EXDEV is more efficient than falling to user-space straight away */
-
-    if (file_size > 0U && (errno_cpy == 0 || errno_cpy == EXDEV)) {
-        /* set file offsets to 0 in case previous copy did move them */
-        /* TR_BAD_SYS_FILE has previously been checked, we can directly lseek */
-        /* in case we have no pending errno, be kind enough to report any error */
-        if (lseek(in, 0, SEEK_SET) == -1 || lseek(out, 0, SEEK_SET) == -1) {
-            if (errno_cpy == 0) {
-                error->set_from_errno(errno);
-            }
-        } else {
-            while (file_size > 0U) {
-                size_t const chunk_size = std::min({ file_size, uint64_t{ SSIZE_MAX }, MaxChunk });
-                auto const copied = sendfile64(out, in, nullptr, chunk_size);
-                TR_ASSERT(copied == -1 || copied >= 0); /* -1 for error; some non-negative value otherwise. */
-
-                if (copied == -1) {
-                    errno_cpy = errno; /* remember me for later */
-                    /* use sendfile with EINVAL (invalid argument) for falling to user-space copy */
-                    if (errno != EINVAL) /* EINVAL is expected on some 32-bit devices (of Synology), don't log error */
-                    {
-                        error->set_from_errno(errno);
-                    }
-                    if (file_size > 0U) {
-                        file_size = info->size; /* restore file_size for next fallback */
-                    }
-                    break; /* break copy */
-                }
-
-                TR_ASSERT(copied >= 0 && ((uint64_t)copied) <= file_size);
-                TR_ASSERT(copied >= 0 && ((uint64_t)copied) <= chunk_size);
-                file_size -= copied;
-                report(info->size - file_size);
-            } /* end file_size loop */
-        } /* end lseek error */
-    } /* end fallback check */
-    /* at this point errno_cpy is either set or file_size is 0 due to while condition */
-
-#endif /* USE_SENDFILE64 */
+#endif /* USE_COPY_FILE_RANGE || USE_SENDFILE64 */
 
     /* Fallback to user-space copy. */
-    /* if file_size>0 and errno_cpy==0, we probably never entered any copy attempt, also: */
-    /* if we (still) got something to copy and we encountered certain error in previous attempts */
-    if (file_size > 0U && (errno_cpy == 0 || errno_cpy == EXDEV || errno_cpy == EINVAL)) {
+    if (file_size > 0U && use_fallback) {
         static auto constexpr Buflen = size_t{ 1024U * 1024U }; /* 1024 KiB buffer */
-        auto buf = std::vector<char>{};
-        buf.resize(Buflen);
 
-        /* set file offsets to 0 in case previous copy did move them */
-        /* TR_BAD_SYS_FILE has previously been checked, we can directly lseek */
-        /* in case we have no pending errno, be kind enough to report any error */
         if (lseek(in, 0, SEEK_SET) == -1 || lseek(out, 0, SEEK_SET) == -1) {
-            if (errno_cpy == 0) {
-                error->set_from_errno(errno);
-            }
+            error->set_from_errno(errno);
         } else {
+            auto buf = std::vector<char>(Buflen);
             while (file_size > 0U) {
                 uint64_t const chunk_size = std::min(file_size, uint64_t{ Buflen });
                 uint64_t bytes_read = 0;
-                uint64_t bytes_written = 0;
 
                 if (!tr_sys_file_read(in, std::data(buf), chunk_size, &bytes_read, error)) {
                     break;
                 }
 
-                if (!tr_sys_file_write(out, std::data(buf), bytes_read, &bytes_written, error)) {
+                if (bytes_read == 0U) {
+                    error->set_from_errno(EIO);
                     break;
                 }
 
-                TR_ASSERT(bytes_read == bytes_written);
-                TR_ASSERT(bytes_written <= file_size);
-                file_size -= bytes_written;
+                uint64_t written = 0;
+                while (written < bytes_read) {
+                    uint64_t chunk_written = 0;
+                    if (!tr_sys_file_write(out, std::data(buf) + written, bytes_read - written, &chunk_written, error)) {
+                        break;
+                    }
+                    written += chunk_written;
+                }
+
+                if (written < bytes_read) {
+                    break;
+                }
+
+                TR_ASSERT(written <= file_size);
+                file_size -= written;
                 report(info->size - file_size);
-            } /* end file_size loop */
-        } /* end lseek error */
-    } /* end fallback check */
+            }
+        }
+    }
 
     /* all copy paths will end here, file_size>0 signifies error */
 
     /* cleanup */
-    tr_sys_file_close(out);
+    bool const close_ok = tr_sys_file_close(out, file_size == 0U ? error : nullptr);
     tr_sys_file_close(in);
 
-    if (file_size != 0) {
+    if (file_size != 0U || !close_ok) {
         error->prefix_message("Unable to read/write: ");
         return false;
     }
@@ -517,7 +491,7 @@ tr_sys_file_t tr_sys_file_open(std::string_view path, int const flags, int const
     }
 
     auto const sz_path = tr_pathbuf{ path };
-    tr_sys_file_t const ret = open(sz_path.c_str(), native_flags, permissions);
+    tr_sys_file_t const ret = retry_eintr([&] { return open(sz_path.c_str(), native_flags, permissions); });
 
     if (ret != TR_BAD_SYS_FILE) {
         if ((flags & TR_SYS_FILE_SEQUENTIAL) != 0) {
@@ -565,7 +539,7 @@ bool tr_sys_file_read(tr_sys_file_t handle, void* buffer, uint64_t size, uint64_
 
     bool ret = false;
 
-    auto const my_bytes_read = read(handle, buffer, size);
+    auto const my_bytes_read = retry_eintr([&] { return read(handle, buffer, size); });
     static_assert(sizeof(*bytes_read) >= sizeof(my_bytes_read));
 
     if (my_bytes_read != -1) {
@@ -596,10 +570,10 @@ bool tr_sys_file_read_at(
 
     bool ret = false;
 
-    auto const my_bytes_read = pread(handle, buffer, size, static_cast<off_t>(offset));
+    auto const my_bytes_read = retry_eintr([&] { return pread(handle, buffer, size, static_cast<off_t>(offset)); });
     static_assert(sizeof(*bytes_read) >= sizeof(my_bytes_read));
 
-    if (my_bytes_read > 0) {
+    if (my_bytes_read != -1 && (size == 0U || my_bytes_read > 0)) {
         if (bytes_read != nullptr) {
             *bytes_read = my_bytes_read;
         }
@@ -619,17 +593,17 @@ bool tr_sys_file_write(tr_sys_file_t handle, void const* buffer, uint64_t size, 
 
     bool ret = false;
 
-    auto const my_bytes_written = write(handle, buffer, size);
+    auto const my_bytes_written = retry_eintr([&] { return write(handle, buffer, size); });
     static_assert(sizeof(*bytes_written) >= sizeof(my_bytes_written));
 
-    if (my_bytes_written != -1) {
+    if (my_bytes_written != -1 && (size == 0U || my_bytes_written > 0)) {
         if (bytes_written != nullptr) {
             *bytes_written = my_bytes_written;
         }
 
         ret = true;
     } else if (error != nullptr) {
-        error->set_from_errno(errno);
+        error->set_from_errno(my_bytes_written == -1 ? errno : EIO);
     }
 
     return ret;
@@ -650,18 +624,18 @@ bool tr_sys_file_write_at(
 
     bool ret = false;
 
-    auto const my_bytes_written = pwrite(handle, buffer, size, static_cast<off_t>(offset));
+    auto const my_bytes_written = retry_eintr([&] { return pwrite(handle, buffer, size, static_cast<off_t>(offset)); });
 
     static_assert(sizeof(*bytes_written) >= sizeof(my_bytes_written));
 
-    if (my_bytes_written != -1) {
+    if (my_bytes_written != -1 && (size == 0U || my_bytes_written > 0)) {
         if (bytes_written != nullptr) {
             *bytes_written = my_bytes_written;
         }
 
         ret = true;
     } else if (error != nullptr) {
-        error->set_from_errno(errno);
+        error->set_from_errno(my_bytes_written == -1 ? errno : EIO);
     }
 
     return ret;
@@ -671,7 +645,7 @@ bool tr_sys_file_truncate(tr_sys_file_t handle, uint64_t size, tr_error* error)
 {
     TR_ASSERT(handle != TR_BAD_SYS_FILE);
 
-    auto const ret = ftruncate(handle, static_cast<off_t>(size)) != -1;
+    auto const ret = retry_eintr([&] { return ftruncate(handle, static_cast<off_t>(size)); }) != -1;
 
     if (error != nullptr && !ret) {
         error->set_from_errno(errno);
@@ -692,7 +666,7 @@ namespace preallocate_helpers
     [[maybe_unused]] bool const fast) noexcept
 {
 #if defined(HAVE_FALLOCATE)
-    return fallocate(handle, 0, 0, static_cast<off_t>(size)) == 0 ? 0 : errno;
+    return retry_eintr([&] { return fallocate(handle, 0, 0, static_cast<off_t>(size)); }) == 0 ? 0 : errno;
 #elif defined(__APPLE__)
     // F_ALLOCATEALL alone: trying F_ALLOCATECONTIG first can report partial success on APFS (rustix #1682).
     // F_ALLOCATEPERSIST isn't needed: the ftruncate() below puts the blocks inside EOF.
@@ -701,7 +675,7 @@ namespace preallocate_helpers
     fst.fst_posmode = F_PEOFPOSMODE;
     fst.fst_length = static_cast<off_t>(size);
 
-    if (fcntl(handle, F_PREALLOCATE, &fst) == -1) {
+    if (retry_eintr([&] { return fcntl(handle, F_PREALLOCATE, &fst); }) == -1) {
         return errno;
     }
 
@@ -710,11 +684,19 @@ namespace preallocate_helpers
         return ENOSPC;
     }
 
-    return ftruncate(handle, fst.fst_length) == 0 ? 0 : errno;
+    return retry_eintr([&] { return ftruncate(handle, fst.fst_length); }) == 0 ? 0 : errno;
 #elif defined(HAVE_POSIX_FALLOCATE)
     // Below fallocate() on purpose: on Linux this is the same syscall,
     // and glibc's fallback writes one byte per 4 KiB block.
-    return fast ? ENOSYS : posix_fallocate(handle, 0, static_cast<off_t>(size));
+    if (fast) {
+        return ENOSYS;
+    }
+
+    auto err = int{};
+    do {
+        err = posix_fallocate(handle, 0, static_cast<off_t>(size));
+    } while (err == EINTR);
+    return err;
 #else
     return ENOSYS;
 #endif
@@ -774,21 +756,16 @@ bool tr_sys_file_lock([[maybe_unused]] tr_sys_file_t handle, [[maybe_unused]] in
 
     default:
         errno = EINVAL;
-        break;
+        if (error != nullptr) {
+            error->set_from_errno(EINVAL);
+        }
+        return false;
     }
 
     fl.l_whence = SEEK_SET;
 
     int const native_operation = (operation & TR_SYS_FILE_LOCK_NB) != 0 ? F_OFD_SETLK : F_OFD_SETLKW;
-
-    auto result = std::optional<bool>{};
-    while (!result) {
-        if (fcntl(handle, native_operation, &fl) != -1) {
-            result = true;
-        } else if (errno != EINTR) {
-            result = false;
-        }
-    }
+    bool const result = retry_eintr([&] { return fcntl(handle, native_operation, &fl); }) != -1;
 
 #elif defined(HAVE_FLOCK)
 
@@ -797,32 +774,24 @@ bool tr_sys_file_lock([[maybe_unused]] tr_sys_file_t handle, [[maybe_unused]] in
         (((operation & TR_SYS_FILE_LOCK_EX) != 0) ? LOCK_EX : 0) | //
         (((operation & TR_SYS_FILE_LOCK_NB) != 0) ? LOCK_NB : 0);
 
-    auto result = std::optional<bool>{};
-    while (!result) {
-        if (flock(handle, native_operation) != -1) {
-            result = true;
-        } else if (errno != EINTR) {
-            result = false;
-        }
-    }
+    bool const result = retry_eintr([&] { return flock(handle, native_operation); }) != -1;
 
 #else
 
     errno = ENOSYS;
-    auto const result = std::optional<bool>{ false };
+    bool const result = false;
 
 #endif
 
-    TR_ASSERT(result);
-    if (!*result && errno == EAGAIN) {
+    if (!result && errno == EAGAIN) {
         errno = EWOULDBLOCK;
     }
 
-    if (error != nullptr && !*result) {
+    if (error != nullptr && !result) {
         error->set_from_errno(errno);
     }
 
-    return *result;
+    return result;
 }
 
 bool tr_sys_file_lock_error_is_contended(tr_error const& error) noexcept
