@@ -2420,6 +2420,16 @@ void tr_torrent::on_piece_completed(tr_piece_index_t const piece)
     }
 }
 
+auto tr_torrent::blocks_awaiting_hash_in(tr_block_span_t const span) const
+{
+    // Most spans hold none, which the first search shows.
+    auto const first = blocks_awaiting_hash_.lower_bound(span.begin);
+    auto const last = first == std::end(blocks_awaiting_hash_) || *first >= span.end ?
+        first :
+        std::lower_bound(first, std::end(blocks_awaiting_hash_), span.end);
+    return std::ranges::subrange{ first, last };
+}
+
 void tr_torrent::set_has_piece(tr_piece_index_t const piece, bool const has)
 {
     completion_.set_has_piece(piece, has);
@@ -2432,9 +2442,8 @@ void tr_torrent::set_has_piece(tr_piece_index_t const piece, bool const has)
         return;
     }
 
-    if (auto const first = blocks_awaiting_hash_.lower_bound(begin); first != std::end(blocks_awaiting_hash_) && *first < end) {
-        blocks_awaiting_hash_.erase(first, std::lower_bound(first, std::end(blocks_awaiting_hash_), end));
-    }
+    auto const held = blocks_awaiting_hash_in({ .begin = begin, .end = end });
+    blocks_awaiting_hash_.erase(std::begin(held), std::end(held));
 
     if (std::empty(hash_tokens_) && std::empty(piece_check_waiters_)) {
         return;
@@ -2540,24 +2549,10 @@ void tr_torrent::test_pieces(std::span<tr_piece_index_t const> const pieces)
     }
 }
 
-size_t tr_torrent::count_blocks_awaiting_hash(tr_block_span_t const span) const
-{
-    if (std::empty(blocks_awaiting_hash_)) {
-        return 0U;
-    }
-
-    auto const first = blocks_awaiting_hash_.lower_bound(span.begin);
-    if (first == std::end(blocks_awaiting_hash_) || *first >= span.end) {
-        return 0U;
-    }
-
-    return static_cast<size_t>(std::distance(first, std::lower_bound(first, std::end(blocks_awaiting_hash_), span.end)));
-}
-
 bool tr_torrent::is_piece_written(tr_piece_index_t const piece) const
 {
     // no block is both counted and held
-    return completion_.count_missing_blocks_in_piece(piece) == count_blocks_awaiting_hash(block_span_for_piece(piece));
+    return completion_.count_missing_blocks_in_piece(piece) == std::size(blocks_awaiting_hash_in(block_span_for_piece(piece)));
 }
 
 void tr_torrent::count_written_blocks(tr_block_span_t const span)
@@ -2571,10 +2566,7 @@ void tr_torrent::count_written_blocks(tr_block_span_t const span)
     };
 
     auto ready = small::vector<tr_block_index_t, 4U>{};
-    for (
-        auto it = blocks_awaiting_hash_.lower_bound(span.begin); it != std::end(blocks_awaiting_hash_) && *it < span.end;
-        ++it) {
-        auto const block = *it;
+    for (auto const block : blocks_awaiting_hash_in(span)) {
         auto const first_piece = block_loc(block).piece;
         auto const last_piece = block_last_loc(block).piece;
         if (!std::ranges::any_of(std::views::iota(first_piece, last_piece + 1U), is_hashing)) {
@@ -2682,7 +2674,7 @@ void tr_torrent::on_block_written(tr_block_index_t const block, tr_error const& 
         if (missing > std::size(blocks_awaiting_hash_) + 1U) {
             continue;
         }
-        auto const held = missing == 1U ? size_t{} : count_blocks_awaiting_hash(block_span_for_piece(piece));
+        auto const held = missing == 1U ? size_t{} : std::size(blocks_awaiting_hash_in(block_span_for_piece(piece)));
         TR_ASSERT(missing >= held + 1U);
         if (missing == held + 1U) {
             pieces.push_back(piece);

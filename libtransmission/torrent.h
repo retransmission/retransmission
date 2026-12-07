@@ -1263,7 +1263,8 @@ private:
     // piece was hashed, so a hash of an older version is dropped.
     void test_pieces(std::span<tr_piece_index_t const> pieces);
 
-    [[nodiscard]] size_t count_blocks_awaiting_hash(tr_block_span_t span) const;
+    // The blocks in `span` that are held back until a hash passes, in order.
+    [[nodiscard]] auto blocks_awaiting_hash_in(tr_block_span_t span) const;
 
     // True if each of the piece's blocks is written: counted, or held
     // back until the piece's hash passes.
