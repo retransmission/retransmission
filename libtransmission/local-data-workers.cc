@@ -1773,15 +1773,20 @@ private:
         if (!error) {
             write_runs_.fetch_add(1U, std::memory_order_relaxed);
             blocks_written_.fetch_add(std::size(run), std::memory_order_relaxed);
-        }
 
-        for (auto& op : run) {
-            // Keep the block for its piece's hash. Only whole blocks
-            // are kept, since that's the unit the hash pulls.
-            auto const block = desc.block_info.byte_loc(op.span.begin).block;
-            auto const block_span = desc.block_info.byte_span_for_block(block);
-            if (!error && op.span == block_span) {
-                retained_.stash(op.tor_id, desc.block_info, block, std::move(op.data));
+            // Keep whole blocks for their piece's hash, since that's the unit the hash pulls.
+            auto const& block_info = desc.block_info;
+            auto items = std::vector<RetainedBlocks::StashItem>{};
+            items.reserve(std::size(run));
+            for (auto& op : run) {
+                auto const block = block_info.byte_loc(op.span.begin).block;
+                if (op.span == block_info.byte_span_for_block(block)) {
+                    op.data->resize(static_cast<size_t>(op.span.size()));
+                    items.emplace_back(RetainedBlocks::StashItem{ .block = block, .data = std::move(op.data) });
+                }
+            }
+            if (!std::empty(items)) {
+                retained_.stash_batch(run.front().tor_id, block_info, items);
             }
         }
 
