@@ -158,9 +158,14 @@ private:
         Opening& operator=(Opening&&) = delete;
         ~Opening();
 
+        // Takes ownership of a lock on `owner_.mutex_`. Removes the entry,
+        // unlocks it, and wakes any thread waiting on this path.
+        void release(std::unique_lock<std::mutex> lock);
+
     private:
         tr_open_files& owner_;
         Paths::iterator path_;
+        bool active_ = true;
     };
 
     [[nodiscard]] static Key make_key(tr_torrent_id_t tor_id, tr_file_index_t file_num) noexcept
@@ -179,6 +184,7 @@ private:
     std::mutex mutex_;
     std::condition_variable opening_cv_;
     Paths opening_;
+    size_t opening_waiters_ = 0U;
     tr_lru_cache<Key, Handle, MaxOpenFiles> pool_;
 
     std::atomic<size_t> n_files_created_ = 0U;

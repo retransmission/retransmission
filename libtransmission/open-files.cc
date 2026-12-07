@@ -145,7 +145,11 @@ tr_open_files::Handle tr_open_files::get(
     auto replaced = Handle{}; // outlives the lock; see mutex_
     {
         auto lock = std::unique_lock{ mutex_ };
-        opening_cv_.wait(lock, [this, filename] { return !opening_.contains(filename); });
+        if (opening_.contains(filename)) {
+            ++opening_waiters_;
+            opening_cv_.wait(lock, [this, filename] { return !opening_.contains(filename); });
+            --opening_waiters_;
+        }
         if (auto const* const found = pool_.get(key); found != nullptr) {
             if (!writable || (*found)->is_writable()) {
                 return *found;
@@ -158,7 +162,7 @@ tr_open_files::Handle tr_open_files::get(
         path = opening_.emplace(filename).first;
     }
     replaced.reset();
-    auto const opening = Opening{ *this, path };
+    auto opening = Opening{ *this, path };
 
     // Opens of the same path wait for initialization, including preallocation.
     // Other paths can be opened while this one waits on disk.
@@ -178,11 +182,6 @@ tr_open_files::Handle tr_open_files::get(
         return false;
     };
 
-    // create subfolders, if any
-    if (writable && !create_parent()) {
-        return {};
-    }
-
     auto const info = tr_sys_path_get_info(filename);
     bool const already_existed = info && info->isFile();
 
@@ -198,9 +197,9 @@ tr_open_files::Handle tr_open_files::get(
     }
     auto fd = tr_sys_file_open(filename, flags, 0666, &error);
 
-    // Clearing another torrent's old location removes empty folders, and it
-    // can catch the one we just made here before the open puts a file in it.
-    if (!is_open(fd) && writable && error.is_enoent()) {
+    // Create missing parent subfolders lazily on ENOENT, retrying once in case
+    // clearing another torrent's old location pruned an empty folder mid-open.
+    for (auto attempt = 0; attempt < 2 && !is_open(fd) && writable && error.is_enoent(); ++attempt) {
         error = {};
         if (!create_parent()) {
             return {};
@@ -273,22 +272,37 @@ tr_open_files::Handle tr_open_files::get(
         n_files_created_.fetch_add(1U, std::memory_order_relaxed);
     }
 
-    // cache it
+    // cache it and wake waiters before dropping any evicted handle
     auto evicted = Handle{}; // outlives the lock; see mutex_
     {
-        auto const lock = std::scoped_lock{ mutex_ };
+        auto lock = std::unique_lock{ mutex_ };
         evicted = pool_.add(Key{ key }, Handle{ file });
+        opening.release(std::move(lock));
     }
     return file;
 }
 
+void tr_open_files::Opening::release(std::unique_lock<std::mutex> lock)
+{
+    TR_ASSERT(lock.owns_lock() && lock.mutex() == &owner_.mutex_);
+    TR_ASSERT(active_);
+    active_ = false;
+
+    owner_.opening_.erase(path_);
+    auto const notify = owner_.opening_waiters_ != 0U;
+    lock.unlock();
+    if (notify) {
+        owner_.opening_cv_.notify_all();
+    }
+}
+
 tr_open_files::Opening::~Opening()
 {
-    {
-        auto const lock = std::scoped_lock{ owner_.mutex_ };
-        owner_.opening_.erase(path_);
+    if (!active_) {
+        return;
     }
-    owner_.opening_cv_.notify_all();
+
+    release(std::unique_lock{ owner_.mutex_ });
 }
 
 std::vector<tr_open_files::Handle> tr_open_files::close_all()
