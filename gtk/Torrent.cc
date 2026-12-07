@@ -255,7 +255,8 @@ void Torrent::Impl::notify_property_changes(Fields const& fields) const
         { Property::NAME, Shared::fields<TR_KEY_name>() },
         { Property::PERCENT_DONE, Shared::activity_percent_done_fields() },
         { Property::PERCENT_DONE_TEXT, Shared::activity_percent_done_fields() },
-        { Property::SHORT_STATUS, tr::app::CompactTorrentStatusFields | tr::app::TransferIndicatorFields },
+        { Property::SHORT_STATUS,
+          tr::app::CompactTorrentStatusFields | tr::app::TransferIndicatorFields | tr::app::ShowsTimeLeftFields },
         { Property::LONG_PROGRESS, tr::app::TorrentProgressFields | tr::app::ShowsTimeLeftFields },
         { Property::LONG_STATUS, tr::app::TorrentStatusFields | tr::app::TransferIndicatorFields },
         { Property::SENSITIVE, Shared::fields<TR_KEY_status>() },
@@ -314,7 +315,11 @@ Glib::ustring Torrent::Impl::get_short_status_text() const
     auto text = get_status_text(tr::app::compact_torrent_status(tor));
 
     if (auto const transfer = get_transfer_text(tor); !std::empty(transfer)) {
-        return fmt::format("{:s} {:s}", transfer, text);
+        text = fmt::format("{:s} {:s}", transfer, text);
+    }
+
+    if (auto const time_left = get_time_left_text(tor); !std::empty(time_left)) {
+        text += fmt::format(" - {:s}", time_left);
     }
 
     return text;
