@@ -18,6 +18,7 @@
 #include "libtransmission/error.h"
 #include "libtransmission/file.h"
 #include "libtransmission/inout.h"
+#include "libtransmission/local-data.h"
 #include "libtransmission/log.h"
 #include "libtransmission/open-files.h"
 #include "libtransmission/profile.h"
@@ -295,7 +296,7 @@ tr_error tr_ioRecalculateHash(
     tr_open_files& open_files,
     tr_piece_index_t const piece,
     tr_sha1_digest_t& setme,
-    std::span<uint8_t> scratch)
+    std::vector<uint8_t>& scratch)
 {
     TR_PROFILE_SCOPE("disk.recalculate_piece_hash");
     auto const& block_info = desc.block_info;
@@ -305,22 +306,20 @@ tr_error tr_ioRecalculateHash(
 
     auto const [begin_byte, end_byte] = block_info.byte_span_for_piece(piece);
 
-    static auto constexpr DefaultChunkSize = size_t{ 256U * 1024U };
-    auto owned = std::vector<uint8_t>{};
-    if (std::empty(scratch)) {
-        owned.resize(static_cast<size_t>(std::min<uint64_t>(end_byte - begin_byte, DefaultChunkSize)));
-        scratch = owned;
+    auto const chunk_bytes = static_cast<size_t>(
+        std::min<uint64_t>(end_byte - begin_byte, tr::LocalData::max_hash_span_bytes()));
+    if (std::size(scratch) < chunk_bytes) {
+        scratch.resize(chunk_bytes);
     }
 
     auto sha = tr_sha1{};
     for (auto pos = begin_byte; pos < end_byte;) {
-        auto const n_bytes = static_cast<size_t>(std::min<uint64_t>(end_byte - pos, std::size(scratch)));
-        auto const chunk = scratch.first(n_bytes);
+        auto const chunk = std::span{ scratch }.first(static_cast<size_t>(std::min<uint64_t>(end_byte - pos, chunk_bytes)));
         if (auto error = tr_ioRead(desc, open_files, pos, chunk); error) {
             return error;
         }
         sha.add(chunk);
-        pos += n_bytes;
+        pos += std::size(chunk);
     }
 
     setme = sha.finish();

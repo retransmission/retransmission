@@ -86,13 +86,6 @@ public:
 [[nodiscard]] bool is_valid_write(tr_byte_span_t span, BlockData const* data) noexcept;
 [[nodiscard]] std::span<uint8_t> scratch_bytes(std::vector<uint8_t>& scratch, size_t n);
 
-[[nodiscard]] tr_error hash_piece_from_disk(
-    StorageDescriptor const& desc,
-    tr_open_files& open_files,
-    tr_piece_index_t piece,
-    std::vector<uint8_t>& scratch,
-    tr_sha1_digest_t& setme_hash);
-
 [[nodiscard]] tr_error hash_span_from_disk(
     StorageDescriptor const& desc,
     tr_open_files& open_files,

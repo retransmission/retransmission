@@ -9,16 +9,12 @@
 #error only libtransmission should #include this header.
 #endif
 
-#include <cstddef> // size_t
 #include <cstdint> // uint8_t, uint64_t
-#include <optional>
 #include <span>
+#include <vector>
 
-#include "libtransmission/block-info.h"
-#include "libtransmission/crypto-utils.h" // tr_sha1
 #include "libtransmission/digest.h"
 #include "libtransmission/error.h"
-#include "libtransmission/tr-assert.h"
 #include "libtransmission/types.h"
 
 class tr_open_files;
@@ -61,59 +57,14 @@ struct StorageDescriptor;
     std::span<uint8_t const> writeme);
 
 /**
- * Hashes one piece from whatever `get_block` returns for each of its blocks.
- *
- * `get_block(block)` returns the block's bytes, or an empty span if they
- * can't be had. Blocks at the piece's edges are sliced down to the piece.
- *
- * @return the hash, or no value if any block couldn't be had.
- */
-template<typename GetBlock> // std::span<uint8_t const>(tr_block_index_t)
-[[nodiscard]] std::optional<tr_sha1_digest_t> tr_ioHashPiece(
-    tr_block_info const& block_info,
-    tr_piece_index_t const piece,
-    GetBlock get_block)
-{
-    TR_ASSERT(piece < block_info.piece_count());
-
-    auto sha = tr_sha1{};
-
-    auto const [begin_byte, end_byte] = block_info.byte_span_for_piece(piece);
-    auto const [begin_block, end_block] = block_info.block_span_for_piece(piece);
-    [[maybe_unused]] auto n_bytes_checked = size_t{};
-    for (auto block = begin_block; block < end_block; ++block) {
-        auto span = std::span<uint8_t const>{ get_block(block) };
-        if (std::empty(span)) {
-            return {};
-        }
-
-        auto const byte_span = block_info.byte_span_for_block(block);
-        TR_ASSERT(std::size(span) == byte_span.size());
-
-        if (block + 1U == end_block) {
-            span = span.first(static_cast<size_t>(end_byte - byte_span.begin));
-        }
-        if (block == begin_block) {
-            span = span.subspan(static_cast<size_t>(begin_byte - byte_span.begin));
-        }
-
-        sha.add(span);
-        n_bytes_checked += std::size(span);
-    }
-
-    TR_ASSERT(block_info.piece_size(piece) == n_bytes_checked);
-    return sha.finish();
-}
-
-/**
  * Recalculates a piece's hash from the data on disk.
  *
- * Uses `scratch` as its read buffer when non-empty, reading in chunks up to
- * its size. Safe to call from any thread.
+ * Reads the piece in chunks into `scratch`, which grows to hold one and
+ * never shrinks. Safe to call from any thread.
  */
 [[nodiscard]] tr_error tr_ioRecalculateHash(
     tr::StorageDescriptor const& desc,
     tr_open_files& open_files,
     tr_piece_index_t piece,
     tr_sha1_digest_t& setme,
-    std::span<uint8_t> scratch = {});
+    std::vector<uint8_t>& scratch);

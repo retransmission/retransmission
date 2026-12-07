@@ -2971,7 +2971,8 @@ void tr_torrent::mark_changed()
     }
 
     auto hash = tr_sha1_digest_t{};
-    auto const checked = !tr_ioRecalculateHash(*storage_descriptor(), session->openFiles(), piece, hash) &&
+    auto scratch = std::vector<uint8_t>{};
+    auto const checked = !tr_ioRecalculateHash(*storage_descriptor(), session->openFiles(), piece, hash, scratch) &&
         hash == piece_hash(piece);
     tr_logAddTraceTor(this, fmt::format("tested piece {}, pass=={}", piece, checked));
     mark_changed();

@@ -2123,6 +2123,30 @@ private:
             });
     }
 
+    // `blocks` holds each of the piece's blocks, whole, as RetainedBlocks::take() returns them.
+    [[nodiscard]] static tr_sha1_digest_t hash_retained_piece(
+        tr_block_info const& block_info,
+        tr_piece_index_t const piece,
+        std::span<RetainedBlocks::Block const> const blocks)
+    {
+        auto const piece_span = block_info.byte_span_for_piece(piece);
+        auto const [first_block, end_block] = block_info.block_span_for_piece(piece);
+        TR_ASSERT(std::size(blocks) == end_block - first_block);
+
+        auto sha = tr_sha1{};
+        for (auto i = size_t{}; i < std::size(blocks); ++i) {
+            auto const block_span = block_info.byte_span_for_block(static_cast<tr_block_index_t>(first_block + i));
+            auto const& data = *blocks[i];
+            TR_ASSERT(std::size(data) == block_span.size());
+
+            // The piece's first and last blocks may straddle its edges.
+            auto const begin = std::max(block_span.begin, piece_span.begin);
+            auto const end = std::min(block_span.end, piece_span.end);
+            sha.add(std::span{ data }.subspan(static_cast<size_t>(begin - block_span.begin), static_cast<size_t>(end - begin)));
+        }
+        return sha.finish();
+    }
+
     void exec_test(PendingTest op, std::vector<uint8_t>& scratch)
     {
         TR_PROFILE_SCOPE("storage.test_piece");
@@ -2133,22 +2157,10 @@ private:
 
         if (auto const blocks = retained_.take(op.tor_id, op.piece); !std::empty(blocks)) {
             TR_PROFILE_SCOPE("storage.hash_retained_buffers");
-            auto const first_block = block_info.block_span_for_piece(op.piece).begin;
-            auto const found = tr_ioHashPiece(
-                block_info,
-                op.piece,
-                [&blocks, first_block](tr_block_index_t const block) -> std::span<uint8_t const> {
-                    auto const& data = *blocks[block - first_block];
-                    return { std::data(data), std::size(data) };
-                });
-            TR_ASSERT(found.has_value()); // every block was here, and none is empty
-            hash = found.value_or(tr_sha1_digest_t{});
-            if (!found) {
-                error.set_from_errno(EIO);
-            }
+            hash = hash_retained_piece(block_info, op.piece, blocks);
             hashes_from_buffers_.fetch_add(1U, std::memory_order_relaxed);
         } else {
-            error = detail::hash_piece_from_disk(*op.desc, open_files_, op.piece, scratch, hash);
+            error = tr_ioRecalculateHash(*op.desc, open_files_, op.piece, hash, scratch);
             hashes_from_disk_.fetch_add(1U, std::memory_order_relaxed);
         }
 
