@@ -255,9 +255,9 @@ public:
     // touching the disk. Other ops finish, and paused workers resume.
     void begin_shutdown();
 
-    // After begin_shutdown(): true once nothing is in flight. The workers
-    // have stopped by then, and later ops run on the synchronous backend.
-    // Doesn't block.
+    // True once nothing is in flight. The workers have stopped by then,
+    // and later ops run on the synchronous backend. A closing session
+    // calls it after begin_shutdown(). Doesn't block.
     [[nodiscard]] bool try_finish_shutdown();
 
     // True while an admin op on the whole torrent is queued or running.
@@ -353,10 +353,6 @@ bool step(LocalData& local_data, DiskThread which = DiskThread::Any);
 // delivers the callbacks of the ops that have finished, and hands the
 // staged reads and writes to the workers.
 void deliver(LocalData& local_data);
-
-// Deliver every outstanding completion and stop the workers, blocking
-// until that's done. Later ops run synchronously.
-void shutdown(LocalData& local_data);
 
 // Paused workers take no new ops. With no threads, the session thread
 // takes no steps of its own.

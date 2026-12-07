@@ -12,8 +12,6 @@
 #include <condition_variable>
 #include <cstddef> // size_t
 #include <cstdint> // uintX_t
-#include <cstdio> // stderr
-#include <cstdlib> // std::abort
 #include <deque>
 #include <functional>
 #include <iterator> // std::prev
@@ -30,7 +28,6 @@
 #include <variant>
 #include <vector>
 
-#include <fmt/format.h>
 #include <small/vector.hpp>
 
 #include "libtransmission/local-data.h"
@@ -43,7 +40,6 @@
 #include "libtransmission/disk-activity-board.h"
 #include "libtransmission/error.h"
 #include "libtransmission/inout.h"
-#include "libtransmission/log.h"
 #include "libtransmission/open-files.h"
 #include "libtransmission/profile.h"
 #include "libtransmission/retained-blocks.h"
@@ -259,18 +255,6 @@ public:
                    auto const* const barrier = std::get_if<BarrierOp>(&queued);
                    return barrier != nullptr && !barrier->span;
                });
-    }
-
-    void log_busy() const
-    {
-        for (auto const& [id, gate] : gates_) {
-            tr_logAddWarn(
-                fmt::format(
-                    "Still waiting for disk IO on torrent {id}: {running} running, {queued} queued",
-                    fmt::arg("id", id),
-                    fmt::arg("running", gate.n_running() + (gate.running_barrier ? 1U : 0U)),
-                    fmt::arg("queued", std::size(gate.queue))));
-        }
     }
 
     // Queue the op if a barrier blocks it or it must wait for a write,
@@ -747,50 +731,6 @@ public:
     void forget(tr_torrent_id_t const id)
     {
         retained_.forget(id);
-    }
-
-    // Block until every op in flight, and every op those completions
-    // enqueue, has been delivered. On return the gates are idle.
-    void drain_all() override
-    {
-        // A lost callback would hang this forever. Say what is still busy.
-        static auto constexpr WarnInterval = std::chrono::seconds{ 10 };
-        auto next_warning = std::chrono::steady_clock::now() + WarnInterval;
-
-        for (;;) {
-            // The marshaled flush can't run while this blocks the session
-            // thread, and the completions just delivered may have staged
-            // ops of their own.
-            pump_done();
-            flush_staged();
-
-            if (gate_.idle()) {
-                return;
-            }
-
-            if (threadless_) {
-                // No thread will finish anything, so do the work here.
-                if (!step(detail::DiskThread::Any)) {
-                    // Nothing is left to run or deliver, so an op was lost.
-                    // Only tests get here. Fail them in every build type:
-                    // on real threads, the same bug hangs.
-                    gate_.log_busy();
-                    fmt::print(stderr, "Lost a disk IO op: the gates are busy, and no work is left to run or deliver\n");
-                    std::abort();
-                }
-                continue;
-            }
-
-            if (auto const now = std::chrono::steady_clock::now(); now >= next_warning) {
-                gate_.log_busy();
-                next_warning = now + WarnInterval;
-            }
-
-            auto lock = std::unique_lock{ done_mutex_ };
-            waiting_on_done_ = true;
-            done_cv_.wait_until(lock, next_warning, [this] { return !std::empty(done_); });
-            waiting_on_done_ = false;
-        }
     }
 
     // Cancel the reads that no worker has taken, then let the workers
@@ -1460,16 +1400,10 @@ private:
         auto completion = std::make_unique<ParkedFn<decltype(timed)>>(std::move(timed));
 
         auto need_wake = bool{};
-        auto notify_drainer = bool{};
         {
             auto const lock = std::scoped_lock{ done_mutex_ };
             need_wake = std::empty(done_);
             done_.emplace_back(std::move(completion));
-            notify_drainer = waiting_on_done_;
-        }
-
-        if (notify_drainer) {
-            done_cv_.notify_all();
         }
 
         if (need_wake) {
@@ -2190,10 +2124,8 @@ private:
     ReadBufferPool read_buf_pool_;
 
     std::mutex done_mutex_;
-    std::condition_variable done_cv_;
     std::vector<std::unique_ptr<Parked>> done_;
     std::vector<std::unique_ptr<Parked>> done_scratch_;
-    bool waiting_on_done_ = false;
 
     RetainedBlocks retained_;
 

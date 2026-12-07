@@ -601,14 +601,6 @@ struct detail::LocalDataTestAccess {
             seed);
     }
 
-    static void shutdown(LocalData& local_data)
-    {
-        if (local_data.threaded_) {
-            local_data.threaded_->drain_all();
-            local_data.threaded_.reset();
-        }
-    }
-
     static void set_workers_paused(LocalData& local_data, bool const paused)
     {
         if (local_data.threaded_) {
@@ -638,11 +630,6 @@ void detail::deliver(LocalData& local_data)
     if (auto* const threaded = LocalDataTestAccess::threaded(local_data); threaded != nullptr) {
         threaded->deliver();
     }
-}
-
-void detail::shutdown(LocalData& local_data)
-{
-    LocalDataTestAccess::shutdown(local_data);
 }
 
 void detail::set_workers_paused(LocalData& local_data, bool const paused)

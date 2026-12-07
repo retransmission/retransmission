@@ -70,7 +70,6 @@ public:
         bool strip_partial_suffix) = 0;
 
     [[nodiscard]] virtual bool admin_op_pending(tr_torrent_id_t id) const = 0;
-    virtual void drain_all() = 0;
     virtual void begin_shutdown() = 0;
     [[nodiscard]] virtual bool is_quiet() = 0;
     [[nodiscard]] virtual LocalData::Stats stats() const noexcept = 0;
