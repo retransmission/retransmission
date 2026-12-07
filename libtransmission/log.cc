@@ -4,9 +4,11 @@
 // License text can be found in the licenses/ folder.
 
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstddef> // size_t
+#include <ctime>
 #include <deque>
 #include <iterator> // back_insert_iterator, empty
 #include <mutex>
@@ -42,7 +44,7 @@ namespace
 template<typename T>
 inline constexpr bool HasTmGmtoffV = requires(T t) { t.tm_gmtoff; };
 
-tr_log_level log_level = TR_LOG_ERROR;
+std::atomic<tr_log_level> log_level{ TR_LOG_ERROR };
 
 class tr_log_queue
 {
@@ -64,14 +66,14 @@ public:
         }
     }
 
-    constexpr void set_enabled(bool const is_enabled) noexcept
+    void set_enabled(bool const is_enabled) noexcept
     {
-        is_enabled_ = is_enabled;
+        is_enabled_.store(is_enabled, std::memory_order_relaxed);
     }
 
-    [[nodiscard]] constexpr bool is_enabled() const noexcept
+    [[nodiscard]] bool is_enabled() const noexcept
     {
-        return is_enabled_;
+        return is_enabled_.load(std::memory_order_relaxed);
     }
 
 private:
@@ -81,7 +83,7 @@ private:
 
     tr_log_messages queue_;
 
-    bool is_enabled_ = false;
+    std::atomic<bool> is_enabled_{ false };
 };
 
 auto log_queue = tr_log_queue{};
@@ -163,17 +165,17 @@ void logAddImpl(
 
 tr_log_level tr_logGetLevel()
 {
-    return log_level;
+    return log_level.load(std::memory_order_relaxed);
 }
 
 bool tr_logLevelIsActive(tr_log_level const level)
 {
-    return log_level >= level;
+    return tr_logGetLevel() >= level;
 }
 
 void tr_logSetLevel(tr_log_level const level)
 {
-    log_level = level;
+    log_level.store(level, std::memory_order_relaxed);
 }
 
 void tr_logSetQueueEnabled(bool const is_enabled)
@@ -197,7 +199,16 @@ std::string_view tr_logGetTimeStr(std::chrono::system_clock::time_point const no
 {
     auto* walk = buf;
     auto const now_time_t = std::chrono::system_clock::to_time_t(now);
-    auto const now_tm = *std::localtime(&now_time_t);
+    auto now_tm = std::tm{};
+#ifdef _WIN32
+    if (localtime_s(&now_tm, &now_time_t) != 0) {
+        return {};
+    }
+#else
+    if (localtime_r(&now_time_t, &now_tm) == nullptr) {
+        return {};
+    }
+#endif
     static bool constexpr HasTmGmtoff = HasTmGmtoffV<std::tm>;
     static auto constexpr Fmt = HasTmGmtoff ? "{0:%FT%R:}{1:%S}{0:%z}"sv : "{0:%FT%R:}{1:%S}"sv;
     walk = fmt::format_to_n(walk, buflen, Fmt, now_tm, std::chrono::time_point_cast<std::chrono::milliseconds>(now)).out;
@@ -251,8 +262,10 @@ void tr_logAddMessage(char const* file, long line, tr_log_level level, std::stri
     bool last_one = false;
     if (level == TR_LOG_CRITICAL || level == TR_LOG_ERROR || level == TR_LOG_WARN) {
         static auto constexpr MaxRepeat = size_t{ 30 };
+        static auto* const counts_mutex = new std::mutex{};
         static auto* const counts = new small::map<std::pair<std::string_view, long>, size_t>{};
 
+        auto const lock = std::scoped_lock{ *counts_mutex };
         auto& count = (*counts)[std::make_pair(filename, line)];
         ++count;
         last_one = count == MaxRepeat;
