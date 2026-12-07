@@ -1262,6 +1262,76 @@ TEST_F(TorrentDiskIoTest, lazyCheckOfALostPieceIsDropped)
     });
 }
 
+TEST_F(TorrentDiskIoTest, stoppingCancelsInFlightLazyPieceCheckAndClosesFiles)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+
+    blockingRunInSessionThread([this, tor] {
+        tor->checked_pieces_.set(0, false);
+
+        auto read_error = std::optional<tr_error>{};
+        auto const length = std::min<uint32_t>(TrBlockSize, tor->piece_size(0));
+        tor->read_piece_data(0, 0, length, [&read_error](auto, auto, tr_error const& error, auto) { read_error = error; });
+        EXPECT_FALSE(read_error.has_value());
+
+        // Stopping cancels the waiter immediately so the in-flight check does
+        // not enqueue a read behind close_torrent() and reopen a closed file.
+        tor->stop_now();
+        EXPECT_TRUE(read_error.has_value());
+        if (read_error) {
+            EXPECT_TRUE(*read_error);
+        }
+
+        pump();
+        pump();
+    });
+    EXPECT_TRUE(poolHoldsNoFilesOf(tor));
+}
+
+TEST_F(TorrentDiskIoTest, canceledLazyPieceCheckDoesNotSettleLaterWaiter)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+
+    // Stage a corrupt copy at a second location.
+    auto const new_dir = tr_pathbuf{ sandboxDir(), "/corrupt-location"sv };
+    auto const corrupt_file = tr_pathbuf{ new_dir, '/', tor->file_subpath(0U) };
+    createFileWithContents(corrupt_file, std::string(tor->file_size(0U), 'X'));
+
+    blockingRunInSessionThread([this, tor, &new_dir] {
+        tor->checked_pieces_.set(0, false);
+
+        auto first_error = std::optional<tr_error>{};
+        auto const length = std::min<uint32_t>(TrBlockSize, tor->piece_size(0));
+        tor->read_piece_data(0, 0, length, [&first_error](auto, auto, tr_error const& error, auto) { first_error = error; });
+        EXPECT_FALSE(first_error.has_value());
+
+        // Stop cancels the first waiter while its check against the valid file is still in flight.
+        tor->stop_now();
+        EXPECT_TRUE(first_error.has_value());
+        if (first_error) {
+            EXPECT_TRUE(*first_error);
+        }
+
+        // Relocate without moving files and queue a second lazy check behind the barrier.
+        tr_torrentSetLocation(tor, new_dir, false, nullptr);
+        auto second_error = std::optional<tr_error>{};
+        tor->read_piece_data(0, 0, length, [&second_error](auto, auto, tr_error const& error, auto) { second_error = error; });
+        EXPECT_FALSE(second_error.has_value());
+
+        // The first check passes against the old dir, but its token is stale; the second
+        // check hashes the corrupt file at the new dir and fails the second waiter.
+        pump();
+        pump();
+        EXPECT_TRUE(second_error.has_value());
+        if (second_error) {
+            EXPECT_TRUE(*second_error);
+        }
+        EXPECT_FALSE(tor->is_piece_checked(0));
+    });
+}
+
 TEST_F(TorrentDiskIoTest, blockSharedByTwoPiecesCountsOnceBothPass)
 {
     auto* const tor = straddlingTorrentInit();

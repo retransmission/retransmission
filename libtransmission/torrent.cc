@@ -716,6 +716,9 @@ void tr_torrent::stop_now()
     session->verify_remove(this);
 
     stopped_(this);
+    // Cancel pending lazy piece checks after peers disconnect so an in-flight
+    // check can't enqueue a read behind the close barrier and reopen a file.
+    cancel_piece_checks();
     session->announcer_->stopTorrent(this);
 
     // Close files and save the resume file once in-flight writes and any
@@ -888,6 +891,7 @@ void tr_torrent::on_metainfo_updated()
     checked_pieces_ = tr_bitfield{ static_cast<size_t>(piece_count()) };
     blocks_pending_write_ = tr_bitfield{ static_cast<size_t>(block_count()) };
     blocks_awaiting_hash_ = tr_bitfield{ static_cast<size_t>(block_count()) };
+    cancel_piece_checks();
     invalidate_storage_descriptor();
 }
 
@@ -1217,6 +1221,10 @@ void tr_torrent::set_location_in_session_thread(
     };
 
     if (!move_from_old_path) {
+        // Cancel in-flight lazy checks against the old directory so their
+        // results cannot mark pieces checked or queue reads for the new one.
+        cancel_piece_checks();
+
         // The files already live under `path`, but changing the dirs
         // still changes where ops resolve their paths. Wait for the
         // ops in flight like any other storage change, and let the
@@ -1737,6 +1745,7 @@ void tr_torrentVerify(tr_torrent* const torrent_in)
             // the verify decides every piece from what's on disk
             torrent->hash_tokens_.clear();
             torrent->blocks_awaiting_hash_.set_has_none();
+            torrent->cancel_piece_checks();
             session->verify_add(torrent, has_local_data);
         });
     });
@@ -2870,34 +2879,45 @@ void tr_torrent::read_piece_data(
         });
 }
 
+void tr_torrent::cancel_piece_checks()
+{
+    for (auto const& [piece, entry] : std::exchange(piece_check_waiters_, {})) {
+        for (auto const& waiter : entry.waiters) {
+            waiter(false);
+        }
+    }
+}
+
 void tr_torrent::check_piece_lazily(tr_piece_index_t const piece, OnPieceChecked on_checked)
 {
-    auto& waiters = piece_check_waiters_[piece];
-    waiters.emplace_back(std::move(on_checked));
-    if (std::size(waiters) > 1U) {
+    auto& entry = piece_check_waiters_[piece];
+    entry.waiters.emplace_back(std::move(on_checked));
+    if (std::size(entry.waiters) > 1U) {
         return; // already being checked
     }
+
+    auto const token = ++next_piece_check_token_;
+    entry.token = token;
 
     session->local_data.test_piece(
         id(),
         piece,
-        [session = this->session](
-            tr_torrent_id_t const tor_id,
-            tr_piece_index_t const tested,
-            tr_error const&,
-            auto const hash) {
+        [session = this->session,
+         token](tr_torrent_id_t const tor_id, tr_piece_index_t const tested, tr_error const&, auto const hash) {
             if (auto* const tor = session->torrents().get(tor_id); tor != nullptr) {
-                tor->on_piece_checked(tested, hash && *hash == tor->piece_hash(tested));
+                tor->on_piece_checked(tested, token, hash && *hash == tor->piece_hash(tested));
             }
         });
 }
 
-void tr_torrent::on_piece_checked(tr_piece_index_t const piece, bool const ok)
+void tr_torrent::on_piece_checked(tr_piece_index_t const piece, uint64_t const token, bool const ok)
 {
-    auto waiters = piece_check_waiters_.extract(piece);
-    if (waiters.empty()) {
+    auto const iter = piece_check_waiters_.find(piece);
+    if (iter == std::end(piece_check_waiters_) || iter->second.token != token) {
         return;
     }
+    auto const waiters = std::move(iter->second.waiters);
+    piece_check_waiters_.erase(iter);
 
     tr_logAddTraceTor(this, fmt::format("[LAZY] tested piece {}, pass=={}", piece, ok));
 
@@ -2916,7 +2936,7 @@ void tr_torrent::on_piece_checked(tr_piece_index_t const piece, bool const ok)
         }
     }
 
-    for (auto const& waiter : waiters.mapped()) {
+    for (auto const& waiter : waiters) {
         waiter(recorded && ok);
     }
 }

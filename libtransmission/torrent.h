@@ -73,6 +73,8 @@ class RenameTest_multifileTorrent_Test;
 class RenameTest_singleFilenameTorrent_Test;
 class TorrentDiskIoTest_hashResultForInvalidatedPieceIsDropped_Test;
 class TorrentDiskIoTest_lazyCheckOfALostPieceIsDropped_Test;
+class TorrentDiskIoTest_stoppingCancelsInFlightLazyPieceCheckAndClosesFiles_Test;
+class TorrentDiskIoTest_canceledLazyPieceCheckDoesNotSettleLaterWaiter_Test;
 class TorrentDiskIoWorkersTest_cancelledVerificationRestoresDeferredPieceHashes_Test;
 class UploadTest;
 
@@ -1155,6 +1157,8 @@ struct tr_torrent {
 private:
     friend class tr::test::TorrentDiskIoTest_hashResultForInvalidatedPieceIsDropped_Test;
     friend class tr::test::TorrentDiskIoTest_lazyCheckOfALostPieceIsDropped_Test;
+    friend class tr::test::TorrentDiskIoTest_stoppingCancelsInFlightLazyPieceCheckAndClosesFiles_Test;
+    friend class tr::test::TorrentDiskIoTest_canceledLazyPieceCheckDoesNotSettleLaterWaiter_Test;
     friend class tr::test::TorrentDiskIoWorkersTest_cancelledVerificationRestoresDeferredPieceHashes_Test;
     friend bool tr_torrentSetMetainfoFromFile(tr_torrent* tor, tr_torrent_metainfo const* metainfo, char const* filename);
     friend tr_torrent* tr_torrentNew(tr_torrent_builder* builder, tr_torrent** setme_duplicate_of);
@@ -1416,10 +1420,16 @@ private:
 
     using OnPieceChecked = std::function<void(bool ok)>;
 
+    struct PieceCheckWaiters {
+        uint64_t token = 0U;
+        std::vector<OnPieceChecked> waiters;
+    };
+
     // Hashes the piece as a tr::LocalData data op, and reports to
     // `on_checked`, maybe before this returns.
     void check_piece_lazily(tr_piece_index_t piece, OnPieceChecked on_checked);
-    void on_piece_checked(tr_piece_index_t piece, bool ok);
+    void on_piece_checked(tr_piece_index_t piece, uint64_t token, bool ok);
+    void cancel_piece_checks();
     void on_file_completed(tr_file_index_t file) const;
     void on_tracker_response(tr_tracker_event const* event);
 
@@ -1479,9 +1489,10 @@ private:
     std::unordered_map<tr_piece_index_t, uint64_t> hash_tokens_;
     uint64_t next_hash_token_ = 0U;
 
-    // Who's waiting on each piece's lazy check. A piece is hashed once,
-    // however many requests for it arrive meanwhile.
-    std::unordered_map<tr_piece_index_t, std::vector<OnPieceChecked>> piece_check_waiters_;
+    // Who's waiting on each piece's lazy check, tagged with a generation token
+    // so a canceled check's result can't settle a later check's waiters.
+    std::unordered_map<tr_piece_index_t, PieceCheckWaiters> piece_check_waiters_;
+    uint64_t next_piece_check_token_ = 0U;
 
     tr_labels_t labels_;
 
