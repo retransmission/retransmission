@@ -1070,7 +1070,7 @@ void DetailsDialog::onOpenRequested(QString const& path) const
     }
 
     for (auto const* const tor : details_.torrents()) {
-        auto const local_file_path = Utils::qstringFromUtf8(tor->download_dir().sv()) + QLatin1Char('/') + path;
+        auto const local_file_path = Utils::qstringFromUtf8(tor->current_dir().sv()) + QLatin1Char('/') + path;
 
         if (!QFile::exists(local_file_path)) {
             continue;
