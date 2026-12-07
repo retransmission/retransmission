@@ -115,6 +115,8 @@ struct ReadOp {
 
 struct TestOp {
     tr_piece_index_t piece;
+    // the piece's bytes, for the gate
+    tr_byte_span_t span;
     LocalData::OnTest on_test;
 };
 
@@ -231,9 +233,8 @@ public:
         Gate& gate_;
     };
 
-    AdmissionGate(LocalData::DescriptorProvider const& provider, Dispatch dispatch)
-        : provider_{ provider }
-        , dispatch_{ std::move(dispatch) }
+    explicit AdmissionGate(Dispatch dispatch)
+        : dispatch_{ std::move(dispatch) }
     {
     }
 
@@ -277,7 +278,7 @@ public:
     void submit(tr_torrent_id_t const id, QueuedOp&& op)
     {
         auto& gate = gates_[id];
-        auto const span = span_of(id, op);
+        auto const span = span_of(op);
         if (std::holds_alternative<BarrierOp>(op) || (span && (is_blocked(gate, *span) || waits_for_write(gate, op, *span)))) {
             gate.queue.emplace_back(std::move(op));
         } else {
@@ -413,9 +414,8 @@ private:
             !overlaps_running_read(gate, *barrier.span);
     }
 
-    // The bytes a data op touches. Nothing for a barrier, or for a hash
-    // whose torrent is gone.
-    [[nodiscard]] std::optional<tr_byte_span_t> span_of(tr_torrent_id_t const id, QueuedOp const& op) const
+    // The bytes a data op touches. Nothing for a barrier.
+    [[nodiscard]] static std::optional<tr_byte_span_t> span_of(QueuedOp const& op) noexcept
     {
         if (auto const* const read = std::get_if<ReadOp>(&op); read != nullptr) {
             return read->span;
@@ -430,9 +430,7 @@ private:
         }
 
         if (auto const* const test = std::get_if<TestOp>(&op); test != nullptr) {
-            if (auto const desc = provider_(id); desc && test->piece < desc->block_info.piece_count()) {
-                return desc->block_info.byte_span_for_piece(test->piece);
-            }
+            return test->span;
         }
 
         return {};
@@ -476,7 +474,7 @@ private:
                 continue;
             }
 
-            if (auto const span = span_of(id, gate.queue.front()); span && waits_for_write(gate, gate.queue.front(), *span)) {
+            if (auto const span = span_of(gate.queue.front()); span && waits_for_write(gate, gate.queue.front(), *span)) {
                 return; // that write's completion calls advance() again
             }
 
@@ -493,7 +491,6 @@ private:
         return it->second;
     }
 
-    LocalData::DescriptorProvider const& provider_;
     Dispatch dispatch_;
     std::map<tr_torrent_id_t, Gate> gates_;
 };
@@ -530,7 +527,7 @@ public:
         , board_{ board }
         , provider_{ std::move(provider) }
         , marshal_{ std::move(marshal) }
-        , gate_{ provider_, [this](tr_torrent_id_t const id, QueuedOp&& op) { dispatch(id, std::move(op)); } }
+        , gate_{ [this](tr_torrent_id_t const id, QueuedOp&& op) { dispatch(id, std::move(op)); } }
         , read_buf_pool_{ std::min(std::max(n_workers, size_t{ 1U }) * 2U, size_t{ 16U }) }
         , retained_{ retained_bytes }
     {
@@ -581,7 +578,15 @@ public:
 
     void test_piece(tr_torrent_id_t const id, tr_piece_index_t const piece, OnTest on_test) override
     {
-        gate_.submit(id, TestOp{ .piece = piece, .on_test = std::move(on_test) });
+        auto const desc = provider_(id);
+        if (!desc || piece >= desc->block_info.piece_count()) {
+            std::move(on_test)(id, piece, tr_error::from_errno(EINVAL), {});
+            return;
+        }
+
+        gate_.submit(
+            id,
+            TestOp{ .piece = piece, .span = desc->block_info.byte_span_for_piece(piece), .on_test = std::move(on_test) });
     }
 
     void hash_span(tr_torrent_id_t const id, tr_byte_span_t const span, std::unique_ptr<tr_sha1> sha, OnHashSpan on_hashed)
@@ -1073,8 +1078,7 @@ private:
     struct PendingTest {
         tr_torrent_id_t tor_id;
         std::shared_ptr<StorageDescriptor const> desc;
-        tr_piece_index_t piece;
-        OnTest on_test;
+        TestOp op;
     };
 
     // A span of a verify the gate admitted, waiting for a worker.
@@ -1379,17 +1383,12 @@ private:
     void admit_test(tr_torrent_id_t const id, TestOp op)
     {
         auto desc = provider_(id);
-        if (!desc || op.piece >= desc->block_info.piece_count()) {
+        if (!desc) {
             std::move(op.on_test)(id, op.piece, tr_error::from_errno(EINVAL), {});
             return;
         }
 
-        auto const span = desc->block_info.byte_span_for_piece(op.piece);
-        admit_hash(
-            id,
-            span,
-            pending_tests_,
-            PendingTest{ .tor_id = id, .desc = std::move(desc), .piece = op.piece, .on_test = std::move(op.on_test) });
+        admit_hash(pending_tests_, PendingTest{ .tor_id = id, .desc = std::move(desc), .op = std::move(op) });
     }
 
     void admit_hash_span(tr_torrent_id_t const id, HashSpanOp op)
@@ -1400,19 +1399,14 @@ private:
             return;
         }
 
-        auto const span = op.span;
-        admit_hash(
-            id,
-            span,
-            pending_hash_spans_,
-            PendingHashSpan{ .tor_id = id, .desc = std::move(desc), .op = std::move(op) });
+        admit_hash(pending_hash_spans_, PendingHashSpan{ .tor_id = id, .desc = std::move(desc), .op = std::move(op) });
     }
 
-    // Registers a hash of `span` on the gate and hands it to the workers.
+    // Registers a hash of `pending.op.span` on the gate and hands it to the workers.
     template<typename Pending>
-    void admit_hash(tr_torrent_id_t const id, tr_byte_span_t const span, std::deque<Pending>& queue, Pending pending)
+    void admit_hash(std::deque<Pending>& queue, Pending pending)
     {
-        gate_.begin_hash(id, span);
+        gate_.begin_hash(pending.tor_id, pending.op.span);
 
         {
             auto const lock = std::scoped_lock{ work_mutex_ };
@@ -2121,35 +2115,28 @@ private:
         return sha.finish();
     }
 
-    void exec_test(PendingTest op, std::vector<uint8_t>& scratch)
+    void exec_test(PendingTest pending, std::vector<uint8_t>& scratch)
     {
         TR_PROFILE_SCOPE("storage.test_piece");
-        auto const& block_info = op.desc->block_info;
-        auto const piece_span = block_info.byte_span_for_piece(op.piece);
+        auto& op = pending.op;
         auto hash = tr_sha1_digest_t{};
         auto error = tr_error{};
 
-        if (auto const blocks = retained_.take(op.tor_id, op.piece); !std::empty(blocks)) {
+        if (auto const blocks = retained_.take(pending.tor_id, op.piece); !std::empty(blocks)) {
             TR_PROFILE_SCOPE("storage.hash_retained_buffers");
-            hash = hash_retained_piece(block_info, op.piece, blocks);
+            hash = hash_retained_piece(pending.desc->block_info, op.piece, blocks);
             hashes_from_buffers_.fetch_add(1U, std::memory_order_relaxed);
         } else {
-            error = tr_ioRecalculateHash(*op.desc, open_files_, op.piece, hash, scratch);
+            error = tr_ioRecalculateHash(*pending.desc, open_files_, op.piece, hash, scratch);
             hashes_from_disk_.fetch_add(1U, std::memory_order_relaxed);
         }
 
-        op.desc.reset();
+        pending.desc.reset();
 
-        post_completion([this,
-                         id = op.tor_id,
-                         piece = op.piece,
-                         piece_span,
-                         on_test = std::move(op.on_test),
-                         error = std::move(error),
-                         hash] mutable {
+        post_completion([this, id = pending.tor_id, op = std::move(op), error = std::move(error), hash] mutable {
             auto hold = gate_.hold(id);
-            hold.end_hash(piece_span);
-            std::move(on_test)(id, piece, error, !error ? std::optional<tr_sha1_digest_t>{ hash } : std::nullopt);
+            hold.end_hash(op.span);
+            std::move(op.on_test)(id, op.piece, error, !error ? std::optional<tr_sha1_digest_t>{ hash } : std::nullopt);
         });
     }
 
