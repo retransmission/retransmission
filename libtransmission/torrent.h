@@ -27,6 +27,7 @@
 
 #include <sigslot/signal.hpp>
 
+#include <small/set.hpp>
 #include <small/vector.hpp>
 
 #include "libtransmission/announce-list.h"
@@ -385,9 +386,9 @@ struct tr_torrent {
     // True if the block is ours, or will be once its write or its
     // piece's hash finishes. Peers use this instead of has_block() to
     // tell whether they still need a block.
-    [[nodiscard]] constexpr auto has_block_or_pending(tr_block_index_t const block) const
+    [[nodiscard]] bool has_block_or_pending(tr_block_index_t const block) const
     {
-        return has_block(block) || blocks_pending_write_.test(block) || blocks_awaiting_hash_.test(block);
+        return has_block(block) || blocks_pending_write_.test(block) || blocks_awaiting_hash_.contains(block);
     }
 
     [[nodiscard]] auto has_blocks(tr_block_span_t span) const
@@ -1291,6 +1292,8 @@ private:
     // piece was hashed, so a hash of an older version is dropped.
     void test_pieces(std::span<tr_piece_index_t const> pieces);
 
+    [[nodiscard]] size_t count_blocks_awaiting_hash(tr_block_span_t span) const;
+
     // True if each of the piece's blocks is written: counted, or held
     // back until the piece's hash passes.
     [[nodiscard]] bool is_piece_written(tr_piece_index_t piece) const;
@@ -1482,7 +1485,7 @@ private:
     // Written blocks that complete a piece whose hash hasn't passed.
     // completion_ counts them once it passes, so it never counts a
     // piece that might be bad.
-    tr_bitfield blocks_awaiting_hash_ = tr_bitfield{ 0 };
+    small::set<tr_block_index_t> blocks_awaiting_hash_;
 
     // which version of a piece each in-flight hash is checking.
     // An entry lives only as long as its hash.

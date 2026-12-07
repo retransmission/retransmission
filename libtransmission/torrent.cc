@@ -890,7 +890,7 @@ void tr_torrent::on_metainfo_updated()
     files_wanted_ = tr_files_wanted{ &fpm_ };
     checked_pieces_ = tr_bitfield{ static_cast<size_t>(piece_count()) };
     blocks_pending_write_ = tr_bitfield{ static_cast<size_t>(block_count()) };
-    blocks_awaiting_hash_ = tr_bitfield{ static_cast<size_t>(block_count()) };
+    blocks_awaiting_hash_.clear();
     cancel_piece_checks();
     invalidate_storage_descriptor();
 }
@@ -1746,7 +1746,7 @@ void tr_torrentVerify(tr_torrent* const torrent_in)
 
             // the verify decides every piece from what's on disk
             torrent->hash_tokens_.clear();
-            torrent->blocks_awaiting_hash_.set_has_none();
+            torrent->blocks_awaiting_hash_.clear();
             torrent->cancel_piece_checks();
             session->verify_add(torrent, has_local_data);
         });
@@ -2397,7 +2397,9 @@ void tr_torrent::on_piece_failed(tr_piece_index_t const piece)
     // download every block again, held back or not
     set_has_piece(piece, false);
     auto const [begin, end] = block_span_for_piece(piece);
-    blocks_awaiting_hash_.unset_span(begin, end);
+    if (auto const first = blocks_awaiting_hash_.lower_bound(begin); first != std::end(blocks_awaiting_hash_) && *first < end) {
+        blocks_awaiting_hash_.erase(first, std::lower_bound(first, std::end(blocks_awaiting_hash_), end));
+    }
     set_dirty(); // the resume file lists this piece's blocks
     set_needs_completeness_check();
     got_bad_piece_(this, piece);
@@ -2408,7 +2410,8 @@ void tr_torrent::test_pieces(std::span<tr_piece_index_t const> const pieces)
     // Register every hash before starting any. A hash may finish before
     // its enqueue call returns, and a block the pieces share must still
     // wait for the others.
-    auto tokens = std::vector<std::pair<tr_piece_index_t, uint64_t>>{};
+    auto tokens = small::vector<std::pair<tr_piece_index_t, uint64_t>, 2U>{};
+    tokens.reserve(std::size(pieces));
     for (auto const piece : pieces) {
         auto const token = ++next_hash_token_;
         hash_tokens_.insert_or_assign(piece, token);
@@ -2454,34 +2457,58 @@ void tr_torrent::test_pieces(std::span<tr_piece_index_t const> const pieces)
     }
 }
 
+size_t tr_torrent::count_blocks_awaiting_hash(tr_block_span_t const span) const
+{
+    if (std::empty(blocks_awaiting_hash_)) {
+        return 0U;
+    }
+
+    auto const first = blocks_awaiting_hash_.lower_bound(span.begin);
+    if (first == std::end(blocks_awaiting_hash_) || *first >= span.end) {
+        return 0U;
+    }
+
+    return static_cast<size_t>(std::distance(first, std::lower_bound(first, std::end(blocks_awaiting_hash_), span.end)));
+}
+
 bool tr_torrent::is_piece_written(tr_piece_index_t const piece) const
 {
     // no block is both counted and held
-    auto const [begin, end] = block_span_for_piece(piece);
-    return completion_.count_missing_blocks_in_piece(piece) == blocks_awaiting_hash_.count(begin, end);
+    return completion_.count_missing_blocks_in_piece(piece) == count_blocks_awaiting_hash(block_span_for_piece(piece));
 }
 
 void tr_torrent::count_written_blocks(tr_block_span_t const span)
 {
+    if (std::empty(blocks_awaiting_hash_)) {
+        return;
+    }
+
     auto const is_hashing = [this](tr_piece_index_t const piece) {
         return hash_tokens_.contains(piece);
     };
 
-    for (auto block = span.begin; block < span.end; ++block) {
-        if (!blocks_awaiting_hash_.test(block)) {
-            continue;
-        }
-
+    auto ready = small::vector<tr_block_index_t, 4U>{};
+    for (
+        auto it = blocks_awaiting_hash_.lower_bound(span.begin); it != std::end(blocks_awaiting_hash_) && *it < span.end;
+        ++it) {
+        auto const block = *it;
         auto const first_piece = block_loc(block).piece;
         auto const last_piece = block_last_loc(block).piece;
-        if (std::ranges::any_of(std::views::iota(first_piece, last_piece + 1U), is_hashing)) {
+        if (!std::ranges::any_of(std::views::iota(first_piece, last_piece + 1U), is_hashing)) {
+            ready.push_back(block);
+        }
+    }
+
+    for (auto const block : ready) {
+        if (blocks_awaiting_hash_.erase(block) == 0U) {
             continue;
         }
 
-        blocks_awaiting_hash_.unset(block);
         completion_.add_block(block);
         set_dirty();
 
+        auto const first_piece = block_loc(block).piece;
+        auto const last_piece = block_last_loc(block).piece;
         for (auto piece = first_piece; piece <= last_piece; ++piece) {
             if (has_piece(piece)) {
                 on_piece_completed(piece);
@@ -2563,16 +2590,30 @@ void tr_torrent::on_block_written(tr_block_index_t const block, tr_error const& 
         return;
     }
 
-    // Hold the block back while any piece it completes is hashed.
-    blocks_awaiting_hash_.set(block);
-    auto pieces = std::vector<tr_piece_index_t>{};
-    for (auto piece = block_loc(block).piece, last = block_last_loc(block).piece; piece <= last; ++piece) {
-        if (is_piece_written(piece)) {
+    auto const first_piece = block_loc(block).piece;
+    auto const last_piece = block_last_loc(block).piece;
+
+    auto pieces = small::vector<tr_piece_index_t, 2U>{};
+    for (auto piece = first_piece; piece <= last_piece; ++piece) {
+        auto const missing = completion_.count_missing_blocks_in_piece(piece);
+        if (missing > std::size(blocks_awaiting_hash_) + 1U) {
+            continue;
+        }
+        auto const held = missing == 1U ? size_t{} : count_blocks_awaiting_hash(block_span_for_piece(piece));
+        TR_ASSERT(missing >= held + 1U);
+        if (missing == held + 1U) {
             pieces.push_back(piece);
         }
     }
-    test_pieces(pieces);
-    count_written_blocks({ .begin = block, .end = block + 1U });
+
+    if (std::empty(pieces)) {
+        completion_.add_block(block);
+        set_dirty();
+    } else {
+        // Hold the block back while any piece it completes is hashed.
+        blocks_awaiting_hash_.insert(block);
+        test_pieces(pieces);
+    }
     maybe_finish_stop_close();
 }
 
