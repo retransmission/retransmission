@@ -6,11 +6,11 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
-#include <list>
 #include <memory>
 #include <mutex>
 #include <thread>
 #include <utility> // for std::move(), std::swap()
+#include <vector>
 
 #include <csignal>
 
@@ -186,11 +186,16 @@ public:
 
     void queue(callback_t&& func) override
     {
-        work_queue_mutex_.lock();
-        work_queue_.emplace_back(std::move(func));
-        work_queue_mutex_.unlock();
+        auto need_notify = false;
+        {
+            auto const lock = std::scoped_lock{ work_queue_mutex_ };
+            need_notify = std::empty(work_queue_);
+            work_queue_.emplace_back(std::move(func));
+        }
 
-        event_active(work_queue_event_.get(), 0, {});
+        if (need_notify) {
+            event_active(work_queue_event_.get(), 0, {});
+        }
     }
 
     void run(callback_t&& func) override
@@ -203,7 +208,7 @@ public:
     }
 
 private:
-    using work_queue_t = std::list<callback_t>;
+    using work_queue_t = std::vector<callback_t>;
 
     void session_thread_func(struct event_base* evbase)
     {
@@ -247,14 +252,21 @@ private:
         TR_ASSERT(am_in_session_thread());
 
         // steal the work queue
-        auto work_queue_lock = std::unique_lock(work_queue_mutex_);
-        auto work_queue = work_queue_t{};
-        std::swap(work_queue, work_queue_);
-        work_queue_lock.unlock();
+        auto work_queue = std::exchange(work_queue_scratch_, {});
+        {
+            auto const work_queue_lock = std::scoped_lock{ work_queue_mutex_ };
+            std::swap(work_queue, work_queue_);
+        }
 
         // process the work queue
         for (auto const& func : work_queue) {
             func();
+        }
+        work_queue.clear();
+
+        static auto constexpr MaxRetainedQueueCapacity = size_t{ 256U };
+        if (work_queue.capacity() <= MaxRetainedQueueCapacity) {
+            work_queue_scratch_ = std::move(work_queue);
         }
     }
 
@@ -264,6 +276,7 @@ private:
     };
 
     work_queue_t work_queue_;
+    work_queue_t work_queue_scratch_;
     std::mutex work_queue_mutex_;
 
     std::thread thread_;
