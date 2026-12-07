@@ -136,7 +136,7 @@ std::set<tr_verifier::Node>::const_iterator tr_verifier::find_runnable(Node cons
     return std::end(todo_);
 }
 
-void tr_verifier::activate(std::set<Node>::const_iterator const iter)
+void tr_verifier::activate(std::set<Node>::const_iterator const& iter)
 {
     auto& active = active_.emplace(std::move(todo_.extract(iter).value()));
     ++active_token_;

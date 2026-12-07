@@ -116,7 +116,7 @@ private:
 
     void step();
     [[nodiscard]] std::set<Node>::const_iterator find_runnable(Node const* limit = nullptr) const;
-    void activate(std::set<Node>::const_iterator iter);
+    void activate(std::set<Node>::const_iterator const& iter);
     [[nodiscard]] tr_byte_span_t next_span(Node const& node) const;
     void start_next();
     void report_missing(Node& active);

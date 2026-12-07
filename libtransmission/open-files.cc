@@ -282,15 +282,19 @@ tr_open_files::Handle tr_open_files::get(
     return file;
 }
 
-void tr_open_files::Opening::release(std::unique_lock<std::mutex> lock)
+void tr_open_files::Opening::release(std::unique_lock<std::mutex> lock) noexcept
 {
     TR_ASSERT(lock.owns_lock() && lock.mutex() == &owner_.mutex_);
     TR_ASSERT(active_);
     active_ = false;
 
-    owner_.opening_.erase(path_);
-    auto const notify = owner_.opening_waiters_ != 0U;
-    lock.unlock();
+    auto notify = false;
+    {
+        // Scope-exit unlocks noexcept; lock.unlock() can throw std::system_error and ~Opening() calls this.
+        auto const held = std::move(lock);
+        owner_.opening_.erase(path_);
+        notify = owner_.opening_waiters_ != 0U;
+    }
     if (notify) {
         owner_.opening_cv_.notify_all();
     }

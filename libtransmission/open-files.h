@@ -160,7 +160,7 @@ private:
 
         // Takes ownership of a lock on `owner_.mutex_`. Removes the entry,
         // unlocks it, and wakes any thread waiting on this path.
-        void release(std::unique_lock<std::mutex> lock);
+        void release(std::unique_lock<std::mutex> lock) noexcept;
 
     private:
         tr_open_files& owner_;
