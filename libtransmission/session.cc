@@ -1335,7 +1335,7 @@ tr::LocalData::DescriptorProvider tr_session::storage_descriptor_provider()
     };
 }
 
-void tr_session::closeImplPart1(std::promise<void>* closed_promise, std::chrono::milliseconds const tracker_wait)
+void tr_session::closeImplPart1(std::promise<void>* const closed_promise, std::chrono::milliseconds const tracker_wait)
 {
     close_phase_ = tr_close_phase::Quiescing;
 
@@ -1391,17 +1391,23 @@ void tr_session::closeImplPart1(std::promise<void>* closed_promise, std::chrono:
     // new tasks.
     this->web_->startShutdown(tracker_wait);
 
-    // recycle the now-unused save_timer_ here to wait for the disk and the trackers
+    // recycle the now-unused save_timer_ if shutdown needs to poll for disk or trackers
     TR_ASSERT(!save_timer_);
     auto const now = std::chrono::steady_clock::now();
     close_tracker_deadline_ = now + tracker_wait;
     next_slow_close_log_ = now + SlowCloseLogInterval;
-    save_timer_ = timerMaker().create([this, closed_promise] { closeImplPart2(closed_promise); });
-    save_timer_->start_repeating(50ms);
+    queue_session_thread([this, closed_promise] { closeImplPart2(closed_promise); });
 }
 
-void tr_session::closeImplPart2(std::promise<void>* closed_promise)
+void tr_session::closeImplPart2(std::promise<void>* const closed_promise)
 {
+    auto const retry_later = [this, closed_promise] {
+        if (!save_timer_) {
+            save_timer_ = timerMaker().create([this, closed_promise] { closeImplPart2(closed_promise); });
+        }
+        save_timer_->start_single_shot(50ms);
+    };
+
     auto const [n_sent, n_answered] = announcer_->stopsSentAndAnswered();
     close_stops_sent_ = n_sent;
     close_stops_answered_ = n_answered;
@@ -1423,6 +1429,7 @@ void tr_session::closeImplPart2(std::promise<void>* closed_promise)
         if (!local_data.try_finish_shutdown()) {
             log_slow_close();
             announcer_->upkeep();
+            retry_later();
             return;
         }
 
@@ -1440,6 +1447,7 @@ void tr_session::closeImplPart2(std::promise<void>* closed_promise)
         std::chrono::steady_clock::now() < close_tracker_deadline_.load()) {
         close_phase_ = tr_close_phase::WaitingTrackers;
         announcer_->upkeep();
+        retry_later();
         return;
     }
 
