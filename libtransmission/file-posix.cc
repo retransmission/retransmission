@@ -14,10 +14,10 @@
 #include <cstdio> // remove, rename
 #include <cstdlib> // mkdtemp, mkstemp, realpath
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <string>
-#include <vector>
 
 #include <fcntl.h> /* O_LARGEFILE, posix_fadvise(), [posix_]fallocate(), fcntl() */
 #include <sys/stat.h>
@@ -371,12 +371,12 @@ bool tr_sys_path_copy(
         if (lseek(in, 0, SEEK_SET) == -1 || lseek(out, 0, SEEK_SET) == -1) {
             error->set_from_errno(errno);
         } else {
-            auto buf = std::vector<char>(Buflen);
+            auto const buf = std::make_unique_for_overwrite<char[]>(Buflen); // NOLINT(modernize-avoid-c-arrays)
             while (file_size > 0U) {
                 uint64_t const chunk_size = std::min(file_size, uint64_t{ Buflen });
                 uint64_t bytes_read = 0;
 
-                if (!tr_sys_file_read(in, std::data(buf), chunk_size, &bytes_read, error)) {
+                if (!tr_sys_file_read(in, buf.get(), chunk_size, &bytes_read, error)) {
                     break;
                 }
 
@@ -388,7 +388,7 @@ bool tr_sys_path_copy(
                 uint64_t written = 0;
                 while (written < bytes_read) {
                     uint64_t chunk_written = 0;
-                    if (!tr_sys_file_write(out, std::data(buf) + written, bytes_read - written, &chunk_written, error)) {
+                    if (!tr_sys_file_write(out, buf.get() + written, bytes_read - written, &chunk_written, error)) {
                         break;
                     }
                     written += chunk_written;
