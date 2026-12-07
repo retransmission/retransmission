@@ -146,8 +146,9 @@ private:
     // True while step() waits for the backend, which may answer before it returns.
     bool in_step_ = false;
 
-    std::unique_ptr<tr::Timer> const step_timer_;
-
     std::chrono::milliseconds sleep_per_seconds_during_verify_ = {};
     std::chrono::steady_clock::time_point last_slept_at_;
+
+    // Destroyed first so no timer callback runs against torn-down state.
+    std::unique_ptr<tr::Timer> const step_timer_;
 };

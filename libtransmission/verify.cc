@@ -64,6 +64,9 @@ void tr_verifier::remove(tr_torrent_id_t const id)
         iter != std::end(todo_)) {
         auto node = todo_.extract(iter);
         node.value().mediator->on_verify_done(true);
+        if (!active_ && std::empty(todo_)) {
+            step_timer_->stop();
+        }
     }
 }
 
@@ -291,6 +294,11 @@ bool tr_verifier::sleep_due() const
 
 void tr_verifier::schedule_step()
 {
+    if (!active_ && std::empty(todo_)) {
+        step_timer_->stop();
+        return;
+    }
+
     if (sleep_due()) {
         last_slept_at_ = std::chrono::steady_clock::now();
         step_timer_->start_single_shot(sleep_per_seconds_during_verify_);
