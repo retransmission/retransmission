@@ -453,6 +453,12 @@ public:
     using Settings = tr::SessionSettings;
 
     explicit tr_session(std::string_view config_dir, tr::Settings const& settings, tr_torrent_remove_func func);
+    ~tr_session();
+
+    tr_session(tr_session const&) = delete;
+    tr_session(tr_session&&) = delete;
+    tr_session& operator=(tr_session const&) = delete;
+    tr_session& operator=(tr_session&&) = delete;
 
     [[nodiscard]] std::string_view sessionId() const
     {

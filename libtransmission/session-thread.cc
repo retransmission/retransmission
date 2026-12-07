@@ -157,6 +157,15 @@ public:
 
     ~tr_session_thread_impl() override
     {
+        stop();
+    }
+
+    void stop() override
+    {
+        if (!thread_.joinable()) {
+            return;
+        }
+
         TR_ASSERT(!am_in_session_thread());
         TR_ASSERT(is_looping_);
 
@@ -230,7 +239,7 @@ private:
         event_base_once(evbase, -1, EV_TIMEOUT, ToggleLooping, this, nullptr);
 
         // Start the first event loop. This is the steady-state loop that runs
-        // continuously until `this` is destroyed. See: ~tr_session_thread_impl()
+        // continuously until `stop()` is called. See: stop()
         TR_ASSERT(!is_shutting_down_);
         event_base_loop(evbase, EVLOOP_NO_EXIT_ON_EMPTY);
 

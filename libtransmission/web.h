@@ -176,6 +176,9 @@ public:
     // those marked finish_at_shutdown, which may run until the deadline.
     void startShutdown(std::chrono::milliseconds /*deadline*/);
 
+    // Cancel all tasks and join the curl thread. Idempotent.
+    void stop();
+
     void network_changed();
 
     [[nodiscard]] bool is_idle() const;

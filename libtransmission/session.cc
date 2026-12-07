@@ -2336,6 +2336,15 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
     }
 }
 
+tr_session::~tr_session()
+{
+    // Stop background callback producers and drain the session thread before
+    // member destructors run, so queued callbacks and timers never touch
+    // partially destroyed session state.
+    web_->stop();
+    session_thread_->stop();
+}
+
 void tr_session::addIncoming(std::shared_ptr<tr_peer_socket> socket)
 {
     tr_peerMgrAddIncoming(peer_mgr_.get(), std::move(socket));
