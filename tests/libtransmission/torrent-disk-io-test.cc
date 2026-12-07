@@ -1545,6 +1545,43 @@ TEST_F(TorrentAdminOpsTest, doneStepRunsAfterTheMoveOutAndSeesTheDownloadDir)
     tr_sessionSetCompletenessCallback(session_, nullptr);
 }
 
+TEST_F(TorrentAdminOpsTest, staleCompletionDoesNotMoveIncompleteTorrent)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    auto const download_dir = std::string{ tor->download_dir().sv() };
+    auto const incomplete_dir = std::string{ tor->incomplete_dir().sv() };
+    auto const subpath = std::string{ tor->file_subpath(1U) };
+
+    // Hold the session thread briefly so two off-thread completeness toggles
+    // run before the queued finish_completion() callback executes.
+    auto entered = std::promise<void>{};
+    auto release = std::promise<void>{};
+    auto const allow_continue = release.get_future();
+    session_->run_in_session_thread([&entered, &allow_continue] {
+        entered.set_value();
+        allow_continue.wait();
+    });
+    entered.get_future().wait();
+
+    auto const file = tr_file_index_t{ 0U };
+    tor->set_files_wanted(std::span{ &file, 1U }, false);
+    EXPECT_TRUE(tor->is_done());
+    tor->set_files_wanted(std::span{ &file, 1U }, true);
+    EXPECT_FALSE(tor->is_done());
+
+    release.set_value();
+
+    blockingRunInSessionThread([&] {
+        EXPECT_FALSE(tor->is_done());
+        EXPECT_FALSE(tor->completion_move_pending());
+        EXPECT_FALSE(session_->local_data.admin_op_pending(tor->id()));
+        EXPECT_EQ(incomplete_dir, tor->current_dir().sv());
+        EXPECT_TRUE(fileExists(incomplete_dir, subpath));
+        EXPECT_FALSE(fileExists(download_dir, subpath));
+        EXPECT_TRUE(diskIsIdle());
+    });
+}
+
 TEST_F(TorrentAdminOpsTest, renameAppliesItsNamesAfterTheDiskStep)
 {
     static auto constexpr OldName = "files-filled-with-zeroes"sv;

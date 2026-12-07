@@ -1107,7 +1107,9 @@ void tr_torrent::init(tr_torrent_builder const& builder)
     // That's up to the session that holds the config dir.
     if (completion_move_pending_ && is_done() && session->mayWriteConfigDir()) {
         session->queue_session_thread([session = this->session, tor_id = id()] {
-            if (auto* const tor = session->torrents().get(tor_id); tor != nullptr) {
+            auto const lock = session->unique_lock();
+            if (auto* const tor = session->torrents().get(tor_id);
+                tor != nullptr && !tor->is_deleting_ && tor->completion_move_pending_ && tor->is_done()) {
                 tor->finish_completion(false, false, true);
             }
         });
@@ -1949,10 +1951,12 @@ void tr_torrent::leave_incomplete_dir(bool const clear_killed_move, tr::LocalDat
     }
 
     // Decide when the move starts, once the set-locations queued before
-    // it have landed. Skip it if one of them took the files elsewhere.
-    auto parent = [session = this->session, tor_id = id()] -> std::string {
+    // it have landed. Skip it if one of them took the files elsewhere,
+    // or if the torrent is being deleted or is no longer on this completion.
+    auto parent = [session = this->session, tor_id = id(), completeness_token = completeness_token_] -> std::string {
+        auto const lock = session->unique_lock();
         auto const* const tor = session->torrents().get(tor_id);
-        if (tor == nullptr) {
+        if (tor == nullptr || tor->is_deleting_ || tor->completeness_token_ != completeness_token) {
             return {};
         }
 
@@ -1971,6 +1975,8 @@ void tr_torrent::leave_incomplete_dir(bool const clear_killed_move, tr::LocalDat
                 on_moved(tor_id);
             }
         });
+    // Analyzer false positive: the std::function moved into the move's barrier still owns the closure.
+    // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
 }
 
 void tr_torrent::recheck_completeness()
@@ -2026,47 +2032,47 @@ void tr_torrent::finish_completion(bool const recent_change, bool const was_runn
 
     // The rest waits until the files are where they end up.
     // The done script, for one, is told where they are.
-    auto finish =
-        [session = this->session, recent_change, was_running, token = completeness_token_](tr_torrent_id_t const tor_id) {
-            auto* const tor = session->torrents().get(tor_id);
-            if (tor == nullptr) {
-                return;
-            }
+    auto const token = completeness_token_;
+    auto finish = [session = this->session, recent_change, was_running, token](tr_torrent_id_t const tor_id) {
+        auto const lock = session->unique_lock();
+        auto* const tor = session->torrents().get(tor_id);
+        // Skip it if a removal is queued, or if the completeness changed again.
+        // A newer completion queues its own done step.
+        if (tor == nullptr || tor->is_deleting_ || tor->completeness_token_ != token) {
+            return;
+        }
 
-            // Skip it if a removal is queued, or if the completeness changed again.
-            // A newer completion queues its own done step.
-            auto const lock = tor->unique_lock();
-            if (tor->is_deleting_ || tor->completeness_token_ != token) {
-                return;
-            }
-
-            tor->done_(tor, recent_change);
-            session->onTorrentCompletenessChanged(tor_id, tor->completeness_, was_running);
-            tor->completion_move_pending_ = false;
-            tor->set_dirty();
-            tor->mark_changed();
-            tor->save_resume_file();
-            callScriptIfEnabled(tor, TR_SCRIPT_ON_TORRENT_DONE);
-        };
+        tor->done_(tor, recent_change);
+        session->onTorrentCompletenessChanged(tor_id, tor->completeness_, was_running);
+        tor->completion_move_pending_ = false;
+        tor->set_dirty();
+        tor->mark_changed();
+        tor->save_resume_file();
+        callScriptIfEnabled(tor, TR_SCRIPT_ON_TORRENT_DONE);
+    };
 
     // Clients call this on their own threads too, but disk ops
     // must be enqueued from the session thread. `finish` runs only
     // once the files reach their final directory (or if no move was
     // needed), so a failed move keeps completion_move_pending_ set
     // and skips the done step.
-    session->run_in_session_thread([session = this->session, tor_id = id(), after_kill, finish = std::move(finish)] mutable {
-        if (auto* const tor = session->torrents().get(tor_id); tor != nullptr) {
-            auto const lock = tor->unique_lock();
+    session->run_in_session_thread(
+        [session = this->session, tor_id = id(), token, after_kill, finish = std::move(finish)] mutable {
+            auto const lock = session->unique_lock();
+            if (auto* const tor = session->torrents().get(tor_id); tor != nullptr) {
+                if (tor->is_deleting_ || tor->completeness_token_ != token) {
+                    return;
+                }
 
-            if (!std::empty(tor->incomplete_dir())) {
-                tor->completion_move_pending_ = true;
-                tor->set_dirty();
-                tor->save_resume_file();
+                if (!std::empty(tor->incomplete_dir())) {
+                    tor->completion_move_pending_ = true;
+                    tor->set_dirty();
+                    tor->save_resume_file();
+                }
+
+                tor->leave_incomplete_dir(after_kill, std::move(finish));
             }
-
-            tor->leave_incomplete_dir(after_kill, std::move(finish));
-        }
-    });
+        });
 }
 
 // --- File DND
