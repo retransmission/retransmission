@@ -29,6 +29,7 @@
 
 #include <libtransmission-app/add-data.h>
 #include <libtransmission-app/interop.h>
+#include <libtransmission-app/open-path.h>
 #include <libtransmission-app/rpc-client.h>
 #include <libtransmission-app/session-poller.h>
 #include <libtransmission-app/session.h>
@@ -145,6 +146,7 @@ private:
         int total_count = 0;
         int queued_count = 0;
         int stopped_count = 0;
+        int openable_count = 0;
     };
 
     // Every method here is one call into something Impl already does.
@@ -345,10 +347,14 @@ Application::Impl::counts_data Application::Impl::get_selected_torrent_counts() 
 {
     counts_data counts;
 
-    wind_->for_each_selected_torrent([&counts](auto const& torrent) {
+    wind_->for_each_selected_torrent([this, &counts](auto const& torrent) {
         ++counts.total_count;
 
         auto const& tor = torrent->get_shared();
+
+        if (tr::app::can_open_path(*core_, tor)) {
+            ++counts.openable_count;
+        }
 
         if (tor.is_queued()) {
             ++counts.queued_count;
@@ -389,7 +395,7 @@ bool Application::Impl::refresh_actions()
         gtr_action_set_sensitive("queue-move-down", has_selection);
         gtr_action_set_sensitive("queue-move-bottom", has_selection);
         gtr_action_set_sensitive("show-torrent-properties", has_selection);
-        gtr_action_set_sensitive("open-torrent-folder", sel_counts.total_count == 1);
+        gtr_action_set_sensitive("open-torrent-folder", sel_counts.total_count == 1 && sel_counts.openable_count == 1);
         gtr_action_set_sensitive("copy-magnet-link-to-clipboard", sel_counts.total_count == 1);
 
         bool const can_update = wind_ != nullptr &&
@@ -801,8 +807,15 @@ bool Application::Impl::winclose()
 
 void Application::Impl::rowChangedCB(tr::app::TorrentList::Ids const& torrent_ids, Torrent::Fields const& changes)
 {
-    if ((changes & tr::app::Torrent::fields<TR_KEY_status>()).any() &&
-        wind_->for_each_selected_torrent_until(
+    // what `get_selected_torrent_counts()` reads
+    static constexpr auto Watched = tr::app::Torrent::fields<TR_KEY_status>() |
+        tr::app::Torrent::metadata_percent_complete_fields();
+
+    if ((changes & Watched).none()) {
+        return;
+    }
+
+    if (wind_->for_each_selected_torrent_until(
             [&torrent_ids](auto const& torrent) { return std::ranges::binary_search(torrent_ids, torrent->get_id()); })) {
         refresh_actions_soon();
     }
@@ -1260,7 +1273,11 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
     } else if (auto const verb = action_name_to_torrent_verb(action_name.raw())) {
         changed = run_verb_for_selected_torrents(verb);
     } else if (action_name == "open-torrent-folder") {
-        wind_->for_each_selected_torrent([this](auto const& torrent) { core_->open_folder(torrent->get_id()); });
+        wind_->for_each_selected_torrent([this](auto const& torrent) {
+            if (auto const path = tr::app::open_folder_path(*core_, torrent->get_shared()); path) {
+                gtr_open_file(*path);
+            }
+        });
     } else if (action_name == "show-torrent-properties") {
         show_details_dialog_for_selected_torrents();
     } else if (action_name == "new-torrent") {

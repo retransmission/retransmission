@@ -9,9 +9,7 @@
 #include <array>
 #include <cassert>
 #include <memory>
-#include <string_view>
 #include <utility>
-#include <vector>
 
 #include <QtCore/QMimeData>
 #include <QtCore/QProcess> // openSelect() on Windows and macOS
@@ -32,6 +30,7 @@
 #include "libtransmission/magnet-metainfo.h"
 #include "libtransmission/version.h"
 
+#include "libtransmission-app/open-path.h"
 #include "libtransmission-app/option-ranges.h"
 #include "libtransmission-app/remove-prompt.h"
 #include "libtransmission-app/torrent.h"
@@ -514,8 +513,6 @@ void MainWindow::setLocation()
 
 namespace
 {
-namespace open_folder_helpers
-{
 #if defined(Q_OS_WIN)
 void openSelect(QString const& path)
 {
@@ -546,57 +543,10 @@ void openSelect(QString const& path)
     QDesktopServices::openUrl(QUrl::fromLocalFile(path));
 }
 #endif
-
-// if all torrents in a list have the same top folder, return it
-[[nodiscard]] QString getTopFolder(std::vector<tr::app::TorrentFile> const& files)
-{
-    if (std::empty(files)) {
-        return {};
-    }
-
-    auto const first_name = std::string_view{ files.front().name };
-    auto const slash_index = first_name.find('/');
-    if (slash_index == std::string_view::npos) {
-        return {};
-    }
-
-    auto const top = first_name.substr(0, slash_index);
-    if (!std::ranges::all_of(files, [top](auto const& file) { return std::string_view{ file.name }.starts_with(top); })) {
-        return {};
-    }
-
-    return Utils::qstringFromUtf8(top);
-}
-
-[[nodiscard]] bool isTopFolder(QDir const& parent, QString const& child)
-{
-    if (child.isEmpty()) {
-        return false;
-    }
-
-    auto const info = QFileInfo{ parent, child };
-    return info.exists() && info.isDir();
-}
-
-[[nodiscard]] QString getTopFolder(QDir const& parent, tr::app::Torrent const* const tor)
-{
-    if (auto top = getTopFolder(tor->files()); isTopFolder(parent, top)) {
-        return top;
-    }
-
-    if (auto const top = Utils::qstringFromUtf8(tor->name()); isTopFolder(parent, top)) {
-        return top;
-    }
-
-    return {};
-}
-} // namespace open_folder_helpers
 } // namespace
 
 void MainWindow::openFolder()
 {
-    using namespace open_folder_helpers;
-
     auto const selected_torrents = getSelectedTorrents();
     if (std::size(selected_torrents) != 1U) {
         return;
@@ -608,9 +558,9 @@ void MainWindow::openFolder()
         return;
     }
 
-    auto const parent = QDir{ Utils::qstringFromUtf8(tor->download_dir().sv()) };
-    auto const child = getTopFolder(parent, tor);
-    openSelect(parent.filePath(child));
+    if (auto const path = tr::app::open_folder_path(session_, *tor); path) {
+        openSelect(Utils::qstringFromUtf8(*path));
+    }
 }
 
 void MainWindow::copyMagnetLinkToClipboard()
@@ -787,6 +737,7 @@ void MainWindow::refreshActionSensitivity()
     auto selected_and_paused = int{};
     auto selected_and_queued = int{};
     auto selected_with_metadata = int{};
+    auto selected_and_openable = int{};
     auto const now = time(nullptr);
     for (auto const& row : selection_model->selectedRows()) {
         auto const* const tor = model->data(row, TorrentModel::TorrentRole).value<tr::app::Torrent const*>();
@@ -806,6 +757,10 @@ void MainWindow::refreshActionSensitivity()
 
         if (tor->has_metadata()) {
             ++selected_with_metadata;
+        }
+
+        if (tr::app::can_open_path(session_, *tor)) {
+            ++selected_and_openable;
         }
 
         if (tor->can_manual_announce_at(now)) {
@@ -831,7 +786,7 @@ void MainWindow::refreshActionSensitivity()
     ui_.action_DeselectAll->setEnabled(have_selection);
     ui_.action_SetLocation->setEnabled(have_selection);
 
-    ui_.action_OpenFolder->setEnabled(one_selection && have_selection_with_metadata && session_.is_local_filesystem());
+    ui_.action_OpenFolder->setEnabled(one_selection && selected_and_openable == 1);
     ui_.action_CopyMagnetToClipboard->setEnabled(one_selection);
 
     ui_.action_SelectAll->setEnabled(selected < row_count);

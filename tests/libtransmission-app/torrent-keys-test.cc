@@ -63,9 +63,12 @@ TEST(TorrentKeysTest, carriesTheFieldsBothClientsShow)
 }
 
 // A completion move out of `incomplete_dir` changes `current_dir` on its own and
-// can share a second with an earlier edit, so a details dialog polls it.
-TEST(TorrentKeysTest, currentDirIsPolledWithDetailStats)
+// can share a second with an earlier edit, so both the torrent list's Open Folder
+// and a details dialog poll it.
+TEST(TorrentKeysTest, currentDirIsPolled)
 {
+    EXPECT_TRUE(has(TorrentKeySet::MainStats, TR_KEY_current_dir));
+    EXPECT_TRUE(has(TorrentKeySet::MainAll, TR_KEY_current_dir));
     EXPECT_TRUE(has(TorrentKeySet::DetailStats, TR_KEY_current_dir));
     EXPECT_TRUE(has(TorrentKeySet::DetailAll, TR_KEY_current_dir));
 }

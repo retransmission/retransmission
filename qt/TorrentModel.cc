@@ -27,7 +27,7 @@ namespace
 
 // the fields behind the cached conversions
 auto constexpr NameFields = Torrent::fields<TR_KEY_name>();
-auto constexpr IconFields = Torrent::fields<TR_KEY_file_count, TR_KEY_is_folder, TR_KEY_primary_mime_type>();
+auto constexpr IconFields = Torrent::is_folder_fields() | Torrent::fields<TR_KEY_file_count, TR_KEY_primary_mime_type>();
 
 } // namespace
 
