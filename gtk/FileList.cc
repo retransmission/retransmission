@@ -883,10 +883,6 @@ void FileList::Impl::cell_edited_callback(Glib::ustring const& newname)
         return;
     }
 
-    if (newname == iter->get_value(file_cols.label)) {
-        return;
-    }
-
     /* build oldpath, relative to the torrent's top as the session names it */
     Glib::ustring oldpath;
 

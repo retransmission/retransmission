@@ -542,6 +542,11 @@ Session::LocationChoices Session::location_choices(std::span<tr_torrent_id_t con
 
 void Session::rename_torrent_path(Ids ids, std::string old_path, std::string new_name)
 {
+    // the session would accept it, and mark the torrent edited for nothing
+    if (auto const slash = old_path.rfind('/'); std::string_view{ old_path }.substr(slash + 1U) == new_name) {
+        return;
+    }
+
     auto scope = TorrentScope::of(std::move(ids));
     if (!scope) {
         return;
