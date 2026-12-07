@@ -32,7 +32,7 @@
 #include <gtkmm/snapshot.h>
 #endif
 
-#include <algorithm> // std::max()
+#include <algorithm> // std::max(), std::min()
 #include <memory>
 #include <optional>
 
@@ -379,16 +379,18 @@ void TorrentCellRenderer::Impl::render_compact(
     auto prog_area = fill_area;
     prog_area.set_width(CompactBarWidth);
 
+    // the status and the name share what the icon and the bar leave
+    auto const text_width = std::max(0, fill_area.get_width() - icon_area.get_width() - prog_area.get_width() - (GUI_PAD * 2));
+
     auto stat_area = fill_area;
     text_renderer_->property_text() = gstr_stat;
     text_renderer_->property_ellipsize() = TR_PANGO_ELLIPSIZE_MODE(NONE);
     text_renderer_->property_scale() = SmallScale;
     text_renderer_->get_preferred_width(widget, min_width, width);
-    stat_area.set_width(width);
+    stat_area.set_width(std::min(width, text_width));
 
     auto name_area = fill_area;
-    name_area.set_width(
-        fill_area.get_width() - icon_area.get_width() - stat_area.get_width() - prog_area.get_width() - (GUI_PAD * 3));
+    name_area.set_width(std::max(0, text_width - stat_area.get_width() - GUI_PAD));
 
     if ((renderer_.get_state(widget, flags) & TR_GTK_STATE_FLAGS(DIR_RTL)) == Gtk::StateFlags{}) {
         icon_area.set_x(fill_area.get_x());
@@ -416,15 +418,20 @@ void TorrentCellRenderer::Impl::render_compact(
     progress_renderer_->property_sensitive() = sensitive;
     render_progress_bar(context, widget, prog_area, flags, progress_color);
 
-    text_renderer_->property_text() = gstr_stat;
-    text_renderer_->property_scale() = SmallScale;
     text_renderer_->property_ellipsize() = TR_PANGO_ELLIPSIZE_MODE(END);
     text_renderer_->property_sensitive() = sensitive;
-    text_renderer_->render(context, widget, stat_area, stat_area, flags);
 
-    text_renderer_->property_text() = name;
-    text_renderer_->property_scale() = 1.0;
-    text_renderer_->render(context, widget, name_area, name_area, flags);
+    if (stat_area.get_width() > 0) {
+        text_renderer_->property_text() = gstr_stat;
+        text_renderer_->property_scale() = SmallScale;
+        text_renderer_->render(context, widget, stat_area, stat_area, flags);
+    }
+
+    if (name_area.get_width() > 0) {
+        text_renderer_->property_text() = name;
+        text_renderer_->property_scale() = 1.0;
+        text_renderer_->render(context, widget, name_area, name_area, flags);
+    }
 }
 
 void TorrentCellRenderer::Impl::render_full(
