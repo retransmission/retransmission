@@ -68,7 +68,7 @@ public:
     ~Application() override;
 
     void raise() const;
-    void addTorrent(tr::app::AddData add) const;
+    [[nodiscard]] bool addTorrent(tr::app::AddData add) const;
     void notifyApp(QString const& title, QString const& body, QStringList const& actions = {}, QVariantMap hints = {}) const;
 
     // True when this launch found the config dir held by another session.
@@ -158,6 +158,7 @@ private:
     LocalInstance interop_instance_{ *this };
     std::unique_ptr<tr::interop::StartupCoordinator> const startup_coordinator_;
     bool config_dir_contended_ = false;
+    bool shutting_down_ = false;
 };
 
 #define trApp (dynamic_cast<Application*>(Application::instance()))

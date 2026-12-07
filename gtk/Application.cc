@@ -660,6 +660,10 @@ tr::app::AddOptions Application::Impl::handed_add_options() const
 
 void Application::Impl::open_files(std::vector<Glib::RefPtr<Gio::File>> const& files)
 {
+    if (is_closing_) {
+        return;
+    }
+
     auto const options = handed_add_options();
 
     for (auto const& file : files) {
@@ -1037,12 +1041,12 @@ void Application::Impl::on_stats_reset_failed(std::string_view const errmsg) con
     show_error(_("Couldn't reset statistics"), std::string{ errmsg });
 }
 
-// a modal error box on `parent` (or the main window), unless shutting down; `secondary` may be empty
+// a modal error box on `parent` (or the main window); `secondary` may be empty
 void Application::Impl::show_error(Glib::ustring const& primary, Glib::ustring const& secondary, Gtk::Window* const parent)
     const
 {
     auto* const target = parent != nullptr ? parent : wind_.get();
-    if (is_closing_ || target == nullptr) {
+    if (target == nullptr) {
         return;
     }
 

@@ -106,12 +106,15 @@ public:
     // libtransmission never saves an embedded session's settings.
     // `tr_sessionClose()` can wait on trackers for seconds, so an embedded session
     // closes on another thread: `is_closing()` until `closed` fires on the UI thread.
-    // Cancels a start that is waiting on an earlier close.
+    // Cancels a start that is waiting on an earlier close. Does nothing after `shut_down()`.
     void stop();
 
     void restart();
 
-    // For a client that has left the screen and is quitting: saves settings.json and calls `stop()`.
+    // For a client that has left the screen and is quitting: saves settings.json and stops the session.
+    // From then on no request gets a reply, so nothing fails in front of a user who has quit,
+    // e.g. a blocklist update or dialog request that `stop()` answers with "session stopped".
+    // The Session can't start again, and calls after the first do nothing.
     // Ends the process if it is still running after `ShutdownGracePeriod`,
     // since a stuck close would otherwise leave a process the user can't see or quit.
     void shut_down();
@@ -265,8 +268,8 @@ public:
     //
     // `options` go to `add_torrent()`, or to the prompt as the choices it starts with.
     //
-    // Returns false if it ignored the request: a `Type::None` one, unless `AddPrompt::Always`
-    // asks the user to fill it in.
+    // Returns false if it ignored the request: shutting down, or a `Type::None` one
+    // unless `AddPrompt::Always` asks the user to fill it in.
     bool request_add(AddData add, AddPrompt prompt = AddPrompt::FromPrefs, AddOptions options = {});
 
     // the request's options, with `download_dir` and `paused` filled in from the prefs if it left them unset
@@ -280,7 +283,7 @@ public:
     // - A local file that isn't a torrent is dropped too: there is nothing to ask about it.
     //   `torrent_add_report` reports it as a failed add.
     // `on_resolved` gets the readied torrent, or nullopt if it was dropped. It runs inside this
-    // call unless `add` is a URL.
+    // call unless `add` is a URL, and never after `shut_down()`.
     // `wanted` belongs to whoever waits for the answer, e.g. the prompt. A fetch that lands after
     // it expires, after `stop()` or after this Session is destroyed does nothing with `add`: no
     // disposal, no report, no `on_resolved`. So the user can accept or cancel during a fetch.
@@ -364,6 +367,7 @@ public:
     // longer appear to undo it.
     // The tag fires on failure and network error too, without the re-fetch, and
     // never inside this call: `RpcClient::UiThreadFunc` queues every reply.
+    // It never fires after `shut_down()`, which drops every reply.
     // Sends nothing when `ids` is empty.
     [[nodiscard]] Tag set_torrents(Ids ids, tr_variant::Map params);
 
@@ -509,8 +513,9 @@ public:
     }
 
     // Issues `method` and runs `on_done` with the reply unless this Session has
-    // been destroyed by then. Every request goes through here, this class's own
-    // and a client's, so no reply ever reaches a dead Session.
+    // been destroyed or shut down by then; after `shut_down()` it sends nothing.
+    // Every RPC goes through here or through `send_for_session()`, so no reply
+    // ever reaches a dead Session.
     void send(tr_quark method, tr_variant::Map params = {}, RpcClient::ResponseFunc on_done = {});
 
     // Copy the session's settings, e.g. a `session_get` response, into Prefs without echoing them back to the session.
@@ -595,6 +600,11 @@ private:
     // made, and saves its settings itself. So while connected to one, the file keeps the
     // session settings it had, and the next embedded session starts from them.
     void save_prefs() const;
+    void stop_session();
+    void send(tr_quark method, tr_variant::Map params, RpcClient::ResponseFunc on_done, std::weak_ptr<void const> alive);
+
+    // `send()` for a request about this session: its reply is dropped once the session stops.
+    void send_for_session(tr_quark method, tr_variant::Map params, RpcClient::ResponseFunc on_done);
 
     // Which torrents a `torrent_get` names. Owned, so it can ride in a reply closure.
     // Only `All` lets the reply remove by absence.
@@ -705,6 +715,7 @@ private:
     Tag next_tag_ = 1; // 0 is never issued
     bool busy_ = false;
     bool importing_settings_ = false;
+    bool shutting_down_ = false;
     bool last_location_move_ = true;
 
     // the core prefs with a `session_set` in flight, one entry per request
@@ -714,7 +725,7 @@ private:
     size_t adds_in_flight_ = 0U; // `torrent_add` requests
     size_t add_fetches_in_flight_ = 0U; // URL fetches: `resolve_add()`'s, and the session's for a URL sent to it
 
-    // Like `alive_`, and replaced by `stop()`: replies from before a stop are ignored where checked.
+    // Like `alive_`, but replaced by each stop: a reply that captured it before the stop does nothing.
     std::shared_ptr<std::monostate const> session_alive_ = std::make_shared<std::monostate const>();
 
     // Reply closures hold a weak_ptr to this token, so a reply the UI thread

@@ -88,10 +88,6 @@ void Session::onStatsResetFailed(std::string_view const errmsg) const
 
 void Session::showMessage(QMessageBox::Icon const icon, QString const& title, QString const& text, QString const& detail) const
 {
-    if (is_shutting_down_) {
-        return;
-    }
-
     auto* const d = new QMessageBox{ icon, title, text, QMessageBox::Close, QApplication::activeWindow() };
     d->setDetailedText(detail);
     QObject::connect(d, &QMessageBox::rejected, d, &QMessageBox::deleteLater);

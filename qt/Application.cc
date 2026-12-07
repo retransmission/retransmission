@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <iterator>
 #include <span>
+#include <tuple>
 #include <utility>
 
 #include <QtCore/QEventLoop>
@@ -238,7 +239,7 @@ Application::Application(
 
     // torrent files passed in on the command line
     for (QString const& filename : filenames) {
-        addTorrent(tr::app::AddData{ filename.toStdString() });
+        std::ignore = addTorrent(tr::app::AddData{ filename.toStdString() });
     }
 
 #ifdef QT_DBUS_LIB
@@ -264,7 +265,7 @@ Application::~Application() = default;
 
 void Application::beginShutdown()
 {
-    if (config_dir_contended_ || session_->isShuttingDown()) {
+    if (config_dir_contended_ || std::exchange(shutting_down_, true)) {
         return;
     }
 
@@ -272,9 +273,11 @@ void Application::beginShutdown()
 
     watch_dir_.reset();
 
-    // Nobody is left to read a message box, or to take a launch.
-    session_->setShuttingDown();
+    // Nobody is left to take a launch.
     startup_coordinator_->withdraw();
+
+    auto const message = tr("Shutting down…");
+    window_->setShuttingDown(message);
 
     // A dialog commits its pending edits when it hides, so this comes before the save.
     // The save still misses a session key's edit that the session hasn't applied yet.
@@ -282,9 +285,6 @@ void Application::beginShutdown()
     for (auto* const widget : topLevelWidgets()) {
         widget->hide();
     }
-
-    auto const message = tr("Shutting down…");
-    window_->setShuttingDown(message);
 
 #ifdef Q_OS_WIN
     // Windows ignores the reason unless it has a window, and hide() can change the window's id.
@@ -448,11 +448,14 @@ void Application::onConfigDirContended()
 ****
 ***/
 
-void Application::addTorrent(tr::app::AddData add) const
+bool Application::addTorrent(tr::app::AddData add) const
 {
-    session_->request_add(std::move(add));
+    if (!session_->request_add(std::move(add))) {
+        return false;
+    }
 
     raise();
+    return true;
 }
 
 // ---
@@ -509,6 +512,11 @@ void Application::onNotificationActionInvoked(quint32 /* notification_id */, QSt
 
 tr::interop::Reply Application::LocalInstance::present_window(std::string_view const activation_token)
 {
+    // COM can still call in through an object it handed out before `withdraw()`.
+    if (app_.shutting_down_) {
+        return tr::interop::Reply::No;
+    }
+
     // Show and unminimize the window rather than just alert the user.
     // We took over another launch, and a launch that produces no window did nothing.
     app_.window_->presentWindow(Utils::qstringFromUtf8(activation_token));
@@ -517,13 +525,7 @@ tr::interop::Reply Application::LocalInstance::present_window(std::string_view c
 
 tr::interop::Reply Application::LocalInstance::add_metainfo(std::string_view const metainfo)
 {
-    auto add = tr::app::AddData::from_wire_metainfo(metainfo);
-    if (add.type == tr::app::AddData::Type::None) {
-        return tr::interop::Reply::No;
-    }
-
-    app_.addTorrent(std::move(add));
-    return tr::interop::Reply::Yes;
+    return app_.addTorrent(tr::app::AddData::from_wire_metainfo(metainfo)) ? tr::interop::Reply::Yes : tr::interop::Reply::No;
 }
 
 std::string Application::LocalInstance::config_dir()
