@@ -366,10 +366,7 @@ void tr_webseed_task::use_fetched_blocks()
             break;
         }
 
-        if (tor.has_block_or_pending(loc_.block)) {
-            webseed_->unset_active_request(loc_.block);
-            content_.drain(block_size);
-        } else if (!tor.on_block_received(loc_.block)) {
+        if (!tor.on_block_received(loc_.block)) {
             // The torrent can't take the block now. Put valid blocks it still
             // lacks back among the blocks to request so another peer can fetch them.
             if (loc_.block < tor.block_count() && !tor.has_block_or_pending(loc_.block)) {
