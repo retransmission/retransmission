@@ -738,9 +738,13 @@ void tr_torrent::stop_now()
 
 void tr_torrent::maybe_finish_stop_close()
 {
-    if (!pending_stop_close_ || is_running_ || is_deleting_ || verify_state_ != VerifyState::None) {
+    if (!pending_stop_close_ || is_running_ || is_deleting_) {
         return;
     }
+
+    // stop_now() ends any verify before arming the close, and a new
+    // verify disarms it.
+    TR_ASSERT(verify_state_ == VerifyState::None);
 
     if (!blocks_pending_write_.has_none() || !std::empty(hash_tokens_)) {
         return;
