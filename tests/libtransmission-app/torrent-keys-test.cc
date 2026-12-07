@@ -62,6 +62,21 @@ TEST(TorrentKeysTest, carriesTheFieldsBothClientsShow)
     EXPECT_TRUE(has(TorrentKeySet::DetailStats, TR_KEY_webseeds_ex));
 }
 
+// A completion move out of `incomplete_dir` changes `current_dir` on its own and
+// can share a second with an earlier edit, so a details dialog polls it.
+TEST(TorrentKeysTest, currentDirIsPolledWithDetailStats)
+{
+    EXPECT_TRUE(has(TorrentKeySet::DetailStats, TR_KEY_current_dir));
+    EXPECT_TRUE(has(TorrentKeySet::DetailAll, TR_KEY_current_dir));
+}
+
+// Renaming a file can change the torrent's primary MIME type without moving `edit_date`
+// when it shares a second with an earlier edit.
+TEST(TorrentKeysTest, renameRefreshesThePrimaryMimeType)
+{
+    EXPECT_TRUE(has(TorrentKeySet::Rename, TR_KEY_primary_mime_type));
+}
+
 // `edit_date` tells a `torrent_set` re-fetch that the metainfo changed; `labels`
 // and `tracker_list` show an edit even when the date did not move; the seed ratio
 // keys let the dialog's ratio widgets settle on that same re-fetch.

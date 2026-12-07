@@ -958,6 +958,26 @@ TEST_F(AppSessionRpcTest, renameFailureFiresTheSignal)
     EXPECT_EQ(nullptr, session_.torrents().find(id));
 }
 
+// Neither path exists, so a sent rename would fail.
+TEST_F(AppSessionRpcTest, aRenameThatKeepsTheNameSendsNothing)
+{
+    auto const id = add_torrent(Debian);
+
+    auto failures = size_t{};
+    auto const tag = session_.torrent_rename_failed.connect_scoped(
+        [&failures](Session::RenameError const& /*error*/) { ++failures; });
+
+    session_.rename_torrent_path({ id }, "no-such", "no-such");
+    session_.rename_torrent_path({ id }, "no-such/dir", "dir");
+    EXPECT_TRUE(loop_.quiet_for(50ms));
+    EXPECT_EQ(0U, failures);
+
+    session_.rename_torrent_path({ id }, "no-such/dir", "no-such");
+    EXPECT_TRUE(loop_.pump_until([&failures] { return failures == 1U; }));
+    EXPECT_TRUE(loop_.quiet_for(50ms));
+    EXPECT_EQ(1U, failures);
+}
+
 // `name` is in `Rename` but not `MainStats`, and the list's row is seeded, so only the re-fetch updates it.
 TEST_F(AppSessionRpcTest, renameReFetchesTheTorrent)
 {

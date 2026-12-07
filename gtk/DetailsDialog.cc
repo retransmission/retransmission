@@ -24,8 +24,9 @@
 #include <libtransmission-app/tracker-status.h>
 #include <libtransmission-app/uniform-value.h>
 
+#include <libtransmission/quark.h>
 #include <libtransmission/string-utils.h>
-#include <libtransmission/transmission.h>
+#include <libtransmission/types.h>
 #include <libtransmission/utils.h>
 #include <libtransmission/values.h>
 #include <libtransmission/web-utils.h>
@@ -1430,15 +1431,11 @@ void DetailsDialog::Impl::refreshTracker()
 
 void DetailsDialog::Impl::refreshFiles()
 {
-    if (auto const* const tor = details_.single_torrent(); tor != nullptr) {
-        file_list_->set_torrent(tor->id());
-        file_list_->show();
-        file_label_->hide();
-    } else {
-        file_list_->clear();
-        file_list_->hide();
-        file_label_->show();
-    }
+    file_list_->update();
+
+    auto const one = details_.single_torrent() != nullptr;
+    gtr_widget_set_visible(*file_list_, one);
+    gtr_widget_set_visible(*file_label_, !one);
 }
 
 void DetailsDialog::Impl::onScrapeToggled()
@@ -1857,7 +1854,7 @@ DetailsDialog::Impl::Impl(
     , tracker_view_(gtr_get_widget<Gtk::TreeView>(builder, "trackers_view"))
     , scrape_check_(gtr_get_widget<Gtk::CheckButton>(builder, "more_tracker_details_check"))
     , all_check_(gtr_get_widget<Gtk::CheckButton>(builder, "backup_trackers_check"))
-    , file_list_(gtr_get_widget_derived<FileList>(builder, "files_view_scroll", "files_view", core, 0))
+    , file_list_(gtr_get_widget_derived<FileList>(builder, "files_view_scroll", "files_view", core, &details_))
     , file_label_(gtr_get_widget<Gtk::Label>(builder, "files_label"))
 {
     /* return saved window size */

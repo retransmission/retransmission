@@ -17,6 +17,7 @@
 
 #include <gtest/gtest.h>
 
+#include <libtransmission/converters.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/transmission.h>
 #include <libtransmission/variant.h>
@@ -51,19 +52,20 @@ struct Request {
     std::string method;
     std::vector<std::string> fields;
     Ids ids;
+    tr_variant::Map params;
 };
 
 [[nodiscard]] Request parse_request(std::string_view const body)
 {
     auto req = Request{};
-    auto const var = tr_variant_serde::json().parse(body);
-    auto const* const map = var ? var->get_if<tr_variant::Map>() : nullptr;
+    auto var = tr_variant_serde::json().parse(body);
+    auto* const map = var ? var->get_if<tr_variant::Map>() : nullptr;
     if (map == nullptr) {
         return req;
     }
 
     req.method = map->value_if<std::string_view>(TR_KEY_method).value_or(""sv);
-    if (auto const* const params = map->find_if<tr_variant::Map>(TR_KEY_params); params != nullptr) {
+    if (auto* const params = map->find_if<tr_variant::Map>(TR_KEY_params); params != nullptr) {
         if (auto const* const fields = params->find_if<tr_variant::Vector>(TR_KEY_fields); fields != nullptr) {
             for (auto const& field : *fields) {
                 req.fields.emplace_back(field.value_if<std::string_view>().value_or(""sv));
@@ -74,6 +76,7 @@ struct Request {
                 req.ids.push_back(static_cast<tr_torrent_id_t>(id.value_if<int64_t>().value_or(0)));
             }
         }
+        req.params = std::move(*params);
     }
     return req;
 }
@@ -330,6 +333,52 @@ TEST_F(AppTorrentDetailsTest, editsArePendingUntilTheSessionAnswersThemAll)
 
     // one redraw, for the editable widgets that held the user's edits
     EXPECT_EQ(std::vector{ Torrent::all_fields() }, fired);
+}
+
+// The session reads an empty file list as every file, so an edit of no files sends nothing.
+TEST_F(AppTorrentDetailsTest, aFileEditSendsItsKeyForSomeFiles)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+
+    auto const none = std::vector<tr_file_index_t>{};
+    details.set_files_wanted(none, true);
+    details.set_files_wanted(none, false);
+    details.set_files_priority(none, TR_PRI_HIGH);
+    EXPECT_FALSE(details.edits_pending());
+    EXPECT_TRUE(no_requests());
+
+    auto const some = std::vector<tr_file_index_t>{ 0U, 2U };
+    details.set_files_wanted(some, true);
+    details.set_files_wanted(some, false);
+    details.set_files_priority(some, TR_PRI_LOW);
+    details.set_files_priority(some, TR_PRI_NORMAL);
+    details.set_files_priority(some, TR_PRI_HIGH);
+    EXPECT_TRUE(details.edits_pending());
+
+    // each set, then its re-fetch
+    auto requests = take_requests(10U);
+    ASSERT_EQ(10U, std::size(requests));
+    std::erase_if(requests, [](Request const& req) { return req.method != "torrent_set"sv; });
+    ASSERT_EQ(5U, std::size(requests));
+
+    auto const sent_files = [&requests](tr_quark const key) -> std::optional<std::vector<tr_file_index_t>> {
+        for (auto const& req : requests) {
+            if (auto files = tr::serializer::to_value<std::vector<tr_file_index_t>>(req.params, key)) {
+                EXPECT_EQ((Ids{ 1 }), req.ids);
+                return files;
+            }
+        }
+        return {};
+    };
+    EXPECT_EQ(some, sent_files(TR_KEY_files_wanted));
+    EXPECT_EQ(some, sent_files(TR_KEY_files_unwanted));
+    EXPECT_EQ(some, sent_files(TR_KEY_priority_low));
+    EXPECT_EQ(some, sent_files(TR_KEY_priority_normal));
+    EXPECT_EQ(some, sent_files(TR_KEY_priority_high));
 }
 
 // Session::set_torrents() returns 0 when it sends nothing, and 0 never fires.

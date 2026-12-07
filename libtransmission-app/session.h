@@ -230,6 +230,7 @@ public:
 
     // Renames `old_path`, relative to the torrent root, to `new_name`, then
     // re-fetches `Rename`. On failure fires `torrent_rename_failed` instead.
+    // Sends nothing if `new_name` is already `old_path`'s last name.
     void rename_torrent_path(Ids ids, std::string old_path, std::string new_name);
 
     struct RenameError {

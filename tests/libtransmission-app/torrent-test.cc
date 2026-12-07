@@ -86,6 +86,7 @@ auto constexpr HashString = "f0e1d2c3b4a5968778695a4b3c2d1e0f10203040"sv;
     row.try_emplace(TR_KEY_comment, "a comment"sv);
     row.try_emplace(TR_KEY_corrupt_ever, 11);
     row.try_emplace(TR_KEY_creator, "a creator"sv);
+    row.try_emplace(TR_KEY_current_dir, "/incomplete"sv);
     row.try_emplace(TR_KEY_date_created, 1'700'000'003);
     row.try_emplace(TR_KEY_desired_available, 12);
     row.try_emplace(TR_KEY_download_dir, "/downloads"sv);
@@ -201,6 +202,7 @@ TEST_F(AppTorrentTest, parsesObjectRow)
     EXPECT_EQ(tor.comment(), "a comment"sv);
     EXPECT_EQ(tor.corrupt_ever(), Storage(11, Storage::Units::Bytes));
     EXPECT_EQ(tor.creator(), "a creator"sv);
+    EXPECT_EQ(tor.current_dir(), "/incomplete"sv);
     EXPECT_EQ(tor.date_created(), 1'700'000'003);
     EXPECT_EQ(tor.desired_available(), Storage(12, Storage::Units::Bytes));
     EXPECT_EQ(tor.available(), Storage(27, Storage::Units::Bytes));
@@ -533,6 +535,18 @@ TEST_F(AppTorrentTest, fileProgressFromByteCounts)
 
     // an empty file is complete
     EXPECT_TRUE(tr::app::TorrentFile{}.progress().is_complete());
+}
+
+TEST_F(AppTorrentTest, currentDirFallsBackToTheDownloadDir)
+{
+    auto tor = Torrent{ prefs_, 1 };
+    auto const download_changed = tor.update(make_row(TR_KEY_download_dir, tr_variant{ "/downloads"sv }));
+    EXPECT_EQ(download_changed, Torrent::fields<TR_KEY_download_dir>());
+    EXPECT_EQ(tor.current_dir(), "/downloads"sv);
+
+    auto const current_changed = tor.update(make_row(TR_KEY_current_dir, tr_variant{ "/incomplete"sv }));
+    EXPECT_EQ(current_changed, Torrent::fields<TR_KEY_current_dir>());
+    EXPECT_EQ(tor.current_dir(), "/incomplete"sv);
 }
 
 TEST_F(AppTorrentTest, uploadRatioDecodesTheWireStates)
