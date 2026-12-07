@@ -41,6 +41,7 @@
 #include "libtransmission/log.h"
 #include "libtransmission/macros.h"
 #include "libtransmission/net.h"
+#include "libtransmission/open-files.h"
 #include "libtransmission/peer-mgr.h"
 #include "libtransmission/peer-socket-tcp.h"
 #include "libtransmission/peer-socket.h"
@@ -62,6 +63,7 @@
 #include "libtransmission/types.h"
 #include "libtransmission/utils.h" // _()
 #include "libtransmission/variant.h"
+#include "libtransmission/verify.h"
 #include "libtransmission/version.h"
 #include "libtransmission/web.h"
 
@@ -556,6 +558,13 @@ void tr_session::on_now_timer()
     now_timer_->set_interval(std::chrono::duration_cast<std::chrono::milliseconds>(target_interval));
 }
 
+void tr_session::collect_files_created() noexcept
+{
+    if (auto const n = open_files_->take_files_created(); n > 0U) {
+        stats().add_files_created(n);
+    }
+}
+
 namespace
 {
 namespace queue_helpers
@@ -825,7 +834,7 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
 
     if (auto const& val = new_settings.sleep_per_seconds_during_verify;
         force || val != old_settings.sleep_per_seconds_during_verify) {
-        verifier_.set_sleep_per_seconds_during_verify(val);
+        verifier_->set_sleep_per_seconds_during_verify(val);
     }
 
     if (new_settings.preallocation_mode != old_settings.preallocation_mode ||
@@ -1460,7 +1469,7 @@ void tr_session::closeImplPart2(std::promise<void>* const closed_promise)
     collect_files_created();
     stats().save();
     peer_mgr_.reset();
-    open_files_.close_all();
+    open_files_->close_all();
     tr_utp_close(this);
     this->udp_core_.reset();
 
@@ -2110,19 +2119,6 @@ size_t tr_sessionGetQueueStalledMinutes(tr_session const* session)
 
 // ---
 
-void tr_session::verify_remove(tr_torrent* const tor)
-{
-    tor->cancel_pending_verify();
-    verifier_.remove(tor->id());
-}
-
-void tr_session::verify_add(tr_torrent* const tor, bool const has_local_data)
-{
-    verifier_.add(std::make_unique<tr_torrent::VerifyMediator>(tor, has_local_data), tor->get_priority(), has_local_data);
-}
-
-// ---
-
 void tr_session::update_active_request_count(size_t const previous, size_t const current) noexcept
 {
     TR_ASSERT(active_request_count_ >= previous);
@@ -2309,6 +2305,7 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
     , timer_maker_{ std::make_unique<tr::EvTimerMaker>(event_base()) }
     , settings_{ settings }
     , session_id_{ tr_time }
+    , open_files_{ std::make_unique<tr_open_files>() }
     , remove_func{ std::move(func) }
     , peer_mgr_{ tr_peerMgrNew(this), &tr_peerMgrFree }
     , rpc_server_{ std::make_unique<tr_rpc_server>(this, tr_rpc_server::Settings{ settings }) }
@@ -2316,6 +2313,7 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
     , automatic_write_budget_{ tr::detail::write_budget_for_memory(tr::platform::get_memory_size()) }
     , queue_timer_{ timer_maker_->create([this] { on_queue_timer(); }) }
     , save_timer_{ timer_maker_->create([this] { on_save_timer(); }) }
+    , verifier_{ std::make_unique<tr_verifier>(local_data, *timer_maker_, session_mutex_) }
 {
     busy_window_.store(compute_busy_window(), std::memory_order_relaxed);
 

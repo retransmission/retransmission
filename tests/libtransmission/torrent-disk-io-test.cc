@@ -41,6 +41,7 @@
 #include <libtransmission/file.h>
 #include <libtransmission/inout.h>
 #include <libtransmission/local-data.h>
+#include <libtransmission/open-files.h>
 #include <libtransmission/peer-common.h>
 #include <libtransmission/peer-io.h>
 #include <libtransmission/peer-mgr.h>

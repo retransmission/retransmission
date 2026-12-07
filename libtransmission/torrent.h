@@ -46,7 +46,6 @@
 #include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/types.h"
-#include "libtransmission/verify.h"
 
 struct tr_torrent_builder;
 class tr_swarm;
@@ -163,32 +162,6 @@ struct tr_torrent {
     private:
         uint64_t prev_ = {};
         uint64_t cur_ = {};
-    };
-
-    // tr_verifier removes it before the torrent is freed.
-    class VerifyMediator : public tr_verifier::Mediator
-    {
-    public:
-        explicit VerifyMediator(tr_torrent* const tor, bool const has_local_data)
-            : tor_{ tor }
-            , has_local_data_{ has_local_data }
-        {
-        }
-
-        ~VerifyMediator() override = default;
-
-        [[nodiscard]] tr_torrent_id_t id() const override;
-        [[nodiscard]] tr_block_info const& block_info() const override;
-        [[nodiscard]] tr_byte_span_t file_span(uint64_t byte) const override;
-
-        void on_verify_started() override;
-        void on_piece_hashed(tr_piece_index_t piece, std::optional<tr_sha1_digest_t> const& hash) override;
-        void on_verify_done(bool aborted) override;
-
-    private:
-        tr_torrent* const tor_;
-        bool const has_local_data_;
-        std::optional<time_t> time_started_;
     };
 
     // ---
@@ -715,8 +688,6 @@ struct tr_torrent {
     // does the read, and a failed hash sets the torrent's local error.
     // `on_read` may run before this returns.
     void read_piece_data(tr_piece_index_t piece, uint32_t offset, uint32_t length, tr::LocalData::OnRead on_read);
-
-    void cancel_pending_verify();
 
     /// METAINFO - MAGNET
 
@@ -1360,6 +1331,13 @@ private:
     void set_files_wanted(std::span<tr_file_index_t const> files, bool wanted, bool is_bootstrapping);
 
     void set_verify_state(VerifyState state);
+
+    // tr_verifier's view of the torrent. Defined in torrent.cc.
+    class VerifyMediator;
+
+    // Ends a verify, whether waiting for its close, queued, or running.
+    // The piece hashes it held back start.
+    void cancel_verify();
 
     [[nodiscard]] constexpr std::optional<tr::Values::Percent> verify_progress() const noexcept
     {

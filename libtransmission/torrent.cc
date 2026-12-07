@@ -10,6 +10,8 @@
 #include <ctime>
 #include <functional>
 #include <map>
+#include <memory>
+#include <optional>
 #include <sstream>
 #include <ranges>
 #include <string>
@@ -48,6 +50,7 @@
 #include "libtransmission/tr-strbuf.h"
 #include "libtransmission/types.h"
 #include "libtransmission/utils.h"
+#include "libtransmission/verify.h"
 #include "libtransmission/version.h"
 #include "libtransmission/web-utils.h"
 
@@ -713,7 +716,7 @@ void tr_torrent::stop_now()
         tr_logAddInfoTor(this, "Pausing torrent");
     }
 
-    session->verify_remove(this);
+    cancel_verify();
 
     stopped_(this);
     // Cancel pending lazy piece checks after peers disconnect so an in-flight
@@ -1704,6 +1707,30 @@ void tr_torrentStartNow(tr_torrent* tor)
 
 // ---
 
+// tr_verifier removes it before the torrent is freed.
+class tr_torrent::VerifyMediator final : public tr_verifier::Mediator
+{
+public:
+    explicit VerifyMediator(tr_torrent* const tor, bool const has_local_data)
+        : tor_{ tor }
+        , has_local_data_{ has_local_data }
+    {
+    }
+
+    [[nodiscard]] tr_torrent_id_t id() const override;
+    [[nodiscard]] tr_block_info const& block_info() const override;
+    [[nodiscard]] tr_byte_span_t file_span(uint64_t byte) const override;
+
+    void on_verify_started() override;
+    void on_piece_hashed(tr_piece_index_t piece, std::optional<tr_sha1_digest_t> const& hash) override;
+    void on_verify_done(bool aborted) override;
+
+private:
+    tr_torrent* const tor_;
+    bool const has_local_data_;
+    std::optional<time_t> time_started_;
+};
+
 void tr_torrentVerify(tr_torrent* const torrent_in)
 {
     tr_return_if_fail(tr_isTorrent(torrent_in));
@@ -1716,7 +1743,7 @@ void tr_torrentVerify(tr_torrent* const torrent_in)
             return;
         }
 
-        session->verify_remove(tor);
+        tor->cancel_verify();
 
         if (!tor->has_metainfo()) {
             return;
@@ -1748,12 +1775,15 @@ void tr_torrentVerify(tr_torrent* const torrent_in)
             torrent->hash_tokens_.clear();
             torrent->blocks_awaiting_hash_.clear();
             torrent->cancel_piece_checks();
-            session->verify_add(torrent, has_local_data);
+            session->verifier().add(
+                std::make_unique<tr_torrent::VerifyMediator>(torrent, has_local_data),
+                torrent->get_priority(),
+                has_local_data);
         });
     });
 }
 
-void tr_torrent::cancel_pending_verify()
+void tr_torrent::cancel_verify()
 {
     ++verify_token_;
     if (verify_state_ == VerifyState::Queued) {
@@ -1766,6 +1796,8 @@ void tr_torrent::cancel_pending_verify()
         }
         test_pieces(pieces);
     }
+
+    session->verifier().remove(id());
 }
 
 void tr_torrent::set_verify_state(VerifyState const state)
