@@ -435,8 +435,8 @@ void Application::saveGeometry() const
 
 void Application::onConfigDirContended()
 {
-    // main() checks this flag after exec() and skips its settings.json save;
-    // the settings on disk are the holder's.
+    // beginShutdown() checks this flag and skips the shutdown, whose save would
+    // overwrite the holder's settings.json.
     config_dir_contended_ = true;
 
     // A session started from the connection dialog gets here after exec() is under way,
