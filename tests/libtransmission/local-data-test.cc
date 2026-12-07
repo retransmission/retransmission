@@ -215,6 +215,15 @@ protected:
         std::string data;
     };
 
+    static void fillReadResult(ReadResult& result, tr_error const& error, std::span<uint8_t const> const data)
+    {
+        result.done = true;
+        result.error = error;
+        if (!std::empty(data)) {
+            result.data.assign(reinterpret_cast<char const*>(std::data(data)), std::size(data));
+        }
+    }
+
     // Read torrent bytes [begin, begin + len) into `result`.
     static void readInto(tr::LocalData& local_data, size_t const begin, size_t const len, ReadResult& result)
     {
@@ -222,11 +231,7 @@ protected:
             TorId,
             { .begin = begin, .end = begin + len },
             [&result](tr_torrent_id_t, tr_byte_span_t, tr_error const& error, std::span<uint8_t const> const data) {
-                result.done = true;
-                result.error = error;
-                if (!std::empty(data)) {
-                    result.data.assign(reinterpret_cast<char const*>(std::data(data)), std::size(data));
-                }
+                fillReadResult(result, error, data);
             });
     }
 
@@ -2593,4 +2598,67 @@ TEST_F(LocalDataWorkersTest, retainedBlocksStraddlingPieceRespectsStoredBytesCap
     EXPECT_EQ(11U, kept_aligned_p0[0]->data()[0]);
     EXPECT_EQ(12U, kept_aligned_p0[1]->data()[0]);
     EXPECT_TRUE(std::empty(retained.take(TorId, 1U)));
+}
+
+TEST_F(LocalDataWorkersTest, readBufferPoolReusesAcrossVaryingRunSizesAndFallback)
+{
+    auto const desc = makeDescriptor({ { "a.bin", 4U * BlockSize }, { "b.bin", 4U * BlockSize } }, 4U * BlockSize);
+    createFileWithContents(pathOf("a.bin"), patternString(0U, 4U * BlockSize));
+    createFileWithContents(pathOf("b.bin"), patternString(4U * BlockSize, 4U * BlockSize));
+    auto const local_data = makeLocalData(desc, 2U);
+
+    auto const read_blocks = [&](std::vector<size_t> const& begins) {
+        auto results = std::make_shared<std::vector<ReadResult>>(std::size(begins));
+        for (auto i = size_t{}; i < std::size(begins); ++i) {
+            local_data->read(
+                TorId,
+                { .begin = begins[i], .end = begins[i] + BlockSize },
+                [results, i](tr_torrent_id_t, tr_byte_span_t, tr_error const& error, std::span<uint8_t const> const data) {
+                    fillReadResult((*results)[i], error, data);
+                });
+        }
+        EXPECT_TRUE(pumpUntil([results] { return std::ranges::all_of(*results, &ReadResult::done); }));
+        return results;
+    };
+
+    // Exercise growing run sizes (1 -> 2 -> 4 -> 1 blocks) through the read buffer pool.
+    for (
+        auto const& batch : {
+            std::vector<size_t>{ 0U },
+            std::vector<size_t>{ 0U, BlockSize },
+            std::vector<size_t>{ 0U, BlockSize, 2U * BlockSize, 3U * BlockSize },
+            std::vector<size_t>{ 2U * BlockSize },
+        }) {
+        auto const results = read_blocks(batch);
+        for (auto i = size_t{}; i < std::size(batch); ++i) {
+            EXPECT_FALSE((*results)[i].error) << (*results)[i].error;
+            EXPECT_EQ(patternString(batch[i], BlockSize), (*results)[i].data);
+        }
+    }
+
+    // Remove b.bin so a merged read spanning a.bin and b.bin falls back to per-block reads.
+    auto const closed = std::make_shared<bool>(false);
+    local_data->close_torrent(TorId, [closed](tr_torrent_id_t) { *closed = true; });
+    EXPECT_TRUE(pumpUntil([closed] { return *closed; }));
+    ASSERT_TRUE(tr_sys_path_remove(pathOf("b.bin")));
+
+    auto const mixed = std::vector<size_t>{ BlockSize, 2U * BlockSize, 3U * BlockSize, 4U * BlockSize, 5U * BlockSize };
+    auto const mixed_results = read_blocks(mixed);
+    for (auto i = size_t{}; i < 3U; ++i) {
+        EXPECT_FALSE((*mixed_results)[i].error) << (*mixed_results)[i].error;
+        EXPECT_EQ(patternString(mixed[i], BlockSize), (*mixed_results)[i].data);
+    }
+    for (auto i = size_t{ 3U }; i < std::size(mixed); ++i) {
+        EXPECT_TRUE((*mixed_results)[i].error);
+    }
+
+    // Subsequent merged reads on a.bin continue to reuse the pool cleanly.
+    auto const after = std::vector<size_t>{ 0U, BlockSize, 2U * BlockSize, 3U * BlockSize };
+    auto const after_results = read_blocks(after);
+    for (auto i = size_t{}; i < std::size(after); ++i) {
+        EXPECT_FALSE((*after_results)[i].error) << (*after_results)[i].error;
+        EXPECT_EQ(patternString(after[i], BlockSize), (*after_results)[i].data);
+    }
+
+    tr::detail::shutdown(*local_data);
 }

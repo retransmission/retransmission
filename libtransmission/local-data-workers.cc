@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cerrno>
 #include <chrono>
 #include <condition_variable>
@@ -21,17 +22,16 @@
 #include <mutex>
 #include <optional>
 #include <random>
-#include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <thread>
-#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include <fmt/format.h>
+#include <small/vector.hpp>
 
 #include "libtransmission/local-data.h"
 #include "libtransmission/local-data-internal.h"
@@ -82,19 +82,17 @@ namespace tr
  * its file alone: it waits only for the ops that touch the file, and
  * holds back only those.
  *
- * Reads: once admitted, a read first tries the page cache from the
- * session thread, through files already open, without waiting for the
- * disk. A hit completes before the enqueue call returns. A miss is
- * staged, and the staged reads go to the workers together once the
- * session thread finishes its current event, so that the requests one
- * pass issued can be merged before any worker takes one.
+ * Reads: once admitted, a read is staged, and the staged reads go to
+ * the workers together once the session thread finishes its current
+ * event, so that the requests one pass issued can be merged before any
+ * worker takes one.
  *
- * Scheduling: pending reads and pending writes are each indexed by
- * (torrent, offset). The workers drain a snapshot of the index in key
- * order, one sweep of an elevator, and take the next snapshot when that
- * one is empty. An op that arrives during a sweep waits for the next
- * one, so a requester that keeps asking for the bytes just ahead of the
- * workers can't hold them there, and no op waits more than two sweeps.
+ * Scheduling: pending reads and pending writes are each drained in
+ * (torrent, offset) order, one elevator sweep at a time, taking the
+ * next batch of arrivals once the current sweep is empty. An op that
+ * arrives during a sweep waits for the next one, so a requester that
+ * keeps asking for the bytes just ahead of the workers can't hold them
+ * there, and no op waits more than two sweeps.
  * A worker takes the sweep's first op along with the ops that continue
  * it and does the whole run with one call. That turns the swarm's
  * scattered block requests into sequential disk IO of up to MaxRunBytes.
@@ -147,6 +145,29 @@ using QueuedOp = std::variant<ReadOp, TestOp, WriteOp, HashSpanOp, BarrierOp>;
 // Session thread only; needs no lock.
 class AdmissionGate
 {
+private:
+    struct Gate {
+        size_t n_holds = 0U;
+        std::optional<BarrierOp> running_barrier;
+        std::deque<QueuedOp> queue;
+        // The data ops in flight. Writes never overlap one another, so
+        // an ordered map keyed by begin finds an overlap in two lookups.
+        // Hashes are few, and may overlap writes. Reads may duplicate
+        // one another when two peers ask for the same block; each sits
+        // in a reusable slot for O(1) start and finish.
+        std::map<uint64_t, uint64_t> running_writes; // begin -> end
+        std::vector<tr_byte_span_t> running_hashes;
+        static auto constexpr NoReadSlot = ~size_t{};
+        std::vector<tr_byte_span_t> running_reads;
+        size_t free_read_head = NoReadSlot;
+        size_t n_running_reads = 0U;
+
+        [[nodiscard]] size_t n_running() const noexcept
+        {
+            return std::size(running_writes) + std::size(running_hashes) + n_running_reads;
+        }
+    };
+
 public:
     using Dispatch = std::function<void(tr_torrent_id_t, QueuedOp&&)>;
 
@@ -158,8 +179,9 @@ public:
         Hold(AdmissionGate& owner, tr_torrent_id_t const id)
             : owner_{ owner }
             , id_{ id }
+            , gate_{ owner_.gate_of(id_) }
         {
-            ++owner_.gate_of(id_).n_holds;
+            ++gate_.n_holds;
         }
 
         Hold(Hold const&) = delete;
@@ -169,15 +191,44 @@ public:
 
         ~Hold()
         {
-            auto& gate = owner_.gate_of(id_);
-            TR_ASSERT(gate.n_holds > 0U);
-            --gate.n_holds;
+            TR_ASSERT(gate_.n_holds > 0U);
+            --gate_.n_holds;
             owner_.advance(id_);
+        }
+
+        void end_read(size_t const slot) noexcept
+        {
+            TR_ASSERT(slot < std::size(gate_.running_reads));
+            TR_ASSERT(gate_.n_running_reads > 0U);
+            if (--gate_.n_running_reads == 0U) {
+                gate_.running_reads.clear();
+                gate_.free_read_head = Gate::NoReadSlot;
+            } else {
+                gate_.running_reads[slot] = { .begin = gate_.free_read_head, .end = 0U };
+                gate_.free_read_head = slot;
+            }
+        }
+
+        void end_write(tr_byte_span_t const span)
+        {
+            [[maybe_unused]] auto const n_erased = gate_.running_writes.erase(span.begin);
+            TR_ASSERT(n_erased == 1U);
+        }
+
+        void end_hash(tr_byte_span_t const span)
+        {
+            auto& hashes = gate_.running_hashes;
+            // find_if rather than find to avoid STL vectorized find bug in MSVC
+            auto const it = std::ranges::find_if(hashes, [span](tr_byte_span_t const& hash) { return hash == span; });
+            TR_ASSERT(it != std::end(hashes));
+            hashes.erase(it);
         }
 
     private:
         AdmissionGate& owner_;
         tr_torrent_id_t id_;
+        // Stable for Hold's lifetime: `gates_` is std::map and n_holds > 0 prevents erasure.
+        Gate& gate_;
     };
 
     AdmissionGate(LocalData::DescriptorProvider const& provider, Dispatch dispatch)
@@ -254,19 +305,18 @@ public:
         return it != std::end(gates_) && overlaps_running_write(it->second, span);
     }
 
-    void begin_read(tr_torrent_id_t const id, tr_byte_span_t const span)
+    [[nodiscard]] size_t begin_read(tr_torrent_id_t const id, tr_byte_span_t const span)
     {
-        gate_of(id).running_reads.emplace(span.begin, span.end);
-    }
-
-    void end_read(tr_torrent_id_t const id, tr_byte_span_t const span)
-    {
-        auto& reads = gate_of(id).running_reads;
-        auto const it = reads.find({ span.begin, span.end });
-        TR_ASSERT(it != std::end(reads));
-        if (it != std::end(reads)) {
-            reads.erase(it);
+        auto& gate = gate_of(id);
+        ++gate.n_running_reads;
+        if (gate.free_read_head != Gate::NoReadSlot) {
+            auto const slot = gate.free_read_head;
+            gate.free_read_head = static_cast<size_t>(gate.running_reads[slot].begin);
+            gate.running_reads[slot] = span;
+            return slot;
         }
+        gate.running_reads.emplace_back(span);
+        return std::size(gate.running_reads) - 1U;
     }
 
     // A hash never overlaps a write in flight: a download hash starts only
@@ -283,45 +333,12 @@ public:
         gate.running_hashes.emplace_back(span);
     }
 
-    void end_hash(tr_torrent_id_t const id, tr_byte_span_t const span)
-    {
-        auto& hashes = gate_of(id).running_hashes;
-        // find_if rather than find to avoid STL vectorized find bug in MSVC
-        auto const it = std::ranges::find_if(hashes, [span](tr_byte_span_t const& hash) { return hash == span; });
-        TR_ASSERT(it != std::end(hashes));
-        hashes.erase(it);
-    }
-
     void begin_write(tr_torrent_id_t const id, tr_byte_span_t const span)
     {
         gate_of(id).running_writes.emplace(span.begin, span.end);
     }
 
-    void end_write(tr_torrent_id_t const id, tr_byte_span_t const span)
-    {
-        [[maybe_unused]] auto const n_erased = gate_of(id).running_writes.erase(span.begin);
-        TR_ASSERT(n_erased == 1U);
-    }
-
 private:
-    struct Gate {
-        size_t n_holds = 0U;
-        std::optional<BarrierOp> running_barrier;
-        std::deque<QueuedOp> queue;
-        // The data ops in flight. Writes never overlap one another, so
-        // an ordered map keyed by begin finds an overlap in two lookups.
-        // Hashes are few, and may overlap writes. Reads may duplicate
-        // one another when two peers ask for the same block.
-        std::map<uint64_t, uint64_t> running_writes; // begin -> end
-        std::vector<tr_byte_span_t> running_hashes;
-        std::multiset<std::pair<uint64_t, uint64_t>> running_reads; // (begin, end)
-
-        [[nodiscard]] size_t n_running() const noexcept
-        {
-            return std::size(running_writes) + std::size(running_hashes) + std::size(running_reads);
-        }
-    };
-
     [[nodiscard]] static constexpr bool overlaps(tr_byte_span_t const a, tr_byte_span_t const b) noexcept
     {
         return a.begin < b.end && b.begin < a.end;
@@ -349,16 +366,12 @@ private:
         return std::ranges::any_of(gate.running_hashes, [span](auto const& hash) { return overlaps(hash, span); });
     }
 
-    // True if a read in flight covers any byte of `span`. A read is at
-    // most a block long, so only reads starting less than a block before
-    // `span` can reach into it.
+    // True if a read in flight covers any byte of `span`. Free slots hold
+    // `end == 0` (the intrusive free-list link lives in `begin`), which never
+    // overlaps any span.
     [[nodiscard]] static bool overlaps_running_read(Gate const& gate, tr_byte_span_t const span) noexcept
     {
-        auto const& reads = gate.running_reads;
-        auto const from = span.begin - std::min(span.begin, uint64_t{ TrBlockSize });
-        return std::any_of(reads.lower_bound({ from, 0U }), reads.lower_bound({ span.end, 0U }), [span](auto const& read) {
-            return read.second > span.begin;
-        });
+        return std::ranges::any_of(gate.running_reads, [span](auto const& read) { return overlaps(read, span); });
     }
 
     // True if a running or queued barrier holds back an op on `span`.
@@ -518,6 +531,7 @@ public:
         , provider_{ std::move(provider) }
         , marshal_{ std::move(marshal) }
         , gate_{ provider_, [this](tr_torrent_id_t const id, QueuedOp&& op) { dispatch(id, std::move(op)); } }
+        , read_buf_pool_{ std::min(std::max(n_workers, size_t{ 1U }) * 2U, size_t{ 16U }) }
         , retained_{ retained_bytes }
     {
         if (threadless_seed) {
@@ -767,7 +781,9 @@ public:
             }
 
             auto lock = std::unique_lock{ done_mutex_ };
+            waiting_on_done_ = true;
             done_cv_.wait_until(lock, next_warning, [this] { return !std::empty(done_); });
+            waiting_on_done_ = false;
         }
     }
 
@@ -776,6 +792,7 @@ public:
     void begin_shutdown() override
     {
         cancel_reads();
+        read_buf_pool_.clear();
         set_paused(false);
     }
 
@@ -786,14 +803,13 @@ public:
         auto reads = std::exchange(staged_reads_, {});
         {
             auto const lock = std::scoped_lock{ work_mutex_ };
-            reads.merge(pending_reads_);
-            reads.merge(read_sweep_);
+            reads_.drain_into(reads);
         }
 
-        for (auto& [key, read] : reads) {
+        for (auto& read : reads) {
             auto const id = read.tor_id;
-            auto const hold = gate_.hold(id);
-            gate_.end_read(id, read.span);
+            auto hold = gate_.hold(id);
+            hold.end_read(read.read_slot);
             std::move(read.on_read)(id, read.span, tr_error::from_errno(ECANCELED), {});
         }
     }
@@ -828,8 +844,8 @@ public:
             auto const lock = std::scoped_lock{ work_mutex_ };
             paused_ = paused;
         }
-        wake_all_workers();
-        wake_lanes();
+        notify_all_threads();
+        schedule_pump();
     }
 
     void set_retained_bytes(size_t const max_bytes) override
@@ -860,17 +876,17 @@ public:
             if (which == Any || which == Worker) {
                 auto const waiting = has_waiting_work();
                 for (auto i = size_t{}; i < n_workers; ++i) {
-                    if (waiting || !threads.workers[i].turn.empty()) {
+                    if (waiting || !is_empty(threads.workers[i].turn)) {
                         ready.emplace_back(i);
                     }
                 }
             }
 
-            if ((which == Any || which == LongLane) && !std::empty(long_lane_)) {
+            if ((which == Any || which == LongLane) && !std::empty(long_lane_.jobs)) {
                 ready.emplace_back(n_workers);
             }
 
-            if ((which == Any || which == ShortLane) && !std::empty(short_lane_)) {
+            if ((which == Any || which == ShortLane) && !std::empty(short_lane_.jobs)) {
                 ready.emplace_back(n_workers + 1U);
             }
         }
@@ -881,14 +897,14 @@ public:
 
         auto const pick = ready[threads.rng() % std::size(ready)];
         if (pick >= n_workers) {
-            auto job = AdminLane::value_type{};
+            auto job = AdminLane::Job{};
             {
                 auto const lock = std::scoped_lock{ work_mutex_ };
                 job = take_job(pick == n_workers ? long_lane_ : short_lane_);
             }
             job();
             finish_admin_job();
-        } else if (auto& worker = threads.workers[pick]; worker.turn.empty()) {
+        } else if (auto& worker = threads.workers[pick]; is_empty(worker.turn)) {
             auto const lock = std::scoped_lock{ work_mutex_ };
             worker.turn = take_turn(worker.next);
         } else {
@@ -941,14 +957,104 @@ private:
         decltype(MoveRequest::on_done) on_done;
     };
 
-    // Admin disk work, one job at a time per lane.
-    using AdminLane = std::deque<std::function<void()>>;
+    // Admin disk work, one job at a time per lane, each with its own
+    // condition variable so short-lane jobs don't wake the long lane.
+    struct AdminLane {
+        using Job = std::function<void()>;
 
-    // A read the page cache couldn't answer, waiting for a worker.
+        std::deque<Job> jobs;
+        std::condition_variable cv;
+    };
+
+    // Bounded pool of read buffers handed from workers to the session
+    // thread. Reusing buffers avoids repeated cross-thread large allocations
+    // and minor page faults on the read hot path.
+    class ReadBufferPool
+    {
+    public:
+        struct Buffer {
+            std::unique_ptr<uint8_t[]> data; // NOLINT(modernize-avoid-c-arrays)
+            size_t capacity = 0U;
+        };
+
+        explicit ReadBufferPool(size_t const max_cached) noexcept
+            : max_cached_{ max_cached }
+        {
+            TR_ASSERT(max_cached_ > 0U);
+        }
+
+        [[nodiscard]] Buffer acquire(size_t const n_bytes)
+        {
+            if (n_bytes == 0U) {
+                return {};
+            }
+
+            {
+                auto const lock = std::scoped_lock{ mutex_ };
+                auto best = std::end(pool_);
+                for (auto it = std::begin(pool_); it != std::end(pool_); ++it) {
+                    if (it->capacity >= n_bytes && (best == std::end(pool_) || it->capacity < best->capacity)) {
+                        best = it;
+                    }
+                }
+                if (best != std::end(pool_)) {
+                    auto buf = std::move(*best);
+                    *best = std::move(pool_.back());
+                    pool_.pop_back();
+                    return buf;
+                }
+            }
+
+            static_assert(std::has_single_bit(MaxRunBytes) && MaxRunBytes >= TrBlockSize);
+            auto const alloc_bytes = n_bytes <= MaxRunBytes ? std::bit_ceil(std::max(n_bytes, size_t{ TrBlockSize })) : n_bytes;
+            return {
+                .data = std::make_unique_for_overwrite<uint8_t[]>(alloc_bytes), // NOLINT(modernize-avoid-c-arrays)
+                .capacity = alloc_bytes,
+            };
+        }
+
+        void release(Buffer buf)
+        {
+            if (!buf.data || buf.capacity > MaxRunBytes) {
+                return;
+            }
+
+            auto const lock = std::scoped_lock{ mutex_ };
+            if (std::size(pool_) < max_cached_) {
+                pool_.emplace_back(std::move(buf));
+                return;
+            }
+
+            // Replace the smallest cached buffer so the pool converges to
+            // the active run size without keeping undersized slots. Swap
+            // into the by-value parameter so any evicted buffer frees unlocked.
+            auto const smallest = std::ranges::min_element(pool_, {}, &Buffer::capacity);
+            if (smallest->capacity < buf.capacity) {
+                std::swap(*smallest, buf);
+            }
+        }
+
+        void clear()
+        {
+            auto drained = std::vector<Buffer>{};
+            {
+                auto const lock = std::scoped_lock{ mutex_ };
+                drained.swap(pool_);
+            }
+        }
+
+    private:
+        size_t const max_cached_;
+        std::mutex mutex_;
+        std::vector<Buffer> pool_;
+    };
+
+    // A read the gate admitted, waiting for a worker.
     struct PendingRead {
         tr_torrent_id_t tor_id;
         std::shared_ptr<StorageDescriptor const> desc;
         tr_byte_span_t span;
+        size_t read_slot;
         OnRead on_read;
     };
 
@@ -960,9 +1066,6 @@ private:
         std::unique_ptr<BlockData> data;
         OnWrite on_write;
         tr::profile::Stamp admitted = {};
-#ifdef TR_ENABLE_BLOCK_PROFILING
-        int64_t queue_ns = 0;
-#endif
     };
 
     // A piece hash the gate admitted, waiting for a worker.
@@ -980,18 +1083,150 @@ private:
         HashSpanOp op;
     };
 
+    template<typename Op>
+    using Run = small::vector<Op, 1U>;
+
     // What a worker takes in one go: a piece hash, a run of reads, a run
     // of writes, or a span of a verify.
-    struct Turn {
-        std::optional<PendingTest> test;
-        std::vector<PendingRead> reads;
-        std::vector<PendingWrite> writes;
-        std::optional<PendingHashSpan> hash_span;
+    using Turn = std::variant<std::monostate, PendingTest, Run<PendingRead>, Run<PendingWrite>, PendingHashSpan>;
 
+    [[nodiscard]] static constexpr bool is_empty(Turn const& turn) noexcept
+    {
+        return std::holds_alternative<std::monostate>(turn);
+    }
+
+    template<typename Op>
+    [[nodiscard]] static constexpr bool compare_op(Op const& a, Op const& b) noexcept
+    {
+        return a.tor_id != b.tor_id ? a.tor_id < b.tor_id : a.span.begin < b.span.begin;
+    }
+
+    template<typename Op>
+    [[nodiscard]] static size_t run_end(std::vector<Op> const& ops, size_t const first) noexcept
+    {
+        auto const tor_id = ops[first].tor_id;
+        auto const* const desc = ops[first].desc.get();
+        auto const begin = ops[first].span.begin;
+        auto end = ops[first].span.end;
+
+        auto last = first + 1U;
+        while (last < std::size(ops)) {
+            auto const& op = ops[last];
+            if (op.tor_id != tor_id || op.desc.get() != desc || op.span.begin > end ||
+                std::max(end, op.span.end) - begin > MaxRunBytes) {
+                break;
+            }
+            end = std::max(end, op.span.end);
+            ++last;
+        }
+        return last;
+    }
+
+    // Sorts a staged batch in disk order and returns 0, 1, or 2 (capped at 2)
+    // runs take_run() will carve from it. Runs on the session thread outside work_mutex_.
+    template<typename Op>
+    [[nodiscard]] static size_t prepare_staged(std::vector<Op>& ops)
+    {
+        if (std::size(ops) <= 1U) {
+            return std::size(ops);
+        }
+
+        if (!std::ranges::is_sorted(ops, compare_op<Op>)) {
+            std::ranges::sort(ops, compare_op<Op>);
+        }
+
+        return run_end(ops, 0U) == std::size(ops) ? 1U : 2U;
+    }
+
+    // Elevator queue for pending reads or writes. Guarded by work_mutex_.
+    // Arriving ops land in `pending_` and swap into `sweep_` once the current
+    // sweep finishes, sorting in disk order only when multiple batches merged.
+    template<typename Op>
+    class SweepQueue
+    {
+    public:
         [[nodiscard]] bool empty() const noexcept
         {
-            return !test && std::empty(reads) && std::empty(writes) && !hash_span;
+            return std::empty(sweep_) && std::empty(pending_);
         }
+
+        // `batch` must already be sorted in `compare_op` order.
+        void append(std::vector<Op>& batch)
+        {
+            if (std::empty(batch)) {
+                return;
+            }
+
+            if (std::empty(pending_)) {
+                pending_.swap(batch);
+                pending_sorted_ = true;
+                return;
+            }
+
+            auto const stays_sorted = pending_sorted_ && !compare_op(batch.front(), pending_.back());
+            pending_.insert(
+                std::end(pending_),
+                std::make_move_iterator(std::begin(batch)),
+                std::make_move_iterator(std::end(batch)));
+            batch.clear();
+            pending_sorted_ = stays_sorted;
+        }
+
+        void drain_into(std::vector<Op>& out)
+        {
+            out.reserve(std::size(out) + (std::size(sweep_) - cursor_) + std::size(pending_));
+            for (auto i = cursor_; i < std::size(sweep_); ++i) {
+                out.emplace_back(std::move(sweep_[i]));
+            }
+            sweep_.clear();
+            cursor_ = 0U;
+            for (auto& op : pending_) {
+                out.emplace_back(std::move(op));
+            }
+            pending_.clear();
+            pending_sorted_ = true;
+        }
+
+        // Take the sweep's first op, plus the ops in it that continue or
+        // overlap that one. Writes never overlap, so a run of writes is
+        // contiguous. Once the sweep is empty, `pending_` becomes the next one.
+        [[nodiscard]] Run<Op> take_run()
+        {
+            if (std::empty(sweep_)) {
+                if (std::empty(pending_)) {
+                    return {};
+                }
+                sweep_.swap(pending_);
+                auto const sorted = std::exchange(pending_sorted_, true);
+                if (!sorted && std::size(sweep_) > 1U) {
+                    std::ranges::sort(sweep_, compare_op<Op>);
+                }
+            }
+
+            TR_ASSERT(cursor_ < std::size(sweep_));
+            auto const first = cursor_;
+            auto const last = run_end(sweep_, first);
+
+            auto run = Run<Op>{};
+            run.reserve(last - first);
+            for (auto i = first; i < last; ++i) {
+                run.emplace_back(std::move(sweep_[i]));
+            }
+
+            cursor_ = last;
+            if (cursor_ == std::size(sweep_)) {
+                sweep_.clear();
+                cursor_ = 0U;
+            }
+
+            return run;
+        }
+
+    private:
+        std::vector<Op> pending_;
+        bool pending_sorted_ = true;
+        std::vector<Op> sweep_;
+        size_t cursor_ = 0U;
     };
 
     // For tests: the threads that were never started. The session thread
@@ -1016,14 +1251,6 @@ private:
         DiskActivityBoard::WriteSlot& write_slot;
         // guarded by work_mutex_
         bool pump_scheduled = false;
-    };
-
-    // Where a pending op sits in its worker queue: disk order, more or less.
-    struct OpKey {
-        tr_torrent_id_t tor_id;
-        uint64_t begin;
-
-        [[nodiscard]] auto operator<=>(OpKey const&) const noexcept = default;
     };
 
     // --- session-thread op admission
@@ -1076,8 +1303,7 @@ private:
         }
     }
 
-    // Answer the read from the page cache if that needs no disk access.
-    // Otherwise stage it for the workers.
+    // Stage the read for the workers.
     void admit_read(tr_torrent_id_t const id, ReadOp op)
     {
         auto const span = op.span;
@@ -1092,15 +1318,15 @@ private:
             return;
         }
 
-        gate_.begin_read(id, span);
+        auto const read_slot = gate_.begin_read(id, span);
 
         auto const flush_scheduled = has_staged_ops();
-        staged_reads_.emplace(
-            OpKey{ .tor_id = id, .begin = span.begin },
+        staged_reads_.emplace_back(
             PendingRead{
                 .tor_id = id,
                 .desc = std::move(desc),
                 .span = span,
+                .read_slot = read_slot,
                 .on_read = std::move(op.on_read),
             });
 
@@ -1128,19 +1354,21 @@ private:
     // one pass, from one peer or several, can be merged into larger runs.
     void flush_staged()
     {
-        auto const n_staged = std::size(staged_reads_) + std::size(staged_writes_);
-        if (n_staged == 0U) {
+        if (!has_staged_ops()) {
             return;
         }
 
+        auto const n_runs = prepare_staged(staged_reads_) + prepare_staged(staged_writes_);
+
+        auto had_backlog = false;
         {
             auto const lock = std::scoped_lock{ work_mutex_ };
-            pending_reads_.merge(staged_reads_);
-            pending_writes_.merge(staged_writes_);
-            TR_ASSERT(std::empty(staged_writes_));
+            had_backlog = has_waiting_work();
+            reads_.append(staged_reads_);
+            writes_.append(staged_writes_);
         }
 
-        if (n_staged == 1U) {
+        if (!had_backlog && n_runs == 1U) {
             wake_one_worker();
         } else {
             wake_all_workers();
@@ -1209,8 +1437,7 @@ private:
         gate_.begin_write(id, span);
 
         auto const flush_scheduled = has_staged_ops();
-        staged_writes_.emplace(
-            OpKey{ .tor_id = id, .begin = span.begin },
+        staged_writes_.emplace_back(
             PendingWrite{
                 .tor_id = id,
                 .desc = std::move(desc),
@@ -1237,13 +1464,17 @@ private:
         auto completion = std::make_unique<ParkedFn<decltype(timed)>>(std::move(timed));
 
         auto need_wake = bool{};
+        auto notify_drainer = bool{};
         {
             auto const lock = std::scoped_lock{ done_mutex_ };
             need_wake = std::empty(done_);
             done_.emplace_back(std::move(completion));
+            notify_drainer = waiting_on_done_;
         }
 
-        done_cv_.notify_all();
+        if (notify_drainer) {
+            done_cv_.notify_all();
+        }
 
         if (need_wake) {
             marshal_([weak = weak_from_this()] {
@@ -1256,7 +1487,7 @@ private:
 
     void pump_done()
     {
-        auto done = std::deque<std::unique_ptr<Parked>>{};
+        auto done = std::exchange(done_scratch_, {});
         {
             auto const lock = std::scoped_lock{ done_mutex_ };
             std::swap(done, done_);
@@ -1265,6 +1496,12 @@ private:
         TR_PROFILE_SCOPE("storage.deliver_completions");
         for (auto const& completion : done) {
             completion->deliver();
+        }
+        done.clear();
+
+        static auto constexpr MaxRetainedDoneCapacity = size_t{ 256U };
+        if (done.capacity() <= MaxRetainedDoneCapacity && done.capacity() > done_scratch_.capacity()) {
+            done_scratch_ = std::move(done);
         }
     }
 
@@ -1289,21 +1526,25 @@ private:
             switch (Kinds[kind]) {
             case Kind::Hash:
                 if (!std::empty(pending_tests_)) {
-                    turn.test = std::move(pending_tests_.front());
+                    turn.emplace<PendingTest>(std::move(pending_tests_.front()));
                     pending_tests_.pop_front();
                 }
                 break;
 
             case Kind::Reads:
-                turn.reads = take_run(read_sweep_, pending_reads_);
+                if (auto reads = reads_.take_run(); !std::empty(reads)) {
+                    turn.emplace<Run<PendingRead>>(std::move(reads));
+                }
                 break;
 
             case Kind::Writes:
-                turn.writes = take_run(write_sweep_, pending_writes_);
+                if (auto writes = writes_.take_run(); !std::empty(writes)) {
+                    turn.emplace<Run<PendingWrite>>(std::move(writes));
+                }
                 break;
             }
 
-            if (!turn.empty()) {
+            if (!is_empty(turn)) {
                 // the next turn starts with the kind after this one
                 next = (kind + 1U) % std::size(Kinds);
                 break;
@@ -1312,11 +1553,11 @@ private:
 
         // only counted while a verify span waits, so zero when none does
         if (!std::empty(pending_hash_spans_)) {
-            if (!turn.empty()) {
+            if (!is_empty(turn)) {
                 ++turns_ahead_of_verify_;
             } else {
                 turns_ahead_of_verify_ = 0U;
-                turn.hash_span = std::move(pending_hash_spans_.front());
+                turn.emplace<PendingHashSpan>(std::move(pending_hash_spans_.front()));
                 pending_hash_spans_.pop_front();
             }
         }
@@ -1327,20 +1568,19 @@ private:
     // True if take_turn() has something to give. Call with work_mutex_ held.
     [[nodiscard]] bool has_waiting_work() const noexcept
     {
-        return !std::empty(pending_tests_) || !std::empty(pending_reads_) || !std::empty(read_sweep_) ||
-            !std::empty(pending_writes_) || !std::empty(write_sweep_) || !std::empty(pending_hash_spans_);
+        return !std::empty(pending_tests_) || !reads_.empty() || !writes_.empty() || !std::empty(pending_hash_spans_);
     }
 
     void run_turn(Turn turn, std::vector<uint8_t>& scratch, DiskActivityBoard::WriteSlot& write_slot)
     {
-        if (turn.test) {
-            exec_test(std::move(*turn.test), scratch);
-        } else if (!std::empty(turn.reads)) {
-            exec_read_run(std::move(turn.reads));
-        } else if (!std::empty(turn.writes)) {
-            exec_write_run(std::move(turn.writes), scratch, write_slot);
-        } else if (turn.hash_span) {
-            exec_hash_span(std::move(*turn.hash_span), scratch);
+        if (auto* const test = std::get_if<PendingTest>(&turn); test != nullptr) {
+            exec_test(std::move(*test), scratch);
+        } else if (auto* const reads = std::get_if<Run<PendingRead>>(&turn); reads != nullptr) {
+            exec_read_run(std::move(*reads));
+        } else if (auto* const writes = std::get_if<Run<PendingWrite>>(&turn); writes != nullptr) {
+            exec_write_run(std::move(*writes), scratch, write_slot);
+        } else if (auto* const hash_span = std::get_if<PendingHashSpan>(&turn); hash_span != nullptr) {
+            exec_hash_span(std::move(*hash_span), scratch);
         }
     }
 
@@ -1361,11 +1601,11 @@ private:
                     }
 
                     turn = take_turn(next);
-                    return !turn.empty() || stopping_;
+                    return !is_empty(turn) || stopping_;
                 });
             }
 
-            if (turn.empty()) {
+            if (is_empty(turn)) {
                 return;
             }
 
@@ -1375,12 +1615,12 @@ private:
 
     // Takes a lane's next job, or nothing if none is waiting.
     // Call with work_mutex_ held.
-    [[nodiscard]] static AdminLane::value_type take_job(AdminLane& lane)
+    [[nodiscard]] static AdminLane::Job take_job(AdminLane& lane)
     {
-        auto job = AdminLane::value_type{};
-        if (!std::empty(lane)) {
-            job = std::move(lane.front());
-            lane.pop_front();
+        auto job = AdminLane::Job{};
+        if (!std::empty(lane.jobs)) {
+            job = std::move(lane.jobs.front());
+            lane.jobs.pop_front();
         }
         return job;
     }
@@ -1388,11 +1628,11 @@ private:
     void admin_main(AdminLane& lane)
     {
         for (;;) {
-            auto job = AdminLane::value_type{};
+            auto job = AdminLane::Job{};
 
             {
                 auto lock = std::unique_lock{ work_mutex_ };
-                admin_cv_.wait(lock, [this, &lane, &job] {
+                lane.cv.wait(lock, [this, &lane, &job] {
                     if (paused_) {
                         return false;
                     }
@@ -1413,7 +1653,7 @@ private:
 
     // Enqueue a job on `lane`. With `count_as_admin`, it counts toward
     // queued_admin_count (moves, removals, and renames) until the lane starts it.
-    void post_admin(AdminLane& lane, AdminLane::value_type job, bool const count_as_admin = false)
+    void post_admin(AdminLane& lane, AdminLane::Job job, bool const count_as_admin = false)
     {
         if (count_as_admin) {
             board_.queued_admin_count.fetch_add(1U, std::memory_order_relaxed);
@@ -1425,10 +1665,11 @@ private:
 
         {
             auto const lock = std::scoped_lock{ work_mutex_ };
-            lane.emplace_back(std::move(job));
+            lane.jobs.emplace_back(std::move(job));
             ++n_admin_jobs_;
         }
-        wake_lanes();
+        lane.cv.notify_one();
+        schedule_pump();
     }
 
     // Wake the threads for the work just queued. With no threads, have
@@ -1446,10 +1687,11 @@ private:
         schedule_pump();
     }
 
-    void wake_lanes()
+    void notify_all_threads() noexcept
     {
-        admin_cv_.notify_all();
-        schedule_pump();
+        work_cv_.notify_all();
+        long_lane_.cv.notify_one();
+        short_lane_.cv.notify_one();
     }
 
     void finish_admin_job()
@@ -1649,51 +1891,6 @@ private:
         gate_.finish_barrier(job.id);
     }
 
-    // Take the sweep's first op, plus the ops in it that continue or
-    // overlap that one. Writes never overlap, so a run of writes is
-    // contiguous. Once the sweep is empty, the ops in `pending` become
-    // the next one. Call with work_mutex_ held.
-    template<typename Pending>
-    [[nodiscard]] static std::vector<typename Pending::mapped_type> take_run(Pending& sweep, Pending& pending)
-    {
-        if (std::empty(sweep)) {
-            std::swap(sweep, pending);
-        }
-
-        auto it = std::begin(sweep);
-        if (it == std::end(sweep)) {
-            return {};
-        }
-
-        auto const tor_id = it->second.tor_id;
-        auto const* const desc = it->second.desc.get();
-        auto const begin = it->second.span.begin;
-        auto end = it->second.span.end;
-
-        auto run = std::vector<typename Pending::mapped_type>{};
-        while (it != std::end(sweep)) {
-            auto& op = it->second;
-            if (op.tor_id != tor_id || op.desc.get() != desc || op.span.begin > end ||
-                std::max(end, op.span.end) - begin > MaxRunBytes) {
-                break;
-            }
-
-            end = std::max(end, op.span.end);
-            if constexpr (std::is_same_v<typename Pending::mapped_type, PendingWrite>) {
-#ifdef TR_ENABLE_BLOCK_PROFILING
-                if (tr::profile::Collector::instance().batches_enabled()) {
-                    op.queue_ns = op.admitted.elapsed_ns();
-                }
-#endif
-                op.admitted.record_since("storage.write_queue_wait");
-            }
-            run.emplace_back(std::move(it->second));
-            it = sweep.erase(it);
-        }
-
-        return run;
-    }
-
     void stop_workers()
     {
         {
@@ -1701,8 +1898,7 @@ private:
             stopping_ = true;
             paused_ = false;
         }
-        work_cv_.notify_all();
-        admin_cv_.notify_all();
+        notify_all_threads();
 
         // Exiting threads finish the work that is waiting.
         // With no threads, finish it here.
@@ -1718,10 +1914,28 @@ private:
         workers_.clear();
     }
 
-    void exec_write_run(std::vector<PendingWrite> run, std::vector<uint8_t>& scratch, DiskActivityBoard::WriteSlot& write_slot)
+    void exec_write_run(Run<PendingWrite> run, std::vector<uint8_t>& scratch, DiskActivityBoard::WriteSlot& write_slot)
     {
-        TR_PROFILE_SCOPE("storage.write_run");
         TR_ASSERT(!std::empty(run));
+
+#ifdef TR_ENABLE_BLOCK_PROFILING
+        auto const& collector = tr::profile::Collector::instance();
+        auto const trace_batch = collector.batches_enabled();
+        auto queue_sum = int64_t{};
+        auto queue_max = int64_t{};
+        if (collector.enabled()) {
+            for (auto const& op : run) {
+                auto const wait_ns = op.admitted.elapsed_ns();
+                tr::profile::record("storage.write_queue_wait", wait_ns);
+                if (trace_batch) {
+                    queue_sum += wait_ns;
+                    queue_max = std::max(queue_max, wait_ns);
+                }
+            }
+        }
+#endif
+
+        TR_PROFILE_SCOPE("storage.write_run");
 
         auto const& desc = *run.front().desc;
         auto const begin = run.front().span.begin;
@@ -1739,7 +1953,6 @@ private:
         }
 
 #ifdef TR_ENABLE_BLOCK_PROFILING
-        auto const trace_batch = tr::profile::Collector::instance().batches_enabled();
         auto const write_start = trace_batch ? tr::profile::Clock::now() : tr::profile::Clock::time_point{};
 #endif
         auto error = tr_error{};
@@ -1751,12 +1964,6 @@ private:
         if (trace_batch) {
             auto const write_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(tr::profile::Clock::now() - write_start)
                                       .count();
-            auto queue_sum = int64_t{};
-            auto queue_max = int64_t{};
-            for (auto const& op : run) {
-                queue_sum += op.queue_ns;
-                queue_max = std::max(queue_max, op.queue_ns);
-            }
             tr::profile::Collector::instance().record_batch(
                 { static_cast<uint64_t>(run.front().tor_id),
                   begin,
@@ -1776,8 +1983,7 @@ private:
 
             // Keep whole blocks for their piece's hash, since that's the unit the hash pulls.
             auto const& block_info = desc.block_info;
-            auto items = std::vector<RetainedBlocks::StashItem>{};
-            items.reserve(std::size(run));
+            auto items = small::vector<RetainedBlocks::StashItem, 64U>{};
             for (auto& op : run) {
                 auto const block = block_info.byte_loc(op.span.begin).block;
                 if (op.span == block_info.byte_span_for_block(block)) {
@@ -1790,85 +1996,115 @@ private:
             }
         }
 
+        // Release descriptors and unretained buffers on the worker thread.
+        for (auto& op : run) {
+            op.desc.reset();
+            op.data.reset();
+        }
+
         post_completion([this, run = std::move(run), error = std::move(error)] mutable {
             auto const id = run.front().tor_id;
 
             // Each op stays registered until just before its own callback,
             // and `hold` keeps the gate from running barriers until the loop
             // ends. So no barrier a callback enqueues overtakes the rest.
-            auto const hold = gate_.hold(id);
+            auto hold = gate_.hold(id);
             for (auto const& op : run) {
-                gate_.end_write(id, op.span);
+                hold.end_write(op.span);
                 op.on_write(id, op.span, error);
             }
         });
     }
 
-    void exec_read_run(std::vector<PendingRead> run)
+    void exec_read_run(Run<PendingRead> run)
     {
         TR_ASSERT(!std::empty(run));
 
         auto const& desc = *run.front().desc;
         auto const begin = run.front().span.begin;
-        auto end = begin;
-        for (auto const& op : run) {
-            end = std::max(end, op.span.end);
+        auto end = run.front().span.end;
+        for (auto i = size_t{ 1U }; i < std::size(run); ++i) {
+            end = std::max(end, run[i].span.end);
         }
 
         // The run comes off the disk as one read into a single buffer, and
         // each request receives its slice. Requests may repeat or overlap
-        // one another, and slicing serves those too. If the merged read
+        // one another, and slicing serves those too. If a merged read
         // fails, each is tried on its own, so that one missing file of
         // several doesn't fail its neighbors.
-        auto buf = std::unique_ptr<uint8_t[]>{}; // NOLINT(modernize-avoid-c-arrays)
-        auto offsets = std::vector<size_t>(std::size(run));
-        auto errors = std::vector<tr_error>(std::size(run));
-        auto merged = false;
-        if (std::size(run) > 1U) {
-            auto const total = static_cast<size_t>(end - begin);
-            buf = std::make_unique_for_overwrite<uint8_t[]>(total); // NOLINT(modernize-avoid-c-arrays)
-            merged = !tr_ioRead(desc, open_files_, begin, { buf.get(), total });
-            if (merged) {
-                for (auto i = size_t{}; i < std::size(run); ++i) {
-                    offsets[i] = static_cast<size_t>(run[i].span.begin - begin);
-                }
-            }
-        }
+        auto const merged_total = static_cast<size_t>(end - begin);
+        auto buf = read_buf_pool_.acquire(merged_total);
+        auto error = tr_ioRead(desc, open_files_, begin, { buf.data.get(), merged_total });
+        auto errors = std::vector<tr_error>{};
+        auto any_ok = false;
 
-        if (!merged) {
+        if (!error) {
+            any_ok = true;
+            read_runs_.fetch_add(1U, std::memory_order_relaxed);
+            blocks_read_.fetch_add(std::size(run), std::memory_order_relaxed);
+        } else if (std::size(run) > 1U) {
             auto total = size_t{};
-            for (auto i = size_t{}; i < std::size(run); ++i) {
-                offsets[i] = total;
-                total += static_cast<size_t>(run[i].span.size());
+            for (auto const& op : run) {
+                total += static_cast<size_t>(op.span.size());
             }
-            buf = std::make_unique_for_overwrite<uint8_t[]>(total); // NOLINT(modernize-avoid-c-arrays)
+            if (buf.capacity < total) {
+                read_buf_pool_.release(std::move(buf));
+                buf = read_buf_pool_.acquire(total);
+            }
+
+            errors.resize(std::size(run));
+            auto n_ok = uint64_t{};
+            auto offset = size_t{};
             for (auto i = size_t{}; i < std::size(run); ++i) {
                 auto const len = static_cast<size_t>(run[i].span.size());
-                errors[i] = tr_ioRead(desc, open_files_, run[i].span.begin, { buf.get() + offsets[i], len });
+                errors[i] = tr_ioRead(
+                    desc,
+                    open_files_,
+                    run[i].span.begin,
+                    len == 0U ? std::span<uint8_t>{} : std::span<uint8_t>{ buf.data.get() + offset, len });
+                if (!errors[i]) {
+                    ++n_ok;
+                }
+                offset += len;
             }
+
+            any_ok = n_ok > 0U;
+            read_runs_.fetch_add(n_ok, std::memory_order_relaxed);
+            blocks_read_.fetch_add(n_ok, std::memory_order_relaxed);
         }
 
-        auto const n_ok = static_cast<uint64_t>(std::ranges::count_if(errors, [](tr_error const& error) { return !error; }));
-        read_runs_.fetch_add(merged ? 1U : n_ok, std::memory_order_relaxed);
-        blocks_read_.fetch_add(n_ok, std::memory_order_relaxed);
+        if (!any_ok) {
+            read_buf_pool_.release(std::exchange(buf, {}));
+        }
+
+        for (auto& op : run) {
+            op.desc.reset();
+        }
 
         post_completion([this,
                          run = std::move(run),
                          buf = std::move(buf),
-                         offsets = std::move(offsets),
-                         errors = std::move(errors)] mutable {
+                         error = std::move(error),
+                         errors = std::move(errors),
+                         begin] mutable {
             auto const id = run.front().tor_id;
 
             // As with writes, `hold` keeps barriers from overtaking the rest.
-            auto const hold = gate_.hold(id);
+            auto hold = gate_.hold(id);
+            auto const per_op = !std::empty(errors);
+            auto offset = size_t{};
             for (auto i = size_t{}; i < std::size(run); ++i) {
                 auto& op = run[i];
-                gate_.end_read(id, op.span);
-                auto const data = errors[i] ?
-                    std::span<uint8_t const>{} :
-                    std::span<uint8_t const>{ buf.get() + offsets[i], static_cast<size_t>(op.span.size()) };
-                std::move(op.on_read)(id, op.span, errors[i], data);
+                auto const len = static_cast<size_t>(op.span.size());
+                auto const& op_error = per_op ? errors[i] : error;
+                hold.end_read(op.read_slot);
+                auto const slice_offset = per_op ? offset : static_cast<size_t>(op.span.begin - begin);
+                auto const data = (op_error || len == 0U) ? std::span<uint8_t const>{} :
+                                                            std::span<uint8_t const>{ buf.data.get() + slice_offset, len };
+                offset += len;
+                std::move(op.on_read)(id, op.span, op_error, data);
             }
+            read_buf_pool_.release(std::move(buf));
         });
     }
 
@@ -1881,8 +2117,8 @@ private:
 
         post_completion(
             [this, id = pending.tor_id, op = std::move(op), error = std::move(error), hashes = std::move(hashes)] mutable {
-                auto const hold = gate_.hold(id);
-                gate_.end_hash(id, op.span);
+                auto hold = gate_.hold(id);
+                hold.end_hash(op.span);
                 std::move(op.on_hashed)(id, op.span, error, std::move(hashes), std::move(op.sha));
             });
     }
@@ -1891,6 +2127,7 @@ private:
     {
         TR_PROFILE_SCOPE("storage.test_piece");
         auto const& block_info = op.desc->block_info;
+        auto const piece_span = block_info.byte_span_for_piece(op.piece);
         auto hash = tr_sha1_digest_t{};
         auto error = tr_error{};
 
@@ -1915,11 +2152,18 @@ private:
             hashes_from_disk_.fetch_add(1U, std::memory_order_relaxed);
         }
 
-        post_completion([this, op = std::move(op), error = std::move(error), hash] mutable {
-            auto const id = op.tor_id;
-            auto const hold = gate_.hold(id);
-            gate_.end_hash(id, op.desc->block_info.byte_span_for_piece(op.piece));
-            std::move(op.on_test)(id, op.piece, error, !error ? std::optional<tr_sha1_digest_t>{ hash } : std::nullopt);
+        op.desc.reset();
+
+        post_completion([this,
+                         id = op.tor_id,
+                         piece = op.piece,
+                         piece_span,
+                         on_test = std::move(op.on_test),
+                         error = std::move(error),
+                         hash] mutable {
+            auto hold = gate_.hold(id);
+            hold.end_hash(piece_span);
+            std::move(on_test)(id, piece, error, !error ? std::optional<tr_sha1_digest_t>{ hash } : std::nullopt);
         });
     }
 
@@ -1932,11 +2176,9 @@ private:
 
     AdmissionGate gate_;
 
-    // Reads and writes waiting for flush_staged(). Keyed like
-    // pending_reads_ and pending_writes_, so the flush moves them under
-    // the lock without allocating.
-    std::multimap<OpKey, PendingRead> staged_reads_;
-    std::map<OpKey, PendingWrite> staged_writes_;
+    // Reads and writes waiting for flush_staged().
+    std::vector<PendingRead> staged_reads_;
+    std::vector<PendingWrite> staged_writes_;
 
     // Set by cancel_reads(). Reads admitted afterwards fail at once.
     bool cancel_reads_ = false;
@@ -1945,7 +2187,6 @@ private:
 
     std::mutex work_mutex_;
     std::condition_variable work_cv_;
-    std::condition_variable admin_cv_;
 
     // Admin disk work has two threads of its own, so that it holds up no
     // data op.
@@ -1967,17 +2208,18 @@ private:
     std::deque<PendingHashSpan> pending_hash_spans_;
     // turns taken while a verify span waited. See take_turn().
     size_t turns_ahead_of_verify_ = 0U;
-    // The ops that wait for the next sweep, and the sweep being drained.
-    std::multimap<OpKey, PendingRead> pending_reads_;
-    std::multimap<OpKey, PendingRead> read_sweep_;
-    std::map<OpKey, PendingWrite> pending_writes_;
-    std::map<OpKey, PendingWrite> write_sweep_;
+    SweepQueue<PendingRead> reads_;
+    SweepQueue<PendingWrite> writes_;
     bool stopping_ = false;
     bool paused_ = false;
 
+    ReadBufferPool read_buf_pool_;
+
     std::mutex done_mutex_;
     std::condition_variable done_cv_;
-    std::deque<std::unique_ptr<Parked>> done_;
+    std::vector<std::unique_ptr<Parked>> done_;
+    std::vector<std::unique_ptr<Parked>> done_scratch_;
+    bool waiting_on_done_ = false;
 
     RetainedBlocks retained_;
 
