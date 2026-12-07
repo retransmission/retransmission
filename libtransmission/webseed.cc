@@ -228,10 +228,11 @@ public:
 
     void stop()
     {
+        auto const lock = session->unique_lock();
         idle_timer_->stop();
 
         // flag all the pending tasks as dead
-        std::ranges::for_each(tasks, [](auto* task) { task->dead = true; });
+        std::ranges::for_each(tasks, [](auto* const task) { task->dead = true; });
         tasks.clear();
         clear_active_requests();
     }
@@ -263,6 +264,7 @@ public:
 
     void request_blocks(tr_block_span_t const* block_spans, size_t n_spans) override
     {
+        auto const lock = session->unique_lock();
         if (is_banned_ || !tor.is_running() || tor.is_done()) {
             return;
         }
@@ -284,6 +286,7 @@ public:
 
     void on_idle()
     {
+        auto const lock = session->unique_lock();
         if (is_banned_) {
             return;
         }
@@ -353,7 +356,7 @@ private:
 
 void tr_webseed_task::use_fetched_blocks()
 {
-    auto const lock = session_->unique_lock();
+    TR_ASSERT(session_->am_in_session_thread());
 
     auto const& tor = webseed_->tor;
 
@@ -408,11 +411,15 @@ void tr_webseed_task::use_fetched_blocks()
 
 void tr_webseed_task::on_data_received(size_t const n_bytes)
 {
-    if (n_bytes == 0 || dead) {
+    if (n_bytes == 0U) {
         return;
     }
 
     auto const lock = session_->unique_lock();
+    if (dead) {
+        return;
+    }
+
     webseed_->got_piece_data(n_bytes);
 }
 
@@ -425,6 +432,7 @@ void tr_webseed_task::on_partial_data_fetched(tr_web::FetchResponse const& web_r
     auto const success = !body.empty() && status == 206;
 
     auto* const task = static_cast<tr_webseed_task*>(vtask);
+    auto const lock = task->session_->unique_lock();
 
     if (task->dead) {
         delete task;

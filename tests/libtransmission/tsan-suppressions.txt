@@ -30,7 +30,6 @@ race:tr_torrent::set_location_in_session_thread
 
 # TSan: Webseed download progress runs on the web thread
 race:tr_webseed_task::
-race:ConnectionLimiter::
 
 # --- Two sessions in one process, which only tests create
 
