@@ -28,8 +28,10 @@ namespace tr
  * Block buffers kept after their writes finish, so that a piece can be
  * hashed from memory instead of being read back from disk.
  *
- * Entries are per piece. Once the entries exceed the cap, the piece
- * written to least recently is dropped first. A hash takes its piece's
+ * Entries are per piece. Once the entries exceed the cap, incomplete
+ * pieces are dropped least-recently-used first, then complete pieces
+ * least-recently-used first, so a finished piece waiting to be hashed
+ * is not evicted ahead of an unfinished one. A hash takes its piece's
  * entry and can use it only if every block is still here; a block that
  * was dropped means the hash reads the piece from disk instead.
  *
@@ -52,31 +54,42 @@ public:
         auto const n_bytes = std::size(*data);
 
         auto const lock = std::scoped_lock{ mutex_ };
+        if (max_bytes_ == 0U) {
+            return;
+        }
 
         // A block that straddles two pieces belongs to both entries.
         for (auto piece = first_piece; piece <= last_piece; ++piece) {
-            // An entry pays off only once the whole piece is here. One
-            // that can never fit would only evict entries that can.
-            if (block_info.piece_size(piece) > max_bytes_) {
+            auto const [begin_block, end_block] = block_info.block_span_for_piece(piece);
+            // An entry pays off only once every block of the piece is here.
+            // One whose stored blocks can never fit would only evict entries that can.
+            if (required_bytes(block_info, begin_block, end_block) > max_bytes_) {
                 continue;
             }
 
             auto const key = Key{ .tor_id = id, .piece = piece };
             auto& entry = entries_[key];
             if (std::empty(entry.blocks)) {
-                auto const [begin_block, end_block] = block_info.block_span_for_piece(piece);
                 entry.first_block = begin_block;
                 entry.blocks.resize(end_block - begin_block);
-                entry.lru = lru_.insert(std::end(lru_), key);
+                entry.n_missing = end_block - begin_block;
+                entry.lru = incomplete_lru_.insert(std::end(incomplete_lru_), key);
             } else {
-                lru_.splice(std::end(lru_), lru_, entry.lru);
+                auto& list = entry.is_complete() ? complete_lru_ : incomplete_lru_;
+                list.splice(std::end(list), list, entry.lru);
             }
 
             auto& slot = entry.blocks[block - entry.first_block];
             if (!slot) {
-                ++entry.n_have;
                 entry.bytes += n_bytes;
                 bytes_ += n_bytes;
+                if (--entry.n_missing == 0U) {
+                    complete_lru_.splice(std::end(complete_lru_), incomplete_lru_, entry.lru);
+                }
+            } else {
+                auto const old_bytes = std::size(*slot);
+                entry.bytes = entry.bytes - old_bytes + n_bytes;
+                bytes_ = bytes_ - old_bytes + n_bytes;
             }
             slot = data;
         }
@@ -102,7 +115,7 @@ public:
         }
 
         auto blocks = std::vector<Block>{};
-        if (auto& entry = it->second; entry.n_have == std::size(entry.blocks)) {
+        if (auto& entry = it->second; entry.is_complete()) {
             blocks = std::move(entry.blocks);
         }
 
@@ -131,30 +144,58 @@ private:
     struct Entry {
         std::vector<Block> blocks;
         tr_block_index_t first_block = 0U;
-        size_t n_have = 0U;
+        size_t n_missing = 0U;
         size_t bytes = 0U;
         std::list<Key>::iterator lru;
+
+        [[nodiscard]] bool is_complete() const noexcept
+        {
+            return n_missing == 0U;
+        }
     };
 
     using Entries = std::map<Key, Entry>;
 
+    // Bytes a piece's entry holds once every block in [begin_block, end_block)
+    // is retained. Straddling pieces store boundary blocks whole, so this can
+    // exceed piece_size().
+    [[nodiscard]] static size_t required_bytes(
+        tr_block_info const& block_info,
+        tr_block_index_t const begin_block,
+        tr_block_index_t const end_block) noexcept
+    {
+        if (begin_block >= end_block) {
+            return 0U;
+        }
+
+        auto const begin_byte = block_info.byte_span_for_block(begin_block).begin;
+        auto const end_byte = block_info.byte_span_for_block(end_block - 1U).end;
+        return static_cast<size_t>(end_byte - begin_byte);
+    }
+
     void trim()
     {
-        while (bytes_ > max_bytes_ && !std::empty(lru_)) {
-            erase(entries_.find(lru_.front()));
+        while (bytes_ > max_bytes_ && !std::empty(incomplete_lru_)) {
+            erase(entries_.find(incomplete_lru_.front()));
+        }
+
+        while (bytes_ > max_bytes_ && !std::empty(complete_lru_)) {
+            erase(entries_.find(complete_lru_.front()));
         }
     }
 
     Entries::iterator erase(Entries::iterator const& it)
     {
         bytes_ -= it->second.bytes;
-        lru_.erase(it->second.lru);
+        auto& list = it->second.is_complete() ? complete_lru_ : incomplete_lru_;
+        list.erase(it->second.lru);
         return entries_.erase(it);
     }
 
     std::mutex mutex_;
     Entries entries_;
-    std::list<Key> lru_;
+    std::list<Key> incomplete_lru_;
+    std::list<Key> complete_lru_;
     size_t bytes_ = 0U;
     size_t max_bytes_;
 };

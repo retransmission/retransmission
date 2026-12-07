@@ -37,6 +37,7 @@
 #include <libtransmission/file.h>
 #include <libtransmission/local-data.h>
 #include <libtransmission/open-files.h>
+#include <libtransmission/retained-blocks.h>
 #include <libtransmission/storage-descriptor.h>
 #include <libtransmission/torrent-files.h>
 #include <libtransmission/types.h>
@@ -2509,4 +2510,71 @@ TEST_F(LocalDataThreadlessTest, renameThatFailsUnderOneSearchPathUndoesTheOthers
     EXPECT_FALSE(tr_sys_path_exists(pathOf("dl/sub/renamed")));
 
     tr::detail::shutdown(*local_data);
+}
+
+TEST_F(LocalDataWorkersTest, retainedBlocksStraddlingPieceRespectsStoredBytesCap)
+{
+    static auto constexpr PieceSize = uint32_t{ 24576U }; // 1.5 blocks; block 1 straddles pieces 0 and 1
+    auto const info = tr_block_info{ 3U * BlockSize, PieceSize };
+
+    auto const make_block = [](uint8_t const fill) {
+        auto data = std::make_shared<tr::BlockData>();
+        data->resize(BlockSize);
+        std::ranges::fill(*data, fill);
+        return data;
+    };
+
+    // Each piece is 24 KiB, but storing both of its 16 KiB blocks takes 32 KiB.
+    // A 24 KiB cap cannot hold the piece, so stashing skips it.
+    auto retained = tr::RetainedBlocks{ PieceSize };
+    retained.stash(TorId, info, 0U, make_block(1U));
+    retained.stash(TorId, info, 1U, make_block(2U));
+    EXPECT_TRUE(std::empty(retained.take(TorId, 0U)));
+
+    // Raising capacity to 32 KiB lets one straddling piece fit.
+    retained.set_capacity(2U * BlockSize);
+    retained.stash(TorId, info, 0U, make_block(3U));
+    retained.stash(TorId, info, 1U, make_block(4U));
+    auto const piece0 = retained.take(TorId, 0U);
+    ASSERT_EQ(2U, std::size(piece0));
+    EXPECT_EQ(3U, piece0[0]->data()[0]);
+    EXPECT_EQ(4U, piece0[1]->data()[0]);
+
+    // With 64 KiB, stashing all three blocks retains both pieces cleanly.
+    retained.set_capacity(4U * BlockSize);
+    retained.stash(TorId, info, 0U, make_block(5U));
+    retained.stash(TorId, info, 1U, make_block(6U));
+    retained.stash(TorId, info, 2U, make_block(7U));
+    auto const p0 = retained.take(TorId, 0U);
+    auto const p1 = retained.take(TorId, 1U);
+    ASSERT_EQ(2U, std::size(p0));
+    ASSERT_EQ(2U, std::size(p1));
+    EXPECT_EQ(5U, p0[0]->data()[0]);
+    EXPECT_EQ(6U, p0[1]->data()[0]);
+    EXPECT_EQ(6U, p1[0]->data()[0]);
+    EXPECT_EQ(7U, p1[1]->data()[0]);
+
+    // With room for only one complete straddling piece, completing piece 0 and
+    // then piece 1 evicts the older piece 0 and keeps piece 1.
+    retained.set_capacity(3U * BlockSize);
+    retained.stash(TorId, info, 0U, make_block(8U));
+    retained.stash(TorId, info, 1U, make_block(9U));
+    retained.stash(TorId, info, 2U, make_block(10U));
+    EXPECT_TRUE(std::empty(retained.take(TorId, 0U)));
+    auto const kept_p1 = retained.take(TorId, 1U);
+    ASSERT_EQ(2U, std::size(kept_p1));
+    EXPECT_EQ(9U, kept_p1[0]->data()[0]);
+    EXPECT_EQ(10U, kept_p1[1]->data()[0]);
+
+    // Incomplete pieces are evicted ahead of complete pieces even on aligned pieces.
+    auto const aligned_info = tr_block_info{ 4U * BlockSize, 2U * BlockSize };
+    retained.set_capacity(2U * BlockSize);
+    retained.stash(TorId, aligned_info, 0U, make_block(11U));
+    retained.stash(TorId, aligned_info, 1U, make_block(12U));
+    retained.stash(TorId, aligned_info, 2U, make_block(13U));
+    auto const kept_aligned_p0 = retained.take(TorId, 0U);
+    ASSERT_EQ(2U, std::size(kept_aligned_p0));
+    EXPECT_EQ(11U, kept_aligned_p0[0]->data()[0]);
+    EXPECT_EQ(12U, kept_aligned_p0[1]->data()[0]);
+    EXPECT_TRUE(std::empty(retained.take(TorId, 1U)));
 }
