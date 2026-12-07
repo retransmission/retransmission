@@ -925,6 +925,11 @@ void Application::Impl::on_app_exit()
     // Tell the desktop why a logout should wait, while the window still exists to name.
     inhibit_logout(message);
 
+    // A widget commits its typed text when it loses focus, so `shut_down()` below saves that text.
+    for (auto* const window : Gtk::Window::list_toplevels()) {
+        window->unset_focus();
+    }
+
     hideMainWindow();
     wind_->get_display()->flush(); // `shut_down()` below clears a long list, which takes time
 

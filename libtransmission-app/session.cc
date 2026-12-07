@@ -221,6 +221,10 @@ void Session::start_embedded(bool const paused)
 
 void Session::stop()
 {
+    if (started_session_ != nullptr) {
+        save_prefs();
+    }
+
     start_after_close_.reset();
     rpc_.stop();
     set_embedded_session(nullptr);
@@ -272,9 +276,17 @@ void Session::restart()
 
 void Session::shut_down()
 {
-    exit_process_after();
-    save_prefs();
+    exit_if_shutdown_hangs();
+    if (started_session_ == nullptr) {
+        save_prefs();
+    }
+
     stop();
+}
+
+void Session::exit_if_shutdown_hangs()
+{
+    exit_process_after();
 }
 
 void Session::wait_for_close()
@@ -1258,7 +1270,9 @@ std::optional<tr::Settings> Session::embedded_settings() const
 
 void Session::save_prefs() const
 {
-    prefs_.save(config_dir_, embedded_settings());
+    if (!std::empty(config_dir_)) {
+        prefs_.save(config_dir_, embedded_settings());
+    }
 }
 
 void Session::set_session_type(std::optional<Type> const type)
