@@ -8,7 +8,6 @@
 #include <array>
 #include <cstddef> // size_t
 #include <cstdint>
-#include <functional>
 #include <utility> // std::exchange
 #include <vector>
 
@@ -70,7 +69,8 @@ public:
         return {};
     }
 
-    [[nodiscard]] std::vector<Val> erase_if(std::function<bool(Key const&, Val const&)> const& test)
+    template<typename Pred>
+    [[nodiscard]] std::vector<Val> erase_if(Pred const& test)
     {
         auto erased = std::vector<Val>{};
         for (auto& entry : entries_) {
