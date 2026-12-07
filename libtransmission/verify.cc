@@ -80,22 +80,23 @@ void tr_verifier::step()
         return;
     }
 
-    auto const& block_info = active_->mediator->block_info();
-    if (active_->piece >= block_info.piece_count()) {
+    auto& active = *active_;
+    auto const& block_info = active.mediator->block_info();
+    if (active.piece >= block_info.piece_count()) {
         finish(false);
         return;
     }
 
-    if (active_->piece < active_->missing_end) {
-        report_missing();
+    if (active.piece < active.missing_end) {
+        report_missing(active);
         return;
     }
 
     in_step_ = true;
     local_data_.hash_span(
-        active_->mediator->id(),
-        next_span(),
-        std::move(active_->sha),
+        active.mediator->id(),
+        next_span(active),
+        std::move(active.sha),
         [this, token = active_token_](
             tr_torrent_id_t,
             tr_byte_span_t const span,
@@ -108,21 +109,19 @@ void tr_verifier::step()
 // The active verify's next span: as many whole pieces as fit in one, or
 // the next part of a piece too big to fit. A piece at a time while it
 // reads a span that failed again.
-tr_byte_span_t tr_verifier::next_span() const
+tr_byte_span_t tr_verifier::next_span(Node const& node) const
 {
-    TR_ASSERT(active_);
-
-    auto const& block_info = active_->mediator->block_info();
+    auto const& block_info = node.mediator->block_info();
     auto const max_bytes = uint64_t{ local_data_.hash_span_bytes() };
-    auto const piece = active_->piece;
+    auto const piece = node.piece;
     auto n_pieces = std::max(uint64_t{ 1U }, max_bytes / block_info.piece_size());
-    if (piece < active_->single_piece_spans_end) {
+    if (piece < node.single_piece_spans_end) {
         n_pieces = 1U;
     }
     auto const end_piece = std::min(uint64_t{ block_info.piece_count() }, piece + n_pieces);
     auto const last_piece = static_cast<tr_piece_index_t>(end_piece - 1U);
 
-    auto const begin = block_info.byte_span_for_piece(piece).begin + active_->piece_bytes_hashed;
+    auto const begin = block_info.byte_span_for_piece(piece).begin + node.piece_bytes_hashed;
     return { .begin = begin, .end = std::min(block_info.byte_span_for_piece(last_piece).end, begin + max_bytes) };
 }
 
@@ -141,22 +140,20 @@ void tr_verifier::start_next()
         return;
     }
 
-    active_ = std::move(todo_.extract(iter).value());
+    auto& active = active_.emplace(std::move(todo_.extract(iter).value()));
     ++active_token_;
-    if (!active_->sha) {
-        active_->sha = std::make_unique<tr_sha1>();
-        active_->mediator->on_verify_started();
+    if (!active.sha) {
+        active.sha = std::make_unique<tr_sha1>();
+        active.mediator->on_verify_started();
     }
 }
 
 // Reports a batch of the pieces known to be missing, unread, so that each
 // turn of the session thread is short.
-void tr_verifier::report_missing()
+void tr_verifier::report_missing(Node& active)
 {
-    TR_ASSERT(active_);
-
-    auto const n_pieces = std::min(active_->missing_end - active_->piece, MissingPiecesPerStep);
-    for (auto i = tr_piece_index_t{}; i < n_pieces && report_piece(std::nullopt); ++i) {
+    auto const n_pieces = std::min(active.missing_end - active.piece, MissingPiecesPerStep);
+    for (auto i = tr_piece_index_t{}; i < n_pieces && report_piece(active, std::nullopt); ++i) {
     }
 
     schedule_step();
@@ -164,13 +161,11 @@ void tr_verifier::report_missing()
 
 // Reports the active verify's next piece, and moves past it.
 // False if the torrent ended the verify.
-bool tr_verifier::report_piece(std::optional<tr_sha1_digest_t> const& hash)
+bool tr_verifier::report_piece(Node& active, std::optional<tr_sha1_digest_t> const& hash)
 {
-    TR_ASSERT(active_);
-
     auto const token = active_token_;
-    auto const piece = active_->piece++;
-    active_->mediator->on_piece_hashed(piece, hash);
+    auto const piece = active.piece++;
+    active.mediator->on_piece_hashed(piece, hash);
     return active_ && token == active_token_;
 }
 
@@ -178,17 +173,18 @@ bool tr_verifier::report_piece(std::optional<tr_sha1_digest_t> const& hash)
 // missing now that `span` failed with `error`: the rest of the span's file
 // if the file is missing, or else the span's one piece. Nothing if the span
 // held several pieces, each of which may read on its own.
-std::optional<tr_piece_index_t> tr_verifier::missing_end_after(tr_byte_span_t const span, tr_error const& error) const
+std::optional<tr_piece_index_t> tr_verifier::missing_end_after(
+    Node const& node,
+    tr_byte_span_t const span,
+    tr_error const& error)
 {
-    TR_ASSERT(active_);
-
-    auto const& block_info = active_->mediator->block_info();
-    if (auto const file = active_->mediator->file_span(span.begin); error.is_enoent() && span.end <= file.end) {
+    auto const& block_info = node.mediator->block_info();
+    if (auto const file = node.mediator->file_span(span.begin); error.is_enoent() && span.end <= file.end) {
         return block_info.byte_loc(file.end - 1U).piece + 1U;
     }
 
-    if (block_info.byte_loc(span.end - 1U).piece == active_->piece) {
-        return active_->piece + 1U;
+    if (block_info.byte_loc(span.end - 1U).piece == node.piece) {
+        return node.piece + 1U;
     }
 
     return {};
@@ -206,30 +202,31 @@ void tr_verifier::on_span_hashed(
         return;
     }
 
-    active_->sha = std::move(sha);
+    auto& active = *active_;
+    active.sha = std::move(sha);
 
-    auto const& block_info = active_->mediator->block_info();
+    auto const& block_info = active.mediator->block_info();
     if (!error) {
         // The span may end partway through the piece after those it finished.
-        auto const next_piece = active_->piece + static_cast<tr_piece_index_t>(std::size(hashes));
+        auto const next_piece = active.piece + static_cast<tr_piece_index_t>(std::size(hashes));
         auto const next_begin = next_piece < block_info.piece_count() ? block_info.byte_span_for_piece(next_piece).begin :
                                                                         span.end;
         TR_ASSERT(next_begin <= span.end);
-        active_->piece_bytes_hashed = span.end - next_begin;
+        active.piece_bytes_hashed = span.end - next_begin;
 
         for (auto const& hash : hashes) {
-            if (!report_piece(hash)) {
+            if (!report_piece(active, hash)) {
                 break;
             }
         }
-    } else if (auto const missing_end = missing_end_after(span, error); missing_end) {
+    } else if (auto const missing_end = missing_end_after(active, span, error); missing_end) {
         // the next steps report them unread
-        active_->missing_end = *missing_end;
-        active_->sha->clear();
-        active_->piece_bytes_hashed = 0U;
+        active.missing_end = *missing_end;
+        active.sha->clear();
+        active.piece_bytes_hashed = 0U;
     } else {
         // read them again a piece at a time, so that the readable ones count
-        active_->single_piece_spans_end = block_info.byte_loc(span.end - 1U).piece + 1U;
+        active.single_piece_spans_end = block_info.byte_loc(span.end - 1U).piece + 1U;
     }
 
     // The next span goes to the first verify in line, which may be one
@@ -251,11 +248,13 @@ void tr_verifier::on_span_hashed(
 
 void tr_verifier::finish(bool const aborted)
 {
-    TR_ASSERT(active_);
+    auto const node = std::exchange(active_, std::nullopt);
+    TR_ASSERT(node);
+    if (!node) {
+        return;
+    }
 
-    auto const mediator = std::move(active_->mediator);
-    active_.reset();
-    mediator->on_verify_done(aborted);
+    node->mediator->on_verify_done(aborted);
     schedule_step();
 }
 
