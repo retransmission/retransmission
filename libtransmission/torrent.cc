@@ -26,6 +26,7 @@
 
 #include "libtransmission/announcer.h"
 #include "libtransmission/bandwidth.h"
+#include "libtransmission/block-data.h"
 #include "libtransmission/completion.h"
 #include "libtransmission/crypto-utils.h" // for tr_sha1()
 #include "libtransmission/error.h"

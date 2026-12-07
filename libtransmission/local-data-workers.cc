@@ -36,6 +36,7 @@
 #include "libtransmission/local-data.h"
 #include "libtransmission/local-data-internal.h"
 
+#include "libtransmission/block-data.h"
 #include "libtransmission/block-info.h"
 #include "libtransmission/constants.h"
 #include "libtransmission/crypto-utils.h"

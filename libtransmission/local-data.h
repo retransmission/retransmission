@@ -20,7 +20,6 @@
 #include <vector>
 
 #include "libtransmission/bitfield.h"
-#include "libtransmission/block-data.h"
 #include "libtransmission/digest.h"
 #include "libtransmission/error.h"
 #include "libtransmission/transmission.h"
@@ -32,6 +31,7 @@ class tr_sha1;
 namespace tr
 {
 
+class BlockData;
 class DiskActivityBoard;
 struct StorageDescriptor;
 

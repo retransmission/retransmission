@@ -29,6 +29,7 @@
 #include <gtest/gtest.h>
 
 #include <libtransmission/bitfield.h>
+#include <libtransmission/block-data.h>
 #include <libtransmission/block-info.h>
 #include <libtransmission/crypto-utils.h>
 #include <libtransmission/error.h>

@@ -36,6 +36,7 @@
 #include <libtransmission/transmission.h>
 
 #include <libtransmission/bitfield.h>
+#include <libtransmission/block-data.h>
 #include <libtransmission/crypto-utils.h>
 #include <libtransmission/error.h>
 #include <libtransmission/file.h>

@@ -16,6 +16,7 @@
 
 #include <libtransmission/transmission.h>
 
+#include <libtransmission/block-data.h>
 #include <libtransmission/constants.h>
 #include <libtransmission/file-utils.h>
 #include <libtransmission/file.h> // tr_sys_path_*()
