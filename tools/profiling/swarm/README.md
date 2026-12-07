@@ -85,7 +85,7 @@ BLOCK_PROFILING=OFF PEER_TRANSPORT=utp bash tools/profiling/swarm/run-swarm.sh
 | `DAEMON_MEMORY_MIB` | | none | memory limit on the daemon's container, swap not allowed |
 | `DAEMON_CPUS` | | none | CPU limit on the daemon's container, in CPUs |
 | `READ_MIB_PER_SECOND`, `READ_IOPS` | | none | `bind` only, and `EVICT_CACHE=1` to upload or `DAEMON_MEMORY_MIB` to download: caps on the daemon container's reads from the disk behind `WORK_DIRECTORY` |
-| `WRITE_MIB_PER_SECOND`, `WRITE_IOPS` | | none | `bind`, `SYNC_ON_CLOSE=1` and `FILES` above 32 only: caps on the daemon container's writeback to that disk |
+| `WRITE_MIB_PER_SECOND`, `WRITE_IOPS` | | none | `bind`, `SYNC_ON_CLOSE=1` and `FILES` above 64 only: caps on the daemon container's writeback to that disk |
 
 Important: RAM use is about (`LEECHERS` + 1) x `SIZE_MIB`, because every
 leecher keeps what it downloads in RAM and so does a `tmpfs` library. With
@@ -196,7 +196,7 @@ behind `WORK_DIRECTORY`, because the kernel refuses them on a partition.
   leaves it there: they need `EVICT_CACHE=1`. Downloading, the daemon reads
   back only what it just wrote: they need a `DAEMON_MEMORY_MIB` small
   enough to push that out; `container.io` shows how much reached the disk.
-- The write caps also need `FILES` above 32, so that the daemon closes,
+- The write caps also need `FILES` above 64, so that the daemon closes,
   and syncs, files throughout the download: see `SYNC_ON_CLOSE` below.
 
 One small run per limit showed each binding, the rest default,
@@ -227,7 +227,7 @@ shim exactly when a setting asks for it.
 - `SYNC_ON_CLOSE=1`: `close()` of a regular file open for writing calls
   `fdatasync()` first, which the daemon does not do. It counts every such
   close, the daemon's own state files too. The daemon closes a torrent
-  file once it completes or once more than 32 are open, so `FILES` above 32
+  file once it completes or once more than 64 are open, so `FILES` above 64
   makes closes frequent. With fewer, the closes wait for files to complete,
   mostly near the end of the download, and the last comes after
   `download.seconds` stops.

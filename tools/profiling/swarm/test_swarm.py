@@ -420,7 +420,7 @@ class HelperTest(unittest.TestCase):
                                        (["--direction", "download", "--io-device", "259:0", "--read-mib-per-second",
                                          "5", "--storage", "bind"], "need --memory-mib to download"),
                                        (["--direction", "download", "--io-device", "259:0", "--write-iops", "5",
-                                         "--sync-on-close", "1", "--files", "32"], "need --files above 32"),
+                                         "--sync-on-close", "1", "--files", "64"], "need --files above 64"),
                                        (["--expect-block-profiling", "OFF"], "image profiling mode differs")):
                 with self.subTest(arguments=arguments):
                     result = subprocess.run([sys.executable, str(script), "--results", directory, *arguments],
@@ -797,7 +797,7 @@ services:
 
     def test_write_caps_come_with_syncs_on_close(self):
         result, calls = self.run_script("--storage", "bind", DIRECTION="download", SYNC_ON_CLOSE="1",
-                                        WRITE_MIB_PER_SECOND="20", WRITE_IOPS="300", FILES="33")
+                                        WRITE_MIB_PER_SECOND="20", WRITE_IOPS="300", FILES="65")
         self.assertEqual(result.returncode, 0, result.stderr)
         up = calls[2]
         self.assertEqual((up["WRITE_MIB_PER_SECOND"], up["WRITE_IOPS"]), ("20", "300"))
@@ -911,8 +911,8 @@ services:
                                         (["--storage", "bind"], {"DIRECTION": "download", "READ_IOPS": "100"},
                                          "needs DAEMON_MEMORY_MIB to download"),
                                         (["--storage", "bind"], {"DIRECTION": "download", "SYNC_ON_CLOSE": "1",
-                                                                 "WRITE_IOPS": "100", "FILES": "32"},
-                                         "needs FILES above 32"),
+                                                                 "WRITE_IOPS": "100", "FILES": "64"},
+                                         "needs FILES above 64"),
                                         (["--storage", "bind"], {"READ_IOPS": "100", "STUB_NO_DEVICE": "1"},
                                          "on a block device"),
                                         ([], {"SYNC_ON_CLOSE": "1"}, "SYNC_ON_CLOSE does not apply to the upload"),
@@ -936,7 +936,7 @@ services:
                                         (["--storage", "bind"], {"DIRECTION": "download", "WRITE_MIB_PER_SECOND": "20"},
                                          "needs SYNC_ON_CLOSE=1"),
                                         ([], {"DIRECTION": "download", "SYNC_ON_CLOSE": "1", "WRITE_IOPS": "100",
-                                              "FILES": "33"}, "needs bind storage")):
+                                              "FILES": "65"}, "needs bind storage")):
             with self.subTest(arguments=arguments, env=env):
                 result, calls = self.run_script(*arguments, **env)
                 self.assertEqual(result.returncode, 1)

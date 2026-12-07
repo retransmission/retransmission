@@ -168,7 +168,7 @@ private:
         return std::make_pair(tor_id, file_num);
     }
 
-    static constexpr size_t MaxOpenFiles = 32U;
+    static constexpr size_t MaxOpenFiles = 64U;
 
     Preallocate const preallocate_;
 

@@ -52,7 +52,7 @@ while (( $# )); do
             echo "Upload: LEECHERS=1..50 LEECHER_DOWNLOAD_MBIT SEED_CLIENT=retransmission|libtorrent EVICT_CACHE=0|1 SEQUENTIAL=0|1"
             echo "Download: SEEDS=1..50 SEED_UPLOAD_MBIT FAST_SEED_UPLOAD_MBIT SYNC_ON_CLOSE=0|1 WRITE_PACE_MIB_PER_SECOND"
             echo "Shim: IO_DELAY_MS, and SYNC_ON_CLOSE, WRITE_PACE_MIB_PER_SECOND above"
-            echo "Daemon limits: DAEMON_MEMORY_MIB DAEMON_CPUS; with bind storage READ_MIB_PER_SECOND READ_IOPS (and EVICT_CACHE=1 or DAEMON_MEMORY_MIB), and with SYNC_ON_CLOSE=1 and FILES above 32 WRITE_MIB_PER_SECOND WRITE_IOPS"
+            echo "Daemon limits: DAEMON_MEMORY_MIB DAEMON_CPUS; with bind storage READ_MIB_PER_SECOND READ_IOPS (and EVICT_CACHE=1 or DAEMON_MEMORY_MIB), and with SYNC_ON_CLOSE=1 and FILES above 64 WRITE_MIB_PER_SECOND WRITE_IOPS"
             exit 0
             ;;
         *)
@@ -202,8 +202,8 @@ for name in WRITE_MIB_PER_SECOND WRITE_IOPS; do
         echo "$name needs SYNC_ON_CLOSE=1: it caps writeback, which only fdatasync() waits for" >&2
         exit 1
     fi
-    if [[ -v "$name" && "$FILES" -le 32 ]]; then
-        echo "$name needs FILES above 32: with fewer, the daemon closes, and so syncs, a file only once it completes, mostly at the end" >&2
+    if [[ -v "$name" && "$FILES" -le 64 ]]; then
+        echo "$name needs FILES above 64: with fewer, the daemon closes, and so syncs, a file only once it completes, mostly at the end" >&2
         exit 1
     fi
 done

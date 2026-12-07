@@ -98,7 +98,7 @@ MAX_PEERS = 50
 MAX_FILES = 10000
 # The daemon's open-file limit, tr_open_files::MaxOpenFiles: it closes a file once more than this many are open,
 # or once the file completes.
-DAEMON_OPEN_FILES = 32
+DAEMON_OPEN_FILES = 64
 # libtorrent's own upload counter can fall a little short of what the
 # leechers received: it has missed up to 61 blocks in 16 GiB. Our seed's
 # counter gets no margin. A leecher with a peer other than the seed fails the
