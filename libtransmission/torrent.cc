@@ -1759,10 +1759,10 @@ void tr_torrent::cancel_pending_verify()
     if (verify_state_ == VerifyState::Queued) {
         set_verify_state(VerifyState::None);
         auto pieces = std::vector<tr_piece_index_t>{};
+        pieces.reserve(std::size(hash_tokens_));
         for (auto const& [piece, token] : std::exchange(hash_tokens_, {})) {
-            if (is_piece_written(piece)) {
-                pieces.push_back(piece);
-            }
+            TR_ASSERT(is_piece_written(piece));
+            pieces.push_back(piece);
         }
         test_pieces(pieces);
     }
@@ -2387,6 +2387,64 @@ void tr_torrent::on_piece_completed(tr_piece_index_t const piece)
     }
 }
 
+void tr_torrent::set_has_piece(tr_piece_index_t const piece, bool const has)
+{
+    completion_.set_has_piece(piece, has);
+    if (has || (std::empty(blocks_awaiting_hash_) && std::empty(hash_tokens_) && std::empty(piece_check_waiters_))) {
+        return;
+    }
+
+    auto const [begin, end] = block_span_for_piece(piece);
+    if (begin == end) {
+        return;
+    }
+
+    if (auto const first = blocks_awaiting_hash_.lower_bound(begin); first != std::end(blocks_awaiting_hash_) && *first < end) {
+        blocks_awaiting_hash_.erase(first, std::lower_bound(first, std::end(blocks_awaiting_hash_), end));
+    }
+
+    if (std::empty(hash_tokens_) && std::empty(piece_check_waiters_)) {
+        return;
+    }
+
+    // Revoking this piece's blocks also invalidates any in-flight hash or lazy
+    // check of this piece or a neighbor that shares a straddling boundary block.
+    auto const first_piece = block_loc(begin).piece;
+    auto const last_piece = block_last_loc(end - 1U).piece;
+
+    auto canceled_waiters = std::vector<OnPieceChecked>{};
+    if (!std::empty(piece_check_waiters_)) {
+        for (auto affected = first_piece; affected <= last_piece; ++affected) {
+            if (auto const it = piece_check_waiters_.find(affected); it != std::end(piece_check_waiters_)) {
+                canceled_waiters.insert(
+                    std::end(canceled_waiters),
+                    std::make_move_iterator(std::begin(it->second.waiters)),
+                    std::make_move_iterator(std::end(it->second.waiters)));
+                piece_check_waiters_.erase(it);
+            }
+        }
+    }
+
+    auto invalidated = small::vector<tr_piece_index_t, 3U>{};
+    if (!std::empty(hash_tokens_)) {
+        for (auto affected = first_piece; affected <= last_piece; ++affected) {
+            if (hash_tokens_.erase(affected) != 0U) {
+                invalidated.push_back(affected);
+            }
+        }
+    }
+
+    for (auto const affected : invalidated) {
+        count_written_blocks(block_span_for_piece(affected));
+    }
+    for (auto const& waiter : canceled_waiters) {
+        waiter(false);
+    }
+    if (!std::empty(invalidated)) {
+        maybe_finish_stop_close();
+    }
+}
+
 void tr_torrent::on_piece_failed(tr_piece_index_t const piece)
 {
     tr_logAddDebugTor(this, fmt::format("Piece {}, which was just downloaded, failed its checksum test", piece));
@@ -2396,10 +2454,6 @@ void tr_torrent::on_piece_failed(tr_piece_index_t const piece)
     bytes_downloaded_.reduce(n);
     // download every block again, held back or not
     set_has_piece(piece, false);
-    auto const [begin, end] = block_span_for_piece(piece);
-    if (auto const first = blocks_awaiting_hash_.lower_bound(begin); first != std::end(blocks_awaiting_hash_) && *first < end) {
-        blocks_awaiting_hash_.erase(first, std::lower_bound(first, std::end(blocks_awaiting_hash_), end));
-    }
     set_dirty(); // the resume file lists this piece's blocks
     set_needs_completeness_check();
     got_bad_piece_(this, piece);
@@ -2440,16 +2494,12 @@ void tr_torrent::test_pieces(std::span<tr_piece_index_t const> const pieces)
                 }
                 tor->hash_tokens_.erase(iter);
 
-                // A neighbor that failed its hash takes back the block it shares
-                // with this piece. The result is about data this piece no longer
-                // has, and the piece is hashed again once that block is rewritten.
-                if (tor->is_piece_written(tested)) {
-                    if (hash && *hash == tor->piece_hash(tested)) {
-                        tor->checked_pieces_.set(tested);
-                        tor->count_written_blocks(tor->block_span_for_piece(tested));
-                    } else {
-                        tor->on_piece_failed(tested);
-                    }
+                TR_ASSERT(tor->is_piece_written(tested));
+                if (hash && *hash == tor->piece_hash(tested)) {
+                    tor->checked_pieces_.set(tested);
+                    tor->count_written_blocks(tor->block_span_for_piece(tested));
+                } else {
+                    tor->on_piece_failed(tested);
                 }
 
                 tor->maybe_finish_stop_close();

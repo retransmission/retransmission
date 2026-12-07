@@ -1384,10 +1384,7 @@ private:
 
     // ---
 
-    void set_has_piece(tr_piece_index_t piece, bool has)
-    {
-        completion_.set_has_piece(piece, has);
-    }
+    void set_has_piece(tr_piece_index_t piece, bool has);
 
     constexpr void bump_date_changed(time_t when)
     {

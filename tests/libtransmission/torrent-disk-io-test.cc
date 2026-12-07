@@ -1232,6 +1232,7 @@ TEST_F(TorrentDiskIoTest, hashResultForInvalidatedPieceIsDropped)
         tor->set_has_piece(0, false);
         pump();
         EXPECT_FALSE(tor->has_piece(0));
+        EXPECT_EQ(span.end - span.begin, tor->count_missing_blocks_in_piece(0));
         EXPECT_EQ(0U, n_completed);
     });
 }
