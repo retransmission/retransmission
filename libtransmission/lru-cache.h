@@ -29,11 +29,6 @@ public:
         return nullptr;
     }
 
-    [[nodiscard]] constexpr bool contains(Key const& key) const noexcept
-    {
-        return find(key) != nullptr;
-    }
-
     // Returns the value replaced or evicted to make room, or an empty one.
     [[nodiscard]] Val add(Key&& key, Val&& val)
     {
@@ -101,17 +96,6 @@ private:
     [[nodiscard]] constexpr Entry* find(Key const& key) noexcept
     {
         for (auto& entry : entries_) {
-            if (entry.sequence_ != InvalidSeq && entry.key_ == key) {
-                return &entry;
-            }
-        }
-
-        return nullptr;
-    }
-
-    [[nodiscard]] constexpr Entry const* find(Key const& key) const noexcept
-    {
-        for (auto const& entry : entries_) {
             if (entry.sequence_ != InvalidSeq && entry.key_ == key) {
                 return &entry;
             }
