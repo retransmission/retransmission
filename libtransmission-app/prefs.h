@@ -47,6 +47,7 @@ struct AppPrefs {
     std::string dir_watch_ = tr::platform::get_download_dir();
     std::string filter_text_;
     std::string filter_trackers_;
+    std::string new_torrent_dialog_folder_; // see `TorrentCreator::destination_dir()`
     std::string open_dialog_folder_ = tr::platform::get_home_dir();
     std::string session_remote_host_ = "localhost";
     std::string session_remote_password_;
@@ -101,6 +102,7 @@ struct AppPrefs {
         Field<&AppPrefs::main_window_width_>{ TR_KEY_main_window_width },
         Field<&AppPrefs::main_window_x_>{ TR_KEY_main_window_x },
         Field<&AppPrefs::main_window_y_>{ TR_KEY_main_window_y },
+        Field<&AppPrefs::new_torrent_dialog_folder_>{ TR_KEY_new_torrent_dialog_dir },
         Field<&AppPrefs::open_dialog_folder_>{ TR_KEY_open_dialog_dir },
         Field<&AppPrefs::options_prompt_>{ TR_KEY_show_options_window },
         Field<&AppPrefs::read_clipboard_>{ TR_KEY_read_clipboard },

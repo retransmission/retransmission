@@ -1051,7 +1051,7 @@ void MainWindow::refreshPref(tr_quark const key)
 
 void MainWindow::newTorrent()
 {
-    auto* dialog = new MakeDialog{ session_, this };
+    auto* dialog = new MakeDialog{ session_, prefs_, this };
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->show();
 }

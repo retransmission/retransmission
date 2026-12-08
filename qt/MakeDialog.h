@@ -16,6 +16,7 @@
 #include "ui_MakeDialog.h"
 
 class QAbstractButton;
+class Prefs;
 class Session;
 
 class MakeDialog : public BaseDialog
@@ -23,7 +24,7 @@ class MakeDialog : public BaseDialog
     Q_OBJECT
 
 public:
-    explicit MakeDialog(Session& session, QWidget* parent = nullptr);
+    MakeDialog(Session& session, Prefs& prefs, QWidget* parent = nullptr);
     ~MakeDialog() override = default;
     MakeDialog(MakeDialog&&) = delete;
     MakeDialog(MakeDialog const&) = delete;
@@ -46,6 +47,7 @@ private:
     void showTrackersError(tr_announce_list::ParseError const& error);
 
     Session& session_;
+    Prefs& prefs_;
 
     Ui::MakeDialog ui_ = {};
 

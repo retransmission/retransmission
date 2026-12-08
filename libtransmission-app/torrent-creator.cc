@@ -18,10 +18,13 @@
 #include <libtransmission/announce-list.h>
 #include <libtransmission/file.h> // tr_sys_path_get_info()
 #include <libtransmission/makemeta.h>
+#include <libtransmission/quark.h>
 #include <libtransmission/timer.h>
 #include <libtransmission/tr-assert.h>
+#include <libtransmission/transmission.h> // tr::platform::get_home_dir()
 #include <libtransmission/values.h>
 
+#include "libtransmission-app/prefs.h"
 #include "libtransmission-app/session.h"
 #include "libtransmission-app/torrent-creator.h"
 
@@ -68,6 +71,19 @@ std::optional<TorrentCreator::DataKind> TorrentCreator::data_kind(std::string_vi
     return {};
 }
 
+std::string TorrentCreator::destination_dir(Prefs const& prefs, std::string_view const desktop_dir)
+{
+    if (auto dir = prefs.get<std::string, TR_KEY_new_torrent_dialog_dir>(); data_kind(dir) == DataKind::Folder) {
+        return dir;
+    }
+
+    if (data_kind(desktop_dir) == DataKind::Folder) {
+        return std::string{ desktop_dir };
+    }
+
+    return tr::platform::get_home_dir();
+}
+
 TorrentCreator::TorrentCreator(std::string_view const top, tr::TimerMaker& timer_maker)
     : builder_{ top }
     , timer_{ timer_maker.create([this] { poll(); }) }
@@ -97,12 +113,14 @@ void TorrentCreator::set_piece_size_exponent(int const exponent)
     }
 }
 
-std::optional<tr_announce_list::ParseError> TorrentCreator::start(Choices const& choices)
+std::optional<tr_announce_list::ParseError> TorrentCreator::start(Choices const& choices, Prefs& prefs)
 {
     auto trackers = tr_announce_list{};
     if (auto error = tr_announce_list::ParseError{}; !trackers.parse(choices.trackers, &error)) {
         return error;
     }
+
+    prefs.set(TR_KEY_new_torrent_dialog_dir, choices.destination_dir);
 
     // stop the timer and wait for any earlier worker before launching a new one,
     // so two workers don't hold buffers and read the same files at once
