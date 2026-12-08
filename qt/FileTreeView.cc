@@ -313,7 +313,7 @@ void FileTreeView::initContextMenu()
             priority_menu_->addAction(FileTreeModel::priorityString(priority)),
             &QAction::triggered,
             this,
-            [this, priority]() { model_->setPriority(model_->filesUnder(selectedSourceRows()), priority); });
+            [this, priority] { model_->setPriority(model_->filesUnder(selectedSourceRows()), priority); });
     }
 
     context_menu_->addSeparator();
