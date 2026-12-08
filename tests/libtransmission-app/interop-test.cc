@@ -13,15 +13,20 @@
 #include <thread>
 #include <vector>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <cstdlib> // setenv(), unsetenv()
 #include <unistd.h> // symlink()
 #endif
 
 #include <gtest/gtest.h>
 
 #include <libtransmission/crypto-utils.h> // tr_base64_decode()
+#include <libtransmission/env.h> // tr_env_get_string(), tr_env_key_exists()
 #include <libtransmission/file.h>
 #include <libtransmission/file-utils.h> // tr_file_save()
+#include <libtransmission/string-utils.h> // tr_win32_utf8_to_native()
 
 #include <libtransmission-app/interop-names.h>
 #include <libtransmission-app/interop.h>
@@ -485,23 +490,123 @@ TEST_F(InteropTest, aSymlinkedConfigDirHasTheComMonikerItemOfItsTarget)
 
 // The first launch on a config dir has to reach the same spelling as every launch after it.
 // It cannot resolve a dir that is not there yet, so it creates the dir first.
-TEST_F(InteropTest, canonicalConfigDirCreatedResolvesADirThatWasNotThere)
+TEST_F(InteropTest, launchConfigDirResolvesADirThatWasNotThere)
 {
     auto const missing = sandboxDir() + "/made-on-demand";
     ASSERT_FALSE(tr_sys_path_exists(missing));
 
-    auto const first = interop::canonical_config_dir_created(missing);
+    auto const first = interop::launch_config_dir(missing);
     EXPECT_TRUE(tr_sys_path_exists(missing));
 
     // What a later launch computes, now that the dir exists.
     EXPECT_EQ(interop::canonical_config_dir(missing), first);
 }
 
+namespace
+{
+
+class ScopedEnvVar final
+{
+public:
+    ScopedEnvVar(std::string key, std::string_view const value)
+        : key_{ std::move(key) }
+        , prev_{ tr_env_key_exists(key_.c_str()) ? std::optional{ tr_env_get_string(key_) } : std::nullopt }
+    {
+        set(key_, value);
+    }
+
+    ScopedEnvVar(ScopedEnvVar&&) = delete;
+    ScopedEnvVar(ScopedEnvVar const&) = delete;
+    ScopedEnvVar& operator=(ScopedEnvVar&&) = delete;
+    ScopedEnvVar& operator=(ScopedEnvVar const&) = delete;
+
+    ~ScopedEnvVar()
+    {
+        if (prev_) {
+            set(key_, *prev_);
+        } else {
+            unset(key_);
+        }
+    }
+
+private:
+    static void set(std::string const& key, std::string_view const value)
+    {
+#ifdef _WIN32
+        SetEnvironmentVariableW(tr_win32_utf8_to_native(key).c_str(), tr_win32_utf8_to_native(value).c_str());
+#else
+        setenv(key.c_str(), std::string{ value }.c_str(), 1);
+#endif
+    }
+
+    static void unset(std::string const& key)
+    {
+#ifdef _WIN32
+        SetEnvironmentVariableW(tr_win32_utf8_to_native(key).c_str(), nullptr);
+#else
+        unsetenv(key.c_str());
+#endif
+    }
+
+    std::string const key_;
+    std::optional<std::string> const prev_;
+};
+
+} // namespace
+
+// A launch with no `-g` and one with `-g` naming the default dir must name one instance.
+TEST_F(InteropTest, launchConfigDirIsTheNamedDirOrTheDefaultCreated)
+{
+    auto const named = sandboxDir() + "/named/";
+    auto const launched_named = interop::launch_config_dir(named);
+    EXPECT_EQ(interop::canonical_config_dir(sandboxDir() + "/named"), launched_named);
+
+    auto const home = sandboxDir() + "/home";
+    auto const launched = [&] {
+        auto const guard = ScopedEnvVar{ "TRANSMISSION_HOME", home };
+        return interop::launch_config_dir({});
+    }();
+    EXPECT_TRUE(tr_sys_path_exists(home));
+    EXPECT_EQ(interop::canonical_config_dir(home), launched);
+}
+
+namespace
+{
+
+// A client's ThisProcess, minus the window and the adds.
+class Launched final : public interop::ThisProcess
+{
+public:
+    using ThisProcess::ThisProcess;
+
+    [[nodiscard]] interop::Reply present_window(std::string_view /*activation_token*/) noexcept override
+    {
+        return interop::Reply::Yes;
+    }
+
+    [[nodiscard]] interop::Reply add_metainfo(std::string_view /*metainfo*/) noexcept override
+    {
+        return interop::Reply::Yes;
+    }
+};
+
+} // namespace
+
+// A later launch compares the answer with its own canonical dir, however this process spelled its own.
+TEST_F(InteropTest, thisProcessAnswersItsCanonicalConfigDir)
+{
+    auto const dir = sandboxDir() + "/launched";
+    ASSERT_TRUE(tr_sys_dir_create(dir, TR_SYS_DIR_CREATE_PARENTS, 0700));
+
+    auto self = Launched{ dir + "/./" };
+    EXPECT_EQ(interop::canonical_config_dir(dir), self.config_dir());
+}
+
 #ifndef _WIN32
 // The creation is what makes the difference. An unresolved dir keeps the caller's
 // spelling, and a resolved one does not. A first launch that skipped the creation would
 // name the instance one way and every launch after it another.
-TEST_F(InteropTest, canonicalConfigDirCreatedResolvesSymlinksAnUncreatedDirCannot)
+TEST_F(InteropTest, launchConfigDirResolvesSymlinksAnUncreatedDirCannot)
 {
     auto const real_dir = sandboxDir() + "/real3";
     ASSERT_TRUE(tr_sys_dir_create(real_dir, TR_SYS_DIR_CREATE_PARENTS, 0700));
@@ -510,7 +615,7 @@ TEST_F(InteropTest, canonicalConfigDirCreatedResolvesSymlinksAnUncreatedDirCanno
 
     auto const via_link = link_dir + "/inner";
     EXPECT_EQ(via_link, interop::canonical_config_dir(via_link));
-    EXPECT_EQ(real_dir + "/inner", interop::canonical_config_dir_created(via_link));
+    EXPECT_EQ(real_dir + "/inner", interop::launch_config_dir(via_link));
 }
 #endif
 

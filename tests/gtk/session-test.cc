@@ -46,6 +46,26 @@ using namespace std::literals;
 namespace
 {
 
+// The client's Session, with the embedded session it starts open to the C API.
+class TestCore final : public Session
+{
+public:
+    using tr::app::Session::embedded_session;
+
+    [[nodiscard]] static Glib::RefPtr<TestCore> create(std::string config_dir, tr::app::Prefs& prefs, tr::app::RpcClient& rpc)
+    {
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+        return Glib::make_refptr_for_instance(new TestCore{ std::move(config_dir), prefs, rpc });
+    }
+
+private:
+    TestCore(std::string config_dir, tr::app::Prefs& prefs, tr::app::RpcClient& rpc)
+        : Glib::ObjectBase{ typeid(TestCore) }
+        , Session{ std::move(config_dir), prefs, rpc }
+    {
+    }
+};
+
 // The client's Session on the embedded session it starts in a sandbox, kept off the network.
 class GtkSessionTest : public SandboxedTest
 {
@@ -58,9 +78,9 @@ protected:
         tr::settings::save(tr_sessionGetSettingsFilename(sandbox_dir()), offline_settings(sandbox_dir()));
         prefs_ = std::make_unique<tr::app::Prefs>(sandbox_dir());
         rpc_ = std::make_unique<tr::app::RpcClient>(&gtr_run_on_ui_thread);
-        core_ = Session::create(sandbox_dir(), *prefs_, *rpc_);
-        core_->start_embedded();
-        session_ = core_->get_session();
+        core_ = TestCore::create(sandbox_dir(), *prefs_, *rpc_);
+        core_->start();
+        session_ = core_->embedded_session();
         ASSERT_NE(nullptr, session_);
     }
 
@@ -129,7 +149,7 @@ protected:
     tr_session* session_ = nullptr;
     std::unique_ptr<tr::app::Prefs> prefs_;
     std::unique_ptr<tr::app::RpcClient> rpc_;
-    Glib::RefPtr<Session> core_;
+    Glib::RefPtr<TestCore> core_;
 };
 
 } // namespace
@@ -144,7 +164,7 @@ TEST_F(GtkSessionTest, stopEmptiesTheModelAndLetsGoOfTheSession)
 
     core_->stop();
     EXPECT_EQ(0U, core_->get_model()->get_n_items());
-    EXPECT_EQ(nullptr, core_->get_session());
+    EXPECT_EQ(nullptr, core_->embedded_session());
     EXPECT_FALSE(core_->is_embedded());
     EXPECT_EQ(name, torrent->get_name());
 }
@@ -168,18 +188,6 @@ TEST_F(GtkSessionTest, setPrefIsSavedWhenTheSessionStops)
 
     core_->stop();
     EXPECT_EQ(!old_value, tr::app::Prefs{ sandbox_dir() }.get<bool>(TR_KEY_compact_view));
-}
-
-// Importing copies the session's own values into Prefs without echoing them back.
-TEST_F(GtkSessionTest, importEmbeddedSettingsReadsTheSession)
-{
-    auto const session_limit = uint16_t{ 99 };
-    tr_sessionSetPeerLimit(session_, session_limit);
-    ASSERT_TRUE(wait_for([this]() { return tr_sessionGetPeerLimit(session_) == session_limit; }));
-    ASSERT_NE(session_limit, prefs_->get<size_t>(TR_KEY_peer_limit_global));
-
-    core_->import_embedded_settings();
-    EXPECT_EQ(session_limit, prefs_->get<size_t>(TR_KEY_peer_limit_global));
 }
 
 // Recent paths arrive on the main loop, and a torrent's download dir is among them.

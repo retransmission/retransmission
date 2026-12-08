@@ -49,6 +49,7 @@
 #include "libtransmission-app/prefs.h"
 #include "libtransmission-app/rpc-client.h"
 #include "libtransmission-app/rpc-queue.h"
+#include "libtransmission-app/startup-coordinator.h"
 #include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent-list.h"
 #include "libtransmission-app/torrent.h"
@@ -152,6 +153,10 @@ Session::Session(std::string config_dir, Prefs& prefs, RpcClient& rpc, tr_torren
 // NOLINTNEXTLINE(bugprone-exception-escape): stop() allocates
 Session::~Session()
 {
+    if (startup_coordinator_) {
+        startup_coordinator_->withdraw();
+    }
+
     if (started_session_ != nullptr) {
         stop();
     }
@@ -163,22 +168,24 @@ Session::~Session()
 
 // --- lifecycle
 
-void Session::start()
-{
-    if (prefs_.get<bool>(TR_KEY_remote_session_enabled)) {
-        start_remote();
-    } else {
-        start_embedded();
-    }
-}
-
-void Session::start_remote()
+void Session::start(bool const paused)
 {
     TR_ASSERT(started_session_ == nullptr && std::empty(rpc_.url()));
     if (shutting_down_) {
         return;
     }
 
+    config_dir_contended_ = false;
+
+    if (prefs_.get<bool>(TR_KEY_remote_session_enabled)) {
+        start_remote();
+    } else {
+        start_embedded(paused);
+    }
+}
+
+void Session::start_remote()
+{
     start_after_close_.reset(); // the latest start wins
 
     auto const url = remote_url_for(prefs_, TrHttpServerRpcRelativePath);
@@ -191,13 +198,27 @@ void Session::start_remote()
     source_changed();
 }
 
+namespace
+{
+// The session creates a dir when it first writes there, but a client shows its dirs,
+// and their free space, before that.
+void create_download_dirs(tr_session const* const session)
+{
+    auto const create = [](std::string_view const dir) {
+        if (!std::empty(dir)) {
+            tr_sys_dir_create(dir, TR_SYS_DIR_CREATE_PARENTS, 0777);
+        }
+    };
+
+    create(tr_sessionGetDownloadDir(session));
+    if (tr_sessionIsIncompleteDirEnabled(session)) {
+        create(tr_sessionGetIncompleteDir(session));
+    }
+}
+} // namespace
+
 void Session::start_embedded(bool const paused)
 {
-    TR_ASSERT(started_session_ == nullptr && std::empty(rpc_.url()));
-    if (shutting_down_) {
-        return;
-    }
-
     if (is_closing()) {
         start_after_close_ = PendingStart{ .paused = paused };
         return;
@@ -209,13 +230,32 @@ void Session::start_embedded(bool const paused)
 
     if (tr_sessionConfigDirIsContended(session)) {
         tr_sessionClose(session, 1); // it has loaded no torrents, so no tracker to wait on
+        config_dir_contended_ = true;
         config_dir_contended();
         return;
     }
 
+    // Runs on whichever thread handles the request, e.g. the session thread for the RPC server's.
+    // `session_alive_` ignores a `session_close` that arrives after `stop()`.
+    auto on_rpc = [this, alive = std::weak_ptr{ session_alive_ }](tr_rpc_callback_type const type, auto /*tor_id*/) {
+        if (type == TR_RPC_SESSION_CLOSE) {
+            rpc_.run_on_ui_thread([this, alive] {
+                if (!alive.expired()) {
+                    close_requested();
+                }
+            });
+        }
+
+        return TR_RPC_OK;
+    };
+    tr_sessionSetRPCCallback(session, std::move(on_rpc));
+
+    create_download_dirs(session);
     started_session_ = session;
     set_embedded_session(session);
     rpc_.start(session);
+
+    import_session_settings(tr_sessionGetSettings(session));
 
     auto builder = tr_torrent_builder{ session };
     if (paused) {
@@ -292,18 +332,56 @@ void Session::restart()
     start();
 }
 
-void Session::shut_down()
+void Session::publish(std::unique_ptr<tr::interop::StartupCoordinator> coordinator, tr::interop::Instance& self)
+{
+    TR_ASSERT(coordinator != nullptr && startup_coordinator_ == nullptr);
+
+    startup_coordinator_ = std::move(coordinator);
+    if (shutting_down_) {
+        startup_coordinator_->withdraw();
+        return;
+    }
+
+    startup_coordinator_->publish(self);
+}
+
+void Session::shut_down(std::function<void()> const& leave_screen)
 {
     if (std::exchange(shutting_down_, true)) {
         return;
     }
 
     exit_if_shutdown_hangs();
+
+    if (startup_coordinator_) {
+        startup_coordinator_->withdraw();
+    }
+
+    if (leave_screen) {
+        leave_screen();
+    }
+
     prefs_connection_.disconnect();
     reconnected_connection_.disconnect();
     save_prefs();
     stop_session();
     torrents_connection_.disconnect();
+
+    // An embedded session's close finishes in `wait_for_close()`.
+    if (!is_closing()) {
+        rpc_.run_on_ui_thread([this, alive = std::weak_ptr{ alive_ }] {
+            if (alive.lock()) {
+                finish_shut_down();
+            }
+        });
+    }
+}
+
+void Session::finish_shut_down()
+{
+    if (!std::exchange(shut_down_finished_, true)) {
+        shut_down_finished();
+    }
 }
 
 void Session::exit_if_shutdown_hangs()
@@ -318,9 +396,10 @@ void Session::wait_for_close()
     }
 
     close_thread_.join();
-    closed();
 
-    if (auto const pending = std::exchange(start_after_close_, {})) {
+    if (shutting_down_) {
+        finish_shut_down();
+    } else if (auto const pending = std::exchange(start_after_close_, {})) {
         start_embedded(pending->paused);
     }
 }
@@ -360,10 +439,6 @@ void Session::send(
     RpcClient::ResponseFunc on_done,
     std::weak_ptr<void const> alive)
 {
-    if (shutting_down_) {
-        return;
-    }
-
     auto wrapped = on_done ?
         RpcClient::ResponseFunc{ [this, alive = std::move(alive), on_done = std::move(on_done)](RpcResponse response) {
             if (!alive.expired() && !shutting_down_) {
@@ -947,16 +1022,17 @@ void Session::dispose_source_file(AddData const& add) const
 
 Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params)
 {
-    if (shutting_down_) {
-        return {};
-    }
-
     auto scope = TorrentScope::of(std::move(ids));
     if (!scope) {
         return {};
     }
 
     scope->add_to(params);
+    if (shutting_down_) {
+        send(TR_KEY_torrent_set, std::move(params)); // no reply comes, so nothing to tag or re-fetch
+        return {};
+    }
+
     auto const tag = next_tag_++;
     auto const result = std::make_shared<SetResult>(SetResult{ .errmsg = {}, .success = true, .network_error = false });
 
@@ -1312,7 +1388,7 @@ std::optional<tr::Settings> Session::embedded_settings() const
 
 void Session::save_prefs() const
 {
-    if (!std::empty(config_dir_)) {
+    if (!std::empty(config_dir_) && !config_dir_contended_) {
         prefs_.save(config_dir_, embedded_settings());
     }
 }
