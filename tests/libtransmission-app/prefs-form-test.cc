@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef> // size_t
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <string>
 #include <vector>
@@ -258,6 +259,36 @@ TEST_F(AppPrefsFormTest, speedLimitsOfferTheSharedRange)
         auto const& number = PrefsForm::control(key).number;
         EXPECT_DOUBLE_EQ(SpeedLimitRange.min, number.min) << tr_quark_get_string_view(key);
         EXPECT_DOUBLE_EQ(SpeedLimitRange.max, number.max) << tr_quark_get_string_view(key);
+    }
+}
+
+TEST(AppScheduleTimeTest, showsMinutesAsAClockTime)
+{
+    EXPECT_EQ("00:00", schedule_time_text(0));
+    EXPECT_EQ("09:05", schedule_time_text((9 * 60) + 5));
+    EXPECT_EQ("23:59", schedule_time_text((23 * 60) + 59));
+}
+
+TEST(AppScheduleTimeTest, parsesAClockTime)
+{
+    EXPECT_EQ(0, parse_schedule_time("00:00"));
+    EXPECT_EQ((9 * 60) + 5, parse_schedule_time("9:05"));
+    EXPECT_EQ((9 * 60) + 5, parse_schedule_time(" 09:05 "));
+    EXPECT_EQ((23 * 60) + 59, parse_schedule_time("23:59"));
+
+    for (
+        auto const* const text :
+        { "", ":", "24:00", "12:60", "12:5", "123:00", "12:005", "-1:00", "12.30", "ab:cd", "12:30pm" }) {
+        EXPECT_FALSE(parse_schedule_time(text)) << text;
+    }
+}
+
+TEST(AppScheduleTimeTest, everyTimeReadsBackAsItself)
+{
+    for (
+        auto minutes = static_cast<int>(ScheduleTimeNumber.min); minutes <= static_cast<int>(ScheduleTimeNumber.max);
+        ++minutes) {
+        EXPECT_EQ(minutes, parse_schedule_time(schedule_time_text(minutes)));
     }
 }
 

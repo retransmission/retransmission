@@ -14,6 +14,9 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
 
 #include <sigslot/signal.hpp>
 
@@ -67,6 +70,12 @@ struct PrefControl {
 
 // minutes since midnight, for the alt-speed schedule's start and end
 inline constexpr auto ScheduleTimeNumber = PrefNumber{ .min = 0.0, .max = (24.0 * 60.0) - 1.0, .step = 15.0 };
+
+// a schedule time, in minutes since midnight, as 24-hour "hh:mm"
+[[nodiscard]] std::string schedule_time_text(int minutes);
+
+// the minutes since midnight that 24-hour "h:mm" or "hh:mm" names, if it names a time of day
+[[nodiscard]] std::optional<int> parse_schedule_time(std::string_view text);
 
 // Every control that a `PrefsForm` binds, by tab.
 inline constexpr auto PrefControls = std::array{

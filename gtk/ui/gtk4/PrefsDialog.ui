@@ -196,20 +196,24 @@
                                 <property name="hexpand">1</property>
                                 <property name="spacing">12</property>
                                 <child>
-                                  <object class="GtkComboBox" id="alt_speed_start_time_combo">
+                                  <object class="GtkSpinButton" id="alt_speed_start_time_spin">
+                                    <property name="focusable">1</property>
                                     <property name="hexpand">1</property>
+                                    <property name="width-chars">5</property>
                                   </object>
                                 </child>
                                 <child>
                                   <object class="GtkLabel" id="alt_speed_to_label">
                                     <property name="label" translatable="yes" comments="Label goes between two time selectors, e.g. &quot;limit speeds from [time] to [time]&quot;">_to</property>
                                     <property name="use-underline">1</property>
-                                    <property name="mnemonic-widget">alt_speed_end_time_combo</property>
+                                    <property name="mnemonic-widget">alt_speed_end_time_spin</property>
                                   </object>
                                 </child>
                                 <child>
-                                  <object class="GtkComboBox" id="alt_speed_end_time_combo">
+                                  <object class="GtkSpinButton" id="alt_speed_end_time_spin">
+                                    <property name="focusable">1</property>
                                     <property name="hexpand">1</property>
+                                    <property name="width-chars">5</property>
                                   </object>
                                 </child>
                                 <layout>
