@@ -552,7 +552,17 @@ public:
 
     // Asks the session to download its blocklist. One of the two signals below answers
     // each call. A success also refreshes the session info, for the new size and date.
+    // Sends nothing while an update is pending.
     void update_blocklist();
+
+    // Whether an update awaits its reply. A UI holds its Update control on this.
+    [[nodiscard]] constexpr bool blocklist_update_pending() const noexcept
+    {
+        return blocklist_update_pending_;
+    }
+
+    // when `blocklist_update_pending()` changes, before the signal that answers the update
+    sigslot::signal<> blocklist_update_changed;
 
     sigslot::signal<int64_t /*rule_count*/> blocklist_updated;
     sigslot::signal<std::optional<RequestError> const& /*why, unless the reply just lacked the count*/> blocklist_update_failed;
@@ -825,6 +835,7 @@ private:
     [[nodiscard]] Type probe_session_type(std::string_view id);
 
     void on_port_tested(tr_address_type ip_protocol, RpcResponse const& response);
+    void set_blocklist_update_pending(bool pending);
     void update_sleep_inhibit();
     void update_nap_inhibit();
     void sync_pref_to_session(tr_quark key);
@@ -862,6 +873,7 @@ private:
 
     std::array<PortStatus, NUM_TR_AF_INET_TYPES> port_status_ = {};
     std::array<bool, NUM_TR_AF_INET_TYPES> port_test_pending_ = {};
+    bool blocklist_update_pending_ = false;
     tr_session_stats stats_ = {};
     tr_session_stats cumulative_stats_ = {};
     std::string session_version_;

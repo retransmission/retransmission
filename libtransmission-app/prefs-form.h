@@ -37,7 +37,7 @@ class Session;
 enum class PrefCommit : uint8_t {
     Now, // each change is a choice: a check, a combo
     Settled, // a number: once edits rest for `PrefsForm::SettleTime`, or when its editing finishes
-    Finished, // a path: when its editing finishes, i.e. a pick, Enter, or focus leaving its text
+    Finished, // text or a path: when its editing finishes, i.e. a pick, Enter, or focus leaving it
 };
 
 // A number control's values, inclusive, its arrows' step, and its decimals.
@@ -69,6 +69,9 @@ struct PrefControl {
     PrefNumber number = {}; // for a number control
     std::array<tr_quark, 2> enabled_by = {}; // enabled iff each of these prefs is true; unused entries are TR_KEY_NONE
 };
+
+// a TCP or UDP port to listen on
+inline constexpr auto PortNumber = PrefNumber::from(PortRange, 1.0);
 
 // minutes since midnight, for the alt-speed schedule's start and end
 inline constexpr auto ScheduleTimeNumber = PrefNumber{ .min = 0.0, .max = (24.0 * 60.0) - 1.0, .step = 15.0 };
@@ -169,6 +172,32 @@ inline constexpr auto PrefControls = std::array{
         .commit = PrefCommit::Finished,
         .enabled_by = { TR_KEY_script_torrent_done_seeding_enabled },
     },
+
+    // Privacy
+    PrefControl{ .key = TR_KEY_encryption },
+    PrefControl{ .key = TR_KEY_blocklist_enabled },
+    PrefControl{ .key = TR_KEY_blocklist_url, .commit = PrefCommit::Finished, .enabled_by = { TR_KEY_blocklist_enabled } },
+    PrefControl{ .key = TR_KEY_blocklist_updates_enabled, .enabled_by = { TR_KEY_blocklist_enabled } },
+
+    // Network
+    PrefControl{ .key = TR_KEY_peer_port, .commit = PrefCommit::Settled, .number = PortNumber },
+    PrefControl{ .key = TR_KEY_peer_port_random_on_start },
+    PrefControl{ .key = TR_KEY_port_forwarding_enabled },
+    PrefControl{
+        .key = TR_KEY_peer_limit_per_torrent,
+        .commit = PrefCommit::Settled,
+        .number = PrefNumber::from(PeerLimitRange, 5.0),
+    },
+    PrefControl{
+        .key = TR_KEY_peer_limit_global,
+        .commit = PrefCommit::Settled,
+        .number = PrefNumber::from(PeerLimitRange, 5.0),
+    },
+    PrefControl{ .key = TR_KEY_utp_enabled },
+    PrefControl{ .key = TR_KEY_pex_enabled },
+    PrefControl{ .key = TR_KEY_dht_enabled },
+    PrefControl{ .key = TR_KEY_lpd_enabled },
+    PrefControl{ .key = TR_KEY_default_trackers, .commit = PrefCommit::Finished },
 };
 
 // The days of the week in ISO 8601 order, so a day's index is its ISO weekday less one.
@@ -231,6 +260,17 @@ public:
     // whether the control for `key` is enabled: each of its `enabled_by` prefs is true
     [[nodiscard]] bool is_enabled(tr_quark key) const;
 
+    // Whether to offer updating the blocklist now: the blocklist URL's control is enabled,
+    // `typed_url`, the URL as the user has typed it so far, is a URL, and no update is pending.
+    // Whenever this may change other than by the typed URL, `enabled_changed` fires for `TR_KEY_blocklist_url`.
+    [[nodiscard]] bool can_update_blocklist(std::string_view typed_url) const;
+
+    // Updates the blocklist from the URL the user typed, which commits first: the session uses its own.
+    void update_blocklist();
+
+    // Tests the peer port that the user chose, which commits first: the session tests its own.
+    void test_port();
+
     // The user changed the control for `key` to `value`.
     // A change back to the pref's value leaves nothing to commit.
     template<typename T>
@@ -271,6 +311,7 @@ private:
     void on_pref_changed(tr_quark key);
 
     Prefs& prefs_;
+    Session& session_;
     std::unique_ptr<tr::Timer> const settle_timer_;
 
     // each control's uncommitted edit, as the `Prefs::set()` that commits it
@@ -278,6 +319,7 @@ private:
 
     sigslot::scoped_connection prefs_connection_;
     sigslot::scoped_connection stopping_connection_;
+    sigslot::scoped_connection blocklist_update_connection_;
 };
 
 } // namespace tr::app

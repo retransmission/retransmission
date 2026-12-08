@@ -10,6 +10,8 @@
 #include <initializer_list>
 #include <memory>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -317,6 +319,59 @@ TEST_F(AppPrefsFormTest, speedLimitsOfferTheSharedRange)
         EXPECT_DOUBLE_EQ(SpeedLimitRange.min, number.min) << tr_quark_get_string_view(key);
         EXPECT_DOUBLE_EQ(SpeedLimitRange.max, number.max) << tr_quark_get_string_view(key);
     }
+}
+
+TEST_F(AppPrefsFormTest, updatingTheBlocklistNeedsItOnAndAURL)
+{
+    prefs_.set(TR_KEY_blocklist_enabled, true);
+    EXPECT_TRUE(form_->can_update_blocklist("https://example.com/blocklist.gz"));
+    EXPECT_FALSE(form_->can_update_blocklist(""));
+    EXPECT_FALSE(form_->can_update_blocklist("example"));
+
+    prefs_.set(TR_KEY_blocklist_enabled, false);
+    EXPECT_FALSE(form_->can_update_blocklist("https://example.com/blocklist.gz"));
+}
+
+TEST_F(AppPrefsFormTest, anotherBlocklistUpdateWaitsForTheSessionsAnswer)
+{
+    auto answers = std::vector<std::function<void()>>{};
+    auto rpc = RpcClient{ [&answers](std::function<void()> fn) { answers.push_back(std::move(fn)); } };
+    auto prefs = Prefs{};
+    auto session = Session{ std::string{}, prefs, rpc };
+    auto timer_maker = FakeTimerMaker{};
+    auto form = PrefsForm{ prefs, session, timer_maker };
+    prefs.set(TR_KEY_blocklist_enabled, true);
+    auto constexpr Url = std::string_view{ "https://example.com/blocklist.gz" };
+
+    form.update_blocklist();
+    EXPECT_FALSE(form.can_update_blocklist(Url));
+
+    for (auto& answer : std::exchange(answers, {})) {
+        answer();
+    }
+    EXPECT_TRUE(form.can_update_blocklist(Url));
+}
+
+// e.g. after the arrows, within the settle time
+TEST_F(AppPrefsFormTest, testingThePortCommitsTheChosenPort)
+{
+    prefs_.set(TR_KEY_peer_port, 51413);
+    form_->edit(TR_KEY_peer_port, 51414);
+
+    form_->test_port();
+
+    EXPECT_EQ(51414, prefs_.get<int>(TR_KEY_peer_port));
+}
+
+// e.g. after a mnemonic, which leaves focus in the URL field
+TEST_F(AppPrefsFormTest, updatingTheBlocklistCommitsTheTypedURL)
+{
+    prefs_.set(TR_KEY_blocklist_url, std::string{ "https://example.com/old.gz" });
+    form_->edit(TR_KEY_blocklist_url, std::string{ "https://example.com/new.gz" });
+
+    form_->update_blocklist();
+
+    EXPECT_EQ("https://example.com/new.gz", prefs_.get<std::string>(TR_KEY_blocklist_url));
 }
 
 TEST(AppScheduleTimeTest, showsMinutesAsAClockTime)

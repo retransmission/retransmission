@@ -20,10 +20,6 @@
 #include <gtkmm/popover.h>
 #include <gtkmm/separator.h>
 
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-#include <gtkmm/eventcontrollerfocus.h>
-#endif
-
 #include <giomm/file.h>
 #include <giomm/icon.h>
 
@@ -33,7 +29,6 @@
 #include <glibmm/refptr.h>
 #include <glibmm/ustring.h>
 
-#include <sigc++/adaptors/hide.h>
 #include <sigc++/connection.h>
 #include <sigc++/functors/mem_fun.h>
 #include <sigc++/signal.h>
@@ -255,13 +250,7 @@ PathButton::Impl::Impl(PathButton& widget)
             text_edited_.emit();
         }
     });
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    auto const focus_controller = Gtk::EventControllerFocus::create();
-    focus_controller->signal_leave().connect(sigc::mem_fun(*this, &Impl::commit_entry));
-    entry_->add_controller(focus_controller);
-#else
-    entry_->signal_focus_out_event().connect_notify(sigc::hide<0>(sigc::mem_fun(*this, &Impl::commit_entry)));
-#endif
+    gtr_widget_on_focus_leave(*entry_, [this] { commit_entry(); });
     entry_->signal_unmap().connect(sigc::mem_fun(*this, &Impl::commit_entry));
     tr_box_append(widget_, *entry_);
 

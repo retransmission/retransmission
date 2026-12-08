@@ -5,14 +5,12 @@
 
 #include "PrefsDialog.h"
 
-#include <algorithm>
 #include <cassert>
 #include <cstdint> // int64_t
 #include <functional>
 #include <optional>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDateTime>
@@ -102,48 +100,6 @@ void PrefsDialog::bind(W* const w, tr_quark const key, Setter const setter, Sign
 {
     addUpdater<T>(w, key, setter);
     connect(w, signal, this, [this, key](T const& val) { set(key, val); });
-}
-
-// Enables `widgets` iff every pref in `keys` is true.
-void PrefsDialog::bindEnabled(QWidgetList const& widgets, std::initializer_list<tr_quark> const keys)
-{
-    auto updater = [this, widgets, keys = std::vector<tr_quark>{ keys }] {
-        auto const enabled = std::ranges::all_of(keys, [this](tr_quark const key) { return prefs_.get<bool>(key); });
-        for (auto* const w : widgets) {
-            w->setEnabled(enabled);
-        }
-    };
-    updater();
-    for (auto const key : keys) {
-        updaters_.emplace(key, updater);
-    }
-}
-
-// Binds a combo box whose items hold their pref values as item data.
-template<typename T>
-void PrefsDialog::initCombo(QComboBox* const w, tr_quark const key)
-{
-    addUpdater<T>(w, key, &selectItemData<T>);
-
-    auto on_activated = [this, key, w](int const idx) {
-        set(key, static_cast<T>(w->itemData(idx).toInt()));
-    };
-    connect(w, qOverload<int>(&QComboBox::activated), this, std::move(on_activated));
-}
-
-void PrefsDialog::initWidget(QPlainTextEdit* const w, tr_quark const key)
-{
-    addUpdater<QString>(w, key, &QPlainTextEdit::setPlainText);
-
-    // We don't want to change the preference every time there's a keystroke
-    // in a QPlainTextEdit, so instead of connecting to the textChanged signal,
-    // only update the pref when the text changed AND focus was lost.
-    auto on_focus_changed = [this, key, w](QWidget* old, QWidget* /*cur*/) {
-        if (w == old && w->document()->isModified()) {
-            set(key, w->toPlainText());
-        }
-    };
-    connect(qApp, &QApplication::focusChanged, w, std::move(on_focus_changed));
 }
 
 void PrefsDialog::initWidget(FreeSpaceLabel* const w, tr_quark const key)
@@ -238,7 +194,20 @@ void PrefsDialog::initFormWidget(QDoubleSpinBox* const w, tr_quark const key)
     initFormSpin<double>(w, key);
 }
 
-// a typed path
+// multi-line text, which commits when focus leaves it
+void PrefsDialog::initFormWidget(QPlainTextEdit* const w, tr_quark const key)
+{
+    addUpdater<QString>(w, key, ShowIfChanged<&QPlainTextEdit::toPlainText, &QPlainTextEdit::setPlainText>);
+    connect(w, &QPlainTextEdit::textChanged, this, [this, key, w] { form_.edit(key, w->toPlainText()); });
+    connect(qApp, &QApplication::focusChanged, w, [this, key, w](QWidget* const old, QWidget* /*now*/) {
+        if (old == w) {
+            form_.finish(key);
+        }
+    });
+    bindFormEnabled({ w }, key);
+}
+
+// text, e.g. a typed path, which commits on Enter or when focus leaves it
 void PrefsDialog::initFormWidget(QLineEdit* const w, tr_quark const key)
 {
     bindForm<QString>(w, key, ShowIfChanged<&QLineEdit::text, &QLineEdit::setText>, &QLineEdit::textEdited);
@@ -446,26 +415,23 @@ void PrefsDialog::portTestSetEnabled()
 
 void PrefsDialog::initNetworkTab()
 {
-    Utils::setRange(ui_.torrentPeerLimitSpin, tr::app::PeerLimitRange);
-    Utils::setRange(ui_.globalPeerLimitSpin, tr::app::PeerLimitRange);
-
-    initWidget(ui_.peerPortSpin, TR_KEY_peer_port);
-    initWidget(ui_.randomPeerPortCheck, TR_KEY_peer_port_random_on_start);
-    initWidget(ui_.enablePortForwardingCheck, TR_KEY_port_forwarding_enabled);
-    initWidget(ui_.torrentPeerLimitSpin, TR_KEY_peer_limit_per_torrent);
-    initWidget(ui_.globalPeerLimitSpin, TR_KEY_peer_limit_global);
-    initWidget(ui_.enableUtpCheck, TR_KEY_utp_enabled);
-    initWidget(ui_.enablePexCheck, TR_KEY_pex_enabled);
-    initWidget(ui_.enableDhtCheck, TR_KEY_dht_enabled);
-    initWidget(ui_.enableLpdCheck, TR_KEY_lpd_enabled);
-    initWidget(ui_.defaultTrackersPlainTextEdit, TR_KEY_default_trackers);
+    initFormWidget(ui_.peerPortSpin, TR_KEY_peer_port);
+    initFormWidget(ui_.randomPeerPortCheck, TR_KEY_peer_port_random_on_start);
+    initFormWidget(ui_.enablePortForwardingCheck, TR_KEY_port_forwarding_enabled);
+    initFormWidget(ui_.torrentPeerLimitSpin, TR_KEY_peer_limit_per_torrent);
+    initFormWidget(ui_.globalPeerLimitSpin, TR_KEY_peer_limit_global);
+    initFormWidget(ui_.enableUtpCheck, TR_KEY_utp_enabled);
+    initFormWidget(ui_.enablePexCheck, TR_KEY_pex_enabled);
+    initFormWidget(ui_.enableDhtCheck, TR_KEY_dht_enabled);
+    initFormWidget(ui_.enableLpdCheck, TR_KEY_lpd_enabled);
+    initFormWidget(ui_.defaultTrackersPlainTextEdit, TR_KEY_default_trackers);
 
     auto* cr = new ColumnResizer{ this };
     cr->addLayout(ui_.incomingPeersSectionLayout);
     cr->addLayout(ui_.peerLimitsSectionLayout);
     cr->update();
 
-    connect(ui_.testPeerPortButton, &QAbstractButton::clicked, this, [this] { session_.test_port(); });
+    connect(ui_.testPeerPortButton, &QAbstractButton::clicked, this, [this] { form_.test_port(); });
     port_test_connection_ = session_.port_test_changed.connect_scoped([this] {
         updatePortStatusLabel();
         portTestSetEnabled();
@@ -492,7 +458,13 @@ void PrefsDialog::onUpdateBlocklistClicked()
     blocklist_box_->setTextFormat(Qt::RichText);
     blocklist_box_->show();
 
-    session_.update_blocklist();
+    form_.update_blocklist();
+}
+
+// follows the URL as typed, before it commits
+void PrefsDialog::updateBlocklistButton() const
+{
+    ui_.updateBlocklistButton->setEnabled(form_.can_update_blocklist(ui_.blocklistEdit->text().toStdString()));
 }
 
 void PrefsDialog::onBlocklistUpdated(int64_t const rule_count) const
@@ -528,19 +500,18 @@ void PrefsDialog::initPrivacyTab()
     ui_.encryptionModeCombo->addItem(tr("Allow encryption"), TR_CLEAR_PREFERRED);
     ui_.encryptionModeCombo->addItem(tr("Prefer encryption"), TR_ENCRYPTION_PREFERRED);
     ui_.encryptionModeCombo->addItem(tr("Require encryption"), TR_ENCRYPTION_REQUIRED);
-    initCombo<tr_encryption_mode>(ui_.encryptionModeCombo, TR_KEY_encryption);
+    initFormCombo<tr_encryption_mode>(ui_.encryptionModeCombo, TR_KEY_encryption);
 
-    initWidget(ui_.blocklistCheck, TR_KEY_blocklist_enabled);
-    initWidget(ui_.blocklistEdit, TR_KEY_blocklist_url);
-    initWidget(ui_.autoUpdateBlocklistCheck, TR_KEY_blocklist_updates_enabled);
+    initFormWidget(ui_.blocklistCheck, TR_KEY_blocklist_enabled);
+    initFormWidget(ui_.blocklistEdit, TR_KEY_blocklist_url);
+    initFormWidget(ui_.autoUpdateBlocklistCheck, TR_KEY_blocklist_updates_enabled);
+    bindFormEnabled({ ui_.blocklistStatusLabel, ui_.blocklistDateLabel }, TR_KEY_blocklist_url);
 
-    bindEnabled(
-        { ui_.blocklistEdit,
-          ui_.blocklistStatusLabel,
-          ui_.blocklistDateLabel,
-          ui_.updateBlocklistButton,
-          ui_.autoUpdateBlocklistCheck },
-        { TR_KEY_blocklist_enabled });
+    connect(ui_.blocklistEdit, &QLineEdit::textChanged, this, &PrefsDialog::updateBlocklistButton);
+    // a refresh sets the text with the field's signals blocked
+    updaters_.emplace(TR_KEY_blocklist_url, [this] { updateBlocklistButton(); });
+    enablers_.emplace(TR_KEY_blocklist_url, [this] { updateBlocklistButton(); });
+    updateBlocklistButton();
 
     auto* cr = new ColumnResizer{ this };
     cr->addLayout(ui_.encryptionSectionLayout);

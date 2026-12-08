@@ -14,14 +14,12 @@
 #include "Timer.h"
 #include "Utils.h"
 
-#include <libtransmission-app/option-ranges.h>
 #include <libtransmission-app/prefs-form.h>
 #include <libtransmission-app/prefs.h>
 #include <libtransmission-app/rpc-client.h>
 
 #include <libtransmission/transmission.h>
 #include <libtransmission/types.h>
-#include <libtransmission/web-utils.h>
 
 #include <gtkmm/adjustment.h>
 #include <gtkmm/box.h>
@@ -29,7 +27,6 @@
 #include <gtkmm/cellrenderertext.h>
 #include <gtkmm/checkbutton.h>
 #include <gtkmm/combobox.h>
-#include <gtkmm/editable.h>
 #include <gtkmm/entry.h>
 #include <gtkmm/label.h>
 #include <gtkmm/liststore.h>
@@ -44,10 +41,6 @@
 #include <glibmm/main.h>
 #include <glibmm/timer.h>
 #include <glibmm/ustring.h>
-
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-#include <gtkmm/eventcontrollerfocus.h>
-#endif
 
 #include <fmt/format.h>
 #include <sigslot/signal.hpp>
@@ -135,15 +128,34 @@ public:
 
     Gtk::CheckButton* init_check_button(Glib::ustring const& name, tr_quark key);
     Gtk::Entry* init_entry(Glib::ustring const& name, tr_quark key);
-    Gtk::TextView* init_text_view(Glib::ustring const& name, tr_quark key);
-    Gtk::ComboBox* init_encryption_combo(Glib::ustring const& name, tr_quark key);
 
     // The `bind_*()` controls edit their prefs through the form, which refreshes each one
     // whenever its pref changes, by its own commit or elsewhere. Each follows its enable rule.
     Gtk::CheckButton* bind_check_button(Glib::ustring const& name, tr_quark key);
     PathButton* bind_chooser_button(Glib::ustring const& name, tr_quark key);
+    Gtk::Entry* bind_entry(Glib::ustring const& name, tr_quark key);
+    Gtk::TextView* bind_text_view(Glib::ustring const& name, tr_quark key);
     Gtk::SpinButton* bind_time_spin(Glib::ustring const& name, tr_quark key);
     Gtk::ComboBox* bind_week_combo(Glib::ustring const& name, tr_quark key);
+
+    // a choice from `items`, each a label and its pref value as an `int`
+    template<typename T>
+    Gtk::ComboBox* bind_enum_combo(
+        Glib::ustring const& name,
+        tr_quark const key,
+        std::vector<std::pair<Glib::ustring, int>> const& items)
+    {
+        auto* const combo = get_widget<Gtk::ComboBox>(name);
+        gtr_combo_box_set_enum(*combo, items);
+        add_refresher(key, [this, combo, key] { gtr_combo_box_set_active_enum(*combo, static_cast<int>(prefs_.get<T>(key))); });
+        combo->signal_changed().connect([this, combo, key] {
+            if (!refreshing_) {
+                form_->edit(key, static_cast<T>(gtr_combo_box_get_active_enum(*combo)));
+            }
+        });
+        follow_enabled(*combo, key);
+        return combo;
+    }
 
     template<typename T>
     Gtk::SpinButton* bind_spin_button(Glib::ustring const& name, tr_quark const key)
@@ -161,12 +173,22 @@ public:
                 form_->edit(key, static_cast<T>(button->get_value()));
             }
         });
+        // Leaving the spin finishes its edit, parsing any typed text first: this can run before the spin's own
+        // focus-out handler. Enter commits a typed value too, which then settles: GTK 4 doesn't activate a spin
+        // for the Enter that commits its text.
+        gtr_widget_on_focus_leave(*button, [this, button, key] {
+            button->update();
+            form_->finish(key);
+        });
         follow_enabled(*button, key);
         return button;
     }
 
     // Makes `widget` follow the enable rule of the control for `key`, e.g. that control's label.
     void follow_enabled(Gtk::Widget& widget, tr_quark key);
+
+    // Runs `enable` now, and whenever the enable rule of the control for `key` may have changed.
+    void add_enabler(tr_quark key, std::function<void()> enable);
 
     // Runs `show` now, and whenever the form refreshes `key`. While it runs,
     // the page's handlers send the form nothing: the change isn't the user's.
@@ -200,19 +222,14 @@ public:
         return button;
     }
 
-    template<typename T, typename R>
-    Gtk::SpinButton* init_spin_button(
-        Glib::ustring const& name,
-        tr_quark const key,
-        tr::app::OptionRange<R> const& range,
-        double const step)
-    {
-        return init_spin_button<T>(name, key, range.min, range.max, step);
-    }
-
     [[nodiscard]] tr::app::Prefs const& prefs() const noexcept
     {
         return prefs_;
+    }
+
+    [[nodiscard]] tr::app::PrefsForm& form() const noexcept
+    {
+        return *form_;
     }
 
     template<typename T>
@@ -296,8 +313,6 @@ private:
 
     void entry_changed_cb(Gtk::Entry& w, tr_quark key);
 
-    void onIntComboChanged(Gtk::ComboBox& combo_box, tr_quark key);
-
     [[nodiscard]] static auto get_weekday_string(Glib::Date::Weekday weekday);
     [[nodiscard]] static Glib::ustring get_schedule_day_string(tr_sched_day day);
 
@@ -373,50 +388,6 @@ Gtk::Entry* PageBase::init_entry(Glib::ustring const& name, tr_quark const key)
     return entry;
 }
 
-Gtk::TextView* PageBase::init_text_view(Glib::ustring const& name, tr_quark const key)
-{
-    auto* const view = get_widget<Gtk::TextView>(name);
-
-    auto buffer = view->get_buffer();
-    buffer->set_text(prefs_.get<std::string>(key));
-
-    auto const save_buffer = [this, buffer, key] {
-        core_->set_pref(key, buffer->get_text());
-    };
-
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    auto focus_controller = Gtk::EventControllerFocus::create();
-    focus_controller->signal_leave().connect(save_buffer);
-    view->add_controller(focus_controller);
-#else
-    view->add_events(Gdk::FOCUS_CHANGE_MASK);
-    view->signal_focus_out_event().connect_notify(sigc::hide<0>(save_buffer));
-#endif
-
-    return view;
-}
-
-void PageBase::onIntComboChanged(Gtk::ComboBox& combo_box, tr_quark const key)
-{
-    core_->set_pref(key, gtr_combo_box_get_active_enum(combo_box));
-}
-
-Gtk::ComboBox* PageBase::init_encryption_combo(Glib::ustring const& name, tr_quark const key)
-{
-    auto* const combo = get_widget<Gtk::ComboBox>(name);
-    gtr_combo_box_set_enum(
-        *combo,
-        {
-            { _("Allow encryption"), TR_CLEAR_PREFERRED },
-            { _("Prefer encryption"), TR_ENCRYPTION_PREFERRED },
-            { _("Require encryption"), TR_ENCRYPTION_REQUIRED },
-        });
-    auto const mode = prefs_.get<tr_encryption_mode>(key);
-    gtr_combo_box_set_active_enum(*combo, static_cast<int>(mode));
-    combo->signal_changed().connect([this, combo, key] { onIntComboChanged(*combo, key); });
-    return combo;
-}
-
 void PageBase::add_refresher(tr_quark const key, std::function<void()> show)
 {
     auto refresh = [this, show = std::move(show)] {
@@ -430,9 +401,11 @@ void PageBase::add_refresher(tr_quark const key, std::function<void()> show)
 
 void PageBase::follow_enabled(Gtk::Widget& widget, tr_quark const key)
 {
-    auto enable = [this, &widget, key] {
-        widget.set_sensitive(form_->is_enabled(key));
-    };
+    add_enabler(key, [this, &widget, key] { widget.set_sensitive(form_->is_enabled(key)); });
+}
+
+void PageBase::add_enabler(tr_quark const key, std::function<void()> enable)
+{
     enable();
     enablers_.emplace(key, std::move(enable));
 }
@@ -538,16 +511,46 @@ Gtk::ComboBox* PageBase::bind_week_combo(Glib::ustring const& name, tr_quark con
         items.emplace_back(get_schedule_day_string(day), static_cast<int>(day));
     }
 
-    auto* const combo = get_widget<Gtk::ComboBox>(name);
-    gtr_combo_box_set_enum(*combo, items);
-    add_refresher(key, [this, combo, key] { gtr_combo_box_set_active_enum(*combo, prefs_.get<int>(key)); });
-    combo->signal_changed().connect([this, combo, key] {
+    return bind_enum_combo<int>(name, key, items);
+}
+
+// text, which commits on Enter or when focus leaves it
+Gtk::Entry* PageBase::bind_entry(Glib::ustring const& name, tr_quark const key)
+{
+    auto* const entry = get_widget<Gtk::Entry>(name);
+    add_value_refresher<std::string>(
+        key,
+        [entry] { return entry->get_text().raw(); },
+        [entry](std::string const& text) { entry->set_text(text); });
+    entry->signal_changed().connect([this, entry, key] {
         if (!refreshing_) {
-            form_->edit(key, gtr_combo_box_get_active_enum(*combo));
+            form_->edit(key, entry->get_text().raw());
         }
     });
-    follow_enabled(*combo, key);
-    return combo;
+    entry->signal_activate().connect([this, key] { form_->finish(key); });
+    gtr_widget_on_focus_leave(*entry, [this, key] { form_->finish(key); });
+    follow_enabled(*entry, key);
+    return entry;
+}
+
+// multi-line text, which commits when focus leaves it
+Gtk::TextView* PageBase::bind_text_view(Glib::ustring const& name, tr_quark const key)
+{
+    auto* const view = get_widget<Gtk::TextView>(name);
+    // not a RefPtr: the buffer's own signal would keep the buffer alive
+    auto* const buffer = view->get_buffer().get();
+    add_value_refresher<std::string>(
+        key,
+        [buffer] { return buffer->get_text().raw(); },
+        [buffer](std::string const& text) { buffer->set_text(text); });
+    buffer->signal_changed().connect([this, buffer, key] {
+        if (!refreshing_) {
+            form_->edit(key, buffer->get_text().raw());
+        }
+    });
+    gtr_widget_on_focus_leave(*view, [this, key] { form_->finish(key); });
+    follow_enabled(*view, key);
+    return view;
 }
 
 /****
@@ -716,7 +719,7 @@ private:
     void onBlocklistInfo();
     void onBlocklistUpdated(bool success);
     void onBlocklistUpdate();
-    void on_blocklist_url_changed(Gtk::Editable* e);
+    void refresh_update_button();
 
 private:
     Glib::RefPtr<Session> core_;
@@ -724,7 +727,7 @@ private:
     Gtk::Button* updateBlocklistButton_ = nullptr;
     Gtk::Label* label_ = nullptr;
     Gtk::Label* date_label_ = nullptr;
-    Gtk::CheckButton* check_ = nullptr;
+    Gtk::Entry* url_entry_ = nullptr;
 
     // True while label_ shows a manual update's progress or result instead of the rule count.
     bool showing_update_status_ = false;
@@ -778,7 +781,6 @@ PrivacyPage::~PrivacyPage()
 /* core says the blocklist was updated */
 void PrivacyPage::onBlocklistUpdated(bool success)
 {
-    updateBlocklistButton_->set_sensitive(true);
     showing_update_status_ = true;
     label_->set_text(success ? _("Blocklist updated!") : _("Couldn't update blocklist"));
 
@@ -794,20 +796,18 @@ void PrivacyPage::onBlocklistUpdated(bool success)
 /* user pushed a button to update the blocklist */
 void PrivacyPage::onBlocklistUpdate()
 {
-    updateBlocklistButton_->set_sensitive(false);
-
     showing_update_status_ = true;
     label_->set_text(_("Getting new blocklist…"));
     label_->set_visible(true);
     blocklist_update_result_tag_.disconnect();
 
-    core_->update_blocklist();
+    form().update_blocklist();
 }
 
-void PrivacyPage::on_blocklist_url_changed(Gtk::Editable* e)
+// follows the URL as typed, before it commits
+void PrivacyPage::refresh_update_button()
 {
-    auto const url = e->get_chars(0, -1);
-    updateBlocklistButton_->set_sensitive(tr_urlIsValid(url.c_str()));
+    updateBlocklistButton_->set_sensitive(form().can_update_blocklist(url_entry_->get_text().raw()));
 }
 
 PrivacyPage::PrivacyPage(
@@ -821,19 +821,25 @@ PrivacyPage::PrivacyPage(
     , updateBlocklistButton_(get_widget<Gtk::Button>("update_blocklist_button"))
     , label_(get_widget<Gtk::Label>("blocklist_stats_label"))
     , date_label_(get_widget<Gtk::Label>("blocklist_date_label"))
-    , check_(init_check_button("blocklist_check", TR_KEY_blocklist_enabled))
+    , url_entry_(bind_entry("blocklist_url_entry", TR_KEY_blocklist_url))
 {
-    init_encryption_combo("encryption_mode_combo", TR_KEY_encryption);
+    bind_enum_combo<tr_encryption_mode>(
+        "encryption_mode_combo",
+        TR_KEY_encryption,
+        {
+            { _("Allow encryption"), TR_CLEAR_PREFERRED },
+            { _("Prefer encryption"), TR_ENCRYPTION_PREFERRED },
+            { _("Require encryption"), TR_ENCRYPTION_REQUIRED },
+        });
 
-    auto* const blocklist_url_entry = init_entry("blocklist_url_entry", TR_KEY_blocklist_url);
+    bind_check_button("blocklist_check", TR_KEY_blocklist_enabled);
+    bind_check_button("blocklist_autoupdate_check", TR_KEY_blocklist_updates_enabled);
+    follow_enabled(*label_, TR_KEY_blocklist_url);
+    follow_enabled(*date_label_, TR_KEY_blocklist_url);
 
     updateBlocklistButton_->signal_clicked().connect([this] { onBlocklistUpdate(); });
-    updateBlocklistButton_->set_sensitive(check_->get_active());
-    blocklist_url_entry->signal_changed().connect(
-        [this, blocklist_url_entry] { on_blocklist_url_changed(blocklist_url_entry); });
-    on_blocklist_url_changed(blocklist_url_entry);
-
-    init_check_button("blocklist_autoupdate_check", TR_KEY_blocklist_updates_enabled);
+    add_enabler(TR_KEY_blocklist_url, [this] { refresh_update_button(); });
+    url_entry_->signal_changed().connect([this] { refresh_update_button(); });
 
     blocklist_updated_tag_ = core_->blocklist_updated.connect_scoped(
         [this](int64_t const /*rule_count*/) { onBlocklistUpdated(true); });
@@ -1252,30 +1258,30 @@ NetworkPage::NetworkPage(
     , core_(core)
     , portLabel_(get_widget<Gtk::Label>("listening_port_status_label"))
     , portButton_(get_widget<Gtk::Button>("test_listening_port_button"))
-    , portSpin_(init_spin_button<uint16_t>("listening_port_spin", TR_KEY_peer_port, 1, std::numeric_limits<uint16_t>::max(), 1))
+    , portSpin_(bind_spin_button<uint16_t>("listening_port_spin", TR_KEY_peer_port))
 {
-    portButton_->signal_clicked().connect([this] { core_->test_port(); });
+    portButton_->signal_clicked().connect([this] { form().test_port(); });
     portTag_ = core_->port_test_changed.connect_scoped([this] {
         updatePortStatusText();
         portTestSetSensitive();
     });
     core_->forget_port_status();
 
-    init_check_button("pick_random_listening_port_at_start_check", TR_KEY_peer_port_random_on_start);
-    init_check_button("enable_listening_port_forwarding_check", TR_KEY_port_forwarding_enabled);
-    init_spin_button<uint16_t>("max_torrent_peers_spin", TR_KEY_peer_limit_per_torrent, tr::app::PeerLimitRange, 5);
-    init_spin_button<uint16_t>("max_total_peers_spin", TR_KEY_peer_limit_global, tr::app::PeerLimitRange, 5);
+    bind_check_button("pick_random_listening_port_at_start_check", TR_KEY_peer_port_random_on_start);
+    bind_check_button("enable_listening_port_forwarding_check", TR_KEY_port_forwarding_enabled);
+    bind_spin_button<uint16_t>("max_torrent_peers_spin", TR_KEY_peer_limit_per_torrent);
+    bind_spin_button<uint16_t>("max_total_peers_spin", TR_KEY_peer_limit_global);
 
 #ifdef WITH_UTP
-    init_check_button("enable_utp_check", TR_KEY_utp_enabled);
+    bind_check_button("enable_utp_check", TR_KEY_utp_enabled);
 #else
     get_widget<Gtk::CheckButton>("enable_utp_check")->hide();
 #endif
 
-    init_check_button("enable_pex_check", TR_KEY_pex_enabled);
-    init_check_button("enable_dht_check", TR_KEY_dht_enabled);
-    init_check_button("enable_lpd_check", TR_KEY_lpd_enabled);
-    init_text_view("default_trackers_view", TR_KEY_default_trackers);
+    bind_check_button("enable_pex_check", TR_KEY_pex_enabled);
+    bind_check_button("enable_dht_check", TR_KEY_dht_enabled);
+    bind_check_button("enable_lpd_check", TR_KEY_lpd_enabled);
+    bind_text_view("default_trackers_view", TR_KEY_default_trackers);
 }
 
 } // namespace

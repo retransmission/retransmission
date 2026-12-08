@@ -981,7 +981,6 @@
                           <object class="GtkCheckButton" id="blocklist_autoupdate_check">
                             <property name="label" translatable="yes">_Automatically update weekly</property>
                             <property name="visible">True</property>
-                            <property name="sensitive" bind-source="blocklist_check" bind-property="active" bind-flags="sync-create">False</property>
                             <property name="can-focus">True</property>
                             <property name="receives-default">False</property>
                             <property name="valign">center</property>
@@ -998,7 +997,6 @@
                         <child>
                           <object class="GtkLabel" id="blocklist_date_label">
                             <property name="visible">True</property>
-                            <property name="sensitive" bind-source="blocklist_check" bind-property="active" bind-flags="sync-create">False</property>
                             <property name="can-focus">False</property>
                             <property name="hexpand">True</property>
                             <property name="xalign">0</property>
@@ -1016,7 +1014,6 @@
                           <object class="GtkEntry" id="blocklist_url_entry">
                             <property name="width-request">300</property>
                             <property name="visible">True</property>
-                            <property name="sensitive" bind-source="blocklist_check" bind-property="active" bind-flags="sync-create">False</property>
                             <property name="can-focus">True</property>
                             <property name="hexpand">True</property>
                           </object>
@@ -1034,7 +1031,6 @@
                             <child>
                               <object class="GtkLabel" id="blocklist_stats_label">
                                 <property name="visible">True</property>
-                                <property name="sensitive" bind-source="blocklist_check" bind-property="active" bind-flags="sync-create">False</property>
                                 <property name="can-focus">False</property>
                                 <property name="hexpand">True</property>
                                 <property name="xalign">0</property>

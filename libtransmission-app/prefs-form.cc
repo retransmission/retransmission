@@ -20,6 +20,7 @@
 #include "libtransmission/string-utils.h" // tr_strv_strip()
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/utils.h" // tr_num_parse()
+#include "libtransmission/web-utils.h" // tr_urlIsValid()
 
 #include "libtransmission-app/prefs-form.h"
 #include "libtransmission-app/prefs.h"
@@ -63,6 +64,7 @@ std::optional<int> parse_schedule_time(std::string_view text)
 
 PrefsForm::PrefsForm(Prefs& prefs, Session& session, tr::TimerMaker& timer_maker)
     : prefs_{ prefs }
+    , session_{ session }
     , settle_timer_{ timer_maker.create() }
 {
     // commits the `Settled` edits; `Finished` ones wait for `finish()`
@@ -82,6 +84,8 @@ PrefsForm::PrefsForm(Prefs& prefs, Session& session, tr::TimerMaker& timer_maker
     prefs_connection_ = prefs_.observe_changes([this](tr_quark const key) { on_pref_changed(key); });
     // the last moment to send the session what the user typed for it
     stopping_connection_ = session.stopping.connect_scoped([this] { commit_all(); });
+    blocklist_update_connection_ = session.blocklist_update_changed.connect_scoped(
+        [this] { enabled_changed(TR_KEY_blocklist_url); });
 }
 
 // NOLINTNEXTLINE(bugprone-exception-escape): disconnect_all() and commit_all() allocate
@@ -112,6 +116,23 @@ bool PrefsForm::is_enabled(tr_quark const key) const
     return std::ranges::all_of(control(key).enabled_by, [this](tr_quark const gate) {
         return gate == TR_KEY_NONE || prefs_.get<bool>(gate);
     });
+}
+
+bool PrefsForm::can_update_blocklist(std::string_view const typed_url) const
+{
+    return !session_.blocklist_update_pending() && is_enabled(TR_KEY_blocklist_url) && tr_urlIsValid(typed_url);
+}
+
+void PrefsForm::update_blocklist()
+{
+    finish(TR_KEY_blocklist_url);
+    session_.update_blocklist();
+}
+
+void PrefsForm::test_port()
+{
+    finish(TR_KEY_peer_port);
+    session_.test_port();
 }
 
 void PrefsForm::stage(tr_quark const key, std::function<void()> commit_edit)
