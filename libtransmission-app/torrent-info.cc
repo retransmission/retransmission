@@ -77,29 +77,45 @@ using Torrents = std::span<Torrent const* const>;
     return { .phrase = Phrase::Now };
 }
 
-[[nodiscard]] TorrentInfo::Have have(Torrents const torrents) noexcept
+[[nodiscard]] std::optional<TorrentInfo::Have> have(Torrents const torrents) noexcept
 {
     using Have = TorrentInfo::Have;
     using Phrase = Have::Phrase;
 
-    auto const have_total = sum(torrents, &Torrent::have_total);
-    auto const unverified = sum(torrents, &Torrent::have_unchecked);
-    auto const wanted = sum(torrents, &Torrent::size_when_done);
-    auto const done = sum(torrents, &Torrent::have_wanted);
-    auto const available = sum(torrents, &Torrent::available);
+    // from the files, since a session's `size_when_done` also counts unwanted data on disk
+    auto have_bytes = uint64_t{};
+    auto wanted_bytes = uint64_t{};
+    for (auto const* const tor : torrents) {
+        auto const files = tor->named_files();
+        if (std::empty(files)) {
+            return {};
+        }
 
+        for (auto const& file : files) {
+            if (file.wanted) {
+                have_bytes += file.have;
+                wanted_bytes += file.size;
+            }
+        }
+    }
+
+    // `desired_available` counts whole pieces, which can reach into unwanted files
+    auto const peer_bytes = sum(torrents, &Torrent::desired_available).base_quantity();
+    auto const available_bytes = std::min(have_bytes + peer_bytes, wanted_bytes);
+
+    auto const unverified = sum(torrents, &Torrent::have_unchecked);
     auto phrase = Phrase::Unverified;
     if (unverified.is_zero()) {
-        phrase = done == wanted ? Phrase::Done : Phrase::Partial;
+        phrase = have_bytes == wanted_bytes ? Phrase::Done : Phrase::Partial;
     }
 
     return Have{
         .phrase = phrase,
-        .have = have_total,
+        .have = TorrentInfo::Storage{ have_bytes, TorrentInfo::Storage::Units::Bytes },
         .unverified = unverified,
-        .wanted = wanted,
-        .done = TorrentInfo::Percent{ done.base_quantity(), wanted.base_quantity() },
-        .available = TorrentInfo::Percent{ available.base_quantity(), wanted.base_quantity() },
+        .wanted = TorrentInfo::Storage{ wanted_bytes, TorrentInfo::Storage::Units::Bytes },
+        .done = TorrentInfo::Percent{ have_bytes, wanted_bytes },
+        .available = TorrentInfo::Percent{ available_bytes, wanted_bytes },
     };
 }
 
