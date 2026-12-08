@@ -284,6 +284,8 @@ void Session::stop()
         return;
     }
 
+    stopping();
+
     if (started_session_ != nullptr) {
         save_prefs();
     }
@@ -401,6 +403,9 @@ void Session::shut_down(std::function<void()> const& leave_screen)
     if (leave_screen) {
         leave_screen();
     }
+
+    // while prefs still reach the session
+    stopping();
 
     prefs_connection_.disconnect();
     reconnected_connection_.disconnect();

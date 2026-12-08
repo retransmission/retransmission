@@ -13,6 +13,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QSpinBox>
 #include <QStackedWidget>
 #include <QString>
 #include <QTabWidget>
@@ -297,6 +298,68 @@ private slots:
             check->click();
             QVERIFY(dependent->isEnabled());
         }
+    }
+
+    // An open dialog shows a pref that changes elsewhere, e.g. from the main window's menus.
+    void speed_tab_follows_prefs_changed_elsewhere()
+    {
+        auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
+        QVERIFY(QDir{}.mkpath(dl_dir));
+
+        auto prefs = Prefs{};
+        writeQuietSettings(sandboxDir(), dl_dir);
+
+        auto rpc = RpcClient{};
+        auto session = Session{ sandboxDir(), prefs, rpc };
+        session.restart();
+        // after the start, which reads back the session's own values
+        prefs.set(TR_KEY_speed_limit_down_enabled, false);
+        prefs.set(TR_KEY_speed_limit_down, 100);
+
+        auto dialog = PrefsDialog{ session, prefs };
+        auto const* const check = dialog.findChild<QCheckBox*>(QStringLiteral("downloadSpeedLimitCheck"));
+        auto const* const spin = dialog.findChild<QSpinBox*>(QStringLiteral("downloadSpeedLimitSpin"));
+        QVERIFY(check != nullptr && spin != nullptr);
+        if (check == nullptr || spin == nullptr) {
+            return;
+        }
+        QCOMPARE(spin->value(), 100);
+        QVERIFY(!spin->isEnabled());
+
+        prefs.set(TR_KEY_speed_limit_down, 250);
+        prefs.set(TR_KEY_speed_limit_down_enabled, true);
+
+        QCOMPARE(spin->value(), 250);
+        QVERIFY(check->isChecked());
+        QVERIFY(spin->isEnabled());
+    }
+
+    // A spin sends its value once the user stops changing it, not at each arrow step.
+    void a_speed_limit_spin_commits_once_it_settles()
+    {
+        auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
+        QVERIFY(QDir{}.mkpath(dl_dir));
+
+        auto prefs = Prefs{};
+        writeQuietSettings(sandboxDir(), dl_dir);
+
+        auto rpc = RpcClient{};
+        auto session = Session{ sandboxDir(), prefs, rpc };
+        session.restart();
+        prefs.set(TR_KEY_alt_speed_up, 100); // after the start, which reads back the session's own value
+
+        auto dialog = PrefsDialog{ session, prefs };
+        auto* const spin = dialog.findChild<QSpinBox*>(QStringLiteral("altUploadSpeedLimitSpin"));
+        QVERIFY(spin != nullptr);
+        if (spin == nullptr) {
+            return;
+        }
+
+        spin->stepUp();
+        spin->stepUp();
+        QCOMPARE(prefs.get<int>(TR_KEY_alt_speed_up), 100);
+
+        QTRY_COMPARE(prefs.get<int>(TR_KEY_alt_speed_up), 110);
     }
 
     // Deleting the dialog while it has focus, as ~MainWindow does on a Qt5 quit,
