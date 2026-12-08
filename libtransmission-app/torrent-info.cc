@@ -16,6 +16,7 @@
 
 #include "libtransmission/string-utils.h" // tr_strv_strip()
 
+#include "libtransmission-app/duration.h"
 #include "libtransmission-app/sum.h"
 #include "libtransmission-app/torrent-status.h"
 #include "libtransmission-app/torrent.h"
@@ -27,12 +28,6 @@ namespace
 {
 
 using Torrents = std::span<Torrent const* const>;
-
-// Non-negative elapsed seconds from `then` (> 0) to `now`, avoiding signed underflow when `now <= then`.
-[[nodiscard]] constexpr int64_t elapsed_seconds(time_t const now, time_t const then) noexcept
-{
-    return now > then ? int64_t{ now } - int64_t{ then } : int64_t{ 0 };
-}
 
 [[nodiscard]] std::optional<TorrentInfo::RunningTime> running_time(Torrents const torrents, time_t const now) noexcept
 {
@@ -51,7 +46,7 @@ using Torrents = std::span<Torrent const* const>;
         return TorrentInfo::RunningTime{ .phrase = Phrase::State };
     }
 
-    return TorrentInfo::RunningTime{ .phrase = Phrase::Duration, .seconds = elapsed_seconds(now, *started) };
+    return TorrentInfo::RunningTime{ .phrase = Phrase::Duration, .seconds = seconds_between(*started, now) };
 }
 
 [[nodiscard]] std::optional<TorrentInfo::RemainingTime> remaining_time(Torrents const torrents) noexcept
@@ -75,7 +70,7 @@ using Torrents = std::span<Torrent const* const>;
         return { .phrase = Phrase::Never };
     }
 
-    if (auto const seconds = elapsed_seconds(now, latest); seconds >= LastActivity::NowSeconds) {
+    if (auto const seconds = seconds_between(latest, now); seconds >= LastActivity::NowSeconds) {
         return { .phrase = Phrase::Ago, .seconds = seconds };
     }
 

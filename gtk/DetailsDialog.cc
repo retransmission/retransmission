@@ -532,7 +532,7 @@ void gtr_text_buffer_set_text(Glib::RefPtr<Gtk::TextBuffer> const& b, Glib::ustr
         return _("Active now");
 
     case Phrase::Ago:
-        return tr_format_past_time(last_activity.seconds);
+        return tr_format_time_ago(last_activity.seconds);
     }
 
     return {};
@@ -1037,13 +1037,9 @@ auto constexpr SuccessMarkupEnd = "</span>"sv;
 
 std::array<std::string_view, 3> const text_dir_mark = { ""sv, "\u200E"sv, "\u200F"sv };
 
-[[nodiscard]] std::string get_status_line_markup(tr::app::TrackerStatusLine const& line, time_t const now)
+[[nodiscard]] std::string get_status_line_markup(tr::app::TrackerStatusLine const& line)
 {
     using Phrase = tr::app::TrackerStatusLine::Phrase;
-
-    auto const time_span = [&line, now] {
-        return tr_format_time_relative(now, line.time);
-    };
 
     switch (line.phrase) {
     case Phrase::LastAnnounceGotPeers:
@@ -1056,14 +1052,14 @@ std::array<std::string_view, 3> const text_dir_mark = { ""sv, "\u200E"sv, "\u200
             fmt::arg("markup_begin", SuccessMarkupBegin),
             fmt::arg("peer_count", line.peer_count),
             fmt::arg("markup_end", SuccessMarkupEnd),
-            fmt::arg("time_span_ago", time_span()));
+            fmt::arg("time_span_ago", tr_format_time_ago(line.seconds)));
 
     case Phrase::LastAnnounceTimedOut:
         return fmt::format(
             // {markup_begin} and {markup_end} should surround the time_span
             fmt::runtime(_("Peer list request {markup_begin}timed out {time_span_ago}{markup_end}; will retry")),
             fmt::arg("markup_begin", TimeoutMarkupBegin),
-            fmt::arg("time_span_ago", time_span()),
+            fmt::arg("time_span_ago", tr_format_time_ago(line.seconds)),
             fmt::arg("markup_end", TimeoutMarkupEnd));
 
     case Phrase::LastAnnounceError:
@@ -1073,7 +1069,7 @@ std::array<std::string_view, 3> const text_dir_mark = { ""sv, "\u200E"sv, "\u200
             fmt::arg("markup_begin", ErrMarkupBegin),
             fmt::arg("error", Glib::Markup::escape_text(std::string{ line.message })),
             fmt::arg("markup_end", ErrMarkupEnd),
-            fmt::arg("time_span_ago", time_span()));
+            fmt::arg("time_span_ago", tr_format_time_ago(line.seconds)));
 
     case Phrase::AnnounceInactive:
         return _("No updates scheduled");
@@ -1081,7 +1077,7 @@ std::array<std::string_view, 3> const text_dir_mark = { ""sv, "\u200E"sv, "\u200
     case Phrase::AnnounceWaiting:
         return fmt::format(
             fmt::runtime(_("Asking for more peers {time_span_from_now}")),
-            fmt::arg("time_span_from_now", time_span()));
+            fmt::arg("time_span_from_now", tr_format_time_from_now(line.seconds)));
 
     case Phrase::AnnounceQueued:
         return _("Queued to ask for more peers");
@@ -1091,7 +1087,7 @@ std::array<std::string_view, 3> const text_dir_mark = { ""sv, "\u200E"sv, "\u200
             // {markup_begin} and {markup_end} should surround time_span_ago
             fmt::runtime(_("Asked for more peers {markup_begin}{time_span_ago}{markup_end}")),
             fmt::arg("markup_begin", "<small>"),
-            fmt::arg("time_span_ago", time_span()),
+            fmt::arg("time_span_ago", tr_format_time_ago(line.seconds)),
             fmt::arg("markup_end", "</small>"));
 
     case Phrase::LastScrapeGotCounts:
@@ -1103,7 +1099,7 @@ std::array<std::string_view, 3> const text_dir_mark = { ""sv, "\u200E"sv, "\u200
             fmt::arg("seeder_or_seeders", ngettext("seeder", "seeders", line.seeder_count)),
             fmt::arg("leecher_count", line.leecher_count),
             fmt::arg("leecher_or_leechers", ngettext("leecher", "leechers", line.leecher_count)),
-            fmt::arg("time_span_ago", time_span()),
+            fmt::arg("time_span_ago", tr_format_time_ago(line.seconds)),
             fmt::arg("markup_begin", SuccessMarkupBegin),
             fmt::arg("markup_end", SuccessMarkupEnd));
 
@@ -1113,21 +1109,21 @@ std::array<std::string_view, 3> const text_dir_mark = { ""sv, "\u200E"sv, "\u200
             fmt::runtime(_("Tracker had {markup_begin}no information{markup_end} on peer counts {time_span_ago}")),
             fmt::arg("markup_begin", SuccessMarkupBegin),
             fmt::arg("markup_end", SuccessMarkupEnd),
-            fmt::arg("time_span_ago", time_span()));
+            fmt::arg("time_span_ago", tr_format_time_ago(line.seconds)));
 
     case Phrase::LastScrapeError:
         return fmt::format(
             // {markup_begin} and {markup_end} should surround the error text
             fmt::runtime(_("Got a scrape error '{markup_begin}{error}{markup_end}' {time_span_ago}")),
             fmt::arg("error", Glib::Markup::escape_text(std::string{ line.message })),
-            fmt::arg("time_span_ago", time_span()),
+            fmt::arg("time_span_ago", tr_format_time_ago(line.seconds)),
             fmt::arg("markup_begin", ErrMarkupBegin),
             fmt::arg("markup_end", ErrMarkupEnd));
 
     case Phrase::ScrapeWaiting:
         return fmt::format(
             fmt::runtime(_("Asking for peer counts {time_span_from_now}")),
-            fmt::arg("time_span_from_now", time_span()));
+            fmt::arg("time_span_from_now", tr_format_time_from_now(line.seconds)));
 
     case Phrase::ScrapeQueued:
         return _("Queued to ask for peer counts");
@@ -1136,7 +1132,7 @@ std::array<std::string_view, 3> const text_dir_mark = { ""sv, "\u200E"sv, "\u200
         return fmt::format(
             fmt::runtime(_("Asked for peer counts {markup_begin}{time_span_ago}{markup_end}")),
             fmt::arg("markup_begin", "<small>"),
-            fmt::arg("time_span_ago", time_span()),
+            fmt::arg("time_span_ago", tr_format_time_ago(line.seconds)),
             fmt::arg("markup_end", "</small>"));
     }
 
@@ -1159,9 +1155,8 @@ void buildTrackerSummary(
     gstr << Glib::Markup::escape_text(!key.empty() ? fmt::format("{:s} - {:s}", host, key) : std::string{ host });
     gstr << (tracker.is_backup ? "</i>" : "</b>");
 
-    auto const now = time(nullptr);
-    for (auto const& line : tr::app::tracker_status_lines(tracker, show_scrape)) {
-        gstr << '\n' << dir_mark << get_status_line_markup(line, now);
+    for (auto const& line : tr::app::tracker_status_lines(tracker, show_scrape, time(nullptr))) {
+        gstr << '\n' << dir_mark << get_status_line_markup(line);
     }
 }
 

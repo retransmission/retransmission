@@ -3,11 +3,10 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
-#include <algorithm>
-#include <array>
 #include <cstddef> // size_t
 #include <cstdint> // int64_t, uint64_t
 #include <ctime> // time_t
+#include <initializer_list>
 #include <iterator>
 #include <map>
 #include <ostream>
@@ -175,28 +174,50 @@ TEST(AppTrayTipTest, aNetworkErrorHidesTheSpeeds)
     EXPECT_EQ(TrayTip::NetworkError, tr::app::tray_tip(stats, true));
 }
 
-// --- speed_width_samples()
+// --- speed_down_text(), speed_up_text(), speeds_text()
 
-TEST(AppSpeedWidthSamplesTest, isTheWidestSpeedOfEachUnit)
+TEST(AppSpeedTextTest, followsTheSpeedWithItsArrow)
 {
-    auto texts = std::array<std::string, 5U>{};
-    std::ranges::transform(tr::app::speed_width_samples(), std::begin(texts), [](Speed const& speed) {
-        return speed.to_string();
-    });
-    EXPECT_EQ((std::array<std::string, 5U>{ "999 B/s", "999.9 kB/s", "999.9 MB/s", "999.9 GB/s", "999.9 TB/s" }), texts);
+    EXPECT_EQ("5.20 MB/s ▾", tr::app::speed_down_text(Speed{ 5.2, Speed::Units::MByps }));
+    EXPECT_EQ("1.10 MB/s ▴", tr::app::speed_up_text(Speed{ 1.1, Speed::Units::MByps }));
+    EXPECT_EQ("0 B/s ▾", tr::app::speed_down_text(Speed{}));
 }
 
-TEST(AppSpeedWidthSamplesTest, noSpeedIsWiderThanItsUnitsSample)
+TEST(AppSpeedTextTest, speedsTextPutsDownloadFirst)
 {
-    // what follows a speed's number, e.g. "kB/s"
-    auto const unit_name = [](std::string const& text) {
-        return text.substr(text.rfind(' ') + 1U);
+    EXPECT_EQ(
+        "5.20 MB/s ▾   1.10 MB/s ▴",
+        tr::app::speeds_text(Speed{ 5.2, Speed::Units::MByps }, Speed{ 1.1, Speed::Units::MByps }));
+}
+
+// --- speed_label_width_samples()
+
+TEST(AppSpeedLabelWidthSamplesTest, isTheWidestTextOfEachUnitAndArrow)
+{
+    EXPECT_EQ(
+        (std::vector<std::string>{ "999 B/s ▾",
+                                   "999 B/s ▴",
+                                   "999.9 kB/s ▾",
+                                   "999.9 kB/s ▴",
+                                   "999.9 MB/s ▾",
+                                   "999.9 MB/s ▴",
+                                   "999.9 GB/s ▾",
+                                   "999.9 GB/s ▴",
+                                   "999.9 TB/s ▾",
+                                   "999.9 TB/s ▴" }),
+        tr::app::speed_label_width_samples());
+}
+
+TEST(AppSpeedLabelWidthSamplesTest, noSpeedTextIsWiderThanItsSample)
+{
+    // what follows a speed's number, e.g. "kB/s ▾"
+    auto const suffix = [](std::string const& text) {
+        return text.substr(text.find(' ') + 1U);
     };
 
     auto sample_sizes = std::map<std::string, size_t>{};
-    for (auto const& sample : tr::app::speed_width_samples()) {
-        auto const text = sample.to_string();
-        sample_sizes.try_emplace(unit_name(text), std::size(text));
+    for (auto const& text : tr::app::speed_label_width_samples()) {
+        sample_sizes.try_emplace(suffix(text), std::size(text));
     }
 
     auto quantities = std::vector<uint64_t>{};
@@ -221,10 +242,12 @@ TEST(AppSpeedWidthSamplesTest, noSpeedIsWiderThanItsUnitsSample)
     std::erase_if(quantities, [](uint64_t const bytes_per_second) { return bytes_per_second > 999'900'000'000'000U; });
 
     for (auto const bytes_per_second : quantities) {
-        auto const text = Speed{ bytes_per_second, Speed::Units::Byps }.to_string();
-        auto const iter = sample_sizes.find(unit_name(text));
-        ASSERT_NE(std::end(sample_sizes), iter) << text;
-        ASSERT_LE(std::size(text), iter->second) << text;
+        auto const speed = Speed{ bytes_per_second, Speed::Units::Byps };
+        for (auto const& text : { tr::app::speed_down_text(speed), tr::app::speed_up_text(speed) }) {
+            auto const iter = sample_sizes.find(suffix(text));
+            ASSERT_NE(std::end(sample_sizes), iter) << text;
+            ASSERT_LE(std::size(text), iter->second) << text;
+        }
     }
 }
 

@@ -17,8 +17,6 @@
 #include <glibmm/i18n.h>
 #include <glibmm/ustring.h>
 
-#include <fmt/format.h>
-
 #if !GTKMM_CHECK_VERSION(4, 0, 0)
 #include <gtkmm/icontheme.h>
 #include <gtkmm/menu.h>
@@ -233,9 +231,9 @@ std::string SystemTrayIcon::Impl::make_tooltip_text() const
     case TrayTip::NetworkError:
         return _("Network error");
     case TrayTip::Speeds:
-        return fmt::format("{} ▾   {} ▴", stats.speed_down.to_string(), stats.speed_up.to_string());
+        return tr::app::speeds_text(stats.speed_down, stats.speed_up);
     case TrayTip::SpeedUp:
-        return fmt::format("{} ▴", stats.speed_up.to_string());
+        return tr::app::speed_up_text(stats.speed_up);
     case TrayTip::Idle:
         return _("Idle");
     }

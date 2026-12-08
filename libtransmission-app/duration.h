@@ -5,13 +5,16 @@
 
 #pragma once
 
-#include <cstdint> // int64_t, uint8_t
+#include <algorithm> // std::min()
+#include <cstdint> // int64_t, uint64_t, uint8_t
+#include <ctime> // time_t
+#include <limits>
 
 namespace tr::app
 {
 
 // A span of time in its largest whole unit, rounded down: 5,400 seconds is 1 hour.
-// Each client maps `unit` to its own plural phrase.
+// Each client maps `unit` to its own plural phrase, and words a count of 0 like any other: "0 seconds left".
 struct Duration {
     enum class Unit : uint8_t { Seconds, Minutes, Hours, Days };
 
@@ -42,5 +45,18 @@ struct Duration {
 
     [[nodiscard]] constexpr bool operator==(Duration const&) const noexcept = default;
 };
+
+// The seconds from `from` to `to`, or 0 if `to` is not later.
+// Defined for any two times, such as a daemon's tracker times against the client's clock.
+[[nodiscard]] constexpr int64_t seconds_between(time_t const from, time_t const to) noexcept
+{
+    if (to <= from) {
+        return 0;
+    }
+
+    // unsigned subtraction can't overflow, and `to > from` makes it the true difference
+    auto const seconds = static_cast<uint64_t>(to) - static_cast<uint64_t>(from);
+    return static_cast<int64_t>(std::min(seconds, uint64_t{ std::numeric_limits<int64_t>::max() }));
+}
 
 } // namespace tr::app

@@ -26,6 +26,7 @@
 #include "libtransmission/types.h"
 #include "libtransmission/variant.h"
 
+#include "libtransmission-app/duration.h"
 #include "libtransmission-app/prefs.h"
 #include "libtransmission-app/torrent.h"
 
@@ -276,7 +277,8 @@ void TorrentList::report(std::span<Seen const> const seen, Ids removed, time_t c
         }
 
         // the notification shows the name, so a nameless magnet waits for its name
-        if (!entry.added_reported && tor.has_name() && tor.added_date() != 0 && now - tor.added_date() < AddedWindow) {
+        if (!entry.added_reported && tor.has_name() && tor.added_date() != 0 &&
+            seconds_between(tor.added_date(), now) < AddedWindow) {
             changes.added.push_back(item.id);
             entry.added_reported = true;
         }
