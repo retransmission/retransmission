@@ -198,6 +198,37 @@ bool shows_time_left(Torrent const& tor)
     return tor.is_downloading() || tor.is_seeding_toward_ratio();
 }
 
+RowParts progress_line(Torrent const& tor)
+{
+    auto parts = RowParts{ RowPart::Progress };
+    if (shows_time_left(tor)) {
+        parts.push_back(RowPart::TimeLeft);
+    }
+    return parts;
+}
+
+RowParts status_line(Torrent const& tor)
+{
+    auto parts = RowParts{ RowPart::Status };
+    if (transfer_indicator(tor) != TransferIndicator::None) {
+        parts.push_back(RowPart::Transfer);
+    }
+    return parts;
+}
+
+RowParts compact_line(Torrent const& tor)
+{
+    auto parts = RowParts{};
+    if (transfer_indicator(tor) != TransferIndicator::None) {
+        parts.push_back(RowPart::Transfer);
+    }
+    parts.push_back(RowPart::CompactStatus);
+    if (shows_time_left(tor)) {
+        parts.push_back(RowPart::TimeLeft);
+    }
+    return parts;
+}
+
 std::optional<TorrentStatus> activity_status(std::span<Torrent const* const> const torrents) noexcept
 {
     auto const activity = uniform_value(torrents, &Torrent::activity);
