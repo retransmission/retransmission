@@ -128,13 +128,13 @@ inline constexpr auto ScheduleWeekDays = std::array{
 }
 
 // The alt-speed schedule's day choices in a combo's order: every day, weekdays, weekends,
-// then each day of the week from `first_day`, the locale's first day of the week, or else Monday.
-[[nodiscard]] constexpr std::array<tr_sched_day, 10> schedule_day_choices(tr_sched_day const first_day) noexcept
+// then each day of the week from the locale's first day of the week: `first_iso_weekday`, or else Monday.
+[[nodiscard]] constexpr std::array<tr_sched_day, 10> schedule_day_choices(int const first_iso_weekday) noexcept
 {
     auto choices = std::array<tr_sched_day, 10>{ TR_SCHED_ALL, TR_SCHED_WEEKDAY, TR_SCHED_WEEKEND };
 
-    auto const weekday = iso_weekday(first_day);
-    auto const first = weekday != 0 ? static_cast<size_t>(weekday - 1) : size_t{ 0U };
+    auto const is_weekday = 1 <= first_iso_weekday && first_iso_weekday <= static_cast<int>(std::size(ScheduleWeekDays));
+    auto const first = is_weekday ? static_cast<size_t>(first_iso_weekday - 1) : size_t{ 0U };
     for (size_t i = 0U; i < std::size(ScheduleWeekDays); ++i) {
         choices[3U + i] = ScheduleWeekDays[(first + i) % std::size(ScheduleWeekDays)];
     }

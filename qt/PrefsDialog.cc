@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <cstddef> // size_t
 #include <cstdint> // int64_t
 #include <functional>
 #include <optional>
@@ -331,8 +330,7 @@ void PrefsDialog::initSpeedTab()
 
     auto* const days_combo = ui_.altSpeedLimitDaysCombo;
     auto const locale = QLocale{};
-    auto const first_day = tr::app::ScheduleWeekDays[static_cast<size_t>(locale.firstDayOfWeek()) - 1U];
-    for (auto const day : tr::app::schedule_day_choices(first_day)) {
+    for (auto const day : tr::app::schedule_day_choices(locale.firstDayOfWeek())) {
         days_combo->addItem(getScheduleDayText(day, locale), static_cast<int>(day));
     }
     initFormCombo<int>(days_combo, TR_KEY_alt_speed_time_day);

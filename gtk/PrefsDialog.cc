@@ -516,7 +516,7 @@ Gtk::ComboBox* PageBase::bind_week_combo(Glib::ustring const& name, tr_quark con
 {
     auto items = std::vector<std::pair<Glib::ustring, int>>{};
     // GTK has no API for the locale's first day of the week
-    for (auto const day : tr::app::schedule_day_choices(TR_SCHED_MON)) {
+    for (auto const day : tr::app::schedule_day_choices(static_cast<int>(Glib::Date::Weekday::MONDAY))) {
         items.emplace_back(get_schedule_day_string(day), static_cast<int>(day));
     }
 
