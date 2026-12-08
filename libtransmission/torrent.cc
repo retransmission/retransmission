@@ -207,8 +207,12 @@ namespace
 {
 [[nodiscard]] bool did_files_disappear(tr_torrent* tor, std::optional<bool> has_any_local_data = {})
 {
-    auto const has = has_any_local_data ? *has_any_local_data : tor->has_any_local_data();
-    return tor->has_total() > 0 && !has;
+    // nothing to lose before we have any of it
+    if (tor->has_total() == 0U) {
+        return false;
+    }
+
+    return !(has_any_local_data ? *has_any_local_data : tor->has_any_local_data());
 }
 
 bool set_local_error_if_files_disappeared(tr_torrent* tor, std::optional<bool> has_any_local_data = {})
@@ -599,7 +603,7 @@ void freeTorrent(tr_torrent* tor)
 } // namespace
 
 // has_any_local_data is true or false if we know whether or not local data exists,
-// or unset if we don't know and need to check for ourselves
+// or unset if we don't know and start_in_session_thread() needs to look
 void tr_torrent::start(bool bypass_queue, std::optional<bool> has_any_local_data)
 {
     using namespace start_stop_helpers;
@@ -640,24 +644,32 @@ void tr_torrent::start(bool bypass_queue, std::optional<bool> has_any_local_data
     }
 
     /* don't allow the torrent to be started if the files disappeared */
-    if (set_local_error_if_files_disappeared(this, has_any_local_data)) {
+    if (has_any_local_data && set_local_error_if_files_disappeared(this, has_any_local_data)) {
         return;
     }
 
     /* allow finished torrents to be resumed */
+    auto undo = StartUndo{ .ratio_mode = {}, .date_started = date_started_ };
     if (tr_torrentIsSeedRatioDone(this)) {
         tr_logAddInfoTor(this, "Restarted manually -- disabling its seed ratio");
+        undo.ratio_mode = seed_ratio_mode();
         set_seed_ratio_mode(TR_RATIOLIMIT_UNLIMITED);
     }
 
     TR_ASSERT(!is_running_); // every running activity() returns early above, keeping add_started_torrent() balanced
     is_running_ = true;
+    // Running and idle times count from here, as is_running_ does, though
+    // start_in_session_thread() may look for the files before it goes on.
+    date_started_ = tr_time();
+    ++start_token_;
     session->add_started_torrent();
     set_dirty();
-    run_in_session_thread_by_id(*this, &tr_torrent::start_in_session_thread);
+    run_in_session_thread_by_id(*this, [has_any_local_data, undo](tr_torrent* const tor) {
+        tor->start_in_session_thread(has_any_local_data, undo);
+    });
 }
 
-void tr_torrent::start_in_session_thread()
+void tr_torrent::start_in_session_thread(std::optional<bool> const has_any_local_data, StartUndo const undo)
 {
     using namespace start_stop_helpers;
 
@@ -667,6 +679,32 @@ void tr_torrent::start_in_session_thread()
     // start() queued this from another thread, and a stop has run since,
     // such as a closing session's. That stop wins.
     if (!is_running_) {
+        return;
+    }
+
+    // The torrent shows as running while the short lane looks for its files.
+    if (!has_any_local_data && has_total() > 0U) {
+        session->local_data.find_files(
+            id(),
+            true,
+            [session = session, token = start_token_, undo](tr_torrent_id_t const tor_id, auto const found) {
+                if (auto* const tor = session->torrents().get(tor_id); tor != nullptr && tor->start_token_ == token) {
+                    auto const has_data = std::ranges::any_of(found, [](auto const& file) { return file.has_value(); });
+                    tor->start_in_session_thread(has_data, undo);
+                }
+            });
+        return;
+    }
+
+    // Undo start(), which would have refused, had it known.
+    if (set_local_error_if_files_disappeared(this, has_any_local_data)) {
+        is_running_ = false;
+        session->remove_started_torrent();
+        if (undo.ratio_mode) {
+            set_seed_ratio_mode(*undo.ratio_mode);
+        }
+        date_started_ = undo.date_started;
+        mark_changed();
         return;
     }
 
@@ -681,7 +719,6 @@ void tr_torrent::start_in_session_thread()
 
     time_t const now = tr_time();
 
-    date_started_ = now;
     mark_changed();
     session->set_date_active(now);
     error().clear();
@@ -920,7 +957,7 @@ void tr_torrent::on_metainfo_completed()
         date_done_ = date_added_; // Must be after recheck_completeness()
 
         if (start_when_stable_) {
-            start(false, {});
+            start(false, true);
         } else if (is_running()) {
             stop_soon();
         }

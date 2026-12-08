@@ -388,6 +388,13 @@ protected:
         tr::detail::deliver(session_->local_data);
     }
 
+    // Starts `tor`, once the short lane has looked for its files.
+    void startTorrent(tr_torrent* const tor)
+    {
+        tr_torrentStart(tor);
+        blockingRunInSessionThread([this] { pump(tr::detail::DiskThread::ShortLane); });
+    }
+
     // Queues `tor`'s verify, once the short lane has looked for its files.
     void queueVerify(tr_torrent* const tor)
     {
@@ -1156,7 +1163,7 @@ TEST_F(TorrentDiskIoTest, failedWriteStopsTorrent)
 {
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
     auto const block = tor->block_span_for_piece(0).begin;
-    tr_torrentStart(tor);
+    startTorrent(tor);
     ASSERT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, MaxWaitMsec));
 
     blockingRunInSessionThread([tor, block] {
@@ -1483,6 +1490,20 @@ TEST_F(SynchronousDiskIoTest, aVerifyThatFindsNoFilesPausesTheTorrent)
     EXPECT_TRUE(blockingRunInSessionThread([tor] { return tor->error().is_local_error(); }));
 }
 
+// A torrent whose data is gone doesn't start.
+TEST_F(SynchronousDiskIoTest, aStartThatFindsNoFilesLeavesTheTorrentStopped)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    // the verify's done step, which may start the torrent, has run
+    blockingRunInSessionThread([] {});
+    for (tr_file_index_t file = 0; file < tor->file_count(); ++file) {
+        EXPECT_TRUE(tr_sys_path_remove(tr_torrentFindFile(tor, file)));
+    }
+
+    tr_torrentStart(tor);
+    EXPECT_TRUE(blockingRunInSessionThread([tor] { return !tor->is_running() && tor->error().is_local_error(); }));
+}
+
 // No write creates a zero-length file, so a start does, if it's wanted.
 TEST_F(SynchronousDiskIoTest, startCreatesTheWantedEmptyFiles)
 {
@@ -1607,6 +1628,49 @@ TEST_F(TorrentAdminOpsTest, verifyLooksForTheFilesOnTheShortLane)
         // finding none, it pauses the torrent
         deliver();
         EXPECT_TRUE(tor->error().is_local_error());
+    });
+}
+
+// A start looks for the torrent's files on the short lane before it goes
+// on. Meanwhile the torrent runs, and its running time counts from the
+// start. Finding no files, it stops with an error, and puts back the seed
+// ratio and the start date it replaced.
+TEST_F(TorrentAdminOpsTest, startLooksForTheFilesOnTheShortLane)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    tr_torrentSetRatioMode(tor, TR_RATIOLIMIT_SINGLE);
+    tr_torrentSetRatioLimit(tor, 0.0);
+    for (tr_file_index_t file = 0; file < tor->file_count(); ++file) {
+        EXPECT_TRUE(tr_sys_path_remove(tr_torrentFindFile(tor, file)));
+    }
+    auto const start_date_before = tr_torrentStat(tor).start_date;
+
+    tr_torrentStart(tor);
+    blockingRunInSessionThread([&] {
+        EXPECT_TRUE(tor->is_running());
+        EXPECT_LE(tr_time() - 1, tr_torrentStat(tor).start_date);
+        EXPECT_EQ(TR_RATIOLIMIT_UNLIMITED, tor->seed_ratio_mode());
+        ASSERT_TRUE(stepShortLane());
+        EXPECT_TRUE(tor->is_running());
+        EXPECT_FALSE(tor->error().is_local_error());
+
+        deliver();
+        EXPECT_FALSE(tor->is_running());
+        EXPECT_TRUE(tor->error().is_local_error());
+        EXPECT_EQ(TR_RATIOLIMIT_SINGLE, tor->seed_ratio_mode());
+        EXPECT_EQ(start_date_before, tr_torrentStat(tor).start_date);
+    });
+}
+
+// With nothing downloaded, there's nothing to lose, and a start doesn't look.
+TEST_F(TorrentAdminOpsTest, startOfATorrentWithNothingDownloadedDoesntLook)
+{
+    auto* const tor = zeroPiecesTorrentInit("nothing", 16384U, 1U);
+
+    tr_torrentStart(tor);
+    blockingRunInSessionThread([&] {
+        EXPECT_TRUE(tor->is_running());
+        EXPECT_FALSE(session_->local_data.admin_op_pending(tor->id()));
     });
 }
 

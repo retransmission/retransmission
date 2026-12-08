@@ -1437,7 +1437,14 @@ private:
     // this torrent's copies, and cleared.
     void finish_completion(bool recent_change, bool was_running, bool after_kill = false) const;
 
-    void start_in_session_thread();
+    // What start() changed, for a start that finds no data to put back.
+    struct StartUndo {
+        // the seed ratio mode start() lifted, if any
+        std::optional<tr_ratiolimit> ratio_mode;
+        time_t date_started = {};
+    };
+
+    void start_in_session_thread(std::optional<bool> has_any_local_data, StartUndo undo);
     void maybe_finish_stop_close();
 
     [[nodiscard]] bool is_new_torrent_a_seed();
@@ -1545,6 +1552,9 @@ private:
 
     VerifyState verify_state_ = VerifyState::None;
     uint64_t verify_token_ = 0U;
+
+    // Changes with each start(), so a file lookup can tell it's stale.
+    uint64_t start_token_ = 0U;
 
     tr_completeness completeness_ = TR_LEECH;
     // Changes with completeness_, so a deferred done step can tell it's stale.
