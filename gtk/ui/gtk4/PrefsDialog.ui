@@ -334,7 +334,6 @@
                             </child>
                             <child>
                               <object class="gtkmm__CustomObject_10PathButton" id="watch_dir_chooser">
-                                <property name="sensitive" bind-source="watch_dir_check" bind-property="active" bind-flags="sync-create">0</property>
                                 <property name="hexpand">1</property>
                                 <property name="action">select-folder</property>
                                 <layout>
@@ -495,7 +494,6 @@
                             </child>
                             <child>
                               <object class="gtkmm__CustomObject_10PathButton" id="incomplete_dir_chooser">
-                                <property name="sensitive" bind-source="incomplete_dir_check" bind-property="active" bind-flags="sync-create">0</property>
                                 <property name="hexpand">1</property>
                                 <property name="action">select-folder</property>
                                 <layout>
@@ -506,7 +504,6 @@
                             </child>
                             <child>
                               <object class="gtkmm__CustomObject_10PathButton" id="download_done_script_chooser">
-                                <property name="sensitive" bind-source="download_done_script_check" bind-property="active" bind-flags="sync-create">0</property>
                                 <property name="hexpand">1</property>
                                 <layout>
                                   <property name="column">1</property>
@@ -600,7 +597,6 @@
                             </child>
                             <child>
                               <object class="GtkSpinButton" id="stop_seeding_ratio_spin">
-                                <property name="sensitive" bind-source="stop_seeding_ratio_check" bind-property="active" bind-flags="sync-create">0</property>
                                 <property name="focusable">1</property>
                                 <property name="hexpand">1</property>
                                 <layout>
@@ -611,7 +607,6 @@
                             </child>
                             <child>
                               <object class="GtkSpinButton" id="stop_seeding_timeout_spin">
-                                <property name="sensitive" bind-source="stop_seeding_timeout_check" bind-property="active" bind-flags="sync-create">0</property>
                                 <property name="focusable">1</property>
                                 <property name="hexpand">1</property>
                                 <layout>
@@ -622,7 +617,6 @@
                             </child>
                             <child>
                               <object class="gtkmm__CustomObject_10PathButton" id="seeding_done_script_chooser">
-                                <property name="sensitive" bind-source="seeding_done_script_check" bind-property="active" bind-flags="sync-create">0</property>
                                 <property name="hexpand">1</property>
                                 <layout>
                                   <property name="column">1</property>

@@ -11,6 +11,7 @@
 #include <QCheckBox>
 #include <QDir>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QSpinBox>
@@ -360,6 +361,42 @@ private slots:
         QCOMPARE(prefs.get<int>(TR_KEY_alt_speed_up), 100);
 
         QTRY_COMPARE(prefs.get<int>(TR_KEY_alt_speed_up), 110);
+    }
+
+    // A typed path is one edit, made when its editing finishes.
+    // Until then, a change made elsewhere leaves the user's text alone.
+    void a_typed_path_commits_when_its_editing_finishes()
+    {
+        auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
+        QVERIFY(QDir{}.mkpath(dl_dir));
+
+        auto prefs = Prefs{};
+        writeQuietSettings(sandboxDir(), dl_dir);
+
+        auto rpc = RpcClient{};
+        auto session = Session{ sandboxDir(), prefs, rpc };
+        session.restart();
+        // after the start, which reads back the session's own values
+        prefs.set(TR_KEY_incomplete_dir_enabled, true);
+        prefs.set(TR_KEY_incomplete_dir, QStringLiteral("/old"));
+
+        auto dialog = PrefsDialog{ session, prefs };
+        auto* const edit = dialog.findChild<QLineEdit*>(QStringLiteral("incompleteDirEdit"));
+        QVERIFY(edit != nullptr);
+        if (edit == nullptr) {
+            return;
+        }
+        QCOMPARE(edit->text(), QStringLiteral("/old"));
+
+        edit->selectAll();
+        QTest::keyClicks(edit, QStringLiteral("/typed"));
+        QCOMPARE(prefs.get<QString>(TR_KEY_incomplete_dir), QStringLiteral("/old"));
+
+        prefs.set(TR_KEY_incomplete_dir, QStringLiteral("/elsewhere"));
+        QCOMPARE(edit->text(), QStringLiteral("/typed"));
+
+        QTest::keyClick(edit, Qt::Key_Return);
+        QCOMPARE(prefs.get<QString>(TR_KEY_incomplete_dir), QStringLiteral("/typed"));
     }
 
     // Deleting the dialog while it has focus, as ~MainWindow does on a Qt5 quit,

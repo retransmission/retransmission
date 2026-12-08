@@ -100,6 +100,48 @@ TEST_F(AppPrefsFormTest, eachEditRestartsTheSettleTimeForEveryNumber)
     EXPECT_EQ(35U, prefs_.get<size_t>(TR_KEY_alt_speed_down));
 }
 
+// so a display of the pref, e.g. a free-space label, and the key's other controls follow
+TEST_F(AppPrefsFormTest, aPathCommitsWhenItsEditingFinishes)
+{
+    prefs_.set(TR_KEY_download_dir, std::string{ "/old" });
+    auto refreshed = std::vector<tr_quark>{};
+    record(form_->value_changed, refreshed);
+
+    form_->edit(TR_KEY_download_dir, std::string{ "/n" });
+    form_->edit(TR_KEY_download_dir, std::string{ "/new" });
+    EXPECT_EQ("/old", prefs_.get<std::string>(TR_KEY_download_dir));
+    EXPECT_FALSE(settle_timer().isRunning());
+
+    form_->finish(TR_KEY_download_dir);
+    EXPECT_EQ("/new", prefs_.get<std::string>(TR_KEY_download_dir));
+    EXPECT_EQ(std::vector<tr_quark>{ TR_KEY_download_dir }, refreshed);
+}
+
+TEST_F(AppPrefsFormTest, aPickCommitsAtOnce)
+{
+    prefs_.set(TR_KEY_watch_dir, std::string{ "/old" });
+
+    form_->choose(TR_KEY_watch_dir, std::string{ "/picked" });
+
+    EXPECT_EQ("/picked", prefs_.get<std::string>(TR_KEY_watch_dir));
+}
+
+// e.g. text typed and then erased, whose field reports no finish when it ends as it began
+TEST_F(AppPrefsFormTest, anEditBackToThePrefsValueLeavesNothingToCommit)
+{
+    prefs_.set(TR_KEY_download_dir, std::string{ "/old" });
+    auto refreshed = std::vector<tr_quark>{};
+    record(form_->value_changed, refreshed);
+
+    form_->edit(TR_KEY_download_dir, std::string{ "/oldx" });
+    form_->edit(TR_KEY_download_dir, std::string{ "/old" });
+    prefs_.set(TR_KEY_download_dir, std::string{ "/elsewhere" });
+    EXPECT_EQ(std::vector<tr_quark>{ TR_KEY_download_dir }, refreshed);
+
+    form_->commit_all();
+    EXPECT_EQ("/elsewhere", prefs_.get<std::string>(TR_KEY_download_dir));
+}
+
 TEST_F(AppPrefsFormTest, finishingANumberCommitsItAtOnce)
 {
     prefs_.set(TR_KEY_alt_speed_up, size_t{ 10 });
@@ -122,7 +164,9 @@ TEST_F(AppPrefsFormTest, finishingWithoutAnEditChangesNothing)
 TEST_F(AppPrefsFormTest, pendingEditsCommitWhenTheSessionBeginsToStop)
 {
     prefs_.set(TR_KEY_speed_limit_down, size_t{ 10 });
+    prefs_.set(TR_KEY_incomplete_dir, std::string{ "/old" });
     form_->edit(TR_KEY_speed_limit_down, size_t{ 42 });
+    form_->edit(TR_KEY_incomplete_dir, std::string{ "/typed" });
 
     auto down_at_stopping = size_t{};
     auto const tag = session_.stopping.connect_scoped(
@@ -132,6 +176,7 @@ TEST_F(AppPrefsFormTest, pendingEditsCommitWhenTheSessionBeginsToStop)
     // the form connected first, so its commit ran before this later listener
     EXPECT_EQ(42U, down_at_stopping);
     EXPECT_EQ(42U, prefs_.get<size_t>(TR_KEY_speed_limit_down));
+    EXPECT_EQ("/typed", prefs_.get<std::string>(TR_KEY_incomplete_dir));
 }
 
 TEST_F(AppPrefsFormTest, pendingEditsCommitWhenTheFormGoes)
@@ -175,10 +220,11 @@ TEST_F(AppPrefsFormTest, anUncommittedEditKeepsItsControlAndWins)
 
     settle_timer().fire();
     EXPECT_EQ(100U, prefs_.get<size_t>(TR_KEY_speed_limit_up));
-    EXPECT_TRUE(std::empty(refreshed));
+    // the control already shows it; any other display of the pref follows
+    EXPECT_EQ(std::vector<tr_quark>{ TR_KEY_speed_limit_up }, refreshed);
 }
 
-TEST_F(AppPrefsFormTest, aCommitRefreshesOnlyTheControlsItGates)
+TEST_F(AppPrefsFormTest, aCommitRefreshesItsControlsAndTheOnesItGates)
 {
     prefs_.set(TR_KEY_alt_speed_time_enabled, false);
     auto refreshed = std::vector<tr_quark>{};
@@ -188,8 +234,7 @@ TEST_F(AppPrefsFormTest, aCommitRefreshesOnlyTheControlsItGates)
 
     form_->edit(TR_KEY_alt_speed_time_enabled, true);
 
-    // the check already shows its value
-    EXPECT_TRUE(std::empty(refreshed));
+    EXPECT_EQ(std::vector<tr_quark>{ TR_KEY_alt_speed_time_enabled }, refreshed);
     auto const expected = std::vector<tr_quark>{ TR_KEY_alt_speed_time_begin,
                                                  TR_KEY_alt_speed_time_end,
                                                  TR_KEY_alt_speed_time_day };
@@ -251,6 +296,18 @@ TEST_F(AppPrefsFormTest, everyNumberSettlesAndSteps)
             EXPECT_LT(0.0, control.number.step) << tr_quark_get_string_view(control.key);
         }
     }
+}
+
+TEST_F(AppPrefsFormTest, seedLimitsOfferTheSharedRangesAndSteps)
+{
+    auto const& ratio = PrefsForm::control(TR_KEY_seed_ratio_limit).number;
+    EXPECT_DOUBLE_EQ(SeedRatioLimitRange.max, ratio.max);
+    EXPECT_DOUBLE_EQ(SeedRatioLimitStep, ratio.step);
+    EXPECT_EQ(2, ratio.decimals);
+
+    auto const& idle = PrefsForm::control(TR_KEY_idle_seeding_limit).number;
+    EXPECT_DOUBLE_EQ(SeedIdleLimitRange.min, idle.min);
+    EXPECT_DOUBLE_EQ(SeedIdleLimitRange.max, idle.max);
 }
 
 TEST_F(AppPrefsFormTest, speedLimitsOfferTheSharedRange)

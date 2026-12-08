@@ -75,16 +75,19 @@ private:
     void bindFormEnabled(QWidgetList const& widgets, tr_quark key);
     template<typename T>
     void initFormCombo(QComboBox* w, tr_quark key);
+    template<typename T, typename Spin>
+    void initFormSpin(Spin* w, tr_quark key);
+    void initFormWidget(PathButton* w, tr_quark key);
     void initFormWidget(QCheckBox* w, tr_quark key);
+    void initFormWidget(QDoubleSpinBox* w, tr_quark key);
+    void initFormWidget(QLineEdit* w, tr_quark key);
     void initFormWidget(QSpinBox* w, tr_quark key);
     void initFormWidget(QTimeEdit* w, tr_quark key);
 
     template<typename T>
     void initCombo(QComboBox* w, tr_quark key);
     void initWidget(FreeSpaceLabel* w, tr_quark key);
-    void initWidget(PathButton* w, tr_quark key);
     void initWidget(QCheckBox* w, tr_quark key);
-    void initWidget(QDoubleSpinBox* w, tr_quark key);
     void initWidget(QLineEdit* w, tr_quark key);
     void initWidget(QPlainTextEdit* w, tr_quark key);
     void initWidget(QSpinBox* w, tr_quark key);

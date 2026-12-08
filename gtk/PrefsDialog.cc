@@ -136,12 +136,12 @@ public:
     Gtk::CheckButton* init_check_button(Glib::ustring const& name, tr_quark key);
     Gtk::Entry* init_entry(Glib::ustring const& name, tr_quark key);
     Gtk::TextView* init_text_view(Glib::ustring const& name, tr_quark key);
-    PathButton* init_chooser_button(Glib::ustring const& name, tr_quark key);
     Gtk::ComboBox* init_encryption_combo(Glib::ustring const& name, tr_quark key);
 
     // The `bind_*()` controls edit their prefs through the form, which refreshes each one
-    // whenever its pref changes elsewhere. Each follows its enable rule.
+    // whenever its pref changes, by its own commit or elsewhere. Each follows its enable rule.
     Gtk::CheckButton* bind_check_button(Glib::ustring const& name, tr_quark key);
+    PathButton* bind_chooser_button(Glib::ustring const& name, tr_quark key);
     Gtk::SpinButton* bind_time_spin(Glib::ustring const& name, tr_quark key);
     Gtk::ComboBox* bind_week_combo(Glib::ustring const& name, tr_quark key);
 
@@ -152,7 +152,10 @@ public:
         auto* const button = get_widget<Gtk::SpinButton>(name);
         button->set_adjustment(Gtk::Adjustment::create(number.min, number.min, number.max, number.step));
         button->set_digits(static_cast<guint>(number.decimals));
-        add_refresher(key, [this, button, key] { button->set_value(static_cast<double>(prefs_.get<T>(key))); });
+        add_value_refresher<T>(
+            key,
+            [button] { return static_cast<T>(button->get_value()); },
+            [button](T const value) { button->set_value(static_cast<double>(value)); });
         button->signal_value_changed().connect([this, button, key] {
             if (!refreshing_) {
                 form_->edit(key, static_cast<T>(button->get_value()));
@@ -164,6 +167,22 @@ public:
 
     // Makes `widget` follow the enable rule of the control for `key`, e.g. that control's label.
     void follow_enabled(Gtk::Widget& widget, tr_quark key);
+
+    // Runs `show` now, and whenever the form refreshes `key`. While it runs,
+    // the page's handlers send the form nothing: the change isn't the user's.
+    void add_refresher(tr_quark key, std::function<void()> show);
+
+    // Like add_refresher(), for a control that shows the pref as a `T`: passes `show` the pref's value
+    // unless `shown()` already equals it, as showing a value anew can move the cursor or drop digits being typed.
+    template<typename T, typename Shown, typename Show>
+    void add_value_refresher(tr_quark const key, Shown shown, Show show)
+    {
+        add_refresher(key, [this, key, shown = std::move(shown), show = std::move(show)] {
+            if (auto const value = prefs_.get<T>(key); shown() != value) {
+                show(value);
+            }
+        });
+    }
 
     template<typename T>
     Gtk::SpinButton* init_spin_button(
@@ -276,13 +295,7 @@ private:
 
     void entry_changed_cb(Gtk::Entry& w, tr_quark key);
 
-    void chosen_cb(PathButton& w, tr_quark key);
-
     void onIntComboChanged(Gtk::ComboBox& combo_box, tr_quark key);
-
-    // Runs `show` now, and whenever the form refreshes `key`. While it runs,
-    // the page's handlers send the form nothing: the change isn't the user's.
-    void add_refresher(tr_quark key, std::function<void()> show);
 
     [[nodiscard]] static auto get_weekday_string(Glib::Date::Weekday weekday);
     [[nodiscard]] static Glib::ustring get_schedule_day_string(tr_sched_day day);
@@ -382,28 +395,6 @@ Gtk::TextView* PageBase::init_text_view(Glib::ustring const& name, tr_quark cons
     return view;
 }
 
-void PageBase::chosen_cb(PathButton& w, tr_quark const key)
-{
-    core_->set_pref(key, w.get_filename());
-}
-
-PathButton* PageBase::init_chooser_button(Glib::ustring const& name, tr_quark const key)
-{
-    auto* const button = get_widget_derived<PathButton>(name);
-
-    // a session pref's path is on the session's machine
-    if (tr::app::prefs_is_core(key)) {
-        button->set_session(core_);
-    }
-
-    if (auto const path = prefs_.get<std::string>(key); !path.empty()) {
-        button->set_filename(path);
-    }
-
-    button->signal_selection_changed().connect([this, button, key] { chosen_cb(*button, key); });
-    return button;
-}
-
 void PageBase::onIntComboChanged(Gtk::ComboBox& combo_box, tr_quark const key)
 {
     core_->set_pref(key, gtr_combo_box_get_active_enum(combo_box));
@@ -443,6 +434,29 @@ void PageBase::follow_enabled(Gtk::Widget& widget, tr_quark const key)
     };
     enable();
     enablers_.emplace(key, std::move(enable));
+}
+
+// A path. A session pref's path is the session's, so it is typed while the session's files are elsewhere.
+PathButton* PageBase::bind_chooser_button(Glib::ustring const& name, tr_quark const key)
+{
+    auto* const button = get_widget_derived<PathButton>(name);
+    if (tr::app::prefs_is_core(key)) {
+        button->set_session(core_);
+    }
+
+    add_refresher(key, [this, button, key] { button->set_filename(prefs_.get<std::string>(key)); });
+    button->signal_text_edited().connect([this, button, key] {
+        if (!refreshing_) {
+            form_->edit(key, button->get_filename());
+        }
+    });
+    button->signal_selection_changed().connect([this, button, key] {
+        if (!refreshing_) {
+            form_->choose(key, button->get_filename());
+        }
+    });
+    follow_enabled(*button, key);
+    return button;
 }
 
 Gtk::CheckButton* PageBase::bind_check_button(Glib::ustring const& name, tr_quark const key)
@@ -552,31 +566,8 @@ public:
     DownloadingPage(DownloadingPage const&) = delete;
     DownloadingPage& operator=(DownloadingPage&&) = delete;
     DownloadingPage& operator=(DownloadingPage const&) = delete;
-    ~DownloadingPage() override;
-
-private:
-    void on_core_prefs_changed(tr_quark key);
-
-private:
-    Glib::RefPtr<Session> const core_;
-
-    FreeSpaceLabel* freespace_label_ = nullptr;
-
-    sigc::connection core_prefs_tag_;
+    ~DownloadingPage() override = default;
 };
-
-void DownloadingPage::on_core_prefs_changed(tr_quark const key)
-{
-    if (key == TR_KEY_download_dir) {
-        // Prefs, not tr_session: the client's copy of the setting, which exists for every kind of session.
-        freespace_label_->set_dir(prefs().get<std::string>(TR_KEY_download_dir));
-    }
-}
-
-DownloadingPage::~DownloadingPage()
-{
-    core_prefs_tag_.disconnect();
-}
 
 DownloadingPage::DownloadingPage(
     BaseObjectType* cast_item,
@@ -585,37 +576,27 @@ DownloadingPage::DownloadingPage(
     tr::app::Prefs const& prefs,
     std::shared_ptr<tr::app::PrefsForm> const& form)
     : PageBase(cast_item, builder, core, prefs, form)
-    , core_(core)
-    , freespace_label_(get_widget_derived<FreeSpaceLabel>("download_dir_stats_label", core))
 {
-    core_prefs_tag_ = core_->signal_prefs_changed().connect(sigc::mem_fun(*this, &DownloadingPage::on_core_prefs_changed));
+    bind_check_button("watch_dir_check", TR_KEY_watch_dir_enabled);
+    bind_chooser_button("watch_dir_chooser", TR_KEY_watch_dir);
+    bind_check_button("show_options_dialog_check", TR_KEY_show_options_window);
+    bind_check_button("start_on_add_check", TR_KEY_start_added_torrents);
+    bind_check_button("trash_on_add_check", TR_KEY_trash_original_torrent_files);
+    bind_chooser_button("download_dir_chooser", TR_KEY_download_dir);
+    bind_spin_button<size_t>("max_active_downloads_spin", TR_KEY_download_queue_size);
+    bind_spin_button<size_t>("max_inactive_time_spin", TR_KEY_queue_stalled_minutes);
+    bind_check_button("append_suffix_to_incomplete_check", TR_KEY_rename_partial_files);
+    bind_check_button("incomplete_dir_check", TR_KEY_incomplete_dir_enabled);
+    bind_chooser_button("incomplete_dir_chooser", TR_KEY_incomplete_dir);
+    bind_check_button("download_done_script_check", TR_KEY_script_torrent_done_enabled);
+    bind_chooser_button("download_done_script_chooser", TR_KEY_script_torrent_done_filename);
+    bind_check_button("download_done_verify_check", TR_KEY_torrent_complete_verify_enabled);
 
-    init_check_button("watch_dir_check", TR_KEY_watch_dir_enabled);
-    init_chooser_button("watch_dir_chooser", TR_KEY_watch_dir);
-    init_check_button("show_options_dialog_check", TR_KEY_show_options_window);
-    init_check_button("start_on_add_check", TR_KEY_start_added_torrents);
-    init_check_button("trash_on_add_check", TR_KEY_trash_original_torrent_files);
-    init_chooser_button("download_dir_chooser", TR_KEY_download_dir);
-    init_spin_button<uint16_t>(
-        "max_active_downloads_spin",
-        TR_KEY_download_queue_size,
-        0,
-        std::numeric_limits<uint16_t>::max(),
-        1);
-    init_spin_button<uint16_t>(
-        "max_inactive_time_spin",
-        TR_KEY_queue_stalled_minutes,
-        1,
-        std::numeric_limits<uint16_t>::max(),
-        15);
-    init_check_button("append_suffix_to_incomplete_check", TR_KEY_rename_partial_files);
-    init_check_button("incomplete_dir_check", TR_KEY_incomplete_dir_enabled);
-    init_chooser_button("incomplete_dir_chooser", TR_KEY_incomplete_dir);
-    init_check_button("download_done_script_check", TR_KEY_script_torrent_done_enabled);
-    init_chooser_button("download_done_script_chooser", TR_KEY_script_torrent_done_filename);
-    init_check_button("download_done_verify_check", TR_KEY_torrent_complete_verify_enabled);
-
-    on_core_prefs_changed(TR_KEY_download_dir);
+    // Prefs, not tr_session: the client's copy of the setting, which exists for every kind of session.
+    auto* const freespace_label = get_widget_derived<FreeSpaceLabel>("download_dir_stats_label", core);
+    add_refresher(TR_KEY_download_dir, [this, freespace_label] {
+        freespace_label->set_dir(prefs().get<std::string>(TR_KEY_download_dir));
+    });
 }
 
 /****
@@ -646,12 +627,12 @@ SeedingPage::SeedingPage(
     std::shared_ptr<tr::app::PrefsForm> const& form)
     : PageBase(cast_item, builder, core, prefs, form)
 {
-    init_check_button("stop_seeding_ratio_check", TR_KEY_seed_ratio_limited);
-    init_spin_button<double>("stop_seeding_ratio_spin", TR_KEY_seed_ratio_limit, tr::app::SeedRatioLimitRange, 0.05);
-    init_check_button("stop_seeding_timeout_check", TR_KEY_idle_seeding_limit_enabled);
-    init_spin_button<uint16_t>("stop_seeding_timeout_spin", TR_KEY_idle_seeding_limit, tr::app::SeedIdleLimitRange, 5);
-    init_check_button("seeding_done_script_check", TR_KEY_script_torrent_done_seeding_enabled);
-    init_chooser_button("seeding_done_script_chooser", TR_KEY_script_torrent_done_seeding_filename);
+    bind_check_button("stop_seeding_ratio_check", TR_KEY_seed_ratio_limited);
+    bind_spin_button<double>("stop_seeding_ratio_spin", TR_KEY_seed_ratio_limit);
+    bind_check_button("stop_seeding_timeout_check", TR_KEY_idle_seeding_limit_enabled);
+    bind_spin_button<uint16_t>("stop_seeding_timeout_spin", TR_KEY_idle_seeding_limit);
+    bind_check_button("seeding_done_script_check", TR_KEY_script_torrent_done_seeding_enabled);
+    bind_chooser_button("seeding_done_script_chooser", TR_KEY_script_torrent_done_seeding_filename);
 }
 
 /****
