@@ -140,11 +140,11 @@ public:
             spin_.set_digits(2);
         }
 
-        output_tag_ = spin_.signal_output().connect([this] { return on_output(); });
+        output_tag_ = spin_.signal_output().connect([this] { return on_output(); }, false);
 #if GTKMM_CHECK_VERSION(4, 0, 0)
-        input_tag_ = spin_.signal_input().connect([this](double& value) { return on_input(value); });
+        input_tag_ = spin_.signal_input().connect([this](double& value) { return on_input(value); }, false);
 #else
-        input_tag_ = spin_.signal_input().connect([this](double* const value) { return on_input(*value); });
+        input_tag_ = spin_.signal_input().connect([this](double* const value) { return on_input(*value); }, false);
 #endif
         value_changed_tag_ = spin_.signal_value_changed().connect([this] { on_value_changed(); });
     }
