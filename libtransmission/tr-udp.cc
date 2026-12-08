@@ -240,6 +240,10 @@ public:
         , sock_{ sock }
     {
 #ifdef SO_TIMESTAMPNS
+        // 1 ms: a change this small misdates a datagram by no more than that, against LEDBAT's
+        // 100 ms target, and covers the time between the two clock reads
+        static auto constexpr MaxOffsetChangeNs = int64_t{ 1000000 };
+
         auto real = timespec{};
         (void)clock_gettime(CLOCK_REALTIME, &real);
         real_minus_now_ns_ = to_ns(real) - (static_cast<int64_t>(now_us_) * 1000);
@@ -277,10 +281,6 @@ private:
     {
         return (static_cast<int64_t>(ts.tv_sec) * 1000000000) + ts.tv_nsec;
     }
-
-    // 1 ms: a change this small misdates a datagram by no more than that, against LEDBAT's
-    // 100 ms target, and covers the time between the two clock reads
-    static auto constexpr MaxOffsetChangeNs = int64_t{ 1000000 };
 
     // Per socket, the offset at the last read that emptied it; per thread, as the reads are.
     // A socket that reuses a closed one's number is newer than that read, so the entry holds.
