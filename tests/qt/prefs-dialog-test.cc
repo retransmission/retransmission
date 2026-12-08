@@ -277,12 +277,15 @@ private slots:
         session.restart();
         prefs.set(TR_KEY_speed_limit_up_enabled, false);
         prefs.set(TR_KEY_watch_dir_enabled, false);
+        prefs.set(TR_KEY_show_notification_area_icon, false);
 
         auto dialog = PrefsDialog{ session, prefs };
 
         auto constexpr Pairs = std::array{
             std::pair{ "uploadSpeedLimitCheck", "uploadSpeedLimitSpin" },
             std::pair{ "watchDirCheck", "watchDirButton" },
+            // starting minimized is starting as a tray icon alone
+            std::pair{ "showTrayIconCheck", "startMinimizedCheck" },
         };
         for (auto const& [check_name, dependent_name] : Pairs) {
             auto* const check = dialog.findChild<QCheckBox*>(QString::fromUtf8(check_name));

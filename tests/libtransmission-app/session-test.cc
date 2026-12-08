@@ -29,6 +29,7 @@
 
 #include <sigslot/signal.hpp>
 
+#include <libtransmission/crypto-utils.h>
 #include <libtransmission/file-utils.h>
 #include <libtransmission/file.h>
 #include <libtransmission/log.h>
@@ -649,6 +650,18 @@ TEST_F(AppSessionRpcTest, importingSettingsReadsRpcServerSettingsWhenEmbedded)
     session_.import_session_settings(tr_variant::Map{});
     EXPECT_EQ("alice", prefs_.get<std::string>(TR_KEY_rpc_username));
     EXPECT_EQ(rpc_port, prefs_.get<uint16_t>(TR_KEY_rpc_port));
+}
+
+// e.g. what the user typed into an open Preferences dialog, which would otherwise show the salted text
+TEST_F(AppSessionRpcTest, importingSettingsKeepsAPlaintextPasswordTheSessionHoldsSalted)
+{
+    session_.set_embedded_session(core_);
+
+    prefs_.set(TR_KEY_rpc_password, "secret"s);
+    ASSERT_TRUE(loop_.pump_until([this]() { return tr_ssha1_matches(tr_sessionGetRPCPassword(core_), "secret"); }));
+
+    session_.import_session_settings(tr_variant::Map{});
+    EXPECT_EQ("secret", prefs_.get<std::string>(TR_KEY_rpc_password));
 }
 
 TEST_F(AppSessionRpcTest, fetchesAMagnetLinkFromTheSession)
