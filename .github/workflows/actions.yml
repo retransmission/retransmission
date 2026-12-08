@@ -67,6 +67,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
           path: src
           persist-credentials: false
       - name: Check for diffs
@@ -78,7 +79,7 @@ jobs:
           function get_changes() { # name, paths...
             local name="$1"
             shift
-            git diff --exit-code "$MERGE_BASE" -- "$@"
+            git diff --exit-code --name-only --no-renames "$MERGE_BASE" -- "$@"
             echo "$name-changed=$?" >> "$GITHUB_OUTPUT"
           }
           get_changes core       CMakeLists.txt cmake third-party libtransmission libtransmission-app
