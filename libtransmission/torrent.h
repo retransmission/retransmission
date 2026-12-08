@@ -527,9 +527,8 @@ struct tr_torrent {
     [[nodiscard]] std::optional<tr_torrent_files::FoundFile> find_file(tr_file_index_t file_index) const;
 
     // A snapshot of this torrent's on-disk layout for disk IO.
-    // Cached until the next invalidate_storage_descriptor() call.
-    // Safe to call from any thread: tr_torrentNew() checks the first
-    // piece on the caller's thread.
+    // Cached until the next invalidate_storage_descriptor() call, which
+    // tr_torrentNew() and tr_torrentSetDownloadDir() make on the caller's thread.
     [[nodiscard]] std::shared_ptr<tr::StorageDescriptor const> storage_descriptor() const;
 
     // Call after changing anything that affects where this torrent's
@@ -1254,10 +1253,6 @@ private:
         return n_secs;
     }
 
-    // Checks the piece on disk now, on the calling thread, unless it's been
-    // checked since its files last changed.
-    [[nodiscard]] bool ensure_piece_is_checked(tr_piece_index_t piece);
-
     // Hashes pieces we just finished downloading and records the results.
     // An answer arrives later, by which time its piece may have been
     // invalidated and downloaded again. A token says which version of a
@@ -1447,7 +1442,12 @@ private:
     void start_in_session_thread(std::optional<bool> has_any_local_data, StartUndo undo);
     void maybe_finish_stop_close();
 
-    [[nodiscard]] bool is_new_torrent_a_seed();
+    // Stops the torrent and verifies it. With `new_torrent`, a torrent whose
+    // files all look complete hashes only its first piece, and is a seed if
+    // that passes, unless the session fully verifies added torrents.
+    void queue_verify(bool new_torrent);
+    void check_new_seed(uint64_t token) const;
+    void start_verifier(bool has_local_data);
 
     //tr_stat stats_ = {};
 

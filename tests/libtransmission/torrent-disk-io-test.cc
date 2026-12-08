@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <functional>
 #include <future>
 #include <iterator>
@@ -284,6 +285,17 @@ protected:
         size_t const n_pieces,
         std::vector<uint64_t> const& file_sizes = {})
     {
+        auto builder = zeroPiecesBuilder(name, piece_size, n_pieces, file_sizes);
+        return createTorrentAndWaitForVerifyDone(&builder);
+    }
+
+    // The builder of zeroPiecesTorrentInit()'s torrent.
+    [[nodiscard]] tr_torrent_builder zeroPiecesBuilder(
+        std::string_view const name,
+        size_t const piece_size,
+        size_t const n_pieces,
+        std::vector<uint64_t> const& file_sizes = {})
+    {
         auto const piece_hash = tr_sha1::digest(std::string(piece_size, '\0'));
         auto pieces = std::string{};
         for (auto i = size_t{}; i < n_pieces; ++i) {
@@ -314,7 +326,23 @@ protected:
         auto builder = tr_torrent_builder{ session_ };
         EXPECT_TRUE(builder.set_metainfo(tr_variant_serde::benc().to_string(std::move(metainfo))));
         builder.set_paused(true);
-        return createTorrentAndWaitForVerifyDone(&builder);
+        return builder;
+    }
+
+    // The builder of a two-piece, one-file torrent of zeroes, whose file
+    // was written to the download dir an hour before the torrent is added.
+    // `first_byte` starts the file.
+    [[nodiscard]] tr_torrent_builder zeroFileOnDiskBuilder(char const first_byte = '\0')
+    {
+        static auto constexpr PieceSize = size_t{ 16384U };
+        auto builder = zeroPiecesBuilder("on-disk", PieceSize, 2U);
+        auto const path = tr_pathbuf{ tr_sessionGetDownloadDir(session_), "/on-disk"sv };
+        auto contents = std::string(2U * PieceSize, '\0');
+        contents.front() = first_byte;
+        createFileWithContents(path, contents);
+        auto const fs_path = std::filesystem::path{ std::u8string{ std::begin(path.sv()), std::end(path.sv()) } };
+        std::filesystem::last_write_time(fs_path, std::filesystem::file_time_type::clock::now() - std::chrono::hours{ 1 });
+        return builder;
     }
 
     // True if the fd pool holds none of `tor`'s files.
@@ -1490,6 +1518,33 @@ TEST_F(SynchronousDiskIoTest, aVerifyThatFindsNoFilesPausesTheTorrent)
     EXPECT_TRUE(blockingRunInSessionThread([tor] { return tor->error().is_local_error(); }));
 }
 
+// A new torrent whose files look complete on disk hashes just its first
+// piece, and is a seed if that passes.
+TEST_F(SynchronousDiskIoTest, aNewTorrentOnDiskChecksJustItsFirstPiece)
+{
+    auto builder = zeroFileOnDiskBuilder();
+    auto* const tor = createTorrentAndWaitForVerifyDone(&builder);
+    ASSERT_NE(nullptr, tor);
+    blockingRunInSessionThread([tor] {
+        EXPECT_TRUE(tor->has_all());
+        EXPECT_TRUE(tor->is_piece_checked(0U));
+        EXPECT_FALSE(tor->is_piece_checked(1U));
+    });
+}
+
+// If that piece fails, the torrent is verified as usual.
+TEST_F(SynchronousDiskIoTest, aNewTorrentWhoseFirstPieceFailsIsVerified)
+{
+    auto builder = zeroFileOnDiskBuilder('\1');
+    auto* const tor = createTorrentAndWaitForVerifyDone(&builder);
+    ASSERT_NE(nullptr, tor);
+    blockingRunInSessionThread([tor] {
+        EXPECT_FALSE(tor->has_piece(0U));
+        EXPECT_TRUE(tor->has_piece(1U));
+        EXPECT_TRUE(tor->is_piece_checked(1U));
+    });
+}
+
 // A torrent whose data is gone doesn't start.
 TEST_F(SynchronousDiskIoTest, aStartThatFindsNoFilesLeavesTheTorrentStopped)
 {
@@ -1672,6 +1727,30 @@ TEST_F(TorrentAdminOpsTest, startOfATorrentWithNothingDownloadedDoesntLook)
         EXPECT_TRUE(tor->is_running());
         EXPECT_FALSE(session_->local_data.admin_op_pending(tor->id()));
     });
+}
+
+// A new torrent looks for its files on the short lane and hashes its
+// first piece on a worker. Until then, it's queued for verification.
+TEST_F(TorrentAdminOpsTest, aNewTorrentOnDiskIsCheckedOffTheSessionThread)
+{
+    auto builder = zeroFileOnDiskBuilder();
+    auto const n_before = verifiedCount();
+    auto* const tor = tr_torrentNew(&builder, nullptr);
+    ASSERT_NE(nullptr, tor);
+
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(TR_STATUS_CHECK_WAIT, tor->activity());
+        ASSERT_TRUE(stepShortLane());
+        deliver();
+        EXPECT_EQ(TR_STATUS_CHECK_WAIT, tor->activity());
+        EXPECT_FALSE(tor->has_all());
+
+        pump(tr::detail::DiskThread::Worker);
+        EXPECT_TRUE(tor->has_all());
+        EXPECT_FALSE(tor->is_piece_checked(1U));
+        EXPECT_EQ(TR_STATUS_STOPPED, tor->activity());
+    });
+    EXPECT_TRUE(wasVerified(tor, n_before));
 }
 
 // A start leaves its empty files to the short lane, and the torrent's
