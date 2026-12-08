@@ -17,6 +17,7 @@
 #include "libtransmission/quark.h"
 #include "libtransmission/string-utils.h" // tr_strv_strip()
 #include "libtransmission/tr-assert.h"
+#include "libtransmission/utils.h" // tr_num_parse()
 
 #include "libtransmission-app/prefs-form.h"
 #include "libtransmission-app/prefs.h"
@@ -41,6 +42,7 @@ std::optional<int> parse_schedule_time(std::string_view text)
 
     auto const hours_text = text.substr(0U, colon);
     auto const minutes_text = text.substr(colon + 1U);
+    // digits only: tr_num_parse() would take a sign
     auto const is_digits = [](std::string_view const digits) {
         return !std::empty(digits) && std::ranges::all_of(digits, [](char const ch) { return '0' <= ch && ch <= '9'; });
     };
@@ -48,20 +50,13 @@ std::optional<int> parse_schedule_time(std::string_view text)
         return {};
     }
 
-    auto const to_int = [](std::string_view const digits) {
-        auto value = 0;
-        for (auto const ch : digits) {
-            value = (value * 10) + (ch - '0');
-        }
-        return value;
-    };
-    auto const hours = to_int(hours_text);
-    auto const minutes = to_int(minutes_text);
-    if (hours > 23 || minutes > 59) {
+    auto const hours = tr_num_parse<int>(hours_text);
+    auto const minutes = tr_num_parse<int>(minutes_text);
+    if (!hours || !minutes || *hours > 23 || *minutes > 59) {
         return {};
     }
 
-    return (hours * 60) + minutes;
+    return (*hours * 60) + *minutes;
 }
 
 PrefsForm::PrefsForm(Prefs& prefs, Session& session, tr::TimerMaker& timer_maker)
