@@ -105,13 +105,13 @@ void gtr_confirm_remove(
 
     auto d = std::make_shared<Gtk::MessageDialog>(
         parent,
-        fmt::format("<big><b>{}</b></big>", question_text(*prompt)),
-        true /*use_markup*/,
+        question_text(*prompt),
+        false /*use_markup*/,
         TR_GTK_MESSAGE_TYPE(WARNING),
         TR_GTK_BUTTONS_TYPE(NONE),
         true /*modal*/);
 
-    d->set_secondary_text(secondary_text, true);
+    d->set_secondary_text(secondary_text);
 
     d->add_button(_("_Cancel"), TR_GTK_RESPONSE_TYPE(CANCEL));
     d->add_button(delete_files ? _("_Delete") : _("_Remove"), TR_GTK_RESPONSE_TYPE(ACCEPT));
