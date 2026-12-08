@@ -676,13 +676,13 @@ QString DetailsDialog::haveString(tr::app::TorrentInfo::Have const& have)
     switch (have.phrase) {
     case Phrase::Done:
         //: Text following the "Have:" label in torrent properties dialog;
-        //: {current_size} is amount of downloaded and verified data
+        //: {current_size} is amount of downloaded and verified data of the wanted files
         return TR_FORMAT("{current_size} (100%)", fmt::arg("current_size", current_size));
 
     case Phrase::Partial:
         //: Text following the "Have:" label in torrent properties dialog;
-        //: {current_size} is amount of downloaded and verified data,
-        //: {complete_size} is overall size of torrent data,
+        //: {current_size} is amount of downloaded and verified data of the wanted files,
+        //: {complete_size} is the size of the wanted files,
         //: {percent_done} is percentage ({current_size}/{complete_size}*100)
         return TR_FORMAT(
             "{current_size} of {complete_size} ({percent_done}%)",
@@ -692,8 +692,8 @@ QString DetailsDialog::haveString(tr::app::TorrentInfo::Have const& have)
 
     case Phrase::Unverified:
         //: Text following the "Have:" label in torrent properties dialog;
-        //: {current_size} is amount of downloaded data (both verified and unverified),
-        //: {complete_size} is overall size of torrent data,
+        //: {current_size} is amount of downloaded data of the wanted files (both verified and unverified),
+        //: {complete_size} is the size of the wanted files,
         //: {percent_done} is percentage ({current_size}/{complete_size}*100),
         //: {unverified_size} is amount of downloaded but not yet verified data
         return TR_FORMAT(

@@ -32,8 +32,6 @@ struct TorrentInfo {
     // the fields these values come from
     static constexpr auto Fields = ActivityStatusFields |
         ErrorStatusFields |
-        Torrent::available_fields() |
-        Torrent::have_total_fields() |
         Torrent::metadata_percent_complete_fields() |
         Torrent::fields<TR_KEY_activity_date,
                         TR_KEY_added_date,
@@ -41,14 +39,18 @@ struct TorrentInfo {
                         TR_KEY_corrupt_ever,
                         TR_KEY_creator,
                         TR_KEY_date_created,
+                        TR_KEY_desired_available,
                         TR_KEY_download_dir,
                         TR_KEY_downloaded_ever,
                         TR_KEY_eta,
                         TR_KEY_file_count,
+                        TR_KEY_files,
                         TR_KEY_hash_string,
+                        TR_KEY_have_unchecked,
                         TR_KEY_is_private,
                         TR_KEY_piece_count,
                         TR_KEY_piece_size,
+                        TR_KEY_size_when_done,
                         TR_KEY_start_date,
                         TR_KEY_total_size,
                         TR_KEY_uploaded_ever>();
@@ -102,19 +104,19 @@ struct TorrentInfo {
         [[nodiscard]] constexpr bool operator==(Error const&) const noexcept = default;
     };
 
-    // The torrents' data, counting only those with metadata.
+    // The torrents' wanted files, counting only torrents with metadata.
     // Every client puts `available` in this field or its own.
     struct Have {
         enum class Phrase : uint8_t {
             Done, // every wanted byte, verified
             Partial, // nothing unverified
-            Unverified, // some of `have` is `unverified`
+            Unverified, // some data is `unverified`
         };
 
         Phrase phrase = Phrase::Done;
-        Storage have; // verified and unverified, wanted or not
-        Storage unverified;
-        Storage wanted; // what a finished download holds
+        Storage have; // the wanted files' bytes on disk, verified or not
+        Storage unverified; // wanted or not: sessions report no wanted-only count
+        Storage wanted; // the wanted files' size
         Percent done; // of `wanted`
         Percent available; // of `wanted`, from this client and its peers
 
@@ -155,11 +157,13 @@ struct TorrentInfo {
     LastActivity last_activity;
     std::optional<Error> error;
 
-    std::optional<Have> have; // nullopt, for "Unknown", while no torrent has metadata
+    // nullopt, for "Unknown", while no torrent has metadata,
+    // or until the details fetch brings every one's file list
+    std::optional<Have> have;
     Storage downloaded;
     Storage discarded; // after failing a checksum
     Storage uploaded;
-    Ratio ratio; // `uploaded` to the total wanted
+    Ratio ratio; // `uploaded` to the torrents' `Torrent::size_when_done()`
 
     // --- Details
 
