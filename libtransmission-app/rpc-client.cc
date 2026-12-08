@@ -76,7 +76,8 @@ void RpcClient::stop()
     // Answer on the UI thread like every other reply, so no `on_done` runs inside stop().
     // Queue each callback separately so an exception in one does not affect the rest.
     for (auto pending = std::exchange(pending_, {}); auto& on_done : pending | std::views::values) {
-        run_on_ui_thread_([on_done = std::move(on_done)] { on_done(unreachable_response("session stopped")); });
+        run_on_ui_thread_(
+            [on_done = std::move(on_done)] { on_done(unreachable_response(RequestError::Kind::SessionStopped)); });
     }
 }
 
@@ -120,20 +121,18 @@ bool RpcClient::fire(sigslot::signal<>& signal, uint64_t const generation)
     return is_stale(generation);
 }
 
-void RpcClient::report_network_response(
-    uint64_t const generation,
-    uint64_t const request,
-    std::optional<std::string_view> const error)
+void RpcClient::report_network_response(uint64_t const generation, uint64_t const request, std::optional<RequestError> error)
 {
     // e.g. a timeout that arrives after later requests got through says nothing about the connection now
+    auto const is_network_error = error.has_value();
     auto const is_newest = request > newest_answered_;
-    auto const reconnecting = is_newest && network_error_.has_value() && !error.has_value();
+    auto const reconnecting = is_newest && network_error_.has_value() && !is_network_error;
     if (is_newest) {
         newest_answered_ = request;
-        network_error_ = error.transform([](std::string_view const msg) { return std::string{ msg }; });
+        network_error_ = std::move(error);
     }
 
-    if (!error && fire(data_read_progress, generation)) {
+    if (!is_network_error && fire(data_read_progress, generation)) {
         return;
     }
 
@@ -146,11 +145,10 @@ void RpcClient::report_network_response(
     }
 }
 
-RpcResponse RpcClient::unreachable_response(std::string errmsg)
+RpcResponse RpcClient::unreachable_response(RequestError::Kind const kind)
 {
     auto response = RpcResponse{};
-    response.network_error = true;
-    response.errmsg = std::move(errmsg);
+    response.error = RequestError{ .kind = kind };
     return response;
 }
 
@@ -169,7 +167,7 @@ void RpcClient::exec(tr_quark const method, tr_variant::Map args, ResponseFunc o
         // caller never sees its callback run inside exec().
         if (on_done) {
             run_on_ui_thread_(
-                [on_done = std::move(on_done)] mutable { on_done(unreachable_response("not connected to a session")); });
+                [on_done = std::move(on_done)] mutable { on_done(unreachable_response(RequestError::Kind::NotConnected)); });
         }
         return;
     }
@@ -216,7 +214,6 @@ void RpcClient::send_embedded_request(tr_variant&& req, int64_t const id)
     tr_rpc_request_exec(session_, std::move(req), [this, id](tr_variant response) {
         api_compat::convert_incoming_data(response);
         auto result = parse_response_data(response);
-        result.http_status = 200;
 
         // answer() drops the reply to a request that stop() already answered
         run_on_ui_thread_([this, id, result = std::move(result)] mutable { answer(id, std::move(result)); });
@@ -243,14 +240,10 @@ void RpcClient::send_remote_request(std::string body, int64_t const id)
             }
 
             auto const is_tr5 = response.header(TrRpcVersionHeader).has_value();
-
-            // captured for a human-readable message when the transport failed
-            // and no error message was provided
-            auto const did_timeout = response.did_timeout;
-            auto const did_connect = response.did_connect;
+            auto transport_error = detail::transport_error(response);
 
             auto parsed = std::shared_ptr<tr_variant>{};
-            if (!response.errmsg && status == 200) {
+            if (!transport_error && status == 200) {
                 if (auto var = tr_variant_serde::json().parse(response.body); var) {
                     api_compat::convert_incoming_data(*var);
                     parsed = std::make_shared<tr_variant>(std::move(*var));
@@ -262,11 +255,9 @@ void RpcClient::send_remote_request(std::string body, int64_t const id)
                                id,
                                request,
                                body = std::move(body),
-                               errmsg = response.errmsg,
+                               transport_error = std::move(transport_error),
                                new_session_id,
                                is_tr5,
-                               did_timeout,
-                               did_connect,
                                status,
                                parsed] mutable {
                 // A reply from before stop() belongs to the previous server: it must not
@@ -279,12 +270,10 @@ void RpcClient::send_remote_request(std::string body, int64_t const id)
                 result.http_status = status;
 
                 try {
+                    // A 413 first: the server may close the connection on the rest of the upload.
+                    // Take no session id or RPC style: a 413 won't carry the headers below.
                     if (status == 413) {
-                        // take no session id or RPC style: a 413 won't carry the headers below
-                        result.errmsg = fmt::format(
-                            "request body larger than configured limit in the server, consider increasing '{}' in the server settings",
-                            tr_quark_get_string_view(TR_KEY_rpc_max_request_body_size));
-                        result.network_error = true;
+                        result.error = RequestError{ .kind = RequestError::Kind::RequestTooLarge };
                         report_network_response(generation, request);
                         answer(id, std::move(result));
                         return;
@@ -311,30 +300,16 @@ void RpcClient::send_remote_request(std::string body, int64_t const id)
                         return;
                     }
 
-                    auto network_err = std::optional<std::string_view>{};
-                    if (errmsg) {
-                        result.network_error = true;
-                        result.errmsg = *errmsg;
-                        network_err = result.errmsg;
-                    } else if (status == 0) {
-                        result.network_error = true;
-                        if (did_timeout) {
-                            result.errmsg = "request timed out";
-                        } else if (!did_connect) {
-                            result.errmsg = "couldn't connect to the server";
-                        } else {
-                            result.errmsg = "the connection was lost";
-                        }
-                        network_err = result.errmsg;
+                    if (transport_error) {
+                        result.error = std::move(transport_error);
                     } else if (parsed) {
                         result = parse_response_data(*parsed);
-                        result.http_status = status;
                     } else {
-                        result.errmsg = fmt::format("unexpected response (HTTP {:d})", status);
-                        network_err = result.errmsg;
+                        result.error = RequestError{ .kind = RequestError::Kind::UnexpectedReply, .http_status = status };
                     }
 
-                    report_network_response(generation, request, network_err);
+                    auto const is_network_error = result.error && result.error->is_network_error();
+                    report_network_response(generation, request, is_network_error ? result.error : std::nullopt);
                     answer(id, std::move(result));
                 } catch (...) {
                     // if a signal handler threw before answer(), the request ends unanswered
@@ -370,36 +345,61 @@ void RpcClient::send_remote_request(std::string body, int64_t const id)
 
 RpcResponse RpcClient::parse_response_data(tr_variant& response)
 {
+    static auto constexpr HttpOk = 200;
+
     auto ret = RpcResponse{};
+    ret.http_status = HttpOk;
 
-    ret.success = false;
-    ret.errmsg = "unknown error";
+    auto* const response_map = response.get_if<tr_variant::Map>();
+    auto* const result = response_map != nullptr ? response_map->find_if<tr_variant::Map>(TR_KEY_result) : nullptr;
+    auto* const error_map = response_map != nullptr ? response_map->find_if<tr_variant::Map>(TR_KEY_error) : nullptr;
 
-    if (auto* const response_map = response.get_if<tr_variant::Map>()) {
-        if (auto* const result = response_map->find_if<tr_variant::Map>(TR_KEY_result)) {
-            ret.success = true;
-            ret.errmsg.clear();
-            ret.args = std::make_shared<tr_variant>(std::move(*result));
+    if (result != nullptr) {
+        ret.args = std::make_shared<tr_variant>(std::move(*result));
+        return ret;
+    }
+
+    if (error_map == nullptr) {
+        ret.error = RequestError{ .kind = RequestError::Kind::UnexpectedReply, .http_status = HttpOk };
+        return ret;
+    }
+
+    auto& error = ret.error.emplace();
+    if (auto const errmsg = error_map->value_if<std::string_view>(TR_KEY_message); errmsg) {
+        error.message = *errmsg;
+    }
+
+    if (auto* const data = error_map->find_if<tr_variant::Map>(TR_KEY_data)) {
+        if (auto const errstr = data->value_if<std::string_view>(TR_KEY_error_string); errstr) {
+            error.message = *errstr;
         }
 
-        if (auto* const error_map = response_map->find_if<tr_variant::Map>(TR_KEY_error)) {
-            if (auto const errmsg = error_map->value_if<std::string_view>(TR_KEY_message); errmsg) {
-                ret.errmsg = std::string{ *errmsg };
-            }
-
-            if (auto* const data = error_map->find_if<tr_variant::Map>(TR_KEY_data)) {
-                if (auto const errstr = data->value_if<std::string_view>(TR_KEY_error_string); errstr) {
-                    ret.errmsg = std::string{ *errstr };
-                }
-
-                if (auto* const result = data->find_if<tr_variant::Map>(TR_KEY_result)) {
-                    ret.args = std::make_shared<tr_variant>(std::move(*result));
-                }
-            }
+        if (auto* const data_result = data->find_if<tr_variant::Map>(TR_KEY_result)) {
+            ret.args = std::make_shared<tr_variant>(std::move(*data_result));
         }
     }
 
     return ret;
+}
+
+std::optional<RequestError> detail::transport_error(tr_web::FetchResponse const& response)
+{
+    using Kind = RequestError::Kind;
+
+    // ahead of `errmsg`, which a timeout has too
+    if (response.did_timeout) {
+        return RequestError{ .kind = Kind::TimedOut };
+    }
+
+    if (response.errmsg) {
+        return RequestError{ .kind = Kind::Transport, .message = *response.errmsg };
+    }
+
+    if (response.status == 0) {
+        return RequestError{ .kind = response.did_connect ? Kind::ConnectionLost : Kind::CouldNotConnect };
+    }
+
+    return {};
 }
 
 } // namespace tr::app

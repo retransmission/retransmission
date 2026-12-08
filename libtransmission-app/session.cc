@@ -656,7 +656,7 @@ void Session::remove_torrents(Ids ids, bool const delete_local_data)
         TR_KEY_torrent_remove,
         std::move(params),
         [this, generation, ids = std::move(scope->ids)](RpcResponse const& response) {
-            if (generation == torrents_.generation() && response.success) {
+            if (generation == torrents_.generation() && response.success()) {
                 torrents_.remove(ids); // the rows go now rather than on the next poll
             }
         });
@@ -679,8 +679,8 @@ void Session::set_torrent_location(Ids ids, std::string location, bool const mov
         TR_KEY_torrent_set_location,
         std::move(params),
         [this, location = std::move(location)](RpcResponse const& response) {
-            if (!response.success) {
-                torrent_location_failed(LocationError{ .location = location, .errmsg = response.errmsg });
+            if (response.error) {
+                torrent_location_failed(LocationError{ .location = location, .error = *response.error });
             }
         });
 }
@@ -724,8 +724,7 @@ void Session::rename_torrent_path(Ids ids, std::string old_path, std::string new
         .ids = scope->ids,
         .old_path = std::move(old_path),
         .new_name = std::move(new_name),
-        .errmsg = {},
-        .network_error = false,
+        .error = {},
     };
 
     RpcQueue::create()
@@ -734,9 +733,10 @@ void Session::rename_torrent_path(Ids ids, std::string old_path, std::string new
                 send_for_session(TR_KEY_torrent_rename_path, std::move(params), std::move(done));
             },
             [this, failure = std::move(failure)](RpcResponse const& response) mutable {
-                failure.errmsg = response.errmsg;
-                failure.network_error = response.network_error;
-                torrent_rename_failed(failure);
+                if (response.error) {
+                    failure.error = *response.error;
+                    torrent_rename_failed(failure);
+                }
             })
         .add([this, scope = std::move(*scope)](RpcClient::ResponseFunc done) {
             fetch_torrents(TorrentKeySet::Rename, scope, std::move(done));
@@ -866,7 +866,7 @@ std::optional<AddData> Session::drop_unless_promptable(AddData add)
     if (!tm) {
         // Reported here, not by sending it: resolving must not add anything, and the file may be huge.
         if (add.type == AddData::Type::File) {
-            add_report_.failed.emplace_back(add.readable_name(), "can't be read as a torrent");
+            add_report_.failed.emplace_back(add.readable_name(), RequestError{ .kind = RequestError::Kind::NotATorrent });
             return {};
         }
 
@@ -958,8 +958,8 @@ void Session::add_created_torrent(std::string_view const torrent_file, std::stri
 
 void Session::on_torrent_add_reply(AddData const& add, RpcResponse const& response)
 {
-    if (!response.success) {
-        add_report_.failed.emplace_back(add.readable_name(), response.errmsg);
+    if (response.error) {
+        add_report_.failed.emplace_back(add.readable_name(), *response.error);
         return;
     }
 
@@ -1051,7 +1051,7 @@ Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params)
     }
 
     auto const tag = next_tag_++;
-    auto const result = std::make_shared<SetResult>(SetResult{ .errmsg = {}, .success = true, .network_error = false });
+    auto const result = std::make_shared<SetResult>();
 
     // the re-fetch step takes the chain's `done`, so `finally` runs after its reply is applied
     RpcQueue::create()
@@ -1059,9 +1059,7 @@ Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params)
             [this, params = std::move(params)](RpcClient::ResponseFunc done) mutable {
                 send(TR_KEY_torrent_set, std::move(params), std::move(done));
             },
-            [result](RpcResponse const& response) {
-                *result = SetResult{ .errmsg = response.errmsg, .success = false, .network_error = response.network_error };
-            })
+            [result](RpcResponse const& response) { result->error = response.error; })
         .add([this, scope = std::move(*scope)](RpcClient::ResponseFunc done) {
             fetch_torrents(TorrentKeySet::DetailStats, scope, std::move(done));
         })
@@ -1099,8 +1097,8 @@ void Session::refresh_session_stats()
 void Session::reset_session_stats()
 {
     send_for_session(TR_KEY_session_stats_reset, {}, [this](RpcResponse const& response) {
-        if (!response.success) {
-            session_stats_reset_failed(response.errmsg);
+        if (response.error) {
+            session_stats_reset_failed(*response.error);
             return;
         }
 
@@ -1171,7 +1169,7 @@ void Session::update_blocklist()
         auto const* const args = response.result_map();
         auto const rule_count = args != nullptr ? args->value_if<int64_t>(TR_KEY_blocklist_size) : std::nullopt;
         if (!rule_count) {
-            blocklist_update_failed(response.errmsg);
+            blocklist_update_failed(response.error);
             return;
         }
 

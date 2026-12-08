@@ -1414,7 +1414,7 @@ void EditTrackersDialog::on_set_done(Session::Tag const tag, Session::SetResult 
     pending_set_ = {};
     set_sensitive(true);
 
-    if (result.success) {
+    if (result.success()) {
         close();
         return;
     }

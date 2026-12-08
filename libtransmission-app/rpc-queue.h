@@ -95,13 +95,6 @@ private:
 
     RpcQueue() = default;
 
-    [[nodiscard]] static RpcResponse make_ok_response()
-    {
-        auto ret = RpcResponse{};
-        ret.success = true;
-        return ret;
-    }
-
     // Holds the queue for one step. `answer()` finishes the step; a guard destroyed
     // unanswered lets the queue go instead, or `keepalive_` would hold it forever.
     class Continuation
@@ -150,12 +143,12 @@ private:
     void step_finished(RpcResponse const& result)
     {
         // call the user error handler.
-        if (!result.success && next_error_handler_) {
+        if (!result.success() && next_error_handler_) {
             next_error_handler_(result);
         }
 
         // run the next step if there is one and we succeeded.
-        if (result.success && !std::empty(queue_)) {
+        if (result.success() && !std::empty(queue_)) {
             run_next(result);
             return;
         }
@@ -196,11 +189,11 @@ private:
                 std::invoke(func, std::move(done));
             } else if constexpr (std::invocable<F, RpcResponse const&>) {
                 std::invoke(func, prev);
-                done(make_ok_response());
+                done(RpcResponse{});
             } else {
                 static_assert(std::invocable<F>, "step must take (prev, done), (done), (prev), or ()");
                 std::invoke(func);
-                done(make_ok_response());
+                done(RpcResponse{});
             }
         };
     }

@@ -221,7 +221,7 @@ private:
     void on_add_report(tr::app::Session::AddReport const& report);
     void on_location_failed(tr::app::Session::LocationError const& error) const;
     void on_rename_failed(tr::app::Session::RenameError const& error) const;
-    void on_stats_reset_failed(std::string_view errmsg) const;
+    void on_stats_reset_failed(tr::app::RequestError const& error) const;
     void show_error(Glib::ustring const& primary, Glib::ustring const& secondary, Gtk::Window* parent = nullptr) const;
     void on_prefs_changed(tr_quark key);
 
@@ -1002,7 +1002,9 @@ void Application::Impl::on_add_report(tr::app::Session::AddReport const& report)
         // picked by count, not ngettext(): no number is shown, and some languages' singular form also covers 21, 31, ...
         show_error(
             std::size(failed) == 1U ? _("Couldn't add torrent") : _("Couldn't add torrents"),
-            list(failed, [](auto const& failure) { return fmt::format("{:s}\n    {:s}", failure.name, failure.errmsg); }));
+            list(failed, [](auto const& failure) {
+                return fmt::format("{:s}\n    {:s}", failure.name, Session::error_text(failure.error));
+            }));
     }
 
     if (auto const& duplicates = report.duplicates; !std::empty(duplicates)) {
@@ -1014,7 +1016,7 @@ void Application::Impl::on_add_report(tr::app::Session::AddReport const& report)
 
 void Application::Impl::on_location_failed(tr::app::Session::LocationError const& error) const
 {
-    show_error(_("Couldn't move torrent"), fmt::format("{:s}\n    {:s}", error.location, error.errmsg));
+    show_error(_("Couldn't move torrent"), fmt::format("{:s}\n    {:s}", error.location, Session::error_text(error.error)));
 }
 
 void Application::Impl::on_rename_failed(tr::app::Session::RenameError const& error) const
@@ -1026,14 +1028,14 @@ void Application::Impl::on_rename_failed(tr::app::Session::RenameError const& er
             fmt::runtime(_("Couldn't rename '{old_path}' as '{path}': {error}")),
             fmt::arg("old_path", error.old_path),
             fmt::arg("path", error.new_name),
-            fmt::arg("error", error.errmsg)),
-        error.network_error ? Glib::ustring{} : _("Please correct the errors and try again."),
+            fmt::arg("error", Session::error_text(error.error))),
+        error.may_fix_by_editing() ? _("Please correct the errors and try again.") : Glib::ustring{},
         parent);
 }
 
-void Application::Impl::on_stats_reset_failed(std::string_view const errmsg) const
+void Application::Impl::on_stats_reset_failed(tr::app::RequestError const& error) const
 {
-    show_error(_("Couldn't reset statistics"), std::string{ errmsg });
+    show_error(_("Couldn't reset statistics"), Session::error_text(error));
 }
 
 // a modal error box on `parent` (or the main window); `secondary` may be empty

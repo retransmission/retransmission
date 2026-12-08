@@ -54,6 +54,9 @@ public:
 
     [[nodiscard]] tr::app::FaviconCache<Glib::RefPtr<Gdk::Pixbuf>>& favicon_cache() const;
 
+    // why a request failed, in words
+    [[nodiscard]] static std::string error_text(tr::app::RequestError const& error);
+
     /******
     *******
     ******/
