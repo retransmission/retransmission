@@ -20,7 +20,7 @@ namespace tr::app
 namespace
 {
 
-using Speed = Values::Speed;
+using tr::Values::Speed;
 
 [[nodiscard]] Speed stock_speed(int const kbyps)
 {
