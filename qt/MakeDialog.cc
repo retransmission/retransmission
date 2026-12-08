@@ -11,7 +11,6 @@
 
 #include <QtCore/QChar>
 #include <QtCore/QDir>
-#include <QtCore/QFileInfo>
 #include <QtCore/QMimeData>
 #include <QtCore/QString>
 
@@ -273,7 +272,7 @@ void MakeDialog::dragEnterEvent(QDragEnterEvent* event)
 {
     QMimeData const* mime = event->mimeData();
 
-    if (!mime->urls().isEmpty() && QFileInfo{ mime->urls().front().path() }.exists()) {
+    if (!mime->urls().isEmpty() && TorrentCreator::data_kind(mime->urls().front().path().toStdString())) {
         event->acceptProposedAction();
     }
 }
@@ -281,17 +280,14 @@ void MakeDialog::dragEnterEvent(QDragEnterEvent* event)
 void MakeDialog::dropEvent(QDropEvent* event)
 {
     auto const filename = event->mimeData()->urls().front().path();
-    auto const file_info = QFileInfo{ filename };
+    auto const kind = TorrentCreator::data_kind(filename.toStdString());
 
-    if (file_info.exists()) {
-        if (file_info.isDir()) {
-            ui_.sourceFolderRadio->setChecked(true);
-            ui_.sourceFolderButton->setPath(filename);
-        } else // it's a file
-        {
-            ui_.sourceFileRadio->setChecked(true);
-            ui_.sourceFileButton->setPath(filename);
-        }
+    if (kind == TorrentCreator::DataKind::Folder) {
+        ui_.sourceFolderRadio->setChecked(true);
+        ui_.sourceFolderButton->setPath(filename);
+    } else if (kind == TorrentCreator::DataKind::File) {
+        ui_.sourceFileRadio->setChecked(true);
+        ui_.sourceFileButton->setPath(filename);
     }
 }
 

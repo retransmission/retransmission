@@ -80,6 +80,16 @@ protected:
 
 } // namespace
 
+TEST_F(AppTorrentCreatorTest, sharesARegularFileOrAFolder)
+{
+    ASSERT_TRUE(make_file(path("data/alpha"sv)));
+
+    EXPECT_EQ(TorrentCreator::DataKind::File, TorrentCreator::data_kind(path("data/alpha"sv)));
+    EXPECT_EQ(TorrentCreator::DataKind::Folder, TorrentCreator::data_kind(path("data"sv)));
+    EXPECT_FALSE(TorrentCreator::data_kind(path("missing"sv)));
+    EXPECT_FALSE(TorrentCreator::data_kind(""sv));
+}
+
 TEST_F(AppTorrentCreatorTest, offersPieceSizesFrom16KiBTo256MiB)
 {
     ASSERT_TRUE(make_file(path("alpha"sv)));
