@@ -49,6 +49,7 @@
         </child>
         <child>
           <object class="GtkLabel">
+            <property name="ellipsize">end</property>
             <property name="valign">0.5</property>
             <property name="xalign">0</property>
             <property name="vexpand">1</property>
