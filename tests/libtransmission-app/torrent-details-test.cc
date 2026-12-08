@@ -8,6 +8,7 @@
 #include <cstddef> // size_t
 #include <cstdint>
 #include <ctime>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -37,6 +38,7 @@ namespace
 {
 
 using namespace std::literals;
+using tr::app::OptionNumber;
 using tr::app::Session;
 using tr::app::Torrent;
 using tr::app::TorrentDetails;
@@ -148,7 +150,7 @@ TEST_F(AppTorrentDetailsTest, singleTorrentIsTheOneShownTorrentInTheList)
     EXPECT_EQ(nullptr, details.single_torrent());
 }
 
-TEST_F(AppTorrentDetailsTest, optionsAreTheSharedSettingsAndTheFirstTorrentsLimits)
+TEST_F(AppTorrentDetailsTest, optionsAreTheSharedSettingsAndTheFirstTorrentsNumbers)
 {
     update_list(make_list(
         make_row(
@@ -156,16 +158,20 @@ TEST_F(AppTorrentDetailsTest, optionsAreTheSharedSettingsAndTheFirstTorrentsLimi
             kv(TR_KEY_honors_session_limits, true),
             kv(TR_KEY_download_limited, true),
             kv(TR_KEY_download_limit, int64_t{ 10 }),
+            kv(TR_KEY_upload_limit, int64_t{ 40 }),
             kv(TR_KEY_seed_ratio_mode, static_cast<int64_t>(TR_RATIOLIMIT_SINGLE)),
             kv(TR_KEY_seed_ratio_limit, 1.5),
+            kv(TR_KEY_seed_idle_limit, int64_t{ 30 }),
             kv(TR_KEY_peer_limit, int64_t{ 7 })),
         make_row(
             2,
             kv(TR_KEY_honors_session_limits, true),
             kv(TR_KEY_download_limited, false),
             kv(TR_KEY_download_limit, int64_t{ 20 }),
+            kv(TR_KEY_upload_limit, int64_t{ 40 }),
             kv(TR_KEY_seed_ratio_mode, static_cast<int64_t>(TR_RATIOLIMIT_SINGLE)),
             kv(TR_KEY_seed_ratio_limit, 3.0),
+            kv(TR_KEY_seed_idle_limit, int64_t{ 30 }),
             kv(TR_KEY_peer_limit, int64_t{ 9 }))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
@@ -180,9 +186,22 @@ TEST_F(AppTorrentDetailsTest, optionsAreTheSharedSettingsAndTheFirstTorrentsLimi
     EXPECT_EQ(true, opts->honors_session_limits);
     EXPECT_EQ(std::nullopt, opts->download_limited);
     EXPECT_EQ(TR_RATIOLIMIT_SINGLE, opts->seed_ratio_mode);
-    EXPECT_EQ((Torrent::Speed{ 10U, Torrent::Speed::Units::KByps }), opts->download_limit);
-    EXPECT_EQ(1.5, opts->seed_ratio_limit);
-    EXPECT_EQ(7U, opts->peer_limit);
+    EXPECT_EQ((OptionNumber<int>{ .value = 10, .mixed = true }), opts->download_limit);
+    EXPECT_EQ((OptionNumber<int>{ .value = 40, .mixed = false }), opts->upload_limit);
+    EXPECT_EQ((OptionNumber<double>{ .value = 1.5, .mixed = true }), opts->seed_ratio_limit);
+    EXPECT_EQ((OptionNumber<int>{ .value = 30, .mixed = false }), opts->seed_idle_limit);
+    EXPECT_EQ((OptionNumber<int>{ .value = 7, .mixed = true }), opts->peer_limit);
+}
+
+TEST_F(AppTorrentDetailsTest, aSpeedLimitPastAnIntShowsAsTheMostItHolds)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_download_limit, int64_t{ 5'000'000'000 }))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    auto const opts = details.options();
+    ASSERT_TRUE(opts);
+    EXPECT_EQ(std::numeric_limits<int>::max(), opts->download_limit.value);
 }
 
 TEST_F(AppTorrentDetailsTest, anEditReFetchesTheShownTorrentsInfo)

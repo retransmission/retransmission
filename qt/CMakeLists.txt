@@ -51,6 +51,7 @@ target_sources(${TR_NAME}-qt-lib
         NativeIcon.h
         OptionsDialog.cc
         OptionsDialog.h
+        OptionSpinBox.h
         PathButton.cc
         PathButton.h
         Prefs.h
