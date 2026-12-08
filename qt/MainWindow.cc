@@ -1336,7 +1336,7 @@ void MainWindow::removeTorrents(bool const delete_files)
 
     QMessageBox msg_box(this);
     msg_box.setWindowTitle(QStringLiteral(" "));
-    msg_box.setText(QStringLiteral("<big><b>%1</big></b>").arg(question_text(prompt->question)));
+    msg_box.setText(QStringLiteral("<big><b>%1</b></big>").arg(question_text(prompt->question).toHtmlEscaped()));
     msg_box.setInformativeText(secondary_text);
     msg_box.setStandardButtons(QMessageBox::Ok | QMessageBox::Cancel);
     msg_box.setDefaultButton(QMessageBox::Cancel);
