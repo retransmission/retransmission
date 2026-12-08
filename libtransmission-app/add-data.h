@@ -12,13 +12,13 @@
 #include <string_view>
 #include <vector>
 
-#include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/types.h" // tr_priority_t
 
-#include "libtransmission-app/torrent.h" // TorrentFile
+struct tr_torrent_metainfo;
 
 namespace tr::app
 {
+struct TorrentFile;
 
 // A torrent that someone asked to add, before the session has it.
 struct AddData {
