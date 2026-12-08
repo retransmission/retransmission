@@ -74,14 +74,12 @@ public:
     *******
     ******/
 
-    // Sets a pref and saves the prefs file. The session learns of a session pref
-    // from Prefs, through the tr::app::Session base.
+    // Sets a pref. The session learns of a session pref from Prefs, through the
+    // tr::app::Session base, which saves the prefs file when the session stops.
     template<typename T>
     void set_pref(tr_quark const key, T const& val)
     {
-        if (prefs_.set(key, val)) {
-            save_prefs();
-        }
+        prefs_.set(key, val);
     }
 
     // Copies the embedded session's settings into Prefs without echoing them back,

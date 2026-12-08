@@ -9,6 +9,7 @@
 #include <array>
 #include <cassert>
 #include <memory>
+#include <tuple>
 #include <utility>
 
 #include <QtCore/QMimeData>
@@ -597,6 +598,12 @@ void MainWindow::openHelp() const
 void MainWindow::setShuttingDown(QString const& message)
 {
     disconnect(&refresh_timer_, &QTimer::timeout, this, &MainWindow::onRefreshTimer);
+    refresh_timer_.stop();
+    ui_.menubar->setEnabled(false);
+
+    for (auto* const action : findChildren<QAction*>()) {
+        action->setEnabled(false);
+    }
 
     tray_icon_.setToolTip(message);
     tray_icon_.contextMenu()->setEnabled(false);
@@ -1228,7 +1235,7 @@ void MainWindow::addTorrentFromClipboard()
 
             if (!clipboard_processed_keys_.contains(key)) {
                 clipboard_processed_keys_.append(key);
-                trApp->addTorrent(tr::app::AddData{ key.toStdString() });
+                std::ignore = trApp->addTorrent(tr::app::AddData{ key.toStdString() });
             }
         }
     }
@@ -1451,7 +1458,7 @@ void MainWindow::dropEvent(QDropEvent* event)
                 key = url.toLocalFile();
             }
 
-            trApp->addTorrent(tr::app::AddData{ key.toStdString() });
+            std::ignore = trApp->addTorrent(tr::app::AddData{ key.toStdString() });
         }
     }
 }
@@ -1460,9 +1467,6 @@ bool MainWindow::event(QEvent* e)
 {
     switch (e->type()) {
     case QEvent::WindowActivate:
-        addTorrentFromClipboard();
-        break;
-
     case QEvent::Clipboard:
         if (auto_add_clipboard_links_) {
             addTorrentFromClipboard();

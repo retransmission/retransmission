@@ -36,18 +36,6 @@ public:
 
     [[nodiscard]] QUrl getRemoteUrl() const;
 
-    // From here on, a failure shows no message box: the app has left the screen,
-    // and a reply that `stop()` cut short fails only because the session went away.
-    void setShuttingDown() noexcept
-    {
-        is_shutting_down_ = true;
-    }
-
-    [[nodiscard]] constexpr bool isShuttingDown() const noexcept
-    {
-        return is_shutting_down_;
-    }
-
     void copyMagnetLinkToClipboard(int torrent_id);
 
 public slots:
@@ -65,8 +53,6 @@ private:
     void onStatsResetFailed(std::string_view errmsg) const;
     void onAddReport(AddReport const& report) const;
     void showMessage(QMessageBox::Icon icon, QString const& title, QString const& text, QString const& detail = {}) const;
-
-    bool is_shutting_down_ = false;
 
     sigslot::scoped_connection rename_failed_connection_;
     sigslot::scoped_connection location_failed_connection_;

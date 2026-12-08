@@ -175,6 +175,10 @@ void Session::start()
 void Session::start_remote()
 {
     TR_ASSERT(started_session_ == nullptr && std::empty(rpc_.url()));
+    if (shutting_down_) {
+        return;
+    }
+
     start_after_close_.reset(); // the latest start wins
 
     auto const url = remote_url_for(prefs_, TrHttpServerRpcRelativePath);
@@ -190,6 +194,9 @@ void Session::start_remote()
 void Session::start_embedded(bool const paused)
 {
     TR_ASSERT(started_session_ == nullptr && std::empty(rpc_.url()));
+    if (shutting_down_) {
+        return;
+    }
 
     if (is_closing()) {
         start_after_close_ = PendingStart{ .paused = paused };
@@ -221,6 +228,19 @@ void Session::start_embedded(bool const paused)
 
 void Session::stop()
 {
+    if (shutting_down_) {
+        return;
+    }
+
+    if (started_session_ != nullptr) {
+        save_prefs();
+    }
+
+    stop_session();
+}
+
+void Session::stop_session()
+{
     start_after_close_.reset();
     rpc_.stop();
     set_embedded_session(nullptr);
@@ -229,6 +249,8 @@ void Session::stop()
     add_report_ = {};
     adds_in_flight_ = 0U;
     set_add_fetches_in_flight(0U); // nothing from before the stop will end one
+    port_test_pending_.fill(false);
+    session_sets_in_flight_.clear();
 
     if (auto* const session = std::exchange(started_session_, nullptr); session != nullptr) {
         close_thread_ = std::thread{ [this, session] {
@@ -272,9 +294,21 @@ void Session::restart()
 
 void Session::shut_down()
 {
-    exit_process_after();
+    if (std::exchange(shutting_down_, true)) {
+        return;
+    }
+
+    exit_if_shutdown_hangs();
+    prefs_connection_.disconnect();
+    reconnected_connection_.disconnect();
     save_prefs();
-    stop();
+    stop_session();
+    torrents_connection_.disconnect();
+}
+
+void Session::exit_if_shutdown_hangs()
+{
+    exit_process_after();
 }
 
 void Session::wait_for_close()
@@ -312,11 +346,32 @@ std::string Session::web_client_url() const
 
 void Session::send(tr_quark const method, tr_variant::Map params, RpcClient::ResponseFunc on_done)
 {
-    rpc_.exec(method, std::move(params), [alive = std::weak_ptr{ alive_ }, on_done = std::move(on_done)](RpcResponse response) {
-        if (on_done && alive.lock()) {
-            on_done(std::move(response));
-        }
-    });
+    send(method, std::move(params), std::move(on_done), alive_);
+}
+
+void Session::send_for_session(tr_quark const method, tr_variant::Map params, RpcClient::ResponseFunc on_done)
+{
+    send(method, std::move(params), std::move(on_done), session_alive_);
+}
+
+void Session::send(
+    tr_quark const method,
+    tr_variant::Map params,
+    RpcClient::ResponseFunc on_done,
+    std::weak_ptr<void const> alive)
+{
+    if (shutting_down_) {
+        return;
+    }
+
+    auto wrapped = on_done ?
+        RpcClient::ResponseFunc{ [this, alive = std::move(alive), on_done = std::move(on_done)](RpcResponse response) {
+            if (!alive.expired() && !shutting_down_) {
+                on_done(std::move(response));
+            }
+        } } :
+        RpcClient::ResponseFunc{};
+    rpc_.exec(method, std::move(params), std::move(wrapped));
 }
 
 // --- torrents
@@ -528,11 +583,11 @@ void Session::set_torrent_location(Ids ids, std::string location, bool const mov
     scope->add_to(params);
     params.try_emplace(TR_KEY_location, location);
     params.try_emplace(TR_KEY_move, move);
-    send(
+    send_for_session(
         TR_KEY_torrent_set_location,
         std::move(params),
-        [this, alive = std::weak_ptr{ session_alive_ }, location = std::move(location)](RpcResponse const& response) {
-            if (!alive.expired() && !response.success) {
+        [this, location = std::move(location)](RpcResponse const& response) {
+            if (!response.success) {
                 torrent_location_failed(LocationError{ .location = location, .errmsg = response.errmsg });
             }
         });
@@ -584,14 +639,12 @@ void Session::rename_torrent_path(Ids ids, std::string old_path, std::string new
     RpcQueue::create()
         .add(
             [this, params = std::move(params)](RpcClient::ResponseFunc done) mutable {
-                send(TR_KEY_torrent_rename_path, std::move(params), std::move(done));
+                send_for_session(TR_KEY_torrent_rename_path, std::move(params), std::move(done));
             },
-            [this, alive = std::weak_ptr{ session_alive_ }, failure = std::move(failure)](RpcResponse const& response) mutable {
-                if (!alive.expired()) {
-                    failure.errmsg = response.errmsg;
-                    failure.network_error = response.network_error;
-                    torrent_rename_failed(failure);
-                }
+            [this, failure = std::move(failure)](RpcResponse const& response) mutable {
+                failure.errmsg = response.errmsg;
+                failure.network_error = response.network_error;
+                torrent_rename_failed(failure);
             })
         .add([this, scope = std::move(*scope)](RpcClient::ResponseFunc done) {
             fetch_torrents(TorrentKeySet::Rename, scope, std::move(done));
@@ -639,7 +692,7 @@ void sort_and_dedupe(std::vector<Entry>& entries)
 
 bool Session::request_add(AddData add, AddPrompt const prompt, AddOptions options)
 {
-    if (add.type == AddData::Type::None && prompt != AddPrompt::Always) {
+    if (shutting_down_ || (add.type == AddData::Type::None && prompt != AddPrompt::Always)) {
         return false;
     }
 
@@ -671,6 +724,10 @@ void Session::resolve_add(
     std::weak_ptr<void const> wanted,
     std::function<void(std::optional<AddData>)> on_resolved)
 {
+    if (shutting_down_) {
+        return;
+    }
+
     if (add.type != AddData::Type::Url) {
         on_resolved(drop_unless_promptable(std::move(add)));
         schedule_add_report();
@@ -734,6 +791,10 @@ std::optional<AddData> Session::drop_unless_promptable(AddData add)
 
 void Session::add_torrent(AddData add, AddOptions options)
 {
+    if (shutting_down_) {
+        return;
+    }
+
     auto args = tr_variant::Map{ 8U };
 
     switch (add.type) {
@@ -777,22 +838,15 @@ void Session::add_torrent(AddData add, AddOptions options)
     }
 
     ++adds_in_flight_;
-    send(
-        TR_KEY_torrent_add,
-        std::move(args),
-        [this, alive = std::weak_ptr{ session_alive_ }, add = std::move(add)](RpcResponse const& response) {
-            if (alive.expired()) {
-                return;
-            }
+    send_for_session(TR_KEY_torrent_add, std::move(args), [this, add = std::move(add)](RpcResponse const& response) {
+        --adds_in_flight_;
+        if (add.type == AddData::Type::Url) {
+            set_add_fetches_in_flight(add_fetches_in_flight_ - 1U);
+        }
 
-            --adds_in_flight_;
-            if (add.type == AddData::Type::Url) {
-                set_add_fetches_in_flight(add_fetches_in_flight_ - 1U);
-            }
-
-            on_torrent_add_reply(add, response);
-            schedule_add_report();
-        });
+        on_torrent_add_reply(add, response);
+        schedule_add_report();
+    });
 }
 
 void Session::add_created_torrent(std::string_view const torrent_file, std::string_view const top)
@@ -893,6 +947,10 @@ void Session::dispose_source_file(AddData const& add) const
 
 Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params)
 {
+    if (shutting_down_) {
+        return {};
+    }
+
     auto scope = TorrentScope::of(std::move(ids));
     if (!scope) {
         return {};
@@ -947,11 +1005,7 @@ void Session::refresh_session_stats()
 
 void Session::reset_session_stats()
 {
-    send(TR_KEY_session_stats_reset, {}, [this, alive = std::weak_ptr{ session_alive_ }](RpcResponse const& response) {
-        if (alive.expired()) {
-            return;
-        }
-
+    send_for_session(TR_KEY_session_stats_reset, {}, [this](RpcResponse const& response) {
         if (!response.success) {
             session_stats_reset_failed(response.errmsg);
             return;
@@ -1039,7 +1093,7 @@ void Session::test_port()
 {
     static auto constexpr IpStr = std::array{ "ipv4"sv, "ipv6"sv };
 
-    if (port_test_pending()) {
+    if (port_test_pending() || shutting_down_) {
         return;
     }
 
@@ -1050,7 +1104,7 @@ void Session::test_port()
     for (auto const ip_protocol : { TR_AF_INET, TR_AF_INET6 }) {
         auto params = tr_variant::Map{ 1U };
         params.try_emplace(TR_KEY_ip_protocol, tr_variant::unmanaged_string(IpStr[ip_protocol]));
-        send(TR_KEY_port_test, std::move(params), [this, ip_protocol](RpcResponse const& response) {
+        send_for_session(TR_KEY_port_test, std::move(params), [this, ip_protocol](RpcResponse const& response) {
             on_port_tested(ip_protocol, response);
         });
     }
@@ -1147,7 +1201,7 @@ void Session::sync_pref_to_session(tr_quark const key)
             auto params = tr_variant::Map{ 1U };
             params.insert_or_assign(key, prefs_.get<tr_variant>(key));
             session_sets_in_flight_.push_back(key);
-            send(TR_KEY_session_set, std::move(params), [this, key](RpcResponse const& /*response*/) {
+            send_for_session(TR_KEY_session_set, std::move(params), [this, key](RpcResponse const& /*response*/) {
                 // one entry per request: another set of the same key may still be in flight
                 if (auto const iter = std::ranges::find(session_sets_in_flight_, key);
                     iter != std::end(session_sets_in_flight_)) {
@@ -1258,7 +1312,9 @@ std::optional<tr::Settings> Session::embedded_settings() const
 
 void Session::save_prefs() const
 {
-    prefs_.save(config_dir_, embedded_settings());
+    if (!std::empty(config_dir_)) {
+        prefs_.save(config_dir_, embedded_settings());
+    }
 }
 
 void Session::set_session_type(std::optional<Type> const type)

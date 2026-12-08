@@ -170,23 +170,11 @@ private slots:
         QVERIFY(waitUntil(has_session_set));
     }
 
-    // A failed request is worth a message box only while the app is on screen.
-    static void failed_add_shows_a_message_box_unless_shutting_down_data()
+    void failed_add_shows_a_message_box()
     {
-        QTest::addColumn<bool>("shutting_down");
-        QTest::newRow("running") << false;
-        QTest::newRow("shutting down") << true;
-    }
-    void failed_add_shows_a_message_box_unless_shutting_down()
-    {
-        QFETCH(bool const, shutting_down);
-
         auto prefs = Prefs{};
         auto rpc = RpcClient{};
         auto session = Session{ sandboxDir(), prefs, rpc };
-        if (shutting_down) {
-            session.setShuttingDown();
-        }
 
         // Session's own slot connected first, so it has run by the time this one does.
         auto reported = false;
@@ -201,7 +189,41 @@ private slots:
         auto const n_boxes = std::ranges::count_if(boxes, [](QWidget const* const widget) {
             return qobject_cast<QMessageBox const*>(widget) != nullptr;
         });
-        QCOMPARE(n_boxes, shutting_down ? 0 : 1);
+        QCOMPARE(n_boxes, 1);
+        qDeleteAll(boxes);
+    }
+
+    void failed_add_after_shut_down_shows_no_message_box()
+    {
+        class TestSession : public Session
+        {
+        public:
+            using Session::Session;
+
+        protected:
+            void exit_if_shutdown_hangs() noexcept override
+            {
+            }
+        };
+
+        auto prefs = Prefs{};
+        auto rpc = RpcClient{};
+        auto session = TestSession{ sandboxDir(), prefs, rpc };
+        session.shut_down();
+
+        auto bad_file = tr::app::AddData{};
+        bad_file.type = tr::app::AddData::Type::File;
+        bad_file.source = "/bad.torrent";
+        bad_file.metainfo = "not bencode";
+        session.add_torrent(tr::app::AddData{ "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567" });
+        QVERIFY(!session.request_add(std::move(bad_file), tr::app::Session::AddPrompt::Always));
+        QCoreApplication::processEvents();
+
+        auto const boxes = QApplication::topLevelWidgets();
+        auto const n_boxes = std::ranges::count_if(boxes, [](QWidget const* const widget) {
+            return qobject_cast<QMessageBox const*>(widget) != nullptr;
+        });
+        QCOMPARE(n_boxes, 0);
         qDeleteAll(boxes);
     }
 

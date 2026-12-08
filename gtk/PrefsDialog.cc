@@ -52,6 +52,7 @@
 #include <chrono>
 #include <cstddef> // size_t
 #include <cstdint> // int64_t
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -60,6 +61,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 
 using namespace tr::Values;
 
@@ -178,8 +180,21 @@ public:
     }
 
 private:
-    template<typename T>
-    bool spun_cb_idle(Gtk::SpinButton const& spin, tr_quark const key)
+    struct SpinTimer {
+        std::unique_ptr<Glib::Timer> timer;
+        sigc::connection tag;
+        std::function<void()> commit;
+    };
+
+    void flush_spin_timers()
+    {
+        for (auto& [key, info] : std::exchange(spin_timers_, {})) {
+            info.tag.disconnect();
+            info.commit();
+        }
+    }
+
+    [[nodiscard]] bool spun_cb_idle(tr_quark const key)
     {
         // How long the spin button must be idle before we push the value to core_.
         // Prevents flooding the core with intermediate values while the user spins.
@@ -189,15 +204,14 @@ private:
         g_return_val_if_fail(last_change_it != spin_timers_.end(), false);
 
         // if the user is still making changes, then do nothing yet
-        if (last_change_it->second.first->elapsed() < SpinIdleThresholdSec) {
+        if (last_change_it->second.timer->elapsed() < SpinIdleThresholdSec) {
             return true;
         }
 
         // update the core
-        core_->set_pref(key, static_cast<T>(spin.get_value()));
-
-        // cleanup
+        auto const commit = std::move(last_change_it->second.commit);
         spin_timers_.erase(last_change_it);
+        commit();
         return false;
     }
 
@@ -208,11 +222,22 @@ private:
         // for a moment to keep from flooding the core with changes
         auto last_change_it = spin_timers_.find(key);
         if (last_change_it == spin_timers_.end()) {
-            auto timeout_tag = Glib::signal_timeout().connect_seconds([this, &w, key] { return spun_cb_idle<T>(w, key); }, 1);
-            last_change_it = spin_timers_.emplace(key, std::pair(std::make_unique<Glib::Timer>(), timeout_tag)).first;
+            auto commit = [this, &w, key] {
+                core_->set_pref(key, static_cast<T>(w.get_value()));
+            };
+            last_change_it = spin_timers_
+                                 .emplace(
+                                     key,
+                                     SpinTimer{
+                                         .timer = std::make_unique<Glib::Timer>(),
+                                         .tag = {},
+                                         .commit = std::move(commit),
+                                     })
+                                 .first;
+            last_change_it->second.tag = Glib::signal_timeout().connect_seconds([this, key] { return spun_cb_idle(key); }, 1);
         }
 
-        last_change_it->second.first->start();
+        last_change_it->second.timer->start();
     }
 
     void entry_changed_cb(Gtk::Entry& w, tr_quark key);
@@ -228,7 +253,7 @@ private:
     Glib::RefPtr<Session> const core_;
     tr::app::Prefs const& prefs_;
 
-    std::map<tr_quark, std::pair<std::unique_ptr<Glib::Timer>, sigc::connection>> spin_timers_;
+    std::map<tr_quark, SpinTimer> spin_timers_;
 };
 
 PageBase::PageBase(
@@ -241,12 +266,13 @@ PageBase::PageBase(
     , core_(core)
     , prefs_(prefs)
 {
+    signal_unmap().connect(sigc::mem_fun(*this, &PageBase::flush_spin_timers));
 }
 
 PageBase::~PageBase()
 {
     for (auto& [key, info] : spin_timers_) {
-        info.second.disconnect();
+        info.tag.disconnect();
     }
 }
 
