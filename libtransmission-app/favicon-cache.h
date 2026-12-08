@@ -68,7 +68,7 @@ public:
     FaviconCache& operator=(FaviconCache&&) = delete;
     FaviconCache& operator=(FaviconCache const&) = delete;
 
-    // the icon of `sitename`; one that converts to false until it is fetched, or if the site has none
+    // the icon of `sitename`; a default `Icon` until it is fetched, or if the site has none
     [[nodiscard]] Icon find(std::string_view const sitename) const
     {
         auto const iter = icons_.find(sitename);
@@ -169,9 +169,12 @@ private:
 
         // load the cached favicons, keeping any that fail to decode: another client may share this folder
         for (auto const& sitename : tr_sys_dir_get_files(icons_dir_)) {
-            if (auto icon = create_from_file(fmt::format("{:s}/{:s}", icons_dir_, sitename)); icon) {
-                icons_[sitename] = std::move(icon);
+            auto icon = create_from_file(fmt::format("{:s}/{:s}", icons_dir_, sitename));
+            if (!icon) { // `operator!`, since Qt's QPixmap has no bool conversion
+                continue;
             }
+
+            icons_[sitename] = std::move(icon);
         }
     }
 
