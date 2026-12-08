@@ -885,6 +885,32 @@ TEST_F(AppSessionErrorReplyTest, aFailedStatsResetFiresTheSignal)
     EXPECT_EQ(0, updates);
 }
 
+class AppSessionVerifyTest : public MockRpcSessionTest
+{
+};
+
+// A torrent without metadata has no data to verify.
+TEST_F(AppSessionVerifyTest, skipsListedTorrentsWithoutMetadata)
+{
+    session_.torrents().update(
+        make_args(make_list(
+            make_row(1, kv(TR_KEY_metadata_percent_complete, 0.5)),
+            make_row(2, kv(TR_KEY_metadata_percent_complete, 1.0)))),
+        TorrentList::Coverage::Complete,
+        std::time(nullptr));
+    connect();
+
+    session_.verify_torrents({ 1 });
+    EXPECT_TRUE(no_requests());
+
+    // an unlisted id is the session's to judge
+    session_.verify_torrents({ 1, 2, 3 });
+    auto const requests = take_requests(2U); // the verb, then its re-fetch
+    ASSERT_EQ(2U, std::size(requests));
+    EXPECT_EQ("torrent_verify", requests.front().method);
+    EXPECT_EQ((Session::Ids{ 2, 3 }), requests.front().ids);
+}
+
 // A toolkit's event queue outlives the Session, so a torrent_get reply may be delivered after it is gone.
 TEST_F(AppSessionRpcTest, aTorrentReplyToADestroyedSessionDoesNothing)
 {

@@ -283,6 +283,8 @@ public:
     void stop_torrents(Ids ids);
     void start_all_torrents();
     void stop_all_torrents();
+    // Leaves out a listed torrent unless it `Torrent::can_verify()`:
+    // sessions before 4.0.1 stop such a torrent and verify it anyway.
     void verify_torrents(Ids ids);
     void reannounce_torrents(Ids ids);
     void queue_move_top(Ids ids);

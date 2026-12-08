@@ -694,6 +694,10 @@ void Session::stop_all_torrents()
 
 void Session::verify_torrents(Ids ids)
 {
+    std::erase_if(ids, [this](tr_torrent_id_t const id) {
+        auto const* const tor = torrents().find(id);
+        return tor != nullptr && !tor->can_verify();
+    });
     send_torrent_verb(TR_KEY_torrent_verify, std::move(ids));
 }
 

@@ -52,6 +52,8 @@ target_sources(${LIBNAME}
         startup-coordinator.cc
         startup-coordinator.h
         sum.h
+        torrent-actions.cc
+        torrent-actions.h
         torrent-creator.cc
         torrent-creator.h
         torrent-details.cc

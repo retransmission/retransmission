@@ -47,40 +47,6 @@ using Ids = TorrentList::Ids;
 
 constexpr auto Now = time_t{ 1'700'000'000 };
 
-// what the tests check in one request body
-struct Request {
-    std::string method;
-    std::vector<std::string> fields;
-    Ids ids;
-    tr_variant::Map params;
-};
-
-[[nodiscard]] Request parse_request(std::string_view const body)
-{
-    auto req = Request{};
-    auto var = tr_variant_serde::json().parse(body);
-    auto* const map = var ? var->get_if<tr_variant::Map>() : nullptr;
-    if (map == nullptr) {
-        return req;
-    }
-
-    req.method = map->value_if<std::string_view>(TR_KEY_method).value_or(""sv);
-    if (auto* const params = map->find_if<tr_variant::Map>(TR_KEY_params); params != nullptr) {
-        if (auto const* const fields = params->find_if<tr_variant::Vector>(TR_KEY_fields); fields != nullptr) {
-            for (auto const& field : *fields) {
-                req.fields.emplace_back(field.value_if<std::string_view>().value_or(""sv));
-            }
-        }
-        if (auto const* const ids = params->find_if<tr_variant::Vector>(TR_KEY_ids); ids != nullptr) {
-            for (auto const& id : *ids) {
-                req.ids.push_back(static_cast<tr_torrent_id_t>(id.value_if<int64_t>().value_or(0)));
-            }
-        }
-        req.params = std::move(*params);
-    }
-    return req;
-}
-
 // the `fields` of a `torrent_get` for `keys`
 [[nodiscard]] std::vector<std::string> field_names(TorrentKeySet const keys)
 {
@@ -97,23 +63,6 @@ protected:
     void SetUp() override
     {
         connect();
-    }
-
-    // take_bodies(), each body parsed into a Request
-    [[nodiscard]] std::vector<Request> take_requests(size_t const n)
-    {
-        auto requests = std::vector<Request>{};
-        for (auto const& body : take_bodies(n)) {
-            requests.push_back(parse_request(body));
-        }
-        return requests;
-    }
-
-    // true if no request reaches the mock for a while
-    [[nodiscard]] bool no_requests()
-    {
-        std::ignore = loop_.quiet_for(50ms);
-        return std::size(server_.request_bodies()) == seen_;
     }
 
     // applies `rows`, and the `removed` ids, as a fetch for some torrents would
