@@ -1027,8 +1027,9 @@ void tr_torrent::init(tr_torrent_builder const& builder)
     builder.init_torrent_priorities(*this);
     builder.init_torrent_wanted(*this);
 
-    // Reuse the resume scan, including a miss, rather than searching the same paths again.
-    refresh_current_dir(resume_helper.first_found_dir_);
+    // A torrent loaded with its progress picks its dir once check_files_at_startup() has looked.
+    auto const check_files = (loaded & tr_resume::Progress) != 0;
+    refresh_current_dir(check_files ? std::optional{ tr::shared_string{} } : std::nullopt);
 
     if ((loaded & tr_resume::Speedlimit) == 0) {
         use_speed_limit(tr_direction::Up, false);
@@ -1046,13 +1047,6 @@ void tr_torrent::init(tr_torrent_builder const& builder)
     if ((loaded & tr_resume::Idlelimit) == 0) {
         set_idle_limit_mode(TR_IDLELIMIT_GLOBAL);
         set_idle_limit_minutes(session->idleLimitMinutes());
-    }
-
-    auto has_any_local_data = std::optional<bool>{};
-    if ((loaded & tr_resume::Progress) != 0) {
-        // if tr_resume::load() loaded progress info, then initCheckedPieces()
-        // has already looked for local data on the filesystem
-        has_any_local_data = std::ranges::any_of(file_mtimes_, [](auto mtime) { return mtime > 0; });
     }
 
     auto const file_path = store_file();
@@ -1092,13 +1086,26 @@ void tr_torrent::init(tr_torrent_builder const& builder)
 
     torrent_announcer = session->announcer_->addTorrent(this, &tr_torrent::on_tracker_response);
 
-    if (auto const has_metainfo = this->has_metainfo(); is_new_torrent && has_metainfo) {
+    auto const has_metainfo = this->has_metainfo();
+    auto const bypass_queue = !has_metainfo; // to fetch metainfo from peers
+    auto const start_if_stable = [bypass_queue](tr_torrent* const tor, std::optional<bool> const has_any_local_data) {
+        if (tor->start_when_stable_) {
+            tor->start(bypass_queue, has_any_local_data);
+        } else {
+            set_local_error_if_files_disappeared(tor, has_any_local_data);
+        }
+    };
+
+    // A new torrent's verify decides its start.
+    if (is_new_torrent && has_metainfo) {
+        if (check_files) {
+            check_files_at_startup({});
+        }
         on_metainfo_completed();
-    } else if (start_when_stable_) {
-        auto const bypass_queue = !has_metainfo; // to fetch metainfo from peers
-        start(bypass_queue, has_any_local_data);
+    } else if (check_files) {
+        check_files_at_startup(start_if_stable);
     } else {
-        set_local_error_if_files_disappeared(this, has_any_local_data);
+        start_if_stable(this, {});
     }
 
     // A kill interrupted this torrent's completion move, so finish it once loading is done.
@@ -3094,31 +3101,57 @@ tr_bitfield const& tr_torrent::ResumeHelper::checked_pieces() const noexcept
     return tor_.checked_pieces_;
 }
 
+// check_files_at_startup() compares these with the files on disk. Until
+// then, a save writes back what was loaded.
 void tr_torrent::ResumeHelper::load_checked_pieces(tr_bitfield const& checked, time_t const* mtimes /*file_count()*/)
 {
     TR_ASSERT(std::size(checked) == tor_.piece_count());
     tor_.checked_pieces_ = checked;
+    tor_.file_mtimes_.assign(mtimes, mtimes + tor_.file_count());
+}
 
-    auto const n_files = tor_.file_count();
-    tor_.file_mtimes_.resize(n_files);
+void tr_torrent::check_files_at_startup(std::function<void(tr_torrent*, bool has_any_local_data)> then)
+{
+    run_in_session_thread_by_id(*this, [then = std::move(then)](tr_torrent* const tor) {
+        auto const lock = tor->unique_lock();
+        auto* const session = tor->session;
+        auto const dir_token = tor->current_dir_token_;
+        session->local_data.find_files(
+            tor->id(),
+            false,
+            [session, then, dir_token](tr_torrent_id_t const id, auto const found) {
+                auto* const torrent = session->torrents().get(id);
+                if (torrent == nullptr || torrent->is_deleting_) {
+                    return;
+                }
 
-    first_found_dir_.emplace();
-    auto const paths = tor_.search_paths();
-    for (size_t file = 0; file < n_files; ++file) {
-        auto const found = tor_.files().find(file, paths);
-        if (found && first_found_dir_->empty()) {
-            *first_found_dir_ = found->base;
-        }
-        auto const mtime = found ? found->last_modified_at : 0;
+                auto first_found_dir = tr::shared_string{};
+                auto const n_files = std::min(std::size(found), std::size(torrent->file_mtimes_));
+                for (size_t file = 0; file < n_files; ++file) {
+                    auto const& found_file = found[file];
+                    if (found_file && first_found_dir.empty()) {
+                        first_found_dir = found_file->base;
+                    }
+                    auto const mtime = found_file ? found_file->last_modified_at : 0;
 
-        tor_.file_mtimes_[file] = mtime;
+                    // if a file has changed, mark its pieces as unchecked
+                    if (mtime == 0 || mtime != torrent->file_mtimes_[file]) {
+                        auto const [piece_begin, piece_end] = torrent->piece_span_for_file(file);
+                        torrent->checked_pieces_.unset_span(piece_begin, piece_end);
+                    }
+                    torrent->file_mtimes_[file] = mtime;
+                }
 
-        // if a file has changed, mark its pieces as unchecked
-        if (mtime == 0 || mtime != mtimes[file]) {
-            auto const [piece_begin, piece_end] = tor_.piece_span_for_file(file);
-            tor_.checked_pieces_.unset_span(piece_begin, piece_end);
-        }
-    }
+                // A change of dirs since the lookup began picks the current dir itself.
+                if (torrent->current_dir_token_ == dir_token) {
+                    torrent->refresh_current_dir(first_found_dir);
+                }
+
+                if (then) {
+                    then(torrent, !first_found_dir.empty());
+                }
+            });
+    });
 }
 
 // ---

@@ -1780,6 +1780,40 @@ TEST_F(TorrentAdminOpsTest, startOfATorrentWithNothingDownloadedDoesntLook)
     });
 }
 
+// A torrent loaded with its progress starts once the short lane has looked
+// at its files. Until then it keeps the checked pieces it loaded, and the
+// pieces of a file changed since they were saved are unchecked after.
+TEST_F(TorrentAdminOpsTest, aLoadedTorrentStartsOnceItsFilesAreLookedAt)
+{
+    auto builder = zeroFileOnDiskBuilder();
+    builder.set_paused(false);
+    EXPECT_TRUE(builder.save(builder.metainfo().torrent_file(session_->torrentDir())));
+
+    // the file has changed since this was saved
+    auto mtimes = tr_variant::Vector{};
+    mtimes.emplace_back(int64_t{ 1 });
+    auto progress = tr_variant::Map{ 3U };
+    progress.try_emplace(TR_KEY_mtimes, std::move(mtimes));
+    progress.try_emplace(TR_KEY_pieces, tr_variant::unmanaged_string("all"sv));
+    progress.try_emplace(TR_KEY_blocks, tr_variant::unmanaged_string("all"sv));
+    auto resume = tr_variant::Map{ 1U };
+    resume.try_emplace(TR_KEY_progress, std::move(progress));
+    auto serde = tr_variant_serde::benc();
+    EXPECT_TRUE(serde.to_file(tr_variant{ std::move(resume) }, builder.metainfo().resume_file(session_->resumeDir())));
+
+    auto* const tor = tr_torrentNew(&builder, nullptr);
+    ASSERT_NE(nullptr, tor);
+    blockingRunInSessionThread([&] {
+        EXPECT_FALSE(tor->is_running());
+        EXPECT_TRUE(tor->is_piece_checked(0U));
+
+        ASSERT_TRUE(stepShortLane());
+        deliver();
+        EXPECT_FALSE(tor->is_piece_checked(0U));
+        EXPECT_TRUE(tor->is_running());
+    });
+}
+
 // Set Location without a move leaves the short lane to find which of the
 // torrent's dirs holds its files. Until then, it's the incomplete dir.
 TEST_F(TorrentAdminOpsTest, setLocationWithoutAMoveFindsTheFilesOnTheShortLane)
@@ -3392,7 +3426,10 @@ TEST_F(IncompleteDirWorkersTest, aDownloadThatCompletesDuringTheCloseLeavesTheIn
     auto const* const reloaded = session_->torrents().get(hash);
     ASSERT_NE(nullptr, reloaded);
     EXPECT_TRUE(reloaded->is_done());
-    EXPECT_EQ(download_dir, reloaded->current_dir().sv());
+    // the short lane finds it there after the torrent loads
+    EXPECT_TRUE(waitForInSessionThread(
+        [reloaded, &download_dir] { return reloaded->current_dir().sv() == download_dir; },
+        MaxWaitMsec));
 }
 
 TEST_F(UploadTest, servesEveryRequestedBlock)

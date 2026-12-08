@@ -120,8 +120,6 @@ struct tr_torrent {
         }
 
         tr_torrent& tor_;
-        // Disengaged until the resume file scan runs; an empty string means no file was found.
-        std::optional<tr::shared_string> first_found_dir_;
     };
 
     class CumulativeCount
@@ -1433,6 +1431,11 @@ private:
     // Only then are same-named files left in the incomplete dir known to be
     // this torrent's copies, and cleared.
     void finish_completion(bool recent_change, bool was_running, bool after_kill = false) const;
+
+    // Once the short lane has looked at the files, unchecks the pieces of
+    // those changed since the resume file was saved, picks the current dir
+    // from where they are, and calls `then` with whether it found any.
+    void check_files_at_startup(std::function<void(tr_torrent*, bool has_any_local_data)> then);
 
     // What start() changed, for a start that finds no data to put back.
     struct StartUndo {

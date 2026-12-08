@@ -554,6 +554,7 @@ TEST_F(ResumeTest, currentDirectoryUsesFirstFileFoundWhileLoadingProgress)
     auto builder = tr_torrent_builder{ session_ };
     auto const* const tor = torrentInit(builder, file_sizes, std::move(map));
     ASSERT_NE(nullptr, tor);
+    waitForLoadToSettle(tor);
     EXPECT_EQ(incomplete.sv(), tor->incomplete_dir().sv());
     EXPECT_EQ(session_->downloadDir(), tor->current_dir().sv());
 }
@@ -589,6 +590,8 @@ TEST_F(ResumeTest, savedMtimesListWrittenWithoutZeroLengthFiles)
 
     auto builder = tr_torrent_builder{ session_ };
     auto const* const tor = torrentInit(builder, file_sizes, std::move(map));
+    ASSERT_NE(nullptr, tor);
+    waitForLoadToSettle(tor);
 
     EXPECT_FALSE(tor->is_piece_checked(0)); // f0
     EXPECT_FALSE(tor->is_piece_checked(1)); // f1 and f2
@@ -608,6 +611,7 @@ TEST_F(ResumeTest, savedMtimesListOfUnusableLength)
     auto builder = tr_torrent_builder{ session_ };
     auto const* const tor = torrentInit(builder, file_sizes, checkedProgress(mtimeList(mtimes)));
     ASSERT_NE(nullptr, tor);
+    waitForLoadToSettle(tor);
     EXPECT_FALSE(tor->is_piece_checked(0));
     EXPECT_FALSE(tor->is_piece_checked(1));
     EXPECT_FALSE(tor->is_piece_checked(2));
@@ -623,6 +627,7 @@ TEST_F(ResumeTest, savedMtimesListLongerThanFileCount)
     auto builder = tr_torrent_builder{ session_ };
     auto const* const tor = torrentInit(builder, file_sizes, checkedProgress(mtimeList(mtimes)));
     ASSERT_NE(nullptr, tor);
+    waitForLoadToSettle(tor);
     EXPECT_FALSE(tor->is_piece_checked(0));
     EXPECT_FALSE(tor->is_piece_checked(1));
 }
@@ -640,6 +645,7 @@ TEST_F(ResumeTest, savedMtimesUnusableEntry)
     auto builder = tr_torrent_builder{ session_ };
     auto const* const tor = torrentInit(builder, file_sizes, checkedProgress(std::move(mtime_list)));
     ASSERT_NE(nullptr, tor);
+    waitForLoadToSettle(tor);
     EXPECT_TRUE(tor->is_piece_checked(0));
     EXPECT_FALSE(tor->is_piece_checked(1));
     EXPECT_TRUE(tor->is_piece_checked(2));
