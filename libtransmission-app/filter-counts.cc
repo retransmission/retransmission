@@ -62,6 +62,16 @@ std::string FilterCounts::Site::display_name() const
     return std::empty(name) ? std::string{} : tr_strupper(name.substr(0, 1)) + std::string{ name.substr(1) };
 }
 
+std::optional<size_t> FilterCounts::site_row(std::string_view const sitename) const
+{
+    auto const iter = std::ranges::lower_bound(sites_, sitename, {}, [](Site const& site) { return site.sitename.sv(); });
+    if (iter == std::end(sites_) || iter->sitename != sitename) {
+        return {};
+    }
+
+    return static_cast<size_t>(std::distance(std::begin(sites_), iter));
+}
+
 std::optional<size_t> FilterCounts::selected_site() const
 {
     auto const sitename = prefs_.get<std::string, TR_KEY_filter_trackers>();
@@ -69,14 +79,7 @@ std::optional<size_t> FilterCounts::selected_site() const
         return {};
     }
 
-    auto const iter = std::ranges::lower_bound(sites_, std::string_view{ sitename }, {}, [](Site const& site) {
-        return site.sitename.sv();
-    });
-    if (iter == std::end(sites_) || iter->sitename != sitename) {
-        return {};
-    }
-
-    return static_cast<size_t>(std::distance(std::begin(sites_), iter));
+    return site_row(sitename);
 }
 
 void FilterCounts::select_site(std::optional<size_t> const row)

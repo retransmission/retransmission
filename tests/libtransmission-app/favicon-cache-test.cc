@@ -4,11 +4,11 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef> // size_t
 #include <cstdlib> // setenv(), unsetenv()
+#include <ctime> // time_t
 #include <deque>
 #include <functional>
 #include <future>
@@ -19,6 +19,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -30,15 +31,22 @@
 
 #include <gtest/gtest.h>
 
+#include <sigslot/signal.hpp>
+
 #include <libtransmission/net.h>
-#include <libtransmission/types.h> // tr_port
-#include <libtransmission/utils.h> // tr_lib_init()
+#include <libtransmission/quark.h>
+#include <libtransmission/types.h> // tr_port, tr_torrent_id_t
+#include <libtransmission/variant.h>
+#include <libtransmission/web-utils.h> // tr_urlParse()
 #include <libtransmission/web.h> // tr_web::MaxTotalConnections
 
 #include "libtransmission-app/favicon-cache.h"
+#include "libtransmission-app/prefs.h"
+#include "libtransmission-app/torrent-list.h"
 
 #include "../libtransmission/loopback-server.h"
 #include "test-fixtures.h"
+#include "torrent-get-helpers.h"
 
 using namespace std::literals;
 
@@ -47,6 +55,12 @@ namespace
 
 // the body that test servers send for an icon
 auto constexpr IconData = "icon"sv;
+
+// a test server's handler that sends an icon
+void reply_icon(evhttp_request* const req)
+{
+    tr::test::LoopbackServer::reply(req, HTTP_OK, "OK", IconData);
+}
 
 // only IconData decodes; a default-constructed one is the no-icon placeholder
 struct TestIcon {
@@ -102,14 +116,13 @@ public:
         return true;
     }
 
-    // Runs the queued tasks and drops any posted later.
-    size_t close()
+    // Runs the queued tasks. Returns how many ran.
+    size_t run_queued()
     {
         auto tasks = std::deque<Task>{};
 
         {
             auto const lock = std::scoped_lock{ mutex_ };
-            closed_ = true;
             std::swap(tasks, tasks_);
         }
 
@@ -118,6 +131,17 @@ public:
         }
 
         return std::size(tasks);
+    }
+
+    // Runs the queued tasks and drops any posted later.
+    size_t close()
+    {
+        {
+            auto const lock = std::scoped_lock{ mutex_ };
+            closed_ = true;
+        }
+
+        return run_queued();
     }
 
 private:
@@ -179,11 +203,48 @@ protected:
         g_ui_queue = nullptr;
     }
 
+    // lists torrent `id` with a tracker at each of `announce_urls`; the other torrents stay listed
+    void list(tr_torrent_id_t const id, std::vector<std::string> const& announce_urls)
+    {
+        auto trackers = tr_variant::Vector{};
+        for (auto const& url : announce_urls) {
+            trackers.emplace_back(make_tracker(url));
+        }
+
+        auto args = make_args(make_list(make_row(id, kv(TR_KEY_trackers, std::move(trackers)))));
+        torrents_.update(args, tr::app::TorrentList::Coverage::Partial, now_++);
+    }
+
+    // records in `answers_` each site that `cache` answers
+    [[nodiscard]] sigslot::scoped_connection record_answers(tr::app::FaviconCache<TestIcon>& cache)
+    {
+        return cache.site_answered.connect_scoped([this](std::string_view const sitename) { answers_.emplace_back(sitename); });
+    }
+
+    // runs UI tasks until `sitename` is answered; false if `timeout` passes first
+    [[nodiscard]] bool wait_for_answer(std::string_view const sitename, std::chrono::seconds const timeout = 30s)
+    {
+        return ui_queue_.run_until(
+            [this, sitename] { return std::ranges::find(answers_, sitename) != std::end(answers_); },
+            timeout);
+    }
+
     UiQueue ui_queue_;
+    std::vector<std::string> answers_;
+    tr::app::Prefs prefs_;
+    tr::app::TorrentList torrents_{ prefs_ };
+    time_t now_ = 1;
 };
 
+// the sitename of a tracker at `url`, which `FaviconCache` files its icon under
+[[nodiscard]] std::string sitename_of(std::string_view const url)
+{
+    auto const parsed = tr_urlParse(url);
+    return parsed ? std::string{ parsed->sitename } : std::string{};
+}
+
 // the test servers listen elsewhere, so no fetch here finds an icon
-auto constexpr AnnounceUrl = "http://127.0.0.1:80/announce"sv;
+auto constexpr AnnounceUrl = "http://127.0.0.1:80/announce";
 
 // Never accepts a connection, so its fetches hang until they time out.
 // The kernel still completes each handshake, so each fetch holds a connection.
@@ -245,7 +306,7 @@ TestIcon FaviconCache<TestIcon>::create_from_data(void const* const data, size_t
 }
 
 template<>
-std::string FaviconCache<TestIcon>::app_cache_dir() const
+std::string FaviconCache<TestIcon>::user_cache_dir() const
 {
     return g_cache_dir;
 }
@@ -265,99 +326,69 @@ constexpr std::chrono::seconds FaviconCache<TestIcon>::fetch_timeout() noexcept
 
 } // namespace tr::app
 
-TEST_F(FaviconCacheTest, callbackRunsOnUiThreadWhenNoIconFound)
+TEST_F(FaviconCacheTest, answersOnUiThreadWhenNoIconFound)
 {
     // The curl thread releases each fetch callback after its UI task is gone.
     // Anything the two share is destroyed on the curl thread.
     ui_queue_.wait_for_run = true;
 
     auto const ui_thread_id = std::this_thread::get_id();
-    auto n_calls = 0;
-    auto callback_thread_id = std::thread::id{};
-    auto got_icon = true;
+    auto answers = std::vector<std::string>{};
+    auto answer_thread_id = std::thread::id{};
 
-    auto cache = tr::app::FaviconCache<TestIcon>{};
-    cache.load(AnnounceUrl, [&](TestIcon const* const icon) {
-        ++n_calls;
-        callback_thread_id = std::this_thread::get_id();
-        got_icon = icon != nullptr;
+    auto cache = tr::app::FaviconCache<TestIcon>{ torrents_ };
+    auto const connection = cache.site_answered.connect_scoped([&](std::string_view const sitename) {
+        answers.emplace_back(sitename);
+        answer_thread_id = std::this_thread::get_id();
     });
+    list(1, { AnnounceUrl });
 
-    EXPECT_TRUE(ui_queue_.run_until([&n_calls] { return n_calls > 0; }, 30s));
+    EXPECT_TRUE(ui_queue_.run_until([&answers] { return !std::empty(answers); }, 30s));
     ui_queue_.close();
 
-    EXPECT_EQ(1, n_calls);
-    EXPECT_EQ(ui_thread_id, callback_thread_id);
-    EXPECT_FALSE(got_icon);
-}
-
-TEST_F(FaviconCacheTest, loadWhileFetchingWaitsForTheAnswer)
-{
-    // two trackers on one site
-    static auto constexpr Urls = std::array{ AnnounceUrl, "udp://127.0.0.1:80/announce"sv };
-
-    auto const ui_thread_id = std::this_thread::get_id();
-    auto n_calls = std::array<int, std::size(Urls)>{};
-    auto callback_thread_ids = std::array<std::thread::id, std::size(Urls)>{};
-    auto got_icon = std::array<bool, std::size(Urls)>{};
-
-    auto cache = tr::app::FaviconCache<TestIcon>{};
-    for (size_t i = 0; i < std::size(Urls); ++i) {
-        cache.load(Urls[i], [&, i](TestIcon const* const icon) {
-            ++n_calls[i];
-            callback_thread_ids[i] = std::this_thread::get_id();
-            got_icon[i] = icon != nullptr;
-        });
-    }
-
-    // no fetch has been answered yet
-    EXPECT_EQ(decltype(n_calls){}, n_calls);
-
-    EXPECT_TRUE(ui_queue_.run_until([&n_calls] { return std::ranges::count(n_calls, 0) == 0; }, 30s));
-    ui_queue_.close();
-
-    auto expected_calls = decltype(n_calls){};
-    expected_calls.fill(1);
-    EXPECT_EQ(expected_calls, n_calls);
-    auto expected_thread_ids = decltype(callback_thread_ids){};
-    expected_thread_ids.fill(ui_thread_id);
-    EXPECT_EQ(expected_thread_ids, callback_thread_ids);
-    EXPECT_EQ(decltype(got_icon){}, got_icon);
+    EXPECT_EQ(std::vector{ sitename_of(AnnounceUrl) }, answers);
+    EXPECT_EQ(ui_thread_id, answer_thread_id);
+    EXPECT_FALSE(cache.find(sitename_of(AnnounceUrl)));
 }
 
 TEST_F(FaviconCacheTest, destroyWhileFetching)
 {
-    auto n_calls = 0;
-    auto cache = std::make_unique<tr::app::FaviconCache<TestIcon>>();
-    cache->load(AnnounceUrl, [&n_calls](TestIcon const* /*icon*/) { ++n_calls; });
+    auto cache = std::make_unique<tr::app::FaviconCache<TestIcon>>(torrents_);
+    auto const recording = record_answers(*cache);
+    list(1, { AnnounceUrl });
 
     // destruction cancels the fetches, which still queue their UI tasks
     cache.reset();
 
     EXPECT_LT(0U, ui_queue_.close());
-    EXPECT_EQ(0, n_calls);
+    EXPECT_EQ(std::vector<std::string>{}, answers_);
 }
 
 TEST_F(FaviconCacheTest, sitesAreMarkedScrapedWhenAnswered)
 {
-    // a new cache answers a site marked scraped at once, with its placeholder
-    auto const is_marked_scraped = [] {
-        auto answered = false;
-        auto cache = tr::app::FaviconCache<TestIcon>{};
-        cache.load(AnnounceUrl, [&answered](TestIcon const* /*icon*/) { answered = true; });
-        return answered;
+    list(1, { AnnounceUrl });
+
+    // A new cache fetches the listed site unless it is marked scraped.
+    // Destroying a cache that is fetching queues its fetches' UI tasks.
+    auto const is_marked_scraped = [this] {
+        ui_queue_.run_queued();
+        {
+            auto const cache = tr::app::FaviconCache<TestIcon>{ torrents_ };
+        }
+        return ui_queue_.run_queued() == 0U;
     };
 
     // quit before the site is answered
-    auto cache = std::make_unique<tr::app::FaviconCache<TestIcon>>();
-    cache->load(AnnounceUrl, [](TestIcon const* /*icon*/) {});
-    cache.reset();
+    {
+        auto const cache = tr::app::FaviconCache<TestIcon>{ torrents_ };
+    }
     EXPECT_FALSE(is_marked_scraped());
 
-    auto answered = false;
-    cache = std::make_unique<tr::app::FaviconCache<TestIcon>>();
-    cache->load(AnnounceUrl, [&answered](TestIcon const* /*icon*/) { answered = true; });
-    EXPECT_TRUE(ui_queue_.run_until([&answered] { return answered; }, 30s));
+    {
+        auto cache = tr::app::FaviconCache<TestIcon>{ torrents_ };
+        auto const recording = record_answers(cache);
+        EXPECT_TRUE(wait_for_answer(sitename_of(AnnounceUrl)));
+    }
     EXPECT_TRUE(is_marked_scraped());
 
     ui_queue_.close();
@@ -371,20 +402,22 @@ TEST_F(FaviconCacheTest, sitesQueuedForAConnectionAreAnswered)
     // 8 http and 8 https fetches per site; enough sites that both kinds wait
     static auto constexpr NumSites = (tr_web::MaxTotalConnections - tr_web::MaxHostConnections) / 8U + 1U;
 
-    auto n_calls = std::array<int, NumSites>{};
-    auto cache = tr::app::FaviconCache<TestIcon>{};
+    auto urls = std::vector<std::string>{};
+    auto expected = std::vector<std::string>{};
     for (size_t i = 0; i < NumSites; ++i) {
-        cache.load(fmt::format("http://127.0.0.{:d}:81/announce", i + 1U), [&n_calls, i](TestIcon const* /*icon*/) {
-            ++n_calls[i];
-        });
+        expected.emplace_back(sitename_of(urls.emplace_back(fmt::format("http://127.0.0.{:d}:81/announce", i + 1U))));
     }
 
-    EXPECT_TRUE(ui_queue_.run_until([&n_calls] { return std::ranges::count(n_calls, 0) == 0; }, 60s));
+    auto cache = tr::app::FaviconCache<TestIcon>{ torrents_ };
+    auto const recording = record_answers(cache);
+    list(1, urls);
+
+    EXPECT_TRUE(ui_queue_.run_until([&] { return std::size(answers_) >= std::size(expected); }, 60s));
     ui_queue_.close();
 
-    auto expected = decltype(n_calls){};
-    expected.fill(1);
-    EXPECT_EQ(expected, n_calls);
+    std::ranges::sort(answers_);
+    std::ranges::sort(expected);
+    EXPECT_EQ(expected, answers_);
 #endif
 }
 
@@ -393,24 +426,23 @@ TEST_F(FaviconCacheTest, fetchesWaitingForAConnectionKeepTheirTimeout)
 #if !defined(__linux__) && !defined(_WIN32)
     GTEST_SKIP() << "127.0.0.2 and up are not loopback addresses here";
 #else
-    tr_lib_init(); // sockets need it on Windows
-
-    auto answered = false;
-    auto got_icon = false;
-
     // Each silent site sends at least 8 fetches that hang until they time out:
     // http and https, 4 suffixes each, on its port. Its port-80 fetches find no server.
     // Without the cache's limits, together they would take every connection that tr_web allows.
     // With them, the http limit binds: this site's http fetches wait behind the silent ones'.
     static auto constexpr NumSilentSites = (tr_web::MaxTotalConnections + 7U) / 8U;
     auto silent_servers = std::deque<SilentServer>{};
-    auto cache = tr::app::FaviconCache<TestIcon>{};
+    auto silent_urls = std::vector<std::string>{};
     for (size_t i = 0; i < NumSilentSites; ++i) {
         auto const host = fmt::format("127.0.0.{:d}", i + 2U);
         auto const port = silent_servers.emplace_back(*tr_address::from_string(host)).port();
         ASSERT_TRUE(port);
-        cache.load(fmt::format("http://{:s}:{:d}/announce", host, port->host()), [](TestIcon const* /*icon*/) {});
+        silent_urls.emplace_back(fmt::format("http://{:s}:{:d}/announce", host, port->host()));
     }
+
+    auto cache = tr::app::FaviconCache<TestIcon>{ torrents_ };
+    auto const recording = record_answers(cache);
+    list(1, silent_urls);
 
     // This site's fetches wait for the silent ones to time out.
     // A fetch that waited in curl's queue would time out before the first reply, sent after 200 ms.
@@ -420,15 +452,14 @@ TEST_F(FaviconCacheTest, fetchesWaitingForAConnectionKeepTheirTimeout)
     ASSERT_TRUE(server);
     server->setHandler([&first_reply](evhttp_request* const req) {
         std::call_once(first_reply, [] { std::this_thread::sleep_for(200ms); });
-        tr::test::LoopbackServer::reply(req, HTTP_OK, "OK", IconData);
+        reply_icon(req);
     });
-    cache.load(server->url("/announce"), [&](TestIcon const* const icon) {
-        answered = true;
-        got_icon = icon != nullptr;
-    });
+    auto const icon_url = server->url("/announce");
+    list(2, { icon_url });
 
-    EXPECT_TRUE(ui_queue_.run_until([&answered] { return answered; }, 30s));
-    EXPECT_TRUE(got_icon);
+    auto const sitename = sitename_of(icon_url);
+    EXPECT_TRUE(wait_for_answer(sitename));
+    EXPECT_TRUE(cache.find(sitename));
     ui_queue_.close();
 #endif
 }
@@ -438,8 +469,6 @@ TEST_F(FaviconCacheTest, fetchesWaitingForAProxyConnectionKeepTheirTimeout)
 #if !defined(__linux__) && !defined(_WIN32)
     GTEST_SKIP() << "127.0.0.2 and up are not loopback addresses here";
 #else
-    tr_lib_init(); // sockets need it on Windows
-
     // Each silent site sends 8 plain-http fetches through the proxy: 4 suffixes on each of its 2 ports.
     // Together they need every connection that curl allows the proxy.
     // Their https fetches skip the proxy and find no server.
@@ -455,7 +484,7 @@ TEST_F(FaviconCacheTest, fetchesWaitingForAProxyConnectionKeepTheirTimeout)
     proxy->setHandler([&first_reply, icon_host](evhttp_request* const req) {
         if (auto const* const host = evhttp_request_get_host(req); host != nullptr && host == icon_host) {
             std::call_once(first_reply, [] { std::this_thread::sleep_for(200ms); });
-            tr::test::LoopbackServer::reply(req, HTTP_OK, "OK", IconData);
+            reply_icon(req);
         }
     });
     // a no_proxy that covers loopback would bypass the proxy
@@ -463,20 +492,87 @@ TEST_F(FaviconCacheTest, fetchesWaitingForAProxyConnectionKeepTheirTimeout)
     unsetenv("no_proxy");
     unsetenv("NO_PROXY");
 
-    auto cache = tr::app::FaviconCache<TestIcon>{};
+    auto silent_urls = std::vector<std::string>{};
     for (size_t i = 0; i < NumSilentSites; ++i) {
-        cache.load(fmt::format("http://127.0.0.{:d}:81/announce", i + 2U), [](TestIcon const* /*icon*/) {});
+        silent_urls.emplace_back(fmt::format("http://127.0.0.{:d}:81/announce", i + 2U));
     }
 
-    auto answered = false;
-    auto got_icon = false;
-    cache.load(fmt::format("http://{:s}:81/announce", icon_host), [&](TestIcon const* const icon) {
-        answered = true;
-        got_icon = icon != nullptr;
-    });
+    auto cache = tr::app::FaviconCache<TestIcon>{ torrents_ };
+    auto const recording = record_answers(cache);
+    list(1, silent_urls);
+    auto const icon_url = fmt::format("http://{:s}:81/announce", icon_host);
+    list(2, { icon_url });
 
-    EXPECT_TRUE(ui_queue_.run_until([&answered] { return answered; }, 30s));
-    EXPECT_TRUE(got_icon);
+    auto const sitename = sitename_of(icon_url);
+    EXPECT_TRUE(wait_for_answer(sitename));
+    EXPECT_TRUE(cache.find(sitename));
     ui_queue_.close();
 #endif
+}
+
+TEST_F(FaviconCacheTest, fetchesTheSitesOfListedTrackers)
+{
+    auto server = tr::test::LoopbackServer::create();
+    ASSERT_TRUE(server);
+    server->setHandler(reply_icon);
+    auto const announce_url = server->url("/announce");
+    auto const sitename = sitename_of(announce_url);
+
+    auto cache = tr::app::FaviconCache<TestIcon>{ torrents_ };
+    auto const recording = record_answers(cache);
+
+    // a torrent without trackers, then the same torrent with one
+    list(1, {});
+    list(1, { announce_url });
+
+    EXPECT_TRUE(wait_for_answer(sitename));
+    ui_queue_.close();
+
+    EXPECT_EQ(std::vector{ sitename }, answers_);
+    EXPECT_TRUE(cache.find(sitename));
+}
+
+TEST_F(FaviconCacheTest, fetchesTheSitesListedBeforeConstruction)
+{
+    auto server = tr::test::LoopbackServer::create();
+    ASSERT_TRUE(server);
+    server->setHandler(reply_icon);
+    auto const announce_url = server->url("/announce");
+    auto const sitename = sitename_of(announce_url);
+    list(1, { announce_url });
+
+    auto cache = tr::app::FaviconCache<TestIcon>{ torrents_ };
+    auto const recording = record_answers(cache);
+
+    EXPECT_TRUE(wait_for_answer(sitename));
+    ui_queue_.close();
+
+    EXPECT_EQ(std::vector{ sitename }, answers_);
+    EXPECT_TRUE(cache.find(sitename));
+}
+
+TEST_F(FaviconCacheTest, fetchesASiteFromTheFirstTrackerListedOnIt)
+{
+    // two trackers on one site; only the second one's host has an icon
+    auto first = tr::test::LoopbackServer::create();
+    ASSERT_TRUE(first);
+    auto second = tr::test::LoopbackServer::create();
+    ASSERT_TRUE(second);
+    second->setHandler(reply_icon);
+    auto const first_url = first->url("/announce");
+    auto const second_url = second->url("/announce");
+    auto const sitename = sitename_of(first_url);
+    ASSERT_EQ(sitename, sitename_of(second_url));
+
+    auto cache = tr::app::FaviconCache<TestIcon>{ torrents_ };
+    auto const recording = record_answers(cache);
+    list(1, { first_url });
+    list(2, { second_url });
+
+    // the site's one fetch, from the first tracker's host
+    EXPECT_TRUE(wait_for_answer(sitename));
+    ui_queue_.close();
+
+    EXPECT_EQ(std::vector{ sitename }, answers_);
+    EXPECT_FALSE(cache.find(sitename));
 }

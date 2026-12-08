@@ -40,9 +40,9 @@ Icon FaviconCache<Icon>::create_from_data(void const* data, size_t datalen) cons
 }
 
 template<>
-std::string FaviconCache<Icon>::app_cache_dir() const // NOLINT(readability-identifier-naming)
+std::string FaviconCache<Icon>::user_cache_dir() const // NOLINT(readability-identifier-naming)
 {
-    return QStandardPaths::writableLocation(QStandardPaths::CacheLocation).toStdString();
+    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation).toStdString();
 }
 
 template<>

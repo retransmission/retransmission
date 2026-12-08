@@ -13,7 +13,6 @@
 
 #include <sigslot/signal.hpp>
 
-#include <QtCore/QPointer>
 #include <QtCore/QTranslator>
 #include <QtCore/QVariant>
 
@@ -80,25 +79,10 @@ public:
     // then returns when the session has finished closing, which can take many seconds.
     void shutdown();
 
-    [[nodiscard]] QPixmap find_favicon(std::string_view const sitename) const
+    [[nodiscard]] tr::app::FaviconCache<QPixmap>& favicon_cache() const noexcept
     {
-        auto const* const icon = favicon_cache_.find(sitename);
-        return icon != nullptr ? *icon : QPixmap{};
+        return *favicon_cache_;
     }
-
-    void load_favicon(std::string_view const url)
-    {
-        auto weak_self = QPointer<Application>{ this };
-
-        favicon_cache_.load(url, [weak_self = std::move(weak_self)](QPixmap const* /*favicon_or_nullptr*/) {
-            if (!weak_self.isNull()) {
-                weak_self.data()->faviconsChanged();
-            }
-        });
-    }
-
-signals:
-    void faviconsChanged();
 
 private slots:
 #ifdef QT_DBUS_LIB
@@ -132,15 +116,13 @@ private:
     [[nodiscard]] QStringList getNames(std::span<tr_torrent_id_t const> ids) const;
     void notifyTorrentAdded(tr::app::Torrent const& tor) const;
 
-    // the favicons of a torrent's trackers
-    void loadFavicons(tr::app::Torrent const& tor);
-
     Prefs& prefs_;
 
     QtTimerMaker timer_maker_;
     QtDirMonitorMaker dir_monitor_maker_;
     LocalInstance interop_instance_; // before session_, which publishes it
     std::unique_ptr<Session> session_;
+    std::unique_ptr<tr::app::FaviconCache<QPixmap>> favicon_cache_; // follows `session_`'s torrents
     std::unique_ptr<tr::app::SessionPoller> poller_;
     std::unique_ptr<TorrentModel> model_;
     std::unique_ptr<MainWindow> window_;
@@ -148,7 +130,6 @@ private:
     QTranslator qt_translator_;
     QTranslator app_translator_;
 
-    tr::app::FaviconCache<QPixmap> favicon_cache_;
     sigslot::scoped_connection torrents_connection_;
     sigslot::scoped_connection contended_connection_;
     sigslot::scoped_connection close_requested_connection_;

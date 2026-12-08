@@ -96,7 +96,7 @@ private:
     Glib::RefPtr<SortListModel<Torrent>> sorted_model_;
     Glib::RefPtr<TorrentSorter> sorter_ = TorrentSorter::create();
 
-    FaviconCache<Glib::RefPtr<Gdk::Pixbuf>> favicon_cache_;
+    FaviconCache<Glib::RefPtr<Gdk::Pixbuf>> favicon_cache_{ core_.torrents() };
 };
 
 Glib::RefPtr<Session> Session::Impl::get_core_ptr() const

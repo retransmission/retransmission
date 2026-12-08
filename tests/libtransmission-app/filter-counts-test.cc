@@ -158,6 +158,18 @@ TEST_F(AppFilterCountsTest, capitalizesSiteNames)
     EXPECT_EQ(""s, site(""sv, 1).display_name());
 }
 
+TEST_F(AppFilterCountsTest, findsASitesRowByName)
+{
+    update(make_torrent(1, TR_STATUS_SEED, { "a.example"sv, "c.example"sv }));
+    auto const counts = FilterCounts{ list_, prefs_ };
+
+    EXPECT_EQ(0U, counts.site_row("a.example"sv));
+    EXPECT_EQ(1U, counts.site_row("c.example"sv));
+    EXPECT_EQ(std::nullopt, counts.site_row(""sv));
+    EXPECT_EQ(std::nullopt, counts.site_row("b.example"sv));
+    EXPECT_EQ(std::nullopt, counts.site_row("d.example"sv));
+}
+
 TEST_F(AppFilterCountsTest, mirrorsSitesRowForRow)
 {
     update(make_torrent(1, TR_STATUS_SEED, { "a.example"sv }), make_torrent(2, TR_STATUS_SEED, { "c.example"sv }));

@@ -1360,23 +1360,6 @@ tr::app::Torrent const* DetailsDialog::Impl::tracker_list_get_current_torrent() 
     return nullptr;
 }
 
-namespace
-{
-
-void favicon_ready_cb(Glib::RefPtr<Gdk::Pixbuf> const* const pixbuf, Gtk::TreeRowReference& reference)
-{
-    // invalid if the tracker's row was removed before the icon arrived
-    if (pixbuf == nullptr || *pixbuf == nullptr || !reference.is_valid()) {
-        return;
-    }
-
-    if (auto const iter = reference.get_model()->get_iter(reference.get_path()); iter) {
-        (*iter)[tracker_cols.favicon] = *pixbuf;
-    }
-}
-
-} // namespace
-
 void DetailsDialog::Impl::refreshTracker(std::vector<tr::app::Torrent const*> const& torrents)
 {
     std::ostringstream gstr;
@@ -1405,13 +1388,7 @@ void DetailsDialog::Impl::refreshTracker(std::vector<tr::app::Torrent const*> co
                 (*iter)[tracker_cols.tracker_id] = static_cast<int>(tracker.id);
                 (*iter)[tracker_cols.key] = key;
 
-                auto const p = store->get_path(iter);
-                hash.try_emplace(key, Gtk::TreeRowReference(store, p));
-                core_->favicon_cache().load(
-                    tracker.announce.sv(),
-                    [ref = Gtk::TreeRowReference(store, p)](auto const* pixbuf_refptr) mutable {
-                        favicon_ready_cb(pixbuf_refptr, ref);
-                    });
+                hash.try_emplace(key, Gtk::TreeRowReference(store, store->get_path(iter)));
             }
         }
     }
@@ -1430,6 +1407,7 @@ void DetailsDialog::Impl::refreshTracker(std::vector<tr::app::Torrent const*> co
             (*iter)[tracker_cols.text] = gstr.str();
             (*iter)[tracker_cols.is_backup] = tracker.is_backup;
             (*iter)[tracker_cols.tracker_id] = static_cast<int>(tracker.id);
+            (*iter)[tracker_cols.favicon] = core_->favicon_cache().find(tracker.sitename.sv());
             (*iter)[tracker_cols.was_updated] = true;
         }
     }

@@ -9,6 +9,7 @@
 #include <cstddef> // size_t
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <sigslot/signal.hpp>
@@ -65,6 +66,9 @@ public:
     {
         return sites_;
     }
+
+    // the row in `sites()` of `sitename`; nullopt if it isn't listed
+    [[nodiscard]] std::optional<size_t> site_row(std::string_view sitename) const;
 
     // the row in `sites()` of the tracker filter's site; nullopt when no site is filtered, or it isn't listed
     [[nodiscard]] std::optional<size_t> selected_site() const;
