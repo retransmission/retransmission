@@ -305,7 +305,7 @@ TEST(AppScheduleDayChoicesTest, listsTheGroupsThenTheWeekFromItsFirstDay)
                      TR_SCHED_FRI,
                      TR_SCHED_SAT,
                      TR_SCHED_SUN }),
-        schedule_day_choices(TR_SCHED_MON));
+        schedule_day_choices(1)); // Monday
 
     EXPECT_EQ(
         (std::array{ TR_SCHED_ALL,
@@ -318,12 +318,13 @@ TEST(AppScheduleDayChoicesTest, listsTheGroupsThenTheWeekFromItsFirstDay)
                      TR_SCHED_WED,
                      TR_SCHED_THURS,
                      TR_SCHED_FRI }),
-        schedule_day_choices(TR_SCHED_SAT));
+        schedule_day_choices(6)); // Saturday
 }
 
-TEST(AppScheduleDayChoicesTest, startsOnMondayForAFirstDayThatIsNoDay)
+TEST(AppScheduleDayChoicesTest, startsOnMondayForANumberThatIsNoWeekday)
 {
-    EXPECT_EQ(schedule_day_choices(TR_SCHED_MON), schedule_day_choices(TR_SCHED_WEEKEND));
+    EXPECT_EQ(schedule_day_choices(1), schedule_day_choices(0));
+    EXPECT_EQ(schedule_day_choices(1), schedule_day_choices(8));
 }
 
 // as Glib::Date::Weekday and Qt::DayOfWeek count them
