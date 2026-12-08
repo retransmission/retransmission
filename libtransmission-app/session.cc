@@ -797,8 +797,16 @@ void Session::add_torrent(AddData add, AddOptions options)
 
 void Session::add_created_torrent(std::string_view const torrent_file, std::string_view const top)
 {
+    auto const dir = tr_sys_path_dirname(top);
     auto options = AddOptions{};
-    options.download_dir = tr_sys_path_dirname(top);
+    if (tr_sys_path_is_relative(top) || tr_sys_path_is_relative(dir)) {
+        options.download_dir = tr_sys_path_resolve(dir);
+    }
+
+    if (std::empty(options.download_dir)) {
+        options.download_dir = dir;
+    }
+
     add_torrent(AddData{ torrent_file }, std::move(options));
 }
 

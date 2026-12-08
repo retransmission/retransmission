@@ -1,0 +1,359 @@
+// This file Copyright © Mnemosaic LLC.
+// It may be used under GPLv2 (SPDX: GPL-2.0-only), GPLv3 (SPDX: GPL-3.0-only),
+// or any future license endorsed by Mnemosaic LLC.
+// License text can be found in the licenses/ folder.
+
+#include <cerrno> // ECANCELED
+#include <chrono>
+#include <cstddef> // size_t
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include <fmt/format.h>
+
+#include <gtest/gtest.h>
+
+#include <libtransmission/announce-list.h>
+#include <libtransmission/file-utils.h> // tr_file_save()
+#include <libtransmission/file.h>
+#include <libtransmission/torrent-metainfo.h>
+#include <libtransmission/values.h>
+
+#include "libtransmission-app/session.h"
+#include "libtransmission-app/torrent-creator.h"
+
+#include "../libtransmission/fake-timer.h"
+#include "test-fixtures.h"
+
+namespace
+{
+
+using namespace std::literals;
+using namespace tr::app;
+
+using State = TorrentCreator::Progress::State;
+
+// the default choices, with the .torrent going to `destination_dir`
+[[nodiscard]] constexpr TorrentCreator::Choices choices_for(std::string destination_dir) noexcept
+{
+    auto choices = TorrentCreator::Choices{};
+    choices.destination_dir = std::move(destination_dir);
+    return choices;
+}
+
+[[nodiscard]] bool make_file(std::string const& filename, size_t const size = 1000U)
+{
+    return tr_sys_dir_create(tr_sys_path_dirname(filename), TR_SYS_DIR_CREATE_PARENTS, 0777) &&
+        tr_file_save(filename, std::string(size, 'x'));
+}
+
+// fires the poll timer of the `TorrentCreator` that `timer_maker` made a timer for, as a
+// client's main loop would, until the creator's run ends
+[[nodiscard]] TorrentCreator::Progress const& finish(TorrentCreator const& creator, tr::test::FakeTimerMaker const& timer_maker)
+{
+    auto const& timer = *timer_maker.timers().front();
+    for (
+        auto const deadline = std::chrono::steady_clock::now() + 10s;
+        creator.progress().state == State::Hashing && timer.isRunning() && std::chrono::steady_clock::now() < deadline;) {
+        std::this_thread::sleep_for(1ms);
+        timer.fire();
+    }
+
+    return creator.progress();
+}
+
+class AppTorrentCreatorTest : public SandboxedTest
+{
+protected:
+    [[nodiscard]] std::string path(std::string_view const subpath) const
+    {
+        return fmt::format("{:s}/{:s}", sandbox_dir(), subpath);
+    }
+
+    tr::test::FakeTimerMaker timer_maker_;
+};
+
+} // namespace
+
+TEST_F(AppTorrentCreatorTest, offersPieceSizesFrom16KiBTo256MiB)
+{
+    ASSERT_TRUE(make_file(path("alpha"sv)));
+    auto creator = TorrentCreator{ path("alpha"sv), timer_maker_ };
+
+    EXPECT_EQ(State::Idle, creator.progress().state);
+    EXPECT_FALSE(creator.can_seed());
+
+    // the default for a small torrent is the smallest
+    EXPECT_EQ(TorrentCreator::MinPieceSizeExponent, creator.piece_size_exponent());
+    EXPECT_EQ(16U * 1024U, creator.builder().piece_size());
+
+    creator.set_piece_size_exponent(20);
+    EXPECT_EQ(20, creator.piece_size_exponent());
+    EXPECT_EQ(1024U * 1024U, creator.builder().piece_size());
+
+    creator.set_piece_size_exponent(TorrentCreator::MaxPieceSizeExponent + 1);
+    EXPECT_EQ(256U * 1024U * 1024U, creator.builder().piece_size());
+
+    creator.set_piece_size_exponent(TorrentCreator::MinPieceSizeExponent - 1);
+    EXPECT_EQ(16U * 1024U, creator.builder().piece_size());
+}
+
+TEST_F(AppTorrentCreatorTest, savesTheTorrentWithTheUsersChoices)
+{
+    ASSERT_TRUE(make_file(path("data/My.Show.S01/e01.mkv"sv), 40000U));
+    ASSERT_TRUE(make_file(path("data/My.Show.S01/e02.mkv"sv), 30000U));
+    ASSERT_TRUE(tr_sys_dir_create(path("out"sv), 0, 0777));
+
+    auto creator = TorrentCreator{ path("data/My.Show.S01"sv), timer_maker_ };
+    EXPECT_EQ(2U, creator.builder().file_count());
+    EXPECT_EQ(70000U, creator.builder().total_size());
+    EXPECT_EQ(State::Idle, creator.progress().state);
+    EXPECT_FALSE(creator.can_seed());
+
+    auto constexpr Trackers = "https://alpha.example/announce\n\nhttps://bravo.example/announce\n"sv;
+    EXPECT_FALSE(creator.start(
+        {
+            .destination_dir = path("out"sv),
+            .trackers = std::string{ Trackers },
+            .comment = "a comment",
+            .source = "a source",
+            .is_private = true,
+        }));
+
+    auto const& progress = finish(creator, timer_maker_);
+    ASSERT_EQ(State::Saved, progress.state) << progress.error.message();
+    EXPECT_EQ(tr::Values::Percent(1U, 1U), progress.percent);
+    EXPECT_EQ(70000U, progress.bytes_hashed);
+    EXPECT_TRUE(creator.can_seed());
+
+    // cancelling after saving leaves the saved run alone
+    creator.cancel();
+    EXPECT_EQ(State::Saved, creator.progress().state);
+    EXPECT_TRUE(creator.can_seed());
+
+    // the name keeps every dot: it is the folder's
+    auto metainfo = tr_torrent_metainfo{};
+    ASSERT_TRUE(metainfo.parse_torrent_file(path("out/My.Show.S01.torrent"sv)));
+    EXPECT_EQ("My.Show.S01"sv, metainfo.name());
+    EXPECT_EQ(2U, metainfo.file_count());
+    EXPECT_EQ("a comment"sv, metainfo.comment());
+    EXPECT_EQ("a source"sv, metainfo.source());
+    EXPECT_TRUE(metainfo.is_private());
+    EXPECT_EQ(Trackers, metainfo.announce_list().to_string());
+}
+
+TEST_F(AppTorrentCreatorTest, leavesOutAnEmptyCommentAndSource)
+{
+    ASSERT_TRUE(make_file(path("alpha.iso"sv)));
+
+    auto creator = TorrentCreator{ path("alpha.iso"sv), timer_maker_ };
+    // a trailing separator on `destination_dir` still saves cleanly
+    EXPECT_FALSE(creator.start(choices_for(fmt::format("{:s}/", sandbox_dir()))));
+    ASSERT_EQ(State::Saved, finish(creator, timer_maker_).state);
+
+    // a file's extension stays in the name too
+    auto metainfo = tr_torrent_metainfo{};
+    ASSERT_TRUE(metainfo.parse_torrent_file(path("alpha.iso.torrent"sv)));
+    EXPECT_EQ(""sv, metainfo.comment());
+    EXPECT_EQ(""sv, metainfo.source());
+    EXPECT_FALSE(metainfo.is_private());
+    EXPECT_TRUE(std::empty(metainfo.announce_list()));
+
+#ifndef _WIN32
+    // on POSIX a trailing backslash is part of the folder name, not a path separator
+    auto const backslash_dir = path("out\\"sv);
+    ASSERT_TRUE(tr_sys_dir_create(backslash_dir, 0, 0777));
+    EXPECT_FALSE(creator.start(choices_for(backslash_dir)));
+    ASSERT_EQ(State::Saved, finish(creator, timer_maker_).state);
+    EXPECT_TRUE(tr_sys_path_exists(fmt::format("{:s}/alpha.iso.torrent", backslash_dir)));
+#endif
+}
+
+TEST_F(AppTorrentCreatorTest, pollsUntilTheRunEnds)
+{
+    ASSERT_TRUE(make_file(path("alpha"sv)));
+
+    auto creator = TorrentCreator{ path("alpha"sv), timer_maker_ };
+    auto const& timer = *timer_maker_.timers().front();
+    EXPECT_FALSE(timer.isRunning());
+
+    auto states = std::vector<State>{};
+    auto const connection = creator.progress_changed.connect_scoped([&] { states.push_back(creator.progress().state); });
+
+    EXPECT_FALSE(creator.start(choices_for(sandbox_dir())));
+    EXPECT_TRUE(timer.isRunning());
+    EXPECT_TRUE(timer.is_repeating());
+    EXPECT_EQ(TorrentCreator::PollInterval, timer.interval());
+    ASSERT_FALSE(std::empty(states));
+    EXPECT_EQ(State::Hashing, states.front());
+
+    ASSERT_EQ(State::Saved, finish(creator, timer_maker_).state);
+    EXPECT_FALSE(timer.isRunning());
+    EXPECT_EQ(State::Saved, states.back());
+}
+
+TEST_F(AppTorrentCreatorTest, startsNothingWithABadTracker)
+{
+    ASSERT_TRUE(make_file(path("alpha"sv)));
+
+    auto creator = TorrentCreator{ path("alpha"sv), timer_maker_ };
+    auto choices = choices_for(sandbox_dir());
+    choices.trackers = "https://alpha.example/announce\nbravo\n";
+    EXPECT_EQ(
+        (tr_announce_list::ParseError{ .line = 2U, .kind = tr_announce_list::ParseError::Kind::NotATracker, .url = "bravo" }),
+        creator.start(choices));
+    EXPECT_EQ(State::Idle, creator.progress().state);
+    EXPECT_FALSE(timer_maker_.timers().front()->isRunning());
+    EXPECT_FALSE(tr_sys_path_exists(path("alpha.torrent"sv)));
+}
+
+TEST_F(AppTorrentCreatorTest, aSecondStartReplacesTheFirstRun)
+{
+    ASSERT_TRUE(make_file(path("alpha"sv), 4U * 1024U * 1024U));
+    ASSERT_TRUE(tr_sys_dir_create(path("first"sv), 0, 0777));
+    ASSERT_TRUE(tr_sys_dir_create(path("second"sv), 0, 0777));
+
+    auto creator = TorrentCreator{ path("alpha"sv), timer_maker_ };
+    EXPECT_FALSE(creator.start(choices_for(path("first"sv))));
+    EXPECT_FALSE(creator.start(choices_for(path("second"sv))));
+    ASSERT_EQ(State::Saved, finish(creator, timer_maker_).state);
+    EXPECT_TRUE(tr_sys_path_exists(path("second/alpha.torrent"sv)));
+    EXPECT_FALSE(tr_sys_path_exists(path("first/alpha.torrent"sv)));
+
+    // starting again after saving notifies observers of the reset back to Hashing
+    auto observed = State::Idle;
+    auto const connection = creator.progress_changed.connect_scoped([&] { observed = creator.progress().state; });
+    EXPECT_FALSE(creator.start(choices_for(path("first"sv))));
+    EXPECT_EQ(State::Hashing, observed);
+    EXPECT_FALSE(creator.can_seed());
+    ASSERT_EQ(State::Saved, finish(creator, timer_maker_).state);
+    EXPECT_EQ(State::Saved, observed);
+    EXPECT_TRUE(tr_sys_path_exists(path("first/alpha.torrent"sv)));
+}
+
+TEST_F(AppTorrentCreatorTest, changingPieceSizeWhileHashingCancelsTheRun)
+{
+    ASSERT_TRUE(make_file(path("alpha"sv), 4U * 1024U * 1024U));
+    ASSERT_TRUE(tr_sys_dir_create(path("first"sv), 0, 0777));
+    ASSERT_TRUE(tr_sys_dir_create(path("second"sv), 0, 0777));
+
+    auto creator = TorrentCreator{ path("alpha"sv), timer_maker_ };
+    auto const& timer = *timer_maker_.timers().front();
+    auto const initial_exp = creator.piece_size_exponent();
+
+    // re-setting the same piece size leaves an active run alone
+    EXPECT_FALSE(creator.start(choices_for(path("first"sv))));
+    creator.set_piece_size_exponent(initial_exp);
+    ASSERT_EQ(State::Saved, finish(creator, timer_maker_).state);
+    EXPECT_TRUE(creator.can_seed());
+    EXPECT_TRUE(tr_sys_path_exists(path("first/alpha.torrent"sv)));
+
+    // changing it after saving returns to Idle so `seed()` cannot add a stale torrent
+    auto observed = State::Saved;
+    auto const connection = creator.progress_changed.connect_scoped([&] { observed = creator.progress().state; });
+    creator.set_piece_size_exponent(initial_exp + 1);
+    EXPECT_EQ(initial_exp + 1, creator.piece_size_exponent());
+    EXPECT_EQ(State::Idle, creator.progress().state);
+    EXPECT_EQ(State::Idle, observed);
+    EXPECT_FALSE(creator.can_seed());
+
+    // changing it while hashing cancels the in-flight run so it never saves hashes against the wrong piece size
+    EXPECT_FALSE(creator.start(choices_for(path("second"sv))));
+    creator.set_piece_size_exponent(initial_exp + 2);
+    EXPECT_EQ(initial_exp + 2, creator.piece_size_exponent());
+
+    auto const& progress = finish(creator, timer_maker_);
+    EXPECT_EQ(State::Failed, progress.state);
+    EXPECT_EQ(ECANCELED, progress.error.code());
+    EXPECT_FALSE(timer.isRunning());
+    EXPECT_FALSE(creator.can_seed());
+    EXPECT_FALSE(tr_sys_path_exists(path("second/alpha.torrent"sv)));
+}
+
+TEST_F(AppTorrentCreatorTest, aCancelledRunSavesNothing)
+{
+    ASSERT_TRUE(make_file(path("alpha"sv)));
+
+    auto creator = TorrentCreator{ path("alpha"sv), timer_maker_ };
+    auto const& timer = *timer_maker_.timers().front();
+
+    // cancelling before start is a no-op
+    creator.cancel();
+    EXPECT_EQ(State::Idle, creator.progress().state);
+
+    EXPECT_FALSE(creator.start(choices_for(sandbox_dir())));
+
+    // long enough for the worker to finish first: a cancel that comes too late for it still counts
+    std::this_thread::sleep_for(50ms);
+    creator.cancel();
+
+    auto const& progress = finish(creator, timer_maker_);
+    EXPECT_EQ(State::Failed, progress.state);
+    EXPECT_EQ(ECANCELED, progress.error.code());
+    EXPECT_EQ(0U, progress.bytes_hashed);
+    EXPECT_FALSE(timer.isRunning());
+    EXPECT_FALSE(creator.can_seed());
+    EXPECT_FALSE(tr_sys_path_exists(path("alpha.torrent"sv)));
+}
+
+TEST_F(AppTorrentCreatorTest, failsWhenTheDataIsEmpty)
+{
+    ASSERT_TRUE(make_file(path("alpha"sv), 0U));
+
+    auto creator = TorrentCreator{ path("alpha"sv), timer_maker_ };
+    EXPECT_EQ(0U, creator.builder().piece_count());
+    EXPECT_FALSE(creator.start(choices_for(sandbox_dir())));
+
+    auto const& progress = finish(creator, timer_maker_);
+    EXPECT_EQ(State::Failed, progress.state);
+    EXPECT_TRUE(progress.error);
+    EXPECT_EQ(0U, progress.bytes_hashed);
+    EXPECT_FALSE(timer_maker_.timers().front()->isRunning());
+    EXPECT_FALSE(creator.can_seed());
+    EXPECT_FALSE(tr_sys_path_exists(path("alpha.torrent"sv)));
+
+    // cancelling before the first poll still reports ECANCELED even when the worker failed first
+    EXPECT_FALSE(creator.start(choices_for(sandbox_dir())));
+    std::this_thread::sleep_for(50ms);
+    creator.cancel();
+    auto const& cancelled = finish(creator, timer_maker_);
+    EXPECT_EQ(State::Failed, cancelled.state);
+    EXPECT_EQ(ECANCELED, cancelled.error.code());
+}
+
+TEST_F(AppTorrentCreatorTest, failsWhenTheTorrentCanNotBeSaved)
+{
+    ASSERT_TRUE(make_file(path("alpha"sv)));
+
+    auto creator = TorrentCreator{ path("alpha"sv), timer_maker_ };
+    EXPECT_FALSE(creator.start(choices_for(path("missing"sv))));
+
+    auto const& progress = finish(creator, timer_maker_);
+    EXPECT_EQ(State::Failed, progress.state);
+    EXPECT_TRUE(progress.error);
+    EXPECT_NE(ECANCELED, progress.error.code());
+    EXPECT_EQ(1000U, progress.bytes_hashed);
+    EXPECT_FALSE(timer_maker_.timers().front()->isRunning());
+}
+
+using AppTorrentCreatorSeedTest = EmbeddedRpcSessionTest<>;
+
+TEST_F(AppTorrentCreatorSeedTest, seedsFromTheDataItWasMadeFrom)
+{
+    auto const data_dir = fmt::format("{:s}/data", sandbox_dir());
+    ASSERT_TRUE(make_file(fmt::format("{:s}/alpha", data_dir)));
+
+    auto timer_maker = tr::test::FakeTimerMaker{};
+    auto creator = TorrentCreator{ fmt::format("{:s}/alpha", data_dir), timer_maker };
+    EXPECT_FALSE(creator.start(choices_for(sandbox_dir())));
+    ASSERT_EQ(State::Saved, finish(creator, timer_maker).state);
+
+    creator.seed(session_);
+    ASSERT_TRUE(loop_.pump_until([this] { return session_.torrents().size() == 1U && session_.torrents()[0].has_name(); }));
+    EXPECT_EQ("alpha"sv, session_.torrents()[0].name());
+    EXPECT_EQ(data_dir, session_.torrents()[0].download_dir());
+    EXPECT_TRUE(tr_sys_path_exists(fmt::format("{:s}/alpha.torrent", sandbox_dir())));
+}

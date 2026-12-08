@@ -4,7 +4,9 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
+#include <atomic>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -59,11 +61,18 @@ bool tr_announce_list::replace(tr_tracker_id_t id, std::string_view announce_url
     return add(announce_url_sv, tier);
 }
 
-bool tr_announce_list::add(std::string_view announce_url, tr_tracker_tier_t tier)
+std::optional<tr_announce_list::ParseError::Kind> tr_announce_list::try_add(
+    std::string_view const announce_url,
+    tr_tracker_tier_t const tier)
 {
     // Make sure the announce URL is usable before we intern it.
-    if (auto const announce = tr_urlParseTracker(announce_url); !announce || !can_add(*announce)) {
-        return false;
+    auto const announce = tr_urlParseTracker(announce_url);
+    if (!announce) {
+        return ParseError::Kind::NotATracker;
+    }
+
+    if (!can_add(*announce)) {
+        return ParseError::Kind::Duplicate;
     }
 
     // Parse again with the interned string so that `parsed` fields all
@@ -72,7 +81,7 @@ bool tr_announce_list::add(std::string_view announce_url, tr_tracker_tier_t tier
     auto const announce_interned = tr::shared_string{ announce_url };
     auto const parsed = tr_urlParseTracker(announce_interned.sv());
     if (!parsed) {
-        return false;
+        return ParseError::Kind::NotATracker;
     }
 
     auto tracker = tracker_info{};
@@ -88,7 +97,12 @@ bool tr_announce_list::add(std::string_view announce_url, tr_tracker_tier_t tier
     auto const it = std::ranges::lower_bound(trackers_, tracker);
     trackers_.insert(it, tracker);
 
-    return true;
+    return {};
+}
+
+bool tr_announce_list::add(std::string_view const announce_url, tr_tracker_tier_t const tier)
+{
+    return !try_add(announce_url, tier);
 }
 
 void tr_announce_list::add(tr_announce_list const& src)
@@ -140,8 +154,8 @@ tr_tracker_tier_t tr_announce_list::nextTier() const
 
 tr_tracker_id_t tr_announce_list::next_unique_id() noexcept
 {
-    static tr_tracker_id_t id = 0;
-    return id++;
+    static auto id = std::atomic<tr_tracker_id_t>{ 0 };
+    return id.fetch_add(1U, std::memory_order_relaxed);
 }
 
 tr_announce_list::trackers_t::iterator tr_announce_list::find(tr_tracker_id_t id)
@@ -235,14 +249,17 @@ void tr_announce_list::add_to_map(tr_variant::Map& setme) const
     }
 }
 
-bool tr_announce_list::parse(std::string_view text)
+bool tr_announce_list::parse(std::string_view text, ParseError* const error)
 {
     auto scratch = tr_announce_list{};
 
     auto current_tier = tr_tracker_tier_t{ 0 };
     auto current_tier_size = size_t{ 0 };
+    auto line_number = size_t{ 0 };
     auto line = std::string_view{};
     while (tr_strv_sep(&text, &line, '\n')) {
+        ++line_number;
+
         if (line.ends_with('\r')) {
             line = line.substr(0, std::size(line) - 1);
         }
@@ -254,9 +271,13 @@ bool tr_announce_list::parse(std::string_view text)
                 ++current_tier;
                 current_tier_size = 0;
             }
-        } else if (scratch.add(line, current_tier)) {
+        } else if (auto const kind = scratch.try_add(line, current_tier); !kind) {
             ++current_tier_size;
         } else {
+            if (error != nullptr) {
+                *error = ParseError{ .line = line_number, .kind = *kind, .url = std::string{ line } };
+            }
+
             return false;
         }
     }
