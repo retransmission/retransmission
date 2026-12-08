@@ -59,14 +59,6 @@ namespace
     return {};
 }
 
-// Point `prefs` at `server`, which the next Session::restart() then connects to.
-void setRemotePrefs(Prefs& prefs, MockRpcServer const& server)
-{
-    prefs.set(TR_KEY_remote_session_enabled, true);
-    prefs.set(TR_KEY_remote_session_host, QStringLiteral("127.0.0.1"));
-    prefs.set(TR_KEY_remote_session_port, static_cast<int>(server.port()));
-}
-
 // Pump the Qt event loop until `pred` is true or we time out. Returning control
 // to the event loop lets RpcClient deliver its queued-connection continuations.
 template<typename Predicate>
@@ -117,7 +109,7 @@ private slots:
 
         // setup: make a Prefs that points at the loopback server
         auto prefs = Prefs{};
-        setRemotePrefs(prefs, server);
+        setRemotePrefs(prefs, server.port());
         prefs.set(TR_KEY_download_dir, sandbox_dir);
 
         // setup: make a Session
@@ -150,7 +142,7 @@ private slots:
         auto server = MockRpcServer{};
 
         auto prefs = Prefs{};
-        setRemotePrefs(prefs, server);
+        setRemotePrefs(prefs, server.port());
 
         auto rpc = RpcClient{};
         auto session = Session{ sandbox_dir, prefs, rpc };

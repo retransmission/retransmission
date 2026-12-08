@@ -7,6 +7,7 @@
 
 #include <utility>
 
+#include <QtCore/QSignalBlocker>
 #include <QtCore/QStringList>
 
 #include <QtWidgets/QComboBox>
@@ -34,25 +35,53 @@ RelocateDialog::RelocateDialog(Session& session, tr::app::TorrentList::Ids ids, 
 
     auto const location = Utils::qstringFromUtf8(choices.location);
 
-    if (session_.is_local_filesystem()) {
-        ui_.newLocationStack->setCurrentWidget(ui_.newLocationButton);
-        ui_.newLocationButton->setMode(PathButton::DirectoryMode);
-        ui_.newLocationButton->setTitle(tr("Select Location"));
-        ui_.newLocationButton->setRecentPaths(recent_paths);
-        ui_.newLocationButton->setPath(location);
-    } else {
-        ui_.newLocationStack->setCurrentWidget(ui_.newLocationCombo);
-        ui_.newLocationCombo->addItems(recent_paths);
-        ui_.newLocationCombo->setCurrentText(location);
+    ui_.newLocationButton->setMode(PathButton::DirectoryMode);
+    ui_.newLocationButton->setTitle(tr("Select Location"));
+    ui_.newLocationButton->setRecentPaths(recent_paths);
+    ui_.newLocationButton->setPath(location);
+
+    ui_.newLocationCombo->addItems(recent_paths);
+    ui_.newLocationCombo->setCurrentText(location);
+
+    auto const is_local = session_.is_local_filesystem();
+    setLocationWidget(is_local);
+    if (!is_local) {
         ui_.newLocationCombo->lineEdit()->selectAll();
     }
 
-    ui_.newLocationStack->setFixedHeight(ui_.newLocationStack->currentWidget()->sizeHint().height());
-    ui_.newLocationLabel->setBuddy(ui_.newLocationStack->currentWidget());
     (choices.move ? ui_.moveDataRadio : ui_.findDataRadio)->setChecked(true);
 
     connect(ui_.dialogButtons, &QDialogButtonBox::rejected, this, &RelocateDialog::close);
     connect(ui_.dialogButtons, &QDialogButtonBox::accepted, this, &RelocateDialog::onSetLocation);
+
+    type_changed_connection_ = session_.type_changed.connect_scoped(&RelocateDialog::updateLocality, this);
+}
+
+void RelocateDialog::setLocationWidget(bool const is_local)
+{
+    ui_.newLocationStack->setCurrentWidget(is_local ? static_cast<QWidget*>(ui_.newLocationButton) : ui_.newLocationCombo);
+    ui_.newLocationStack->setFixedHeight(ui_.newLocationStack->currentWidget()->sizeHint().height());
+    ui_.newLocationLabel->setBuddy(ui_.newLocationStack->currentWidget());
+}
+
+void RelocateDialog::updateLocality()
+{
+    auto const is_local = session_.is_local_filesystem();
+    auto* const target = is_local ? static_cast<QWidget*>(ui_.newLocationButton) : ui_.newLocationCombo;
+    if (ui_.newLocationStack->currentWidget() == target) {
+        return;
+    }
+
+    auto const current = newLocation();
+    if (is_local) {
+        auto const blocker = QSignalBlocker{ ui_.newLocationButton };
+        ui_.newLocationButton->setPath(current);
+    } else {
+        auto const blocker = QSignalBlocker{ ui_.newLocationCombo };
+        ui_.newLocationCombo->setCurrentText(current);
+    }
+
+    setLocationWidget(is_local);
 }
 
 void RelocateDialog::onSetLocation()

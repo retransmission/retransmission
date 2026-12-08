@@ -13,17 +13,16 @@
 #include <QtCore/QFileInfo>
 #include <QtCore/QSignalBlocker>
 #include <QtCore/QString>
+#include <QtCore/QStringList>
 
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QPushButton>
 
-#include <libtransmission/quark.h>
 #include <libtransmission/types.h>
 
 #include "FileTreeModel.h"
 #include "FreeSpaceLabel.h"
-#include "Prefs.h"
 #include "Session.h"
 #include "Utils.h"
 
@@ -31,16 +30,10 @@
 ****
 ***/
 
-OptionsDialog::OptionsDialog(
-    Session& session,
-    Prefs const& prefs,
-    tr::app::AddData addme,
-    tr::app::AddOptions const& preset,
-    QWidget* parent)
+OptionsDialog::OptionsDialog(Session& session, tr::app::AddData addme, tr::app::AddOptions const& preset, QWidget* const parent)
     : BaseDialog{ parent }
     , add_{ std::move(addme) }
     , session_{ session }
-    , is_local_fs_{ session_.is_local_filesystem() }
 {
     ui_.setupUi(this);
 
@@ -76,19 +69,12 @@ OptionsDialog::OptionsDialog(
     ui_.freeSpaceLabel->setSession(session_);
     ui_.freeSpaceLabel->setPath(download_dir);
 
-    auto const recent_download_paths = prefs.get<QStringList>(TR_KEY_recent_download_paths);
-
     ui_.destinationButton->setMode(PathButton::DirectoryMode);
     ui_.destinationButton->setTitle(tr("Select Destination Folder"));
     ui_.destinationButton->setPath(download_dir);
-    ui_.destinationButton->setRecentPaths(recent_download_paths);
 
-    ui_.destinationCombo->addItems(recent_download_paths);
     ui_.destinationCombo->setCurrentText(download_dir);
-
-    if (is_local_fs_) {
-        local_destination_.setPath(download_dir);
-    }
+    updateRecentPaths();
 
     connect(ui_.destinationButton, &PathButton::pathChanged, this, &OptionsDialog::onDestinationChanged);
     connect(ui_.destinationCombo, &QComboBox::editTextChanged, &edit_timer_, qOverload<>(&QTimer::start));
@@ -115,9 +101,10 @@ OptionsDialog::OptionsDialog(
     connect(ui_.filesView, &FileTreeView::priorityChanged, this, &OptionsDialog::onPriorityChanged);
     connect(ui_.filesView, &FileTreeView::wantedChanged, this, &OptionsDialog::onWantedChanged);
 
-    session_connection_ = session_.session_updated.connect_scoped(&OptionsDialog::onSessionUpdated, this);
+    type_changed_connection_ = session_.type_changed.connect_scoped(&OptionsDialog::updateWidgetsLocality, this);
+    recent_paths_connection_ = session_.recent_download_paths_changed.connect_scoped(&OptionsDialog::updateRecentPaths, this);
 
-    updateWidgetsLocality();
+    setDestinationWidget(session_.is_local_filesystem());
     reload();
 }
 
@@ -142,21 +129,54 @@ void OptionsDialog::reload()
     ui_.filesView->hideColumn(FileTreeModel::COL_PROGRESS);
 }
 
-void OptionsDialog::updateWidgetsLocality()
+void OptionsDialog::updateRecentPaths()
 {
-    ui_.destinationStack->setCurrentWidget(is_local_fs_ ? static_cast<QWidget*>(ui_.destinationButton) : ui_.destinationCombo);
+    auto recent_download_paths = QStringList{};
+    for (auto const& path : session_.recent_download_paths()) {
+        recent_download_paths << Utils::qstringFromUtf8(path);
+    }
+
+    ui_.destinationButton->setRecentPaths(recent_download_paths);
+
+    auto const blocker = QSignalBlocker{ ui_.destinationCombo };
+    auto const current_text = ui_.destinationCombo->currentText();
+    ui_.destinationCombo->clear();
+    ui_.destinationCombo->addItems(recent_download_paths);
+    ui_.destinationCombo->setCurrentText(current_text);
+}
+
+QString OptionsDialog::destination() const
+{
+    return ui_.destinationStack->currentWidget() == ui_.destinationButton ? ui_.destinationButton->path() :
+                                                                            ui_.destinationCombo->currentText();
+}
+
+void OptionsDialog::setDestinationWidget(bool const is_local)
+{
+    ui_.destinationStack->setCurrentWidget(is_local ? static_cast<QWidget*>(ui_.destinationButton) : ui_.destinationCombo);
     ui_.destinationStack->setFixedHeight(ui_.destinationStack->currentWidget()->sizeHint().height());
     ui_.destinationLabel->setBuddy(ui_.destinationStack->currentWidget());
 }
 
-void OptionsDialog::onSessionUpdated()
+void OptionsDialog::updateWidgetsLocality()
 {
-    auto const is_local_fs = session_.is_local_filesystem();
-
-    if (is_local_fs_ != is_local_fs) {
-        is_local_fs_ = is_local_fs;
-        updateWidgetsLocality();
+    auto const is_local = session_.is_local_filesystem();
+    auto* const target = is_local ? static_cast<QWidget*>(ui_.destinationButton) : ui_.destinationCombo;
+    if (ui_.destinationStack->currentWidget() == target) {
+        return;
     }
+
+    auto const current = destination();
+    if (is_local) {
+        auto const blocker = QSignalBlocker{ ui_.destinationButton };
+        ui_.destinationButton->setPath(current);
+    } else {
+        auto const blocker = QSignalBlocker{ ui_.destinationCombo };
+        ui_.destinationCombo->setCurrentText(current);
+    }
+
+    setDestinationWidget(is_local);
+    onDestinationChanged();
 }
 
 void OptionsDialog::onPriorityChanged(file_indices_t const& file_indices, int priority)
@@ -177,10 +197,7 @@ void OptionsDialog::onAccepted()
 {
     auto options = tr::app::AddOptions{};
 
-    options.download_dir = (ui_.destinationStack->currentWidget() == ui_.destinationButton ?
-                                local_destination_.absolutePath() :
-                                ui_.destinationCombo->currentText())
-                               .toStdString();
+    options.download_dir = destination().toStdString();
     options.paused = !ui_.startCheck->isChecked();
     options.bandwidth_priority = static_cast<tr_priority_t>(ui_.priorityCombo->currentData().toInt());
     options.set_file_choices(files_);
@@ -244,10 +261,5 @@ void OptionsDialog::clearSource()
 
 void OptionsDialog::onDestinationChanged()
 {
-    if (ui_.destinationStack->currentWidget() == ui_.destinationButton) {
-        local_destination_.setPath(ui_.destinationButton->path());
-        ui_.freeSpaceLabel->setPath(local_destination_.absolutePath());
-    } else {
-        ui_.freeSpaceLabel->setPath(ui_.destinationCombo->currentText());
-    }
+    ui_.freeSpaceLabel->setPath(destination());
 }

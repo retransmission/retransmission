@@ -188,6 +188,10 @@ public:
     // where a browser finds the session's web client, with any credentials the session needs
     [[nodiscard]] std::string web_client_url() const;
 
+    // whether `web_client_url()` serves a web client: an embedded session's while its RPC server
+    // is enabled, a remote session's once its url is known
+    [[nodiscard]] bool can_open_web_client() const;
+
     // --- torrents
 
     // The session's torrents as last fetched. Views connect to its signals.
@@ -251,7 +255,7 @@ public:
 
     // What a "set location" dialog for some torrents starts with.
     struct LocationChoices {
-        // the session's recent locations, newest first, as of the last `session_get`;
+        // the session's recent locations, newest first, as last read from it;
         // none from a session that doesn't report them
         std::vector<std::string> recent_paths;
 
@@ -283,6 +287,16 @@ public:
     sigslot::signal<RenameError const&> torrent_rename_failed;
 
     // --- adding torrents
+
+    // The session's recent download folders, newest first, as last read from it;
+    // none from a session that doesn't report them
+    [[nodiscard]] constexpr std::vector<std::string> const& recent_download_paths() const noexcept
+    {
+        return recent_download_paths_;
+    }
+
+    // when `recent_download_paths()` changes
+    sigslot::signal<> recent_download_paths_changed;
 
     // Whether to ask the user about a torrent before adding it.
     enum class AddPrompt : uint8_t {
@@ -453,8 +467,7 @@ public:
     // Applies a full `session_get` reply: `import_session_settings()`, the session's
     // `version`, and its type from `session_id` (Embedded while an embedded session is
     // set, else Local or Remote by `tr_session_id::is_local()`, else unknown).
-    // Fires `session_updated`. A reply to a partial `session_get`, e.g. the blocklist
-    // fields alone, lacks `session_id`, so give that to `import_session_settings()`.
+    // Fires `session_updated`.
     void import_session_info(tr_variant::Map const& args);
 
     // the session's version string, empty until a `session_get` reports it
@@ -510,9 +523,14 @@ public:
     // when `port_status()` or `port_test_pending()` changes
     sigslot::signal<> port_test_changed;
 
-    // --- session
+    // --- session type, and the features it allows. Each is false while the type is unknown:
+    // an embedded session is Embedded from its start, and a daemon's type arrives with its
+    // first `session_get` reply. `stop()` makes it unknown again.
 
-    // keep the machine awake: a local-filesystem session with active transfers
+    // when the session's type changes, and with it what the session allows
+    sigslot::signal<> type_changed;
+
+    // keep the machine awake: `can_inhibit_sleep()`, active transfers, and the pref allows it
     [[nodiscard]] bool should_inhibit_sleep() const;
 
     // returns true iff the session runs inside this process
@@ -527,10 +545,32 @@ public:
         return is_embedded();
     }
 
-    // returns true iff the session runs on this machine
+    // Whether the session's files are on this machine. Only then may a client open a
+    // torrent's files, browse for a path the session uses, or seed a torrent it created.
     [[nodiscard]] constexpr bool is_local_filesystem() const noexcept
     {
         return session_type_.value_or(Type::Remote) != Type::Remote;
+    }
+
+    // The message log shows this process's log, which holds the session's messages only
+    // when the session runs in this process.
+    [[nodiscard]] constexpr bool has_message_log() const noexcept
+    {
+        return is_embedded();
+    }
+
+    // `session_get` withholds the RPC server's settings, so only an embedded
+    // session's can be shown or changed.
+    [[nodiscard]] constexpr bool has_rpc_server_settings() const noexcept
+    {
+        return is_embedded();
+    }
+
+    // Keeping this machine awake helps only a session whose transfers run on it,
+    // so only then is `inhibit_desktop_hibernation` offered or applied.
+    [[nodiscard]] constexpr bool can_inhibit_sleep() const noexcept
+    {
+        return is_local_filesystem();
     }
 
     // the error of the newest request answered, if that was a network error
@@ -552,19 +592,14 @@ public:
     // ever reaches a dead Session.
     void send(tr_quark method, tr_variant::Map params = {}, RpcClient::ResponseFunc on_done = {});
 
-    // Copy the session's settings, e.g. a `session_get` response, into Prefs without echoing them back to the session.
+    // Copy all the session's settings, e.g. a full `session_get` response, into Prefs without echoing them back to the session.
     // Leaves alone a key with a `session_set` of ours in flight: a `session_get`
     // queued before that set carries the value it is replacing.
-    // Also refreshes the blocklist info that `settings` reports.
+    // Also refreshes the blocklist info and recent paths that `settings` reports; a recent list it
+    // lacks is one the session doesn't report, so it is empty.
     // Also refreshes the RPC server settings when the session is embedded.
     // For security reasons, an embedded session is the only place to read them.
     void import_session_settings(tr_variant::Map const& settings);
-
-    // Asks the session for its recently-used paths, `TR_KEY_recent_download_paths` or
-    // `TR_KEY_recent_relocate_paths`, and hands them to `on_paths` on the UI thread.
-    // Imported settings carry these lists too, but only as of the last import:
-    // libtransmission adds to them without reporting a settings change.
-    void fetch_recent_paths(tr_quark key, std::function<void(std::vector<std::string> const&)> on_paths);
 
     // Asks the session for `id`'s magnet link and hands it to `on_link` on the UI thread.
     // Calls nothing when the reply has no link, e.g. once the torrent is gone.
@@ -616,12 +651,11 @@ protected:
         }
     }
 
-    // Forget the previous session's blocklist info, recent locations and version, e.g. after disconnecting from it.
+    // Forget the previous session's blocklist info and version, e.g. after disconnecting from it.
     constexpr void clear_session_info() noexcept
     {
         blocklist_size_.reset();
         blocklist_date_.reset();
-        recent_relocate_paths_.clear();
         session_version_.clear();
         probed_id_.reset();
     }
@@ -633,8 +667,11 @@ protected:
     virtual void exit_if_shutdown_hangs();
 
 private:
-    // forgets what the session reported: its torrents, info, type and port status
+    // forgets what the session reported: its torrents, info and port status
     void clear_caches();
+
+    // A stopped session's recent paths are no session's. A reconnect keeps them.
+    void forget_recent_paths();
 
     // Writes settings.json in `config_dir()`: the app prefs, plus the embedded session's
     // own settings, unless the dir is contended. Sends nothing: a daemon got each change as
@@ -709,6 +746,8 @@ private:
     // the list's own needs: `MainAll` for the torrents that lack info or were edited
     void on_torrents_changed(TorrentList::Changes const& changes);
 
+    void import_recent_paths(tr_variant::Map const& settings);
+
     // reads one `session_stats` map, e.g. `current_stats`, into `stats`
     static void load_stats(tr_variant::Map const& map, tr_session_stats& stats);
 
@@ -756,6 +795,7 @@ private:
     tr_session_stats stats_ = {};
     tr_session_stats cumulative_stats_ = {};
     std::string session_version_;
+    std::vector<std::string> recent_download_paths_; // as the session last reported them
     std::vector<std::string> recent_relocate_paths_; // as the session last reported them
     Tag next_tag_ = 1; // 0 is never issued
     bool busy_ = false;

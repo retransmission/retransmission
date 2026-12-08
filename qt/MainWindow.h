@@ -186,6 +186,7 @@ private:
     sigslot::scoped_connection stats_connection_;
     sigslot::scoped_connection source_changed_connection_;
     sigslot::scoped_connection stopped_connection_;
+    sigslot::scoped_connection type_changed_connection_;
 
     void onSessionSourceChanged();
     void refreshActionSensitivity();

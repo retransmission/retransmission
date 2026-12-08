@@ -22,12 +22,10 @@
 
 #include <glibmm/object.h>
 #include <glibmm/refptr.h>
-#include <glibmm/ustring.h>
 
 #include <cstddef>
 #include <memory>
 #include <string>
-#include <vector>
 
 class Session
     : public Glib::Object
@@ -69,12 +67,6 @@ public:
     }
 
     // ---
-
-    // Asks the session for its recently-used paths, `TR_KEY_recent_download_paths` or
-    // `TR_KEY_recent_relocate_paths`, and hands them to `on_paths` on the GTK thread.
-    // A slot bound to a widget or other sigc::trackable is skipped once that object is gone.
-    // Hides the base's std::function overload on purpose: with both visible, a lambda would be ambiguous.
-    void fetch_recent_paths(tr_quark key, sigc::slot<void(std::vector<Glib::ustring> const&)> on_paths);
 
     [[nodiscard]] sigc::signal<void(tr_quark)>& signal_prefs_changed();
     // the torrents an update changed, by id, and the union of the fields it changed

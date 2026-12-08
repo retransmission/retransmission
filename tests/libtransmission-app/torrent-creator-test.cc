@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple> // std::ignore
 #include <utility>
 #include <vector>
 
@@ -24,6 +25,7 @@
 
 #include "libtransmission-app/session.h"
 #include "libtransmission-app/torrent-creator.h"
+#include "libtransmission-app/torrent-keys.h"
 
 #include "../libtransmission/fake-timer.h"
 #include "test-fixtures.h"
@@ -84,7 +86,6 @@ TEST_F(AppTorrentCreatorTest, offersPieceSizesFrom16KiBTo256MiB)
     auto creator = TorrentCreator{ path("alpha"sv), timer_maker_ };
 
     EXPECT_EQ(State::Idle, creator.progress().state);
-    EXPECT_FALSE(creator.can_seed());
 
     // the default for a small torrent is the smallest
     EXPECT_EQ(TorrentCreator::MinPieceSizeExponent, creator.piece_size_exponent());
@@ -111,7 +112,6 @@ TEST_F(AppTorrentCreatorTest, savesTheTorrentWithTheUsersChoices)
     EXPECT_EQ(2U, creator.builder().file_count());
     EXPECT_EQ(70000U, creator.builder().total_size());
     EXPECT_EQ(State::Idle, creator.progress().state);
-    EXPECT_FALSE(creator.can_seed());
 
     auto constexpr Trackers = "https://alpha.example/announce\n\nhttps://bravo.example/announce\n"sv;
     EXPECT_FALSE(creator.start(
@@ -127,12 +127,10 @@ TEST_F(AppTorrentCreatorTest, savesTheTorrentWithTheUsersChoices)
     ASSERT_EQ(State::Saved, progress.state) << progress.error.message();
     EXPECT_EQ(tr::Values::Percent(1U, 1U), progress.percent);
     EXPECT_EQ(70000U, progress.bytes_hashed);
-    EXPECT_TRUE(creator.can_seed());
 
     // cancelling after saving leaves the saved run alone
     creator.cancel();
     EXPECT_EQ(State::Saved, creator.progress().state);
-    EXPECT_TRUE(creator.can_seed());
 
     // the name keeps every dot: it is the folder's
     auto metainfo = tr_torrent_metainfo{};
@@ -228,7 +226,6 @@ TEST_F(AppTorrentCreatorTest, aSecondStartReplacesTheFirstRun)
     auto const connection = creator.progress_changed.connect_scoped([&] { observed = creator.progress().state; });
     EXPECT_FALSE(creator.start(choices_for(path("first"sv))));
     EXPECT_EQ(State::Hashing, observed);
-    EXPECT_FALSE(creator.can_seed());
     ASSERT_EQ(State::Saved, finish(creator, timer_maker_).state);
     EXPECT_EQ(State::Saved, observed);
     EXPECT_TRUE(tr_sys_path_exists(path("first/alpha.torrent"sv)));
@@ -248,7 +245,6 @@ TEST_F(AppTorrentCreatorTest, changingPieceSizeWhileHashingCancelsTheRun)
     EXPECT_FALSE(creator.start(choices_for(path("first"sv))));
     creator.set_piece_size_exponent(initial_exp);
     ASSERT_EQ(State::Saved, finish(creator, timer_maker_).state);
-    EXPECT_TRUE(creator.can_seed());
     EXPECT_TRUE(tr_sys_path_exists(path("first/alpha.torrent"sv)));
 
     // changing it after saving returns to Idle so `seed()` cannot add a stale torrent
@@ -258,7 +254,6 @@ TEST_F(AppTorrentCreatorTest, changingPieceSizeWhileHashingCancelsTheRun)
     EXPECT_EQ(initial_exp + 1, creator.piece_size_exponent());
     EXPECT_EQ(State::Idle, creator.progress().state);
     EXPECT_EQ(State::Idle, observed);
-    EXPECT_FALSE(creator.can_seed());
 
     // changing it while hashing cancels the in-flight run so it never saves hashes against the wrong piece size
     EXPECT_FALSE(creator.start(choices_for(path("second"sv))));
@@ -269,7 +264,6 @@ TEST_F(AppTorrentCreatorTest, changingPieceSizeWhileHashingCancelsTheRun)
     EXPECT_EQ(State::Failed, progress.state);
     EXPECT_EQ(ECANCELED, progress.error.code());
     EXPECT_FALSE(timer.isRunning());
-    EXPECT_FALSE(creator.can_seed());
     EXPECT_FALSE(tr_sys_path_exists(path("second/alpha.torrent"sv)));
 }
 
@@ -295,7 +289,6 @@ TEST_F(AppTorrentCreatorTest, aCancelledRunSavesNothing)
     EXPECT_EQ(ECANCELED, progress.error.code());
     EXPECT_EQ(0U, progress.bytes_hashed);
     EXPECT_FALSE(timer.isRunning());
-    EXPECT_FALSE(creator.can_seed());
     EXPECT_FALSE(tr_sys_path_exists(path("alpha.torrent"sv)));
 }
 
@@ -312,7 +305,6 @@ TEST_F(AppTorrentCreatorTest, failsWhenTheDataIsEmpty)
     EXPECT_TRUE(progress.error);
     EXPECT_EQ(0U, progress.bytes_hashed);
     EXPECT_FALSE(timer_maker_.timers().front()->isRunning());
-    EXPECT_FALSE(creator.can_seed());
     EXPECT_FALSE(tr_sys_path_exists(path("alpha.torrent"sv)));
 
     // cancelling before the first poll still reports ECANCELED even when the worker failed first
@@ -339,7 +331,37 @@ TEST_F(AppTorrentCreatorTest, failsWhenTheTorrentCanNotBeSaved)
     EXPECT_FALSE(timer_maker_.timers().front()->isRunning());
 }
 
-using AppTorrentCreatorSeedTest = EmbeddedRpcSessionTest<>;
+using AppTorrentCreatorSeedTest = EmbeddedRpcSessionTest<TypedSession>;
+
+// The new torrent is seeded from the data it was made from, so only a session on this machine can.
+TEST_F(AppTorrentCreatorSeedTest, seedsOnlyASavedTorrentOnThisMachine)
+{
+    ASSERT_TRUE(make_file(fmt::format("{:s}/alpha", sandbox_dir())));
+
+    auto timer_maker = tr::test::FakeTimerMaker{};
+    auto creator = TorrentCreator{ fmt::format("{:s}/alpha", sandbox_dir()), timer_maker };
+    session_.set_session_type(Session::Type::Embedded);
+    EXPECT_FALSE(creator.can_seed(session_)); // nothing saved yet
+
+    EXPECT_FALSE(creator.start(choices_for(sandbox_dir())));
+    ASSERT_EQ(State::Saved, finish(creator, timer_maker).state);
+    EXPECT_TRUE(creator.can_seed(session_));
+
+    session_.set_session_type(Session::Type::Local);
+    EXPECT_TRUE(creator.can_seed(session_));
+
+    session_.set_session_type(Session::Type::Remote);
+    EXPECT_FALSE(creator.can_seed(session_));
+
+    session_.set_session_type({});
+    EXPECT_FALSE(creator.can_seed(session_));
+
+    // a seed() from a client that checked before the type changed adds nothing
+    creator.seed(session_);
+    session_.refresh_all_torrents(TorrentKeySet::MainStats);
+    std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
+    EXPECT_EQ(0U, session_.torrents().size());
+}
 
 TEST_F(AppTorrentCreatorSeedTest, seedsFromTheDataItWasMadeFrom)
 {
@@ -350,6 +372,9 @@ TEST_F(AppTorrentCreatorSeedTest, seedsFromTheDataItWasMadeFrom)
     auto creator = TorrentCreator{ fmt::format("{:s}/alpha", data_dir), timer_maker };
     EXPECT_FALSE(creator.start(choices_for(sandbox_dir())));
     ASSERT_EQ(State::Saved, finish(creator, timer_maker).state);
+
+    session_.set_session_type(Session::Type::Local);
+    ASSERT_TRUE(creator.can_seed(session_));
 
     creator.seed(session_);
     ASSERT_TRUE(loop_.pump_until([this] { return session_.torrents().size() == 1U && session_.torrents()[0].has_name(); }));

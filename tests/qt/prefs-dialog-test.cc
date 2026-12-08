@@ -10,9 +10,9 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QDir>
-#include <QElapsedTimer>
 #include <QLabel>
 #include <QSignalSpy>
+#include <QStackedWidget>
 #include <QString>
 #include <QTabWidget>
 #include <QTest>
@@ -21,6 +21,7 @@
 #include <libtransmission/transmission.h>
 #include <libtransmission/quark.h>
 
+#include "PathButton.h"
 #include "Prefs.h"
 #include "PrefsDialog.h"
 #include "Session.h"
@@ -33,20 +34,12 @@ Q_DECLARE_METATYPE(tr_quark)
 
 namespace
 {
-// Pump the Qt event loop until `pred` is true or we time out. Returning control
-// to the loop lets RpcClient deliver its queued-connection continuations.
-template<typename Predicate>
-[[nodiscard]] bool waitUntil(Predicate const& pred, int const timeout_ms = 10000)
+// Waits for the reply to a request sent last, so every reply before it has landed.
+[[nodiscard]] bool drainReplies(Session& session)
 {
-    auto timer = QElapsedTimer{};
-    timer.start();
-    while (!pred()) {
-        if (timer.elapsed() > timeout_ms) {
-            return false;
-        }
-        QTest::qWait(20);
-    }
-    return true;
+    auto const done = std::make_shared<bool>(false);
+    session.send(TR_KEY_session_stats, {}, [done](auto const& /*response*/) { *done = true; });
+    return QTest::qWaitFor([done] { return *done; }, 10000);
 }
 
 class PrefsDialogTest
@@ -178,7 +171,7 @@ private slots:
         QVERIFY(date_label->isHidden());
 
         session.refresh_session_info();
-        QVERIFY(waitUntil([status_label] { return !status_label->isHidden(); }));
+        QVERIFY(QTest::qWaitFor([status_label] { return !status_label->isHidden(); }, 10000));
         QVERIFY(!date_label->isHidden());
 
         session.stop();
@@ -194,9 +187,7 @@ private slots:
         auto server = MockRpcServer{};
 
         auto prefs = Prefs{};
-        prefs.set(TR_KEY_remote_session_enabled, true);
-        prefs.set(TR_KEY_remote_session_host, QStringLiteral("127.0.0.1"));
-        prefs.set(TR_KEY_remote_session_port, static_cast<int>(server.port()));
+        setRemotePrefs(prefs, server.port());
 
         auto rpc = RpcClient{};
         auto session = Session{ sandboxDir(), prefs, rpc };
@@ -208,8 +199,38 @@ private slots:
         auto dialog = PrefsDialog{ session, prefs };
         QCOMPARE(session.port_status(TR_AF_INET), Status::Unknown);
 
-        QVERIFY(waitUntil([&session] { return !session.port_test_pending(); }));
+        QVERIFY(QTest::qWaitFor([&session] { return !session.port_test_pending(); }, 10000));
         QCOMPARE(session.port_status(TR_AF_INET), Status::Unknown);
+
+        QVERIFY(drainReplies(session));
+    }
+
+    // A remote session's paths are typed, but the watch dir is this machine's, so it keeps its picker.
+    void a_remote_sessions_paths_are_typed_but_the_watch_dir_is_browsed()
+    {
+        auto server = MockRpcServer{};
+
+        auto prefs = Prefs{};
+        setRemotePrefs(prefs, server.port());
+
+        auto rpc = RpcClient{};
+        auto session = Session{ sandboxDir(), prefs, rpc };
+        session.restart();
+        QVERIFY(!session.is_local_filesystem());
+
+        auto dialog = PrefsDialog{ session, prefs };
+        auto const* const download_dir_stack = dialog.findChild<QStackedWidget*>(QStringLiteral("downloadDirStack"));
+        auto const* const watch_dir_button = dialog.findChild<PathButton*>(QStringLiteral("watchDirButton"));
+        QVERIFY(download_dir_stack != nullptr);
+        QVERIFY(watch_dir_button != nullptr);
+        if (download_dir_stack == nullptr || watch_dir_button == nullptr) {
+            return;
+        }
+
+        QCOMPARE(download_dir_stack->currentWidget()->objectName(), QStringLiteral("downloadDirEdit"));
+        QVERIFY(!watch_dir_button->isHidden());
+
+        QVERIFY(drainReplies(session));
     }
 
     // A widget that a checkbox enables must follow that checkbox's pref, both
@@ -232,7 +253,7 @@ private slots:
 
         auto constexpr Pairs = std::array{
             std::pair{ "uploadSpeedLimitCheck", "uploadSpeedLimitSpin" },
-            std::pair{ "watchDirCheck", "watchDirStack" },
+            std::pair{ "watchDirCheck", "watchDirButton" },
         };
         for (auto const& [check_name, dependent_name] : Pairs) {
             auto* const check = dialog.findChild<QCheckBox*>(QString::fromUtf8(check_name));
