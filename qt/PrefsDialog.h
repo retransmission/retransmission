@@ -7,7 +7,6 @@
 
 #include <cstdint> // int64_t
 #include <functional>
-#include <initializer_list>
 #include <map>
 #include <optional>
 
@@ -58,6 +57,7 @@ private:
     [[nodiscard]] static QString getScheduleDayText(tr_sched_day day, QLocale const& locale);
 
     void onUpdateBlocklistClicked();
+    void updateBlocklistButton() const;
     void onBlocklistUpdated(int64_t rule_count) const;
     void onBlocklistUpdateFailed(std::optional<tr::app::RequestError> const& error) const;
     void updateBlocklistLabel();
@@ -68,7 +68,6 @@ private:
     void addUpdater(W* w, tr_quark key, Setter setter);
     template<typename T, typename W, typename Setter, typename Signal>
     void bind(W* w, tr_quark key, Setter setter, Signal signal);
-    void bindEnabled(QWidgetList const& widgets, std::initializer_list<tr_quark> keys);
 
     template<typename T, typename W, typename Setter, typename Signal>
     void bindForm(W* w, tr_quark key, Setter setter, Signal signal);
@@ -81,15 +80,13 @@ private:
     void initFormWidget(QCheckBox* w, tr_quark key);
     void initFormWidget(QDoubleSpinBox* w, tr_quark key);
     void initFormWidget(QLineEdit* w, tr_quark key);
+    void initFormWidget(QPlainTextEdit* w, tr_quark key);
     void initFormWidget(QSpinBox* w, tr_quark key);
     void initFormWidget(QTimeEdit* w, tr_quark key);
 
-    template<typename T>
-    void initCombo(QComboBox* w, tr_quark key);
     void initWidget(FreeSpaceLabel* w, tr_quark key);
     void initWidget(QCheckBox* w, tr_quark key);
     void initWidget(QLineEdit* w, tr_quark key);
-    void initWidget(QPlainTextEdit* w, tr_quark key);
     void initWidget(QSpinBox* w, tr_quark key);
 
     void initDownloadingTab();

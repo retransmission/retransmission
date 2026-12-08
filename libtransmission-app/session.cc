@@ -1255,7 +1255,15 @@ Session::Type Session::probe_session_type(std::string_view const id)
 
 void Session::update_blocklist()
 {
+    if (blocklist_update_pending_) {
+        return;
+    }
+
+    set_blocklist_update_pending(true);
+    // `send()`, not `send_for_session()`: a stop answers it, so a UI waiting on it resolves
     send(TR_KEY_blocklist_update, {}, [this](RpcResponse const& response) {
+        set_blocklist_update_pending(false);
+
         auto const* const args = response.result_map();
         auto const rule_count = args != nullptr ? args->value_if<int64_t>(TR_KEY_blocklist_size) : std::nullopt;
         if (!rule_count) {
@@ -1266,6 +1274,13 @@ void Session::update_blocklist()
         refresh_session_info();
         blocklist_updated(*rule_count);
     });
+}
+
+void Session::set_blocklist_update_pending(bool const pending)
+{
+    if (std::exchange(blocklist_update_pending_, pending) != pending) {
+        blocklist_update_changed();
+    }
 }
 
 // --- port test
