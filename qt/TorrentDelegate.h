@@ -13,17 +13,13 @@
 
 #include <QtWidgets/QStyledItemDelegate>
 
+#include <libtransmission-app/torrent-status.h>
+#include <libtransmission-app/torrent.h>
+
 #include "NativeIcon.h"
 
 class QStyle;
 class QStyleOptionProgressBar;
-
-namespace tr::app
-{
-class Torrent;
-struct TorrentProgress;
-struct TorrentStatus;
-} // namespace tr::app
 
 class TorrentDelegate : public QStyledItemDelegate
 {
@@ -79,6 +75,8 @@ protected:
     mutable QStyleOptionProgressBar progress_bar_style_;
 
 private:
+    [[nodiscard]] static QString lineText(tr::app::RowParts const& parts, tr::app::Torrent const& tor);
+    [[nodiscard]] static QString partText(tr::app::RowPart part, tr::app::Torrent const& tor);
     [[nodiscard]] static QString progressText(tr::app::TorrentProgress const& progress);
     [[nodiscard]] static QString transferText(tr::app::Torrent const& tor);
     [[nodiscard]] static QString timeLeftText(tr::app::Torrent const& tor);

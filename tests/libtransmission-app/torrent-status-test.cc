@@ -24,6 +24,8 @@
 #include "torrent-get-helpers.h"
 
 using namespace std::literals;
+using tr::app::RowPart;
+using tr::app::RowParts;
 using tr::app::Torrent;
 using tr::app::TorrentProgress;
 using tr::app::TorrentStatus;
@@ -42,6 +44,11 @@ void PrintTo(TorrentStatus const& status, std::ostream* const os)
     *os << "{ phrase " << static_cast<int>(status.phrase) << ", active " << status.active_count << ", connected "
         << status.connected_count << ", percent " << status.percent.to_string() << ", ratio " << status.ratio.to_string()
         << ", message '" << status.message << "' }";
+}
+
+void PrintTo(RowPart const part, std::ostream* const os)
+{
+    *os << static_cast<int>(part);
 }
 
 void PrintTo(TorrentProgress const& progress, std::ostream* const os)
@@ -506,6 +513,39 @@ TEST_F(AppTorrentStatusTest, theTimeLeftShowsWhileDownloadingOrSeedingTowardAGoa
                 seed_ratio_mode(TR_RATIOLIMIT_SINGLE),
                 kv(TR_KEY_seed_ratio_limit, 2.0))));
     }
+}
+
+// --- progress_line(), status_line() and compact_line()
+
+TEST_F(AppTorrentStatusTest, aDownloadsLinesShowEveryPart)
+{
+    auto const tor = make_torrent(has_metadata(), status(TR_STATUS_DOWNLOAD), kv(TR_KEY_peers_sending_to_us, int64_t{ 1 }));
+
+    EXPECT_EQ((RowParts{ RowPart::Progress, RowPart::TimeLeft }), tr::app::progress_line(tor));
+    EXPECT_EQ((RowParts{ RowPart::Status, RowPart::Transfer }), tr::app::status_line(tor));
+    EXPECT_EQ((RowParts{ RowPart::Transfer, RowPart::CompactStatus, RowPart::TimeLeft }), tr::app::compact_line(tor));
+}
+
+TEST_F(AppTorrentStatusTest, aSeedWithoutAGoalTellsNoTimeLeft)
+{
+    auto const tor = make_torrent(
+        has_metadata(),
+        status(TR_STATUS_SEED),
+        seed_ratio_mode(TR_RATIOLIMIT_UNLIMITED),
+        kv(TR_KEY_peers_getting_from_us, int64_t{ 1 }));
+
+    EXPECT_EQ(RowParts{ RowPart::Progress }, tr::app::progress_line(tor));
+    EXPECT_EQ((RowParts{ RowPart::Status, RowPart::Transfer }), tr::app::status_line(tor));
+    EXPECT_EQ((RowParts{ RowPart::Transfer, RowPart::CompactStatus }), tr::app::compact_line(tor));
+}
+
+TEST_F(AppTorrentStatusTest, aPausedTorrentsLinesShowItsStatusAndProgress)
+{
+    auto const tor = make_torrent(has_metadata(), status(TR_STATUS_STOPPED));
+
+    EXPECT_EQ(RowParts{ RowPart::Progress }, tr::app::progress_line(tor));
+    EXPECT_EQ(RowParts{ RowPart::Status }, tr::app::status_line(tor));
+    EXPECT_EQ(RowParts{ RowPart::CompactStatus }, tr::app::compact_line(tor));
 }
 
 // --- activity_status()
