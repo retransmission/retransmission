@@ -7,7 +7,6 @@
 
 #include <memory>
 #include <variant>
-#include <vector>
 
 #include <sigslot/signal.hpp>
 
@@ -15,10 +14,8 @@
 #include <QtCore/QTimer>
 
 #include <libtransmission-app/add-data.h>
-#include <libtransmission-app/torrent.h> // TorrentFile
 
 #include "BaseDialog.h"
-#include "Typedefs.h" // file_indices_t
 #include "ui_OptionsDialog.h"
 
 class Session;
@@ -38,8 +35,6 @@ public:
 
 private slots:
     void onAccepted();
-    void onPriorityChanged(file_indices_t const& file_indices, int priority);
-    void onWantedChanged(file_indices_t const& file_indices, bool is_wanted);
 
     void onSourceChanged();
     void onDestinationChanged();
@@ -55,7 +50,6 @@ private:
     void clearSource();
 
     tr::app::AddData add_;
-    std::vector<tr::app::TorrentFile> files_;
 
     QTimer edit_timer_;
     Session& session_;

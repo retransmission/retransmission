@@ -22,8 +22,6 @@ target_sources(${TR_NAME}-qt-lib
         FaviconCache.cc
         FileTreeDelegate.cc
         FileTreeDelegate.h
-        FileTreeItem.cc
-        FileTreeItem.h
         FileTreeModel.cc
         FileTreeModel.h
         FileTreeView.cc
@@ -97,7 +95,6 @@ target_sources(${TR_NAME}-qt-lib
         TrFormat.h
         TrQtInit.cc
         TrQtInit.h
-        Typedefs.h
         UserMetaType.h
         Utils.cc
         Utils.h

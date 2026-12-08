@@ -6,6 +6,7 @@
 #pragma once
 
 #include <optional>
+#include <string>
 #include <vector>
 
 #include <sigslot/signal.hpp>
@@ -14,6 +15,7 @@
 #include <QtCore/QTimer>
 
 #include <libtransmission-app/keyed-rows.h>
+#include <libtransmission-app/open-path.h> // PathKind
 #include <libtransmission-app/peer-list.h>
 #include <libtransmission-app/torrent-details.h>
 #include <libtransmission-app/torrent-info.h>
@@ -23,7 +25,6 @@
 #include "BaseDialog.h"
 #include "Session.h"
 #include "Timer.h"
-#include "Typedefs.h"
 #include "ui_DetailsDialog.h"
 
 class QResizeEvent;
@@ -97,10 +98,10 @@ private slots:
     void onTrackerListEdited(QString const& tracker_list);
 
     // Files tab
-    void onFilePriorityChanged(file_indices_t const& file_indices, int priority);
-    void onFileWantedChanged(file_indices_t const& file_indices, bool wanted);
+    void onFilePriorityChanged(std::vector<tr_file_index_t> const& files, tr_priority_t priority);
+    void onFileWantedChanged(std::vector<tr_file_index_t> const& files, bool wanted);
     void onPathEdited(QString const& old_path, QString const& new_name);
-    void onOpenRequested(QString const& path) const;
+    void onOpenRequested(std::string const& subpath, tr::app::PathKind kind) const;
 
     // Options tab
     void onIdleLimitChanged();
