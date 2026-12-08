@@ -157,12 +157,6 @@ private:
     TorrentDelegate* torrent_delegate_ = {};
     TorrentDelegateMin* torrent_delegate_min_ = {};
     QTimer network_timer_;
-    QAction* dlimit_off_action_ = {};
-    QAction* dlimit_on_action_ = {};
-    QAction* ulimit_off_action_ = {};
-    QAction* ulimit_on_action_ = {};
-    QAction* ratio_off_action_ = {};
-    QAction* ratio_on_action_ = {};
     QWidget* filter_bar_ = {};
     QAction* alt_speed_action_ = {};
     bool auto_add_clipboard_links_ = {};

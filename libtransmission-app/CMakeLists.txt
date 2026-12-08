@@ -27,6 +27,8 @@ target_sources(${LIBNAME}
         interop.cc
         interop.h
         keyed-rows.h
+        limit-menu.cc
+        limit-menu.h
         open-path.cc
         open-path.h
         option-ranges.h

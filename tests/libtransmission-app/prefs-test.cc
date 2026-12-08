@@ -37,29 +37,6 @@ using Speed = tr::Values::Speed;
 namespace
 {
 
-// A concrete `tr::app::Prefs` that records the keys its change signal reports,
-// so tests can assert exactly when (and whether) change notifications fire.
-class TestPrefs final : public tr::app::Prefs
-{
-public:
-    using tr::app::Prefs::Prefs;
-
-    [[nodiscard]] std::vector<tr_quark> const& changed_keys() const noexcept
-    {
-        return changed_keys_;
-    }
-
-    void clear_changed() noexcept
-    {
-        changed_keys_.clear();
-    }
-
-private:
-    std::vector<tr_quark> changed_keys_;
-    sigslot::scoped_connection changed_connection_ = observe_changes(
-        [this](tr_quark const key) { changed_keys_.push_back(key); });
-};
-
 // Sets `key` to `a` then `b`, asserting the round-trip through get/set for each.
 template<typename T>
 void expect_get_set_roundtrip(TestPrefs& prefs, tr_quark const key, T const& a, T const& b)

@@ -8,7 +8,9 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cstddef>
 #include <memory>
+#include <string>
 #include <tuple>
 #include <utility>
 
@@ -31,8 +33,8 @@
 #include "libtransmission/magnet-metainfo.h"
 #include "libtransmission/version.h"
 
+#include "libtransmission-app/limit-menu.h"
 #include "libtransmission-app/open-path.h"
-#include "libtransmission-app/option-ranges.h"
 #include "libtransmission-app/remove-prompt.h"
 #include "libtransmission-app/torrent.h"
 
@@ -238,18 +240,12 @@ MainWindow::MainWindow(Session& session, Prefs& prefs, TorrentModel& model, bool
         TR_KEY_main_window_is_maximized, //
         TR_KEY_main_window_x, //
         TR_KEY_read_clipboard, //
-        TR_KEY_seed_ratio_limit, //
-        TR_KEY_seed_ratio_limited, //
         TR_KEY_show_filterbar, //
         TR_KEY_show_notification_area_icon, //
         TR_KEY_show_statusbar, //
         TR_KEY_show_toolbar, //
         TR_KEY_sort_mode, //
         TR_KEY_sort_reversed, //
-        TR_KEY_speed_limit_down, //
-        TR_KEY_speed_limit_down_enabled, //
-        TR_KEY_speed_limit_up, //
-        TR_KEY_speed_limit_up_enabled, //
         TR_KEY_statusbar_stats, //
     });
     for (auto const key : InitKeys) {
@@ -319,111 +315,56 @@ void MainWindow::initStatusBar()
 
 QMenu* MainWindow::createOptionsMenu()
 {
-    auto const init_speed_sub_menu =
-        [this](QMenu* menu, QAction*& off_action, QAction*& on_action, tr_quark pref, tr_quark enabled_pref) {
-            auto const set_enabled = [this, enabled_pref](bool enabled) {
-                prefs_.set(enabled_pref, enabled);
-            };
-            auto const set_limit = [this, pref, enabled_pref](Speed const& limit) {
-                prefs_.set(pref, limit);
-                prefs_.set(enabled_pref, true);
-            };
-            auto const current_value = prefs_.get<Speed>(pref);
+    auto* const menu = new QMenu{ this };
 
+    // Fills a limit's submenu. When it opens, it checks its off or on item,
+    // and `word_on_text` words the on item's text from the limit's text.
+    auto const init_limit_sub_menu =
+        [this](QMenu* const sub_menu, QString const& off_text, tr::app::LimitMenu const limit_menu, auto const word_on_text) {
             // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
-            auto* action_group = new QActionGroup{ this };
-
-            off_action = menu->addAction(tr("Unlimited"));
-            off_action->setCheckable(true);
-            action_group->addAction(off_action);
-            connect(off_action, &QAction::triggered, this, [set_enabled](bool is_checked) {
-                if (is_checked) {
-                    set_enabled(false);
-                }
-            });
-
-            on_action = menu->addAction(TR_FORMAT("Limited at {speed}", fmt::arg("speed", current_value.toQstring())));
-            on_action->setCheckable(true);
-            action_group->addAction(on_action);
-            connect(on_action, &QAction::triggered, this, [set_limit, current_value](bool is_checked) {
-                if (is_checked) {
-                    set_limit(current_value);
-                }
-            });
-
-            menu->addSeparator();
-
-            for (auto const kbyps : tr::app::StockSpeedLimits) {
-                auto const limit = Speed{ kbyps, Speed::Units::KByps };
-                auto* const action = menu->addAction(limit.toQstring());
-                connect(action, &QAction::triggered, this, [set_limit, limit] { set_limit(limit); });
+            auto* const action_group = new QActionGroup{ this };
+            auto* const off_action = sub_menu->addAction(off_text);
+            auto* const on_action = sub_menu->addAction(QString{});
+            for (auto* const action : std::array{ off_action, on_action }) {
+                action->setCheckable(true);
+                action_group->addAction(action);
             }
+            connect(action_group, &QActionGroup::triggered, this, [this, limit_menu, on_action](QAction const* const action) {
+                limit_menu.set_limited(prefs_, action == on_action);
+            });
+
+            sub_menu->addSeparator();
+
+            for (size_t index = 0; auto const& text : limit_menu.stock_texts()) {
+                auto* const action = sub_menu->addAction(QString::fromStdString(text));
+                connect(action, &QAction::triggered, this, [this, limit_menu, stock_index = index++] {
+                    limit_menu.choose_stock(prefs_, stock_index);
+                });
+            }
+
+            connect(sub_menu, &QMenu::aboutToShow, this, [this, limit_menu, word_on_text, off_action, on_action] {
+                on_action->setText(word_on_text(limit_menu.limit_text(prefs_)));
+                (limit_menu.is_limited(prefs_) ? on_action : off_action)->setChecked(true);
+            });
         };
 
-    auto const init_seed_ratio_sub_menu =
-        [this](QMenu* menu, QAction*& off_action, QAction*& on_action, tr_quark pref, tr_quark enabled_pref) {
-            auto const set_enabled = [this, enabled_pref](bool enabled) {
-                prefs_.set(enabled_pref, enabled);
-            };
-            auto const set_ratio = [this, pref, enabled_pref](double ratio) {
-                prefs_.set(pref, ratio);
-                prefs_.set(enabled_pref, true);
-            };
-            auto const current_value = prefs_.get<double>(pref);
-
-            auto* action_group = new QActionGroup{ this };
-
-            off_action = menu->addAction(tr("Seed Forever"));
-            off_action->setCheckable(true);
-            action_group->addAction(off_action);
-            connect(off_action, &QAction::triggered, this, [set_enabled](bool is_checked) {
-                if (is_checked) {
-                    set_enabled(false);
-                }
-            });
-
-            on_action = menu->addAction(TR_FORMAT(
-                "Stop at Ratio ({ratio})",
-                fmt::arg("ratio", tr::Values::Ratio::from_double(current_value).to_string())));
-            on_action->setCheckable(true);
-            action_group->addAction(on_action);
-            connect(on_action, &QAction::triggered, this, [set_ratio, current_value](bool is_checked) {
-                if (is_checked) {
-                    set_ratio(current_value);
-                }
-            });
-
-            menu->addSeparator();
-
-            for (double const i : tr::app::StockSeedRatioLimits) {
-                QAction* action = menu->addAction(QString::fromStdString(tr::Values::Ratio::from_double(i).to_string()));
-                connect(action, &QAction::triggered, this, [set_ratio, i] { set_ratio(i); });
-            }
-        };
-
-    auto* menu = new QMenu{ this };
-
-    init_speed_sub_menu(
+    auto const limited_at = [](std::string const& speed) {
+        return TR_FORMAT("Limited at {speed}", fmt::arg("speed", speed));
+    };
+    init_limit_sub_menu(
         menu->addMenu(tr("Limit Download Speed")),
-        dlimit_off_action_,
-        dlimit_on_action_,
-        TR_KEY_speed_limit_down,
-        TR_KEY_speed_limit_down_enabled);
-    init_speed_sub_menu(
-        menu->addMenu(tr("Limit Upload Speed")),
-        ulimit_off_action_,
-        ulimit_on_action_,
-        TR_KEY_speed_limit_up,
-        TR_KEY_speed_limit_up_enabled);
+        tr("Unlimited"),
+        tr::app::DownloadSpeedLimitMenu,
+        limited_at);
+    init_limit_sub_menu(menu->addMenu(tr("Limit Upload Speed")), tr("Unlimited"), tr::app::UploadSpeedLimitMenu, limited_at);
 
     menu->addSeparator();
 
-    init_seed_ratio_sub_menu(
+    init_limit_sub_menu(
         menu->addMenu(tr("Stop Seeding at Ratio")),
-        ratio_off_action_,
-        ratio_on_action_,
-        TR_KEY_seed_ratio_limit,
-        TR_KEY_seed_ratio_limited);
+        tr("Seed Forever"),
+        tr::app::SeedRatioLimitMenu,
+        [](std::string const& ratio) { return TR_FORMAT("Stop at Ratio ({ratio})", fmt::arg("ratio", ratio)); });
 
     return menu;
 }
@@ -1069,32 +1010,6 @@ void MainWindow::refreshPref(tr_quark const key)
             }
         }
 
-        break;
-
-    case TR_KEY_speed_limit_down_enabled:
-        (prefs_.get<bool>(key) ? dlimit_on_action_ : dlimit_off_action_)->setChecked(true);
-        break;
-
-    case TR_KEY_speed_limit_down:
-        dlimit_on_action_->setText(TR_FORMAT("Limited at {speed}", fmt::arg("speed", prefs_.get<Speed>(key).toQstring())));
-        break;
-
-    case TR_KEY_speed_limit_up_enabled:
-        (prefs_.get<bool>(key) ? ulimit_on_action_ : ulimit_off_action_)->setChecked(true);
-        break;
-
-    case TR_KEY_speed_limit_up:
-        ulimit_on_action_->setText(TR_FORMAT("Limited at {speed}", fmt::arg("speed", prefs_.get<Speed>(key).toQstring())));
-        break;
-
-    case TR_KEY_seed_ratio_limited:
-        (prefs_.get<bool>(key) ? ratio_on_action_ : ratio_off_action_)->setChecked(true);
-        break;
-
-    case TR_KEY_seed_ratio_limit:
-        ratio_on_action_->setText(TR_FORMAT(
-            "Stop at Ratio ({ratio})",
-            fmt::arg("ratio", tr::Values::Ratio::from_double(prefs_.get<double>(key)).to_string())));
         break;
 
     case TR_KEY_show_filterbar:
