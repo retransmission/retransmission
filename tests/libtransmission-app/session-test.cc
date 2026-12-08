@@ -3298,4 +3298,179 @@ TEST_F(AppSessionLifecycleTest, aStopEndsAPendingPortTest)
     EXPECT_EQ(Session::PortStatus::Unknown, session_.port_status(TR_AF_INET));
 }
 
+// --- changing the source
+
+TEST_F(AppSessionLifecycleTest, changeSourceRefusesAProblemAndChangesNothing)
+{
+    session_.start();
+    auto source = SessionSource::from_prefs(prefs_);
+    source.remote = true;
+    source.host = {};
+
+    EXPECT_FALSE(session_.change_source(source));
+    EXPECT_FALSE(prefs_.get<bool>(TR_KEY_remote_session_enabled));
+    EXPECT_TRUE(session_.is_embedded());
+    EXPECT_EQ(0, stops_);
+}
+
+TEST_F(AppSessionLifecycleTest, changeSourceRestartsOnlyForAnotherSession)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_on(server);
+    auto const url = session_.remote_url();
+
+    // the password isn't used without authentication
+    auto source = SessionSource::from_prefs(prefs_);
+    source.password = "unused";
+    EXPECT_TRUE(session_.change_source(source));
+    EXPECT_EQ(0, stops_);
+    EXPECT_EQ(1, source_changes_);
+    EXPECT_EQ("unused"sv, prefs_.get<std::string>(TR_KEY_remote_session_password));
+
+    source.remote = false;
+    EXPECT_TRUE(session_.change_source(source));
+    EXPECT_EQ(1, stops_);
+    EXPECT_EQ(2, source_changes_);
+    EXPECT_TRUE(session_.is_embedded());
+
+    source.remote = true;
+    EXPECT_TRUE(session_.change_source(source));
+    EXPECT_EQ(2, stops_);
+    EXPECT_EQ(3, source_changes_);
+    EXPECT_EQ(url, session_.remote_url());
+    EXPECT_TRUE(pump_until_closed());
+}
+
+// e.g. after `credentials_rejected`: applying the same source starts it again
+TEST_F(AppSessionLifecycleTest, changeSourceStartsAStoppedSession)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_on(server);
+    session_.stop();
+
+    EXPECT_TRUE(session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_EQ(2, source_changes_);
+    EXPECT_FALSE(std::empty(session_.remote_url()));
+}
+
+TEST_F(AppSessionLifecycleTest, aRemoteStartReadsTheSourceNormalized)
+{
+    set_remote_prefs(" example.com "sv, 9091);
+    prefs_.set(TR_KEY_remote_session_url_base_path, "custom"s);
+    session_.start();
+
+    EXPECT_EQ("http://example.com:9091/custom/rpc"sv, session_.remote_url());
+}
+
+TEST_F(AppSessionLifecycleTest, rejectedCredentialsStopTheSession)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true, /*require_auth=*/true };
+    auto rejections = 0;
+    auto const tag = session_.credentials_rejected.connect_scoped([this, &rejections] {
+        EXPECT_TRUE(std::empty(session_.remote_url())); // stopped first
+        ++rejections;
+    });
+    start_on(server);
+
+    session_.refresh_session_stats();
+
+    EXPECT_TRUE(loop_.pump_until([&rejections] { return rejections > 0; }));
+    EXPECT_EQ(1, rejections);
+    EXPECT_EQ(1, stops_);
+    loop_.drain();
+    EXPECT_EQ(1, rejections);
+}
+
+// --- the connection to a daemon
+
+TEST_F(AppSessionLifecycleTest, daemonEndpointNamesTheDaemon)
+{
+    EXPECT_EQ(std::nullopt, session_.daemon_endpoint());
+
+    session_.start();
+    EXPECT_EQ(std::nullopt, session_.daemon_endpoint());
+    session_.stop();
+    ASSERT_TRUE(pump_until_closed());
+
+    static auto constexpr Hosts = std::array{
+        std::pair{ "example.com"sv, "example.com"sv },
+        std::pair{ "::1"sv, "[::1]"sv },
+        std::pair{ "bücher.example"sv, "bücher.example"sv }, // an internationalized domain name
+    };
+
+    for (auto const& [host, expected] : Hosts) {
+        set_remote_prefs(host, 9092);
+        session_.start();
+
+        auto const endpoint = session_.daemon_endpoint();
+        ASSERT_TRUE(endpoint);
+        EXPECT_EQ(expected, endpoint->host);
+        EXPECT_EQ(9092, endpoint->port);
+
+        session_.stop();
+        EXPECT_EQ(std::nullopt, session_.daemon_endpoint());
+    }
+}
+
+TEST_F(AppSessionLifecycleTest, connectionStatusFollowsTheReplies)
+{
+    using Health = Session::ConnectionStatus::Health;
+
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_on(server);
+    EXPECT_EQ(Health::NoReplyYet, session_.connection_status().health);
+
+    auto replied = false;
+    session_.send(TR_KEY_session_stats, {}, [&replied](RpcResponse const& /*response*/) { replied = true; });
+    ASSERT_TRUE(loop_.pump_until([&replied] { return replied; }));
+    EXPECT_EQ(Health::Responding, session_.connection_status().health);
+
+    session_.stop();
+    EXPECT_EQ(Health::NoReplyYet, session_.connection_status().health);
+}
+
+TEST(AppConnectionStatusTest, picksTheIconAndTheSentence)
+{
+    using Status = Session::ConnectionStatus;
+    using Activity = Status::Activity;
+    using Health = Status::Health;
+
+    struct LocalTest {
+        bool network_error;
+        std::optional<std::chrono::seconds> reply_age;
+        std::optional<std::chrono::seconds> send_age;
+        Activity activity;
+        Health health;
+    };
+
+    static auto constexpr Tests = std::array{
+        LocalTest{ false, std::nullopt, std::nullopt, Activity::Idle, Health::NoReplyYet },
+        LocalTest{ false, std::nullopt, 1s, Activity::Sending, Health::NoReplyYet },
+        LocalTest{ false, 1s, 1s, Activity::SendingAndReceiving, Health::Responding },
+        LocalTest{ false, 3s, 10s, Activity::Receiving, Health::Responding },
+        LocalTest{ false, 4s, 4s, Activity::Idle, Health::Responding },
+        LocalTest{ false, 30s, 1s, Activity::Sending, Health::LastResponded },
+        LocalTest{ false, 119s, 1s, Activity::Sending, Health::LastResponded },
+        LocalTest{ false, 120s, 1s, Activity::Sending, Health::NotResponding },
+        LocalTest{ true, std::nullopt, 1s, Activity::Error, Health::Error },
+        LocalTest{ true, 1s, 1s, Activity::Error, Health::Error },
+    };
+
+    auto const now = Status::Clock::now();
+    auto const at = [now](std::optional<std::chrono::seconds> const age) {
+        return age ? std::optional{ now - *age } : std::nullopt;
+    };
+
+    for (auto const& test : Tests) {
+        auto const status = tr::app::detail::make_connection_status(
+            test.network_error,
+            at(test.reply_age),
+            at(test.send_age),
+            now);
+        EXPECT_EQ(test.activity, status.activity);
+        EXPECT_EQ(test.health, status.health);
+        EXPECT_EQ(test.reply_age.value_or(0s), status.since_last_reply);
+    }
+}
+
 } // namespace

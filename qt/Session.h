@@ -9,7 +9,6 @@
 
 #include <QtCore/QObject>
 #include <QtCore/QString>
-#include <QtCore/QUrl>
 
 #include <QtWidgets/QMessageBox>
 
@@ -33,8 +32,6 @@ public:
     Session& operator=(Session const&) = delete;
     ~Session() override;
 
-    [[nodiscard]] QUrl getRemoteUrl() const;
-
     void copyMagnetLinkToClipboard(int torrent_id);
 
     // why a request failed, in words
@@ -44,10 +41,7 @@ public slots:
     void launchWebInterface() const;
 
 signals:
-    void dataReadProgress();
-    void dataSendProgress();
     void networkResponse();
-    void httpAuthenticationRequired();
 
 private:
     void onRenameFailed(RenameError const& error) const;

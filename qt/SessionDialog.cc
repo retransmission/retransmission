@@ -5,38 +5,52 @@
 
 #include "SessionDialog.h"
 
+#include <QtWidgets/QPushButton>
+
+#include <libtransmission-app/option-ranges.h>
+
 #include "Prefs.h"
 #include "Session.h"
+#include "Utils.h"
 
 /***
 ****
 ***/
 
+tr::app::SessionSource SessionDialog::source() const
+{
+    return tr::app::SessionSource{
+        .remote = ui_.remoteSessionRadio->isChecked(),
+        .host = ui_.hostEdit->text().toStdString(),
+        .port = ui_.portSpin->value(),
+        .https = ui_.httpsCheck->isChecked(),
+        .url_base_path = ui_.rpcEdit->text().toStdString(),
+        .requires_authentication = ui_.authCheck->isChecked(),
+        .username = ui_.usernameEdit->text().toStdString(),
+        .password = ui_.passwordEdit->text().toStdString(),
+    };
+}
+
 void SessionDialog::accept()
 {
-    prefs_.set(TR_KEY_remote_session_enabled, ui_.remoteSessionRadio->isChecked());
-    prefs_.set(TR_KEY_remote_session_host, ui_.hostEdit->text());
-    prefs_.set(TR_KEY_remote_session_port, ui_.portSpin->value());
-    prefs_.set(TR_KEY_remote_session_requires_authentication, ui_.authCheck->isChecked());
-    prefs_.set(TR_KEY_remote_session_username, ui_.usernameEdit->text());
-    prefs_.set(TR_KEY_remote_session_password, ui_.passwordEdit->text());
-    prefs_.set(TR_KEY_remote_session_url_base_path, ui_.rpcEdit->text());
-    session_.restart();
-    BaseDialog::accept();
+    if (session_.change_source(source())) {
+        BaseDialog::accept();
+    }
 }
 
 void SessionDialog::resensitize() const
 {
-    bool const is_remote = ui_.remoteSessionRadio->isChecked();
-    bool const use_auth = ui_.authCheck->isChecked();
+    auto const source = this->source();
 
     for (QWidget* const w : remote_widgets_) {
-        w->setEnabled(is_remote);
+        w->setEnabled(source.has_remote_fields());
     }
 
     for (QWidget* const w : auth_widgets_) {
-        w->setEnabled(is_remote && use_auth);
+        w->setEnabled(source.has_credentials());
     }
+
+    ui_.dialogButtons->button(QDialogButtonBox::Ok)->setEnabled(!source.problem());
 }
 
 /***
@@ -46,33 +60,40 @@ void SessionDialog::resensitize() const
 SessionDialog::SessionDialog(Session& session, Prefs& prefs, QWidget* parent)
     : BaseDialog{ parent }
     , session_{ session }
-    , prefs_{ prefs }
 {
     ui_.setupUi(this);
 
-    ui_.localSessionRadio->setChecked(!prefs.get<bool>(TR_KEY_remote_session_enabled));
+    auto const source = tr::app::SessionSource::from_prefs(prefs);
+
+    ui_.localSessionRadio->setChecked(!source.remote);
     connect(ui_.localSessionRadio, &QAbstractButton::toggled, this, &SessionDialog::resensitize);
 
-    ui_.remoteSessionRadio->setChecked(prefs.get<bool>(TR_KEY_remote_session_enabled));
+    ui_.remoteSessionRadio->setChecked(source.remote);
     connect(ui_.remoteSessionRadio, &QAbstractButton::toggled, this, &SessionDialog::resensitize);
 
-    ui_.hostEdit->setText(prefs.get<QString>(TR_KEY_remote_session_host));
+    ui_.hostEdit->setText(Utils::qstringFromUtf8(source.host));
+    connect(ui_.hostEdit, &QLineEdit::textChanged, this, &SessionDialog::resensitize);
     remote_widgets_ << ui_.hostLabel << ui_.hostEdit;
 
-    ui_.portSpin->setValue(prefs.get<int>(TR_KEY_remote_session_port));
+    ui_.portSpin->setRange(tr::app::RemoteSessionPortRange.min, tr::app::RemoteSessionPortRange.max);
+    ui_.portSpin->setValue(source.port);
     remote_widgets_ << ui_.portLabel << ui_.portSpin;
 
-    ui_.authCheck->setChecked(prefs.get<bool>(TR_KEY_remote_session_requires_authentication));
+    ui_.httpsCheck->setChecked(source.https);
+    remote_widgets_ << ui_.httpsCheck;
+
+    ui_.authCheck->setChecked(source.requires_authentication);
     connect(ui_.authCheck, &QAbstractButton::toggled, this, &SessionDialog::resensitize);
     remote_widgets_ << ui_.authCheck;
 
-    ui_.usernameEdit->setText(prefs.get<QString>(TR_KEY_remote_session_username));
+    ui_.usernameEdit->setText(Utils::qstringFromUtf8(source.username));
+    connect(ui_.usernameEdit, &QLineEdit::textChanged, this, &SessionDialog::resensitize);
     auth_widgets_ << ui_.usernameLabel << ui_.usernameEdit;
 
-    ui_.passwordEdit->setText(prefs.get<QString>(TR_KEY_remote_session_password));
+    ui_.passwordEdit->setText(Utils::qstringFromUtf8(source.password));
     auth_widgets_ << ui_.passwordLabel << ui_.passwordEdit;
 
-    ui_.rpcEdit->setText(prefs.get<QString>(TR_KEY_remote_session_url_base_path));
+    ui_.rpcEdit->setText(Utils::qstringFromUtf8(source.url_base_path));
     remote_widgets_ << ui_.rpcLabel << ui_.rpcEdit;
 
     resensitize();
