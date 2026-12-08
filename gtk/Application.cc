@@ -1241,7 +1241,7 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
     } else if (action_name == "show-torrent-properties") {
         show_details_dialog_for_selected_torrents();
     } else if (action_name == "new-torrent") {
-        auto w = std::shared_ptr<MakeDialog>(MakeDialog::create(*wind_, core_));
+        auto w = std::shared_ptr<MakeDialog>(MakeDialog::create(*wind_, core_, prefs_));
         gtr_window_on_close(*w, [w] mutable { w.reset(); });
         w->show();
     } else if (action_name == "remove-torrent") {

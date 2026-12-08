@@ -360,6 +360,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "msg_type"sv, // BT protocol
     "mtimes"sv, // .resume
     "name"sv, // .resume, .torrent, rpc
+    "new_torrent_dialog_dir"sv, // gtk app, qt app
     "nextAnnounceTime"sv, // rpc
     "nextScrapeTime"sv, // rpc
     "next_announce_time"sv, // rpc
