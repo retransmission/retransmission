@@ -23,7 +23,6 @@
 #include <glibmm/object.h>
 #include <glibmm/refptr.h>
 
-#include <cstddef>
 #include <memory>
 #include <string>
 
@@ -47,10 +46,6 @@ public:
 
     [[nodiscard]] Glib::RefPtr<Gio::ListModel> get_model() const;
     [[nodiscard]] Glib::RefPtr<Model> get_sorted_model() const;
-
-    [[nodiscard]] size_t get_unpaused_torrent_count() const;
-
-    [[nodiscard]] size_t get_torrent_count() const;
 
     [[nodiscard]] tr::app::FaviconCache<Glib::RefPtr<Gdk::Pixbuf>>& favicon_cache() const;
 

@@ -36,6 +36,7 @@
 #include "libtransmission-app/limit-menu.h"
 #include "libtransmission-app/open-path.h"
 #include "libtransmission-app/remove-prompt.h"
+#include "libtransmission-app/torrent-actions.h"
 #include "libtransmission-app/torrent.h"
 
 #include "AboutDialog.h"
@@ -680,83 +681,34 @@ void MainWindow::refreshTorrentViewHeader()
 
 void MainWindow::refreshActionSensitivity()
 {
-    auto const* model = ui_.listView->model();
-    auto const* selection_model = ui_.listView->selectionModel();
-    auto const row_count = model->rowCount();
+    auto ids = getSelectedTorrents();
+    auto const actions = tr::app::torrent_actions(session_, ids, time(nullptr));
 
-    // count how many torrents are selected, paused, etc
-    auto selected = int{};
-    auto selected_and_can_announce = int{};
-    auto selected_and_paused = int{};
-    auto selected_and_queued = int{};
-    auto selected_with_metadata = int{};
-    auto selected_and_openable = int{};
-    auto const now = time(nullptr);
-    for (auto const& row : selection_model->selectedRows()) {
-        auto const* const tor = model->data(row, TorrentModel::TorrentRole).value<tr::app::Torrent const*>();
-        if (tor == nullptr) {
-            continue;
-        }
+    ui_.action_Verify->setEnabled(actions.verify);
+    ui_.action_Remove->setEnabled(actions.any_selected);
+    ui_.action_Delete->setEnabled(actions.any_selected);
+    ui_.action_Properties->setEnabled(actions.any_selected);
+    ui_.action_DeselectAll->setEnabled(actions.any_selected);
+    ui_.action_SetLocation->setEnabled(actions.any_selected);
 
-        ++selected;
+    ui_.action_OpenFolder->setEnabled(actions.open_folder);
+    ui_.action_CopyMagnetToClipboard->setEnabled(actions.copy_magnet_link);
 
-        if (tor->is_paused()) {
-            ++selected_and_paused;
-        }
+    ui_.action_SelectAll->setEnabled(actions.select_all);
+    ui_.action_StartAll->setEnabled(actions.start_all);
+    ui_.action_PauseAll->setEnabled(actions.pause_all);
+    ui_.action_Start->setEnabled(actions.start);
+    ui_.action_StartNow->setEnabled(actions.start_now);
+    ui_.action_Pause->setEnabled(actions.pause);
+    ui_.action_Announce->setEnabled(actions.reannounce);
 
-        if (tor->is_queued()) {
-            ++selected_and_queued;
-        }
-
-        if (tor->has_metadata()) {
-            ++selected_with_metadata;
-        }
-
-        if (tr::app::can_open_path(session_, *tor)) {
-            ++selected_and_openable;
-        }
-
-        if (tor->can_manual_announce_at(now)) {
-            ++selected_and_can_announce;
-        }
-    }
-
-    auto const torrents = model_.list().torrents();
-    auto const is_paused = [](auto const& tor) {
-        return tor.is_paused();
-    };
-    auto const any_paused = std::ranges::any_of(torrents, is_paused);
-    auto const any_not_paused = !std::ranges::all_of(torrents, is_paused);
-
-    auto const have_selection = selected > 0;
-    auto const have_selection_with_metadata = selected_with_metadata > 0;
-    auto const one_selection = selected == 1;
-
-    ui_.action_Verify->setEnabled(have_selection_with_metadata);
-    ui_.action_Remove->setEnabled(have_selection);
-    ui_.action_Delete->setEnabled(have_selection);
-    ui_.action_Properties->setEnabled(have_selection);
-    ui_.action_DeselectAll->setEnabled(have_selection);
-    ui_.action_SetLocation->setEnabled(have_selection);
-
-    ui_.action_OpenFolder->setEnabled(one_selection && selected_and_openable == 1);
-    ui_.action_CopyMagnetToClipboard->setEnabled(one_selection);
-
-    ui_.action_SelectAll->setEnabled(selected < row_count);
-    ui_.action_StartAll->setEnabled(any_paused);
-    ui_.action_PauseAll->setEnabled(any_not_paused);
-    ui_.action_Start->setEnabled(selected_and_paused > 0);
-    ui_.action_StartNow->setEnabled(selected_and_paused + selected_and_queued > 0);
-    ui_.action_Pause->setEnabled(selected_and_paused < selected);
-    ui_.action_Announce->setEnabled(selected > 0 && (selected_and_can_announce == selected));
-
-    ui_.action_QueueMoveTop->setEnabled(have_selection);
-    ui_.action_QueueMoveUp->setEnabled(have_selection);
-    ui_.action_QueueMoveDown->setEnabled(have_selection);
-    ui_.action_QueueMoveBottom->setEnabled(have_selection);
+    ui_.action_QueueMoveTop->setEnabled(actions.any_selected);
+    ui_.action_QueueMoveUp->setEnabled(actions.any_selected);
+    ui_.action_QueueMoveDown->setEnabled(actions.any_selected);
+    ui_.action_QueueMoveBottom->setEnabled(actions.any_selected);
 
     if (!details_dialog_.isNull()) {
-        details_dialog_->setIds(getSelectedTorrents());
+        details_dialog_->setIds(std::move(ids));
     }
 }
 
@@ -809,14 +761,14 @@ void MainWindow::refreshIcons()
 ***
 **/
 
-tr::app::TorrentList::Ids MainWindow::getSelectedTorrents(bool const with_metadata_only) const
+tr::app::TorrentList::Ids MainWindow::getSelectedTorrents() const
 {
     auto ids = tr::app::TorrentList::Ids{};
 
     for (QModelIndex const& index : ui_.listView->selectionModel()->selectedRows()) {
         auto const* const tor = index.data(TorrentModel::TorrentRole).value<tr::app::Torrent const*>();
 
-        if (tor != nullptr && (!with_metadata_only || tor->has_metadata())) {
+        if (tor != nullptr) {
             ids.push_back(tor->id());
         }
     }
@@ -882,7 +834,7 @@ void MainWindow::deleteSelected()
 
 void MainWindow::verifySelected()
 {
-    session_.verify_torrents(getSelectedTorrents(true));
+    session_.verify_torrents(getSelectedTorrents());
 }
 
 void MainWindow::reannounceSelected()

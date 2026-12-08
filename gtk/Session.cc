@@ -32,7 +32,6 @@
 #include <gtkmm/treemodelsort.h>
 #endif
 
-#include <algorithm>
 #include <array>
 #include <cstring> // strstr
 #include <initializer_list>
@@ -237,16 +236,6 @@ void Session::Impl::on_torrents_changed(TorrentList::Changes const& changes)
     }
 
     signal_torrents_changed_.emit(ids, changes.changed_fields);
-}
-
-size_t Session::get_torrent_count() const
-{
-    return std::size(torrents());
-}
-
-size_t Session::get_unpaused_torrent_count() const
-{
-    return static_cast<size_t>(std::ranges::count_if(torrents().torrents(), [](auto const& tor) { return !tor.is_paused(); }));
 }
 
 FaviconCache<Glib::RefPtr<Gdk::Pixbuf>>& Session::favicon_cache() const
