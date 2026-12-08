@@ -324,11 +324,11 @@ QMenu* MainWindow::createOptionsMenu()
             auto const set_enabled = [this, enabled_pref](bool enabled) {
                 prefs_.set(enabled_pref, enabled);
             };
-            auto const set_limit = [this, pref, enabled_pref](int limit) {
+            auto const set_limit = [this, pref, enabled_pref](Speed const& limit) {
                 prefs_.set(pref, limit);
                 prefs_.set(enabled_pref, true);
             };
-            int const current_value = prefs_.get<int>(pref);
+            auto const current_value = prefs_.get<Speed>(pref);
 
             // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
             auto* action_group = new QActionGroup{ this };
@@ -342,8 +342,7 @@ QMenu* MainWindow::createOptionsMenu()
                 }
             });
 
-            on_action = menu->addAction(
-                TR_FORMAT("Limited at {speed}", fmt::arg("speed", Speed{ current_value, Speed::Units::KByps }.toQstring())));
+            on_action = menu->addAction(TR_FORMAT("Limited at {speed}", fmt::arg("speed", current_value.toQstring())));
             on_action->setCheckable(true);
             action_group->addAction(on_action);
             connect(on_action, &QAction::triggered, this, [set_limit, current_value](bool is_checked) {
@@ -355,8 +354,9 @@ QMenu* MainWindow::createOptionsMenu()
             menu->addSeparator();
 
             for (auto const kbyps : tr::app::StockSpeedLimits) {
-                auto* const action = menu->addAction(Speed{ kbyps, Speed::Units::KByps }.toQstring());
-                connect(action, &QAction::triggered, this, [set_limit, kbyps] { set_limit(kbyps); });
+                auto const limit = Speed{ kbyps, Speed::Units::KByps };
+                auto* const action = menu->addAction(limit.toQstring());
+                connect(action, &QAction::triggered, this, [set_limit, limit] { set_limit(limit); });
             }
         };
 
@@ -1076,8 +1076,7 @@ void MainWindow::refreshPref(tr_quark const key)
         break;
 
     case TR_KEY_speed_limit_down:
-        dlimit_on_action_->setText(
-            TR_FORMAT("Limited at {speed}", fmt::arg("speed", Speed{ prefs_.get<int>(key), Speed::Units::KByps }.toQstring())));
+        dlimit_on_action_->setText(TR_FORMAT("Limited at {speed}", fmt::arg("speed", prefs_.get<Speed>(key).toQstring())));
         break;
 
     case TR_KEY_speed_limit_up_enabled:
@@ -1085,8 +1084,7 @@ void MainWindow::refreshPref(tr_quark const key)
         break;
 
     case TR_KEY_speed_limit_up:
-        ulimit_on_action_->setText(
-            TR_FORMAT("Limited at {speed}", fmt::arg("speed", Speed{ prefs_.get<int>(key), Speed::Units::KByps }.toQstring())));
+        ulimit_on_action_->setText(TR_FORMAT("Limited at {speed}", fmt::arg("speed", prefs_.get<Speed>(key).toQstring())));
         break;
 
     case TR_KEY_seed_ratio_limited:
@@ -1157,8 +1155,8 @@ void MainWindow::refreshPref(tr_quark const key)
             b = prefs_.get<bool>(TR_KEY_alt_speed_enabled);
             alt_speed_action_->setChecked(b);
             ui_.altSpeedButton->setChecked(b);
-            auto const down = Speed{ prefs_.get<int>(TR_KEY_alt_speed_down), Speed::Units::KByps }.toQstring();
-            auto const up = Speed{ prefs_.get<int>(TR_KEY_alt_speed_up), Speed::Units::KByps }.toQstring();
+            auto const down = prefs_.get<Speed>(TR_KEY_alt_speed_down).toQstring();
+            auto const up = prefs_.get<Speed>(TR_KEY_alt_speed_up).toQstring();
             ui_.altSpeedButton->setToolTip(
                 b ? TR_FORMAT(
                         "Click to disable Alternative Speed Limits\n ({download_speed} down, {upload_speed} up)",
