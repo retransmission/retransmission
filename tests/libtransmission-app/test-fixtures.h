@@ -18,10 +18,13 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <fmt/format.h>
 
 #include <gtest/gtest.h>
+
+#include <sigslot/signal.hpp>
 
 #include <libtransmission/file.h>
 #include <libtransmission/macros.h>
@@ -41,6 +44,29 @@ protected:
     {
         tr::app::init();
     }
+};
+
+// A concrete `tr::app::Prefs` that records the keys its change signal reports,
+// so tests can assert exactly when (and whether) change notifications fire.
+class TestPrefs final : public tr::app::Prefs
+{
+public:
+    using tr::app::Prefs::Prefs;
+
+    [[nodiscard]] std::vector<tr_quark> const& changed_keys() const noexcept
+    {
+        return changed_keys_;
+    }
+
+    void clear_changed() noexcept
+    {
+        changed_keys_.clear();
+    }
+
+private:
+    std::vector<tr_quark> changed_keys_;
+    sigslot::scoped_connection changed_connection_ = observe_changes(
+        [this](tr_quark const key) { changed_keys_.push_back(key); });
 };
 
 // Creates a unique temporary directory on construction and recursively removes

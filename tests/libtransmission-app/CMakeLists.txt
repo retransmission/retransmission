@@ -13,6 +13,7 @@ target_sources(libtransmission-app-test
 		free-space-test.cc
 		interop-test.cc
 		keyed-rows-test.cc
+		limit-menu-test.cc
 		mock-rpc-server.h
 		open-path-test.cc
 		option-ranges-test.cc
