@@ -471,6 +471,11 @@ protected:
     }
 };
 
+// Covers the session's scripts, on whichever backend the environment asks for.
+class TorrentScriptTest : public TorrentDiskIoTestBase
+{
+};
+
 // Covers the torrent's admin ops, a step at a time: what the torrent says
 // once the disk has done its part and before the torrent hears of it.
 class TorrentAdminOpsTest : public TorrentDiskIoTest
@@ -1545,6 +1550,52 @@ TEST_F(SynchronousDiskIoTest, aNewTorrentWhoseFirstPieceFailsIsVerified)
     });
 }
 
+// Set Location without a move finds which of the torrent's dirs holds its files.
+TEST_F(SynchronousDiskIoTest, setLocationWithoutAMoveFindsTheFiles)
+{
+    tr_sessionSetIncompleteDir(session_, tr_pathbuf{ sandboxDir(), "/incomplete"sv });
+    tr_sessionSetIncompleteDirEnabled(session_, true);
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    auto const elsewhere = tr_pathbuf{ sandboxDir(), "/elsewhere"sv };
+    for (tr_file_index_t file = 0; file < tor->file_count(); ++file) {
+        createFileWithContents(tr_pathbuf{ elsewhere, '/', tor->file_subpath(file) }, std::string(tor->file_size(file), '\0'));
+    }
+
+    auto& state = newLocationState();
+    tr_torrentSetLocation(tor, elsewhere, false, &state);
+    EXPECT_TRUE(waitFor([&state] { return state != TR_LOC_MOVING; }, MaxWaitMsec));
+    EXPECT_EQ(elsewhere.sv(), blockingRunInSessionThread([tor] { return std::string{ tor->current_dir().sv() }; }));
+}
+
+// The added script is told the dir that holds the torrent's files, though
+// the short lane has yet to find it when the torrent is added.
+TEST_F(TorrentScriptTest, addedScriptIsToldTheDirThatHoldsTheFiles)
+{
+#ifdef _WIN32
+    GTEST_SKIP() << "the script is a shell script";
+#else
+    tr_sessionSetIncompleteDir(session_, tr_pathbuf{ sandboxDir(), "/incomplete"sv });
+    tr_sessionSetIncompleteDirEnabled(session_, true);
+    auto const out = tr_pathbuf{ sandboxDir(), "/torrent-dir.txt"sv };
+    auto const script = tr_pathbuf{ sandboxDir(), "/added.sh"sv };
+    createFileWithContents(script, std::string{ "#!/bin/sh\nprintf '%s' \"$TR_TORRENT_DIR\" > '" } + out.c_str() + "'\n");
+    std::filesystem::permissions(script.c_str(), std::filesystem::perms::owner_all);
+    tr_sessionSetScript(session_, TR_SCRIPT_ON_TORRENT_ADDED, script);
+    tr_sessionSetScriptEnabled(session_, TR_SCRIPT_ON_TORRENT_ADDED, true);
+
+    auto builder = zeroFileOnDiskBuilder();
+    auto* const tor = createTorrentAndWaitForVerifyDone(&builder);
+    ASSERT_NE(nullptr, tor);
+    auto const download_dir = std::string{ tr_sessionGetDownloadDir(session_) };
+    auto contents = std::vector<char>{};
+    EXPECT_TRUE(waitFor(
+        [&] {
+            return tr_file_read(out, contents) && std::string_view{ std::data(contents), std::size(contents) } == download_dir;
+        },
+        MaxWaitMsec));
+#endif
+}
+
 // A torrent whose data is gone doesn't start.
 TEST_F(SynchronousDiskIoTest, aStartThatFindsNoFilesLeavesTheTorrentStopped)
 {
@@ -1729,6 +1780,29 @@ TEST_F(TorrentAdminOpsTest, startOfATorrentWithNothingDownloadedDoesntLook)
     });
 }
 
+// Set Location without a move leaves the short lane to find which of the
+// torrent's dirs holds its files. Until then, it's the incomplete dir.
+TEST_F(TorrentAdminOpsTest, setLocationWithoutAMoveFindsTheFilesOnTheShortLane)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    auto const incomplete_dir = std::string{ tor->incomplete_dir().sv() };
+    auto const elsewhere = tr_pathbuf{ sandboxDir(), "/elsewhere"sv };
+    for (tr_file_index_t file = 0; file < tor->file_count(); ++file) {
+        createFileWithContents(tr_pathbuf{ elsewhere, '/', tor->file_subpath(file) }, std::string(tor->file_size(file), '\0'));
+    }
+
+    tr_torrentSetLocation(tor, elsewhere, false, nullptr);
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(elsewhere.sv(), tor->download_dir().sv());
+        EXPECT_EQ(incomplete_dir, tor->current_dir().sv());
+        EXPECT_TRUE(session_->local_data.admin_op_pending(tor->id()));
+
+        ASSERT_TRUE(stepShortLane());
+        deliver();
+        EXPECT_EQ(elsewhere.sv(), tor->current_dir().sv());
+    });
+}
+
 // A new torrent looks for its files on the short lane and hashes its
 // first piece on a worker. Until then, it's queued for verification.
 TEST_F(TorrentAdminOpsTest, aNewTorrentOnDiskIsCheckedOffTheSessionThread)
@@ -1739,7 +1813,10 @@ TEST_F(TorrentAdminOpsTest, aNewTorrentOnDiskIsCheckedOffTheSessionThread)
     ASSERT_NE(nullptr, tor);
 
     blockingRunInSessionThread([&] {
+        // the short lane finds the torrent's dir, then looks at its files
         EXPECT_EQ(TR_STATUS_CHECK_WAIT, tor->activity());
+        ASSERT_TRUE(stepShortLane());
+        deliver();
         ASSERT_TRUE(stepShortLane());
         deliver();
         EXPECT_EQ(TR_STATUS_CHECK_WAIT, tor->activity());

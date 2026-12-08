@@ -756,7 +756,9 @@ struct tr_torrent {
 
     void set_download_dir(std::string_view path, bool is_new_torrent = false);
 
-    // A supplied result belongs to the current initialization, not a persistent filesystem cache.
+    // `first_found_dir` is the dir a lookup found the first file in, empty if
+    // it found none. Without it, the short lane looks, and the incomplete dir
+    // stands in until it has.
     void refresh_current_dir(std::optional<tr::shared_string> const& first_found_dir = {});
 
     [[nodiscard]] constexpr auto id() const noexcept
@@ -1445,7 +1447,8 @@ private:
     // Stops the torrent and verifies it. With `new_torrent`, a torrent whose
     // files all look complete hashes only its first piece, and is a seed if
     // that passes, unless the session fully verifies added torrents.
-    void queue_verify(bool new_torrent);
+    // With `run_added_script`, it runs once the torrent's dir is known.
+    void queue_verify(bool new_torrent, bool run_added_script = false);
     void check_new_seed(uint64_t token) const;
     void start_verifier(bool has_local_data);
 
@@ -1555,6 +1558,9 @@ private:
 
     // Changes with each start(), so a file lookup can tell it's stale.
     uint64_t start_token_ = 0U;
+
+    // Changes with each refresh_current_dir(), so a file lookup can tell it's stale.
+    uint64_t current_dir_token_ = 0U;
 
     tr_completeness completeness_ = TR_LEECH;
     // Changes with completeness_, so a deferred done step can tell it's stale.

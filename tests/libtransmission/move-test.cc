@@ -172,7 +172,8 @@ protected:
             EXPECT_TRUE(tor->incomplete_dir().empty());
         }
         EXPECT_EQ(target_dir.sv(), tor->download_dir().sv());
-        EXPECT_EQ(target_dir.sv(), tor->current_dir().sv());
+        EXPECT_TRUE(
+            waitForInSessionThread([tor, &target_dir] { return tor->current_dir().sv() == target_dir.sv(); }, MaxWaitMsec));
         tr_torrentRemove(tor, true);
     }
 };
@@ -258,7 +259,7 @@ TEST_P(IncompleteDirTest, currentDirUsesFirstExistingFile)
     }
     // Later location changes must search again, without retaining the initialization result.
     ASSERT_EQ(TR_LOC_DONE, setLocation(tor, download_dir, false));
-    EXPECT_EQ(download_dir, tor->current_dir().sv());
+    EXPECT_TRUE(waitForInSessionThread([tor, &download_dir] { return tor->current_dir().sv() == download_dir; }, MaxWaitMsec));
     EXPECT_TRUE(tr_sys_path_exists(path));
 
     ASSERT_TRUE(tr_sys_path_remove(path));
@@ -327,7 +328,8 @@ TEST_P(IncompleteDirTest, completionMovesFilesOutsideCurrentDir)
         createFileWithContents(tr_pathbuf{ base, '/', file.name }, std::string(static_cast<size_t>(file.length), '\0'));
     }
     ASSERT_EQ(TR_LOC_DONE, setLocation(tor, download_dir, false));
-    ASSERT_EQ(download_dir, tor->current_dir().sv());
+    // the short lane finds it there after the location is set
+    ASSERT_TRUE(waitForInSessionThread([tor, &download_dir] { return tor->current_dir().sv() == download_dir; }, MaxWaitMsec));
     ASSERT_FALSE(tor->is_done());
     createFileWithContents(tr_pathbuf{ incomplete_dir, '/', tor->name(), "/.DS_Store"sv }, "junk"sv);
 

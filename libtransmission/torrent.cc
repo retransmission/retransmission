@@ -909,12 +909,10 @@ void tr_torrent::on_metainfo_updated()
 
 void tr_torrent::on_metainfo_completed()
 {
-    callScriptIfEnabled(this, TR_SCRIPT_ON_TORRENT_ADDED);
-
     // Potentially, we are in `tr_torrent::init`,
     // and we don't want any file created before `tr_torrent::start`
     // so we Verify but we don't Create files.
-    queue_verify(true);
+    queue_verify(true, true);
 }
 
 namespace
@@ -1735,17 +1733,26 @@ void tr_torrentVerify(tr_torrent* const torrent_in)
     torrent_in->queue_verify(false);
 }
 
-void tr_torrent::queue_verify(bool const new_torrent)
+void tr_torrent::queue_verify(bool const new_torrent, bool const run_added_script)
 {
     // A new torrent that looks complete on disk is a seed if its first piece checks out.
     auto const look_for_seed = new_torrent && !session->shouldFullyVerifyAddedTorrents();
 
-    run_in_session_thread_by_id(*this, [look_for_seed](tr_torrent* const tor) {
+    // The script is told the torrent's dir, which a lookup queued before
+    // this one may still be finding.
+    auto const added_script = [run_added_script](tr_torrent* const tor) {
+        if (run_added_script) {
+            callScriptIfEnabled(tor, TR_SCRIPT_ON_TORRENT_ADDED);
+        }
+    };
+
+    run_in_session_thread_by_id(*this, [look_for_seed, added_script](tr_torrent* const tor) {
         auto* const session = tor->session;
         TR_ASSERT(session->am_in_session_thread());
         auto const lock = session->unique_lock();
 
         if (tor->is_deleting_ || session->isClosing()) {
+            added_script(tor);
             return;
         }
 
@@ -1767,8 +1774,12 @@ void tr_torrent::queue_verify(bool const new_torrent)
         session->local_data.find_files(
             tor->id(),
             !look_for_seed,
-            [session, token, look_for_seed](tr_torrent_id_t const id, auto const found) {
+            [session, token, look_for_seed, added_script](tr_torrent_id_t const id, auto const found) {
                 auto* const torrent = session->torrents().get(id);
+                if (torrent != nullptr) {
+                    added_script(torrent);
+                }
+
                 if (torrent == nullptr || torrent->is_deleting_ || torrent->verify_token_ != token) {
                     return;
                 }
@@ -2744,6 +2755,7 @@ void tr_torrent::set_download_dir(std::string_view path, bool is_new_torrent)
 void tr_torrent::refresh_current_dir(std::optional<tr::shared_string> const& first_found_dir)
 {
     auto dir = tr::shared_string{};
+    auto look = false;
 
     if (std::empty(incomplete_dir())) {
         dir = download_dir();
@@ -2753,14 +2765,9 @@ void tr_torrent::refresh_current_dir(std::optional<tr::shared_string> const& fir
     } else if (first_found_dir) {
         dir = !first_found_dir->empty() ? *first_found_dir : incomplete_dir();
     } else {
+        // where new files go if none is found, until the short lane has looked
         dir = incomplete_dir();
-        auto const paths = search_paths();
-        for (tr_file_index_t i = 0, n = file_count(); i < n; ++i) {
-            if (auto const found = files().find(i, paths); found) {
-                dir = tr::shared_string{ found->base };
-                break;
-            }
-        }
+        look = true;
     }
 
     TR_ASSERT(!std::empty(dir));
@@ -2768,6 +2775,29 @@ void tr_torrent::refresh_current_dir(std::optional<tr::shared_string> const& fir
 
     current_dir_ = std::move(dir);
     invalidate_storage_descriptor();
+
+    auto const token = ++current_dir_token_;
+    if (!look) {
+        return;
+    }
+
+    // The lookup holds back the torrent's other disk ops, so files are created where it says.
+    run_in_session_thread_by_id(*this, [token](tr_torrent* const tor) {
+        auto const lock = tor->unique_lock();
+        if (tor->current_dir_token_ != token) {
+            return;
+        }
+
+        auto* const session = tor->session;
+        session->local_data.find_files(tor->id(), true, [session, token](tr_torrent_id_t const id, auto const found) {
+            auto* const torrent = session->torrents().get(id);
+            if (torrent == nullptr || torrent->current_dir_token_ != token || std::empty(found) || !found.back()) {
+                return;
+            }
+
+            torrent->refresh_current_dir(tr::shared_string{ found.back()->base });
+        });
+    });
 }
 
 // --- RENAME
