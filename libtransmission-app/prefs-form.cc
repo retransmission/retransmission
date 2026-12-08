@@ -6,12 +6,16 @@
 #include <algorithm>
 #include <functional>
 #include <iterator>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 
 #include <fmt/format.h>
 
 #include "libtransmission/log.h"
 #include "libtransmission/quark.h"
+#include "libtransmission/string-utils.h" // tr_strv_strip()
 #include "libtransmission/tr-assert.h"
 
 #include "libtransmission-app/prefs-form.h"
@@ -20,6 +24,45 @@
 
 namespace tr::app
 {
+
+std::string schedule_time_text(int const minutes)
+{
+    return fmt::format("{:02}:{:02}", minutes / 60, minutes % 60);
+}
+
+std::optional<int> parse_schedule_time(std::string_view text)
+{
+    text = tr_strv_strip(text);
+
+    auto const colon = text.find(':');
+    if (colon == std::string_view::npos) {
+        return {};
+    }
+
+    auto const hours_text = text.substr(0U, colon);
+    auto const minutes_text = text.substr(colon + 1U);
+    auto const is_digits = [](std::string_view const digits) {
+        return !std::empty(digits) && std::ranges::all_of(digits, [](char const ch) { return '0' <= ch && ch <= '9'; });
+    };
+    if (std::size(hours_text) > 2U || std::size(minutes_text) != 2U || !is_digits(hours_text) || !is_digits(minutes_text)) {
+        return {};
+    }
+
+    auto const to_int = [](std::string_view const digits) {
+        auto value = 0;
+        for (auto const ch : digits) {
+            value = (value * 10) + (ch - '0');
+        }
+        return value;
+    };
+    auto const hours = to_int(hours_text);
+    auto const minutes = to_int(minutes_text);
+    if (hours > 23 || minutes > 59) {
+        return {};
+    }
+
+    return (hours * 60) + minutes;
+}
 
 PrefsForm::PrefsForm(Prefs& prefs, Session& session, tr::TimerMaker& timer_maker)
     : prefs_{ prefs }

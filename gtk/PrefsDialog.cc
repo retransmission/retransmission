@@ -142,7 +142,7 @@ public:
     // The `bind_*()` controls edit their prefs through the form, which refreshes each one
     // whenever its pref changes elsewhere. Each follows its enable rule.
     Gtk::CheckButton* bind_check_button(Glib::ustring const& name, tr_quark key);
-    Gtk::ComboBox* bind_time_combo(Glib::ustring const& name, tr_quark key);
+    Gtk::SpinButton* bind_time_spin(Glib::ustring const& name, tr_quark key);
     Gtk::ComboBox* bind_week_combo(Glib::ustring const& name, tr_quark key);
 
     template<typename T>
@@ -458,48 +458,34 @@ Gtk::CheckButton* PageBase::bind_check_button(Glib::ustring const& name, tr_quar
     return button;
 }
 
-// a time of day, as minutes since midnight, from the times that the control's number steps through
-Gtk::ComboBox* PageBase::bind_time_combo(Glib::ustring const& name, tr_quark const key)
+// a time of day, as minutes since midnight, shown as hh:mm
+Gtk::SpinButton* PageBase::bind_time_spin(Glib::ustring const& name, tr_quark const key)
 {
-    class TimeModelColumns : public Gtk::TreeModelColumnRecord
-    {
-    public:
-        TimeModelColumns() noexcept
-        {
-            add(offset);
-            add(title);
+    // before bind_spin_button() shows the pref's value, so even that shows as hh:mm
+    auto* const button = get_widget<Gtk::SpinButton>(name);
+    button->signal_output().connect(
+        [button] {
+            button->set_text(tr::app::schedule_time_text(static_cast<int>(button->get_value())));
+            return true;
+        },
+        false);
+
+    auto const parse = [button](double& value) -> int {
+        auto const minutes = tr::app::parse_schedule_time(button->get_text().raw());
+        if (!minutes) {
+            return IF_GTKMM4(Gtk::SpinButton::INPUT_ERROR, Gtk::INPUT_ERROR);
         }
 
-        Gtk::TreeModelColumn<int> offset;
-        Gtk::TreeModelColumn<Glib::ustring> title;
+        value = static_cast<double>(*minutes);
+        return TRUE;
     };
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    button->signal_input().connect(parse, false);
+#else
+    button->signal_input().connect([parse](double* const value) { return parse(*value); }, false);
+#endif
 
-    static TimeModelColumns const time_cols;
-
-    auto const& number = tr::app::PrefsForm::control(key).number;
-    auto const first = static_cast<int>(number.min);
-    auto const step = static_cast<int>(number.step);
-
-    auto store = Gtk::ListStore::create(time_cols);
-    for (auto minutes = first; minutes <= static_cast<int>(number.max); minutes += step) {
-        auto const iter = store->append();
-        (*iter)[time_cols.offset] = minutes;
-        (*iter)[time_cols.title] = fmt::format("{:02}:{:02}", minutes / 60, minutes % 60);
-    }
-
-    auto* const combo = get_widget<Gtk::ComboBox>(name);
-    combo->set_model(store);
-    auto* r = Gtk::make_managed<Gtk::CellRendererText>();
-    combo->pack_start(*r, true);
-    combo->add_attribute(r->property_text(), time_cols.title);
-    add_refresher(key, [this, combo, key, first, step] { combo->set_active((prefs_.get<int>(key) - first) / step); });
-    combo->signal_changed().connect([this, combo, key] {
-        if (auto const iter = combo->get_active(); iter && !refreshing_) {
-            form_->edit(key, iter->get_value(time_cols.offset));
-        }
-    });
-    follow_enabled(*combo, key);
-    return combo;
+    return bind_spin_button<int>(name, key);
 }
 
 auto PageBase::get_weekday_string(Glib::Date::Weekday weekday)
@@ -1187,9 +1173,9 @@ SpeedPage::SpeedPage(
     bind_spin_button<uint32_t>("alt_download_limit_spin", TR_KEY_alt_speed_down);
 
     bind_check_button("alt_schedule_time_check", TR_KEY_alt_speed_time_enabled);
-    bind_time_combo("alt_speed_start_time_combo", TR_KEY_alt_speed_time_begin);
+    bind_time_spin("alt_speed_start_time_spin", TR_KEY_alt_speed_time_begin);
     follow_enabled(*get_widget<Gtk::Label>("alt_speed_to_label"), TR_KEY_alt_speed_time_end);
-    bind_time_combo("alt_speed_end_time_combo", TR_KEY_alt_speed_time_end);
+    bind_time_spin("alt_speed_end_time_spin", TR_KEY_alt_speed_time_end);
     bind_week_combo("alt_speed_days_combo", TR_KEY_alt_speed_time_day);
     follow_enabled(*get_widget<Gtk::Label>("alt_speed_days_label"), TR_KEY_alt_speed_time_day);
 }
