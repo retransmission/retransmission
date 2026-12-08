@@ -24,6 +24,22 @@
 #include "TrFormat.h"
 #include "Utils.h"
 
+namespace
+{
+
+// `headline` in bold over `body`, as rich text. Both are plain text, so each is
+// escaped: they may hold the session's messages and torrent or file names.
+[[nodiscard]] QString headlineAndBody(QString const& headline, QString const& body)
+{
+    auto text = QStringLiteral("<p><b>%1</b></p>").arg(headline.toHtmlEscaped());
+    if (!body.isEmpty()) {
+        text += QStringLiteral("<p>%1</p>").arg(body.toHtmlEscaped());
+    }
+    return text;
+}
+
+} // namespace
+
 /***
 ****
 ***/
@@ -95,36 +111,30 @@ QUrl Session::getRemoteUrl() const
 
 void Session::onRenameFailed(RenameError const& error) const
 {
-    auto const title = tr("Error Renaming Path");
     auto const summary = TR_FORMAT(
         R"(Unable to rename "{old_path}" as "{path}": {error}.)",
         fmt::arg("old_path", Utils::qstringFromUtf8(error.old_path)),
         fmt::arg("path", Utils::qstringFromUtf8(error.new_name)),
         fmt::arg("error", errorText(error.error)));
-    auto const advice = error.may_fix_by_editing() ?
-        QStringLiteral("<p>%1</p>").arg(tr("Please correct the errors and try again.")) :
-        QString{};
-    auto const text = QStringLiteral("<p><b>%1</b></p>%2").arg(summary, advice);
-    showMessage(QMessageBox::Information, title, text);
+    auto const advice = error.may_fix_by_editing() ? tr("Please correct the errors and try again.") : QString{};
+    showMessage(QMessageBox::Information, tr("Error Renaming Path"), headlineAndBody(summary, advice));
 }
 
 void Session::onLocationFailed(LocationError const& error) const
 {
-    auto const text = QStringLiteral("<p><b>%1</b></p><p>%2</p>")
-                          .arg(errorText(error.error).toHtmlEscaped(), Utils::qstringFromUtf8(error.location).toHtmlEscaped());
+    auto const text = headlineAndBody(errorText(error.error), Utils::qstringFromUtf8(error.location));
     showMessage(QMessageBox::Warning, tr("Error Setting Location"), text);
 }
 
 void Session::onStatsResetFailed(tr::app::RequestError const& error) const
 {
-    auto const summary = QStringLiteral("<p><b>%1</b></p>").arg(tr("Couldn't reset statistics").toHtmlEscaped());
-    auto const detail = QStringLiteral("<p>%1</p>").arg(errorText(error).toHtmlEscaped());
-    showMessage(QMessageBox::Warning, tr("Statistics"), summary + detail);
+    showMessage(QMessageBox::Warning, tr("Statistics"), headlineAndBody(tr("Couldn't reset statistics"), errorText(error)));
 }
 
 void Session::showMessage(QMessageBox::Icon const icon, QString const& title, QString const& text, QString const& detail) const
 {
     auto* const d = new QMessageBox{ icon, title, text, QMessageBox::Close, QApplication::activeWindow() };
+    d->setTextFormat(Qt::RichText);
     d->setDetailedText(detail);
     QObject::connect(d, &QMessageBox::rejected, d, &QMessageBox::deleteLater);
     d->show();
@@ -139,8 +149,7 @@ void Session::onAddReport(AddReport const& report) const
     // One box per list. A lone entry is the box's text; several are a count, with the entries as its details.
 
     if (auto const& failed = report.failed; std::size(failed) == 1U) {
-        auto const text = QStringLiteral("<p><b>%1</b></p><p>%2</p>")
-                              .arg(errorText(failed.front().error), Utils::qstringFromUtf8(failed.front().name));
+        auto const text = headlineAndBody(errorText(failed.front().error), Utils::qstringFromUtf8(failed.front().name));
         showMessage(QMessageBox::Warning, tr("Error Adding Torrent"), text);
     } else if (!std::empty(failed)) {
         auto lines = QStringList{};
@@ -171,7 +180,7 @@ void Session::onAddReport(AddReport const& report) const
         auto const detail = lines.join(QStringLiteral("\n"));
         auto const detail_text = TR_FORMAT_N("Unable to add {count:L} duplicate torrent(s)", count, fmt::arg("count", count));
         auto const use_detail = lines.size() > 1;
-        auto const text = use_detail ? detail_text : detail;
+        auto const text = use_detail ? detail_text : QStringLiteral("<p>%1</p>").arg(detail.toHtmlEscaped());
 
         showMessage(QMessageBox::Warning, title, text, use_detail ? detail : QString{});
     }
