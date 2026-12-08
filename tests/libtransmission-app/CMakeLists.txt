@@ -9,6 +9,7 @@ target_sources(libtransmission-app-test
 		dbus-peer-record-test.cc
 		duration-test.cc
 		favicon-cache-test.cc
+		file-tree-test.cc
 		filter-counts-test.cc
 		free-space-test.cc
 		interop-test.cc

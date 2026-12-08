@@ -58,6 +58,7 @@ function(add_trqt_test source)
 endfunction()
 
 add_trqt_test(dir-monitor-test.cc)
+add_trqt_test(file-tree-model-test.cc)
 add_trqt_test(filter-bar-test.cc)
 add_trqt_test(formatter-test.cc)
 add_trqt_test(options-dialog-test.cc)

@@ -1,0 +1,274 @@
+// This file Copyright © Mnemosaic LLC.
+// It may be used under GPLv2 (SPDX: GPL-2.0-only), GPLv3 (SPDX: GPL-3.0-only),
+// or any future license endorsed by Mnemosaic LLC.
+// License text can be found in the licenses/ folder.
+
+#include <algorithm>
+#include <cstddef> // size_t
+#include <iterator> // std::size()
+#include <map>
+#include <optional>
+#include <ranges>
+#include <span>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include "libtransmission-app/file-tree.h"
+#include "libtransmission-app/open-path.h"
+#include "libtransmission-app/torrent.h"
+#include "libtransmission-app/uniform-value.h"
+
+namespace tr::app
+{
+namespace
+{
+
+// the nodes that `ids` name, as `uniform_value()` takes them
+[[nodiscard]] auto nodes_of(std::vector<FileTree::Node> const& nodes, std::span<FileTree::Id const> const ids)
+{
+    return ids | std::views::transform([&nodes](FileTree::Id const id) { return &nodes.at(id); });
+}
+
+} // namespace
+
+FileTree::FileTree()
+    : nodes_(1U)
+{
+}
+
+FileTree::FileTree(std::vector<TorrentFile> files)
+    : files_{ std::move(files) }
+    , nodes_(1U)
+{
+    // a file's folders, by their parent and name; the names are views into `files_`
+    auto folders = std::map<std::pair<Id, std::string_view>, Id>{};
+
+    for (size_t i = 0, n = std::size(files_); i < n; ++i) {
+        auto path = std::string_view{ files_[i].name };
+        if (std::empty(path)) {
+            continue;
+        }
+
+        auto parent = Root;
+        for (auto slash = path.find('/'); slash != std::string_view::npos; slash = path.find('/')) {
+            auto const name = path.substr(0, slash);
+            path.remove_prefix(slash + 1U);
+
+            auto const [iter, added] = folders.try_emplace({ parent, name }, Root);
+            if (added) {
+                iter->second = add_node(parent, std::string{ name }, std::nullopt);
+            }
+            parent = iter->second;
+        }
+
+        add_node(parent, std::string{ path }, static_cast<tr_file_index_t>(i));
+    }
+
+    roll_up();
+}
+
+FileTree::Id FileTree::add_node(Id const parent, std::string name, std::optional<tr_file_index_t> const file)
+{
+    auto const id = static_cast<Id>(std::size(nodes_));
+    auto& siblings = nodes_[parent].children;
+    auto const row = static_cast<uint32_t>(std::size(siblings));
+    siblings.push_back(id);
+
+    auto& node = nodes_.emplace_back();
+    node.name = std::move(name);
+    node.parent = parent;
+    node.row = row;
+    node.file = file;
+    return id;
+}
+
+bool FileTree::has_rows_of(FileTree const& that) const noexcept
+{
+    return std::size(files_) == std::size(that.files_) &&
+        std::ranges::equal(nodes_, that.nodes_, [](Node const& lhs, Node const& rhs) {
+               return lhs.parent == rhs.parent && lhs.file == rhs.file;
+           });
+}
+
+std::optional<FileTree::Changes> FileTree::update(std::span<TorrentFile const> const files, bool const hold_choices)
+{
+    if (std::size(files) != std::size(files_)) {
+        return {};
+    }
+
+    auto changes = Changes{};
+
+    // a build places each row by its names alone, so new names in the same
+    // places keep every row
+    if (!std::ranges::equal(files, files_, {}, &TorrentFile::name, &TorrentFile::name)) {
+        auto fresh = FileTree{ { std::begin(files), std::end(files) } };
+        if (!has_rows_of(fresh)) {
+            return {};
+        }
+
+        for (Id id = 0, n = static_cast<Id>(size()); id < n; ++id) {
+            if (auto& name = fresh.nodes_[id].name; nodes_[id].name != name) {
+                nodes_[id].name = std::move(name);
+                changes.names.push_back(id);
+            }
+        }
+    }
+
+    for (size_t i = 0, n = std::size(files_); i < n; ++i) {
+        auto& file = files_[i];
+        auto const wanted = file.wanted;
+        auto const priority = file.priority;
+
+        file = files[i];
+
+        if (hold_choices) {
+            file.wanted = wanted;
+            file.priority = priority;
+        }
+    }
+
+    changes.values = roll_up();
+    return changes;
+}
+
+std::vector<FileTree::Id> FileTree::roll_up()
+{
+    auto changed = std::vector<Id>{};
+
+    // a row's children come after it, so each folder's are done before it is
+    for (auto id = static_cast<Id>(size()); id-- > Root;) {
+        auto& node = nodes_[id];
+        auto const old = std::tuple{ node.size, node.have, node.wanted, node.priority };
+
+        if (node.file) {
+            auto const& file = files_[*node.file];
+            node.size = file.size;
+            node.have = file.have;
+            node.wanted = file.wanted;
+            node.priority = file.priority;
+        } else {
+            auto const children = nodes_of(nodes_, node.children);
+            node.wanted = uniform_value(children, &Node::wanted).value_or(std::nullopt);
+            node.priority = uniform_value(children, &Node::priority).value_or(std::nullopt);
+
+            node.size = 0U;
+            node.have = 0U;
+            for (auto const* const child : children) {
+                // a folder's size already counts only its wanted files
+                if (child->is_folder() || child->wanted == true) {
+                    node.size += child->size;
+                    node.have += child->have;
+                }
+            }
+        }
+
+        if (id != Root && old != std::tuple{ node.size, node.have, node.wanted, node.priority }) {
+            changed.push_back(id);
+        }
+    }
+
+    std::ranges::reverse(changed);
+    return changed;
+}
+
+std::string FileTree::path(Id id) const
+{
+    auto names = std::vector<std::string_view>{};
+    for (; id != Root; id = nodes_.at(id).parent) {
+        names.emplace_back(nodes_[id].name);
+    }
+
+    auto path = std::string{};
+    for (auto const& name : names | std::views::reverse) {
+        if (!std::empty(path)) {
+            path += '/';
+        }
+        path += name;
+    }
+
+    return path;
+}
+
+PathKind FileTree::path_kind(Id const id) const
+{
+    auto const& node = nodes_.at(id);
+
+    if (node.is_folder()) {
+        return PathKind::Folder;
+    }
+
+    return node.progress().is_complete() ? PathKind::CompleteFile : PathKind::File;
+}
+
+std::vector<tr_file_index_t> FileTree::files_under(std::span<Id const> const rows) const
+{
+    auto files = std::vector<tr_file_index_t>{};
+    auto pending = std::vector<Id>{ std::begin(rows), std::end(rows) };
+
+    while (!std::empty(pending)) {
+        auto const id = pending.back();
+        pending.pop_back();
+
+        if (id >= size()) {
+            continue;
+        }
+
+        auto const& node = nodes_[id];
+        if (node.file) {
+            files.push_back(*node.file);
+        }
+
+        pending.insert(std::end(pending), std::begin(node.children), std::end(node.children));
+    }
+
+    std::ranges::sort(files);
+    auto const [first, last] = std::ranges::unique(files);
+    files.erase(first, last);
+    return files;
+}
+
+std::optional<bool> FileTree::wanted_of(std::span<Id const> const rows) const
+{
+    return uniform_value(nodes_of(nodes_, rows), &Node::wanted).value_or(std::nullopt);
+}
+
+FileTree::Edit FileTree::set_wanted(std::span<tr_file_index_t const> const files, bool const wanted)
+{
+    auto edit = Edit{};
+
+    for (auto const file : files) {
+        if (file < std::size(files_) && files_[file].wanted != wanted) {
+            files_[file].wanted = wanted;
+            edit.files.push_back(file);
+        }
+    }
+
+    if (!std::empty(edit.files)) {
+        edit.rows = roll_up();
+    }
+
+    return edit;
+}
+
+FileTree::Edit FileTree::set_priority(std::span<tr_file_index_t const> const files, tr_priority_t const priority)
+{
+    auto edit = Edit{};
+
+    for (auto const file : files) {
+        if (file < std::size(files_) && files_[file].priority != priority) {
+            files_[file].priority = priority;
+            edit.files.push_back(file);
+        }
+    }
+
+    if (!std::empty(edit.files)) {
+        edit.rows = roll_up();
+    }
+
+    return edit;
+}
+
+} // namespace tr::app
