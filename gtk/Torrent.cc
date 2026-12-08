@@ -9,6 +9,7 @@
 #include "IconCache.h"
 #include "Utils.h"
 
+#include <libtransmission-app/torrent-icon.h>
 #include <libtransmission-app/torrent-status.h>
 #include <libtransmission-app/transfer-stats.h>
 
@@ -249,10 +250,7 @@ void Torrent::Impl::update_names()
 void Torrent::Impl::notify_property_changes(Fields const& fields) const
 {
     static auto constexpr PropertiesFields = std::to_array<std::pair<Property, Fields>>({
-        { Property::ICON,
-          Shared::metadata_percent_complete_fields() |
-              Shared::is_folder_fields() |
-              Shared::fields<TR_KEY_primary_mime_type>() },
+        { Property::ICON, tr::app::TorrentIconFields },
         { Property::NAME, Shared::fields<TR_KEY_name>() },
         { Property::PERCENT_DONE, Shared::activity_percent_done_fields() },
         { Property::PERCENT_DONE_TEXT, Shared::activity_percent_done_fields() },
@@ -307,7 +305,8 @@ void Torrent::Impl::get_value(int column, Glib::ValueBase& value) const
 Glib::RefPtr<TorrentIconType> Torrent::Impl::get_icon() const
 {
     auto const& tor = shared();
-    return tor.has_metadata() ? gtr_get_torrent_icon(tor.primary_mime_type().sv(), tor.is_folder()) : gtr_get_magnet_icon();
+    return tr::app::shows_magnet_icon(tor) ? gtr_get_magnet_icon() :
+                                             gtr_get_torrent_icon(tor.primary_mime_type().sv(), tor.is_folder());
 }
 
 Glib::ustring Torrent::Impl::get_short_status_text() const

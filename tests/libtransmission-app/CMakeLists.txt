@@ -33,6 +33,7 @@ target_sources(libtransmission-app-test
 		torrent-details-test.cc
 		torrent-filter-test.cc
 		torrent-get-helpers.h
+		torrent-icon-test.cc
 		torrent-info-test.cc
 		torrent-keys-test.cc
 		torrent-list-test.cc
