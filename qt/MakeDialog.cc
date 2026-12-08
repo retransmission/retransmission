@@ -13,6 +13,7 @@
 #include <QtCore/QMimeData>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QString>
+#include <QtCore/QUrl>
 
 #include <QtGui/QTextCursor>
 
@@ -277,18 +278,28 @@ MakeDialog::MakeDialog(Session& session, Prefs& prefs, QWidget* const parent)
 ****
 ***/
 
+namespace
+{
+
+// the local file or folder a drag carries first, or an empty string
+[[nodiscard]] QString droppedPath(QMimeData const& mime)
+{
+    auto const urls = mime.urls();
+    return urls.isEmpty() ? QString{} : urls.front().toLocalFile();
+}
+
+} // namespace
+
 void MakeDialog::dragEnterEvent(QDragEnterEvent* event)
 {
-    QMimeData const* mime = event->mimeData();
-
-    if (!mime->urls().isEmpty() && TorrentCreator::data_kind(mime->urls().front().path().toStdString())) {
+    if (TorrentCreator::data_kind(droppedPath(*event->mimeData()).toStdString())) {
         event->acceptProposedAction();
     }
 }
 
 void MakeDialog::dropEvent(QDropEvent* event)
 {
-    auto const filename = event->mimeData()->urls().front().path();
+    auto const filename = droppedPath(*event->mimeData());
     auto const kind = TorrentCreator::data_kind(filename.toStdString());
 
     if (kind == TorrentCreator::DataKind::Folder) {
