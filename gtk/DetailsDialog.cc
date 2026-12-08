@@ -1417,19 +1417,22 @@ void EditTrackersDialog::on_set_done(Session::Tag const tag, Session::SetResult 
     pending_set_ = {};
     set_sensitive(true);
 
-    if (result.success()) {
+    if (!result.error) {
         close();
         return;
     }
 
+    // Only a refusal judges the list; a network error says why the session didn't answer.
+    auto const& error = *result.error;
     auto w = std::make_shared<Gtk::MessageDialog>(
         *this,
-        _("List contains invalid URLs"),
+        error.is_network_error() ? _("Couldn't save the tracker list") : _("List contains invalid URLs"),
         false,
         TR_GTK_MESSAGE_TYPE(ERROR),
         TR_GTK_BUTTONS_TYPE(CLOSE),
         true);
-    w->set_secondary_text(_("Please correct the errors and try again."));
+    w->set_secondary_text(
+        error.is_network_error() ? Session::error_text(error) : std::string{ _("Please correct the errors and try again.") });
     w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
     w->show();
 }
