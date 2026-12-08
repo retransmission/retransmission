@@ -5,12 +5,13 @@
 
 #pragma once
 
-#include <algorithm> // std::ranges::any_of()
+#include <algorithm> // std::min(), std::ranges::any_of()
 #include <array>
 #include <bit> // std::popcount()
 #include <cstddef> // size_t
 #include <cstdint>
 #include <ctime> // time_t
+#include <iterator> // std::size()
 #include <limits>
 #include <optional>
 #include <span>
@@ -408,7 +409,7 @@ public:
     }
 
     // whether the torrent's files sit in a folder of its own. Sessions older than 4.2
-    // don't send `is_folder`; 4.0 and 4.1 send `file_count`, and several files make one.
+    // don't send `is_folder`, and several files make one.
     [[nodiscard]] constexpr bool is_folder() const noexcept
     {
         return is_folder_ || file_count_ > 1U;
@@ -504,14 +505,28 @@ public:
 
     [[nodiscard]] static consteval TorrentFieldSet available_fields() noexcept
     {
-        return fields<TR_KEY_desired_available, TR_KEY_left_until_done, TR_KEY_size_when_done>();
+        return have_wanted_fields() | fields<TR_KEY_desired_available>();
+    }
+
+    [[nodiscard]] static consteval TorrentFieldSet have_wanted_fields() noexcept
+    {
+        return fields<TR_KEY_left_until_done, TR_KEY_size_when_done>();
+    }
+
+    // the wanted bytes that this client has
+    [[nodiscard]] constexpr auto have_wanted() const noexcept
+    {
+        auto const wanted = size_when_done_.base_quantity();
+        auto const left = std::min(left_until_done_.base_quantity(), wanted);
+        return Storage{ wanted - left, Storage::Units::Bytes };
     }
 
     // the wanted bytes that this client has or that a connected peer can send
     [[nodiscard]] constexpr auto available() const noexcept
     {
-        return Storage{ size_when_done_.base_quantity() - left_until_done_.base_quantity() + desired_available_.base_quantity(),
-                        Storage::Units::Bytes };
+        auto const have = have_wanted().base_quantity();
+        auto const wanted = size_when_done_.base_quantity();
+        return Storage{ have + std::min(desired_available_.base_quantity(), wanted - have), Storage::Units::Bytes };
     }
 
     [[nodiscard]] constexpr auto downloaded_ever() const noexcept
@@ -555,7 +570,7 @@ public:
 
     [[nodiscard]] static consteval TorrentFieldSet percent_done_fields() noexcept
     {
-        return metadata_percent_complete_fields() | fields<TR_KEY_left_until_done, TR_KEY_size_when_done>();
+        return metadata_percent_complete_fields() | have_wanted_fields();
     }
 
     [[nodiscard]] Percent percent_done() const noexcept;
@@ -922,7 +937,7 @@ private:
     [[nodiscard]] Percent progress_of(uint64_t have, uint64_t total) const noexcept;
 
     void set_field(tr_quark key, tr_variant const& value, TorrentFieldSet& changed);
-    void finish_update(TorrentFieldSet const& changed);
+    void finish_update(TorrentFieldSet& changed);
 
     Prefs const& prefs_;
     tr_torrent_id_t const id_;

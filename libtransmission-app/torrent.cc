@@ -106,11 +106,17 @@ void Torrent::set_field(tr_quark const key, tr_variant const& value, TorrentFiel
     }
 }
 
-void Torrent::finish_update(TorrentFieldSet const& changed)
+void Torrent::finish_update(TorrentFieldSet& changed)
 {
     if ((changed & fields<TR_KEY_files>()).any()) {
         for (size_t i = 0, n = std::size(files_); i < n; ++i) {
             files_[i].index = i;
+        }
+
+        // sessions older than 4.0 send no `file_count`, so the files stand in once fetched
+        if (std::size(files_) > file_count_) {
+            file_count_ = static_cast<tr_file_index_t>(std::size(files_));
+            changed |= fields<TR_KEY_file_count>();
         }
     }
 
@@ -181,8 +187,7 @@ tr::Values::Percent Torrent::percent_complete() const noexcept
 
 tr::Values::Percent Torrent::percent_done() const noexcept
 {
-    auto const size_when_done = size_when_done_.base_quantity();
-    return progress_of(size_when_done - left_until_done_.base_quantity(), size_when_done);
+    return progress_of(have_wanted().base_quantity(), size_when_done_.base_quantity());
 }
 
 tr::Values::Percent Torrent::recheck_progress() const noexcept

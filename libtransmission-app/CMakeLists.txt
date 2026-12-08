@@ -53,6 +53,8 @@ target_sources(${LIBNAME}
         torrent-filter.cc
         torrent-filter.h
         torrent-icon.h
+        torrent-info.cc
+        torrent-info.h
         torrent-keys.h
         torrent-list.cc
         torrent-list.h

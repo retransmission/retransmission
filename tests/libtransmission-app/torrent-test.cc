@@ -315,6 +315,43 @@ TEST_F(AppTorrentTest, severalFilesMakeAFolder)
     EXPECT_TRUE(tor.is_folder());
 }
 
+// sessions older than 4.0 send no `file_count`
+TEST_F(AppTorrentTest, fileCountFallsBackToTheFiles)
+{
+    auto tor = Torrent{ prefs_, 1 };
+    auto changed = tor.update(make_row(TR_KEY_files, make_list(make_file("dir/a.txt"sv, 10), make_file("dir/b.txt"sv, 20))));
+    EXPECT_EQ(tor.file_count(), 2U);
+    EXPECT_TRUE(tor.is_folder());
+    EXPECT_EQ(changed, (Torrent::fields<TR_KEY_files, TR_KEY_file_count>()));
+
+    // file progress alone does not dirty `file_count`
+    changed = tor.update(
+        make_row(TR_KEY_file_stats, make_list(make_file_stat(5, TR_PRI_NORMAL, true), make_file_stat(0, TR_PRI_NORMAL, true))));
+    EXPECT_EQ(changed, Torrent::fields<TR_KEY_files>());
+}
+
+TEST_F(AppTorrentTest, haveWantedClampsLeftToSizeWhenDone)
+{
+    auto tor = Torrent{ prefs_, 1 };
+    auto row = tr_variant::Map{ 4U };
+    row.try_emplace(TR_KEY_metadata_percent_complete, 1.0);
+    row.try_emplace(TR_KEY_size_when_done, 100);
+    row.try_emplace(TR_KEY_left_until_done, 200);
+    row.try_emplace(TR_KEY_desired_available, 15);
+    tor.update(row);
+
+    EXPECT_EQ(tor.have_wanted(), Storage(0, Storage::Units::Bytes));
+    EXPECT_EQ(tor.available(), Storage(15, Storage::Units::Bytes));
+    EXPECT_EQ(tor.percent_done(), Percent(0, 100));
+
+    // stale `desired_available` cannot push `available()` past `size_when_done`
+    auto update = tr_variant::Map{ 2U };
+    update.try_emplace(TR_KEY_left_until_done, 10);
+    update.try_emplace(TR_KEY_desired_available, 50);
+    tor.update(update);
+    EXPECT_EQ(tor.available(), Storage(100, Storage::Units::Bytes));
+}
+
 TEST_F(AppTorrentTest, identicalUpdateChangesNothing)
 {
     auto tor = Torrent{ prefs_, 1 };
@@ -609,7 +646,7 @@ TEST_F(AppTorrentTest, filesAndFileStatsShareOneBit)
 
     // file_stats can arrive before files, e.g. from a stats poll
     auto changed = tor.update(make_row(TR_KEY_file_stats, make_list(make_file_stat(5, TR_PRI_NORMAL, true))));
-    EXPECT_EQ(changed, Torrent::fields<TR_KEY_files>());
+    EXPECT_EQ(changed, (Torrent::fields<TR_KEY_files, TR_KEY_file_count>()));
     ASSERT_EQ(std::size(tor.files()), 1U);
     EXPECT_EQ(tor.files()[0].have, 5U);
     EXPECT_TRUE(std::empty(tor.files()[0].name));
@@ -631,7 +668,7 @@ TEST_F(AppTorrentTest, filesAndFileStatsShareOneBit)
 
     // and so is a changed length, which renumbers the entries
     changed = tor.update(make_row(TR_KEY_files, make_list(make_file("a.txt"sv, 10), make_file("b.txt"sv, 20))));
-    EXPECT_EQ(changed, Torrent::fields<TR_KEY_files>());
+    EXPECT_EQ(changed, (Torrent::fields<TR_KEY_files, TR_KEY_file_count>()));
     ASSERT_EQ(std::size(tor.files()), 2U);
     EXPECT_EQ(tor.files()[1].index, 1U);
 }
