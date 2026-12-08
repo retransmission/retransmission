@@ -17,6 +17,7 @@ target_sources(libtransmission-app-test
 		limit-menu-test.cc
 		mock-rpc-server.h
 		open-path-test.cc
+		option-field-test.cc
 		option-ranges-test.cc
 		peer-list-test.cc
 		prefs-test.cc

@@ -33,6 +33,7 @@ target_sources(${LIBNAME}
         limit-menu.h
         open-path.cc
         open-path.h
+        option-field.h
         option-ranges.h
         peer-list.cc
         peer-list.h

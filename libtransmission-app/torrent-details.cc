@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <iterator> // std::back_inserter()
+#include <limits>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -22,6 +23,17 @@
 
 namespace tr::app
 {
+namespace
+{
+
+// a speed limit in kB/s, as its field edits it; one past what an `int` holds saturates
+[[nodiscard]] constexpr int field_kbyps(Torrent::Speed const speed) noexcept
+{
+    constexpr auto Max = double{ std::numeric_limits<int>::max() };
+    return static_cast<int>(std::min(speed.count(Torrent::Speed::Units::KByps), Max));
+}
+
+} // namespace
 
 TorrentDetails::TorrentDetails(Session& session, tr::TimerMaker& timer_maker)
     : session_{ session }
@@ -73,6 +85,10 @@ std::optional<TorrentOptions> TorrentDetails::options() const
     }
 
     auto const& first = *torrents.front();
+    auto const mixed = [&torrents](auto const getter) {
+        return !uniform_value(torrents, getter);
+    };
+
     return TorrentOptions{
         .honors_session_limits = uniform_value(torrents, &Torrent::honors_session_limits),
         .download_limited = uniform_value(torrents, &Torrent::download_limited),
@@ -80,11 +96,11 @@ std::optional<TorrentOptions> TorrentDetails::options() const
         .bandwidth_priority = uniform_value(torrents, &Torrent::bandwidth_priority),
         .seed_ratio_mode = uniform_value(torrents, &Torrent::seed_ratio_mode),
         .seed_idle_mode = uniform_value(torrents, &Torrent::seed_idle_mode),
-        .download_limit = first.download_limit(),
-        .upload_limit = first.upload_limit(),
-        .seed_ratio_limit = first.seed_ratio_limit(),
-        .seed_idle_limit = first.seed_idle_limit(),
-        .peer_limit = first.peer_limit(),
+        .download_limit = { .value = field_kbyps(first.download_limit()), .mixed = mixed(&Torrent::download_limit) },
+        .upload_limit = { .value = field_kbyps(first.upload_limit()), .mixed = mixed(&Torrent::upload_limit) },
+        .seed_ratio_limit = { .value = first.seed_ratio_limit(), .mixed = mixed(&Torrent::seed_ratio_limit) },
+        .seed_idle_limit = { .value = first.seed_idle_limit(), .mixed = mixed(&Torrent::seed_idle_limit) },
+        .peer_limit = { .value = first.peer_limit(), .mixed = mixed(&Torrent::peer_limit) },
     };
 }
 
