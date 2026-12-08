@@ -5,8 +5,6 @@
 
 #include <libtransmission-app/favicon-cache.h>
 
-#include <libtransmission/macros.h>
-
 #include <gdkmm/pixbuf.h>
 
 #include <giomm/memoryinputstream.h>
@@ -41,9 +39,9 @@ Icon FaviconCache<Icon>::create_from_data(void const* data, size_t datalen) cons
 }
 
 template<>
-std::string FaviconCache<Icon>::app_cache_dir() const
+std::string FaviconCache<Icon>::user_cache_dir() const
 {
-    return fmt::format("{:s}/{:s}", Glib::get_user_cache_dir(), TR_PROJ_APPNAME);
+    return Glib::get_user_cache_dir();
 }
 
 template<>
