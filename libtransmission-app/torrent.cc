@@ -220,7 +220,7 @@ tr::Values::Percent Torrent::seed_ratio_percent_done() const
 
 tr::Values::Percent Torrent::activity_percent_done() const
 {
-    if (is_seeding() && effective_seed_ratio().has_value()) {
+    if (is_seeding_toward_ratio()) {
         return seed_ratio_percent_done();
     }
 

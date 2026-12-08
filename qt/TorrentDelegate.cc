@@ -19,9 +19,9 @@
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QStyleOptionProgressBar>
 
-#include <libtransmission/types.h>
 #include <libtransmission/values.h>
 
+#include <libtransmission-app/torrent-status.h>
 #include <libtransmission-app/torrent.h>
 
 #include "Formatter.h"
@@ -32,6 +32,8 @@
 #include "Utils.h"
 
 using tr::app::Torrent;
+using tr::app::TorrentProgress;
+using tr::app::TorrentStatus;
 
 namespace
 {
@@ -171,294 +173,238 @@ TorrentDelegate::Item TorrentDelegate::item(QModelIndex const& index)
              .icon = index.data(Qt::DecorationRole).value<QIcon>() };
 }
 
-QString TorrentDelegate::activityString(Torrent const& tor)
+QString TorrentDelegate::statusText(TorrentStatus const& status)
 {
-    switch (tor.activity()) {
-    case TR_STATUS_STOPPED:
-        return tor.is_finished() ? tr("Seeding complete") : tr("Paused");
+    auto const active_count = static_cast<int>(status.active_count);
+    auto const connected_count = static_cast<int>(status.connected_count);
+    auto const plural_count = static_cast<int>(status.plural_count());
 
-    case TR_STATUS_CHECK_WAIT:
+    switch (status.phrase) {
+    case TorrentStatus::Phrase::Paused:
+        return tr("Paused");
+
+    case TorrentStatus::Phrase::SeedingComplete:
+        return tr("Seeding complete");
+
+    case TorrentStatus::Phrase::QueuedToVerify:
         return tr("Queued for verification");
 
-    case TR_STATUS_CHECK:
-        return tr("Verifying local data");
-
-    case TR_STATUS_DOWNLOAD_WAIT:
+    case TorrentStatus::Phrase::QueuedToDownload:
         return tr("Queued for download");
 
-    case TR_STATUS_DOWNLOAD:
-        return tr("Downloading");
-
-    case TR_STATUS_SEED_WAIT:
+    case TorrentStatus::Phrase::QueuedToSeed:
         return tr("Queued for seeding");
 
-    case TR_STATUS_SEED:
+    case TorrentStatus::Phrase::VerifyingProgress:
+        return TR_FORMAT("Verifying local data ({percent_done}% tested)", fmt::arg("percent_done", status.percent.to_string()));
+
+    case TorrentStatus::Phrase::Verifying:
+        return tr("Verifying local data");
+
+    case TorrentStatus::Phrase::Downloading:
+        return tr("Downloading");
+
+    case TorrentStatus::Phrase::Seeding:
         return tr("Seeding");
 
-    default:
-        return {};
+    case TorrentStatus::Phrase::DownloadingMetadata:
+        return TR_FORMAT_N(
+            "Downloading metadata from {active_count:L} connected peer(s) ({percent_done}% done)",
+            plural_count,
+            fmt::arg("active_count", active_count),
+            fmt::arg("percent_done", status.percent.to_string()));
+
+    case TorrentStatus::Phrase::DownloadingFromPeers:
+        return TR_FORMAT_N(
+            "Downloading from {active_count:L} of {connected_count:L} connected peer(s)",
+            plural_count,
+            fmt::arg("active_count", active_count),
+            fmt::arg("connected_count", connected_count));
+
+    case TorrentStatus::Phrase::DownloadingFromWebseeds:
+        return TR_FORMAT_N(
+            "Downloading from {active_count:L} webseed(s)",
+            plural_count,
+            fmt::arg("active_count", active_count));
+
+    case TorrentStatus::Phrase::DownloadingFromPeersAndWebseeds:
+        return TR_FORMAT_N(
+            "Downloading from {active_count:L} of {connected_count:L} connected peer(s) and webseed(s)",
+            plural_count,
+            fmt::arg("active_count", active_count),
+            fmt::arg("connected_count", connected_count));
+
+    case TorrentStatus::Phrase::SeedingToPeers:
+        return TR_FORMAT_N(
+            "Seeding to {active_count:L} of {connected_count:L} connected peer(s)",
+            plural_count,
+            fmt::arg("active_count", active_count),
+            fmt::arg("connected_count", connected_count));
+
+    case TorrentStatus::Phrase::Ratio:
+        return TR_FORMAT("Ratio: {ratio}", fmt::arg("ratio", status.ratio.to_string()));
+
+    case TorrentStatus::Phrase::TrackerWarning:
+        return TR_FORMAT("Tracker warning: '{warning}'", fmt::arg("warning", status.message));
+
+    case TorrentStatus::Phrase::TrackerError:
+        return TR_FORMAT("Tracker error: '{error}'", fmt::arg("error", status.message));
+
+    case TorrentStatus::Phrase::LocalError:
+        return TR_FORMAT("Local error: '{error}'", fmt::arg("error", status.message));
     }
+
+    return {};
 }
 
-QString TorrentDelegate::errorString(Torrent const& tor)
+QString TorrentDelegate::progressText(TorrentProgress const& progress)
 {
-    auto const error_string = tor.error_string().sv();
+    auto const storage = [](tr::Values::Storage const& size) {
+        return Formatter::storageToString(size.base_quantity());
+    };
 
-    switch (tor.error_code()) {
-    case tr_stat::Error::TrackerWarning:
-        return TR_FORMAT("Tracker gave a warning: {warning}", fmt::arg("warning", error_string));
+    switch (progress.phrase) {
+    case TorrentProgress::Phrase::Metadata:
+        //: {percent_done} is the percentage of torrent metadata downloaded
+        return TR_FORMAT(
+            "Magnetized torrent - retrieving metadata ({percent_done}%)",
+            fmt::arg("percent_done", progress.percent.to_string()));
 
-    case tr_stat::Error::TrackerError:
-        return TR_FORMAT("Tracker gave an error: {error}", fmt::arg("error", error_string));
+    case TorrentProgress::Phrase::Downloading:
+        //: {current_size} is how much we've got,
+        //: {complete_size} is how much we'll have when done,
+        //: {percent_done} is a percentage of the two
+        return TR_FORMAT(
+            "{current_size} of {complete_size} ({percent_done}%)",
+            fmt::arg("current_size", storage(progress.have)),
+            fmt::arg("complete_size", storage(progress.size)),
+            fmt::arg("percent_done", progress.percent.to_string()));
 
-    case tr_stat::Error::LocalError:
-        return TR_FORMAT("Error: {error}", fmt::arg("error", error_string));
+    case TorrentProgress::Phrase::PartialSeed:
+        //: {current_size} is how much we've got,
+        //: {complete_size} is the torrent's total size,
+        //: {percent_complete} is a percentage of the two,
+        //: {uploaded_size} is how much we've uploaded,
+        //: {ratio} is our upload-to-download ratio
+        return TR_FORMAT(
+            "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio})",
+            fmt::arg("current_size", storage(progress.have)),
+            fmt::arg("complete_size", storage(progress.size)),
+            fmt::arg("percent_complete", progress.percent.to_string()),
+            fmt::arg("uploaded_size", storage(progress.uploaded)),
+            fmt::arg("ratio", progress.ratio.to_string()));
 
-    default:
+    case TorrentProgress::Phrase::PartialSeedWithGoal:
+        //: {current_size} is how much we've got,
+        //: {complete_size} is the torrent's total size,
+        //: {percent_complete} is a percentage of the two,
+        //: {uploaded_size} is how much we've uploaded,
+        //: {ratio} is our upload-to-download ratio,
+        //: {seed_ratio} is the ratio we want to reach before we stop uploading
+        return TR_FORMAT(
+            "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})",
+            fmt::arg("current_size", storage(progress.have)),
+            fmt::arg("complete_size", storage(progress.size)),
+            fmt::arg("percent_complete", progress.percent.to_string()),
+            fmt::arg("uploaded_size", storage(progress.uploaded)),
+            fmt::arg("ratio", progress.ratio.to_string()),
+            fmt::arg("seed_ratio", progress.seed_ratio.to_string()));
+
+    case TorrentProgress::Phrase::Seed:
+        //: {complete_size} is the torrent's total size,
+        //: {uploaded_size} is how much we've uploaded,
+        //: {ratio} is our upload-to-download ratio
+        return TR_FORMAT(
+            "{complete_size}, uploaded {uploaded_size} (Ratio: {ratio})",
+            fmt::arg("complete_size", storage(progress.size)),
+            fmt::arg("uploaded_size", storage(progress.uploaded)),
+            fmt::arg("ratio", progress.ratio.to_string()));
+
+    case TorrentProgress::Phrase::SeedWithGoal:
+        //: {complete_size} is the torrent's total size,
+        //: {uploaded_size} is how much we've uploaded,
+        //: {ratio} is our upload-to-download ratio,
+        //: {seed_ratio} is the ratio we want to reach before we stop uploading
+        return TR_FORMAT(
+            "{complete_size}, uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})",
+            fmt::arg("complete_size", storage(progress.size)),
+            fmt::arg("uploaded_size", storage(progress.uploaded)),
+            fmt::arg("ratio", progress.ratio.to_string()),
+            fmt::arg("seed_ratio", progress.seed_ratio.to_string()));
+    }
+
+    return {};
+}
+
+QString TorrentDelegate::transferText(Torrent const& tor)
+{
+    switch (tr::app::transfer_indicator(tor)) {
+    case tr::app::TransferIndicator::Speeds:
+        return Speed{ tor.download_speed() }.toDownloadQstring() + QStringLiteral("   ") +
+            Speed{ tor.upload_speed() }.toUploadQstring();
+
+    case tr::app::TransferIndicator::SpeedUp:
+        return Speed{ tor.upload_speed() }.toUploadQstring();
+
+    case tr::app::TransferIndicator::Stalled:
+        return tr("Stalled");
+
+    case tr::app::TransferIndicator::None:
+        break;
+    }
+
+    return {};
+}
+
+QString TorrentDelegate::timeLeftText(Torrent const& tor)
+{
+    if (!tr::app::shows_time_left(tor)) {
         return {};
     }
+
+    if (!tor.has_eta()) {
+        return tr("Remaining time unknown");
+    }
+
+    //: {time_span} is a duration
+    return TR_FORMAT("{time_span} left", fmt::arg("time_span", Formatter::timeToString(static_cast<int>(tor.eta()))));
 }
 
 QString TorrentDelegate::progressString(Torrent const& tor)
 {
-    bool const is_magnet = !tor.has_metadata();
-    bool const is_done = tor.is_done();
-    bool const is_seed = tor.is_seed();
-    auto const have_total = tor.have_total().base_quantity();
-    QString str;
-    auto const seed_ratio_limit = tor.effective_seed_ratio();
+    auto str = progressText(tr::app::torrent_progress(tor));
 
-    if (is_magnet) // magnet link with no metadata
-    {
-        //: First part of torrent progress string,
-        //: {percent_done} is the percentage of torrent metadata downloaded
-        str = TR_FORMAT(
-            "Magnetized torrent - retrieving metadata ({percent_done}%)",
-            fmt::arg("percent_done", tor.metadata_percent_complete().to_string()));
-    } else if (!is_done) // downloading
-    {
-        //: First part of torrent progress string,
-        //: {current_size} is how much we've got,
-        //: {complete_size} is how much we'll have when done,
-        //: {percent_done} is a percentage of the two
-        str = TR_FORMAT(
-            "{current_size} of {complete_size} ({percent_done}%)",
-            fmt::arg("current_size", Formatter::storageToString(have_total)),
-            fmt::arg("complete_size", Formatter::storageToString(tor.size_when_done().base_quantity())),
-            fmt::arg("percent_done", tor.percent_done().to_string()));
-    } else if (!is_seed) // partial seed
-    {
-        if (seed_ratio_limit) {
-            //: First part of torrent progress string,
-            //: {current_size} is how much we've got,
-            //: {complete_size} is the torrent's total size,
-            //: {percent_complete} is a percentage of the two,
-            //: {uploaded_size} is how much we've uploaded,
-            //: {ratio} is our upload-to-download ratio,
-            //: {seed_ratio} is the ratio we want to reach before we stop uploading
-            str = TR_FORMAT(
-                "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})",
-                fmt::arg("current_size", Formatter::storageToString(have_total)),
-                fmt::arg("complete_size", Formatter::storageToString(tor.total_size().base_quantity())),
-                fmt::arg("percent_complete", tor.percent_complete().to_string()),
-                fmt::arg("uploaded_size", Formatter::storageToString(tor.uploaded_ever().base_quantity())),
-                fmt::arg("ratio", tor.upload_ratio().to_string()),
-                fmt::arg("seed_ratio", tr::Values::Ratio::from_double(*seed_ratio_limit).to_string()));
-        } else {
-            //: First part of torrent progress string,
-            //: {current_size} is how much we've got,
-            //: {complete_size} is the torrent's total size,
-            //: {percent_complete} is a percentage of the two,
-            //: {uploaded_size} is how much we've uploaded,
-            //: {ratio} is our upload-to-download ratio
-            str = TR_FORMAT(
-                "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio})",
-                fmt::arg("current_size", Formatter::storageToString(have_total)),
-                fmt::arg("complete_size", Formatter::storageToString(tor.total_size().base_quantity())),
-                fmt::arg("percent_complete", tor.percent_complete().to_string()),
-                fmt::arg("uploaded_size", Formatter::storageToString(tor.uploaded_ever().base_quantity())),
-                fmt::arg("ratio", tor.upload_ratio().to_string()));
-        }
-    } else // seeding
-    {
-        if (seed_ratio_limit) {
-            //: First part of torrent progress string,
-            //: {complete_size} is the torrent's total size,
-            //: {uploaded_size} is how much we've uploaded,
-            //: {ratio} is our upload-to-download ratio,
-            //: {seed_ratio} is the ratio we want to reach before we stop uploading
-            str = TR_FORMAT(
-                "{complete_size}, uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})",
-                fmt::arg("complete_size", Formatter::storageToString(have_total)),
-                fmt::arg("uploaded_size", Formatter::storageToString(tor.uploaded_ever().base_quantity())),
-                fmt::arg("ratio", tor.upload_ratio().to_string()),
-                fmt::arg("seed_ratio", tr::Values::Ratio::from_double(*seed_ratio_limit).to_string()));
-        } else // seeding w/o a ratio
-        {
-            //: First part of torrent progress string,
-            //: {complete_size} is the torrent's total size,
-            //: {uploaded_size} is how much we've uploaded,
-            //: {ratio} is our upload-to-download ratio
-            str = TR_FORMAT(
-                "{complete_size}, uploaded {uploaded_size} (Ratio: {ratio})",
-                fmt::arg("complete_size", Formatter::storageToString(have_total)),
-                fmt::arg("uploaded_size", Formatter::storageToString(tor.uploaded_ever().base_quantity())),
-                fmt::arg("ratio", tor.upload_ratio().to_string()));
-        }
+    if (auto const time_left = timeLeftText(tor); !time_left.isEmpty()) {
+        str += tr(" - ") + time_left;
     }
 
-    // add time when downloading
-    if ((seed_ratio_limit && tor.is_seeding()) || tor.is_downloading()) {
-        if (tor.has_eta()) {
-            //: Second (optional) part of torrent progress string,
-            //: {time_span} is duration,
-            //: notice that leading space (before the dash) is included here
-            str += TR_FORMAT(
-                " - {time_span} left",
-                fmt::arg("time_span", Formatter::timeToString(static_cast<int>(tor.eta()))));
-        } else {
-            //: Second (optional) part of torrent progress string
-            str += QStringLiteral(" - ") + tr("Remaining time unknown");
-        }
-    }
-
-    return str.trimmed();
-}
-
-QString TorrentDelegate::shortTransferString(Torrent const& tor)
-{
-    QString str;
-
-    if (tor.shows_speed_down()) {
-        str = Speed{ tor.download_speed() }.toDownloadQstring() + QStringLiteral("   ") +
-            Speed{ tor.upload_speed() }.toUploadQstring();
-    } else if (tor.shows_speed_up()) {
-        str = Speed{ tor.upload_speed() }.toUploadQstring();
-    }
-
-    return str.trimmed();
+    return str;
 }
 
 QString TorrentDelegate::shortStatusString(Torrent const& tor)
 {
-    QString str;
+    auto str = statusText(tr::app::compact_torrent_status(tor));
 
-    switch (tor.activity()) {
-    case TR_STATUS_CHECK:
-        str = TR_FORMAT(
-            "Verifying local data ({percent_done}% tested)",
-            fmt::arg("percent_done", tor.recheck_progress().to_string()));
-        break;
-
-    case TR_STATUS_DOWNLOAD:
-    case TR_STATUS_SEED:
-        str = shortTransferString(tor) + QStringLiteral("    ") +
-            TR_FORMAT("Ratio: {ratio}", fmt::arg("ratio", tor.upload_ratio().to_string()));
-        break;
-
-    default:
-        str = activityString(tor);
-        break;
+    if (auto const transfer = transferText(tor); !transfer.isEmpty()) {
+        str = transfer + QStringLiteral("    ") + str;
     }
 
-    // add time when downloading
-    auto const seed_ratio_limit = tor.effective_seed_ratio();
-    if ((seed_ratio_limit && tor.is_seeding()) || tor.is_downloading()) {
-        str += QStringLiteral("    ");
-        if (tor.has_eta()) {
-            //: Second (optional) part of torrent progress string,
-            //: {time_span} is duration,
-            //: notice that leading space (before the dash) is included here
-            str += TR_FORMAT("{time_span} left", fmt::arg("time_span", Formatter::timeToString(static_cast<int>(tor.eta()))));
-        } else {
-            //: Second (optional) part of torrent progress string
-            str += tr("Remaining time unknown");
-        }
+    if (auto const time_left = timeLeftText(tor); !time_left.isEmpty()) {
+        str += QStringLiteral("    ") + time_left;
     }
 
-    return str.trimmed();
+    return str;
 }
 
 QString TorrentDelegate::statusString(Torrent const& tor)
 {
-    QString str;
+    auto str = statusText(tr::app::torrent_status(tor));
 
-    if (tor.has_error()) {
-        str = errorString(tor);
-    } else {
-        switch (tor.activity()) {
-        case TR_STATUS_STOPPED:
-        case TR_STATUS_CHECK_WAIT:
-        case TR_STATUS_CHECK:
-        case TR_STATUS_DOWNLOAD_WAIT:
-        case TR_STATUS_SEED_WAIT:
-            str = shortStatusString(tor);
-            break;
-
-        case TR_STATUS_DOWNLOAD:
-            if (!tor.has_metadata()) {
-                str = TR_FORMAT_N(
-                    "Downloading metadata from {active_count:L} peer(s) ({percent_done}% done)",
-                    tor.peers_sending_to_us(),
-                    fmt::arg("active_count", tor.peers_sending_to_us()),
-                    fmt::arg("percent_done", tor.metadata_percent_complete().to_string()));
-            } else {
-                // One string would translate better, but tr() picks a plural form by one count only.
-                auto const connected = tor.peers_connected() + tor.webseeds_sending_to_us();
-                if (connected == 0) {
-                    //: First part of phrase "Downloading from ... peer(s) and ... web seed(s)"
-                    str = TR_FORMAT_N(
-                        "Downloading from {active_count:L} peer(s)",
-                        tor.peers_sending_to_us(),
-                        fmt::arg("active_count", tor.peers_sending_to_us()));
-                } else {
-                    //: First part of phrase "Downloading from ... of ... connected peer(s) and ... web seed(s)"
-                    str = TR_FORMAT_N(
-                        "Downloading from {active_count:L} of {connected_count:L} connected peer(s)",
-                        connected,
-                        fmt::arg("active_count", tor.peers_sending_to_us()),
-                        fmt::arg("connected_count", connected));
-                }
-
-                if (tor.webseeds_sending_to_us() != 0) {
-                    //: Second (optional) part of phrase "Downloading from ... of ... connected peer(s) and ... web seed(s)",
-                    //: notice that leading space (before "and") is included here
-                    str += TR_FORMAT_N(
-                        " and {webseed_count:L} web seed(s)",
-                        tor.webseeds_sending_to_us(),
-                        fmt::arg("webseed_count", tor.webseeds_sending_to_us()));
-                }
-            }
-
-            break;
-
-        case TR_STATUS_SEED:
-            if (tor.peers_connected() == 0) {
-                str = TR_FORMAT_N(
-                    "Seeding to {active_count:L} peer(s)",
-                    tor.peers_getting_from_us(),
-                    fmt::arg("active_count", tor.peers_getting_from_us()));
-            } else {
-                str = TR_FORMAT_N(
-                    "Seeding to {active_count:L} of {connected_count:L} connected peer(s)",
-                    tor.peers_connected(),
-                    fmt::arg("active_count", tor.peers_getting_from_us()),
-                    fmt::arg("connected_count", tor.peers_connected()));
-            }
-
-            break;
-        }
+    if (auto const transfer = transferText(tor); !transfer.isEmpty()) {
+        str += tr(" - ") + transfer;
     }
 
-    if (tor.is_ready_to_transfer()) {
-        QString const s = shortTransferString(tor);
-
-        if (!s.isEmpty()) {
-            str += tr(" - ") + s;
-        }
-    }
-
-    return str.trimmed();
+    return str;
 }
 
 /***

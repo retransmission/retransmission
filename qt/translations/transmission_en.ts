@@ -2438,23 +2438,6 @@ To add a new primary URL, add it after a blank line.</source>
         <extracomment>Second (optional) part of torrent progress string, notice that leading space (before the dash) is included here</extracomment>
         <translation type="unfinished"></translation>
     </message>
-    <message numerus="yes">
-        <location line="+40"/>
-        <source>Downloading from {active_count:L} peer(s)</source>
-        <extracomment>First part of phrase &quot;Downloading from ... peer(s) and ... web seed(s)&quot;</extracomment>
-        <translation>
-            <numerusform>Downloading from {active_count:L} peer</numerusform>
-            <numerusform>Downloading from {active_count:L} peers</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location line="+22"/>
-        <source>Seeding to {active_count:L} peer(s)</source>
-        <translation>
-            <numerusform>Seeding to {active_count:L} peer</numerusform>
-            <numerusform>Seeding to {active_count:L} peers</numerusform>
-        </translation>
-    </message>
     <message>
         <location line="+18"/>
         <source> - </source>
@@ -2462,16 +2445,15 @@ To add a new primary URL, add it after a blank line.</source>
     </message>
     <message numerus="yes">
         <location line="-50"/>
-        <source>Downloading metadata from {active_count:L} peer(s) ({percent_done}% done)</source>
+        <source>Downloading metadata from {active_count:L} connected peer(s) ({percent_done}% done)</source>
         <translation>
-            <numerusform>Downloading metadata from {active_count:L} peer ({percent_done}% done)</numerusform>
-            <numerusform>Downloading metadata from {active_count:L} peers ({percent_done}% done)</numerusform>
+            <numerusform>Downloading metadata from {active_count:L} connected peer ({percent_done}% done)</numerusform>
+            <numerusform>Downloading metadata from {active_count:L} connected peers ({percent_done}% done)</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location line="+15"/>
         <source>Downloading from {active_count:L} of {connected_count:L} connected peer(s)</source>
-        <extracomment>First part of phrase &quot;Downloading from ... of ... connected peer(s) and ... web seed(s)&quot;</extracomment>
         <translation>
             <numerusform>Downloading from {active_count:L} of {connected_count:L} connected peer</numerusform>
             <numerusform>Downloading from {active_count:L} of {connected_count:L} connected peers</numerusform>
@@ -2479,11 +2461,18 @@ To add a new primary URL, add it after a blank line.</source>
     </message>
     <message numerus="yes">
         <location line="+8"/>
-        <source> and {webseed_count:L} web seed(s)</source>
-        <extracomment>Second (optional) part of phrase &quot;Downloading from ... of ... connected peer(s) and ... web seed(s)&quot;, notice that leading space (before &quot;and&quot;) is included here</extracomment>
+        <source>Downloading from {active_count:L} webseed(s)</source>
         <translation>
-            <numerusform> and {webseed_count:L} web seed</numerusform>
-            <numerusform> and {webseed_count:L} web seeds</numerusform>
+            <numerusform>Downloading from {active_count:L} webseed</numerusform>
+            <numerusform>Downloading from {active_count:L} webseeds</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+7"/>
+        <source>Downloading from {active_count:L} of {connected_count:L} connected peer(s) and webseed(s)</source>
+        <translation>
+            <numerusform>Downloading from {active_count:L} of {connected_count:L} connected peer and webseed</numerusform>
+            <numerusform>Downloading from {active_count:L} of {connected_count:L} connected peers and webseeds</numerusform>
         </translation>
     </message>
     <message numerus="yes">
