@@ -29,7 +29,6 @@
 
 #include <giomm/file.h>
 
-#include <glibmm/convert.h>
 #include <glibmm/i18n.h>
 #include <glibmm/miscutils.h>
 #include <glibmm/ustring.h>
@@ -467,7 +466,8 @@ void MakeDialog::Impl::on_drag_data_received(
     bool success = false;
 
     if (auto const uris = selection_data.get_uris(); !uris.empty()) {
-        success = set_dropped_source_path(Glib::filename_from_uri(uris.front()));
+        // a URI that names no local file has no path
+        success = set_dropped_source_path(Gio::File::create_for_uri(uris.front())->get_path());
     }
 
     drag_context->drag_finish(success, false, time_);
