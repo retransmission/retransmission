@@ -473,6 +473,8 @@ Gtk::SpinButton* PageBase::bind_time_spin(Glib::ustring const& name, tr_quark co
     auto const parse = [button](double& value) -> int {
         auto const minutes = tr::app::parse_schedule_time(button->get_text().raw());
         if (!minutes) {
+            // GTK applies `value` even after an error, so keep the time the spin holds
+            value = button->get_value();
             return IF_GTKMM4(Gtk::SpinButton::INPUT_ERROR, Gtk::INPUT_ERROR);
         }
 
