@@ -42,6 +42,7 @@
 #include <sigslot/signal.hpp>
 
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -165,6 +166,7 @@ public:
     void add_filter(Glib::RefPtr<Gtk::FileFilter> const& value);
 
     [[nodiscard]] sigc::signal<void()>& signal_selection_changed();
+    [[nodiscard]] sigc::signal<void()>& signal_text_edited();
 
     [[nodiscard]] bool mnemonic_activate(bool group_cycling);
 
@@ -172,6 +174,8 @@ private:
     void on_clicked();
     void show_dialog();
     void commit_entry();
+    // sets the text field's text, which `text_edited_` doesn't report: the user didn't type it
+    void set_entry_text(std::string const& text);
 
     // the recent paths, and "Other…" to browse when browsable
     void popup_recent_menu();
@@ -189,6 +193,7 @@ private:
     Glib::Property<Glib::ustring> title_;
 
     sigc::signal<void()> selection_changed_;
+    sigc::signal<void()> text_edited_;
 
     // browsing this machine
     Gtk::Button* const button_ = Gtk::make_managed<Gtk::Button>();
@@ -206,6 +211,9 @@ private:
     std::vector<std::string> recent_paths_;
     std::vector<Glib::RefPtr<Gtk::FileFilter>> filters_;
     bool browsable_ = true;
+    bool setting_entry_text_ = false;
+    // whether the user typed in the text field since it last committed or was set
+    bool entry_edited_ = false;
 
     sigc::connection popover_destroy_conn_;
     sigc::connection entry_menu_destroy_conn_;
@@ -241,6 +249,12 @@ PathButton::Impl::Impl(PathButton& widget)
     entry_->set_hexpand(true);
     // before the default handler, so `selection_changed` reports the edit before the dialog responds
     entry_->signal_activate().connect(sigc::mem_fun(*this, &Impl::commit_entry), false);
+    entry_->signal_changed().connect([this] {
+        if (!setting_entry_text_) {
+            entry_edited_ = true;
+            text_edited_.emit();
+        }
+    });
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     auto const focus_controller = Gtk::EventControllerFocus::create();
     focus_controller->signal_leave().connect(sigc::mem_fun(*this, &Impl::commit_entry));
@@ -282,8 +296,12 @@ std::string PathButton::Impl::get_filename() const
 
 void PathButton::Impl::set_filename(std::string const& value)
 {
-    current_file_ = value;
-    update();
+    // a browsing button already shows the path it holds, and update() would query its file again
+    if (!browsable_ || value != current_file_) {
+        current_file_ = value;
+        update();
+    }
+
     selection_changed_.emit();
 }
 
@@ -300,7 +318,7 @@ void PathButton::Impl::set_session(Glib::RefPtr<Session> const& core)
     };
     follow();
     type_changed_tag_ = core->type_changed.connect_scoped(follow);
-    stopped_tag_ = core->stopped.connect_scoped([this] { entry_->set_text(current_file_); });
+    stopped_tag_ = core->stopped.connect_scoped([this] { set_entry_text(current_file_); });
 }
 
 void PathButton::Impl::set_activates_default(bool const value)
@@ -341,6 +359,11 @@ sigc::signal<void()>& PathButton::Impl::signal_selection_changed()
     return selection_changed_;
 }
 
+sigc::signal<void()>& PathButton::Impl::signal_text_edited()
+{
+    return text_edited_;
+}
+
 bool PathButton::Impl::mnemonic_activate(bool const group_cycling)
 {
     if (browsable_) {
@@ -362,11 +385,20 @@ void PathButton::Impl::on_clicked()
     popup_recent_menu();
 }
 
+// Commits typing even when it ends as `current_file_` began: the caller may hold another path by now.
 void PathButton::Impl::commit_entry()
 {
-    if (auto const text = std::string{ entry_->get_text() }; text != current_file_) {
+    if (auto const text = std::string{ entry_->get_text() }; std::exchange(entry_edited_, false) || text != current_file_) {
         set_filename(text);
     }
+}
+
+void PathButton::Impl::set_entry_text(std::string const& text)
+{
+    auto const was_setting = std::exchange(setting_entry_text_, true);
+    entry_->set_text(text);
+    setting_entry_text_ = was_setting;
+    entry_edited_ = false;
 }
 
 void PathButton::Impl::popup_recent_menu()
@@ -448,7 +480,7 @@ void PathButton::Impl::update()
     if (!browsable_) {
         // the path may be on another machine, so it is shown as typed
         if (entry_->get_text().raw() != current_file_) {
-            entry_->set_text(current_file_);
+            set_entry_text(current_file_);
         }
         return;
     }
@@ -533,6 +565,11 @@ void PathButton::add_filter(Glib::RefPtr<Gtk::FileFilter> const& value)
 sigc::signal<void()>& PathButton::signal_selection_changed()
 {
     return impl_->signal_selection_changed();
+}
+
+sigc::signal<void()>& PathButton::signal_text_edited()
+{
+    return impl_->signal_text_edited();
 }
 
 bool PathButton::on_mnemonic_activate(bool const group_cycling)

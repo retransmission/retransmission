@@ -51,6 +51,9 @@ public:
     // or an edit the text field commits: on Enter, when it loses focus or unmaps, or when the button replaces it
     [[nodiscard]] sigc::signal<void()>& signal_selection_changed();
 
+    // when the user types in the text field, before the edit commits; `get_filename()` has the text
+    [[nodiscard]] sigc::signal<void()>& signal_text_edited();
+
 protected:
     bool on_mnemonic_activate(bool group_cycling) override;
 
