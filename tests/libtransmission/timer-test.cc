@@ -5,6 +5,14 @@
 
 #include <chrono>
 #include <cstddef> // size_t
+#include <functional>
+#include <utility>
+
+#ifdef _WIN32
+#include <ws2tcpip.h>
+#else
+#include <sys/time.h> // timeval
+#endif
 
 #include <event2/event.h>
 
@@ -20,6 +28,54 @@ namespace tr::test
 {
 namespace
 {
+// A bare libevent timer that records that it came due, then runs `on_due`.
+// Libevent runs due timers of one priority in deadline order, however late its loop wakes.
+// A Deadline has EvTimer's priority.
+// So checking a timer against a Deadline, unlike against the wall clock,
+// ignores any time the OS holds this process off the CPU.
+// Start a Deadline meant to precede the timer before starting the timer.
+// Start one meant to follow the timer after starting the timer.
+// A stall between the calls then only widens the gap.
+class Deadline
+{
+public:
+    explicit Deadline(struct event_base* const base, std::function<void()> on_due = {}) noexcept
+        : on_due_{ std::move(on_due) }
+        , event_{ evhelpers::event_new_pri2(base, -1, 0, &Deadline::onDue, this) }
+    {
+    }
+
+    void start(std::chrono::milliseconds const interval) noexcept
+    {
+        using namespace std::chrono;
+        auto const secs = duration_cast<seconds>(interval);
+        auto tv = timeval{};
+        tv.tv_sec = static_cast<decltype(tv.tv_sec)>(secs.count());
+        tv.tv_usec = static_cast<decltype(tv.tv_usec)>(duration_cast<microseconds>(interval - secs).count());
+        evtimer_add(event_.get(), &tv);
+        passed_ = false;
+    }
+
+    [[nodiscard]] constexpr bool passed() const noexcept
+    {
+        return passed_;
+    }
+
+private:
+    static void onDue(evutil_socket_t /*fd*/, short /*events*/, void* const vself) noexcept
+    {
+        auto* const self = static_cast<Deadline*>(vself);
+        self->passed_ = true;
+        if (self->on_due_) {
+            self->on_due_();
+        }
+    }
+
+    bool passed_ = false;
+    std::function<void()> const on_due_;
+    evhelpers::event_unique_ptr const event_;
+};
+
 class TimerTest : public TransmissionTest
 {
 protected:
@@ -125,24 +181,26 @@ TEST_F(TimerTest, singleShotHonorsInterval)
     auto timer = timer_maker.create();
     EXPECT_TRUE(timer);
 
+    // the kick must come between half an interval and 1.5 intervals
+    static auto constexpr Interval = 100ms;
+    auto early = Deadline{ evbase_.get() };
+    auto late = Deadline{ evbase_.get() };
     auto called = false;
-    auto callback = [&called] {
+    auto callback = [&called, &early, &late] {
         called = true;
+        EXPECT_TRUE(early.passed());
+        EXPECT_FALSE(late.passed());
     };
     timer->set_callback(callback);
 
     // run a single-shot timer
-    auto const begin_time = currentTime();
-    static auto constexpr Interval = 100ms;
+    early.start(Interval / 2);
     timer->start_single_shot(Interval);
+    late.start(Interval * 3 / 2);
     EXPECT_FALSE(timer->is_repeating());
     EXPECT_EQ(Interval, timer->interval());
     waitFor(evbase_.get(), [&called] { return called; });
-    auto const end_time = currentTime();
-
-    // confirm that it kicked at the right interval
     EXPECT_TRUE(called);
-    expectInterval(Interval, AsMSec(end_time - begin_time));
 }
 
 TEST_F(TimerTest, repeatingHonorsInterval)
@@ -151,24 +209,32 @@ TEST_F(TimerTest, repeatingHonorsInterval)
     auto timer = timer_maker.create();
     EXPECT_TRUE(timer);
 
+    // each kick must come within 1.5 intervals of the one before it,
+    // and the last kick must come after half of the loops' total interval
+    static auto constexpr Interval = 100ms;
+    static auto constexpr DesiredLoops = 3;
+    auto early = Deadline{ evbase_.get() };
+    auto late = Deadline{ evbase_.get() };
     auto n_calls = size_t{ 0U };
-    auto callback = [&n_calls] {
+    auto callback = [&n_calls, &early, &late] {
         ++n_calls;
+        EXPECT_FALSE(late.passed()) << "kick " << n_calls;
+        late.start(Interval * 3 / 2);
+        if (n_calls == DesiredLoops) {
+            EXPECT_TRUE(early.passed());
+        }
     };
     timer->set_callback(callback);
 
     // start a repeating timer
-    auto const begin_time = currentTime();
-    static auto constexpr Interval = 100ms;
-    static auto constexpr DesiredLoops = 3;
+    early.start(Interval * DesiredLoops / 2);
     timer->start_repeating(Interval);
+    late.start(Interval * 3 / 2);
     EXPECT_TRUE(timer->is_repeating());
     EXPECT_EQ(Interval, timer->interval());
     waitFor(evbase_.get(), [&n_calls] { return n_calls >= DesiredLoops; });
-    auto const end_time = currentTime();
 
     // confirm that it kicked the right number of times
-    expectInterval(Interval * DesiredLoops, AsMSec(end_time - begin_time));
     EXPECT_EQ(DesiredLoops, n_calls);
 }
 
@@ -312,20 +378,19 @@ TEST_F(TimerTest, repeatingStop)
     };
     timer->set_callback(callback);
 
-    // start a repeating timer
+    // start a repeating timer, and stop it halfway through its interval
     static auto constexpr Interval = 200ms;
+    auto halfway = Deadline{ evbase_.get(), [&timer] { timer->stop(); } };
+    auto past = Deadline{ evbase_.get() };
+    halfway.start(Interval / 2);
     timer->start_repeating(Interval);
+    past.start(Interval * 3 / 2);
     EXPECT_EQ(Interval, timer->interval());
     EXPECT_TRUE(timer->is_repeating());
 
-    // wait half the interval, then stop the timer
-    sleepMsec(Interval / 2);
-    EXPECT_EQ(0U, n_calls);
-    timer->stop();
-
     // wait until the timer has gone past.
     // since we stopped it, callback should not have been called.
-    sleepMsec(Interval);
+    EXPECT_TRUE(waitFor(evbase_.get(), [&past] { return past.passed(); }));
     EXPECT_EQ(0U, n_calls);
 }
 
@@ -341,20 +406,19 @@ TEST_F(TimerTest, destroyedTimersStop)
     };
     timer->set_callback(callback);
 
-    // start a repeating timer
+    // start a repeating timer, and destroy it halfway through its interval
     static auto constexpr Interval = 200ms;
+    auto halfway = Deadline{ evbase_.get(), [&timer] { timer.reset(); } };
+    auto past = Deadline{ evbase_.get() };
+    halfway.start(Interval / 2);
     timer->start_repeating(Interval);
+    past.start(Interval * 3 / 2);
     EXPECT_EQ(Interval, timer->interval());
     EXPECT_TRUE(timer->is_repeating());
 
-    // wait half the interval, then destroy the timer
-    sleepMsec(Interval / 2);
-    EXPECT_EQ(0U, n_calls);
-    timer.reset();
-
     // wait until the timer has gone past.
     // since we destroyed it, callback should not have been called.
-    sleepMsec(Interval);
+    EXPECT_TRUE(waitFor(evbase_.get(), [&past] { return past.passed(); }));
     EXPECT_EQ(0U, n_calls);
 }
 
