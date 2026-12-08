@@ -52,7 +52,7 @@ public:
     tr_utp_time_scope& operator=(tr_utp_time_scope&&) = delete;
 
 private:
-    struct_utp_context* ctx_ = nullptr; // set if this scope set the time
+    [[maybe_unused]] struct_utp_context* ctx_ = nullptr; // set if this scope set the time; unread without µTP
 };
 
 void tr_utp_close(tr_session* session);

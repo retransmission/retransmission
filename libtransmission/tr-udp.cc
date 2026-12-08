@@ -371,8 +371,9 @@ bool read_datagrams(evutil_socket_t const s, tr_session* const session)
         std::array<unsigned char, DatagramBufferSize> buf;
         sockaddr_storage from;
         iovec iov;
-        // room for a UDP_GRO segment size and an SO_TIMESTAMPNS receive time
-        alignas(cmsghdr) std::array<unsigned char, CMSG_SPACE(sizeof(int)) + CMSG_SPACE(sizeof(timespec))> control;
+        // room for a UDP_GRO segment size and two SO_TIMESTAMPNS receive times: a 32-bit libc with
+        // 64-bit time_t adds a 64-bit copy when the kernel (before 5.1) sends a 32-bit time
+        alignas(cmsghdr) std::array<unsigned char, CMSG_SPACE(sizeof(int)) + (2 * CMSG_SPACE(sizeof(timespec)))> control;
     };
     // Per thread, so that a read neither shares nor value-initialises the buffers. On the heap, because
     // a thread_local object takes up space in every thread of the process, whether it reads or not.
