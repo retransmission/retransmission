@@ -495,6 +495,7 @@ public:
     using RenameRequest = LocalData::RenameRequest;
     using OnRemove = LocalData::OnRemove;
     using OnClose = LocalData::OnClose;
+    using OnFound = LocalData::OnFound;
     using Marshal = LocalData::Marshal;
     using DescriptorProvider = LocalData::DescriptorProvider;
     using Stats = LocalData::Stats;
@@ -737,6 +738,29 @@ public:
         gate_.submit(id, BarrierOp{ .body = std::move(body), .span = tr_byte_span_t{} });
     }
 
+    // A barrier on the whole torrent, up until the callback has run, so
+    // that nothing changes where the files are first.
+    void find_files(tr_torrent_id_t const id, bool const stop_at_first, OnFound on_found) override
+    {
+        auto body = [this, id, stop_at_first, on_found = std::move(on_found)] mutable {
+            auto desc = provider_(id);
+            if (!desc) {
+                on_found(id, {});
+                return false;
+            }
+
+            // `found` refers to `desc`, which the callback keeps alive
+            run_on_short_lane(
+                id,
+                [desc, stop_at_first] { return detail::find_files(*desc, stop_at_first); },
+                [id, desc, on_found = std::move(on_found)](auto const& found) { on_found(id, found); },
+                false);
+            return true;
+        };
+
+        gate_.submit(id, BarrierOp{ .body = std::move(body), .span = {} });
+    }
+
     [[nodiscard]] bool admin_op_pending(tr_torrent_id_t const id) const override
     {
         return gate_.admin_op_pending(id);
@@ -754,7 +778,7 @@ public:
     {
         cancel_reads();
         read_buf_pool_.clear();
-        set_paused(false);
+        set_paused(false, true);
     }
 
     void cancel_reads()
@@ -799,11 +823,15 @@ public:
         };
     }
 
-    void set_paused(bool const paused) override
+    void set_paused(bool const paused, bool const lanes_too) override
     {
+        // the session thread steps lanes and workers alike
+        TR_ASSERT(!threadless_ || !paused || lanes_too);
+
         {
             auto const lock = std::scoped_lock{ work_mutex_ };
             paused_ = paused;
+            lanes_paused_ = paused && lanes_too;
         }
         notify_all_threads();
         schedule_pump();
@@ -1578,7 +1606,7 @@ private:
             {
                 auto lock = std::unique_lock{ work_mutex_ };
                 lane.cv.wait(lock, [this, &lane, &job] {
-                    if (paused_) {
+                    if (lanes_paused_) {
                         return false;
                     }
 
@@ -1766,17 +1794,14 @@ private:
 
     // Do a barrier's disk work, deliver its result on the session thread,
     // and let the ops behind the barrier go.
-    void run_on_short_lane(
-        tr_torrent_id_t const id,
-        std::function<tr_error()> work,
-        std::function<void(tr_error const&)> done,
-        bool const count_as_admin)
+    template<typename Work, typename Done>
+    void run_on_short_lane(tr_torrent_id_t const id, Work work, Done done, bool const count_as_admin)
     {
         post_admin(
             short_lane_,
             [this, id, work = std::move(work), done = std::move(done)] mutable {
-                post_completion([this, id, error = work(), done = std::move(done)] {
-                    done(error);
+                post_completion([this, id, result = work(), done = std::move(done)] {
+                    done(result);
                     gate_.finish_barrier(id);
                 });
             },
@@ -1842,6 +1867,7 @@ private:
             auto const lock = std::scoped_lock{ work_mutex_ };
             stopping_ = true;
             paused_ = false;
+            lanes_paused_ = false;
         }
         notify_all_threads();
 
@@ -2119,9 +2145,9 @@ private:
     // a disk seek.
     AdminLane long_lane_;
     // The short lane does everything else: moves that only rename,
-    // renames, removals, clearing a move's old location, and closing
-    // files. On the long lane each of those would wait behind other
-    // torrents' whole copies.
+    // renames, removals, clearing a move's old location, closing files,
+    // creating empty ones, and looking for a torrent's files. On the long
+    // lane each of those would wait behind other torrents' whole copies.
     AdminLane short_lane_;
     // admin jobs posted and not yet finished, on both lanes
     size_t n_admin_jobs_ = 0U;
@@ -2135,6 +2161,7 @@ private:
     SweepQueue<PendingWrite> writes_;
     bool stopping_ = false;
     bool paused_ = false;
+    bool lanes_paused_ = false;
 
     ReadBufferPool read_buf_pool_;
 

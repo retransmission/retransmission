@@ -605,6 +605,33 @@ TEST_F(LocalDataWorkersTest, writeCreatesTheFileAndItsDirs)
     shutdown(*local_data);
 }
 
+// Each file's entry says where it is, and a partial file is found too.
+TEST_F(LocalDataWorkersTest, filesAreLookedForInlineWithoutWorkers)
+{
+    ASSERT_TRUE(tr_file_save(pathOf("b.bin.part"), "x"));
+    ASSERT_TRUE(tr_file_save(pathOf("c.bin"), "x"));
+    auto const local_data = makeLocalData(
+        makeDescriptor({ { "a.bin", BlockSize }, { "b.bin", BlockSize }, { "c.bin", BlockSize } }, BlockSize),
+        0U);
+
+    auto n_found = std::optional<size_t>{};
+    local_data->find_files(TorId, false, [&n_found](tr_torrent_id_t, auto const found) {
+        ASSERT_EQ(3U, std::size(found));
+        EXPECT_FALSE(found[0]);
+        ASSERT_TRUE(found[1]);
+        EXPECT_TRUE(found[1]->is_partial);
+        ASSERT_TRUE(found[2]);
+        EXPECT_FALSE(found[2]->is_partial);
+        n_found = std::size(found);
+    });
+    EXPECT_EQ(3U, n_found);
+
+    // a torrent that's gone has no files
+    n_found.reset();
+    local_data->find_files(TorId + 1, false, [&n_found](tr_torrent_id_t, auto const found) { n_found = std::size(found); });
+    EXPECT_EQ(0U, n_found);
+}
+
 // No write creates a zero-length file, so this does, with its dirs.
 TEST_F(LocalDataWorkersTest, emptyFilesAreCreatedInlineWithoutWorkers)
 {
@@ -2502,6 +2529,44 @@ TEST_F(LocalDataThreadlessTest, emptyFilesAreCreatedOnTheShortLane)
     EXPECT_FALSE(tr_sys_path_exists(pathOf("unwanted")));
     EXPECT_EQ("x", readFile("kept"));
     EXPECT_FALSE(tr::detail::step(*local_data));
+
+    shutdown(*local_data);
+}
+
+// The short lane looks for the files. Like any admin op, the lookup holds
+// back the ops queued after it until its callback has run.
+TEST_F(LocalDataThreadlessTest, filesAreLookedForOnTheShortLane)
+{
+    saveFile("b.bin", patternString(BlockSize, BlockSize));
+    auto const local_data = makeThreadless(
+        makeDescriptor({ { "a.bin", BlockSize }, { "b.bin", BlockSize }, { "c.bin", BlockSize } }, BlockSize),
+        1U);
+    tr::detail::set_workers_paused(*local_data, true);
+
+    auto found = std::optional<std::vector<bool>>{};
+    local_data->find_files(TorId, true, [&found](tr_torrent_id_t, auto const files) {
+        found.emplace();
+        for (auto const& file : files) {
+            found->push_back(file.has_value());
+        }
+    });
+    EXPECT_TRUE(local_data->admin_op_pending(TorId));
+    auto read = ReadResult{};
+    readInto(*local_data, BlockSize, BlockSize, read);
+
+    tr::test::runThreadlessDiskIo(*local_data, DiskThread::Worker);
+    EXPECT_FALSE(read.done);
+    EXPECT_FALSE(found);
+
+    ASSERT_TRUE(tr::detail::step(*local_data, DiskThread::ShortLane));
+    tr::detail::deliver(*local_data);
+    // stopped at b.bin, the first one there
+    EXPECT_EQ((std::vector<bool>{ false, true }), found);
+    EXPECT_FALSE(local_data->admin_op_pending(TorId));
+
+    tr::test::runThreadlessDiskIo(*local_data);
+    EXPECT_TRUE(read.done);
+    EXPECT_FALSE(read.error) << read.error;
 
     shutdown(*local_data);
 }

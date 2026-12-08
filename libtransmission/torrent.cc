@@ -1764,13 +1764,14 @@ void tr_torrentVerify(tr_torrent* const torrent_in)
         tor->pending_stop_close_ = false;
         tor->set_verify_state(tr_torrent::VerifyState::Queued);
         auto const token = ++tor->verify_token_;
-        session->local_data.close_torrent(tor->id(), [session, token](tr_torrent_id_t const id) {
+        session->local_data.close_torrent(tor->id());
+        session->local_data.find_files(tor->id(), true, [session, token](tr_torrent_id_t const id, auto const found) {
             auto* const torrent = session->torrents().get(id);
             if (torrent == nullptr || torrent->is_deleting_ || torrent->verify_token_ != token) {
                 return;
             }
 
-            auto const has_local_data = torrent->has_any_local_data();
+            auto const has_local_data = std::ranges::any_of(found, [](auto const& file) { return file.has_value(); });
             if (did_files_disappear(torrent, has_local_data)) {
                 torrent->error().set_local_error(
                     _("Paused torrent as no data was found! Ensure your drives are connected or use \"Set Location\", "

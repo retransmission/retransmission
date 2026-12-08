@@ -331,7 +331,7 @@ protected:
     }
 
     // Starts `tor`'s verify, and waits until it's under way.
-    static void startVerify(tr_torrent* const tor)
+    virtual void startVerify(tr_torrent* const tor)
     {
         tr_torrentVerify(tor);
         EXPECT_TRUE(waitFor([tor] { return tr_torrentStat(tor).activity == TR_STATUS_CHECK; }, MaxWaitMsec));
@@ -386,6 +386,20 @@ protected:
     void deliver() const
     {
         tr::detail::deliver(session_->local_data);
+    }
+
+    // Queues `tor`'s verify, once the short lane has looked for its files.
+    void queueVerify(tr_torrent* const tor)
+    {
+        tr_torrentVerify(tor);
+        blockingRunInSessionThread([this] { pump(tr::detail::DiskThread::ShortLane); });
+    }
+
+    // The verify starts once the short lane has looked for the files.
+    void startVerify(tr_torrent* const tor) override
+    {
+        queueVerify(tor);
+        EXPECT_TRUE(waitFor([tor] { return tr_torrentStat(tor).activity == TR_STATUS_CHECK; }, MaxWaitMsec));
     }
 
     // A new torrent verifies, which reads on the disk workers and leaves
@@ -1457,6 +1471,18 @@ TEST_F(SynchronousDiskIoTest, aMoveClosesTheTorrentsFiles)
     EXPECT_TRUE(poolHoldsNoFilesOf(tor));
 }
 
+// A verify that finds none of the torrent's files pauses it with an error.
+TEST_F(SynchronousDiskIoTest, aVerifyThatFindsNoFilesPausesTheTorrent)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    for (tr_file_index_t file = 0; file < tor->file_count(); ++file) {
+        EXPECT_TRUE(tr_sys_path_remove(tr_torrentFindFile(tor, file)));
+    }
+
+    EXPECT_TRUE(blockingTorrentVerify(tor));
+    EXPECT_TRUE(blockingRunInSessionThread([tor] { return tor->error().is_local_error(); }));
+}
+
 // No write creates a zero-length file, so a start does, if it's wanted.
 TEST_F(SynchronousDiskIoTest, startCreatesTheWantedEmptyFiles)
 {
@@ -1562,6 +1588,26 @@ TEST_F(TorrentAdminOpsTest, doneStepRunsAfterTheMoveOutAndSeesTheDownloadDir)
     });
 
     tr_sessionSetCompletenessCallback(session_, nullptr);
+}
+
+// A verify looks for the torrent's files on the short lane.
+TEST_F(TorrentAdminOpsTest, verifyLooksForTheFilesOnTheShortLane)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    for (tr_file_index_t file = 0; file < tor->file_count(); ++file) {
+        EXPECT_TRUE(tr_sys_path_remove(tr_torrentFindFile(tor, file)));
+    }
+
+    tr_torrentVerify(tor);
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(TR_STATUS_CHECK_WAIT, tor->activity());
+        ASSERT_TRUE(stepShortLane());
+        EXPECT_FALSE(tor->error().is_local_error());
+
+        // finding none, it pauses the torrent
+        deliver();
+        EXPECT_TRUE(tor->error().is_local_error());
+    });
 }
 
 // A start leaves its empty files to the short lane, and the torrent's
@@ -3289,11 +3335,13 @@ protected:
     static auto constexpr TopDir = "files-filled-with-zeroes"sv;
 
     // Starts a verify, which waits at its first span until finishVerify().
+    // The short lane looks for the torrent's files before the verify starts.
     void startHeldVerify(tr_torrent* const tor)
     {
         n_verified_before_ = verifiedCount();
-        tr::detail::set_workers_paused(session_->local_data, true);
+        tr::detail::set_workers_paused(session_->local_data, true, false);
         startVerify(tor);
+        tr::detail::set_workers_paused(session_->local_data, true);
     }
 
     // Lets the verify go on, and waits for it to finish.
@@ -3554,7 +3602,7 @@ TEST_F(ThreadlessVerifyTest, aVerifyWaitingForAMoveLetsTheNextOneGo)
     startVerify(moving);
     auto& state = newLocationState();
     queueMove(moving, target, &state);
-    tr_torrentVerify(next);
+    queueVerify(next);
 
     EXPECT_TRUE(
         pumpUntil([next] { return tr_torrentStat(next).activity == TR_STATUS_STOPPED; }, tr::detail::DiskThread::Worker));
@@ -3596,7 +3644,9 @@ TEST_F(ThreadlessVerifyTest, aVerifysLastStepWaitsForAMove)
 TEST_F(ThreadlessVerifyTest, aVerifyWithNoLocalDataReadsNothing)
 {
     auto* const tor = zeroPiecesTorrentInit("empty", 16384U, 4U);
-    EXPECT_TRUE(blockingTorrentVerify(tor));
+    auto const n_before = verifiedCount();
+    queueVerify(tor);
+    EXPECT_TRUE(waitForVerify(tor, n_before));
     EXPECT_TRUE(blockingRunInSessionThread([tor] { return tor->has_none(); }));
 }
 
@@ -3611,7 +3661,7 @@ TEST_F(ThreadlessVerifyTest, aStoppedVerifysSpanLeavesTheNextOneAlone)
     auto const n_before = verifiedCount();
 
     startVerify(stopped);
-    tr_torrentVerify(next);
+    queueVerify(next);
     tr_torrentStop(stopped);
     EXPECT_TRUE(waitFor([next] { return tr_torrentStat(next).activity == TR_STATUS_CHECK; }, MaxWaitMsec));
 
@@ -3636,7 +3686,7 @@ TEST_F(ThreadlessVerifyTest, aVerifyThatWaitedForARenameGoesBackFirst)
         done = true;
     });
     waitForAdminOp(renamed);
-    tr_torrentVerify(other);
+    queueVerify(other);
 
     // the renamed torrent's span lands, and the other torrent takes its place
     EXPECT_TRUE(
