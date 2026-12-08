@@ -12,6 +12,7 @@
 
 #include <libtransmission-app/app.h>
 #include <libtransmission-app/interop.h>
+#include <libtransmission-app/prefs-form.h>
 #include <libtransmission-app/startup-coordinator.h>
 #include <libtransmission-app/units.h>
 
@@ -182,7 +183,7 @@ int main(int argc, char** argv)
 
     auto prefs = tr::app::Prefs{ config_dir };
 
-    start_iconified |= prefs.get<bool>(TR_KEY_start_minimized);
+    start_iconified = tr::app::starts_minimized(prefs, start_iconified);
 
     /* init the application for the specified config dir */
     auto app = Application{ config_dir, prefs, start_paused, start_iconified, std::move(startup_coordinator) };

@@ -29,7 +29,7 @@
 
 #include "libtransmission/constants.h" // TrHttpServerRpcRelativePath, TrHttpServerWebRelativePath
 #include "libtransmission/converters.h"
-#include "libtransmission/crypto-utils.h" // tr_base64_encode()
+#include "libtransmission/crypto-utils.h" // tr_base64_encode(), tr_ssha1_matches()
 #include "libtransmission/file.h"
 #include "libtransmission/log.h"
 #include "libtransmission/macros.h"
@@ -1449,7 +1449,12 @@ void Session::import_session_settings(tr_variant::Map const& settings)
 
         prefs_.set(TR_KEY_rpc_authentication_required, tr_sessionIsRPCPasswordEnabled(embedded));
         prefs_.set(TR_KEY_rpc_enabled, tr_sessionIsRPCEnabled(embedded));
-        prefs_.set(TR_KEY_rpc_password, tr_sessionGetRPCPassword(embedded));
+        // The session holds the password salted, so a pref holding the plaintext that matches it stays,
+        // e.g. as the user typed it in an open dialog.
+        if (auto const salted = tr_sessionGetRPCPassword(embedded);
+            !tr_ssha1_matches(salted, prefs_.get<std::string>(TR_KEY_rpc_password))) {
+            prefs_.set(TR_KEY_rpc_password, salted);
+        }
         prefs_.set(TR_KEY_rpc_port, tr_sessionGetRPCPort(embedded));
         prefs_.set(TR_KEY_rpc_username, tr_sessionGetRPCUsername(embedded));
         prefs_.set(TR_KEY_rpc_whitelist, tr_sessionGetRPCWhitelist(embedded));

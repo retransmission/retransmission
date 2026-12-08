@@ -897,14 +897,7 @@ To add a new primary URL, add it after a blank line.</string>
            </widget>
           </item>
           <item row="1" column="1" colspan="2">
-           <widget class="QSpinBox" name="rpcPortSpin">
-            <property name="minimum">
-             <number>1</number>
-            </property>
-            <property name="maximum">
-             <number>65535</number>
-            </property>
-           </widget>
+           <widget class="QSpinBox" name="rpcPortSpin"/>
           </item>
           <item row="2" column="0" colspan="3">
            <widget class="QCheckBox" name="requireRpcAuthCheck">
