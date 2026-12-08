@@ -587,8 +587,13 @@ PrefsDialog::PrefsDialog(Session& session, Prefs& prefs, QWidget* const parent)
     // a remote session's url, which `can_open_web_client()` needs, arrives with its start
     source_changed_connection_ = session_.source_changed.connect_scoped(&PrefsDialog::updateRemoteTab, this);
     session_connection_ = session_.session_updated.connect_scoped(&PrefsDialog::updateBlocklistLabel, this);
-    // stop() clears the blocklist info, which the next session reports anew.
-    stopped_connection_ = session_.stopped.connect_scoped(&PrefsDialog::updateBlocklistLabel, this);
+    // stop() clears the blocklist info, which the next session reports anew, and the url
+    // `can_open_web_client()` needs. A daemon older than 3.00 never names its type, so its
+    // stop fires no `type_changed`.
+    stopped_connection_ = session_.stopped.connect_scoped([this] {
+        updateBlocklistLabel();
+        updateRemoteTab();
+    });
 
     adjustSize();
 }

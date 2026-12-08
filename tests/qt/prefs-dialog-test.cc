@@ -11,6 +11,7 @@
 #include <QCheckBox>
 #include <QDir>
 #include <QLabel>
+#include <QPushButton>
 #include <QSignalSpy>
 #include <QStackedWidget>
 #include <QString>
@@ -203,6 +204,32 @@ private slots:
         QCOMPARE(session.port_status(TR_AF_INET), Status::Unknown);
 
         QVERIFY(drainReplies(session));
+    }
+
+    // The mock daemon, like one older than 3.00, never names its type, so its stop fires no `type_changed`.
+    void the_web_client_button_follows_a_stop()
+    {
+        auto server = MockRpcServer{};
+
+        auto prefs = Prefs{};
+        setRemotePrefs(prefs, server.port());
+
+        auto rpc = RpcClient{};
+        auto session = Session{ sandboxDir(), prefs, rpc };
+        session.restart();
+
+        auto dialog = PrefsDialog{ session, prefs };
+        auto const* const web_client_button = dialog.findChild<QPushButton*>(QStringLiteral("openWebClientButton"));
+        QVERIFY(web_client_button != nullptr);
+        if (web_client_button == nullptr) {
+            return;
+        }
+
+        QVERIFY(drainReplies(session));
+        QVERIFY(web_client_button->isEnabled()); // the daemon's own
+
+        session.stop();
+        QVERIFY(!web_client_button->isEnabled());
     }
 
     // A remote session's paths are typed, but the watch dir is this machine's, so it keeps its picker.

@@ -23,16 +23,19 @@ struct OptionRange {
 };
 
 // kB/s, for a torrent's limits and the session's normal and alt-speed limits
-inline constexpr auto SpeedLimitRange = OptionRange<int>{ 0, 999'999'999 };
+inline constexpr auto SpeedLimitRange = OptionRange<int>{ .min = 0, .max = 999'999'999 };
 
 // for a torrent's seed ratio limit and the session's
-inline constexpr auto SeedRatioLimitRange = OptionRange<double>{ 0.0, 999'999'999.0 };
+inline constexpr auto SeedRatioLimitRange = OptionRange<double>{ .min = 0.0, .max = 999'999'999.0 };
 
 // minutes, for a torrent's idle seeding limit and the session's
-inline constexpr auto SeedIdleLimitRange = OptionRange<int>{ 1, std::numeric_limits<uint16_t>::max() };
+inline constexpr auto SeedIdleLimitRange = OptionRange<int>{ .min = 1, .max = std::numeric_limits<uint16_t>::max() };
 
 // for a torrent's peer limit and the session's per-torrent and global limits
-inline constexpr auto PeerLimitRange = OptionRange<int>{ 1, std::numeric_limits<uint16_t>::max() };
+inline constexpr auto PeerLimitRange = OptionRange<int>{ .min = 1, .max = std::numeric_limits<uint16_t>::max() };
+
+// for the port of the daemon that a connection dialog connects to
+inline constexpr auto RemoteSessionPortRange = OptionRange<int>{ .min = 1, .max = std::numeric_limits<uint16_t>::max() };
 
 // kB/s, the speeds that the statusbar's speed-limit menus offer
 inline constexpr auto StockSpeedLimits = std::array{ 50, 100, 250, 500, 1'000, 2'500, 5'000, 10'000 };

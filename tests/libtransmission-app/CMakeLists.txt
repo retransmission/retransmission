@@ -22,6 +22,7 @@ target_sources(libtransmission-app-test
 		rpc-client-test.cc
 		rpc-queue-test.cc
 		session-poller-test.cc
+		session-source-test.cc
 		session-test.cc
 		sum-test.cc
 		test-fixtures.h
@@ -54,6 +55,11 @@ target_compile_definitions(libtransmission-app-test
 	PRIVATE
 		-DLIBTRANSMISSION_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/tests/libtransmission/assets"
 		__TRANSMISSION__)
+
+target_compile_options(libtransmission-app-test
+	PRIVATE
+		# session-test.cc has more sections than an MSVC object holds by default
+		$<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
 
 target_link_libraries(libtransmission-app-test
 	PRIVATE
