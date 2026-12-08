@@ -63,6 +63,16 @@ public:
         tr_error error; // if `Failed`: from hashing, `ECANCELED`, or from saving
     };
 
+    // what a torrent shares: one file, or a folder and the files under it
+    enum class DataKind : uint8_t {
+        File,
+        Folder,
+    };
+
+    // What `path`, e.g. one dropped on a New Torrent dialog, would share:
+    // nothing unless it is a regular file or a folder.
+    [[nodiscard]] static std::optional<DataKind> data_kind(std::string_view path);
+
     // Plans a torrent of `top`, the file or folder to share: its files, and a default piece size.
     // `timer_maker` must outlive this object.
     TorrentCreator(std::string_view top, tr::TimerMaker& timer_maker);

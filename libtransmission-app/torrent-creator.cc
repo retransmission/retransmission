@@ -16,6 +16,7 @@
 #include <fmt/format.h>
 
 #include <libtransmission/announce-list.h>
+#include <libtransmission/file.h> // tr_sys_path_get_info()
 #include <libtransmission/makemeta.h>
 #include <libtransmission/timer.h>
 #include <libtransmission/tr-assert.h>
@@ -48,6 +49,24 @@ using namespace std::literals;
 }
 
 } // namespace
+
+std::optional<TorrentCreator::DataKind> TorrentCreator::data_kind(std::string_view const path)
+{
+    auto const info = tr_sys_path_get_info(path);
+    if (!info) {
+        return {};
+    }
+
+    if (info->isFile()) {
+        return DataKind::File;
+    }
+
+    if (info->isFolder()) {
+        return DataKind::Folder;
+    }
+
+    return {};
+}
 
 TorrentCreator::TorrentCreator(std::string_view const top, tr::TimerMaker& timer_maker)
     : builder_{ top }

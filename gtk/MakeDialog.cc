@@ -417,21 +417,20 @@ void MakeDialog::Impl::onSourceToggled(Gtk::CheckButton* tb, PathButton* chooser
 
 bool MakeDialog::Impl::set_dropped_source_path(std::string const& filename)
 {
-    if (Glib::file_test(filename, TR_GLIB_FILE_TEST(IS_DIR))) {
-        /* a directory was dragged onto the dialog... */
+    auto const kind = TorrentCreator::data_kind(filename);
+    if (!kind) {
+        return false;
+    }
+
+    if (*kind == TorrentCreator::DataKind::Folder) {
         folder_radio_->set_active(true);
         folder_chooser_->set_filename(filename);
-        return true;
-    }
-
-    if (Glib::file_test(filename, TR_GLIB_FILE_TEST(IS_REGULAR))) {
-        /* a file was dragged on to the dialog... */
+    } else {
         file_radio_->set_active(true);
         file_chooser_->set_filename(filename);
-        return true;
     }
 
-    return false;
+    return true;
 }
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
