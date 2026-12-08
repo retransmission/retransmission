@@ -139,6 +139,10 @@ void gtr_window_set_skip_taskbar_hint(Gtk::Window& window, bool value);
 void gtr_window_set_urgency_hint(Gtk::Window& window, bool value);
 void gtr_window_raise(Gtk::Window& window);
 
+// Closes `window` at once, as its close button does. GTK 3's `close()` queues the close,
+// then drops it if another window holds a modal grab by then, e.g. a dialog just opened.
+void gtr_window_close_now(Gtk::Window& window);
+
 /***
 ****
 ***/

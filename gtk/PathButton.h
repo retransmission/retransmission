@@ -35,7 +35,8 @@ public:
     void set_recent_paths(std::vector<std::string> const& value);
 
     // The path is `core`'s, so it is browsable only while the session's files are on this
-    // machine. Without a session, the path is this machine's.
+    // machine, and text typed for it is dropped when the session stops, uncommitted.
+    // Without a session, the path is this machine's.
     void set_session(Glib::RefPtr<Session> const& core);
 
     // Whether pressing Enter in the text field activates the enclosing dialog's default widget.

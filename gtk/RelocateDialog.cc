@@ -14,6 +14,8 @@
 
 #include <gtkmm/checkbutton.h>
 
+#include <sigslot/signal.hpp>
+
 #include <memory>
 #include <vector>
 
@@ -40,6 +42,8 @@ private:
 
     PathButton* chooser_ = nullptr;
     Gtk::CheckButton* move_tb_ = nullptr;
+
+    sigslot::scoped_connection stopped_tag_;
 };
 
 void RelocateDialog::Impl::onResponse(int const response)
@@ -88,6 +92,8 @@ RelocateDialog::Impl::Impl(
 {
     dialog_.set_default_response(TR_GTK_RESPONSE_TYPE(CANCEL));
     dialog_.signal_response().connect(sigc::mem_fun(*this, &Impl::onResponse));
+    // the ids name torrents in this session only
+    stopped_tag_ = core_->stopped.connect_scoped([this] { gtr_window_close_now(dialog_); });
 
     auto const choices = core_->location_choices(torrent_ids_);
     chooser_->set_recent_paths(choices.recent_paths);
