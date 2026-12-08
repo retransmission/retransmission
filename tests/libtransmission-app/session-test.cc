@@ -658,7 +658,7 @@ TEST_F(AppSessionRpcTest, importingSettingsKeepsAPlaintextPasswordTheSessionHold
     session_.set_embedded_session(core_);
 
     prefs_.set(TR_KEY_rpc_password, "secret"s);
-    ASSERT_TRUE(loop_.pump_until([this]() { return tr_ssha1_matches(tr_sessionGetRPCPassword(core_), "secret"); }));
+    ASSERT_TRUE(loop_.pump_until([this] { return tr_ssha1_matches(tr_sessionGetRPCPassword(core_), "secret"); }));
 
     session_.import_session_settings(tr_variant::Map{});
     EXPECT_EQ("secret", prefs_.get<std::string>(TR_KEY_rpc_password));
