@@ -15,11 +15,17 @@
 
 #include <QtCore/QPointer>
 
+#include <libtransmission/types.h>
+
+#include <libtransmission-app/prefs-form.h>
+
 #include "BaseDialog.h"
 #include "Prefs.h"
 #include "Session.h"
+#include "Timer.h"
 #include "ui_PrefsDialog.h"
 
+class QLocale;
 class QMessageBox;
 class QString;
 
@@ -44,10 +50,12 @@ private:
     }
 
     void refreshPref(tr_quark key);
+    void refreshEnabled(tr_quark key);
 
     void portTestSetEnabled();
     void updatePortStatusLabel();
     [[nodiscard]] static QString getPortStatusText(tr::app::Session::PortStatus status);
+    [[nodiscard]] static QString getScheduleDayText(tr_sched_day day, QLocale const& locale);
 
     void onUpdateBlocklistClicked();
     void onBlocklistUpdated(int64_t rule_count) const;
@@ -62,6 +70,15 @@ private:
     void bind(W* w, tr_quark key, Setter setter, Signal signal);
     void bindEnabled(QWidgetList const& widgets, std::initializer_list<tr_quark> keys);
 
+    template<typename T, typename W, typename Setter, typename Signal>
+    void bindForm(W* w, tr_quark key, Setter setter, Signal signal);
+    void bindFormEnabled(QWidgetList const& widgets, tr_quark key);
+    template<typename T>
+    void initFormCombo(QComboBox* w, tr_quark key);
+    void initFormWidget(QCheckBox* w, tr_quark key);
+    void initFormWidget(QSpinBox* w, tr_quark key);
+    void initFormWidget(QTimeEdit* w, tr_quark key);
+
     template<typename T>
     void initCombo(QComboBox* w, tr_quark key);
     void initWidget(FreeSpaceLabel* w, tr_quark key);
@@ -71,7 +88,6 @@ private:
     void initWidget(QLineEdit* w, tr_quark key);
     void initWidget(QPlainTextEdit* w, tr_quark key);
     void initWidget(QSpinBox* w, tr_quark key);
-    void initWidget(QTimeEdit* w, tr_quark key);
 
     void initDownloadingTab();
     void initSeedingTab();
@@ -84,9 +100,15 @@ private:
     Session& session_;
     Prefs& prefs_;
 
+    QtTimerMaker timer_maker_;
+    tr::app::PrefsForm form_{ prefs_, session_, timer_maker_ };
+
     Ui::PrefsDialog ui_ = {};
 
     std::multimap<tr_quark, std::function<void()>> updaters_;
+
+    // each form control's enable rule, applied to it and its buddies, by the control's key
+    std::multimap<tr_quark, std::function<void()>> enablers_;
 
     // the box showing the latest blocklist update, while it is open
     QPointer<QMessageBox> blocklist_box_;
@@ -98,4 +120,6 @@ private:
     sigslot::scoped_connection port_test_connection_;
     sigslot::scoped_connection blocklist_updated_connection_;
     sigslot::scoped_connection blocklist_update_failed_connection_;
+    sigslot::scoped_connection form_value_connection_;
+    sigslot::scoped_connection form_enabled_connection_;
 };

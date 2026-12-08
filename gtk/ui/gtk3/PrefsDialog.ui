@@ -118,7 +118,6 @@
                         <child>
                           <object class="GtkSpinButton" id="upload_limit_spin">
                             <property name="visible">True</property>
-                            <property name="sensitive" bind-source="upload_limit_check" bind-property="active" bind-flags="sync-create">False</property>
                             <property name="can-focus">True</property>
                             <property name="hexpand">True</property>
                           </object>
@@ -130,7 +129,6 @@
                         <child>
                           <object class="GtkSpinButton" id="download_limit_spin">
                             <property name="visible">True</property>
-                            <property name="sensitive" bind-source="download_limit_check" bind-property="active" bind-flags="sync-create">False</property>
                             <property name="can-focus">True</property>
                             <property name="hexpand">True</property>
                           </object>
@@ -255,7 +253,6 @@
                         <child>
                           <object class="GtkLabel" id="alt_speed_days_label">
                             <property name="visible">True</property>
-                            <property name="sensitive" bind-source="alt_schedule_time_check" bind-property="active" bind-flags="sync-create">False</property>
                             <property name="can-focus">False</property>
                             <property name="label" translatable="yes">_On days:</property>
                             <property name="use-underline">True</property>
@@ -298,7 +295,6 @@
                             <child>
                               <object class="GtkComboBox" id="alt_speed_start_time_combo">
                                 <property name="visible">True</property>
-                                <property name="sensitive" bind-source="alt_schedule_time_check" bind-property="active" bind-flags="sync-create">False</property>
                                 <property name="can-focus">False</property>
                                 <property name="hexpand">True</property>
                                 <property name="wrap-width">4</property>
@@ -312,7 +308,6 @@
                             <child>
                               <object class="GtkLabel" id="alt_speed_to_label">
                                 <property name="visible">True</property>
-                                <property name="sensitive" bind-source="alt_schedule_time_check" bind-property="active" bind-flags="sync-create">False</property>
                                 <property name="can-focus">False</property>
                                 <property name="label" translatable="yes" comments="Label goes between two time selectors, e.g. &quot;limit speeds from [time] to [time]&quot;">_to</property>
                                 <property name="use-underline">True</property>
@@ -327,7 +322,6 @@
                             <child>
                               <object class="GtkComboBox" id="alt_speed_end_time_combo">
                                 <property name="visible">True</property>
-                                <property name="sensitive" bind-source="alt_schedule_time_check" bind-property="active" bind-flags="sync-create">False</property>
                                 <property name="can-focus">False</property>
                                 <property name="hexpand">True</property>
                                 <property name="wrap-width">4</property>
@@ -347,7 +341,6 @@
                         <child>
                           <object class="GtkComboBox" id="alt_speed_days_combo">
                             <property name="visible">True</property>
-                            <property name="sensitive" bind-source="alt_schedule_time_check" bind-property="active" bind-flags="sync-create">False</property>
                             <property name="can-focus">False</property>
                             <property name="hexpand">True</property>
                           </object>

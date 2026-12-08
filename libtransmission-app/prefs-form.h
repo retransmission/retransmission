@@ -1,0 +1,200 @@
+// This file Copyright © Mnemosaic LLC.
+// It may be used under GPLv2 (SPDX: GPL-2.0-only), GPLv3 (SPDX: GPL-3.0-only),
+// or any future license endorsed by Mnemosaic LLC.
+// License text can be found in the licenses/ folder.
+
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstddef> // size_t
+#include <cstdint> // uint8_t
+#include <functional>
+#include <iterator>
+#include <map>
+#include <memory>
+
+#include <sigslot/signal.hpp>
+
+#include "libtransmission/quark.h"
+#include "libtransmission/timer.h"
+#include "libtransmission/types.h" // tr_sched_day
+
+#include "libtransmission-app/option-ranges.h"
+
+namespace tr::app
+{
+
+class Prefs;
+class Session;
+
+// When an edit in a preferences control reaches `Prefs`, and so the session.
+enum class PrefCommit : uint8_t {
+    Now, // each change is a choice: a check, a combo, a chooser's pick
+    Settled, // a number: once edits rest for `PrefsForm::SettleTime`, or when its editing finishes
+};
+
+// A number control's values, inclusive, its arrows' step, and its decimals.
+struct PrefNumber {
+    double min = 0.0;
+    double max = 0.0;
+    double step = 1.0;
+    int decimals = 0;
+
+    template<typename T>
+    [[nodiscard]] static constexpr PrefNumber from(
+        OptionRange<T> const& range,
+        double const arrow_step,
+        int const n_decimals = 0) noexcept
+    {
+        return {
+            .min = static_cast<double>(range.min),
+            .max = static_cast<double>(range.max),
+            .step = arrow_step,
+            .decimals = n_decimals,
+        };
+    }
+};
+
+// A preferences dialog's control for one pref: what it offers, when it is enabled, and when its edits commit.
+struct PrefControl {
+    tr_quark key = TR_KEY_NONE;
+    PrefCommit commit = PrefCommit::Now;
+    PrefNumber number = {}; // for a number control
+    std::array<tr_quark, 2> enabled_by = {}; // enabled iff each of these prefs is true; unused entries are TR_KEY_NONE
+};
+
+// minutes since midnight, for the alt-speed schedule's start and end
+inline constexpr auto ScheduleTimeNumber = PrefNumber{ .min = 0.0, .max = (24.0 * 60.0) - 1.0, .step = 15.0 };
+
+// Every control that a `PrefsForm` binds, by tab.
+inline constexpr auto PrefControls = std::array{
+    // Speed
+    PrefControl{ .key = TR_KEY_speed_limit_up_enabled },
+    PrefControl{
+        .key = TR_KEY_speed_limit_up,
+        .commit = PrefCommit::Settled,
+        .number = PrefNumber::from(SpeedLimitRange, 5.0),
+        .enabled_by = { TR_KEY_speed_limit_up_enabled },
+    },
+    PrefControl{ .key = TR_KEY_speed_limit_down_enabled },
+    PrefControl{
+        .key = TR_KEY_speed_limit_down,
+        .commit = PrefCommit::Settled,
+        .number = PrefNumber::from(SpeedLimitRange, 5.0),
+        .enabled_by = { TR_KEY_speed_limit_down_enabled },
+    },
+    PrefControl{ .key = TR_KEY_alt_speed_up, .commit = PrefCommit::Settled, .number = PrefNumber::from(SpeedLimitRange, 5.0) },
+    PrefControl{ .key = TR_KEY_alt_speed_down,
+                 .commit = PrefCommit::Settled,
+                 .number = PrefNumber::from(SpeedLimitRange, 5.0) },
+    PrefControl{ .key = TR_KEY_alt_speed_time_enabled },
+    PrefControl{
+        .key = TR_KEY_alt_speed_time_begin,
+        .commit = PrefCommit::Settled,
+        .number = ScheduleTimeNumber,
+        .enabled_by = { TR_KEY_alt_speed_time_enabled },
+    },
+    PrefControl{
+        .key = TR_KEY_alt_speed_time_end,
+        .commit = PrefCommit::Settled,
+        .number = ScheduleTimeNumber,
+        .enabled_by = { TR_KEY_alt_speed_time_enabled },
+    },
+    PrefControl{ .key = TR_KEY_alt_speed_time_day, .enabled_by = { TR_KEY_alt_speed_time_enabled } },
+};
+
+// The days of the week in ISO 8601 order, so a day's index is its ISO weekday less one.
+// Glib::Date::Weekday and Qt::DayOfWeek both count Monday = 1 to Sunday = 7.
+inline constexpr auto ScheduleWeekDays = std::array{
+    TR_SCHED_MON, TR_SCHED_TUES, TR_SCHED_WED, TR_SCHED_THURS, TR_SCHED_FRI, TR_SCHED_SAT, TR_SCHED_SUN,
+};
+
+// `day`'s ISO 8601 weekday, Monday = 1 to Sunday = 7, or 0 for a group of days such as `TR_SCHED_WEEKEND`
+[[nodiscard]] constexpr int iso_weekday(tr_sched_day const day) noexcept
+{
+    auto const iter = std::ranges::find(ScheduleWeekDays, day);
+    return iter != std::end(ScheduleWeekDays) ? static_cast<int>(std::distance(std::begin(ScheduleWeekDays), iter)) + 1 : 0;
+}
+
+// The alt-speed schedule's day choices in a combo's order: every day, weekdays, weekends,
+// then each day of the week from `first_day`, the locale's first day of the week, or else Monday.
+[[nodiscard]] constexpr std::array<tr_sched_day, 10> schedule_day_choices(tr_sched_day const first_day) noexcept
+{
+    auto choices = std::array<tr_sched_day, 10>{ TR_SCHED_ALL, TR_SCHED_WEEKDAY, TR_SCHED_WEEKEND };
+
+    auto const weekday = iso_weekday(first_day);
+    auto const first = weekday != 0 ? static_cast<size_t>(weekday - 1) : size_t{ 0U };
+    for (size_t i = 0U; i < std::size(ScheduleWeekDays); ++i) {
+        choices[3U + i] = ScheduleWeekDays[(first + i) % std::size(ScheduleWeekDays)];
+    }
+
+    return choices;
+}
+
+// A preferences dialog's edits, between its controls and `Prefs`.
+// - A control reports every change with `edit()`, and Enter or focus leaving it with `finish()`.
+//   Each edit commits as its `PrefControl::commit` says.
+// - Every pending edit commits when the session begins to stop, and when the form is destroyed.
+// - A pref that changes elsewhere fires `value_changed`, unless its control holds an uncommitted edit:
+//   that edit, once committed, wins.
+class PrefsForm
+{
+public:
+    // how long `Settled` edits must rest before they commit
+    static constexpr auto SettleTime = std::chrono::milliseconds{ 500 };
+
+    // `prefs` and `session` must outlive this object. `timer_maker` makes its timer here.
+    PrefsForm(Prefs& prefs, Session& session, tr::TimerMaker& timer_maker);
+    // commits every pending edit, firing no signals
+    ~PrefsForm();
+    PrefsForm(PrefsForm&&) = delete;
+    PrefsForm(PrefsForm const&) = delete;
+    PrefsForm& operator=(PrefsForm&&) = delete;
+    PrefsForm& operator=(PrefsForm const&) = delete;
+
+    // the control for `key`; warns and asserts if `PrefControls` has none
+    [[nodiscard]] static PrefControl const& control(tr_quark key);
+
+    // whether the control for `key` is enabled: each of its `enabled_by` prefs is true
+    [[nodiscard]] bool is_enabled(tr_quark key) const;
+
+    // The user changed the control for `key` to `value`.
+    template<typename T>
+    void edit(tr_quark const key, T const& value)
+    {
+        stage(key, [&prefs = prefs_, key, value] { prefs.set(key, value); });
+    }
+
+    // The control for `key` took Enter or lost focus: commits its pending edit, if any.
+    void finish(tr_quark key);
+
+    void commit_all();
+
+    // the control for this key should show its pref's value
+    sigslot::signal<tr_quark> value_changed;
+
+    // the control for this key should take `is_enabled(key)`
+    sigslot::signal<tr_quark> enabled_changed;
+
+private:
+    // holds `commit_edit` as the pending edit for `key`, then commits it as the control says
+    void stage(tr_quark key, std::function<void()> commit_edit);
+    void commit(tr_quark key);
+    void on_pref_changed(tr_quark key);
+
+    Prefs& prefs_;
+    std::unique_ptr<tr::Timer> const settle_timer_;
+
+    // each control's uncommitted edit, as the `Prefs::set()` that commits it
+    std::map<tr_quark, std::function<void()>> pending_;
+
+    // the key whose edit is committing: its control already shows the value
+    tr_quark committing_ = TR_KEY_NONE;
+
+    sigslot::scoped_connection prefs_connection_;
+    sigslot::scoped_connection stopping_connection_;
+};
+
+} // namespace tr::app

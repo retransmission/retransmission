@@ -37,6 +37,8 @@ target_sources(${LIBNAME}
         option-ranges.h
         peer-list.cc
         peer-list.h
+        prefs-form.cc
+        prefs-form.h
         prefs.cc
         prefs.h
         remove-prompt.cc

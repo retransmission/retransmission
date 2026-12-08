@@ -1,0 +1,308 @@
+// This file Copyright © Mnemosaic LLC.
+// It may be used under GPLv2 (SPDX: GPL-2.0-only), GPLv3 (SPDX: GPL-3.0-only),
+// or any future license endorsed by Mnemosaic LLC.
+// License text can be found in the licenses/ folder.
+
+#include <algorithm>
+#include <array>
+#include <cstddef> // size_t
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include <sigslot/signal.hpp>
+
+#include <libtransmission/quark.h>
+#include <libtransmission/types.h>
+
+#include "libtransmission-app/option-ranges.h"
+#include "libtransmission-app/prefs-form.h"
+#include "libtransmission-app/prefs.h"
+#include "libtransmission-app/rpc-client.h"
+#include "libtransmission-app/session.h"
+
+#include "../libtransmission/fake-timer.h"
+#include "test-fixtures.h"
+
+namespace
+{
+
+using namespace tr::app;
+using tr::test::FakeTimer;
+using tr::test::FakeTimerMaker;
+
+// A form on a Session whose client is never started: each session_set it causes is
+// answered inline with "not connected", which changes no pref.
+class AppPrefsFormTest : public TransmissionTest
+{
+protected:
+    [[nodiscard]] FakeTimer const& settle_timer() const
+    {
+        return *timer_maker_.timers().front();
+    }
+
+    // appends each key that `signal` fires for to `keys`
+    static void record(sigslot::signal<tr_quark>& signal, std::vector<tr_quark>& keys)
+    {
+        signal.connect([&keys](tr_quark const key) { keys.push_back(key); });
+    }
+
+    RpcClient rpc_{ [](std::function<void()> fn) { fn(); } };
+    Prefs prefs_;
+    Session session_{ std::string{}, prefs_, rpc_ };
+    FakeTimerMaker timer_maker_;
+    std::unique_ptr<PrefsForm> form_ = std::make_unique<PrefsForm>(prefs_, session_, timer_maker_);
+};
+
+TEST_F(AppPrefsFormTest, aCheckCommitsAtOnce)
+{
+    prefs_.set(TR_KEY_speed_limit_up_enabled, false);
+
+    form_->edit(TR_KEY_speed_limit_up_enabled, true);
+
+    EXPECT_TRUE(prefs_.get<bool>(TR_KEY_speed_limit_up_enabled));
+    EXPECT_FALSE(settle_timer().isRunning());
+}
+
+TEST_F(AppPrefsFormTest, aNumberCommitsOnceEditsSettle)
+{
+    prefs_.set(TR_KEY_speed_limit_up, size_t{ 10 });
+
+    form_->edit(TR_KEY_speed_limit_up, size_t{ 15 });
+    form_->edit(TR_KEY_speed_limit_up, size_t{ 20 });
+    EXPECT_EQ(10U, prefs_.get<size_t>(TR_KEY_speed_limit_up));
+    EXPECT_TRUE(settle_timer().isRunning());
+    EXPECT_FALSE(settle_timer().is_repeating());
+    EXPECT_EQ(PrefsForm::SettleTime, settle_timer().interval());
+
+    settle_timer().fire();
+    EXPECT_EQ(20U, prefs_.get<size_t>(TR_KEY_speed_limit_up));
+}
+
+// so arrows held on one spin and then another send each value once
+TEST_F(AppPrefsFormTest, eachEditRestartsTheSettleTimeForEveryNumber)
+{
+    prefs_.set(TR_KEY_alt_speed_up, size_t{ 10 });
+    prefs_.set(TR_KEY_alt_speed_down, size_t{ 10 });
+
+    form_->edit(TR_KEY_alt_speed_up, size_t{ 25 });
+    auto const n_starts = settle_timer().startCount();
+    form_->edit(TR_KEY_alt_speed_down, size_t{ 35 });
+    EXPECT_EQ(n_starts + 1, settle_timer().startCount());
+    EXPECT_LT(0, settle_timer().stopCount());
+
+    settle_timer().fire();
+    EXPECT_EQ(25U, prefs_.get<size_t>(TR_KEY_alt_speed_up));
+    EXPECT_EQ(35U, prefs_.get<size_t>(TR_KEY_alt_speed_down));
+}
+
+TEST_F(AppPrefsFormTest, finishingANumberCommitsItAtOnce)
+{
+    prefs_.set(TR_KEY_alt_speed_up, size_t{ 10 });
+
+    form_->edit(TR_KEY_alt_speed_up, size_t{ 70 });
+    form_->finish(TR_KEY_alt_speed_up);
+
+    EXPECT_EQ(70U, prefs_.get<size_t>(TR_KEY_alt_speed_up));
+}
+
+TEST_F(AppPrefsFormTest, finishingWithoutAnEditChangesNothing)
+{
+    prefs_.set(TR_KEY_alt_speed_up, size_t{ 10 });
+
+    form_->finish(TR_KEY_alt_speed_up);
+
+    EXPECT_EQ(10U, prefs_.get<size_t>(TR_KEY_alt_speed_up));
+}
+
+TEST_F(AppPrefsFormTest, pendingEditsCommitWhenTheSessionBeginsToStop)
+{
+    prefs_.set(TR_KEY_speed_limit_down, size_t{ 10 });
+    form_->edit(TR_KEY_speed_limit_down, size_t{ 42 });
+
+    auto down_at_stopping = size_t{};
+    auto const tag = session_.stopping.connect_scoped(
+        [this, &down_at_stopping] { down_at_stopping = prefs_.get<size_t>(TR_KEY_speed_limit_down); });
+    session_.stop();
+
+    // the form connected first, so its commit ran before this later listener
+    EXPECT_EQ(42U, down_at_stopping);
+    EXPECT_EQ(42U, prefs_.get<size_t>(TR_KEY_speed_limit_down));
+}
+
+TEST_F(AppPrefsFormTest, pendingEditsCommitWhenTheFormGoes)
+{
+    prefs_.set(TR_KEY_speed_limit_down, size_t{ 10 });
+    form_->edit(TR_KEY_speed_limit_down, size_t{ 42 });
+
+    // its controls are going too, so nothing asks them to refresh
+    auto refreshed = std::vector<tr_quark>{};
+    auto enabled = std::vector<tr_quark>{};
+    record(form_->value_changed, refreshed);
+    record(form_->enabled_changed, enabled);
+    form_.reset();
+
+    EXPECT_EQ(42U, prefs_.get<size_t>(TR_KEY_speed_limit_down));
+    EXPECT_TRUE(std::empty(refreshed));
+    EXPECT_TRUE(std::empty(enabled));
+}
+
+TEST_F(AppPrefsFormTest, aPrefChangedElsewhereRefreshesItsControl)
+{
+    prefs_.set(TR_KEY_speed_limit_up, size_t{ 10 });
+    auto refreshed = std::vector<tr_quark>{};
+    record(form_->value_changed, refreshed);
+
+    prefs_.set(TR_KEY_speed_limit_up, size_t{ 300 });
+
+    EXPECT_EQ(std::vector<tr_quark>{ TR_KEY_speed_limit_up }, refreshed);
+}
+
+// e.g. a session poll that reports another client's change while the user types
+TEST_F(AppPrefsFormTest, anUncommittedEditKeepsItsControlAndWins)
+{
+    prefs_.set(TR_KEY_speed_limit_up, size_t{ 10 });
+    auto refreshed = std::vector<tr_quark>{};
+    record(form_->value_changed, refreshed);
+
+    form_->edit(TR_KEY_speed_limit_up, size_t{ 100 });
+    prefs_.set(TR_KEY_speed_limit_up, size_t{ 300 });
+    EXPECT_TRUE(std::empty(refreshed));
+
+    settle_timer().fire();
+    EXPECT_EQ(100U, prefs_.get<size_t>(TR_KEY_speed_limit_up));
+    EXPECT_TRUE(std::empty(refreshed));
+}
+
+TEST_F(AppPrefsFormTest, aCommitRefreshesOnlyTheControlsItGates)
+{
+    prefs_.set(TR_KEY_alt_speed_time_enabled, false);
+    auto refreshed = std::vector<tr_quark>{};
+    auto enabled = std::vector<tr_quark>{};
+    record(form_->value_changed, refreshed);
+    record(form_->enabled_changed, enabled);
+
+    form_->edit(TR_KEY_alt_speed_time_enabled, true);
+
+    // the check already shows its value
+    EXPECT_TRUE(std::empty(refreshed));
+    auto const expected = std::vector<tr_quark>{ TR_KEY_alt_speed_time_begin,
+                                                 TR_KEY_alt_speed_time_end,
+                                                 TR_KEY_alt_speed_time_day };
+    EXPECT_EQ(expected, enabled);
+}
+
+TEST_F(AppPrefsFormTest, aControlIsEnabledIffEachGatingPrefIsTrue)
+{
+    prefs_.set(TR_KEY_speed_limit_up_enabled, false);
+    EXPECT_FALSE(form_->is_enabled(TR_KEY_speed_limit_up));
+    EXPECT_TRUE(form_->is_enabled(TR_KEY_speed_limit_up_enabled));
+    EXPECT_TRUE(form_->is_enabled(TR_KEY_alt_speed_up));
+
+    auto enabled = std::vector<tr_quark>{};
+    record(form_->enabled_changed, enabled);
+    prefs_.set(TR_KEY_speed_limit_up_enabled, true);
+
+    EXPECT_TRUE(form_->is_enabled(TR_KEY_speed_limit_up));
+    EXPECT_EQ(std::vector<tr_quark>{ TR_KEY_speed_limit_up }, enabled);
+}
+
+TEST_F(AppPrefsFormTest, aPrefWithoutAControlRefreshesNothing)
+{
+    auto refreshed = std::vector<tr_quark>{};
+    auto enabled = std::vector<tr_quark>{};
+    record(form_->value_changed, refreshed);
+    record(form_->enabled_changed, enabled);
+
+    prefs_.set(TR_KEY_show_toolbar, !prefs_.get<bool>(TR_KEY_show_toolbar));
+
+    EXPECT_TRUE(std::empty(refreshed));
+    EXPECT_TRUE(std::empty(enabled));
+}
+
+// A gating pref commits at once, so a control's enabled state never waits on an uncommitted edit.
+TEST_F(AppPrefsFormTest, everyGatingPrefIsACheckThatCommitsAtOnce)
+{
+    for (auto const& control : PrefControls) {
+        for (auto const gate : control.enabled_by) {
+            if (gate != TR_KEY_NONE) {
+                EXPECT_EQ(PrefCommit::Now, PrefsForm::control(gate).commit) << tr_quark_get_string_view(gate);
+            }
+        }
+    }
+}
+
+TEST_F(AppPrefsFormTest, everyControlIsListedOnce)
+{
+    for (auto const& control : PrefControls) {
+        EXPECT_EQ(1, std::ranges::count(PrefControls, control.key, &PrefControl::key)) << tr_quark_get_string_view(control.key);
+    }
+}
+
+TEST_F(AppPrefsFormTest, everyNumberSettlesAndSteps)
+{
+    for (auto const& control : PrefControls) {
+        if (control.commit == PrefCommit::Settled) {
+            EXPECT_LT(control.number.min, control.number.max) << tr_quark_get_string_view(control.key);
+            EXPECT_LT(0.0, control.number.step) << tr_quark_get_string_view(control.key);
+        }
+    }
+}
+
+TEST_F(AppPrefsFormTest, speedLimitsOfferTheSharedRange)
+{
+    for (auto const key : SessionPrefs::SpeedLimitKeys) {
+        auto const& number = PrefsForm::control(key).number;
+        EXPECT_DOUBLE_EQ(SpeedLimitRange.min, number.min) << tr_quark_get_string_view(key);
+        EXPECT_DOUBLE_EQ(SpeedLimitRange.max, number.max) << tr_quark_get_string_view(key);
+    }
+}
+
+TEST(AppScheduleDayChoicesTest, listsTheGroupsThenTheWeekFromItsFirstDay)
+{
+    EXPECT_EQ(
+        (std::array{ TR_SCHED_ALL,
+                     TR_SCHED_WEEKDAY,
+                     TR_SCHED_WEEKEND,
+                     TR_SCHED_MON,
+                     TR_SCHED_TUES,
+                     TR_SCHED_WED,
+                     TR_SCHED_THURS,
+                     TR_SCHED_FRI,
+                     TR_SCHED_SAT,
+                     TR_SCHED_SUN }),
+        schedule_day_choices(TR_SCHED_MON));
+
+    EXPECT_EQ(
+        (std::array{ TR_SCHED_ALL,
+                     TR_SCHED_WEEKDAY,
+                     TR_SCHED_WEEKEND,
+                     TR_SCHED_SAT,
+                     TR_SCHED_SUN,
+                     TR_SCHED_MON,
+                     TR_SCHED_TUES,
+                     TR_SCHED_WED,
+                     TR_SCHED_THURS,
+                     TR_SCHED_FRI }),
+        schedule_day_choices(TR_SCHED_SAT));
+}
+
+TEST(AppScheduleDayChoicesTest, startsOnMondayForAFirstDayThatIsNoDay)
+{
+    EXPECT_EQ(schedule_day_choices(TR_SCHED_MON), schedule_day_choices(TR_SCHED_WEEKEND));
+}
+
+// as Glib::Date::Weekday and Qt::DayOfWeek count them
+TEST(AppScheduleDayChoicesTest, isoWeekdayCountsMondayAsOne)
+{
+    EXPECT_EQ(1, iso_weekday(TR_SCHED_MON));
+    EXPECT_EQ(6, iso_weekday(TR_SCHED_SAT));
+    EXPECT_EQ(7, iso_weekday(TR_SCHED_SUN));
+    EXPECT_EQ(0, iso_weekday(TR_SCHED_WEEKEND));
+    EXPECT_EQ(0, iso_weekday(TR_SCHED_ALL));
+}
+
+} // namespace
