@@ -26,6 +26,7 @@
 #include "libtransmission/crypto-utils.h"
 #include "libtransmission/disk-activity-board.h"
 #include "libtransmission/error.h"
+#include "libtransmission/file.h"
 #include "libtransmission/inout.h"
 #include "libtransmission/log.h"
 #include "libtransmission/open-files.h"
@@ -306,6 +307,27 @@ void sync_partial_suffixes_on_disk(StorageDescriptor const& desc, tr_bitfield co
     }
 }
 
+// Creates each wanted zero-length file that isn't on disk under the current dir.
+void create_empty_files_on_disk(StorageDescriptor const& desc)
+{
+    if (std::empty(desc.current_dir)) {
+        return;
+    }
+
+    for (tr_file_index_t file = 0, n_files = desc.files.file_count(); file < n_files; ++file) {
+        if (desc.files.file_size(file) != 0U || !desc.files_wanted.test(file) || desc.find(file)) {
+            continue;
+        }
+
+        auto const filename = tr_pathbuf{ desc.current_dir, '/', desc.files.path(file) };
+        tr_sys_dir_create(tr_sys_path_dirname(filename), TR_SYS_DIR_CREATE_PARENTS, 0777);
+        if (auto const fd = tr_sys_file_open(filename, TR_SYS_FILE_WRITE | TR_SYS_FILE_CREATE | TR_SYS_FILE_SEQUENTIAL, 0666);
+            fd != TR_BAD_SYS_FILE) {
+            tr_sys_file_close(fd);
+        }
+    }
+}
+
 } // namespace detail
 
 LocalData::LocalData(tr_open_files& open_files, DescriptorProvider provider)
@@ -466,6 +488,18 @@ void LocalData::close_file(
     }
     if (on_close) {
         on_close(tor_id);
+    }
+}
+
+void LocalData::create_empty_files(tr_torrent_id_t const id)
+{
+    if (threaded_) {
+        threaded_->create_empty_files(id);
+        return;
+    }
+
+    if (auto const desc = provider_(id); desc) {
+        detail::create_empty_files_on_disk(*desc);
     }
 }
 

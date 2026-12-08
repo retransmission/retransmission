@@ -1457,6 +1457,22 @@ TEST_F(SynchronousDiskIoTest, aMoveClosesTheTorrentsFiles)
     EXPECT_TRUE(poolHoldsNoFilesOf(tor));
 }
 
+// No write creates a zero-length file, so a start does, if it's wanted.
+TEST_F(SynchronousDiskIoTest, startCreatesTheWantedEmptyFiles)
+{
+    auto* const tor = zeroPiecesTorrentInit("empty-files", 16384U, 1U, { 16384U, 0U, 0U });
+    ASSERT_NE(nullptr, tor);
+    auto const unwanted = tr_file_index_t{ 2U };
+    tr_torrentSetFileDLs(tor, std::span{ &unwanted, 1U }, false);
+
+    tr_torrentStartNow(tor);
+    blockingRunInSessionThread([tor] {
+        auto const dir = tor->current_dir().sv();
+        EXPECT_TRUE(tr_sys_path_exists(tr_pathbuf{ dir, '/', tor->file_subpath(1U) }));
+        EXPECT_FALSE(tr_sys_path_exists(tr_pathbuf{ dir, '/', tor->file_subpath(2U) }));
+    });
+}
+
 TEST_F(SynchronousDiskIoTest, webseedInlineWriteErrorDoesNotUseAfterFree)
 {
     static auto constexpr TwoBlocks = size_t{ 2U } * TrBlockSize;
@@ -1546,6 +1562,30 @@ TEST_F(TorrentAdminOpsTest, doneStepRunsAfterTheMoveOutAndSeesTheDownloadDir)
     });
 
     tr_sessionSetCompletenessCallback(session_, nullptr);
+}
+
+// A start leaves its empty files to the short lane, and the torrent's
+// writes don't wait for them.
+TEST_F(TorrentAdminOpsTest, startCreatesEmptyFilesOnTheShortLane)
+{
+    auto* const tor = zeroPiecesTorrentInit("empty-files", 16384U, 1U, { 16384U, 0U });
+    ASSERT_NE(nullptr, tor);
+
+    tr_torrentStartNow(tor);
+    blockingRunInSessionThread([&] {
+        auto const dir = std::string{ tor->current_dir().sv() };
+        auto const subpath = std::string{ tor->file_subpath(1U) };
+        EXPECT_FALSE(fileExists(dir, subpath));
+        EXPECT_FALSE(session_->local_data.admin_op_pending(tor->id()));
+
+        tor->save_block(0U, zeroBlock(tor, 0U));
+        pump(tr::detail::DiskThread::Worker);
+        EXPECT_EQ(0U, session_->local_data.enqueued_write_bytes());
+        EXPECT_FALSE(fileExists(dir, subpath));
+
+        ASSERT_TRUE(stepShortLane());
+        EXPECT_TRUE(fileExists(dir, subpath));
+    });
 }
 
 TEST_F(TorrentAdminOpsTest, staleCompletionDoesNotMoveIncompleteTorrent)

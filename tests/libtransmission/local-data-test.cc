@@ -605,6 +605,16 @@ TEST_F(LocalDataWorkersTest, writeCreatesTheFileAndItsDirs)
     shutdown(*local_data);
 }
 
+// No write creates a zero-length file, so this does, with its dirs.
+TEST_F(LocalDataWorkersTest, emptyFilesAreCreatedInlineWithoutWorkers)
+{
+    auto const local_data = makeLocalData(makeDescriptor({ { "data.bin", BlockSize }, { "sub/empty", 0U } }, BlockSize), 0U);
+
+    local_data->create_empty_files(TorId);
+    EXPECT_TRUE(tr_sys_path_exists(pathOf("sub/empty")));
+    EXPECT_FALSE(tr_sys_path_exists(pathOf("data.bin")));
+}
+
 TEST_F(LocalDataWorkersTest, pieceIsHashedFromBufferedBlocks)
 {
     static auto constexpr FileSize = size_t{ 65536U };
@@ -2462,6 +2472,66 @@ TEST_F(LocalDataThreadlessTest, syncPartialSuffixesUpdatesEveryFileOnShortLane)
     EXPECT_FALSE(tr_sys_path_exists(pathOf("a.bin.part")));
     EXPECT_TRUE(tr_sys_path_exists(pathOf("b.bin.part")));
     EXPECT_FALSE(tr_sys_path_exists(pathOf("b.bin")));
+
+    shutdown(*local_data);
+}
+
+// Only the wanted zero-length files that are missing get created, on the
+// short lane, and data ops don't wait for them.
+TEST_F(LocalDataThreadlessTest, emptyFilesAreCreatedOnTheShortLane)
+{
+    auto desc_copy = *makeDescriptor(
+        { { "data.bin", BlockSize }, { "sub/empty", 0U }, { "unwanted", 0U }, { "kept", 0U } },
+        BlockSize);
+    desc_copy.files_wanted.unset(2U);
+    saveFile("kept", "x");
+    auto const local_data = makeThreadless(std::make_shared<tr::StorageDescriptor const>(std::move(desc_copy)), 1U);
+    tr::detail::set_workers_paused(*local_data, true);
+
+    local_data->create_empty_files(TorId);
+    EXPECT_FALSE(local_data->admin_op_pending(TorId));
+
+    auto wrote = false;
+    writeBlocks(*local_data, 0U, BlockSize, [&wrote] { wrote = true; });
+    tr::test::runThreadlessDiskIo(*local_data, DiskThread::Worker);
+    EXPECT_TRUE(wrote);
+    EXPECT_FALSE(tr_sys_path_exists(pathOf("sub/empty")));
+
+    ASSERT_TRUE(tr::detail::step(*local_data, DiskThread::ShortLane));
+    EXPECT_TRUE(tr_sys_path_exists(pathOf("sub/empty")));
+    EXPECT_FALSE(tr_sys_path_exists(pathOf("unwanted")));
+    EXPECT_EQ("x", readFile("kept"));
+    EXPECT_FALSE(tr::detail::step(*local_data));
+
+    shutdown(*local_data);
+}
+
+// The short lane runs its jobs in order, so a move queued after the empty
+// files are asked for takes them along.
+TEST_F(LocalDataThreadlessTest, aMoveQueuedAfterEmptyFilesTakesThemAlong)
+{
+    ASSERT_TRUE(tr_file_save(pathOf("data.bin"), patternString(0U, BlockSize)));
+    auto const local_data = makeThreadless(makeDescriptor({ { "data.bin", BlockSize }, { "empty", 0U } }, BlockSize));
+    tr::detail::set_workers_paused(*local_data, true);
+
+    local_data->create_empty_files(TorId);
+    auto moved = false;
+    local_data->move(
+        TorId,
+        { .parent = [this] { return tr::LocalData::MoveTarget{ .parent = pathOf("new") }; },
+          .on_done =
+              [&moved](auto, auto, tr_error const& error) {
+                  EXPECT_FALSE(error) << error;
+                  moved = true;
+              } });
+
+    // the move delivers once to save the new location, and once more when done
+    while (tr::detail::step(*local_data)) {
+        tr::detail::deliver(*local_data);
+    }
+    EXPECT_TRUE(moved);
+    EXPECT_TRUE(tr_sys_path_exists(pathOf("new/empty")));
+    EXPECT_FALSE(tr_sys_path_exists(pathOf("empty")));
 
     shutdown(*local_data);
 }

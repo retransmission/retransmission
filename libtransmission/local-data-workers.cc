@@ -722,6 +722,21 @@ public:
         gate_.submit(id, BarrierOp{ .body = std::move(body), .span = file_span_of(id, file) });
     }
 
+    // A barrier on no bytes, so it keeps its place among the torrent's
+    // barriers and holds back no data op. The short lane runs its jobs in
+    // order, so the barrier can end once the job is queued.
+    void create_empty_files(tr_torrent_id_t const id) override
+    {
+        auto body = [this, id] {
+            if (auto desc = provider_(id); desc) {
+                post_admin(short_lane_, [desc = std::move(desc)] { detail::create_empty_files_on_disk(*desc); });
+            }
+            return false;
+        };
+
+        gate_.submit(id, BarrierOp{ .body = std::move(body), .span = tr_byte_span_t{} });
+    }
+
     [[nodiscard]] bool admin_op_pending(tr_torrent_id_t const id) const override
     {
         return gate_.admin_op_pending(id);

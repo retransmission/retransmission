@@ -1414,7 +1414,6 @@ private:
     void on_file_completed(tr_file_index_t file) const;
     void on_tracker_response(tr_tracker_event const* event);
 
-    void create_empty_files() const;
     void recheck_completeness();
 
     [[nodiscard]] bool use_new_metainfo(std::vector<char> const& metadata, tr_error* error);

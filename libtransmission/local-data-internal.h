@@ -68,6 +68,7 @@ public:
         tr_file_index_t file,
         LocalData::OnClose on_close,
         bool strip_partial_suffix) = 0;
+    virtual void create_empty_files(tr_torrent_id_t id) = 0;
 
     [[nodiscard]] virtual bool admin_op_pending(tr_torrent_id_t id) const = 0;
     virtual void begin_shutdown() = 0;
@@ -119,6 +120,8 @@ void sync_partial_suffix_on_disk(StorageDescriptor const& desc, tr_file_index_t 
 
 // sync_partial_suffix_on_disk() for every file, complete or not as `complete` says.
 void sync_partial_suffixes_on_disk(StorageDescriptor const& desc, tr_bitfield const& complete);
+
+void create_empty_files_on_disk(StorageDescriptor const& desc);
 
 } // namespace detail
 

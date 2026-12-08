@@ -62,7 +62,8 @@ struct LocalDataTestAccess;
  * 3. Admin ops are barriers. `move`, `rename`, `remove`, and
  *    `close_torrent` wait for the ops already in flight on their
  *    torrent, and ops started later wait for them.
- *    `close_file` does the same for the ops that touch its file.
+ *    `close_file` does the same for the ops that touch its file, and
+ *    `create_empty_files` for the ops that touch no bytes: the admin ops.
  *
  * 4. Every callback fires exactly once. It may fire before the enqueue
  *    call returns, or long afterwards from the session thread. Callers
@@ -91,6 +92,7 @@ struct LocalDataTestAccess;
  * `close_torrent` and `close_file` complete as soon as their barrier is
  * reached: the files are out of the pool by then, and are closed on one
  * of those background threads, ahead of any admin op enqueued later.
+ * `create_empty_files` does its disk work on that thread as well.
  * A close that also renames `.part` suffixes is the exception: like a
  * move, it keeps its barrier up until that thread has done the renames.
  */
@@ -245,6 +247,11 @@ public:
     // flowing. With `strip_partial_suffix`, the file is complete: its `.part`
     // suffix comes off the session thread after the handle is closed.
     void close_file(tr_torrent_id_t tor_id, tr_file_index_t file_num, OnClose on_close = {}, bool strip_partial_suffix = false);
+
+    // Creates the torrent's wanted zero-length files that aren't on disk
+    // yet, which no write creates. It keeps its place among admin ops but
+    // touches no bytes, so data ops don't wait for it.
+    void create_empty_files(tr_torrent_id_t id);
 
     void move(tr_torrent_id_t id, MoveRequest request);
     void remove(tr_torrent_id_t id, tr_torrent_remove_func remove_func, OnRemove on_remove = {});
