@@ -41,11 +41,6 @@ public:
     using Id = tr::app::FileTree::Id;
 
     explicit FileTreeModel(QObject* parent = nullptr);
-    FileTreeModel& operator=(FileTreeModel&&) = delete;
-    FileTreeModel& operator=(FileTreeModel const&) = delete;
-    FileTreeModel(FileTreeModel&&) = delete;
-    FileTreeModel(FileTreeModel const&) = delete;
-    ~FileTreeModel() override = default;
 
     void setEditable(bool editable);
 

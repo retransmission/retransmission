@@ -24,11 +24,6 @@ class SessionDialog : public BaseDialog
 
 public:
     SessionDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* parent = nullptr);
-    ~SessionDialog() override = default;
-    SessionDialog(SessionDialog&&) = delete;
-    SessionDialog(SessionDialog const&) = delete;
-    SessionDialog& operator=(SessionDialog&&) = delete;
-    SessionDialog& operator=(SessionDialog const&) = delete;
 
 public slots:
     // QDialog

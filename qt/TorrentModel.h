@@ -36,11 +36,6 @@ public:
     enum Role { TorrentRole = Qt::UserRole }; // `tr::app::Torrent const*`
 
     explicit TorrentModel(tr::app::TorrentList& torrents);
-    TorrentModel& operator=(TorrentModel&&) = delete;
-    TorrentModel& operator=(TorrentModel const&) = delete;
-    TorrentModel(TorrentModel&&) = delete;
-    TorrentModel(TorrentModel const&) = delete;
-    ~TorrentModel() override = default;
 
     [[nodiscard]] tr::app::TorrentList const& list() const noexcept
     {

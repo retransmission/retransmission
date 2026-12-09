@@ -31,11 +31,6 @@ class FileTreeView : public QTreeView
 
 public:
     explicit FileTreeView(QWidget* parent = nullptr);
-    ~FileTreeView() override = default;
-    FileTreeView(FileTreeView&&) = delete;
-    FileTreeView(FileTreeView const&) = delete;
-    FileTreeView& operator=(FileTreeView&&) = delete;
-    FileTreeView& operator=(FileTreeView const&) = delete;
 
     void clear();
 

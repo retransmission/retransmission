@@ -50,11 +50,6 @@ class MainWindow : public QMainWindow
 
 public:
     MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, TorrentModel& model, bool minimized);
-    ~MainWindow() override = default;
-    MainWindow(MainWindow&&) = delete;
-    MainWindow(MainWindow const&) = delete;
-    MainWindow& operator=(MainWindow&&) = delete;
-    MainWindow& operator=(MainWindow const&) = delete;
 
     // While the session closes, the tray icon says `message` and offers nothing to do.
     void setShuttingDown(QString const& message);

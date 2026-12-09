@@ -36,11 +36,6 @@ class FilterBar : public QWidget
 
 public:
     FilterBar(tr::app::Prefs& prefs, tr::app::TorrentList& torrents, QWidget* parent = nullptr);
-    ~FilterBar() override = default;
-    FilterBar(FilterBar&&) = delete;
-    FilterBar(FilterBar const&) = delete;
-    FilterBar& operator=(FilterBar&&) = delete;
-    FilterBar& operator=(FilterBar const&) = delete;
 
 public slots:
     void clear();
