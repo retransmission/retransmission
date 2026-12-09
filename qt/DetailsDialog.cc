@@ -531,6 +531,9 @@ void DetailsDialog::refreshUI()
     ///  Options Tab
     ///
 
+    // with no torrent shown, an edit would go to none
+    ui_.optionsTab->setEnabled(!std::empty(torrents));
+
     if (auto const opts = details_.options()) {
         setCheck(ui_.sessionLimitCheck, opts->honors_session_limits);
         setCheck(ui_.singleDownCheck, opts->download_limited, ui_.singleDownSpin);
