@@ -9,6 +9,7 @@
 #include <libtransmission-app/interop.h>
 #include <libtransmission-app/trash.h>
 
+#include <libtransmission/announce-list.h>
 #include <libtransmission/error.h>
 #include <libtransmission/macros.h>
 #include <libtransmission/string-utils.h>
@@ -22,6 +23,8 @@
 #include <gtkmm/cellrenderertext.h>
 #include <gtkmm/liststore.h>
 #include <gtkmm/messagedialog.h>
+#include <gtkmm/textbuffer.h>
+#include <gtkmm/textview.h>
 #include <gtkmm/treemodel.h>
 #include <gtkmm/treemodelcolumn.h>
 
@@ -795,14 +798,6 @@ void gtr_unrecognized_url_dialog(Gtk::Widget& parent, Glib::ustring const& url)
 {
     Glib::ustring gstr;
 
-    auto w = std::make_shared<Gtk::MessageDialog>(
-        gtr_widget_get_window(parent),
-        fmt::format(fmt::runtime(_("Unsupported URL: '{url}'")), fmt::arg("url", url)),
-        false /*use markup*/,
-        TR_GTK_MESSAGE_TYPE(ERROR),
-        TR_GTK_BUTTONS_TYPE(CLOSE),
-        true /*modal*/);
-
     gstr += fmt::format(
         fmt::runtime(_("{appname} doesn't know how to use '{url}'")),
         fmt::arg("appname", TR_PROJ_APPNAME_TITLECASE),
@@ -813,7 +808,53 @@ void gtr_unrecognized_url_dialog(Gtk::Widget& parent, Glib::ustring const& url)
         gstr += _("This magnet link appears to be intended for something other than BitTorrent.");
     }
 
-    w->set_secondary_text(gstr);
+    gtr_show_error(
+        gtr_widget_get_window(parent),
+        fmt::format(fmt::runtime(_("Unsupported URL: '{url}'")), fmt::arg("url", url)),
+        gstr);
+}
+
+void gtr_show_tracker_text_error(Gtk::TextView& view, tr_announce_list::ParseError const& error)
+{
+    auto const* fmt_str = "";
+    switch (error.kind) {
+    case tr_announce_list::ParseError::Kind::Duplicate:
+        fmt_str = _("Line {line} repeats an earlier tracker: {url}");
+        break;
+
+    case tr_announce_list::ParseError::Kind::NotATracker:
+        fmt_str = _("Line {line} is not a tracker announce URL: {url}");
+        break;
+    }
+    auto const text = fmt::format(fmt::runtime(fmt_str), fmt::arg("line", error.line), fmt::arg("url", error.url));
+
+    // the URL's UTF-8 bytes in the parsed text, as character offsets in the buffer
+    auto const buffer = view.get_buffer();
+    auto const utf8 = buffer->get_text(false);
+    auto const* const url = std::data(utf8.raw()) + error.offset;
+    auto const begin = g_utf8_pointer_to_offset(std::data(utf8.raw()), url);
+    auto const end = begin + g_utf8_strlen(url, static_cast<gssize>(std::size(error.url)));
+    buffer->select_range(
+        buffer->get_iter_at_offset(static_cast<int>(begin)),
+        buffer->get_iter_at_offset(static_cast<int>(end)));
+    view.scroll_to(buffer->get_insert());
+    view.grab_focus();
+
+    gtr_show_error(gtr_widget_get_window(view), text);
+}
+
+void gtr_show_error(Gtk::Window& parent, Glib::ustring const& primary, Glib::ustring const& secondary)
+{
+    auto w = std::make_shared<Gtk::MessageDialog>(
+        parent,
+        primary,
+        false,
+        TR_GTK_MESSAGE_TYPE(ERROR),
+        TR_GTK_BUTTONS_TYPE(CLOSE),
+        true);
+    if (!std::empty(secondary)) {
+        w->set_secondary_text(secondary);
+    }
     w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
     w->show();
 }

@@ -7,8 +7,6 @@
 
 #include <optional>
 
-#include <libtransmission/announce-list.h>
-
 #include <libtransmission-app/torrent-creator.h>
 
 #include "BaseDialog.h"
@@ -44,7 +42,6 @@ private slots:
 private:
     [[nodiscard]] QString getSource() const;
     void updatePiecesLabel();
-    void showTrackersError(tr_announce_list::ParseError const& error);
 
     Session& session_;
     Prefs& prefs_;

@@ -5,20 +5,14 @@
 
 #include "MakeDialog.h"
 
-#include <cstddef> // size_t
-
 #include <sigslot/signal.hpp>
 
-#include <QtCore/QChar>
 #include <QtCore/QMimeData>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QString>
 #include <QtCore/QUrl>
 
-#include <QtGui/QTextCursor>
-
 #include <QtWidgets/QDialogButtonBox>
-#include <QtWidgets/QMessageBox>
 #include <QtWidgets/QPushButton>
 
 #include <libtransmission/announce-list.h>
@@ -28,7 +22,6 @@
 #include "ColumnResizer.h"
 #include "Formatter.h"
 #include "Prefs.h"
-#include "QtCompat.h"
 #include "Session.h"
 #include "TrFormat.h"
 #include "ui_MakeProgressDialog.h"
@@ -162,7 +155,7 @@ void MakeDialog::makeTorrent()
     choices.is_private = ui_.privateCheck->isChecked();
 
     if (auto const error = creator_->start(choices, prefs_)) {
-        showTrackersError(*error);
+        Utils::showTrackerTextError(ui_.trackersEdit, *error);
         return;
     }
 
@@ -175,40 +168,6 @@ void MakeDialog::makeTorrent()
         }
     });
     dialog->open();
-}
-
-void MakeDialog::showTrackersError(tr_announce_list::ParseError const& error)
-{
-    auto const text = error.kind == tr_announce_list::ParseError::Kind::Duplicate ?
-        TR_FORMAT("Line {line} repeats an earlier tracker: {url}", fmt::arg("line", error.line), fmt::arg("url", error.url)) :
-        TR_FORMAT("Line {line} is not a tracker announce URL: {url}", fmt::arg("line", error.line), fmt::arg("url", error.url));
-
-    // select the line, ready to fix; count `\n` in `toPlainText()` so soft line breaks match `parse()`
-    auto const plain = ui_.trackersEdit->toPlainText();
-    auto start = QtrSizeArgType{ 0 };
-    for (auto line = size_t{ 1U }; line < error.line; ++line) {
-        auto const nl = plain.indexOf(QLatin1Char{ '\n' }, start);
-        if (nl < 0) {
-            start = plain.size();
-            break;
-        }
-        start = nl + 1;
-    }
-    auto end = QtrSizeArgType{ plain.indexOf(QLatin1Char{ '\n' }, start) };
-    if (end < 0) {
-        end = plain.size();
-    }
-
-    auto cursor = ui_.trackersEdit->textCursor();
-    cursor.setPosition(static_cast<int>(start));
-    cursor.setPosition(static_cast<int>(end), QTextCursor::KeepAnchor);
-    ui_.trackersEdit->setTextCursor(cursor);
-    ui_.trackersEdit->setFocus();
-
-    auto* const box = new QMessageBox{ QMessageBox::Warning, tr("Error"), text, QMessageBox::Ok, this };
-    box->setTextFormat(Qt::PlainText);
-    box->setAttribute(Qt::WA_DeleteOnClose);
-    box->open();
 }
 
 /***
