@@ -265,7 +265,7 @@ TEST_F(ResumeTest, finishesACompletionMoveThatAKillInterrupted)
     ASSERT_NE(nullptr, tor);
 
     EXPECT_TRUE(waitFor([&done_step_ran] { return done_step_ran.load(); }, 5000));
-    EXPECT_TRUE(waitFor([tor] { return !tor->completion_move_pending(); }, 5000));
+    EXPECT_TRUE(waitForInSessionThread([tor] { return !tor->completion_move_pending(); }, 5000));
     EXPECT_FALSE(was_running);
     expectContents(tr_pathbuf{ session_->downloadDir(), "/root/f0"sv }, "00000"sv);
     expectContents(tr_pathbuf{ session_->downloadDir(), "/root/f1"sv }, "11111"sv);

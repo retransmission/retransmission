@@ -39,15 +39,6 @@ race:utp_utils.cpp
 # TSan: `HandshakeTest` builds and drives a live peer IO from the test thread
 race:HandshakeTest
 
-# TSan: `TorrentMagnetTest.setMetadataPiece` reads the torrent on the test thread
-race:TorrentMagnetTest_setMetadataPiece
-
-# TSan: `RpcTest.idAsync` polls the torrent registry from the test thread
-race:RpcTest_idAsync
-
 # Not on the board yet: these read torrent state from the test thread
-race:IncompleteDirTest
 race:MoveTest_setLocation
-race:PeerMsgsTest::connectPeer
-race:ResumeTest_finishesACompletionMoveThatAKillInterrupted
 race:SessionTest_propertiesApi
