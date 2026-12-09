@@ -12,6 +12,8 @@ target_sources(${LIBNAME}
         add-data.h
         app.cc
         app.h
+        closing-status.cc
+        closing-status.h
         converters.cc
         converters.h
         dbus-peer-record.cc
