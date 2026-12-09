@@ -9,6 +9,9 @@
 #include <iterator> // std::empty()
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <sigslot/signal.hpp>
@@ -56,6 +59,53 @@ struct TorrentOptions {
         TR_KEY_upload_limited>();
 };
 
+// Some torrents' labels: the ones they all have, or that their labels differ.
+struct TorrentLabels {
+    std::vector<std::string> labels; // empty when `mixed`
+    bool mixed = false;
+
+    [[nodiscard]] bool operator==(TorrentLabels const&) const = default;
+};
+
+// A details dialog's Labels field: what it shows, and what an edit sends.
+// - It shows the labels that every torrent has, joined by ", ".
+// - It takes no edits while their labels differ, or until it has shown a torrent's.
+// - An edit goes to every torrent when its text names other labels than the field showed.
+class LabelsField
+{
+public:
+    // Shows `labels`: `TorrentDetails::labels()`, nullopt when no shown torrent is in the list.
+    constexpr void show(std::optional<TorrentLabels> labels) noexcept
+    {
+        labels_ = std::move(labels);
+    }
+
+    // the field's text: the labels joined by ", "
+    [[nodiscard]] std::string text() const;
+
+    // whether the torrents' labels differ
+    [[nodiscard]] constexpr bool mixed() const noexcept
+    {
+        return labels_ && labels_->mixed;
+    }
+
+    // whether the field takes edits
+    [[nodiscard]] constexpr bool editable() const noexcept
+    {
+        return labels_ && !labels_->mixed;
+    }
+
+    // The user left the field holding `text`. Returns the labels to send to every torrent, if any.
+    [[nodiscard]] std::optional<std::vector<std::string>> commit(std::string_view text) const;
+
+    // The labels that `text` names: split at each ',' or ';', trimmed of whitespace,
+    // and without empty ones.
+    [[nodiscard]] static std::vector<std::string> parse(std::string_view text);
+
+private:
+    std::optional<TorrentLabels> labels_;
+};
+
 // What a details dialog shows: some of the session's torrents, kept fresh with the
 // details key sets, and the dialog's edits to them that the session has yet to answer.
 // Knows no widgets: `changed` says when the view redraws, and `edits_pending()`
@@ -95,6 +145,13 @@ public:
     // The shown torrents' options, or nullopt while the view's Options tab holds still:
     // no shown torrent is in the list, or `edits_pending()`.
     [[nodiscard]] std::optional<TorrentOptions> options() const;
+
+    // the shown torrents' labels, or nullopt when no shown torrent is in the list
+    [[nodiscard]] std::optional<TorrentLabels> labels() const;
+
+    // Sends what `field`, now holding `text`, commits to the shown torrents through
+    // `set_torrents()`. Sends nothing when no shown torrent is in the list.
+    void set_labels(LabelsField const& field, std::string_view text);
 
     // `Session::set_torrents()` for the shown torrents, which `edits_pending()` counts until the session answers
     template<typename Val>

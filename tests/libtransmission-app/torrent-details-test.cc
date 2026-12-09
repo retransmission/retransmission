@@ -38,12 +38,14 @@ namespace
 {
 
 using namespace std::literals;
+using tr::app::LabelsField;
 using tr::app::OptionNumber;
 using tr::app::Session;
 using tr::app::Torrent;
 using tr::app::TorrentDetails;
 using tr::app::TorrentFieldSet;
 using tr::app::TorrentKeySet;
+using tr::app::TorrentLabels;
 using tr::app::TorrentList;
 using Ids = TorrentList::Ids;
 
@@ -340,6 +342,142 @@ TEST_F(AppTorrentDetailsTest, aStopEndsTheEditsItCutShort)
 
     session_.stop();
     EXPECT_TRUE(loop_.pump_until([&details] { return !details.edits_pending(); }));
+}
+
+TEST(AppLabelsFieldTest, parseSplitsAtEachCommaOrSemicolonAndTrims)
+{
+    using Labels = std::vector<std::string>;
+
+    EXPECT_EQ((Labels{ "linux", "iso", "big files" }), LabelsField::parse(" linux,iso ;\tbig files "));
+    EXPECT_EQ((Labels{ "a", "b" }), LabelsField::parse(",a,, ;\t;b;"));
+    EXPECT_EQ(Labels{}, LabelsField::parse(""));
+    EXPECT_EQ(Labels{}, LabelsField::parse(" , ; "));
+}
+
+TEST(AppLabelsFieldTest, textJoinsTheLabelsAsParseReadsThem)
+{
+    auto field = LabelsField{};
+    EXPECT_EQ("", field.text()) << "no torrent is shown";
+
+    auto const labels = std::vector<std::string>{ "linux", "big files" };
+    field.show(TorrentLabels{ .labels = labels, .mixed = false });
+    EXPECT_EQ("linux, big files", field.text());
+    EXPECT_EQ(labels, LabelsField::parse(field.text()));
+}
+
+TEST(AppLabelsFieldTest, takesEditsOnlyToTheLabelsEveryTorrentHas)
+{
+    auto field = LabelsField{};
+    EXPECT_FALSE(field.editable()) << "no torrent is shown";
+    EXPECT_FALSE(field.mixed());
+    EXPECT_EQ(std::nullopt, field.commit("linux"));
+
+    field.show(TorrentLabels{ .labels = {}, .mixed = true });
+    EXPECT_FALSE(field.editable());
+    EXPECT_TRUE(field.mixed());
+    EXPECT_EQ("", field.text());
+    EXPECT_EQ(std::nullopt, field.commit("linux"));
+
+    field.show(TorrentLabels{ .labels = { "linux" }, .mixed = false });
+    EXPECT_TRUE(field.editable());
+    EXPECT_FALSE(field.mixed());
+}
+
+TEST(AppLabelsFieldTest, commitSendsTheTypedLabelsWhenTheyDifferFromTheShownOnes)
+{
+    using Labels = std::vector<std::string>;
+
+    auto field = LabelsField{};
+    field.show(TorrentLabels{ .labels = { "linux" }, .mixed = false });
+
+    EXPECT_EQ(std::nullopt, field.commit(" linux ;")) << "the shown labels, however typed, are no edit";
+    EXPECT_EQ((Labels{ "linux", "iso" }), field.commit("linux, iso"));
+    EXPECT_EQ(Labels{}, field.commit(" ")) << "an emptied field clears the labels";
+}
+
+// The session takes a label with a ';', which the field's text can't keep apart.
+TEST(AppLabelsFieldTest, anUntouchedFieldSendsNothingEvenIfItsTextSplitsALabel)
+{
+    using Labels = std::vector<std::string>;
+
+    auto field = LabelsField{};
+    field.show(TorrentLabels{ .labels = { "a;b", " padded " }, .mixed = false });
+
+    EXPECT_EQ(std::nullopt, field.commit(field.text()));
+    EXPECT_EQ((Labels{ "a", "b", "padded", "c" }), field.commit(field.text() + ", c"));
+}
+
+TEST_F(AppTorrentDetailsTest, labelsAreTheOnesEveryShownTorrentHas)
+{
+    update_list(make_list(
+        make_row(1, kv(TR_KEY_labels, make_list("linux"sv, "iso"sv))),
+        make_row(2, kv(TR_KEY_labels, make_list("linux"sv, "iso"sv))),
+        make_row(3, kv(TR_KEY_labels, make_list("linux"sv))),
+        make_row(4, kv(TR_KEY_labels, tr_variant::Vector{})),
+        make_row(5, kv(TR_KEY_labels, make_list("iso"sv, "linux"sv)))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    EXPECT_EQ(std::nullopt, details.labels()) << "no torrent is shown";
+
+    details.set_ids({ 9 });
+    EXPECT_EQ(std::nullopt, details.labels()) << "the shown torrent is not in the list";
+
+    details.set_ids({ 1, 2 });
+    EXPECT_EQ((TorrentLabels{ .labels = { "linux", "iso" }, .mixed = false }), details.labels());
+
+    details.set_ids({ 4 });
+    EXPECT_EQ((TorrentLabels{ .labels = {}, .mixed = false }), details.labels()) << "no labels";
+
+    details.set_ids({ 1, 3 });
+    EXPECT_EQ((TorrentLabels{ .labels = {}, .mixed = true }), details.labels());
+
+    details.set_ids({ 1, 5 });
+    EXPECT_EQ((TorrentLabels{ .labels = {}, .mixed = true }), details.labels()) << "the same labels in another order";
+}
+
+TEST_F(AppTorrentDetailsTest, aLabelsEditSetsTheTypedLabelsOnEveryShownTorrent)
+{
+    update_list(
+        make_list(make_row(1, kv(TR_KEY_labels, make_list("linux"sv))), make_row(2, kv(TR_KEY_labels, make_list("linux"sv)))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1, 2 });
+    std::ignore = take_requests(1U);
+    auto field = LabelsField{};
+    field.show(details.labels());
+
+    details.set_labels(field, "linux");
+    EXPECT_FALSE(details.edits_pending()) << "the shown labels are no edit";
+    EXPECT_TRUE(no_requests());
+
+    details.set_labels(field, "linux, iso");
+    EXPECT_TRUE(details.edits_pending());
+
+    // the set, then its re-fetch
+    auto const requests = take_requests(2U);
+    ASSERT_EQ(2U, std::size(requests));
+    auto const set = std::ranges::find(requests, "torrent_set"sv, &Request::method);
+    ASSERT_NE(std::end(requests), set);
+    EXPECT_EQ((Ids{ 1, 2 }), set->ids);
+    EXPECT_EQ(
+        (std::vector<std::string>{ "linux", "iso" }),
+        tr::serializer::to_value<std::vector<std::string>>(set->params, TR_KEY_labels));
+}
+
+TEST_F(AppTorrentDetailsTest, aLabelsEditSendsNothingOnceNoShownTorrentIsInTheList)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_labels, make_list("linux"sv)))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+    auto field = LabelsField{};
+    field.show(details.labels());
+    ASSERT_TRUE(field.editable());
+
+    update_list({}, Ids{ 1 });
+    details.set_labels(field, "iso");
+    EXPECT_FALSE(details.edits_pending());
 }
 
 // The session reads an empty file list as every file, so an edit of no files sends nothing.

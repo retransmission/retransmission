@@ -9,9 +9,16 @@
 #include <iterator> // std::back_inserter()
 #include <limits>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include <fmt/format.h>
+#include <fmt/ranges.h> // fmt::join()
+
+#include "libtransmission/quark.h"
+#include "libtransmission/string-utils.h"
 #include "libtransmission/timer.h"
 #include "libtransmission/transmission.h" // tr_torrent_id_t
 
@@ -34,6 +41,42 @@ namespace
 }
 
 } // namespace
+
+std::string LabelsField::text() const
+{
+    if (!labels_) {
+        return {};
+    }
+
+    return fmt::format("{}", fmt::join(labels_->labels, ", "));
+}
+
+std::optional<std::vector<std::string>> LabelsField::commit(std::string_view const text) const
+{
+    if (!editable()) {
+        return {};
+    }
+
+    // against the shown labels as `parse()` reads them, so an untouched field sends
+    // nothing even when a label holds a ';' or surrounding whitespace
+    if (auto typed = parse(text); typed != parse(this->text())) {
+        return typed;
+    }
+
+    return {};
+}
+
+std::vector<std::string> LabelsField::parse(std::string_view text)
+{
+    auto parsed = std::vector<std::string>{};
+    auto token = std::string_view{};
+    while (tr_strv_sep(&text, &token, ",;")) {
+        if (auto const label = tr_strv_strip(token); !std::empty(label)) {
+            parsed.emplace_back(label);
+        }
+    }
+    return parsed;
+}
 
 TorrentDetails::TorrentDetails(Session& session, tr::TimerMaker& timer_maker)
     : session_{ session }
@@ -102,6 +145,36 @@ std::optional<TorrentOptions> TorrentDetails::options() const
         .seed_idle_limit = { .value = first.seed_idle_limit(), .mixed = mixed(&Torrent::seed_idle_limit) },
         .peer_limit = { .value = first.peer_limit(), .mixed = mixed(&Torrent::peer_limit) },
     };
+}
+
+std::optional<TorrentLabels> TorrentDetails::labels() const
+{
+    auto const torrents = this->torrents();
+    if (std::empty(torrents)) {
+        return {};
+    }
+
+    auto result = TorrentLabels{};
+    if (auto const shared = uniform_value(torrents, &Torrent::labels)) {
+        result.labels.reserve(std::size(*shared));
+        for (auto const& label : *shared) {
+            result.labels.emplace_back(label.sv());
+        }
+    } else {
+        result.mixed = true;
+    }
+    return result;
+}
+
+void TorrentDetails::set_labels(LabelsField const& field, std::string_view const text)
+{
+    if (std::empty(torrents())) {
+        return;
+    }
+
+    if (auto const labels = field.commit(text)) {
+        set_torrents(TR_KEY_labels, *labels);
+    }
 }
 
 void TorrentDetails::poll()
