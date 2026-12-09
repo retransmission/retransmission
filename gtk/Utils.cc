@@ -795,7 +795,7 @@ sigc::connection gtr_spin_on_input(Gtk::SpinButton& spin, TrSpinTextParser parse
     };
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
-    return spin.signal_input().connect(std::move(on_input), false);
+    return spin.signal_input().connect(on_input, false);
 #else
     return spin.signal_input().connect(
         // NOLINTNEXTLINE(readability-non-const-parameter): on_input() writes through it
