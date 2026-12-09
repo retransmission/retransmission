@@ -137,6 +137,7 @@ SessionDialog::Impl::Impl(
     port_spin_->set_range(tr::app::RemoteSessionPortRange.min, tr::app::RemoteSessionPortRange.max);
     port_spin_->set_increments(1, 100);
     port_spin_->set_value(source.port);
+    gtr_spin_on_input(*port_spin_);
 #if GTK_CHECK_VERSION(4, 14, 0)
     // in code, since GtkBuilder rejects the property before GTK 4.14
     gtk_spin_button_set_activates_default(port_spin_->gobj(), TRUE);

@@ -73,7 +73,6 @@
 
 #include <algorithm> // std::clamp()
 #include <array>
-#include <cmath> // std::isfinite(), std::lround(), std::pow(), std::round()
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -85,11 +84,9 @@
 #include <sstream>
 #include <string>
 #include <string_view>
-#include <type_traits> // std::is_floating_point_v, std::is_integral_v
+#include <type_traits> // std::is_floating_point_v
 #include <unordered_map>
 #include <variant>
-
-#include <glib.h> // g_strtod()
 
 using namespace std::literals;
 
@@ -141,11 +138,7 @@ public:
         }
 
         output_tag_ = spin_.signal_output().connect([this] { return on_output(); }, false);
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-        input_tag_ = spin_.signal_input().connect([this](double& value) { return on_input(value); }, false);
-#else
-        input_tag_ = spin_.signal_input().connect([this](double* const value) { return on_input(*value); }, false);
-#endif
+        input_tag_ = gtr_spin_on_input(spin_, [this](Glib::ustring const& text) { return on_input(text); });
         value_changed_tag_ = spin_.signal_value_changed().connect([this] { on_value_changed(); });
     }
 
@@ -182,22 +175,13 @@ public:
     }
 
 private:
-    // what an `input` handler returns, besides Gtk::INPUT_ERROR
-    static constexpr int InputConverted = 1; // TRUE
-    static constexpr int InputUnhandled = 0; // FALSE: GTK parses the text
-
     // `value` as the spin holds it: in range, and rounded to the digits it shows.
     // The field holds the same, so focus passing through the spin sends nothing.
     [[nodiscard]] T held(double const value) const
     {
         auto const adjustment = spin_.get_adjustment();
         auto const in_range = std::clamp(value, adjustment->get_lower(), adjustment->get_upper());
-        if constexpr (std::is_integral_v<T>) {
-            return static_cast<T>(std::lround(in_range));
-        } else {
-            auto const scale = std::pow(10.0, spin_.get_digits());
-            return std::round(in_range * scale) / scale;
-        }
+        return static_cast<T>(gtr_spin_round(spin_, in_range));
     }
 
     [[nodiscard]] bool on_output()
@@ -210,36 +194,23 @@ private:
         return true;
     }
 
-    // Runs whenever GTK reads the spin's text, as on Enter and on focus-out.
-    [[nodiscard]] int on_input(double& value)
+    // Text that isn't a number, a blank spin's empty text included, is no edit.
+    [[nodiscard]] std::optional<double> on_input(Glib::ustring const& text)
     {
-        auto const text = spin_.get_text();
-
-        // GTK parses an empty spin as 0, which it would clamp to the minimum and send
-        if (text.empty()) {
-            value = spin_.get_value();
-            return InputConverted;
-        }
+        auto const typed = gtr_spin_parse_number(text);
 
         // Typed into a blank spin. Commit here: when the number is the first torrent's,
         // the spin's value doesn't change, so `value_changed` never fires.
-        // Parsed as GTK's own handler first tries; anything else falls through to it.
-        if (field_.mixed()) {
-            char* end = nullptr;
-            auto const typed = g_strtod(text.c_str(), &end);
-            if (*end == '\0' && std::isfinite(typed)) {
-                value = commit(typed);
-                return InputConverted;
-            }
+        if (typed && field_.mixed()) {
+            return commit(*typed);
         }
 
-        return InputUnhandled;
+        return typed;
     }
 
     void on_value_changed()
     {
-        // Holds and shows what was committed: `output` may have run while the spin was
-        // blank, and typed text may have more digits than the spin shows.
+        // Shows what was committed: `output` may have run while the spin was blank.
         spin_.set_value(commit(spin_.get_value()));
     }
 
