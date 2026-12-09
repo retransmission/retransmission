@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <functional>
 #include <iterator>
-#include <span>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -16,7 +15,6 @@
 #include <QtCore/QByteArray>
 #include <QtCore/QEventLoop>
 #include <QtCore/QLibraryInfo>
-#include <QtCore/QRegularExpression>
 #include <QtCore/QStandardPaths>
 
 #include <QtGui/QIcon>
@@ -32,6 +30,10 @@
 #endif
 
 #ifdef QT_DBUS_LIB
+#include <QtCore/QUrl>
+
+#include <QtGui/QDesktopServices>
+
 #include <QtDBus/QDBusConnection>
 #include <QtDBus/QDBusMessage>
 #include <QtDBus/QDBusReply>
@@ -46,6 +48,7 @@
 
 #include <libtransmission-app/closing-status.h>
 #include <libtransmission-app/interop.h>
+#include <libtransmission-app/notices.h>
 #include <libtransmission-app/session-poller.h>
 #include <libtransmission-app/startup-coordinator.h>
 #include <libtransmission-app/torrent-list.h>
@@ -73,6 +76,24 @@ auto const FDONotificationsPath = QStringLiteral("/org/freedesktop/Notifications
 auto const FDONotificationsInterfaceName = QStringLiteral("org.freedesktop.Notifications");
 #endif
 // NOLINTEND(cert-err58-cpp)
+
+#ifdef QT_DBUS_LIB
+[[nodiscard]] QString noticeActionLabel(tr::app::Notice::Action const action)
+{
+    using Action = tr::app::Notice::Action;
+
+    switch (action) {
+    case Action::StartNow:
+        return QObject::tr("Start Now");
+    case Action::Open:
+        return Application::tr("Open");
+    case Action::None:
+        break;
+    }
+
+    return {};
+}
+#endif
 
 [[nodiscard]] bool loadTranslation(
     QTranslator& translator,
@@ -222,12 +243,14 @@ Application::Application(
         }
     });
     torrents_connection_ = session_->torrents().changed.connect_scoped([this](tr::app::TorrentList::Changes const& changes) {
-        if (!std::empty(changes.added)) {
-            onTorrentsAdded(changes.added);
+#if defined(Q_OS_WIN) || defined(Q_OS_MAC)
+        if (!std::empty(changes.completed) && prefs_.get<bool>(TR_KEY_torrent_complete_sound_enabled)) {
+            beep();
         }
+#endif
 
-        if (!std::empty(changes.completed)) {
-            onTorrentsCompleted(changes.completed);
+        for (auto const& notice : tr::app::notices(*session_, prefs_, changes)) {
+            showNotice(notice);
         }
     });
 
@@ -254,6 +277,13 @@ Application::Application(
             QStringLiteral("ActionInvoked"),
             this,
             SLOT(onNotificationActionInvoked(quint32, QString)));
+        bus.connect(
+            FDONotificationsServiceName,
+            FDONotificationsPath,
+            FDONotificationsInterfaceName,
+            QStringLiteral("NotificationClosed"),
+            this,
+            SLOT(onNotificationClosed(quint32)));
     }
 
 #endif
@@ -342,65 +372,89 @@ void Application::loadTranslations()
     }
 }
 
-QStringList Application::getNames(std::span<tr_torrent_id_t const> const torrent_ids) const
+#ifdef QT_DBUS_LIB
+bool Application::sendDBusNotice(tr::app::Notice const& notice, QString const& title)
 {
-    QStringList names;
-    for (auto const& id : torrent_ids) {
-        if (auto const* const tor = session_->torrents().find(id); tor != nullptr) {
-            names.push_back(Utils::qstringFromUtf8(tor->name()));
+    using tr::app::Notice;
+
+    if (auto bus = QDBusConnection::sessionBus(); bus.isConnected()) {
+        if (!notice_service_) {
+            auto const caps_msg = QDBusMessage::createMethodCall(
+                FDONotificationsServiceName,
+                FDONotificationsPath,
+                FDONotificationsInterfaceName,
+                QStringLiteral("GetCapabilities"));
+            if (QDBusReply<QStringList> const caps = bus.call(caps_msg); caps.isValid()) {
+                notice_service_.emplace();
+                for (auto const& cap : caps.value()) {
+                    notice_service_->add_capability(cap.toStdString());
+                }
+            }
+        }
+
+        // a service that hasn't answered yet gets the plainest notice
+        auto const service = notice_service_.value_or(tr::app::NoticeService{});
+
+        auto actions = QStringList{};
+        if (service.offers_action(notice)) {
+            actions << Utils::qstringFromUtf8(notice.action_key) << noticeActionLabel(notice.action);
+        }
+
+        auto hints = QVariantMap{};
+        if (notice.kind == Notice::Kind::Completed) {
+            hints.insert(QStringLiteral("category"), QStringLiteral("transfer.complete"));
+            if (notice.sound) {
+                hints.insert(QStringLiteral("sound-name"), QStringLiteral("complete-download"));
+            } else {
+                hints.insert(QStringLiteral("suppress-sound"), true);
+            }
+        }
+
+        QDBusMessage m = QDBusMessage::createMethodCall(
+            FDONotificationsServiceName,
+            FDONotificationsPath,
+            FDONotificationsInterfaceName,
+            QStringLiteral("Notify"));
+        QVariantList args;
+        args.append(QStringLiteral(TR_PROJ_APPNAME_TITLECASE)); // app_name
+        args.append(0U); // replaces_id
+        args.append(QStringLiteral(TR_QT_ICON_NAME)); // icon
+        args.append(title); // summary
+        args.append(Utils::qstringFromUtf8(service.body(notice))); // body
+        args.append(actions);
+        args.append(hints);
+        args.append(static_cast<int32_t>(-1)); // use the default timeout period
+        m.setArguments(args);
+        QDBusReply<quint32> const reply_msg = bus.call(m);
+
+        if (reply_msg.isValid() && reply_msg.value() > 0) {
+            if (!actions.isEmpty()) {
+                notice_ids_.insert(reply_msg.value());
+            }
+
+            return true;
         }
     }
 
-    names.sort();
-    return names;
+    return false;
 }
+#endif
 
-void Application::onTorrentsAdded(std::span<tr_torrent_id_t const> const torrent_ids) const
+void Application::showNotice(tr::app::Notice const& notice)
 {
-    if (!prefs_.get<bool>(TR_KEY_torrent_added_notification_enabled)) {
+    using tr::app::Notice;
+
+    auto const title = notice.kind == Notice::Kind::Added ?
+        tr("Torrent Added") :
+        tr("Torrent(s) Completed", nullptr, static_cast<int>(std::size(notice.names)));
+
+#ifdef QT_DBUS_LIB
+    if (sendDBusNotice(notice, title)) {
         return;
-    }
-
-    for (auto id : torrent_ids) {
-        if (auto const* const tor = session_->torrents().find(id); tor != nullptr) {
-            notifyTorrentAdded(*tor);
-        }
-    }
-}
-
-void Application::onTorrentsCompleted(std::span<tr_torrent_id_t const> const torrent_ids) const
-{
-    auto const sound = prefs_.get<bool>(TR_KEY_torrent_complete_sound_enabled);
-
-#if defined(Q_OS_WIN) || defined(Q_OS_MAC)
-    if (sound) {
-        beep();
     }
 #endif
 
-    if (!prefs_.get<bool>(TR_KEY_torrent_complete_notification_enabled)) {
-        return;
-    }
-
-    auto const title = tr("Torrent(s) Completed", nullptr, static_cast<int>(std::size(torrent_ids)));
-    auto const body = getNames(torrent_ids).join(QStringLiteral("\n"));
-
-    auto hints = QVariantMap{};
-    hints.insert(QStringLiteral("category"), QStringLiteral("transfer.complete"));
-    if (sound) {
-        hints.insert(QStringLiteral("sound-name"), QStringLiteral("complete-download"));
-    } else {
-        hints.insert(QStringLiteral("suppress-sound"), true);
-    }
-
-    notifyApp(title, body, {}, hints);
-}
-
-void Application::notifyTorrentAdded(tr::app::Torrent const& tor) const
-{
-    QStringList actions;
-    actions << QString{ QStringLiteral("start-now(%1)") }.arg(tor.id()) << QObject::tr("Start Now");
-    notifyApp(tr("Torrent Added"), Utils::qstringFromUtf8(tor.name()), actions);
+    window_->trayIcon().showMessage(title, Utils::qstringFromUtf8(tr::app::NoticeService{}.body(notice)));
 }
 
 // ---
@@ -446,48 +500,22 @@ void Application::raise() const
     alert(window_.get());
 }
 
-void Application::notifyApp(QString const& title, QString const& body, QStringList const& actions, QVariantMap const& hints)
-    const
-{
-#ifdef QT_DBUS_LIB
-    if (auto bus = QDBusConnection::sessionBus(); bus.isConnected()) {
-        QDBusMessage m = QDBusMessage::createMethodCall(
-            FDONotificationsServiceName,
-            FDONotificationsPath,
-            FDONotificationsInterfaceName,
-            QStringLiteral("Notify"));
-        QVariantList args;
-        args.append(QStringLiteral(TR_PROJ_APPNAME_TITLECASE)); // app_name
-        args.append(0U); // replaces_id
-        args.append(QStringLiteral(TR_QT_ICON_NAME)); // icon
-        args.append(title); // summary
-        args.append(body); // body
-        args.append(actions);
-        args.append(hints);
-        args.append(static_cast<int32_t>(-1)); // use the default timeout period
-        m.setArguments(args);
-        QDBusReply<quint32> const reply_msg = bus.call(m);
-
-        if (reply_msg.isValid() && reply_msg.value() > 0) {
-            return;
-        }
-    }
-
-#endif
-
-    window_->trayIcon().showMessage(title, body);
-}
-
 #ifdef QT_DBUS_LIB
 // NOLINTNEXTLINE(performance-unnecessary-value-param)
-void Application::onNotificationActionInvoked(quint32 /* notification_id */, QString action_key)
+void Application::onNotificationActionInvoked(quint32 const notification_id, QString action_key)
 {
-    static QRegularExpression const StartNowRegex{ QStringLiteral(R"rgx(start-now\((\d+)\))rgx") };
-
-    if (auto const match = StartNowRegex.match(action_key); match.hasMatch()) {
-        int const torrent_id = match.captured(1).toInt();
-        session_->start_torrents_now({ torrent_id });
+    if (!notice_ids_.contains(notification_id)) {
+        return;
     }
+
+    if (auto const path = tr::app::run_notice_action(*session_, action_key.toStdString()); path) {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(Utils::qstringFromUtf8(*path)));
+    }
+}
+
+void Application::onNotificationClosed(quint32 const notification_id)
+{
+    notice_ids_.erase(notification_id);
 }
 #endif
 

@@ -36,6 +36,8 @@ target_sources(${LIBNAME}
         keyed-rows.h
         limit-menu.cc
         limit-menu.h
+        notices.cc
+        notices.h
         open-path.cc
         open-path.h
         option-field.h

@@ -10,6 +10,7 @@
 #include "TorrentSorter.h"
 #include "Utils.h"
 
+#include <libtransmission-app/notices.h>
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/torrent.h>
 
@@ -216,12 +217,8 @@ void Session::Impl::on_rows_removing(size_t const row, size_t const count)
 
 void Session::Impl::on_torrents_changed(TorrentList::Changes const& changes)
 {
-    for (auto const id : changes.added) {
-        gtr_notify_torrent_added(get_core_ptr(), core_.prefs_, id);
-    }
-
-    for (auto const id : changes.completed) {
-        gtr_notify_torrent_completed(get_core_ptr(), core_.prefs_, id);
+    for (auto const& notice : tr::app::notices(core_, core_.prefs_, changes)) {
+        gtr_notify(get_core_ptr(), notice);
     }
 
     if (std::empty(changes.changed)) {
