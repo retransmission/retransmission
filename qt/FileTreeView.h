@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include <QtCore/QItemSelectionModel>
+
 #include <QtWidgets/QTreeView>
 
 #include <libtransmission/types.h> // tr_file_index_t, tr_priority_t
@@ -55,10 +57,13 @@ signals:
 protected:
     void resizeEvent(QResizeEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
 
     bool edit(QModelIndex const& index, EditTrigger trigger, QEvent* event) override;
+    [[nodiscard]] QItemSelectionModel::SelectionFlags selectionCommand(QModelIndex const& index, QEvent const* event)
+        const override;
 
 private slots:
     void onClicked(QModelIndex const& index);
@@ -87,6 +92,9 @@ private:
     QAction* only_check_selected_action_ = {};
     QAction* open_action_ = {};
     QAction* rename_action_ = {};
+
+    // the latest mouse press's, which decide what its click does
+    Qt::KeyboardModifiers press_modifiers_;
 
     bool is_openable_ = false;
 };

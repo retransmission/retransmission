@@ -39,7 +39,6 @@
 #include <fmt/format.h>
 
 #include <algorithm>
-#include <cmath> // std::lround()
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -78,7 +77,7 @@ public:
     Gtk::TreeModelColumn<Glib::ustring> label_esc;
     Gtk::TreeModelColumn<int> prog;
     Gtk::TreeModelColumn<Glib::ustring> prog_str;
-    Gtk::TreeModelColumn<int> prog_key; // progress in 0.01% steps, for sorting and change checks
+    Gtk::TreeModelColumn<int> prog_key; // `FileTree::progress_rank()`, for sorting and change checks
     Gtk::TreeModelColumn<FileTree::Id> id; // the row's `FileTree` node
     Gtk::TreeModelColumn<uint64_t> size;
     Gtk::TreeModelColumn<Glib::ustring> size_str;
@@ -109,8 +108,7 @@ struct RowValues {
     {
         return {
             .size = node.size,
-            // Percent compares at 0.01%, so equal keys display the same
-            .prog_key = static_cast<int>(std::lround(node.progress().to_fraction() * 10'000)),
+            .prog_key = FileTree::progress_rank(node.progress()),
             .enabled = FileTree::wanted_rank(node.wanted),
             .priority = FileTree::priority_rank(node.priority),
         };
@@ -147,10 +145,10 @@ void show_row_values(Gtk::TreeModel::iterator const& iter, FileTree::Node const&
 
     if (old == nullptr || now.prog_key != old->prog_key) {
         auto const progress = node.progress();
-        (*iter)[file_cols.prog] = static_cast<int>(100 * progress.to_fraction());
-        (*iter)[file_cols.prog_str] = fmt::format(
-            fmt::runtime(_("{percent}%")),
-            fmt::arg("percent", progress.to_whole_string()));
+        (*iter)[file_cols.prog] = progress ? static_cast<int>(progress->to_whole()) : 0;
+        (*iter)[file_cols.prog_str] = progress ?
+            fmt::format(fmt::runtime(_("{percent}%")), fmt::arg("percent", progress->to_whole_string())) :
+            std::string{};
         (*iter)[file_cols.prog_key] = now.prog_key;
     }
 
@@ -208,7 +206,7 @@ private:
 
     bool getAndSelectEventPath(double view_x, double view_y, Gtk::TreeViewColumn*& col, Gtk::TreeModel::Path& path);
 
-    [[nodiscard]] std::vector<tr_file_index_t> getActiveFilesForPath(Gtk::TreeModel::Path const& path) const;
+    [[nodiscard]] std::vector<FileTree::Id> selected_rows() const;
 
     bool onViewButtonPressed(guint button, TrGdkModifierType state, double view_x, double view_y);
     bool onViewPathToggled(Gtk::TreeViewColumn* col, Gtk::TreeModel::Path const& path);
@@ -260,23 +258,16 @@ void FileList::Impl::show_values(std::span<FileTree::Id const> const ids)
     }
 }
 
-// If `path` is a selected row, the files at or below each selected row;
-// else the files at or below `path`. A click edits the selection as a batch.
-std::vector<tr_file_index_t> FileList::Impl::getActiveFilesForPath(Gtk::TreeModel::Path const& path) const
+std::vector<FileTree::Id> FileList::Impl::selected_rows() const
 {
-    auto paths = std::vector<Gtk::TreeModel::Path>{ path };
-    if (auto const sel = view_->get_selection(); sel->is_selected(path)) {
-        paths = sel->get_selected_rows();
-    }
-
     auto rows = std::vector<FileTree::Id>{};
-    for (auto const& row_path : paths) {
-        if (auto const iter = store_->get_iter(row_path); iter) {
+    for (auto const& path : view_->get_selection()->get_selected_rows()) {
+        if (auto const iter = store_->get_iter(path); iter) {
             rows.push_back(iter->get_value(file_cols.id));
         }
     }
 
-    return tree_.files_under(rows);
+    return rows;
 }
 
 void FileList::update()
@@ -384,6 +375,12 @@ void renderDownload(Gtk::CellRenderer* renderer, Gtk::TreeModel::const_iterator 
     toggle_renderer->property_active() = enabled == FileTree::wanted_rank(true);
 }
 
+// a row without a progress shows no bar
+void renderProgress(Gtk::CellRenderer* renderer, Gtk::TreeModel::const_iterator const& iter)
+{
+    renderer->property_visible() = iter->get_value(file_cols.prog_key) != FileTree::progress_rank(std::nullopt);
+}
+
 void renderPriority(Gtk::CellRenderer* renderer, Gtk::TreeModel::const_iterator const& iter)
 {
     auto* const text_renderer = dynamic_cast<Gtk::CellRendererText*>(renderer);
@@ -448,13 +445,12 @@ bool FileList::Impl::onViewPathToggled(Gtk::TreeViewColumn* col, Gtk::TreeModel:
         return false;
     }
 
-    auto const& node = tree_.node(iter->get_value(file_cols.id));
-    auto const files = getActiveFilesForPath(path);
+    auto const click = tree_.click(iter->get_value(file_cols.id), selected_rows());
 
     if (col->get_sort_column_id() == file_cols.priority.index()) {
-        set_priority(files, FileTree::next_priority(node.priority));
+        set_priority(click.files, click.priority);
     } else {
-        set_wanted(files, FileTree::toggled_wanted(node.wanted));
+        set_wanted(click.files, click.wanted);
     }
 
     return true;
@@ -608,6 +604,7 @@ FileList::Impl::Impl(
         auto* col = Gtk::make_managed<Gtk::TreeViewColumn>(_("Progress"), *rend);
         col->add_attribute(rend->property_text(), file_cols.prog_str);
         col->add_attribute(rend->property_value(), file_cols.prog);
+        col->set_cell_data_func(*rend, sigc::ptr_fun(&renderProgress));
         col->set_sizing(TR_GTK_TREE_VIEW_COLUMN_SIZING(FIXED));
         col->set_sort_column(file_cols.prog_key);
         col->set_visible(details_ != nullptr); // a preview has no progress

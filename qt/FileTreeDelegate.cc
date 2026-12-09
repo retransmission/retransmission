@@ -35,7 +35,9 @@ void FileTreeDelegate::paint(QPainter* painter, QStyleOptionViewItem const& opti
 {
     int const column(index.column());
 
-    if (column != FileTreeModel::COL_PROGRESS && column != FileTreeModel::COL_WANTED) {
+    // a row without a progress shows no bar
+    auto const progress = column == FileTreeModel::COL_PROGRESS ? index.data(FileTreeModel::ProgressRole) : QVariant{};
+    if (column != FileTreeModel::COL_WANTED && !progress.isValid()) {
         QItemDelegate::paint(painter, option, index);
         return;
     }
@@ -57,9 +59,9 @@ void FileTreeDelegate::paint(QPainter* painter, QStyleOptionViewItem const& opti
         p.maximum = 100;
         p.textAlignment = Qt::AlignCenter;
         p.textVisible = true;
-        auto const progress = index.data(FileTreeModel::ProgressRole).value<tr::Values::Percent>();
-        p.progress = static_cast<int>(100 * progress.to_fraction());
-        p.text = Formatter::percentToString(progress);
+        auto const percent = progress.value<tr::Values::Percent>();
+        p.progress = static_cast<int>(percent.to_whole());
+        p.text = Formatter::percentToString(percent);
         StyleHelper::drawProgressBar(*painter, p);
     } else if (column == FileTreeModel::COL_WANTED) {
         QStyleOptionViewItem vi(option);
