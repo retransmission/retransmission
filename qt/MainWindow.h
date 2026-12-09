@@ -93,6 +93,7 @@ public slots:
 
 protected:
     // QWidget
+    void closeEvent(QCloseEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dropEvent(QDropEvent* event) override;
@@ -122,7 +123,7 @@ private slots:
     void setLocation();
     void setSortAscendingPref(bool b);
     void toggleSpeedMode();
-    void toggleWindows(bool do_show);
+    void toggleWindow();
     void trayActivated(QSystemTrayIcon::ActivationReason reason);
 
 private:

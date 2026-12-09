@@ -259,7 +259,7 @@ inline constexpr auto PrefControls = std::array{
 
 // Whether the app starts as a tray icon alone: when `asked`, e.g. on its command line, or by the
 // `start_minimized` pref, and only while that pref's control is enabled, i.e. the tray icon is on.
-// A client also needs a tray to put the icon in.
+// `next_presence()` still opens the window if no tray shows the icon.
 [[nodiscard]] bool starts_minimized(Prefs const& prefs, bool asked);
 
 // The days of the week in ISO 8601 order, so a day's index is its ISO weekday less one.

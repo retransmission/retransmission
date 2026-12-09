@@ -39,6 +39,11 @@
 #endif
 #endif
 
+#if defined(HAVE_APPINDICATOR) && defined(GDK_WINDOWING_X11)
+// last, so that Xlib's macros, such as `None`, can't clash with names in the other headers
+#include <gdk/gdkx.h>
+#endif
+
 #ifdef HAVE_APPINDICATOR
 #define TR_SYS_TRAY_IMPL_APPINDICATOR
 #elif !GTKMM_CHECK_VERSION(4, 0, 0)
@@ -72,6 +77,7 @@ public:
 
     void refresh();
     void set_shutting_down(std::string const& message);
+    [[nodiscard]] bool is_shown() const;
 
 private:
     static void activated();
@@ -110,6 +116,23 @@ void SystemTrayIcon::Impl::set_shutting_down(std::string const& message)
     menu_->set_sensitive(false);
 }
 
+bool SystemTrayIcon::Impl::is_shown() const
+{
+    auto connected = gboolean{ FALSE };
+    g_object_get(indicator_, "connected", &connected, nullptr);
+    if (connected != FALSE) {
+        return true;
+    }
+
+    // Without a StatusNotifier host, AppIndicator falls back to an XEmbed icon, which only X11 has.
+    // Nothing says whether a tray took that icon, so on X11 it counts as shown.
+#if defined(GDK_WINDOWING_X11)
+    return GDK_IS_X11_DISPLAY(gdk_display_get_default()) != FALSE;
+#else
+    return false;
+#endif
+}
+
 #elif defined(TR_SYS_TRAY_IMPL_STATUS_ICON)
 
 SystemTrayIcon::Impl::~Impl() = default;
@@ -133,6 +156,11 @@ void SystemTrayIcon::Impl::set_shutting_down(std::string const& message)
 {
     icon_->set_tooltip_text(message);
     menu_->set_sensitive(false);
+}
+
+bool SystemTrayIcon::Impl::is_shown() const
+{
+    return icon_->is_embedded();
 }
 
 #else
@@ -177,6 +205,16 @@ void SystemTrayIcon::set_shutting_down([[maybe_unused]] std::string const& messa
 {
 #if !defined(TR_SYS_TRAY_IMPL_NONE)
     impl_->set_shutting_down(message);
+#endif
+}
+
+// NOLINTNEXTLINE(readability-convert-member-functions-to-static): it reads `impl_` where a tray can exist
+bool SystemTrayIcon::is_shown() const
+{
+#if !defined(TR_SYS_TRAY_IMPL_NONE)
+    return impl_->is_shown();
+#else
+    return false;
 #endif
 }
 

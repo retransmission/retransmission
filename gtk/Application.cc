@@ -38,6 +38,7 @@
 #include <libtransmission-app/startup-coordinator.h>
 #include <libtransmission-app/torrent-actions.h>
 #include <libtransmission-app/watch-dir.h>
+#include <libtransmission-app/window-presence.h>
 
 #include <libtransmission/api-compat.h>
 #include <libtransmission/converters.h>
@@ -193,6 +194,8 @@ private:
     void presentMainWindow(Glib::ustring const& activation_token = {});
     void hideMainWindow();
     void toggleMainWindow();
+    [[nodiscard]] tr::app::WindowState main_window_state() const;
+    [[nodiscard]] bool tray_shown() const;
 
     bool winclose();
 
@@ -245,7 +248,7 @@ private:
     tr::app::Prefs& prefs_;
     bool const start_paused_;
     bool const start_iconified_;
-    bool is_iconified_ = false;
+    bool is_hidden_ = false; // hidden to the tray
 
     Glib::RefPtr<Gtk::Builder> ui_builder_;
 
@@ -601,7 +604,7 @@ void Application::Impl::on_activate()
     /* GApplication emits an 'activate' signal when bootstrapping the primary.
      * Ordinarily we handle that by presenting the main window, but if app_setup()
      * hid the window in the notification area, ignore that initial signal... */
-    if (is_iconified_ && activation_count_ == 1) {
+    if (is_hidden_ && activation_count_ == 1) {
         return;
     }
 
@@ -709,8 +712,9 @@ void Application::Impl::app_setup()
     timer_ = Glib::signal_timeout().connect_seconds(sigc::mem_fun(*this, &Impl::update_model_loop), RefreshIntervalSeconds);
     update_model_once();
 
-    // Hide the window only behind an icon that can bring it back.
-    if (start_iconified_ && icon_ != nullptr) {
+    // A GTK 3 tray takes the icon only after launch, so here the icon's existence stands in for its being shown.
+    auto const asked = start_iconified_ ? tr::app::WindowState::Hidden : tr::app::WindowState::Shown;
+    if (tr::app::next_presence(asked, tr::app::WindowEvent::Launch, icon_ != nullptr) == tr::app::WindowPresence::HideToTray) {
         hideMainWindow();
     } else {
         wind_->show();
@@ -739,8 +743,8 @@ void Application::Impl::presentMainWindow(Glib::ustring const& activation_token)
 
     gtr_action_set_toggled("toggle-main-window", true);
 
-    if (is_iconified_) {
-        is_iconified_ = false;
+    if (is_hidden_) {
+        is_hidden_ = false;
 
         gtr_window_set_skip_taskbar_hint(*wind_, false);
     }
@@ -760,7 +764,7 @@ void Application::Impl::hideMainWindow()
 
     gtr_window_set_skip_taskbar_hint(*wind_, true);
     gtr_widget_set_visible(*wind_, false);
-    is_iconified_ = true;
+    is_hidden_ = true;
 }
 
 void Application::Impl::toggleMainWindow()
@@ -769,19 +773,44 @@ void Application::Impl::toggleMainWindow()
         return;
     }
 
-    if (is_iconified_) {
-        presentMainWindow();
-    } else {
+    auto const presence = tr::app::next_presence(main_window_state(), tr::app::WindowEvent::TrayActivated, tray_shown());
+    if (presence == tr::app::WindowPresence::HideToTray) {
         hideMainWindow();
+    } else {
+        presentMainWindow();
     }
+}
+
+tr::app::WindowState Application::Impl::main_window_state() const
+{
+    if (is_hidden_) {
+        return tr::app::WindowState::Hidden;
+    }
+
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    auto* const surface = Glib::unwrap(wind_->get_surface());
+    auto const is_minimized = GDK_IS_TOPLEVEL(surface) != FALSE &&
+        (gdk_toplevel_get_state(GDK_TOPLEVEL(surface)) & GDK_TOPLEVEL_STATE_MINIMIZED) != 0;
+#else
+    auto const gdk_window = wind_->get_window();
+    auto const is_minimized = gdk_window != nullptr && (gdk_window->get_state() & Gdk::WINDOW_STATE_ICONIFIED) != 0;
+#endif
+
+    return is_minimized ? tr::app::WindowState::Minimized : tr::app::WindowState::Shown;
+}
+
+bool Application::Impl::tray_shown() const
+{
+    return icon_ != nullptr && icon_->is_shown();
 }
 
 bool Application::Impl::winclose()
 {
-    if (icon_ != nullptr) {
-        gtr_action_activate("toggle-main-window");
-    } else {
+    auto const presence = tr::app::next_presence(main_window_state(), tr::app::WindowEvent::CloseRequested, tray_shown());
+    if (presence == tr::app::WindowPresence::Quit) {
         on_app_exit();
+    } else {
+        hideMainWindow();
     }
 
     return true; /* don't propagate event further */

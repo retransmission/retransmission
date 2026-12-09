@@ -21,6 +21,7 @@
 
 #include <QActionGroup> // unqualified: QtWidgets on Qt5, QtGui on Qt6
 #include <QtGui/QClipboard>
+#include <QtGui/QCloseEvent>
 #include <QtGui/QDesktopServices>
 #include <QtGui/QIcon>
 #include <QtGui/QPainter>
@@ -41,6 +42,7 @@
 #include "libtransmission-app/remove-prompt.h"
 #include "libtransmission-app/torrent-actions.h"
 #include "libtransmission-app/torrent.h"
+#include "libtransmission-app/window-presence.h"
 
 #include "AboutDialog.h"
 #include "Application.h"
@@ -69,6 +71,21 @@ namespace
 
 char const* const StatsModeKey = "stats-mode";
 char const* const SortModeKey = "sort-mode";
+
+[[nodiscard]] tr::app::WindowState window_state_of(QWidget const& window)
+{
+    if (!window.isVisible()) {
+        return tr::app::WindowState::Hidden;
+    }
+
+    return window.isMinimized() ? tr::app::WindowState::Minimized : tr::app::WindowState::Shown;
+}
+
+// whether the desktop shows `icon`, so that clicking it can bring back a hidden window
+[[nodiscard]] bool is_shown(QSystemTrayIcon const& icon)
+{
+    return icon.isVisible() && QSystemTrayIcon::isSystemTrayAvailable();
+}
 
 } // namespace
 
@@ -217,10 +234,10 @@ MainWindow::MainWindow(Session& session, Prefs& prefs, TorrentModel& model, bool
     tray_icon_.setIcon(QIcon::fromTheme(QStringLiteral(TR_PROJ_APPNAME "-tray-icon"), QApplication::windowIcon()));
 
     connect(&prefs_, qOverload<tr_quark>(&Prefs::changed), this, &MainWindow::refreshPref);
-    connect(ui_.action_ShowMainWindow, &QAction::triggered, this, &MainWindow::toggleWindows);
+    connect(ui_.action_ShowMainWindow, &QAction::triggered, this, &MainWindow::toggleWindow);
     connect(&tray_icon_, &QSystemTrayIcon::activated, this, &MainWindow::trayActivated);
-
-    toggleWindows(!minimized);
+    // closeEvent() decides whether closing the window quits
+    QApplication::setQuitOnLastWindowClosed(false);
 
     initStatusBar();
     auto* filter_bar = new FilterBar{ prefs_, session_.torrents() };
@@ -255,6 +272,12 @@ MainWindow::MainWindow(Session& session, Prefs& prefs, TorrentModel& model, bool
     });
     for (auto const key : InitKeys) {
         refreshPref(key);
+    }
+
+    // after TR_KEY_show_notification_area_icon has shown the tray icon or not
+    auto const asked = minimized ? tr::app::WindowState::Hidden : tr::app::WindowState::Shown;
+    if (tr::app::next_presence(asked, tr::app::WindowEvent::Launch, is_shown(tray_icon_)) == tr::app::WindowPresence::Present) {
+        presentWindow();
     }
 
     auto refresh_status_soon = [this] {
@@ -1004,39 +1027,42 @@ void MainWindow::presentWindow(QString const& activation_token)
         qputenv("XDG_ACTIVATION_TOKEN", activation_token.toUtf8());
     }
 
-    toggleWindows(true);
+    if (!isVisible()) {
+        show();
+    }
+
+    if (isMinimized()) {
+        showNormal();
+    }
+
+    raise();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 4, 0)
+    this->activateWindow();
+#else
+    QApplication::setActiveWindow(this);
+#endif
 }
 
-void MainWindow::toggleWindows(bool do_show)
+void MainWindow::toggleWindow()
 {
-    if (!do_show) {
+    auto const presence = tr::app::next_presence(
+        window_state_of(*this),
+        tr::app::WindowEvent::TrayActivated,
+        is_shown(tray_icon_));
+    if (presence == tr::app::WindowPresence::HideToTray) {
         hide();
     } else {
-        if (!isVisible()) {
-            show();
-        }
-
-        if (isMinimized()) {
-            showNormal();
-        }
-
-        raise();
-#if QT_VERSION >= QT_VERSION_CHECK(6, 4, 0)
-        this->activateWindow();
-#else
-        QApplication::setActiveWindow(this);
-#endif
+        presentWindow();
     }
+
+    // A click on the tray menu's item flips its check, whatever the window did.
+    ui_.action_ShowMainWindow->setChecked(isVisible());
 }
 
 void MainWindow::trayActivated(QSystemTrayIcon::ActivationReason reason)
 {
     if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) {
-        if (isMinimized()) {
-            toggleWindows(true);
-        } else {
-            toggleWindows(!isVisible());
-        }
+        toggleWindow();
     }
 }
 
@@ -1093,7 +1119,6 @@ void MainWindow::refreshPref(tr_quark const key)
     case TR_KEY_show_notification_area_icon:
         b = prefs_.get<bool>(key);
         tray_icon_.setVisible(b);
-        QApplication::setQuitOnLastWindowClosed(!b);
         refreshSoon(RefreshTrayIcon);
         break;
 
@@ -1440,6 +1465,17 @@ bool MainWindow::event(QEvent* e)
 /***
 ****
 ***/
+
+void MainWindow::closeEvent(QCloseEvent* const event)
+{
+    // Qt hides the window, and quits if told to once no other top-level window is left.
+    auto const presence = tr::app::next_presence(
+        window_state_of(*this),
+        tr::app::WindowEvent::CloseRequested,
+        is_shown(tray_icon_));
+    QApplication::setQuitOnLastWindowClosed(presence == tr::app::WindowPresence::Quit);
+    QMainWindow::closeEvent(event);
+}
 
 void MainWindow::contextMenuEvent(QContextMenuEvent* event)
 {
