@@ -429,6 +429,52 @@ TEST(Crypto, arc4ChunkedAndInPlace)
     EXPECT_EQ(input, in_place);
 }
 
+TEST(Crypto, arc4EveryChunkLength)
+{
+    // process() takes eight bytes at a time, then the rest singly
+    auto constexpr MaxChunk = size_t{ 48U };
+    auto input = std::array<std::byte, 1200>{};
+    for (size_t i = 0; i < std::size(input); ++i) {
+        input[i] = static_cast<std::byte>((i * 7U) % 256U);
+    }
+    auto whole = tr_arc4{};
+    auto chunked = tr_arc4{};
+    for (auto* const cipher : { &whole, &chunked }) {
+        cipher->init(SomeHash);
+        cipher->discard(1024U);
+    }
+    auto expected = decltype(input){};
+    whole.process(input, expected);
+
+    auto actual = decltype(input){};
+    auto src = std::span<std::byte const>{ input };
+    auto tgt = std::span<std::byte>{ actual };
+    for (size_t length = 0; length <= MaxChunk; ++length) {
+        ASSERT_GE(std::size(src), length);
+        chunked.process(src.first(length), tgt.first(length));
+        src = src.subspan(length);
+        tgt = tgt.subspan(length);
+    }
+    chunked.process(src, tgt);
+    EXPECT_EQ(expected, actual);
+}
+
+TEST(Crypto, arc4AtCompileTime)
+{
+    // constant evaluation cannot use std::memcpy()
+    static auto constexpr Output = [] {
+        auto constexpr Key = std::array{ std::byte{ 1 }, std::byte{ 2 }, std::byte{ 3 }, std::byte{ 4 }, std::byte{ 5 } };
+        auto cipher = tr_arc4{};
+        cipher.init(Key);
+        auto output = std::array<std::byte, 16>{};
+        cipher.process(output, output);
+        return output;
+    }();
+    // RFC 6229's first vector for this key
+    auto constexpr Expected = "\xb2\x39\x63\x05\xf0\x3d\xc0\x27\xcc\xc3\x52\x4a\x0a\x11\x18\xa8"sv;
+    EXPECT_TRUE(std::ranges::equal(std::as_bytes(std::span{ Expected }), Output));
+}
+
 TEST(Crypto, sha1)
 {
     auto hash1 = tr_sha1::digest("test"sv);
