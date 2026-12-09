@@ -38,12 +38,12 @@ namespace
 {
 
 using namespace std::literals;
+using tr::app::DetailsPart;
+using tr::app::DetailsParts;
 using tr::app::LabelsField;
 using tr::app::OptionNumber;
 using tr::app::Session;
-using tr::app::Torrent;
 using tr::app::TorrentDetails;
-using tr::app::TorrentFieldSet;
 using tr::app::TorrentKeySet;
 using tr::app::TorrentLabels;
 using tr::app::TorrentList;
@@ -106,17 +106,50 @@ TEST_F(AppTorrentDetailsTest, pollsTheShownTorrentsStats)
     details.set_ids({ 2 });
     std::ignore = take_requests(1U);
 
-    auto fired = std::vector<TorrentFieldSet>{};
-    auto const tag = details.changed.connect_scoped([&fired](TorrentFieldSet const& fields) { fired.push_back(fields); });
+    auto fired = std::vector<DetailsParts>{};
+    auto const tag = details.changed.connect_scoped([&fired](DetailsParts const& parts) { fired.push_back(parts); });
 
     timer.fire();
-    // even with no field changed, the view redraws for the time that passed
-    EXPECT_EQ(std::vector{ Torrent::all_fields() }, fired);
+    // even with no field changed, the parts with text relative to the current time redraw
+    EXPECT_EQ((std::vector{ DetailsParts{ DetailsPart::Info, DetailsPart::Trackers } }), fired);
 
+    // until the view says which part it shows, a poll asks for everything
     auto const requests = take_requests(1U);
     ASSERT_EQ(1U, std::size(requests));
     EXPECT_EQ(field_names(TorrentKeySet::DetailStats), requests.front().fields);
     EXPECT_EQ((Ids{ 2 }), requests.front().ids);
+}
+
+// the peers and trackers cost the session the most to send, so they wait for their tab
+TEST_F(AppTorrentDetailsTest, pollsThePeersAndTrackersOnlyWhileTheirPartIsShown)
+{
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    auto const& timer = *timer_maker_.timers().front();
+    details.set_ids({ 2 });
+    std::ignore = take_requests(1U);
+
+    details.show_part(DetailsPart::Info);
+    timer.fire();
+    auto requests = take_requests(1U);
+    ASSERT_EQ(1U, std::size(requests));
+    EXPECT_EQ(field_names(TorrentKeySet::DetailPoll), requests.front().fields);
+
+    // a part's tab that comes into view gets its data at once
+    details.show_part(DetailsPart::Peers);
+    requests = take_requests(1U);
+    ASSERT_EQ(1U, std::size(requests));
+    EXPECT_EQ(field_names(TorrentKeySet::DetailPollPeers), requests.front().fields);
+
+    // one request per poll
+    timer.fire();
+    requests = take_requests(1U);
+    ASSERT_EQ(1U, std::size(requests));
+    EXPECT_EQ(field_names(TorrentKeySet::DetailPollPeers), requests.front().fields);
+
+    details.show_part(DetailsPart::Trackers);
+    requests = take_requests(1U);
+    ASSERT_EQ(1U, std::size(requests));
+    EXPECT_EQ(field_names(TorrentKeySet::DetailPollTrackers), requests.front().fields);
 }
 
 TEST_F(AppTorrentDetailsTest, torrentsAreTheShownOnesInTheList)
@@ -235,8 +268,8 @@ TEST_F(AppTorrentDetailsTest, aReinsertAfterClearReFetchesTheShownTorrentsDetail
     details.set_ids({ 1 });
     std::ignore = take_requests(1U);
 
-    auto fired = TorrentFieldSet{};
-    auto const tag = details.changed.connect_scoped([&fired](TorrentFieldSet const& fields) { fired |= fields; });
+    auto fired = DetailsParts{};
+    auto const tag = details.changed.connect_scoped([&fired](DetailsParts const& parts) { fired |= parts; });
 
     session_.torrents().clear();
     update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv))));
@@ -245,7 +278,7 @@ TEST_F(AppTorrentDetailsTest, aReinsertAfterClearReFetchesTheShownTorrentsDetail
     ASSERT_EQ(1U, std::size(requests));
     EXPECT_EQ(field_names(TorrentKeySet::DetailAll), requests.front().fields);
     EXPECT_EQ((Ids{ 1 }), requests.front().ids);
-    EXPECT_EQ(Torrent::all_fields(), fired);
+    EXPECT_EQ(DetailsParts::all(), fired);
 }
 
 TEST_F(AppTorrentDetailsTest, changedNamesTheShownTorrentsChangedFields)
@@ -255,14 +288,18 @@ TEST_F(AppTorrentDetailsTest, changedNamesTheShownTorrentsChangedFields)
     auto details = TorrentDetails{ session_, timer_maker_ };
     details.set_ids({ 1 });
 
-    auto fired = std::vector<TorrentFieldSet>{};
-    auto const tag = details.changed.connect_scoped([&fired](TorrentFieldSet const& fields) { fired.push_back(fields); });
+    auto fired = std::vector<DetailsParts>{};
+    auto const tag = details.changed.connect_scoped([&fired](DetailsParts const& parts) { fired.push_back(parts); });
 
-    update_list(make_list(make_row(2, kv(TR_KEY_rate_download, 100))));
+    update_list(make_list(make_row(2, kv(TR_KEY_peer_limit, 9))));
     EXPECT_TRUE(std::empty(fired));
 
-    update_list(make_list(make_row(1, kv(TR_KEY_rate_download, 100)), make_row(2, kv(TR_KEY_peer_limit, 9))));
-    EXPECT_EQ(std::vector{ Torrent::fields<TR_KEY_rate_download>() }, fired);
+    // no part shows the speed
+    update_list(make_list(make_row(1, kv(TR_KEY_rate_download, 100))));
+    EXPECT_TRUE(std::empty(fired));
+
+    update_list(make_list(make_row(1, kv(TR_KEY_peer_limit, 8)), make_row(2, kv(TR_KEY_name, "charlie"sv))));
+    EXPECT_EQ(std::vector{ DetailsParts{ DetailsPart::Options } }, fired);
 }
 
 TEST_F(AppTorrentDetailsTest, aShownTorrentsRemovalChangesEveryField)
@@ -272,14 +309,14 @@ TEST_F(AppTorrentDetailsTest, aShownTorrentsRemovalChangesEveryField)
     auto details = TorrentDetails{ session_, timer_maker_ };
     details.set_ids({ 1 });
 
-    auto fired = std::vector<TorrentFieldSet>{};
-    auto const tag = details.changed.connect_scoped([&fired](TorrentFieldSet const& fields) { fired.push_back(fields); });
+    auto fired = std::vector<DetailsParts>{};
+    auto const tag = details.changed.connect_scoped([&fired](DetailsParts const& parts) { fired.push_back(parts); });
 
     update_list({}, Ids{ 2 });
     EXPECT_TRUE(std::empty(fired));
 
     update_list({}, Ids{ 1 });
-    EXPECT_EQ(std::vector{ Torrent::all_fields() }, fired);
+    EXPECT_EQ(std::vector{ DetailsParts::all() }, fired);
     EXPECT_TRUE(std::empty(details.torrents()));
 }
 
@@ -292,8 +329,8 @@ TEST_F(AppTorrentDetailsTest, editsArePendingUntilTheSessionAnswersThemAll)
     std::ignore = take_requests(1U);
     EXPECT_FALSE(details.edits_pending());
 
-    auto fired = std::vector<TorrentFieldSet>{};
-    auto const tag = details.changed.connect_scoped([&fired](TorrentFieldSet const& fields) { fired.push_back(fields); });
+    auto fired = std::vector<DetailsParts>{};
+    auto const tag = details.changed.connect_scoped([&fired](DetailsParts const& parts) { fired.push_back(parts); });
 
     // each set's tag fires once its re-fetch lands, whoever sent it
     auto sets_done = size_t{};
@@ -322,7 +359,7 @@ TEST_F(AppTorrentDetailsTest, editsArePendingUntilTheSessionAnswersThemAll)
     EXPECT_TRUE(details.options());
 
     // one redraw, for the editable widgets that held the user's edits
-    EXPECT_EQ(std::vector{ Torrent::all_fields() }, fired);
+    EXPECT_EQ(std::vector{ DetailsParts::all() }, fired);
 }
 
 // A stop answers the edits it cut short, so the view stops holding its widgets

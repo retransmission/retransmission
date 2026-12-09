@@ -23,6 +23,7 @@
 #include "libtransmission/transmission.h" // tr_torrent_id_t
 
 #include "libtransmission-app/session.h"
+#include "libtransmission-app/torrent-info.h"
 #include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent-list.h"
 #include "libtransmission-app/torrent.h"
@@ -38,6 +39,52 @@ namespace
 {
     constexpr auto Max = double{ std::numeric_limits<int>::max() };
     return static_cast<int>(std::min(speed.count(Torrent::Speed::Units::KByps), Max));
+}
+
+// what a poll asks for while the view shows `part`; everything until the view says
+[[nodiscard]] constexpr TorrentKeySet poll_keys(std::optional<DetailsPart> const part) noexcept
+{
+    if (!part) {
+        return TorrentKeySet::DetailStats;
+    }
+
+    switch (*part) {
+    case DetailsPart::Peers:
+        return TorrentKeySet::DetailPollPeers;
+    case DetailsPart::Trackers:
+        return TorrentKeySet::DetailPollTrackers;
+    default:
+        return TorrentKeySet::DetailPoll;
+    }
+}
+
+// the parts that show any of `fields`
+[[nodiscard]] DetailsParts parts_showing(TorrentFieldSet const& fields) noexcept
+{
+    auto const shows = [&fields](TorrentFieldSet const& part_fields) {
+        return (fields & part_fields).any();
+    };
+
+    auto parts = DetailsParts{};
+    if (shows(Torrent::fields<TR_KEY_name>())) {
+        parts |= { DetailsPart::Title };
+    }
+    if (shows(TorrentInfo::Fields)) {
+        parts |= { DetailsPart::Info };
+    }
+    if (shows(TorrentOptions::Fields)) {
+        parts |= { DetailsPart::Options };
+    }
+    if (shows(Torrent::fields<TR_KEY_peers, TR_KEY_webseeds_ex>())) {
+        parts |= { DetailsPart::Peers };
+    }
+    if (shows(Torrent::fields<TR_KEY_tracker_stats>())) {
+        parts |= { DetailsPart::Trackers };
+    }
+    if (shows(Torrent::fields<TR_KEY_files>())) {
+        parts |= { DetailsPart::Files };
+    }
+    return parts;
 }
 
 } // namespace
@@ -180,10 +227,24 @@ void TorrentDetails::set_labels(LabelsField& field, std::string_view const text)
     }
 }
 
+void TorrentDetails::show_part(DetailsPart const part)
+{
+    auto const was = std::exchange(shown_part_, part);
+    if (was == part) {
+        return;
+    }
+
+    // what the poll skipped while the part was hidden
+    if (auto const keys = poll_keys(part); keys != TorrentKeySet::DetailPoll) {
+        session_.refresh_torrents(ids_, keys);
+    }
+}
+
 void TorrentDetails::poll()
 {
-    session_.refresh_torrents(ids_, TorrentKeySet::DetailStats);
-    changed(Torrent::all_fields());
+    session_.refresh_torrents(ids_, poll_keys(shown_part_));
+
+    changed(DetailsParts{ DetailsPart::Info, DetailsPart::Trackers });
 }
 
 void TorrentDetails::track(Session::Tag const tag)
@@ -200,7 +261,7 @@ void TorrentDetails::on_set_done(Session::Tag const tag)
     // were. Either way the view's editable widgets now hold what the list doesn't, so redraw
     // them even when no field changed.
     if (std::erase(pending_, tag) > 0U && !edits_pending()) {
-        changed(Torrent::all_fields());
+        changed(DetailsParts::all());
     }
 }
 
@@ -228,7 +289,7 @@ void TorrentDetails::on_torrents_changed(TorrentList::Changes const& changes)
     session_.refresh_torrents(std::move(inserted), TorrentKeySet::DetailAll);
 
     if (had_inserted || std::ranges::any_of(changes.removed, [this](tr_torrent_id_t const id) { return is_shown(id); })) {
-        changed(Torrent::all_fields());
+        changed(DetailsParts::all());
         return;
     }
 
@@ -239,8 +300,8 @@ void TorrentDetails::on_torrents_changed(TorrentList::Changes const& changes)
         }
     }
 
-    if (fields.any()) {
-        changed(fields);
+    if (auto const parts = parts_showing(fields); !parts.empty()) {
+        changed(parts);
     }
 }
 

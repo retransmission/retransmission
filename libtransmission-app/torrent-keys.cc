@@ -91,14 +91,14 @@ constexpr auto DetailInfoKeys = std::to_array<tr_quark>({
     TR_KEY_trackers,
 });
 
+// The details dialog's changing fields but its peers and trackers.
 // `edit_date` rides along so a `torrent_set` that edits the metainfo, e.g. labels
 // or trackers, reports `TorrentList::Changes::edited` from its own re-fetch.
 // `labels` and `tracker_list` ride along so such a set shows its result from that
 // re-fetch even when `edit_date` did not move: two edits within a second share a
-// date. (`tracker_stats` already carries the trackers.) The seed ratio keys ride
-// along so the dialog's ratio widgets settle on that re-fetch too, instead of
-// showing the old limit until the next list poll.
-constexpr auto DetailStatsKeys = std::to_array<tr_quark>({
+// date. The seed ratio keys ride along so the dialog's ratio widgets settle on that
+// re-fetch too, instead of showing the old limit until the next list poll.
+constexpr auto DetailPollKeys = std::to_array<tr_quark>({
     TR_KEY_activity_date,
     TR_KEY_bandwidth_priority,
     TR_KEY_corrupt_ever,
@@ -114,17 +114,26 @@ constexpr auto DetailStatsKeys = std::to_array<tr_quark>({
     TR_KEY_id,
     TR_KEY_labels,
     TR_KEY_peer_limit,
-    TR_KEY_peers,
     TR_KEY_seed_idle_limit,
     TR_KEY_seed_idle_mode,
     TR_KEY_seed_ratio_limit,
     TR_KEY_seed_ratio_mode,
     TR_KEY_start_date,
     TR_KEY_tracker_list,
-    TR_KEY_tracker_stats,
     TR_KEY_upload_limit,
     TR_KEY_upload_limited,
+});
+
+// what `DetailPollPeers` and `DetailPollTrackers` add to `DetailPollKeys`
+constexpr auto DetailPeersKeys = std::to_array<tr_quark>({
+    TR_KEY_id,
+    TR_KEY_peers,
     TR_KEY_webseeds_ex,
+});
+
+constexpr auto DetailTrackersKeys = std::to_array<tr_quark>({
+    TR_KEY_id,
+    TR_KEY_tracker_stats,
 });
 
 constexpr auto RenameKeys = std::to_array<tr_quark>({
@@ -153,6 +162,10 @@ template<auto Lhs, auto Rhs>
     return keys;
 }
 
+constexpr auto DetailPollPeersKeys = merge_keys<DetailPollKeys, DetailPeersKeys>();
+constexpr auto DetailPollTrackersKeys = merge_keys<DetailPollKeys, DetailTrackersKeys>();
+constexpr auto DetailStatsKeys = merge_keys<DetailPollPeersKeys, DetailPollTrackersKeys>();
+
 constexpr auto MainAllKeys = merge_keys<MainInfoKeys, MainStatsKeys>();
 constexpr auto DetailAllKeys = merge_keys<DetailInfoKeys, DetailStatsKeys>();
 
@@ -173,6 +186,9 @@ static_assert(is_valid_key_set(DetailInfoKeys));
 static_assert(is_valid_key_set(DetailStatsKeys));
 static_assert(is_valid_key_set(DetailAllKeys));
 static_assert(is_valid_key_set(RenameKeys));
+static_assert(is_valid_key_set(DetailPollKeys));
+static_assert(is_valid_key_set(DetailPollPeersKeys));
+static_assert(is_valid_key_set(DetailPollTrackersKeys));
 
 } // namespace
 
@@ -193,6 +209,12 @@ std::span<tr_quark const> torrent_keys(TorrentKeySet const set) noexcept
         return DetailAllKeys;
     case TorrentKeySet::Rename:
         return RenameKeys;
+    case TorrentKeySet::DetailPoll:
+        return DetailPollKeys;
+    case TorrentKeySet::DetailPollPeers:
+        return DetailPollPeersKeys;
+    case TorrentKeySet::DetailPollTrackers:
+        return DetailPollTrackersKeys;
     }
 
     return {};

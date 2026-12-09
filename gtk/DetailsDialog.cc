@@ -85,6 +85,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits> // std::is_floating_point_v
+#include <utility> // std::pair
 #include <variant>
 
 using namespace std::literals;
@@ -257,8 +258,8 @@ public:
 
     void set_torrents(std::vector<tr_torrent_id_t> const& torrent_ids);
 
-    // redraws the tabs that show `fields`, or closes the dialog once its torrents are gone
-    void refresh(tr::app::TorrentFieldSet const& fields = tr::app::Torrent::all_fields());
+    // redraws `parts`, or closes the dialog once its torrents are gone
+    void refresh(tr::app::DetailsParts const& parts = tr::app::DetailsParts::all());
 
 private:
     void info_page_init(Glib::RefPtr<Gtk::Builder> const& builder);
@@ -1384,7 +1385,7 @@ void DetailsDialog::Impl::onScrapeToggled()
     tr_quark const key = TR_KEY_show_tracker_scrapes;
     bool const value = scrape_check_->get_active();
     core_->set_pref(key, value);
-    refresh();
+    refresh(tr::app::DetailsParts{ tr::app::DetailsPart::Trackers });
 }
 
 void DetailsDialog::Impl::onBackupToggled()
@@ -1614,9 +1615,9 @@ void DetailsDialog::Impl::tracker_page_init(Glib::RefPtr<Gtk::Builder> const& /*
 *****  DIALOG
 ****/
 
-void DetailsDialog::Impl::refresh(tr::app::TorrentFieldSet const& fields)
+void DetailsDialog::Impl::refresh(tr::app::DetailsParts const& parts)
 {
-    using tr::app::Torrent;
+    using tr::app::DetailsPart;
 
     auto const torrents = details_.torrents();
 
@@ -1626,22 +1627,22 @@ void DetailsDialog::Impl::refresh(tr::app::TorrentFieldSet const& fields)
         return;
     }
 
-    if ((fields & Torrent::fields<TR_KEY_name>()).any()) {
+    if (parts.contains(DetailsPart::Title)) {
         refreshTitle(torrents);
     }
-    if ((fields & tr::app::TorrentInfo::Fields).any()) {
+    if (parts.contains(DetailsPart::Info)) {
         refreshInfo(torrents);
     }
-    if ((fields & Torrent::fields<TR_KEY_peers, TR_KEY_webseeds_ex>()).any()) {
+    if (parts.contains(DetailsPart::Peers)) {
         refreshPeers(torrents);
     }
-    if ((fields & Torrent::fields<TR_KEY_tracker_stats>()).any()) {
+    if (parts.contains(DetailsPart::Trackers)) {
         refreshTracker(torrents);
     }
-    if ((fields & Torrent::fields<TR_KEY_files>()).any()) {
+    if (parts.contains(DetailsPart::Files)) {
         refreshFiles();
     }
-    if ((fields & tr::app::TorrentOptions::Fields).any()) {
+    if (parts.contains(DetailsPart::Options)) {
         refreshOptions();
     }
 }
@@ -1781,9 +1782,30 @@ DetailsDialog::Impl::Impl(
 
     details_changed_tag_ = details_.changed.connect_scoped(&Impl::refresh, this);
 
+    // the details learn which page is shown
+    using tr::app::DetailsPart;
+    auto const page_parts = std::array{
+        std::pair{ gtr_get_widget<Gtk::Widget>(builder, "info_page_layout"), DetailsPart::Info },
+        std::pair{ gtr_get_widget<Gtk::Widget>(builder, "peers_page_layout"), DetailsPart::Peers },
+        std::pair{ gtr_get_widget<Gtk::Widget>(builder, "trackers_page_layout"), DetailsPart::Trackers },
+        std::pair{ gtr_get_widget<Gtk::Widget>(builder, "files_page_layout"), DetailsPart::Files },
+        std::pair{ gtr_get_widget<Gtk::Widget>(builder, "options_page_layout"), DetailsPart::Options },
+    };
+    auto const show_page = [this, page_parts](Gtk::Widget const* const page) {
+        for (auto const& [page_widget, part] : page_parts) {
+            if (page_widget == page) {
+                details_.show_part(part);
+            }
+        }
+    };
+
     auto* const n = gtr_get_widget<Gtk::Notebook>(builder, "dialog_pages");
     n->set_current_page(static_cast<int>(last_page_));
-    n->signal_switch_page().connect([](Gtk::Widget* /*page*/, guint page_number) { last_page_ = page_number; });
+    show_page(n->get_nth_page(n->get_current_page()));
+    n->signal_switch_page().connect([show_page](Gtk::Widget* const page, guint const page_number) {
+        last_page_ = page_number;
+        show_page(page);
+    });
 }
 
 void DetailsDialog::set_torrents(std::vector<tr_torrent_id_t> const& ids)
