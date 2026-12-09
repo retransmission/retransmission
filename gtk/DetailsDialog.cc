@@ -1460,7 +1460,7 @@ void DetailsDialog::Impl::onBackupToggled()
 namespace
 {
 
-using TrackerTextForm = tr::app::TrackerTextForm;
+using tr::app::TrackerTextForm;
 
 // Takes trackers as text: new URLs to add, or a torrent's list to edit. Stays open until
 // the session takes the edit, so a bad line or a refused edit can be fixed.

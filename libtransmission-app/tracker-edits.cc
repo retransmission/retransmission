@@ -83,7 +83,7 @@ TrackerEdit plan_tracker_add(std::span<Torrent const* const> const torrents, std
 {
     auto added = tr_announce_list{};
     if (auto error = tr_announce_list::ParseError{}; !added.parse(text, &error)) {
-        return { .error = std::move(error) };
+        return { .sets = {}, .error = std::move(error) };
     }
 
     auto sets = SetBuilder{};
@@ -104,14 +104,14 @@ TrackerEdit plan_tracker_add(std::span<Torrent const* const> const torrents, std
         }
     }
 
-    return { .sets = std::move(sets).take() };
+    return { .sets = std::move(sets).take(), .error = {} };
 }
 
 TrackerEdit plan_tracker_replace(Torrent const& torrent, std::string_view const text)
 {
     auto wanted = tr_announce_list{};
     if (auto error = tr_announce_list::ParseError{}; !wanted.parse(text, &error)) {
-        return { .error = std::move(error) };
+        return { .sets = {}, .error = std::move(error) };
     }
 
     auto const list = reported_list(torrent);
@@ -120,7 +120,7 @@ TrackerEdit plan_tracker_replace(Torrent const& torrent, std::string_view const 
     }
 
     if (auto after = wanted.to_string(); after != list->to_string()) {
-        return { .sets = { { .ids = { torrent.id() }, .tracker_list = std::move(after) } } };
+        return { .sets = { { .ids = { torrent.id() }, .tracker_list = std::move(after) } }, .error = {} };
     }
 
     return {};
