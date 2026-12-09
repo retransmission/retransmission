@@ -26,11 +26,11 @@
 #include "libtransmission/types.h" // tr_sched_day
 
 #include "libtransmission-app/option-ranges.h"
+#include "libtransmission-app/prefs.h"
 
 namespace tr::app
 {
 
-class Prefs;
 class Session;
 
 // When an edit in a preferences control reaches `Prefs`, and so the session.
