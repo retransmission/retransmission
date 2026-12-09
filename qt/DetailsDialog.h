@@ -108,6 +108,7 @@ private slots:
     void onOpenRequested(std::string const& subpath, tr::app::PathKind kind) const;
 
     // Options tab
+    void refreshSeedLimitSpins();
     void onIdleLimitChanged();
 
 private:

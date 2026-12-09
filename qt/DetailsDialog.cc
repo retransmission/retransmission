@@ -547,14 +547,14 @@ void DetailsDialog::refreshUI()
 
         auto const& ratio_mode = opts->seed_ratio_mode;
         setIfIdle(ui_.ratioCombo, ratio_mode ? ui_.ratioCombo->findData(*ratio_mode) : -1);
-        ui_.ratioSpin->setVisible(ratio_mode == TR_RATIOLIMIT_SINGLE);
         setIfIdle(ui_.ratioSpin, opts->seed_ratio_limit);
 
         auto const& idle_mode = opts->seed_idle_mode;
         setIfIdle(ui_.idleCombo, idle_mode ? ui_.idleCombo->findData(*idle_mode) : -1);
-        ui_.idleSpin->setVisible(idle_mode == TR_IDLELIMIT_SINGLE);
         setIfIdle(ui_.idleSpin, opts->seed_idle_limit);
         onIdleLimitChanged();
+
+        refreshSeedLimitSpins();
     }
 
     ///
@@ -864,6 +864,14 @@ void DetailsDialog::initInfoTab()
 
 // ---
 
+// Each seeding limit's spin shows while its combo picks a limit of the torrents' own.
+// A pick shows or hides it at once: the refresh waits for the session to answer the edit.
+void DetailsDialog::refreshSeedLimitSpins()
+{
+    ui_.ratioSpin->setVisible(ui_.ratioCombo->currentData().toInt() == TR_RATIOLIMIT_SINGLE);
+    ui_.idleSpin->setVisible(ui_.idleCombo->currentData().toInt() == TR_IDLELIMIT_SINGLE);
+}
+
 void DetailsDialog::onIdleLimitChanged()
 {
     //: Spin box format, "Stop seeding if idle for: [ 5 minutes ]"
@@ -979,6 +987,9 @@ void DetailsDialog::initOptionsTab()
     bind_combo(ui_.bandwidthPriorityCombo, TR_KEY_bandwidth_priority);
     bind_combo(ui_.ratioCombo, TR_KEY_seed_ratio_mode);
     bind_combo(ui_.idleCombo, TR_KEY_seed_idle_mode);
+    for (auto* const combo : { ui_.ratioCombo, ui_.idleCombo }) {
+        connect(combo, qOverload<int>(&QComboBox::currentIndexChanged), this, &DetailsDialog::refreshSeedLimitSpins);
+    }
     bind_spin(ui_.singleDownSpin, TR_KEY_download_limit);
     bind_spin(ui_.singleUpSpin, TR_KEY_upload_limit);
     bind_spin(ui_.ratioSpin, TR_KEY_seed_ratio_limit);

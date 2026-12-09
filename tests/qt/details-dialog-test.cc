@@ -7,6 +7,7 @@
 #include <ctime>
 #include <memory>
 
+#include <QComboBox>
 #include <QObject>
 #include <QString>
 #include <QTemporaryDir>
@@ -33,6 +34,7 @@ class DetailsDialogTest : public QObject
 
 private slots:
     void theOptionsTabTakesNoEditsWhileItShowsNoTorrent();
+    void pickingARatioLimitShowsItsSpinAtOnce();
 
 private:
     // a session that is never started, whose list holds torrent 1
@@ -72,6 +74,32 @@ void DetailsDialogTest::theOptionsTabTakesNoEditsWhileItShowsNoTorrent()
 
     dialog.setIds({});
     QVERIFY(!tab->isEnabled());
+}
+
+// before the session answers the edit, which refreshes the tab
+void DetailsDialogTest::pickingARatioLimitShowsItsSpinAtOnce()
+{
+    auto dir = QTemporaryDir{};
+    QVERIFY(dir.isValid());
+
+    auto const client = std::make_unique<Client>(dir.path());
+    auto dialog = DetailsDialog{ client->session, client->prefs };
+    auto* const combo = dialog.findChild<QComboBox*>(QStringLiteral("ratioCombo"));
+    auto const* const spin = dialog.findChild<QWidget*>(QStringLiteral("ratioSpin"));
+    QVERIFY(combo != nullptr);
+    QVERIFY(spin != nullptr);
+    if (combo == nullptr || spin == nullptr) {
+        return;
+    }
+
+    dialog.setIds({ 1 });
+    QVERIFY(spin->isHidden());
+
+    combo->setCurrentIndex(combo->findData(TR_RATIOLIMIT_SINGLE));
+    QVERIFY(!spin->isHidden());
+
+    combo->setCurrentIndex(combo->findData(TR_RATIOLIMIT_UNLIMITED));
+    QVERIFY(spin->isHidden());
 }
 
 } // namespace
