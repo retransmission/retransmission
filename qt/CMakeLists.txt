@@ -94,8 +94,6 @@ target_sources(${TR_NAME}-qt-lib
         Transports.h
         TrFormat.cc
         TrFormat.h
-        TrQtInit.cc
-        TrQtInit.h
         UserMetaType.h
         Utils.cc
         Utils.h

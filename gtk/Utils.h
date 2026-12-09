@@ -59,7 +59,6 @@ struct tr_error;
 
 void gtr_message(std::string const& message);
 void gtr_warning(std::string const& message);
-void gtr_error(std::string const& message);
 
 // Runs `func` on the GTK thread, from the main loop's idle queue.
 // Safe to call from any thread, e.g. from a libtransmission callback.
@@ -242,14 +241,6 @@ void gtr_paste_clipboard_tracker_into_buffer(Glib::RefPtr<Gtk::TextBuffer> const
  * This prevents the label from having to recalculate its size
  * and prevents selected text in the label from being deselected */
 void gtr_label_set_text(Gtk::Label& lb, Glib::ustring const& text);
-
-template<typename T>
-[[nodiscard]] inline T gtr_str_strip(T const& text)
-{
-    auto const new_begin = text.find_first_not_of("\t\n\v\f\r ");
-    auto const new_end = text.find_last_not_of("\t\n\v\f\r ");
-    return new_begin == T::npos ? T() : text.substr(new_begin, new_end == T::npos ? new_end : new_end - new_begin + 1);
-}
 
 [[nodiscard]] std::string gtr_get_full_resource_path(std::string const& rel_path);
 

@@ -11,16 +11,12 @@
 
 #include <libtransmission-app/rpc-client.h>
 
-using tr::app::RpcResponse;
-
 // Qt wrapper for tr::app::RpcClient
 class RpcClient : public QObject
 {
     Q_OBJECT
 
 public:
-    using ResponseFunc = tr::app::RpcClient::ResponseFunc;
-
     explicit RpcClient(QObject* parent = nullptr);
     ~RpcClient() override;
     RpcClient(RpcClient&&) = delete;

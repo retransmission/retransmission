@@ -42,6 +42,7 @@
 #include <libtransmission/converters.h>
 #include <libtransmission/macros.h>
 #include <libtransmission/quark.h>
+#include <libtransmission/string-utils.h>
 #include <libtransmission/transmission.h>
 #include <libtransmission/version.h>
 
@@ -98,6 +99,12 @@ using FileListHandler = Glib::SListHandler<Glib::RefPtr<Gio::File>>;
 
 using StringValue = Glib::Value<Glib::ustring>;
 #endif
+
+namespace
+{
+// how often the statusbar, actions and tray tooltip are refreshed
+auto constexpr RefreshIntervalSeconds = 2;
+} // namespace
 
 // a `tr::app::Session` verb, which re-fetches its torrents so the list shows the result at once
 using TorrentVerb = void (tr::app::Session::*)(tr::app::Session::Ids);
@@ -681,9 +688,7 @@ void Application::Impl::app_setup()
     on_prefs_changed(TR_KEY_show_notification_area_icon);
 
     /* start model update timer */
-    timer_ = Glib::signal_timeout().connect_seconds(
-        sigc::mem_fun(*this, &Impl::update_model_loop),
-        MAIN_WINDOW_REFRESH_INTERVAL_SECONDS);
+    timer_ = Glib::signal_timeout().connect_seconds(sigc::mem_fun(*this, &Impl::update_model_loop), RefreshIntervalSeconds);
     update_model_once();
 
     // Hide the window only behind an icon that can bring it back.
@@ -778,7 +783,7 @@ bool Application::Impl::on_drag_data_received(Glib::ValueBase const& value, doub
     if (G_VALUE_HOLDS(value.gobj(), StringValue::value_type())) {
         StringValue string_value;
         string_value.init(value.gobj());
-        return core_->request_add(tr::app::AddData{ gtr_str_strip(string_value.get()).raw() });
+        return core_->request_add(tr::app::AddData{ tr_strv_strip(string_value.get().raw()) });
     }
 
     return false;
@@ -801,7 +806,7 @@ void Application::Impl::on_drag_data_received(
 
         open_files(files);
     } else {
-        core_->request_add(tr::app::AddData{ gtr_str_strip(selection_data.get_text()).raw() });
+        core_->request_add(tr::app::AddData{ tr_strv_strip(selection_data.get_text().raw()) });
     }
 
     drag_context->drag_finish(true, false, time_);

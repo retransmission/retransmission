@@ -10,7 +10,6 @@
 #include "GtkCompat.h"
 #include "PathButton.h"
 #include "Prefs.h"
-#include "PrefsDialog.h"
 #include "Session.h"
 #include "Utils.h"
 
@@ -19,6 +18,7 @@
 
 #include <libtransmission/file.h> /* tr_sys_path_is_same() */
 #include <libtransmission/quark.h>
+#include <libtransmission/string-utils.h>
 #include <libtransmission/types.h>
 
 #include <gtkmm/checkbutton.h>
@@ -314,7 +314,7 @@ void TorrentUrlChooserDialog::onOpenURLResponse(int response, Gtk::Entry const& 
     if (response == TR_GTK_RESPONSE_TYPE(CANCEL)) {
         close();
     } else if (response == TR_GTK_RESPONSE_TYPE(ACCEPT)) {
-        auto const url = gtr_str_strip(entry.get_text());
+        auto const url = Glib::ustring{ std::string{ tr_strv_strip(entry.get_text().raw()) } };
 
         if (url.empty()) {
             return;
