@@ -39,6 +39,18 @@ bool tr_utp_packet(
     return false;
 }
 
+void tr_utp_icmp(
+    tr_session* /*ss*/,
+    unsigned char const* /*buf*/,
+    size_t /*buflen*/,
+    struct sockaddr const* /*to*/,
+    socklen_t /*tolen*/,
+    uint8_t /*type*/,
+    uint8_t /*code*/,
+    uint32_t /*next_hop_mtu*/)
+{
+}
+
 void tr_utp_issue_deferred_acks(tr_session* /*ss*/)
 {
 }
@@ -185,6 +197,20 @@ bool tr_utp_packet(unsigned char const* buf, size_t buflen, struct sockaddr cons
     auto const ret = utp_process_udp(ss->utp_context, buf, buflen, from, fromlen);
 
     return ret != 0;
+}
+
+// NOLINTNEXTLINE(misc-const-correctness)
+void tr_utp_icmp(
+    tr_session* ss,
+    unsigned char const* buf,
+    size_t buflen,
+    struct sockaddr const* to,
+    socklen_t tolen,
+    uint8_t type,
+    uint8_t code,
+    uint32_t next_hop_mtu)
+{
+    utp_process_icmp(ss->utp_context, buf, buflen, to, tolen, type, code, next_hop_mtu);
 }
 
 // NOLINTNEXTLINE(misc-const-correctness)
