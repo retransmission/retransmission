@@ -1660,8 +1660,15 @@ TEST_F(LocalDataThreadlessTest, aSeedReplaysItsSchedule)
 
 TEST_F(LocalDataThreadlessTest, writesFinishOutOfOrder)
 {
+    // one block per file
     static auto constexpr NWrites = size_t{ 8U };
-    auto const desc = makeDescriptor({ { "data.bin", 2U * NWrites * BlockSize } }, BlockSize);
+    auto files = std::vector<std::pair<std::string, uint64_t>>{};
+    for (auto i = size_t{}; i < NWrites; ++i) {
+        files.emplace_back(fmt::format("{}.bin", i), BlockSize);
+    }
+    auto const desc = makeDescriptor(
+        std::vector<std::pair<std::string_view, uint64_t>>(std::begin(files), std::end(files)),
+        BlockSize);
 
     // Workers take the writes in disk order, and whichever finishes first
     // is delivered first. One seed can leave them in order by chance. It
@@ -1670,9 +1677,8 @@ TEST_F(LocalDataThreadlessTest, writesFinishOutOfOrder)
     for (auto seed = uint32_t{ 1U }; !reordered && seed <= 16U; ++seed) {
         auto const local_data = makeThreadless(desc, 4U, seed);
 
-        // every other block, so that no two writes are combined
         auto order = std::vector<size_t>{};
-        for (auto block = size_t{}; block < 2U * NWrites; block += 2U) {
+        for (auto block = size_t{}; block < NWrites; ++block) {
             writeBlocks(*local_data, block * BlockSize, (block + 1U) * BlockSize, [&order, block] { order.push_back(block); });
         }
 
@@ -1683,6 +1689,28 @@ TEST_F(LocalDataThreadlessTest, writesFinishOutOfOrder)
     }
 
     EXPECT_TRUE(reordered);
+}
+
+TEST_F(LocalDataThreadlessTest, writesIntoOneFileGoOneAtATimeInDiskOrder)
+{
+    static auto constexpr NWrites = size_t{ 8U };
+    auto const desc = makeDescriptor({ { "data.bin", 2U * NWrites * BlockSize } }, BlockSize);
+
+    for (auto seed = uint32_t{ 1U }; seed <= 16U; ++seed) {
+        auto const local_data = makeThreadless(desc, 4U, seed);
+
+        // every other block, so that no two writes are combined
+        auto order = std::vector<size_t>{};
+        for (auto block = size_t{}; block < 2U * NWrites; block += 2U) {
+            writeBlocks(*local_data, block * BlockSize, (block + 1U) * BlockSize, [&order, block] { order.push_back(block); });
+        }
+
+        runMarshaled();
+        ASSERT_EQ(NWrites, std::size(order));
+        EXPECT_TRUE(std::ranges::is_sorted(order)) << "seed " << seed;
+        EXPECT_EQ(NWrites, local_data->stats().write_runs);
+        shutdown(*local_data);
+    }
 }
 
 TEST_F(LocalDataThreadlessTest, aLaneRunsItsJobsInOrder)
@@ -1843,11 +1871,8 @@ TEST_F(LocalDataThreadlessTest, shutdownDoesTheWorkThatIsWaiting)
 
 TEST_F(LocalDataThreadlessTest, writesThatArriveDuringASweepWaitForTheNext)
 {
-    // Block 0 is first.bin, blocks 1-6 are data.bin. One worker, so the
-    // callbacks arrive in the order the writes reached the disk.
-    auto const local_data = makeThreadless(
-        makeDescriptor({ { "first.bin", BlockSize }, { "data.bin", 6U * BlockSize } }, BlockSize),
-        1U);
+    // One worker, so the callbacks arrive in the order the writes reached the disk.
+    auto const local_data = makeThreadless(makeDescriptor({ { "data.bin", 7U * BlockSize } }, BlockSize), 1U);
     tr::detail::set_workers_paused(*local_data, true);
 
     auto order = std::vector<size_t>{};
