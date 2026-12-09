@@ -12,7 +12,6 @@
 
 #include <gtkmm/builder.h>
 #include <gtkmm/combobox.h>
-#include <gtkmm/entry.h>
 #include <gtkmm/label.h>
 #include <gtkmm/spinbutton.h>
 #include <gtkmm/textbuffer.h>
@@ -179,8 +178,6 @@ void gtr_combo_box_set_active_enum(Gtk::ComboBox& combo, int value);
 ****
 ***/
 
-void gtr_unrecognized_url_dialog(Gtk::Widget& parent, Glib::ustring const& url);
-
 // Selects the URL in `view` that `error` names, ready to fix, and says what is wrong with it.
 // `error` is from parsing the view's text.
 void gtr_show_tracker_text_error(Gtk::TextView& view, tr_announce_list::ParseError const& error);
@@ -230,7 +227,10 @@ void setup_item_view_button_event_handling(
 /* move a file or folder to the trash can, or delete it when the trash can refuses */
 bool gtr_file_trash_or_remove(std::string_view filename, tr_error* error);
 
-void gtr_paste_clipboard_url_into_entry(Gtk::Entry& entry);
+// Reads the primary selection's text, then the clipboard's, and calls `on_read` with both.
+// One that holds no text reads as empty.
+void gtr_read_clipboard_text(
+    std::function<void(Glib::ustring const& selection, Glib::ustring const& clipboard)> const& on_read);
 
 // fills `buffer` with a tracker announce URL from the primary selection or the clipboard, if either holds one
 void gtr_paste_clipboard_tracker_into_buffer(Glib::RefPtr<Gtk::TextBuffer> const& buffer);

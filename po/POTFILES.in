@@ -37,7 +37,6 @@ gtk/ui/gtk3/PrefsDialog.ui
 gtk/ui/gtk3/RelocateDialog.ui
 gtk/ui/gtk3/SessionDialog.ui
 gtk/ui/gtk3/StatsDialog.ui
-gtk/ui/gtk3/TorrentUrlChooserDialog.ui
 gtk/ui/gtk4/AboutDialog.ui
 gtk/ui/gtk4/DetailsDialog.ui
 gtk/ui/gtk4/EditTrackersDialog.ui
@@ -51,7 +50,6 @@ gtk/ui/gtk4/PrefsDialog.ui
 gtk/ui/gtk4/RelocateDialog.ui
 gtk/ui/gtk4/SessionDialog.ui
 gtk/ui/gtk4/StatsDialog.ui
-gtk/ui/gtk4/TorrentUrlChooserDialog.ui
 gtk/Utils.cc
 libtransmission/announcer.cc
 libtransmission/announcer-http.cc

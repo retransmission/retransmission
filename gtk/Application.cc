@@ -1239,9 +1239,11 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
     bool changed = false;
 
     if (action_name == "open-torrent-from-url") {
-        auto w = std::shared_ptr<TorrentUrlChooserDialog>(TorrentUrlChooserDialog::create(*wind_, core_));
-        gtr_window_on_close(*w, [w] mutable { w.reset(); });
-        w->show();
+        gtr_read_clipboard_text([core = core_](Glib::ustring const& selection, Glib::ustring const& clipboard) {
+            core->request_add(
+                tr::app::AddData::from_clipboard(selection.raw(), clipboard.raw()),
+                tr::app::Session::AddPrompt::Always);
+        });
     } else if (action_name == "open-torrent") {
         auto w = std::shared_ptr<TorrentFileChooserDialog>(TorrentFileChooserDialog::create(*wind_, core_, prefs_));
         w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });

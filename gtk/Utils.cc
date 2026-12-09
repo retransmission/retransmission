@@ -13,7 +13,6 @@
 #include <libtransmission/error.h>
 #include <libtransmission/macros.h>
 #include <libtransmission/string-utils.h>
-#include <libtransmission/torrent-metainfo.h>
 #include <libtransmission/types.h> // TR_PRI_*
 #include <libtransmission/values.h>
 #include <libtransmission/web-utils.h>
@@ -852,26 +851,6 @@ void gtr_window_close_now(Gtk::Window& window)
 
 // ---
 
-void gtr_unrecognized_url_dialog(Gtk::Widget& parent, Glib::ustring const& url)
-{
-    Glib::ustring gstr;
-
-    gstr += fmt::format(
-        fmt::runtime(_("{appname} doesn't know how to use '{url}'")),
-        fmt::arg("appname", TR_PROJ_APPNAME_TITLECASE),
-        fmt::arg("url", url));
-
-    if (tr_magnet_metainfo{}.parseMagnet(url.raw())) {
-        gstr += "\n \n";
-        gstr += _("This magnet link appears to be intended for something other than BitTorrent.");
-    }
-
-    gtr_show_error(
-        gtr_widget_get_window(parent),
-        fmt::format(fmt::runtime(_("Unsupported URL: '{url}'")), fmt::arg("url", url)),
-        gstr);
-}
-
 void gtr_show_tracker_text_error(Gtk::TextView& view, tr_announce_list::ParseError const& error)
 {
     auto const* fmt_str = "";
@@ -952,59 +931,46 @@ std::string gtr_activation_token()
     return ret;
 }
 
-namespace
-{
-
-// Offers the primary selection's text, then the clipboard's, to `take` until it takes one.
-void offer_clipboard_text(std::function<bool(Glib::ustring const&)> const& take)
+void gtr_read_clipboard_text(std::function<void(Glib::ustring const& selection, Glib::ustring const& clipboard)> const& on_read)
 {
 #if GTKMM_CHECK_VERSION(4, 0, 0)
-    auto const request = [](Glib::RefPtr<Gdk::Clipboard> const& clipboard, auto&& callback) {
-        clipboard->read_text_async(
-            [clipboard, callback](Glib::RefPtr<Gio::AsyncResult>& result) { callback(clipboard->read_text_finish(result)); });
+    auto const read = [](Glib::RefPtr<Gdk::Clipboard> const& clipboard, std::function<void(Glib::ustring const&)> on_text) {
+        clipboard->read_text_async([clipboard, on_text = std::move(on_text)](Glib::RefPtr<Gio::AsyncResult>& result) {
+            auto text = Glib::ustring{};
+            try {
+                text = clipboard->read_text_finish(result);
+            } catch (Glib::Error const&) {
+                text.clear(); // it holds no text
+            }
+            on_text(text);
+        });
     };
 
-    request(Gdk::Display::get_default()->get_primary_clipboard(), [request, take](Glib::ustring const& text) {
-        if (!take(text)) {
-            request(Gdk::Display::get_default()->get_clipboard(), take);
-        }
+    read(Gdk::Display::get_default()->get_primary_clipboard(), [read, on_read](Glib::ustring const& selection) {
+        read(Gdk::Display::get_default()->get_clipboard(), [selection, on_read](Glib::ustring const& clipboard) {
+            on_read(selection, clipboard);
+        });
     });
 #else
-    for (
-        auto const& str : { Gtk::Clipboard::get(GDK_SELECTION_PRIMARY)->wait_for_text(),
-                            Gtk::Clipboard::get(GDK_SELECTION_CLIPBOARD)->wait_for_text() }) {
-        if (take(str)) {
-            break;
-        }
-    }
+    on_read(
+        Gtk::Clipboard::get(GDK_SELECTION_PRIMARY)->wait_for_text(),
+        Gtk::Clipboard::get(GDK_SELECTION_CLIPBOARD)->wait_for_text());
 #endif
-}
-
-} // namespace
-
-void gtr_paste_clipboard_url_into_entry(Gtk::Entry& entry)
-{
-    offer_clipboard_text([&entry](Glib::ustring const& text) {
-        if (auto const sv = tr_strv_strip(text.raw()); tr::interop::is_metainfo_link(sv)) {
-            entry.set_text(text);
-            return true;
-        }
-        return false;
-    });
 }
 
 void gtr_paste_clipboard_tracker_into_buffer(Glib::RefPtr<Gtk::TextBuffer> const& buffer)
 {
     // `buffer` is kept alive, so a late answer lands harmlessly after its view closes,
     // and it fills only an empty buffer, so it can't replace what the user typed meanwhile
-    offer_clipboard_text([buffer](Glib::ustring const& text) {
-        if (auto const sv = tr_strv_strip(text.raw()); tr_urlIsValidTracker(sv)) {
-            if (buffer->get_char_count() == 0) {
-                buffer->set_text(Glib::ustring{ std::string{ sv } });
+    gtr_read_clipboard_text([buffer](Glib::ustring const& selection, Glib::ustring const& clipboard) {
+        for (auto const* const text : { &selection, &clipboard }) {
+            if (auto const sv = tr_strv_strip(text->raw()); tr_urlIsValidTracker(sv)) {
+                if (buffer->get_char_count() == 0) {
+                    buffer->set_text(Glib::ustring{ std::string{ sv } });
+                }
+                return;
             }
-            return true;
         }
-        return false;
     });
 }
 
