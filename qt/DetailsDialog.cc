@@ -400,8 +400,9 @@ DetailsDialog::DetailsDialog(Session& session, Prefs& prefs, QWidget* parent)
     connect(&ui_debounce_timer_, &QTimer::timeout, this, &DetailsDialog::refreshUI);
     ui_debounce_timer_.setSingleShot(true);
 
-    // set labels
-    connect(ui_.dialogButtons, &QDialogButtonBox::clicked, this, &DetailsDialog::onButtonBoxClicked);
+    // a typed labels edit saves on Enter, on focus-out, and on close
+    connect(ui_.labelsLineEdit, &QLineEdit::editingFinished, this, &DetailsDialog::commitLabels);
+    connect(this, &QDialog::finished, this, &DetailsDialog::commitLabels);
 }
 
 DetailsDialog::~DetailsDialog()
@@ -420,13 +421,20 @@ void DetailsDialog::resizeEvent(QResizeEvent* event)
 
 void DetailsDialog::setIds(tr::app::TorrentList::Ids ids)
 {
-    if (details_.set_ids(std::move(ids))) {
-        ui_.filesView->clear();
-        refreshLabels();
-        comment_text_.reset();
-
-        refreshUI();
+    tr::app::TorrentList::normalize(ids);
+    if (ids == details_.ids()) {
+        return;
     }
+
+    // a typed labels edit is for the torrents shown until now
+    commitLabels();
+
+    details_.set_ids(std::move(ids));
+    ui_.filesView->clear();
+    refreshLabels();
+    comment_text_.reset();
+
+    refreshUI();
 }
 
 void DetailsDialog::refreshPref(tr_quark const key)
@@ -465,12 +473,9 @@ void DetailsDialog::scheduleRefreshUI()
     }
 }
 
-void DetailsDialog::onButtonBoxClicked(QAbstractButton* const button)
+void DetailsDialog::commitLabels()
 {
-    // the Close button keeps a labels edit; closing the window otherwise drops it
-    if (ui_.dialogButtons->standardButton(button) == QDialogButtonBox::Close) {
-        details_.set_labels(labels_field_, ui_.labelsLineEdit->text().toStdString());
-    }
+    details_.set_labels(labels_field_, ui_.labelsLineEdit->text().toStdString());
 }
 
 // Filled when the torrents are first shown, so no poll overwrites what the user types.

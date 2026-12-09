@@ -393,6 +393,8 @@ TEST(AppLabelsFieldTest, commitSendsTheTypedLabelsWhenTheyDifferFromTheShownOnes
 
     EXPECT_EQ(std::nullopt, field.commit(" linux ,")) << "the shown labels, however typed, are no edit";
     EXPECT_EQ((Labels{ "linux", "iso" }), field.commit("linux, iso"));
+    EXPECT_EQ(std::nullopt, field.commit("linux, iso")) << "the field holds what it sent";
+    EXPECT_EQ((Labels{ "linux" }), field.commit("linux")) << "going back is an edit";
     EXPECT_EQ(Labels{}, field.commit(" ")) << "an emptied field clears the labels";
 }
 
@@ -463,6 +465,10 @@ TEST_F(AppTorrentDetailsTest, aLabelsEditSetsTheTypedLabelsOnEveryShownTorrent)
     EXPECT_EQ(
         (std::vector<std::string>{ "linux", "iso" }),
         tr::serializer::to_value<std::vector<std::string>>(set->params, TR_KEY_labels));
+
+    // e.g. committed on focus-out, then again on close
+    details.set_labels(field, "linux, iso");
+    EXPECT_TRUE(no_requests());
 }
 
 TEST_F(AppTorrentDetailsTest, aLabelsEditSendsNothingOnceNoShownTorrentIsInTheList)
