@@ -208,6 +208,11 @@ public:
         });
     }
 
+    [[nodiscard]] Glib::RefPtr<Session> const& core() const noexcept
+    {
+        return core_;
+    }
+
     [[nodiscard]] tr::app::Prefs const& prefs() const noexcept
     {
         return prefs_;
@@ -461,50 +466,27 @@ Gtk::TextView* PageBase::bind_text_view(Glib::ustring const& name, tr_quark cons
 *****  Download Tab
 ****/
 
-class DownloadingPage : public PageBase
+void bind_downloading_page(PageBase& page)
 {
-public:
-    DownloadingPage(
-        BaseObjectType* cast_item,
-        Glib::RefPtr<Gtk::Builder> const& builder,
-        Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs,
-        std::shared_ptr<tr::app::PrefsForm> const& form);
-    DownloadingPage(DownloadingPage&&) = delete;
-    DownloadingPage(DownloadingPage const&) = delete;
-    DownloadingPage& operator=(DownloadingPage&&) = delete;
-    DownloadingPage& operator=(DownloadingPage const&) = delete;
-    ~DownloadingPage() override = default;
-};
-
-DownloadingPage::DownloadingPage(
-    BaseObjectType* cast_item,
-    Glib::RefPtr<Gtk::Builder> const& builder,
-    Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs,
-    std::shared_ptr<tr::app::PrefsForm> const& form)
-    : PageBase(cast_item, builder, core, prefs, form)
-{
-    bind_check_button("watch_dir_check", TR_KEY_watch_dir_enabled);
-    bind_chooser_button("watch_dir_chooser", TR_KEY_watch_dir);
-    bind_check_button("show_options_dialog_check", TR_KEY_show_options_window);
-    bind_check_button("start_on_add_check", TR_KEY_start_added_torrents);
-    bind_check_button("trash_on_add_check", TR_KEY_trash_original_torrent_files);
-    bind_chooser_button("download_dir_chooser", TR_KEY_download_dir);
-    bind_spin_button<size_t>("max_active_downloads_spin", TR_KEY_download_queue_size);
-    bind_spin_button<size_t>("max_inactive_time_spin", TR_KEY_queue_stalled_minutes);
-    bind_check_button("append_suffix_to_incomplete_check", TR_KEY_rename_partial_files);
-    bind_check_button("incomplete_dir_check", TR_KEY_incomplete_dir_enabled);
-    bind_chooser_button("incomplete_dir_chooser", TR_KEY_incomplete_dir);
-    bind_check_button("download_done_script_check", TR_KEY_script_torrent_done_enabled);
-    bind_chooser_button("download_done_script_chooser", TR_KEY_script_torrent_done_filename);
-    bind_check_button("download_done_verify_check", TR_KEY_torrent_complete_verify_enabled);
+    page.bind_check_button("watch_dir_check", TR_KEY_watch_dir_enabled);
+    page.bind_chooser_button("watch_dir_chooser", TR_KEY_watch_dir);
+    page.bind_check_button("show_options_dialog_check", TR_KEY_show_options_window);
+    page.bind_check_button("start_on_add_check", TR_KEY_start_added_torrents);
+    page.bind_check_button("trash_on_add_check", TR_KEY_trash_original_torrent_files);
+    page.bind_chooser_button("download_dir_chooser", TR_KEY_download_dir);
+    page.bind_spin_button<size_t>("max_active_downloads_spin", TR_KEY_download_queue_size);
+    page.bind_spin_button<size_t>("max_inactive_time_spin", TR_KEY_queue_stalled_minutes);
+    page.bind_check_button("append_suffix_to_incomplete_check", TR_KEY_rename_partial_files);
+    page.bind_check_button("incomplete_dir_check", TR_KEY_incomplete_dir_enabled);
+    page.bind_chooser_button("incomplete_dir_chooser", TR_KEY_incomplete_dir);
+    page.bind_check_button("download_done_script_check", TR_KEY_script_torrent_done_enabled);
+    page.bind_chooser_button("download_done_script_chooser", TR_KEY_script_torrent_done_filename);
+    page.bind_check_button("download_done_verify_check", TR_KEY_torrent_complete_verify_enabled);
 
     // Prefs, not tr_session: the client's copy of the setting, which exists for every kind of session.
-    auto* const freespace_label = get_widget_derived<FreeSpaceLabel>("download_dir_stats_label", core);
-    add_refresher(TR_KEY_download_dir, [this, freespace_label] {
-        // `this->`, since the constructor's `prefs` parameter hides the accessor
-        freespace_label->set_dir(this->prefs().get<std::string>(TR_KEY_download_dir));
+    auto* const freespace_label = page.get_widget_derived<FreeSpaceLabel>("download_dir_stats_label", page.core());
+    page.add_refresher(TR_KEY_download_dir, [&page, freespace_label] {
+        freespace_label->set_dir(page.prefs().get<std::string>(TR_KEY_download_dir));
     });
 }
 
@@ -512,75 +494,31 @@ DownloadingPage::DownloadingPage(
 *****  Torrent Tab
 ****/
 
-class SeedingPage : public PageBase
+void bind_seeding_page(PageBase& page)
 {
-public:
-    SeedingPage(
-        BaseObjectType* cast_item,
-        Glib::RefPtr<Gtk::Builder> const& builder,
-        Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs,
-        std::shared_ptr<tr::app::PrefsForm> const& form);
-    SeedingPage(SeedingPage&&) = delete;
-    SeedingPage(SeedingPage const&) = delete;
-    SeedingPage& operator=(SeedingPage&&) = delete;
-    SeedingPage& operator=(SeedingPage const&) = delete;
-    ~SeedingPage() override = default;
-};
-
-SeedingPage::SeedingPage(
-    BaseObjectType* cast_item,
-    Glib::RefPtr<Gtk::Builder> const& builder,
-    Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs,
-    std::shared_ptr<tr::app::PrefsForm> const& form)
-    : PageBase(cast_item, builder, core, prefs, form)
-{
-    bind_check_button("stop_seeding_ratio_check", TR_KEY_seed_ratio_limited);
-    bind_spin_button<double>("stop_seeding_ratio_spin", TR_KEY_seed_ratio_limit);
-    bind_check_button("stop_seeding_timeout_check", TR_KEY_idle_seeding_limit_enabled);
-    bind_spin_button<uint16_t>("stop_seeding_timeout_spin", TR_KEY_idle_seeding_limit);
-    bind_check_button("seeding_done_script_check", TR_KEY_script_torrent_done_seeding_enabled);
-    bind_chooser_button("seeding_done_script_chooser", TR_KEY_script_torrent_done_seeding_filename);
+    page.bind_check_button("stop_seeding_ratio_check", TR_KEY_seed_ratio_limited);
+    page.bind_spin_button<double>("stop_seeding_ratio_spin", TR_KEY_seed_ratio_limit);
+    page.bind_check_button("stop_seeding_timeout_check", TR_KEY_idle_seeding_limit_enabled);
+    page.bind_spin_button<uint16_t>("stop_seeding_timeout_spin", TR_KEY_idle_seeding_limit);
+    page.bind_check_button("seeding_done_script_check", TR_KEY_script_torrent_done_seeding_enabled);
+    page.bind_chooser_button("seeding_done_script_chooser", TR_KEY_script_torrent_done_seeding_filename);
 }
 
 /****
 *****  Desktop Tab
 ****/
 
-class DesktopPage : public PageBase
+void bind_desktop_page(PageBase& page)
 {
-public:
-    DesktopPage(
-        BaseObjectType* cast_item,
-        Glib::RefPtr<Gtk::Builder> const& builder,
-        Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs,
-        std::shared_ptr<tr::app::PrefsForm> const& form);
-    DesktopPage(DesktopPage&&) = delete;
-    DesktopPage(DesktopPage const&) = delete;
-    DesktopPage& operator=(DesktopPage&&) = delete;
-    DesktopPage& operator=(DesktopPage const&) = delete;
-    ~DesktopPage() override = default;
-};
+    page.bind_check_button("inhibit_hibernation_check", TR_KEY_inhibit_desktop_hibernation);
 
-DesktopPage::DesktopPage(
-    BaseObjectType* cast_item,
-    Glib::RefPtr<Gtk::Builder> const& builder,
-    Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs,
-    std::shared_ptr<tr::app::PrefsForm> const& form)
-    : PageBase(cast_item, builder, core, prefs, form)
-{
-    bind_check_button("inhibit_hibernation_check", TR_KEY_inhibit_desktop_hibernation);
-
-    auto* const check = bind_check_button("show_systray_icon_check", TR_KEY_show_notification_area_icon);
+    auto* const check = page.bind_check_button("show_systray_icon_check", TR_KEY_show_notification_area_icon);
     check->set_label(gtr_with_app_name(check->get_label()));
-    bind_check_button("start_minimized_check", TR_KEY_start_minimized);
+    page.bind_check_button("start_minimized_check", TR_KEY_start_minimized);
 
-    bind_check_button("notify_on_torrent_add_check", TR_KEY_torrent_added_notification_enabled);
-    bind_check_button("notify_on_torrent_finish_check", TR_KEY_torrent_complete_notification_enabled);
-    bind_check_button("ding_no_torrent_finish_check", TR_KEY_torrent_complete_sound_enabled);
+    page.bind_check_button("notify_on_torrent_add_check", TR_KEY_torrent_added_notification_enabled);
+    page.bind_check_button("notify_on_torrent_finish_check", TR_KEY_torrent_complete_notification_enabled);
+    page.bind_check_button("ding_no_torrent_finish_check", TR_KEY_torrent_complete_sound_enabled);
 }
 
 /****
@@ -612,8 +550,6 @@ private:
     void refresh_update_button();
 
 private:
-    Glib::RefPtr<Session> core_;
-
     Gtk::Button* updateBlocklistButton_ = nullptr;
     Gtk::Label* label_ = nullptr;
     Gtk::Label* date_label_ = nullptr;
@@ -632,7 +568,7 @@ private:
 void PrivacyPage::onBlocklistInfo()
 {
     using Updated = tr::app::Session::BlocklistInfo::Updated;
-    auto const& info = core_->blocklist_info();
+    auto const& info = core()->blocklist_info();
 
     if (!showing_update_status_) {
         auto const rule_count = info.rule_count;
@@ -716,7 +652,6 @@ PrivacyPage::PrivacyPage(
     tr::app::Prefs const& prefs,
     std::shared_ptr<tr::app::PrefsForm> const& form)
     : PageBase(cast_item, builder, core, prefs, form)
-    , core_(core)
     , updateBlocklistButton_(get_widget<Gtk::Button>("update_blocklist_button"))
     , label_(get_widget<Gtk::Label>("blocklist_stats_label"))
     , date_label_(get_widget<Gtk::Label>("blocklist_date_label"))
@@ -740,11 +675,11 @@ PrivacyPage::PrivacyPage(
     add_enabler(TR_KEY_blocklist_url, [this] { refresh_update_button(); });
     url_entry_->signal_changed().connect([this] { refresh_update_button(); });
 
-    blocklist_updated_tag_ = core_->blocklist_updated.connect_scoped(
+    blocklist_updated_tag_ = core->blocklist_updated.connect_scoped(
         [this](int64_t const /*rule_count*/) { showBlocklistUpdateResult(_("Blocklist updated!")); });
-    blocklist_update_failed_tag_ = core_->blocklist_update_failed.connect_scoped(
+    blocklist_update_failed_tag_ = core->blocklist_update_failed.connect_scoped(
         [this](std::optional<tr::app::RequestError> const& error) { onBlocklistUpdateFailed(error); });
-    blocklist_info_tag_ = core_->blocklist_info_changed.connect_scoped(&PrivacyPage::onBlocklistInfo, this);
+    blocklist_info_tag_ = core->blocklist_info_changed.connect_scoped(&PrivacyPage::onBlocklistInfo, this);
     onBlocklistInfo();
 }
 
@@ -797,8 +732,6 @@ private:
     [[nodiscard]] static Glib::RefPtr<Gtk::ListStore> whitelist_tree_model_new(std::string const& whitelist);
 
 private:
-    Glib::RefPtr<Session> core_;
-
     Gtk::TreeView* view_;
     Gtk::Button* open_button_;
     Gtk::Button* remove_button_;
@@ -896,14 +829,14 @@ void RemotePage::refresh_remove_button()
 
 void RemotePage::refresh_web_client_button()
 {
-    open_button_->set_sensitive(core_->can_open_web_client());
+    open_button_->set_sensitive(core()->can_open_web_client());
 }
 
 void RemotePage::onLaunchClutchCB() const
 {
     // the url has the port the user chose, which may still be settling
     form().finish(TR_KEY_rpc_port);
-    gtr_open_uri(core_->web_client_url());
+    gtr_open_uri(core()->web_client_url());
 }
 
 RemotePage::RemotePage(
@@ -913,7 +846,6 @@ RemotePage::RemotePage(
     tr::app::Prefs const& prefs,
     std::shared_ptr<tr::app::PrefsForm> const& form)
     : PageBase(cast_item, builder, core, prefs, form)
-    , core_(core)
     , view_(get_widget<Gtk::TreeView>("rpc_whitelist_view"))
     , open_button_(get_widget<Gtk::Button>("open_web_client_button"))
     , remove_button_(get_widget<Gtk::Button>("remove_from_rpc_whistlist_button"))
@@ -966,63 +898,45 @@ RemotePage::RemotePage(
     add_button->signal_clicked().connect([this] { onAddWhitelistClicked(); });
 
     // `can_open_web_client()` also follows the session's type and a remote session's url, which change with these
-    type_changed_tag_ = core_->type_changed.connect_scoped(&RemotePage::refresh_web_client_button, this);
-    source_changed_tag_ = core_->source_changed.connect_scoped(&RemotePage::refresh_web_client_button, this);
-    stopped_tag_ = core_->stopped.connect_scoped(&RemotePage::refresh_web_client_button, this);
+    type_changed_tag_ = core->type_changed.connect_scoped(&RemotePage::refresh_web_client_button, this);
+    source_changed_tag_ = core->source_changed.connect_scoped(&RemotePage::refresh_web_client_button, this);
+    stopped_tag_ = core->stopped.connect_scoped(&RemotePage::refresh_web_client_button, this);
 }
 
 /****
 *****  Bandwidth Tab
 ****/
 
-class SpeedPage : public PageBase
-{
-public:
-    SpeedPage(
-        BaseObjectType* cast_item,
-        Glib::RefPtr<Gtk::Builder> const& builder,
-        Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs,
-        std::shared_ptr<tr::app::PrefsForm> const& form);
-    SpeedPage(SpeedPage&&) = delete;
-    SpeedPage(SpeedPage const&) = delete;
-    SpeedPage& operator=(SpeedPage&&) = delete;
-    SpeedPage& operator=(SpeedPage const&) = delete;
-    ~SpeedPage() override = default;
-};
-
-SpeedPage::SpeedPage(
-    BaseObjectType* cast_item,
-    Glib::RefPtr<Gtk::Builder> const& builder,
-    Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs,
-    std::shared_ptr<tr::app::PrefsForm> const& form)
-    : PageBase(cast_item, builder, core, prefs, form)
+void bind_speed_page(PageBase& page)
 {
     auto const speed_units_kbyps_str = Speed::units().display_name(Speed::Units::KByps);
 
-    localize_label(
-        *bind_check_button("upload_limit_check", TR_KEY_speed_limit_up_enabled),
+    PageBase::localize_label(
+        *page.bind_check_button("upload_limit_check", TR_KEY_speed_limit_up_enabled),
         fmt::arg("speed_units", speed_units_kbyps_str));
-    bind_spin_button<uint32_t>("upload_limit_spin", TR_KEY_speed_limit_up);
+    page.bind_spin_button<uint32_t>("upload_limit_spin", TR_KEY_speed_limit_up);
 
-    localize_label(
-        *bind_check_button("download_limit_check", TR_KEY_speed_limit_down_enabled),
+    PageBase::localize_label(
+        *page.bind_check_button("download_limit_check", TR_KEY_speed_limit_down_enabled),
         fmt::arg("speed_units", speed_units_kbyps_str));
-    bind_spin_button<uint32_t>("download_limit_spin", TR_KEY_speed_limit_down);
+    page.bind_spin_button<uint32_t>("download_limit_spin", TR_KEY_speed_limit_down);
 
-    localize_label(*get_widget<Gtk::Label>("alt_upload_limit_label"), fmt::arg("speed_units", speed_units_kbyps_str));
-    bind_spin_button<uint32_t>("alt_upload_limit_spin", TR_KEY_alt_speed_up);
+    PageBase::localize_label(
+        *page.get_widget<Gtk::Label>("alt_upload_limit_label"),
+        fmt::arg("speed_units", speed_units_kbyps_str));
+    page.bind_spin_button<uint32_t>("alt_upload_limit_spin", TR_KEY_alt_speed_up);
 
-    localize_label(*get_widget<Gtk::Label>("alt_download_limit_label"), fmt::arg("speed_units", speed_units_kbyps_str));
-    bind_spin_button<uint32_t>("alt_download_limit_spin", TR_KEY_alt_speed_down);
+    PageBase::localize_label(
+        *page.get_widget<Gtk::Label>("alt_download_limit_label"),
+        fmt::arg("speed_units", speed_units_kbyps_str));
+    page.bind_spin_button<uint32_t>("alt_download_limit_spin", TR_KEY_alt_speed_down);
 
-    bind_check_button("alt_schedule_time_check", TR_KEY_alt_speed_time_enabled);
-    bind_time_spin("alt_speed_start_time_spin", TR_KEY_alt_speed_time_begin);
-    follow_enabled(*get_widget<Gtk::Label>("alt_speed_to_label"), TR_KEY_alt_speed_time_end);
-    bind_time_spin("alt_speed_end_time_spin", TR_KEY_alt_speed_time_end);
-    bind_week_combo("alt_speed_days_combo", TR_KEY_alt_speed_time_day);
-    follow_enabled(*get_widget<Gtk::Label>("alt_speed_days_label"), TR_KEY_alt_speed_time_day);
+    page.bind_check_button("alt_schedule_time_check", TR_KEY_alt_speed_time_enabled);
+    page.bind_time_spin("alt_speed_start_time_spin", TR_KEY_alt_speed_time_begin);
+    page.follow_enabled(*page.get_widget<Gtk::Label>("alt_speed_to_label"), TR_KEY_alt_speed_time_end);
+    page.bind_time_spin("alt_speed_end_time_spin", TR_KEY_alt_speed_time_end);
+    page.bind_week_combo("alt_speed_days_combo", TR_KEY_alt_speed_time_day);
+    page.follow_enabled(*page.get_widget<Gtk::Label>("alt_speed_days_label"), TR_KEY_alt_speed_time_day);
 }
 
 /****
@@ -1051,8 +965,6 @@ private:
     [[nodiscard]] static std::string_view getPortStatusText(tr::app::Session::PortStatus status) noexcept;
 
 private:
-    Glib::RefPtr<Session> core_;
-
     Gtk::Label* portLabel_ = nullptr;
     Gtk::Button* portButton_ = nullptr;
     Gtk::SpinButton* portSpin_ = nullptr;
@@ -1082,7 +994,7 @@ std::string_view NetworkPage::getPortStatusText(tr::app::Session::PortStatus con
 
 void NetworkPage::updatePortStatusText()
 {
-    auto const status = core_->port_status_summary();
+    auto const status = core()->port_status_summary();
     auto const status_ipv4 = getPortStatusText(status.ipv4);
 
     portLabel_->set_markup(
@@ -1095,7 +1007,7 @@ void NetworkPage::updatePortStatusText()
 
 void NetworkPage::portTestSetSensitive()
 {
-    auto const sensitive = !core_->port_test_pending();
+    auto const sensitive = !core()->port_test_pending();
     portButton_->set_sensitive(sensitive);
     portSpin_->set_sensitive(sensitive);
 }
@@ -1107,14 +1019,13 @@ NetworkPage::NetworkPage(
     tr::app::Prefs const& prefs,
     std::shared_ptr<tr::app::PrefsForm> const& form)
     : PageBase(cast_item, builder, core, prefs, form)
-    , core_(core)
     , portLabel_(get_widget<Gtk::Label>("listening_port_status_label"))
     , portButton_(get_widget<Gtk::Button>("test_listening_port_button"))
     , portSpin_(bind_spin_button<uint16_t>("listening_port_spin", TR_KEY_peer_port))
 {
     // `this->`, since the constructor's `form` parameter hides the accessor
     portButton_->signal_clicked().connect([this] { this->form().test_port(); });
-    portTag_ = core_->port_test_changed.connect_scoped([this] {
+    portTag_ = core->port_test_changed.connect_scoped([this] {
         updatePortStatusText();
         portTestSetSensitive();
     });
@@ -1170,12 +1081,16 @@ PrefsDialog::Impl::Impl(
     , core_(core)
     , form_(std::make_shared<tr::app::PrefsForm>(prefs, *core, timer_maker_, SystemTrayIcon::is_available()))
 {
-    gtr_get_widget_derived<SpeedPage>(builder, "speed_page_layout", core_, prefs, form_);
-    gtr_get_widget_derived<DownloadingPage>(builder, "downloading_page_layout", core_, prefs, form_);
-    gtr_get_widget_derived<SeedingPage>(builder, "seeding_page_layout", core_, prefs, form_);
+    auto const page = [&](Glib::ustring const& name) -> PageBase& {
+        return *gtr_get_widget_derived<PageBase>(builder, name, core_, prefs, form_);
+    };
+
+    bind_speed_page(page("speed_page_layout"));
+    bind_downloading_page(page("downloading_page_layout"));
+    bind_seeding_page(page("seeding_page_layout"));
     gtr_get_widget_derived<PrivacyPage>(builder, "privacy_page_layout", core_, prefs, form_);
     gtr_get_widget_derived<NetworkPage>(builder, "network_page_layout", core_, prefs, form_);
-    gtr_get_widget_derived<DesktopPage>(builder, "desktop_page_layout", core_, prefs, form_);
+    bind_desktop_page(page("desktop_page_layout"));
     gtr_get_widget_derived<RemotePage>(builder, "remote_page_layout", core_, prefs, form_);
 
     dialog_.signal_response().connect(sigc::mem_fun(*this, &Impl::response_cb));
