@@ -267,15 +267,15 @@ TEST_F(GtkSessionTest, sortsBySortModeThenName)
     auto const debian = listed(add_listed_torrent(Debian));
     ASSERT_TRUE(arch && debian);
 
-    auto const sorter = TorrentSorter::create();
+    auto const sorter = TorrentSorter::create(*prefs_);
     EXPECT_LT(sorter->compare(*arch, *debian), 0);
 
-    sorter->set_reversed(true);
+    prefs_->set(TR_KEY_sort_reversed, true);
     EXPECT_GT(sorter->compare(*arch, *debian), 0);
 
     // the larger torrent first
-    sorter->set_reversed(false);
-    sorter->set_mode(SortMode::SortBySize);
+    prefs_->set(TR_KEY_sort_reversed, false);
+    prefs_->set(TR_KEY_sort_mode, tr::app::SortMode::SortBySize);
     ASSERT_GT(debian->get_shared().size_when_done(), arch->get_shared().size_when_done());
     EXPECT_LT(sorter->compare(*debian, *arch), 0);
 }
@@ -316,7 +316,7 @@ TEST_F(GtkSessionTest, sortsANameBeforeTheNamesItBegins)
     auto const a = make(1, "a", "ffffffffffffffffffffffffffffffffffffffff");
     auto const ab = make(2, "ab", "0000000000000000000000000000000000000000");
 
-    auto const sorter = TorrentSorter::create();
+    auto const sorter = TorrentSorter::create(*prefs_);
     EXPECT_LT(sorter->compare(*Torrent::create(*a), *Torrent::create(*ab)), 0);
 
     std::setlocale(LC_COLLATE, old_locale.c_str());

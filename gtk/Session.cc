@@ -41,7 +41,6 @@
 using tr::app::FaviconCache;
 using tr::app::Prefs;
 using tr::app::RpcClient;
-using tr::app::SortMode;
 using tr::app::TorrentList;
 
 class Session::Impl
@@ -75,8 +74,6 @@ public:
 private:
     [[nodiscard]] Glib::RefPtr<Session> get_core_ptr() const;
 
-    void on_pref_changed(tr_quark key);
-
     // keep raw_model_ a mirror of the list's rows
     void on_rows_inserted(size_t row, size_t count);
     void on_rows_removing(size_t row, size_t count);
@@ -93,7 +90,7 @@ private:
 
     Glib::RefPtr<Gio::ListStore<Torrent>> raw_model_;
     Glib::RefPtr<SortListModel<Torrent>> sorted_model_;
-    Glib::RefPtr<TorrentSorter> sorter_ = TorrentSorter::create();
+    Glib::RefPtr<TorrentSorter> sorter_ = TorrentSorter::create(core_.prefs_);
 
     FaviconCache<Glib::RefPtr<Gdk::Pixbuf>> favicon_cache_{ core_.torrents() };
 };
@@ -128,26 +125,6 @@ Glib::RefPtr<SortListModel<Torrent>> Session::Impl::get_model()
     return sorted_model_;
 }
 
-/***
-****
-***/
-
-void Session::Impl::on_pref_changed(tr_quark const key)
-{
-    switch (key) {
-    case TR_KEY_sort_mode:
-        sorter_->set_mode(core_.prefs_.get<SortMode>(TR_KEY_sort_mode));
-        break;
-
-    case TR_KEY_sort_reversed:
-        sorter_->set_reversed(core_.prefs_.get<bool>(TR_KEY_sort_reversed));
-        break;
-
-    default:
-        break;
-    }
-}
-
 /**
 ***
 **/
@@ -179,10 +156,6 @@ Session::Impl::Impl(Session& core)
     signal_torrents_changed_.connect(sigc::hide<0>(sigc::mem_fun(*sorter_, &TorrentSorter::update)));
     sorted_model_ = SortListModel<Torrent>::create(gtr_ptr_static_cast<Gio::ListModel>(raw_model_), sorter_);
 
-    /* init from prefs & listen to pref changes */
-    on_pref_changed(TR_KEY_sort_mode);
-    on_pref_changed(TR_KEY_sort_reversed);
-    signal_prefs_changed_.connect([this](auto key) { on_pref_changed(key); });
     prefs_changed_tag_ = core_.prefs_.observe_changes([this](tr_quark const key) { signal_prefs_changed_.emit(key); });
 }
 
