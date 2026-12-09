@@ -13,6 +13,7 @@
 #include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include <QtCore/QMimeData>
 #include <QtCore/QProcess> // openSelect() on Windows and macOS
@@ -1059,7 +1060,7 @@ void MainWindow::openTorrent()
 {
     auto* const d = new QFileDialog{ this,
                                      tr("Open a Torrent"),
-                                     prefs_.get<QString>(TR_KEY_open_dialog_dir),
+                                     QString::fromStdString(tr::app::open_dialog_dir(prefs_)),
                                      tr("Torrent Files (*.torrent);;All Files (*.*)") };
     d->setFileMode(QFileDialog::ExistingFiles);
     d->setAttribute(Qt::WA_DeleteOnClose);
@@ -1092,19 +1093,10 @@ void MainWindow::addTorrentFromClipboard()
     if (auto const text = QGuiApplication::clipboard()->text().trimmed();
         text.endsWith(QStringLiteral(".torrent"), Qt::CaseInsensitive) ||
         tr_magnet_metainfo{}.parseMagnet(text.toStdString())) {
-        for (auto const& entry : text.split(QLatin1Char('\n'))) {
-            auto key = entry.trimmed();
-            if (key.isEmpty()) {
-                continue;
-            }
-
-            if (auto const url = QUrl{ key }; url.isLocalFile()) {
-                key = url.toLocalFile();
-            }
-
-            if (!clipboard_processed_keys_.contains(key)) {
+        for (auto& add : tr::app::AddData::from_text(text.toStdString())) {
+            if (auto const key = QString::fromStdString(add.source); !clipboard_processed_keys_.contains(key)) {
                 clipboard_processed_keys_.append(key);
-                std::ignore = trApp->addTorrent(tr::app::AddData{ key.toStdString() });
+                std::ignore = trApp->addTorrent(std::move(add));
             }
         }
     }
@@ -1119,10 +1111,8 @@ void MainWindow::addTorrents(QStringList const& filenames)
             show_options = b->isChecked();
         }
 
-        // Remember this folder the next time we use this dialog.
-        // Read it from the selection: with the XDG portal, directory() returns the starting folder.
         if (!filenames.isEmpty()) {
-            prefs_.set(TR_KEY_open_dialog_dir, QFileInfo{ filenames.front() }.absolutePath());
+            tr::app::remember_open_dialog_dir(prefs_, filenames.front().toStdString());
         }
     }
 
@@ -1300,26 +1290,18 @@ void MainWindow::dragEnterEvent(QDragEnterEvent* event)
 
 void MainWindow::dropEvent(QDropEvent* event)
 {
-    QStringList list;
+    auto adds = std::vector<tr::app::AddData>{};
 
-    if (event->mimeData()->hasText()) {
-        list = event->mimeData()->text().trimmed().split(QLatin1Char('\n'));
-    } else if (event->mimeData()->hasUrls()) {
-        for (QUrl const& url : event->mimeData()->urls()) {
-            list.append(url.toLocalFile());
+    if (auto const* const mime = event->mimeData(); mime->hasText()) {
+        adds = tr::app::AddData::from_text(mime->text().toStdString());
+    } else if (mime->hasUrls()) {
+        for (QUrl const& url : mime->urls()) {
+            adds.emplace_back(url.toLocalFile().toStdString());
         }
     }
 
-    for (QString const& entry : list) {
-        QString key = entry.trimmed();
-
-        if (!key.isEmpty()) {
-            if (auto const url = QUrl{ key }; url.isLocalFile()) {
-                key = url.toLocalFile();
-            }
-
-            std::ignore = trApp->addTorrent(tr::app::AddData{ key.toStdString() });
-        }
+    for (auto& add : adds) {
+        std::ignore = trApp->addTorrent(std::move(add));
     }
 }
 

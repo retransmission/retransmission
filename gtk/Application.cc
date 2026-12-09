@@ -42,7 +42,6 @@
 #include <libtransmission/converters.h>
 #include <libtransmission/macros.h>
 #include <libtransmission/quark.h>
-#include <libtransmission/string-utils.h>
 #include <libtransmission/transmission.h>
 #include <libtransmission/version.h>
 
@@ -218,6 +217,9 @@ private:
     // what this launch's flags choose for the adds this instance is handed
     [[nodiscard]] tr::app::AddOptions handed_add_options() const;
     void open_files(std::vector<Glib::RefPtr<Gio::File>> const& files, tr::app::AddOptions const& options = {});
+
+    // adds each link or path in dropped text; false if it held none
+    bool add_text(std::string_view text);
 
     void on_add_prompt(tr::app::AddData const& add, tr::app::AddOptions const& options);
     void on_add_report(tr::app::Session::AddReport const& report);
@@ -633,6 +635,16 @@ void Application::Impl::open_files(std::vector<Glib::RefPtr<Gio::File>> const& f
     }
 }
 
+bool Application::Impl::add_text(std::string_view const text)
+{
+    auto const adds = tr::app::AddData::from_text(text);
+    for (auto const& add : adds) {
+        core_->request_add(add);
+    }
+
+    return !std::empty(adds);
+}
+
 void Application::on_open(std::vector<Glib::RefPtr<Gio::File>> const& files, Glib::ustring const& hint)
 {
     Gtk::Application::on_open(files, hint);
@@ -788,7 +800,7 @@ bool Application::Impl::on_drag_data_received(Glib::ValueBase const& value, doub
     if (G_VALUE_HOLDS(value.gobj(), StringValue::value_type())) {
         StringValue string_value;
         string_value.init(value.gobj());
-        return core_->request_add(tr::app::AddData{ tr_strv_strip(string_value.get().raw()) });
+        return add_text(string_value.get().raw());
     }
 
     return false;
@@ -811,7 +823,7 @@ void Application::Impl::on_drag_data_received(
 
         open_files(files);
     } else {
-        core_->request_add(tr::app::AddData{ tr_strv_strip(selection_data.get_text().raw()) });
+        add_text(selection_data.get_text().raw());
     }
 
     drag_context->drag_finish(true, false, time_);

@@ -262,13 +262,7 @@ void TorrentFileChooserDialog::onOpenDialogResponse(int response, Glib::RefPtr<S
         auto const files = IF_GTKMM4(get_files2, get_files)();
         g_assert(!files.empty());
 
-        // Remember this folder the next time we use this dialog.
-        // Read it from the selection: with the XDG portal, get_current_folder() returns the starting folder.
-        if (auto const parent = files.front()->get_parent(); parent != nullptr) {
-            if (auto const path = parent->get_path(); !path.empty()) {
-                prefs_.set(TR_KEY_open_dialog_dir, path);
-            }
-        }
+        tr::app::remember_open_dialog_dir(prefs_, files.front()->get_path());
 
         for (auto const& file : files) {
             core->request_add(tr::app::AddData{ gtr_add_key(file) }, prompt);
@@ -297,7 +291,7 @@ TorrentFileChooserDialog::TorrentFileChooserDialog(
     addTorrentFilters(this);
     signal_response().connect([this, core](int response) { onOpenDialogResponse(response, core); });
 
-    if (auto const folder = prefs_.get<std::string>(TR_KEY_open_dialog_dir); !folder.empty()) {
+    if (auto const folder = tr::app::open_dialog_dir(prefs_); !folder.empty()) {
         IF_GTKMM4(set_current_folder, set_current_folder_file)(Gio::File::create_for_path(folder));
     }
 
