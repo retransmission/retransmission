@@ -282,6 +282,12 @@ public:
         case UTP_ETIMEDOUT:
             error = tr_net_error(ETIMEDOUT);
             break;
+        case UTP_EHOSTUNREACH:
+            error = tr_net_error(EHOSTUNREACH);
+            break;
+        case UTP_ENETUNREACH:
+            error = tr_net_error(ENETUNREACH);
+            break;
         default:
             error.set(errcode, utp_error_code_names[errcode]);
             break;
