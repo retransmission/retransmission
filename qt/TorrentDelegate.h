@@ -29,11 +29,6 @@ class TorrentDelegate : public QStyledItemDelegate
 
 public:
     explicit TorrentDelegate(QObject* parent = nullptr);
-    ~TorrentDelegate() override = default;
-    TorrentDelegate& operator=(TorrentDelegate&&) = delete;
-    TorrentDelegate& operator=(TorrentDelegate const&) = delete;
-    TorrentDelegate(TorrentDelegate&&) = delete;
-    TorrentDelegate(TorrentDelegate const&) = delete;
 
     // QAbstractItemDelegate
     QSize sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const override;

@@ -23,11 +23,6 @@ class RelocateDialog : public BaseDialog
 
 public:
     RelocateDialog(tr::app::Session& session, tr::app::TorrentList::Ids ids, QWidget* parent = nullptr);
-    ~RelocateDialog() override = default;
-    RelocateDialog(RelocateDialog&&) = delete;
-    RelocateDialog(RelocateDialog const&) = delete;
-    RelocateDialog& operator=(RelocateDialog&&) = delete;
-    RelocateDialog& operator=(RelocateDialog const&) = delete;
 
 private slots:
     void onSetLocation();

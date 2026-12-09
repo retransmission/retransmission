@@ -21,11 +21,6 @@ class TorrentFilter : public QSortFilterProxyModel
 
 public:
     explicit TorrentFilter(tr::app::Prefs const& prefs);
-    ~TorrentFilter() override = default;
-    TorrentFilter(TorrentFilter&&) = delete;
-    TorrentFilter(TorrentFilter const&) = delete;
-    TorrentFilter& operator=(TorrentFilter&&) = delete;
-    TorrentFilter& operator=(TorrentFilter const&) = delete;
 
     // QAbstractProxyModel
     void setSourceModel(QAbstractItemModel* source_model) override;

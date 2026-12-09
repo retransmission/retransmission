@@ -24,11 +24,6 @@ public:
         : QItemDelegate{ parent }
     {
     }
-    ~TrackerDelegate() override = default;
-    TrackerDelegate(TrackerDelegate&&) = delete;
-    TrackerDelegate(TrackerDelegate const&) = delete;
-    TrackerDelegate& operator=(TrackerDelegate&&) = delete;
-    TrackerDelegate& operator=(TrackerDelegate const&) = delete;
 
     void setShowMore(bool b);
 

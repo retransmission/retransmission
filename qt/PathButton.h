@@ -28,11 +28,6 @@ public:
     enum Mode : uint8_t { DirectoryMode, FileMode };
 
     explicit PathButton(QWidget* parent = nullptr);
-    ~PathButton() override = default;
-    PathButton(PathButton&&) = delete;
-    PathButton(PathButton const&) = delete;
-    PathButton& operator=(PathButton&&) = delete;
-    PathButton& operator=(PathButton const&) = delete;
 
     void setMode(Mode mode);
     void setTitle(QString const& title);
