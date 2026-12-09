@@ -302,9 +302,9 @@ TEST_F(AppTrackerEditsTest, replaceNamesTheBadLine)
 {
     add_torrent(1, A);
 
-    auto const edit = tr::app::plan_tracker_replace(*find(1), fmt::format("{:s}\n{:s}\n", A, "https://"sv));
+    auto const edit = tr::app::plan_tracker_replace(*find(1), fmt::format("{:s}\n{:s}\n", A, "nope"sv));
     EXPECT_TRUE(std::empty(edit.sets));
-    EXPECT_EQ((ParseError{ .line = 2U, .kind = ParseError::Kind::NotATracker, .url = "https://", .offset = 27U }), edit.error);
+    EXPECT_EQ((ParseError{ .line = 2U, .kind = ParseError::Kind::NotATracker, .url = "nope", .offset = 27U }), edit.error);
 }
 
 TEST_F(AppTrackerEditsTest, replaceWithNothingRemovesEveryTracker)
@@ -539,6 +539,7 @@ TEST_F(AppTrackerEditsTest, formReturnsABadLineAndSendsNothing)
 {
     connect();
     add_torrent(1, A);
+    std::ignore = take_requests(1U); // the info fetch for the new, nameless row
 
     auto form = TrackerTextForm{ session_, TrackerTextForm::Mode::Add, shown({ 1 }) };
     auto const expected = ParseError{ .line = 2U, .kind = ParseError::Kind::NotATracker, .url = "nope", .offset = 27U };
@@ -550,6 +551,7 @@ TEST_F(AppTrackerEditsTest, formAddOfNothingNewSendsNothing)
 {
     connect();
     add_torrent(1, A);
+    std::ignore = take_requests(1U); // the info fetch for the new, nameless row
 
     auto form = TrackerTextForm{ session_, TrackerTextForm::Mode::Add, shown({ 1 }) };
     EXPECT_EQ((std::variant<Submitted, ParseError>{ Submitted::NothingNew }), form.submit(A));
@@ -560,6 +562,7 @@ TEST_F(AppTrackerEditsTest, formEditOfTheSameListSendsNothing)
 {
     connect();
     add_torrent(1, A);
+    std::ignore = take_requests(1U); // the info fetch for the new, nameless row
 
     auto form = TrackerTextForm{ session_, TrackerTextForm::Mode::Edit, shown({ 1 }) };
     EXPECT_EQ((std::variant<Submitted, ParseError>{ Submitted::Unchanged }), form.submit(A));
@@ -586,10 +589,12 @@ TEST_F(AppTrackerEditsTest, aFormWhoseTorrentsAreGoneSendsNothing)
 {
     connect();
     add_torrent(1, A);
+    std::ignore = take_requests(1U); // the info fetch for the new, nameless row
 
     auto add = TrackerTextForm{ session_, TrackerTextForm::Mode::Add, shown({ 1 }) };
     auto edit = TrackerTextForm{ session_, TrackerTextForm::Mode::Edit, shown({ 1 }) };
     renumber(1, 7);
+    std::ignore = take_requests(1U); // the info fetch for the renumbered row
     session_.torrents().update(make_args(make_list(), std::vector<tr_torrent_id_t>{ 7 }), TorrentList::Coverage::Partial, Now);
 
     EXPECT_EQ((std::variant<Submitted, ParseError>{ Submitted::Unchanged }), add.submit(B));
