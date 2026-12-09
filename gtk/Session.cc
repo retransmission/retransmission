@@ -183,7 +183,7 @@ Session::Impl::Impl(Session& core)
                            torrents.rows_removing.connect_scoped(&Impl::on_rows_removing, this),
                            torrents.changed.connect_scoped(&Impl::on_torrents_changed, this) };
     signal_torrents_changed_.connect(sigc::hide<0>(sigc::mem_fun(*sorter_, &TorrentSorter::update)));
-    sorted_model_ = SortListModel<Torrent>::create(gtr_ptr_static_cast<Gio::ListModel>(raw_model_), sorter_);
+    sorted_model_ = SortListModel<Torrent>::create(raw_model_, sorter_);
 
     prefs_changed_tag_ = core_.prefs_.observe_changes([this](tr_quark const key) { signal_prefs_changed_.emit(key); });
 }

@@ -12,8 +12,11 @@
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 #include <gtkmm/sortlistmodel.h>
 #else
-#include <gtkmm/treemodel.h>
 #include <gtkmm/treemodelsort.h>
+
+#include <sigc++/connection.h>
+
+#include <vector>
 #endif
 
 template<typename ItemT>
@@ -29,7 +32,6 @@ public:
     SortListModel(Glib::RefPtr<Gio::ListModel> const& model, Glib::RefPtr<SorterType> const& sorter);
 
 #if !GTKMM_CHECK_VERSION(4, 0, 0)
-    SortListModel(Glib::RefPtr<Gtk::TreeModel> const& model, Glib::RefPtr<SorterType> const& sorter);
     ~SortListModel() override;
 
     SortListModel(SortListModel const& other) = delete;
@@ -38,13 +40,17 @@ public:
     SortListModel operator=(SortListModel&& other) = delete;
 #endif
 
-    template<typename ModelT>
     [[nodiscard]] static Glib::RefPtr<SortListModel<ItemT>> create(
-        Glib::RefPtr<ModelT> const& model,
+        Glib::RefPtr<Gio::ListModel> const& model,
         Glib::RefPtr<SorterType> const& sorter);
 
 private:
 #if !GTKMM_CHECK_VERSION(4, 0, 0)
+    // GTK 3's views read a TreeModel, so the sorted model is a ListStore whose rows follow `model`'s items
+    void follow(Glib::RefPtr<Gio::ListModel> const& model);
+
+    std::vector<sigc::connection> row_tags_; // each row's item's notify, in row order
+    sigc::connection items_changed_tag_;
     sigc::connection signal_changed_tag_;
 #endif
 };

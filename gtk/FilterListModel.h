@@ -12,7 +12,6 @@
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 #include <gtkmm/filterlistmodel.h>
 #else
-#include <gtkmm/treemodel.h>
 #include <gtkmm/treemodelfilter.h>
 #endif
 
@@ -24,12 +23,12 @@ class FilterListModel : public IF_GTKMM4(Gtk::FilterListModel, Gtk::TreeModelFil
 {
 public:
     using FilterType = FilterBase<ItemT>;
+    using ModelType = IF_GTKMM4(Gio::ListModel, Gtk::TreeModel);
 
 public:
-    FilterListModel(Glib::RefPtr<Gio::ListModel> const& model, Glib::RefPtr<FilterType> const& filter);
+    FilterListModel(Glib::RefPtr<ModelType> const& model, Glib::RefPtr<FilterType> const& filter);
 
 #if !GTKMM_CHECK_VERSION(4, 0, 0)
-    FilterListModel(Glib::RefPtr<Gtk::TreeModel> const& model, Glib::RefPtr<FilterType> const& filter);
     ~FilterListModel() override;
 
     FilterListModel(FilterListModel const&) = delete;
@@ -38,21 +37,16 @@ public:
     FilterListModel& operator=(FilterListModel&&) = delete;
 
     [[nodiscard]] guint get_n_items() const;
-
-    [[nodiscard]] sigc::signal<void(guint, guint, guint)>& signal_items_changed();
 #endif
 
-    template<typename ModelT>
     [[nodiscard]] static Glib::RefPtr<FilterListModel<ItemT>> create(
-        Glib::RefPtr<ModelT> const& model,
+        Glib::RefPtr<ModelType> const& model,
         Glib::RefPtr<FilterType> const& filter);
 
 private:
 #if !GTKMM_CHECK_VERSION(4, 0, 0)
     bool matches_all_ = false;
     bool matches_none_ = false;
-
-    sigc::signal<void(guint, guint, guint)> signal_items_changed_;
 
     sigc::connection signal_changed_tag_;
 #endif
