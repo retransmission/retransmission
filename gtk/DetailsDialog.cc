@@ -846,23 +846,24 @@ using SortIter = IF_GTKMM4(Gtk::TreeModel::const_iterator, Gtk::TreeModel::itera
 void set_peer_row(Gtk::TreeModel::iterator const& iter, tr::app::PeerListItem const& item)
 {
     auto const& peer = item.peer();
+    auto const cells = item.cells();
 
-    auto const count_string = [](size_t const count) {
-        return count > 0U ? std::to_string(count) : std::string{};
+    auto const count_string = [](std::optional<size_t> const count) {
+        return count ? std::to_string(*count) : std::string{};
     };
-    auto const speed_string = [](Speed const& speed) {
-        return speed.is_zero() ? std::string{} : speed.to_string();
+    auto const speed_string = [](std::optional<Speed> const& speed) {
+        return speed ? speed->to_string() : std::string{};
     };
 
     (*iter)[peer_cols.item] = &item;
     (*iter)[peer_cols.address] = peer.address;
     (*iter)[peer_cols.client] = std::string{ peer.client_name.sv() };
     (*iter)[peer_cols.encryption_stock_id] = peer.is_encrypted ? "lock" : "";
-    (*iter)[peer_cols.progress_string] = item.progress().to_whole_string();
-    (*iter)[peer_cols.upload_request_count_string] = count_string(peer.active_reqs_to_client);
-    (*iter)[peer_cols.download_request_count_string] = count_string(peer.active_reqs_to_peer);
-    (*iter)[peer_cols.download_rate_string] = speed_string(peer.rate_to_client);
-    (*iter)[peer_cols.upload_rate_string] = speed_string(peer.rate_to_peer);
+    (*iter)[peer_cols.progress_string] = cells.progress ? cells.progress->to_whole_string() : std::string{};
+    (*iter)[peer_cols.upload_request_count_string] = count_string(cells.upload_requests);
+    (*iter)[peer_cols.download_request_count_string] = count_string(cells.download_requests);
+    (*iter)[peer_cols.download_rate_string] = speed_string(cells.download_speed);
+    (*iter)[peer_cols.upload_rate_string] = speed_string(cells.upload_speed);
     (*iter)[peer_cols.flags] = peer.flags;
 }
 
@@ -906,28 +907,22 @@ void DetailsDialog::Impl::refreshPeerList(std::vector<tr::app::Torrent const*> c
 {
     auto const& store = peer_store_;
 
-    for (auto const* const tor : torrents) {
-        for (auto const& peer : tor->peers()) {
-            auto item = tr::app::PeerListItem{ *tor, peer };
-            auto const key = item.key();
-            peer_rows_.add_or_update(
-                key,
-                [&] {
-                    auto row = PeerRow{ .ref = {}, .item = std::make_unique<tr::app::PeerListItem>(std::move(item)) };
-                    auto const iter = store->append();
-                    row.ref = Gtk::TreeRowReference{ store, store->get_path(iter) };
-                    set_peer_row(iter, *row.item);
-                    return row;
-                },
-                [&](PeerRow& row) {
-                    *row.item = std::move(item);
-                    set_peer_row(store->get_iter(row.ref.get_path()), *row.item);
-                });
-        }
-    }
-
-    // erases each row before its item goes
-    peer_rows_.remove_unseen([&store](PeerRow const& row) { store->erase(store->get_iter(row.ref.get_path())); });
+    tr::app::refresh_peer_rows(
+        peer_rows_,
+        torrents,
+        [&store](tr::app::PeerListItem item) {
+            auto row = PeerRow{ .ref = {}, .item = std::make_unique<tr::app::PeerListItem>(std::move(item)) };
+            auto const iter = store->append();
+            row.ref = Gtk::TreeRowReference{ store, store->get_path(iter) };
+            set_peer_row(iter, *row.item);
+            return row;
+        },
+        [&store](PeerRow& row, tr::app::PeerListItem item) {
+            *row.item = std::move(item);
+            set_peer_row(store->get_iter(row.ref.get_path()), *row.item);
+        },
+        // erases each row before its item goes
+        [&store](PeerRow const& row) { store->erase(store->get_iter(row.ref.get_path())); });
 }
 
 void DetailsDialog::Impl::refreshWebseedList(std::vector<tr::app::Torrent const*> const& torrents)
