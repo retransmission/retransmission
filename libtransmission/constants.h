@@ -31,4 +31,5 @@ inline auto constexpr TrRpcSessionIdHeader = std::string_view{ TR_PROJ_SHARED_RP
 inline auto constexpr TrRpcVersionHeader = std::string_view{ TR_PROJ_SHARED_RPC_VERSION_HEADER };
 inline auto constexpr TrWebDefaultMaxBodyBytes = 16U * 1024U * 1024U;
 
+// Maximum internal block and peer request size.
 inline auto constexpr TrBlockSize = uint32_t{ 1024U * 16U };

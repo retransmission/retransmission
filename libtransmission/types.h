@@ -36,9 +36,9 @@ struct tr_error;
 // care about accurate statistics-keeping can match the two announces."
 using tr_announce_key_t = uint32_t;
 
-// Assuming a 16 KiB block (TrBlockSize), a 32-bit block
-// index gives us a maximum torrent size of 64 TiB. When we ever need to
-// grow past that, change tr_block_index_t and  tr_piece_index_t to uint64_t.
+// A 32-bit block index covers 64 TiB with 16 KiB blocks (TrBlockSize),
+// and proportionally less when small v1 pieces use smaller blocks. If that
+// is ever too small, change tr_block_index_t and tr_piece_index_t to uint64_t.
 using tr_block_index_t = uint32_t;
 
 using tr_byte_index_t = uint64_t;
