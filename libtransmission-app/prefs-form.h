@@ -236,7 +236,7 @@ public:
     template<typename T>
     void edit(tr_quark const key, T const& value)
     {
-        if (prefs_.get<T>(key) == value) {
+        if (std::equal_to{}(prefs_.get<T>(key), value)) { // -Wfloat-equal flags `==` on a `double`
             pending_.erase(key);
             return;
         }

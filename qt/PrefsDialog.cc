@@ -75,7 +75,7 @@ void selectItemData(QComboBox* const combo, T const val)
 // showing a value anew moves a field's cursor, clears its undo, and drops digits being typed.
 template<auto Getter, auto Setter>
 inline constexpr auto ShowIfChanged = [](auto* const w, auto const& value) {
-    if (std::invoke(Getter, w) != value) {
+    if (std::not_equal_to{}(std::invoke(Getter, w), value)) { // -Wfloat-equal flags `!=` on a `double`
         std::invoke(Setter, w, value);
     }
 };

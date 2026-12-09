@@ -178,7 +178,8 @@ public:
     void add_value_refresher(tr_quark const key, Shown shown, Show show)
     {
         add_refresher(key, [this, key, shown = std::move(shown), show = std::move(show)] {
-            if (auto const value = prefs_.get<T>(key); shown() != value) {
+            // -Wfloat-equal flags `!=` on a `double`
+            if (auto const value = prefs_.get<T>(key); std::not_equal_to{}(shown(), value)) {
                 show(value);
             }
         });
