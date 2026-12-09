@@ -447,7 +447,7 @@ void PathButton::Impl::update()
 {
     if (!browsable_) {
         // the path may be on another machine, so it is shown as typed
-        if (entry_->get_text() != current_file_) {
+        if (entry_->get_text().raw() != current_file_) {
             entry_->set_text(current_file_);
         }
         return;
