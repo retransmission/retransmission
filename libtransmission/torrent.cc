@@ -2205,6 +2205,11 @@ tr_block_span_t tr_torrent::block_span_for_file(tr_file_index_t const file) cons
     return { .begin = begin_block, .end = end_block };
 }
 
+bool tr_torrent::has_file(tr_file_index_t const file) const
+{
+    return file_size(file) == 0U || completion_.has_blocks(block_span_for_file(file));
+}
+
 // ---
 
 void tr_torrent::set_files_wanted(std::span<tr_file_index_t const> files, bool wanted, bool is_bootstrapping)
@@ -2411,9 +2416,17 @@ void tr_torrent::on_piece_completed(tr_piece_index_t const piece)
     // bookkeeping
     set_needs_completeness_check();
 
-    // if this piece completes any file, invoke the fileCompleted func for it
+    // If this piece completes any file, invoke the fileCompleted func for it.
+    // This is has_file() without the piece's own blocks, which are all here.
+    // The search for a missing block starts just after the piece: when pieces
+    // complete in order, the next one is missing, and the search ends there.
+    TR_ASSERT(has_piece(piece));
+    auto const piece_blocks = block_span_for_piece(piece);
     for (auto [file, file_end] = fpm_.file_span_for_piece(piece); file < file_end; ++file) {
-        if (has_file(file)) {
+        auto const file_blocks = block_span_for_file(file);
+        auto const after = tr_block_span_t{ .begin = std::max(piece_blocks.end, file_blocks.begin), .end = file_blocks.end };
+        auto const before = tr_block_span_t{ .begin = file_blocks.begin, .end = std::min(piece_blocks.begin, file_blocks.end) };
+        if (file_size(file) == 0U || (completion_.has_blocks(after) && completion_.has_blocks(before))) {
             on_file_completed(file);
         }
     }
