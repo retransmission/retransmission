@@ -1783,6 +1783,8 @@ private:
                 sync();
                 return tr_error{};
             },
+            // Analyzer false positive: `sync`, moved into the lambda above, still owns its closure.
+            // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
             [id, on_close = std::move(on_close)](tr_error const& /*error*/) {
                 if (on_close) {
                     on_close(id);
