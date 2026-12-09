@@ -155,6 +155,7 @@ public:
     void set_filename(std::string const& value);
 
     void set_recent_paths(std::vector<std::string> const& value);
+    void set_browsable(bool browsable);
     void set_session(Glib::RefPtr<Session> const& core);
     void set_activates_default(bool value);
 
@@ -177,8 +178,6 @@ private:
 
     // the recent paths, and "Other…" to browse when browsable
     void popup_recent_menu();
-
-    void set_browsable(bool browsable);
 
     void update();
     void update_mode();
@@ -547,6 +546,11 @@ PathButton::~PathButton() = default;
 void PathButton::set_recent_paths(std::vector<std::string> const& value)
 {
     impl_->set_recent_paths(value);
+}
+
+void PathButton::set_browsable(bool const browsable)
+{
+    impl_->set_browsable(browsable);
 }
 
 void PathButton::set_session(Glib::RefPtr<Session> const& core)

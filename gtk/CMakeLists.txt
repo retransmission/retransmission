@@ -100,8 +100,7 @@ target_sources(${TR_NAME}-gtk-lib
         ui/gtk3/PrefsDialog.ui
         ui/gtk3/RelocateDialog.ui
         ui/gtk3/SessionDialog.ui
-        ui/gtk3/StatsDialog.ui
-        ui/gtk3/TorrentUrlChooserDialog.ui)
+        ui/gtk3/StatsDialog.ui)
 
 source_group(Ui/GTK3
     REGULAR_EXPRESSION [[ui/gtk3/.*\.ui$]])
@@ -122,8 +121,7 @@ target_sources(${TR_NAME}-gtk-lib
         ui/gtk4/SessionDialog.ui
         ui/gtk4/StatsDialog.ui
         ui/gtk4/TorrentListItemCompact.ui
-        ui/gtk4/TorrentListItemFull.ui
-        ui/gtk4/TorrentUrlChooserDialog.ui)
+        ui/gtk4/TorrentListItemFull.ui)
 
 source_group(Ui/GTK4
     REGULAR_EXPRESSION [[ui/gtk4/.*\.ui$]])
