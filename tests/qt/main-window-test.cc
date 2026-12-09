@@ -10,7 +10,6 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QLabel>
-#include <QMetaObject>
 #include <QPointer>
 #include <QSystemTrayIcon>
 #include <QTemporaryDir>
@@ -21,6 +20,7 @@
 #include <libtransmission/quark.h>
 
 #include <libtransmission-app/closing-status.h>
+#include <libtransmission-app/torrent-actions.h>
 #include <libtransmission-app/torrent-list.h>
 
 #include "DetailsDialog.h"
@@ -228,7 +228,7 @@ void MainWindowTest::aRemovePromptClosesWhenTheSessionStops()
         }
     });
 
-    client->window.removeSelected();
+    client->window.runTorrentAction(tr::app::TorrentAction::Remove);
 
     QVERIFY(stopped_while_asking);
     QVERIFY(!left_open);
@@ -242,7 +242,19 @@ void MainWindowTest::theDetailsDialogClosesWhenTheSessionStops()
 
     auto client = std::make_unique<Client>(dir.path());
 
-    QVERIFY(QMetaObject::invokeMethod(&client->window, "openProperties"));
+    client->session.torrents().update(
+        make_args(make_list(make_row(1))),
+        tr::app::TorrentList::Coverage::Partial,
+        std::time(nullptr));
+
+    auto* const view = client->window.findChild<QAbstractItemView*>(QStringLiteral("listView"));
+    QVERIFY(view != nullptr);
+    if (view == nullptr) {
+        return;
+    }
+    view->selectAll();
+
+    client->window.runTorrentAction(tr::app::TorrentAction::Properties);
     auto const dialog = QPointer<DetailsDialog>{ client->window.findChild<DetailsDialog*>() };
     QVERIFY(!dialog.isNull());
 

@@ -25,7 +25,6 @@
 #include "StatsDialog.h"
 #include "SystemTrayIcon.h"
 #include "Timer.h"
-#include "Torrent.h"
 #include "Utils.h"
 
 #include <libtransmission-app/add-data.h>
@@ -77,11 +76,13 @@
 #include <sigslot/signal.hpp>
 
 #include <algorithm>
+#include <array>
 #include <csignal>
 #include <functional> // std::invoke
 #include <iterator> // std::back_inserter
 #include <map>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -107,8 +108,34 @@ namespace
 auto constexpr RefreshIntervalSeconds = 2;
 } // namespace
 
-// a `tr::app::Session` verb, which re-fetches its torrents so the list shows the result at once
-using TorrentVerb = void (tr::app::Session::*)(tr::app::Session::Ids);
+namespace
+{
+using tr::app::TorrentAction;
+
+// each action that runs a TorrentAction, which also decides when it's enabled
+auto constexpr TorrentActionEntries = std::to_array<std::pair<char const*, TorrentAction>>({
+    { "torrent-start", TorrentAction::Start },
+    { "torrent-start-now", TorrentAction::StartNow },
+    { "torrent-stop", TorrentAction::Pause },
+    { "torrent-verify", TorrentAction::Verify },
+    { "torrent-reannounce", TorrentAction::Reannounce },
+    { "queue-move-top", TorrentAction::QueueMoveTop },
+    { "queue-move-up", TorrentAction::QueueMoveUp },
+    { "queue-move-down", TorrentAction::QueueMoveDown },
+    { "queue-move-bottom", TorrentAction::QueueMoveBottom },
+    { "start-all-torrents", TorrentAction::StartAll },
+    { "pause-all-torrents", TorrentAction::PauseAll },
+    { "remove-torrent", TorrentAction::Remove },
+    { "delete-torrent", TorrentAction::Delete },
+    { "relocate-torrent", TorrentAction::SetLocation },
+    { "show-torrent-properties", TorrentAction::Properties },
+    { "deselect-all", TorrentAction::DeselectAll },
+    { "open-torrent-folder", TorrentAction::OpenFolder },
+    { "copy-magnet-link-to-clipboard", TorrentAction::CopyMagnetLink },
+    { "select-all", TorrentAction::SelectAll },
+});
+static_assert(std::size(TorrentActionEntries) == tr::app::TorrentActionCount);
+} // namespace
 
 class Application::Impl
 {
@@ -169,7 +196,7 @@ private:
     };
 
 private:
-    void show_details_dialog_for_selected_torrents();
+    void show_details_dialog(std::vector<tr_torrent_id_t> const& ids);
     void show_about_dialog();
 
     bool refresh_actions();
@@ -233,13 +260,9 @@ private:
     void show_error(Glib::ustring const& primary, Glib::ustring const& secondary, Gtk::Window* parent = nullptr) const;
     void on_prefs_changed(tr_quark key);
 
-    [[nodiscard]] std::vector<tr_torrent_id_t> get_selected_torrent_ids() const;
-
-    void start_all_torrents();
-    void pause_all_torrents();
-    void copy_magnet_link_to_clipboard(Glib::RefPtr<Torrent> const& torrent) const;
-    [[nodiscard]] bool run_verb_for_selected_torrents(TorrentVerb verb);
-    void remove_selected(bool delete_files);
+    void copy_magnet_link_to_clipboard(tr_torrent_id_t id) const;
+    // whether it ran: the selection enabled it
+    bool run_torrent_action(TorrentAction action);
 
 private:
     Application& app_;
@@ -327,16 +350,8 @@ void gtr_window_present(T const& window)
 
 } // namespace
 
-std::vector<tr_torrent_id_t> Application::Impl::get_selected_torrent_ids() const
+void Application::Impl::show_details_dialog(std::vector<tr_torrent_id_t> const& ids)
 {
-    std::vector<tr_torrent_id_t> ids;
-    wind_->for_each_selected_torrent([&ids](auto const& torrent) { ids.push_back(torrent->get_id()); });
-    return ids;
-}
-
-void Application::Impl::show_details_dialog_for_selected_torrents()
-{
-    auto const ids = get_selected_torrent_ids();
     auto const key = get_details_dialog_key(ids);
 
     auto dialog_it = details_.find(key);
@@ -361,28 +376,11 @@ void Application::Impl::show_details_dialog_for_selected_torrents()
 bool Application::Impl::refresh_actions()
 {
     if (!is_shutting_down()) {
-        auto const actions = tr::app::torrent_actions(*core_, get_selected_torrent_ids(), time(nullptr));
+        auto const actions = tr::app::torrent_actions(*core_, wind_->get_selected_torrent_ids(), time(nullptr));
+        for (auto const& [name, action] : TorrentActionEntries) {
+            gtr_action_set_sensitive(name, actions.enabled(action));
+        }
 
-        gtr_action_set_sensitive("select-all", actions.select_all);
-        gtr_action_set_sensitive("deselect-all", actions.any_selected);
-        gtr_action_set_sensitive("pause-all-torrents", actions.pause_all);
-        gtr_action_set_sensitive("start-all-torrents", actions.start_all);
-
-        gtr_action_set_sensitive("torrent-stop", actions.pause);
-        gtr_action_set_sensitive("torrent-start", actions.start);
-        gtr_action_set_sensitive("torrent-start-now", actions.start_now);
-        gtr_action_set_sensitive("torrent-verify", actions.verify);
-        gtr_action_set_sensitive("torrent-reannounce", actions.reannounce);
-        gtr_action_set_sensitive("remove-torrent", actions.any_selected);
-        gtr_action_set_sensitive("delete-torrent", actions.any_selected);
-        gtr_action_set_sensitive("relocate-torrent", actions.any_selected);
-        gtr_action_set_sensitive("queue-move-top", actions.any_selected);
-        gtr_action_set_sensitive("queue-move-up", actions.any_selected);
-        gtr_action_set_sensitive("queue-move-down", actions.any_selected);
-        gtr_action_set_sensitive("queue-move-bottom", actions.any_selected);
-        gtr_action_set_sensitive("show-torrent-properties", actions.any_selected);
-        gtr_action_set_sensitive("open-torrent-folder", actions.open_folder);
-        gtr_action_set_sensitive("copy-magnet-link-to-clipboard", actions.copy_magnet_link);
         gtr_action_set_sensitive("toggle-message-log", core_->has_message_log());
     }
 
@@ -1144,37 +1142,58 @@ void Application::Impl::show_about_dialog()
     d->show();
 }
 
-bool Application::Impl::run_verb_for_selected_torrents(TorrentVerb const verb)
+bool Application::Impl::run_torrent_action(TorrentAction const action)
 {
-    auto ids = get_selected_torrent_ids();
-    if (std::empty(ids)) {
-        return false;
-    }
+    auto const run_in_client = [this, action](std::vector<tr_torrent_id_t> const& ids) {
+        switch (action) {
+        case TorrentAction::Remove:
+        case TorrentAction::Delete:
+            gtr_confirm_remove(*wind_, core_, ids, action == TorrentAction::Delete);
+            break;
 
-    (core_.get()->*verb)(std::move(ids));
-    return true;
+        case TorrentAction::SetLocation:
+            {
+                auto w = std::shared_ptr<RelocateDialog>(RelocateDialog::create(*wind_, core_, ids));
+                gtr_window_on_close(*w, [w] mutable { w.reset(); });
+                w->show();
+            }
+            break;
+
+        case TorrentAction::Properties:
+            show_details_dialog(ids);
+            break;
+
+        case TorrentAction::DeselectAll:
+            wind_->unselect_all();
+            break;
+
+        case TorrentAction::OpenFolder:
+            if (auto const* const tor = core_->torrents().find(ids.front()); tor != nullptr) {
+                if (auto const path = tr::app::open_folder_path(*core_, *tor); path) {
+                    gtr_open_file(*path);
+                }
+            }
+            break;
+
+        case TorrentAction::CopyMagnetLink:
+            copy_magnet_link_to_clipboard(ids.front());
+            break;
+
+        case TorrentAction::SelectAll:
+            wind_->select_all();
+            break;
+
+        default: // a session verb, which tr::app runs
+            break;
+        }
+    };
+
+    return tr::app::run_torrent_action(*core_, action, wind_->get_selected_torrent_ids(), time(nullptr), run_in_client);
 }
 
-void Application::Impl::remove_selected(bool delete_files)
+void Application::Impl::copy_magnet_link_to_clipboard(tr_torrent_id_t const id) const
 {
-    if (auto const l = get_selected_torrent_ids(); !l.empty()) {
-        gtr_confirm_remove(*wind_, core_, l, delete_files);
-    }
-}
-
-void Application::Impl::start_all_torrents()
-{
-    core_->start_all_torrents();
-}
-
-void Application::Impl::pause_all_torrents()
-{
-    core_->stop_all_torrents();
-}
-
-void Application::Impl::copy_magnet_link_to_clipboard(Glib::RefPtr<Torrent> const& torrent) const
-{
-    core_->fetch_magnet_link(torrent->get_id(), [display = wind_->get_display()](std::string_view const link) {
+    core_->fetch_magnet_link(id, [display = wind_->get_display()](std::string_view const link) {
         auto const magnet = Glib::ustring{ std::string{ link } };
 
         /* this is The Right Thing for copy/paste... */
@@ -1195,41 +1214,11 @@ void gtr_actions_handler(Glib::ustring const& action_name, gpointer user_data)
 namespace
 {
 
-[[nodiscard]] TorrentVerb action_name_to_torrent_verb(std::string_view const action_name)
+// the TorrentAction that the action `name` runs, if any
+[[nodiscard]] std::optional<TorrentAction> to_torrent_action(Glib::ustring const& name)
 {
-    // action-name -> rpc_method
-    auto action_to_rpc = [](std::string_view const in) {
-        auto out = std::string{ in };
-        std::ranges::transform(out, std::ranges::begin(out), [](auto const ch) { return ch == '-' ? '_' : ch; });
-        return out;
-    };
-
-    if (auto quark = tr_quark_lookup(action_to_rpc(action_name))) {
-        switch (*quark) {
-        case TR_KEY_queue_move_bottom:
-            return &tr::app::Session::queue_move_bottom;
-        case TR_KEY_queue_move_down:
-            return &tr::app::Session::queue_move_down;
-        case TR_KEY_queue_move_top:
-            return &tr::app::Session::queue_move_top;
-        case TR_KEY_queue_move_up:
-            return &tr::app::Session::queue_move_up;
-        case TR_KEY_torrent_reannounce:
-            return &tr::app::Session::reannounce_torrents;
-        case TR_KEY_torrent_start:
-            return &tr::app::Session::start_torrents;
-        case TR_KEY_torrent_start_now:
-            return &tr::app::Session::start_torrents_now;
-        case TR_KEY_torrent_stop:
-            return &tr::app::Session::stop_torrents;
-        case TR_KEY_torrent_verify:
-            return &tr::app::Session::verify_torrents;
-        default:
-            break;
-        }
-    }
-
-    return nullptr;
+    auto const it = std::ranges::find_if(TorrentActionEntries, [&name](auto const& entry) { return name == entry.first; });
+    return it != std::end(TorrentActionEntries) ? std::optional{ it->second } : std::nullopt;
 }
 
 } // namespace
@@ -1254,45 +1243,14 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
         dialog->show();
     } else if (action_name == "donate") {
         gtr_open_uri(TR_PROJ_URL_DONATE);
-    } else if (action_name == "pause-all-torrents") {
-        pause_all_torrents();
-    } else if (action_name == "start-all-torrents") {
-        start_all_torrents();
-    } else if (action_name == "copy-magnet-link-to-clipboard") {
-        wind_->for_each_selected_torrent_until(
-            sigc::bind_return(sigc::mem_fun(*this, &Impl::copy_magnet_link_to_clipboard), true));
-    } else if (action_name == "relocate-torrent") {
-        auto const ids = get_selected_torrent_ids();
-
-        if (!ids.empty()) {
-            auto w = std::shared_ptr<RelocateDialog>(RelocateDialog::create(*wind_, core_, ids));
-            gtr_window_on_close(*w, [w] mutable { w.reset(); });
-            w->show();
-        }
-    } else if (auto const verb = action_name_to_torrent_verb(action_name.raw())) {
-        changed = run_verb_for_selected_torrents(verb);
-    } else if (action_name == "open-torrent-folder") {
-        wind_->for_each_selected_torrent([this](auto const& torrent) {
-            if (auto const path = tr::app::open_folder_path(*core_, torrent->get_shared()); path) {
-                gtr_open_file(*path);
-            }
-        });
-    } else if (action_name == "show-torrent-properties") {
-        show_details_dialog_for_selected_torrents();
+    } else if (auto const torrent_action = to_torrent_action(action_name)) {
+        changed = run_torrent_action(*torrent_action);
     } else if (action_name == "new-torrent") {
         auto w = std::shared_ptr<MakeDialog>(MakeDialog::create(*wind_, core_, prefs_));
         gtr_window_on_close(*w, [w] mutable { w.reset(); });
         w->show();
-    } else if (action_name == "remove-torrent") {
-        remove_selected(false);
-    } else if (action_name == "delete-torrent") {
-        remove_selected(true);
     } else if (action_name == "quit") {
         on_app_exit();
-    } else if (action_name == "select-all") {
-        wind_->select_all();
-    } else if (action_name == "deselect-all") {
-        wind_->unselect_all();
     } else if (action_name == "change-session") {
         if (session_dialog_ == nullptr) {
             session_dialog_ = SessionDialog::create(*wind_, core_, prefs_);
