@@ -317,12 +317,6 @@ void PrefsDialog::initDesktopTab()
     initFormWidget(ui_.notifyOnTorrentCompletedCheck, TR_KEY_torrent_complete_notification_enabled);
     initFormWidget(ui_.playSoundOnTorrentCompletedCheck, TR_KEY_torrent_complete_sound_enabled);
     initFormWidget(ui_.preventSleepCheck, TR_KEY_inhibit_desktop_hibernation);
-
-    // Starting minimized means starting as a tray icon alone,
-    // so both are offered only where a tray icon can exist.
-    auto const has_tray = QSystemTrayIcon::isSystemTrayAvailable();
-    ui_.showTrayIconCheck->setVisible(has_tray);
-    ui_.startMinimizedCheck->setVisible(has_tray);
 }
 
 // ---
@@ -351,6 +345,7 @@ QString PrefsDialog::getUnsupportedText(tr::app::PrefGate const gate)
         return tr("Not supported by remote sessions");
     case tr::app::PrefGate::None:
     case tr::app::PrefGate::InhibitSleep:
+    case tr::app::PrefGate::TrayIcon:
         break;
     }
 
@@ -611,6 +606,7 @@ PrefsDialog::PrefsDialog(Session& session, Prefs& prefs, QWidget* const parent)
     : BaseDialog{ parent }
     , session_{ session }
     , prefs_{ prefs }
+    , form_{ prefs_, session_, timer_maker_, QSystemTrayIcon::isSystemTrayAvailable() }
 {
     ui_.setupUi(this);
     setWindowTitle(Utils::withAppName(windowTitle()));

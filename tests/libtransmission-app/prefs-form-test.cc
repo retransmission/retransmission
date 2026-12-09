@@ -332,6 +332,18 @@ TEST_F(AppPrefsFormTest, inhibitingSleepNeedsTheSessionsTransfersHere)
     EXPECT_FALSE(form_->is_enabled(TR_KEY_inhibit_desktop_hibernation));
 }
 
+// starting minimized means starting as a tray icon alone
+TEST_F(AppPrefsFormTest, theTrayIconPrefsNeedATray)
+{
+    EXPECT_TRUE(form_->is_supported(TR_KEY_show_notification_area_icon));
+    EXPECT_TRUE(form_->is_supported(TR_KEY_start_minimized));
+
+    auto const trayless = PrefsForm{ prefs_, session_, timer_maker_, false };
+    EXPECT_FALSE(trayless.is_supported(TR_KEY_show_notification_area_icon));
+    EXPECT_FALSE(trayless.is_supported(TR_KEY_start_minimized));
+    EXPECT_TRUE(tr::app::hides_when_unsupported(PrefsForm::control(TR_KEY_start_minimized).gate));
+}
+
 TEST_F(AppPrefsFormTest, aPrefWithoutAControlRefreshesNothing)
 {
     auto refreshed = std::vector<tr_quark>{};

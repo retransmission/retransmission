@@ -16,7 +16,6 @@
 #include <libtransmission/torrent-metainfo.h>
 #include <libtransmission/types.h> // TR_PRI_*
 #include <libtransmission/values.h>
-#include <libtransmission/version.h> /* SHORT_VERSION_STRING */
 #include <libtransmission/web-utils.h>
 
 #include <gdkmm/display.h>
@@ -523,11 +522,6 @@ void gtr_object_notify_emit(Glib::ObjectBase& object)
 {
     // NOLINTNEXTLINE(*-vararg)
     g_signal_emit_by_name(object.gobj(), "notify", nullptr);
-}
-
-std::string gtr_get_help_uri(std::string_view const relative_path)
-{
-    return fmt::format("{:s}/gtk/{}.{}x/{}", TR_PROJ_URL_HELP, MAJOR_VERSION, MINOR_VERSION / 10, relative_path);
 }
 
 void gtr_open_file(std::string_view const filename)

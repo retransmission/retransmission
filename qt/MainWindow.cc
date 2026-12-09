@@ -33,8 +33,8 @@
 
 #include "libtransmission/macros.h"
 #include "libtransmission/magnet-metainfo.h"
-#include "libtransmission/version.h"
 
+#include "libtransmission-app/app.h"
 #include "libtransmission-app/limit-menu.h"
 #include "libtransmission-app/open-path.h"
 #include "libtransmission-app/remove-prompt.h"
@@ -536,8 +536,7 @@ void MainWindow::openAbout()
 
 void MainWindow::openHelp() const
 {
-    QDesktopServices::openUrl(
-        QUrl{ QStringLiteral(TR_PROJ_URL_HELP "/gtk/%1.%2x").arg(MAJOR_VERSION).arg(MINOR_VERSION / 10) });
+    QDesktopServices::openUrl(QUrl{ QString::fromStdString(tr::app::help_url()) });
 }
 
 /****

@@ -130,8 +130,6 @@ template<typename T>
 void gtr_open_file(std::string_view filename);
 void gtr_open_uri(std::string_view uri);
 
-[[nodiscard]] std::string gtr_get_help_uri(std::string_view relative_path = "");
-
 /***
 ****
 ***/

@@ -62,17 +62,18 @@ struct PrefNumber {
     }
 };
 
-// What a session must offer for a control's pref to be edited there.
+// What the session, or the client, must offer for a control's pref to be edited there.
 enum class PrefGate : uint8_t {
     None,
     RpcServer, // `Session::has_rpc_server_settings()`
     InhibitSleep, // `Session::can_inhibit_sleep()`
+    TrayIcon, // the client can show a tray icon
 };
 
 // What a control shows while its gate is closed: it hides, or else it stays, disabled, and says why.
 [[nodiscard]] constexpr bool hides_when_unsupported(PrefGate const gate) noexcept
 {
-    return gate == PrefGate::InhibitSleep;
+    return gate == PrefGate::InhibitSleep || gate == PrefGate::TrayIcon;
 }
 
 // A preferences dialog's control for one pref: what it offers, when it is enabled, and when its edits commit.
@@ -81,7 +82,7 @@ struct PrefControl {
     PrefCommit commit = PrefCommit::Now;
     PrefNumber number = {}; // for a number control
     std::array<tr_quark, 2> enabled_by = {}; // enabled iff each of these prefs is true; unused entries are TR_KEY_NONE
-    PrefGate gate = PrefGate::None; // and the session offers this
+    PrefGate gate = PrefGate::None; // and this gate is open
 };
 
 // a TCP or UDP port to listen on
@@ -215,9 +216,12 @@ inline constexpr auto PrefControls = std::array{
 
     // Desktop
     PrefControl{ .key = TR_KEY_inhibit_desktop_hibernation, .gate = PrefGate::InhibitSleep },
-    PrefControl{ .key = TR_KEY_show_notification_area_icon },
+    // starting minimized means starting as a tray icon alone
+    PrefControl{ .key = TR_KEY_show_notification_area_icon, .gate = PrefGate::TrayIcon },
     // starting minimized is starting as a tray icon alone
-    PrefControl{ .key = TR_KEY_start_minimized, .enabled_by = { TR_KEY_show_notification_area_icon } },
+    PrefControl{ .key = TR_KEY_start_minimized,
+                 .enabled_by = { TR_KEY_show_notification_area_icon },
+                 .gate = PrefGate::TrayIcon },
     PrefControl{ .key = TR_KEY_torrent_added_notification_enabled },
     PrefControl{ .key = TR_KEY_torrent_complete_notification_enabled },
     PrefControl{ .key = TR_KEY_torrent_complete_sound_enabled },
@@ -304,7 +308,8 @@ public:
     static constexpr auto SettleTime = std::chrono::milliseconds{ 500 };
 
     // `prefs` and `session` must outlive this object. `timer_maker` makes its timer here.
-    PrefsForm(Prefs& prefs, Session& session, tr::TimerMaker& timer_maker);
+    // `has_tray_icon`: whether this client can show a tray icon, which the `TrayIcon` gate asks.
+    PrefsForm(Prefs& prefs, Session& session, tr::TimerMaker& timer_maker, bool has_tray_icon = true);
     // commits every pending edit, firing no signals
     ~PrefsForm();
     PrefsForm(PrefsForm&&) = delete;
@@ -315,7 +320,7 @@ public:
     // the control for `key`; warns and asserts if `PrefControls` has none
     [[nodiscard]] static PrefControl const& control(tr_quark key);
 
-    // whether the session offers the pref that the control for `key` edits: its `gate` is open
+    // whether the control for `key` can edit its pref here: its `gate` is open
     [[nodiscard]] bool is_supported(tr_quark key) const;
 
     // whether the control for `key` is enabled: `is_supported()`, and each of its `enabled_by` prefs is true
@@ -374,6 +379,7 @@ private:
     Prefs& prefs_;
     Session& session_;
     std::unique_ptr<tr::Timer> const settle_timer_;
+    bool const has_tray_icon_;
 
     // each control's uncommitted edit, as the `Prefs::set()` that commits it
     std::map<tr_quark, std::function<void()>> pending_;
