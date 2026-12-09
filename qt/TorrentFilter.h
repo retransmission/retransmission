@@ -28,6 +28,9 @@ public:
     TorrentFilter& operator=(TorrentFilter&&) = delete;
     TorrentFilter& operator=(TorrentFilter const&) = delete;
 
+    // QAbstractProxyModel
+    void setSourceModel(QAbstractItemModel* source_model) override;
+
 protected:
     // QSortFilterProxyModel
     [[nodiscard]] bool filterAcceptsRow(int source_row, QModelIndex const& source_parent) const override;
@@ -35,6 +38,9 @@ protected:
 
 private:
     void refilterSoon();
+
+    // tells a `TorrentModel` source which fields sorting and filtering read
+    void setSourceFields();
 
     QTimer refilter_timer_;
     QCollator collator_; // the names, as the user's locale collates them
@@ -44,7 +50,13 @@ private:
     // `sorter_` follows the prefs at once, so re-sort at once: until then, a
     // changed row would be placed by the new order among rows in the old one
     sigslot::scoped_connection sorter_changed_ = sorter_.changed.connect_scoped(
-        [this](tr::app::TorrentSorter::Change /*change*/) { invalidate(); });
+        [this](tr::app::TorrentSorter::Change /*change*/) {
+            setSourceFields();
+            invalidate();
+        });
     sigslot::scoped_connection filter_changed_ = filter_.changed.connect_scoped(
-        [this](tr::app::TorrentFilter::Change /*change*/) { refilterSoon(); });
+        [this](tr::app::TorrentFilter::Change /*change*/) {
+            setSourceFields();
+            refilterSoon();
+        });
 };

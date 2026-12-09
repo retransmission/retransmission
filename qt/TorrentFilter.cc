@@ -37,6 +37,19 @@ TorrentFilter::TorrentFilter(Prefs const& prefs)
 ****
 ***/
 
+void TorrentFilter::setSourceModel(QAbstractItemModel* const source_model)
+{
+    QSortFilterProxyModel::setSourceModel(source_model);
+    setSourceFields();
+}
+
+void TorrentFilter::setSourceFields()
+{
+    if (auto* const model = qobject_cast<TorrentModel*>(sourceModel()); model != nullptr) {
+        model->setProxyFields(sorter_.fields() | filter_.fields());
+    }
+}
+
 void TorrentFilter::refilterSoon()
 {
     // debounces batched prefs changes

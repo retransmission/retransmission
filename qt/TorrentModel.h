@@ -47,6 +47,12 @@ public:
         return torrents_;
     }
 
+    // A changed row reports `dataChanged()` only if the change meets the
+    // fields a row shows, `tr::app::TorrentRowFields`, or `fields`: those
+    // that a proxy sorting or filtering this model reads. Until a proxy
+    // names them, every field.
+    void setProxyFields(tr::app::TorrentFieldSet const& fields) noexcept;
+
     // QAbstractItemModel
     [[nodiscard]] int rowCount(QModelIndex const& parent = QModelIndex{}) const override;
     [[nodiscard]] QVariant data(QModelIndex const& index, int role = Qt::DisplayRole) const override;
@@ -70,6 +76,7 @@ private:
     void onChanged(tr::app::TorrentList::Changes const& changes);
 
     tr::app::TorrentList& torrents_;
+    tr::app::TorrentFieldSet data_fields_ = tr::app::Torrent::all_fields(); // see `setProxyFields()`
     mutable std::vector<Row> rows_; // parallel to the list's rows
     std::array<sigslot::scoped_connection, 5> connections_;
 };
