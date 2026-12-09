@@ -3,16 +3,16 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
-#include "Transports.h"
 #include "Utils.h"
 
 #include <libtransmission-app/dbus-peer-record.h>
 #include <libtransmission-app/interop-names.h>
+#include <libtransmission-app/interop.h>
 
 #include <libtransmission/log.h>
 
 #include <giomm/dbusconnection.h>
-#include <giomm/dbuserror.h>
+#include <giomm/dbuserrorutils.h>
 
 #include <glibmm/error.h>
 #include <glibmm/ustring.h>
@@ -66,10 +66,6 @@ private:
 // NOLINTBEGIN(bugprone-throwing-static-initialization,cert-err58-cpp)
 auto const ServiceName = Glib::ustring{ TR_INTEROP_DBUS_SERVICE_NAME };
 auto const ObjectPath = Glib::ustring{ TR_INTEROP_DBUS_OBJECT_PATH };
-auto const MethodAddMetainfo = Glib::ustring{ TR_INTEROP_METHOD_ADD_METAINFO };
-auto const MethodPresentWindow = Glib::ustring{ TR_INTEROP_METHOD_PRESENT_WINDOW };
-auto const MethodPresentWindowWithToken = Glib::ustring{ TR_INTEROP_METHOD_PRESENT_WINDOW_WITH_TOKEN };
-auto const MethodConfigDir = Glib::ustring{ TR_INTEROP_METHOD_CONFIG_DIR };
 
 auto const BusDriverName = Glib::ustring{ "org.freedesktop.DBus" };
 auto const BusDriverPath = Glib::ustring{ "/org/freedesktop/DBus" };
@@ -171,12 +167,12 @@ template<typename T, typename... Args>
     return bus_driver_call<guint32>(connection, "RequestName", name, guint32{ 0U }) == PrimaryOwner;
 }
 
-class RemoteInstance final : public tr::interop::Instance
+class DBusInstance final : public tr::interop::RemoteInstance
 {
 public:
     // `timeout_msec` goes to every call; see first_value_or_throw().
     // answers_config_dir() is the one caller that shortens it.
-    RemoteInstance(
+    DBusInstance(
         Glib::RefPtr<Gio::DBus::Connection> connection,
         Glib::ustring service,
         Glib::ustring interface,
@@ -190,30 +186,6 @@ public:
     {
     }
 
-    [[nodiscard]] tr::interop::Reply present_window(std::string_view const activation_token) override
-    {
-        return tr::interop::present_window_via(
-            activation_token,
-            [this](std::string_view const token) {
-                return call_reply(MethodPresentWindowWithToken, gtr_variant_tuple(to_ustring(token)));
-            },
-            [this] { return call_reply(MethodPresentWindow, {}); });
-    }
-
-    [[nodiscard]] tr::interop::Reply add_metainfo(std::string_view const metainfo) override
-    {
-        return call_reply(MethodAddMetainfo, gtr_variant_tuple(to_ustring(metainfo)));
-    }
-
-    [[nodiscard]] std::string config_dir() override
-    {
-        // No answer covers a release too old to have the method, and a peer that has gone.
-        // StartupCoordinator treats the empty answer as a match. A peer that has really
-        // gone answers the intent call Gone, which is where we find out.
-        auto const dir = call<Glib::ustring>(MethodConfigDir, {});
-        return dir ? std::string{ *dir } : std::string{};
-    }
-
     [[nodiscard]] std::string description() const override
     {
         return fmt::format("D-Bus peer {:s} ({:s} {:s})", service_.raw(), interface_.raw(), path_.raw());
@@ -222,37 +194,35 @@ public:
 private:
     // Only a valid reply proves this endpoint implements the method.
     template<typename T>
-    [[nodiscard]] std::optional<T> call(Glib::ustring const& method, Glib::VariantContainerBase const& params)
+    [[nodiscard]] std::optional<T> call(std::string_view const method, std::optional<std::string_view> const arg) const
     {
-        return first_value<T>(connection_, path_, interface_, method, params, service_, timeout_msec_);
+        auto const params = arg ? gtr_variant_tuple(to_ustring(*arg)) : Glib::VariantContainerBase{};
+        return first_value_or_throw<T>(connection_, path_, interface_, to_ustring(method), params, service_, timeout_msec_);
     }
 
-    // A call whose wire answer is a bool, classified for tr::interop.
-    // Two errors prove the peer is gone. SERVICE_UNKNOWN is the bus reporting that
-    // nobody owns the name any more, and DISCONNECTED is this process losing the bus.
-    // Every other error can also come from a busy client, so it proves nothing.
-    [[nodiscard]] tr::interop::Reply call_reply(Glib::ustring const& method, Glib::VariantContainerBase const& params)
+    [[nodiscard]] tr::interop::Reply call_bool(std::string_view const method, std::optional<std::string_view> const arg)
+        override
     {
         try {
-            auto const
-                value = first_value_or_throw<bool>(connection_, path_, interface_, method, params, service_, timeout_msec_);
+            auto const value = call<bool>(method, arg);
             if (!value) {
                 return tr::interop::Reply::Unanswered;
             }
 
             return *value ? tr::interop::Reply::Yes : tr::interop::Reply::No;
-        } catch (Gio::DBus::Error const& e) {
-            switch (e.code()) {
-            case Gio::DBus::Error::SERVICE_UNKNOWN:
-            case Gio::DBus::Error::NAME_HAS_NO_OWNER:
-            case Gio::DBus::Error::DISCONNECTED:
-                return tr::interop::Reply::Gone;
+        } catch (Glib::Error const& e) {
+            // Empty for an error that did not come over D-Bus, which proves nothing.
+            return tr::interop::dbus_error_reply(Gio::DBus::ErrorUtils::get_remote_error(e).raw());
+        }
+    }
 
-            default:
-                return tr::interop::Reply::Unanswered;
-            }
+    [[nodiscard]] std::optional<std::string> call_string(std::string_view const method) override
+    {
+        try {
+            auto const value = call<Glib::ustring>(method, std::nullopt);
+            return value ? std::optional{ value->raw() } : std::nullopt;
         } catch (Glib::Error const&) {
-            return tr::interop::Reply::Unanswered;
+            return {};
         }
     }
 
@@ -269,11 +239,11 @@ private:
     Glib::RefPtr<Gio::DBus::Connection> const& connection,
     tr::interop::DBusPeerRecord const& record)
 {
-    auto peer = RemoteInstance{ connection,
-                                to_ustring(record.bus_name),
-                                to_ustring(record.interface),
-                                to_ustring(record.path),
-                                tr::interop::DBusPeerProbeTimeoutMsec };
+    auto peer = DBusInstance{ connection,
+                              to_ustring(record.bus_name),
+                              to_ustring(record.interface),
+                              to_ustring(record.path),
+                              tr::interop::DBusPeerProbeTimeoutMsec };
     return !peer.config_dir().empty();
 }
 
@@ -311,17 +281,19 @@ void DBusTransport::on_method_call(
         invocation->return_value(Glib::VariantContainerBase::create_tuple(Glib::Variant<bool>::create(value)));
     };
 
-    if (method_name == MethodPresentWindow) {
+    auto const& method = method_name.raw();
+
+    if (method == tr::interop::MethodPresentWindow) {
         reply_bool(published_ != nullptr && published_->present_window({}) == tr::interop::Reply::Yes);
-    } else if (method_name == MethodPresentWindowWithToken) {
+    } else if (method == tr::interop::MethodPresentWindowWithToken) {
         auto token = Glib::Variant<Glib::ustring>{};
         parameters.get_child(token, 0U);
         reply_bool(published_ != nullptr && published_->present_window(token.get().raw()) == tr::interop::Reply::Yes);
-    } else if (method_name == MethodAddMetainfo) {
+    } else if (method == tr::interop::MethodAddMetainfo) {
         auto metainfo = Glib::Variant<Glib::ustring>{};
         parameters.get_child(metainfo, 0U);
         reply_bool(published_ != nullptr && published_->add_metainfo(metainfo.get().raw()) == tr::interop::Reply::Yes);
-    } else if (method_name == MethodConfigDir) {
+    } else if (method == tr::interop::MethodConfigDir) {
         auto const dir = published_ != nullptr ? published_->config_dir() : std::string{};
         invocation->return_value(
             Glib::VariantContainerBase::create_tuple(Glib::Variant<Glib::ustring>::create(to_ustring(dir))));
@@ -379,7 +351,7 @@ std::unique_ptr<tr::interop::Instance> DBusTransport::find_other_instance()
         return {};
     }
 
-    return std::make_unique<RemoteInstance>(
+    return std::make_unique<DBusInstance>(
         connection,
         to_ustring(peer->bus_name),
         to_ustring(peer->interface),

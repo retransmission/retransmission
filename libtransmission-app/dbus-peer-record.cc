@@ -3,6 +3,9 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <algorithm> // std::ranges::find()
+#include <array>
+#include <iterator> // std::end()
 #include <optional>
 #include <string>
 #include <string_view>
@@ -123,6 +126,17 @@ auto constexpr MaxNameLen = size_t{ 255U };
 }
 
 } // namespace
+
+Reply dbus_error_reply(std::string_view const error_name) noexcept
+{
+    static auto constexpr GoneErrors = std::array{
+        "org.freedesktop.DBus.Error.ServiceUnknown"sv,
+        "org.freedesktop.DBus.Error.NameHasNoOwner"sv,
+        "org.freedesktop.DBus.Error.Disconnected"sv,
+    };
+
+    return std::ranges::find(GoneErrors, error_name) != std::end(GoneErrors) ? Reply::Gone : Reply::Unanswered;
+}
 
 std::optional<DBusPeerRecord> read_dbus_peer_record(std::string_view const config_dir)
 {
