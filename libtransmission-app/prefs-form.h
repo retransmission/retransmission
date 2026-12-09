@@ -17,6 +17,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <sigslot/signal.hpp>
 
@@ -131,9 +132,13 @@ inline constexpr auto ScheduleWeekDays = std::array{
 // then each day of the week from the locale's first day of the week: `first_iso_weekday`, or else Monday.
 [[nodiscard]] constexpr std::array<tr_sched_day, 10> schedule_day_choices(int const first_iso_weekday) noexcept
 {
-    auto choices = std::array<tr_sched_day, 10>{ TR_SCHED_ALL, TR_SCHED_WEEKDAY, TR_SCHED_WEEKEND };
+    // every element names a day; the loop below puts the seven weekdays in the locale's order
+    auto choices = std::array<tr_sched_day, 10>{
+        TR_SCHED_ALL, TR_SCHED_WEEKDAY, TR_SCHED_WEEKEND, TR_SCHED_MON, TR_SCHED_TUES,
+        TR_SCHED_WED, TR_SCHED_THURS,   TR_SCHED_FRI,     TR_SCHED_SAT, TR_SCHED_SUN,
+    };
 
-    auto const is_weekday = 1 <= first_iso_weekday && first_iso_weekday <= static_cast<int>(std::size(ScheduleWeekDays));
+    auto const is_weekday = 1 <= first_iso_weekday && std::cmp_less_equal(first_iso_weekday, std::size(ScheduleWeekDays));
     auto const first = is_weekday ? static_cast<size_t>(first_iso_weekday - 1) : size_t{ 0U };
     for (size_t i = 0U; i < std::size(ScheduleWeekDays); ++i) {
         choices[3U + i] = ScheduleWeekDays[(first + i) % std::size(ScheduleWeekDays)];
