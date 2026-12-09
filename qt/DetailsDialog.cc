@@ -346,25 +346,51 @@ public:
 private:
     void refreshCells()
     {
-        auto const& peer = item_.peer();
-        auto const progress = item_.progress();
+        auto const cells = item_.cells();
+        auto const speed_text = [](std::optional<tr::Values::Speed> const& speed) {
+            return speed ? Speed{ *speed }.toQstring() : QString{};
+        };
+        auto const count_text = [](std::optional<size_t> const count) {
+            return count ? QString::number(*count) : QString{};
+        };
 
-        setText(col(PeerColumn::UploadSpeed), peer.rate_to_peer.is_zero() ? QString{} : Speed{ peer.rate_to_peer }.toQstring());
-        setText(
-            col(PeerColumn::UploadRequests),
-            peer.active_reqs_to_client > 0 ? QString::number(peer.active_reqs_to_client) : QString{});
-        setText(
-            col(PeerColumn::DownloadSpeed),
-            peer.rate_to_client.is_zero() ? QString{} : Speed{ peer.rate_to_client }.toQstring());
-        setText(
-            col(PeerColumn::DownloadRequests),
-            peer.active_reqs_to_peer > 0 ? QString::number(peer.active_reqs_to_peer) : QString{});
-        setText(
-            col(PeerColumn::Progress),
-            progress != tr::Values::Percent{} ? Formatter::percentToString(progress) : QString{});
-        setText(col(PeerColumn::Flags), Utils::qstringFromUtf8(peer.flags));
+        setText(col(PeerColumn::UploadSpeed), speed_text(cells.upload_speed));
+        setText(col(PeerColumn::UploadRequests), count_text(cells.upload_requests));
+        setText(col(PeerColumn::DownloadSpeed), speed_text(cells.download_speed));
+        setText(col(PeerColumn::DownloadRequests), count_text(cells.download_requests));
+        setText(col(PeerColumn::Progress), cells.progress ? Formatter::percentToString(*cells.progress) : QString{});
+        setText(col(PeerColumn::Flags), Utils::qstringFromUtf8(item_.peer().flags));
     }
 };
+
+namespace
+{
+[[nodiscard]] QString peerColumnTitle(PeerColumn const column)
+{
+    switch (column) {
+    case PeerColumn::Encrypted:
+        return {};
+    case PeerColumn::UploadSpeed:
+        return DetailsDialog::tr("Up");
+    case PeerColumn::UploadRequests:
+        return DetailsDialog::tr("Up Reqs");
+    case PeerColumn::DownloadSpeed:
+        return DetailsDialog::tr("Down");
+    case PeerColumn::DownloadRequests:
+        return DetailsDialog::tr("Dn Reqs");
+    case PeerColumn::Progress:
+        return DetailsDialog::tr("%");
+    case PeerColumn::Flags:
+        return DetailsDialog::tr("Flags");
+    case PeerColumn::Address:
+        return DetailsDialog::tr("Address");
+    case PeerColumn::Client:
+        return DetailsDialog::tr("Client");
+    }
+
+    return {};
+}
+} // namespace
 
 // ---
 
@@ -544,23 +570,17 @@ void DetailsDialog::refreshUI()
 
     auto new_items = QList<QTreeWidgetItem*>{};
 
-    for (Torrent const* const tor : torrents) {
-        for (auto const& peer : tor->peers()) {
-            auto item = PeerListItem{ *tor, peer };
-            auto const key = item.key();
-            peers_.add_or_update(
-                key,
-                [&] {
-                    auto* const row = new PeerItem{ std::move(item), icon_encrypted_ };
-                    new_items << row;
-                    return row;
-                },
-                [&](PeerItem* const row) { row->refresh(std::move(item)); });
-        }
-    }
-
+    tr::app::refresh_peer_rows(
+        peers_,
+        torrents,
+        [&](PeerListItem item) {
+            auto* const row = new PeerItem{ std::move(item), icon_encrypted_ };
+            new_items << row;
+            return row;
+        },
+        [](PeerItem* const row, PeerListItem item) { row->refresh(std::move(item)); },
+        [](PeerItem* const row) { delete row; }); // ~QTreeWidgetItem removes it from the view
     ui_.peersView->addTopLevelItems(new_items);
-    peers_.remove_unseen([](PeerItem* const row) { delete row; }); // ~QTreeWidgetItem removes it from the view
 
     if (auto const* const tor = details_.single_torrent(); tor != nullptr) {
         ui_.filesView->setOpenable(tr::app::can_open_path(session_, *tor));
@@ -1008,8 +1028,11 @@ void DetailsDialog::initPeersTab()
 {
     auto const speed_width_str = Speed{ 1024U, Speed::Units::MByps }.toQstring();
 
-    ui_.peersView->setHeaderLabels(
-        { QString{}, tr("Up"), tr("Up Reqs"), tr("Down"), tr("Dn Reqs"), tr("%"), tr("Flags"), tr("Address"), tr("Client") });
+    auto titles = QStringList{};
+    for (auto const column : tr::app::PeerColumns) {
+        titles << peerColumnTitle(column);
+    }
+    ui_.peersView->setHeaderLabels(titles);
     ui_.peersView->sortByColumn(col(tr::app::DefaultPeerSortColumn), Qt::AscendingOrder);
 
     auto const set_width = [this](PeerColumn const column, QString const& sample) {

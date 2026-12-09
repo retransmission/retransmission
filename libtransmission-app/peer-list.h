@@ -7,15 +7,20 @@
 
 #include <array>
 #include <compare>
+#include <cstddef> // size_t
 #include <cstdint> // uint16_t, uint8_t
+#include <functional> // std::invoke()
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
-#include <utility> // std::pair
+#include <utility> // std::move(), std::pair
 
 #include <libtransmission/types.h> // tr_torrent_id_t
 #include <libtransmission/values.h>
 #include <libtransmission/web-utils.h> // tr_address_sort_key
 
+#include "libtransmission-app/keyed-rows.h"
 #include "libtransmission-app/torrent.h"
 
 namespace tr::app
@@ -188,13 +193,19 @@ public:
         return peer_;
     }
 
-    // see `Torrent::peer_progress()`
-    [[nodiscard]] constexpr auto progress() const noexcept
-    {
-        return progress_;
-    }
-
     [[nodiscard]] PeerKey key() const;
+
+    // The numbers the item's row shows. Each is nullopt, a blank cell, when it is zero,
+    // so the busy peers stand out in a long list.
+    struct Cells {
+        std::optional<tr::Values::Speed> upload_speed;
+        std::optional<size_t> upload_requests;
+        std::optional<tr::Values::Speed> download_speed;
+        std::optional<size_t> download_requests;
+        std::optional<tr::Values::Percent> progress;
+    };
+
+    [[nodiscard]] Cells cells() const;
 
     // Ascending order by `column`, then by address, port, and torrent.
     // Client names compare ignoring ASCII case.
@@ -205,8 +216,33 @@ private:
 
     Peer peer_;
     PeerAddressKey address_key_;
-    tr::Values::Percent progress_;
+    tr::Values::Percent progress_; // see `Torrent::peer_progress()`
     tr_torrent_id_t torrent_id_ = {};
 };
+
+// Refreshes a peer list's `rows` to the peers of `torrents`: `add(item)` returns a new peer's
+// row, `update(row, item)` refreshes a known peer's, and `remove(row)` takes the row of each
+// peer that has left.
+template<typename Row, typename Add, typename Update, typename Remove>
+void refresh_peer_rows(
+    KeyedRows<PeerKey, Row>& rows,
+    std::span<Torrent const* const> const torrents,
+    Add const& add,
+    Update const& update,
+    Remove const& remove)
+{
+    for (auto const* const tor : torrents) {
+        for (auto const& peer : tor->peers()) {
+            auto item = PeerListItem{ *tor, peer };
+            auto const key = item.key();
+            rows.add_or_update(
+                key,
+                [&add, &item] { return std::invoke(add, std::move(item)); },
+                [&update, &item](Row& row) { std::invoke(update, row, std::move(item)); });
+        }
+    }
+
+    rows.remove_unseen(remove);
+}
 
 } // namespace tr::app
