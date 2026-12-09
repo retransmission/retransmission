@@ -9,9 +9,10 @@
 
 # --- Library functions that change torrent or session state on the caller's thread
 
-# TSan: `tr_torrentStart()` writes torrent state on the caller's thread
-race:tr_torrentStart(
-race:tr_torrentStartNow(
+# TSan: `tr_torrent::start()` writes `is_running_` and other state on the caller's thread,
+# which the queue, DHT announce and save timers read unlocked. Gone once it starts on the
+# session thread. The anchors match `start()` itself, not the lambda it queues.
+race:^tr_torrent::start(*)$
 
 # TSan: `tr_torrentNew()` registers the torrent on the caller's thread
 race:tr_torrentNew(
