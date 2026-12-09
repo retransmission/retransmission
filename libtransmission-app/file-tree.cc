@@ -16,6 +16,9 @@
 #include <utility>
 #include <vector>
 
+#include <libtransmission/types.h> // tr_file_index_t, tr_priority_t
+#include <libtransmission/values.h>
+
 #include "libtransmission-app/file-tree.h"
 #include "libtransmission-app/open-path.h"
 #include "libtransmission-app/torrent.h"
@@ -199,7 +202,8 @@ PathKind FileTree::path_kind(Id const id) const
         return PathKind::Folder;
     }
 
-    return node.progress().is_complete() ? PathKind::CompleteFile : PathKind::File;
+    auto const progress = node.progress();
+    return progress && progress->is_complete() ? PathKind::CompleteFile : PathKind::File;
 }
 
 std::vector<tr_file_index_t> FileTree::files_under(std::span<Id const> const rows) const
@@ -268,6 +272,21 @@ FileTree::Edit FileTree::set_priority(std::span<tr_file_index_t const> const fil
     }
 
     return edit;
+}
+
+FileTree::Click FileTree::click(Id const row, std::span<Id const> const selection) const
+{
+    if (row == Root || row >= size()) {
+        return {};
+    }
+
+    auto const& node = nodes_[row];
+    auto const is_selected = std::ranges::find(selection, row) != std::end(selection);
+    return {
+        .files = files_under(is_selected ? selection : std::span{ &row, 1U }),
+        .wanted = toggled_wanted(node.wanted),
+        .priority = next_priority(node.priority),
+    };
 }
 
 } // namespace tr::app
