@@ -284,6 +284,7 @@ private:
 
     void refreshTitle(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshInfo(std::vector<tr::app::Torrent const*> const& torrents);
+    void refreshLabels();
     void refreshPeers(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshTracker(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshFiles();
@@ -338,6 +339,8 @@ private:
     Gtk::Label* origin_lb_ = nullptr;
     Gtk::Label* destination_lb_ = nullptr;
     Glib::RefPtr<Gtk::TextBuffer> comment_buffer_;
+    Gtk::Entry* labels_entry_ = nullptr;
+    tr::app::LabelsField labels_field_;
 
     // a peer's row, and the item that its sort and tooltip read
     struct PeerRow {
@@ -730,11 +733,26 @@ void DetailsDialog::Impl::refreshInfo(std::vector<tr::app::Torrent const*> const
     gtr_label_set_text(*last_activity_lb_, lastActivityString(info->last_activity));
 }
 
+// Filled when the torrents are first shown, so no poll overwrites what the user types.
+void DetailsDialog::Impl::refreshLabels()
+{
+    labels_field_.show(details_.labels());
+    auto const mixed = labels_field_.mixed();
+    labels_entry_->set_text(labels_field_.text());
+    labels_entry_->set_placeholder_text(mixed ? _("Mixed") : _("None"));
+    set_accessible_description(*labels_entry_, mixed ? _("Mixed") : "");
+    labels_entry_->set_editable(labels_field_.editable());
+    labels_entry_->set_sensitive(!mixed);
+}
+
 void DetailsDialog::Impl::info_page_init(Glib::RefPtr<Gtk::Builder> const& builder)
 {
     comment_buffer_ = Gtk::TextBuffer::create();
     auto* tw = gtr_get_widget<Gtk::TextView>(builder, "comment_value_view");
     tw->set_buffer(comment_buffer_);
+
+    labels_entry_ = gtr_get_widget<Gtk::Entry>(builder, "labels_entry");
+    refreshLabels();
 }
 
 /****
@@ -1799,6 +1817,13 @@ DetailsDialog::Impl::Impl(
     dialog_.signal_size_allocate().connect(sigc::hide<0>(sigc::mem_fun(*this, &Impl::on_details_window_size_allocated)));
 #endif
 
+    // The Close button keeps a labels edit; closing the window otherwise drops it.
+    // Connected first, since closing destroys this.
+    dialog_.signal_response().connect([this](int const response) {
+        if (response == TR_GTK_RESPONSE_TYPE(CLOSE)) {
+            details_.set_labels(labels_field_, labels_entry_->get_text().raw());
+        }
+    });
     dialog_.signal_response().connect(sigc::hide<0>(sigc::mem_fun(dialog_, &DetailsDialog::close)));
 
     // Closing destroys the dialog, this Impl before its widgets, so take the focus
@@ -1829,7 +1854,9 @@ void DetailsDialog::refresh()
 
 void DetailsDialog::Impl::set_torrents(std::vector<tr_torrent_id_t> const& ids)
 {
-    details_.set_ids(ids);
+    if (details_.set_ids(ids)) {
+        refreshLabels();
+    }
     refresh();
 }
 
