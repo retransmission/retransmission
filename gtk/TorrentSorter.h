@@ -8,29 +8,33 @@
 #include "SorterBase.h"
 #include "Torrent.h"
 
-#include <libtransmission-app/display-modes.h>
+#include <libtransmission-app/torrent-sort.h>
 
 #include <glibmm/refptr.h>
 
-using tr::app::SortMode;
+#include <sigslot/signal.hpp>
 
+namespace tr::app
+{
+class Prefs;
+} // namespace tr::app
+
+// The main window's order: `tr::app::TorrentSorter`, which reads the
+// sort mode and its direction from the prefs.
 class TorrentSorter : public SorterBase<Torrent>
 {
 public:
-    void set_mode(SortMode mode);
-    void set_reversed(bool is_reversed);
-
     // SorterBase<Torrent>
     int compare(Torrent const& lhs, Torrent const& rhs) const override;
 
     // re-sorts if the changed `fields` can move a torrent
     void update(Torrent::Fields const& fields);
 
-    [[nodiscard]] static Glib::RefPtr<TorrentSorter> create();
+    [[nodiscard]] static Glib::RefPtr<TorrentSorter> create(tr::app::Prefs const& prefs);
 
 private:
-    TorrentSorter();
+    explicit TorrentSorter(tr::app::Prefs const& prefs);
 
-    SortMode mode_ = tr::app::DefaultSortMode;
-    bool is_reversed_ = false;
+    tr::app::TorrentSorter sorter_;
+    sigslot::scoped_connection changed_connection_;
 };

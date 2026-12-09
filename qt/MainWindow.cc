@@ -61,6 +61,7 @@
 #include "TorrentFilter.h"
 #include "TorrentModel.h"
 #include "TrFormat.h"
+#include "UserMetaType.h"
 #include "Utils.h"
 
 namespace

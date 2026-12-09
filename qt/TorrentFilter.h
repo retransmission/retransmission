@@ -7,13 +7,14 @@
 
 #include <sigslot/signal.hpp>
 
+#include <QtCore/QCollator>
 #include <QtCore/QSortFilterProxyModel>
 #include <QtCore/QTimer>
 
 #include <libtransmission-app/torrent-filter.h>
+#include <libtransmission-app/torrent-sort.h>
 
 #include "Prefs.h"
-#include "UserMetaType.h"
 
 class TorrentFilter : public QSortFilterProxyModel
 {
@@ -32,17 +33,18 @@ protected:
     [[nodiscard]] bool filterAcceptsRow(int source_row, QModelIndex const& source_parent) const override;
     [[nodiscard]] bool lessThan(QModelIndex const& source_left, QModelIndex const& source_right) const override;
 
-private slots:
-    void onPrefChanged(tr_quark key);
-    void refilter();
-
 private:
     void refilterSoon();
 
     QTimer refilter_timer_;
-    Prefs const& prefs_;
-    SortMode sort_mode_ = {}; // set by refilter(), so it changes only when the whole list re-sorts
+    QCollator collator_; // the names, as the user's locale collates them
+    tr::app::TorrentSorter sorter_;
     tr::app::TorrentFilter filter_;
+
+    // `sorter_` follows the prefs at once, so re-sort at once: until then, a
+    // changed row would be placed by the new order among rows in the old one
+    sigslot::scoped_connection sorter_changed_ = sorter_.changed.connect_scoped(
+        [this](tr::app::TorrentSorter::Change /*change*/) { invalidate(); });
     sigslot::scoped_connection filter_changed_ = filter_.changed.connect_scoped(
         [this](tr::app::TorrentFilter::Change /*change*/) { refilterSoon(); });
 };
