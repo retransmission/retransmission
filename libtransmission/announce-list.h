@@ -109,6 +109,7 @@ public:
         size_t line = 0U; // counted from 1
         Kind kind = Kind::NotATracker;
         std::string url; // the line, without its surrounding whitespace
+        size_t offset = 0U; // where `url` starts in the parsed text, in bytes
 
         [[nodiscard]] constexpr bool operator==(ParseError const&) const noexcept = default;
     };

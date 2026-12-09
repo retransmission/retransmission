@@ -249,15 +249,16 @@ void tr_announce_list::add_to_map(tr_variant::Map& setme) const
     }
 }
 
-bool tr_announce_list::parse(std::string_view text, ParseError* const error)
+bool tr_announce_list::parse(std::string_view const text, ParseError* const error)
 {
     auto scratch = tr_announce_list{};
 
     auto current_tier = tr_tracker_tier_t{ 0 };
     auto current_tier_size = size_t{ 0 };
     auto line_number = size_t{ 0 };
+    auto rest = text;
     auto line = std::string_view{};
-    while (tr_strv_sep(&text, &line, '\n')) {
+    while (tr_strv_sep(&rest, &line, '\n')) {
         ++line_number;
 
         if (line.ends_with('\r')) {
@@ -275,7 +276,12 @@ bool tr_announce_list::parse(std::string_view text, ParseError* const error)
             ++current_tier_size;
         } else {
             if (error != nullptr) {
-                *error = ParseError{ .line = line_number, .kind = *kind, .url = std::string{ line } };
+                *error = ParseError{
+                    .line = line_number,
+                    .kind = *kind,
+                    .url = std::string{ line },
+                    .offset = static_cast<size_t>(std::data(line) - std::data(text)),
+                };
             }
 
             return false;
