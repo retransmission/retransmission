@@ -32,6 +32,7 @@
 #include "libtransmission-app/prefs.h"
 #include "libtransmission-app/torrent-list.h"
 
+#include "../libtransmission/fake-timer.h"
 #include "test-fixtures.h"
 #include "torrent-get-helpers.h"
 
@@ -123,8 +124,20 @@ protected:
         return prefs_.get<std::string>(TR_KEY_filter_trackers);
     }
 
+    [[nodiscard]] std::string filter_text() const
+    {
+        return prefs_.get<std::string>(TR_KEY_filter_text);
+    }
+
+    // the search text's timer
+    [[nodiscard]] tr::test::FakeTimer& text_timer() const
+    {
+        return *timer_maker_.timers().at(0);
+    }
+
     tr::app::Prefs prefs_;
     TorrentList list_{ prefs_ };
+    tr::test::FakeTimerMaker timer_maker_;
     time_t now_ = 1;
 };
 
@@ -142,7 +155,7 @@ TEST_F(AppFilterCountsTest, countsWhatIsListedWhenConstructed)
         make_torrent(2, TR_STATUS_DOWNLOAD, { "a.example"sv, "b.example"sv }),
         make_torrent(3, TR_STATUS_SEED));
 
-    auto counts = FilterCounts{ list_, prefs_ };
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
     EXPECT_EQ(3, count(counts, ShowMode::ShowAll));
     EXPECT_EQ(1, count(counts, ShowMode::ShowPaused));
     EXPECT_EQ(1, count(counts, ShowMode::ShowDownloading));
@@ -161,7 +174,7 @@ TEST_F(AppFilterCountsTest, capitalizesSiteNames)
 TEST_F(AppFilterCountsTest, findsASitesRowByName)
 {
     update(make_torrent(1, TR_STATUS_SEED, { "a.example"sv, "c.example"sv }));
-    auto const counts = FilterCounts{ list_, prefs_ };
+    auto const counts = FilterCounts{ list_, prefs_, timer_maker_ };
 
     EXPECT_EQ(0U, counts.site_row("a.example"sv));
     EXPECT_EQ(1U, counts.site_row("c.example"sv));
@@ -173,7 +186,7 @@ TEST_F(AppFilterCountsTest, findsASitesRowByName)
 TEST_F(AppFilterCountsTest, mirrorsSitesRowForRow)
 {
     update(make_torrent(1, TR_STATUS_SEED, { "a.example"sv }), make_torrent(2, TR_STATUS_SEED, { "c.example"sv }));
-    auto counts = FilterCounts{ list_, prefs_ };
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
     auto const mirror = SiteMirror{ counts };
 
     update(
@@ -195,7 +208,7 @@ TEST_F(AppFilterCountsTest, recountsOncePerUpdate)
         make_torrent(3, TR_STATUS_STOPPED),
         make_torrent(4, TR_STATUS_STOPPED),
         make_torrent(5, TR_STATUS_STOPPED));
-    auto counts = FilterCounts{ list_, prefs_ };
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
     auto recounts = 0;
     auto const tag = counts.mode_counts_changed.connect_scoped([&recounts]() { ++recounts; });
 
@@ -211,7 +224,7 @@ TEST_F(AppFilterCountsTest, recountsOncePerUpdate)
 TEST_F(AppFilterCountsTest, recountsWhenAFieldTheCountsReadChanges)
 {
     update(make_torrent(1, TR_STATUS_STOPPED, { "a.example"sv }));
-    auto counts = FilterCounts{ list_, prefs_ };
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
     auto const mirror = SiteMirror{ counts };
     auto recounts = 0;
     auto const tag = counts.mode_counts_changed.connect_scoped([&recounts]() { ++recounts; });
@@ -232,50 +245,50 @@ TEST_F(AppFilterCountsTest, recountsWhenAFieldTheCountsReadChanges)
 TEST_F(AppFilterCountsTest, waitsForTheTrackerFilterSiteToBeListed)
 {
     prefs_.set(TR_KEY_filter_trackers, "b.example"s);
-    auto counts = FilterCounts{ list_, prefs_ };
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
     auto moves = 0;
     auto const tag = counts.selected_site_changed.connect_scoped([&moves]() { ++moves; });
 
     // nothing is listed yet, so the torrents may not have loaded
     EXPECT_EQ("b.example"s, filter_trackers());
-    EXPECT_EQ(std::nullopt, counts.selected_site());
+    EXPECT_EQ(FilterCounts::AllRow, counts.selected_tracker_row());
 
     update(make_torrent(1, TR_STATUS_SEED, { "a.example"sv, "b.example"sv }));
     EXPECT_EQ(1, moves);
-    EXPECT_EQ(1U, counts.selected_site());
+    EXPECT_EQ(FilterCounts::tracker_row(1U), counts.selected_tracker_row());
     EXPECT_EQ("b.example"s, filter_trackers());
 }
 
 TEST_F(AppFilterCountsTest, clearsATrackerFilterThatOtherSitesAreListedWithout)
 {
     prefs_.set(TR_KEY_filter_trackers, "gone.example"s);
-    auto counts = FilterCounts{ list_, prefs_ };
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
     auto moves = 0;
     auto const tag = counts.selected_site_changed.connect_scoped([&moves]() { ++moves; });
 
     update(make_torrent(1, TR_STATUS_SEED, { "a.example"sv }));
     EXPECT_EQ(1, moves);
     EXPECT_EQ(""s, filter_trackers());
-    EXPECT_EQ(std::nullopt, counts.selected_site());
+    EXPECT_EQ(FilterCounts::AllRow, counts.selected_tracker_row());
 }
 
 TEST_F(AppFilterCountsTest, clearsTheTrackerFilterWhenItsSiteGoes)
 {
     update(make_torrent(1, TR_STATUS_SEED, { "a.example"sv }), make_torrent(2, TR_STATUS_SEED, { "b.example"sv }));
     prefs_.set(TR_KEY_filter_trackers, "b.example"s);
-    auto counts = FilterCounts{ list_, prefs_ };
-    EXPECT_EQ(1U, counts.selected_site());
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
+    EXPECT_EQ(FilterCounts::tracker_row(1U), counts.selected_tracker_row());
 
     update(make_torrent(1, TR_STATUS_SEED, { "a.example"sv }));
     EXPECT_EQ(""s, filter_trackers());
-    EXPECT_EQ(std::nullopt, counts.selected_site());
+    EXPECT_EQ(FilterCounts::AllRow, counts.selected_tracker_row());
 }
 
 TEST_F(AppFilterCountsTest, clearsTheTrackerFilterWhenNoListedTorrentUsesItsSite)
 {
     update(make_torrent(1, TR_STATUS_SEED, { "a.example"sv }), make_torrent(2, TR_STATUS_SEED));
     prefs_.set(TR_KEY_filter_trackers, "a.example"s);
-    auto counts = FilterCounts{ list_, prefs_ };
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
 
     // the only site goes, and the torrent left has no trackers
     update(make_torrent(2, TR_STATUS_SEED));
@@ -285,7 +298,7 @@ TEST_F(AppFilterCountsTest, clearsTheTrackerFilterWhenNoListedTorrentUsesItsSite
 TEST_F(AppFilterCountsTest, waitsForTheTorrentsInfoBeforeClearingTheTrackerFilter)
 {
     prefs_.set(TR_KEY_filter_trackers, "a.example"s);
-    auto counts = FilterCounts{ list_, prefs_ };
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
     auto moves = 0;
     auto const tag = counts.selected_site_changed.connect_scoped([&moves]() { ++moves; });
 
@@ -304,7 +317,7 @@ TEST_F(AppFilterCountsTest, keepsTheTrackerFilterWhenTheListEmpties)
 {
     update(make_torrent(1, TR_STATUS_SEED, { "a.example"sv }));
     prefs_.set(TR_KEY_filter_trackers, "a.example"s);
-    auto counts = FilterCounts{ list_, prefs_ };
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
     auto const mirror = SiteMirror{ counts };
     auto recounts = 0;
     auto const tag = counts.mode_counts_changed.connect_scoped([&recounts]() { ++recounts; });
@@ -318,25 +331,25 @@ TEST_F(AppFilterCountsTest, keepsTheTrackerFilterWhenTheListEmpties)
     EXPECT_EQ("a.example"s, filter_trackers());
 
     update(make_torrent(1, TR_STATUS_SEED, { "a.example"sv }));
-    EXPECT_EQ(0U, counts.selected_site());
+    EXPECT_EQ(FilterCounts::tracker_row(0U), counts.selected_tracker_row());
 }
 
 TEST_F(AppFilterCountsTest, followsTheTrackerFilter)
 {
     update(make_torrent(1, TR_STATUS_SEED, { "a.example"sv, "b.example"sv }));
-    auto counts = FilterCounts{ list_, prefs_ };
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
     auto moves = 0;
     auto const tag = counts.selected_site_changed.connect_scoped([&moves]() { ++moves; });
 
     prefs_.set(TR_KEY_filter_trackers, "b.example"s);
     EXPECT_EQ(1, moves);
-    EXPECT_EQ(1U, counts.selected_site());
+    EXPECT_EQ(FilterCounts::tracker_row(1U), counts.selected_tracker_row());
 
     // a site that isn't listed while others are can't be chosen
     prefs_.set(TR_KEY_filter_trackers, "c.example"s);
     EXPECT_EQ(2, moves);
     EXPECT_EQ(""s, filter_trackers());
-    EXPECT_EQ(std::nullopt, counts.selected_site());
+    EXPECT_EQ(FilterCounts::AllRow, counts.selected_tracker_row());
 
     prefs_.set(TR_KEY_show_mode, ShowMode::ShowPaused);
     EXPECT_EQ(2, moves);
@@ -349,17 +362,18 @@ TEST_F(AppFilterCountsTest, ignoresAChoiceEchoedFromItsOwnSignals)
         make_torrent(2, TR_STATUS_SEED, { "b.example"sv }),
         make_torrent(3, TR_STATUS_SEED, { "c.example"sv }));
     prefs_.set(TR_KEY_filter_trackers, "b.example"s);
-    auto counts = FilterCounts{ list_, prefs_ };
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
 
     {
         // a combo box picks the row that takes the place of its removed current row
-        auto const tag = counts.site_removed.connect_scoped([&counts](size_t const row) { counts.select_site(row); });
+        auto const tag = counts.site_removed.connect_scoped(
+            [&counts](size_t const row) { counts.select_tracker_row(FilterCounts::tracker_row(row)); });
         update(make_torrent(1, TR_STATUS_SEED, { "a.example"sv }), make_torrent(3, TR_STATUS_SEED, { "c.example"sv }));
         EXPECT_EQ(""s, filter_trackers());
     }
 
     // a combo box that is still between rows reports none picked
-    auto const tag = counts.selected_site_changed.connect_scoped([&counts]() { counts.select_site({}); });
+    auto const tag = counts.selected_site_changed.connect_scoped([&counts]() { counts.select_tracker_row(-1); });
     prefs_.set(TR_KEY_filter_trackers, "c.example"s);
     EXPECT_EQ("c.example"s, filter_trackers());
 }
@@ -367,16 +381,164 @@ TEST_F(AppFilterCountsTest, ignoresAChoiceEchoedFromItsOwnSignals)
 TEST_F(AppFilterCountsTest, selectsASiteByRow)
 {
     update(make_torrent(1, TR_STATUS_SEED, { "a.example"sv, "b.example"sv }));
-    auto counts = FilterCounts{ list_, prefs_ };
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
 
-    counts.select_site(1U);
+    counts.select_tracker_row(FilterCounts::tracker_row(1U));
     EXPECT_EQ("b.example"s, filter_trackers());
-    EXPECT_EQ(1U, counts.selected_site());
+    EXPECT_EQ(FilterCounts::tracker_row(1U), counts.selected_tracker_row());
 
-    counts.select_site({});
+    counts.select_tracker_row(FilterCounts::AllRow);
     EXPECT_EQ(""s, filter_trackers());
 
-    counts.select_site(0U);
-    counts.select_site(2U);
+    counts.select_tracker_row(FilterCounts::tracker_row(0U));
+    counts.select_tracker_row(FilterCounts::tracker_row(2U));
     EXPECT_EQ(""s, filter_trackers());
+}
+
+TEST_F(AppFilterCountsTest, listsTheShowModesWithASeparatorAfterAll)
+{
+    auto expected = std::vector<std::optional<ShowMode>>{ std::begin(tr::app::ShowModes), std::end(tr::app::ShowModes) };
+    expected.insert(std::begin(expected) + 1, std::nullopt);
+    EXPECT_EQ(
+        expected,
+        (std::vector<std::optional<ShowMode>>{ std::begin(FilterCounts::ModeRows), std::end(FilterCounts::ModeRows) }));
+}
+
+TEST_F(AppFilterCountsTest, selectsAShowModeByRow)
+{
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
+
+    counts.select_mode_row(2);
+    EXPECT_EQ(ShowMode::ShowActive, prefs_.get<ShowMode>(TR_KEY_show_mode));
+    EXPECT_EQ(2, counts.selected_mode_row());
+
+    // neither the separator nor no row is a choice
+    for (auto const row : { 1, -1, static_cast<int>(std::size(FilterCounts::ModeRows)) }) {
+        counts.select_mode_row(row);
+        EXPECT_EQ(ShowMode::ShowActive, prefs_.get<ShowMode>(TR_KEY_show_mode)) << row;
+    }
+
+    counts.select_mode_row(0);
+    EXPECT_EQ(ShowMode::ShowAll, prefs_.get<ShowMode>(TR_KEY_show_mode));
+    EXPECT_EQ(0, counts.selected_mode_row());
+}
+
+TEST_F(AppFilterCountsTest, followsTheShowMode)
+{
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
+    auto moves = 0;
+    // a combo box reports the row its view just picked
+    auto const tag = counts.selected_mode_changed.connect_scoped([&counts, &moves]() {
+        ++moves;
+        counts.select_mode_row(0);
+    });
+
+    prefs_.set(TR_KEY_show_mode, ShowMode::ShowPaused);
+    EXPECT_EQ(1, moves);
+    EXPECT_EQ(ShowMode::ShowPaused, prefs_.get<ShowMode>(TR_KEY_show_mode));
+    EXPECT_EQ(ShowMode::ShowPaused, FilterCounts::ModeRows.at(static_cast<size_t>(counts.selected_mode_row())));
+
+    prefs_.set(TR_KEY_filter_trackers, "a.example"s);
+    EXPECT_EQ(1, moves);
+}
+
+TEST_F(AppFilterCountsTest, takesTheSearchTextAfterTheFirstChangeOfABurst)
+{
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
+    auto changes = 0;
+    auto const tag = counts.text_changed.connect_scoped([&changes]() { ++changes; });
+
+    counts.set_text("a"sv);
+    EXPECT_EQ(""s, filter_text());
+    EXPECT_TRUE(text_timer().isRunning());
+    EXPECT_EQ(FilterCounts::TextDelay, text_timer().interval());
+    EXPECT_FALSE(text_timer().is_repeating());
+
+    // more typing doesn't put it off
+    counts.set_text("al"sv);
+    counts.set_text("alp"sv);
+    EXPECT_EQ(1, text_timer().startCount());
+
+    text_timer().fire();
+    EXPECT_EQ("alp"s, filter_text());
+    EXPECT_EQ("alp"s, counts.text());
+
+    // the next change starts another burst
+    counts.set_text("alpha"sv);
+    EXPECT_EQ("alp"s, filter_text());
+    EXPECT_EQ(2, text_timer().startCount());
+    text_timer().fire();
+    EXPECT_EQ("alpha"s, filter_text());
+
+    EXPECT_EQ(0, changes);
+}
+
+TEST_F(AppFilterCountsTest, takesBlankSearchTextAtOnce)
+{
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
+
+    counts.set_text("alpha"sv);
+    text_timer().fire();
+
+    counts.set_text("alp"sv);
+    counts.set_text(" "sv);
+    EXPECT_EQ(" "s, filter_text());
+    EXPECT_FALSE(text_timer().isRunning());
+
+    counts.set_text(""sv);
+    EXPECT_EQ(""s, filter_text());
+}
+
+TEST_F(AppFilterCountsTest, ignoresSearchTextThatChangesNothing)
+{
+    prefs_.set(TR_KEY_filter_text, "alpha"s);
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
+
+    // e.g. a view showing the text filter it just followed
+    counts.set_text("alpha"sv);
+    EXPECT_EQ(0, text_timer().startCount());
+}
+
+TEST_F(AppFilterCountsTest, clearsEveryFilter)
+{
+    update(make_torrent(1, TR_STATUS_SEED, { "a.example"sv, "b.example"sv }));
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
+    prefs_.set(TR_KEY_show_mode, ShowMode::ShowSeeding);
+    prefs_.set(TR_KEY_filter_trackers, "b.example"s);
+    prefs_.set(TR_KEY_filter_text, "alpha"s);
+    counts.set_text("alphabet"sv);
+
+    auto log = std::vector<std::string>{};
+    auto const tags = std::array{
+        counts.selected_mode_changed.connect_scoped([&log]() { log.emplace_back("mode"); }),
+        counts.selected_site_changed.connect_scoped([&log]() { log.emplace_back("site"); }),
+        counts.text_changed.connect_scoped([&log]() { log.emplace_back("text"); }),
+    };
+
+    counts.clear_filters();
+    EXPECT_EQ(ShowMode::ShowAll, prefs_.get<ShowMode>(TR_KEY_show_mode));
+    EXPECT_EQ(""s, filter_trackers());
+    EXPECT_EQ(""s, filter_text());
+    EXPECT_EQ((std::vector{ "mode"s, "site"s, "text"s }), log);
+
+    // the search text that the text filter hadn't taken yet is gone too
+    text_timer().fire();
+    EXPECT_EQ(""s, filter_text());
+}
+
+TEST_F(AppFilterCountsTest, clearsSearchTextThatTheTextFilterHasntTaken)
+{
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
+    auto changes = 0;
+    auto const tag = counts.text_changed.connect_scoped([&changes]() { ++changes; });
+
+    counts.set_text("alpha"sv);
+    counts.clear_filters();
+    EXPECT_EQ(1, changes);
+    EXPECT_EQ(""s, counts.text());
+    EXPECT_FALSE(text_timer().isRunning());
+
+    // blank search text has nothing to clear
+    counts.clear_filters();
+    EXPECT_EQ(1, changes);
 }
