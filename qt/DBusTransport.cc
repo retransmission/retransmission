@@ -125,9 +125,10 @@ private:
     }
 
     // A call whose wire answer is a bool, classified for tr::interop.
-    // Two errors prove the peer is gone. ServiceUnknown is the bus reporting that nobody
-    // owns the name any more, and Disconnected is this process losing the bus. Every
-    // other error can also come from a busy client, so it proves nothing.
+    // Three errors prove the peer is gone. ServiceUnknown and NameHasNoOwner are the bus
+    // reporting that nobody owns the name any more, and Disconnected is this process
+    // losing the bus. Every other error can also come from a busy client, so it proves
+    // nothing.
     [[nodiscard]] tr::interop::Reply call_reply(QString const& method, QVariantList const& args = {}) const
     {
         auto const reply = QDBusReply<bool>{ raw_call(method, args) };
@@ -141,7 +142,10 @@ private:
             return tr::interop::Reply::Gone;
 
         default:
-            return tr::interop::Reply::Unanswered;
+            // QDBusError has no type for NameHasNoOwner. It arrives as Other.
+            return reply.error().name() == QStringLiteral("org.freedesktop.DBus.Error.NameHasNoOwner") ?
+                tr::interop::Reply::Gone :
+                tr::interop::Reply::Unanswered;
         }
     }
 
