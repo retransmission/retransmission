@@ -21,12 +21,15 @@
 
 #include <glibmm/error.h>
 #include <glibmm/i18n.h>
+#include <glibmm/markup.h>
 #include <glibmm/ustring.h>
 #include <glibmm/variant.h>
 
 #include <fmt/format.h>
 
 #include <map>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -51,6 +54,7 @@ struct TrNotification {
 Glib::RefPtr<Gio::DBus::Proxy> proxy;
 std::map<guint32, TrNotification> active_notifications;
 bool server_supports_actions = false;
+bool server_supports_body_markup = false;
 
 void get_capabilities_callback(Glib::RefPtr<Gio::AsyncResult> const& res)
 {
@@ -71,9 +75,17 @@ void get_capabilities_callback(Glib::RefPtr<Gio::AsyncResult> const& res)
     for (auto const& cap : caps) {
         if (cap == "actions") {
             server_supports_actions = true;
-            break;
+        } else if (cap == "body-markup") {
+            server_supports_body_markup = true;
         }
     }
+}
+
+// A server that supports body markup parses the body as markup, so a name with '&' or '<' must be escaped.
+[[nodiscard]] Glib::ustring make_body(std::string_view const text)
+{
+    auto body = Glib::ustring{ std::string{ text } };
+    return server_supports_body_markup ? Glib::Markup::escape_text(body) : body;
 }
 
 void g_signal_callback(
@@ -211,7 +223,7 @@ void gtr_notify_torrent_completed(Glib::RefPtr<Session> const& core, tr::app::Pr
             0U, // replaces_id
             Glib::ustring(TR_GTK_ICON_NAME), // app_icon
             Glib::ustring(_("Torrent Complete")), // summary
-            Glib::ustring{ tor->name() }, // body
+            make_body(tor->name()), // body
             actions,
             hints,
             -1));
@@ -249,7 +261,7 @@ void gtr_notify_torrent_added(Glib::RefPtr<Session> const& core, tr::app::Prefs 
             0U, // replaces
             Glib::ustring(TR_GTK_ICON_NAME), // icon_name
             Glib::ustring(_("Torrent Added")), //  summary
-            Glib::ustring{ tor->name() }, // body
+            make_body(tor->name()), // body
             actions,
             std::map<Glib::ustring, Glib::VariantBase>(),
             -1));
