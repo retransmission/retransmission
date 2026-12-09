@@ -45,11 +45,6 @@ public:
     // so those objects answer for whatever publish_instance() named.
     explicit InteropObject(QObject* parent = nullptr);
     explicit InteropObject(tr::interop::Instance& instance, QObject* parent = nullptr);
-    ~InteropObject() override = default;
-    InteropObject& operator=(InteropObject&&) = delete;
-    InteropObject& operator=(InteropObject const&) = delete;
-    InteropObject(InteropObject&&) = delete;
-    InteropObject(InteropObject const&) = delete;
 
     // Names the Instance every InteropObject answers for.
     // The Instance must outlive every InteropObject that forwards calls to it.

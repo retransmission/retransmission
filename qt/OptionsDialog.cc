@@ -114,8 +114,6 @@ OptionsDialog::OptionsDialog(
     reload();
 }
 
-OptionsDialog::~OptionsDialog() = default;
-
 /***
 ****
 ***/
