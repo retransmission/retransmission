@@ -5,17 +5,18 @@
 
 #include "libtransmission-app/filter-counts.h"
 
-#include <algorithm> // std::ranges::all_of(), std::ranges::lower_bound()
+#include <algorithm> // std::ranges::all_of(), std::ranges::find(), std::ranges::lower_bound()
 #include <cstddef> // size_t
 #include <iterator> // std::distance()
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utility> // std::exchange()
+#include <utility> // std::cmp_greater_equal(), std::cmp_less(), std::exchange()
 
 #include "libtransmission/quark.h"
 #include "libtransmission/shared-string.h"
-#include "libtransmission/string-utils.h" // tr_strupper()
+#include "libtransmission/string-utils.h" // tr_strupper(), tr_strv_is_empty_or_blank()
+#include "libtransmission/timer.h"
 
 #include "libtransmission-app/prefs.h"
 #include "libtransmission-app/torrent-filter.h"
@@ -33,9 +34,10 @@ auto constexpr SiteFields = Torrent::fields<TR_KEY_name, TR_KEY_trackers>();
 
 } // namespace
 
-FilterCounts::FilterCounts(TorrentList& torrents, Prefs& prefs)
+FilterCounts::FilterCounts(TorrentList& torrents, Prefs& prefs, tr::TimerMaker& timer_maker)
     : torrents_{ torrents }
     , prefs_{ prefs }
+    , text_timer_{ timer_maker.create([this] { apply_text(); }) }
     , connections_{
         // `TorrentList::clear()` sends no `changed` to recount on, but an empty list costs nothing to count
         torrents.rows_removed.connect_scoped([this](size_t /*row*/, size_t /*count*/) {
@@ -44,16 +46,30 @@ FilterCounts::FilterCounts(TorrentList& torrents, Prefs& prefs)
             }
         }),
         torrents.changed.connect_scoped(&FilterCounts::on_torrents_changed, this),
-        prefs.observe_changes([this](tr_quark const key) {
-            if (key == TR_KEY_filter_trackers) {
-                auto const was_notifying = std::exchange(notifying_, true);
-                settle_selected_site(true);
-                notifying_ = was_notifying;
-            }
-        }),
+        prefs.observe_changes([this](tr_quark const key) { on_pref_changed(key); }),
     }
 {
     refresh(true, true);
+}
+
+void FilterCounts::on_pref_changed(tr_quark const key)
+{
+    auto const was_notifying = std::exchange(notifying_, true);
+
+    switch (key) {
+    case TR_KEY_show_mode:
+        selected_mode_changed();
+        break;
+
+    case TR_KEY_filter_trackers:
+        settle_selected_site(true);
+        break;
+
+    default:
+        break;
+    }
+
+    notifying_ = was_notifying;
 }
 
 std::string FilterCounts::Site::display_name() const
@@ -82,18 +98,81 @@ std::optional<size_t> FilterCounts::selected_site() const
     return site_row(sitename);
 }
 
-void FilterCounts::select_site(std::optional<size_t> const row)
+int FilterCounts::selected_mode_row() const
+{
+    auto const iter = std::ranges::find(ModeRows, std::optional{ prefs_.get<ShowMode>(TR_KEY_show_mode) });
+    return iter != std::end(ModeRows) ? static_cast<int>(std::distance(std::begin(ModeRows), iter)) : AllRow;
+}
+
+void FilterCounts::select_mode_row(int const row)
+{
+    if (notifying_ || row < 0 || std::cmp_greater_equal(row, std::size(ModeRows))) {
+        return;
+    }
+
+    if (auto const mode = ModeRows[static_cast<size_t>(row)]) {
+        prefs_.set(TR_KEY_show_mode, *mode);
+    }
+}
+
+int FilterCounts::selected_tracker_row() const
+{
+    auto const site = selected_site();
+    return site ? tracker_row(*site) : AllRow;
+}
+
+void FilterCounts::select_tracker_row(int const row)
 {
     if (notifying_) {
         return;
     }
 
     auto sitename = std::string{};
-    if (row && *row < std::size(sites_)) {
-        sitename = sites_[*row].sitename.sv();
+    if (row >= FirstSiteRow && std::cmp_less(row - FirstSiteRow, std::size(sites_))) {
+        sitename = sites_[static_cast<size_t>(row - FirstSiteRow)].sitename.sv();
     }
 
     prefs_.set(TR_KEY_filter_trackers, sitename);
+}
+
+std::string FilterCounts::text() const
+{
+    return pending_text_.value_or(prefs_.get<std::string>(TR_KEY_filter_text));
+}
+
+void FilterCounts::set_text(std::string_view const text)
+{
+    if (text == this->text()) {
+        return;
+    }
+
+    auto const burst_started = !pending_text_;
+    pending_text_ = text;
+
+    if (tr_strv_is_empty_or_blank(text)) {
+        text_timer_->stop();
+        apply_text();
+    } else if (burst_started) {
+        text_timer_->start_single_shot(TextDelay);
+    }
+}
+
+void FilterCounts::apply_text()
+{
+    if (auto const text = std::exchange(pending_text_, std::nullopt)) {
+        prefs_.set(TR_KEY_filter_text, *text);
+    }
+}
+
+void FilterCounts::clear_filters()
+{
+    prefs_.set(TR_KEY_show_mode, ShowMode::ShowAll);
+    prefs_.set(TR_KEY_filter_trackers, std::string{});
+
+    if (!std::empty(text())) {
+        set_text({}); // blank, so the text filter takes it at once
+        text_changed();
+    }
 }
 
 void FilterCounts::on_torrents_changed(TorrentList::Changes const& changes)

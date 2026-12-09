@@ -9,6 +9,7 @@
 #include "HigWorkarea.h" // GUI_PAD
 #include "Prefs.h"
 #include "Session.h" // torrent_cols
+#include "Timer.h"
 #include "Torrent.h"
 #include "TorrentFilter.h"
 #include "Utils.h"
@@ -50,9 +51,9 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utility> // std::cmp_greater_equal(), std::exchange(), std::pair
+#include <utility> // std::exchange(), std::pair
 
-using tr::app::DefaultShowMode;
+using tr::app::FilterCounts;
 using tr::app::Prefs;
 using tr::app::ShowMode;
 
@@ -65,9 +66,6 @@ enum class TrackerType : int8_t {
 
 constexpr auto ShowModeSeparator = static_cast<ShowMode>(-1);
 constexpr auto TrackerSeparator = static_cast<TrackerType>(-1);
-
-// the tracker combo box's rows: "All", a separator, then a row per site
-constexpr auto FirstSiteRow = size_t{ 2 };
 } // namespace
 
 class FilterBar::Impl
@@ -102,16 +100,14 @@ private:
     static void render_pixbuf_func(Gtk::CellRendererPixbuf& cell_renderer, Gtk::TreeModel::const_iterator const& iter);
     static void render_number_func(Gtk::CellRendererText& cell_renderer, Gtk::TreeModel::const_iterator const& iter);
 
-    void update_filter_show_mode();
-    void update_filter_tracker();
-    void update_filter_text();
-
-    // these mirror `counts_` in the combo boxes
+    // these mirror `counts_` in the combo boxes and the entry
     void refresh_mode_counts();
     void insert_site(size_t row);
     void refresh_site_count(size_t row);
     void remove_site(size_t row);
     void select_site();
+    void select_mode();
+    void refresh_text();
     void refresh_favicon(std::string_view sitename);
     [[nodiscard]] Gtk::TreeModel::iterator site_iter(size_t row) const;
 
@@ -142,8 +138,9 @@ private:
     Glib::RefPtr<TorrentFilter> filter_ = TorrentFilter::create(prefs_);
     Glib::RefPtr<FilterListModel<Torrent>> filter_model_;
 
-    tr::app::FilterCounts counts_{ core_->torrents(), prefs_ };
-    std::array<sigslot::scoped_connection, 5U> counts_connections_;
+    GlibTimerMaker timer_maker_;
+    FilterCounts counts_{ core_->torrents(), prefs_, timer_maker_ };
+    std::array<sigslot::scoped_connection, 7U> counts_connections_;
     sigslot::scoped_connection favicon_connection_;
 
     sigc::signal<void(guint)> signal_visible_count_changed_;
@@ -182,7 +179,7 @@ TrackerFilterModelColumns const tracker_filter_cols;
 Gtk::TreeModel::iterator FilterBar::Impl::site_iter(size_t const row) const
 {
     using Offset = std::iterator_traits<Gtk::TreeModel::iterator>::difference_type;
-    return std::next(tracker_model_->children().begin(), static_cast<Offset>(FirstSiteRow + row));
+    return std::next(tracker_model_->children().begin(), static_cast<Offset>(FilterCounts::tracker_row(row)));
 }
 
 void FilterBar::Impl::insert_site(size_t const row)
@@ -215,10 +212,17 @@ void FilterBar::Impl::refresh_favicon(std::string_view const sitename)
 
 void FilterBar::Impl::select_site()
 {
-    auto const row = counts_.selected_site();
+    tracker_->set_active(counts_.selected_tracker_row());
+}
 
-    // Shows "All" for a site that isn't listed yet; the filter keeps it until it is.
-    tracker_->set_active(row ? site_iter(*row) : tracker_model_->children().begin());
+void FilterBar::Impl::select_mode()
+{
+    show_mode_->set_active(counts_.selected_mode_row());
+}
+
+void FilterBar::Impl::refresh_text()
+{
+    entry_->set_text(counts_.text());
 }
 
 Glib::RefPtr<Gtk::TreeStore> FilterBar::Impl::tracker_filter_model_new()
@@ -368,15 +372,14 @@ Glib::RefPtr<Gtk::ListStore> FilterBar::Impl::show_mode_filter_model_new()
 
     auto store = Gtk::ListStore::create(show_mode_filter_cols);
 
-    for (auto const show_mode : tr::app::ShowModes) {
-        auto const [name, icon_name] = label(show_mode);
+    for (auto const show_mode : FilterCounts::ModeRows) {
         auto const iter = store->append();
-        iter->set_value(show_mode_filter_cols.name, name);
-        iter->set_value(show_mode_filter_cols.show_mode, show_mode);
-        iter->set_value(show_mode_filter_cols.icon_name, icon_name);
+        iter->set_value(show_mode_filter_cols.show_mode, show_mode.value_or(ShowModeSeparator));
 
-        if (show_mode == ShowMode::ShowAll) {
-            store->append()->set_value(show_mode_filter_cols.show_mode, ShowModeSeparator);
+        if (show_mode) {
+            auto const [name, icon_name] = label(*show_mode);
+            iter->set_value(show_mode_filter_cols.name, name);
+            iter->set_value(show_mode_filter_cols.icon_name, icon_name);
         }
     }
 
@@ -416,26 +419,6 @@ void FilterBar::Impl::show_mode_combo_box_init(Gtk::ComboBox& combo)
         combo.pack_end(*r, true);
         combo.set_cell_data_func(*r, [r](auto const& iter) { render_number_func(*r, iter); });
     }
-}
-
-// The filter reads these prefs.
-
-void FilterBar::Impl::update_filter_text()
-{
-    prefs_.set(TR_KEY_filter_text, entry_->get_text());
-}
-
-void FilterBar::Impl::update_filter_show_mode()
-{
-    auto const iter = show_mode_->get_active();
-    prefs_.set(TR_KEY_show_mode, iter ? iter->get_value(show_mode_filter_cols.show_mode) : DefaultShowMode);
-}
-
-void FilterBar::Impl::update_filter_tracker()
-{
-    auto const row = tracker_->get_active_row_number(); // -1 for none
-    counts_.select_site(
-        std::cmp_greater_equal(row, FirstSiteRow) ? std::optional{ static_cast<size_t>(row) - FirstSiteRow } : std::nullopt);
 }
 
 bool FilterBar::Impl::notify_visible_count()
@@ -541,6 +524,8 @@ FilterBar::Impl::Impl(FilterBar& widget, Glib::RefPtr<Session> const& core, Pref
         counts_.site_changed.connect_scoped(&Impl::refresh_site_count, this),
         counts_.site_removed.connect_scoped(&Impl::remove_site, this),
         counts_.selected_site_changed.connect_scoped(&Impl::select_site, this),
+        counts_.selected_mode_changed.connect_scoped(&Impl::select_mode, this),
+        counts_.text_changed.connect_scoped(&Impl::refresh_text, this),
     };
     favicon_connection_ = core_->favicon_cache().site_answered.connect_scoped(&Impl::refresh_favicon, this);
 
@@ -551,25 +536,17 @@ FilterBar::Impl::Impl(FilterBar& widget, Glib::RefPtr<Session> const& core, Pref
 
     filter_model_ = FilterListModel<Torrent>::create(core_->get_sorted_model(), filter_);
 
-    tracker_->signal_changed().connect(sigc::mem_fun(*this, &Impl::update_filter_tracker));
-    show_mode_->signal_changed().connect(sigc::mem_fun(*this, &Impl::update_filter_show_mode));
+    tracker_->signal_changed().connect([this] { counts_.select_tracker_row(tracker_->get_active_row_number()); });
+    show_mode_->signal_changed().connect([this] { counts_.select_mode_row(show_mode_->get_active_row_number()); });
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     entry_->signal_icon_release().connect([this](auto /*icon_position*/) { entry_->set_text({}); });
 #else
     entry_->signal_icon_release().connect([this](auto /*icon_position*/, auto const* /*event*/) { entry_->set_text({}); });
 #endif
-    entry_->signal_changed().connect(sigc::mem_fun(*this, &Impl::update_filter_text));
+    entry_->signal_changed().connect([this] { counts_.set_text(entry_->get_text().raw()); });
 
-    // restore the show-mode filter from the saved preference
-    auto const saved_mode = prefs_.get<ShowMode>(TR_KEY_show_mode);
-    for (auto const& row : show_mode_model_->children()) {
-        if (row.get_value(show_mode_filter_cols.show_mode) == saved_mode) {
-            show_mode_->set_active(TR_GTK_TREE_MODEL_CHILD_ITER(row));
-            break;
-        }
-    }
-
+    select_mode();
     select_site();
 }
 
