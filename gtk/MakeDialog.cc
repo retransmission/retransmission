@@ -31,15 +31,6 @@
 #include <glibmm/i18n.h>
 #include <glibmm/miscutils.h>
 #include <glibmm/ustring.h>
-#include <glibmm/value.h>
-#include <glibmm/vectorutils.h>
-
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-#include <gtkmm/droptarget.h>
-#else
-#include <gdkmm/dragcontext.h>
-#include <gtkmm/selectiondata.h>
-#endif
 
 #include <fmt/format.h>
 #include <sigslot/signal.hpp>
@@ -54,11 +45,6 @@ using namespace std::literals;
 using namespace tr::Values;
 
 using tr::app::TorrentCreator;
-
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-using FileListValue = Glib::Value<GSList*>;
-using FileListHandler = Glib::SListHandler<Glib::RefPtr<Gio::File>>;
-#endif
 
 namespace
 {
@@ -113,18 +99,6 @@ private:
     void onSourceToggled(Gtk::CheckButton* tb, PathButton* chooser);
     void onChooserChosen(PathButton* chooser);
     void onResponse(int response);
-
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    bool on_drag_data_received(Glib::ValueBase const& value, double x, double y);
-#else
-    void on_drag_data_received(
-        Glib::RefPtr<Gdk::DragContext> const& drag_context,
-        int x,
-        int y,
-        Gtk::SelectionData const& selection_data,
-        guint info,
-        guint time_);
-#endif
 
     bool set_dropped_source_path(std::string const& filename);
 
@@ -386,44 +360,6 @@ bool MakeDialog::Impl::set_dropped_source_path(std::string const& filename)
     return true;
 }
 
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-
-bool MakeDialog::Impl::on_drag_data_received(Glib::ValueBase const& value, double /*x*/, double /*y*/)
-{
-    if (G_VALUE_HOLDS(value.gobj(), GDK_TYPE_FILE_LIST)) {
-        FileListValue files_value;
-        files_value.init(value.gobj());
-        if (auto const files = FileListHandler::slist_to_vector(files_value.get(), Glib::OwnershipType::OWNERSHIP_NONE);
-            !files.empty()) {
-            return set_dropped_source_path(files.front()->get_path());
-        }
-    }
-
-    return false;
-}
-
-#else
-
-void MakeDialog::Impl::on_drag_data_received(
-    Glib::RefPtr<Gdk::DragContext> const& drag_context,
-    int /*x*/,
-    int /*y*/,
-    Gtk::SelectionData const& selection_data,
-    guint /*info*/,
-    guint time_)
-{
-    bool success = false;
-
-    if (auto const uris = selection_data.get_uris(); !uris.empty()) {
-        // a URI that names no local file has no path
-        success = set_dropped_source_path(Gio::File::create_for_uri(uris.front())->get_path());
-    }
-
-    drag_context->drag_finish(success, false, time_);
-}
-
-#endif
-
 MakeDialog::MakeDialog(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
@@ -490,15 +426,9 @@ MakeDialog::Impl::Impl(
     piece_size_scale_->set_visible(false);
     piece_size_scale_->signal_value_changed().connect([this] { onPieceSizeUpdated(); });
 
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    auto const drop_controller = Gtk::DropTarget::create(GDK_TYPE_FILE_LIST, Gdk::DragAction::COPY);
-    drop_controller->signal_drop().connect(sigc::mem_fun(*this, &Impl::on_drag_data_received), false);
-    dialog_.add_controller(drop_controller);
-#else
-    dialog_.drag_dest_set(Gtk::DEST_DEFAULT_ALL, Gdk::ACTION_COPY);
-    dialog_.drag_dest_add_uri_targets();
-    dialog_.signal_drag_data_received().connect(sigc::mem_fun(*this, &Impl::on_drag_data_received));
-#endif
+    gtr_widget_on_drop(dialog_, [this](auto const& files) {
+        return !files.empty() && set_dropped_source_path(files.front()->get_path());
+    });
 }
 
 void MakeDialog::Impl::onPieceSizeUpdated()

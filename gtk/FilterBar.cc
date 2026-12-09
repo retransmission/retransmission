@@ -539,11 +539,7 @@ FilterBar::Impl::Impl(FilterBar& widget, Glib::RefPtr<Session> const& core, Pref
     tracker_->signal_changed().connect([this] { counts_.select_tracker_row(tracker_->get_active_row_number()); });
     show_mode_->signal_changed().connect([this] { counts_.select_mode_row(show_mode_->get_active_row_number()); });
 
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    entry_->signal_icon_release().connect([this](auto /*icon_position*/) { entry_->set_text({}); });
-#else
-    entry_->signal_icon_release().connect([this](auto /*icon_position*/, auto const* /*event*/) { entry_->set_text({}); });
-#endif
+    entry_->signal_icon_release().connect([this](auto&&... /*icon_position_and_gtk3_event*/) { entry_->set_text({}); });
     entry_->signal_changed().connect([this] { counts_.set_text(entry_->get_text().raw()); });
 
     select_mode();
