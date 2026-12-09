@@ -110,6 +110,15 @@ std::vector<AddData> AddData::from_text(std::string_view text)
     return adds;
 }
 
+AddData AddData::from_clipboard(std::string_view const selection, std::string_view const clipboard)
+{
+    if (auto add = AddData{ tr_strv_strip(selection) }; add.type != Type::None) {
+        return add;
+    }
+
+    return AddData{ tr_strv_strip(clipboard) };
+}
+
 std::string AddData::readable_name() const
 {
     switch (type) {

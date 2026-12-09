@@ -254,6 +254,8 @@ std::string Session::error_text(tr::app::RequestError const& error)
         return error.message;
     case Kind::NotATorrent:
         return _("can't be read as a torrent");
+    case Kind::NotBitTorrent:
+        return _("This magnet link appears to be intended for something other than BitTorrent.");
     case Kind::NotConnected:
         return _("not connected to a session");
     case Kind::SessionStopped:

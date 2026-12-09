@@ -80,6 +80,8 @@ QString Session::errorText(tr::app::RequestError const& error)
         return Utils::qstringFromUtf8(error.message);
     case Kind::NotATorrent:
         return tr("can't be read as a torrent");
+    case Kind::NotBitTorrent:
+        return tr("This magnet link appears to be intended for something other than BitTorrent.");
     case Kind::NotConnected:
         return tr("not connected to a session");
     case Kind::SessionStopped:

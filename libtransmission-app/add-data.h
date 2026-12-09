@@ -47,6 +47,10 @@ struct AddData {
     // surrounding whitespace, as the constructor classifies it. Lines it can't classify are left out.
     [[nodiscard]] static std::vector<AddData> from_text(std::string_view text);
 
+    // What an Open URL prompt starts with: the primary selection's text if it names an add,
+    // else the clipboard's, each without its surrounding whitespace. `Type::None` if neither does.
+    [[nodiscard]] static AddData from_clipboard(std::string_view selection, std::string_view clipboard);
+
     [[nodiscard]] std::string readable_name() const;
     [[nodiscard]] std::string readable_short_name() const;
 

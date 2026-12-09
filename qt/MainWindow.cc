@@ -1210,13 +1210,12 @@ void MainWindow::openTorrent()
 
 void MainWindow::openURL()
 {
-    auto add = tr::app::AddData{ QApplication::clipboard()->text(QClipboard::Selection).toStdString() };
-
-    if (add.type == tr::app::AddData::Type::None) {
-        add = tr::app::AddData{ QApplication::clipboard()->text(QClipboard::Clipboard).toStdString() };
-    }
-
-    session_.request_add(std::move(add), Session::AddPrompt::Always);
+    auto const* const clipboard = QApplication::clipboard();
+    session_.request_add(
+        tr::app::AddData::from_clipboard(
+            clipboard->text(QClipboard::Selection).toStdString(),
+            clipboard->text(QClipboard::Clipboard).toStdString()),
+        Session::AddPrompt::Always);
 }
 
 void MainWindow::addTorrentFromClipboard()
