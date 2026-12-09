@@ -33,6 +33,9 @@
 
 #include <sigslot/signal.hpp>
 
+#include <libtransmission/file-utils.h> // tr_file_save()
+#include <libtransmission/file.h> // tr_sys_dir_create()
+#include <libtransmission/macros.h> // TR_PROJ_APPNAME
 #include <libtransmission/net.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/types.h> // tr_port, tr_torrent_id_t
@@ -290,41 +293,25 @@ private:
 
 } // namespace
 
-namespace tr::app
+namespace
 {
 
-template<>
-TestIcon FaviconCache<TestIcon>::create_from_file(std::string_view /*filename*/) const
+// a cache in the sandbox, whose UI tasks run on `g_ui_queue`, and whose fetches time out soon,
+// which keeps tests with hanging fetches short
+class TestFaviconCache : public tr::app::FaviconCache<TestIcon>
 {
-    return { .decoded = true };
-}
+public:
+    explicit TestFaviconCache(tr::app::TorrentList& torrents)
+        : FaviconCache{ torrents,
+                        g_cache_dir,
+                        [](std::function<void()> task) { g_ui_queue->post(std::move(task)); },
+                        [](std::string_view const bytes) { return TestIcon{ .decoded = bytes == IconData }; },
+                        std::chrono::seconds{ 1 } }
+    {
+    }
+};
 
-template<>
-TestIcon FaviconCache<TestIcon>::create_from_data(void const* const data, size_t const datalen) const
-{
-    return { .decoded = std::string_view{ static_cast<char const*>(data), datalen } == IconData };
-}
-
-template<>
-std::string FaviconCache<TestIcon>::user_cache_dir() const
-{
-    return g_cache_dir;
-}
-
-template<>
-void FaviconCache<TestIcon>::add_to_ui_thread(std::function<void()> idlefunc)
-{
-    g_ui_queue->post(std::move(idlefunc));
-}
-
-// keeps tests with hanging fetches short
-template<>
-constexpr std::chrono::seconds FaviconCache<TestIcon>::fetch_timeout() noexcept
-{
-    return std::chrono::seconds{ 1 };
-}
-
-} // namespace tr::app
+} // namespace
 
 TEST_F(FaviconCacheTest, answersOnUiThreadWhenNoIconFound)
 {
@@ -336,7 +323,7 @@ TEST_F(FaviconCacheTest, answersOnUiThreadWhenNoIconFound)
     auto answers = std::vector<std::string>{};
     auto answer_thread_id = std::thread::id{};
 
-    auto cache = tr::app::FaviconCache<TestIcon>{ torrents_ };
+    auto cache = TestFaviconCache{ torrents_ };
     auto const connection = cache.site_answered.connect_scoped([&](std::string_view const sitename) {
         answers.emplace_back(sitename);
         answer_thread_id = std::this_thread::get_id();
@@ -351,9 +338,36 @@ TEST_F(FaviconCacheTest, answersOnUiThreadWhenNoIconFound)
     EXPECT_FALSE(cache.find(sitename_of(AnnounceUrl)));
 }
 
+// a launch doesn't decode the icons it has on disk until a view asks for one
+TEST_F(FaviconCacheTest, anIconOnDiskIsDecodedWhenFirstFound)
+{
+    auto const icons_dir = fmt::format("{:s}/{:s}/favicons", g_cache_dir, TR_PROJ_APPNAME);
+    ASSERT_TRUE(tr_sys_dir_create(icons_dir, TR_SYS_DIR_CREATE_PARENTS, 0700));
+    ASSERT_TRUE(tr_file_save(fmt::format("{:s}/example", icons_dir), IconData));
+
+    auto decodes = 0;
+    auto const cache = tr::app::FaviconCache<TestIcon>{
+        torrents_,
+        g_cache_dir,
+        [](std::function<void()> task) { g_ui_queue->post(std::move(task)); },
+        [&decodes](std::string_view const bytes) {
+            ++decodes;
+            return TestIcon{ .decoded = bytes == IconData };
+        },
+    };
+    EXPECT_EQ(0, decodes);
+
+    EXPECT_TRUE(cache.find("example"));
+    EXPECT_TRUE(cache.find("example"));
+    EXPECT_EQ(1, decodes);
+
+    EXPECT_FALSE(cache.find("elsewhere"));
+    EXPECT_EQ(1, decodes);
+}
+
 TEST_F(FaviconCacheTest, destroyWhileFetching)
 {
-    auto cache = std::make_unique<tr::app::FaviconCache<TestIcon>>(torrents_);
+    auto cache = std::make_unique<TestFaviconCache>(torrents_);
     auto const recording = record_answers(*cache);
     list(1, { AnnounceUrl });
 
@@ -373,19 +387,19 @@ TEST_F(FaviconCacheTest, sitesAreMarkedScrapedWhenAnswered)
     auto const is_marked_scraped = [this] {
         ui_queue_.run_queued();
         {
-            auto const cache = tr::app::FaviconCache<TestIcon>{ torrents_ };
+            auto const cache = TestFaviconCache{ torrents_ };
         }
         return ui_queue_.run_queued() == 0U;
     };
 
     // quit before the site is answered
     {
-        auto const cache = tr::app::FaviconCache<TestIcon>{ torrents_ };
+        auto const cache = TestFaviconCache{ torrents_ };
     }
     EXPECT_FALSE(is_marked_scraped());
 
     {
-        auto cache = tr::app::FaviconCache<TestIcon>{ torrents_ };
+        auto cache = TestFaviconCache{ torrents_ };
         auto const recording = record_answers(cache);
         EXPECT_TRUE(wait_for_answer(sitename_of(AnnounceUrl)));
     }
@@ -408,7 +422,7 @@ TEST_F(FaviconCacheTest, sitesQueuedForAConnectionAreAnswered)
         expected.emplace_back(sitename_of(urls.emplace_back(fmt::format("http://127.0.0.{:d}:81/announce", i + 1U))));
     }
 
-    auto cache = tr::app::FaviconCache<TestIcon>{ torrents_ };
+    auto cache = TestFaviconCache{ torrents_ };
     auto const recording = record_answers(cache);
     list(1, urls);
 
@@ -440,7 +454,7 @@ TEST_F(FaviconCacheTest, fetchesWaitingForAConnectionKeepTheirTimeout)
         silent_urls.emplace_back(fmt::format("http://{:s}:{:d}/announce", host, port->host()));
     }
 
-    auto cache = tr::app::FaviconCache<TestIcon>{ torrents_ };
+    auto cache = TestFaviconCache{ torrents_ };
     auto const recording = record_answers(cache);
     list(1, silent_urls);
 
@@ -497,7 +511,7 @@ TEST_F(FaviconCacheTest, fetchesWaitingForAProxyConnectionKeepTheirTimeout)
         silent_urls.emplace_back(fmt::format("http://127.0.0.{:d}:81/announce", i + 2U));
     }
 
-    auto cache = tr::app::FaviconCache<TestIcon>{ torrents_ };
+    auto cache = TestFaviconCache{ torrents_ };
     auto const recording = record_answers(cache);
     list(1, silent_urls);
     auto const icon_url = fmt::format("http://{:s}:81/announce", icon_host);
@@ -518,7 +532,7 @@ TEST_F(FaviconCacheTest, fetchesTheSitesOfListedTrackers)
     auto const announce_url = server->url("/announce");
     auto const sitename = sitename_of(announce_url);
 
-    auto cache = tr::app::FaviconCache<TestIcon>{ torrents_ };
+    auto cache = TestFaviconCache{ torrents_ };
     auto const recording = record_answers(cache);
 
     // a torrent without trackers, then the same torrent with one
@@ -541,7 +555,7 @@ TEST_F(FaviconCacheTest, fetchesTheSitesListedBeforeConstruction)
     auto const sitename = sitename_of(announce_url);
     list(1, { announce_url });
 
-    auto cache = tr::app::FaviconCache<TestIcon>{ torrents_ };
+    auto cache = TestFaviconCache{ torrents_ };
     auto const recording = record_answers(cache);
 
     EXPECT_TRUE(wait_for_answer(sitename));
@@ -564,7 +578,7 @@ TEST_F(FaviconCacheTest, fetchesASiteFromTheFirstTrackerListedOnIt)
     auto const sitename = sitename_of(first_url);
     ASSERT_EQ(sitename, sitename_of(second_url));
 
-    auto cache = tr::app::FaviconCache<TestIcon>{ torrents_ };
+    auto cache = TestFaviconCache{ torrents_ };
     auto const recording = record_answers(cache);
     list(1, { first_url });
     list(2, { second_url });

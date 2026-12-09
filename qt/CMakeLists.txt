@@ -19,7 +19,6 @@ target_sources(${TR_NAME}-qt-lib
         DetailsDialog.h
         DirMonitor.cc
         DirMonitor.h
-        FaviconCache.cc
         FileTreeDelegate.cc
         FileTreeDelegate.h
         FileTreeModel.cc
