@@ -5,19 +5,16 @@
 
 #pragma once
 
-#include <libtransmission/types.h>
-
 #include <glibmm/refptr.h>
 
 namespace tr::app
 {
-class Prefs;
+struct Notice;
 } // namespace tr::app
 
 class Session;
 
 void gtr_notify_init();
 
-void gtr_notify_torrent_added(Glib::RefPtr<Session> const& core, tr::app::Prefs const& prefs, tr_torrent_id_t tor_id);
-
-void gtr_notify_torrent_completed(Glib::RefPtr<Session> const& core, tr::app::Prefs const& prefs, tr_torrent_id_t tor_id);
+// Shows `notice`. Picking its action runs it on `core`.
+void gtr_notify(Glib::RefPtr<Session> const& core, tr::app::Notice const& notice);

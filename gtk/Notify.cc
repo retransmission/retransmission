@@ -6,31 +6,24 @@
 #include "Notify.h"
 
 #include "GtkCompat.h"
-#include "Prefs.h"
 #include "Session.h"
 #include "Utils.h"
 
-#include <libtransmission-app/open-path.h>
+#include <libtransmission-app/notices.h>
 
 #include <libtransmission/macros.h>
-#include <libtransmission/quark.h>
-#include <libtransmission/types.h>
 
 #include <giomm/asyncresult.h>
 #include <giomm/dbusproxy.h>
 
 #include <glibmm/error.h>
 #include <glibmm/i18n.h>
-#include <glibmm/markup.h>
 #include <glibmm/ustring.h>
 #include <glibmm/variant.h>
 
 #include <fmt/format.h>
 
 #include <map>
-#include <string>
-#include <string_view>
-#include <utility>
 #include <vector>
 
 using namespace std::literals;
@@ -46,15 +39,9 @@ auto const NotificationsDbusName = "org.freedesktop.Notifications"sv; // TODO(C+
 auto const NotificationsDbusCoreObject = "/org/freedesktop/Notifications"sv; // TODO(C++20): Use ""s
 auto const NotificationsDbusCoreInterface = "org.freedesktop.Notifications"sv; // TODO(C++20): Use ""s
 
-struct TrNotification {
-    Glib::RefPtr<Session> core;
-    tr_torrent_id_t torrent_id = {};
-};
-
 Glib::RefPtr<Gio::DBus::Proxy> proxy;
-std::map<guint32, TrNotification> active_notifications;
-bool server_supports_actions = false;
-bool server_supports_body_markup = false;
+std::map<guint32, Glib::RefPtr<Session>> active_notifications; // the session each one's action runs on
+tr::app::NoticeService service;
 
 void get_capabilities_callback(Glib::RefPtr<Gio::AsyncResult> const& res)
 {
@@ -73,19 +60,8 @@ void get_capabilities_callback(Glib::RefPtr<Gio::AsyncResult> const& res)
     auto const caps = Glib::VariantBase::cast_dynamic<StringListVariantType>(result.get_child(0)).get();
 
     for (auto const& cap : caps) {
-        if (cap == "actions") {
-            server_supports_actions = true;
-        } else if (cap == "body-markup") {
-            server_supports_body_markup = true;
-        }
+        service.add_capability(cap.raw());
     }
-}
-
-// A server that supports body markup parses the body as markup, so a name with '&' or '<' must be escaped.
-[[nodiscard]] Glib::ustring make_body(std::string_view const text)
-{
-    auto body = Glib::ustring{ std::string{ text } };
-    return server_supports_body_markup ? Glib::Markup::escape_text(body) : body;
 }
 
 void g_signal_callback(
@@ -102,26 +78,14 @@ void g_signal_callback(
         return;
     }
 
-    auto const& n = n_it->second;
-
     if (signal_name == "NotificationClosed") {
         active_notifications.erase(n_it);
     } else if (
         signal_name == "ActionInvoked" && params.get_n_children() > 1 &&
         params.get_child(1).is_of_type(StringVariantType::variant_type())) {
-        auto const* const tor = n.core->torrents().find(n.torrent_id);
-        if (tor == nullptr) {
-            return;
-        }
-
-        auto const action = Glib::VariantBase::cast_dynamic<StringVariantType>(params.get_child(1)).get();
-
-        if (action == "open") {
-            if (auto const path = tr::app::open_torrent_path(*n.core, *tor); path) {
-                gtr_open_file(*path);
-            }
-        } else if (action == "start-now") {
-            n.core->start_torrents_now({ n.torrent_id });
+        auto const action_key = Glib::VariantBase::cast_dynamic<StringVariantType>(params.get_child(1)).get();
+        if (auto const path = tr::app::run_notice_action(*n_it->second, action_key.raw()); path) {
+            gtr_open_file(*path);
         }
     }
 }
@@ -161,7 +125,7 @@ void gtr_notify_init()
 namespace
 {
 
-void notify_callback(Glib::RefPtr<Gio::AsyncResult> const& res, TrNotification const& n)
+void notify_callback(Glib::RefPtr<Gio::AsyncResult> const& res, Glib::RefPtr<Session> const& core)
 {
     auto result = Glib::VariantContainerBase();
 
@@ -177,92 +141,67 @@ void notify_callback(Glib::RefPtr<Gio::AsyncResult> const& res, TrNotification c
 
     auto const id = Glib::VariantBase::cast_dynamic<UInt32VariantType>(result.get_child(0)).get();
 
-    active_notifications.try_emplace(id, n);
+    active_notifications.try_emplace(id, core);
+}
+
+[[nodiscard]] Glib::ustring action_label(tr::app::Notice::Action const action)
+{
+    using Action = tr::app::Notice::Action;
+
+    switch (action) {
+    case Action::StartNow:
+        return _("Start Now");
+    case Action::Open:
+        return _("Open");
+    case Action::None:
+        break;
+    }
+
+    return {};
 }
 
 } // namespace
 
-void gtr_notify_torrent_completed(Glib::RefPtr<Session> const& core, tr::app::Prefs const& prefs, tr_torrent_id_t const tor_id)
+void gtr_notify(Glib::RefPtr<Session> const& core, tr::app::Notice const& notice)
 {
-    if (!prefs.get<bool>(TR_KEY_torrent_complete_notification_enabled)) {
-        return;
-    }
+    using tr::app::Notice;
 
     // no notification service, or not yet; dbus_proxy_ready_callback() reports a failure
     if (proxy == nullptr) {
         return;
     }
 
-    auto const* const tor = core->torrents().find(tor_id);
-    if (tor == nullptr) {
-        return;
-    }
-
-    auto const n = TrNotification{ .core = core, .torrent_id = tor_id };
+    auto const summary = notice.kind == Notice::Kind::Added ?
+        Glib::ustring{ _("Torrent Added") } :
+        Glib::ustring{ ngettext("Torrent Complete", "Torrents Complete", gtr_plural_count(std::size(notice.names))) };
 
     std::vector<Glib::ustring> actions;
-    if (server_supports_actions && tr::app::can_open_path(*core, *tor)) {
-        actions.emplace_back("open");
-        actions.emplace_back(tr::app::opens_file(*tor) ? _("Open File") : _("Open Folder"));
+    if (service.offers_action(notice)) {
+        actions.emplace_back(notice.action_key);
+        actions.emplace_back(action_label(notice.action));
     }
 
     std::map<Glib::ustring, Glib::VariantBase> hints;
-    hints.try_emplace("category", StringVariantType::create("transfer.complete"));
+    if (notice.kind == Notice::Kind::Completed) {
+        hints.try_emplace("category", StringVariantType::create("transfer.complete"));
 
-    if (prefs.get<bool>(TR_KEY_torrent_complete_sound_enabled)) {
-        hints.try_emplace("sound-name", StringVariantType::create("complete-download"));
-    } else {
-        hints.try_emplace("suppress-sound", Glib::Variant<bool>::create(true));
+        if (notice.sound) {
+            hints.try_emplace("sound-name", StringVariantType::create("complete-download"));
+        } else {
+            hints.try_emplace("suppress-sound", Glib::Variant<bool>::create(true));
+        }
     }
 
     proxy->call(
         "Notify",
-        [n](auto& res) { notify_callback(res, n); },
+        [core](auto& res) { notify_callback(res, core); },
         gtr_variant_tuple(
             Glib::ustring(TR_PROJ_APPNAME_TITLECASE), // app_name
             0U, // replaces_id
             Glib::ustring(TR_GTK_ICON_NAME), // app_icon
-            Glib::ustring(_("Torrent Complete")), // summary
-            make_body(tor->name()), // body
+            summary, // summary
+            Glib::ustring{ service.body(notice) }, // body
             actions,
             hints,
-            -1));
-}
-
-void gtr_notify_torrent_added(Glib::RefPtr<Session> const& core, tr::app::Prefs const& prefs, tr_torrent_id_t const tor_id)
-{
-    // no notification service, or not yet; dbus_proxy_ready_callback() reports a failure
-    if (proxy == nullptr) {
-        return;
-    }
-
-    if (!prefs.get<bool>(TR_KEY_torrent_added_notification_enabled)) {
-        return;
-    }
-
-    auto const* const tor = core->torrents().find(tor_id);
-    if (tor == nullptr) {
-        return;
-    }
-
-    std::vector<Glib::ustring> actions;
-    if (server_supports_actions) {
-        actions.emplace_back("start-now");
-        actions.emplace_back(_("Start Now"));
-    }
-
-    auto const n = TrNotification{ .core = core, .torrent_id = tor_id };
-
-    proxy->call(
-        "Notify",
-        [n](auto& res) { notify_callback(res, n); },
-        gtr_variant_tuple(
-            Glib::ustring(TR_PROJ_APPNAME_TITLECASE), // app_name
-            0U, // replaces
-            Glib::ustring(TR_GTK_ICON_NAME), // icon_name
-            Glib::ustring(_("Torrent Added")), //  summary
-            make_body(tor->name()), // body
-            actions,
-            std::map<Glib::ustring, Glib::VariantBase>(),
             -1));
 }
