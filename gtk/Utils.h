@@ -254,7 +254,7 @@ class Session;
 template<typename T, typename U>
 [[nodiscard]] inline Glib::RefPtr<T> gtr_ptr_static_cast(Glib::RefPtr<U> const& ptr)
 {
-#if GLIBMM_CHECK_VERSION(2, 68, 0)
+#if GTKMM_CHECK_VERSION(4, 0, 0)
     return std::static_pointer_cast<T>(ptr);
 #else
     return Glib::RefPtr<T>::cast_static(ptr);
@@ -264,7 +264,7 @@ template<typename T, typename U>
 template<typename T, typename U>
 [[nodiscard]] inline Glib::RefPtr<T> gtr_ptr_dynamic_cast(Glib::RefPtr<U> const& ptr)
 {
-#if GLIBMM_CHECK_VERSION(2, 68, 0)
+#if GTKMM_CHECK_VERSION(4, 0, 0)
     return std::dynamic_pointer_cast<T>(ptr);
 #else
     return Glib::RefPtr<T>::cast_dynamic(ptr);
