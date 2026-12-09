@@ -596,7 +596,8 @@ DownloadingPage::DownloadingPage(
     // Prefs, not tr_session: the client's copy of the setting, which exists for every kind of session.
     auto* const freespace_label = get_widget_derived<FreeSpaceLabel>("download_dir_stats_label", core);
     add_refresher(TR_KEY_download_dir, [this, freespace_label] {
-        freespace_label->set_dir(prefs().get<std::string>(TR_KEY_download_dir));
+        // `this->`, since the constructor's `prefs` parameter hides the accessor
+        freespace_label->set_dir(this->prefs().get<std::string>(TR_KEY_download_dir));
     });
 }
 
