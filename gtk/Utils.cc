@@ -719,15 +719,15 @@ Gtk::Window& gtr_widget_get_window(Gtk::Widget& widget)
 #endif
 }
 
-void gtr_widget_on_focus_leave(Gtk::Widget& widget, std::function<void()> callback)
+void gtr_widget_on_focus_leave(Gtk::Widget& widget, std::function<void()> const& callback)
 {
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     auto const controller = Gtk::EventControllerFocus::create();
-    controller->signal_leave().connect(std::move(callback));
+    controller->signal_leave().connect(callback);
     widget.add_controller(controller);
 #else
     widget.add_events(Gdk::FOCUS_CHANGE_MASK);
-    widget.signal_focus_out_event().connect_notify(sigc::hide<0>(std::move(callback)));
+    widget.signal_focus_out_event().connect_notify(sigc::hide<0>(callback));
 #endif
 }
 
