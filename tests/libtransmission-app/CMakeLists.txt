@@ -49,7 +49,8 @@ target_sources(libtransmission-app-test
 		trash-test.cc
 		uniform-value-test.cc
 		units-test.cc
-		watch-dir-test.cc)
+		watch-dir-test.cc
+		window-presence-test.cc)
 
 set_property(
 	TARGET libtransmission-app-test

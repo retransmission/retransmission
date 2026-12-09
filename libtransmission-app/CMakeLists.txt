@@ -92,7 +92,8 @@ target_sources(${LIBNAME}
         units.cc
         units.h
         watch-dir.cc
-        watch-dir.h)
+        watch-dir.h
+        window-presence.h)
 
 target_include_directories(${LIBNAME}
     PUBLIC

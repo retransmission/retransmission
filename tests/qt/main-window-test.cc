@@ -8,9 +8,11 @@
 
 #include <QAbstractItemView>
 #include <QApplication>
+#include <QCloseEvent>
 #include <QLabel>
 #include <QMetaObject>
 #include <QPointer>
+#include <QSystemTrayIcon>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -39,8 +41,10 @@ class MainWindowTest : public QObject
     Q_OBJECT
 
 private slots:
-    void presentsAWindowThatStartedInTheTray();
+    void presentsAWindowHiddenInTheTray();
     void presentsAWindowThatIsAlreadyShowing();
+    void opensOnScreenWhenNoTrayShowsTheIcon();
+    void closingQuitsWhenNoTrayShowsTheIcon();
     void placesTheActivationTokenWhereTheWaylandBackendLooks();
     void namesTheDaemonItIsConnectedTo();
     void aRemovePromptClosesWhenTheSessionStops();
@@ -54,7 +58,7 @@ private:
             : prefs{ config_dir }
             , session{ config_dir, prefs, rpc }
             , model{ session.torrents() }
-            , window{ session, prefs, model, /*minimized=*/true }
+            , window{ session, prefs, model, /*minimized=*/false }
         {
         }
 
@@ -66,14 +70,15 @@ private:
     };
 };
 
-void MainWindowTest::presentsAWindowThatStartedInTheTray()
+void MainWindowTest::presentsAWindowHiddenInTheTray()
 {
     auto dir = QTemporaryDir{};
     QVERIFY(dir.isValid());
 
     auto client = std::make_unique<Client>(dir.path());
 
-    // `minimized` starts the client with no window on screen at all.
+    // as a tray icon's click leaves it: no window on screen at all
+    client->window.hide();
     QVERIFY(!client->window.isVisible());
 
     client->window.presentWindow();
@@ -96,6 +101,48 @@ void MainWindowTest::presentsAWindowThatIsAlreadyShowing()
     client->window.presentWindow();
     QVERIFY(client->window.isVisible());
     QVERIFY(!client->window.isMinimized());
+}
+
+// A window hidden behind a tray icon that no tray shows could never come back.
+void MainWindowTest::opensOnScreenWhenNoTrayShowsTheIcon()
+{
+    if (QSystemTrayIcon::isSystemTrayAvailable()) {
+        QSKIP("this desktop has a tray to show the icon");
+    }
+
+    auto dir = QTemporaryDir{};
+    QVERIFY(dir.isValid());
+
+    auto prefs = Prefs{ dir.path() };
+    prefs.set(TR_KEY_show_notification_area_icon, true);
+    auto rpc = RpcClient{};
+    auto session = Session{ dir.path(), prefs, rpc };
+    auto model = TorrentModel{ session.torrents() };
+    auto const window = MainWindow{ session, prefs, model, /*minimized=*/true };
+
+    QVERIFY(window.isVisible());
+}
+
+void MainWindowTest::closingQuitsWhenNoTrayShowsTheIcon()
+{
+    if (QSystemTrayIcon::isSystemTrayAvailable()) {
+        QSKIP("this desktop has a tray to show the icon");
+    }
+
+    auto dir = QTemporaryDir{};
+    QVERIFY(dir.isValid());
+
+    auto client = std::make_unique<Client>(dir.path());
+    client->prefs.set(TR_KEY_show_notification_area_icon, true);
+    QVERIFY(!QApplication::quitOnLastWindowClosed());
+
+    // the event that close() sends, without the hide that follows
+    auto event = QCloseEvent{};
+    QApplication::sendEvent(&client->window, &event);
+    QVERIFY(event.isAccepted());
+    QVERIFY(QApplication::quitOnLastWindowClosed());
+
+    QApplication::setQuitOnLastWindowClosed(false);
 }
 
 // The Wayland backend takes the token from this environment variable during
@@ -138,7 +185,6 @@ void MainWindowTest::namesTheDaemonItIsConnectedTo()
     client->prefs.set(TR_KEY_remote_session_port, 9092);
     client->session.start();
 
-    // The window starts in the tray, so ask whether the label would show with it.
     QVERIFY(label->isVisibleTo(&client->window));
     QTRY_VERIFY(client->window.windowTitle().endsWith(QStringLiteral(" - [::1]:9092")));
 
