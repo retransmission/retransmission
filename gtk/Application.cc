@@ -29,6 +29,7 @@
 #include "Utils.h"
 
 #include <libtransmission-app/add-data.h>
+#include <libtransmission-app/app.h>
 #include <libtransmission-app/interop.h>
 #include <libtransmission-app/open-path.h>
 #include <libtransmission-app/rpc-client.h>
@@ -1291,7 +1292,7 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
     } else if (action_name == "show-about-dialog") {
         show_about_dialog();
     } else if (action_name == "help") {
-        gtr_open_uri(gtr_get_help_uri());
+        gtr_open_uri(tr::app::help_url());
     } else if (action_name == "toggle-main-window") {
         toggleMainWindow();
     } else if (action_name == "present-main-window") {

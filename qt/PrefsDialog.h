@@ -89,7 +89,7 @@ private:
     Prefs& prefs_;
 
     QtTimerMaker timer_maker_;
-    tr::app::PrefsForm form_{ prefs_, session_, timer_maker_ };
+    tr::app::PrefsForm form_;
 
     Ui::PrefsDialog ui_ = {};
 

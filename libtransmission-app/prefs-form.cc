@@ -79,10 +79,11 @@ bool starts_minimized(Prefs const& prefs, bool const asked)
     return (asked || prefs.get<bool>(TR_KEY_start_minimized)) && prefs_allow(prefs, PrefsForm::control(TR_KEY_start_minimized));
 }
 
-PrefsForm::PrefsForm(Prefs& prefs, Session& session, tr::TimerMaker& timer_maker)
+PrefsForm::PrefsForm(Prefs& prefs, Session& session, tr::TimerMaker& timer_maker, bool const has_tray_icon)
     : prefs_{ prefs }
     , session_{ session }
     , settle_timer_{ timer_maker.create() }
+    , has_tray_icon_{ has_tray_icon }
 {
     // commits the `Settled` edits; `Finished` ones wait for `finish()`
     settle_timer_->set_callback([this] {
@@ -103,9 +104,10 @@ PrefsForm::PrefsForm(Prefs& prefs, Session& session, tr::TimerMaker& timer_maker
     stopping_connection_ = session.stopping.connect_scoped([this] { commit_all(); });
     blocklist_update_connection_ = session.blocklist_update_changed.connect_scoped(
         [this] { enabled_changed(TR_KEY_blocklist_url); });
+    // every gate but the tray icon's asks the session's type
     type_changed_connection_ = session.type_changed.connect_scoped([this] {
         for (auto const& entry : PrefControls) {
-            if (entry.gate != PrefGate::None) {
+            if (entry.gate != PrefGate::None && entry.gate != PrefGate::TrayIcon) {
                 enabled_changed(entry.key);
             }
         }
@@ -145,6 +147,8 @@ bool PrefsForm::is_supported(tr_quark const key) const
         return session_.has_rpc_server_settings();
     case PrefGate::InhibitSleep:
         return session_.can_inhibit_sleep();
+    case PrefGate::TrayIcon:
+        return has_tray_icon_;
     }
 
     return false;

@@ -195,7 +195,7 @@ target_compile_definitions(${TR_NAME}-gtk-lib
         "TR_GTK_ICON_NAME=\"${TR_GTK_ICON_NAME}\""
         TRANSMISSIONLOCALEDIR="${CMAKE_INSTALL_FULL_LOCALEDIR}"
         GETTEXT_PACKAGE="${TR_GETTEXT_DOMAIN}"
-        $<$<BOOL:${ENABLE_UTP}>:WITH_UTP>)
+)
 
 foreach(TGT ${TR_NAME}-gtk-lib ${TR_NAME}-gtk)
     target_compile_options(${TGT}

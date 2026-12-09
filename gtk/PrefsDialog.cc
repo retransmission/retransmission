@@ -14,6 +14,7 @@
 #include "Timer.h"
 #include "Utils.h"
 
+#include <libtransmission-app/app.h>
 #include <libtransmission-app/prefs-form.h>
 #include <libtransmission-app/prefs.h>
 #include <libtransmission-app/rpc-client.h>
@@ -98,7 +99,7 @@ private:
 void PrefsDialog::Impl::response_cb(int response)
 {
     if (response == TR_GTK_RESPONSE_TYPE(HELP)) {
-        gtr_open_uri(gtr_get_help_uri() + "/html/preferences.html");
+        gtr_open_uri(tr::app::help_url("html/preferences.html"));
     }
 
     if (response == TR_GTK_RESPONSE_TYPE(CLOSE)) {
@@ -317,6 +318,7 @@ Glib::ustring PageBase::get_unsupported_string(tr::app::PrefGate const gate)
         return _("Not supported by remote sessions");
     case tr::app::PrefGate::None:
     case tr::app::PrefGate::InhibitSleep:
+    case tr::app::PrefGate::TrayIcon:
         break;
     }
 
@@ -573,16 +575,9 @@ DesktopPage::DesktopPage(
 {
     bind_check_button("inhibit_hibernation_check", TR_KEY_inhibit_desktop_hibernation);
 
-    // Starting minimized means starting as a tray icon alone,
-    // so both are offered only where a tray icon can exist.
-    if (SystemTrayIcon::is_available()) {
-        auto* const check = bind_check_button("show_systray_icon_check", TR_KEY_show_notification_area_icon);
-        check->set_label(gtr_with_app_name(check->get_label()));
-        bind_check_button("start_minimized_check", TR_KEY_start_minimized);
-    } else {
-        get_widget<Gtk::CheckButton>("show_systray_icon_check")->hide();
-        get_widget<Gtk::CheckButton>("start_minimized_check")->hide();
-    }
+    auto* const check = bind_check_button("show_systray_icon_check", TR_KEY_show_notification_area_icon);
+    check->set_label(gtr_with_app_name(check->get_label()));
+    bind_check_button("start_minimized_check", TR_KEY_start_minimized);
 
     bind_check_button("notify_on_torrent_add_check", TR_KEY_torrent_added_notification_enabled);
     bind_check_button("notify_on_torrent_finish_check", TR_KEY_torrent_complete_notification_enabled);
@@ -1112,11 +1107,7 @@ NetworkPage::NetworkPage(
     bind_spin_button<uint16_t>("max_torrent_peers_spin", TR_KEY_peer_limit_per_torrent);
     bind_spin_button<uint16_t>("max_total_peers_spin", TR_KEY_peer_limit_global);
 
-#ifdef WITH_UTP
     bind_check_button("enable_utp_check", TR_KEY_utp_enabled);
-#else
-    get_widget<Gtk::CheckButton>("enable_utp_check")->hide();
-#endif
 
     bind_check_button("enable_pex_check", TR_KEY_pex_enabled);
     bind_check_button("enable_dht_check", TR_KEY_dht_enabled);
@@ -1158,7 +1149,7 @@ PrefsDialog::Impl::Impl(
     tr::app::Prefs& prefs)
     : dialog_(dialog)
     , core_(core)
-    , form_(std::make_shared<tr::app::PrefsForm>(prefs, *core, timer_maker_))
+    , form_(std::make_shared<tr::app::PrefsForm>(prefs, *core, timer_maker_, SystemTrayIcon::is_available()))
 {
     gtr_get_widget_derived<SpeedPage>(builder, "speed_page_layout", core_, prefs, form_);
     gtr_get_widget_derived<DownloadingPage>(builder, "downloading_page_layout", core_, prefs, form_);
