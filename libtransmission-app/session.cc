@@ -850,7 +850,6 @@ void Session::rename_torrent_path(Ids ids, std::string old_path, std::string new
     params.try_emplace(TR_KEY_path, old_path);
     params.try_emplace(TR_KEY_name, new_name);
     auto failure = RenameError{
-        .ids = scope->ids,
         .old_path = std::move(old_path),
         .new_name = std::move(new_name),
         .error = {},

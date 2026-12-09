@@ -256,9 +256,9 @@ public:
     Impl& operator=(Impl const&) = delete;
     ~Impl() = default;
 
-    void set_torrents(std::vector<tr_torrent_id_t> const& torrent_ids);
+    void set_torrents(std::vector<tr_torrent_id_t> torrent_ids);
 
-    // redraws `parts`, or closes the dialog once its torrents are gone
+    // redraws `parts`; with no torrent shown, they show none
     void refresh(tr::app::DetailsParts const& parts = tr::app::DetailsParts::all());
 
 private:
@@ -289,7 +289,7 @@ private:
     void commitLabels();
     void refreshPeers(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshTracker(std::vector<tr::app::Torrent const*> const& torrents);
-    void refreshFiles();
+    void refreshFiles(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshOptions();
 
     void refreshPeerList(std::vector<tr::app::Torrent const*> const& torrents);
@@ -371,6 +371,8 @@ private:
 
     FileList* file_list_ = nullptr;
     Gtk::Label* file_label_ = nullptr;
+
+    Gtk::Widget* options_page_ = nullptr;
 
     sigslot::scoped_connection details_changed_tag_;
 
@@ -670,7 +672,27 @@ void DetailsDialog::Impl::refreshInfo(std::vector<tr::app::Torrent const*> const
 
     auto const info = tr::app::torrent_info(torrents, time(nullptr));
     if (!info) {
-        return; // `refresh()` closes the dialog
+        Glib::ustring const none = _("None");
+        for (
+            auto* const label : { privacy_lb_,
+                                  added_lb_,
+                                  origin_lb_,
+                                  destination_lb_,
+                                  state_lb_,
+                                  date_started_lb_,
+                                  eta_lb_,
+                                  size_lb_,
+                                  have_lb_,
+                                  dl_lb_,
+                                  ul_lb_,
+                                  hash_lb_,
+                                  error_lb_,
+                                  last_activity_lb_ }) {
+            gtr_label_set_text(*label, none);
+        }
+
+        gtr_text_buffer_set_text(comment_buffer_, none);
+        return;
     }
 
     Glib::ustring const mixed = _("Mixed");
@@ -1371,13 +1393,13 @@ void DetailsDialog::Impl::refreshTracker(std::vector<tr::app::Torrent const*> co
     refresh_tracker_buttons();
 }
 
-void DetailsDialog::Impl::refreshFiles()
+void DetailsDialog::Impl::refreshFiles(std::vector<tr::app::Torrent const*> const& torrents)
 {
     file_list_->update();
 
-    auto const one = details_.single_torrent() != nullptr;
-    gtr_widget_set_visible(*file_list_, one);
-    gtr_widget_set_visible(*file_label_, !one);
+    // several torrents' files aren't listed together
+    gtr_widget_set_visible(*file_list_, details_.single_torrent() != nullptr);
+    gtr_widget_set_visible(*file_label_, std::size(torrents) > 1U);
 }
 
 void DetailsDialog::Impl::onScrapeToggled()
@@ -1621,11 +1643,8 @@ void DetailsDialog::Impl::refresh(tr::app::DetailsParts const& parts)
 
     auto const torrents = details_.torrents();
 
-    // closing destroys this
-    if (std::empty(torrents)) {
-        dialog_.response(TR_GTK_RESPONSE_TYPE(CLOSE));
-        return;
-    }
+    // nothing to edit while no torrent is shown, e.g. while nothing is selected
+    options_page_->set_sensitive(!std::empty(torrents));
 
     if (parts.contains(DetailsPart::Title)) {
         refreshTitle(torrents);
@@ -1640,7 +1659,7 @@ void DetailsDialog::Impl::refresh(tr::app::DetailsParts const& parts)
         refreshTracker(torrents);
     }
     if (parts.contains(DetailsPart::Files)) {
-        refreshFiles();
+        refreshFiles(torrents);
     }
     if (parts.contains(DetailsPart::Options)) {
         refreshOptions();
@@ -1752,6 +1771,7 @@ DetailsDialog::Impl::Impl(
     , all_check_(gtr_get_widget<Gtk::CheckButton>(builder, "backup_trackers_check"))
     , file_list_(gtr_get_widget_derived<FileList>(builder, "files_view_scroll", "files_view", core, &details_))
     , file_label_(gtr_get_widget<Gtk::Label>(builder, "files_label"))
+    , options_page_(gtr_get_widget<Gtk::Widget>(builder, "options_page_layout"))
 {
     /* return saved window size */
     auto const width = prefs_.get<int>(TR_KEY_details_window_width);
@@ -1813,19 +1833,22 @@ void DetailsDialog::set_torrents(std::vector<tr_torrent_id_t> const& ids)
     impl_->set_torrents(ids);
 }
 
-void DetailsDialog::Impl::set_torrents(std::vector<tr_torrent_id_t> const& ids)
+void DetailsDialog::Impl::set_torrents(std::vector<tr_torrent_id_t> ids)
 {
-    if (details_.set_ids(ids)) {
+    if (details_.set_ids(std::move(ids), labels_field_, labels_entry_->get_text().raw())) {
+        file_list_->clear();
         refreshLabels();
+        refresh();
     }
-    refresh();
 }
 
 void DetailsDialog::Impl::refreshTitle(std::vector<tr::app::Torrent const*> const& torrents)
 {
     auto title = Glib::ustring{};
 
-    if (std::size(torrents) == 1U) {
+    if (std::empty(torrents)) {
+        title = _("Torrent Properties");
+    } else if (std::size(torrents) == 1U) {
         title = fmt::format(fmt::runtime(_("{torrent_name} Properties")), fmt::arg("torrent_name", torrents.front()->name()));
     } else {
         auto const len = std::size(torrents);

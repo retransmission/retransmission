@@ -183,6 +183,7 @@ public:
 
     void update();
     void set_preview(std::vector<tr::app::TorrentFile> files);
+    void clear();
 
     [[nodiscard]] std::span<tr::app::TorrentFile const> preview_files() const noexcept
     {
@@ -293,6 +294,11 @@ void FileList::set_preview(std::vector<tr::app::TorrentFile> files)
     impl_->set_preview(std::move(files));
 }
 
+void FileList::clear()
+{
+    impl_->clear();
+}
+
 std::span<tr::app::TorrentFile const> FileList::preview_files() const noexcept
 {
     return impl_->preview_files();
@@ -309,7 +315,7 @@ void FileList::Impl::update()
     auto const files = tor != nullptr ? std::span<tr::app::TorrentFile const>{ tor->files() } :
                                         std::span<tr::app::TorrentFile const>{};
 
-    // the dialog's torrents never change, so the rows follow their files,
+    // until `clear()`, the rows follow the same torrent's files,
     // keeping the user's edits until the session answers them
     if (auto const changes = tree_.update(files, details_->edits_pending()); changes) {
         for (auto const id : changes->names) {
@@ -327,6 +333,12 @@ void FileList::Impl::update()
 void FileList::Impl::set_preview(std::vector<tr::app::TorrentFile> files)
 {
     tree_ = FileTree{ std::move(files) };
+    build_store();
+}
+
+void FileList::Impl::clear()
+{
+    tree_ = FileTree{};
     build_store();
 }
 

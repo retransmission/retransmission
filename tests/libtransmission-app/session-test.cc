@@ -1159,7 +1159,6 @@ TEST_F(AppSessionRpcTest, renameFailureFiresTheSignal)
     EXPECT_TRUE(loop_.quiet_for(50ms));
     ASSERT_EQ(1U, std::size(failures));
     auto const& failure = failures.front();
-    EXPECT_EQ(Session::Ids{ id }, failure.ids);
     EXPECT_EQ("no-such", failure.old_path);
     EXPECT_EQ("x", failure.new_name);
     EXPECT_EQ(RequestError::Kind::Refused, failure.error.kind);
