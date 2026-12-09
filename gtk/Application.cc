@@ -60,16 +60,10 @@
 #include <glibmm/i18n.h>
 #include <glibmm/main.h>
 #include <glibmm/miscutils.h>
-#include <glibmm/value.h>
-#include <glibmm/vectorutils.h>
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
-#include <gtkmm/droptarget.h>
 #include <gtkmm/eventcontrollerfocus.h>
 #include <gtkmm/shortcutcontroller.h>
-#else
-#include <gdkmm/dragcontext.h>
-#include <gtkmm/selectiondata.h>
 #endif
 
 #include <fmt/format.h>
@@ -79,7 +73,7 @@
 #include <array>
 #include <csignal>
 #include <functional> // std::invoke
-#include <iterator> // std::back_inserter
+#include <iterator> // std::end()
 #include <memory>
 #include <optional>
 #include <string>
@@ -92,13 +86,6 @@
 #endif
 
 using namespace std::literals;
-
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-using FileListValue = Glib::Value<GSList*>;
-using FileListHandler = Glib::SListHandler<Glib::RefPtr<Gio::File>>;
-
-using StringValue = Glib::Value<Glib::ustring>;
-#endif
 
 namespace
 {
@@ -202,18 +189,6 @@ private:
 
     void on_main_window_size_allocated();
     void on_main_window_focus_in();
-
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    bool on_drag_data_received(Glib::ValueBase const& value, double x, double y);
-#else
-    void on_drag_data_received(
-        Glib::RefPtr<Gdk::DragContext> const& drag_context,
-        gint x,
-        gint y,
-        Gtk::SelectionData const& selection_data,
-        guint info,
-        guint time_);
-#endif
 
     void placeWindowFromPrefs();
     void presentMainWindow(Glib::ustring const& activation_token = {});
@@ -457,11 +432,7 @@ void Application::Impl::on_main_window_size_allocated()
 
         int w = 0;
         int h = 0;
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-        wind_->get_default_size(w, h);
-#else
-        wind_->get_size(w, h);
-#endif
+        wind_->IF_GTKMM4(get_default_size, get_size)(w, h);
         prefs_.set(TR_KEY_main_window_width, w);
         prefs_.set(TR_KEY_main_window_height, h);
     }
@@ -815,51 +786,6 @@ bool Application::Impl::winclose()
     return true; /* don't propagate event further */
 }
 
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-
-bool Application::Impl::on_drag_data_received(Glib::ValueBase const& value, double /*x*/, double /*y*/)
-{
-    if (G_VALUE_HOLDS(value.gobj(), GDK_TYPE_FILE_LIST)) {
-        FileListValue files_value;
-        files_value.init(value.gobj());
-        open_files(FileListHandler::slist_to_vector(files_value.get(), Glib::OwnershipType::OWNERSHIP_NONE));
-        return true;
-    }
-
-    if (G_VALUE_HOLDS(value.gobj(), StringValue::value_type())) {
-        StringValue string_value;
-        string_value.init(value.gobj());
-        return add_text(string_value.get().raw());
-    }
-
-    return false;
-}
-
-#else
-
-void Application::Impl::on_drag_data_received(
-    Glib::RefPtr<Gdk::DragContext> const& drag_context,
-    gint /*x*/,
-    gint /*y*/,
-    Gtk::SelectionData const& selection_data,
-    guint /*info*/,
-    guint time_)
-{
-    if (auto const uris = selection_data.get_uris(); !uris.empty()) {
-        auto files = std::vector<Glib::RefPtr<Gio::File>>();
-        files.reserve(uris.size());
-        std::ranges::transform(uris, std::back_inserter(files), &Gio::File::create_for_uri);
-
-        open_files(files);
-    } else {
-        add_text(selection_data.get_text().raw());
-    }
-
-    drag_context->drag_finish(true, false, time_);
-}
-
-#endif
-
 void Application::Impl::main_window_setup()
 {
     wind_->signal_selection_changed().connect(sigc::mem_fun(*this, &Impl::refresh_actions_soon));
@@ -869,18 +795,13 @@ void Application::Impl::main_window_setup()
     gtr_window_on_close(*wind_, sigc::mem_fun(*this, &Impl::winclose));
     refresh_actions();
 
-    /* register to handle URIs that get dragged onto our main window */
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    auto drop_controller = Gtk::DropTarget::create(G_TYPE_INVALID, Gdk::DragAction::COPY);
-    drop_controller->set_gtypes({ StringValue::value_type(), GDK_TYPE_FILE_LIST });
-    drop_controller->signal_drop().connect(sigc::mem_fun(*this, &Impl::on_drag_data_received), false);
-    wind_->add_controller(drop_controller);
-#else
-    wind_->drag_dest_set(Gtk::DEST_DEFAULT_ALL, Gdk::ACTION_COPY);
-    wind_->drag_dest_add_uri_targets();
-    wind_->drag_dest_add_text_targets(); /* links dragged from browsers are text */
-    wind_->signal_drag_data_received().connect(sigc::mem_fun(*this, &Impl::on_drag_data_received));
-#endif
+    gtr_widget_on_drop(
+        *wind_,
+        [this](auto const& files) {
+            open_files(files);
+            return true;
+        },
+        [this](Glib::ustring const& text) { return add_text(text.raw()); });
 }
 
 bool Application::Impl::on_shut_down_finished()

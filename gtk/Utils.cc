@@ -39,21 +39,28 @@
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 #include <gdkmm/clipboard.h>
+#include <gtkmm/droptarget.h>
 #include <gtkmm/eventcontroller.h>
 #include <gtkmm/eventcontrollerfocus.h>
 #include <gtkmm/gesture.h>
 #include <gtkmm/gestureclick.h>
+
+#include <glibmm/vectorutils.h>
 #else
+#include <gdkmm/dragcontext.h>
 #include <gdkmm/window.h>
 #include <gtkmm/clipboard.h>
+#include <gtkmm/selectiondata.h>
 #endif
 
 #include <sigc++/adaptors/hide.h>
 
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <cmath> // std::isfinite(), std::pow(), std::round()
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <stack>
@@ -721,6 +728,64 @@ void gtr_widget_on_focus_leave(Gtk::Widget& widget, std::function<void()> const&
 #else
     widget.add_events(Gdk::FOCUS_CHANGE_MASK);
     widget.signal_focus_out_event().connect_notify(sigc::hide<0>(callback));
+#endif
+}
+
+void gtr_widget_on_drop(Gtk::Widget& widget, TrDroppedFiles on_files, TrDroppedText on_text)
+{
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    using FileListValue = Glib::Value<GSList*>;
+    using StringValue = Glib::Value<Glib::ustring>;
+
+    auto const controller = Gtk::DropTarget::create(G_TYPE_INVALID, Gdk::DragAction::COPY);
+    controller->set_gtypes(
+        on_text ? std::vector<GType>{ StringValue::value_type(), GDK_TYPE_FILE_LIST } :
+                  std::vector<GType>{ GDK_TYPE_FILE_LIST });
+    controller->signal_drop().connect(
+        [on_files = std::move(on_files),
+         on_text = std::move(on_text)](Glib::ValueBase const& value, double /*x*/, double /*y*/) {
+            if (G_VALUE_HOLDS(value.gobj(), GDK_TYPE_FILE_LIST)) {
+                auto files = FileListValue{};
+                files.init(value.gobj());
+                return on_files(
+                    Glib::SListHandler<Glib::RefPtr<Gio::File>>::slist_to_vector(
+                        files.get(),
+                        Glib::OwnershipType::OWNERSHIP_NONE));
+            }
+
+            if (on_text && G_VALUE_HOLDS(value.gobj(), StringValue::value_type())) {
+                auto text = StringValue{};
+                text.init(value.gobj());
+                return on_text(text.get());
+            }
+
+            return false;
+        },
+        false);
+    widget.add_controller(controller);
+#else
+    widget.drag_dest_set(Gtk::DEST_DEFAULT_ALL, Gdk::ACTION_COPY);
+    widget.drag_dest_add_uri_targets();
+    if (on_text) {
+        widget.drag_dest_add_text_targets();
+    }
+    widget.signal_drag_data_received().connect([on_files = std::move(on_files), on_text = std::move(on_text)](
+                                                   Glib::RefPtr<Gdk::DragContext> const& context,
+                                                   int /*x*/,
+                                                   int /*y*/,
+                                                   Gtk::SelectionData const& data,
+                                                   guint /*info*/,
+                                                   guint const time) {
+        auto took = false;
+        if (auto const uris = data.get_uris(); !uris.empty()) {
+            auto files = std::vector<Glib::RefPtr<Gio::File>>{};
+            std::ranges::transform(uris, std::back_inserter(files), &Gio::File::create_for_uri);
+            took = on_files(files);
+        } else if (on_text) {
+            took = on_text(data.get_text());
+        }
+        context->drag_finish(took, false, time);
+    });
 #endif
 }
 
