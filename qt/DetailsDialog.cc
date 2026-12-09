@@ -452,15 +452,10 @@ void DetailsDialog::resizeEvent(QResizeEvent* event)
 
 void DetailsDialog::setIds(tr::app::TorrentList::Ids ids)
 {
-    tr::app::TorrentList::normalize(ids);
-    if (ids == details_.ids()) {
+    if (!details_.set_ids(std::move(ids), labels_field_, ui_.labelsLineEdit->text().toStdString())) {
         return;
     }
 
-    // a typed labels edit is for the torrents shown until now
-    commitLabels();
-
-    details_.set_ids(std::move(ids));
     ui_.filesView->clear();
     refreshLabels();
     comment_text_.reset();

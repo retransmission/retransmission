@@ -347,7 +347,6 @@ public:
     void rename_torrent_path(Ids ids, std::string old_path, std::string new_name);
 
     struct RenameError {
-        Ids ids;
         std::string old_path;
         std::string new_name;
         RequestError error;

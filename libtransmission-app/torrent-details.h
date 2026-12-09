@@ -191,6 +191,10 @@ public:
     // Fires nothing: the caller redraws as it sees fit.
     bool set_ids(Ids ids);
 
+    // As `set_ids(ids)`, but first commits `typed_labels`, the labels field's text, to the
+    // torrents shown until now, as `set_labels()` does: a typed labels edit is for them.
+    [[nodiscard]] bool set_ids(Ids ids, LabelsField& labels_field, std::string_view typed_labels);
+
     [[nodiscard]] constexpr Ids const& ids() const noexcept
     {
         return ids_;
