@@ -36,6 +36,7 @@
 #include <QtWidgets/QDialogButtonBox>
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QLabel>
+#include <QtWidgets/QLineEdit>
 #include <QtWidgets/QPlainTextEdit>
 #include <QtWidgets/QStyle>
 #include <QtWidgets/QTreeWidgetItem>
@@ -468,7 +469,7 @@ void DetailsDialog::onButtonBoxClicked(QAbstractButton* const button)
 {
     // the Close button keeps a labels edit; closing the window otherwise drops it
     if (ui_.dialogButtons->standardButton(button) == QDialogButtonBox::Close) {
-        details_.set_labels(labels_field_, ui_.labelsTextEdit->toPlainText().toStdString());
+        details_.set_labels(labels_field_, ui_.labelsLineEdit->text().toStdString());
     }
 }
 
@@ -478,11 +479,11 @@ void DetailsDialog::refreshLabels()
     auto const mixed = tr("Mixed");
 
     labels_field_.show(details_.labels());
-    ui_.labelsTextEdit->setPlainText(Utils::qstringFromUtf8(labels_field_.text()));
-    ui_.labelsTextEdit->setPlaceholderText(labels_field_.mixed() ? mixed : tr("None"));
-    ui_.labelsTextEdit->setAccessibleDescription(labels_field_.mixed() ? mixed : QString{});
-    ui_.labelsTextEdit->setReadOnly(!labels_field_.editable());
-    ui_.labelsTextEdit->setEnabled(!labels_field_.mixed());
+    ui_.labelsLineEdit->setText(Utils::qstringFromUtf8(labels_field_.text()));
+    ui_.labelsLineEdit->setPlaceholderText(labels_field_.mixed() ? mixed : tr("None"));
+    ui_.labelsLineEdit->setAccessibleDescription(labels_field_.mixed() ? mixed : QString{});
+    ui_.labelsLineEdit->setReadOnly(!labels_field_.editable());
+    ui_.labelsLineEdit->setEnabled(!labels_field_.mixed());
 }
 
 void DetailsDialog::refreshUI()
@@ -822,8 +823,6 @@ void DetailsDialog::initInfoTab()
     int const cbh = QFontMetrics{ ui_.commentTextEdit->font() }.lineSpacing() * 4;
     ui_.commentTextEdit->setMinimumHeight(cbh);
 
-    int const lteh = QFontMetrics{ ui_.labelsTextEdit->font() }.lineSpacing() * 2;
-    ui_.labelsTextEdit->setFixedHeight(lteh);
     refreshLabels();
 
     auto* cr = new ColumnResizer{ this };
