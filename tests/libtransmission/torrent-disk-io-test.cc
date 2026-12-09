@@ -1375,6 +1375,37 @@ TEST_F(TorrentDiskIoTest, blockSharedWithAFailedPieceIsDownloadedAgain)
     });
 }
 
+TEST_F(TorrentDiskIoTest, smallV1PieceFailureDoesNotInvalidateNeighbors)
+{
+    static auto constexpr PieceSize = size_t{ 8192U };
+    static auto constexpr PieceCount = tr_piece_index_t{ 4U };
+    auto* const tor = zeroPiecesTorrentInit("small-v1-failure", PieceSize, PieceCount);
+    ASSERT_NE(nullptr, tor);
+    ASSERT_EQ(PieceCount, tor->block_count());
+
+    blockingRunInSessionThread([this, tor] {
+        for (auto block = tr_block_index_t{}; block < tor->block_count(); ++block) {
+            auto data = zeroBlock(tor, block);
+            if (block == 1U) {
+                std::ranges::fill(*data, uint8_t{ 1U });
+            }
+            tor->save_block(block, std::move(data));
+        }
+        pump();
+        pump();
+
+        EXPECT_TRUE(tor->has_piece(0U));
+        EXPECT_FALSE(tor->has_piece(1U));
+        EXPECT_TRUE(tor->has_piece(2U));
+        EXPECT_TRUE(tor->has_piece(3U));
+        EXPECT_TRUE(tor->has_block(0U));
+        EXPECT_FALSE(tor->has_block_or_pending(1U));
+        EXPECT_TRUE(tor->has_block(2U));
+        EXPECT_TRUE(tor->has_block(3U));
+        EXPECT_EQ(3U * PieceSize, tor->has_total());
+    });
+}
+
 TEST_F(TorrentDiskIoTest, blockArrivingDuringVerificationIsRefused)
 {
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
@@ -1730,6 +1761,42 @@ TEST_F(TorrentAdminOpsTest, removalFindsTheTorrentsFilesClosed)
 }
 
 // ---
+
+TEST_F(RequestBudgetTest, smallV1PiecesAreRequestedAndDownloadedAsWholeBlocks)
+{
+    static auto constexpr PieceSize = size_t{ 10000U };
+    static auto constexpr PieceCount = size_t{ 4U };
+    auto* const tor = zeroPiecesTorrentInit("small-v1-requests", PieceSize, PieceCount);
+    ASSERT_NE(nullptr, tor);
+    tr_torrentStart(tor);
+    ASSERT_TRUE(waitFor(
+        [tor]() {
+            auto const lock = tor->unique_lock();
+            return tor->is_running();
+        },
+        MaxWaitMsec));
+
+    auto& peer = addPeer(*tor);
+    ASSERT_TRUE(waitFor([this] { return requestCount() >= PieceCount; }, 15000));
+    ASSERT_EQ(PieceCount, requestCount());
+    std::ranges::sort(peer.requests, {}, &Request::piece);
+    for (auto piece = size_t{}; piece < PieceCount; ++piece) {
+        EXPECT_EQ(piece, peer.requests[piece].piece);
+        EXPECT_EQ(0U, peer.requests[piece].offset);
+        EXPECT_EQ(PieceSize, peer.requests[piece].length);
+    }
+
+    for (auto const& request : peer.requests) {
+        receiveBlock(peer, request);
+    }
+    ASSERT_TRUE(waitFor(
+        [tor] {
+            auto const lock = tor->unique_lock();
+            return tor->has_all();
+        },
+        MaxWaitMsec));
+    EXPECT_EQ(PieceCount * PieceSize, tor->has_total());
+}
 
 TEST_F(RequestBudgetTest, peersResumeOnlyAfterReceivedDataIsWritten)
 {

@@ -13,7 +13,6 @@
 #include "libtransmission/bitfield.h"
 #include "libtransmission/block-info.h"
 #include "libtransmission/completion.h"
-#include "libtransmission/constants.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/torrent.h"
 #include "libtransmission/types.h"
@@ -184,6 +183,7 @@ uint64_t tr_completion::count_has_bytes_in_span(tr_byte_span_t span) const
     }
 
     // get the block span of the byte span
+    auto const block_size = block_info_->block_size();
     auto const begin_block = block_info_->byte_loc(begin_byte).block;
     auto const final_block = block_info_->byte_loc(end_byte - 1).block;
 
@@ -197,7 +197,7 @@ uint64_t tr_completion::count_has_bytes_in_span(tr_byte_span_t span) const
     // the first block
     if (has_block(begin_block)) {
         uint64_t u = begin_block + 1;
-        u *= TrBlockSize;
+        u *= block_size;
         u -= begin_byte;
         total += u;
     }
@@ -205,14 +205,14 @@ uint64_t tr_completion::count_has_bytes_in_span(tr_byte_span_t span) const
     // the middle blocks
     if (begin_block + 1 < final_block) {
         uint64_t u = blocks_.count(begin_block + 1, final_block);
-        u *= TrBlockSize;
+        u *= block_size;
         total += u;
     }
 
     // the last block
     if (has_block(final_block)) {
         uint64_t u = final_block;
-        u *= TrBlockSize;
+        u *= block_size;
         total += end_byte - u;
     }
 

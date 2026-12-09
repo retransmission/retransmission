@@ -11,6 +11,7 @@
 #define LIBTRANSMISSION_PEER_MODULE
 
 #include <libtransmission/bitfield.h>
+#include <libtransmission/block-info.h>
 #include <libtransmission/crypto-utils.h>
 #include <libtransmission/peer-mgr-wishlist.h>
 #include <libtransmission/types.h>
@@ -177,6 +178,31 @@ TEST_F(PeerMgrWishlistTest, onlyRequestBlocksThePeerHas)
     EXPECT_EQ(0U, requested.count(0, 100));
     EXPECT_EQ(100U, requested.count(100, 200));
     EXPECT_EQ(0U, requested.count(200, 250));
+}
+
+TEST_F(PeerMgrWishlistTest, requestsEverySmallV1Piece)
+{
+    static auto constexpr PieceSize = uint32_t{ 8192U };
+    static auto constexpr PieceCount = tr_piece_index_t{ 4U };
+    auto const block_info = tr_block_info{ uint64_t{ PieceSize } * PieceCount, PieceSize };
+    auto mediator = MockMediator{};
+
+    for (auto piece = tr_piece_index_t{}; piece < PieceCount; ++piece) {
+        mediator.block_span_[piece] = block_info.block_span_for_piece(piece);
+        mediator.piece_replication_[piece] = 1U;
+        mediator.client_wants_piece_.insert(piece);
+    }
+
+    auto wishlist = Wishlist{ mediator };
+    auto requested = tr_bitfield{ PieceCount };
+    for (auto const& span : wishlist.next(PieceCount, PeerHasAllPieces)) {
+        requested.set_span(span.begin, span.end);
+    }
+
+    EXPECT_EQ(PieceCount, requested.count());
+    for (auto block = tr_block_index_t{}; block < PieceCount; ++block) {
+        EXPECT_TRUE(requested.test(block));
+    }
 }
 
 TEST_F(PeerMgrWishlistTest, doesNotRequestSameBlockTwice)
