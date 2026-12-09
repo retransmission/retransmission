@@ -1260,7 +1260,8 @@ NetworkPage::NetworkPage(
     , portButton_(get_widget<Gtk::Button>("test_listening_port_button"))
     , portSpin_(bind_spin_button<uint16_t>("listening_port_spin", TR_KEY_peer_port))
 {
-    portButton_->signal_clicked().connect([this] { form().test_port(); });
+    // `this->`, since the constructor's `form` parameter hides the accessor
+    portButton_->signal_clicked().connect([this] { this->form().test_port(); });
     portTag_ = core_->port_test_changed.connect_scoped([this] {
         updatePortStatusText();
         portTestSetSensitive();
