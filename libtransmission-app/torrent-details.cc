@@ -53,7 +53,8 @@ std::string LabelsField::text() const
 
 std::optional<std::vector<std::string>> LabelsField::commit(std::string_view const text)
 {
-    if (!editable()) {
+    // `editable()`, spelled out so the optional access below is visibly checked
+    if (!labels_ || labels_->mixed) {
         return {};
     }
 
