@@ -17,6 +17,7 @@
 #include <libtransmission/values.h>
 
 #include "libtransmission-app/prefs.h"
+#include "libtransmission-app/torrent-icon.h"
 #include "libtransmission-app/torrent-status.h"
 #include "libtransmission-app/torrent.h"
 
@@ -651,4 +652,24 @@ TEST_F(AppTorrentStatusTest, torrentsDoingDifferentThingsHaveNoActivityPhrase)
 
     EXPECT_EQ(std::nullopt, tr::app::activity_status(std::vector<Torrent const*>{ &downloading, &seeding }));
     EXPECT_EQ(std::nullopt, tr::app::activity_status(std::vector<Torrent const*>{}));
+}
+
+TEST_F(AppTorrentStatusTest, rowFieldsCoverEveryPartOfARowButNoDetailsTab)
+{
+    using tr::app::TorrentRowFields;
+
+    auto const covers = [](tr::app::TorrentFieldSet const& fields) {
+        return (TorrentRowFields & fields) == fields;
+    };
+    EXPECT_TRUE(covers(tr::app::CompactLineFields));
+    EXPECT_TRUE(covers(tr::app::ProgressLineFields));
+    EXPECT_TRUE(covers(tr::app::StatusLineFields));
+    EXPECT_TRUE(covers(tr::app::TorrentIconFields));
+    EXPECT_TRUE(covers(Torrent::activity_percent_done_fields()));
+
+    // a details dialog's poll leaves the rows alone
+    EXPECT_FALSE(
+        (TorrentRowFields &
+         Torrent::fields<TR_KEY_activity_date, TR_KEY_file_stats, TR_KEY_peers, TR_KEY_tracker_stats, TR_KEY_webseeds_ex>())
+            .any());
 }

@@ -7,7 +7,9 @@
 
 #include <cstddef> // size_t, ptrdiff_t
 #include <iterator> // std::next()
+#include <span>
 #include <utility>
+#include <vector>
 
 #include <QtCore/QVariant>
 
@@ -15,6 +17,7 @@
 
 #include <libtransmission-app/torrent-icon.h>
 #include <libtransmission-app/torrent-list.h>
+#include <libtransmission-app/torrent-status.h>
 #include <libtransmission-app/torrent.h>
 
 #include "IconCache.h"
@@ -40,6 +43,11 @@ TorrentModel::TorrentModel(TorrentList& torrents)
                     torrents.rows_removed.connect_scoped(&TorrentModel::onRowsRemoved, this),
                     torrents.changed.connect_scoped(&TorrentModel::onChanged, this) }
 {
+}
+
+void TorrentModel::setProxyFields(tr::app::TorrentFieldSet const& fields) noexcept
+{
+    data_fields_ = tr::app::TorrentRowFields | fields;
 }
 
 int TorrentModel::rowCount(QModelIndex const& parent) const
@@ -112,8 +120,14 @@ void TorrentModel::onChanged(TorrentList::Changes const& changes)
     // `changed` is in row order, and the rows are in id order, so `ids` ascends.
     auto ids = TorrentList::Ids{};
     ids.reserve(std::size(changes.changed));
+    auto data_rows = std::vector<size_t>{};
+    data_rows.reserve(std::size(changes.changed));
     for (auto const& change : changes.changed) {
         ids.push_back(change.id);
+
+        if ((change.fields & data_fields_).any()) {
+            data_rows.push_back(change.row);
+        }
 
         auto& cache = rows_[change.row];
         if ((change.fields & NameFields).any()) {
@@ -125,21 +139,21 @@ void TorrentModel::onChanged(TorrentList::Changes const& changes)
     }
 
     // one dataChanged() per span of adjacent rows
-    auto const emit_spans = [this](auto const& rows, auto const row_of) {
+    auto const emit_spans = [this](std::span<size_t const> const rows) {
         for (auto first = std::begin(rows), end = std::end(rows); first != end;) {
             auto last = first;
-            while (std::next(last) != end && row_of(*std::next(last)) == row_of(*last) + 1U) {
+            while (std::next(last) != end && *std::next(last) == *last + 1U) {
                 ++last;
             }
-            emit dataChanged(index(static_cast<int>(row_of(*first))), index(static_cast<int>(row_of(*last))));
+            emit dataChanged(index(static_cast<int>(*first)), index(static_cast<int>(*last)));
             first = std::next(last);
         }
     };
-    emit_spans(changes.changed, [](TorrentList::TorrentChange const& change) { return change.row; });
+    emit_spans(data_rows);
 
     // A sorting proxy placed each new row among the old rows before those
     // moved, so have it place the new rows again now that they have.
-    emit_spans(changes.inserted, [](size_t const row) { return row; });
+    emit_spans(changes.inserted);
 
     if (!std::empty(ids)) {
         emit torrentsChanged(ids, changes.changed_fields);
