@@ -106,7 +106,7 @@ public:
     // A started Session must `stop()` before it starts again.
     void start(bool paused = false);
 
-    // Disconnects from the session, forgets its info and torrents, and fires `stopped`.
+    // Disconnects from the session, forgets its info, stats and torrents, and fires `stopped`.
     // First fires `stopping`, while edits can still reach the session,
     // then saves settings.json when it ends an embedded session;
     // libtransmission never saves an embedded session's settings.
@@ -514,13 +514,13 @@ public:
     // the `busy` flag behind `should_inhibit_sleep()`. Fires `stats_updated`.
     void import_session_stats(tr_variant::Map const& args);
 
-    // this run of the session, as of the last import
+    // this run of the session, as of the last import; `stop()` clears it
     [[nodiscard]] constexpr tr_session_stats const& stats() const noexcept
     {
         return stats_;
     }
 
-    // every run of the session, as of the last import
+    // every run of the session, as of the last import; `stop()` clears it
     [[nodiscard]] constexpr tr_session_stats const& cumulative_stats() const noexcept
     {
         return cumulative_stats_;
