@@ -7,6 +7,7 @@
 #include <iterator> // std::back_inserter()
 #include <span>
 #include <tuple>
+#include <utility> // std::move()
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -39,6 +40,27 @@ TEST(TorrentKeysTest, theAllSetsAreTheUnionOfTheirInfoAndStatsSets)
         std::ranges::set_union(torrent_keys(info), torrent_keys(stats), std::back_inserter(expected));
         EXPECT_TRUE(std::ranges::equal(torrent_keys(all), expected)) << static_cast<int>(all);
     }
+}
+
+// a details poll asks for the peers and trackers only while their tab is shown
+TEST(TorrentKeysTest, theDetailStatsAreThePollAndTabSets)
+{
+    auto expected = std::vector<tr_quark>{};
+    std::ranges::set_union(
+        torrent_keys(TorrentKeySet::DetailPollPeers),
+        torrent_keys(TorrentKeySet::DetailPollTrackers),
+        std::back_inserter(expected));
+    EXPECT_TRUE(std::ranges::equal(torrent_keys(TorrentKeySet::DetailStats), expected));
+
+    for (auto const set : { TorrentKeySet::DetailPollPeers, TorrentKeySet::DetailPollTrackers }) {
+        EXPECT_TRUE(std::ranges::includes(torrent_keys(set), torrent_keys(TorrentKeySet::DetailPoll)));
+    }
+
+    for (auto const key : { TR_KEY_peers, TR_KEY_webseeds_ex, TR_KEY_tracker_stats }) {
+        EXPECT_FALSE(has(TorrentKeySet::DetailPoll, key));
+    }
+    EXPECT_FALSE(has(TorrentKeySet::DetailPollPeers, TR_KEY_tracker_stats));
+    EXPECT_FALSE(has(TorrentKeySet::DetailPollTrackers, TR_KEY_peers));
 }
 
 // A poll refreshes only what changes on its own; a stats set that carried `name`

@@ -6,6 +6,7 @@
 #include "DetailsDialog.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <ctime>
 #include <initializer_list>
@@ -410,6 +411,8 @@ DetailsDialog::DetailsDialog(Session& session, Prefs& prefs, QWidget* parent)
     initOptionsTab();
 
     ui_.tabs->setCurrentIndex(prev_tab_index);
+    showCurrentTab();
+    connect(ui_.tabs, &QTabWidget::currentChanged, this, &DetailsDialog::showCurrentTab);
 
     resize(prefs_.get<int>(TR_KEY_details_window_width), prefs_.get<int>(TR_KEY_details_window_height));
 
@@ -419,13 +422,13 @@ DetailsDialog::DetailsDialog(Session& session, Prefs& prefs, QWidget* parent)
 
     connect(&prefs_, qOverload<tr_quark>(&Prefs::changed), this, &DetailsDialog::refreshPref);
     details_changed_connection_ = details_.changed.connect_scoped(
-        [this](tr::app::TorrentFieldSet const& /*fields*/) { scheduleRefreshUI(); });
+        [this](tr::app::DetailsParts const& parts) { scheduleRefreshUI(parts); });
     // The ids name torrents in this session only. The torrent list is empty by then,
     // so closing sends no labels edit.
     stopped_connection_ = session_.stopped.connect_scoped([this] { close(); });
 
     // set up the debounce timer
-    connect(&ui_debounce_timer_, &QTimer::timeout, this, &DetailsDialog::refreshUI);
+    connect(&ui_debounce_timer_, &QTimer::timeout, this, [this] { refreshUI(std::exchange(pending_parts_, {})); });
     ui_debounce_timer_.setSingleShot(true);
 
     // a typed labels edit saves on Enter, on focus-out, and on close
@@ -462,7 +465,7 @@ void DetailsDialog::setIds(tr::app::TorrentList::Ids ids)
     refreshLabels();
     comment_text_.reset();
 
-    refreshUI();
+    refreshUI(tr::app::DetailsParts::all());
 }
 
 void DetailsDialog::refreshPref(tr_quark const key)
@@ -495,8 +498,25 @@ void DetailsDialog::bindPrefCheckBox(QAbstractButton* const check, tr_quark cons
 
 // ---
 
-void DetailsDialog::scheduleRefreshUI()
+void DetailsDialog::showCurrentTab()
 {
+    using tr::app::DetailsPart;
+
+    auto const tab_parts = std::array{
+        std::pair{ ui_.infoTab, DetailsPart::Info },         std::pair{ ui_.peersTab, DetailsPart::Peers },
+        std::pair{ ui_.trackersTab, DetailsPart::Trackers }, std::pair{ ui_.filesTab, DetailsPart::Files },
+        std::pair{ ui_.optionsTab, DetailsPart::Options },
+    };
+    for (auto const& [tab, part] : tab_parts) {
+        if (tab == ui_.tabs->currentWidget()) {
+            details_.show_part(part);
+        }
+    }
+}
+
+void DetailsDialog::scheduleRefreshUI(tr::app::DetailsParts const& parts)
+{
+    pending_parts_ |= parts;
     if (!ui_debounce_timer_.isActive()) {
         ui_debounce_timer_.start(DebounceIntervalMSec);
     }
@@ -520,17 +540,40 @@ void DetailsDialog::refreshLabels()
     ui_.labelsLineEdit->setEnabled(!labels_field_.mixed());
 }
 
-void DetailsDialog::refreshUI()
+void DetailsDialog::refreshUI(tr::app::DetailsParts const& parts)
 {
+    using tr::app::DetailsPart;
+
     auto const torrents = details_.torrents();
 
-    refreshTitle(torrents);
-    refreshInfo(torrents);
+    if (parts.contains(DetailsPart::Title)) {
+        refreshTitle(torrents);
+    }
 
-    ///
-    ///  Options Tab
-    ///
+    if (parts.contains(DetailsPart::Info)) {
+        refreshInfo(torrents);
+    }
 
+    if (parts.contains(DetailsPart::Options)) {
+        refreshOptions(torrents);
+    }
+
+    if (parts.contains(DetailsPart::Trackers)) {
+        trackers_.refresh();
+        refreshTrackerButtons();
+    }
+
+    if (parts.contains(DetailsPart::Peers)) {
+        refreshPeers(torrents);
+    }
+
+    if (parts.contains(DetailsPart::Files)) {
+        refreshFiles();
+    }
+}
+
+void DetailsDialog::refreshOptions(std::vector<Torrent const*> const& torrents)
+{
     // with no torrent shown, an edit would go to none
     ui_.optionsTab->setEnabled(!std::empty(torrents));
 
@@ -556,18 +599,10 @@ void DetailsDialog::refreshUI()
 
         refreshSeedLimitSpins();
     }
+}
 
-    ///
-    ///  Tracker tab
-    ///
-
-    trackers_.refresh();
-    refreshTrackerButtons();
-
-    ///
-    ///  Peers tab
-    ///
-
+void DetailsDialog::refreshPeers(std::vector<Torrent const*> const& torrents)
+{
     auto new_items = QList<QTreeWidgetItem*>{};
 
     tr::app::refresh_peer_rows(
@@ -581,7 +616,10 @@ void DetailsDialog::refreshUI()
         [](PeerItem* const row, PeerListItem item) { row->refresh(std::move(item)); },
         [](PeerItem* const row) { delete row; }); // ~QTreeWidgetItem removes it from the view
     ui_.peersView->addTopLevelItems(new_items);
+}
 
+void DetailsDialog::refreshFiles()
+{
     if (auto const* const tor = details_.single_torrent(); tor != nullptr) {
         ui_.filesView->setOpenable(tr::app::can_open_path(session_, *tor));
         ui_.filesView->update(tor->files(), details_.edits_pending());

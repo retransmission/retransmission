@@ -68,8 +68,11 @@ private:
     void initFilesTab() const;
     void initOptionsTab();
 
-    // refreshUI() once the debounce interval passes, unless one is already due
-    void scheduleRefreshUI();
+    // redraws `parts`, with any others due, once the debounce interval passes
+    void scheduleRefreshUI(tr::app::DetailsParts const& parts);
+    void refreshUI(tr::app::DetailsParts const& parts);
+    // tells `details_` which part the current tab shows
+    void showCurrentTab();
 
     // Keeps a checkbox and a boolean pref in sync
     void bindPrefCheckBox(QAbstractButton* check, tr_quark key);
@@ -80,6 +83,9 @@ private:
 
     void refreshTitle(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshInfo(std::vector<tr::app::Torrent const*> const& torrents);
+    void refreshOptions(std::vector<tr::app::Torrent const*> const& torrents);
+    void refreshPeers(std::vector<tr::app::Torrent const*> const& torrents);
+    void refreshFiles();
     void refreshLabels();
     void setCommentText(QString const& text);
 
@@ -91,7 +97,6 @@ private:
 
 private slots:
     void refreshPref(tr_quark key);
-    void refreshUI();
 
     // Details tab
     void commitLabels();
@@ -121,6 +126,7 @@ private:
     Ui::DetailsDialog ui_ = {};
 
     QTimer ui_debounce_timer_;
+    tr::app::DetailsParts pending_parts_; // to redraw when the debounce timer fires
     tr::app::LabelsField labels_field_;
     std::optional<QString> comment_text_;
 
