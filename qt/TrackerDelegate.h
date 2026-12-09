@@ -10,10 +10,10 @@
 class QStyle;
 
 class Session;
-struct TrackerInfo;
 
 namespace tr::app
 {
+struct TrackerStat;
 struct TrackerStatusLine;
 } // namespace tr::app
 
@@ -39,10 +39,10 @@ public:
     void paint(QPainter* painter, QStyleOptionViewItem const& option, QModelIndex const& index) const override;
 
 protected:
-    [[nodiscard]] QString getText(TrackerInfo const& inf) const;
+    [[nodiscard]] QString getText(tr::app::TrackerStat const& tracker) const;
 
-    [[nodiscard]] QSize sizeHint(QStyleOptionViewItem const& option, TrackerInfo const& info) const;
-    void drawTracker(QPainter* painter, QStyleOptionViewItem const& option, TrackerInfo const& info) const;
+    [[nodiscard]] QSize sizeHint(QStyleOptionViewItem const& option, tr::app::TrackerStat const& tracker) const;
+    void drawTracker(QPainter* painter, QStyleOptionViewItem const& option, tr::app::TrackerStat const& tracker) const;
 
 private:
     [[nodiscard]] static QString getLineText(tr::app::TrackerStatusLine const& line);

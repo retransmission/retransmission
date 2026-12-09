@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <cstddef> // size_t
 #include <cstdint> // uint8_t
 #include <iterator> // std::empty()
 #include <optional>
@@ -22,14 +23,16 @@
 
 #include "libtransmission-app/rpc-client.h" // RequestError
 #include "libtransmission-app/session.h"
+#include "libtransmission-app/torrent.h" // TrackerStat
 
-// Adding, editing and removing a torrent's trackers. Every edit sends whole lists
-// as `tracker_list`, each built from the list the torrent last reported.
+// A details dialog's tracker list, and adding, editing and removing a torrent's trackers.
+// Every edit sends whole lists as `tracker_list`, each built from the list the torrent last reported.
 
 namespace tr::app
 {
 
-class Torrent;
+class Prefs;
+class TorrentDetails;
 class TorrentList;
 
 // One `tracker_list` set: the torrents it sets, in the order given, and the list each gets
@@ -167,6 +170,70 @@ private:
     Mode const mode_;
     std::vector<tr_sha1_digest_t> hashes_;
     TrackerEditor editor_;
+};
+
+// A row of a details dialog's tracker list: a shown torrent's tracker
+struct TrackerRow {
+    tr_torrent_id_t torrent_id = {};
+    TrackerStat tracker;
+};
+
+// A details dialog's tracker list: the rows its view shows, and the rules for its buttons.
+// A view names rows by their index in `rows()`, and follows each change through the row signals.
+class TrackerRows
+{
+public:
+    // `details` holds the dialog's torrents. The rows hold the backup trackers, which a tier
+    // keeps while it announces to another, while `prefs` hold `show_backup_trackers`.
+    TrackerRows(Session& session, TorrentDetails const& details, Prefs const& prefs);
+    ~TrackerRows() = default;
+    TrackerRows(TrackerRows&&) = delete;
+    TrackerRows(TrackerRows const&) = delete;
+    TrackerRows& operator=(TrackerRows&&) = delete;
+    TrackerRows& operator=(TrackerRows const&) = delete;
+
+    // Reads the trackers of the details' torrents, firing a signal for each row.
+    // Each row that stays fires `row_changed`: its text may be relative to the current time.
+    void refresh();
+
+    // by torrent id, then tier, a tier's current tracker before its backups, then announce URL
+    [[nodiscard]] constexpr std::span<TrackerRow const> rows() const noexcept
+    {
+        return rows_;
+    }
+
+    // The buttons the view enables while its `selected` rows are selected.
+    // A row past the end of `rows()` is skipped.
+    [[nodiscard]] TrackerActions actions(std::span<size_t const> selected) const;
+
+    // Removes the `selected` rows' trackers, if `actions(selected).remove`.
+    // Returns false, and fires nothing, if it sent nothing.
+    bool remove(std::span<size_t const> selected);
+
+    // `TrackerEditor::done` for what `remove()` sent
+    [[nodiscard]] constexpr auto& removed() noexcept
+    {
+        return editor_.done;
+    }
+
+    // Each names a row by its index. `row_inserting` and `row_removing` fire just before
+    // `rows()` changes, for a view that must hear of a change first, e.g. a Qt model;
+    // the others fire just after. A slot must not refresh this object.
+    sigslot::signal<size_t /*row*/> row_inserting;
+    sigslot::signal<size_t /*row*/> row_inserted;
+    sigslot::signal<size_t /*row*/> row_changed;
+    sigslot::signal<size_t /*row*/> row_removing;
+    sigslot::signal<size_t /*row*/> row_removed;
+
+private:
+    [[nodiscard]] std::vector<TrackerRef> refs(std::span<size_t const> selected) const;
+
+    Session& session_;
+    TorrentDetails const& details_;
+    Prefs const& prefs_;
+    std::vector<TrackerRow> rows_;
+    TrackerEditor editor_;
+    sigslot::scoped_connection prefs_connection_;
 };
 
 } // namespace tr::app
