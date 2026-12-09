@@ -484,6 +484,7 @@ Gtk::SpinButton* PageBase::bind_time_spin(Glib::ustring const& name, tr_quark co
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     button->signal_input().connect(parse, false);
 #else
+    // NOLINTNEXTLINE(readability-non-const-parameter): parse() writes through it
     button->signal_input().connect([parse](double* const value) { return parse(*value); }, false);
 #endif
 
