@@ -71,6 +71,7 @@ PrefsForm::PrefsForm(Prefs& prefs, Session& session, tr::TimerMaker& timer_maker
     stopping_connection_ = session.stopping.connect_scoped([this] { commit_all(); });
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape): disconnect_all() and commit_all() allocate
 PrefsForm::~PrefsForm()
 {
     // The dialog is going away, so no control is left to refresh.
