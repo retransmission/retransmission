@@ -25,6 +25,7 @@ RelocateDialog::RelocateDialog(Session& session, tr::app::TorrentList::Ids ids, 
     , ids_{ std::move(ids) }
 {
     ui_.setupUi(this);
+    setAttribute(Qt::WA_DeleteOnClose);
 
     auto const choices = session_.location_choices(ids_);
 
@@ -55,6 +56,8 @@ RelocateDialog::RelocateDialog(Session& session, tr::app::TorrentList::Ids ids, 
     connect(ui_.dialogButtons, &QDialogButtonBox::accepted, this, &RelocateDialog::onSetLocation);
 
     type_changed_connection_ = session_.type_changed.connect_scoped(&RelocateDialog::updateLocality, this);
+    // the ids name torrents in this session only
+    stopped_connection_ = session_.stopped.connect_scoped([this] { close(); });
 }
 
 void RelocateDialog::setLocationWidget(bool const is_local)

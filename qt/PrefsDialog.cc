@@ -37,6 +37,7 @@
 #include <libtransmission/types.h>
 
 #include <libtransmission-app/prefs-form.h>
+#include <libtransmission-app/prefs.h>
 
 #include "ColumnResizer.h"
 #include "FreeSpaceLabel.h"
@@ -203,6 +204,10 @@ void PrefsDialog::initFormWidget(QLineEdit* const w, tr_quark const key)
 // a browsed path, which each pick commits
 void PrefsDialog::initFormWidget(PathButton* const w, tr_quark const key)
 {
+    if (tr::app::prefs_is_core(key)) {
+        w->setSession(session_);
+    }
+
     addUpdater<QString>(w, key, &PathButton::setPath);
     connect(w, &PathButton::pathChanged, this, [this, key](QString const& path) { form_.choose(key, path); });
     bindFormEnabled({ w }, key);

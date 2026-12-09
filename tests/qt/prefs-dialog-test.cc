@@ -10,8 +10,10 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QDir>
+#include <QFileDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QSpinBox>
@@ -260,6 +262,44 @@ private slots:
         QVERIFY(!watch_dir_button->isHidden());
 
         QVERIFY(drainReplies(session));
+    }
+
+    // A folder picked for the session's download dir would go to the next session, which may be
+    // on another machine, so its picker closes when the session stops. The watch dir is this
+    // machine's, so its picker stays.
+    void a_session_paths_picker_closes_when_the_session_stops()
+    {
+        auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
+        QVERIFY(QDir{}.mkpath(dl_dir));
+
+        auto prefs = Prefs{};
+        writeQuietSettings(sandboxDir(), dl_dir);
+
+        auto rpc = RpcClient{};
+        auto session = Session{ sandboxDir(), prefs, rpc };
+        session.restart();
+        QVERIFY(session.is_local_filesystem());
+        prefs.set(TR_KEY_watch_dir_enabled, true); // which enables the watch dir's button
+
+        auto dialog = PrefsDialog{ session, prefs };
+        auto* const download_dir_button = dialog.findChild<PathButton*>(QStringLiteral("downloadDirButton"));
+        auto* const watch_dir_button = dialog.findChild<PathButton*>(QStringLiteral("watchDirButton"));
+        QVERIFY(download_dir_button != nullptr);
+        QVERIFY(watch_dir_button != nullptr);
+        if (download_dir_button == nullptr || watch_dir_button == nullptr) {
+            return;
+        }
+
+        download_dir_button->click();
+        auto const download_dir_picker = QPointer<QFileDialog>{ dialog.findChild<QFileDialog*>() };
+        QVERIFY(!download_dir_picker.isNull());
+        watch_dir_button->click();
+        QCOMPARE(dialog.findChildren<QFileDialog*>().size(), 2);
+
+        session.stop();
+
+        QTRY_VERIFY(download_dir_picker.isNull());
+        QCOMPARE(dialog.findChildren<QFileDialog*>().size(), 1);
     }
 
     // A widget that a checkbox enables must follow that checkbox's pref, both
