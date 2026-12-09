@@ -21,6 +21,7 @@
 #include <string_view>
 #include <thread>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -968,7 +969,7 @@ protected:
             tr_logSetQueueEnabled(false);
             tr_logSetLevel(*old_log_level_);
         }
-#if defined(__linux__) && defined(WITH_UTP)
+#if (defined(__linux__) || defined(TR_HAVE_ICMP_SOCKET)) && defined(WITH_UTP)
         blockingRunInSessionThread([this] { utp_sockets_.clear(); });
 #endif
         if (recording_) {
@@ -1022,6 +1023,14 @@ protected:
         auto const timeout = TR_IF_WIN32(DWORD{ 2000U }, (timeval{ .tv_sec = 2, .tv_usec = 0 }));
         ASSERT_EQ(0, setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<char const*>(&timeout), sizeof(timeout)))
             << tr_net_strerror(sockerrno);
+    }
+
+    // tr_udp_core::parse_icmp_report(); the type is private to tr_session
+    [[nodiscard]] auto parseIcmpReport(std::span<unsigned char const> const datagram, int const family, tr_port const our_port)
+        const
+    {
+        using UdpCore = std::remove_pointer_t<decltype(udpCore())>;
+        return UdpCore::parse_icmp_report(datagram, family, our_port);
     }
 
     // Keeps the messages logged at `level` or above in tr_logGetQueue(), until TearDown().
@@ -1193,9 +1202,10 @@ protected:
     }
 #endif
 
-#if defined(__linux__) && defined(WITH_UTP)
+#if (defined(__linux__) || defined(TR_HAVE_ICMP_SOCKET)) && defined(WITH_UTP)
     // Opens a µTP connection to `to` whose error goes to utp_errors_. Session thread only.
-    void utpConnect(sockaddr_in const& to)
+    template<typename Sockaddr>
+    void utpConnect(Sockaddr const& to)
     {
         auto const address = tr_socket_address::from_sockaddr(reinterpret_cast<sockaddr const*>(&to));
         ASSERT_TRUE(address);
@@ -1203,6 +1213,27 @@ protected:
         ASSERT_TRUE(sock);
         sock->set_error_cb([this](tr_error const& error) { utp_errors_.push_back(error.code()); });
         utp_sockets_.push_back(std::move(sock));
+    }
+
+    // An address of the session's IPv6 socket that nothing listens on: bound, then closed. A session
+    // bound to a global address cannot send to ::1: that crosses scopes, and macOS drops it unreported.
+    void closedPort6(sockaddr_in6& addr) const
+    {
+        auto addrlen = socklen_t{ sizeof(addr) };
+        ASSERT_EQ(0, getsockname(udpCore()->socket6(), reinterpret_cast<sockaddr*>(&addr), &addrlen))
+            << tr_net_strerror(sockerrno);
+        if (IN6_IS_ADDR_UNSPECIFIED(&addr.sin6_addr)) {
+            addr.sin6_addr = in6addr_loopback;
+        }
+        addr.sin6_port = 0;
+        auto const sock = socket(AF_INET6, SOCK_DGRAM, 0);
+        ASSERT_TRUE(is_valid_socket(sock)) << tr_net_strerror(sockerrno);
+        addrlen = socklen_t{ sizeof(addr) };
+        auto const bound = bind(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0 &&
+            getsockname(sock, reinterpret_cast<sockaddr*>(&addr), &addrlen) == 0;
+        auto const error_code = sockerrno;
+        tr_net_close_socket(sock);
+        ASSERT_TRUE(bound) << tr_net_strerror(error_code);
     }
 
     std::vector<std::shared_ptr<tr_peer_socket_utp>> utp_sockets_; // session thread only
@@ -1500,6 +1531,23 @@ TEST_F(UdpTest, utpConnectToClosedPortFailsFast)
 #endif
 }
 
+#if (defined(__linux__) || defined(TR_HAVE_ICMP_SOCKET)) && defined(WITH_UTP)
+// macOS quotes only 8 bytes of a datagram in its own IPv4 reports, too few for µTP, so IPv6 is the
+// family where every system's local reports reach µTP.
+TEST_F(UdpTest, utpConnectToClosedIpv6PortFailsFast)
+{
+    if (!is_valid_socket(udpCore()->socket6())) {
+        GTEST_SKIP() << "no IPv6 UDP socket";
+    }
+    auto to = sockaddr_in6{};
+    ASSERT_NO_FATAL_FAILURE(closedPort6(to));
+    blockingRunInSessionThread([&] { utpConnect(to); });
+
+    ASSERT_TRUE(waitForInSessionThread([this] { return !std::empty(utp_errors_); }, 1000));
+    EXPECT_EQ(std::vector{ ECONNREFUSED }, blockingRunInSessionThread([this] { return utp_errors_; }));
+}
+#endif
+
 // Reports queued together are all read in one wake-up, and a datagram queued with them still is.
 TEST_F(UdpTest, drainsEveryQueuedIcmpReport)
 {
@@ -1647,6 +1695,88 @@ TEST_F(UdpTest, sendRetriesOnlyOnce)
 #else
     GTEST_SKIP() << "no kernel ICMP reports (IP_RECVERR)";
 #endif
+}
+
+namespace
+{
+// Read on macOS (macOS 26.7.3) from ICMP datagram sockets, after a 30-byte datagram (a uTP SYN header,
+// connection id 0x1234, then 0x5a) was sent to a closed loopback port. The IPv4 one holds the outer IP
+// header, and its quote ends after the UDP header.
+auto constexpr Ipv4PortUnreachable = std::array<uint8_t, 56>{
+    0x45, 0x00, 0x24, 0x00, 0x85, 0x32, 0x00, 0x00, 0x40, 0x01, 0x00, 0x00, 0x7f, 0x00, 0x00, 0x01, //
+    0x7f, 0x00, 0x00, 0x01, 0x03, 0x03, 0x40, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x45, 0x00, 0x3a, 0x00, //
+    0x72, 0xa0, 0x00, 0x00, 0x40, 0x11, 0x00, 0x00, 0x7f, 0x00, 0x00, 0x01, 0x7f, 0x00, 0x00, 0x01, //
+    0xca, 0xf1, 0xfb, 0xe6, 0x00, 0x26, 0x00, 0x00, //
+};
+auto constexpr Ipv6PortUnreachable = std::array<uint8_t, 86>{
+    0x01, 0x04, 0xb1, 0x4e, 0x00, 0x00, 0x00, 0x00, 0x60, 0x08, 0x0c, 0x00, 0x00, 0x26, 0x11, 0x40, //
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, //
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, //
+    0xee, 0x49, 0xca, 0x42, 0x00, 0x26, 0x00, 0x00, 0x41, 0x00, 0x12, 0x34, 0x00, 0x00, 0x00, 0x00, //
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x5a, 0x5a, 0x5a, 0x5a, //
+    0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a, //
+};
+auto constexpr Ipv4Sender = tr_port::from_host(51953);
+auto constexpr Ipv6Sender = tr_port::from_host(61001);
+} // namespace
+
+TEST_F(UdpTest, parsesAnIcmpv6Report)
+{
+    auto const report = parseIcmpReport(Ipv6PortUnreachable, AF_INET6, Ipv6Sender);
+    ASSERT_TRUE(report);
+    EXPECT_EQ(1U, report->type);
+    EXPECT_EQ(4U, report->code);
+    EXPECT_EQ(0U, report->next_hop_mtu);
+    EXPECT_EQ(56U, report->offset);
+    EXPECT_EQ(30U, report->buflen);
+    auto const to = tr_socket_address::from_sockaddr(reinterpret_cast<sockaddr const*>(&report->to));
+    ASSERT_TRUE(to);
+    EXPECT_EQ("[::1]:51778", to->display_name());
+    EXPECT_EQ(socklen_t{ sizeof(sockaddr_in6) }, report->tolen);
+}
+
+// A router quotes up to 576 bytes, so its IPv4 reports hold the µTP header.
+TEST_F(UdpTest, parsesAnIpv4FragmentationNeeded)
+{
+    auto datagram = std::vector<uint8_t>(std::begin(Ipv4PortUnreachable), std::end(Ipv4PortUnreachable));
+    datagram[21] = 4U; // code: fragmentation needed
+    datagram[26] = 1400U >> 8U;
+    datagram[27] = 1400U & 0xffU;
+    datagram.resize(std::size(datagram) + 20U, 0x5aU);
+
+    auto const report = parseIcmpReport(datagram, AF_INET, Ipv4Sender);
+    ASSERT_TRUE(report);
+    EXPECT_EQ(3U, report->type);
+    EXPECT_EQ(4U, report->code);
+    EXPECT_EQ(1400U, report->next_hop_mtu);
+    EXPECT_EQ(56U, report->offset);
+    EXPECT_EQ(20U, report->buflen);
+    auto const to = tr_socket_address::from_sockaddr(reinterpret_cast<sockaddr const*>(&report->to));
+    ASSERT_TRUE(to);
+    EXPECT_EQ("127.0.0.1:64486", to->display_name());
+}
+
+// µTP finds the connection by the 20-byte header after the quoted UDP header.
+TEST_F(UdpTest, dropsAShortQuote)
+{
+    EXPECT_FALSE(parseIcmpReport(Ipv4PortUnreachable, AF_INET, Ipv4Sender));
+    auto const cut = std::span{ Ipv6PortUnreachable }.first(56U + 19U);
+    EXPECT_FALSE(parseIcmpReport(cut, AF_INET6, Ipv6Sender));
+}
+
+// One ICMP socket gets the reports for every process on the host.
+TEST_F(UdpTest, dropsIcmpForAnotherPort)
+{
+    EXPECT_FALSE(parseIcmpReport(Ipv6PortUnreachable, AF_INET6, tr_port::from_host(61002)));
+}
+
+// An echo reply is no error report: what follows its header is not a quote.
+TEST_F(UdpTest, dropsAnIcmpThatIsNoError)
+{
+    auto datagram = std::vector<uint8_t>(std::begin(Ipv6PortUnreachable), std::end(Ipv6PortUnreachable));
+    datagram[0] = 129U; // echo reply
+    datagram[1] = 0U;
+    EXPECT_FALSE(parseIcmpReport(datagram, AF_INET6, Ipv6Sender));
 }
 
 } // namespace tr::test
