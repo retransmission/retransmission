@@ -15,6 +15,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -85,9 +86,6 @@ struct PrefControl {
     PrefGate gate = PrefGate::None; // and this gate is open
 };
 
-// a TCP or UDP port to listen on
-inline constexpr auto PortNumber = PrefNumber::from(PortRange, 1.0);
-
 // minutes since midnight, for the alt-speed schedule's start and end
 inline constexpr auto ScheduleTimeNumber = PrefNumber{ .min = 0.0, .max = (24.0 * 60.0) - 1.0, .step = 15.0 };
 
@@ -97,165 +95,11 @@ inline constexpr auto ScheduleTimeNumber = PrefNumber{ .min = 0.0, .max = (24.0 
 // the minutes since midnight that 24-hour "h:mm" or "hh:mm" names, if it names a time of day
 [[nodiscard]] std::optional<int> parse_schedule_time(std::string_view text);
 
-// Every control that a `PrefsForm` binds, by tab.
-inline constexpr auto PrefControls = std::array{
-    // Speed
-    PrefControl{ .key = TR_KEY_speed_limit_up_enabled },
-    PrefControl{
-        .key = TR_KEY_speed_limit_up,
-        .commit = PrefCommit::Settled,
-        .number = PrefNumber::from(SpeedLimitRange, 5.0),
-        .enabled_by = { TR_KEY_speed_limit_up_enabled },
-    },
-    PrefControl{ .key = TR_KEY_speed_limit_down_enabled },
-    PrefControl{
-        .key = TR_KEY_speed_limit_down,
-        .commit = PrefCommit::Settled,
-        .number = PrefNumber::from(SpeedLimitRange, 5.0),
-        .enabled_by = { TR_KEY_speed_limit_down_enabled },
-    },
-    PrefControl{ .key = TR_KEY_alt_speed_up, .commit = PrefCommit::Settled, .number = PrefNumber::from(SpeedLimitRange, 5.0) },
-    PrefControl{ .key = TR_KEY_alt_speed_down,
-                 .commit = PrefCommit::Settled,
-                 .number = PrefNumber::from(SpeedLimitRange, 5.0) },
-    PrefControl{ .key = TR_KEY_alt_speed_time_enabled },
-    PrefControl{
-        .key = TR_KEY_alt_speed_time_begin,
-        .commit = PrefCommit::Settled,
-        .number = ScheduleTimeNumber,
-        .enabled_by = { TR_KEY_alt_speed_time_enabled },
-    },
-    PrefControl{
-        .key = TR_KEY_alt_speed_time_end,
-        .commit = PrefCommit::Settled,
-        .number = ScheduleTimeNumber,
-        .enabled_by = { TR_KEY_alt_speed_time_enabled },
-    },
-    PrefControl{ .key = TR_KEY_alt_speed_time_day, .enabled_by = { TR_KEY_alt_speed_time_enabled } },
-
-    // Downloading
-    PrefControl{ .key = TR_KEY_watch_dir_enabled },
-    PrefControl{ .key = TR_KEY_watch_dir, .commit = PrefCommit::Finished, .enabled_by = { TR_KEY_watch_dir_enabled } },
-    PrefControl{ .key = TR_KEY_show_options_window },
-    PrefControl{ .key = TR_KEY_start_added_torrents },
-    PrefControl{ .key = TR_KEY_read_clipboard },
-    PrefControl{ .key = TR_KEY_trash_original_torrent_files },
-    PrefControl{ .key = TR_KEY_download_dir, .commit = PrefCommit::Finished },
-    PrefControl{
-        .key = TR_KEY_download_queue_size,
-        .commit = PrefCommit::Settled,
-        .number = PrefNumber::from(DownloadQueueSizeRange, 1.0),
-    },
-    PrefControl{
-        .key = TR_KEY_queue_stalled_minutes,
-        .commit = PrefCommit::Settled,
-        .number = PrefNumber::from(QueueStalledMinutesRange, 5.0),
-    },
-    PrefControl{ .key = TR_KEY_rename_partial_files },
-    PrefControl{ .key = TR_KEY_incomplete_dir_enabled },
-    PrefControl{
-        .key = TR_KEY_incomplete_dir,
-        .commit = PrefCommit::Finished,
-        .enabled_by = { TR_KEY_incomplete_dir_enabled },
-    },
-    PrefControl{ .key = TR_KEY_script_torrent_done_enabled },
-    PrefControl{
-        .key = TR_KEY_script_torrent_done_filename,
-        .commit = PrefCommit::Finished,
-        .enabled_by = { TR_KEY_script_torrent_done_enabled },
-    },
-    PrefControl{ .key = TR_KEY_torrent_complete_verify_enabled },
-
-    // Seeding
-    PrefControl{ .key = TR_KEY_seed_ratio_limited },
-    PrefControl{
-        .key = TR_KEY_seed_ratio_limit,
-        .commit = PrefCommit::Settled,
-        .number = PrefNumber::from(SeedRatioLimitRange, SeedRatioLimitStep, 2),
-        .enabled_by = { TR_KEY_seed_ratio_limited },
-    },
-    PrefControl{ .key = TR_KEY_idle_seeding_limit_enabled },
-    PrefControl{
-        .key = TR_KEY_idle_seeding_limit,
-        .commit = PrefCommit::Settled,
-        .number = PrefNumber::from(SeedIdleLimitRange, 5.0),
-        .enabled_by = { TR_KEY_idle_seeding_limit_enabled },
-    },
-    PrefControl{ .key = TR_KEY_script_torrent_done_seeding_enabled },
-    PrefControl{
-        .key = TR_KEY_script_torrent_done_seeding_filename,
-        .commit = PrefCommit::Finished,
-        .enabled_by = { TR_KEY_script_torrent_done_seeding_enabled },
-    },
-
-    // Privacy
-    PrefControl{ .key = TR_KEY_encryption },
-    PrefControl{ .key = TR_KEY_blocklist_enabled },
-    PrefControl{ .key = TR_KEY_blocklist_url, .commit = PrefCommit::Finished, .enabled_by = { TR_KEY_blocklist_enabled } },
-    PrefControl{ .key = TR_KEY_blocklist_updates_enabled, .enabled_by = { TR_KEY_blocklist_enabled } },
-
-    // Network
-    PrefControl{ .key = TR_KEY_peer_port, .commit = PrefCommit::Settled, .number = PortNumber },
-    PrefControl{ .key = TR_KEY_peer_port_random_on_start },
-    PrefControl{ .key = TR_KEY_port_forwarding_enabled },
-    PrefControl{
-        .key = TR_KEY_peer_limit_per_torrent,
-        .commit = PrefCommit::Settled,
-        .number = PrefNumber::from(PeerLimitRange, 5.0),
-    },
-    PrefControl{
-        .key = TR_KEY_peer_limit_global,
-        .commit = PrefCommit::Settled,
-        .number = PrefNumber::from(PeerLimitRange, 5.0),
-    },
-    PrefControl{ .key = TR_KEY_utp_enabled },
-    PrefControl{ .key = TR_KEY_pex_enabled },
-    PrefControl{ .key = TR_KEY_dht_enabled },
-    PrefControl{ .key = TR_KEY_lpd_enabled },
-    PrefControl{ .key = TR_KEY_default_trackers, .commit = PrefCommit::Finished },
-
-    // Desktop
-    PrefControl{ .key = TR_KEY_inhibit_desktop_hibernation, .gate = PrefGate::InhibitSleep },
-    // starting minimized means starting as a tray icon alone
-    PrefControl{ .key = TR_KEY_show_notification_area_icon, .gate = PrefGate::TrayIcon },
-    // starting minimized is starting as a tray icon alone
-    PrefControl{ .key = TR_KEY_start_minimized,
-                 .enabled_by = { TR_KEY_show_notification_area_icon },
-                 .gate = PrefGate::TrayIcon },
-    PrefControl{ .key = TR_KEY_torrent_added_notification_enabled },
-    PrefControl{ .key = TR_KEY_torrent_complete_notification_enabled },
-    PrefControl{ .key = TR_KEY_torrent_complete_sound_enabled },
-
-    // Remote
-    PrefControl{ .key = TR_KEY_rpc_enabled, .gate = PrefGate::RpcServer },
-    PrefControl{
-        .key = TR_KEY_rpc_port,
-        .commit = PrefCommit::Settled,
-        .number = PortNumber,
-        .enabled_by = { TR_KEY_rpc_enabled },
-        .gate = PrefGate::RpcServer,
-    },
-    PrefControl{ .key = TR_KEY_rpc_authentication_required, .enabled_by = { TR_KEY_rpc_enabled }, .gate = PrefGate::RpcServer },
-    PrefControl{
-        .key = TR_KEY_rpc_username,
-        .commit = PrefCommit::Finished,
-        .enabled_by = { TR_KEY_rpc_enabled, TR_KEY_rpc_authentication_required },
-        .gate = PrefGate::RpcServer,
-    },
-    PrefControl{
-        .key = TR_KEY_rpc_password,
-        .commit = PrefCommit::Finished,
-        .enabled_by = { TR_KEY_rpc_enabled, TR_KEY_rpc_authentication_required },
-        .gate = PrefGate::RpcServer,
-    },
-    PrefControl{ .key = TR_KEY_rpc_whitelist_enabled, .enabled_by = { TR_KEY_rpc_enabled }, .gate = PrefGate::RpcServer },
-    PrefControl{
-        .key = TR_KEY_rpc_whitelist,
-        .commit = PrefCommit::Finished,
-        .enabled_by = { TR_KEY_rpc_enabled, TR_KEY_rpc_whitelist_enabled },
-        .gate = PrefGate::RpcServer,
-    },
-};
+namespace detail
+{
+// Every control that a `PrefsForm` binds, by tab. For tests: a client asks `PrefsForm::control()`.
+[[nodiscard]] std::span<PrefControl const> pref_controls() noexcept;
+} // namespace detail
 
 // Whether the app starts as a tray icon alone: when `asked`, e.g. on its command line, or by the
 // `start_minimized` pref, and only while that pref's control is enabled, i.e. the tray icon is on.
