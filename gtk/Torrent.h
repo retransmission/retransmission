@@ -7,10 +7,10 @@
 
 #include "IconCache.h"
 
+#include <libtransmission-app/torrent-status.h> // tr::app::RowLook
 #include <libtransmission-app/torrent.h>
 
 #include <libtransmission/types.h>
-#include <libtransmission/values.h>
 
 #include <gtkmm/treemodelcolumn.h>
 
@@ -22,11 +22,6 @@
 #include <memory>
 #include <string>
 #include <vector>
-
-namespace tr::app
-{
-struct TorrentStatus;
-} // namespace tr::app
 
 // One row of the session's `tr::app::TorrentList`, as a GLib object for the torrent views.
 // Its properties are what a row shows; `update()` tells the views which of them changed.
@@ -45,7 +40,6 @@ public:
     };
 
     using Fields = tr::app::TorrentFieldSet;
-    using Percent = tr::Values::Percent;
 
     // the fields behind `get_name()`, `get_name_collated()` and `get_name_collate_key()`
     static constexpr auto NameFields = tr::app::Torrent::fields<TR_KEY_hash_string, TR_KEY_name>();
@@ -60,7 +54,6 @@ public:
     // the way their names compare as `Glib::ustring`s, without collating again
     [[nodiscard]] std::string const& get_name_collate_key() const noexcept;
 
-    [[nodiscard]] Percent get_percent_done() const;
     [[nodiscard]] float get_percent_done_fraction() const;
     [[nodiscard]] Glib::ustring get_percent_done_text() const;
 
@@ -82,6 +75,14 @@ public:
     [[nodiscard]] static Glib::RefPtr<Torrent> create(tr::app::Torrent const& torrent);
 
     [[nodiscard]] static Columns const& get_columns();
+
+    // a row tone's names in the theme
+    struct ToneNames {
+        Glib::ustring css_class; // `tr-transfer-<word>`
+        Glib::ustring color; // `tr_transfer_<word>_color`
+    };
+
+    [[nodiscard]] static ToneNames const& get_tone_names(tr::app::RowLook::Tone tone);
 
     // the words for a torrent's status, in a row or a details dialog
     [[nodiscard]] static Glib::ustring get_status_text(tr::app::TorrentStatus const& status);

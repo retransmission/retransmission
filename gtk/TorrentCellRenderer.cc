@@ -9,7 +9,7 @@
 #include "HigWorkarea.h" // GUI_PAD, GUI_PAD_SMALL
 #include "Torrent.h"
 
-#include <libtransmission/types.h>
+#include <libtransmission-app/torrent-status.h>
 
 #include <gdkmm/rectangle.h>
 #include <gdkmm/rgba.h>
@@ -233,15 +233,14 @@ namespace
 
 void set_error_color(
     Gtk::CellRendererText& text_renderer,
-    Torrent const& torrent,
+    tr::app::RowLook const& look,
     Gtk::Widget& widget,
     Gtk::CellRendererState flags)
 {
     static auto const error_color_name = Glib::ustring{ "tr_error_color" };
 
     auto color = Gdk::RGBA();
-    if (torrent.get_shared().has_error() &&
-        (flags & TR_GTK_CELL_RENDERER_STATE(SELECTED)) == static_cast<Gtk::CellRendererState>(0) &&
+    if (look.error && (flags & TR_GTK_CELL_RENDERER_STATE(SELECTED)) == static_cast<Gtk::CellRendererState>(0) &&
         widget.get_style_context()->lookup_color(error_color_name, color)) {
         text_renderer.property_foreground_rgba() = color;
     } else {
@@ -249,28 +248,12 @@ void set_error_color(
     }
 }
 
-[[nodiscard]] std::optional<Gdk::RGBA> get_progress_bar_color(Torrent const& torrent, Gtk::Widget const& widget)
+[[nodiscard]] std::optional<Gdk::RGBA> get_progress_bar_color(tr::app::RowLook::Tone const tone, Gtk::Widget const& widget)
 {
-    static auto const down_color_name = Glib::ustring{ "tr_transfer_down_color" };
-    static auto const up_color_name = Glib::ustring{ "tr_transfer_up_color" };
-    static auto const idle_color_name = Glib::ustring{ "tr_transfer_idle_color" };
-
-    auto const* color_name = &idle_color_name;
-    switch (torrent.get_shared().activity()) {
-    case TR_STATUS_DOWNLOAD:
-        color_name = &down_color_name;
-        break;
-
-    case TR_STATUS_SEED:
-        color_name = &up_color_name;
-        break;
-
-    default:
-        break;
-    }
+    auto const& color_name = Torrent::get_tone_names(tone).color;
 
     auto color = Gdk::RGBA();
-    return widget.get_style_context()->lookup_color(*color_name, color) ? std::make_optional(color) : std::nullopt;
+    return widget.get_style_context()->lookup_color(color_name, color) ? std::make_optional(color) : std::nullopt;
 }
 
 [[nodiscard]] Cairo::RefPtr<Cairo::Surface> get_mask_surface(
@@ -353,14 +336,14 @@ void TorrentCellRenderer::Impl::render_compact(
     int width = 0;
 
     auto const& torrent = *property_torrent_.get_value();
-    auto const percent_done = torrent.get_percent_done();
-    bool const sensitive = torrent.get_sensitive();
+    auto const look = tr::app::row_look(torrent.get_shared());
+    bool const sensitive = !look.dimmed;
 
-    set_error_color(*text_renderer_, torrent, widget, flags);
+    set_error_color(*text_renderer_, look, widget, flags);
 
     auto const icon = torrent.get_icon();
     auto const name = torrent.get_name();
-    auto const progress_color = get_progress_bar_color(torrent, widget);
+    auto const progress_color = get_progress_bar_color(look.tone, widget);
     auto const gstr_stat = torrent.get_short_status_text();
     renderer_.get_padding(xpad, ypad);
 
@@ -413,7 +396,7 @@ void TorrentCellRenderer::Impl::render_compact(
     icon_renderer_->property_sensitive() = sensitive;
     icon_renderer_->render(context, widget, icon_area, icon_area, flags);
 
-    progress_renderer_->property_value() = static_cast<int>(100 * percent_done.to_fraction());
+    progress_renderer_->property_value() = static_cast<int>(100 * look.bar.to_fraction());
     progress_renderer_->property_text() = torrent.get_percent_done_text();
     progress_renderer_->property_sensitive() = sensitive;
     render_progress_bar(context, widget, prog_area, flags, progress_color);
@@ -446,14 +429,14 @@ void TorrentCellRenderer::Impl::render_full(
     Gtk::Requisition size;
 
     auto const& torrent = *property_torrent_.get_value();
-    auto const percent_done = torrent.get_percent_done();
-    bool const sensitive = torrent.get_sensitive();
+    auto const look = tr::app::row_look(torrent.get_shared());
+    bool const sensitive = !look.dimmed;
 
-    set_error_color(*text_renderer_, torrent, widget, flags);
+    set_error_color(*text_renderer_, look, widget, flags);
 
     auto const icon = torrent.get_icon();
     auto const name = torrent.get_name();
-    auto const progress_color = get_progress_bar_color(torrent, widget);
+    auto const progress_color = get_progress_bar_color(look.tone, widget);
     auto const gstr_prog = torrent.get_long_progress_text();
     auto const gstr_stat = torrent.get_long_status_text();
     renderer_.get_padding(xpad, ypad);
@@ -550,7 +533,7 @@ void TorrentCellRenderer::Impl::render_full(
     text_renderer_->property_weight() = TR_PANGO_WEIGHT(NORMAL);
     text_renderer_->render(context, widget, prog_area, prog_area, flags);
 
-    progress_renderer_->property_value() = static_cast<int>(100 * percent_done.to_fraction());
+    progress_renderer_->property_value() = static_cast<int>(100 * look.bar.to_fraction());
     progress_renderer_->property_text() = Glib::ustring();
     progress_renderer_->property_sensitive() = sensitive;
     render_progress_bar(context, widget, prct_area, flags, progress_color);
