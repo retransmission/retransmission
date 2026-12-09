@@ -75,6 +75,8 @@ target_sources(${LIBNAME}
         torrent-status.h
         torrent.cc
         torrent.h
+        tracker-edits.cc
+        tracker-edits.h
         tracker-status.cc
         tracker-status.h
         transfer-stats.cc

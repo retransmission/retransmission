@@ -893,36 +893,60 @@ std::string gtr_activation_token()
     return ret;
 }
 
-void gtr_paste_clipboard_url_into_entry(Gtk::Entry& entry)
+namespace
 {
-    auto const process = [&entry](Glib::ustring const& text) {
-        if (auto const sv = tr_strv_strip(text.raw()); tr::interop::is_metainfo_link(sv)) {
-            entry.set_text(text);
-            return true;
-        }
-        return false;
-    };
 
+// Offers the primary selection's text, then the clipboard's, to `take` until it takes one.
+void offer_clipboard_text(std::function<bool(Glib::ustring const&)> const& take)
+{
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     auto const request = [](Glib::RefPtr<Gdk::Clipboard> const& clipboard, auto&& callback) {
         clipboard->read_text_async(
             [clipboard, callback](Glib::RefPtr<Gio::AsyncResult>& result) { callback(clipboard->read_text_finish(result)); });
     };
 
-    request(Gdk::Display::get_default()->get_primary_clipboard(), [request, process](Glib::ustring const& text) {
-        if (!process(text)) {
-            request(Gdk::Display::get_default()->get_clipboard(), process);
+    request(Gdk::Display::get_default()->get_primary_clipboard(), [request, take](Glib::ustring const& text) {
+        if (!take(text)) {
+            request(Gdk::Display::get_default()->get_clipboard(), take);
         }
     });
 #else
     for (
         auto const& str : { Gtk::Clipboard::get(GDK_SELECTION_PRIMARY)->wait_for_text(),
                             Gtk::Clipboard::get(GDK_SELECTION_CLIPBOARD)->wait_for_text() }) {
-        if (process(str)) {
+        if (take(str)) {
             break;
         }
     }
 #endif
+}
+
+} // namespace
+
+void gtr_paste_clipboard_url_into_entry(Gtk::Entry& entry)
+{
+    offer_clipboard_text([&entry](Glib::ustring const& text) {
+        if (auto const sv = tr_strv_strip(text.raw()); tr::interop::is_metainfo_link(sv)) {
+            entry.set_text(text);
+            return true;
+        }
+        return false;
+    });
+}
+
+void gtr_paste_clipboard_tracker_into_buffer(Glib::RefPtr<Gtk::TextBuffer> const& buffer)
+{
+    // `buffer` is kept alive, so a late answer lands harmlessly after its view closes,
+    // and it fills only an empty buffer, so it can't replace what the user typed meanwhile
+    offer_clipboard_text([buffer](Glib::ustring const& text) {
+        if (auto const sv = tr_strv_strip(text.raw()); tr_urlIsValidTracker(sv)) {
+            if (buffer->get_char_count() == 0) {
+                buffer->set_text(Glib::ustring{ std::string{ sv } });
+            }
+            return true;
+        }
+        return false;
+    });
 }
 
 /***

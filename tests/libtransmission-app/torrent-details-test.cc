@@ -300,7 +300,7 @@ TEST_F(AppTorrentDetailsTest, editsArePendingUntilTheSessionAnswersThemAll)
 
     ASSERT_TRUE(details.options());
     details.set_torrents(TR_KEY_peer_limit, 7);
-    details.set_torrents(Ids{ 1 }, TR_KEY_peer_limit, 8);
+    details.set_torrents(TR_KEY_peer_limit, 8);
     EXPECT_TRUE(details.edits_pending());
     EXPECT_FALSE(details.options()) << "the Options tab holds the user's edits";
 

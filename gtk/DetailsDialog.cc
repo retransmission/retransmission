@@ -19,17 +19,19 @@
 #include <libtransmission-app/option-field.h>
 #include <libtransmission-app/option-ranges.h>
 #include <libtransmission-app/peer-list.h>
+#include <libtransmission-app/rpc-client.h> // RequestError
 #include <libtransmission-app/torrent-details.h>
 #include <libtransmission-app/torrent-info.h>
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/torrent.h>
+#include <libtransmission-app/tracker-edits.h>
 #include <libtransmission-app/tracker-status.h>
 
+#include <libtransmission/announce-list.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/types.h>
 #include <libtransmission/utils.h>
 #include <libtransmission/values.h>
-#include <libtransmission/web-utils.h>
 
 #include <gdkmm/pixbuf.h>
 #include <gtkmm/adjustment.h>
@@ -39,10 +41,8 @@
 #include <gtkmm/cellrenderertext.h>
 #include <gtkmm/checkbutton.h>
 #include <gtkmm/combobox.h>
-#include <gtkmm/entry.h>
 #include <gtkmm/label.h>
 #include <gtkmm/liststore.h>
-#include <gtkmm/messagedialog.h>
 #include <gtkmm/notebook.h>
 #include <gtkmm/scrolledwindow.h>
 #include <gtkmm/spinbutton.h>
@@ -85,9 +85,9 @@
 #include <sstream>
 #include <string>
 #include <string_view>
-#include <tuple> // std::ignore
 #include <type_traits> // std::is_floating_point_v, std::is_integral_v
 #include <unordered_map>
+#include <variant>
 
 #include <glib.h> // g_strtod()
 
@@ -302,11 +302,12 @@ private:
     void onMorePeerInfoToggled();
 
     bool trackerVisibleFunc(Gtk::TreeModel::const_iterator const& iter);
-    void on_tracker_list_selection_changed();
+    void refresh_tracker_buttons();
 
     void on_tracker_list_add_button_clicked();
     void on_edit_trackers();
     void on_tracker_list_remove_button_clicked();
+    void on_trackers_removed(std::optional<tr::app::RequestError> const& error);
     void onScrapeToggled();
     void onBackupToggled();
 
@@ -320,7 +321,7 @@ private:
     void refreshPeerList(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshWebseedList(std::vector<tr::app::Torrent const*> const& torrents);
 
-    [[nodiscard]] tr::app::Torrent const* tracker_list_get_current_torrent() const;
+    [[nodiscard]] std::vector<tr::app::TrackerRef> selected_trackers() const;
 
 private:
     DetailsDialog& dialog_;
@@ -390,6 +391,8 @@ private:
     Gtk::TreeView* tracker_view_ = nullptr;
     Gtk::CheckButton* scrape_check_ = nullptr;
     Gtk::CheckButton* all_check_ = nullptr;
+    tr::app::TrackerEditor remove_trackers_{ *core_ };
+    sigslot::scoped_connection trackers_removed_tag_;
 
     FileList* file_list_ = nullptr;
     Gtk::Label* file_label_ = nullptr;
@@ -1314,7 +1317,7 @@ public:
         add(torrent_id);
         add(text);
         add(is_backup);
-        add(tracker_id);
+        add(announce);
         add(favicon);
         add(was_updated);
         add(key);
@@ -1323,7 +1326,7 @@ public:
     Gtk::TreeModelColumn<tr_torrent_id_t> torrent_id;
     Gtk::TreeModelColumn<Glib::ustring> text;
     Gtk::TreeModelColumn<bool> is_backup;
-    Gtk::TreeModelColumn<int> tracker_id;
+    Gtk::TreeModelColumn<std::string> announce;
     Gtk::TreeModelColumn<Glib::RefPtr<Gdk::Pixbuf>> favicon;
     Gtk::TreeModelColumn<bool> was_updated;
     Gtk::TreeModelColumn<std::string> key;
@@ -1344,20 +1347,22 @@ bool DetailsDialog::Impl::trackerVisibleFunc(Gtk::TreeModel::const_iterator cons
     return !iter->get_value(tracker_cols.is_backup);
 }
 
-tr::app::Torrent const* DetailsDialog::Impl::tracker_list_get_current_torrent() const
+std::vector<tr::app::TrackerRef> DetailsDialog::Impl::selected_trackers() const
 {
-    // if there's only one torrent in the dialog, always use it
-    if (auto const* const tor = details_.single_torrent(); tor != nullptr) {
-        return tor;
+    auto refs = std::vector<tr::app::TrackerRef>{};
+    if (auto const iter = tracker_view_->get_selection()->get_selected(); iter) {
+        refs.push_back(
+            { .torrent_id = iter->get_value(tracker_cols.torrent_id), .announce = iter->get_value(tracker_cols.announce) });
     }
+    return refs;
+}
 
-    // otherwise, use the selected tracker's torrent
-    auto const sel = tracker_view_->get_selection();
-    if (auto const iter = sel->get_selected(); iter) {
-        return core_->torrents().find(iter->get_value(tracker_cols.torrent_id));
-    }
-
-    return nullptr;
+void DetailsDialog::Impl::refresh_tracker_buttons()
+{
+    auto const actions = tr::app::tracker_actions(details_.torrents(), selected_trackers(), remove_trackers_.pending());
+    add_tracker_button_->set_sensitive(actions.add);
+    edit_trackers_button_->set_sensitive(actions.edit != nullptr);
+    remove_tracker_button_->set_sensitive(actions.remove);
 }
 
 void DetailsDialog::Impl::refreshTracker(std::vector<tr::app::Torrent const*> const& torrents)
@@ -1385,7 +1390,7 @@ void DetailsDialog::Impl::refreshTracker(std::vector<tr::app::Torrent const*> co
                 // if we didn't have that row, add it
                 auto const iter = store->append();
                 (*iter)[tracker_cols.torrent_id] = tor->id();
-                (*iter)[tracker_cols.tracker_id] = static_cast<int>(tracker.id);
+                (*iter)[tracker_cols.announce] = std::string{ tracker.announce.sv() };
                 (*iter)[tracker_cols.key] = key;
 
                 hash.try_emplace(key, Gtk::TreeRowReference(store, store->get_path(iter)));
@@ -1406,7 +1411,6 @@ void DetailsDialog::Impl::refreshTracker(std::vector<tr::app::Torrent const*> co
             buildTrackerSummary(gstr, summary_name, tracker, showScrape, dialog_.get_direction());
             (*iter)[tracker_cols.text] = gstr.str();
             (*iter)[tracker_cols.is_backup] = tracker.is_backup;
-            (*iter)[tracker_cols.tracker_id] = static_cast<int>(tracker.id);
             (*iter)[tracker_cols.favicon] = core_->favicon_cache().find(tracker.sitename.sv());
             (*iter)[tracker_cols.was_updated] = true;
         }
@@ -1425,7 +1429,7 @@ void DetailsDialog::Impl::refreshTracker(std::vector<tr::app::Torrent const*> co
         }
     }
 
-    edit_trackers_button_->set_sensitive(tracker_list_get_current_torrent() != nullptr);
+    refresh_tracker_buttons();
 }
 
 void DetailsDialog::Impl::refreshFiles()
@@ -1456,220 +1460,130 @@ void DetailsDialog::Impl::onBackupToggled()
 namespace
 {
 
-class EditTrackersDialog : public Gtk::Dialog
+using TrackerTextForm = tr::app::TrackerTextForm;
+
+// Takes trackers as text: new URLs to add, or a torrent's list to edit. Stays open until
+// the session takes the edit, so a bad line or a refused edit can be fixed.
+class TrackersDialog : public Gtk::Dialog
 {
 public:
-    EditTrackersDialog(
+    TrackersDialog(
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         DetailsDialog& parent,
         Glib::RefPtr<Session> const& core,
-        tr::app::Torrent const& torrent);
-    EditTrackersDialog(EditTrackersDialog&&) = delete;
-    EditTrackersDialog(EditTrackersDialog const&) = delete;
-    EditTrackersDialog& operator=(EditTrackersDialog&&) = delete;
-    EditTrackersDialog& operator=(EditTrackersDialog const&) = delete;
-    ~EditTrackersDialog() override = default;
+        TrackerTextForm::Mode mode,
+        std::span<tr::app::Torrent const* const> torrents);
+    TrackersDialog(TrackersDialog&&) = delete;
+    TrackersDialog(TrackersDialog const&) = delete;
+    TrackersDialog& operator=(TrackersDialog&&) = delete;
+    TrackersDialog& operator=(TrackersDialog const&) = delete;
+    ~TrackersDialog() override = default;
 
-    [[nodiscard]] static std::unique_ptr<EditTrackersDialog> create(
+    // Shows a dialog that keeps itself until it closes: Add for `torrents`, or Edit for the one in it.
+    static void open(
         DetailsDialog& parent,
         Glib::RefPtr<Session> const& core,
-        tr::app::Torrent const& torrent);
+        TrackerTextForm::Mode mode,
+        std::span<tr::app::Torrent const* const> torrents);
 
 protected:
     void on_response(int response) override;
 
 private:
-    void on_set_done(Session::Tag tag, Session::SetResult const& result);
+    void on_done(std::optional<tr::app::RequestError> const& error);
 
-    Glib::RefPtr<Session> const core_;
-    tr_torrent_id_t const torrent_id_;
+    Glib::RefPtr<Session> const core_; // outlives `form_`, which holds a reference to it
     Gtk::TextView* const urls_view_;
-    Session::Tag pending_set_ = {};
-    sigslot::scoped_connection set_done_tag_;
-    sigslot::scoped_connection stopped_tag_;
+    TrackerTextForm form_;
+    sigslot::scoped_connection done_tag_;
+    sigslot::scoped_connection stopped_tag_; // closes the dialog: an edit is for this session's torrents
 };
 
-EditTrackersDialog::EditTrackersDialog(
+TrackersDialog::TrackersDialog(
     BaseObjectType* const cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     DetailsDialog& parent,
     Glib::RefPtr<Session> const& core,
-    tr::app::Torrent const& torrent)
+    TrackerTextForm::Mode const mode,
+    std::span<tr::app::Torrent const* const> const torrents)
     : Gtk::Dialog(cast_item)
-    , core_(core)
-    , torrent_id_(torrent.id())
+    , core_{ core }
     , urls_view_(gtr_get_widget<Gtk::TextView>(builder, "urls_view"))
-    , set_done_tag_(core->torrent_set_done.connect_scoped(&EditTrackersDialog::on_set_done, this))
-    // the torrent id names a torrent in this session only
+    , form_{ *core, mode, torrents }
+    , done_tag_{ form_.done().connect_scoped(&TrackersDialog::on_done, this) }
     , stopped_tag_(core->stopped.connect_scoped([this] { gtr_window_close_now(*this); }))
 {
-    set_title(fmt::format(fmt::runtime(_("{torrent_name} - Edit Trackers")), fmt::arg("torrent_name", torrent.name())));
     set_transient_for(parent);
 
-    urls_view_->get_buffer()->set_text(std::string{ torrent.tracker_list().sv() });
+    auto const buffer = urls_view_->get_buffer();
+    if (mode == TrackerTextForm::Mode::Edit) {
+        auto const& torrent = *torrents.front();
+        set_title(fmt::format(fmt::runtime(_("{torrent_name} - Edit Trackers")), fmt::arg("torrent_name", torrent.name())));
+        buffer->set_text(std::string{ torrent.tracker_list().sv() });
+        return;
+    }
+
+    set_title(
+        std::size(torrents) == 1U ?
+            fmt::format(fmt::runtime(_("{torrent_name} - Add Tracker")), fmt::arg("torrent_name", torrents.front()->name())) :
+            std::string{ _("Add Trackers") });
+
+    // each added tracker gets a tier of its own, so the tier hints don't apply
+    gtr_get_widget<Gtk::Label>(builder, "urls_section_top_comment_label")
+        ->set_text(_("Add tracker announce URLs, one per line:"));
+    gtr_get_widget<Gtk::Button>(builder, "save_button")->set_label(_("_Add"));
+    gtr_paste_clipboard_tracker_into_buffer(buffer);
 }
 
-std::unique_ptr<EditTrackersDialog> EditTrackersDialog::create(
+void TrackersDialog::open(
     DetailsDialog& parent,
     Glib::RefPtr<Session> const& core,
-    tr::app::Torrent const& torrent)
+    TrackerTextForm::Mode const mode,
+    std::span<tr::app::Torrent const* const> const torrents)
 {
     auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("EditTrackersDialog.ui"));
-    return std::unique_ptr<EditTrackersDialog>(
-        gtr_get_widget_derived<EditTrackersDialog>(builder, "EditTrackersDialog", parent, core, torrent));
+    auto d = std::shared_ptr<TrackersDialog>(
+        gtr_get_widget_derived<TrackersDialog>(builder, "EditTrackersDialog", parent, core, mode, torrents));
+    gtr_window_on_close(*d, [d] mutable { d.reset(); });
+    d->show();
 }
 
-void EditTrackersDialog::on_response(int const response)
+void TrackersDialog::on_response(int const response)
 {
     if (response != TR_GTK_RESPONSE_TYPE(ACCEPT)) {
         close();
         return;
     }
 
-    // stays open until the session answers, so a rejected list can be fixed
-    pending_set_ = core_->set_torrents({ torrent_id_ }, TR_KEY_tracker_list, urls_view_->get_buffer()->get_text(false).raw());
-    set_sensitive(false);
-}
-
-void EditTrackersDialog::on_set_done(Session::Tag const tag, Session::SetResult const& result)
-{
-    if (tag != pending_set_) {
+    auto const submitted = form_.submit(urls_view_->get_buffer()->get_text(false).raw());
+    if (auto const* const error = std::get_if<tr_announce_list::ParseError>(&submitted); error != nullptr) {
+        gtr_show_tracker_text_error(*urls_view_, *error);
         return;
     }
 
-    pending_set_ = {};
+    switch (std::get<TrackerTextForm::Submitted>(submitted)) {
+    case TrackerTextForm::Submitted::Sent:
+        set_sensitive(false);
+        break;
+
+    case TrackerTextForm::Submitted::NothingNew:
+        gtr_show_error(*this, _("No new URLs found."));
+        break;
+
+    case TrackerTextForm::Submitted::Unchanged:
+        close();
+        break;
+    }
+}
+
+void TrackersDialog::on_done(std::optional<tr::app::RequestError> const& error)
+{
     set_sensitive(true);
 
-    if (!result.error) {
-        close();
-        return;
-    }
-
-    // Only a refusal judges the list; a network error says why the session didn't answer.
-    auto const& error = *result.error;
-    auto w = std::make_shared<Gtk::MessageDialog>(
-        *this,
-        error.is_network_error() ? _("Couldn't save the tracker list") : _("List contains invalid URLs"),
-        false,
-        TR_GTK_MESSAGE_TYPE(ERROR),
-        TR_GTK_BUTTONS_TYPE(CLOSE),
-        true);
-    w->set_secondary_text(
-        error.is_network_error() ? Session::error_text(error) : std::string{ _("Please correct the errors and try again.") });
-    w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
-    w->show();
-}
-
-} // namespace
-
-void DetailsDialog::Impl::on_edit_trackers()
-{
-    if (auto const* const tor = tracker_list_get_current_torrent(); tor != nullptr) {
-        auto d = std::shared_ptr<EditTrackersDialog>(EditTrackersDialog::create(dialog_, core_, *tor));
-        gtr_window_on_close(*d, [d] mutable { d.reset(); });
-        d->show();
-    }
-}
-
-void DetailsDialog::Impl::on_tracker_list_selection_changed()
-{
-    int const n = tracker_view_->get_selection()->count_selected_rows();
-    auto const* const tor = tracker_list_get_current_torrent();
-
-    remove_tracker_button_->set_sensitive(n > 0);
-    add_tracker_button_->set_sensitive(tor != nullptr);
-    edit_trackers_button_->set_sensitive(tor != nullptr);
-}
-
-namespace
-{
-
-class AddTrackerDialog : public Gtk::Dialog
-{
-public:
-    AddTrackerDialog(
-        BaseObjectType* cast_item,
-        Glib::RefPtr<Gtk::Builder> const& builder,
-        DetailsDialog& parent,
-        Glib::RefPtr<Session> const& core,
-        tr::app::Torrent const& torrent);
-    AddTrackerDialog(AddTrackerDialog&&) = delete;
-    AddTrackerDialog(AddTrackerDialog const&) = delete;
-    AddTrackerDialog& operator=(AddTrackerDialog&&) = delete;
-    AddTrackerDialog& operator=(AddTrackerDialog const&) = delete;
-    ~AddTrackerDialog() override = default;
-
-    [[nodiscard]] static std::unique_ptr<AddTrackerDialog> create(
-        DetailsDialog& parent,
-        Glib::RefPtr<Session> const& core,
-        tr::app::Torrent const& torrent);
-
-protected:
-    void on_response(int response) override;
-
-private:
-    Glib::RefPtr<Session> const core_;
-    tr_torrent_id_t const torrent_id_;
-    Gtk::Entry* const url_entry_;
-    sigslot::scoped_connection stopped_tag_;
-};
-
-AddTrackerDialog::AddTrackerDialog(
-    BaseObjectType* const cast_item,
-    Glib::RefPtr<Gtk::Builder> const& builder,
-    DetailsDialog& parent,
-    Glib::RefPtr<Session> const& core,
-    tr::app::Torrent const& torrent)
-    : Gtk::Dialog(cast_item)
-    , core_(core)
-    , torrent_id_(torrent.id())
-    , url_entry_(gtr_get_widget<Gtk::Entry>(builder, "url_entry"))
-    // the torrent id names a torrent in this session only
-    , stopped_tag_(core->stopped.connect_scoped([this] { gtr_window_close_now(*this); }))
-{
-    set_title(fmt::format(fmt::runtime(_("{torrent_name} - Add Tracker")), fmt::arg("torrent_name", torrent.name())));
-    set_transient_for(parent);
-
-    auto* const accept = get_widget_for_response(TR_GTK_RESPONSE_TYPE(ACCEPT));
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    set_default_widget(*accept);
-#else
-    set_default(*accept);
-#endif
-
-    gtr_paste_clipboard_url_into_entry(*url_entry_);
-}
-
-std::unique_ptr<AddTrackerDialog> AddTrackerDialog::create(
-    DetailsDialog& parent,
-    Glib::RefPtr<Session> const& core,
-    tr::app::Torrent const& torrent)
-{
-    auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("AddTrackerDialog.ui"));
-    return std::unique_ptr<AddTrackerDialog>(
-        gtr_get_widget_derived<AddTrackerDialog>(builder, "AddTrackerDialog", parent, core, torrent));
-}
-
-void AddTrackerDialog::on_response(int response)
-{
-    bool destroy = true;
-
-    if (response == TR_GTK_RESPONSE_TYPE(ACCEPT)) {
-        auto const url = gtr_str_strip(url_entry_->get_text());
-
-        if (!url.empty()) {
-            if (tr_urlIsValidTracker(url.c_str())) {
-                // TODO(ckerr) migrate to `TR_KEY_tracker_list`
-                std::ignore = core_->set_torrents({ torrent_id_ }, TR_KEY_tracker_add, std::span{ &url.raw(), 1U });
-            } else {
-                gtr_unrecognized_url_dialog(*this, url);
-                destroy = false;
-            }
-        }
-    }
-
-    if (destroy) {
+    if (error) {
+        gtr_show_error(*this, _("Couldn't save the tracker list"), Session::error_text(*error));
+    } else {
         close();
     }
 }
@@ -1678,24 +1592,30 @@ void AddTrackerDialog::on_response(int response)
 
 void DetailsDialog::Impl::on_tracker_list_add_button_clicked()
 {
-    if (auto const* const tor = tracker_list_get_current_torrent(); tor != nullptr) {
-        auto d = std::shared_ptr<AddTrackerDialog>(AddTrackerDialog::create(dialog_, core_, *tor));
-        gtr_window_on_close(*d, [d] mutable { d.reset(); });
-        d->show();
+    TrackersDialog::open(dialog_, core_, TrackerTextForm::Mode::Add, details_.torrents());
+}
+
+void DetailsDialog::Impl::on_edit_trackers()
+{
+    if (auto const* const tor = tr::app::tracker_actions(details_.torrents(), {}, remove_trackers_.pending()).edit;
+        tor != nullptr) {
+        TrackersDialog::open(dialog_, core_, TrackerTextForm::Mode::Edit, std::span{ &tor, 1U });
     }
 }
 
 void DetailsDialog::Impl::on_tracker_list_remove_button_clicked()
 {
-    auto* v = tracker_view_;
-    auto const sel = v->get_selection();
+    if (remove_trackers_.send(tr::app::plan_tracker_remove(core_->torrents(), selected_trackers()))) {
+        refresh_tracker_buttons();
+    }
+}
 
-    if (auto const iter = sel->get_selected(); iter) {
-        auto const torrent_id = iter->get_value(tracker_cols.torrent_id);
-        auto const tracker_id = iter->get_value(tracker_cols.tracker_id);
+void DetailsDialog::Impl::on_trackers_removed(std::optional<tr::app::RequestError> const& error)
+{
+    refresh_tracker_buttons();
 
-        // TODO(ckerr): migrate to `TR_KEY_tracker_list`
-        details_.set_torrents({ torrent_id }, TR_KEY_tracker_remove, std::array{ tracker_id });
+    if (error) {
+        gtr_show_error(dialog_, _("Couldn't save the tracker list"), Session::error_text(*error));
     }
 }
 
@@ -1717,7 +1637,7 @@ void DetailsDialog::Impl::tracker_page_init(Glib::RefPtr<Gtk::Builder> const& /*
         [this](double view_x, double view_y) { return on_item_view_button_released(*tracker_view_, view_x, view_y); });
 
     auto const sel = tracker_view_->get_selection();
-    sel->signal_changed().connect(sigc::mem_fun(*this, &Impl::on_tracker_list_selection_changed));
+    sel->signal_changed().connect(sigc::mem_fun(*this, &Impl::refresh_tracker_buttons));
 
     auto* c = Gtk::make_managed<Gtk::TreeViewColumn>();
     c->set_title(_("Trackers"));
@@ -1745,6 +1665,7 @@ void DetailsDialog::Impl::tracker_page_init(Glib::RefPtr<Gtk::Builder> const& /*
     add_tracker_button_->signal_clicked().connect(sigc::mem_fun(*this, &Impl::on_tracker_list_add_button_clicked));
     edit_trackers_button_->signal_clicked().connect(sigc::mem_fun(*this, &Impl::on_edit_trackers));
     remove_tracker_button_->signal_clicked().connect(sigc::mem_fun(*this, &Impl::on_tracker_list_remove_button_clicked));
+    trackers_removed_tag_ = remove_trackers_.done.connect_scoped(&Impl::on_trackers_removed, this);
 
     scrape_check_->set_active(prefs_.get<bool>(TR_KEY_show_tracker_scrapes));
     scrape_check_->signal_toggled().connect(sigc::mem_fun(*this, &Impl::onScrapeToggled));

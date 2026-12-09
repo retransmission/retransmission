@@ -14,6 +14,7 @@
 #include <gtkmm/combobox.h>
 #include <gtkmm/entry.h>
 #include <gtkmm/label.h>
+#include <gtkmm/textbuffer.h>
 #include <gtkmm/textview.h>
 #include <gtkmm/treeview.h>
 #include <gtkmm/widget.h>
@@ -214,6 +215,9 @@ void setup_item_view_button_event_handling(
 bool gtr_file_trash_or_remove(std::string_view filename, tr_error* error);
 
 void gtr_paste_clipboard_url_into_entry(Gtk::Entry& entry);
+
+// fills `buffer` with a tracker announce URL from the primary selection or the clipboard, if either holds one
+void gtr_paste_clipboard_tracker_into_buffer(Glib::RefPtr<Gtk::TextBuffer> const& buffer);
 
 /* Only call gtk_label_set_text() if the new text differs from the old.
  * This prevents the label from having to recalculate its size

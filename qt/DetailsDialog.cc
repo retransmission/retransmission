@@ -10,16 +10,19 @@
 #include <ctime>
 #include <initializer_list>
 #include <limits>
-#include <map>
 #include <optional>
 #include <ranges>
-#include <set>
+#include <span>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <fmt/format.h>
 #include <fmt/ranges.h> // fmt::join()
 
+#include <QtCore/QCoreApplication> // Q_DECLARE_TR_FUNCTIONS
 #include <QtCore/QDateTime>
 #include <QtCore/QItemSelectionModel>
 #include <QtCore/QList>
@@ -33,10 +36,9 @@
 #include <QtGui/QFontMetrics>
 #include <QtGui/QResizeEvent>
 
+#include <QtWidgets/QDialogButtonBox>
 #include <QtWidgets/QHeaderView>
-#include <QtWidgets/QInputDialog>
 #include <QtWidgets/QLabel>
-#include <QtWidgets/QMessageBox>
 #include <QtWidgets/QPlainTextEdit>
 #include <QtWidgets/QStyle>
 #include <QtWidgets/QTreeWidgetItem>
@@ -50,8 +52,10 @@
 #include <libtransmission-app/open-path.h>
 #include <libtransmission-app/option-field.h>
 #include <libtransmission-app/peer-list.h>
+#include <libtransmission-app/rpc-client.h>
 #include <libtransmission-app/torrent-info.h>
 #include <libtransmission-app/torrent.h>
+#include <libtransmission-app/tracker-edits.h>
 #include <libtransmission-app/uniform-value.h>
 
 #include "BaseDialog.h"
@@ -82,34 +86,88 @@ using tr::app::uniform_value;
 namespace
 {
 
+using TrackerTextForm = tr::app::TrackerTextForm;
+
+// Takes trackers as text: new URLs to add, or a torrent's list to edit. Stays open until
+// the session takes the edit, so a bad line or a refused edit can be fixed.
 class TrackersDialog : public BaseDialog
 {
-    Q_OBJECT
+    // its words are the details dialog's
+    Q_DECLARE_TR_FUNCTIONS(DetailsDialog)
 
 public:
-    explicit TrackersDialog(QString const& tracker_list, QWidget* parent = nullptr)
+    // Add for `torrents`, or Edit for the one in it. Deletes itself when closed.
+    TrackersDialog(
+        Session& session,
+        TrackerTextForm::Mode const mode,
+        std::span<tr::app::Torrent const* const> const torrents,
+        QWidget* const parent)
         : BaseDialog{ parent }
+        , form_{ session, mode, torrents }
+        , done_connection_{ form_.done().connect_scoped(&TrackersDialog::onDone, this) }
+        , stopped_connection_{ session.stopped.connect_scoped([this] { close(); }) }
     {
         ui_.setupUi(this);
-        ui_.trackerList->setPlainText(tracker_list);
+        setAttribute(Qt::WA_DeleteOnClose);
+
+        if (mode == TrackerTextForm::Mode::Edit) {
+            auto const& torrent = *torrents.front();
+            setWindowTitle(TR_FORMAT("{torrent_name} - Edit Trackers", fmt::arg("torrent_name", torrent.name())));
+            ui_.trackerList->setPlainText(Utils::qstringFromUtf8(torrent.tracker_list().sv()));
+        } else {
+            setWindowTitle(tr("Add URL(s)"));
+            // each added tracker gets a tier of its own, so the tier hints don't apply
+            ui_.backupLabel->setText(tr("Add tracker announce URLs, one per line:"));
+            ui_.primaryLabel->hide();
+        }
+
         connect(ui_.dialogButtons, &QDialogButtonBox::clicked, this, &TrackersDialog::onButtonBoxClicked);
     }
 
-signals:
-    void trackerListEdited(QString /*tracker_list*/);
-
-private slots:
-    void onButtonBoxClicked(QAbstractButton* button)
+private:
+    void onButtonBoxClicked(QAbstractButton* const button)
     {
-        if (ui_.dialogButtons->standardButton(button) == QDialogButtonBox::Ok) {
-            emit trackerListEdited(ui_.trackerList->toPlainText());
+        if (ui_.dialogButtons->standardButton(button) != QDialogButtonBox::Ok) {
+            close();
+            return;
         }
 
-        close();
+        auto const submitted = form_.submit(ui_.trackerList->toPlainText().toStdString());
+        if (auto const* const error = std::get_if<tr_announce_list::ParseError>(&submitted); error != nullptr) {
+            Utils::showTrackerTextError(ui_.trackerList, *error);
+            return;
+        }
+
+        switch (std::get<TrackerTextForm::Submitted>(submitted)) {
+        case TrackerTextForm::Submitted::Sent:
+            setEnabled(false);
+            break;
+
+        case TrackerTextForm::Submitted::NothingNew:
+            Utils::showError(this, tr("No new URLs found."));
+            break;
+
+        case TrackerTextForm::Submitted::Unchanged:
+            close();
+            break;
+        }
     }
 
-private:
+    void onDone(std::optional<tr::app::RequestError> const& error)
+    {
+        setEnabled(true);
+
+        if (error) {
+            Utils::showError(this, tr("Couldn't save the tracker list"), Session::errorText(*error));
+        } else {
+            close();
+        }
+    }
+
     Ui::TrackersDialog ui_{};
+    TrackerTextForm form_;
+    sigslot::scoped_connection done_connection_;
+    sigslot::scoped_connection stopped_connection_; // closes the dialog: an edit is for this session's torrents
 };
 
 int constexpr DebounceIntervalMSec = 100;
@@ -490,7 +548,7 @@ void DetailsDialog::refreshUI()
     ///
 
     tracker_model_->refresh(torrents);
-    ui_.editTrackersButton->setEnabled(details_.single_torrent() != nullptr);
+    refreshTrackerButtons();
 
     ///
     ///  Peers tab
@@ -806,92 +864,52 @@ void DetailsDialog::onIdleLimitChanged()
     Utils::updateSpinBoxFormat(ui_.idleSpin, "DetailsDialog", units_format, "minutes");
 }
 
-void DetailsDialog::onTrackerSelectionChanged()
+std::vector<tr::app::TrackerRef> DetailsDialog::selectedTrackers() const
 {
-    ui_.removeTrackerButton->setEnabled(ui_.trackersView->selectionModel()->hasSelection());
+    auto refs = std::vector<tr::app::TrackerRef>{};
+    for (auto const& index : ui_.trackersView->selectionModel()->selectedRows()) {
+        auto const inf = index.data(TrackerModel::TrackerRole).value<TrackerInfo>();
+        refs.push_back({ .torrent_id = inf.torrent_id, .announce = std::string{ inf.st.announce.sv() } });
+    }
+    return refs;
+}
+
+void DetailsDialog::refreshTrackerButtons()
+{
+    auto const actions = tr::app::tracker_actions(details_.torrents(), selectedTrackers(), remove_trackers_.pending());
+    ui_.addTrackerButton->setEnabled(actions.add);
+    ui_.editTrackersButton->setEnabled(actions.edit != nullptr);
+    ui_.removeTrackerButton->setEnabled(actions.remove);
 }
 
 void DetailsDialog::onAddTrackerClicked()
 {
-    bool ok = false;
-    auto const text_qstr = QInputDialog::getMultiLineText(
-        this,
-        tr("Add URL(s)"),
-        tr("Add tracker announce URLs, one per line:"),
-        {},
-        &ok);
-    if (!ok) {
-        return;
-    }
-
-    // for each URL entered by the user...
-    auto announce_list = tr_announce_list{};
-    announce_list.parse(text_qstr.toStdString());
-    auto url_to_ids = std::map<QString, std::set<tr_torrent_id_t>>{};
-    for (auto const& info : announce_list) {
-        // for each selected torrent...
-        auto const announce_url = Utils::qstringFromUtf8(info.announce.sv());
-        for (auto const& id : details_.ids()) {
-            // make a note if the torrent doesn't already have the URL
-            if (tracker_model_->find(id, announce_url) == -1) {
-                url_to_ids[announce_url].insert(id);
-            }
-        }
-    }
-
-    // now reverse the map so that if we're adding identical trackers
-    // to more than one torrent, that can be batched into a single call
-    auto ids_to_urls = std::map<std::set<tr_torrent_id_t>, std::set<QString>>{};
-    for (auto& [announce_url, ids] : url_to_ids) {
-        ids_to_urls[ids].insert(announce_url);
-    }
-
-    if (std::empty(ids_to_urls)) {
-        QMessageBox::warning(this, tr("Error"), tr("No new URLs found."));
-    } else {
-        for (auto const& [ids, urls] : ids_to_urls) {
-            details_.set_torrents(tr::app::TorrentList::Ids{ std::begin(ids), std::end(ids) }, TR_KEY_tracker_add, urls);
-        }
-    }
-}
-
-void DetailsDialog::onTrackerListEdited(QString const& tracker_list)
-{
-    details_.set_torrents(TR_KEY_tracker_list, tracker_list);
+    auto* const dialog = new TrackersDialog{ session_, TrackerTextForm::Mode::Add, details_.torrents(), this };
+    dialog->open();
 }
 
 void DetailsDialog::onEditTrackersClicked()
 {
-    auto const* const tor = details_.single_torrent();
-    if (tor == nullptr) {
-        return;
+    if (auto const* const tor = tr::app::tracker_actions(details_.torrents(), {}, remove_trackers_.pending()).edit;
+        tor != nullptr) {
+        auto* const dialog = new TrackersDialog{ session_, TrackerTextForm::Mode::Edit, std::span{ &tor, 1U }, this };
+        dialog->open();
     }
-
-    auto* dialog = new TrackersDialog{ Utils::qstringFromUtf8(tor->tracker_list().sv()), this };
-    dialog->setWindowTitle(TR_FORMAT("{torrent_name} - Edit Trackers", fmt::arg("torrent_name", tor->name())));
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    connect(dialog, &TrackersDialog::trackerListEdited, this, &DetailsDialog::onTrackerListEdited);
-    dialog->open();
 }
 
 void DetailsDialog::onRemoveTrackerClicked()
 {
-    // make a map of torrentIds to announce URLs to remove
-    QItemSelectionModel* selection_model = ui_.trackersView->selectionModel();
-    QModelIndexList const selected_rows = selection_model->selectedRows();
-    auto torrent_id_to_tracker_ids = std::map<int, std::set<int>>{};
+    remove_trackers_.send(tr::app::plan_tracker_remove(session_.torrents(), selectedTrackers()));
+    ui_.trackersView->selectionModel()->clearSelection(); // which refreshes the buttons
+}
 
-    for (auto const& model_index : selected_rows) {
-        auto const inf = ui_.trackersView->model()->data(model_index, TrackerModel::TrackerRole).value<TrackerInfo>();
-        torrent_id_to_tracker_ids[inf.torrent_id].insert(static_cast<int>(inf.st.id));
+void DetailsDialog::onTrackersRemoved(std::optional<tr::app::RequestError> const& error)
+{
+    refreshTrackerButtons();
+
+    if (error) {
+        Utils::showError(this, tr("Couldn't save the tracker list"), Session::errorText(*error));
     }
-
-    // batch all of a tracker's torrents into one command
-    for (auto const& [torrent_id, tracker_ids] : torrent_id_to_tracker_ids) {
-        details_.set_torrents({ torrent_id }, TR_KEY_tracker_remove, tracker_ids);
-    }
-
-    selection_model->clearSelection();
 }
 
 void DetailsDialog::initOptionsTab()
@@ -991,9 +1009,10 @@ void DetailsDialog::initTrackerTab()
         ui_.trackersView->selectionModel(),
         &QItemSelectionModel::selectionChanged,
         this,
-        &DetailsDialog::onTrackerSelectionChanged);
+        &DetailsDialog::refreshTrackerButtons);
+    trackers_removed_connection_ = remove_trackers_.done.connect_scoped(&DetailsDialog::onTrackersRemoved, this);
 
-    onTrackerSelectionChanged();
+    refreshTrackerButtons();
 }
 
 // ---
@@ -1055,5 +1074,3 @@ void DetailsDialog::onOpenRequested(std::string const& subpath, tr::app::PathKin
         }
     }
 }
-
-#include "DetailsDialog.moc"
