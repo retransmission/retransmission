@@ -406,10 +406,12 @@ TEST_F(PeerSocketUtpTest, receivedDataIsReadBeforeAcking)
     });
     accepted_->set_read_enabled(true);
 
-    ASSERT_GT(utp_write(sock_, std::data(chunk_), std::size(chunk_)), 0);
+    // one packet: libutp sends at its IPv4 MTU floor, 576 bytes, until the MTU search confirms more
+    static auto constexpr Payload = size_t{ 512U };
+    ASSERT_EQ(static_cast<ssize_t>(Payload), utp_write(sock_, std::data(chunk_), Payload));
     ASSERT_FALSE(std::empty(receiver_.inbox));
     deliverBatch(receiver_);
-    EXPECT_EQ(std::size(chunk_), n_read);
+    EXPECT_EQ(Payload, n_read);
     EXPECT_FALSE(timer_maker_.timers().front()->isRunning());
 
     // one ACK pass for the batch, and it advertises the window the read reopened
