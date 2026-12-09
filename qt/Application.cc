@@ -15,7 +15,6 @@
 
 #include <QtCore/QByteArray>
 #include <QtCore/QEventLoop>
-#include <QtCore/QFileInfo>
 #include <QtCore/QLibraryInfo>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QStandardPaths>
@@ -44,7 +43,6 @@
 
 #include <libtransmission/macros.h>
 #include <libtransmission/quark.h>
-#include <libtransmission/transmission.h> // tr_sessionGetSettingsFilename
 
 #include <libtransmission-app/closing-status.h>
 #include <libtransmission-app/interop.h>
@@ -174,9 +172,6 @@ Application::Application(
     setAttribute(Qt::AA_DontShowIconsInMenus);
 #endif
 
-    // is this the first time we've run transmission?
-    bool const first_time = !QFileInfo::exists(Utils::qstringFromUtf8(tr_sessionGetSettingsFilename(config_dir.toStdString())));
-
 #if QT_CONFIG(accessibility)
     QAccessible::installFactory(&accessibleFactory);
 #endif
@@ -237,10 +232,7 @@ Application::Application(
     });
 
     poller_->start();
-
-    if (!first_time) {
-        session_->start();
-    } else {
+    if (!session_->launch()) {
         window_->openSession();
     }
 

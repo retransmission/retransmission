@@ -197,6 +197,16 @@ void Session::start(bool const paused)
     }
 }
 
+bool Session::launch(bool const paused)
+{
+    if (!tr_sys_path_exists(tr_sessionGetSettingsFilename(config_dir_))) {
+        return false;
+    }
+
+    start(paused);
+    return true;
+}
+
 void Session::start_remote()
 {
     start_after_close_.reset(); // the latest start wins

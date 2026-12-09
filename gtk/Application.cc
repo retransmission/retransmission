@@ -529,7 +529,7 @@ void Application::Impl::on_startup()
         Glib::signal_idle().connect(sigc::mem_fun(*this, &Impl::on_shut_down_finished));
     });
 
-    core_->start(start_paused_);
+    auto const launched = core_->launch(start_paused_);
     if (core_->is_config_dir_contended()) {
         app_.quit();
         return;
@@ -573,6 +573,10 @@ void Application::Impl::on_startup()
             gtr_window_close_now(*details_);
         }
     });
+
+    if (!launched) {
+        gtr_action_activate("change-session");
+    }
 
     /* if there's no magnet link handler registered, register us */
     ensure_magnet_handler_exists();

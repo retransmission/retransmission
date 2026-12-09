@@ -106,6 +106,12 @@ public:
     // A started Session must `stop()` before it starts again.
     void start(bool paused = false);
 
+    // The start a client makes at launch: as `start()`, unless this is the first run, with
+    // no settings.json in `config_dir()`. Then it starts nothing and returns false, and the
+    // client asks the user which session to use, e.g. with its connection dialog, whose
+    // `change_source()` starts it.
+    [[nodiscard]] bool launch(bool paused = false);
+
     // Disconnects from the session, forgets its info, stats and torrents, and fires `stopped`.
     // First fires `stopping`, while edits can still reach the session,
     // then saves settings.json when it ends an embedded session;
