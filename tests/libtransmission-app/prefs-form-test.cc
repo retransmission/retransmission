@@ -11,6 +11,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <tuple> // std::ignore
 #include <utility>
 #include <vector>
 
@@ -439,6 +440,30 @@ TEST_F(AppPrefsFormTest, anotherBlocklistUpdateWaitsForTheSessionsAnswer)
     EXPECT_TRUE(form.can_update_blocklist(Url));
 }
 
+// a port edited mid-test would make its result meaningless
+TEST_F(AppPrefsFormTest, aPortTestHoldsThePortUntilItsAnswers)
+{
+    auto answers = std::vector<std::function<void()>>{};
+    auto rpc = RpcClient{ [&answers](std::function<void()> fn) { answers.push_back(std::move(fn)); } };
+    auto prefs = Prefs{};
+    auto session = Session{ std::string{}, prefs, rpc };
+    auto timer_maker = FakeTimerMaker{};
+    auto form = PrefsForm{ prefs, session, timer_maker };
+    auto keys = std::vector<tr_quark>{};
+    record(form.enabled_changed, keys);
+    EXPECT_TRUE(form.is_enabled(TR_KEY_peer_port));
+
+    form.test_port();
+    EXPECT_FALSE(form.is_enabled(TR_KEY_peer_port));
+    EXPECT_EQ(1, std::ranges::count(keys, TR_KEY_peer_port));
+
+    for (auto& answer : std::exchange(answers, {})) {
+        answer();
+    }
+    EXPECT_TRUE(form.is_enabled(TR_KEY_peer_port));
+    EXPECT_LE(2, std::ranges::count(keys, TR_KEY_peer_port));
+}
+
 // e.g. after the arrows, within the settle time
 TEST_F(AppPrefsFormTest, testingThePortCommitsTheChosenPort)
 {
@@ -448,6 +473,17 @@ TEST_F(AppPrefsFormTest, testingThePortCommitsTheChosenPort)
     form_->test_port();
 
     EXPECT_EQ(51414, prefs_.get<int>(TR_KEY_peer_port));
+}
+
+// e.g. after the arrows, within the settle time: the URL names the session's port
+TEST_F(AppPrefsFormTest, theWebClientUrlCommitsTheChosenPort)
+{
+    prefs_.set(TR_KEY_rpc_port, 9091);
+    form_->edit(TR_KEY_rpc_port, 9092);
+
+    std::ignore = form_->web_client_url();
+
+    EXPECT_EQ(9092, prefs_.get<int>(TR_KEY_rpc_port));
 }
 
 // e.g. after a mnemonic, which leaves focus in the URL field

@@ -2136,12 +2136,18 @@ TEST_F(AppSessionLifecycleTest, canOpenTheWebClientWhereOneIsServed)
     auto settings = offline_settings(sandbox_dir());
     settings.insert_or_assign(TR_KEY_rpc_enabled, false);
     tr::settings::save(tr_sessionGetSettingsFilename(sandbox_dir()), settings);
+    auto changes = 0;
+    auto const tag = session_.web_client_changed.connect_scoped([&changes] { ++changes; });
+
     session_.start();
     EXPECT_FALSE(session_.can_open_web_client());
+    EXPECT_LT(0, std::exchange(changes, 0));
     prefs_.set(TR_KEY_rpc_enabled, true);
     EXPECT_TRUE(session_.can_open_web_client());
+    EXPECT_LT(0, std::exchange(changes, 0));
     session_.stop();
     ASSERT_TRUE(pump_until_closed());
+    EXPECT_LT(0, std::exchange(changes, 0));
 
     // the pref is the embedded session's, so it says nothing about a remote one
     prefs_.set(TR_KEY_rpc_enabled, false);

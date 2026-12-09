@@ -211,6 +211,10 @@ public:
     // is enabled, a remote session's once its url is known
     [[nodiscard]] bool can_open_web_client() const;
 
+    // when `can_open_web_client()` may answer differently: as the session starts, stops or
+    // learns its type, and as the `rpc_enabled` pref changes
+    sigslot::signal<> web_client_changed;
+
     // --- the connection to a daemon, which a client shows while it has one:
     // e.g. in its window title, and with an indicator. It changes with `source_changed`
     // and `stopped`.
