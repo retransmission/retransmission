@@ -460,6 +460,122 @@ TEST_F(AppPrefsFormTest, updatingTheBlocklistCommitsTheTypedURL)
     EXPECT_EQ("https://example.com/new.gz", prefs_.get<std::string>(TR_KEY_blocklist_url));
 }
 
+// ---
+
+using AppPrefsFormBinderTest = AppPrefsFormTest;
+
+TEST_F(AppPrefsFormBinderTest, showsAPrefNowAndWheneverItChanges)
+{
+    prefs_.set(TR_KEY_speed_limit_up_enabled, false);
+    auto binder = PrefsFormBinder{ *form_ };
+    auto shown = std::vector<bool>{};
+
+    binder.show_value<bool>(TR_KEY_speed_limit_up_enabled, [&shown](bool const value) { shown.push_back(value); });
+    EXPECT_EQ(std::vector<bool>{ false }, shown);
+
+    prefs_.set(TR_KEY_speed_limit_up_enabled, true);
+    EXPECT_EQ((std::vector<bool>{ false, true }), shown);
+}
+
+// e.g. a check that emits `toggled` as it is shown the pref
+TEST_F(AppPrefsFormBinderTest, dropsTheEditsAWidgetReportsAsItIsShownItsPref)
+{
+    prefs_.set(TR_KEY_speed_limit_up_enabled, false);
+    auto binder = PrefsFormBinder{ *form_ };
+    auto echo = true;
+    binder.show_value<bool>(TR_KEY_speed_limit_up_enabled, [&binder, &echo](bool const value) {
+        if (echo) {
+            binder.edit(TR_KEY_speed_limit_up_enabled, !value);
+        }
+    });
+
+    prefs_.set(TR_KEY_speed_limit_up_enabled, true);
+    EXPECT_TRUE(prefs_.get<bool>(TR_KEY_speed_limit_up_enabled));
+
+    echo = false;
+    binder.edit(TR_KEY_speed_limit_up_enabled, false);
+    EXPECT_FALSE(prefs_.get<bool>(TR_KEY_speed_limit_up_enabled));
+}
+
+// showing a value anew can move a field's cursor, or drop digits being typed
+TEST_F(AppPrefsFormBinderTest, leavesAWidgetThatAlreadyShowsThePref)
+{
+    prefs_.set(TR_KEY_speed_limit_up, size_t{ 10 });
+    auto binder = PrefsFormBinder{ *form_ };
+    auto field = size_t{ 10 };
+    auto n_shows = 0;
+
+    binder.show_value<size_t>(
+        TR_KEY_speed_limit_up,
+        [&field] { return field; },
+        [&field, &n_shows](size_t const value) {
+            field = value;
+            ++n_shows;
+        });
+    EXPECT_EQ(0, n_shows);
+
+    prefs_.set(TR_KEY_speed_limit_up, size_t{ 20 });
+    EXPECT_EQ(1, n_shows);
+    EXPECT_EQ(20U, field);
+}
+
+TEST_F(AppPrefsFormBinderTest, aControlsStateFollowsItsEnableRule)
+{
+    prefs_.set(TR_KEY_speed_limit_up_enabled, false);
+    auto binder = PrefsFormBinder{ *form_ };
+    auto states = std::vector<ControlState>{};
+
+    binder.follow_state(TR_KEY_speed_limit_up, [&states](ControlState const& state) { states.push_back(state); });
+    prefs_.set(TR_KEY_speed_limit_up_enabled, true);
+
+    // an ungated control leaves its widget's visibility and tooltip alone
+    auto const expected = std::vector<ControlState>{ { .enabled = false }, { .enabled = true } };
+    EXPECT_EQ(expected, states);
+}
+
+TEST_F(AppPrefsFormBinderTest, aControlWhoseGateHidesItSaysWhetherToShow)
+{
+    prefs_.set(TR_KEY_show_notification_area_icon, true);
+    auto const binder = PrefsFormBinder{ *form_ };
+    auto trayless_form = PrefsForm{ prefs_, session_, timer_maker_, false };
+    auto const trayless = PrefsFormBinder{ trayless_form };
+
+    EXPECT_EQ((ControlState{ .enabled = true, .visible = true }), binder.state(TR_KEY_start_minimized));
+    EXPECT_EQ((ControlState{ .enabled = false, .visible = false }), trayless.state(TR_KEY_start_minimized));
+}
+
+TEST_F(AppPrefsFormBinderTest, aControlThatStaysSaysWhichGateIsClosed)
+{
+    prefs_.set(TR_KEY_rpc_enabled, true);
+    session_.set_session_type(Session::Type::Embedded);
+    auto binder = PrefsFormBinder{ *form_ };
+    auto states = std::vector<ControlState>{};
+
+    binder.follow_state(TR_KEY_rpc_port, [&states](ControlState const& state) { states.push_back(state); });
+    session_.set_session_type(Session::Type::Remote);
+
+    auto const expected = std::vector<ControlState>{
+        { .enabled = true, .unsupported = PrefGate::None },
+        { .enabled = false, .unsupported = PrefGate::RpcServer },
+    };
+    EXPECT_EQ(expected, states);
+}
+
+TEST_F(AppPrefsFormBinderTest, aDestroyedBinderShowsNothing)
+{
+    auto binder = std::make_unique<PrefsFormBinder>(*form_);
+    auto n_shows = 0;
+    auto n_follows = 0;
+    binder->on_value(TR_KEY_speed_limit_up_enabled, [&n_shows] { ++n_shows; });
+    binder->follow_state(TR_KEY_speed_limit_up, [&n_follows](ControlState const& /*state*/) { ++n_follows; });
+
+    binder.reset();
+    prefs_.set(TR_KEY_speed_limit_up_enabled, !prefs_.get<bool>(TR_KEY_speed_limit_up_enabled));
+
+    EXPECT_EQ(1, n_shows);
+    EXPECT_EQ(1, n_follows);
+}
+
 TEST(AppScheduleTimeTest, showsMinutesAsAClockTime)
 {
     EXPECT_EQ("00:00", schedule_time_text(0));

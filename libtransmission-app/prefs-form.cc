@@ -235,4 +235,61 @@ void PrefsForm::on_pref_changed(tr_quark const key)
     }
 }
 
+// ---
+
+PrefsFormBinder::PrefsFormBinder(PrefsForm& form)
+    : form_{ form }
+    , value_connection_{ form.value_changed.connect_scoped(&PrefsFormBinder::refresh, this) }
+    , enabled_connection_{ form.enabled_changed.connect_scoped([this](tr_quark const key) {
+        for (auto [iter, end] = followers_.equal_range(key); iter != end; ++iter) {
+            iter->second();
+        }
+    }) }
+{
+}
+
+void PrefsFormBinder::on_value(tr_quark const key, std::function<void()> show)
+{
+    auto const iter = refreshers_.emplace(key, std::move(show));
+    auto const was_refreshing = std::exchange(refreshing_, true);
+    iter->second();
+    refreshing_ = was_refreshing;
+}
+
+void PrefsFormBinder::refresh(tr_quark const key)
+{
+    auto const was_refreshing = std::exchange(refreshing_, true);
+    for (auto [iter, end] = refreshers_.equal_range(key); iter != end; ++iter) {
+        iter->second();
+    }
+    refreshing_ = was_refreshing;
+}
+
+ControlState PrefsFormBinder::state(tr_quark const key) const
+{
+    auto const gate = PrefsForm::control(key).gate;
+    auto const supported = form_.is_supported(key);
+
+    auto state = ControlState{ .enabled = form_.is_enabled(key) };
+    if (gate == PrefGate::None) {
+        return state;
+    }
+
+    if (hides_when_unsupported(gate)) {
+        state.visible = supported;
+    } else {
+        state.unsupported = supported ? PrefGate::None : gate;
+    }
+    return state;
+}
+
+void PrefsFormBinder::follow_state(tr_quark const key, std::function<void(ControlState const&)> follow)
+{
+    auto follower = [this, key, follow = std::move(follow)] {
+        follow(state(key));
+    };
+    follower();
+    followers_.emplace(key, std::move(follower));
+}
+
 } // namespace tr::app

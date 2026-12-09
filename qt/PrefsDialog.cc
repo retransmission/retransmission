@@ -7,15 +7,12 @@
 
 #include <cassert>
 #include <cstdint> // int64_t
-#include <functional>
 #include <optional>
 #include <type_traits>
-#include <utility>
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDateTime>
 #include <QtCore/QLocale>
-#include <QtCore/QSignalBlocker>
 #include <QtCore/QTime>
 
 #include <QtWidgets/QCheckBox>
@@ -71,46 +68,15 @@ void selectItemData(QComboBox* const combo, T const val)
     return time.msecsSinceStartOfDay() / (1000 * 60);
 }
 
-// A setter that leaves a widget alone when `Getter` says it already shows `value`:
-// showing a value anew moves a field's cursor, clears its undo, and drops digits being typed.
-template<auto Getter, auto Setter>
-inline constexpr auto ShowIfChanged = [](auto* const w, auto const& value) {
-    if (std::not_equal_to{}(std::invoke(Getter, w), value)) { // -Wfloat-equal flags `!=` on a `double`
-        std::invoke(Setter, w, value);
-    }
-};
-
 } // namespace
 
 // ---
 
-// Runs `setter` with the pref's value now and whenever `key` is refreshed.
-template<typename T, typename W, typename Setter>
-void PrefsDialog::addUpdater(W* const w, tr_quark const key, Setter const setter)
+// Edits the pref for `key` through the form whenever `w` emits `signal`. `w` follows the enable rule for `key`.
+template<typename T, typename W, typename Signal>
+void PrefsDialog::bindEdits(W* const w, tr_quark const key, Signal const signal)
 {
-    auto updater = [this, w, key, setter] {
-        auto const blocker = QSignalBlocker{ w };
-        std::invoke(setter, w, prefs_.get<T>(key));
-    };
-    updater();
-    updaters_.emplace(key, std::move(updater));
-}
-
-void PrefsDialog::initWidget(FreeSpaceLabel* const w, tr_quark const key)
-{
-    addUpdater<QString>(w, key, &FreeSpaceLabel::setPath);
-}
-
-// ---
-
-// Shows the pref for `key` in `w`, now and whenever `form_` refreshes it: whenever the pref changes,
-// by its own commit or elsewhere, so `setter` must leave alone a value `w` already shows (see ShowIfChanged).
-// Edits the pref through `form_` whenever `w` emits `signal`. `w` follows the enable rule for `key`.
-template<typename T, typename W, typename Setter, typename Signal>
-void PrefsDialog::bindForm(W* const w, tr_quark const key, Setter const setter, Signal const signal)
-{
-    addUpdater<T>(w, key, setter);
-    connect(w, signal, this, [this, key](T const& val) { form_.edit(key, val); });
+    connect(w, signal, this, [this, key](T const& val) { binder_.edit(key, val); });
     bindFormEnabled({ w }, key);
 }
 
@@ -118,27 +84,16 @@ void PrefsDialog::bindForm(W* const w, tr_quark const key, Setter const setter, 
 // While the session doesn't offer that control's pref, each one hides or its tooltip says why.
 void PrefsDialog::bindFormEnabled(QWidgetList const& widgets, tr_quark const key)
 {
-    auto const gate = tr::app::PrefsForm::control(key).gate;
     for (auto* const w : widgets) {
-        auto updater = std::function<void()>{};
-        if (gate == tr::app::PrefGate::None) {
-            updater = [this, w, key] {
-                w->setEnabled(form_.is_enabled(key));
-            };
-        } else if (tr::app::hides_when_unsupported(gate)) {
-            updater = [this, w, key] {
-                w->setEnabled(form_.is_enabled(key));
-                w->setVisible(form_.is_supported(key));
-            };
-        } else {
-            updater = [this, w, key, why_not = getUnsupportedText(gate), own_tooltip = w->toolTip()] {
-                w->setEnabled(form_.is_enabled(key));
-                w->setToolTip(form_.is_supported(key) ? own_tooltip : why_not);
-            };
-        }
-
-        updater();
-        enablers_.emplace(key, std::move(updater));
+        binder_.follow_state(key, [w, own_tooltip = w->toolTip()](tr::app::ControlState const& state) {
+            w->setEnabled(state.enabled);
+            if (state.visible) {
+                w->setVisible(*state.visible);
+            }
+            if (auto const gate = state.unsupported) {
+                w->setToolTip(*gate == tr::app::PrefGate::None ? own_tooltip : getUnsupportedText(*gate));
+            }
+        });
     }
 }
 
@@ -146,16 +101,17 @@ void PrefsDialog::bindFormEnabled(QWidgetList const& widgets, tr_quark const key
 template<typename T>
 void PrefsDialog::initFormCombo(QComboBox* const w, tr_quark const key)
 {
-    addUpdater<T>(w, key, &selectItemData<T>);
+    binder_.show_value<T>(key, [w](T const value) { selectItemData(w, value); });
     connect(w, qOverload<int>(&QComboBox::activated), this, [this, key, w](int const idx) {
-        form_.edit(key, static_cast<T>(w->itemData(idx).toInt()));
+        binder_.edit(key, static_cast<T>(w->itemData(idx).toInt()));
     });
     bindFormEnabled({ w }, key);
 }
 
 void PrefsDialog::initFormWidget(QCheckBox* const w, tr_quark const key)
 {
-    bindForm<bool>(w, key, &QCheckBox::setChecked, &QCheckBox::toggled);
+    binder_.show_value<bool>(key, [w](bool const checked) { w->setChecked(checked); });
+    bindEdits<bool>(w, key, &QCheckBox::toggled);
 }
 
 // a number, `T` being `int` for a QSpinBox or `double` for a QDoubleSpinBox
@@ -172,7 +128,8 @@ void PrefsDialog::initFormSpin(Spin* const w, tr_quark const key)
     // so a typed number is one edit, made when its editing finishes
     w->setKeyboardTracking(false);
 
-    bindForm<T>(w, key, ShowIfChanged<&Spin::value, &Spin::setValue>, qOverload<T>(&Spin::valueChanged));
+    binder_.show_value<T>(key, [w] { return w->value(); }, [w](T const value) { w->setValue(value); });
+    bindEdits<T>(w, key, qOverload<T>(&Spin::valueChanged));
     connect(w, &QAbstractSpinBox::editingFinished, this, [this, key] { form_.finish(key); });
 }
 
@@ -184,8 +141,8 @@ void PrefsDialog::initFormWidget(QDoubleSpinBox* const w, tr_quark const key)
 // multi-line text, which commits when focus leaves it
 void PrefsDialog::initFormWidget(QPlainTextEdit* const w, tr_quark const key)
 {
-    addUpdater<QString>(w, key, ShowIfChanged<&QPlainTextEdit::toPlainText, &QPlainTextEdit::setPlainText>);
-    connect(w, &QPlainTextEdit::textChanged, this, [this, key, w] { form_.edit(key, w->toPlainText()); });
+    binder_.show_value<QString>(key, [w] { return w->toPlainText(); }, [w](QString const& text) { w->setPlainText(text); });
+    connect(w, &QPlainTextEdit::textChanged, this, [this, key, w] { binder_.edit(key, w->toPlainText()); });
     connect(qApp, &QApplication::focusChanged, w, [this, key, w](QWidget* const old, QWidget* /*now*/) {
         if (old == w) {
             form_.finish(key);
@@ -197,7 +154,8 @@ void PrefsDialog::initFormWidget(QPlainTextEdit* const w, tr_quark const key)
 // text, e.g. a typed path, which commits on Enter or when focus leaves it
 void PrefsDialog::initFormWidget(QLineEdit* const w, tr_quark const key)
 {
-    bindForm<QString>(w, key, ShowIfChanged<&QLineEdit::text, &QLineEdit::setText>, &QLineEdit::textEdited);
+    binder_.show_value<QString>(key, [w] { return w->text(); }, [w](QString const& text) { w->setText(text); });
+    bindEdits<QString>(w, key, &QLineEdit::textEdited);
     connect(w, &QLineEdit::editingFinished, this, [this, key] { form_.finish(key); });
 }
 
@@ -208,8 +166,8 @@ void PrefsDialog::initFormWidget(PathButton* const w, tr_quark const key)
         w->setSession(session_);
     }
 
-    addUpdater<QString>(w, key, &PathButton::setPath);
-    connect(w, &PathButton::pathChanged, this, [this, key](QString const& path) { form_.choose(key, path); });
+    binder_.show_value<QString>(key, [w](QString const& path) { w->setPath(path); });
+    connect(w, &PathButton::pathChanged, this, [this, key](QString const& path) { binder_.choose(key, path); });
     bindFormEnabled({ w }, key);
 }
 
@@ -226,11 +184,11 @@ void PrefsDialog::initFormWidget(QTimeEdit* const w, tr_quark const key)
     // so a typed time is one edit, made when its editing finishes
     w->setKeyboardTracking(false);
 
-    auto const show_minutes = [](QTimeEdit* const edit, int const minutes) {
-        ShowIfChanged<&QTimeEdit::time, &QTimeEdit::setTime>(edit, timeFromMinutes(minutes));
-    };
-    addUpdater<int>(w, key, show_minutes);
-    connect(w, &QTimeEdit::timeChanged, this, [this, key](QTime const& time) { form_.edit(key, minutesFromTime(time)); });
+    binder_.show_value<int>(
+        key,
+        [w] { return minutesFromTime(w->time()); },
+        [w](int const minutes) { w->setTime(timeFromMinutes(minutes)); });
+    connect(w, &QTimeEdit::timeChanged, this, [this, key](QTime const& time) { binder_.edit(key, minutesFromTime(time)); });
     connect(w, &QAbstractSpinBox::editingFinished, this, [this, key] { form_.finish(key); });
     bindFormEnabled({ w }, key);
 }
@@ -258,8 +216,7 @@ void PrefsDialog::initRemoteTab()
         session_.launchWebInterface();
     });
     // updateWebClientButton() also follows the session
-    updaters_.emplace(TR_KEY_rpc_enabled, [this] { updateWebClientButton(); });
-    updateWebClientButton();
+    binder_.on_value(TR_KEY_rpc_enabled, [this] { updateWebClientButton(); });
 }
 
 void PrefsDialog::updateWebClientButton()
@@ -486,10 +443,7 @@ void PrefsDialog::initPrivacyTab()
     bindFormEnabled({ ui_.blocklistStatusLabel, ui_.blocklistDateLabel }, TR_KEY_blocklist_url);
 
     connect(ui_.blocklistEdit, &QLineEdit::textChanged, this, &PrefsDialog::updateBlocklistButton);
-    // a refresh sets the text with the field's signals blocked
-    updaters_.emplace(TR_KEY_blocklist_url, [this] { updateBlocklistButton(); });
-    enablers_.emplace(TR_KEY_blocklist_url, [this] { updateBlocklistButton(); });
-    updateBlocklistButton();
+    binder_.follow_state(TR_KEY_blocklist_url, [this](tr::app::ControlState const& /*state*/) { updateBlocklistButton(); });
 
     auto* cr = new ColumnResizer{ this };
     cr->addLayout(ui_.encryptionSectionLayout);
@@ -526,8 +480,6 @@ void PrefsDialog::initSeedingTab()
         Utils::updateSpinBoxFormat(ui_.idleLimitSpin, "PrefsDialog", units_format, "minutes");
     };
     connect(ui_.idleLimitSpin, qOverload<int>(&QSpinBox::valueChanged), this, update_idle_limit_format);
-    // a refresh sets the value with the spin's signals blocked
-    updaters_.emplace(TR_KEY_idle_seeding_limit, update_idle_limit_format);
     update_idle_limit_format();
 }
 
@@ -555,7 +507,9 @@ void PrefsDialog::initDownloadingTab()
     initFormWidget(ui_.trashTorrentFileCheck, TR_KEY_trash_original_torrent_files);
     initFormWidget(ui_.downloadDirButton, TR_KEY_download_dir);
     initFormWidget(ui_.downloadDirEdit, TR_KEY_download_dir);
-    initWidget(ui_.downloadDirFreeSpaceLabel, TR_KEY_download_dir);
+    binder_.show_value<QString>(TR_KEY_download_dir, [label = ui_.downloadDirFreeSpaceLabel](QString const& path) {
+        label->setPath(path);
+    });
     initFormWidget(ui_.downloadQueueSizeSpin, TR_KEY_download_queue_size);
     initFormWidget(ui_.queueStalledMinutesSpin, TR_KEY_queue_stalled_minutes);
     initFormWidget(ui_.renamePartialFilesCheck, TR_KEY_rename_partial_files);
@@ -579,8 +533,6 @@ void PrefsDialog::initDownloadingTab()
         Utils::updateSpinBoxFormat(ui_.queueStalledMinutesSpin, "PrefsDialog", units_format, "minutes_ago");
     };
     connect(ui_.queueStalledMinutesSpin, qOverload<int>(&QSpinBox::valueChanged), this, update_queue_stalled_format);
-    // a refresh sets the value with the spin's signals blocked
-    updaters_.emplace(TR_KEY_queue_stalled_minutes, update_queue_stalled_format);
     update_queue_stalled_format();
 }
 
@@ -610,9 +562,6 @@ PrefsDialog::PrefsDialog(Session& session, Prefs& prefs, QWidget* const parent)
 {
     ui_.setupUi(this);
     setWindowTitle(Utils::withAppName(windowTitle()));
-
-    form_value_connection_ = form_.value_changed.connect_scoped(&PrefsDialog::refreshPref, this);
-    form_enabled_connection_ = form_.enabled_changed.connect_scoped(&PrefsDialog::refreshEnabled, this);
 
     initSpeedTab();
     initDownloadingTab();
@@ -669,19 +618,5 @@ void PrefsDialog::updateBlocklistLabel()
         auto const date = QDateTime::fromSecsSinceEpoch(info.updated_at.time_since_epoch().count());
         ui_.blocklistDateLabel->setText(
             TR_FORMAT("Blocklist last updated {date}", fmt::arg("date", date.toString(Qt::TextDate))));
-    }
-}
-
-void PrefsDialog::refreshPref(tr_quark const key)
-{
-    for (auto [iter, end] = updaters_.equal_range(key); iter != end; ++iter) {
-        iter->second();
-    }
-}
-
-void PrefsDialog::refreshEnabled(tr_quark const key)
-{
-    for (auto [iter, end] = enablers_.equal_range(key); iter != end; ++iter) {
-        iter->second();
     }
 }

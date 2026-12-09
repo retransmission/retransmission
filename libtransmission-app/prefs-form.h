@@ -320,6 +320,11 @@ public:
     // the control for `key`; warns and asserts if `PrefControls` has none
     [[nodiscard]] static PrefControl const& control(tr_quark key);
 
+    [[nodiscard]] constexpr Prefs const& prefs() const noexcept
+    {
+        return prefs_;
+    }
+
     // whether the control for `key` can edit its pref here: its `gate` is open
     [[nodiscard]] bool is_supported(tr_quark key) const;
 
@@ -388,6 +393,100 @@ private:
     sigslot::scoped_connection stopping_connection_;
     sigslot::scoped_connection blocklist_update_connection_;
     sigslot::scoped_connection type_changed_connection_;
+};
+
+// How a widget follows the enable rule of the control for a key, and that control's gate.
+struct ControlState {
+    bool enabled = false; // `PrefsForm::is_enabled()`
+
+    // NOLINTBEGIN(readability-redundant-member-init): lets designated initializers omit them
+
+    // for a control whose gate hides it while closed: whether to show it; nullopt leaves it as it is
+    std::optional<bool> visible = {};
+
+    // for a control that stays and says why while its gate is closed: that gate,
+    // or `PrefGate::None` while it is open, when the widget shows its own tooltip; nullopt for the rest
+    std::optional<PrefGate> unsupported = {};
+
+    // NOLINTEND(readability-redundant-member-init)
+
+    [[nodiscard]] bool operator==(ControlState const&) const = default;
+};
+
+// Binds a preferences dialog's widgets to a `PrefsForm`. The toolkit gives each widget's get and set; this
+// - shows each pref in its widgets now, and whenever the form refreshes it;
+// - drops the edits that widgets report while it shows a pref, since that change isn't the user's;
+// - tells each widget, now and whenever it may change, how its control's enable rule and gate look.
+class PrefsFormBinder
+{
+public:
+    // `form` must outlive this object
+    explicit PrefsFormBinder(PrefsForm& form);
+    PrefsFormBinder(PrefsFormBinder&&) = delete;
+    PrefsFormBinder(PrefsFormBinder const&) = delete;
+    PrefsFormBinder& operator=(PrefsFormBinder&&) = delete;
+    PrefsFormBinder& operator=(PrefsFormBinder const&) = delete;
+    ~PrefsFormBinder() = default;
+
+    // `PrefsForm::edit()`, unless a widget is being shown its pref
+    template<typename T>
+    void edit(tr_quark const key, T const& value)
+    {
+        if (!refreshing_) {
+            form_.edit(key, value);
+        }
+    }
+
+    // `PrefsForm::choose()`, unless a widget is being shown its pref
+    template<typename T>
+    void choose(tr_quark const key, T const& value)
+    {
+        if (!refreshing_) {
+            form_.choose(key, value);
+        }
+    }
+
+    // Runs `show` now, and whenever the form refreshes `key`, e.g. to redraw a widget that follows the pref.
+    void on_value(tr_quark key, std::function<void()> show);
+
+    // Passes `show` the pref for `key`, a `T`, now and whenever the form refreshes it.
+    template<typename T, typename Show>
+    void show_value(tr_quark const key, Show show)
+    {
+        on_value(key, [&prefs = form_.prefs(), key, show = std::move(show)] { show(prefs.get<T>(key)); });
+    }
+
+    // As above, but only while `shown()`, what the widget shows, differs from the pref:
+    // showing a value anew can move a field's cursor, or drop digits being typed.
+    template<typename T, typename Shown, typename Show>
+    void show_value(tr_quark const key, Shown shown, Show show)
+    {
+        on_value(key, [&prefs = form_.prefs(), key, shown = std::move(shown), show = std::move(show)] {
+            // -Wfloat-equal flags `!=` on a `double`
+            if (auto const value = prefs.get<T>(key); std::not_equal_to{}(shown(), value)) {
+                show(value);
+            }
+        });
+    }
+
+    // the state of the control for `key`
+    [[nodiscard]] ControlState state(tr_quark key) const;
+
+    // Passes `follow` the state of the control for `key` now, and whenever it may change.
+    void follow_state(tr_quark key, std::function<void(ControlState const&)> follow);
+
+private:
+    void refresh(tr_quark key);
+
+    PrefsForm& form_;
+
+    // by the key of the control each one serves
+    std::multimap<tr_quark, std::function<void()>> refreshers_;
+    std::multimap<tr_quark, std::function<void()>> followers_;
+    bool refreshing_ = false;
+
+    sigslot::scoped_connection value_connection_;
+    sigslot::scoped_connection enabled_connection_;
 };
 
 } // namespace tr::app
