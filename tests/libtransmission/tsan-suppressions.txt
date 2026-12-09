@@ -16,9 +16,6 @@ race:tr_torrentStartNow(
 # TSan: `tr_torrentNew()` registers the torrent on the caller's thread
 race:tr_torrentNew(
 
-# Not on the board yet: `tr_torrentRemove()` writes torrent state on the caller's thread
-race:tr_torrentRemove(
-
 # TSan: Per-torrent bandwidth setters change torrent state on the caller's thread
 race:tr_torrentSetRatioMode(
 race:tr_torrentUseSessionLimits(

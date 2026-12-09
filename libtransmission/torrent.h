@@ -10,6 +10,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef> // size_t
 #include <cstdint> // uint64_t, uint16_t
 #include <ctime>
@@ -872,9 +873,9 @@ struct tr_torrent {
     // Whether `tr_torrentRemove()` has been called. Set on the caller's thread,
     // before the session thread queues the removal, so RPC leaves the torrent
     // out of its replies from then on, even one that runs in between.
-    [[nodiscard]] constexpr auto is_deleting() const noexcept
+    [[nodiscard]] auto is_deleting() const noexcept
     {
-        return is_deleting_;
+        return is_deleting_.load();
     }
 
     constexpr void stop_soon() noexcept
@@ -1576,7 +1577,7 @@ private:
     // Saved in the resume file, so a restart can finish what a kill interrupts.
     bool completion_move_pending_ = false;
 
-    bool is_deleting_ = false;
+    std::atomic<bool> is_deleting_ = false;
     bool removal_queued_ = false;
     bool pending_stop_close_ = false;
     bool is_dirty_ = false;
