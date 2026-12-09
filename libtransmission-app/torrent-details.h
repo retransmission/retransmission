@@ -70,7 +70,9 @@ struct TorrentLabels {
 // A details dialog's Labels field: what it shows, and what an edit sends.
 // - It shows the labels that every torrent has, joined by ", ".
 // - It takes no edits while their labels differ, or until it has shown a torrent's.
-// - An edit goes to every torrent when its text names other labels than the field showed.
+// - An edit goes to every torrent when its text names other labels than the field holds:
+//   the ones it showed, or the ones it last sent. So committing the same text twice,
+//   e.g. on focus-out and then on close, sends it once.
 class LabelsField
 {
 public:
@@ -95,8 +97,9 @@ public:
         return labels_ && !labels_->mixed;
     }
 
-    // The user left the field holding `text`. Returns the labels to send to every torrent, if any.
-    [[nodiscard]] std::optional<std::vector<std::string>> commit(std::string_view text) const;
+    // The user left the field holding `text`. Returns the labels to send to every
+    // torrent, if any, which the field then holds.
+    [[nodiscard]] std::optional<std::vector<std::string>> commit(std::string_view text);
 
     // The labels that `text` names: split at each ',', which no label holds, trimmed of
     // whitespace, and without empty ones.
@@ -151,7 +154,7 @@ public:
 
     // Sends what `field`, now holding `text`, commits to the shown torrents through
     // `set_torrents()`. Sends nothing when no shown torrent is in the list.
-    void set_labels(LabelsField const& field, std::string_view text);
+    void set_labels(LabelsField& field, std::string_view text);
 
     // `Session::set_torrents()` for the shown torrents, which `edits_pending()` counts until the session answers
     template<typename Val>

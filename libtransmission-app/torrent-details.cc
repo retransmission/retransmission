@@ -51,19 +51,21 @@ std::string LabelsField::text() const
     return fmt::format("{}", fmt::join(labels_->labels, ", "));
 }
 
-std::optional<std::vector<std::string>> LabelsField::commit(std::string_view const text) const
+std::optional<std::vector<std::string>> LabelsField::commit(std::string_view const text)
 {
     if (!editable()) {
         return {};
     }
 
-    // against the shown labels as `parse()` reads them, so an untouched field sends
+    // against the held labels as `parse()` reads them, so an untouched field sends
     // nothing even when a label has surrounding whitespace
-    if (auto typed = parse(text); typed != parse(this->text())) {
-        return typed;
+    auto typed = parse(text);
+    if (typed == parse(this->text())) {
+        return {};
     }
 
-    return {};
+    labels_->labels = typed;
+    return typed;
 }
 
 std::vector<std::string> LabelsField::parse(std::string_view text)
@@ -166,7 +168,7 @@ std::optional<TorrentLabels> TorrentDetails::labels() const
     return result;
 }
 
-void TorrentDetails::set_labels(LabelsField const& field, std::string_view const text)
+void TorrentDetails::set_labels(LabelsField& field, std::string_view const text)
 {
     if (std::empty(torrents())) {
         return;

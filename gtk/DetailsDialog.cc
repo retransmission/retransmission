@@ -285,6 +285,7 @@ private:
     void refreshTitle(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshInfo(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshLabels();
+    void commitLabels();
     void refreshPeers(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshTracker(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshFiles();
@@ -745,6 +746,11 @@ void DetailsDialog::Impl::refreshLabels()
     labels_entry_->set_sensitive(!mixed);
 }
 
+void DetailsDialog::Impl::commitLabels()
+{
+    details_.set_labels(labels_field_, labels_entry_->get_text().raw());
+}
+
 void DetailsDialog::Impl::info_page_init(Glib::RefPtr<Gtk::Builder> const& builder)
 {
     comment_buffer_ = Gtk::TextBuffer::create();
@@ -752,6 +758,8 @@ void DetailsDialog::Impl::info_page_init(Glib::RefPtr<Gtk::Builder> const& build
     tw->set_buffer(comment_buffer_);
 
     labels_entry_ = gtr_get_widget<Gtk::Entry>(builder, "labels_entry");
+    labels_entry_->signal_activate().connect(sigc::mem_fun(*this, &Impl::commitLabels));
+    gtr_widget_on_focus_leave(*labels_entry_, [this] { commitLabels(); });
     refreshLabels();
 }
 
@@ -1817,18 +1825,15 @@ DetailsDialog::Impl::Impl(
     dialog_.signal_size_allocate().connect(sigc::hide<0>(sigc::mem_fun(*this, &Impl::on_details_window_size_allocated)));
 #endif
 
-    // The Close button keeps a labels edit; closing the window otherwise drops it.
-    // Connected first, since closing destroys this.
-    dialog_.signal_response().connect([this](int const response) {
-        if (response == TR_GTK_RESPONSE_TYPE(CLOSE)) {
-            details_.set_labels(labels_field_, labels_entry_->get_text().raw());
-        }
-    });
     dialog_.signal_response().connect(sigc::hide<0>(sigc::mem_fun(dialog_, &DetailsDialog::close)));
 
-    // Closing destroys the dialog, this Impl before its widgets, so take the focus
-    // off a spin while this lives: a spin commits typed text on focus-out.
-    gtr_window_on_close(dialog_, [this] { dialog_.unset_focus(); });
+    // Closing destroys the dialog, this Impl before its widgets, so commit the labels
+    // and take the focus off a spin while this lives: a spin, like the labels entry,
+    // commits typed text on focus-out.
+    gtr_window_on_close(dialog_, [this] {
+        commitLabels();
+        dialog_.unset_focus();
+    });
 
     info_page_init(builder);
     peer_page_init(builder);

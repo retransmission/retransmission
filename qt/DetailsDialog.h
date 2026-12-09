@@ -95,7 +95,7 @@ private slots:
     void refreshUI();
 
     // Details tab
-    void onButtonBoxClicked(QAbstractButton* button);
+    void commitLabels();
 
     // Tracker tab
     void onAddTrackerClicked();
