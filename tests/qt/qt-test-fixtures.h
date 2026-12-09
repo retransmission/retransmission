@@ -19,7 +19,8 @@
 #include <libtransmission/transmission.h>
 #include <libtransmission/variant.h>
 
-#include "TrQtInit.h"
+#include <libtransmission-app/app.h>
+
 #include "VariantHelpers.h"
 
 // QCOMPARE_EQ / QCOMPARE_NE only exist in Qt >= 6.3, but Transmission still
@@ -101,7 +102,7 @@ class BasicTest
 public:
     BasicTest()
     {
-        trqt::trqt_init();
+        tr::app::init();
     }
 
     BasicTest(BasicTest&&) = delete;

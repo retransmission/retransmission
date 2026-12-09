@@ -8,7 +8,6 @@
 #include "FilterBar.h"
 #include "GtkCompat.h"
 #include "Prefs.h"
-#include "PrefsDialog.h"
 #include "Session.h"
 #include "Torrent.h"
 #include "Utils.h"

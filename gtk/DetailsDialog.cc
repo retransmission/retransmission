@@ -1852,11 +1852,6 @@ void DetailsDialog::set_torrents(std::vector<tr_torrent_id_t> const& ids)
     impl_->set_torrents(ids);
 }
 
-void DetailsDialog::refresh()
-{
-    impl_->refresh();
-}
-
 void DetailsDialog::Impl::set_torrents(std::vector<tr_torrent_id_t> const& ids)
 {
     if (details_.set_ids(ids)) {

@@ -93,12 +93,6 @@ void gtr_warning(std::string const& message)
     g_warning("%s", message.c_str());
 }
 
-void gtr_error(std::string const& message)
-{
-    // NOLINTNEXTLINE(*-vararg)
-    g_error("%s", message.c_str());
-}
-
 void gtr_run_on_ui_thread(std::function<void()> func)
 {
     // g_idle_add_full() is thread-safe, and the one copy of `func` moves to the heap here

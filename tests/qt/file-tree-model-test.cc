@@ -17,10 +17,10 @@
 #include <libtransmission/transmission.h>
 #include <libtransmission/types.h>
 
+#include <libtransmission-app/app.h>
 #include <libtransmission-app/torrent.h>
 
 #include "FileTreeModel.h"
-#include "TrQtInit.h"
 #include "qt-test-fixtures.h"
 
 Q_DECLARE_METATYPE(std::vector<tr_file_index_t>)
@@ -187,7 +187,7 @@ private slots:
 
 int main(int argc, char** argv)
 {
-    trqt::trqt_init();
+    tr::app::init();
     auto const app = QApplication{ argc, argv };
     auto test = FileTreeModelTest{};
     return QTest::qExec(&test, argc, argv);

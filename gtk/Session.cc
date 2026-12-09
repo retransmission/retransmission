@@ -5,7 +5,6 @@
 #include "Session.h"
 
 #include "Notify.h"
-#include "PrefsDialog.h"
 #include "SortListModel.hh"
 #include "Torrent.h"
 #include "TorrentSorter.h"

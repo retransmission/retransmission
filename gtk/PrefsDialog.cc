@@ -18,6 +18,7 @@
 #include <libtransmission-app/prefs.h>
 #include <libtransmission-app/rpc-client.h>
 
+#include <libtransmission/string-utils.h>
 #include <libtransmission/transmission.h>
 #include <libtransmission/types.h>
 
@@ -815,7 +816,7 @@ Glib::RefPtr<Gtk::ListStore> RemotePage::whitelist_tree_model_new(std::string co
     std::string s;
 
     while (std::getline(stream, s, ',')) {
-        s = gtr_str_strip(s);
+        s = std::string{ tr_strv_strip(s) };
 
         if (s.empty()) {
             continue;
