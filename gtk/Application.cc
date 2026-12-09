@@ -134,7 +134,8 @@ public:
     Impl& operator=(Impl const&) = delete;
     ~Impl() = default;
 
-    void open_files(std::vector<Glib::RefPtr<Gio::File>> const& files);
+    // files this instance was handed, e.g. on its command line, added with the launch's flags
+    void open_handed_files(std::vector<Glib::RefPtr<Gio::File>> const& files);
     [[nodiscard]] bool add_wire_metainfo(std::string_view metainfo);
 
     void on_startup();
@@ -216,6 +217,7 @@ private:
 
     // what this launch's flags choose for the adds this instance is handed
     [[nodiscard]] tr::app::AddOptions handed_add_options() const;
+    void open_files(std::vector<Glib::RefPtr<Gio::File>> const& files, tr::app::AddOptions const& options = {});
 
     void on_add_prompt(tr::app::AddData const& add, tr::app::AddOptions const& options);
     void on_add_report(tr::app::Session::AddReport const& report);
@@ -613,13 +615,16 @@ tr::app::AddOptions Application::Impl::handed_add_options() const
     return options;
 }
 
-void Application::Impl::open_files(std::vector<Glib::RefPtr<Gio::File>> const& files)
+void Application::Impl::open_handed_files(std::vector<Glib::RefPtr<Gio::File>> const& files)
+{
+    open_files(files, handed_add_options());
+}
+
+void Application::Impl::open_files(std::vector<Glib::RefPtr<Gio::File>> const& files, tr::app::AddOptions const& options)
 {
     if (is_shutting_down()) {
         return;
     }
-
-    auto const options = handed_add_options();
 
     for (auto const& file : files) {
         if (!core_->request_add(tr::app::AddData{ gtr_add_key(file) }, tr::app::Session::AddPrompt::FromPrefs, options)) {
@@ -633,7 +638,7 @@ void Application::on_open(std::vector<Glib::RefPtr<Gio::File>> const& files, Gli
     Gtk::Application::on_open(files, hint);
 
     if (!impl_->configDirIsContended()) {
-        impl_->open_files(files);
+        impl_->open_handed_files(files);
     }
 }
 
