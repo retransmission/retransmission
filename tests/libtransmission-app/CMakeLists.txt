@@ -25,6 +25,7 @@ target_sources(libtransmission-app-test
 		prefs-test.cc
 		remove-prompt-test.cc
 		rpc-client-test.cc
+		rpc-whitelist-test.cc
 		session-poller-test.cc
 		session-source-test.cc
 		session-test.cc

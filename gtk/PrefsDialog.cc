@@ -18,8 +18,8 @@
 #include <libtransmission-app/prefs-form.h>
 #include <libtransmission-app/prefs.h>
 #include <libtransmission-app/rpc-client.h>
+#include <libtransmission-app/rpc-whitelist.h>
 
-#include <libtransmission/string-utils.h>
 #include <libtransmission/transmission.h>
 #include <libtransmission/types.h>
 
@@ -54,7 +54,6 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -782,9 +781,12 @@ public:
     ~RemotePage() override = default;
 
 private:
-    // the list's addresses, as the comma-separated pref holds them
+    // every row's address, including a new row's empty one
+    [[nodiscard]] std::vector<std::string> whitelist_entries() const;
+    // the list's addresses, as the pref holds them
     [[nodiscard]] std::string whitelist_text() const;
     void onAddressEdited(Glib::ustring const& path, Glib::ustring const& address);
+    void drop_empty_rows();
     void onAddWhitelistClicked();
     void onRemoveWhitelistClicked();
     void refresh_remove_button();
@@ -814,54 +816,63 @@ Glib::RefPtr<Gtk::ListStore> RemotePage::whitelist_tree_model_new(std::string co
 {
     auto store = Gtk::ListStore::create(whitelist_cols);
 
-    std::istringstream stream(whitelist);
-    std::string s;
-
-    while (std::getline(stream, s, ',')) {
-        s = std::string{ tr_strv_strip(s) };
-
-        if (s.empty()) {
-            continue;
-        }
-
-        auto const iter = store->append();
-        (*iter)[whitelist_cols.address] = s;
+    for (auto const& entry : tr::app::rpc_whitelist_entries(whitelist)) {
+        (*store->append())[whitelist_cols.address] = entry;
     }
 
     return store;
 }
 
+std::vector<std::string> RemotePage::whitelist_entries() const
+{
+    auto entries = std::vector<std::string>{};
+    for (auto const& row : store_->children()) {
+        entries.emplace_back(row.get_value(whitelist_cols.address));
+    }
+
+    return entries;
+}
+
 std::string RemotePage::whitelist_text() const
 {
-    std::ostringstream gstr;
-
-    for (auto const& row : store_->children()) {
-        gstr << row.get_value(whitelist_cols.address) << ",";
-    }
-
-    auto str = gstr.str();
-    if (!str.empty()) {
-        str.resize(str.size() - 1); /* remove the trailing comma */
-    }
-
-    return str;
+    auto entries = whitelist_entries();
+    std::erase(entries, std::string{});
+    return tr::app::rpc_whitelist_text(entries);
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 void RemotePage::onAddressEdited(Glib::ustring const& path, Glib::ustring const& address)
 {
-    if (auto const iter = store_->get_iter(path); iter) {
-        (*iter)[whitelist_cols.address] = address;
+    auto const iter = store_->get_iter(path);
+    if (!iter) {
+        return;
     }
 
+    // a refused address leaves an old row as it was, and drops a new one
+    auto entries = whitelist_entries();
+    auto const index = static_cast<size_t>(Gtk::TreePath{ path }.front());
+    if (!tr::app::set_rpc_whitelist_entry(entries, index, address.raw())) {
+        drop_empty_rows();
+        return;
+    }
+
+    (*iter)[whitelist_cols.address] = entries[index];
     form().choose(TR_KEY_rpc_whitelist, whitelist_text());
+}
+
+// a new row is empty until the user names its address
+void RemotePage::drop_empty_rows()
+{
+    for (auto iter = store_->children().begin(); iter != store_->children().end();) {
+        iter = iter->get_value(whitelist_cols.address).empty() ? store_->erase(iter) : std::next(iter);
+    }
+
+    refresh_remove_button();
 }
 
 void RemotePage::onAddWhitelistClicked()
 {
     auto const iter = store_->append();
-    (*iter)[whitelist_cols.address] = "0.0.0.0";
-
     view_->set_cursor(store_->get_path(iter), *view_->get_column(0), true);
 }
 
@@ -934,6 +945,7 @@ RemotePage::RemotePage(
 
     auto* r = Gtk::make_managed<Gtk::CellRendererText>();
     r->signal_edited().connect(sigc::mem_fun(*this, &RemotePage::onAddressEdited));
+    r->signal_editing_canceled().connect([this] { drop_empty_rows(); });
     r->property_editable() = true;
     auto* c = Gtk::make_managed<Gtk::TreeViewColumn>("", *r);
     c->add_attribute(r->property_text(), whitelist_cols.address);
