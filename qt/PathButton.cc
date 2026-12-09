@@ -18,6 +18,8 @@
 #include <QtWidgets/QStyleOptionToolButton>
 #include <QtWidgets/QStylePainter>
 
+#include <libtransmission-app/session.h>
+
 #include "Utils.h"
 
 PathButton::PathButton(QWidget* parent)
@@ -72,6 +74,15 @@ void PathButton::setRecentPaths(QStringList const& paths)
     rebuildMenu();
 }
 
+void PathButton::setSession(tr::app::Session& session)
+{
+    stopped_connection_ = session.stopped.connect_scoped([this] {
+        if (!dialog_.isNull()) {
+            dialog_->reject();
+        }
+    });
+}
+
 QSize PathButton::sizeHint() const
 {
     auto const sh = QToolButton::sizeHint();
@@ -106,7 +117,7 @@ void PathButton::paintEvent(QPaintEvent* /*event*/)
     painter.drawComplexControl(QStyle::CC_ToolButton, option);
 }
 
-void PathButton::onClicked() const
+void PathButton::onClicked()
 {
     auto* dialog = new QFileDialog{ window(), effectiveTitle() };
     dialog->setFileMode(isDirMode() ? QFileDialog::Directory : QFileDialog::ExistingFile);
@@ -132,6 +143,7 @@ void PathButton::onClicked() const
 
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->open();
+    dialog_ = dialog;
 }
 
 void PathButton::onFileSelected(QString const& path)

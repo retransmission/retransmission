@@ -168,6 +168,9 @@ public:
 private:
     void on_clicked();
     void show_dialog();
+    void on_dialog_response(int response);
+    // hides the file chooser, if it is open, with no response
+    void close_dialog();
     void commit_entry();
     // sets the text field's text, which `text_edited_` doesn't report: the user didn't type it
     void set_entry_text(std::string const& text);
@@ -196,6 +199,8 @@ private:
     Gtk::Label* const label_ = Gtk::make_managed<Gtk::Label>();
     Gtk::Image* const mode_ = Gtk::make_managed<Gtk::Image>();
     Gtk::Popover popover_;
+    // the file chooser while it is open
+    Glib::RefPtr<Gtk::FileChooserNative> dialog_;
 
     // typing a path
     Gtk::Entry* const entry_ = Gtk::make_managed<Gtk::Entry>();
@@ -271,6 +276,9 @@ PathButton::Impl::Impl(PathButton& widget)
 
 PathButton::Impl::~Impl()
 {
+    // a native chooser isn't the window's child, so closing the window leaves it open
+    close_dialog();
+
     entry_menu_destroy_conn_.disconnect();
     popover_destroy_conn_.disconnect();
     tr_popover_unparent(entry_menu_);
@@ -307,7 +315,13 @@ void PathButton::Impl::set_session(Glib::RefPtr<Session> const& core)
     };
     follow();
     type_changed_tag_ = core->type_changed.connect_scoped(follow);
-    stopped_tag_ = core->stopped.connect_scoped([this] { set_entry_text(current_file_); });
+    // a pick or typed path from before the stop would go to the next session, maybe on another machine
+    stopped_tag_ = core->stopped.connect_scoped([this] {
+        close_dialog();
+        popover_.popdown();
+        entry_menu_.popdown();
+        set_entry_text(current_file_);
+    });
 }
 
 void PathButton::Impl::set_activates_default(bool const value)
@@ -437,31 +451,40 @@ void PathButton::Impl::show_dialog()
 {
     auto const title = title_.get_value();
 
-    auto dialog = Gtk::FileChooserNative::create(
+    dialog_ = Gtk::FileChooserNative::create(
         !title.empty() ? title : _("Select File"),
         action_.get_value(),
         _("_Open"),
         _("_Cancel"));
-    dialog->set_transient_for(gtr_widget_get_window(widget_));
-    dialog->set_modal(true);
+    dialog_->set_transient_for(gtr_widget_get_window(widget_));
+    dialog_->set_modal(true);
 
     if (!current_file_.empty()) {
-        dialog->set_file(Gio::File::create_for_path(current_file_));
+        dialog_->set_file(Gio::File::create_for_path(current_file_));
     }
 
     for (auto const& filter : filters_) {
-        dialog->add_filter(filter);
+        dialog_->add_filter(filter);
     }
 
-    dialog->signal_response().connect([this, dialog](int response) mutable {
-        if (response == TR_GTK_RESPONSE_TYPE(ACCEPT)) {
-            set_filename(dialog->get_file()->get_path());
-        }
+    dialog_->signal_response().connect(sigc::mem_fun(*this, &Impl::on_dialog_response));
+    dialog_->show();
+}
 
-        dialog.reset();
-    });
+void PathButton::Impl::on_dialog_response(int const response)
+{
+    auto const dialog = std::exchange(dialog_, {});
 
-    dialog->show();
+    if (response == TR_GTK_RESPONSE_TYPE(ACCEPT)) {
+        set_filename(dialog->get_file()->get_path());
+    }
+}
+
+void PathButton::Impl::close_dialog()
+{
+    if (auto const dialog = std::exchange(dialog_, {})) {
+        gtk_native_dialog_destroy(GTK_NATIVE_DIALOG(dialog->gobj()));
+    }
 }
 
 void PathButton::Impl::update()

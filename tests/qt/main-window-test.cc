@@ -3,18 +3,31 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <ctime>
 #include <memory>
 
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QLabel>
+#include <QMetaObject>
+#include <QPointer>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
+#include <QWidget>
 
+#include <libtransmission/quark.h>
+
+#include <libtransmission-app/torrent-list.h>
+
+#include "DetailsDialog.h"
 #include "MainWindow.h"
 #include "Prefs.h"
 #include "RpcClient.h"
 #include "Session.h"
 #include "TorrentModel.h"
+
+#include "../libtransmission-app/torrent-get-helpers.h"
 
 namespace
 {
@@ -29,6 +42,8 @@ private slots:
     void presentsAWindowThatIsAlreadyShowing();
     void placesTheActivationTokenWhereTheWaylandBackendLooks();
     void namesTheDaemonItIsConnectedTo();
+    void aRemovePromptClosesWhenTheSessionStops();
+    void theDetailsDialogClosesWhenTheSessionStops();
 
 private:
     // Built per test so neither one inherits the other's window state.
@@ -129,6 +144,63 @@ void MainWindowTest::namesTheDaemonItIsConnectedTo()
     client->session.stop();
     QVERIFY(!label->isVisibleTo(&client->window));
     QTRY_VERIFY(!client->window.windowTitle().contains(QStringLiteral("9092")));
+}
+
+// e.g. a switch to another session, whose torrent 1 is another torrent
+void MainWindowTest::aRemovePromptClosesWhenTheSessionStops()
+{
+    auto dir = QTemporaryDir{};
+    QVERIFY(dir.isValid());
+
+    auto client = std::make_unique<Client>(dir.path());
+
+    client->session.torrents().update(
+        make_args(make_list(make_row(1))),
+        tr::app::TorrentList::Coverage::Partial,
+        std::time(nullptr));
+
+    auto* const view = client->window.findChild<QAbstractItemView*>(QStringLiteral("listView"));
+    QVERIFY(view != nullptr);
+    if (view == nullptr) {
+        return;
+    }
+    view->selectAll();
+
+    // The prompt waits for an answer in a nested event loop, where this stops the session.
+    auto stopped_while_asking = false;
+    auto left_open = false;
+    QTimer::singleShot(0, &client->window, [&client, &stopped_while_asking, &left_open] {
+        stopped_while_asking = QApplication::activeModalWidget() != nullptr;
+        client->session.stop();
+
+        // rather than hang the test, close a prompt that outlived the stop
+        if (auto* const prompt = QApplication::activeModalWidget(); prompt != nullptr) {
+            left_open = true;
+            prompt->close();
+        }
+    });
+
+    client->window.removeSelected();
+
+    QVERIFY(stopped_while_asking);
+    QVERIFY(!left_open);
+}
+
+// e.g. a switch to another session, whose torrent 1 is another torrent
+void MainWindowTest::theDetailsDialogClosesWhenTheSessionStops()
+{
+    auto dir = QTemporaryDir{};
+    QVERIFY(dir.isValid());
+
+    auto client = std::make_unique<Client>(dir.path());
+
+    QVERIFY(QMetaObject::invokeMethod(&client->window, "openProperties"));
+    auto const dialog = QPointer<DetailsDialog>{ client->window.findChild<DetailsDialog*>() };
+    QVERIFY(!dialog.isNull());
+
+    client->session.stop();
+
+    QTRY_VERIFY(dialog.isNull());
 }
 
 } // namespace

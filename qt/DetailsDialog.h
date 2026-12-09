@@ -135,6 +135,7 @@ private:
     QIcon const icon_encrypted_ = QIcon{ QStringLiteral(":/icons/encrypted.svg") };
 
     sigslot::scoped_connection details_changed_connection_;
+    sigslot::scoped_connection stopped_connection_;
 
     static int prev_tab_index;
 };

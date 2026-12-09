@@ -59,4 +59,5 @@ private:
 
     sigslot::scoped_connection type_changed_connection_;
     sigslot::scoped_connection recent_paths_connection_;
+    sigslot::scoped_connection stopped_connection_;
 };

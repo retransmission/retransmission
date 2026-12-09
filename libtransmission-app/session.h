@@ -172,6 +172,11 @@ public:
     sigslot::signal<> reconnected; // a remote reply ended a network error; caches are cleared
     // as `stop()` or `shut_down()` begins to end the session: the last moment to send it an edit
     sigslot::signal<> stopping;
+    // The session has ended, e.g. for a switch to another (`change_source()`). The next one
+    // numbers its torrents anew and may be on another machine, so a dialog that holds this
+    // session's torrent ids or folders closes, as does a file chooser picking one of its paths.
+    // Preferences stay open, and `PrefsForm` shows the next session's values as they arrive.
+    // A daemon that restarts doesn't stop the session.
     sigslot::signal<> stopped;
     // what an embedded session's close is waiting for, about twice a second until it finishes
     sigslot::signal<tr_disk_activity const&> closing_progress;

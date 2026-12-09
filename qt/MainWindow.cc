@@ -455,7 +455,6 @@ void MainWindow::openProperties()
 void MainWindow::setLocation()
 {
     auto* d = new RelocateDialog{ session_, getSelectedTorrents(), this };
-    d->setAttribute(Qt::WA_DeleteOnClose, true);
     d->show();
 }
 
@@ -1217,6 +1216,8 @@ void MainWindow::removeTorrents(bool const delete_files)
     auto* spacer = new QSpacerItem{ 450, 0, QSizePolicy::Minimum, QSizePolicy::Expanding };
     layout->addItem(spacer, layout->rowCount(), 0, 1, layout->columnCount());
 
+    // the ids name torrents in this session only
+    auto const stopped_connection = session_.stopped.connect_scoped([&msg_box] { msg_box.reject(); });
     if (msg_box.exec() == QMessageBox::Ok) {
         ui_.listView->selectionModel()->clear();
         session_.remove_torrents(std::move(ids), delete_files);
