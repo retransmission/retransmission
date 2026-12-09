@@ -13,7 +13,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utility> // std::cmp_less
+#include <utility> // std::cmp_less, std::exchange
 
 #ifdef _WIN32
 #include <ws2tcpip.h>
@@ -501,9 +501,14 @@ void event_callback(evutil_socket_t s, [[maybe_unused]] short type, void* vsessi
     return addrport ? addrport->display_name() : std::string{};
 }
 
-void log_send_error(sockaddr const* const to, int const error_code)
+// `first_error` is the error of the first try, or `error_code` when the send was not tried again.
+void log_send_error(sockaddr const* const to, int const error_code, int const first_error)
 {
-    tr_logAddWarn(
+    // A retry that failed with another report: the address, or the next report, belongs to a peer or
+    // DHT node that is gone. The same error twice is not a queued report, but the local stack's.
+    auto const level = error_code != first_error && tr_net_is_queued_icmp_error(error_code) ? TR_LOG_DEBUG : TR_LOG_WARN;
+    tr_logAddLevel(
+        level,
         fmt::format(
             "Couldn't send to {address}: {errno} ({error})",
             fmt::arg("address", display_name(to)),
@@ -607,6 +612,8 @@ public:
 
     void flush(tr_socket_t const sock)
     {
+        auto retried = size_;
+        auto retried_error = int{};
         for (size_t next = 0; next < size_;) {
             auto const n_messages = build_messages(next);
             auto const n_sent = sendmmsg(sock, std::data(messages_), n_messages, 0);
@@ -624,6 +631,12 @@ public:
             // sendmmsg() fails only when its first message does, so none of this call's messages went out.
             // Earlier calls sent everything before `next`.
             auto const error_code = sockerrno;
+            if (tr_net_is_queued_icmp_error(error_code) && retried != next) {
+                // first, so that another path's "too big" report does not stop segmentation here
+                retried = next;
+                retried_error = error_code;
+                continue;
+            }
             if (message_ends_[0] - next > 1U && is_gso_error(error_code)) {
                 // Rebuilt without segmentation, these datagrams go out on the next try;
                 // the kernel fragments an oversized one.
@@ -641,7 +654,10 @@ public:
                 break;
             }
             // Drop only the datagram that failed; the next call starts with the one after it.
-            log_send_error(reinterpret_cast<sockaddr const*>(&datagrams_[next].to), error_code);
+            log_send_error(
+                reinterpret_cast<sockaddr const*>(&datagrams_[next].to),
+                error_code,
+                retried == next ? retried_error : error_code);
             ++next;
         }
         size_ = 0;
@@ -1025,8 +1041,9 @@ void tr_session::tr_udp_core::sendto(
     bool const dont_fragment) const
 {
     auto err = int{};
+    auto first_error = int{};
     if (to->sa_family != AF_INET && to->sa_family != AF_INET6) {
-        err = EAFNOSUPPORT;
+        err = first_error = EAFNOSUPPORT;
     } else if (auto const sock = to->sa_family == AF_INET ? udp4_socket_ : udp6_socket_; !is_valid_socket(sock)) {
         // don't warn on bad sockets; the system may not support IPv6
         return;
@@ -1035,13 +1052,19 @@ void tr_session::tr_udp_core::sendto(
         return;
     } else if (err = send_datagram(sock, buf, buflen, to, tolen, dont_fragment); err == 0) {
         return;
+    } else if (
+        first_error = std::exchange(
+            err,
+            tr_net_is_queued_icmp_error(err) ? send_datagram(sock, buf, buflen, to, tolen, dont_fragment) : err);
+        err == 0) {
+        return;
     } else if (dont_fragment && err == EMSGSIZE) {
         // Too large for the interface, or for a learnt IPv4 path MTU. Dropped here like a probe dropped
         // further along the path.
         return;
     }
 
-    log_send_error(to, err);
+    log_send_error(to, err, first_error);
 }
 
 void tr_session::tr_udp_core::sendto_soon(

@@ -34,10 +34,13 @@
 
 #ifdef __linux__
 #include <netinet/udp.h> // UDP_SEGMENT
+#include <poll.h>
 #include <sys/resource.h> // getrusage()
 #endif
 
 #include <gtest/gtest.h>
+
+#include <dht/dht.h> // dht_sendto()
 
 #ifdef WITH_UTP
 #include <libutp/utp.h> // UTP_UDP_DONTFRAG
@@ -1021,6 +1024,15 @@ protected:
             << tr_net_strerror(sockerrno);
     }
 
+    // Keeps the messages logged at `level` or above in tr_logGetQueue(), until TearDown().
+    void recordLog(tr_log_level const level)
+    {
+        old_log_level_ = tr_logGetLevel();
+        tr_logSetLevel(level);
+        tr_logClearQueue();
+        tr_logSetQueueEnabled(true);
+    }
+
 #ifdef UDP_SEGMENT
     // Makes Linux refuse UDP_SEGMENT on the session's socket with EINVAL, as a route with a smaller MTU
     // does, without the privileges to add one. The session then logs each run it tries to segment,
@@ -1028,10 +1040,7 @@ protected:
     // virtual NIC, merges separately sent ones.
     void refuseSegmentation()
     {
-        old_log_level_ = tr_logGetLevel();
-        tr_logSetLevel(TR_LOG_INFO);
-        tr_logClearQueue();
-        tr_logSetQueueEnabled(true);
+        recordLog(TR_LOG_INFO);
         int const on = 1;
         ASSERT_EQ(0, setsockopt(udpCore()->socket4(), SOL_SOCKET, SO_NO_CHECK, &on, sizeof(on))) << tr_net_strerror(sockerrno);
     }
@@ -1136,7 +1145,7 @@ protected:
         return msg;
     }
 
-#if defined(IP_RECVERR) && defined(WITH_UTP)
+#ifdef __linux__
     // `N` loopback addresses nothing listens on: each bound, then closed.
     template<size_t N>
     static std::array<sockaddr_in, N> closedPorts()
@@ -1155,6 +1164,36 @@ protected:
         return addrs;
     }
 
+    // Queues a "port unreachable" on the session's IPv4 socket, which fails its next send once.
+    // `send` sends a tracker message to a receiver after that; the message must arrive, and
+    // nothing be logged at warn level. Runs in the session thread, so the report stays queued.
+    void checkSendAfterIcmpError(std::function<void(std::vector<uint8_t> const&, sockaddr_in const&)> const& send)
+    {
+        recordLog(TR_LOG_WARN);
+        auto to = sockaddr_in{};
+        bindReceiver(receivers_.emplace_back(TR_BAD_SOCKET), to);
+        auto const [closed] = closedPorts<1>();
+        ASSERT_FALSE(HasFatalFailure());
+
+        auto const msg = trackerMessage(100U, 7U);
+        blockingRunInSessionThread([&] {
+            auto const probe = std::array<uint8_t, 30>{};
+            udpCore()->sendto(std::data(probe), std::size(probe), reinterpret_cast<sockaddr const*>(&closed), sizeof(closed));
+            auto pfd = pollfd{ .fd = udpCore()->socket4(), .events = 0, .revents = 0 };
+            EXPECT_EQ(1, poll(&pfd, 1, 1000)) << tr_net_strerror(sockerrno);
+            EXPECT_NE(0, pfd.revents & POLLERR) << "no ICMP error queued";
+            send(msg, to);
+        });
+
+        auto buf = std::array<uint8_t, 200>{};
+        EXPECT_EQ(std::ssize(msg), recv(receivers_.back(), std::data(buf), std::size(buf), 0)) << tr_net_strerror(sockerrno);
+        for (auto const& logged : tr_logGetQueue()) {
+            ADD_FAILURE() << "logged: " << logged.message;
+        }
+    }
+#endif
+
+#if defined(__linux__) && defined(WITH_UTP)
     // Opens a µTP connection to `to` whose error goes to utp_errors_. Session thread only.
     void utpConnect(sockaddr_in const& to)
     {
@@ -1519,6 +1558,94 @@ TEST_F(UdpTest, icmpReportDoesNotSpin)
     EXPECT_LT(cpu_time() - before, 50ms);
 #else
     GTEST_SKIP() << "no kernel ICMP reports to read (IP_RECVERR), or no µTP";
+#endif
+}
+
+// A queued ICMP error fails the socket's next send once, whatever its address: the send is tried again.
+TEST_F(UdpTest, sendAfterIcmpErrorIsNotLost)
+{
+#ifdef __linux__
+    checkSendAfterIcmpError([this](std::vector<uint8_t> const& msg, sockaddr_in const& to) {
+        udpCore()->sendto(std::data(msg), std::size(msg), reinterpret_cast<sockaddr const*>(&to), sizeof(to));
+    });
+#else
+    GTEST_SKIP() << "no kernel ICMP reports (IP_RECVERR)";
+#endif
+}
+
+// The same for the DHT, which sends on the session's socket itself.
+TEST_F(UdpTest, dhtSendAfterIcmpErrorIsNotLost)
+{
+#ifdef __linux__
+    checkSendAfterIcmpError([this](std::vector<uint8_t> const& msg, sockaddr_in const& to) {
+        EXPECT_EQ(
+            static_cast<int>(std::size(msg)),
+            dht_sendto(
+                udpCore()->socket4(),
+                std::data(msg),
+                static_cast<int>(std::size(msg)),
+                0,
+                reinterpret_cast<sockaddr const*>(&to),
+                sizeof(to)))
+            << tr_net_strerror(sockerrno);
+    });
+#else
+    GTEST_SKIP() << "no kernel ICMP reports (IP_RECVERR)";
+#endif
+}
+
+// The same for a batched send (sendmmsg()).
+TEST_F(UdpTest, batchedSendAfterIcmpErrorIsNotLost)
+{
+#ifdef __linux__
+    checkSendAfterIcmpError([this](std::vector<uint8_t> const& msg, sockaddr_in const& to) {
+        udpCore()->sendto_soon(std::data(msg), std::size(msg), reinterpret_cast<sockaddr const*>(&to), sizeof(to));
+        udpCore()->flush();
+    });
+#else
+    GTEST_SKIP() << "no kernel ICMP reports (IP_RECVERR)";
+#endif
+}
+
+// A send whose retry fails again with the same error is dropped and logged once, at warn level: the
+// error is the local stack's, not a queued report. The next datagram of the same flush still goes out.
+// Linux fails a send to the loopback broadcast address without SO_BROADCAST with EACCES every time,
+// an error a queued ICMP report can carry too.
+TEST_F(UdpTest, sendRetriesOnlyOnce)
+{
+#ifdef __linux__
+    recordLog(TR_LOG_DEBUG);
+    auto to = sockaddr_in{};
+    bindReceiver(receivers_.emplace_back(TR_BAD_SOCKET), to);
+    ASSERT_FALSE(HasFatalFailure());
+    auto broadcast = sockaddr_in{};
+    broadcast.sin_family = AF_INET;
+    broadcast.sin_port = htons(9);
+    broadcast.sin_addr.s_addr = htonl(0x7fffffffU); // 127.255.255.255
+
+    auto const msg = trackerMessage(100U, 7U);
+    blockingRunInSessionThread([&] {
+        udpCore()->sendto(std::data(msg), std::size(msg), reinterpret_cast<sockaddr const*>(&broadcast), sizeof(broadcast));
+        udpCore()
+            ->sendto_soon(std::data(msg), std::size(msg), reinterpret_cast<sockaddr const*>(&broadcast), sizeof(broadcast));
+        udpCore()->sendto_soon(std::data(msg), std::size(msg), reinterpret_cast<sockaddr const*>(&to), sizeof(to));
+        udpCore()->flush();
+    });
+
+    auto buf = std::array<uint8_t, 200>{};
+    EXPECT_EQ(std::ssize(msg), recv(receivers_.back(), std::data(buf), std::size(buf), 0)) << tr_net_strerror(sockerrno);
+    auto const logged = tr_logGetQueue();
+    auto const n_failed = std::ranges::count_if(logged, [](auto const& entry) {
+        return entry.message.starts_with("Couldn't send to 127.255.255.255:9:");
+    });
+    EXPECT_EQ(2, n_failed) << "one line per failed send, sendto() and the batch";
+    for (auto const& entry : logged) {
+        if (entry.message.starts_with("Couldn't send to 127.255.255.255:9:")) {
+            EXPECT_EQ(TR_LOG_WARN, entry.level) << entry.message;
+        }
+    }
+#else
+    GTEST_SKIP() << "no kernel ICMP reports (IP_RECVERR)";
 #endif
 }
 
