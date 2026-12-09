@@ -2309,6 +2309,21 @@ TEST_F(AppSessionLifecycleTest, aStartDuringACloseWaitsForIt)
     EXPECT_EQ(0, contentions_);
 }
 
+// The start that replaces the pending one has no session to stop.
+TEST_F(AppSessionLifecycleTest, aRestartDuringACloseStopsOnce)
+{
+    session_.start();
+    session_.restart();
+    session_.restart();
+    EXPECT_EQ(1, stops_);
+
+    EXPECT_TRUE(loop_.pump_until([this] { return source_changes_ == 2; }));
+    loop_.drain();
+    EXPECT_EQ(2, source_changes_);
+    EXPECT_TRUE(session_.is_embedded());
+    EXPECT_EQ(1, stops_);
+}
+
 // A remote session doesn't need the config dir that the closing session holds.
 TEST_F(AppSessionLifecycleTest, aRemoteStartDuringACloseDoesNotWait)
 {
@@ -3318,6 +3333,20 @@ TEST_F(AppSessionLifecycleTest, aClosedPortAndAnErrorEachHaveAStatus)
     EXPECT_EQ(Status::Error, session_.port_status(TR_AF_INET));
 }
 
+// e.g. Test Port in an open Prefs dialog after a cancelled credentials prompt
+TEST_F(AppSessionLifecycleTest, aStartForgetsAPortTestFromWhileStopped)
+{
+    using Status = Session::PortStatus;
+
+    session_.test_port();
+    ASSERT_TRUE(pump_until_port_tested());
+    ASSERT_EQ(Status::Error, session_.port_status(TR_AF_INET));
+
+    EXPECT_TRUE(session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_EQ(Status::Unknown, session_.port_status(TR_AF_INET));
+    EXPECT_EQ(Status::Unknown, session_.port_status(TR_AF_INET6));
+}
+
 TEST_F(AppSessionLifecycleTest, aPortTestWhileOneIsPendingSendsNothing)
 {
     auto server = MockRpcServer{ /*advertise_tr5=*/true };
@@ -3453,8 +3482,18 @@ TEST_F(AppSessionLifecycleTest, changeSourceStartsAStoppedSession)
     session_.stop();
 
     EXPECT_TRUE(session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_EQ(1, stops_);
     EXPECT_EQ(2, source_changes_);
     EXPECT_FALSE(std::empty(session_.remote_url()));
+}
+
+// e.g. a first launch's connection dialog, with an add prompt that follows `stopped` already open
+TEST_F(AppSessionLifecycleTest, changeSourceDoesNotStopASessionThatNeverStarted)
+{
+    EXPECT_TRUE(session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_EQ(0, stops_);
+    EXPECT_EQ(1, source_changes_);
+    EXPECT_TRUE(session_.is_embedded());
 }
 
 TEST_F(AppSessionLifecycleTest, aRemoteStartReadsTheSourceNormalized)
