@@ -22,10 +22,7 @@
 
 #include <array>
 #include <memory>
-#include <string_view>
 #include <utility>
-
-using namespace std::string_view_literals;
 
 using Shared = tr::app::Torrent;
 
@@ -36,18 +33,6 @@ template<typename T>
 Glib::Value<T>& column_value_cast(Glib::ValueBase& value, Gtk::TreeModelColumn<T> const& /*column*/)
 {
     return static_cast<Glib::Value<T>&>(value);
-}
-
-[[nodiscard]] std::string_view get_activity_direction(tr_torrent_activity activity)
-{
-    switch (activity) {
-    case TR_STATUS_DOWNLOAD:
-        return "down"sv;
-    case TR_STATUS_SEED:
-        return "up"sv;
-    default:
-        return "idle"sv;
-    }
 }
 
 [[nodiscard]] std::string get_time_left_text(Shared const& tor)
@@ -213,6 +198,11 @@ public:
         return *shared_;
     }
 
+    [[nodiscard]] tr::app::RowLook look() const
+    {
+        return tr::app::row_look(shared());
+    }
+
     [[nodiscard]] Glib::ustring const& name_collated() const noexcept
     {
         return name_collated_;
@@ -286,13 +276,13 @@ void Torrent::Impl::notify_property_changes(Fields const& fields) const
     static auto constexpr PropertiesFields = std::to_array<std::pair<Property, Fields>>({
         { Property::ICON, tr::app::TorrentIconFields },
         { Property::NAME, Shared::fields<TR_KEY_name>() },
-        { Property::PERCENT_DONE, Shared::activity_percent_done_fields() },
-        { Property::PERCENT_DONE_TEXT, Shared::activity_percent_done_fields() },
+        { Property::PERCENT_DONE, tr::app::RowBarFields },
+        { Property::PERCENT_DONE_TEXT, tr::app::RowBarFields },
         { Property::SHORT_STATUS, tr::app::CompactLineFields },
         { Property::LONG_PROGRESS, tr::app::ProgressLineFields },
         { Property::LONG_STATUS, tr::app::StatusLineFields },
-        { Property::SENSITIVE, Shared::fields<TR_KEY_status>() },
-        { Property::CSS_CLASSES, Shared::fields<TR_KEY_error, TR_KEY_status>() },
+        { Property::SENSITIVE, tr::app::RowDimmedFields },
+        { Property::CSS_CLASSES, tr::app::RowToneFields | tr::app::RowErrorFields },
     });
     static_assert(std::size(PropertiesFields) == PropertyStore::PropertyCount - 1);
 
@@ -359,11 +349,10 @@ Glib::ustring Torrent::Impl::get_long_status_text() const
 
 std::vector<Glib::ustring> Torrent::Impl::get_css_classes() const
 {
-    auto result = std::vector<Glib::ustring>({
-        fmt::format("tr-transfer-{}", get_activity_direction(shared().activity())),
-    });
+    auto const look = this->look();
+    auto result = std::vector<Glib::ustring>({ Torrent::get_tone_names(look.tone).css_class });
 
-    if (shared().has_error()) {
+    if (look.error) {
         result.emplace_back("tr-error");
     }
 
@@ -557,19 +546,14 @@ Glib::RefPtr<TorrentIconType> Torrent::get_icon() const
     return impl_->get_icon();
 }
 
-Torrent::Percent Torrent::get_percent_done() const
-{
-    return impl_->shared().activity_percent_done();
-}
-
 float Torrent::get_percent_done_fraction() const
 {
-    return static_cast<float>(get_percent_done().to_fraction());
+    return static_cast<float>(impl_->look().bar.to_fraction());
 }
 
 Glib::ustring Torrent::get_percent_done_text() const
 {
-    return fmt::format(fmt::runtime(_("{percent}%")), fmt::arg("percent", get_percent_done().to_whole_string()));
+    return fmt::format(fmt::runtime(_("{percent}%")), fmt::arg("percent", impl_->look().bar.to_whole_string()));
 }
 
 Glib::ustring Torrent::get_short_status_text() const
@@ -589,7 +573,7 @@ Glib::ustring Torrent::get_long_status_text() const
 
 bool Torrent::get_sensitive() const
 {
-    return !impl_->shared().is_paused();
+    return !impl_->look().dimmed;
 }
 
 std::vector<Glib::ustring> Torrent::get_css_classes() const
@@ -611,6 +595,28 @@ Glib::RefPtr<Torrent> Torrent::create(Shared const& torrent)
 {
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
     return Glib::make_refptr_for_instance(new Torrent(torrent));
+}
+
+Torrent::ToneNames const& Torrent::get_tone_names(tr::app::RowLook::Tone const tone)
+{
+    using Tone = tr::app::RowLook::Tone;
+
+    static auto const down = ToneNames{ .css_class = "tr-transfer-down", .color = "tr_transfer_down_color" };
+    static auto const up = ToneNames{ .css_class = "tr-transfer-up", .color = "tr_transfer_up_color" };
+    static auto const idle = ToneNames{ .css_class = "tr-transfer-idle", .color = "tr_transfer_idle_color" };
+
+    switch (tone) {
+    case Tone::Downloading:
+        return down;
+
+    case Tone::Seeding:
+        return up;
+
+    case Tone::Idle:
+        break;
+    }
+
+    return idle;
 }
 
 Torrent::Columns const& Torrent::get_columns()

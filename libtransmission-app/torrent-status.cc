@@ -53,6 +53,28 @@ using ProgressPhrase = TorrentProgress::Phrase;
     return finished ? Phrase::SeedingComplete : Phrase::Paused;
 }
 
+[[nodiscard]] constexpr RowLook::Tone row_tone(tr_torrent_activity const activity) noexcept
+{
+    using Tone = RowLook::Tone;
+
+    switch (activity) {
+    case TR_STATUS_DOWNLOAD:
+        return Tone::Downloading;
+
+    case TR_STATUS_SEED:
+        return Tone::Seeding;
+
+    case TR_STATUS_STOPPED:
+    case TR_STATUS_CHECK_WAIT:
+    case TR_STATUS_CHECK:
+    case TR_STATUS_DOWNLOAD_WAIT:
+    case TR_STATUS_SEED_WAIT:
+        break;
+    }
+
+    return Tone::Idle;
+}
+
 [[nodiscard]] constexpr std::optional<Phrase> error_phrase(tr_stat::Error const error) noexcept
 {
     switch (error) {
@@ -227,6 +249,16 @@ RowParts compact_line(Torrent const& tor)
         parts.push_back(RowPart::TimeLeft);
     }
     return parts;
+}
+
+RowLook row_look(Torrent const& tor)
+{
+    return {
+        .tone = row_tone(tor.activity()),
+        .bar = tor.activity_percent_done(),
+        .dimmed = tor.is_paused(),
+        .error = tor.has_error(),
+    };
 }
 
 std::optional<TorrentStatus> activity_status(std::span<Torrent const* const> const torrents) noexcept
