@@ -80,7 +80,6 @@ target_sources(${TR_NAME}-gtk-lib
         TorrentFilter.h
         TorrentSorter.cc
         TorrentSorter.h
-        Transports.h
         Utils.cc
         Utils.h)
 

@@ -8,9 +8,12 @@
 
 #include <iterator> // std::data
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+
+#include <fmt/format.h>
 
 #include <QtCore/QDebug>
 #include <QtCore/QString>
@@ -21,9 +24,9 @@
 #include <QtAxServer/QAxFactory>
 
 #include <libtransmission-app/interop-names.h>
+#include <libtransmission-app/interop.h>
 
 #include "InteropObject.h"
-#include "Transports.h"
 #include "Utils.h"
 #include <oleauto.h>
 
@@ -49,7 +52,7 @@ class ComTransport final : public tr::interop::Transport
 public:
     // COM and the ActiveQt out-of-process machinery are initialized here,
     // so build the transport before QApplication.
-    explicit ComTransport(QString const& config_dir);
+    explicit ComTransport(std::string_view config_dir);
 
     ComTransport(ComTransport&&) = delete;
     ComTransport(ComTransport const&) = delete;
@@ -158,10 +161,10 @@ private:
     return static_cast<IDispatch*>(dispatch);
 }
 
-class RemoteInstance final : public tr::interop::Instance
+class ComInstance final : public tr::interop::RemoteInstance
 {
 public:
-    explicit RemoteInstance(std::unique_ptr<QAxObject> client)
+    explicit ComInstance(std::unique_ptr<QAxObject> client)
         : client_{ std::move(client) }
     {
     }
@@ -172,18 +175,7 @@ public:
         // transfers to the server, so the server's SetForegroundWindow succeeds instead
         // of degrading to a taskbar flash.
         grant_foreground();
-        return call_reply("PresentWindow()");
-    }
-
-    [[nodiscard]] tr::interop::Reply add_metainfo(std::string_view const metainfo) override
-    {
-        return call_reply("AddMetainfo(QString)", Utils::qstringFromUtf8(metainfo));
-    }
-
-    [[nodiscard]] std::string config_dir() override
-    {
-        auto const reply = call("ConfigDir()");
-        return reply.isValid() ? reply.toString().toStdString() : std::string{};
+        return tr::interop::RemoteInstance::present_window({});
     }
 
     [[nodiscard]] std::string description() const override
@@ -194,25 +186,30 @@ public:
 private:
     // dynamicCall() reports every failure the same way, an invalid QVariant, so a wedged
     // client and a dead one look alike from the reply. server_reachable() tells them apart.
-    // `signature` is dynamicCall()'s method-plus-parameter-types form, e.g. "ConfigDir()".
-    // The method names inside are the wire contract from interop-names.h.
-    [[nodiscard]] QVariant call(char const* const signature, QVariant const& arg = {})
+    // dynamicCall() names a method together with its parameter types, e.g. "ConfigDir()".
+    [[nodiscard]] QVariant call(std::string_view const method, std::optional<std::string_view> const arg)
     {
-        if (!arg.isValid()) {
-            return client_->dynamicCall(signature);
+        if (!arg) {
+            return client_->dynamicCall(fmt::format("{:s}()", method).c_str());
         }
 
-        return client_->dynamicCall(signature, arg);
+        return client_->dynamicCall(fmt::format("{:s}(QString)", method).c_str(), Utils::qstringFromUtf8(*arg));
     }
 
-    // A call whose wire answer is a bool, classified for tr::interop.
-    [[nodiscard]] tr::interop::Reply call_reply(char const* const signature, QVariant const& arg = {})
+    [[nodiscard]] tr::interop::Reply call_bool(std::string_view const method, std::optional<std::string_view> const arg)
+        override
     {
-        if (auto const reply = call(signature, arg); reply.isValid()) {
+        if (auto const reply = call(method, arg); reply.isValid()) {
             return reply.toBool() ? tr::interop::Reply::Yes : tr::interop::Reply::No;
         }
 
         return server_reachable() ? tr::interop::Reply::Unanswered : tr::interop::Reply::Gone;
+    }
+
+    [[nodiscard]] std::optional<std::string> call_string(std::string_view const method) override
+    {
+        auto const reply = call(method, std::nullopt);
+        return reply.isValid() ? std::optional{ reply.toString().toStdString() } : std::nullopt;
     }
 
     // Best effort: the grant transfers a right this process must itself hold, and it
@@ -250,8 +247,8 @@ private:
 class ComTransport::Impl
 {
 public:
-    explicit Impl(QString const& config_dir)
-        : moniker_item_{ Utils::qstringFromUtf8(tr::interop::com_config_moniker_item(config_dir.toStdString())) }
+    explicit Impl(std::string_view const config_dir)
+        : moniker_item_{ Utils::qstringFromUtf8(tr::interop::com_config_moniker_item(config_dir)) }
         , co_initialize_result_{ initializeActiveQt() }
     {
     }
@@ -347,7 +344,7 @@ public:
             client = connectToLegacyClient();
         }
 
-        return client != nullptr ? std::make_unique<RemoteInstance>(std::move(client)) : nullptr;
+        return client != nullptr ? std::make_unique<ComInstance>(std::move(client)) : nullptr;
     }
 
 private:
@@ -360,7 +357,7 @@ private:
     HRESULT const co_initialize_result_;
 };
 
-ComTransport::ComTransport(QString const& config_dir)
+ComTransport::ComTransport(std::string_view const config_dir)
     : impl_{ std::make_unique<Impl>(config_dir) }
 {
 }
@@ -382,7 +379,7 @@ std::unique_ptr<tr::interop::Instance> ComTransport::find_other_instance()
 namespace tr::interop
 {
 
-std::unique_ptr<Transport> make_transport(QString const& config_dir)
+std::unique_ptr<Transport> make_transport(std::string_view const config_dir)
 {
     return std::make_unique<ComTransport>(config_dir);
 }

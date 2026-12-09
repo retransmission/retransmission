@@ -39,7 +39,6 @@
 
 #include "InteropObject.h"
 #include "Utils.h"
-#include "Transports.h"
 
 namespace
 {
@@ -320,7 +319,8 @@ void claimConfigDirNamingNoBus(QString const& config_dir, QString const& bus_nam
 [[nodiscard]] bool delegate(QString const& config_dir, QString const& metainfo)
 {
     auto metainfos = std::vector<std::string>{ metainfo.toStdString() };
-    auto coordinator = tr::interop::StartupCoordinator{ config_dir.toStdString(), tr::interop::make_transport(config_dir) };
+    auto coordinator = tr::interop::StartupCoordinator{ config_dir.toStdString(),
+                                                        tr::interop::make_transport(config_dir.toStdString()) };
 
     return coordinator
         .delegate(tr::interop::Intent::AddTorrents, [metainfos = std::move(metainfos)] mutable { return std::move(metainfos); })
@@ -515,7 +515,7 @@ private slots:
         auto const dir = QTemporaryDir{};
         claimConfigDir(dir.path(), QStringLiteral(":1.99999"));
 
-        auto transport = tr::interop::make_transport(dir.path());
+        auto transport = tr::interop::make_transport(dir.path().toStdString());
         QVERIFY(transport->find_other_instance() == nullptr);
     }
 
@@ -528,7 +528,7 @@ private slots:
         auto const thread = ClientThread{ QStringLiteral("token-taker"), &client, false };
         claimConfigDir(dir.path(), thread.uniqueName());
 
-        auto const instance = tr::interop::make_transport(dir.path())->find_other_instance();
+        auto const instance = tr::interop::make_transport(dir.path().toStdString())->find_other_instance();
         QVERIFY(instance != nullptr);
         QVERIFY(instance->present_window("launch-token") == tr::interop::Reply::Yes);
         QCOMPARE(client.received(), QStringList{ QStringLiteral("PresentWindowWithToken launch-token") });
@@ -542,7 +542,7 @@ private slots:
         auto client = UnplaceableFakeClient{};
         auto const thread = ClientThread{ QStringLiteral("token-less"), &client, true };
 
-        auto const instance = tr::interop::make_transport(dir.path())->find_other_instance();
+        auto const instance = tr::interop::make_transport(dir.path().toStdString())->find_other_instance();
         QVERIFY(instance != nullptr);
         QVERIFY(instance->present_window("launch-token") == tr::interop::Reply::Yes);
         QCOMPARE(client.received(), QStringList{ QStringLiteral("PresentWindow") });
@@ -561,7 +561,7 @@ private slots:
             auto client = FakeClient{ dir.path() };
             auto const thread = ClientThread{ QStringLiteral("dying"), &client, false };
             claimConfigDir(dir.path(), thread.uniqueName());
-            instance = tr::interop::make_transport(dir.path())->find_other_instance();
+            instance = tr::interop::make_transport(dir.path().toStdString())->find_other_instance();
             QVERIFY(instance != nullptr);
             dead_name = thread.uniqueName();
         }
@@ -676,7 +676,7 @@ private slots:
         QVERIFY(bus.registerService(ServiceName));
         claimConfigDir(dir.path(), bus.baseService());
 
-        auto transport = tr::interop::make_transport(dir.path());
+        auto transport = tr::interop::make_transport(dir.path().toStdString());
         QVERIFY(transport->find_other_instance() == nullptr);
 
         QVERIFY(bus.unregisterService(ServiceName));
@@ -689,7 +689,7 @@ private slots:
     {
         auto const dir = QTemporaryDir{};
         auto instance = RecordingInstance{ dir.path().toStdString() };
-        auto transport = tr::interop::make_transport(dir.path());
+        auto transport = tr::interop::make_transport(dir.path().toStdString());
         transport->publish(instance);
 
         auto const record = tr::interop::read_dbus_peer_record(dir.path().toStdString());
@@ -711,7 +711,7 @@ private slots:
     {
         auto const dir = QTemporaryDir{};
         auto instance = RecordingInstance{ dir.path().toStdString() };
-        auto transport = tr::interop::make_transport(dir.path());
+        auto transport = tr::interop::make_transport(dir.path().toStdString());
         transport->publish(instance);
 
         auto const record = tr::interop::read_dbus_peer_record(dir.path().toStdString());
@@ -762,7 +762,7 @@ private slots:
     {
         auto const dir = QTemporaryDir{};
         auto instance = RecordingInstance{ dir.path().toStdString() };
-        auto transport = tr::interop::make_transport(dir.path());
+        auto transport = tr::interop::make_transport(dir.path().toStdString());
         transport->publish(instance);
 
         auto answered = std::atomic<bool>{ false };
@@ -801,7 +801,7 @@ private slots:
     {
         auto const dir = QTemporaryDir{};
         auto instance = RecordingInstance{ dir.path().toStdString() };
-        auto transport = tr::interop::make_transport(dir.path());
+        auto transport = tr::interop::make_transport(dir.path().toStdString());
         transport->publish(instance);
 
         auto answered = std::atomic<bool>{ false };

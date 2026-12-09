@@ -91,7 +91,6 @@ target_sources(${TR_NAME}-qt-lib
         TrackerModel.h
         TrackerModelFilter.cc
         TrackerModelFilter.h
-        Transports.h
         TrFormat.cc
         TrFormat.h
         UserMetaType.h

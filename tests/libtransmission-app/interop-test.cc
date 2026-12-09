@@ -20,6 +20,8 @@
 #include <unistd.h> // symlink()
 #endif
 
+#include <fmt/format.h>
+
 #include <gtest/gtest.h>
 
 #include <libtransmission/crypto-utils.h> // tr_base64_decode()
@@ -815,6 +817,99 @@ TEST_F(InteropTest, aLaunchGivesUpOnAWithdrawnInstanceThatNeverExits)
 
     auto launcher = make_coordinator(sandboxDir());
     EXPECT_EQ(1, launcher->delegate(Intent::Present, {}, {}, 200ms));
+}
+
+namespace
+{
+
+// A RemoteInstance whose wire is a script. It records each call as the method name,
+// followed by a space and the argument when there is one.
+class ScriptedWire final : public interop::RemoteInstance
+{
+public:
+    // Each bool call takes the next of these, and Yes once they run out.
+    std::deque<interop::Reply> bool_answers;
+    std::optional<std::string> string_answer;
+    std::vector<std::string> calls;
+
+    [[nodiscard]] std::string description() const override
+    {
+        return "scripted wire";
+    }
+
+private:
+    [[nodiscard]] interop::Reply call_bool(std::string_view const method, std::optional<std::string_view> const arg) override
+    {
+        calls.push_back(arg ? fmt::format("{:s} {:s}", method, *arg) : std::string{ method });
+
+        if (std::empty(bool_answers)) {
+            return interop::Reply::Yes;
+        }
+
+        auto const answer = bool_answers.front();
+        bool_answers.pop_front();
+        return answer;
+    }
+
+    [[nodiscard]] std::optional<std::string> call_string(std::string_view const method) override
+    {
+        calls.emplace_back(method);
+        return string_answer;
+    }
+};
+
+} // namespace
+
+TEST_F(InteropTest, remotePresentWithoutATokenCallsPresentWindow)
+{
+    auto wire = ScriptedWire{};
+    EXPECT_EQ(interop::Reply::Yes, wire.present_window({}));
+    EXPECT_EQ(std::vector<std::string>{ "PresentWindow" }, wire.calls);
+}
+
+TEST_F(InteropTest, remotePresentOffersTheTokenFirst)
+{
+    auto wire = ScriptedWire{};
+    EXPECT_EQ(interop::Reply::Yes, wire.present_window("launch-token"));
+    EXPECT_EQ(std::vector<std::string>{ "PresentWindowWithToken launch-token" }, wire.calls);
+}
+
+// A release from before the token method leaves it unanswered, and must still present.
+TEST_F(InteropTest, remotePresentFallsBackWhenTheTokenGoesUnanswered)
+{
+    auto wire = ScriptedWire{};
+    wire.bool_answers = { interop::Reply::Unanswered, interop::Reply::Yes };
+    EXPECT_EQ(interop::Reply::Yes, wire.present_window("launch-token"));
+    EXPECT_EQ((std::vector<std::string>{ "PresentWindowWithToken launch-token", "PresentWindow" }), wire.calls);
+}
+
+// A peer that answered the token call, or is gone, gets no second call.
+TEST_F(InteropTest, remotePresentTakesAnyOtherAnswerToTheToken)
+{
+    for (auto const answer : { interop::Reply::No, interop::Reply::Gone }) {
+        auto wire = ScriptedWire{};
+        wire.bool_answers = { answer };
+        EXPECT_EQ(answer, wire.present_window("launch-token"));
+        EXPECT_EQ(std::vector<std::string>{ "PresentWindowWithToken launch-token" }, wire.calls);
+    }
+}
+
+TEST_F(InteropTest, remoteAddSendsTheMetainfoAndItsAnswer)
+{
+    auto wire = ScriptedWire{};
+    wire.bool_answers = { interop::Reply::Gone };
+    EXPECT_EQ(interop::Reply::Gone, wire.add_metainfo("magnet:?xt=1"));
+    EXPECT_EQ(std::vector<std::string>{ "AddMetainfo magnet:?xt=1" }, wire.calls);
+}
+
+TEST_F(InteropTest, remoteConfigDirIsEmptyWithoutAnAnswer)
+{
+    auto wire = ScriptedWire{};
+    EXPECT_EQ("", wire.config_dir());
+
+    wire.string_answer = "/config";
+    EXPECT_EQ("/config", wire.config_dir());
+    EXPECT_EQ((std::vector<std::string>{ "ConfigDir", "ConfigDir" }), wire.calls);
 }
 
 TEST_F(InteropTest, destroysTransportWhenDestroyed)
