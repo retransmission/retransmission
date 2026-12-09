@@ -1306,6 +1306,16 @@ void Session::test_port()
     }
 }
 
+void Session::clear_session_info()
+{
+    session_version_.clear();
+    probed_id_.reset();
+    if (blocklist_info_ != BlocklistInfo{}) {
+        blocklist_info_ = {};
+        blocklist_info_changed();
+    }
+}
+
 void Session::forget_port_status()
 {
     port_status_.fill(PortStatus::Unknown);
@@ -1429,12 +1439,19 @@ void Session::import_session_settings(tr_variant::Map const& settings)
         }
     }
 
+    auto blocklist = blocklist_info_;
     if (auto const size = settings.value_if<int64_t>(TR_KEY_blocklist_size)) {
-        blocklist_size_ = size;
+        blocklist.rule_count = size;
     }
 
     if (auto const date = settings.value_if<int64_t>(TR_KEY_blocklist_date)) {
-        blocklist_date_ = std::chrono::sys_seconds{ std::chrono::seconds{ *date } };
+        blocklist.updated = *date == 0 ? BlocklistInfo::Updated::Never : BlocklistInfo::Updated::At;
+        blocklist.updated_at = std::chrono::sys_seconds{ std::chrono::seconds{ *date } };
+    }
+
+    if (blocklist != blocklist_info_) {
+        blocklist_info_ = blocklist;
+        blocklist_info_changed();
     }
 
     import_recent_paths(settings);

@@ -85,6 +85,9 @@ PrefsForm::PrefsForm(Prefs& prefs, Session& session, tr::TimerMaker& timer_maker
     , settle_timer_{ timer_maker.create() }
     , has_tray_icon_{ has_tray_icon }
 {
+    // an old port test says little about the port now, so the form shows only what it tests itself
+    session_.forget_port_status();
+
     // commits the `Settled` edits; `Finished` ones wait for `finish()`
     settle_timer_->set_callback([this] {
         auto settled = std::vector<tr_quark>{};

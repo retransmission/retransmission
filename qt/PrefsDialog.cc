@@ -372,16 +372,15 @@ QString PrefsDialog::getPortStatusText(tr::app::Session::PortStatus const status
 
 void PrefsDialog::updatePortStatusLabel()
 {
-    auto const status_ipv4 = getPortStatusText(session_.port_status(TR_AF_INET));
-    auto const status_ipv6 = getPortStatusText(session_.port_status(TR_AF_INET6));
+    auto const status = session_.port_status_summary();
+    auto const status_ipv4 = getPortStatusText(status.ipv4);
 
     ui_.peerPortStatusLabel->setText(
-        session_.port_status(TR_AF_INET) == session_.port_status(TR_AF_INET6) ?
-            TR_FORMAT("Status: <b>{status}</b>", fmt::arg("status", status_ipv4)) :
-            TR_FORMAT(
-                "Status: <b>{status_ipv4}</b> (IPv4), <b>{status_ipv6}</b> (IPv6)",
-                fmt::arg("status_ipv4", status_ipv4),
-                fmt::arg("status_ipv6", status_ipv6)));
+        !status.ipv6 ? TR_FORMAT("Status: <b>{status}</b>", fmt::arg("status", status_ipv4)) :
+                       TR_FORMAT(
+                           "Status: <b>{status_ipv4}</b> (IPv4), <b>{status_ipv6}</b> (IPv6)",
+                           fmt::arg("status_ipv4", status_ipv4),
+                           fmt::arg("status_ipv6", getPortStatusText(*status.ipv6))));
 }
 
 void PrefsDialog::portTestSetEnabled()
@@ -414,7 +413,8 @@ void PrefsDialog::initNetworkTab()
         updatePortStatusLabel();
         portTestSetEnabled();
     });
-    session_.forget_port_status();
+    updatePortStatusLabel();
+    portTestSetEnabled();
 }
 
 // ---
@@ -630,14 +630,10 @@ PrefsDialog::PrefsDialog(Session& session, Prefs& prefs, QWidget* const parent)
     });
     // a remote session's url, which `can_open_web_client()` needs, arrives with its start
     source_changed_connection_ = session_.source_changed.connect_scoped(&PrefsDialog::updateWebClientButton, this);
-    session_connection_ = session_.session_updated.connect_scoped(&PrefsDialog::updateBlocklistLabel, this);
-    // stop() clears the blocklist info, which the next session reports anew, and the url
-    // `can_open_web_client()` needs. A daemon older than 3.00 never names its type, so its
-    // stop fires no `type_changed`.
-    stopped_connection_ = session_.stopped.connect_scoped([this] {
-        updateBlocklistLabel();
-        updateWebClientButton();
-    });
+    blocklist_info_connection_ = session_.blocklist_info_changed.connect_scoped(&PrefsDialog::updateBlocklistLabel, this);
+    // stop() clears the url `can_open_web_client()` needs. A daemon older than 3.00 never
+    // names its type, so its stop fires no `type_changed`.
+    stopped_connection_ = session_.stopped.connect_scoped(&PrefsDialog::updateWebClientButton, this);
 
     adjustSize();
 }
@@ -656,22 +652,23 @@ void PrefsDialog::updateBlocklistLabel()
     // Each label stays hidden until the session reports its value.
     // PrefsDialog.ui italicizes both labels and sets them to plain text,
     // so their msgids carry no markup and other clients can share them.
-    auto const rule_count = session_.blocklist_size();
+    using Updated = tr::app::Session::BlocklistInfo::Updated;
+    auto const& info = session_.blocklist_info();
+
+    auto const rule_count = info.rule_count;
     ui_.blocklistStatusLabel->setVisible(rule_count.has_value());
     if (rule_count) {
         ui_.blocklistStatusLabel->setText(
             TR_FORMAT_N("Blocklist contains {count:L} rule(s)", static_cast<int>(*rule_count), fmt::arg("count", *rule_count)));
     }
 
-    auto const updated_at = session_.blocklist_date();
-    ui_.blocklistDateLabel->setVisible(updated_at.has_value());
-    if (updated_at) {
-        auto const secs = updated_at->time_since_epoch().count();
-        auto const date_text = secs == 0 ? tr("Blocklist has never been updated") :
-                                           TR_FORMAT(
-                                               "Blocklist last updated {date}",
-                                               fmt::arg("date", QDateTime::fromSecsSinceEpoch(secs).toString(Qt::TextDate)));
-        ui_.blocklistDateLabel->setText(date_text);
+    ui_.blocklistDateLabel->setVisible(info.updated != Updated::Unknown);
+    if (info.updated == Updated::Never) {
+        ui_.blocklistDateLabel->setText(tr("Blocklist has never been updated"));
+    } else if (info.updated == Updated::At) {
+        auto const date = QDateTime::fromSecsSinceEpoch(info.updated_at.time_since_epoch().count());
+        ui_.blocklistDateLabel->setText(
+            TR_FORMAT("Blocklist last updated {date}", fmt::arg("date", date.toString(Qt::TextDate))));
     }
 }
 
