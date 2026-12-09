@@ -136,6 +136,7 @@ private:
     sigslot::scoped_connection close_requested_connection_;
     sigslot::scoped_connection add_prompt_connection_;
     sigslot::scoped_connection add_fetch_connection_;
+    sigslot::scoped_connection closing_progress_connection_;
 };
 
 #define trApp (dynamic_cast<Application*>(Application::instance()))

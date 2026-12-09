@@ -34,6 +34,7 @@
 #include "libtransmission/magnet-metainfo.h"
 
 #include "libtransmission-app/app.h"
+#include "libtransmission-app/closing-status.h"
 #include "libtransmission-app/limit-menu.h"
 #include "libtransmission-app/open-path.h"
 #include "libtransmission-app/remove-prompt.h"
@@ -554,6 +555,111 @@ void MainWindow::setShuttingDown(QString const& message)
     tray_icon_.setToolTip(message);
     tray_icon_.contextMenu()->setEnabled(false);
     disconnect(&tray_icon_, &QSystemTrayIcon::activated, this, &MainWindow::trayActivated);
+}
+
+void MainWindow::setClosingStatus(tr::app::ClosingStatus const& status)
+{
+    using Detail = tr::app::ClosingStatus::Detail;
+    using Headline = tr::app::ClosingStatus::Headline;
+
+    auto text = tr("Shutting down…");
+    switch (status.headline) {
+    case Headline::FinishingDiskWrites:
+        text = tr("Finishing disk writes…");
+        break;
+
+    case Headline::MovingFiles:
+        text = tr("Moving files…");
+        break;
+
+    case Headline::DeletingFiles:
+        text = tr("Deleting files…");
+        break;
+
+    case Headline::ClosingConnections:
+        text = tr("Closing connections…");
+        break;
+
+    case Headline::ShuttingDown:
+        break;
+    }
+
+    auto detail = QString{};
+    switch (status.detail) {
+    case Detail::Writing:
+        detail = TR_FORMAT(
+            "Writing '{name}' — {size} remaining",
+            fmt::arg("name", status.torrent_name),
+            fmt::arg("size", Formatter::storageToString(status.bytes_left)));
+        break;
+
+    case Detail::WritingWithOthers:
+        detail = TR_FORMAT_N(
+            "Writing '{name}' and {count:L} more — {size} remaining",
+            status.other_writes,
+            fmt::arg("name", status.torrent_name),
+            fmt::arg("count", status.other_writes),
+            fmt::arg("size", Formatter::storageToString(status.bytes_left)));
+        break;
+
+    case Detail::Moving:
+        detail = TR_FORMAT(
+            "'{name}' to '{path}' — {done} of {total}",
+            fmt::arg("name", status.torrent_name),
+            fmt::arg("path", status.destination),
+            fmt::arg("done", Formatter::storageToString(status.done)),
+            fmt::arg("total", Formatter::storageToString(status.total)));
+        break;
+
+    case Detail::MovingFileOfFiles:
+        detail = TR_FORMAT(
+            "'{name}' to '{path}' — file {file:L} of {files:L}, {done} of {total}",
+            fmt::arg("name", status.torrent_name),
+            fmt::arg("path", status.destination),
+            fmt::arg("file", status.file_number),
+            fmt::arg("files", status.file_count),
+            fmt::arg("done", Formatter::storageToString(status.done)),
+            fmt::arg("total", Formatter::storageToString(status.total)));
+        break;
+
+    case Detail::Removing:
+        detail = TR_FORMAT_N(
+            "'{name}' — {done:L} of {total:L} file(s)",
+            status.total,
+            fmt::arg("name", status.torrent_name),
+            fmt::arg("done", status.done),
+            fmt::arg("total", status.total));
+        break;
+
+    case Detail::TrackersReplied:
+        detail = TR_FORMAT(
+            "Sending upload/download totals to trackers… {replied:L} of {total:L} replied, {time_span} left",
+            fmt::arg("replied", status.done),
+            fmt::arg("total", status.total),
+            fmt::arg("time_span", Formatter::timeToString(status.seconds_left)));
+        break;
+
+    case Detail::None:
+        break;
+    }
+
+    auto const n_waiting = status.waiting_count;
+    if (n_waiting != 0U && detail.isEmpty()) {
+        detail = TR_FORMAT_N("{count:L} more torrent(s) waiting", n_waiting, fmt::arg("count", n_waiting));
+    } else if (n_waiting != 0U) {
+        detail = TR_FORMAT_N(
+            "{status}, and {count:L} more torrent(s) waiting",
+            n_waiting,
+            fmt::arg("status", detail),
+            fmt::arg("count", n_waiting));
+    }
+
+    if (!detail.isEmpty()) {
+        text += QLatin1Char('\n');
+        text += detail;
+    }
+
+    tray_icon_.setToolTip(text);
 }
 
 void MainWindow::refreshSoon(int fields)

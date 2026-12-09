@@ -18,6 +18,7 @@
 
 #include <libtransmission/quark.h>
 
+#include <libtransmission-app/closing-status.h>
 #include <libtransmission-app/torrent-list.h>
 
 #include "DetailsDialog.h"
@@ -44,6 +45,7 @@ private slots:
     void namesTheDaemonItIsConnectedTo();
     void aRemovePromptClosesWhenTheSessionStops();
     void theDetailsDialogClosesWhenTheSessionStops();
+    void theTrayIconSaysWhatTheCloseIsWaitingFor();
 
 private:
     // Built per test so neither one inherits the other's window state.
@@ -201,6 +203,31 @@ void MainWindowTest::theDetailsDialogClosesWhenTheSessionStops()
     client->session.stop();
 
     QTRY_VERIFY(dialog.isNull());
+}
+
+// While the session closes, every window is hidden, so the tray icon's tip is all the user sees.
+void MainWindowTest::theTrayIconSaysWhatTheCloseIsWaitingFor()
+{
+    using Status = tr::app::ClosingStatus;
+
+    auto dir = QTemporaryDir{};
+    QVERIFY(dir.isValid());
+
+    auto client = std::make_unique<Client>(dir.path());
+
+    client->window.setClosingStatus(
+        Status{ .headline = Status::Headline::DeletingFiles,
+                .detail = Status::Detail::Removing,
+                .torrent_name = "ISOs",
+                .done = 12U,
+                .total = 30U,
+                .waiting_count = 2U });
+    QCOMPARE(
+        client->window.trayIcon().toolTip(),
+        QStringLiteral("Deleting files…\n'ISOs' — 12 of 30 file(s), and 2 more torrent(s) waiting"));
+
+    client->window.setClosingStatus(Status{});
+    QCOMPARE(client->window.trayIcon().toolTip(), QStringLiteral("Shutting down…"));
 }
 
 } // namespace

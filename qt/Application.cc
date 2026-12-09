@@ -41,6 +41,7 @@
 #include <libtransmission/quark.h>
 #include <libtransmission/transmission.h> // tr_sessionGetSettingsFilename
 
+#include <libtransmission-app/closing-status.h>
 #include <libtransmission-app/interop.h>
 #include <libtransmission-app/session-poller.h>
 #include <libtransmission-app/startup-coordinator.h>
@@ -257,6 +258,8 @@ void Application::beginShutdown()
 
         auto const message = tr("Shutting down…");
         window_->setShuttingDown(message);
+        closing_progress_connection_ = session_->closing_progress.connect_scoped(
+            [this](tr_disk_activity const& activity) { window_->setClosingStatus(tr::app::closing_status(activity)); });
 
         // A dialog commits its pending edits when it hides, so this comes before the save.
         // The save still misses a session key's edit that the session hasn't applied yet.

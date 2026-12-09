@@ -17,6 +17,7 @@
 #include <QtWidgets/QMainWindow>
 #include <QtWidgets/QSystemTrayIcon>
 
+#include <libtransmission-app/closing-status.h>
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/transfer-stats.h>
 
@@ -54,6 +55,9 @@ public:
 
     // While the session closes, the tray icon says `message` and offers nothing to do.
     void setShuttingDown(QString const& message);
+
+    // Replaces that message with what the close is waiting for.
+    void setClosingStatus(tr::app::ClosingStatus const& status);
 
     [[nodiscard]] constexpr QSystemTrayIcon& trayIcon() noexcept
     {

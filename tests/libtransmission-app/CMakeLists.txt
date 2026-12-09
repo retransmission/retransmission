@@ -5,6 +5,7 @@ add_executable(libtransmission-app-test)
 target_sources(libtransmission-app-test
 	PRIVATE
 		add-data-test.cc
+		closing-status-test.cc
 		converter-tests.cc
 		dbus-peer-record-test.cc
 		duration-test.cc
