@@ -1199,7 +1199,7 @@ protected:
     {
         auto const address = tr_socket_address::from_sockaddr(reinterpret_cast<sockaddr const*>(&to));
         ASSERT_TRUE(address);
-        auto sock = tr_peer_socket_utp::create(*address, session_->utp_context, session_->timerMaker());
+        auto sock = tr_peer_socket_utp::create(*address, session_->utp_context, session_->timerMaker(), false);
         ASSERT_TRUE(sock);
         sock->set_error_cb([this](tr_error const& error) { utp_errors_.push_back(error.code()); });
         utp_sockets_.push_back(std::move(sock));

@@ -345,10 +345,12 @@ std::shared_ptr<tr_peer_socket_utp> tr_peer_socket_utp::create(
 std::shared_ptr<tr_peer_socket_utp> tr_peer_socket_utp::create(
     tr_socket_address const& socket_address,
     struct_utp_context* ctx,
-    tr::TimerMaker& timer_maker)
+    tr::TimerMaker& timer_maker,
+    [[maybe_unused]] bool const icmp_errors_soft)
 {
 #ifdef WITH_UTP
     auto* const sock = utp_create_socket(ctx);
+    utp_setsockopt(sock, UTP_ICMP_SOFT, icmp_errors_soft ? 1 : 0);
     auto const [ss, sslen] = socket_address.to_sockaddr();
     if (utp_connect(sock, reinterpret_cast<sockaddr const*>(&ss), sslen) == 0) {
         return std::make_shared<tr_peer_socket_utp_impl>(socket_address, sock, timer_maker, false);

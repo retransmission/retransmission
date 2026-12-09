@@ -191,7 +191,7 @@ private:
 TEST_F(PeerSocketUtpTest, reportsConnectionProgress)
 {
     tr_peer_socket_utp::init(sender_.ctx);
-    auto outgoing = tr_peer_socket_utp::create(receiver_.address, sender_.ctx, timer_maker_);
+    auto outgoing = tr_peer_socket_utp::create(receiver_.address, sender_.ctx, timer_maker_, false);
     ASSERT_TRUE(outgoing);
     EXPECT_FALSE(outgoing->is_connected());
 
@@ -322,7 +322,7 @@ TEST_F(PeerSocketUtpTest, overrunIsReportedAfterReadsStop)
 TEST_F(PeerSocketUtpTest, connectingWritesQueuedData)
 {
     tr_peer_socket_utp::init(sender_.ctx);
-    auto const outgoing = tr_peer_socket_utp::create(receiver_.address, sender_.ctx, timer_maker_);
+    auto const outgoing = tr_peer_socket_utp::create(receiver_.address, sender_.ctx, timer_maker_, false);
     ASSERT_NE(nullptr, outgoing);
 
     auto n_writes = 0;
@@ -332,6 +332,39 @@ TEST_F(PeerSocketUtpTest, connectingWritesQueuedData)
     deliverAll();
     EXPECT_NE(nullptr, accepted_);
     EXPECT_EQ(1, n_writes);
+}
+
+// A BEP 55 hole-punch connect may reach the peer's NAT before the peer opens it, and the NAT
+// may answer "port unreachable". The connect then keeps trying; a normal connect fails at once.
+TEST_F(PeerSocketUtpTest, holepunchConnectTakesPortUnreachableAsSoft)
+{
+    tr_peer_socket_utp::init(sender_.ctx);
+    auto const [to, tolen] = receiver_.address.to_sockaddr();
+    for (auto const holepunch : { true, false }) {
+        SCOPED_TRACE(holepunch ? "hole punch" : "normal");
+        receiver_.inbox.clear();
+        auto const outgoing = tr_peer_socket_utp::create(receiver_.address, sender_.ctx, timer_maker_, holepunch);
+        ASSERT_NE(nullptr, outgoing);
+        auto errors = std::vector<int>{};
+        outgoing->set_error_cb([&errors](tr_error const& error) { errors.push_back(error.code()); });
+
+        ASSERT_EQ(1U, std::size(receiver_.inbox));
+        auto const& syn = receiver_.inbox.front();
+        static auto constexpr DestUnreach = uint8{ 3 };
+        static auto constexpr PortUnreach = uint8{ 3 };
+        EXPECT_EQ(
+            1,
+            utp_process_icmp(
+                sender_.ctx,
+                reinterpret_cast<byte const*>(std::data(syn)),
+                std::size(syn),
+                reinterpret_cast<sockaddr const*>(&to),
+                tolen,
+                DestUnreach,
+                PortUnreach,
+                0));
+        EXPECT_EQ(holepunch ? std::vector<int>{} : std::vector<int>{ ECONNREFUSED }, errors);
+    }
 }
 
 } // namespace
