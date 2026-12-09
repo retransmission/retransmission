@@ -50,8 +50,6 @@
 #include <chrono>
 #include <cstddef> // size_t
 #include <cstdint> // int64_t
-#include <functional>
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -116,7 +114,6 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs,
         std::shared_ptr<tr::app::PrefsForm> const& form);
     PageBase(PageBase&&) = delete;
     PageBase(PageBase const&) = delete;
@@ -142,12 +139,9 @@ public:
     {
         auto* const combo = get_widget<Gtk::ComboBox>(name);
         gtr_combo_box_set_enum(*combo, items);
-        add_refresher(key, [this, combo, key] { gtr_combo_box_set_active_enum(*combo, static_cast<int>(prefs_.get<T>(key))); });
-        combo->signal_changed().connect([this, combo, key] {
-            if (!refreshing_) {
-                form_->edit(key, static_cast<T>(gtr_combo_box_get_active_enum(*combo)));
-            }
-        });
+        binder_.show_value<T>(key, [combo](T const value) { gtr_combo_box_set_active_enum(*combo, static_cast<int>(value)); });
+        combo->signal_changed().connect(
+            [this, combo, key] { binder_.edit(key, static_cast<T>(gtr_combo_box_get_active_enum(*combo))); });
         follow_enabled(*combo, key);
         return combo;
     }
@@ -164,15 +158,11 @@ public:
         button->set_adjustment(Gtk::Adjustment::create(number.min, number.min, number.max, number.step));
         button->set_digits(static_cast<guint>(number.decimals));
         gtr_spin_on_input(*button, std::move(parse));
-        add_value_refresher<T>(
+        binder_.show_value<T>(
             key,
             [button] { return static_cast<T>(button->get_value()); },
             [button](T const value) { button->set_value(static_cast<double>(value)); });
-        button->signal_value_changed().connect([this, button, key] {
-            if (!refreshing_) {
-                form_->edit(key, static_cast<T>(button->get_value()));
-            }
-        });
+        button->signal_value_changed().connect([this, button, key] { binder_.edit(key, static_cast<T>(button->get_value())); });
         // Leaving the spin finishes its edit, parsing any typed text first: this can run before the spin's own
         // focus-out handler. Enter commits a typed value too, which then settles: GTK 4 doesn't activate a spin
         // for the Enter that commits its text.
@@ -188,39 +178,19 @@ public:
     // While the session doesn't offer that control's pref, `widget` hides or its tooltip says why.
     void follow_enabled(Gtk::Widget& widget, tr_quark key);
 
-    // Runs `enable` now, and whenever the enable rule of the control for `key` may have changed.
-    void add_enabler(tr_quark key, std::function<void()> enable);
-
-    // Runs `show` now, and whenever the form refreshes `key`. While it runs,
-    // the page's handlers send the form nothing: the change isn't the user's.
-    void add_refresher(tr_quark key, std::function<void()> show);
-
-    // Like add_refresher(), for a control that shows the pref as a `T`: passes `show` the pref's value
-    // unless `shown()` already equals it, as showing a value anew can move the cursor or drop digits being typed.
-    template<typename T, typename Shown, typename Show>
-    void add_value_refresher(tr_quark const key, Shown shown, Show show)
-    {
-        add_refresher(key, [this, key, shown = std::move(shown), show = std::move(show)] {
-            // -Wfloat-equal flags `!=` on a `double`
-            if (auto const value = prefs_.get<T>(key); std::not_equal_to{}(shown(), value)) {
-                show(value);
-            }
-        });
-    }
-
     [[nodiscard]] Glib::RefPtr<Session> const& core() const noexcept
     {
         return core_;
     }
 
-    [[nodiscard]] tr::app::Prefs const& prefs() const noexcept
-    {
-        return prefs_;
-    }
-
     [[nodiscard]] tr::app::PrefsForm& form() const noexcept
     {
         return *form_;
+    }
+
+    [[nodiscard]] tr::app::PrefsFormBinder& binder() noexcept
+    {
+        return binder_;
     }
 
     template<typename T>
@@ -249,69 +219,35 @@ private:
 private:
     Glib::RefPtr<Gtk::Builder> const builder_;
     Glib::RefPtr<Session> const core_;
-    tr::app::Prefs const& prefs_;
     std::shared_ptr<tr::app::PrefsForm> const form_;
-
-    // by the key of the control each one serves
-    std::multimap<tr_quark, std::function<void()>> refreshers_;
-    std::multimap<tr_quark, std::function<void()>> enablers_;
-    bool refreshing_ = false;
-
-    sigslot::scoped_connection form_value_tag_;
-    sigslot::scoped_connection form_enabled_tag_;
+    tr::app::PrefsFormBinder binder_{ *form_ };
 };
 
 PageBase::PageBase(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs,
     std::shared_ptr<tr::app::PrefsForm> const& form)
     : Gtk::Box(cast_item)
     , builder_(builder)
     , core_(core)
-    , prefs_(prefs)
     , form_(form)
 {
     // hidden, e.g. as the dialog closes or the app quits: the user's pending edits reach the session now
     signal_unmap().connect([this] { form_->commit_all(); });
-
-    auto const run = [](std::multimap<tr_quark, std::function<void()>> const& callbacks, tr_quark const key) {
-        for (auto [iter, end] = callbacks.equal_range(key); iter != end; ++iter) {
-            iter->second();
-        }
-    };
-    form_value_tag_ = form_->value_changed.connect_scoped([this, run](tr_quark const key) { run(refreshers_, key); });
-    form_enabled_tag_ = form_->enabled_changed.connect_scoped([this, run](tr_quark const key) { run(enablers_, key); });
-}
-
-void PageBase::add_refresher(tr_quark const key, std::function<void()> show)
-{
-    auto refresh = [this, show = std::move(show)] {
-        auto const was_refreshing = std::exchange(refreshing_, true);
-        show();
-        refreshing_ = was_refreshing;
-    };
-    refresh();
-    refreshers_.emplace(key, std::move(refresh));
 }
 
 void PageBase::follow_enabled(Gtk::Widget& widget, tr_quark const key)
 {
-    auto const gate = tr::app::PrefsForm::control(key).gate;
-    if (gate == tr::app::PrefGate::None) {
-        add_enabler(key, [this, &widget, key] { widget.set_sensitive(form_->is_enabled(key)); });
-    } else if (tr::app::hides_when_unsupported(gate)) {
-        add_enabler(key, [this, &widget, key] {
-            widget.set_sensitive(form_->is_enabled(key));
-            widget.set_visible(form_->is_supported(key));
-        });
-    } else {
-        add_enabler(key, [this, &widget, key, why_not = get_unsupported_string(gate), own_tooltip = widget.get_tooltip_text()] {
-            widget.set_sensitive(form_->is_enabled(key));
-            widget.set_tooltip_text(form_->is_supported(key) ? own_tooltip : why_not);
-        });
-    }
+    binder_.follow_state(key, [&widget, own_tooltip = widget.get_tooltip_text()](tr::app::ControlState const& state) {
+        widget.set_sensitive(state.enabled);
+        if (state.visible) {
+            widget.set_visible(*state.visible);
+        }
+        if (auto const gate = state.unsupported) {
+            widget.set_tooltip_text(*gate == tr::app::PrefGate::None ? own_tooltip : get_unsupported_string(*gate));
+        }
+    });
 }
 
 // why a session doesn't offer the prefs behind `gate`, for a control that stays to say so
@@ -329,12 +265,6 @@ Glib::ustring PageBase::get_unsupported_string(tr::app::PrefGate const gate)
     return {};
 }
 
-void PageBase::add_enabler(tr_quark const key, std::function<void()> enable)
-{
-    enable();
-    enablers_.emplace(key, std::move(enable));
-}
-
 // A path. A session pref's path is the session's, so it is typed while the session's files are elsewhere.
 PathButton* PageBase::bind_chooser_button(Glib::ustring const& name, tr_quark const key)
 {
@@ -343,17 +273,9 @@ PathButton* PageBase::bind_chooser_button(Glib::ustring const& name, tr_quark co
         button->set_session(core_);
     }
 
-    add_refresher(key, [this, button, key] { button->set_filename(prefs_.get<std::string>(key)); });
-    button->signal_text_edited().connect([this, button, key] {
-        if (!refreshing_) {
-            form_->edit(key, button->get_filename());
-        }
-    });
-    button->signal_selection_changed().connect([this, button, key] {
-        if (!refreshing_) {
-            form_->choose(key, button->get_filename());
-        }
-    });
+    binder_.show_value<std::string>(key, [button](std::string const& path) { button->set_filename(path); });
+    button->signal_text_edited().connect([this, button, key] { binder_.edit(key, button->get_filename()); });
+    button->signal_selection_changed().connect([this, button, key] { binder_.choose(key, button->get_filename()); });
     follow_enabled(*button, key);
     return button;
 }
@@ -361,12 +283,8 @@ PathButton* PageBase::bind_chooser_button(Glib::ustring const& name, tr_quark co
 Gtk::CheckButton* PageBase::bind_check_button(Glib::ustring const& name, tr_quark const key)
 {
     auto* const button = get_widget<Gtk::CheckButton>(name);
-    add_refresher(key, [this, button, key] { button->set_active(prefs_.get<bool>(key)); });
-    button->signal_toggled().connect([this, button, key] {
-        if (!refreshing_) {
-            form_->edit(key, button->get_active());
-        }
-    });
+    binder_.show_value<bool>(key, [button](bool const active) { button->set_active(active); });
+    button->signal_toggled().connect([this, button, key] { binder_.edit(key, button->get_active()); });
     follow_enabled(*button, key);
     return button;
 }
@@ -427,15 +345,11 @@ Gtk::ComboBox* PageBase::bind_week_combo(Glib::ustring const& name, tr_quark con
 Gtk::Entry* PageBase::bind_entry(Glib::ustring const& name, tr_quark const key)
 {
     auto* const entry = get_widget<Gtk::Entry>(name);
-    add_value_refresher<std::string>(
+    binder_.show_value<std::string>(
         key,
         [entry] { return entry->get_text().raw(); },
         [entry](std::string const& text) { entry->set_text(text); });
-    entry->signal_changed().connect([this, entry, key] {
-        if (!refreshing_) {
-            form_->edit(key, entry->get_text().raw());
-        }
-    });
+    entry->signal_changed().connect([this, entry, key] { binder_.edit(key, entry->get_text().raw()); });
     entry->signal_activate().connect([this, key] { form_->finish(key); });
     gtr_widget_on_focus_leave(*entry, [this, key] { form_->finish(key); });
     follow_enabled(*entry, key);
@@ -448,15 +362,11 @@ Gtk::TextView* PageBase::bind_text_view(Glib::ustring const& name, tr_quark cons
     auto* const view = get_widget<Gtk::TextView>(name);
     // not a RefPtr: the buffer's own signal would keep the buffer alive
     auto* const buffer = view->get_buffer().get();
-    add_value_refresher<std::string>(
+    binder_.show_value<std::string>(
         key,
         [buffer] { return buffer->get_text().raw(); },
         [buffer](std::string const& text) { buffer->set_text(text); });
-    buffer->signal_changed().connect([this, buffer, key] {
-        if (!refreshing_) {
-            form_->edit(key, buffer->get_text().raw());
-        }
-    });
+    buffer->signal_changed().connect([this, buffer, key] { binder_.edit(key, buffer->get_text().raw()); });
     gtr_widget_on_focus_leave(*view, [this, key] { form_->finish(key); });
     follow_enabled(*view, key);
     return view;
@@ -485,8 +395,8 @@ void bind_downloading_page(PageBase& page)
 
     // Prefs, not tr_session: the client's copy of the setting, which exists for every kind of session.
     auto* const freespace_label = page.get_widget_derived<FreeSpaceLabel>("download_dir_stats_label", page.core());
-    page.add_refresher(TR_KEY_download_dir, [&page, freespace_label] {
-        freespace_label->set_dir(page.prefs().get<std::string>(TR_KEY_download_dir));
+    page.binder().show_value<std::string>(TR_KEY_download_dir, [freespace_label](std::string const& dir) {
+        freespace_label->set_dir(dir);
     });
 }
 
@@ -534,7 +444,6 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs,
         std::shared_ptr<tr::app::PrefsForm> const& form);
     PrivacyPage(PrivacyPage&&) = delete;
     PrivacyPage(PrivacyPage const&) = delete;
@@ -649,9 +558,8 @@ PrivacyPage::PrivacyPage(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs,
     std::shared_ptr<tr::app::PrefsForm> const& form)
-    : PageBase(cast_item, builder, core, prefs, form)
+    : PageBase(cast_item, builder, core, form)
     , updateBlocklistButton_(get_widget<Gtk::Button>("update_blocklist_button"))
     , label_(get_widget<Gtk::Label>("blocklist_stats_label"))
     , date_label_(get_widget<Gtk::Label>("blocklist_date_label"))
@@ -672,7 +580,7 @@ PrivacyPage::PrivacyPage(
     follow_enabled(*date_label_, TR_KEY_blocklist_url);
 
     updateBlocklistButton_->signal_clicked().connect([this] { onBlocklistUpdate(); });
-    add_enabler(TR_KEY_blocklist_url, [this] { refresh_update_button(); });
+    binder().follow_state(TR_KEY_blocklist_url, [this](tr::app::ControlState const& /*state*/) { refresh_update_button(); });
     url_entry_->signal_changed().connect([this] { refresh_update_button(); });
 
     blocklist_updated_tag_ = core->blocklist_updated.connect_scoped(
@@ -707,7 +615,6 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs,
         std::shared_ptr<tr::app::PrefsForm> const& form);
     RemotePage(RemotePage&&) = delete;
     RemotePage(RemotePage const&) = delete;
@@ -843,9 +750,8 @@ RemotePage::RemotePage(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs,
     std::shared_ptr<tr::app::PrefsForm> const& form)
-    : PageBase(cast_item, builder, core, prefs, form)
+    : PageBase(cast_item, builder, core, form)
     , view_(get_widget<Gtk::TreeView>("rpc_whitelist_view"))
     , open_button_(get_widget<Gtk::Button>("open_web_client_button"))
     , remove_button_(get_widget<Gtk::Button>("remove_from_rpc_whistlist_button"))
@@ -868,7 +774,7 @@ RemotePage::RemotePage(
     follow_enabled(*remove_button_, TR_KEY_rpc_whitelist);
 
     open_button_->signal_clicked().connect([this] { onLaunchClutchCB(); });
-    add_refresher(TR_KEY_rpc_enabled, [this] { refresh_web_client_button(); });
+    binder().on_value(TR_KEY_rpc_enabled, [this] { refresh_web_client_button(); });
 
     setup_item_view_button_event_handling(*view_, {}, [this](double view_x, double view_y) {
         return on_item_view_button_released(*view_, view_x, view_y);
@@ -885,7 +791,7 @@ RemotePage::RemotePage(
     view_->append_column(*c);
 
     view_->set_model(store_);
-    add_value_refresher<std::string>(
+    binder().show_value<std::string>(
         TR_KEY_rpc_whitelist,
         [this] { return whitelist_text(); },
         [this](std::string const& whitelist) {
@@ -893,7 +799,7 @@ RemotePage::RemotePage(
             view_->set_model(store_);
             refresh_remove_button();
         });
-    add_enabler(TR_KEY_rpc_whitelist, [this] { refresh_remove_button(); });
+    binder().follow_state(TR_KEY_rpc_whitelist, [this](tr::app::ControlState const& /*state*/) { refresh_remove_button(); });
     remove_button_->signal_clicked().connect([this] { onRemoveWhitelistClicked(); });
     add_button->signal_clicked().connect([this] { onAddWhitelistClicked(); });
 
@@ -950,7 +856,6 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs,
         std::shared_ptr<tr::app::PrefsForm> const& form);
     NetworkPage(NetworkPage&&) = delete;
     NetworkPage(NetworkPage const&) = delete;
@@ -1016,9 +921,8 @@ NetworkPage::NetworkPage(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs,
     std::shared_ptr<tr::app::PrefsForm> const& form)
-    : PageBase(cast_item, builder, core, prefs, form)
+    : PageBase(cast_item, builder, core, form)
     , portLabel_(get_widget<Gtk::Label>("listening_port_status_label"))
     , portButton_(get_widget<Gtk::Button>("test_listening_port_button"))
     , portSpin_(bind_spin_button<uint16_t>("listening_port_spin", TR_KEY_peer_port))
@@ -1082,16 +986,16 @@ PrefsDialog::Impl::Impl(
     , form_(std::make_shared<tr::app::PrefsForm>(prefs, *core, timer_maker_, SystemTrayIcon::is_available()))
 {
     auto const page = [&](Glib::ustring const& name) -> PageBase& {
-        return *gtr_get_widget_derived<PageBase>(builder, name, core_, prefs, form_);
+        return *gtr_get_widget_derived<PageBase>(builder, name, core_, form_);
     };
 
     bind_speed_page(page("speed_page_layout"));
     bind_downloading_page(page("downloading_page_layout"));
     bind_seeding_page(page("seeding_page_layout"));
-    gtr_get_widget_derived<PrivacyPage>(builder, "privacy_page_layout", core_, prefs, form_);
-    gtr_get_widget_derived<NetworkPage>(builder, "network_page_layout", core_, prefs, form_);
+    gtr_get_widget_derived<PrivacyPage>(builder, "privacy_page_layout", core_, form_);
+    gtr_get_widget_derived<NetworkPage>(builder, "network_page_layout", core_, form_);
     bind_desktop_page(page("desktop_page_layout"));
-    gtr_get_widget_derived<RemotePage>(builder, "remote_page_layout", core_, prefs, form_);
+    gtr_get_widget_derived<RemotePage>(builder, "remote_page_layout", core_, form_);
 
     dialog_.signal_response().connect(sigc::mem_fun(*this, &Impl::response_cb));
 }

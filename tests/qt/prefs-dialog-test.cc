@@ -84,8 +84,8 @@ private slots:
             return;
         }
 
-        // Spy after construction: the initial setChecked() runs under a
-        // QSignalBlocker, so only a genuine user toggle reaches Prefs.
+        // Spy after construction: the dialog drops the toggle that showing
+        // the pref causes, so only a genuine user toggle reaches Prefs.
         auto const spy = QSignalSpy{ &prefs, qOverload<tr_quark>(&Prefs::changed) };
 
         auto const was_checked = check->isChecked();
@@ -134,8 +134,8 @@ private slots:
         }
         QVERIFY(check->isEnabled());
 
-        // Spy after construction: the initial setChecked() runs under a
-        // QSignalBlocker, so only a genuine user toggle reaches Prefs.
+        // Spy after construction: the dialog drops the toggle that showing
+        // the pref causes, so only a genuine user toggle reaches Prefs.
         auto const spy = QSignalSpy{ &prefs, qOverload<tr_quark>(&Prefs::changed) };
 
         auto const was_checked = check->isChecked();

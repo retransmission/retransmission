@@ -6,8 +6,6 @@
 #pragma once
 
 #include <cstdint> // int64_t
-#include <functional>
-#include <map>
 #include <optional>
 
 #include <sigslot/signal.hpp>
@@ -41,9 +39,6 @@ public:
     PrefsDialog(PrefsDialog const&) = delete;
 
 private:
-    void refreshPref(tr_quark key);
-    void refreshEnabled(tr_quark key);
-
     void portTestSetEnabled();
     void updatePortStatusLabel();
     [[nodiscard]] static QString getPortStatusText(tr::app::Session::PortStatus status);
@@ -58,10 +53,8 @@ private:
     void updateLocality();
     void updateWebClientButton();
 
-    template<typename T, typename W, typename Setter>
-    void addUpdater(W* w, tr_quark key, Setter setter);
-    template<typename T, typename W, typename Setter, typename Signal>
-    void bindForm(W* w, tr_quark key, Setter setter, Signal signal);
+    template<typename T, typename W, typename Signal>
+    void bindEdits(W* w, tr_quark key, Signal signal);
     void bindFormEnabled(QWidgetList const& widgets, tr_quark key);
     template<typename T>
     void initFormCombo(QComboBox* w, tr_quark key);
@@ -74,8 +67,6 @@ private:
     void initFormWidget(QPlainTextEdit* w, tr_quark key);
     void initFormWidget(QSpinBox* w, tr_quark key);
     void initFormWidget(QTimeEdit* w, tr_quark key);
-
-    void initWidget(FreeSpaceLabel* w, tr_quark key);
 
     void initDownloadingTab();
     void initSeedingTab();
@@ -90,13 +81,9 @@ private:
 
     QtTimerMaker timer_maker_;
     tr::app::PrefsForm form_;
+    tr::app::PrefsFormBinder binder_{ form_ };
 
     Ui::PrefsDialog ui_ = {};
-
-    std::multimap<tr_quark, std::function<void()>> updaters_;
-
-    // each form control's enable rule, applied to it and its buddies, by the control's key
-    std::multimap<tr_quark, std::function<void()>> enablers_;
 
     // the box showing the latest blocklist update, while it is open
     QPointer<QMessageBox> blocklist_box_;
@@ -108,6 +95,4 @@ private:
     sigslot::scoped_connection port_test_connection_;
     sigslot::scoped_connection blocklist_updated_connection_;
     sigslot::scoped_connection blocklist_update_failed_connection_;
-    sigslot::scoped_connection form_value_connection_;
-    sigslot::scoped_connection form_enabled_connection_;
 };
