@@ -360,7 +360,7 @@ TEST_F(AppPrefsFormTest, aPrefWithoutAControlRefreshesNothing)
 // A gating pref commits at once, so a control's enabled state never waits on an uncommitted edit.
 TEST_F(AppPrefsFormTest, everyGatingPrefIsACheckThatCommitsAtOnce)
 {
-    for (auto const& control : PrefControls) {
+    for (auto const& control : detail::pref_controls()) {
         for (auto const gate : control.enabled_by) {
             if (gate != TR_KEY_NONE) {
                 EXPECT_EQ(PrefCommit::Now, PrefsForm::control(gate).commit) << tr_quark_get_string_view(gate);
@@ -371,14 +371,15 @@ TEST_F(AppPrefsFormTest, everyGatingPrefIsACheckThatCommitsAtOnce)
 
 TEST_F(AppPrefsFormTest, everyControlIsListedOnce)
 {
-    for (auto const& control : PrefControls) {
-        EXPECT_EQ(1, std::ranges::count(PrefControls, control.key, &PrefControl::key)) << tr_quark_get_string_view(control.key);
+    for (auto const& control : detail::pref_controls()) {
+        EXPECT_EQ(1, std::ranges::count(detail::pref_controls(), control.key, &PrefControl::key))
+            << tr_quark_get_string_view(control.key);
     }
 }
 
 TEST_F(AppPrefsFormTest, everyNumberSettlesAndSteps)
 {
-    for (auto const& control : PrefControls) {
+    for (auto const& control : detail::pref_controls()) {
         if (control.commit == PrefCommit::Settled) {
             EXPECT_LT(control.number.min, control.number.max) << tr_quark_get_string_view(control.key);
             EXPECT_LT(0.0, control.number.step) << tr_quark_get_string_view(control.key);
