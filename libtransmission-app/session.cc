@@ -153,6 +153,10 @@ Session::Session(std::string config_dir, Prefs& prefs, RpcClient& rpc, tr_torren
             forget_port_status();
         }
 
+        if (key == TR_KEY_rpc_enabled) {
+            web_client_changed();
+        }
+
         if (prefs_is_core(key) && !importing_settings_) {
             sync_pref_to_session(key);
         }
@@ -208,6 +212,7 @@ void Session::start_remote()
 
     forget_port_status(); // this session's port is untested
     source_changed();
+    web_client_changed();
 }
 
 namespace
@@ -277,6 +282,7 @@ void Session::start_embedded(bool const paused)
 
     forget_port_status(); // this session's port is untested
     source_changed();
+    web_client_changed();
 }
 
 void Session::stop()
@@ -339,6 +345,7 @@ void Session::stop_session()
     cumulative_stats_ = {};
     stats_updated();
     stopped();
+    web_client_changed();
 }
 
 void Session::clear_caches()
@@ -1595,6 +1602,7 @@ void Session::set_session_type(std::optional<Type> const type)
         update_sleep_inhibit();
         update_nap_inhibit();
         type_changed();
+        web_client_changed();
     }
 }
 

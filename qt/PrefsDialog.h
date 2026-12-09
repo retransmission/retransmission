@@ -39,7 +39,6 @@ public:
     PrefsDialog(PrefsDialog const&) = delete;
 
 private:
-    void portTestSetEnabled();
     void updatePortStatusLabel();
     [[nodiscard]] static QString getPortStatusText(tr::app::Session::PortStatus status);
     [[nodiscard]] static QString getScheduleDayText(tr_sched_day day, QLocale const& locale);
@@ -89,9 +88,8 @@ private:
     QPointer<QMessageBox> blocklist_box_;
 
     sigslot::scoped_connection type_changed_connection_;
-    sigslot::scoped_connection source_changed_connection_;
     sigslot::scoped_connection blocklist_info_connection_;
-    sigslot::scoped_connection stopped_connection_;
+    sigslot::scoped_connection web_client_connection_;
     sigslot::scoped_connection port_test_connection_;
     sigslot::scoped_connection blocklist_updated_connection_;
     sigslot::scoped_connection blocklist_update_failed_connection_;

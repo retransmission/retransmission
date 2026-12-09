@@ -14,6 +14,9 @@
 #include <QtCore/QDateTime>
 #include <QtCore/QLocale>
 #include <QtCore/QTime>
+#include <QtCore/QUrl>
+
+#include <QtGui/QDesktopServices>
 
 #include <QtWidgets/QCheckBox>
 #include <QtWidgets/QComboBox>
@@ -211,12 +214,10 @@ void PrefsDialog::initRemoteTab()
     bindFormEnabled({ ui_.rpcWhitelistLabel }, TR_KEY_rpc_whitelist);
 
     connect(ui_.openWebClientButton, &QAbstractButton::clicked, this, [this] {
-        // the url has the port the user chose, which may still be settling
-        form_.finish(TR_KEY_rpc_port);
-        session_.launchWebInterface();
+        QDesktopServices::openUrl(QUrl{ Utils::qstringFromUtf8(form_.web_client_url()) });
     });
-    // updateWebClientButton() also follows the session
-    binder_.on_value(TR_KEY_rpc_enabled, [this] { updateWebClientButton(); });
+    web_client_connection_ = session_.web_client_changed.connect_scoped(&PrefsDialog::updateWebClientButton, this);
+    updateWebClientButton();
 }
 
 void PrefsDialog::updateWebClientButton()
@@ -340,13 +341,6 @@ void PrefsDialog::updatePortStatusLabel()
                            fmt::arg("status_ipv6", getPortStatusText(*status.ipv6))));
 }
 
-void PrefsDialog::portTestSetEnabled()
-{
-    auto const sensitive = !session_.port_test_pending();
-    ui_.testPeerPortButton->setEnabled(sensitive);
-    ui_.peerPortSpin->setEnabled(sensitive);
-}
-
 void PrefsDialog::initNetworkTab()
 {
     initFormWidget(ui_.peerPortSpin, TR_KEY_peer_port);
@@ -366,12 +360,9 @@ void PrefsDialog::initNetworkTab()
     cr->update();
 
     connect(ui_.testPeerPortButton, &QAbstractButton::clicked, this, [this] { form_.test_port(); });
-    port_test_connection_ = session_.port_test_changed.connect_scoped([this] {
-        updatePortStatusLabel();
-        portTestSetEnabled();
-    });
+    bindFormEnabled({ ui_.testPeerPortButton }, TR_KEY_peer_port);
+    port_test_connection_ = session_.port_test_changed.connect_scoped(&PrefsDialog::updatePortStatusLabel, this);
     updatePortStatusLabel();
-    portTestSetEnabled();
 }
 
 // ---
@@ -573,16 +564,8 @@ PrefsDialog::PrefsDialog(Session& session, Prefs& prefs, QWidget* const parent)
 
     updateLocality();
 
-    type_changed_connection_ = session_.type_changed.connect_scoped([this] {
-        updateLocality();
-        updateWebClientButton();
-    });
-    // a remote session's url, which `can_open_web_client()` needs, arrives with its start
-    source_changed_connection_ = session_.source_changed.connect_scoped(&PrefsDialog::updateWebClientButton, this);
+    type_changed_connection_ = session_.type_changed.connect_scoped(&PrefsDialog::updateLocality, this);
     blocklist_info_connection_ = session_.blocklist_info_changed.connect_scoped(&PrefsDialog::updateBlocklistLabel, this);
-    // stop() clears the url `can_open_web_client()` needs. A daemon older than 3.00 never
-    // names its type, so its stop fires no `type_changed`.
-    stopped_connection_ = session_.stopped.connect_scoped(&PrefsDialog::updateWebClientButton, this);
 
     adjustSize();
 }

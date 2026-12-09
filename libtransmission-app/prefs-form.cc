@@ -272,6 +272,7 @@ PrefsForm::PrefsForm(Prefs& prefs, Session& session, tr::TimerMaker& timer_maker
     stopping_connection_ = session.stopping.connect_scoped([this] { commit_all(); });
     blocklist_update_connection_ = session.blocklist_update_changed.connect_scoped(
         [this] { enabled_changed(TR_KEY_blocklist_url); });
+    port_test_connection_ = session.port_test_changed.connect_scoped([this] { enabled_changed(TR_KEY_peer_port); });
     // every gate but the tray icon's asks the session's type
     type_changed_connection_ = session.type_changed.connect_scoped([this] {
         for (auto const& entry : PrefControls) {
@@ -324,6 +325,10 @@ bool PrefsForm::is_supported(tr_quark const key) const
 
 bool PrefsForm::is_enabled(tr_quark const key) const
 {
+    if (key == TR_KEY_peer_port && session_.port_test_pending()) {
+        return false;
+    }
+
     return is_supported(key) && prefs_allow(prefs_, control(key));
 }
 
@@ -342,6 +347,12 @@ void PrefsForm::test_port()
 {
     finish(TR_KEY_peer_port);
     session_.test_port();
+}
+
+std::string PrefsForm::web_client_url()
+{
+    finish(TR_KEY_rpc_port);
+    return session_.web_client_url();
 }
 
 void PrefsForm::stage(tr_quark const key, std::function<void()> commit_edit)

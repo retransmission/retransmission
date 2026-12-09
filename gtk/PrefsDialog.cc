@@ -634,8 +634,6 @@ private:
     void refresh_remove_button();
     void refresh_web_client_button();
 
-    void onLaunchClutchCB() const;
-
     [[nodiscard]] static Glib::RefPtr<Gtk::ListStore> whitelist_tree_model_new(std::string const& whitelist);
 
 private:
@@ -645,9 +643,7 @@ private:
 
     Glib::RefPtr<Gtk::ListStore> store_ = Gtk::ListStore::create(whitelist_cols);
 
-    sigslot::scoped_connection type_changed_tag_;
-    sigslot::scoped_connection source_changed_tag_;
-    sigslot::scoped_connection stopped_tag_;
+    sigslot::scoped_connection web_client_tag_;
 };
 
 RemotePage::WhitelistModelColumns const RemotePage::whitelist_cols;
@@ -739,13 +735,6 @@ void RemotePage::refresh_web_client_button()
     open_button_->set_sensitive(core()->can_open_web_client());
 }
 
-void RemotePage::onLaunchClutchCB() const
-{
-    // the url has the port the user chose, which may still be settling
-    form().finish(TR_KEY_rpc_port);
-    gtr_open_uri(core()->web_client_url());
-}
-
 RemotePage::RemotePage(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
@@ -773,8 +762,10 @@ RemotePage::RemotePage(
     // and then the list's own rule, in refresh_remove_button()
     follow_enabled(*remove_button_, TR_KEY_rpc_whitelist);
 
-    open_button_->signal_clicked().connect([this] { onLaunchClutchCB(); });
-    binder().on_value(TR_KEY_rpc_enabled, [this] { refresh_web_client_button(); });
+    // `this->`, since the constructor's `form` parameter hides the accessor
+    open_button_->signal_clicked().connect([this] { gtr_open_uri(this->form().web_client_url()); });
+    web_client_tag_ = core->web_client_changed.connect_scoped(&RemotePage::refresh_web_client_button, this);
+    refresh_web_client_button();
 
     setup_item_view_button_event_handling(*view_, {}, [this](double view_x, double view_y) {
         return on_item_view_button_released(*view_, view_x, view_y);
@@ -802,11 +793,6 @@ RemotePage::RemotePage(
     binder().follow_state(TR_KEY_rpc_whitelist, [this](tr::app::ControlState const& /*state*/) { refresh_remove_button(); });
     remove_button_->signal_clicked().connect([this] { onRemoveWhitelistClicked(); });
     add_button->signal_clicked().connect([this] { onAddWhitelistClicked(); });
-
-    // `can_open_web_client()` also follows the session's type and a remote session's url, which change with these
-    type_changed_tag_ = core->type_changed.connect_scoped(&RemotePage::refresh_web_client_button, this);
-    source_changed_tag_ = core->source_changed.connect_scoped(&RemotePage::refresh_web_client_button, this);
-    stopped_tag_ = core->stopped.connect_scoped(&RemotePage::refresh_web_client_button, this);
 }
 
 /****
@@ -864,15 +850,12 @@ public:
     ~NetworkPage() override;
 
 private:
-    void portTestSetSensitive();
     void updatePortStatusText();
 
     [[nodiscard]] static std::string_view getPortStatusText(tr::app::Session::PortStatus status) noexcept;
 
 private:
     Gtk::Label* portLabel_ = nullptr;
-    Gtk::Button* portButton_ = nullptr;
-    Gtk::SpinButton* portSpin_ = nullptr;
 
     sigslot::scoped_connection portTag_;
 };
@@ -910,13 +893,6 @@ void NetworkPage::updatePortStatusText()
                            fmt::arg("status_ipv6", getPortStatusText(*status.ipv6))));
 }
 
-void NetworkPage::portTestSetSensitive()
-{
-    auto const sensitive = !core()->port_test_pending();
-    portButton_->set_sensitive(sensitive);
-    portSpin_->set_sensitive(sensitive);
-}
-
 NetworkPage::NetworkPage(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
@@ -924,17 +900,15 @@ NetworkPage::NetworkPage(
     std::shared_ptr<tr::app::PrefsForm> const& form)
     : PageBase(cast_item, builder, core, form)
     , portLabel_(get_widget<Gtk::Label>("listening_port_status_label"))
-    , portButton_(get_widget<Gtk::Button>("test_listening_port_button"))
-    , portSpin_(bind_spin_button<uint16_t>("listening_port_spin", TR_KEY_peer_port))
 {
+    bind_spin_button<uint16_t>("listening_port_spin", TR_KEY_peer_port);
+
+    auto* const port_button = get_widget<Gtk::Button>("test_listening_port_button");
     // `this->`, since the constructor's `form` parameter hides the accessor
-    portButton_->signal_clicked().connect([this] { this->form().test_port(); });
-    portTag_ = core->port_test_changed.connect_scoped([this] {
-        updatePortStatusText();
-        portTestSetSensitive();
-    });
+    port_button->signal_clicked().connect([this] { this->form().test_port(); });
+    follow_enabled(*port_button, TR_KEY_peer_port);
+    portTag_ = core->port_test_changed.connect_scoped([this] { updatePortStatusText(); });
     updatePortStatusText();
-    portTestSetSensitive();
 
     bind_check_button("pick_random_listening_port_at_start_check", TR_KEY_peer_port_random_on_start);
     bind_check_button("enable_listening_port_forwarding_check", TR_KEY_port_forwarding_enabled);

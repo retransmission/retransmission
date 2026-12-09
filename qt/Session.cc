@@ -9,10 +9,7 @@
 
 #include <fmt/format.h>
 
-#include <QtCore/QUrl>
-
 #include <QtGui/QClipboard>
-#include <QtGui/QDesktopServices>
 
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QMessageBox>
@@ -180,13 +177,4 @@ void Session::onAddReport(AddReport const& report) const
 
         showMessage(QMessageBox::Warning, title, text, use_detail ? detail : QString{});
     }
-}
-
-/***
-****
-***/
-
-void Session::launchWebInterface() const
-{
-    QDesktopServices::openUrl(QUrl{ Utils::qstringFromUtf8(web_client_url()) });
 }

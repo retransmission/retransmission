@@ -172,7 +172,9 @@ public:
     // whether the control for `key` can edit its pref here: its `gate` is open
     [[nodiscard]] bool is_supported(tr_quark key) const;
 
-    // whether the control for `key` is enabled: `is_supported()`, and each of its `enabled_by` prefs is true
+    // Whether the control for `key` is enabled: `is_supported()`, and each of its `enabled_by`
+    // prefs is true. A port test holds the peer port's control, and the test's button with it,
+    // until the test's replies arrive.
     [[nodiscard]] bool is_enabled(tr_quark key) const;
 
     // Whether to offer updating the blocklist now: the blocklist URL's control is enabled,
@@ -185,6 +187,9 @@ public:
 
     // Tests the peer port that the user chose, which commits first: the session tests its own.
     void test_port();
+
+    // `Session::web_client_url()` with the RPC port that the user chose, which commits first.
+    [[nodiscard]] std::string web_client_url();
 
     // The user changed the control for `key` to `value`.
     // A change back to the pref's value leaves nothing to commit.
@@ -236,6 +241,7 @@ private:
     sigslot::scoped_connection prefs_connection_;
     sigslot::scoped_connection stopping_connection_;
     sigslot::scoped_connection blocklist_update_connection_;
+    sigslot::scoped_connection port_test_connection_;
     sigslot::scoped_connection type_changed_connection_;
 };
 
