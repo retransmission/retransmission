@@ -21,6 +21,9 @@ race:tr_torrentNew(
 race:tr_torrentSetRatioMode(
 race:tr_torrentUseSessionLimits(
 
+# Not on the board yet: `tr_blocklistSetEnabled()` writes on the caller's thread
+race:tr_session::set_blocklist_enabled
+
 # TSan: `tr_torrentSetLocation()` progress is an unsynchronized `int volatile*`
 race:tr_torrent::set_location_in_session_thread
 
@@ -39,6 +42,5 @@ race:utp_utils.cpp
 # TSan: `HandshakeTest` builds and drives a live peer IO from the test thread
 race:HandshakeTest
 
-# Not on the board yet: these read torrent state from the test thread
+# Not on the board yet: `MoveTest.setLocation` reads torrent state from the test thread
 race:MoveTest_setLocation
-race:SessionTest_propertiesApi
