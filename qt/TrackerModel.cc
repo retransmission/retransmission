@@ -5,22 +5,39 @@
 
 #include "TrackerModel.h"
 
-#include <algorithm> // std::sort()
-#include <span>
-#include <utility> // std::move()
-
-#include <QtCore/QUrl>
+#include <cstddef> // size_t
+#include <iterator> // std::size()
 
 #include <QtGui/QIcon>
 
 #include "Application.h" // Application
 #include "Utils.h"
 
+TrackerModel::TrackerModel(tr::app::TrackerRows& rows, QObject* const parent)
+    : QAbstractListModel{ parent }
+    , source_{ rows }
+    , connections_{
+        rows.row_inserting.connect_scoped([this](size_t const row) {
+            auto const qrow = static_cast<int>(row);
+            beginInsertRows(QModelIndex{}, qrow, qrow);
+        }),
+        rows.row_inserted.connect_scoped([this](size_t /*row*/) { endInsertRows(); }),
+        rows.row_changed.connect_scoped([this](size_t const row) {
+            auto const changed = index(static_cast<int>(row));
+            emit dataChanged(changed, changed);
+        }),
+        rows.row_removing.connect_scoped([this](size_t const row) {
+            auto const qrow = static_cast<int>(row);
+            beginRemoveRows(QModelIndex{}, qrow, qrow);
+        }),
+        rows.row_removed.connect_scoped([this](size_t /*row*/) { endRemoveRows(); }),
+    }
+{
+}
+
 int TrackerModel::rowCount(QModelIndex const& parent) const
 {
-    Q_UNUSED(parent)
-
-    return parent.isValid() ? 0 : static_cast<int>(rows_.size());
+    return parent.isValid() ? 0 : static_cast<int>(std::size(source_.rows()));
 }
 
 QVariant TrackerModel::data(QModelIndex const& index, int role) const
@@ -28,19 +45,19 @@ QVariant TrackerModel::data(QModelIndex const& index, int role) const
     QVariant var;
 
     if (index.isValid() && index.row() < rowCount()) {
-        TrackerInfo const& tracker_info = rows_.at(index.row());
+        auto const& tracker = source_.rows()[static_cast<size_t>(index.row())].tracker;
 
         switch (role) {
         case Qt::DisplayRole:
-            var = Utils::qstringFromUtf8(tracker_info.st.announce.sv());
+            var = Utils::qstringFromUtf8(tracker.announce.sv());
             break;
 
         case Qt::DecorationRole:
-            var = QIcon{ trApp->favicon_cache().find(tracker_info.st.sitename.sv()) };
+            var = QIcon{ trApp->favicon_cache().find(tracker.sitename.sv()) };
             break;
 
         case TrackerRole:
-            var = QVariant::fromValue(tracker_info);
+            var = QVariant::fromValue(tracker);
             break;
 
         default:
@@ -49,72 +66,4 @@ QVariant TrackerModel::data(QModelIndex const& index, int role) const
     }
 
     return var;
-}
-
-/***
-****
-***/
-
-void TrackerModel::refresh(std::span<tr::app::Torrent const* const> const torrents)
-{
-    struct CompareTrackers {
-        bool operator()(TrackerInfo const& a, TrackerInfo const& b) const
-        {
-            if (a.torrent_id != b.torrent_id) {
-                return a.torrent_id < b.torrent_id;
-            }
-
-            if (a.st.tier != b.st.tier) {
-                return a.st.tier < b.st.tier;
-            }
-
-            if (a.st.is_backup != b.st.is_backup) {
-                return !a.st.is_backup;
-            }
-
-            return a.st.announce < b.st.announce;
-        }
-    };
-
-    // build a list of the TrackerInfos
-    auto trackers = std::vector<TrackerInfo>{};
-
-    for (auto const* const tor : torrents) {
-        for (auto const& st : tor->tracker_stats()) {
-            trackers.push_back({ .st = st, .torrent_id = tor->id() });
-        }
-    }
-
-    // sort 'em
-    static auto constexpr Comp = CompareTrackers{};
-    std::ranges::sort(trackers, Comp);
-
-    // merge 'em with the existing list
-    int old_index = 0;
-    int new_index = 0;
-
-    while (std::cmp_less(old_index, rows_.size()) || std::cmp_less(new_index, trackers.size())) {
-        auto const is_end_of_old = std::cmp_equal(old_index, rows_.size());
-        auto const is_end_of_new = std::cmp_equal(new_index, trackers.size());
-
-        if (is_end_of_old || (!is_end_of_new && Comp(trackers.at(new_index), rows_.at(old_index)))) {
-            // add this new row
-            beginInsertRows(QModelIndex{}, old_index, old_index);
-            rows_.insert(rows_.begin() + old_index, std::move(trackers.at(new_index)));
-            endInsertRows();
-            ++old_index;
-            ++new_index;
-        } else if (is_end_of_new || Comp(rows_.at(old_index), trackers.at(new_index))) {
-            // remove this old row
-            beginRemoveRows(QModelIndex{}, old_index, old_index);
-            rows_.erase(rows_.begin() + old_index);
-            endRemoveRows();
-        } else // update existing row
-        {
-            rows_[old_index].st = std::move(trackers.at(new_index).st);
-            emit dataChanged(index(old_index, 0), index(old_index, 0));
-            ++old_index;
-            ++new_index;
-        }
-    }
 }

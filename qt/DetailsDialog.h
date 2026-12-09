@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <cstddef> // size_t
 #include <optional>
 #include <string>
 #include <vector>
@@ -33,8 +34,6 @@ class QResizeEvent;
 
 class Prefs;
 class TrackerDelegate;
-class TrackerModel;
-class TrackerModelFilter;
 
 class DetailsDialog : public BaseDialog
 {
@@ -75,7 +74,7 @@ private:
     // Keeps a checkbox and a boolean pref in sync
     void bindPrefCheckBox(QAbstractButton* check, tr_quark key);
 
-    [[nodiscard]] std::vector<tr::app::TrackerRef> selectedTrackers() const;
+    [[nodiscard]] std::vector<size_t> selectedTrackerRows() const;
     void refreshTrackerButtons();
     void onTrackersRemoved(std::optional<tr::app::RequestError> const& error);
 
@@ -124,10 +123,8 @@ private:
     tr::app::LabelsField labels_field_;
     std::optional<QString> comment_text_;
 
-    TrackerModel* tracker_model_ = {};
-    TrackerModelFilter* tracker_filter_ = {};
     TrackerDelegate* tracker_delegate_ = {};
-    tr::app::TrackerEditor remove_trackers_{ session_ };
+    tr::app::TrackerRows trackers_{ session_, details_, prefs_ };
     sigslot::scoped_connection trackers_removed_connection_;
 
     tr::app::KeyedRows<tr::app::PeerKey, PeerItem*> peers_;

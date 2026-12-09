@@ -66,7 +66,6 @@
 #include "TorrentDelegate.h"
 #include "TrackerDelegate.h"
 #include "TrackerModel.h"
-#include "TrackerModelFilter.h"
 #include "TrFormat.h"
 #include "ui_TrackersDialog.h"
 #include "Utils.h"
@@ -414,7 +413,7 @@ DetailsDialog::DetailsDialog(Session& session, Prefs& prefs, QWidget* parent)
 
     resize(prefs_.get<int>(TR_KEY_details_window_width), prefs_.get<int>(TR_KEY_details_window_height));
 
-    for (tr_quark const key : { TR_KEY_show_tracker_scrapes, TR_KEY_show_backup_trackers, TR_KEY_show_extra_peer_details }) {
+    for (tr_quark const key : { TR_KEY_show_tracker_scrapes, TR_KEY_show_extra_peer_details }) {
         refreshPref(key);
     }
 
@@ -478,8 +477,6 @@ void DetailsDialog::refreshPref(tr_quark const key)
         ui_.trackersView->reset();
         selection_model->select(selection, QItemSelectionModel::Select);
         selection_model->setCurrentIndex(current, QItemSelectionModel::NoUpdate);
-    } else if (key == TR_KEY_show_backup_trackers) {
-        tracker_filter_->setShowBackupTrackers(prefs_.get<bool>(key));
     } else if (key == TR_KEY_show_extra_peer_details) {
         bool const show = prefs_.get<bool>(key);
         for (auto const column : tr::app::PeerColumns) {
@@ -561,7 +558,7 @@ void DetailsDialog::refreshUI()
     ///  Tracker tab
     ///
 
-    tracker_model_->refresh(torrents);
+    trackers_.refresh();
     refreshTrackerButtons();
 
     ///
@@ -871,19 +868,18 @@ void DetailsDialog::onIdleLimitChanged()
     Utils::updateSpinBoxFormat(ui_.idleSpin, "DetailsDialog", units_format, "minutes");
 }
 
-std::vector<tr::app::TrackerRef> DetailsDialog::selectedTrackers() const
+std::vector<size_t> DetailsDialog::selectedTrackerRows() const
 {
-    auto refs = std::vector<tr::app::TrackerRef>{};
+    auto rows = std::vector<size_t>{};
     for (auto const& index : ui_.trackersView->selectionModel()->selectedRows()) {
-        auto const inf = index.data(TrackerModel::TrackerRole).value<TrackerInfo>();
-        refs.push_back({ .torrent_id = inf.torrent_id, .announce = std::string{ inf.st.announce.sv() } });
+        rows.push_back(static_cast<size_t>(index.row()));
     }
-    return refs;
+    return rows;
 }
 
 void DetailsDialog::refreshTrackerButtons()
 {
-    auto const actions = tr::app::tracker_actions(details_.torrents(), selectedTrackers(), remove_trackers_.pending());
+    auto const actions = trackers_.actions(selectedTrackerRows());
     ui_.addTrackerButton->setEnabled(actions.add);
     ui_.editTrackersButton->setEnabled(actions.edit != nullptr);
     ui_.removeTrackerButton->setEnabled(actions.remove);
@@ -897,8 +893,7 @@ void DetailsDialog::onAddTrackerClicked()
 
 void DetailsDialog::onEditTrackersClicked()
 {
-    if (auto const* const tor = tr::app::tracker_actions(details_.torrents(), {}, remove_trackers_.pending()).edit;
-        tor != nullptr) {
+    if (auto const* const tor = trackers_.actions({}).edit; tor != nullptr) {
         auto* const dialog = new TrackersDialog{ session_, TrackerTextForm::Mode::Edit, std::span{ &tor, 1U }, this };
         dialog->open();
     }
@@ -906,7 +901,7 @@ void DetailsDialog::onEditTrackersClicked()
 
 void DetailsDialog::onRemoveTrackerClicked()
 {
-    remove_trackers_.send(tr::app::plan_tracker_remove(session_.torrents(), selectedTrackers()));
+    trackers_.remove(selectedTrackerRows());
     ui_.trackersView->selectionModel()->clearSelection(); // which refreshes the buttons
 }
 
@@ -994,12 +989,9 @@ void DetailsDialog::initOptionsTab()
 
 void DetailsDialog::initTrackerTab()
 {
-    tracker_model_ = new TrackerModel{ this };
-    tracker_filter_ = new TrackerModelFilter{ this };
-    tracker_filter_->setSourceModel(tracker_model_);
     tracker_delegate_ = new TrackerDelegate{ this };
 
-    ui_.trackersView->setModel(tracker_filter_);
+    ui_.trackersView->setModel(new TrackerModel{ trackers_, this });
     ui_.trackersView->setItemDelegate(tracker_delegate_);
 
     ui_.addTrackerButton->setIcon(icons::icon(icons::Type::AddTracker));
@@ -1017,7 +1009,7 @@ void DetailsDialog::initTrackerTab()
         &QItemSelectionModel::selectionChanged,
         this,
         &DetailsDialog::refreshTrackerButtons);
-    trackers_removed_connection_ = remove_trackers_.done.connect_scoped(&DetailsDialog::onTrackersRemoved, this);
+    trackers_removed_connection_ = trackers_.removed().connect_scoped(&DetailsDialog::onTrackersRemoved, this);
 
     refreshTrackerButtons();
 }

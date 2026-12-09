@@ -14,8 +14,6 @@
 
 #include <QtWidgets/QApplication>
 
-#include <libtransmission/web-utils.h>
-
 #include <libtransmission-app/favicon-cache.h>
 #include <libtransmission-app/torrent.h>
 #include <libtransmission-app/tracker-status.h>
@@ -97,9 +95,9 @@ ItemLayout::ItemLayout(
 ****
 ***/
 
-QSize TrackerDelegate::sizeHint(QStyleOptionViewItem const& option, TrackerInfo const& info) const
+QSize TrackerDelegate::sizeHint(QStyleOptionViewItem const& option, TrackerStat const& tracker) const
 {
-    ItemLayout const layout{ getText(info),
+    ItemLayout const layout{ getText(tracker),
                              true,
                              option.direction,
                              QPoint{ 0, 0 },
@@ -109,31 +107,30 @@ QSize TrackerDelegate::sizeHint(QStyleOptionViewItem const& option, TrackerInfo 
 
 QSize TrackerDelegate::sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const
 {
-    auto const tracker_info = index.data(TrackerModel::TrackerRole).value<TrackerInfo>();
-    return sizeHint(option, tracker_info);
+    return sizeHint(option, index.data(TrackerModel::TrackerRole).value<TrackerStat>());
 }
 
 void TrackerDelegate::paint(QPainter* painter, QStyleOptionViewItem const& option, QModelIndex const& index) const
 {
-    auto const tracker_info = index.data(TrackerModel::TrackerRole).value<TrackerInfo>();
+    auto const tracker = index.data(TrackerModel::TrackerRole).value<TrackerStat>();
     painter->save();
     painter->setClipRect(option.rect);
     drawBackground(painter, option, index);
-    drawTracker(painter, option, tracker_info);
+    drawTracker(painter, option, tracker);
     drawFocus(painter, option, option.rect);
     painter->restore();
 }
 
-void TrackerDelegate::drawTracker(QPainter* painter, QStyleOptionViewItem const& option, TrackerInfo const& inf) const
+void TrackerDelegate::drawTracker(QPainter* painter, QStyleOptionViewItem const& option, TrackerStat const& tracker) const
 {
     bool const is_item_selected((option.state & QStyle::State_Selected) != 0);
     bool const is_item_enabled((option.state & QStyle::State_Enabled) != 0);
     bool const is_item_active((option.state & QStyle::State_Active) != 0);
 
-    QIcon const tracker_icon{ trApp->favicon_cache().find(inf.st.sitename.sv()) };
+    QIcon const tracker_icon{ trApp->favicon_cache().find(tracker.sitename.sv()) };
 
     QRect const content_rect(option.rect.adjusted(Margin.width(), Margin.height(), -Margin.width(), -Margin.height()));
-    ItemLayout const layout(getText(inf), is_item_selected, option.direction, content_rect.topLeft(), content_rect.width());
+    ItemLayout const layout(getText(tracker), is_item_selected, option.direction, content_rect.topLeft(), content_rect.width());
 
     painter->save();
 
@@ -166,19 +163,17 @@ void TrackerDelegate::setShowMore(bool b)
     show_more_ = b;
 }
 
-QString TrackerDelegate::getText(TrackerInfo const& inf) const
+QString TrackerDelegate::getText(TrackerStat const& tracker) const
 {
     QString str;
 
     // hostname
-    str += inf.st.is_backup ? QStringLiteral("<i>") : QStringLiteral("<b>");
-    if (auto const parsed = tr_urlParse(inf.st.announce.sv()); parsed) {
-        str += QStringLiteral("%1:%2").arg(Utils::qstringFromUtf8(parsed->host).toHtmlEscaped(), QString::number(parsed->port));
-    }
-    str += inf.st.is_backup ? QStringLiteral("</i>") : QStringLiteral("</b>");
+    str += tracker.is_backup ? QStringLiteral("<i>") : QStringLiteral("<b>");
+    str += Utils::qstringFromUtf8(tracker.host.sv()).toHtmlEscaped();
+    str += tracker.is_backup ? QStringLiteral("</i>") : QStringLiteral("</b>");
 
     // announce & scrape info
-    for (auto const& line : tracker_status_lines(inf.st, show_more_, time(nullptr))) {
+    for (auto const& line : tracker_status_lines(tracker, show_more_, time(nullptr))) {
         str += QStringLiteral("<br/>\n");
         str += getLineText(line);
     }

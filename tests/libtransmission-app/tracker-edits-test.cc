@@ -4,10 +4,15 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
+#include <array>
+#include <cstddef> // ptrdiff_t, size_t
+#include <cstdint> // int64_t
 #include <ctime>
+#include <iterator> // std::begin()
 #include <memory>
 #include <optional>
 #include <ostream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple> // std::ignore
@@ -19,6 +24,8 @@
 
 #include <gtest/gtest.h>
 
+#include <sigslot/signal.hpp>
+
 #include <libtransmission/announce-list.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/types.h> // tr_torrent_id_t
@@ -26,6 +33,7 @@
 
 #include "libtransmission-app/rpc-client.h"
 #include "libtransmission-app/session.h"
+#include "libtransmission-app/torrent-details.h"
 #include "libtransmission-app/torrent-list.h"
 #include "libtransmission-app/torrent.h"
 #include "libtransmission-app/tracker-edits.h"
@@ -67,11 +75,14 @@ namespace
 using namespace std::literals;
 using tr::app::RequestError;
 using tr::app::Torrent;
+using tr::app::TorrentDetails;
 using tr::app::TorrentList;
 using tr::app::TrackerActions;
 using tr::app::TrackerEditor;
 using tr::app::TrackerListSet;
 using tr::app::TrackerRef;
+using tr::app::TrackerRow;
+using tr::app::TrackerRows;
 using tr::app::TrackerTextForm;
 using ParseError = tr_announce_list::ParseError;
 using Submitted = TrackerTextForm::Submitted;
@@ -82,6 +93,14 @@ auto constexpr A = "https://a.example/announce"sv;
 auto constexpr B = "https://b.example/announce"sv;
 auto constexpr C = "udp://c.example:6969/announce"sv;
 auto constexpr D = "https://d.example/announce"sv;
+
+// a `trackers` entry: its tier's current tracker, or a backup
+[[nodiscard]] tr_variant::Map make_tier_tracker(std::string_view const announce, int64_t const tier, bool const is_backup)
+{
+    auto tracker = make_tracker(announce, {}, tier);
+    tracker.try_emplace(TR_KEY_is_backup, is_backup);
+    return tracker;
+}
 
 class AppTrackerEditsTest : public MockRpcSessionTest
 {
@@ -117,6 +136,12 @@ protected:
         auto list = tr_announce_list{};
         ASSERT_TRUE(list.parse(tracker_list)) << tracker_list;
         update(make_row(id, kv(TR_KEY_trackers, trackers_of(list))));
+    }
+
+    // Lists a torrent whose session reports only `trackers`, in that order
+    void add_torrent_reporting(tr_torrent_id_t const id, tr_variant::Vector trackers)
+    {
+        update(make_row(id, kv(TR_KEY_trackers, std::move(trackers))));
     }
 
     // Lists a torrent whose reported `tracker_list` this client can't read, as another version's session might.
@@ -155,11 +180,14 @@ protected:
     }
 
 private:
+    // a tier's first tracker is the one it announces to, as when the session starts; the rest are backups
     [[nodiscard]] static tr_variant::Vector trackers_of(tr_announce_list const& list)
     {
         auto trackers = tr_variant::Vector{};
+        auto prev_tier = std::optional<tr_tracker_tier_t>{};
         for (auto const& tracker : list) {
-            trackers.emplace_back(make_tracker(tracker.announce.sv(), {}, tracker.tier));
+            trackers.emplace_back(make_tier_tracker(tracker.announce.sv(), tracker.tier, prev_tier == tracker.tier));
+            prev_tier = tracker.tier;
         }
         return trackers;
     }
@@ -601,6 +629,224 @@ TEST_F(AppTrackerEditsTest, aFormWhoseTorrentsAreGoneSendsNothing)
 
     EXPECT_EQ((std::variant<Submitted, ParseError>{ Submitted::Unchanged }), add.submit(B));
     EXPECT_EQ((std::variant<Submitted, ParseError>{ Submitted::Unchanged }), edit.submit(B));
+    EXPECT_TRUE(no_requests());
+}
+
+// --- the rows
+
+// a row as "<torrent id> <announce URL>"
+[[nodiscard]] std::string row_of(tr_torrent_id_t const id, std::string_view const announce)
+{
+    return fmt::format("{:d} {:s}", id, announce);
+}
+
+[[nodiscard]] std::string row_text(TrackerRow const& row)
+{
+    return row_of(row.torrent_id, row.tracker.announce.sv());
+}
+
+[[nodiscard]] std::vector<std::string> rows_text(TrackerRows const& rows)
+{
+    auto texts = std::vector<std::string>{};
+    for (auto const& row : rows.rows()) {
+        texts.push_back(row_text(row));
+    }
+    return texts;
+}
+
+// Follows a TrackerRows' signals as a view does, keeping its own copy of the rows.
+// Checks that a "before" signal fires while the rows still match that copy.
+class RowsView
+{
+public:
+    explicit RowsView(TrackerRows& rows)
+        : rows_{ rows }
+        , connections_{
+            rows.row_inserting.connect_scoped([this](size_t const row) {
+                EXPECT_LE(row, std::size(shown_));
+                EXPECT_EQ(std::size(shown_), std::size(rows_.rows()));
+            }),
+            rows.row_removing.connect_scoped([this](size_t const row) {
+                EXPECT_LT(row, std::size(shown_));
+                EXPECT_EQ(std::size(shown_), std::size(rows_.rows()));
+            }),
+            rows.row_inserted.connect_scoped([this](size_t const row) {
+                events_.push_back(fmt::format("+{:d}", row));
+                shown_.insert(std::begin(shown_) + static_cast<std::ptrdiff_t>(row), row_text(rows_.rows()[row]));
+            }),
+            rows.row_changed.connect_scoped([this](size_t const row) {
+                events_.push_back(fmt::format("~{:d}", row));
+                shown_.at(row) = row_text(rows_.rows()[row]);
+            }),
+            rows.row_removed.connect_scoped([this](size_t const row) {
+                events_.push_back(fmt::format("-{:d}", row));
+                shown_.erase(std::begin(shown_) + static_cast<std::ptrdiff_t>(row));
+            }),
+        }
+    {
+    }
+
+    // the signals since the last call: "+1" inserted row 1, "~1" changed it, "-1" removed it
+    [[nodiscard]] std::vector<std::string> take_events()
+    {
+        return std::exchange(events_, {});
+    }
+
+    // the view's copy of the rows, as `row_text()` writes them
+    [[nodiscard]] constexpr auto const& shown() const noexcept
+    {
+        return shown_;
+    }
+
+private:
+    TrackerRows const& rows_;
+    std::vector<std::string> events_;
+    std::vector<std::string> shown_;
+    std::array<sigslot::scoped_connection, 5U> connections_;
+};
+
+// Rows of torrents shown together are in torrent id order. A torrent's rows follow its tiers,
+// and a tier's current tracker comes before its backups, which are in URL order.
+TEST_F(AppTrackerEditsTest, rowsAreInOneOrder)
+{
+    add_torrent_reporting(
+        2,
+        make_list(
+            make_tier_tracker(C, 1, false),
+            make_tier_tracker(B, 0, true),
+            make_tier_tracker(D, 0, false),
+            make_tier_tracker(A, 0, true)));
+    add_torrent(1, C);
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 2, 1 });
+    auto rows = TrackerRows{ session_, details, prefs_ };
+    auto view = RowsView{ rows };
+    prefs_.set(TR_KEY_show_backup_trackers, true);
+
+    auto const expected = std::vector{ row_of(1, C), row_of(2, D), row_of(2, A), row_of(2, B), row_of(2, C) };
+    EXPECT_EQ(expected, rows_text(rows));
+    EXPECT_EQ(expected, view.shown());
+}
+
+TEST_F(AppTrackerEditsTest, backupsAreRowsOnlyWhileShown)
+{
+    add_torrent(1, fmt::format("{:s}\n{:s}\n\n{:s}\n", A, B, C));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    auto rows = TrackerRows{ session_, details, prefs_ };
+    auto view = RowsView{ rows };
+
+    rows.refresh();
+    EXPECT_EQ((std::vector<std::string>{ "+0", "+1" }), view.take_events());
+    EXPECT_EQ((std::vector{ row_of(1, A), row_of(1, C) }), view.shown());
+
+    prefs_.set(TR_KEY_show_backup_trackers, true);
+    EXPECT_EQ((std::vector<std::string>{ "~0", "+1", "~2" }), view.take_events());
+    EXPECT_EQ((std::vector{ row_of(1, A), row_of(1, B), row_of(1, C) }), view.shown());
+
+    prefs_.set(TR_KEY_show_backup_trackers, true);
+    EXPECT_TRUE(std::empty(view.take_events())) << "the same setting refreshes nothing";
+
+    prefs_.set(TR_KEY_show_backup_trackers, false);
+    EXPECT_EQ((std::vector<std::string>{ "~0", "-1", "~1" }), view.take_events());
+    EXPECT_EQ(rows_text(rows), view.shown());
+}
+
+// A row that stays fires `row_changed` at each refresh, so its view redraws the time-relative text.
+TEST_F(AppTrackerEditsTest, aRefreshNamesEachRowItTouches)
+{
+    add_torrent(1, fmt::format("{:s}\n\n{:s}\n", A, B));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    auto rows = TrackerRows{ session_, details, prefs_ };
+    auto view = RowsView{ rows };
+    rows.refresh();
+    std::ignore = view.take_events();
+
+    add_torrent(1, fmt::format("{:s}\n\n{:s}\n", A, C));
+    rows.refresh();
+    EXPECT_EQ((std::vector<std::string>{ "~0", "-1", "+1" }), view.take_events());
+    EXPECT_EQ((std::vector{ row_of(1, A), row_of(1, C) }), view.shown());
+
+    details.set_ids({});
+    rows.refresh();
+    EXPECT_EQ((std::vector<std::string>{ "-0", "-0" }), view.take_events());
+    EXPECT_TRUE(std::empty(view.shown()));
+}
+
+TEST_F(AppTrackerEditsTest, actionsReadTheSelectedRows)
+{
+    add_torrent(1, A);
+    add_old_torrent(2, B);
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1, 2 });
+    auto rows = TrackerRows{ session_, details, prefs_ };
+    rows.refresh();
+    ASSERT_EQ((std::vector{ row_of(1, A), row_of(2, B) }), rows_text(rows));
+
+    auto const select = [&rows](size_t const row) {
+        return rows.actions(std::span{ &row, 1U });
+    };
+    EXPECT_EQ((TrackerActions{ .add = true }), rows.actions({}));
+    EXPECT_EQ((TrackerActions{ .add = true, .remove = true }), select(0U));
+    EXPECT_EQ((TrackerActions{ .add = true }), select(1U)) << "its torrent's list is not reported";
+    EXPECT_EQ((TrackerActions{ .add = true }), select(2U)) << "no such row";
+
+    details.set_ids({ 1 });
+    rows.refresh();
+    EXPECT_EQ((TrackerActions{ .edit = find(1), .add = true }), rows.actions({}));
+}
+
+TEST_F(AppTrackerEditsTest, removeSendsTheSelectedRowsTrackers)
+{
+    connect();
+    add_torrent(1, fmt::format("{:s}\n\n{:s}\n", A, B));
+    add_torrent(2, A);
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1, 2 });
+    std::ignore = take_requests(1U);
+    auto rows = TrackerRows{ session_, details, prefs_ };
+    rows.refresh();
+    ASSERT_EQ((std::vector{ row_of(1, A), row_of(1, B), row_of(2, A) }), rows_text(rows));
+
+    auto results = std::vector<std::optional<RequestError>>{};
+    auto const tag = rows.removed().connect_scoped(
+        [&results](std::optional<RequestError> const& error) { results.push_back(error); });
+
+    auto const selected = std::vector<size_t>{ 1U, 2U };
+    EXPECT_TRUE(rows.remove(selected));
+    EXPECT_EQ(TrackerActions{}, rows.actions(selected)) << "every button waits for the session";
+    EXPECT_FALSE(rows.remove(selected));
+
+    auto const expected = std::vector<TrackerListSet>{
+        { .ids = { 1 }, .tracker_list = fmt::format("{:s}\n", A) },
+        { .ids = { 2 }, .tracker_list = "" },
+    };
+    EXPECT_EQ(expected, sets_sent(take_requests(2U)));
+    ASSERT_TRUE(loop_.pump_until([&results] { return !std::empty(results); }));
+    EXPECT_EQ((std::vector<std::optional<RequestError>>{ std::nullopt }), results);
+    EXPECT_TRUE(rows.actions(selected).remove);
+}
+
+TEST_F(AppTrackerEditsTest, removeOfNoRowSendsNothing)
+{
+    connect();
+    add_torrent(1, A);
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+    auto rows = TrackerRows{ session_, details, prefs_ };
+    rows.refresh();
+
+    auto const past_the_end = size_t{ 1U };
+    EXPECT_FALSE(rows.remove({}));
+    EXPECT_FALSE(rows.remove(std::span{ &past_the_end, 1U }));
     EXPECT_TRUE(no_requests());
 }
 
