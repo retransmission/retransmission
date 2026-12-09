@@ -34,8 +34,6 @@ target_sources(${TR_NAME}-gtk-lib
         HigWorkarea.h
         IconCache.cc
         IconCache.h
-        ListModelAdapter.cc
-        ListModelAdapter.h
         Macros.h
         MainWindow.cc
         MainWindow.h

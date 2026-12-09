@@ -263,7 +263,9 @@ bool tree_view_search_equal_func(
 {
     static auto const& self_col = Torrent::get_columns().self;
 
-    auto const name = iter->get_value(self_col)->get_name_collated();
+    // the lowercase name, a tab and the info hash
+    auto const& tor = iter->get_value(self_col)->get_shared();
+    auto const name = Glib::ustring{ tor.name() }.lowercase() + '\t' + std::string{ tor.hash_string().sv() };
     return name.find(key.lowercase()) == Glib::ustring::npos;
 }
 
@@ -297,7 +299,7 @@ void MainWindow::Impl::init_view(TorrentView* view, Glib::RefPtr<FilterBar::Mode
 #else
     static auto const& torrent_cols = Torrent::get_columns();
 
-    view->set_search_column(torrent_cols.name_collated);
+    view->set_search_column(torrent_cols.self); // read by tree_view_search_equal_func()
     view->set_search_equal_func(&tree_view_search_equal_func);
 
     column_ = view->get_column(0);
