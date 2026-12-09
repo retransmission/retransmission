@@ -17,11 +17,13 @@
 #include "libtransmission/file-utils.h"
 #include "libtransmission/file.h"
 #include "libtransmission/magnet-metainfo.h"
+#include "libtransmission/string-utils.h"
 #include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/types.h"
 #include "libtransmission/web-utils.h"
 
 #include "libtransmission-app/interop.h"
+#include "libtransmission-app/prefs.h"
 #include "libtransmission-app/torrent.h"
 
 using namespace std::string_view_literals;
@@ -94,6 +96,18 @@ AddData AddData::from_wire_metainfo(std::string_view const metainfo)
     }
 
     return ret;
+}
+
+std::vector<AddData> AddData::from_text(std::string_view text)
+{
+    auto adds = std::vector<AddData>{};
+    for (auto line = std::string_view{}; tr_strv_sep(&text, &line, "\r\n"sv);) {
+        if (auto add = AddData{ tr_strv_strip(line) }; add.type != Type::None) {
+            adds.emplace_back(std::move(add));
+        }
+    }
+
+    return adds;
 }
 
 std::string AddData::readable_name() const
@@ -207,6 +221,27 @@ void AddOptions::set_file_choices(std::span<TorrentFile const> const files)
         } else if (file.priority == TR_PRI_HIGH) {
             priority_high.push_back(index);
         }
+    }
+}
+
+std::string open_dialog_dir(Prefs const& prefs)
+{
+    auto dir = prefs.get<std::string>(TR_KEY_open_dialog_dir);
+    if (auto const info = tr_sys_path_get_info(dir); !info || !info->isFolder()) {
+        dir.clear();
+    }
+
+    return dir;
+}
+
+void remember_open_dialog_dir(Prefs& prefs, std::string_view const first_file)
+{
+    if (std::empty(first_file)) {
+        return;
+    }
+
+    if (auto const dir = tr_sys_path_dirname(first_file); !std::empty(dir)) {
+        prefs.set(TR_KEY_open_dialog_dir, std::string{ dir });
     }
 }
 

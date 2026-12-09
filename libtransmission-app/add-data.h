@@ -43,6 +43,10 @@ struct AddData {
     // but does not share it, and across a bus need not even own it.
     [[nodiscard]] static AddData from_wire_metainfo(std::string_view metainfo);
 
+    // One add for each line of `text`, e.g. dropped or pasted text: the line without its
+    // surrounding whitespace, as the constructor classifies it. Lines it can't classify are left out.
+    [[nodiscard]] static std::vector<AddData> from_text(std::string_view text);
+
     [[nodiscard]] std::string readable_name() const;
     [[nodiscard]] std::string readable_short_name() const;
 
@@ -64,6 +68,17 @@ struct AddData {
     bool trash_source = false;
     bool from_watch_dir = false;
 };
+
+class Prefs;
+
+// The folder an Open dialog for torrents starts in: where it was last used, if that folder
+// still exists, else empty, for the toolkit's default.
+[[nodiscard]] std::string open_dialog_dir(Prefs const& prefs);
+
+// Remembers the folder of the first file an Open dialog's user picked, for its next use.
+// Read it from the selection: with the XDG portal, the dialog reports the folder it started in.
+// An empty `first_file`, a file with no local path, changes nothing.
+void remember_open_dialog_dir(Prefs& prefs, std::string_view first_file);
 
 // What the user chose for a torrent they're adding.
 // Whatever is left unset gets the session's default.
