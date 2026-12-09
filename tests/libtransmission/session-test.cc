@@ -19,6 +19,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -33,6 +34,7 @@
 
 #ifdef __linux__
 #include <netinet/udp.h> // UDP_SEGMENT
+#include <sys/resource.h> // getrusage()
 #endif
 
 #include <gtest/gtest.h>
@@ -52,6 +54,7 @@
 #include <libtransmission/log.h>
 #include <libtransmission/macros.h>
 #include <libtransmission/net.h>
+#include <libtransmission/peer-socket-utp.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/session-id.h>
 #include <libtransmission/session.h>
@@ -962,6 +965,9 @@ protected:
             tr_logSetQueueEnabled(false);
             tr_logSetLevel(*old_log_level_);
         }
+#if defined(__linux__) && defined(WITH_UTP)
+        blockingRunInSessionThread([this] { utp_sockets_.clear(); });
+#endif
         if (recording_) {
             blockingRunInSessionThread([this] {
                 announcerUdp() = std::move(announcer_udp_);
@@ -1129,6 +1135,40 @@ protected:
         msg[3] = 1U;
         return msg;
     }
+
+#if defined(IP_RECVERR) && defined(WITH_UTP)
+    // `N` loopback addresses nothing listens on: each bound, then closed.
+    template<size_t N>
+    static std::array<sockaddr_in, N> closedPorts()
+    {
+        auto socks = std::array<tr_socket_t, N>{};
+        socks.fill(TR_BAD_SOCKET);
+        auto addrs = std::array<sockaddr_in, N>{};
+        for (size_t i = 0; i < N; ++i) {
+            bindReceiver(socks[i], addrs[i]);
+        }
+        for (auto const sock : socks) {
+            if (is_valid_socket(sock)) {
+                tr_net_close_socket(sock);
+            }
+        }
+        return addrs;
+    }
+
+    // Opens a µTP connection to `to` whose error goes to utp_errors_. Session thread only.
+    void utpConnect(sockaddr_in const& to)
+    {
+        auto const address = tr_socket_address::from_sockaddr(reinterpret_cast<sockaddr const*>(&to));
+        ASSERT_TRUE(address);
+        auto sock = tr_peer_socket_utp::create(*address, session_->utp_context, session_->timerMaker());
+        ASSERT_TRUE(sock);
+        sock->set_error_cb([this](tr_error const& error) { utp_errors_.push_back(error.code()); });
+        utp_sockets_.push_back(std::move(sock));
+    }
+
+    std::vector<std::shared_ptr<tr_peer_socket_utp>> utp_sockets_; // session thread only
+    std::vector<int> utp_errors_; // written on the session thread
+#endif
 
     tr_socket_t rx_ = TR_BAD_SOCKET;
     tr_socket_t tx_ = TR_BAD_SOCKET;
@@ -1402,6 +1442,83 @@ TEST_F(UdpTest, stopsSegmentingWhenNineAddressesRefuse)
     blockingRunInSessionThread([] { tr_timeUpdate(time(nullptr)); });
 #else
     GTEST_SKIP() << "no UDP_SEGMENT to refuse";
+#endif
+}
+
+// The kernel's "port unreachable" ends a µTP connect at once. Without it, libutp's first SYN timeout
+// alone is 3 s.
+TEST_F(UdpTest, utpConnectToClosedPortFailsFast)
+{
+#if defined(__linux__) && defined(WITH_UTP)
+    auto const [to] = closedPorts<1>();
+    ASSERT_FALSE(HasFatalFailure());
+    blockingRunInSessionThread([&] { utpConnect(to); });
+
+    ASSERT_TRUE(waitForInSessionThread([this] { return !std::empty(utp_errors_); }, 1000));
+    EXPECT_EQ(std::vector{ ECONNREFUSED }, blockingRunInSessionThread([this] { return utp_errors_; }));
+#else
+    GTEST_SKIP() << "no kernel ICMP reports to read (IP_RECVERR), or no µTP";
+#endif
+}
+
+// Reports queued together are all read in one wake-up, and a datagram queued with them still is.
+TEST_F(UdpTest, drainsEveryQueuedIcmpReport)
+{
+#if defined(__linux__) && defined(WITH_UTP)
+    recordMessages();
+    tx_ = socket(AF_INET, SOCK_DGRAM, 0);
+    ASSERT_TRUE(is_valid_socket(tx_)) << tr_net_strerror(sockerrno);
+    auto const ports = closedPorts<3>();
+    ASSERT_FALSE(HasFatalFailure());
+
+    auto const msg = trackerMessage(100U, 7U);
+    auto const session = sessionAddress();
+    blockingRunInSessionThread([&] {
+        for (auto const& to : ports) {
+            utpConnect(to);
+        }
+        udpCore()->flush();
+        EXPECT_EQ(
+            static_cast<ssize_t>(std::size(msg)),
+            ::sendto(tx_, std::data(msg), std::size(msg), 0, reinterpret_cast<sockaddr const*>(&session), sizeof(session)))
+            << tr_net_strerror(sockerrno);
+    });
+
+    ASSERT_TRUE(
+        waitForInSessionThread([this] { return std::size(utp_errors_) == 3U && !std::empty(tracker_messages_); }, 1000));
+    EXPECT_EQ(std::vector(3U, ECONNREFUSED), blockingRunInSessionThread([this] { return utp_errors_; }));
+    EXPECT_EQ(msg, blockingRunInSessionThread([this] { return tracker_messages_.front(); }));
+#else
+    GTEST_SKIP() << "no kernel ICMP reports to read (IP_RECVERR), or no µTP";
+#endif
+}
+
+// A queued report wakes the read callback until it is read: the callback must read it, not spin.
+TEST_F(UdpTest, icmpReportDoesNotSpin)
+{
+#if defined(__linux__) && defined(WITH_UTP)
+    auto const [to] = closedPorts<1>();
+    ASSERT_FALSE(HasFatalFailure());
+    blockingRunInSessionThread([&] { utpConnect(to); });
+    // the report is queued on loopback well within this
+    std::this_thread::sleep_for(100ms);
+
+    // the session thread's own: the other threads of the test process do not count
+    auto const cpu_time = [this] {
+        return blockingRunInSessionThread([] {
+            auto usage = rusage{};
+            EXPECT_EQ(0, getrusage(RUSAGE_THREAD, &usage)) << tr_net_strerror(errno);
+            auto const total = [](timeval const& tv) {
+                return std::chrono::seconds{ tv.tv_sec } + std::chrono::microseconds{ tv.tv_usec };
+            };
+            return total(usage.ru_utime) + total(usage.ru_stime);
+        });
+    };
+    auto const before = cpu_time();
+    std::this_thread::sleep_for(300ms);
+    EXPECT_LT(cpu_time() - before, 50ms);
+#else
+    GTEST_SKIP() << "no kernel ICMP reports to read (IP_RECVERR), or no µTP";
 #endif
 }
 
