@@ -185,6 +185,23 @@ TEST_F(AddDataTest, fromTextOfNothingAddableIsEmpty)
     EXPECT_TRUE(std::empty(AddData::from_text("hello\nworld"sv)));
 }
 
+TEST_F(AddDataTest, fromClipboardPrefersTheSelectionIfItNamesAnAdd)
+{
+    auto const selected = fmt::format("\t{:s}\n", Magnet);
+    auto const copied = fmt::format(" {:s} ", Url);
+
+    auto add = AddData::from_clipboard(selected, copied);
+    EXPECT_EQ(Type::Magnet, add.type);
+    EXPECT_EQ(Magnet, add.source);
+
+    add = AddData::from_clipboard("some selected words"sv, copied);
+    EXPECT_EQ(Type::Url, add.type);
+    EXPECT_EQ(Url, add.source);
+
+    EXPECT_EQ(Type::None, AddData::from_clipboard("some selected words"sv, "hello"sv).type);
+    EXPECT_EQ(Type::None, AddData::from_clipboard({}, {}).type);
+}
+
 TEST_F(AddDataTest, openDialogStartsWhereItWasLastUsedIfThatStillExists)
 {
     auto prefs = tr::app::Prefs{};

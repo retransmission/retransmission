@@ -407,6 +407,10 @@ public:
     // disposal, no report, no `on_resolved`. So the user can accept or cancel during a fetch.
     void resolve_add(AddData add, std::weak_ptr<void const> wanted, std::function<void(std::optional<AddData>)> on_resolved);
 
+    // Reports `text`, which a prompt's user named as a source, as a failed add in the next
+    // `torrent_add_report`: it names nothing `AddData` can add.
+    void report_unrecognized_add(std::string_view text);
+
     // Whether an add is waiting on a URL fetch, e.g. for a busy cursor:
     // `resolve_add()`'s own, or the session's for a URL that `add_torrent()` sent it.
     [[nodiscard]] constexpr bool add_fetch_pending() const noexcept

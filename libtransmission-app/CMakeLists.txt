@@ -10,6 +10,8 @@ target_sources(${LIBNAME}
     PRIVATE
         add-data.cc
         add-data.h
+        add-prompt.cc
+        add-prompt.h
         app.cc
         app.h
         closing-status.cc

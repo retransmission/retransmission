@@ -33,7 +33,10 @@ struct RequestError {
         // the request was turned down
         Refused, // `message`: the session refused the request, for this reason
         RequestTooLarge, // HTTP 413: the request is over the server's `rpc_max_request_body_size`
-        NotATorrent, // the file to add isn't a torrent, as this client found before sending it
+
+        // what to add isn't a torrent, as this client found before sending it
+        NotATorrent, // a file, or text that names nothing addable
+        NotBitTorrent, // a magnet link for something other than BitTorrent
 
         // the network errors: the session couldn't be reached, or didn't answer in JSON-RPC
         NotConnected, // the client isn't started
@@ -54,7 +57,8 @@ struct RequestError {
     // rather than turning the request down
     [[nodiscard]] constexpr bool is_network_error() const noexcept
     {
-        return kind != Kind::Refused && kind != Kind::RequestTooLarge && kind != Kind::NotATorrent;
+        return kind != Kind::Refused && kind != Kind::RequestTooLarge && kind != Kind::NotATorrent &&
+            kind != Kind::NotBitTorrent;
     }
 
     [[nodiscard]] auto operator<=>(RequestError const&) const = default;

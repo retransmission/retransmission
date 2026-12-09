@@ -978,6 +978,20 @@ void Session::resolve_add(
         });
 }
 
+void Session::report_unrecognized_add(std::string_view const text)
+{
+    if (shutting_down_) {
+        return;
+    }
+
+    // `AddData` takes a magnet link only with a BitTorrent hash
+    auto const url = tr_urlParse(text);
+    auto const is_magnet = url && url->scheme == "magnet"sv;
+    auto const kind = is_magnet ? RequestError::Kind::NotBitTorrent : RequestError::Kind::NotATorrent;
+    add_report_.failed.emplace_back(std::string{ text }, RequestError{ .kind = kind });
+    schedule_add_report();
+}
+
 std::optional<AddData> Session::drop_unless_promptable(AddData add)
 {
     auto const tm = add.parsed();
