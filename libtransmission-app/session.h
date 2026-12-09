@@ -788,32 +788,7 @@ private:
     void send_for_session(tr_quark method, tr_variant::Map params, RpcClient::ResponseFunc on_done);
 
     // Which torrents a `torrent_get` names. Owned, so it can ride in a reply closure.
-    // Only `All` lets the reply remove by absence.
-    struct TorrentScope {
-        enum class Kind : uint8_t {
-            All,
-            RecentlyActive,
-            Listed,
-        };
-
-        Kind kind = Kind::All;
-        Ids ids; // `Listed` only; never empty
-
-        [[nodiscard]] static TorrentScope all() noexcept;
-        [[nodiscard]] static TorrentScope recently_active() noexcept;
-
-        // `Listed` for `ids` as a toolkit hands them over, in selection order and
-        // maybe with repeats; nullopt when none are left, so there is nothing to send
-        [[nodiscard]] static std::optional<TorrentScope> of(Ids ids) noexcept;
-
-        [[nodiscard]] constexpr TorrentList::Coverage coverage() const noexcept
-        {
-            return kind == Kind::All ? TorrentList::Coverage::Complete : TorrentList::Coverage::Partial;
-        }
-
-        // sets `ids`: omitted for `All`, "recently_active", or the list
-        void add_to(tr_variant::Map& params) const;
-    };
+    struct TorrentScope;
 
     // `torrent_get` params: `format: "table"`, the `fields` of `keys`, and `scope`'s ids
     [[nodiscard]] static tr_variant::Map make_torrent_get_params(TorrentKeySet keys, TorrentScope const& scope);
@@ -849,9 +824,6 @@ private:
 
     void import_recent_paths(tr_variant::Map const& settings);
 
-    // reads one `session_stats` map, e.g. `current_stats`, into `stats`
-    static void load_stats(tr_variant::Map const& map, tr_session_stats& stats);
-
     // Local or Remote by `tr_session_id::is_local()`, which opens the daemon's
     // lock file; every poll repeats the id, so it is probed once
     [[nodiscard]] Type probe_session_type(std::string_view id);
@@ -874,11 +846,8 @@ private:
     tr_session* started_session_ = nullptr; // the embedded session, when this class started it
     std::thread close_thread_;
 
-    // an embedded start that waits for the close to finish
-    struct PendingStart {
-        bool paused = false;
-    };
-    std::optional<PendingStart> start_after_close_;
+    // an embedded start that waits for the close to finish: its `paused`
+    std::optional<bool> start_after_close_;
     std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator_;
     woke::SleepInhibitor sleep_inhibitor_;
     woke::NapInhibitor nap_inhibitor_;

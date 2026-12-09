@@ -70,6 +70,7 @@ target_sources(${LIBNAME}
         torrent-icon.h
         torrent-info.cc
         torrent-info.h
+        torrent-keys.cc
         torrent-keys.h
         torrent-list.cc
         torrent-list.h
