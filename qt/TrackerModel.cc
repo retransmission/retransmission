@@ -118,18 +118,3 @@ void TrackerModel::refresh(std::span<tr::app::Torrent const* const> const torren
         }
     }
 }
-
-int TrackerModel::find(int torrent_id, QString const& url) const
-{
-    auto const url_str = url.toStdString();
-
-    for (size_t i = 0, n = rows_.size(); i < n; ++i) {
-        TrackerInfo const& inf = rows_.at(i);
-
-        if (inf.torrent_id == torrent_id && inf.st.announce == url_str) {
-            return static_cast<int>(i);
-        }
-    }
-
-    return -1;
-}
