@@ -58,7 +58,7 @@ std::optional<std::vector<std::string>> LabelsField::commit(std::string_view con
     }
 
     // against the shown labels as `parse()` reads them, so an untouched field sends
-    // nothing even when a label holds a ';' or surrounding whitespace
+    // nothing even when a label has surrounding whitespace
     if (auto typed = parse(text); typed != parse(this->text())) {
         return typed;
     }
@@ -70,7 +70,7 @@ std::vector<std::string> LabelsField::parse(std::string_view text)
 {
     auto parsed = std::vector<std::string>{};
     auto token = std::string_view{};
-    while (tr_strv_sep(&text, &token, ",;")) {
+    while (tr_strv_sep(&text, &token, ',')) {
         if (auto const label = tr_strv_strip(token); !std::empty(label)) {
             parsed.emplace_back(label);
         }

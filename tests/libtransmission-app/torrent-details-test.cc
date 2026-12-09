@@ -344,14 +344,15 @@ TEST_F(AppTorrentDetailsTest, aStopEndsTheEditsItCutShort)
     EXPECT_TRUE(loop_.pump_until([&details] { return !details.edits_pending(); }));
 }
 
-TEST(AppLabelsFieldTest, parseSplitsAtEachCommaOrSemicolonAndTrims)
+TEST(AppLabelsFieldTest, parseSplitsAtEachCommaAndTrims)
 {
     using Labels = std::vector<std::string>;
 
-    EXPECT_EQ((Labels{ "linux", "iso", "big files" }), LabelsField::parse(" linux,iso ;\tbig files "));
-    EXPECT_EQ((Labels{ "a", "b" }), LabelsField::parse(",a,, ;\t;b;"));
+    EXPECT_EQ((Labels{ "linux", "iso", "big files" }), LabelsField::parse(" linux,iso ,\tbig files "));
+    EXPECT_EQ((Labels{ "a", "b" }), LabelsField::parse(",a,, ,\t,b,"));
+    EXPECT_EQ((Labels{ "a;b", "c" }), LabelsField::parse("a;b, c")) << "the session takes a ';' in a label";
     EXPECT_EQ(Labels{}, LabelsField::parse(""));
-    EXPECT_EQ(Labels{}, LabelsField::parse(" , ; "));
+    EXPECT_EQ(Labels{}, LabelsField::parse(" , , "));
 }
 
 TEST(AppLabelsFieldTest, textJoinsTheLabelsAsParseReadsThem)
@@ -390,13 +391,13 @@ TEST(AppLabelsFieldTest, commitSendsTheTypedLabelsWhenTheyDifferFromTheShownOnes
     auto field = LabelsField{};
     field.show(TorrentLabels{ .labels = { "linux" }, .mixed = false });
 
-    EXPECT_EQ(std::nullopt, field.commit(" linux ;")) << "the shown labels, however typed, are no edit";
+    EXPECT_EQ(std::nullopt, field.commit(" linux ,")) << "the shown labels, however typed, are no edit";
     EXPECT_EQ((Labels{ "linux", "iso" }), field.commit("linux, iso"));
     EXPECT_EQ(Labels{}, field.commit(" ")) << "an emptied field clears the labels";
 }
 
-// The session takes a label with a ';', which the field's text can't keep apart.
-TEST(AppLabelsFieldTest, anUntouchedFieldSendsNothingEvenIfItsTextSplitsALabel)
+// A label set without the session's trimming, e.g. through the C API, reads back trimmed.
+TEST(AppLabelsFieldTest, anUntouchedFieldSendsNothingEvenIfALabelHasSurroundingWhitespace)
 {
     using Labels = std::vector<std::string>;
 
@@ -404,7 +405,7 @@ TEST(AppLabelsFieldTest, anUntouchedFieldSendsNothingEvenIfItsTextSplitsALabel)
     field.show(TorrentLabels{ .labels = { "a;b", " padded " }, .mixed = false });
 
     EXPECT_EQ(std::nullopt, field.commit(field.text()));
-    EXPECT_EQ((Labels{ "a", "b", "padded", "c" }), field.commit(field.text() + ", c"));
+    EXPECT_EQ((Labels{ "a;b", "padded", "c" }), field.commit(field.text() + ", c"));
 }
 
 TEST_F(AppTorrentDetailsTest, labelsAreTheOnesEveryShownTorrentHas)

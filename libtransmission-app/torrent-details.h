@@ -98,8 +98,8 @@ public:
     // The user left the field holding `text`. Returns the labels to send to every torrent, if any.
     [[nodiscard]] std::optional<std::vector<std::string>> commit(std::string_view text) const;
 
-    // The labels that `text` names: split at each ',' or ';', trimmed of whitespace,
-    // and without empty ones.
+    // The labels that `text` names: split at each ',', which no label holds, trimmed of
+    // whitespace, and without empty ones.
     [[nodiscard]] static std::vector<std::string> parse(std::string_view text);
 
 private:
