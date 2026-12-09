@@ -4,6 +4,7 @@
 // License text can be found in the licenses/ folder.
 
 #include <iterator> // std::empty()
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -15,34 +16,25 @@
 
 #include <libtransmission/transmission.h>
 #include <libtransmission/types.h>
+#include <libtransmission/values.h>
 
 #include <libtransmission-app/app.h>
+#include <libtransmission-app/file-tree.h>
 #include <libtransmission-app/torrent.h>
 
 #include "FileTreeModel.h"
+#include "file-tree-fixtures.h"
 #include "qt-test-fixtures.h"
 
 #include "../libtransmission-app/torrent-get-helpers.h"
 
-Q_DECLARE_METATYPE(std::vector<tr_file_index_t>)
-Q_DECLARE_METATYPE(tr_priority_t)
-
 using namespace std::literals;
+
+using tr::app::FileTree;
+using tr::Values::Percent;
 
 namespace
 {
-
-// the row named `name` below `parent`
-[[nodiscard]] QModelIndex child(QAbstractItemModel const& model, QModelIndex const& parent, QString const& name)
-{
-    for (int row = 0, n = model.rowCount(parent); row < n; ++row) {
-        if (auto const index = model.index(row, FileTreeModel::COL_NAME, parent); index.data().toString() == name) {
-            return index;
-        }
-    }
-
-    return {};
-}
 
 // The model, with Qt's own model tester checking its signals
 struct Client {
@@ -59,9 +51,7 @@ private slots:
     {
         TR_QT_SKIP_UNLESS_SIGNALS_WORK();
 
-        // so that a QSignalSpy can hold the edit signals' arguments
-        qRegisterMetaType<std::vector<tr_file_index_t>>();
-        qRegisterMetaType<tr_priority_t>();
+        registerFileTreeMetaTypes();
     }
 
     static void showsTheTree()
@@ -124,19 +114,53 @@ private slots:
         auto wanted = QSignalSpy{ &model, &FileTreeModel::wantedChanged };
         auto priority = QSignalSpy{ &model, &FileTreeModel::priorityChanged };
 
-        // a row and one below it toggle as the row above
-        model.twiddleWanted(QModelIndexList{ docs, notes });
+        // a click on a selected row gives its next value to the whole selection
+        model.clickWanted(docs, QModelIndexList{ docs, notes });
         QCOMPARE(wanted.count(), 1);
         QCOMPARE(wanted.at(0).at(0).value<std::vector<tr_file_index_t>>(), (std::vector<tr_file_index_t>{ 0U, 1U }));
         QCOMPARE(wanted.at(0).at(1).toBool(), false);
         QCOMPARE(bravo.siblingAtColumn(FileTreeModel::COL_WANTED).data().toInt(), static_cast<int>(Qt::PartiallyChecked));
 
         // normal steps to high
-        model.twiddlePriority(QModelIndexList{ bravo });
+        model.clickPriority(bravo, QModelIndexList{ bravo });
         QCOMPARE(priority.count(), 1);
         QCOMPARE(priority.at(0).at(0).value<std::vector<tr_file_index_t>>(), (std::vector<tr_file_index_t>{ 0U, 1U, 2U }));
         QCOMPARE(priority.at(0).at(1).value<tr_priority_t>(), TR_PRI_HIGH);
         QCOMPARE(model.tree().files()[2].priority, TR_PRI_HIGH);
+
+        // a click outside the selection edits only its row
+        model.clickWanted(notes, QModelIndexList{ bravo });
+        QCOMPARE(wanted.count(), 2);
+        QCOMPARE(wanted.at(1).at(0).value<std::vector<tr_file_index_t>>(), (std::vector<tr_file_index_t>{ 1U }));
+        QCOMPARE(wanted.at(1).at(1).toBool(), true);
+
+        // no row, no edit
+        model.clickWanted({}, QModelIndexList{ bravo });
+        QCOMPARE(wanted.count(), 2);
+    }
+
+    static void aFolderWithNoWantedFilesShowsNoProgress()
+    {
+        Client client;
+        auto& model = client.model;
+        auto files = make_files();
+        files[0].wanted = false;
+        files[1].wanted = false;
+        model.update(files, false);
+
+        auto const bravo = child(model, {}, QStringLiteral("bravo"));
+        auto const docs = child(model, bravo, QStringLiteral("docs"));
+        auto const notes = child(model, docs, QStringLiteral("notes.txt"));
+
+        auto const docs_progress = docs.siblingAtColumn(FileTreeModel::COL_PROGRESS);
+        QVERIFY(!docs_progress.data().isValid());
+        QVERIFY(!docs_progress.data(FileTreeModel::ProgressRole).isValid());
+        QCOMPARE(docs_progress.data(FileTreeModel::SortRole).toInt(), FileTree::progress_rank(std::nullopt));
+
+        // an unwanted file shows its own
+        auto const notes_progress = notes.siblingAtColumn(FileTreeModel::COL_PROGRESS);
+        QVERIFY(notes_progress.data(FileTreeModel::ProgressRole).isValid());
+        QCOMPARE(notes_progress.data(FileTreeModel::SortRole).toInt(), FileTree::progress_rank(Percent{ 50U, 200U }));
     }
 
     static void editRequestsARenameOfThePath()

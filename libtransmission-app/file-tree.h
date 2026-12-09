@@ -53,9 +53,14 @@ public:
             return !file;
         }
 
-        [[nodiscard]] constexpr tr::Values::Percent progress() const noexcept
+        // nullopt for a folder with no wanted files, which has nothing to download
+        [[nodiscard]] constexpr std::optional<tr::Values::Percent> progress() const noexcept
         {
-            return { have, size };
+            if (is_folder() && wanted == false) {
+                return {};
+            }
+
+            return tr::Values::Percent{ have, size };
         }
     };
 
@@ -93,6 +98,13 @@ public:
     [[nodiscard]] static constexpr int priority_rank(std::optional<tr_priority_t> const priority) noexcept
     {
         return priority ? *priority - TR_PRI_LOW : TR_PRI_HIGH - TR_PRI_LOW + 1;
+    }
+
+    // sort key for the progress column: none, then 0% to 100% in the 0.01% steps
+    // that a `Percent` compares at, so equal keys display the same
+    [[nodiscard]] static constexpr int progress_rank(std::optional<tr::Values::Percent> const progress) noexcept
+    {
+        return progress ? static_cast<int>(progress->ten_thousandths()) : -1;
     }
 
     // no files: `Root` alone
@@ -152,6 +164,18 @@ public:
     // The user's edits to `files`, shown before the session answers them.
     [[nodiscard]] Edit set_wanted(std::span<tr_file_index_t const> files, bool wanted);
     [[nodiscard]] Edit set_priority(std::span<tr_file_index_t const> files, tr_priority_t priority);
+
+    // what a click on a row's wanted check box or priority edits:
+    // `files`, to the clicked row's next `wanted` or `priority`
+    struct Click {
+        std::vector<tr_file_index_t> files;
+        bool wanted = false;
+        tr_priority_t priority = TR_PRI_NORMAL;
+    };
+
+    // A click on `row` edits every row of `selection` if `row` is one of them, else `row` alone.
+    // A row takes the files below it along. No files for a row the tree doesn't show.
+    [[nodiscard]] Click click(Id row, std::span<Id const> selection) const;
 
 private:
     Id add_node(Id parent, std::string name, std::optional<tr_file_index_t> file);
