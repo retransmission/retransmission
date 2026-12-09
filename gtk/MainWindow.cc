@@ -841,38 +841,25 @@ Glib::RefPtr<MainWindow::Impl::TorrentViewSelection> MainWindow::Impl::get_selec
     return IF_GTKMM4(selection_, view_->get_selection());
 }
 
-void MainWindow::for_each_selected_torrent(std::function<void(Glib::RefPtr<Torrent> const&)> const& callback) const
-{
-    for_each_selected_torrent_until(sigc::bind_return(callback, false));
-}
-
-bool MainWindow::for_each_selected_torrent_until(std::function<bool(Glib::RefPtr<Torrent> const&)> const& callback) const
+std::vector<tr_torrent_id_t> MainWindow::get_selected_torrent_ids() const
 {
     auto const selection = impl_->get_selection();
     auto const model = selection->get_model();
-    bool result = false;
+    auto ids = std::vector<tr_torrent_id_t>{};
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     for (auto const selected_items = selection->get_selection(); auto const position : *selected_items) {
-        if (callback(gtr_ptr_dynamic_cast<Torrent>(model->get_object(position)))) {
-            result = true;
-            break;
-        }
+        ids.push_back(gtr_ptr_dynamic_cast<Torrent>(model->get_object(position))->get_id());
     }
 #else
     static auto const& self_col = Torrent::get_columns().self;
 
     for (auto const& path : selection->get_selected_rows()) {
-        auto const torrent = Glib::make_refptr_for_instance(model->get_iter(path)->get_value(self_col));
-        torrent->reference();
-        if (callback(torrent)) {
-            result = true;
-            break;
-        }
+        ids.push_back(model->get_iter(path)->get_value(self_col)->get_id());
     }
 #endif
 
-    return result;
+    return ids;
 }
 
 void MainWindow::select_all()

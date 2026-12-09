@@ -9,7 +9,6 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
-#include <iterator>
 #include <memory>
 #include <string>
 #include <tuple>
@@ -87,6 +86,36 @@ char const* const SortModeKey = "sort-mode";
     return icon.isVisible() && QSystemTrayIcon::isSystemTrayAvailable();
 }
 
+// each action that runs a TorrentAction, which also decides when it's enabled
+[[nodiscard]] auto torrentActionTable(Ui_MainWindow const& ui)
+{
+    using tr::app::TorrentAction;
+
+    auto const table = std::to_array<std::pair<QAction*, TorrentAction>>({
+        { ui.action_Start, TorrentAction::Start },
+        { ui.action_StartNow, TorrentAction::StartNow },
+        { ui.action_Pause, TorrentAction::Pause },
+        { ui.action_Verify, TorrentAction::Verify },
+        { ui.action_Announce, TorrentAction::Reannounce },
+        { ui.action_QueueMoveTop, TorrentAction::QueueMoveTop },
+        { ui.action_QueueMoveUp, TorrentAction::QueueMoveUp },
+        { ui.action_QueueMoveDown, TorrentAction::QueueMoveDown },
+        { ui.action_QueueMoveBottom, TorrentAction::QueueMoveBottom },
+        { ui.action_StartAll, TorrentAction::StartAll },
+        { ui.action_PauseAll, TorrentAction::PauseAll },
+        { ui.action_Remove, TorrentAction::Remove },
+        { ui.action_Delete, TorrentAction::Delete },
+        { ui.action_SetLocation, TorrentAction::SetLocation },
+        { ui.action_Properties, TorrentAction::Properties },
+        { ui.action_DeselectAll, TorrentAction::DeselectAll },
+        { ui.action_OpenFolder, TorrentAction::OpenFolder },
+        { ui.action_CopyMagnetToClipboard, TorrentAction::CopyMagnetLink },
+        { ui.action_SelectAll, TorrentAction::SelectAll },
+    });
+    static_assert(std::tuple_size_v<decltype(table)> == tr::app::TorrentActionCount);
+    return table;
+}
+
 } // namespace
 
 /**
@@ -134,24 +163,20 @@ MainWindow::MainWindow(Session& session, Prefs& prefs, TorrentModel& model, bool
     ui_.listView->setAttribute(Qt::WA_MacShowFocusRect, false);
 
     // ui signals
-    connect(ui_.action_Toolbar, &QAction::toggled, this, &MainWindow::setToolbarVisible);
-    connect(ui_.action_Filterbar, &QAction::toggled, this, &MainWindow::setFilterbarVisible);
-    connect(ui_.action_Statusbar, &QAction::toggled, this, &MainWindow::setStatusbarVisible);
-    connect(ui_.action_CompactView, &QAction::toggled, this, &MainWindow::setCompactView);
-    connect(ui_.action_ReverseSortOrder, &QAction::toggled, this, &MainWindow::setSortAscendingPref);
-    connect(ui_.action_Start, &QAction::triggered, this, &MainWindow::startSelected);
-    connect(ui_.action_QueueMoveTop, &QAction::triggered, this, &MainWindow::queueMoveTop);
-    connect(ui_.action_QueueMoveUp, &QAction::triggered, this, &MainWindow::queueMoveUp);
-    connect(ui_.action_QueueMoveDown, &QAction::triggered, this, &MainWindow::queueMoveDown);
-    connect(ui_.action_QueueMoveBottom, &QAction::triggered, this, &MainWindow::queueMoveBottom);
-    connect(ui_.action_StartNow, &QAction::triggered, this, &MainWindow::startSelectedNow);
-    connect(ui_.action_Pause, &QAction::triggered, this, &MainWindow::pauseSelected);
-    connect(ui_.action_Remove, &QAction::triggered, this, &MainWindow::removeSelected);
-    connect(ui_.action_Delete, &QAction::triggered, this, &MainWindow::deleteSelected);
-    connect(ui_.action_Verify, &QAction::triggered, this, &MainWindow::verifySelected);
-    connect(ui_.action_Announce, &QAction::triggered, this, &MainWindow::reannounceSelected);
-    connect(ui_.action_StartAll, &QAction::triggered, this, &MainWindow::startAll);
-    connect(ui_.action_PauseAll, &QAction::triggered, this, &MainWindow::pauseAll);
+    // each view toggle and the pref it sets
+    for (
+        auto const& [action, key] : std::to_array<std::pair<QAction*, tr_quark>>({
+            { ui_.action_Toolbar, TR_KEY_show_toolbar },
+            { ui_.action_Filterbar, TR_KEY_show_filterbar },
+            { ui_.action_Statusbar, TR_KEY_show_statusbar },
+            { ui_.action_CompactView, TR_KEY_compact_view },
+            { ui_.action_ReverseSortOrder, TR_KEY_sort_reversed },
+        })) {
+        connect(action, &QAction::toggled, this, [this, key](bool const checked) { prefs_.set(key, checked); });
+    }
+    for (auto const& [qaction, action] : torrentActionTable(ui_)) {
+        connect(qaction, &QAction::triggered, this, [this, action] { runTorrentAction(action); });
+    }
     connect(ui_.action_OpenFile, &QAction::triggered, this, &MainWindow::openTorrent);
     connect(ui_.action_AddURL, &QAction::triggered, this, &MainWindow::openURL);
     connect(ui_.action_New, &QAction::triggered, this, &MainWindow::newTorrent);
@@ -160,14 +185,11 @@ MainWindow::MainWindow(Session& session, Prefs& prefs, TorrentModel& model, bool
     connect(ui_.action_Donate, &QAction::triggered, this, &MainWindow::openDonate);
     connect(ui_.action_About, &QAction::triggered, this, &MainWindow::openAbout);
     connect(ui_.action_Contents, &QAction::triggered, this, &MainWindow::openHelp);
-    connect(ui_.action_OpenFolder, &QAction::triggered, this, &MainWindow::openFolder);
-    connect(ui_.action_CopyMagnetToClipboard, &QAction::triggered, this, &MainWindow::copyMagnetLinkToClipboard);
-    connect(ui_.action_SetLocation, &QAction::triggered, this, &MainWindow::setLocation);
-    connect(ui_.action_Properties, &QAction::triggered, this, &MainWindow::openProperties);
     connect(ui_.action_SessionDialog, &QAction::triggered, this, &MainWindow::openSession);
-    connect(ui_.listView, &QAbstractItemView::activated, ui_.action_Properties, &QAction::trigger);
-    connect(ui_.action_SelectAll, &QAction::triggered, ui_.listView, &QAbstractItemView::selectAll);
-    connect(ui_.action_DeselectAll, &QAction::triggered, ui_.listView, &QAbstractItemView::clearSelection);
+    // not through the action, which may still be disabled from before the row was selected
+    connect(ui_.listView, &QAbstractItemView::activated, this, [this] {
+        runTorrentAction(tr::app::TorrentAction::Properties);
+    });
     connect(ui_.action_Quit, &QAction::triggered, qApp, &QCoreApplication::quit);
 
     auto refresh_action_sensitivity_soon = [this] {
@@ -430,11 +452,6 @@ void MainWindow::onSortModeChanged(QAction const* action)
     prefs_.set(TR_KEY_sort_mode, action->property(SortModeKey).value<SortMode>());
 }
 
-void MainWindow::setSortAscendingPref(bool b)
-{
-    prefs_.set(TR_KEY_sort_reversed, b);
-}
-
 /****
 *****
 ****/
@@ -473,18 +490,6 @@ void MainWindow::openPreferences()
     Utils::openDialog(prefs_dialog_, session_, prefs_, this);
 }
 
-void MainWindow::openProperties()
-{
-    Utils::openDialog(details_dialog_, session_, prefs_, this);
-    details_dialog_->setIds(getSelectedTorrents());
-}
-
-void MainWindow::setLocation()
-{
-    auto* d = new RelocateDialog{ session_, getSelectedTorrents(), this };
-    d->show();
-}
-
 namespace
 {
 #if defined(Q_OS_WIN)
@@ -518,31 +523,6 @@ void openSelect(QString const& path)
 }
 #endif
 } // namespace
-
-void MainWindow::openFolder()
-{
-    auto const selected_torrents = getSelectedTorrents();
-    if (std::size(selected_torrents) != 1U) {
-        return;
-    }
-
-    auto const torrent_id = *selected_torrents.begin();
-    auto const* const tor = model_.list().find(torrent_id);
-    if (tor == nullptr) {
-        return;
-    }
-
-    if (auto const path = tr::app::open_folder_path(session_, *tor); path) {
-        openSelect(Utils::qstringFromUtf8(*path));
-    }
-}
-
-void MainWindow::copyMagnetLinkToClipboard()
-{
-    if (auto const ids = getSelectedTorrents(); !std::empty(ids)) {
-        session_.copyMagnetLinkToClipboard(*std::begin(ids));
-    }
-}
 
 void MainWindow::openStats()
 {
@@ -814,29 +794,9 @@ void MainWindow::refreshActionSensitivity()
 {
     auto ids = getSelectedTorrents();
     auto const actions = tr::app::torrent_actions(session_, ids, time(nullptr));
-
-    ui_.action_Verify->setEnabled(actions.verify);
-    ui_.action_Remove->setEnabled(actions.any_selected);
-    ui_.action_Delete->setEnabled(actions.any_selected);
-    ui_.action_Properties->setEnabled(actions.any_selected);
-    ui_.action_DeselectAll->setEnabled(actions.any_selected);
-    ui_.action_SetLocation->setEnabled(actions.any_selected);
-
-    ui_.action_OpenFolder->setEnabled(actions.open_folder);
-    ui_.action_CopyMagnetToClipboard->setEnabled(actions.copy_magnet_link);
-
-    ui_.action_SelectAll->setEnabled(actions.select_all);
-    ui_.action_StartAll->setEnabled(actions.start_all);
-    ui_.action_PauseAll->setEnabled(actions.pause_all);
-    ui_.action_Start->setEnabled(actions.start);
-    ui_.action_StartNow->setEnabled(actions.start_now);
-    ui_.action_Pause->setEnabled(actions.pause);
-    ui_.action_Announce->setEnabled(actions.reannounce);
-
-    ui_.action_QueueMoveTop->setEnabled(actions.any_selected);
-    ui_.action_QueueMoveUp->setEnabled(actions.any_selected);
-    ui_.action_QueueMoveDown->setEnabled(actions.any_selected);
-    ui_.action_QueueMoveBottom->setEnabled(actions.any_selected);
+    for (auto const& [qaction, action] : torrentActionTable(ui_)) {
+        qaction->setEnabled(actions.enabled(action));
+    }
 
     if (!details_dialog_.isNull()) {
         details_dialog_->setIds(std::move(ids));
@@ -908,69 +868,52 @@ tr::app::TorrentList::Ids MainWindow::getSelectedTorrents() const
     return ids;
 }
 
-void MainWindow::startSelected()
+void MainWindow::runTorrentAction(tr::app::TorrentAction const action)
 {
-    session_.start_torrents(getSelectedTorrents());
-}
+    using tr::app::TorrentAction;
 
-void MainWindow::startSelectedNow()
-{
-    session_.start_torrents_now(getSelectedTorrents());
-}
+    auto const run_in_client = [this, action](tr::app::TorrentList::Ids ids) {
+        switch (action) {
+        case TorrentAction::Remove:
+        case TorrentAction::Delete:
+            removeTorrents(std::move(ids), action == TorrentAction::Delete);
+            break;
 
-void MainWindow::pauseSelected()
-{
-    session_.stop_torrents(getSelectedTorrents());
-}
+        case TorrentAction::SetLocation:
+            (new RelocateDialog{ session_, std::move(ids), this })->show();
+            break;
 
-void MainWindow::queueMoveTop()
-{
-    session_.queue_move_top(getSelectedTorrents());
-}
+        case TorrentAction::Properties:
+            Utils::openDialog(details_dialog_, session_, prefs_, this);
+            details_dialog_->setIds(std::move(ids));
+            break;
 
-void MainWindow::queueMoveUp()
-{
-    session_.queue_move_up(getSelectedTorrents());
-}
+        case TorrentAction::DeselectAll:
+            ui_.listView->clearSelection();
+            break;
 
-void MainWindow::queueMoveDown()
-{
-    session_.queue_move_down(getSelectedTorrents());
-}
+        case TorrentAction::OpenFolder:
+            if (auto const* const tor = session_.torrents().find(ids.front()); tor != nullptr) {
+                if (auto const path = tr::app::open_folder_path(session_, *tor); path) {
+                    openSelect(Utils::qstringFromUtf8(*path));
+                }
+            }
+            break;
 
-void MainWindow::queueMoveBottom()
-{
-    session_.queue_move_bottom(getSelectedTorrents());
-}
+        case TorrentAction::CopyMagnetLink:
+            session_.copyMagnetLinkToClipboard(ids.front());
+            break;
 
-void MainWindow::startAll()
-{
-    session_.start_all_torrents();
-}
+        case TorrentAction::SelectAll:
+            ui_.listView->selectAll();
+            break;
 
-void MainWindow::pauseAll()
-{
-    session_.stop_all_torrents();
-}
+        default: // a session verb, which tr::app runs
+            break;
+        }
+    };
 
-void MainWindow::removeSelected()
-{
-    removeTorrents(false);
-}
-
-void MainWindow::deleteSelected()
-{
-    removeTorrents(true);
-}
-
-void MainWindow::verifySelected()
-{
-    session_.verify_torrents(getSelectedTorrents());
-}
-
-void MainWindow::reannounceSelected()
-{
-    session_.reannounce_torrents(getSelectedTorrents());
+    tr::app::run_torrent_action(session_, action, getSelectedTorrents(), time(nullptr), run_in_client);
 }
 
 /**
@@ -986,32 +929,12 @@ void MainWindow::onStatsModeChanged(QAction const* action)
 ***
 **/
 
-void MainWindow::setCompactView(bool visible)
-{
-    prefs_.set(TR_KEY_compact_view, visible);
-}
-
 void MainWindow::toggleSpeedMode()
 {
     auto const key = TR_KEY_alt_speed_enabled;
     auto const checked = !prefs_.get<bool>(key);
     prefs_.set(key, checked);
     alt_speed_action_->setChecked(checked);
-}
-
-void MainWindow::setToolbarVisible(bool visible)
-{
-    prefs_.set(TR_KEY_show_toolbar, visible);
-}
-
-void MainWindow::setFilterbarVisible(bool visible)
-{
-    prefs_.set(TR_KEY_show_filterbar, visible);
-}
-
-void MainWindow::setStatusbarVisible(bool visible)
-{
-    prefs_.set(TR_KEY_show_statusbar, visible);
 }
 
 /**
@@ -1258,12 +1181,11 @@ void MainWindow::addTorrents(QStringList const& filenames)
     }
 }
 
-void MainWindow::removeTorrents(bool const delete_files)
+void MainWindow::removeTorrents(tr::app::TorrentList::Ids ids, bool const delete_files)
 {
     using Note = tr::app::RemovePrompt::Note;
     using Question = tr::app::RemovePrompt::Question;
 
-    auto ids = getSelectedTorrents();
     auto const prompt = tr::app::remove_prompt(model_.list(), ids, delete_files);
     if (!prompt) {
         return;
