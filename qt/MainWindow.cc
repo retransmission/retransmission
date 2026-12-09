@@ -9,6 +9,7 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <tuple>
@@ -513,8 +514,9 @@ void MainWindow::openFolder()
 
 void MainWindow::copyMagnetLinkToClipboard()
 {
-    int const id(*getSelectedTorrents().begin());
-    session_.copyMagnetLinkToClipboard(id);
+    if (auto const ids = getSelectedTorrents(); !std::empty(ids)) {
+        session_.copyMagnetLinkToClipboard(*std::begin(ids));
+    }
 }
 
 void MainWindow::openStats()
