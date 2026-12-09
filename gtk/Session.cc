@@ -18,9 +18,14 @@
 #include <libtransmission/quark.h>
 #include <libtransmission/variant.h>
 
-#include <giomm/liststore.h>
+#include <gdkmm/pixbuf.h>
 
+#include <giomm/liststore.h>
+#include <giomm/memoryinputstream.h>
+
+#include <glibmm/error.h>
 #include <glibmm/i18n.h>
+#include <glibmm/miscutils.h>
 
 #include <fmt/format.h>
 #include <sigslot/signal.hpp>
@@ -36,12 +41,32 @@
 #include <initializer_list>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 
 using tr::app::FaviconCache;
 using tr::app::Prefs;
 using tr::app::RpcClient;
 using tr::app::TorrentList;
+
+namespace
+{
+
+// stretched to the cache's size, as every icon in a list is the same size
+[[nodiscard]] Glib::RefPtr<Gdk::Pixbuf> decode_favicon(std::string_view const bytes)
+{
+    using Cache = FaviconCache<Glib::RefPtr<Gdk::Pixbuf>>;
+
+    try {
+        auto const stream = Gio::MemoryInputStream::create();
+        stream->add_data(std::data(bytes), static_cast<gssize>(std::size(bytes)), nullptr);
+        return Gdk::Pixbuf::create_from_stream_at_scale(stream, Cache::Width, Cache::Height, false);
+    } catch (Glib::Error const&) {
+        return {};
+    }
+}
+
+} // namespace
 
 class Session::Impl
 {
@@ -92,7 +117,10 @@ private:
     Glib::RefPtr<SortListModel<Torrent>> sorted_model_;
     Glib::RefPtr<TorrentSorter> sorter_ = TorrentSorter::create(core_.prefs_);
 
-    FaviconCache<Glib::RefPtr<Gdk::Pixbuf>> favicon_cache_{ core_.torrents() };
+    FaviconCache<Glib::RefPtr<Gdk::Pixbuf>> favicon_cache_{ core_.torrents(),
+                                                            Glib::get_user_cache_dir(),
+                                                            &gtr_run_on_ui_thread,
+                                                            &decode_favicon };
 };
 
 Glib::RefPtr<Session> Session::Impl::get_core_ptr() const

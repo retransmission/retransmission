@@ -20,7 +20,6 @@ target_sources(${TR_NAME}-gtk-lib
         DirMonitor.cc
         DirMonitor.h
         DynamicPropertyStore.h
-        FaviconCache.cc
         FileList.cc
         FileList.h
         FilterBar.cc

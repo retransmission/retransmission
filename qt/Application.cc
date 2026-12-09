@@ -6,17 +6,22 @@
 #include "Application.h"
 
 #include <algorithm>
+#include <functional>
 #include <iterator>
 #include <span>
+#include <string_view>
 #include <tuple>
 #include <utility>
 
+#include <QtCore/QByteArray>
 #include <QtCore/QEventLoop>
 #include <QtCore/QFileInfo>
 #include <QtCore/QLibraryInfo>
 #include <QtCore/QRegularExpression>
+#include <QtCore/QStandardPaths>
 
 #include <QtGui/QIcon>
+#include <QtGui/QPixmap>
 
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QSystemTrayIcon>
@@ -131,6 +136,19 @@ QAccessibleInterface* accessibleFactory(QString const& className, QObject* objec
 
 #endif // QT_CONFIG(accessibility)
 
+// scaled to the cache's size, keeping its aspect ratio
+[[nodiscard]] QPixmap decodeFavicon(std::string_view const bytes)
+{
+    using Cache = tr::app::FaviconCache<QPixmap>;
+
+    auto icon = QPixmap{};
+    if (!icon.loadFromData(QByteArray::fromRawData(std::data(bytes), static_cast<int>(std::size(bytes))))) {
+        return {};
+    }
+
+    return icon.scaled({ Cache::Width, Cache::Height }, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+}
+
 } // namespace
 
 Application::Application(
@@ -164,7 +182,14 @@ Application::Application(
 #endif
 
     session_ = std::make_unique<Session>(config_dir, prefs_, rpc);
-    favicon_cache_ = std::make_unique<tr::app::FaviconCache<QPixmap>>(session_->torrents());
+    favicon_cache_ = std::make_unique<tr::app::FaviconCache<QPixmap>>(
+        session_->torrents(),
+        QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation).toStdString(),
+        [](std::function<void()> func) {
+            // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks): Qt deletes the slot object after the call
+            QMetaObject::invokeMethod(qApp, std::move(func), Qt::QueuedConnection);
+        },
+        &decodeFavicon);
     poller_ = std::make_unique<tr::app::SessionPoller>(*session_, timer_maker_);
     watch_dir_ = std::make_unique<tr::app::WatchDir>(*session_, prefs_, timer_maker_, dir_monitor_maker_);
     model_ = std::make_unique<TorrentModel>(session_->torrents());

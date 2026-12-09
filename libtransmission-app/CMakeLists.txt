@@ -20,6 +20,7 @@ target_sources(${LIBNAME}
         dbus-peer-record.h
         display-modes.h
         duration.h
+        favicon-cache.cc
         favicon-cache.h
         file-tree.cc
         file-tree.h
