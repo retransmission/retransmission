@@ -443,12 +443,15 @@ void DetailsDialog::setIds(tr::app::TorrentList::Ids ids)
 void DetailsDialog::refreshPref(tr_quark const key)
 {
     if (key == TR_KEY_show_tracker_scrapes) {
-        auto* selection_model = ui_.trackersView->selectionModel();
         tracker_delegate_->setShowMore(prefs_.get<bool>(key));
-        selection_model->clear();
+
+        // `reset()` re-lays out the rows for their new height, and clears the selection
+        auto* const selection_model = ui_.trackersView->selectionModel();
+        auto const selection = selection_model->selection();
+        auto const current = selection_model->currentIndex();
         ui_.trackersView->reset();
-        selection_model->select(selection_model->selection(), QItemSelectionModel::Select);
-        selection_model->setCurrentIndex(selection_model->currentIndex(), QItemSelectionModel::NoUpdate);
+        selection_model->select(selection, QItemSelectionModel::Select);
+        selection_model->setCurrentIndex(current, QItemSelectionModel::NoUpdate);
     } else if (key == TR_KEY_show_backup_trackers) {
         tracker_filter_->setShowBackupTrackers(prefs_.get<bool>(key));
     } else if (key == TR_KEY_show_extra_peer_details) {
