@@ -366,13 +366,14 @@ void Application::onTorrentsCompleted(std::span<tr_torrent_id_t const> const tor
     auto const body = getNames(torrent_ids).join(QStringLiteral("\n"));
 
     auto hints = QVariantMap{};
+    hints.insert(QStringLiteral("category"), QStringLiteral("transfer.complete"));
     if (sound) {
         hints.insert(QStringLiteral("sound-name"), QStringLiteral("complete-download"));
     } else {
         hints.insert(QStringLiteral("suppress-sound"), true);
     }
 
-    notifyApp(title, body, {}, std::move(hints));
+    notifyApp(title, body, {}, hints);
 }
 
 void Application::notifyTorrentAdded(tr::app::Torrent const& tor) const
@@ -425,7 +426,8 @@ void Application::raise() const
     alert(window_.get());
 }
 
-void Application::notifyApp(QString const& title, QString const& body, QStringList const& actions, QVariantMap hints) const
+void Application::notifyApp(QString const& title, QString const& body, QStringList const& actions, QVariantMap const& hints)
+    const
 {
 #ifdef QT_DBUS_LIB
     if (auto bus = QDBusConnection::sessionBus(); bus.isConnected()) {
@@ -441,7 +443,6 @@ void Application::notifyApp(QString const& title, QString const& body, QStringLi
         args.append(title); // summary
         args.append(body); // body
         args.append(actions);
-        hints.insert(QStringLiteral("category"), QStringLiteral("transfer.complete"));
         args.append(hints);
         args.append(static_cast<int32_t>(-1)); // use the default timeout period
         m.setArguments(args);
