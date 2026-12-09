@@ -36,9 +36,6 @@ race:utp_utils.cpp
 
 # --- Tests that read or change torrent state from the test thread
 
-# TSan: `RenameTest` polls a plain `int` and touches the torrent off-thread
-race:RenameTest
-
 # TSan: `HandshakeTest` builds and drives a live peer IO from the test thread
 race:HandshakeTest
 
