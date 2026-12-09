@@ -48,7 +48,6 @@
 
 #include "libtransmission-app/prefs.h"
 #include "libtransmission-app/rpc-client.h"
-#include "libtransmission-app/rpc-queue.h"
 #include "libtransmission-app/startup-coordinator.h"
 #include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent-list.h"
@@ -655,14 +654,11 @@ void Session::send_torrent_verb(tr_quark const method, TorrentScope scope)
     auto params = tr_variant::Map{ 1U };
     scope.add_to(params);
 
-    RpcQueue::create()
-        .add([this, method, params = std::move(params)](RpcClient::ResponseFunc done) mutable {
-            send(method, std::move(params), std::move(done));
-        })
-        .add([this, scope = std::move(scope)](RpcClient::ResponseFunc done) {
-            fetch_torrents(TorrentKeySet::MainStats, scope, std::move(done));
-        })
-        .run();
+    send(method, std::move(params), [this, scope = std::move(scope)](RpcResponse const& response) {
+        if (response.success()) {
+            fetch_torrents(TorrentKeySet::MainStats, scope);
+        }
+    });
 }
 
 void Session::send_torrent_verb(tr_quark const method, Ids ids)
@@ -817,21 +813,18 @@ void Session::rename_torrent_path(Ids ids, std::string old_path, std::string new
         .error = {},
     };
 
-    RpcQueue::create()
-        .add(
-            [this, params = std::move(params)](RpcClient::ResponseFunc done) mutable {
-                send_for_session(TR_KEY_torrent_rename_path, std::move(params), std::move(done));
-            },
-            [this, failure = std::move(failure)](RpcResponse const& response) mutable {
-                if (response.error) {
-                    failure.error = *response.error;
-                    torrent_rename_failed(failure);
-                }
-            })
-        .add([this, scope = std::move(*scope)](RpcClient::ResponseFunc done) {
-            fetch_torrents(TorrentKeySet::Rename, scope, std::move(done));
-        })
-        .run();
+    send_for_session(
+        TR_KEY_torrent_rename_path,
+        std::move(params),
+        [this, scope = std::move(*scope), failure = std::move(failure)](RpcResponse const& response) mutable {
+            if (response.error) {
+                failure.error = *response.error;
+                torrent_rename_failed(failure);
+                return;
+            }
+
+            fetch_torrents(TorrentKeySet::Rename, scope);
+        });
 }
 
 // --- adding torrents
@@ -1141,20 +1134,18 @@ Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params)
     }
 
     auto const tag = next_tag_++;
-    auto const result = std::make_shared<SetResult>();
 
-    // the re-fetch step takes the chain's `done`, so `finally` runs after its reply is applied
-    RpcQueue::create()
-        .add(
-            [this, params = std::move(params)](RpcClient::ResponseFunc done) mutable {
-                send(TR_KEY_torrent_set, std::move(params), std::move(done));
-            },
-            [result](RpcResponse const& response) { result->error = response.error; })
-        .add([this, scope = std::move(*scope)](RpcClient::ResponseFunc done) {
-            fetch_torrents(TorrentKeySet::DetailStats, scope, std::move(done));
-        })
-        .finally([this, tag, result] { torrent_set_done(tag, *result); })
-        .run();
+    // `torrent_set_done` fires after the re-fetch is applied, so a listener reads the new values
+    send(TR_KEY_torrent_set, std::move(params), [this, tag, scope = std::move(*scope)](RpcResponse const& response) {
+        if (!response.success()) {
+            torrent_set_done(tag, SetResult{ .error = response.error });
+            return;
+        }
+
+        fetch_torrents(TorrentKeySet::DetailStats, scope, [this, tag](RpcResponse const& /*fetched*/) {
+            torrent_set_done(tag, SetResult{});
+        });
+    });
 
     return tag;
 }

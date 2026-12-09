@@ -45,7 +45,6 @@ target_sources(${LIBNAME}
         remove-prompt.h
         rpc-client.cc
         rpc-client.h
-        rpc-queue.h
         session-poller.cc
         session-poller.h
         session-source.cc
