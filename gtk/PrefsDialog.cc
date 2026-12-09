@@ -151,13 +151,18 @@ public:
         return combo;
     }
 
+    // a number, which `parse` reads from the spin's text
     template<typename T>
-    Gtk::SpinButton* bind_spin_button(Glib::ustring const& name, tr_quark const key)
+    Gtk::SpinButton* bind_spin_button(
+        Glib::ustring const& name,
+        tr_quark const key,
+        TrSpinTextParser parse = gtr_spin_parse_number)
     {
         auto const& number = tr::app::PrefsForm::control(key).number;
         auto* const button = get_widget<Gtk::SpinButton>(name);
         button->set_adjustment(Gtk::Adjustment::create(number.min, number.min, number.max, number.step));
         button->set_digits(static_cast<guint>(number.decimals));
+        gtr_spin_on_input(*button, std::move(parse));
         add_value_refresher<T>(
             key,
             [button] { return static_cast<T>(button->get_value()); },
@@ -371,25 +376,9 @@ Gtk::SpinButton* PageBase::bind_time_spin(Glib::ustring const& name, tr_quark co
         },
         false);
 
-    auto const parse = [button](double& value) -> int {
-        auto const minutes = tr::app::parse_schedule_time(button->get_text().raw());
-        if (!minutes) {
-            // GTK applies `value` even after an error, so keep the time the spin holds
-            value = button->get_value();
-            return IF_GTKMM4(Gtk::SpinButton::INPUT_ERROR, Gtk::INPUT_ERROR);
-        }
-
-        value = static_cast<double>(*minutes);
-        return TRUE;
-    };
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    button->signal_input().connect(parse, false);
-#else
-    // NOLINTNEXTLINE(readability-non-const-parameter): parse() writes through it
-    button->signal_input().connect([parse](double* const value) { return parse(*value); }, false);
-#endif
-
-    return bind_spin_button<int>(name, key);
+    return bind_spin_button<int>(name, key, [](Glib::ustring const& text) -> std::optional<double> {
+        return tr::app::parse_schedule_time(text.raw());
+    });
 }
 
 auto PageBase::get_weekday_string(Glib::Date::Weekday weekday)
