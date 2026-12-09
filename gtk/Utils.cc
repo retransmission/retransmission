@@ -831,9 +831,10 @@ void gtr_show_tracker_text_error(Gtk::TextView& view, tr_announce_list::ParseErr
     // the URL's UTF-8 bytes in the parsed text, as character offsets in the buffer
     auto const buffer = view.get_buffer();
     auto const utf8 = buffer->get_text(false);
-    auto const* const url = std::data(utf8.raw()) + error.offset;
-    auto const begin = g_utf8_pointer_to_offset(std::data(utf8.raw()), url);
-    auto const end = begin + g_utf8_strlen(url, static_cast<gssize>(std::size(error.url)));
+    auto const text_bytes = std::string_view{ utf8.raw() };
+    auto const url = text_bytes.substr(error.offset);
+    auto const begin = g_utf8_pointer_to_offset(std::data(text_bytes), std::data(url));
+    auto const end = begin + g_utf8_strlen(std::data(url), static_cast<gssize>(std::size(error.url)));
     buffer->select_range(
         buffer->get_iter_at_offset(static_cast<int>(begin)),
         buffer->get_iter_at_offset(static_cast<int>(end)));
