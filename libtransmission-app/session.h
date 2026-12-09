@@ -593,9 +593,21 @@ public:
         return port_status_[ip_protocol];
     }
 
-    // Back to `Unknown`. An old result says little about the port now, so a UI
-    // calls this when it opens, to show only what it tested itself.
+    // back to `Unknown`
     void forget_port_status();
+
+    // What a UI shows for the port test: one status when IPv4 and IPv6 agree, else both
+    struct PortStatusSummary {
+        PortStatus ipv4 = PortStatus::Unknown;
+        std::optional<PortStatus> ipv6; // only when it differs from `ipv4`
+    };
+
+    [[nodiscard]] constexpr PortStatusSummary port_status_summary() const noexcept
+    {
+        auto const ipv4 = port_status(TR_AF_INET);
+        auto const ipv6 = port_status(TR_AF_INET6);
+        return { .ipv4 = ipv4, .ipv6 = ipv6 == ipv4 ? std::nullopt : std::optional{ ipv6 } };
+    }
 
     // Whether a test awaits its replies. It can outlast a `Checking` status, since
     // the peer port can change in the meantime. A UI holds the port's widgets on this.
@@ -689,18 +701,28 @@ public:
     // Calls nothing when the reply has no link, e.g. once the torrent is gone.
     void fetch_magnet_link(tr_torrent_id_t id, std::function<void(std::string_view)> on_link);
 
-    // The blocklist's rule count, or nullopt until the session reports it.
-    [[nodiscard]] constexpr std::optional<int64_t> blocklist_size() const noexcept
+    // The session's blocklist, as it last reported it
+    struct BlocklistInfo {
+        enum class Updated : uint8_t {
+            Unknown, // the session hasn't said, which daemons older than 4.2 never do
+            Never,
+            At, // `updated_at`
+        };
+
+        std::optional<int64_t> rule_count; // nullopt until the session reports it
+        Updated updated = Updated::Unknown;
+        std::chrono::sys_seconds updated_at;
+
+        [[nodiscard]] bool operator==(BlocklistInfo const&) const noexcept = default;
+    };
+
+    [[nodiscard]] constexpr BlocklistInfo const& blocklist_info() const noexcept
     {
-        return blocklist_size_;
+        return blocklist_info_;
     }
 
-    // When the session's blocklist was last updated, or the epoch if never.
-    // nullopt until the session reports it, which daemons older than 4.2 never do.
-    [[nodiscard]] constexpr std::optional<std::chrono::sys_seconds> blocklist_date() const noexcept
-    {
-        return blocklist_date_;
-    }
+    // when `blocklist_info()` changes, e.g. with a poll or as the session stops
+    sigslot::signal<> blocklist_info_changed;
 
     // The embedded session's settings, e.g. for `Prefs::save()`;
     // nullopt when there is no embedded session.
@@ -736,13 +758,7 @@ protected:
     }
 
     // Forget the previous session's blocklist info and version, e.g. after disconnecting from it.
-    constexpr void clear_session_info() noexcept
-    {
-        blocklist_size_.reset();
-        blocklist_date_.reset();
-        session_version_.clear();
-        probed_id_.reset();
-    }
+    void clear_session_info();
 
     // how many `session_set` requests for `key` await their reply
     [[nodiscard]] size_t pending_session_sets(tr_quark key) const noexcept;
@@ -865,8 +881,7 @@ private:
     std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator_;
     woke::SleepInhibitor sleep_inhibitor_;
     woke::NapInhibitor nap_inhibitor_;
-    std::optional<std::chrono::sys_seconds> blocklist_date_;
-    std::optional<int64_t> blocklist_size_;
+    BlocklistInfo blocklist_info_;
     std::optional<Type> session_type_;
 
     // the last `session_id` probed and its answer

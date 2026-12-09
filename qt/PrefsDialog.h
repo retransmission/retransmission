@@ -103,7 +103,7 @@ private:
 
     sigslot::scoped_connection type_changed_connection_;
     sigslot::scoped_connection source_changed_connection_;
-    sigslot::scoped_connection session_connection_;
+    sigslot::scoped_connection blocklist_info_connection_;
     sigslot::scoped_connection stopped_connection_;
     sigslot::scoped_connection port_test_connection_;
     sigslot::scoped_connection blocklist_updated_connection_;

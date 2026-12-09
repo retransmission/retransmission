@@ -607,7 +607,8 @@ public:
 
 private:
     void onBlocklistInfo();
-    void onBlocklistUpdated(bool success);
+    void onBlocklistUpdateFailed(std::optional<tr::app::RequestError> const& error);
+    void showBlocklistUpdateResult(Glib::ustring const& text);
     void onBlocklistUpdate();
     void refresh_update_button();
 
@@ -624,16 +625,18 @@ private:
 
     sigslot::scoped_connection blocklist_updated_tag_;
     sigslot::scoped_connection blocklist_update_failed_tag_;
-    sigslot::scoped_connection session_updated_tag_;
-    sigslot::scoped_connection stopped_tag_;
+    sigslot::scoped_connection blocklist_info_tag_;
     sigc::connection blocklist_update_result_tag_;
 };
 
 // Each label stays hidden until the session reports its value; the size label also shows a manual update's progress.
 void PrivacyPage::onBlocklistInfo()
 {
+    using Updated = tr::app::Session::BlocklistInfo::Updated;
+    auto const& info = core_->blocklist_info();
+
     if (!showing_update_status_) {
-        auto const rule_count = core_->blocklist_size();
+        auto const rule_count = info.rule_count;
         label_->set_visible(rule_count.has_value());
         if (rule_count) {
             gtr_label_set_text(
@@ -647,19 +650,18 @@ void PrivacyPage::onBlocklistInfo()
         }
     }
 
-    auto const updated_at = core_->blocklist_date();
-    date_label_->set_visible(updated_at.has_value());
-    if (!updated_at) {
+    date_label_->set_visible(info.updated != Updated::Unknown);
+    if (info.updated == Updated::Unknown) {
         return;
     }
 
-    auto const secs = updated_at->time_since_epoch().count();
     gtr_label_set_text(
         *date_label_,
-        secs == 0 ? _("Blocklist has never been updated") :
-                    fmt::format(
-                        fmt::runtime(_("Blocklist last updated {date}")),
-                        fmt::arg("date", Glib::DateTime::create_now_local(secs).format("%c"))));
+        info.updated == Updated::Never ?
+            _("Blocklist has never been updated") :
+            fmt::format(
+                fmt::runtime(_("Blocklist last updated {date}")),
+                fmt::arg("date", Glib::DateTime::create_now_local(info.updated_at.time_since_epoch().count()).format("%c"))));
 }
 
 /* prefs dialog is being destroyed, so stop listening to blocklist updates */
@@ -668,11 +670,19 @@ PrivacyPage::~PrivacyPage()
     blocklist_update_result_tag_.disconnect();
 }
 
-/* core says the blocklist was updated */
-void PrivacyPage::onBlocklistUpdated(bool success)
+void PrivacyPage::onBlocklistUpdateFailed(std::optional<tr::app::RequestError> const& error)
+{
+    showBlocklistUpdateResult(
+        error ?
+            fmt::format(fmt::runtime(_("Couldn't update blocklist: {error}")), fmt::arg("error", Session::error_text(*error))) :
+            _("Couldn't update blocklist"));
+}
+
+// shows `text` for a while, then the blocklist info again
+void PrivacyPage::showBlocklistUpdateResult(Glib::ustring const& text)
 {
     showing_update_status_ = true;
-    label_->set_text(success ? _("Blocklist updated!") : _("Couldn't update blocklist"));
+    label_->set_text(text);
 
     blocklist_update_result_tag_ = Glib::signal_timeout().connect_seconds(
         [this] {
@@ -732,13 +742,10 @@ PrivacyPage::PrivacyPage(
     url_entry_->signal_changed().connect([this] { refresh_update_button(); });
 
     blocklist_updated_tag_ = core_->blocklist_updated.connect_scoped(
-        [this](int64_t const /*rule_count*/) { onBlocklistUpdated(true); });
+        [this](int64_t const /*rule_count*/) { showBlocklistUpdateResult(_("Blocklist updated!")); });
     blocklist_update_failed_tag_ = core_->blocklist_update_failed.connect_scoped(
-        [this](std::optional<tr::app::RequestError> const& /*error*/) { onBlocklistUpdated(false); });
-    // every session poll brings the blocklist's size and date
-    session_updated_tag_ = core_->session_updated.connect_scoped(&PrivacyPage::onBlocklistInfo, this);
-    // stop() clears the blocklist info, which the next session reports anew
-    stopped_tag_ = core_->stopped.connect_scoped(&PrivacyPage::onBlocklistInfo, this);
+        [this](std::optional<tr::app::RequestError> const& error) { onBlocklistUpdateFailed(error); });
+    blocklist_info_tag_ = core_->blocklist_info_changed.connect_scoped(&PrivacyPage::onBlocklistInfo, this);
     onBlocklistInfo();
 }
 
@@ -1063,16 +1070,15 @@ std::string_view NetworkPage::getPortStatusText(tr::app::Session::PortStatus con
 
 void NetworkPage::updatePortStatusText()
 {
-    auto const status_ipv4 = getPortStatusText(core_->port_status(TR_AF_INET));
-    auto const status_ipv6 = getPortStatusText(core_->port_status(TR_AF_INET6));
+    auto const status = core_->port_status_summary();
+    auto const status_ipv4 = getPortStatusText(status.ipv4);
 
     portLabel_->set_markup(
-        core_->port_status(TR_AF_INET) == core_->port_status(TR_AF_INET6) ?
-            fmt::format(fmt::runtime(_("Status: <b>{status}</b>")), fmt::arg("status", status_ipv4)) :
-            fmt::format(
-                fmt::runtime(_("Status: <b>{status_ipv4}</b> (IPv4), <b>{status_ipv6}</b> (IPv6)")),
-                fmt::arg("status_ipv4", status_ipv4),
-                fmt::arg("status_ipv6", status_ipv6)));
+        !status.ipv6 ? fmt::format(fmt::runtime(_("Status: <b>{status}</b>")), fmt::arg("status", status_ipv4)) :
+                       fmt::format(
+                           fmt::runtime(_("Status: <b>{status_ipv4}</b> (IPv4), <b>{status_ipv6}</b> (IPv6)")),
+                           fmt::arg("status_ipv4", status_ipv4),
+                           fmt::arg("status_ipv6", getPortStatusText(*status.ipv6))));
 }
 
 void NetworkPage::portTestSetSensitive()
@@ -1100,7 +1106,8 @@ NetworkPage::NetworkPage(
         updatePortStatusText();
         portTestSetSensitive();
     });
-    core_->forget_port_status();
+    updatePortStatusText();
+    portTestSetSensitive();
 
     bind_check_button("pick_random_listening_port_at_start_check", TR_KEY_peer_port_random_on_start);
     bind_check_button("enable_listening_port_forwarding_check", TR_KEY_port_forwarding_enabled);
