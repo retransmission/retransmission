@@ -231,7 +231,7 @@ void create_download_dirs(tr_session const* const session)
 void Session::start_embedded(bool const paused)
 {
     if (is_closing()) {
-        start_after_close_ = PendingStart{ .paused = paused };
+        start_after_close_ = paused;
         return;
     }
 
@@ -445,7 +445,7 @@ void Session::wait_for_close()
     if (shutting_down_) {
         finish_shut_down();
     } else if (auto const pending = std::exchange(start_after_close_, {})) {
-        start_embedded(pending->paused);
+        start_embedded(*pending);
     }
 }
 
@@ -552,6 +552,33 @@ void Session::send(
 }
 
 // --- torrents
+
+// Only `All` lets the reply remove by absence.
+struct Session::TorrentScope {
+    enum class Kind : uint8_t {
+        All,
+        RecentlyActive,
+        Listed,
+    };
+
+    Kind kind = Kind::All;
+    Ids ids; // `Listed` only; never empty
+
+    [[nodiscard]] static TorrentScope all() noexcept;
+    [[nodiscard]] static TorrentScope recently_active() noexcept;
+
+    // `Listed` for `ids` as a toolkit hands them over, in selection order and
+    // maybe with repeats; nullopt when none are left, so there is nothing to send
+    [[nodiscard]] static std::optional<TorrentScope> of(Ids ids) noexcept;
+
+    [[nodiscard]] constexpr TorrentList::Coverage coverage() const noexcept
+    {
+        return kind == Kind::All ? TorrentList::Coverage::Complete : TorrentList::Coverage::Partial;
+    }
+
+    // sets `ids`: omitted for `All`, "recently_active", or the list
+    void add_to(tr_variant::Map& params) const;
+};
 
 Session::TorrentScope Session::TorrentScope::all() noexcept
 {
@@ -1152,7 +1179,10 @@ Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params)
 
 // --- session stats
 
-void Session::load_stats(tr_variant::Map const& map, tr_session_stats& stats)
+namespace
+{
+// reads one `session_stats` map, e.g. `current_stats`, into `stats`
+void load_stats(tr_variant::Map const& map, tr_session_stats& stats)
 {
     static constexpr auto Fields = std::tuple{
         tr::serializer::Field<&tr_session_stats::downloadedBytes>{ TR_KEY_downloaded_bytes },
@@ -1165,6 +1195,7 @@ void Session::load_stats(tr_variant::Map const& map, tr_session_stats& stats)
 
     stats.ratio = tr::Values::Ratio{ stats.uploadedBytes, stats.downloadedBytes };
 }
+} // namespace
 
 void Session::refresh_session_stats()
 {

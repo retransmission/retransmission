@@ -27,7 +27,7 @@ namespace
 
 } // namespace
 
-// Sorted, unique, carrying `id` and feeding only `Torrent` fields are the header's static_asserts.
+// Sorted, unique, carrying `id` and feeding only `Torrent` fields are torrent-keys.cc's static_asserts.
 
 TEST(TorrentKeysTest, theAllSetsAreTheUnionOfTheirInfoAndStatsSets)
 {
