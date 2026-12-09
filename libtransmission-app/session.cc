@@ -207,6 +207,7 @@ void Session::start_remote()
         rpc_.start(std::move(url));
     }
 
+    forget_port_status(); // this session's port is untested
     source_changed();
 }
 
@@ -275,6 +276,7 @@ void Session::start_embedded(bool const paused)
     }
     tr_sessionLoadTorrents(session, &builder);
 
+    forget_port_status(); // this session's port is untested
     source_changed();
 }
 
@@ -353,7 +355,11 @@ void Session::forget_recent_paths()
 
 void Session::restart()
 {
-    stop();
+    // `stop()` fires `stopped` even with nothing to stop, and `start()` replaces a pending start
+    if (is_started()) {
+        stop();
+    }
+
     start();
 }
 
