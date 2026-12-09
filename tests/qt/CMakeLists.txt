@@ -71,9 +71,10 @@ add_trqt_test(timer-test.cc)
 add_trqt_test(torrent-model-test.cc)
 add_trqt_test(tr-format-test.cc)
 
-# Builds a window, so it asks for a platform that needs no display on every host.
+# Each builds a window, so it asks for a platform that needs no display on every host.
+add_trqt_test(details-dialog-test.cc)
 add_trqt_test(main-window-test.cc)
-set_tests_properties(QT.main-window
+set_tests_properties(QT.details-dialog QT.main-window
     PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
