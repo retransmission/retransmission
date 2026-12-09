@@ -11,6 +11,7 @@
 #include <ctime> // time_t
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility> // std::cmp_less, std::exchange
@@ -476,6 +477,69 @@ bool read_datagrams(evutil_socket_t const s, tr_session* const session)
 }
 #endif
 
+#ifdef TR_HAVE_ICMP_SOCKET
+// Opens a non-blocking ICMP datagram socket of `family`, or gives TR_BAD_SOCKET.
+[[nodiscard]] tr_socket_t open_icmp_socket(int const family)
+{
+    auto const sock = socket(family, SOCK_DGRAM, family == AF_INET ? IPPROTO_ICMP : IPPROTO_ICMPV6);
+    if (!is_valid_socket(sock)) {
+        auto const error_code = sockerrno;
+        tr_logAddDebug(fmt::format("ICMP socket refused: {} ({})", tr_net_strerror(error_code), error_code));
+        return TR_BAD_SOCKET;
+    }
+    if (evutil_make_socket_nonblocking(static_cast<evutil_socket_t>(sock)) != 0) {
+        auto const error_code = sockerrno;
+        tr_logAddDebug(fmt::format("Couldn't make ICMP socket non-blocking: {} ({})", tr_net_strerror(error_code), error_code));
+        tr_net_close_socket(sock);
+        return TR_BAD_SOCKET;
+    }
+    return sock;
+}
+
+// Hands each report on `s` about a datagram from our UDP port to µTP, which decides what it means.
+// One ICMP socket gets the reports for every process on the host; parse_icmp_report() drops the others.
+void drain_icmp_socket(evutil_socket_t const s, tr_session* const session, int const family)
+{
+    for (;;) {
+        auto buf = std::array<unsigned char, 2048>{};
+        auto const n_read = recv(s, std::data(buf), std::size(buf), 0);
+        if (n_read < 0) {
+            // macOS's EWOULDBLOCK is EAGAIN
+            if (auto const error_code = sockerrno; error_code != EAGAIN) {
+                tr_logAddDebug(fmt::format("Couldn't read ICMP reports: {} ({})", tr_net_strerror(error_code), error_code));
+            }
+            return;
+        }
+
+        if (!session->allowsUTP() || session->utp_context == nullptr) {
+            continue;
+        }
+        auto const datagram = std::span{ std::data(buf), static_cast<size_t>(n_read) };
+        if (auto const report = session->udp_core_->parse_icmp_report(datagram, family, session->udpPort()); report) {
+            tr_utp_icmp(
+                session,
+                std::data(buf) + report->offset,
+                report->buflen,
+                reinterpret_cast<sockaddr const*>(&report->to),
+                report->tolen,
+                report->type,
+                report->code,
+                report->next_hop_mtu);
+        }
+    }
+}
+
+void icmp4_callback(evutil_socket_t const s, short /*type*/, void* const vsession)
+{
+    drain_icmp_socket(s, static_cast<tr_session*>(vsession), AF_INET);
+}
+
+void icmp6_callback(evutil_socket_t const s, short /*type*/, void* const vsession)
+{
+    drain_icmp_socket(s, static_cast<tr_session*>(vsession), AF_INET6);
+}
+#endif
+
 void event_callback(evutil_socket_t s, [[maybe_unused]] short type, void* vsession)
 {
     TR_ASSERT(vsession != nullptr);
@@ -889,6 +953,101 @@ public:
 
 // BEP-32 explains why we need to bind to one IPv6 address
 
+std::optional<tr_session::tr_udp_core::IcmpReport> tr_session::tr_udp_core::parse_icmp_report(
+    std::span<unsigned char const> const datagram,
+    int const family,
+    tr_port const our_port)
+{
+    static auto constexpr IcmpHeaderSize = size_t{ 8U };
+    static auto constexpr Ipv4HeaderMinSize = size_t{ 20U };
+    static auto constexpr Ipv6HeaderSize = size_t{ 40U };
+    static auto constexpr UdpHeaderSize = size_t{ 8U };
+    static auto constexpr UtpHeaderSize = size_t{ 20U }; // µTP finds the connection by it
+    static auto constexpr ProtocolUdp = uint8_t{ 17U };
+    auto const size = std::size(datagram);
+    auto const be16 = [&datagram](size_t const at) {
+        return static_cast<uint32_t>(datagram[at] << 8U | datagram[at + 1U]);
+    };
+    // the IHL field: the header's length in 32-bit words
+    auto const ipv4_header_size = [&datagram](size_t const at) {
+        return static_cast<size_t>(datagram[at] & 0x0FU) * 4U;
+    };
+
+    auto report = IcmpReport{};
+    auto udp = size_t{};
+    auto quoted_destination = size_t{};
+    if (family == AF_INET) {
+        // macOS hands over the outer IPv4 header too
+        if (size < Ipv4HeaderMinSize || datagram[0] >> 4U != 4U || ipv4_header_size(0) < Ipv4HeaderMinSize) {
+            return {};
+        }
+        auto const icmp = ipv4_header_size(0);
+        auto const inner = icmp + IcmpHeaderSize;
+        if (size < inner + Ipv4HeaderMinSize) {
+            return {};
+        }
+        report.type = datagram[icmp];
+        report.code = datagram[icmp + 1U];
+        // the error reports: destination unreachable, source quench, redirect, time exceeded,
+        // parameter problem
+        if (report.type != 3U && report.type != 4U && report.type != 5U && report.type != 11U && report.type != 12U) {
+            return {};
+        }
+        if (datagram[inner] >> 4U != 4U || ipv4_header_size(inner) < Ipv4HeaderMinSize || datagram[inner + 9U] != ProtocolUdp) {
+            return {};
+        }
+        if (report.type == 3U && report.code == 4U) {
+            // fragmentation needed: the next-hop MTU (RFC 1191)
+            report.next_hop_mtu = be16(icmp + 6U);
+        }
+        udp = inner + ipv4_header_size(inner);
+        quoted_destination = inner + 16U;
+    } else {
+        // no outer IPv6 header
+        auto const inner = IcmpHeaderSize;
+        if (size < inner + Ipv6HeaderSize) {
+            return {};
+        }
+        report.type = datagram[0];
+        report.code = datagram[1];
+        // the error reports: destination unreachable, packet too big, time exceeded, parameter problem
+        if (report.type < 1U || report.type > 4U) {
+            return {};
+        }
+        // a UDP header right after the IPv6 header; extension headers are not followed
+        if (datagram[inner] >> 4U != 6U || datagram[inner + 6U] != ProtocolUdp) {
+            return {};
+        }
+        if (report.type == 2U) {
+            report.next_hop_mtu = be16(4U) << 16U | be16(6U);
+        }
+        udp = inner + Ipv6HeaderSize;
+        quoted_destination = inner + 24U;
+    }
+
+    if (size < udp + UdpHeaderSize + UtpHeaderSize || be16(udp) != our_port.host()) {
+        return {};
+    }
+    report.offset = udp + UdpHeaderSize;
+    report.buflen = size - report.offset;
+    if (family == AF_INET) {
+        auto to = sockaddr_in{};
+        to.sin_family = AF_INET;
+        std::memcpy(&to.sin_addr, &datagram[quoted_destination], sizeof(to.sin_addr));
+        std::memcpy(&to.sin_port, &datagram[udp + 2U], sizeof(to.sin_port));
+        std::memcpy(&report.to, &to, sizeof(to));
+        report.tolen = sizeof(to);
+    } else {
+        auto to = sockaddr_in6{};
+        to.sin6_family = AF_INET6;
+        std::memcpy(&to.sin6_addr, &datagram[quoted_destination], sizeof(to.sin6_addr));
+        std::memcpy(&to.sin6_port, &datagram[udp + 2U], sizeof(to.sin6_port));
+        std::memcpy(&report.to, &to, sizeof(to));
+        report.tolen = sizeof(to);
+    }
+    return report;
+}
+
 tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
     : udp_port_{ udp_port }
     , session_{ session }
@@ -1011,12 +1170,45 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
     if (!is_valid_socket(udp4_socket_) && !is_valid_socket(udp6_socket_)) {
         tr_logAddError("Couldn't create any UDP sockets.");
     }
+
+#ifdef TR_HAVE_ICMP_SOCKET
+    auto const listen_icmp =
+        [this](int const family, tr_socket_t& sock, tr::evhelpers::event_unique_ptr& event, event_callback_fn const callback) {
+            sock = open_icmp_socket(family);
+            if (is_valid_socket(sock)) {
+                event.reset(
+                    tr::evhelpers::event_new_pri2(
+                        session_.event_base(),
+                        static_cast<evutil_socket_t>(sock),
+                        EV_READ | EV_PERSIST,
+                        callback,
+                        &session_));
+                event_add(event.get(), nullptr);
+            }
+        };
+    if (is_valid_socket(udp4_socket_)) {
+        listen_icmp(AF_INET, icmp4_socket_, icmp4_event_, icmp4_callback);
+    }
+    if (is_valid_socket(udp6_socket_)) {
+        listen_icmp(AF_INET6, icmp6_socket_, icmp6_event_, icmp6_callback);
+    }
+#endif
 }
 
 tr_session::tr_udp_core::~tr_udp_core()
 {
     flush_timer_.reset();
     flush();
+
+#ifdef TR_HAVE_ICMP_SOCKET
+    icmp6_event_.reset();
+    icmp4_event_.reset();
+    for (auto const sock : { icmp6_socket_, icmp4_socket_ }) {
+        if (is_valid_socket(sock)) {
+            tr_net_close_socket(sock);
+        }
+    }
+#endif
 
     udp6_event_.reset();
 
