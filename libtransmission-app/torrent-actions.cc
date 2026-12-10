@@ -67,7 +67,9 @@ constexpr auto SessionVerbs = std::array{
 
     auto actions = TorrentActions{};
     auto const set = [&actions](TorrentAction const action, bool const enabled) {
-        actions.set_enabled(action, enabled);
+        if (enabled) {
+            actions.insert(action);
+        }
     };
 
     set(TorrentAction::Start, std::ranges::any_of(found, &Torrent::is_paused));
@@ -114,7 +116,7 @@ bool run_torrent_action(
     std::function<void(std::vector<tr_torrent_id_t>)> const& run_in_client)
 {
     auto found = find_selected(session.torrents(), selected);
-    if (!actions_for(session, found, now).enabled(action)) {
+    if (!actions_for(session, found, now).contains(action)) {
         return false;
     }
 

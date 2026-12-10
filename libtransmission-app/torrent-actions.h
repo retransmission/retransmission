@@ -13,6 +13,8 @@
 
 #include "libtransmission/types.h" // tr_torrent_id_t
 
+#include "libtransmission-app/enum-set.h"
+
 namespace tr::app
 {
 
@@ -50,32 +52,10 @@ enum class TorrentAction : uint8_t {
 
 inline auto constexpr TorrentActionCount = 19U;
 static_assert(static_cast<unsigned>(TorrentAction::SelectAll) + 1U == TorrentActionCount);
+static_assert(TorrentActionCount <= 32U); // see `EnumSet`
 
-// Which torrent actions are enabled for a selection.
-class TorrentActions
-{
-public:
-    [[nodiscard]] constexpr bool enabled(TorrentAction const action) const noexcept
-    {
-        return (bits_ & bit(action)) != 0U;
-    }
-
-    constexpr void set_enabled(TorrentAction const action, bool const enabled) noexcept
-    {
-        bits_ = enabled ? (bits_ | bit(action)) : (bits_ & ~bit(action));
-    }
-
-    [[nodiscard]] constexpr bool operator==(TorrentActions const&) const noexcept = default;
-
-private:
-    [[nodiscard]] static constexpr uint32_t bit(TorrentAction const action) noexcept
-    {
-        return uint32_t{ 1 } << static_cast<unsigned>(action);
-    }
-
-    static_assert(TorrentActionCount <= 32U);
-    uint32_t bits_ = 0U; // one bit per action
-};
+// the torrent actions that are enabled for a selection
+using TorrentActions = EnumSet<TorrentAction>;
 
 // `selected`: the selected torrents' ids. An id that `session.torrents()` doesn't list is skipped.
 // `now`: the time at which Reannounce is decided.
