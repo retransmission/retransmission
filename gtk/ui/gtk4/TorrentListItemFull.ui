@@ -4,7 +4,6 @@
   <template class="GtkListItem">
     <property name="child">
       <object class="GtkBox">
-        <property name="orientation">horizontal</property>
         <property name="spacing">6</property>
         <binding name="sensitive">
           <lookup name="sensitive" type="gtkmm__CustomObject_7Torrent">
@@ -24,7 +23,6 @@
             <property name="pixel-size">32</property>
             <property name="margin-start">3</property>
             <property name="margin-end">3</property>
-            <property name="valign">0.5</property>
             <property name="vexpand">1</property>
             <binding name="paintable">
               <lookup name="icon" type="gtkmm__CustomObject_7Torrent">
@@ -41,7 +39,6 @@
             <child>
               <object class="GtkLabel">
                 <property name="ellipsize">end</property>
-                <property name="valign">0.5</property>
                 <property name="xalign">0</property>
                 <binding name="label">
                   <lookup name="name" type="gtkmm__CustomObject_7Torrent">
@@ -56,7 +53,6 @@
             <child>
               <object class="GtkLabel">
                 <property name="ellipsize">end</property>
-                <property name="valign">0.5</property>
                 <property name="xalign">0</property>
                 <binding name="label">
                   <lookup name="long-progress" type="gtkmm__CustomObject_7Torrent">
@@ -70,7 +66,6 @@
             </child>
             <child>
               <object class="GtkProgressBar">
-                <property name="valign">0.5</property>
                 <binding name="fraction">
                   <lookup name="percent-done" type="gtkmm__CustomObject_7Torrent">
                     <lookup name="item">GtkListItem</lookup>
@@ -84,7 +79,6 @@
             <child>
               <object class="GtkLabel">
                 <property name="ellipsize">end</property>
-                <property name="valign">0.5</property>
                 <property name="xalign">0</property>
                 <binding name="label">
                   <lookup name="long-status" type="gtkmm__CustomObject_7Torrent">

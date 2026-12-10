@@ -121,11 +121,9 @@ horizontal]]></property>
         <child>
           <object class="GtkScrolledWindow" id="messages_view_scroll">
             <property name="vexpand">1</property>
-            <property name="focusable">1</property>
             <property name="has-frame">1</property>
             <property name="child">
               <object class="GtkTreeView" id="messages_view">
-                <property name="focusable">1</property>
                 <child internal-child="selection">
                   <object class="GtkTreeSelection" id="messages_view_selection"/>
                 </child>

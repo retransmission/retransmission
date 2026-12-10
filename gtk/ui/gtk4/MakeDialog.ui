@@ -115,7 +115,6 @@
                     </child>
                     <child>
                       <object class="GtkScale" id="piece_size_scale">
-                        <property name="focusable">1</property>
                         <property name="hexpand">1</property>
                         <property name="digits">0</property>
                         <property name="value-pos">left</property>
@@ -162,13 +161,11 @@
                         <child>
                           <object class="GtkScrolledWindow" id="trackers_view_scroll">
                             <property name="height-request">80</property>
-                            <property name="focusable">1</property>
                             <property name="hexpand">1</property>
                             <property name="vexpand">1</property>
                             <property name="has-frame">1</property>
                             <property name="child">
                               <object class="GtkTextView" id="trackers_view">
-                                <property name="focusable">1</property>
                                 <property name="accepts-tab">0</property>
                               </object>
                             </property>
@@ -191,7 +188,6 @@ To add a new primary URL, add it after a blank line.]]></property>
                     <child>
                       <object class="GtkCheckButton" id="comment_check">
                         <property name="label" translatable="yes">Co_mment:</property>
-                        <property name="focusable">1</property>
                         <property name="valign">center</property>
                         <property name="use-underline">1</property>
                         <layout>
@@ -214,7 +210,6 @@ To add a new primary URL, add it after a blank line.]]></property>
                     <child>
                       <object class="GtkCheckButton" id="source_check">
                         <property name="label" translatable="yes">_Source:</property>
-                        <property name="focusable">1</property>
                         <property name="valign">center</property>
                         <property name="use-underline">1</property>
                         <layout>
@@ -237,7 +232,6 @@ To add a new primary URL, add it after a blank line.]]></property>
                     <child>
                       <object class="GtkCheckButton" id="private_check">
                         <property name="label" translatable="yes">_Private torrent</property>
-                        <property name="focusable">1</property>
                         <property name="valign">center</property>
                         <property name="use-underline">1</property>
                         <layout>
@@ -262,7 +256,6 @@ To add a new primary URL, add it after a blank line.]]></property>
         <child>
           <object class="GtkButton" id="close_button">
             <property name="label" translatable="yes">_Close</property>
-            <property name="focusable">1</property>
             <property name="receives-default">1</property>
             <property name="use-underline">1</property>
           </object>
@@ -270,7 +263,6 @@ To add a new primary URL, add it after a blank line.]]></property>
         <child>
           <object class="GtkButton" id="new_button">
             <property name="label" translatable="yes">C_reate</property>
-            <property name="focusable">1</property>
             <property name="receives-default">1</property>
             <property name="use-underline">1</property>
           </object>

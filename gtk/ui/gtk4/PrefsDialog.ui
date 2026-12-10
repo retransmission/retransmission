@@ -4,7 +4,6 @@
   <object class="GtkDialog" id="PrefsDialog">
     <!-- gtk3: <property name="role">transmission-preferences-dialog</property> -->
     <property name="title" translatable="yes">{appname} Preferences</property>
-    <property name="modal">0</property>
     <child internal-child="content_area">
       <object class="GtkBox" id="dialog_layout">
         <property name="orientation">vertical</property>
@@ -13,9 +12,7 @@
         <property name="vexpand">1</property>
         <child>
           <object class="GtkNotebook" id="dialog_pages">
-            <property name="height-request">-1</property>
             <property name="vexpand">1</property>
-            <property name="focusable">1</property>
             <child>
               <object class="GtkNotebookPage">
                 <property name="child">
@@ -33,7 +30,6 @@
                             <child>
                               <object class="GtkCheckButton" id="upload_limit_check">
                                 <property name="label" translatable="yes" comments="Checkbox to limit upload speed">_Upload ({speed_units}):</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="use-underline">1</property>
                                 <layout>
@@ -45,7 +41,6 @@
                             <child>
                               <object class="GtkCheckButton" id="download_limit_check">
                                 <property name="label" translatable="yes" comments="Checkbox to limit download speed">_Download ({speed_units}):</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="use-underline">1</property>
                                 <layout>
@@ -137,7 +132,6 @@
                             <child>
                               <object class="GtkCheckButton" id="alt_schedule_time_check">
                                 <property name="label" translatable="yes">_Scheduled times:</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="use-underline">1</property>
                                 <layout>
@@ -249,7 +243,6 @@
                             <child>
                               <object class="GtkCheckButton" id="watch_dir_check">
                                 <property name="label" translatable="yes">Automatically add torrent files _from:</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="use-underline">1</property>
                                 <layout>
@@ -261,7 +254,6 @@
                             <child>
                               <object class="GtkCheckButton" id="show_options_dialog_check">
                                 <property name="label" translatable="yes">Show the Torrent Options _dialog</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="hexpand">1</property>
                                 <property name="use-underline">1</property>
@@ -275,7 +267,6 @@
                             <child>
                               <object class="GtkCheckButton" id="start_on_add_check">
                                 <property name="label" translatable="yes">_Start added torrents</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="hexpand">1</property>
                                 <property name="use-underline">1</property>
@@ -289,7 +280,6 @@
                             <child>
                               <object class="GtkCheckButton" id="trash_on_add_check">
                                 <property name="label" translatable="yes">Mo_ve torrent file to the Trash</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="hexpand">1</property>
                                 <property name="use-underline">1</property>
@@ -423,7 +413,6 @@
                             <child>
                               <object class="GtkCheckButton" id="append_suffix_to_incomplete_check">
                                 <property name="label" translatable="yes">Append &quot;._part&quot; to incomplete files&apos; names</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="hexpand">1</property>
                                 <property name="use-underline">1</property>
@@ -437,7 +426,6 @@
                             <child>
                               <object class="GtkCheckButton" id="incomplete_dir_check">
                                 <property name="label" translatable="yes">Keep _incomplete files in:</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="use-underline">1</property>
                                 <layout>
@@ -449,7 +437,6 @@
                             <child>
                               <object class="GtkCheckButton" id="download_done_script_check">
                                 <property name="label" translatable="yes">Call scrip_t when download completes:</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="use-underline">1</property>
                                 <layout>
@@ -480,7 +467,6 @@
                             <child>
                               <object class="GtkCheckButton" id="download_done_verify_check">
                                 <property name="label" translatable="yes">Verify data when download completes</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="hexpand">1</property>
                                 <layout>
@@ -521,7 +507,6 @@
                             <child>
                               <object class="GtkCheckButton" id="stop_seeding_ratio_check">
                                 <property name="label" translatable="yes">Stop seeding at _ratio:</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="use-underline">1</property>
                                 <layout>
@@ -533,7 +518,6 @@
                             <child>
                               <object class="GtkCheckButton" id="stop_seeding_timeout_check">
                                 <property name="label" translatable="yes">Stop seeding if idle for _N minutes:</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="use-underline">1</property>
                                 <layout>
@@ -545,7 +529,6 @@
                             <child>
                               <object class="GtkCheckButton" id="seeding_done_script_check">
                                 <property name="label" translatable="yes">Call scrip_t when done seeding:</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="use-underline">1</property>
                                 <layout>
@@ -646,7 +629,6 @@
                             <child>
                               <object class="GtkCheckButton" id="blocklist_check">
                                 <property name="label" translatable="yes">Enable _blocklist:</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="use-underline">1</property>
                                 <layout>
@@ -658,7 +640,6 @@
                             <child>
                               <object class="GtkCheckButton" id="blocklist_autoupdate_check">
                                 <property name="label" translatable="yes">_Automatically update weekly</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="hexpand">1</property>
                                 <property name="use-underline">1</property>
@@ -710,7 +691,6 @@
                                 <child>
                                   <object class="GtkButton" id="update_blocklist_button">
                                     <property name="label" translatable="yes">_Update</property>
-                                    <property name="focusable">1</property>
                                     <property name="receives-default">1</property>
                                     <property name="use-underline">1</property>
                                   </object>
@@ -749,7 +729,6 @@
                 <property name="position">4</property>
                 <property name="child">
                   <object class="GtkBox" id="network_page_layout">
-                    <property name="height-request">-1</property>
                     <property name="css-classes">tr-pad-large</property>
                     <property name="orientation">vertical</property>
                     <property name="spacing">6</property>
@@ -775,7 +754,6 @@
                             <child>
                               <object class="GtkCheckButton" id="pick_random_listening_port_at_start_check">
                                 <property name="label" translatable="yes">Pick a _random port at startup</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="hexpand">1</property>
                                 <property name="use-underline">1</property>
@@ -789,7 +767,6 @@
                             <child>
                               <object class="GtkCheckButton" id="enable_listening_port_forwarding_check">
                                 <property name="label" translatable="yes">Use UPnP or NAT-PMP port _forwarding from my router</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="hexpand">1</property>
                                 <property name="use-underline">1</property>
@@ -837,7 +814,6 @@
                                 <child>
                                   <object class="GtkButton" id="test_listening_port_button">
                                     <property name="label" translatable="yes">Te_st Port</property>
-                                    <property name="focusable">1</property>
                                     <property name="receives-default">1</property>
                                     <property name="use-underline">1</property>
                                   </object>
@@ -917,7 +893,6 @@
                             <child>
                               <object class="GtkCheckButton" id="enable_utp_check">
                                 <property name="label" translatable="yes">Enable µ_TP for peer connections</property>
-                                <property name="focusable">1</property>
                                 <property name="tooltip-text" translatable="yes">µTP is a tool for reducing network congestion.</property>
                                 <property name="valign">center</property>
                                 <property name="hexpand">1</property>
@@ -932,7 +907,6 @@
                             <child>
                               <object class="GtkCheckButton" id="enable_pex_check">
                                 <property name="label" translatable="yes">Use PE_X to find more peers for public torrents</property>
-                                <property name="focusable">1</property>
                                 <property name="tooltip-text" translatable="yes">PEX is a tool for exchanging peer lists with the peers you&apos;re connected to.</property>
                                 <property name="valign">center</property>
                                 <property name="hexpand">1</property>
@@ -947,7 +921,6 @@
                             <child>
                               <object class="GtkCheckButton" id="enable_dht_check">
                                 <property name="label" translatable="yes">Use _DHT to find more peers for public torrents</property>
-                                <property name="focusable">1</property>
                                 <property name="tooltip-text" translatable="yes">DHT is a tool for finding peers without a tracker.</property>
                                 <property name="valign">center</property>
                                 <property name="hexpand">1</property>
@@ -962,7 +935,6 @@
                             <child>
                               <object class="GtkCheckButton" id="enable_lpd_check">
                                 <property name="label" translatable="yes">Use _Local Peer Discovery to find more peers for public torrents</property>
-                                <property name="focusable">1</property>
                                 <property name="tooltip-text" translatable="yes">LPD is a tool for finding peers on your local network.</property>
                                 <property name="valign">center</property>
                                 <property name="hexpand">1</property>
@@ -989,13 +961,11 @@
                             <child>
                               <object class="GtkScrolledWindow" id="default_trackers_scroll">
                                 <property name="height-request">90</property>
-                                <property name="focusable">1</property>
                                 <property name="hexpand">1</property>
                                 <property name="vexpand">1</property>
                                 <property name="has-frame">1</property>
                                 <property name="child">
                                   <object class="GtkTextView" id="default_trackers_view">
-                                    <property name="focusable">1</property>
                                     <property name="accepts-tab">0</property>
                                     <property name="tooltip-text" translatable="yes"><![CDATA[Trackers to use on all public torrents.
 
@@ -1042,7 +1012,6 @@ To add a new primary URL, add it after a blank line.]]></property>
                             <child>
                               <object class="GtkCheckButton" id="inhibit_hibernation_check">
                                 <property name="label" translatable="yes">_Prevent computer from sleeping with active torrents</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="hexpand">1</property>
                                 <property name="use-underline">1</property>
@@ -1056,7 +1025,6 @@ To add a new primary URL, add it after a blank line.]]></property>
                             <child>
                               <object class="GtkCheckButton" id="show_systray_icon_check">
                                 <property name="label" translatable="yes">Show {appname} icon in the _notification area</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="hexpand">1</property>
                                 <property name="use-underline">1</property>
@@ -1070,7 +1038,6 @@ To add a new primary URL, add it after a blank line.]]></property>
                             <child>
                               <object class="GtkCheckButton" id="start_minimized_check">
                                 <property name="label" translatable="yes">Start _minimized in notification area</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="hexpand">1</property>
                                 <property name="use-underline">1</property>
@@ -1095,7 +1062,6 @@ To add a new primary URL, add it after a blank line.]]></property>
                             <child>
                               <object class="GtkCheckButton" id="notify_on_torrent_add_check">
                                 <property name="label" translatable="yes">Show a notification when torrents are a_dded</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="hexpand">1</property>
                                 <property name="use-underline">1</property>
@@ -1109,7 +1075,6 @@ To add a new primary URL, add it after a blank line.]]></property>
                             <child>
                               <object class="GtkCheckButton" id="notify_on_torrent_finish_check">
                                 <property name="label" translatable="yes">Show a notification when torrents _finish</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="hexpand">1</property>
                                 <property name="use-underline">1</property>
@@ -1123,7 +1088,6 @@ To add a new primary URL, add it after a blank line.]]></property>
                             <child>
                               <object class="GtkCheckButton" id="ding_no_torrent_finish_check">
                                 <property name="label" translatable="yes">Play a _sound when torrents finish</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="hexpand">1</property>
                                 <property name="use-underline">1</property>
@@ -1170,7 +1134,6 @@ To add a new primary URL, add it after a blank line.]]></property>
                                   <object class="GtkCheckButton" id="enable_rpc_check">
                                     <property name="hexpand">1</property>
                                     <property name="label" translatable="yes">Allow _remote access</property>
-                                    <property name="focusable">1</property>
                                     <property name="valign">center</property>
                                     <property name="use-underline">1</property>
                                   </object>
@@ -1179,7 +1142,6 @@ To add a new primary URL, add it after a blank line.]]></property>
                                   <object class="GtkButton" id="open_web_client_button">
                                     <property name="sensitive">0</property>
                                     <property name="label" translatable="yes">_Open Web Client</property>
-                                    <property name="focusable">1</property>
                                     <property name="receives-default">1</property>
                                     <property name="use-underline">1</property>
                                   </object>
@@ -1208,7 +1170,6 @@ To add a new primary URL, add it after a blank line.]]></property>
                               <object class="GtkCheckButton" id="enable_rpc_auth_check">
                                 <property name="sensitive">0</property>
                                 <property name="label" translatable="yes">Use _authentication</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="hexpand">1</property>
                                 <property name="use-underline">1</property>
@@ -1247,7 +1208,6 @@ To add a new primary URL, add it after a blank line.]]></property>
                               <object class="GtkCheckButton" id="rpc_whitelist_check">
                                 <property name="sensitive">0</property>
                                 <property name="label" translatable="yes">Only allow these IP a_ddresses:</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="hexpand">1</property>
                                 <property name="use-underline">1</property>
@@ -1321,7 +1281,6 @@ To add a new primary URL, add it after a blank line.]]></property>
                                 <child>
                                   <object class="GtkButton" id="add_to_rpc_whitelist_button">
                                     <property name="label" translatable="yes">_Add</property>
-                                    <property name="focusable">1</property>
                                     <property name="receives-default">1</property>
                                     <property name="use-underline">1</property>
                                   </object>
@@ -1330,7 +1289,6 @@ To add a new primary URL, add it after a blank line.]]></property>
                                 <child>
                                   <object class="GtkButton" id="remove_from_rpc_whistlist_button">
                                     <property name="label" translatable="yes">_Remove</property>
-                                    <property name="focusable">1</property>
                                     <property name="receives-default">1</property>
                                     <property name="use-underline">1</property>
                                   </object>
@@ -1344,14 +1302,12 @@ To add a new primary URL, add it after a blank line.]]></property>
                             </child>
                             <child>
                               <object class="GtkScrolledWindow" id="rpc_whitelist_scroll">
-                                <property name="focusable">1</property>
                                 <property name="hexpand">1</property>
                                 <property name="hscrollbar-policy">never</property>
                                 <property name="vscrollbar-policy">never</property>
                                 <property name="has-frame">1</property>
                                 <property name="child">
                                   <object class="GtkTreeView" id="rpc_whitelist_view">
-                                    <property name="focusable">1</property>
                                     <property name="tooltip-text" translatable="yes">IP addresses may use wildcards, such as 192.168.*.*</property>
                                     <property name="headers-visible">0</property>
                                     <child internal-child="selection">
@@ -1391,7 +1347,6 @@ To add a new primary URL, add it after a blank line.]]></property>
         <child>
           <object class="GtkButton" id="help_button">
             <property name="label" translatable="yes">_Help</property>
-            <property name="focusable">1</property>
             <property name="receives-default">1</property>
             <property name="use-underline">1</property>
           </object>
@@ -1404,7 +1359,6 @@ To add a new primary URL, add it after a blank line.]]></property>
         <child>
           <object class="GtkButton" id="close_button">
             <property name="label" translatable="yes">_Close</property>
-            <property name="focusable">1</property>
             <property name="receives-default">1</property>
             <property name="use-underline">1</property>
           </object>

@@ -84,7 +84,6 @@
         <child>
           <object class="GtkButton" id="cancel_button">
             <property name="label" translatable="yes">_Cancel</property>
-            <property name="focusable">1</property>
             <property name="receives-default">1</property>
             <property name="use-underline">1</property>
           </object>
@@ -92,7 +91,6 @@
         <child>
           <object class="GtkButton" id="apply_button">
             <property name="label" translatable="yes">_Apply</property>
-            <property name="focusable">1</property>
             <property name="receives-default">1</property>
             <property name="use-underline">1</property>
           </object>
