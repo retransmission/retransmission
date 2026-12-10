@@ -116,8 +116,7 @@ using DetailsParts = EnumSet<DetailsPart>;
 inline constexpr auto AllDetailsParts = DetailsParts{ DetailsPart::Title, DetailsPart::Info,     DetailsPart::Options,
                                                       DetailsPart::Peers, DetailsPart::Trackers, DetailsPart::Files };
 
-// Knows no widgets: `ids_changed` and `changed` say when the view redraws,
-// and `edits_pending(part)` whether a part's editable widgets keep the user's edits.
+// Knows no widgets: `ids_changed` and `changed` say when the view redraws.
 class TorrentDetails
 {
 public:
@@ -163,24 +162,6 @@ public:
         set_torrents(key, val, DetailsPart::Options);
     }
 
-    // sends nothing for no files: the session reads an empty list as every file
-    template<typename Files>
-    void set_files_wanted(Files const& files, bool const wanted)
-    {
-        if (!std::empty(files)) {
-            set_torrents(wanted ? TR_KEY_files_wanted : TR_KEY_files_unwanted, files, DetailsPart::Files);
-        }
-    }
-
-    // as above, for `priority`
-    template<typename Files>
-    void set_files_priority(Files const& files, tr_priority_t const priority)
-    {
-        if (!std::empty(files)) {
-            set_torrents(file_priority_key(priority), files, DetailsPart::Files);
-        }
-    }
-
     // the Files tab's rows: `single_torrent()`'s files, with the user's edits
     [[nodiscard]] constexpr FileTreeController& files() noexcept
     {
@@ -211,6 +192,26 @@ public:
     sigslot::signal<> ids_changed;
 
 private:
+    friend class FileTreeController;
+
+    // sends nothing for no files: the session reads an empty list as every file
+    template<typename Files>
+    void set_files_wanted(Files const& files, bool const wanted)
+    {
+        if (!std::empty(files)) {
+            set_torrents(wanted ? TR_KEY_files_wanted : TR_KEY_files_unwanted, files, DetailsPart::Files);
+        }
+    }
+
+    // as above, for `priority`
+    template<typename Files>
+    void set_files_priority(Files const& files, tr_priority_t const priority)
+    {
+        if (!std::empty(files)) {
+            set_torrents(file_priority_key(priority), files, DetailsPart::Files);
+        }
+    }
+
     [[nodiscard]] static constexpr tr_quark file_priority_key(tr_priority_t const priority) noexcept
     {
         switch (priority) {

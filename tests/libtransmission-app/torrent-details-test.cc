@@ -23,6 +23,7 @@
 #include <libtransmission/transmission.h>
 #include <libtransmission/variant.h>
 
+#include "libtransmission-app/file-tree.h"
 #include "libtransmission-app/session.h"
 #include "libtransmission-app/torrent-details.h"
 #include "libtransmission-app/torrent-keys.h"
@@ -41,6 +42,7 @@ using namespace std::literals;
 using tr::app::AllDetailsParts;
 using tr::app::DetailsPart;
 using tr::app::DetailsParts;
+using tr::app::FileTree;
 using tr::app::LabelsField;
 using tr::app::OptionNumber;
 using tr::app::Session;
@@ -615,25 +617,35 @@ TEST_F(AppTorrentDetailsTest, aLabelsEditSendsNothingOnceNoShownTorrentIsInTheLi
 // The session reads an empty file list as every file, so an edit of no files sends nothing.
 TEST_F(AppTorrentDetailsTest, aFileEditSendsItsKeyForSomeFiles)
 {
-    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv))));
+    update_list(make_list(make_row(
+        1,
+        kv(TR_KEY_files, make_list(make_file_row("d/zero"sv, 1), make_file_row("d/one"sv, 1), make_file_row("d/two"sv, 1))))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
     details.set_ids({ 1 });
     std::ignore = take_requests(1U);
+    auto& files = details.files();
 
-    auto const none = std::vector<tr_file_index_t>{};
-    details.set_files_wanted(none, true);
-    details.set_files_wanted(none, false);
-    details.set_files_priority(none, TR_PRI_HIGH);
+    auto const none = std::vector<FileTree::Id>{};
+    files.set_wanted(none, false);
+    files.set_priority(none, TR_PRI_HIGH);
     EXPECT_FALSE(details.edits_pending(DetailsPart::Files));
     EXPECT_TRUE(no_requests());
 
+    // the rows of files 0 and 2
+    auto const& tree = files.tree();
+    auto rows = std::vector<FileTree::Id>{};
+    for (auto id = FileTree::Id{ FileTree::Root + 1U }; id < tree.size(); ++id) {
+        if (auto const file = tree.node(id).file; file == 0U || file == 2U) {
+            rows.push_back(id);
+        }
+    }
     auto const some = std::vector<tr_file_index_t>{ 0U, 2U };
-    details.set_files_wanted(some, true);
-    details.set_files_wanted(some, false);
-    details.set_files_priority(some, TR_PRI_LOW);
-    details.set_files_priority(some, TR_PRI_NORMAL);
-    details.set_files_priority(some, TR_PRI_HIGH);
+    files.set_wanted(rows, false);
+    files.set_wanted(rows, true);
+    files.set_priority(rows, TR_PRI_LOW);
+    files.set_priority(rows, TR_PRI_NORMAL);
+    files.set_priority(rows, TR_PRI_HIGH);
     EXPECT_TRUE(details.edits_pending(DetailsPart::Files));
 
     // each set, then its re-fetch
