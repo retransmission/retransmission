@@ -570,8 +570,7 @@ FileList::Impl::Impl(
         *view_,
         [this](guint button, TrGdkModifierType state, double view_x, double view_y, bool /*context_menu_requested*/) {
             return onViewButtonPressed(button, state, view_x, view_y);
-        },
-        [this](double view_x, double view_y) { return on_item_view_button_released(*view_, view_x, view_y); });
+        });
 
     /* set up view */
     auto const sel = view_->get_selection();

@@ -37,8 +37,7 @@ public:
 
     [[nodiscard]] virtual bool match(T const& item) const = 0;
 
-    [[nodiscard]] virtual bool matches_all() const;
-    [[nodiscard]] virtual bool matches_none() const;
+    [[nodiscard]] virtual bool matches_all() const = 0;
 
 #if !GTKMM_CHECK_VERSION(4, 0, 0)
     [[nodiscard]] sigc::signal<void(Change)>& signal_changed();

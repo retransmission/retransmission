@@ -526,11 +526,7 @@ struct Info {
 
 QIcon icon(Type const type)
 {
-    return icon(type, QApplication::style());
-}
-
-QIcon icon(Type const type, QStyle const* const style)
-{
+    auto const* const style = QApplication::style();
     ensureFontsLoaded();
 
     auto const info = getInfo(type);

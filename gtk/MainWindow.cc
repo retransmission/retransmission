@@ -171,7 +171,6 @@ private:
     Gtk::TreeViewColumn* column_ = nullptr;
 #endif
 
-    Gtk::ScrolledWindow* scroll_ = nullptr;
     TorrentView* view_ = nullptr;
     Gtk::Widget* toolbar_ = nullptr;
     FilterBar* filter_;
@@ -180,7 +179,6 @@ private:
     Gtk::Label* ul_lb_ = nullptr;
     Gtk::Label* dl_lb_ = nullptr;
     Gtk::Label* stats_lb_ = nullptr;
-    Gtk::Image* alt_speed_image_ = nullptr;
     Gtk::ToggleButton* alt_speed_button_ = nullptr;
     Gtk::Button* network_button_ = nullptr;
     Gtk::Image* network_image_ = nullptr;
@@ -328,8 +326,7 @@ void MainWindow::Impl::init_view(TorrentView* view, Glib::RefPtr<FilterBar::Mode
                 view_y,
                 context_menu_requested,
                 sigc::mem_fun(*this, &Impl::on_popup_menu));
-        },
-        [view](double view_x, double view_y) { return on_item_view_button_released(*view, view_x, view_y); });
+        });
 }
 
 void MainWindow::Impl::prefsChanged(tr_quark const key)
@@ -700,7 +697,6 @@ MainWindow::Impl::Impl(
     : window_(window)
     , core_(core)
     , prefs_(prefs)
-    , scroll_(gtr_get_widget<Gtk::ScrolledWindow>(builder, "torrents_view_scroll"))
     , view_(gtr_get_widget<TorrentView>(builder, "torrents_view"))
     , toolbar_(gtr_get_widget<Gtk::Widget>(builder, "toolbar"))
     , filter_(gtr_get_widget_derived<FilterBar>(builder, "filterbar", model, prefs_))
@@ -709,7 +705,6 @@ MainWindow::Impl::Impl(
     , ul_lb_(gtr_get_widget<Gtk::Label>(builder, "upload_speed_label"))
     , dl_lb_(gtr_get_widget<Gtk::Label>(builder, "download_speed_label"))
     , stats_lb_(gtr_get_widget<Gtk::Label>(builder, "statistics_label"))
-    , alt_speed_image_(gtr_get_widget<Gtk::Image>(builder, "alt_speed_button_image"))
     , alt_speed_button_(gtr_get_widget<Gtk::ToggleButton>(builder, "alt_speed_button"))
     , network_button_(gtr_get_widget<Gtk::Button>(builder, "network_button"))
     , network_image_(gtr_get_widget<Gtk::Image>(builder, "network_button_image"))

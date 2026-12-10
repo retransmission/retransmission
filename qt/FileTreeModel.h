@@ -40,7 +40,7 @@ public:
 
     using Id = tr::app::FileTree::Id;
 
-    explicit FileTreeModel(QObject* parent = nullptr, bool is_editable = true);
+    explicit FileTreeModel(QObject* parent = nullptr);
     FileTreeModel& operator=(FileTreeModel&&) = delete;
     FileTreeModel& operator=(FileTreeModel const&) = delete;
     FileTreeModel(FileTreeModel&&) = delete;
@@ -102,7 +102,7 @@ private:
 
     tr::app::FileTree tree_;
     std::vector<QString> names_; // `tree_`'s names, by Id, as the name column shows them
-    bool is_editable_ = {};
+    bool is_editable_ = true;
 };
 
 Q_DECLARE_METATYPE(tr::Values::Percent)

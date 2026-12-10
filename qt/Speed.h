@@ -27,12 +27,6 @@ public:
     {
     }
 
-    template<std::floating_point Number>
-    Speed(Number value, Units multiple)
-        : tr::Values::Speed{ value, multiple }
-    {
-    }
-
     [[nodiscard]] auto toQstring() const noexcept
     {
         return QString::fromStdString(to_string());

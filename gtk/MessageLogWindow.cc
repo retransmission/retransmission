@@ -518,9 +518,7 @@ MessageLogWindow::Impl::Impl(MessageLogWindow& window, Glib::RefPtr<Gtk::Builder
     filter_->set_visible_func(sigc::mem_fun(*this, &Impl::isRowVisible));
 
     view_->set_model(sort_);
-    setup_item_view_button_event_handling(*view_, {}, [this](double view_x, double view_y) {
-        return on_item_view_button_released(*view_, view_x, view_y);
-    });
+    setup_item_view_button_event_handling(*view_);
     appendColumn(view_, message_log_cols.sequence);
     appendColumn(view_, message_log_cols.name);
     appendColumn(view_, message_log_cols.message);
