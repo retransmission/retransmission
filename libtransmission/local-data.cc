@@ -20,6 +20,7 @@
 #include "libtransmission/local-data.h"
 #include "libtransmission/local-data-internal.h"
 
+#include "libtransmission/block-data.h"
 #include "libtransmission/block-info.h"
 #include "libtransmission/constants.h"
 #include "libtransmission/crypto-utils.h"
@@ -82,20 +83,6 @@ namespace
         scratch.resize(n);
     }
     return std::span{ scratch }.first(n);
-}
-
-// Hashes `piece` from disk in chunks up to LocalData::max_hash_span_bytes().
-[[nodiscard]] tr_error hash_piece_from_disk(
-    StorageDescriptor const& desc,
-    tr_open_files& open_files,
-    tr_piece_index_t const piece,
-    std::vector<uint8_t>& scratch,
-    tr_sha1_digest_t& setme_hash)
-{
-    auto const chunk_size = piece < desc.block_info.piece_count() ?
-        static_cast<size_t>(std::min<uint64_t>(desc.block_info.piece_size(piece), LocalData::max_hash_span_bytes())) :
-        size_t{};
-    return tr_ioRecalculateHash(desc, open_files, piece, setme_hash, scratch_bytes(scratch, chunk_size));
 }
 
 // Adds `span`'s bytes, as they are on the disk, to `sha`, and finishes each
@@ -380,8 +367,7 @@ void LocalData::test_piece(tr_torrent_id_t const id, tr_piece_index_t const piec
 
     auto hash = tr_sha1_digest_t{};
     auto const desc = provider_(id);
-    auto const error = desc ? detail::hash_piece_from_disk(*desc, open_files_, piece, scratch_, hash) :
-                              tr_error::from_errno(EINVAL);
+    auto const error = desc ? tr_ioRecalculateHash(*desc, open_files_, piece, hash, scratch_) : tr_error::from_errno(EINVAL);
 
     std::move(on_test)(id, piece, error, !error ? std::optional<tr_sha1_digest_t>{ hash } : std::nullopt);
 }
@@ -615,14 +601,6 @@ struct detail::LocalDataTestAccess {
             seed);
     }
 
-    static void shutdown(LocalData& local_data)
-    {
-        if (local_data.threaded_) {
-            local_data.threaded_->drain_all();
-            local_data.threaded_.reset();
-        }
-    }
-
     static void set_workers_paused(LocalData& local_data, bool const paused)
     {
         if (local_data.threaded_) {
@@ -652,11 +630,6 @@ void detail::deliver(LocalData& local_data)
     if (auto* const threaded = LocalDataTestAccess::threaded(local_data); threaded != nullptr) {
         threaded->deliver();
     }
-}
-
-void detail::shutdown(LocalData& local_data)
-{
-    LocalDataTestAccess::shutdown(local_data);
 }
 
 void detail::set_workers_paused(LocalData& local_data, bool const paused)

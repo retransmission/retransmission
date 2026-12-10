@@ -115,11 +115,16 @@ private:
     };
 
     void step();
-    [[nodiscard]] tr_byte_span_t next_span() const;
+    [[nodiscard]] std::set<Node>::const_iterator find_runnable(Node const* limit = nullptr) const;
+    void activate(std::set<Node>::const_iterator const& iter);
+    [[nodiscard]] tr_byte_span_t next_span(Node const& node) const;
     void start_next();
-    void report_missing();
-    [[nodiscard]] bool report_piece(std::optional<tr_sha1_digest_t> const& hash);
-    [[nodiscard]] std::optional<tr_piece_index_t> missing_end_after(tr_byte_span_t span, tr_error const& error) const;
+    void report_missing(Node& active);
+    [[nodiscard]] bool report_piece(Node& active, std::optional<tr_sha1_digest_t> const& hash);
+    [[nodiscard]] static std::optional<tr_piece_index_t> missing_end_after(
+        Node const& node,
+        tr_byte_span_t span,
+        tr_error const& error);
     void schedule_step();
     [[nodiscard]] bool sleep_due() const;
     void on_span_hashed(
@@ -131,7 +136,6 @@ private:
     void finish(bool aborted);
 
     tr::LocalData& local_data_;
-    std::unique_ptr<tr::Timer> const step_timer_;
 
     std::set<Node> todo_;
     std::optional<Node> active_;
@@ -144,4 +148,7 @@ private:
 
     std::chrono::milliseconds sleep_per_seconds_during_verify_ = {};
     std::chrono::steady_clock::time_point last_slept_at_;
+
+    // Destroyed first so no timer callback runs against torn-down state.
+    std::unique_ptr<tr::Timer> const step_timer_;
 };

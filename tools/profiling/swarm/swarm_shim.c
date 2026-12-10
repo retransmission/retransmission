@@ -1,8 +1,6 @@
 // An LD_PRELOAD library for the swarm rig's daemon. Each change applies only
 // when its environment variable asks for it:
 //
-// - SWARM_SHIM_INLINE_READS=off: syscall(__NR_cachestat, ...) fails with
-//   ENOSYS, which is what the daemon sees on Linux before 6.5.
 // - SWARM_SHIM_SYNC_ON_CLOSE=1: close() calls fdatasync() first when the
 //   descriptor is a regular file open for writing.
 // - SWARM_SHIM_WRITE_PACE_BYTES_PER_SECOND=N: each write to a regular file
@@ -28,24 +26,17 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <pthread.h>
-#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
-#include <sys/syscall.h>
 #include <sys/uio.h>
 #include <time.h>
 #include <unistd.h>
 
-#ifndef __NR_cachestat
-#define __NR_cachestat 451
-#endif
-
 struct counters {
-    uint64_t cachestat_refused;
     uint64_t syncs;
     uint64_t sync_nanoseconds;
     uint64_t paced_writes;
@@ -57,7 +48,6 @@ struct counters {
 
 static struct counters unmapped;
 static struct counters* counters = &unmapped;
-static int refuse_cachestat;
 static int sync_on_close;
 static uint64_t pace_bytes_per_second;
 static uint64_t delay_nanoseconds;
@@ -68,7 +58,6 @@ static size_t directory_length;
 static uint64_t pace_clock;
 
 // The next definition of each function the shim replaces, kept once dlsym() finds it.
-static void* real_syscall;
 static void* real_close;
 static void* real_read;
 static void* real_readv;
@@ -113,9 +102,7 @@ static uint64_t number(char const* name)
 
 __attribute__((constructor)) static void init(void)
 {
-    REAL(syscall);
     REAL(close);
-    refuse_cachestat = is_set("SWARM_SHIM_INLINE_READS", "off");
     sync_on_close = is_set("SWARM_SHIM_SYNC_ON_CLOSE", "1");
     pace_bytes_per_second = number("SWARM_SHIM_WRITE_PACE_BYTES_PER_SECOND");
     delay_nanoseconds = number("SWARM_SHIM_IO_DELAY_NANOSECONDS");
@@ -146,28 +133,6 @@ __attribute__((constructor)) static void init(void)
     // The mapping outlives the descriptor.
     REAL(close)(fd);
     counters = mapped;
-}
-
-// glibc's syscall() takes six arguments whatever the call, and so does this.
-long syscall(long number, ...)
-{
-    va_list args;
-    va_start(args, number);
-    long const a = va_arg(args, long);
-    long const b = va_arg(args, long);
-    long const c = va_arg(args, long);
-    long const d = va_arg(args, long);
-    long const e = va_arg(args, long);
-    long const f = va_arg(args, long);
-    va_end(args);
-
-    if (number == __NR_cachestat && refuse_cachestat) {
-        __atomic_fetch_add(&counters->cachestat_refused, 1, __ATOMIC_RELAXED);
-        errno = ENOSYS;
-        return -1;
-    }
-
-    return REAL(syscall)(number, a, b, c, d, e, f);
 }
 
 static int is_written_file(int fd)

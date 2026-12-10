@@ -10,6 +10,8 @@
 #include <ctime>
 #include <functional>
 #include <map>
+#include <memory>
+#include <optional>
 #include <sstream>
 #include <ranges>
 #include <string>
@@ -24,6 +26,7 @@
 
 #include "libtransmission/announcer.h"
 #include "libtransmission/bandwidth.h"
+#include "libtransmission/block-data.h"
 #include "libtransmission/completion.h"
 #include "libtransmission/crypto-utils.h" // for tr_sha1()
 #include "libtransmission/error.h"
@@ -48,6 +51,7 @@
 #include "libtransmission/tr-strbuf.h"
 #include "libtransmission/types.h"
 #include "libtransmission/utils.h"
+#include "libtransmission/verify.h"
 #include "libtransmission/version.h"
 #include "libtransmission/web-utils.h"
 
@@ -713,9 +717,12 @@ void tr_torrent::stop_now()
         tr_logAddInfoTor(this, "Pausing torrent");
     }
 
-    session->verify_remove(this);
+    cancel_verify();
 
     stopped_(this);
+    // Cancel pending lazy piece checks after peers disconnect so an in-flight
+    // check can't enqueue a read behind the close barrier and reopen a file.
+    cancel_piece_checks();
     session->announcer_->stopTorrent(this);
 
     // Close files and save the resume file once in-flight writes and any
@@ -731,9 +738,13 @@ void tr_torrent::stop_now()
 
 void tr_torrent::maybe_finish_stop_close()
 {
-    if (!pending_stop_close_ || is_running_ || is_deleting_ || verify_state_ != VerifyState::None) {
+    if (!pending_stop_close_ || is_running_ || is_deleting_) {
         return;
     }
+
+    // stop_now() ends any verify before arming the close, and a new
+    // verify disarms it.
+    TR_ASSERT(verify_state_ == VerifyState::None);
 
     if (!blocks_pending_write_.has_none() || !std::empty(hash_tokens_)) {
         return;
@@ -887,7 +898,8 @@ void tr_torrent::on_metainfo_updated()
     files_wanted_ = tr_files_wanted{ &fpm_ };
     checked_pieces_ = tr_bitfield{ static_cast<size_t>(piece_count()) };
     blocks_pending_write_ = tr_bitfield{ static_cast<size_t>(block_count()) };
-    blocks_awaiting_hash_ = tr_bitfield{ static_cast<size_t>(block_count()) };
+    blocks_awaiting_hash_.clear();
+    cancel_piece_checks();
     invalidate_storage_descriptor();
 }
 
@@ -1103,7 +1115,9 @@ void tr_torrent::init(tr_torrent_builder const& builder)
     // That's up to the session that holds the config dir.
     if (completion_move_pending_ && is_done() && session->mayWriteConfigDir()) {
         session->queue_session_thread([session = this->session, tor_id = id()] {
-            if (auto* const tor = session->torrents().get(tor_id); tor != nullptr) {
+            auto const lock = session->unique_lock();
+            if (auto* const tor = session->torrents().get(tor_id);
+                tor != nullptr && !tor->is_deleting_ && tor->completion_move_pending_ && tor->is_done()) {
                 tor->finish_completion(false, false, true);
             }
         });
@@ -1217,6 +1231,10 @@ void tr_torrent::set_location_in_session_thread(
     };
 
     if (!move_from_old_path) {
+        // Cancel in-flight lazy checks against the old directory so their
+        // results cannot mark pieces checked or queue reads for the new one.
+        cancel_piece_checks();
+
         // The files already live under `path`, but changing the dirs
         // still changes where ops resolve their paths. Wait for the
         // ops in flight like any other storage change, and let the
@@ -1694,6 +1712,30 @@ void tr_torrentStartNow(tr_torrent* tor)
 
 // ---
 
+// tr_verifier removes it before the torrent is freed.
+class tr_torrent::VerifyMediator final : public tr_verifier::Mediator
+{
+public:
+    explicit VerifyMediator(tr_torrent* const tor, bool const has_local_data)
+        : tor_{ tor }
+        , has_local_data_{ has_local_data }
+    {
+    }
+
+    [[nodiscard]] tr_torrent_id_t id() const override;
+    [[nodiscard]] tr_block_info const& block_info() const override;
+    [[nodiscard]] tr_byte_span_t file_span(uint64_t byte) const override;
+
+    void on_verify_started() override;
+    void on_piece_hashed(tr_piece_index_t piece, std::optional<tr_sha1_digest_t> const& hash) override;
+    void on_verify_done(bool aborted) override;
+
+private:
+    tr_torrent* const tor_;
+    bool const has_local_data_;
+    std::optional<time_t> time_started_;
+};
+
 void tr_torrentVerify(tr_torrent* const torrent_in)
 {
     tr_return_if_fail(tr_isTorrent(torrent_in));
@@ -1706,7 +1748,7 @@ void tr_torrentVerify(tr_torrent* const torrent_in)
             return;
         }
 
-        session->verify_remove(tor);
+        tor->cancel_verify();
 
         if (!tor->has_metainfo()) {
             return;
@@ -1736,25 +1778,31 @@ void tr_torrentVerify(tr_torrent* const torrent_in)
 
             // the verify decides every piece from what's on disk
             torrent->hash_tokens_.clear();
-            torrent->blocks_awaiting_hash_.set_has_none();
-            session->verify_add(torrent, has_local_data);
+            torrent->blocks_awaiting_hash_.clear();
+            torrent->cancel_piece_checks();
+            session->verifier().add(
+                std::make_unique<tr_torrent::VerifyMediator>(torrent, has_local_data),
+                torrent->get_priority(),
+                has_local_data);
         });
     });
 }
 
-void tr_torrent::cancel_pending_verify()
+void tr_torrent::cancel_verify()
 {
     ++verify_token_;
     if (verify_state_ == VerifyState::Queued) {
         set_verify_state(VerifyState::None);
         auto pieces = std::vector<tr_piece_index_t>{};
+        pieces.reserve(std::size(hash_tokens_));
         for (auto const& [piece, token] : std::exchange(hash_tokens_, {})) {
-            if (is_piece_written(piece)) {
-                pieces.push_back(piece);
-            }
+            TR_ASSERT(is_piece_written(piece));
+            pieces.push_back(piece);
         }
         test_pieces(pieces);
     }
+
+    session->verifier().remove(id());
 }
 
 void tr_torrent::set_verify_state(VerifyState const state)
@@ -1932,38 +1980,6 @@ void tr_torrent::create_empty_files() const
     }
 }
 
-void tr_torrent::leave_incomplete_dir(bool const clear_killed_move, tr::LocalData::OnClose on_moved)
-{
-    if (std::empty(incomplete_dir())) {
-        session->local_data.close_torrent(id(), std::move(on_moved));
-        return;
-    }
-
-    // Decide when the move starts, once the set-locations queued before
-    // it have landed. Skip it if one of them took the files elsewhere.
-    auto parent = [session = this->session, tor_id = id()] -> std::string {
-        auto const* const tor = session->torrents().get(tor_id);
-        if (tor == nullptr) {
-            return {};
-        }
-
-        auto const incomplete = tor->incomplete_dir().sv();
-        auto const in_incomplete = tor->current_dir() == incomplete ||
-            (!std::empty(incomplete) && tor->files().has_any_local_data(std::span{ &incomplete, 1U }));
-        return in_incomplete ? std::string{ tor->download_dir().sv() } : std::string{};
-    };
-    set_location_in_session_thread(
-        std::move(parent),
-        true,
-        nullptr,
-        clear_killed_move,
-        [on_moved = std::move(on_moved)](tr_torrent_id_t const tor_id, tr_error const& error) {
-            if (!error && on_moved) {
-                on_moved(tor_id);
-            }
-        });
-}
-
 void tr_torrent::recheck_completeness()
 {
     using namespace completeness_helpers;
@@ -2015,49 +2031,80 @@ void tr_torrent::finish_completion(bool const recent_change, bool const was_runn
 {
     using namespace completeness_helpers;
 
+    // The torrent, or null if a removal is queued or its completeness
+    // changed again. A newer completion queues its own done step.
+    auto const current = [session = this->session, token = completeness_token_](tr_torrent_id_t const tor_id) -> tr_torrent* {
+        auto* const tor = session->torrents().get(tor_id);
+        return tor != nullptr && !tor->is_deleting_ && tor->completeness_token_ == token ? tor : nullptr;
+    };
+
     // The rest waits until the files are where they end up.
     // The done script, for one, is told where they are.
-    auto finish =
-        [session = this->session, recent_change, was_running, token = completeness_token_](tr_torrent_id_t const tor_id) {
-            auto* const tor = session->torrents().get(tor_id);
-            if (tor == nullptr) {
-                return;
-            }
+    auto finish = [session = this->session, current, recent_change, was_running](tr_torrent_id_t const tor_id) {
+        auto const lock = session->unique_lock();
+        auto* const tor = current(tor_id);
+        if (tor == nullptr) {
+            return;
+        }
 
-            // Skip it if a removal is queued, or if the completeness changed again.
-            // A newer completion queues its own done step.
-            auto const lock = tor->unique_lock();
-            if (tor->is_deleting_ || tor->completeness_token_ != token) {
-                return;
-            }
-
-            tor->done_(tor, recent_change);
-            session->onTorrentCompletenessChanged(tor_id, tor->completeness_, was_running);
-            tor->completion_move_pending_ = false;
-            tor->set_dirty();
-            tor->mark_changed();
-            tor->save_resume_file();
-            callScriptIfEnabled(tor, TR_SCRIPT_ON_TORRENT_DONE);
-        };
+        tor->done_(tor, recent_change);
+        session->onTorrentCompletenessChanged(tor_id, tor->completeness_, was_running);
+        tor->completion_move_pending_ = false;
+        tor->set_dirty();
+        tor->mark_changed();
+        tor->save_resume_file();
+        callScriptIfEnabled(tor, TR_SCRIPT_ON_TORRENT_DONE);
+    };
 
     // Clients call this on their own threads too, but disk ops
     // must be enqueued from the session thread. `finish` runs only
     // once the files reach their final directory (or if no move was
     // needed), so a failed move keeps completion_move_pending_ set
     // and skips the done step.
-    session->run_in_session_thread([session = this->session, tor_id = id(), after_kill, finish = std::move(finish)] mutable {
-        if (auto* const tor = session->torrents().get(tor_id); tor != nullptr) {
-            auto const lock = tor->unique_lock();
-
-            if (!std::empty(tor->incomplete_dir())) {
-                tor->completion_move_pending_ = true;
-                tor->set_dirty();
-                tor->save_resume_file();
+    session->run_in_session_thread(
+        [session = this->session, tor_id = id(), current, after_kill, finish = std::move(finish)] mutable {
+            auto const lock = session->unique_lock();
+            auto* const tor = current(tor_id);
+            if (tor == nullptr) {
+                return;
             }
 
-            tor->leave_incomplete_dir(after_kill, std::move(finish));
-        }
-    });
+            if (std::empty(tor->incomplete_dir())) {
+                session->local_data.close_torrent(tor_id, std::move(finish));
+                return;
+            }
+
+            tor->completion_move_pending_ = true;
+            tor->set_dirty();
+            tor->save_resume_file();
+
+            // Decide when the move starts, once the set-locations queued before
+            // it have landed. Skip it if one of them took the files elsewhere.
+            auto parent = [session, tor_id, current] -> std::string {
+                auto const parent_lock = session->unique_lock();
+                auto const* const moving = current(tor_id);
+                if (moving == nullptr) {
+                    return {};
+                }
+
+                auto const incomplete = moving->incomplete_dir().sv();
+                auto const in_incomplete = moving->current_dir() == incomplete ||
+                    (!std::empty(incomplete) && moving->files().has_any_local_data(std::span{ &incomplete, 1U }));
+                return in_incomplete ? std::string{ moving->download_dir().sv() } : std::string{};
+            };
+            tor->set_location_in_session_thread(
+                std::move(parent),
+                true,
+                nullptr,
+                after_kill,
+                [finish = std::move(finish)](tr_torrent_id_t const id, tr_error const& error) {
+                    if (!error) {
+                        finish(id);
+                    }
+                });
+            // Analyzer false positive: the std::function moved into the move's barrier still owns the closure.
+            // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
+        });
 }
 
 // --- File DND
@@ -2372,6 +2419,73 @@ void tr_torrent::on_piece_completed(tr_piece_index_t const piece)
     }
 }
 
+auto tr_torrent::blocks_awaiting_hash_in(tr_block_span_t const span) const
+{
+    // Most spans hold none, which the first search shows.
+    auto const first = blocks_awaiting_hash_.lower_bound(span.begin);
+    auto const last = first == std::end(blocks_awaiting_hash_) || *first >= span.end ?
+        first :
+        std::lower_bound(first, std::end(blocks_awaiting_hash_), span.end);
+    return std::ranges::subrange{ first, last };
+}
+
+void tr_torrent::set_has_piece(tr_piece_index_t const piece, bool const has)
+{
+    completion_.set_has_piece(piece, has);
+    if (has || (std::empty(blocks_awaiting_hash_) && std::empty(hash_tokens_) && std::empty(piece_check_waiters_))) {
+        return;
+    }
+
+    auto const [begin, end] = block_span_for_piece(piece);
+    if (begin == end) {
+        return;
+    }
+
+    auto const held = blocks_awaiting_hash_in({ .begin = begin, .end = end });
+    blocks_awaiting_hash_.erase(std::begin(held), std::end(held));
+
+    if (std::empty(hash_tokens_) && std::empty(piece_check_waiters_)) {
+        return;
+    }
+
+    // Revoking this piece's blocks also invalidates any in-flight hash or lazy
+    // check of this piece or a neighbor that shares a straddling boundary block.
+    auto const first_piece = block_loc(begin).piece;
+    auto const last_piece = block_last_loc(end - 1U).piece;
+
+    auto canceled_waiters = std::vector<OnPieceChecked>{};
+    if (!std::empty(piece_check_waiters_)) {
+        for (auto affected = first_piece; affected <= last_piece; ++affected) {
+            if (auto const it = piece_check_waiters_.find(affected); it != std::end(piece_check_waiters_)) {
+                canceled_waiters.insert(
+                    std::end(canceled_waiters),
+                    std::make_move_iterator(std::begin(it->second.waiters)),
+                    std::make_move_iterator(std::end(it->second.waiters)));
+                piece_check_waiters_.erase(it);
+            }
+        }
+    }
+
+    auto invalidated = small::vector<tr_piece_index_t, 3U>{};
+    if (!std::empty(hash_tokens_)) {
+        for (auto affected = first_piece; affected <= last_piece; ++affected) {
+            if (hash_tokens_.erase(affected) != 0U) {
+                invalidated.push_back(affected);
+            }
+        }
+    }
+
+    for (auto const affected : invalidated) {
+        count_written_blocks(block_span_for_piece(affected));
+    }
+    for (auto const& waiter : canceled_waiters) {
+        waiter(false);
+    }
+    if (!std::empty(invalidated)) {
+        maybe_finish_stop_close();
+    }
+}
+
 void tr_torrent::on_piece_failed(tr_piece_index_t const piece)
 {
     tr_logAddDebugTor(this, fmt::format("Piece {}, which was just downloaded, failed its checksum test", piece));
@@ -2381,8 +2495,6 @@ void tr_torrent::on_piece_failed(tr_piece_index_t const piece)
     bytes_downloaded_.reduce(n);
     // download every block again, held back or not
     set_has_piece(piece, false);
-    auto const [begin, end] = block_span_for_piece(piece);
-    blocks_awaiting_hash_.unset_span(begin, end);
     set_dirty(); // the resume file lists this piece's blocks
     set_needs_completeness_check();
     got_bad_piece_(this, piece);
@@ -2393,7 +2505,8 @@ void tr_torrent::test_pieces(std::span<tr_piece_index_t const> const pieces)
     // Register every hash before starting any. A hash may finish before
     // its enqueue call returns, and a block the pieces share must still
     // wait for the others.
-    auto tokens = std::vector<std::pair<tr_piece_index_t, uint64_t>>{};
+    auto tokens = small::vector<std::pair<tr_piece_index_t, uint64_t>, 2U>{};
+    tokens.reserve(std::size(pieces));
     for (auto const piece : pieces) {
         auto const token = ++next_hash_token_;
         hash_tokens_.insert_or_assign(piece, token);
@@ -2422,16 +2535,12 @@ void tr_torrent::test_pieces(std::span<tr_piece_index_t const> const pieces)
                 }
                 tor->hash_tokens_.erase(iter);
 
-                // A neighbor that failed its hash takes back the block it shares
-                // with this piece. The result is about data this piece no longer
-                // has, and the piece is hashed again once that block is rewritten.
-                if (tor->is_piece_written(tested)) {
-                    if (hash && *hash == tor->piece_hash(tested)) {
-                        tor->checked_pieces_.set(tested);
-                        tor->count_written_blocks(tor->block_span_for_piece(tested));
-                    } else {
-                        tor->on_piece_failed(tested);
-                    }
+                TR_ASSERT(tor->is_piece_written(tested));
+                if (hash && *hash == tor->piece_hash(tested)) {
+                    tor->checked_pieces_.set(tested);
+                    tor->count_written_blocks(tor->block_span_for_piece(tested));
+                } else {
+                    tor->on_piece_failed(tested);
                 }
 
                 tor->maybe_finish_stop_close();
@@ -2442,31 +2551,38 @@ void tr_torrent::test_pieces(std::span<tr_piece_index_t const> const pieces)
 bool tr_torrent::is_piece_written(tr_piece_index_t const piece) const
 {
     // no block is both counted and held
-    auto const [begin, end] = block_span_for_piece(piece);
-    return completion_.count_missing_blocks_in_piece(piece) == blocks_awaiting_hash_.count(begin, end);
+    return completion_.count_missing_blocks_in_piece(piece) == std::size(blocks_awaiting_hash_in(block_span_for_piece(piece)));
 }
 
 void tr_torrent::count_written_blocks(tr_block_span_t const span)
 {
+    if (std::empty(blocks_awaiting_hash_)) {
+        return;
+    }
+
     auto const is_hashing = [this](tr_piece_index_t const piece) {
         return hash_tokens_.contains(piece);
     };
 
-    for (auto block = span.begin; block < span.end; ++block) {
-        if (!blocks_awaiting_hash_.test(block)) {
-            continue;
-        }
-
+    auto ready = small::vector<tr_block_index_t, 4U>{};
+    for (auto const block : blocks_awaiting_hash_in(span)) {
         auto const first_piece = block_loc(block).piece;
         auto const last_piece = block_last_loc(block).piece;
-        if (std::ranges::any_of(std::views::iota(first_piece, last_piece + 1U), is_hashing)) {
+        if (!std::ranges::any_of(std::views::iota(first_piece, last_piece + 1U), is_hashing)) {
+            ready.push_back(block);
+        }
+    }
+
+    for (auto const block : ready) {
+        if (blocks_awaiting_hash_.erase(block) == 0U) {
             continue;
         }
 
-        blocks_awaiting_hash_.unset(block);
         completion_.add_block(block);
         set_dirty();
 
+        auto const first_piece = block_loc(block).piece;
+        auto const last_piece = block_last_loc(block).piece;
         for (auto piece = first_piece; piece <= last_piece; ++piece) {
             if (has_piece(piece)) {
                 on_piece_completed(piece);
@@ -2496,9 +2612,9 @@ bool tr_torrent::on_block_received(tr_block_index_t const block)
         return false;
     }
 
-    // A move, rename, or removal holds back every write enqueued behind it.
-    // This block's write would hold write budget that other torrents need
-    // for as long as the op takes, so drop the block. No new block is
+    // A pending admin op holds back every write enqueued behind it. This
+    // block's write would hold write budget that other torrents need for
+    // as long as the op takes, so drop the block. No new block is
     // requested meanwhile, but ones requested earlier still arrive.
     if (session->local_data.admin_op_pending(id())) {
         bytes_downloaded_.reduce(block_size(block));
@@ -2548,16 +2664,30 @@ void tr_torrent::on_block_written(tr_block_index_t const block, tr_error const& 
         return;
     }
 
-    // Hold the block back while any piece it completes is hashed.
-    blocks_awaiting_hash_.set(block);
-    auto pieces = std::vector<tr_piece_index_t>{};
-    for (auto piece = block_loc(block).piece, last = block_last_loc(block).piece; piece <= last; ++piece) {
-        if (is_piece_written(piece)) {
+    auto const first_piece = block_loc(block).piece;
+    auto const last_piece = block_last_loc(block).piece;
+
+    auto pieces = small::vector<tr_piece_index_t, 2U>{};
+    for (auto piece = first_piece; piece <= last_piece; ++piece) {
+        auto const missing = completion_.count_missing_blocks_in_piece(piece);
+        if (missing > std::size(blocks_awaiting_hash_) + 1U) {
+            continue;
+        }
+        auto const held = missing == 1U ? size_t{} : std::size(blocks_awaiting_hash_in(block_span_for_piece(piece)));
+        TR_ASSERT(missing >= held + 1U);
+        if (missing == held + 1U) {
             pieces.push_back(piece);
         }
     }
-    test_pieces(pieces);
-    count_written_blocks({ .begin = block, .end = block + 1U });
+
+    if (std::empty(pieces)) {
+        completion_.add_block(block);
+        set_dirty();
+    } else {
+        // Hold the block back while any piece it completes is hashed.
+        blocks_awaiting_hash_.insert(block);
+        test_pieces(pieces);
+    }
     maybe_finish_stop_close();
 }
 
@@ -2833,7 +2963,8 @@ void tr_torrent::mark_changed()
     }
 
     auto hash = tr_sha1_digest_t{};
-    auto const checked = !tr_ioRecalculateHash(*storage_descriptor(), session->openFiles(), piece, hash) &&
+    auto scratch = std::vector<uint8_t>{};
+    auto const checked = !tr_ioRecalculateHash(*storage_descriptor(), session->openFiles(), piece, hash, scratch) &&
         hash == piece_hash(piece);
     tr_logAddTraceTor(this, fmt::format("tested piece {}, pass=={}", piece, checked));
     mark_changed();
@@ -2870,34 +3001,45 @@ void tr_torrent::read_piece_data(
         });
 }
 
+void tr_torrent::cancel_piece_checks()
+{
+    for (auto const& [piece, entry] : std::exchange(piece_check_waiters_, {})) {
+        for (auto const& waiter : entry.waiters) {
+            waiter(false);
+        }
+    }
+}
+
 void tr_torrent::check_piece_lazily(tr_piece_index_t const piece, OnPieceChecked on_checked)
 {
-    auto& waiters = piece_check_waiters_[piece];
-    waiters.emplace_back(std::move(on_checked));
-    if (std::size(waiters) > 1U) {
+    auto& entry = piece_check_waiters_[piece];
+    entry.waiters.emplace_back(std::move(on_checked));
+    if (std::size(entry.waiters) > 1U) {
         return; // already being checked
     }
+
+    auto const token = ++next_piece_check_token_;
+    entry.token = token;
 
     session->local_data.test_piece(
         id(),
         piece,
-        [session = this->session](
-            tr_torrent_id_t const tor_id,
-            tr_piece_index_t const tested,
-            tr_error const&,
-            auto const hash) {
+        [session = this->session,
+         token](tr_torrent_id_t const tor_id, tr_piece_index_t const tested, tr_error const&, auto const hash) {
             if (auto* const tor = session->torrents().get(tor_id); tor != nullptr) {
-                tor->on_piece_checked(tested, hash && *hash == tor->piece_hash(tested));
+                tor->on_piece_checked(tested, token, hash && *hash == tor->piece_hash(tested));
             }
         });
 }
 
-void tr_torrent::on_piece_checked(tr_piece_index_t const piece, bool const ok)
+void tr_torrent::on_piece_checked(tr_piece_index_t const piece, uint64_t const token, bool const ok)
 {
-    auto waiters = piece_check_waiters_.extract(piece);
-    if (waiters.empty()) {
+    auto const iter = piece_check_waiters_.find(piece);
+    if (iter == std::end(piece_check_waiters_) || iter->second.token != token) {
         return;
     }
+    auto const waiters = std::move(iter->second.waiters);
+    piece_check_waiters_.erase(iter);
 
     tr_logAddTraceTor(this, fmt::format("[LAZY] tested piece {}, pass=={}", piece, ok));
 
@@ -2916,7 +3058,7 @@ void tr_torrent::on_piece_checked(tr_piece_index_t const piece, bool const ok)
         }
     }
 
-    for (auto const& waiter : waiters.mapped()) {
+    for (auto const& waiter : waiters) {
         waiter(recorded && ok);
     }
 }

@@ -792,16 +792,6 @@ bool tr_sys_file_read_at(
     return ret;
 }
 
-bool tr_sys_file_read_cached_at(tr_sys_file_t /*handle*/, void* /*buffer*/, uint64_t /*size*/, uint64_t /*offset*/) noexcept
-{
-    return false;
-}
-
-bool tr_sys_file_can_read_cached() noexcept
-{
-    return false;
-}
-
 bool tr_sys_file_write(tr_sys_file_t handle, void const* buffer, uint64_t size, uint64_t* bytes_written, tr_error* error)
 {
     TR_ASSERT(handle != TR_BAD_SYS_FILE);
@@ -815,14 +805,15 @@ bool tr_sys_file_write(tr_sys_file_t handle, void const* buffer, uint64_t size, 
     bool ret = false;
     DWORD my_bytes_written = 0;
 
-    if (to_bool(WriteFile(handle, buffer, static_cast<DWORD>(size), &my_bytes_written, nullptr))) {
+    if (auto const ok = to_bool(WriteFile(handle, buffer, static_cast<DWORD>(size), &my_bytes_written, nullptr));
+        ok && (size == 0U || my_bytes_written > 0U)) {
         if (bytes_written != nullptr) {
             *bytes_written = my_bytes_written;
         }
 
         ret = true;
     } else {
-        set_system_error(error, GetLastError());
+        set_system_error(error, ok ? ERROR_WRITE_FAULT : GetLastError());
     }
 
     return ret;
@@ -852,14 +843,15 @@ bool tr_sys_file_write_at(
     overlapped.OffsetHigh = static_cast<DWORD>(offset >> 32);
     overlapped.hEvent = nullptr;
 
-    if (to_bool(WriteFile(handle, buffer, static_cast<DWORD>(size), &my_bytes_written, &overlapped))) {
+    if (auto const ok = to_bool(WriteFile(handle, buffer, static_cast<DWORD>(size), &my_bytes_written, &overlapped));
+        ok && (size == 0U || my_bytes_written > 0U)) {
         if (bytes_written != nullptr) {
             *bytes_written = my_bytes_written;
         }
 
         ret = true;
     } else {
-        set_system_error(error, GetLastError());
+        set_system_error(error, ok ? ERROR_WRITE_FAULT : GetLastError());
     }
 
     return ret;

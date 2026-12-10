@@ -1894,10 +1894,9 @@ void add_strings_from_var(std::set<std::string_view>& strings, tr_variant const&
     };
 
     auto const make_disk_stats_map = [](tr::LocalData::Stats const& stats) {
-        auto stats_map = tr_variant::Map{ 7U };
+        auto stats_map = tr_variant::Map{ 6U };
         stats_map.try_emplace(TR_KEY_blocks_read, stats.blocks_read);
         stats_map.try_emplace(TR_KEY_blocks_written, stats.blocks_written);
-        stats_map.try_emplace(TR_KEY_cached_reads, stats.cached_reads);
         stats_map.try_emplace(TR_KEY_hashes_from_buffers, stats.hashes_from_buffers);
         stats_map.try_emplace(TR_KEY_hashes_from_disk, stats.hashes_from_disk);
         stats_map.try_emplace(TR_KEY_read_runs, stats.read_runs);

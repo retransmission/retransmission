@@ -29,6 +29,7 @@
 
 #include "libtransmission/bep55-holepunch.h"
 #include "libtransmission/bitfield.h"
+#include "libtransmission/block-data.h"
 #include "libtransmission/block-info.h"
 #include "libtransmission/clients.h"
 #include "libtransmission/constants.h"

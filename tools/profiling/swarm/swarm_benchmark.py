@@ -98,7 +98,7 @@ MAX_PEERS = 50
 MAX_FILES = 10000
 # The daemon's open-file limit, tr_open_files::MaxOpenFiles: it closes a file once more than this many are open,
 # or once the file completes.
-DAEMON_OPEN_FILES = 32
+DAEMON_OPEN_FILES = 64
 # libtorrent's own upload counter can fall a little short of what the
 # leechers received: it has missed up to 61 blocks in 16 GiB. Our seed's
 # counter gets no margin. A leecher with a peer other than the seed fails the
@@ -107,16 +107,16 @@ LIBTORRENT_UPLOAD_TOLERANCE = 0.001
 # How long to wait for a leecher's report past its timeout, and for the
 # baseline seed's final totals once the run is over.
 REPORT_GRACE_SECONDS = 15
-DISK_COUNTERS = ("blocks_read", "blocks_written", "cached_reads", "hashes_from_buffers", "hashes_from_disk",
-                 "read_runs", "write_runs")
+DISK_COUNTERS = ("blocks_read", "blocks_written", "hashes_from_buffers", "hashes_from_disk", "read_runs",
+                 "write_runs")
 PEER_TRANSPORTS = ("tcp", "utp", "both")
 # What our daemon logs when it cannot route to a public address, after which it sends no UDP to other hosts.
 SOURCE_ADDRESS_ERROR = "Couldn't obtain source address"
 # What our daemon logs once its session has started, after it looks for its source address.
 SESSION_STARTED = "Loading settings from"
 # swarm_shim.c's struct counters, in order.
-SHIM_COUNTER_NAMES = ("cachestat_refused", "syncs", "sync_nanoseconds", "paced_writes", "paced_bytes",
-                      "pace_wait_nanoseconds", "delayed_calls", "delay_nanoseconds")
+SHIM_COUNTER_NAMES = ("syncs", "sync_nanoseconds", "paced_writes", "paced_bytes", "pace_wait_nanoseconds",
+                      "delayed_calls", "delay_nanoseconds")
 SHIM_COUNTERS = struct.Struct(f"={len(SHIM_COUNTER_NAMES)}Q")
 # /proc/<pid>/status lines, which give kB, and their names in the metrics.
 MEMORY_FIELDS = {"VmHWM": "vm_hwm_bytes", "VmRSS": "rss_bytes", "RssAnon": "rss_anon_bytes",
@@ -130,13 +130,11 @@ class RunFailed(Exception):
 class Shim:
     """swarm_shim.c in the daemon: loaded only when a setting asks for it."""
 
-    def __init__(self, library, counters_directory, inline_reads="on", sync_on_close=False,
-                 write_pace_mib_per_second=0, io_delay_ms=0, data_directory=None):
+    def __init__(self, library, counters_directory, sync_on_close=False, write_pace_mib_per_second=0, io_delay_ms=0,
+                 data_directory=None):
         """data_directory: where the torrent's files are, the only files that pacing and delays apply to."""
         self.library = library
         settings = {}
-        if inline_reads == "off":
-            settings["SWARM_SHIM_INLINE_READS"] = "off"
         if sync_on_close:
             settings["SWARM_SHIM_SYNC_ON_CLOSE"] = "1"
         if write_pace_mib_per_second > 0:
@@ -679,11 +677,9 @@ def seed_state(rpc, torrent_id, timeout=RPC_TIMEOUT_SECONDS):
 
 def disk_counters(before, after):
     delta = {key: after.get(key, 0) - before.get(key, 0) for key in DISK_COUNTERS}
-    reads = delta["blocks_read"] + delta["cached_reads"]
     hashes = delta["hashes_from_buffers"] + delta["hashes_from_disk"]
     return {"delta": delta,
             "blocks_per_read_run": delta["blocks_read"] / delta["read_runs"] if delta["read_runs"] else None,
-            "cached_read_share": delta["cached_reads"] / reads if reads else None,
             "hashes_from_buffers_share": delta["hashes_from_buffers"] / hashes if hashes else None}
 
 
@@ -753,8 +749,8 @@ def shim_report(shim):
     lines = []
     for window, label in (("transfer", "over the transfer"), ("through_verify", "through the forced verify")):
         if counts := shim.get(window):
-            lines.append(f"Shim {label}: {counts['cachestat_refused']} cachestat calls refused, "
-                         f"{counts['syncs']} fdatasync calls on close taking {counts['sync_seconds']:.2f} s, "
+            lines.append(f"Shim {label}: {counts['syncs']} fdatasync calls on close taking "
+                         f"{counts['sync_seconds']:.2f} s, "
                          f"{counts['paced_writes']} writes paced ({counts['paced_bytes'] / MIB:.1f} MiB) "
                          f"waiting {counts['pace_wait_seconds']:.2f} s, "
                          f"{counts['delayed_calls']} calls delayed {counts['delay_seconds']:.2f} s")
@@ -849,7 +845,7 @@ def run(args, results):
                             "storage": args.storage, "evict_cache": args.evict_cache,
                             "block_profiling": os.environ.get("TR_PROFILE_BUILD_ENABLED", "unknown"),
                             "poll_interval_seconds": POLL_SECONDS,
-                            "inline_reads": args.inline_reads, "sync_on_close": args.sync_on_close,
+                            "sync_on_close": args.sync_on_close,
                             "write_pace_mib_per_second": args.write_pace_mib_per_second or None,
                             "io_delay_ms": args.io_delay_ms or None,
                             "sequential": args.sequential if not downloading else None,
@@ -876,8 +872,7 @@ def run(args, results):
         # The torrent's files: where the payload is, or where benchmark.start_daemon puts our download.
         data_directory = args.library / "leech" / "data" if downloading else Path(prepared["content_root"])
         shim = Shim(args.shim, Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="swarm-shim-"))),
-                    args.inline_reads, args.sync_on_close, args.write_pace_mib_per_second, args.io_delay_ms,
-                    data_directory)
+                    args.sync_on_close, args.write_pace_mib_per_second, args.io_delay_ms, data_directory)
         if downloading:
             name, section = "leech", download(args, results, metrics, prepared, stack, shim)
         else:
@@ -1252,9 +1247,6 @@ def main():
                         help="The container's writeback IOPS cap, with --sync-on-close 1; 0 is none")
     parser.add_argument("--sequential", choices=["0", "1"], default="0",
                         help="Upload: 1 has every leecher download pieces in index order")
-    parser.add_argument("--inline-reads", choices=["on", "off"], default="on",
-                        help="Upload: off makes cachestat(2) fail in the daemon, so every block read goes to a "
-                             "disk worker")
     parser.add_argument("--sync-on-close", choices=["0", "1"], default="0",
                         help="Download: 1 makes the daemon fdatasync() each file it wrote before closing it")
     parser.add_argument("--write-pace-mib-per-second", type=float, default=0,
@@ -1289,8 +1281,6 @@ def main():
         parser.error("limits cannot be negative")
     if any(io_caps) and args.io_device == "none":
         parser.error("IO caps need --io-device")
-    if args.inline_reads == "off" and (args.direction == "download" or args.seed_client != "retransmission"):
-        parser.error("inline reads are our seed's: --inline-reads off is for the upload direction and our daemon")
     if (args.write_mib_per_second or args.write_iops) and not args.sync_on_close:
         parser.error("write caps need --sync-on-close 1: they cap writeback, which only fdatasync() waits for")
     if args.sequential and args.direction != "upload":

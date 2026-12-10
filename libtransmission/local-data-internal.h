@@ -14,7 +14,6 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
 #include <vector>
 
@@ -71,7 +70,6 @@ public:
         bool strip_partial_suffix) = 0;
 
     [[nodiscard]] virtual bool admin_op_pending(tr_torrent_id_t id) const = 0;
-    virtual void drain_all() = 0;
     virtual void begin_shutdown() = 0;
     [[nodiscard]] virtual bool is_quiet() = 0;
     [[nodiscard]] virtual LocalData::Stats stats() const noexcept = 0;
@@ -85,13 +83,6 @@ public:
 [[nodiscard]] bool is_valid_hash_span(StorageDescriptor const* desc, tr_byte_span_t span) noexcept;
 [[nodiscard]] bool is_valid_write(tr_byte_span_t span, BlockData const* data) noexcept;
 [[nodiscard]] std::span<uint8_t> scratch_bytes(std::vector<uint8_t>& scratch, size_t n);
-
-[[nodiscard]] tr_error hash_piece_from_disk(
-    StorageDescriptor const& desc,
-    tr_open_files& open_files,
-    tr_piece_index_t piece,
-    std::vector<uint8_t>& scratch,
-    tr_sha1_digest_t& setme_hash);
 
 [[nodiscard]] tr_error hash_span_from_disk(
     StorageDescriptor const& desc,

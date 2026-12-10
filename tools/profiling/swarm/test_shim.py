@@ -6,8 +6,7 @@ Usage (from the repository root)
     PYTHONPATH=tools/profiling/swarm python3 -m unittest test_shim -v
 
 Compiles the shim with the system's C compiler and runs probes under
-LD_PRELOAD: a cachestat(2) call through glibc's syscall(), as the daemon
-makes it; closes of a file open for writing and of one open for reading;
+LD_PRELOAD: closes of a file open for writing and of one open for reading;
 paced writes; and delayed reads and writes, one thread or several at once.
 The probes get the environment and read the counts through
 swarm_benchmark.Shim, as the daemon does.
@@ -71,29 +70,14 @@ os.write(pipe_in, b"y")
 print(json.dumps({"write_seconds": written, "read_seconds": read_seconds}))
 """
 PROBE = r"""
-import ctypes, json, os, sys
-
-libc = ctypes.CDLL(None, use_errno=True)
-
-
-class Range(ctypes.Structure):
-    _fields_ = [("off", ctypes.c_uint64), ("len", ctypes.c_uint64)]
-
-
-class Stat(ctypes.Structure):
-    _fields_ = [(name, ctypes.c_uint64) for name in ("nr_cache", "nr_dirty", "nr_writeback", "nr_evicted",
-                                                     "nr_recently_evicted")]
-
+import json, os, sys
 
 path = sys.argv[1]
 written = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
 os.write(written, b"x" * 8192)
-status = Stat()
-result = libc.syscall(451, written, ctypes.byref(Range(0, 8192)), ctypes.byref(status), 0)
-error = ctypes.get_errno() if result else 0
 os.close(written)
 os.close(os.open(path, os.O_RDONLY))
-print(json.dumps({"result": result, "errno": error, "cached_pages": status.nr_cache}))
+print(json.dumps({"size": os.path.getsize(path)}))
 """
 
 
@@ -168,13 +152,6 @@ class ShimTest(unittest.TestCase):
         self.assertEqual(self.probe(LD_PRELOAD=str(self.library), SWARM_SHIM_COUNTERS=str(counters)), unshimmed)
         self.assertEqual(counters.read_bytes(), bytes(SHIM_COUNTERS.size))
 
-    def test_inline_reads_off_refuses_cachestat(self):
-        shim = self.shim(inline_reads="off")
-        result = self.probe(**shim.env)
-        self.assertEqual((result["result"], result["errno"]), (-1, 38))
-        counted = shim.read()
-        self.assertEqual((counted["cachestat_refused"], counted["syncs"]), (1, 0))
-
     def test_sync_on_close_syncs_files_open_for_writing(self):
         shim = self.shim(sync_on_close=True)
         self.probe(**shim.env)
@@ -182,7 +159,6 @@ class ShimTest(unittest.TestCase):
         # The written file's close, not the read-only one's.
         self.assertEqual(counted["syncs"], 1)
         self.assertGreater(counted["sync_seconds"], 0)
-        self.assertEqual(counted["cachestat_refused"], 0)
 
     def test_counters_that_cannot_be_written_stop_the_process(self):
         result = subprocess.run([sys.executable, "-I", "-c", "pass"], capture_output=True, text=True,

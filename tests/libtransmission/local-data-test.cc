@@ -29,6 +29,7 @@
 #include <gtest/gtest.h>
 
 #include <libtransmission/bitfield.h>
+#include <libtransmission/block-data.h>
 #include <libtransmission/block-info.h>
 #include <libtransmission/crypto-utils.h>
 #include <libtransmission/error.h>
@@ -37,6 +38,7 @@
 #include <libtransmission/file.h>
 #include <libtransmission/local-data.h>
 #include <libtransmission/open-files.h>
+#include <libtransmission/retained-blocks.h>
 #include <libtransmission/storage-descriptor.h>
 #include <libtransmission/torrent-files.h>
 #include <libtransmission/types.h>
@@ -105,6 +107,21 @@ protected:
         }
     }
 
+    // Lets the workers go, delivers every outstanding completion, and stops
+    // the workers. Later ops run synchronously. Unlike a closing session,
+    // it skips begin_shutdown(), so queued reads run instead of failing.
+    void shutdown(tr::LocalData& local_data)
+    {
+        tr::detail::set_workers_paused(local_data, false);
+
+        // An admin lane finishes a close without marshaling anything, so poll.
+        auto const finished = [&] {
+            runMarshaled();
+            return local_data.try_finish_shutdown();
+        };
+        EXPECT_TRUE(tr::test::waitFor(finished, 5s)) << "Lost a disk IO op: LocalData still busy";
+    }
+
     // Include every byte of the block index so misplaced blocks change the contents.
     [[nodiscard]] static uint8_t patternByte(size_t const byte) noexcept
     {
@@ -148,24 +165,7 @@ protected:
         return { std::data(contents), std::size(contents) };
     }
 
-    // True if the whole file can be read from the page cache alone. Not on
-    // every platform, or every filesystem, and only once the data is cached.
-    [[nodiscard]] bool canReadCached(std::string_view const subpath) const
-    {
-        auto const fd = tr_sys_file_open(pathOf(subpath), TR_SYS_FILE_READ, 0);
-        if (fd == TR_BAD_SYS_FILE) {
-            return false;
-        }
-
-        auto const size = tr_sys_path_get_info(pathOf(subpath))->size;
-        auto buf = std::vector<uint8_t>(static_cast<size_t>(size));
-        auto const read = tr_sys_file_read_cached_at(fd, std::data(buf), size, 0U);
-        tr_sys_file_close(fd);
-        return read;
-    }
-
     // Opens a torrent file into the pool, as a read through a worker would.
-    // Cached reads only use files that are already open.
     void openInPool(tr_file_index_t const file_index, std::string_view const subpath)
     {
         auto error = tr_error{};
@@ -231,6 +231,15 @@ protected:
         std::string data;
     };
 
+    static void fillReadResult(ReadResult& result, tr_error const& error, std::span<uint8_t const> const data)
+    {
+        result.done = true;
+        result.error = error;
+        if (!std::empty(data)) {
+            result.data.assign(reinterpret_cast<char const*>(std::data(data)), std::size(data));
+        }
+    }
+
     // Read torrent bytes [begin, begin + len) into `result`.
     static void readInto(tr::LocalData& local_data, size_t const begin, size_t const len, ReadResult& result)
     {
@@ -238,11 +247,7 @@ protected:
             TorId,
             { .begin = begin, .end = begin + len },
             [&result](tr_torrent_id_t, tr_byte_span_t, tr_error const& error, std::span<uint8_t const> const data) {
-                result.done = true;
-                result.error = error;
-                if (!std::empty(data)) {
-                    result.data.assign(reinterpret_cast<char const*>(std::data(data)), std::size(data));
-                }
+                fillReadResult(result, error, data);
             });
     }
 
@@ -411,7 +416,7 @@ TEST_F(LocalDataWorkersTest, failedPreallocationFailsTheWrite)
 
     EXPECT_TRUE(pumpUntil([&done]() { return done; }));
     EXPECT_EQ(0U, local_data.enqueued_write_bytes());
-    tr::detail::shutdown(local_data);
+    shutdown(local_data);
 }
 
 // Multiple workers writing different runs of the same torrent show up as one
@@ -464,7 +469,7 @@ TEST_F(LocalDataWorkersTest, activityCombinesConcurrentWritesOfTheSameTorrent)
     cv.notify_all();
 
     EXPECT_TRUE(pumpUntil([&n_done]() { return n_done == 2U; }));
-    tr::detail::shutdown(local_data);
+    shutdown(local_data);
 }
 
 TEST_F(LocalDataWorkersTest, failedReadsKeepTheSystemsMessage)
@@ -499,7 +504,7 @@ TEST_F(LocalDataWorkersTest, failedReadsKeepTheSystemsMessage)
         EXPECT_TRUE(error.message().contains(expected.message())) << error;
     }
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, blockPatternsAreDistinct)
@@ -525,7 +530,7 @@ TEST_F(LocalDataWorkersTest, outOfOrderWritesPreserveBlockContents)
     EXPECT_TRUE(pumpUntil([&n_done, &order]() { return n_done == std::size(order); }));
     EXPECT_EQ(patternString(0U, FileSize), readFile("data.bin"));
     EXPECT_EQ(0U, local_data->enqueued_write_bytes());
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, writesLandOnDisk)
@@ -541,7 +546,7 @@ TEST_F(LocalDataWorkersTest, writesLandOnDisk)
     EXPECT_EQ(0U, local_data->enqueued_write_bytes());
     EXPECT_EQ(n_writes, local_data->stats().blocks_written);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, adjacentWritesAreCombined)
@@ -565,7 +570,7 @@ TEST_F(LocalDataWorkersTest, adjacentWritesAreCombined)
     EXPECT_EQ(0U, local_data->enqueued_write_bytes());
     EXPECT_EQ(patternString(0U, FileSize), readFile("data.bin"));
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, writesCrossFileBoundaries)
@@ -582,7 +587,7 @@ TEST_F(LocalDataWorkersTest, writesCrossFileBoundaries)
     EXPECT_EQ(patternString(0U, FileASize), readFile("a.bin"));
     EXPECT_EQ(patternString(FileASize, BlockSize - FileASize), readFile("b.bin"));
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, writeCreatesTheFileAndItsDirs)
@@ -597,7 +602,7 @@ TEST_F(LocalDataWorkersTest, writeCreatesTheFileAndItsDirs)
     EXPECT_EQ(1U, open_files_.take_files_created());
     EXPECT_EQ(patternString(0U, BlockSize), readFile("sub/dir/data.bin"));
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, pieceIsHashedFromBufferedBlocks)
@@ -627,7 +632,7 @@ TEST_F(LocalDataWorkersTest, pieceIsHashedFromBufferedBlocks)
     EXPECT_EQ(1U, stats.hashes_from_buffers);
     EXPECT_EQ(0U, stats.hashes_from_disk);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, pieceLargerThanTheRetainedCacheIsReadBack)
@@ -648,7 +653,7 @@ TEST_F(LocalDataWorkersTest, pieceLargerThanTheRetainedCacheIsReadBack)
     EXPECT_EQ(tr_sha1::digest(patternString(0U, PieceSize)), *hash);
     EXPECT_EQ(0U, local_data->stats().hashes_from_buffers);
     EXPECT_EQ(1U, local_data->stats().hashes_from_disk);
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, resizingRetainedCapacityEvictsOldestPiecesAndAllowsGrowth)
@@ -682,7 +687,7 @@ TEST_F(LocalDataWorkersTest, resizingRetainedCapacityEvictsOldestPiecesAndAllows
     write_pieces();
     hash_pieces();
     EXPECT_EQ(3U, local_data->stats().hashes_from_buffers);
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, pieceIsReadBackWhenItsBuffersAreGone)
@@ -713,7 +718,7 @@ TEST_F(LocalDataWorkersTest, pieceIsReadBackWhenItsBuffersAreGone)
     EXPECT_EQ(0U, stats.hashes_from_buffers);
     EXPECT_EQ(1U, stats.hashes_from_disk);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, barriersWaitForWritesAndBlockLaterOps)
@@ -750,7 +755,7 @@ TEST_F(LocalDataWorkersTest, barriersWaitForWritesAndBlockLaterOps)
     auto const expected = std::vector<std::string>{ "write", "write", "parent", "move", "read" };
     EXPECT_EQ(expected, order);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, moveLeavesTheDiskWorkToAWorker)
@@ -787,7 +792,7 @@ TEST_F(LocalDataWorkersTest, moveLeavesTheDiskWorkToAWorker)
     EXPECT_EQ((std::vector<std::string>{ "placed", "moved" }), events);
     EXPECT_FALSE(tr_sys_path_exists(pathOf("data.bin")));
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, aFailedMoveReportsItAndReleasesTheOpsBehindIt)
@@ -812,7 +817,7 @@ TEST_F(LocalDataWorkersTest, aFailedMoveReportsItAndReleasesTheOpsBehindIt)
     EXPECT_EQ((std::vector<std::string>{ "moved", "closed" }), order);
     EXPECT_TRUE(tr_sys_path_exists(pathOf("data.bin")));
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, opsBehindAMoveFindTheNewLocation)
@@ -840,7 +845,7 @@ TEST_F(LocalDataWorkersTest, opsBehindAMoveFindTheNewLocation)
     EXPECT_FALSE(result.error) << result.error;
     EXPECT_EQ(patternString(0U, BlockSize), result.data);
 
-    tr::detail::shutdown(local_data);
+    shutdown(local_data);
 }
 
 TEST_F(LocalDataWorkersTest, renameChecksFirstAndLeavesTheDiskWorkToAWorker)
@@ -890,7 +895,7 @@ TEST_F(LocalDataWorkersTest, renameChecksFirstAndLeavesTheDiskWorkToAWorker)
     EXPECT_TRUE(rejected);
     EXPECT_TRUE(tr_sys_path_exists(pathOf("new.bin")));
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, closingATorrentLeavesTheClosesToALane)
@@ -928,7 +933,7 @@ TEST_F(LocalDataWorkersTest, closingATorrentLeavesTheClosesToALane)
     EXPECT_TRUE(pumpUntil([&removed]() { return removed; }));
     EXPECT_EQ(std::optional{ true }, was_closed);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, shutdownClosesTheFilesLeftToALane)
@@ -950,7 +955,8 @@ TEST_F(LocalDataWorkersTest, shutdownClosesTheFilesLeftToALane)
     EXPECT_TRUE(open_files_.get(TorId, 1U, false));
     EXPECT_FALSE(a.expired());
 
-    tr::detail::shutdown(*local_data);
+    local_data->begin_shutdown();
+    shutdown(*local_data);
     EXPECT_TRUE(a.expired());
     EXPECT_FALSE(b.expired());
 }
@@ -982,7 +988,7 @@ TEST_F(LocalDataWorkersTest, adminOpPendingCoversWholeTorrentBarriers)
     EXPECT_TRUE(pumpUntil([&moved]() { return moved; }));
     EXPECT_FALSE(local_data->admin_op_pending(TorId));
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, shutdownFinishesAMoveInFlight)
@@ -997,45 +1003,47 @@ TEST_F(LocalDataWorkersTest, shutdownFinishesAMoveInFlight)
           .on_placed = [&events](auto, auto) { events.emplace_back("placed"); },
           .on_done = [&events](auto, auto, tr_error const&) { events.emplace_back("moved"); } });
 
-    tr::detail::shutdown(*local_data);
+    local_data->begin_shutdown();
+    shutdown(*local_data);
     EXPECT_EQ((std::vector<std::string>{ "placed", "moved" }), events);
     EXPECT_TRUE(tr_sys_path_exists(pathOf("new/data.bin")));
 }
 
 TEST_F(LocalDataWorkersTest, closingAFileWaitsOnlyForOpsThatTouchIt)
 {
-    auto const local_data = makeLocalData(makeDescriptor({ { "a.bin", BlockSize }, { "b.bin", BlockSize } }, BlockSize));
+    auto const local_data = makeLocalData(makeDescriptor({ { "a.bin", BlockSize }, { "b.bin", BlockSize } }, BlockSize), 1U);
 
     // a write to a.bin is in flight...
     tr::detail::set_workers_paused(*local_data, true);
-    auto n_written = size_t{};
-    writeBlocks(*local_data, 0U, BlockSize, [&n_written] { ++n_written; });
+    auto events = std::vector<std::string>{};
+    writeBlocks(*local_data, 0U, BlockSize, [&events] { events.emplace_back("wrote a.bin"); });
 
     // ...so closing b.bin runs at once, while closing a.bin waits
     auto b_closed = false;
     local_data->close_file(TorId, 1U, [&b_closed](tr_torrent_id_t) { b_closed = true; });
     EXPECT_TRUE(b_closed);
     auto a_closed = false;
-    local_data->close_file(TorId, 0U, [&a_closed](tr_torrent_id_t) { a_closed = true; });
+    local_data->close_file(TorId, 0U, [&a_closed, &events](tr_torrent_id_t) {
+        a_closed = true;
+        events.emplace_back("closed a.bin");
+    });
     EXPECT_FALSE(a_closed);
 
     // ...and the queued close of a.bin does not hold back a read of b.bin.
-    // With b.bin open and cached, the read needs no worker and completes
-    // at once, wherever the platform can read from the cache alone.
+    // With one worker, reads take their turn before writes, so the read of
+    // b.bin finishes ahead of a.bin's write and close.
     ASSERT_TRUE(tr_file_save(pathOf("b.bin"), patternString(BlockSize, BlockSize)));
-    auto const cached = canReadCached("b.bin");
-    openInPool(1U, "b.bin");
-    auto read_done = false;
-    local_data->read(TorId, { .begin = BlockSize, .end = 2U * BlockSize }, [&read_done](auto, auto, auto const&, auto) {
-        read_done = true;
+    local_data->read(TorId, { .begin = BlockSize, .end = 2U * BlockSize }, [&events](auto, auto, auto const& error, auto) {
+        EXPECT_FALSE(error) << error;
+        events.emplace_back("read b.bin");
     });
-    EXPECT_EQ(cached, read_done);
+    runMarshaled();
 
     tr::detail::set_workers_paused(*local_data, false);
-    EXPECT_TRUE(pumpUntil([&a_closed, &read_done]() { return a_closed && read_done; }));
-    EXPECT_EQ(1U, n_written);
+    EXPECT_TRUE(pumpUntil([&events]() { return std::size(events) == 3U; }));
+    EXPECT_EQ((std::vector<std::string>{ "read b.bin", "wrote a.bin", "closed a.bin" }), events);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, secondWriteOfABlockInFlightFails)
@@ -1065,7 +1073,7 @@ TEST_F(LocalDataWorkersTest, secondWriteOfABlockInFlightFails)
     EXPECT_TRUE(pumpUntil([&closed]() { return closed; }));
     EXPECT_EQ(patternString(0U, BlockSize), readFile("data.bin").substr(0U, BlockSize));
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, combinedWritesDeliverEveryCallbackBeforeAQueuedBarrier)
@@ -1090,7 +1098,7 @@ TEST_F(LocalDataWorkersTest, combinedWritesDeliverEveryCallbackBeforeAQueuedBarr
     EXPECT_EQ(2U, n_done);
     EXPECT_EQ(1U, local_data->stats().write_runs);
     EXPECT_EQ(2U, local_data->stats().blocks_written);
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, combinedWritesDeliverEveryCallbackBeforeAQueuedFileClose)
@@ -1114,7 +1122,7 @@ TEST_F(LocalDataWorkersTest, combinedWritesDeliverEveryCallbackBeforeAQueuedFile
     EXPECT_TRUE(pumpUntil([&closed]() { return closed; }));
     EXPECT_EQ(2U, n_done);
     EXPECT_EQ(1U, local_data->stats().write_runs);
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, emptyWriteSucceedsBesideAWriteInFlight)
@@ -1139,7 +1147,7 @@ TEST_F(LocalDataWorkersTest, emptyWriteSucceedsBesideAWriteInFlight)
     tr::detail::set_workers_paused(*local_data, false);
 
     EXPECT_TRUE(pumpUntil([&n_done]() { return n_done == 1U; }));
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, shutdownDeliversEveryCallback)
@@ -1150,8 +1158,9 @@ TEST_F(LocalDataWorkersTest, shutdownDeliversEveryCallback)
     auto n_done = size_t{};
     auto const n_writes = writeBlocks(*local_data, 0U, FileSize, [&n_done] { ++n_done; });
 
-    // shutdown() delivers the callbacks inline, without a pump
-    tr::detail::shutdown(*local_data);
+    // LocalData can't finish shutting down until every callback is delivered
+    local_data->begin_shutdown();
+    shutdown(*local_data);
     EXPECT_EQ(n_writes, n_done);
     EXPECT_EQ(patternString(0U, FileSize), readFile("data.bin"));
 }
@@ -1171,7 +1180,7 @@ TEST_F(LocalDataWorkersTest, missingTorrentWriteFailsCleanly)
     EXPECT_TRUE(pumpUntil([&done]() { return done; }));
     EXPECT_TRUE(failed);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, writePastTheTorrentFailsCleanly)
@@ -1194,7 +1203,7 @@ TEST_F(LocalDataWorkersTest, writePastTheTorrentFailsCleanly)
     EXPECT_TRUE(failed);
     EXPECT_FALSE(tr_sys_path_exists(pathOf("data.bin")));
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, unwritableFileFailsTheWrite)
@@ -1224,16 +1233,15 @@ TEST_F(LocalDataWorkersTest, unwritableFileFailsTheWrite)
     EXPECT_EQ(0U, stats.write_runs);
     EXPECT_EQ(0U, stats.blocks_written);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
-TEST_F(LocalDataWorkersTest, readMissCompletesLaterFromAWorker)
+TEST_F(LocalDataWorkersTest, readCompletesLaterFromAWorker)
 {
     static auto constexpr FileSize = size_t{ 4U * BlockSize };
     auto const local_data = makeLocalData(makeDescriptor({ { "data.bin", FileSize } }, 2U * BlockSize));
     ASSERT_TRUE(tr_file_save(pathOf("data.bin"), patternString(0U, FileSize)));
 
-    // data.bin isn't open yet, so the page cache can't answer
     auto result = ReadResult{};
     readInto(*local_data, BlockSize, BlockSize, result);
     EXPECT_FALSE(result.done);
@@ -1243,39 +1251,10 @@ TEST_F(LocalDataWorkersTest, readMissCompletesLaterFromAWorker)
     EXPECT_EQ(patternString(BlockSize, BlockSize), result.data);
 
     auto const stats = local_data->stats();
-    EXPECT_EQ(0U, stats.cached_reads);
     EXPECT_EQ(1U, stats.read_runs);
     EXPECT_EQ(1U, stats.blocks_read);
 
-    tr::detail::shutdown(*local_data);
-}
-
-TEST_F(LocalDataWorkersTest, cachedReadCompletesInline)
-{
-    static auto constexpr FileSize = size_t{ 2U * BlockSize };
-    auto const local_data = makeLocalData(makeDescriptor({ { "data.bin", FileSize } }, BlockSize));
-    ASSERT_TRUE(tr_file_save(pathOf("data.bin"), patternString(0U, FileSize)));
-    if (!canReadCached("data.bin")) {
-        GTEST_SKIP() << "this platform or filesystem can't read from the page cache alone";
-    }
-
-    // the first read opens the file on a worker...
-    auto first = ReadResult{};
-    readInto(*local_data, 0U, BlockSize, first);
-    ASSERT_TRUE(pumpUntil([&first]() { return first.done; }));
-
-    // ...so the next one is answered before read() returns
-    auto second = ReadResult{};
-    readInto(*local_data, BlockSize, BlockSize, second);
-    EXPECT_TRUE(second.done);
-    EXPECT_FALSE(second.error) << second.error;
-    EXPECT_EQ(patternString(BlockSize, BlockSize), second.data);
-
-    auto const stats = local_data->stats();
-    EXPECT_EQ(1U, stats.cached_reads);
-    EXPECT_EQ(1U, stats.blocks_read);
-
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, adjacentReadsAreCombined)
@@ -1302,7 +1281,7 @@ TEST_F(LocalDataWorkersTest, adjacentReadsAreCombined)
     EXPECT_EQ(1U, stats.read_runs);
     EXPECT_EQ(NBlocks, stats.blocks_read);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, duplicateReadsShareOneDiskRead)
@@ -1327,7 +1306,7 @@ TEST_F(LocalDataWorkersTest, duplicateReadsShareOneDiskRead)
     EXPECT_EQ(1U, stats.read_runs);
     EXPECT_EQ(2U, stats.blocks_read);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, failedReadDoesNotFailItsNeighbor)
@@ -1352,7 +1331,7 @@ TEST_F(LocalDataWorkersTest, failedReadDoesNotFailItsNeighbor)
     EXPECT_EQ(1U, stats.read_runs);
     EXPECT_EQ(1U, stats.blocks_read);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, barriersWaitForReadsAndHoldBackLaterOnes)
@@ -1376,12 +1355,11 @@ TEST_F(LocalDataWorkersTest, barriersWaitForReadsAndHoldBackLaterOnes)
     EXPECT_TRUE(pumpUntil([&events]() { return std::size(events) == 3U; }));
     EXPECT_EQ((std::vector<std::string>{ "read before", "closed", "read after" }), events);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
-TEST_F(LocalDataWorkersTest, shutdownDeliversReadsThatCompletionsStart)
+TEST_F(LocalDataWorkersTest, shutdownCancelsReadsThatCompletionsStart)
 {
-    // Neither file is open yet, so the page cache answers neither read.
     auto const local_data = makeLocalData(makeDescriptor({ { "a.bin", BlockSize }, { "b.bin", BlockSize } }, BlockSize));
     ASSERT_TRUE(tr_file_save(pathOf("a.bin"), patternString(0U, BlockSize)));
     ASSERT_TRUE(tr_file_save(pathOf("b.bin"), patternString(BlockSize, BlockSize)));
@@ -1393,21 +1371,17 @@ TEST_F(LocalDataWorkersTest, shutdownDeliversReadsThatCompletionsStart)
     local_data->read(
         TorId,
         { .begin = 0U, .end = BlockSize },
-        [&local_data, &a, &b](tr_torrent_id_t, tr_byte_span_t, tr_error const& error, auto) {
+        [&local_data, &a, &b](tr_torrent_id_t, tr_byte_span_t, tr_error const&, auto) {
             a.done = true;
-            a.error = error;
             readInto(*local_data, BlockSize, BlockSize, b);
         });
 
-    // ...and shutdown() delivers both, well inside its 10 s stall warning
-    auto const started = std::chrono::steady_clock::now();
-    tr::detail::shutdown(*local_data);
-    EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds{ 5 });
+    // ...which a closing session cancels, whether or not a.bin's read ran
+    local_data->begin_shutdown();
+    shutdown(*local_data);
     EXPECT_TRUE(a.done);
-    EXPECT_FALSE(a.error) << a.error;
     EXPECT_TRUE(b.done);
-    EXPECT_FALSE(b.error) << b.error;
-    EXPECT_EQ(patternString(BlockSize, BlockSize), b.data);
+    EXPECT_EQ(ECANCELED, b.error.code()) << b.error;
 }
 
 TEST_F(LocalDataWorkersTest, queuedHashWaitsForAWriteThatOverlapsIt)
@@ -1444,13 +1418,12 @@ TEST_F(LocalDataWorkersTest, queuedHashWaitsForAWriteThatOverlapsIt)
     EXPECT_TRUE(pumpUntil([&events]() { return std::size(events) == 4U; }));
     EXPECT_EQ((std::vector<std::string>{ "wrote block 0", "closed a.bin", "wrote block 2", "hashed" }), events);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataWorkersTest, hashesTakeTurnsWithReadsAndWrites)
 {
-    // Pieces 0-2 are on disk in their own files, none of them open yet, so
-    // they are hashed from the disk and the page cache can't answer a read.
+    // Pieces 0-2 are already on disk, so they are hashed from disk.
     // Piece 3 is written. One worker, so the callbacks arrive in the order
     // the worker took the ops.
     auto const local_data = makeLocalData(
@@ -1486,7 +1459,7 @@ TEST_F(LocalDataWorkersTest, hashesTakeTurnsWithReadsAndWrites)
     EXPECT_TRUE(pumpUntil([&events]() { return std::size(events) == 4U; }));
     EXPECT_EQ((std::vector<std::string>{ "hashed 0", "read", "wrote", "hashed 1" }), events);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 // ---
@@ -1572,7 +1545,7 @@ TEST_F(LocalDataThreadlessTest, workWaitsForTheSessionThread)
     EXPECT_EQ(patternString(0U, FileSize), readFile("data.bin"));
     EXPECT_EQ(0U, local_data->enqueued_write_bytes());
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataThreadlessTest, aSeedReplaysItsSchedule)
@@ -1581,9 +1554,7 @@ TEST_F(LocalDataThreadlessTest, aSeedReplaysItsSchedule)
     static auto constexpr NWritten = size_t{ 8U };
     static auto constexpr NRead = size_t{ 3U };
 
-    // Eight blocks to write in two files, then three files to read. Each
-    // is read once and never written, so no file is open when its read
-    // arrives and the page cache answers none of them.
+    // Eight blocks to write in two files, then three files to read.
     auto const layout = makeDescriptor(
         { { "w0.bin", 4U * BlockSize },
           { "w1.bin", 4U * BlockSize },
@@ -1671,7 +1642,7 @@ TEST_F(LocalDataThreadlessTest, aSeedReplaysItsSchedule)
         EXPECT_EQ((2U * NWritten) + NRead + 4U, std::size(events));
         EXPECT_EQ(patternString(0U, 4U * BlockSize), readFile(dir + "/mine-moved/w0.bin"));
         EXPECT_EQ(patternString(4U * BlockSize, 4U * BlockSize), readFile(dir + "/mine-moved/w1.bin"));
-        tr::detail::shutdown(local_data);
+        shutdown(local_data);
         return events;
     };
 
@@ -1708,7 +1679,7 @@ TEST_F(LocalDataThreadlessTest, writesFinishOutOfOrder)
         runMarshaled();
         ASSERT_EQ(NWrites, std::size(order));
         reordered = !std::ranges::is_sorted(order);
-        tr::detail::shutdown(*local_data);
+        shutdown(*local_data);
     }
 
     EXPECT_TRUE(reordered);
@@ -1759,7 +1730,7 @@ TEST_F(LocalDataThreadlessTest, aLaneRunsItsJobsInOrder)
         EXPECT_EQ(4U, n_written) << seed;
         EXPECT_EQ(expected, removing) << seed;
         EXPECT_EQ(expected, removed) << seed;
-        tr::detail::shutdown(*local_data);
+        shutdown(*local_data);
     }
 }
 
@@ -1796,27 +1767,7 @@ TEST_F(LocalDataThreadlessTest, aPausedSessionThreadTakesNoStepsOfItsOwn)
     EXPECT_EQ(2U, n_done);
     EXPECT_EQ(patternString(0U, FileSize), readFile("data.bin"));
 
-    tr::detail::shutdown(*local_data);
-}
-
-TEST_F(LocalDataThreadlessTest, aCachedReadStillCompletesInline)
-{
-    auto const local_data = makeThreadless(makeDescriptor({ { "data.bin", BlockSize } }, BlockSize));
-    ASSERT_TRUE(tr_file_save(pathOf("data.bin"), patternString(0U, BlockSize)));
-    if (!canReadCached("data.bin")) {
-        GTEST_SKIP() << "this platform or filesystem can't read from the page cache alone";
-    }
-    openInPool(0U, "data.bin");
-
-    // rule 4: answered before read() returns, with no step taken
-    auto result = ReadResult{};
-    readInto(*local_data, 0U, BlockSize, result);
-    EXPECT_TRUE(result.done);
-    EXPECT_FALSE(result.error) << result.error;
-    EXPECT_EQ(patternString(0U, BlockSize), result.data);
-    EXPECT_EQ(1U, local_data->stats().cached_reads);
-
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataThreadlessTest, aCloseReachesTheShortLaneAheadOfALaterRemoval)
@@ -1856,7 +1807,7 @@ TEST_F(LocalDataThreadlessTest, aCloseReachesTheShortLaneAheadOfALaterRemoval)
     tr::detail::deliver(*local_data);
     EXPECT_TRUE(removed);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataThreadlessTest, shutdownDoesTheWorkThatIsWaiting)
@@ -1883,7 +1834,8 @@ TEST_F(LocalDataThreadlessTest, shutdownDoesTheWorkThatIsWaiting)
     EXPECT_FALSE(a.expired());
 
     // no thread will do any of it, so shutdown() does
-    tr::detail::shutdown(*local_data);
+    local_data->begin_shutdown();
+    shutdown(*local_data);
     EXPECT_EQ((std::vector<std::string>{ "wrote", "wrote", "moved" }), events);
     EXPECT_TRUE(a.expired());
     EXPECT_EQ(patternString(BlockSize, 2U * BlockSize), readFile("new/b.bin"));
@@ -1918,7 +1870,7 @@ TEST_F(LocalDataThreadlessTest, writesThatArriveDuringASweepWaitForTheNext)
     tr::test::runThreadlessDiskIo(*local_data);
     EXPECT_EQ((std::vector<size_t>{ 0U, 2U, 6U, 4U }), order);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataThreadlessTest, writesIssuedInOnePassCoalesceBeforeWorkersTakeThem)
@@ -1937,14 +1889,12 @@ TEST_F(LocalDataThreadlessTest, writesIssuedInOnePassCoalesceBeforeWorkersTakeTh
     EXPECT_EQ(4U, local_data->stats().blocks_written);
     EXPECT_EQ(1U, local_data->stats().write_runs);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataThreadlessTest, readsThatArriveDuringASweepWaitForTheNext)
 {
-    // Blocks 0, 2 and 4 each start a file of their own, so none is open
-    // yet and the page cache answers none. One worker, so the callbacks
-    // arrive in the order the disk was used.
+    // One worker, so the callbacks arrive in the order the disk was used.
     auto const local_data = makeThreadless(
         makeDescriptor({ { "a.bin", 2U * BlockSize }, { "b.bin", 2U * BlockSize }, { "c.bin", 2U * BlockSize } }, BlockSize),
         1U);
@@ -1982,7 +1932,7 @@ TEST_F(LocalDataThreadlessTest, readsThatArriveDuringASweepWaitForTheNext)
     tr::test::runThreadlessDiskIo(*local_data);
     EXPECT_EQ((std::vector<size_t>{ 0U, 4U, 2U }), order);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataThreadlessTest, aMoveThatOnlyRenamesStaysOffTheLongLane)
@@ -2016,7 +1966,7 @@ TEST_F(LocalDataThreadlessTest, aMoveThatOnlyRenamesStaysOffTheLongLane)
     EXPECT_TRUE(moved);
     EXPECT_FALSE(tr::detail::step(*local_data));
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataThreadlessTest, aMoveThatCopiesDoesntHoldUpOneThatOnlyRenames)
@@ -2084,7 +2034,7 @@ TEST_F(LocalDataThreadlessTest, aMoveThatCopiesDoesntHoldUpOneThatOnlyRenames)
     EXPECT_TRUE(tr_sys_path_exists(tr_pathbuf{ copy_target, "/data.bin"sv }));
     EXPECT_FALSE(tr_sys_path_exists(pathOf("data.bin")));
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 // A closing session cancels the reads that no worker has started,
@@ -2182,7 +2132,7 @@ TEST_F(LocalDataThreadlessTest, activityShowsQueuedWorkAndWhatTheThreadsAreDoing
     EXPECT_EQ(0U, after.queued_write_bytes);
     EXPECT_TRUE(std::empty(after.in_flight));
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataThreadlessTest, aVerifyWaitsUntilNothingElseDoes)
@@ -2207,7 +2157,7 @@ TEST_F(LocalDataThreadlessTest, aVerifyWaitsUntilNothingElseDoes)
     tr::test::runThreadlessDiskIo(*local_data);
     EXPECT_EQ((std::vector<std::string>{ "hashed", "verified" }), events);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataThreadlessTest, aVerifyCarriesItsHashAcrossSpans)
@@ -2238,7 +2188,7 @@ TEST_F(LocalDataThreadlessTest, aVerifyCarriesItsHashAcrossSpans)
     EXPECT_TRUE(pumpUntil([&digest] { return digest.has_value(); }));
     EXPECT_EQ(tr_sha1::digest(patternString(0U, FileSize)), digest);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 // A span of several pieces hashes each one that ends in it. The span can
@@ -2286,7 +2236,7 @@ TEST_F(LocalDataThreadlessTest, aSpanHashesEachPieceThatEndsInIt)
     EXPECT_TRUE(pumpUntil([&done] { return done; }));
     EXPECT_EQ(expected, hashes);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 // Or a busy disk would hold the verify, and the barriers behind it, forever.
@@ -2320,7 +2270,7 @@ TEST_F(LocalDataThreadlessTest, aVerifyGetsATurnUnderSteadyLoad)
     EXPECT_EQ(9U, n_turns);
 
     tr::test::runThreadlessDiskIo(*local_data);
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataThreadlessTest, aVerifyPassesOverWrittenBlocks)
@@ -2344,7 +2294,7 @@ TEST_F(LocalDataThreadlessTest, aVerifyPassesOverWrittenBlocks)
     tr::test::runThreadlessDiskIo(*local_data);
     EXPECT_EQ(1U, local_data->stats().hashes_from_buffers);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 // The verify reads the span again a piece at a time, carrying the same hash.
@@ -2371,7 +2321,7 @@ TEST_F(LocalDataThreadlessTest, anUnreadableSpanHandsItsHashBackAsItWas)
     tr::test::runThreadlessDiskIo(*local_data);
     EXPECT_TRUE(called);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 // A move, removal, or rename is queued until a lane starts its disk work.
@@ -2431,7 +2381,7 @@ TEST_F(LocalDataThreadlessTest, activityCountsAdminWorkWaitingOnALane)
     EXPECT_TRUE(moved);
     EXPECT_TRUE(tr_sys_path_exists(pathOf("moved/data.bin")));
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataThreadlessTest, syncFileSuffixClosesAndRenamesOnShortLaneWithoutBlockingOtherFiles)
@@ -2482,7 +2432,7 @@ TEST_F(LocalDataThreadlessTest, syncFileSuffixClosesAndRenamesOnShortLaneWithout
     EXPECT_FALSE(read_a.error) << read_a.error;
     EXPECT_EQ(patternString(0U, BlockSize), read_a.data);
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataThreadlessTest, syncPartialSuffixesUpdatesEveryFileOnShortLane)
@@ -2513,7 +2463,7 @@ TEST_F(LocalDataThreadlessTest, syncPartialSuffixesUpdatesEveryFileOnShortLane)
     EXPECT_TRUE(tr_sys_path_exists(pathOf("b.bin.part")));
     EXPECT_FALSE(tr_sys_path_exists(pathOf("b.bin")));
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataThreadlessTest, renameRenamesAcrossSplitSearchPaths)
@@ -2546,7 +2496,7 @@ TEST_F(LocalDataThreadlessTest, renameRenamesAcrossSplitSearchPaths)
     EXPECT_FALSE(tr_sys_path_exists(pathOf("dl/top")));
     EXPECT_FALSE(tr_sys_path_exists(pathOf("inc/top")));
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
 }
 
 TEST_F(LocalDataThreadlessTest, renameThatFailsUnderOneSearchPathUndoesTheOthers)
@@ -2580,5 +2530,151 @@ TEST_F(LocalDataThreadlessTest, renameThatFailsUnderOneSearchPathUndoesTheOthers
     EXPECT_TRUE(tr_sys_path_exists(pathOf("inc/top/b.bin")));
     EXPECT_FALSE(tr_sys_path_exists(pathOf("dl/sub/renamed")));
 
-    tr::detail::shutdown(*local_data);
+    shutdown(*local_data);
+}
+
+TEST_F(LocalDataWorkersTest, retainedBlocksStraddlingPieceRespectsStoredBytesCap)
+{
+    static auto constexpr PieceSize = uint32_t{ 24576U }; // 1.5 blocks; block 1 straddles pieces 0 and 1
+    auto const info = tr_block_info{ 3U * BlockSize, PieceSize };
+
+    auto const make_block = [](uint8_t const fill) {
+        auto data = std::make_unique<tr::BlockData>();
+        data->resize(BlockSize);
+        std::ranges::fill(*data, fill);
+        return data;
+    };
+
+    // Each piece is 24 KiB, but storing both of its 16 KiB blocks takes 32 KiB.
+    // A 24 KiB cap cannot hold the piece, so stashing skips it.
+    auto retained = tr::RetainedBlocks{ PieceSize };
+    auto items = std::array{
+        tr::RetainedBlocks::StashItem{ .block = 0U, .data = make_block(1U) },
+        tr::RetainedBlocks::StashItem{ .block = 1U, .data = make_block(2U) },
+    };
+    retained.stash_batch(TorId, info, items);
+    EXPECT_TRUE(std::empty(retained.take(TorId, 0U)));
+
+    // Raising capacity to 32 KiB lets one straddling piece fit.
+    retained.set_capacity(2U * BlockSize);
+    items = {
+        tr::RetainedBlocks::StashItem{ .block = 0U, .data = make_block(3U) },
+        tr::RetainedBlocks::StashItem{ .block = 1U, .data = make_block(4U) },
+    };
+    retained.stash_batch(TorId, info, items);
+    auto const piece0 = retained.take(TorId, 0U);
+    ASSERT_EQ(2U, std::size(piece0));
+    EXPECT_EQ(3U, piece0[0]->data()[0]);
+    EXPECT_EQ(4U, piece0[1]->data()[0]);
+
+    // With 64 KiB, stashing all three blocks retains both pieces and clones
+    // straddling block 1 cleanly into each piece entry.
+    retained.set_capacity(4U * BlockSize);
+    auto all_items = std::array{
+        tr::RetainedBlocks::StashItem{ .block = 0U, .data = make_block(5U) },
+        tr::RetainedBlocks::StashItem{ .block = 1U, .data = make_block(6U) },
+        tr::RetainedBlocks::StashItem{ .block = 2U, .data = make_block(7U) },
+    };
+    retained.stash_batch(TorId, info, all_items);
+    auto const p0 = retained.take(TorId, 0U);
+    auto const p1 = retained.take(TorId, 1U);
+    ASSERT_EQ(2U, std::size(p0));
+    ASSERT_EQ(2U, std::size(p1));
+    EXPECT_EQ(5U, p0[0]->data()[0]);
+    EXPECT_EQ(6U, p0[1]->data()[0]);
+    EXPECT_EQ(6U, p1[0]->data()[0]);
+    EXPECT_EQ(7U, p1[1]->data()[0]);
+
+    // With room for only one complete straddling piece, completing piece 0 and
+    // then piece 1 in the same batch evicts the older piece 0 and keeps piece 1.
+    retained.set_capacity(3U * BlockSize);
+    all_items = {
+        tr::RetainedBlocks::StashItem{ .block = 0U, .data = make_block(8U) },
+        tr::RetainedBlocks::StashItem{ .block = 1U, .data = make_block(9U) },
+        tr::RetainedBlocks::StashItem{ .block = 2U, .data = make_block(10U) },
+    };
+    retained.stash_batch(TorId, info, all_items);
+    EXPECT_TRUE(std::empty(retained.take(TorId, 0U)));
+    auto const kept_p1 = retained.take(TorId, 1U);
+    ASSERT_EQ(2U, std::size(kept_p1));
+    EXPECT_EQ(9U, kept_p1[0]->data()[0]);
+    EXPECT_EQ(10U, kept_p1[1]->data()[0]);
+
+    // Incomplete pieces are evicted ahead of complete pieces even on aligned pieces.
+    auto const aligned_info = tr_block_info{ 4U * BlockSize, 2U * BlockSize };
+    retained.set_capacity(2U * BlockSize);
+    all_items = {
+        tr::RetainedBlocks::StashItem{ .block = 0U, .data = make_block(11U) },
+        tr::RetainedBlocks::StashItem{ .block = 1U, .data = make_block(12U) },
+        tr::RetainedBlocks::StashItem{ .block = 2U, .data = make_block(13U) },
+    };
+    retained.stash_batch(TorId, aligned_info, all_items);
+    auto const kept_aligned_p0 = retained.take(TorId, 0U);
+    ASSERT_EQ(2U, std::size(kept_aligned_p0));
+    EXPECT_EQ(11U, kept_aligned_p0[0]->data()[0]);
+    EXPECT_EQ(12U, kept_aligned_p0[1]->data()[0]);
+    EXPECT_TRUE(std::empty(retained.take(TorId, 1U)));
+}
+
+TEST_F(LocalDataWorkersTest, readBufferPoolReusesAcrossVaryingRunSizesAndFallback)
+{
+    auto const desc = makeDescriptor({ { "a.bin", 4U * BlockSize }, { "b.bin", 4U * BlockSize } }, 4U * BlockSize);
+    createFileWithContents(pathOf("a.bin"), patternString(0U, 4U * BlockSize));
+    createFileWithContents(pathOf("b.bin"), patternString(4U * BlockSize, 4U * BlockSize));
+    auto const local_data = makeLocalData(desc, 2U);
+
+    auto const read_blocks = [&](std::vector<size_t> const& begins) {
+        auto results = std::make_shared<std::vector<ReadResult>>(std::size(begins));
+        for (auto i = size_t{}; i < std::size(begins); ++i) {
+            local_data->read(
+                TorId,
+                { .begin = begins[i], .end = begins[i] + BlockSize },
+                [results, i](tr_torrent_id_t, tr_byte_span_t, tr_error const& error, std::span<uint8_t const> const data) {
+                    fillReadResult((*results)[i], error, data);
+                });
+        }
+        EXPECT_TRUE(pumpUntil([results] { return std::ranges::all_of(*results, &ReadResult::done); }));
+        return results;
+    };
+
+    // Exercise growing run sizes (1 -> 2 -> 4 -> 1 blocks) through the read buffer pool.
+    for (
+        auto const& batch : {
+            std::vector<size_t>{ 0U },
+            std::vector<size_t>{ 0U, BlockSize },
+            std::vector<size_t>{ 0U, BlockSize, 2U * BlockSize, 3U * BlockSize },
+            std::vector<size_t>{ 2U * BlockSize },
+        }) {
+        auto const results = read_blocks(batch);
+        for (auto i = size_t{}; i < std::size(batch); ++i) {
+            EXPECT_FALSE((*results)[i].error) << (*results)[i].error;
+            EXPECT_EQ(patternString(batch[i], BlockSize), (*results)[i].data);
+        }
+    }
+
+    // Remove b.bin so a merged read spanning a.bin and b.bin falls back to per-block reads.
+    auto const closed = std::make_shared<bool>(false);
+    local_data->close_torrent(TorId, [closed](tr_torrent_id_t) { *closed = true; });
+    EXPECT_TRUE(pumpUntil([closed] { return *closed; }));
+    ASSERT_TRUE(tr_sys_path_remove(pathOf("b.bin")));
+
+    auto const mixed = std::vector<size_t>{ BlockSize, 2U * BlockSize, 3U * BlockSize, 4U * BlockSize, 5U * BlockSize };
+    auto const mixed_results = read_blocks(mixed);
+    for (auto i = size_t{}; i < 3U; ++i) {
+        EXPECT_FALSE((*mixed_results)[i].error) << (*mixed_results)[i].error;
+        EXPECT_EQ(patternString(mixed[i], BlockSize), (*mixed_results)[i].data);
+    }
+    for (auto i = size_t{ 3U }; i < std::size(mixed); ++i) {
+        EXPECT_TRUE((*mixed_results)[i].error);
+    }
+
+    // Subsequent merged reads on a.bin continue to reuse the pool cleanly.
+    auto const after = std::vector<size_t>{ 0U, BlockSize, 2U * BlockSize, 3U * BlockSize };
+    auto const after_results = read_blocks(after);
+    for (auto i = size_t{}; i < std::size(after); ++i) {
+        EXPECT_FALSE((*after_results)[i].error) << (*after_results)[i].error;
+        EXPECT_EQ(patternString(after[i], BlockSize), (*after_results)[i].data);
+    }
+
+    shutdown(*local_data);
 }

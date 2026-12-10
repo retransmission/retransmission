@@ -158,9 +158,14 @@ private:
         Opening& operator=(Opening&&) = delete;
         ~Opening();
 
+        // Takes ownership of a lock on `owner_.mutex_`. Removes the entry,
+        // unlocks it, and wakes any thread waiting on this path.
+        void release(std::unique_lock<std::mutex> lock) noexcept;
+
     private:
         tr_open_files& owner_;
         Paths::iterator path_;
+        bool active_ = true;
     };
 
     [[nodiscard]] static Key make_key(tr_torrent_id_t tor_id, tr_file_index_t file_num) noexcept
@@ -168,18 +173,18 @@ private:
         return std::make_pair(tor_id, file_num);
     }
 
-    static constexpr size_t MaxOpenFiles = 32U;
+    static constexpr size_t MaxOpenFiles = 64U;
 
     Preallocate const preallocate_;
 
-    // Guards pool_ and opening_. File initialization runs outside the lock,
-    // and so does every close: a close can flush the file to a slow disk,
-    // and the session thread takes this lock for each read it tries to
-    // answer from the page cache. So nothing drops what may be the last
-    // reference to a file while holding the lock.
+    // Guards pool_ and opening_. File initialization and close run outside
+    // the lock: a close can flush dirty pages to a slow disk, and the
+    // session thread takes this lock to detach files on close. Nothing
+    // drops what may be the last reference to a file while holding the lock.
     std::mutex mutex_;
     std::condition_variable opening_cv_;
     Paths opening_;
+    size_t opening_waiters_ = 0U;
     tr_lru_cache<Key, Handle, MaxOpenFiles> pool_;
 
     std::atomic<size_t> n_files_created_ = 0U;

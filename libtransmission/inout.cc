@@ -18,6 +18,7 @@
 #include "libtransmission/error.h"
 #include "libtransmission/file.h"
 #include "libtransmission/inout.h"
+#include "libtransmission/local-data.h"
 #include "libtransmission/log.h"
 #include "libtransmission/open-files.h"
 #include "libtransmission/profile.h"
@@ -34,25 +35,37 @@ using namespace std::literals;
 namespace
 {
 
-// Calls `fn(file_index, file_offset, done, n_bytes)` for each file's share
-// of torrent bytes [begin, begin + len), in order. `done` counts the bytes
-// before that share. Stops, and returns false, when `fn` returns false.
-template<typename Fn>
-bool for_each_file_chunk(tr::StorageDescriptor const& desc, uint64_t const begin, uint64_t const len, Fn const& fn)
+// Calls `fn(file_index, file_offset, chunk, error)` for each file's share
+// of `buf`, which holds torrent bytes from `begin` on, in order, until one
+// sets `error`. Returns that error, or EINVAL if `buf` ends past the torrent.
+template<typename Byte, typename Fn>
+[[nodiscard]] tr_error for_each_file_chunk(
+    tr::StorageDescriptor const& desc,
+    uint64_t const begin,
+    std::span<Byte> const buf,
+    Fn const& fn)
 {
+    if (std::empty(buf)) {
+        return {};
+    }
+
+    if (begin + std::size(buf) > desc.block_info.total_size()) {
+        return tr_error::from_errno(EINVAL);
+    }
+
+    auto error = tr_error{};
     auto [file_index, file_offset] = desc.fpm.file_offset(begin);
-    for (auto done = uint64_t{}; done < len;) {
-        auto const n_bytes = std::min<uint64_t>(len - done, desc.files.file_size(file_index) - file_offset);
-        if (!fn(file_index, file_offset, done, n_bytes)) {
-            return false;
-        }
+    for (auto done = size_t{}; done < std::size(buf) && !error;) {
+        auto const n_bytes = static_cast<size_t>(
+            std::min<uint64_t>(std::size(buf) - done, desc.files.file_size(file_index) - file_offset));
+        fn(file_index, file_offset, buf.subspan(done, n_bytes), error);
 
         done += n_bytes;
         ++file_index;
         file_offset = 0U;
     }
 
-    return true;
+    return error;
 }
 
 bool read_entire_buf(tr_sys_file_t const fd, uint64_t file_offset, std::span<uint8_t> buf, tr_error& error)
@@ -241,54 +254,12 @@ tr_error tr_ioRead(
     bool const verify)
 {
     TR_PROFILE_SCOPE("disk.read_block");
-    if (std::empty(setme)) {
-        return {};
-    }
-
-    if (begin + std::size(setme) > desc.block_info.total_size()) {
-        return tr_error::from_errno(EINVAL);
-    }
-
-    auto error = tr_error{};
-    for_each_file_chunk(
-        desc,
-        begin,
-        std::size(setme),
-        [&](tr_file_index_t const file_index, uint64_t const file_offset, uint64_t const done, uint64_t const n_bytes) {
-            read_bytes(desc, open_files, file_index, file_offset, setme.subspan(done, n_bytes), verify, error);
-            return !error;
-        });
-
-    return error;
-}
-
-bool tr_ioReadCached(
-    tr::StorageDescriptor const& desc,
-    tr_open_files& open_files,
-    uint64_t const begin,
-    std::span<uint8_t> const setme)
-{
-    if (!tr_sys_file_can_read_cached() || std::empty(setme) || begin + std::size(setme) > desc.block_info.total_size()) {
-        return false;
-    }
-
     return for_each_file_chunk(
         desc,
         begin,
-        std::size(setme),
-        [&](tr_file_index_t const file_index, uint64_t const file_offset, uint64_t const done, uint64_t const n_bytes) {
-            if (n_bytes == 0U) {
-                return true;
-            }
-
-            // Only a file that's already open: opening one can wait on the disk.
-            auto const file = open_files.get(desc.id, file_index, false);
-            if (!file) {
-                return false;
-            }
-
-            auto const io_lock = file->io_lock();
-            return tr_sys_file_read_cached_at(file->fd(), std::data(setme) + done, n_bytes, file_offset);
+        setme,
+        [&](tr_file_index_t const file_index, uint64_t const file_offset, std::span<uint8_t> const chunk, tr_error& error) {
+            read_bytes(desc, open_files, file_index, file_offset, chunk, verify, error);
         });
 }
 
@@ -299,25 +270,14 @@ tr_error tr_ioWrite(
     std::span<uint8_t const> const writeme)
 {
     TR_PROFILE_SCOPE("disk.write_block");
-    if (std::empty(writeme)) {
-        return {};
-    }
-
-    if (begin + std::size(writeme) > desc.block_info.total_size()) {
-        return tr_error::from_errno(EINVAL);
-    }
-
-    auto error = tr_error{};
-    for_each_file_chunk(
+    return for_each_file_chunk(
         desc,
         begin,
-        std::size(writeme),
-        [&](tr_file_index_t const file_index, uint64_t const file_offset, uint64_t const done, uint64_t const n_bytes) {
-            write_bytes(desc, open_files, file_index, file_offset, writeme.subspan(done, n_bytes), error);
-            return !error;
-        });
-
-    return error;
+        writeme,
+        [&](tr_file_index_t const file_index,
+            uint64_t const file_offset,
+            std::span<uint8_t const> const chunk,
+            tr_error& error) { write_bytes(desc, open_files, file_index, file_offset, chunk, error); });
 }
 
 tr_error tr_ioRecalculateHash(
@@ -325,7 +285,7 @@ tr_error tr_ioRecalculateHash(
     tr_open_files& open_files,
     tr_piece_index_t const piece,
     tr_sha1_digest_t& setme,
-    std::span<uint8_t> scratch)
+    std::vector<uint8_t>& scratch)
 {
     TR_PROFILE_SCOPE("disk.recalculate_piece_hash");
     auto const& block_info = desc.block_info;
@@ -335,22 +295,20 @@ tr_error tr_ioRecalculateHash(
 
     auto const [begin_byte, end_byte] = block_info.byte_span_for_piece(piece);
 
-    static auto constexpr DefaultChunkSize = size_t{ 256U * 1024U };
-    auto owned = std::vector<uint8_t>{};
-    if (std::empty(scratch)) {
-        owned.resize(static_cast<size_t>(std::min<uint64_t>(end_byte - begin_byte, DefaultChunkSize)));
-        scratch = owned;
+    auto const chunk_bytes = static_cast<size_t>(
+        std::min<uint64_t>(end_byte - begin_byte, tr::LocalData::max_hash_span_bytes()));
+    if (std::size(scratch) < chunk_bytes) {
+        scratch.resize(chunk_bytes);
     }
 
     auto sha = tr_sha1{};
     for (auto pos = begin_byte; pos < end_byte;) {
-        auto const n_bytes = static_cast<size_t>(std::min<uint64_t>(end_byte - pos, std::size(scratch)));
-        auto const chunk = scratch.first(n_bytes);
+        auto const chunk = std::span{ scratch }.first(static_cast<size_t>(std::min<uint64_t>(end_byte - pos, chunk_bytes)));
         if (auto error = tr_ioRead(desc, open_files, pos, chunk); error) {
             return error;
         }
         sha.add(chunk);
-        pos += n_bytes;
+        pos += std::size(chunk);
     }
 
     setme = sha.finish();

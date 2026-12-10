@@ -78,8 +78,6 @@ services:
       - --write-iops
       - "${WRITE_IOPS:-0}"
       # The syscall shim's settings, and the leechers' piece order.
-      - --inline-reads
-      - "${INLINE_READS:-on}"
       - --sequential
       - "${SEQUENTIAL:-0}"
       - --sync-on-close

@@ -26,14 +26,10 @@ race:tr_torrentUseSessionLimits(
 # TSan: `tr_torrentSetLocation()` progress is an unsynchronized `int volatile*`
 race:tr_torrent::set_location_in_session_thread
 
-# TSan: `log_level` is a plain global that every thread reads
-race:tr_logLevelIsActive
-
 # --- The web thread
 
 # TSan: Webseed download progress runs on the web thread
 race:tr_webseed_task::
-race:ConnectionLimiter::
 
 # --- Two sessions in one process, which only tests create
 

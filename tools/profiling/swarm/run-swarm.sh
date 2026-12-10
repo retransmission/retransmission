@@ -5,7 +5,7 @@ DIRECTION="${DIRECTION:-upload}"
 # Each direction refuses the other's settings rather than ignore them.
 case "$DIRECTION" in
     upload) other_direction=(SEEDS SEED_UPLOAD_MBIT FAST_SEED_UPLOAD_MBIT SYNC_ON_CLOSE WRITE_PACE_MIB_PER_SECOND) ;;
-    download) other_direction=(LEECHERS LEECHER_DOWNLOAD_MBIT SEED_CLIENT EVICT_CACHE INLINE_READS SEQUENTIAL) ;;
+    download) other_direction=(LEECHERS LEECHER_DOWNLOAD_MBIT SEED_CLIENT EVICT_CACHE SEQUENTIAL) ;;
     *) echo 'Direction must be upload or download' >&2; exit 1 ;;
 esac
 for name in "${other_direction[@]}"; do
@@ -26,7 +26,6 @@ SEED_VERIFY_MODE="${SEED_VERIFY_MODE:-fast}"
 SIZE_MIB="${SIZE_MIB:-1024}"
 FILES="${FILES:-1}"
 SEEDS="${SEEDS:-4}"
-INLINE_READS="${INLINE_READS:-on}"
 SYNC_ON_CLOSE="${SYNC_ON_CLOSE:-0}"
 SEQUENTIAL="${SEQUENTIAL:-0}"
 while (( $# )); do
@@ -50,10 +49,10 @@ while (( $# )); do
         --help|-h)
             echo "Usage: bash tools/profiling/swarm/run-swarm.sh [--block-profiling ON|OFF] [--disk-io-workers 0..64] [--encryption preferred|allowed|required] [--storage tmpfs|bind]"
             echo "Also: DIRECTION=upload|download PEER_TRANSPORT=tcp|utp|both SIZE_MIB FILES=1..10000 PIECE_SIZE_KIB SEED_VERIFY_MODE TIMEOUT BUILD_JOBS WORK_DIRECTORY"
-            echo "Upload: LEECHERS=1..50 LEECHER_DOWNLOAD_MBIT SEED_CLIENT=retransmission|libtorrent EVICT_CACHE=0|1 INLINE_READS=on|off SEQUENTIAL=0|1"
+            echo "Upload: LEECHERS=1..50 LEECHER_DOWNLOAD_MBIT SEED_CLIENT=retransmission|libtorrent EVICT_CACHE=0|1 SEQUENTIAL=0|1"
             echo "Download: SEEDS=1..50 SEED_UPLOAD_MBIT FAST_SEED_UPLOAD_MBIT SYNC_ON_CLOSE=0|1 WRITE_PACE_MIB_PER_SECOND"
-            echo "Shim: IO_DELAY_MS, and INLINE_READS, SYNC_ON_CLOSE, WRITE_PACE_MIB_PER_SECOND above"
-            echo "Daemon limits: DAEMON_MEMORY_MIB DAEMON_CPUS; with bind storage READ_MIB_PER_SECOND READ_IOPS (and EVICT_CACHE=1 or DAEMON_MEMORY_MIB), and with SYNC_ON_CLOSE=1 and FILES above 32 WRITE_MIB_PER_SECOND WRITE_IOPS"
+            echo "Shim: IO_DELAY_MS, and SYNC_ON_CLOSE, WRITE_PACE_MIB_PER_SECOND above"
+            echo "Daemon limits: DAEMON_MEMORY_MIB DAEMON_CPUS; with bind storage READ_MIB_PER_SECOND READ_IOPS (and EVICT_CACHE=1 or DAEMON_MEMORY_MIB), and with SYNC_ON_CLOSE=1 and FILES above 64 WRITE_MIB_PER_SECOND WRITE_IOPS"
             exit 0
             ;;
         *)
@@ -132,14 +131,6 @@ case "$SEED_VERIFY_MODE" in
     fast|full) ;;
     *) echo 'Seed verify mode must be fast or full' >&2; exit 1 ;;
 esac
-case "$INLINE_READS" in
-    on|off) ;;
-    *) echo 'Inline reads must be on or off' >&2; exit 1 ;;
-esac
-if [[ "$INLINE_READS" == off && "$SEED_CLIENT" != retransmission ]]; then
-    echo 'INLINE_READS=off applies to our daemon, not to the baseline seed' >&2
-    exit 1
-fi
 case "$SEQUENTIAL" in
     0|1) ;;
     *) echo 'Sequential must be 0 or 1' >&2; exit 1 ;;
@@ -153,7 +144,7 @@ if [[ "$EVICT_CACHE" == 1 && "$SEED_VERIFY_MODE" != full ]]; then
     exit 1
 fi
 export DIRECTION BLOCK_PROFILING DISK_IO_WORKERS PEER_ENCRYPTION PEER_TRANSPORT WORK_STORAGE LEECHERS SEED_CLIENT EVICT_CACHE \
-    SEED_VERIFY_MODE SIZE_MIB FILES SEEDS INLINE_READS SYNC_ON_CLOSE SEQUENTIAL WRITE_PACE_MIB_PER_SECOND IO_DELAY_MS \
+    SEED_VERIFY_MODE SIZE_MIB FILES SEEDS SYNC_ON_CLOSE SEQUENTIAL WRITE_PACE_MIB_PER_SECOND IO_DELAY_MS \
     LEECHER_DOWNLOAD_MBIT
 
 cd "$(dirname "$0")/../../.."
@@ -188,7 +179,7 @@ if [[ "$DIRECTION" == download ]]; then
     echo "Swarm settings: DIRECTION=download SEEDS=$SEEDS SEED_UPLOAD_MBIT=${SEED_UPLOAD_MBIT:-none} FAST_SEED_UPLOAD_MBIT=${FAST_SEED_UPLOAD_MBIT:-none} BLOCK_PROFILING=$BLOCK_PROFILING DISK_IO_WORKERS=$DISK_IO_WORKERS PEER_ENCRYPTION=$PEER_ENCRYPTION PEER_TRANSPORT=$PEER_TRANSPORT WORK_STORAGE=$WORK_STORAGE SEED_VERIFY_MODE=$SEED_VERIFY_MODE SYNC_ON_CLOSE=$SYNC_ON_CLOSE WRITE_PACE_MIB_PER_SECOND=${WRITE_PACE_MIB_PER_SECOND:-none} IO_DELAY_MS=${IO_DELAY_MS:-none}"
 else
     scale_args=(--scale "leecher=$LEECHERS")
-    echo "Swarm settings: SEED_CLIENT=$SEED_CLIENT LEECHERS=$LEECHERS LEECHER_DOWNLOAD_MBIT=${LEECHER_DOWNLOAD_MBIT:-none} BLOCK_PROFILING=$BLOCK_PROFILING DISK_IO_WORKERS=$DISK_IO_WORKERS PEER_ENCRYPTION=$PEER_ENCRYPTION PEER_TRANSPORT=$PEER_TRANSPORT WORK_STORAGE=$WORK_STORAGE EVICT_CACHE=$EVICT_CACHE SEED_VERIFY_MODE=$SEED_VERIFY_MODE INLINE_READS=$INLINE_READS SEQUENTIAL=$SEQUENTIAL IO_DELAY_MS=${IO_DELAY_MS:-none}"
+    echo "Swarm settings: SEED_CLIENT=$SEED_CLIENT LEECHERS=$LEECHERS LEECHER_DOWNLOAD_MBIT=${LEECHER_DOWNLOAD_MBIT:-none} BLOCK_PROFILING=$BLOCK_PROFILING DISK_IO_WORKERS=$DISK_IO_WORKERS PEER_ENCRYPTION=$PEER_ENCRYPTION PEER_TRANSPORT=$PEER_TRANSPORT WORK_STORAGE=$WORK_STORAGE EVICT_CACHE=$EVICT_CACHE SEED_VERIFY_MODE=$SEED_VERIFY_MODE SEQUENTIAL=$SEQUENTIAL IO_DELAY_MS=${IO_DELAY_MS:-none}"
 fi
 
 # Limits on the daemon's container. Each is unset by default.
@@ -211,8 +202,8 @@ for name in WRITE_MIB_PER_SECOND WRITE_IOPS; do
         echo "$name needs SYNC_ON_CLOSE=1: it caps writeback, which only fdatasync() waits for" >&2
         exit 1
     fi
-    if [[ -v "$name" && "$FILES" -le 32 ]]; then
-        echo "$name needs FILES above 32: with fewer, the daemon closes, and so syncs, a file only once it completes, mostly at the end" >&2
+    if [[ -v "$name" && "$FILES" -le 64 ]]; then
+        echo "$name needs FILES above 64: with fewer, the daemon closes, and so syncs, a file only once it completes, mostly at the end" >&2
         exit 1
     fi
 done

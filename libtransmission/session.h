@@ -48,7 +48,6 @@
 #include "libtransmission/ip-cache.h"
 #include "libtransmission/local-data.h"
 #include "libtransmission/net.h" // for tr_port, tr_tos_t
-#include "libtransmission/open-files.h"
 #include "libtransmission/port-forwarding.h"
 #include "libtransmission/quark.h"
 #include "libtransmission/rpc-server.h"
@@ -64,16 +63,17 @@
 #include "libtransmission/tr-lpd.h"
 #include "libtransmission/types.h"
 #include "libtransmission/utils-ev.h"
-#include "libtransmission/verify.h"
 #include "libtransmission/web.h"
 
 [[nodiscard]] tr_peer_id_t tr_peerIdInit();
 
+class tr_open_files;
 class tr_peer_socket;
 struct tr_pex;
 struct tr_torrent;
 struct struct_utp_context;
 struct tr_variant;
+class tr_verifier;
 
 namespace tr::test
 {
@@ -453,6 +453,12 @@ public:
     using Settings = tr::SessionSettings;
 
     explicit tr_session(std::string_view config_dir, tr::Settings const& settings, tr_torrent_remove_func func);
+    ~tr_session();
+
+    tr_session(tr_session const&) = delete;
+    tr_session(tr_session&&) = delete;
+    tr_session& operator=(tr_session const&) = delete;
+    tr_session& operator=(tr_session&&) = delete;
 
     [[nodiscard]] std::string_view sessionId() const
     {
@@ -759,9 +765,9 @@ public:
 
     //
 
-    [[nodiscard]] constexpr auto& openFiles() noexcept
+    [[nodiscard]] tr_open_files& openFiles() noexcept
     {
-        return open_files_;
+        return *open_files_;
     }
 
     // Call after changing a setting that every torrent's storage
@@ -943,12 +949,7 @@ public:
     }
 
     // tr_open_files counts the files it creates, from any thread.
-    void collect_files_created() noexcept
-    {
-        if (auto const n = open_files_.take_files_created(); n > 0U) {
-            stats().add_files_created(n);
-        }
-    }
+    void collect_files_created() noexcept;
 
     // The incoming peer port that's been opened on the local machine
     // that Transmission is running on.
@@ -1228,10 +1229,10 @@ public:
         return settings().ratio_limit;
     }
 
-    // `has_local_data` is tr_torrent::has_any_local_data(), which the
-    // caller has already looked up
-    void verify_add(tr_torrent* tor, bool has_local_data);
-    void verify_remove(tr_torrent* tor);
+    [[nodiscard]] tr_verifier& verifier() noexcept
+    {
+        return *verifier_;
+    }
 
     void fetch(tr_web::FetchOptions&& options) const
     {
@@ -1498,7 +1499,7 @@ private:
 
     tr_session_id session_id_;
 
-    tr_open_files open_files_;
+    std::unique_ptr<tr_open_files> const open_files_;
 
     tr::Blocklists blocklists_;
 
@@ -1546,7 +1547,7 @@ private:
 
 public:
     // depends-on: open_files_, torrents_
-    tr::LocalData local_data{ open_files_, storage_descriptor_provider() };
+    tr::LocalData local_data{ *open_files_, storage_descriptor_provider() };
 
     // How `tr_torrentRemove()` deletes local data; empty means `tr_sys_path_remove()`.
     // Set at init and never changed, so any thread may read it.
@@ -1624,7 +1625,7 @@ private:
     std::unique_ptr<tr::Timer> save_timer_;
 
     // depends-on: local_data, timer_maker_, session_mutex_
-    tr_verifier verifier_{ local_data, *timer_maker_, session_mutex_ };
+    std::unique_ptr<tr_verifier> const verifier_;
 
 public:
     std::unique_ptr<tr::Timer> utp_timer;

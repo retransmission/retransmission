@@ -27,6 +27,7 @@
 
 #include <sigslot/signal.hpp>
 
+#include <small/set.hpp>
 #include <small/vector.hpp>
 
 #include "libtransmission/announce-list.h"
@@ -45,7 +46,6 @@
 #include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/types.h"
-#include "libtransmission/verify.h"
 
 struct tr_torrent_builder;
 class tr_swarm;
@@ -73,6 +73,8 @@ class RenameTest_multifileTorrent_Test;
 class RenameTest_singleFilenameTorrent_Test;
 class TorrentDiskIoTest_hashResultForInvalidatedPieceIsDropped_Test;
 class TorrentDiskIoTest_lazyCheckOfALostPieceIsDropped_Test;
+class TorrentDiskIoTest_stoppingCancelsInFlightLazyPieceCheckAndClosesFiles_Test;
+class TorrentDiskIoTest_canceledLazyPieceCheckDoesNotSettleLaterWaiter_Test;
 class TorrentDiskIoWorkersTest_cancelledVerificationRestoresDeferredPieceHashes_Test;
 class UploadTest;
 
@@ -160,32 +162,6 @@ struct tr_torrent {
     private:
         uint64_t prev_ = {};
         uint64_t cur_ = {};
-    };
-
-    // tr_verifier removes it before the torrent is freed.
-    class VerifyMediator : public tr_verifier::Mediator
-    {
-    public:
-        explicit VerifyMediator(tr_torrent* const tor, bool const has_local_data)
-            : tor_{ tor }
-            , has_local_data_{ has_local_data }
-        {
-        }
-
-        ~VerifyMediator() override = default;
-
-        [[nodiscard]] tr_torrent_id_t id() const override;
-        [[nodiscard]] tr_block_info const& block_info() const override;
-        [[nodiscard]] tr_byte_span_t file_span(uint64_t byte) const override;
-
-        void on_verify_started() override;
-        void on_piece_hashed(tr_piece_index_t piece, std::optional<tr_sha1_digest_t> const& hash) override;
-        void on_verify_done(bool aborted) override;
-
-    private:
-        tr_torrent* const tor_;
-        bool const has_local_data_;
-        std::optional<time_t> time_started_;
     };
 
     // ---
@@ -383,9 +359,9 @@ struct tr_torrent {
     // True if the block is ours, or will be once its write or its
     // piece's hash finishes. Peers use this instead of has_block() to
     // tell whether they still need a block.
-    [[nodiscard]] constexpr auto has_block_or_pending(tr_block_index_t const block) const
+    [[nodiscard]] bool has_block_or_pending(tr_block_index_t const block) const
     {
-        return has_block(block) || blocks_pending_write_.test(block) || blocks_awaiting_hash_.test(block);
+        return has_block(block) || blocks_pending_write_.test(block) || blocks_awaiting_hash_.contains(block);
     }
 
     [[nodiscard]] auto has_blocks(tr_block_span_t span) const
@@ -561,10 +537,11 @@ struct tr_torrent {
     // metainfo.
     //
     // Dirs and file subpaths change inside disk-IO barriers, so no op in
-    // flight holds a stale layout. Wanted files, the preallocation mode,
-    // and the partial-file suffix may change at any time. They only decide
-    // how a missing file gets created, and an op in flight at worst
-    // creates it the old way.
+    // flight holds a stale layout, except that tr_torrentSetDownloadDir()
+    // changes the download dir at once, on the caller's thread. Wanted
+    // files, the preallocation mode, and the partial-file suffix may
+    // change at any time. They only decide how a missing file gets
+    // created, and an op in flight at worst creates it the old way.
     void invalidate_storage_descriptor() noexcept
     {
         auto const lock = std::scoped_lock{ storage_descriptor_mutex_ };
@@ -712,8 +689,6 @@ struct tr_torrent {
     // does the read, and a failed hash sets the torrent's local error.
     // `on_read` may run before this returns.
     void read_piece_data(tr_piece_index_t piece, uint32_t offset, uint32_t length, tr::LocalData::OnRead on_read);
-
-    void cancel_pending_verify();
 
     /// METAINFO - MAGNET
 
@@ -1066,8 +1041,8 @@ struct tr_torrent {
 
     // Call this when a block arrives from a peer.
     // Returns false if the block can't be saved now: we have it or are
-    // saving it, or the torrent is being verified, moved, renamed, or
-    // removed. Discard the data in that case.
+    // saving it, the torrent is being verified, or an admin op on the
+    // whole torrent is pending. Discard the data in that case.
     [[nodiscard]] bool on_block_received(tr_block_index_t block);
 
     // Writes a block that on_block_received() accepted.
@@ -1155,6 +1130,8 @@ struct tr_torrent {
 private:
     friend class tr::test::TorrentDiskIoTest_hashResultForInvalidatedPieceIsDropped_Test;
     friend class tr::test::TorrentDiskIoTest_lazyCheckOfALostPieceIsDropped_Test;
+    friend class tr::test::TorrentDiskIoTest_stoppingCancelsInFlightLazyPieceCheckAndClosesFiles_Test;
+    friend class tr::test::TorrentDiskIoTest_canceledLazyPieceCheckDoesNotSettleLaterWaiter_Test;
     friend class tr::test::TorrentDiskIoWorkersTest_cancelledVerificationRestoresDeferredPieceHashes_Test;
     friend bool tr_torrentSetMetainfoFromFile(tr_torrent* tor, tr_torrent_metainfo const* metainfo, char const* filename);
     friend tr_torrent* tr_torrentNew(tr_torrent_builder* builder, tr_torrent** setme_duplicate_of);
@@ -1284,8 +1261,12 @@ private:
     // Hashes pieces we just finished downloading and records the results.
     // An answer arrives later, by which time its piece may have been
     // invalidated and downloaded again. A token says which version of a
-    // piece was hashed, so a hash of an older version is dropped.
+    // piece was hashed, so a hash of an older version is dropped. While a
+    // verify is queued, it only records the tokens: see hash_tokens_.
     void test_pieces(std::span<tr_piece_index_t const> pieces);
+
+    // The blocks in `span` that are held back until a hash passes, in order.
+    [[nodiscard]] auto blocks_awaiting_hash_in(tr_block_span_t span) const;
 
     // True if each of the piece's blocks is written: counted, or held
     // back until the piece's hash passes.
@@ -1354,6 +1335,13 @@ private:
 
     void set_verify_state(VerifyState state);
 
+    // tr_verifier's view of the torrent. Defined in torrent.cc.
+    class VerifyMediator;
+
+    // Ends a verify, whether waiting for its close, queued, or running.
+    // The piece hashes it held back start.
+    void cancel_verify();
+
     [[nodiscard]] constexpr std::optional<tr::Values::Percent> verify_progress() const noexcept
     {
         if (verify_state_ != VerifyState::Active) {
@@ -1377,10 +1365,7 @@ private:
 
     // ---
 
-    void set_has_piece(tr_piece_index_t piece, bool has)
-    {
-        completion_.set_has_piece(piece, has);
-    }
+    void set_has_piece(tr_piece_index_t piece, bool has);
 
     constexpr void bump_date_changed(time_t when)
     {
@@ -1416,10 +1401,16 @@ private:
 
     using OnPieceChecked = std::function<void(bool ok)>;
 
+    struct PieceCheckWaiters {
+        uint64_t token = 0U;
+        std::vector<OnPieceChecked> waiters;
+    };
+
     // Hashes the piece as a tr::LocalData data op, and reports to
     // `on_checked`, maybe before this returns.
     void check_piece_lazily(tr_piece_index_t piece, OnPieceChecked on_checked);
-    void on_piece_checked(tr_piece_index_t piece, bool ok);
+    void on_piece_checked(tr_piece_index_t piece, uint64_t token, bool ok);
+    void cancel_piece_checks();
     void on_file_completed(tr_file_index_t file) const;
     void on_tracker_response(tr_tracker_event const* event);
 
@@ -1440,10 +1431,6 @@ private:
     // The two session-thread halves of rename_path(), on either side of the disk work.
     [[nodiscard]] tr_error check_rename(std::string_view oldpath, std::string_view newname) const;
     void apply_rename(std::string_view oldpath, std::string_view newname);
-
-    // Once done, move the files from the incomplete dir to the download dir,
-    // then run `on_moved` if the move succeeded or was unnecessary.
-    void leave_incomplete_dir(bool clear_killed_move, tr::LocalData::OnClose on_moved);
 
     // Moves a done torrent's files to where they end up, then runs the done step.
     // `after_kill` says a kill interrupted this move in an earlier session.
@@ -1470,18 +1457,21 @@ private:
     tr_bitfield blocks_pending_write_ = tr_bitfield{ 0 };
 
     // Written blocks that complete a piece whose hash hasn't passed.
-    // completion_ counts them once it passes, so it never counts a
-    // piece that might be bad.
-    tr_bitfield blocks_awaiting_hash_ = tr_bitfield{ 0 };
+    // completion_ counts them once no piece they belong to is being
+    // hashed, so it never counts a piece that might be bad.
+    small::set<tr_block_index_t> blocks_awaiting_hash_;
 
-    // which version of a piece each in-flight hash is checking.
-    // An entry lives only as long as its hash.
+    // Which version of a piece each hash is checking. An entry lives until
+    // its hash's result arrives or the piece loses a block. While a verify
+    // is queued, test_pieces() adds entries without starting their hashes;
+    // cancelling the verify starts them, and starting it drops them.
     std::unordered_map<tr_piece_index_t, uint64_t> hash_tokens_;
     uint64_t next_hash_token_ = 0U;
 
-    // Who's waiting on each piece's lazy check. A piece is hashed once,
-    // however many requests for it arrive meanwhile.
-    std::unordered_map<tr_piece_index_t, std::vector<OnPieceChecked>> piece_check_waiters_;
+    // Who's waiting on each piece's lazy check, tagged with a generation token
+    // so a canceled check's result can't settle a later check's waiters.
+    std::unordered_map<tr_piece_index_t, PieceCheckWaiters> piece_check_waiters_;
+    uint64_t next_piece_check_token_ = 0U;
 
     tr_labels_t labels_;
 

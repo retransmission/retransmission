@@ -41,6 +41,7 @@
 #include "libtransmission/log.h"
 #include "libtransmission/macros.h"
 #include "libtransmission/net.h"
+#include "libtransmission/open-files.h"
 #include "libtransmission/peer-mgr.h"
 #include "libtransmission/peer-socket-tcp.h"
 #include "libtransmission/peer-socket.h"
@@ -62,6 +63,7 @@
 #include "libtransmission/types.h"
 #include "libtransmission/utils.h" // _()
 #include "libtransmission/variant.h"
+#include "libtransmission/verify.h"
 #include "libtransmission/version.h"
 #include "libtransmission/web.h"
 
@@ -556,6 +558,13 @@ void tr_session::on_now_timer()
     now_timer_->set_interval(std::chrono::duration_cast<std::chrono::milliseconds>(target_interval));
 }
 
+void tr_session::collect_files_created() noexcept
+{
+    if (auto const n = open_files_->take_files_created(); n > 0U) {
+        stats().add_files_created(n);
+    }
+}
+
 namespace
 {
 namespace queue_helpers
@@ -825,7 +834,7 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
 
     if (auto const& val = new_settings.sleep_per_seconds_during_verify;
         force || val != old_settings.sleep_per_seconds_during_verify) {
-        verifier_.set_sleep_per_seconds_during_verify(val);
+        verifier_->set_sleep_per_seconds_during_verify(val);
     }
 
     if (new_settings.preallocation_mode != old_settings.preallocation_mode ||
@@ -1335,7 +1344,7 @@ tr::LocalData::DescriptorProvider tr_session::storage_descriptor_provider()
     };
 }
 
-void tr_session::closeImplPart1(std::promise<void>* closed_promise, std::chrono::milliseconds const tracker_wait)
+void tr_session::closeImplPart1(std::promise<void>* const closed_promise, std::chrono::milliseconds const tracker_wait)
 {
     close_phase_ = tr_close_phase::Quiescing;
 
@@ -1391,17 +1400,23 @@ void tr_session::closeImplPart1(std::promise<void>* closed_promise, std::chrono:
     // new tasks.
     this->web_->startShutdown(tracker_wait);
 
-    // recycle the now-unused save_timer_ here to wait for the disk and the trackers
+    // recycle the now-unused save_timer_ if shutdown needs to poll for disk or trackers
     TR_ASSERT(!save_timer_);
     auto const now = std::chrono::steady_clock::now();
     close_tracker_deadline_ = now + tracker_wait;
     next_slow_close_log_ = now + SlowCloseLogInterval;
-    save_timer_ = timerMaker().create([this, closed_promise] { closeImplPart2(closed_promise); });
-    save_timer_->start_repeating(50ms);
+    queue_session_thread([this, closed_promise] { closeImplPart2(closed_promise); });
 }
 
-void tr_session::closeImplPart2(std::promise<void>* closed_promise)
+void tr_session::closeImplPart2(std::promise<void>* const closed_promise)
 {
+    auto const retry_later = [this, closed_promise] {
+        if (!save_timer_) {
+            save_timer_ = timerMaker().create([this, closed_promise] { closeImplPart2(closed_promise); });
+        }
+        save_timer_->start_single_shot(50ms);
+    };
+
     auto const [n_sent, n_answered] = announcer_->stopsSentAndAnswered();
     close_stops_sent_ = n_sent;
     close_stops_answered_ = n_answered;
@@ -1423,6 +1438,7 @@ void tr_session::closeImplPart2(std::promise<void>* closed_promise)
         if (!local_data.try_finish_shutdown()) {
             log_slow_close();
             announcer_->upkeep();
+            retry_later();
             return;
         }
 
@@ -1440,6 +1456,7 @@ void tr_session::closeImplPart2(std::promise<void>* closed_promise)
         std::chrono::steady_clock::now() < close_tracker_deadline_.load()) {
         close_phase_ = tr_close_phase::WaitingTrackers;
         announcer_->upkeep();
+        retry_later();
         return;
     }
 
@@ -1452,7 +1469,7 @@ void tr_session::closeImplPart2(std::promise<void>* closed_promise)
     collect_files_created();
     stats().save();
     peer_mgr_.reset();
-    open_files_.close_all();
+    open_files_->close_all();
     tr_utp_close(this);
     this->udp_core_.reset();
 
@@ -2102,19 +2119,6 @@ size_t tr_sessionGetQueueStalledMinutes(tr_session const* session)
 
 // ---
 
-void tr_session::verify_remove(tr_torrent* const tor)
-{
-    tor->cancel_pending_verify();
-    verifier_.remove(tor->id());
-}
-
-void tr_session::verify_add(tr_torrent* const tor, bool const has_local_data)
-{
-    verifier_.add(std::make_unique<tr_torrent::VerifyMediator>(tor, has_local_data), tor->get_priority(), has_local_data);
-}
-
-// ---
-
 void tr_session::update_active_request_count(size_t const previous, size_t const current) noexcept
 {
     TR_ASSERT(active_request_count_ >= previous);
@@ -2301,6 +2305,7 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
     , timer_maker_{ std::make_unique<tr::EvTimerMaker>(event_base()) }
     , settings_{ settings }
     , session_id_{ tr_time }
+    , open_files_{ std::make_unique<tr_open_files>() }
     , remove_func{ std::move(func) }
     , peer_mgr_{ tr_peerMgrNew(this), &tr_peerMgrFree }
     , rpc_server_{ std::make_unique<tr_rpc_server>(this, tr_rpc_server::Settings{ settings }) }
@@ -2308,6 +2313,7 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
     , automatic_write_budget_{ tr::detail::write_budget_for_memory(tr::platform::get_memory_size()) }
     , queue_timer_{ timer_maker_->create([this] { on_queue_timer(); }) }
     , save_timer_{ timer_maker_->create([this] { on_save_timer(); }) }
+    , verifier_{ std::make_unique<tr_verifier>(local_data, *timer_maker_, session_mutex_) }
 {
     busy_window_.store(compute_busy_window(), std::memory_order_relaxed);
 
@@ -2326,6 +2332,15 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
                 "overwrite each other's settings, resume files and stats.",
                 fmt::arg("path", config_dir_)));
     }
+}
+
+tr_session::~tr_session()
+{
+    // Stop background callback producers and drain the session thread before
+    // member destructors run, so queued callbacks and timers never touch
+    // partially destroyed session state.
+    web_->stop();
+    session_thread_->stop();
 }
 
 void tr_session::addIncoming(std::shared_ptr<tr_peer_socket> socket)
