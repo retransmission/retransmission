@@ -379,10 +379,6 @@ private:
 
     sigslot::scoped_connection details_changed_tag_;
 
-    Glib::Quark const TORRENT_ID_KEY = Glib::Quark("tr-torrent-id-key");
-    Glib::Quark const TEXT_BUFFER_KEY = Glib::Quark("tr-text-buffer-key");
-    Glib::Quark const URL_ENTRY_KEY = Glib::Quark("tr-url-entry-key");
-
     static guint last_page_;
 };
 
@@ -1134,9 +1130,7 @@ void DetailsDialog::Impl::peer_page_init(Glib::RefPtr<Gtk::Builder> const& build
     });
     auto* v = gtr_get_widget<Gtk::TreeView>(builder, "webseeds_view");
     v->set_model(webseed_store_);
-    setup_item_view_button_event_handling(*v, {}, [v](double view_x, double view_y) {
-        return on_item_view_button_released(*v, view_x, view_y);
-    });
+    setup_item_view_button_event_handling(*v);
 
     {
         auto* r = Gtk::make_managed<Gtk::CellRendererText>();
@@ -1175,9 +1169,7 @@ void DetailsDialog::Impl::peer_page_init(Glib::RefPtr<Gtk::Builder> const& build
     peer_view_->set_model(m);
     peer_view_->set_has_tooltip(true);
     peer_view_->signal_query_tooltip().connect(sigc::mem_fun(*this, &Impl::onPeerViewQueryTooltip), false);
-    setup_item_view_button_event_handling(*peer_view_, {}, [this](double view_x, double view_y) {
-        return on_item_view_button_released(*peer_view_, view_x, view_y);
-    });
+    setup_item_view_button_event_handling(*peer_view_);
 
     setPeerViewColumns(peer_view_, prefs_);
 
@@ -1587,8 +1579,7 @@ void DetailsDialog::Impl::tracker_page_init(Glib::RefPtr<Gtk::Builder> const& /*
         *tracker_view_,
         [this](guint /*button*/, TrGdkModifierType /*state*/, double view_x, double view_y, bool context_menu_requested) {
             return on_item_view_button_pressed(*tracker_view_, view_x, view_y, context_menu_requested);
-        },
-        [this](double view_x, double view_y) { return on_item_view_button_released(*tracker_view_, view_x, view_y); });
+        });
 
     auto const sel = tracker_view_->get_selection();
     sel->signal_changed().connect(sigc::mem_fun(*this, &Impl::refresh_tracker_buttons));

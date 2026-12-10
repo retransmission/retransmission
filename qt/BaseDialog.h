@@ -10,8 +10,8 @@
 class BaseDialog : public QDialog
 {
 public:
-    explicit BaseDialog(QWidget* parent = nullptr, Qt::WindowFlags flags = {})
-        : QDialog{ parent, flags }
+    explicit BaseDialog(QWidget* parent = nullptr)
+        : QDialog{ parent }
     {
         setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
     }

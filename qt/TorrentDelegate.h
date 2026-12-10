@@ -22,7 +22,6 @@
 #include "NativeIcon.h"
 
 class QPainter;
-class QStyle;
 
 class TorrentDelegate : public QStyledItemDelegate
 {
@@ -66,7 +65,7 @@ protected:
 
     [[nodiscard]] static Item item(QModelIndex const& index);
 
-    [[nodiscard]] QSize margin(QStyle const& style) const;
+    static constexpr auto Margin = QSize{ 4, 4 };
 
     // Fills a selected row's background, and returns how the rest of the row paints.
     [[nodiscard]] PaintState beginPaint(QPainter& painter, QStyleOptionViewItem const& option, tr::app::RowLook const& look)

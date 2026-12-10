@@ -210,23 +210,16 @@ bool on_item_view_button_pressed(
     std::function<void(double, double)> const& callback = {});
 #endif
 
-/* if the click didn't specify a row, clear the selection */
-bool on_item_view_button_released(Gtk::TreeView& view, double event_x, double event_y);
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-bool on_item_view_button_released(Gtk::ListView& view, double event_x, double event_y);
-#endif
-
 using TrGdkModifierType = IF_GTKMM4(Gdk::ModifierType, guint);
 
+// A release outside every row clears the selection.
 void setup_item_view_button_event_handling(
     Gtk::TreeView& view,
-    std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback,
-    std::function<bool(double, double)> const& release_callback);
+    std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback = {});
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 void setup_item_view_button_event_handling(
     Gtk::ListView& view,
-    std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback,
-    std::function<bool(double, double)> const& release_callback);
+    std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback = {});
 #endif
 
 // Reads the primary selection's text, then the clipboard's, and calls `on_read` with both.

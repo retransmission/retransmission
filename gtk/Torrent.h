@@ -85,7 +85,6 @@ public:
     [[nodiscard]] static Glib::ustring get_status_text(tr::app::TorrentStatus const& status);
 
 private:
-    Torrent();
     explicit Torrent(tr::app::Torrent const& torrent);
 
     class Impl;
