@@ -114,7 +114,7 @@ using DetailsParts = EnumSet<DetailsPart>;
 inline constexpr auto AllDetailsParts = DetailsParts{ DetailsPart::Title, DetailsPart::Info,     DetailsPart::Options,
                                                       DetailsPart::Peers, DetailsPart::Trackers, DetailsPart::Files };
 
-// Knows no widgets: `changed` says when the view redraws,
+// Knows no widgets: `ids_changed` and `changed` say when the view redraws,
 // and `edits_pending()` whether its editable widgets keep the user's edits.
 class TorrentDetails
 {
@@ -131,13 +131,12 @@ public:
     TorrentDetails& operator=(TorrentDetails&&) = delete;
     TorrentDetails& operator=(TorrentDetails const&) = delete;
 
-    // Returns false, doing nothing, if `ids` are already shown.
-    // Fires nothing: the caller redraws as it sees fit.
+    // Returns false, doing nothing, if `ids` are already shown; else fires `ids_changed`.
     bool set_ids(Ids ids);
 
     // As `set_ids(ids)`, but first commits `typed_labels`, the labels field's text, to the
     // torrents shown until now, as `set_labels()` does: a typed labels edit is for them.
-    [[nodiscard]] bool set_ids(Ids ids, LabelsField& labels_field, std::string_view typed_labels);
+    bool set_ids(Ids ids, LabelsField& labels_field, std::string_view typed_labels);
 
     [[nodiscard]] constexpr Ids const& ids() const noexcept
     {
@@ -195,9 +194,14 @@ public:
     void show_part(DetailsPart part);
 
     // Fires with the parts to redraw: those showing fields a fetch changed; every part when a shown
-    // torrent leaves or the last pending edit is answered; and info and trackers at each poll,
-    // since their relative-time text goes stale. A slot may destroy this object.
+    // torrent leaves or the last pending edit is answered; and info and trackers at each poll that
+    // has torrents to show, since their relative-time text goes stale. A slot may destroy this object.
     sigslot::signal<DetailsParts> changed;
+
+    // The shown torrents are others now: the view redraws all of itself, labels field included.
+    // Fires for a `set_ids()` that changes the ids, and when the session stops with torrents
+    // shown, since the next one renumbers its torrents. A slot may destroy this object.
+    sigslot::signal<> ids_changed;
 
 private:
     [[nodiscard]] static constexpr tr_quark file_priority_key(tr_priority_t const priority) noexcept
@@ -219,6 +223,7 @@ private:
     void track(Session::Tag tag);
     void on_set_done(Session::Tag tag);
     void on_torrents_changed(TorrentList::Changes const& changes);
+    void on_stopped();
 
     Session& session_;
     Ids ids_;
@@ -227,6 +232,7 @@ private:
     std::unique_ptr<tr::Timer> const timer_;
     sigslot::scoped_connection torrents_connection_;
     sigslot::scoped_connection set_done_connection_;
+    sigslot::scoped_connection stopped_connection_;
 };
 
 } // namespace tr::app
