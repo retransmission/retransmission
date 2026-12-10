@@ -12,7 +12,6 @@
 
 #include <libtransmission-app/add-data.h>
 #include <libtransmission-app/add-prompt.h>
-#include <libtransmission-app/file-tree-controller.h>
 
 #include "BaseDialog.h"
 #include "ui_OptionsDialog.h"
@@ -53,7 +52,6 @@ private:
     QTimer edit_timer_;
     tr::app::Session& session_;
     tr::app::AddPrompt prompt_;
-    tr::app::FileTreeController files_; // the source's files, with the user's choices
     Ui::OptionsDialog ui_ = {};
 
     sigslot::scoped_connection type_changed_connection_;

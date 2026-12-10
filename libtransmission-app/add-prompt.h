@@ -15,6 +15,7 @@
 #include <sigslot/signal.hpp>
 
 #include "libtransmission-app/add-data.h"
+#include "libtransmission-app/file-tree-controller.h"
 
 namespace tr::app
 {
@@ -58,6 +59,12 @@ public:
         return add_;
     }
 
+    // `add()`'s files, with the user's wanted and priority choices for `accept()`
+    [[nodiscard]] constexpr FileTreeController& files() noexcept
+    {
+        return files_;
+    }
+
     // typed but not yet named as the source; changes only `can_accept()`, so fires nothing
     void edit_source(std::string_view text);
 
@@ -73,13 +80,15 @@ public:
     // if the user typed in the source field, whether that text isn't blank; else whether the prompt has a source
     [[nodiscard]] bool can_accept() const;
 
-    // Sends the add, which ends the prompt, trashing its source once added if `trash_source`
-    // and `can_trash_source()`. Returns false, sending nothing, if there is no source, or if the user
-    // typed another one: that is named as `set_source()` does, for the user to make choices for its files.
+    // Sends the add with `options` and the choices in `files()`, which ends the prompt, trashing its
+    // source once added if `trash_source` and `can_trash_source()`. Returns false, sending nothing, if
+    // there is no source, or if the user typed another one: that is named as `set_source()` does, for
+    // the user to make choices for its files.
     [[nodiscard]] bool accept(AddOptions options, bool trash_source);
 
     void cancel() noexcept;
 
+    // when `add()` changes, and with it `files()`
     sigslot::signal<> changed;
 
     // when the session stops, whose folder the destination is; not on `accept()` or `cancel()`
@@ -89,11 +98,15 @@ private:
     // `set_source()`, returning whether `add()` changed
     bool name_source(std::string_view key);
 
+    // shows the new `add()`'s files, then fires `changed`
+    void on_add_changed();
+
     // An ended prompt ignores its user, and a fetch that lands later does nothing.
     void end() noexcept;
 
     Session& session_;
     AddData add_;
+    FileTreeController files_;
     std::string source_text_;
     std::optional<std::string> typed_; // the source field's text, if the user typed in it since naming a source
     std::shared_ptr<std::monostate const> resolving_; // the pending `resolve_add()`'s token
