@@ -20,9 +20,10 @@
 namespace tr::app
 {
 class Prefs;
+class Session;
 } // namespace tr::app
 
-class Session;
+class TorrentListModel;
 
 class MainWindow : public Gtk::ApplicationWindow
 {
@@ -32,7 +33,8 @@ public:
         Glib::RefPtr<Gtk::Builder> const& builder,
         Gtk::Application& app,
         Glib::RefPtr<Gio::ActionGroup> const& actions,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
+        TorrentListModel& model,
         tr::app::Prefs& prefs);
     MainWindow(MainWindow&&) = delete;
     MainWindow(MainWindow const&) = delete;
@@ -43,7 +45,8 @@ public:
     [[nodiscard]] static std::unique_ptr<MainWindow> create(
         Gtk::Application& app,
         Glib::RefPtr<Gio::ActionGroup> const& actions,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
+        TorrentListModel& model,
         tr::app::Prefs& prefs);
 
     [[nodiscard]] std::vector<tr_torrent_id_t> get_selected_torrent_ids() const;

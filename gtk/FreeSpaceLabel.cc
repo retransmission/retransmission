@@ -5,10 +5,10 @@
 
 #include "FreeSpaceLabel.h"
 
-#include "Session.h"
 #include "Timer.h"
 
 #include <libtransmission-app/free-space.h>
+#include <libtransmission-app/session.h>
 
 #include <libtransmission/values.h>
 
@@ -24,7 +24,7 @@
 class FreeSpaceLabel::Impl
 {
 public:
-    Impl(FreeSpaceLabel& label, Glib::RefPtr<Session> const& core, std::string_view dir);
+    Impl(FreeSpaceLabel& label, tr::app::Session& core, std::string_view dir);
     Impl(Impl&&) = delete;
     Impl(Impl const&) = delete;
     Impl& operator=(Impl&&) = delete;
@@ -37,9 +37,9 @@ private:
     void update();
 
     FreeSpaceLabel& label_;
-    Glib::RefPtr<Session> const core_;
+    tr::app::Session& core_;
     GlibTimerMaker timer_maker_;
-    tr::app::FreeSpace free_space_{ *core_, timer_maker_ };
+    tr::app::FreeSpace free_space_{ core_, timer_maker_ };
     sigslot::scoped_connection changed_connection_;
 };
 
@@ -64,7 +64,7 @@ void FreeSpaceLabel::Impl::update()
     label_.set_markup(std::empty(text) ? std::string{} : fmt::format("<i>{:s}</i>", text.raw()));
 }
 
-FreeSpaceLabel::FreeSpaceLabel(Glib::RefPtr<Session> const& core, std::string_view dir)
+FreeSpaceLabel::FreeSpaceLabel(tr::app::Session& core, std::string_view dir)
     : impl_(std::make_unique<Impl>(*this, core, dir))
 {
 }
@@ -72,7 +72,7 @@ FreeSpaceLabel::FreeSpaceLabel(Glib::RefPtr<Session> const& core, std::string_vi
 FreeSpaceLabel::FreeSpaceLabel(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& /*builder*/,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     std::string_view dir)
     : Gtk::Label(cast_item)
     , impl_(std::make_unique<Impl>(*this, core, dir))
@@ -81,7 +81,7 @@ FreeSpaceLabel::FreeSpaceLabel(
 
 FreeSpaceLabel::~FreeSpaceLabel() = default;
 
-FreeSpaceLabel::Impl::Impl(FreeSpaceLabel& label, Glib::RefPtr<Session> const& core, std::string_view const dir)
+FreeSpaceLabel::Impl::Impl(FreeSpaceLabel& label, tr::app::Session& core, std::string_view const dir)
     : label_(label)
     , core_(core)
     , changed_connection_(free_space_.changed.connect_scoped(&Impl::update, this))

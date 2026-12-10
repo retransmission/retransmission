@@ -6,10 +6,10 @@
 #include "Notify.h"
 
 #include "GtkCompat.h"
-#include "Session.h"
 #include "Utils.h"
 
 #include <libtransmission-app/notices.h>
+#include <libtransmission-app/session.h>
 
 #include <libtransmission/macros.h>
 
@@ -40,7 +40,7 @@ auto const NotificationsDbusCoreObject = "/org/freedesktop/Notifications"sv; // 
 auto const NotificationsDbusCoreInterface = "org.freedesktop.Notifications"sv; // TODO(C++20): Use ""s
 
 Glib::RefPtr<Gio::DBus::Proxy> proxy;
-std::map<guint32, Glib::RefPtr<Session>> active_notifications; // the session each one's action runs on
+std::map<guint32, tr::app::Session*> active_notifications; // the session each one's action runs on
 tr::app::NoticeService service;
 
 void get_capabilities_callback(Glib::RefPtr<Gio::AsyncResult> const& res)
@@ -125,7 +125,7 @@ void gtr_notify_init()
 namespace
 {
 
-void notify_callback(Glib::RefPtr<Gio::AsyncResult> const& res, Glib::RefPtr<Session> const& core)
+void notify_callback(Glib::RefPtr<Gio::AsyncResult> const& res, tr::app::Session* const core)
 {
     auto result = Glib::VariantContainerBase();
 
@@ -162,7 +162,7 @@ void notify_callback(Glib::RefPtr<Gio::AsyncResult> const& res, Glib::RefPtr<Ses
 
 } // namespace
 
-void gtr_notify(Glib::RefPtr<Session> const& core, tr::app::Notice const& notice)
+void gtr_notify(tr::app::Session& core, tr::app::Notice const& notice)
 {
     using tr::app::Notice;
 
@@ -194,7 +194,7 @@ void gtr_notify(Glib::RefPtr<Session> const& core, tr::app::Notice const& notice
 
     proxy->call(
         "Notify",
-        [core](auto& res) { notify_callback(res, core); },
+        [core = &core](auto& res) { notify_callback(res, core); },
         gtr_variant_tuple(
             Glib::ustring(TR_PROJ_APPNAME_TITLECASE), // app_name
             0U, // replaces_id

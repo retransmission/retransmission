@@ -10,7 +10,6 @@
 #include "GtkCompat.h"
 #include "PathButton.h"
 #include "Prefs.h"
-#include "Session.h"
 #include "Utils.h"
 
 #include <libtransmission-app/add-data.h>
@@ -60,7 +59,7 @@ public:
     Impl(
         OptionsDialog& dialog,
         Glib::RefPtr<Gtk::Builder> const& builder,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
         tr::app::AddData add,
         tr::app::AddOptions const& preset);
     Impl(Impl&&) = delete;
@@ -78,7 +77,7 @@ private:
 
 private:
     OptionsDialog& dialog_;
-    Glib::RefPtr<Session> const core_;
+    tr::app::Session& core_;
     tr::app::AddPrompt prompt_;
 
     PathButton* source_chooser_ = nullptr;
@@ -164,7 +163,7 @@ OptionsDialog::OptionsDialog(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     tr::app::AddData add,
     tr::app::AddOptions const& preset)
     : Gtk::Dialog(cast_item)
@@ -177,7 +176,7 @@ OptionsDialog::~OptionsDialog() = default;
 
 std::unique_ptr<OptionsDialog> OptionsDialog::create(
     Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     tr::app::AddData add,
     tr::app::AddOptions const& preset)
 {
@@ -189,12 +188,12 @@ std::unique_ptr<OptionsDialog> OptionsDialog::create(
 OptionsDialog::Impl::Impl(
     OptionsDialog& dialog,
     Glib::RefPtr<Gtk::Builder> const& builder,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     tr::app::AddData add,
     tr::app::AddOptions const& preset)
     : dialog_(dialog)
     , core_(core)
-    , prompt_{ *core, std::move(add) }
+    , prompt_{ core, std::move(add) }
     , source_chooser_(gtr_get_widget_derived<PathButton>(builder, "source_button"))
     , destination_chooser_(gtr_get_widget_derived<PathButton>(builder, "destination_button"))
     , file_list_(gtr_get_widget_derived<FileList>(builder, "files_view_scroll", "files_view", core_, nullptr))
@@ -222,9 +221,9 @@ OptionsDialog::Impl::Impl(
         update_accept();
     });
 
-    destination_chooser_->set_recent_paths(core_->recent_download_paths());
-    recent_paths_tag_ = core_->recent_download_paths_changed.connect_scoped(
-        [this] { destination_chooser_->set_recent_paths(core_->recent_download_paths()); });
+    destination_chooser_->set_recent_paths(core_.recent_download_paths());
+    recent_paths_tag_ = core_.recent_download_paths_changed.connect_scoped(
+        [this] { destination_chooser_->set_recent_paths(core_.recent_download_paths()); });
     destination_chooser_->set_session(core_);
     destination_chooser_->set_activates_default(true);
     destination_chooser_->set_filename(preset.download_dir);
@@ -247,7 +246,7 @@ OptionsDialog::Impl::Impl(
 *****
 ****/
 
-void TorrentFileChooserDialog::onOpenDialogResponse(int response, Glib::RefPtr<Session> const& core)
+void TorrentFileChooserDialog::onOpenDialogResponse(int response, tr::app::Session& core)
 {
     if (response == TR_GTK_RESPONSE_TYPE(ACCEPT)) {
         bool const do_prompt = get_choice(std::string(ShowOptionsDialogChoice)) == "true";
@@ -259,23 +258,20 @@ void TorrentFileChooserDialog::onOpenDialogResponse(int response, Glib::RefPtr<S
         tr::app::remember_open_dialog_dir(prefs_, files.front()->get_path());
 
         for (auto const& file : files) {
-            core->request_add(tr::app::AddData{ gtr_add_key(file) }, prompt);
+            core.request_add(tr::app::AddData{ gtr_add_key(file) }, prompt);
         }
     }
 }
 
 std::unique_ptr<TorrentFileChooserDialog> TorrentFileChooserDialog::create(
     Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     tr::app::Prefs& prefs)
 {
     return std::unique_ptr<TorrentFileChooserDialog>(new TorrentFileChooserDialog(parent, core, prefs));
 }
 
-TorrentFileChooserDialog::TorrentFileChooserDialog(
-    Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core,
-    tr::app::Prefs& prefs)
+TorrentFileChooserDialog::TorrentFileChooserDialog(Gtk::Window& parent, tr::app::Session& core, tr::app::Prefs& prefs)
     : Gtk::FileChooserNative(_("Open a Torrent"), parent, TR_GTK_FILE_CHOOSER_ACTION(OPEN), _("_Open"), _("_Cancel"))
     , prefs_(prefs)
 {
@@ -283,7 +279,7 @@ TorrentFileChooserDialog::TorrentFileChooserDialog(
 
     set_select_multiple(true);
     addTorrentFilters(this);
-    signal_response().connect([this, core](int response) { onOpenDialogResponse(response, core); });
+    signal_response().connect([this, &core](int response) { onOpenDialogResponse(response, core); });
 
     if (auto const folder = tr::app::open_dialog_dir(prefs_); !folder.empty()) {
         IF_GTKMM4(set_current_folder, set_current_folder_file)(Gio::File::create_for_path(folder));

@@ -12,13 +12,16 @@
 
 #include <vector>
 
+namespace tr::app
+{
 class Session;
+} // namespace tr::app
 
 /**
  * Prompt the user to confirm removing a torrent.
  */
 void gtr_confirm_remove(
     Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     std::vector<tr_torrent_id_t> const& torrent_ids,
     bool delete_files);
