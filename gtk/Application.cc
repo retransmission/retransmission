@@ -308,7 +308,7 @@ bool Application::Impl::refresh_actions()
         auto const ids = wind_->get_selected_torrent_ids();
         auto const actions = tr::app::torrent_actions(*core_, ids, time(nullptr));
         for (auto const& [name, action] : TorrentActionEntries) {
-            gtr_action_set_sensitive(name, actions.enabled(action));
+            gtr_action_set_sensitive(name, actions.contains(action));
         }
 
         gtr_action_set_sensitive("toggle-message-log", core_->has_message_log());

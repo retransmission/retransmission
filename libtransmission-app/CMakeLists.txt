@@ -20,6 +20,7 @@ target_sources(${LIBNAME}
         converters.h
         dbus-peer-record.cc
         dbus-peer-record.h
+        enum-set.h
         display-modes.h
         duration.h
         favicon-cache.cc

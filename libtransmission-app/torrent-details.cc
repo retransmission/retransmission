@@ -272,7 +272,7 @@ void TorrentDetails::on_set_done(Session::Tag const tag)
     // were. Either way the view's editable widgets now hold what the list doesn't, so redraw
     // them even when no field changed.
     if (std::erase(pending_, tag) > 0U && !edits_pending()) {
-        changed(DetailsParts::all());
+        changed(AllDetailsParts);
     }
 }
 
@@ -300,7 +300,7 @@ void TorrentDetails::on_torrents_changed(TorrentList::Changes const& changes)
     session_.refresh_torrents(std::move(inserted), TorrentKeySet::DetailAll);
 
     if (had_inserted || std::ranges::any_of(changes.removed, [this](tr_torrent_id_t const id) { return is_shown(id); })) {
-        changed(DetailsParts::all());
+        changed(AllDetailsParts);
         return;
     }
 

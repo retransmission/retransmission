@@ -38,6 +38,7 @@ namespace
 {
 
 using namespace std::literals;
+using tr::app::AllDetailsParts;
 using tr::app::DetailsPart;
 using tr::app::DetailsParts;
 using tr::app::LabelsField;
@@ -278,7 +279,7 @@ TEST_F(AppTorrentDetailsTest, aReinsertAfterClearReFetchesTheShownTorrentsDetail
     ASSERT_EQ(1U, std::size(requests));
     EXPECT_EQ(field_names(TorrentKeySet::DetailAll), requests.front().fields);
     EXPECT_EQ((Ids{ 1 }), requests.front().ids);
-    EXPECT_EQ(DetailsParts::all(), fired);
+    EXPECT_EQ(AllDetailsParts, fired);
 }
 
 TEST_F(AppTorrentDetailsTest, changedNamesTheShownTorrentsChangedFields)
@@ -316,7 +317,7 @@ TEST_F(AppTorrentDetailsTest, aShownTorrentsRemovalChangesEveryField)
     EXPECT_TRUE(std::empty(fired));
 
     update_list({}, Ids{ 1 });
-    EXPECT_EQ(std::vector{ DetailsParts::all() }, fired);
+    EXPECT_EQ(std::vector{ AllDetailsParts }, fired);
     EXPECT_TRUE(std::empty(details.torrents()));
 }
 
@@ -359,7 +360,7 @@ TEST_F(AppTorrentDetailsTest, editsArePendingUntilTheSessionAnswersThemAll)
     EXPECT_TRUE(details.options());
 
     // one redraw, for the editable widgets that held the user's edits
-    EXPECT_EQ(std::vector{ DetailsParts::all() }, fired);
+    EXPECT_EQ(std::vector{ AllDetailsParts }, fired);
 }
 
 // A stop answers the edits it cut short, so the view stops holding its widgets

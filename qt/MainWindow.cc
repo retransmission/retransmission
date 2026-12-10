@@ -797,7 +797,7 @@ void MainWindow::refreshActionSensitivity()
     auto ids = getSelectedTorrents();
     auto const actions = tr::app::torrent_actions(session_, ids, time(nullptr));
     for (auto const& [qaction, action] : torrentActionTable(ui_)) {
-        qaction->setEnabled(actions.enabled(action));
+        qaction->setEnabled(actions.contains(action));
     }
 
     if (!details_dialog_.isNull()) {

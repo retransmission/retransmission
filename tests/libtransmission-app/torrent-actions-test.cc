@@ -45,7 +45,7 @@ void PrintTo(TorrentActions const& actions, std::ostream* os)
 
     *os << '{';
     for (auto i = 0U; i < TorrentActionCount; ++i) {
-        if (actions.enabled(static_cast<TorrentAction>(i))) {
+        if (actions.contains(static_cast<TorrentAction>(i))) {
             *os << ' ' << Names[i];
         }
     }
@@ -78,15 +78,6 @@ void list_torrents(Session& session, std::initializer_list<Spec> const specs)
             kv(TR_KEY_manual_announce_time, static_cast<int64_t>(spec.manual_announce_time))));
     }
     session.torrents().update(make_args(std::move(rows)), tr::app::TorrentList::Coverage::Complete, Now);
-}
-
-[[nodiscard]] TorrentActions enabling(std::initializer_list<TorrentAction> const actions)
-{
-    auto enabled = TorrentActions{};
-    for (auto const action : actions) {
-        enabled.set_enabled(action, true);
-    }
-    return enabled;
 }
 
 class AppTorrentActionsTest
@@ -134,7 +125,7 @@ TEST_F(AppTorrentActionsTest, noSelectionEnablesOnlyTheListActions)
 {
     set_torrents({ { .id = 1, .status = TR_STATUS_STOPPED }, { .id = 2, .status = TR_STATUS_SEED } });
 
-    EXPECT_EQ(enabling({ TorrentAction::StartAll, TorrentAction::PauseAll, TorrentAction::SelectAll }), actions({}));
+    EXPECT_EQ((TorrentActions{ TorrentAction::StartAll, TorrentAction::PauseAll, TorrentAction::SelectAll }), actions({}));
 }
 
 TEST_F(AppTorrentActionsTest, aSelectionEnablesItsActions)
@@ -152,7 +143,7 @@ TEST_F(AppTorrentActionsTest, aSelectionEnablesItsActions)
                               TorrentAction::SetLocation,
                               TorrentAction::Properties,
                               TorrentAction::DeselectAll }) {
-        EXPECT_TRUE(one.enabled(action)) << static_cast<int>(action);
+        EXPECT_TRUE(one.contains(action)) << static_cast<int>(action);
     }
 }
 
@@ -160,7 +151,7 @@ TEST_F(AppTorrentActionsTest, selectAllStaysOnWhenEveryTorrentIsSelected)
 {
     set_torrents({ { .id = 1 }, { .id = 2 } });
 
-    EXPECT_TRUE(actions({ 1, 2 }).enabled(TorrentAction::SelectAll));
+    EXPECT_TRUE(actions({ 1, 2 }).contains(TorrentAction::SelectAll));
 }
 
 TEST_F(AppTorrentActionsTest, startAndPauseFollowTheSelectedTorrents)
@@ -168,16 +159,16 @@ TEST_F(AppTorrentActionsTest, startAndPauseFollowTheSelectedTorrents)
     set_torrents({ { .id = 1, .status = TR_STATUS_STOPPED }, { .id = 2, .status = TR_STATUS_DOWNLOAD } });
 
     auto const paused = actions({ 1 });
-    EXPECT_TRUE(paused.enabled(TorrentAction::Start));
-    EXPECT_FALSE(paused.enabled(TorrentAction::Pause));
+    EXPECT_TRUE(paused.contains(TorrentAction::Start));
+    EXPECT_FALSE(paused.contains(TorrentAction::Pause));
 
     auto const running = actions({ 2 });
-    EXPECT_FALSE(running.enabled(TorrentAction::Start));
-    EXPECT_TRUE(running.enabled(TorrentAction::Pause));
+    EXPECT_FALSE(running.contains(TorrentAction::Start));
+    EXPECT_TRUE(running.contains(TorrentAction::Pause));
 
     auto const both = actions({ 1, 2 });
-    EXPECT_TRUE(both.enabled(TorrentAction::Start));
-    EXPECT_TRUE(both.enabled(TorrentAction::Pause));
+    EXPECT_TRUE(both.contains(TorrentAction::Start));
+    EXPECT_TRUE(both.contains(TorrentAction::Pause));
 }
 
 TEST_F(AppTorrentActionsTest, startNowAlsoTakesAQueuedTorrent)
@@ -189,30 +180,30 @@ TEST_F(AppTorrentActionsTest, startNowAlsoTakesAQueuedTorrent)
 
     for (auto const id : { 1, 2 }) {
         auto const queued = actions({ id });
-        EXPECT_TRUE(queued.enabled(TorrentAction::StartNow)) << id;
-        EXPECT_FALSE(queued.enabled(TorrentAction::Start)) << id;
+        EXPECT_TRUE(queued.contains(TorrentAction::StartNow)) << id;
+        EXPECT_FALSE(queued.contains(TorrentAction::Start)) << id;
     }
 
-    EXPECT_FALSE(actions({ 3 }).enabled(TorrentAction::StartNow));
+    EXPECT_FALSE(actions({ 3 }).contains(TorrentAction::StartNow));
 }
 
 TEST_F(AppTorrentActionsTest, startAllAndPauseAllReadEveryTorrent)
 {
     set_torrents({ { .id = 1, .status = TR_STATUS_STOPPED }, { .id = 2, .status = TR_STATUS_STOPPED } });
-    EXPECT_TRUE(actions({}).enabled(TorrentAction::StartAll));
-    EXPECT_FALSE(actions({}).enabled(TorrentAction::PauseAll));
+    EXPECT_TRUE(actions({}).contains(TorrentAction::StartAll));
+    EXPECT_FALSE(actions({}).contains(TorrentAction::PauseAll));
 
     set_torrents({ { .id = 1, .status = TR_STATUS_SEED }, { .id = 2, .status = TR_STATUS_DOWNLOAD_WAIT } });
-    EXPECT_FALSE(actions({ 1 }).enabled(TorrentAction::StartAll));
-    EXPECT_TRUE(actions({ 1 }).enabled(TorrentAction::PauseAll));
+    EXPECT_FALSE(actions({ 1 }).contains(TorrentAction::StartAll));
+    EXPECT_TRUE(actions({ 1 }).contains(TorrentAction::PauseAll));
 }
 
 TEST_F(AppTorrentActionsTest, verifyNeedsMetadata)
 {
     set_torrents({ { .id = 1, .has_metadata = false }, { .id = 2, .has_metadata = true } });
 
-    EXPECT_FALSE(actions({ 1 }).enabled(TorrentAction::Verify));
-    EXPECT_TRUE(actions({ 1, 2 }).enabled(TorrentAction::Verify));
+    EXPECT_FALSE(actions({ 1 }).contains(TorrentAction::Verify));
+    EXPECT_TRUE(actions({ 1, 2 }).contains(TorrentAction::Verify));
 }
 
 TEST_F(AppTorrentActionsTest, reannounceNeedsOneTorrentThatCanAnnounceNow)
@@ -224,10 +215,10 @@ TEST_F(AppTorrentActionsTest, reannounceNeedsOneTorrentThatCanAnnounceNow)
             { .id = 3, .status = TR_STATUS_STOPPED, .manual_announce_time = 0 },
         });
 
-    EXPECT_TRUE(actions({ 1 }).enabled(TorrentAction::Reannounce));
-    EXPECT_FALSE(actions({ 2 }).enabled(TorrentAction::Reannounce)); // too soon
-    EXPECT_FALSE(actions({ 3 }).enabled(TorrentAction::Reannounce)); // paused
-    EXPECT_TRUE(actions({ 1, 2, 3 }).enabled(TorrentAction::Reannounce));
+    EXPECT_TRUE(actions({ 1 }).contains(TorrentAction::Reannounce));
+    EXPECT_FALSE(actions({ 2 }).contains(TorrentAction::Reannounce)); // too soon
+    EXPECT_FALSE(actions({ 3 }).contains(TorrentAction::Reannounce)); // paused
+    EXPECT_TRUE(actions({ 1, 2, 3 }).contains(TorrentAction::Reannounce));
 }
 
 TEST_F(AppTorrentActionsTest, openFolderAndCopyMagnetLinkNeedExactlyOneTorrent)
@@ -235,35 +226,35 @@ TEST_F(AppTorrentActionsTest, openFolderAndCopyMagnetLinkNeedExactlyOneTorrent)
     set_torrents({ { .id = 1 }, { .id = 2 } });
 
     auto const one = actions({ 1 });
-    EXPECT_TRUE(one.enabled(TorrentAction::OpenFolder));
-    EXPECT_TRUE(one.enabled(TorrentAction::CopyMagnetLink));
+    EXPECT_TRUE(one.contains(TorrentAction::OpenFolder));
+    EXPECT_TRUE(one.contains(TorrentAction::CopyMagnetLink));
 
     auto const two = actions({ 1, 2 });
-    EXPECT_FALSE(two.enabled(TorrentAction::OpenFolder));
-    EXPECT_FALSE(two.enabled(TorrentAction::CopyMagnetLink));
+    EXPECT_FALSE(two.contains(TorrentAction::OpenFolder));
+    EXPECT_FALSE(two.contains(TorrentAction::CopyMagnetLink));
 }
 
 TEST_F(AppTorrentActionsTest, openFolderNeedsAnOpenablePath)
 {
     set_torrents({ { .id = 1, .has_metadata = false }, { .id = 2 } });
 
-    EXPECT_FALSE(actions({ 1 }).enabled(TorrentAction::OpenFolder));
-    EXPECT_TRUE(actions({ 1 }).enabled(TorrentAction::CopyMagnetLink));
+    EXPECT_FALSE(actions({ 1 }).contains(TorrentAction::OpenFolder));
+    EXPECT_TRUE(actions({ 1 }).contains(TorrentAction::CopyMagnetLink));
 
     session_.set_session_type(Session::Type::Remote);
-    EXPECT_FALSE(actions({ 2 }).enabled(TorrentAction::OpenFolder));
+    EXPECT_FALSE(actions({ 2 }).contains(TorrentAction::OpenFolder));
 }
 
 TEST_F(AppTorrentActionsTest, skipsUnlistedIdsAndCountsARepeatedIdOnce)
 {
     set_torrents({ { .id = 1 } });
 
-    EXPECT_FALSE(actions({ 9 }).enabled(TorrentAction::Remove));
+    EXPECT_FALSE(actions({ 9 }).contains(TorrentAction::Remove));
 
     auto const repeated = actions({ 1, 9, 1 });
-    EXPECT_TRUE(repeated.enabled(TorrentAction::Remove));
-    EXPECT_TRUE(repeated.enabled(TorrentAction::OpenFolder));
-    EXPECT_TRUE(repeated.enabled(TorrentAction::CopyMagnetLink));
+    EXPECT_TRUE(repeated.contains(TorrentAction::Remove));
+    EXPECT_TRUE(repeated.contains(TorrentAction::OpenFolder));
+    EXPECT_TRUE(repeated.contains(TorrentAction::CopyMagnetLink));
 }
 
 // --- run_torrent_action()
