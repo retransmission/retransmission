@@ -17,8 +17,6 @@ target_sources(${TR_NAME}-qt-lib
         DBusTransport.cc
         DetailsDialog.cc
         DetailsDialog.h
-        DirMonitor.cc
-        DirMonitor.h
         FileTreeDelegate.cc
         FileTreeDelegate.h
         FileTreeModel.cc
@@ -59,8 +57,6 @@ target_sources(${TR_NAME}-qt-lib
         QtCompat.h
         RelocateDialog.cc
         RelocateDialog.h
-        RpcClient.cc
-        RpcClient.h
         Session.cc
         Session.h
         SessionDialog.cc
@@ -74,6 +70,8 @@ target_sources(${TR_NAME}-qt-lib
         StyleHelper.h
         Timer.cc
         Timer.h
+        Toolkit.cc
+        Toolkit.h
         TorrentDelegate.cc
         TorrentDelegate.h
         TorrentDelegateMin.cc

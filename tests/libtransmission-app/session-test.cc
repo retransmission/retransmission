@@ -101,9 +101,9 @@ protected:
 class AppSessionTest : public TransmissionTest
 {
 protected:
-    RpcClient rpc_{ inline_marshaler() };
+    TestToolkit toolkit_{ inline_marshaler() };
     Prefs prefs_;
-    TestSession session_{ std::string{}, prefs_, rpc_ };
+    TestSession session_{ std::string{}, prefs_, toolkit_ };
 };
 
 TEST_F(AppSessionTest, inhibitsSleepOnlyWhenLocalActiveAndEnabled)
@@ -771,7 +771,8 @@ TEST_F(AppSessionTest, aSessionSetBeforeStartDoesNotGuardItsKey)
 TEST_F(AppSessionRpcTest, aReplyToADestroyedSessionDoesNothing)
 {
     auto prefs = Prefs{};
-    auto session = std::make_unique<TestSession>(std::string{}, prefs, rpc_);
+    auto session = std::make_unique<TestSession>(std::string{}, prefs, toolkit_);
+    session->rpc().start(core_);
 
     prefs.set(TR_KEY_peer_limit_global, size_t{ 111 });
     session.reset();
@@ -916,8 +917,8 @@ TEST_F(AppSessionErrorReplyTest, aReplyAfterANetworkErrorClearsStateAndDropsInFl
 
     rpc_.start(server.url());
     session_.refresh_active_torrents();
+    // before the replies to the reconnect's own refresh land
     ASSERT_TRUE(loop_.pump_until([&reconnects] { return reconnects == 1; }));
-    loop_.drain();
     EXPECT_TRUE(std::empty(session_.torrents()));
     EXPECT_TRUE(std::empty(session_.session_version()));
     // a reconnect keeps the type, recent paths and stats, so the dialogs that follow them don't flicker
@@ -977,7 +978,8 @@ TEST_F(AppSessionRpcTest, aTorrentReplyToADestroyedSessionDoesNothing)
 {
     std::ignore = add_torrent(Debian);
 
-    auto session = std::make_unique<TestSession>(std::string{}, prefs_, rpc_);
+    auto session = std::make_unique<TestSession>(std::string{}, prefs_, toolkit_);
+    session->rpc().start(core_);
     session->refresh_all_torrents(TorrentKeySet::MainAll);
     session.reset();
 
@@ -1936,10 +1938,17 @@ TEST(AppExitTest, exitProcessAfterEndsTheProcess)
 
 // A Session that runs its own session, kept off the network if it's an embedded one
 // in the sandbox, and what its signals report.
-class AppSessionLifecycleTest : public SandboxedTest
+class AppSessionLifecycleTest
+    : public SandboxedTest
+    , public SessionUnderTest<TestSession>
 {
 protected:
     static constexpr auto ErrorBody = R"({"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"nope"}})"sv;
+
+    AppSessionLifecycleTest()
+        : SessionUnderTest<TestSession>{ sandbox_dir() }
+    {
+    }
 
     void SetUp() override
     {
@@ -1959,11 +1968,14 @@ protected:
         session_.start();
     }
 
-    // Starts on `server` and finishes the CSRF handshake, so that each later request reaches it once.
+    // Starts on `server` and finishes the initial refresh and CSRF handshake, so no
+    // startup request is still in flight and each later request reaches it once.
     void start_negotiated(MockRpcServer const& server)
     {
+        auto replies = 0;
+        auto const tag = rpc_.network_response.connect_scoped([&replies] { ++replies; });
         start_on(server);
-        ASSERT_TRUE(exec_and_wait(rpc_, loop_, TR_KEY_session_stats).success());
+        ASSERT_TRUE(loop_.pump_until([&replies] { return replies == 3; }));
     }
 
     // The next `torrent_add` that `server` receives, as sent. For use after `start_negotiated()`.
@@ -2022,11 +2034,6 @@ protected:
     {
         return tr::settings::load(tr_sessionGetSettingsFilename(sandbox_dir()));
     }
-
-    UiLoop loop_;
-    RpcClient rpc_{ loop_.marshaler() };
-    Prefs prefs_;
-    TestSession session_{ sandbox_dir(), prefs_, rpc_ };
 
     size_t n_adds_seen_ = 0U;
     int source_changes_ = 0;
@@ -2787,13 +2794,13 @@ TEST_F(AppSessionLifecycleTest, waitForCloseFinishesTheCloseOnce)
 TEST_F(AppSessionLifecycleTest, destroyingASessionFinishesItsClose)
 {
     {
-        auto started = Session{ sandbox_dir(), prefs_, rpc_ };
+        auto started = Session{ sandbox_dir(), prefs_, toolkit_ };
         started.start();
         ASSERT_TRUE(started.is_embedded());
     }
 
     {
-        auto closing = TestSession{ sandbox_dir(), prefs_, rpc_ };
+        auto closing = TestSession{ sandbox_dir(), prefs_, toolkit_ };
         closing.start();
         ASSERT_TRUE(closing.is_embedded());
         closing.stop();
@@ -2808,10 +2815,9 @@ TEST_F(AppSessionLifecycleTest, destroyingASessionFinishesItsClose)
 
 TEST_F(AppSessionLifecycleTest, aBlocklistUpdateReportsTheRuleCountAndRefreshesTheInfo)
 {
-    auto server = MockRpcServer{ /*advertise_tr5=*/true,
-                                 /*require_auth=*/false,
-                                 R"({"jsonrpc":"2.0","id":1,"result":{"blocklist_size":42}})" };
-    start_on(server);
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_negotiated(server);
+    server.set_body_override(R"({"jsonrpc":"2.0","id":1,"result":{"blocklist_size":42}})");
 
     auto refreshed = false;
     auto const refreshed_connection = session_.session_updated.connect_scoped([&refreshed] { refreshed = true; });
@@ -3197,23 +3203,6 @@ TEST_F(AppSessionLifecycleTest, shuttingDownFiresStoppingOnceTheScreenIsLeft)
 namespace
 {
 
-// This process, as a launch would find it. Answers nothing: no launch asks it here.
-class SilentInstance final : public tr::interop::ThisProcess
-{
-public:
-    using ThisProcess::ThisProcess;
-
-    [[nodiscard]] tr::interop::Reply present_window(std::string_view /*activation_token*/) noexcept override
-    {
-        return tr::interop::Reply::Unanswered;
-    }
-
-    [[nodiscard]] tr::interop::Reply add_metainfo(std::string_view /*metainfo*/) noexcept override
-    {
-        return tr::interop::Reply::Unanswered;
-    }
-};
-
 // Sets `withdrawn` when the coordinator lets go of it, which `withdraw()` does.
 class WithdrawnTransport final : public tr::interop::Transport
 {
@@ -3253,17 +3242,15 @@ private:
 TEST_F(AppSessionLifecycleTest, shutDownWithdrawsThenLeavesTheScreenThenSaves)
 {
     auto withdrawn = false;
-    auto self = SilentInstance{ sandbox_dir() };
     auto prefs = Prefs{ sandbox_dir() };
-    auto rpc = RpcClient{ loop_.marshaler() };
-    auto session = TestSession{ sandbox_dir(), prefs, rpc };
+    auto session = TestSession{ sandbox_dir(), prefs, toolkit_ };
     auto stops = 0;
     auto const stop_tag = session.stopped.connect_scoped([&stops] { ++stops; });
 
     session.start();
     session.publish(
         std::make_unique<tr::interop::StartupCoordinator>(sandbox_dir(), std::make_unique<WithdrawnTransport>(withdrawn)),
-        self);
+        [](std::string_view /*activation_token*/) {});
     ASSERT_FALSE(withdrawn);
 
     auto const old_toolbar = prefs.get<bool>(TR_KEY_show_toolbar);

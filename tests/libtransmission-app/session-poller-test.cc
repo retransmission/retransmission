@@ -83,13 +83,13 @@ TEST_F(AppSessionPollerTest, aStoppedSessionPausesTheTimerUntilANewSource)
     connect();
     session_.source_changed();
     EXPECT_TRUE(timer.isRunning());
-    std::ignore = take_bodies(3U);
+    // both `session_`'s own poller and `poller` answer `source_changed()`
+    std::ignore = take_bodies(6U);
 }
 
-// Even with the timer off.
+// through the Session's own poller
 TEST_F(AppSessionPollerTest, aNewSourceFetchesEverything)
 {
-    auto poller = SessionPoller{ session_, timer_maker_, { .tick = 3s, .full_list = 60s } };
     connect();
 
     session_.source_changed();
@@ -98,12 +98,10 @@ TEST_F(AppSessionPollerTest, aNewSourceFetchesEverything)
     EXPECT_TRUE(has_every_key(the_request(bodies, "torrent_get"), TorrentKeySet::MainAll));
     EXPECT_FALSE(std::empty(the_request(bodies, "session_stats")));
     EXPECT_FALSE(std::empty(the_request(bodies, "session_get")));
-    EXPECT_FALSE(timer_maker_.timers().front()->isRunning());
 }
 
 TEST_F(AppSessionPollerTest, aReconnectFetchesEverything)
 {
-    auto poller = SessionPoller{ session_, timer_maker_, { .tick = 3s, .full_list = 60s } };
     connect();
 
     session_.reconnected();

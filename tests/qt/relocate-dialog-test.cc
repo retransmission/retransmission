@@ -12,8 +12,8 @@
 
 #include "Prefs.h"
 #include "RelocateDialog.h"
-#include "RpcClient.h"
 #include "Session.h"
+#include "Toolkit.h"
 
 #include "qt-test-fixtures.h"
 
@@ -39,8 +39,8 @@ void RelocateDialogTest::closesWhenItsSessionStops()
     auto dir = QTemporaryDir{};
     QVERIFY(dir.isValid());
     auto prefs = Prefs{ dir.path() };
-    auto rpc = RpcClient{};
-    auto session = Session{ dir.path(), prefs, rpc };
+    auto toolkit = QtToolkit{};
+    auto session = Session{ dir.path(), prefs, toolkit };
 
     auto const dialog = QPointer<RelocateDialog>{ new RelocateDialog{ session, tr::app::TorrentList::Ids{ 1 } } };
     dialog->show();

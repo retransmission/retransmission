@@ -15,9 +15,9 @@
 #include <libtransmission/quark.h>
 
 #include "Prefs.h"
-#include "RpcClient.h"
 #include "Session.h"
 #include "SessionDialog.h"
+#include "Toolkit.h"
 
 #include "qt-test-fixtures.h"
 
@@ -49,8 +49,8 @@ void SessionDialogTest::okNeedsAHostForARemoteSession()
     auto dir = QTemporaryDir{};
     QVERIFY(dir.isValid());
     auto prefs = Prefs{ dir.path() };
-    auto rpc = RpcClient{};
-    auto session = Session{ dir.path(), prefs, rpc };
+    auto toolkit = QtToolkit{};
+    auto session = Session{ dir.path(), prefs, toolkit };
 
     auto dialog = SessionDialog{ session, prefs };
     auto* const remote = child<QRadioButton>(dialog, "remoteSessionRadio");
@@ -84,8 +84,8 @@ void SessionDialogTest::acceptingSwitchesToTheSourceItShows()
     auto dir = QTemporaryDir{};
     QVERIFY(dir.isValid());
     auto prefs = Prefs{ dir.path() };
-    auto rpc = RpcClient{};
-    auto session = Session{ dir.path(), prefs, rpc };
+    auto toolkit = QtToolkit{};
+    auto session = Session{ dir.path(), prefs, toolkit };
 
     auto dialog = SessionDialog{ session, prefs };
     auto* const remote = child<QRadioButton>(dialog, "remoteSessionRadio");
@@ -97,15 +97,15 @@ void SessionDialogTest::acceptingSwitchesToTheSourceItShows()
     }
 
     remote->click();
-    host->setText(QStringLiteral("example.com"));
+    host->setText(QStringLiteral("127.0.0.1"));
     https->click();
 
-    // starting a remote session sends nothing, so no daemon needs to be listening
+    // no daemon needs to be listening: starting a remote session doesn't wait for a reply
     dialog.accept();
 
     QVERIFY(prefs.get<bool>(TR_KEY_remote_session_enabled));
     QVERIFY(prefs.get<bool>(TR_KEY_remote_session_https));
-    QCOMPARE(session.remote_url(), std::string{ "https://example.com:9091/transmission/rpc" });
+    QCOMPARE(session.remote_url(), std::string{ "https://127.0.0.1:9091/transmission/rpc" });
 }
 
 } // namespace

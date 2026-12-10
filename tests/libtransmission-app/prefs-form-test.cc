@@ -55,9 +55,9 @@ protected:
         signal.connect([&keys](tr_quark const key) { keys.push_back(key); });
     }
 
-    RpcClient rpc_{ [](std::function<void()> fn) { fn(); } };
+    TestToolkit toolkit_{ [](std::function<void()> fn) { fn(); } };
     Prefs prefs_;
-    TypedSession session_{ std::string{}, prefs_, rpc_ };
+    TypedSession session_{ std::string{}, prefs_, toolkit_ };
     FakeTimerMaker timer_maker_;
     std::unique_ptr<PrefsForm> form_ = std::make_unique<PrefsForm>(prefs_, session_, timer_maker_);
 };
@@ -423,9 +423,9 @@ TEST_F(AppPrefsFormTest, updatingTheBlocklistNeedsItOnAndAURL)
 TEST_F(AppPrefsFormTest, anotherBlocklistUpdateWaitsForTheSessionsAnswer)
 {
     auto answers = std::vector<std::function<void()>>{};
-    auto rpc = RpcClient{ [&answers](std::function<void()> fn) { answers.push_back(std::move(fn)); } };
+    auto toolkit = TestToolkit{ [&answers](std::function<void()> fn) { answers.push_back(std::move(fn)); } };
     auto prefs = Prefs{};
-    auto session = Session{ std::string{}, prefs, rpc };
+    auto session = Session{ std::string{}, prefs, toolkit };
     auto timer_maker = FakeTimerMaker{};
     auto form = PrefsForm{ prefs, session, timer_maker };
     prefs.set(TR_KEY_blocklist_enabled, true);
@@ -444,9 +444,9 @@ TEST_F(AppPrefsFormTest, anotherBlocklistUpdateWaitsForTheSessionsAnswer)
 TEST_F(AppPrefsFormTest, aPortTestHoldsThePortUntilItsAnswers)
 {
     auto answers = std::vector<std::function<void()>>{};
-    auto rpc = RpcClient{ [&answers](std::function<void()> fn) { answers.push_back(std::move(fn)); } };
+    auto toolkit = TestToolkit{ [&answers](std::function<void()> fn) { answers.push_back(std::move(fn)); } };
     auto prefs = Prefs{};
-    auto session = Session{ std::string{}, prefs, rpc };
+    auto session = Session{ std::string{}, prefs, toolkit };
     auto timer_maker = FakeTimerMaker{};
     auto form = PrefsForm{ prefs, session, timer_maker };
     auto keys = std::vector<tr_quark>{};

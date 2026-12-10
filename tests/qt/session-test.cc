@@ -24,6 +24,7 @@
 
 #include "Prefs.h"
 #include "Session.h"
+#include "Toolkit.h"
 #include "qt-test-fixtures.h"
 #include "rpc-test-fixtures.h"
 
@@ -113,8 +114,8 @@ private slots:
         prefs.set(TR_KEY_download_dir, sandbox_dir);
 
         // setup: make a Session
-        auto rpc = RpcClient{};
-        auto session = Session{ sandbox_dir, prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandbox_dir, prefs, toolkit };
         session.restart();
 
         // action: changing download-dir posts a "session-set" with the value
@@ -144,8 +145,8 @@ private slots:
         auto prefs = Prefs{};
         setRemotePrefs(prefs, server.port());
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandbox_dir, prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandbox_dir, prefs, toolkit };
         session.restart();
 
         // toggling the pref is a bare session_set (no follow-up session_get to
@@ -165,8 +166,8 @@ private slots:
     void failed_add_shows_a_message_box()
     {
         auto prefs = Prefs{};
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandboxDir(), prefs, toolkit };
 
         // Session's own slot connected first, so it has run by the time this one does.
         auto reported = false;
@@ -199,8 +200,8 @@ private slots:
         };
 
         auto prefs = Prefs{};
-        auto rpc = RpcClient{};
-        auto session = TestSession{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = TestSession{ sandboxDir(), prefs, toolkit };
         session.shut_down();
 
         auto bad_file = tr::app::AddData{};
@@ -223,8 +224,8 @@ private slots:
     void several_failed_adds_share_a_message_box()
     {
         auto prefs = Prefs{};
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandboxDir(), prefs, toolkit };
 
         auto reported = false;
         auto const tag = session.torrent_add_report.connect_scoped(

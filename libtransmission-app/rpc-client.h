@@ -97,14 +97,12 @@ public:
     // Invoked with the response of a single request, always on the UI thread.
     using ResponseFunc = std::function<void(RpcResponse)>;
 
-    // Marshals a function onto the UI thread. Toolkits inject their own:
-    // Qt -> QMetaObject::invokeMethod(..., Qt::QueuedConnection),
-    // GTK -> Glib::signal_idle().connect_once(...).
+    // Marshals a function onto the UI thread, e.g. `Toolkit::run_on_ui_thread()`.
     // It must run `fn` on the thread that calls exec() and stop(),
     // because `fn` uses the client's state without locking.
     // It must queue `fn`, never run it inside the call, even on that thread:
     // a caller records a request's handle after exec() returns.
-    // It must drop `fn` once the client is destroyed.
+    // A function the client queued does nothing once the client is destroyed.
     using UiThreadFunc = std::function<void(std::function<void()>)>;
 
     explicit RpcClient(UiThreadFunc run_on_ui_thread);
@@ -150,12 +148,6 @@ public:
         return network_error_.has_value();
     }
 
-    // Queues `fn` on the UI thread. Safe to call from any thread.
-    void run_on_ui_thread(std::function<void()> fn) const
-    {
-        run_on_ui_thread_(std::move(fn));
-    }
-
     // Issue a request. `on_done` runs on the UI thread when it completes.
     // A request no session can answer, because the client isn't started or
     // because stop() came before the reply, reaches `on_done` only as a network
@@ -178,6 +170,8 @@ public:
     sigslot::signal<> data_send_progress;
 
 private:
+    struct UiGate;
+
     // Sends request `id`, whose `on_done` is in `pending_` if it has one.
     void send_embedded_request(tr_variant&& req, int64_t id);
     void send_remote_request(std::string body, int64_t id);
@@ -221,7 +215,7 @@ private:
     std::optional<RequestError> network_error_;
     bool const verbose_;
 
-    UiThreadFunc run_on_ui_thread_;
+    std::shared_ptr<UiGate> const ui_gate_;
 
     // Declared last so they're destroyed first: the curl thread must stop
     // before the signals it may fire.

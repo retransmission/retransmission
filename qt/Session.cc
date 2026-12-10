@@ -54,14 +54,14 @@ void Session::copyMagnetLinkToClipboard(int const torrent_id)
 ****
 ***/
 
-Session::Session(QString const& config_dir, Prefs& prefs, RpcClient& rpc)
-    : tr::app::Session{ config_dir.toStdString(), prefs, rpc.impl(), Utils::trashOrRemove }
+Session::Session(QString const& config_dir, Prefs& prefs, tr::app::Toolkit& toolkit)
+    : tr::app::Session{ config_dir.toStdString(), prefs, toolkit }
 {
     rename_failed_connection_ = torrent_rename_failed.connect_scoped(&Session::onRenameFailed, this);
     location_failed_connection_ = torrent_location_failed.connect_scoped(&Session::onLocationFailed, this);
     stats_reset_failed_connection_ = session_stats_reset_failed.connect_scoped(&Session::onStatsResetFailed, this);
     add_report_connection_ = torrent_add_report.connect_scoped(&Session::onAddReport, this);
-    connect(&rpc, &RpcClient::networkResponse, this, &Session::networkResponse);
+    network_response_connection_ = network_response().connect_scoped([this] { emit networkResponse(); });
 }
 
 Session::~Session() = default;

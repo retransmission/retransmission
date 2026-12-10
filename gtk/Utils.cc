@@ -7,10 +7,8 @@
 
 #include <libtransmission-app/duration.h>
 #include <libtransmission-app/interop.h>
-#include <libtransmission-app/trash.h>
 
 #include <libtransmission/announce-list.h>
-#include <libtransmission/error.h>
 #include <libtransmission/macros.h>
 #include <libtransmission/string-utils.h>
 #include <libtransmission/types.h> // TR_PRI_*
@@ -481,20 +479,6 @@ void setup_item_view_button_event_handling(
 }
 
 #endif
-
-bool gtr_file_trash_or_remove(std::string_view const filename, tr_error* const error)
-{
-    g_return_val_if_fail(!filename.empty(), false);
-
-    return tr::app::trash_or_remove(filename, error, [](std::string_view const path, std::string& why) {
-        try {
-            return Gio::File::create_for_path(std::string{ path })->trash();
-        } catch (Glib::Error const& e) {
-            why = TR_GLIB_EXCEPTION_WHAT(e);
-            return false;
-        }
-    });
-}
 
 namespace
 {

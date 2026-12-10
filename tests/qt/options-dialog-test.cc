@@ -46,6 +46,7 @@
 #include "PathButton.h"
 #include "Prefs.h"
 #include "Session.h"
+#include "Toolkit.h"
 #include "VariantHelpers.h"
 #include "qt-test-fixtures.h"
 #include "rpc-test-fixtures.h"
@@ -134,8 +135,8 @@ private slots:
         auto prefs = Prefs{};
         setRemoteDownloadPrefs(prefs, server.port());
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandboxDir(), prefs, toolkit };
         session.restart();
         setRecentPaths(session, recents);
         QVERIFY(!session.is_local_filesystem());
@@ -175,8 +176,8 @@ private slots:
         auto prefs = Prefs{};
         setRemoteDownloadPrefs(prefs, server.port());
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandboxDir(), prefs, toolkit };
         session.restart();
         setRecentPaths(session, std::vector<QString>{});
         QVERIFY(!session.is_local_filesystem());
@@ -203,8 +204,8 @@ private slots:
         setRemoteDownloadPrefs(prefs, server.port());
         prefs.set(TR_KEY_start_added_torrents, true);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandboxDir(), prefs, toolkit };
         session.restart();
 
         auto preset = tr::app::AddOptions{};
@@ -239,8 +240,8 @@ private slots:
         auto prefs = Prefs{};
         setRemoteDownloadPrefs(prefs, server.port());
 
-        auto rpc = RpcClient{};
-        auto session = TypedSession{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = TypedSession{ sandboxDir(), prefs, toolkit };
         session.restart();
         QVERIFY(!session.is_local_filesystem());
 
@@ -303,8 +304,8 @@ private slots:
         auto prefs = Prefs{};
         writeQuietSettings(sandboxDir(), dl_dir);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandboxDir(), prefs, toolkit };
         session.restart();
         setRecentPaths(session, recents);
         QVERIFY(session.is_local_filesystem());
@@ -347,8 +348,8 @@ private slots:
         auto prefs = Prefs{};
         writeQuietSettings(sandboxDir(), dl_dir);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandboxDir(), prefs, toolkit };
         session.restart();
         setRecentPaths(session, std::vector<QString>{});
         QVERIFY(session.is_local_filesystem());
@@ -376,8 +377,8 @@ private slots:
         auto prefs = Prefs{};
         setRemoteDownloadPrefs(prefs, server.port());
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandboxDir(), prefs, toolkit };
         session.restart();
 
         auto row = tr_variant::Map{ 3U };
@@ -426,8 +427,8 @@ private slots:
         auto prefs = Prefs{};
         setRemoteDownloadPrefs(prefs, server.port());
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandboxDir(), prefs, toolkit };
         session.restart();
 
         auto dialog = std::unique_ptr<OptionsDialog>{};
@@ -476,8 +477,8 @@ private slots:
         auto prefs = Prefs{};
         setRemoteDownloadPrefs(prefs, server.port());
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandboxDir(), prefs, toolkit };
         session.restart();
 
         auto dialog = promptToAdd(session);

@@ -8,7 +8,6 @@
 #include "Actions.h"
 #include "DetailsDialog.h"
 #include "Dialogs.h"
-#include "DirMonitor.h"
 #include "FilterBar.h"
 #include "GtkCompat.h"
 #include "MainWindow.h"
@@ -24,19 +23,16 @@
 #include "ShutdownStatus.h"
 #include "StatsDialog.h"
 #include "SystemTrayIcon.h"
-#include "Timer.h"
+#include "Toolkit.h"
 #include "Utils.h"
 
 #include <libtransmission-app/add-data.h>
 #include <libtransmission-app/app.h>
-#include <libtransmission-app/interop.h>
 #include <libtransmission-app/open-path.h>
 #include <libtransmission-app/rpc-client.h>
-#include <libtransmission-app/session-poller.h>
 #include <libtransmission-app/session.h>
 #include <libtransmission-app/startup-coordinator.h>
 #include <libtransmission-app/torrent-actions.h>
-#include <libtransmission-app/watch-dir.h>
 #include <libtransmission-app/window-presence.h>
 
 #include <libtransmission/api-compat.h>
@@ -149,7 +145,6 @@ public:
 
     // files this instance was handed, e.g. on its command line, added with the launch's flags
     void open_handed_files(std::vector<Glib::RefPtr<Gio::File>> const& files);
-    [[nodiscard]] bool add_wire_metainfo(std::string_view metainfo);
 
     void on_startup();
     void on_activate();
@@ -160,25 +155,6 @@ public:
     }
 
     void actions_handler(Glib::ustring const& action_name);
-
-private:
-    // Every method here is one call into something Impl already does.
-    // Decisions belong in tr::interop::StartupCoordinator, not here.
-    class LocalInstance final : public tr::interop::ThisProcess
-    {
-    public:
-        explicit LocalInstance(Impl& impl)
-            : ThisProcess{ impl.config_dir_ }
-            , impl_{ impl }
-        {
-        }
-
-        [[nodiscard]] tr::interop::Reply present_window(std::string_view activation_token) override;
-        [[nodiscard]] tr::interop::Reply add_metainfo(std::string_view metainfo) override;
-
-    private:
-        Impl& impl_;
-    };
 
 private:
     void show_details_dialog(std::vector<tr_torrent_id_t> const& ids);
@@ -253,16 +229,10 @@ private:
     sigc::connection update_model_soon_tag_;
     sigc::connection refresh_actions_tag_;
 
-    // Declared before core_, which holds a reference to each.
-    tr::app::RpcClient rpc_{ &gtr_run_on_ui_thread };
-    LocalInstance interop_instance_{ *this };
+    GtkToolkit toolkit_; // before core_, which uses it
     Glib::RefPtr<Session> core_;
 
-    // Declared after core_, which they observe or hold references to.
-    GlibTimerMaker timer_maker_;
-    GioDirMonitorMaker dir_monitor_maker_;
-    std::unique_ptr<tr::app::SessionPoller> poller_;
-    std::unique_ptr<tr::app::WatchDir> watch_dir_;
+    // Declared after core_, which they observe.
     sigslot::scoped_connection closing_progress_tag_;
     sigslot::scoped_connection shut_down_finished_tag_;
     sigslot::scoped_connection close_requested_tag_;
@@ -492,9 +462,7 @@ void Application::Impl::on_startup()
     g_unix_signal_add(SIGTERM, &signal_handler, this);
 #endif
 
-    core_ = Session::create(config_dir_, prefs_, rpc_);
-    poller_ = std::make_unique<tr::app::SessionPoller>(*core_, timer_maker_);
-    watch_dir_ = std::make_unique<tr::app::WatchDir>(*core_, prefs_, timer_maker_, dir_monitor_maker_);
+    core_ = Session::create(config_dir_, prefs_, toolkit_);
     shut_down_finished_tag_ = core_->shut_down_finished.connect_scoped([this] {
         // `core_` is mid-emit, so tear it down from a later turn of the loop
         Glib::signal_idle().connect(sigc::mem_fun(*this, &Impl::on_shut_down_finished));
@@ -553,7 +521,12 @@ void Application::Impl::on_startup()
     ensure_magnet_handler_exists();
 
     // After the window exists, so present_window() has something to present.
-    core_->publish(std::move(startup_coordinator_), interop_instance_);
+    core_->publish(
+        std::move(startup_coordinator_),
+        [this](std::string_view const activation_token) {
+            presentMainWindow(Glib::ustring{ std::string{ activation_token } });
+        },
+        handed_add_options());
 }
 
 void Application::on_activate()
@@ -669,8 +642,6 @@ void Application::Impl::app_setup()
 
         refresh_actions_soon();
     });
-
-    poller_->start();
 
     /* set up main window */
     main_window_setup();
@@ -817,8 +788,6 @@ bool Application::Impl::on_shut_down_finished()
     icon_.reset();
     wind_.reset();
 
-    watch_dir_.reset();
-    poller_.reset();
     core_.reset();
 
     app_.release();
@@ -1201,23 +1170,4 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
     if (changed) {
         update_model_soon();
     }
-}
-
-tr::interop::Reply Application::Impl::LocalInstance::present_window(std::string_view const activation_token)
-{
-    impl_.presentMainWindow(Glib::ustring{ std::string{ activation_token } });
-    return tr::interop::Reply::Yes;
-}
-
-bool Application::Impl::add_wire_metainfo(std::string_view const metainfo)
-{
-    return core_->request_add(
-        tr::app::AddData::from_wire_metainfo(metainfo),
-        tr::app::Session::AddPrompt::FromPrefs,
-        handed_add_options());
-}
-
-tr::interop::Reply Application::Impl::LocalInstance::add_metainfo(std::string_view const metainfo)
-{
-    return impl_.add_wire_metainfo(metainfo) ? tr::interop::Reply::Yes : tr::interop::Reply::No;
 }

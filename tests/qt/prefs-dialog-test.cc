@@ -31,6 +31,7 @@
 #include "Prefs.h"
 #include "PrefsDialog.h"
 #include "Session.h"
+#include "Toolkit.h"
 #include "qt-test-fixtures.h"
 #include "rpc-test-fixtures.h"
 
@@ -71,8 +72,8 @@ private slots:
         auto prefs = Prefs{};
         writeQuietSettings(sandboxDir(), dl_dir);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandboxDir(), prefs, toolkit };
         session.restart();
         QVERIFY(session.is_local_filesystem());
 
@@ -110,8 +111,8 @@ private slots:
         auto prefs = Prefs{};
         writeQuietSettings(sandboxDir(), dl_dir);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandboxDir(), prefs, toolkit };
         session.restart();
         QVERIFY(session.is_local_filesystem());
 
@@ -158,8 +159,8 @@ private slots:
         auto prefs = Prefs{};
         writeQuietSettings(sandboxDir(), dl_dir);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandboxDir(), prefs, toolkit };
         session.restart();
 
         auto dialog = PrefsDialog{ session, prefs };
@@ -195,8 +196,8 @@ private slots:
         auto prefs = Prefs{};
         setRemotePrefs(prefs, server.port());
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandboxDir(), prefs, toolkit };
         session.restart();
 
         session.test_port();
@@ -219,8 +220,8 @@ private slots:
         auto prefs = Prefs{};
         setRemotePrefs(prefs, server.port());
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandboxDir(), prefs, toolkit };
         session.restart();
 
         auto dialog = PrefsDialog{ session, prefs };
@@ -245,8 +246,8 @@ private slots:
         auto prefs = Prefs{};
         setRemotePrefs(prefs, server.port());
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandboxDir(), prefs, toolkit };
         session.restart();
         QVERIFY(!session.is_local_filesystem());
 
@@ -276,8 +277,8 @@ private slots:
         auto prefs = Prefs{};
         writeQuietSettings(sandboxDir(), dl_dir);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandboxDir(), prefs, toolkit };
         session.restart();
         QVERIFY(session.is_local_filesystem());
         prefs.set(TR_KEY_watch_dir_enabled, true); // which enables the watch dir's button
@@ -313,8 +314,8 @@ private slots:
         auto prefs = Prefs{};
         writeQuietSettings(sandboxDir(), dl_dir);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandboxDir(), prefs, toolkit };
         session.restart();
         prefs.set(TR_KEY_speed_limit_up_enabled, false);
         prefs.set(TR_KEY_watch_dir_enabled, false);
@@ -370,8 +371,8 @@ private slots:
         auto prefs = Prefs{};
         writeQuietSettings(sandboxDir(), dl_dir);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandboxDir(), prefs, toolkit };
         session.restart();
         // after the start, which reads back the session's own values
         prefs.set(TR_KEY_speed_limit_down_enabled, false);
@@ -404,8 +405,8 @@ private slots:
         auto prefs = Prefs{};
         writeQuietSettings(sandboxDir(), dl_dir);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandboxDir(), prefs, toolkit };
         session.restart();
         prefs.set(TR_KEY_alt_speed_up, 100); // after the start, which reads back the session's own value
 
@@ -433,8 +434,8 @@ private slots:
         auto prefs = Prefs{};
         writeQuietSettings(sandboxDir(), dl_dir);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandboxDir(), prefs, toolkit };
         session.restart();
         // after the start, which reads back the session's own values
         prefs.set(TR_KEY_incomplete_dir_enabled, true);
@@ -470,8 +471,8 @@ private slots:
         auto prefs = Prefs{};
         writeQuietSettings(sandboxDir(), dl_dir);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = Session{ sandboxDir(), prefs, toolkit };
         session.restart();
         prefs.set(TR_KEY_alt_speed_time_enabled, true); // after the start, which reads back the session's own value
 

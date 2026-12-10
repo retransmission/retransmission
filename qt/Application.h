@@ -10,9 +10,6 @@
 #include <optional>
 #include <set>
 #endif
-#include <string>
-#include <string_view>
-#include <utility>
 
 #include <sigslot/signal.hpp>
 
@@ -25,17 +22,10 @@
 
 #include <libtransmission-app/add-data.h>
 #include <libtransmission-app/favicon-cache.h>
-#include <libtransmission-app/interop.h>
 #include <libtransmission-app/notices.h>
 
-#include "DirMonitor.h"
 #include "Prefs.h"
-#include "Timer.h"
-
-namespace tr::app
-{
-class SessionPoller;
-} // namespace tr::app
+#include "Toolkit.h"
 
 namespace tr::interop
 {
@@ -44,7 +34,6 @@ class StartupCoordinator;
 
 class MainWindow;
 class Prefs;
-class RpcClient;
 class Session;
 class TorrentModel;
 
@@ -55,7 +44,6 @@ class Application : public QApplication
 public:
     Application(
         Prefs& prefs,
-        RpcClient& rpc,
         std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator,
         bool minimized,
         QString const& config_dir,
@@ -69,7 +57,7 @@ public:
     ~Application() override;
 
     void raise() const;
-    [[nodiscard]] bool addTorrent(tr::app::AddData add) const;
+    void addTorrent(tr::app::AddData add) const;
 
     // True when this launch found the config dir held by another session.
     // We give way rather than write over the files that session owns.
@@ -91,24 +79,6 @@ private slots:
 #endif
 
 private:
-    // Every method here is one call into something Application already does.
-    // Decisions belong in tr::interop::StartupCoordinator, not here.
-    class LocalInstance final : public tr::interop::ThisProcess
-    {
-    public:
-        LocalInstance(Application& app, std::string config_dir) noexcept
-            : ThisProcess{ std::move(config_dir) }
-            , app_{ app }
-        {
-        }
-
-        [[nodiscard]] tr::interop::Reply present_window(std::string_view activation_token) override;
-        [[nodiscard]] tr::interop::Reply add_metainfo(std::string_view metainfo) override;
-
-    private:
-        Application& app_;
-    };
-
     void beginShutdown();
     void saveGeometry() const;
     void loadTranslations();
@@ -120,15 +90,11 @@ private:
 
     Prefs& prefs_;
 
-    QtTimerMaker timer_maker_;
-    QtDirMonitorMaker dir_monitor_maker_;
-    LocalInstance interop_instance_; // before session_, which publishes it
+    QtToolkit toolkit_; // before session_, which uses it
     std::unique_ptr<Session> session_;
     std::unique_ptr<tr::app::FaviconCache<QPixmap>> favicon_cache_; // follows `session_`'s torrents
-    std::unique_ptr<tr::app::SessionPoller> poller_;
     std::unique_ptr<TorrentModel> model_;
     std::unique_ptr<MainWindow> window_;
-    std::unique_ptr<tr::app::WatchDir> watch_dir_;
     QTranslator qt_translator_;
     QTranslator app_translator_;
 
