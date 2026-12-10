@@ -147,6 +147,7 @@ bool TorrentDetails::set_ids(Ids ids)
 
     ids_ = std::move(ids);
     session_.refresh_torrents(ids_, TorrentKeySet::DetailAll);
+    files_.follow();
     ids_changed();
     return true;
 }
@@ -260,7 +261,7 @@ void TorrentDetails::poll()
 
     session_.refresh_torrents(ids_, poll_keys(shown_part_));
 
-    changed(DetailsParts{ DetailsPart::Info, DetailsPart::Trackers });
+    notify(DetailsParts{ DetailsPart::Info, DetailsPart::Trackers });
 }
 
 void TorrentDetails::track(Session::Tag const tag)
@@ -276,7 +277,7 @@ void TorrentDetails::on_set_done(Session::Tag const tag)
     // The list now holds the set's result or, after a failure, the old values; either way
     // the editable widgets may differ from it, so redraw them even when no field changed.
     if (std::erase(pending_, tag) > 0U && !edits_pending()) {
-        changed(AllDetailsParts);
+        notify(AllDetailsParts);
     }
 }
 
@@ -288,6 +289,7 @@ void TorrentDetails::on_stopped()
 
     ids_.clear();
     pending_.clear(); // a stopped session's sets are moot, and a late answer to one is ignored
+    files_.follow();
     ids_changed();
 }
 
@@ -315,7 +317,7 @@ void TorrentDetails::on_torrents_changed(TorrentList::Changes const& changes)
     session_.refresh_torrents(std::move(inserted), TorrentKeySet::DetailAll);
 
     if (had_inserted || std::ranges::any_of(changes.removed, [this](tr_torrent_id_t const id) { return is_shown(id); })) {
-        changed(AllDetailsParts);
+        notify(AllDetailsParts);
         return;
     }
 
@@ -327,8 +329,17 @@ void TorrentDetails::on_torrents_changed(TorrentList::Changes const& changes)
     }
 
     if (auto const parts = parts_showing(fields); !parts.empty()) {
-        changed(parts);
+        notify(parts);
     }
+}
+
+void TorrentDetails::notify(DetailsParts const parts)
+{
+    if (parts.contains(DetailsPart::Files)) {
+        files_.follow();
+    }
+
+    changed(parts);
 }
 
 } // namespace tr::app

@@ -22,6 +22,7 @@
 #include "libtransmission/types.h" // tr_torrent_id_t
 
 #include "libtransmission-app/enum-set.h"
+#include "libtransmission-app/file-tree-controller.h"
 #include "libtransmission-app/option-field.h"
 #include "libtransmission-app/session.h"
 #include "libtransmission-app/torrent-list.h"
@@ -131,7 +132,8 @@ public:
     TorrentDetails& operator=(TorrentDetails&&) = delete;
     TorrentDetails& operator=(TorrentDetails const&) = delete;
 
-    // Returns false, doing nothing, if `ids` are already shown; else fires `ids_changed`.
+    // Returns false, doing nothing, if `ids` are already shown; else shows their files in `files()`,
+    // then fires `ids_changed`.
     bool set_ids(Ids ids);
 
     // As `set_ids(ids)`, but first commits `typed_labels`, the labels field's text, to the
@@ -183,6 +185,12 @@ public:
         }
     }
 
+    // the Files tab's rows: `single_torrent()`'s files, with the user's edits
+    [[nodiscard]] constexpr FileTreeController& files() noexcept
+    {
+        return files_;
+    }
+
     // until answered, the view's editable widgets keep the user's edits: an earlier fetch has the old values
     [[nodiscard]] constexpr bool edits_pending() const noexcept
     {
@@ -195,12 +203,14 @@ public:
 
     // Fires with the parts to redraw: those showing fields a fetch changed; every part when a shown
     // torrent leaves or the last pending edit is answered; and info and trackers at each poll that
-    // has torrents to show, since their relative-time text goes stale. A slot may destroy this object.
+    // has torrents to show, since their relative-time text goes stale. `files()` has followed by then.
+    // A slot may destroy this object.
     sigslot::signal<DetailsParts> changed;
 
     // The shown torrents are others now: the view redraws all of itself, labels field included.
     // Fires for a `set_ids()` that changes the ids, and when the session stops with torrents
-    // shown, since the next one renumbers its torrents. A slot may destroy this object.
+    // shown, since the next one renumbers its torrents. `files()` has followed by then.
+    // A slot may destroy this object.
     sigslot::signal<> ids_changed;
 
 private:
@@ -219,6 +229,10 @@ private:
     }
 
     [[nodiscard]] bool is_shown(tr_torrent_id_t id) const noexcept;
+
+    // `changed`, after `files()` follows what changed
+    void notify(DetailsParts parts);
+
     void poll();
     void track(Session::Tag tag);
     void on_set_done(Session::Tag tag);
@@ -229,6 +243,7 @@ private:
     Ids ids_;
     std::optional<DetailsPart> shown_part_;
     std::vector<Session::Tag> pending_;
+    FileTreeController files_{ session_, *this };
     std::unique_ptr<tr::Timer> const timer_;
     sigslot::scoped_connection torrents_connection_;
     sigslot::scoped_connection set_done_connection_;
