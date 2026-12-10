@@ -28,24 +28,14 @@ namespace tr::app
 
 class Prefs;
 
-/**
- * The client's copy of a session's torrents, sorted by id.
- *
- * `update()` applies one `torrent_get` response and reports every effect
- * through the signals below, synchronously, on the caller's thread, so a
- * view learns the same things whether a toolkit or a poll scheduler made
- * the call. A `Torrent` keeps its address until `rows_removing` names its
- * row, so a view may hold a `Torrent const*` between calls.
- *
- * A change to a pref in `Torrent::SeedRatioPrefKeys` is reported through
- * `changed` too, for the torrents that follow the session's seed ratio.
- */
+// The client's copy of a session's torrents, sorted by id.
+// `update()` reports every effect through the signals below, synchronously, on the caller's thread,
+// so a view learns the same things whether a toolkit or a poll scheduler made the call.
+// A `Torrent` keeps its address until `rows_removing` names its row.
 class TorrentList
 {
 public:
-    // Whether the request named no `ids`, so the response lists every torrent,
-    // or named some, e.g. `recently_active`. Only a complete response can
-    // report a torrent gone by its absence.
+    // only a complete response, for a request with no `ids`, can report a torrent gone by its absence
     enum class Coverage : uint8_t {
         Partial,
         Complete,
@@ -54,10 +44,8 @@ public:
     // ascending and unique, so membership is `std::ranges::binary_search()`
     using Ids = std::vector<tr_torrent_id_t>;
 
-    // sorts and uniques `ids` in place, as `Ids` requires
     static void normalize(Ids& ids);
 
-    // one torrent whose fields an update changed
     struct TorrentChange {
         tr_torrent_id_t id = 0;
         size_t row = 0; // its row when `changed` fires
@@ -66,10 +54,8 @@ public:
         [[nodiscard]] bool operator==(TorrentChange const&) const noexcept = default;
     };
 
-    // What one `update()` did. Every torrent named here is in the list when
-    // `changed` fires, except the removed ones. The torrents it inserted
-    // aren't changes: the row signals report them, and `inserted` says where
-    // they ended up.
+    // Every torrent named here except `removed` is in the list when `changed` fires.
+    // Inserted torrents aren't in `changed`; the row signals report them.
     struct Changes {
         std::vector<size_t> inserted; // the rows the update inserted, ascending
         std::vector<TorrentChange> changed; // in row order
@@ -93,16 +79,13 @@ public:
     TorrentList& operator=(TorrentList&&) = delete;
     TorrentList& operator=(TorrentList const&) = delete;
 
-    // Applies a `torrent_get` response's `arguments`: its `torrents`, in object
-    // or table format, then its `removed` ids. A row without a usable `id` is
-    // skipped, and one skipped row stops a complete response from removing by
-    // absence. A row whose id `removed` names is skipped too: the session is
-    // still closing that torrent. Keys `Torrent` doesn't track are ignored.
-    // `now` dates the `added` window. A slot must not call `update()` or `clear()`.
+    // Skips a row without a usable id, which also stops a complete response removing by absence,
+    // and a row whose id `removed` names: the session is still closing it.
+    // A slot must not call `update()` or `clear()`.
     void update(tr_variant::Map const& args, Coverage coverage, time_t now);
 
-    // Removes the rows of `ids`, reported as `removed`, as a response naming them
-    // would. For a removal this client asked for and the session confirmed.
+    // for a removal this client asked for and the session confirmed; the rows are reported through
+    // `changed` as `removed`, as a response naming them would
     void remove(Ids ids);
 
     // Removes every row as one run. Fires the row signals only: the session keeps its torrents.
@@ -114,8 +97,6 @@ public:
         return generation_;
     }
 
-    // --- rows, in id order
-
     [[nodiscard]] size_t size() const noexcept
     {
         return std::size(entries_);
@@ -126,13 +107,11 @@ public:
         return std::empty(entries_);
     }
 
-    // `row` must be less than `size()`
     [[nodiscard]] Torrent const& operator[](size_t const row) const noexcept
     {
         return *entries_[row].torrent;
     }
 
-    // nullptr if no row has this id
     [[nodiscard]] Torrent const* find(tr_torrent_id_t id) const noexcept;
 
     // nullptr if no torrent has this info hash; a linear search, for duplicate checks when adding
@@ -141,29 +120,25 @@ public:
     // the listed torrents among `ids`, in `ids` order
     [[nodiscard]] std::vector<Torrent const*> find(std::span<tr_torrent_id_t const> ids) const;
 
-    // nullopt if no row has this id
     [[nodiscard]] std::optional<size_t> row_of(tr_torrent_id_t id) const noexcept;
 
-    // every torrent, in row order
     [[nodiscard]] auto torrents() const
     {
         return entries_ | std::views::transform(&Entry::get);
     }
 
-    // --- signals, in the order one `update()` fires them. Connect with `connect_scoped()`.
-    // A row signal names one contiguous run of rows, once before the list changes and
-    // once after: a run of inserts while `size()` still excludes it, a run of removes
-    // while `operator[]` still reaches it. Inserts come in ascending row order, removes
-    // in descending, so the rows a signal names are right when it fires. By then every
-    // torrent already holds the update's values; `changed` only says which fields moved.
+    // In firing order. Each row signal names one contiguous run, once before the list changes and
+    // once after: a run of inserts while `size()` still excludes it, a run of removes while `operator[]`
+    // still reaches it. Inserts come in ascending row order, removes in descending, so the rows a
+    // signal names are right when it fires.
+    // By then every torrent holds the update's values; `changed` only says which fields moved.
 
     sigslot::signal<size_t /*row*/, size_t /*count*/> rows_inserting;
     sigslot::signal<size_t /*row*/, size_t /*count*/> rows_inserted;
     sigslot::signal<size_t /*row*/, size_t /*count*/> rows_removing;
     sigslot::signal<size_t /*row*/, size_t /*count*/> rows_removed;
 
-    // once per `update()` that did anything, after its row signals,
-    // and once per seed-ratio pref change that a listed torrent follows
+    // once per `update()` that did anything, and once per seed-ratio pref change a torrent follows
     sigslot::signal<Changes const&> changed;
 
 private:
@@ -195,7 +170,6 @@ private:
         bool is_new = false;
     };
 
-    // a response's `torrents` list, parsed
     struct Parsed {
         std::vector<Row> rows; // the rows with a usable id, sorted by id
         std::vector<tr_quark> keys; // the header's keys, in table format
@@ -217,10 +191,7 @@ private:
     // erases the rows of ascending `ids`, one run at a time, in descending row order
     void erase_runs(Ids const& ids);
 
-    // fires `changed` with what `seen` and `removed` amount to
     void report(std::span<Seen const> seen, Ids removed, time_t now);
-
-    // fires `changed` for the torrents whose `effective_seed_ratio()` reads the session's limit
     void report_seed_ratio_prefs_change();
 
     Prefs const& prefs_;

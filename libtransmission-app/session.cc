@@ -84,24 +84,19 @@ void exit_process_after(std::chrono::milliseconds const delay)
     } }.detach();
 }
 
-// ---
-
 namespace
 {
 
-// the remote session the prefs name, as a start reads it
 [[nodiscard]] SessionSource remote_source(Prefs const& prefs)
 {
     return SessionSource::from_prefs(prefs).normalized();
 }
 
-// whether the remote session needs credentials: a source without a user name sends none
 [[nodiscard]] bool sends_credentials(SessionSource const& source) noexcept
 {
     return source.requires_authentication && !std::empty(source.username);
 }
 
-// `source.host` as a URL writes it
 [[nodiscard]] std::string url_host(SessionSource const& source)
 {
     if (source.host.contains(':') && !source.host.starts_with('[')) {
@@ -247,8 +242,6 @@ Session::~Session()
     }
 }
 
-// --- lifecycle
-
 void Session::start(bool const paused)
 {
     TR_ASSERT(started_session_ == nullptr && std::empty(rpc_.url()));
@@ -295,8 +288,7 @@ void Session::start_remote()
 
 namespace
 {
-// The session creates a dir when it first writes there, but a client shows its dirs,
-// and their free space, before that.
+// a client shows its dirs and their free space before the session first writes there
 void create_download_dirs(tr_session const* const session)
 {
     auto const create = [](std::string_view const dir) {
@@ -632,8 +624,6 @@ Session::ConnectionStatus detail::make_connection_status(
     return status;
 }
 
-// --- rpc
-
 void Session::send(tr_quark const method, tr_variant::Map params, RpcClient::ResponseFunc on_done)
 {
     send(method, std::move(params), std::move(on_done), alive_);
@@ -660,8 +650,6 @@ void Session::send(
     rpc_.exec(method, std::move(params), std::move(wrapped));
 }
 
-// --- torrents
-
 // Only `All` lets the reply remove by absence.
 struct Session::TorrentScope {
     enum class Kind : uint8_t {
@@ -676,8 +664,7 @@ struct Session::TorrentScope {
     [[nodiscard]] static TorrentScope all() noexcept;
     [[nodiscard]] static TorrentScope recently_active() noexcept;
 
-    // `Listed` for `ids` as a toolkit hands them over, in selection order and
-    // maybe with repeats; nullopt when none are left, so there is nothing to send
+    // `ids` may be in selection order, with repeats; nullopt when none are left
     [[nodiscard]] static std::optional<TorrentScope> of(Ids ids) noexcept;
 
     [[nodiscard]] constexpr TorrentList::Coverage coverage() const noexcept
@@ -782,8 +769,6 @@ void Session::on_torrents_changed(TorrentList::Changes const& changes)
         fetch_torrents(TorrentKeySet::MainAll, *scope);
     }
 }
-
-// --- verbs
 
 void Session::send_torrent_verb(tr_quark const method, TorrentScope scope)
 {
@@ -908,13 +893,10 @@ void Session::rename_torrent_path(Ids ids, std::string old_path, std::string new
         });
 }
 
-// --- adding torrents
-
 namespace
 {
 
-// Whether `a` comes before `b` in a list a user reads.
-// No toolkit's collation is at hand here, so only ASCII case is ignored.
+// no toolkit's collation is at hand here, so only ASCII case is ignored
 [[nodiscard]] bool name_precedes(std::string_view const a, std::string_view const b) noexcept
 {
     static auto constexpr Fold = [](char const ch) constexpr noexcept {
@@ -924,7 +906,6 @@ namespace
     return std::ranges::lexicographical_compare(a, b, {}, Fold, Fold);
 }
 
-// puts a report's entries in name order and drops the repeats
 template<typename Entry>
 void sort_and_dedupe(std::vector<Entry>& entries)
 {
@@ -1213,8 +1194,6 @@ void Session::dispose_source_file(AddData const& add) const
     }
 }
 
-// --- torrent_set
-
 Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params)
 {
     auto scope = TorrentScope::of(std::move(ids));
@@ -1245,11 +1224,8 @@ Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params)
     return tag;
 }
 
-// --- session stats
-
 namespace
 {
-// reads one `session_stats` map, e.g. `current_stats`, into `stats`
 void load_stats(tr_variant::Map const& map, tr_session_stats& stats)
 {
     static constexpr auto Fields = std::tuple{
@@ -1303,8 +1279,6 @@ void Session::import_session_stats(tr_variant::Map const& args)
     stats_updated();
 }
 
-// --- session info
-
 void Session::refresh_session_info()
 {
     send(TR_KEY_session_get, {}, [this](RpcResponse const& response) {
@@ -1339,8 +1313,6 @@ Session::Type Session::probe_session_type(std::string_view const id)
     return probed_id_->type;
 }
 
-// --- blocklist
-
 void Session::update_blocklist()
 {
     if (blocklist_update_pending_) {
@@ -1370,8 +1342,6 @@ void Session::set_blocklist_update_pending(bool const pending)
         blocklist_update_changed();
     }
 }
-
-// --- port test
 
 void Session::test_port()
 {
@@ -1428,8 +1398,6 @@ void Session::on_port_tested(tr_address_type const ip_protocol, RpcResponse cons
     port_test_changed();
 }
 
-// --- session
-
 size_t Session::pending_session_sets(tr_quark const key) const noexcept
 {
     return static_cast<size_t>(std::ranges::count(session_sets_in_flight_, key));
@@ -1440,8 +1408,7 @@ void Session::sync_pref_to_session(tr_quark const key)
     auto* const embedded = embedded_session_;
 
     switch (key) {
-    // For security reasons, the RPC server's own settings can't be changed
-    // via RPC, so apply them directly when the session is embedded.
+    // for security, RPC can't change the RPC server's own settings, so apply them directly
     case TR_KEY_rpc_authentication_required:
         if (embedded != nullptr) {
             tr_sessionSetRPCPasswordEnabled(embedded, prefs_.get<bool>(key));
@@ -1484,8 +1451,7 @@ void Session::sync_pref_to_session(tr_quark const key)
         }
         break;
 
-    // The log level applies to this process's logger, not the session,
-    // so there is nothing to send over RPC.
+    // this process's logger, not the session's: nothing to send
     case TR_KEY_message_level:
         tr_logSetLevel(prefs_.get<tr_log_level>(key));
         break;
@@ -1514,9 +1480,8 @@ void Session::import_session_settings(tr_variant::Map const& settings)
     auto const* const embedded = embedded_session_;
 
     for (auto const& [key, value] : settings) {
-        // An embedded session's port comes from the session itself, below:
-        // tr_sessionGetSettings() carries the configured port, and session_get
-        // the advertised one, which port forwarding can remap.
+        // read from the session below: tr_sessionGetSettings() carries the configured port,
+        // and `session_get` the advertised one, which port forwarding can remap
         if (key == TR_KEY_peer_port && embedded != nullptr) {
             continue;
         }
@@ -1544,8 +1509,7 @@ void Session::import_session_settings(tr_variant::Map const& settings)
 
     import_recent_paths(settings);
 
-    // For security reasons, the RPC server's own settings aren't in
-    // `session_get` responses; read them directly when the session is embedded.
+    // for security, `session_get` withholds the RPC server's settings, so read them directly
     if (embedded != nullptr) {
         // the port the session listens on, which neither settings source above reports
         if (pending_session_sets(TR_KEY_peer_port) == 0U) {
@@ -1554,8 +1518,7 @@ void Session::import_session_settings(tr_variant::Map const& settings)
 
         prefs_.set(TR_KEY_rpc_authentication_required, tr_sessionIsRPCPasswordEnabled(embedded));
         prefs_.set(TR_KEY_rpc_enabled, tr_sessionIsRPCEnabled(embedded));
-        // The session holds the password salted, so a pref holding the plaintext that matches it stays,
-        // e.g. as the user typed it in an open dialog.
+        // the session holds the password salted, so a matching plaintext pref stays, e.g. as typed in an open dialog
         if (auto const salted = tr_sessionGetRPCPassword(embedded);
             !tr_ssha1_matches(salted, prefs_.get<std::string>(TR_KEY_rpc_password))) {
             prefs_.set(TR_KEY_rpc_password, salted);
@@ -1628,8 +1591,8 @@ void Session::set_session_type(std::optional<Type> const type)
     auto const changed = session_type_ != type;
     session_type_ = type;
 
-    // should_inhibit_sleep() ignores busyness while the session can't inhibit sleep,
-    // so drop it before notifying: a later switch to a session that can starts from a clean slate
+    // should_inhibit_sleep() ignores busyness while the session can't inhibit sleep, so drop it
+    // before notifying: a later switch to a session that can starts from a clean slate
     if (!can_inhibit_sleep()) {
         busy_ = false;
     }

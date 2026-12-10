@@ -20,14 +20,12 @@
 #include "libtransmission-app/torrent-icon.h"
 #include "libtransmission-app/torrent.h"
 
-// The sentences that describe a torrent in a torrent row and in a details dialog, and the row's look.
 // Each client maps a phrase to its own sentence, filled from the fields that phrase names,
 // and a look to its own colours.
 
 namespace tr::app
 {
 
-// What a torrent is doing, or what went wrong.
 struct TorrentStatus {
     enum class Phrase : uint8_t {
         // a torrent that isn't transferring
@@ -68,7 +66,6 @@ struct TorrentStatus {
     std::string_view message = {};
     // NOLINTEND(readability-redundant-member-init)
 
-    // the count that picks the phrase's plural form
     [[nodiscard]] constexpr size_t plural_count() const noexcept
     {
         switch (phrase) {
@@ -85,7 +82,6 @@ struct TorrentStatus {
     [[nodiscard]] constexpr bool operator==(TorrentStatus const&) const noexcept = default;
 };
 
-// What a row shows beside a torrent's status.
 enum class TransferIndicator : uint8_t {
     None,
     Speeds, // the download and upload speeds
@@ -93,7 +89,6 @@ enum class TransferIndicator : uint8_t {
     Stalled,
 };
 
-// How much of a torrent there is, and how much it has uploaded.
 struct TorrentProgress {
     enum class Phrase : uint8_t {
         Metadata, // `percent` of a magnet's metadata
@@ -120,8 +115,7 @@ struct TorrentProgress {
 // The error, if the torrent has one. `message` refers to `tor`.
 [[nodiscard]] std::optional<TorrentStatus> error_status(Torrent const& tor TR_LIFETIMEBOUND) noexcept;
 
-// The status in a full row's status line: the error if there is one, else what the torrent is doing.
-// `message` refers to `tor`.
+// the error if there is one, else what the torrent is doing; `message` refers to `tor`
 [[nodiscard]] TorrentStatus torrent_status(Torrent const& tor TR_LIFETIMEBOUND) noexcept;
 
 // A compact row's status: the ratio while the torrent transfers, else what it is doing.
@@ -130,15 +124,12 @@ struct TorrentProgress {
 // `None` unless the torrent is downloading or seeding.
 [[nodiscard]] TransferIndicator transfer_indicator(Torrent const& tor) noexcept;
 
-// The progress in a full row's progress line.
 [[nodiscard]] TorrentProgress torrent_progress(Torrent const& tor);
 
-// Whether a row tells the time left, `Torrent::eta()`: while the torrent downloads,
-// or while it seeds toward a ratio goal.
+// while the torrent downloads, or seeds toward a ratio goal
 [[nodiscard]] bool shows_time_left(Torrent const& tor);
 
-// A part of a row's line of text. A client turns each part into its text
-// and joins a line's parts with its separator.
+// a client turns each part into text and joins a line's parts with its separator
 enum class RowPart : uint8_t {
     Status, // `torrent_status()`
     CompactStatus, // `compact_torrent_status()`
@@ -155,11 +146,9 @@ using RowParts = small::max_size_vector<RowPart, 3>;
 // A full row's status line: the status, then the transfer indicator unless it is `None`.
 [[nodiscard]] RowParts status_line(Torrent const& tor);
 
-// A compact row's text: the transfer indicator unless it is `None`, the compact status,
-// then the time left if `shows_time_left()`.
+// the transfer indicator unless `None`, the compact status, then the time left if shown
 [[nodiscard]] RowParts compact_line(Torrent const& tor);
 
-// How a torrent's row looks apart from its text. Each client picks the colours.
 struct RowLook {
     // the progress bar's colour
     enum class Tone : uint8_t {
@@ -179,15 +168,13 @@ struct RowLook {
 
 [[nodiscard]] RowLook row_look(Torrent const& tor);
 
-// The state that a details dialog shows for `torrents`: one of `Paused`, `SeedingComplete`,
-// the queued phrases, `Verifying`, `Downloading` or `Seeding`.
+// One of `Paused`, `SeedingComplete`, the queued phrases, `Verifying`, `Downloading` or `Seeding`;
+// nullopt if the torrents are doing different things, or there are none.
 // Stopped torrents are `SeedingComplete` only if every one is finished.
-// nullopt if they are doing different things, or if there are none.
 [[nodiscard]] std::optional<TorrentStatus> activity_status(std::span<Torrent const* const> torrents) noexcept;
 
-// The fields that each function above reads. A client redraws a row's text when one of them changes.
-// Variables, not consteval functions, so each set is computed once: one constant expression
-// that calls all of them as functions exceeds the compiler's step limit.
+// The fields each function above reads. Variables, not consteval functions: one constant
+// expression calling them all as functions exceeds the compiler's step limit.
 
 inline constexpr auto ErrorStatusFields = Torrent::fields<TR_KEY_error, TR_KEY_error_string>();
 
@@ -231,8 +218,7 @@ inline constexpr auto RowBarFields = Torrent::activity_percent_done_fields();
 inline constexpr auto RowDimmedFields = Torrent::fields<TR_KEY_status>();
 inline constexpr auto RowErrorFields = Torrent::fields<TR_KEY_error>();
 
-// The fields a torrent's row in the main window reads, full or compact: its icon, its name,
-// its lines, and its look. A view repaints a row when one of them changes.
+// the fields a main-window row reads, full or compact; a view repaints a row when one changes
 inline constexpr auto TorrentRowFields = TorrentIconFields |
     CompactLineFields |
     ProgressLineFields |

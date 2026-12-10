@@ -14,8 +14,7 @@
 namespace tr::app
 {
 
-// A view's rows, matched to its items by key across refreshes,
-// so that a row keeps its selection and scroll position.
+// matches rows to items by key across refreshes, so a row keeps its selection and scroll position
 // A refresh calls `add_or_update()` once per item, then `remove_unseen()`.
 template<typename Key, typename Row>
 class KeyedRows

@@ -58,7 +58,6 @@ namespace
     }
 }
 
-// the parts that show any of `fields`
 [[nodiscard]] DetailsParts parts_showing(TorrentFieldSet const& fields) noexcept
 {
     auto const shows = [&fields](TorrentFieldSet const& part_fields) {
@@ -268,9 +267,8 @@ void TorrentDetails::track(Session::Tag const tag)
 
 void TorrentDetails::on_set_done(Session::Tag const tag)
 {
-    // The session re-fetched before firing, or, if the set failed, left the torrents as they
-    // were. Either way the view's editable widgets now hold what the list doesn't, so redraw
-    // them even when no field changed.
+    // The list now holds the set's result or, after a failure, the old values; either way
+    // the editable widgets may differ from it, so redraw them even when no field changed.
     if (std::erase(pending_, tag) > 0U && !edits_pending()) {
         changed(AllDetailsParts);
     }

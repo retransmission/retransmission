@@ -14,16 +14,12 @@
 namespace tr::app
 {
 
-// The `rpc_whitelist` setting's entries, as libtransmission reads them: split on ',' and ';',
-// each without its surrounding whitespace, and the empty ones skipped.
+// as libtransmission reads them: split on ',' and ';', trimmed, with empty ones skipped
 [[nodiscard]] std::vector<std::string> rpc_whitelist_entries(std::string_view whitelist);
 
-// `entries` as the `rpc_whitelist` setting holds them
 [[nodiscard]] std::string rpc_whitelist_text(std::span<std::string const> entries);
 
-// Sets `entries[index]` to `entry` without its surrounding whitespace, e.g. after the user
-// edits a list's row. Returns false and changes nothing for an entry that is empty, holds
-// a separator, or is already elsewhere in the list.
+// trims `entry`; false, changing nothing, if it's empty, holds a separator, or is already elsewhere in the list
 [[nodiscard]] bool set_rpc_whitelist_entry(std::vector<std::string>& entries, size_t index, std::string_view entry);
 
 } // namespace tr::app

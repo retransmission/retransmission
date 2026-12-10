@@ -28,9 +28,8 @@ namespace tr::app
 class Prefs;
 class Session;
 
-// One .torrent made from local data, as a client's New Torrent dialog makes it: planned from the file
-// or folder the user picks, then hashed in a worker thread and saved once the user confirms their choices.
-// The data and the .torrent stay on this machine, whichever session the client drives.
+// Hashes in a worker thread. The data and the .torrent stay on this machine,
+// whichever session the client drives.
 class TorrentCreator
 {
 public:
@@ -38,7 +37,6 @@ public:
     static constexpr int MinPieceSizeExponent = 14;
     static constexpr int MaxPieceSizeExponent = 28;
 
-    // how often a run's progress is polled while it hashes
     static constexpr auto PollInterval = std::chrono::milliseconds{ 100 };
 
     // What the user chose besides the source and the piece size. An empty comment or source is left out.
@@ -64,22 +62,18 @@ public:
         tr_error error; // if `Failed`: from hashing, `ECANCELED`, or from saving
     };
 
-    // what a torrent shares: one file, or a folder and the files under it
     enum class DataKind : uint8_t {
         File,
         Folder,
     };
 
-    // What `path`, e.g. one dropped on a New Torrent dialog, would share:
-    // nothing unless it is a regular file or a folder.
+    // nothing unless `path` is a regular file or a folder
     [[nodiscard]] static std::optional<DataKind> data_kind(std::string_view path);
 
-    // The folder a New Torrent dialog offers for the .torrent: the one the last `start()` used, while it
-    // is still a folder; else `desktop_dir`, the toolkit's Desktop folder, if it is one; else the home folder.
+    // the last `start()`'s folder if it still is one, else `desktop_dir` if it is one, else home
     [[nodiscard]] static std::string destination_dir(Prefs const& prefs, std::string_view desktop_dir);
 
-    // Plans a torrent of `top`, the file or folder to share: its files, and a default piece size.
-    // `timer_maker` must outlive this object.
+    // `timer_maker` must outlive this object
     TorrentCreator(std::string_view top, tr::TimerMaker& timer_maker);
     TorrentCreator(TorrentCreator&&) = delete;
     TorrentCreator(TorrentCreator const&) = delete;
@@ -87,7 +81,6 @@ public:
     TorrentCreator& operator=(TorrentCreator const&) = delete;
     ~TorrentCreator(); // cancels a run that is still hashing
 
-    // the planned torrent: its name, files and pieces
     [[nodiscard]] constexpr tr_metainfo_builder const& builder() const noexcept
     {
         return builder_;
@@ -95,18 +88,15 @@ public:
 
     [[nodiscard]] constexpr int piece_size_exponent() const noexcept
     {
-        // piece sizes are powers of two
-        return std::countr_zero(builder_.piece_size());
+        return std::countr_zero(builder_.piece_size()); // piece sizes are powers of two
     }
 
-    // Sets the piece size (`exponent` is clamped to the offered range).
-    // Changing it cancels a run that is still hashing, and clears a saved run back to `Idle`.
+    // clamps `exponent`; a change cancels a run still hashing, and clears a saved run back to `Idle`
     void set_piece_size_exponent(int exponent);
 
-    // Applies `choices` and starts hashing, cancelling any run that is still hashing.
-    // Starts nothing if a line of `choices.trackers` can't be taken, and returns that line.
-    // Otherwise `prefs` keeps `choices.destination_dir` for the next dialog's `destination_dir()`,
-    // and the run saves the .torrent as `<name>.torrent` in `choices.destination_dir` once hashing ends.
+    // Returns a line of `choices.trackers` that can't be taken, changing nothing. Else cancels any run
+    // still hashing and starts one; `prefs` keeps `choices.destination_dir`, and the run saves
+    // `<name>.torrent` there once hashed.
     [[nodiscard]] std::optional<tr_announce_list::ParseError> start(Choices const& choices, Prefs& prefs);
 
     [[nodiscard]] constexpr Progress const& progress() const noexcept
@@ -117,22 +107,18 @@ public:
     // Stops a run that is still hashing: it saves nothing, and its progress ends in `Failed` with `ECANCELED`.
     void cancel() noexcept;
 
-    // Whether a New Torrent dialog closes when the user dismisses this run's progress: the run saved
-    // its .torrent. After a failed or cancelled run, the dialog stays open to try again.
+    // after a failed or cancelled run, the dialog stays open to try again
     [[nodiscard]] constexpr bool should_close_dialog() const noexcept
     {
         return progress_.state == Progress::State::Saved;
     }
 
-    // whether `seed()` may add the run's torrent to `session`: the torrent was saved,
-    // and `session` can reach the data it was made from
+    // the torrent was saved, and `session` can reach the data it was made from
     [[nodiscard]] bool can_seed(Session const& session) const noexcept;
 
-    // Adds the saved torrent to `session`, to seed it from the data it was made from.
-    // Does nothing unless `can_seed(session)`: the session's type can change after a client checked.
+    // does nothing unless `can_seed(session)`: the session's type can change after a client checked
     void seed(Session& session) const;
 
-    // when `progress()` changes; polled every `PollInterval` while a run hashes
     sigslot::signal<> progress_changed;
 
 private:

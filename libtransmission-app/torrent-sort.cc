@@ -179,8 +179,6 @@ std::partial_ordering compare_torrents(Torrent const& a, Torrent const& b, SortM
 
 } // namespace detail
 
-// ---
-
 TorrentSorter::TorrentSorter(Prefs const& prefs)
     : prefs_{ prefs }
 {

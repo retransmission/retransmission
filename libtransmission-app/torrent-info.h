@@ -20,16 +20,13 @@
 namespace tr::app
 {
 
-// What a details dialog's Info tab shows for some torrents: each field's values and,
-// where a field has several sentences, which one. Each client words them.
-// A field is nullopt where the torrents disagree, which the clients show as "Mixed",
-// unless its comment says otherwise. The string views refer to the torrents.
+// A field is nullopt where the torrents disagree, shown as "Mixed", unless its comment says otherwise.
+// The string views refer to the torrents.
 struct TorrentInfo {
     using Percent = Torrent::Percent;
     using Ratio = Torrent::Ratio;
     using Storage = Torrent::Storage;
 
-    // the fields these values come from
     static constexpr auto Fields = ActivityStatusFields |
         ErrorStatusFields |
         Torrent::metadata_percent_complete_fields() |
@@ -54,8 +51,6 @@ struct TorrentInfo {
                         TR_KEY_start_date,
                         TR_KEY_total_size,
                         TR_KEY_uploaded_ever>();
-
-    // --- Activity
 
     struct RunningTime {
         enum class Phrase : uint8_t {
@@ -104,8 +99,7 @@ struct TorrentInfo {
         [[nodiscard]] constexpr bool operator==(Error const&) const noexcept = default;
     };
 
-    // The torrents' wanted files, counting only torrents with metadata.
-    // Every client puts `available` in this field or its own.
+    // wanted files of the torrents with metadata; a client shows `available` here or in its own field
     struct Have {
         enum class Phrase : uint8_t {
             Done, // every wanted byte, verified
@@ -157,15 +151,12 @@ struct TorrentInfo {
     LastActivity last_activity;
     std::optional<Error> error;
 
-    // nullopt, for "Unknown", while no torrent has metadata,
-    // or until the details fetch brings every one's file list
+    // nullopt ("Unknown") until a torrent has metadata and the details fetch brings every file list
     std::optional<Have> have;
     Storage downloaded;
     Storage discarded; // after failing a checksum
     Storage uploaded;
     Ratio ratio; // `uploaded` to the torrents' `Torrent::size_when_done()`
-
-    // --- Details
 
     std::optional<Size> size; // nullopt, for "Unknown", while no torrent has metadata
     std::optional<std::string_view> location;
@@ -176,7 +167,7 @@ struct TorrentInfo {
     std::optional<std::string_view> comment;
 };
 
-// What an Info tab shows for `torrents` at `now`, or nullopt if there are none.
+// nullopt if `torrents` is empty
 [[nodiscard]] std::optional<TorrentInfo> torrent_info(std::span<Torrent const* const> torrents, time_t now);
 
 } // namespace tr::app

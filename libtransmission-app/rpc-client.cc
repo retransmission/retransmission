@@ -171,8 +171,7 @@ void RpcClient::answer(int64_t const id, RpcResponse response)
 void RpcClient::exec(tr_quark const method, tr_variant::Map args, ResponseFunc on_done)
 {
     if (!is_started()) {
-        // Not started. Answer on the UI thread like every other reply, so a
-        // caller never sees its callback run inside exec().
+        // not started; answer on the UI thread anyway, so no callback runs inside exec()
         if (on_done) {
             run_on_ui_thread_(
                 [on_done = std::move(on_done)] mutable { on_done(unreachable_response(RequestError::Kind::NotConnected)); });
@@ -239,8 +238,7 @@ void RpcClient::send_remote_request(std::string body, int64_t const id)
     auto options = tr_web::FetchOptions{
         url_,
         [this, body, generation, id, request = ++request_count_](tr_web::FetchResponse const& response) mutable {
-            // this runs on tr_web's worker thread. Parse here (per design), then
-            // hop all shared-state handling and the callback to the UI thread.
+            // on tr_web's worker thread: parse here, then hop to the UI thread for everything else
             auto const status = response.status;
 
             auto new_session_id = std::optional<std::string>{};
@@ -269,8 +267,7 @@ void RpcClient::send_remote_request(std::string body, int64_t const id)
                                is_tr5,
                                status,
                                parsed] mutable {
-                // A reply from before stop() belongs to the previous server: it must not
-                // change this client's state, fire signals or resend. stop() answered its caller.
+                // a reply from before stop() belongs to the previous server, and stop() answered its caller
                 if (is_stale(generation)) {
                     return;
                 }

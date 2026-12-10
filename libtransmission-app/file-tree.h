@@ -22,8 +22,7 @@
 namespace tr::app
 {
 
-// A torrent's files as the rows of a tree: each file's '/'-separated name
-// gives its folders, and a folder shows what the files below it add up to.
+// A folder shows what the files below it add up to.
 // Knows no widgets: a client's view maps its rows to these by `Id`.
 class FileTree
 {
@@ -99,8 +98,7 @@ public:
     // no files: `Root` alone
     FileTree();
 
-    // A file without a name has no row: the session can send a torrent's
-    // file sizes before their names.
+    // a file without a name has no row: the session can send sizes before names
     explicit FileTree(std::vector<TorrentFile> files);
 
     // the rows an `update()` changed, each in Id order
@@ -114,11 +112,8 @@ public:
         }
     };
 
-    // Follows the session's `files` in place: a renamed row is relabeled, and
-    // every row keeps its Id. Returns nullopt, changing nothing, when `files`
-    // needs other rows, which only a new tree can show.
-    // `hold_choices` keeps this tree's wanted and priority: the user's edits,
-    // which the session has yet to answer.
+    // Follows `files` in place, relabeling renamed rows and keeping every Id; nullopt, changing nothing, when `files`
+    // needs other rows. `hold_choices` keeps this tree's wanted and priority: unanswered user edits.
     [[nodiscard]] std::optional<Changes> update(std::span<TorrentFile const> files, bool hold_choices);
 
     // the files as shown, with the user's edits
@@ -138,21 +133,17 @@ public:
         return nodes_.at(id);
     }
 
-    // the names from the top row down to `id`, '/'-joined as `TorrentFile::name`
-    // spells them: what a rename calls `id`, and the subpath `open_path()` opens
+    // '/'-joined from the top row down, as `TorrentFile::name` spells it
     [[nodiscard]] std::string path(Id id) const;
 
-    // what `open_path()` takes `id` for
     [[nodiscard]] PathKind path_kind(Id id) const;
 
     // the files at or below `rows`, sorted, without repeats
     [[nodiscard]] std::vector<tr_file_index_t> files_under(std::span<Id const> rows) const;
 
-    // the wanted that `rows` share, as a folder of them would show it:
-    // nullopt when they differ, or for no rows
+    // nullopt when `rows` differ, or for no rows
     [[nodiscard]] std::optional<bool> wanted_of(std::span<Id const> rows) const;
 
-    // what an edit changed
     struct Edit {
         std::vector<tr_file_index_t> files; // the files that took the new value, for the session
         std::vector<Id> rows; // the rows whose shown values changed, in Id order
