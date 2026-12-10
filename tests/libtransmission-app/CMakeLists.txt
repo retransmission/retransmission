@@ -18,6 +18,7 @@ target_sources(libtransmission-app-test
 		keyed-rows-test.cc
 		limit-menu-test.cc
 		mock-rpc-server.h
+		mock-rpc-session-test.h
 		notices-test.cc
 		open-path-test.cc
 		option-field-test.cc

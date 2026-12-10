@@ -3,12 +3,7 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
-// Required by libtransmission public headers in this test TU.
-// NOLINTNEXTLINE(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp)
-//#define __TRANSMISSION__ // for libtransmission/net.h (via rpc-test-fixtures.h)
-
 #include <algorithm>
-#include <cstdint>
 #include <ctime>
 #include <memory>
 #include <string>
@@ -46,10 +41,11 @@
 #include "PathButton.h"
 #include <libtransmission-app/prefs.h>
 #include <libtransmission-app/session.h>
-#include "Toolkit.h"
 #include "VariantHelpers.h"
 #include "qt-test-fixtures.h"
 #include "rpc-test-fixtures.h"
+
+#include "../libtransmission-app/torrent-get-helpers.h"
 
 namespace
 {
@@ -65,23 +61,18 @@ public:
     using tr::app::Session::set_session_type;
 };
 
-// Point prefs at a remote RPC server on the loopback `port` with `DownloadDir` as its folder.
-// The session stays "remote" (no server-provided local session id), so the dialog shows the combo.
-void setRemoteDownloadPrefs(tr::app::Prefs& prefs, std::uint16_t const port)
-{
-    setRemotePrefs(prefs, port);
-    prefs.set(TR_KEY_download_dir, DownloadDir);
-}
-
-// The dialog as the app opens it for `Magnet`: `request_add()` hands `torrent_add_prompt` the torrent and the choices to start with.
-[[nodiscard]] std::unique_ptr<OptionsDialog> promptToAdd(tr::app::Session& session, tr::app::AddOptions options = {})
+// The dialog as the app opens it for `add`: `request_add()` hands `torrent_add_prompt` the torrent and the choices to start with.
+[[nodiscard]] std::unique_ptr<OptionsDialog> promptToAdd(
+    tr::app::Session& session,
+    tr::app::AddOptions options = {},
+    tr::app::AddData add = tr::app::AddData{ Magnet.toStdString() })
 {
     auto dialog = std::unique_ptr<OptionsDialog>{};
     auto const tag = session.torrent_add_prompt.connect_scoped(
         [&dialog, &session](tr::app::AddData const& add, tr::app::AddOptions const& preset) {
             dialog = std::make_unique<OptionsDialog>(session, add, preset);
         });
-    session.request_add(tr::app::AddData{ Magnet.toStdString() }, tr::app::Session::AddPrompt::Always, std::move(options));
+    session.request_add(std::move(add), tr::app::Session::AddPrompt::Always, std::move(options));
     return dialog;
 }
 
@@ -130,144 +121,102 @@ private slots:
     {
         auto const recents = sampleRecents();
 
-        auto server = MockRpcServer{};
+        auto server = OldDaemon{};
+        auto client = TestClient{ sandboxDir(), &server };
+        client.prefs.set(TR_KEY_download_dir, DownloadDir);
+        setRecentPaths(client.session, recents);
+        QVERIFY(!client.session.is_local_filesystem());
 
-        auto prefs = tr::app::Prefs{};
-        setRemoteDownloadPrefs(prefs, server.port());
-
-        auto toolkit = QtToolkit{};
-        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
-        session.restart();
-        setRecentPaths(session, recents);
-        QVERIFY(!session.is_local_filesystem());
-
-        auto const dialog = promptToAdd(session);
+        auto const dialog = promptToAdd(client.session);
         QVERIFY(dialog != nullptr);
         if (dialog == nullptr) {
             return;
         }
 
-        auto* const stack = dialog->findChild<QStackedWidget*>(QStringLiteral("destinationStack"));
-        auto* const combo = dialog->findChild<QComboBox*>(QStringLiteral("destinationCombo"));
-        QVERIFY(stack != nullptr);
-        QVERIFY(combo != nullptr);
-        if (combo == nullptr) {
-            return;
-        }
-
         // remote sessions show the editable combo, not the path button
-        QCOMPARE(stack->currentWidget(), static_cast<QWidget*>(combo));
-        QVERIFY(combo->isEditable());
+        auto& combo = child<QComboBox>(*dialog, QStringLiteral("destinationCombo"));
+        QVERIFY(child<QStackedWidget>(*dialog, QStringLiteral("destinationStack")).currentWidget() == &combo);
+        QVERIFY(combo.isEditable());
 
         // the combo is seeded with the recent paths and the current download dir
-        QCOMPARE(combo->count(), static_cast<int>(recents.size()));
+        QCOMPARE(combo.count(), static_cast<int>(recents.size()));
         for (auto i = 0U; i < recents.size(); ++i) {
-            QCOMPARE(combo->itemText(static_cast<int>(i)), recents.at(i));
+            QCOMPARE(combo.itemText(static_cast<int>(i)), recents.at(i));
         }
-        QCOMPARE(combo->currentText(), DownloadDir);
+        QCOMPARE(combo.currentText(), DownloadDir);
     }
 
     // A server without the recent-paths feature reports an empty list; the combo
     // is then empty but still type-able.
     void remote_session_without_recents_keeps_combo_editable()
     {
-        auto server = MockRpcServer{};
+        auto server = OldDaemon{};
+        auto client = TestClient{ sandboxDir(), &server };
+        client.prefs.set(TR_KEY_download_dir, DownloadDir);
+        setRecentPaths(client.session, std::vector<QString>{});
+        QVERIFY(!client.session.is_local_filesystem());
 
-        auto prefs = tr::app::Prefs{};
-        setRemoteDownloadPrefs(prefs, server.port());
-
-        auto toolkit = QtToolkit{};
-        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
-        session.restart();
-        setRecentPaths(session, std::vector<QString>{});
-        QVERIFY(!session.is_local_filesystem());
-
-        auto const dialog = promptToAdd(session);
+        auto const dialog = promptToAdd(client.session);
         QVERIFY(dialog != nullptr);
         if (dialog == nullptr) {
             return;
         }
 
-        auto* const combo = dialog->findChild<QComboBox*>(QStringLiteral("destinationCombo"));
-        QVERIFY(combo != nullptr);
-        QCOMPARE(combo->count(), 0);
-        QVERIFY(combo->isEditable());
-        QCOMPARE(combo->currentText(), DownloadDir);
+        auto const& combo = child<QComboBox>(*dialog, QStringLiteral("destinationCombo"));
+        QCOMPARE(combo.count(), 0);
+        QVERIFY(combo.isEditable());
+        QCOMPARE(combo.currentText(), DownloadDir);
     }
 
     // e.g. a torrent the user asked to add paused
     void preset_options_set_the_widgets()
     {
-        auto server = MockRpcServer{};
-
-        auto prefs = tr::app::Prefs{};
-        setRemoteDownloadPrefs(prefs, server.port());
-        prefs.set(TR_KEY_start_added_torrents, true);
-
-        auto toolkit = QtToolkit{};
-        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
-        session.restart();
+        auto server = OldDaemon{};
+        auto client = TestClient{ sandboxDir(), &server };
+        client.prefs.set(TR_KEY_start_added_torrents, true);
 
         auto preset = tr::app::AddOptions{};
         preset.download_dir = "/data/preset";
         preset.paused = true;
         preset.bandwidth_priority = TR_PRI_HIGH;
-        auto const dialog = promptToAdd(session, preset);
+        auto const dialog = promptToAdd(client.session, preset);
         QVERIFY(dialog != nullptr);
         if (dialog == nullptr) {
             return;
         }
 
-        auto* const combo = dialog->findChild<QComboBox*>(QStringLiteral("destinationCombo"));
-        auto* const start = dialog->findChild<QCheckBox*>(QStringLiteral("startCheck"));
-        auto* const priority = dialog->findChild<QComboBox*>(QStringLiteral("priorityCombo"));
-        QVERIFY(combo != nullptr && start != nullptr && priority != nullptr);
-        if (combo == nullptr || start == nullptr || priority == nullptr) {
-            return;
-        }
-
-        QCOMPARE(combo->currentText(), QStringLiteral("/data/preset"));
-        QVERIFY(!start->isChecked());
-        QCOMPARE(priority->currentData().toInt(), static_cast<int>(TR_PRI_HIGH));
+        QCOMPARE(child<QComboBox>(*dialog, QStringLiteral("destinationCombo")).currentText(), QStringLiteral("/data/preset"));
+        QVERIFY(!child<QCheckBox>(*dialog, QStringLiteral("startCheck")).isChecked());
+        QCOMPARE(
+            child<QComboBox>(*dialog, QStringLiteral("priorityCombo")).currentData().toInt(),
+            static_cast<int>(TR_PRI_HIGH));
     }
 
     // The dialog can open before the session's type is known. Once the session turns out
     // to be on this machine, the folder button takes over the destination, and the add goes there.
     void a_session_found_local_keeps_the_destination()
     {
-        auto server = MockRpcServer{};
+        auto server = OldDaemon{};
+        auto client = TestClient<TypedSession>{ sandboxDir(), &server };
+        client.prefs.set(TR_KEY_download_dir, DownloadDir);
+        QVERIFY(!client.session.is_local_filesystem());
 
-        auto prefs = tr::app::Prefs{};
-        setRemoteDownloadPrefs(prefs, server.port());
-
-        auto toolkit = QtToolkit{};
-        auto session = TypedSession{ sandboxDir().toStdString(), prefs, toolkit };
-        session.restart();
-        QVERIFY(!session.is_local_filesystem());
-
-        auto dialog = promptToAdd(session);
+        auto dialog = promptToAdd(client.session);
         QVERIFY(dialog != nullptr);
         if (dialog == nullptr) {
             return;
         }
         QVERIFY(drainFreeSpace(*dialog));
 
-        session.set_session_type(tr::app::Session::Type::Local);
-
-        auto const* const stack = dialog->findChild<QStackedWidget*>(QStringLiteral("destinationStack"));
-        auto* const button = dialog->findChild<PathButton*>(QStringLiteral("destinationButton"));
-        auto* const buttons = dialog->findChild<QDialogButtonBox*>(QStringLiteral("dialogButtons"));
-        QVERIFY(stack != nullptr && button != nullptr && buttons != nullptr);
-        if (stack == nullptr || button == nullptr || buttons == nullptr) {
-            return;
-        }
+        client.session.set_session_type(tr::app::Session::Type::Local);
 
         auto const expected_dir = QDir::toNativeSeparators(DownloadDir);
-        QCOMPARE(stack->currentWidget(), static_cast<QWidget*>(button));
-        QCOMPARE(button->path(), expected_dir);
+        auto const& button = child<PathButton>(*dialog, QStringLiteral("destinationButton"));
+        QVERIFY(child<QStackedWidget>(*dialog, QStringLiteral("destinationStack")).currentWidget() == &button);
+        QCOMPARE(button.path(), expected_dir);
 
         auto const watched = QPointer<OptionsDialog>{ dialog.get() };
-        buttons->button(QDialogButtonBox::Open)->click();
+        child<QDialogButtonBox>(*dialog, QStringLiteral("dialogButtons")).button(QDialogButtonBox::Open)->click();
         std::ignore = dialog.release(); // accepting deletes the dialog
 
         auto const added_to_the_destination = [&server, expected = expected_dir.toStdString()] {
@@ -298,34 +247,22 @@ private slots:
     {
         auto const recents = sampleRecents();
 
-        auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
-        QVERIFY(QDir{}.mkpath(dl_dir));
+        auto client = TestClient{ sandboxDir() };
+        setRecentPaths(client.session, recents);
+        QVERIFY(client.session.is_local_filesystem());
 
-        auto prefs = tr::app::Prefs{};
-        writeQuietSettings(sandboxDir(), dl_dir);
-
-        auto toolkit = QtToolkit{};
-        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
-        session.restart();
-        setRecentPaths(session, recents);
-        QVERIFY(session.is_local_filesystem());
-
-        auto const dialog = promptToAdd(session);
+        auto const dialog = promptToAdd(client.session);
         QVERIFY(dialog != nullptr);
         if (dialog == nullptr) {
             return;
         }
 
-        auto* const stack = dialog->findChild<QStackedWidget*>(QStringLiteral("destinationStack"));
-        auto* const button = dialog->findChild<PathButton*>(QStringLiteral("destinationButton"));
-        QVERIFY(stack != nullptr);
-        QVERIFY(button != nullptr);
-
         // local sessions show the path button, not the combo
-        QCOMPARE(stack->currentWidget(), static_cast<QWidget*>(button));
-        QCOMPARE(button->path(), QDir::toNativeSeparators(dl_dir));
+        auto const& button = child<PathButton>(*dialog, QStringLiteral("destinationButton"));
+        QVERIFY(child<QStackedWidget>(*dialog, QStringLiteral("destinationStack")).currentWidget() == &button);
+        QCOMPARE(button.path(), QDir::toNativeSeparators(client.download_dir));
 
-        auto* const menu = button->menu();
+        auto* const menu = button.menu();
         QVERIFY(menu != nullptr);
 
         // one action per recent path, then a separator, then "Other…"
@@ -342,54 +279,33 @@ private slots:
     // plain chooser.
     void local_session_without_recents_has_no_menu()
     {
-        auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
-        QVERIFY(QDir{}.mkpath(dl_dir));
+        auto client = TestClient{ sandboxDir() };
+        setRecentPaths(client.session, std::vector<QString>{});
+        QVERIFY(client.session.is_local_filesystem());
 
-        auto prefs = tr::app::Prefs{};
-        writeQuietSettings(sandboxDir(), dl_dir);
-
-        auto toolkit = QtToolkit{};
-        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
-        session.restart();
-        setRecentPaths(session, std::vector<QString>{});
-        QVERIFY(session.is_local_filesystem());
-
-        auto const dialog = promptToAdd(session);
+        auto const dialog = promptToAdd(client.session);
         QVERIFY(dialog != nullptr);
         if (dialog == nullptr) {
             return;
         }
 
-        auto* const button = dialog->findChild<PathButton*>(QStringLiteral("destinationButton"));
-        QVERIFY(button != nullptr);
-        if (button == nullptr) {
-            return;
-        }
-        QVERIFY(button->menu() == nullptr);
-        QCOMPARE(button->path(), QDir::toNativeSeparators(dl_dir));
+        auto const& button = child<PathButton>(*dialog, QStringLiteral("destinationButton"));
+        QVERIFY(button.menu() == nullptr);
+        QCOMPARE(button.path(), QDir::toNativeSeparators(client.download_dir));
     }
 
     // A source the user names in the dialog gets the same duplicate check as the one it opened with.
     void a_listed_source_empties_the_dialog()
     {
-        auto server = MockRpcServer{};
+        auto server = OldDaemon{};
+        auto client = TestClient{ sandboxDir(), &server };
+        auto& session = client.session;
 
-        auto prefs = tr::app::Prefs{};
-        setRemoteDownloadPrefs(prefs, server.port());
-
-        auto toolkit = QtToolkit{};
-        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
-        session.restart();
-
-        auto row = tr_variant::Map{ 3U };
-        row.try_emplace(TR_KEY_id, 1);
-        row.try_emplace(TR_KEY_hash_string, ListedHash.toStdString());
-        row.try_emplace(TR_KEY_name, std::string_view{ "listed" });
-        auto rows = tr_variant::Vector{};
-        rows.emplace_back(std::move(row));
-        auto args = tr_variant::Map{ 1U };
-        args.try_emplace(TR_KEY_torrents, std::move(rows));
-        session.torrents().update(args, tr::app::TorrentList::Coverage::Partial, std::time(nullptr));
+        auto row = make_row(1, kv(TR_KEY_hash_string, ListedHash.toStdString()), kv(TR_KEY_name, std::string_view{ "listed" }));
+        session.torrents().update(
+            make_args(make_list(std::move(row))),
+            tr::app::TorrentList::Coverage::Partial,
+            std::time(nullptr));
         QCOMPARE(session.torrents().size(), size_t{ 1U });
 
         auto duplicates = QStringList{};
@@ -405,16 +321,11 @@ private slots:
             return;
         }
 
-        auto* const edit = dialog->findChild<QLineEdit*>(QStringLiteral("sourceEdit"));
-        QVERIFY(edit != nullptr);
-        if (edit == nullptr) {
-            return;
-        }
+        auto& edit = child<QLineEdit>(*dialog, QStringLiteral("sourceEdit"));
+        edit.setText(QStringLiteral("magnet:?xt=urn:btih:%1").arg(ListedHash));
+        emit edit.editingFinished();
 
-        edit->setText(QStringLiteral("magnet:?xt=urn:btih:%1").arg(ListedHash));
-        emit edit->editingFinished();
-
-        QVERIFY(edit->text().isEmpty());
+        QVERIFY(edit.text().isEmpty());
         QTRY_COMPARE(duplicates, QStringList{ ListedHash });
     }
 
@@ -422,66 +333,44 @@ private slots:
     // and only a file source can go to the trash.
     void open_waits_for_a_source()
     {
-        auto server = MockRpcServer{};
+        auto server = OldDaemon{};
+        auto client = TestClient{ sandboxDir(), &server };
 
-        auto prefs = tr::app::Prefs{};
-        setRemoteDownloadPrefs(prefs, server.port());
-
-        auto toolkit = QtToolkit{};
-        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
-        session.restart();
-
-        auto dialog = std::unique_ptr<OptionsDialog>{};
-        auto const tag = session.torrent_add_prompt.connect_scoped(
-            [&dialog, &session](tr::app::AddData const& add, tr::app::AddOptions const& preset) {
-                dialog = std::make_unique<OptionsDialog>(session, add, preset);
-            });
-        session.request_add(tr::app::AddData{}, tr::app::Session::AddPrompt::Always);
+        auto const dialog = promptToAdd(client.session, {}, tr::app::AddData{});
         QVERIFY(dialog != nullptr);
         if (dialog == nullptr) {
             return;
         }
         QVERIFY(drainFreeSpace(*dialog));
 
-        auto* const edit = dialog->findChild<QLineEdit*>(QStringLiteral("sourceEdit"));
-        auto const* const buttons = dialog->findChild<QDialogButtonBox*>(QStringLiteral("dialogButtons"));
-        auto const* const trash = dialog->findChild<QCheckBox*>(QStringLiteral("trashCheck"));
-        QVERIFY(edit != nullptr && buttons != nullptr && trash != nullptr);
-        if (edit == nullptr || buttons == nullptr || trash == nullptr) {
-            return;
-        }
-
-        auto const* const open = buttons->button(QDialogButtonBox::Open);
+        auto& edit = child<QLineEdit>(*dialog, QStringLiteral("sourceEdit"));
+        auto const& trash = child<QCheckBox>(*dialog, QStringLiteral("trashCheck"));
+        auto const* const open = child<QDialogButtonBox>(*dialog, QStringLiteral("dialogButtons"))
+                                     .button(QDialogButtonBox::Open);
         QVERIFY(!open->isEnabled());
-        QVERIFY(!trash->isEnabled());
+        QVERIFY(!trash.isEnabled());
 
-        edit->setText(Magnet);
-        emit edit->textEdited(Magnet);
+        edit.setText(Magnet);
+        emit edit.textEdited(Magnet);
         QVERIFY(open->isEnabled());
 
-        edit->clear();
-        emit edit->textEdited({});
+        edit.clear();
+        emit edit.textEdited({});
         QVERIFY(!open->isEnabled());
 
-        edit->setText(Magnet);
-        emit edit->editingFinished();
+        edit.setText(Magnet);
+        emit edit.editingFinished();
         QVERIFY(open->isEnabled());
-        QVERIFY(!trash->isEnabled());
+        QVERIFY(!trash.isEnabled());
     }
 
     // The destination is a folder of this session, so a switch to another session closes the dialog.
     void the_dialog_closes_when_its_session_stops()
     {
-        auto server = MockRpcServer{};
+        auto server = OldDaemon{};
+        auto client = TestClient{ sandboxDir(), &server };
 
-        auto prefs = tr::app::Prefs{};
-        setRemoteDownloadPrefs(prefs, server.port());
-
-        auto toolkit = QtToolkit{};
-        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
-        session.restart();
-
-        auto dialog = promptToAdd(session);
+        auto dialog = promptToAdd(client.session);
         QVERIFY(dialog != nullptr);
         if (dialog == nullptr) {
             return;
@@ -489,7 +378,7 @@ private slots:
         QVERIFY(drainFreeSpace(*dialog));
 
         auto const watched = QPointer<OptionsDialog>{ dialog.release() }; // closing deletes the dialog
-        session.stop();
+        client.session.stop();
 
         QVERIFY(QTest::qWaitFor([&watched] { return watched.isNull(); }, 10000));
     }

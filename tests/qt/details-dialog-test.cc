@@ -23,6 +23,7 @@
 #include <libtransmission-app/prefs.h>
 #include "Toolkit.h"
 #include <libtransmission-app/session.h>
+#include "qt-test-fixtures.h"
 
 #include "../libtransmission-app/torrent-get-helpers.h"
 
@@ -39,9 +40,9 @@ private slots:
 private:
     // a session that is never started, whose list holds torrent 1
     struct Client {
-        explicit Client(QString const& config_dir)
-            : prefs{ config_dir.toStdString() }
-            , session{ config_dir.toStdString(), prefs, toolkit }
+        Client()
+            : prefs{ dir.path().toStdString() }
+            , session{ dir.path().toStdString(), prefs, toolkit }
         {
             session.torrents().update(
                 make_args(make_list(make_row(1, kv(TR_KEY_seed_ratio_mode, int64_t{ TR_RATIOLIMIT_GLOBAL })))),
@@ -49,6 +50,7 @@ private:
                 std::time(nullptr));
         }
 
+        QTemporaryDir dir;
         tr::app::Prefs prefs;
         QtToolkit toolkit;
         tr::app::Session session;
@@ -58,48 +60,35 @@ private:
 // e.g. once the main window's selection is empty
 void DetailsDialogTest::theOptionsTabTakesNoEditsWhileItShowsNoTorrent()
 {
-    auto dir = QTemporaryDir{};
-    QVERIFY(dir.isValid());
-
-    auto const client = std::make_unique<Client>(dir.path());
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
     auto dialog = DetailsDialog{ client->session, client->prefs };
-    auto const* const tab = dialog.findChild<QWidget*>(QStringLiteral("optionsTab"));
-    QVERIFY(tab != nullptr);
-    if (tab == nullptr) {
-        return;
-    }
+    auto const& tab = child<QWidget>(dialog, QStringLiteral("optionsTab"));
 
     dialog.setIds({ 1 });
-    QVERIFY(tab->isEnabled());
+    QVERIFY(tab.isEnabled());
 
     dialog.setIds({});
-    QVERIFY(!tab->isEnabled());
+    QVERIFY(!tab.isEnabled());
 }
 
 // before the session answers the edit, which refreshes the tab
 void DetailsDialogTest::pickingARatioLimitShowsItsSpinAtOnce()
 {
-    auto dir = QTemporaryDir{};
-    QVERIFY(dir.isValid());
-
-    auto const client = std::make_unique<Client>(dir.path());
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
     auto dialog = DetailsDialog{ client->session, client->prefs };
-    auto* const combo = dialog.findChild<QComboBox*>(QStringLiteral("ratioCombo"));
-    auto const* const spin = dialog.findChild<QWidget*>(QStringLiteral("ratioSpin"));
-    QVERIFY(combo != nullptr);
-    QVERIFY(spin != nullptr);
-    if (combo == nullptr || spin == nullptr) {
-        return;
-    }
+    auto& combo = child<QComboBox>(dialog, QStringLiteral("ratioCombo"));
+    auto const& spin = child<QWidget>(dialog, QStringLiteral("ratioSpin"));
 
     dialog.setIds({ 1 });
-    QVERIFY(spin->isHidden());
+    QVERIFY(spin.isHidden());
 
-    combo->setCurrentIndex(combo->findData(TR_RATIOLIMIT_SINGLE));
-    QVERIFY(!spin->isHidden());
+    combo.setCurrentIndex(combo.findData(TR_RATIOLIMIT_SINGLE));
+    QVERIFY(!spin.isHidden());
 
-    combo->setCurrentIndex(combo->findData(TR_RATIOLIMIT_UNLIMITED));
-    QVERIFY(spin->isHidden());
+    combo.setCurrentIndex(combo.findData(TR_RATIOLIMIT_UNLIMITED));
+    QVERIFY(spin.isHidden());
 }
 
 } // namespace
