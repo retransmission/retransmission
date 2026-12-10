@@ -34,8 +34,6 @@
 #include "QtCompat.h"
 #include "TrFormat.h"
 
-// ---
-
 namespace
 {
 

@@ -38,20 +38,12 @@
 
 using namespace std::literals;
 
-/****
-*****
-****/
-
 namespace
 {
 
 auto const ShowOptionsDialogChoice = "show_options_dialog"sv; // TODO(C++20): Use ""s
 
 } // namespace
-
-/****
-*****
-****/
 
 class OptionsDialog::Impl : public sigc::trackable
 {
@@ -155,10 +147,6 @@ void addTorrentFilters(FileChooserT* chooser)
 
 } // namespace
 
-/****
-*****
-****/
-
 OptionsDialog::OptionsDialog(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
@@ -241,10 +229,6 @@ OptionsDialog::Impl::Impl(
         std::ignore = source_chooser_->mnemonic_activate(false);
     }
 }
-
-/****
-*****
-****/
 
 void TorrentFileChooserDialog::onOpenDialogResponse(int response, tr::app::Session& core)
 {

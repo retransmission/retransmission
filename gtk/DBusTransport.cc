@@ -85,9 +85,8 @@ auto const BusDriverPath = Glib::ustring{ "/org/freedesktop/DBus" };
     return { std::data(sv), std::size(sv) };
 }
 
-// The first value of a reply, or nothing when the reply is malformed.
-// Throws what the call throws.
-// `timeout_msec` is GDBus's: -1 for its default, which a merely busy client must be given.
+// nothing when the reply is malformed; throws what the call throws
+// `timeout_msec` is GDBus's: -1 for its default, which a merely busy client must be given
 template<typename T>
 [[nodiscard]] std::optional<T> first_value_or_throw(
     Glib::RefPtr<Gio::DBus::Connection> const& connection,
@@ -107,8 +106,7 @@ template<typename T>
         return {};
     }
 
-    // An answer of the wrong type means a client that does not speak this interface.
-    // Report it as no answer at all.
+    // an answer of the wrong type means a client that doesn't speak this interface: no answer
     auto child = Glib::VariantBase{};
     result.get_child(child, 0U);
     if (!child.is_of_type(Glib::Variant<T>::variant_type())) {
@@ -118,7 +116,6 @@ template<typename T>
     return Glib::VariantBase::cast_dynamic<Glib::Variant<T>>(child).get();
 }
 
-// The first value of a reply, or nothing if the call failed.
 template<typename T>
 [[nodiscard]] std::optional<T> first_value(
     Glib::RefPtr<Gio::DBus::Connection> const& connection,
@@ -145,15 +142,13 @@ template<typename T, typename... Args>
     return first_value<T>(connection, BusDriverPath, BusDriverName, method, gtr_variant_tuple(args...), BusDriverName);
 }
 
-// The unique name owning `name`, or empty when nobody does.
-// We ask the bus itself. A recorded name that comes back unowned belongs to a client that
-// has exited, and is not worth a method call's timeout.
+// asks the bus: a recorded name that comes back unowned belongs to a client that
+// has exited, and is not worth a method call's timeout
 [[nodiscard]] Glib::ustring name_owner(Glib::RefPtr<Gio::DBus::Connection> const& connection, Glib::ustring const& name)
 {
     return bus_driver_call<Glib::ustring>(connection, "GetNameOwner", name).value_or(Glib::ustring{});
 }
 
-// The ID of the bus this connection is on, or empty if the bus driver did not say.
 [[nodiscard]] std::string bus_id(Glib::RefPtr<Gio::DBus::Connection> const& connection)
 {
     return bus_driver_call<Glib::ustring>(connection, "GetId").value_or(Glib::ustring{}).raw();

@@ -92,7 +92,6 @@ private:
     }
 };
 
-// The ID of the bus this connection is on, or empty if the bus driver did not say.
 [[nodiscard]] std::string bus_id(QDBusConnection const& bus)
 {
     auto* const iface = bus.interface();

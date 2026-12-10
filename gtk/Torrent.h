@@ -23,8 +23,7 @@
 #include <string>
 #include <vector>
 
-// One row of the session's `tr::app::TorrentList`, as a GLib object for the torrent views.
-// Its properties are what a row shows; `update()` tells the views which of them changed.
+// one row of the session's `tr::app::TorrentList`, as a GLib object for the torrent views
 class Torrent
     : public Glib::ExtraClassInit
     , public Glib::Object
@@ -73,7 +72,6 @@ public:
 
     [[nodiscard]] static Columns const& get_columns();
 
-    // a row tone's names in the theme
     struct ToneNames {
         Glib::ustring css_class; // `tr-transfer-<word>`
         Glib::ustring color; // `tr_transfer_<word>_color`
@@ -81,7 +79,6 @@ public:
 
     [[nodiscard]] static ToneNames const& get_tone_names(tr::app::RowLook::Tone tone);
 
-    // the words for a torrent's status, in a row or a details dialog
     [[nodiscard]] static Glib::ustring get_status_text(tr::app::TorrentStatus const& status);
 
 private:

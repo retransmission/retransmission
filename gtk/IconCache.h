@@ -27,7 +27,6 @@ using TorrentIconType = IF_GTKMM4(Gdk::Paintable, Gio::Icon);
 
 [[nodiscard]] Glib::RefPtr<TorrentIconType> gtr_get_magnet_icon();
 
-// The icon for a torrent whose bytes are mostly `mime_type`. When `is_folder`,
-// a folder is drawn behind it so the row shows both what the torrent holds and
-// that it lands in a directory.
+// the icon for a torrent mostly of `mime_type`; when `is_folder`, a folder is drawn behind it
+// so the row shows both what the torrent holds and that it lands in a directory
 [[nodiscard]] Glib::RefPtr<TorrentIconType> gtr_get_torrent_icon(std::string_view mime_type, bool is_folder);

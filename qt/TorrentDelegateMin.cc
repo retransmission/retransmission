@@ -163,7 +163,6 @@ void TorrentDelegateMin::drawTorrent(QPainter* painter, QStyleOptionViewItem con
                                     content_rect.topLeft(),
                                     content_rect.width() };
 
-    // render
     painter->setPen(state.text_color);
     state.paintIcon(*painter, item.icon, layout.icon_rect, layout.emblem_rect);
     painter->setFont(layout.name_font);

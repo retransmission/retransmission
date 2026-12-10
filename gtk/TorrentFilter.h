@@ -19,8 +19,7 @@ namespace tr::app
 class Prefs;
 } // namespace tr::app
 
-// The main window's filter: `tr::app::TorrentFilter`, which reads the
-// show mode, the tracker and the search text from the prefs.
+// reads the show mode, the tracker and the search text from the prefs
 class TorrentFilter : public FilterBase<Torrent>
 {
 public:

@@ -135,7 +135,6 @@ void MakeProgressDialog::onProgressDialogRefresh()
     auto const& progress = creator_.progress();
     auto const is_done = progress.state != ProgressState::Hashing;
 
-    // progress text
     auto str = std::string{};
     auto const name = creator_.builder().name();
     switch (progress.state) {
@@ -161,7 +160,6 @@ void MakeProgressDialog::onProgressDialogRefresh()
 
     gtr_label_set_text(*progress_label_, str);
 
-    /* progress bar */
     if (is_done || progress.bytes_hashed == 0U) {
         str.clear();
     } else {
@@ -172,7 +170,6 @@ void MakeProgressDialog::onProgressDialogRefresh()
     progress_bar_->set_fraction(progress.percent.to_fraction());
     progress_bar_->set_text(str);
 
-    /* buttons */
     set_response_sensitive(TR_GTK_RESPONSE_TYPE(CANCEL), !is_done);
     set_response_sensitive(TR_GTK_RESPONSE_TYPE(CLOSE), is_done);
     set_response_sensitive(TR_GTK_RESPONSE_TYPE(ACCEPT), creator_.can_seed(core_));
@@ -264,7 +261,6 @@ void MakeDialog::Impl::onResponse(int const response)
         return;
     }
 
-    // show the .torrent's progress
     dialog_.set_sensitive(false);
     progress_dialog_ = MakeProgressDialog::create(*creator_, core_);
     progress_dialog_->set_transient_for(dialog_);
@@ -278,10 +274,6 @@ void MakeDialog::Impl::onResponse(int const response)
     });
     progress_dialog_->show();
 }
-
-/***
-****
-***/
 
 void MakeDialog::Impl::updatePiecesLabel() const
 {

@@ -51,7 +51,6 @@
         auto image = QImage{ pixel_size, pixel_size, QImage::Format_ARGB32_Premultiplied };
         image.fill(Qt::transparent);
 
-        // Let AppKit draw straight into the QImage's pixels.
         // Premultiplied alpha-first in host byte order is Format_ARGB32_Premultiplied's layout.
         // CGBitmapInfo{} keeps C++20 from warning about OR-ing two different enum types.
         auto constexpr BitmapInfo = CGBitmapInfo{ kCGImageAlphaPremultipliedFirst } | kCGBitmapByteOrder32Host;

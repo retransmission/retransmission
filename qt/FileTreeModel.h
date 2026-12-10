@@ -19,7 +19,6 @@
 #include <libtransmission-app/file-tree.h>
 #include <libtransmission-app/torrent.h> // TorrentFile
 
-// A `tr::app::FileTree` as a Qt model
 class FileTreeModel final : public QAbstractItemModel
 {
     Q_OBJECT
@@ -69,7 +68,6 @@ public:
     void setWanted(std::vector<tr_file_index_t> const& files, bool wanted);
     void setPriority(std::vector<tr_file_index_t> const& files, tr_priority_t priority);
 
-    // QAbstractItemModel
     [[nodiscard]] QVariant data(QModelIndex const& index, int role = Qt::DisplayRole) const override;
     [[nodiscard]] Qt::ItemFlags flags(QModelIndex const& index) const override;
     [[nodiscard]] QVariant headerData(int column, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;

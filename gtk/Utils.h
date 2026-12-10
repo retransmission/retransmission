@@ -50,35 +50,22 @@
 #include <utility>
 #include <vector>
 
-/***
-****
-***/
-
 void gtr_message(std::string const& message);
 void gtr_warning(std::string const& message);
 
-// Runs `func` on the GTK thread, from the main loop's idle queue.
-// Safe to call from any thread, e.g. from a libtransmission callback.
-// `func` runs after its caller has moved on, or never if the loop stops first,
+// Safe from any thread. `func` runs later on the GTK thread, or never if the loop stops first,
 // so it must keep alive whatever it dereferences.
 void gtr_run_on_ui_thread(std::function<void()> func);
 
-/***
-****
-***/
-
-/* return a human-readable string for the size given in bytes. */
 [[nodiscard]] Glib::ustring tr_strlsize(guint64 size_in_bytes);
 [[nodiscard]] Glib::ustring tr_strlsize(tr::Values::Storage const& storage);
 
-// The desktop's activation token for this launch, from wherever the toolkit left it.
-// The GTK client calls this rather than tr::interop::activation_token(). GTK4 moves
-// the token out of the environment before main() runs, and this knows where it went.
+// Use this, not tr::interop::activation_token(): GTK 4 moves the token out of
+// the environment before main() runs, and this knows where it went.
 [[nodiscard]] std::string gtr_activation_token();
 
-// Builds a D-Bus argument list. Parameters are always a tuple,
-// even when there is one of them or none.
-// The vector is spelled out because an empty braced list matches two create_tuple() overloads.
+// D-Bus parameters are always a tuple, even of one or none. The vector is spelled out
+// because an empty braced list matches two create_tuple() overloads.
 template<typename... Ts>
 [[nodiscard]] Glib::VariantContainerBase gtr_variant_tuple(Ts&&... args)
 {
@@ -106,10 +93,6 @@ template<std::integral T>
 [[nodiscard]] std::string tr_format_time_from_now(int64_t seconds);
 [[nodiscard]] std::string tr_format_time_left(int64_t seconds);
 
-/***
-****
-***/
-
 using TrObjectSignalNotifyCallback = void(Glib::RefPtr<Glib::ObjectBase const> const&);
 
 [[nodiscard]] Glib::SignalProxy<TrObjectSignalNotifyCallback> gtr_object_signal_notify(Glib::ObjectBase& object);
@@ -127,16 +110,11 @@ template<typename T>
 void gtr_open_file(std::string_view filename);
 void gtr_open_uri(std::string_view uri);
 
-/***
-****
-***/
-
 /* backwards-compatible wrapper around gtk_widget_set_visible() */
 void gtr_widget_set_visible(Gtk::Widget& widget, bool is_visible);
 
 [[nodiscard]] Gtk::Window& gtr_widget_get_window(Gtk::Widget& widget);
 
-// runs `callback` whenever keyboard focus leaves `widget`
 void gtr_widget_on_focus_leave(Gtk::Widget& widget, std::function<void()> const& callback);
 
 using TrDroppedFiles = std::function<bool(std::vector<Glib::RefPtr<Gio::File>> const&)>;
@@ -151,14 +129,12 @@ void gtr_widget_on_drop(Gtk::Widget& widget, TrDroppedFiles on_files, TrDroppedT
 // that parser would take 3 from "3o", and 0 from "abc" or from empty text.
 [[nodiscard]] std::optional<double> gtr_spin_parse_number(Glib::ustring const& text);
 
-// `value` rounded to the digits `spin` shows
 [[nodiscard]] double gtr_spin_round(Gtk::SpinButton const& spin, double value) noexcept;
 
 using TrSpinTextParser = std::function<std::optional<double>(Glib::ustring const&)>;
 
-// Makes `spin` read its text with `parse`, as GTK does on Enter, on focus-out, and before an arrow steps it.
-// A number is rounded to the digits the spin shows. Text that `parse` rejects is no edit:
-// the spin keeps its value and shows it again.
+// `spin` reads its text with `parse` on Enter, on focus-out, and before an arrow steps; a number is rounded
+// to the digits shown. Text `parse` rejects is no edit: the spin keeps its value and shows it again.
 sigc::connection gtr_spin_on_input(Gtk::SpinButton& spin, TrSpinTextParser parse = gtr_spin_parse_number);
 
 void gtr_window_set_skip_taskbar_hint(Gtk::Window& window, bool value);
@@ -169,22 +145,13 @@ void gtr_window_raise(Gtk::Window& window);
 // then drops it if another window holds a modal grab by then, e.g. a dialog just opened.
 void gtr_window_close_now(Gtk::Window& window);
 
-/***
-****
-***/
-
 void gtr_priority_combo_init(Gtk::ComboBox& combo);
 
 void gtr_combo_box_set_enum(Gtk::ComboBox& combo, std::vector<std::pair<Glib::ustring, int>> const& items);
 [[nodiscard]] int gtr_combo_box_get_active_enum(Gtk::ComboBox const& combo);
 void gtr_combo_box_set_active_enum(Gtk::ComboBox& combo, int value);
 
-/***
-****
-***/
-
-// Selects the URL in `view` that `error` names, ready to fix, and says what is wrong with it.
-// `error` is from parsing the view's text.
+// selects the URL that `error` names, from parsing `view`'s text, and says what is wrong with it
 void gtr_show_tracker_text_error(Gtk::TextView& view, tr_announce_list::ParseError const& error);
 
 // a modal error box on `parent`; `secondary` may be empty
@@ -193,8 +160,7 @@ void gtr_show_error(Gtk::Window& parent, Glib::ustring const& primary, Glib::ust
 // the key for `tr::app::AddData` that names `file`: its path, or else its URI, e.g. a link given on the command line
 [[nodiscard]] std::string gtr_add_key(Glib::RefPtr<Gio::File> const& file);
 
-/* pop up the context menu if a user right-clicks.
-   if the row they right-click on isn't selected, select it. */
+// a right-click selects the row under it, if unselected, and pops up the context menu
 bool on_item_view_button_pressed(
     Gtk::TreeView& view,
     double event_x,
@@ -230,19 +196,13 @@ void gtr_read_clipboard_text(
 // fills `buffer` with a tracker announce URL from the primary selection or the clipboard, if either holds one
 void gtr_paste_clipboard_tracker_into_buffer(Glib::RefPtr<Gtk::TextBuffer> const& buffer);
 
-/* Only call gtk_label_set_text() if the new text differs from the old.
- * This prevents the label from having to recalculate its size
- * and prevents selected text in the label from being deselected */
+// sets only changed text: any set makes the label recalculate its size and drop its selection
 void gtr_label_set_text(Gtk::Label& lb, Glib::ustring const& text);
 
 [[nodiscard]] std::string gtr_get_full_resource_path(std::string const& rel_path);
 
 // Fills in the {appname} field of an already-translated string, such as one from a .ui file.
 [[nodiscard]] Glib::ustring gtr_with_app_name(Glib::ustring const& text);
-
-/***
-****
-***/
 
 namespace tr::app
 {
