@@ -7,7 +7,6 @@
 
 #include <cstddef> // size_t
 #include <optional>
-#include <string>
 #include <vector>
 
 #include <sigslot/signal.hpp>
@@ -16,7 +15,6 @@
 #include <QtCore/QTimer>
 
 #include <libtransmission-app/keyed-rows.h>
-#include <libtransmission-app/open-path.h> // PathKind
 #include <libtransmission-app/peer-list.h>
 #include <libtransmission-app/rpc-client.h> // RequestError
 #include <libtransmission-app/session.h>
@@ -67,7 +65,7 @@ private:
     void initPeersTab();
     void initTrackerTab();
     void initInfoTab();
-    void initFilesTab() const;
+    void initFilesTab();
     void initOptionsTab();
 
     // redraws `parts`, with any others due, once the debounce interval passes
@@ -86,7 +84,6 @@ private:
     void refreshInfo(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshOptions(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshPeers(std::vector<tr::app::Torrent const*> const& torrents);
-    void refreshFiles();
     void refreshLabels();
     void setCommentText(QString const& text);
 
@@ -104,11 +101,6 @@ private slots:
     void onAddTrackerClicked();
     void onEditTrackersClicked();
     void onRemoveTrackerClicked();
-
-    void onFilePriorityChanged(std::vector<tr_file_index_t> const& files, tr_priority_t priority);
-    void onFileWantedChanged(std::vector<tr_file_index_t> const& files, bool wanted);
-    void onPathEdited(QString const& old_path, QString const& new_name);
-    void onOpenRequested(std::string const& subpath, tr::app::PathKind kind) const;
 
     void refreshSeedLimitSpins();
     void onIdleLimitChanged();
