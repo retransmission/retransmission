@@ -29,7 +29,6 @@ namespace tr::app
 namespace
 {
 
-// whether `name` ends in ".torrent", in any case
 [[nodiscard]] constexpr bool is_torrent_name(std::string_view const name) noexcept
 {
     auto constexpr Suffix = ".torrent"sv;
@@ -95,7 +94,7 @@ void WatchDir::update()
     }
 
     if (dirname() != dir) {
-        // the monitor first, so that a file landing during the first scan doesn't wait for the fallback scan;
+        // the monitor first, so a file landing during the first scan doesn't wait for the fallback scan;
         // its notices only reach `watchdir_` when `coalesce_timer_` fires, by which time it is the new one.
         // One monitor at a time, since a monitor may hold a scarce OS handle.
         coalesce_timer_->stop(); // the new watch dir scans as it is built, so a pending scan is spent

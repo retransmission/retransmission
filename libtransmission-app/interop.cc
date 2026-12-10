@@ -36,8 +36,7 @@ std::string canonical_config_dir(std::string_view const config_dir)
         return path;
     }
 
-    // The dir does not exist yet, so there is nothing to resolve.
-    // Absolute is the best we can do.
+    // the dir doesn't exist yet, so absolute is the best we can do
     if (tr_sys_path_is_relative(config_dir)) {
         return std::string{ tr_pathbuf{ tr_sys_dir_get_current(), '/', config_dir } };
     }
@@ -50,8 +49,7 @@ std::string launch_config_dir(std::string_view const named)
     auto const dir = std::empty(named) ? tr::platform::get_default_config_dir(TR_PROJ_SHARED_CONFIG_DIRNAME) :
                                          std::string{ named };
 
-    // 0777 defers to the process umask, as every other config-dir create in
-    // libtransmission does.
+    // 0777 defers to the umask, like every other config-dir create in libtransmission
     tr_sys_dir_create(dir, TR_SYS_DIR_CREATE_PARENTS, 0777);
     return canonical_config_dir(dir);
 }
@@ -63,8 +61,7 @@ ThisProcess::ThisProcess(std::string config_dir) noexcept
 
 std::string ThisProcess::config_dir()
 {
-    // We canonicalize here rather than trust however this process was configured.
-    // An Instance's answer must be canonical.
+    // an Instance's answer must be canonical, however this process was configured
     return canonical_config_dir(config_dir_);
 }
 
@@ -125,8 +122,7 @@ std::string local_filename(std::string_view const arg)
     auto filename = tr_urlPercentDecode(arg.substr(std::size(Scheme)));
 
 #ifdef _WIN32
-    // `file:///C:/dir` leaves `/C:/dir` here. That first slash separates the URI's empty
-    // authority from its path. It is not part of the path, and CreateFileW rejects it.
+    // `file:///C:/dir` leaves `/C:/dir`; that slash isn't part of the path, and CreateFileW rejects it
     if (std::size(filename) > 2U && filename.front() == '/' && filename[2U] == ':') {
         filename.erase(0U, 1U);
     }
@@ -166,8 +162,7 @@ std::vector<std::string> encode_metainfo_args(std::vector<std::string> const& ar
 
 std::optional<std::string> decode_metainfo_torrent(std::string_view const metainfo)
 {
-    // Decoding alone proves nothing. base64's alphabet includes '/', so a path decodes to
-    // bytes as readily as a torrent does. Only parsing tells them apart.
+    // base64's alphabet includes '/', so a path decodes too; only parsing tells them apart
     auto contents = tr_base64_decode(metainfo);
     if (std::empty(contents) || !tr_torrent_metainfo{}.parse_benc(contents)) {
         return {};

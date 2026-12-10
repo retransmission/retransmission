@@ -18,7 +18,6 @@ namespace tr::app
 
 class Session;
 
-// how often `SessionPoller` refreshes, and how often that refresh asks for every torrent
 struct PollIntervals {
     std::chrono::milliseconds tick = std::chrono::seconds{ 3 };
     std::chrono::milliseconds full_list = std::chrono::seconds{ 60 };
@@ -40,9 +39,8 @@ public:
     SessionPoller& operator=(SessionPoller&&) = delete;
     SessionPoller& operator=(SessionPoller const&) = delete;
 
-    // Arms the repeating timer; the first tick is one interval away and is a full
-    // poll. Idempotent. Ticks before the session is reachable are answered as
-    // network errors and change nothing.
+    // Idempotent; the first tick, one interval away, is a full poll.
+    // Ticks before the session is reachable are answered as network errors and change nothing.
     void start();
 
     // Disarms the timer. Requests already in flight still land in the session.

@@ -30,8 +30,6 @@ consteval LookupTable<std::remove_cv_t<T>, N> to_lookup(std::pair<std::string_vi
 }
 // NOLINTEND(modernize-avoid-c-arrays)
 
-// ---
-
 auto constexpr ShowKeys = to_lookup<ShowMode>({
     { "show_active", ShowMode::ShowActive },
     { "show_all", ShowMode::ShowAll },
@@ -72,8 +70,6 @@ static_assert(ShowKeys.size() == ShowModeCount);
 
     return from_show_mode(DefaultShowMode);
 }
-
-// ---
 
 auto constexpr SortKeys = to_lookup<SortMode>({
     { "sort_by_activity", SortMode::SortByActivity },
@@ -118,8 +114,6 @@ static_assert(SortKeys.size() == SortModeCount);
     return from_sort_mode(DefaultSortMode);
 }
 
-// ---
-
 auto constexpr StatsKeys = to_lookup<StatsMode>({
     { "session_ratio", StatsMode::SessionRatio },
     { "session_transfer", StatsMode::SessionTransfer },
@@ -157,8 +151,6 @@ static_assert(StatsKeys.size() == StatsModeCount);
     return from_stats_mode(DefaultStatsMode);
 }
 
-// ---
-
 [[nodiscard]] bool to_storage(tr_variant const& src, tr::Values::Storage* tgt)
 {
     if (auto const val = src.value_if<uint64_t>()) {
@@ -192,11 +184,6 @@ static_assert(StatsKeys.size() == StatsModeCount);
 } // unnamed namespace
 
 } // namespace tr::app::detail
-
-// ---
-// `Converter<T>` out-of-line definitions for the converters declared in
-// `libtransmission-app/converters.h`. Each one forwards to the matching
-// helper in `tr::app::detail` above.
 
 namespace tr::serializer
 {

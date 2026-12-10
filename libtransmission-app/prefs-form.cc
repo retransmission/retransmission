@@ -34,10 +34,8 @@ namespace tr::app
 namespace
 {
 
-// a TCP or UDP port to listen on
 constexpr auto PortNumber = PrefNumber::from(PortRange, 1.0);
 
-// Every control that a `PrefsForm` binds, by tab.
 constexpr auto PrefControls = std::array{
     // Speed
     PrefControl{ .key = TR_KEY_speed_limit_up_enabled },
@@ -196,7 +194,6 @@ constexpr auto PrefControls = std::array{
     },
 };
 
-// whether each pref that `control` needs, its `enabled_by`, is true
 [[nodiscard]] bool prefs_allow(Prefs const& prefs, PrefControl const& control)
 {
     return std::ranges::all_of(control.enabled_by, [&prefs](tr_quark const gate) {
@@ -410,8 +407,6 @@ void PrefsForm::on_pref_changed(tr_quark const key)
         }
     }
 }
-
-// ---
 
 PrefsFormBinder::PrefsFormBinder(PrefsForm& form)
     : form_{ form }

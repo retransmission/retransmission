@@ -54,8 +54,6 @@ struct RequestError {
     // `Refused`'s and `Transport`'s, untranslated; empty when the session gave no reason
     std::string message = {}; // NOLINT(readability-redundant-member-init): lets designated initializers omit it
 
-    // whether the session couldn't be reached or didn't answer in JSON-RPC,
-    // rather than turning the request down
     [[nodiscard]] constexpr bool is_network_error() const noexcept
     {
         return kind != Kind::Refused && kind != Kind::RequestTooLarge && kind != Kind::NotATorrent &&
@@ -75,7 +73,6 @@ struct RpcResponse {
         return !error;
     }
 
-    // `args` as a map, or nullptr when the reply carries none, e.g. a network error
     [[nodiscard]] tr_variant::Map const* args_map() const noexcept
     {
         return args ? args->get_if<tr_variant::Map>() : nullptr;
@@ -88,14 +85,10 @@ struct RpcResponse {
     }
 };
 
-// RPC client which speaks either to an embedded (in-process) session
-// (tr_rpc_request_exec) or to a remote one (tr_web). Every response callback and signal is delivered
-// on the UI thread by way of the injected `run_on_ui_thread` hook,
-// so callers never see the libtransmission or curl worker threads.
+// Every response callback and signal runs on the UI thread, via the injected `run_on_ui_thread`.
 class RpcClient
 {
 public:
-    // Invoked with the response of a single request, always on the UI thread.
     using ResponseFunc = std::function<void(RpcResponse)>;
 
     // Marshals a function onto the UI thread, e.g. `Toolkit::run_on_ui_thread()`.
@@ -113,32 +106,26 @@ public:
     RpcClient& operator=(RpcClient&&) = delete;
     RpcClient& operator=(RpcClient const&) = delete;
 
-    // Use an embedded session
     void start(tr_session* session) noexcept;
 
     // Use the remote server at `url` (scheme://host:port/path).
     void start(std::string url, std::optional<std::string> username = {}, std::optional<std::string> password = {});
 
-    // Resets our internal url/session bookkeeping. does not stop a tr_session.
-    // Answers every request still awaiting its reply with a "session stopped" network
-    // error, in the order exec() was called, on the UI thread after this returns.
-    // A reply that arrives later is dropped.
+    // Doesn't stop a tr_session. Answers each pending request with a "session stopped"
+    // network error, in exec() order, after this returns; a later reply is dropped.
     void stop();
 
-    // whether the client has an embedded session or a remote url
     [[nodiscard]] constexpr bool is_started() const noexcept
     {
         return session_ != nullptr || !std::empty(url_);
     }
 
-    // the remote server's url, or empty when there isn't one
     [[nodiscard]] constexpr std::string const& url() const noexcept
     {
         return url_;
     }
 
-    // The network error of the newest remote request answered, if it had one. The network
-    // errors that `exec()` and `stop()` answer with don't count. Empty after `stop()`.
+    // of the newest remote request answered; not the ones `exec()` and `stop()` answer with; empty after `stop()`
     [[nodiscard]] constexpr std::optional<RequestError> const& network_error() const noexcept
     {
         return network_error_;
@@ -155,21 +142,16 @@ public:
         run_on_ui_thread_(std::move(fn));
     }
 
-    // Issue a request. `on_done` runs on the UI thread when it completes.
-    // A request no session can answer, because the client isn't started or
-    // because stop() came before the reply, reaches `on_done` only as a network
-    // error, without firing signals or changing client state. So every
-    // request gets exactly one reply, and a caller may count on it, unless this
-    // client is destroyed first or a signal handler throws while handling the reply.
+    // Every request gets exactly one reply, unless this client is destroyed first or a signal handler throws.
+    // One no session can answer, e.g. after stop(), reaches `on_done` as a network error,
+    // without firing signals or changing client state.
     void exec(tr_quark method, tr_variant::Map args, ResponseFunc on_done);
     void exec(tr_quark method, tr_variant* args, ResponseFunc on_done);
 
-    // Downloads `url` from this process: through an embedded session, which has the user's
-    // proxy, bind address and cookies, or else with this client's own connection.
+    // through an embedded session, for the user's proxy, bind address and cookies; else directly.
     // `on_done` runs on the UI thread, unless `stop()` comes first.
     void fetch(std::string url, std::chrono::seconds timeout, std::function<void(tr_web::FetchResponse const&)> on_done);
 
-    // Signals, fired on the UI thread. Connect with connect_scoped().
     sigslot::signal<> network_response; // after each remote reply, which may set or clear `network_error()`
     sigslot::signal<> reconnected; // after `network_response`, when a reply ends a network error
     sigslot::signal<> auth_required;
@@ -177,22 +159,18 @@ public:
     sigslot::signal<> data_send_progress;
 
 private:
-    // Sends request `id`, whose `on_done` is in `pending_` if it has one.
     void send_embedded_request(tr_variant&& req, int64_t id);
     void send_remote_request(std::string body, int64_t id);
 
-    // Hands request `id` its reply, if `pending_` holds its `on_done`.
     void answer(int64_t id, RpcResponse response);
 
     [[nodiscard]] tr_web& web();
 
-    // whether `generation` predates the last stop()
     [[nodiscard]] constexpr bool is_stale(uint64_t const generation) const noexcept
     {
         return generation != generation_;
     }
 
-    // the reply to a request no session can answer
     [[nodiscard]] static RpcResponse unreachable_response(RequestError::Kind kind);
 
     // `response`, an HTTP 200 body, as a reply; a network error unless it's a JSON-RPC response
@@ -201,9 +179,8 @@ private:
     // Fires `signal`. Returns true if a handler stopped the client.
     [[nodiscard]] bool fire(sigslot::signal<>& signal, uint64_t generation);
 
-    // Sets `network_error()` to `error` if `request` is the newest answered yet, then fires
-    // `data_read_progress` (unless `error`), `network_response`, and maybe `reconnected`,
-    // stopping if any handler stops the client.
+    // sets `network_error()` if `request` is the newest answered, then fires `data_read_progress` (unless
+    // `error`), `network_response` and maybe `reconnected`, stopping once a handler stops the client
     void report_network_response(uint64_t generation, uint64_t request, std::optional<RequestError> error = {});
 
     tr::api_compat::Style network_style_ = tr::api_compat::default_style();
@@ -223,8 +200,7 @@ private:
     std::shared_ptr<std::monostate const> const alive_ = std::make_shared<std::monostate const>();
     UiThreadFunc const run_on_ui_thread_; // after alive_, which it watches
 
-    // Declared last so they're destroyed first: the curl thread must stop
-    // before the signals it may fire.
+    // last, so destroyed first: the curl thread must stop before the signals it may fire
     tr_web::Mediator web_mediator_;
     std::unique_ptr<tr_web> web_;
 };
@@ -232,8 +208,7 @@ private:
 namespace detail
 {
 
-// The network error of a remote reply whose HTTP exchange failed, if it did.
-// Public for tests; clients get it from `RpcClient`.
+// public for tests; clients get it from `RpcClient`
 [[nodiscard]] std::optional<RequestError> transport_error(tr_web::FetchResponse const& response);
 
 } // namespace detail

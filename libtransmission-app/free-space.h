@@ -63,7 +63,6 @@ public:
         return status_ == Status::Known ? bytes_ : 0U;
     }
 
-    // when `status()` or `bytes()` changes
     sigslot::signal<> changed;
 
 private:

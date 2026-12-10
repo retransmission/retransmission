@@ -19,7 +19,6 @@ namespace tr::app
 
 class TorrentList;
 
-// Every torrent's speeds added up, and whether any torrent shows them.
 struct TransferStats {
     tr::Values::Speed speed_down;
     tr::Values::Speed speed_up;
@@ -29,7 +28,6 @@ struct TransferStats {
 
 [[nodiscard]] TransferStats transfer_stats(TorrentList const& torrents);
 
-// What a tray icon's tooltip says. Each client maps it to its own text.
 enum class TrayTip : uint8_t {
     NetworkError, // the session `has_network_error()`
     Speeds, // `speed_down` and `speed_up`
@@ -63,8 +61,7 @@ enum class TrayTip : uint8_t {
 // A client sizes both statusbar speed labels to fit the widest of these texts, so the labels keep their width as speeds change.
 [[nodiscard]] std::vector<std::string> speed_label_width_samples();
 
-// What the statusbar's statistics label shows in one `StatsMode`.
-// Each client maps `phrase` to its own sentence, filled from the fields that phrase names.
+// each client maps `phrase` to its own sentence, filled from the fields that phrase names
 struct StatusbarStats {
     enum class Phrase : uint8_t {
         Ratio, // `ratio`

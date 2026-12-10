@@ -39,8 +39,8 @@ class WatchDir
 public:
     static constexpr auto FallbackScanInterval = std::chrono::minutes{ 1 };
 
-    // How long a scan waits after the first notice of a burst, so that the burst costs one scan.
-    // A scan lists the whole directory, so one scan per notice is quadratic in the files arriving at once.
+    // timed from a burst's first notice, so the burst costs one scan:
+    // a scan lists the whole directory, so one per notice is quadratic in the files arriving at once
     static constexpr auto CoalesceInterval = std::chrono::milliseconds{ 250 };
 
     // `prefs` and `toolkit` must outlive the watch dir.
@@ -51,7 +51,7 @@ public:
     WatchDir& operator=(WatchDir&&) = delete;
     WatchDir& operator=(WatchDir const&) = delete;
 
-    // the directory being watched, or empty when not watching
+    // empty when not watching
     [[nodiscard]] std::string_view dirname() const noexcept;
 
 private:

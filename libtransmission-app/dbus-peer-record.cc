@@ -31,8 +31,7 @@ namespace tr::interop
 namespace
 {
 
-// A bus name alone is capped at 255, so every record we write is far shorter than this.
-// Anything bigger is not a record.
+// a bus name is capped at 255, so every record written is far shorter; anything bigger isn't a record
 auto constexpr MaxRecordLen = size_t{ 4096U };
 
 [[nodiscard]] tr_pathbuf record_path(std::string_view const config_dir)
@@ -48,9 +47,8 @@ auto constexpr MaxNameLen = size_t{ 255U };
         (allow_hyphen && ch == '-');
 }
 
-// Two or more dot-separated elements, none empty.
-// The two flags cover the only difference between the bus-name grammar and the
-// interface-name grammar: a hyphen, and a leading digit.
+// Two or more dot-separated elements, none empty. The flags are the only differences
+// between the bus-name and interface-name grammars.
 [[nodiscard]] constexpr bool is_dotted_name(
     std::string_view const name,
     bool const allow_hyphen,
@@ -144,8 +142,7 @@ std::optional<DBusPeerRecord> read_dbus_peer_record(std::string_view const confi
 {
     auto const path = record_path(config_dir);
 
-    // Most launches find no record, because nothing is running. Check quietly first.
-    // tr_file_read() logs every failure, and a missing record is the normal case.
+    // quietly: tr_file_read() logs every failure, and most launches find no record
     if (!tr_sys_path_get_info(path)) {
         return {};
     }
@@ -179,10 +176,8 @@ std::optional<DBusPeerRecord> read_dbus_peer_record(std::string_view const confi
         }
     }
 
-    // We only ever record a unique bus name, and a D-Bus library only accepts names
-    // matching the grammars above.
-    // We discard a partial record rather than fill it in from interop-names.h.
-    // Half a record is no evidence that anyone is listening.
+    // We only record a unique bus name, and a D-Bus library only accepts names matching the grammars above.
+    // A partial record is no evidence of a listener, so it's discarded rather than filled in from interop-names.h.
     auto const usable = is_unique_bus_name(record.bus_name) && is_dotted_name(record.interface, false, false) &&
         is_object_path(record.path);
 
@@ -196,9 +191,7 @@ std::optional<DBusPeerRecord> read_dbus_peer_record(std::string_view const confi
 namespace
 {
 
-// Whether `record` names a client, other than this one, that is on this bus now.
-// Everything is settled with the bus driver when it can be: only a record
-// that cannot be placed on a bus costs a call to the recorded name.
+// only a record that can't be placed on a bus costs a call to the recorded name
 [[nodiscard]] bool names_a_live_peer(
     DBusPeerRecord const& record,
     std::string_view const bus_id,
@@ -210,8 +203,7 @@ namespace
         return false;
     }
 
-    // Another bus's record. Its name may well be owned here, by whichever
-    // process happened to get it, so this is decided before asking.
+    // another bus's record: its name may be owned here by an unrelated process
     auto const placeable = !std::empty(bus_id) && !std::empty(record.bus_id);
     if (placeable && record.bus_id != bus_id) {
         return false;
@@ -221,8 +213,7 @@ namespace
         return false;
     }
 
-    // A live name on the bus that issued it is the connection that wrote the record.
-    // Without a bus to place the record on, a live name could be anyone's.
+    // without a bus to place the record on, a live name could be anyone's
     return placeable || probe(record);
 }
 
@@ -283,7 +274,6 @@ bool write_dbus_peer_record(std::string_view const config_dir, DBusPeerRecord co
 {
     auto contents = fmt::format("bus-name={:s}\ninterface={:s}\npath={:s}\n", record.bus_name, record.interface, record.path);
 
-    // Optional, so an unknown ID is left out rather than written as an empty value.
     if (!std::empty(record.bus_id)) {
         contents += fmt::format("bus-id={:s}\n", record.bus_id);
     }
