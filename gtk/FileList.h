@@ -17,10 +17,9 @@
 #include <span>
 #include <vector>
 
-class Session;
-
 namespace tr::app
 {
+class Session;
 class TorrentDetails;
 } // namespace tr::app
 
@@ -31,7 +30,7 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Glib::ustring const& view_name,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
         tr::app::TorrentDetails* details); // the details dialog's, or nullptr to preview an add
     FileList(FileList&&) = delete;
     FileList(FileList const&) = delete;

@@ -6,8 +6,9 @@
 #include "StatsDialog.h"
 
 #include "GtkCompat.h"
-#include "Session.h"
 #include "Utils.h"
+
+#include <libtransmission-app/session.h>
 
 #include <libtransmission/values.h>
 
@@ -27,7 +28,7 @@ static auto constexpr TR_RESPONSE_RESET = 1;
 class StatsDialog::Impl
 {
 public:
-    Impl(StatsDialog& dialog, Glib::RefPtr<Gtk::Builder> const& builder, Glib::RefPtr<Session> const& core);
+    Impl(StatsDialog& dialog, Glib::RefPtr<Gtk::Builder> const& builder, tr::app::Session& core);
     Impl(Impl&&) = delete;
     Impl(Impl const&) = delete;
     Impl& operator=(Impl&&) = delete;
@@ -40,7 +41,7 @@ private:
 
 private:
     StatsDialog& dialog_;
-    Glib::RefPtr<Session> const core_;
+    tr::app::Session& core_;
 
     Gtk::Label* one_up_lb_;
     Gtk::Label* one_down_lb_;
@@ -79,13 +80,13 @@ void setLabelFromRatio(Gtk::Label* l, tr::Values::Ratio const& ratio)
 
 void StatsDialog::Impl::updateStats()
 {
-    auto const& stats = core_->stats();
+    auto const& stats = core_.stats();
     setLabel(one_up_lb_, tr_strlsize(stats.uploadedBytes));
     setLabel(one_down_lb_, tr_strlsize(stats.downloadedBytes));
     setLabel(one_time_lb_, tr_format_time(stats.secondsActive));
     setLabelFromRatio(one_ratio_lb_, stats.ratio);
 
-    auto const& total = core_->cumulative_stats();
+    auto const& total = core_.cumulative_stats();
     setLabel(all_sessions_lb_, startedTimesText(total.sessionCount));
     setLabel(all_up_lb_, tr_strlsize(total.uploadedBytes));
     setLabel(all_down_lb_, tr_strlsize(total.downloadedBytes));
@@ -110,7 +111,7 @@ void StatsDialog::Impl::dialogResponse(int response)
               "Resetting them doesn't affect the statistics logged by your BitTorrent trackers."));
         w->signal_response().connect([this, w](int inner_response) mutable {
             if (inner_response == TR_RESPONSE_RESET) {
-                core_->reset_session_stats();
+                core_.reset_session_stats();
             }
             w.reset();
         });
@@ -126,7 +127,7 @@ StatsDialog::StatsDialog(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core)
+    tr::app::Session& core)
     : Gtk::Dialog(cast_item)
     , impl_(std::make_unique<Impl>(*this, builder, core))
 {
@@ -135,13 +136,13 @@ StatsDialog::StatsDialog(
 
 StatsDialog::~StatsDialog() = default;
 
-std::unique_ptr<StatsDialog> StatsDialog::create(Gtk::Window& parent, Glib::RefPtr<Session> const& core)
+std::unique_ptr<StatsDialog> StatsDialog::create(Gtk::Window& parent, tr::app::Session& core)
 {
     auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("StatsDialog.ui"));
     return std::unique_ptr<StatsDialog>(gtr_get_widget_derived<StatsDialog>(builder, "StatsDialog", parent, core));
 }
 
-StatsDialog::Impl::Impl(StatsDialog& dialog, Glib::RefPtr<Gtk::Builder> const& builder, Glib::RefPtr<Session> const& core)
+StatsDialog::Impl::Impl(StatsDialog& dialog, Glib::RefPtr<Gtk::Builder> const& builder, tr::app::Session& core)
     : dialog_(dialog)
     , core_(core)
     , one_up_lb_(gtr_get_widget<Gtk::Label>(builder, "current_uploaded_value_label"))
@@ -158,6 +159,6 @@ StatsDialog::Impl::Impl(StatsDialog& dialog, Glib::RefPtr<Gtk::Builder> const& b
     dialog_.signal_response().connect(sigc::mem_fun(*this, &Impl::dialogResponse));
 
     // the session poll refreshes the stats every tick
-    stats_connection_ = core_->stats_updated.connect_scoped(&Impl::updateStats, this);
+    stats_connection_ = core_.stats_updated.connect_scoped(&Impl::updateStats, this);
     updateStats();
 }

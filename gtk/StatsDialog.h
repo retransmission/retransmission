@@ -13,7 +13,10 @@
 
 #include <memory>
 
+namespace tr::app
+{
 class Session;
+} // namespace tr::app
 
 class StatsDialog : public Gtk::Dialog
 {
@@ -22,14 +25,14 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Gtk::Window& parent,
-        Glib::RefPtr<Session> const& core);
+        tr::app::Session& core);
     StatsDialog(StatsDialog&&) = delete;
     StatsDialog(StatsDialog const&) = delete;
     StatsDialog& operator=(StatsDialog&&) = delete;
     StatsDialog& operator=(StatsDialog const&) = delete;
     ~StatsDialog() override;
 
-    [[nodiscard]] static std::unique_ptr<StatsDialog> create(Gtk::Window& parent, Glib::RefPtr<Session> const& core);
+    [[nodiscard]] static std::unique_ptr<StatsDialog> create(Gtk::Window& parent, tr::app::Session& core);
 
 private:
     class Impl;

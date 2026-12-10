@@ -7,9 +7,11 @@
 
 #include <libtransmission-app/duration.h>
 #include <libtransmission-app/interop.h>
+#include <libtransmission-app/rpc-client.h>
 
 #include <libtransmission/announce-list.h>
 #include <libtransmission/macros.h>
+#include <libtransmission/quark.h>
 #include <libtransmission/string-utils.h>
 #include <libtransmission/types.h> // TR_PRI_*
 #include <libtransmission/values.h>
@@ -1042,4 +1044,39 @@ std::string gtr_get_full_resource_path(std::string const& rel_path)
 Glib::ustring gtr_with_app_name(Glib::ustring const& text)
 {
     return fmt::format(fmt::runtime(text.raw()), fmt::arg("appname", TR_PROJ_APPNAME_TITLECASE));
+}
+
+std::string gtr_request_error_text(tr::app::RequestError const& error)
+{
+    using Kind = tr::app::RequestError::Kind;
+
+    switch (error.kind) {
+    case Kind::Refused:
+        return std::empty(error.message) ? std::string{ _("unknown error") } : error.message;
+    case Kind::Transport:
+        return error.message;
+    case Kind::NotATorrent:
+        return _("can't be read as a torrent");
+    case Kind::NotBitTorrent:
+        return _("This magnet link appears to be intended for something other than BitTorrent.");
+    case Kind::NotConnected:
+        return _("not connected to a session");
+    case Kind::SessionStopped:
+        return _("session stopped");
+    case Kind::TimedOut:
+        return _("request timed out");
+    case Kind::CouldNotConnect:
+        return _("couldn't connect to the server");
+    case Kind::ConnectionLost:
+        return _("the connection was lost");
+    case Kind::RequestTooLarge:
+        return fmt::format(
+            fmt::runtime(_(
+                "request body larger than configured limit in the server, consider increasing '{key}' in the server settings")),
+            fmt::arg("key", tr_quark_get_string_view(TR_KEY_rpc_max_request_body_size)));
+    case Kind::UnexpectedReply:
+        return fmt::format(fmt::runtime(_("unexpected response (HTTP {status})")), fmt::arg("status", error.http_status));
+    }
+
+    return {};
 }
