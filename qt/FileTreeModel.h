@@ -44,6 +44,13 @@ public:
     // shows `files`, and sends it the user's renames
     explicit FileTreeModel(tr::app::FileTreeController& files, QObject* parent = nullptr);
 
+    // nullptr once the controller is gone, when the model is empty: see
+    // `tr::app::FileTreeController::destroyed`
+    [[nodiscard]] constexpr tr::app::FileTreeController* files() const noexcept
+    {
+        return files_;
+    }
+
     // `index`'s row in the controller's tree; `Root` for an invalid index
     [[nodiscard]] static Id idOf(QModelIndex const& index) noexcept;
 
@@ -63,21 +70,23 @@ public:
 private:
     [[nodiscard]] constexpr tr::app::FileTree const& tree() const noexcept
     {
-        return files_.tree();
+        return files_->tree();
     }
 
     [[nodiscard]] QModelIndex indexOf(Id id, int column) const;
     void cacheNames();
     void onReset();
     void onChanged(tr::app::FileTree::Changes const& changes);
+    void onDestroyed();
     void emitRowsChanged(std::span<Id const> ids, int first_column, int last_column);
 
-    tr::app::FileTreeController& files_;
+    tr::app::FileTreeController* files_;
     std::vector<QString> names_; // `tree()`'s names, by Id, as the name column shows them
 
     sigslot::scoped_connection about_to_reset_tag_;
     sigslot::scoped_connection reset_tag_;
     sigslot::scoped_connection changed_tag_;
+    sigslot::scoped_connection destroyed_tag_;
 };
 
 Q_DECLARE_METATYPE(tr::Values::Percent)

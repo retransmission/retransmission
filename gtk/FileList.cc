@@ -180,7 +180,7 @@ private:
 
     [[nodiscard]] constexpr FileTree const& tree() const noexcept
     {
-        return files_.tree();
+        return files_->tree();
     }
 
     bool getAndSelectEventPath(double view_x, double view_y, Gtk::TreeViewColumn*& col, Gtk::TreeModel::Path& path);
@@ -193,7 +193,8 @@ private:
     void cell_edited_callback(Glib::ustring const& newname);
 
 private:
-    tr::app::FileTreeController& files_;
+    // nullptr once the controller is gone, which can be before this list: see `FileTreeController::destroyed`
+    tr::app::FileTreeController* files_;
 
     Gtk::TreeView* view_ = nullptr;
     Glib::RefPtr<Gtk::TreeStore> store_;
@@ -205,6 +206,7 @@ private:
 
     sigslot::scoped_connection reset_tag_;
     sigslot::scoped_connection changed_tag_;
+    sigslot::scoped_connection destroyed_tag_;
 };
 
 void FileList::Impl::show_values(std::span<FileTree::Id const> const ids)
@@ -348,8 +350,8 @@ void FileList::Impl::onRowActivated(Gtk::TreeModel::Path const& path, Gtk::TreeV
         return;
     }
 
-    if (auto const iter = store_->get_iter(path); iter) {
-        if (auto const filename = files_.open_path(iter->get_value(file_cols.id)); filename) {
+    if (auto const iter = store_->get_iter(path); iter && files_ != nullptr) {
+        if (auto const filename = files_->open_path(iter->get_value(file_cols.id)); filename) {
             gtr_open_file(*filename);
         }
     }
@@ -357,7 +359,7 @@ void FileList::Impl::onRowActivated(Gtk::TreeModel::Path const& path, Gtk::TreeV
 
 bool FileList::Impl::onViewPathToggled(Gtk::TreeViewColumn* col, Gtk::TreeModel::Path const& path)
 {
-    if (col == nullptr || path.empty() || !is_choice_column(*col)) {
+    if (col == nullptr || path.empty() || !is_choice_column(*col) || files_ == nullptr) {
         return false;
     }
 
@@ -369,9 +371,9 @@ bool FileList::Impl::onViewPathToggled(Gtk::TreeViewColumn* col, Gtk::TreeModel:
     auto const row = iter->get_value(file_cols.id);
 
     if (col->get_sort_column_id() == file_cols.priority.index()) {
-        files_.priority_click(row, selected_rows());
+        files_->priority_click(row, selected_rows());
     } else {
-        files_.wanted_click(row, selected_rows());
+        files_->wanted_click(row, selected_rows());
     }
 
     return true;
@@ -412,9 +414,9 @@ bool FileList::Impl::onViewButtonPressed(guint button, TrGdkModifierType state, 
 // `Application` reports a failure
 void FileList::Impl::cell_edited_callback(Glib::ustring const& newname)
 {
-    if (auto const row = std::exchange(editing_row_, {}); row.is_valid()) {
+    if (auto const row = std::exchange(editing_row_, {}); row.is_valid() && files_ != nullptr) {
         if (auto const iter = store_->get_iter(row.get_path()); iter) {
-            files_.rename(iter->get_value(file_cols.id), newname.raw());
+            files_->rename(iter->get_value(file_cols.id), newname.raw());
         }
     }
 }
@@ -433,10 +435,11 @@ FileList::Impl::Impl(
     Glib::RefPtr<Gtk::Builder> const& builder,
     Glib::ustring const& view_name,
     tr::app::FileTreeController& files)
-    : files_(files)
+    : files_(&files)
     , view_(gtr_get_widget<Gtk::TreeView>(builder, view_name))
     , reset_tag_(files.reset.connect_scoped([this] { build_store(); }))
     , changed_tag_(files.changed.connect_scoped(&Impl::show_changes, this))
+    , destroyed_tag_(files.destroyed.connect_scoped([this] { files_ = nullptr; }))
 {
     static constexpr auto FileAndSizeScale = 0.8;
 
@@ -466,7 +469,7 @@ FileList::Impl::Impl(
         icon_rend->property_stock_size() = Gtk::ICON_SIZE_MENU;
 #endif
         auto* text_rend = Gtk::make_managed<Gtk::CellRendererText>();
-        text_rend->property_editable() = files_.can_rename();
+        text_rend->property_editable() = files.can_rename();
         text_rend->property_ellipsize() = TR_PANGO_ELLIPSIZE_MODE(END);
         text_rend->property_scale() = FileAndSizeScale;
         text_rend->signal_editing_started().connect([this](Gtk::CellEditable* /*editable*/, Glib::ustring const& path) {
@@ -501,7 +504,7 @@ FileList::Impl::Impl(
         col->set_cell_data_func(*rend, sigc::ptr_fun(&renderProgress));
         col->set_sizing(TR_GTK_TREE_VIEW_COLUMN_SIZING(FIXED));
         col->set_sort_column(file_cols.prog_key);
-        col->set_visible(files_.shows_progress());
+        col->set_visible(files.shows_progress());
         view_->append_column(*col);
     }
 
