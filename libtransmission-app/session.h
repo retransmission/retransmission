@@ -178,7 +178,8 @@ public:
     // as `stop()` or `shut_down()` begins to end the session: the last moment to send it an edit
     sigslot::signal<> stopping;
     // The next session renumbers its torrents and may be on another machine,
-    // so dialogs holding torrent ids or paths close. A daemon restart doesn't fire this.
+    // so dialogs holding torrent ids or paths close; a details window empties instead
+    // (`TorrentDetails::ids_changed`). A daemon restart doesn't fire this.
     // Preferences stay open: `PrefsForm` shows the next session's values as they arrive.
     sigslot::signal<> stopped;
     // what an embedded session's close is waiting for, about twice a second until it finishes

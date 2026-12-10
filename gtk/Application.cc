@@ -234,7 +234,6 @@ private:
     sigslot::scoped_connection close_requested_tag_;
     sigslot::scoped_connection credentials_rejected_tag_;
     sigslot::scoped_connection contended_tag_;
-    sigslot::scoped_connection stopped_tag_;
     sigslot::scoped_connection add_prompt_tag_;
     sigslot::scoped_connection add_report_tag_;
     sigslot::scoped_connection prefs_tag_;
@@ -482,13 +481,6 @@ void Application::Impl::on_startup()
     credentials_rejected_tag_ = core_->credentials_rejected.connect_scoped([] { gtr_action_activate("change-session"); });
     // As at startup: `main()` reports the busy config dir once the app has quit.
     contended_tag_ = core_->config_dir_contended.connect_scoped([this] { app_.quit(); });
-    // A details window's torrent ids name torrents in the stopped session only.
-    // Closing it, rather than destroying it, runs its close handler, which takes the focus off a spin first.
-    stopped_tag_ = core_->stopped.connect_scoped([this] {
-        if (details_ != nullptr) {
-            gtr_window_close_now(*details_);
-        }
-    });
 
     if (!launched) {
         gtr_action_activate("change-session");
