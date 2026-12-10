@@ -121,7 +121,7 @@ std::optional<std::string> run_notice_action(Session& session, std::string_view 
     }
 
     if (verb == StartNowVerb) {
-        session.start_torrents_now({ tor->id() });
+        session.send_torrent_verb(TR_KEY_torrent_start_now, { tor->id() });
     } else if (verb == OpenVerb) {
         return open_torrent_path(session, *tor);
     }
