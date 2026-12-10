@@ -36,6 +36,7 @@
 #include "libtransmission/quark.h"
 #include "libtransmission/serializer.h"
 #include "libtransmission/session-id.h"
+#include "libtransmission/timer.h"
 #include "libtransmission/torrent-builder.h"
 #include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/tr-assert.h"
@@ -86,6 +87,13 @@ void exit_process_after(std::chrono::milliseconds const delay)
 
 namespace
 {
+
+// how long after a request or a reply the connection shows traffic
+auto constexpr ActivityPeriod = 3s;
+
+// how long after the last reply the connection is `Responding`; `LastResponded` follows until `NotRespondingAfter`
+auto constexpr RespondingPeriod = 30s;
+auto constexpr NotRespondingAfter = 2min;
 
 [[nodiscard]] SessionSource remote_source(Prefs const& prefs)
 {
@@ -182,6 +190,7 @@ Session::Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit)
     , prefs_{ prefs }
     , toolkit_{ toolkit }
     , rpc_{ [&toolkit](std::function<void()> fn) { toolkit.run_on_ui_thread(std::move(fn)); } }
+    , connection_status_timer_{ toolkit.timer_maker().create([this] { update_connection_status(); }) }
     , poller_{ std::make_unique<SessionPoller>(*this, toolkit.timer_maker()) }
     , watch_dir_{ std::make_unique<WatchDir>(*this, prefs, toolkit) }
 {
@@ -197,8 +206,13 @@ Session::Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit)
         stop();
         credentials_rejected();
     });
-    data_send_connection_ = rpc_.data_send_progress.connect_scoped([this] { last_send_ = ConnectionStatus::Clock::now(); });
+    data_send_connection_ = rpc_.data_send_progress.connect_scoped([this] {
+        last_send_ = ConnectionStatus::Clock::now();
+        update_connection_status();
+    });
+    // `network_response` follows, and updates the status
     data_read_connection_ = rpc_.data_read_progress.connect_scoped([this] { last_reply_ = ConnectionStatus::Clock::now(); });
+    network_response_connection_ = rpc_.network_response.connect_scoped([this] { update_connection_status(); });
 
     prefs_connection_ = prefs_.observe_changes([this](tr_quark const key) {
         if (key == TR_KEY_inhibit_desktop_hibernation) {
@@ -383,6 +397,7 @@ void Session::stop_session()
     daemon_endpoint_.reset();
     last_reply_.reset();
     last_send_.reset();
+    update_connection_status(); // `rpc_.stop()` cleared the network error
     set_embedded_session(nullptr);
 
     session_alive_ = std::make_shared<std::monostate const>();
@@ -583,12 +598,26 @@ std::string Session::web_client_url() const
     return remote_url_for(source, TrHttpServerWebRelativePath, userinfo);
 }
 
-Session::ConnectionStatus Session::connection_status() const noexcept
+void Session::update_connection_status()
 {
-    return detail::make_connection_status(has_network_error(), last_reply_, last_send_, ConnectionStatus::Clock::now());
+    auto const now = ConnectionStatus::Clock::now();
+    auto const [status, next_change] = detail::make_connection_status(has_network_error(), last_reply_, last_send_, now);
+    auto const changed = status != reported_status_ || network_error() != reported_error_;
+    reported_status_ = status;
+    reported_error_ = network_error();
+
+    // a running timer ignores `start()`
+    connection_status_timer_->stop();
+    if (next_change) {
+        connection_status_timer_->start_single_shot(std::chrono::ceil<std::chrono::milliseconds>(*next_change - now));
+    }
+
+    if (changed) {
+        connection_status_changed();
+    }
 }
 
-Session::ConnectionStatus detail::make_connection_status(
+detail::ConnectionStatusAt detail::make_connection_status(
     bool const network_error,
     std::optional<Session::ConnectionStatus::Clock::time_point> const last_reply,
     std::optional<Session::ConnectionStatus::Clock::time_point> const last_send,
@@ -596,20 +625,36 @@ Session::ConnectionStatus detail::make_connection_status(
 {
     using Activity = Session::ConnectionStatus::Activity;
     using Health = Session::ConnectionStatus::Health;
+    using TimePoint = Session::ConnectionStatus::Clock::time_point;
 
-    // how long a request or a reply counts as traffic
-    static auto constexpr ActivityPeriod = 3s;
+    auto ret = ConnectionStatusAt{};
+    auto& status = ret.status;
 
-    auto status = Session::ConnectionStatus{};
-    if (last_reply) {
-        status.since_last_reply = std::chrono::duration_cast<std::chrono::seconds>(now - *last_reply);
-    }
+    // each part of the answer holds until a time it names here, if any
+    auto const until = [&ret](TimePoint const when) {
+        if (!ret.next_change || when < *ret.next_change) {
+            ret.next_change = when;
+        }
+    };
 
-    auto const receiving = last_reply && now - *last_reply <= ActivityPeriod;
-    auto const sending = last_send && now - *last_send <= ActivityPeriod;
+    // until the next reply
     if (network_error) {
         status.activity = Activity::Error;
-    } else if (sending && receiving) {
+        status.health = Health::Error;
+        return ret;
+    }
+
+    auto const sending = last_send && now < *last_send + ActivityPeriod;
+    if (sending) {
+        until(*last_send + ActivityPeriod);
+    }
+
+    auto const receiving = last_reply && now < *last_reply + ActivityPeriod;
+    if (receiving) {
+        until(*last_reply + ActivityPeriod);
+    }
+
+    if (sending && receiving) {
         status.activity = Activity::SendingAndReceiving;
     } else if (sending) {
         status.activity = Activity::Sending;
@@ -619,19 +664,20 @@ Session::ConnectionStatus detail::make_connection_status(
         status.activity = Activity::Idle;
     }
 
-    if (network_error) {
-        status.health = Health::Error;
-    } else if (!last_reply) {
+    if (!last_reply) {
         status.health = Health::NoReplyYet;
-    } else if (status.since_last_reply < 30s) {
+    } else if (auto const reply_age = now - *last_reply; reply_age < RespondingPeriod) {
         status.health = Health::Responding;
-    } else if (status.since_last_reply < 2min) {
+        until(*last_reply + RespondingPeriod);
+    } else if (reply_age < NotRespondingAfter) {
         status.health = Health::LastResponded;
+        status.since_last_reply = std::chrono::floor<std::chrono::seconds>(reply_age);
+        until(*last_reply + status.since_last_reply + 1s); // the next whole second, or `NotRespondingAfter`
     } else {
         status.health = Health::NotResponding;
     }
 
-    return status;
+    return ret;
 }
 
 void Session::send(tr_quark const method, tr_variant::Map params, RpcClient::ResponseFunc on_done)
