@@ -15,14 +15,7 @@
             <property name="spacing">6</property>
             <child>
               <object class="GtkFrame">
-                <child type="label">
-                  <object class="GtkLabel" id="files_section_label">
-                    <property name="label" translatable="yes">Files</property>
-                    <attributes>
-                      <attribute name="weight" value="bold"/>
-                    </attributes>
-                  </object>
-                </child>
+                <property name="label" translatable="yes">Files</property>
                 <child>
                   <object class="GtkGrid" id="files_section_layout">
                     <property name="row-spacing">6</property>
@@ -141,14 +134,7 @@
             </child>
             <child>
               <object class="GtkFrame">
-                <child type="label">
-                  <object class="GtkLabel" id="properties_section_label">
-                    <property name="label" translatable="yes">Properties</property>
-                    <attributes>
-                      <attribute name="weight" value="bold"/>
-                    </attributes>
-                  </object>
-                </child>
+                <property name="label" translatable="yes">Properties</property>
                 <child>
                   <object class="GtkGrid" id="properties_section_layout">
                     <property name="row-spacing">6</property>

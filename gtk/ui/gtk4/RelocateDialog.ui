@@ -15,14 +15,7 @@
             <property name="spacing">6</property>
             <child>
               <object class="GtkFrame">
-                <child type="label">
-                  <object class="GtkLabel" id="set_location_section_label">
-                    <property name="label" translatable="yes">Location</property>
-                    <attributes>
-                      <attribute name="weight" value="bold"/>
-                    </attributes>
-                  </object>
-                </child>
+                <property name="label" translatable="yes">Location</property>
                 <child>
                   <object class="GtkGrid" id="set_location_section_layout">
                     <property name="row-spacing">6</property>

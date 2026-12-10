@@ -88,6 +88,10 @@ frame border {
     border-style: none;
 }
 
+frame > label {
+    font-weight: bold;
+}
+
 frame > grid {
     margin: 6px 0 0 18px;
 }
