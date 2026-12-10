@@ -83,7 +83,6 @@ TEST_F(AppTorrentDetailsTest, setIdsSortsThemAndFetchesTheirDetails)
     auto const ids_changes = Emissions{ details.ids_changed };
 
     EXPECT_TRUE(details.set_ids({ 3, 1, 3 }));
-    EXPECT_EQ((Ids{ 1, 3 }), details.ids());
     EXPECT_EQ(1U, std::size(ids_changes));
 
     auto const requests = take_requests(1U);
@@ -404,13 +403,12 @@ TEST_F(AppTorrentDetailsTest, aStopShowsNoTorrent)
 
     auto fired = size_t{};
     auto const tag = details.ids_changed.connect_scoped([&details, &fired] {
-        EXPECT_TRUE(std::empty(details.ids())) << "a slot reads the cleared state";
+        EXPECT_TRUE(std::empty(details.torrents())) << "a slot reads the cleared state";
         ++fired;
     });
 
     session_.stop();
     EXPECT_EQ(1U, fired);
-    EXPECT_TRUE(std::empty(details.ids()));
     EXPECT_TRUE(std::empty(details.torrents()));
     EXPECT_EQ(std::nullopt, details.labels());
     EXPECT_EQ(std::nullopt, details.options());
@@ -588,8 +586,10 @@ TEST_F(AppTorrentDetailsTest, switchingTorrentsCommitsTheTypedLabelsToTheOnesSho
     EXPECT_TRUE(no_requests());
 
     EXPECT_TRUE(details.set_ids({ 2 }, field, "linux, iso"));
-    EXPECT_EQ((Ids{ 2 }), details.ids());
     auto const requests = take_requests(2U);
+    auto const get = std::ranges::find(requests, "torrent_get"sv, &Request::method);
+    ASSERT_NE(std::end(requests), get);
+    EXPECT_EQ((Ids{ 2 }), get->ids);
     auto const set = std::ranges::find(requests, "torrent_set"sv, &Request::method);
     ASSERT_NE(std::end(requests), set);
     EXPECT_EQ((Ids{ 1 }), set->ids);

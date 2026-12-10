@@ -140,11 +140,6 @@ public:
     // torrents shown until now, as `set_labels()` does: a typed labels edit is for them.
     bool set_ids(Ids ids, LabelsField& labels_field, std::string_view typed_labels);
 
-    [[nodiscard]] constexpr Ids const& ids() const noexcept
-    {
-        return ids_;
-    }
-
     // the shown torrents that `Session::torrents()` holds, in id order
     [[nodiscard]] std::vector<Torrent const*> torrents() const;
 
