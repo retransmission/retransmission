@@ -24,7 +24,6 @@
 #include <libtransmission-app/favicon-cache.h>
 #include <libtransmission-app/notices.h>
 
-#include "Prefs.h"
 #include "Toolkit.h"
 
 namespace tr::interop
@@ -32,9 +31,14 @@ namespace tr::interop
 class StartupCoordinator;
 }
 
-class MainWindow;
+namespace tr::app
+{
 class Prefs;
 class Session;
+} // namespace tr::app
+
+class MainWindow;
+class SessionErrors;
 class TorrentModel;
 
 class Application : public QApplication
@@ -43,7 +47,7 @@ class Application : public QApplication
 
 public:
     Application(
-        Prefs& prefs,
+        tr::app::Prefs& prefs,
         std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator,
         bool minimized,
         QString const& config_dir,
@@ -88,10 +92,11 @@ private:
     [[nodiscard]] bool sendDBusNotice(tr::app::Notice const& notice, QString const& title);
 #endif
 
-    Prefs& prefs_;
+    tr::app::Prefs& prefs_;
 
     QtToolkit toolkit_; // before session_, which uses it
-    std::unique_ptr<Session> session_;
+    std::unique_ptr<tr::app::Session> session_;
+    std::unique_ptr<SessionErrors> session_errors_;
     std::unique_ptr<tr::app::FaviconCache<QPixmap>> favicon_cache_; // follows `session_`'s torrents
     std::unique_ptr<TorrentModel> model_;
     std::unique_ptr<MainWindow> window_;

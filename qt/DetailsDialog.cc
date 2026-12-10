@@ -50,7 +50,9 @@
 #include <libtransmission-app/open-path.h>
 #include <libtransmission-app/option-field.h>
 #include <libtransmission-app/peer-list.h>
+#include <libtransmission-app/prefs.h>
 #include <libtransmission-app/rpc-client.h>
+#include <libtransmission-app/session.h>
 #include <libtransmission-app/torrent-info.h>
 #include <libtransmission-app/torrent.h>
 #include <libtransmission-app/tracker-edits.h>
@@ -60,8 +62,7 @@
 #include "Formatter.h"
 #include "NativeIcon.h"
 #include "OptionSpinBox.h"
-#include "Prefs.h"
-#include "Session.h"
+#include "SessionErrors.h"
 #include "Speed.h"
 #include "SqueezeLabel.h"
 #include "TorrentDelegate.h"
@@ -93,7 +94,7 @@ class TrackersDialog : public BaseDialog
 public:
     // Add for `torrents`, or Edit for the one in it. Deletes itself when closed.
     TrackersDialog(
-        Session& session,
+        tr::app::Session& session,
         TrackerTextForm::Mode const mode,
         std::span<tr::app::Torrent const* const> const torrents,
         QWidget* const parent)
@@ -153,7 +154,7 @@ private:
         setEnabled(true);
 
         if (error) {
-            Utils::showError(this, tr("Couldn't save the tracker list"), Session::errorText(*error));
+            Utils::showError(this, tr("Couldn't save the tracker list"), SessionErrors::errorText(*error));
         } else {
             close();
         }
@@ -397,7 +398,7 @@ namespace
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
 int DetailsDialog::prev_tab_index = 0;
 
-DetailsDialog::DetailsDialog(Session& session, Prefs& prefs, QWidget* parent)
+DetailsDialog::DetailsDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* parent)
     : BaseDialog{ parent }
     , session_{ session }
     , prefs_{ prefs }
@@ -420,7 +421,7 @@ DetailsDialog::DetailsDialog(Session& session, Prefs& prefs, QWidget* parent)
         refreshPref(key);
     }
 
-    connect(&prefs_, qOverload<tr_quark>(&Prefs::changed), this, &DetailsDialog::refreshPref);
+    prefs_connection_ = prefs_.observe_changes([this](tr_quark const key) { refreshPref(key); });
     details_changed_connection_ = details_.changed.connect_scoped(
         [this](tr::app::DetailsParts const& parts) { scheduleRefreshUI(parts); });
     // The ids name torrents in this session only. The torrent list is empty by then,
@@ -954,7 +955,7 @@ void DetailsDialog::onTrackersRemoved(std::optional<tr::app::RequestError> const
     refreshTrackerButtons();
 
     if (error) {
-        Utils::showError(this, tr("Couldn't save the tracker list"), Session::errorText(*error));
+        Utils::showError(this, tr("Couldn't save the tracker list"), SessionErrors::errorText(*error));
     }
 }
 

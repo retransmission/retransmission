@@ -13,16 +13,20 @@
 #include "Timer.h"
 #include "ui_MakeDialog.h"
 
-class QAbstractButton;
+namespace tr::app
+{
 class Prefs;
 class Session;
+} // namespace tr::app
+
+class QAbstractButton;
 
 class MakeDialog : public BaseDialog
 {
     Q_OBJECT
 
 public:
-    MakeDialog(Session& session, Prefs& prefs, QWidget* parent = nullptr);
+    MakeDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* parent = nullptr);
     ~MakeDialog() override = default;
     MakeDialog(MakeDialog&&) = delete;
     MakeDialog(MakeDialog const&) = delete;
@@ -43,8 +47,8 @@ private:
     [[nodiscard]] QString getSource() const;
     void updatePiecesLabel();
 
-    Session& session_;
-    Prefs& prefs_;
+    tr::app::Session& session_;
+    tr::app::Prefs& prefs_;
 
     Ui::MakeDialog ui_ = {};
 

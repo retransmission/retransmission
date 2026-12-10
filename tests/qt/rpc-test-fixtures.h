@@ -31,10 +31,10 @@
 #include <libtransmission/constants.h> // TrRpcSessionIdHeader
 #include <libtransmission/quark.h>
 
-#include "Prefs.h"
+#include <libtransmission-app/prefs.h>
 
 // A minimal in-process stand-in for transmission-daemon's RPC endpoint. It does
-// just enough to exercise Session's remote transport end to end: the CSRF
+// just enough to exercise tr::app::Session's remote transport end to end: the CSRF
 // handshake (reply 409 with an TR_PROJ_SHARED_RPC_SESSION_ID_HEADER that the client
 // must echo back) followed by a valid, empty success response. Every request
 // body is recorded so tests can assert on the wire format. It never advertises
@@ -174,7 +174,7 @@ private:
 };
 
 // Point prefs at a remote RPC server on the loopback `port`.
-inline void setRemotePrefs(Prefs& prefs, std::uint16_t const port)
+inline void setRemotePrefs(tr::app::Prefs& prefs, std::uint16_t const port)
 {
     prefs.set(TR_KEY_remote_session_enabled, true);
     prefs.set(TR_KEY_remote_session_host, QStringLiteral("127.0.0.1"));

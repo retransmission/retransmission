@@ -11,17 +11,16 @@
 #include <QtCore/QSortFilterProxyModel>
 #include <QtCore/QTimer>
 
+#include <libtransmission-app/prefs.h>
 #include <libtransmission-app/torrent-filter.h>
 #include <libtransmission-app/torrent-sort.h>
-
-#include "Prefs.h"
 
 class TorrentFilter : public QSortFilterProxyModel
 {
     Q_OBJECT
 
 public:
-    explicit TorrentFilter(Prefs const& prefs);
+    explicit TorrentFilter(tr::app::Prefs const& prefs);
     ~TorrentFilter() override = default;
     TorrentFilter(TorrentFilter&&) = delete;
     TorrentFilter(TorrentFilter const&) = delete;

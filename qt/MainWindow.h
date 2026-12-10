@@ -22,7 +22,6 @@
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/transfer-stats.h>
 
-#include "Prefs.h"
 #include "TorrentFilter.h"
 #include "ui_MainWindow.h"
 
@@ -30,12 +29,16 @@ class QAction;
 class QIcon;
 class QMenu;
 
+namespace tr::app
+{
+class Prefs;
+class Session;
+} // namespace tr::app
+
 class AboutDialog;
 class DetailsDialog;
 class ListViewProxyStyle;
-class Prefs;
 class PrefsDialog;
-class Session;
 class SessionDialog;
 class StatsDialog;
 class TorrentDelegate;
@@ -47,7 +50,7 @@ class MainWindow : public QMainWindow
     Q_OBJECT
 
 public:
-    MainWindow(Session& session, Prefs& prefs, TorrentModel& model, bool minimized);
+    MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, TorrentModel& model, bool minimized);
     ~MainWindow() override = default;
     MainWindow(MainWindow&&) = delete;
     MainWindow(MainWindow const&) = delete;
@@ -117,8 +120,8 @@ private:
 
     void addTorrentFromClipboard();
 
-    Session& session_;
-    Prefs& prefs_;
+    tr::app::Session& session_;
+    tr::app::Prefs& prefs_;
     TorrentModel& model_;
 
     std::shared_ptr<ListViewProxyStyle> lvp_style_;
@@ -162,6 +165,8 @@ private:
     sigslot::scoped_connection credentials_rejected_connection_;
     sigslot::scoped_connection stopped_connection_;
     sigslot::scoped_connection type_changed_connection_;
+    sigslot::scoped_connection network_response_connection_;
+    sigslot::scoped_connection prefs_connection_;
 
     void onSessionSourceChanged();
     void refreshDaemonIndicators();

@@ -25,9 +25,10 @@
 
 #include "DetailsDialog.h"
 #include "MainWindow.h"
-#include "Prefs.h"
+#include <libtransmission-app/prefs.h>
 #include "Toolkit.h"
-#include "Session.h"
+#include "VariantHelpers.h"
+#include <libtransmission-app/session.h>
 #include "TorrentModel.h"
 
 #include "../libtransmission-app/torrent-get-helpers.h"
@@ -55,16 +56,16 @@ private:
     // Built per test so neither one inherits the other's window state.
     struct Client {
         explicit Client(QString const& config_dir)
-            : prefs{ config_dir }
-            , session{ config_dir, prefs, toolkit }
+            : prefs{ config_dir.toStdString() }
+            , session{ config_dir.toStdString(), prefs, toolkit }
             , model{ session.torrents() }
             , window{ session, prefs, model, /*minimized=*/false }
         {
         }
 
-        Prefs prefs;
+        tr::app::Prefs prefs;
         QtToolkit toolkit;
-        Session session;
+        tr::app::Session session;
         TorrentModel model;
         MainWindow window;
     };
@@ -113,10 +114,10 @@ void MainWindowTest::opensOnScreenWhenNoTrayShowsTheIcon()
     auto dir = QTemporaryDir{};
     QVERIFY(dir.isValid());
 
-    auto prefs = Prefs{ dir.path() };
+    auto prefs = tr::app::Prefs{ dir.path().toStdString() };
     prefs.set(TR_KEY_show_notification_area_icon, true);
     auto toolkit = QtToolkit{};
-    auto session = Session{ dir.path(), prefs, toolkit };
+    auto session = tr::app::Session{ dir.path().toStdString(), prefs, toolkit };
     auto model = TorrentModel{ session.torrents() };
     auto const window = MainWindow{ session, prefs, model, /*minimized=*/true };
 

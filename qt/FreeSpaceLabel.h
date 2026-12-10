@@ -15,7 +15,10 @@
 
 #include <libtransmission-app/free-space.h>
 
+namespace tr::app
+{
 class Session;
+} // namespace tr::app
 
 class FreeSpaceLabel : public QLabel
 {
@@ -30,7 +33,7 @@ public:
     FreeSpaceLabel& operator=(FreeSpaceLabel const&) = delete;
 
     // once, before `setPath()`
-    void setSession(Session& session);
+    void setSession(tr::app::Session& session);
     void setPath(QString const& path);
 
 private:
