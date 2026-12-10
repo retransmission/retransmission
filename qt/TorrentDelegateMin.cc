@@ -18,6 +18,7 @@
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QStyleOptionProgressBar>
 
+#include <libtransmission-app/torrent-icon.h>
 #include <libtransmission-app/torrent-status.h>
 
 #include "Formatter.h"
@@ -123,7 +124,7 @@ ItemLayout::ItemLayout(
     emblem_rect = QStyle::alignedRect(
         direction,
         Qt::AlignRight | Qt::AlignBottom,
-        emblem_icon.actualSize(icon_rect.size() / 2, QIcon::Normal, QIcon::On),
+        emblem_icon.actualSize(icon_rect.size() * tr::app::ErrorEmblemScale, QIcon::Normal, QIcon::On),
         icon_rect);
     bar_rect = QStyle::alignedRect(direction, Qt::AlignRight | Qt::AlignVCenter, bar_size, base_rect);
     Utils::narrowRect(base_rect, icon_rect.width() + GuiPad, bar_rect.width() + GuiPad, direction);
