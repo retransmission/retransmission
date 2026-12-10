@@ -63,7 +63,7 @@ public:
     void raise() const;
     void addTorrent(tr::app::AddData add) const;
 
-    // true when another session holds the config dir; we give way rather than write over its files
+    // true when the last start found the config dir held by another process, so no session runs
     [[nodiscard]] bool configDirIsContended() const noexcept;
 
     // Call once the event loop is done. Leaves the screen and saves the prefs right away,
@@ -112,7 +112,6 @@ private:
 #endif
 
     sigslot::scoped_connection torrents_connection_;
-    sigslot::scoped_connection contended_connection_;
     sigslot::scoped_connection close_requested_connection_;
     sigslot::scoped_connection add_prompt_connection_;
     sigslot::scoped_connection add_fetch_connection_;

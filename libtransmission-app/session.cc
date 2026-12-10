@@ -322,6 +322,7 @@ void Session::start_embedded(bool const paused)
     if (tr_sessionConfigDirIsContended(session)) {
         tr_sessionClose(session, 1); // it has loaded no torrents, so no tracker to wait on
         config_dir_contended_ = true;
+        settings_are_elsewhere_ = true;
         config_dir_contended();
         return;
     }
@@ -343,6 +344,7 @@ void Session::start_embedded(bool const paused)
 
     create_download_dirs(session);
     started_session_ = session;
+    settings_are_elsewhere_ = false;
     set_embedded_session(session);
     rpc_.start(session);
 
@@ -448,20 +450,27 @@ void Session::restart()
     start();
 }
 
-bool Session::change_source(SessionSource const& source)
+Session::SourceChange Session::change_source(SessionSource const& source)
 {
     if (source.problem()) {
-        return false;
+        return SourceChange::Invalid;
     }
 
     auto const unchanged = is_started() && source.starts_same_session_as(SessionSource::from_prefs(prefs_));
+
+    // Asked before the stop, so that a refusal leaves the running session alone. While this
+    // Session's own embedded session closes, it holds the dir, and the start waits for the close.
+    if (!unchanged && !source.remote && !is_closing() && tr_configDirIsContended(config_dir_)) {
+        return SourceChange::ConfigDirBusy;
+    }
+
     source.save(prefs_);
 
     if (!unchanged) {
         restart();
     }
 
-    return true;
+    return is_config_dir_contended() ? SourceChange::ConfigDirTaken : SourceChange::Applied;
 }
 
 void Session::publish(
@@ -1581,7 +1590,7 @@ std::optional<tr::Settings> Session::embedded_settings() const
 
 void Session::save_prefs() const
 {
-    if (!std::empty(config_dir_) && !config_dir_contended_) {
+    if (!std::empty(config_dir_) && !settings_are_elsewhere_) {
         prefs_.save(config_dir_, embedded_settings());
     }
 }

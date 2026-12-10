@@ -111,6 +111,9 @@ private:
 
     void addTorrentFromClipboard();
 
+    // opens the connection dialog, which says that no local session can start
+    void showConfigDirBusy();
+
     tr::app::Session& session_;
     tr::app::Prefs& prefs_;
     TorrentModel& model_;
@@ -153,6 +156,7 @@ private:
     sigslot::scoped_connection stats_connection_;
     sigslot::scoped_connection source_changed_connection_;
     sigslot::scoped_connection credentials_rejected_connection_;
+    sigslot::scoped_connection contended_connection_;
     sigslot::scoped_connection stopped_connection_;
     sigslot::scoped_connection type_changed_connection_;
     sigslot::scoped_connection network_response_connection_;

@@ -305,6 +305,7 @@ MainWindow::MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, Torrent
     // whether a torrent's folder can be opened depends on the session's type
     type_changed_connection_ = session_.type_changed.connect_scoped([this] { refreshSoon(RefreshActionSensitivity); });
     credentials_rejected_connection_ = session_.credentials_rejected.connect_scoped(&MainWindow::openSession, this);
+    contended_connection_ = session_.config_dir_contended.connect_scoped(&MainWindow::showConfigDirBusy, this);
     network_response_connection_ = session_.network_response().connect_scoped(&MainWindow::onNetworkResponse, this);
 
     connect(&network_timer_, &QTimer::timeout, this, &MainWindow::updateNetworkLabel);
@@ -452,6 +453,12 @@ void MainWindow::hideEvent(QHideEvent* event)
 void MainWindow::openSession()
 {
     Utils::openDialog(session_dialog_, session_, prefs_, this);
+}
+
+void MainWindow::showConfigDirBusy()
+{
+    openSession();
+    session_dialog_->showConfigDirBusy();
 }
 
 void MainWindow::openPreferences()

@@ -261,15 +261,11 @@ int tr_main(int argc, char** argv)
         prefs, std::move(startup_coordinator), minimized, config_dir, filenames, qt_argc, std::data(qt_argv)
     };
 
-    if (app.configDirIsContended()) {
-        return tr::interop::report_config_dir_busy(config_dir_str);
-    }
-
     auto const ret = QApplication::exec();
 
     app.shutdown();
 
-    // A launch that starts its session from the connection dialog only finds out here that the dir is held.
+    // The connection dialog said why no session ran; a launch from a terminal hears it too.
     if (app.configDirIsContended()) {
         return tr::interop::report_config_dir_busy(config_dir_str);
     }
