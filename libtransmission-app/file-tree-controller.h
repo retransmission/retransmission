@@ -38,7 +38,7 @@ public:
     FileTreeController() = default;
 
     // A details dialog's: shows the files of `details.single_torrent()`, or none, and sends
-    // the user's edits to it. While `details.edits_pending()`, keeps showing them.
+    // the user's edits to it. While `details.edits_pending(DetailsPart::Files)`, keeps showing them.
     // `details` owns this, and tells it when its torrents change.
     FileTreeController(Session& session, TorrentDetails& details) noexcept;
 

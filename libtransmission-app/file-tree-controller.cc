@@ -65,7 +65,7 @@ void FileTreeController::follow()
         return;
     }
 
-    auto update = tree_.update(files, details_->edits_pending());
+    auto update = tree_.update(files, details_->edits_pending(DetailsPart::Files));
     if (auto* const fresh = std::get_if<FileTree>(&update); fresh != nullptr) {
         replace(std::move(*fresh));
         return;

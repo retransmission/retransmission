@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint> // uint8_t
 #include <iterator> // std::empty()
@@ -116,7 +117,7 @@ inline constexpr auto AllDetailsParts = DetailsParts{ DetailsPart::Title, Detail
                                                       DetailsPart::Peers, DetailsPart::Trackers, DetailsPart::Files };
 
 // Knows no widgets: `ids_changed` and `changed` say when the view redraws,
-// and `edits_pending()` whether its editable widgets keep the user's edits.
+// and `edits_pending(part)` whether a part's editable widgets keep the user's edits.
 class TorrentDetails
 {
 public:
@@ -146,7 +147,7 @@ public:
     // the shown torrent, or nullptr unless exactly one is shown and `Session::torrents()` holds it
     [[nodiscard]] Torrent const* single_torrent() const noexcept;
 
-    // nullopt while the Options tab holds still: no shown torrent is listed, or `edits_pending()`
+    // nullopt while the Options tab holds still: no shown torrent is listed, or `edits_pending(DetailsPart::Options)`
     [[nodiscard]] std::optional<TorrentOptions> options() const;
 
     // the shown torrents' labels, or nullopt when no shown torrent is in the list
@@ -155,11 +156,11 @@ public:
     // sends what `field` commits for `text`; nothing when no shown torrent is listed
     void set_labels(LabelsField& field, std::string_view text);
 
-    // `Session::set_torrents()` for the shown torrents, which `edits_pending()` counts until the session answers
+    // an Options tab edit: `Session::set_torrents()` for the shown torrents
     template<typename Val>
     void set_torrents(tr_quark const key, Val const& val)
     {
-        track(session_.set_torrents(ids_, key, val));
+        set_torrents(key, val, DetailsPart::Options);
     }
 
     // sends nothing for no files: the session reads an empty list as every file
@@ -167,7 +168,7 @@ public:
     void set_files_wanted(Files const& files, bool const wanted)
     {
         if (!std::empty(files)) {
-            set_torrents(wanted ? TR_KEY_files_wanted : TR_KEY_files_unwanted, files);
+            set_torrents(wanted ? TR_KEY_files_wanted : TR_KEY_files_unwanted, files, DetailsPart::Files);
         }
     }
 
@@ -176,7 +177,7 @@ public:
     void set_files_priority(Files const& files, tr_priority_t const priority)
     {
         if (!std::empty(files)) {
-            set_torrents(file_priority_key(priority), files);
+            set_torrents(file_priority_key(priority), files, DetailsPart::Files);
         }
     }
 
@@ -186,10 +187,11 @@ public:
         return files_;
     }
 
-    // until answered, the view's editable widgets keep the user's edits: an earlier fetch has the old values
-    [[nodiscard]] constexpr bool edits_pending() const noexcept
+    // Whether an edit to `part` of the torrents shown now awaits the session's answer. Until then,
+    // `part`'s editable widgets keep the user's edits: an earlier fetch has the old values.
+    [[nodiscard]] constexpr bool edits_pending(DetailsPart const part) const noexcept
     {
-        return !std::empty(pending_);
+        return std::ranges::any_of(pending_, [part](Edit const& edit) { return edit.part == part; });
     }
 
     // Peers and trackers cost the most to send, so a poll asks for each only while its part is shown.
@@ -197,9 +199,9 @@ public:
     void show_part(DetailsPart part);
 
     // Fires with the parts to redraw: those showing fields a fetch changed; every part when a shown
-    // torrent leaves or the last pending edit is answered; and info and trackers at each poll that
-    // has torrents to show, since their relative-time text goes stale. `files()` has followed by then.
-    // A slot may destroy this object.
+    // torrent leaves; a part when its last pending edit is answered; and info and trackers at each
+    // poll that has torrents to show, since their relative-time text goes stale. `files()` has followed
+    // by then. A slot may destroy this object.
     sigslot::signal<DetailsParts> changed;
 
     // The shown torrents are others now: the view redraws all of itself, labels field included.
@@ -229,7 +231,15 @@ private:
     void notify(DetailsParts parts);
 
     void poll();
-    void track(Session::Tag tag);
+    // `Session::set_torrents()` for the shown torrents, which `edits_pending(part)` counts until answered
+    template<typename Val>
+    void set_torrents(tr_quark const key, Val const& val, DetailsPart const part)
+    {
+        // 0 means nothing was sent, and never fires
+        if (auto const tag = session_.set_torrents(ids_, key, val); tag != Session::Tag{}) {
+            pending_.push_back({ .tag = tag, .part = part });
+        }
+    }
     void on_set_done(Session::Tag tag);
     void on_torrents_changed(TorrentList::Changes const& changes);
     void on_stopped();
@@ -237,7 +247,13 @@ private:
     Session& session_;
     Ids ids_;
     std::optional<DetailsPart> shown_part_;
-    std::vector<Session::Tag> pending_;
+    // a `Session::set_torrents()` that edits `part`
+    struct Edit {
+        Session::Tag tag = {};
+        DetailsPart part = DetailsPart::Options;
+    };
+
+    std::vector<Edit> pending_; // edits to the torrents shown now
     FileTreeController files_{ session_, *this };
     std::unique_ptr<tr::Timer> const timer_;
     sigslot::scoped_connection torrents_connection_;
