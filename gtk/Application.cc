@@ -168,7 +168,7 @@ private:
     void presentMainWindow(Glib::ustring const& activation_token = {});
     void hideMainWindow();
     void toggleMainWindow();
-    [[nodiscard]] tr::app::WindowState main_window_state() const;
+    [[nodiscard]] bool is_main_window_on_screen() const;
     [[nodiscard]] bool tray_shown() const;
 
     bool winclose();
@@ -652,8 +652,7 @@ void Application::Impl::app_setup()
     update_model_once();
 
     // A GTK 3 tray takes the icon only after launch, so here the icon's existence stands in for its being shown.
-    auto const asked = start_iconified_ ? tr::app::WindowState::Hidden : tr::app::WindowState::Shown;
-    if (tr::app::next_presence(asked, tr::app::WindowEvent::Launch, icon_ != nullptr) == tr::app::WindowPresence::HideToTray) {
+    if (tr::app::hides_at_launch(start_iconified_, icon_ != nullptr)) {
         hideMainWindow();
     } else {
         wind_->show();
@@ -712,18 +711,17 @@ void Application::Impl::toggleMainWindow()
         return;
     }
 
-    auto const presence = tr::app::next_presence(main_window_state(), tr::app::WindowEvent::TrayActivated, tray_shown());
-    if (presence == tr::app::WindowPresence::HideToTray) {
+    if (tr::app::hides_on_tray_activation(is_main_window_on_screen(), tray_shown())) {
         hideMainWindow();
     } else {
         presentMainWindow();
     }
 }
 
-tr::app::WindowState Application::Impl::main_window_state() const
+bool Application::Impl::is_main_window_on_screen() const
 {
     if (is_hidden_) {
-        return tr::app::WindowState::Hidden;
+        return false;
     }
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
@@ -735,7 +733,7 @@ tr::app::WindowState Application::Impl::main_window_state() const
     auto const is_minimized = gdk_window != nullptr && (gdk_window->get_state() & Gdk::WINDOW_STATE_ICONIFIED) != 0;
 #endif
 
-    return is_minimized ? tr::app::WindowState::Minimized : tr::app::WindowState::Shown;
+    return !is_minimized;
 }
 
 bool Application::Impl::tray_shown() const
@@ -745,11 +743,10 @@ bool Application::Impl::tray_shown() const
 
 bool Application::Impl::winclose()
 {
-    auto const presence = tr::app::next_presence(main_window_state(), tr::app::WindowEvent::CloseRequested, tray_shown());
-    if (presence == tr::app::WindowPresence::Quit) {
-        on_app_exit();
-    } else {
+    if (tr::app::hides_on_close(tray_shown())) {
         hideMainWindow();
+    } else {
+        on_app_exit();
     }
 
     return true; /* don't propagate event further */

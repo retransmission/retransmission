@@ -7,45 +7,29 @@
 
 #include "libtransmission-app/window-presence.h"
 
-using tr::app::next_presence;
-using tr::app::WindowEvent;
-using tr::app::WindowPresence;
-using tr::app::WindowState;
+using tr::app::hides_at_launch;
+using tr::app::hides_on_close;
+using tr::app::hides_on_tray_activation;
 
 TEST(AppWindowPresenceTest, launchesHiddenOnlyBehindAShownTray)
 {
-    EXPECT_EQ(WindowPresence::HideToTray, next_presence(WindowState::Hidden, WindowEvent::Launch, true));
-    EXPECT_EQ(WindowPresence::Present, next_presence(WindowState::Hidden, WindowEvent::Launch, false));
-    EXPECT_EQ(WindowPresence::Present, next_presence(WindowState::Shown, WindowEvent::Launch, true));
-    EXPECT_EQ(WindowPresence::Present, next_presence(WindowState::Shown, WindowEvent::Launch, false));
+    EXPECT_TRUE(hides_at_launch(true, true));
+    EXPECT_FALSE(hides_at_launch(true, false));
+    EXPECT_FALSE(hides_at_launch(false, true));
+    EXPECT_FALSE(hides_at_launch(false, false));
 }
 
-TEST(AppWindowPresenceTest, trayActivationHidesAShownWindow)
+// a minimized or hidden window is presented
+TEST(AppWindowPresenceTest, trayActivationHidesOnlyAnOnScreenWindowBehindAShownTray)
 {
-    EXPECT_EQ(WindowPresence::HideToTray, next_presence(WindowState::Shown, WindowEvent::TrayActivated, true));
-    EXPECT_EQ(WindowPresence::Present, next_presence(WindowState::Hidden, WindowEvent::TrayActivated, true));
+    EXPECT_TRUE(hides_on_tray_activation(true, true));
+    EXPECT_FALSE(hides_on_tray_activation(false, true));
+    EXPECT_FALSE(hides_on_tray_activation(true, false));
+    EXPECT_FALSE(hides_on_tray_activation(false, false));
 }
 
-TEST(AppWindowPresenceTest, trayActivationPresentsAMinimizedWindow)
+TEST(AppWindowPresenceTest, closingHidesOnlyBehindAShownTray)
 {
-    EXPECT_EQ(WindowPresence::Present, next_presence(WindowState::Minimized, WindowEvent::TrayActivated, true));
-    EXPECT_EQ(WindowPresence::Present, next_presence(WindowState::Minimized, WindowEvent::TrayActivated, false));
-}
-
-TEST(AppWindowPresenceTest, trayActivationNeverHidesWithoutAShownTray)
-{
-    EXPECT_EQ(WindowPresence::Present, next_presence(WindowState::Shown, WindowEvent::TrayActivated, false));
-    EXPECT_EQ(WindowPresence::Present, next_presence(WindowState::Hidden, WindowEvent::TrayActivated, false));
-}
-
-TEST(AppWindowPresenceTest, closingHidesToAShownTray)
-{
-    EXPECT_EQ(WindowPresence::HideToTray, next_presence(WindowState::Shown, WindowEvent::CloseRequested, true));
-    EXPECT_EQ(WindowPresence::HideToTray, next_presence(WindowState::Minimized, WindowEvent::CloseRequested, true));
-}
-
-TEST(AppWindowPresenceTest, closingQuitsWithoutAShownTray)
-{
-    EXPECT_EQ(WindowPresence::Quit, next_presence(WindowState::Shown, WindowEvent::CloseRequested, false));
-    EXPECT_EQ(WindowPresence::Quit, next_presence(WindowState::Minimized, WindowEvent::CloseRequested, false));
+    EXPECT_TRUE(hides_on_close(true));
+    EXPECT_FALSE(hides_on_close(false));
 }
