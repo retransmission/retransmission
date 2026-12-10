@@ -19,7 +19,6 @@
 
 #include <libtransmission-app/session.h>
 
-#include "FileTreeModel.h"
 #include "FreeSpaceLabel.h"
 #include "Utils.h"
 
@@ -90,7 +89,7 @@ OptionsDialog::OptionsDialog(
     connect(ui_.destinationCombo->lineEdit(), &QLineEdit::editingFinished, this, &OptionsDialog::onDestinationChanged);
     connect(ui_.destinationCombo, qOverload<int>(&QComboBox::activated), this, &OptionsDialog::onDestinationChanged);
 
-    ui_.filesView->setEditable(false);
+    ui_.filesView->setFiles(files_);
     ui_.priorityCombo->addItem(tr("High"), TR_PRI_HIGH);
     ui_.priorityCombo->addItem(tr("Normal"), TR_PRI_NORMAL);
     ui_.priorityCombo->addItem(tr("Low"), TR_PRI_LOW);
@@ -128,17 +127,14 @@ void OptionsDialog::reload()
     ui_.trashCheck->setEnabled(prompt_.can_trash_source());
     updateAcceptButton();
 
-    ui_.filesView->clear();
-
-    auto const files = prompt_.add().files();
+    auto files = prompt_.add().files();
 
     bool const have_files_to_show = !std::empty(files);
 
     ui_.filesView->setVisible(have_files_to_show);
     layout()->setSizeConstraint(have_files_to_show ? QLayout::SetDefaultConstraint : QLayout::SetFixedSize);
 
-    ui_.filesView->update(files);
-    ui_.filesView->hideColumn(FileTreeModel::COL_PROGRESS);
+    files_.set_preview(std::move(files));
 }
 
 void OptionsDialog::updateAcceptButton()
@@ -203,7 +199,7 @@ void OptionsDialog::onAccepted()
     options.download_dir = destination().toStdString();
     options.paused = !ui_.startCheck->isChecked();
     options.bandwidth_priority = static_cast<tr_priority_t>(ui_.priorityCombo->currentData().toInt());
-    options.set_file_choices(ui_.filesView->files());
+    options.set_file_choices(files_.files());
 
     if (prompt_.accept(std::move(options), ui_.trashCheck->isChecked())) {
         accept();

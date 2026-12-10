@@ -8,13 +8,14 @@
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QItemSelectionModel>
-#include <QSignalSpy>
 #include <QString>
 #include <QTest>
 
 #include <libtransmission/types.h>
 
 #include <libtransmission-app/app.h>
+#include <libtransmission-app/file-tree-controller.h>
+#include <libtransmission-app/torrent.h>
 
 #include "FileTreeModel.h"
 #include "file-tree-fixtures.h"
@@ -26,12 +27,15 @@
 namespace
 {
 
+using tr::app::TorrentFile;
+
 // A shown view of `make_files()`, as the details dialog sets it up
 struct Shown {
     Shown()
     {
         view.setSelectionMode(QAbstractItemView::ExtendedSelection);
-        view.update(make_files());
+        view.setFiles(files);
+        files.set_preview(make_files());
         view.expandAll();
         view.resize(800, 400);
         view.show();
@@ -63,6 +67,18 @@ struct Shown {
         return view.selectionModel()->isRowSelected(row.row(), row.parent());
     }
 
+    // each file's `field`, in file order
+    template<typename T>
+    [[nodiscard]] std::vector<T> each(T TorrentFile::* const field) const
+    {
+        auto result = std::vector<T>{};
+        for (auto const& file : files.files()) {
+            result.push_back(file.*field);
+        }
+        return result;
+    }
+
+    tr::app::FileTreeController files;
     FileTreeView view;
     QModelIndex readme;
     QModelIndex notes;
@@ -77,42 +93,32 @@ private slots:
     static void initTestCase()
     {
         TR_QT_SKIP_UNLESS_SIGNALS_WORK();
-
-        registerFileTreeMetaTypes();
     }
 
     static void aClickOnASelectedRowEditsTheSelection()
     {
         auto shown = Shown{};
         QVERIFY(QTest::qWaitForWindowExposed(&shown.view));
-        auto wanted = QSignalSpy{ &shown.view, &FileTreeView::wantedChanged };
-        auto priority = QSignalSpy{ &shown.view, &FileTreeView::priorityChanged };
 
         shown.select({ shown.readme, shown.video });
         shown.click(shown.readme, FileTreeModel::COL_WANTED);
-        QCOMPARE(wanted.count(), 1);
-        QCOMPARE(wanted.at(0).at(0).value<std::vector<tr_file_index_t>>(), (std::vector<tr_file_index_t>{ 0U, 2U }));
-        QCOMPARE(wanted.at(0).at(1).toBool(), false);
+        QCOMPARE(shown.each(&TorrentFile::wanted), (std::vector{ false, true, false }));
 
         // the selection stays, so the next click edits it again
         QVERIFY(shown.isSelected(shown.readme));
         QVERIFY(shown.isSelected(shown.video));
         shown.click(shown.video, FileTreeModel::COL_PRIORITY);
-        QCOMPARE(priority.count(), 1);
-        QCOMPARE(priority.at(0).at(0).value<std::vector<tr_file_index_t>>(), (std::vector<tr_file_index_t>{ 0U, 2U }));
-        QCOMPARE(priority.at(0).at(1).value<tr_priority_t>(), TR_PRI_HIGH);
+        QCOMPARE(shown.each(&TorrentFile::priority), (std::vector{ TR_PRI_HIGH, TR_PRI_NORMAL, TR_PRI_HIGH }));
     }
 
     static void aClickOutsideTheSelectionEditsItsRow()
     {
         auto shown = Shown{};
         QVERIFY(QTest::qWaitForWindowExposed(&shown.view));
-        auto wanted = QSignalSpy{ &shown.view, &FileTreeView::wantedChanged };
 
         shown.select({ shown.readme, shown.video });
         shown.click(shown.notes, FileTreeModel::COL_WANTED);
-        QCOMPARE(wanted.count(), 1);
-        QCOMPARE(wanted.at(0).at(0).value<std::vector<tr_file_index_t>>(), (std::vector<tr_file_index_t>{ 1U }));
+        QCOMPARE(shown.each(&TorrentFile::wanted), (std::vector{ true, false, true }));
         QVERIFY(shown.isSelected(shown.notes));
         QVERIFY(!shown.isSelected(shown.readme));
     }
@@ -121,12 +127,12 @@ private slots:
     {
         auto shown = Shown{};
         QVERIFY(QTest::qWaitForWindowExposed(&shown.view));
-        auto wanted = QSignalSpy{ &shown.view, &FileTreeView::wantedChanged };
+        auto const all_wanted = std::vector{ true, true, true };
 
         shown.select({ shown.readme });
         shown.click(shown.video, FileTreeModel::COL_WANTED, Qt::ControlModifier);
         shown.click(shown.notes, FileTreeModel::COL_WANTED, Qt::ShiftModifier);
-        QCOMPARE(wanted.count(), 0);
+        QCOMPARE(shown.each(&TorrentFile::wanted), all_wanted);
         QVERIFY(shown.isSelected(shown.video));
         QVERIFY(shown.isSelected(shown.notes));
         QVERIFY(shown.isSelected(shown.readme));
@@ -135,7 +141,7 @@ private slots:
         auto const center = shown.view.visualRect(shown.readme.siblingAtColumn(FileTreeModel::COL_WANTED)).center();
         QTest::mousePress(shown.view.viewport(), Qt::LeftButton, Qt::ControlModifier, center);
         QTest::mouseRelease(shown.view.viewport(), Qt::LeftButton, Qt::NoModifier, center);
-        QCOMPARE(wanted.count(), 0);
+        QCOMPARE(shown.each(&TorrentFile::wanted), all_wanted);
         QVERIFY(!shown.isSelected(shown.readme));
     }
 
@@ -143,24 +149,33 @@ private slots:
     {
         auto shown = Shown{};
         QVERIFY(QTest::qWaitForWindowExposed(&shown.view));
-        auto wanted = QSignalSpy{ &shown.view, &FileTreeView::wantedChanged };
-        auto priority = QSignalSpy{ &shown.view, &FileTreeView::priorityChanged };
 
         // the current row's next value, for each selected row, whatever its own value
         shown.click(shown.video, FileTreeModel::COL_WANTED);
-        QCOMPARE(wanted.count(), 1);
+        QCOMPARE(shown.each(&TorrentFile::wanted), (std::vector{ true, true, false }));
         shown.select({ shown.readme, shown.video });
         shown.view.selectionModel()->setCurrentIndex(shown.readme, QItemSelectionModel::NoUpdate);
 
         QTest::keyClick(&shown.view, Qt::Key_Space);
-        QCOMPARE(wanted.count(), 2);
-        QCOMPARE(wanted.at(1).at(0).value<std::vector<tr_file_index_t>>(), (std::vector<tr_file_index_t>{ 0U }));
-        QCOMPARE(wanted.at(1).at(1).toBool(), false);
+        QCOMPARE(shown.each(&TorrentFile::wanted), (std::vector{ false, true, false }));
 
         QTest::keyClick(&shown.view, Qt::Key_Space, Qt::ShiftModifier);
-        QCOMPARE(priority.count(), 1);
-        QCOMPARE(priority.at(0).at(0).value<std::vector<tr_file_index_t>>(), (std::vector<tr_file_index_t>{ 0U, 2U }));
-        QCOMPARE(priority.at(0).at(1).value<tr_priority_t>(), TR_PRI_HIGH);
+        QCOMPARE(shown.each(&TorrentFile::priority), (std::vector{ TR_PRI_HIGH, TR_PRI_NORMAL, TR_PRI_HIGH }));
+    }
+
+    static void aPreviewHidesProgressAcrossResets()
+    {
+        auto shown = Shown{};
+        QVERIFY(shown.view.isColumnHidden(FileTreeModel::COL_PROGRESS));
+
+        shown.files.set_preview(make_files());
+        QVERIFY(shown.view.isColumnHidden(FileTreeModel::COL_PROGRESS));
+        QVERIFY(shown.view.isExpanded(shown.view.model()->index(0, 0)));
+
+        // a new tree's rows sort by name: notes.txt, the second file, comes first
+        auto const& model = *shown.view.model();
+        auto const docs = child(model, child(model, {}, QStringLiteral("bravo")), QStringLiteral("docs"));
+        QCOMPARE(model.index(0, FileTreeModel::COL_NAME, docs).data().toString(), QStringLiteral("notes.txt"));
     }
 };
 

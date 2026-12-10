@@ -9,8 +9,6 @@
 #include <iterator>
 #include <optional>
 #include <span>
-#include <utility>
-#include <variant>
 #include <vector>
 
 #include <QtCore/QAbstractItemModel>
@@ -18,8 +16,8 @@
 
 #include <libtransmission/types.h> // priorities
 
+#include <libtransmission-app/file-tree-controller.h>
 #include <libtransmission-app/file-tree.h>
-#include <libtransmission-app/torrent.h>
 
 #include "Formatter.h"
 #include "IconCache.h"
@@ -41,14 +39,14 @@ namespace
 
 } // namespace
 
-FileTreeModel::FileTreeModel(QObject* parent)
+FileTreeModel::FileTreeModel(tr::app::FileTreeController& files, QObject* const parent)
     : QAbstractItemModel{ parent }
+    , files_{ files }
+    , about_to_reset_tag_{ files.about_to_reset.connect_scoped([this] { beginResetModel(); }) }
+    , reset_tag_{ files.reset.connect_scoped(&FileTreeModel::onReset, this) }
+    , changed_tag_{ files.changed.connect_scoped(&FileTreeModel::onChanged, this) }
 {
-}
-
-void FileTreeModel::setEditable(bool is_editable)
-{
-    is_editable_ = is_editable;
+    cacheNames();
 }
 
 FileTreeModel::Id FileTreeModel::idOf(QModelIndex const& index) noexcept
@@ -62,7 +60,7 @@ QModelIndex FileTreeModel::indexOf(Id const id, int const column) const
         return {};
     }
 
-    return createIndex(static_cast<int>(tree_.node(id).row), column, quintptr{ id });
+    return createIndex(static_cast<int>(tree().node(id).row), column, quintptr{ id });
 }
 
 QString FileTreeModel::priorityString(std::optional<tr_priority_t> const priority)
@@ -89,7 +87,7 @@ QVariant FileTreeModel::data(QModelIndex const& index, int role) const
         return {};
     }
 
-    auto const& node = tree_.node(idOf(index));
+    auto const& node = tree().node(idOf(index));
     auto const column = index.column();
 
     switch (role) {
@@ -166,7 +164,7 @@ Qt::ItemFlags FileTreeModel::flags(QModelIndex const& index) const
 
     int i(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
 
-    if (is_editable_ && index.column() == COL_NAME) {
+    if (files_.can_rename() && index.column() == COL_NAME) {
         i |= Qt::ItemIsEditable;
     }
 
@@ -180,34 +178,39 @@ Qt::ItemFlags FileTreeModel::flags(QModelIndex const& index) const
 bool FileTreeModel::setData(QModelIndex const& index, QVariant const& value, int role)
 {
     if (role == Qt::EditRole && index.isValid()) {
-        emit pathEdited(Utils::qstringFromUtf8(tree_.path(idOf(index))), value.toString());
+        files_.rename(idOf(index), value.toString().toStdString());
     }
 
-    return false; // don't update the view until the session confirms the change
+    return false; // the session's re-fetch relabels the row
 }
 
-QVariant FileTreeModel::headerData(int column, Qt::Orientation orientation, int role) const
+QString FileTreeModel::columnTitle(int const column)
+{
+    switch (column) {
+    case COL_NAME:
+        return tr("Name");
+
+    case COL_SIZE:
+        return tr("Size");
+
+    case COL_PROGRESS:
+        return tr("Progress");
+
+    case COL_WANTED:
+        return tr("Download");
+
+    case COL_PRIORITY:
+        return tr("Priority");
+
+    default:
+        return {};
+    }
+}
+
+QVariant FileTreeModel::headerData(int const column, Qt::Orientation const orientation, int const role) const
 {
     if (orientation == Qt::Horizontal && role == Qt::DisplayRole) {
-        switch (column) {
-        case COL_NAME:
-            return tr("Name");
-
-        case COL_SIZE:
-            return tr("Size");
-
-        case COL_PROGRESS:
-            return tr("Progress");
-
-        case COL_WANTED:
-            return tr("Download");
-
-        case COL_PRIORITY:
-            return tr("Priority");
-
-        default:
-            break;
-        }
+        return columnTitle(column);
     }
 
     return {};
@@ -219,7 +222,7 @@ QModelIndex FileTreeModel::index(int row, int column, QModelIndex const& parent)
         return {};
     }
 
-    auto const& children = tree_.node(idOf(parent)).children;
+    auto const& children = tree().node(idOf(parent)).children;
     return createIndex(row, column, quintptr{ children[static_cast<size_t>(row)] });
 }
 
@@ -229,7 +232,7 @@ QModelIndex FileTreeModel::parent(QModelIndex const& child) const
         return {};
     }
 
-    return indexOf(tree_.node(idOf(child)).parent, 0); // QAbstractItemModel::parent() wants col 0
+    return indexOf(tree().node(idOf(child)).parent, 0); // QAbstractItemModel::parent() wants col 0
 }
 
 int FileTreeModel::rowCount(QModelIndex const& parent) const
@@ -238,7 +241,7 @@ int FileTreeModel::rowCount(QModelIndex const& parent) const
         return 0;
     }
 
-    return static_cast<int>(std::size(tree_.node(idOf(parent)).children));
+    return static_cast<int>(std::size(tree().node(idOf(parent)).children));
 }
 
 int FileTreeModel::columnCount(QModelIndex const& parent) const
@@ -248,22 +251,25 @@ int FileTreeModel::columnCount(QModelIndex const& parent) const
     return NUM_COLUMNS;
 }
 
-void FileTreeModel::clear()
+void FileTreeModel::cacheNames()
 {
-    reset(FileTree{});
+    names_.clear();
+    names_.reserve(tree().size());
+    for (Id id = 0, n = static_cast<Id>(tree().size()); id < n; ++id) {
+        names_.push_back(Utils::qstringFromUtf8(tree().node(id).name));
+    }
 }
 
-void FileTreeModel::update(std::span<tr::app::TorrentFile const> const files, bool const hold_choices)
+void FileTreeModel::onReset()
 {
-    auto update = tree_.update(files, hold_choices);
-    if (auto* const fresh = std::get_if<FileTree>(&update); fresh != nullptr) {
-        reset(std::move(*fresh));
-        return;
-    }
+    cacheNames();
+    endResetModel();
+}
 
-    auto const& changes = std::get<FileTree::Changes>(update);
+void FileTreeModel::onChanged(tr::app::FileTree::Changes const& changes)
+{
     for (auto const id : changes.names) {
-        names_[id] = Utils::qstringFromUtf8(tree_.node(id).name);
+        names_[id] = Utils::qstringFromUtf8(tree().node(id).name);
     }
 
     // a rename reaches the name column, which sorts the rows by default
@@ -271,69 +277,9 @@ void FileTreeModel::update(std::span<tr::app::TorrentFile const> const files, bo
     emitRowsChanged(changes.values, COL_SIZE, COL_PRIORITY);
 }
 
-void FileTreeModel::reset(FileTree tree)
-{
-    beginResetModel();
-
-    tree_ = std::move(tree);
-
-    names_.clear();
-    names_.reserve(tree_.size());
-    for (Id id = 0, n = static_cast<Id>(tree_.size()); id < n; ++id) {
-        names_.push_back(Utils::qstringFromUtf8(tree_.node(id).name));
-    }
-
-    endResetModel();
-}
-
 void FileTreeModel::emitRowsChanged(std::span<Id const> const ids, int const first_column, int const last_column)
 {
     for (auto const id : ids) {
         emit dataChanged(indexOf(id, first_column), indexOf(id, last_column));
-    }
-}
-
-std::vector<FileTreeModel::Id> FileTreeModel::idsOf(QModelIndexList const& indices)
-{
-    auto ids = std::vector<Id>{};
-    ids.reserve(static_cast<size_t>(indices.size()));
-    for (auto const& index : indices) {
-        if (index.isValid()) {
-            ids.push_back(idOf(index));
-        }
-    }
-    return ids;
-}
-
-std::vector<tr_file_index_t> FileTreeModel::filesUnder(QModelIndexList const& indices) const
-{
-    return tree_.files_under(idsOf(indices));
-}
-
-void FileTreeModel::clickWanted(QModelIndex const& index, QModelIndexList const& selection)
-{
-    auto const click = tree_.click(idOf(index), idsOf(selection));
-    setWanted(click.files, click.wanted);
-}
-
-void FileTreeModel::clickPriority(QModelIndex const& index, QModelIndexList const& selection)
-{
-    auto const click = tree_.click(idOf(index), idsOf(selection));
-    setPriority(click.files, click.priority);
-}
-
-void FileTreeModel::setWanted(std::vector<tr_file_index_t> const& files, bool const wanted)
-{
-    if (auto const edit = tree_.set_wanted(files, wanted); !std::empty(edit.files)) {
-        emitRowsChanged(edit.rows, COL_SIZE, COL_PRIORITY);
-        emit wantedChanged(edit.files, wanted);
-    }
-}
-
-void FileTreeModel::setPriority(std::vector<tr_file_index_t> const& files, tr_priority_t const priority)
-{
-    if (auto const edit = tree_.set_priority(files, priority); !std::empty(edit.files)) {
-        emitRowsChanged(edit.rows, COL_SIZE, COL_PRIORITY);
-        emit priorityChanged(edit.files, priority);
     }
 }

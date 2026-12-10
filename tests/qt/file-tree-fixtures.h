@@ -5,28 +5,13 @@
 
 #pragma once
 
-#include <vector>
-
 #include <QAbstractItemModel>
-#include <QMetaType>
 #include <QModelIndex>
 #include <QString>
-
-#include <libtransmission/types.h> // tr_file_index_t, tr_priority_t
 
 #include "FileTreeModel.h"
 
 // Helpers for the tests of Qt's file tree.
-
-// so that a QSignalSpy can hold the edit signals' arguments
-Q_DECLARE_METATYPE(std::vector<tr_file_index_t>)
-Q_DECLARE_METATYPE(tr_priority_t)
-
-inline void registerFileTreeMetaTypes()
-{
-    qRegisterMetaType<std::vector<tr_file_index_t>>();
-    qRegisterMetaType<tr_priority_t>();
-}
 
 // the row named `name` below `parent`
 [[nodiscard]] inline QModelIndex child(QAbstractItemModel const& model, QModelIndex const& parent, QString const& name)
