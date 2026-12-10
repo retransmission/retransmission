@@ -1270,7 +1270,7 @@ private:
         // Each lane has writes queued, or one running, or both.
         std::map<Key, Lane> lanes_;
         size_t n_busy_ = 0U;
-        Key next_ = {};
+        Key next_;
         // reused by append()
         std::vector<PendingWrite> segment_;
     };
