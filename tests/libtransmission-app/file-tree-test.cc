@@ -5,9 +5,12 @@
 
 #include <algorithm>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple> // std::ignore
+#include <utility>
+#include <variant>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -41,6 +44,18 @@ namespace
 
     ADD_FAILURE() << "no row " << name;
     return FileTree::Root;
+}
+
+// the alternative of `tree.update()`'s result that holds a `T`, if it does
+template<typename T>
+[[nodiscard]] std::optional<T> update(FileTree& tree, std::span<TorrentFile const> const files, bool const hold)
+{
+    auto result = tree.update(files, hold);
+    if (auto* const that = std::get_if<T>(&result); that != nullptr) {
+        return std::move(*that);
+    }
+
+    return {};
 }
 
 } // namespace
@@ -228,12 +243,12 @@ TEST(FileTreeTest, updateReportsTheRowsThatChanged)
     auto const notes = child(tree, docs, "notes.txt"sv);
 
     auto files = make_files();
-    auto changes = tree.update(files, false);
+    auto changes = update<FileTree::Changes>(tree, files, false);
     ASSERT_TRUE(changes);
     EXPECT_TRUE(std::empty(*changes));
 
     files[1].have = 150U;
-    changes = tree.update(files, false);
+    changes = update<FileTree::Changes>(tree, files, false);
     ASSERT_TRUE(changes);
     EXPECT_TRUE(std::empty(changes->names));
     EXPECT_EQ((std::vector{ bravo, docs, notes }), changes->values);
@@ -251,7 +266,7 @@ TEST(FileTreeTest, updateRelabelsRenamedRows)
     // a file renamed
     auto files = make_files();
     files[1].name = "bravo/docs/zeta.txt";
-    auto changes = tree.update(files, false);
+    auto changes = update<FileTree::Changes>(tree, files, false);
     ASSERT_TRUE(changes);
     EXPECT_EQ(std::vector{ notes }, changes->names);
     EXPECT_TRUE(std::empty(changes->values));
@@ -261,33 +276,45 @@ TEST(FileTreeTest, updateRelabelsRenamedRows)
     // a folder renamed: each file below it has a new name
     files[0].name = "bravo/papers/readme.txt";
     files[1].name = "bravo/papers/zeta.txt";
-    changes = tree.update(files, false);
+    changes = update<FileTree::Changes>(tree, files, false);
     ASSERT_TRUE(changes);
     EXPECT_EQ(std::vector{ docs }, changes->names);
     EXPECT_EQ("bravo/papers/zeta.txt"sv, tree.path(notes));
 }
 
-TEST(FileTreeTest, updateRefusesOtherRows)
+TEST(FileTreeTest, updateHandsBackATreeForOtherRows)
 {
     auto tree = FileTree{ make_files() };
 
+    // the tree that `files` needs, which leaves `tree` as it was
+    auto const fresh = [&tree](std::vector<TorrentFile> const& files) {
+        return update<FileTree>(tree, files, false);
+    };
+
     auto deeper = make_files();
     deeper[2].name = "bravo/media/video.bin";
-    EXPECT_EQ(std::nullopt, tree.update(deeper, false));
+    auto const deeper_tree = fresh(deeper);
+    ASSERT_TRUE(deeper_tree);
+    EXPECT_EQ("bravo/media/video.bin"sv, deeper_tree->files()[2].name);
+    EXPECT_EQ(2U, std::size(deeper_tree->node(child(*deeper_tree, FileTree::Root, "bravo"sv)).children));
 
     auto split = make_files();
     split[1].name = "bravo/papers/notes.txt";
-    EXPECT_EQ(std::nullopt, tree.update(split, false));
+    EXPECT_TRUE(fresh(split));
 
     auto more = make_files();
     more.push_back(make_torrent_file("bravo/extra.txt"sv, 1U));
-    EXPECT_EQ(std::nullopt, tree.update(more, false));
+    auto const more_tree = fresh(more);
+    ASSERT_TRUE(more_tree);
+    EXPECT_EQ(4U, std::size(more_tree->files()));
 
     auto unnamed = make_files();
     for (auto& file : unnamed) {
         file.name.clear();
     }
-    EXPECT_EQ(std::nullopt, tree.update(unnamed, false));
+    auto const unnamed_tree = fresh(unnamed);
+    ASSERT_TRUE(unnamed_tree);
+    EXPECT_EQ(1U, unnamed_tree->size());
 
     // nothing changed
     auto const expected = make_files();
@@ -308,12 +335,12 @@ TEST(FileTreeTest, updateCanHoldTheUsersChoices)
     // a fetch sent before the edit carries the old choices
     auto files = make_files();
     files[2].have = 10U;
-    ASSERT_TRUE(tree.update(files, true));
+    ASSERT_TRUE(update<FileTree::Changes>(tree, files, true));
     EXPECT_EQ(std::optional{ false }, tree.node(video).wanted);
     EXPECT_EQ(std::optional{ TR_PRI_LOW }, tree.node(video).priority);
     EXPECT_EQ(10U, tree.node(video).have);
 
-    ASSERT_TRUE(tree.update(files, false));
+    ASSERT_TRUE(update<FileTree::Changes>(tree, files, false));
     EXPECT_EQ(std::optional{ true }, tree.node(video).wanted);
     EXPECT_EQ(std::optional{ TR_PRI_NORMAL }, tree.node(video).priority);
 }

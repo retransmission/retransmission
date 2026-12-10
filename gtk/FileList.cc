@@ -45,6 +45,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 using namespace std::literals;
@@ -303,17 +304,19 @@ void FileList::Impl::update()
 
     // until `clear()`, the rows follow the same torrent's files,
     // keeping the user's edits until the session answers them
-    if (auto const changes = tree_.update(files, details_->edits_pending()); changes) {
-        for (auto const id : changes->names) {
-            show_row_name(rows_[id], tree_.node(id));
-        }
-
-        show_values(changes->values);
+    auto update = tree_.update(files, details_->edits_pending());
+    if (auto* const fresh = std::get_if<FileTree>(&update); fresh != nullptr) {
+        tree_ = std::move(*fresh);
+        build_store();
         return;
     }
 
-    tree_ = FileTree{ { std::begin(files), std::end(files) } };
-    build_store();
+    auto const& changes = std::get<FileTree::Changes>(update);
+    for (auto const id : changes.names) {
+        show_row_name(rows_[id], tree_.node(id));
+    }
+
+    show_values(changes.values);
 }
 
 void FileList::Impl::set_preview(std::vector<tr::app::TorrentFile> files)
