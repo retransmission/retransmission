@@ -78,20 +78,17 @@ set_tests_properties(QT.details-dialog QT.main-window
     PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-# session-test, options-dialog-test and prefs-dialog-test drive a real loopback
-# HTTP server (evhttp) instead of a fake QNAM
-target_link_libraries(qt-test-session
-    PRIVATE
-        libevent::core
-        libevent::extra)
-target_link_libraries(qt-test-options-dialog
-    PRIVATE
-        libevent::core
-        libevent::extra)
-target_link_libraries(qt-test-prefs-dialog
-    PRIVATE
-        libevent::core
-        libevent::extra)
+# These drive a real loopback HTTP server (evhttp) instead of a fake QNAM.
+# Its header reaches libtransmission internals such as net.h, which guard on __TRANSMISSION__.
+foreach(target qt-test-session qt-test-options-dialog qt-test-prefs-dialog)
+    target_link_libraries(${target}
+        PRIVATE
+            libevent::core
+            libevent::extra)
+    target_compile_definitions(${target}
+        PRIVATE
+            __TRANSMISSION__)
+endforeach()
 
 if(ENABLE_QT_COM_INTEROP)
     add_trqt_test(com-interop-test.cc)

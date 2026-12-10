@@ -90,6 +90,11 @@ public:
         return fmt::format("http://{:s}:{:d}{:s}", host_, port_, path);
     }
 
+    [[nodiscard]] uint16_t port() const noexcept
+    {
+        return port_;
+    }
+
     void setHandler(Handler handler)
     {
         auto const lock = std::scoped_lock{ mutex_ };

@@ -3,7 +3,6 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
-#include <cstdint>
 #include <iterator> // std::empty()
 #include <string_view>
 #include <vector>
@@ -23,34 +22,15 @@
 #include "FileTreeModel.h"
 #include "qt-test-fixtures.h"
 
+#include "../libtransmission-app/torrent-get-helpers.h"
+
 Q_DECLARE_METATYPE(std::vector<tr_file_index_t>)
 Q_DECLARE_METATYPE(tr_priority_t)
 
 using namespace std::literals;
 
-using tr::app::TorrentFile;
-
 namespace
 {
-
-[[nodiscard]] TorrentFile make_file(std::string_view const name, uint64_t const size, uint64_t const have = 0U)
-{
-    auto file = TorrentFile{};
-    file.name = name;
-    file.size = size;
-    file.have = have;
-    return file;
-}
-
-// bravo/docs/readme.txt, bravo/docs/notes.txt, bravo/video.bin
-[[nodiscard]] std::vector<TorrentFile> make_files()
-{
-    return {
-        make_file("bravo/docs/readme.txt"sv, 100U, 100U),
-        make_file("bravo/docs/notes.txt"sv, 200U, 50U),
-        make_file("bravo/video.bin"sv, 1000U),
-    };
-}
 
 // the row named `name` below `parent`
 [[nodiscard]] QModelIndex child(QAbstractItemModel const& model, QModelIndex const& parent, QString const& name)
@@ -126,7 +106,7 @@ private slots:
         QCOMPARE(docs.data().toString(), QStringLiteral("papers"));
 
         // other rows need a new tree
-        files.push_back(make_file("bravo/extra.txt"sv, 1U));
+        files.push_back(make_torrent_file("bravo/extra.txt"sv, 1U));
         model.update(files, false);
         QCOMPARE(reset.count(), 1);
         QCOMPARE(model.rowCount(child(model, {}, QStringLiteral("bravo"))), 3);
