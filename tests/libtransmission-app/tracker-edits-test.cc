@@ -139,7 +139,8 @@ protected:
         return session_.torrents().find(ids);
     }
 
-    // the `tracker_list` set by each `torrent_set` among `requests`
+    // the `tracker_list` set by each `torrent_set` among `requests`, sorted by ids:
+    // the client sends requests on parallel connections, so they reach the mock in any order
     [[nodiscard]] static std::vector<TrackerListSet> sets_sent(std::vector<Request> const& requests)
     {
         auto sets = std::vector<TrackerListSet>{};
@@ -149,6 +150,7 @@ protected:
                 sets.push_back({ .ids = req.ids, .tracker_list = std::string{ list } });
             }
         }
+        std::ranges::sort(sets, {}, &TrackerListSet::ids);
         return sets;
     }
 
