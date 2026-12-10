@@ -6,17 +6,32 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <chrono>
+#include <condition_variable>
 #include <cstddef> // std::byte, size_t
+#include <cstdint> // SIZE_MAX
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
+#include <string>
 #include <string_view>
 #include <vector>
 
+#include <event2/http.h>
+
+#include <fmt/format.h>
+
 #define LIBTRANSMISSION_ANNOUNCER_MODULE
+
+#include <libtransmission/transmission.h>
 
 #include <libtransmission/announcer-common.h>
 #include <libtransmission/net.h>
+#include <libtransmission/peer-mgr.h>
+#include <libtransmission/torrent.h>
 
+#include "loopback-server.h"
 #include "test-fixtures.h"
 
 using AnnouncerTest = ::tr::test::TransmissionTest;
@@ -411,3 +426,238 @@ TEST_F(AnnouncerTest, tryingOrderEmpty)
     order.set_current(std::nullopt);
     EXPECT_EQ(std::nullopt, order.current());
 }
+
+// --- a running torrent's trackers change
+
+namespace tr::test
+{
+namespace
+{
+// An HTTP tracker on loopback that gives every announce the same reply.
+class LoopbackTracker
+{
+public:
+    // The announce list puts URLs with the same host and path in one tier,
+    // so each tracker that needs a tier of its own needs a path of its own.
+    // A path that doesn't end in "announce" has no scrape URL, so the tracker gets only announces.
+    explicit LoopbackTracker(std::string_view const path)
+        : path_{ path }
+    {
+        if (server_) {
+            server_->setHandler([this](evhttp_request* const req) { onAnnounce(req); });
+        }
+    }
+
+    LoopbackTracker(LoopbackTracker const&) = delete;
+    LoopbackTracker(LoopbackTracker&&) = delete;
+    LoopbackTracker& operator=(LoopbackTracker const&) = delete;
+    LoopbackTracker& operator=(LoopbackTracker&&) = delete;
+
+    ~LoopbackTracker()
+    {
+        // the server's thread may be waiting in onAnnounce()
+        release();
+        server_.reset();
+    }
+
+    [[nodiscard]] bool isUp() const noexcept
+    {
+        return server_ != nullptr;
+    }
+
+    // Each announce goes out once per IP family. With a "localhost" URL, the IPv6 one
+    // goes to ::1, where nothing listens, so the tracker gets each announce once.
+    [[nodiscard]] std::string url() const
+    {
+        return fmt::format("http://localhost:{:d}{:s}", server_->port(), path_);
+    }
+
+    void setReply(std::string_view const reply)
+    {
+        auto const lock = std::scoped_lock{ mutex_ };
+        reply_ = reply;
+    }
+
+    // The `event` of each of the first `n` announces: "" for a periodic one.
+    [[nodiscard]] std::vector<std::string> events(size_t const n = SIZE_MAX) const
+    {
+        auto const lock = std::scoped_lock{ mutex_ };
+        auto events = events_;
+        events.resize(std::min(n, std::size(events)));
+        return events;
+    }
+
+    // Announces wait for their reply until release().
+    void hold()
+    {
+        auto const lock = std::scoped_lock{ mutex_ };
+        held_ = true;
+    }
+
+    void release()
+    {
+        {
+            auto const lock = std::scoped_lock{ mutex_ };
+            held_ = false;
+        }
+
+        released_.notify_all();
+    }
+
+private:
+    void onAnnounce(evhttp_request* const req)
+    {
+        auto lock = std::unique_lock{ mutex_ };
+        events_.emplace_back(eventOf(evhttp_request_get_uri(req)));
+        released_.wait_for(lock, 10s, [this] { return !held_; });
+        auto const reply = reply_;
+        lock.unlock();
+
+        LoopbackServer::reply(req, HTTP_OK, "OK", reply);
+    }
+
+    [[nodiscard]] static std::string eventOf(std::string_view const uri)
+    {
+        static auto constexpr Key = "&event="sv;
+
+        auto const pos = uri.find(Key);
+        if (pos == std::string_view::npos) {
+            return {};
+        }
+
+        auto const value = uri.substr(pos + std::size(Key));
+        return std::string{ value.substr(0, value.find('&')) };
+    }
+
+    std::string const path_;
+
+    mutable std::mutex mutex_;
+    std::condition_variable released_;
+    std::string reply_;
+    std::vector<std::string> events_;
+    bool held_ = false;
+
+    // last, so that it stops before the members its thread uses are gone
+    std::unique_ptr<LoopbackServer> server_ = LoopbackServer::create(TR_AF_INET);
+};
+
+class AnnouncerResetTest : public SessionTest
+{
+protected:
+    void SetUp() override
+    {
+        SessionTest::SetUp();
+
+        if (!a_.isUp() || !b_.isUp()) {
+            GTEST_SKIP() << "IPv4 loopback is unavailable";
+        }
+    }
+
+    // A running public torrent whose only tracker is a_.
+    [[nodiscard]] tr_torrent* startTorrent()
+    {
+        auto* const tor = zeroTorrentInit(ZeroTorrentState::NoFiles);
+        if (tor != nullptr) {
+            EXPECT_TRUE(tor->is_public());
+            EXPECT_TRUE(tr_torrentSetTrackerList(tor, a_.url()));
+            tr_torrentStart(tor);
+        }
+
+        return tor;
+    }
+
+    // Whether `tor` knows of a peer at `address`, e.g. "192.0.2.1:6881".
+    [[nodiscard]] bool knowsPeer(tr_torrent const* const tor, std::string_view const address)
+    {
+        return blockingRunInSessionThread([tor, address] {
+            auto const peers = tr_peerMgrGetPeers(tor, TR_AF_INET, TR_PEERS_INTERESTING, 50U);
+            return std::ranges::any_of(peers, [address](tr_pex const& peer) { return peer.display_name() == address; });
+        });
+    }
+
+    LoopbackTracker a_{ "/a"sv };
+    LoopbackTracker b_{ "/b"sv };
+};
+} // namespace
+
+// When a tracker joins a running torrent's list, the tracker the torrent
+// had keeps its announce schedule, and the new one hears `started` and
+// its peers reach the torrent.
+TEST_F(AnnouncerResetTest, addTrackerToRunningTorrent)
+{
+    // clang-format off
+    a_.setReply(
+        "d"
+            "8:interval" "i2e"
+            "5:peers" "0:"
+        "e"sv);
+    b_.setReply(
+        "d"
+            "8:interval" "i1800e"
+            "5:peers" "6:\xC0\x00\x02\x01\x1A\xE1" // 192.0.2.1:6881
+        "e"sv);
+    // clang-format on
+
+    auto* const tor = startTorrent();
+    ASSERT_NE(nullptr, tor);
+
+    // a_ answered `started`, so the torrent is waiting to announce to it again
+    ASSERT_TRUE(waitForInSessionThread(
+        [tor] {
+            auto const view = tr_torrentTracker(tor, 0U);
+            return view.lastAnnounceSucceeded && view.announceState == TR_TRACKER_WAITING;
+        },
+        10000));
+    EXPECT_EQ(std::vector{ "started"s }, a_.events());
+
+    EXPECT_TRUE(tr_torrentSetTrackerList(tor, fmt::format("{:s}\n\n{:s}", a_.url(), b_.url())));
+
+    // a_ gets that announce
+    EXPECT_TRUE(waitFor([this] { return std::size(a_.events()) >= 2U; }, 10s));
+    EXPECT_EQ((std::vector{ "started"s, ""s }), a_.events(2U));
+
+    // b_ hears `started`, and the peer it gives reaches the torrent
+    EXPECT_TRUE(waitFor([this] { return !std::empty(b_.events()); }, 10s));
+    EXPECT_EQ(std::vector{ "started"s }, b_.events());
+    EXPECT_TRUE(waitFor([this, tor] { return knowsPeer(tor, "192.0.2.1:6881"sv); }, 10s));
+}
+
+// When the default trackers change while a public torrent's announce is
+// unanswered, the answer still reaches the torrent and the tracker keeps
+// getting announces. The new default tracker hears `started`.
+TEST_F(AnnouncerResetTest, changeDefaultTrackersDuringAnnounce)
+{
+    // clang-format off
+    a_.setReply(
+        "d"
+            "8:interval" "i1e"
+            "5:peers" "6:\xC0\x00\x02\x02\x1A\xE1" // 192.0.2.2:6881
+        "e"sv);
+    b_.setReply(
+        "d"
+            "8:interval" "i1800e"
+            "5:peers" "0:"
+        "e"sv);
+    // clang-format on
+    a_.hold();
+
+    auto* const tor = startTorrent();
+    ASSERT_NE(nullptr, tor);
+
+    // a_ has `started`, unanswered
+    ASSERT_TRUE(waitFor([this] { return !std::empty(a_.events()); }, 10s));
+    EXPECT_EQ(std::vector{ "started"s }, a_.events());
+
+    blockingRunInSessionThread([this] { tr_sessionSetDefaultTrackers(session_, b_.url()); });
+    a_.release();
+
+    // a_'s answer reaches the torrent, and a_ gets the next announce
+    EXPECT_TRUE(waitFor([this, tor] { return knowsPeer(tor, "192.0.2.2:6881"sv); }, 10s));
+    EXPECT_TRUE(waitFor([this] { return std::size(a_.events()) >= 2U; }, 10s));
+    EXPECT_EQ((std::vector{ "started"s, ""s }), a_.events(2U));
+
+    // b_ hears `started`
+    EXPECT_TRUE(waitFor([this] { return !std::empty(b_.events()); }, 10s));
+    EXPECT_EQ(std::vector{ "started"s }, b_.events());
+}
+} // namespace tr::test
