@@ -10,6 +10,7 @@
 #include <optional>
 #include <span>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <QtCore/QAbstractItemModel>
@@ -254,18 +255,20 @@ void FileTreeModel::clear()
 
 void FileTreeModel::update(std::span<tr::app::TorrentFile const> const files, bool const hold_choices)
 {
-    if (auto const changes = tree_.update(files, hold_choices); changes) {
-        for (auto const id : changes->names) {
-            names_[id] = Utils::qstringFromUtf8(tree_.node(id).name);
-        }
-
-        // a rename reaches the name column, which sorts the rows by default
-        emitRowsChanged(changes->names, COL_NAME, COL_NAME);
-        emitRowsChanged(changes->values, COL_SIZE, COL_PRIORITY);
+    auto update = tree_.update(files, hold_choices);
+    if (auto* const fresh = std::get_if<FileTree>(&update); fresh != nullptr) {
+        reset(std::move(*fresh));
         return;
     }
 
-    reset(FileTree{ { std::begin(files), std::end(files) } });
+    auto const& changes = std::get<FileTree::Changes>(update);
+    for (auto const id : changes.names) {
+        names_[id] = Utils::qstringFromUtf8(tree_.node(id).name);
+    }
+
+    // a rename reaches the name column, which sorts the rows by default
+    emitRowsChanged(changes.names, COL_NAME, COL_NAME);
+    emitRowsChanged(changes.values, COL_SIZE, COL_PRIORITY);
 }
 
 void FileTreeModel::reset(FileTree tree)
