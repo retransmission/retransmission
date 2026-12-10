@@ -82,7 +82,6 @@ TEST_F(AppTorrentDetailsTest, setIdsSortsThemAndFetchesTheirDetails)
     auto details = TorrentDetails{ session_, timer_maker_ };
 
     EXPECT_TRUE(details.set_ids({ 3, 1, 3 }));
-    EXPECT_EQ((Ids{ 1, 3 }), details.ids());
 
     auto const requests = take_requests(1U);
     ASSERT_EQ(1U, std::size(requests));
@@ -526,8 +525,10 @@ TEST_F(AppTorrentDetailsTest, switchingTorrentsCommitsTheTypedLabelsToTheOnesSho
     EXPECT_TRUE(no_requests());
 
     EXPECT_TRUE(details.set_ids({ 2 }, field, "linux, iso"));
-    EXPECT_EQ((Ids{ 2 }), details.ids());
     auto const requests = take_requests(2U);
+    auto const get = std::ranges::find(requests, "torrent_get"sv, &Request::method);
+    ASSERT_NE(std::end(requests), get);
+    EXPECT_EQ((Ids{ 2 }), get->ids);
     auto const set = std::ranges::find(requests, "torrent_set"sv, &Request::method);
     ASSERT_NE(std::end(requests), set);
     EXPECT_EQ((Ids{ 1 }), set->ids);
