@@ -12,14 +12,7 @@
         <property name="vexpand">1</property>
         <child>
           <object class="GtkFrame">
-            <child type="label">
-              <object class="GtkLabel" id="source_section_label">
-                <property name="label" translatable="yes">Source</property>
-                <attributes>
-                  <attribute name="weight" value="bold"/>
-                </attributes>
-              </object>
-            </child>
+            <property name="label" translatable="yes">Source</property>
             <child>
               <object class="GtkGrid" id="source_section_layout">
                 <property name="row-spacing">6</property>

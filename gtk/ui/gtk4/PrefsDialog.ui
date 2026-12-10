@@ -25,14 +25,7 @@
                     <property name="spacing">6</property>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="speed_limits_section_label">
-                            <property name="label" translatable="yes">Speed Limits</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Speed Limits</property>
                         <child>
                           <object class="GtkGrid" id="speed_limits_section_layout">
                             <property name="row-spacing">6</property>
@@ -87,14 +80,7 @@
                     </child>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="alt_speed_limits_section_label">
-                            <property name="label" translatable="yes">Alternative Speed Limits</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Alternative Speed Limits</property>
                         <child>
                           <object class="GtkGrid" id="alt_speed_limits_section_layout">
                             <property name="row-spacing">6</property>
@@ -255,14 +241,7 @@
                     <property name="spacing">6</property>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="adding_section_label">
-                            <property name="label" translatable="yes" context="Gerund">Adding</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes" context="Gerund">Adding</property>
                         <child>
                           <object class="GtkGrid" id="adding_section_layout">
                             <property name="row-spacing">6</property>
@@ -381,14 +360,7 @@
                     </child>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="download_queue_section_label">
-                            <property name="label" translatable="yes">Download Queue</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Download Queue</property>
                         <child>
                           <object class="GtkGrid" id="download_queue_section_layout">
                             <property name="row-spacing">6</property>
@@ -443,14 +415,7 @@
                     </child>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="incomplete_section_label">
-                            <property name="label" translatable="yes">Incomplete</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Incomplete</property>
                         <child>
                           <object class="GtkGrid" id="incomplete_section_layout">
                             <property name="row-spacing">6</property>
@@ -548,14 +513,7 @@
                     <property name="spacing">6</property>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="limits_section_label">
-                            <property name="label" translatable="yes">Limits</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Limits</property>
                         <child>
                           <object class="GtkGrid" id="limits_section_layout">
                             <property name="row-spacing">6</property>
@@ -648,14 +606,7 @@
                     <property name="spacing">6</property>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="privacy_section_label">
-                            <property name="label" translatable="yes">Privacy</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Privacy</property>
                         <child>
                           <object class="GtkGrid" id="privacy_section_layout">
                             <property name="row-spacing">6</property>
@@ -687,14 +638,7 @@
                     </child>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="blocklist_section_label">
-                            <property name="label" translatable="yes">Blocklist</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Blocklist</property>
                         <child>
                           <object class="GtkGrid" id="blocklist_section_layout">
                             <property name="row-spacing">6</property>
@@ -811,14 +755,7 @@
                     <property name="spacing">6</property>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="listening_port_section_label">
-                            <property name="label" translatable="yes">Listening Port</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Listening Port</property>
                         <child>
                           <object class="GtkGrid" id="listening_port_section_layout">
                             <property name="row-spacing">6</property>
@@ -917,14 +854,7 @@
                     </child>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="peer_limits_section_label">
-                            <property name="label" translatable="yes">Peer Limits</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Peer Limits</property>
                         <child>
                           <object class="GtkGrid" id="peer_limits_section_layout">
                             <property name="row-spacing">6</property>
@@ -979,14 +909,7 @@
                     </child>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="network_options_section_label">
-                            <property name="label" translatable="yes">Options</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Options</property>
                         <child>
                           <object class="GtkGrid" id="network_options_section_layout">
                             <property name="row-spacing">6</property>
@@ -1057,14 +980,7 @@
                     </child>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="default_trackers_section_label">
-                            <property name="label" translatable="yes">Default Public Trackers</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Default Public Trackers</property>
                         <child>
                           <object class="GtkGrid" id="default_trackers_section_layout">
                             <property name="row-spacing">6</property>
@@ -1118,14 +1034,7 @@ To add a new primary URL, add it after a blank line.]]></property>
                     <property name="spacing">6</property>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="desktop_section_label">
-                            <property name="label" translatable="yes">Desktop</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Desktop</property>
                         <child>
                           <object class="GtkGrid" id="desktop_section_layout">
                             <property name="row-spacing">6</property>
@@ -1178,14 +1087,7 @@ To add a new primary URL, add it after a blank line.]]></property>
                     </child>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="notification_section_label">
-                            <property name="label" translatable="yes">Notification</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Notification</property>
                         <child>
                           <object class="GtkGrid" id="notification_section_layout">
                             <property name="row-spacing">6</property>
@@ -1255,14 +1157,7 @@ To add a new primary URL, add it after a blank line.]]></property>
                     <property name="spacing">6</property>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="remote_control_section_label">
-                            <property name="label" translatable="yes">Remote Control</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Remote Control</property>
                         <child>
                           <object class="GtkGrid" id="remote_control_section_layout">
                             <property name="row-spacing">6</property>

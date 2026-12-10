@@ -22,14 +22,7 @@
                     <property name="spacing">6</property>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="activity_section_label">
-                            <property name="label" translatable="yes">Activity</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Activity</property>
                         <child>
                           <object class="GtkGrid" id="activity_section_layout">
                             <property name="row-spacing">6</property>
@@ -270,14 +263,7 @@
                     </child>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="details_section_label">
-                            <property name="label" translatable="yes">Details</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Details</property>
                         <child>
                           <object class="GtkGrid" id="details_section_layout">
                             <property name="row-spacing">6</property>
@@ -670,14 +656,7 @@
                     <property name="spacing">6</property>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="speed_section_label">
-                            <property name="label" translatable="yes">Speed</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Speed</property>
                         <child>
                           <object class="GtkGrid" id="speed_section_layout">
                             <property name="row-spacing">6</property>
@@ -768,14 +747,7 @@
                     </child>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="seeding_limits_section_label">
-                            <property name="label" translatable="yes">Seeding Limits</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Seeding Limits</property>
                         <child>
                           <object class="GtkGrid" id="seeding_limits_section_layout">
                             <property name="row-spacing">6</property>
@@ -851,14 +823,7 @@
                     </child>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="peer_connections_section_label">
-                            <property name="label" translatable="yes">Peer Connections</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Peer Connections</property>
                         <child>
                           <object class="GtkGrid" id="peer_connections_section_layout">
                             <property name="row-spacing">6</property>

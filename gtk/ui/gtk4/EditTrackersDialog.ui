@@ -15,14 +15,7 @@
             <property name="spacing">6</property>
             <child>
               <object class="GtkFrame">
-                <child type="label">
-                  <object class="GtkLabel" id="urls_section_title">
-                    <property name="label" translatable="yes">Tracker Announce URLs</property>
-                    <attributes>
-                      <attribute name="weight" value="bold"/>
-                    </attributes>
-                  </object>
-                </child>
+                <property name="label" translatable="yes">Tracker Announce URLs</property>
                 <child>
                   <object class="GtkGrid" id="urls_section_layout">
                     <property name="row-spacing">6</property>

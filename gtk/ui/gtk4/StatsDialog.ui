@@ -16,14 +16,7 @@
             <property name="spacing">6</property>
             <child>
               <object class="GtkFrame">
-                <child type="label">
-                  <object class="GtkLabel" id="current_session_section_label">
-                    <property name="label" translatable="yes">Current Session</property>
-                    <attributes>
-                      <attribute name="weight" value="bold"/>
-                    </attributes>
-                  </object>
-                </child>
+                <property name="label" translatable="yes">Current Session</property>
                 <child>
                   <object class="GtkGrid" id="current_session_section_layout">
                     <property name="row-spacing">6</property>
@@ -134,14 +127,7 @@
             </child>
             <child>
               <object class="GtkFrame">
-                <child type="label">
-                  <object class="GtkLabel" id="total_section_label">
-                    <property name="label" translatable="yes">Total</property>
-                    <attributes>
-                      <attribute name="weight" value="bold"/>
-                    </attributes>
-                  </object>
-                </child>
+                <property name="label" translatable="yes">Total</property>
                 <child>
                   <object class="GtkGrid" id="total_section_layout">
                     <property name="row-spacing">6</property>
