@@ -134,7 +134,7 @@ public:
     };
 
     // Saves `source` to the `remote_session_*` prefs, then restarts unless already on that session.
-    // `Invalid` and `ConfigDirBusy` change nothing, so the running session keeps running.
+    // `Invalid` and `ConfigDirBusy` leave the prefs and the running session alone.
     [[nodiscard]] SourceChange change_source(SessionSource const& source);
 
     // Takes the coordinator that launched this client, and makes this process reachable
@@ -153,8 +153,9 @@ public:
     //   update that `stop()` answers with "session stopped"; the process ends after `ShutdownGracePeriod`
     // - `publish()`'s coordinator withdraws, so a later launch waits for this process to exit
     // - `leave_screen` runs, then `stopping` fires; edits made at either still reach the session
-    // - saves settings.json unless a start found the config dir held by another process and no
-    //   embedded session has held it since, when the settings there are that process's; stops the session
+    // - saves settings.json unless a start or `change_source()` found the config dir held by another
+    //   process and no embedded session has held it since, when the settings there are that
+    //   process's; stops the session
     // - `shut_down_finished` fires once an embedded session's close finishes, else on the UI loop's
     //   next turn; the client ends its process then
     void shut_down(std::function<void()> const& leave_screen = {});
