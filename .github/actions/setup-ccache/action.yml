@@ -63,7 +63,8 @@ runs:
     - name: Install ccache on Windows
       # ccache-action installs ccache only when PATH lacks it, and its
       # Windows install runs `unzip`, which Git for Windows does not ship.
-      # The release matches the one the ccache-action pin below downloads.
+      # Remove once a ccache-action release extracts without `unzip`
+      # (hendrikmuhs/ccache-action#488).
       if: ${{ runner.os == 'Windows' }}
       shell: pwsh
       run: | # zizmor: ignore[github-env] sets up later build steps; runs only in unprivileged build jobs
