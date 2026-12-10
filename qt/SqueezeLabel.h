@@ -51,7 +51,6 @@ public:
     explicit SqueezeLabel(QWidget* parent = nullptr);
 
 protected:
-    // QWidget
     void paintEvent(QPaintEvent* paint_event) override;
 
 private:

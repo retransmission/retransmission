@@ -68,9 +68,7 @@ void FileTreeView::resizeEvent(QResizeEvent* event)
 {
     QTreeView::resizeEvent(event);
 
-    // this is kind of a hack to get the last four columns be the
-    // right size, and to have the filename column use whatever
-    // space is left over...
+    // sizes the last four columns to fit, and gives the name column what's left
 
     int left = event->size().width() - 1;
 
@@ -135,9 +133,6 @@ void FileTreeView::resizeEvent(QResizeEvent* event)
 void FileTreeView::keyPressEvent(QKeyEvent* event)
 {
     if ((state() != EditingState) && (event->key() == Qt::Key_Space)) {
-        // handle using the keyboard to toggle the
-        // wanted/unwanted state or the file priority
-
         Qt::KeyboardModifiers const modifiers = event->modifiers();
 
         if (modifiers == Qt::NoModifier) {

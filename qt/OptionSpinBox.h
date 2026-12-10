@@ -19,10 +19,8 @@
 
 #include <libtransmission-app/option-field.h>
 
-// An Options tab spin box, shown and committed through a `tr::app::OptionField`.
-// While the torrents differ, it is blank, as Qt's own `clear()` leaves it: the
-// number goes, the units stay, and it holds the first torrent's value for its
-// arrows to step from. Its accessible description then says so.
+// While the torrents differ, it is blank as Qt's `clear()` leaves it: the units stay,
+// and its arrows step from the first torrent's value.
 template<typename Base>
 class OptionSpinBoxBase : public Base
 {
@@ -32,9 +30,8 @@ public:
     explicit OptionSpinBoxBase(QWidget* const parent = nullptr)
         : Base{ parent }
     {
-        // An emptied spin box keeps the field's value. Qt would keep the last
-        // number typed, and commit() would send it. Runs after the spin box's
-        // own handler, which was connected first.
+        // an emptied spin box keeps the field's value, not Qt's last typed number that commit() would send;
+        // runs after the spin box's own handler, which was connected first
         QObject::connect(this->lineEdit(), &QLineEdit::textChanged, this, [this] {
             if (this->cleanText().isEmpty()) {
                 redraw(true);
@@ -42,7 +39,6 @@ public:
         });
     }
 
-    // the accessible description while the torrents differ
     void setMixedDescription(QString description)
     {
         mixed_description_ = std::move(description);

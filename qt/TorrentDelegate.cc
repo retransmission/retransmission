@@ -40,7 +40,6 @@ namespace
 constexpr auto GuiPad = 6;
 constexpr auto BarHeight = 12;
 
-// a progress bar's fill and background
 struct BarColors {
     QColor fill;
     QColor back;
@@ -404,7 +403,6 @@ QString TorrentDelegate::partText(tr::app::RowPart const part, Torrent const& to
     return {};
 }
 
-// a row's line: its parts' texts, separated by " - "
 QString TorrentDelegate::lineText(tr::app::RowParts const& parts, Torrent const& tor)
 {
     auto text = QString{};
@@ -435,10 +433,6 @@ QString TorrentDelegate::statusString(Torrent const& tor)
     return lineText(tr::app::status_line(tor), tor);
 }
 
-/***
-****
-***/
-
 QSize TorrentDelegate::itemSizeHint(QStyleOptionViewItem const& option, Item const& item) const
 {
     auto const m = Margin;
@@ -455,13 +449,11 @@ QSize TorrentDelegate::itemSizeHint(QStyleOptionViewItem const& option, Item con
 
 QSize TorrentDelegate::sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const
 {
-    // if the font changed, invalidate the height cache
     if (height_font_ != option.font) {
         height_font_ = option.font;
         height_hint_.reset();
     }
 
-    // ensure the height is cached
     if (!height_hint_) {
         height_hint_ = itemSizeHint(option, item(index)).height();
     }
@@ -556,7 +548,6 @@ void TorrentDelegate::drawTorrent(QPainter* painter, QStyleOptionViewItem const&
     auto const layout = ItemLayout{ item.name,   progressString(tor), statusString(tor),      state.emblem,
                                     option.font, option.direction,    content_rect.topLeft(), content_rect.width() };
 
-    // render
     painter->setPen(state.text_color);
     state.paintIcon(*painter, item.icon, layout.icon_rect, layout.emblem_rect);
     painter->setFont(layout.name_font);

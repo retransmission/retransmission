@@ -13,10 +13,6 @@
 
 #include "Utils.h"
 
-/***
-****
-***/
-
 tr::app::SessionSource SessionDialog::source() const
 {
     return tr::app::SessionSource{

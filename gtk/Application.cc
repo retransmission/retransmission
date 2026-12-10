@@ -83,7 +83,6 @@ using namespace std::literals;
 
 namespace
 {
-// how often the statusbar, actions and tray tooltip are refreshed
 auto constexpr RefreshIntervalSeconds = 2;
 } // namespace
 
@@ -191,7 +190,6 @@ private:
     void update_model_soon();
     bool update_model_loop();
 
-    // what this launch's flags choose for the adds this instance is handed
     [[nodiscard]] tr::app::AddOptions handed_add_options() const;
     void open_files(std::vector<Glib::RefPtr<Gio::File>> const& files, tr::app::AddOptions const& options = {});
 
@@ -296,12 +294,6 @@ void Application::Impl::show_details_dialog(std::vector<tr_torrent_id_t> const& 
     });
 }
 
-/****
-*****
-*****  ON SELECTION CHANGED
-*****
-****/
-
 bool Application::Impl::refresh_actions()
 {
     if (!is_shutting_down()) {
@@ -330,10 +322,6 @@ void Application::Impl::refresh_actions_soon()
         refresh_actions_tag_ = Glib::signal_idle().connect(sigc::mem_fun(*this, &Impl::refresh_actions));
     }
 }
-
-/***
-****
-***/
 
 namespace
 {
@@ -407,10 +395,6 @@ void Application::Impl::on_main_window_size_allocated()
     }
 }
 
-/***
-****  signal handling
-***/
-
 namespace
 {
 
@@ -427,11 +411,6 @@ gboolean signal_handler(gpointer user_data)
 
 } // namespace
 
-/****
-*****
-*****
-****/
-
 void Application::on_startup()
 {
     Gtk::Application::on_startup();
@@ -445,7 +424,6 @@ void Application::Impl::on_startup()
         ->add_resource_path(gtr_get_full_resource_path("icons"s));
     Gtk::Window::set_default_icon_name(std::string{ TR_GTK_ICON_NAME });
 
-    /* Add style provider to the window. */
     auto css_provider = Gtk::CssProvider::create();
     css_provider->load_from_resource(gtr_get_full_resource_path("transmission-ui.css"));
     Gtk::StyleContext::IF_GTKMM4(add_provider_for_display, add_provider_for_screen)(
@@ -474,7 +452,6 @@ void Application::Impl::on_startup()
         return;
     }
 
-    /* init the ui manager */
     ui_builder_ = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("transmission-menus.ui"));
     auto const actions = gtr_actions_init(ui_builder_, prefs_, this);
 
@@ -517,7 +494,6 @@ void Application::Impl::on_startup()
         gtr_action_activate("change-session");
     }
 
-    /* if there's no magnet link handler registered, register us */
     ensure_magnet_handler_exists();
 
     // After the window exists, so present_window() has something to present.
@@ -544,9 +520,7 @@ void Application::Impl::on_activate()
 
     activation_count_++;
 
-    /* GApplication emits an 'activate' signal when bootstrapping the primary.
-     * Ordinarily we handle that by presenting the main window, but if app_setup()
-     * hid the window in the notification area, ignore that initial signal... */
+    // the primary's first 'activate' must not show a window that starts hidden in the tray
     if (is_hidden_ && activation_count_ == 1) {
         return;
     }
@@ -643,11 +617,8 @@ void Application::Impl::app_setup()
 
     /* set up main window */
     main_window_setup();
-
-    /* set up the icon */
     on_prefs_changed(TR_KEY_show_notification_area_icon);
 
-    /* start model update timer */
     timer_ = Glib::signal_timeout().connect_seconds(sigc::mem_fun(*this, &Impl::update_model_loop), RefreshIntervalSeconds);
     update_model_once();
 
@@ -673,9 +644,8 @@ void Application::Impl::placeWindowFromPrefs()
 void Application::Impl::presentMainWindow(Glib::ustring const& activation_token)
 {
     if (!activation_token.empty()) {
-        // GTK spends the token when it presents: startup-notification id on X11,
-        // xdg-activation token on Wayland. Without one the compositor may leave the
-        // window unfocused.
+        // GTK spends the token when it presents: startup-notification id on X11, xdg-activation
+        // token on Wayland. Without one the compositor may leave the window unfocused.
         wind_->set_startup_id(activation_token);
     }
 
@@ -986,15 +956,12 @@ void Application::Impl::on_prefs_changed(tr_quark const key)
 
 bool Application::Impl::update_model_once()
 {
-    /* refresh the main window's statusbar and toolbar buttons */
     if (wind_ != nullptr) {
         wind_->refresh();
     }
 
-    /* update the actions */
     refresh_actions();
 
-    /* update the status tray icon */
     if (icon_ != nullptr) {
         icon_->refresh();
     }
@@ -1078,11 +1045,10 @@ void Application::Impl::copy_magnet_link_to_clipboard(tr_torrent_id_t const id) 
     core_->fetch_magnet_link(id, [display = wind_->get_display()](std::string_view const link) {
         auto const magnet = Glib::ustring{ std::string{ link } };
 
-        /* this is The Right Thing for copy/paste... */
         IF_GTKMM4(display->get_clipboard(), Gtk::Clipboard::get_for_display(display, GDK_SELECTION_CLIPBOARD))
             ->set_text(magnet);
 
-        /* ...but people using plain ol' X need this instead */
+        // and X's primary selection, for middle-click paste
         IF_GTKMM4(display->get_primary_clipboard(), Gtk::Clipboard::get_for_display(display, GDK_SELECTION_PRIMARY))
             ->set_text(magnet);
     });
@@ -1096,7 +1062,6 @@ void gtr_actions_handler(Glib::ustring const& action_name, gpointer user_data)
 namespace
 {
 
-// the TorrentAction that the action `name` runs, if any
 [[nodiscard]] std::optional<TorrentAction> to_torrent_action(Glib::ustring const& name)
 {
     auto const it = std::ranges::find_if(TorrentActionEntries, [&name](auto const& entry) { return name == entry.first; });

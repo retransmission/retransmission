@@ -63,8 +63,7 @@ public:
     void raise() const;
     void addTorrent(tr::app::AddData add) const;
 
-    // True when this launch found the config dir held by another session.
-    // We give way rather than write over the files that session owns.
+    // true when another session holds the config dir; we give way rather than write over its files
     [[nodiscard]] bool configDirIsContended() const noexcept;
 
     // Call once the event loop is done. Leaves the screen and saves the prefs right away,

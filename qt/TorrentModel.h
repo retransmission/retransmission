@@ -24,9 +24,7 @@
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/torrent.h>
 
-// A `tr::app::TorrentList` as a Qt list model: one row per torrent, in id order.
-// The list does the diffing; this brackets its row signals with Qt's and
-// re-emits its `Changes` as Qt signals.
+// one row per torrent, in id order; the `tr::app::TorrentList` does the diffing
 class TorrentModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -42,13 +40,10 @@ public:
         return torrents_;
     }
 
-    // A changed row reports `dataChanged()` only if the change meets the
-    // fields a row shows, `tr::app::TorrentRowFields`, or `fields`: those
-    // that a proxy sorting or filtering this model reads. Until a proxy
-    // names them, every field.
+    // A changed row reports `dataChanged()` only if the change meets `tr::app::TorrentRowFields`
+    // or `fields`, which a sorting or filtering proxy reads. Until a proxy names them, every field.
     void setProxyFields(tr::app::TorrentFieldSet const& fields) noexcept;
 
-    // QAbstractItemModel
     [[nodiscard]] int rowCount(QModelIndex const& parent = QModelIndex{}) const override;
     [[nodiscard]] QVariant data(QModelIndex const& index, int role = Qt::DisplayRole) const override;
 

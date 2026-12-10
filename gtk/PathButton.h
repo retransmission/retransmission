@@ -37,8 +37,8 @@ public:
 
     void set_recent_paths(std::vector<std::string> const& value);
 
-    // Whether the path is picked with the button, else typed into the text field,
-    // e.g. text that may name something other than a file. The button by default.
+    // whether the path is picked with the button (the default), else typed into the text field,
+    // which suits text that may name something other than a file
     void set_browsable(bool browsable);
 
     // The path is `core`'s, so it is browsable only while the session's files are on this
@@ -46,7 +46,6 @@ public:
     // Without a session, the path is this machine's.
     void set_session(tr::app::Session& core);
 
-    // Whether pressing Enter in the text field activates the enclosing dialog's default widget.
     void set_activates_default(bool value);
 
     [[nodiscard]] std::string get_filename() const;
@@ -54,8 +53,7 @@ public:
 
     void add_filter(Glib::RefPtr<Gtk::FileFilter> const& value);
 
-    // when the path changes: `set_filename()`, a pick from the recent ones or by browsing,
-    // or an edit the text field commits: on Enter, when it loses focus or unmaps, or when the button replaces it
+    // `set_filename()`, a pick, or a committed edit: on Enter, focus-out, unmap, or the button replacing it
     [[nodiscard]] sigc::signal<void()>& signal_selection_changed();
 
     // when the user types in the text field, before the edit commits; `get_filename()` has the text

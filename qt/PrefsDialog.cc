@@ -53,7 +53,6 @@ using namespace tr;
 namespace
 {
 
-// Selects the item of a combo box whose item data is `val`, if any.
 template<typename T>
 void selectItemData(QComboBox* const combo, T const val)
 {
@@ -74,8 +73,6 @@ void selectItemData(QComboBox* const combo, T const val)
 
 } // namespace
 
-// ---
-
 // Edits the pref for `key` through the form whenever `w` emits `signal`. `w` follows the enable rule for `key`.
 template<typename T, typename W, typename Signal>
 void PrefsDialog::bindEdits(W* const w, tr_quark const key, Signal const signal)
@@ -84,8 +81,7 @@ void PrefsDialog::bindEdits(W* const w, tr_quark const key, Signal const signal)
     bindFormEnabled({ w }, key);
 }
 
-// Enables `widgets` iff `form_` enables the control for `key`, e.g. that control and its label.
-// While the session doesn't offer that control's pref, each one hides or its tooltip says why.
+// while the session doesn't offer `key`'s pref, each widget hides or its tooltip says why
 void PrefsDialog::bindFormEnabled(QWidgetList const& widgets, tr_quark const key)
 {
     for (auto* const w : widgets) {
@@ -197,8 +193,6 @@ void PrefsDialog::initFormWidget(QTimeEdit* const w, tr_quark const key)
     bindFormEnabled({ w }, key);
 }
 
-// ---
-
 void PrefsDialog::initRemoteTab()
 {
     initFormWidget(ui_.enableRpcCheck, TR_KEY_rpc_enabled);
@@ -225,8 +219,6 @@ void PrefsDialog::updateWebClientButton()
 {
     ui_.openWebClientButton->setEnabled(session_.can_open_web_client());
 }
-
-// ---
 
 void PrefsDialog::initSpeedTab()
 {
@@ -265,8 +257,6 @@ void PrefsDialog::initSpeedTab()
     cr->update();
 }
 
-// ---
-
 void PrefsDialog::initDesktopTab()
 {
     ui_.showTrayIconCheck->setText(Utils::withAppName(ui_.showTrayIconCheck->text()));
@@ -277,8 +267,6 @@ void PrefsDialog::initDesktopTab()
     initFormWidget(ui_.playSoundOnTorrentCompletedCheck, TR_KEY_torrent_complete_sound_enabled);
     initFormWidget(ui_.preventSleepCheck, TR_KEY_inhibit_desktop_hibernation);
 }
-
-// ---
 
 QString PrefsDialog::getScheduleDayText(tr_sched_day const day, QLocale const& locale)
 {
@@ -366,8 +354,6 @@ void PrefsDialog::initNetworkTab()
     updatePortStatusLabel();
 }
 
-// ---
-
 void PrefsDialog::onUpdateBlocklistClicked()
 {
     if (blocklist_box_ != nullptr) {
@@ -450,8 +436,6 @@ void PrefsDialog::initPrivacyTab()
 
     updateBlocklistLabel();
 }
-
-// ---
 
 void PrefsDialog::initSeedingTab()
 {
@@ -578,13 +562,9 @@ PrefsDialog::~PrefsDialog()
     hide();
 }
 
-// ---
-
 void PrefsDialog::updateBlocklistLabel()
 {
-    // Each label stays hidden until the session reports its value.
-    // PrefsDialog.ui italicizes both labels and sets them to plain text,
-    // so their msgids carry no markup and other clients can share them.
+    // PrefsDialog.ui italicizes both labels, so their msgids carry no markup and other clients can share them
     using Updated = tr::app::Session::BlocklistInfo::Updated;
     auto const& info = session_.blocklist_info();
 

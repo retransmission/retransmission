@@ -94,7 +94,6 @@ using namespace tr::Values;
 namespace
 {
 
-// Sets `widget`'s accessible description, or clears it if `description` is empty.
 void set_accessible_description(Gtk::Widget& widget, Glib::ustring const& description)
 {
 #if GTKMM_CHECK_VERSION(4, 0, 0)
@@ -113,14 +112,12 @@ void set_accessible_description(Gtk::Widget& widget, Glib::ustring const& descri
 #endif
 }
 
-// An Options tab spin, shown and committed through a `tr::app::OptionField`:
-// blank while the torrents differ, with an accessible description that says so.
-// GTK commits each change: every arrow step, and typed text on Enter or focus-out.
+// blank while the torrents differ, with an accessible description that says so
+// GTK commits each change: every arrow step, and typed text on Enter or focus-out
 template<typename T>
 class OptionSpin
 {
 public:
-    // Gives `spin` `range` and `step`, then sends its edits to the shown torrents' `key`.
     OptionSpin(
         Gtk::SpinButton& spin,
         tr::app::OptionRange<T> const& range,
@@ -213,8 +210,7 @@ private:
         spin_.set_value(commit(spin_.get_value()));
     }
 
-    // Sends `edit` as the spin holds it, if that is an edit of the torrents' number.
-    // Returns the held value.
+    // sends `edit` as the spin holds it, if that changes the torrents' number; returns the held value
     [[nodiscard]] T commit(double const edit)
     {
         auto const value = held(edit);
@@ -382,16 +378,9 @@ private:
 
 guint DetailsDialog::Impl::last_page_ = 0;
 
-/****
-*****
-*****  OPTIONS TAB
-*****
-****/
-
 namespace
 {
 
-// shows `value`, or the mixed state when it is nullopt
 void set_check(Gtk::CheckButton* const check, sigc::connection& tag, std::optional<bool> const value)
 {
     tag.block();
@@ -400,7 +389,6 @@ void set_check(Gtk::CheckButton* const check, sigc::connection& tag, std::option
     tag.unblock();
 }
 
-// shows `value`, or no choice when it is nullopt
 void set_combo_enum(Gtk::ComboBox* const combobox, sigc::connection& tag, std::optional<int> const value)
 {
     tag.block();
@@ -498,17 +486,10 @@ void DetailsDialog::Impl::options_page_init(Glib::RefPtr<Gtk::Builder> const& /*
     });
 }
 
-/****
-*****
-*****  INFO TAB
-*****
-****/
-
 namespace
 {
 
-/* Only call gtk_text_buffer_set_text () if the new text differs from the old.
- * This way if the user has text selected, refreshing won't deselect it */
+// setting the same text would still deselect the user's selection
 void gtr_text_buffer_set_text(Glib::RefPtr<Gtk::TextBuffer> const& b, Glib::ustring const& str)
 {
     if (b->get_text() != str) {
@@ -782,12 +763,6 @@ void DetailsDialog::Impl::info_page_init(Glib::RefPtr<Gtk::Builder> const& build
     refreshLabels();
 }
 
-/****
-*****
-*****  PEERS TAB
-*****
-****/
-
 namespace
 {
 
@@ -843,16 +818,13 @@ public:
 
 PeerModelColumns const peer_cols;
 
-// the sort column id of `column`
 [[nodiscard]] constexpr int col(PeerColumn const column) noexcept
 {
     return static_cast<int>(column);
 }
 
-// a sort func's argument
 using SortIter = IF_GTKMM4(Gtk::TreeModel::const_iterator, Gtk::TreeModel::iterator);
 
-// a sort func's result
 [[nodiscard]] constexpr int to_sort_result(std::weak_ordering const val) noexcept
 {
     if (val < 0) {
@@ -973,8 +945,7 @@ void DetailsDialog::Impl::refreshWebseedList(std::vector<tr::app::Torrent const*
 
     webseed_rows_.remove_unseen([&store](Gtk::TreeRowReference const& ref) { store->erase(store->get_iter(ref.get_path())); });
 
-    /* most of the time there are no webseeds...
-       don't waste space showing an empty list */
+    // most torrents have no webseeds: don't spend space on an empty list
     webseed_view_->set_visible(has_any_webseeds);
 }
 
@@ -1084,7 +1055,6 @@ void setPeerViewColumns(Gtk::TreeView* const peer_view, tr::app::Prefs const& pr
 {
     bool const more = prefs.get<bool>(TR_KEY_show_extra_peer_details);
 
-    /* remove any existing columns */
     peer_view->remove_all_columns();
 
     for (auto const column : tr::app::PeerColumns) {
@@ -1096,10 +1066,7 @@ void setPeerViewColumns(Gtk::TreeView* const peer_view, tr::app::Prefs const& pr
         }
     }
 
-    /* the 'expander' column has a 10-pixel margin on the left
-       that doesn't look quite correct in any of these columns...
-       so create a non-visible column and assign it as the
-       'expander column. */
+    // a hidden expander column: the expander's 10-pixel left margin looks wrong in the others
     auto* const c = Gtk::make_managed<Gtk::TreeViewColumn>();
     c->set_visible(false);
     peer_view->append_column(*c);
@@ -1118,8 +1085,6 @@ void DetailsDialog::Impl::onMorePeerInfoToggled()
 
 void DetailsDialog::Impl::peer_page_init(Glib::RefPtr<Gtk::Builder> const& builder)
 {
-    /* webseeds */
-
     webseed_store_ = Gtk::ListStore::create(webseed_cols);
     // GTK cannot sort a column of a C++ type by itself
     webseed_store_->set_sort_func(webseed_cols.download_rate_speed, [](SortIter const& a, SortIter const& b) {
@@ -1148,8 +1113,6 @@ void DetailsDialog::Impl::peer_page_init(Glib::RefPtr<Gtk::Builder> const& build
         v->append_column(*c);
     }
 
-    /* peers */
-
     peer_store_ = Gtk::ListStore::create(peer_cols);
     auto const m = Gtk::TreeModelSort::create(peer_store_);
     for (auto const column : tr::app::PeerColumns) {
@@ -1174,12 +1137,6 @@ void DetailsDialog::Impl::peer_page_init(Glib::RefPtr<Gtk::Builder> const& build
     more_peer_details_check_->set_active(prefs_.get<bool>(TR_KEY_show_extra_peer_details));
     more_peer_details_check_->signal_toggled().connect(sigc::mem_fun(*this, &Impl::onMorePeerInfoToggled));
 }
-
-/****
-*****
-*****  TRACKER
-*****
-****/
 
 namespace
 {
@@ -1305,7 +1262,6 @@ void buildTrackerSummary(
     auto const dir_mark = text_dir_mark.at(static_cast<int>(direction));
     auto const host = tracker.host.sv();
 
-    // hostname
     gstr << dir_mark;
     gstr << (tracker.is_backup ? "<i>" : "<b>");
     gstr << Glib::Markup::escape_text(!key.empty() ? fmt::format("{:s} - {:s}", host, key) : std::string{ host });
@@ -1413,8 +1369,7 @@ namespace
 
 using tr::app::TrackerTextForm;
 
-// Takes trackers as text: new URLs to add, or a torrent's list to edit. Stays open until
-// the session takes the edit, so a bad line or a refused edit can be fixed.
+// stays open until the session takes the edit, so a bad line or a refused edit can be fixed
 class TrackersDialog : public Gtk::Dialog
 {
 public:
@@ -1623,10 +1578,6 @@ void DetailsDialog::Impl::tracker_page_init(Glib::RefPtr<Gtk::Builder> const& /*
     all_check_->signal_toggled().connect(sigc::mem_fun(*this, &Impl::onBackupToggled));
 }
 
-/****
-*****  DIALOG
-****/
-
 void DetailsDialog::Impl::refresh(tr::app::DetailsParts const& parts)
 {
     using tr::app::DetailsPart;
@@ -1764,7 +1715,6 @@ DetailsDialog::Impl::Impl(
     , file_label_(gtr_get_widget<Gtk::Label>(builder, "files_label"))
     , options_page_(gtr_get_widget<Gtk::Widget>(builder, "options_page_layout"))
 {
-    /* return saved window size */
     auto const width = prefs_.get<int>(TR_KEY_details_window_width);
     auto const height = prefs_.get<int>(TR_KEY_details_window_height);
 #if GTKMM_CHECK_VERSION(4, 0, 0)
@@ -1778,9 +1728,8 @@ DetailsDialog::Impl::Impl(
 
     dialog_.signal_response().connect(sigc::hide<0>(sigc::mem_fun(dialog_, &DetailsDialog::close)));
 
-    // Closing destroys the dialog, this Impl before its widgets, so commit the labels
-    // and take the focus off a spin while this lives: a spin, like the labels entry,
-    // commits typed text on focus-out.
+    // Closing destroys this Impl before its widgets, so commit while it lives.
+    // A spin, like the labels entry, commits typed text on focus-out.
     gtr_window_on_close(dialog_, [this] {
         commitLabels();
         dialog_.unset_focus();

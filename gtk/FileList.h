@@ -38,9 +38,8 @@ public:
     FileList& operator=(FileList const&) = delete;
     ~FileList() override;
 
-    // Shows the files of the details dialog's one torrent as the session last sent them,
-    // or none while it shows several. The dialog calls this whenever they may have changed;
-    // until the session answers the user's edits, the list keeps showing them.
+    // shows the one torrent's files as the session last sent them, or none while the details dialog
+    // shows several; until the session answers the user's edits, the list keeps showing them
     void update();
 
     // Drops the rows, e.g. when the details dialog shows other torrents, so that

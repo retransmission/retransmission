@@ -53,13 +53,11 @@ signals:
     void openRequested(std::string const& subpath, tr::app::PathKind kind);
 
 protected:
-    // QWidget
     void resizeEvent(QResizeEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
 
-    // QAbstractItemView
     bool edit(QModelIndex const& index, EditTrigger trigger, QEvent* event) override;
 
 private slots:

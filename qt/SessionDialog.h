@@ -26,7 +26,6 @@ public:
     SessionDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* parent = nullptr);
 
 public slots:
-    // QDialog
     void accept() override;
 
 private slots:

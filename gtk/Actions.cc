@@ -68,7 +68,6 @@ void toggle_pref_cb(Gio::SimpleAction& action, gpointer prefs_key)
     myPrefs->set(GPOINTER_TO_INT(prefs_key), val);
 }
 
-// action-name, prefs_name
 constexpr auto PrefToggleEntries = std::to_array<std::pair<std::string_view, tr_quark>>({
     { "alt-speed-enabled"sv, TR_KEY_alt_speed_enabled },
     { "compact-view"sv, TR_KEY_compact_view },
@@ -166,10 +165,6 @@ Glib::RefPtr<Gio::SimpleActionGroup> gtr_actions_init(
 
     return action_group;
 }
-
-/****
-*****
-****/
 
 namespace
 {

@@ -61,9 +61,8 @@ public:
         return tray_icon_;
     }
 
-    // Bring the window up from wherever it is: hidden to the tray, minimized, or behind another.
-    // `activation_token` is the caller's pass for taking focus; without one the
-    // compositor may leave the window unfocused. See tr::interop::activation_token().
+    // from hidden, minimized or behind another window; without `activation_token`,
+    // the compositor may leave it unfocused (see tr::interop::activation_token())
     void presentWindow(QString const& activation_token = {});
 
     // Runs `action` on the selected torrents, if the selection enables it.
@@ -73,7 +72,6 @@ public slots:
     void openSession();
 
 protected:
-    // QWidget
     void closeEvent(QCloseEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
