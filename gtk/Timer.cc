@@ -7,8 +7,11 @@
 
 #include <glibmm/main.h>
 
+#include <algorithm> // std::clamp
 #include <chrono>
+#include <cstdint> // int64_t
 #include <functional>
+#include <limits>
 #include <memory>
 #include <utility>
 
@@ -59,7 +62,7 @@ void GlibTimer::start()
     is_running_ = true;
     connection_ = Glib::signal_timeout().connect(
         [this, token = ++source_token_] { return on_timeout(token); },
-        static_cast<unsigned int>(interval_.count()));
+        static_cast<unsigned int>(std::clamp<int64_t>(interval_.count(), 0, std::numeric_limits<unsigned int>::max())));
 }
 
 std::chrono::milliseconds GlibTimer::interval() const noexcept

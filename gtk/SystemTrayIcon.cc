@@ -79,7 +79,7 @@ public:
     ~Impl();
 #endif
 
-    void refresh();
+    void refresh(tr::app::TransferStats const& stats);
     void set_shutting_down(std::string const& message);
     [[nodiscard]] bool is_shown() const;
 
@@ -87,7 +87,7 @@ private:
     static void activated();
     void popup(guint button, guint when);
 
-    [[nodiscard]] std::string make_tooltip_text() const;
+    [[nodiscard]] std::string make_tooltip_text(tr::app::TransferStats const& stats) const;
 
 private:
     tr::app::Session& core_;
@@ -110,7 +110,7 @@ SystemTrayIcon::Impl::~Impl()
     g_object_unref(indicator_);
 }
 
-void SystemTrayIcon::Impl::refresh()
+void SystemTrayIcon::Impl::refresh(tr::app::TransferStats const& /*stats*/)
 {
 }
 
@@ -151,9 +151,9 @@ void SystemTrayIcon::Impl::popup(guint /*button*/, guint /*when*/)
     menu_->popup_at_pointer(nullptr);
 }
 
-void SystemTrayIcon::Impl::refresh()
+void SystemTrayIcon::Impl::refresh(tr::app::TransferStats const& stats)
 {
-    icon_->set_tooltip_text(make_tooltip_text());
+    icon_->set_tooltip_text(make_tooltip_text(stats));
 }
 
 void SystemTrayIcon::Impl::set_shutting_down(std::string const& message)
@@ -191,10 +191,10 @@ SystemTrayIcon::SystemTrayIcon(Gtk::Window& main_window, tr::app::Session& core)
 
 SystemTrayIcon::~SystemTrayIcon() = default;
 
-void SystemTrayIcon::refresh()
+void SystemTrayIcon::refresh([[maybe_unused]] tr::app::TransferStats const& stats)
 {
 #if !defined(TR_SYS_TRAY_IMPL_NONE)
-    impl_->refresh();
+    impl_->refresh(stats);
 #endif
 }
 
@@ -256,11 +256,9 @@ SystemTrayIcon::Impl::Impl([[maybe_unused]] Gtk::Window& main_window, tr::app::S
 #endif
 }
 
-std::string SystemTrayIcon::Impl::make_tooltip_text() const
+std::string SystemTrayIcon::Impl::make_tooltip_text(tr::app::TransferStats const& stats) const
 {
     using tr::app::TrayTip;
-
-    auto const stats = tr::app::transfer_stats(core_.torrents());
 
     switch (tr::app::tray_tip(stats, core_.has_network_error())) {
     case TrayTip::NetworkError:

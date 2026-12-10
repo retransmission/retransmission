@@ -11,7 +11,6 @@
 
 #include <QtCore/QPointer>
 #include <QtCore/QStringList>
-#include <QtCore/QTimer>
 
 #include <QtWidgets/QMainWindow>
 #include <QtWidgets/QSystemTrayIcon>
@@ -20,7 +19,9 @@
 #include <libtransmission-app/torrent-actions.h>
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/transfer-stats.h>
+#include <libtransmission-app/window-refresh.h>
 
+#include "Timer.h"
 #include "TorrentFilter.h"
 #include "ui_MainWindow.h"
 
@@ -83,8 +84,6 @@ protected:
 private slots:
     void addTorrents(QStringList const& filenames);
     void newTorrent();
-    void onNetworkResponse();
-    void onRefreshTimer();
     void onSortModeChanged(QAction const* action);
     void onStatsModeChanged(QAction const* action);
     void openAbout();
@@ -102,8 +101,6 @@ private slots:
 private:
     [[nodiscard]] tr::app::TorrentList::Ids getSelectedTorrents() const;
     void removeTorrents(tr::app::TorrentList::Ids ids, bool delete_files);
-    void updateNetworkLabel();
-    void refreshSoon(int fields);
 
     [[nodiscard]] QMenu* createOptionsMenu();
     [[nodiscard]] QMenu* createStatsModeMenu();
@@ -137,35 +134,26 @@ private:
     TorrentFilter filter_model_;
     TorrentDelegate* torrent_delegate_ = {};
     TorrentDelegateMin* torrent_delegate_min_ = {};
-    QTimer network_timer_;
     QWidget* filter_bar_ = {};
     QAction* alt_speed_action_ = {};
     bool auto_add_clipboard_links_ = {};
     QStringList clipboard_processed_keys_;
+    bool header_refresh_pending_ = false;
 
     QString const show_options_checkbox_name_ = QStringLiteral("show-options-checkbox");
 
-    static constexpr auto RefreshTitle = 1 << 0;
-    static constexpr auto RefreshStatusBar = 1 << 1;
-    static constexpr auto RefreshTrayIcon = 1 << 2;
-    static constexpr auto RefreshTorrentViewHeader = 1 << 3;
-    static constexpr auto RefreshActionSensitivity = 1 << 4;
-    static constexpr auto RefreshIcon = 1 << 5;
-    int refresh_fields_ = {};
-    QTimer refresh_timer_;
-    sigslot::scoped_connection stats_connection_;
-    sigslot::scoped_connection source_changed_connection_;
+    QtTimerMaker timer_maker_;
+    tr::app::WindowRefresh window_refresh_{ session_, prefs_, timer_maker_, [this] { return getSelectedTorrents(); } };
+    sigslot::scoped_connection window_refresh_connection_;
     sigslot::scoped_connection credentials_rejected_connection_;
     sigslot::scoped_connection contended_connection_;
-    sigslot::scoped_connection stopped_connection_;
-    sigslot::scoped_connection type_changed_connection_;
-    sigslot::scoped_connection network_response_connection_;
     sigslot::scoped_connection prefs_connection_;
 
-    void onSessionSourceChanged();
-    void refreshDaemonIndicators();
+    // paints what `window_refresh_` names
+    void refreshWindow(tr::app::WindowParts parts);
     void refreshActionSensitivity();
     void refreshIcons();
+    void refreshNetworkIndicator() const;
     void refreshStatusBar(tr::app::TransferStats const& stats);
     void refreshTitle();
     void refreshTorrentViewHeader();

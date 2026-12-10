@@ -13,7 +13,8 @@
 
 #include <libtransmission/timer.h>
 
-// as with libtransmission's own timer: single-shot when new, and `start()` on a running timer does nothing
+// as with libtransmission's own timer: single-shot when new, and `start()` on a running timer does nothing;
+// an interval longer than a QTimer holds, about 24 days, fires at that limit
 class QtTimer final : public tr::Timer
 {
 public:

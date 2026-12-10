@@ -281,12 +281,6 @@ public:
     // thresholds, and each second of `LastResponded`.
     sigslot::signal<> connection_status_changed;
 
-    // after each remote reply, which may set or clear `network_error()`
-    [[nodiscard]] constexpr sigslot::signal<>& network_response() noexcept
-    {
-        return rpc_.network_response;
-    }
-
     // --- torrents
 
     // The session's torrents as last fetched. Views connect to its signals.

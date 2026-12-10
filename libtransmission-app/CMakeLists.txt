@@ -20,9 +20,9 @@ target_sources(${LIBNAME}
         converters.h
         dbus-peer-record.cc
         dbus-peer-record.h
-        enum-set.h
         display-modes.h
         duration.h
+        enum-set.h
         favicon-cache.cc
         favicon-cache.h
         file-tree.cc
@@ -99,7 +99,9 @@ target_sources(${LIBNAME}
         units.h
         watch-dir.cc
         watch-dir.h
-        window-presence.h)
+        window-presence.h
+        window-refresh.cc
+        window-refresh.h)
 
 target_include_directories(${LIBNAME}
     PUBLIC

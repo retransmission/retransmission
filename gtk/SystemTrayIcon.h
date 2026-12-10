@@ -15,6 +15,7 @@
 namespace tr::app
 {
 class Session;
+struct TransferStats;
 } // namespace tr::app
 
 class SystemTrayIcon
@@ -27,7 +28,8 @@ public:
     SystemTrayIcon& operator=(SystemTrayIcon const&) = delete;
     ~SystemTrayIcon();
 
-    void refresh();
+    // paints the tooltip for `stats`
+    void refresh(tr::app::TransferStats const& stats);
 
     // Whether the desktop shows the icon, so that clicking it can bring back a hidden window.
     [[nodiscard]] bool is_shown() const;

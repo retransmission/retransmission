@@ -175,12 +175,12 @@ void MainWindowTest::namesTheDaemonItIsConnectedTo()
     client->prefs.set(TR_KEY_remote_session_port, 9092);
     client->session.start();
 
-    QVERIFY(label.isVisibleTo(&client->window));
+    QTRY_VERIFY(label.isVisibleTo(&client->window));
     QTRY_VERIFY(client->window.windowTitle().endsWith(QStringLiteral(" - [::1]:9092")));
 
     // e.g. after the daemon rejected the credentials, while the user picks a session
     client->session.stop();
-    QVERIFY(!label.isVisibleTo(&client->window));
+    QTRY_VERIFY(!label.isVisibleTo(&client->window));
     QTRY_VERIFY(!client->window.windowTitle().contains(QStringLiteral("9092")));
 }
 

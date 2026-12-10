@@ -97,7 +97,7 @@ protected:
 
     [[nodiscard]] TorrentActions actions(std::vector<tr_torrent_id_t> const& selected) const
     {
-        return tr::app::torrent_actions(session_, selected, Now);
+        return tr::app::torrent_actions(session_, selected, Now).actions;
     }
 
     // the ids `action` handed the client, or nullopt if it didn't run there
@@ -219,6 +219,37 @@ TEST_F(AppTorrentActionsTest, reannounceNeedsOneTorrentThatCanAnnounceNow)
     EXPECT_FALSE(actions({ 2 }).contains(TorrentAction::Reannounce)); // too soon
     EXPECT_FALSE(actions({ 3 }).contains(TorrentAction::Reannounce)); // paused
     EXPECT_TRUE(actions({ 1, 2, 3 }).contains(TorrentAction::Reannounce));
+}
+
+TEST_F(AppTorrentActionsTest, theNextChangeIsTheFirstReannounce)
+{
+    set_torrents(
+        {
+            { .id = 1, .status = TR_STATUS_SEED, .manual_announce_time = Now },
+            { .id = 2, .status = TR_STATUS_SEED, .manual_announce_time = Now + 60 },
+            { .id = 3, .status = TR_STATUS_DOWNLOAD, .manual_announce_time = Now + 20 },
+            { .id = 4, .status = TR_STATUS_STOPPED, .manual_announce_time = Now + 10 },
+        });
+
+    auto const next_change = [this](std::vector<tr_torrent_id_t> const& selected) {
+        return tr::app::torrent_actions(session_, selected, Now).next_change;
+    };
+
+    EXPECT_EQ(Now + 60, next_change({ 2 }));
+    EXPECT_EQ(Now + 20, next_change({ 2, 3 }));
+    EXPECT_EQ(Now + 20, next_change({ 2, 3, 4 })); // a paused torrent can't reannounce
+    EXPECT_EQ(std::nullopt, next_change({ 4 }));
+    EXPECT_EQ(std::nullopt, next_change({ 1, 2 })); // Reannounce is on already
+    EXPECT_EQ(std::nullopt, next_change({}));
+    EXPECT_EQ(std::nullopt, next_change({ 99 }));
+
+    // the moment it comes, Reannounce is on
+    auto const reannounce_at = [this](time_t const now) {
+        return tr::app::torrent_actions(session_, std::vector<tr_torrent_id_t>{ 3 }, now)
+            .actions.contains(TorrentAction::Reannounce);
+    };
+    EXPECT_FALSE(reannounce_at(Now + 19));
+    EXPECT_TRUE(reannounce_at(Now + 20));
 }
 
 TEST_F(AppTorrentActionsTest, openFolderAndCopyMagnetLinkNeedExactlyOneTorrent)
