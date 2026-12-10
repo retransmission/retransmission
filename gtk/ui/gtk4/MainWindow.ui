@@ -10,10 +10,8 @@
           <object class="GtkBox" id="toolbar">
             <property name="css-classes"><![CDATA[toolbar
 horizontal]]></property>
-            <property name="can-focus">1</property>
             <child>
               <object class="GtkButton" id="open_file_button">
-                <property name="focusable">1</property>
                 <property name="tooltip-text" translatable="yes">Open a torrent</property>
                 <property name="action-name">win.open-torrent</property>
                 <child>
@@ -39,7 +37,6 @@ horizontal]]></property>
             </child>
             <child>
               <object class="GtkButton" id="start_torrent_button">
-                <property name="focusable">1</property>
                 <property name="tooltip-text" translatable="yes">Start torrent</property>
                 <property name="action-name">win.torrent-start</property>
                 <property name="label" translatable="yes">_Start</property>
@@ -49,7 +46,6 @@ horizontal]]></property>
             </child>
             <child>
               <object class="GtkButton" id="pause_torrent_button">
-                <property name="focusable">1</property>
                 <property name="tooltip-text" translatable="yes">Pause torrent</property>
                 <property name="action-name">win.torrent-stop</property>
                 <property name="label" translatable="yes">_Pause</property>
@@ -59,7 +55,6 @@ horizontal]]></property>
             </child>
             <child>
               <object class="GtkButton" id="remove_torrent_button">
-                <property name="focusable">1</property>
                 <property name="tooltip-text" translatable="yes">Remove torrent</property>
                 <property name="action-name">win.remove-torrent</property>
                 <property name="label" translatable="yes">Remove torrent</property>
@@ -75,7 +70,6 @@ horizontal]]></property>
             </child>
             <child>
               <object class="GtkButton" id="torrent_properties_button">
-                <property name="focusable">1</property>
                 <property name="tooltip-text" translatable="yes">Torrent properties</property>
                 <property name="action-name">win.show-torrent-properties</property>
                 <child>
@@ -103,7 +97,6 @@ horizontal]]></property>
         </child>
         <child>
           <object class="gtkmm__CustomObject_9FilterBar" id="filterbar">
-            <property name="can-focus">1</property>
             <style>
               <class name="tr-pad-small"/>
             </style>
@@ -121,12 +114,10 @@ horizontal]]></property>
         <child>
           <object class="GtkScrolledWindow" id="torrents_view_scroll">
             <property name="vexpand">1</property>
-            <property name="focusable">1</property>
             <property name="hscrollbar-policy">never</property>
             <property name="has-frame">1</property>
             <property name="child">
               <object class="GtkListView" id="torrents_view">
-                <property name="focusable">1</property>
                 <property name="tab-behavior">item</property>
               </object>
             </property>
@@ -154,7 +145,6 @@ horizontal]]></property>
             </child>
             <child>
               <object class="GtkToggleButton" id="alt_speed_button">
-                <property name="focusable">1</property>
                 <property name="has-frame">0</property>
                 <property name="receives-default">1</property>
                 <child>
@@ -168,7 +158,6 @@ horizontal]]></property>
             <child>
               <object class="GtkButton" id="network_button">
                 <property name="visible">0</property>
-                <property name="focusable">1</property>
                 <property name="has-frame">0</property>
                 <property name="action-name">win.change-session</property>
                 <child>

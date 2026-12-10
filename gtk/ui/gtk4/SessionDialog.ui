@@ -20,7 +20,6 @@
                     <child>
                       <object class="GtkCheckButton" id="local_session_radio">
                         <property name="label" translatable="yes">Start _local session</property>
-                        <property name="focusable">1</property>
                         <property name="use-underline">1</property>
                         <property name="active">1</property>
                         <layout>
@@ -33,7 +32,6 @@
                     <child>
                       <object class="GtkCheckButton" id="remote_session_radio">
                         <property name="label" translatable="yes">Connect to _remote session</property>
-                        <property name="focusable">1</property>
                         <property name="use-underline">1</property>
                         <property name="group">local_session_radio</property>
                         <layout>
@@ -95,7 +93,6 @@
                     <child>
                       <object class="GtkCheckButton" id="https_check">
                         <property name="label" translatable="yes">Use HTTP_S</property>
-                        <property name="focusable">1</property>
                         <property name="use-underline">1</property>
                         <layout>
                           <property name="column">0</property>
@@ -107,7 +104,6 @@
                     <child>
                       <object class="GtkCheckButton" id="auth_check">
                         <property name="label" translatable="yes">_Authentication required</property>
-                        <property name="focusable">1</property>
                         <property name="use-underline">1</property>
                         <layout>
                           <property name="column">0</property>
@@ -203,7 +199,6 @@
         <child>
           <object class="GtkButton" id="cancel_button">
             <property name="label" translatable="yes">_Cancel</property>
-            <property name="focusable">1</property>
             <property name="receives-default">1</property>
             <property name="use-underline">1</property>
           </object>
@@ -211,7 +206,6 @@
         <child>
           <object class="GtkButton" id="connect_button">
             <property name="label" translatable="yes">C_onnect</property>
-            <property name="focusable">1</property>
             <property name="receives-default">1</property>
             <property name="use-underline">1</property>
           </object>

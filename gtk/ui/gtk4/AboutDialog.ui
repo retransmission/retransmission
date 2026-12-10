@@ -54,7 +54,6 @@
         <child>
           <object class="GtkButton" id="credits_button">
             <property name="label" translatable="yes">C_redits</property>
-            <property name="focusable">1</property>
             <property name="receives-default">1</property>
             <property name="use-underline">1</property>
           </object>
@@ -62,7 +61,6 @@
         <child>
           <object class="GtkButton" id="close_button">
             <property name="label" translatable="yes">_Close</property>
-            <property name="focusable">1</property>
             <property name="receives-default">1</property>
             <property name="use-underline">1</property>
           </object>
