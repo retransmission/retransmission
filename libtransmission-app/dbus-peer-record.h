@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -51,7 +52,7 @@ struct DBusPeerRecord {
     std::string bus_id;
 };
 
-// The file format itself. Clients call select_dbus_peer() and publish_dbus_peer() below
+// The file format itself. Clients call find_dbus_peer() and publish_dbus_peer() below
 // instead. These are declared so that tests can check the record grammar directly.
 // The two functions below cannot. They answer "nobody to call" for a malformed record
 // and for a departed one alike.
@@ -71,8 +72,8 @@ using DBusNameOwner = std::function<std::string(std::string_view name)>;
 
 // Whether the client `record` names answers ConfigDir() with a dir within
 // DBusPeerProbeTimeout, called on the record's own interface and path.
-// Supplied by the transport. select_dbus_peer() asks it only about a record
-// that cannot be placed on a bus, since a bus ID settles that without a call.
+// select_dbus_peer() asks it only about a record that cannot be placed on a bus,
+// since a bus ID settles that without a call.
 using DBusPeerProbe = std::function<bool(DBusPeerRecord const& record)>;
 
 // How long a launch gives a record that names no bus to prove it names a client. Such a
@@ -103,6 +104,33 @@ inline constexpr int DBusPeerProbeTimeoutMsec = static_cast<int>(std::chrono::mi
     std::string_view self,
     DBusNameOwner const& name_owner,
     DBusPeerProbe const& probe);
+
+// A client on D-Bus, called at the names its record gives, which need not be this build's own:
+// a client built from other sources names its own interface. The transport supplies how one call travels.
+class DBusPeer : public RemoteInstance
+{
+public:
+    // `timeout_msec` goes to every call: -1 for the binding's default, which a merely busy client must be given.
+    explicit DBusPeer(DBusPeerRecord record, int timeout_msec = -1) noexcept;
+
+    [[nodiscard]] std::string description() const override;
+
+protected:
+    DBusPeerRecord const record_;
+    int const timeout_msec_;
+};
+
+// the transport's `DBusPeer` for a record, with a call timeout
+using DBusPeerMaker = std::function<std::unique_ptr<DBusPeer>(DBusPeerRecord record, int timeout_msec)>;
+
+// The client running in `config_dir`, as `select_dbus_peer()` selects it, or null when there is none.
+// Its probe asks `make`'s peer for ConfigDir(), waiting `DBusPeerProbeTimeoutMsec`.
+[[nodiscard]] std::unique_ptr<Instance> find_dbus_peer(
+    std::string_view config_dir,
+    std::string_view bus_id,
+    std::string_view self,
+    DBusNameOwner const& name_owner,
+    DBusPeerMaker const& make);
 
 // Publishes this client in three steps, in this order:
 //  1. the object, so that once either name below resolves, there is something to answer with;
