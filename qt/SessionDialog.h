@@ -25,6 +25,9 @@ class SessionDialog : public BaseDialog
 public:
     SessionDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* parent = nullptr);
 
+    // Says that a local session can't start while another program uses its config dir.
+    void showConfigDirBusy();
+
 public slots:
     void accept() override;
 

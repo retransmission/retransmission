@@ -40,7 +40,7 @@ public:
     Application& operator=(Application const&) = delete;
     ~Application() override;
 
-    // another session holds the config dir; we give way rather than write over its files
+    // the last start found the config dir held by another process, so no session runs
     [[nodiscard]] bool configDirIsContended() const noexcept;
 
     friend void gtr_actions_handler(Glib::ustring const& action_name, gpointer user_data);

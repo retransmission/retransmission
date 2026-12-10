@@ -18,6 +18,10 @@
 #include <gtkmm/spinbutton.h>
 #include <gtkmm/widget.h>
 
+#include <glibmm/i18n.h>
+
+#include <fmt/format.h>
+
 #include <memory>
 #include <string>
 #include <vector>
@@ -31,6 +35,8 @@ public:
     Impl& operator=(Impl&&) = delete;
     Impl& operator=(Impl const&) = delete;
     ~Impl() = default;
+
+    void show_config_dir_busy() const;
 
 private:
     [[nodiscard]] tr::app::SessionSource source() const;
@@ -84,14 +90,36 @@ void SessionDialog::Impl::resensitize() const
 
 void SessionDialog::Impl::on_response(int const response)
 {
+    using SourceChange = tr::app::Session::SourceChange;
+
     if (response == TR_GTK_RESPONSE_TYPE(OK)) {
         port_spin_->update(); // a typed port counts before the spin button commits it
-        if (!core_.change_source(source())) {
+        switch (core_.change_source(source())) {
+        case SourceChange::Applied:
+            break;
+
+        case SourceChange::Invalid:
+        case SourceChange::ConfigDirTaken: // already said on this dialog
+            return;
+
+        case SourceChange::ConfigDirBusy:
+            show_config_dir_busy();
             return;
         }
     }
 
     dialog_.close();
+}
+
+void SessionDialog::Impl::show_config_dir_busy() const
+{
+    gtr_show_error(
+        dialog_,
+        _("Couldn't start the local session"),
+        fmt::format(
+            fmt::runtime(
+                _("Another program is already using '{path}'. Quit that program, or connect to it as a remote session.")),
+            fmt::arg("path", core_.config_dir())));
 }
 
 SessionDialog::Impl::Impl(
@@ -168,6 +196,11 @@ SessionDialog::SessionDialog(
 }
 
 SessionDialog::~SessionDialog() = default;
+
+void SessionDialog::show_config_dir_busy() const
+{
+    impl_->show_config_dir_busy();
+}
 
 std::unique_ptr<SessionDialog> SessionDialog::create(Gtk::Window& parent, tr::app::Session& core, tr::app::Prefs const& prefs)
 {

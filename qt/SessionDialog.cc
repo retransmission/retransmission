@@ -11,6 +11,7 @@
 #include <libtransmission-app/prefs.h>
 #include <libtransmission-app/session.h>
 
+#include "TrFormat.h"
 #include "Utils.h"
 
 tr::app::SessionSource SessionDialog::source() const
@@ -29,9 +30,31 @@ tr::app::SessionSource SessionDialog::source() const
 
 void SessionDialog::accept()
 {
-    if (session_.change_source(source())) {
+    using SourceChange = tr::app::Session::SourceChange;
+
+    switch (session_.change_source(source())) {
+    case SourceChange::Applied:
         BaseDialog::accept();
+        break;
+
+    case SourceChange::Invalid:
+    case SourceChange::ConfigDirTaken: // already said on this dialog
+        break;
+
+    case SourceChange::ConfigDirBusy:
+        showConfigDirBusy();
+        break;
     }
+}
+
+void SessionDialog::showConfigDirBusy()
+{
+    Utils::showError(
+        this,
+        tr("Couldn't start the local session"),
+        TR_FORMAT(
+            "Another program is already using '{path}'. Quit that program, or connect to it as a remote session.",
+            fmt::arg("path", session_.config_dir())));
 }
 
 void SessionDialog::resensitize() const
