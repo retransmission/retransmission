@@ -259,7 +259,7 @@ public:
     void set_torrents(std::vector<tr_torrent_id_t> torrent_ids);
 
     // redraws `parts`; with no torrent shown, they show none
-    void refresh(tr::app::DetailsParts const& parts = tr::app::DetailsParts::all());
+    void refresh(tr::app::DetailsParts const& parts = tr::app::AllDetailsParts);
 
 private:
     void info_page_init(Glib::RefPtr<Gtk::Builder> const& builder);
@@ -1003,7 +1003,7 @@ bool DetailsDialog::Impl::onPeerViewQueryTooltip(int x, int y, bool keyboard_tip
     std::ostringstream gstr;
     gstr << "<b>" << Glib::Markup::escape_text(name) << "</b>\n" << Glib::Markup::escape_text(peer.address) << "\n \n";
 
-    auto const flags = tr::app::PeerFlags::from_string(peer.flags);
+    auto const flags = tr::app::peer_flags(peer.flags);
     for (auto const& [flag, letter] : tr::app::PeerFlagLetters) {
         if (flags.contains(flag)) {
             gstr << letter << ": " << peer_flag_description(flag) << '\n';

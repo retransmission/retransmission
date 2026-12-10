@@ -7,7 +7,6 @@
 
 #include <chrono>
 #include <cstdint> // uint8_t
-#include <initializer_list>
 #include <iterator> // std::empty()
 #include <memory>
 #include <optional>
@@ -22,6 +21,7 @@
 #include "libtransmission/timer.h"
 #include "libtransmission/transmission.h" // tr_torrent_id_t
 
+#include "libtransmission-app/enum-set.h"
 #include "libtransmission-app/option-field.h"
 #include "libtransmission-app/session.h"
 #include "libtransmission-app/torrent-list.h"
@@ -121,50 +121,10 @@ enum class DetailsPart : uint8_t {
     Files,
 };
 
-class DetailsParts
-{
-public:
-    constexpr DetailsParts() noexcept = default;
+using DetailsParts = EnumSet<DetailsPart>;
 
-    constexpr DetailsParts(std::initializer_list<DetailsPart> const parts) noexcept
-    {
-        for (auto const part : parts) {
-            bits_ |= bit(part);
-        }
-    }
-
-    [[nodiscard]] static constexpr DetailsParts all() noexcept
-    {
-        return { DetailsPart::Title, DetailsPart::Info,     DetailsPart::Options,
-                 DetailsPart::Peers, DetailsPart::Trackers, DetailsPart::Files };
-    }
-
-    [[nodiscard]] constexpr bool contains(DetailsPart const part) const noexcept
-    {
-        return (bits_ & bit(part)) != 0U;
-    }
-
-    [[nodiscard]] constexpr bool empty() const noexcept
-    {
-        return bits_ == 0U;
-    }
-
-    constexpr DetailsParts& operator|=(DetailsParts const& that) noexcept
-    {
-        bits_ |= that.bits_;
-        return *this;
-    }
-
-    [[nodiscard]] constexpr bool operator==(DetailsParts const&) const noexcept = default;
-
-private:
-    [[nodiscard]] static constexpr uint8_t bit(DetailsPart const part) noexcept
-    {
-        return static_cast<uint8_t>(1U << static_cast<unsigned>(part));
-    }
-
-    uint8_t bits_ = 0U;
-};
+inline constexpr auto AllDetailsParts = DetailsParts{ DetailsPart::Title, DetailsPart::Info,     DetailsPart::Options,
+                                                      DetailsPart::Peers, DetailsPart::Trackers, DetailsPart::Files };
 
 // What a details dialog shows: some of the session's torrents, kept fresh with the
 // details key sets, and the dialog's edits to them that the session has yet to answer.

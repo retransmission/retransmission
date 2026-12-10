@@ -20,6 +20,7 @@
 
 using namespace std::literals;
 using tr::app::Peer;
+using tr::app::peer_flags;
 using tr::app::PeerAddressKey;
 using tr::app::PeerColumn;
 using tr::app::PeerFlag;
@@ -56,7 +57,7 @@ void expect_before(PeerListItem const& lo, PeerListItem const& hi, PeerColumn co
 TEST(PeerFlagsTest, decodesEachLetter)
 {
     for (auto const& [flag, letter] : PeerFlagLetters) {
-        auto const flags = PeerFlags::from_string(std::string_view{ &letter, 1U });
+        auto const flags = peer_flags(std::string_view{ &letter, 1U });
         EXPECT_TRUE(flags.contains(flag)) << letter;
         EXPECT_EQ(std::ranges::count_if(PeerFlagLetters, [&](auto const& entry) { return flags.contains(entry.first); }), 1)
             << letter;
@@ -72,13 +73,13 @@ TEST(PeerFlagsTest, lettersAreInFlagOrder)
 
 TEST(PeerFlagsTest, skipsUnknownLetters)
 {
-    EXPECT_TRUE(PeerFlags::from_string(""sv).empty());
-    EXPECT_TRUE(PeerFlags::from_string("Z!"sv).empty());
+    EXPECT_TRUE(peer_flags(""sv).empty());
+    EXPECT_TRUE(peer_flags("Z!"sv).empty());
 
     auto expected = PeerFlags{};
     expected.insert(PeerFlag::DownloadingFrom);
     expected.insert(PeerFlag::Encrypted);
-    EXPECT_EQ(PeerFlags::from_string("DZE"sv), expected);
+    EXPECT_EQ(peer_flags("DZE"sv), expected);
 }
 
 TEST(PeerAddressKeyTest, sortsIpv4ThenIpv6ThenText)
