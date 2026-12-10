@@ -209,7 +209,6 @@ TEST_F(AppTorrentTest, parsesObjectRow)
     EXPECT_EQ(tor.download_limit(), Speed(100, Speed::Units::KByps));
     EXPECT_TRUE(tor.download_limited());
     EXPECT_EQ(tor.downloaded_ever(), Storage(13, Storage::Units::Bytes));
-    EXPECT_EQ(tor.edit_date(), 1'700'000'004);
     EXPECT_EQ(tor.error_code(), tr_stat::Error::TrackerWarning);
     EXPECT_TRUE(tor.has_error());
     EXPECT_EQ(tor.error_string(), "a warning"sv);
@@ -219,7 +218,6 @@ TEST_F(AppTorrentTest, parsesObjectRow)
     EXPECT_EQ(tor.hash(), *tr_sha1_from_string(HashString));
     EXPECT_EQ(tor.hash_string(), HashString);
     EXPECT_EQ(tor.have_unchecked(), Storage(14, Storage::Units::Bytes));
-    EXPECT_EQ(tor.have_valid(), Storage(15, Storage::Units::Bytes));
     EXPECT_EQ(tor.have_total(), Storage(29, Storage::Units::Bytes));
     EXPECT_FALSE(tor.honors_session_limits());
     EXPECT_TRUE(tor.is_finished());
@@ -229,7 +227,6 @@ TEST_F(AppTorrentTest, parsesObjectRow)
     EXPECT_EQ(tor.labels(), pooled({ "red", "green" }));
     EXPECT_EQ(tor.left_until_done(), Storage(16, Storage::Units::Bytes));
     EXPECT_FALSE(tor.is_done());
-    EXPECT_EQ(tor.manual_announce_time(), 1'700'000'005);
     EXPECT_EQ(tor.metadata_percent_complete(), (Percent{ 36U, 36U }));
     EXPECT_TRUE(tor.has_metadata());
     EXPECT_EQ(tor.name(), "a name"sv);

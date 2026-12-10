@@ -1325,8 +1325,6 @@ void Session::import_session_info(tr_variant::Map const& args)
             return probe_session_type(id);
         }));
     }
-
-    session_updated();
 }
 
 Session::Type Session::probe_session_type(std::string_view const id)

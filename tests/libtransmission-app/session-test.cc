@@ -368,9 +368,6 @@ TEST_F(AppSessionTest, importingInfoReadsTheVersionAndType)
 
     EXPECT_TRUE(std::empty(session_.session_version()));
 
-    auto updates = 0;
-    auto const tag = session_.session_updated.connect_scoped([&updates] { ++updates; });
-
     // a session id is local while this machine holds its lock file
     auto const local_id = tr_session_id{ [] { return std::time(nullptr); } };
     auto args = tr_variant::Map{ 3U };
@@ -379,7 +376,6 @@ TEST_F(AppSessionTest, importingInfoReadsTheVersionAndType)
     args.insert_or_assign(TR_KEY_peer_limit_global, 123);
     session_.import_session_info(args);
 
-    EXPECT_EQ(1, updates);
     EXPECT_EQ("4.2.0", session_.session_version());
     EXPECT_TRUE(session_.is_local_filesystem());
     EXPECT_FALSE(session_.is_embedded());
@@ -392,7 +388,6 @@ TEST_F(AppSessionTest, importingInfoReadsTheVersionAndType)
     // without a session id the type is unknown, and a reply without a version keeps the old one
     session_.set_session_type(Session::Type::Local);
     session_.import_session_info(tr_variant::Map{});
-    EXPECT_EQ(3, updates);
     EXPECT_FALSE(session_.is_local_filesystem());
     EXPECT_FALSE(session_.is_embedded());
     EXPECT_EQ("4.2.0", session_.session_version());
@@ -1817,14 +1812,9 @@ TEST_F(AppSessionRpcTest, refreshSessionInfoImportsTheReply)
     tr_sessionSetPeerLimit(core_, session_limit);
     ASSERT_TRUE(loop_.pump_until([this] { return tr_sessionGetPeerLimit(core_) == session_limit; }));
 
-    auto updates = 0;
-    auto const tag = session_.session_updated.connect_scoped([&updates] { ++updates; });
-
     session_.refresh_session_info();
-    ASSERT_TRUE(loop_.pump_until([&updates] { return updates > 0; }));
-    EXPECT_EQ(1, updates);
+    ASSERT_TRUE(loop_.pump_until([this] { return !std::empty(session_.session_version()); }));
     EXPECT_EQ(session_limit, prefs_.get<size_t>(TR_KEY_peer_limit_global));
-    EXPECT_FALSE(std::empty(session_.session_version()));
     EXPECT_FALSE(session_.is_embedded());
 }
 
@@ -2744,16 +2734,13 @@ TEST_F(AppSessionLifecycleTest, aBlocklistUpdateReportsTheRuleCountAndRefreshesT
     start_on(server);
     loop_.drain(); // the new source's first refresh
 
-    auto refreshed = false;
-    auto const refreshed_connection = session_.session_updated.connect_scoped([&refreshed] { refreshed = true; });
     auto changes = 0;
     auto const changed_connection = session_.blocklist_update_changed.connect_scoped([&changes] { ++changes; });
     session_.update_blocklist();
     EXPECT_TRUE(session_.blocklist_update_pending());
     EXPECT_EQ(1, changes);
 
-    EXPECT_TRUE(loop_.pump_until([&refreshed] { return refreshed; }));
-    EXPECT_FALSE(session_.blocklist_update_pending());
+    EXPECT_TRUE(loop_.pump_until([this] { return !session_.blocklist_update_pending(); }));
     EXPECT_EQ(2, changes);
     EXPECT_EQ(std::vector<int64_t>{ 42 }, updated_);
     EXPECT_TRUE(std::empty(failed_));
@@ -3208,10 +3195,8 @@ TEST_F(AppSessionLifecycleTest, stopForgetsTheSessionsInfoAndTorrents)
     };
     start_on(server);
 
-    auto updates = 0;
-    auto const updated_connection = session_.session_updated.connect_scoped([&updates] { ++updates; });
     session_.refresh_session_info();
-    ASSERT_TRUE(loop_.pump_until([&updates] { return updates > 0; }));
+    ASSERT_TRUE(loop_.pump_until([this] { return !std::empty(session_.session_version()); }));
     EXPECT_EQ(42, session_.blocklist_info().rule_count);
     EXPECT_EQ(Session::BlocklistInfo::Updated::At, session_.blocklist_info().updated);
     EXPECT_EQ("9.9.9"sv, session_.session_version());
