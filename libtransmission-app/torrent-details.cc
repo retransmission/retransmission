@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple> // std::ignore
 #include <utility>
 #include <vector>
 
@@ -146,6 +147,7 @@ bool TorrentDetails::set_ids(Ids ids)
     }
 
     ids_ = std::move(ids);
+    pending_.clear(); // they edit other torrents
     session_.refresh_torrents(ids_, TorrentKeySet::DetailAll);
     files_.follow();
     ids_changed();
@@ -181,7 +183,7 @@ Torrent const* TorrentDetails::single_torrent() const noexcept
 std::optional<TorrentOptions> TorrentDetails::options() const
 {
     // a pending set's re-fetch would show the edit; until then, the list has the old values
-    if (edits_pending()) {
+    if (edits_pending(DetailsPart::Options)) {
         return {};
     }
 
@@ -236,7 +238,8 @@ void TorrentDetails::set_labels(LabelsField& field, std::string_view const text)
     }
 
     if (auto const labels = field.commit(text)) {
-        set_torrents(TR_KEY_labels, *labels);
+        // nothing holds for it: the labels field keeps what the user typed
+        std::ignore = session_.set_torrents(ids_, TR_KEY_labels, *labels);
     }
 }
 
@@ -264,26 +267,25 @@ void TorrentDetails::poll()
     notify(DetailsParts{ DetailsPart::Info, DetailsPart::Trackers });
 }
 
-void TorrentDetails::track(Session::Tag const tag)
-{
-    // 0 means nothing was sent, and never fires
-    if (tag != Session::Tag{}) {
-        pending_.push_back(tag);
-    }
-}
-
 void TorrentDetails::on_set_done(Session::Tag const tag)
 {
+    auto const done = std::ranges::find(pending_, tag, &Edit::tag);
+    if (done == std::end(pending_)) {
+        return;
+    }
+
     // The list now holds the set's result or, after a failure, the old values; either way
-    // the editable widgets may differ from it, so redraw them even when no field changed.
-    if (std::erase(pending_, tag) > 0U && !edits_pending()) {
-        notify(AllDetailsParts);
+    // the part's editable widgets may differ from it, so redraw them even when no field changed.
+    auto const part = done->part;
+    pending_.erase(done);
+    if (!edits_pending(part)) {
+        notify(DetailsParts{ part });
     }
 }
 
 void TorrentDetails::on_stopped()
 {
-    if (std::empty(ids_) && !edits_pending()) {
+    if (std::empty(ids_)) {
         return; // the view shows nothing already
     }
 

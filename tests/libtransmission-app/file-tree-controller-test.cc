@@ -37,6 +37,7 @@ namespace
 {
 
 using namespace std::literals;
+using tr::app::DetailsPart;
 using tr::app::FileTree;
 using tr::app::FileTreeController;
 using tr::app::Session;
@@ -211,7 +212,7 @@ TEST_F(AppFileTreeControllerTest, editsGoToTheSessionAndHoldUntilItAnswers)
     EXPECT_EQ(std::vector<std::string>{ "changed" }, fired.events);
     EXPECT_EQ((std::vector{ alpha, two }), fired.last_changes.values);
     EXPECT_EQ(std::optional{ false }, tree.node(two).wanted);
-    EXPECT_TRUE(details.edits_pending());
+    EXPECT_TRUE(details.edits_pending(DetailsPart::Files));
 
     // a fetch sent before the edit carries the old choice, so the row keeps the user's
     update_list(make_list(
@@ -230,8 +231,45 @@ TEST_F(AppFileTreeControllerTest, editsGoToTheSessionAndHoldUntilItAnswers)
 
     // Answered, the rows show the session's files: this one's re-fetch left them as they were.
     ASSERT_TRUE(loop_.pump_until([&sets_done] { return sets_done == 1U; }));
-    EXPECT_FALSE(details.edits_pending());
+    EXPECT_FALSE(details.edits_pending(DetailsPart::Files));
     EXPECT_EQ(std::optional{ true }, tree.node(two).wanted);
+}
+
+// Only the shown torrent's file edits hold its files' values: not an edit to the Options tab,
+// nor a file edit to the torrent shown before.
+TEST_F(AppFileTreeControllerTest, onlyTheShownTorrentsFileEditsHoldItsValues)
+{
+    update_list(make_list(
+        make_row(1, kv(TR_KEY_files, make_list(make_file_row("alpha/one"sv, 10), make_file_row("alpha/two"sv, 20)))),
+        make_row(2, kv(TR_KEY_files, make_list(make_file_row("bravo/one"sv, 10), make_file_row("bravo/two"sv, 20))))));
+
+    // the session changes a file's wanted on its own
+    auto const unwanted_second = [](std::string_view const first, std::string_view const second) {
+        auto file = make_file_row(second, 20);
+        file.try_emplace(TR_KEY_wanted, false);
+        return make_list(make_file_row(first, 10), std::move(file));
+    };
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    server_.answer_nothing(); // every edit stays pending
+    auto& files = details.files();
+
+    details.set_torrents(TR_KEY_peer_limit, 7);
+    ASSERT_TRUE(details.edits_pending(DetailsPart::Options));
+    EXPECT_FALSE(details.edits_pending(DetailsPart::Files));
+    update_list(make_list(make_row(1, kv(TR_KEY_files, unwanted_second("alpha/one"sv, "alpha/two"sv)))));
+    EXPECT_FALSE(files.files()[1].wanted);
+
+    auto const& tree = files.tree();
+    files.set_wanted(std::vector{ child(tree, child(tree, FileTree::Root, "alpha"sv), "one"sv) }, false);
+    EXPECT_TRUE(details.edits_pending(DetailsPart::Files));
+
+    details.set_ids({ 2 });
+    EXPECT_FALSE(details.edits_pending(DetailsPart::Files));
+    update_list(make_list(make_row(2, kv(TR_KEY_files, unwanted_second("bravo/one"sv, "bravo/two"sv)))));
+    EXPECT_EQ("bravo/two"sv, files.files()[1].name);
+    EXPECT_FALSE(files.files()[1].wanted);
 }
 
 TEST_F(AppFileTreeControllerTest, priorityAndMenuEditsSendTheFilesBelowTheRows)
