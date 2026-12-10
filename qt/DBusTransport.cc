@@ -9,8 +9,6 @@
 #include <string_view>
 #include <utility>
 
-#include <fmt/format.h>
-
 #include <QtCore/QString>
 #include <QtCore/QtDebug>
 
@@ -55,34 +53,19 @@ auto const ServiceName = QStringLiteral(TR_INTEROP_DBUS_SERVICE_NAME);
 auto const ObjectPath = QStringLiteral(TR_INTEROP_DBUS_OBJECT_PATH);
 // NOLINTEND(cert-err58-cpp)
 
-class DBusInstance final : public tr::interop::RemoteInstance
+class DBusInstance final : public tr::interop::DBusPeer
 {
 public:
-    // The interface and path are whatever the peer recorded, and need not be this build's own.
-    // A client built from other sources names its own interface, and we call whatever it named.
-    // `timeout_msec` is QtDBus's: -1 for its default, which a merely busy client must be given.
-    // answers_config_dir() is the one caller that shortens it.
-    DBusInstance(QString service, QString interface, QString path, int const timeout_msec = -1)
-        : service_{ std::move(service) }
-        , interface_{ std::move(interface) }
-        , path_{ std::move(path) }
-        , timeout_msec_{ timeout_msec }
-    {
-    }
-
-    [[nodiscard]] std::string description() const override
-    {
-        return fmt::format(
-            "D-Bus peer {:s} ({:s} {:s})",
-            service_.toStdString(),
-            interface_.toStdString(),
-            path_.toStdString());
-    }
+    using DBusPeer::DBusPeer;
 
 private:
     [[nodiscard]] QDBusMessage call(std::string_view const method, std::optional<std::string_view> const arg) const
     {
-        auto request = QDBusMessage::createMethodCall(service_, path_, interface_, Utils::qstringFromUtf8(method));
+        auto request = QDBusMessage::createMethodCall(
+            QString::fromStdString(record_.bus_name),
+            QString::fromStdString(record_.path),
+            QString::fromStdString(record_.interface),
+            Utils::qstringFromUtf8(method));
         if (arg) {
             request.setArguments({ Utils::qstringFromUtf8(*arg) });
         }
@@ -107,11 +90,6 @@ private:
         auto const reply = QDBusReply<QString>{ call(method, std::nullopt) };
         return reply.isValid() ? std::optional{ reply.value().toStdString() } : std::nullopt;
     }
-
-    QString const service_;
-    QString const interface_;
-    QString const path_;
-    int const timeout_msec_;
 };
 
 // The ID of the bus this connection is on, or empty if the bus driver did not say.
@@ -119,17 +97,6 @@ private:
 {
     auto* const iface = bus.interface();
     return iface != nullptr ? QDBusReply<QString>{ iface->call(QStringLiteral("GetId")) }.value().toStdString() : std::string{};
-}
-
-// The probe select_dbus_peer() runs on a record it cannot place on a bus: ConfigDir() at
-// the record's own names, waited on only briefly. See DBusPeerProbeTimeout.
-[[nodiscard]] bool answers_config_dir(tr::interop::DBusPeerRecord const& record)
-{
-    auto peer = DBusInstance{ QString::fromStdString(record.bus_name),
-                              QString::fromStdString(record.interface),
-                              QString::fromStdString(record.path),
-                              tr::interop::DBusPeerProbeTimeoutMsec };
-    return !peer.config_dir().empty();
 }
 
 } // namespace
@@ -171,7 +138,7 @@ std::unique_ptr<tr::interop::Instance> DBusTransport::find_other_instance()
         return {};
     }
 
-    auto const peer = tr::interop::select_dbus_peer(
+    return tr::interop::find_dbus_peer(
         config_dir_,
         bus_id(bus),
         bus.baseService().toStdString(),
@@ -181,16 +148,9 @@ std::unique_ptr<tr::interop::Instance> DBusTransport::find_other_instance()
                 QDBusReply<QString>{ iface->serviceOwner(Utils::qstringFromUtf8(name)) }.value().toStdString() :
                 std::string{};
         },
-        answers_config_dir);
-
-    if (!peer) {
-        return {};
-    }
-
-    return std::make_unique<DBusInstance>(
-        QString::fromStdString(peer->bus_name),
-        QString::fromStdString(peer->interface),
-        QString::fromStdString(peer->path));
+        [](tr::interop::DBusPeerRecord record, int const timeout_msec) {
+            return std::make_unique<DBusInstance>(std::move(record), timeout_msec);
+        });
 }
 
 namespace tr::interop

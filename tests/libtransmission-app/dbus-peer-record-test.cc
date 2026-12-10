@@ -5,6 +5,7 @@
 
 #include <array>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -428,6 +429,53 @@ TEST_F(DBusPeerRecordTest, callsAPeerAtTheNamesItRecorded)
     ASSERT_TRUE(peer.has_value());
     EXPECT_EQ("org.example.Client", peer->interface);
     EXPECT_EQ("/org/example/Client", peer->path);
+}
+
+namespace
+{
+
+// A transport's peer that answers ConfigDir() and nothing else.
+class ConfigDirPeer final : public interop::DBusPeer
+{
+public:
+    using DBusPeer::DBusPeer;
+
+private:
+    [[nodiscard]] interop::Reply call_bool(std::string_view /*method*/, std::optional<std::string_view> /*arg*/) override
+    {
+        return interop::Reply::Unanswered;
+    }
+
+    [[nodiscard]] std::optional<std::string> call_string(std::string_view /*method*/) override
+    {
+        return "/config";
+    }
+};
+
+} // namespace
+
+// The transport makes both the peer that the probe asks, which waits briefly, and the peer
+// that is found, which waits as long as the binding's default.
+TEST_F(DBusPeerRecordTest, findsAPeerThatTheTransportMakes)
+{
+    write_raw(sandboxDir(), "bus-name=:1.9\ninterface=org.example.Client\npath=/org/example/Client\n"sv);
+    auto bus = Bus{};
+    bus.give(":1.9", ":1.9");
+
+    auto timeouts = std::vector<int>{};
+    auto const peer = interop::find_dbus_peer(
+        sandboxDir(),
+        ThisBus,
+        Self,
+        bus.owner_lookup(),
+        [&timeouts](interop::DBusPeerRecord record, int const timeout_msec) {
+            timeouts.push_back(timeout_msec);
+            return std::make_unique<ConfigDirPeer>(std::move(record), timeout_msec);
+        });
+
+    ASSERT_NE(nullptr, peer);
+    EXPECT_EQ((std::vector{ interop::DBusPeerProbeTimeoutMsec, -1 }), timeouts);
+    EXPECT_EQ("D-Bus peer :1.9 (org.example.Client /org/example/Client)", peer->description());
 }
 
 } // namespace tr::test
