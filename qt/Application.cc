@@ -19,8 +19,9 @@
 #include <QtGui/QIcon>
 #include <QtGui/QPixmap>
 
-#include <QtWidgets/QMessageBox>
 #include <QtWidgets/QSystemTrayIcon>
+
+#include "SessionErrors.h"
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -47,6 +48,8 @@
 
 #include <libtransmission-app/closing-status.h>
 #include <libtransmission-app/notices.h>
+#include <libtransmission-app/prefs.h>
+#include <libtransmission-app/session.h>
 #include <libtransmission-app/startup-coordinator.h>
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/units.h>
@@ -55,9 +58,7 @@
 #include "Formatter.h"
 #include "MainWindow.h"
 #include "OptionsDialog.h"
-#include "Prefs.h"
 #include "QtCompat.h"
-#include "Session.h"
 #include "TorrentModel.h"
 #include "Utils.h"
 
@@ -167,7 +168,7 @@ QAccessibleInterface* accessibleFactory(QString const& className, QObject* objec
 } // namespace
 
 Application::Application(
-    Prefs& prefs,
+    tr::app::Prefs& prefs,
     std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator,
     bool minimized,
     QString const& config_dir,
@@ -191,7 +192,8 @@ Application::Application(
     QAccessible::installFactory(&accessibleFactory);
 #endif
 
-    session_ = std::make_unique<Session>(config_dir, prefs_, toolkit_);
+    session_ = std::make_unique<tr::app::Session>(config_dir.toStdString(), prefs_, toolkit_);
+    session_errors_ = std::make_unique<SessionErrors>(*session_);
     favicon_cache_ = std::make_unique<tr::app::FaviconCache<QPixmap>>(
         session_->torrents(),
         QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation).toStdString(),

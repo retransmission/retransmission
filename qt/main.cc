@@ -19,11 +19,12 @@
 #include <libtransmission-app/app.h>
 #include <libtransmission-app/interop.h>
 #include <libtransmission-app/prefs-form.h>
+#include <libtransmission-app/prefs.h>
 #include <libtransmission-app/startup-coordinator.h>
 
 #include "Application.h"
-#include "Prefs.h"
 #include "Utils.h"
+#include "VariantHelpers.h"
 
 using namespace std::string_view_literals;
 
@@ -231,7 +232,7 @@ int tr_main(int argc, char** argv)
         return *exit_code;
     }
 
-    auto prefs = Prefs{ config_dir };
+    auto prefs = tr::app::Prefs{ config_dir.toStdString() };
 
     if (!host.isNull()) {
         prefs.set(TR_KEY_remote_session_host, host);

@@ -17,16 +17,21 @@
 
 #include <libtransmission/types.h>
 
+#include <libtransmission-app/session.h>
+
 #include "FileTreeModel.h"
 #include "FreeSpaceLabel.h"
-#include "Session.h"
 #include "Utils.h"
 
 /***
 ****
 ***/
 
-OptionsDialog::OptionsDialog(Session& session, tr::app::AddData addme, tr::app::AddOptions const& preset, QWidget* const parent)
+OptionsDialog::OptionsDialog(
+    tr::app::Session& session,
+    tr::app::AddData addme,
+    tr::app::AddOptions const& preset,
+    QWidget* const parent)
     : BaseDialog{ parent }
     , session_{ session }
     , prompt_{ session, std::move(addme) }

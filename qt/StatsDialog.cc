@@ -10,12 +10,13 @@
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QPushButton>
 
+#include <libtransmission-app/session.h>
+
 #include "ColumnResizer.h"
 #include "Formatter.h"
-#include "Session.h"
 #include "TrFormat.h"
 
-StatsDialog::StatsDialog(Session& session, QWidget* parent)
+StatsDialog::StatsDialog(tr::app::Session& session, QWidget* parent)
     : BaseDialog{ parent }
     , session_{ session }
 {

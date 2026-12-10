@@ -8,9 +8,9 @@
 #include <QtWidgets/QPushButton>
 
 #include <libtransmission-app/option-ranges.h>
+#include <libtransmission-app/prefs.h>
+#include <libtransmission-app/session.h>
 
-#include "Prefs.h"
-#include "Session.h"
 #include "Utils.h"
 
 /***
@@ -57,7 +57,7 @@ void SessionDialog::resensitize() const
 ****
 ***/
 
-SessionDialog::SessionDialog(Session& session, Prefs& prefs, QWidget* parent)
+SessionDialog::SessionDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* parent)
     : BaseDialog{ parent }
     , session_{ session }
 {

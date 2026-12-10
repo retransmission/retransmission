@@ -16,10 +16,9 @@
 
 #include <libtransmission-app/session.h>
 
-#include "Session.h"
 #include "Utils.h"
 
-RelocateDialog::RelocateDialog(Session& session, tr::app::TorrentList::Ids ids, QWidget* const parent)
+RelocateDialog::RelocateDialog(tr::app::Session& session, tr::app::TorrentList::Ids ids, QWidget* const parent)
     : BaseDialog{ parent }
     , session_{ session }
     , ids_{ std::move(ids) }

@@ -10,17 +10,17 @@
 
 #include <QtCore/QString>
 
+#include <libtransmission-app/prefs.h>
 #include <libtransmission-app/torrent-filter.h>
 #include <libtransmission-app/torrent-sort.h>
 #include <libtransmission-app/torrent.h>
 
-#include "Prefs.h"
 #include "TorrentModel.h"
 #include "Utils.h"
 
 using tr::app::Torrent;
 
-TorrentFilter::TorrentFilter(Prefs const& prefs)
+TorrentFilter::TorrentFilter(tr::app::Prefs const& prefs)
     : sorter_{ prefs }
     , filter_{ prefs, [](std::string_view const text) { return Utils::qstringFromUtf8(text).toCaseFolded().toStdString(); } }
 {

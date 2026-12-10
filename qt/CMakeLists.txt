@@ -51,16 +51,15 @@ target_sources(${TR_NAME}-qt-lib
         OptionSpinBox.h
         PathButton.cc
         PathButton.h
-        Prefs.h
         PrefsDialog.cc
         PrefsDialog.h
         QtCompat.h
         RelocateDialog.cc
         RelocateDialog.h
-        Session.cc
-        Session.h
         SessionDialog.cc
         SessionDialog.h
+        SessionErrors.cc
+        SessionErrors.h
         Speed.h
         SqueezeLabel.cc
         SqueezeLabel.h
