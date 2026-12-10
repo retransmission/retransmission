@@ -19,8 +19,11 @@
 
 #include "libtransmission-app/add-data.h"
 #include "libtransmission-app/add-prompt.h"
+#include "libtransmission-app/file-tree.h"
 #include "libtransmission-app/rpc-client.h"
 #include "libtransmission-app/session.h"
+#include "libtransmission-app/torrent-keys.h"
+#include "libtransmission-app/torrent.h"
 
 #include "mock-rpc-server.h"
 #include "test-fixtures.h"
@@ -33,6 +36,7 @@ using Type = AddData::Type;
 namespace
 {
 
+auto constexpr Alice = "alice_in_wonderland_librivox_archive.torrent"sv;
 auto constexpr Arch = "archlinux-2025.05.01-x86_64.iso.torrent"sv;
 auto constexpr Debian = "debian-11.2.0-amd64-DVD-1.iso.torrent"sv;
 auto constexpr MagnetLink = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Example"sv;
@@ -256,6 +260,39 @@ TEST_F(AppAddPromptTest, acceptSendsTheAddWithTheUsersChoices)
     ASSERT_TRUE(loop_.pump_until([this] { return session_.torrents().size() == 1U; }));
     EXPECT_EQ(options.download_dir, session_.torrents()[0].download_dir());
     EXPECT_TRUE(loop_.pump_until([&source] { return !tr_sys_path_exists(source); }));
+}
+
+TEST_F(AppAddPromptTest, filesShowTheSourcesFilesAndTheAddTakesTheirChoices)
+{
+    auto prompt = AddPrompt{ session_, AddData{ copy_asset(Arch) } };
+    EXPECT_EQ(1U, std::size(prompt.files().files()));
+
+    prompt.set_source(copy_asset(Alice));
+    auto& files = prompt.files();
+    auto const n_files = std::size(files.files());
+    ASSERT_LT(1U, n_files);
+
+    // the user wants only the first file
+    auto const& tree = files.tree();
+    auto row = FileTree::Root;
+    for (auto id = FileTree::Id{ FileTree::Root + 1U }; id < tree.size(); ++id) {
+        if (tree.node(id).file == 0U) {
+            row = id;
+        }
+    }
+    ASSERT_NE(FileTree::Root, row);
+    files.want_only(std::vector{ row });
+
+    EXPECT_TRUE(prompt.accept({}, false));
+    ASSERT_TRUE(loop_.pump_until([this] { return session_.torrents().size() == 1U; }));
+
+    auto const id = session_.torrents()[0].id();
+    session_.refresh_torrents({ id }, TorrentKeySet::DetailAll);
+    ASSERT_TRUE(loop_.pump_until([this, n_files] { return std::size(session_.torrents()[0].files()) == n_files; }));
+    auto const& added = session_.torrents()[0].files();
+    for (size_t i = 0; i < n_files; ++i) {
+        EXPECT_EQ(i == 0U, added[i].wanted) << i;
+    }
 }
 
 TEST_F(AppAddPromptTest, anEndedPromptIgnoresItsUser)
