@@ -203,8 +203,6 @@ TrackerActions tracker_actions(
     return actions;
 }
 
-// ---
-
 TrackerEditor::TrackerEditor(Session& session)
     : session_{ session }
     , set_done_connection_{ session.torrent_set_done.connect_scoped(&TrackerEditor::on_set_done, this) }
@@ -244,8 +242,6 @@ void TrackerEditor::on_set_done(Session::Tag const tag, Session::SetResult const
     }
 }
 
-// ---
-
 TrackerTextForm::TrackerTextForm(Session& session, Mode const mode, std::span<Torrent const* const> const torrents)
     : session_{ session }
     , mode_{ mode }
@@ -282,8 +278,6 @@ std::variant<TrackerTextForm::Submitted, tr_announce_list::ParseError> TrackerTe
 
     return mode_ == Mode::Add ? Submitted::NothingNew : Submitted::Unchanged;
 }
-
-// ---
 
 TrackerRows::TrackerRows(Session& session, TorrentDetails const& details, Prefs const& prefs)
     : session_{ session }

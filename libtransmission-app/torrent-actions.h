@@ -20,8 +20,7 @@ namespace tr::app
 
 class Session;
 
-// The actions a client offers on its torrent list. Each is enabled while a torrent
-// is selected, unless its comment names another rule.
+// Each is enabled while a torrent is selected, unless its comment names another rule.
 // Each client keeps one table from its menu items, buttons and shortcuts to these.
 enum class TorrentAction : uint8_t {
     // the session's verbs, which `run_torrent_action()` runs on the selected torrents
@@ -57,14 +56,12 @@ static_assert(TorrentActionCount <= 32U); // see `EnumSet`
 // the torrent actions that are enabled for a selection
 using TorrentActions = EnumSet<TorrentAction>;
 
-// `selected`: the selected torrents' ids. An id that `session.torrents()` doesn't list is skipped.
-// `now`: the time at which Reannounce is decided.
+// skips ids that `session.torrents()` doesn't list; `now` decides Reannounce
 [[nodiscard]] TorrentActions torrent_actions(Session const& session, std::span<tr_torrent_id_t const> selected, time_t now);
 
-// Runs `action` on `selected` if `torrent_actions()` enables it now, and returns whether it ran.
-// The rule is checked here because a shortcut can fire before a client refreshes its menus.
-// A session verb runs here. Any other action is the client's: this calls `run_in_client` with
-// the selected torrents that the session lists, ascending.
+// Runs `action` only if `torrent_actions()` enables it now, and returns whether it ran: a shortcut can
+// fire before a client refreshes its menus.
+// Runs a session verb here; any other action calls `run_in_client` with the listed selection, ascending.
 bool run_torrent_action(
     Session& session,
     TorrentAction action,

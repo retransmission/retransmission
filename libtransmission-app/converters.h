@@ -17,9 +17,8 @@ TR_DECLARE_CONVERTER(tr::app::ShowMode)
 TR_DECLARE_CONVERTER(tr::app::SortMode)
 TR_DECLARE_CONVERTER(tr::app::StatsMode)
 
-// Bytes, and bytes per second: the units of `torrent_get`'s sizes and rates.
-// libtransmission declares no converters for these types because their units
-// vary by key, e.g. speed limits are in KB/s.
+// as bytes and bytes per second, `torrent_get`'s units for sizes and rates;
+// libtransmission declares none for these, since units vary by key, e.g. speed limits are KB/s
 TR_DECLARE_CONVERTER(tr::Values::Storage)
 TR_DECLARE_CONVERTER(tr::Values::Speed)
 

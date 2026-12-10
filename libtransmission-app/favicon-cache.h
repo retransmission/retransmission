@@ -42,7 +42,6 @@ public:
     FaviconFetcher& operator=(FaviconFetcher&&) = delete;
     FaviconFetcher& operator=(FaviconFetcher const&) = delete;
 
-    // the icon file's bytes that `sitename` has on disk; empty if none
     [[nodiscard]] std::string read_icon(std::string_view sitename) const;
 
     // The fetch of `sitename`'s icon ended, with or without one. Fired on the UI thread.
@@ -55,15 +54,9 @@ private:
 
 } // namespace detail
 
-/**
- * Each tracker site's icon, kept on disk across launches.
- *
- * A site's icon is fetched when `torrents` first lists a tracker on it, from
- * that tracker's host. Each site is asked once, and its answer, icon or none,
- * is remembered across launches. Views look icons up by sitename, and update
- * a site's icon on `site_answered`. An icon on disk is decoded when a view first
- * asks for it.
- */
+// Each tracker site's icon, kept on disk across launches. A site is asked once, from the host
+// of its first tracker in `torrents`, and its answer, icon or none, is remembered.
+// An icon on disk is decoded when a view first asks for it.
 template<typename Icon>
 class FaviconCache : private detail::FaviconFetcher
 {
@@ -74,8 +67,7 @@ public:
     // the icon in `bytes`, or a default `Icon` if they aren't one
     using Decode = std::function<Icon(std::string_view bytes)>;
 
-    // `run_on_ui_thread` queues a task for the UI thread's loop.
-    // A task that runs after the cache is destroyed does nothing.
+    // `run_on_ui_thread` queues a task for the UI thread's loop; one that runs after the cache is destroyed does nothing
     FaviconCache(
         TorrentList& torrents,
         std::string_view const user_cache_dir,
@@ -93,7 +85,6 @@ public:
     {
     }
 
-    // the icon of `sitename`; a default `Icon` until it is fetched, or if the site has none
     [[nodiscard]] Icon find(std::string_view const sitename) const
     {
         if (auto const iter = icons_.find(sitename); iter != std::end(icons_)) {
