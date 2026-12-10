@@ -25,6 +25,8 @@ target_sources(${LIBNAME}
         duration.h
         favicon-cache.cc
         favicon-cache.h
+        file-tree-controller.cc
+        file-tree-controller.h
         file-tree.cc
         file-tree.h
         filter-counts.cc
