@@ -22,8 +22,6 @@
 class QFileInfo;
 #endif
 
-class QModelIndex;
-
 class IconCache
 {
 public:

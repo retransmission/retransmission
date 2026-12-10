@@ -11,7 +11,6 @@
 
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QMessageBox>
-#include <QtWidgets/QStyle>
 
 #include <libtransmission/quark.h>
 

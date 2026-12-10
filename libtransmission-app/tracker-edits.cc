@@ -21,7 +21,6 @@
 #include "libtransmission/types.h" // tr_torrent_id_t
 
 #include "libtransmission-app/prefs.h"
-#include "libtransmission-app/rpc-client.h"
 #include "libtransmission-app/session.h"
 #include "libtransmission-app/torrent-details.h"
 #include "libtransmission-app/torrent-list.h"

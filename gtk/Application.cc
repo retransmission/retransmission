@@ -35,12 +35,10 @@
 #include <libtransmission-app/torrent-actions.h>
 #include <libtransmission-app/window-presence.h>
 
-#include <libtransmission/api-compat.h>
 #include <libtransmission/converters.h>
 #include <libtransmission/macros.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/transmission.h>
-#include <libtransmission/version.h>
 
 #include <gdkmm/display.h>
 #include <gtkmm/builder.h>

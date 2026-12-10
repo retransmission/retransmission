@@ -18,14 +18,11 @@
 
 #include <QtGui/QColor>
 #include <QtGui/QIcon>
-#include <QtGui/QPixmapCache>
 #include <QtGui/QTextCursor>
 
 #include <QtWidgets/QAbstractItemView>
 #include <QtWidgets/QApplication>
-#include <QtWidgets/QFileIconProvider>
 #include <QtWidgets/QHeaderView>
-#include <QtWidgets/QInputDialog>
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QPlainTextEdit>
 #include <QtWidgets/QSpinBox>
