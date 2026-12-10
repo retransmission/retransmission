@@ -20,7 +20,6 @@
 #include <libtransmission-app/rpc-whitelist.h>
 #include <libtransmission-app/session.h>
 
-#include <libtransmission/transmission.h>
 #include <libtransmission/types.h>
 
 #include <gtkmm/adjustment.h>
@@ -46,7 +45,6 @@
 #include <fmt/format.h>
 #include <sigslot/signal.hpp>
 
-#include <array>
 #include <chrono>
 #include <cstddef> // size_t
 #include <cstdint> // int64_t

@@ -14,7 +14,6 @@
 #include <libtransmission-app/session.h>
 #include <libtransmission-app/torrent-creator.h>
 
-#include <libtransmission/announce-list.h>
 #include <libtransmission/values.h>
 
 #include <gtkmm/adjustment.h>

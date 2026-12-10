@@ -19,8 +19,6 @@
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/torrent.h>
 
-#include <libtransmission/transmission.h>
-
 #include <gdkmm/pixbuf.h>
 #include <gtkmm/cellrendererpixbuf.h>
 #include <gtkmm/cellrenderertext.h>
