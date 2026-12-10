@@ -18,6 +18,7 @@ class QMenu;
 class QSortFilterProxyModel;
 
 class FileTreeDelegate;
+class FileTreeModel;
 
 namespace tr::app
 {
@@ -62,7 +63,10 @@ private:
     [[nodiscard]] std::vector<tr::app::FileTree::Id> selectedIds() const;
     [[nodiscard]] tr::app::FileTree::Id currentId() const;
 
-    tr::app::FileTreeController* files_ = {};
+    // nullptr before `setFiles()` and once the controller is gone
+    [[nodiscard]] tr::app::FileTreeController* files() const noexcept;
+
+    FileTreeModel* model_ = {};
     QSortFilterProxyModel* proxy_ = {};
     FileTreeDelegate* delegate_ = {};
 

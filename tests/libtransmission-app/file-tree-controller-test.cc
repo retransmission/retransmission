@@ -7,6 +7,7 @@
 #include <cstddef> // size_t
 #include <cstdint>
 #include <ctime>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -290,6 +291,17 @@ TEST_F(AppFileTreeControllerTest, renameSendsTheRowsPath)
     files.rename(FileTree::Root, "x");
     files.rename(99U, "x");
     EXPECT_TRUE(no_requests());
+}
+
+// a view can outlive its controller, and lets go of it then
+TEST(AppFileTreeControllerPreviewTest, destroyedFiresFromTheDestructor)
+{
+    auto files = std::make_unique<FileTreeController>();
+    auto fired = 0;
+    auto const tag = files->destroyed.connect_scoped([&fired] { ++fired; });
+
+    files.reset();
+    EXPECT_EQ(1, fired);
 }
 
 TEST(AppFileTreeControllerPreviewTest, keepsTheUsersEditsForTheAdd)

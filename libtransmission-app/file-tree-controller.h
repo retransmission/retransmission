@@ -27,7 +27,8 @@ class TorrentDetails;
 // What a file list shows, and where the user's edits to it go: the files of a details
 // dialog's one torrent, sent to the session, or of a torrent that an add dialog previews,
 // kept for the add. Knows no widgets: a view reads `tree()`, rebuilds its rows on `reset`,
-// and redraws the rows that `changed` names. No slot may destroy this object.
+// redraws the rows that `changed` names, and lets go of this on `destroyed`. No slot may
+// destroy this object.
 class FileTreeController
 {
 public:
@@ -41,7 +42,7 @@ public:
     // `details` owns this, and tells it when its torrents change.
     FileTreeController(Session& session, TorrentDetails& details) noexcept;
 
-    ~FileTreeController() = default;
+    ~FileTreeController();
     FileTreeController(FileTreeController&&) = delete;
     FileTreeController(FileTreeController const&) = delete;
     FileTreeController& operator=(FileTreeController&&) = delete;
@@ -99,6 +100,10 @@ public:
 
     // the rows that changed in place: the session's new values, or the user's edits
     sigslot::signal<FileTree::Changes const&> changed;
+
+    // Fires from the destructor. A view can outlive its controller: a dialog's widgets
+    // go after the dialog's members, and may still be handling events, e.g. a rename's.
+    sigslot::signal<> destroyed;
 
 private:
     friend class TorrentDetails;

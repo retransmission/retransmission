@@ -41,10 +41,11 @@ namespace
 
 FileTreeModel::FileTreeModel(tr::app::FileTreeController& files, QObject* const parent)
     : QAbstractItemModel{ parent }
-    , files_{ files }
+    , files_{ &files }
     , about_to_reset_tag_{ files.about_to_reset.connect_scoped([this] { beginResetModel(); }) }
     , reset_tag_{ files.reset.connect_scoped(&FileTreeModel::onReset, this) }
     , changed_tag_{ files.changed.connect_scoped(&FileTreeModel::onChanged, this) }
+    , destroyed_tag_{ files.destroyed.connect_scoped(&FileTreeModel::onDestroyed, this) }
 {
     cacheNames();
 }
@@ -164,7 +165,7 @@ Qt::ItemFlags FileTreeModel::flags(QModelIndex const& index) const
 
     int i(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
 
-    if (files_.can_rename() && index.column() == COL_NAME) {
+    if (files_->can_rename() && index.column() == COL_NAME) {
         i |= Qt::ItemIsEditable;
     }
 
@@ -177,8 +178,8 @@ Qt::ItemFlags FileTreeModel::flags(QModelIndex const& index) const
 
 bool FileTreeModel::setData(QModelIndex const& index, QVariant const& value, int role)
 {
-    if (role == Qt::EditRole && index.isValid()) {
-        files_.rename(idOf(index), value.toString().toStdString());
+    if (role == Qt::EditRole && index.isValid() && files_ != nullptr) {
+        files_->rename(idOf(index), value.toString().toStdString());
     }
 
     return false; // the session's re-fetch relabels the row
@@ -237,7 +238,7 @@ QModelIndex FileTreeModel::parent(QModelIndex const& child) const
 
 int FileTreeModel::rowCount(QModelIndex const& parent) const
 {
-    if (parent.isValid() && parent.column() != 0) {
+    if (files_ == nullptr || (parent.isValid() && parent.column() != 0)) {
         return 0;
     }
 
@@ -275,6 +276,14 @@ void FileTreeModel::onChanged(tr::app::FileTree::Changes const& changes)
     // a rename reaches the name column, which sorts the rows by default
     emitRowsChanged(changes.names, COL_NAME, COL_NAME);
     emitRowsChanged(changes.values, COL_SIZE, COL_PRIORITY);
+}
+
+void FileTreeModel::onDestroyed()
+{
+    beginResetModel();
+    files_ = nullptr;
+    names_.clear();
+    endResetModel();
 }
 
 void FileTreeModel::emitRowsChanged(std::span<Id const> const ids, int const first_column, int const last_column)

@@ -3,6 +3,7 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -119,6 +120,22 @@ private slots:
         auto const notes_progress = notes.siblingAtColumn(FileTreeModel::COL_PROGRESS);
         QVERIFY(notes_progress.data(FileTreeModel::ProgressRole).isValid());
         QCOMPARE(notes_progress.data(FileTreeModel::SortRole).toInt(), FileTree::progress_rank(Percent{ 50U, 200U }));
+    }
+
+    static void aModelOutlivingItsControllerIsEmpty()
+    {
+        auto files = std::make_unique<tr::app::FileTreeController>();
+        auto model = FileTreeModel{ *files };
+        auto const tester = QAbstractItemModelTester{ &model, QAbstractItemModelTester::FailureReportingMode::QtTest };
+        files->set_preview(make_files());
+        auto const bravo = child(model, {}, QStringLiteral("bravo"));
+        QVERIFY(bravo.isValid());
+
+        files.reset();
+        QCOMPARE(model.rowCount(), 0);
+
+        // e.g. a rename editor's commit while its dialog closes
+        QVERIFY(!model.setData(bravo, QStringLiteral("charlie")));
     }
 
     static void aPreviewsNamesAreNotEditable()

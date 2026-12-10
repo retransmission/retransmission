@@ -33,6 +33,11 @@ FileTreeController::FileTreeController(Session& session, TorrentDetails& details
 {
 }
 
+FileTreeController::~FileTreeController()
+{
+    destroyed();
+}
+
 Torrent const* FileTreeController::torrent() const noexcept
 {
     return details_ != nullptr ? details_->single_torrent() : nullptr;
