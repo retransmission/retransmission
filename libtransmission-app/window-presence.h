@@ -5,49 +5,30 @@
 
 #pragma once
 
-#include <cstdint>
-
 namespace tr::app
 {
 
-// Where a client's main window is.
-enum class WindowState : uint8_t {
-    Shown, // on screen, though maybe behind other windows
-    Minimized, // minimized to the taskbar or dock
-    Hidden, // neither on screen nor on the taskbar
-};
+// The main window hides only behind a tray icon that the desktop shows: `tray_shown`.
+// Without one the window stays, and closing it quits, as with the tray icon turned off.
+// Where it doesn't hide, a client presents it: shown, unminimized, raised and focused.
 
-// What happens to the main window.
-enum class WindowEvent : uint8_t {
-    Launch, // the app starts; the state is where it was asked to open, `Hidden` to start in the tray
-    TrayActivated, // a click on the tray icon, or its menu's item that shows the window
-    CloseRequested, // the window's close button, or anything else asking the window to close
-};
-
-// What a client does with its main window.
-enum class WindowPresence : uint8_t {
-    Present, // shown, unminimized, raised and focused
-    HideToTray, // hidden, leaving the tray icon to bring it back
-    Quit, // the app quits
-};
-
-// The window hides only behind a tray icon that the desktop shows: `tray_shown`.
-// Without one, closing the window quits, as it does with the tray icon turned off.
-[[nodiscard]] constexpr WindowPresence next_presence(
-    WindowState const state,
-    WindowEvent const event,
-    bool const tray_shown) noexcept
+// At launch, when `asked` to start as a tray icon alone
+[[nodiscard]] constexpr bool hides_at_launch(bool const asked, bool const tray_shown) noexcept
 {
-    switch (event) {
-    case WindowEvent::Launch:
-        return state == WindowState::Hidden && tray_shown ? WindowPresence::HideToTray : WindowPresence::Present;
-    case WindowEvent::TrayActivated:
-        return state == WindowState::Shown && tray_shown ? WindowPresence::HideToTray : WindowPresence::Present;
-    case WindowEvent::CloseRequested:
-        return tray_shown ? WindowPresence::HideToTray : WindowPresence::Quit;
-    }
+    return asked && tray_shown;
+}
 
-    return WindowPresence::Present;
+// On a click on the tray icon, or its menu's item that shows the window. `on_screen`: shown,
+// though maybe behind other windows; neither minimized nor hidden.
+[[nodiscard]] constexpr bool hides_on_tray_activation(bool const on_screen, bool const tray_shown) noexcept
+{
+    return on_screen && tray_shown;
+}
+
+// On the window's close button, or anything else asking the window to close; else the app quits
+[[nodiscard]] constexpr bool hides_on_close(bool const tray_shown) noexcept
+{
+    return tray_shown;
 }
 
 } // namespace tr::app
