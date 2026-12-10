@@ -120,7 +120,6 @@ struct TrackerStat {
     bool last_announce_succeeded = false;
     bool last_announce_timed_out = false;
     bool last_scrape_succeeded = false;
-    bool last_scrape_timed_out = false;
     bool sitename_is_derived = false; // from `announce`; set by Torrent, not by the session
 
     template<auto MemberPtr>
@@ -144,7 +143,6 @@ struct TrackerStat {
         Field<&TrackerStat::last_scrape_start_time>{ TR_KEY_last_scrape_start_time },
         Field<&TrackerStat::last_scrape_succeeded>{ TR_KEY_last_scrape_succeeded },
         Field<&TrackerStat::last_scrape_time>{ TR_KEY_last_scrape_time },
-        Field<&TrackerStat::last_scrape_timed_out>{ TR_KEY_last_scrape_timed_out },
         Field<&TrackerStat::leecher_count>{ TR_KEY_leecher_count },
         Field<&TrackerStat::next_announce_time>{ TR_KEY_next_announce_time },
         Field<&TrackerStat::next_scrape_time>{ TR_KEY_next_scrape_time },
@@ -456,11 +454,6 @@ public:
         return left_until_done_.is_zero();
     }
 
-    [[nodiscard]] constexpr auto have_valid() const noexcept
-    {
-        return have_valid_;
-    }
-
     [[nodiscard]] constexpr auto have_unchecked() const noexcept
     {
         return have_unchecked_;
@@ -685,19 +678,9 @@ public:
         return added_date_;
     }
 
-    [[nodiscard]] constexpr auto edit_date() const noexcept
-    {
-        return edit_date_;
-    }
-
     [[nodiscard]] constexpr auto start_date() const noexcept
     {
         return start_date_;
-    }
-
-    [[nodiscard]] constexpr auto manual_announce_time() const noexcept
-    {
-        return manual_announce_time_;
     }
 
     [[nodiscard]] constexpr bool can_manual_announce_at(time_t const now) const noexcept

@@ -78,7 +78,6 @@ TEST_F(AppSessionPollerTest, aStoppedSessionPausesTheTimerUntilANewSource)
 
     session_.stop();
     EXPECT_FALSE(timer.isRunning());
-    EXPECT_TRUE(poller.is_running());
 
     connect();
     session_.source_changed();
@@ -118,11 +117,9 @@ TEST_F(AppSessionPollerTest, startAndStopDriveOneRepeatingTimer)
     ASSERT_EQ(1U, std::size(timer_maker_.timers()));
     auto const& timer = *timer_maker_.timers().front();
     EXPECT_FALSE(timer.isRunning());
-    EXPECT_FALSE(poller.is_running());
 
     poller.start();
     EXPECT_TRUE(timer.isRunning());
-    EXPECT_TRUE(poller.is_running());
     EXPECT_TRUE(timer.is_repeating());
     EXPECT_EQ(3s, timer.interval());
 
@@ -131,7 +128,6 @@ TEST_F(AppSessionPollerTest, startAndStopDriveOneRepeatingTimer)
 
     poller.stop();
     EXPECT_FALSE(timer.isRunning());
-    EXPECT_FALSE(poller.is_running());
 }
 
 TEST_F(AppSessionPollerTest, theFirstTickIsAFullPoll)
@@ -226,7 +222,6 @@ TEST_F(AppSessionPollerTest, refreshNowWhileStoppedLeavesTheTimerAlone)
     EXPECT_EQ(0, timer.startCount());
     EXPECT_EQ(0, timer.stopCount());
     EXPECT_FALSE(timer.isRunning());
-    EXPECT_FALSE(poller.is_running());
 }
 
 TEST_F(AppSessionPollerTest, ticksBeforeTheClientStartsSendNothing)
@@ -235,7 +230,6 @@ TEST_F(AppSessionPollerTest, ticksBeforeTheClientStartsSendNothing)
     poller.start();
     auto updates = 0;
     auto const stats_connection = session_.stats_updated.connect_scoped([&updates] { ++updates; });
-    auto const info_connection = session_.session_updated.connect_scoped([&updates] { ++updates; });
 
     // the client answers each request with a network error, which ends its chain
     timer_maker_.timers().front()->fire();
@@ -243,6 +237,7 @@ TEST_F(AppSessionPollerTest, ticksBeforeTheClientStartsSendNothing)
 
     EXPECT_TRUE(std::empty(server_.request_bodies()));
     EXPECT_EQ(0U, std::size(session_.torrents()));
+    EXPECT_TRUE(std::empty(session_.session_version()));
     EXPECT_EQ(0, updates);
 }
 
