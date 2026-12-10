@@ -801,63 +801,9 @@ void Session::send_torrent_verb(tr_quark const method, Ids ids)
     }
 }
 
-void Session::start_torrents(Ids ids)
+void Session::send_torrent_verb_to_all(tr_quark const method)
 {
-    send_torrent_verb(TR_KEY_torrent_start, std::move(ids));
-}
-
-void Session::start_torrents_now(Ids ids)
-{
-    send_torrent_verb(TR_KEY_torrent_start_now, std::move(ids));
-}
-
-void Session::stop_torrents(Ids ids)
-{
-    send_torrent_verb(TR_KEY_torrent_stop, std::move(ids));
-}
-
-void Session::start_all_torrents()
-{
-    send_torrent_verb(TR_KEY_torrent_start, TorrentScope::all());
-}
-
-void Session::stop_all_torrents()
-{
-    send_torrent_verb(TR_KEY_torrent_stop, TorrentScope::all());
-}
-
-void Session::verify_torrents(Ids ids)
-{
-    std::erase_if(ids, [this](tr_torrent_id_t const id) {
-        auto const* const tor = torrents().find(id);
-        return tor != nullptr && !tor->can_verify();
-    });
-    send_torrent_verb(TR_KEY_torrent_verify, std::move(ids));
-}
-
-void Session::reannounce_torrents(Ids ids)
-{
-    send_torrent_verb(TR_KEY_torrent_reannounce, std::move(ids));
-}
-
-void Session::queue_move_top(Ids ids)
-{
-    send_torrent_verb(TR_KEY_queue_move_top, std::move(ids));
-}
-
-void Session::queue_move_up(Ids ids)
-{
-    send_torrent_verb(TR_KEY_queue_move_up, std::move(ids));
-}
-
-void Session::queue_move_down(Ids ids)
-{
-    send_torrent_verb(TR_KEY_queue_move_down, std::move(ids));
-}
-
-void Session::queue_move_bottom(Ids ids)
-{
-    send_torrent_verb(TR_KEY_queue_move_bottom, std::move(ids));
+    send_torrent_verb(method, TorrentScope::all());
 }
 
 void Session::remove_torrents(Ids ids, bool const delete_local_data)
