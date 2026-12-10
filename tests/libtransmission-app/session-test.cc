@@ -3347,6 +3347,23 @@ TEST_F(AppSessionLifecycleTest, changeSourceRefusesALocalSessionWhileAnotherProc
     EXPECT_TRUE(session_.is_embedded());
 }
 
+// e.g. a daemon started on the dir while this client ran a remote session: its settings.json is the daemon's
+TEST_F(AppSessionLifecycleTest, aRefusedSwitchLeavesTheHeldConfigDirsSettingsAlone)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_on(server);
+    auto const holder = hold_config_dir();
+    auto const before = settings_file();
+
+    auto source = SessionSource::from_prefs(prefs_);
+    source.remote = false;
+    ASSERT_EQ(SourceChange::ConfigDirBusy, session_.change_source(source));
+    prefs_.set(TR_KEY_show_toolbar, !prefs_.get<bool>(TR_KEY_show_toolbar));
+    session_.shut_down();
+
+    EXPECT_EQ(before, settings_file());
+}
+
 // e.g. a first launch's connection dialog: nothing starts
 TEST_F(AppSessionLifecycleTest, changeSourceRefusesALocalSessionWithNoSessionRunning)
 {

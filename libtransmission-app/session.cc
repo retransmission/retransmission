@@ -461,6 +461,7 @@ Session::SourceChange Session::change_source(SessionSource const& source)
     // Asked before the stop, so that a refusal leaves the running session alone. While this
     // Session's own embedded session closes, it holds the dir, and the start waits for the close.
     if (!unchanged && !source.remote && !is_closing() && tr_configDirIsContended(config_dir_)) {
+        settings_are_elsewhere_ = true;
         return SourceChange::ConfigDirBusy;
     }
 
