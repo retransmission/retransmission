@@ -3,13 +3,11 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
-#include "Session.h"
+#include "SessionErrors.h"
 
 #include <string_view>
 
 #include <fmt/format.h>
-
-#include <QtGui/QClipboard>
 
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QMessageBox>
@@ -19,7 +17,6 @@
 
 #include <libtransmission-app/rpc-client.h>
 
-#include "Prefs.h"
 #include "TrFormat.h"
 #include "Utils.h"
 
@@ -39,34 +36,15 @@ namespace
 
 } // namespace
 
-/***
-****
-***/
-
-void Session::copyMagnetLinkToClipboard(int const torrent_id)
+SessionErrors::SessionErrors(tr::app::Session& session)
+    : connections_{ session.torrent_rename_failed.connect_scoped(&SessionErrors::onRenameFailed),
+                    session.torrent_location_failed.connect_scoped(&SessionErrors::onLocationFailed),
+                    session.session_stats_reset_failed.connect_scoped(&SessionErrors::onStatsResetFailed),
+                    session.torrent_add_report.connect_scoped(&SessionErrors::onAddReport) }
 {
-    fetch_magnet_link(torrent_id, [](std::string_view const link) {
-        QApplication::clipboard()->setText(Utils::qstringFromUtf8(link));
-    });
 }
 
-/***
-****
-***/
-
-Session::Session(QString const& config_dir, Prefs& prefs, tr::app::Toolkit& toolkit)
-    : tr::app::Session{ config_dir.toStdString(), prefs, toolkit }
-{
-    rename_failed_connection_ = torrent_rename_failed.connect_scoped(&Session::onRenameFailed, this);
-    location_failed_connection_ = torrent_location_failed.connect_scoped(&Session::onLocationFailed, this);
-    stats_reset_failed_connection_ = session_stats_reset_failed.connect_scoped(&Session::onStatsResetFailed, this);
-    add_report_connection_ = torrent_add_report.connect_scoped(&Session::onAddReport, this);
-    network_response_connection_ = network_response().connect_scoped([this] { emit networkResponse(); });
-}
-
-Session::~Session() = default;
-
-QString Session::errorText(tr::app::RequestError const& error)
+QString SessionErrors::errorText(tr::app::RequestError const& error)
 {
     using Kind = tr::app::RequestError::Kind;
 
@@ -102,7 +80,7 @@ QString Session::errorText(tr::app::RequestError const& error)
 
 // ---
 
-void Session::onRenameFailed(RenameError const& error) const
+void SessionErrors::onRenameFailed(tr::app::Session::RenameError const& error)
 {
     auto const summary = TR_FORMAT(
         R"(Unable to rename "{old_path}" as "{path}": {error}.)",
@@ -113,18 +91,18 @@ void Session::onRenameFailed(RenameError const& error) const
     showMessage(QMessageBox::Information, tr("Error Renaming Path"), headlineAndBody(summary, advice));
 }
 
-void Session::onLocationFailed(LocationError const& error) const
+void SessionErrors::onLocationFailed(tr::app::Session::LocationError const& error)
 {
     auto const text = headlineAndBody(errorText(error.error), Utils::qstringFromUtf8(error.location));
     showMessage(QMessageBox::Warning, tr("Error Setting Location"), text);
 }
 
-void Session::onStatsResetFailed(tr::app::RequestError const& error) const
+void SessionErrors::onStatsResetFailed(tr::app::RequestError const& error)
 {
     showMessage(QMessageBox::Warning, tr("Statistics"), headlineAndBody(tr("Couldn't reset statistics"), errorText(error)));
 }
 
-void Session::showMessage(QMessageBox::Icon const icon, QString const& title, QString const& text, QString const& detail) const
+void SessionErrors::showMessage(QMessageBox::Icon const icon, QString const& title, QString const& text, QString const& detail)
 {
     auto* const d = new QMessageBox{ icon, title, text, QMessageBox::Close, QApplication::activeWindow() };
     d->setTextFormat(Qt::RichText);
@@ -137,7 +115,7 @@ void Session::showMessage(QMessageBox::Icon const icon, QString const& title, QS
 ****
 ***/
 
-void Session::onAddReport(AddReport const& report) const
+void SessionErrors::onAddReport(tr::app::Session::AddReport const& report)
 {
     // One box per list. A lone entry is the box's text; several are a count, with the entries as its details.
 

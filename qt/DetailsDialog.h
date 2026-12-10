@@ -19,6 +19,7 @@
 #include <libtransmission-app/open-path.h> // PathKind
 #include <libtransmission-app/peer-list.h>
 #include <libtransmission-app/rpc-client.h> // RequestError
+#include <libtransmission-app/session.h>
 #include <libtransmission-app/torrent-details.h>
 #include <libtransmission-app/torrent-info.h>
 #include <libtransmission-app/torrent-list.h>
@@ -26,13 +27,16 @@
 #include <libtransmission-app/tracker-edits.h>
 
 #include "BaseDialog.h"
-#include "Session.h"
 #include "Timer.h"
 #include "ui_DetailsDialog.h"
 
 class QResizeEvent;
 
+namespace tr::app
+{
 class Prefs;
+} // namespace tr::app
+
 class TrackerDelegate;
 
 class DetailsDialog : public BaseDialog
@@ -40,7 +44,7 @@ class DetailsDialog : public BaseDialog
     Q_OBJECT
 
 public:
-    DetailsDialog(Session& session, Prefs& prefs, QWidget* parent = nullptr);
+    DetailsDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* parent = nullptr);
     DetailsDialog(DetailsDialog&&) = delete;
     DetailsDialog(DetailsDialog const&) = delete;
     DetailsDialog& operator=(DetailsDialog&&) = delete;
@@ -117,8 +121,8 @@ private slots:
     void onIdleLimitChanged();
 
 private:
-    Session& session_;
-    Prefs& prefs_;
+    tr::app::Session& session_;
+    tr::app::Prefs& prefs_;
 
     QtTimerMaker timer_maker_;
     tr::app::TorrentDetails details_{ session_, timer_maker_ };
@@ -140,6 +144,7 @@ private:
 
     sigslot::scoped_connection details_changed_connection_;
     sigslot::scoped_connection stopped_connection_;
+    sigslot::scoped_connection prefs_connection_;
 
     static int prev_tab_index;
 };

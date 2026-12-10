@@ -20,6 +20,7 @@
 
 #include <libtransmission-app/display-modes.h>
 #include <libtransmission-app/filter-counts.h>
+#include <libtransmission-app/prefs.h>
 #include <libtransmission-app/torrent-list.h>
 
 #include "Application.h"
@@ -27,7 +28,6 @@
 #include "FilterBarComboBoxDelegate.h"
 #include "IconCache.h"
 #include "NativeIcon.h"
-#include "Prefs.h"
 #include "Utils.h"
 
 using tr::app::FilterCounts;
@@ -175,7 +175,7 @@ FilterBarComboBox* FilterBar::createTrackerCombo(QStandardItemModel* const model
 ****
 ***/
 
-FilterBar::FilterBar(Prefs& prefs, tr::app::TorrentList& torrents, QWidget* parent)
+FilterBar::FilterBar(tr::app::Prefs& prefs, tr::app::TorrentList& torrents, QWidget* parent)
     : QWidget{ parent }
     , counts_{ torrents, prefs, timer_maker_ }
     , count_label_{ new QLabel{ tr("&Show:"), this } }

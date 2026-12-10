@@ -38,14 +38,15 @@
 
 #include <libtransmission-app/prefs-form.h>
 #include <libtransmission-app/prefs.h>
+#include <libtransmission-app/session.h>
 
 #include "ColumnResizer.h"
 #include "FreeSpaceLabel.h"
-#include "Prefs.h"
-#include "Session.h"
+#include "SessionErrors.h"
 #include "Speed.h"
 #include "TrFormat.h"
 #include "Utils.h"
+#include "VariantHelpers.h"
 
 using namespace tr;
 
@@ -416,7 +417,7 @@ void PrefsDialog::onBlocklistUpdateFailed(std::optional<tr::app::RequestError> c
     // SECURITY: `error`'s message originates from the session -- a remote daemon can be hostile --
     // and this dialog renders RichText, so toHtmlEscaped() is load-bearing: it stops a
     // malicious daemon from injecting markup here. Don't drop it.
-    auto const why = error ? Session::errorText(*error) : QString{};
+    auto const why = error ? SessionErrors::errorText(*error) : QString{};
     auto const detail = why.isEmpty() ? tr("Couldn't update blocklist") : why.toHtmlEscaped();
     blocklist_box_->setText(QStringLiteral("<b>%1</b><p>%2</p>").arg(tr("Download of the blocklist failed."), detail));
 }
@@ -545,7 +546,7 @@ void PrefsDialog::updateLocality()
 
 // ---
 
-PrefsDialog::PrefsDialog(Session& session, Prefs& prefs, QWidget* const parent)
+PrefsDialog::PrefsDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* const parent)
     : BaseDialog{ parent }
     , session_{ session }
     , prefs_{ prefs }

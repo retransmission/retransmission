@@ -16,11 +16,12 @@
 #include <libtransmission/macros.h>
 #include <libtransmission/version.h>
 
-#include "Session.h"
+#include <libtransmission-app/session.h>
+
 #include "TrFormat.h"
 #include "Utils.h"
 
-AboutDialog::AboutDialog(Session& session, QWidget* parent)
+AboutDialog::AboutDialog(tr::app::Session& session, QWidget* parent)
     : BaseDialog{ parent }
 {
     ui_.setupUi(this);
