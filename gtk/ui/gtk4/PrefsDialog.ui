@@ -2,6 +2,7 @@
 <interface>
   <requires lib="gtk" version="4.0"/>
   <object class="GtkDialog" id="PrefsDialog">
+    <!-- gtk3: <property name="role">transmission-preferences-dialog</property> -->
     <property name="title" translatable="yes">{appname} Preferences</property>
     <property name="modal">0</property>
     <child internal-child="content_area">
@@ -894,10 +895,6 @@
                                   <object class="GtkSpinButton" id="listening_port_spin">
                                     <property name="focusable">1</property>
                                     <property name="hexpand">1</property>
-                                    <layout>
-                                      <property name="column">1</property>
-                                      <property name="row">0</property>
-                                    </layout>
                                   </object>
                                 </child>
                                 <child>
@@ -1433,6 +1430,7 @@ To add a new primary URL, add it after a blank line.]]></property>
                                     <property name="receives-default">1</property>
                                     <property name="use-underline">1</property>
                                   </object>
+                                  <!-- gtk3: <packing><property name="pack-type">end</property></packing> -->
                                 </child>
                                 <child>
                                   <object class="GtkButton" id="remove_from_rpc_whistlist_button">
@@ -1441,6 +1439,7 @@ To add a new primary URL, add it after a blank line.]]></property>
                                     <property name="receives-default">1</property>
                                     <property name="use-underline">1</property>
                                   </object>
+                                  <!-- gtk3: <packing><property name="pack-type">end</property></packing> -->
                                 </child>
                                 <layout>
                                   <property name="column">1</property>

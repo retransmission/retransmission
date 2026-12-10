@@ -40,7 +40,9 @@
           </object>
         </child>
         <child>
-          <object class="GtkLabel" id="homepage_label"/>
+          <object class="GtkLabel" id="homepage_label">
+            <!-- gtk3: <property name="margin-bottom">6</property> -->
+          </object>
         </child>
       </object>
     </child>

@@ -9,7 +9,7 @@
     border-radius: 0;
 }
 
-.tr-message-log.frame {
+.tr-message-log.frame:not(.tr-full-frame) {
     border-left-width: 0;
     border-right-width: 0;
     border-bottom-width: 0;

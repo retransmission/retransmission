@@ -57,6 +57,7 @@ jobs:
             libssl-dev \
             ninja-build \
             pkg-config \
+            python3 \
             qt6-svg-dev \
             qt6-tools-dev \
             zlib1g-dev
