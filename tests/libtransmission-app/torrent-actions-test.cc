@@ -319,3 +319,28 @@ TEST_F(AppRunTorrentActionTest, aDisabledVerbSendsNothing)
     EXPECT_FALSE(run(TorrentAction::Pause, {}));
     EXPECT_TRUE(no_requests());
 }
+
+// A torrent without metadata has no data to verify.
+TEST_F(AppRunTorrentActionTest, verifySkipsTorrentsWithoutMetadata)
+{
+    list_torrents(session_, { { .id = 1, .has_metadata = false }, { .id = 2 } });
+    connect();
+
+    EXPECT_TRUE(run(TorrentAction::Verify, { 1, 2 }));
+    auto const requests = take_requests(2U); // the verb, then its re-fetch
+    ASSERT_EQ(2U, std::size(requests));
+    EXPECT_EQ("torrent_verify", requests.front().method);
+    EXPECT_EQ(Session::Ids{ 2 }, requests.front().ids);
+}
+
+TEST_F(AppRunTorrentActionTest, theAllVerbsNameEveryTorrent)
+{
+    list_torrents(session_, { { .id = 1, .status = TR_STATUS_STOPPED } });
+    connect();
+
+    EXPECT_TRUE(run(TorrentAction::StartAll, {}));
+    auto const requests = take_requests(2U); // the verb, then its re-fetch
+    ASSERT_EQ(2U, std::size(requests));
+    EXPECT_EQ("torrent_start", requests.front().method);
+    EXPECT_TRUE(std::empty(requests.front().ids));
+}
