@@ -14,10 +14,11 @@
 
 #include "libtransmission/watchdir.h"
 
+#include "libtransmission-app/toolkit.h"
+
 namespace tr
 {
 class Timer;
-class TimerMaker;
 } // namespace tr
 
 namespace tr::app
@@ -26,42 +27,13 @@ namespace tr::app
 class Prefs;
 class Session;
 
-// A toolkit's directory monitor, e.g. a QFileSystemWatcher or a Gio::FileMonitor.
-// Destroying it stops the notices.
-class DirMonitor
-{
-public:
-    DirMonitor() = default;
-    virtual ~DirMonitor() = default;
-    DirMonitor(DirMonitor&&) = delete;
-    DirMonitor(DirMonitor const&) = delete;
-    DirMonitor& operator=(DirMonitor&&) = delete;
-    DirMonitor& operator=(DirMonitor const&) = delete;
-};
-
-class DirMonitorMaker
-{
-public:
-    DirMonitorMaker() = default;
-    virtual ~DirMonitorMaker() = default;
-    DirMonitorMaker(DirMonitorMaker&&) = delete;
-    DirMonitorMaker(DirMonitorMaker const&) = delete;
-    DirMonitorMaker& operator=(DirMonitorMaker&&) = delete;
-    DirMonitorMaker& operator=(DirMonitorMaker const&) = delete;
-
-    // Calls `on_change` on the UI thread when `dirname`'s entries change, and may also call it
-    // when a write to one finishes. It never calls it before `create()` returns.
-    // Returns nullptr if the toolkit can't monitor `dirname`.
-    [[nodiscard]] virtual std::unique_ptr<DirMonitor> create(std::string_view dirname, std::function<void()> on_change) = 0;
-};
-
 // Adds each .torrent file that appears in the `watch_dir` pref's directory through
 // `Session::request_add()`, which renames or trashes the file once the session has it.
 // Watches while `watch_dir_enabled` is set and the session is started.
 // It scans `CoalesceInterval` after the client's monitor reports a change, and every
 // `FallbackScanInterval` for the changes a monitor misses, e.g. every change on most network shares.
-// Construct it before the session starts. It starts watching on the loop turn after
-// `source_changed`, so a client can connect its add prompt after starting the session.
+// Each `Session` owns one. It starts watching on the loop turn after `source_changed`,
+// so a client can connect its add prompt after starting the session.
 class WatchDir
 {
 public:
@@ -71,8 +43,8 @@ public:
     // A scan lists the whole directory, so one scan per notice is quadratic in the files arriving at once.
     static constexpr auto CoalesceInterval = std::chrono::milliseconds{ 250 };
 
-    // `prefs`, `timer_maker` and `monitor_maker` must outlive the watch dir.
-    WatchDir(Session& session, Prefs const& prefs, tr::TimerMaker& timer_maker, DirMonitorMaker& monitor_maker);
+    // `prefs` and `toolkit` must outlive the watch dir.
+    WatchDir(Session& session, Prefs const& prefs, Toolkit& toolkit);
     ~WatchDir() = default;
     WatchDir(WatchDir&&) = delete;
     WatchDir(WatchDir const&) = delete;
@@ -89,8 +61,7 @@ private:
 
     Session& session_;
     Prefs const& prefs_;
-    tr::TimerMaker& timer_maker_;
-    DirMonitorMaker& monitor_maker_;
+    Toolkit& toolkit_;
     std::unique_ptr<tr::Timer> const start_timer_;
     std::unique_ptr<tr::Watchdir> watchdir_;
     std::unique_ptr<tr::Timer> const coalesce_timer_; // after watchdir_, which it scans through

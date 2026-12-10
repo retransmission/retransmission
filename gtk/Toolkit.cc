@@ -3,9 +3,10 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
-#include "DirMonitor.h"
+#include "Toolkit.h"
 
 #include "GtkCompat.h"
+#include "Utils.h"
 
 #include <giomm/file.h>
 #include <giomm/filemonitor.h>
@@ -76,12 +77,27 @@ private:
 
 } // namespace
 
-std::unique_ptr<tr::app::DirMonitor> GioDirMonitorMaker::create(std::string_view const dirname, std::function<void()> on_change)
+void GtkToolkit::run_on_ui_thread(std::function<void()> fn)
+{
+    gtr_run_on_ui_thread(std::move(fn));
+}
+
+std::unique_ptr<tr::app::DirMonitor> GtkToolkit::monitor_dir(std::string_view const dirname, std::function<void()> on_change)
 {
     try {
         auto monitor = Gio::File::create_for_path(std::string{ dirname })->monitor_directory();
         return std::make_unique<GioDirMonitor>(std::move(monitor), std::move(on_change));
     } catch (Glib::Error const&) {
         return {};
+    }
+}
+
+bool GtkToolkit::trash(std::string_view const path, std::string& why)
+{
+    try {
+        return Gio::File::create_for_path(std::string{ path })->trash();
+    } catch (Glib::Error const& e) {
+        why = TR_GLIB_EXCEPTION_WHAT(e);
+        return false;
     }
 }

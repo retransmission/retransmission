@@ -14,9 +14,9 @@
 
 #include <libtransmission-app/rpc-client.h>
 #include <libtransmission-app/session.h>
+#include <libtransmission-app/toolkit.h>
 
 #include "Prefs.h"
-#include "RpcClient.h"
 
 class Session
     : public QObject
@@ -25,7 +25,7 @@ class Session
     Q_OBJECT
 
 public:
-    Session(QString const& config_dir, Prefs& prefs, RpcClient& rpc);
+    Session(QString const& config_dir, Prefs& prefs, tr::app::Toolkit& toolkit);
     Session(Session&&) = delete;
     Session(Session const&) = delete;
     Session& operator=(Session&&) = delete;
@@ -54,4 +54,5 @@ private:
     sigslot::scoped_connection location_failed_connection_;
     sigslot::scoped_connection stats_reset_failed_connection_;
     sigslot::scoped_connection add_report_connection_;
+    sigslot::scoped_connection network_response_connection_;
 };

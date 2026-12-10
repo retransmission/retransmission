@@ -47,7 +47,6 @@
 
 using tr::app::FaviconCache;
 using tr::app::Prefs;
-using tr::app::RpcClient;
 using tr::app::TorrentList;
 
 namespace
@@ -158,15 +157,15 @@ Glib::RefPtr<SortListModel<Torrent>> Session::Impl::get_model()
 ***
 **/
 
-Glib::RefPtr<Session> Session::create(std::string config_dir, Prefs& prefs, RpcClient& rpc)
+Glib::RefPtr<Session> Session::create(std::string config_dir, Prefs& prefs, tr::app::Toolkit& toolkit)
 {
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    return Glib::make_refptr_for_instance(new Session(std::move(config_dir), prefs, rpc));
+    return Glib::make_refptr_for_instance(new Session(std::move(config_dir), prefs, toolkit));
 }
 
-Session::Session(std::string config_dir, Prefs& prefs, RpcClient& rpc)
+Session::Session(std::string config_dir, Prefs& prefs, tr::app::Toolkit& toolkit)
     : Glib::ObjectBase(typeid(Session))
-    , tr::app::Session(std::move(config_dir), prefs, rpc, gtr_file_trash_or_remove)
+    , tr::app::Session(std::move(config_dir), prefs, toolkit)
     , prefs_(prefs)
     , impl_(std::make_unique<Impl>(*this))
 {

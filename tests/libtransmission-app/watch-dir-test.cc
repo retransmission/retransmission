@@ -41,14 +41,29 @@ using tr::test::FakeTimerMaker;
 auto constexpr Arch = "archlinux-2025.05.01-x86_64.iso.torrent"sv;
 auto constexpr Debian = "debian-11.2.0-amd64-DVD-1.iso.torrent"sv;
 
-// Makes the monitors a toolkit would, one at a time, for the test to trigger.
-class FakeDirMonitorMaker final : public tr::app::DirMonitorMaker
+// Makes the monitors a toolkit would, one at a time, for the test to trigger, and fake timers.
+class FakeToolkit final : public tr::app::Toolkit
 {
 public:
-    [[nodiscard]] std::unique_ptr<tr::app::DirMonitor> create(std::string_view const dirname, std::function<void()> on_change)
-        override
+    void run_on_ui_thread(std::function<void()> /*fn*/) override
+    {
+    }
+
+    [[nodiscard]] FakeTimerMaker& timer_maker() override
+    {
+        return timer_maker_;
+    }
+
+    [[nodiscard]] std::unique_ptr<tr::app::DirMonitor> monitor_dir(
+        std::string_view const dirname,
+        std::function<void()> on_change) override
     {
         return std::make_unique<Monitor>(*this, dirname, std::move(on_change));
+    }
+
+    [[nodiscard]] bool trash(std::string_view /*path*/, std::string& /*why*/) override
+    {
+        return false;
     }
 
     // the live monitor's directory, or empty if there's none
@@ -69,7 +84,7 @@ private:
     class Monitor final : public tr::app::DirMonitor
     {
     public:
-        Monitor(FakeDirMonitorMaker& maker, std::string_view const dirname, std::function<void()> on_change)
+        Monitor(FakeToolkit& maker, std::string_view const dirname, std::function<void()> on_change)
             : maker_{ maker }
         {
             maker_.dirname_ = dirname;
@@ -88,11 +103,12 @@ private:
         }
 
     private:
-        FakeDirMonitorMaker& maker_;
+        FakeToolkit& maker_;
     };
 
     std::string dirname_;
     std::function<void()> on_change_;
+    FakeTimerMaker timer_maker_;
 };
 
 // A WatchDir on a real embedded session, with its directory enabled in the prefs.
@@ -160,9 +176,9 @@ protected:
     }
 
     std::string const dir_ = sandbox_dir() + "/watch";
-    FakeTimerMaker timer_maker_;
-    FakeDirMonitorMaker monitor_maker_;
-    WatchDir watch_dir_{ session_, prefs_, timer_maker_, monitor_maker_ };
+    FakeToolkit watch_toolkit_;
+    FakeTimerMaker& timer_maker_ = watch_toolkit_.timer_maker();
+    WatchDir watch_dir_{ session_, prefs_, watch_toolkit_ };
 };
 
 TEST_F(AppWatchDirTest, watchesWhileEnabledAndTheSessionIsStarted)
@@ -173,24 +189,24 @@ TEST_F(AppWatchDirTest, watchesWhileEnabledAndTheSessionIsStarted)
     EXPECT_EQ(""sv, watch_dir_.dirname());
     next_turn();
     EXPECT_EQ(dir_, watch_dir_.dirname());
-    EXPECT_EQ(dir_, monitor_maker_.dirname());
+    EXPECT_EQ(dir_, watch_toolkit_.dirname());
 
     prefs_.set(TR_KEY_watch_dir_enabled, false);
     EXPECT_EQ(""sv, watch_dir_.dirname());
-    EXPECT_EQ(""sv, monitor_maker_.dirname());
+    EXPECT_EQ(""sv, watch_toolkit_.dirname());
 
     prefs_.set(TR_KEY_watch_dir_enabled, true);
     EXPECT_EQ(dir_, watch_dir_.dirname());
-    EXPECT_EQ(dir_, monitor_maker_.dirname());
+    EXPECT_EQ(dir_, watch_toolkit_.dirname());
 
     auto const other = sandbox_dir() + "/other";
     prefs_.set(TR_KEY_watch_dir, other);
     EXPECT_EQ(other, watch_dir_.dirname());
-    EXPECT_EQ(other, monitor_maker_.dirname());
+    EXPECT_EQ(other, watch_toolkit_.dirname());
 
     session_.stop();
     EXPECT_EQ(""sv, watch_dir_.dirname());
-    EXPECT_EQ(""sv, monitor_maker_.dirname());
+    EXPECT_EQ(""sv, watch_toolkit_.dirname());
 
     // a session that stops before the loop's next turn
     session_.source_changed();
@@ -218,7 +234,7 @@ TEST_F(AppWatchDirTest, scansAfterAMonitorNoticeAndEveryMinute)
     EXPECT_EQ(WatchDir::FallbackScanInterval, timer_maker_.timers().back()->interval());
 
     auto const path = drop(Arch, "arch.torrent"sv);
-    monitor_maker_.notify();
+    watch_toolkit_.notify();
     coalesce();
     EXPECT_TRUE(wait_until_added(path));
 }
@@ -230,9 +246,9 @@ TEST_F(AppWatchDirTest, scansOnceForABurstOfMonitorNotices)
     start_session();
     auto const path = drop(Arch, "arch.torrent"sv);
 
-    monitor_maker_.notify();
-    monitor_maker_.notify();
-    monitor_maker_.notify();
+    watch_toolkit_.notify();
+    watch_toolkit_.notify();
+    watch_toolkit_.notify();
     EXPECT_EQ(WatchDir::CoalesceInterval, coalesce_timer()->interval());
     EXPECT_FALSE(coalesce_timer()->is_repeating());
 
@@ -249,7 +265,7 @@ TEST_F(AppWatchDirTest, forgetsAPendingScanWhenItStopsWatching)
 {
     start_session();
     auto const path = drop(Arch, "arch.torrent"sv);
-    monitor_maker_.notify();
+    watch_toolkit_.notify();
 
     prefs_.set(TR_KEY_watch_dir_enabled, false);
     coalesce();
