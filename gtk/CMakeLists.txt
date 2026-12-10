@@ -53,8 +53,6 @@ target_sources(${TR_NAME}-gtk-lib
         RelocateDialog.h
         SessionDialog.cc
         SessionDialog.h
-        Session.cc
-        Session.h
         ShutdownStatus.cc
         ShutdownStatus.h
         SorterBase.h
@@ -75,6 +73,8 @@ target_sources(${TR_NAME}-gtk-lib
         TorrentCellRenderer.h
         TorrentFilter.cc
         TorrentFilter.h
+        TorrentListModel.cc
+        TorrentListModel.h
         TorrentSorter.cc
         TorrentSorter.h
         Utils.cc

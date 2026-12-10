@@ -12,12 +12,15 @@
 #include <memory>
 #include <string>
 
+namespace tr::app
+{
 class Session;
+} // namespace tr::app
 
 class SystemTrayIcon
 {
 public:
-    SystemTrayIcon(Gtk::Window& main_window, Glib::RefPtr<Session> const& core);
+    SystemTrayIcon(Gtk::Window& main_window, tr::app::Session& core);
     SystemTrayIcon(SystemTrayIcon&&) = delete;
     SystemTrayIcon(SystemTrayIcon const&) = delete;
     SystemTrayIcon& operator=(SystemTrayIcon&&) = delete;
@@ -33,7 +36,7 @@ public:
     void set_shutting_down(std::string const& message);
 
     [[nodiscard]] static bool is_available();
-    [[nodiscard]] static std::unique_ptr<SystemTrayIcon> create(Gtk::Window& main_window, Glib::RefPtr<Session> const& core);
+    [[nodiscard]] static std::unique_ptr<SystemTrayIcon> create(Gtk::Window& main_window, tr::app::Session& core);
 
 private:
     class Impl;

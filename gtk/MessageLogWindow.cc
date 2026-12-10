@@ -8,7 +8,6 @@
 #include "Actions.h"
 #include "GtkCompat.h"
 #include "Prefs.h"
-#include "Session.h"
 #include "Utils.h"
 
 #include <libtransmission/log.h>
@@ -74,11 +73,7 @@ MessageLogColumnsModel const message_log_cols;
 class MessageLogWindow::Impl
 {
 public:
-    Impl(
-        MessageLogWindow& window,
-        Glib::RefPtr<Gtk::Builder> const& builder,
-        Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs);
+    Impl(MessageLogWindow& window, Glib::RefPtr<Gtk::Builder> const& builder, tr::app::Prefs& prefs);
     Impl(Impl&&) = delete;
     Impl(Impl const&) = delete;
     Impl& operator=(Impl&&) = delete;
@@ -104,7 +99,7 @@ private:
 
 private:
     MessageLogWindow& window_;
-    Glib::RefPtr<Session> const core_;
+    tr::app::Prefs& prefs_;
 
     Gtk::TreeView* view_ = nullptr;
     Glib::RefPtr<Gtk::ListStore> store_;
@@ -203,7 +198,7 @@ void MessageLogWindow::Impl::level_combo_changed_cb(Gtk::ComboBox* combo_box)
     bool const pinned_to_new = is_pinned_to_new();
 
     tr_logSetLevel(level);
-    core_->set_pref(TR_KEY_message_level, level);
+    prefs_.set(TR_KEY_message_level, level);
     maxLevel_ = level;
     filter_->refilter();
 
@@ -457,37 +452,29 @@ bool MessageLogWindow::Impl::onRefresh()
 ***  Public Functions
 **/
 
-std::unique_ptr<MessageLogWindow> MessageLogWindow::create(
-    Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs)
+std::unique_ptr<MessageLogWindow> MessageLogWindow::create(Gtk::Window& parent, tr::app::Prefs& prefs)
 {
     auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("MessageLogWindow.ui"));
     return std::unique_ptr<MessageLogWindow>(
-        gtr_get_widget_derived<MessageLogWindow>(builder, "MessageLogWindow", parent, core, prefs));
+        gtr_get_widget_derived<MessageLogWindow>(builder, "MessageLogWindow", parent, prefs));
 }
 
 MessageLogWindow::MessageLogWindow(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs)
+    tr::app::Prefs& prefs)
     : Gtk::Window(cast_item)
-    , impl_(std::make_unique<Impl>(*this, builder, core, prefs))
+    , impl_(std::make_unique<Impl>(*this, builder, prefs))
 {
     set_transient_for(parent);
 }
 
 MessageLogWindow::~MessageLogWindow() = default;
 
-MessageLogWindow::Impl::Impl(
-    MessageLogWindow& window,
-    Glib::RefPtr<Gtk::Builder> const& builder,
-    Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs)
+MessageLogWindow::Impl::Impl(MessageLogWindow& window, Glib::RefPtr<Gtk::Builder> const& builder, tr::app::Prefs& prefs)
     : window_(window)
-    , core_(core)
+    , prefs_(prefs)
     , view_(gtr_get_widget<Gtk::TreeView>(builder, "messages_view"))
     , store_(Gtk::ListStore::create(message_log_cols))
     , filter_(Gtk::TreeModelFilter::create(store_))

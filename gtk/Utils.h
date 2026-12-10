@@ -251,7 +251,13 @@ void gtr_label_set_text(Gtk::Label& lb, Glib::ustring const& text);
 ****
 ***/
 
-class Session;
+namespace tr::app
+{
+struct RequestError;
+} // namespace tr::app
+
+// why a request failed, in words
+[[nodiscard]] std::string gtr_request_error_text(tr::app::RequestError const& error);
 
 template<typename T, typename U>
 [[nodiscard]] inline Glib::RefPtr<T> gtr_ptr_static_cast(Glib::RefPtr<U> const& ptr)
