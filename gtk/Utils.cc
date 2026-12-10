@@ -82,10 +82,6 @@ using namespace std::literals;
 
 using namespace tr::Values;
 
-/***
-****
-***/
-
 void gtr_message(std::string const& message)
 {
     // NOLINTNEXTLINE(*-vararg)
@@ -123,10 +119,6 @@ void gtr_run_on_ui_thread(std::function<void()> func)
         // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
         [](gpointer data) { delete static_cast<Func*>(data); });
 }
-
-/***
-****
-***/
 
 Glib::ustring tr_strlsize(tr::Values::Storage const& storage)
 {
@@ -272,8 +264,6 @@ std::string gtr_add_key(Glib::RefPtr<Gio::File> const& file)
     return uri;
 }
 
-/* pop up the context menu if a user right-clicks.
-   if the row they right-click on isn't selected, select it. */
 bool on_item_view_button_pressed(
     Gtk::TreeView& view,
     double event_x,
@@ -544,8 +534,6 @@ void gtr_open_uri(std::string_view const uri)
     gtr_message(fmt::format("Couldn't open '{url}'", fmt::arg("url", uri)));
 }
 
-// ---
-
 namespace
 {
 
@@ -570,14 +558,12 @@ void gtr_combo_box_set_active_enum(Gtk::ComboBox& combo, int value)
 {
     auto const& column = enum_combo_cols.value;
 
-    /* do the value and current value match? */
     if (auto const iter = combo.get_active(); iter) {
         if (iter->get_value(column) == value) {
             return;
         }
     }
 
-    /* find the one to select */
     for (auto const& row : combo.get_model()->children()) {
         if (row.get_value(column) == value) {
             combo.set_active(TR_GTK_TREE_MODEL_CHILD_ITER(row));
@@ -625,8 +611,6 @@ void gtr_priority_combo_init(Gtk::ComboBox& combo)
             { _("Low"), TR_PRI_LOW },
         });
 }
-
-// ---
 
 void gtr_widget_set_visible(Gtk::Widget& widget, bool is_visible)
 {
@@ -886,8 +870,6 @@ void gtr_window_close_now(Gtk::Window& window)
 #endif
 }
 
-// ---
-
 void gtr_show_tracker_text_error(Gtk::TextView& view, tr_announce_list::ParseError const& error)
 {
     auto const* fmt_str = "";
@@ -934,22 +916,15 @@ void gtr_show_error(Gtk::Window& parent, Glib::ustring const& primary, Glib::ust
     w->show();
 }
 
-/***
-****
-***/
-
 std::string gtr_activation_token()
 {
     if (auto token = tr::interop::activation_token(); !std::empty(token)) {
         return token;
     }
 
-    // GTK4 moves the token out of the environment before main() runs, into a stash of
-    // GDK's. The stash has no public getter, but GApplicationClass.add_platform_data is
-    // public, and GTK's override fills the platform data a remote GtkApplication would
-    // send from exactly that stash. Build that data on a throwaway application and read
-    // the token back out.
-    // GTK3 leaves the environment alone this early, so the code above answers there.
+    // GTK 4 moves the token into a GDK stash with no public getter. GTK's add_platform_data
+    // fills platform data from that stash, so build it on a throwaway app and read it back.
+    // GTK 3 leaves the environment alone this early, so the code above answers there.
     // NOLINTNEXTLINE(*-vararg)
     auto* const app = G_APPLICATION(g_object_new(GTK_TYPE_APPLICATION, "flags", G_APPLICATION_NON_UNIQUE, nullptr));
 
@@ -1010,10 +985,6 @@ void gtr_paste_clipboard_tracker_into_buffer(Glib::RefPtr<Gtk::TextBuffer> const
         }
     });
 }
-
-/***
-****
-***/
 
 void gtr_label_set_text(Gtk::Label& lb, Glib::ustring const& text)
 {

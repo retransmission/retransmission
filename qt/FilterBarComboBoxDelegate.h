@@ -20,7 +20,6 @@ public:
     [[nodiscard]] static bool isSeparator(QModelIndex const& index);
     static void setSeparator(QAbstractItemModel* model, QModelIndex const& index);
 
-    // QAbstractItemDelegate
     void paint(QPainter* painter, QStyleOptionViewItem const& option, QModelIndex const& index) const override;
     [[nodiscard]] QSize sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const override;
 

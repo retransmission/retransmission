@@ -15,9 +15,8 @@
 #include <memory>
 #include <variant> // std::monostate
 
-// A `tr::Timer` on the GLib main loop, for the tr::app classes that take a `tr::TimerMaker`.
-// As with libtransmission's own timer, a new timer is single-shot and `start()` on
-// a running timer does nothing.
+// As with libtransmission's own timer, a new timer is single-shot
+// and `start()` on a running timer does nothing.
 class GlibTimer final : public tr::Timer
 {
 public:

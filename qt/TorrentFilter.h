@@ -22,11 +22,9 @@ class TorrentFilter : public QSortFilterProxyModel
 public:
     explicit TorrentFilter(tr::app::Prefs const& prefs);
 
-    // QAbstractProxyModel
     void setSourceModel(QAbstractItemModel* source_model) override;
 
 protected:
-    // QSortFilterProxyModel
     [[nodiscard]] bool filterAcceptsRow(int source_row, QModelIndex const& source_parent) const override;
     [[nodiscard]] bool lessThan(QModelIndex const& source_left, QModelIndex const& source_right) const override;
 

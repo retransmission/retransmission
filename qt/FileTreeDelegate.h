@@ -17,7 +17,6 @@ public:
     {
     }
 
-    // QAbstractItemDelegate
     [[nodiscard]] QSize sizeHint(QStyleOptionViewItem const& item, QModelIndex const& index) const override;
     void paint(QPainter* painter, QStyleOptionViewItem const& option, QModelIndex const& index) const override;
 };

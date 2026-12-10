@@ -57,10 +57,6 @@
 
 using namespace tr::Values;
 
-/**
-***
-**/
-
 class PrefsDialog::Impl
 {
 public:
@@ -82,10 +78,6 @@ private:
     // Shared with the pages, which may outlive this: their widgets go with the dialog's.
     std::shared_ptr<tr::app::PrefsForm> const form_;
 };
-
-/**
-***
-**/
 
 void PrefsDialog::Impl::response_cb(int response)
 {
@@ -115,8 +107,8 @@ public:
     PageBase& operator=(PageBase const&) = delete;
     ~PageBase() override = default;
 
-    // The `bind_*()` controls edit their prefs through the form, which refreshes each one
-    // whenever its pref changes, by its own commit or elsewhere. Each follows its enable rule.
+    // each `bind_*()` control edits its pref through the form, which refreshes it whenever the pref changes,
+    // here or elsewhere; each follows its enable rule
     Gtk::CheckButton* bind_check_button(Glib::ustring const& name, tr_quark key);
     PathButton* bind_chooser_button(Glib::ustring const& name, tr_quark key);
     Gtk::Entry* bind_entry(Glib::ustring const& name, tr_quark key);
@@ -366,10 +358,6 @@ Gtk::TextView* PageBase::bind_text_view(Glib::ustring const& name, tr_quark cons
     return view;
 }
 
-/****
-*****  Download Tab
-****/
-
 void bind_downloading_page(PageBase& page)
 {
     page.bind_check_button("watch_dir_check", TR_KEY_watch_dir_enabled);
@@ -394,10 +382,6 @@ void bind_downloading_page(PageBase& page)
     });
 }
 
-/****
-*****  Torrent Tab
-****/
-
 void bind_seeding_page(PageBase& page)
 {
     page.bind_check_button("stop_seeding_ratio_check", TR_KEY_seed_ratio_limited);
@@ -407,10 +391,6 @@ void bind_seeding_page(PageBase& page)
     page.bind_check_button("seeding_done_script_check", TR_KEY_script_torrent_done_seeding_enabled);
     page.bind_chooser_button("seeding_done_script_chooser", TR_KEY_script_torrent_done_seeding_filename);
 }
-
-/****
-*****  Desktop Tab
-****/
 
 void bind_desktop_page(PageBase& page)
 {
@@ -424,10 +404,6 @@ void bind_desktop_page(PageBase& page)
     page.bind_check_button("notify_on_torrent_finish_check", TR_KEY_torrent_complete_notification_enabled);
     page.bind_check_button("ding_no_torrent_finish_check", TR_KEY_torrent_complete_sound_enabled);
 }
-
-/****
-*****  Peer Tab
-****/
 
 class PrivacyPage : public PageBase
 {
@@ -502,7 +478,6 @@ void PrivacyPage::onBlocklistInfo()
                 fmt::arg("date", Glib::DateTime::create_now_local(info.updated_at.time_since_epoch().count()).format("%c"))));
 }
 
-/* prefs dialog is being destroyed, so stop listening to blocklist updates */
 PrivacyPage::~PrivacyPage()
 {
     blocklist_update_result_tag_.disconnect();
@@ -532,7 +507,6 @@ void PrivacyPage::showBlocklistUpdateResult(Glib::ustring const& text)
         BlocklistUpdateResultDisplayTimeoutInSeconds);
 }
 
-/* user pushed a button to update the blocklist */
 void PrivacyPage::onBlocklistUpdate()
 {
     showing_update_status_ = true;
@@ -586,10 +560,6 @@ PrivacyPage::PrivacyPage(
     onBlocklistInfo();
 }
 
-/****
-*****  Remote Tab
-****/
-
 class RemotePage : public PageBase
 {
     class WhitelistModelColumns : public Gtk::TreeModelColumnRecord
@@ -620,7 +590,6 @@ public:
 private:
     // every row's address, including a new row's empty one
     [[nodiscard]] std::vector<std::string> whitelist_entries() const;
-    // the list's addresses, as the pref holds them
     [[nodiscard]] std::string whitelist_text() const;
     void onAddressEdited(Glib::ustring const& path, Glib::ustring const& address);
     void drop_empty_rows();
@@ -788,10 +757,6 @@ RemotePage::RemotePage(
     add_button->signal_clicked().connect([this] { onAddWhitelistClicked(); });
 }
 
-/****
-*****  Bandwidth Tab
-****/
-
 void bind_speed_page(PageBase& page)
 {
     auto const speed_units_kbyps_str = Speed::units().display_name(Speed::Units::KByps);
@@ -823,10 +788,6 @@ void bind_speed_page(PageBase& page)
     page.bind_week_combo("alt_speed_days_combo", TR_KEY_alt_speed_time_day);
     page.follow_enabled(*page.get_widget<Gtk::Label>("alt_speed_days_label"), TR_KEY_alt_speed_time_day);
 }
-
-/****
-*****  Network Tab
-****/
 
 class NetworkPage : public PageBase
 {
@@ -917,10 +878,6 @@ NetworkPage::NetworkPage(
 }
 
 } // namespace
-
-/****
-*****
-****/
 
 std::unique_ptr<PrefsDialog> PrefsDialog::create(Gtk::Window& parent, tr::app::Session& core, tr::app::Prefs& prefs)
 {

@@ -17,9 +17,6 @@ namespace tr::app
 class Session;
 } // namespace tr::app
 
-/**
- * Prompt the user to confirm removing a torrent.
- */
 void gtr_confirm_remove(
     Gtk::Window& parent,
     tr::app::Session& core,

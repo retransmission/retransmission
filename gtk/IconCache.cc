@@ -77,9 +77,8 @@ protected:
     }
 };
 
-// Composites the folder and mime type icons into one paintable, laid out per
-// <libtransmission-app/torrent-icon.h>. A null folder icon draws the mime type
-// icon alone, filling the box.
+// one paintable, laid out per <libtransmission-app/torrent-icon.h>;
+// a null folder icon draws the mime type icon alone, filling the box
 class TorrentIcon
     : public PaintableInit
     , public Glib::Object
@@ -155,12 +154,9 @@ private:
         return mime_icon;
     }
 
-    // gtk3 composites the emblem when it loads the icon; where it lands is the
-    // icon theme's choice, not ours.
-    //
-    // Built through the C constructor because Gio::EmblemedIcon::create() passes a
-    // construct property named "icon" and GEmblemedIcon's is "gicon", so the base
-    // icon is dropped and every later lookup of the result fails on a null GIcon.
+    // gtk3 composites the emblem when it loads the icon; where it lands is the icon theme's choice.
+    // Built through the C constructor: Gio::EmblemedIcon::create() sets a property "icon",
+    // but GEmblemedIcon's is "gicon", so the base icon would drop and every lookup would fail.
     return Glib::wrap(G_ICON(g_emblemed_icon_new(mime_icon->gobj(), Gio::Emblem::create(folder_icon)->gobj())));
 }
 

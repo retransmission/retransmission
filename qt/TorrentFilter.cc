@@ -33,10 +33,6 @@ TorrentFilter::TorrentFilter(tr::app::Prefs const& prefs)
     sort(0, Qt::AscendingOrder); // `sorter_` reverses the order itself
 }
 
-/***
-****
-***/
-
 void TorrentFilter::setSourceModel(QAbstractItemModel* const source_model)
 {
     QSortFilterProxyModel::setSourceModel(source_model);
@@ -58,10 +54,6 @@ void TorrentFilter::refilterSoon()
     }
 }
 
-/***
-****
-***/
-
 bool TorrentFilter::lessThan(QModelIndex const& left, QModelIndex const& right) const
 {
     auto const* const model = sourceModel();
@@ -75,10 +67,6 @@ bool TorrentFilter::lessThan(QModelIndex const& left, QModelIndex const& right) 
                    model->data(right, Qt::DisplayRole).toString()) <=> 0;
     }) < 0;
 }
-
-/***
-****
-***/
 
 bool TorrentFilter::filterAcceptsRow(int source_row, QModelIndex const& source_parent) const
 {

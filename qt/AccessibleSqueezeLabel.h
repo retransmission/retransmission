@@ -20,12 +20,10 @@ class AccessibleSqueezeLabel
 public:
     explicit AccessibleSqueezeLabel(QWidget* widget);
 
-    // QAccessibleWidget
     [[nodiscard]] QString text(QAccessible::Text kind) const override;
     [[nodiscard]] QAccessible::State state() const override;
     void* interface_cast(QAccessible::InterfaceType ifaceType) override;
 
-    // QAccessibleTextInterface
     void selection(int selectionIndex, int* startOffset, int* endOffset) const override;
     [[nodiscard]] int selectionCount() const override;
     void addSelection(int startOffset, int endOffset) override;

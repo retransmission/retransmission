@@ -70,7 +70,6 @@ public:
     // a window-modal warning on `parent`; `detail` may be empty
     static void showError(QWidget* parent, QString const& text, QString const& detail = {});
 
-    // Limits the spin box to the values that `range` offers.
     template<typename SpinBox, typename T>
     static void setRange(SpinBox* const spin_box, tr::app::OptionRange<T> const& range)
     {

@@ -30,7 +30,6 @@ class TorrentDelegate : public QStyledItemDelegate
 public:
     explicit TorrentDelegate(QObject* parent = nullptr);
 
-    // QAbstractItemDelegate
     QSize sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const override;
     void paint(QPainter* painter, QStyleOptionViewItem const& option, QModelIndex const& index) const override;
 
@@ -54,7 +53,6 @@ protected:
         QColor text_color;
         QStyleOptionProgressBar bar; // all but its rect and label
 
-        // Paints the torrent's icon, and the emblem at its corner.
         void paintIcon(QPainter& painter, QIcon const& icon, QRect const& icon_rect, QRect const& emblem_rect) const;
     };
 
@@ -66,7 +64,6 @@ protected:
     [[nodiscard]] PaintState beginPaint(QPainter& painter, QStyleOptionViewItem const& option, tr::app::RowLook const& look)
         const;
 
-    // Our own overridables
     [[nodiscard]] virtual QSize itemSizeHint(QStyleOptionViewItem const& option, Item const& item) const;
     virtual void drawTorrent(QPainter* painter, QStyleOptionViewItem const& option, Item const& item) const;
 

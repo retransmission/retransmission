@@ -126,7 +126,6 @@ struct RowValues {
         };
     }
 
-    // whether `that` has another value in the column that sorts the rows
     [[nodiscard]] bool sorts_apart_from(RowValues const& that, int const sort_column_id) const noexcept
     {
         return (sort_column_id == file_cols.size.index() && size != that.size) ||
@@ -136,8 +135,7 @@ struct RowValues {
     }
 };
 
-// Shows `node`'s size, progress, wanted and priority in `iter`'s row. With `old`,
-// what the row shows now, sets only the columns that change: each set redraws the row.
+// with `old`, what the row shows now, sets only the columns that change: each set redraws the row
 void show_row_values(Gtk::TreeModel::iterator const& iter, FileTree::Node const& node, RowValues const* const old)
 {
     auto const now = RowValues::of(node);
@@ -195,10 +193,8 @@ public:
     }
 
 private:
-    // shows `tree_`'s new values in the rows that `ids` name
     void show_values(std::span<FileTree::Id const> ids);
 
-    // rebuilds the model from `tree_`
     void build_store();
 
     void set_wanted(std::vector<tr_file_index_t> const& files, bool wanted);
@@ -222,8 +218,7 @@ private:
 private:
     tr::app::Session& core_;
 
-    // the details dialog's, which sends a live torrent's edits; nullptr in an add
-    // dialog, whose list previews a torrent that the session doesn't have yet
+    // nullptr in an add dialog, which previews a torrent the session doesn't have yet
     tr::app::TorrentDetails* const details_;
 
     Gtk::TreeView* view_ = nullptr;
@@ -362,20 +357,14 @@ void FileList::Impl::build_store()
 
     view_->set_model(store_);
 
-    /* set default sort by label */
     store_->set_sort_column(file_cols.label, TR_GTK_SORT_TYPE(ASCENDING));
 
     view_->expand_row(Gtk::TreeModel::Path("0"), false);
 }
 
-/***
-****
-***/
-
 namespace
 {
 
-// whether a click in `col` edits a row's wanted or priority
 [[nodiscard]] bool is_choice_column(Gtk::TreeViewColumn const& col)
 {
     auto const id = col.get_sort_column_id();
@@ -471,9 +460,6 @@ bool FileList::Impl::onViewPathToggled(Gtk::TreeViewColumn* col, Gtk::TreeModel:
     return true;
 }
 
-/**
- * @note 'col' and 'path' are assumed not to be nullptr.
- */
 bool FileList::Impl::getAndSelectEventPath(double view_x, double view_y, Gtk::TreeViewColumn*& col, Gtk::TreeModel::Path& path)
 {
     int cell_x = 0;
@@ -564,7 +550,6 @@ FileList::Impl::Impl(
 {
     static constexpr auto FileAndSizeScale = 0.8;
 
-    /* create the view */
     view_->signal_row_activated().connect(sigc::mem_fun(*this, &Impl::onRowActivated));
     setup_item_view_button_event_handling(
         *view_,
@@ -572,14 +557,12 @@ FileList::Impl::Impl(
             return onViewButtonPressed(button, state, view_x, view_y);
         });
 
-    /* set up view */
     auto const sel = view_->get_selection();
     sel->set_mode(TR_GTK_SELECTION_MODE(MULTIPLE));
     view_->expand_all();
     view_->set_search_column(file_cols.label);
 
     {
-        /* add file column */
         auto* col = Gtk::make_managed<Gtk::TreeViewColumn>();
         col->set_expand(true);
         col->set_title(_("Name"));
@@ -592,7 +575,6 @@ FileList::Impl::Impl(
 #else
         icon_rend->property_stock_size() = Gtk::ICON_SIZE_MENU;
 #endif
-        /* add text renderer */
         auto* text_rend = Gtk::make_managed<Gtk::CellRendererText>();
         text_rend->property_editable() = details_ != nullptr; // a preview's names are the torrent's own
         text_rend->property_ellipsize() = TR_PANGO_ELLIPSIZE_MODE(END);
@@ -609,7 +591,6 @@ FileList::Impl::Impl(
     }
 
     {
-        /* add "size" column */
         auto* rend = Gtk::make_managed<Gtk::CellRendererText>();
         rend->property_alignment() = TR_PANGO_ALIGNMENT(RIGHT);
         rend->property_scale() = FileAndSizeScale;
@@ -623,7 +604,6 @@ FileList::Impl::Impl(
     }
 
     {
-        /* add "progress" column */
         auto* rend = Gtk::make_managed<Gtk::CellRendererProgress>();
         auto* col = Gtk::make_managed<Gtk::TreeViewColumn>(_("Progress"), *rend);
         col->add_attribute(rend->property_text(), file_cols.prog_str);
@@ -635,7 +615,6 @@ FileList::Impl::Impl(
     }
 
     {
-        /* add "enabled" column */
         auto* rend = Gtk::make_managed<Gtk::CellRendererToggle>();
         auto* col = Gtk::make_managed<Gtk::TreeViewColumn>(_("Download"), *rend);
         col->set_sizing(TR_GTK_TREE_VIEW_COLUMN_SIZING(FIXED));
@@ -645,7 +624,6 @@ FileList::Impl::Impl(
     }
 
     {
-        /* add priority column */
         auto* rend = Gtk::make_managed<Gtk::CellRendererText>();
         rend->property_xalign() = 0.5F;
         auto* col = Gtk::make_managed<Gtk::TreeViewColumn>(_("Priority"), *rend);
@@ -655,7 +633,6 @@ FileList::Impl::Impl(
         view_->append_column(*col);
     }
 
-    /* add tooltip to tree */
     view_->set_tooltip_column(file_cols.label_esc.index());
 
     build_store();
