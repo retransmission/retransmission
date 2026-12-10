@@ -14,6 +14,7 @@
 
 #include <libtransmission-app/add-data.h>
 #include <libtransmission-app/add-prompt.h>
+#include <libtransmission-app/file-tree-controller.h>
 #include <libtransmission-app/session.h>
 
 #include <libtransmission/quark.h>
@@ -72,6 +73,9 @@ private:
     tr::app::Session& core_;
     tr::app::AddPrompt prompt_;
 
+    // the source's files, with the user's choices
+    tr::app::FileTreeController files_;
+
     PathButton* source_chooser_ = nullptr;
     PathButton* destination_chooser_ = nullptr;
     FileList* file_list_ = nullptr;
@@ -91,7 +95,7 @@ void OptionsDialog::Impl::addResponseCB(int const response)
         options.download_dir = destination_chooser_->get_filename();
         options.paused = !run_check_->get_active();
         options.bandwidth_priority = static_cast<tr_priority_t>(gtr_combo_box_get_active_enum(*priority_combo_));
-        options.set_file_choices(file_list_->preview_files());
+        options.set_file_choices(files_.files());
 
         if (!prompt_.accept(std::move(options), trash_check_->get_active())) {
             return;
@@ -115,7 +119,7 @@ void OptionsDialog::Impl::on_prompt_changed()
 
     auto files = prompt_.add().files();
     file_list_->set_sensitive(!std::empty(files));
-    file_list_->set_preview(std::move(files));
+    files_.set_preview(std::move(files));
 }
 
 void OptionsDialog::Impl::update_accept()
@@ -184,7 +188,7 @@ OptionsDialog::Impl::Impl(
     , prompt_{ core, std::move(add) }
     , source_chooser_(gtr_get_widget_derived<PathButton>(builder, "source_button"))
     , destination_chooser_(gtr_get_widget_derived<PathButton>(builder, "destination_button"))
-    , file_list_(gtr_get_widget_derived<FileList>(builder, "files_view_scroll", "files_view", core_, nullptr))
+    , file_list_(gtr_get_widget_derived<FileList>(builder, "files_view_scroll", "files_view", files_))
     , run_check_(gtr_get_widget<Gtk::CheckButton>(builder, "start_check"))
     , trash_check_(gtr_get_widget<Gtk::CheckButton>(builder, "trash_check"))
     , priority_combo_(gtr_get_widget<Gtk::ComboBox>(builder, "priority_combo"))
