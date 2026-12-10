@@ -1151,7 +1151,7 @@ void MainWindow::addTorrentFromClipboard()
         for (auto& add : tr::app::AddData::from_text(text.toStdString())) {
             if (auto const key = QString::fromStdString(add.source); !clipboard_processed_keys_.contains(key)) {
                 clipboard_processed_keys_.append(key);
-                std::ignore = trApp->addTorrent(std::move(add));
+                trApp->addTorrent(std::move(add));
             }
         }
     }
@@ -1355,7 +1355,7 @@ void MainWindow::dropEvent(QDropEvent* event)
     }
 
     for (auto& add : adds) {
-        std::ignore = trApp->addTorrent(std::move(add));
+        trApp->addTorrent(std::move(add));
     }
 }
 

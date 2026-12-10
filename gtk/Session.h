@@ -11,6 +11,7 @@
 #include <libtransmission-app/favicon-cache.h>
 #include <libtransmission-app/rpc-client.h>
 #include <libtransmission-app/session.h>
+#include <libtransmission-app/toolkit.h>
 #include <libtransmission-app/torrent-list.h>
 
 #include <libtransmission/variant.h>
@@ -42,7 +43,7 @@ public:
     ~Session() override;
 
     // A Session whose `start()` connects to the session that prefs name; an embedded one runs in `config_dir`.
-    [[nodiscard]] static Glib::RefPtr<Session> create(std::string config_dir, tr::app::Prefs& prefs, tr::app::RpcClient& rpc);
+    [[nodiscard]] static Glib::RefPtr<Session> create(std::string config_dir, tr::app::Prefs& prefs, tr::app::Toolkit& toolkit);
 
     [[nodiscard]] Glib::RefPtr<Gio::ListModel> get_model() const;
     [[nodiscard]] Glib::RefPtr<Model> get_sorted_model() const;
@@ -71,7 +72,7 @@ public:
     [[nodiscard]] sigc::signal<void(tr::app::TorrentList::Ids const&, Torrent::Fields const&)>& signal_torrents_changed();
 
 protected:
-    Session(std::string config_dir, tr::app::Prefs& prefs, tr::app::RpcClient& rpc);
+    Session(std::string config_dir, tr::app::Prefs& prefs, tr::app::Toolkit& toolkit);
 
 private:
     tr::app::Prefs& prefs_;

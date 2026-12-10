@@ -39,6 +39,7 @@
 #include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent-list.h"
 
+struct tr_error;
 struct tr_session;
 
 namespace tr::interop
@@ -51,6 +52,9 @@ namespace tr::app
 {
 
 class Prefs;
+class SessionPoller;
+class Toolkit;
+class WatchDir;
 
 // a `torrent_get` or `session_get` `fields` list: `keys` as unmanaged strings
 [[nodiscard]] tr_variant::Vector make_fields(std::span<tr_quark const> keys);
@@ -81,11 +85,12 @@ public:
     // ascending unique torrent ids; a method that takes them sorts what it is given
     using Ids = TorrentList::Ids;
 
-    // `start()` creates an embedded session in `config_dir`, which disposes of removed
-    // torrents' files with `remove_func`. A subclass that creates its own `tr_session`,
-    // e.g. a test's, reports it with `set_embedded_session()` instead of calling `start()`,
-    // and closes it itself: `stop()` only forgets it.
-    Session(std::string config_dir, Prefs& prefs, RpcClient& rpc, tr_torrent_remove_func remove_func = {});
+    // `start()` creates an embedded session in `config_dir`, which moves removed torrents'
+    // files to `toolkit`'s trash. The Session polls the session it starts, and adds the
+    // torrents that the `watch_dir` pref's directory gains. A subclass that creates its own
+    // `tr_session`, e.g. a test's, reports it with `set_embedded_session()` instead of calling
+    // `start()`, and closes it itself: `stop()` only forgets it.
+    Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit);
 
     Session(Session&&) = delete;
     Session(Session const&) = delete;
@@ -129,9 +134,16 @@ public:
     // Returns false, and changes nothing, when `source.problem()`.
     [[nodiscard]] bool change_source(SessionSource const& source);
 
-    // Takes the coordinator that launched this client, and makes `self` reachable through it
-    // to later launches. `shut_down()` withdraws it. `self` must outlive this Session.
-    void publish(std::unique_ptr<tr::interop::StartupCoordinator> coordinator, tr::interop::Instance& self);
+    // Takes the coordinator that launched this client, and makes this process reachable
+    // through it to later launches, until `shut_down()` withdraws it. A later launch's
+    // torrents are added with `handed_options`, then `on_handed_add` runs for each accepted one.
+    // Its request to show the window, which this Session refuses once shutting down,
+    // calls `present_window`.
+    void publish(
+        std::unique_ptr<tr::interop::StartupCoordinator> coordinator,
+        std::function<void(std::string_view activation_token)> present_window,
+        AddOptions handed_options = {},
+        std::function<void()> on_handed_add = {});
 
     // The exit every client shares, for one that is quitting. On the first call only:
     // 1. `is_shutting_down()` from here on, and no request gets a reply, so nothing fails in
@@ -266,6 +278,12 @@ public:
     // Counts a daemon's requests and replies since the last `stop()`.
     // A client refreshes its indicator about once a second.
     [[nodiscard]] ConnectionStatus connection_status() const noexcept;
+
+    // after each remote reply, which may set or clear `network_error()`
+    [[nodiscard]] constexpr sigslot::signal<>& network_response() noexcept
+    {
+        return rpc_.network_response;
+    }
 
     // --- torrents
 
@@ -753,6 +771,12 @@ protected:
     void set_session_type(std::optional<Type> type);
     void set_busy(bool busy);
 
+    // For a test that drives the client itself.
+    [[nodiscard]] constexpr RpcClient& rpc() noexcept
+    {
+        return rpc_;
+    }
+
     // The embedded session, or nullptr when there isn't one, e.g. after `stop()`.
     // For a test that drives it with the C API: a client goes through RPC.
     [[nodiscard]] constexpr tr_session* embedded_session() const noexcept
@@ -850,10 +874,13 @@ private:
     void start_remote();
     void start_embedded(bool paused);
 
+    // moves `path` to the toolkit's trash, else deletes it
+    [[nodiscard]] bool trash_or_remove(std::string_view path, tr_error* error) const;
+
     std::string const config_dir_;
-    tr_torrent_remove_func const remove_func_;
     Prefs& prefs_;
-    RpcClient& rpc_;
+    Toolkit& toolkit_;
+    RpcClient rpc_;
     TorrentList torrents_{ prefs_ }; // after prefs_: constructed from it
     tr_session* embedded_session_ = nullptr;
     tr_session* started_session_ = nullptr; // the embedded session, when this class started it
@@ -861,6 +888,7 @@ private:
 
     // an embedded start that waits for the close to finish: its `paused`
     std::optional<bool> start_after_close_;
+    std::unique_ptr<tr::interop::Instance> local_instance_; // what `publish()` publishes; outlives the coordinator
     std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator_;
     woke::SleepInhibitor sleep_inhibitor_;
     woke::NapInhibitor nap_inhibitor_;
@@ -913,6 +941,10 @@ private:
     sigslot::scoped_connection auth_required_connection_;
     sigslot::scoped_connection data_send_connection_;
     sigslot::scoped_connection data_read_connection_;
+
+    // last: they observe this Session
+    std::unique_ptr<SessionPoller> poller_;
+    std::unique_ptr<WatchDir> watch_dir_;
 };
 
 namespace detail

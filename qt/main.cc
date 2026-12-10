@@ -23,7 +23,6 @@
 
 #include "Application.h"
 #include "Prefs.h"
-#include "RpcClient.h"
 #include "Utils.h"
 
 using namespace std::string_view_literals;
@@ -263,9 +262,8 @@ int tr_main(int argc, char** argv)
 
     // run the app
     auto qt_argc = static_cast<int>(std::size(qt_argv));
-    auto rpc = RpcClient{};
     auto app = Application{
-        prefs, rpc, std::move(startup_coordinator), minimized, config_dir, filenames, qt_argc, std::data(qt_argv)
+        prefs, std::move(startup_coordinator), minimized, config_dir, filenames, qt_argc, std::data(qt_argv)
     };
 
     if (app.configDirIsContended()) {

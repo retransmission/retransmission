@@ -26,7 +26,6 @@
 
 #include <libtransmission-app/display-modes.h>
 #include <libtransmission-app/prefs.h>
-#include <libtransmission-app/rpc-client.h>
 #include <libtransmission-app/torrent-keys.h>
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/torrent.h>
@@ -34,6 +33,7 @@
 #include "Session.h"
 #include "Torrent.h"
 #include "TorrentFilter.h"
+#include "Toolkit.h"
 #include "TorrentSorter.h"
 #include "Utils.h"
 
@@ -50,16 +50,16 @@ class TestCore final : public Session
 public:
     using tr::app::Session::embedded_session;
 
-    [[nodiscard]] static Glib::RefPtr<TestCore> create(std::string config_dir, tr::app::Prefs& prefs, tr::app::RpcClient& rpc)
+    [[nodiscard]] static Glib::RefPtr<TestCore> create(std::string config_dir, tr::app::Prefs& prefs, tr::app::Toolkit& toolkit)
     {
         // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-        return Glib::make_refptr_for_instance(new TestCore{ std::move(config_dir), prefs, rpc });
+        return Glib::make_refptr_for_instance(new TestCore{ std::move(config_dir), prefs, toolkit });
     }
 
 private:
-    TestCore(std::string config_dir, tr::app::Prefs& prefs, tr::app::RpcClient& rpc)
+    TestCore(std::string config_dir, tr::app::Prefs& prefs, tr::app::Toolkit& toolkit)
         : Glib::ObjectBase{ typeid(TestCore) }
-        , Session{ std::move(config_dir), prefs, rpc }
+        , Session{ std::move(config_dir), prefs, toolkit }
     {
     }
 };
@@ -75,8 +75,7 @@ protected:
 
         tr::settings::save(tr_sessionGetSettingsFilename(sandbox_dir()), offline_settings(sandbox_dir()));
         prefs_ = std::make_unique<tr::app::Prefs>(sandbox_dir());
-        rpc_ = std::make_unique<tr::app::RpcClient>(&gtr_run_on_ui_thread);
-        core_ = TestCore::create(sandbox_dir(), *prefs_, *rpc_);
+        core_ = TestCore::create(sandbox_dir(), *prefs_, toolkit_);
         core_->start();
         session_ = core_->embedded_session();
         ASSERT_NE(nullptr, session_);
@@ -88,7 +87,7 @@ protected:
         core_->stop();
         core_->wait_for_close();
 
-        // Replies already queued for the main loop read `rpc_`, so run them while it lives.
+        // Replies already queued for the main loop read the Session, so run them while it lives.
         auto const context = Glib::MainContext::get_default();
         while (context->iteration(false)) {
         }
@@ -146,7 +145,7 @@ protected:
 
     tr_session* session_ = nullptr;
     std::unique_ptr<tr::app::Prefs> prefs_;
-    std::unique_ptr<tr::app::RpcClient> rpc_;
+    GtkToolkit toolkit_;
     Glib::RefPtr<TestCore> core_;
 };
 

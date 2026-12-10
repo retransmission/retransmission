@@ -50,8 +50,6 @@
 #include <utility>
 #include <vector>
 
-struct tr_error;
-
 /***
 ****
 ***/
@@ -230,9 +228,6 @@ void setup_item_view_button_event_handling(
     std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback,
     std::function<bool(double, double)> const& release_callback);
 #endif
-
-/* move a file or folder to the trash can, or delete it when the trash can refuses */
-bool gtr_file_trash_or_remove(std::string_view filename, tr_error* error);
 
 // Reads the primary selection's text, then the clipboard's, and calls `on_read` with both.
 // One that holds no text reads as empty.

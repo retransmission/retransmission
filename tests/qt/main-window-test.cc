@@ -26,7 +26,7 @@
 #include "DetailsDialog.h"
 #include "MainWindow.h"
 #include "Prefs.h"
-#include "RpcClient.h"
+#include "Toolkit.h"
 #include "Session.h"
 #include "TorrentModel.h"
 
@@ -56,14 +56,14 @@ private:
     struct Client {
         explicit Client(QString const& config_dir)
             : prefs{ config_dir }
-            , session{ config_dir, prefs, rpc }
+            , session{ config_dir, prefs, toolkit }
             , model{ session.torrents() }
             , window{ session, prefs, model, /*minimized=*/false }
         {
         }
 
         Prefs prefs;
-        RpcClient rpc;
+        QtToolkit toolkit;
         Session session;
         TorrentModel model;
         MainWindow window;
@@ -115,8 +115,8 @@ void MainWindowTest::opensOnScreenWhenNoTrayShowsTheIcon()
 
     auto prefs = Prefs{ dir.path() };
     prefs.set(TR_KEY_show_notification_area_icon, true);
-    auto rpc = RpcClient{};
-    auto session = Session{ dir.path(), prefs, rpc };
+    auto toolkit = QtToolkit{};
+    auto session = Session{ dir.path(), prefs, toolkit };
     auto model = TorrentModel{ session.torrents() };
     auto const window = MainWindow{ session, prefs, model, /*minimized=*/true };
 

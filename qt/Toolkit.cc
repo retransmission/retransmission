@@ -3,16 +3,19 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
-#include "DirMonitor.h"
+#include "Toolkit.h"
 
 #include <functional>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <utility>
 
+#include <QtCore/QFile>
 #include <QtCore/QFileSystemWatcher>
 #include <QtCore/QObject>
 #include <QtCore/QString>
+#include <QtCore/QTimer>
 
 #include "Utils.h"
 
@@ -38,7 +41,13 @@ private:
 
 } // namespace
 
-std::unique_ptr<tr::app::DirMonitor> QtDirMonitorMaker::create(std::string_view const dirname, std::function<void()> on_change)
+void QtToolkit::run_on_ui_thread(std::function<void()> fn)
+{
+    // queued even when called on the UI thread: a reply never runs inside exec()
+    QTimer::singleShot(0, &context_, std::move(fn));
+}
+
+std::unique_ptr<tr::app::DirMonitor> QtToolkit::monitor_dir(std::string_view const dirname, std::function<void()> on_change)
 {
     auto monitor = std::make_unique<QtDirMonitor>(std::move(on_change));
     if (!monitor->add(Utils::qstringFromUtf8(dirname))) {
@@ -46,4 +55,19 @@ std::unique_ptr<tr::app::DirMonitor> QtDirMonitorMaker::create(std::string_view 
     }
 
     return monitor;
+}
+
+bool QtToolkit::trash(std::string_view const path, std::string& why)
+{
+    auto file = QFile{ Utils::qstringFromUtf8(path) };
+    if (file.moveToTrash()) {
+        return true;
+    }
+
+    why = file.errorString().toStdString();
+#ifdef _WIN32
+    // Deleting comes next, and Windows won't delete a read-only file
+    file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+#endif
+    return false;
 }

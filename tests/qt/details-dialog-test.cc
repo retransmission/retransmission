@@ -21,7 +21,7 @@
 
 #include "DetailsDialog.h"
 #include "Prefs.h"
-#include "RpcClient.h"
+#include "Toolkit.h"
 #include "Session.h"
 
 #include "../libtransmission-app/torrent-get-helpers.h"
@@ -41,7 +41,7 @@ private:
     struct Client {
         explicit Client(QString const& config_dir)
             : prefs{ config_dir }
-            , session{ config_dir, prefs, rpc }
+            , session{ config_dir, prefs, toolkit }
         {
             session.torrents().update(
                 make_args(make_list(make_row(1, kv(TR_KEY_seed_ratio_mode, int64_t{ TR_RATIOLIMIT_GLOBAL })))),
@@ -50,7 +50,7 @@ private:
         }
 
         Prefs prefs;
-        RpcClient rpc;
+        QtToolkit toolkit;
         Session session;
     };
 };
