@@ -24,7 +24,6 @@
 #include <libtransmission/types.h> // priorities
 
 #include <libtransmission-app/file-tree.h>
-#include <libtransmission-app/open-path.h>
 
 #include "FileTreeDelegate.h"
 #include "FileTreeModel.h"

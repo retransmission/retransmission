@@ -13,7 +13,6 @@
 
 #include <QtCore/QString>
 #include <QtCore/QtDebug>
-#include <QtCore/QVariant>
 
 #include <QtDBus/QDBusConnection>
 #include <QtDBus/QDBusConnectionInterface>

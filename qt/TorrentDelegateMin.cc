@@ -14,14 +14,11 @@
 #include <QtGui/QFontMetrics>
 #include <QtGui/QIcon>
 #include <QtGui/QPainter>
-#include <QtGui/QPixmap>
-#include <QtGui/QPixmapCache>
 
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QStyleOptionProgressBar>
 
 #include <libtransmission-app/torrent-status.h>
-#include <libtransmission-app/torrent.h>
 
 #include "Formatter.h"
 #include "StyleHelper.h"

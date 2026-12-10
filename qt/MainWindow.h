@@ -25,7 +25,6 @@
 #include "ui_MainWindow.h"
 
 class QAction;
-class QIcon;
 class QMenu;
 
 namespace tr::app

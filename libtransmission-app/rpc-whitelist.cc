@@ -5,7 +5,6 @@
 
 #include "libtransmission-app/rpc-whitelist.h"
 
-#include <algorithm>
 #include <cstddef> // size_t
 #include <span>
 #include <string>

@@ -31,7 +31,6 @@
 #include <libtransmission/announce-list.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/types.h>
-#include <libtransmission/utils.h>
 #include <libtransmission/values.h>
 
 #include <gdkmm/pixbuf.h>
@@ -76,7 +75,6 @@
 #include <array>
 #include <compare>
 #include <cstddef>
-#include <cstdint>
 #include <cstdlib> // abort()
 #include <iterator>
 #include <memory>
