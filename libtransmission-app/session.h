@@ -561,7 +561,6 @@ public:
     // Applies a full `session_get` reply: `import_session_settings()`, the session's
     // `version`, and its type from `session_id` (Embedded while an embedded session is
     // set, else Local or Remote by `tr_session_id::is_local()`, else unknown).
-    // Fires `session_updated`.
     void import_session_info(tr_variant::Map const& args);
 
     // the session's version string, empty until a `session_get` reports it
@@ -569,9 +568,6 @@ public:
     {
         return session_version_;
     }
-
-    // after `import_session_info()`
-    sigslot::signal<> session_updated;
 
     // --- blocklist
 
