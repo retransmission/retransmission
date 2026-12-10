@@ -60,6 +60,28 @@ runs:
       if: ${{ inputs.in-container == 'true' }}
       shell: bash
       run: ccache --zero-stats
+    - name: Install ccache on Windows
+      # ccache-action installs ccache only when PATH lacks it, and its
+      # Windows install runs `unzip`, which Git for Windows does not ship.
+      # The release matches the one the ccache-action pin below downloads.
+      if: ${{ runner.os == 'Windows' }}
+      shell: pwsh
+      run: | # zizmor: ignore[github-env] sets up later build steps; runs only in unprivileged build jobs
+        $Version = '4.13.3'
+        $Arch, $Sha256 = switch ($Env:RUNNER_ARCH) {
+            'X64' { 'x86_64', 'f445bf8a01d056461a8ce55972cf36d01d5ba009656d7e935d06c5a36927311e' }
+            'ARM64' { 'aarch64', '2f1650f2921db31b981f73282e1bb209142f139c3aeebdc3e03ec7903ae77a04' }
+            default { throw "no ccache build for runner arch $Env:RUNNER_ARCH" }
+        }
+        $Name = "ccache-$Version-windows-$Arch"
+        $Zip = Join-Path $Env:RUNNER_TEMP "$Name.zip"
+        Invoke-WebRequest -Uri "https://github.com/ccache/ccache/releases/download/v$Version/$Name.zip" -OutFile $Zip -MaximumRetryCount 3 -RetryIntervalSec 5
+        $Actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $Zip).Hash
+        if ($Actual -ne $Sha256) {
+            throw "$Name.zip has SHA256 $Actual, expected $Sha256"
+        }
+        Expand-Archive -LiteralPath $Zip -DestinationPath $Env:RUNNER_TEMP
+        (Join-Path $Env:RUNNER_TEMP $Name) | Out-File $Env:GITHUB_PATH -Append
     - if: ${{ inputs.in-container != 'true' }}
       uses: hendrikmuhs/ccache-action@d62db5f07c26379fc4b4e0916f098a92573c3b03 # v1.2.23
       with:
