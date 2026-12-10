@@ -72,6 +72,9 @@ TEST(FileTreeTest, buildsFoldersFromNames)
     auto const video = child(tree, bravo, "video.bin"sv);
 
     EXPECT_EQ(6U, tree.size());
+    EXPECT_FALSE(tree.has_row(FileTree::Root));
+    EXPECT_TRUE(tree.has_row(video));
+    EXPECT_FALSE(tree.has_row(6U));
     EXPECT_TRUE(tree.node(bravo).is_folder());
     EXPECT_TRUE(tree.node(docs).is_folder());
     EXPECT_EQ(0U, tree.node(readme).file);

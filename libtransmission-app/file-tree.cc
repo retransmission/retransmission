@@ -277,7 +277,7 @@ FileTree::Edit FileTree::set_priority(std::span<tr_file_index_t const> const fil
 
 FileTree::Click FileTree::click(Id const row, std::span<Id const> const selection) const
 {
-    if (row == Root || row >= size()) {
+    if (!has_row(row)) {
         return {};
     }
 

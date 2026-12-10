@@ -147,6 +147,12 @@ public:
         return nodes_.at(id);
     }
 
+    // any row but `Root`
+    [[nodiscard]] constexpr bool has_row(Id const id) const noexcept
+    {
+        return id != Root && id < size();
+    }
+
     // '/'-joined from the top row down, as `TorrentFile::name` spells it
     [[nodiscard]] std::string path(Id id) const;
 
