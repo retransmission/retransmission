@@ -30,7 +30,7 @@ class FileTreeView : public QTreeView
     Q_OBJECT
 
 public:
-    explicit FileTreeView(QWidget* parent = nullptr, bool editable = true);
+    explicit FileTreeView(QWidget* parent = nullptr);
     ~FileTreeView() override = default;
     FileTreeView(FileTreeView&&) = delete;
     FileTreeView(FileTreeView const&) = delete;
@@ -82,7 +82,7 @@ private slots:
 private:
     void initContextMenu();
     void openItem(tr::app::FileTree::Id id);
-    [[nodiscard]] QModelIndexList selectedSourceRows(int column = 0) const;
+    [[nodiscard]] QModelIndexList selectedSourceRows() const;
 
     FileTreeModel* model_ = {};
     QSortFilterProxyModel* proxy_ = {};

@@ -43,9 +43,8 @@ namespace
 
 } // namespace
 
-FileTreeModel::FileTreeModel(QObject* parent, bool is_editable)
+FileTreeModel::FileTreeModel(QObject* parent)
     : QAbstractItemModel{ parent }
-    , is_editable_{ is_editable }
 {
 }
 
@@ -141,8 +140,7 @@ QVariant FileTreeModel::data(QModelIndex const& index, int role) const
     case Qt::DecorationRole:
         if (column == COL_NAME) {
             auto const& icon_cache = IconCache::get();
-            return node.is_folder() ? icon_cache.folderIcon() :
-                                      icon_cache.guessMimeIcon(names_[idOf(index)], icon_cache.fileIcon());
+            return node.is_folder() ? icon_cache.folderIcon() : icon_cache.guessMimeIcon(names_[idOf(index)]);
         }
         break;
 

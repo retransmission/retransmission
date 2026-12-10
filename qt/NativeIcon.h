@@ -67,7 +67,6 @@ enum class Type : uint8_t {
 };
 
 [[nodiscard]] QIcon icon(Type type);
-[[nodiscard]] QIcon icon(Type type, QStyle const* style);
 
 [[nodiscard]] bool shouldBeShownInMenu(Type type);
 

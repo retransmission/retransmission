@@ -5,7 +5,6 @@
 
 #pragma once
 
-#include <ctime>
 #include <memory>
 
 #include <sigslot/signal.hpp>
@@ -134,7 +133,6 @@ private:
 
     Ui_MainWindow ui_ = {};
 
-    time_t last_full_update_time_ = {};
     QPointer<SessionDialog> session_dialog_;
     QPointer<PrefsDialog> prefs_dialog_;
     QPointer<AboutDialog> about_dialog_;

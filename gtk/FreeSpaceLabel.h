@@ -21,7 +21,6 @@ class Session;
 class FreeSpaceLabel : public Gtk::Label
 {
 public:
-    explicit FreeSpaceLabel(tr::app::Session& core, std::string_view dir = {});
     FreeSpaceLabel(
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,

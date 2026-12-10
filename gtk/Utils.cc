@@ -351,32 +351,26 @@ bool on_item_view_button_pressed(
 
 #endif
 
-/* if the user clicked in an empty area of the list,
- * clear all the selections. */
-bool on_item_view_button_released(Gtk::TreeView& view, double event_x, double event_y)
+namespace
+{
+
+void on_item_view_button_released(Gtk::TreeView& view, double const event_x, double const event_y)
 {
     if (Gtk::TreeModel::Path path; !view.get_path_at_pos(static_cast<int>(event_x), static_cast<int>(event_y), path)) {
         view.get_selection()->unselect_all();
     }
-
-    return false;
 }
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 
-bool on_item_view_button_released(Gtk::ListView& view, double event_x, double event_y)
+void on_item_view_button_released(Gtk::ListView& view, double const event_x, double const event_y)
 {
     if (!get_position_from_allocation(view, event_x, event_y).has_value()) {
         view.get_model()->unselect_all();
     }
-
-    return false;
 }
 
 #endif
-
-namespace
-{
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 
@@ -398,8 +392,7 @@ namespace
 template<typename T>
 void setup_item_view_button_event_handling_impl(
     T& view,
-    std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback,
-    std::function<bool(double, double)> const& release_callback)
+    std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback)
 {
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     auto controller = Gtk::GestureClick::create();
@@ -428,22 +421,17 @@ void setup_item_view_button_event_handling_impl(
             },
             false);
     }
-    if (release_callback) {
-        controller->signal_released().connect(
-            [&view, release_callback, controller](int /*n_press*/, double view_x, double view_y) {
-                auto const [event_x, event_y] = convert_widget_to_bin_window_coords(
-                    view,
-                    static_cast<int>(view_x),
-                    static_cast<int>(view_y));
+    controller->signal_released().connect([&view, controller](int /*n_press*/, double view_x, double view_y) {
+        auto const [event_x, event_y] = convert_widget_to_bin_window_coords(
+            view,
+            static_cast<int>(view_x),
+            static_cast<int>(view_y));
 
-                auto* const sequence = controller->get_current_sequence();
-                auto const event = controller->get_last_event(sequence);
-
-                if (event->get_event_type() == TR_GDK_EVENT_TYPE(BUTTON_RELEASE) && release_callback(event_x, event_y)) {
-                    controller->set_sequence_state(sequence, Gtk::EventSequenceState::CLAIMED);
-                }
-            });
-    }
+        auto const event = controller->get_last_event(controller->get_current_sequence());
+        if (event->get_event_type() == TR_GDK_EVENT_TYPE(BUTTON_RELEASE)) {
+            on_item_view_button_released(view, event_x, event_y);
+        }
+    });
     view.add_controller(controller);
 #else
     if (press_callback) {
@@ -453,10 +441,10 @@ void setup_item_view_button_event_handling_impl(
             },
             false);
     }
-    if (release_callback) {
-        view.signal_button_release_event().connect(
-            [release_callback](GdkEventButton* event) { return release_callback(event->x, event->y); });
-    }
+    view.signal_button_release_event().connect([&view](GdkEventButton* event) {
+        on_item_view_button_released(view, event->x, event->y);
+        return false;
+    });
 #endif
 }
 
@@ -464,20 +452,18 @@ void setup_item_view_button_event_handling_impl(
 
 void setup_item_view_button_event_handling(
     Gtk::TreeView& view,
-    std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback,
-    std::function<bool(double, double)> const& release_callback)
+    std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback)
 {
-    setup_item_view_button_event_handling_impl(view, press_callback, release_callback);
+    setup_item_view_button_event_handling_impl(view, press_callback);
 }
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 
 void setup_item_view_button_event_handling(
     Gtk::ListView& view,
-    std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback,
-    std::function<bool(double, double)> const& release_callback)
+    std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback)
 {
-    setup_item_view_button_event_handling_impl(view, press_callback, release_callback);
+    setup_item_view_button_event_handling_impl(view, press_callback);
 }
 
 #endif

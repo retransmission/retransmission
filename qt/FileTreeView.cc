@@ -33,9 +33,9 @@
 
 using namespace tr::Values;
 
-FileTreeView::FileTreeView(QWidget* parent, bool is_editable)
+FileTreeView::FileTreeView(QWidget* parent)
     : QTreeView{ parent }
-    , model_{ new FileTreeModel{ this, is_editable } }
+    , model_{ new FileTreeModel{ this } }
     , proxy_{ new QSortFilterProxyModel{ this } }
     , delegate_{ new FileTreeDelegate{ this } }
 {
@@ -324,11 +324,11 @@ void FileTreeView::initContextMenu()
     connect(context_menu_, &QMenu::aboutToShow, this, &FileTreeView::refreshContextMenuActionsSensitivity);
 }
 
-QModelIndexList FileTreeView::selectedSourceRows(int column) const
+QModelIndexList FileTreeView::selectedSourceRows() const
 {
     QModelIndexList indices;
 
-    for (QModelIndex const& i : selectionModel()->selectedRows(column)) {
+    for (QModelIndex const& i : selectionModel()->selectedRows()) {
         indices << proxy_->mapToSource(i);
     }
 

@@ -21,8 +21,6 @@ public:
     enum class Change : uint8_t {
         DIFFERENT,
         INVERTED,
-        LESS_STRICT,
-        MORE_STRICT,
     };
 #endif
 

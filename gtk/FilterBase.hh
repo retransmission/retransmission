@@ -11,18 +11,6 @@
 #include "Utils.h"
 #endif
 
-template<typename T>
-bool FilterBase<T>::matches_all() const
-{
-    return false;
-}
-
-template<typename T>
-bool FilterBase<T>::matches_none() const
-{
-    return false;
-}
-
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 
 template<typename T>
@@ -37,17 +25,7 @@ bool FilterBase<T>::match_vfunc(Glib::RefPtr<Glib::ObjectBase> const& object)
 template<typename T>
 auto FilterBase<T>::get_strictness_vfunc() -> Match
 {
-    if (matches_all())
-    {
-        return Match::ALL;
-    }
-
-    if (matches_none())
-    {
-        return Match::NONE;
-    }
-
-    return Match::SOME;
+    return matches_all() ? Match::ALL : Match::SOME;
 }
 
 #else
