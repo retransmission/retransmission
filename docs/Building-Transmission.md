@@ -80,9 +80,9 @@ $ sudo apt install libevent-dev libminiupnpc-dev libnatpmp-dev libsystemd-dev
 You likely want to install Retransmission as a native GUI application.
 There are two options, GTK and Qt.
 
-GTK 3 client:
+GTK 3 client, which needs Python 3.9 or later to build:
 ```bash
-$ sudo apt install gettext libgtkmm-3.0-dev
+$ sudo apt install gettext libgtkmm-3.0-dev python3
 ```
 GTK 4 client:
 ```bash
@@ -114,9 +114,9 @@ $ sudo apt install libevent-dev libminiupnpc-dev libnatpmp-dev libpsl-dev libsys
 You likely want to install Retransmission as a native GUI application.
 There are two options, GTK and Qt.
 
-GTK 3 client:
+GTK 3 client, which needs Python 3.9 or later to build:
 ```bash
-$ sudo apt install gettext libgtkmm-3.0-dev
+$ sudo apt install gettext libgtkmm-3.0-dev python3
 ```
 
 Qt5 client:
@@ -134,7 +134,7 @@ Then you can begin [building.](#building-retransmission-from-git-first-time)
 On Ubuntu, you can install the required development tools for GTK with this command:
 
 ```bash
-$ sudo apt-get install build-essential automake autoconf libtool pkg-config intltool libcurl4-openssl-dev libglib2.0-dev libevent-dev libminiupnpc-dev libgtk-3-dev libappindicator3-dev libssl-dev zlib1g-dev
+$ sudo apt-get install build-essential automake autoconf libtool pkg-config intltool libcurl4-openssl-dev libglib2.0-dev libevent-dev libminiupnpc-dev libgtk-3-dev libappindicator3-dev libssl-dev python3 zlib1g-dev
 ```
 
 Then you can begin [building.](#building-retransmission-from-git-first-time)

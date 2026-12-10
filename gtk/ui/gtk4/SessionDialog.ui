@@ -92,6 +92,7 @@
                         <property name="focusable">1</property>
                         <property name="hexpand">1</property>
                         <property name="numeric">1</property>
+                        <!-- gtk3: <property name="activates-default">True</property> -->
                         <layout>
                           <property name="column">1</property>
                           <property name="row">3</property>

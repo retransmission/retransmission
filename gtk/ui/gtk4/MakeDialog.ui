@@ -156,6 +156,7 @@
                     <child>
                       <object class="GtkLabel" id="trackers_label">
                         <property name="valign">start</property>
+                        <!-- gtk3: <property name="ypad">6</property> -->
                         <property name="label" translatable="yes">_Trackers:</property>
                         <property name="use-underline">1</property>
                         <property name="mnemonic-widget">trackers_view</property>

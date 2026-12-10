@@ -214,7 +214,7 @@ runs:
       run: |
         if [[ "$PKG_FAMILY" == "dnf" ]]; then
           if [ "${INPUTS_ENABLE_GTK}" = 'gtk3' ]; then
-            dnf install -y 'pkgconfig(glibmm-2.4)' 'pkgconfig(gtkmm-3.0)'
+            dnf install -y 'pkgconfig(glibmm-2.4)' 'pkgconfig(gtkmm-3.0)' python3
           elif [ "${INPUTS_ENABLE_GTK}" = 'gtk4' ]; then
             dnf install -y 'pkgconfig(glibmm-2.68)' 'pkgconfig(gtkmm-4.0)'
           fi
@@ -224,7 +224,7 @@ runs:
             SUDO_CMD="sudo"
           fi
           if [ "${INPUTS_ENABLE_GTK}" = 'gtk3' ]; then
-            SUDO_CMD="$SUDO_CMD" bash "$GITHUB_ACTION_PATH/apt-install.sh" libgtkmm-3.0-dev
+            SUDO_CMD="$SUDO_CMD" bash "$GITHUB_ACTION_PATH/apt-install.sh" libgtkmm-3.0-dev python3
           elif [ "${INPUTS_ENABLE_GTK}" = 'gtk4' ]; then
             SUDO_CMD="$SUDO_CMD" bash "$GITHUB_ACTION_PATH/apt-install.sh" libgtkmm-4.0-dev
           fi

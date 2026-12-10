@@ -2,6 +2,7 @@
 <interface>
   <requires lib="gtk" version="4.0"/>
   <object class="GtkWindow" id="MessageLogWindow">
+    <!-- gtk3: <property name="role">message-log</property> -->
     <property name="title" translatable="yes">Message Log</property>
     <property name="default-width">750</property>
     <property name="default-height">350</property>
@@ -13,6 +14,7 @@
             <property name="valign">center</property>
             <property name="css-classes"><![CDATA[toolbar
 horizontal]]></property>
+            <!-- gtk3: <style><class name="primary-toolbar"/></style> -->
             <child>
               <object class="GtkButton" id="save_as_button">
                 <property name="action-name">win.save-message-log</property>
@@ -101,6 +103,7 @@ horizontal]]></property>
                 <property name="use-underline">1</property>
                 <property name="mnemonic-widget">level_combo</property>
                 <property name="css-classes">tr-pad-normal</property>
+                <!-- gtk3: <property name="margin-start">6</property><property name="margin-end">6</property> -->
               </object>
             </child>
             <child>
@@ -130,6 +133,7 @@ horizontal]]></property>
             </property>
             <style>
               <class name="tr-message-log"/>
+              <!-- gtk3: <class name="tr-full-frame"/> -->
             </style>
           </object>
         </child>

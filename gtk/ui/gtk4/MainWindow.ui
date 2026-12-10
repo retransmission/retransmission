@@ -2,6 +2,7 @@
 <interface>
   <requires lib="gtk" version="4.0"/>
   <object class="GtkApplicationWindow" id="MainWindow">
+    <!-- gtk3: <property name="role">tr-main</property> -->
     <child>
       <object class="GtkBox" id="window_layout">
         <property name="orientation">vertical</property>

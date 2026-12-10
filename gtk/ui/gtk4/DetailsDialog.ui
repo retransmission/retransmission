@@ -2,6 +2,7 @@
 <interface>
   <requires lib="gtk" version="4.0"/>
   <object class="GtkDialog" id="DetailsDialog">
+    <!-- gtk3: <property name="role">tr-info</property> -->
     <child internal-child="content_area">
       <object class="GtkBox" id="dialog_layout">
         <property name="orientation">vertical</property>
@@ -815,6 +816,7 @@
                                 <child>
                                   <object class="GtkSpinButton" id="ratio_limit_spin">
                                     <property name="focusable">1</property>
+                                    <!-- gtk3: <property name="max-length">7</property> -->
                                   </object>
                                 </child>
                                 <layout>
