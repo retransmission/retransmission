@@ -9,7 +9,6 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <tuple>
 
 #include <giomm/init.h>
@@ -86,26 +85,6 @@ protected:
         core_.reset();
     }
 
-    // Spins the main loop, which delivers RPC replies, until `pred` holds or `timeout` passes.
-    template<typename Pred>
-    [[nodiscard]] static bool wait_for(Pred pred, std::chrono::milliseconds const timeout = 10'000ms)
-    {
-        auto const context = Glib::MainContext::get_default();
-        auto const deadline = std::chrono::steady_clock::now() + timeout;
-
-        while (!pred()) {
-            if (std::chrono::steady_clock::now() >= deadline) {
-                return false;
-            }
-
-            if (!context->iteration(false)) {
-                std::this_thread::sleep_for(5ms);
-            }
-        }
-
-        return true;
-    }
-
     // Adds a stopped torrent from the test assets to the embedded session, then fetches it into the list.
     [[nodiscard]] tr_torrent_id_t add_listed_torrent(char const* const filename)
     {
@@ -118,7 +97,7 @@ protected:
         auto const id = tr_torrentId(tor);
 
         core_->refresh_torrents({ id }, tr::app::TorrentKeySet::MainAll);
-        EXPECT_TRUE(wait_for([this, id] { return core_->torrents().find(id) != nullptr; }));
+        EXPECT_TRUE(spin_until([this, id] { return core_->torrents().find(id) != nullptr; }, 10s));
         return id;
     }
 
@@ -165,7 +144,7 @@ TEST_F(GtkSessionTest, setPrefSyncsSessionPrefsToTheSession)
     ASSERT_NE(new_limit, tr_sessionGetPeerLimit(session_));
 
     prefs_->set(TR_KEY_peer_limit_global, new_limit);
-    EXPECT_TRUE(wait_for([this]() { return tr_sessionGetPeerLimit(session_) == new_limit; }));
+    EXPECT_TRUE(spin_until([this]() { return tr_sessionGetPeerLimit(session_) == new_limit; }, 10s));
 }
 
 // Setting a pref leaves settings.json alone, and stopping the session saves the pref.
@@ -201,7 +180,7 @@ TEST_F(GtkSessionTest, aRemovedTorrentsObjectKeepsItsValues)
     auto const progress = torrent->get_long_progress_text();
 
     core_->remove_torrents({ id }, false);
-    ASSERT_TRUE(wait_for([this] { return model_->get_model()->get_n_items() == 0U; }));
+    ASSERT_TRUE(spin_until([this] { return model_->get_model()->get_n_items() == 0U; }, 10s));
 
     EXPECT_EQ(id, torrent->get_id());
     EXPECT_EQ("debian-11.2.0-amd64-DVD-1.iso", torrent->get_name());
@@ -215,10 +194,10 @@ TEST_F(GtkSessionTest, aPollInFlightDoesNotBringBackARemovedTorrent)
 
     core_->refresh_all_torrents(tr::app::TorrentKeySet::MainStats);
     core_->remove_torrents({ id }, false);
-    ASSERT_TRUE(wait_for([this] { return model_->get_model()->get_n_items() == 0U; }));
+    ASSERT_TRUE(spin_until([this] { return model_->get_model()->get_n_items() == 0U; }, 10s));
 
     // let every reply land
-    std::ignore = wait_for([] { return false; }, 300ms);
+    spin_for(300ms);
     EXPECT_EQ(0U, model_->get_model()->get_n_items());
     EXPECT_EQ(nullptr, core_->torrents().find(id));
 }
@@ -242,7 +221,7 @@ TEST_F(GtkSessionTest, aFetchedChangeReachesTheObject)
         }) };
 
     core_->rename_torrent_path({ id }, "debian-11.2.0-amd64-DVD-1.iso", "renamed.iso");
-    ASSERT_TRUE(wait_for([&changed_fields] { return (changed_fields & NameField).any(); }));
+    ASSERT_TRUE(spin_until([&changed_fields] { return (changed_fields & NameField).any(); }, 10s));
 
     tr::app::TorrentList::normalize(changed_ids);
     EXPECT_EQ(tr::app::TorrentList::Ids{ id }, changed_ids);
