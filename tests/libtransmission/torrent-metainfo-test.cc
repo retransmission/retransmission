@@ -7,6 +7,7 @@
 #include <array>
 #include <cerrno>
 #include <cstddef> // size_t
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -378,6 +379,32 @@ TEST_F(TorrentMetainfoTest, preservesInfoDictOrder)
 
         EXPECT_EQ(tm.info_hash_string(), v1hash);
     }
+}
+
+TEST_F(TorrentMetainfoTest, v2InfoHashNeedsV2Metadata)
+{
+    // the same one-piece torrent, without and with `meta version`
+    static auto constexpr V1Info = "d6:lengthi16e4:name3:foo12:piece lengthi16384e6:pieces20:01234567890123456789e"sv;
+    static auto constexpr HybridInfo =
+        "d6:lengthi16e12:meta versioni2e4:name3:foo12:piece lengthi16384e6:pieces20:01234567890123456789e"sv;
+
+    auto const to_benc = [](std::string_view const info) {
+        auto benc = std::string{ "d4:info" };
+        benc += info;
+        benc += 'e';
+        return benc;
+    };
+
+    auto tm = tr_torrent_metainfo{};
+    ASSERT_TRUE(tm.parse_benc(to_benc(V1Info)));
+    EXPECT_FALSE(tm.has_v2_metadata());
+    EXPECT_EQ(tr_sha1_string{ tr_sha1::digest(V1Info) }, tm.info_hash_string());
+    EXPECT_TRUE(std::empty(tm.info_hash2_string()));
+
+    ASSERT_TRUE(tm.parse_benc(to_benc(HybridInfo)));
+    EXPECT_TRUE(tm.has_v2_metadata());
+    EXPECT_EQ(tr_sha1_string{ tr_sha1::digest(HybridInfo) }, tm.info_hash_string());
+    EXPECT_EQ(tr_sha256_string{ tr_sha256::digest(HybridInfo) }, tm.info_hash2_string());
 }
 
 } // namespace tr::test
