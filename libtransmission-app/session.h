@@ -115,6 +115,7 @@ public:
     // Cancels a start that is waiting on an earlier close. Does nothing after `shut_down()`.
     void stop();
 
+    // Stops the session if one is started, then starts the one prefs name.
     void restart();
 
     // Applies a connection dialog's `source`: saves it to the `remote_session_*` prefs, then
@@ -581,7 +582,7 @@ public:
     // Sends nothing while a test is pending.
     void test_port();
 
-    // `Unknown` until a test, and again after the peer port changes, `stop()`
+    // `Unknown` until a test, and again after the peer port changes, a start, `stop()`
     // or `forget_port_status()`.
     [[nodiscard]] constexpr PortStatus port_status(tr_address_type const ip_protocol) const noexcept
     {
