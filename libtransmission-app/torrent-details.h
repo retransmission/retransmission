@@ -6,7 +6,6 @@
 #pragma once
 
 #include <chrono>
-#include <cstdint>
 #include <iterator> // std::empty()
 #include <memory>
 #include <optional>
@@ -19,6 +18,7 @@
 #include "libtransmission/timer.h"
 #include "libtransmission/types.h" // tr_torrent_id_t
 
+#include "libtransmission-app/option-field.h"
 #include "libtransmission-app/session.h"
 #include "libtransmission-app/torrent-list.h"
 #include "libtransmission-app/torrent.h"
@@ -27,7 +27,8 @@ namespace tr::app
 {
 
 // What an Options tab shows for some torrents. A setting they disagree on is
-// nullopt; a limit is the first torrent's, since an edit sets them all.
+// nullopt; a number is the first torrent's, flagged mixed, since an edit sets
+// them all. Each number has the unit and type that its field edits.
 struct TorrentOptions {
     std::optional<bool> honors_session_limits;
     std::optional<bool> download_limited;
@@ -35,11 +36,11 @@ struct TorrentOptions {
     std::optional<tr_priority_t> bandwidth_priority;
     std::optional<tr_ratiolimit> seed_ratio_mode;
     std::optional<tr_idlelimit> seed_idle_mode;
-    Torrent::Speed download_limit;
-    Torrent::Speed upload_limit;
-    double seed_ratio_limit = 0.0;
-    uint16_t seed_idle_limit = 0U;
-    uint16_t peer_limit = 0U;
+    OptionNumber<int> download_limit; // kB/s
+    OptionNumber<int> upload_limit; // kB/s
+    OptionNumber<double> seed_ratio_limit;
+    OptionNumber<int> seed_idle_limit; // minutes
+    OptionNumber<int> peer_limit;
 
     // the fields these values come from
     static constexpr auto Fields = Torrent::fields<

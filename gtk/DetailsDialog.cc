@@ -16,6 +16,7 @@
 #include "Utils.h"
 
 #include <libtransmission-app/keyed-rows.h>
+#include <libtransmission-app/option-field.h>
 #include <libtransmission-app/option-ranges.h>
 #include <libtransmission-app/peer-list.h>
 #include <libtransmission-app/torrent-details.h>
@@ -59,12 +60,20 @@
 #include <glibmm/markup.h>
 #include <glibmm/quark.h>
 #include <glibmm/ustring.h>
+#include <glibmm/value.h>
+
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+#include <gtkmm/accessible.h>
+#else
+#include <atkmm/object.h>
+#endif
 
 #include <fmt/format.h>
 #include <sigslot/signal.hpp>
 
+#include <algorithm> // std::clamp()
 #include <array>
-#include <cmath> // std::llround(), std::pow()
+#include <cmath> // std::isfinite(), std::lround(), std::pow(), std::round()
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -77,11 +86,190 @@
 #include <string>
 #include <string_view>
 #include <tuple> // std::ignore
+#include <type_traits> // std::is_floating_point_v, std::is_integral_v
 #include <unordered_map>
+
+#include <glib.h> // g_strtod()
 
 using namespace std::literals;
 
 using namespace tr::Values;
+
+namespace
+{
+
+// Sets `widget`'s accessible description, or clears it if `description` is empty.
+void set_accessible_description(Gtk::Widget& widget, Glib::ustring const& description)
+{
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    if (description.empty()) {
+        widget.reset_property(Gtk::Accessible::Property::DESCRIPTION);
+    } else {
+        auto value = Glib::Value<Glib::ustring>{};
+        value.init(Glib::Value<Glib::ustring>::value_type());
+        value.set(description);
+        widget.update_property(Gtk::Accessible::Property::DESCRIPTION, value);
+    }
+#else
+    if (auto const accessible = widget.get_accessible()) {
+        accessible->set_description(description);
+    }
+#endif
+}
+
+// An Options tab spin, shown and committed through a `tr::app::OptionField`:
+// blank while the torrents differ, with an accessible description that says so.
+// GTK commits each change: every arrow step, and typed text on Enter or focus-out.
+template<typename T>
+class OptionSpin
+{
+public:
+    // Gives `spin` `range` and `step`, then sends its edits to the shown torrents' `key`.
+    OptionSpin(
+        Gtk::SpinButton& spin,
+        tr::app::OptionRange<T> const& range,
+        double const step,
+        tr::app::TorrentDetails& details,
+        tr_quark const key)
+        : spin_{ spin }
+        , details_{ details }
+        , key_{ key }
+    {
+        spin_.set_adjustment(Gtk::Adjustment::create(range.min, range.min, range.max, step));
+        if constexpr (std::is_floating_point_v<T>) {
+            spin_.set_digits(2);
+        }
+
+        output_tag_ = spin_.signal_output().connect([this] { return on_output(); }, false);
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+        input_tag_ = spin_.signal_input().connect([this](double& value) { return on_input(value); }, false);
+#else
+        input_tag_ = spin_.signal_input().connect([this](double* const value) { return on_input(*value); }, false);
+#endif
+        value_changed_tag_ = spin_.signal_value_changed().connect([this] { on_value_changed(); });
+    }
+
+    OptionSpin(OptionSpin&&) = delete;
+    OptionSpin(OptionSpin const&) = delete;
+    OptionSpin& operator=(OptionSpin&&) = delete;
+    OptionSpin& operator=(OptionSpin const&) = delete;
+
+    // The spin outlives this: a dialog destroys its Impl before its widgets,
+    // and a spin that loses focus meanwhile still runs `input`.
+    ~OptionSpin()
+    {
+        output_tag_.disconnect();
+        input_tag_.disconnect();
+        value_changed_tag_.disconnect();
+    }
+
+    [[nodiscard]] constexpr Gtk::SpinButton& widget() const noexcept
+    {
+        return spin_;
+    }
+
+    // Shows `number`, unless the spin already shows it: a refresh leaves the user's typing alone.
+    void show(tr::app::OptionNumber<T> const& number)
+    {
+        if (!field_.show({ .value = held(number.value), .mixed = number.mixed })) {
+            return;
+        }
+
+        value_changed_tag_.block();
+        spin_.set_value(field_.value()); // emits `output` even for an unchanged value, so a blank redraws
+        value_changed_tag_.unblock();
+        describe();
+    }
+
+private:
+    // what an `input` handler returns, besides Gtk::INPUT_ERROR
+    static constexpr int InputConverted = 1; // TRUE
+    static constexpr int InputUnhandled = 0; // FALSE: GTK parses the text
+
+    // `value` as the spin holds it: in range, and rounded to the digits it shows.
+    // The field holds the same, so focus passing through the spin sends nothing.
+    [[nodiscard]] T held(double const value) const
+    {
+        auto const adjustment = spin_.get_adjustment();
+        auto const in_range = std::clamp(value, adjustment->get_lower(), adjustment->get_upper());
+        if constexpr (std::is_integral_v<T>) {
+            return static_cast<T>(std::lround(in_range));
+        } else {
+            auto const scale = std::pow(10.0, spin_.get_digits());
+            return std::round(in_range * scale) / scale;
+        }
+    }
+
+    [[nodiscard]] bool on_output()
+    {
+        if (!field_.mixed()) {
+            return false; // GTK formats the value
+        }
+
+        spin_.set_text({});
+        return true;
+    }
+
+    // Runs whenever GTK reads the spin's text, as on Enter and on focus-out.
+    [[nodiscard]] int on_input(double& value)
+    {
+        auto const text = spin_.get_text();
+
+        // GTK parses an empty spin as 0, which it would clamp to the minimum and send
+        if (text.empty()) {
+            value = spin_.get_value();
+            return InputConverted;
+        }
+
+        // Typed into a blank spin. Commit here: when the number is the first torrent's,
+        // the spin's value doesn't change, so `value_changed` never fires.
+        // Parsed as GTK's own handler first tries; anything else falls through to it.
+        if (field_.mixed()) {
+            char* end = nullptr;
+            auto const typed = g_strtod(text.c_str(), &end);
+            if (*end == '\0' && std::isfinite(typed)) {
+                value = commit(typed);
+                return InputConverted;
+            }
+        }
+
+        return InputUnhandled;
+    }
+
+    void on_value_changed()
+    {
+        // Holds and shows what was committed: `output` may have run while the spin was
+        // blank, and typed text may have more digits than the spin shows.
+        spin_.set_value(commit(spin_.get_value()));
+    }
+
+    // Sends `edit` as the spin holds it, if that is an edit of the torrents' number.
+    // Returns the held value.
+    [[nodiscard]] T commit(double const edit)
+    {
+        auto const value = held(edit);
+        if (auto const sent = field_.commit(value)) {
+            details_.set_torrents(key_, *sent);
+            describe(); // only an edit that is sent changes whether the torrents differ
+        }
+        return value;
+    }
+
+    void describe()
+    {
+        set_accessible_description(spin_, field_.mixed() ? _("Mixed") : "");
+    }
+
+    Gtk::SpinButton& spin_;
+    tr::app::TorrentDetails& details_;
+    tr_quark const key_;
+    tr::app::OptionField<T> field_;
+    sigc::connection output_tag_;
+    sigc::connection input_tag_;
+    sigc::connection value_changed_tag_;
+};
+
+} // namespace
 
 class DetailsDialog::Impl
 {
@@ -144,28 +332,23 @@ private:
 
     Gtk::CheckButton* honor_limits_check_ = nullptr;
     Gtk::CheckButton* up_limited_check_ = nullptr;
-    Gtk::SpinButton* up_limit_sping_ = nullptr;
+    OptionSpin<int> up_limit_spin_;
     Gtk::CheckButton* down_limited_check_ = nullptr;
-    Gtk::SpinButton* down_limit_spin_ = nullptr;
+    OptionSpin<int> down_limit_spin_;
     Gtk::ComboBox* bandwidth_combo_ = nullptr;
 
     Gtk::ComboBox* ratio_combo_ = nullptr;
-    Gtk::SpinButton* ratio_spin_ = nullptr;
+    OptionSpin<double> ratio_spin_;
     Gtk::ComboBox* idle_combo_ = nullptr;
-    Gtk::SpinButton* idle_spin_ = nullptr;
-    Gtk::SpinButton* max_peers_spin_ = nullptr;
+    OptionSpin<int> idle_spin_;
+    OptionSpin<int> max_peers_spin_;
 
     sigc::connection honor_limits_check_tag_;
     sigc::connection up_limited_check_tag_;
     sigc::connection down_limited_check_tag_;
-    sigc::connection down_limit_spin_tag_;
-    sigc::connection up_limit_spin_tag_;
     sigc::connection bandwidth_combo_tag_;
     sigc::connection ratio_combo_tag_;
-    sigc::connection ratio_spin_tag_;
     sigc::connection idle_combo_tag_;
-    sigc::connection idle_spin_tag_;
-    sigc::connection max_peers_spin_tag_;
 
     Gtk::Label* added_lb_ = nullptr;
     Gtk::Label* size_lb_ = nullptr;
@@ -240,18 +423,6 @@ void set_check(Gtk::CheckButton* const check, sigc::connection& tag, std::option
     tag.unblock();
 }
 
-// compares at the precision that the spin shows
-void set_spin_if_different(Gtk::SpinButton* const spin, sigc::connection& tag, double const value)
-{
-    auto const scale = std::pow(10.0, spin->get_digits());
-
-    if (std::llround(spin->get_value() * scale) != std::llround(value * scale)) {
-        tag.block();
-        spin->set_value(value);
-        tag.unblock();
-    }
-}
-
 // shows `value`, or no choice when it is nullopt
 void set_combo_enum(Gtk::ComboBox* const combobox, sigc::connection& tag, std::optional<int> const value)
 {
@@ -264,12 +435,6 @@ void set_combo_enum(Gtk::ComboBox* const combobox, sigc::connection& tag, std::o
     tag.unblock();
 }
 
-template<typename T>
-[[nodiscard]] Glib::RefPtr<Gtk::Adjustment> make_adjustment(tr::app::OptionRange<T> const& range, double const step)
-{
-    return Gtk::Adjustment::create(range.min, range.min, range.max, step);
-}
-
 } // namespace
 
 void DetailsDialog::Impl::refreshOptions()
@@ -280,26 +445,26 @@ void DetailsDialog::Impl::refreshOptions()
     }
 
     // When the torrents differ, a check shows the mixed state, a combo shows no choice,
-    // and a spin shows the first torrent's value; an edit applies to them all.
+    // and a spin shows blank; an edit applies to them all.
     set_check(honor_limits_check_, honor_limits_check_tag_, opts->honors_session_limits);
 
     set_check(down_limited_check_, down_limited_check_tag_, opts->download_limited);
-    set_spin_if_different(down_limit_spin_, down_limit_spin_tag_, opts->download_limit.count(Speed::Units::KByps));
+    down_limit_spin_.show(opts->download_limit);
 
     set_check(up_limited_check_, up_limited_check_tag_, opts->upload_limited);
-    set_spin_if_different(up_limit_sping_, up_limit_spin_tag_, opts->upload_limit.count(Speed::Units::KByps));
+    up_limit_spin_.show(opts->upload_limit);
 
     set_combo_enum(bandwidth_combo_, bandwidth_combo_tag_, opts->bandwidth_priority);
 
     set_combo_enum(ratio_combo_, ratio_combo_tag_, opts->seed_ratio_mode);
-    gtr_widget_set_visible(*ratio_spin_, opts->seed_ratio_mode == TR_RATIOLIMIT_SINGLE);
-    set_spin_if_different(ratio_spin_, ratio_spin_tag_, opts->seed_ratio_limit);
+    gtr_widget_set_visible(ratio_spin_.widget(), opts->seed_ratio_mode == TR_RATIOLIMIT_SINGLE);
+    ratio_spin_.show(opts->seed_ratio_limit);
 
     set_combo_enum(idle_combo_, idle_combo_tag_, opts->seed_idle_mode);
-    gtr_widget_set_visible(*idle_spin_, opts->seed_idle_mode == TR_IDLELIMIT_SINGLE);
-    set_spin_if_different(idle_spin_, idle_spin_tag_, opts->seed_idle_limit);
+    gtr_widget_set_visible(idle_spin_.widget(), opts->seed_idle_mode == TR_IDLELIMIT_SINGLE);
+    idle_spin_.show(opts->seed_idle_limit);
 
-    set_spin_if_different(max_peers_spin_, max_peers_spin_tag_, opts->peer_limit);
+    max_peers_spin_.show(opts->peer_limit);
 }
 
 void DetailsDialog::Impl::options_page_init(Glib::RefPtr<Gtk::Builder> const& /*builder*/)
@@ -320,17 +485,9 @@ void DetailsDialog::Impl::options_page_init(Glib::RefPtr<Gtk::Builder> const& /*
         fmt::format(fmt::runtime(down_limited_check_->get_label().raw()), fmt::arg("speed_units", speed_units_kbyps_str)));
     down_limited_check_tag_ = bind_check(down_limited_check_, TR_KEY_download_limited);
 
-    down_limit_spin_->set_adjustment(make_adjustment(tr::app::SpeedLimitRange, 5));
-    down_limit_spin_tag_ = down_limit_spin_->signal_value_changed().connect(
-        [this] { details_.set_torrents(TR_KEY_download_limit, down_limit_spin_->get_value_as_int()); });
-
     up_limited_check_->set_label(
         fmt::format(fmt::runtime(up_limited_check_->get_label().raw()), fmt::arg("speed_units", speed_units_kbyps_str)));
     up_limited_check_tag_ = bind_check(up_limited_check_, TR_KEY_upload_limited);
-
-    up_limit_sping_->set_adjustment(make_adjustment(tr::app::SpeedLimitRange, 5));
-    up_limit_spin_tag_ = up_limit_sping_->signal_value_changed().connect(
-        [this] { details_.set_torrents(TR_KEY_upload_limit, up_limit_sping_->get_value_as_int()); });
 
     gtr_priority_combo_init(*bandwidth_combo_);
     bandwidth_combo_tag_ = bandwidth_combo_->signal_changed().connect(
@@ -346,13 +503,9 @@ void DetailsDialog::Impl::options_page_init(Glib::RefPtr<Gtk::Builder> const& /*
     ratio_combo_tag_ = ratio_combo_->signal_changed().connect([this] {
         auto const mode = gtr_combo_box_get_active_enum(*ratio_combo_);
         details_.set_torrents(TR_KEY_seed_ratio_mode, mode);
-        gtr_widget_set_visible(*ratio_spin_, mode == TR_RATIOLIMIT_SINGLE);
+        gtr_widget_set_visible(ratio_spin_.widget(), mode == TR_RATIOLIMIT_SINGLE);
     });
-    ratio_spin_->set_adjustment(make_adjustment(tr::app::SeedRatioLimitRange, .05));
-    ratio_spin_->set_digits(2);
-    ratio_spin_->set_width_chars(7);
-    ratio_spin_tag_ = ratio_spin_->signal_value_changed().connect(
-        [this] { details_.set_torrents(TR_KEY_seed_ratio_limit, ratio_spin_->get_value()); });
+    ratio_spin_.widget().set_width_chars(7);
 
     gtr_combo_box_set_enum(
         *idle_combo_,
@@ -364,15 +517,8 @@ void DetailsDialog::Impl::options_page_init(Glib::RefPtr<Gtk::Builder> const& /*
     idle_combo_tag_ = idle_combo_->signal_changed().connect([this] {
         auto const mode = gtr_combo_box_get_active_enum(*idle_combo_);
         details_.set_torrents(TR_KEY_seed_idle_mode, mode);
-        gtr_widget_set_visible(*idle_spin_, mode == TR_IDLELIMIT_SINGLE);
+        gtr_widget_set_visible(idle_spin_.widget(), mode == TR_IDLELIMIT_SINGLE);
     });
-    idle_spin_->set_adjustment(make_adjustment(tr::app::SeedIdleLimitRange, 5));
-    idle_spin_tag_ = idle_spin_->signal_value_changed().connect(
-        [this] { details_.set_torrents(TR_KEY_seed_idle_limit, idle_spin_->get_value_as_int()); });
-
-    max_peers_spin_->set_adjustment(make_adjustment(tr::app::PeerLimitRange, 5));
-    max_peers_spin_tag_ = max_peers_spin_->signal_value_changed().connect(
-        [this] { details_.set_torrents(TR_KEY_peer_limit, max_peers_spin_->get_value_as_int()); });
 }
 
 /****
@@ -1711,15 +1857,40 @@ DetailsDialog::Impl::Impl(
     , prefs_(prefs)
     , honor_limits_check_(gtr_get_widget<Gtk::CheckButton>(builder, "honor_limits_check"))
     , up_limited_check_(gtr_get_widget<Gtk::CheckButton>(builder, "upload_limit_check"))
-    , up_limit_sping_(gtr_get_widget<Gtk::SpinButton>(builder, "upload_limit_spin"))
+    , up_limit_spin_(
+          *gtr_get_widget<Gtk::SpinButton>(builder, "upload_limit_spin"),
+          tr::app::SpeedLimitRange,
+          5,
+          details_,
+          TR_KEY_upload_limit)
     , down_limited_check_(gtr_get_widget<Gtk::CheckButton>(builder, "download_limit_check"))
-    , down_limit_spin_(gtr_get_widget<Gtk::SpinButton>(builder, "download_limit_spin"))
+    , down_limit_spin_(
+          *gtr_get_widget<Gtk::SpinButton>(builder, "download_limit_spin"),
+          tr::app::SpeedLimitRange,
+          5,
+          details_,
+          TR_KEY_download_limit)
     , bandwidth_combo_(gtr_get_widget<Gtk::ComboBox>(builder, "priority_combo"))
     , ratio_combo_(gtr_get_widget<Gtk::ComboBox>(builder, "ratio_limit_combo"))
-    , ratio_spin_(gtr_get_widget<Gtk::SpinButton>(builder, "ratio_limit_spin"))
+    , ratio_spin_(
+          *gtr_get_widget<Gtk::SpinButton>(builder, "ratio_limit_spin"),
+          tr::app::SeedRatioLimitRange,
+          .05,
+          details_,
+          TR_KEY_seed_ratio_limit)
     , idle_combo_(gtr_get_widget<Gtk::ComboBox>(builder, "idle_limit_combo"))
-    , idle_spin_(gtr_get_widget<Gtk::SpinButton>(builder, "idle_limit_spin"))
-    , max_peers_spin_(gtr_get_widget<Gtk::SpinButton>(builder, "max_peers_spin"))
+    , idle_spin_(
+          *gtr_get_widget<Gtk::SpinButton>(builder, "idle_limit_spin"),
+          tr::app::SeedIdleLimitRange,
+          5,
+          details_,
+          TR_KEY_seed_idle_limit)
+    , max_peers_spin_(
+          *gtr_get_widget<Gtk::SpinButton>(builder, "max_peers_spin"),
+          tr::app::PeerLimitRange,
+          5,
+          details_,
+          TR_KEY_peer_limit)
     , added_lb_(gtr_get_widget<Gtk::Label>(builder, "added_value_label"))
     , size_lb_(gtr_get_widget<Gtk::Label>(builder, "torrent_size_value_label"))
     , state_lb_(gtr_get_widget<Gtk::Label>(builder, "state_value_label"))
@@ -1759,6 +1930,10 @@ DetailsDialog::Impl::Impl(
 #endif
 
     dialog_.signal_response().connect(sigc::hide<0>(sigc::mem_fun(dialog_, &DetailsDialog::close)));
+
+    // Closing destroys the dialog, this Impl before its widgets, so take the focus
+    // off a spin while this lives: a spin commits typed text on focus-out.
+    gtr_window_on_close(dialog_, [this] { dialog_.unset_focus(); });
 
     info_page_init(builder);
     peer_page_init(builder);

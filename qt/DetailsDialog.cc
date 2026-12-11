@@ -11,11 +11,9 @@
 #include <initializer_list>
 #include <limits>
 #include <map>
-#include <memory>
 #include <optional>
 #include <ranges>
 #include <set>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -50,6 +48,7 @@
 #include <libtransmission/values.h>
 
 #include <libtransmission-app/open-path.h>
+#include <libtransmission-app/option-field.h>
 #include <libtransmission-app/peer-list.h>
 #include <libtransmission-app/torrent-info.h>
 #include <libtransmission-app/torrent.h>
@@ -59,6 +58,7 @@
 #include "ColumnResizer.h"
 #include "Formatter.h"
 #include "NativeIcon.h"
+#include "OptionSpinBox.h"
 #include "Prefs.h"
 #include "Session.h"
 #include "Speed.h"
@@ -138,12 +138,12 @@ void setIfIdle(QComboBox* const box, int const index)
     }
 }
 
-template<typename SpinBox, typename Value>
-void setIfIdle(SpinBox* const spin, Value const value)
+// A spin box sends only what its `commit()` returns, so it needs no blocker.
+template<typename SpinBox>
+void setIfIdle(SpinBox* const spin, tr::app::OptionNumber<typename SpinBox::Value> const& number)
 {
     if (!spin->hasFocus()) {
-        auto const blocker = QSignalBlocker{ spin };
-        spin->setValue(value);
+        spin->setNumber(number);
     }
 }
 
@@ -469,8 +469,8 @@ void DetailsDialog::refreshUI()
 
         auto const& priority = opts->bandwidth_priority;
         setIfIdle(ui_.bandwidthPriorityCombo, priority ? ui_.bandwidthPriorityCombo->findData(*priority) : -1);
-        setIfIdle(ui_.singleDownSpin, static_cast<int>(opts->download_limit.count(tr::Values::Speed::Units::KByps)));
-        setIfIdle(ui_.singleUpSpin, static_cast<int>(opts->upload_limit.count(tr::Values::Speed::Units::KByps)));
+        setIfIdle(ui_.singleDownSpin, opts->download_limit);
+        setIfIdle(ui_.singleUpSpin, opts->upload_limit);
         setIfIdle(ui_.peerLimitSpin, opts->peer_limit);
 
         auto const& ratio_mode = opts->seed_ratio_mode;
@@ -939,16 +939,12 @@ void DetailsDialog::initOptionsTab()
             }
         });
     };
-    // `editingFinished` also fires when focus only passes through the spin,
-    // so send a value only if the user changed it: with several torrents
-    // shown, the spin holds the first one's value, not every torrent's
-    auto const bind_spin = [this](auto* const spin, tr_quark const key) {
-        using Spin = std::remove_pointer_t<decltype(spin)>;
-        auto const edited = std::make_shared<bool>(false);
-        connect(spin, qOverload<decltype(spin->value())>(&Spin::valueChanged), this, [edited] { *edited = true; });
-        connect(spin, &QAbstractSpinBox::editingFinished, this, [this, spin, key, edited] {
-            if (std::exchange(*edited, false)) {
-                details_.set_torrents(key, spin->value());
+    // while the torrents differ, a spin shows blank, described as mixed
+    auto const bind_spin = [this, mixed = tr("Mixed")](auto* const spin, tr_quark const key) {
+        spin->setMixedDescription(mixed);
+        connect(spin, &QAbstractSpinBox::editingFinished, this, [this, spin, key] {
+            if (auto const value = spin->commit()) {
+                details_.set_torrents(key, *value);
             }
         });
     };
