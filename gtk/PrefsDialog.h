@@ -28,7 +28,7 @@ public:
         Glib::RefPtr<Gtk::Builder> const& builder,
         Gtk::Window& parent,
         Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs);
+        tr::app::Prefs& prefs);
     PrefsDialog(PrefsDialog&&) = delete;
     PrefsDialog(PrefsDialog const&) = delete;
     PrefsDialog& operator=(PrefsDialog&&) = delete;
@@ -38,7 +38,7 @@ public:
     [[nodiscard]] static std::unique_ptr<PrefsDialog> create(
         Gtk::Window& parent,
         Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs);
+        tr::app::Prefs& prefs);
 
 private:
     class Impl;

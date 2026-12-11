@@ -20,6 +20,7 @@ target_sources(libtransmission-app-test
 		option-field-test.cc
 		option-ranges-test.cc
 		peer-list-test.cc
+		prefs-form-test.cc
 		prefs-test.cc
 		remove-prompt-test.cc
 		rpc-client-test.cc

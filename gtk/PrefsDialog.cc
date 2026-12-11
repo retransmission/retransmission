@@ -11,9 +11,11 @@
 #include "Prefs.h"
 #include "Session.h"
 #include "SystemTrayIcon.h"
+#include "Timer.h"
 #include "Utils.h"
 
 #include <libtransmission-app/option-ranges.h>
+#include <libtransmission-app/prefs-form.h>
 #include <libtransmission-app/prefs.h>
 #include <libtransmission-app/rpc-client.h>
 
@@ -79,12 +81,12 @@ public:
         PrefsDialog& dialog,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs);
+        tr::app::Prefs& prefs);
     Impl(Impl&&) = delete;
     Impl(Impl const&) = delete;
     Impl& operator=(Impl&&) = delete;
     Impl& operator=(Impl const&) = delete;
-    ~Impl() = default;
+    ~Impl();
 
 private:
     void response_cb(int response);
@@ -92,6 +94,10 @@ private:
 private:
     PrefsDialog& dialog_;
     Glib::RefPtr<Session> const core_;
+    GlibTimerMaker timer_maker_;
+
+    // Shared with the pages, which may outlive this: their widgets go with the dialog's.
+    std::shared_ptr<tr::app::PrefsForm> const form_;
 };
 
 /**
@@ -119,7 +125,8 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs);
+        tr::app::Prefs const& prefs,
+        std::shared_ptr<tr::app::PrefsForm> const& form);
     PageBase(PageBase&&) = delete;
     PageBase(PageBase const&) = delete;
     PageBase& operator=(PageBase&&) = delete;
@@ -131,8 +138,32 @@ public:
     Gtk::TextView* init_text_view(Glib::ustring const& name, tr_quark key);
     PathButton* init_chooser_button(Glib::ustring const& name, tr_quark key);
     Gtk::ComboBox* init_encryption_combo(Glib::ustring const& name, tr_quark key);
-    Gtk::ComboBox* init_time_combo(Glib::ustring const& name, tr_quark key);
-    Gtk::ComboBox* init_week_combo(Glib::ustring const& name, tr_quark key);
+
+    // The `bind_*()` controls edit their prefs through the form, which refreshes each one
+    // whenever its pref changes elsewhere. Each follows its enable rule.
+    Gtk::CheckButton* bind_check_button(Glib::ustring const& name, tr_quark key);
+    Gtk::SpinButton* bind_time_spin(Glib::ustring const& name, tr_quark key);
+    Gtk::ComboBox* bind_week_combo(Glib::ustring const& name, tr_quark key);
+
+    template<typename T>
+    Gtk::SpinButton* bind_spin_button(Glib::ustring const& name, tr_quark const key)
+    {
+        auto const& number = tr::app::PrefsForm::control(key).number;
+        auto* const button = get_widget<Gtk::SpinButton>(name);
+        button->set_adjustment(Gtk::Adjustment::create(number.min, number.min, number.max, number.step));
+        button->set_digits(static_cast<guint>(number.decimals));
+        add_refresher(key, [this, button, key] { button->set_value(static_cast<double>(prefs_.get<T>(key))); });
+        button->signal_value_changed().connect([this, button, key] {
+            if (!refreshing_) {
+                form_->edit(key, static_cast<T>(button->get_value()));
+            }
+        });
+        follow_enabled(*button, key);
+        return button;
+    }
+
+    // Makes `widget` follow the enable rule of the control for `key`, e.g. that control's label.
+    void follow_enabled(Gtk::Widget& widget, tr_quark key);
 
     template<typename T>
     Gtk::SpinButton* init_spin_button(
@@ -249,27 +280,51 @@ private:
 
     void onIntComboChanged(Gtk::ComboBox& combo_box, tr_quark key);
 
+    // Runs `show` now, and whenever the form refreshes `key`. While it runs,
+    // the page's handlers send the form nothing: the change isn't the user's.
+    void add_refresher(tr_quark key, std::function<void()> show);
+
     [[nodiscard]] static auto get_weekday_string(Glib::Date::Weekday weekday);
+    [[nodiscard]] static Glib::ustring get_schedule_day_string(tr_sched_day day);
 
 private:
     Glib::RefPtr<Gtk::Builder> const builder_;
     Glib::RefPtr<Session> const core_;
     tr::app::Prefs const& prefs_;
+    std::shared_ptr<tr::app::PrefsForm> const form_;
 
     std::map<tr_quark, SpinTimer> spin_timers_;
+
+    // by the key of the control each one serves
+    std::multimap<tr_quark, std::function<void()>> refreshers_;
+    std::multimap<tr_quark, std::function<void()>> enablers_;
+    bool refreshing_ = false;
+
+    sigslot::scoped_connection form_value_tag_;
+    sigslot::scoped_connection form_enabled_tag_;
 };
 
 PageBase::PageBase(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs)
+    tr::app::Prefs const& prefs,
+    std::shared_ptr<tr::app::PrefsForm> const& form)
     : Gtk::Box(cast_item)
     , builder_(builder)
     , core_(core)
     , prefs_(prefs)
+    , form_(form)
 {
     signal_unmap().connect(sigc::mem_fun(*this, &PageBase::flush_spin_timers));
+
+    auto const run = [](std::multimap<tr_quark, std::function<void()>> const& callbacks, tr_quark const key) {
+        for (auto [iter, end] = callbacks.equal_range(key); iter != end; ++iter) {
+            iter->second();
+        }
+    };
+    form_value_tag_ = form_->value_changed.connect_scoped([this, run](tr_quark const key) { run(refreshers_, key); });
+    form_enabled_tag_ = form_->enabled_changed.connect_scoped([this, run](tr_quark const key) { run(enablers_, key); });
 }
 
 PageBase::~PageBase()
@@ -370,45 +425,70 @@ Gtk::ComboBox* PageBase::init_encryption_combo(Glib::ustring const& name, tr_qua
     return combo;
 }
 
-Gtk::ComboBox* PageBase::init_time_combo(Glib::ustring const& name, tr_quark const key)
+void PageBase::add_refresher(tr_quark const key, std::function<void()> show)
 {
-    class TimeModelColumns : public Gtk::TreeModelColumnRecord
-    {
-    public:
-        TimeModelColumns() noexcept
-        {
-            add(offset);
-            add(title);
-        }
-
-        Gtk::TreeModelColumn<int> offset;
-        Gtk::TreeModelColumn<Glib::ustring> title;
+    auto refresh = [this, show = std::move(show)] {
+        auto const was_refreshing = std::exchange(refreshing_, true);
+        show();
+        refreshing_ = was_refreshing;
     };
+    refresh();
+    refreshers_.emplace(key, std::move(refresh));
+}
 
-    static TimeModelColumns const time_cols;
+void PageBase::follow_enabled(Gtk::Widget& widget, tr_quark const key)
+{
+    auto enable = [this, &widget, key] {
+        widget.set_sensitive(form_->is_enabled(key));
+    };
+    enable();
+    enablers_.emplace(key, std::move(enable));
+}
 
-    /* build a store at 15 minute intervals */
-    auto store = Gtk::ListStore::create(time_cols);
-
-    for (int i = 0; i < 60 * 24; i += 15) {
-        auto const iter = store->append();
-        (*iter)[time_cols.offset] = i;
-        (*iter)[time_cols.title] = fmt::format("{:02}:{:02}", i / 60, i % 60);
-    }
-
-    /* build the widget */
-    auto* const combo = get_widget<Gtk::ComboBox>(name);
-    combo->set_model(store);
-    auto* r = Gtk::make_managed<Gtk::CellRendererText>();
-    combo->pack_start(*r, true);
-    combo->add_attribute(r->property_text(), time_cols.title);
-    combo->set_active(prefs_.get<int>(key) / 15);
-    combo->signal_changed().connect([this, combo, key] {
-        if (auto const iter = combo->get_active(); iter) {
-            core_->set_pref(key, iter->get_value(time_cols.offset));
+Gtk::CheckButton* PageBase::bind_check_button(Glib::ustring const& name, tr_quark const key)
+{
+    auto* const button = get_widget<Gtk::CheckButton>(name);
+    add_refresher(key, [this, button, key] { button->set_active(prefs_.get<bool>(key)); });
+    button->signal_toggled().connect([this, button, key] {
+        if (!refreshing_) {
+            form_->edit(key, button->get_active());
         }
     });
-    return combo;
+    follow_enabled(*button, key);
+    return button;
+}
+
+// a time of day, as minutes since midnight, shown as hh:mm
+Gtk::SpinButton* PageBase::bind_time_spin(Glib::ustring const& name, tr_quark const key)
+{
+    // before bind_spin_button() shows the pref's value, so even that shows as hh:mm
+    auto* const button = get_widget<Gtk::SpinButton>(name);
+    button->signal_output().connect(
+        [button] {
+            button->set_text(tr::app::schedule_time_text(static_cast<int>(button->get_value())));
+            return true;
+        },
+        false);
+
+    auto const parse = [button](double& value) -> int {
+        auto const minutes = tr::app::parse_schedule_time(button->get_text().raw());
+        if (!minutes) {
+            // GTK applies `value` even after an error, so keep the time the spin holds
+            value = button->get_value();
+            return IF_GTKMM4(Gtk::SpinButton::INPUT_ERROR, Gtk::INPUT_ERROR);
+        }
+
+        value = static_cast<double>(*minutes);
+        return TRUE;
+    };
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    button->signal_input().connect(parse, false);
+#else
+    // NOLINTNEXTLINE(readability-non-const-parameter): parse() writes through it
+    button->signal_input().connect([parse](double* const value) { return parse(*value); }, false);
+#endif
+
+    return bind_spin_button<int>(name, key);
 }
 
 auto PageBase::get_weekday_string(Glib::Date::Weekday weekday)
@@ -419,25 +499,39 @@ auto PageBase::get_weekday_string(Glib::Date::Weekday weekday)
     return date.format_string("%A");
 }
 
-Gtk::ComboBox* PageBase::init_week_combo(Glib::ustring const& name, tr_quark const key)
+Glib::ustring PageBase::get_schedule_day_string(tr_sched_day const day)
 {
+    switch (day) {
+    case TR_SCHED_ALL:
+        return _("Every Day");
+    case TR_SCHED_WEEKDAY:
+        return _("Weekdays");
+    case TR_SCHED_WEEKEND:
+        return _("Weekends");
+    default:
+        break;
+    }
+
+    return get_weekday_string(static_cast<Glib::Date::Weekday>(tr::app::iso_weekday(day)));
+}
+
+Gtk::ComboBox* PageBase::bind_week_combo(Glib::ustring const& name, tr_quark const key)
+{
+    auto items = std::vector<std::pair<Glib::ustring, int>>{};
+    // GTK has no API for the locale's first day of the week
+    for (auto const day : tr::app::schedule_day_choices(static_cast<int>(Glib::Date::Weekday::MONDAY))) {
+        items.emplace_back(get_schedule_day_string(day), static_cast<int>(day));
+    }
+
     auto* const combo = get_widget<Gtk::ComboBox>(name);
-    gtr_combo_box_set_enum(
-        *combo,
-        {
-            { _("Every Day"), TR_SCHED_ALL },
-            { _("Weekdays"), TR_SCHED_WEEKDAY },
-            { _("Weekends"), TR_SCHED_WEEKEND },
-            { get_weekday_string(Glib::Date::Weekday::MONDAY), TR_SCHED_MON },
-            { get_weekday_string(Glib::Date::Weekday::TUESDAY), TR_SCHED_TUES },
-            { get_weekday_string(Glib::Date::Weekday::WEDNESDAY), TR_SCHED_WED },
-            { get_weekday_string(Glib::Date::Weekday::THURSDAY), TR_SCHED_THURS },
-            { get_weekday_string(Glib::Date::Weekday::FRIDAY), TR_SCHED_FRI },
-            { get_weekday_string(Glib::Date::Weekday::SATURDAY), TR_SCHED_SAT },
-            { get_weekday_string(Glib::Date::Weekday::SUNDAY), TR_SCHED_SUN },
-        });
-    gtr_combo_box_set_active_enum(*combo, prefs_.get<int>(key));
-    combo->signal_changed().connect([this, combo, key] { onIntComboChanged(*combo, key); });
+    gtr_combo_box_set_enum(*combo, items);
+    add_refresher(key, [this, combo, key] { gtr_combo_box_set_active_enum(*combo, prefs_.get<int>(key)); });
+    combo->signal_changed().connect([this, combo, key] {
+        if (!refreshing_) {
+            form_->edit(key, gtr_combo_box_get_active_enum(*combo));
+        }
+    });
+    follow_enabled(*combo, key);
     return combo;
 }
 
@@ -452,7 +546,8 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs);
+        tr::app::Prefs const& prefs,
+        std::shared_ptr<tr::app::PrefsForm> const& form);
     DownloadingPage(DownloadingPage&&) = delete;
     DownloadingPage(DownloadingPage const&) = delete;
     DownloadingPage& operator=(DownloadingPage&&) = delete;
@@ -487,8 +582,9 @@ DownloadingPage::DownloadingPage(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs)
-    : PageBase(cast_item, builder, core, prefs)
+    tr::app::Prefs const& prefs,
+    std::shared_ptr<tr::app::PrefsForm> const& form)
+    : PageBase(cast_item, builder, core, prefs, form)
     , core_(core)
     , freespace_label_(get_widget_derived<FreeSpaceLabel>("download_dir_stats_label", core))
 {
@@ -533,7 +629,8 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs);
+        tr::app::Prefs const& prefs,
+        std::shared_ptr<tr::app::PrefsForm> const& form);
     SeedingPage(SeedingPage&&) = delete;
     SeedingPage(SeedingPage const&) = delete;
     SeedingPage& operator=(SeedingPage&&) = delete;
@@ -545,8 +642,9 @@ SeedingPage::SeedingPage(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs)
-    : PageBase(cast_item, builder, core, prefs)
+    tr::app::Prefs const& prefs,
+    std::shared_ptr<tr::app::PrefsForm> const& form)
+    : PageBase(cast_item, builder, core, prefs, form)
 {
     init_check_button("stop_seeding_ratio_check", TR_KEY_seed_ratio_limited);
     init_spin_button<double>("stop_seeding_ratio_spin", TR_KEY_seed_ratio_limit, tr::app::SeedRatioLimitRange, 0.05);
@@ -567,7 +665,8 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs);
+        tr::app::Prefs const& prefs,
+        std::shared_ptr<tr::app::PrefsForm> const& form);
     DesktopPage(DesktopPage&&) = delete;
     DesktopPage(DesktopPage const&) = delete;
     DesktopPage& operator=(DesktopPage&&) = delete;
@@ -582,8 +681,9 @@ DesktopPage::DesktopPage(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs)
-    : PageBase(cast_item, builder, core, prefs)
+    tr::app::Prefs const& prefs,
+    std::shared_ptr<tr::app::PrefsForm> const& form)
+    : PageBase(cast_item, builder, core, prefs, form)
 {
     auto* const inhibit_check = init_check_button("inhibit_hibernation_check", TR_KEY_inhibit_desktop_hibernation);
     auto const show_inhibit_check = [inhibit_check, &session = *core] {
@@ -621,7 +721,8 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs);
+        tr::app::Prefs const& prefs,
+        std::shared_ptr<tr::app::PrefsForm> const& form);
     PrivacyPage(PrivacyPage&&) = delete;
     PrivacyPage(PrivacyPage const&) = delete;
     PrivacyPage& operator=(PrivacyPage&&) = delete;
@@ -730,8 +831,9 @@ PrivacyPage::PrivacyPage(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs)
-    : PageBase(cast_item, builder, core, prefs)
+    tr::app::Prefs const& prefs,
+    std::shared_ptr<tr::app::PrefsForm> const& form)
+    : PageBase(cast_item, builder, core, prefs, form)
     , core_(core)
     , updateBlocklistButton_(get_widget<Gtk::Button>("update_blocklist_button"))
     , label_(get_widget<Gtk::Label>("blocklist_stats_label"))
@@ -785,7 +887,8 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs);
+        tr::app::Prefs const& prefs,
+        std::shared_ptr<tr::app::PrefsForm> const& form);
     RemotePage(RemotePage&&) = delete;
     RemotePage(RemotePage const&) = delete;
     RemotePage& operator=(RemotePage&&) = delete;
@@ -938,8 +1041,9 @@ RemotePage::RemotePage(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs)
-    : PageBase(cast_item, builder, core, prefs)
+    tr::app::Prefs const& prefs,
+    std::shared_ptr<tr::app::PrefsForm> const& form)
+    : PageBase(cast_item, builder, core, prefs, form)
     , core_(core)
     , view_(get_widget<Gtk::TreeView>("rpc_whitelist_view"))
     , open_button_(get_widget<Gtk::Button>("open_web_client_button"))
@@ -1036,7 +1140,8 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs);
+        tr::app::Prefs const& prefs,
+        std::shared_ptr<tr::app::PrefsForm> const& form);
     SpeedPage(SpeedPage&&) = delete;
     SpeedPage(SpeedPage const&) = delete;
     SpeedPage& operator=(SpeedPage&&) = delete;
@@ -1048,31 +1153,34 @@ SpeedPage::SpeedPage(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs)
-    : PageBase(cast_item, builder, core, prefs)
+    tr::app::Prefs const& prefs,
+    std::shared_ptr<tr::app::PrefsForm> const& form)
+    : PageBase(cast_item, builder, core, prefs, form)
 {
     auto const speed_units_kbyps_str = Speed::units().display_name(Speed::Units::KByps);
 
     localize_label(
-        *init_check_button("upload_limit_check", TR_KEY_speed_limit_up_enabled),
+        *bind_check_button("upload_limit_check", TR_KEY_speed_limit_up_enabled),
         fmt::arg("speed_units", speed_units_kbyps_str));
-    init_spin_button<uint32_t>("upload_limit_spin", TR_KEY_speed_limit_up, tr::app::SpeedLimitRange, 5);
+    bind_spin_button<uint32_t>("upload_limit_spin", TR_KEY_speed_limit_up);
 
     localize_label(
-        *init_check_button("download_limit_check", TR_KEY_speed_limit_down_enabled),
+        *bind_check_button("download_limit_check", TR_KEY_speed_limit_down_enabled),
         fmt::arg("speed_units", speed_units_kbyps_str));
-    init_spin_button<uint32_t>("download_limit_spin", TR_KEY_speed_limit_down, tr::app::SpeedLimitRange, 5);
+    bind_spin_button<uint32_t>("download_limit_spin", TR_KEY_speed_limit_down);
 
     localize_label(*get_widget<Gtk::Label>("alt_upload_limit_label"), fmt::arg("speed_units", speed_units_kbyps_str));
-    init_spin_button<uint32_t>("alt_upload_limit_spin", TR_KEY_alt_speed_up, tr::app::SpeedLimitRange, 5);
+    bind_spin_button<uint32_t>("alt_upload_limit_spin", TR_KEY_alt_speed_up);
 
     localize_label(*get_widget<Gtk::Label>("alt_download_limit_label"), fmt::arg("speed_units", speed_units_kbyps_str));
-    init_spin_button<uint32_t>("alt_download_limit_spin", TR_KEY_alt_speed_down, tr::app::SpeedLimitRange, 5);
+    bind_spin_button<uint32_t>("alt_download_limit_spin", TR_KEY_alt_speed_down);
 
-    init_time_combo("alt_speed_start_time_combo", TR_KEY_alt_speed_time_begin);
-    init_time_combo("alt_speed_end_time_combo", TR_KEY_alt_speed_time_end);
-    init_check_button("alt_schedule_time_check", TR_KEY_alt_speed_time_enabled);
-    init_week_combo("alt_speed_days_combo", TR_KEY_alt_speed_time_day);
+    bind_check_button("alt_schedule_time_check", TR_KEY_alt_speed_time_enabled);
+    bind_time_spin("alt_speed_start_time_spin", TR_KEY_alt_speed_time_begin);
+    follow_enabled(*get_widget<Gtk::Label>("alt_speed_to_label"), TR_KEY_alt_speed_time_end);
+    bind_time_spin("alt_speed_end_time_spin", TR_KEY_alt_speed_time_end);
+    bind_week_combo("alt_speed_days_combo", TR_KEY_alt_speed_time_day);
+    follow_enabled(*get_widget<Gtk::Label>("alt_speed_days_label"), TR_KEY_alt_speed_time_day);
 }
 
 /****
@@ -1086,7 +1194,8 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs);
+        tr::app::Prefs const& prefs,
+        std::shared_ptr<tr::app::PrefsForm> const& form);
     NetworkPage(NetworkPage&&) = delete;
     NetworkPage(NetworkPage const&) = delete;
     NetworkPage& operator=(NetworkPage&&) = delete;
@@ -1154,8 +1263,9 @@ NetworkPage::NetworkPage(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs)
-    : PageBase(cast_item, builder, core, prefs)
+    tr::app::Prefs const& prefs,
+    std::shared_ptr<tr::app::PrefsForm> const& form)
+    : PageBase(cast_item, builder, core, prefs, form)
     , core_(core)
     , portLabel_(get_widget<Gtk::Label>("listening_port_status_label"))
     , portButton_(get_widget<Gtk::Button>("test_listening_port_button"))
@@ -1191,10 +1301,7 @@ NetworkPage::NetworkPage(
 *****
 ****/
 
-std::unique_ptr<PrefsDialog> PrefsDialog::create(
-    Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs)
+std::unique_ptr<PrefsDialog> PrefsDialog::create(Gtk::Window& parent, Glib::RefPtr<Session> const& core, tr::app::Prefs& prefs)
 {
     auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("PrefsDialog.ui"));
     return std::unique_ptr<PrefsDialog>(gtr_get_widget_derived<PrefsDialog>(builder, "PrefsDialog", parent, core, prefs));
@@ -1205,7 +1312,7 @@ PrefsDialog::PrefsDialog(
     Glib::RefPtr<Gtk::Builder> const& builder,
     Gtk::Window& parent,
     Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs)
+    tr::app::Prefs& prefs)
     : Gtk::Dialog(cast_item)
     , impl_(std::make_unique<Impl>(*this, builder, core, prefs))
 {
@@ -1219,17 +1326,24 @@ PrefsDialog::Impl::Impl(
     PrefsDialog& dialog,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs)
+    tr::app::Prefs& prefs)
     : dialog_(dialog)
     , core_(core)
+    , form_(std::make_shared<tr::app::PrefsForm>(prefs, *core, timer_maker_))
 {
-    gtr_get_widget_derived<SpeedPage>(builder, "speed_page_layout", core_, prefs);
-    gtr_get_widget_derived<DownloadingPage>(builder, "downloading_page_layout", core_, prefs);
-    gtr_get_widget_derived<SeedingPage>(builder, "seeding_page_layout", core_, prefs);
-    gtr_get_widget_derived<PrivacyPage>(builder, "privacy_page_layout", core_, prefs);
-    gtr_get_widget_derived<NetworkPage>(builder, "network_page_layout", core_, prefs);
-    gtr_get_widget_derived<DesktopPage>(builder, "desktop_page_layout", core_, prefs);
-    gtr_get_widget_derived<RemotePage>(builder, "remote_page_layout", core_, prefs);
+    gtr_get_widget_derived<SpeedPage>(builder, "speed_page_layout", core_, prefs, form_);
+    gtr_get_widget_derived<DownloadingPage>(builder, "downloading_page_layout", core_, prefs, form_);
+    gtr_get_widget_derived<SeedingPage>(builder, "seeding_page_layout", core_, prefs, form_);
+    gtr_get_widget_derived<PrivacyPage>(builder, "privacy_page_layout", core_, prefs, form_);
+    gtr_get_widget_derived<NetworkPage>(builder, "network_page_layout", core_, prefs, form_);
+    gtr_get_widget_derived<DesktopPage>(builder, "desktop_page_layout", core_, prefs, form_);
+    gtr_get_widget_derived<RemotePage>(builder, "remote_page_layout", core_, prefs, form_);
 
     dialog_.signal_response().connect(sigc::mem_fun(*this, &Impl::response_cb));
+}
+
+PrefsDialog::Impl::~Impl()
+{
+    // a spin's last value reaches the session as the dialog closes, not when its pages go
+    form_->commit_all();
 }

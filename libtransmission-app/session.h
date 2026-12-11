@@ -107,7 +107,8 @@ public:
     void start(bool paused = false);
 
     // Disconnects from the session, forgets its info and torrents, and fires `stopped`.
-    // First saves settings.json when it ends an embedded session;
+    // First fires `stopping`, while edits can still reach the session,
+    // then saves settings.json when it ends an embedded session;
     // libtransmission never saves an embedded session's settings.
     // `tr_sessionClose()` can wait on trackers for seconds, so an embedded session
     // closes on another thread, and `closing_progress` reports on it until it finishes.
@@ -132,8 +133,8 @@ public:
     // 2. The process ends if it is still running after `ShutdownGracePeriod`,
     //    since a stuck close would otherwise leave a process the user can't see or quit.
     // 3. The coordinator from `publish()` withdraws, so a later launch waits for this process to exit.
-    // 4. `leave_screen` runs: the client hides its windows. A dialog that commits its edits when
-    //    it hides gets them into the save below.
+    // 4. `leave_screen` runs: the client hides its windows, then `stopping` fires. The edits a dialog
+    //    commits at either one reach the session and the save below.
     // 5. Saves settings.json unless `is_config_dir_contended()` — the settings there are the other
     //    process's — and stops the session.
     // 6. `shut_down_finished` fires once nothing is left to wait for: when an embedded session's
@@ -169,6 +170,8 @@ public:
 
     sigslot::signal<> source_changed;
     sigslot::signal<> reconnected; // a remote reply ended a network error; caches are cleared
+    // as `stop()` or `shut_down()` begins to end the session: the last moment to send it an edit
+    sigslot::signal<> stopping;
     sigslot::signal<> stopped;
     // what an embedded session's close is waiting for, about twice a second until it finishes
     sigslot::signal<tr_disk_activity const&> closing_progress;

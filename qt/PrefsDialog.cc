@@ -6,17 +6,16 @@
 #include "PrefsDialog.h"
 
 #include <algorithm>
-#include <array>
 #include <cassert>
 #include <cstdint> // int64_t
 #include <functional>
-#include <iterator> // std::empty()
 #include <optional>
 #include <utility>
 #include <vector>
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDateTime>
+#include <QtCore/QLocale>
 #include <QtCore/QSignalBlocker>
 #include <QtCore/QTime>
 
@@ -37,6 +36,8 @@
 #include <libtransmission/quark.h>
 #include <libtransmission/types.h>
 
+#include <libtransmission-app/prefs-form.h>
+
 #include "ColumnResizer.h"
 #include "FreeSpaceLabel.h"
 #include "Prefs.h"
@@ -46,6 +47,25 @@
 #include "Utils.h"
 
 using namespace tr;
+
+namespace
+{
+
+// Selects the item of a combo box whose item data is `val`, if any.
+template<typename T>
+void selectItemData(QComboBox* const combo, T const val)
+{
+    if (auto const idx = combo->findData(static_cast<int>(val)); idx >= 0) {
+        combo->setCurrentIndex(idx);
+    }
+}
+
+[[nodiscard]] QTime timeFromMinutes(int const minutes)
+{
+    return QTime{ 0, 0 }.addSecs(minutes * 60);
+}
+
+} // namespace
 
 // ---
 
@@ -88,12 +108,7 @@ void PrefsDialog::bindEnabled(QWidgetList const& widgets, std::initializer_list<
 template<typename T>
 void PrefsDialog::initCombo(QComboBox* const w, tr_quark const key)
 {
-    auto const select = [](QComboBox* const combo, T const val) {
-        if (auto const idx = combo->findData(static_cast<int>(val)); idx >= 0) {
-            combo->setCurrentIndex(idx);
-        }
-    };
-    addUpdater<T>(w, key, select);
+    addUpdater<T>(w, key, &selectItemData<T>);
 
     auto on_activated = [this, key, w](int const idx) {
         set(key, static_cast<T>(w->itemData(idx).toInt()));
@@ -153,18 +168,79 @@ void PrefsDialog::initWidget(QSpinBox* const w, tr_quark const key)
     bind<int>(w, key, &QSpinBox::setValue, qOverload<int>(&QSpinBox::valueChanged));
 }
 
-void PrefsDialog::initWidget(QTimeEdit* const w, tr_quark const key)
+// ---
+
+// Like bind(), but the control's edits go through `form_`, which also refreshes it
+// whenever the pref changes elsewhere. The control follows its enable rule.
+template<typename T, typename W, typename Setter, typename Signal>
+void PrefsDialog::bindForm(W* const w, tr_quark const key, Setter const setter, Signal const signal)
 {
+    addUpdater<T>(w, key, setter);
+    connect(w, signal, this, [this, key](T const& val) { form_.edit(key, val); });
+    bindFormEnabled({ w }, key);
+}
+
+// Enables `widgets` iff `form_` enables the control for `key`.
+void PrefsDialog::bindFormEnabled(QWidgetList const& widgets, tr_quark const key)
+{
+    auto updater = [this, widgets, key] {
+        auto const enabled = form_.is_enabled(key);
+        for (auto* const w : widgets) {
+            w->setEnabled(enabled);
+        }
+    };
+    updater();
+    enablers_.emplace(key, std::move(updater));
+}
+
+// Binds a combo box whose items hold their pref values as item data.
+template<typename T>
+void PrefsDialog::initFormCombo(QComboBox* const w, tr_quark const key)
+{
+    addUpdater<T>(w, key, &selectItemData<T>);
+    connect(w, qOverload<int>(&QComboBox::activated), this, [this, key, w](int const idx) {
+        form_.edit(key, static_cast<T>(w->itemData(idx).toInt()));
+    });
+    bindFormEnabled({ w }, key);
+}
+
+void PrefsDialog::initFormWidget(QCheckBox* const w, tr_quark const key)
+{
+    bindForm<bool>(w, key, &QCheckBox::setChecked, &QCheckBox::toggled);
+}
+
+void PrefsDialog::initFormWidget(QSpinBox* const w, tr_quark const key)
+{
+    auto const& number = tr::app::PrefsForm::control(key).number;
+    w->setRange(static_cast<int>(number.min), static_cast<int>(number.max));
+    w->setSingleStep(static_cast<int>(number.step));
+    // so a typed number is one edit, made when its editing finishes
+    w->setKeyboardTracking(false);
+
+    bindForm<int>(w, key, &QSpinBox::setValue, qOverload<int>(&QSpinBox::valueChanged));
+    connect(w, &QAbstractSpinBox::editingFinished, this, [this, key] { form_.finish(key); });
+}
+
+// a time of day, as minutes since midnight
+void PrefsDialog::initFormWidget(QTimeEdit* const w, tr_quark const key)
+{
+    auto const& number = tr::app::PrefsForm::control(key).number;
+    w->setTimeRange(timeFromMinutes(static_cast<int>(number.min)), timeFromMinutes(static_cast<int>(number.max)));
+    // so a typed time is one edit, made when its editing finishes
+    w->setKeyboardTracking(false);
+
     auto const set_minutes = [](QTimeEdit* const edit, int const minutes) {
-        edit->setTime(QTime{ 0, 0 }.addSecs(minutes * 60));
+        edit->setTime(timeFromMinutes(minutes));
+    };
+    auto const to_minutes = [](QTime const& time) {
+        return time.msecsSinceStartOfDay() / (1000 * 60);
     };
     addUpdater<int>(w, key, set_minutes);
-
-    auto on_editing_finished = [this, key, w] {
-        auto const minutes = w->time().msecsSinceStartOfDay() / (1000 * 60);
-        set(key, minutes);
-    };
-    connect(w, &QAbstractSpinBox::editingFinished, this, std::move(on_editing_finished));
+    connect(w, &QTimeEdit::timeChanged, this, [this, key, to_minutes](QTime const& time) {
+        form_.edit(key, to_minutes(time));
+    });
+    connect(w, &QAbstractSpinBox::editingFinished, this, [this, key] { form_.finish(key); });
+    bindFormEnabled({ w }, key);
 }
 
 // ---
@@ -238,53 +314,27 @@ void PrefsDialog::initSpeedTab()
     ui_.altUploadSpeedLimitSpin->setSuffix(suffix);
     ui_.altDownloadSpeedLimitSpin->setSuffix(suffix);
 
-    for (
-        auto* const spin :
-        { ui_.uploadSpeedLimitSpin, ui_.downloadSpeedLimitSpin, ui_.altUploadSpeedLimitSpin, ui_.altDownloadSpeedLimitSpin }) {
-        Utils::setRange(spin, tr::app::SpeedLimitRange);
-    }
-
     auto* const alt_description = ui_.altSpeedLimitsSectionDescriptionLabel;
     alt_description->setText(QStringLiteral("<small>%1</small>").arg(alt_description->text()));
 
-    initWidget(ui_.uploadSpeedLimitCheck, TR_KEY_speed_limit_up_enabled);
-    initWidget(ui_.uploadSpeedLimitSpin, TR_KEY_speed_limit_up);
-    initWidget(ui_.downloadSpeedLimitCheck, TR_KEY_speed_limit_down_enabled);
-    initWidget(ui_.downloadSpeedLimitSpin, TR_KEY_speed_limit_down);
-    initWidget(ui_.altUploadSpeedLimitSpin, TR_KEY_alt_speed_up);
-    initWidget(ui_.altDownloadSpeedLimitSpin, TR_KEY_alt_speed_down);
-    initWidget(ui_.altSpeedLimitScheduleCheck, TR_KEY_alt_speed_time_enabled);
-    initWidget(ui_.altSpeedLimitStartTimeEdit, TR_KEY_alt_speed_time_begin);
-    initWidget(ui_.altSpeedLimitEndTimeEdit, TR_KEY_alt_speed_time_end);
-    bindEnabled({ ui_.uploadSpeedLimitSpin }, { TR_KEY_speed_limit_up_enabled });
-    bindEnabled({ ui_.downloadSpeedLimitSpin }, { TR_KEY_speed_limit_down_enabled });
+    initFormWidget(ui_.uploadSpeedLimitCheck, TR_KEY_speed_limit_up_enabled);
+    initFormWidget(ui_.uploadSpeedLimitSpin, TR_KEY_speed_limit_up);
+    initFormWidget(ui_.downloadSpeedLimitCheck, TR_KEY_speed_limit_down_enabled);
+    initFormWidget(ui_.downloadSpeedLimitSpin, TR_KEY_speed_limit_down);
+    initFormWidget(ui_.altUploadSpeedLimitSpin, TR_KEY_alt_speed_up);
+    initFormWidget(ui_.altDownloadSpeedLimitSpin, TR_KEY_alt_speed_down);
+    initFormWidget(ui_.altSpeedLimitScheduleCheck, TR_KEY_alt_speed_time_enabled);
+    initFormWidget(ui_.altSpeedLimitStartTimeEdit, TR_KEY_alt_speed_time_begin);
+    initFormWidget(ui_.altSpeedLimitEndTimeEdit, TR_KEY_alt_speed_time_end);
+    bindFormEnabled({ ui_.altSpeedLimitToLabel }, TR_KEY_alt_speed_time_end);
 
     auto* const days_combo = ui_.altSpeedLimitDaysCombo;
-    days_combo->addItem(tr("Every Day"), TR_SCHED_ALL);
-    days_combo->addItem(tr("Weekdays"), TR_SCHED_WEEKDAY);
-    days_combo->addItem(tr("Weekends"), TR_SCHED_WEEKEND);
-
-    // list the days in the locale's week order
     auto const locale = QLocale{};
-    auto days = std::array{
-        std::pair{ Qt::Monday, TR_SCHED_MON },    std::pair{ Qt::Tuesday, TR_SCHED_TUES },
-        std::pair{ Qt::Wednesday, TR_SCHED_WED }, std::pair{ Qt::Thursday, TR_SCHED_THURS },
-        std::pair{ Qt::Friday, TR_SCHED_FRI },    std::pair{ Qt::Saturday, TR_SCHED_SAT },
-        std::pair{ Qt::Sunday, TR_SCHED_SUN },
-    };
-    std::ranges::rotate(days, std::begin(days) + (locale.firstDayOfWeek() - Qt::Monday));
-    for (auto const& [qt_day, tr_day] : days) {
-        days_combo->addItem(locale.dayName(qt_day), tr_day);
+    for (auto const day : tr::app::schedule_day_choices(locale.firstDayOfWeek())) {
+        days_combo->addItem(getScheduleDayText(day, locale), static_cast<int>(day));
     }
-    initCombo<int>(days_combo, TR_KEY_alt_speed_time_day);
-
-    bindEnabled(
-        { ui_.altSpeedLimitStartTimeEdit,
-          ui_.altSpeedLimitToLabel,
-          ui_.altSpeedLimitEndTimeEdit,
-          ui_.altSpeedLimitDaysLabel,
-          days_combo },
-        { TR_KEY_alt_speed_time_enabled });
+    initFormCombo<int>(days_combo, TR_KEY_alt_speed_time_day);
+    bindFormEnabled({ ui_.altSpeedLimitDaysLabel }, TR_KEY_alt_speed_time_day);
 
     auto* cr = new ColumnResizer{ this };
     cr->addLayout(ui_.speedLimitsSectionLayout);
@@ -306,6 +356,22 @@ void PrefsDialog::initDesktopTab()
 }
 
 // ---
+
+QString PrefsDialog::getScheduleDayText(tr_sched_day const day, QLocale const& locale)
+{
+    switch (day) {
+    case TR_SCHED_ALL:
+        return tr("Every Day");
+    case TR_SCHED_WEEKDAY:
+        return tr("Weekdays");
+    case TR_SCHED_WEEKEND:
+        return tr("Weekends");
+    default:
+        break;
+    }
+
+    return locale.dayName(tr::app::iso_weekday(day));
+}
 
 QString PrefsDialog::getPortStatusText(tr::app::Session::PortStatus const status)
 {
@@ -570,6 +636,9 @@ PrefsDialog::PrefsDialog(Session& session, Prefs& prefs, QWidget* const parent)
     ui_.setupUi(this);
     setWindowTitle(Utils::withAppName(windowTitle()));
 
+    form_value_connection_ = form_.value_changed.connect_scoped(&PrefsDialog::refreshPref, this);
+    form_enabled_connection_ = form_.enabled_changed.connect_scoped(&PrefsDialog::refreshEnabled, this);
+
     initSpeedTab();
     initDownloadingTab();
     initSeedingTab();
@@ -634,6 +703,13 @@ void PrefsDialog::updateBlocklistLabel()
 void PrefsDialog::refreshPref(tr_quark const key)
 {
     for (auto [iter, end] = updaters_.equal_range(key); iter != end; ++iter) {
+        iter->second();
+    }
+}
+
+void PrefsDialog::refreshEnabled(tr_quark const key)
+{
+    for (auto [iter, end] = enablers_.equal_range(key); iter != end; ++iter) {
         iter->second();
     }
 }

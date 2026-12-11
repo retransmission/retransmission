@@ -196,6 +196,19 @@ TEST_F(AppSessionTest, typeChangedFiresOncePerChange)
     EXPECT_FALSE(session_.is_local_filesystem());
 }
 
+// so a pending edit can still reach the session that the user made it for
+TEST_F(AppSessionTest, stoppingFiresWhileTheSessionIsStillKnown)
+{
+    session_.set_session_type(Session::Type::Local);
+
+    auto was_local = std::optional<bool>{};
+    auto const tag = session_.stopping.connect_scoped([this, &was_local] { was_local = session_.is_local_filesystem(); });
+    session_.stop();
+
+    EXPECT_EQ(true, was_local);
+    EXPECT_FALSE(session_.is_local_filesystem());
+}
+
 // message_level applies to this process's logger rather than being
 // sent over RPC, so it works without any session at all.
 TEST_F(AppSessionTest, appliesMessageLevelToTheProcessLogger)
@@ -3068,6 +3081,32 @@ TEST_F(AppSessionLifecycleTest, aSecondShutDownDoesNothing)
     EXPECT_EQ(1, session_.exit_timers_);
     EXPECT_EQ(1, stops_);
     EXPECT_EQ(1, screens_left);
+    EXPECT_TRUE(pump_until_closed());
+}
+
+// A quit gives a pending edit the same last chance as a switch: after the windows hide,
+// while a pref set still reaches the session.
+TEST_F(AppSessionLifecycleTest, shuttingDownFiresStoppingOnceTheScreenIsLeft)
+{
+    session_.start();
+    ASSERT_TRUE(session_.is_embedded());
+
+    auto left_screen = false;
+    auto stoppings = 0;
+    auto after_leaving_screen = false;
+    auto sets_in_flight = size_t{};
+    auto const tag = session_.stopping.connect_scoped([this, &left_screen, &stoppings, &after_leaving_screen, &sets_in_flight] {
+        ++stoppings;
+        after_leaving_screen = left_screen;
+        prefs_.set(TR_KEY_peer_limit_global, size_t{ 111 });
+        sets_in_flight = session_.pending_session_sets(TR_KEY_peer_limit_global);
+    });
+    session_.shut_down([&left_screen] { left_screen = true; });
+    session_.stop(); // does nothing after shut_down()
+
+    EXPECT_EQ(1, stoppings);
+    EXPECT_TRUE(after_leaving_screen);
+    EXPECT_EQ(1U, sets_in_flight);
     EXPECT_TRUE(pump_until_closed());
 }
 
