@@ -11,6 +11,7 @@
 #include "Timer.h"
 #include "Utils.h"
 
+#include <libtransmission-app/prefs.h>
 #include <libtransmission-app/torrent-creator.h>
 
 #include <libtransmission/announce-list.h>
@@ -28,8 +29,6 @@
 
 #include <giomm/file.h>
 
-#include <glibmm/convert.h>
-#include <glibmm/fileutils.h>
 #include <glibmm/i18n.h>
 #include <glibmm/miscutils.h>
 #include <glibmm/ustring.h>
@@ -101,7 +100,11 @@ private:
 class MakeDialog::Impl
 {
 public:
-    Impl(MakeDialog& dialog, Glib::RefPtr<Gtk::Builder> const& builder, Glib::RefPtr<Session> const& core);
+    Impl(
+        MakeDialog& dialog,
+        Glib::RefPtr<Gtk::Builder> const& builder,
+        Glib::RefPtr<Session> const& core,
+        tr::app::Prefs& prefs);
     Impl(Impl&&) = delete;
     Impl(Impl const&) = delete;
     Impl& operator=(Impl&&) = delete;
@@ -138,6 +141,7 @@ private:
 private:
     MakeDialog& dialog_;
     Glib::RefPtr<Session> const core_;
+    tr::app::Prefs& prefs_;
 
     Gtk::CheckButton* file_radio_ = nullptr;
     PathButton* file_chooser_ = nullptr;
@@ -290,7 +294,7 @@ void MakeDialog::Impl::onResponse(int const response)
     }
     choices.is_private = private_check_->get_active();
 
-    if (auto const error = creator_->start(choices)) {
+    if (auto const error = creator_->start(choices, prefs_)) {
         show_trackers_error(*error);
         return;
     }
@@ -301,7 +305,7 @@ void MakeDialog::Impl::onResponse(int const response)
     progress_dialog_->set_transient_for(dialog_);
     gtr_window_on_close(*progress_dialog_, [this] {
         progress_dialog_.reset();
-        if (creator_->progress().state == TorrentCreator::Progress::State::Saved) {
+        if (creator_->should_close_dialog()) {
             dialog_.close();
         } else {
             dialog_.set_sensitive(true);
@@ -417,21 +421,20 @@ void MakeDialog::Impl::onSourceToggled(Gtk::CheckButton* tb, PathButton* chooser
 
 bool MakeDialog::Impl::set_dropped_source_path(std::string const& filename)
 {
-    if (Glib::file_test(filename, TR_GLIB_FILE_TEST(IS_DIR))) {
-        /* a directory was dragged onto the dialog... */
+    auto const kind = TorrentCreator::data_kind(filename);
+    if (!kind) {
+        return false;
+    }
+
+    if (*kind == TorrentCreator::DataKind::Folder) {
         folder_radio_->set_active(true);
         folder_chooser_->set_filename(filename);
-        return true;
-    }
-
-    if (Glib::file_test(filename, TR_GLIB_FILE_TEST(IS_REGULAR))) {
-        /* a file was dragged on to the dialog... */
+    } else {
         file_radio_->set_active(true);
         file_chooser_->set_filename(filename);
-        return true;
     }
 
-    return false;
+    return true;
 }
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
@@ -463,7 +466,8 @@ void MakeDialog::Impl::on_drag_data_received(
     bool success = false;
 
     if (auto const uris = selection_data.get_uris(); !uris.empty()) {
-        success = set_dropped_source_path(Glib::filename_from_uri(uris.front()));
+        // a URI that names no local file has no path
+        success = set_dropped_source_path(Gio::File::create_for_uri(uris.front())->get_path());
     }
 
     drag_context->drag_finish(success, false, time_);
@@ -475,24 +479,30 @@ MakeDialog::MakeDialog(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core)
+    Glib::RefPtr<Session> const& core,
+    tr::app::Prefs& prefs)
     : Gtk::Dialog(cast_item)
-    , impl_(std::make_unique<Impl>(*this, builder, core))
+    , impl_(std::make_unique<Impl>(*this, builder, core, prefs))
 {
     set_transient_for(parent);
 }
 
 MakeDialog::~MakeDialog() = default;
 
-std::unique_ptr<MakeDialog> MakeDialog::create(Gtk::Window& parent, Glib::RefPtr<Session> const& core)
+std::unique_ptr<MakeDialog> MakeDialog::create(Gtk::Window& parent, Glib::RefPtr<Session> const& core, tr::app::Prefs& prefs)
 {
     auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("MakeDialog.ui"));
-    return std::unique_ptr<MakeDialog>(gtr_get_widget_derived<MakeDialog>(builder, "MakeDialog", parent, core));
+    return std::unique_ptr<MakeDialog>(gtr_get_widget_derived<MakeDialog>(builder, "MakeDialog", parent, core, prefs));
 }
 
-MakeDialog::Impl::Impl(MakeDialog& dialog, Glib::RefPtr<Gtk::Builder> const& builder, Glib::RefPtr<Session> const& core)
+MakeDialog::Impl::Impl(
+    MakeDialog& dialog,
+    Glib::RefPtr<Gtk::Builder> const& builder,
+    Glib::RefPtr<Session> const& core,
+    tr::app::Prefs& prefs)
     : dialog_(dialog)
     , core_(core)
+    , prefs_(prefs)
     , file_radio_(gtr_get_widget<Gtk::CheckButton>(builder, "source_file_radio"))
     , file_chooser_(gtr_get_widget_derived<PathButton>(builder, "source_file_button"))
     , folder_radio_(gtr_get_widget<Gtk::CheckButton>(builder, "source_folder_radio"))
@@ -509,11 +519,8 @@ MakeDialog::Impl::Impl(MakeDialog& dialog, Glib::RefPtr<Gtk::Builder> const& bui
 {
     dialog_.signal_response().connect(sigc::mem_fun(*this, &Impl::onResponse));
 
-    auto dest = Glib::get_user_special_dir(TR_GLIB_USER_DIRECTORY(DESKTOP));
-    if (std::empty(dest) || !Glib::file_test(dest, TR_GLIB_FILE_TEST(IS_DIR))) {
-        dest = Glib::get_home_dir();
-    }
-    destination_chooser_->set_filename(dest);
+    destination_chooser_->set_filename(
+        TorrentCreator::destination_dir(prefs_, Glib::get_user_special_dir(TR_GLIB_USER_DIRECTORY(DESKTOP))));
 
     folder_radio_->signal_toggled().connect([this] { onSourceToggled(folder_radio_, folder_chooser_); });
     folder_chooser_->signal_selection_changed().connect([this] { onChooserChosen(folder_chooser_); });

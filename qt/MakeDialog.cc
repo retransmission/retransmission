@@ -10,10 +10,10 @@
 #include <sigslot/signal.hpp>
 
 #include <QtCore/QChar>
-#include <QtCore/QDir>
-#include <QtCore/QFileInfo>
 #include <QtCore/QMimeData>
+#include <QtCore/QStandardPaths>
 #include <QtCore/QString>
+#include <QtCore/QUrl>
 
 #include <QtGui/QTextCursor>
 
@@ -27,10 +27,12 @@
 
 #include "ColumnResizer.h"
 #include "Formatter.h"
+#include "Prefs.h"
 #include "QtCompat.h"
 #include "Session.h"
 #include "TrFormat.h"
 #include "ui_MakeProgressDialog.h"
+#include "Utils.h"
 
 namespace
 {
@@ -159,7 +161,7 @@ void MakeDialog::makeTorrent()
     }
     choices.is_private = ui_.privateCheck->isChecked();
 
-    if (auto const error = creator_->start(choices)) {
+    if (auto const error = creator_->start(choices, prefs_)) {
         showTrackersError(*error);
         return;
     }
@@ -167,6 +169,11 @@ void MakeDialog::makeTorrent()
     // pop up the dialog
     auto* const dialog = new MakeProgressDialog{ session_, *creator_, this };
     dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &QDialog::finished, this, [this] {
+        if (creator_ && creator_->should_close_dialog()) {
+            close();
+        }
+    });
     dialog->open();
 }
 
@@ -232,14 +239,16 @@ void MakeDialog::onSourceChanged()
     }
 }
 
-MakeDialog::MakeDialog(Session& session, QWidget* parent)
+MakeDialog::MakeDialog(Session& session, Prefs& prefs, QWidget* const parent)
     : BaseDialog{ parent }
     , session_{ session }
+    , prefs_{ prefs }
 {
     ui_.setupUi(this);
 
     ui_.destinationButton->setMode(PathButton::DirectoryMode);
-    ui_.destinationButton->setPath(QDir::homePath());
+    auto const desktop_dir = QStandardPaths::writableLocation(QStandardPaths::DesktopLocation).toStdString();
+    ui_.destinationButton->setPath(Utils::qstringFromUtf8(TorrentCreator::destination_dir(prefs_, desktop_dir)));
 
     ui_.sourceFolderButton->setMode(PathButton::DirectoryMode);
     ui_.sourceFileButton->setMode(PathButton::FileMode);
@@ -269,29 +278,36 @@ MakeDialog::MakeDialog(Session& session, QWidget* parent)
 ****
 ***/
 
+namespace
+{
+
+// the local file or folder a drag carries first, or an empty string
+[[nodiscard]] QString droppedPath(QMimeData const& mime)
+{
+    auto const urls = mime.urls();
+    return urls.isEmpty() ? QString{} : urls.front().toLocalFile();
+}
+
+} // namespace
+
 void MakeDialog::dragEnterEvent(QDragEnterEvent* event)
 {
-    QMimeData const* mime = event->mimeData();
-
-    if (!mime->urls().isEmpty() && QFileInfo{ mime->urls().front().path() }.exists()) {
+    if (TorrentCreator::data_kind(droppedPath(*event->mimeData()).toStdString())) {
         event->acceptProposedAction();
     }
 }
 
 void MakeDialog::dropEvent(QDropEvent* event)
 {
-    auto const filename = event->mimeData()->urls().front().path();
-    auto const file_info = QFileInfo{ filename };
+    auto const filename = droppedPath(*event->mimeData());
+    auto const kind = TorrentCreator::data_kind(filename.toStdString());
 
-    if (file_info.exists()) {
-        if (file_info.isDir()) {
-            ui_.sourceFolderRadio->setChecked(true);
-            ui_.sourceFolderButton->setPath(filename);
-        } else // it's a file
-        {
-            ui_.sourceFileRadio->setChecked(true);
-            ui_.sourceFileButton->setPath(filename);
-        }
+    if (kind == TorrentCreator::DataKind::Folder) {
+        ui_.sourceFolderRadio->setChecked(true);
+        ui_.sourceFolderButton->setPath(filename);
+    } else if (kind == TorrentCreator::DataKind::File) {
+        ui_.sourceFileRadio->setChecked(true);
+        ui_.sourceFileButton->setPath(filename);
     }
 }
 
