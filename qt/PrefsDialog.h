@@ -41,13 +41,6 @@ public:
     PrefsDialog(PrefsDialog const&) = delete;
 
 private:
-    template<typename T>
-    void set(tr_quark const key, T const& val)
-    {
-        prefs_.set(key, val);
-        refreshPref(key);
-    }
-
     void refreshPref(tr_quark key);
     void refreshEnabled(tr_quark key);
 
@@ -55,6 +48,7 @@ private:
     void updatePortStatusLabel();
     [[nodiscard]] static QString getPortStatusText(tr::app::Session::PortStatus status);
     [[nodiscard]] static QString getScheduleDayText(tr_sched_day day, QLocale const& locale);
+    [[nodiscard]] static QString getUnsupportedText(tr::app::PrefGate gate);
 
     void onUpdateBlocklistClicked();
     void updateBlocklistButton() const;
@@ -62,13 +56,10 @@ private:
     void onBlocklistUpdateFailed(std::optional<tr::app::RequestError> const& error) const;
     void updateBlocklistLabel();
     void updateLocality();
-    void updateRemoteTab();
+    void updateWebClientButton();
 
     template<typename T, typename W, typename Setter>
     void addUpdater(W* w, tr_quark key, Setter setter);
-    template<typename T, typename W, typename Setter, typename Signal>
-    void bind(W* w, tr_quark key, Setter setter, Signal signal);
-
     template<typename T, typename W, typename Setter, typename Signal>
     void bindForm(W* w, tr_quark key, Setter setter, Signal signal);
     void bindFormEnabled(QWidgetList const& widgets, tr_quark key);
@@ -85,9 +76,6 @@ private:
     void initFormWidget(QTimeEdit* w, tr_quark key);
 
     void initWidget(FreeSpaceLabel* w, tr_quark key);
-    void initWidget(QCheckBox* w, tr_quark key);
-    void initWidget(QLineEdit* w, tr_quark key);
-    void initWidget(QSpinBox* w, tr_quark key);
 
     void initDownloadingTab();
     void initSeedingTab();

@@ -28,6 +28,18 @@
 
 namespace tr::app
 {
+namespace
+{
+
+// whether each pref that `control` needs, its `enabled_by`, is true
+[[nodiscard]] bool prefs_allow(Prefs const& prefs, PrefControl const& control)
+{
+    return std::ranges::all_of(control.enabled_by, [&prefs](tr_quark const gate) {
+        return gate == TR_KEY_NONE || prefs.get<bool>(gate);
+    });
+}
+
+} // namespace
 
 std::string schedule_time_text(int const minutes)
 {
@@ -62,6 +74,11 @@ std::optional<int> parse_schedule_time(std::string_view text)
     return (*hours * 60) + *minutes;
 }
 
+bool starts_minimized(Prefs const& prefs, bool const asked)
+{
+    return (asked || prefs.get<bool>(TR_KEY_start_minimized)) && prefs_allow(prefs, PrefsForm::control(TR_KEY_start_minimized));
+}
+
 PrefsForm::PrefsForm(Prefs& prefs, Session& session, tr::TimerMaker& timer_maker)
     : prefs_{ prefs }
     , session_{ session }
@@ -86,6 +103,13 @@ PrefsForm::PrefsForm(Prefs& prefs, Session& session, tr::TimerMaker& timer_maker
     stopping_connection_ = session.stopping.connect_scoped([this] { commit_all(); });
     blocklist_update_connection_ = session.blocklist_update_changed.connect_scoped(
         [this] { enabled_changed(TR_KEY_blocklist_url); });
+    type_changed_connection_ = session.type_changed.connect_scoped([this] {
+        for (auto const& entry : PrefControls) {
+            if (entry.gate != PrefGate::None) {
+                enabled_changed(entry.key);
+            }
+        }
+    });
 }
 
 // NOLINTNEXTLINE(bugprone-exception-escape): disconnect_all() and commit_all() allocate
@@ -93,6 +117,7 @@ PrefsForm::~PrefsForm()
 {
     // The dialog is going away, so no control is left to refresh.
     prefs_connection_.disconnect();
+    type_changed_connection_.disconnect();
     value_changed.disconnect_all();
     enabled_changed.disconnect_all();
 
@@ -111,11 +136,23 @@ PrefControl const& PrefsForm::control(tr_quark const key)
     return Unregistered;
 }
 
+bool PrefsForm::is_supported(tr_quark const key) const
+{
+    switch (control(key).gate) {
+    case PrefGate::None:
+        return true;
+    case PrefGate::RpcServer:
+        return session_.has_rpc_server_settings();
+    case PrefGate::InhibitSleep:
+        return session_.can_inhibit_sleep();
+    }
+
+    return false;
+}
+
 bool PrefsForm::is_enabled(tr_quark const key) const
 {
-    return std::ranges::all_of(control(key).enabled_by, [this](tr_quark const gate) {
-        return gate == TR_KEY_NONE || prefs_.get<bool>(gate);
-    });
+    return is_supported(key) && prefs_allow(prefs_, control(key));
 }
 
 bool PrefsForm::can_update_blocklist(std::string_view const typed_url) const

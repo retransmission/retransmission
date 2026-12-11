@@ -18,6 +18,7 @@
 
 #include <libtransmission-app/app.h>
 #include <libtransmission-app/interop.h>
+#include <libtransmission-app/prefs-form.h>
 #include <libtransmission-app/startup-coordinator.h>
 
 #include "Application.h"
@@ -254,14 +255,7 @@ int tr_main(int argc, char** argv)
         prefs.set(TR_KEY_remote_session_enabled, true);
     }
 
-    if (prefs.get<bool>(TR_KEY_start_minimized)) {
-        minimized = true;
-    }
-
-    // start as minimized only if the system tray present
-    if (!prefs.get<bool>(TR_KEY_show_notification_area_icon)) {
-        minimized = false;
-    }
+    minimized = tr::app::starts_minimized(prefs, minimized);
 
     auto qt_argv = std::vector<char*>{ argv[0] };
     if (qt_args_start_idx >= 0) {

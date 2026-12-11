@@ -55,7 +55,7 @@ protected:
 
     RpcClient rpc_{ [](std::function<void()> fn) { fn(); } };
     Prefs prefs_;
-    Session session_{ std::string{}, prefs_, rpc_ };
+    TypedSession session_{ std::string{}, prefs_, rpc_ };
     FakeTimerMaker timer_maker_;
     std::unique_ptr<PrefsForm> form_ = std::make_unique<PrefsForm>(prefs_, session_, timer_maker_);
 };
@@ -256,6 +256,59 @@ TEST_F(AppPrefsFormTest, aControlIsEnabledIffEachGatingPrefIsTrue)
 
     EXPECT_TRUE(form_->is_enabled(TR_KEY_speed_limit_up));
     EXPECT_EQ(std::vector<tr_quark>{ TR_KEY_speed_limit_up }, enabled);
+}
+
+TEST_F(AppPrefsFormTest, rpcServerControlsNeedASessionWithRpcServerSettings)
+{
+    prefs_.set(TR_KEY_rpc_enabled, true);
+    session_.set_session_type(Session::Type::Embedded);
+    EXPECT_TRUE(form_->is_supported(TR_KEY_rpc_enabled));
+    EXPECT_TRUE(form_->is_enabled(TR_KEY_rpc_enabled));
+    EXPECT_TRUE(form_->is_enabled(TR_KEY_rpc_port));
+
+    auto enabled = std::vector<tr_quark>{};
+    record(form_->enabled_changed, enabled);
+    session_.set_session_type(Session::Type::Remote);
+
+    EXPECT_FALSE(form_->is_supported(TR_KEY_rpc_enabled));
+    EXPECT_FALSE(form_->is_enabled(TR_KEY_rpc_enabled));
+    EXPECT_FALSE(form_->is_enabled(TR_KEY_rpc_port));
+    EXPECT_TRUE(form_->is_supported(TR_KEY_speed_limit_up_enabled));
+    // every gated control, in table order
+    auto const expected = std::vector<tr_quark>{
+        TR_KEY_inhibit_desktop_hibernation, TR_KEY_rpc_enabled,   TR_KEY_rpc_port,
+        TR_KEY_rpc_authentication_required, TR_KEY_rpc_username,  TR_KEY_rpc_password,
+        TR_KEY_rpc_whitelist_enabled,       TR_KEY_rpc_whitelist,
+    };
+    EXPECT_EQ(expected, enabled);
+}
+
+// starting minimized is starting as a tray icon alone
+TEST_F(AppPrefsFormTest, startMinimizedNeedsTheTrayIcon)
+{
+    prefs_.set(TR_KEY_start_minimized, true);
+    prefs_.set(TR_KEY_show_notification_area_icon, false);
+    EXPECT_FALSE(form_->is_enabled(TR_KEY_start_minimized));
+    EXPECT_FALSE(starts_minimized(prefs_, true));
+
+    prefs_.set(TR_KEY_show_notification_area_icon, true);
+    EXPECT_TRUE(form_->is_enabled(TR_KEY_start_minimized));
+    EXPECT_TRUE(starts_minimized(prefs_, false));
+
+    prefs_.set(TR_KEY_start_minimized, false);
+    EXPECT_FALSE(starts_minimized(prefs_, false));
+    EXPECT_TRUE(starts_minimized(prefs_, true));
+}
+
+// keeping the machine awake helps only transfers that run on it
+TEST_F(AppPrefsFormTest, inhibitingSleepNeedsTheSessionsTransfersHere)
+{
+    session_.set_session_type(Session::Type::Embedded);
+    EXPECT_TRUE(form_->is_supported(TR_KEY_inhibit_desktop_hibernation));
+
+    session_.set_session_type(Session::Type::Remote);
+    EXPECT_FALSE(form_->is_supported(TR_KEY_inhibit_desktop_hibernation));
+    EXPECT_FALSE(form_->is_enabled(TR_KEY_inhibit_desktop_hibernation));
 }
 
 TEST_F(AppPrefsFormTest, aPrefWithoutAControlRefreshesNothing)

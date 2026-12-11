@@ -62,12 +62,26 @@ struct PrefNumber {
     }
 };
 
+// What a session must offer for a control's pref to be edited there.
+enum class PrefGate : uint8_t {
+    None,
+    RpcServer, // `Session::has_rpc_server_settings()`
+    InhibitSleep, // `Session::can_inhibit_sleep()`
+};
+
+// What a control shows while its gate is closed: it hides, or else it stays, disabled, and says why.
+[[nodiscard]] constexpr bool hides_when_unsupported(PrefGate const gate) noexcept
+{
+    return gate == PrefGate::InhibitSleep;
+}
+
 // A preferences dialog's control for one pref: what it offers, when it is enabled, and when its edits commit.
 struct PrefControl {
     tr_quark key = TR_KEY_NONE;
     PrefCommit commit = PrefCommit::Now;
     PrefNumber number = {}; // for a number control
     std::array<tr_quark, 2> enabled_by = {}; // enabled iff each of these prefs is true; unused entries are TR_KEY_NONE
+    PrefGate gate = PrefGate::None; // and the session offers this
 };
 
 // a TCP or UDP port to listen on
@@ -198,7 +212,51 @@ inline constexpr auto PrefControls = std::array{
     PrefControl{ .key = TR_KEY_dht_enabled },
     PrefControl{ .key = TR_KEY_lpd_enabled },
     PrefControl{ .key = TR_KEY_default_trackers, .commit = PrefCommit::Finished },
+
+    // Desktop
+    PrefControl{ .key = TR_KEY_inhibit_desktop_hibernation, .gate = PrefGate::InhibitSleep },
+    PrefControl{ .key = TR_KEY_show_notification_area_icon },
+    // starting minimized is starting as a tray icon alone
+    PrefControl{ .key = TR_KEY_start_minimized, .enabled_by = { TR_KEY_show_notification_area_icon } },
+    PrefControl{ .key = TR_KEY_torrent_added_notification_enabled },
+    PrefControl{ .key = TR_KEY_torrent_complete_notification_enabled },
+    PrefControl{ .key = TR_KEY_torrent_complete_sound_enabled },
+
+    // Remote
+    PrefControl{ .key = TR_KEY_rpc_enabled, .gate = PrefGate::RpcServer },
+    PrefControl{
+        .key = TR_KEY_rpc_port,
+        .commit = PrefCommit::Settled,
+        .number = PortNumber,
+        .enabled_by = { TR_KEY_rpc_enabled },
+        .gate = PrefGate::RpcServer,
+    },
+    PrefControl{ .key = TR_KEY_rpc_authentication_required, .enabled_by = { TR_KEY_rpc_enabled }, .gate = PrefGate::RpcServer },
+    PrefControl{
+        .key = TR_KEY_rpc_username,
+        .commit = PrefCommit::Finished,
+        .enabled_by = { TR_KEY_rpc_enabled, TR_KEY_rpc_authentication_required },
+        .gate = PrefGate::RpcServer,
+    },
+    PrefControl{
+        .key = TR_KEY_rpc_password,
+        .commit = PrefCommit::Finished,
+        .enabled_by = { TR_KEY_rpc_enabled, TR_KEY_rpc_authentication_required },
+        .gate = PrefGate::RpcServer,
+    },
+    PrefControl{ .key = TR_KEY_rpc_whitelist_enabled, .enabled_by = { TR_KEY_rpc_enabled }, .gate = PrefGate::RpcServer },
+    PrefControl{
+        .key = TR_KEY_rpc_whitelist,
+        .commit = PrefCommit::Finished,
+        .enabled_by = { TR_KEY_rpc_enabled, TR_KEY_rpc_whitelist_enabled },
+        .gate = PrefGate::RpcServer,
+    },
 };
+
+// Whether the app starts as a tray icon alone: when `asked`, e.g. on its command line, or by the
+// `start_minimized` pref, and only while that pref's control is enabled, i.e. the tray icon is on.
+// A client also needs a tray to put the icon in.
+[[nodiscard]] bool starts_minimized(Prefs const& prefs, bool asked);
 
 // The days of the week in ISO 8601 order, so a day's index is its ISO weekday less one.
 // Glib::Date::Weekday and Qt::DayOfWeek both count Monday = 1 to Sunday = 7.
@@ -257,7 +315,10 @@ public:
     // the control for `key`; warns and asserts if `PrefControls` has none
     [[nodiscard]] static PrefControl const& control(tr_quark key);
 
-    // whether the control for `key` is enabled: each of its `enabled_by` prefs is true
+    // whether the session offers the pref that the control for `key` edits: its `gate` is open
+    [[nodiscard]] bool is_supported(tr_quark key) const;
+
+    // whether the control for `key` is enabled: `is_supported()`, and each of its `enabled_by` prefs is true
     [[nodiscard]] bool is_enabled(tr_quark key) const;
 
     // Whether to offer updating the blocklist now: the blocklist URL's control is enabled,
@@ -301,7 +362,7 @@ public:
     // should stay as it is: showing it anew could move the cursor, or drop digits being typed.
     sigslot::signal<tr_quark> value_changed;
 
-    // the control for this key should take `is_enabled(key)`
+    // the control for this key should take `is_enabled(key)`, and `is_supported(key)` if it shows that
     sigslot::signal<tr_quark> enabled_changed;
 
 private:
@@ -320,6 +381,7 @@ private:
     sigslot::scoped_connection prefs_connection_;
     sigslot::scoped_connection stopping_connection_;
     sigslot::scoped_connection blocklist_update_connection_;
+    sigslot::scoped_connection type_changed_connection_;
 };
 
 } // namespace tr::app

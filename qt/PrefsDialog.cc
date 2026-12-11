@@ -30,6 +30,7 @@
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QSpinBox>
 #include <QtWidgets/QStackedWidget>
+#include <QtWidgets/QSystemTrayIcon>
 #include <QtWidgets/QTimeEdit>
 
 #include <libtransmission/quark.h>
@@ -94,46 +95,16 @@ void PrefsDialog::addUpdater(W* const w, tr_quark const key, Setter const setter
     updaters_.emplace(key, std::move(updater));
 }
 
-// Like addUpdater(), and also saves the pref whenever `w` emits `signal`.
-template<typename T, typename W, typename Setter, typename Signal>
-void PrefsDialog::bind(W* const w, tr_quark const key, Setter const setter, Signal const signal)
-{
-    addUpdater<T>(w, key, setter);
-    connect(w, signal, this, [this, key](T const& val) { set(key, val); });
-}
-
 void PrefsDialog::initWidget(FreeSpaceLabel* const w, tr_quark const key)
 {
     addUpdater<QString>(w, key, &FreeSpaceLabel::setPath);
 }
 
-void PrefsDialog::initWidget(QCheckBox* const w, tr_quark const key)
-{
-    bind<bool>(w, key, &QCheckBox::setChecked, &QCheckBox::toggled);
-}
-
-void PrefsDialog::initWidget(QLineEdit* const w, tr_quark const key)
-{
-    addUpdater<QString>(w, key, &QLineEdit::setText);
-
-    auto on_editing_finished = [this, key, w] {
-        if (w->isModified()) {
-            set(key, w->text());
-        }
-    };
-    connect(w, &QLineEdit::editingFinished, this, std::move(on_editing_finished));
-}
-
-void PrefsDialog::initWidget(QSpinBox* const w, tr_quark const key)
-{
-    bind<int>(w, key, &QSpinBox::setValue, qOverload<int>(&QSpinBox::valueChanged));
-}
-
 // ---
 
-// Like bind(), but the control's edits go through `form_`, which also refreshes it whenever the pref
-// changes, by its own commit or elsewhere: `setter` leaves alone a value `w` already shows, as
-// ShowIfChanged does. The control follows its enable rule.
+// Shows the pref for `key` in `w`, now and whenever `form_` refreshes it: whenever the pref changes,
+// by its own commit or elsewhere, so `setter` must leave alone a value `w` already shows (see ShowIfChanged).
+// Edits the pref through `form_` whenever `w` emits `signal`. `w` follows the enable rule for `key`.
 template<typename T, typename W, typename Setter, typename Signal>
 void PrefsDialog::bindForm(W* const w, tr_quark const key, Setter const setter, Signal const signal)
 {
@@ -142,17 +113,32 @@ void PrefsDialog::bindForm(W* const w, tr_quark const key, Setter const setter, 
     bindFormEnabled({ w }, key);
 }
 
-// Enables `widgets` iff `form_` enables the control for `key`.
+// Enables `widgets` iff `form_` enables the control for `key`, e.g. that control and its label.
+// While the session doesn't offer that control's pref, each one hides or its tooltip says why.
 void PrefsDialog::bindFormEnabled(QWidgetList const& widgets, tr_quark const key)
 {
-    auto updater = [this, widgets, key] {
-        auto const enabled = form_.is_enabled(key);
-        for (auto* const w : widgets) {
-            w->setEnabled(enabled);
+    auto const gate = tr::app::PrefsForm::control(key).gate;
+    for (auto* const w : widgets) {
+        auto updater = std::function<void()>{};
+        if (gate == tr::app::PrefGate::None) {
+            updater = [this, w, key] {
+                w->setEnabled(form_.is_enabled(key));
+            };
+        } else if (tr::app::hides_when_unsupported(gate)) {
+            updater = [this, w, key] {
+                w->setEnabled(form_.is_enabled(key));
+                w->setVisible(form_.is_supported(key));
+            };
+        } else {
+            updater = [this, w, key, why_not = getUnsupportedText(gate), own_tooltip = w->toolTip()] {
+                w->setEnabled(form_.is_enabled(key));
+                w->setToolTip(form_.is_supported(key) ? own_tooltip : why_not);
+            };
         }
-    };
-    updater();
-    enablers_.emplace(key, std::move(updater));
+
+        updater();
+        enablers_.emplace(key, std::move(updater));
+    }
 }
 
 // Binds a combo box whose items hold their pref values as item data.
@@ -248,60 +234,32 @@ void PrefsDialog::initFormWidget(QTimeEdit* const w, tr_quark const key)
 
 void PrefsDialog::initRemoteTab()
 {
-    initWidget(ui_.enableRpcCheck, TR_KEY_rpc_enabled);
-    initWidget(ui_.rpcPortSpin, TR_KEY_rpc_port);
-    initWidget(ui_.requireRpcAuthCheck, TR_KEY_rpc_authentication_required);
-    initWidget(ui_.rpcUsernameEdit, TR_KEY_rpc_username);
-    initWidget(ui_.rpcPasswordEdit, TR_KEY_rpc_password);
-    initWidget(ui_.enableRpcWhitelistCheck, TR_KEY_rpc_whitelist_enabled);
-    initWidget(ui_.rpcWhitelistEdit, TR_KEY_rpc_whitelist);
+    initFormWidget(ui_.enableRpcCheck, TR_KEY_rpc_enabled);
+    initFormWidget(ui_.rpcPortSpin, TR_KEY_rpc_port);
+    initFormWidget(ui_.requireRpcAuthCheck, TR_KEY_rpc_authentication_required);
+    initFormWidget(ui_.rpcUsernameEdit, TR_KEY_rpc_username);
+    initFormWidget(ui_.rpcPasswordEdit, TR_KEY_rpc_password);
+    initFormWidget(ui_.enableRpcWhitelistCheck, TR_KEY_rpc_whitelist_enabled);
+    initFormWidget(ui_.rpcWhitelistEdit, TR_KEY_rpc_whitelist);
 
-    connect(ui_.openWebClientButton, &QAbstractButton::clicked, &session_, &Session::launchWebInterface);
+    bindFormEnabled({ ui_.rpcPortLabel }, TR_KEY_rpc_port);
+    bindFormEnabled({ ui_.rpcUsernameLabel }, TR_KEY_rpc_username);
+    bindFormEnabled({ ui_.rpcPasswordLabel }, TR_KEY_rpc_password);
+    bindFormEnabled({ ui_.rpcWhitelistLabel }, TR_KEY_rpc_whitelist);
 
-    for (auto const key : { TR_KEY_rpc_enabled, TR_KEY_rpc_authentication_required, TR_KEY_rpc_whitelist_enabled }) {
-        updaters_.emplace(key, [this] { updateRemoteTab(); });
-    }
-
-    updateRemoteTab();
+    connect(ui_.openWebClientButton, &QAbstractButton::clicked, this, [this] {
+        // the url has the port the user chose, which may still be settling
+        form_.finish(TR_KEY_rpc_port);
+        session_.launchWebInterface();
+    });
+    // updateWebClientButton() also follows the session
+    updaters_.emplace(TR_KEY_rpc_enabled, [this] { updateWebClientButton(); });
+    updateWebClientButton();
 }
 
-void PrefsDialog::updateRemoteTab()
+void PrefsDialog::updateWebClientButton()
 {
-    auto const has_settings = session_.has_rpc_server_settings();
-    auto const rpc_active = has_settings && prefs_.get<bool>(TR_KEY_rpc_enabled);
-    auto const auth_active = rpc_active && prefs_.get<bool>(TR_KEY_rpc_authentication_required);
-    auto const whitelist_active = rpc_active && prefs_.get<bool>(TR_KEY_rpc_whitelist_enabled);
-
-    auto const web_widgets = QWidgetList{ ui_.rpcPortLabel,
-                                          ui_.rpcPortSpin,
-                                          ui_.requireRpcAuthCheck,
-                                          ui_.enableRpcWhitelistCheck };
-    auto const auth_widgets = QWidgetList{ ui_.rpcUsernameLabel,
-                                           ui_.rpcUsernameEdit,
-                                           ui_.rpcPasswordLabel,
-                                           ui_.rpcPasswordEdit };
-    auto const whitelist_widgets = QWidgetList{ ui_.rpcWhitelistLabel, ui_.rpcWhitelistEdit };
-
-    auto const tooltip = has_settings ? QString{} : tr("Not supported by remote sessions");
-    auto const set_widget = [&tooltip](QWidget* const w, bool const enabled) {
-        w->setEnabled(enabled);
-        w->setToolTip(tooltip);
-    };
-
-    set_widget(ui_.enableRpcCheck, has_settings);
     ui_.openWebClientButton->setEnabled(session_.can_open_web_client());
-
-    for (auto* const w : web_widgets) {
-        set_widget(w, rpc_active);
-    }
-
-    for (auto* const w : auth_widgets) {
-        set_widget(w, auth_active);
-    }
-
-    for (auto* const w : whitelist_widgets) {
-        set_widget(w, whitelist_active);
-    }
 }
 
 // ---
@@ -348,12 +306,18 @@ void PrefsDialog::initSpeedTab()
 void PrefsDialog::initDesktopTab()
 {
     ui_.showTrayIconCheck->setText(Utils::withAppName(ui_.showTrayIconCheck->text()));
-    initWidget(ui_.showTrayIconCheck, TR_KEY_show_notification_area_icon);
-    initWidget(ui_.startMinimizedCheck, TR_KEY_start_minimized);
-    initWidget(ui_.notifyOnTorrentAddedCheck, TR_KEY_torrent_added_notification_enabled);
-    initWidget(ui_.notifyOnTorrentCompletedCheck, TR_KEY_torrent_complete_notification_enabled);
-    initWidget(ui_.playSoundOnTorrentCompletedCheck, TR_KEY_torrent_complete_sound_enabled);
-    initWidget(ui_.preventSleepCheck, TR_KEY_inhibit_desktop_hibernation);
+    initFormWidget(ui_.showTrayIconCheck, TR_KEY_show_notification_area_icon);
+    initFormWidget(ui_.startMinimizedCheck, TR_KEY_start_minimized);
+    initFormWidget(ui_.notifyOnTorrentAddedCheck, TR_KEY_torrent_added_notification_enabled);
+    initFormWidget(ui_.notifyOnTorrentCompletedCheck, TR_KEY_torrent_complete_notification_enabled);
+    initFormWidget(ui_.playSoundOnTorrentCompletedCheck, TR_KEY_torrent_complete_sound_enabled);
+    initFormWidget(ui_.preventSleepCheck, TR_KEY_inhibit_desktop_hibernation);
+
+    // Starting minimized means starting as a tray icon alone,
+    // so both are offered only where a tray icon can exist.
+    auto const has_tray = QSystemTrayIcon::isSystemTrayAvailable();
+    ui_.showTrayIconCheck->setVisible(has_tray);
+    ui_.startMinimizedCheck->setVisible(has_tray);
 }
 
 // ---
@@ -372,6 +336,20 @@ QString PrefsDialog::getScheduleDayText(tr_sched_day const day, QLocale const& l
     }
 
     return locale.dayName(tr::app::iso_weekday(day));
+}
+
+// why a session doesn't offer the prefs behind `gate`, for a control that stays to say so
+QString PrefsDialog::getUnsupportedText(tr::app::PrefGate const gate)
+{
+    switch (gate) {
+    case tr::app::PrefGate::RpcServer:
+        return tr("Not supported by remote sessions");
+    case tr::app::PrefGate::None:
+    case tr::app::PrefGate::InhibitSleep:
+        break;
+    }
+
+    return {};
 }
 
 QString PrefsDialog::getPortStatusText(tr::app::Session::PortStatus const status)
@@ -620,8 +598,6 @@ void PrefsDialog::updateLocality()
     show_editor(ui_.doneDownloadingScriptStack, ui_.doneDownloadingScriptButton, ui_.doneDownloadingScriptEdit);
     show_editor(ui_.doneSeedingScriptStack, ui_.doneSeedingScriptButton, ui_.doneSeedingScriptEdit);
     ui_.downloadDirLabel->setBuddy(ui_.downloadDirStack->currentWidget());
-
-    ui_.preventSleepCheck->setVisible(session_.can_inhibit_sleep());
 }
 
 // ---
@@ -649,17 +625,17 @@ PrefsDialog::PrefsDialog(Session& session, Prefs& prefs, QWidget* const parent)
 
     type_changed_connection_ = session_.type_changed.connect_scoped([this] {
         updateLocality();
-        updateRemoteTab();
+        updateWebClientButton();
     });
     // a remote session's url, which `can_open_web_client()` needs, arrives with its start
-    source_changed_connection_ = session_.source_changed.connect_scoped(&PrefsDialog::updateRemoteTab, this);
+    source_changed_connection_ = session_.source_changed.connect_scoped(&PrefsDialog::updateWebClientButton, this);
     session_connection_ = session_.session_updated.connect_scoped(&PrefsDialog::updateBlocklistLabel, this);
     // stop() clears the blocklist info, which the next session reports anew, and the url
     // `can_open_web_client()` needs. A daemon older than 3.00 never names its type, so its
     // stop fires no `type_changed`.
     stopped_connection_ = session_.stopped.connect_scoped([this] {
         updateBlocklistLabel();
-        updateRemoteTab();
+        updateWebClientButton();
     });
 
     adjustSize();
