@@ -83,6 +83,19 @@ runs:
         }
         Expand-Archive -LiteralPath $Zip -DestinationPath $Env:RUNNER_TEMP
         (Join-Path $Env:RUNNER_TEMP $Name) | Out-File $Env:GITHUB_PATH -Append
+    - name: Install ccache on Intel macOS
+      # ccache-action installs ccache with Homebrew on macOS, and Homebrew
+      # has no Intel bottles, so it would build ccache from source.
+      if: ${{ runner.os == 'macOS' && runner.arch == 'X64' }}
+      shell: bash
+      run: | # zizmor: ignore[github-env] sets up later build steps; runs only in unprivileged build jobs
+        name=ccache-4.13.3-darwin
+        tarball="$RUNNER_TEMP/$name.tar.gz"
+        curl --fail --silent --show-error --location --retry 3 --output "$tarball" \
+          "https://github.com/ccache/ccache/releases/download/v4.13.3/$name.tar.gz"
+        echo "995b9a1b14772112d435d4aec9ca2413feea023b35e101c3854c602f0dc1e3b1  $tarball" | shasum -a 256 --check
+        tar -xzf "$tarball" -C "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
     - if: ${{ inputs.in-container != 'true' }}
       uses: hendrikmuhs/ccache-action@d62db5f07c26379fc4b4e0916f098a92573c3b03 # v1.2.23
       with:

@@ -844,13 +844,14 @@ jobs:
     needs: [what-to-make]
     if: ${{ needs.what-to-make.outputs.make-cli == 'true' ||
             needs.what-to-make.outputs.make-daemon == 'true' ||
-            needs.what-to-make.outputs.make-gtk == 'true' ||
             needs.what-to-make.outputs.make-mac == 'true' ||
-            needs.what-to-make.outputs.make-qt == 'true' ||
             needs.what-to-make.outputs.make-tests == 'true' ||
             needs.what-to-make.outputs.make-utils == 'true' }}
     # The last and only macOS Intel runner GitHub Actions supports.
     # Xref https://github.com/actions/runner-images/issues/13046
+    # Homebrew has no Intel bottles (Tier 3 since 2026-09), so installing
+    # dependencies with it means hours of source builds. This job uses
+    # only the image's own tools and bundled libraries, without GTK or Qt.
     runs-on: macos-15-intel
     permissions:
       contents: read
@@ -870,12 +871,6 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
-      - name: Get Dependencies
-        uses: $/.github/actions/install-deps
-        with:
-          compiler: clang
-          enable-gtk: ${{ needs.what-to-make.outputs.make-gtk == 'true' && 'gtk4' || 'false' }}
-          enable-qt: ${{ needs.what-to-make.outputs.make-qt == 'true' && 'qt6' || 'false' }}
       - name: Setup ccache
         uses: $/.github/actions/setup-ccache
         with:
@@ -890,25 +885,20 @@ jobs:
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_INSTALL_PREFIX=pfx \
-            -DCMAKE_PREFIX_PATH=`brew --prefix`/opt/qt \
             -DCMAKE_CXX_FLAGS='--system-header-prefix=fmt/' `# Needed to supress system header warnings in macos-15-intel` \
             -DCMAKE_C_FLAGS='--system-header-prefix=fmt/' `# Needed to supress system header warnings in macos-15-intel` \
             -DENABLE_CLI=${{ (needs.what-to-make.outputs.make-cli == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_DAEMON=${{ (needs.what-to-make.outputs.make-daemon == 'true') && 'ON' || 'OFF' }} \
-            -DENABLE_GTK=${{ (needs.what-to-make.outputs.make-gtk == 'true') && 'ON' || 'OFF' }} \
+            -DENABLE_GTK=OFF \
             -DENABLE_IPO=OFF `# AppleClang LTO is covered by macos-cmake-arm64-tar-26` \
             -DENABLE_MAC=${{ (needs.what-to-make.outputs.make-mac == 'true') && 'ON' || 'OFF' }}  \
-            -DENABLE_QT=${{ (needs.what-to-make.outputs.make-qt == 'true') && 'ON' || 'OFF' }} \
+            -DENABLE_QT=OFF \
             -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_UTILS=${{ (needs.what-to-make.outputs.make-utils == 'true') && 'ON' || 'OFF' }} \
             -DREBUILD_WEB=OFF \
             -DENABLE_WERROR=ON \
             -DRUN_CLANG_TIDY=OFF \
-            -DUSE_SYSTEM_DEFAULT=ON \
-            -DUSE_SYSTEM_DHT=OFF `# Not packaged in Homebrew` \
-            -DUSE_SYSTEM_SIGSLOT=OFF `# Not packaged in Homebrew` \
-            -DUSE_SYSTEM_SMALL=OFF `# Not packaged in Homebrew` \
-            -DUSE_SYSTEM_UTP=OFF `# Not packaged in Homebrew`
+            -DUSE_SYSTEM_DEFAULT=OFF
       - name: Make
         run: cmake --build obj --config RelWithDebInfo
       - name: Test
@@ -1205,8 +1195,8 @@ jobs:
       CCACHE_SLOPPINESS: modules
     # This job covers source tarballs and bundled dependencies on Tahoe
     # (runner notes: https://github.com/actions/runner-images/pull/13007).
-    # macos-cmake-intel-git-15 covers Intel with system dependencies; the
-    # Intel/tarball/bundled combination is intentionally omitted.
+    # macos-cmake-intel-git-15 covers Intel, also with bundled dependencies;
+    # sanitizer-tests-macos-26 covers Homebrew's system dependencies.
     needs: [make-source-tarball, what-to-make]
     if: ${{ needs.what-to-make.outputs.make-cli == 'true' ||
             needs.what-to-make.outputs.make-daemon == 'true' ||
