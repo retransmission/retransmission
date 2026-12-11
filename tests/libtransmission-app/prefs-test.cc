@@ -18,6 +18,7 @@
 #include <libtransmission/session-settings.h> // tr::is_settings_key()
 #include <libtransmission/tr-assert.h> // TR_ENABLE_ASSERTS
 #include <libtransmission/transmission.h> // tr_encryption_mode, tr_sessionGetDefaultSettings()
+#include <libtransmission/values.h>
 #include <libtransmission/variant.h>
 
 #include "libtransmission-app/display-modes.h"
@@ -31,6 +32,7 @@ using namespace std::literals;
 using tr::app::ShowMode;
 using tr::app::SortMode;
 using tr::app::StatsMode;
+using Speed = tr::Values::Speed;
 
 namespace
 {
@@ -238,6 +240,50 @@ TEST_F(PrefsTest, compileTimeKeyGetReadsAppAndSessionPrefs)
     EXPECT_EQ((prefs.get<SortMode, TR_KEY_sort_mode>()), SortMode::SortBySize);
     EXPECT_TRUE((prefs.get<bool, TR_KEY_seed_ratio_limited>()));
     EXPECT_EQ((prefs.get<double, TR_KEY_seed_ratio_limit>()), 2.5);
+}
+
+TEST_F(PrefsTest, speedLimitConvertsThroughKbyps)
+{
+    for (auto const key : tr::app::SessionPrefs::SpeedLimitKeys) {
+        SCOPED_TRACE(tr_quark_get_string_view(key));
+        auto prefs = TestPrefs{};
+
+        EXPECT_TRUE(prefs.set(key, Speed{ 1500, Speed::Units::KByps }));
+        EXPECT_EQ(prefs.get<tr_variant>(key).value_if<int64_t>(), 1500);
+
+        prefs.set(key, 2500);
+        EXPECT_EQ(prefs.get<Speed>(key), (Speed{ 2500, Speed::Units::KByps }));
+    }
+}
+
+TEST_F(PrefsTest, speedLimitDropsPartialKbyps)
+{
+    static auto constexpr Key = TR_KEY_speed_limit_down;
+    auto const kbyps = Speed::units().multiplier(Speed::Units::KByps);
+
+    auto prefs = TestPrefs{};
+    prefs.set(Key, Speed{ (2U * kbyps) - 1U, Speed::Units::Byps });
+
+    EXPECT_EQ(prefs.get<int>(Key), 1);
+}
+
+TEST_F(PrefsTest, speedFailsLoudlyForOtherKeys)
+{
+    static auto constexpr Key = TR_KEY_main_window_height;
+    auto const limit = Speed{ 5, Speed::Units::KByps };
+
+    auto prefs = TestPrefs{};
+
+#ifdef TR_ENABLE_ASSERTS
+    EXPECT_DEATH((void)prefs.get<Speed>(Key), "speed limit");
+    EXPECT_DEATH(prefs.set(Key, limit), "speed limit");
+#else
+    auto const original = prefs.get<int>(Key);
+    EXPECT_EQ(prefs.get<Speed>(Key), Speed{});
+    EXPECT_FALSE(prefs.set(Key, limit));
+    EXPECT_EQ(prefs.get<int>(Key), original);
+    EXPECT_TRUE(std::empty(prefs.changed_keys()));
+#endif
 }
 
 TEST_F(PrefsTest, setNotifiesOnChangeOnly)

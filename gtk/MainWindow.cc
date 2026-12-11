@@ -137,7 +137,7 @@ private:
     void on_popup_menu(double event_x, double event_y);
 
     void onSpeedToggled(std::string const& action_name, tr_direction dir, bool enabled);
-    void onSpeedSet(tr_direction dir, int KBps);
+    void onSpeedSet(tr_direction dir, Speed const& limit);
 
     void onRatioToggled(std::string const& action_name, bool enabled);
     void onRatioSet(double ratio);
@@ -413,8 +413,8 @@ void MainWindow::Impl::syncAltSpeedButton()
             fmt::runtime(
                 b ? _("Click to disable Alternative Speed Limits\n ({download_speed} down, {upload_speed} up)") :
                     _("Click to enable Alternative Speed Limits\n ({download_speed} down, {upload_speed} up)")),
-            fmt::arg("download_speed", Speed{ prefs_.get<size_t>(TR_KEY_alt_speed_down), Speed::Units::KByps }.to_string()),
-            fmt::arg("upload_speed", Speed{ prefs_.get<size_t>(TR_KEY_alt_speed_up), Speed::Units::KByps }.to_string())));
+            fmt::arg("download_speed", prefs_.get<Speed>(TR_KEY_alt_speed_down).to_string()),
+            fmt::arg("upload_speed", prefs_.get<Speed>(TR_KEY_alt_speed_up).to_string())));
 }
 
 void MainWindow::Impl::alt_speed_toggled_cb()
@@ -432,9 +432,9 @@ void MainWindow::Impl::onSpeedToggled(std::string const& action_name, tr_directi
     core_->set_pref(dir == tr_direction::Up ? TR_KEY_speed_limit_up_enabled : TR_KEY_speed_limit_down_enabled, enabled);
 }
 
-void MainWindow::Impl::onSpeedSet(tr_direction dir, int KBps)
+void MainWindow::Impl::onSpeedSet(tr_direction const dir, Speed const& limit)
 {
-    core_->set_pref(dir == tr_direction::Up ? TR_KEY_speed_limit_up : TR_KEY_speed_limit_down, KBps);
+    core_->set_pref(dir == tr_direction::Up ? TR_KEY_speed_limit_up : TR_KEY_speed_limit_down, limit);
     core_->set_pref(dir == tr_direction::Up ? TR_KEY_speed_limit_up_enabled : TR_KEY_speed_limit_down_enabled, true);
 }
 
@@ -472,7 +472,7 @@ Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createSpeedMenu(
         stock_action_name,
         VariantInt::variant_type(),
         [this, dir](Glib::VariantBase const& value) {
-            onSpeedSet(dir, Glib::VariantBase::cast_dynamic<VariantInt>(value).get());
+            onSpeedSet(dir, Speed{ Glib::VariantBase::cast_dynamic<VariantInt>(value).get(), Speed::Units::KByps });
         });
 
     for (auto const KBps : tr::app::StockSpeedLimits) {
@@ -586,12 +586,12 @@ void MainWindow::Impl::onOptionsClicked()
 
     update_menu(
         speed_menu_info_[static_cast<uint8_t>(tr_direction::Down)],
-        Speed{ prefs_.get<size_t>(TR_KEY_speed_limit_down), Speed::Units::KByps }.to_string(),
+        prefs_.get<Speed>(TR_KEY_speed_limit_down).to_string(),
         TR_KEY_speed_limit_down_enabled);
 
     update_menu(
         speed_menu_info_[static_cast<uint8_t>(tr_direction::Up)],
-        Speed{ prefs_.get<size_t>(TR_KEY_speed_limit_up), Speed::Units::KByps }.to_string(),
+        prefs_.get<Speed>(TR_KEY_speed_limit_up).to_string(),
         TR_KEY_speed_limit_up_enabled);
 
     update_menu(
