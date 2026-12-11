@@ -18,7 +18,7 @@
 #endif
 
 #include <libtransmission-app/display-modes.h>
-#include <libtransmission-app/option-ranges.h>
+#include <libtransmission-app/limit-menu.h>
 #include <libtransmission-app/transfer-stats.h>
 
 #include <libtransmission/transmission.h>
@@ -66,8 +66,12 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstddef>
+#include <functional>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 using namespace std::string_literals;
 using namespace std::string_view_literals;
@@ -77,7 +81,6 @@ using tr::app::StatsMode;
 using tr::app::StatsModeCount;
 
 using VariantInt = Glib::Variant<int>;
-using VariantDouble = Glib::Variant<double>;
 using VariantString = Glib::Variant<Glib::ustring>;
 
 namespace
@@ -90,12 +93,6 @@ auto constexpr StatsMenuActionGroupName = "stats-menu"sv;
 
 class MainWindow::Impl
 {
-    struct OptionMenuInfo {
-        Glib::RefPtr<Gio::SimpleAction> action;
-        Glib::RefPtr<Gio::MenuItem> on_item;
-        Glib::RefPtr<Gio::Menu> section;
-    };
-
     using TorrentView = IF_GTKMM4(Gtk::ListView, Gtk::TreeView);
     using TorrentViewSelection = IF_GTKMM4(Gtk::MultiSelection, Gtk::TreeSelection);
 
@@ -127,20 +124,16 @@ private:
     void init_view(TorrentView* view, Glib::RefPtr<FilterBar::Model> const& model);
 
     [[nodiscard]] Glib::RefPtr<Gio::MenuModel> createOptionsMenu();
-    [[nodiscard]] Glib::RefPtr<Gio::MenuModel> createSpeedMenu(
+    [[nodiscard]] Glib::RefPtr<Gio::MenuModel> createLimitMenu(
         Glib::RefPtr<Gio::SimpleActionGroup> const& actions,
-        tr_direction dir);
-    [[nodiscard]] Glib::RefPtr<Gio::MenuModel> createRatioMenu(Glib::RefPtr<Gio::SimpleActionGroup> const& actions);
+        std::string const& action_name,
+        Glib::ustring const& off_label,
+        std::function<Glib::ustring(std::string const&)> const& word_on_label,
+        tr::app::LimitMenu const& limit_menu);
 
     [[nodiscard]] Glib::RefPtr<Gio::MenuModel> createStatsMenu();
 
     void on_popup_menu(double event_x, double event_y);
-
-    void onSpeedToggled(std::string const& action_name, tr_direction dir, bool enabled);
-    void onSpeedSet(tr_direction dir, Speed const& limit);
-
-    void onRatioToggled(std::string const& action_name, bool enabled);
-    void onRatioSet(double ratio);
 
     void updateStats();
     void updateSpeeds();
@@ -165,8 +158,8 @@ private:
 
     Glib::RefPtr<Gio::ActionGroup> options_actions_;
 
-    std::array<OptionMenuInfo, 2> speed_menu_info_;
-    OptionMenuInfo ratio_menu_info_;
+    // onOptionsClicked() runs these to label and check the limit menus' items
+    std::vector<std::function<void()>> limit_menu_refreshers_;
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     Glib::RefPtr<Gtk::ListItemFactory> item_factory_compact_;
@@ -423,124 +416,76 @@ void MainWindow::Impl::alt_speed_toggled_cb()
 }
 
 /***
-****  Speed limit menu
+****  Limit menus
 ***/
 
-void MainWindow::Impl::onSpeedToggled(std::string const& action_name, tr_direction dir, bool enabled)
-{
-    options_actions_->change_action_state(action_name, VariantInt::create(enabled ? 1 : 0));
-    core_->set_pref(dir == tr_direction::Up ? TR_KEY_speed_limit_up_enabled : TR_KEY_speed_limit_down_enabled, enabled);
-}
-
-void MainWindow::Impl::onSpeedSet(tr_direction const dir, Speed const& limit)
-{
-    core_->set_pref(dir == tr_direction::Up ? TR_KEY_speed_limit_up : TR_KEY_speed_limit_down, limit);
-    core_->set_pref(dir == tr_direction::Up ? TR_KEY_speed_limit_up_enabled : TR_KEY_speed_limit_down_enabled, true);
-}
-
-Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createSpeedMenu(
+// `word_on_label` words the on item's label from the limit's text
+Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createLimitMenu(
     Glib::RefPtr<Gio::SimpleActionGroup> const& actions,
-    tr_direction dir)
+    std::string const& action_name,
+    Glib::ustring const& off_label,
+    std::function<Glib::ustring(std::string const&)> const& word_on_label,
+    tr::app::LimitMenu const& limit_menu)
 {
-    auto& info = speed_menu_info_.at(static_cast<uint8_t>(dir));
-
     auto m = Gio::Menu::create();
 
-    auto const action_name = fmt::format("speed-limit-{}", dir == tr_direction::Up ? "up" : "down");
     auto const full_action_name = fmt::format("{}.{}", OptionsMenuActionGroupName, action_name);
-    info.action = actions->add_action_radio_integer(
+    auto const action = actions->add_action_radio_integer(
         action_name,
-        [this, action_name, dir](int value) { onSpeedToggled(action_name, dir, value != 0); },
+        [this, action_name, limit_menu](int const value) {
+            auto const limited = value != 0;
+            options_actions_->change_action_state(action_name, VariantInt::create(limited ? 1 : 0));
+            limit_menu.set_limited(prefs_, limited);
+        },
         0);
 
-    info.section = Gio::Menu::create();
+    auto const on_off_section = Gio::Menu::create();
 
-    auto speedlimit_off_item = Gio::MenuItem::create(_("Unlimited"), full_action_name);
-    speedlimit_off_item->set_action_and_target(full_action_name, VariantInt::create(0));
-    info.section->append_item(speedlimit_off_item);
+    auto off_item = Gio::MenuItem::create(off_label, full_action_name);
+    off_item->set_action_and_target(full_action_name, VariantInt::create(0));
+    on_off_section->append_item(off_item);
 
-    info.on_item = Gio::MenuItem::create("...", full_action_name);
-    info.on_item->set_action_and_target(full_action_name, VariantInt::create(1));
-    info.section->append_item(info.on_item);
+    auto const on_item = Gio::MenuItem::create("...", full_action_name);
+    on_item->set_action_and_target(full_action_name, VariantInt::create(1));
+    on_off_section->append_item(on_item);
 
-    m->append_section(info.section);
-    auto section = Gio::Menu::create();
+    m->append_section(on_off_section);
 
+    limit_menu_refreshers_.emplace_back([this, limit_menu, word_on_label, action, on_item, on_off_section] {
+        auto const new_on_label = word_on_label(limit_menu.limit_text(prefs_));
+        if (auto on_label = Glib::VariantBase::cast_dynamic<VariantString>(on_item->get_attribute_value("label")).get();
+            on_label != new_on_label) {
+            on_item->set_label(new_on_label);
+
+            // Items aren't refed by menu on insert but their attributes copied instead, so need to replace.
+            // (see https://docs.gtk.org/gio/method.Menu.insert_item.html)
+            on_off_section->remove(on_off_section->get_n_items() - 1);
+            on_off_section->append_item(on_item);
+        }
+
+        action->change_state(limit_menu.is_limited(prefs_) ? 1 : 0);
+    });
+
+    auto stock_section = Gio::Menu::create();
+
+    // a stock item's target is its index in `stock_texts()`
     auto const stock_action_name = fmt::format("{}-stock", action_name);
     auto const full_stock_action_name = fmt::format("{}.{}", OptionsMenuActionGroupName, stock_action_name);
     actions->add_action_with_parameter(
         stock_action_name,
         VariantInt::variant_type(),
-        [this, dir](Glib::VariantBase const& value) {
-            onSpeedSet(dir, Speed{ Glib::VariantBase::cast_dynamic<VariantInt>(value).get(), Speed::Units::KByps });
+        [this, limit_menu](Glib::VariantBase const& value) {
+            // choose_stock() ignores a negative index, which this cast makes too large
+            limit_menu.choose_stock(prefs_, static_cast<size_t>(Glib::VariantBase::cast_dynamic<VariantInt>(value).get()));
         });
 
-    for (auto const KBps : tr::app::StockSpeedLimits) {
-        auto item = Gio::MenuItem::create(Speed{ KBps, Speed::Units::KByps }.to_string(), full_stock_action_name);
-        item->set_action_and_target(full_stock_action_name, VariantInt::create(KBps));
-        section->append_item(item);
+    for (auto index = 0; auto const& text : limit_menu.stock_texts()) {
+        auto item = Gio::MenuItem::create(text, full_stock_action_name);
+        item->set_action_and_target(full_stock_action_name, VariantInt::create(index++));
+        stock_section->append_item(item);
     }
 
-    m->append_section(section);
-    return m;
-}
-
-/***
-****  Speed limit menu
-***/
-
-void MainWindow::Impl::onRatioToggled(std::string const& action_name, bool enabled)
-{
-    options_actions_->change_action_state(action_name, VariantInt::create(enabled ? 1 : 0));
-    core_->set_pref(TR_KEY_seed_ratio_limited, enabled);
-}
-
-void MainWindow::Impl::onRatioSet(double ratio)
-{
-    core_->set_pref(TR_KEY_seed_ratio_limit, ratio);
-    core_->set_pref(TR_KEY_seed_ratio_limited, true);
-}
-
-Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createRatioMenu(Glib::RefPtr<Gio::SimpleActionGroup> const& actions)
-{
-    auto& info = ratio_menu_info_;
-
-    auto m = Gio::Menu::create();
-
-    auto const action_name = "ratio-limit"s;
-    auto const full_action_name = fmt::format("{}.{}", OptionsMenuActionGroupName, action_name);
-    info.action = actions->add_action_radio_integer(
-        action_name,
-        [this, action_name](int value) { onRatioToggled(action_name, value != 0); },
-        0);
-
-    info.section = Gio::Menu::create();
-
-    auto ratio_off_item = Gio::MenuItem::create(_("Seed Forever"), full_action_name);
-    ratio_off_item->set_action_and_target(full_action_name, VariantInt::create(0));
-    info.section->append_item(ratio_off_item);
-
-    info.on_item = Gio::MenuItem::create("...", full_action_name);
-    info.on_item->set_action_and_target(full_action_name, VariantInt::create(1));
-    info.section->append_item(info.on_item);
-
-    m->append_section(info.section);
-    auto section = Gio::Menu::create();
-
-    auto const stock_action_name = fmt::format("{}-stock", action_name);
-    auto const full_stock_action_name = fmt::format("{}.{}", OptionsMenuActionGroupName, stock_action_name);
-    actions->add_action_with_parameter(
-        stock_action_name,
-        VariantDouble::variant_type(),
-        [this](Glib::VariantBase const& value) { onRatioSet(Glib::VariantBase::cast_dynamic<VariantDouble>(value).get()); });
-
-    for (auto const ratio : tr::app::StockSeedRatioLimits) {
-        auto item = Gio::MenuItem::create(Ratio::from_double(ratio).to_string(), full_stock_action_name);
-        item->set_action_and_target(full_stock_action_name, VariantDouble::create(ratio));
-        section->append_item(item);
-    }
-
-    m->append_section(section);
+    m->append_section(stock_section);
     return m;
 }
 
@@ -554,12 +499,25 @@ Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createOptionsMenu()
     auto actions = Gio::SimpleActionGroup::create();
 
     auto section = Gio::Menu::create();
-    section->append_submenu(_("Limit Download Speed"), createSpeedMenu(actions, tr_direction::Down));
-    section->append_submenu(_("Limit Upload Speed"), createSpeedMenu(actions, tr_direction::Up));
+    section->append_submenu(
+        _("Limit Download Speed"),
+        createLimitMenu(actions, "speed-limit-down", _("Unlimited"), std::identity{}, tr::app::DownloadSpeedLimitMenu));
+    section->append_submenu(
+        _("Limit Upload Speed"),
+        createLimitMenu(actions, "speed-limit-up", _("Unlimited"), std::identity{}, tr::app::UploadSpeedLimitMenu));
     top->append_section(section);
 
     section = Gio::Menu::create();
-    section->append_submenu(_("Stop Seeding at Ratio"), createRatioMenu(actions));
+    section->append_submenu(
+        _("Stop Seeding at Ratio"),
+        createLimitMenu(
+            actions,
+            "ratio-limit",
+            _("Seed Forever"),
+            [](std::string const& ratio) {
+                return fmt::format(fmt::runtime(_("Stop at Ratio ({ratio})")), fmt::arg("ratio", ratio));
+            },
+            tr::app::SeedRatioLimitMenu));
     top->append_section(section);
 
     window_.insert_action_group(std::string(OptionsMenuActionGroupName), actions);
@@ -570,36 +528,9 @@ Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createOptionsMenu()
 
 void MainWindow::Impl::onOptionsClicked()
 {
-    auto const update_menu = [this](OptionMenuInfo& info, Glib::ustring const& new_on_label, tr_quark on_off_key) {
-        if (auto on_label = Glib::VariantBase::cast_dynamic<VariantString>(info.on_item->get_attribute_value("label")).get();
-            on_label != new_on_label) {
-            info.on_item->set_label(new_on_label);
-
-            // Items aren't refed by menu on insert but their attributes copied instead, so need to replace.
-            // (see https://docs.gtk.org/gio/method.Menu.insert_item.html)
-            info.section->remove(info.section->get_n_items() - 1);
-            info.section->append_item(info.on_item);
-        }
-
-        info.action->change_state(prefs_.get<bool>(on_off_key) ? 1 : 0);
-    };
-
-    update_menu(
-        speed_menu_info_[static_cast<uint8_t>(tr_direction::Down)],
-        prefs_.get<Speed>(TR_KEY_speed_limit_down).to_string(),
-        TR_KEY_speed_limit_down_enabled);
-
-    update_menu(
-        speed_menu_info_[static_cast<uint8_t>(tr_direction::Up)],
-        prefs_.get<Speed>(TR_KEY_speed_limit_up).to_string(),
-        TR_KEY_speed_limit_up_enabled);
-
-    update_menu(
-        ratio_menu_info_,
-        fmt::format(
-            fmt::runtime(_("Stop at Ratio ({ratio})")),
-            fmt::arg("ratio", Ratio::from_double(prefs_.get<double>(TR_KEY_seed_ratio_limit)).to_string())),
-        TR_KEY_seed_ratio_limited);
+    for (auto const& refresh : limit_menu_refreshers_) {
+        refresh();
+    }
 }
 
 Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createStatsMenu()
