@@ -36,7 +36,7 @@ QVariant TrackerModel::data(QModelIndex const& index, int role) const
             break;
 
         case Qt::DecorationRole:
-            var = QIcon{ trApp->find_favicon(tracker_info.st.sitename.sv()) };
+            var = QIcon{ trApp->favicon_cache().find(tracker_info.st.sitename.sv()) };
             break;
 
         case TrackerRole:

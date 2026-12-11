@@ -163,6 +163,7 @@ Application::Application(
 #endif
 
     session_ = std::make_unique<Session>(config_dir, prefs_, rpc);
+    favicon_cache_ = std::make_unique<tr::app::FaviconCache<QPixmap>>(session_->torrents());
     poller_ = std::make_unique<tr::app::SessionPoller>(*session_, timer_maker_);
     watch_dir_ = std::make_unique<tr::app::WatchDir>(*session_, prefs_, timer_maker_, dir_monitor_maker_);
     model_ = std::make_unique<TorrentModel>(session_->torrents());
@@ -200,17 +201,6 @@ Application::Application(
         }
     });
     torrents_connection_ = session_->torrents().changed.connect_scoped([this](tr::app::TorrentList::Changes const& changes) {
-        // the trackers of a new torrent, and of one whose trackers changed
-        for (auto const row : changes.inserted) {
-            loadFavicons(session_->torrents()[row]);
-        }
-
-        for (auto const& change : changes.changed) {
-            if ((change.fields & tr::app::Torrent::fields<TR_KEY_trackers>()).any()) {
-                loadFavicons(session_->torrents()[change.row]);
-            }
-        }
-
         if (!std::empty(changes.added)) {
             onTorrentsAdded(changes.added);
         }
@@ -390,13 +380,6 @@ void Application::notifyTorrentAdded(tr::app::Torrent const& tor) const
     QStringList actions;
     actions << QString{ QStringLiteral("start-now(%1)") }.arg(tor.id()) << QObject::tr("Start Now");
     notifyApp(tr("Torrent Added"), Utils::qstringFromUtf8(tor.name()), actions);
-}
-
-void Application::loadFavicons(tr::app::Torrent const& tor)
-{
-    for (auto const& tracker : tor.tracker_stats()) {
-        load_favicon(tracker.announce.sv());
-    }
 }
 
 // ---

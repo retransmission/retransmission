@@ -29,7 +29,6 @@
 #include <gtkmm/treemodel.h>
 #include <gtkmm/treemodelcolumn.h>
 #include <gtkmm/treemodelfilter.h>
-#include <gtkmm/treerowreference.h>
 #include <gtkmm/treestore.h>
 
 #include <glibmm/i18n.h>
@@ -113,9 +112,8 @@ private:
     void refresh_site_count(size_t row);
     void remove_site(size_t row);
     void select_site();
+    void refresh_favicon(std::string_view sitename);
     [[nodiscard]] Gtk::TreeModel::iterator site_iter(size_t row) const;
-
-    static void favicon_ready_cb(Glib::RefPtr<Gdk::Pixbuf> const* pixbuf, Gtk::TreeRowReference& row);
 
     void update_filter_idle(Torrent::Fields const& changes);
 
@@ -127,9 +125,6 @@ private:
 
     [[nodiscard]] static Glib::RefPtr<Gtk::TreeStore> tracker_filter_model_new();
     static bool is_it_a_separator(Gtk::TreeModel::const_iterator const& iter);
-
-    // the announce URL of a tracker on `sitename`, for its favicon
-    [[nodiscard]] std::string_view find_announce_url(std::string_view sitename) const;
 
     [[nodiscard]] static Gtk::CellRendererText* number_renderer_new();
 
@@ -149,6 +144,7 @@ private:
 
     tr::app::FilterCounts counts_{ core_->torrents(), prefs_ };
     std::array<sigslot::scoped_connection, 5U> counts_connections_;
+    sigslot::scoped_connection favicon_connection_;
 
     sigc::signal<void(guint)> signal_visible_count_changed_;
     sigc::connection notify_visible_count_tag_;
@@ -183,31 +179,6 @@ TrackerFilterModelColumns const tracker_filter_cols;
 
 } // namespace
 
-void FilterBar::Impl::favicon_ready_cb(Glib::RefPtr<Gdk::Pixbuf> const* const pixbuf, Gtk::TreeRowReference& row)
-{
-    // invalid if the site's row was removed before the icon arrived
-    if (pixbuf == nullptr || *pixbuf == nullptr || !row.is_valid()) {
-        return;
-    }
-
-    if (auto const iter = row.get_model()->get_iter(row.get_path()); iter) {
-        iter->set_value(tracker_filter_cols.pixbuf, *pixbuf);
-    }
-}
-
-std::string_view FilterBar::Impl::find_announce_url(std::string_view const sitename) const
-{
-    for (auto const& tor : core_->torrents().torrents()) {
-        for (auto const& tracker : tor.tracker_stats()) {
-            if (tracker.sitename.sv() == sitename) {
-                return tracker.announce.sv();
-            }
-        }
-    }
-
-    return {};
-}
-
 Gtk::TreeModel::iterator FilterBar::Impl::site_iter(size_t const row) const
 {
     using Offset = std::iterator_traits<Gtk::TreeModel::iterator>::difference_type;
@@ -222,14 +193,7 @@ void FilterBar::Impl::insert_site(size_t const row)
     add->set_value(tracker_filter_cols.displayname, Glib::ustring{ site.display_name() });
     add->set_value(tracker_filter_cols.count, site.count);
     add->set_value(tracker_filter_cols.type, TrackerType::HOST);
-
-    // The icon can arrive after rows shift or this FilterBar is destroyed.
-    // A row reference follows its row and keeps the model alive, so capture only that.
-    core_->favicon_cache().load(
-        find_announce_url(site.sitename.sv()),
-        [row_ref = Gtk::TreeRowReference{ tracker_model_, tracker_model_->get_path(add) }](auto const* pixbuf) mutable {
-            favicon_ready_cb(pixbuf, row_ref);
-        });
+    add->set_value(tracker_filter_cols.pixbuf, core_->favicon_cache().find(site.sitename.sv()));
 }
 
 void FilterBar::Impl::refresh_site_count(size_t const row)
@@ -240,6 +204,13 @@ void FilterBar::Impl::refresh_site_count(size_t const row)
 void FilterBar::Impl::remove_site(size_t const row)
 {
     tracker_model_->erase(site_iter(row));
+}
+
+void FilterBar::Impl::refresh_favicon(std::string_view const sitename)
+{
+    if (auto const row = counts_.site_row(sitename); row) {
+        site_iter(*row)->set_value(tracker_filter_cols.pixbuf, core_->favicon_cache().find(sitename));
+    }
 }
 
 void FilterBar::Impl::select_site()
@@ -571,6 +542,7 @@ FilterBar::Impl::Impl(FilterBar& widget, Glib::RefPtr<Session> const& core, Pref
         counts_.site_removed.connect_scoped(&Impl::remove_site, this),
         counts_.selected_site_changed.connect_scoped(&Impl::select_site, this),
     };
+    favicon_connection_ = core_->favicon_cache().site_answered.connect_scoped(&Impl::refresh_favicon, this);
 
     show_mode_combo_box_init(*show_mode_);
     tracker_combo_box_init(*tracker_);

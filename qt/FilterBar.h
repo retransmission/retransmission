@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstddef> // size_t
+#include <string_view>
 
 #include <sigslot/signal.hpp>
 
@@ -57,7 +58,7 @@ private:
     void insertSite(size_t row);
     void refreshSiteCount(size_t row);
     void removeSite(size_t row);
-    void refreshFavicons();
+    void refreshFavicon(std::string_view sitename);
     void selectSite();
 
     Prefs& prefs_;
@@ -71,10 +72,10 @@ private:
     FilterBarComboBox* const tracker_combo_ = createTrackerCombo(tracker_model_);
     QLineEdit* const line_edit_ = new QLineEdit{ this };
 
-    QTimer favicons_timer_;
     QTimer text_timer_;
 
     std::array<sigslot::scoped_connection, 5U> counts_connections_;
+    sigslot::scoped_connection favicon_connection_;
 
 private slots:
     void refreshPref(tr_quark key);
