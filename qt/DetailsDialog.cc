@@ -11,7 +11,6 @@
 #include <initializer_list>
 #include <limits>
 #include <optional>
-#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -20,13 +19,11 @@
 #include <vector>
 
 #include <fmt/format.h>
-#include <fmt/ranges.h> // fmt::join()
 
 #include <QtCore/QCoreApplication> // Q_DECLARE_TR_FUNCTIONS
 #include <QtCore/QDateTime>
 #include <QtCore/QItemSelectionModel>
 #include <QtCore/QList>
-#include <QtCore/QRegularExpression>
 #include <QtCore/QSignalBlocker>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
@@ -39,13 +36,13 @@
 #include <QtWidgets/QDialogButtonBox>
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QLabel>
+#include <QtWidgets/QLineEdit>
 #include <QtWidgets/QPlainTextEdit>
 #include <QtWidgets/QStyle>
 #include <QtWidgets/QTreeWidgetItem>
 
 #include <libtransmission/announce-list.h>
 #include <libtransmission/quark.h>
-#include <libtransmission/shared-string.h>
 #include <libtransmission/types.h>
 #include <libtransmission/values.h>
 
@@ -56,7 +53,6 @@
 #include <libtransmission-app/torrent-info.h>
 #include <libtransmission-app/torrent.h>
 #include <libtransmission-app/tracker-edits.h>
-#include <libtransmission-app/uniform-value.h>
 
 #include "BaseDialog.h"
 #include "ColumnResizer.h"
@@ -79,7 +75,6 @@ using tr::app::PeerColumn;
 using tr::app::PeerFlag;
 using tr::app::PeerListItem;
 using tr::app::Torrent;
-using tr::app::uniform_value;
 
 // ---
 
@@ -405,8 +400,9 @@ DetailsDialog::DetailsDialog(Session& session, Prefs& prefs, QWidget* parent)
     connect(&ui_debounce_timer_, &QTimer::timeout, this, &DetailsDialog::refreshUI);
     ui_debounce_timer_.setSingleShot(true);
 
-    // set labels
-    connect(ui_.dialogButtons, &QDialogButtonBox::clicked, this, &DetailsDialog::onButtonBoxClicked);
+    // a typed labels edit saves on Enter, on focus-out, and on close
+    connect(ui_.labelsLineEdit, &QLineEdit::editingFinished, this, &DetailsDialog::commitLabels);
+    connect(this, &QDialog::finished, this, &DetailsDialog::commitLabels);
 }
 
 DetailsDialog::~DetailsDialog()
@@ -425,13 +421,20 @@ void DetailsDialog::resizeEvent(QResizeEvent* event)
 
 void DetailsDialog::setIds(tr::app::TorrentList::Ids ids)
 {
-    if (details_.set_ids(std::move(ids))) {
-        ui_.filesView->clear();
-        labels_need_refresh_ = true;
-        comment_text_.reset();
-
-        refreshUI();
+    tr::app::TorrentList::normalize(ids);
+    if (ids == details_.ids()) {
+        return;
     }
+
+    // a typed labels edit is for the torrents shown until now
+    commitLabels();
+
+    details_.set_ids(std::move(ids));
+    ui_.filesView->clear();
+    refreshLabels();
+    comment_text_.reset();
+
+    refreshUI();
 }
 
 void DetailsDialog::refreshPref(tr_quark const key)
@@ -470,51 +473,30 @@ void DetailsDialog::scheduleRefreshUI()
     }
 }
 
-void DetailsDialog::onButtonBoxClicked(QAbstractButton* const button)
+void DetailsDialog::commitLabels()
 {
-    if (ui_.dialogButtons->standardButton(button) != QDialogButtonBox::Close) {
-        return;
-    }
+    details_.set_labels(labels_field_, ui_.labelsLineEdit->text().toStdString());
+}
 
-    if (ui_.labelsTextEdit->isReadOnly()) { // no edits could have been made
-        return;
-    }
+// Filled when the torrents are first shown, so no poll overwrites what the user types.
+void DetailsDialog::refreshLabels()
+{
+    auto const mixed = tr("Mixed");
 
-    auto const labels_text = ui_.labelsTextEdit->toPlainText().trimmed();
-
-    if (labels_text == labels_baseline_) { // no edits have been made
-        return;
-    }
-
-    static auto const Separators = QRegularExpression{ QStringLiteral("[,;]\\s*") };
-    details_.set_torrents(TR_KEY_labels, labels_text.split(Separators, Qt::SkipEmptyParts));
+    labels_field_.show(details_.labels());
+    ui_.labelsLineEdit->setText(Utils::qstringFromUtf8(labels_field_.text()));
+    ui_.labelsLineEdit->setPlaceholderText(labels_field_.mixed() ? mixed : tr("None"));
+    ui_.labelsLineEdit->setAccessibleDescription(labels_field_.mixed() ? mixed : QString{});
+    ui_.labelsLineEdit->setReadOnly(!labels_field_.editable());
+    ui_.labelsLineEdit->setEnabled(!labels_field_.mixed());
 }
 
 void DetailsDialog::refreshUI()
 {
-    auto const none = tr("None");
-    auto const mixed = tr("Mixed");
-
     auto const torrents = details_.torrents();
 
     refreshTitle(torrents);
     refreshInfo(torrents);
-
-    // labelsTextEdit
-    if (labels_need_refresh_) {
-        labels_need_refresh_ = false;
-
-        auto const labels = uniform_value(torrents, &Torrent::labels);
-        bool const editable = labels.has_value();
-        labels_baseline_ = editable ?
-            Utils::qstringFromUtf8(
-                fmt::format("{}", fmt::join(*labels | std::views::transform(&tr::shared_string::sv), ", "))) :
-            QString{};
-        ui_.labelsTextEdit->setPlainText(labels_baseline_);
-        ui_.labelsTextEdit->setPlaceholderText(editable || torrents.empty() ? none : mixed);
-        ui_.labelsTextEdit->setReadOnly(!editable);
-        ui_.labelsTextEdit->setEnabled(editable || torrents.empty());
-    }
 
     ///
     ///  Options Tab
@@ -846,8 +828,7 @@ void DetailsDialog::initInfoTab()
     int const cbh = QFontMetrics{ ui_.commentTextEdit->font() }.lineSpacing() * 4;
     ui_.commentTextEdit->setMinimumHeight(cbh);
 
-    int const lteh = QFontMetrics{ ui_.labelsTextEdit->font() }.lineSpacing() * 2;
-    ui_.labelsTextEdit->setFixedHeight(lteh);
+    refreshLabels();
 
     auto* cr = new ColumnResizer{ this };
     cr->addLayout(ui_.activitySectionLayout);

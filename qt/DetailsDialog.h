@@ -81,6 +81,7 @@ private:
 
     void refreshTitle(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshInfo(std::vector<tr::app::Torrent const*> const& torrents);
+    void refreshLabels();
     void setCommentText(QString const& text);
 
     // The Info tab's words for a field's values. Members, so `TR_FORMAT` finds this class's `tr()`.
@@ -94,7 +95,7 @@ private slots:
     void refreshUI();
 
     // Details tab
-    void onButtonBoxClicked(QAbstractButton* button);
+    void commitLabels();
 
     // Tracker tab
     void onAddTrackerClicked();
@@ -120,8 +121,7 @@ private:
     Ui::DetailsDialog ui_ = {};
 
     QTimer ui_debounce_timer_;
-    bool labels_need_refresh_ = true;
-    QString labels_baseline_;
+    tr::app::LabelsField labels_field_;
     std::optional<QString> comment_text_;
 
     TrackerModel* tracker_model_ = {};
