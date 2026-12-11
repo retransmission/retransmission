@@ -9,6 +9,7 @@
 #include <libtransmission-app/interop.h>
 #include <libtransmission-app/trash.h>
 
+#include <libtransmission/announce-list.h>
 #include <libtransmission/error.h>
 #include <libtransmission/macros.h>
 #include <libtransmission/string-utils.h>
@@ -22,6 +23,8 @@
 #include <gtkmm/cellrenderertext.h>
 #include <gtkmm/liststore.h>
 #include <gtkmm/messagedialog.h>
+#include <gtkmm/textbuffer.h>
+#include <gtkmm/textview.h>
 #include <gtkmm/treemodel.h>
 #include <gtkmm/treemodelcolumn.h>
 
@@ -795,14 +798,6 @@ void gtr_unrecognized_url_dialog(Gtk::Widget& parent, Glib::ustring const& url)
 {
     Glib::ustring gstr;
 
-    auto w = std::make_shared<Gtk::MessageDialog>(
-        gtr_widget_get_window(parent),
-        fmt::format(fmt::runtime(_("Unsupported URL: '{url}'")), fmt::arg("url", url)),
-        false /*use markup*/,
-        TR_GTK_MESSAGE_TYPE(ERROR),
-        TR_GTK_BUTTONS_TYPE(CLOSE),
-        true /*modal*/);
-
     gstr += fmt::format(
         fmt::runtime(_("{appname} doesn't know how to use '{url}'")),
         fmt::arg("appname", TR_PROJ_APPNAME_TITLECASE),
@@ -813,7 +808,54 @@ void gtr_unrecognized_url_dialog(Gtk::Widget& parent, Glib::ustring const& url)
         gstr += _("This magnet link appears to be intended for something other than BitTorrent.");
     }
 
-    w->set_secondary_text(gstr);
+    gtr_show_error(
+        gtr_widget_get_window(parent),
+        fmt::format(fmt::runtime(_("Unsupported URL: '{url}'")), fmt::arg("url", url)),
+        gstr);
+}
+
+void gtr_show_tracker_text_error(Gtk::TextView& view, tr_announce_list::ParseError const& error)
+{
+    auto const* fmt_str = "";
+    switch (error.kind) {
+    case tr_announce_list::ParseError::Kind::Duplicate:
+        fmt_str = _("Line {line} repeats an earlier tracker: {url}");
+        break;
+
+    case tr_announce_list::ParseError::Kind::NotATracker:
+        fmt_str = _("Line {line} is not a tracker announce URL: {url}");
+        break;
+    }
+    auto const text = fmt::format(fmt::runtime(fmt_str), fmt::arg("line", error.line), fmt::arg("url", error.url));
+
+    // the URL's UTF-8 bytes in the parsed text, as character offsets in the buffer
+    auto const buffer = view.get_buffer();
+    auto const utf8 = buffer->get_text(false);
+    auto const text_bytes = std::string_view{ utf8.raw() };
+    auto const url = text_bytes.substr(error.offset);
+    auto const begin = g_utf8_pointer_to_offset(std::data(text_bytes), std::data(url));
+    auto const end = begin + g_utf8_strlen(std::data(url), static_cast<gssize>(std::size(error.url)));
+    buffer->select_range(
+        buffer->get_iter_at_offset(static_cast<int>(begin)),
+        buffer->get_iter_at_offset(static_cast<int>(end)));
+    view.scroll_to(buffer->get_insert());
+    view.grab_focus();
+
+    gtr_show_error(gtr_widget_get_window(view), text);
+}
+
+void gtr_show_error(Gtk::Window& parent, Glib::ustring const& primary, Glib::ustring const& secondary)
+{
+    auto w = std::make_shared<Gtk::MessageDialog>(
+        parent,
+        primary,
+        false,
+        TR_GTK_MESSAGE_TYPE(ERROR),
+        TR_GTK_BUTTONS_TYPE(CLOSE),
+        true);
+    if (!std::empty(secondary)) {
+        w->set_secondary_text(secondary);
+    }
     w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
     w->show();
 }
@@ -852,36 +894,60 @@ std::string gtr_activation_token()
     return ret;
 }
 
-void gtr_paste_clipboard_url_into_entry(Gtk::Entry& entry)
+namespace
 {
-    auto const process = [&entry](Glib::ustring const& text) {
-        if (auto const sv = tr_strv_strip(text.raw()); tr::interop::is_metainfo_link(sv)) {
-            entry.set_text(text);
-            return true;
-        }
-        return false;
-    };
 
+// Offers the primary selection's text, then the clipboard's, to `take` until it takes one.
+void offer_clipboard_text(std::function<bool(Glib::ustring const&)> const& take)
+{
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     auto const request = [](Glib::RefPtr<Gdk::Clipboard> const& clipboard, auto&& callback) {
         clipboard->read_text_async(
             [clipboard, callback](Glib::RefPtr<Gio::AsyncResult>& result) { callback(clipboard->read_text_finish(result)); });
     };
 
-    request(Gdk::Display::get_default()->get_primary_clipboard(), [request, process](Glib::ustring const& text) {
-        if (!process(text)) {
-            request(Gdk::Display::get_default()->get_clipboard(), process);
+    request(Gdk::Display::get_default()->get_primary_clipboard(), [request, take](Glib::ustring const& text) {
+        if (!take(text)) {
+            request(Gdk::Display::get_default()->get_clipboard(), take);
         }
     });
 #else
     for (
         auto const& str : { Gtk::Clipboard::get(GDK_SELECTION_PRIMARY)->wait_for_text(),
                             Gtk::Clipboard::get(GDK_SELECTION_CLIPBOARD)->wait_for_text() }) {
-        if (process(str)) {
+        if (take(str)) {
             break;
         }
     }
 #endif
+}
+
+} // namespace
+
+void gtr_paste_clipboard_url_into_entry(Gtk::Entry& entry)
+{
+    offer_clipboard_text([&entry](Glib::ustring const& text) {
+        if (auto const sv = tr_strv_strip(text.raw()); tr::interop::is_metainfo_link(sv)) {
+            entry.set_text(text);
+            return true;
+        }
+        return false;
+    });
+}
+
+void gtr_paste_clipboard_tracker_into_buffer(Glib::RefPtr<Gtk::TextBuffer> const& buffer)
+{
+    // `buffer` is kept alive, so a late answer lands harmlessly after its view closes,
+    // and it fills only an empty buffer, so it can't replace what the user typed meanwhile
+    offer_clipboard_text([buffer](Glib::ustring const& text) {
+        if (auto const sv = tr_strv_strip(text.raw()); tr_urlIsValidTracker(sv)) {
+            if (buffer->get_char_count() == 0) {
+                buffer->set_text(Glib::ustring{ std::string{ sv } });
+            }
+            return true;
+        }
+        return false;
+    });
 }
 
 /***

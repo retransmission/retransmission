@@ -7,12 +7,15 @@
 
 #include "GtkCompat.h"
 
+#include <libtransmission/announce-list.h>
 #include <libtransmission/values.h>
 
 #include <gtkmm/builder.h>
 #include <gtkmm/combobox.h>
 #include <gtkmm/entry.h>
 #include <gtkmm/label.h>
+#include <gtkmm/textbuffer.h>
+#include <gtkmm/textview.h>
 #include <gtkmm/treeview.h>
 #include <gtkmm/widget.h>
 #include <gtkmm/window.h>
@@ -162,6 +165,13 @@ void gtr_combo_box_set_active_enum(Gtk::ComboBox& combo, int value);
 
 void gtr_unrecognized_url_dialog(Gtk::Widget& parent, Glib::ustring const& url);
 
+// Selects the URL in `view` that `error` names, ready to fix, and says what is wrong with it.
+// `error` is from parsing the view's text.
+void gtr_show_tracker_text_error(Gtk::TextView& view, tr_announce_list::ParseError const& error);
+
+// a modal error box on `parent`; `secondary` may be empty
+void gtr_show_error(Gtk::Window& parent, Glib::ustring const& primary, Glib::ustring const& secondary = {});
+
 // the key for `tr::app::AddData` that names `file`: its path, or else its URI, e.g. a link given on the command line
 [[nodiscard]] std::string gtr_add_key(Glib::RefPtr<Gio::File> const& file);
 
@@ -205,6 +215,9 @@ void setup_item_view_button_event_handling(
 bool gtr_file_trash_or_remove(std::string_view filename, tr_error* error);
 
 void gtr_paste_clipboard_url_into_entry(Gtk::Entry& entry);
+
+// fills `buffer` with a tracker announce URL from the primary selection or the clipboard, if either holds one
+void gtr_paste_clipboard_tracker_into_buffer(Glib::RefPtr<Gtk::TextBuffer> const& buffer);
 
 /* Only call gtk_label_set_text() if the new text differs from the old.
  * This prevents the label from having to recalculate its size

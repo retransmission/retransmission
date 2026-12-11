@@ -255,7 +255,12 @@ TEST_F(AppTorrentCreatorTest, startsNothingWithABadTracker)
     auto choices = choices_for(sandbox_dir());
     choices.trackers = "https://alpha.example/announce\nbravo\n";
     EXPECT_EQ(
-        (tr_announce_list::ParseError{ .line = 2U, .kind = tr_announce_list::ParseError::Kind::NotATracker, .url = "bravo" }),
+        (tr_announce_list::ParseError{
+            .line = 2U,
+            .kind = tr_announce_list::ParseError::Kind::NotATracker,
+            .url = "bravo",
+            .offset = 31U,
+        }),
         creator.start(choices, prefs_));
     EXPECT_EQ(State::Idle, creator.progress().state);
     EXPECT_FALSE(timer_maker_.timers().front()->isRunning());

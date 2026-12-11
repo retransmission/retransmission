@@ -21,7 +21,6 @@
 #include <gtkmm/checkbutton.h>
 #include <gtkmm/entry.h>
 #include <gtkmm/label.h>
-#include <gtkmm/messagedialog.h>
 #include <gtkmm/progressbar.h>
 #include <gtkmm/scale.h>
 #include <gtkmm/textbuffer.h>
@@ -46,7 +45,6 @@
 #include <sigslot/signal.hpp>
 
 #include <cmath>
-#include <cstddef>
 #include <memory>
 #include <optional>
 #include <string>
@@ -129,8 +127,6 @@ private:
 #endif
 
     bool set_dropped_source_path(std::string const& filename);
-
-    void show_trackers_error(tr_announce_list::ParseError const& error) const;
 
     void updatePiecesLabel() const;
 
@@ -295,7 +291,7 @@ void MakeDialog::Impl::onResponse(int const response)
     choices.is_private = private_check_->get_active();
 
     if (auto const error = creator_->start(choices, prefs_)) {
-        show_trackers_error(*error);
+        gtr_show_tracker_text_error(*trackers_view_, *error);
         return;
     }
 
@@ -317,53 +313,6 @@ void MakeDialog::Impl::onResponse(int const response)
 /***
 ****
 ***/
-
-void MakeDialog::Impl::show_trackers_error(tr_announce_list::ParseError const& error) const
-{
-    auto const* fmt_str = "";
-    switch (error.kind) {
-    case tr_announce_list::ParseError::Kind::Duplicate:
-        fmt_str = _("Line {line} repeats an earlier tracker: {url}");
-        break;
-
-    case tr_announce_list::ParseError::Kind::NotATracker:
-        fmt_str = _("Line {line} is not a tracker announce URL: {url}");
-        break;
-    }
-    auto const text = fmt::format(fmt::runtime(fmt_str), fmt::arg("line", error.line), fmt::arg("url", error.url));
-
-    // select the line, ready to fix; count `\n` directly so bare `\r` and U+2029 match `parse()`
-    auto const buffer = trackers_view_->get_buffer();
-    auto begin = buffer->begin();
-    for (auto line = size_t{ 1U }; line < error.line && !begin.is_end(); ++begin) {
-        if (*begin == '\n') {
-            ++line;
-        }
-    }
-    auto end = begin;
-    while (!end.is_end() && *end != '\n') {
-        ++end;
-    }
-    if (!end.is_end() && end != begin) {
-        auto prev = end;
-        if (*--prev == '\r') {
-            end = prev;
-        }
-    }
-    buffer->select_range(begin, end);
-    trackers_view_->scroll_to(buffer->get_insert());
-    trackers_view_->grab_focus();
-
-    auto w = std::make_shared<Gtk::MessageDialog>(
-        dialog_,
-        text,
-        false,
-        TR_GTK_MESSAGE_TYPE(ERROR),
-        TR_GTK_BUTTONS_TYPE(CLOSE),
-        true);
-    w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
-    w->show();
-}
 
 void MakeDialog::Impl::updatePiecesLabel() const
 {

@@ -20,15 +20,19 @@
 #include <QtGui/QColor>
 #include <QtGui/QIcon>
 #include <QtGui/QPixmapCache>
+#include <QtGui/QTextCursor>
 
 #include <QtWidgets/QAbstractItemView>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QFileIconProvider>
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QInputDialog>
+#include <QtWidgets/QMessageBox>
+#include <QtWidgets/QPlainTextEdit>
 #include <QtWidgets/QSpinBox>
 #include <QtWidgets/QStyle>
 
+#include <libtransmission/announce-list.h>
 #include <libtransmission/macros.h>
 
 #include <libtransmission-app/trash.h>
@@ -160,4 +164,33 @@ void Utils::narrowRect(QRect& rect, int dx1, int dx2, Qt::LayoutDirection direct
     }
 
     rect.adjust(dx1, 0, -dx2, 0);
+}
+
+void Utils::showTrackerTextError(QPlainTextEdit* const edit, tr_announce_list::ParseError const& error)
+{
+    auto const text = error.kind == tr_announce_list::ParseError::Kind::Duplicate ?
+        TR_FORMAT("Line {line} repeats an earlier tracker: {url}", fmt::arg("line", error.line), fmt::arg("url", error.url)) :
+        TR_FORMAT("Line {line} is not a tracker announce URL: {url}", fmt::arg("line", error.line), fmt::arg("url", error.url));
+
+    // the URL's UTF-8 bytes in the parsed text, as positions in the edit's UTF-16
+    auto const utf8 = edit->toPlainText().toStdString();
+    auto const start = QString::fromUtf8(std::data(utf8), static_cast<QtrSizeArgType>(error.offset)).size();
+    auto const end = start + qstringFromUtf8(error.url).size();
+
+    auto cursor = edit->textCursor();
+    cursor.setPosition(static_cast<int>(start));
+    cursor.setPosition(static_cast<int>(end), QTextCursor::KeepAnchor);
+    edit->setTextCursor(cursor);
+    edit->setFocus();
+
+    showError(edit->window(), text);
+}
+
+void Utils::showError(QWidget* const parent, QString const& text, QString const& detail)
+{
+    auto* const box = new QMessageBox{ QMessageBox::Warning, tr("Error"), text, QMessageBox::Ok, parent };
+    box->setTextFormat(Qt::PlainText);
+    box->setInformativeText(detail);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->open();
 }

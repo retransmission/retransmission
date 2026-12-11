@@ -17,10 +17,12 @@
 #include <libtransmission-app/keyed-rows.h>
 #include <libtransmission-app/open-path.h> // PathKind
 #include <libtransmission-app/peer-list.h>
+#include <libtransmission-app/rpc-client.h> // RequestError
 #include <libtransmission-app/torrent-details.h>
 #include <libtransmission-app/torrent-info.h>
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/torrent.h>
+#include <libtransmission-app/tracker-edits.h>
 
 #include "BaseDialog.h"
 #include "Session.h"
@@ -73,6 +75,10 @@ private:
     // Keeps a checkbox and a boolean pref in sync
     void bindPrefCheckBox(QAbstractButton* check, tr_quark key);
 
+    [[nodiscard]] std::vector<tr::app::TrackerRef> selectedTrackers() const;
+    void refreshTrackerButtons();
+    void onTrackersRemoved(std::optional<tr::app::RequestError> const& error);
+
     void refreshTitle(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshInfo(std::vector<tr::app::Torrent const*> const& torrents);
     void setCommentText(QString const& text);
@@ -91,11 +97,9 @@ private slots:
     void onButtonBoxClicked(QAbstractButton* button);
 
     // Tracker tab
-    void onTrackerSelectionChanged();
     void onAddTrackerClicked();
     void onEditTrackersClicked();
     void onRemoveTrackerClicked();
-    void onTrackerListEdited(QString const& tracker_list);
 
     // Files tab
     void onFilePriorityChanged(std::vector<tr_file_index_t> const& files, tr_priority_t priority);
@@ -123,6 +127,8 @@ private:
     TrackerModel* tracker_model_ = {};
     TrackerModelFilter* tracker_filter_ = {};
     TrackerDelegate* tracker_delegate_ = {};
+    tr::app::TrackerEditor remove_trackers_{ session_ };
+    sigslot::scoped_connection trackers_removed_connection_;
 
     tr::app::KeyedRows<tr::app::PeerKey, PeerItem*> peers_;
 

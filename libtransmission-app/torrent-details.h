@@ -9,7 +9,6 @@
 #include <iterator> // std::empty()
 #include <memory>
 #include <optional>
-#include <utility>
 #include <vector>
 
 #include <sigslot/signal.hpp>
@@ -97,18 +96,11 @@ public:
     // no shown torrent is in the list, or `edits_pending()`.
     [[nodiscard]] std::optional<TorrentOptions> options() const;
 
-    // `Session::set_torrents()` for `ids`, which `edits_pending()` counts until the session answers
-    template<typename Val>
-    void set_torrents(Ids ids, tr_quark const key, Val const& val)
-    {
-        track(session_.set_torrents(std::move(ids), key, val));
-    }
-
-    // as above, for the shown torrents
+    // `Session::set_torrents()` for the shown torrents, which `edits_pending()` counts until the session answers
     template<typename Val>
     void set_torrents(tr_quark const key, Val const& val)
     {
-        set_torrents(ids_, key, val);
+        track(session_.set_torrents(ids_, key, val));
     }
 
     // Marks the shown torrents' `files`, a range of file indices, wanted or unwanted.

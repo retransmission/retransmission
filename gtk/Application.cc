@@ -49,7 +49,6 @@
 #include <gtkmm/builder.h>
 #include <gtkmm/cssprovider.h>
 #include <gtkmm/icontheme.h>
-#include <gtkmm/messagedialog.h>
 #include <gtkmm/stylecontext.h>
 #include <gtkmm/window.h>
 
@@ -996,23 +995,9 @@ void Application::Impl::on_stats_reset_failed(tr::app::RequestError const& error
 void Application::Impl::show_error(Glib::ustring const& primary, Glib::ustring const& secondary, Gtk::Window* const parent)
     const
 {
-    auto* const target = parent != nullptr ? parent : wind_.get();
-    if (target == nullptr) {
-        return;
+    if (auto* const target = parent != nullptr ? parent : wind_.get(); target != nullptr) {
+        gtr_show_error(*target, primary, secondary);
     }
-
-    auto w = std::make_shared<Gtk::MessageDialog>(
-        *target,
-        primary,
-        false,
-        TR_GTK_MESSAGE_TYPE(ERROR),
-        TR_GTK_BUTTONS_TYPE(CLOSE),
-        true);
-    if (!std::empty(secondary)) {
-        w->set_secondary_text(secondary);
-    }
-    w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
-    w->show();
 }
 
 void Application::Impl::on_main_window_focus_in()
