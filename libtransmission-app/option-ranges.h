@@ -28,11 +28,20 @@ inline constexpr auto SpeedLimitRange = OptionRange<int>{ .min = 0, .max = 999'9
 // for a torrent's seed ratio limit and the session's
 inline constexpr auto SeedRatioLimitRange = OptionRange<double>{ .min = 0.0, .max = 999'999'999.0 };
 
+// the step of a seed ratio limit spin's arrows, which land on each of `StockSeedRatioLimits`
+inline constexpr auto SeedRatioLimitStep = 0.25;
+
 // minutes, for a torrent's idle seeding limit and the session's
 inline constexpr auto SeedIdleLimitRange = OptionRange<int>{ .min = 1, .max = std::numeric_limits<uint16_t>::max() };
 
 // for a torrent's peer limit and the session's per-torrent and global limits
 inline constexpr auto PeerLimitRange = OptionRange<int>{ .min = 1, .max = std::numeric_limits<uint16_t>::max() };
+
+// how many downloads may run at once; 0 keeps every queued download waiting
+inline constexpr auto DownloadQueueSizeRange = OptionRange<int>{ .min = 0, .max = 999'999'999 };
+
+// the minutes without data after which a download stops taking up a place in the queue
+inline constexpr auto QueueStalledMinutesRange = OptionRange<int>{ .min = 1, .max = 999'999'999 };
 
 // for the port of the daemon that a connection dialog connects to
 inline constexpr auto RemoteSessionPortRange = OptionRange<int>{ .min = 1, .max = std::numeric_limits<uint16_t>::max() };

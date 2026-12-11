@@ -4,6 +4,7 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
+#include <cmath> // std::fmod()
 #include <functional> // std::ranges::greater_equal
 
 #include <gtest/gtest.h>
@@ -33,4 +34,12 @@ TEST(AppOptionRangesTest, stockSpeedLimitsAscendWithinTheirRange)
 TEST(AppOptionRangesTest, stockSeedRatioLimitsAscendWithinTheirRange)
 {
     EXPECT_TRUE(ascend_within(tr::app::StockSeedRatioLimits, tr::app::SeedRatioLimitRange));
+}
+
+// so a ratio spin's arrows land on each of the menu's ratios
+TEST(AppOptionRangesTest, stockSeedRatioLimitsAreMultiplesOfTheStep)
+{
+    for (auto const ratio : tr::app::StockSeedRatioLimits) {
+        EXPECT_DOUBLE_EQ(0.0, std::fmod(ratio, tr::app::SeedRatioLimitStep)) << ratio;
+    }
 }

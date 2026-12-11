@@ -10,6 +10,7 @@
 #include <cstdint> // int64_t
 #include <functional>
 #include <optional>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -64,6 +65,20 @@ void selectItemData(QComboBox* const combo, T const val)
 {
     return QTime{ 0, 0 }.addSecs(minutes * 60);
 }
+
+[[nodiscard]] int minutesFromTime(QTime const& time)
+{
+    return time.msecsSinceStartOfDay() / (1000 * 60);
+}
+
+// A setter that leaves a widget alone when `Getter` says it already shows `value`:
+// showing a value anew moves a field's cursor, clears its undo, and drops digits being typed.
+template<auto Getter, auto Setter>
+inline constexpr auto ShowIfChanged = [](auto* const w, auto const& value) {
+    if (std::not_equal_to{}(std::invoke(Getter, w), value)) { // -Wfloat-equal flags `!=` on a `double`
+        std::invoke(Setter, w, value);
+    }
+};
 
 } // namespace
 
@@ -136,19 +151,9 @@ void PrefsDialog::initWidget(FreeSpaceLabel* const w, tr_quark const key)
     addUpdater<QString>(w, key, &FreeSpaceLabel::setPath);
 }
 
-void PrefsDialog::initWidget(PathButton* const w, tr_quark const key)
-{
-    bind<QString>(w, key, &PathButton::setPath, &PathButton::pathChanged);
-}
-
 void PrefsDialog::initWidget(QCheckBox* const w, tr_quark const key)
 {
     bind<bool>(w, key, &QCheckBox::setChecked, &QCheckBox::toggled);
-}
-
-void PrefsDialog::initWidget(QDoubleSpinBox* const w, tr_quark const key)
-{
-    bind<double>(w, key, &QDoubleSpinBox::setValue, qOverload<double>(&QDoubleSpinBox::valueChanged));
 }
 
 void PrefsDialog::initWidget(QLineEdit* const w, tr_quark const key)
@@ -170,8 +175,9 @@ void PrefsDialog::initWidget(QSpinBox* const w, tr_quark const key)
 
 // ---
 
-// Like bind(), but the control's edits go through `form_`, which also refreshes it
-// whenever the pref changes elsewhere. The control follows its enable rule.
+// Like bind(), but the control's edits go through `form_`, which also refreshes it whenever the pref
+// changes, by its own commit or elsewhere: `setter` leaves alone a value `w` already shows, as
+// ShowIfChanged does. The control follows its enable rule.
 template<typename T, typename W, typename Setter, typename Signal>
 void PrefsDialog::bindForm(W* const w, tr_quark const key, Setter const setter, Signal const signal)
 {
@@ -209,16 +215,47 @@ void PrefsDialog::initFormWidget(QCheckBox* const w, tr_quark const key)
     bindForm<bool>(w, key, &QCheckBox::setChecked, &QCheckBox::toggled);
 }
 
-void PrefsDialog::initFormWidget(QSpinBox* const w, tr_quark const key)
+// a number, `T` being `int` for a QSpinBox or `double` for a QDoubleSpinBox
+template<typename T, typename Spin>
+void PrefsDialog::initFormSpin(Spin* const w, tr_quark const key)
 {
     auto const& number = tr::app::PrefsForm::control(key).number;
-    w->setRange(static_cast<int>(number.min), static_cast<int>(number.max));
-    w->setSingleStep(static_cast<int>(number.step));
+    if constexpr (std::is_floating_point_v<T>) {
+        // first, as it rounds the range
+        w->setDecimals(number.decimals);
+    }
+    w->setRange(static_cast<T>(number.min), static_cast<T>(number.max));
+    w->setSingleStep(static_cast<T>(number.step));
     // so a typed number is one edit, made when its editing finishes
     w->setKeyboardTracking(false);
 
-    bindForm<int>(w, key, &QSpinBox::setValue, qOverload<int>(&QSpinBox::valueChanged));
+    bindForm<T>(w, key, ShowIfChanged<&Spin::value, &Spin::setValue>, qOverload<T>(&Spin::valueChanged));
     connect(w, &QAbstractSpinBox::editingFinished, this, [this, key] { form_.finish(key); });
+}
+
+void PrefsDialog::initFormWidget(QDoubleSpinBox* const w, tr_quark const key)
+{
+    initFormSpin<double>(w, key);
+}
+
+// a typed path
+void PrefsDialog::initFormWidget(QLineEdit* const w, tr_quark const key)
+{
+    bindForm<QString>(w, key, ShowIfChanged<&QLineEdit::text, &QLineEdit::setText>, &QLineEdit::textEdited);
+    connect(w, &QLineEdit::editingFinished, this, [this, key] { form_.finish(key); });
+}
+
+// a browsed path, which each pick commits
+void PrefsDialog::initFormWidget(PathButton* const w, tr_quark const key)
+{
+    addUpdater<QString>(w, key, &PathButton::setPath);
+    connect(w, &PathButton::pathChanged, this, [this, key](QString const& path) { form_.choose(key, path); });
+    bindFormEnabled({ w }, key);
+}
+
+void PrefsDialog::initFormWidget(QSpinBox* const w, tr_quark const key)
+{
+    initFormSpin<int>(w, key);
 }
 
 // a time of day, as minutes since midnight
@@ -229,16 +266,11 @@ void PrefsDialog::initFormWidget(QTimeEdit* const w, tr_quark const key)
     // so a typed time is one edit, made when its editing finishes
     w->setKeyboardTracking(false);
 
-    auto const set_minutes = [](QTimeEdit* const edit, int const minutes) {
-        edit->setTime(timeFromMinutes(minutes));
+    auto const show_minutes = [](QTimeEdit* const edit, int const minutes) {
+        ShowIfChanged<&QTimeEdit::time, &QTimeEdit::setTime>(edit, timeFromMinutes(minutes));
     };
-    auto const to_minutes = [](QTime const& time) {
-        return time.msecsSinceStartOfDay() / (1000 * 60);
-    };
-    addUpdater<int>(w, key, set_minutes);
-    connect(w, &QTimeEdit::timeChanged, this, [this, key, to_minutes](QTime const& time) {
-        form_.edit(key, to_minutes(time));
-    });
+    addUpdater<int>(w, key, show_minutes);
+    connect(w, &QTimeEdit::timeChanged, this, [this, key](QTime const& time) { form_.edit(key, minutesFromTime(time)); });
     connect(w, &QAbstractSpinBox::editingFinished, this, [this, key] { form_.finish(key); });
     bindFormEnabled({ w }, key);
 }
@@ -531,19 +563,13 @@ void PrefsDialog::initSeedingTab()
     ui_.doneSeedingScriptButton->setMode(PathButton::FileMode);
     ui_.doneSeedingScriptButton->setTitle(tr("Select \"Torrent Done Seeding\" Script"));
 
-    Utils::setRange(ui_.ratioLimitSpin, tr::app::SeedRatioLimitRange);
-    Utils::setRange(ui_.idleLimitSpin, tr::app::SeedIdleLimitRange);
-
-    initWidget(ui_.ratioLimitCheck, TR_KEY_seed_ratio_limited);
-    initWidget(ui_.ratioLimitSpin, TR_KEY_seed_ratio_limit);
-    initWidget(ui_.idleLimitCheck, TR_KEY_idle_seeding_limit_enabled);
-    initWidget(ui_.idleLimitSpin, TR_KEY_idle_seeding_limit);
-    initWidget(ui_.doneSeedingScriptCheck, TR_KEY_script_torrent_done_seeding_enabled);
-    initWidget(ui_.doneSeedingScriptButton, TR_KEY_script_torrent_done_seeding_filename);
-    initWidget(ui_.doneSeedingScriptEdit, TR_KEY_script_torrent_done_seeding_filename);
-    bindEnabled({ ui_.ratioLimitSpin }, { TR_KEY_seed_ratio_limited });
-    bindEnabled({ ui_.idleLimitSpin }, { TR_KEY_idle_seeding_limit_enabled });
-    bindEnabled({ ui_.doneSeedingScriptStack }, { TR_KEY_script_torrent_done_seeding_enabled });
+    initFormWidget(ui_.ratioLimitCheck, TR_KEY_seed_ratio_limited);
+    initFormWidget(ui_.ratioLimitSpin, TR_KEY_seed_ratio_limit);
+    initFormWidget(ui_.idleLimitCheck, TR_KEY_idle_seeding_limit_enabled);
+    initFormWidget(ui_.idleLimitSpin, TR_KEY_idle_seeding_limit);
+    initFormWidget(ui_.doneSeedingScriptCheck, TR_KEY_script_torrent_done_seeding_enabled);
+    initFormWidget(ui_.doneSeedingScriptButton, TR_KEY_script_torrent_done_seeding_filename);
+    initFormWidget(ui_.doneSeedingScriptEdit, TR_KEY_script_torrent_done_seeding_filename);
 
     auto const update_idle_limit_format = [this] {
         //: Spin box format, "Stop seeding if idle for: [ 5 minutes ]"
@@ -551,6 +577,8 @@ void PrefsDialog::initSeedingTab()
         Utils::updateSpinBoxFormat(ui_.idleLimitSpin, "PrefsDialog", units_format, "minutes");
     };
     connect(ui_.idleLimitSpin, qOverload<int>(&QSpinBox::valueChanged), this, update_idle_limit_format);
+    // a refresh sets the value with the spin's signals blocked
+    updaters_.emplace(TR_KEY_idle_seeding_limit, update_idle_limit_format);
     update_idle_limit_format();
 }
 
@@ -570,28 +598,25 @@ void PrefsDialog::initDownloadingTab()
 
     ui_.downloadDirFreeSpaceLabel->setSession(session_);
 
-    initWidget(ui_.watchDirCheck, TR_KEY_watch_dir_enabled);
-    initWidget(ui_.watchDirButton, TR_KEY_watch_dir);
-    initWidget(ui_.showTorrentOptionsDialogCheck, TR_KEY_show_options_window);
-    initWidget(ui_.startAddedTorrentsCheck, TR_KEY_start_added_torrents);
-    initWidget(ui_.detectTorrentFromClipboard, TR_KEY_read_clipboard);
-    initWidget(ui_.trashTorrentFileCheck, TR_KEY_trash_original_torrent_files);
-    initWidget(ui_.downloadDirButton, TR_KEY_download_dir);
-    initWidget(ui_.downloadDirEdit, TR_KEY_download_dir);
+    initFormWidget(ui_.watchDirCheck, TR_KEY_watch_dir_enabled);
+    initFormWidget(ui_.watchDirButton, TR_KEY_watch_dir);
+    initFormWidget(ui_.showTorrentOptionsDialogCheck, TR_KEY_show_options_window);
+    initFormWidget(ui_.startAddedTorrentsCheck, TR_KEY_start_added_torrents);
+    initFormWidget(ui_.detectTorrentFromClipboard, TR_KEY_read_clipboard);
+    initFormWidget(ui_.trashTorrentFileCheck, TR_KEY_trash_original_torrent_files);
+    initFormWidget(ui_.downloadDirButton, TR_KEY_download_dir);
+    initFormWidget(ui_.downloadDirEdit, TR_KEY_download_dir);
     initWidget(ui_.downloadDirFreeSpaceLabel, TR_KEY_download_dir);
-    initWidget(ui_.downloadQueueSizeSpin, TR_KEY_download_queue_size);
-    initWidget(ui_.queueStalledMinutesSpin, TR_KEY_queue_stalled_minutes);
-    initWidget(ui_.renamePartialFilesCheck, TR_KEY_rename_partial_files);
-    initWidget(ui_.incompleteDirCheck, TR_KEY_incomplete_dir_enabled);
-    initWidget(ui_.incompleteDirButton, TR_KEY_incomplete_dir);
-    initWidget(ui_.incompleteDirEdit, TR_KEY_incomplete_dir);
-    initWidget(ui_.doneDownloadingScriptCheck, TR_KEY_script_torrent_done_enabled);
-    initWidget(ui_.doneDownloadingScriptButton, TR_KEY_script_torrent_done_filename);
-    initWidget(ui_.doneDownloadingScriptEdit, TR_KEY_script_torrent_done_filename);
-    initWidget(ui_.downloadDoneVerifyCheck, TR_KEY_torrent_complete_verify_enabled);
-    bindEnabled({ ui_.watchDirButton }, { TR_KEY_watch_dir_enabled });
-    bindEnabled({ ui_.incompleteDirStack }, { TR_KEY_incomplete_dir_enabled });
-    bindEnabled({ ui_.doneDownloadingScriptStack }, { TR_KEY_script_torrent_done_enabled });
+    initFormWidget(ui_.downloadQueueSizeSpin, TR_KEY_download_queue_size);
+    initFormWidget(ui_.queueStalledMinutesSpin, TR_KEY_queue_stalled_minutes);
+    initFormWidget(ui_.renamePartialFilesCheck, TR_KEY_rename_partial_files);
+    initFormWidget(ui_.incompleteDirCheck, TR_KEY_incomplete_dir_enabled);
+    initFormWidget(ui_.incompleteDirButton, TR_KEY_incomplete_dir);
+    initFormWidget(ui_.incompleteDirEdit, TR_KEY_incomplete_dir);
+    initFormWidget(ui_.doneDownloadingScriptCheck, TR_KEY_script_torrent_done_enabled);
+    initFormWidget(ui_.doneDownloadingScriptButton, TR_KEY_script_torrent_done_filename);
+    initFormWidget(ui_.doneDownloadingScriptEdit, TR_KEY_script_torrent_done_filename);
+    initFormWidget(ui_.downloadDoneVerifyCheck, TR_KEY_torrent_complete_verify_enabled);
 
     auto* cr = new ColumnResizer{ this };
     cr->addLayout(ui_.addingSectionLayout);
@@ -605,6 +630,8 @@ void PrefsDialog::initDownloadingTab()
         Utils::updateSpinBoxFormat(ui_.queueStalledMinutesSpin, "PrefsDialog", units_format, "minutes_ago");
     };
     connect(ui_.queueStalledMinutesSpin, qOverload<int>(&QSpinBox::valueChanged), this, update_queue_stalled_format);
+    // a refresh sets the value with the spin's signals blocked
+    updaters_.emplace(TR_KEY_queue_stalled_minutes, update_queue_stalled_format);
     update_queue_stalled_format();
 }
 

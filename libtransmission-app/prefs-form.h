@@ -35,8 +35,9 @@ class Session;
 
 // When an edit in a preferences control reaches `Prefs`, and so the session.
 enum class PrefCommit : uint8_t {
-    Now, // each change is a choice: a check, a combo, a chooser's pick
+    Now, // each change is a choice: a check, a combo
     Settled, // a number: once edits rest for `PrefsForm::SettleTime`, or when its editing finishes
+    Finished, // a path: when its editing finishes, i.e. a pick, Enter, or focus leaving its text
 };
 
 // A number control's values, inclusive, its arrows' step, and its decimals.
@@ -113,6 +114,61 @@ inline constexpr auto PrefControls = std::array{
         .enabled_by = { TR_KEY_alt_speed_time_enabled },
     },
     PrefControl{ .key = TR_KEY_alt_speed_time_day, .enabled_by = { TR_KEY_alt_speed_time_enabled } },
+
+    // Downloading
+    PrefControl{ .key = TR_KEY_watch_dir_enabled },
+    PrefControl{ .key = TR_KEY_watch_dir, .commit = PrefCommit::Finished, .enabled_by = { TR_KEY_watch_dir_enabled } },
+    PrefControl{ .key = TR_KEY_show_options_window },
+    PrefControl{ .key = TR_KEY_start_added_torrents },
+    PrefControl{ .key = TR_KEY_read_clipboard },
+    PrefControl{ .key = TR_KEY_trash_original_torrent_files },
+    PrefControl{ .key = TR_KEY_download_dir, .commit = PrefCommit::Finished },
+    PrefControl{
+        .key = TR_KEY_download_queue_size,
+        .commit = PrefCommit::Settled,
+        .number = PrefNumber::from(DownloadQueueSizeRange, 1.0),
+    },
+    PrefControl{
+        .key = TR_KEY_queue_stalled_minutes,
+        .commit = PrefCommit::Settled,
+        .number = PrefNumber::from(QueueStalledMinutesRange, 5.0),
+    },
+    PrefControl{ .key = TR_KEY_rename_partial_files },
+    PrefControl{ .key = TR_KEY_incomplete_dir_enabled },
+    PrefControl{
+        .key = TR_KEY_incomplete_dir,
+        .commit = PrefCommit::Finished,
+        .enabled_by = { TR_KEY_incomplete_dir_enabled },
+    },
+    PrefControl{ .key = TR_KEY_script_torrent_done_enabled },
+    PrefControl{
+        .key = TR_KEY_script_torrent_done_filename,
+        .commit = PrefCommit::Finished,
+        .enabled_by = { TR_KEY_script_torrent_done_enabled },
+    },
+    PrefControl{ .key = TR_KEY_torrent_complete_verify_enabled },
+
+    // Seeding
+    PrefControl{ .key = TR_KEY_seed_ratio_limited },
+    PrefControl{
+        .key = TR_KEY_seed_ratio_limit,
+        .commit = PrefCommit::Settled,
+        .number = PrefNumber::from(SeedRatioLimitRange, SeedRatioLimitStep, 2),
+        .enabled_by = { TR_KEY_seed_ratio_limited },
+    },
+    PrefControl{ .key = TR_KEY_idle_seeding_limit_enabled },
+    PrefControl{
+        .key = TR_KEY_idle_seeding_limit,
+        .commit = PrefCommit::Settled,
+        .number = PrefNumber::from(SeedIdleLimitRange, 5.0),
+        .enabled_by = { TR_KEY_idle_seeding_limit_enabled },
+    },
+    PrefControl{ .key = TR_KEY_script_torrent_done_seeding_enabled },
+    PrefControl{
+        .key = TR_KEY_script_torrent_done_seeding_filename,
+        .commit = PrefCommit::Finished,
+        .enabled_by = { TR_KEY_script_torrent_done_seeding_enabled },
+    },
 };
 
 // The days of the week in ISO 8601 order, so a day's index is its ISO weekday less one.
@@ -148,10 +204,11 @@ inline constexpr auto ScheduleWeekDays = std::array{
 }
 
 // A preferences dialog's edits, between its controls and `Prefs`.
-// - A control reports every change with `edit()`, and Enter or focus leaving it with `finish()`.
-//   Each edit commits as its `PrefControl::commit` says.
+// - A control reports every change with `edit()`, a pick with `choose()`, and Enter or focus
+//   leaving it with `finish()`. Each edit commits as its `PrefControl::commit` says.
 // - Every pending edit commits when the session begins to stop, and when the form is destroyed.
-// - A pref that changes elsewhere fires `value_changed`, unless its control holds an uncommitted edit:
+// - A pref that changes, by a commit or elsewhere, fires `value_changed`, so its controls and any
+//   display of it follow. While a control holds an uncommitted edit for the pref, nothing fires:
 //   that edit, once committed, wins.
 class PrefsForm
 {
@@ -175,10 +232,24 @@ public:
     [[nodiscard]] bool is_enabled(tr_quark key) const;
 
     // The user changed the control for `key` to `value`.
+    // A change back to the pref's value leaves nothing to commit.
     template<typename T>
     void edit(tr_quark const key, T const& value)
     {
+        if (std::equal_to{}(prefs_.get<T>(key), value)) { // -Wfloat-equal flags `==` on a `double`
+            pending_.erase(key);
+            return;
+        }
+
         stage(key, [&prefs = prefs_, key, value] { prefs.set(key, value); });
+    }
+
+    // The user picked `value` for the control for `key`, e.g. from a chooser: it commits at once.
+    template<typename T>
+    void choose(tr_quark const key, T const& value)
+    {
+        edit(key, value);
+        finish(key);
     }
 
     // The control for `key` took Enter or lost focus: commits its pending edit, if any.
@@ -186,7 +257,8 @@ public:
 
     void commit_all();
 
-    // the control for this key should show its pref's value
+    // The controls for this key should show its pref's value. One that already shows it
+    // should stay as it is: showing it anew could move the cursor, or drop digits being typed.
     sigslot::signal<tr_quark> value_changed;
 
     // the control for this key should take `is_enabled(key)`
@@ -203,9 +275,6 @@ private:
 
     // each control's uncommitted edit, as the `Prefs::set()` that commits it
     std::map<tr_quark, std::function<void()>> pending_;
-
-    // the key whose edit is committing: its control already shows the value
-    tr_quark committing_ = TR_KEY_NONE;
 
     sigslot::scoped_connection prefs_connection_;
     sigslot::scoped_connection stopping_connection_;

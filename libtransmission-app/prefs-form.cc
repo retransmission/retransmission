@@ -7,9 +7,11 @@
 #include <functional>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <fmt/format.h>
 
@@ -63,8 +65,19 @@ PrefsForm::PrefsForm(Prefs& prefs, Session& session, tr::TimerMaker& timer_maker
     : prefs_{ prefs }
     , settle_timer_{ timer_maker.create() }
 {
-    // only `Settled` edits wait in `pending_`
-    settle_timer_->set_callback([this] { commit_all(); });
+    // commits the `Settled` edits; `Finished` ones wait for `finish()`
+    settle_timer_->set_callback([this] {
+        auto settled = std::vector<tr_quark>{};
+        for (auto const key : pending_ | std::views::keys) {
+            if (control(key).commit == PrefCommit::Settled) {
+                settled.push_back(key);
+            }
+        }
+
+        for (auto const key : settled) {
+            commit(key);
+        }
+    });
 
     prefs_connection_ = prefs_.observe_changes([this](tr_quark const key) { on_pref_changed(key); });
     // the last moment to send the session what the user typed for it
@@ -115,6 +128,10 @@ void PrefsForm::stage(tr_quark const key, std::function<void()> commit_edit)
         settle_timer_->stop();
         settle_timer_->start_single_shot(SettleTime);
         break;
+
+    case PrefCommit::Finished:
+        // waits for `finish()`
+        break;
     }
 }
 
@@ -134,20 +151,15 @@ void PrefsForm::commit_all()
 
 void PrefsForm::commit(tr_quark const key)
 {
-    auto node = pending_.extract(key);
-    if (node.empty()) {
-        return;
+    if (auto node = pending_.extract(key); !node.empty()) {
+        node.mapped()();
     }
-
-    auto const previous = std::exchange(committing_, key);
-    node.mapped()();
-    committing_ = previous;
 }
 
 void PrefsForm::on_pref_changed(tr_quark const key)
 {
     auto const has_control = std::ranges::find(PrefControls, key, &PrefControl::key) != std::end(PrefControls);
-    if (has_control && key != committing_ && !pending_.contains(key)) {
+    if (has_control && !pending_.contains(key)) {
         value_changed(key);
     }
 

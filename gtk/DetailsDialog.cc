@@ -1853,7 +1853,7 @@ DetailsDialog::Impl::Impl(
     , ratio_spin_(
           *gtr_get_widget<Gtk::SpinButton>(builder, "ratio_limit_spin"),
           tr::app::SeedRatioLimitRange,
-          .05,
+          tr::app::SeedRatioLimitStep,
           details_,
           TR_KEY_seed_ratio_limit)
     , idle_combo_(gtr_get_widget<Gtk::ComboBox>(builder, "idle_limit_combo"))

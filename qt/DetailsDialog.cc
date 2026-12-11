@@ -903,6 +903,7 @@ void DetailsDialog::initOptionsTab()
     Utils::setRange(ui_.singleDownSpin, tr::app::SpeedLimitRange);
     Utils::setRange(ui_.singleUpSpin, tr::app::SpeedLimitRange);
     Utils::setRange(ui_.ratioSpin, tr::app::SeedRatioLimitRange);
+    ui_.ratioSpin->setSingleStep(tr::app::SeedRatioLimitStep);
     Utils::setRange(ui_.idleSpin, tr::app::SeedIdleLimitRange);
     Utils::setRange(ui_.peerLimitSpin, tr::app::PeerLimitRange);
 
