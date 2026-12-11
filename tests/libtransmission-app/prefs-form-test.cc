@@ -20,6 +20,7 @@
 
 #include <libtransmission/quark.h>
 #include <libtransmission/types.h>
+#include <libtransmission/variant.h>
 
 #include "libtransmission-app/option-ranges.h"
 #include "libtransmission-app/prefs-form.h"
@@ -179,6 +180,26 @@ TEST_F(AppPrefsFormTest, pendingEditsCommitWhenTheSessionBeginsToStop)
     EXPECT_EQ(42U, down_at_stopping);
     EXPECT_EQ(42U, prefs_.get<size_t>(TR_KEY_speed_limit_down));
     EXPECT_EQ("/typed", prefs_.get<std::string>(TR_KEY_incomplete_dir));
+}
+
+// Preferences open across a session switch: the user's typing reaches the session it was
+// typed for, then the controls show the next session's values as its first reply reports them.
+TEST_F(AppPrefsFormTest, aSessionSwitchShowsTheNextSessionsValues)
+{
+    prefs_.set(TR_KEY_download_dir, std::string{ "/old" });
+    form_->edit(TR_KEY_download_dir, std::string{ "/typed" });
+
+    session_.stop();
+    EXPECT_EQ("/typed", prefs_.get<std::string>(TR_KEY_download_dir));
+
+    auto refreshed = std::vector<tr_quark>{};
+    record(form_->value_changed, refreshed);
+    auto settings = tr_variant::Map{ 1U };
+    settings.try_emplace(TR_KEY_download_dir, std::string_view{ "/next" });
+    session_.import_session_info(settings);
+
+    EXPECT_EQ(std::vector<tr_quark>{ TR_KEY_download_dir }, refreshed);
+    EXPECT_EQ("/next", prefs_.get<std::string>(TR_KEY_download_dir));
 }
 
 TEST_F(AppPrefsFormTest, pendingEditsCommitWhenTheFormGoes)

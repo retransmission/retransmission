@@ -90,16 +90,16 @@ OptionsDialog::OptionsDialog(Session& session, tr::app::AddData addme, tr::app::
     ui_.startCheck->setChecked(!preset.paused.value_or(false));
     ui_.trashCheck->setChecked(add_.trash_source);
 
+    setAttribute(Qt::WA_DeleteOnClose);
     // a resolve that lands after the user is done with the dialog must not report a duplicate
     connect(this, &QDialog::rejected, this, [this] { resolving_.reset(); });
-    connect(ui_.dialogButtons, &QDialogButtonBox::rejected, this, [this] {
-        resolving_.reset();
-        deleteLater();
-    });
+    connect(ui_.dialogButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(ui_.dialogButtons, &QDialogButtonBox::accepted, this, &OptionsDialog::onAccepted);
 
     type_changed_connection_ = session_.type_changed.connect_scoped(&OptionsDialog::updateWidgetsLocality, this);
     recent_paths_connection_ = session_.recent_download_paths_changed.connect_scoped(&OptionsDialog::updateRecentPaths, this);
+    // the destination and its recent paths are this session's folders
+    stopped_connection_ = session_.stopped.connect_scoped([this] { reject(); });
 
     setDestinationWidget(session_.is_local_filesystem());
     reload();
@@ -189,7 +189,7 @@ void OptionsDialog::onAccepted()
     resolving_.reset();
     session_.add_torrent(add_, std::move(options));
 
-    deleteLater();
+    accept();
 }
 
 void OptionsDialog::onSourceChanged()

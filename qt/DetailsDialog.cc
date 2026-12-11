@@ -395,6 +395,9 @@ DetailsDialog::DetailsDialog(Session& session, Prefs& prefs, QWidget* parent)
     connect(&prefs_, qOverload<tr_quark>(&Prefs::changed), this, &DetailsDialog::refreshPref);
     details_changed_connection_ = details_.changed.connect_scoped(
         [this](tr::app::TorrentFieldSet const& /*fields*/) { scheduleRefreshUI(); });
+    // The ids name torrents in this session only. The torrent list is empty by then,
+    // so closing sends no labels edit.
+    stopped_connection_ = session_.stopped.connect_scoped([this] { close(); });
 
     // set up the debounce timer
     connect(&ui_debounce_timer_, &QTimer::timeout, this, &DetailsDialog::refreshUI);

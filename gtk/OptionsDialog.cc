@@ -94,6 +94,7 @@ private:
     Gtk::ComboBox* priority_combo_ = nullptr;
     FreeSpaceLabel* freespace_label_ = nullptr;
     sigslot::scoped_connection recent_paths_tag_;
+    sigslot::scoped_connection stopped_tag_;
 };
 
 void OptionsDialog::Impl::addResponseCB(int response)
@@ -220,6 +221,8 @@ OptionsDialog::Impl::Impl(
 {
     dialog_.set_default_response(TR_GTK_RESPONSE_TYPE(ACCEPT));
     dialog.signal_response().connect(sigc::mem_fun(*this, &Impl::addResponseCB));
+    // the destination and its recent paths are this session's folders
+    stopped_tag_ = core_->stopped.connect_scoped([this] { gtr_window_close_now(dialog_); });
 
     gtr_priority_combo_init(*priority_combo_);
     gtr_combo_box_set_active_enum(*priority_combo_, preset.bandwidth_priority.value_or(TR_PRI_NORMAL));
