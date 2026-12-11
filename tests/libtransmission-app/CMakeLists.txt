@@ -28,10 +28,12 @@ target_sources(libtransmission-app-test
 		session-test.cc
 		sum-test.cc
 		test-fixtures.h
+		torrent-actions-test.cc
 		torrent-creator-test.cc
 		torrent-details-test.cc
 		torrent-filter-test.cc
 		torrent-get-helpers.h
+		torrent-icon-test.cc
 		torrent-info-test.cc
 		torrent-keys-test.cc
 		torrent-list-test.cc

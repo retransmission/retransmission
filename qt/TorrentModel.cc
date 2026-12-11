@@ -13,6 +13,7 @@
 
 #include <libtransmission/quark.h>
 
+#include <libtransmission-app/torrent-icon.h>
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/torrent.h>
 
@@ -27,7 +28,6 @@ namespace
 
 // the fields behind the cached conversions
 auto constexpr NameFields = Torrent::fields<TR_KEY_name>();
-auto constexpr IconFields = Torrent::is_folder_fields() | Torrent::fields<TR_KEY_file_count, TR_KEY_primary_mime_type>();
 
 } // namespace
 
@@ -66,8 +66,7 @@ QVariant TorrentModel::data(QModelIndex const& index, int const role) const
 
     case Qt::DecorationRole:
         if (!cache.icon) {
-            // a magnet has no files until its metadata arrives
-            cache.icon = tor.file_count() == 0 ?
+            cache.icon = tr::app::shows_magnet_icon(tor) ?
                 IconCache::get().magnetIcon() :
                 IconCache::get().getMimeTypeIcon(Utils::qstringFromUtf8(tor.primary_mime_type().sv()), tor.is_folder());
         }
@@ -120,7 +119,7 @@ void TorrentModel::onChanged(TorrentList::Changes const& changes)
         if ((change.fields & NameFields).any()) {
             cache.name.reset();
         }
-        if ((change.fields & IconFields).any()) {
+        if ((change.fields & tr::app::TorrentIconFields).any()) {
             cache.icon.reset();
         }
     }

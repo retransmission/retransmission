@@ -122,7 +122,7 @@ private slots:
     void trayActivated(QSystemTrayIcon::ActivationReason reason);
 
 private:
-    [[nodiscard]] tr::app::TorrentList::Ids getSelectedTorrents(bool with_metadata_only = false) const;
+    [[nodiscard]] tr::app::TorrentList::Ids getSelectedTorrents() const;
     void updateNetworkLabel();
     void refreshSoon(int fields);
 

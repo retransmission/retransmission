@@ -559,6 +559,12 @@ public:
         return metadata_percent_complete().is_complete();
     }
 
+    // a torrent without metadata has no data to verify
+    [[nodiscard]] bool can_verify() const noexcept
+    {
+        return has_metadata();
+    }
+
     // The percents built from byte counts are `Percent{}` until the torrent has metadata.
 
     [[nodiscard]] static consteval TorrentFieldSet percent_complete_fields() noexcept
