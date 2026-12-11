@@ -23,7 +23,6 @@
 #include <fmt/ranges.h> // fmt::join()
 
 #include <QtCore/QDateTime>
-#include <QtCore/QFile>
 #include <QtCore/QItemSelectionModel>
 #include <QtCore/QList>
 #include <QtCore/QRegularExpression>
@@ -50,6 +49,7 @@
 #include <libtransmission/types.h>
 #include <libtransmission/values.h>
 
+#include <libtransmission-app/open-path.h>
 #include <libtransmission-app/peer-list.h>
 #include <libtransmission-app/torrent-info.h>
 #include <libtransmission-app/torrent.h>
@@ -517,8 +517,10 @@ void DetailsDialog::refreshUI()
     peers_.remove_unseen([](PeerItem* const row) { delete row; }); // ~QTreeWidgetItem removes it from the view
 
     if (auto const* const tor = details_.single_torrent(); tor != nullptr) {
-        ui_.filesView->update(tor->files(), !details_.edits_pending());
+        ui_.filesView->setOpenable(tr::app::can_open_path(session_, *tor));
+        ui_.filesView->update(tor->files(), details_.edits_pending());
     } else {
+        ui_.filesView->setOpenable(false);
         ui_.filesView->clear();
     }
 }
@@ -1033,14 +1035,14 @@ void DetailsDialog::initFilesTab() const
     connect(ui_.filesView, &FileTreeView::wantedChanged, this, &DetailsDialog::onFileWantedChanged);
 }
 
-void DetailsDialog::onFilePriorityChanged(file_indices_t const& indices, int const priority)
+void DetailsDialog::onFilePriorityChanged(std::vector<tr_file_index_t> const& files, tr_priority_t const priority)
 {
-    details_.set_files_priority(indices, static_cast<tr_priority_t>(priority));
+    details_.set_files_priority(files, priority);
 }
 
-void DetailsDialog::onFileWantedChanged(file_indices_t const& indices, bool const wanted)
+void DetailsDialog::onFileWantedChanged(std::vector<tr_file_index_t> const& files, bool const wanted)
 {
-    details_.set_files_wanted(indices, wanted);
+    details_.set_files_wanted(files, wanted);
 }
 
 void DetailsDialog::onPathEdited(QString const& old_path, QString const& new_name)
@@ -1048,21 +1050,11 @@ void DetailsDialog::onPathEdited(QString const& old_path, QString const& new_nam
     session_.rename_torrent_path(details_.ids(), old_path.toStdString(), new_name.toStdString());
 }
 
-void DetailsDialog::onOpenRequested(QString const& path) const
+void DetailsDialog::onOpenRequested(std::string const& subpath, tr::app::PathKind const kind) const
 {
-    if (!session_.is_local_filesystem()) {
-        return;
-    }
-
-    for (auto const* const tor : details_.torrents()) {
-        auto const local_file_path = Utils::qstringFromUtf8(tor->current_dir().sv()) + QLatin1Char('/') + path;
-
-        if (!QFile::exists(local_file_path)) {
-            continue;
-        }
-
-        if (QDesktopServices::openUrl(QUrl::fromLocalFile(local_file_path))) {
-            break;
+    if (auto const* const tor = details_.single_torrent(); tor != nullptr) {
+        if (auto const path = tr::app::open_path(session_, *tor, subpath, kind); path) {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(Utils::qstringFromUtf8(*path)));
         }
     }
 }

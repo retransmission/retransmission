@@ -5,19 +5,22 @@
 
 #pragma once
 
-#include <cstdint> // uint64_t
-#include <map>
-#include <memory>
-#include <set>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <vector>
 
 #include <QtCore/QAbstractItemModel>
+#include <QtCore/QString>
 
+#include <libtransmission/transmission.h> // tr_file_index_t
+#include <libtransmission/types.h> // tr_priority_t
 #include <libtransmission/values.h>
 
-#include "Typedefs.h" // file_indices_t
+#include <libtransmission-app/file-tree.h>
+#include <libtransmission-app/torrent.h> // TorrentFile
 
-class FileTreeItem;
-
+// A `tr::app::FileTree` as a Qt model
 class FileTreeModel final : public QAbstractItemModel
 {
     Q_OBJECT
@@ -33,36 +36,44 @@ public:
         NUM_COLUMNS
     };
 
-    enum Role : uint16_t { SortRole = Qt::UserRole, FileIndexRole, WantedRole, CompleteRole, ProgressRole };
+    enum Role : uint16_t { SortRole = Qt::UserRole, ProgressRole };
+
+    using Id = tr::app::FileTree::Id;
 
     explicit FileTreeModel(QObject* parent = nullptr, bool is_editable = true);
     FileTreeModel& operator=(FileTreeModel&&) = delete;
     FileTreeModel& operator=(FileTreeModel const&) = delete;
     FileTreeModel(FileTreeModel&&) = delete;
     FileTreeModel(FileTreeModel const&) = delete;
-    ~FileTreeModel() override;
+    ~FileTreeModel() override = default;
 
     void setEditable(bool editable);
 
     void clear();
-    void addFile(
-        int index,
-        QString const& filename,
-        bool wanted,
-        int priority,
-        uint64_t size,
-        uint64_t have,
-        bool update_fields);
 
-    [[nodiscard]] bool openFile(QModelIndex const& index);
+    // `hold_choices`: see `tr::app::FileTree::update()`
+    void update(std::span<tr::app::TorrentFile const> files, bool hold_choices);
 
+    [[nodiscard]] constexpr tr::app::FileTree const& tree() const noexcept
+    {
+        return tree_;
+    }
+
+    // `index`'s row in `tree()`; `Root` for an invalid index
+    [[nodiscard]] static Id idOf(QModelIndex const& index) noexcept;
+
+    // the valid `indices`' rows in `tree()`
+    [[nodiscard]] static std::vector<Id> idsOf(QModelIndexList const& indices);
+
+    // the rows' files, each once
+    [[nodiscard]] std::vector<tr_file_index_t> filesUnder(QModelIndexList const& indices) const;
+
+    // Each row steps on from its own wanted or priority, and takes the rows below it along.
     void twiddleWanted(QModelIndexList const& indices);
     void twiddlePriority(QModelIndexList const& indices);
 
-    void setWanted(QModelIndexList const& indices, bool wanted);
-    void setPriority(QModelIndexList const& indices, int priority);
-
-    [[nodiscard]] QModelIndex parent(QModelIndex const& child, int column) const;
+    void setWanted(std::vector<tr_file_index_t> const& files, bool wanted);
+    void setPriority(std::vector<tr_file_index_t> const& files, tr_priority_t priority);
 
     // QAbstractItemModel
     [[nodiscard]] QVariant data(QModelIndex const& index, int role = Qt::DisplayRole) const override;
@@ -74,27 +85,23 @@ public:
     [[nodiscard]] int columnCount(QModelIndex const& parent = {}) const override;
     bool setData(QModelIndex const& index, QVariant const& value, int role = Qt::EditRole) override;
 
+    [[nodiscard]] static QString priorityString(std::optional<tr_priority_t> priority);
+
 signals:
-    void priorityChanged(file_indices_t const& file_indices, int);
-    void wantedChanged(file_indices_t const& file_indices, bool);
-    void pathEdited(QString const& oldpath, QString const& new_name);
-    void openRequested(QString const& path);
+    void priorityChanged(std::vector<tr_file_index_t> const& files, tr_priority_t priority);
+    void wantedChanged(std::vector<tr_file_index_t> const& files, bool wanted);
+    void pathEdited(QString const& old_path, QString const& new_name);
 
 private:
-    void clearSubtree(QModelIndex const& top);
-    [[nodiscard]] QModelIndex indexOf(FileTreeItem* item, int column) const;
-    void emitParentsChanged(
-        QModelIndex const& index,
-        int first_column,
-        int last_column,
-        std::set<QModelIndex>* visited_parent_indices = nullptr);
-    void emitSubtreeChanged(QModelIndex const& idx, int first_column, int last_column);
-    [[nodiscard]] FileTreeItem* findItemForFileIndex(int file_index) const;
-    [[nodiscard]] FileTreeItem* itemFromIndex(QModelIndex const& index) const;
-    [[nodiscard]] QModelIndexList getOrphanIndices(QModelIndexList const& indices) const;
+    [[nodiscard]] QModelIndex indexOf(Id id, int column) const;
 
-    std::map<int, FileTreeItem*> index_cache_;
-    std::unique_ptr<FileTreeItem> root_item_;
+    // the rows of the valid `indices` that have no ancestor in `indices`
+    [[nodiscard]] std::vector<Id> topmost(QModelIndexList const& indices) const;
+    void reset(tr::app::FileTree tree);
+    void emitRowsChanged(std::span<Id const> ids, int first_column, int last_column);
+
+    tr::app::FileTree tree_;
+    std::vector<QString> names_; // `tree_`'s names, by Id, as the name column shows them
     bool is_editable_ = {};
 };
 
