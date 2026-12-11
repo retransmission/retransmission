@@ -349,6 +349,27 @@ TEST_F(AppSessionTest, importingStatsReadsBothRunsAndBusy)
     EXPECT_FALSE(session_.should_inhibit_sleep());
 }
 
+// e.g. the statusbar after a switch to a daemon whose credentials prompt was cancelled
+TEST_F(AppSessionTest, stopForgetsTheStats)
+{
+    auto args = tr_variant::Map{ 2U };
+    args.insert_or_assign(TR_KEY_current_stats, make_stats_map(300U, 100U, 1U));
+    args.insert_or_assign(TR_KEY_cumulative_stats, make_stats_map(9000U, 3000U, 7U));
+    session_.import_session_stats(args);
+
+    auto updates = 0;
+    auto const tag = session_.stats_updated.connect_scoped([&updates] { ++updates; });
+    session_.stop();
+
+    EXPECT_EQ(1, updates);
+    EXPECT_EQ(tr_session_stats{}.ratio, session_.stats().ratio);
+    EXPECT_EQ(0U, session_.stats().uploadedBytes);
+    EXPECT_EQ(0U, session_.stats().sessionCount);
+    EXPECT_EQ(tr_session_stats{}.ratio, session_.cumulative_stats().ratio);
+    EXPECT_EQ(0U, session_.cumulative_stats().uploadedBytes);
+    EXPECT_EQ(0U, session_.cumulative_stats().sessionCount);
+}
+
 TEST_F(AppSessionTest, importingInfoReadsTheVersionAndType)
 {
 #ifdef __sun
@@ -870,6 +891,9 @@ TEST_F(AppSessionErrorReplyTest, aReplyAfterANetworkErrorClearsStateAndDropsInFl
     info.try_emplace(TR_KEY_session_id, "not-a-local-session"sv);
     info.try_emplace(TR_KEY_recent_download_paths, tr::serializer::to_variant(recent));
     session_.import_session_info(info);
+    auto stats = tr_variant::Map{ 1U };
+    stats.insert_or_assign(TR_KEY_current_stats, make_stats_map(300U, 100U, 1U));
+    session_.import_session_stats(stats);
     std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
     ASSERT_TRUE(session_.has_network_error());
     EXPECT_EQ(1U, session_.torrents().size());
@@ -886,9 +910,10 @@ TEST_F(AppSessionErrorReplyTest, aReplyAfterANetworkErrorClearsStateAndDropsInFl
     loop_.drain();
     EXPECT_TRUE(std::empty(session_.torrents()));
     EXPECT_TRUE(std::empty(session_.session_version()));
-    // a reconnect keeps the type and recent paths, so the dialogs that follow them don't flicker
+    // a reconnect keeps the type, recent paths and stats, so the dialogs that follow them don't flicker
     EXPECT_EQ(0, type_changes);
     EXPECT_EQ(recent, session_.recent_download_paths());
+    EXPECT_EQ(300U, session_.stats().uploadedBytes);
 }
 
 // e.g. a session that predates the method

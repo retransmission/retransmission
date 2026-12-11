@@ -132,8 +132,8 @@ Session::Session(std::string config_dir, Prefs& prefs, RpcClient& rpc, tr_torren
     , rpc_{ rpc }
 {
     torrents_connection_ = torrents_.changed.connect_scoped(&Session::on_torrents_changed, this);
-    // A reconnect keeps the session type and recent paths, so the dialogs that follow them don't
-    // flicker: the url names the same machine, and the next `session_get` reply corrects them.
+    // A reconnect keeps the session type, recent paths and stats, so the dialogs that follow them
+    // don't flicker: the url names the same machine, and the next replies correct them.
     reconnected_connection_ = rpc_.reconnected.connect_scoped([this] {
         clear_caches();
         reconnected();
@@ -336,6 +336,9 @@ void Session::stop_session()
     set_session_type({});
     forget_recent_paths();
     clear_caches();
+    stats_ = {};
+    cumulative_stats_ = {};
+    stats_updated();
     stopped();
 }
 
