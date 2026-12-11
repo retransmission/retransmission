@@ -135,6 +135,9 @@ void gtr_widget_set_visible(Gtk::Widget& widget, bool is_visible);
 
 [[nodiscard]] Gtk::Window& gtr_widget_get_window(Gtk::Widget& widget);
 
+// runs `callback` whenever keyboard focus leaves `widget`
+void gtr_widget_on_focus_leave(Gtk::Widget& widget, std::function<void()> const& callback);
+
 void gtr_window_set_skip_taskbar_hint(Gtk::Window& window, bool value);
 void gtr_window_set_urgency_hint(Gtk::Window& window, bool value);
 void gtr_window_raise(Gtk::Window& window);

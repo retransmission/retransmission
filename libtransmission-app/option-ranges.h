@@ -43,8 +43,11 @@ inline constexpr auto DownloadQueueSizeRange = OptionRange<int>{ .min = 0, .max 
 // the minutes without data after which a download stops taking up a place in the queue
 inline constexpr auto QueueStalledMinutesRange = OptionRange<int>{ .min = 1, .max = 999'999'999 };
 
+// a TCP or UDP port, e.g. one to listen on
+inline constexpr auto PortRange = OptionRange<int>{ .min = 1, .max = std::numeric_limits<uint16_t>::max() };
+
 // for the port of the daemon that a connection dialog connects to
-inline constexpr auto RemoteSessionPortRange = OptionRange<int>{ .min = 1, .max = std::numeric_limits<uint16_t>::max() };
+inline constexpr auto RemoteSessionPortRange = PortRange;
 
 // kB/s, the speeds that the statusbar's speed-limit menus offer
 inline constexpr auto StockSpeedLimits = std::array{ 50, 100, 250, 500, 1'000, 2'500, 5'000, 10'000 };

@@ -2738,9 +2738,15 @@ TEST_F(AppSessionLifecycleTest, aBlocklistUpdateReportsTheRuleCountAndRefreshesT
 
     auto refreshed = false;
     auto const refreshed_connection = session_.session_updated.connect_scoped([&refreshed] { refreshed = true; });
+    auto changes = 0;
+    auto const changed_connection = session_.blocklist_update_changed.connect_scoped([&changes] { ++changes; });
     session_.update_blocklist();
+    EXPECT_TRUE(session_.blocklist_update_pending());
+    EXPECT_EQ(1, changes);
 
     EXPECT_TRUE(loop_.pump_until([&refreshed] { return refreshed; }));
+    EXPECT_FALSE(session_.blocklist_update_pending());
+    EXPECT_EQ(2, changes);
     EXPECT_EQ(std::vector<int64_t>{ 42 }, updated_);
     EXPECT_TRUE(std::empty(failed_));
     EXPECT_EQ(42, session_.blocklist_size());
@@ -2798,6 +2804,7 @@ TEST_F(AppSessionLifecycleTest, aStopFailsAPendingBlocklistUpdate)
     EXPECT_TRUE(loop_.pump_until([this] { return !std::empty(failed_); }));
     EXPECT_EQ(1U, std::size(failed_));
     EXPECT_TRUE(std::empty(updated_));
+    EXPECT_FALSE(session_.blocklist_update_pending());
 }
 
 // Stopping or switching sessions cancels an in-flight relocate's error signal.

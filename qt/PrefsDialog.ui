@@ -612,14 +612,7 @@
            </widget>
           </item>
           <item row="0" column="1">
-           <widget class="QSpinBox" name="peerPortSpin">
-            <property name="minimum">
-             <number>1</number>
-            </property>
-            <property name="maximum">
-             <number>65535</number>
-            </property>
-           </widget>
+           <widget class="QSpinBox" name="peerPortSpin"/>
           </item>
           <item row="0" column="2">
            <widget class="QPushButton" name="testPeerPortButton">
@@ -672,11 +665,7 @@
            </widget>
           </item>
           <item row="0" column="1">
-           <widget class="QSpinBox" name="torrentPeerLimitSpin">
-            <property name="singleStep">
-             <number>5</number>
-            </property>
-           </widget>
+           <widget class="QSpinBox" name="torrentPeerLimitSpin"/>
           </item>
           <item row="1" column="0">
            <widget class="QLabel" name="globalPeerLimitLabel">
@@ -689,11 +678,7 @@
            </widget>
           </item>
           <item row="1" column="1">
-           <widget class="QSpinBox" name="globalPeerLimitSpin">
-            <property name="singleStep">
-             <number>5</number>
-            </property>
-           </widget>
+           <widget class="QSpinBox" name="globalPeerLimitSpin"/>
           </item>
          </layout>
         </widget>
