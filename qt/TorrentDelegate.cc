@@ -357,10 +357,6 @@ QString TorrentDelegate::transferText(Torrent const& tor)
 
 QString TorrentDelegate::timeLeftText(Torrent const& tor)
 {
-    if (!tr::app::shows_time_left(tor)) {
-        return {};
-    }
-
     if (!tor.has_eta()) {
         return tr("Remaining time unknown");
     }
@@ -369,41 +365,57 @@ QString TorrentDelegate::timeLeftText(Torrent const& tor)
     return TR_FORMAT("{time_span} left", fmt::arg("time_span", Formatter::timeToString(tor.eta())));
 }
 
-QString TorrentDelegate::progressString(Torrent const& tor)
+QString TorrentDelegate::partText(tr::app::RowPart const part, Torrent const& tor)
 {
-    auto str = progressText(tr::app::torrent_progress(tor));
+    switch (part) {
+    case tr::app::RowPart::Status:
+        return statusText(tr::app::torrent_status(tor));
 
-    if (auto const time_left = timeLeftText(tor); !time_left.isEmpty()) {
-        str += tr(" - ") + time_left;
+    case tr::app::RowPart::CompactStatus:
+        return statusText(tr::app::compact_torrent_status(tor));
+
+    case tr::app::RowPart::Progress:
+        return progressText(tr::app::torrent_progress(tor));
+
+    case tr::app::RowPart::Transfer:
+        return transferText(tor);
+
+    case tr::app::RowPart::TimeLeft:
+        return timeLeftText(tor);
     }
 
-    return str;
+    return {};
+}
+
+// a row's line: its parts' texts, separated by " - "
+QString TorrentDelegate::lineText(tr::app::RowParts const& parts, Torrent const& tor)
+{
+    auto text = QString{};
+
+    for (auto const part : parts) {
+        if (!text.isEmpty()) {
+            text += tr(" - ");
+        }
+
+        text += partText(part, tor);
+    }
+
+    return text;
+}
+
+QString TorrentDelegate::progressString(Torrent const& tor)
+{
+    return lineText(tr::app::progress_line(tor), tor);
 }
 
 QString TorrentDelegate::shortStatusString(Torrent const& tor)
 {
-    auto str = statusText(tr::app::compact_torrent_status(tor));
-
-    if (auto const transfer = transferText(tor); !transfer.isEmpty()) {
-        str = transfer + QStringLiteral("    ") + str;
-    }
-
-    if (auto const time_left = timeLeftText(tor); !time_left.isEmpty()) {
-        str += QStringLiteral("    ") + time_left;
-    }
-
-    return str;
+    return lineText(tr::app::compact_line(tor), tor);
 }
 
 QString TorrentDelegate::statusString(Torrent const& tor)
 {
-    auto str = statusText(tr::app::torrent_status(tor));
-
-    if (auto const transfer = transferText(tor); !transfer.isEmpty()) {
-        str += tr(" - ") + transfer;
-    }
-
-    return str;
+    return lineText(tr::app::status_line(tor), tor);
 }
 
 /***

@@ -187,7 +187,7 @@ tr::Values::Percent Torrent::percent_complete() const noexcept
 
 tr::Values::Percent Torrent::percent_done() const noexcept
 {
-    return progress_of(have_wanted().base_quantity(), size_when_done_.base_quantity());
+    return progress_of(size_done().base_quantity(), size_when_done_.base_quantity());
 }
 
 tr::Values::Percent Torrent::recheck_progress() const noexcept

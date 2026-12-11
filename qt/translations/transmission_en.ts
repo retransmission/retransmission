@@ -250,19 +250,19 @@
     <message>
         <location line="-872"/>
         <source>{current_size} (100%)</source>
-        <extracomment>Text following the &quot;Have:&quot; label in torrent properties dialog; {current_size} is amount of downloaded and verified data</extracomment>
+        <extracomment>Text following the &quot;Have:&quot; label in torrent properties dialog; {current_size} is amount of downloaded and verified data of the wanted files</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+8"/>
         <source>{current_size} of {complete_size} ({percent_done}%)</source>
-        <extracomment>Text following the &quot;Have:&quot; label in torrent properties dialog; {current_size} is amount of downloaded and verified data, {complete_size} is overall size of torrent data, {percent_done} is percentage ({current_size}/{complete_size}*100)</extracomment>
+        <extracomment>Text following the &quot;Have:&quot; label in torrent properties dialog; {current_size} is amount of downloaded and verified data of the wanted files, {complete_size} is the size of the wanted files, {percent_done} is percentage ({current_size}/{complete_size}*100)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+9"/>
         <source>{current_size} of {complete_size} ({percent_done}%), {unverified_size} Unverified</source>
-        <extracomment>Text following the &quot;Have:&quot; label in torrent properties dialog; {current_size} is amount of downloaded data (both verified and unverified), {complete_size} is overall size of torrent data, {percent_done} is percentage ({current_size}/{complete_size}*100), {unverified_size} is amount of downloaded but not yet verified data</extracomment>
+        <extracomment>Text following the &quot;Have:&quot; label in torrent properties dialog; {current_size} is amount of downloaded data of the wanted files (both verified and unverified), {complete_size} is the size of the wanted files, {percent_done} is percentage ({current_size}/{complete_size}*100), {unverified_size} is amount of downloaded but not yet verified data</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>

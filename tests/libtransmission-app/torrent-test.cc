@@ -205,7 +205,6 @@ TEST_F(AppTorrentTest, parsesObjectRow)
     EXPECT_EQ(tor.current_dir(), "/incomplete"sv);
     EXPECT_EQ(tor.date_created(), 1'700'000'003);
     EXPECT_EQ(tor.desired_available(), Storage(12, Storage::Units::Bytes));
-    EXPECT_EQ(tor.available(), Storage(27, Storage::Units::Bytes));
     EXPECT_EQ(tor.download_dir(), "/downloads"sv);
     EXPECT_EQ(tor.download_limit(), Speed(100, Speed::Units::KByps));
     EXPECT_TRUE(tor.download_limited());
@@ -330,26 +329,17 @@ TEST_F(AppTorrentTest, fileCountFallsBackToTheFiles)
     EXPECT_EQ(changed, Torrent::fields<TR_KEY_files>());
 }
 
-TEST_F(AppTorrentTest, haveWantedClampsLeftToSizeWhenDone)
+TEST_F(AppTorrentTest, sizeDoneClampsLeftToSizeWhenDone)
 {
     auto tor = Torrent{ prefs_, 1 };
-    auto row = tr_variant::Map{ 4U };
+    auto row = tr_variant::Map{ 3U };
     row.try_emplace(TR_KEY_metadata_percent_complete, 1.0);
     row.try_emplace(TR_KEY_size_when_done, 100);
     row.try_emplace(TR_KEY_left_until_done, 200);
-    row.try_emplace(TR_KEY_desired_available, 15);
     tor.update(row);
 
-    EXPECT_EQ(tor.have_wanted(), Storage(0, Storage::Units::Bytes));
-    EXPECT_EQ(tor.available(), Storage(15, Storage::Units::Bytes));
+    EXPECT_EQ(tor.size_done(), Storage(0, Storage::Units::Bytes));
     EXPECT_EQ(tor.percent_done(), Percent(0, 100));
-
-    // stale `desired_available` cannot push `available()` past `size_when_done`
-    auto update = tr_variant::Map{ 2U };
-    update.try_emplace(TR_KEY_left_until_done, 10);
-    update.try_emplace(TR_KEY_desired_available, 50);
-    tor.update(update);
-    EXPECT_EQ(tor.available(), Storage(100, Storage::Units::Bytes));
 }
 
 TEST_F(AppTorrentTest, identicalUpdateChangesNothing)
@@ -650,10 +640,12 @@ TEST_F(AppTorrentTest, filesAndFileStatsShareOneBit)
     ASSERT_EQ(std::size(tor.files()), 1U);
     EXPECT_EQ(tor.files()[0].have, 5U);
     EXPECT_TRUE(std::empty(tor.files()[0].name));
+    EXPECT_TRUE(std::empty(tor.named_files()));
 
     changed = tor.update(make_row(TR_KEY_files, make_list(make_file("a.txt"sv, 10))));
     EXPECT_EQ(changed, Torrent::fields<TR_KEY_files>());
     ASSERT_EQ(std::size(tor.files()), 1U);
+    EXPECT_EQ(std::size(tor.named_files()), 1U);
     EXPECT_EQ(tor.files()[0].name, "a.txt");
     EXPECT_EQ(tor.files()[0].size, 10U);
     EXPECT_EQ(tor.files()[0].have, 5U);

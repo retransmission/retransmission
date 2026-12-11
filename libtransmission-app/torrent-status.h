@@ -11,6 +11,8 @@
 #include <span>
 #include <string_view>
 
+#include <small/vector.hpp>
+
 #include "libtransmission/macros.h" // TR_LIFETIMEBOUND
 #include "libtransmission/quark.h"
 #include "libtransmission/values.h"
@@ -116,7 +118,7 @@ struct TorrentProgress {
 // The error, if the torrent has one. `message` refers to `tor`.
 [[nodiscard]] std::optional<TorrentStatus> error_status(Torrent const& tor TR_LIFETIMEBOUND) noexcept;
 
-// A full row's status line: the error if there is one, else what the torrent is doing.
+// The status in a full row's status line: the error if there is one, else what the torrent is doing.
 // `message` refers to `tor`.
 [[nodiscard]] TorrentStatus torrent_status(Torrent const& tor TR_LIFETIMEBOUND) noexcept;
 
@@ -126,12 +128,34 @@ struct TorrentProgress {
 // `None` unless the torrent is downloading or seeding.
 [[nodiscard]] TransferIndicator transfer_indicator(Torrent const& tor) noexcept;
 
-// A full row's progress line.
+// The progress in a full row's progress line.
 [[nodiscard]] TorrentProgress torrent_progress(Torrent const& tor);
 
 // Whether a row tells the time left, `Torrent::eta()`: while the torrent downloads,
 // or while it seeds toward a ratio goal.
 [[nodiscard]] bool shows_time_left(Torrent const& tor);
+
+// A part of a row's line of text. A client turns each part into its text
+// and joins a line's parts with its separator.
+enum class RowPart : uint8_t {
+    Status, // `torrent_status()`
+    CompactStatus, // `compact_torrent_status()`
+    Progress, // `torrent_progress()`
+    Transfer, // `transfer_indicator()`
+    TimeLeft, // `Torrent::eta()`
+};
+
+using RowParts = small::max_size_vector<RowPart, 3>;
+
+// A full row's progress line: the progress, then the time left if `shows_time_left()`.
+[[nodiscard]] RowParts progress_line(Torrent const& tor);
+
+// A full row's status line: the status, then the transfer indicator unless it is `None`.
+[[nodiscard]] RowParts status_line(Torrent const& tor);
+
+// A compact row's text: the transfer indicator unless it is `None`, the compact status,
+// then the time left if `shows_time_left()`.
+[[nodiscard]] RowParts compact_line(Torrent const& tor);
 
 // The state that a details dialog shows for `torrents`: one of `Paused`, `SeedingComplete`,
 // the queued phrases, `Verifying`, `Downloading` or `Seeding`.
@@ -171,5 +195,12 @@ inline constexpr auto TorrentProgressFields = Torrent::effective_seed_ratio_fiel
 
 // plus `Torrent::eta()`
 inline constexpr auto ShowsTimeLeftFields = Torrent::is_seeding_toward_ratio_fields() | Torrent::fields<TR_KEY_eta>();
+
+// plus the fields that each part's text reads
+inline constexpr auto ProgressLineFields = TorrentProgressFields | ShowsTimeLeftFields;
+
+inline constexpr auto StatusLineFields = TorrentStatusFields | TransferIndicatorFields;
+
+inline constexpr auto CompactLineFields = TransferIndicatorFields | CompactTorrentStatusFields | ShowsTimeLeftFields;
 
 } // namespace tr::app
