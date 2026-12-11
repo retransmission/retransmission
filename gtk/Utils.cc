@@ -54,19 +54,22 @@
 
 #include <fmt/format.h>
 
+#include <cmath> // std::isfinite(), std::pow(), std::round()
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stack>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #include <gtk/gtk.h>
 
 #include <gdk/gdk.h>
 
-#if GTK_CHECK_VERSION(4, 0, 0) && defined(GDK_WINDOWING_X11)
-#include <optional>
+#include <glib.h> // g_strtod(), g_unichar_*()
 
+#if GTK_CHECK_VERSION(4, 0, 0) && defined(GDK_WINDOWING_X11)
 #include <gdk/x11/gdkx.h>
 #endif
 
@@ -731,6 +734,73 @@ void gtr_widget_on_focus_leave(Gtk::Widget& widget, std::function<void()> const&
 #else
     widget.add_events(Gdk::FOCUS_CHANGE_MASK);
     widget.signal_focus_out_event().connect_notify(sigc::hide<0>(callback));
+#endif
+}
+
+std::optional<double> gtr_spin_parse_number(Glib::ustring const& text)
+{
+    auto const stripped = std::string{ tr_strv_strip(text.raw()) };
+    if (stripped.empty()) {
+        return {};
+    }
+
+    // in the C locale's or the user's format, e.g. "1.5" or "1,5"
+    char* end = nullptr;
+    if (auto const value = g_strtod(stripped.c_str(), &end); *end == '\0') {
+        return std::isfinite(value) ? std::optional{ value } : std::nullopt;
+    }
+
+    // a whole number in the locale's digits, which GTK's own parser reads too
+    auto const digits = Glib::ustring{ stripped };
+    auto it = digits.begin();
+    auto const negative = *it == '-';
+    if (negative) {
+        ++it;
+    }
+    if (it == digits.end()) {
+        return {};
+    }
+
+    auto value = 0.0;
+    for (; it != digits.end(); ++it) {
+        if (g_unichar_isdigit(*it) == FALSE) {
+            return {};
+        }
+        value = (value * 10) + g_unichar_digit_value(*it);
+    }
+    return negative ? -value : value;
+}
+
+double gtr_spin_round(Gtk::SpinButton const& spin, double const value) noexcept
+{
+    auto const scale = std::pow(10.0, spin.get_digits());
+    return std::round(value * scale) / scale;
+}
+
+sigc::connection gtr_spin_on_input(Gtk::SpinButton& spin, TrSpinTextParser parse)
+{
+    // what an `input` handler returns
+    static constexpr int Parsed = TRUE;
+    static constexpr int Rejected = IF_GTKMM4(Gtk::SpinButton::INPUT_ERROR, Gtk::INPUT_ERROR);
+
+    auto on_input = [&spin, parse = std::move(parse)](double& value) {
+        if (auto const parsed = parse(spin.get_text())) {
+            value = gtr_spin_round(spin, *parsed); // so the spin holds what it shows
+            return Parsed;
+        }
+
+        // GTK sets the spin to `value` even after an error: to its own value, which it then shows again
+        value = spin.get_value();
+        return Rejected;
+    };
+
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    return spin.signal_input().connect(on_input, false);
+#else
+    return spin.signal_input().connect(
+        // NOLINTNEXTLINE(readability-non-const-parameter): on_input() writes through it
+        [on_input = std::move(on_input)](double* const value) { return on_input(*value); },
+        false);
 #endif
 }
 

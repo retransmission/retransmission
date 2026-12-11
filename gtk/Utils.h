@@ -14,6 +14,7 @@
 #include <gtkmm/combobox.h>
 #include <gtkmm/entry.h>
 #include <gtkmm/label.h>
+#include <gtkmm/spinbutton.h>
 #include <gtkmm/textbuffer.h>
 #include <gtkmm/textview.h>
 #include <gtkmm/treeview.h>
@@ -32,6 +33,8 @@
 #include <gtkmm/listview.h>
 #endif
 
+#include <sigc++/connection.h>
+
 #include <fmt/format.h>
 
 #include <algorithm>
@@ -41,6 +44,7 @@
 #include <ctime>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -140,6 +144,21 @@ void gtr_widget_set_visible(Gtk::Widget& widget, bool is_visible);
 
 // runs `callback` whenever keyboard focus leaves `widget`
 void gtr_widget_on_focus_leave(Gtk::Widget& widget, std::function<void()> const& callback);
+
+// The number a spin's text shows, or nullopt unless all of the text is one.
+// Reads the locale's decimal point and digits, as GTK's own parser does;
+// that parser would take 3 from "3o", and 0 from "abc" or from empty text.
+[[nodiscard]] std::optional<double> gtr_spin_parse_number(Glib::ustring const& text);
+
+// `value` rounded to the digits `spin` shows
+[[nodiscard]] double gtr_spin_round(Gtk::SpinButton const& spin, double value) noexcept;
+
+using TrSpinTextParser = std::function<std::optional<double>(Glib::ustring const&)>;
+
+// Makes `spin` read its text with `parse`, as GTK does on Enter, on focus-out, and before an arrow steps it.
+// A number is rounded to the digits the spin shows. Text that `parse` rejects is no edit:
+// the spin keeps its value and shows it again.
+sigc::connection gtr_spin_on_input(Gtk::SpinButton& spin, TrSpinTextParser parse = gtr_spin_parse_number);
 
 void gtr_window_set_skip_taskbar_hint(Gtk::Window& window, bool value);
 void gtr_window_set_urgency_hint(Gtk::Window& window, bool value);
