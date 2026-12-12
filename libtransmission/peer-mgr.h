@@ -17,6 +17,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility> // std::pair
 #include <vector>
 
 #include "libtransmission/blocklist.h"
@@ -706,6 +707,9 @@ void tr_peerMgrStopBandwidthTimer(tr_peerMgr* manager);
 // For tests. Counts the senders now, instead of within the last quarter second, and keeps the
 // count for the requests that follow.
 [[nodiscard]] tr_peerMgrSenders tr_peerMgrCountSenders(tr_peerMgr* manager);
+
+// For tests. The peers a new list of outbound dials would hold, the first to be dialed first.
+[[nodiscard]] std::vector<std::pair<tr_torrent_id_t, tr_socket_address>> tr_peerMgrOutboundCandidates(tr_peerMgr* manager);
 } // namespace tr::detail
 
 void tr_peerMgrAddIncoming(tr_peerMgr* manager, std::shared_ptr<tr_peer_socket> socket);
