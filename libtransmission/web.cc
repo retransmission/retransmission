@@ -121,9 +121,31 @@ struct MultiPoolNode {
     tr_web::BindAddresses bind_addresses;
 };
 
+// Whether libcurl was built with both a default CURLOPT_CAINFO and a default CURLOPT_CAPATH
+[[nodiscard]] bool has_default_ca_file_and_path(CURL* const easy) noexcept
+{
+#if LIBCURL_VERSION_NUM >= 0x075400 /* 7.84.0 */
+    char* file = nullptr;
+    char* path = nullptr;
+    return curl_easy_getinfo(easy, CURLINFO_CAINFO, &file) == CURLE_OK && file != nullptr &&
+        curl_easy_getinfo(easy, CURLINFO_CAPATH, &path) == CURLE_OK && path != nullptr;
+#else
+    (void)easy;
+    return false;
+#endif
+}
+
 } // namespace curl_helpers
 
 #if defined(_WIN32) && defined(WITH_OPENSSL)
+// libcurl 8.3+ gives each new SSL_CTX the X509_STORE it caches per multi handle
+// before calling ssl_context_func(). This ex_data slot marks a store that already holds the system certs.
+[[nodiscard]] int system_certs_added_index() noexcept
+{
+    static int const index = X509_STORE_get_ex_new_index(0, nullptr, nullptr, nullptr, nullptr);
+    return index;
+}
+
 CURLcode ssl_context_func(CURL* /*curl*/, void* ssl_ctx, void* /*user_data*/)
 {
     auto* const cert_store = SSL_CTX_get_cert_store(static_cast<SSL_CTX*>(ssl_ctx));
@@ -136,14 +158,21 @@ CURLcode ssl_context_func(CURL* /*curl*/, void* ssl_ctx, void* /*user_data*/)
         return CURLE_OK;
     }
 
+    auto const added_index = system_certs_added_index();
+    if (added_index >= 0 && X509_STORE_get_ex_data(cert_store, added_index) != nullptr) {
+        return CURLE_OK;
+    }
+
     static auto constexpr SysStoreNames = std::to_array<LPCWSTR>({
         L"CA",
         L"ROOT",
     });
 
+    auto all_added = true;
     for (auto& sys_store_name : SysStoreNames) {
         auto* const sys_cert_store = CertOpenSystemStoreW(0, sys_store_name);
         if (sys_cert_store == nullptr) {
+            all_added = false;
             continue;
         }
 
@@ -166,6 +195,11 @@ CURLcode ssl_context_func(CURL* /*curl*/, void* ssl_ctx, void* /*user_data*/)
         }
 
         CertCloseStore(sys_cert_store, 0);
+    }
+
+    // leave a store unmarked if a system store failed to open, so the next SSL_CTX retries
+    if (added_index >= 0 && all_added) {
+        (void)X509_STORE_set_ex_data(cert_store, added_index, cert_store);
     }
 
     return CURLE_OK;
@@ -706,6 +740,13 @@ public:
         } else if (!std::empty(curl_ca_bundle)) {
             (void)curl_easy_setopt(e, CURLOPT_CAINFO, curl_ca_bundle.c_str());
         } else {
+            // libcurl skips its CA cache when a CA path is set (OpenSSL before 8.23, GnuTLS),
+            // so every new connection would reload the CA file. Trust the built-in CA file alone:
+            // Debian and Ubuntu default to both, and update-ca-certificates writes the same CAs to each.
+            if (curl_helpers::has_default_ca_file_and_path(e)) {
+                (void)curl_easy_setopt(e, CURLOPT_CAPATH, nullptr);
+            }
+
 #if defined(_WIN32) && defined(WITH_OPENSSL)
             (void)curl_easy_setopt(e, CURLOPT_SSL_CTX_FUNCTION, ssl_context_func);
 #endif
@@ -716,6 +757,9 @@ public:
             (void)curl_easy_setopt(e, CURLOPT_PROXY_SSL_VERIFYPEER, 0L);
         } else if (!std::empty(curl_ca_bundle)) {
             (void)curl_easy_setopt(e, CURLOPT_PROXY_CAINFO, curl_ca_bundle.c_str());
+        } else if (curl_helpers::has_default_ca_file_and_path(e)) {
+            // same CA cache fix as CURLOPT_CAPATH above: HTTPS proxies get the same built-in CA file and path
+            (void)curl_easy_setopt(e, CURLOPT_PROXY_CAPATH, nullptr);
         }
 
         if (auto const& ua = user_agent; !std::empty(ua)) {
