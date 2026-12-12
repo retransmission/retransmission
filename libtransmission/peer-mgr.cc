@@ -309,6 +309,13 @@ void tr_peer_info::update_canonical_priority()
 namespace
 {
 
+// Whether `tor` has pieces left to get and may get them.
+// The peer manager puts such a torrent's dials ahead of any other torrent's.
+[[nodiscard]] constexpr bool is_downloading(tr_torrent const& tor) noexcept
+{
+    return !tor.is_done() && tor.client_can_download();
+}
+
 /* better goes first */
 constexpr struct {
     [[nodiscard]] constexpr static int compare(tr_peer_info const& a, tr_peer_info const& b) noexcept // <=>
@@ -2783,6 +2790,11 @@ namespace connect_helpers
     auto i = uint64_t{};
     auto score = uint64_t{};
 
+    // Prefer downloading torrents. This is the first key so that no number of
+    // other torrents' peers can hold back a download's.
+    i = is_downloading(*tor) ? 0U : 1U;
+    score = addValToKey(score, 1U, i);
+
     /* prefer peers we've exchanged piece data with, or never tried, over other peers. */
     i = peer_info.fruitless_connection_count() != 0U ? 1U : 0U;
     score = addValToKey(score, 1U, i);
@@ -2814,10 +2826,6 @@ namespace connect_helpers
 
     // prefer recently-started torrents
     i = tor->started_recently(now) ? 0 : 1;
-    score = addValToKey(score, 1U, i);
-
-    /* prefer torrents we're downloading with */
-    i = tor->is_done() ? 1 : 0;
     score = addValToKey(score, 1U, i);
 
     /* prefer peers that are known to be connectible */
@@ -2927,7 +2935,7 @@ void initiate_connection(tr_peerMgr* mgr, tr_swarm* s, tr_peer_info& peer_info)
     peer_info.reset_holepunch_attempts();
 
     // Allow downloading torrents to "steal" connection slots
-    if (tr_peer_socket::limit_reached(session) && s->tor->is_done()) {
+    if (tr_peer_socket::limit_reached(session) && !is_downloading(*s->tor)) {
         return;
     }
 
@@ -2994,7 +3002,7 @@ bool connect_holepunch(tr_torrent* tor, tr_socket_address const& endpoint)
         return false;
     }
 
-    if (tr_peer_socket::limit_reached(session) && tor->is_done()) {
+    if (tr_peer_socket::limit_reached(session) && !is_downloading(*tor)) {
         tr_logAddTraceTor(
             tor,
             fmt::format("BEP 55: session peer limit reached, skipping holepunch connect to {}", endpoint.display_name()));
@@ -3094,6 +3102,16 @@ void tr_peerMgr::make_new_peer_connections()
 
     // remove the N candidates that we just consumed
     candidates.resize(std::size(candidates) - n_this_pass);
+}
+
+std::vector<std::pair<tr_torrent_id_t, tr_socket_address>> tr::detail::tr_peerMgrOutboundCandidates(tr_peerMgr* const manager)
+{
+    using namespace connect_helpers;
+
+    auto const lock = manager->unique_lock();
+    auto candidates = tr_peerMgr::OutboundCandidates{};
+    get_peer_candidates(manager->session->peerLimit(), manager->torrents_, candidates);
+    return { std::rbegin(candidates), std::rend(candidates) };
 }
 
 void HandshakeMediator::set_utp_failed(tr_sha1_digest_t const& info_hash, tr_socket_address const& socket_address)
