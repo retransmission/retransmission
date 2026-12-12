@@ -757,6 +757,9 @@ public:
             (void)curl_easy_setopt(e, CURLOPT_PROXY_SSL_VERIFYPEER, 0L);
         } else if (!std::empty(curl_ca_bundle)) {
             (void)curl_easy_setopt(e, CURLOPT_PROXY_CAINFO, curl_ca_bundle.c_str());
+        } else if (curl_helpers::has_default_ca_file_and_path(e)) {
+            // same CA cache fix as CURLOPT_CAPATH above: HTTPS proxies get the same built-in CA file and path
+            (void)curl_easy_setopt(e, CURLOPT_PROXY_CAPATH, nullptr);
         }
 
         if (auto const& ua = user_agent; !std::empty(ua)) {
