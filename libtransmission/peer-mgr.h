@@ -514,7 +514,7 @@ private:
         // otherwise, the interval depends on how many times we've tried
         // and failed to connect to the peer. Penalize peers that were
         // unreachable the last time we tried
-        auto step = num_consecutive_fruitless_;
+        auto step = size_t{ num_consecutive_fruitless_ }; // wider than the count, so adding the penalty can't wrap
         if (unreachable) {
             step += 2;
         }
