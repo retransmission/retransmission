@@ -304,6 +304,33 @@ TEST_F(TorrentMetainfoTest, saveAnnounceList)
     EXPECT_EQ(saved.info_dict_offset(), tm.info_dict_offset());
 }
 
+// The info dict's keys aren't sorted. A tracker edit, which rewrites the
+// file, keeps the info dict's bytes, and with them the info hash.
+TEST_F(TorrentMetainfoTest, saveAnnounceListKeepsTheInfoDictsBytes)
+{
+    auto const hash = std::string(std::tuple_size_v<tr_sha1_digest_t>, 'h');
+    auto const filename = tr_pathbuf{ sandboxDir(), "/unsorted.torrent"sv };
+    auto const benc = fmt::format("d4:infod6:pieces20:{:s}6:lengthi1e4:name1:a12:piece lengthi16384eee", hash);
+    auto error = tr_error{};
+    ASSERT_TRUE(tr_file_save(filename.sv(), benc, &error)) << error;
+
+    auto tm = tr_torrent_metainfo{};
+    ASSERT_TRUE(tm.parse_torrent_file(filename.sv()));
+    EXPECT_TRUE(tm.announce_list().add("https://example.com/announce"sv, 0));
+    EXPECT_TRUE(tm.save_announce_list(filename.sv(), &error)) << error;
+
+    auto saved = tr_torrent_metainfo{};
+    ASSERT_TRUE(saved.parse_torrent_file(filename.sv()));
+    EXPECT_EQ(tm.info_hash(), saved.info_hash());
+    EXPECT_EQ(1U, std::size(saved.announce_list()));
+    EXPECT_EQ(saved.info_dict_offset(), tm.info_dict_offset());
+
+    auto const empty_filename = tr_pathbuf{ sandboxDir(), "/empty.torrent"sv };
+    ASSERT_TRUE(tr_file_save(empty_filename.sv(), ""sv, &error)) << error;
+    EXPECT_FALSE(tm.save_announce_list(empty_filename.sv(), &error));
+    EXPECT_TRUE(error);
+}
+
 TEST_F(TorrentMetainfoTest, magnetInfoHash)
 {
     // compatibility with magnet torrents created by Transmission <= 3.0
