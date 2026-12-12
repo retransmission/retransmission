@@ -37,6 +37,7 @@
 #include <libtransmission/torrent.h>
 #include <libtransmission/tr-strbuf.h>
 #include <libtransmission/types.h>
+#include <libtransmission/utils.h> // tr_time()
 #include <libtransmission/variant.h>
 
 #include "test-fixtures.h"
@@ -157,9 +158,9 @@ protected:
         return { *tr_address::from_string("192.0.2.1"), tr_port::from_host(next_port_++) };
     }
 
-    // Tells `tor` about `n` peers that nobody has dialed.
-    // Nobody will: the tests read the list of dials, so this stops the pulse that dials them.
-    void addPeers(tr_torrent* const tor, size_t const n)
+    // Tells `tor` about `n` peers that nobody has dialed. Returns their addresses.
+    // Nobody will dial them: the tests read the list of dials, so this stops the pulse that dials them.
+    std::vector<tr_socket_address> addPeers(tr_torrent* const tor, size_t const n)
     {
         auto pex = std::vector<tr_pex>{};
         std::ranges::generate_n(std::back_inserter(pex), n, [this] { return tr_pex{ nextAddress() }; });
@@ -167,6 +168,10 @@ protected:
             tr::detail::tr_peerMgrStopBandwidthTimer(peerManager());
             EXPECT_EQ(std::size(pex), tr_peerMgrAddPex(tor, TR_PEER_FROM_TRACKER, pex));
         });
+
+        auto addresses = std::vector<tr_socket_address>{};
+        std::ranges::transform(pex, std::back_inserter(addresses), &tr_pex::socket_address);
+        return addresses;
     }
 
     [[nodiscard]] static size_t peerCount(tr_torrent const* const tor)
@@ -277,15 +282,19 @@ protected:
         }
     }
 
+    // The dials a new list holds, the first to be dialed first.
+    [[nodiscard]] std::vector<std::pair<tr_torrent_id_t, tr_socket_address>> dialList()
+    {
+        auto list = std::vector<std::pair<tr_torrent_id_t, tr_socket_address>>{};
+        blockingRunInSessionThread([this, &list] { list = tr::detail::tr_peerMgrOutboundCandidates(peerManager()); });
+        return list;
+    }
+
     // The torrent of each dial a new list holds, the first to be dialed first.
     [[nodiscard]] std::vector<tr_torrent_id_t> dialOrder()
     {
         auto ids = std::vector<tr_torrent_id_t>{};
-        blockingRunInSessionThread([this, &ids] {
-            std::ranges::copy(
-                std::views::keys(tr::detail::tr_peerMgrOutboundCandidates(peerManager())),
-                std::back_inserter(ids));
-        });
+        std::ranges::copy(std::views::keys(dialList()), std::back_inserter(ids));
         return ids;
     }
 
@@ -486,6 +495,31 @@ TEST_F(PeerMgrTest, torrentIsDialedForNoMorePeersThanItHasFreeSlots)
     addPeers(download, 5U);
 
     EXPECT_EQ(dials({ { download, 2U } }), dialOrder());
+}
+
+TEST_F(PeerMgrTest, holePunchRetryIsDialedAheadOfUntriedPeers)
+{
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    auto const addresses = addPeers(download, 3U);
+    auto const& punched = addresses[1];
+
+    // what a hole punch that didn't connect leaves behind
+    blockingRunInSessionThread([download, &punched] {
+        auto const info = tr::detail::tr_peerMgrKnownPeer(download, punched);
+        ASSERT_TRUE(info);
+        info->on_holepunch_attempt();
+        info->on_fruitless_connection();
+        info->set_connection_attempt_time(tr_time());
+    });
+    auto list = dialList();
+    ASSERT_FALSE(std::empty(list));
+    EXPECT_EQ(punched, list.front().second);
+
+    // The retry is also the one dial that a torrent with one free slot gets.
+    blockingRunInSessionThread([download] { tr_torrentSetPeerLimit(download, 1U); });
+    list = dialList();
+    ASSERT_EQ(1U, std::size(list));
+    EXPECT_EQ(punched, list.front().second);
 }
 
 TEST_F(PeerMgrTcpTest, dialsInFlightTakeATorrentsFreeSlots)

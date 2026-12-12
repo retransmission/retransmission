@@ -2797,6 +2797,11 @@ namespace connect_helpers
     auto i = uint64_t{};
     auto score = uint64_t{};
 
+    // BEP 55: a failed hole punch is retried while the NAT mapping it opened still stands,
+    // so the retry goes ahead of every other peer.
+    i = peer_info.is_holepunch_attempt() ? 0U : 1U;
+    score = addValToKey(score, 1U, i);
+
     /* prefer peers we've exchanged piece data with, or never tried, over other peers. */
     i = peer_info.fruitless_connection_count() != 0U ? 1U : 0U;
     score = addValToKey(score, 1U, i);
@@ -3202,6 +3207,12 @@ std::vector<std::pair<tr_torrent_id_t, tr_socket_address>> tr::detail::tr_peerMg
     auto candidates = tr_peerMgr::OutboundCandidates{};
     get_peer_candidates(*manager->session, manager->torrents_, candidates);
     return { std::rbegin(candidates), std::rend(candidates) };
+}
+
+std::shared_ptr<tr_peer_info> tr::detail::tr_peerMgrKnownPeer(tr_torrent const* const tor, tr_socket_address const& address)
+{
+    auto const lock = tor->swarm->unique_lock();
+    return tor->swarm->get_existing_peer_info(address);
 }
 
 void HandshakeMediator::set_utp_failed(tr_sha1_digest_t const& info_hash, tr_socket_address const& socket_address)

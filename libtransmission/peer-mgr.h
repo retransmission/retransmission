@@ -713,6 +713,9 @@ void tr_peerMgrStopBandwidthTimer(tr_peerMgr* manager);
 
 // For tests. The peers a new list of outbound dials would hold, the first to be dialed first.
 [[nodiscard]] std::vector<std::pair<tr_torrent_id_t, tr_socket_address>> tr_peerMgrOutboundCandidates(tr_peerMgr* manager);
+
+// For tests. What `tor` knows about the peer at `address`, or nullptr if it doesn't know the peer.
+[[nodiscard]] std::shared_ptr<tr_peer_info> tr_peerMgrKnownPeer(tr_torrent const* tor, tr_socket_address const& address);
 } // namespace tr::detail
 
 void tr_peerMgrAddIncoming(tr_peerMgr* manager, std::shared_ptr<tr_peer_socket> socket);
