@@ -25,6 +25,7 @@
 namespace tr::app
 {
 
+class Prefs;
 class Session;
 
 // One .torrent made from local data, as a client's New Torrent dialog makes it: planned from the file
@@ -63,6 +64,20 @@ public:
         tr_error error; // if `Failed`: from hashing, `ECANCELED`, or from saving
     };
 
+    // what a torrent shares: one file, or a folder and the files under it
+    enum class DataKind : uint8_t {
+        File,
+        Folder,
+    };
+
+    // What `path`, e.g. one dropped on a New Torrent dialog, would share:
+    // nothing unless it is a regular file or a folder.
+    [[nodiscard]] static std::optional<DataKind> data_kind(std::string_view path);
+
+    // The folder a New Torrent dialog offers for the .torrent: the one the last `start()` used, while it
+    // is still a folder; else `desktop_dir`, the toolkit's Desktop folder, if it is one; else the home folder.
+    [[nodiscard]] static std::string destination_dir(Prefs const& prefs, std::string_view desktop_dir);
+
     // Plans a torrent of `top`, the file or folder to share: its files, and a default piece size.
     // `timer_maker` must outlive this object.
     TorrentCreator(std::string_view top, tr::TimerMaker& timer_maker);
@@ -90,8 +105,9 @@ public:
 
     // Applies `choices` and starts hashing, cancelling any run that is still hashing.
     // Starts nothing if a line of `choices.trackers` can't be taken, and returns that line.
-    // The run saves the .torrent as `<name>.torrent` in `choices.destination_dir` once hashing ends.
-    [[nodiscard]] std::optional<tr_announce_list::ParseError> start(Choices const& choices);
+    // Otherwise `prefs` keeps `choices.destination_dir` for the next dialog's `destination_dir()`,
+    // and the run saves the .torrent as `<name>.torrent` in `choices.destination_dir` once hashing ends.
+    [[nodiscard]] std::optional<tr_announce_list::ParseError> start(Choices const& choices, Prefs& prefs);
 
     [[nodiscard]] constexpr Progress const& progress() const noexcept
     {
@@ -100,6 +116,13 @@ public:
 
     // Stops a run that is still hashing: it saves nothing, and its progress ends in `Failed` with `ECANCELED`.
     void cancel() noexcept;
+
+    // Whether a New Torrent dialog closes when the user dismisses this run's progress: the run saved
+    // its .torrent. After a failed or cancelled run, the dialog stays open to try again.
+    [[nodiscard]] constexpr bool should_close_dialog() const noexcept
+    {
+        return progress_.state == Progress::State::Saved;
+    }
 
     // whether `seed()` may add the run's torrent to `session`: the torrent was saved,
     // and `session` can reach the data it was made from

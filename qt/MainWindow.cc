@@ -8,7 +8,10 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cstddef>
+#include <iterator>
 #include <memory>
+#include <string>
 #include <tuple>
 #include <utility>
 
@@ -31,9 +34,10 @@
 #include "libtransmission/magnet-metainfo.h"
 #include "libtransmission/version.h"
 
+#include "libtransmission-app/limit-menu.h"
 #include "libtransmission-app/open-path.h"
-#include "libtransmission-app/option-ranges.h"
 #include "libtransmission-app/remove-prompt.h"
+#include "libtransmission-app/torrent-actions.h"
 #include "libtransmission-app/torrent.h"
 
 #include "AboutDialog.h"
@@ -238,18 +242,12 @@ MainWindow::MainWindow(Session& session, Prefs& prefs, TorrentModel& model, bool
         TR_KEY_main_window_is_maximized, //
         TR_KEY_main_window_x, //
         TR_KEY_read_clipboard, //
-        TR_KEY_seed_ratio_limit, //
-        TR_KEY_seed_ratio_limited, //
         TR_KEY_show_filterbar, //
         TR_KEY_show_notification_area_icon, //
         TR_KEY_show_statusbar, //
         TR_KEY_show_toolbar, //
         TR_KEY_sort_mode, //
         TR_KEY_sort_reversed, //
-        TR_KEY_speed_limit_down, //
-        TR_KEY_speed_limit_down_enabled, //
-        TR_KEY_speed_limit_up, //
-        TR_KEY_speed_limit_up_enabled, //
         TR_KEY_statusbar_stats, //
     });
     for (auto const key : InitKeys) {
@@ -319,111 +317,56 @@ void MainWindow::initStatusBar()
 
 QMenu* MainWindow::createOptionsMenu()
 {
-    auto const init_speed_sub_menu =
-        [this](QMenu* menu, QAction*& off_action, QAction*& on_action, tr_quark pref, tr_quark enabled_pref) {
-            auto const set_enabled = [this, enabled_pref](bool enabled) {
-                prefs_.set(enabled_pref, enabled);
-            };
-            auto const set_limit = [this, pref, enabled_pref](int limit) {
-                prefs_.set(pref, limit);
-                prefs_.set(enabled_pref, true);
-            };
-            int const current_value = prefs_.get<int>(pref);
+    auto* const menu = new QMenu{ this };
 
+    // Fills a limit's submenu. When it opens, it checks its off or on item,
+    // and `word_on_text` words the on item's text from the limit's text.
+    auto const init_limit_sub_menu =
+        [this](QMenu* const sub_menu, QString const& off_text, tr::app::LimitMenu const limit_menu, auto const word_on_text) {
             // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
-            auto* action_group = new QActionGroup{ this };
-
-            off_action = menu->addAction(tr("Unlimited"));
-            off_action->setCheckable(true);
-            action_group->addAction(off_action);
-            connect(off_action, &QAction::triggered, this, [set_enabled](bool is_checked) {
-                if (is_checked) {
-                    set_enabled(false);
-                }
-            });
-
-            on_action = menu->addAction(
-                TR_FORMAT("Limited at {speed}", fmt::arg("speed", Speed{ current_value, Speed::Units::KByps }.toQstring())));
-            on_action->setCheckable(true);
-            action_group->addAction(on_action);
-            connect(on_action, &QAction::triggered, this, [set_limit, current_value](bool is_checked) {
-                if (is_checked) {
-                    set_limit(current_value);
-                }
-            });
-
-            menu->addSeparator();
-
-            for (auto const kbyps : tr::app::StockSpeedLimits) {
-                auto* const action = menu->addAction(Speed{ kbyps, Speed::Units::KByps }.toQstring());
-                connect(action, &QAction::triggered, this, [set_limit, kbyps] { set_limit(kbyps); });
+            auto* const action_group = new QActionGroup{ this };
+            auto* const off_action = sub_menu->addAction(off_text);
+            auto* const on_action = sub_menu->addAction(QString{});
+            for (auto* const action : std::array{ off_action, on_action }) {
+                action->setCheckable(true);
+                action_group->addAction(action);
             }
+            connect(action_group, &QActionGroup::triggered, this, [this, limit_menu, on_action](QAction const* const action) {
+                limit_menu.set_limited(prefs_, action == on_action);
+            });
+
+            sub_menu->addSeparator();
+
+            for (size_t index = 0; auto const& text : limit_menu.stock_texts()) {
+                auto* const action = sub_menu->addAction(QString::fromStdString(text));
+                connect(action, &QAction::triggered, this, [this, limit_menu, stock_index = index++] {
+                    limit_menu.choose_stock(prefs_, stock_index);
+                });
+            }
+
+            connect(sub_menu, &QMenu::aboutToShow, this, [this, limit_menu, word_on_text, off_action, on_action] {
+                on_action->setText(word_on_text(limit_menu.limit_text(prefs_)));
+                (limit_menu.is_limited(prefs_) ? on_action : off_action)->setChecked(true);
+            });
         };
 
-    auto const init_seed_ratio_sub_menu =
-        [this](QMenu* menu, QAction*& off_action, QAction*& on_action, tr_quark pref, tr_quark enabled_pref) {
-            auto const set_enabled = [this, enabled_pref](bool enabled) {
-                prefs_.set(enabled_pref, enabled);
-            };
-            auto const set_ratio = [this, pref, enabled_pref](double ratio) {
-                prefs_.set(pref, ratio);
-                prefs_.set(enabled_pref, true);
-            };
-            auto const current_value = prefs_.get<double>(pref);
-
-            auto* action_group = new QActionGroup{ this };
-
-            off_action = menu->addAction(tr("Seed Forever"));
-            off_action->setCheckable(true);
-            action_group->addAction(off_action);
-            connect(off_action, &QAction::triggered, this, [set_enabled](bool is_checked) {
-                if (is_checked) {
-                    set_enabled(false);
-                }
-            });
-
-            on_action = menu->addAction(TR_FORMAT(
-                "Stop at Ratio ({ratio})",
-                fmt::arg("ratio", tr::Values::Ratio::from_double(current_value).to_string())));
-            on_action->setCheckable(true);
-            action_group->addAction(on_action);
-            connect(on_action, &QAction::triggered, this, [set_ratio, current_value](bool is_checked) {
-                if (is_checked) {
-                    set_ratio(current_value);
-                }
-            });
-
-            menu->addSeparator();
-
-            for (double const i : tr::app::StockSeedRatioLimits) {
-                QAction* action = menu->addAction(QString::fromStdString(tr::Values::Ratio::from_double(i).to_string()));
-                connect(action, &QAction::triggered, this, [set_ratio, i] { set_ratio(i); });
-            }
-        };
-
-    auto* menu = new QMenu{ this };
-
-    init_speed_sub_menu(
+    auto const limited_at = [](std::string const& speed) {
+        return TR_FORMAT("Limited at {speed}", fmt::arg("speed", speed));
+    };
+    init_limit_sub_menu(
         menu->addMenu(tr("Limit Download Speed")),
-        dlimit_off_action_,
-        dlimit_on_action_,
-        TR_KEY_speed_limit_down,
-        TR_KEY_speed_limit_down_enabled);
-    init_speed_sub_menu(
-        menu->addMenu(tr("Limit Upload Speed")),
-        ulimit_off_action_,
-        ulimit_on_action_,
-        TR_KEY_speed_limit_up,
-        TR_KEY_speed_limit_up_enabled);
+        tr("Unlimited"),
+        tr::app::DownloadSpeedLimitMenu,
+        limited_at);
+    init_limit_sub_menu(menu->addMenu(tr("Limit Upload Speed")), tr("Unlimited"), tr::app::UploadSpeedLimitMenu, limited_at);
 
     menu->addSeparator();
 
-    init_seed_ratio_sub_menu(
+    init_limit_sub_menu(
         menu->addMenu(tr("Stop Seeding at Ratio")),
-        ratio_off_action_,
-        ratio_on_action_,
-        TR_KEY_seed_ratio_limit,
-        TR_KEY_seed_ratio_limited);
+        tr("Seed Forever"),
+        tr::app::SeedRatioLimitMenu,
+        [](std::string const& ratio) { return TR_FORMAT("Stop at Ratio ({ratio})", fmt::arg("ratio", ratio)); });
 
     return menu;
 }
@@ -513,7 +456,6 @@ void MainWindow::openProperties()
 void MainWindow::setLocation()
 {
     auto* d = new RelocateDialog{ session_, getSelectedTorrents(), this };
-    d->setAttribute(Qt::WA_DeleteOnClose, true);
     d->show();
 }
 
@@ -571,8 +513,9 @@ void MainWindow::openFolder()
 
 void MainWindow::copyMagnetLinkToClipboard()
 {
-    int const id(*getSelectedTorrents().begin());
-    session_.copyMagnetLinkToClipboard(id);
+    if (auto const ids = getSelectedTorrents(); !std::empty(ids)) {
+        session_.copyMagnetLinkToClipboard(*std::begin(ids));
+    }
 }
 
 void MainWindow::openStats()
@@ -739,83 +682,34 @@ void MainWindow::refreshTorrentViewHeader()
 
 void MainWindow::refreshActionSensitivity()
 {
-    auto const* model = ui_.listView->model();
-    auto const* selection_model = ui_.listView->selectionModel();
-    auto const row_count = model->rowCount();
+    auto ids = getSelectedTorrents();
+    auto const actions = tr::app::torrent_actions(session_, ids, time(nullptr));
 
-    // count how many torrents are selected, paused, etc
-    auto selected = int{};
-    auto selected_and_can_announce = int{};
-    auto selected_and_paused = int{};
-    auto selected_and_queued = int{};
-    auto selected_with_metadata = int{};
-    auto selected_and_openable = int{};
-    auto const now = time(nullptr);
-    for (auto const& row : selection_model->selectedRows()) {
-        auto const* const tor = model->data(row, TorrentModel::TorrentRole).value<tr::app::Torrent const*>();
-        if (tor == nullptr) {
-            continue;
-        }
+    ui_.action_Verify->setEnabled(actions.verify);
+    ui_.action_Remove->setEnabled(actions.any_selected);
+    ui_.action_Delete->setEnabled(actions.any_selected);
+    ui_.action_Properties->setEnabled(actions.any_selected);
+    ui_.action_DeselectAll->setEnabled(actions.any_selected);
+    ui_.action_SetLocation->setEnabled(actions.any_selected);
 
-        ++selected;
+    ui_.action_OpenFolder->setEnabled(actions.open_folder);
+    ui_.action_CopyMagnetToClipboard->setEnabled(actions.copy_magnet_link);
 
-        if (tor->is_paused()) {
-            ++selected_and_paused;
-        }
+    ui_.action_SelectAll->setEnabled(actions.select_all);
+    ui_.action_StartAll->setEnabled(actions.start_all);
+    ui_.action_PauseAll->setEnabled(actions.pause_all);
+    ui_.action_Start->setEnabled(actions.start);
+    ui_.action_StartNow->setEnabled(actions.start_now);
+    ui_.action_Pause->setEnabled(actions.pause);
+    ui_.action_Announce->setEnabled(actions.reannounce);
 
-        if (tor->is_queued()) {
-            ++selected_and_queued;
-        }
-
-        if (tor->has_metadata()) {
-            ++selected_with_metadata;
-        }
-
-        if (tr::app::can_open_path(session_, *tor)) {
-            ++selected_and_openable;
-        }
-
-        if (tor->can_manual_announce_at(now)) {
-            ++selected_and_can_announce;
-        }
-    }
-
-    auto const torrents = model_.list().torrents();
-    auto const is_paused = [](auto const& tor) {
-        return tor.is_paused();
-    };
-    auto const any_paused = std::ranges::any_of(torrents, is_paused);
-    auto const any_not_paused = !std::ranges::all_of(torrents, is_paused);
-
-    auto const have_selection = selected > 0;
-    auto const have_selection_with_metadata = selected_with_metadata > 0;
-    auto const one_selection = selected == 1;
-
-    ui_.action_Verify->setEnabled(have_selection_with_metadata);
-    ui_.action_Remove->setEnabled(have_selection);
-    ui_.action_Delete->setEnabled(have_selection);
-    ui_.action_Properties->setEnabled(have_selection);
-    ui_.action_DeselectAll->setEnabled(have_selection);
-    ui_.action_SetLocation->setEnabled(have_selection);
-
-    ui_.action_OpenFolder->setEnabled(one_selection && selected_and_openable == 1);
-    ui_.action_CopyMagnetToClipboard->setEnabled(one_selection);
-
-    ui_.action_SelectAll->setEnabled(selected < row_count);
-    ui_.action_StartAll->setEnabled(any_paused);
-    ui_.action_PauseAll->setEnabled(any_not_paused);
-    ui_.action_Start->setEnabled(selected_and_paused > 0);
-    ui_.action_StartNow->setEnabled(selected_and_paused + selected_and_queued > 0);
-    ui_.action_Pause->setEnabled(selected_and_paused < selected);
-    ui_.action_Announce->setEnabled(selected > 0 && (selected_and_can_announce == selected));
-
-    ui_.action_QueueMoveTop->setEnabled(have_selection);
-    ui_.action_QueueMoveUp->setEnabled(have_selection);
-    ui_.action_QueueMoveDown->setEnabled(have_selection);
-    ui_.action_QueueMoveBottom->setEnabled(have_selection);
+    ui_.action_QueueMoveTop->setEnabled(actions.any_selected);
+    ui_.action_QueueMoveUp->setEnabled(actions.any_selected);
+    ui_.action_QueueMoveDown->setEnabled(actions.any_selected);
+    ui_.action_QueueMoveBottom->setEnabled(actions.any_selected);
 
     if (!details_dialog_.isNull()) {
-        details_dialog_->setIds(getSelectedTorrents());
+        details_dialog_->setIds(std::move(ids));
     }
 }
 
@@ -868,14 +762,14 @@ void MainWindow::refreshIcons()
 ***
 **/
 
-tr::app::TorrentList::Ids MainWindow::getSelectedTorrents(bool const with_metadata_only) const
+tr::app::TorrentList::Ids MainWindow::getSelectedTorrents() const
 {
     auto ids = tr::app::TorrentList::Ids{};
 
     for (QModelIndex const& index : ui_.listView->selectionModel()->selectedRows()) {
         auto const* const tor = index.data(TorrentModel::TorrentRole).value<tr::app::Torrent const*>();
 
-        if (tor != nullptr && (!with_metadata_only || tor->has_metadata())) {
+        if (tor != nullptr) {
             ids.push_back(tor->id());
         }
     }
@@ -941,7 +835,7 @@ void MainWindow::deleteSelected()
 
 void MainWindow::verifySelected()
 {
-    session_.verify_torrents(getSelectedTorrents(true));
+    session_.verify_torrents(getSelectedTorrents());
 }
 
 void MainWindow::reannounceSelected()
@@ -1071,34 +965,6 @@ void MainWindow::refreshPref(tr_quark const key)
 
         break;
 
-    case TR_KEY_speed_limit_down_enabled:
-        (prefs_.get<bool>(key) ? dlimit_on_action_ : dlimit_off_action_)->setChecked(true);
-        break;
-
-    case TR_KEY_speed_limit_down:
-        dlimit_on_action_->setText(
-            TR_FORMAT("Limited at {speed}", fmt::arg("speed", Speed{ prefs_.get<int>(key), Speed::Units::KByps }.toQstring())));
-        break;
-
-    case TR_KEY_speed_limit_up_enabled:
-        (prefs_.get<bool>(key) ? ulimit_on_action_ : ulimit_off_action_)->setChecked(true);
-        break;
-
-    case TR_KEY_speed_limit_up:
-        ulimit_on_action_->setText(
-            TR_FORMAT("Limited at {speed}", fmt::arg("speed", Speed{ prefs_.get<int>(key), Speed::Units::KByps }.toQstring())));
-        break;
-
-    case TR_KEY_seed_ratio_limited:
-        (prefs_.get<bool>(key) ? ratio_on_action_ : ratio_off_action_)->setChecked(true);
-        break;
-
-    case TR_KEY_seed_ratio_limit:
-        ratio_on_action_->setText(TR_FORMAT(
-            "Stop at Ratio ({ratio})",
-            fmt::arg("ratio", tr::Values::Ratio::from_double(prefs_.get<double>(key)).to_string())));
-        break;
-
     case TR_KEY_show_filterbar:
         b = prefs_.get<bool>(key);
         filter_bar_->setVisible(b);
@@ -1157,8 +1023,8 @@ void MainWindow::refreshPref(tr_quark const key)
             b = prefs_.get<bool>(TR_KEY_alt_speed_enabled);
             alt_speed_action_->setChecked(b);
             ui_.altSpeedButton->setChecked(b);
-            auto const down = Speed{ prefs_.get<int>(TR_KEY_alt_speed_down), Speed::Units::KByps }.toQstring();
-            auto const up = Speed{ prefs_.get<int>(TR_KEY_alt_speed_up), Speed::Units::KByps }.toQstring();
+            auto const down = prefs_.get<Speed>(TR_KEY_alt_speed_down).toQstring();
+            auto const up = prefs_.get<Speed>(TR_KEY_alt_speed_up).toQstring();
             ui_.altSpeedButton->setToolTip(
                 b ? TR_FORMAT(
                         "Click to disable Alternative Speed Limits\n ({download_speed} down, {upload_speed} up)",
@@ -1186,7 +1052,7 @@ void MainWindow::refreshPref(tr_quark const key)
 
 void MainWindow::newTorrent()
 {
-    auto* dialog = new MakeDialog{ session_, this };
+    auto* dialog = new MakeDialog{ session_, prefs_, this };
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->show();
 }
@@ -1336,7 +1202,7 @@ void MainWindow::removeTorrents(bool const delete_files)
 
     QMessageBox msg_box(this);
     msg_box.setWindowTitle(QStringLiteral(" "));
-    msg_box.setText(QStringLiteral("<big><b>%1</big></b>").arg(question_text(prompt->question)));
+    msg_box.setText(QStringLiteral("<big><b>%1</b></big>").arg(question_text(prompt->question).toHtmlEscaped()));
     msg_box.setInformativeText(secondary_text);
     msg_box.setStandardButtons(QMessageBox::Ok | QMessageBox::Cancel);
     msg_box.setDefaultButton(QMessageBox::Cancel);
@@ -1352,6 +1218,8 @@ void MainWindow::removeTorrents(bool const delete_files)
     auto* spacer = new QSpacerItem{ 450, 0, QSizePolicy::Minimum, QSizePolicy::Expanding };
     layout->addItem(spacer, layout->rowCount(), 0, 1, layout->columnCount());
 
+    // the ids name torrents in this session only
+    auto const stopped_connection = session_.stopped.connect_scoped([&msg_box] { msg_box.reject(); });
     if (msg_box.exec() == QMessageBox::Ok) {
         ui_.listView->selectionModel()->clear();
         session_.remove_torrents(std::move(ids), delete_files);

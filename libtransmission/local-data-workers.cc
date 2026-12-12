@@ -84,8 +84,8 @@ namespace tr
  * event, so that the requests one pass issued can be merged before any
  * worker takes one.
  *
- * Scheduling: pending reads and pending writes are each drained in
- * (torrent, offset) order, one elevator sweep at a time, taking the
+ * Scheduling: pending reads, and each file's pending writes, are drained
+ * in (torrent, offset) order, one elevator sweep at a time, taking the
  * next batch of arrivals once the current sweep is empty. An op that
  * arrives during a sweep waits for the next one, so a requester that
  * keeps asking for the bytes just ahead of the workers can't hold them
@@ -93,6 +93,8 @@ namespace tr
  * A worker takes the sweep's first op along with the ops that continue
  * it and does the whole run with one call. That turns the swarm's
  * scattered block requests into sequential disk IO of up to MaxRunBytes.
+ * A file takes one write at a time, and workers pass over a file that
+ * another worker is writing. See WriteLanes.
  * A worker takes a piece hash, a run of reads, and a run of writes in
  * turn, skipping the kinds that have nothing waiting, so that a flood
  * of one kind can't starve the others. A hash can read a whole piece
@@ -495,6 +497,7 @@ public:
     using RenameRequest = LocalData::RenameRequest;
     using OnRemove = LocalData::OnRemove;
     using OnClose = LocalData::OnClose;
+    using OnFound = LocalData::OnFound;
     using Marshal = LocalData::Marshal;
     using DescriptorProvider = LocalData::DescriptorProvider;
     using Stats = LocalData::Stats;
@@ -722,6 +725,44 @@ public:
         gate_.submit(id, BarrierOp{ .body = std::move(body), .span = file_span_of(id, file) });
     }
 
+    // A barrier on no bytes, so it keeps its place among the torrent's
+    // barriers and holds back no data op. The short lane runs its jobs in
+    // order, so the barrier can end once the job is queued.
+    void create_empty_files(tr_torrent_id_t const id) override
+    {
+        auto body = [this, id] {
+            if (auto desc = provider_(id); desc) {
+                post_admin(short_lane_, [desc = std::move(desc)] { detail::create_empty_files_on_disk(*desc); });
+            }
+            return false;
+        };
+
+        gate_.submit(id, BarrierOp{ .body = std::move(body), .span = tr_byte_span_t{} });
+    }
+
+    // A barrier on the whole torrent, up until the callback has run, so
+    // that nothing changes where the files are first.
+    void find_files(tr_torrent_id_t const id, bool const stop_at_first, OnFound on_found) override
+    {
+        auto body = [this, id, stop_at_first, on_found = std::move(on_found)] mutable {
+            auto desc = provider_(id);
+            if (!desc) {
+                on_found(id, {});
+                return false;
+            }
+
+            // `found` refers to `desc`, which the callback keeps alive
+            run_on_short_lane(
+                id,
+                [desc, stop_at_first] { return detail::find_files(*desc, stop_at_first); },
+                [id, desc, on_found = std::move(on_found)](auto const& found) { on_found(id, found); },
+                false);
+            return true;
+        };
+
+        gate_.submit(id, BarrierOp{ .body = std::move(body), .span = {} });
+    }
+
     [[nodiscard]] bool admin_op_pending(tr_torrent_id_t const id) const override
     {
         return gate_.admin_op_pending(id);
@@ -739,7 +780,7 @@ public:
     {
         cancel_reads();
         read_buf_pool_.clear();
-        set_paused(false);
+        set_paused(false, true);
     }
 
     void cancel_reads()
@@ -784,11 +825,15 @@ public:
         };
     }
 
-    void set_paused(bool const paused) override
+    void set_paused(bool const paused, bool const lanes_too) override
     {
+        // the session thread steps lanes and workers alike
+        TR_ASSERT(!threadless_ || !paused || lanes_too);
+
         {
             auto const lock = std::scoped_lock{ work_mutex_ };
             paused_ = paused;
+            lanes_paused_ = paused && lanes_too;
         }
         notify_all_threads();
         schedule_pump();
@@ -1012,6 +1057,8 @@ private:
         tr_byte_span_t span;
         std::unique_ptr<BlockData> data;
         OnWrite on_write;
+        // the file that holds the first byte. See WriteLanes.
+        tr_file_index_t file = {};
         tr::profile::Stamp admitted = {};
     };
 
@@ -1173,6 +1220,102 @@ private:
         bool pending_sorted_ = true;
         std::vector<Op> sweep_;
         size_t cursor_ = 0U;
+    };
+
+    // Pending writes, in an elevator queue per file, and one write per
+    // file at a time. Linux filesystems hold a file's inode lock through
+    // each buffered write, and on Windows the descriptor's io_lock() does
+    // the same, so a second worker writing a file would only wait for the
+    // first, on Linux spinning in the kernel. A worker passes over a file
+    // that another is writing and takes another file's run, or other work.
+    // A block that runs past the end of its file goes with its first file.
+    // Workers look for an idle file in (torrent, file) order, starting at
+    // the last one taken, so each file waits at most one pass over the
+    // others. Guarded by work_mutex_.
+    class WriteLanes
+    {
+    public:
+        // a torrent's file
+        using Key = std::pair<tr_torrent_id_t, tr_file_index_t>;
+
+        // True if take_run() has something to give.
+        [[nodiscard]] bool has_ready() const noexcept
+        {
+            return std::size(lanes_) > n_busy_;
+        }
+
+        // `batch` must already be sorted in `compare_op` order.
+        void append(std::vector<PendingWrite>& batch)
+        {
+            auto hint = std::end(lanes_);
+            auto first = std::begin(batch);
+            while (first != std::end(batch)) {
+                auto const key = key_of(*first);
+                auto const last = std::find_if(first, std::end(batch), [&key](auto const& op) { return key_of(op) != key; });
+                segment_.assign(std::make_move_iterator(first), std::make_move_iterator(last));
+                hint = lanes_.try_emplace(hint, key);
+                hint->second.queue.append(segment_);
+                ++hint;
+                first = last;
+            }
+            batch.clear();
+        }
+
+        // Takes the next idle file's run. The file stays busy until finish().
+        [[nodiscard]] Run<PendingWrite> take_run()
+        {
+            if (!has_ready()) {
+                return {};
+            }
+
+            auto it = lanes_.lower_bound(next_);
+            for (;;) {
+                if (it == std::end(lanes_)) {
+                    it = std::begin(lanes_);
+                }
+                if (!it->second.busy) {
+                    break;
+                }
+                ++it;
+            }
+
+            it->second.busy = true;
+            ++n_busy_;
+            next_ = it->first;
+            return it->second.queue.take_run();
+        }
+
+        // The file's write is done. True if more are waiting for it.
+        bool finish(Key const& key)
+        {
+            auto const it = lanes_.find(key);
+            TR_ASSERT(it != std::end(lanes_) && it->second.busy);
+            it->second.busy = false;
+            --n_busy_;
+            if (it->second.queue.empty()) {
+                lanes_.erase(it);
+                return false;
+            }
+            return true;
+        }
+
+        [[nodiscard]] static Key key_of(PendingWrite const& op) noexcept
+        {
+            return { op.tor_id, op.file };
+        }
+
+    private:
+        struct Lane {
+            SweepQueue<PendingWrite> queue;
+            bool busy = false;
+        };
+
+        // Each lane has writes queued, or one running, or both.
+        std::map<Key, Lane> lanes_;
+        size_t n_busy_ = 0U;
+        Key next_;
+        // reused by append()
+        std::vector<PendingWrite> segment_;
     };
 
     // For tests: the threads that were never started. The session thread
@@ -1372,6 +1515,7 @@ private:
 
         gate_.begin_write(id, span);
 
+        auto const file = desc->fpm.file_offset(span.begin).index;
         auto const flush_scheduled = has_staged_ops();
         staged_writes_.emplace_back(
             PendingWrite{
@@ -1380,6 +1524,7 @@ private:
                 .span = span,
                 .data = std::move(op.data),
                 .on_write = std::move(op.on_write),
+                .file = file,
             });
 
         if (!flush_scheduled) {
@@ -1498,7 +1643,23 @@ private:
     // True if take_turn() has something to give. Call with work_mutex_ held.
     [[nodiscard]] bool has_waiting_work() const noexcept
     {
-        return !std::empty(pending_tests_) || !reads_.empty() || !writes_.empty() || !std::empty(pending_hash_spans_);
+        return !std::empty(pending_tests_) || !reads_.empty() || writes_.has_ready() || !std::empty(pending_hash_spans_);
+    }
+
+    // The write into `key`'s file is done, so the file's next one may go.
+    // The worker that wrote it comes back for it unless other work is
+    // waiting. Then another worker is woken for it.
+    void finish_write_lane(WriteLanes::Key const& key)
+    {
+        auto wake = false;
+        {
+            auto const lock = std::scoped_lock{ work_mutex_ };
+            wake = writes_.finish(key) && (!std::empty(pending_tests_) || !reads_.empty() || !std::empty(pending_hash_spans_));
+        }
+
+        if (wake) {
+            work_cv_.notify_one();
+        }
     }
 
     void run_turn(Turn turn, std::vector<uint8_t>& scratch, DiskActivityBoard::WriteSlot& write_slot)
@@ -1563,7 +1724,7 @@ private:
             {
                 auto lock = std::unique_lock{ work_mutex_ };
                 lane.cv.wait(lock, [this, &lane, &job] {
-                    if (paused_) {
+                    if (lanes_paused_) {
                         return false;
                     }
 
@@ -1740,6 +1901,8 @@ private:
                 sync();
                 return tr_error{};
             },
+            // Analyzer false positive: `sync`, moved into the lambda above, still owns its closure.
+            // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
             [id, on_close = std::move(on_close)](tr_error const& /*error*/) {
                 if (on_close) {
                     on_close(id);
@@ -1751,17 +1914,14 @@ private:
 
     // Do a barrier's disk work, deliver its result on the session thread,
     // and let the ops behind the barrier go.
-    void run_on_short_lane(
-        tr_torrent_id_t const id,
-        std::function<tr_error()> work,
-        std::function<void(tr_error const&)> done,
-        bool const count_as_admin)
+    template<typename Work, typename Done>
+    void run_on_short_lane(tr_torrent_id_t const id, Work work, Done done, bool const count_as_admin)
     {
         post_admin(
             short_lane_,
             [this, id, work = std::move(work), done = std::move(done)] mutable {
-                post_completion([this, id, error = work(), done = std::move(done)] {
-                    done(error);
+                post_completion([this, id, result = work(), done = std::move(done)] {
+                    done(result);
                     gate_.finish_barrier(id);
                 });
             },
@@ -1827,6 +1987,7 @@ private:
             auto const lock = std::scoped_lock{ work_mutex_ };
             stopping_ = true;
             paused_ = false;
+            lanes_paused_ = false;
         }
         notify_all_threads();
 
@@ -1905,6 +2066,7 @@ private:
                   error.code() });
         }
 #endif
+        finish_write_lane(WriteLanes::key_of(run.front()));
 
         board_.queued_write_bytes.fetch_sub(n_bytes, std::memory_order_relaxed);
         if (!error) {
@@ -2104,9 +2266,9 @@ private:
     // a disk seek.
     AdminLane long_lane_;
     // The short lane does everything else: moves that only rename,
-    // renames, removals, clearing a move's old location, and closing
-    // files. On the long lane each of those would wait behind other
-    // torrents' whole copies.
+    // renames, removals, clearing a move's old location, closing files,
+    // creating empty ones, and looking for a torrent's files. On the long
+    // lane each of those would wait behind other torrents' whole copies.
     AdminLane short_lane_;
     // admin jobs posted and not yet finished, on both lanes
     size_t n_admin_jobs_ = 0U;
@@ -2117,9 +2279,10 @@ private:
     // turns taken while a verify span waited. See take_turn().
     size_t turns_ahead_of_verify_ = 0U;
     SweepQueue<PendingRead> reads_;
-    SweepQueue<PendingWrite> writes_;
+    WriteLanes writes_;
     bool stopping_ = false;
     bool paused_ = false;
+    bool lanes_paused_ = false;
 
     ReadBufferPool read_buf_pool_;
 

@@ -432,6 +432,17 @@ public:
         return files_;
     }
 
+    // `files()` once a `files` row has named them, else empty:
+    // a `file_stats` row sizes the list before a `files` row names its entries
+    [[nodiscard]] constexpr std::span<TorrentFile const> named_files() const noexcept
+    {
+        if (std::ranges::any_of(files_, [](TorrentFile const& file) { return std::empty(file.name); })) {
+            return {};
+        }
+
+        return files_;
+    }
+
     [[nodiscard]] constexpr auto file_count() const noexcept
     {
         return file_count_;
@@ -503,30 +514,18 @@ public:
         return desired_available_;
     }
 
-    [[nodiscard]] static consteval TorrentFieldSet available_fields() noexcept
-    {
-        return have_wanted_fields() | fields<TR_KEY_desired_available>();
-    }
-
-    [[nodiscard]] static consteval TorrentFieldSet have_wanted_fields() noexcept
+    [[nodiscard]] static consteval TorrentFieldSet size_done_fields() noexcept
     {
         return fields<TR_KEY_left_until_done, TR_KEY_size_when_done>();
     }
 
-    // the wanted bytes that this client has
-    [[nodiscard]] constexpr auto have_wanted() const noexcept
+    // `size_when_done - left_until_done`: everything on disk, wanted or not,
+    // since a session's `size_when_done` also counts the unwanted data it holds
+    [[nodiscard]] constexpr auto size_done() const noexcept
     {
-        auto const wanted = size_when_done_.base_quantity();
-        auto const left = std::min(left_until_done_.base_quantity(), wanted);
-        return Storage{ wanted - left, Storage::Units::Bytes };
-    }
-
-    // the wanted bytes that this client has or that a connected peer can send
-    [[nodiscard]] constexpr auto available() const noexcept
-    {
-        auto const have = have_wanted().base_quantity();
-        auto const wanted = size_when_done_.base_quantity();
-        return Storage{ have + std::min(desired_available_.base_quantity(), wanted - have), Storage::Units::Bytes };
+        auto const when_done = size_when_done_.base_quantity();
+        auto const left = std::min(left_until_done_.base_quantity(), when_done);
+        return Storage{ when_done - left, Storage::Units::Bytes };
     }
 
     [[nodiscard]] constexpr auto downloaded_ever() const noexcept
@@ -559,6 +558,12 @@ public:
         return metadata_percent_complete().is_complete();
     }
 
+    // a torrent without metadata has no data to verify
+    [[nodiscard]] bool can_verify() const noexcept
+    {
+        return has_metadata();
+    }
+
     // The percents built from byte counts are `Percent{}` until the torrent has metadata.
 
     [[nodiscard]] static consteval TorrentFieldSet percent_complete_fields() noexcept
@@ -570,7 +575,7 @@ public:
 
     [[nodiscard]] static consteval TorrentFieldSet percent_done_fields() noexcept
     {
-        return metadata_percent_complete_fields() | have_wanted_fields();
+        return metadata_percent_complete_fields() | size_done_fields();
     }
 
     [[nodiscard]] Percent percent_done() const noexcept;

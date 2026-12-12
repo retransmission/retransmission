@@ -4,6 +4,7 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <future>
 #include <memory>
@@ -79,7 +80,7 @@ protected:
     {
         auto& state = newLocationState();
         tr_torrentSetLocation(tor, path, move, &state);
-        EXPECT_TRUE(waitFor([&state] { return state == TR_LOC_DONE || state == TR_LOC_ERROR; }, MaxWaitMsec));
+        EXPECT_TRUE(waitForInSessionThread([&state] { return state == TR_LOC_DONE || state == TR_LOC_ERROR; }, MaxWaitMsec));
         return state;
     }
 
@@ -172,7 +173,8 @@ protected:
             EXPECT_TRUE(tor->incomplete_dir().empty());
         }
         EXPECT_EQ(target_dir.sv(), tor->download_dir().sv());
-        EXPECT_EQ(target_dir.sv(), tor->current_dir().sv());
+        EXPECT_TRUE(
+            waitForInSessionThread([tor, &target_dir] { return tor->current_dir().sv() == target_dir.sv(); }, MaxWaitMsec));
         tr_torrentRemove(tor, true);
     }
 };
@@ -195,8 +197,8 @@ TEST_P(IncompleteDirTest, incompleteDir)
     EXPECT_EQ(path, tr_torrentFindFile(tor, 1));
     EXPECT_EQ(tor->piece_size(), tr_torrentStat(tor).left_until_done);
 
-    auto completeness = TR_LEECH;
-    auto pending_during_done_step = false;
+    auto completeness = std::atomic<tr_completeness>{ TR_LEECH };
+    auto pending_during_done_step = std::atomic<bool>{ false };
     tr_sessionSetCompletenessCallback(
         session_,
         [&completeness, &pending_during_done_step, tor](tr_torrent_id_t, tr_completeness const c, bool) noexcept {
@@ -214,9 +216,9 @@ TEST_P(IncompleteDirTest, incompleteDir)
         return completeness != TR_LEECH;
     };
     EXPECT_TRUE(waitFor(test, MaxWaitMsec));
-    EXPECT_EQ(TR_SEED, completeness);
+    EXPECT_EQ(TR_SEED, completeness.load());
     EXPECT_TRUE(pending_during_done_step);
-    EXPECT_TRUE(waitFor([tor] { return !tor->completion_move_pending(); }, MaxWaitMsec));
+    EXPECT_TRUE(waitForInSessionThread([tor] { return !tor->completion_move_pending(); }, MaxWaitMsec));
 
     auto const n = tr_torrentFileCount(tor);
     for (tr_file_index_t i = 0; i < n; ++i) {
@@ -258,7 +260,7 @@ TEST_P(IncompleteDirTest, currentDirUsesFirstExistingFile)
     }
     // Later location changes must search again, without retaining the initialization result.
     ASSERT_EQ(TR_LOC_DONE, setLocation(tor, download_dir, false));
-    EXPECT_EQ(download_dir, tor->current_dir().sv());
+    EXPECT_TRUE(waitForInSessionThread([tor, &download_dir] { return tor->current_dir().sv() == download_dir; }, MaxWaitMsec));
     EXPECT_TRUE(tr_sys_path_exists(path));
 
     ASSERT_TRUE(tr_sys_path_remove(path));
@@ -269,7 +271,8 @@ TEST_P(IncompleteDirTest, currentDirUsesFirstExistingFile)
         EXPECT_EQ(download_dir, tor->current_dir().sv());
     }
     ASSERT_EQ(TR_LOC_DONE, setLocation(tor, download_dir, false));
-    EXPECT_EQ(incomplete_dir, tor->current_dir().sv());
+    EXPECT_TRUE(
+        waitForInSessionThread([tor, &incomplete_dir] { return tor->current_dir().sv() == incomplete_dir; }, MaxWaitMsec));
     tr_torrentRemove(tor, false);
 }
 
@@ -327,7 +330,8 @@ TEST_P(IncompleteDirTest, completionMovesFilesOutsideCurrentDir)
         createFileWithContents(tr_pathbuf{ base, '/', file.name }, std::string(static_cast<size_t>(file.length), '\0'));
     }
     ASSERT_EQ(TR_LOC_DONE, setLocation(tor, download_dir, false));
-    ASSERT_EQ(download_dir, tor->current_dir().sv());
+    // the short lane finds it there after the location is set
+    ASSERT_TRUE(waitForInSessionThread([tor, &download_dir] { return tor->current_dir().sv() == download_dir; }, MaxWaitMsec));
     ASSERT_FALSE(tor->is_done());
     createFileWithContents(tr_pathbuf{ incomplete_dir, '/', tor->name(), "/.DS_Store"sv }, "junk"sv);
 
@@ -337,7 +341,7 @@ TEST_P(IncompleteDirTest, completionMovesFilesOutsideCurrentDir)
     // The old location is cleared last, so the move has finished once it's gone.
     auto const incomplete_tree = tr_pathbuf{ incomplete_dir, '/', tor->name() };
     EXPECT_TRUE(waitFor([&incomplete_tree] { return !tr_sys_path_exists(incomplete_tree); }, MaxWaitMsec));
-    EXPECT_TRUE(tor->incomplete_dir().empty());
+    EXPECT_TRUE(blockingRunInSessionThread([tor] { return tor->incomplete_dir().empty(); }));
     for (tr_file_index_t i = 0; i < tor->file_count(); ++i) {
         auto const expected = tr_pathbuf{ download_dir, '/', tr_torrentFile(tor, i).name };
         EXPECT_EQ(expected, tr_torrentFindFile(tor, i));

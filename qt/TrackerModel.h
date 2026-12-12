@@ -40,7 +40,6 @@ public:
 
     // shows the trackers of `torrents`
     void refresh(std::span<tr::app::Torrent const* const> torrents);
-    [[nodiscard]] int find(int torrent_id, QString const& url) const;
 
     // QAbstractItemModel
     [[nodiscard]] int rowCount(QModelIndex const& parent = QModelIndex{}) const override;

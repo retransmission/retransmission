@@ -27,7 +27,10 @@
 
 #include <libtransmission/constants.h> // TrDefaultHttpServerBasePath, TrHttpServerRpcRelativePath, TrRpcSessionIdHeader, TrRpcVersionHeader
 #include <libtransmission/net.h> // sockaddr_storage, ntohs()
+#include <libtransmission/quark.h>
 #include <libtransmission/rpcimpl.h> // TrRpcVersionSemver
+#include <libtransmission/types.h> // tr_torrent_id_t
+#include <libtransmission/variant.h>
 
 #include "../libtransmission/fake-timer.h"
 #include "test-fixtures.h"
@@ -239,6 +242,40 @@ private:
     std::atomic<bool> stop_ = false;
 };
 
+// what a test checks in one request body
+struct Request {
+    std::string method;
+    std::vector<std::string> fields;
+    std::vector<tr_torrent_id_t> ids;
+    tr_variant::Map params;
+};
+
+[[nodiscard]] inline Request parse_request(std::string_view const body)
+{
+    auto req = Request{};
+    auto var = tr_variant_serde::json().parse(body);
+    auto* const map = var ? var->get_if<tr_variant::Map>() : nullptr;
+    if (map == nullptr) {
+        return req;
+    }
+
+    req.method = map->value_if<std::string_view>(TR_KEY_method).value_or(std::string_view{});
+    if (auto* const params = map->find_if<tr_variant::Map>(TR_KEY_params); params != nullptr) {
+        if (auto const* const fields = params->find_if<tr_variant::Vector>(TR_KEY_fields); fields != nullptr) {
+            for (auto const& field : *fields) {
+                req.fields.emplace_back(field.value_if<std::string_view>().value_or(std::string_view{}));
+            }
+        }
+        if (auto const* const ids = params->find_if<tr_variant::Vector>(TR_KEY_ids); ids != nullptr) {
+            for (auto const& id : *ids) {
+                req.ids.push_back(static_cast<tr_torrent_id_t>(id.value_if<int64_t>().value_or(0)));
+            }
+        }
+        req.params = std::move(*params);
+    }
+    return req;
+}
+
 // A Session whose client talks to a MockRpcServer, and a FakeTimerMaker for the
 // object under test. The server answers every request with an empty success,
 // unless a test calls `answer_nothing()`.
@@ -272,6 +309,23 @@ protected:
         bodies.erase(std::begin(bodies), std::begin(bodies) + static_cast<std::ptrdiff_t>(seen_));
         seen_ += std::size(bodies);
         return bodies;
+    }
+
+    // take_bodies(), each body parsed into a Request
+    [[nodiscard]] std::vector<Request> take_requests(size_t const n)
+    {
+        auto requests = std::vector<Request>{};
+        for (auto const& body : take_bodies(n)) {
+            requests.push_back(parse_request(body));
+        }
+        return requests;
+    }
+
+    // true if no request reaches the mock for a while
+    [[nodiscard]] bool no_requests()
+    {
+        std::ignore = loop_.quiet_for(std::chrono::milliseconds{ 50 });
+        return std::size(server_.request_bodies()) == seen_;
     }
 
     // after the client, a base: TearDown drains the client's requests before the server goes

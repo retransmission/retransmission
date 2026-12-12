@@ -20,10 +20,6 @@
 #include <gtkmm/popover.h>
 #include <gtkmm/separator.h>
 
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-#include <gtkmm/eventcontrollerfocus.h>
-#endif
-
 #include <giomm/file.h>
 #include <giomm/icon.h>
 
@@ -33,7 +29,6 @@
 #include <glibmm/refptr.h>
 #include <glibmm/ustring.h>
 
-#include <sigc++/adaptors/hide.h>
 #include <sigc++/connection.h>
 #include <sigc++/functors/mem_fun.h>
 #include <sigc++/signal.h>
@@ -42,6 +37,7 @@
 #include <sigslot/signal.hpp>
 
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -165,13 +161,19 @@ public:
     void add_filter(Glib::RefPtr<Gtk::FileFilter> const& value);
 
     [[nodiscard]] sigc::signal<void()>& signal_selection_changed();
+    [[nodiscard]] sigc::signal<void()>& signal_text_edited();
 
     [[nodiscard]] bool mnemonic_activate(bool group_cycling);
 
 private:
     void on_clicked();
     void show_dialog();
+    void on_dialog_response(int response);
+    // hides the file chooser, if it is open, with no response
+    void close_dialog();
     void commit_entry();
+    // sets the text field's text, which `text_edited_` doesn't report: the user didn't type it
+    void set_entry_text(std::string const& text);
 
     // the recent paths, and "Other…" to browse when browsable
     void popup_recent_menu();
@@ -189,6 +191,7 @@ private:
     Glib::Property<Glib::ustring> title_;
 
     sigc::signal<void()> selection_changed_;
+    sigc::signal<void()> text_edited_;
 
     // browsing this machine
     Gtk::Button* const button_ = Gtk::make_managed<Gtk::Button>();
@@ -196,6 +199,8 @@ private:
     Gtk::Label* const label_ = Gtk::make_managed<Gtk::Label>();
     Gtk::Image* const mode_ = Gtk::make_managed<Gtk::Image>();
     Gtk::Popover popover_;
+    // the file chooser while it is open
+    Glib::RefPtr<Gtk::FileChooserNative> dialog_;
 
     // typing a path
     Gtk::Entry* const entry_ = Gtk::make_managed<Gtk::Entry>();
@@ -206,6 +211,9 @@ private:
     std::vector<std::string> recent_paths_;
     std::vector<Glib::RefPtr<Gtk::FileFilter>> filters_;
     bool browsable_ = true;
+    bool setting_entry_text_ = false;
+    // whether the user typed in the text field since it last committed or was set
+    bool entry_edited_ = false;
 
     sigc::connection popover_destroy_conn_;
     sigc::connection entry_menu_destroy_conn_;
@@ -241,13 +249,13 @@ PathButton::Impl::Impl(PathButton& widget)
     entry_->set_hexpand(true);
     // before the default handler, so `selection_changed` reports the edit before the dialog responds
     entry_->signal_activate().connect(sigc::mem_fun(*this, &Impl::commit_entry), false);
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    auto const focus_controller = Gtk::EventControllerFocus::create();
-    focus_controller->signal_leave().connect(sigc::mem_fun(*this, &Impl::commit_entry));
-    entry_->add_controller(focus_controller);
-#else
-    entry_->signal_focus_out_event().connect_notify(sigc::hide<0>(sigc::mem_fun(*this, &Impl::commit_entry)));
-#endif
+    entry_->signal_changed().connect([this] {
+        if (!setting_entry_text_) {
+            entry_edited_ = true;
+            text_edited_.emit();
+        }
+    });
+    gtr_widget_on_focus_leave(*entry_, [this] { commit_entry(); });
     entry_->signal_unmap().connect(sigc::mem_fun(*this, &Impl::commit_entry));
     tr_box_append(widget_, *entry_);
 
@@ -268,6 +276,9 @@ PathButton::Impl::Impl(PathButton& widget)
 
 PathButton::Impl::~Impl()
 {
+    // a native chooser isn't the window's child, so closing the window leaves it open
+    close_dialog();
+
     entry_menu_destroy_conn_.disconnect();
     popover_destroy_conn_.disconnect();
     tr_popover_unparent(entry_menu_);
@@ -282,8 +293,12 @@ std::string PathButton::Impl::get_filename() const
 
 void PathButton::Impl::set_filename(std::string const& value)
 {
-    current_file_ = value;
-    update();
+    // a browsing button already shows the path it holds, and update() would query its file again
+    if (!browsable_ || value != current_file_) {
+        current_file_ = value;
+        update();
+    }
+
     selection_changed_.emit();
 }
 
@@ -300,7 +315,13 @@ void PathButton::Impl::set_session(Glib::RefPtr<Session> const& core)
     };
     follow();
     type_changed_tag_ = core->type_changed.connect_scoped(follow);
-    stopped_tag_ = core->stopped.connect_scoped([this] { entry_->set_text(current_file_); });
+    // a pick or typed path from before the stop would go to the next session, maybe on another machine
+    stopped_tag_ = core->stopped.connect_scoped([this] {
+        close_dialog();
+        popover_.popdown();
+        entry_menu_.popdown();
+        set_entry_text(current_file_);
+    });
 }
 
 void PathButton::Impl::set_activates_default(bool const value)
@@ -341,6 +362,11 @@ sigc::signal<void()>& PathButton::Impl::signal_selection_changed()
     return selection_changed_;
 }
 
+sigc::signal<void()>& PathButton::Impl::signal_text_edited()
+{
+    return text_edited_;
+}
+
 bool PathButton::Impl::mnemonic_activate(bool const group_cycling)
 {
     if (browsable_) {
@@ -362,11 +388,20 @@ void PathButton::Impl::on_clicked()
     popup_recent_menu();
 }
 
+// Commits typing even when it ends as `current_file_` began: the caller may hold another path by now.
 void PathButton::Impl::commit_entry()
 {
-    if (auto const text = std::string{ entry_->get_text() }; text != current_file_) {
+    if (auto const text = std::string{ entry_->get_text() }; std::exchange(entry_edited_, false) || text != current_file_) {
         set_filename(text);
     }
+}
+
+void PathButton::Impl::set_entry_text(std::string const& text)
+{
+    auto const was_setting = std::exchange(setting_entry_text_, true);
+    entry_->set_text(text);
+    setting_entry_text_ = was_setting;
+    entry_edited_ = false;
 }
 
 void PathButton::Impl::popup_recent_menu()
@@ -416,31 +451,40 @@ void PathButton::Impl::show_dialog()
 {
     auto const title = title_.get_value();
 
-    auto dialog = Gtk::FileChooserNative::create(
+    dialog_ = Gtk::FileChooserNative::create(
         !title.empty() ? title : _("Select File"),
         action_.get_value(),
         _("_Open"),
         _("_Cancel"));
-    dialog->set_transient_for(gtr_widget_get_window(widget_));
-    dialog->set_modal(true);
+    dialog_->set_transient_for(gtr_widget_get_window(widget_));
+    dialog_->set_modal(true);
 
     if (!current_file_.empty()) {
-        dialog->set_file(Gio::File::create_for_path(current_file_));
+        dialog_->set_file(Gio::File::create_for_path(current_file_));
     }
 
     for (auto const& filter : filters_) {
-        dialog->add_filter(filter);
+        dialog_->add_filter(filter);
     }
 
-    dialog->signal_response().connect([this, dialog](int response) mutable {
-        if (response == TR_GTK_RESPONSE_TYPE(ACCEPT)) {
-            set_filename(dialog->get_file()->get_path());
-        }
+    dialog_->signal_response().connect(sigc::mem_fun(*this, &Impl::on_dialog_response));
+    dialog_->show();
+}
 
-        dialog.reset();
-    });
+void PathButton::Impl::on_dialog_response(int const response)
+{
+    auto const dialog = std::exchange(dialog_, {});
 
-    dialog->show();
+    if (response == TR_GTK_RESPONSE_TYPE(ACCEPT)) {
+        set_filename(dialog->get_file()->get_path());
+    }
+}
+
+void PathButton::Impl::close_dialog()
+{
+    if (auto const dialog = std::exchange(dialog_, {})) {
+        gtk_native_dialog_destroy(GTK_NATIVE_DIALOG(dialog->gobj()));
+    }
 }
 
 void PathButton::Impl::update()
@@ -448,7 +492,7 @@ void PathButton::Impl::update()
     if (!browsable_) {
         // the path may be on another machine, so it is shown as typed
         if (entry_->get_text().raw() != current_file_) {
-            entry_->set_text(current_file_);
+            set_entry_text(current_file_);
         }
         return;
     }
@@ -533,6 +577,11 @@ void PathButton::add_filter(Glib::RefPtr<Gtk::FileFilter> const& value)
 sigc::signal<void()>& PathButton::signal_selection_changed()
 {
     return impl_->signal_selection_changed();
+}
+
+sigc::signal<void()>& PathButton::signal_text_edited()
+{
+    return impl_->signal_text_edited();
 }
 
 bool PathButton::on_mnemonic_activate(bool const group_cycling)

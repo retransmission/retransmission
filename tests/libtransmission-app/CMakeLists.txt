@@ -9,14 +9,18 @@ target_sources(libtransmission-app-test
 		dbus-peer-record-test.cc
 		duration-test.cc
 		favicon-cache-test.cc
+		file-tree-test.cc
 		filter-counts-test.cc
 		free-space-test.cc
 		interop-test.cc
 		keyed-rows-test.cc
+		limit-menu-test.cc
 		mock-rpc-server.h
 		open-path-test.cc
+		option-field-test.cc
 		option-ranges-test.cc
 		peer-list-test.cc
+		prefs-form-test.cc
 		prefs-test.cc
 		remove-prompt-test.cc
 		rpc-client-test.cc
@@ -26,16 +30,19 @@ target_sources(libtransmission-app-test
 		session-test.cc
 		sum-test.cc
 		test-fixtures.h
+		torrent-actions-test.cc
 		torrent-creator-test.cc
 		torrent-details-test.cc
 		torrent-filter-test.cc
 		torrent-get-helpers.h
+		torrent-icon-test.cc
 		torrent-info-test.cc
 		torrent-keys-test.cc
 		torrent-list-test.cc
 		torrent-sort-test.cc
 		torrent-status-test.cc
 		torrent-test.cc
+		tracker-edits-test.cc
 		tracker-status-test.cc
 		transfer-stats-test.cc
 		trash-test.cc

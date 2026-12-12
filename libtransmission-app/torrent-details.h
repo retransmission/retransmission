@@ -6,10 +6,11 @@
 #pragma once
 
 #include <chrono>
-#include <cstdint>
 #include <iterator> // std::empty()
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -17,8 +18,9 @@
 
 #include "libtransmission/quark.h"
 #include "libtransmission/timer.h"
-#include "libtransmission/transmission.h" // tr_torrent_id_t
+#include "libtransmission/types.h" // tr_torrent_id_t
 
+#include "libtransmission-app/option-field.h"
 #include "libtransmission-app/session.h"
 #include "libtransmission-app/torrent-list.h"
 #include "libtransmission-app/torrent.h"
@@ -27,7 +29,8 @@ namespace tr::app
 {
 
 // What an Options tab shows for some torrents. A setting they disagree on is
-// nullopt; a limit is the first torrent's, since an edit sets them all.
+// nullopt; a number is the first torrent's, flagged mixed, since an edit sets
+// them all. Each number has the unit and type that its field edits.
 struct TorrentOptions {
     std::optional<bool> honors_session_limits;
     std::optional<bool> download_limited;
@@ -35,11 +38,11 @@ struct TorrentOptions {
     std::optional<tr_priority_t> bandwidth_priority;
     std::optional<tr_ratiolimit> seed_ratio_mode;
     std::optional<tr_idlelimit> seed_idle_mode;
-    Torrent::Speed download_limit;
-    Torrent::Speed upload_limit;
-    double seed_ratio_limit = 0.0;
-    uint16_t seed_idle_limit = 0U;
-    uint16_t peer_limit = 0U;
+    OptionNumber<int> download_limit; // kB/s
+    OptionNumber<int> upload_limit; // kB/s
+    OptionNumber<double> seed_ratio_limit;
+    OptionNumber<int> seed_idle_limit; // minutes
+    OptionNumber<int> peer_limit;
 
     // the fields these values come from
     static constexpr auto Fields = Torrent::fields<
@@ -54,6 +57,56 @@ struct TorrentOptions {
         TR_KEY_seed_ratio_mode,
         TR_KEY_upload_limit,
         TR_KEY_upload_limited>();
+};
+
+// Some torrents' labels: the ones they all have, or that their labels differ.
+struct TorrentLabels {
+    std::vector<std::string> labels; // empty when `mixed`
+    bool mixed = false;
+
+    [[nodiscard]] bool operator==(TorrentLabels const&) const = default;
+};
+
+// A details dialog's Labels field: what it shows, and what an edit sends.
+// - It shows the labels that every torrent has, joined by ", ".
+// - It takes no edits while their labels differ, or until it has shown a torrent's.
+// - An edit goes to every torrent when its text names other labels than the field holds:
+//   the ones it showed, or the ones it last sent. So committing the same text twice,
+//   e.g. on focus-out and then on close, sends it once.
+class LabelsField
+{
+public:
+    // Shows `labels`: `TorrentDetails::labels()`, nullopt when no shown torrent is in the list.
+    constexpr void show(std::optional<TorrentLabels> labels) noexcept
+    {
+        labels_ = std::move(labels);
+    }
+
+    // the field's text: the labels joined by ", "
+    [[nodiscard]] std::string text() const;
+
+    // whether the torrents' labels differ
+    [[nodiscard]] constexpr bool mixed() const noexcept
+    {
+        return labels_ && labels_->mixed;
+    }
+
+    // whether the field takes edits
+    [[nodiscard]] constexpr bool editable() const noexcept
+    {
+        return labels_ && !labels_->mixed;
+    }
+
+    // The user left the field holding `text`. Returns the labels to send to every
+    // torrent, if any, which the field then holds.
+    [[nodiscard]] std::optional<std::vector<std::string>> commit(std::string_view text);
+
+    // The labels that `text` names: split at each ',', which no label holds, trimmed of
+    // whitespace, and without empty ones.
+    [[nodiscard]] static std::vector<std::string> parse(std::string_view text);
+
+private:
+    std::optional<TorrentLabels> labels_;
 };
 
 // What a details dialog shows: some of the session's torrents, kept fresh with the
@@ -96,18 +149,18 @@ public:
     // no shown torrent is in the list, or `edits_pending()`.
     [[nodiscard]] std::optional<TorrentOptions> options() const;
 
-    // `Session::set_torrents()` for `ids`, which `edits_pending()` counts until the session answers
-    template<typename Val>
-    void set_torrents(Ids ids, tr_quark const key, Val const& val)
-    {
-        track(session_.set_torrents(std::move(ids), key, val));
-    }
+    // the shown torrents' labels, or nullopt when no shown torrent is in the list
+    [[nodiscard]] std::optional<TorrentLabels> labels() const;
 
-    // as above, for the shown torrents
+    // Sends what `field`, now holding `text`, commits to the shown torrents through
+    // `set_torrents()`. Sends nothing when no shown torrent is in the list.
+    void set_labels(LabelsField& field, std::string_view text);
+
+    // `Session::set_torrents()` for the shown torrents, which `edits_pending()` counts until the session answers
     template<typename Val>
     void set_torrents(tr_quark const key, Val const& val)
     {
-        set_torrents(ids_, key, val);
+        track(session_.set_torrents(ids_, key, val));
     }
 
     // Marks the shown torrents' `files`, a range of file indices, wanted or unwanted.

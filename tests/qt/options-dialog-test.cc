@@ -416,6 +416,31 @@ private slots:
         QVERIFY(edit->text().isEmpty());
         QTRY_COMPARE(duplicates, QStringList{ ListedHash });
     }
+
+    // The destination is a folder of this session, so a switch to another session closes the dialog.
+    void the_dialog_closes_when_its_session_stops()
+    {
+        auto server = MockRpcServer{};
+
+        auto prefs = Prefs{};
+        setRemoteDownloadPrefs(prefs, server.port());
+
+        auto rpc = RpcClient{};
+        auto session = Session{ sandboxDir(), prefs, rpc };
+        session.restart();
+
+        auto dialog = promptToAdd(session);
+        QVERIFY(dialog != nullptr);
+        if (dialog == nullptr) {
+            return;
+        }
+        QVERIFY(drainFreeSpace(*dialog));
+
+        auto const watched = QPointer<OptionsDialog>{ dialog.release() }; // closing deletes the dialog
+        session.stop();
+
+        QVERIFY(QTest::qWaitFor([&watched] { return watched.isNull(); }, 10000));
+    }
 };
 } // namespace
 

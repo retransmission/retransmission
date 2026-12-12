@@ -605,6 +605,43 @@ TEST_F(LocalDataWorkersTest, writeCreatesTheFileAndItsDirs)
     shutdown(*local_data);
 }
 
+// Each file's entry says where it is, and a partial file is found too.
+TEST_F(LocalDataWorkersTest, filesAreLookedForInlineWithoutWorkers)
+{
+    ASSERT_TRUE(tr_file_save(pathOf("b.bin.part"), "x"));
+    ASSERT_TRUE(tr_file_save(pathOf("c.bin"), "x"));
+    auto const local_data = makeLocalData(
+        makeDescriptor({ { "a.bin", BlockSize }, { "b.bin", BlockSize }, { "c.bin", BlockSize } }, BlockSize),
+        0U);
+
+    auto n_found = std::optional<size_t>{};
+    local_data->find_files(TorId, false, [&n_found](tr_torrent_id_t, auto const found) {
+        ASSERT_EQ(3U, std::size(found));
+        EXPECT_FALSE(found[0]);
+        ASSERT_TRUE(found[1]);
+        EXPECT_TRUE(found[1]->is_partial);
+        ASSERT_TRUE(found[2]);
+        EXPECT_FALSE(found[2]->is_partial);
+        n_found = std::size(found);
+    });
+    EXPECT_EQ(3U, n_found);
+
+    // a torrent that's gone has no files
+    n_found.reset();
+    local_data->find_files(TorId + 1, false, [&n_found](tr_torrent_id_t, auto const found) { n_found = std::size(found); });
+    EXPECT_EQ(0U, n_found);
+}
+
+// No write creates a zero-length file, so this does, with its dirs.
+TEST_F(LocalDataWorkersTest, emptyFilesAreCreatedInlineWithoutWorkers)
+{
+    auto const local_data = makeLocalData(makeDescriptor({ { "data.bin", BlockSize }, { "sub/empty", 0U } }, BlockSize), 0U);
+
+    local_data->create_empty_files(TorId);
+    EXPECT_TRUE(tr_sys_path_exists(pathOf("sub/empty")));
+    EXPECT_FALSE(tr_sys_path_exists(pathOf("data.bin")));
+}
+
 TEST_F(LocalDataWorkersTest, pieceIsHashedFromBufferedBlocks)
 {
     static auto constexpr FileSize = size_t{ 65536U };
@@ -1660,8 +1697,15 @@ TEST_F(LocalDataThreadlessTest, aSeedReplaysItsSchedule)
 
 TEST_F(LocalDataThreadlessTest, writesFinishOutOfOrder)
 {
+    // one block per file
     static auto constexpr NWrites = size_t{ 8U };
-    auto const desc = makeDescriptor({ { "data.bin", 2U * NWrites * BlockSize } }, BlockSize);
+    auto files = std::vector<std::pair<std::string, uint64_t>>{};
+    for (auto i = size_t{}; i < NWrites; ++i) {
+        files.emplace_back(fmt::format("{}.bin", i), BlockSize);
+    }
+    auto const desc = makeDescriptor(
+        std::vector<std::pair<std::string_view, uint64_t>>(std::begin(files), std::end(files)),
+        BlockSize);
 
     // Workers take the writes in disk order, and whichever finishes first
     // is delivered first. One seed can leave them in order by chance. It
@@ -1670,9 +1714,8 @@ TEST_F(LocalDataThreadlessTest, writesFinishOutOfOrder)
     for (auto seed = uint32_t{ 1U }; !reordered && seed <= 16U; ++seed) {
         auto const local_data = makeThreadless(desc, 4U, seed);
 
-        // every other block, so that no two writes are combined
         auto order = std::vector<size_t>{};
-        for (auto block = size_t{}; block < 2U * NWrites; block += 2U) {
+        for (auto block = size_t{}; block < NWrites; ++block) {
             writeBlocks(*local_data, block * BlockSize, (block + 1U) * BlockSize, [&order, block] { order.push_back(block); });
         }
 
@@ -1683,6 +1726,28 @@ TEST_F(LocalDataThreadlessTest, writesFinishOutOfOrder)
     }
 
     EXPECT_TRUE(reordered);
+}
+
+TEST_F(LocalDataThreadlessTest, writesIntoOneFileGoOneAtATimeInDiskOrder)
+{
+    static auto constexpr NWrites = size_t{ 8U };
+    auto const desc = makeDescriptor({ { "data.bin", 2U * NWrites * BlockSize } }, BlockSize);
+
+    for (auto seed = uint32_t{ 1U }; seed <= 16U; ++seed) {
+        auto const local_data = makeThreadless(desc, 4U, seed);
+
+        // every other block, so that no two writes are combined
+        auto order = std::vector<size_t>{};
+        for (auto block = size_t{}; block < 2U * NWrites; block += 2U) {
+            writeBlocks(*local_data, block * BlockSize, (block + 1U) * BlockSize, [&order, block] { order.push_back(block); });
+        }
+
+        runMarshaled();
+        ASSERT_EQ(NWrites, std::size(order));
+        EXPECT_TRUE(std::ranges::is_sorted(order)) << "seed " << seed;
+        EXPECT_EQ(NWrites, local_data->stats().write_runs);
+        shutdown(*local_data);
+    }
 }
 
 TEST_F(LocalDataThreadlessTest, aLaneRunsItsJobsInOrder)
@@ -1843,11 +1908,8 @@ TEST_F(LocalDataThreadlessTest, shutdownDoesTheWorkThatIsWaiting)
 
 TEST_F(LocalDataThreadlessTest, writesThatArriveDuringASweepWaitForTheNext)
 {
-    // Block 0 is first.bin, blocks 1-6 are data.bin. One worker, so the
-    // callbacks arrive in the order the writes reached the disk.
-    auto const local_data = makeThreadless(
-        makeDescriptor({ { "first.bin", BlockSize }, { "data.bin", 6U * BlockSize } }, BlockSize),
-        1U);
+    // One worker, so the callbacks arrive in the order the writes reached the disk.
+    auto const local_data = makeThreadless(makeDescriptor({ { "data.bin", 7U * BlockSize } }, BlockSize), 1U);
     tr::detail::set_workers_paused(*local_data, true);
 
     auto order = std::vector<size_t>{};
@@ -2462,6 +2524,104 @@ TEST_F(LocalDataThreadlessTest, syncPartialSuffixesUpdatesEveryFileOnShortLane)
     EXPECT_FALSE(tr_sys_path_exists(pathOf("a.bin.part")));
     EXPECT_TRUE(tr_sys_path_exists(pathOf("b.bin.part")));
     EXPECT_FALSE(tr_sys_path_exists(pathOf("b.bin")));
+
+    shutdown(*local_data);
+}
+
+// Only the wanted zero-length files that are missing get created, on the
+// short lane, and data ops don't wait for them.
+TEST_F(LocalDataThreadlessTest, emptyFilesAreCreatedOnTheShortLane)
+{
+    auto desc_copy = *makeDescriptor(
+        { { "data.bin", BlockSize }, { "sub/empty", 0U }, { "unwanted", 0U }, { "kept", 0U } },
+        BlockSize);
+    desc_copy.files_wanted.unset(2U);
+    saveFile("kept", "x");
+    auto const local_data = makeThreadless(std::make_shared<tr::StorageDescriptor const>(std::move(desc_copy)), 1U);
+    tr::detail::set_workers_paused(*local_data, true);
+
+    local_data->create_empty_files(TorId);
+    EXPECT_FALSE(local_data->admin_op_pending(TorId));
+
+    auto wrote = false;
+    writeBlocks(*local_data, 0U, BlockSize, [&wrote] { wrote = true; });
+    tr::test::runThreadlessDiskIo(*local_data, DiskThread::Worker);
+    EXPECT_TRUE(wrote);
+    EXPECT_FALSE(tr_sys_path_exists(pathOf("sub/empty")));
+
+    ASSERT_TRUE(tr::detail::step(*local_data, DiskThread::ShortLane));
+    EXPECT_TRUE(tr_sys_path_exists(pathOf("sub/empty")));
+    EXPECT_FALSE(tr_sys_path_exists(pathOf("unwanted")));
+    EXPECT_EQ("x", readFile("kept"));
+    EXPECT_FALSE(tr::detail::step(*local_data));
+
+    shutdown(*local_data);
+}
+
+// The short lane looks for the files. Like any admin op, the lookup holds
+// back the ops queued after it until its callback has run.
+TEST_F(LocalDataThreadlessTest, filesAreLookedForOnTheShortLane)
+{
+    saveFile("b.bin", patternString(BlockSize, BlockSize));
+    auto const local_data = makeThreadless(
+        makeDescriptor({ { "a.bin", BlockSize }, { "b.bin", BlockSize }, { "c.bin", BlockSize } }, BlockSize),
+        1U);
+    tr::detail::set_workers_paused(*local_data, true);
+
+    auto found = std::optional<std::vector<bool>>{};
+    local_data->find_files(TorId, true, [&found](tr_torrent_id_t, auto const files) {
+        found.emplace();
+        for (auto const& file : files) {
+            found->push_back(file.has_value());
+        }
+    });
+    EXPECT_TRUE(local_data->admin_op_pending(TorId));
+    auto read = ReadResult{};
+    readInto(*local_data, BlockSize, BlockSize, read);
+
+    tr::test::runThreadlessDiskIo(*local_data, DiskThread::Worker);
+    EXPECT_FALSE(read.done);
+    EXPECT_FALSE(found);
+
+    ASSERT_TRUE(tr::detail::step(*local_data, DiskThread::ShortLane));
+    tr::detail::deliver(*local_data);
+    // stopped at b.bin, the first one there
+    EXPECT_EQ((std::vector<bool>{ false, true }), found);
+    EXPECT_FALSE(local_data->admin_op_pending(TorId));
+
+    tr::test::runThreadlessDiskIo(*local_data);
+    EXPECT_TRUE(read.done);
+    EXPECT_FALSE(read.error) << read.error;
+
+    shutdown(*local_data);
+}
+
+// The short lane runs its jobs in order, so a move queued after the empty
+// files are asked for takes them along.
+TEST_F(LocalDataThreadlessTest, aMoveQueuedAfterEmptyFilesTakesThemAlong)
+{
+    ASSERT_TRUE(tr_file_save(pathOf("data.bin"), patternString(0U, BlockSize)));
+    auto const local_data = makeThreadless(makeDescriptor({ { "data.bin", BlockSize }, { "empty", 0U } }, BlockSize));
+    tr::detail::set_workers_paused(*local_data, true);
+
+    local_data->create_empty_files(TorId);
+    auto moved = false;
+    local_data->move(
+        TorId,
+        { .parent = [this] { return tr::LocalData::MoveTarget{ .parent = pathOf("new") }; },
+          .on_done =
+              [&moved](auto, auto, tr_error const& error) {
+                  EXPECT_FALSE(error) << error;
+                  moved = true;
+              } });
+
+    // the move delivers once to save the new location, and once more when done
+    while (tr::detail::step(*local_data)) {
+        tr::detail::deliver(*local_data);
+    }
+    EXPECT_TRUE(moved);
+    EXPECT_TRUE(tr_sys_path_exists(pathOf("new/empty")));
+    EXPECT_FALSE(tr_sys_path_exists(pathOf("empty")));
 
     shutdown(*local_data);
 }

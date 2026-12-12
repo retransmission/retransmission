@@ -374,7 +374,7 @@ TEST_F(RpcTest, idAsync)
 
         // cleanup
         tr_torrentRemove(tor, false);
-        EXPECT_TRUE(waitFor([this] { return std::empty(session_->torrents()); }, 5s));
+        EXPECT_TRUE(waitForInSessionThread([this] { return std::empty(session_->torrents()); }, 5000));
     }
 }
 
@@ -980,7 +980,8 @@ TEST_F(RpcTest, torrentGetCurrentDir)
     };
     ASSERT_EQ(TR_LOC_DONE, blockingRunInSessionThread(set_location));
     ASSERT_FALSE(tor->is_done());
-    EXPECT_EQ(download_dir, get_current_dir());
+    // the short lane finds it there after the location is set
+    EXPECT_TRUE(waitFor([&] { return get_current_dir() == download_dir; }, 5000));
 
     // cleanup
     tr_torrentRemove(tor, false);

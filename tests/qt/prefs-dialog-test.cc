@@ -10,9 +10,13 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QDir>
+#include <QFileDialog>
 #include <QLabel>
+#include <QLineEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QSpinBox>
 #include <QStackedWidget>
 #include <QString>
 #include <QTabWidget>
@@ -260,6 +264,44 @@ private slots:
         QVERIFY(drainReplies(session));
     }
 
+    // A folder picked for the session's download dir would go to the next session, which may be
+    // on another machine, so its picker closes when the session stops. The watch dir is this
+    // machine's, so its picker stays.
+    void a_session_paths_picker_closes_when_the_session_stops()
+    {
+        auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
+        QVERIFY(QDir{}.mkpath(dl_dir));
+
+        auto prefs = Prefs{};
+        writeQuietSettings(sandboxDir(), dl_dir);
+
+        auto rpc = RpcClient{};
+        auto session = Session{ sandboxDir(), prefs, rpc };
+        session.restart();
+        QVERIFY(session.is_local_filesystem());
+        prefs.set(TR_KEY_watch_dir_enabled, true); // which enables the watch dir's button
+
+        auto dialog = PrefsDialog{ session, prefs };
+        auto* const download_dir_button = dialog.findChild<PathButton*>(QStringLiteral("downloadDirButton"));
+        auto* const watch_dir_button = dialog.findChild<PathButton*>(QStringLiteral("watchDirButton"));
+        QVERIFY(download_dir_button != nullptr);
+        QVERIFY(watch_dir_button != nullptr);
+        if (download_dir_button == nullptr || watch_dir_button == nullptr) {
+            return;
+        }
+
+        download_dir_button->click();
+        auto const download_dir_picker = QPointer<QFileDialog>{ dialog.findChild<QFileDialog*>() };
+        QVERIFY(!download_dir_picker.isNull());
+        watch_dir_button->click();
+        QCOMPARE(dialog.findChildren<QFileDialog*>().size(), 2);
+
+        session.stop();
+
+        QTRY_VERIFY(download_dir_picker.isNull());
+        QCOMPARE(dialog.findChildren<QFileDialog*>().size(), 1);
+    }
+
     // A widget that a checkbox enables must follow that checkbox's pref, both
     // when the dialog opens and when the user toggles the box.
     void checkbox_dependents_follow_their_pref()
@@ -275,12 +317,15 @@ private slots:
         session.restart();
         prefs.set(TR_KEY_speed_limit_up_enabled, false);
         prefs.set(TR_KEY_watch_dir_enabled, false);
+        prefs.set(TR_KEY_show_notification_area_icon, false);
 
         auto dialog = PrefsDialog{ session, prefs };
 
         auto constexpr Pairs = std::array{
             std::pair{ "uploadSpeedLimitCheck", "uploadSpeedLimitSpin" },
             std::pair{ "watchDirCheck", "watchDirButton" },
+            // starting minimized is starting as a tray icon alone
+            std::pair{ "showTrayIconCheck", "startMinimizedCheck" },
         };
         for (auto const& [check_name, dependent_name] : Pairs) {
             auto* const check = dialog.findChild<QCheckBox*>(QString::fromUtf8(check_name));
@@ -297,6 +342,104 @@ private slots:
             check->click();
             QVERIFY(dependent->isEnabled());
         }
+    }
+
+    // An open dialog shows a pref that changes elsewhere, e.g. from the main window's menus.
+    void speed_tab_follows_prefs_changed_elsewhere()
+    {
+        auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
+        QVERIFY(QDir{}.mkpath(dl_dir));
+
+        auto prefs = Prefs{};
+        writeQuietSettings(sandboxDir(), dl_dir);
+
+        auto rpc = RpcClient{};
+        auto session = Session{ sandboxDir(), prefs, rpc };
+        session.restart();
+        // after the start, which reads back the session's own values
+        prefs.set(TR_KEY_speed_limit_down_enabled, false);
+        prefs.set(TR_KEY_speed_limit_down, 100);
+
+        auto dialog = PrefsDialog{ session, prefs };
+        auto const* const check = dialog.findChild<QCheckBox*>(QStringLiteral("downloadSpeedLimitCheck"));
+        auto const* const spin = dialog.findChild<QSpinBox*>(QStringLiteral("downloadSpeedLimitSpin"));
+        QVERIFY(check != nullptr && spin != nullptr);
+        if (check == nullptr || spin == nullptr) {
+            return;
+        }
+        QCOMPARE(spin->value(), 100);
+        QVERIFY(!spin->isEnabled());
+
+        prefs.set(TR_KEY_speed_limit_down, 250);
+        prefs.set(TR_KEY_speed_limit_down_enabled, true);
+
+        QCOMPARE(spin->value(), 250);
+        QVERIFY(check->isChecked());
+        QVERIFY(spin->isEnabled());
+    }
+
+    // A spin sends its value once the user stops changing it, not at each arrow step.
+    void a_speed_limit_spin_commits_once_it_settles()
+    {
+        auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
+        QVERIFY(QDir{}.mkpath(dl_dir));
+
+        auto prefs = Prefs{};
+        writeQuietSettings(sandboxDir(), dl_dir);
+
+        auto rpc = RpcClient{};
+        auto session = Session{ sandboxDir(), prefs, rpc };
+        session.restart();
+        prefs.set(TR_KEY_alt_speed_up, 100); // after the start, which reads back the session's own value
+
+        auto dialog = PrefsDialog{ session, prefs };
+        auto* const spin = dialog.findChild<QSpinBox*>(QStringLiteral("altUploadSpeedLimitSpin"));
+        QVERIFY(spin != nullptr);
+        if (spin == nullptr) {
+            return;
+        }
+
+        spin->stepUp();
+        spin->stepUp();
+        QCOMPARE(prefs.get<int>(TR_KEY_alt_speed_up), 100);
+
+        QTRY_COMPARE(prefs.get<int>(TR_KEY_alt_speed_up), 110);
+    }
+
+    // A typed path is one edit, made when its editing finishes.
+    // Until then, a change made elsewhere leaves the user's text alone.
+    void a_typed_path_commits_when_its_editing_finishes()
+    {
+        auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
+        QVERIFY(QDir{}.mkpath(dl_dir));
+
+        auto prefs = Prefs{};
+        writeQuietSettings(sandboxDir(), dl_dir);
+
+        auto rpc = RpcClient{};
+        auto session = Session{ sandboxDir(), prefs, rpc };
+        session.restart();
+        // after the start, which reads back the session's own values
+        prefs.set(TR_KEY_incomplete_dir_enabled, true);
+        prefs.set(TR_KEY_incomplete_dir, QStringLiteral("/old"));
+
+        auto dialog = PrefsDialog{ session, prefs };
+        auto* const edit = dialog.findChild<QLineEdit*>(QStringLiteral("incompleteDirEdit"));
+        QVERIFY(edit != nullptr);
+        if (edit == nullptr) {
+            return;
+        }
+        QCOMPARE(edit->text(), QStringLiteral("/old"));
+
+        edit->selectAll();
+        QTest::keyClicks(edit, QStringLiteral("/typed"));
+        QCOMPARE(prefs.get<QString>(TR_KEY_incomplete_dir), QStringLiteral("/old"));
+
+        prefs.set(TR_KEY_incomplete_dir, QStringLiteral("/elsewhere"));
+        QCOMPARE(edit->text(), QStringLiteral("/typed"));
+
+        QTest::keyClick(edit, Qt::Key_Return);
+        QCOMPARE(prefs.get<QString>(TR_KEY_incomplete_dir), QStringLiteral("/typed"));
     }
 
     // Deleting the dialog while it has focus, as ~MainWindow does on a Qt5 quit,

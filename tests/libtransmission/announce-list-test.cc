@@ -468,7 +468,8 @@ TEST_F(AnnounceListTest, parseInvalidUrl)
     EXPECT_EQ(
         (tr_announce_list::ParseError{ .line = 3U,
                                        .kind = tr_announce_list::ParseError::Kind::NotATracker,
-                                       .url = "not a url" }),
+                                       .url = "not a url",
+                                       .offset = 38U }),
         error);
 
     // omitting `error` still rejects the list
@@ -494,7 +495,8 @@ TEST_F(AnnounceListTest, parseDuplicateUrl)
     EXPECT_EQ(
         (tr_announce_list::ParseError{ .line = 4U,
                                        .kind = tr_announce_list::ParseError::Kind::Duplicate,
-                                       .url = "http://www.example.com:80/a/announce" }),
+                                       .url = "http://www.example.com:80/a/announce",
+                                       .offset = 70U }),
         error);
 }
 

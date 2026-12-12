@@ -19,6 +19,8 @@ target_sources(${LIBNAME}
         display-modes.h
         duration.h
         favicon-cache.h
+        file-tree.cc
+        file-tree.h
         filter-counts.cc
         filter-counts.h
         free-space.cc
@@ -27,11 +29,16 @@ target_sources(${LIBNAME}
         interop.cc
         interop.h
         keyed-rows.h
+        limit-menu.cc
+        limit-menu.h
         open-path.cc
         open-path.h
+        option-field.h
         option-ranges.h
         peer-list.cc
         peer-list.h
+        prefs-form.cc
+        prefs-form.h
         prefs.cc
         prefs.h
         remove-prompt.cc
@@ -48,6 +55,8 @@ target_sources(${LIBNAME}
         startup-coordinator.cc
         startup-coordinator.h
         sum.h
+        torrent-actions.cc
+        torrent-actions.h
         torrent-creator.cc
         torrent-creator.h
         torrent-details.cc
@@ -66,6 +75,8 @@ target_sources(${LIBNAME}
         torrent-status.h
         torrent.cc
         torrent.h
+        tracker-edits.cc
+        tracker-edits.h
         tracker-status.cc
         tracker-status.h
         transfer-stats.cc

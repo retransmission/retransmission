@@ -5,8 +5,11 @@
 
 #include <array>
 #include <cerrno>
+#include <chrono>
 #include <cstddef> // size_t
 #include <cstdint> // uint32_t, uint64_t
+#include <future>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -44,7 +47,7 @@ protected:
         auto const test = [this, expected_torrent_count] {
             return std::size(session_->torrents()) == expected_torrent_count;
         };
-        EXPECT_TRUE(waitFor(test, MaxWaitMsec));
+        EXPECT_TRUE(waitForInSessionThread(test, MaxWaitMsec));
     }
 
     static void createSingleFileTorrentContents(std::string_view top)
@@ -113,21 +116,20 @@ protected:
         std::string_view const oldpath,
         std::string_view const newname)
     {
-        auto error = tr_error::code_t{ -1 };
+        auto result = std::make_shared<std::promise<tr_error::code_t>>();
+        auto done = result->get_future();
         tr_torrentRenamePath(
             tor,
             oldpath,
             newname,
-            [&error](
+            [result](
                 tr_torrent_id_t const /*tor_id*/,
                 std::string_view const /*oldpath*/,
                 std::string_view const /*newname*/,
-                tr_error const& rename_error) noexcept { error = rename_error ? rename_error.code() : 0; });
-        auto test = [&error] {
-            return error != -1;
-        };
-        EXPECT_TRUE(waitFor(test, MaxWaitMsec));
-        return error;
+                tr_error const& rename_error) { result->set_value(rename_error ? rename_error.code() : 0); });
+        auto const status = done.wait_for(std::chrono::milliseconds{ MaxWaitMsec });
+        EXPECT_EQ(std::future_status::ready, status);
+        return status == std::future_status::ready ? done.get() : -1;
     }
 };
 } // namespace
@@ -215,10 +217,12 @@ TEST_F(RenameTest, singleFilenameTorrent)
     EXPECT_TRUE(testFileExistsAndConsistsOfThisString(tor, 0, "hello, world!\n")); // confirm the contents are right
 
     // (while it's renamed: confirm that the .resume file remembers the changes)
-    auto resume_helper = tr_torrent::ResumeHelper{ *tor };
-    tr_resume::save(tor, resume_helper);
-    sync();
-    auto const loaded = tr_resume::load(tor, resume_helper, tr_resume::All);
+    auto const loaded = blockingRunInSessionThread([tor] {
+        auto resume_helper = tr_torrent::ResumeHelper{ *tor };
+        tr_resume::save(tor, resume_helper);
+        sync();
+        return tr_resume::load(tor, resume_helper, tr_resume::All);
+    });
     EXPECT_EQ("foobar", tr_torrentName(tor));
     EXPECT_NE(decltype(loaded){ 0 }, (loaded & tr_resume::Name));
 
@@ -324,11 +328,13 @@ TEST_F(RenameTest, multifileTorrent)
     EXPECT_TRUE(testFileExistsAndConsistsOfThisString(tor, 2, ExpectedContents[2]));
 
     // (while the branch is renamed: confirm that the .resume file remembers the changes)
-    auto resume_helper = tr_torrent::ResumeHelper{ *tor };
-    tr_resume::save(tor, resume_helper);
-    // this is a bit dodgy code-wise, but let's make sure the .resume file got the name
-    tor->set_file_subpath(1, "gabba gabba hey"sv);
-    auto const loaded = tr_resume::load(tor, resume_helper, tr_resume::All);
+    auto const loaded = blockingRunInSessionThread([tor] {
+        auto resume_helper = tr_torrent::ResumeHelper{ *tor };
+        tr_resume::save(tor, resume_helper);
+        // this is a bit dodgy code-wise, but let's make sure the .resume file got the name
+        tor->set_file_subpath(1, "gabba gabba hey"sv);
+        return tr_resume::load(tor, resume_helper, tr_resume::All);
+    });
     EXPECT_NE(decltype(loaded){ 0 }, (loaded & tr_resume::Filenames));
     EXPECT_EQ(ExpectedFiles[0], tr_torrentFile(tor, 0).name);
     EXPECT_STREQ("Felidae/Felinae/Felis/placeholder/Kyphi", tr_torrentFile(tor, 1).name);

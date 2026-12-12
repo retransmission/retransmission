@@ -197,7 +197,7 @@ protected:
     // Each peer needs its own port, or the peer manager treats it as already connected.
     void connectPeer(tr_torrent* const tor, bool const remote_is_seed, uint16_t const port = 48000U)
     {
-        if (!tor->is_running()) {
+        if (!blockingRunInSessionThread([tor] { return tor->is_running(); })) {
             tr_torrentStart(tor);
             ASSERT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, 2000));
         }

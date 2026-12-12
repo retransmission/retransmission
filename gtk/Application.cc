@@ -35,6 +35,7 @@
 #include <libtransmission-app/session-poller.h>
 #include <libtransmission-app/session.h>
 #include <libtransmission-app/startup-coordinator.h>
+#include <libtransmission-app/torrent-actions.h>
 #include <libtransmission-app/watch-dir.h>
 
 #include <libtransmission/api-compat.h>
@@ -48,7 +49,6 @@
 #include <gtkmm/builder.h>
 #include <gtkmm/cssprovider.h>
 #include <gtkmm/icontheme.h>
-#include <gtkmm/messagedialog.h>
 #include <gtkmm/stylecontext.h>
 #include <gtkmm/window.h>
 
@@ -141,13 +141,6 @@ public:
     void actions_handler(Glib::ustring const& action_name);
 
 private:
-    struct counts_data {
-        int total_count = 0;
-        int queued_count = 0;
-        int stopped_count = 0;
-        int openable_count = 0;
-    };
-
     // Every method here is one call into something Impl already does.
     // Decisions belong in tr::interop::StartupCoordinator, not here.
     class LocalInstance final : public tr::interop::ThisProcess
@@ -194,7 +187,6 @@ private:
     void toggleMainWindow();
 
     bool winclose();
-    void rowChangedCB(tr::app::TorrentList::Ids const& torrent_ids, Torrent::Fields const& changes);
 
     void app_setup();
     void main_window_setup();
@@ -227,7 +219,6 @@ private:
     void on_prefs_changed(tr_quark key);
 
     [[nodiscard]] std::vector<tr_torrent_id_t> get_selected_torrent_ids() const;
-    [[nodiscard]] counts_data get_selected_torrent_counts() const;
 
     void start_all_torrents();
     void pause_all_torrents();
@@ -352,66 +343,32 @@ void Application::Impl::show_details_dialog_for_selected_torrents()
 *****
 ****/
 
-Application::Impl::counts_data Application::Impl::get_selected_torrent_counts() const
-{
-    counts_data counts;
-
-    wind_->for_each_selected_torrent([this, &counts](auto const& torrent) {
-        ++counts.total_count;
-
-        auto const& tor = torrent->get_shared();
-
-        if (tr::app::can_open_path(*core_, tor)) {
-            ++counts.openable_count;
-        }
-
-        if (tor.is_queued()) {
-            ++counts.queued_count;
-        }
-
-        if (tor.is_paused()) {
-            ++counts.stopped_count;
-        }
-    });
-
-    return counts;
-}
-
 bool Application::Impl::refresh_actions()
 {
     if (!is_shutting_down()) {
-        size_t const total = core_->get_torrent_count();
-        size_t const unpaused = core_->get_unpaused_torrent_count();
-        auto const torrent_count = core_->get_model()->get_n_items();
+        auto const actions = tr::app::torrent_actions(*core_, get_selected_torrent_ids(), time(nullptr));
 
-        auto const sel_counts = get_selected_torrent_counts();
-        bool const has_selection = sel_counts.total_count > 0;
+        gtr_action_set_sensitive("select-all", actions.select_all);
+        gtr_action_set_sensitive("deselect-all", actions.any_selected);
+        gtr_action_set_sensitive("pause-all-torrents", actions.pause_all);
+        gtr_action_set_sensitive("start-all-torrents", actions.start_all);
 
-        gtr_action_set_sensitive("select-all", torrent_count != 0);
-        gtr_action_set_sensitive("deselect-all", torrent_count != 0);
-        gtr_action_set_sensitive("pause-all-torrents", unpaused != 0);
-        gtr_action_set_sensitive("start-all-torrents", unpaused != total);
-
-        gtr_action_set_sensitive("torrent-stop", (sel_counts.stopped_count < sel_counts.total_count));
-        gtr_action_set_sensitive("torrent-start", (sel_counts.stopped_count) > 0);
-        gtr_action_set_sensitive("torrent-start-now", (sel_counts.stopped_count + sel_counts.queued_count) > 0);
-        gtr_action_set_sensitive("torrent-verify", has_selection);
-        gtr_action_set_sensitive("remove-torrent", has_selection);
-        gtr_action_set_sensitive("delete-torrent", has_selection);
-        gtr_action_set_sensitive("relocate-torrent", has_selection);
-        gtr_action_set_sensitive("queue-move-top", has_selection);
-        gtr_action_set_sensitive("queue-move-up", has_selection);
-        gtr_action_set_sensitive("queue-move-down", has_selection);
-        gtr_action_set_sensitive("queue-move-bottom", has_selection);
-        gtr_action_set_sensitive("show-torrent-properties", has_selection);
-        gtr_action_set_sensitive("open-torrent-folder", sel_counts.total_count == 1 && sel_counts.openable_count == 1);
-        gtr_action_set_sensitive("copy-magnet-link-to-clipboard", sel_counts.total_count == 1);
+        gtr_action_set_sensitive("torrent-stop", actions.pause);
+        gtr_action_set_sensitive("torrent-start", actions.start);
+        gtr_action_set_sensitive("torrent-start-now", actions.start_now);
+        gtr_action_set_sensitive("torrent-verify", actions.verify);
+        gtr_action_set_sensitive("torrent-reannounce", actions.reannounce);
+        gtr_action_set_sensitive("remove-torrent", actions.any_selected);
+        gtr_action_set_sensitive("delete-torrent", actions.any_selected);
+        gtr_action_set_sensitive("relocate-torrent", actions.any_selected);
+        gtr_action_set_sensitive("queue-move-top", actions.any_selected);
+        gtr_action_set_sensitive("queue-move-up", actions.any_selected);
+        gtr_action_set_sensitive("queue-move-down", actions.any_selected);
+        gtr_action_set_sensitive("queue-move-bottom", actions.any_selected);
+        gtr_action_set_sensitive("show-torrent-properties", actions.any_selected);
+        gtr_action_set_sensitive("open-torrent-folder", actions.open_folder);
+        gtr_action_set_sensitive("copy-magnet-link-to-clipboard", actions.copy_magnet_link);
         gtr_action_set_sensitive("toggle-message-log", core_->has_message_log());
-
-        bool const can_update = wind_ != nullptr &&
-            wind_->for_each_selected_torrent_until(
-                [now = time(nullptr)](auto const& torrent) { return torrent->get_shared().can_manual_announce_at(now); });
-        gtr_action_set_sensitive("torrent-reannounce", can_update);
     }
 
     refresh_actions_tag_.disconnect();
@@ -807,22 +764,6 @@ bool Application::Impl::winclose()
     return true; /* don't propagate event further */
 }
 
-void Application::Impl::rowChangedCB(tr::app::TorrentList::Ids const& torrent_ids, Torrent::Fields const& changes)
-{
-    // what `get_selected_torrent_counts()` reads
-    static constexpr auto Watched = tr::app::Torrent::fields<TR_KEY_status>() |
-        tr::app::Torrent::metadata_percent_complete_fields();
-
-    if ((changes & Watched).none()) {
-        return;
-    }
-
-    if (wind_->for_each_selected_torrent_until(
-            [&torrent_ids](auto const& torrent) { return std::ranges::binary_search(torrent_ids, torrent->get_id()); })) {
-        refresh_actions_soon();
-    }
-}
-
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 
 bool Application::Impl::on_drag_data_received(Glib::ValueBase const& value, double /*x*/, double /*y*/)
@@ -872,7 +813,8 @@ void Application::Impl::main_window_setup()
 {
     wind_->signal_selection_changed().connect(sigc::mem_fun(*this, &Impl::refresh_actions_soon));
     refresh_actions_soon();
-    core_->signal_torrents_changed().connect(sigc::mem_fun(*this, &Impl::rowChangedCB));
+    // Start All and Pause All read every torrent, not only the selected ones
+    core_->signal_torrents_changed().connect(sigc::hide(sigc::hide(sigc::mem_fun(*this, &Impl::refresh_actions_soon))));
     gtr_window_on_close(*wind_, sigc::mem_fun(*this, &Impl::winclose));
     refresh_actions();
 
@@ -1053,23 +995,9 @@ void Application::Impl::on_stats_reset_failed(tr::app::RequestError const& error
 void Application::Impl::show_error(Glib::ustring const& primary, Glib::ustring const& secondary, Gtk::Window* const parent)
     const
 {
-    auto* const target = parent != nullptr ? parent : wind_.get();
-    if (target == nullptr) {
-        return;
+    if (auto* const target = parent != nullptr ? parent : wind_.get(); target != nullptr) {
+        gtr_show_error(*target, primary, secondary);
     }
-
-    auto w = std::make_shared<Gtk::MessageDialog>(
-        *target,
-        primary,
-        false,
-        TR_GTK_MESSAGE_TYPE(ERROR),
-        TR_GTK_BUTTONS_TYPE(CLOSE),
-        true);
-    if (!std::empty(secondary)) {
-        w->set_secondary_text(secondary);
-    }
-    w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
-    w->show();
 }
 
 void Application::Impl::on_main_window_focus_in()
@@ -1298,7 +1226,7 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
     } else if (action_name == "show-torrent-properties") {
         show_details_dialog_for_selected_torrents();
     } else if (action_name == "new-torrent") {
-        auto w = std::shared_ptr<MakeDialog>(MakeDialog::create(*wind_, core_));
+        auto w = std::shared_ptr<MakeDialog>(MakeDialog::create(*wind_, core_, prefs_));
         gtr_window_on_close(*w, [w] mutable { w.reset(); });
         w->show();
     } else if (action_name == "remove-torrent") {

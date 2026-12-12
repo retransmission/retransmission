@@ -104,7 +104,7 @@ void setCount(QStandardItem* const item, int const count)
 // none without an `Application`, as in a test
 [[nodiscard]] QPixmap findFavicon(std::string_view const sitename)
 {
-    return trApp != nullptr ? trApp->find_favicon(sitename) : QPixmap{};
+    return trApp != nullptr ? trApp->favicon_cache().find(sitename) : QPixmap{};
 }
 
 [[nodiscard]] constexpr int siteRow(size_t const row) noexcept
@@ -148,11 +148,10 @@ void FilterBar::removeSite(size_t const row)
     tracker_model_->removeRow(siteRow(row));
 }
 
-void FilterBar::refreshFavicons()
+void FilterBar::refreshFavicon(std::string_view const sitename)
 {
-    auto const& sites = counts_.sites();
-    for (size_t row = 0, n = std::size(sites); row < n; ++row) {
-        tracker_model_->item(siteRow(row))->setData(findFavicon(sites[row].sitename.sv()), Qt::DecorationRole);
+    if (auto const row = counts_.site_row(sitename); row) {
+        tracker_model_->item(siteRow(*row))->setData(findFavicon(sitename), Qt::DecorationRole);
     }
 }
 
@@ -210,14 +209,9 @@ FilterBar::FilterBar(Prefs& prefs, tr::app::TorrentList& torrents, QWidget* pare
     connect(tracker_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this, &FilterBar::onTrackerIndexChanged);
     connect(&text_timer_, &QTimer::timeout, this, &FilterBar::applyText);
 
-    // `Application` reports once per tracker whose favicon it loads, so a new list brings a burst of reports
-    favicons_timer_.setSingleShot(true);
-    connect(trApp, &Application::faviconsChanged, this, [this] {
-        if (!favicons_timer_.isActive()) {
-            favicons_timer_.start();
-        }
-    });
-    connect(&favicons_timer_, &QTimer::timeout, this, &FilterBar::refreshFavicons);
+    if (trApp != nullptr) {
+        favicon_connection_ = trApp->favicon_cache().site_answered.connect_scoped(&FilterBar::refreshFavicon, this);
+    }
 
     counts_connections_ = {
         counts_.mode_counts_changed.connect_scoped(&FilterBar::refreshModeCounts, this),

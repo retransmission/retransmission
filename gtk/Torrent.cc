@@ -9,6 +9,7 @@
 #include "IconCache.h"
 #include "Utils.h"
 
+#include <libtransmission-app/torrent-icon.h>
 #include <libtransmission-app/torrent-status.h>
 #include <libtransmission-app/transfer-stats.h>
 
@@ -51,10 +52,6 @@ Glib::Value<T>& column_value_cast(Glib::ValueBase& value, Gtk::TreeModelColumn<T
 
 [[nodiscard]] std::string get_time_left_text(Shared const& tor)
 {
-    if (!tr::app::shows_time_left(tor)) {
-        return {};
-    }
-
     if (tor.has_eta()) {
         return tr_format_time_left(tor.eta());
     }
@@ -141,6 +138,44 @@ Glib::Value<T>& column_value_cast(Glib::ValueBase& value, Gtk::TreeModelColumn<T
     }
 
     return {};
+}
+
+[[nodiscard]] Glib::ustring get_part_text(tr::app::RowPart const part, Shared const& tor)
+{
+    switch (part) {
+    case tr::app::RowPart::Status:
+        return Torrent::get_status_text(tr::app::torrent_status(tor));
+
+    case tr::app::RowPart::CompactStatus:
+        return Torrent::get_status_text(tr::app::compact_torrent_status(tor));
+
+    case tr::app::RowPart::Progress:
+        return get_progress_text(tr::app::torrent_progress(tor));
+
+    case tr::app::RowPart::Transfer:
+        return get_transfer_text(tor);
+
+    case tr::app::RowPart::TimeLeft:
+        return get_time_left_text(tor);
+    }
+
+    return {};
+}
+
+// a row's line: its parts' texts, separated by " - "
+[[nodiscard]] Glib::ustring get_line_text(tr::app::RowParts const& parts, Shared const& tor)
+{
+    auto text = Glib::ustring{};
+
+    for (auto const part : parts) {
+        if (!text.empty()) {
+            text += " - ";
+        }
+
+        text += get_part_text(part, tor);
+    }
+
+    return text;
 }
 
 } // namespace
@@ -249,17 +284,13 @@ void Torrent::Impl::update_names()
 void Torrent::Impl::notify_property_changes(Fields const& fields) const
 {
     static auto constexpr PropertiesFields = std::to_array<std::pair<Property, Fields>>({
-        { Property::ICON,
-          Shared::metadata_percent_complete_fields() |
-              Shared::is_folder_fields() |
-              Shared::fields<TR_KEY_primary_mime_type>() },
+        { Property::ICON, tr::app::TorrentIconFields },
         { Property::NAME, Shared::fields<TR_KEY_name>() },
         { Property::PERCENT_DONE, Shared::activity_percent_done_fields() },
         { Property::PERCENT_DONE_TEXT, Shared::activity_percent_done_fields() },
-        { Property::SHORT_STATUS,
-          tr::app::CompactTorrentStatusFields | tr::app::TransferIndicatorFields | tr::app::ShowsTimeLeftFields },
-        { Property::LONG_PROGRESS, tr::app::TorrentProgressFields | tr::app::ShowsTimeLeftFields },
-        { Property::LONG_STATUS, tr::app::TorrentStatusFields | tr::app::TransferIndicatorFields },
+        { Property::SHORT_STATUS, tr::app::CompactLineFields },
+        { Property::LONG_PROGRESS, tr::app::ProgressLineFields },
+        { Property::LONG_STATUS, tr::app::StatusLineFields },
         { Property::SENSITIVE, Shared::fields<TR_KEY_status>() },
         { Property::CSS_CLASSES, Shared::fields<TR_KEY_error, TR_KEY_status>() },
     });
@@ -307,47 +338,23 @@ void Torrent::Impl::get_value(int column, Glib::ValueBase& value) const
 Glib::RefPtr<TorrentIconType> Torrent::Impl::get_icon() const
 {
     auto const& tor = shared();
-    return tor.has_metadata() ? gtr_get_torrent_icon(tor.primary_mime_type().sv(), tor.is_folder()) : gtr_get_magnet_icon();
+    return tr::app::shows_magnet_icon(tor) ? gtr_get_magnet_icon() :
+                                             gtr_get_torrent_icon(tor.primary_mime_type().sv(), tor.is_folder());
 }
 
 Glib::ustring Torrent::Impl::get_short_status_text() const
 {
-    auto const& tor = shared();
-    auto text = get_status_text(tr::app::compact_torrent_status(tor));
-
-    if (auto const transfer = get_transfer_text(tor); !std::empty(transfer)) {
-        text = fmt::format("{:s} {:s}", transfer, text);
-    }
-
-    if (auto const time_left = get_time_left_text(tor); !std::empty(time_left)) {
-        text += fmt::format(" - {:s}", time_left);
-    }
-
-    return text;
+    return get_line_text(tr::app::compact_line(shared()), shared());
 }
 
 Glib::ustring Torrent::Impl::get_long_progress_text() const
 {
-    auto const& tor = shared();
-    auto text = get_progress_text(tr::app::torrent_progress(tor));
-
-    if (auto const time_left = get_time_left_text(tor); !std::empty(time_left)) {
-        return fmt::format("{:s} - {:s}", text, time_left);
-    }
-
-    return text;
+    return get_line_text(tr::app::progress_line(shared()), shared());
 }
 
 Glib::ustring Torrent::Impl::get_long_status_text() const
 {
-    auto const& tor = shared();
-    auto text = get_status_text(tr::app::torrent_status(tor));
-
-    if (auto const transfer = get_transfer_text(tor); !std::empty(transfer)) {
-        return fmt::format("{:s} - {:s}", text, transfer);
-    }
-
-    return text;
+    return get_line_text(tr::app::status_line(shared()), shared());
 }
 
 std::vector<Glib::ustring> Torrent::Impl::get_css_classes() const

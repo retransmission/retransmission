@@ -88,16 +88,18 @@ TEST_F(TorrentMagnetTest, setMetadataPiece)
     auto const metainfo_size = std::size(metainfo_benc);
     auto const size = static_cast<int64_t>(metainfo_size);
     EXPECT_LE(metainfo_size, MetadataPieceSize);
-    session_->run_in_session_thread([&] {
+    blockingRunInSessionThread([&] {
         EXPECT_EQ(0, tor->get_next_metadata_request(size, tr_time()));
         tor->set_metadata_piece(size, 0, std::data(metainfo_benc), metainfo_size);
     });
 
-    EXPECT_TRUE(waitFor([tor] { return tor->has_metainfo(); }, 5s));
-    EXPECT_EQ(tor->info_dict_size(), metainfo_size);
-    EXPECT_TRUE(tor->get_metadata_percent().is_complete());
-    EXPECT_EQ(tor->get_metadata_percent().have(), metainfo_size);
-    EXPECT_EQ(tor->get_metadata_percent().total(), metainfo_size);
+    EXPECT_TRUE(waitForInSessionThread([tor] { return tor->has_metainfo(); }, 5000));
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(tor->info_dict_size(), metainfo_size);
+        EXPECT_TRUE(tor->get_metadata_percent().is_complete());
+        EXPECT_EQ(tor->get_metadata_percent().have(), metainfo_size);
+        EXPECT_EQ(tor->get_metadata_percent().total(), metainfo_size);
+    });
 }
 
 TEST_F(TorrentMagnetTest, wrongSizeDoesNotBlockRightSize)

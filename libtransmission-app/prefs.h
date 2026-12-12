@@ -5,7 +5,9 @@
 
 #pragma once
 
+#include <array>
 #include <cassert>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -23,6 +25,7 @@
 #include "libtransmission/serializer.h"
 #include "libtransmission/transmission.h"
 #include "libtransmission/types.h"
+#include "libtransmission/values.h"
 #include "libtransmission/variant.h"
 
 #include "libtransmission-app/converters.h"
@@ -44,6 +47,7 @@ struct AppPrefs {
     std::string dir_watch_ = tr::platform::get_download_dir();
     std::string filter_text_;
     std::string filter_trackers_;
+    std::string new_torrent_dialog_folder_; // see `TorrentCreator::destination_dir()`
     std::string open_dialog_folder_ = tr::platform::get_home_dir();
     std::string session_remote_host_ = "localhost";
     std::string session_remote_password_;
@@ -98,6 +102,7 @@ struct AppPrefs {
         Field<&AppPrefs::main_window_width_>{ TR_KEY_main_window_width },
         Field<&AppPrefs::main_window_x_>{ TR_KEY_main_window_x },
         Field<&AppPrefs::main_window_y_>{ TR_KEY_main_window_y },
+        Field<&AppPrefs::new_torrent_dialog_folder_>{ TR_KEY_new_torrent_dialog_dir },
         Field<&AppPrefs::open_dialog_folder_>{ TR_KEY_open_dialog_dir },
         Field<&AppPrefs::options_prompt_>{ TR_KEY_show_options_window },
         Field<&AppPrefs::read_clipboard_>{ TR_KEY_read_clipboard },
@@ -239,6 +244,15 @@ struct SessionPrefs {
         Field<&SessionPrefs::uspeed_>{ TR_KEY_speed_limit_up },
         Field<&SessionPrefs::uspeed_enabled_>{ TR_KEY_speed_limit_up_enabled },
         Field<&SessionPrefs::utp_enabled_>{ TR_KEY_utp_enabled });
+
+    // The speed limits, normal and alternative, stored as kB/s counts:
+    // the unit of settings.json and the RPC.
+    static constexpr auto SpeedLimitKeys = std::array{
+        TR_KEY_alt_speed_down,
+        TR_KEY_alt_speed_up,
+        TR_KEY_speed_limit_down,
+        TR_KEY_speed_limit_up,
+    };
 };
 
 [[nodiscard]] constexpr bool prefs_is_core(tr_quark const key)
@@ -287,6 +301,21 @@ public:
         }
     }
 
+    // A speed limit, one of `SessionPrefs::SpeedLimitKeys`, as a `Speed`.
+    // These convert through kB/s; the generic overloads would use a `Speed`'s
+    // own variant form, which is in bytes/s.
+    template<std::derived_from<tr::Values::Speed> T>
+    bool set(tr_quark const key, T const& val)
+    {
+        return is_speed_limit_or_warn(key) && set(key, val.base_quantity() / T::units().multiplier(T::Units::KByps));
+    }
+
+    template<std::derived_from<tr::Values::Speed> T>
+    [[nodiscard]] T get(tr_quark const key) const
+    {
+        return is_speed_limit_or_warn(key) ? T{ get<uint64_t>(key), T::Units::KByps } : T{};
+    }
+
     // For a key known at compile time: reads the field directly,
     // and an unregistered key or a type other than the field's won't compile.
     template<typename T, tr_quark Key>
@@ -315,6 +344,10 @@ private:
     // default-constructed value, and setting one is ignored; warn (and in
     // debug builds, assert) so those calls surface as programming errors.
     static void warn_if_unregistered(tr_quark key);
+
+    // Whether `key` is in `SessionPrefs::SpeedLimitKeys`;
+    // if not, warns (and in debug builds, asserts).
+    [[nodiscard]] static bool is_speed_limit_or_warn(tr_quark key);
 
     mutable sigslot::signal<tr_quark> changed_;
     AppPrefs app_prefs_;

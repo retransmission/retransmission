@@ -29,6 +29,7 @@
 
 #include <sigslot/signal.hpp>
 
+#include <libtransmission/crypto-utils.h>
 #include <libtransmission/file-utils.h>
 #include <libtransmission/file.h>
 #include <libtransmission/log.h>
@@ -196,6 +197,19 @@ TEST_F(AppSessionTest, typeChangedFiresOncePerChange)
     EXPECT_FALSE(session_.is_local_filesystem());
 }
 
+// so a pending edit can still reach the session that the user made it for
+TEST_F(AppSessionTest, stoppingFiresWhileTheSessionIsStillKnown)
+{
+    session_.set_session_type(Session::Type::Local);
+
+    auto was_local = std::optional<bool>{};
+    auto const tag = session_.stopping.connect_scoped([this, &was_local] { was_local = session_.is_local_filesystem(); });
+    session_.stop();
+
+    EXPECT_EQ(true, was_local);
+    EXPECT_FALSE(session_.is_local_filesystem());
+}
+
 // message_level applies to this process's logger rather than being
 // sent over RPC, so it works without any session at all.
 TEST_F(AppSessionTest, appliesMessageLevelToTheProcessLogger)
@@ -333,6 +347,27 @@ TEST_F(AppSessionTest, importingStatsReadsBothRunsAndBusy)
     idle.insert_or_assign(TR_KEY_busy, false);
     session_.import_session_stats(idle);
     EXPECT_FALSE(session_.should_inhibit_sleep());
+}
+
+// e.g. the statusbar after a switch to a daemon whose credentials prompt was cancelled
+TEST_F(AppSessionTest, stopForgetsTheStats)
+{
+    auto args = tr_variant::Map{ 2U };
+    args.insert_or_assign(TR_KEY_current_stats, make_stats_map(300U, 100U, 1U));
+    args.insert_or_assign(TR_KEY_cumulative_stats, make_stats_map(9000U, 3000U, 7U));
+    session_.import_session_stats(args);
+
+    auto updates = 0;
+    auto const tag = session_.stats_updated.connect_scoped([&updates] { ++updates; });
+    session_.stop();
+
+    EXPECT_EQ(1, updates);
+    EXPECT_EQ(tr_session_stats{}.ratio, session_.stats().ratio);
+    EXPECT_EQ(0U, session_.stats().uploadedBytes);
+    EXPECT_EQ(0U, session_.stats().sessionCount);
+    EXPECT_EQ(tr_session_stats{}.ratio, session_.cumulative_stats().ratio);
+    EXPECT_EQ(0U, session_.cumulative_stats().uploadedBytes);
+    EXPECT_EQ(0U, session_.cumulative_stats().sessionCount);
 }
 
 TEST_F(AppSessionTest, importingInfoReadsTheVersionAndType)
@@ -638,6 +673,18 @@ TEST_F(AppSessionRpcTest, importingSettingsReadsRpcServerSettingsWhenEmbedded)
     EXPECT_EQ(rpc_port, prefs_.get<uint16_t>(TR_KEY_rpc_port));
 }
 
+// e.g. what the user typed into an open Preferences dialog, which would otherwise show the salted text
+TEST_F(AppSessionRpcTest, importingSettingsKeepsAPlaintextPasswordTheSessionHoldsSalted)
+{
+    session_.set_embedded_session(core_);
+
+    prefs_.set(TR_KEY_rpc_password, "secret"s);
+    ASSERT_TRUE(loop_.pump_until([this] { return tr_ssha1_matches(tr_sessionGetRPCPassword(core_), "secret"); }));
+
+    session_.import_session_settings(tr_variant::Map{});
+    EXPECT_EQ("secret", prefs_.get<std::string>(TR_KEY_rpc_password));
+}
+
 TEST_F(AppSessionRpcTest, fetchesAMagnetLinkFromTheSession)
 {
     auto const id = add_torrent(Debian);
@@ -844,6 +891,9 @@ TEST_F(AppSessionErrorReplyTest, aReplyAfterANetworkErrorClearsStateAndDropsInFl
     info.try_emplace(TR_KEY_session_id, "not-a-local-session"sv);
     info.try_emplace(TR_KEY_recent_download_paths, tr::serializer::to_variant(recent));
     session_.import_session_info(info);
+    auto stats = tr_variant::Map{ 1U };
+    stats.insert_or_assign(TR_KEY_current_stats, make_stats_map(300U, 100U, 1U));
+    session_.import_session_stats(stats);
     std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
     ASSERT_TRUE(session_.has_network_error());
     EXPECT_EQ(1U, session_.torrents().size());
@@ -860,9 +910,10 @@ TEST_F(AppSessionErrorReplyTest, aReplyAfterANetworkErrorClearsStateAndDropsInFl
     loop_.drain();
     EXPECT_TRUE(std::empty(session_.torrents()));
     EXPECT_TRUE(std::empty(session_.session_version()));
-    // a reconnect keeps the type and recent paths, so the dialogs that follow them don't flicker
+    // a reconnect keeps the type, recent paths and stats, so the dialogs that follow them don't flicker
     EXPECT_EQ(0, type_changes);
     EXPECT_EQ(recent, session_.recent_download_paths());
+    EXPECT_EQ(300U, session_.stats().uploadedBytes);
 }
 
 // e.g. a session that predates the method
@@ -883,6 +934,32 @@ TEST_F(AppSessionErrorReplyTest, aFailedStatsResetFiresTheSignal)
     EXPECT_EQ("Method not found"sv, *errmsg);
     loop_.drain();
     EXPECT_EQ(0, updates);
+}
+
+class AppSessionVerifyTest : public MockRpcSessionTest
+{
+};
+
+// A torrent without metadata has no data to verify.
+TEST_F(AppSessionVerifyTest, skipsListedTorrentsWithoutMetadata)
+{
+    session_.torrents().update(
+        make_args(make_list(
+            make_row(1, kv(TR_KEY_metadata_percent_complete, 0.5)),
+            make_row(2, kv(TR_KEY_metadata_percent_complete, 1.0)))),
+        TorrentList::Coverage::Complete,
+        std::time(nullptr));
+    connect();
+
+    session_.verify_torrents({ 1 });
+    EXPECT_TRUE(no_requests());
+
+    // an unlisted id is the session's to judge
+    session_.verify_torrents({ 1, 2, 3 });
+    auto const requests = take_requests(2U); // the verb, then its re-fetch
+    ASSERT_EQ(2U, std::size(requests));
+    EXPECT_EQ("torrent_verify", requests.front().method);
+    EXPECT_EQ((Session::Ids{ 2, 3 }), requests.front().ids);
 }
 
 // A toolkit's event queue outlives the Session, so a torrent_get reply may be delivered after it is gone.
@@ -2242,6 +2319,21 @@ TEST_F(AppSessionLifecycleTest, aStartDuringACloseWaitsForIt)
     EXPECT_EQ(0, contentions_);
 }
 
+// The start that replaces the pending one has no session to stop.
+TEST_F(AppSessionLifecycleTest, aRestartDuringACloseStopsOnce)
+{
+    session_.start();
+    session_.restart();
+    session_.restart();
+    EXPECT_EQ(1, stops_);
+
+    EXPECT_TRUE(loop_.pump_until([this] { return source_changes_ == 2; }));
+    loop_.drain();
+    EXPECT_EQ(2, source_changes_);
+    EXPECT_TRUE(session_.is_embedded());
+    EXPECT_EQ(1, stops_);
+}
+
 // A remote session doesn't need the config dir that the closing session holds.
 TEST_F(AppSessionLifecycleTest, aRemoteStartDuringACloseDoesNotWait)
 {
@@ -2647,7 +2739,16 @@ TEST_F(AppSessionLifecycleTest, startCanLoadTheTorrentsPaused)
     session_.stop();
     session_.start(false);
     ASSERT_TRUE(loop_.pump_until([this] { return source_changes_ == 3; }));
-    EXPECT_EQ(std::optional{ false }, fetch_paused());
+
+    // a loaded torrent starts once the session has looked at its files
+    auto const deadline = std::chrono::steady_clock::now() + 10s;
+    auto paused = fetch_paused();
+    while (paused == std::optional{ true } && std::chrono::steady_clock::now() < deadline) {
+        loop_.drain();
+        paused = fetch_paused();
+    }
+    loop_.drain();
+    EXPECT_EQ(std::optional{ false }, paused);
 
     session_.stop();
     session_.start(true);
@@ -2699,9 +2800,15 @@ TEST_F(AppSessionLifecycleTest, aBlocklistUpdateReportsTheRuleCountAndRefreshesT
 
     auto refreshed = false;
     auto const refreshed_connection = session_.session_updated.connect_scoped([&refreshed] { refreshed = true; });
+    auto changes = 0;
+    auto const changed_connection = session_.blocklist_update_changed.connect_scoped([&changes] { ++changes; });
     session_.update_blocklist();
+    EXPECT_TRUE(session_.blocklist_update_pending());
+    EXPECT_EQ(1, changes);
 
     EXPECT_TRUE(loop_.pump_until([&refreshed] { return refreshed; }));
+    EXPECT_FALSE(session_.blocklist_update_pending());
+    EXPECT_EQ(2, changes);
     EXPECT_EQ(std::vector<int64_t>{ 42 }, updated_);
     EXPECT_TRUE(std::empty(failed_));
     EXPECT_EQ(42, session_.blocklist_size());
@@ -2759,6 +2866,7 @@ TEST_F(AppSessionLifecycleTest, aStopFailsAPendingBlocklistUpdate)
     EXPECT_TRUE(loop_.pump_until([this] { return !std::empty(failed_); }));
     EXPECT_EQ(1U, std::size(failed_));
     EXPECT_TRUE(std::empty(updated_));
+    EXPECT_FALSE(session_.blocklist_update_pending());
 }
 
 // Stopping or switching sessions cancels an in-flight relocate's error signal.
@@ -3045,6 +3153,32 @@ TEST_F(AppSessionLifecycleTest, aSecondShutDownDoesNothing)
     EXPECT_TRUE(pump_until_closed());
 }
 
+// A quit gives a pending edit the same last chance as a switch: after the windows hide,
+// while a pref set still reaches the session.
+TEST_F(AppSessionLifecycleTest, shuttingDownFiresStoppingOnceTheScreenIsLeft)
+{
+    session_.start();
+    ASSERT_TRUE(session_.is_embedded());
+
+    auto left_screen = false;
+    auto stoppings = 0;
+    auto after_leaving_screen = false;
+    auto sets_in_flight = size_t{};
+    auto const tag = session_.stopping.connect_scoped([this, &left_screen, &stoppings, &after_leaving_screen, &sets_in_flight] {
+        ++stoppings;
+        after_leaving_screen = left_screen;
+        prefs_.set(TR_KEY_peer_limit_global, size_t{ 111 });
+        sets_in_flight = session_.pending_session_sets(TR_KEY_peer_limit_global);
+    });
+    session_.shut_down([&left_screen] { left_screen = true; });
+    session_.stop(); // does nothing after shut_down()
+
+    EXPECT_EQ(1, stoppings);
+    EXPECT_TRUE(after_leaving_screen);
+    EXPECT_EQ(1U, sets_in_flight);
+    EXPECT_TRUE(pump_until_closed());
+}
+
 namespace
 {
 
@@ -3214,6 +3348,20 @@ TEST_F(AppSessionLifecycleTest, aClosedPortAndAnErrorEachHaveAStatus)
     EXPECT_EQ(Status::Error, session_.port_status(TR_AF_INET));
 }
 
+// e.g. Test Port in an open Prefs dialog after a cancelled credentials prompt
+TEST_F(AppSessionLifecycleTest, aStartForgetsAPortTestFromWhileStopped)
+{
+    using Status = Session::PortStatus;
+
+    session_.test_port();
+    ASSERT_TRUE(pump_until_port_tested());
+    ASSERT_EQ(Status::Error, session_.port_status(TR_AF_INET));
+
+    EXPECT_TRUE(session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_EQ(Status::Unknown, session_.port_status(TR_AF_INET));
+    EXPECT_EQ(Status::Unknown, session_.port_status(TR_AF_INET6));
+}
+
 TEST_F(AppSessionLifecycleTest, aPortTestWhileOneIsPendingSendsNothing)
 {
     auto server = MockRpcServer{ /*advertise_tr5=*/true };
@@ -3349,8 +3497,18 @@ TEST_F(AppSessionLifecycleTest, changeSourceStartsAStoppedSession)
     session_.stop();
 
     EXPECT_TRUE(session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_EQ(1, stops_);
     EXPECT_EQ(2, source_changes_);
     EXPECT_FALSE(std::empty(session_.remote_url()));
+}
+
+// e.g. a first launch's connection dialog, with an add prompt that follows `stopped` already open
+TEST_F(AppSessionLifecycleTest, changeSourceDoesNotStopASessionThatNeverStarted)
+{
+    EXPECT_TRUE(session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_EQ(0, stops_);
+    EXPECT_EQ(1, source_changes_);
+    EXPECT_TRUE(session_.is_embedded());
 }
 
 TEST_F(AppSessionLifecycleTest, aRemoteStartReadsTheSourceNormalized)

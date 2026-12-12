@@ -43,6 +43,17 @@ constexpr auto Now = time_t{ 1'700'000'000 };
     return Storage{ n, Storage::Units::Bytes };
 }
 
+// an entry of a torrent's `files`
+[[nodiscard]] tr_variant::Map make_file(int64_t const size, int64_t const have, bool const wanted = true)
+{
+    auto file = tr_variant::Map{ 4U };
+    file.try_emplace(TR_KEY_name, "file"sv);
+    file.try_emplace(TR_KEY_length, size);
+    file.try_emplace(TR_KEY_bytes_completed, have);
+    file.try_emplace(TR_KEY_wanted, wanted);
+    return file;
+}
+
 class AppTorrentInfoTest : public TransmissionTest
 {
 protected:
@@ -264,34 +275,47 @@ TEST_F(AppTorrentInfoTest, haveCountsWhatIsWanted)
 {
     using Have = TorrentInfo::Have;
 
-    // 8 bytes of an unwanted file on disk; 2 of the 6 wanted
+    // 2 bytes of a 6-byte wanted file, and 8 of a 10-byte unwanted one,
+    // which the session's `have_valid` and `size_when_done` count
     auto const* const tor = add(
         1,
+        kv(TR_KEY_files, make_list(make_file(6, 2), make_file(10, 8, false))),
         kv(TR_KEY_have_valid, int64_t{ 10 }),
-        kv(TR_KEY_size_when_done, int64_t{ 6 }),
-        kv(TR_KEY_left_until_done, int64_t{ 4 }),
+        kv(TR_KEY_size_when_done, int64_t{ 14 }),
         kv(TR_KEY_desired_available, int64_t{ 1 }));
 
     auto const have = info_of({ tor }).have;
     ASSERT_TRUE(have);
     EXPECT_EQ(Have::Phrase::Partial, have->phrase);
-    EXPECT_EQ(bytes(10), have->have);
+    EXPECT_EQ(bytes(2), have->have);
     EXPECT_EQ(bytes(6), have->wanted);
     EXPECT_EQ((Percent{ 2, 6 }), have->done);
     EXPECT_EQ((Percent{ 3, 6 }), have->available);
 }
 
-TEST_F(AppTorrentInfoTest, havePhraseFollowsWhatIsLeftAndUnverified)
+// whole pieces can reach into unwanted files
+TEST_F(AppTorrentInfoTest, availabilityStopsAtTheWantedSize)
+{
+    auto const* const tor = add(
+        1,
+        kv(TR_KEY_files, make_list(make_file(6, 2), make_file(10, 0, false))),
+        kv(TR_KEY_desired_available, int64_t{ 8 }));
+
+    auto const have = info_of({ tor }).have;
+    ASSERT_TRUE(have);
+    EXPECT_EQ((Percent{ 6, 6 }), have->available);
+}
+
+TEST_F(AppTorrentInfoTest, havePhraseFollowsTheWantedFilesAndUnverified)
 {
     using Phrase = TorrentInfo::Have::Phrase;
 
-    auto const* const done = add(1, kv(TR_KEY_have_valid, int64_t{ 6 }), kv(TR_KEY_size_when_done, int64_t{ 6 }));
-    auto const* const partial = add(2, kv(TR_KEY_size_when_done, int64_t{ 6 }), kv(TR_KEY_left_until_done, int64_t{ 6 }));
+    auto const* const done = add(1, kv(TR_KEY_files, make_list(make_file(6, 6), make_file(10, 3, false))));
+    auto const* const partial = add(2, kv(TR_KEY_files, make_list(make_file(6, 0))));
     auto const* const unverified = add(
         3,
-        kv(TR_KEY_have_unchecked, int64_t{ 2 }),
-        kv(TR_KEY_size_when_done, int64_t{ 6 }),
-        kv(TR_KEY_left_until_done, int64_t{ 4 }));
+        kv(TR_KEY_files, make_list(make_file(6, 2))),
+        kv(TR_KEY_have_unchecked, int64_t{ 2 }));
 
     for (
         auto const& [tor, phrase] : { std::pair{ done, Phrase::Done },
@@ -305,6 +329,23 @@ TEST_F(AppTorrentInfoTest, havePhraseFollowsWhatIsLeftAndUnverified)
     auto const have = info_of({ unverified }).have;
     ASSERT_TRUE(have);
     EXPECT_EQ(bytes(2), have->unverified);
+}
+
+TEST_F(AppTorrentInfoTest, haveWaitsForEveryFileList)
+{
+    auto const* const listed = add(1, kv(TR_KEY_files, make_list(make_file(6, 6))));
+    auto const* const unlisted = add(2);
+
+    // `file_stats` only: sized, but unnamed
+    auto stat = tr_variant::Map{ 2U };
+    stat.try_emplace(TR_KEY_bytes_completed, int64_t{ 6 });
+    stat.try_emplace(TR_KEY_wanted, true);
+    auto const* const unnamed = add(3, kv(TR_KEY_file_stats, make_list(std::move(stat))));
+
+    EXPECT_TRUE(info_of({ listed }).have);
+    EXPECT_FALSE(info_of({ unlisted }).have);
+    EXPECT_FALSE(info_of({ unnamed }).have);
+    EXPECT_FALSE(info_of({ listed, unlisted }).have);
 }
 
 TEST_F(AppTorrentInfoTest, sizeSumsTheTorrentsAndSharesTheirPieceSize)
@@ -348,8 +389,7 @@ TEST_F(AppTorrentInfoTest, torrentsWithoutMetadataHaveNoSizes)
         kv(TR_KEY_file_count, int64_t{ 1 }),
         kv(TR_KEY_piece_count, int64_t{ 4 }),
         kv(TR_KEY_piece_size, int64_t{ 256 }),
-        kv(TR_KEY_have_valid, int64_t{ 1000 }),
-        kv(TR_KEY_size_when_done, int64_t{ 1000 }));
+        kv(TR_KEY_files, make_list(make_file(1000, 1000))));
 
     auto const magnet_info = info_of({ magnet });
     EXPECT_FALSE(magnet_info.size);

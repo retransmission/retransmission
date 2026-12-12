@@ -47,11 +47,7 @@
            </widget>
           </item>
           <item row="0" column="1">
-           <widget class="QSpinBox" name="uploadSpeedLimitSpin">
-            <property name="singleStep">
-             <number>5</number>
-            </property>
-           </widget>
+           <widget class="QSpinBox" name="uploadSpeedLimitSpin"/>
           </item>
           <item row="1" column="0">
            <widget class="QCheckBox" name="downloadSpeedLimitCheck">
@@ -64,11 +60,7 @@
            </widget>
           </item>
           <item row="1" column="1">
-           <widget class="QSpinBox" name="downloadSpeedLimitSpin">
-            <property name="singleStep">
-             <number>5</number>
-            </property>
-           </widget>
+           <widget class="QSpinBox" name="downloadSpeedLimitSpin"/>
           </item>
          </layout>
         </widget>
@@ -108,11 +100,7 @@
            </widget>
           </item>
           <item row="1" column="1">
-           <widget class="QSpinBox" name="altUploadSpeedLimitSpin">
-            <property name="singleStep">
-             <number>5</number>
-            </property>
-           </widget>
+           <widget class="QSpinBox" name="altUploadSpeedLimitSpin"/>
           </item>
           <item row="2" column="0">
            <widget class="QLabel" name="altDownloadSpeedLimitLabel">
@@ -125,11 +113,7 @@
            </widget>
           </item>
           <item row="2" column="1">
-           <widget class="QSpinBox" name="altDownloadSpeedLimitSpin">
-            <property name="singleStep">
-             <number>5</number>
-            </property>
-           </widget>
+           <widget class="QSpinBox" name="altDownloadSpeedLimitSpin"/>
           </item>
           <item row="3" column="0">
            <widget class="QCheckBox" name="altSpeedLimitScheduleCheck">
@@ -310,14 +294,7 @@
            </widget>
           </item>
           <item row="0" column="1">
-           <widget class="QSpinBox" name="downloadQueueSizeSpin">
-            <property name="minimum">
-             <number>1</number>
-            </property>
-            <property name="maximum">
-             <number>999999999</number>
-            </property>
-           </widget>
+           <widget class="QSpinBox" name="downloadQueueSizeSpin"/>
           </item>
           <item row="1" column="0">
            <widget class="QLabel" name="queueStalledMinutesLabel">
@@ -333,15 +310,6 @@
            <widget class="QSpinBox" name="queueStalledMinutesSpin">
             <property name="suffix">
              <string notr="true"> minute(s) ago</string>
-            </property>
-            <property name="minimum">
-             <number>1</number>
-            </property>
-            <property name="maximum">
-             <number>9999</number>
-            </property>
-            <property name="singleStep">
-             <number>5</number>
             </property>
            </widget>
           </item>
@@ -452,11 +420,7 @@
            </widget>
           </item>
           <item row="0" column="1">
-           <widget class="QDoubleSpinBox" name="ratioLimitSpin">
-            <property name="singleStep">
-             <double>0.500000000000000</double>
-            </property>
-           </widget>
+           <widget class="QDoubleSpinBox" name="ratioLimitSpin"/>
           </item>
           <item row="1" column="0">
            <widget class="QCheckBox" name="idleLimitCheck">
@@ -472,9 +436,6 @@
            <widget class="QSpinBox" name="idleLimitSpin">
             <property name="suffix">
              <string notr="true"> minute(s)</string>
-            </property>
-            <property name="singleStep">
-             <number>5</number>
             </property>
            </widget>
           </item>
@@ -651,14 +612,7 @@
            </widget>
           </item>
           <item row="0" column="1">
-           <widget class="QSpinBox" name="peerPortSpin">
-            <property name="minimum">
-             <number>1</number>
-            </property>
-            <property name="maximum">
-             <number>65535</number>
-            </property>
-           </widget>
+           <widget class="QSpinBox" name="peerPortSpin"/>
           </item>
           <item row="0" column="2">
            <widget class="QPushButton" name="testPeerPortButton">
@@ -711,11 +665,7 @@
            </widget>
           </item>
           <item row="0" column="1">
-           <widget class="QSpinBox" name="torrentPeerLimitSpin">
-            <property name="singleStep">
-             <number>5</number>
-            </property>
-           </widget>
+           <widget class="QSpinBox" name="torrentPeerLimitSpin"/>
           </item>
           <item row="1" column="0">
            <widget class="QLabel" name="globalPeerLimitLabel">
@@ -728,11 +678,7 @@
            </widget>
           </item>
           <item row="1" column="1">
-           <widget class="QSpinBox" name="globalPeerLimitSpin">
-            <property name="singleStep">
-             <number>5</number>
-            </property>
-           </widget>
+           <widget class="QSpinBox" name="globalPeerLimitSpin"/>
           </item>
          </layout>
         </widget>
@@ -951,14 +897,7 @@ To add a new primary URL, add it after a blank line.</string>
            </widget>
           </item>
           <item row="1" column="1" colspan="2">
-           <widget class="QSpinBox" name="rpcPortSpin">
-            <property name="minimum">
-             <number>1</number>
-            </property>
-            <property name="maximum">
-             <number>65535</number>
-            </property>
-           </widget>
+           <widget class="QSpinBox" name="rpcPortSpin"/>
           </item>
           <item row="2" column="0" colspan="3">
            <widget class="QCheckBox" name="requireRpcAuthCheck">

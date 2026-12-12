@@ -29,7 +29,7 @@
 
 #include "libtransmission/constants.h" // TrHttpServerRpcRelativePath, TrHttpServerWebRelativePath
 #include "libtransmission/converters.h"
-#include "libtransmission/crypto-utils.h" // tr_base64_encode()
+#include "libtransmission/crypto-utils.h" // tr_base64_encode(), tr_ssha1_matches()
 #include "libtransmission/file.h"
 #include "libtransmission/log.h"
 #include "libtransmission/macros.h"
@@ -132,8 +132,8 @@ Session::Session(std::string config_dir, Prefs& prefs, RpcClient& rpc, tr_torren
     , rpc_{ rpc }
 {
     torrents_connection_ = torrents_.changed.connect_scoped(&Session::on_torrents_changed, this);
-    // A reconnect keeps the session type and recent paths, so the dialogs that follow them don't
-    // flicker: the url names the same machine, and the next `session_get` reply corrects them.
+    // A reconnect keeps the session type, recent paths and stats, so the dialogs that follow them
+    // don't flicker: the url names the same machine, and the next replies correct them.
     reconnected_connection_ = rpc_.reconnected.connect_scoped([this] {
         clear_caches();
         reconnected();
@@ -207,6 +207,7 @@ void Session::start_remote()
         rpc_.start(std::move(url));
     }
 
+    forget_port_status(); // this session's port is untested
     source_changed();
 }
 
@@ -275,6 +276,7 @@ void Session::start_embedded(bool const paused)
     }
     tr_sessionLoadTorrents(session, &builder);
 
+    forget_port_status(); // this session's port is untested
     source_changed();
 }
 
@@ -283,6 +285,8 @@ void Session::stop()
     if (shutting_down_) {
         return;
     }
+
+    stopping();
 
     if (started_session_ != nullptr) {
         save_prefs();
@@ -332,6 +336,9 @@ void Session::stop_session()
     set_session_type({});
     forget_recent_paths();
     clear_caches();
+    stats_ = {};
+    cumulative_stats_ = {};
+    stats_updated();
     stopped();
 }
 
@@ -353,7 +360,11 @@ void Session::forget_recent_paths()
 
 void Session::restart()
 {
-    stop();
+    // `stop()` fires `stopped` even with nothing to stop, and `start()` replaces a pending start
+    if (is_started()) {
+        stop();
+    }
+
     start();
 }
 
@@ -401,6 +412,9 @@ void Session::shut_down(std::function<void()> const& leave_screen)
     if (leave_screen) {
         leave_screen();
     }
+
+    // while prefs still reach the session
+    stopping();
 
     prefs_connection_.disconnect();
     reconnected_connection_.disconnect();
@@ -694,6 +708,10 @@ void Session::stop_all_torrents()
 
 void Session::verify_torrents(Ids ids)
 {
+    std::erase_if(ids, [this](tr_torrent_id_t const id) {
+        auto const* const tor = torrents().find(id);
+        return tor != nullptr && !tor->can_verify();
+    });
     send_torrent_verb(TR_KEY_torrent_verify, std::move(ids));
 }
 
@@ -1246,7 +1264,15 @@ Session::Type Session::probe_session_type(std::string_view const id)
 
 void Session::update_blocklist()
 {
+    if (blocklist_update_pending_) {
+        return;
+    }
+
+    set_blocklist_update_pending(true);
+    // `send()`, not `send_for_session()`: a stop answers it, so a UI waiting on it resolves
     send(TR_KEY_blocklist_update, {}, [this](RpcResponse const& response) {
+        set_blocklist_update_pending(false);
+
         auto const* const args = response.result_map();
         auto const rule_count = args != nullptr ? args->value_if<int64_t>(TR_KEY_blocklist_size) : std::nullopt;
         if (!rule_count) {
@@ -1257,6 +1283,13 @@ void Session::update_blocklist()
         refresh_session_info();
         blocklist_updated(*rule_count);
     });
+}
+
+void Session::set_blocklist_update_pending(bool const pending)
+{
+    if (std::exchange(blocklist_update_pending_, pending) != pending) {
+        blocklist_update_changed();
+    }
 }
 
 // --- port test
@@ -1425,7 +1458,12 @@ void Session::import_session_settings(tr_variant::Map const& settings)
 
         prefs_.set(TR_KEY_rpc_authentication_required, tr_sessionIsRPCPasswordEnabled(embedded));
         prefs_.set(TR_KEY_rpc_enabled, tr_sessionIsRPCEnabled(embedded));
-        prefs_.set(TR_KEY_rpc_password, tr_sessionGetRPCPassword(embedded));
+        // The session holds the password salted, so a pref holding the plaintext that matches it stays,
+        // e.g. as the user typed it in an open dialog.
+        if (auto const salted = tr_sessionGetRPCPassword(embedded);
+            !tr_ssha1_matches(salted, prefs_.get<std::string>(TR_KEY_rpc_password))) {
+            prefs_.set(TR_KEY_rpc_password, salted);
+        }
         prefs_.set(TR_KEY_rpc_port, tr_sessionGetRPCPort(embedded));
         prefs_.set(TR_KEY_rpc_username, tr_sessionGetRPCUsername(embedded));
         prefs_.set(TR_KEY_rpc_whitelist, tr_sessionGetRPCWhitelist(embedded));

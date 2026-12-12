@@ -90,19 +90,16 @@ OptionsDialog::OptionsDialog(Session& session, tr::app::AddData addme, tr::app::
     ui_.startCheck->setChecked(!preset.paused.value_or(false));
     ui_.trashCheck->setChecked(add_.trash_source);
 
+    setAttribute(Qt::WA_DeleteOnClose);
     // a resolve that lands after the user is done with the dialog must not report a duplicate
     connect(this, &QDialog::rejected, this, [this] { resolving_.reset(); });
-    connect(ui_.dialogButtons, &QDialogButtonBox::rejected, this, [this] {
-        resolving_.reset();
-        deleteLater();
-    });
+    connect(ui_.dialogButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(ui_.dialogButtons, &QDialogButtonBox::accepted, this, &OptionsDialog::onAccepted);
-
-    connect(ui_.filesView, &FileTreeView::priorityChanged, this, &OptionsDialog::onPriorityChanged);
-    connect(ui_.filesView, &FileTreeView::wantedChanged, this, &OptionsDialog::onWantedChanged);
 
     type_changed_connection_ = session_.type_changed.connect_scoped(&OptionsDialog::updateWidgetsLocality, this);
     recent_paths_connection_ = session_.recent_download_paths_changed.connect_scoped(&OptionsDialog::updateRecentPaths, this);
+    // the destination and its recent paths are this session's folders
+    stopped_connection_ = session_.stopped.connect_scoped([this] { reject(); });
 
     setDestinationWidget(session_.is_local_filesystem());
     reload();
@@ -118,14 +115,14 @@ void OptionsDialog::reload()
 {
     ui_.filesView->clear();
 
-    files_ = add_.files();
+    auto const files = add_.files();
 
-    bool const have_files_to_show = !std::empty(files_);
+    bool const have_files_to_show = !std::empty(files);
 
     ui_.filesView->setVisible(have_files_to_show);
     layout()->setSizeConstraint(have_files_to_show ? QLayout::SetDefaultConstraint : QLayout::SetFixedSize);
 
-    ui_.filesView->update(files_);
+    ui_.filesView->update(files);
     ui_.filesView->hideColumn(FileTreeModel::COL_PROGRESS);
 }
 
@@ -179,20 +176,6 @@ void OptionsDialog::updateWidgetsLocality()
     onDestinationChanged();
 }
 
-void OptionsDialog::onPriorityChanged(file_indices_t const& file_indices, int priority)
-{
-    for (int const i : file_indices) {
-        files_[i].priority = static_cast<tr_priority_t>(priority);
-    }
-}
-
-void OptionsDialog::onWantedChanged(file_indices_t const& file_indices, bool is_wanted)
-{
-    for (int const i : file_indices) {
-        files_[i].wanted = is_wanted;
-    }
-}
-
 void OptionsDialog::onAccepted()
 {
     auto options = tr::app::AddOptions{};
@@ -200,13 +183,13 @@ void OptionsDialog::onAccepted()
     options.download_dir = destination().toStdString();
     options.paused = !ui_.startCheck->isChecked();
     options.bandwidth_priority = static_cast<tr_priority_t>(ui_.priorityCombo->currentData().toInt());
-    options.set_file_choices(files_);
+    options.set_file_choices(ui_.filesView->files());
 
     add_.trash_source = ui_.trashCheck->isChecked();
     resolving_.reset();
     session_.add_torrent(add_, std::move(options));
 
-    deleteLater();
+    accept();
 }
 
 void OptionsDialog::onSourceChanged()

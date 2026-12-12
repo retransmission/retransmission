@@ -7,12 +7,16 @@
 
 #include "GtkCompat.h"
 
+#include <libtransmission/announce-list.h>
 #include <libtransmission/values.h>
 
 #include <gtkmm/builder.h>
 #include <gtkmm/combobox.h>
 #include <gtkmm/entry.h>
 #include <gtkmm/label.h>
+#include <gtkmm/spinbutton.h>
+#include <gtkmm/textbuffer.h>
+#include <gtkmm/textview.h>
 #include <gtkmm/treeview.h>
 #include <gtkmm/widget.h>
 #include <gtkmm/window.h>
@@ -29,6 +33,8 @@
 #include <gtkmm/listview.h>
 #endif
 
+#include <sigc++/connection.h>
+
 #include <fmt/format.h>
 
 #include <algorithm>
@@ -38,6 +44,7 @@
 #include <ctime>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -135,6 +142,24 @@ void gtr_widget_set_visible(Gtk::Widget& widget, bool is_visible);
 
 [[nodiscard]] Gtk::Window& gtr_widget_get_window(Gtk::Widget& widget);
 
+// runs `callback` whenever keyboard focus leaves `widget`
+void gtr_widget_on_focus_leave(Gtk::Widget& widget, std::function<void()> const& callback);
+
+// The number a spin's text shows, or nullopt unless all of the text is one.
+// Reads the locale's decimal point and digits, as GTK's own parser does;
+// that parser would take 3 from "3o", and 0 from "abc" or from empty text.
+[[nodiscard]] std::optional<double> gtr_spin_parse_number(Glib::ustring const& text);
+
+// `value` rounded to the digits `spin` shows
+[[nodiscard]] double gtr_spin_round(Gtk::SpinButton const& spin, double value) noexcept;
+
+using TrSpinTextParser = std::function<std::optional<double>(Glib::ustring const&)>;
+
+// Makes `spin` read its text with `parse`, as GTK does on Enter, on focus-out, and before an arrow steps it.
+// A number is rounded to the digits the spin shows. Text that `parse` rejects is no edit:
+// the spin keeps its value and shows it again.
+sigc::connection gtr_spin_on_input(Gtk::SpinButton& spin, TrSpinTextParser parse = gtr_spin_parse_number);
+
 void gtr_window_set_skip_taskbar_hint(Gtk::Window& window, bool value);
 void gtr_window_set_urgency_hint(Gtk::Window& window, bool value);
 void gtr_window_raise(Gtk::Window& window);
@@ -158,6 +183,13 @@ void gtr_combo_box_set_active_enum(Gtk::ComboBox& combo, int value);
 ***/
 
 void gtr_unrecognized_url_dialog(Gtk::Widget& parent, Glib::ustring const& url);
+
+// Selects the URL in `view` that `error` names, ready to fix, and says what is wrong with it.
+// `error` is from parsing the view's text.
+void gtr_show_tracker_text_error(Gtk::TextView& view, tr_announce_list::ParseError const& error);
+
+// a modal error box on `parent`; `secondary` may be empty
+void gtr_show_error(Gtk::Window& parent, Glib::ustring const& primary, Glib::ustring const& secondary = {});
 
 // the key for `tr::app::AddData` that names `file`: its path, or else its URI, e.g. a link given on the command line
 [[nodiscard]] std::string gtr_add_key(Glib::RefPtr<Gio::File> const& file);
@@ -202,6 +234,9 @@ void setup_item_view_button_event_handling(
 bool gtr_file_trash_or_remove(std::string_view filename, tr_error* error);
 
 void gtr_paste_clipboard_url_into_entry(Gtk::Entry& entry);
+
+// fills `buffer` with a tracker announce URL from the primary selection or the clipboard, if either holds one
+void gtr_paste_clipboard_tracker_into_buffer(Glib::RefPtr<Gtk::TextBuffer> const& buffer);
 
 /* Only call gtk_label_set_text() if the new text differs from the old.
  * This prevents the label from having to recalculate its size

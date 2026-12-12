@@ -106,14 +106,16 @@ public:
     // A started Session must `stop()` before it starts again.
     void start(bool paused = false);
 
-    // Disconnects from the session, forgets its info and torrents, and fires `stopped`.
-    // First saves settings.json when it ends an embedded session;
+    // Disconnects from the session, forgets its info, stats and torrents, and fires `stopped`.
+    // First fires `stopping`, while edits can still reach the session,
+    // then saves settings.json when it ends an embedded session;
     // libtransmission never saves an embedded session's settings.
     // `tr_sessionClose()` can wait on trackers for seconds, so an embedded session
     // closes on another thread, and `closing_progress` reports on it until it finishes.
     // Cancels a start that is waiting on an earlier close. Does nothing after `shut_down()`.
     void stop();
 
+    // Stops the session if one is started, then starts the one prefs name.
     void restart();
 
     // Applies a connection dialog's `source`: saves it to the `remote_session_*` prefs, then
@@ -132,8 +134,8 @@ public:
     // 2. The process ends if it is still running after `ShutdownGracePeriod`,
     //    since a stuck close would otherwise leave a process the user can't see or quit.
     // 3. The coordinator from `publish()` withdraws, so a later launch waits for this process to exit.
-    // 4. `leave_screen` runs: the client hides its windows. A dialog that commits its edits when
-    //    it hides gets them into the save below.
+    // 4. `leave_screen` runs: the client hides its windows, then `stopping` fires. The edits a dialog
+    //    commits at either one reach the session and the save below.
     // 5. Saves settings.json unless `is_config_dir_contended()` — the settings there are the other
     //    process's — and stops the session.
     // 6. `shut_down_finished` fires once nothing is left to wait for: when an embedded session's
@@ -169,6 +171,13 @@ public:
 
     sigslot::signal<> source_changed;
     sigslot::signal<> reconnected; // a remote reply ended a network error; caches are cleared
+    // as `stop()` or `shut_down()` begins to end the session: the last moment to send it an edit
+    sigslot::signal<> stopping;
+    // The session has ended, e.g. for a switch to another (`change_source()`). The next one
+    // numbers its torrents anew and may be on another machine, so a dialog that holds this
+    // session's torrent ids or folders closes, as does a file chooser picking one of its paths.
+    // Preferences stay open, and `PrefsForm` shows the next session's values as they arrive.
+    // A daemon that restarts doesn't stop the session.
     sigslot::signal<> stopped;
     // what an embedded session's close is waiting for, about twice a second until it finishes
     sigslot::signal<tr_disk_activity const&> closing_progress;
@@ -283,6 +292,8 @@ public:
     void stop_torrents(Ids ids);
     void start_all_torrents();
     void stop_all_torrents();
+    // Leaves out a listed torrent unless it `Torrent::can_verify()`:
+    // sessions before 4.0.1 stop such a torrent and verify it anyway.
     void verify_torrents(Ids ids);
     void reannounce_torrents(Ids ids);
     void queue_move_top(Ids ids);
@@ -509,13 +520,13 @@ public:
     // the `busy` flag behind `should_inhibit_sleep()`. Fires `stats_updated`.
     void import_session_stats(tr_variant::Map const& args);
 
-    // this run of the session, as of the last import
+    // this run of the session, as of the last import; `stop()` clears it
     [[nodiscard]] constexpr tr_session_stats const& stats() const noexcept
     {
         return stats_;
     }
 
-    // every run of the session, as of the last import
+    // every run of the session, as of the last import; `stop()` clears it
     [[nodiscard]] constexpr tr_session_stats const& cumulative_stats() const noexcept
     {
         return cumulative_stats_;
@@ -547,7 +558,17 @@ public:
 
     // Asks the session to download its blocklist. One of the two signals below answers
     // each call. A success also refreshes the session info, for the new size and date.
+    // Sends nothing while an update is pending.
     void update_blocklist();
+
+    // Whether an update awaits its reply. A UI holds its Update control on this.
+    [[nodiscard]] constexpr bool blocklist_update_pending() const noexcept
+    {
+        return blocklist_update_pending_;
+    }
+
+    // when `blocklist_update_pending()` changes, before the signal that answers the update
+    sigslot::signal<> blocklist_update_changed;
 
     sigslot::signal<int64_t /*rule_count*/> blocklist_updated;
     sigslot::signal<std::optional<RequestError> const& /*why, unless the reply just lacked the count*/> blocklist_update_failed;
@@ -566,7 +587,7 @@ public:
     // Sends nothing while a test is pending.
     void test_port();
 
-    // `Unknown` until a test, and again after the peer port changes, `stop()`
+    // `Unknown` until a test, and again after the peer port changes, a start, `stop()`
     // or `forget_port_status()`.
     [[nodiscard]] constexpr PortStatus port_status(tr_address_type const ip_protocol) const noexcept
     {
@@ -820,6 +841,7 @@ private:
     [[nodiscard]] Type probe_session_type(std::string_view id);
 
     void on_port_tested(tr_address_type ip_protocol, RpcResponse const& response);
+    void set_blocklist_update_pending(bool pending);
     void update_sleep_inhibit();
     void update_nap_inhibit();
     void sync_pref_to_session(tr_quark key);
@@ -857,6 +879,7 @@ private:
 
     std::array<PortStatus, NUM_TR_AF_INET_TYPES> port_status_ = {};
     std::array<bool, NUM_TR_AF_INET_TYPES> port_test_pending_ = {};
+    bool blocklist_update_pending_ = false;
     tr_session_stats stats_ = {};
     tr_session_stats cumulative_stats_ = {};
     std::string session_version_;

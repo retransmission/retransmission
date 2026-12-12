@@ -22,6 +22,7 @@
 #include "libtransmission/bitfield.h"
 #include "libtransmission/digest.h"
 #include "libtransmission/error.h"
+#include "libtransmission/torrent-files.h"
 #include "libtransmission/transmission.h"
 #include "libtransmission/types.h"
 
@@ -59,10 +60,11 @@ struct LocalDataTestAccess;
  *    may finish in any order. If op B needs to see op A's result, wait
  *    for A's callback before starting B.
  *
- * 3. Admin ops are barriers. `move`, `rename`, `remove`, and
- *    `close_torrent` wait for the ops already in flight on their
- *    torrent, and ops started later wait for them.
- *    `close_file` does the same for the ops that touch its file.
+ * 3. Admin ops are barriers. `move`, `rename`, `remove`,
+ *    `close_torrent`, and `find_files` wait for the ops already in
+ *    flight on their torrent, and ops started later wait for them.
+ *    `close_file` does the same for the ops that touch its file, and
+ *    `create_empty_files` for the ops that touch no bytes: the admin ops.
  *
  * 4. Every callback fires exactly once. It may fire before the enqueue
  *    call returns, or long afterwards from the session thread. Callers
@@ -91,6 +93,8 @@ struct LocalDataTestAccess;
  * `close_torrent` and `close_file` complete as soon as their barrier is
  * reached: the files are out of the pool by then, and are closed on one
  * of those background threads, ahead of any admin op enqueued later.
+ * `create_empty_files` and `find_files` do their disk work on that
+ * thread as well.
  * A close that also renames `.part` suffixes is the exception: like a
  * move, it keeps its barrier up until that thread has done the renames.
  */
@@ -131,6 +135,10 @@ public:
     using OnRemove = std::function<void(tr_torrent_id_t, tr_error const& error)>;
 
     using OnClose = std::function<void(tr_torrent_id_t)>;
+
+    // Where each file is, or nothing for a file that isn't on disk.
+    // The views refer to the torrent's storage descriptor.
+    using OnFound = std::function<void(tr_torrent_id_t, std::span<std::optional<tr_torrent_files::FoundFile> const> found)>;
 
     struct MoveRequest {
         // Required. Runs when the move starts, after the ops queued before it.
@@ -246,6 +254,16 @@ public:
     // suffix comes off the session thread after the handle is closed.
     void close_file(tr_torrent_id_t tor_id, tr_file_index_t file_num, OnClose on_close = {}, bool strip_partial_suffix = false);
 
+    // Creates the torrent's wanted zero-length files that aren't on disk
+    // yet, which no write creates. It keeps its place among admin ops but
+    // touches no bytes, so data ops don't wait for it.
+    void create_empty_files(tr_torrent_id_t id);
+
+    // Looks for the torrent's files as StorageDescriptor::find() does.
+    // With `stop_at_first`, `found` ends at the first file found. It's
+    // empty if the torrent is gone.
+    void find_files(tr_torrent_id_t id, bool stop_at_first, OnFound on_found);
+
     void move(tr_torrent_id_t id, MoveRequest request);
     void remove(tr_torrent_id_t id, tr_torrent_remove_func remove_func, OnRemove on_remove = {});
     void rename(tr_torrent_id_t id, RenameRequest request);
@@ -261,7 +279,7 @@ public:
     [[nodiscard]] bool try_finish_shutdown();
 
     // True while an admin op on the whole torrent (a move, rename,
-    // removal, or close) is queued or running. Blocks requested now would
+    // removal, close, or file lookup) is queued or running. Blocks requested now would
     // wait behind it, holding write budget that other torrents need, so
     // callers shouldn't request any.
     // Call from the session thread.
@@ -355,9 +373,10 @@ bool step(LocalData& local_data, DiskThread which = DiskThread::Any);
 // staged reads and writes to the workers.
 void deliver(LocalData& local_data);
 
-// Paused workers take no new ops. With no threads, the session thread
-// takes no steps of its own.
-void set_workers_paused(LocalData& local_data, bool paused);
+// Paused workers take no new ops, and nor do the admin lanes unless
+// `lanes_too` is false, which needs real threads. With no threads, the
+// session thread takes no steps of its own.
+void set_workers_paused(LocalData& local_data, bool paused, bool lanes_too = true);
 
 } // namespace detail
 

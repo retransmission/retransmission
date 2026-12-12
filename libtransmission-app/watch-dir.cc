@@ -15,6 +15,7 @@
 #include "libtransmission/file.h"
 #include "libtransmission/quark.h"
 #include "libtransmission/timer.h"
+#include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/tr-strbuf.h"
 #include "libtransmission/watchdir.h"
 
