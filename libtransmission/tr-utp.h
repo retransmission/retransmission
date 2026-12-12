@@ -9,7 +9,7 @@
 #endif
 
 #include <cstddef> // size_t
-#include <cstdint> // uint8_t, uint32_t
+#include <cstdint> // uint8_t, uint32_t, uint64_t
 
 #ifndef _WIN32
 #include <sys/socket.h>
@@ -18,17 +18,42 @@
 #endif
 
 struct tr_session;
+struct struct_utp_context;
 
 void tr_utp_init(tr_session* session);
 
+// The clock µTP runs on, in microseconds: monotonic, with an arbitrary epoch.
+[[nodiscard]] uint64_t tr_utp_now_us();
+
+// Hands one datagram to µTP. received_us, on tr_utp_now_us()'s clock, is when it arrived, which
+// libutp takes for its one-way delay sample. Returns true for a µTP packet.
 [[nodiscard]] bool tr_utp_packet(
     unsigned char const* buf,
     size_t buflen,
     struct sockaddr const* from,
     socklen_t fromlen,
-    tr_session* ss);
+    tr_session* ss,
+    uint64_t received_us);
 
 void tr_utp_issue_deferred_acks(tr_session* ss);
+
+// While alive, everything libutp does on ctx takes one reading of ctx's clock as the current
+// time instead of reading the clock several times per packet. A scope opened while another
+// holds ctx's time changes nothing.
+class tr_utp_time_scope
+{
+public:
+    explicit tr_utp_time_scope(struct_utp_context* ctx);
+    ~tr_utp_time_scope();
+
+    tr_utp_time_scope(tr_utp_time_scope const&) = delete;
+    tr_utp_time_scope& operator=(tr_utp_time_scope const&) = delete;
+    tr_utp_time_scope(tr_utp_time_scope&&) = delete;
+    tr_utp_time_scope& operator=(tr_utp_time_scope&&) = delete;
+
+private:
+    [[maybe_unused]] struct_utp_context* ctx_ = nullptr; // set if this scope set the time; unread without µTP
+};
 
 void tr_utp_close(tr_session* session);
 

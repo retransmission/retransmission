@@ -36,6 +36,11 @@ public:
 
     static void init(struct_utp_context* ctx);
 
+    // Hands the data that sockets on this thread received since the last call to their
+    // peer IOs, so that the ACKs which follow advertise the window after that read.
+    // Call it after a batch of incoming UDP packets, before issuing deferred ACKs.
+    static void read_received();
+
 protected:
     explicit tr_peer_socket_utp(tr_socket_address const& socket_address);
 };
