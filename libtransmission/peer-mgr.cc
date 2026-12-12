@@ -2795,6 +2795,11 @@ namespace connect_helpers
     auto i = uint64_t{};
     auto score = uint64_t{};
 
+    // BEP 55: a failed hole punch is retried while the NAT mapping it opened still stands,
+    // so the retry goes ahead of every other peer.
+    i = peer_info.is_holepunch_attempt() ? 0U : 1U;
+    score = addValToKey(score, 1U, i);
+
     /* prefer peers we've exchanged piece data with, or never tried, over other peers. */
     i = peer_info.fruitless_connection_count() != 0U ? 1U : 0U;
     score = addValToKey(score, 1U, i);
@@ -2919,6 +2924,14 @@ void get_peer_candidates(tr_session const& session, tr_torrents& torrents, tr_pe
     auto candidates = std::vector<peer_candidate>{};
     candidates.reserve(tr_peer_info::known_connectable_count());
 
+    // Sorts the best `n_keep` of `range` to its front and returns them.
+    using diff_type = decltype(candidates)::difference_type;
+    auto constexpr Best = [](auto const range, size_t const n_keep) {
+        auto const keep_end = std::begin(range) + static_cast<diff_type>(n_keep);
+        std::ranges::partial_sort(range, keep_end, {}, &peer_candidate::score);
+        return std::ranges::subrange{ std::begin(range), keep_end };
+    };
+
     /* populate the candidate array */
     auto salter = tr_salt_shaker{};
     for (auto* const tor : torrents) {
@@ -2950,10 +2963,24 @@ void get_peer_candidates(tr_session const& session, tr_torrents& torrents, tr_pe
             continue;
         }
 
+        auto const n_before = std::size(candidates);
+        auto n_dialing = size_t{};
         for (auto const& peer_info : std::views::values(swarm->connectable_pool)) {
-            if (is_peer_candidate(tor, *peer_info, now)) {
+            if (peer_info->has_handshake()) {
+                ++n_dialing;
+            } else if (is_peer_candidate(tor, *peer_info, now)) {
                 candidates.emplace_back(getPeerCandidateScore(tor, *peer_info, salter(), now), tor, peer_info.get());
             }
+        }
+
+        // A dial that connects needs one of the torrent's free slots, or on_handshake_done()
+        // drops the peer. So keep no more candidates than there are free slots, and count
+        // those the dials in flight will need as taken.
+        auto const n_slots = size_t{ tor->peer_limit() };
+        auto const n_free = n_slots - std::min(n_slots, swarm->peerCount() + n_dialing);
+        if (std::size(candidates) - n_before > n_free) {
+            Best(std::views::drop(candidates, static_cast<diff_type>(n_before)), n_free);
+            candidates.resize(n_before + n_free);
         }
     }
 
@@ -2963,12 +2990,6 @@ void get_peer_candidates(tr_session const& session, tr_torrents& torrents, tr_pe
     });
     auto const downloading = std::ranges::subrange{ std::begin(candidates), std::begin(others) };
     auto const shares = share_candidate_list(std::size(downloading), std::size(others));
-    using diff_type = decltype(candidates)::difference_type;
-    auto constexpr Best = [](auto const range, size_t const n_keep) {
-        auto const keep_end = std::begin(range) + static_cast<diff_type>(n_keep);
-        std::ranges::partial_sort(range, keep_end, {}, &peer_candidate::score);
-        return std::ranges::subrange{ std::begin(range), keep_end };
-    };
 
     // The list is dialed from its end, so the downloading torrents' candidates go in last,
     // and the best of each kind last of its kind.
@@ -3175,6 +3196,12 @@ std::vector<std::pair<tr_torrent_id_t, tr_socket_address>> tr::detail::tr_peerMg
     auto candidates = tr_peerMgr::OutboundCandidates{};
     get_peer_candidates(*manager->session, manager->torrents_, candidates);
     return { std::rbegin(candidates), std::rend(candidates) };
+}
+
+std::shared_ptr<tr_peer_info> tr::detail::tr_peerMgrKnownPeer(tr_torrent const* const tor, tr_socket_address const& address)
+{
+    auto const lock = tor->swarm->unique_lock();
+    return tor->swarm->get_existing_peer_info(address);
 }
 
 void HandshakeMediator::set_utp_failed(tr_sha1_digest_t const& info_hash, tr_socket_address const& socket_address)
