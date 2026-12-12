@@ -1670,11 +1670,7 @@ void DetailsDialog::Impl::on_details_window_size_allocated()
 {
     int w = 0;
     int h = 0;
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    dialog_.get_default_size(w, h);
-#else
-    dialog_.get_size(w, h);
-#endif
+    dialog_.IF_GTKMM4(get_default_size, get_size)(w, h);
     prefs_.set(TR_KEY_details_window_width, w);
     prefs_.set(TR_KEY_details_window_height, h);
 }

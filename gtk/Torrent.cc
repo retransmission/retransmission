@@ -16,7 +16,6 @@
 #include <libtransmission/values.h>
 
 #include <glibmm/i18n.h>
-#include <glibmm/value.h>
 
 #include <fmt/format.h>
 
@@ -28,12 +27,6 @@ using Shared = tr::app::Torrent;
 
 namespace
 {
-
-template<typename T>
-Glib::Value<T>& column_value_cast(Glib::ValueBase& value, Gtk::TreeModelColumn<T> const& /*column*/)
-{
-    return static_cast<Glib::Value<T>&>(value);
-}
 
 [[nodiscard]] std::string get_time_left_text(Shared const& tor)
 {
@@ -168,7 +161,6 @@ Glib::Value<T>& column_value_cast(Glib::ValueBase& value, Gtk::TreeModelColumn<T
 Torrent::Columns::Columns()
 {
     add(self);
-    add(name_collated);
 }
 
 class Torrent::Impl
@@ -203,11 +195,6 @@ public:
         return tr::app::row_look(shared());
     }
 
-    [[nodiscard]] Glib::ustring const& name_collated() const noexcept
-    {
-        return name_collated_;
-    }
-
     [[nodiscard]] std::string const& name_collate_key() const noexcept
     {
         return name_collate_key_;
@@ -215,8 +202,6 @@ public:
 
     void update(Fields const& fields);
     void detach();
-
-    void get_value(int column, Glib::ValueBase& value) const;
 
     [[nodiscard]] Glib::RefPtr<TorrentIconType> get_icon() const;
     [[nodiscard]] Glib::ustring get_short_status_text() const;
@@ -234,7 +219,6 @@ private:
     Shared const* shared_;
     std::unique_ptr<Shared const> detached_; // set by `detach()`
 
-    Glib::ustring name_collated_;
     std::string name_collate_key_;
 };
 
@@ -264,11 +248,7 @@ void Torrent::Impl::detach()
 
 void Torrent::Impl::update_names()
 {
-    auto const lowercase_name = Glib::ustring{ shared().name() }.lowercase();
-    name_collated_ = fmt::format("{}\t{}", lowercase_name, shared().hash_string().sv());
-
-    // the name alone: collation can ignore the tab, which would let the hash decide between "a" and "ab"
-    name_collate_key_ = lowercase_name.collate_key();
+    name_collate_key_ = Glib::ustring{ shared().name() }.lowercase().collate_key();
 }
 
 void Torrent::Impl::notify_property_changes(Fields const& fields) const
@@ -312,17 +292,6 @@ void Torrent::Impl::notify_property_changes(Fields const& fields) const
     }
 
 #endif
-}
-
-void Torrent::Impl::get_value(int column, Glib::ValueBase& value) const
-{
-    static auto const& columns = get_columns();
-
-    if (column == columns.self.index()) {
-        column_value_cast(value, columns.self).set(&torrent_);
-    } else if (column == columns.name_collated.index()) {
-        column_value_cast(value, columns.name_collated).set(name_collated_);
-    }
 }
 
 Glib::RefPtr<TorrentIconType> Torrent::Impl::get_icon() const
@@ -531,11 +500,6 @@ Glib::ustring Torrent::get_name() const
     return Glib::ustring{ impl_->shared().name() };
 }
 
-Glib::ustring const& Torrent::get_name_collated() const noexcept
-{
-    return impl_->name_collated();
-}
-
 std::string const& Torrent::get_name_collate_key() const noexcept
 {
     return impl_->name_collate_key();
@@ -623,20 +587,4 @@ Torrent::Columns const& Torrent::get_columns()
 {
     static Columns const columns;
     return columns;
-}
-
-int Torrent::get_item_id(Glib::RefPtr<Glib::ObjectBase const> const& item)
-{
-    if (auto const torrent = gtr_ptr_dynamic_cast<Torrent const>(item); torrent != nullptr) {
-        return torrent->get_id();
-    }
-
-    return 0;
-}
-
-void Torrent::get_item_value(Glib::RefPtr<Glib::ObjectBase const> const& item, int column, Glib::ValueBase& value)
-{
-    if (auto const torrent = gtr_ptr_dynamic_cast<Torrent const>(item); torrent != nullptr) {
-        torrent->impl_->get_value(column, value);
-    }
 }

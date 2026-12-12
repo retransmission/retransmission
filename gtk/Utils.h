@@ -141,6 +141,13 @@ void gtr_widget_set_visible(Gtk::Widget& widget, bool is_visible);
 // runs `callback` whenever keyboard focus leaves `widget`
 void gtr_widget_on_focus_leave(Gtk::Widget& widget, std::function<void()> const& callback);
 
+using TrDroppedFiles = std::function<bool(std::vector<Glib::RefPtr<Gio::File>> const&)>;
+using TrDroppedText = std::function<bool(Glib::ustring const&)>;
+
+// Hands what is dropped on `widget` to `on_files`, or, given `on_text`, a drop of text, such as a link
+// from a browser, to that. Each returns whether it took the drop.
+void gtr_widget_on_drop(Gtk::Widget& widget, TrDroppedFiles on_files, TrDroppedText on_text = {});
+
 // The number a spin's text shows, or nullopt unless all of the text is one.
 // Reads the locale's decimal point and digits, as GTK's own parser does;
 // that parser would take 3 from "3o", and 0 from "abc" or from empty text.
@@ -254,7 +261,7 @@ class Session;
 template<typename T, typename U>
 [[nodiscard]] inline Glib::RefPtr<T> gtr_ptr_static_cast(Glib::RefPtr<U> const& ptr)
 {
-#if GLIBMM_CHECK_VERSION(2, 68, 0)
+#if GTKMM_CHECK_VERSION(4, 0, 0)
     return std::static_pointer_cast<T>(ptr);
 #else
     return Glib::RefPtr<T>::cast_static(ptr);
@@ -264,7 +271,7 @@ template<typename T, typename U>
 template<typename T, typename U>
 [[nodiscard]] inline Glib::RefPtr<T> gtr_ptr_dynamic_cast(Glib::RefPtr<U> const& ptr)
 {
-#if GLIBMM_CHECK_VERSION(2, 68, 0)
+#if GTKMM_CHECK_VERSION(4, 0, 0)
     return std::dynamic_pointer_cast<T>(ptr);
 #else
     return Glib::RefPtr<T>::cast_dynamic(ptr);

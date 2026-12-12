@@ -36,20 +36,17 @@ public:
         Columns();
 
         Gtk::TreeModelColumn<Torrent*> self;
-        Gtk::TreeModelColumn<Glib::ustring> name_collated;
     };
 
     using Fields = tr::app::TorrentFieldSet;
 
-    // the fields behind `get_name()`, `get_name_collated()` and `get_name_collate_key()`
-    static constexpr auto NameFields = tr::app::Torrent::fields<TR_KEY_hash_string, TR_KEY_name>();
+    // the field behind `get_name()` and `get_name_collate_key()`
+    static constexpr auto NameFields = tr::app::Torrent::fields<TR_KEY_name>();
 
     [[nodiscard]] tr::app::Torrent const& get_shared() const noexcept;
 
     [[nodiscard]] tr_torrent_id_t get_id() const noexcept;
     [[nodiscard]] Glib::ustring get_name() const;
-    // the lowercase name, a tab and the info hash, for the type-ahead search
-    [[nodiscard]] Glib::ustring const& get_name_collated() const noexcept;
     // the lowercase name's collation key: two keys compare as `std::string`s
     // the way their names compare as `Glib::ustring`s, without collating again
     [[nodiscard]] std::string const& get_name_collate_key() const noexcept;
@@ -86,9 +83,6 @@ public:
 
     // the words for a torrent's status, in a row or a details dialog
     [[nodiscard]] static Glib::ustring get_status_text(tr::app::TorrentStatus const& status);
-
-    [[nodiscard]] static int get_item_id(Glib::RefPtr<Glib::ObjectBase const> const& item);
-    static void get_item_value(Glib::RefPtr<Glib::ObjectBase const> const& item, int column, Glib::ValueBase& value);
 
 private:
     Torrent();

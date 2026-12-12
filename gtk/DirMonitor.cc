@@ -25,7 +25,7 @@ namespace
 {
 
 // the events that add or remove a name, and the end of a write that a scan may have caught midway
-[[nodiscard]] constexpr bool changes_names(IF_GLIBMM2_68(Gio::FileMonitor::Event, Gio::FileMonitorEvent) const event) noexcept
+[[nodiscard]] constexpr bool changes_names(IF_GTKMM4(Gio::FileMonitor::Event, Gio::FileMonitorEvent) const event) noexcept
 {
     switch (event) {
     case TR_GIO_FILE_MONITOR_EVENT(CREATED):
@@ -50,8 +50,7 @@ public:
         , tag_{ monitor_->signal_changed().connect([on_change = std::move(on_change)](
                                                        Glib::RefPtr<Gio::File> const& /*file*/,
                                                        Glib::RefPtr<Gio::File> const& /*other_file*/,
-                                                       IF_GLIBMM2_68(Gio::FileMonitor::Event, Gio::FileMonitorEvent)
-                                                           const event) {
+                                                       IF_GTKMM4(Gio::FileMonitor::Event, Gio::FileMonitorEvent) const event) {
             if (changes_names(event)) {
                 on_change();
             }
