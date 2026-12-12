@@ -61,6 +61,7 @@ namespace
 
 using namespace std::literals;
 using namespace tr::app;
+using SourceChange = Session::SourceChange;
 
 // Run RpcClient continuations inline, for a Session whose client is never
 // started: its only reply is the "not connected" error, which then runs inside
@@ -1865,6 +1866,26 @@ protected:
         return loop_.pump_until([this] { return !session_.is_closing(); });
     }
 
+    // the config dir's settings.json, byte for byte
+    [[nodiscard]] std::vector<char> settings_file() const
+    {
+        auto bytes = std::vector<char>{};
+        EXPECT_TRUE(tr_file_read(tr_sessionGetSettingsFilename(sandbox_dir()), bytes));
+        return bytes;
+    }
+
+    // Holds the config dir as another process, e.g. a daemon on it, would. Destroying it lets go.
+    [[nodiscard]] auto hold_config_dir() const
+    {
+        auto const close = [](tr_session* const holder) {
+            tr_sessionClose(holder, 0.5);
+        };
+        return std::unique_ptr<tr_session, decltype(close)>{
+            tr_sessionInit(sandbox_dir(), false, offline_settings(sandbox_dir())),
+            close,
+        };
+    }
+
     [[nodiscard]] bool pump_until_port_tested()
     {
         return loop_.pump_until([this] { return !session_.port_test_pending(); });
@@ -2051,7 +2072,7 @@ TEST_F(AppSessionLifecycleTest, canOpenTheWebClientWhereOneIsServed)
 
 TEST_F(AppSessionLifecycleTest, aContendedConfigDirStartsNothing)
 {
-    auto* const holder = tr_sessionInit(sandbox_dir(), false, offline_settings(sandbox_dir()));
+    auto holder = hold_config_dir();
 
     session_.start();
     EXPECT_EQ(1, contentions_);
@@ -2059,7 +2080,7 @@ TEST_F(AppSessionLifecycleTest, aContendedConfigDirStartsNothing)
     EXPECT_EQ(0, source_changes_);
     EXPECT_FALSE(session_.is_embedded());
 
-    tr_sessionClose(holder, 0.5);
+    holder.reset();
 
     session_.start();
     EXPECT_EQ(1, contentions_);
@@ -2071,25 +2092,31 @@ TEST_F(AppSessionLifecycleTest, aContendedConfigDirStartsNothing)
 // The settings.json in a contended config dir belongs to the process that holds the dir.
 TEST_F(AppSessionLifecycleTest, aShutDownLeavesAContendedConfigDirsSettingsAlone)
 {
-    auto const close_holder = [](tr_session* const s) {
-        tr_sessionClose(s, 0.5);
-    };
-    auto const holder = std::unique_ptr<tr_session, decltype(close_holder)>{
-        tr_sessionInit(sandbox_dir(), false, offline_settings(sandbox_dir())),
-        close_holder,
-    };
-    auto const filename = tr_sessionGetSettingsFilename(sandbox_dir());
-    auto before = std::vector<char>{};
-    ASSERT_TRUE(tr_file_read(filename, before));
+    auto const holder = hold_config_dir();
+    auto const before = settings_file();
 
     session_.start();
     ASSERT_TRUE(session_.is_config_dir_contended());
     prefs_.set(TR_KEY_show_toolbar, !prefs_.get<bool>(TR_KEY_show_toolbar));
     session_.shut_down();
 
-    auto after = std::vector<char>{};
-    EXPECT_TRUE(tr_file_read(filename, after));
-    EXPECT_EQ(before, after);
+    EXPECT_EQ(before, settings_file());
+}
+
+// e.g. the connection dialog's advice after a launch found the dir held: connect to that daemon
+TEST_F(AppSessionLifecycleTest, aStartElsewhereStillLeavesAContendedConfigDirsSettingsAlone)
+{
+    auto const holder = hold_config_dir();
+    auto const before = settings_file();
+
+    session_.start();
+    ASSERT_TRUE(session_.is_config_dir_contended());
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_on(server);
+    EXPECT_FALSE(session_.is_config_dir_contended()) << "the last start found no dir held";
+    session_.shut_down();
+
+    EXPECT_EQ(before, settings_file());
 }
 
 // A random peer port is the commonest such setting: the file can't know it.
@@ -3150,7 +3177,7 @@ TEST_F(AppSessionLifecycleTest, aStartForgetsAPortTestFromWhileStopped)
     ASSERT_TRUE(pump_until_port_tested());
     ASSERT_EQ(Status::Error, session_.port_status(TR_AF_INET));
 
-    EXPECT_TRUE(session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_EQ(SourceChange::Applied, session_.change_source(SessionSource::from_prefs(prefs_)));
     EXPECT_EQ(Status::Unknown, session_.port_status(TR_AF_INET));
     EXPECT_EQ(Status::Unknown, session_.port_status(TR_AF_INET6));
 }
@@ -3243,7 +3270,7 @@ TEST_F(AppSessionLifecycleTest, changeSourceRefusesAProblemAndChangesNothing)
     source.remote = true;
     source.host = {};
 
-    EXPECT_FALSE(session_.change_source(source));
+    EXPECT_EQ(SourceChange::Invalid, session_.change_source(source));
     EXPECT_FALSE(prefs_.get<bool>(TR_KEY_remote_session_enabled));
     EXPECT_TRUE(session_.is_embedded());
     EXPECT_EQ(0, stops_);
@@ -3258,19 +3285,19 @@ TEST_F(AppSessionLifecycleTest, changeSourceRestartsOnlyForAnotherSession)
     // the password isn't used without authentication
     auto source = SessionSource::from_prefs(prefs_);
     source.password = "unused";
-    EXPECT_TRUE(session_.change_source(source));
+    EXPECT_EQ(SourceChange::Applied, session_.change_source(source));
     EXPECT_EQ(0, stops_);
     EXPECT_EQ(1, source_changes_);
     EXPECT_EQ("unused"sv, prefs_.get<std::string>(TR_KEY_remote_session_password));
 
     source.remote = false;
-    EXPECT_TRUE(session_.change_source(source));
+    EXPECT_EQ(SourceChange::Applied, session_.change_source(source));
     EXPECT_EQ(1, stops_);
     EXPECT_EQ(2, source_changes_);
     EXPECT_TRUE(session_.is_embedded());
 
     source.remote = true;
-    EXPECT_TRUE(session_.change_source(source));
+    EXPECT_EQ(SourceChange::Applied, session_.change_source(source));
     EXPECT_EQ(2, stops_);
     EXPECT_EQ(3, source_changes_);
     EXPECT_EQ(url, session_.remote_url());
@@ -3284,16 +3311,90 @@ TEST_F(AppSessionLifecycleTest, changeSourceStartsAStoppedSession)
     start_on(server);
     session_.stop();
 
-    EXPECT_TRUE(session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_EQ(SourceChange::Applied, session_.change_source(SessionSource::from_prefs(prefs_)));
     EXPECT_EQ(1, stops_);
     EXPECT_EQ(2, source_changes_);
     EXPECT_FALSE(std::empty(session_.remote_url()));
 }
 
+// e.g. a daemon on the same config dir: the session in use keeps running, and the dialog says why
+TEST_F(AppSessionLifecycleTest, changeSourceRefusesALocalSessionWhileAnotherProcessHoldsTheConfigDir)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_on(server);
+    auto const url = session_.remote_url();
+    auto holder = hold_config_dir();
+
+    auto source = SessionSource::from_prefs(prefs_);
+    source.remote = false;
+    EXPECT_EQ(SourceChange::ConfigDirBusy, session_.change_source(source));
+    EXPECT_TRUE(prefs_.get<bool>(TR_KEY_remote_session_enabled));
+    EXPECT_EQ(url, session_.remote_url());
+    EXPECT_EQ(0, stops_);
+    EXPECT_EQ(0, contentions_);
+    EXPECT_FALSE(session_.is_config_dir_contended());
+
+    // a remote source needs no config dir
+    source.remote = true;
+    source.port = server.port() + 1;
+    EXPECT_EQ(SourceChange::Applied, session_.change_source(source));
+    EXPECT_EQ(1, stops_);
+
+    holder.reset();
+
+    source.remote = false;
+    EXPECT_EQ(SourceChange::Applied, session_.change_source(source));
+    EXPECT_TRUE(session_.is_embedded());
+}
+
+// e.g. a daemon started on the dir while this client ran a remote session: its settings.json is the daemon's
+TEST_F(AppSessionLifecycleTest, aRefusedSwitchLeavesTheHeldConfigDirsSettingsAlone)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_on(server);
+    auto const holder = hold_config_dir();
+    auto const before = settings_file();
+
+    auto source = SessionSource::from_prefs(prefs_);
+    source.remote = false;
+    ASSERT_EQ(SourceChange::ConfigDirBusy, session_.change_source(source));
+    prefs_.set(TR_KEY_show_toolbar, !prefs_.get<bool>(TR_KEY_show_toolbar));
+    session_.shut_down();
+
+    EXPECT_EQ(before, settings_file());
+}
+
+// e.g. a first launch's connection dialog: nothing starts
+TEST_F(AppSessionLifecycleTest, changeSourceRefusesALocalSessionWithNoSessionRunning)
+{
+    auto const holder = hold_config_dir();
+
+    EXPECT_EQ(SourceChange::ConfigDirBusy, session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_FALSE(session_.is_started());
+    EXPECT_EQ(0, source_changes_);
+    EXPECT_EQ(0, stops_);
+}
+
+// This process's own closing session holds the dir until its close ends; the start waits for it.
+TEST_F(AppSessionLifecycleTest, changeSourceTakesALocalSessionWhileItsOwnCloses)
+{
+    session_.start();
+    auto source = SessionSource::from_prefs(prefs_);
+    source.remote = true;
+    source.host = "example.com";
+    ASSERT_EQ(SourceChange::Applied, session_.change_source(source));
+
+    source.remote = false;
+    EXPECT_EQ(SourceChange::Applied, session_.change_source(source));
+    EXPECT_TRUE(pump_until_closed());
+    EXPECT_TRUE(loop_.pump_until([this] { return session_.is_embedded(); }));
+    EXPECT_EQ(0, contentions_);
+}
+
 // e.g. a first launch's connection dialog, with an add prompt that follows `stopped` already open
 TEST_F(AppSessionLifecycleTest, changeSourceDoesNotStopASessionThatNeverStarted)
 {
-    EXPECT_TRUE(session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_EQ(SourceChange::Applied, session_.change_source(SessionSource::from_prefs(prefs_)));
     EXPECT_EQ(0, stops_);
     EXPECT_EQ(1, source_changes_);
     EXPECT_TRUE(session_.is_embedded());
@@ -3349,7 +3450,7 @@ TEST_F(AppSessionLifecycleTest, aFirstLaunchStartsNothing)
     // the connection dialog's choice starts it
     auto server = MockRpcServer{ /*advertise_tr5=*/true };
     set_remote_prefs("127.0.0.1"sv, server.port());
-    EXPECT_TRUE(session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_EQ(SourceChange::Applied, session_.change_source(SessionSource::from_prefs(prefs_)));
     EXPECT_TRUE(session_.is_started());
     EXPECT_EQ(0, stops_);
 }

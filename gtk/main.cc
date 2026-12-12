@@ -172,6 +172,7 @@ int main(int argc, char** argv)
     auto app = Application{ config_dir, prefs, start_paused, start_iconified, std::move(startup_coordinator) };
     auto const result = app.run(argc, argv);
 
+    // The connection dialog said why no session ran; a launch from a terminal hears it too.
     if (app.configDirIsContended()) {
         return tr::interop::report_config_dir_busy(config_dir);
     }

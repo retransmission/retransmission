@@ -258,6 +258,9 @@ public:
     void refresh(tr::app::DetailsParts const& parts = tr::app::AllDetailsParts);
 
 private:
+    // redraws everything for torrents other than the ones shown until now
+    void reset();
+
     void info_page_init(Glib::RefPtr<Gtk::Builder> const& builder);
     void peer_page_init(Glib::RefPtr<Gtk::Builder> const& builder);
     void tracker_page_init(Glib::RefPtr<Gtk::Builder> const& builder);
@@ -372,6 +375,7 @@ private:
     Gtk::Widget* options_page_ = nullptr;
 
     sigslot::scoped_connection details_changed_tag_;
+    sigslot::scoped_connection details_ids_tag_;
 
     static guint last_page_;
 };
@@ -1741,6 +1745,7 @@ DetailsDialog::Impl::Impl(
     options_page_init(builder);
 
     details_changed_tag_ = details_.changed.connect_scoped(&Impl::refresh, this);
+    details_ids_tag_ = details_.ids_changed.connect_scoped(&Impl::reset, this);
 
     // the details learn which page is shown
     using tr::app::DetailsPart;
@@ -1775,11 +1780,14 @@ void DetailsDialog::set_torrents(std::vector<tr_torrent_id_t> const& ids)
 
 void DetailsDialog::Impl::set_torrents(std::vector<tr_torrent_id_t> ids)
 {
-    if (details_.set_ids(std::move(ids), labels_field_, labels_entry_->get_text().raw())) {
-        file_list_->clear();
-        refreshLabels();
-        refresh();
-    }
+    details_.set_ids(std::move(ids), labels_field_, labels_entry_->get_text().raw());
+}
+
+void DetailsDialog::Impl::reset()
+{
+    file_list_->clear();
+    refreshLabels();
+    refresh();
 }
 
 void DetailsDialog::Impl::refreshTitle(std::vector<tr::app::Torrent const*> const& torrents)

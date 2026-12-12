@@ -73,6 +73,8 @@ private:
     // redraws `parts`, with any others due, once the debounce interval passes
     void scheduleRefreshUI(tr::app::DetailsParts const& parts);
     void refreshUI(tr::app::DetailsParts const& parts);
+    // redraws everything for torrents other than the ones shown until now
+    void resetUI();
     // tells `details_` which part the current tab shows
     void showCurrentTab();
 
@@ -136,7 +138,7 @@ private:
     QIcon const icon_encrypted_ = QIcon{ QStringLiteral(":/icons/encrypted.svg") };
 
     sigslot::scoped_connection details_changed_connection_;
-    sigslot::scoped_connection stopped_connection_;
+    sigslot::scoped_connection details_ids_connection_;
     sigslot::scoped_connection prefs_connection_;
 
     static int prev_tab_index;

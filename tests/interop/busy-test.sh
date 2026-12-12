@@ -6,7 +6,9 @@
 
 # A session can hold a config dir that a launch cannot delegate to. A daemon is the
 # everyday case, since it answers no interop interface. The launch has nowhere to hand
-# off to and must not start a second session on that dir. It says so and exits nonzero.
+# off to and must not start a second session on that dir. It stays up with no session,
+# its connection dialog saying why, and publishes its peer record so that a later
+# launch reaches it instead of starting another client.
 #
 # The held dir then hosts the peer records a launch must not be stalled by (see
 # mock-instance.py): one from a release before the bus ID, whose name a process that
@@ -14,9 +16,8 @@
 # still ends on the daemon's lock. How long it takes to get there is the point, and
 # the mock's log shows whether it was called at all.
 #
-# The Qt client stands in for both here. This is the one path where a client
-# reaches window creation, and only Qt has an offscreen platform to reach it
-# without a display.
+# The Qt client stands in for both here: only Qt has an offscreen platform to
+# reach its windows without a display.
 #
 # Usage: busy-test.sh <transmission-daemon> <transmission-qt|-> <mock-instance.py>
 # Exits 77 (ctest SKIP) when the environment cannot run all of it. Without the mock's
@@ -81,46 +82,62 @@ if [ "$ready" -ne 1 ]; then
     exit 1
 fi
 
-# The launcher never reaches window creation, so it needs no display.
+# The launch's windows need no display.
 export QT_QPA_PLATFORM=offscreen
 
 failures=0
 
 # Everything in the config dir is the daemon's, or was put there for the launch to
-# read. The rejected launch must leave all of it, settings and stats alike, exactly
-# as found. Lock files are the exception, because their existence is how sessions
-# negotiate, so a launch may create one.
+# read. The launch must leave all of it, settings and stats alike, exactly as found.
+# Lock files and the peer record are the exception, because they are how sessions and
+# launches negotiate, so a launch may write them.
 snapshot() {
-    (cd "$config_dir" && find . -type f ! -name 'lock*' -exec cksum {} + | sort)
+    (cd "$config_dir" && find . -type f ! -name 'lock*' ! -name 'dbus-peer' -exec cksum {} + | sort)
 }
 
-# One launch on the held dir. It must be refused with the busy report and must change
-# nothing. With `limit`, it must also be done within that many seconds.
-# `elapsed` is left set to how long it took.
+peer_record() {
+    cksum "$config_dir/dbus-peer" 2> /dev/null
+}
+
+# One launch on the held dir. It publishes its own peer record once its start has found
+# the dir held, and must still be running then, with nothing else changed. With `limit`,
+# it must publish within that many seconds. `elapsed` is left set to how long it took.
 launch_expecting_busy() {
     local label="$1"
     local limit="${2:-}"
-    local before_files after_files started stderr_out rc
+    local before_files after_files before_record started pid published
 
     before_files="$(snapshot)"
+    before_record="$(peer_record)"
     started="$(date +%s)"
-    stderr_out="$(timeout 60 "$QT_BIN" -g "$config_dir" 2>&1 > /dev/null)"
-    rc=$?
+    "$QT_BIN" -g "$config_dir" > /dev/null 2>&1 &
+    pid=$!
+
+    published=0
+    for _ in $(seq 1 600); do
+        if [ -n "$(peer_record)" ] && [ "$(peer_record)" != "$before_record" ]; then
+            published=1
+            break
+        fi
+        kill -0 "$pid" 2> /dev/null || break
+        sleep 0.1
+    done
     elapsed=$(($(date +%s) - started))
 
-    # Exactly 1, the status a launch reports for a config dir it cannot have.
-    # Anything else is the failure this guards against, whether 0 for a second session
-    # started or 124 for a launch that hung until the timeout.
-    if [ "$rc" -eq 1 ]; then
-        echo "ok: $label does not start on a config dir another session holds"
+    if [ "$published" -eq 1 ]; then
+        echo "ok: $label published itself on a config dir another session holds"
     else
-        fail "$label exited $rc on a config dir another session holds"
+        fail "$label never published itself on a config dir another session holds"
     fi
 
-    case "$stderr_out" in
-        *"already using"*) echo "ok: $label reports the config dir is in use" ;;
-        *) fail "$label said: '$stderr_out'" ;;
-    esac
+    # still running: a busy dir opens the connection dialog instead of quitting
+    if kill -0 "$pid" 2> /dev/null; then
+        echo "ok: $label stays up with no session"
+        kill "$pid" 2> /dev/null
+    else
+        fail "$label exited on a config dir another session holds"
+    fi
+    wait "$pid" 2> /dev/null
 
     after_files="$(snapshot)"
     if [ "$after_files" = "$before_files" ]; then
@@ -135,9 +152,9 @@ launch_expecting_busy() {
     fi
 
     if [ "$elapsed" -le "$limit" ]; then
-        echo "ok: $label was refused in ${elapsed}s"
+        echo "ok: $label reached the lock in ${elapsed}s"
     else
-        fail "$label took ${elapsed}s to be refused; the limit is ${limit}s"
+        fail "$label took ${elapsed}s to reach the lock; the limit is ${limit}s"
     fi
 }
 

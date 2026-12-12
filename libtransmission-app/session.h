@@ -123,9 +123,19 @@ public:
     // Stops the session if one is started, then starts the one prefs name.
     void restart();
 
+    // what `change_source()` did
+    enum class SourceChange : uint8_t {
+        Applied,
+        Invalid, // `source.problem()`
+        ConfigDirBusy, // another process holds `config_dir()`, which an embedded session needs
+        // applied, but the start found `config_dir()` taken after the check: no session runs,
+        // and `config_dir_contended` has fired, so the client has already said why
+        ConfigDirTaken,
+    };
+
     // Saves `source` to the `remote_session_*` prefs, then restarts unless already on that session.
-    // Returns false, changing nothing, when `source.problem()`.
-    [[nodiscard]] bool change_source(SessionSource const& source);
+    // `Invalid` and `ConfigDirBusy` leave the prefs and the running session alone.
+    [[nodiscard]] SourceChange change_source(SessionSource const& source);
 
     // Takes the coordinator that launched this client, and makes this process reachable
     // through it to later launches, until `shut_down()` withdraws it. A later launch's
@@ -143,8 +153,9 @@ public:
     //   update that `stop()` answers with "session stopped"; the process ends after `ShutdownGracePeriod`
     // - `publish()`'s coordinator withdraws, so a later launch waits for this process to exit
     // - `leave_screen` runs, then `stopping` fires; edits made at either still reach the session
-    // - saves settings.json unless `is_config_dir_contended()`, when the settings there are the other
-    //   process's, and stops the session
+    // - saves settings.json unless a start or `change_source()` found the config dir held by another
+    //   process and no embedded session has held it since, when the settings there are that
+    //   process's; stops the session
     // - `shut_down_finished` fires once an embedded session's close finishes, else on the UI loop's
     //   next turn; the client ends its process then
     void shut_down(std::function<void()> const& leave_screen = {});
@@ -178,11 +189,13 @@ public:
     // as `stop()` or `shut_down()` begins to end the session: the last moment to send it an edit
     sigslot::signal<> stopping;
     // The next session renumbers its torrents and may be on another machine,
-    // so dialogs holding torrent ids or paths close. A daemon restart doesn't fire this.
+    // so dialogs holding torrent ids or paths close; a details window empties instead
+    // (`TorrentDetails::ids_changed`). A daemon restart doesn't fire this.
     // Preferences stay open: `PrefsForm` shows the next session's values as they arrive.
     sigslot::signal<> stopped;
     // what an embedded session's close is waiting for, about twice a second until it finishes
     sigslot::signal<tr_disk_activity const&> closing_progress;
+    // another process holds the config dir, so no embedded session runs; a client says why
     sigslot::signal<> config_dir_contended;
     sigslot::signal<> shut_down_finished;
 
@@ -781,7 +794,8 @@ private:
     bool importing_settings_ = false;
     bool shutting_down_ = false;
     bool shut_down_finished_ = false;
-    bool config_dir_contended_ = false;
+    bool config_dir_contended_ = false; // by the last start
+    bool settings_are_elsewhere_ = false; // see `shut_down()`'s save
     bool last_location_move_ = true;
 
     // the core prefs with a `session_set` in flight, one entry per request

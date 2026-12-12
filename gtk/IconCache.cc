@@ -31,6 +31,7 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <functional> // for std::less<>
 #include <map>
 #include <string>
@@ -63,6 +64,16 @@ Glib::RefPtr<Gio::Icon> gtr_get_mime_type_icon(std::string_view mime_type)
 namespace
 {
 
+[[nodiscard]] Glib::RefPtr<Gio::Icon> error_emblem_icon()
+{
+    static auto const icon = [] {
+        auto themed = Gio::ThemedIcon::create("dialog-error");
+        themed->append_name("dialog-error-symbolic"); // for a theme with no full-colour one
+        return Glib::RefPtr<Gio::Icon>{ std::move(themed) };
+    }();
+    return icon;
+}
+
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 
 // Adds GdkPaintable to the custom GType. Runs before Glib::Object, which is
@@ -78,7 +89,7 @@ protected:
 };
 
 // one paintable, laid out per <libtransmission-app/torrent-icon.h>;
-// a null folder icon draws the mime type icon alone, filling the box
+// a null folder icon draws the mime type icon alone, filling the box; a null emblem draws none
 class TorrentIcon
     : public PaintableInit
     , public Glib::Object
@@ -87,17 +98,20 @@ class TorrentIcon
 public:
     [[nodiscard]] static Glib::RefPtr<TorrentIcon> create(
         Glib::RefPtr<Gio::Icon> mime_icon,
-        Glib::RefPtr<Gio::Icon> folder_icon)
+        Glib::RefPtr<Gio::Icon> folder_icon,
+        Glib::RefPtr<Gio::Icon> emblem_icon)
     {
         // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-        return Glib::make_refptr_for_instance(new TorrentIcon(std::move(mime_icon), std::move(folder_icon)));
+        auto* const icon = new TorrentIcon(std::move(mime_icon), std::move(folder_icon), std::move(emblem_icon));
+        return Glib::make_refptr_for_instance(icon);
     }
 
 protected:
-    TorrentIcon(Glib::RefPtr<Gio::Icon> mime_icon, Glib::RefPtr<Gio::Icon> folder_icon)
+    TorrentIcon(Glib::RefPtr<Gio::Icon> mime_icon, Glib::RefPtr<Gio::Icon> folder_icon, Glib::RefPtr<Gio::Icon> emblem_icon)
         : Glib::ObjectBase(typeid(TorrentIcon))
         , mime_icon_{ std::move(mime_icon) }
         , folder_icon_{ std::move(folder_icon) }
+        , emblem_icon_{ std::move(emblem_icon) }
     {
     }
 
@@ -120,68 +134,90 @@ protected:
 
         if (folder_icon_ == nullptr) {
             draw(mime_icon_, 1.0, 0.0);
-            return;
+        } else {
+            draw(folder_icon_, tr::app::FolderIconScale, 0.0);
+            draw(mime_icon_, tr::app::MimeIconScale, tr::app::MimeIconOffset);
         }
 
-        draw(folder_icon_, tr::app::FolderIconScale, 0.0);
-        draw(mime_icon_, tr::app::MimeIconScale, tr::app::MimeIconOffset);
+        if (emblem_icon_ != nullptr) {
+            draw(emblem_icon_, tr::app::ErrorEmblemScale, tr::app::ErrorEmblemOffset);
+        }
     }
 
 private:
     Glib::RefPtr<Gio::Icon> mime_icon_;
     Glib::RefPtr<Gio::Icon> folder_icon_;
+    Glib::RefPtr<Gio::Icon> emblem_icon_;
 };
 
-[[nodiscard]] Glib::RefPtr<TorrentIconType> make_torrent_icon(Glib::RefPtr<Gio::Icon> mime_icon, bool is_folder)
+[[nodiscard]] Glib::RefPtr<TorrentIconType> make_torrent_icon(
+    Glib::RefPtr<Gio::Icon> mime_icon,
+    bool const is_folder,
+    bool const has_error)
 {
     if (mime_icon == nullptr) {
         return {};
     }
 
-    return TorrentIcon::create(std::move(mime_icon), is_folder ? gtr_get_mime_type_icon(DirectoryMimeType) : nullptr);
+    return TorrentIcon::create(
+        std::move(mime_icon),
+        is_folder ? gtr_get_mime_type_icon(DirectoryMimeType) : nullptr,
+        has_error ? error_emblem_icon() : nullptr);
 }
 
 #else
 
-[[nodiscard]] Glib::RefPtr<TorrentIconType> make_torrent_icon(Glib::RefPtr<Gio::Icon> mime_icon, bool is_folder)
+[[nodiscard]] Glib::RefPtr<TorrentIconType> make_torrent_icon(
+    Glib::RefPtr<Gio::Icon> mime_icon,
+    bool const is_folder,
+    bool const has_error)
 {
-    if (mime_icon == nullptr || !is_folder) {
+    if (mime_icon == nullptr || (!is_folder && !has_error)) {
         return mime_icon;
     }
 
-    auto const folder_icon = gtr_get_mime_type_icon(DirectoryMimeType);
-    if (folder_icon == nullptr) {
-        return mime_icon;
-    }
-
-    // gtk3 composites the emblem when it loads the icon; where it lands is the icon theme's choice.
+    // gtk3 composites the emblems when it loads the icon, each in a corner of gtk's choosing.
     // Built through the C constructor: Gio::EmblemedIcon::create() sets a property "icon",
     // but GEmblemedIcon's is "gicon", so the base icon would drop and every lookup would fail.
-    return Glib::wrap(G_ICON(g_emblemed_icon_new(mime_icon->gobj(), Gio::Emblem::create(folder_icon)->gobj())));
+    auto* const icon = g_emblemed_icon_new(mime_icon->gobj(), nullptr);
+    auto const add = [icon](Glib::RefPtr<Gio::Icon> const& emblem) {
+        if (emblem != nullptr) {
+            g_emblemed_icon_add_emblem(G_EMBLEMED_ICON(icon), Gio::Emblem::create(emblem)->gobj());
+        }
+    };
+    if (is_folder) {
+        add(gtr_get_mime_type_icon(DirectoryMimeType));
+    }
+    if (has_error) {
+        add(error_emblem_icon());
+    }
+    return Glib::wrap(G_ICON(icon));
 }
 
 #endif
 
 } // namespace
 
-Glib::RefPtr<TorrentIconType> gtr_get_magnet_icon()
+Glib::RefPtr<TorrentIconType> gtr_get_magnet_icon(bool const has_error)
 {
-    static auto const icon = make_torrent_icon(Gio::ThemedIcon::create("magnet"), false);
-    return icon;
+    static auto const icons = std::array{
+        make_torrent_icon(Gio::ThemedIcon::create("magnet"), false, false),
+        make_torrent_icon(Gio::ThemedIcon::create("magnet"), false, true),
+    };
+    return icons[has_error ? 1U : 0U];
 }
 
-Glib::RefPtr<TorrentIconType> gtr_get_torrent_icon(std::string_view mime_type, bool is_folder)
+Glib::RefPtr<TorrentIconType> gtr_get_torrent_icon(std::string_view const mime_type, bool const is_folder, bool const has_error)
 {
     using TorrentIconCache = std::map<std::string, Glib::RefPtr<TorrentIconType>, std::less<>>;
-    static auto folder_cache = TorrentIconCache{};
-    static auto file_cache = TorrentIconCache{};
+    static auto caches = std::array<TorrentIconCache, 4U>{}; // one per `is_folder` and `has_error` pair
 
-    auto& cache = is_folder ? folder_cache : file_cache;
+    auto& cache = caches[(is_folder ? 2U : 0U) + (has_error ? 1U : 0U)];
     if (auto const it = cache.find(mime_type); it != std::end(cache)) {
         return it->second;
     }
 
-    auto icon = make_torrent_icon(gtr_get_mime_type_icon(mime_type), is_folder);
+    auto icon = make_torrent_icon(gtr_get_mime_type_icon(mime_type), is_folder, has_error);
     if (icon != nullptr) {
         cache.try_emplace(std::string{ mime_type }, icon);
     }
