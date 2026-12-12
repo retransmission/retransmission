@@ -9,19 +9,20 @@
 
 # --- Library functions that change torrent or session state on the caller's thread
 
-# TSan: `tr_torrentStart()` writes torrent state on the caller's thread
-race:tr_torrentStart(
-race:tr_torrentStartNow(
+# TSan: `tr_torrent::start()` writes `is_running_` and other state on the caller's thread,
+# which the queue, DHT announce and save timers read unlocked. Gone once it starts on the
+# session thread. The anchors match `start()` itself, not the lambda it queues.
+race:^tr_torrent::start(*)$
 
 # TSan: `tr_torrentNew()` registers the torrent on the caller's thread
 race:tr_torrentNew(
 
-# Not on the board yet: `tr_torrentRemove()` writes torrent state on the caller's thread
-race:tr_torrentRemove(
-
 # TSan: Per-torrent bandwidth setters change torrent state on the caller's thread
 race:tr_torrentSetRatioMode(
 race:tr_torrentUseSessionLimits(
+
+# Not on the board yet: `tr_blocklistSetEnabled()` writes on the caller's thread
+race:tr_session::set_blocklist_enabled
 
 # TSan: `tr_torrentSetLocation()` progress is an unsynchronized `int volatile*`
 race:tr_torrent::set_location_in_session_thread
@@ -38,21 +39,8 @@ race:utp_utils.cpp
 
 # --- Tests that read or change torrent state from the test thread
 
-# TSan: `RenameTest` polls a plain `int` and touches the torrent off-thread
-race:RenameTest
-
 # TSan: `HandshakeTest` builds and drives a live peer IO from the test thread
 race:HandshakeTest
 
-# TSan: `TorrentMagnetTest.setMetadataPiece` reads the torrent on the test thread
-race:TorrentMagnetTest_setMetadataPiece
-
-# TSan: `RpcTest.idAsync` polls the torrent registry from the test thread
-race:RpcTest_idAsync
-
-# Not on the board yet: these read torrent state from the test thread
-race:IncompleteDirTest
+# Not on the board yet: `MoveTest.setLocation` reads torrent state from the test thread
 race:MoveTest_setLocation
-race:PeerMsgsTest::connectPeer
-race:ResumeTest_finishesACompletionMoveThatAKillInterrupted
-race:SessionTest_propertiesApi

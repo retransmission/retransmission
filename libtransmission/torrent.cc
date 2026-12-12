@@ -1695,6 +1695,7 @@ void tr_torrentStart(tr_torrent* tor)
 {
     tr_return_if_fail(tr_isTorrent(tor));
 
+    auto const lock = tor->unique_lock();
     tor->start_when_stable_ = true;
     tor->start(false /*bypass_queue*/, {});
 }
@@ -1703,6 +1704,7 @@ void tr_torrentStartNow(tr_torrent* tor)
 {
     tr_return_if_fail(tr_isTorrent(tor));
 
+    auto const lock = tor->unique_lock();
     tor->start_when_stable_ = true;
     tor->start(true /*bypass_queue*/, {});
 }
