@@ -28,6 +28,10 @@ public:
         tr_socket_address const& socket_address,
         tr_socket_t sock);
 
+    // Whether the kernel's TCP wakes a reader waiting for SO_RCVLOWAT without stalling the sender.
+    // When it doesn't, set_read_low_watermark() keeps the mark at 1.
+    [[nodiscard]] static bool kernel_handles_read_low_watermark();
+
 protected:
     explicit tr_peer_socket_tcp(tr_socket_address const& socket_address);
 };
