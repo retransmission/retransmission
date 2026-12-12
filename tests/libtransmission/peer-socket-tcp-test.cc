@@ -277,6 +277,54 @@ TEST_F(PeerSocketTcpTest, readPollingStopsWithoutReadCallback)
     EXPECT_TRUE(waitForInSessionThread([this] { return !peer_socket_->is_read_enabled(); }, 5000));
 }
 
+TEST_F(PeerSocketTcpTest, readPollingStopsWithoutPeerIo)
+{
+    ASSERT_EQ(0, listen(endpoint_sock_, 1));
+    blockingRunInSessionThread([this] {
+        peer_socket_ = tr_peer_socket_tcp::create(*session_, endpoint_, false);
+        ASSERT_TRUE(peer_socket_);
+        peer_io_ = tr_peerIo::new_incoming(session_, &quota_, peer_socket_);
+        ASSERT_TRUE(peer_io_);
+        peer_io_->set_enabled(tr_direction::Down, true);
+        peer_io_.reset();
+        EXPECT_TRUE(peer_socket_->is_read_enabled());
+    });
+    ASSERT_TRUE(acceptPeer());
+
+    ASSERT_NO_FATAL_FAILURE(sendFromRemote("unread"sv));
+    EXPECT_TRUE(waitForInSessionThread([this] { return !peer_socket_->is_read_enabled(); }, 5000));
+}
+
+TEST_F(PeerSocketTcpTest, peerIoDestroysSocketItReplaces)
+{
+    using Self = std::remove_pointer_t<decltype(this)>;
+    auto replaced = std::weak_ptr<tr_peer_socket>{};
+
+    ASSERT_EQ(0, listen(endpoint_sock_, 2));
+    blockingRunInSessionThread([this, &replaced] {
+        auto socket = tr_peer_socket_tcp::create(*session_, endpoint_, false);
+        ASSERT_TRUE(socket);
+        replaced = socket;
+        peer_io_ = tr_peerIo::new_incoming(session_, &quota_, std::move(socket));
+        ASSERT_TRUE(peer_io_);
+        // Replace the socket from inside a read, as a handshake redial does.
+        peer_io_->set_callbacks(
+            [](tr_peerIo* io, void* vself, size_t* /*piece*/) {
+                auto const* const self = static_cast<Self*>(vself);
+                io->set_socket(tr_peer_socket_tcp::create(*self->session_, self->endpoint_, false));
+                return ReadState::Break;
+            },
+            nullptr,
+            nullptr,
+            this);
+        peer_io_->set_enabled(tr_direction::Down, true);
+    });
+    ASSERT_TRUE(acceptPeer());
+
+    ASSERT_NO_FATAL_FAILURE(sendFromRemote("unread"sv));
+    EXPECT_TRUE(waitForInSessionThread([&replaced] { return replaced.expired(); }, 5000));
+}
+
 TEST_F(PeerSocketTcpTest, peerIoStopsReadingWithoutDownloadQuota)
 {
     ASSERT_EQ(0, listen(endpoint_sock_, 1));
