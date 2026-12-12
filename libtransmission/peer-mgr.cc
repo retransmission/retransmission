@@ -2931,10 +2931,31 @@ void get_peer_candidates(tr_session const& session, tr_torrents& torrents, tr_pe
             continue;
         }
 
+        auto const n_before = std::size(candidates);
+        auto n_dialing = size_t{};
         for (auto const& peer_info : std::views::values(swarm->connectable_pool)) {
-            if (is_peer_candidate(tor, *peer_info, now)) {
+            if (peer_info->has_handshake()) {
+                ++n_dialing;
+            } else if (is_peer_candidate(tor, *peer_info, now)) {
                 candidates.emplace_back(getPeerCandidateScore(tor, *peer_info, salter(), now), tor, peer_info.get());
             }
+        }
+
+        // A dial that connects needs one of the torrent's free slots, or on_handshake_done()
+        // drops the peer. So keep no more candidates than there are free slots, and count
+        // those the dials in flight will need as taken.
+        auto const n_slots = size_t{ tor->peer_limit() };
+        auto const n_free = n_slots - std::min(n_slots, swarm->peerCount() + n_dialing);
+        if (std::size(candidates) - n_before > n_free) {
+            using diff_type = decltype(candidates)::difference_type;
+            auto const first = std::begin(candidates) + static_cast<diff_type>(n_before);
+            std::ranges::partial_sort(
+                first,
+                first + static_cast<diff_type>(n_free),
+                std::end(candidates),
+                {},
+                &peer_candidate::score);
+            candidates.resize(n_before + n_free);
         }
     }
 
