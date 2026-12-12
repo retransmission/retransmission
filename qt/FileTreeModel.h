@@ -34,6 +34,7 @@ public:
         NUM_COLUMNS
     };
 
+    // ProgressRole: a `tr::Values::Percent`; none for a row without a progress
     enum Role : uint16_t { SortRole = Qt::UserRole, ProgressRole };
 
     using Id = tr::app::FileTree::Id;
@@ -61,9 +62,9 @@ public:
     // the rows' files, each once
     [[nodiscard]] std::vector<tr_file_index_t> filesUnder(QModelIndexList const& indices) const;
 
-    // Each row steps on from its own wanted or priority, and takes the rows below it along.
-    void twiddleWanted(QModelIndexList const& indices);
-    void twiddlePriority(QModelIndexList const& indices);
+    // a click on `index`'s wanted or priority: see `tr::app::FileTree::click()`
+    void clickWanted(QModelIndex const& index, QModelIndexList const& selection);
+    void clickPriority(QModelIndex const& index, QModelIndexList const& selection);
 
     void setWanted(std::vector<tr_file_index_t> const& files, bool wanted);
     void setPriority(std::vector<tr_file_index_t> const& files, tr_priority_t priority);
@@ -86,9 +87,6 @@ signals:
 
 private:
     [[nodiscard]] QModelIndex indexOf(Id id, int column) const;
-
-    // the rows of the valid `indices` that have no ancestor in `indices`
-    [[nodiscard]] std::vector<Id> topmost(QModelIndexList const& indices) const;
     void reset(tr::app::FileTree tree);
     void emitRowsChanged(std::span<Id const> ids, int first_column, int last_column);
 

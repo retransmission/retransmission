@@ -302,10 +302,8 @@ public:
         return ten_thousandths() == that.ten_thousandths();
     }
 
-private:
-    static constexpr auto Granularity = uint64_t{ 10'000U };
-
-    // `Granularity` iff complete; otherwise capped one step below it
+    // The 0.01% steps it compares at, e.g. for a sort key:
+    // 10'000 iff complete; otherwise capped one step below it
     [[nodiscard]] constexpr uint64_t ten_thousandths() const noexcept
     {
         if (complete_) {
@@ -319,6 +317,9 @@ private:
         auto const rounded = detail::scaled_quotient(have_, total_, Granularity);
         return rounded < Granularity ? rounded : Granularity - 1U;
     }
+
+private:
+    static constexpr auto Granularity = uint64_t{ 10'000U };
 
     uint64_t have_ = 0U;
     uint64_t total_ = 0U;

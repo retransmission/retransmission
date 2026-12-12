@@ -32,6 +32,23 @@
 
 using namespace tr::Values;
 
+namespace
+{
+
+// whether a click in `column` edits a row's wanted or priority
+[[nodiscard]] constexpr bool isChoiceColumn(int const column) noexcept
+{
+    return column == FileTreeModel::COL_WANTED || column == FileTreeModel::COL_PRIORITY;
+}
+
+// whether a click changes the selection, which edits nothing
+[[nodiscard]] bool isSelectingClick(Qt::KeyboardModifiers const modifiers) noexcept
+{
+    return (modifiers & (Qt::ShiftModifier | Qt::ControlModifier)) != Qt::NoModifier;
+}
+
+} // namespace
+
 FileTreeView::FileTreeView(QWidget* parent)
     : QTreeView{ parent }
     , model_{ new FileTreeModel{ this } }
@@ -55,13 +72,29 @@ FileTreeView::FileTreeView(QWidget* parent)
 
 void FileTreeView::onClicked(QModelIndex const& proxy_index)
 {
+    if (isSelectingClick(press_modifiers_)) {
+        return;
+    }
+
     QModelIndex const model_index = proxy_->mapToSource(proxy_index);
 
     if (model_index.column() == FileTreeModel::COL_WANTED) {
-        model_->twiddleWanted(QModelIndexList{} << model_index);
+        model_->clickWanted(model_index, selectedSourceRows());
     } else if (model_index.column() == FileTreeModel::COL_PRIORITY) {
-        model_->twiddlePriority(QModelIndexList{} << model_index);
+        model_->clickPriority(model_index, selectedSourceRows());
     }
+}
+
+QItemSelectionModel::SelectionFlags FileTreeView::selectionCommand(QModelIndex const& index, QEvent const* const event) const
+{
+    // a click on a selected row's wanted or priority edits the whole selection, which stays selected
+    if (auto const* const mouse = dynamic_cast<QMouseEvent const*>(event); mouse != nullptr &&
+        mouse->button() == Qt::LeftButton && !isSelectingClick(press_modifiers_) && isChoiceColumn(index.column()) &&
+        selectionModel()->isSelected(index)) {
+        return QItemSelectionModel::NoUpdate;
+    }
+
+    return QTreeView::selectionCommand(index, event);
 }
 
 void FileTreeView::resizeEvent(QResizeEvent* event)
@@ -133,15 +166,17 @@ void FileTreeView::resizeEvent(QResizeEvent* event)
 void FileTreeView::keyPressEvent(QKeyEvent* event)
 {
     if ((state() != EditingState) && (event->key() == Qt::Key_Space)) {
+        // Space and Shift+Space click the current row's wanted and priority
+        auto const current = proxy_->mapToSource(currentIndex());
         Qt::KeyboardModifiers const modifiers = event->modifiers();
 
         if (modifiers == Qt::NoModifier) {
-            model_->twiddleWanted(selectedSourceRows());
+            model_->clickWanted(current, selectedSourceRows());
             return;
         }
 
         if (modifiers == Qt::ShiftModifier) {
-            model_->twiddlePriority(selectedSourceRows());
+            model_->clickPriority(current, selectedSourceRows());
             return;
         }
     }
@@ -149,10 +184,17 @@ void FileTreeView::keyPressEvent(QKeyEvent* event)
     QTreeView::keyPressEvent(event);
 }
 
+void FileTreeView::mousePressEvent(QMouseEvent* const event)
+{
+    // a modifier pressed or let go before the button comes up changes nothing
+    press_modifiers_ = event->modifiers();
+    QTreeView::mousePressEvent(event);
+}
+
 void FileTreeView::mouseDoubleClickEvent(QMouseEvent* event)
 {
     auto const index = indexAt(IF_QT6(event->position().toPoint(), event->pos()));
-    if (!index.isValid() || index.column() == FileTreeModel::COL_WANTED || index.column() == FileTreeModel::COL_PRIORITY) {
+    if (!index.isValid() || isChoiceColumn(index.column())) {
         return;
     }
 
