@@ -11,6 +11,7 @@
 
 #include <cstddef> // size_t
 #include <cstdint> // uintX_t
+#include <ctime> // time_t
 #include <functional>
 #include <memory>
 #include <optional>
@@ -63,8 +64,9 @@ struct LocalDataTestAccess;
  * 3. Admin ops are barriers. `move`, `rename`, `remove`,
  *    `close_torrent`, and `find_files` wait for the ops already in
  *    flight on their torrent, and ops started later wait for them.
- *    `close_file` does the same for the ops that touch its file, and
- *    `create_empty_files` for the ops that touch no bytes: the admin ops.
+ *    `close_file` and `close_completed_file` do the same for the ops
+ *    that touch their file, and `create_empty_files` for the ops that
+ *    touch no bytes: the admin ops.
  *
  * 4. Every callback fires exactly once. It may fire before the enqueue
  *    call returns, or long afterwards from the session thread. Callers
@@ -135,6 +137,9 @@ public:
     using OnRemove = std::function<void(tr_torrent_id_t, tr_error const& error)>;
 
     using OnClose = std::function<void(tr_torrent_id_t)>;
+
+    // Required. `mtime` is 0 if the file isn't on disk.
+    using OnCompletedFileClosed = std::function<void(tr_torrent_id_t, time_t mtime)>;
 
     // Where each file is, or nothing for a file that isn't on disk.
     // The views refer to the torrent's storage descriptor.
@@ -250,9 +255,12 @@ public:
     void close_torrent(tr_torrent_id_t tor_id, OnClose on_close = {}, std::optional<tr_bitfield> sync_complete = {});
 
     // Closes `file_num` under a per-file barrier so ops on other files keep
-    // flowing. With `strip_partial_suffix`, the file is complete: its `.part`
-    // suffix comes off the session thread after the handle is closed.
-    void close_file(tr_torrent_id_t tor_id, tr_file_index_t file_num, OnClose on_close = {}, bool strip_partial_suffix = false);
+    // flowing.
+    void close_file(tr_torrent_id_t tor_id, tr_file_index_t file_num, OnClose on_close = {});
+
+    // close_file() for a complete file. Its `.part` suffix comes off the
+    // session thread after the handle is closed.
+    void close_completed_file(tr_torrent_id_t tor_id, tr_file_index_t file_num, OnCompletedFileClosed on_closed);
 
     // Creates the torrent's wanted zero-length files that aren't on disk
     // yet, which no write creates. It keeps its place among admin ops but

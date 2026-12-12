@@ -1453,8 +1453,8 @@ private:
     // that passes, unless the session fully verifies added torrents.
     // With `run_added_script`, it runs once the torrent's dir is known.
     void queue_verify(bool new_torrent, bool run_added_script = false);
-    void check_new_seed(uint64_t token) const;
-    void start_verifier(bool has_local_data);
+    void check_new_seed(uint64_t token, std::vector<time_t> mtimes) const;
+    void start_verifier(bool has_local_data, std::vector<time_t> mtimes);
 
     //tr_stat stats_ = {};
 

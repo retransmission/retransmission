@@ -497,6 +497,7 @@ public:
     using RenameRequest = LocalData::RenameRequest;
     using OnRemove = LocalData::OnRemove;
     using OnClose = LocalData::OnClose;
+    using OnCompletedFileClosed = LocalData::OnCompletedFileClosed;
     using OnFound = LocalData::OnFound;
     using Marshal = LocalData::Marshal;
     using DescriptorProvider = LocalData::DescriptorProvider;
@@ -684,8 +685,8 @@ public:
         submit_disk_work(id, std::move(body));
     }
 
-    // The two closes below are barriers. They take the files out of the
-    // pool and leave the closing itself to the short lane. See close_barrier().
+    // The closes below are barriers. They take the files out of the pool
+    // and leave the closing itself to the short lane.
 
     void close_torrent(tr_torrent_id_t const id, OnClose on_close, std::optional<tr_bitfield> sync_complete) override
     {
@@ -707,19 +708,29 @@ public:
 
     // A barrier on the file's bytes alone, or on the whole torrent if the
     // torrent has no such file.
-    void close_file(tr_torrent_id_t const id, tr_file_index_t const file, OnClose on_close, bool const strip_partial_suffix)
-        override
+    void close_file(tr_torrent_id_t const id, tr_file_index_t const file, OnClose on_close) override
     {
-        auto body = [this, id, file, on_close = std::move(on_close), strip_partial_suffix] mutable {
-            auto files = take_file_handle(id, file);
+        auto body = [this, id, file, on_close = std::move(on_close)] mutable {
+            return close_barrier(id, take_file_handle(id, file), {}, std::move(on_close));
+        };
 
-            auto sync = std::function<void()>{};
-            if (auto desc = strip_partial_suffix ? provider_(id) : nullptr; desc && file < desc->files.file_count()) {
-                sync = [desc = std::move(desc), file] {
-                    detail::sync_partial_suffix_on_disk(*desc, file, true);
-                };
-            }
-            return close_barrier(id, std::move(files), std::move(sync), std::move(on_close));
+        gate_.submit(id, BarrierOp{ .body = std::move(body), .span = file_span_of(id, file) });
+    }
+
+    // close_file()'s barrier, held until the short lane has closed the
+    // file and stripped its suffix.
+    void close_completed_file(tr_torrent_id_t const id, tr_file_index_t const file, OnCompletedFileClosed on_closed) override
+    {
+        auto body = [this, id, file, on_closed = std::move(on_closed)] mutable {
+            run_on_short_lane(
+                id,
+                [this, files = take_file_handle(id, file), desc = provider_(id), file] mutable {
+                    close_handles_now(files);
+                    return desc ? detail::sync_completed_file_on_disk(*desc, file) : time_t{};
+                },
+                [id, on_closed = std::move(on_closed)](time_t const mtime) { on_closed(id, mtime); },
+                false);
+            return true;
         };
 
         gate_.submit(id, BarrierOp{ .body = std::move(body), .span = file_span_of(id, file) });
