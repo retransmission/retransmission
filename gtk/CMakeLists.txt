@@ -88,25 +88,7 @@ tr_allow_compile_if(
 
 target_sources(${TR_NAME}-gtk-lib
     PRIVATE
-        ui/gtk3/AboutDialog.ui
-        ui/gtk3/DetailsDialog.ui
-        ui/gtk3/EditTrackersDialog.ui
-        ui/gtk3/FilterBar.ui
-        ui/gtk3/MainWindow.ui
-        ui/gtk3/MakeDialog.ui
-        ui/gtk3/MakeProgressDialog.ui
-        ui/gtk3/MessageLogWindow.ui
-        ui/gtk3/OptionsDialog.ui
-        ui/gtk3/PrefsDialog.ui
-        ui/gtk3/RelocateDialog.ui
-        ui/gtk3/SessionDialog.ui
-        ui/gtk3/StatsDialog.ui)
-
-source_group(Ui/GTK3
-    REGULAR_EXPRESSION [[ui/gtk3/.*\.ui$]])
-
-target_sources(${TR_NAME}-gtk-lib
-    PRIVATE
+        ui/gtk3-from-gtk4.py
         ui/gtk4/AboutDialog.ui
         ui/gtk4/DetailsDialog.ui
         ui/gtk4/EditTrackersDialog.ui
@@ -142,9 +124,26 @@ if(WITH_APPINDICATOR)
 endif()
 
 if(GTK_VERSION EQUAL 4)
-    set(UI_SUBDIR ui/gtk4)
+    # GTK 3 draws torrents with a cell renderer instead of these list items.
+    set(UI_GRESOURCES ui/gtk4/transmission-ui.gresource.xml ui/gtk4/torrent-list-items.gresource.xml)
 else()
-    set(UI_SUBDIR ui/gtk3)
+    # GTK 3's .ui files are written from GTK 4's.
+    find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
+    set(UI_GTK3_DIR ${CMAKE_CURRENT_BINARY_DIR}/ui/gtk3)
+    configure_file(ui/gtk4/transmission-ui.gresource.xml ${UI_GTK3_DIR}/transmission-ui.gresource.xml COPYONLY)
+    file(STRINGS ui/gtk4/transmission-ui.gresource.xml UI_GRESOURCE_LINES)
+    foreach(LINE IN LISTS UI_GRESOURCE_LINES)
+        if(LINE MATCHES ">([^<]+)</file>")
+            add_custom_command(
+                OUTPUT ${UI_GTK3_DIR}/${CMAKE_MATCH_1}
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/ui/gtk3-from-gtk4.py
+                    ${CMAKE_CURRENT_SOURCE_DIR}/ui/gtk4/${CMAKE_MATCH_1}
+                    ${UI_GTK3_DIR}/${CMAKE_MATCH_1}
+                DEPENDS ui/gtk4/${CMAKE_MATCH_1} ui/gtk3-from-gtk4.py
+                VERBATIM)
+        endif()
+    endforeach()
+    set(UI_GRESOURCES ${UI_GTK3_DIR}/transmission-ui.gresource.xml)
 endif()
 
 add_executable(${TR_NAME}-gtk WIN32)
@@ -158,7 +157,7 @@ target_sources(${TR_NAME}-gtk
 # client's UI adds the same resources to its own executable.
 tr_target_glib_resources(${TR_NAME}-gtk
     transmission.gresource.xml
-    ${UI_SUBDIR}/transmission-ui.gresource.xml)
+    ${UI_GRESOURCES})
 
 # The program the desktop entry and the magnet handler launch.
 set(TR_GTK_EXECUTABLE_NAME ${TR_NAME}-gtk)

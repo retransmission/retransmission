@@ -2,6 +2,7 @@
 <interface>
   <requires lib="gtk" version="4.0"/>
   <object class="GtkDialog" id="DetailsDialog">
+    <!-- gtk3: <property name="role">tr-info</property> -->
     <child internal-child="content_area">
       <object class="GtkBox" id="dialog_layout">
         <property name="orientation">vertical</property>
@@ -11,7 +12,6 @@
         <child>
           <object class="GtkNotebook" id="dialog_pages">
             <property name="vexpand">1</property>
-            <property name="focusable">1</property>
             <child>
               <object class="GtkNotebookPage">
                 <property name="child">
@@ -21,14 +21,7 @@
                     <property name="spacing">6</property>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="activity_section_label">
-                            <property name="label" translatable="yes">Activity</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Activity</property>
                         <child>
                           <object class="GtkGrid" id="activity_section_layout">
                             <property name="row-spacing">6</property>
@@ -269,14 +262,7 @@
                     </child>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="details_section_label">
-                            <property name="label" translatable="yes">Details</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Details</property>
                         <child>
                           <object class="GtkGrid" id="details_section_layout">
                             <property name="row-spacing">6</property>
@@ -445,13 +431,11 @@
                               <object class="GtkScrolledWindow" id="comment_value_view_scroll">
                                 <property name="width-request">350</property>
                                 <property name="height-request">36</property>
-                                <property name="focusable">1</property>
                                 <property name="hexpand">1</property>
                                 <property name="vexpand">1</property>
                                 <property name="has-frame">1</property>
                                 <property name="child">
                                   <object class="GtkTextView" id="comment_value_view">
-                                    <property name="focusable">1</property>
                                     <property name="editable">0</property>
                                     <property name="wrap-mode">word</property>
                                   </object>
@@ -488,15 +472,12 @@
                         <property name="vexpand">1</property>
                         <property name="resize-start-child">0</property>
                         <property name="wide-handle">1</property>
-                        <property name="focusable">1</property>
                         <property name="orientation">vertical</property>
                         <child>
                           <object class="GtkScrolledWindow" id="webseeds_view_scroll">
-                            <property name="focusable">1</property>
                             <property name="has-frame">1</property>
                             <property name="child">
                               <object class="GtkTreeView" id="webseeds_view">
-                                <property name="focusable">1</property>
                                 <child internal-child="selection">
                                   <object class="GtkTreeSelection" id="webseeds_view_selection"/>
                                 </child>
@@ -506,11 +487,9 @@
                         </child>
                         <child>
                           <object class="GtkScrolledWindow" id="peers_view_scroll">
-                            <property name="focusable">1</property>
                             <property name="has-frame">1</property>
                             <property name="child">
                               <object class="GtkTreeView" id="peers_view">
-                                <property name="focusable">1</property>
                                 <child internal-child="selection">
                                   <object class="GtkTreeSelection" id="peers_view_selection"/>
                                 </child>
@@ -523,7 +502,6 @@
                     <child>
                       <object class="GtkCheckButton" id="more_peer_details_check">
                         <property name="label" translatable="yes">Show _more details</property>
-                        <property name="focusable">1</property>
                         <property name="valign">center</property>
                         <property name="use-underline">1</property>
                       </object>
@@ -552,11 +530,9 @@
                         <child>
                           <object class="GtkScrolledWindow" id="trackers_view_scroll">
                             <property name="hexpand">1</property>
-                            <property name="focusable">1</property>
                             <property name="has-frame">1</property>
                             <property name="child">
                               <object class="GtkTreeView" id="trackers_view">
-                                <property name="focusable">1</property>
                                 <property name="headers-visible">0</property>
                                 <child internal-child="selection">
                                   <object class="GtkTreeSelection"/>
@@ -572,7 +548,6 @@
                             <child>
                               <object class="GtkButton" id="add_tracker_button">
                                 <property name="label" translatable="yes">_Add</property>
-                                <property name="focusable">1</property>
                                 <property name="receives-default">1</property>
                                 <property name="use-underline">1</property>
                               </object>
@@ -580,7 +555,6 @@
                             <child>
                               <object class="GtkButton" id="edit_tracker_button">
                                 <property name="label" translatable="yes">_Edit</property>
-                                <property name="focusable">1</property>
                                 <property name="receives-default">1</property>
                                 <property name="use-underline">1</property>
                               </object>
@@ -588,7 +562,6 @@
                             <child>
                               <object class="GtkButton" id="remove_tracker_button">
                                 <property name="label" translatable="yes">_Remove</property>
-                                <property name="focusable">1</property>
                                 <property name="receives-default">1</property>
                                 <property name="use-underline">1</property>
                               </object>
@@ -600,7 +573,6 @@
                     <child>
                       <object class="GtkCheckButton" id="more_tracker_details_check">
                         <property name="label" translatable="yes">Show _more details</property>
-                        <property name="focusable">1</property>
                         <property name="valign">center</property>
                         <property name="use-underline">1</property>
                       </object>
@@ -608,7 +580,6 @@
                     <child>
                       <object class="GtkCheckButton" id="backup_trackers_check">
                         <property name="label" translatable="yes">Show _backup trackers</property>
-                        <property name="focusable">1</property>
                         <property name="valign">center</property>
                         <property name="use-underline">1</property>
                       </object>
@@ -632,11 +603,9 @@
                     <child>
                       <object class="GtkScrolledWindow" id="files_view_scroll">
                         <property name="vexpand">1</property>
-                        <property name="focusable">1</property>
                         <property name="has-frame">1</property>
                         <property name="child">
                           <object class="GtkTreeView" id="files_view">
-                            <property name="focusable">1</property>
                             <child internal-child="selection">
                               <object class="GtkTreeSelection"/>
                             </child>
@@ -669,14 +638,7 @@
                     <property name="spacing">6</property>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="speed_section_label">
-                            <property name="label" translatable="yes">Speed</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Speed</property>
                         <child>
                           <object class="GtkGrid" id="speed_section_layout">
                             <property name="row-spacing">6</property>
@@ -684,7 +646,6 @@
                             <child>
                               <object class="GtkCheckButton" id="honor_limits_check">
                                 <property name="label" translatable="yes">Honor global _limits</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="use-underline">1</property>
                                 <layout>
@@ -697,7 +658,6 @@
                             <child>
                               <object class="GtkCheckButton" id="download_limit_check">
                                 <property name="label" translatable="yes">Limit _download speed ({speed_units}):</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="use-underline">1</property>
                                 <layout>
@@ -709,7 +669,6 @@
                             <child>
                               <object class="GtkCheckButton" id="upload_limit_check">
                                 <property name="label" translatable="yes">Limit _upload speed ({speed_units}):</property>
-                                <property name="focusable">1</property>
                                 <property name="valign">center</property>
                                 <property name="use-underline">1</property>
                                 <layout>
@@ -767,14 +726,7 @@
                     </child>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="seeding_limits_section_label">
-                            <property name="label" translatable="yes">Seeding Limits</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Seeding Limits</property>
                         <child>
                           <object class="GtkGrid" id="seeding_limits_section_layout">
                             <property name="row-spacing">6</property>
@@ -815,6 +767,7 @@
                                 <child>
                                   <object class="GtkSpinButton" id="ratio_limit_spin">
                                     <property name="focusable">1</property>
+                                    <!-- gtk3: <property name="max-length">7</property> -->
                                   </object>
                                 </child>
                                 <layout>
@@ -849,14 +802,7 @@
                     </child>
                     <child>
                       <object class="GtkFrame">
-                        <child type="label">
-                          <object class="GtkLabel" id="peer_connections_section_label">
-                            <property name="label" translatable="yes">Peer Connections</property>
-                            <attributes>
-                              <attribute name="weight" value="bold"/>
-                            </attributes>
-                          </object>
-                        </child>
+                        <property name="label" translatable="yes">Peer Connections</property>
                         <child>
                           <object class="GtkGrid" id="peer_connections_section_layout">
                             <property name="row-spacing">6</property>
@@ -907,7 +853,6 @@
         <child>
           <object class="GtkButton" id="close_button">
             <property name="label" translatable="yes">_Close</property>
-            <property name="focusable">1</property>
             <property name="receives-default">1</property>
             <property name="use-underline">1</property>
           </object>

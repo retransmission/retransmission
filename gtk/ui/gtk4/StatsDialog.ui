@@ -5,6 +5,7 @@
     <property name="title" translatable="yes">Statistics</property>
     <child internal-child="content_area">
       <object class="GtkBox" id="dialog_layout">
+        <!-- gtk3: <property name="margin-top">1</property> -->
         <property name="orientation">vertical</property>
         <property name="spacing">6</property>
         <property name="css-classes">tr-dialog-content</property>
@@ -15,14 +16,7 @@
             <property name="spacing">6</property>
             <child>
               <object class="GtkFrame">
-                <child type="label">
-                  <object class="GtkLabel" id="current_session_section_label">
-                    <property name="label" translatable="yes">Current Session</property>
-                    <attributes>
-                      <attribute name="weight" value="bold"/>
-                    </attributes>
-                  </object>
-                </child>
+                <property name="label" translatable="yes">Current Session</property>
                 <child>
                   <object class="GtkGrid" id="current_session_section_layout">
                     <property name="row-spacing">6</property>
@@ -133,21 +127,13 @@
             </child>
             <child>
               <object class="GtkFrame">
-                <child type="label">
-                  <object class="GtkLabel" id="total_section_label">
-                    <property name="label" translatable="yes">Total</property>
-                    <attributes>
-                      <attribute name="weight" value="bold"/>
-                    </attributes>
-                  </object>
-                </child>
+                <property name="label" translatable="yes">Total</property>
                 <child>
                   <object class="GtkGrid" id="total_section_layout">
                     <property name="row-spacing">6</property>
                     <property name="column-spacing">12</property>
                     <child>
                       <object class="GtkLabel" id="start_count_label">
-                        <property name="can-focus">1</property>
                         <property name="hexpand">1</property>
                         <property name="label">...</property>
                         <property name="selectable">1</property>
@@ -274,7 +260,6 @@
         <child>
           <object class="GtkButton" id="reset_button">
             <property name="label" translatable="yes">_Reset</property>
-            <property name="focusable">1</property>
             <property name="receives-default">1</property>
             <property name="use-underline">1</property>
           </object>
@@ -282,7 +267,6 @@
         <child>
           <object class="GtkButton" id="close_button">
             <property name="label" translatable="yes">_Close</property>
-            <property name="focusable">1</property>
             <property name="receives-default">1</property>
             <property name="use-underline">1</property>
           </object>
