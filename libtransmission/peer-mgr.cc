@@ -2762,7 +2762,7 @@ namespace connect_helpers
     }
 
     // not if we just tried them already
-    if (!peer_info.reconnect_interval_has_passed(now)) {
+    if (!peer_info.reconnect_interval_has_passed(now, is_downloading(*tor))) {
         return false;
     }
 

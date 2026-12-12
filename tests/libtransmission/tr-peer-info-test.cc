@@ -175,6 +175,37 @@ TEST_F(PeerInfoTest, holepunchAttemptFlag)
     EXPECT_FALSE(info.is_holepunch_attempt());
 }
 
+TEST_F(PeerInfoTest, downloadingTorrentRetriesAnUnansweredDialSooner)
+{
+    static auto constexpr DialedAt = time_t{ 1000000 };
+    static auto constexpr TwoMinutes = time_t{ 120 };
+    static auto constexpr FifteenMinutes = time_t{ 900 };
+
+    auto info = tr_peer_info{ tr_address{}, 0, TR_PEER_FROM_PEX, {} };
+    info.set_connection_attempt_time(DialedAt);
+    info.on_fruitless_connection();
+
+    // The peer answered, so every torrent retries it after 10 seconds.
+    for (auto const torrent_is_downloading : { true, false }) {
+        EXPECT_FALSE(info.reconnect_interval_has_passed(DialedAt + 9, torrent_is_downloading));
+        EXPECT_TRUE(info.reconnect_interval_has_passed(DialedAt + 10, torrent_is_downloading));
+    }
+
+    // The peer didn't answer.
+    info.set_connectable(false);
+    EXPECT_FALSE(info.reconnect_interval_has_passed(DialedAt + TwoMinutes - 1, true));
+    EXPECT_TRUE(info.reconnect_interval_has_passed(DialedAt + TwoMinutes, true));
+    EXPECT_FALSE(info.reconnect_interval_has_passed(DialedAt + FifteenMinutes - 1, false));
+    EXPECT_TRUE(info.reconnect_interval_has_passed(DialedAt + FifteenMinutes, false));
+
+    // It didn't answer the second dial either.
+    static auto constexpr RedialedAt = DialedAt + TwoMinutes;
+    info.set_connection_attempt_time(RedialedAt);
+    info.on_fruitless_connection();
+    EXPECT_FALSE(info.reconnect_interval_has_passed(RedialedAt + FifteenMinutes - 1, true));
+    EXPECT_TRUE(info.reconnect_interval_has_passed(RedialedAt + FifteenMinutes, true));
+}
+
 TEST_F(PeerInfoTest, peerThatNeverAnswersKeepsTheLongestWait)
 {
     static auto constexpr DialedAt = time_t{ 1000000 };
@@ -187,6 +218,8 @@ TEST_F(PeerInfoTest, peerThatNeverAnswersKeepsTheLongestWait)
         info.on_fruitless_connection();
     }
 
-    EXPECT_FALSE(info.reconnect_interval_has_passed(DialedAt + TwoHours - 1));
-    EXPECT_TRUE(info.reconnect_interval_has_passed(DialedAt + TwoHours));
+    for (auto const torrent_is_downloading : { true, false }) {
+        EXPECT_FALSE(info.reconnect_interval_has_passed(DialedAt + TwoHours - 1, torrent_is_downloading));
+        EXPECT_TRUE(info.reconnect_interval_has_passed(DialedAt + TwoHours, torrent_is_downloading));
+    }
 }
