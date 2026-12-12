@@ -309,6 +309,13 @@ void tr_peer_info::update_canonical_priority()
 namespace
 {
 
+// Whether `tor` has pieces left to get and may get them.
+// The peer manager puts such a torrent's dials and peers ahead of any other torrent's.
+[[nodiscard]] constexpr bool is_downloading(tr_torrent const& tor) noexcept
+{
+    return !tor.is_done() && tor.client_can_download();
+}
+
 /* better goes first */
 constexpr struct {
     [[nodiscard]] constexpr static int compare(tr_peer_info const& a, tr_peer_info const& b) noexcept // <=>
@@ -1075,6 +1082,10 @@ public:
     // a `tr_torrent_id_t` instead of a `tr_torrent*` that can be freed.
     using OutboundCandidates = small::
         max_size_vector<std::pair<tr_torrent_id_t, tr_socket_address>, OutboundCandidateListCapacity>;
+
+    // How much of a candidate list torrents that aren't downloading keep when downloading
+    // torrents could fill it, so a session with many downloads still dials for the ones it seeds.
+    static auto constexpr OtherTorrentsCandidateShare = size_t{ OutboundCandidateListCapacity / 9U };
 
     explicit tr_peerMgr(
         tr_session* session_in,
@@ -2773,7 +2784,8 @@ namespace connect_helpers
     return value;
 }
 
-/* smaller value is better */
+// Smaller is better. Orders the candidates of downloading torrents among themselves, and
+// likewise those of other torrents: get_peer_candidates() decides between the two kinds.
 [[nodiscard]] uint64_t getPeerCandidateScore(
     tr_torrent const* tor,
     tr_peer_info const& peer_info,
@@ -2816,10 +2828,6 @@ namespace connect_helpers
     i = tor->started_recently(now) ? 0 : 1;
     score = addValToKey(score, 1U, i);
 
-    /* prefer torrents we're downloading with */
-    i = tor->is_done() ? 1 : 0;
-    score = addValToKey(score, 1U, i);
-
     /* prefer peers that are known to be connectible */
     i = peer_info.is_connectable().value_or(false) ? 0 : 1;
     score = addValToKey(score, 1U, i);
@@ -2838,7 +2846,47 @@ namespace connect_helpers
     return score;
 }
 
-void get_peer_candidates(size_t global_peer_limit, tr_torrents& torrents, tr_peerMgr::OutboundCandidates& setme)
+struct CandidateListShares {
+    size_t downloading;
+    size_t others;
+};
+
+// How many of each kind of candidate a list holds.
+// Downloading torrents' candidates come first, so no number of other torrents' candidates
+// can keep them out. Either kind gets the entries the other leaves empty.
+[[nodiscard]] constexpr CandidateListShares share_candidate_list(size_t const n_downloading, size_t const n_others) noexcept
+{
+    auto constexpr Capacity = size_t{ tr_peerMgr::OutboundCandidates::requested_inline_size };
+    auto const others_kept = std::min(n_others, tr_peerMgr::OtherTorrentsCandidateShare);
+    auto const downloading = std::min(n_downloading, Capacity - others_kept);
+    return { .downloading = downloading, .others = std::min(n_others, Capacity - downloading) };
+}
+
+// 95% of the peer limit, where dials stop to leave the rest for incoming peers -- ticket #2609:
+// every torrent's once the session's peers reach it, and those of torrents that aren't
+// downloading as soon as its sockets do.
+[[nodiscard]] constexpr size_t dial_limit(tr_session const& session) noexcept
+{
+    return static_cast<size_t>(static_cast<double>(session.peerLimit()) * 0.95);
+}
+
+[[nodiscard]] bool other_torrents_can_dial(tr_session const& session) noexcept
+{
+    // Counted in sockets because incoming peers are refused once the sockets reach the peer limit,
+    // whether those sockets hold peers or handshakes.
+    auto const n_sockets = tr_peer_socket::open_count();
+    if (n_sockets >= dial_limit(session)) {
+        return false;
+    }
+
+    // A dial that reaches nobody holds its socket until it times out. Torrents that aren't
+    // downloading stop dialing while a quarter of the peer limit is in sockets that aren't
+    // peers yet, so that such dials leave sockets for incoming peers.
+    auto const n_connecting = n_sockets - std::min(n_sockets, tr_peerMsgs::size());
+    return n_connecting * 4U < session.peerLimit();
+}
+
+void get_peer_candidates(tr_session const& session, tr_torrents& torrents, tr_peerMgr::OutboundCandidates& setme)
 {
     struct peer_candidate {
         peer_candidate() = default;
@@ -2860,11 +2908,13 @@ void get_peer_candidates(size_t global_peer_limit, tr_torrents& torrents, tr_pee
     auto const now = tr_time();
     auto const now_msec = tr_time_msec();
 
-    // leave 5% of connection slots for incoming connections -- ticket #2609
-    if (auto const max_candidates = static_cast<size_t>(static_cast<double>(global_peer_limit) * 0.95);
-        max_candidates <= tr_peerMsgs::size()) {
+    if (tr_peerMsgs::size() >= dial_limit(session)) {
         return;
     }
+
+    // make_new_peer_connections() doesn't dial for a torrent that isn't downloading while such
+    // torrents can't dial, so its candidates would only hold up the next list.
+    auto const others_can_dial = other_torrents_can_dial(session);
 
     auto candidates = std::vector<peer_candidate>{};
     candidates.reserve(tr_peer_info::known_connectable_count());
@@ -2878,9 +2928,14 @@ void get_peer_candidates(size_t global_peer_limit, tr_torrents& torrents, tr_pee
             continue;
         }
 
+        if (!is_downloading(*tor) && !others_can_dial) {
+            continue;
+        }
+
+        bool const seeding = tor->is_done();
+
         /* if everyone in the swarm is upload only and pex is disabled,
          * then don't initiate connections */
-        bool const seeding = tor->is_done();
         if (seeding && swarm->is_all_upload_only() && !tor->allows_pex()) {
             continue;
         }
@@ -2902,17 +2957,25 @@ void get_peer_candidates(size_t global_peer_limit, tr_torrents& torrents, tr_pee
         }
     }
 
-    // only keep the best `max` candidates
-    auto const n_keep = std::min(tr_peerMgr::OutboundCandidates::requested_inline_size, std::size(candidates));
-    std::ranges::partial_sort(
-        candidates,
-        std::begin(candidates) + static_cast<decltype(candidates)::difference_type>(n_keep),
-        [](auto const& a, auto const& b) { return a.score < b.score; });
-    candidates.resize(n_keep);
+    // only keep the best candidates of each kind
+    auto const others = std::ranges::partition(candidates, [](auto const& candidate) {
+        return is_downloading(*candidate.tor);
+    });
+    auto const downloading = std::ranges::subrange{ std::begin(candidates), std::begin(others) };
+    auto const shares = share_candidate_list(std::size(downloading), std::size(others));
+    using diff_type = decltype(candidates)::difference_type;
+    auto constexpr Best = [](auto const range, size_t const n_keep) {
+        auto const keep_end = std::begin(range) + static_cast<diff_type>(n_keep);
+        std::ranges::partial_sort(range, keep_end, {}, &peer_candidate::score);
+        return std::ranges::subrange{ std::begin(range), keep_end };
+    };
 
-    // put the best candidates at the end of the list
-    for (auto const& candidate : std::ranges::reverse_view(candidates)) {
-        setme.emplace_back(candidate.tor->id(), candidate.peer_info->listen_socket_address());
+    // The list is dialed from its end, so the downloading torrents' candidates go in last,
+    // and the best of each kind last of its kind.
+    for (auto const kept : { Best(others, shares.others), Best(downloading, shares.downloading) }) {
+        for (auto const& candidate : std::views::reverse(kept)) {
+            setme.emplace_back(candidate.tor->id(), candidate.peer_info->listen_socket_address());
+        }
     }
 }
 
@@ -2925,11 +2988,6 @@ void initiate_connection(tr_peerMgr* mgr, tr_swarm* s, tr_peer_info& peer_info)
     auto const peer_supports_utp = peer_info.supports_utp().value_or(true);
 
     peer_info.reset_holepunch_attempts();
-
-    // Allow downloading torrents to "steal" connection slots
-    if (tr_peer_socket::limit_reached(session) && s->tor->is_done()) {
-        return;
-    }
 
     auto peer_io = tr_peerIo::new_outgoing(
         session,
@@ -2994,7 +3052,11 @@ bool connect_holepunch(tr_torrent* tor, tr_socket_address const& endpoint)
         return false;
     }
 
-    if (tr_peer_socket::limit_reached(session) && tor->is_done()) {
+    // A punch that a BEP 55 connect message asks for can answer a peer that wants to reach us, so
+    // a torrent that isn't downloading refuses it only where incoming peers are refused: at the
+    // session's limit. make_new_peer_connections() holds such a torrent's punch retries to
+    // other_torrents_can_dial().
+    if (tr_peer_socket::limit_reached(session) && !is_downloading(*tor)) {
         tr_logAddTraceTor(
             tor,
             fmt::format("BEP 55: session peer limit reached, skipping holepunch connect to {}", endpoint.display_name()));
@@ -3068,7 +3130,7 @@ void tr_peerMgr::make_new_peer_connections()
     // get the candidates if we need to
     auto& candidates = outbound_candidates_;
     if (std::empty(candidates)) {
-        get_peer_candidates(session->peerLimit(), torrents_, candidates);
+        get_peer_candidates(*session, torrents_, candidates);
     }
 
     // initiate connections to the last N candidates
@@ -3077,12 +3139,21 @@ void tr_peerMgr::make_new_peer_connections()
         if (auto* const tor = torrents_.get(tor_id); tor != nullptr) {
             // A queued candidate can become connected or start a handshake before it is consumed.
             if (auto const& peer_info = tor->swarm->get_existing_peer_info(sock_addr); peer_info && !peer_info->is_in_use()) {
+                // A torrent that isn't downloading dials only while other_torrents_can_dial(), checked
+                // again here because a list of candidates outlives the moment it was made. Downloading
+                // torrents aren't held to it.
+                if (!is_downloading(*tor) && !other_torrents_can_dial(*session)) {
+                    continue;
+                }
+
                 // BEP 55: a candidate still flagged as a holepunch attempt is in sticky
                 // fast-retry mode. Re-issue the punch instead of a normal connect: a punch
                 // dials µTP first, while a normal connect follows the session's transport
                 // preference and skips µTP for a peer marked as not supporting it.
-                // A punch that isn't dialled leaves the mode: a flagged peer has no
-                // reconnect delay, so it would otherwise be a candidate on every pulse.
+                // A flagged peer has no reconnect delay, so it is a candidate whenever its torrent is
+                // listed. A punch that connect_holepunch() refuses leaves the mode, or it would be
+                // retried on every list. One skipped above keeps it: its torrent isn't listed while it
+                // may not dial.
                 if (!peer_info->is_holepunch_attempt()) {
                     initiate_connection(this, tor->swarm, *peer_info);
                 } else if (!connect_holepunch(tor, sock_addr)) {
@@ -3094,6 +3165,16 @@ void tr_peerMgr::make_new_peer_connections()
 
     // remove the N candidates that we just consumed
     candidates.resize(std::size(candidates) - n_this_pass);
+}
+
+std::vector<std::pair<tr_torrent_id_t, tr_socket_address>> tr::detail::tr_peerMgrOutboundCandidates(tr_peerMgr* const manager)
+{
+    using namespace connect_helpers;
+
+    auto const lock = manager->unique_lock();
+    auto candidates = tr_peerMgr::OutboundCandidates{};
+    get_peer_candidates(*manager->session, manager->torrents_, candidates);
+    return { std::rbegin(candidates), std::rend(candidates) };
 }
 
 void HandshakeMediator::set_utp_failed(tr_sha1_digest_t const& info_hash, tr_socket_address const& socket_address)

@@ -1,0 +1,350 @@
+// This file Copyright © Mnemosaic LLC.
+// It may be used under GPLv2 (SPDX: GPL-2.0-only), GPLv3 (SPDX: GPL-3.0-only),
+// or any future license endorsed by Mnemosaic LLC.
+// License text can be found in the licenses/ folder.
+
+#include <algorithm>
+#include <array>
+#include <cstddef> // size_t
+#include <cstdint>
+#include <memory>
+#include <ranges>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#ifdef _WIN32
+#include <ws2tcpip.h>
+#else
+#include <sys/socket.h>
+#endif
+
+#include <event2/util.h>
+
+#include <gtest/gtest.h>
+
+#include <libtransmission/transmission.h>
+
+#include <libtransmission/crypto-utils.h>
+#include <libtransmission/net.h>
+#include <libtransmission/peer-mgr.h>
+#include <libtransmission/peer-socket-tcp.h>
+#include <libtransmission/peer-socket.h>
+#include <libtransmission/quark.h>
+#include <libtransmission/torrent-builder.h>
+#include <libtransmission/torrent.h>
+#include <libtransmission/tr-strbuf.h>
+#include <libtransmission/types.h>
+#include <libtransmission/variant.h>
+
+#include "test-fixtures.h"
+
+namespace tr::test
+{
+namespace
+{
+auto constexpr MaxWaitMsec = 5000;
+
+// How many dials a list holds, and how many of them torrents that aren't downloading keep
+// when downloading torrents could fill the list.
+auto constexpr ListSize = size_t{ 36U };
+auto constexpr OthersShare = size_t{ 4U };
+
+// Counts against the session's socket limit and does nothing else.
+class IdleSocket final : public tr_peer_socket
+{
+public:
+    explicit IdleSocket(tr_socket_address const& address)
+        : tr_peer_socket{ address }
+    {
+    }
+
+    constexpr void set_read_enabled(bool /*enabled*/) noexcept override
+    {
+    }
+
+    constexpr void set_write_enabled(bool /*enabled*/) noexcept override
+    {
+    }
+
+    [[nodiscard]] constexpr bool is_read_enabled() const noexcept override
+    {
+        return false;
+    }
+
+    [[nodiscard]] constexpr bool is_write_enabled() const noexcept override
+    {
+        return false;
+    }
+
+    [[nodiscard]] constexpr bool is_connected() const noexcept override
+    {
+        return false;
+    }
+
+    [[nodiscard]] constexpr tr_transport_protocol type() const noexcept override
+    {
+        return tr_transport_protocol::TCP;
+    }
+
+protected:
+    [[nodiscard]] constexpr size_t try_read_impl(InBuf& /*buf*/, size_t /*n_bytes*/, tr_error* /*error*/) noexcept override
+    {
+        return {};
+    }
+
+    [[nodiscard]] constexpr size_t try_write_impl(OutBuf& /*buf*/, size_t /*n_bytes*/, tr_error* /*error*/) noexcept override
+    {
+        return {};
+    }
+};
+
+class PeerMgrTest : public SessionTest
+{
+protected:
+    void TearDown() override
+    {
+        for (auto const sock : remote_sockets_) {
+            evutil_closesocket(sock);
+        }
+        SessionTest::TearDown();
+    }
+
+    // Starts a one-block torrent of zeroes that has no trackers.
+    [[nodiscard]] tr_torrent* startTorrent(std::string_view const name, bool const finished, tr_priority_t const priority)
+    {
+        auto const contents = std::string(TrBlockSize, '\0');
+        if (finished) {
+            createFileWithContents(tr_pathbuf{ tr_sessionGetDownloadDir(session_), '/', name }, contents);
+        }
+
+        auto const piece_hash = tr_sha1::digest(contents);
+        auto info = tr_variant::Map{};
+        info.try_emplace(TR_KEY_name, name);
+        info.try_emplace(TR_KEY_length, TrBlockSize);
+        info.try_emplace(TR_KEY_piece_length, TrBlockSize);
+        info.try_emplace(TR_KEY_pieces, std::string{ reinterpret_cast<char const*>(piece_hash.data()), piece_hash.size() });
+        auto metainfo = tr_variant::Map{};
+        metainfo.try_emplace(TR_KEY_info, std::move(info));
+        auto builder = tr_torrent_builder{ session_ };
+        EXPECT_TRUE(builder.set_metainfo(tr_variant_serde::benc().to_string(std::move(metainfo))));
+        builder.set_paused(true);
+        builder.set_bandwidth_priority(priority);
+
+        auto* const tor = createTorrentAndWaitForVerifyDone(&builder);
+        tr_torrentStartNow(tor);
+        EXPECT_TRUE(waitFor(
+            [tor]() {
+                auto const lock = tor->unique_lock();
+                return tor->is_running();
+            },
+            MaxWaitMsec));
+        EXPECT_EQ(finished, tor->is_done());
+        return tor;
+    }
+
+    // An address no other call returned.
+    [[nodiscard]] tr_socket_address nextAddress()
+    {
+        return { *tr_address::from_string("192.0.2.1"), tr_port::from_host(next_port_++) };
+    }
+
+    // Tells `tor` about `n` peers that nobody has dialed.
+    // Nobody will: the tests read the list of dials, so this stops the pulse that dials them.
+    void addPeers(tr_torrent* const tor, size_t const n)
+    {
+        auto pex = std::vector<tr_pex>{};
+        std::ranges::generate_n(std::back_inserter(pex), n, [this] { return tr_pex{ nextAddress() }; });
+        blockingRunInSessionThread([this, tor, &pex] {
+            tr::detail::tr_peerMgrStopBandwidthTimer(peerManager());
+            EXPECT_EQ(std::size(pex), tr_peerMgrAddPex(tor, TR_PEER_FROM_TRACKER, pex));
+        });
+    }
+
+    [[nodiscard]] static size_t peerCount(tr_torrent const* const tor)
+    {
+        return std::size(tr_peerMgrPeerStats(tor));
+    }
+
+    // Connects a peer that has no pieces to `tor`. Returns the peer's end of the connection.
+    [[nodiscard]] evutil_socket_t connectPeer(tr_torrent const* const tor)
+    {
+        auto const n_peers = peerCount(tor);
+
+        auto sockets = std::array<evutil_socket_t, 2>{};
+        EXPECT_EQ(0, evutil_socketpair(TR_IF_WIN32(AF_INET, AF_UNIX), SOCK_STREAM, 0, std::data(sockets)));
+        EXPECT_EQ(0, evutil_make_socket_nonblocking(sockets[0]));
+        EXPECT_EQ(0, evutil_make_socket_nonblocking(sockets[1]));
+        auto const remote = sockets[1];
+        remote_sockets_.push_back(remote);
+
+        auto handshake = std::string{ "\023BitTorrent protocol" };
+        handshake.append(8U, '\0');
+        auto const& hash = tor->info_hash();
+        handshake.append(reinterpret_cast<char const*>(std::data(hash)), std::size(hash));
+        handshake.append("-TEST00-000000000000");
+        sendFromPeer(remote, handshake);
+
+        blockingRunInSessionThread([this, fd = sockets[0]] {
+            auto const address = tr_socket_address{ *tr_address::from_string("127.0.0.1"), tr_port::from_host(next_port_++) };
+            tr_peerMgrAddIncoming(peerManager(), tr_peer_socket_tcp::create(*session_, address, static_cast<tr_socket_t>(fd)));
+        });
+        EXPECT_TRUE(waitForInSessionThread([tor, n_peers] { return peerCount(tor) == n_peers + 1U; }, MaxWaitMsec));
+        return remote;
+    }
+
+    static void sendFromPeer(evutil_socket_t const remote, std::string_view const bytes)
+    {
+        EXPECT_EQ(static_cast<int>(std::size(bytes)), send(remote, std::data(bytes), std::size(bytes), 0));
+    }
+
+    // The torrent of each dial a new list holds, the first to be dialed first.
+    [[nodiscard]] std::vector<tr_torrent_id_t> dialOrder()
+    {
+        auto ids = std::vector<tr_torrent_id_t>{};
+        blockingRunInSessionThread([this, &ids] {
+            std::ranges::copy(
+                std::views::keys(tr::detail::tr_peerMgrOutboundCandidates(peerManager())),
+                std::back_inserter(ids));
+        });
+        return ids;
+    }
+
+    // `n` dials for each of `tors`, in that order.
+    [[nodiscard]] static std::vector<tr_torrent_id_t> dials(std::vector<std::pair<tr_torrent const*, size_t>> const& tors)
+    {
+        auto ids = std::vector<tr_torrent_id_t>{};
+        for (auto const& [tor, n] : tors) {
+            ids.insert(std::end(ids), n, tor->id());
+        }
+        return ids;
+    }
+
+private:
+    uint16_t next_port_ = 1024U;
+
+    // the peers' ends of the connections that connectPeer() made
+    std::vector<evutil_socket_t> remote_sockets_;
+};
+
+TEST_F(PeerMgrTest, downloadsAreDialedFirst)
+{
+    auto* const seed = startTorrent("seed", true, TR_PRI_HIGH);
+    auto* const download = startTorrent("download", false, TR_PRI_LOW);
+    addPeers(seed, 3U);
+    addPeers(download, 2U);
+
+    EXPECT_EQ(dials({ { download, 2U }, { seed, 3U } }), dialOrder());
+}
+
+TEST_F(PeerMgrTest, seedsKeepAShareOfAListThatDownloadsCouldFill)
+{
+    auto* const seed = startTorrent("seed", true, TR_PRI_HIGH);
+    auto* const download = startTorrent("download", false, TR_PRI_LOW);
+    addPeers(seed, ListSize + 1U);
+    addPeers(download, ListSize + 1U);
+
+    EXPECT_EQ(dials({ { download, ListSize - OthersShare }, { seed, OthersShare } }), dialOrder());
+}
+
+TEST_F(PeerMgrTest, seedsGetWhatDownloadsLeave)
+{
+    auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    addPeers(seed, ListSize + 1U);
+    addPeers(download, 3U);
+
+    EXPECT_EQ(dials({ { download, 3U }, { seed, ListSize - 3U } }), dialOrder());
+}
+
+TEST_F(PeerMgrTest, downloadsGetWhatSeedsLeave)
+{
+    auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    addPeers(seed, OthersShare - 1U);
+    addPeers(download, ListSize + 1U);
+
+    EXPECT_EQ(dials({ { download, ListSize - OthersShare + 1U }, { seed, OthersShare - 1U } }), dialOrder());
+}
+
+TEST_F(PeerMgrTest, priorityOrdersTorrentsOfTheSameKind)
+{
+    auto* const normal_seed = startTorrent("normal seed", true, TR_PRI_NORMAL);
+    auto* const high_seed = startTorrent("high seed", true, TR_PRI_HIGH);
+    auto* const low_download = startTorrent("low download", false, TR_PRI_LOW);
+    auto* const normal_download = startTorrent("normal download", false, TR_PRI_NORMAL);
+    for (auto* const tor : { normal_seed, high_seed, low_download, normal_download }) {
+        addPeers(tor, 2U);
+    }
+
+    EXPECT_EQ(dials({ { normal_download, 2U }, { low_download, 2U }, { high_seed, 2U }, { normal_seed, 2U } }), dialOrder());
+}
+
+TEST_F(PeerMgrTest, torrentThatMayNotDownloadIsDialedLikeASeed)
+{
+    auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
+    auto* const limited = startTorrent("limited", false, TR_PRI_HIGH);
+    auto* const download = startTorrent("download", false, TR_PRI_LOW);
+    blockingRunInSessionThread([limited] {
+        tr_torrentSetSpeedLimit_KBps(limited, tr_direction::Down, 0U);
+        tr_torrentUseSpeedLimit(limited, tr_direction::Down, true);
+    });
+    for (auto* const tor : { seed, limited, download }) {
+        addPeers(tor, 2U);
+    }
+
+    EXPECT_EQ(dials({ { download, 2U }, { limited, 2U }, { seed, 2U } }), dialOrder());
+}
+
+TEST_F(PeerMgrTest, seedsStopDialingWhileAQuarterOfThePeerLimitIsConnecting)
+{
+    static auto constexpr SocketLimit = uint16_t{ 20U };
+    static auto constexpr MaxConnecting = size_t{ SocketLimit / 4U };
+
+    auto* const seed = startTorrent("seed", true, TR_PRI_HIGH);
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    addPeers(seed, ListSize + 1U);
+    addPeers(download, 2U);
+
+    blockingRunInSessionThread([this] { tr_sessionSetPeerLimit(session_, SocketLimit); });
+    // sockets that aren't peers, as those of handshakes aren't
+    auto sockets = std::vector<std::unique_ptr<IdleSocket>>{};
+    std::ranges::generate_n(std::back_inserter(sockets), MaxConnecting, [this] {
+        return std::make_unique<IdleSocket>(nextAddress());
+    });
+    EXPECT_EQ(dials({ { download, 2U } }), dialOrder());
+
+    sockets.pop_back();
+    EXPECT_EQ(dials({ { download, 2U }, { seed, ListSize - 2U } }), dialOrder());
+}
+
+TEST_F(PeerMgrTest, seedsLeaveSocketsForIncomingPeers)
+{
+    static auto constexpr SocketLimit = uint16_t{ 20U };
+    static auto constexpr NumPeers = size_t{ 15U };
+    // 95% of SocketLimit, rounded down
+    static auto constexpr MaxDialingSockets = size_t{ 19U };
+
+    auto* const seed = startTorrent("seed", true, TR_PRI_HIGH);
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    blockingRunInSessionThread([this] { tr_sessionSetPeerLimit(session_, SocketLimit); });
+    for (auto i = size_t{}; i < NumPeers; ++i) {
+        std::ignore = connectPeer(seed);
+    }
+    addPeers(seed, ListSize + 1U);
+    addPeers(download, 2U);
+
+    // too few sockets that aren't peers to stop the seed's dials by themselves
+    auto sockets = std::vector<std::unique_ptr<IdleSocket>>{};
+    std::ranges::generate_n(std::back_inserter(sockets), MaxDialingSockets - NumPeers, [this] {
+        return std::make_unique<IdleSocket>(nextAddress());
+    });
+    EXPECT_EQ(dials({ { download, 2U } }), dialOrder());
+
+    sockets.pop_back();
+    EXPECT_EQ(dials({ { download, 2U }, { seed, ListSize - 2U } }), dialOrder());
+}
+
+} // namespace
+} // namespace tr::test

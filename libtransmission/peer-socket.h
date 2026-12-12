@@ -100,6 +100,12 @@ public:
 
     [[nodiscard]] static bool limit_reached(tr_session const* session) noexcept;
 
+    // How many peer sockets are open, those of handshakes included.
+    [[nodiscard]] static size_t open_count() noexcept
+    {
+        return n_open_sockets.load();
+    }
+
 protected:
     explicit tr_peer_socket(tr_socket_address const& socket_address);
 
