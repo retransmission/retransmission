@@ -15,9 +15,7 @@
 namespace tr::app
 {
 
-// The value that `getter` yields for every item in `items`, or nullopt when
-// they disagree or there are none. `items` holds pointers, as a selection of
-// torrents does, and `getter` takes what they point to.
+// nullopt when the items disagree or there are none; `getter` takes what `items`' pointers point to
 template<typename Items, typename Getter>
     requires std::ranges::forward_range<Items const>
 [[nodiscard]] std::optional<std::remove_cvref_t<std::indirect_result_t<Getter const&, std::ranges::range_value_t<Items const>>>>

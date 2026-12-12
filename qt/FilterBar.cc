@@ -33,10 +33,6 @@
 using tr::app::FilterCounts;
 using tr::app::ShowMode;
 
-/***
-****
-***/
-
 FilterBarComboBox* FilterBar::createActivityCombo(QStandardItemModel* const model)
 {
     auto* c = new FilterBarComboBox{ this };
@@ -79,10 +75,6 @@ FilterBarComboBox* FilterBar::createActivityCombo(QStandardItemModel* const mode
     c->setModel(model);
     return c;
 }
-
-/***
-****
-***/
 
 namespace
 {
@@ -215,7 +207,6 @@ FilterBar::FilterBar(tr::app::Prefs& prefs, tr::app::TorrentList& torrents, QWid
         counts_.text_changed.connect_scoped(&FilterBar::refreshText, this),
     };
 
-    // initialize our state
     refreshModeCounts();
     for (size_t row = 0, n = std::size(counts_.sites()); row < n; ++row) {
         insertSite(row);
@@ -223,10 +214,6 @@ FilterBar::FilterBar(tr::app::Prefs& prefs, tr::app::TorrentList& torrents, QWid
     selectSite();
     selectMode();
 }
-
-/***
-****
-***/
 
 void FilterBar::clear()
 {

@@ -38,8 +38,6 @@
 
 /* #define TEST_RTL */
 
-// ---
-
 namespace
 {
 
@@ -50,10 +48,6 @@ auto const CompactIconSize = Gtk::ICON_SIZE_MENU;
 auto const FullIconSize = Gtk::ICON_SIZE_DND;
 
 } // namespace
-
-/***
-****
-***/
 
 class TorrentCellRenderer::Impl
 {
@@ -113,10 +107,6 @@ private:
     Gtk::CellRendererPixbuf* icon_renderer_ = nullptr;
 };
 
-/***
-****
-***/
-
 Gtk::Requisition TorrentCellRenderer::Impl::get_size_compact(Gtk::Widget& widget) const
 {
     int xpad = 0;
@@ -144,10 +134,6 @@ Gtk::Requisition TorrentCellRenderer::Impl::get_size_compact(Gtk::Widget& widget
     text_renderer_->property_text() = gstr_stat;
     text_renderer_->property_scale() = SmallScale;
     text_renderer_->get_preferred_size(widget, min_size, stat_size);
-
-    /**
-    *** LAYOUT
-    **/
 
     return {
         .width = (xpad * 2) + icon_size.width + GUI_PAD + CompactBarWidth + GUI_PAD + stat_size.width,
@@ -188,10 +174,6 @@ Gtk::Requisition TorrentCellRenderer::Impl::get_size_full(Gtk::Widget& widget) c
     text_renderer_->get_preferred_size(widget, min_size, prog_size);
     text_renderer_->property_text() = gstr_stat;
     text_renderer_->get_preferred_size(widget, min_size, stat_size);
-
-    /**
-    *** LAYOUT
-    **/
 
     return {
         .width = (xpad * 2) + icon_size.width + GUI_PAD + std::max(prog_size.width, stat_size.width),
@@ -381,10 +363,6 @@ void TorrentCellRenderer::Impl::render_compact(
         name_area.set_x(stat_area.get_x() + stat_area.get_width() + GUI_PAD);
     }
 
-    /**
-    *** RENDER
-    **/
-
     icon_renderer_->property_gicon() = icon;
     icon_renderer_->property_stock_size() = CompactIconSize;
     icon_renderer_->property_sensitive() = sensitive;
@@ -465,20 +443,14 @@ void TorrentCellRenderer::Impl::render_full(
 
     Gdk::Rectangle prct_area;
 
-    /**
-    *** LAYOUT
-    **/
-
     auto fill_area = background_area;
     fill_area.set_x(fill_area.get_x() + xpad);
     fill_area.set_y(fill_area.get_y() + ypad);
     fill_area.set_width(fill_area.get_width() - (xpad * 2));
     fill_area.set_height(fill_area.get_height() - (ypad * 2));
 
-    /* icon */
     icon_area.set_y(fill_area.get_y() + ((fill_area.get_height() - icon_area.get_height()) / 2));
 
-    /* name */
     name_area.set_y(fill_area.get_y());
     name_area.set_width(fill_area.get_width() - GUI_PAD - icon_area.get_width());
 
@@ -490,25 +462,18 @@ void TorrentCellRenderer::Impl::render_full(
         name_area.set_x(fill_area.get_x());
     }
 
-    /* prog */
     prog_area.set_x(name_area.get_x());
     prog_area.set_y(name_area.get_y() + name_area.get_height());
     prog_area.set_width(name_area.get_width());
 
-    /* progressbar */
     prct_area.set_x(prog_area.get_x());
     prct_area.set_y(prog_area.get_y() + prog_area.get_height() + GUI_PAD_SMALL);
     prct_area.set_width(prog_area.get_width());
     prct_area.set_height(BarHeight);
 
-    /* status */
     stat_area.set_x(prct_area.get_x());
     stat_area.set_y(prct_area.get_y() + prct_area.get_height() + GUI_PAD_SMALL);
     stat_area.set_width(prct_area.get_width());
-
-    /**
-    *** RENDER
-    **/
 
     icon_renderer_->property_gicon() = icon;
     icon_renderer_->property_stock_size() = FullIconSize;

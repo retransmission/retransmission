@@ -378,8 +378,7 @@ bool PathButton::Impl::mnemonic_activate(bool const group_cycling)
 
 void PathButton::Impl::on_clicked()
 {
-    // When there are no recent paths to offer (e.g. file pickers), fall back to
-    // opening the file chooser directly so the button behaves like a plain one.
+    // with no recent paths to offer, e.g. for a file picker, act as a plain button
     if (recent_paths_.empty()) {
         show_dialog();
         return;

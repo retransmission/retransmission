@@ -19,55 +19,32 @@
 namespace tr::interop
 {
 
-// How a D-Bus call that failed with the error named `error_name` answers.
-// Three errors prove the peer is gone. ServiceUnknown and NameHasNoOwner are the bus
-// reporting that nobody owns the name any more, and Disconnected is this process losing
-// the bus. Every other error can also come from a busy client, so it is Unanswered.
-// Matched by name, the one thing every binding reports: QDBusError has no type for
-// NameHasNoOwner.
+// Gone for ServiceUnknown and NameHasNoOwner, the bus saying nobody owns the name any more, and for
+// Disconnected, this process losing the bus. Any other is Unanswered, since a busy client can cause it.
+// Matched by name: QDBusError has no type for NameHasNoOwner.
 [[nodiscard]] Reply dbus_error_reply(std::string_view error_name) noexcept;
 
-// This struct holds the contents of `${config_dir}/dbus-peer`.
-// That file exists to give another client the information it needs to
-// hand a magnet link or .torrent file off to a client that's already
-// running and using this config dir.
-//
-// Clients that support this mechanism must use the file's
-// bus/iface/path instead of hardcoded values,
-// allowing other clients to speak to Transmission and vice versa.
-//
-// Whichever client wrote `dbus-peer` is the one that will receive
-// a .torrent file or magnet link passed over D-Bus.
+// `${config_dir}/dbus-peer`: how a launch hands a torrent to the client running there.
+// Clients must use its bus/iface/path, not hardcoded values, so other products can reach them.
 struct DBusPeerRecord {
     std::string bus_name;
     std::string interface;
     std::string path;
 
-    // The bus that issued `bus_name`, as org.freedesktop.DBus.GetId reports it.
-    // Optional in the file: a record from before this key names no bus.
-    //
-    // A unique name identifies a connection only together with its bus. A bus
-    // never reuses one, but the next bus starts over, so after a restart the
-    // recorded name can belong to an unrelated process.
+    // as org.freedesktop.DBus.GetId reports it; optional, since a record from before this key names no bus.
+    // A unique name identifies a connection only together with its bus: the next bus reuses names.
     std::string bus_id;
 };
 
-// The file format itself. Clients call find_dbus_peer() and publish_dbus_peer() below
-// instead. These are declared so that tests can check the record grammar directly.
-// The two functions below cannot. They answer "nobody to call" for a malformed record
-// and for a departed one alike.
-
-// Returns nullopt if the record is missing, unreadable, or ill-formed.
+// nullopt if missing, unreadable or ill-formed; for tests, as is write_dbus_peer_record():
+// clients call find_dbus_peer() and publish_dbus_peer() instead
 [[nodiscard]] std::optional<DBusPeerRecord> read_dbus_peer_record(std::string_view config_dir);
 
-// Returns false, and sets `error`, when the record can't be written.
-// A client that doesn't record itself may not be found by a later launch
-// on this config dir, which will then start a second client instead.
-// An empty `bus_id` is left out of the file rather than written empty.
+// An empty `bus_id` is left out of the file. On failure, which sets `error`, a later launch
+// on this config dir may not find this client, and starts a second one instead.
 bool write_dbus_peer_record(std::string_view config_dir, DBusPeerRecord const& record, tr_error* error = nullptr);
 
-// Which connection owns `name` right now, or empty when nobody does.
-// Supplied by the transport, since only it speaks to the bus.
+// the connection that owns `name`, or empty; supplied by the transport
 using DBusNameOwner = std::function<std::string(std::string_view name)>;
 
 // Whether the client `record` names answers ConfigDir() with a dir within
@@ -76,28 +53,15 @@ using DBusNameOwner = std::function<std::string(std::string_view name)>;
 // since a bus ID settles that without a call.
 using DBusPeerProbe = std::function<bool(DBusPeerRecord const& record)>;
 
-// How long a launch gives a record that names no bus to prove it names a client. Such a
-// record may point at an unrelated process that never answers, and the default call
-// timeout is far longer.
-// A client this slow to answer looks absent, and the launch then starts and ends on
-// its config dir lock, so the wait is short rather than instant.
+// short: a record with no bus may name an unrelated process that never answers.
+// A client this slow looks absent, and the launch then ends on its config dir lock.
 inline constexpr auto DBusPeerProbeTimeout = std::chrono::seconds{ 3 };
 
-// The same wait as the integer millisecond count a D-Bus binding takes for a call timeout.
 inline constexpr int DBusPeerProbeTimeoutMsec = static_cast<int>(std::chrono::milliseconds{ DBusPeerProbeTimeout }.count());
 
-// The contact information for the client running in `config_dir`,
-// or nullopt when no other client is there.
-//
-// `bus_id` is this bus's ID, or empty when the bus driver did not say.
-// `self` is this connection's unique name, so a client never selects itself.
-//
-// `${config_dir}/dbus-peer` is used when it names a live connection on this bus.
-// A record from another bus is passed over without a call. A record that cannot be
-// placed, because it or this launch has no bus ID, is used only if `probe` finds a
-// client answering there, since a live name alone could be anyone's.
-// As a fallback, the owner (if any) of the well-known name is used.
-// If neither names a live connection, there is no other client to reach.
+// Another client running in `config_dir`, or nullopt. `self` is this connection's unique name.
+// Uses the dbus-peer record if it names a live connection on this bus; a record that can't be
+// placed on a bus is used only if `probe` finds a client there. Else the well-known name's owner.
 [[nodiscard]] std::optional<DBusPeerRecord> select_dbus_peer(
     std::string_view config_dir,
     std::string_view bus_id,

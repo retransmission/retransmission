@@ -77,15 +77,12 @@ using tr::app::PeerFlag;
 using tr::app::PeerListItem;
 using tr::app::Torrent;
 
-// ---
-
 namespace
 {
 
 using tr::app::TrackerTextForm;
 
-// Takes trackers as text: new URLs to add, or a torrent's list to edit. Stays open until
-// the session takes the edit, so a bad line or a refused edit can be fixed.
+// stays open until the session takes the edit, so a bad line or a refused edit can be fixed
 class TrackersDialog : public BaseDialog
 {
     // its words are the details dialog's
@@ -168,7 +165,6 @@ private:
 
 int constexpr DebounceIntervalMSec = 100;
 
-// the peers view's index for `column`
 [[nodiscard]] constexpr int col(PeerColumn const column) noexcept
 {
     return static_cast<int>(column);
@@ -182,8 +178,7 @@ int constexpr DebounceIntervalMSec = 100;
     return std::max(item_width, header_width);
 }
 
-// Updates a widget from the model unless the user is editing it, and
-// without echoing the new value back out through the widget's signals.
+// unless the user is editing it, and without echoing the value back through its signals
 void setIfIdle(QComboBox* const box, int const index)
 {
     if (!box->hasFocus()) {
@@ -201,8 +196,7 @@ void setIfIdle(SpinBox* const spin, tr::app::OptionNumber<typename SpinBox::Valu
     }
 }
 
-// Shows `value`, or partly checked when the torrents differ.
-// A limit check's `spin` is editable only while the check is checked.
+// a limit check's `spin` is editable only while the check is checked
 void setCheck(QCheckBox* const check, std::optional<bool> const value, QWidget* const spin = nullptr)
 {
     auto state = Qt::PartiallyChecked;
@@ -293,9 +287,6 @@ void setCheck(QCheckBox* const check, std::optional<bool> const value, QWidget* 
 
 } // namespace
 
-// ---
-
-// A row in the peers table
 class DetailsDialog::PeerItem : public QTreeWidgetItem
 {
     PeerListItem item_;
@@ -393,8 +384,6 @@ namespace
 }
 } // namespace
 
-// ---
-
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
 int DetailsDialog::prev_tab_index = 0;
 
@@ -428,7 +417,6 @@ DetailsDialog::DetailsDialog(tr::app::Session& session, tr::app::Prefs& prefs, Q
     // so closing sends no labels edit.
     stopped_connection_ = session_.stopped.connect_scoped([this] { close(); });
 
-    // set up the debounce timer
     connect(&ui_debounce_timer_, &QTimer::timeout, this, [this] { refreshUI(std::exchange(pending_parts_, {})); });
     ui_debounce_timer_.setSingleShot(true);
 
@@ -491,8 +479,6 @@ void DetailsDialog::bindPrefCheckBox(QAbstractButton* const check, tr_quark cons
     check->setChecked(prefs_.get<bool>(key));
     connect(check, &QAbstractButton::clicked, this, [this, key](bool const val) { prefs_.set(key, val); });
 }
-
-// ---
 
 void DetailsDialog::showCurrentTab()
 {
@@ -675,10 +661,6 @@ void DetailsDialog::refreshInfo(std::vector<Torrent const*> const& torrents)
         return;
     }
 
-    ///
-    ///  activity section
-    ///
-
     auto const state_string = info->state ? TorrentDelegate::statusText(*info->state) : mixed;
     ui_.stateValueLabel->setText(state_string);
 
@@ -731,10 +713,6 @@ void DetailsDialog::refreshInfo(std::vector<Torrent const*> const& torrents)
     } else {
         ui_.errorValueLabel->setText(TorrentDelegate::statusText(*error->status));
     }
-
-    ///
-    /// details section
-    ///
 
     ui_.sizeValueLabel->setText(info->size ? sizeString(*info->size) : unknown);
     ui_.hashValueLabel->setText(info->hash ? Utils::qstringFromUtf8(info->hash->sv()) : mixed);
@@ -881,8 +859,6 @@ QString DetailsDialog::lastActivityString(tr::app::TorrentInfo::LastActivity con
     return {};
 }
 
-// ---
-
 void DetailsDialog::initInfoTab()
 {
     int const cbh = QFontMetrics{ ui_.commentTextEdit->font() }.lineSpacing() * 4;
@@ -896,10 +872,7 @@ void DetailsDialog::initInfoTab()
     cr->update();
 }
 
-// ---
-
-// Each seeding limit's spin shows while its combo picks a limit of the torrents' own.
-// A pick shows or hides it at once: the refresh waits for the session to answer the edit.
+// a pick shows or hides the spin at once: the refresh waits for the session to answer the edit
 void DetailsDialog::refreshSeedLimitSpins()
 {
     ui_.ratioSpin->setVisible(ui_.ratioCombo->currentData().toInt() == TR_RATIOLIMIT_SINGLE);
@@ -990,7 +963,6 @@ void DetailsDialog::initOptionsTab()
     cr->addLayout(ui_.peerConnectionsSectionLayout);
     cr->update();
 
-    // each control edits one property of every displayed torrent
     // a click on a partly checked box sets it for every torrent
     auto const bind_check = [this](QCheckBox* const check, tr_quark const key, QWidget* const spin = nullptr) {
         connect(check, &QCheckBox::clicked, this, [this, check, key, spin](bool const val) {
@@ -1033,8 +1005,6 @@ void DetailsDialog::initOptionsTab()
     connect(ui_.idleSpin, qOverload<int>(&QSpinBox::valueChanged), this, &DetailsDialog::onIdleLimitChanged);
 }
 
-// ---
-
 void DetailsDialog::initTrackerTab()
 {
     tracker_delegate_ = new TrackerDelegate{ this };
@@ -1062,8 +1032,6 @@ void DetailsDialog::initTrackerTab()
     refreshTrackerButtons();
 }
 
-// ---
-
 void DetailsDialog::initPeersTab()
 {
     auto const speed_width_str = Speed{ 1024U, Speed::Units::MByps }.toQstring();
@@ -1090,8 +1058,6 @@ void DetailsDialog::initPeersTab()
 
     bindPrefCheckBox(ui_.showExtraPeerDetailsCheck, TR_KEY_show_extra_peer_details);
 }
-
-// ---
 
 void DetailsDialog::initFilesTab() const
 {

@@ -44,13 +44,9 @@ auto const Win10IconFamily = QStringLiteral("Segoe MDL2 Assets");
 // NOLINTNEXTLINE(cert-err58-cpp)
 auto const Win11IconFamily = QStringLiteral("Segoe Fluent Icons");
 
-// Define these two macros to force a specific icon font during development.
-// Their EULA doesn't allow redistribution but does allow using them
-// during design/develop/testing.
-// 1. Snag the ttf you want to use (Win 10 uses https://aka.ms/SegoeFonts,
-//    Win 11 uses https://aka.ms/SegoeFluentIcons).
-// 2. Add it to application.qrc
-// 3. Set these two macros accordingly
+// To force an icon font during development, which its EULA allows but not redistribution:
+// add the ttf (Win 10: https://aka.ms/SegoeFonts, Win 11: https://aka.ms/SegoeFluentIcons)
+// to application.qrc and define these two macros.
 // #define DEV_FORCE_FONT_FAMILY Win11IconFamily
 // #define DEV_FORCE_FONT_RESOURCE QStringLiteral(":devonly/segoe_fluent_icons.ttf")
 
@@ -95,8 +91,7 @@ void ensureFontsLoaded()
     return QApplication::palette().color(QPalette::ButtonText);
 }
 
-// Draws on every paint with the current palette,
-// so icons that were already handed out follow light/dark switches.
+// draws with the current palette on every paint, so icons already handed out follow light/dark switches
 class GlyphIconEngine : public QIconEngine
 {
 public:
@@ -200,58 +195,18 @@ struct Info {
     bool ok_in_gnome_menus = false;
 };
 
-/**
- * # Choosing Icons
- *
- * Use icons that follow the per-platform guidelines below.
- * If there's not a match, don't give that Type an icon on that platform.
- *
- * ## Windows
- *
- * https://learn.microsoft.com/en-us/windows/apps/design/controls/menus
- * Consider providing menu item icons for:
- * - The most commonly used items.
- * - Menu items whose icon is standard or well known.
- * - Menu items whose icon well illustrates what the command does.
- * Don't feel obligated to provide icons for commands that don't have
- * a standard visualization. Cryptic icons aren't helpful, create visual
- * clutter, and prevent users from focusing on the important menu items.
- *
- * ## macOS
- *
- * https://developer.apple.com/design/human-interface-guidelines/menus
- * Represent menu item actions with familiar icons. Icons help people
- * recognize common actions throughout your app. Use the same icons as
- * the system to represent actions such as Copy, Share, and Delete,
- * wherever they appear. For a list of icons that represent common
- * actions, see Standard icons.
- * Don’t display an icon if you can’t find one that clearly represents
- * the menu item. Not all menu items need an icon. Be careful when adding
- * icons for custom menu items to avoid confusion with other existing
- * actions, and don’t add icons just for the sake of ornamentation.
- *
- * ## GNOME
- *
- * https://discourse.gnome.org/t/principle-of-icons-in-menus/4803
- * We do not “block” icons in menus; icons are generally reserved
- * for “nouns”, or “objects”—for instance: website favicons in
- * bookmark menus, or file-type icons—instead of having them for
- * “verbs”, or “actions”—for instance: save, copy, print, etc.
- *
- * ## KDE
- *
- * https://develop.kde.org/hig/icons/#icons-for-menu-items-and-buttons-with-text
- * Set an icon on every button and menu item, making sure not to
- * use the same icon for multiple visible buttons or menu items.
- * Choose different icons, or use more specific ones to disambiguate.
- *
- * ## QStyle::StandardPixmap
- *
- * This is an extremely limited icon set. Use with caution.
- * https://github.com/transmission/transmission/pull/2283 has galleries.
- * This is used as a fallback to ensure all toolbar actions have icons,
- * even on very old Windows / macOS systems lacking Segoe / SF Symbols.
- */
+// Each Type's icon follows the platform's guidelines; a Type with no good match gets none there.
+// - Windows: icons for common items and commands whose icon is standard or self-explanatory; none cryptic.
+//   https://learn.microsoft.com/en-us/windows/apps/design/controls/menus
+// - macOS: the system's icon for a common action, e.g. Copy or Delete; none unclear or ornamental.
+//   https://developer.apple.com/design/human-interface-guidelines/menus
+// - GNOME: icons for nouns, e.g. favicons or file types, not for verbs such as save or copy.
+//   https://discourse.gnome.org/t/principle-of-icons-in-menus/4803
+// - KDE: an icon on every button and menu item, and no icon shared by two visible ones.
+//   https://develop.kde.org/hig/icons/#icons-for-menu-items-and-buttons-with-text
+// - QStyle::StandardPixmap is the fallback that gives every toolbar action an icon,
+//   even on old Windows and macOS without Segoe or SF Symbols. It's very limited;
+//   https://github.com/transmission/transmission/pull/2283 has galleries.
 [[nodiscard]] constexpr Info getInfo(Type const type)
 {
     auto sf_symbol_name = std::string_view{};

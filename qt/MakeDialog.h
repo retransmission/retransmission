@@ -29,7 +29,6 @@ public:
     MakeDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* parent = nullptr);
 
 protected:
-    // QWidget
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dropEvent(QDropEvent* event) override;
 

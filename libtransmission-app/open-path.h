@@ -16,15 +16,11 @@ namespace tr::app
 class Session;
 class Torrent;
 
-// What a client opens to show a torrent's data: a path under its `current_dir()`.
-
-// whether a client offers to open `tor`'s data: the session's files are on this
-// machine, and `tor` has its metadata
+// the session's files are on this machine, and `tor` has its metadata
 [[nodiscard]] bool can_open_path(Session const& session, Torrent const& tor) noexcept;
 
 // The functions below return nullopt unless `can_open_path()`, or when `current_dir()` is missing or relative.
 
-// what an `open_path()` subpath names
 enum class PathKind : uint8_t {
     Folder,
     File, // a file the session doesn't have all of

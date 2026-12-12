@@ -19,8 +19,7 @@ struct UnitNames {
     std::string ratio_none; // the ratio of a session or torrent that has transferred nothing
 };
 
-// Sets the `tr::Values::Config` tables that sizes, speeds and ratios format with:
-// decimal speed and storage, binary memory, the names in `names`, and "∞" for an infinite ratio.
+// decimal speed and storage, binary memory, and "∞" for an infinite ratio
 // Call it once translations are loaded, before anything formats a value.
 void set_units(UnitNames const& names);
 

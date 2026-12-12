@@ -18,7 +18,6 @@ public:
     }
 
 protected:
-    // TorrentDelegate
     QSize itemSizeHint(QStyleOptionViewItem const& option, Item const& item) const override;
     void drawTorrent(QPainter* painter, QStyleOptionViewItem const& option, Item const& item) const override;
 };

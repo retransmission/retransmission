@@ -21,9 +21,7 @@ namespace tr::app
 namespace
 {
 
-// Deletes `path` and, if it is a folder, everything inside it.
-// Symlinks are deleted, not followed.
-// It deletes all it can and reports the first failure.
+// deletes symlinks rather than following them; deletes all it can and reports the first failure
 [[nodiscard]] bool remove_tree(std::string_view const path, tr_error* const error)
 {
     auto ok = true;

@@ -37,10 +37,6 @@
 
 #include <utility>
 
-/***
-****
-***/
-
 IconCache& IconCache::get()
 {
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
@@ -99,7 +95,6 @@ QIcon IconCache::getMimeTypeIcon(QString const& mime_type_name, bool const is_fo
                                          qRound(size.height() * tr::app::MimeIconOffset) };
         auto const mime_rect = QRect{ mime_origin, mime_size };
 
-        // build the icon
         auto pixmap = QPixmap{ size };
         pixmap.fill(Qt::transparent);
         auto painter = QPainter{ &pixmap };

@@ -176,9 +176,6 @@ namespace
 
 [[nodiscard]] Glib::ustring getIconName()
 {
-    // if the tray's icon is a 48x48 file, use it.
-    // otherwise, use the fallback builtin icon.
-
     auto const icon = Gtk::IconTheme::get_default()->lookup_icon(TrayIconName, 48, Gtk::ICON_LOOKUP_USE_BUILTIN);
     return icon && !icon.get_filename().empty() ? TrayIconName : TR_GTK_ICON_NAME;
 }

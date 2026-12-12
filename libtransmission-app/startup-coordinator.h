@@ -18,18 +18,15 @@
 namespace tr::interop
 {
 
-// Produces the launch's torrent arguments in wire form (encode_metainfo_arg).
-// We call this at most once, and only when an instance will take them,
-// so the common launch that finds nobody never reads a torrent file.
+// The launch's torrent arguments in wire form (encode_metainfo_args()). Called at most once,
+// and only when an instance will take them, so a lone launch reads no torrent file.
 using MetainfoProvider = std::function<std::vector<std::string>()>;
 
-// Owns startup delegation and publication: the transport, and the startup lock we hold
-// between them. Do not confuse that lock with the config dir lock a session takes.
-// The config dir lock is the one that matters once startup is over.
+// Holds the startup lock between delegation and publication; not the session's config dir lock.
 class StartupCoordinator
 {
 public:
-    // `config_dir` must already exist, as launch_config_dir() leaves it.
+    // `config_dir` must already exist, as launch_config_dir() leaves it: a lock file needs its dir.
     StartupCoordinator(std::string config_dir, std::unique_ptr<Transport> transport);
     StartupCoordinator(StartupCoordinator&&) = delete;
     StartupCoordinator(StartupCoordinator const&) = delete;
@@ -37,23 +34,19 @@ public:
     StartupCoordinator& operator=(StartupCoordinator const&) = delete;
     ~StartupCoordinator();
 
-    // Returns an exit code when another instance took the launch or startup
-    // timed out. Empty means this process should continue starting.
-    // `activation_token` rides along on a Present handoff; see interop.h.
+    // an exit code when another instance took the launch or startup timed out; nullopt to keep starting
     [[nodiscard]] std::optional<int> delegate(
         Intent intent,
         MetainfoProvider const& metainfos,
         std::string_view activation_token = {},
         std::chrono::milliseconds patience = std::chrono::minutes{ 2 });
 
-    // Makes `self` reachable before we release the startup lock.
-    // `self` must outlive this coordinator.
-    // Destroying the coordinator stops the transport answering.
+    // Makes `self` reachable, then releases the startup lock.
+    // `self` must outlive this coordinator. Destroying the coordinator stops the transport answering.
     void publish(Instance& self);
 
-    // For an instance on its way out, which holds its config dir lock until it exits.
-    // Stops answering and holds the startup lock until then, so that a new launch waits
-    // for this process to exit (see `delegate()`'s `patience`) and then starts.
+    // For an instance on its way out, which holds its config dir lock until it exits: stops answering
+    // and holds the startup lock until then, so a new launch waits for this process to exit, then starts.
     void withdraw();
 
 private:
@@ -61,9 +54,7 @@ private:
     std::unique_ptr<Impl> const impl_;
 };
 
-// Reports that the config dir is busy and returns the exit code to leave with.
-// We call this when a launch has already started and then finds the dir held by a
-// process it cannot delegate to.
+// for a launch that has started, then finds the dir held by a process it can't delegate to
 [[nodiscard]] int report_config_dir_busy(std::string_view config_dir);
 
 } // namespace tr::interop

@@ -33,12 +33,7 @@
 
 namespace tr::app
 {
-/**
- * Local application preferences
- *
- * These belong to this client and are always meaningful,
- * whether the session is embedded or remote.
- */
+// this client's own prefs, meaningful whether the session is embedded or remote
 struct AppPrefs {
     template<auto MemberPtr>
     using Field = tr::serializer::Field<MemberPtr>;
@@ -128,20 +123,14 @@ struct AppPrefs {
         Field<&AppPrefs::toolbar_>{ TR_KEY_show_toolbar });
 };
 
-/**
- * Proxied Session Settings
- *
- * These mirror settings owned by the session.
- * They give us a place to hold the values when connected to a remote session.
- */
+// mirrors of the session's settings, held here while connected to a remote session
 struct SessionPrefs {
     template<auto MemberPtr>
     using Field = tr::serializer::Field<MemberPtr>;
 
     SessionPrefs();
 
-    // Initialize to empty defaults here to make the linter happy.
-    // The real defaults are in the ctor, which gets libtransmission's defaults.
+    // empty defaults for the linter; the ctor sets the real ones, from libtransmission's
     std::string blocklist_url_;
     std::string default_trackers_;
     std::string download_dir_;
@@ -245,8 +234,7 @@ struct SessionPrefs {
         Field<&SessionPrefs::uspeed_enabled_>{ TR_KEY_speed_limit_up_enabled },
         Field<&SessionPrefs::utp_enabled_>{ TR_KEY_utp_enabled });
 
-    // The speed limits, normal and alternative, stored as kB/s counts:
-    // the unit of settings.json and the RPC.
+    // stored as kB/s, the unit of settings.json and the RPC
     static constexpr auto SpeedLimitKeys = std::array{
         TR_KEY_alt_speed_down,
         TR_KEY_alt_speed_up,
@@ -301,9 +289,7 @@ public:
         }
     }
 
-    // A speed limit, one of `SessionPrefs::SpeedLimitKeys`, as a `Speed`.
-    // These convert through kB/s; the generic overloads would use a `Speed`'s
-    // own variant form, which is in bytes/s.
+    // kB/s, not the bytes/s of a `Speed`'s own variant form; `key` is one of `SpeedLimitKeys`
     template<std::derived_from<tr::Values::Speed> T>
     bool set(tr_quark const key, T const& val)
     {
@@ -316,8 +302,7 @@ public:
         return is_speed_limit_or_warn(key) ? T{ get<uint64_t>(key), T::Units::KByps } : T{};
     }
 
-    // For a key known at compile time: reads the field directly,
-    // and an unregistered key or a type other than the field's won't compile.
+    // a compile-time key: an unregistered key or the wrong type won't compile
     template<typename T, tr_quark Key>
     [[nodiscard]] constexpr T get() const noexcept(std::is_nothrow_copy_constructible_v<T>)
     {
@@ -330,9 +315,7 @@ public:
 
     void save(std::string_view config_dir, std::optional<tr::Settings> const& local_session_settings) const;
 
-    // Fires when a pref value actually changes (a no-op set does not fire).
-    // Connect with connect_scoped(); the Qt client bridges this to a Qt signal
-    // and tr::app::Session listens to it to drive the sleep inhibitor.
+    // fires only when a value actually changes
     template<typename Observer>
     [[nodiscard]] sigslot::scoped_connection observe_changes(Observer observer) const
     {
@@ -340,13 +323,9 @@ public:
     }
 
 private:
-    // Getting a key with no field in AppPrefs or SessionPrefs yields a
-    // default-constructed value, and setting one is ignored; warn (and in
-    // debug builds, assert) so those calls surface as programming errors.
+    // an unregistered key gets a default value and ignores sets, so warn and assert
     static void warn_if_unregistered(tr_quark key);
 
-    // Whether `key` is in `SessionPrefs::SpeedLimitKeys`;
-    // if not, warns (and in debug builds, asserts).
     [[nodiscard]] static bool is_speed_limit_or_warn(tr_quark key);
 
     mutable sigslot::signal<tr_quark> changed_;

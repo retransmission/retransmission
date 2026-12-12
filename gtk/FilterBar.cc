@@ -149,8 +149,6 @@ private:
     Torrent::Fields pending_filter_changes_;
 };
 
-// --- TRACKERS
-
 namespace
 {
 class TrackerFilterModelColumns : public Gtk::TreeModelColumnRecord
@@ -293,8 +291,6 @@ void FilterBar::Impl::tracker_combo_box_init(Gtk::ComboBox& combo)
 
 namespace
 {
-
-// --- Show Mode
 
 class ShowModeFilterModelColumns : public Gtk::TreeModelColumnRecord
 {
@@ -447,10 +443,6 @@ void FilterBar::Impl::update_filter_idle(Torrent::Fields const& changes)
     }
 }
 
-/***
-****
-***/
-
 FilterBarExtraInit::FilterBarExtraInit()
     : ExtraClassInit(&FilterBarExtraInit::class_init, nullptr, &FilterBarExtraInit::instance_init)
 {
@@ -472,10 +464,6 @@ void FilterBarExtraInit::instance_init(GTypeInstance* instance, void* /*klass*/)
 {
     gtk_widget_init_template(GTK_WIDGET(instance));
 }
-
-/***
-****
-***/
 
 FilterBar::FilterBar()
     : Glib::ObjectBase(typeid(FilterBar))

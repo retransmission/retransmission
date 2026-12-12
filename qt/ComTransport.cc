@@ -30,9 +30,7 @@
 #include "Utils.h"
 #include <oleauto.h>
 
-// The typelib and app ids are ActiveQt registration internals, not wire contract.
-// No launcher looks them up.
-// The class id in interop-names.h is the one other builds must agree on.
+// the typelib and app ids are ActiveQt internals; the class id in interop-names.h is wire contract
 // NOLINTNEXTLINE(cppcoreguidelines-special-member-functions)
 QAXFACTORY_BEGIN("{1e405fc2-1a3a-468b-8bd6-bfbb58770390}", "{792d1aac-53cc-4dc9-bc29-e5295fdb93a9}")
 QAXCLASS(InteropObject)
@@ -50,8 +48,7 @@ namespace
 class ComTransport final : public tr::interop::Transport
 {
 public:
-    // COM and the ActiveQt out-of-process machinery are initialized here,
-    // so build the transport before QApplication.
+    // initializes COM and ActiveQt's out-of-process machinery, so build it before QApplication
     explicit ComTransport(std::string_view config_dir);
 
     ComTransport(ComTransport&&) = delete;
@@ -95,24 +92,16 @@ private:
     return client;
 }
 
-// How one machine routes to the right client. The running object table is keyed by moniker,
-// so an item moniker naming the config dir gives every dir its own entry.
-// GetActiveObject(), the fallback below, takes only a class id,
-// so it can only ever find "some" client.
-//
-// The prefix is part of the wire contract. A separately-built client that shares it
-// finds this one, and this one finds it.
-// `item` is com_config_moniker_item()'s answer, which the transport computes once,
-// since canonicalizing the dir costs a filesystem round trip.
+// The ROT is keyed by moniker, so an item moniker naming the config dir gives each dir its own entry.
+// The prefix is wire contract with separately-built clients.
+// `item` is com_config_moniker_item(), computed once: canonicalizing the dir hits the filesystem.
 [[nodiscard]] IMoniker* createConfigMoniker(QString const& item)
 {
     auto* moniker = static_cast<IMoniker*>(nullptr);
     return SUCCEEDED(::CreateItemMoniker(L"!", item.toStdWString().c_str(), &moniker)) ? moniker : nullptr;
 }
 
-// Returns the object registered for this exact config dir.
-// Unlike GetActiveObject(CLSID),
-// the item moniker remains unambiguous when several clients are running.
+// the client registered for this exact config dir; GetActiveObject(CLSID) finds any client
 [[nodiscard]] std::unique_ptr<QAxObject> connectToConfigClient(QString const& moniker_item)
 {
     auto* table = static_cast<IRunningObjectTable*>(nullptr);
@@ -171,9 +160,7 @@ public:
 
     [[nodiscard]] tr::interop::Reply present_window(std::string_view const /*activation_token*/) override
     {
-        // Windows has no activation token. Its pass is a foreground right the caller
-        // transfers to the server, so the server's SetForegroundWindow succeeds instead
-        // of degrading to a taskbar flash.
+        // no activation token on Windows: hand the server our foreground right, or it only flashes in the taskbar
         grant_foreground();
         return tr::interop::RemoteInstance::present_window({});
     }
@@ -184,9 +171,9 @@ public:
     }
 
 private:
-    // dynamicCall() reports every failure the same way, an invalid QVariant, so a wedged
-    // client and a dead one look alike from the reply. server_reachable() tells them apart.
-    // dynamicCall() names a method together with its parameter types, e.g. "ConfigDir()".
+    // dynamicCall() reports every failure as an invalid QVariant, so a wedged client looks dead;
+    // server_reachable() tells them apart
+    // dynamicCall() names a method with its parameter types, e.g. "ConfigDir()"
     [[nodiscard]] QVariant call(std::string_view const method, std::optional<std::string_view> const arg)
     {
         if (!arg) {
@@ -212,9 +199,7 @@ private:
         return reply.isValid() ? std::optional{ reply.toString().toStdString() } : std::nullopt;
     }
 
-    // Best effort: the grant transfers a right this process must itself hold, and it
-    // fails on a same-apartment pointer, where there is no proxy. The present call is
-    // still worth making without it. The window then flashes rather than comes forward.
+    // best effort: fails if this process lacks the right itself, or on a same-apartment pointer (no proxy)
     void grant_foreground()
     {
         if (auto* const dispatch = dispatchOf(*client_); dispatch != nullptr) {
@@ -223,9 +208,7 @@ private:
         }
     }
 
-    // One cheap round trip to the server. Every IDispatch implements GetTypeInfoCount(),
-    // so any completed call proves the process is there, and only a dead server cannot
-    // complete one.
+    // every IDispatch implements GetTypeInfoCount(), so only a dead server fails this cheap call
     [[nodiscard]] bool server_reachable()
     {
         auto* const dispatch = dispatchOf(*client_);
@@ -290,8 +273,8 @@ public:
         InteropObject::publish_instance(&self);
 
         QAxFactory::startServer();
-        // The default constructor answers for whatever publish_instance() named, the
-        // same way a factory-built object does, so both paths have one decision point.
+        // answers for whatever publish_instance() named, as a factory-built object does,
+        // so both paths have one decision point
         object_ = std::make_unique<InteropObject>();
         auto* const factory = qAxFactory();
         if (factory == nullptr || !factory->createObjectWrapper(object_.get(), &wrapper_) || wrapper_ == nullptr) {
@@ -299,14 +282,9 @@ public:
             return;
         }
 
-        // When two clients publish for one config dir, both registrations stand.
-        // COM does not say which one a later lookup reaches: not the first, not the last,
-        // undefined. Do not build on whichever a given Windows happens to return.
-        // D-Bus differs here, because its record is a file and the last writer holds it.
-        //
-        // The config dir lock keeps a second session off the dir, but a client attached
-        // to a session on another host holds no session lock, so one of those plus a
-        // local client can still publish for one dir.
+        // Two clients can publish for one config dir: a remote session's client holds no dir lock.
+        // Which registration a later lookup reaches is undefined, not first or last.
+        // D-Bus differs: its record is a file, and the last writer holds it.
         if (auto* moniker = createConfigMoniker(moniker_item_); moniker != nullptr) {
             if (SUCCEEDED(::GetRunningObjectTable(0, &table_)) && table_ != nullptr &&
                 FAILED(table_->Register(ROTFLAGS_REGISTRATIONKEEPSALIVE, wrapper_, moniker, &config_cookie_))) {
@@ -371,8 +349,7 @@ void ComTransport::publish(tr::interop::Instance& self)
 
 std::unique_ptr<tr::interop::Instance> ComTransport::find_other_instance()
 {
-    // Never this process. We register in publish(),
-    // after this launch has given up on delegating.
+    // never this process: publish() registers after this launch gives up delegating
     return impl_->find_other_instance();
 }
 
