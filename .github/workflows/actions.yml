@@ -1556,7 +1556,9 @@ jobs:
         run: |
           # The inotify watcher fails under qemu-user: https://gitlab.com/qemu-project/qemu/-/work_items/356
           # These are the WatchMode::NATIVE (/0) tests that wait for its events.
-          GTEST_FILTER='-WatchDir/WatchDirTest.watch/0:WatchDir/WatchDirTest.offersANameAgainAfterItsFileLeaves/0' ctest -j --test-dir obj --output-on-failure --no-tests=error
+          # qemu-user passes UDP_SEGMENT's size to the host kernel unswapped, so once µTP batches
+          # its sends, each batch arrives as one datagram and the transfer stalls.
+          GTEST_FILTER='-WatchDir/WatchDirTest.watch/0:WatchDir/WatchDirTest.offersANameAgainAfterItsFileLeaves/0' ctest -j --test-dir obj --output-on-failure --no-tests=error -E '^transport-benchmark-utp-smoke$'
       - name: Finalize ccache
         uses: $/.github/actions/finalize-ccache
         with:
