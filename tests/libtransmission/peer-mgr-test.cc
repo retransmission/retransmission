@@ -17,6 +17,7 @@
 #ifdef _WIN32
 #include <ws2tcpip.h>
 #else
+#include <netinet/in.h>
 #include <sys/socket.h>
 #endif
 
@@ -227,6 +228,37 @@ protected:
             MaxWaitMsec));
     }
 
+    // Listens on a loopback TCP port for connections that it will never answer.
+    [[nodiscard]] std::pair<evutil_socket_t, tr_socket_address> listenOnLoopback()
+    {
+        auto const fd = socket(AF_INET, SOCK_STREAM, 0);
+        remote_sockets_.push_back(fd);
+        auto sin = sockaddr_in{};
+        sin.sin_family = AF_INET;
+        sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        auto* const sa = reinterpret_cast<sockaddr*>(&sin);
+        auto len = socklen_t{ sizeof(sin) };
+        EXPECT_EQ(0, bind(fd, sa, len));
+        EXPECT_EQ(0, listen(fd, 8));
+        EXPECT_EQ(0, getsockname(fd, sa, &len));
+        EXPECT_EQ(0, evutil_make_socket_nonblocking(fd));
+        return { fd, *tr_socket_address::from_sockaddr(sa) };
+    }
+
+    // Takes the connections waiting at `listener`. Returns how many there were.
+    [[nodiscard]] size_t acceptAll(evutil_socket_t const listener)
+    {
+        auto n = size_t{};
+        for (;;) {
+            auto const fd = accept(listener, nullptr, nullptr);
+            if (fd == EVUTIL_INVALID_SOCKET) {
+                return n;
+            }
+            remote_sockets_.push_back(fd);
+            ++n;
+        }
+    }
+
     static void sendFromPeer(evutil_socket_t const remote, std::string_view const bytes)
     {
         EXPECT_EQ(static_cast<int>(std::size(bytes)), send(remote, std::data(bytes), std::size(bytes), 0));
@@ -270,8 +302,19 @@ protected:
 private:
     uint16_t next_port_ = 1024U;
 
-    // the peers' ends of the connections that connectPeer() made
+    // the test's sockets, closed when it ends
     std::vector<evutil_socket_t> remote_sockets_;
+};
+
+// A session whose dials go out over TCP, so that one to a listening port connects at once.
+class PeerMgrTcpTest : public PeerMgrTest
+{
+protected:
+    void SetUp() override
+    {
+        settings().insert_or_assign(TR_KEY_utp_enabled, false);
+        PeerMgrTest::SetUp();
+    }
 };
 
 TEST_F(PeerMgrTest, downloadsAreDialedFirst)
@@ -433,6 +476,48 @@ TEST_F(PeerMgrTest, sessionOverItsPeerLimitClosesSeedsPeersFirst)
     EXPECT_TRUE(waitForInSessionThread([seed, download] { return peerCount(seed) + peerCount(download) == 1U; }, MaxWaitMsec));
     EXPECT_EQ(0U, peerCount(seed));
     EXPECT_EQ(1U, peerCount(download));
+}
+
+TEST_F(PeerMgrTest, torrentIsDialedForNoMorePeersThanItHasFreeSlots)
+{
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    blockingRunInSessionThread([download] { tr_torrentSetPeerLimit(download, 3U); });
+    std::ignore = connectPeer(download);
+    addPeers(download, 5U);
+
+    EXPECT_EQ(dials({ { download, 2U } }), dialOrder());
+}
+
+TEST_F(PeerMgrTcpTest, dialsInFlightTakeATorrentsFreeSlots)
+{
+    static auto constexpr Slots = uint16_t{ 2U };
+
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    blockingRunInSessionThread([download] { tr_torrentSetPeerLimit(download, Slots); });
+
+    // Twice as many peers as slots. Each takes a connection and never answers its handshake.
+    auto listeners = std::vector<evutil_socket_t>{};
+    auto pex = std::vector<tr_pex>{};
+    for (auto i = 0U; i < 2U * Slots; ++i) {
+        auto const [listener, address] = listenOnLoopback();
+        listeners.push_back(listener);
+        pex.emplace_back(address);
+    }
+    blockingRunInSessionThread(
+        [download, &pex] { EXPECT_EQ(std::size(pex), tr_peerMgrAddPex(download, TR_PEER_FROM_LPD, pex)); });
+
+    auto n_dialed = size_t{};
+    auto const count_dials = [this, &listeners, &n_dialed] {
+        for (auto const listener : listeners) {
+            n_dialed += acceptAll(listener);
+        }
+        return n_dialed;
+    };
+    EXPECT_TRUE(waitFor([&count_dials] { return count_dials() >= Slots; }, MaxWaitMsec));
+
+    // Three more of the peer manager's pulses dial nobody else.
+    EXPECT_FALSE(waitFor([&count_dials] { return count_dials() > Slots; }, 1500));
+    EXPECT_EQ(dials({}), dialOrder());
 }
 
 } // namespace
