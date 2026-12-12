@@ -14,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <tuple> // std::tie
 #include <unordered_map>
 #include <utility>
@@ -1341,11 +1342,11 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
 
         // A peer cut short by its share asks again as its blocks arrive. While little is spare, refill
         // it as writes finish too: shares grow as writes drain. With more spare, a refill per finished
-        // write would walk every peer for a few blocks each.
+        // write would walk its torrent's peers for a few blocks each.
         auto const share_cut = share_left < std::min(numwant, *spare) &&
             *spare < torrent->session->request_refill_threshold_blocks();
         if (share_cut || *spare == 0U) {
-            torrent->session->defer_requests();
+            torrent->session->defer_requests(torrent->id());
         }
 
         numwant = std::min({ numwant, *spare, share_left });
@@ -2725,16 +2726,17 @@ void shuffle(small::vector<Peer*, TrDefaultPeerLimitGlobal>& peers)
     return peers;
 }
 
-// The peers and webseeds that may request blocks.
-[[nodiscard]] auto shuffled_requesters(tr_peerMgr const* const mgr)
+// The peers and webseeds of `torrents` that may request blocks.
+[[nodiscard]] auto shuffled_requesters(tr_peerMgr const* const mgr, std::span<tr_torrent_id_t const> const torrents)
 {
     auto requesters = small::vector<tr_peer*, TrDefaultPeerLimitGlobal>{};
     auto const get = [](auto const& p) -> tr_peer* {
         return p.get();
     };
-    for (auto* const tor : mgr->torrents_) {
-        // A finished torrent's peers can never request.
-        if (tor->is_done()) {
+    for (auto const id : torrents) {
+        // A removed torrent has no peers, and a finished torrent's can never request.
+        auto const* const tor = mgr->torrents_.get(id);
+        if (tor == nullptr || tor->is_done()) {
             continue;
         }
 
@@ -2748,12 +2750,12 @@ void shuffle(small::vector<Peer*, TrDefaultPeerLimitGlobal>& peers)
 } // namespace bandwidth_helpers
 } // namespace
 
-void tr_peerMgrRefillRequests(tr_peerMgr* const manager)
+void tr_peerMgrRefillRequests(tr_peerMgr* const manager, std::span<tr_torrent_id_t const> const torrents)
 {
     using namespace bandwidth_helpers;
 
     // Clients wait on the session lock during this pass.
-    for (auto* const requester : shuffled_requesters(manager)) {
+    for (auto* const requester : shuffled_requesters(manager, torrents)) {
         requester->request_more_blocks();
     }
 }
