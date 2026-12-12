@@ -30,6 +30,7 @@
 #include "VariantHelpers.h"
 #include <libtransmission-app/session.h>
 #include "TorrentModel.h"
+#include "qt-test-fixtures.h"
 
 #include "../libtransmission-app/torrent-get-helpers.h"
 
@@ -55,14 +56,15 @@ private slots:
 private:
     // Built per test so neither one inherits the other's window state.
     struct Client {
-        explicit Client(QString const& config_dir)
-            : prefs{ config_dir.toStdString() }
-            , session{ config_dir.toStdString(), prefs, toolkit }
+        Client()
+            : prefs{ dir.path().toStdString() }
+            , session{ dir.path().toStdString(), prefs, toolkit }
             , model{ session.torrents() }
             , window{ session, prefs, model, /*minimized=*/false }
         {
         }
 
+        QTemporaryDir dir;
         tr::app::Prefs prefs;
         QtToolkit toolkit;
         tr::app::Session session;
@@ -73,10 +75,8 @@ private:
 
 void MainWindowTest::presentsAWindowHiddenInTheTray()
 {
-    auto dir = QTemporaryDir{};
-    QVERIFY(dir.isValid());
-
-    auto client = std::make_unique<Client>(dir.path());
+    auto client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
 
     // as a tray icon's click leaves it: no window on screen at all
     client->window.hide();
@@ -91,10 +91,8 @@ void MainWindowTest::presentsAWindowHiddenInTheTray()
 
 void MainWindowTest::presentsAWindowThatIsAlreadyShowing()
 {
-    auto dir = QTemporaryDir{};
-    QVERIFY(dir.isValid());
-
-    auto client = std::make_unique<Client>(dir.path());
+    auto client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
     client->window.presentWindow();
     QVERIFY(client->window.isVisible());
 
@@ -130,10 +128,8 @@ void MainWindowTest::closingQuitsWhenNoTrayShowsTheIcon()
         QSKIP("this desktop has a tray to show the icon");
     }
 
-    auto dir = QTemporaryDir{};
-    QVERIFY(dir.isValid());
-
-    auto client = std::make_unique<Client>(dir.path());
+    auto client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
     client->prefs.set(TR_KEY_show_notification_area_icon, true);
     QVERIFY(!QApplication::quitOnLastWindowClosed());
 
@@ -151,10 +147,8 @@ void MainWindowTest::closingQuitsWhenNoTrayShowsTheIcon()
 // what lets this test observe the value in place.
 void MainWindowTest::placesTheActivationTokenWhereTheWaylandBackendLooks()
 {
-    auto dir = QTemporaryDir{};
-    QVERIFY(dir.isValid());
-
-    auto client = std::make_unique<Client>(dir.path());
+    auto client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
 
     qunsetenv("XDG_ACTIVATION_TOKEN");
     client->window.presentWindow(QStringLiteral("launch-token"));
@@ -170,15 +164,9 @@ void MainWindowTest::placesTheActivationTokenWhereTheWaylandBackendLooks()
 // The title names the daemon, and the status bar shows how it responds.
 void MainWindowTest::namesTheDaemonItIsConnectedTo()
 {
-    auto dir = QTemporaryDir{};
-    QVERIFY(dir.isValid());
-
-    auto client = std::make_unique<Client>(dir.path());
-    auto const* const label = client->window.findChild<QLabel*>(QStringLiteral("networkLabel"));
-    QVERIFY(label != nullptr);
-    if (label == nullptr) {
-        return;
-    }
+    auto client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    auto const& label = child<QLabel>(client->window, QStringLiteral("networkLabel"));
 
     // Starting a remote session sends nothing, so no daemon needs to be listening.
     client->prefs.set(TR_KEY_remote_session_enabled, true);
@@ -186,34 +174,27 @@ void MainWindowTest::namesTheDaemonItIsConnectedTo()
     client->prefs.set(TR_KEY_remote_session_port, 9092);
     client->session.start();
 
-    QVERIFY(label->isVisibleTo(&client->window));
+    QVERIFY(label.isVisibleTo(&client->window));
     QTRY_VERIFY(client->window.windowTitle().endsWith(QStringLiteral(" - [::1]:9092")));
 
     // e.g. after the daemon rejected the credentials, while the user picks a session
     client->session.stop();
-    QVERIFY(!label->isVisibleTo(&client->window));
+    QVERIFY(!label.isVisibleTo(&client->window));
     QTRY_VERIFY(!client->window.windowTitle().contains(QStringLiteral("9092")));
 }
 
 // e.g. a switch to another session, whose torrent 1 is another torrent
 void MainWindowTest::aRemovePromptClosesWhenTheSessionStops()
 {
-    auto dir = QTemporaryDir{};
-    QVERIFY(dir.isValid());
-
-    auto client = std::make_unique<Client>(dir.path());
+    auto client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
 
     client->session.torrents().update(
         make_args(make_list(make_row(1))),
         tr::app::TorrentList::Coverage::Partial,
         std::time(nullptr));
 
-    auto* const view = client->window.findChild<QAbstractItemView*>(QStringLiteral("listView"));
-    QVERIFY(view != nullptr);
-    if (view == nullptr) {
-        return;
-    }
-    view->selectAll();
+    child<QAbstractItemView>(client->window, QStringLiteral("listView")).selectAll();
 
     // The prompt waits for an answer in a nested event loop, where this stops the session.
     auto stopped_while_asking = false;
@@ -238,22 +219,15 @@ void MainWindowTest::aRemovePromptClosesWhenTheSessionStops()
 // e.g. a switch to another session, whose torrent 1 is another torrent
 void MainWindowTest::theDetailsDialogClosesWhenTheSessionStops()
 {
-    auto dir = QTemporaryDir{};
-    QVERIFY(dir.isValid());
-
-    auto client = std::make_unique<Client>(dir.path());
+    auto client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
 
     client->session.torrents().update(
         make_args(make_list(make_row(1))),
         tr::app::TorrentList::Coverage::Partial,
         std::time(nullptr));
 
-    auto* const view = client->window.findChild<QAbstractItemView*>(QStringLiteral("listView"));
-    QVERIFY(view != nullptr);
-    if (view == nullptr) {
-        return;
-    }
-    view->selectAll();
+    child<QAbstractItemView>(client->window, QStringLiteral("listView")).selectAll();
 
     client->window.runTorrentAction(tr::app::TorrentAction::Properties);
     auto const dialog = QPointer<DetailsDialog>{ client->window.findChild<DetailsDialog*>() };
@@ -269,10 +243,8 @@ void MainWindowTest::theTrayIconSaysWhatTheCloseIsWaitingFor()
 {
     using Status = tr::app::ClosingStatus;
 
-    auto dir = QTemporaryDir{};
-    QVERIFY(dir.isValid());
-
-    auto client = std::make_unique<Client>(dir.path());
+    auto client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
 
     client->window.setClosingStatus(
         Status{ .headline = Status::Headline::DeletingFiles,

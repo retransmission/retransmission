@@ -8,6 +8,7 @@
 #include <type_traits>
 
 #include <QObject>
+#include <QString>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -15,8 +16,6 @@
 #include <fmt/format.h>
 
 #include <libtransmission/converters.h>
-#include <libtransmission/quark.h>
-#include <libtransmission/transmission.h>
 #include <libtransmission/variant.h>
 
 #include <libtransmission-app/app.h>
@@ -79,22 +78,16 @@ void trcompare(T const& actual, U const& expected, bool const negate)
         } \
     } while (false)
 
-// Writes the settings.json of an in-process session in `config_dir` that keeps it off the network,
-// so the test stays fast and deterministic, and its downloads in `dl_dir`.
-inline void writeQuietSettings(QString const& config_dir, QString const& dl_dir)
+// The child of `parent` named `name`. A test that names a missing child is wrong,
+// not failing, so this ends the test program rather than return nothing.
+template<typename T>
+[[nodiscard]] T& child(QObject const& parent, QString const& name = {})
 {
-    auto settings = tr::Settings{};
-    settings.insert_or_assign(TR_KEY_download_dir, dl_dir.toStdString());
-    settings.insert_or_assign(TR_KEY_dht_enabled, false);
-    settings.insert_or_assign(TR_KEY_lpd_enabled, false);
-    settings.insert_or_assign(TR_KEY_pex_enabled, false);
-    settings.insert_or_assign(TR_KEY_port_forwarding_enabled, false);
-    settings.insert_or_assign(TR_KEY_utp_enabled, false);
-    // no public-address lookup, which a closing session would wait on
-    settings.insert_or_assign(TR_KEY_ip_endpoints_ipv4, tr_variant::Vector{});
-    settings.insert_or_assign(TR_KEY_ip_endpoints_ipv6, tr_variant::Vector{});
-
-    tr::settings::save(tr_sessionGetSettingsFilename(config_dir.toStdString()), settings);
+    auto* const found = parent.findChild<T*>(name);
+    if (found == nullptr) {
+        qFatal("no %s named '%s'", T::staticMetaObject.className(), qPrintable(name));
+    }
+    return *found;
 }
 
 class BasicTest
