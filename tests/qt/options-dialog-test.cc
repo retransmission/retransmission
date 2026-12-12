@@ -417,6 +417,57 @@ private slots:
         QTRY_COMPARE(duplicates, QStringList{ ListedHash });
     }
 
+    // Open URL's dialog for an empty clipboard: Open waits for a source to be typed,
+    // and only a file source can go to the trash.
+    void open_waits_for_a_source()
+    {
+        auto server = MockRpcServer{};
+
+        auto prefs = Prefs{};
+        setRemoteDownloadPrefs(prefs, server.port());
+
+        auto rpc = RpcClient{};
+        auto session = Session{ sandboxDir(), prefs, rpc };
+        session.restart();
+
+        auto dialog = std::unique_ptr<OptionsDialog>{};
+        auto const tag = session.torrent_add_prompt.connect_scoped(
+            [&dialog, &session](tr::app::AddData const& add, tr::app::AddOptions const& preset) {
+                dialog = std::make_unique<OptionsDialog>(session, add, preset);
+            });
+        session.request_add(tr::app::AddData{}, Session::AddPrompt::Always);
+        QVERIFY(dialog != nullptr);
+        if (dialog == nullptr) {
+            return;
+        }
+        QVERIFY(drainFreeSpace(*dialog));
+
+        auto* const edit = dialog->findChild<QLineEdit*>(QStringLiteral("sourceEdit"));
+        auto const* const buttons = dialog->findChild<QDialogButtonBox*>(QStringLiteral("dialogButtons"));
+        auto const* const trash = dialog->findChild<QCheckBox*>(QStringLiteral("trashCheck"));
+        QVERIFY(edit != nullptr && buttons != nullptr && trash != nullptr);
+        if (edit == nullptr || buttons == nullptr || trash == nullptr) {
+            return;
+        }
+
+        auto const* const open = buttons->button(QDialogButtonBox::Open);
+        QVERIFY(!open->isEnabled());
+        QVERIFY(!trash->isEnabled());
+
+        edit->setText(Magnet);
+        emit edit->textEdited(Magnet);
+        QVERIFY(open->isEnabled());
+
+        edit->clear();
+        emit edit->textEdited({});
+        QVERIFY(!open->isEnabled());
+
+        edit->setText(Magnet);
+        emit edit->editingFinished();
+        QVERIFY(open->isEnabled());
+        QVERIFY(!trash->isEnabled());
+    }
+
     // The destination is a folder of this session, so a switch to another session closes the dialog.
     void the_dialog_closes_when_its_session_stops()
     {

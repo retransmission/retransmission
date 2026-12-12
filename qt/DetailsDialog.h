@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <cstddef> // size_t
 #include <optional>
 #include <string>
 #include <vector>
@@ -33,8 +34,6 @@ class QResizeEvent;
 
 class Prefs;
 class TrackerDelegate;
-class TrackerModel;
-class TrackerModelFilter;
 
 class DetailsDialog : public BaseDialog
 {
@@ -69,18 +68,24 @@ private:
     void initFilesTab() const;
     void initOptionsTab();
 
-    // refreshUI() once the debounce interval passes, unless one is already due
-    void scheduleRefreshUI();
+    // redraws `parts`, with any others due, once the debounce interval passes
+    void scheduleRefreshUI(tr::app::DetailsParts const& parts);
+    void refreshUI(tr::app::DetailsParts const& parts);
+    // tells `details_` which part the current tab shows
+    void showCurrentTab();
 
     // Keeps a checkbox and a boolean pref in sync
     void bindPrefCheckBox(QAbstractButton* check, tr_quark key);
 
-    [[nodiscard]] std::vector<tr::app::TrackerRef> selectedTrackers() const;
+    [[nodiscard]] std::vector<size_t> selectedTrackerRows() const;
     void refreshTrackerButtons();
     void onTrackersRemoved(std::optional<tr::app::RequestError> const& error);
 
     void refreshTitle(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshInfo(std::vector<tr::app::Torrent const*> const& torrents);
+    void refreshOptions(std::vector<tr::app::Torrent const*> const& torrents);
+    void refreshPeers(std::vector<tr::app::Torrent const*> const& torrents);
+    void refreshFiles();
     void refreshLabels();
     void setCommentText(QString const& text);
 
@@ -92,7 +97,6 @@ private:
 
 private slots:
     void refreshPref(tr_quark key);
-    void refreshUI();
 
     // Details tab
     void commitLabels();
@@ -109,6 +113,7 @@ private slots:
     void onOpenRequested(std::string const& subpath, tr::app::PathKind kind) const;
 
     // Options tab
+    void refreshSeedLimitSpins();
     void onIdleLimitChanged();
 
 private:
@@ -121,13 +126,12 @@ private:
     Ui::DetailsDialog ui_ = {};
 
     QTimer ui_debounce_timer_;
+    tr::app::DetailsParts pending_parts_; // to redraw when the debounce timer fires
     tr::app::LabelsField labels_field_;
     std::optional<QString> comment_text_;
 
-    TrackerModel* tracker_model_ = {};
-    TrackerModelFilter* tracker_filter_ = {};
     TrackerDelegate* tracker_delegate_ = {};
-    tr::app::TrackerEditor remove_trackers_{ session_ };
+    tr::app::TrackerRows trackers_{ session_, details_, prefs_ };
     sigslot::scoped_connection trackers_removed_connection_;
 
     tr::app::KeyedRows<tr::app::PeerKey, PeerItem*> peers_;

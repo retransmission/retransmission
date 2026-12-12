@@ -11,8 +11,9 @@
 #include <libtransmission/macros.h>
 #include <libtransmission/quark.h>
 
+#include <libtransmission-app/app.h>
+
 #include "Prefs.h"
-#include "TrQtInit.h"
 #include "qt-test-fixtures.h"
 
 Q_DECLARE_METATYPE(tr_quark)
@@ -96,7 +97,7 @@ private slots:
 int main(int argc, char** argv)
 {
     qRegisterMetaType<tr_quark>("tr_quark");
-    trqt::trqt_init();
+    tr::app::init();
     auto const app = QApplication{ argc, argv };
     auto test = PrefsTest{};
     return QTest::qExec(&test, argc, argv);

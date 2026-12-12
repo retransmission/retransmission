@@ -14,6 +14,5 @@
     <file compressed="true" preprocess="xml-stripblanks">RelocateDialog.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">SessionDialog.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">StatsDialog.ui</file>
-    <file compressed="true" preprocess="xml-stripblanks">TorrentUrlChooserDialog.ui</file>
   </gresource>
 </gresources>

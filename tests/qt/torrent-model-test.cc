@@ -5,13 +5,17 @@
 
 #include <cstdint>
 #include <ctime> // time_t
+#include <iterator>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include <QAbstractItemModelTester>
 #include <QApplication>
+#include <QCollator>
 #include <QItemSelectionModel>
+#include <QLocale>
 #include <QString>
 #include <QStringList>
 #include <QTest>
@@ -20,13 +24,13 @@
 #include <libtransmission/types.h>
 #include <libtransmission/variant.h>
 
+#include <libtransmission-app/app.h>
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/torrent.h>
 
 #include "Prefs.h"
 #include "TorrentFilter.h"
 #include "TorrentModel.h"
-#include "TrQtInit.h"
 #include "UserMetaType.h"
 #include "qt-test-fixtures.h"
 
@@ -73,6 +77,17 @@ template<typename... Rows>
 [[nodiscard]] tr_torrent_id_t id_of(QModelIndex const& index)
 {
     return index.data(TorrentModel::TorrentRole).value<tr::app::Torrent const*>()->id();
+}
+
+using Ids = std::vector<tr_torrent_id_t>;
+
+[[nodiscard]] Ids ids_of(QAbstractItemModel const& model)
+{
+    auto ids = Ids{};
+    for (int row = 0, n = model.rowCount(); row < n; ++row) {
+        ids.push_back(id_of(model.index(row, 0)));
+    }
+    return ids;
 }
 
 using Spans = std::vector<std::pair<int, int>>;
@@ -181,6 +196,43 @@ private slots:
         QVERIFY(spans == (Spans{ { 0, 1 }, { 4, 4 } }));
     }
 
+    static void reportsOnlyTheChangesThatAViewReads()
+    {
+        auto client = Client{};
+        client.list.update(make_args(make_row(1, "alpha"sv)), Coverage::Complete, Now);
+
+        auto spans = Spans{};
+        QObject::connect(
+            &client.model,
+            &QAbstractItemModel::dataChanged,
+            [&spans](QModelIndex const& top_left, QModelIndex const& bottom_right) {
+                spans.emplace_back(top_left.row(), bottom_right.row());
+            });
+        auto changed = Ids{};
+        QObject::connect(
+            &client.model,
+            &TorrentModel::torrentsChanged,
+            [&changed](std::span<tr_torrent_id_t const> const ids, tr::app::TorrentFieldSet const& /*fields*/) {
+                changed.insert(std::end(changed), std::begin(ids), std::end(ids));
+            });
+
+        auto const added_on = [](time_t const added_date) {
+            auto row = tr_variant::Map{ 2U };
+            row.try_emplace(TR_KEY_id, 1);
+            row.try_emplace(TR_KEY_added_date, added_date);
+            return row;
+        };
+
+        // no row shows the date, and sorting by name doesn't read it
+        client.list.update(make_args(added_on(Now - (2 * 86400))), Coverage::Partial, Now);
+        QVERIFY(changed == Ids{ 1 });
+        QVERIFY(spans.empty());
+
+        client.prefs.set(TR_KEY_sort_mode, SortMode::SortByAge);
+        client.list.update(make_args(added_on(Now - (3 * 86400))), Coverage::Partial, Now);
+        QVERIFY(spans == (Spans{ { 0, 0 } }));
+    }
+
     static void placesANewRowAfterTheSameUpdateMovedAnother()
     {
         // sort by a live field, which the proxy reads through TorrentRole
@@ -219,6 +271,43 @@ private slots:
                           QStringLiteral("d"),
                           QStringLiteral("b"),
                           QStringLiteral("a") }));
+    }
+
+    static void sortsNamesAsTheLocaleCollatesThemThenByHash()
+    {
+        auto const locale = QLocale{ QLocale::English, QLocale::UnitedStates };
+        if (QCollator{ locale }.compare(QStringLiteral("Éclair"), QStringLiteral("zulu")) >= 0) {
+            QSKIP("this Qt collates by code point");
+        }
+
+        // the proxy's collator takes the default locale when constructed
+        auto const old_locale = QLocale{};
+        QLocale::setDefault(locale);
+        auto client = Client{};
+        QLocale::setDefault(old_locale);
+
+        auto const with_hash = [](tr_variant::Map row, std::string_view const hash) {
+            row.try_emplace(TR_KEY_hash_string, hash);
+            return row;
+        };
+        auto constexpr Low = "0000000000000000000000000000000000000001"sv;
+        auto constexpr High = "0000000000000000000000000000000000000002"sv;
+        client.list.update(
+            make_args(
+                make_row(1, "zulu"sv),
+                make_row(2, "Éclair"sv),
+                with_hash(make_row(3, "same"sv), High),
+                with_hash(make_row(4, "same"sv), Low),
+                with_hash(make_row(5, "alpha"sv), High),
+                with_hash(make_row(6, "Alpha"sv), Low)),
+            Coverage::Complete,
+            Now);
+
+        // case is ignored, so the hash decides between "alpha" and "Alpha"
+        QVERIFY(ids_of(client.filter) == (Ids{ 6, 5, 2, 4, 3, 1 }));
+
+        client.prefs.set(TR_KEY_sort_reversed, true);
+        QVERIFY(ids_of(client.filter) == (Ids{ 1, 3, 4, 2, 5, 6 }));
     }
 
     static void showsARenamedTorrentUnderItsNewName()
@@ -313,7 +402,7 @@ private slots:
 
 int main(int argc, char** argv)
 {
-    trqt::trqt_init();
+    tr::app::init();
     auto const app = QApplication{ argc, argv };
     auto test = TorrentModelTest{};
     return QTest::qExec(&test, argc, argv);

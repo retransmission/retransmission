@@ -16,11 +16,13 @@
 #include <libtransmission/crypto-utils.h> // tr_base64_encode()
 #include <libtransmission/digest.h>
 #include <libtransmission/file-utils.h> // tr_file_save()
+#include <libtransmission/quark.h>
 #include <libtransmission/torrent-metainfo.h>
 #include <libtransmission/types.h> // tr_file_index_t, tr_priority_t
 
 #include <libtransmission-app/add-data.h>
 #include <libtransmission-app/interop.h>
+#include <libtransmission-app/prefs.h>
 #include <libtransmission-app/torrent.h>
 
 #include "test-fixtures.h"
@@ -159,6 +161,63 @@ TEST_F(AddDataTest, wireFormRefusesWhatIsNeitherFormAtAll)
 {
     EXPECT_EQ(Type::None, AddData::from_wire_metainfo(""sv).type);
     EXPECT_EQ(Type::None, AddData::from_wire_metainfo("!!! not base64 !!!"sv).type);
+}
+
+TEST_F(AddDataTest, fromTextAddsEachLineItCanClassify)
+{
+    auto const path = save("ok.torrent"sv, minimal_torrent());
+    auto const text = fmt::format("  {:s}\r\n\n not a torrent\n\t{:s}  \n{:s}", Magnet, Url, path);
+
+    auto const adds = AddData::from_text(text);
+    ASSERT_EQ(3U, std::size(adds));
+    EXPECT_EQ(Type::Magnet, adds[0].type);
+    EXPECT_EQ(Magnet, adds[0].source);
+    EXPECT_EQ(Type::Url, adds[1].type);
+    EXPECT_EQ(Url, adds[1].source);
+    EXPECT_EQ(Type::File, adds[2].type);
+    EXPECT_EQ(path, adds[2].source);
+}
+
+TEST_F(AddDataTest, fromTextOfNothingAddableIsEmpty)
+{
+    EXPECT_TRUE(std::empty(AddData::from_text(""sv)));
+    EXPECT_TRUE(std::empty(AddData::from_text(" \n\r\n "sv)));
+    EXPECT_TRUE(std::empty(AddData::from_text("hello\nworld"sv)));
+}
+
+TEST_F(AddDataTest, fromClipboardPrefersTheSelectionIfItNamesAnAdd)
+{
+    auto const selected = fmt::format("\t{:s}\n", Magnet);
+    auto const copied = fmt::format(" {:s} ", Url);
+
+    auto add = AddData::from_clipboard(selected, copied);
+    EXPECT_EQ(Type::Magnet, add.type);
+    EXPECT_EQ(Magnet, add.source);
+
+    add = AddData::from_clipboard("some selected words"sv, copied);
+    EXPECT_EQ(Type::Url, add.type);
+    EXPECT_EQ(Url, add.source);
+
+    EXPECT_EQ(Type::None, AddData::from_clipboard("some selected words"sv, "hello"sv).type);
+    EXPECT_EQ(Type::None, AddData::from_clipboard({}, {}).type);
+}
+
+TEST_F(AddDataTest, openDialogStartsWhereItWasLastUsedIfThatStillExists)
+{
+    auto prefs = tr::app::Prefs{};
+    auto const path = save("ok.torrent"sv, minimal_torrent());
+    tr::app::remember_open_dialog_dir(prefs, path);
+    EXPECT_EQ(sandbox_dir(), tr::app::open_dialog_dir(prefs));
+
+    // a picked file with no local path leaves the folder as it was
+    tr::app::remember_open_dialog_dir(prefs, {});
+    EXPECT_EQ(sandbox_dir(), tr::app::open_dialog_dir(prefs));
+
+    prefs.set(TR_KEY_open_dialog_dir, fmt::format("{:s}/gone", sandbox_dir()));
+    EXPECT_EQ(""sv, tr::app::open_dialog_dir(prefs));
+
+    prefs.set(TR_KEY_open_dialog_dir, path); // a file, not a folder
+    EXPECT_EQ(""sv, tr::app::open_dialog_dir(prefs));
 }
 
 TEST_F(AddDataTest, namesAFile)

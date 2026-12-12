@@ -212,6 +212,10 @@ public:
     // is enabled, a remote session's once its url is known
     [[nodiscard]] bool can_open_web_client() const;
 
+    // when `can_open_web_client()` may answer differently: as the session starts, stops or
+    // learns its type, and as the `rpc_enabled` pref changes
+    sigslot::signal<> web_client_changed;
+
     // --- the connection to a daemon, which a client shows while it has one:
     // e.g. in its window title, and with an indicator. It changes with `source_changed`
     // and `stopped`.
@@ -407,6 +411,10 @@ public:
     // disposal, no report, no `on_resolved`. So the user can accept or cancel during a fetch.
     void resolve_add(AddData add, std::weak_ptr<void const> wanted, std::function<void(std::optional<AddData>)> on_resolved);
 
+    // Reports `text`, which a prompt's user named as a source, as a failed add in the next
+    // `torrent_add_report`: it names nothing `AddData` can add.
+    void report_unrecognized_add(std::string_view text);
+
     // Whether an add is waiting on a URL fetch, e.g. for a busy cursor:
     // `resolve_add()`'s own, or the session's for a URL that `add_torrent()` sent it.
     [[nodiscard]] constexpr bool add_fetch_pending() const noexcept
@@ -594,9 +602,21 @@ public:
         return port_status_[ip_protocol];
     }
 
-    // Back to `Unknown`. An old result says little about the port now, so a UI
-    // calls this when it opens, to show only what it tested itself.
+    // back to `Unknown`
     void forget_port_status();
+
+    // What a UI shows for the port test: one status when IPv4 and IPv6 agree, else both
+    struct PortStatusSummary {
+        PortStatus ipv4 = PortStatus::Unknown;
+        std::optional<PortStatus> ipv6; // only when it differs from `ipv4`
+    };
+
+    [[nodiscard]] constexpr PortStatusSummary port_status_summary() const noexcept
+    {
+        auto const ipv4 = port_status(TR_AF_INET);
+        auto const ipv6 = port_status(TR_AF_INET6);
+        return { .ipv4 = ipv4, .ipv6 = ipv6 == ipv4 ? std::nullopt : std::optional{ ipv6 } };
+    }
 
     // Whether a test awaits its replies. It can outlast a `Checking` status, since
     // the peer port can change in the meantime. A UI holds the port's widgets on this.
@@ -690,18 +710,28 @@ public:
     // Calls nothing when the reply has no link, e.g. once the torrent is gone.
     void fetch_magnet_link(tr_torrent_id_t id, std::function<void(std::string_view)> on_link);
 
-    // The blocklist's rule count, or nullopt until the session reports it.
-    [[nodiscard]] constexpr std::optional<int64_t> blocklist_size() const noexcept
+    // The session's blocklist, as it last reported it
+    struct BlocklistInfo {
+        enum class Updated : uint8_t {
+            Unknown, // the session hasn't said, which daemons older than 4.2 never do
+            Never,
+            At, // `updated_at`
+        };
+
+        std::optional<int64_t> rule_count; // nullopt until the session reports it
+        Updated updated = Updated::Unknown;
+        std::chrono::sys_seconds updated_at;
+
+        [[nodiscard]] bool operator==(BlocklistInfo const&) const noexcept = default;
+    };
+
+    [[nodiscard]] constexpr BlocklistInfo const& blocklist_info() const noexcept
     {
-        return blocklist_size_;
+        return blocklist_info_;
     }
 
-    // When the session's blocklist was last updated, or the epoch if never.
-    // nullopt until the session reports it, which daemons older than 4.2 never do.
-    [[nodiscard]] constexpr std::optional<std::chrono::sys_seconds> blocklist_date() const noexcept
-    {
-        return blocklist_date_;
-    }
+    // when `blocklist_info()` changes, e.g. with a poll or as the session stops
+    sigslot::signal<> blocklist_info_changed;
 
     // The embedded session's settings, e.g. for `Prefs::save()`;
     // nullopt when there is no embedded session.
@@ -737,13 +767,7 @@ protected:
     }
 
     // Forget the previous session's blocklist info and version, e.g. after disconnecting from it.
-    constexpr void clear_session_info() noexcept
-    {
-        blocklist_size_.reset();
-        blocklist_date_.reset();
-        session_version_.clear();
-        probed_id_.reset();
-    }
+    void clear_session_info();
 
     // how many `session_set` requests for `key` await their reply
     [[nodiscard]] size_t pending_session_sets(tr_quark key) const noexcept;
@@ -772,32 +796,7 @@ private:
     void send_for_session(tr_quark method, tr_variant::Map params, RpcClient::ResponseFunc on_done);
 
     // Which torrents a `torrent_get` names. Owned, so it can ride in a reply closure.
-    // Only `All` lets the reply remove by absence.
-    struct TorrentScope {
-        enum class Kind : uint8_t {
-            All,
-            RecentlyActive,
-            Listed,
-        };
-
-        Kind kind = Kind::All;
-        Ids ids; // `Listed` only; never empty
-
-        [[nodiscard]] static TorrentScope all() noexcept;
-        [[nodiscard]] static TorrentScope recently_active() noexcept;
-
-        // `Listed` for `ids` as a toolkit hands them over, in selection order and
-        // maybe with repeats; nullopt when none are left, so there is nothing to send
-        [[nodiscard]] static std::optional<TorrentScope> of(Ids ids) noexcept;
-
-        [[nodiscard]] constexpr TorrentList::Coverage coverage() const noexcept
-        {
-            return kind == Kind::All ? TorrentList::Coverage::Complete : TorrentList::Coverage::Partial;
-        }
-
-        // sets `ids`: omitted for `All`, "recently_active", or the list
-        void add_to(tr_variant::Map& params) const;
-    };
+    struct TorrentScope;
 
     // `torrent_get` params: `format: "table"`, the `fields` of `keys`, and `scope`'s ids
     [[nodiscard]] static tr_variant::Map make_torrent_get_params(TorrentKeySet keys, TorrentScope const& scope);
@@ -833,9 +832,6 @@ private:
 
     void import_recent_paths(tr_variant::Map const& settings);
 
-    // reads one `session_stats` map, e.g. `current_stats`, into `stats`
-    static void load_stats(tr_variant::Map const& map, tr_session_stats& stats);
-
     // Local or Remote by `tr_session_id::is_local()`, which opens the daemon's
     // lock file; every poll repeats the id, so it is probed once
     [[nodiscard]] Type probe_session_type(std::string_view id);
@@ -858,16 +854,12 @@ private:
     tr_session* started_session_ = nullptr; // the embedded session, when this class started it
     std::thread close_thread_;
 
-    // an embedded start that waits for the close to finish
-    struct PendingStart {
-        bool paused = false;
-    };
-    std::optional<PendingStart> start_after_close_;
+    // an embedded start that waits for the close to finish: its `paused`
+    std::optional<bool> start_after_close_;
     std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator_;
     woke::SleepInhibitor sleep_inhibitor_;
     woke::NapInhibitor nap_inhibitor_;
-    std::optional<std::chrono::sys_seconds> blocklist_date_;
-    std::optional<int64_t> blocklist_size_;
+    BlocklistInfo blocklist_info_;
     std::optional<Type> session_type_;
 
     // the last `session_id` probed and its answer

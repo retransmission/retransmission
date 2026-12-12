@@ -5,6 +5,8 @@ add_executable(libtransmission-app-test)
 target_sources(libtransmission-app-test
 	PRIVATE
 		add-data-test.cc
+		add-prompt-test.cc
+		closing-status-test.cc
 		converter-tests.cc
 		dbus-peer-record-test.cc
 		duration-test.cc
@@ -24,7 +26,7 @@ target_sources(libtransmission-app-test
 		prefs-test.cc
 		remove-prompt-test.cc
 		rpc-client-test.cc
-		rpc-queue-test.cc
+		rpc-whitelist-test.cc
 		session-poller-test.cc
 		session-source-test.cc
 		session-test.cc
@@ -48,7 +50,8 @@ target_sources(libtransmission-app-test
 		trash-test.cc
 		uniform-value-test.cc
 		units-test.cc
-		watch-dir-test.cc)
+		watch-dir-test.cc
+		window-presence-test.cc)
 
 set_property(
 	TARGET libtransmission-app-test

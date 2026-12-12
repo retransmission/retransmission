@@ -11,6 +11,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <tuple> // std::ignore
 #include <utility>
 #include <vector>
 
@@ -332,6 +333,18 @@ TEST_F(AppPrefsFormTest, inhibitingSleepNeedsTheSessionsTransfersHere)
     EXPECT_FALSE(form_->is_enabled(TR_KEY_inhibit_desktop_hibernation));
 }
 
+// starting minimized means starting as a tray icon alone
+TEST_F(AppPrefsFormTest, theTrayIconPrefsNeedATray)
+{
+    EXPECT_TRUE(form_->is_supported(TR_KEY_show_notification_area_icon));
+    EXPECT_TRUE(form_->is_supported(TR_KEY_start_minimized));
+
+    auto const trayless = PrefsForm{ prefs_, session_, timer_maker_, false };
+    EXPECT_FALSE(trayless.is_supported(TR_KEY_show_notification_area_icon));
+    EXPECT_FALSE(trayless.is_supported(TR_KEY_start_minimized));
+    EXPECT_TRUE(tr::app::hides_when_unsupported(PrefsForm::control(TR_KEY_start_minimized).gate));
+}
+
 TEST_F(AppPrefsFormTest, aPrefWithoutAControlRefreshesNothing)
 {
     auto refreshed = std::vector<tr_quark>{};
@@ -348,7 +361,7 @@ TEST_F(AppPrefsFormTest, aPrefWithoutAControlRefreshesNothing)
 // A gating pref commits at once, so a control's enabled state never waits on an uncommitted edit.
 TEST_F(AppPrefsFormTest, everyGatingPrefIsACheckThatCommitsAtOnce)
 {
-    for (auto const& control : PrefControls) {
+    for (auto const& control : detail::pref_controls()) {
         for (auto const gate : control.enabled_by) {
             if (gate != TR_KEY_NONE) {
                 EXPECT_EQ(PrefCommit::Now, PrefsForm::control(gate).commit) << tr_quark_get_string_view(gate);
@@ -359,14 +372,15 @@ TEST_F(AppPrefsFormTest, everyGatingPrefIsACheckThatCommitsAtOnce)
 
 TEST_F(AppPrefsFormTest, everyControlIsListedOnce)
 {
-    for (auto const& control : PrefControls) {
-        EXPECT_EQ(1, std::ranges::count(PrefControls, control.key, &PrefControl::key)) << tr_quark_get_string_view(control.key);
+    for (auto const& control : detail::pref_controls()) {
+        EXPECT_EQ(1, std::ranges::count(detail::pref_controls(), control.key, &PrefControl::key))
+            << tr_quark_get_string_view(control.key);
     }
 }
 
 TEST_F(AppPrefsFormTest, everyNumberSettlesAndSteps)
 {
-    for (auto const& control : PrefControls) {
+    for (auto const& control : detail::pref_controls()) {
         if (control.commit == PrefCommit::Settled) {
             EXPECT_LT(control.number.min, control.number.max) << tr_quark_get_string_view(control.key);
             EXPECT_LT(0.0, control.number.step) << tr_quark_get_string_view(control.key);
@@ -426,6 +440,30 @@ TEST_F(AppPrefsFormTest, anotherBlocklistUpdateWaitsForTheSessionsAnswer)
     EXPECT_TRUE(form.can_update_blocklist(Url));
 }
 
+// a port edited mid-test would make its result meaningless
+TEST_F(AppPrefsFormTest, aPortTestHoldsThePortUntilItsAnswers)
+{
+    auto answers = std::vector<std::function<void()>>{};
+    auto rpc = RpcClient{ [&answers](std::function<void()> fn) { answers.push_back(std::move(fn)); } };
+    auto prefs = Prefs{};
+    auto session = Session{ std::string{}, prefs, rpc };
+    auto timer_maker = FakeTimerMaker{};
+    auto form = PrefsForm{ prefs, session, timer_maker };
+    auto keys = std::vector<tr_quark>{};
+    record(form.enabled_changed, keys);
+    EXPECT_TRUE(form.is_enabled(TR_KEY_peer_port));
+
+    form.test_port();
+    EXPECT_FALSE(form.is_enabled(TR_KEY_peer_port));
+    EXPECT_EQ(1, std::ranges::count(keys, TR_KEY_peer_port));
+
+    for (auto& answer : std::exchange(answers, {})) {
+        answer();
+    }
+    EXPECT_TRUE(form.is_enabled(TR_KEY_peer_port));
+    EXPECT_LE(2, std::ranges::count(keys, TR_KEY_peer_port));
+}
+
 // e.g. after the arrows, within the settle time
 TEST_F(AppPrefsFormTest, testingThePortCommitsTheChosenPort)
 {
@@ -437,6 +475,17 @@ TEST_F(AppPrefsFormTest, testingThePortCommitsTheChosenPort)
     EXPECT_EQ(51414, prefs_.get<int>(TR_KEY_peer_port));
 }
 
+// e.g. after the arrows, within the settle time: the URL names the session's port
+TEST_F(AppPrefsFormTest, theWebClientUrlCommitsTheChosenPort)
+{
+    prefs_.set(TR_KEY_rpc_port, 9091);
+    form_->edit(TR_KEY_rpc_port, 9092);
+
+    std::ignore = form_->web_client_url();
+
+    EXPECT_EQ(9092, prefs_.get<int>(TR_KEY_rpc_port));
+}
+
 // e.g. after a mnemonic, which leaves focus in the URL field
 TEST_F(AppPrefsFormTest, updatingTheBlocklistCommitsTheTypedURL)
 {
@@ -446,6 +495,122 @@ TEST_F(AppPrefsFormTest, updatingTheBlocklistCommitsTheTypedURL)
     form_->update_blocklist();
 
     EXPECT_EQ("https://example.com/new.gz", prefs_.get<std::string>(TR_KEY_blocklist_url));
+}
+
+// ---
+
+using AppPrefsFormBinderTest = AppPrefsFormTest;
+
+TEST_F(AppPrefsFormBinderTest, showsAPrefNowAndWheneverItChanges)
+{
+    prefs_.set(TR_KEY_speed_limit_up_enabled, false);
+    auto binder = PrefsFormBinder{ *form_ };
+    auto shown = std::vector<bool>{};
+
+    binder.show_value<bool>(TR_KEY_speed_limit_up_enabled, [&shown](bool const value) { shown.push_back(value); });
+    EXPECT_EQ(std::vector<bool>{ false }, shown);
+
+    prefs_.set(TR_KEY_speed_limit_up_enabled, true);
+    EXPECT_EQ((std::vector<bool>{ false, true }), shown);
+}
+
+// e.g. a check that emits `toggled` as it is shown the pref
+TEST_F(AppPrefsFormBinderTest, dropsTheEditsAWidgetReportsAsItIsShownItsPref)
+{
+    prefs_.set(TR_KEY_speed_limit_up_enabled, false);
+    auto binder = PrefsFormBinder{ *form_ };
+    auto echo = true;
+    binder.show_value<bool>(TR_KEY_speed_limit_up_enabled, [&binder, &echo](bool const value) {
+        if (echo) {
+            binder.edit(TR_KEY_speed_limit_up_enabled, !value);
+        }
+    });
+
+    prefs_.set(TR_KEY_speed_limit_up_enabled, true);
+    EXPECT_TRUE(prefs_.get<bool>(TR_KEY_speed_limit_up_enabled));
+
+    echo = false;
+    binder.edit(TR_KEY_speed_limit_up_enabled, false);
+    EXPECT_FALSE(prefs_.get<bool>(TR_KEY_speed_limit_up_enabled));
+}
+
+// showing a value anew can move a field's cursor, or drop digits being typed
+TEST_F(AppPrefsFormBinderTest, leavesAWidgetThatAlreadyShowsThePref)
+{
+    prefs_.set(TR_KEY_speed_limit_up, size_t{ 10 });
+    auto binder = PrefsFormBinder{ *form_ };
+    auto field = size_t{ 10 };
+    auto n_shows = 0;
+
+    binder.show_value<size_t>(
+        TR_KEY_speed_limit_up,
+        [&field] { return field; },
+        [&field, &n_shows](size_t const value) {
+            field = value;
+            ++n_shows;
+        });
+    EXPECT_EQ(0, n_shows);
+
+    prefs_.set(TR_KEY_speed_limit_up, size_t{ 20 });
+    EXPECT_EQ(1, n_shows);
+    EXPECT_EQ(20U, field);
+}
+
+TEST_F(AppPrefsFormBinderTest, aControlsStateFollowsItsEnableRule)
+{
+    prefs_.set(TR_KEY_speed_limit_up_enabled, false);
+    auto binder = PrefsFormBinder{ *form_ };
+    auto states = std::vector<ControlState>{};
+
+    binder.follow_state(TR_KEY_speed_limit_up, [&states](ControlState const& state) { states.push_back(state); });
+    prefs_.set(TR_KEY_speed_limit_up_enabled, true);
+
+    // an ungated control leaves its widget's visibility and tooltip alone
+    auto const expected = std::vector<ControlState>{ { .enabled = false }, { .enabled = true } };
+    EXPECT_EQ(expected, states);
+}
+
+TEST_F(AppPrefsFormBinderTest, aControlWhoseGateHidesItSaysWhetherToShow)
+{
+    prefs_.set(TR_KEY_show_notification_area_icon, true);
+    auto const binder = PrefsFormBinder{ *form_ };
+    auto trayless_form = PrefsForm{ prefs_, session_, timer_maker_, false };
+    auto const trayless = PrefsFormBinder{ trayless_form };
+
+    EXPECT_EQ((ControlState{ .enabled = true, .visible = true }), binder.state(TR_KEY_start_minimized));
+    EXPECT_EQ((ControlState{ .enabled = false, .visible = false }), trayless.state(TR_KEY_start_minimized));
+}
+
+TEST_F(AppPrefsFormBinderTest, aControlThatStaysSaysWhichGateIsClosed)
+{
+    prefs_.set(TR_KEY_rpc_enabled, true);
+    session_.set_session_type(Session::Type::Embedded);
+    auto binder = PrefsFormBinder{ *form_ };
+    auto states = std::vector<ControlState>{};
+
+    binder.follow_state(TR_KEY_rpc_port, [&states](ControlState const& state) { states.push_back(state); });
+    session_.set_session_type(Session::Type::Remote);
+
+    auto const expected = std::vector<ControlState>{
+        { .enabled = true, .unsupported = PrefGate::None },
+        { .enabled = false, .unsupported = PrefGate::RpcServer },
+    };
+    EXPECT_EQ(expected, states);
+}
+
+TEST_F(AppPrefsFormBinderTest, aDestroyedBinderShowsNothing)
+{
+    auto binder = std::make_unique<PrefsFormBinder>(*form_);
+    auto n_shows = 0;
+    auto n_follows = 0;
+    binder->on_value(TR_KEY_speed_limit_up_enabled, [&n_shows] { ++n_shows; });
+    binder->follow_state(TR_KEY_speed_limit_up, [&n_follows](ControlState const& /*state*/) { ++n_follows; });
+
+    binder.reset();
+    prefs_.set(TR_KEY_speed_limit_up_enabled, !prefs_.get<bool>(TR_KEY_speed_limit_up_enabled));
+
+    EXPECT_EQ(1, n_shows);
+    EXPECT_EQ(1, n_follows);
 }
 
 TEST(AppScheduleTimeTest, showsMinutesAsAClockTime)

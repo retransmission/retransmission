@@ -6,6 +6,7 @@
 #include "DetailsDialog.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <ctime>
 #include <initializer_list>
@@ -66,7 +67,6 @@
 #include "TorrentDelegate.h"
 #include "TrackerDelegate.h"
 #include "TrackerModel.h"
-#include "TrackerModelFilter.h"
 #include "TrFormat.h"
 #include "ui_TrackersDialog.h"
 #include "Utils.h"
@@ -346,25 +346,51 @@ public:
 private:
     void refreshCells()
     {
-        auto const& peer = item_.peer();
-        auto const progress = item_.progress();
+        auto const cells = item_.cells();
+        auto const speed_text = [](std::optional<tr::Values::Speed> const& speed) {
+            return speed ? Speed{ *speed }.toQstring() : QString{};
+        };
+        auto const count_text = [](std::optional<size_t> const count) {
+            return count ? QString::number(*count) : QString{};
+        };
 
-        setText(col(PeerColumn::UploadSpeed), peer.rate_to_peer.is_zero() ? QString{} : Speed{ peer.rate_to_peer }.toQstring());
-        setText(
-            col(PeerColumn::UploadRequests),
-            peer.active_reqs_to_client > 0 ? QString::number(peer.active_reqs_to_client) : QString{});
-        setText(
-            col(PeerColumn::DownloadSpeed),
-            peer.rate_to_client.is_zero() ? QString{} : Speed{ peer.rate_to_client }.toQstring());
-        setText(
-            col(PeerColumn::DownloadRequests),
-            peer.active_reqs_to_peer > 0 ? QString::number(peer.active_reqs_to_peer) : QString{});
-        setText(
-            col(PeerColumn::Progress),
-            progress != tr::Values::Percent{} ? Formatter::percentToString(progress) : QString{});
-        setText(col(PeerColumn::Flags), Utils::qstringFromUtf8(peer.flags));
+        setText(col(PeerColumn::UploadSpeed), speed_text(cells.upload_speed));
+        setText(col(PeerColumn::UploadRequests), count_text(cells.upload_requests));
+        setText(col(PeerColumn::DownloadSpeed), speed_text(cells.download_speed));
+        setText(col(PeerColumn::DownloadRequests), count_text(cells.download_requests));
+        setText(col(PeerColumn::Progress), cells.progress ? Formatter::percentToString(*cells.progress) : QString{});
+        setText(col(PeerColumn::Flags), Utils::qstringFromUtf8(item_.peer().flags));
     }
 };
+
+namespace
+{
+[[nodiscard]] QString peerColumnTitle(PeerColumn const column)
+{
+    switch (column) {
+    case PeerColumn::Encrypted:
+        return {};
+    case PeerColumn::UploadSpeed:
+        return DetailsDialog::tr("Up");
+    case PeerColumn::UploadRequests:
+        return DetailsDialog::tr("Up Reqs");
+    case PeerColumn::DownloadSpeed:
+        return DetailsDialog::tr("Down");
+    case PeerColumn::DownloadRequests:
+        return DetailsDialog::tr("Dn Reqs");
+    case PeerColumn::Progress:
+        return DetailsDialog::tr("%");
+    case PeerColumn::Flags:
+        return DetailsDialog::tr("Flags");
+    case PeerColumn::Address:
+        return DetailsDialog::tr("Address");
+    case PeerColumn::Client:
+        return DetailsDialog::tr("Client");
+    }
+
+    return {};
+}
+} // namespace
 
 // ---
 
@@ -385,22 +411,24 @@ DetailsDialog::DetailsDialog(Session& session, Prefs& prefs, QWidget* parent)
     initOptionsTab();
 
     ui_.tabs->setCurrentIndex(prev_tab_index);
+    showCurrentTab();
+    connect(ui_.tabs, &QTabWidget::currentChanged, this, &DetailsDialog::showCurrentTab);
 
     resize(prefs_.get<int>(TR_KEY_details_window_width), prefs_.get<int>(TR_KEY_details_window_height));
 
-    for (tr_quark const key : { TR_KEY_show_tracker_scrapes, TR_KEY_show_backup_trackers, TR_KEY_show_extra_peer_details }) {
+    for (tr_quark const key : { TR_KEY_show_tracker_scrapes, TR_KEY_show_extra_peer_details }) {
         refreshPref(key);
     }
 
     connect(&prefs_, qOverload<tr_quark>(&Prefs::changed), this, &DetailsDialog::refreshPref);
     details_changed_connection_ = details_.changed.connect_scoped(
-        [this](tr::app::TorrentFieldSet const& /*fields*/) { scheduleRefreshUI(); });
+        [this](tr::app::DetailsParts const& parts) { scheduleRefreshUI(parts); });
     // The ids name torrents in this session only. The torrent list is empty by then,
     // so closing sends no labels edit.
     stopped_connection_ = session_.stopped.connect_scoped([this] { close(); });
 
     // set up the debounce timer
-    connect(&ui_debounce_timer_, &QTimer::timeout, this, &DetailsDialog::refreshUI);
+    connect(&ui_debounce_timer_, &QTimer::timeout, this, [this] { refreshUI(std::exchange(pending_parts_, {})); });
     ui_debounce_timer_.setSingleShot(true);
 
     // a typed labels edit saves on Enter, on focus-out, and on close
@@ -437,20 +465,21 @@ void DetailsDialog::setIds(tr::app::TorrentList::Ids ids)
     refreshLabels();
     comment_text_.reset();
 
-    refreshUI();
+    refreshUI(tr::app::DetailsParts::all());
 }
 
 void DetailsDialog::refreshPref(tr_quark const key)
 {
     if (key == TR_KEY_show_tracker_scrapes) {
-        auto* selection_model = ui_.trackersView->selectionModel();
         tracker_delegate_->setShowMore(prefs_.get<bool>(key));
-        selection_model->clear();
+
+        // `reset()` re-lays out the rows for their new height, and clears the selection
+        auto* const selection_model = ui_.trackersView->selectionModel();
+        auto const selection = selection_model->selection();
+        auto const current = selection_model->currentIndex();
         ui_.trackersView->reset();
-        selection_model->select(selection_model->selection(), QItemSelectionModel::Select);
-        selection_model->setCurrentIndex(selection_model->currentIndex(), QItemSelectionModel::NoUpdate);
-    } else if (key == TR_KEY_show_backup_trackers) {
-        tracker_filter_->setShowBackupTrackers(prefs_.get<bool>(key));
+        selection_model->select(selection, QItemSelectionModel::Select);
+        selection_model->setCurrentIndex(current, QItemSelectionModel::NoUpdate);
     } else if (key == TR_KEY_show_extra_peer_details) {
         bool const show = prefs_.get<bool>(key);
         for (auto const column : tr::app::PeerColumns) {
@@ -469,8 +498,25 @@ void DetailsDialog::bindPrefCheckBox(QAbstractButton* const check, tr_quark cons
 
 // ---
 
-void DetailsDialog::scheduleRefreshUI()
+void DetailsDialog::showCurrentTab()
 {
+    using tr::app::DetailsPart;
+
+    auto const tab_parts = std::array{
+        std::pair{ ui_.infoTab, DetailsPart::Info },         std::pair{ ui_.peersTab, DetailsPart::Peers },
+        std::pair{ ui_.trackersTab, DetailsPart::Trackers }, std::pair{ ui_.filesTab, DetailsPart::Files },
+        std::pair{ ui_.optionsTab, DetailsPart::Options },
+    };
+    for (auto const& [tab, part] : tab_parts) {
+        if (tab == ui_.tabs->currentWidget()) {
+            details_.show_part(part);
+        }
+    }
+}
+
+void DetailsDialog::scheduleRefreshUI(tr::app::DetailsParts const& parts)
+{
+    pending_parts_ |= parts;
     if (!ui_debounce_timer_.isActive()) {
         ui_debounce_timer_.start(DebounceIntervalMSec);
     }
@@ -494,16 +540,42 @@ void DetailsDialog::refreshLabels()
     ui_.labelsLineEdit->setEnabled(!labels_field_.mixed());
 }
 
-void DetailsDialog::refreshUI()
+void DetailsDialog::refreshUI(tr::app::DetailsParts const& parts)
 {
+    using tr::app::DetailsPart;
+
     auto const torrents = details_.torrents();
 
-    refreshTitle(torrents);
-    refreshInfo(torrents);
+    if (parts.contains(DetailsPart::Title)) {
+        refreshTitle(torrents);
+    }
 
-    ///
-    ///  Options Tab
-    ///
+    if (parts.contains(DetailsPart::Info)) {
+        refreshInfo(torrents);
+    }
+
+    if (parts.contains(DetailsPart::Options)) {
+        refreshOptions(torrents);
+    }
+
+    if (parts.contains(DetailsPart::Trackers)) {
+        trackers_.refresh();
+        refreshTrackerButtons();
+    }
+
+    if (parts.contains(DetailsPart::Peers)) {
+        refreshPeers(torrents);
+    }
+
+    if (parts.contains(DetailsPart::Files)) {
+        refreshFiles();
+    }
+}
+
+void DetailsDialog::refreshOptions(std::vector<Torrent const*> const& torrents)
+{
+    // with no torrent shown, an edit would go to none
+    ui_.optionsTab->setEnabled(!std::empty(torrents));
 
     if (auto const opts = details_.options()) {
         setCheck(ui_.sessionLimitCheck, opts->honors_session_limits);
@@ -518,47 +590,36 @@ void DetailsDialog::refreshUI()
 
         auto const& ratio_mode = opts->seed_ratio_mode;
         setIfIdle(ui_.ratioCombo, ratio_mode ? ui_.ratioCombo->findData(*ratio_mode) : -1);
-        ui_.ratioSpin->setVisible(ratio_mode == TR_RATIOLIMIT_SINGLE);
         setIfIdle(ui_.ratioSpin, opts->seed_ratio_limit);
 
         auto const& idle_mode = opts->seed_idle_mode;
         setIfIdle(ui_.idleCombo, idle_mode ? ui_.idleCombo->findData(*idle_mode) : -1);
-        ui_.idleSpin->setVisible(idle_mode == TR_IDLELIMIT_SINGLE);
         setIfIdle(ui_.idleSpin, opts->seed_idle_limit);
         onIdleLimitChanged();
+
+        refreshSeedLimitSpins();
     }
+}
 
-    ///
-    ///  Tracker tab
-    ///
-
-    tracker_model_->refresh(torrents);
-    refreshTrackerButtons();
-
-    ///
-    ///  Peers tab
-    ///
-
+void DetailsDialog::refreshPeers(std::vector<Torrent const*> const& torrents)
+{
     auto new_items = QList<QTreeWidgetItem*>{};
 
-    for (Torrent const* const tor : torrents) {
-        for (auto const& peer : tor->peers()) {
-            auto item = PeerListItem{ *tor, peer };
-            auto const key = item.key();
-            peers_.add_or_update(
-                key,
-                [&] {
-                    auto* const row = new PeerItem{ std::move(item), icon_encrypted_ };
-                    new_items << row;
-                    return row;
-                },
-                [&](PeerItem* const row) { row->refresh(std::move(item)); });
-        }
-    }
-
+    tr::app::refresh_peer_rows(
+        peers_,
+        torrents,
+        [&](PeerListItem item) {
+            auto* const row = new PeerItem{ std::move(item), icon_encrypted_ };
+            new_items << row;
+            return row;
+        },
+        [](PeerItem* const row, PeerListItem item) { row->refresh(std::move(item)); },
+        [](PeerItem* const row) { delete row; }); // ~QTreeWidgetItem removes it from the view
     ui_.peersView->addTopLevelItems(new_items);
-    peers_.remove_unseen([](PeerItem* const row) { delete row; }); // ~QTreeWidgetItem removes it from the view
+}
 
+void DetailsDialog::refreshFiles()
+{
     if (auto const* const tor = details_.single_torrent(); tor != nullptr) {
         ui_.filesView->setOpenable(tr::app::can_open_path(session_, *tor));
         ui_.filesView->update(tor->files(), details_.edits_pending());
@@ -841,6 +902,14 @@ void DetailsDialog::initInfoTab()
 
 // ---
 
+// Each seeding limit's spin shows while its combo picks a limit of the torrents' own.
+// A pick shows or hides it at once: the refresh waits for the session to answer the edit.
+void DetailsDialog::refreshSeedLimitSpins()
+{
+    ui_.ratioSpin->setVisible(ui_.ratioCombo->currentData().toInt() == TR_RATIOLIMIT_SINGLE);
+    ui_.idleSpin->setVisible(ui_.idleCombo->currentData().toInt() == TR_IDLELIMIT_SINGLE);
+}
+
 void DetailsDialog::onIdleLimitChanged()
 {
     //: Spin box format, "Stop seeding if idle for: [ 5 minutes ]"
@@ -848,19 +917,18 @@ void DetailsDialog::onIdleLimitChanged()
     Utils::updateSpinBoxFormat(ui_.idleSpin, "DetailsDialog", units_format, "minutes");
 }
 
-std::vector<tr::app::TrackerRef> DetailsDialog::selectedTrackers() const
+std::vector<size_t> DetailsDialog::selectedTrackerRows() const
 {
-    auto refs = std::vector<tr::app::TrackerRef>{};
+    auto rows = std::vector<size_t>{};
     for (auto const& index : ui_.trackersView->selectionModel()->selectedRows()) {
-        auto const inf = index.data(TrackerModel::TrackerRole).value<TrackerInfo>();
-        refs.push_back({ .torrent_id = inf.torrent_id, .announce = std::string{ inf.st.announce.sv() } });
+        rows.push_back(static_cast<size_t>(index.row()));
     }
-    return refs;
+    return rows;
 }
 
 void DetailsDialog::refreshTrackerButtons()
 {
-    auto const actions = tr::app::tracker_actions(details_.torrents(), selectedTrackers(), remove_trackers_.pending());
+    auto const actions = trackers_.actions(selectedTrackerRows());
     ui_.addTrackerButton->setEnabled(actions.add);
     ui_.editTrackersButton->setEnabled(actions.edit != nullptr);
     ui_.removeTrackerButton->setEnabled(actions.remove);
@@ -874,8 +942,7 @@ void DetailsDialog::onAddTrackerClicked()
 
 void DetailsDialog::onEditTrackersClicked()
 {
-    if (auto const* const tor = tr::app::tracker_actions(details_.torrents(), {}, remove_trackers_.pending()).edit;
-        tor != nullptr) {
+    if (auto const* const tor = trackers_.actions({}).edit; tor != nullptr) {
         auto* const dialog = new TrackersDialog{ session_, TrackerTextForm::Mode::Edit, std::span{ &tor, 1U }, this };
         dialog->open();
     }
@@ -883,7 +950,7 @@ void DetailsDialog::onEditTrackersClicked()
 
 void DetailsDialog::onRemoveTrackerClicked()
 {
-    remove_trackers_.send(tr::app::plan_tracker_remove(session_.torrents(), selectedTrackers()));
+    trackers_.remove(selectedTrackerRows());
     ui_.trackersView->selectionModel()->clearSelection(); // which refreshes the buttons
 }
 
@@ -958,6 +1025,9 @@ void DetailsDialog::initOptionsTab()
     bind_combo(ui_.bandwidthPriorityCombo, TR_KEY_bandwidth_priority);
     bind_combo(ui_.ratioCombo, TR_KEY_seed_ratio_mode);
     bind_combo(ui_.idleCombo, TR_KEY_seed_idle_mode);
+    for (auto* const combo : { ui_.ratioCombo, ui_.idleCombo }) {
+        connect(combo, qOverload<int>(&QComboBox::currentIndexChanged), this, &DetailsDialog::refreshSeedLimitSpins);
+    }
     bind_spin(ui_.singleDownSpin, TR_KEY_download_limit);
     bind_spin(ui_.singleUpSpin, TR_KEY_upload_limit);
     bind_spin(ui_.ratioSpin, TR_KEY_seed_ratio_limit);
@@ -971,12 +1041,9 @@ void DetailsDialog::initOptionsTab()
 
 void DetailsDialog::initTrackerTab()
 {
-    tracker_model_ = new TrackerModel{ this };
-    tracker_filter_ = new TrackerModelFilter{ this };
-    tracker_filter_->setSourceModel(tracker_model_);
     tracker_delegate_ = new TrackerDelegate{ this };
 
-    ui_.trackersView->setModel(tracker_filter_);
+    ui_.trackersView->setModel(new TrackerModel{ trackers_, this });
     ui_.trackersView->setItemDelegate(tracker_delegate_);
 
     ui_.addTrackerButton->setIcon(icons::icon(icons::Type::AddTracker));
@@ -994,7 +1061,7 @@ void DetailsDialog::initTrackerTab()
         &QItemSelectionModel::selectionChanged,
         this,
         &DetailsDialog::refreshTrackerButtons);
-    trackers_removed_connection_ = remove_trackers_.done.connect_scoped(&DetailsDialog::onTrackersRemoved, this);
+    trackers_removed_connection_ = trackers_.removed().connect_scoped(&DetailsDialog::onTrackersRemoved, this);
 
     refreshTrackerButtons();
 }
@@ -1005,8 +1072,11 @@ void DetailsDialog::initPeersTab()
 {
     auto const speed_width_str = Speed{ 1024U, Speed::Units::MByps }.toQstring();
 
-    ui_.peersView->setHeaderLabels(
-        { QString{}, tr("Up"), tr("Up Reqs"), tr("Down"), tr("Dn Reqs"), tr("%"), tr("Flags"), tr("Address"), tr("Client") });
+    auto titles = QStringList{};
+    for (auto const column : tr::app::PeerColumns) {
+        titles << peerColumnTitle(column);
+    }
+    ui_.peersView->setHeaderLabels(titles);
     ui_.peersView->sortByColumn(col(tr::app::DefaultPeerSortColumn), Qt::AscendingOrder);
 
     auto const set_width = [this](PeerColumn const column, QString const& sample) {

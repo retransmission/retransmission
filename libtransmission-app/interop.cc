@@ -73,6 +73,27 @@ std::string ThisProcess::description() const
     return "this process";
 }
 
+Reply RemoteInstance::present_window(std::string_view const activation_token)
+{
+    if (!std::empty(activation_token)) {
+        if (auto const reply = call_bool(MethodPresentWindowWithToken, activation_token); reply != Reply::Unanswered) {
+            return reply;
+        }
+    }
+
+    return call_bool(MethodPresentWindow, std::nullopt);
+}
+
+Reply RemoteInstance::add_metainfo(std::string_view const metainfo)
+{
+    return call_bool(MethodAddMetainfo, metainfo);
+}
+
+std::string RemoteInstance::config_dir()
+{
+    return call_string(MethodConfigDir).value_or(std::string{});
+}
+
 std::string com_config_moniker_item(std::string_view const config_dir)
 {
     return std::string{ ComConfigMonikerPrefix } + canonical_config_dir(config_dir);

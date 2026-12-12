@@ -21,12 +21,12 @@
 #include <libtransmission/types.h> // tr_torrent_id_t
 #include <libtransmission/variant.h>
 
+#include <libtransmission-app/app.h>
 #include <libtransmission-app/torrent-list.h>
 
 #include "FilterBar.h"
 #include "FilterBarComboBox.h"
 #include "Prefs.h"
-#include "TrQtInit.h"
 #include "UserMetaType.h"
 #include "qt-test-fixtures.h"
 
@@ -263,7 +263,7 @@ private slots:
 
 int main(int argc, char** argv)
 {
-    trqt::trqt_init();
+    tr::app::init();
     auto const app = QApplication{ argc, argv };
     auto test = FilterBarTest{};
     return QTest::qExec(&test, argc, argv);

@@ -6,6 +6,8 @@
 #pragma once
 
 #include <chrono>
+#include <cstdint> // uint8_t
+#include <initializer_list>
 #include <iterator> // std::empty()
 #include <memory>
 #include <optional>
@@ -109,6 +111,61 @@ private:
     std::optional<TorrentLabels> labels_;
 };
 
+// The parts of a details dialog that redraw on their own
+enum class DetailsPart : uint8_t {
+    Title,
+    Info,
+    Options,
+    Peers,
+    Trackers,
+    Files,
+};
+
+class DetailsParts
+{
+public:
+    constexpr DetailsParts() noexcept = default;
+
+    constexpr DetailsParts(std::initializer_list<DetailsPart> const parts) noexcept
+    {
+        for (auto const part : parts) {
+            bits_ |= bit(part);
+        }
+    }
+
+    [[nodiscard]] static constexpr DetailsParts all() noexcept
+    {
+        return { DetailsPart::Title, DetailsPart::Info,     DetailsPart::Options,
+                 DetailsPart::Peers, DetailsPart::Trackers, DetailsPart::Files };
+    }
+
+    [[nodiscard]] constexpr bool contains(DetailsPart const part) const noexcept
+    {
+        return (bits_ & bit(part)) != 0U;
+    }
+
+    [[nodiscard]] constexpr bool empty() const noexcept
+    {
+        return bits_ == 0U;
+    }
+
+    constexpr DetailsParts& operator|=(DetailsParts const& that) noexcept
+    {
+        bits_ |= that.bits_;
+        return *this;
+    }
+
+    [[nodiscard]] constexpr bool operator==(DetailsParts const&) const noexcept = default;
+
+private:
+    [[nodiscard]] static constexpr uint8_t bit(DetailsPart const part) noexcept
+    {
+        return static_cast<uint8_t>(1U << static_cast<unsigned>(part));
+    }
+
+    uint8_t bits_ = 0U;
+};
+
 // What a details dialog shows: some of the session's torrents, kept fresh with the
 // details key sets, and the dialog's edits to them that the session has yet to answer.
 // Knows no widgets: `changed` says when the view redraws, and `edits_pending()`
@@ -118,7 +175,7 @@ class TorrentDetails
 public:
     using Ids = TorrentList::Ids;
 
-    // how often the shown torrents' `DetailStats` are fetched
+    // how often the shown torrents' changing fields are fetched
     static constexpr auto PollInterval = std::chrono::seconds{ 2 };
 
     // Starts polling. `timer_maker` makes the poll timer here and is not kept.
@@ -190,12 +247,17 @@ public:
         return !std::empty(pending_);
     }
 
-    // Tells the view to redraw what reads `fields`. Fires with:
-    // - the fields that a fetch changed in the shown torrents;
-    // - every field when a shown torrent leaves the list, and when the last pending edit is answered;
-    // - every field at each poll, since text relative to the current time goes stale on its own.
+    // The part the view shows now, e.g. its current tab. Its peers and trackers cost the
+    // session the most to send, so a poll asks for each only while its part is shown.
+    // Until a view says, a poll asks for everything.
+    void show_part(DetailsPart part);
+
+    // Tells the view which parts to redraw. Fires with:
+    // - the parts that show the fields a fetch changed in the shown torrents;
+    // - every part when a shown torrent leaves the list, and when the last pending edit is answered;
+    // - the info and trackers at each poll, since their text relative to the current time goes stale on its own.
     // A slot may destroy this object.
-    sigslot::signal<TorrentFieldSet const&> changed;
+    sigslot::signal<DetailsParts> changed;
 
 private:
     [[nodiscard]] static constexpr tr_quark file_priority_key(tr_priority_t const priority) noexcept
@@ -220,6 +282,7 @@ private:
 
     Session& session_;
     Ids ids_;
+    std::optional<DetailsPart> shown_part_;
     std::vector<Session::Tag> pending_;
     std::unique_ptr<tr::Timer> const timer_;
     sigslot::scoped_connection torrents_connection_;

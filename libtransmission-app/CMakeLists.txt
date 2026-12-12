@@ -10,14 +10,19 @@ target_sources(${LIBNAME}
     PRIVATE
         add-data.cc
         add-data.h
+        add-prompt.cc
+        add-prompt.h
         app.cc
         app.h
+        closing-status.cc
+        closing-status.h
         converters.cc
         converters.h
         dbus-peer-record.cc
         dbus-peer-record.h
         display-modes.h
         duration.h
+        favicon-cache.cc
         favicon-cache.h
         file-tree.cc
         file-tree.h
@@ -45,7 +50,8 @@ target_sources(${LIBNAME}
         remove-prompt.h
         rpc-client.cc
         rpc-client.h
-        rpc-queue.h
+        rpc-whitelist.cc
+        rpc-whitelist.h
         session-poller.cc
         session-poller.h
         session-source.cc
@@ -66,6 +72,7 @@ target_sources(${LIBNAME}
         torrent-icon.h
         torrent-info.cc
         torrent-info.h
+        torrent-keys.cc
         torrent-keys.h
         torrent-list.cc
         torrent-list.h
@@ -87,7 +94,8 @@ target_sources(${LIBNAME}
         units.cc
         units.h
         watch-dir.cc
-        watch-dir.h)
+        watch-dir.h
+        window-presence.h)
 
 target_include_directories(${LIBNAME}
     PUBLIC

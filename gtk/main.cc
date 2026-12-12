@@ -7,7 +7,6 @@
 #include "Macros.h"
 #include "Notify.h"
 #include "Prefs.h"
-#include "Transports.h"
 #include "Utils.h"
 
 #include <libtransmission-app/app.h>

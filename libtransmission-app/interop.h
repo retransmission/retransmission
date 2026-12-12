@@ -105,6 +105,12 @@ public:
     [[nodiscard]] virtual std::unique_ptr<Instance> find_other_instance() = 0;
 };
 
+// The transport this build reaches another instance over: D-Bus, or COM on Windows.
+// Each client defines it in the one transport file its build compiles.
+// `config_dir` is the dir this launch runs on. The D-Bus transport keeps its peer record
+// there, and the COM transport names it in its moniker.
+[[nodiscard]] std::unique_ptr<Transport> make_transport(std::string_view config_dir);
+
 // This process, as a later launch reaches it through a Transport: it answers for the
 // config dir it was launched on. A client adds its window and its way to add a torrent.
 class ThisProcess : public Instance
@@ -119,25 +125,37 @@ private:
     std::string const config_dir_;
 };
 
-// The present-window wire rule, shared by every D-Bus transport. Offer the caller's
-// token through PresentWindowWithToken first; only silence sends the call on to the
-// tokenless PresentWindow, so a client from before the token method still presents, at
-// the price of one unanswered call, and a wedged client costs one extra timeout.
-// The transport supplies the two calls and their argument wiring.
-template<typename CallToken, typename CallPlain>
-[[nodiscard]] Reply present_window_via(
-    std::string_view const activation_token,
-    CallToken const& call_with_token,
-    CallPlain const& call_plain)
+// An instance in another process, reached over a transport.
+// This maps each Instance method onto its wire method in interop-names.h, so every
+// transport sends the same calls with the same arguments. A transport supplies only how
+// one call travels, and description().
+class RemoteInstance : public Instance
 {
-    if (!std::empty(activation_token)) {
-        if (auto const reply = call_with_token(activation_token); reply != Reply::Unanswered) {
-            return reply;
-        }
-    }
+public:
+    // Offers the caller's token through PresentWindowWithToken first. Only silence sends
+    // the call on to the tokenless PresentWindow, so a client from before the token method
+    // still presents, at the price of one unanswered call, and a wedged client costs one
+    // extra timeout.
+    [[nodiscard]] Reply present_window(std::string_view activation_token) override;
 
-    return call_plain();
-}
+    [[nodiscard]] Reply add_metainfo(std::string_view metainfo) override;
+
+    // Empty when the call gets no answer. That covers a release too old to have
+    // ConfigDir(), and a peer that has gone. StartupCoordinator treats the empty answer
+    // as a match. A peer that has really gone answers the intent call Gone, which is
+    // where the launch finds out.
+    [[nodiscard]] std::string config_dir() override;
+
+private:
+    // Calls `method`, whose wire answer is a bool, with `arg` as its one string argument
+    // when it takes one. A failed call or an answer of another type is Unanswered,
+    // unless the transport has the proof of exit that Gone requires.
+    [[nodiscard]] virtual Reply call_bool(std::string_view method, std::optional<std::string_view> arg) = 0;
+
+    // Calls `method`, which takes no argument and answers a string.
+    // Nothing when the call fails or the answer is not a string.
+    [[nodiscard]] virtual std::optional<std::string> call_string(std::string_view method) = 0;
+};
 
 // The one implementation of the canonicalization rule in interop-names.h.
 // Every ConfigDir() answer, every comparison, and every COM moniker item goes through here.

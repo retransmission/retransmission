@@ -9,10 +9,7 @@
 
 #include <fmt/format.h>
 
-#include <QtCore/QUrl>
-
 #include <QtGui/QClipboard>
-#include <QtGui/QDesktopServices>
 
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QMessageBox>
@@ -80,6 +77,8 @@ QString Session::errorText(tr::app::RequestError const& error)
         return Utils::qstringFromUtf8(error.message);
     case Kind::NotATorrent:
         return tr("can't be read as a torrent");
+    case Kind::NotBitTorrent:
+        return tr("This magnet link appears to be intended for something other than BitTorrent.");
     case Kind::NotConnected:
         return tr("not connected to a session");
     case Kind::SessionStopped:
@@ -178,13 +177,4 @@ void Session::onAddReport(AddReport const& report) const
 
         showMessage(QMessageBox::Warning, title, text, use_detail ? detail : QString{});
     }
-}
-
-/***
-****
-***/
-
-void Session::launchWebInterface() const
-{
-    QDesktopServices::openUrl(QUrl{ Utils::qstringFromUtf8(web_client_url()) });
 }

@@ -7,19 +7,22 @@
 
 #include <optional>
 
+#include <QtCore/QRect>
 #include <QtCore/QString>
 
+#include <QtGui/QColor>
 #include <QtGui/QIcon>
 
 #include <QtWidgets/QStyledItemDelegate>
+#include <QtWidgets/QStyleOptionProgressBar>
 
 #include <libtransmission-app/torrent-status.h>
 #include <libtransmission-app/torrent.h>
 
 #include "NativeIcon.h"
 
+class QPainter;
 class QStyle;
-class QStyleOptionProgressBar;
 
 class TorrentDelegate : public QStyledItemDelegate
 {
@@ -48,14 +51,26 @@ protected:
         QIcon icon;
     };
 
+    // how a row paints, from its torrent's look and the view's state
+    struct PaintState {
+        QIcon::Mode icon_mode = QIcon::Normal;
+        QIcon::State icon_state = QIcon::On;
+        QIcon emblem; // the error emblem, or null
+        QIcon::Mode emblem_mode = QIcon::Normal;
+        QColor text_color;
+        QStyleOptionProgressBar bar; // all but its rect and label
+
+        // Paints the torrent's icon, and the emblem at its corner.
+        void paintIcon(QPainter& painter, QIcon const& icon, QRect const& icon_rect, QRect const& emblem_rect) const;
+    };
+
     [[nodiscard]] static Item item(QModelIndex const& index);
 
     [[nodiscard]] QSize margin(QStyle const& style) const;
-    void setProgressBarPercentDone(QStyleOptionViewItem const& option, tr::app::Torrent const& tor) const;
-    [[nodiscard]] QIcon warningEmblem() const
-    {
-        return warning_emblem_;
-    }
+
+    // Fills a selected row's background, and returns how the rest of the row paints.
+    [[nodiscard]] PaintState beginPaint(QPainter& painter, QStyleOptionViewItem const& option, tr::app::RowLook const& look)
+        const;
 
     // Our own overridables
     [[nodiscard]] virtual QSize itemSizeHint(QStyleOptionViewItem const& option, Item const& item) const;
@@ -64,15 +79,6 @@ protected:
     [[nodiscard]] static QString statusString(tr::app::Torrent const& tor);
     [[nodiscard]] static QString progressString(tr::app::Torrent const& tor);
     [[nodiscard]] static QString shortStatusString(tr::app::Torrent const& tor);
-
-    static inline QColor const BlueBack{ "lightgrey" };
-    static inline QColor const BlueBrush{ "steelblue" };
-    static inline QColor const GreenBack{ "darkseagreen" };
-    static inline QColor const GreenBrush{ "forestgreen" };
-    static inline QColor const SilverBack{ "grey" };
-    static inline QColor const SilverBrush{ "silver" };
-
-    mutable QStyleOptionProgressBar progress_bar_style_;
 
 private:
     [[nodiscard]] static QString lineText(tr::app::RowParts const& parts, tr::app::Torrent const& tor);

@@ -7,6 +7,8 @@
 
 #include <algorithm> // std::lexicographical_compare_three_way(), std::ranges::transform()
 #include <compare>
+#include <cstddef> // size_t
+#include <optional>
 #include <iterator> // std::back_inserter(), std::begin(), std::end()
 #include <string_view>
 #include <utility> // std::move()
@@ -72,6 +74,24 @@ PeerListItem::PeerListItem(Torrent const& tor, Peer const& peer)
 PeerKey PeerListItem::key() const
 {
     return { .torrent_id = torrent_id_, .address = peer_.address, .port = peer_.port };
+}
+
+PeerListItem::Cells PeerListItem::cells() const
+{
+    auto const speed = [](tr::Values::Speed const value) {
+        return value.is_zero() ? std::nullopt : std::optional{ value };
+    };
+    auto const count = [](size_t const value) {
+        return value == 0U ? std::nullopt : std::optional{ value };
+    };
+
+    return {
+        .upload_speed = speed(peer_.rate_to_peer),
+        .upload_requests = count(peer_.active_reqs_to_client),
+        .download_speed = speed(peer_.rate_to_client),
+        .download_requests = count(peer_.active_reqs_to_peer),
+        .progress = progress_ == tr::Values::Percent{} ? std::nullopt : std::optional{ progress_ },
+    };
 }
 
 std::weak_ordering PeerListItem::compare(PeerListItem const& that, PeerColumn const column) const

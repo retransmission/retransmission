@@ -69,7 +69,8 @@ public:
 
     void raise() const;
     [[nodiscard]] bool addTorrent(tr::app::AddData add) const;
-    void notifyApp(QString const& title, QString const& body, QStringList const& actions = {}, QVariantMap hints = {}) const;
+    void notifyApp(QString const& title, QString const& body, QStringList const& actions = {}, QVariantMap const& hints = {})
+        const;
 
     // True when this launch found the config dir held by another session.
     // We give way rather than write over the files that session owns.
@@ -135,6 +136,7 @@ private:
     sigslot::scoped_connection close_requested_connection_;
     sigslot::scoped_connection add_prompt_connection_;
     sigslot::scoped_connection add_fetch_connection_;
+    sigslot::scoped_connection closing_progress_connection_;
 };
 
 #define trApp (dynamic_cast<Application*>(Application::instance()))

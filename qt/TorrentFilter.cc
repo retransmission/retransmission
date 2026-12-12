@@ -10,8 +10,6 @@
 
 #include <QtCore/QString>
 
-#include <libtransmission/quark.h>
-
 #include <libtransmission-app/torrent-filter.h>
 #include <libtransmission-app/torrent-sort.h>
 #include <libtransmission-app/torrent.h>
@@ -23,25 +21,32 @@
 using tr::app::Torrent;
 
 TorrentFilter::TorrentFilter(Prefs const& prefs)
-    : prefs_{ prefs }
+    : sorter_{ prefs }
     , filter_{ prefs, [](std::string_view const text) { return Utils::qstringFromUtf8(text).toCaseFolded().toStdString(); } }
 {
-    connect(&prefs_, qOverload<tr_quark>(&Prefs::changed), this, &TorrentFilter::onPrefChanged);
-    connect(&refilter_timer_, &QTimer::timeout, this, &TorrentFilter::refilter);
+    collator_.setCaseSensitivity(Qt::CaseInsensitive);
+
+    refilter_timer_.setSingleShot(true);
+    connect(&refilter_timer_, &QTimer::timeout, this, &TorrentFilter::invalidate);
 
     setDynamicSortFilter(true);
-
-    refilter();
+    sort(0, Qt::AscendingOrder); // `sorter_` reverses the order itself
 }
 
 /***
 ****
 ***/
 
-void TorrentFilter::onPrefChanged(tr_quark const key)
+void TorrentFilter::setSourceModel(QAbstractItemModel* const source_model)
 {
-    if (key == TR_KEY_sort_mode || key == TR_KEY_sort_reversed) {
-        refilterSoon();
+    QSortFilterProxyModel::setSourceModel(source_model);
+    setSourceFields();
+}
+
+void TorrentFilter::setSourceFields()
+{
+    if (auto* const model = qobject_cast<TorrentModel*>(sourceModel()); model != nullptr) {
+        model->setProxyFields(sorter_.fields() | filter_.fields());
     }
 }
 
@@ -49,16 +54,8 @@ void TorrentFilter::refilterSoon()
 {
     // debounces batched prefs changes
     if (!refilter_timer_.isActive()) {
-        refilter_timer_.setSingleShot(true);
         refilter_timer_.start(50);
     }
-}
-
-void TorrentFilter::refilter()
-{
-    sort_mode_ = prefs_.get<SortMode>(TR_KEY_sort_mode);
-    invalidate();
-    sort(0, prefs_.get<bool>(TR_KEY_sort_reversed) ? Qt::AscendingOrder : Qt::DescendingOrder);
 }
 
 /***
@@ -71,20 +68,12 @@ bool TorrentFilter::lessThan(QModelIndex const& left, QModelIndex const& right) 
     auto const& a = *model->data(left, TorrentModel::TorrentRole).value<Torrent const*>();
     auto const& b = *model->data(right, TorrentModel::TorrentRole).value<Torrent const*>();
 
-    auto val = tr::app::compare_torrents(a, b, sort_mode_);
-
-    if (val == 0) {
+    return sorter_.compare(a, b, [model, &left, &right, this] {
         // the model caches the names as QStrings
-        auto const a_name = model->data(left, Qt::DisplayRole).toString();
-        auto const b_name = model->data(right, Qt::DisplayRole).toString();
-        val = 0 <=> QString::compare(a_name, b_name, Qt::CaseInsensitive);
-    }
-
-    if (val == 0) {
-        val = a.hash() <=> b.hash();
-    }
-
-    return val < 0;
+        return collator_.compare(
+                   model->data(left, Qt::DisplayRole).toString(),
+                   model->data(right, Qt::DisplayRole).toString()) <=> 0;
+    }) < 0;
 }
 
 /***

@@ -41,6 +41,7 @@
 #include <gtkmm/cellrenderertext.h>
 #include <gtkmm/checkbutton.h>
 #include <gtkmm/combobox.h>
+#include <gtkmm/entry.h>
 #include <gtkmm/label.h>
 #include <gtkmm/liststore.h>
 #include <gtkmm/notebook.h>
@@ -50,7 +51,6 @@
 #include <gtkmm/textview.h>
 #include <gtkmm/tooltip.h>
 #include <gtkmm/treemodel.h>
-#include <gtkmm/treemodelfilter.h>
 #include <gtkmm/treemodelsort.h>
 #include <gtkmm/treerowreference.h>
 #include <gtkmm/treeview.h>
@@ -85,7 +85,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits> // std::is_floating_point_v
-#include <unordered_map>
+#include <utility> // std::pair
 #include <variant>
 
 using namespace std::literals;
@@ -258,8 +258,8 @@ public:
 
     void set_torrents(std::vector<tr_torrent_id_t> const& torrent_ids);
 
-    // redraws the tabs that show `fields`, or closes the dialog once its torrents are gone
-    void refresh(tr::app::TorrentFieldSet const& fields = tr::app::Torrent::all_fields());
+    // redraws `parts`, or closes the dialog once its torrents are gone
+    void refresh(tr::app::DetailsParts const& parts = tr::app::DetailsParts::all());
 
 private:
     void info_page_init(Glib::RefPtr<Gtk::Builder> const& builder);
@@ -272,7 +272,8 @@ private:
     bool onPeerViewQueryTooltip(int x, int y, bool keyboard_tip, Glib::RefPtr<Gtk::Tooltip> const& tooltip);
     void onMorePeerInfoToggled();
 
-    bool trackerVisibleFunc(Gtk::TreeModel::const_iterator const& iter);
+    [[nodiscard]] Gtk::TreeModel::iterator tracker_iter(size_t row) const;
+    void show_tracker_row(Gtk::TreeModel::iterator const& iter, size_t row);
     void refresh_tracker_buttons();
 
     void on_tracker_list_add_button_clicked();
@@ -294,7 +295,7 @@ private:
     void refreshPeerList(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshWebseedList(std::vector<tr::app::Torrent const*> const& torrents);
 
-    [[nodiscard]] std::vector<tr::app::TrackerRef> selected_trackers() const;
+    [[nodiscard]] std::vector<size_t> selected_tracker_rows() const;
 
 private:
     DetailsDialog& dialog_;
@@ -357,17 +358,16 @@ private:
     Gtk::TreeView* peer_view_ = nullptr;
     Gtk::CheckButton* more_peer_details_check_ = nullptr;
 
-    Glib::RefPtr<Gtk::ListStore> tracker_store_;
-    std::unordered_map<std::string, Gtk::TreeRowReference> tracker_hash_;
-    Glib::RefPtr<Gtk::TreeModelFilter> trackers_filtered_;
+    Glib::RefPtr<Gtk::ListStore> tracker_store_; // follows `trackers_.rows()`
     Gtk::Button* add_tracker_button_ = nullptr;
     Gtk::Button* edit_trackers_button_ = nullptr;
     Gtk::Button* remove_tracker_button_ = nullptr;
     Gtk::TreeView* tracker_view_ = nullptr;
     Gtk::CheckButton* scrape_check_ = nullptr;
     Gtk::CheckButton* all_check_ = nullptr;
-    tr::app::TrackerEditor remove_trackers_{ *core_ };
-    sigslot::scoped_connection trackers_removed_tag_;
+    tr::app::TrackerRows trackers_{ *core_, details_, prefs_ };
+    bool name_tracker_rows_ = false; // with several torrents, each row names its own
+    std::array<sigslot::scoped_connection, 4U> tracker_tags_;
 
     FileList* file_list_ = nullptr;
     Gtk::Label* file_label_ = nullptr;
@@ -846,23 +846,24 @@ using SortIter = IF_GTKMM4(Gtk::TreeModel::const_iterator, Gtk::TreeModel::itera
 void set_peer_row(Gtk::TreeModel::iterator const& iter, tr::app::PeerListItem const& item)
 {
     auto const& peer = item.peer();
+    auto const cells = item.cells();
 
-    auto const count_string = [](size_t const count) {
-        return count > 0U ? std::to_string(count) : std::string{};
+    auto const count_string = [](std::optional<size_t> const count) {
+        return count ? std::to_string(*count) : std::string{};
     };
-    auto const speed_string = [](Speed const& speed) {
-        return speed.is_zero() ? std::string{} : speed.to_string();
+    auto const speed_string = [](std::optional<Speed> const& speed) {
+        return speed ? speed->to_string() : std::string{};
     };
 
     (*iter)[peer_cols.item] = &item;
     (*iter)[peer_cols.address] = peer.address;
     (*iter)[peer_cols.client] = std::string{ peer.client_name.sv() };
     (*iter)[peer_cols.encryption_stock_id] = peer.is_encrypted ? "lock" : "";
-    (*iter)[peer_cols.progress_string] = item.progress().to_whole_string();
-    (*iter)[peer_cols.upload_request_count_string] = count_string(peer.active_reqs_to_client);
-    (*iter)[peer_cols.download_request_count_string] = count_string(peer.active_reqs_to_peer);
-    (*iter)[peer_cols.download_rate_string] = speed_string(peer.rate_to_client);
-    (*iter)[peer_cols.upload_rate_string] = speed_string(peer.rate_to_peer);
+    (*iter)[peer_cols.progress_string] = cells.progress ? cells.progress->to_whole_string() : std::string{};
+    (*iter)[peer_cols.upload_request_count_string] = count_string(cells.upload_requests);
+    (*iter)[peer_cols.download_request_count_string] = count_string(cells.download_requests);
+    (*iter)[peer_cols.download_rate_string] = speed_string(cells.download_speed);
+    (*iter)[peer_cols.upload_rate_string] = speed_string(cells.upload_speed);
     (*iter)[peer_cols.flags] = peer.flags;
 }
 
@@ -906,28 +907,22 @@ void DetailsDialog::Impl::refreshPeerList(std::vector<tr::app::Torrent const*> c
 {
     auto const& store = peer_store_;
 
-    for (auto const* const tor : torrents) {
-        for (auto const& peer : tor->peers()) {
-            auto item = tr::app::PeerListItem{ *tor, peer };
-            auto const key = item.key();
-            peer_rows_.add_or_update(
-                key,
-                [&] {
-                    auto row = PeerRow{ .ref = {}, .item = std::make_unique<tr::app::PeerListItem>(std::move(item)) };
-                    auto const iter = store->append();
-                    row.ref = Gtk::TreeRowReference{ store, store->get_path(iter) };
-                    set_peer_row(iter, *row.item);
-                    return row;
-                },
-                [&](PeerRow& row) {
-                    *row.item = std::move(item);
-                    set_peer_row(store->get_iter(row.ref.get_path()), *row.item);
-                });
-        }
-    }
-
-    // erases each row before its item goes
-    peer_rows_.remove_unseen([&store](PeerRow const& row) { store->erase(store->get_iter(row.ref.get_path())); });
+    tr::app::refresh_peer_rows(
+        peer_rows_,
+        torrents,
+        [&store](tr::app::PeerListItem item) {
+            auto row = PeerRow{ .ref = {}, .item = std::make_unique<tr::app::PeerListItem>(std::move(item)) };
+            auto const iter = store->append();
+            row.ref = Gtk::TreeRowReference{ store, store->get_path(iter) };
+            set_peer_row(iter, *row.item);
+            return row;
+        },
+        [&store](PeerRow& row, tr::app::PeerListItem item) {
+            *row.item = std::move(item);
+            set_peer_row(store->get_iter(row.ref.get_path()), *row.item);
+        },
+        // erases each row before its item goes
+        [&store](PeerRow const& row) { store->erase(store->get_iter(row.ref.get_path())); });
 }
 
 void DetailsDialog::Impl::refreshWebseedList(std::vector<tr::app::Torrent const*> const& torrents)
@@ -1311,52 +1306,59 @@ class TrackerModelColumns : public Gtk::TreeModelColumnRecord
 public:
     TrackerModelColumns() noexcept
     {
-        add(torrent_id);
         add(text);
-        add(is_backup);
-        add(announce);
         add(favicon);
-        add(was_updated);
-        add(key);
     }
 
-    Gtk::TreeModelColumn<tr_torrent_id_t> torrent_id;
     Gtk::TreeModelColumn<Glib::ustring> text;
-    Gtk::TreeModelColumn<bool> is_backup;
-    Gtk::TreeModelColumn<std::string> announce;
     Gtk::TreeModelColumn<Glib::RefPtr<Gdk::Pixbuf>> favicon;
-    Gtk::TreeModelColumn<bool> was_updated;
-    Gtk::TreeModelColumn<std::string> key;
 };
 
 TrackerModelColumns const tracker_cols;
 
 } // namespace
 
-bool DetailsDialog::Impl::trackerVisibleFunc(Gtk::TreeModel::const_iterator const& iter)
+Gtk::TreeModel::iterator DetailsDialog::Impl::tracker_iter(size_t const row) const
 {
-    /* show all */
-    if (all_check_->get_active()) {
-        return true;
+    auto children = tracker_store_->children();
+    if (row >= children.size()) {
+        return children.end();
     }
 
-    /* don't show the backups... */
-    return !iter->get_value(tracker_cols.is_backup);
+    // a ListStore finds a row by its path in O(log n), where stepping an iterator to it is O(n)
+    auto path = Gtk::TreeModel::Path{};
+    path.push_back(static_cast<int>(row));
+    return tracker_store_->get_iter(path);
 }
 
-std::vector<tr::app::TrackerRef> DetailsDialog::Impl::selected_trackers() const
+void DetailsDialog::Impl::show_tracker_row(Gtk::TreeModel::iterator const& iter, size_t const row)
 {
-    auto refs = std::vector<tr::app::TrackerRef>{};
+    auto const& [torrent_id, tracker] = trackers_.rows()[row];
+    auto const* const tor = name_tracker_rows_ ? core_->torrents().find(torrent_id) : nullptr;
+
+    auto gstr = std::ostringstream{};
+    buildTrackerSummary(
+        gstr,
+        tor != nullptr ? std::string_view{ tor->name() } : ""sv,
+        tracker,
+        scrape_check_->get_active(),
+        dialog_.get_direction());
+    (*iter)[tracker_cols.text] = gstr.str();
+    (*iter)[tracker_cols.favicon] = core_->favicon_cache().find(tracker.sitename.sv());
+}
+
+std::vector<size_t> DetailsDialog::Impl::selected_tracker_rows() const
+{
+    auto rows = std::vector<size_t>{};
     if (auto const iter = tracker_view_->get_selection()->get_selected(); iter) {
-        refs.push_back(
-            { .torrent_id = iter->get_value(tracker_cols.torrent_id), .announce = iter->get_value(tracker_cols.announce) });
+        rows.push_back(static_cast<size_t>(tracker_store_->get_path(iter).front()));
     }
-    return refs;
+    return rows;
 }
 
 void DetailsDialog::Impl::refresh_tracker_buttons()
 {
-    auto const actions = tr::app::tracker_actions(details_.torrents(), selected_trackers(), remove_trackers_.pending());
+    auto const actions = trackers_.actions(selected_tracker_rows());
     add_tracker_button_->set_sensitive(actions.add);
     edit_trackers_button_->set_sensitive(actions.edit != nullptr);
     remove_tracker_button_->set_sensitive(actions.remove);
@@ -1364,68 +1366,8 @@ void DetailsDialog::Impl::refresh_tracker_buttons()
 
 void DetailsDialog::Impl::refreshTracker(std::vector<tr::app::Torrent const*> const& torrents)
 {
-    std::ostringstream gstr;
-    auto& hash = tracker_hash_;
-    auto const& store = tracker_store_;
-    bool const showScrape = scrape_check_->get_active();
-
-    // the key to find a tracker's row
-    auto const row_key = [](tr::app::Torrent const& tor, tr::app::TrackerStat const& tracker) {
-        return fmt::format("{:d}\t{:d}\t{:s}", tor.id(), tracker.tier, tracker.announce.sv());
-    };
-
-    /* step 2: mark all the trackers in the list as not-updated */
-    for (auto& row : store->children()) {
-        row[tracker_cols.was_updated] = false;
-    }
-
-    /* step 3: add / update trackers */
-    for (auto const* const tor : torrents) {
-        for (auto const& tracker : tor->tracker_stats()) {
-            auto const key = row_key(*tor, tracker);
-            if (!hash.contains(key)) {
-                // if we didn't have that row, add it
-                auto const iter = store->append();
-                (*iter)[tracker_cols.torrent_id] = tor->id();
-                (*iter)[tracker_cols.announce] = std::string{ tracker.announce.sv() };
-                (*iter)[tracker_cols.key] = key;
-
-                hash.try_emplace(key, Gtk::TreeRowReference(store, store->get_path(iter)));
-            }
-        }
-    }
-
-    /* step 4: update the rows */
-    // with several torrents, each row names its own
-    auto const name_rows = std::size(torrents) > 1;
-    for (auto const* const tor : torrents) {
-        auto const summary_name = name_rows ? std::string_view{ tor->name() } : ""sv;
-        for (auto const& tracker : tor->tracker_stats()) {
-            auto const iter = store->get_iter(hash.at(row_key(*tor, tracker)).get_path());
-
-            // update the row
-            gstr.str({});
-            buildTrackerSummary(gstr, summary_name, tracker, showScrape, dialog_.get_direction());
-            (*iter)[tracker_cols.text] = gstr.str();
-            (*iter)[tracker_cols.is_backup] = tracker.is_backup;
-            (*iter)[tracker_cols.favicon] = core_->favicon_cache().find(tracker.sitename.sv());
-            (*iter)[tracker_cols.was_updated] = true;
-        }
-    }
-
-    /* step 5: remove trackers that have disappeared */
-    if (auto iter = store->children().begin(); iter) {
-        while (iter) {
-            if (iter->get_value(tracker_cols.was_updated)) {
-                ++iter;
-            } else {
-                auto const key = iter->get_value(tracker_cols.key);
-                hash.erase(key);
-                iter = store->erase(iter);
-            }
-        }
-    }
-
+    name_tracker_rows_ = std::size(torrents) > 1U;
+    trackers_.refresh();
     refresh_tracker_buttons();
 }
 
@@ -1443,15 +1385,12 @@ void DetailsDialog::Impl::onScrapeToggled()
     tr_quark const key = TR_KEY_show_tracker_scrapes;
     bool const value = scrape_check_->get_active();
     core_->set_pref(key, value);
-    refresh();
+    refresh(tr::app::DetailsParts{ tr::app::DetailsPart::Trackers });
 }
 
 void DetailsDialog::Impl::onBackupToggled()
 {
-    tr_quark const key = TR_KEY_show_backup_trackers;
-    bool const value = all_check_->get_active();
-    core_->set_pref(key, value);
-    refresh();
+    core_->set_pref(TR_KEY_show_backup_trackers, all_check_->get_active());
 }
 
 namespace
@@ -1594,15 +1533,14 @@ void DetailsDialog::Impl::on_tracker_list_add_button_clicked()
 
 void DetailsDialog::Impl::on_edit_trackers()
 {
-    if (auto const* const tor = tr::app::tracker_actions(details_.torrents(), {}, remove_trackers_.pending()).edit;
-        tor != nullptr) {
+    if (auto const* const tor = trackers_.actions({}).edit; tor != nullptr) {
         TrackersDialog::open(dialog_, core_, TrackerTextForm::Mode::Edit, std::span{ &tor, 1U });
     }
 }
 
 void DetailsDialog::Impl::on_tracker_list_remove_button_clicked()
 {
-    if (remove_trackers_.send(tr::app::plan_tracker_remove(core_->torrents(), selected_trackers()))) {
+    if (trackers_.remove(selected_tracker_rows())) {
         refresh_tracker_buttons();
     }
 }
@@ -1621,11 +1559,7 @@ void DetailsDialog::Impl::tracker_page_init(Glib::RefPtr<Gtk::Builder> const& /*
     int const pad = (GUI_PAD + GUI_PAD_BIG) / 2;
 
     tracker_store_ = Gtk::ListStore::create(tracker_cols);
-
-    trackers_filtered_ = Gtk::TreeModelFilter::create(tracker_store_);
-    trackers_filtered_->set_visible_func(sigc::mem_fun(*this, &Impl::trackerVisibleFunc));
-
-    tracker_view_->set_model(trackers_filtered_);
+    tracker_view_->set_model(tracker_store_);
     setup_item_view_button_event_handling(
         *tracker_view_,
         [this](guint /*button*/, TrGdkModifierType /*state*/, double view_x, double view_y, bool context_menu_requested) {
@@ -1662,7 +1596,13 @@ void DetailsDialog::Impl::tracker_page_init(Glib::RefPtr<Gtk::Builder> const& /*
     add_tracker_button_->signal_clicked().connect(sigc::mem_fun(*this, &Impl::on_tracker_list_add_button_clicked));
     edit_trackers_button_->signal_clicked().connect(sigc::mem_fun(*this, &Impl::on_edit_trackers));
     remove_tracker_button_->signal_clicked().connect(sigc::mem_fun(*this, &Impl::on_tracker_list_remove_button_clicked));
-    trackers_removed_tag_ = remove_trackers_.done.connect_scoped(&Impl::on_trackers_removed, this);
+    tracker_tags_ = {
+        trackers_.row_inserted.connect_scoped(
+            [this](size_t const row) { show_tracker_row(tracker_store_->insert(tracker_iter(row)), row); }),
+        trackers_.row_changed.connect_scoped([this](size_t const row) { show_tracker_row(tracker_iter(row), row); }),
+        trackers_.row_removed.connect_scoped([this](size_t const row) { tracker_store_->erase(tracker_iter(row)); }),
+        trackers_.removed().connect_scoped(&Impl::on_trackers_removed, this),
+    };
 
     scrape_check_->set_active(prefs_.get<bool>(TR_KEY_show_tracker_scrapes));
     scrape_check_->signal_toggled().connect(sigc::mem_fun(*this, &Impl::onScrapeToggled));
@@ -1675,9 +1615,9 @@ void DetailsDialog::Impl::tracker_page_init(Glib::RefPtr<Gtk::Builder> const& /*
 *****  DIALOG
 ****/
 
-void DetailsDialog::Impl::refresh(tr::app::TorrentFieldSet const& fields)
+void DetailsDialog::Impl::refresh(tr::app::DetailsParts const& parts)
 {
-    using tr::app::Torrent;
+    using tr::app::DetailsPart;
 
     auto const torrents = details_.torrents();
 
@@ -1687,22 +1627,22 @@ void DetailsDialog::Impl::refresh(tr::app::TorrentFieldSet const& fields)
         return;
     }
 
-    if ((fields & Torrent::fields<TR_KEY_name>()).any()) {
+    if (parts.contains(DetailsPart::Title)) {
         refreshTitle(torrents);
     }
-    if ((fields & tr::app::TorrentInfo::Fields).any()) {
+    if (parts.contains(DetailsPart::Info)) {
         refreshInfo(torrents);
     }
-    if ((fields & Torrent::fields<TR_KEY_peers, TR_KEY_webseeds_ex>()).any()) {
+    if (parts.contains(DetailsPart::Peers)) {
         refreshPeers(torrents);
     }
-    if ((fields & Torrent::fields<TR_KEY_tracker_stats>()).any()) {
+    if (parts.contains(DetailsPart::Trackers)) {
         refreshTracker(torrents);
     }
-    if ((fields & Torrent::fields<TR_KEY_files>()).any()) {
+    if (parts.contains(DetailsPart::Files)) {
         refreshFiles();
     }
-    if ((fields & tr::app::TorrentOptions::Fields).any()) {
+    if (parts.contains(DetailsPart::Options)) {
         refreshOptions();
     }
 }
@@ -1842,19 +1782,35 @@ DetailsDialog::Impl::Impl(
 
     details_changed_tag_ = details_.changed.connect_scoped(&Impl::refresh, this);
 
+    // the details learn which page is shown
+    using tr::app::DetailsPart;
+    auto const page_parts = std::array{
+        std::pair{ gtr_get_widget<Gtk::Widget>(builder, "info_page_layout"), DetailsPart::Info },
+        std::pair{ gtr_get_widget<Gtk::Widget>(builder, "peers_page_layout"), DetailsPart::Peers },
+        std::pair{ gtr_get_widget<Gtk::Widget>(builder, "trackers_page_layout"), DetailsPart::Trackers },
+        std::pair{ gtr_get_widget<Gtk::Widget>(builder, "files_page_layout"), DetailsPart::Files },
+        std::pair{ gtr_get_widget<Gtk::Widget>(builder, "options_page_layout"), DetailsPart::Options },
+    };
+    auto const show_page = [this, page_parts](Gtk::Widget const* const page) {
+        for (auto const& [page_widget, part] : page_parts) {
+            if (page_widget == page) {
+                details_.show_part(part);
+            }
+        }
+    };
+
     auto* const n = gtr_get_widget<Gtk::Notebook>(builder, "dialog_pages");
     n->set_current_page(static_cast<int>(last_page_));
-    n->signal_switch_page().connect([](Gtk::Widget* /*page*/, guint page_number) { last_page_ = page_number; });
+    show_page(n->get_nth_page(n->get_current_page()));
+    n->signal_switch_page().connect([show_page](Gtk::Widget* const page, guint const page_number) {
+        last_page_ = page_number;
+        show_page(page);
+    });
 }
 
 void DetailsDialog::set_torrents(std::vector<tr_torrent_id_t> const& ids)
 {
     impl_->set_torrents(ids);
-}
-
-void DetailsDialog::refresh()
-{
-    impl_->refresh();
 }
 
 void DetailsDialog::Impl::set_torrents(std::vector<tr_torrent_id_t> const& ids)

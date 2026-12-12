@@ -17,6 +17,8 @@
 #include <QtWidgets/QMainWindow>
 #include <QtWidgets/QSystemTrayIcon>
 
+#include <libtransmission-app/closing-status.h>
+#include <libtransmission-app/torrent-actions.h>
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/transfer-stats.h>
 
@@ -55,6 +57,9 @@ public:
     // While the session closes, the tray icon says `message` and offers nothing to do.
     void setShuttingDown(QString const& message);
 
+    // Replaces that message with what the close is waiting for.
+    void setClosingStatus(tr::app::ClosingStatus const& status);
+
     [[nodiscard]] constexpr QSystemTrayIcon& trayIcon() noexcept
     {
         return tray_icon_;
@@ -65,30 +70,15 @@ public:
     // compositor may leave the window unfocused. See tr::interop::activation_token().
     void presentWindow(QString const& activation_token = {});
 
+    // Runs `action` on the selected torrents, if the selection enables it.
+    void runTorrentAction(tr::app::TorrentAction action);
+
 public slots:
-    void startAll();
-    void startSelected();
-    void startSelectedNow();
-    void pauseAll();
-    void pauseSelected();
-    void removeSelected();
-    void deleteSelected();
-    void verifySelected();
-    void queueMoveTop();
-    void queueMoveUp();
-    void queueMoveDown();
-    void queueMoveBottom();
-    void reannounceSelected();
-
-    void setToolbarVisible(bool visible);
-    void setFilterbarVisible(bool visible);
-    void setStatusbarVisible(bool visible);
-    void setCompactView(bool visible);
-
     void openSession();
 
 protected:
     // QWidget
+    void closeEvent(QCloseEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dropEvent(QDropEvent* event) override;
@@ -98,7 +88,6 @@ protected:
 
 private slots:
     void addTorrents(QStringList const& filenames);
-    void copyMagnetLinkToClipboard();
     void newTorrent();
     void onNetworkResponse();
     void onRefreshTimer();
@@ -106,23 +95,19 @@ private slots:
     void onStatsModeChanged(QAction const* action);
     void openAbout();
     void openDonate() const;
-    void openFolder();
     void openHelp() const;
     void openPreferences();
-    void openProperties();
     void openStats();
     void openTorrent();
     void openURL();
     void refreshPref(tr_quark key);
-    void removeTorrents(bool delete_files);
-    void setLocation();
-    void setSortAscendingPref(bool b);
     void toggleSpeedMode();
-    void toggleWindows(bool do_show);
+    void toggleWindow();
     void trayActivated(QSystemTrayIcon::ActivationReason reason);
 
 private:
     [[nodiscard]] tr::app::TorrentList::Ids getSelectedTorrents() const;
+    void removeTorrents(tr::app::TorrentList::Ids ids, bool delete_files);
     void updateNetworkLabel();
     void refreshSoon(int fields);
 

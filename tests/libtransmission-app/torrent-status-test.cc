@@ -17,6 +17,7 @@
 #include <libtransmission/values.h>
 
 #include "libtransmission-app/prefs.h"
+#include "libtransmission-app/torrent-icon.h"
 #include "libtransmission-app/torrent-status.h"
 #include "libtransmission-app/torrent.h"
 
@@ -24,6 +25,7 @@
 #include "torrent-get-helpers.h"
 
 using namespace std::literals;
+using tr::app::RowLook;
 using tr::app::RowPart;
 using tr::app::RowParts;
 using tr::app::Torrent;
@@ -35,6 +37,7 @@ using tr::Values::Ratio;
 using tr::Values::Storage;
 using Phrase = TorrentStatus::Phrase;
 using ProgressPhrase = TorrentProgress::Phrase;
+using Tone = RowLook::Tone;
 
 namespace tr::app
 {
@@ -57,6 +60,17 @@ void PrintTo(TorrentProgress const& progress, std::ostream* const os)
         << progress.size.base_quantity() << ", percent " << progress.percent.to_string() << ", uploaded "
         << progress.uploaded.base_quantity() << ", ratio " << progress.ratio.to_string() << ", seed ratio "
         << progress.seed_ratio.to_string() << " }";
+}
+
+void PrintTo(RowLook::Tone const tone, std::ostream* const os)
+{
+    *os << static_cast<int>(tone);
+}
+
+void PrintTo(RowLook const& look, std::ostream* const os)
+{
+    *os << "{ tone " << static_cast<int>(look.tone) << ", bar " << look.bar.to_string() << ", dimmed " << look.dimmed
+        << ", error " << look.error << " }";
 }
 } // namespace tr::app
 
@@ -548,6 +562,58 @@ TEST_F(AppTorrentStatusTest, aPausedTorrentsLinesShowItsStatusAndProgress)
     EXPECT_EQ(RowParts{ RowPart::CompactStatus }, tr::app::compact_line(tor));
 }
 
+// --- row_look()
+
+TEST_F(AppTorrentStatusTest, aRowsToneFollowsTheActivity)
+{
+    for (
+        auto const& [activity, tone] : { std::pair{ TR_STATUS_STOPPED, Tone::Idle },
+                                         std::pair{ TR_STATUS_CHECK_WAIT, Tone::Idle },
+                                         std::pair{ TR_STATUS_CHECK, Tone::Idle },
+                                         std::pair{ TR_STATUS_DOWNLOAD_WAIT, Tone::Idle },
+                                         std::pair{ TR_STATUS_DOWNLOAD, Tone::Downloading },
+                                         std::pair{ TR_STATUS_SEED_WAIT, Tone::Idle },
+                                         std::pair{ TR_STATUS_SEED, Tone::Seeding } }) {
+        auto const look = tr::app::row_look(make_torrent(has_metadata(), status(activity)));
+        EXPECT_EQ(tone, look.tone);
+        EXPECT_EQ(activity == TR_STATUS_STOPPED, look.dimmed);
+    }
+
+    auto tor = make_torrent(has_metadata(), status(TR_STATUS_STOPPED));
+    auto const changed = tor.update(make_row(1, status(TR_STATUS_SEED)));
+    EXPECT_TRUE((changed & tr::app::RowToneFields).any());
+    EXPECT_TRUE((changed & tr::app::RowDimmedFields).any());
+}
+
+TEST_F(AppTorrentStatusTest, aSeedsBarFillsTowardItsGoal)
+{
+    auto tor = make_torrent(
+        has_metadata(),
+        status(TR_STATUS_SEED),
+        seed_ratio_mode(TR_RATIOLIMIT_SINGLE),
+        kv(TR_KEY_seed_ratio_limit, 2.0),
+        kv(TR_KEY_size_when_done, int64_t{ 300 }),
+        kv(TR_KEY_left_until_done, int64_t{ 0 }),
+        kv(TR_KEY_upload_ratio, 0.5));
+
+    EXPECT_TRUE(tor.percent_done().is_complete());
+    EXPECT_EQ((RowLook{ .tone = Tone::Seeding, .bar = Percent{ 1U, 4U } }), tr::app::row_look(tor));
+
+    auto const changed = tor.update(make_row(1, kv(TR_KEY_upload_ratio, 1.0)));
+    EXPECT_EQ((Percent{ 1U, 2U }), tr::app::row_look(tor).bar);
+    EXPECT_TRUE((changed & tr::app::RowBarFields).any());
+}
+
+TEST_F(AppTorrentStatusTest, aRowShowsItsError)
+{
+    auto tor = make_torrent(has_metadata(), status(TR_STATUS_DOWNLOAD));
+    EXPECT_FALSE(tr::app::row_look(tor).error);
+
+    auto const changed = tor.update(make_row(1, error(tr_stat::Error::LocalError)));
+    EXPECT_TRUE(tr::app::row_look(tor).error);
+    EXPECT_TRUE((changed & tr::app::RowErrorFields).any());
+}
+
 // --- activity_status()
 
 TEST_F(AppTorrentStatusTest, theActivityPhraseNamesEachActivity)
@@ -586,4 +652,24 @@ TEST_F(AppTorrentStatusTest, torrentsDoingDifferentThingsHaveNoActivityPhrase)
 
     EXPECT_EQ(std::nullopt, tr::app::activity_status(std::vector<Torrent const*>{ &downloading, &seeding }));
     EXPECT_EQ(std::nullopt, tr::app::activity_status(std::vector<Torrent const*>{}));
+}
+
+TEST_F(AppTorrentStatusTest, rowFieldsCoverEveryPartOfARowButNoDetailsTab)
+{
+    using tr::app::TorrentRowFields;
+
+    auto const covers = [](tr::app::TorrentFieldSet const& fields) {
+        return (TorrentRowFields & fields) == fields;
+    };
+    EXPECT_TRUE(covers(tr::app::CompactLineFields));
+    EXPECT_TRUE(covers(tr::app::ProgressLineFields));
+    EXPECT_TRUE(covers(tr::app::StatusLineFields));
+    EXPECT_TRUE(covers(tr::app::TorrentIconFields));
+    EXPECT_TRUE(covers(Torrent::activity_percent_done_fields()));
+
+    // a details dialog's poll leaves the rows alone
+    EXPECT_FALSE(
+        (TorrentRowFields &
+         Torrent::fields<TR_KEY_activity_date, TR_KEY_file_stats, TR_KEY_peers, TR_KEY_tracker_stats, TR_KEY_webseeds_ex>())
+            .any());
 }

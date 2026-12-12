@@ -5,15 +5,13 @@
 
 #pragma once
 
-#include <memory>
-#include <variant>
-
 #include <sigslot/signal.hpp>
 
 #include <QtCore/QString>
 #include <QtCore/QTimer>
 
 #include <libtransmission-app/add-data.h>
+#include <libtransmission-app/add-prompt.h>
 
 #include "BaseDialog.h"
 #include "ui_OptionsDialog.h"
@@ -36,11 +34,11 @@ public:
 private slots:
     void onAccepted();
 
-    void onSourceChanged();
     void onDestinationChanged();
 
 private:
     void reload();
+    void updateAcceptButton();
     void setDestinationWidget(bool is_local);
     void updateRecentPaths();
     void updateWidgetsLocality();
@@ -49,15 +47,13 @@ private:
     [[nodiscard]] QString destination() const;
     void clearSource();
 
-    tr::app::AddData add_;
-
     QTimer edit_timer_;
     Session& session_;
+    tr::app::AddPrompt prompt_;
     Ui::OptionsDialog ui_ = {};
-    QString submitted_source_; // the source edit's text when it last named a source
-    std::shared_ptr<std::monostate const> resolving_; // the current source's `resolve_add()` token
 
     sigslot::scoped_connection type_changed_connection_;
     sigslot::scoped_connection recent_paths_connection_;
-    sigslot::scoped_connection stopped_connection_;
+    sigslot::scoped_connection prompt_changed_connection_;
+    sigslot::scoped_connection prompt_ended_connection_;
 };

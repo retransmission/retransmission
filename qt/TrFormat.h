@@ -8,7 +8,6 @@
 #include <array>
 #include <concepts>
 #include <limits>
-#include <locale>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -60,10 +59,6 @@ template<std::integral T>
 
     return static_cast<int>(n);
 }
-
-// The locale that {fmt} uses for "L" fields.
-// It formats numbers with QLocale{}, so they match QString::arg("%L1").
-[[nodiscard]] std::locale const& fmtLocale();
 
 // Splits `translation` around its `name` field, e.g. into a spin box's prefix and suffix.
 // A translation without exactly that one field is ignored in favor of `source`.

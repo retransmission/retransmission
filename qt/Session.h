@@ -37,9 +37,6 @@ public:
     // why a request failed, in words
     [[nodiscard]] static QString errorText(tr::app::RequestError const& error);
 
-public slots:
-    void launchWebInterface() const;
-
 signals:
     void networkResponse();
 

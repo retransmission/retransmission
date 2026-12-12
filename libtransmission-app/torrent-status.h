@@ -17,10 +17,12 @@
 #include "libtransmission/quark.h"
 #include "libtransmission/values.h"
 
+#include "libtransmission-app/torrent-icon.h"
 #include "libtransmission-app/torrent.h"
 
-// The sentences that describe a torrent in a torrent row and in a details dialog.
-// Each client maps a phrase to its own sentence, filled from the fields that phrase names.
+// The sentences that describe a torrent in a torrent row and in a details dialog, and the row's look.
+// Each client maps a phrase to its own sentence, filled from the fields that phrase names,
+// and a look to its own colours.
 
 namespace tr::app
 {
@@ -157,6 +159,26 @@ using RowParts = small::max_size_vector<RowPart, 3>;
 // then the time left if `shows_time_left()`.
 [[nodiscard]] RowParts compact_line(Torrent const& tor);
 
+// How a torrent's row looks apart from its text. Each client picks the colours.
+struct RowLook {
+    // the progress bar's colour
+    enum class Tone : uint8_t {
+        Idle, // stopped, verifying or queued
+        Downloading,
+        Seeding,
+    };
+
+    Tone tone = {};
+    // NOLINTNEXTLINE(readability-redundant-member-init): lets designated initializers omit it
+    tr::Values::Percent bar = {}; // the bar's fill, and its label if it has one: `Torrent::activity_percent_done()`
+    bool dimmed = false; // paused
+    bool error = false; // the text takes the error colour, except in a selected row
+
+    [[nodiscard]] constexpr bool operator==(RowLook const&) const noexcept = default;
+};
+
+[[nodiscard]] RowLook row_look(Torrent const& tor);
+
 // The state that a details dialog shows for `torrents`: one of `Paused`, `SeedingComplete`,
 // the queued phrases, `Verifying`, `Downloading` or `Seeding`.
 // Stopped torrents are `SeedingComplete` only if every one is finished.
@@ -202,5 +224,23 @@ inline constexpr auto ProgressLineFields = TorrentProgressFields | ShowsTimeLeft
 inline constexpr auto StatusLineFields = TorrentStatusFields | TransferIndicatorFields;
 
 inline constexpr auto CompactLineFields = TransferIndicatorFields | CompactTorrentStatusFields | ShowsTimeLeftFields;
+
+// the fields that `row_look()` reads for each member
+inline constexpr auto RowToneFields = Torrent::fields<TR_KEY_status>();
+inline constexpr auto RowBarFields = Torrent::activity_percent_done_fields();
+inline constexpr auto RowDimmedFields = Torrent::fields<TR_KEY_status>();
+inline constexpr auto RowErrorFields = Torrent::fields<TR_KEY_error>();
+
+// The fields a torrent's row in the main window reads, full or compact: its icon, its name,
+// its lines, and its look. A view repaints a row when one of them changes.
+inline constexpr auto TorrentRowFields = TorrentIconFields |
+    CompactLineFields |
+    ProgressLineFields |
+    StatusLineFields |
+    RowToneFields |
+    RowBarFields |
+    RowDimmedFields |
+    RowErrorFields |
+    Torrent::fields<TR_KEY_name>();
 
 } // namespace tr::app

@@ -24,7 +24,6 @@
 #include "Application.h"
 #include "Prefs.h"
 #include "RpcClient.h"
-#include "Transports.h"
 #include "Utils.h"
 
 using namespace std::string_view_literals;
@@ -216,7 +215,7 @@ int tr_main(int argc, char** argv)
     config_dir = Utils::qstringFromUtf8(config_dir_str);
     auto startup_coordinator = std::make_unique<tr::interop::StartupCoordinator>(
         config_dir_str,
-        tr::interop::make_transport(config_dir));
+        tr::interop::make_transport(config_dir_str));
     // -r/-p/-u/-w name a session on another host, which is not this config dir's instance at all.
     // These are read into prefs further down, past the point a handed-over launch returns from.
     // `minimized` is not among them. It chooses how our own window opens, which is moot

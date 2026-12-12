@@ -242,25 +242,35 @@ TEST_F(AppSessionTest, importingSettingsIgnoresAppPrefs)
 // a response without it keeps the info from before.
 TEST_F(AppSessionTest, importingSettingsReadsBlocklistInfo)
 {
-    EXPECT_FALSE(session_.blocklist_size().has_value());
-    EXPECT_FALSE(session_.blocklist_date().has_value());
+    using Updated = Session::BlocklistInfo::Updated;
+    auto changes = 0;
+    auto const connection = session_.blocklist_info_changed.connect_scoped([&changes] { ++changes; });
+    EXPECT_FALSE(session_.blocklist_info().rule_count.has_value());
+    EXPECT_EQ(Updated::Unknown, session_.blocklist_info().updated);
 
     auto settings = tr_variant::Map{ 2U };
     settings.insert_or_assign(TR_KEY_blocklist_size, 42);
     settings.insert_or_assign(TR_KEY_blocklist_date, 1700000000);
     session_.import_session_settings(settings);
     session_.import_session_settings(tr_variant::Map{});
+    EXPECT_EQ(1, changes);
 
-    EXPECT_EQ(session_.blocklist_size(), 42);
+    auto const& info = session_.blocklist_info();
+    EXPECT_EQ(info.rule_count, 42);
+    EXPECT_EQ(Updated::At, info.updated);
     // Compare the counts, not the sys_seconds.
     // Printing a sys_seconds on failure needs std::to_chars for floating point, which old macOS lacks.
-    auto const date = session_.blocklist_date();
-    ASSERT_TRUE(date.has_value());
-    EXPECT_EQ(date->time_since_epoch().count(), 1700000000);
+    EXPECT_EQ(info.updated_at.time_since_epoch().count(), 1700000000);
+
+    settings.insert_or_assign(TR_KEY_blocklist_date, 0);
+    session_.import_session_settings(settings);
+    EXPECT_EQ(Updated::Never, session_.blocklist_info().updated);
+    EXPECT_EQ(2, changes);
 
     session_.clear_session_info();
-    EXPECT_FALSE(session_.blocklist_size().has_value());
-    EXPECT_FALSE(session_.blocklist_date().has_value());
+    EXPECT_FALSE(session_.blocklist_info().rule_count.has_value());
+    EXPECT_EQ(Updated::Unknown, session_.blocklist_info().updated);
+    EXPECT_EQ(3, changes);
 }
 
 // The recent download folders are the session's, so a forgotten session, or one that doesn't
@@ -2151,12 +2161,18 @@ TEST_F(AppSessionLifecycleTest, canOpenTheWebClientWhereOneIsServed)
     auto settings = offline_settings(sandbox_dir());
     settings.insert_or_assign(TR_KEY_rpc_enabled, false);
     tr::settings::save(tr_sessionGetSettingsFilename(sandbox_dir()), settings);
+    auto changes = 0;
+    auto const tag = session_.web_client_changed.connect_scoped([&changes] { ++changes; });
+
     session_.start();
     EXPECT_FALSE(session_.can_open_web_client());
+    EXPECT_LT(0, std::exchange(changes, 0));
     prefs_.set(TR_KEY_rpc_enabled, true);
     EXPECT_TRUE(session_.can_open_web_client());
+    EXPECT_LT(0, std::exchange(changes, 0));
     session_.stop();
     ASSERT_TRUE(pump_until_closed());
+    EXPECT_LT(0, std::exchange(changes, 0));
 
     // the pref is the embedded session's, so it says nothing about a remote one
     prefs_.set(TR_KEY_rpc_enabled, false);
@@ -2811,7 +2827,7 @@ TEST_F(AppSessionLifecycleTest, aBlocklistUpdateReportsTheRuleCountAndRefreshesT
     EXPECT_EQ(2, changes);
     EXPECT_EQ(std::vector<int64_t>{ 42 }, updated_);
     EXPECT_TRUE(std::empty(failed_));
-    EXPECT_EQ(42, session_.blocklist_size());
+    EXPECT_EQ(42, session_.blocklist_info().rule_count);
 }
 
 TEST_F(AppSessionLifecycleTest, aBlocklistUpdateErrorReportsItsMessage)
@@ -3285,8 +3301,8 @@ TEST_F(AppSessionLifecycleTest, stopForgetsTheSessionsInfoAndTorrents)
     auto const updated_connection = session_.session_updated.connect_scoped([&updates] { ++updates; });
     session_.refresh_session_info();
     ASSERT_TRUE(loop_.pump_until([&updates] { return updates > 0; }));
-    EXPECT_EQ(42, session_.blocklist_size());
-    EXPECT_TRUE(session_.blocklist_date().has_value());
+    EXPECT_EQ(42, session_.blocklist_info().rule_count);
+    EXPECT_EQ(Session::BlocklistInfo::Updated::At, session_.blocklist_info().updated);
     EXPECT_EQ("9.9.9"sv, session_.session_version());
 
     auto row = make_row(1, kv(TR_KEY_name, "kept"sv));
@@ -3295,8 +3311,7 @@ TEST_F(AppSessionLifecycleTest, stopForgetsTheSessionsInfoAndTorrents)
 
     session_.stop();
     EXPECT_EQ(1, stops_);
-    EXPECT_FALSE(session_.blocklist_size().has_value());
-    EXPECT_FALSE(session_.blocklist_date().has_value());
+    EXPECT_EQ(Session::BlocklistInfo{}, session_.blocklist_info());
     EXPECT_TRUE(std::empty(session_.session_version()));
     EXPECT_EQ(0U, session_.torrents().size());
 }
@@ -3323,6 +3338,11 @@ TEST_F(AppSessionLifecycleTest, aPortTestReportsEachProtocol)
     EXPECT_EQ(3, changes);
     EXPECT_EQ(Status::Open, session_.port_status(TR_AF_INET));
     EXPECT_EQ(Status::Open, session_.port_status(TR_AF_INET6));
+
+    // the two agree, so a UI shows one status
+    auto const summary = session_.port_status_summary();
+    EXPECT_EQ(Status::Open, summary.ipv4);
+    EXPECT_FALSE(summary.ipv6.has_value());
 }
 
 TEST_F(AppSessionLifecycleTest, aClosedPortAndAnErrorEachHaveAStatus)

@@ -48,7 +48,6 @@
 
 #include "libtransmission-app/prefs.h"
 #include "libtransmission-app/rpc-client.h"
-#include "libtransmission-app/rpc-queue.h"
 #include "libtransmission-app/startup-coordinator.h"
 #include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent-list.h"
@@ -154,6 +153,10 @@ Session::Session(std::string config_dir, Prefs& prefs, RpcClient& rpc, tr_torren
             forget_port_status();
         }
 
+        if (key == TR_KEY_rpc_enabled) {
+            web_client_changed();
+        }
+
         if (prefs_is_core(key) && !importing_settings_) {
             sync_pref_to_session(key);
         }
@@ -209,6 +212,7 @@ void Session::start_remote()
 
     forget_port_status(); // this session's port is untested
     source_changed();
+    web_client_changed();
 }
 
 namespace
@@ -233,7 +237,7 @@ void create_download_dirs(tr_session const* const session)
 void Session::start_embedded(bool const paused)
 {
     if (is_closing()) {
-        start_after_close_ = PendingStart{ .paused = paused };
+        start_after_close_ = paused;
         return;
     }
 
@@ -278,6 +282,7 @@ void Session::start_embedded(bool const paused)
 
     forget_port_status(); // this session's port is untested
     source_changed();
+    web_client_changed();
 }
 
 void Session::stop()
@@ -340,6 +345,7 @@ void Session::stop_session()
     cumulative_stats_ = {};
     stats_updated();
     stopped();
+    web_client_changed();
 }
 
 void Session::clear_caches()
@@ -455,7 +461,7 @@ void Session::wait_for_close()
     if (shutting_down_) {
         finish_shut_down();
     } else if (auto const pending = std::exchange(start_after_close_, {})) {
-        start_embedded(pending->paused);
+        start_embedded(*pending);
     }
 }
 
@@ -563,6 +569,33 @@ void Session::send(
 
 // --- torrents
 
+// Only `All` lets the reply remove by absence.
+struct Session::TorrentScope {
+    enum class Kind : uint8_t {
+        All,
+        RecentlyActive,
+        Listed,
+    };
+
+    Kind kind = Kind::All;
+    Ids ids; // `Listed` only; never empty
+
+    [[nodiscard]] static TorrentScope all() noexcept;
+    [[nodiscard]] static TorrentScope recently_active() noexcept;
+
+    // `Listed` for `ids` as a toolkit hands them over, in selection order and
+    // maybe with repeats; nullopt when none are left, so there is nothing to send
+    [[nodiscard]] static std::optional<TorrentScope> of(Ids ids) noexcept;
+
+    [[nodiscard]] constexpr TorrentList::Coverage coverage() const noexcept
+    {
+        return kind == Kind::All ? TorrentList::Coverage::Complete : TorrentList::Coverage::Partial;
+    }
+
+    // sets `ids`: omitted for `All`, "recently_active", or the list
+    void add_to(tr_variant::Map& params) const;
+};
+
 Session::TorrentScope Session::TorrentScope::all() noexcept
 {
     return {};
@@ -664,14 +697,11 @@ void Session::send_torrent_verb(tr_quark const method, TorrentScope scope)
     auto params = tr_variant::Map{ 1U };
     scope.add_to(params);
 
-    RpcQueue::create()
-        .add([this, method, params = std::move(params)](RpcClient::ResponseFunc done) mutable {
-            send(method, std::move(params), std::move(done));
-        })
-        .add([this, scope = std::move(scope)](RpcClient::ResponseFunc done) {
-            fetch_torrents(TorrentKeySet::MainStats, scope, std::move(done));
-        })
-        .run();
+    send(method, std::move(params), [this, scope = std::move(scope)](RpcResponse const& response) {
+        if (response.success()) {
+            fetch_torrents(TorrentKeySet::MainStats, scope);
+        }
+    });
 }
 
 void Session::send_torrent_verb(tr_quark const method, Ids ids)
@@ -826,21 +856,18 @@ void Session::rename_torrent_path(Ids ids, std::string old_path, std::string new
         .error = {},
     };
 
-    RpcQueue::create()
-        .add(
-            [this, params = std::move(params)](RpcClient::ResponseFunc done) mutable {
-                send_for_session(TR_KEY_torrent_rename_path, std::move(params), std::move(done));
-            },
-            [this, failure = std::move(failure)](RpcResponse const& response) mutable {
-                if (response.error) {
-                    failure.error = *response.error;
-                    torrent_rename_failed(failure);
-                }
-            })
-        .add([this, scope = std::move(*scope)](RpcClient::ResponseFunc done) {
-            fetch_torrents(TorrentKeySet::Rename, scope, std::move(done));
-        })
-        .run();
+    send_for_session(
+        TR_KEY_torrent_rename_path,
+        std::move(params),
+        [this, scope = std::move(*scope), failure = std::move(failure)](RpcResponse const& response) mutable {
+            if (response.error) {
+                failure.error = *response.error;
+                torrent_rename_failed(failure);
+                return;
+            }
+
+            fetch_torrents(TorrentKeySet::Rename, scope);
+        });
 }
 
 // --- adding torrents
@@ -956,6 +983,20 @@ void Session::resolve_add(
 
             schedule_add_report();
         });
+}
+
+void Session::report_unrecognized_add(std::string_view const text)
+{
+    if (shutting_down_) {
+        return;
+    }
+
+    // `AddData` takes a magnet link only with a BitTorrent hash
+    auto const url = tr_urlParse(text);
+    auto const is_magnet = url && url->scheme == "magnet"sv;
+    auto const kind = is_magnet ? RequestError::Kind::NotBitTorrent : RequestError::Kind::NotATorrent;
+    add_report_.failed.emplace_back(std::string{ text }, RequestError{ .kind = kind });
+    schedule_add_report();
 }
 
 std::optional<AddData> Session::drop_unless_promptable(AddData add)
@@ -1150,27 +1191,28 @@ Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params)
     }
 
     auto const tag = next_tag_++;
-    auto const result = std::make_shared<SetResult>();
 
-    // the re-fetch step takes the chain's `done`, so `finally` runs after its reply is applied
-    RpcQueue::create()
-        .add(
-            [this, params = std::move(params)](RpcClient::ResponseFunc done) mutable {
-                send(TR_KEY_torrent_set, std::move(params), std::move(done));
-            },
-            [result](RpcResponse const& response) { result->error = response.error; })
-        .add([this, scope = std::move(*scope)](RpcClient::ResponseFunc done) {
-            fetch_torrents(TorrentKeySet::DetailStats, scope, std::move(done));
-        })
-        .finally([this, tag, result] { torrent_set_done(tag, *result); })
-        .run();
+    // `torrent_set_done` fires after the re-fetch is applied, so a listener reads the new values
+    send(TR_KEY_torrent_set, std::move(params), [this, tag, scope = std::move(*scope)](RpcResponse const& response) {
+        if (!response.success()) {
+            torrent_set_done(tag, SetResult{ .error = response.error });
+            return;
+        }
+
+        fetch_torrents(TorrentKeySet::DetailStats, scope, [this, tag](RpcResponse const& /*fetched*/) {
+            torrent_set_done(tag, SetResult{});
+        });
+    });
 
     return tag;
 }
 
 // --- session stats
 
-void Session::load_stats(tr_variant::Map const& map, tr_session_stats& stats)
+namespace
+{
+// reads one `session_stats` map, e.g. `current_stats`, into `stats`
+void load_stats(tr_variant::Map const& map, tr_session_stats& stats)
 {
     static constexpr auto Fields = std::tuple{
         tr::serializer::Field<&tr_session_stats::downloadedBytes>{ TR_KEY_downloaded_bytes },
@@ -1183,6 +1225,7 @@ void Session::load_stats(tr_variant::Map const& map, tr_session_stats& stats)
 
     stats.ratio = tr::Values::Ratio{ stats.uploadedBytes, stats.downloadedBytes };
 }
+} // namespace
 
 void Session::refresh_session_stats()
 {
@@ -1315,6 +1358,16 @@ void Session::test_port()
     }
 }
 
+void Session::clear_session_info()
+{
+    session_version_.clear();
+    probed_id_.reset();
+    if (blocklist_info_ != BlocklistInfo{}) {
+        blocklist_info_ = {};
+        blocklist_info_changed();
+    }
+}
+
 void Session::forget_port_status()
 {
     port_status_.fill(PortStatus::Unknown);
@@ -1438,12 +1491,19 @@ void Session::import_session_settings(tr_variant::Map const& settings)
         }
     }
 
+    auto blocklist = blocklist_info_;
     if (auto const size = settings.value_if<int64_t>(TR_KEY_blocklist_size)) {
-        blocklist_size_ = size;
+        blocklist.rule_count = size;
     }
 
     if (auto const date = settings.value_if<int64_t>(TR_KEY_blocklist_date)) {
-        blocklist_date_ = std::chrono::sys_seconds{ std::chrono::seconds{ *date } };
+        blocklist.updated = *date == 0 ? BlocklistInfo::Updated::Never : BlocklistInfo::Updated::At;
+        blocklist.updated_at = std::chrono::sys_seconds{ std::chrono::seconds{ *date } };
+    }
+
+    if (blocklist != blocklist_info_) {
+        blocklist_info_ = blocklist;
+        blocklist_info_changed();
     }
 
     import_recent_paths(settings);
@@ -1542,6 +1602,7 @@ void Session::set_session_type(std::optional<Type> const type)
         update_sleep_inhibit();
         update_nap_inhibit();
         type_changed();
+        web_client_changed();
     }
 }
 

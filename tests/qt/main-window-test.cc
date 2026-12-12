@@ -8,9 +8,10 @@
 
 #include <QAbstractItemView>
 #include <QApplication>
+#include <QCloseEvent>
 #include <QLabel>
-#include <QMetaObject>
 #include <QPointer>
+#include <QSystemTrayIcon>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -18,6 +19,8 @@
 
 #include <libtransmission/quark.h>
 
+#include <libtransmission-app/closing-status.h>
+#include <libtransmission-app/torrent-actions.h>
 #include <libtransmission-app/torrent-list.h>
 
 #include "DetailsDialog.h"
@@ -38,12 +41,15 @@ class MainWindowTest : public QObject
     Q_OBJECT
 
 private slots:
-    void presentsAWindowThatStartedInTheTray();
+    void presentsAWindowHiddenInTheTray();
     void presentsAWindowThatIsAlreadyShowing();
+    void opensOnScreenWhenNoTrayShowsTheIcon();
+    void closingQuitsWhenNoTrayShowsTheIcon();
     void placesTheActivationTokenWhereTheWaylandBackendLooks();
     void namesTheDaemonItIsConnectedTo();
     void aRemovePromptClosesWhenTheSessionStops();
     void theDetailsDialogClosesWhenTheSessionStops();
+    void theTrayIconSaysWhatTheCloseIsWaitingFor();
 
 private:
     // Built per test so neither one inherits the other's window state.
@@ -52,7 +58,7 @@ private:
             : prefs{ config_dir }
             , session{ config_dir, prefs, rpc }
             , model{ session.torrents() }
-            , window{ session, prefs, model, /*minimized=*/true }
+            , window{ session, prefs, model, /*minimized=*/false }
         {
         }
 
@@ -64,14 +70,15 @@ private:
     };
 };
 
-void MainWindowTest::presentsAWindowThatStartedInTheTray()
+void MainWindowTest::presentsAWindowHiddenInTheTray()
 {
     auto dir = QTemporaryDir{};
     QVERIFY(dir.isValid());
 
     auto client = std::make_unique<Client>(dir.path());
 
-    // `minimized` starts the client with no window on screen at all.
+    // as a tray icon's click leaves it: no window on screen at all
+    client->window.hide();
     QVERIFY(!client->window.isVisible());
 
     client->window.presentWindow();
@@ -94,6 +101,48 @@ void MainWindowTest::presentsAWindowThatIsAlreadyShowing()
     client->window.presentWindow();
     QVERIFY(client->window.isVisible());
     QVERIFY(!client->window.isMinimized());
+}
+
+// A window hidden behind a tray icon that no tray shows could never come back.
+void MainWindowTest::opensOnScreenWhenNoTrayShowsTheIcon()
+{
+    if (QSystemTrayIcon::isSystemTrayAvailable()) {
+        QSKIP("this desktop has a tray to show the icon");
+    }
+
+    auto dir = QTemporaryDir{};
+    QVERIFY(dir.isValid());
+
+    auto prefs = Prefs{ dir.path() };
+    prefs.set(TR_KEY_show_notification_area_icon, true);
+    auto rpc = RpcClient{};
+    auto session = Session{ dir.path(), prefs, rpc };
+    auto model = TorrentModel{ session.torrents() };
+    auto const window = MainWindow{ session, prefs, model, /*minimized=*/true };
+
+    QVERIFY(window.isVisible());
+}
+
+void MainWindowTest::closingQuitsWhenNoTrayShowsTheIcon()
+{
+    if (QSystemTrayIcon::isSystemTrayAvailable()) {
+        QSKIP("this desktop has a tray to show the icon");
+    }
+
+    auto dir = QTemporaryDir{};
+    QVERIFY(dir.isValid());
+
+    auto client = std::make_unique<Client>(dir.path());
+    client->prefs.set(TR_KEY_show_notification_area_icon, true);
+    QVERIFY(!QApplication::quitOnLastWindowClosed());
+
+    // the event that close() sends, without the hide that follows
+    auto event = QCloseEvent{};
+    QApplication::sendEvent(&client->window, &event);
+    QVERIFY(event.isAccepted());
+    QVERIFY(QApplication::quitOnLastWindowClosed());
+
+    QApplication::setQuitOnLastWindowClosed(false);
 }
 
 // The Wayland backend takes the token from this environment variable during
@@ -136,7 +185,6 @@ void MainWindowTest::namesTheDaemonItIsConnectedTo()
     client->prefs.set(TR_KEY_remote_session_port, 9092);
     client->session.start();
 
-    // The window starts in the tray, so ask whether the label would show with it.
     QVERIFY(label->isVisibleTo(&client->window));
     QTRY_VERIFY(client->window.windowTitle().endsWith(QStringLiteral(" - [::1]:9092")));
 
@@ -180,7 +228,7 @@ void MainWindowTest::aRemovePromptClosesWhenTheSessionStops()
         }
     });
 
-    client->window.removeSelected();
+    client->window.runTorrentAction(tr::app::TorrentAction::Remove);
 
     QVERIFY(stopped_while_asking);
     QVERIFY(!left_open);
@@ -194,13 +242,50 @@ void MainWindowTest::theDetailsDialogClosesWhenTheSessionStops()
 
     auto client = std::make_unique<Client>(dir.path());
 
-    QVERIFY(QMetaObject::invokeMethod(&client->window, "openProperties"));
+    client->session.torrents().update(
+        make_args(make_list(make_row(1))),
+        tr::app::TorrentList::Coverage::Partial,
+        std::time(nullptr));
+
+    auto* const view = client->window.findChild<QAbstractItemView*>(QStringLiteral("listView"));
+    QVERIFY(view != nullptr);
+    if (view == nullptr) {
+        return;
+    }
+    view->selectAll();
+
+    client->window.runTorrentAction(tr::app::TorrentAction::Properties);
     auto const dialog = QPointer<DetailsDialog>{ client->window.findChild<DetailsDialog*>() };
     QVERIFY(!dialog.isNull());
 
     client->session.stop();
 
     QTRY_VERIFY(dialog.isNull());
+}
+
+// While the session closes, every window is hidden, so the tray icon's tip is all the user sees.
+void MainWindowTest::theTrayIconSaysWhatTheCloseIsWaitingFor()
+{
+    using Status = tr::app::ClosingStatus;
+
+    auto dir = QTemporaryDir{};
+    QVERIFY(dir.isValid());
+
+    auto client = std::make_unique<Client>(dir.path());
+
+    client->window.setClosingStatus(
+        Status{ .headline = Status::Headline::DeletingFiles,
+                .detail = Status::Detail::Removing,
+                .torrent_name = "ISOs",
+                .done = 12U,
+                .total = 30U,
+                .waiting_count = 2U });
+    QCOMPARE(
+        client->window.trayIcon().toolTip(),
+        QStringLiteral("Deleting files…\n'ISOs' — 12 of 30 file(s), and 2 more torrent(s) waiting"));
+
+    client->window.setClosingStatus(Status{});
+    QCOMPARE(client->window.trayIcon().toolTip(), QStringLiteral("Shutting down…"));
 }
 
 } // namespace

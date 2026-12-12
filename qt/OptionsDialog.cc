@@ -5,12 +5,8 @@
 
 #include "OptionsDialog.h"
 
-#include <memory>
-#include <optional>
 #include <utility>
-#include <variant>
 
-#include <QtCore/QFileInfo>
 #include <QtCore/QSignalBlocker>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
@@ -32,8 +28,8 @@
 
 OptionsDialog::OptionsDialog(Session& session, tr::app::AddData addme, tr::app::AddOptions const& preset, QWidget* const parent)
     : BaseDialog{ parent }
-    , add_{ std::move(addme) }
     , session_{ session }
+    , prompt_{ session, std::move(addme) }
 {
     ui_.setupUi(this);
 
@@ -43,19 +39,27 @@ OptionsDialog::OptionsDialog(Session& session, tr::app::AddData addme, tr::app::
     edit_timer_.setSingleShot(true);
     connect(&edit_timer_, &QTimer::timeout, this, &OptionsDialog::onDestinationChanged);
 
-    if (add_.type == tr::app::AddData::Type::File) {
+    auto const source_text = Utils::qstringFromUtf8(prompt_.source_text());
+    if (prompt_.source_field() == tr::app::AddPrompt::SourceField::File) {
         ui_.sourceStack->setCurrentWidget(ui_.sourceButton);
         ui_.sourceButton->setMode(PathButton::FileMode);
         ui_.sourceButton->setTitle(tr("Open a Torrent"));
         ui_.sourceButton->setNameFilter(tr("Torrent Files (*.torrent);;All Files (*.*)"));
-        ui_.sourceButton->setPath(Utils::qstringFromUtf8(add_.source));
-        connect(ui_.sourceButton, &PathButton::pathChanged, this, &OptionsDialog::onSourceChanged);
+        ui_.sourceButton->setPath(source_text);
+        connect(ui_.sourceButton, &PathButton::pathChanged, this, [this](QString const& path) {
+            prompt_.set_source(path.toStdString());
+        });
     } else {
         ui_.sourceStack->setCurrentWidget(ui_.sourceEdit);
-        submitted_source_ = Utils::qstringFromUtf8(add_.readable_name());
-        ui_.sourceEdit->setText(submitted_source_);
+        ui_.sourceEdit->setText(source_text);
         ui_.sourceEdit->selectAll();
-        connect(ui_.sourceEdit, &QLineEdit::editingFinished, this, &OptionsDialog::onSourceChanged);
+        connect(ui_.sourceEdit, &QLineEdit::textEdited, this, [this](QString const& text) {
+            prompt_.edit_source(text.toStdString());
+            updateAcceptButton();
+        });
+        connect(ui_.sourceEdit, &QLineEdit::editingFinished, this, [this] {
+            prompt_.set_source(ui_.sourceEdit->text().toStdString());
+        });
     }
 
     ui_.sourceStack->setFixedHeight(ui_.sourceStack->currentWidget()->sizeHint().height());
@@ -88,18 +92,18 @@ OptionsDialog::OptionsDialog(Session& session, tr::app::AddData addme, tr::app::
     ui_.priorityCombo->setCurrentIndex(ui_.priorityCombo->findData(preset.bandwidth_priority.value_or(TR_PRI_NORMAL)));
 
     ui_.startCheck->setChecked(!preset.paused.value_or(false));
-    ui_.trashCheck->setChecked(add_.trash_source);
+    ui_.trashCheck->setChecked(prompt_.add().trash_source);
 
     setAttribute(Qt::WA_DeleteOnClose);
     // a resolve that lands after the user is done with the dialog must not report a duplicate
-    connect(this, &QDialog::rejected, this, [this] { resolving_.reset(); });
+    connect(this, &QDialog::rejected, this, [this] { prompt_.cancel(); });
     connect(ui_.dialogButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(ui_.dialogButtons, &QDialogButtonBox::accepted, this, &OptionsDialog::onAccepted);
 
     type_changed_connection_ = session_.type_changed.connect_scoped(&OptionsDialog::updateWidgetsLocality, this);
     recent_paths_connection_ = session_.recent_download_paths_changed.connect_scoped(&OptionsDialog::updateRecentPaths, this);
-    // the destination and its recent paths are this session's folders
-    stopped_connection_ = session_.stopped.connect_scoped([this] { reject(); });
+    prompt_changed_connection_ = prompt_.changed.connect_scoped(&OptionsDialog::reload, this);
+    prompt_ended_connection_ = prompt_.ended.connect_scoped([this] { reject(); });
 
     setDestinationWidget(session_.is_local_filesystem());
     reload();
@@ -113,9 +117,17 @@ OptionsDialog::~OptionsDialog() = default;
 
 void OptionsDialog::reload()
 {
+    // a dropped source
+    if (prompt_.add().type == tr::app::AddData::Type::None) {
+        clearSource();
+    }
+
+    ui_.trashCheck->setEnabled(prompt_.can_trash_source());
+    updateAcceptButton();
+
     ui_.filesView->clear();
 
-    auto const files = add_.files();
+    auto const files = prompt_.add().files();
 
     bool const have_files_to_show = !std::empty(files);
 
@@ -124,6 +136,11 @@ void OptionsDialog::reload()
 
     ui_.filesView->update(files);
     ui_.filesView->hideColumn(FileTreeModel::COL_PROGRESS);
+}
+
+void OptionsDialog::updateAcceptButton()
+{
+    ui_.dialogButtons->button(QDialogButtonBox::Open)->setEnabled(prompt_.can_accept());
 }
 
 void OptionsDialog::updateRecentPaths()
@@ -185,50 +202,9 @@ void OptionsDialog::onAccepted()
     options.bandwidth_priority = static_cast<tr_priority_t>(ui_.priorityCombo->currentData().toInt());
     options.set_file_choices(ui_.filesView->files());
 
-    add_.trash_source = ui_.trashCheck->isChecked();
-    resolving_.reset();
-    session_.add_torrent(add_, std::move(options));
-
-    accept();
-}
-
-void OptionsDialog::onSourceChanged()
-{
-    auto add = tr::app::AddData{};
-
-    if (ui_.sourceStack->currentWidget() == ui_.sourceButton) {
-        add = tr::app::AddData{ ui_.sourceButton->path().toStdString() };
-    } else {
-        auto const text = ui_.sourceEdit->text();
-        if (text == submitted_source_) {
-            return;
-        }
-
-        submitted_source_ = text;
-        add = tr::app::AddData{ text.toStdString() };
+    if (prompt_.accept(std::move(options), ui_.trashCheck->isChecked())) {
+        accept();
     }
-
-    add_ = add;
-    reload();
-
-    resolving_.reset();
-    if (add.type == tr::app::AddData::Type::None) {
-        return;
-    }
-
-    // runs only while `resolving_` is this source's token, so `this` is alive
-    resolving_ = std::make_shared<std::monostate const>();
-    session_.resolve_add(std::move(add), resolving_, [this](std::optional<tr::app::AddData> resolved) {
-        if (resolved) {
-            add_ = std::move(*resolved);
-        } else {
-            // dropped: listed already, or not a torrent. The add report tells the user which.
-            add_ = {};
-            clearSource();
-        }
-
-        reload();
-    });
 }
 
 void OptionsDialog::clearSource()
@@ -238,7 +214,6 @@ void OptionsDialog::clearSource()
         ui_.sourceButton->setPath({});
     } else {
         ui_.sourceEdit->clear();
-        submitted_source_.clear();
     }
 }
 

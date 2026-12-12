@@ -20,7 +20,6 @@ target_sources(${TR_NAME}-gtk-lib
         DirMonitor.cc
         DirMonitor.h
         DynamicPropertyStore.h
-        FaviconCache.cc
         FileList.cc
         FileList.h
         FilterBar.cc
@@ -80,7 +79,6 @@ target_sources(${TR_NAME}-gtk-lib
         TorrentFilter.h
         TorrentSorter.cc
         TorrentSorter.h
-        Transports.h
         Utils.cc
         Utils.h)
 
@@ -102,8 +100,7 @@ target_sources(${TR_NAME}-gtk-lib
         ui/gtk3/PrefsDialog.ui
         ui/gtk3/RelocateDialog.ui
         ui/gtk3/SessionDialog.ui
-        ui/gtk3/StatsDialog.ui
-        ui/gtk3/TorrentUrlChooserDialog.ui)
+        ui/gtk3/StatsDialog.ui)
 
 source_group(Ui/GTK3
     REGULAR_EXPRESSION [[ui/gtk3/.*\.ui$]])
@@ -124,8 +121,7 @@ target_sources(${TR_NAME}-gtk-lib
         ui/gtk4/SessionDialog.ui
         ui/gtk4/StatsDialog.ui
         ui/gtk4/TorrentListItemCompact.ui
-        ui/gtk4/TorrentListItemFull.ui
-        ui/gtk4/TorrentUrlChooserDialog.ui)
+        ui/gtk4/TorrentListItemFull.ui)
 
 source_group(Ui/GTK4
     REGULAR_EXPRESSION [[ui/gtk4/.*\.ui$]])
@@ -195,7 +191,7 @@ target_compile_definitions(${TR_NAME}-gtk-lib
         "TR_GTK_ICON_NAME=\"${TR_GTK_ICON_NAME}\""
         TRANSMISSIONLOCALEDIR="${CMAKE_INSTALL_FULL_LOCALEDIR}"
         GETTEXT_PACKAGE="${TR_GETTEXT_DOMAIN}"
-        $<$<BOOL:${ENABLE_UTP}>:WITH_UTP>)
+)
 
 foreach(TGT ${TR_NAME}-gtk-lib ${TR_NAME}-gtk)
     target_compile_options(${TGT}

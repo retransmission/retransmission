@@ -9,17 +9,18 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
-#include <iterator>
 #include <memory>
 #include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include <QtCore/QMimeData>
 #include <QtCore/QProcess> // openSelect() on Windows and macOS
 
 #include <QActionGroup> // unqualified: QtWidgets on Qt5, QtGui on Qt6
 #include <QtGui/QClipboard>
+#include <QtGui/QCloseEvent>
 #include <QtGui/QDesktopServices>
 #include <QtGui/QIcon>
 #include <QtGui/QPainter>
@@ -32,13 +33,15 @@
 
 #include "libtransmission/macros.h"
 #include "libtransmission/magnet-metainfo.h"
-#include "libtransmission/version.h"
 
+#include "libtransmission-app/app.h"
+#include "libtransmission-app/closing-status.h"
 #include "libtransmission-app/limit-menu.h"
 #include "libtransmission-app/open-path.h"
 #include "libtransmission-app/remove-prompt.h"
 #include "libtransmission-app/torrent-actions.h"
 #include "libtransmission-app/torrent.h"
+#include "libtransmission-app/window-presence.h"
 
 #include "AboutDialog.h"
 #include "Application.h"
@@ -59,6 +62,7 @@
 #include "TorrentFilter.h"
 #include "TorrentModel.h"
 #include "TrFormat.h"
+#include "UserMetaType.h"
 #include "Utils.h"
 
 namespace
@@ -66,6 +70,51 @@ namespace
 
 char const* const StatsModeKey = "stats-mode";
 char const* const SortModeKey = "sort-mode";
+
+[[nodiscard]] tr::app::WindowState window_state_of(QWidget const& window)
+{
+    if (!window.isVisible()) {
+        return tr::app::WindowState::Hidden;
+    }
+
+    return window.isMinimized() ? tr::app::WindowState::Minimized : tr::app::WindowState::Shown;
+}
+
+// whether the desktop shows `icon`, so that clicking it can bring back a hidden window
+[[nodiscard]] bool is_shown(QSystemTrayIcon const& icon)
+{
+    return icon.isVisible() && QSystemTrayIcon::isSystemTrayAvailable();
+}
+
+// each action that runs a TorrentAction, which also decides when it's enabled
+[[nodiscard]] auto torrentActionTable(Ui_MainWindow const& ui)
+{
+    using tr::app::TorrentAction;
+
+    auto const table = std::to_array<std::pair<QAction*, TorrentAction>>({
+        { ui.action_Start, TorrentAction::Start },
+        { ui.action_StartNow, TorrentAction::StartNow },
+        { ui.action_Pause, TorrentAction::Pause },
+        { ui.action_Verify, TorrentAction::Verify },
+        { ui.action_Announce, TorrentAction::Reannounce },
+        { ui.action_QueueMoveTop, TorrentAction::QueueMoveTop },
+        { ui.action_QueueMoveUp, TorrentAction::QueueMoveUp },
+        { ui.action_QueueMoveDown, TorrentAction::QueueMoveDown },
+        { ui.action_QueueMoveBottom, TorrentAction::QueueMoveBottom },
+        { ui.action_StartAll, TorrentAction::StartAll },
+        { ui.action_PauseAll, TorrentAction::PauseAll },
+        { ui.action_Remove, TorrentAction::Remove },
+        { ui.action_Delete, TorrentAction::Delete },
+        { ui.action_SetLocation, TorrentAction::SetLocation },
+        { ui.action_Properties, TorrentAction::Properties },
+        { ui.action_DeselectAll, TorrentAction::DeselectAll },
+        { ui.action_OpenFolder, TorrentAction::OpenFolder },
+        { ui.action_CopyMagnetToClipboard, TorrentAction::CopyMagnetLink },
+        { ui.action_SelectAll, TorrentAction::SelectAll },
+    });
+    static_assert(std::tuple_size_v<decltype(table)> == tr::app::TorrentActionCount);
+    return table;
+}
 
 } // namespace
 
@@ -114,24 +163,20 @@ MainWindow::MainWindow(Session& session, Prefs& prefs, TorrentModel& model, bool
     ui_.listView->setAttribute(Qt::WA_MacShowFocusRect, false);
 
     // ui signals
-    connect(ui_.action_Toolbar, &QAction::toggled, this, &MainWindow::setToolbarVisible);
-    connect(ui_.action_Filterbar, &QAction::toggled, this, &MainWindow::setFilterbarVisible);
-    connect(ui_.action_Statusbar, &QAction::toggled, this, &MainWindow::setStatusbarVisible);
-    connect(ui_.action_CompactView, &QAction::toggled, this, &MainWindow::setCompactView);
-    connect(ui_.action_ReverseSortOrder, &QAction::toggled, this, &MainWindow::setSortAscendingPref);
-    connect(ui_.action_Start, &QAction::triggered, this, &MainWindow::startSelected);
-    connect(ui_.action_QueueMoveTop, &QAction::triggered, this, &MainWindow::queueMoveTop);
-    connect(ui_.action_QueueMoveUp, &QAction::triggered, this, &MainWindow::queueMoveUp);
-    connect(ui_.action_QueueMoveDown, &QAction::triggered, this, &MainWindow::queueMoveDown);
-    connect(ui_.action_QueueMoveBottom, &QAction::triggered, this, &MainWindow::queueMoveBottom);
-    connect(ui_.action_StartNow, &QAction::triggered, this, &MainWindow::startSelectedNow);
-    connect(ui_.action_Pause, &QAction::triggered, this, &MainWindow::pauseSelected);
-    connect(ui_.action_Remove, &QAction::triggered, this, &MainWindow::removeSelected);
-    connect(ui_.action_Delete, &QAction::triggered, this, &MainWindow::deleteSelected);
-    connect(ui_.action_Verify, &QAction::triggered, this, &MainWindow::verifySelected);
-    connect(ui_.action_Announce, &QAction::triggered, this, &MainWindow::reannounceSelected);
-    connect(ui_.action_StartAll, &QAction::triggered, this, &MainWindow::startAll);
-    connect(ui_.action_PauseAll, &QAction::triggered, this, &MainWindow::pauseAll);
+    // each view toggle and the pref it sets
+    for (
+        auto const& [action, key] : std::to_array<std::pair<QAction*, tr_quark>>({
+            { ui_.action_Toolbar, TR_KEY_show_toolbar },
+            { ui_.action_Filterbar, TR_KEY_show_filterbar },
+            { ui_.action_Statusbar, TR_KEY_show_statusbar },
+            { ui_.action_CompactView, TR_KEY_compact_view },
+            { ui_.action_ReverseSortOrder, TR_KEY_sort_reversed },
+        })) {
+        connect(action, &QAction::toggled, this, [this, key](bool const checked) { prefs_.set(key, checked); });
+    }
+    for (auto const& [qaction, action] : torrentActionTable(ui_)) {
+        connect(qaction, &QAction::triggered, this, [this, action] { runTorrentAction(action); });
+    }
     connect(ui_.action_OpenFile, &QAction::triggered, this, &MainWindow::openTorrent);
     connect(ui_.action_AddURL, &QAction::triggered, this, &MainWindow::openURL);
     connect(ui_.action_New, &QAction::triggered, this, &MainWindow::newTorrent);
@@ -140,14 +185,11 @@ MainWindow::MainWindow(Session& session, Prefs& prefs, TorrentModel& model, bool
     connect(ui_.action_Donate, &QAction::triggered, this, &MainWindow::openDonate);
     connect(ui_.action_About, &QAction::triggered, this, &MainWindow::openAbout);
     connect(ui_.action_Contents, &QAction::triggered, this, &MainWindow::openHelp);
-    connect(ui_.action_OpenFolder, &QAction::triggered, this, &MainWindow::openFolder);
-    connect(ui_.action_CopyMagnetToClipboard, &QAction::triggered, this, &MainWindow::copyMagnetLinkToClipboard);
-    connect(ui_.action_SetLocation, &QAction::triggered, this, &MainWindow::setLocation);
-    connect(ui_.action_Properties, &QAction::triggered, this, &MainWindow::openProperties);
     connect(ui_.action_SessionDialog, &QAction::triggered, this, &MainWindow::openSession);
-    connect(ui_.listView, &QAbstractItemView::activated, ui_.action_Properties, &QAction::trigger);
-    connect(ui_.action_SelectAll, &QAction::triggered, ui_.listView, &QAbstractItemView::selectAll);
-    connect(ui_.action_DeselectAll, &QAction::triggered, ui_.listView, &QAbstractItemView::clearSelection);
+    // not through the action, which may still be disabled from before the row was selected
+    connect(ui_.listView, &QAbstractItemView::activated, this, [this] {
+        runTorrentAction(tr::app::TorrentAction::Properties);
+    });
     connect(ui_.action_Quit, &QAction::triggered, qApp, &QCoreApplication::quit);
 
     auto refresh_action_sensitivity_soon = [this] {
@@ -214,10 +256,10 @@ MainWindow::MainWindow(Session& session, Prefs& prefs, TorrentModel& model, bool
     tray_icon_.setIcon(QIcon::fromTheme(QStringLiteral(TR_PROJ_APPNAME "-tray-icon"), QApplication::windowIcon()));
 
     connect(&prefs_, qOverload<tr_quark>(&Prefs::changed), this, &MainWindow::refreshPref);
-    connect(ui_.action_ShowMainWindow, &QAction::triggered, this, &MainWindow::toggleWindows);
+    connect(ui_.action_ShowMainWindow, &QAction::triggered, this, &MainWindow::toggleWindow);
     connect(&tray_icon_, &QSystemTrayIcon::activated, this, &MainWindow::trayActivated);
-
-    toggleWindows(!minimized);
+    // closeEvent() decides whether closing the window quits
+    QApplication::setQuitOnLastWindowClosed(false);
 
     initStatusBar();
     auto* filter_bar = new FilterBar{ prefs_, session_.torrents() };
@@ -252,6 +294,12 @@ MainWindow::MainWindow(Session& session, Prefs& prefs, TorrentModel& model, bool
     });
     for (auto const key : InitKeys) {
         refreshPref(key);
+    }
+
+    // after TR_KEY_show_notification_area_icon has shown the tray icon or not
+    auto const asked = minimized ? tr::app::WindowState::Hidden : tr::app::WindowState::Shown;
+    if (tr::app::next_presence(asked, tr::app::WindowEvent::Launch, is_shown(tray_icon_)) == tr::app::WindowPresence::Present) {
+        presentWindow();
     }
 
     auto refresh_status_soon = [this] {
@@ -404,11 +452,6 @@ void MainWindow::onSortModeChanged(QAction const* action)
     prefs_.set(TR_KEY_sort_mode, action->property(SortModeKey).value<SortMode>());
 }
 
-void MainWindow::setSortAscendingPref(bool b)
-{
-    prefs_.set(TR_KEY_sort_reversed, b);
-}
-
 /****
 *****
 ****/
@@ -447,18 +490,6 @@ void MainWindow::openPreferences()
     Utils::openDialog(prefs_dialog_, session_, prefs_, this);
 }
 
-void MainWindow::openProperties()
-{
-    Utils::openDialog(details_dialog_, session_, prefs_, this);
-    details_dialog_->setIds(getSelectedTorrents());
-}
-
-void MainWindow::setLocation()
-{
-    auto* d = new RelocateDialog{ session_, getSelectedTorrents(), this };
-    d->show();
-}
-
 namespace
 {
 #if defined(Q_OS_WIN)
@@ -493,31 +524,6 @@ void openSelect(QString const& path)
 #endif
 } // namespace
 
-void MainWindow::openFolder()
-{
-    auto const selected_torrents = getSelectedTorrents();
-    if (std::size(selected_torrents) != 1U) {
-        return;
-    }
-
-    auto const torrent_id = *selected_torrents.begin();
-    auto const* const tor = model_.list().find(torrent_id);
-    if (tor == nullptr) {
-        return;
-    }
-
-    if (auto const path = tr::app::open_folder_path(session_, *tor); path) {
-        openSelect(Utils::qstringFromUtf8(*path));
-    }
-}
-
-void MainWindow::copyMagnetLinkToClipboard()
-{
-    if (auto const ids = getSelectedTorrents(); !std::empty(ids)) {
-        session_.copyMagnetLinkToClipboard(*std::begin(ids));
-    }
-}
-
 void MainWindow::openStats()
 {
     Utils::openDialog(stats_dialog_, session_, this);
@@ -535,8 +541,7 @@ void MainWindow::openAbout()
 
 void MainWindow::openHelp() const
 {
-    QDesktopServices::openUrl(
-        QUrl{ QStringLiteral(TR_PROJ_URL_HELP "/gtk/%1.%2x").arg(MAJOR_VERSION).arg(MINOR_VERSION / 10) });
+    QDesktopServices::openUrl(QUrl{ QString::fromStdString(tr::app::help_url()) });
 }
 
 /****
@@ -556,6 +561,111 @@ void MainWindow::setShuttingDown(QString const& message)
     tray_icon_.setToolTip(message);
     tray_icon_.contextMenu()->setEnabled(false);
     disconnect(&tray_icon_, &QSystemTrayIcon::activated, this, &MainWindow::trayActivated);
+}
+
+void MainWindow::setClosingStatus(tr::app::ClosingStatus const& status)
+{
+    using Detail = tr::app::ClosingStatus::Detail;
+    using Headline = tr::app::ClosingStatus::Headline;
+
+    auto text = tr("Shutting down…");
+    switch (status.headline) {
+    case Headline::FinishingDiskWrites:
+        text = tr("Finishing disk writes…");
+        break;
+
+    case Headline::MovingFiles:
+        text = tr("Moving files…");
+        break;
+
+    case Headline::DeletingFiles:
+        text = tr("Deleting files…");
+        break;
+
+    case Headline::ClosingConnections:
+        text = tr("Closing connections…");
+        break;
+
+    case Headline::ShuttingDown:
+        break;
+    }
+
+    auto detail = QString{};
+    switch (status.detail) {
+    case Detail::Writing:
+        detail = TR_FORMAT(
+            "Writing '{name}' — {size} remaining",
+            fmt::arg("name", status.torrent_name),
+            fmt::arg("size", Formatter::storageToString(status.bytes_left)));
+        break;
+
+    case Detail::WritingWithOthers:
+        detail = TR_FORMAT_N(
+            "Writing '{name}' and {count:L} more — {size} remaining",
+            status.other_writes,
+            fmt::arg("name", status.torrent_name),
+            fmt::arg("count", status.other_writes),
+            fmt::arg("size", Formatter::storageToString(status.bytes_left)));
+        break;
+
+    case Detail::Moving:
+        detail = TR_FORMAT(
+            "'{name}' to '{path}' — {done} of {total}",
+            fmt::arg("name", status.torrent_name),
+            fmt::arg("path", status.destination),
+            fmt::arg("done", Formatter::storageToString(status.done)),
+            fmt::arg("total", Formatter::storageToString(status.total)));
+        break;
+
+    case Detail::MovingFileOfFiles:
+        detail = TR_FORMAT(
+            "'{name}' to '{path}' — file {file:L} of {files:L}, {done} of {total}",
+            fmt::arg("name", status.torrent_name),
+            fmt::arg("path", status.destination),
+            fmt::arg("file", status.file_number),
+            fmt::arg("files", status.file_count),
+            fmt::arg("done", Formatter::storageToString(status.done)),
+            fmt::arg("total", Formatter::storageToString(status.total)));
+        break;
+
+    case Detail::Removing:
+        detail = TR_FORMAT_N(
+            "'{name}' — {done:L} of {total:L} file(s)",
+            status.total,
+            fmt::arg("name", status.torrent_name),
+            fmt::arg("done", status.done),
+            fmt::arg("total", status.total));
+        break;
+
+    case Detail::TrackersReplied:
+        detail = TR_FORMAT(
+            "Sending upload/download totals to trackers… {replied:L} of {total:L} replied, {time_span} left",
+            fmt::arg("replied", status.done),
+            fmt::arg("total", status.total),
+            fmt::arg("time_span", Formatter::timeToString(status.seconds_left)));
+        break;
+
+    case Detail::None:
+        break;
+    }
+
+    auto const n_waiting = status.waiting_count;
+    if (n_waiting != 0U && detail.isEmpty()) {
+        detail = TR_FORMAT_N("{count:L} more torrent(s) waiting", n_waiting, fmt::arg("count", n_waiting));
+    } else if (n_waiting != 0U) {
+        detail = TR_FORMAT_N(
+            "{status}, and {count:L} more torrent(s) waiting",
+            n_waiting,
+            fmt::arg("status", detail),
+            fmt::arg("count", n_waiting));
+    }
+
+    if (!detail.isEmpty()) {
+        text += QLatin1Char('\n');
+        text += detail;
+    }
+
+    tray_icon_.setToolTip(text);
 }
 
 void MainWindow::refreshSoon(int fields)
@@ -684,29 +794,9 @@ void MainWindow::refreshActionSensitivity()
 {
     auto ids = getSelectedTorrents();
     auto const actions = tr::app::torrent_actions(session_, ids, time(nullptr));
-
-    ui_.action_Verify->setEnabled(actions.verify);
-    ui_.action_Remove->setEnabled(actions.any_selected);
-    ui_.action_Delete->setEnabled(actions.any_selected);
-    ui_.action_Properties->setEnabled(actions.any_selected);
-    ui_.action_DeselectAll->setEnabled(actions.any_selected);
-    ui_.action_SetLocation->setEnabled(actions.any_selected);
-
-    ui_.action_OpenFolder->setEnabled(actions.open_folder);
-    ui_.action_CopyMagnetToClipboard->setEnabled(actions.copy_magnet_link);
-
-    ui_.action_SelectAll->setEnabled(actions.select_all);
-    ui_.action_StartAll->setEnabled(actions.start_all);
-    ui_.action_PauseAll->setEnabled(actions.pause_all);
-    ui_.action_Start->setEnabled(actions.start);
-    ui_.action_StartNow->setEnabled(actions.start_now);
-    ui_.action_Pause->setEnabled(actions.pause);
-    ui_.action_Announce->setEnabled(actions.reannounce);
-
-    ui_.action_QueueMoveTop->setEnabled(actions.any_selected);
-    ui_.action_QueueMoveUp->setEnabled(actions.any_selected);
-    ui_.action_QueueMoveDown->setEnabled(actions.any_selected);
-    ui_.action_QueueMoveBottom->setEnabled(actions.any_selected);
+    for (auto const& [qaction, action] : torrentActionTable(ui_)) {
+        qaction->setEnabled(actions.enabled(action));
+    }
 
     if (!details_dialog_.isNull()) {
         details_dialog_->setIds(std::move(ids));
@@ -778,69 +868,52 @@ tr::app::TorrentList::Ids MainWindow::getSelectedTorrents() const
     return ids;
 }
 
-void MainWindow::startSelected()
+void MainWindow::runTorrentAction(tr::app::TorrentAction const action)
 {
-    session_.start_torrents(getSelectedTorrents());
-}
+    using tr::app::TorrentAction;
 
-void MainWindow::startSelectedNow()
-{
-    session_.start_torrents_now(getSelectedTorrents());
-}
+    auto const run_in_client = [this, action](tr::app::TorrentList::Ids ids) {
+        switch (action) {
+        case TorrentAction::Remove:
+        case TorrentAction::Delete:
+            removeTorrents(std::move(ids), action == TorrentAction::Delete);
+            break;
 
-void MainWindow::pauseSelected()
-{
-    session_.stop_torrents(getSelectedTorrents());
-}
+        case TorrentAction::SetLocation:
+            (new RelocateDialog{ session_, std::move(ids), this })->show();
+            break;
 
-void MainWindow::queueMoveTop()
-{
-    session_.queue_move_top(getSelectedTorrents());
-}
+        case TorrentAction::Properties:
+            Utils::openDialog(details_dialog_, session_, prefs_, this);
+            details_dialog_->setIds(std::move(ids));
+            break;
 
-void MainWindow::queueMoveUp()
-{
-    session_.queue_move_up(getSelectedTorrents());
-}
+        case TorrentAction::DeselectAll:
+            ui_.listView->clearSelection();
+            break;
 
-void MainWindow::queueMoveDown()
-{
-    session_.queue_move_down(getSelectedTorrents());
-}
+        case TorrentAction::OpenFolder:
+            if (auto const* const tor = session_.torrents().find(ids.front()); tor != nullptr) {
+                if (auto const path = tr::app::open_folder_path(session_, *tor); path) {
+                    openSelect(Utils::qstringFromUtf8(*path));
+                }
+            }
+            break;
 
-void MainWindow::queueMoveBottom()
-{
-    session_.queue_move_bottom(getSelectedTorrents());
-}
+        case TorrentAction::CopyMagnetLink:
+            session_.copyMagnetLinkToClipboard(ids.front());
+            break;
 
-void MainWindow::startAll()
-{
-    session_.start_all_torrents();
-}
+        case TorrentAction::SelectAll:
+            ui_.listView->selectAll();
+            break;
 
-void MainWindow::pauseAll()
-{
-    session_.stop_all_torrents();
-}
+        default: // a session verb, which tr::app runs
+            break;
+        }
+    };
 
-void MainWindow::removeSelected()
-{
-    removeTorrents(false);
-}
-
-void MainWindow::deleteSelected()
-{
-    removeTorrents(true);
-}
-
-void MainWindow::verifySelected()
-{
-    session_.verify_torrents(getSelectedTorrents());
-}
-
-void MainWindow::reannounceSelected()
-{
-    session_.reannounce_torrents(getSelectedTorrents());
+    tr::app::run_torrent_action(session_, action, getSelectedTorrents(), time(nullptr), run_in_client);
 }
 
 /**
@@ -856,32 +929,12 @@ void MainWindow::onStatsModeChanged(QAction const* action)
 ***
 **/
 
-void MainWindow::setCompactView(bool visible)
-{
-    prefs_.set(TR_KEY_compact_view, visible);
-}
-
 void MainWindow::toggleSpeedMode()
 {
     auto const key = TR_KEY_alt_speed_enabled;
     auto const checked = !prefs_.get<bool>(key);
     prefs_.set(key, checked);
     alt_speed_action_->setChecked(checked);
-}
-
-void MainWindow::setToolbarVisible(bool visible)
-{
-    prefs_.set(TR_KEY_show_toolbar, visible);
-}
-
-void MainWindow::setFilterbarVisible(bool visible)
-{
-    prefs_.set(TR_KEY_show_filterbar, visible);
-}
-
-void MainWindow::setStatusbarVisible(bool visible)
-{
-    prefs_.set(TR_KEY_show_statusbar, visible);
 }
 
 /**
@@ -897,39 +950,42 @@ void MainWindow::presentWindow(QString const& activation_token)
         qputenv("XDG_ACTIVATION_TOKEN", activation_token.toUtf8());
     }
 
-    toggleWindows(true);
+    if (!isVisible()) {
+        show();
+    }
+
+    if (isMinimized()) {
+        showNormal();
+    }
+
+    raise();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 4, 0)
+    this->activateWindow();
+#else
+    QApplication::setActiveWindow(this);
+#endif
 }
 
-void MainWindow::toggleWindows(bool do_show)
+void MainWindow::toggleWindow()
 {
-    if (!do_show) {
+    auto const presence = tr::app::next_presence(
+        window_state_of(*this),
+        tr::app::WindowEvent::TrayActivated,
+        is_shown(tray_icon_));
+    if (presence == tr::app::WindowPresence::HideToTray) {
         hide();
     } else {
-        if (!isVisible()) {
-            show();
-        }
-
-        if (isMinimized()) {
-            showNormal();
-        }
-
-        raise();
-#if QT_VERSION >= QT_VERSION_CHECK(6, 4, 0)
-        this->activateWindow();
-#else
-        QApplication::setActiveWindow(this);
-#endif
+        presentWindow();
     }
+
+    // A click on the tray menu's item flips its check, whatever the window did.
+    ui_.action_ShowMainWindow->setChecked(isVisible());
 }
 
 void MainWindow::trayActivated(QSystemTrayIcon::ActivationReason reason)
 {
     if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) {
-        if (isMinimized()) {
-            toggleWindows(true);
-        } else {
-            toggleWindows(!isVisible());
-        }
+        toggleWindow();
     }
 }
 
@@ -986,7 +1042,6 @@ void MainWindow::refreshPref(tr_quark const key)
     case TR_KEY_show_notification_area_icon:
         b = prefs_.get<bool>(key);
         tray_icon_.setVisible(b);
-        QApplication::setQuitOnLastWindowClosed(!b);
         refreshSoon(RefreshTrayIcon);
         break;
 
@@ -1061,7 +1116,7 @@ void MainWindow::openTorrent()
 {
     auto* const d = new QFileDialog{ this,
                                      tr("Open a Torrent"),
-                                     prefs_.get<QString>(TR_KEY_open_dialog_dir),
+                                     QString::fromStdString(tr::app::open_dialog_dir(prefs_)),
                                      tr("Torrent Files (*.torrent);;All Files (*.*)") };
     d->setFileMode(QFileDialog::ExistingFiles);
     d->setAttribute(Qt::WA_DeleteOnClose);
@@ -1080,13 +1135,12 @@ void MainWindow::openTorrent()
 
 void MainWindow::openURL()
 {
-    auto add = tr::app::AddData{ QApplication::clipboard()->text(QClipboard::Selection).toStdString() };
-
-    if (add.type == tr::app::AddData::Type::None) {
-        add = tr::app::AddData{ QApplication::clipboard()->text(QClipboard::Clipboard).toStdString() };
-    }
-
-    session_.request_add(std::move(add), Session::AddPrompt::Always);
+    auto const* const clipboard = QApplication::clipboard();
+    session_.request_add(
+        tr::app::AddData::from_clipboard(
+            clipboard->text(QClipboard::Selection).toStdString(),
+            clipboard->text(QClipboard::Clipboard).toStdString()),
+        Session::AddPrompt::Always);
 }
 
 void MainWindow::addTorrentFromClipboard()
@@ -1094,19 +1148,10 @@ void MainWindow::addTorrentFromClipboard()
     if (auto const text = QGuiApplication::clipboard()->text().trimmed();
         text.endsWith(QStringLiteral(".torrent"), Qt::CaseInsensitive) ||
         tr_magnet_metainfo{}.parseMagnet(text.toStdString())) {
-        for (auto const& entry : text.split(QLatin1Char('\n'))) {
-            auto key = entry.trimmed();
-            if (key.isEmpty()) {
-                continue;
-            }
-
-            if (auto const url = QUrl{ key }; url.isLocalFile()) {
-                key = url.toLocalFile();
-            }
-
-            if (!clipboard_processed_keys_.contains(key)) {
+        for (auto& add : tr::app::AddData::from_text(text.toStdString())) {
+            if (auto const key = QString::fromStdString(add.source); !clipboard_processed_keys_.contains(key)) {
                 clipboard_processed_keys_.append(key);
-                std::ignore = trApp->addTorrent(tr::app::AddData{ key.toStdString() });
+                std::ignore = trApp->addTorrent(std::move(add));
             }
         }
     }
@@ -1121,10 +1166,8 @@ void MainWindow::addTorrents(QStringList const& filenames)
             show_options = b->isChecked();
         }
 
-        // Remember this folder the next time we use this dialog.
-        // Read it from the selection: with the XDG portal, directory() returns the starting folder.
         if (!filenames.isEmpty()) {
-            prefs_.set(TR_KEY_open_dialog_dir, QFileInfo{ filenames.front() }.absolutePath());
+            tr::app::remember_open_dialog_dir(prefs_, filenames.front().toStdString());
         }
     }
 
@@ -1138,12 +1181,11 @@ void MainWindow::addTorrents(QStringList const& filenames)
     }
 }
 
-void MainWindow::removeTorrents(bool const delete_files)
+void MainWindow::removeTorrents(tr::app::TorrentList::Ids ids, bool const delete_files)
 {
     using Note = tr::app::RemovePrompt::Note;
     using Question = tr::app::RemovePrompt::Question;
 
-    auto ids = getSelectedTorrents();
     auto const prompt = tr::app::remove_prompt(model_.list(), ids, delete_files);
     if (!prompt) {
         return;
@@ -1302,26 +1344,18 @@ void MainWindow::dragEnterEvent(QDragEnterEvent* event)
 
 void MainWindow::dropEvent(QDropEvent* event)
 {
-    QStringList list;
+    auto adds = std::vector<tr::app::AddData>{};
 
-    if (event->mimeData()->hasText()) {
-        list = event->mimeData()->text().trimmed().split(QLatin1Char('\n'));
-    } else if (event->mimeData()->hasUrls()) {
-        for (QUrl const& url : event->mimeData()->urls()) {
-            list.append(url.toLocalFile());
+    if (auto const* const mime = event->mimeData(); mime->hasText()) {
+        adds = tr::app::AddData::from_text(mime->text().toStdString());
+    } else if (mime->hasUrls()) {
+        for (QUrl const& url : mime->urls()) {
+            adds.emplace_back(url.toLocalFile().toStdString());
         }
     }
 
-    for (QString const& entry : list) {
-        QString key = entry.trimmed();
-
-        if (!key.isEmpty()) {
-            if (auto const url = QUrl{ key }; url.isLocalFile()) {
-                key = url.toLocalFile();
-            }
-
-            std::ignore = trApp->addTorrent(tr::app::AddData{ key.toStdString() });
-        }
+    for (auto& add : adds) {
+        std::ignore = trApp->addTorrent(std::move(add));
     }
 }
 
@@ -1352,6 +1386,17 @@ bool MainWindow::event(QEvent* e)
 /***
 ****
 ***/
+
+void MainWindow::closeEvent(QCloseEvent* const event)
+{
+    // Qt hides the window, and quits if told to once no other top-level window is left.
+    auto const presence = tr::app::next_presence(
+        window_state_of(*this),
+        tr::app::WindowEvent::CloseRequested,
+        is_shown(tray_icon_));
+    QApplication::setQuitOnLastWindowClosed(presence == tr::app::WindowPresence::Quit);
+    QMainWindow::closeEvent(event);
+}
 
 void MainWindow::contextMenuEvent(QContextMenuEvent* event)
 {

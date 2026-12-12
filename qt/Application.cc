@@ -6,17 +6,22 @@
 #include "Application.h"
 
 #include <algorithm>
+#include <functional>
 #include <iterator>
 #include <span>
+#include <string_view>
 #include <tuple>
 #include <utility>
 
+#include <QtCore/QByteArray>
 #include <QtCore/QEventLoop>
 #include <QtCore/QFileInfo>
 #include <QtCore/QLibraryInfo>
 #include <QtCore/QRegularExpression>
+#include <QtCore/QStandardPaths>
 
 #include <QtGui/QIcon>
+#include <QtGui/QPixmap>
 
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QSystemTrayIcon>
@@ -41,6 +46,7 @@
 #include <libtransmission/quark.h>
 #include <libtransmission/transmission.h> // tr_sessionGetSettingsFilename
 
+#include <libtransmission-app/closing-status.h>
 #include <libtransmission-app/interop.h>
 #include <libtransmission-app/session-poller.h>
 #include <libtransmission-app/startup-coordinator.h>
@@ -130,6 +136,19 @@ QAccessibleInterface* accessibleFactory(QString const& className, QObject* objec
 
 #endif // QT_CONFIG(accessibility)
 
+// scaled to the cache's size, keeping its aspect ratio
+[[nodiscard]] QPixmap decodeFavicon(std::string_view const bytes)
+{
+    using Cache = tr::app::FaviconCache<QPixmap>;
+
+    auto icon = QPixmap{};
+    if (!icon.loadFromData(QByteArray::fromRawData(std::data(bytes), static_cast<int>(std::size(bytes))))) {
+        return {};
+    }
+
+    return icon.scaled({ Cache::Width, Cache::Height }, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+}
+
 } // namespace
 
 Application::Application(
@@ -163,7 +182,14 @@ Application::Application(
 #endif
 
     session_ = std::make_unique<Session>(config_dir, prefs_, rpc);
-    favicon_cache_ = std::make_unique<tr::app::FaviconCache<QPixmap>>(session_->torrents());
+    favicon_cache_ = std::make_unique<tr::app::FaviconCache<QPixmap>>(
+        session_->torrents(),
+        QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation).toStdString(),
+        [](std::function<void()> func) {
+            // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks): Qt deletes the slot object after the call
+            QMetaObject::invokeMethod(qApp, std::move(func), Qt::QueuedConnection);
+        },
+        &decodeFavicon);
     poller_ = std::make_unique<tr::app::SessionPoller>(*session_, timer_maker_);
     watch_dir_ = std::make_unique<tr::app::WatchDir>(*session_, prefs_, timer_maker_, dir_monitor_maker_);
     model_ = std::make_unique<TorrentModel>(session_->torrents());
@@ -257,6 +283,8 @@ void Application::beginShutdown()
 
         auto const message = tr("Shutting down…");
         window_->setShuttingDown(message);
+        closing_progress_connection_ = session_->closing_progress.connect_scoped(
+            [this](tr_disk_activity const& activity) { window_->setClosingStatus(tr::app::closing_status(activity)); });
 
         // A dialog commits its pending edits when it hides, so this comes before the save.
         // The save still misses a session key's edit that the session hasn't applied yet.
@@ -366,13 +394,14 @@ void Application::onTorrentsCompleted(std::span<tr_torrent_id_t const> const tor
     auto const body = getNames(torrent_ids).join(QStringLiteral("\n"));
 
     auto hints = QVariantMap{};
+    hints.insert(QStringLiteral("category"), QStringLiteral("transfer.complete"));
     if (sound) {
         hints.insert(QStringLiteral("sound-name"), QStringLiteral("complete-download"));
     } else {
         hints.insert(QStringLiteral("suppress-sound"), true);
     }
 
-    notifyApp(title, body, {}, std::move(hints));
+    notifyApp(title, body, {}, hints);
 }
 
 void Application::notifyTorrentAdded(tr::app::Torrent const& tor) const
@@ -425,7 +454,8 @@ void Application::raise() const
     alert(window_.get());
 }
 
-void Application::notifyApp(QString const& title, QString const& body, QStringList const& actions, QVariantMap hints) const
+void Application::notifyApp(QString const& title, QString const& body, QStringList const& actions, QVariantMap const& hints)
+    const
 {
 #ifdef QT_DBUS_LIB
     if (auto bus = QDBusConnection::sessionBus(); bus.isConnected()) {
@@ -441,7 +471,6 @@ void Application::notifyApp(QString const& title, QString const& body, QStringLi
         args.append(title); // summary
         args.append(body); // body
         args.append(actions);
-        hints.insert(QStringLiteral("category"), QStringLiteral("transfer.complete"));
         args.append(hints);
         args.append(static_cast<int32_t>(-1)); // use the default timeout period
         m.setArguments(args);

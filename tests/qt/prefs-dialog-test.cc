@@ -17,6 +17,7 @@
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QSpinBox>
+#include <QSystemTrayIcon>
 #include <QStackedWidget>
 #include <QString>
 #include <QTabWidget>
@@ -83,8 +84,8 @@ private slots:
             return;
         }
 
-        // Spy after construction: the initial setChecked() runs under a
-        // QSignalBlocker, so only a genuine user toggle reaches Prefs.
+        // Spy after construction: the dialog drops the toggle that showing
+        // the pref causes, so only a genuine user toggle reaches Prefs.
         auto const spy = QSignalSpy{ &prefs, qOverload<tr_quark>(&Prefs::changed) };
 
         auto const was_checked = check->isChecked();
@@ -133,8 +134,8 @@ private slots:
         }
         QVERIFY(check->isEnabled());
 
-        // Spy after construction: the initial setChecked() runs under a
-        // QSignalBlocker, so only a genuine user toggle reaches Prefs.
+        // Spy after construction: the dialog drops the toggle that showing
+        // the pref causes, so only a genuine user toggle reaches Prefs.
         auto const spy = QSignalSpy{ &prefs, qOverload<tr_quark>(&Prefs::changed) };
 
         auto const was_checked = check->isChecked();
@@ -324,8 +325,6 @@ private slots:
         auto constexpr Pairs = std::array{
             std::pair{ "uploadSpeedLimitCheck", "uploadSpeedLimitSpin" },
             std::pair{ "watchDirCheck", "watchDirButton" },
-            // starting minimized is starting as a tray icon alone
-            std::pair{ "showTrayIconCheck", "startMinimizedCheck" },
         };
         for (auto const& [check_name, dependent_name] : Pairs) {
             auto* const check = dialog.findChild<QCheckBox*>(QString::fromUtf8(check_name));
@@ -341,6 +340,24 @@ private slots:
 
             check->click();
             QVERIFY(dependent->isEnabled());
+        }
+
+        // starting minimized is starting as a tray icon alone, so both are offered only where a tray exists
+        auto* const tray_check = dialog.findChild<QCheckBox*>(QStringLiteral("showTrayIconCheck"));
+        auto* const minimized_check = dialog.findChild<QWidget*>(QStringLiteral("startMinimizedCheck"));
+        QVERIFY(tray_check != nullptr);
+        QVERIFY(minimized_check != nullptr);
+        if (tray_check == nullptr || minimized_check == nullptr) {
+            return;
+        }
+
+        if (QSystemTrayIcon::isSystemTrayAvailable()) {
+            QVERIFY(!minimized_check->isEnabled());
+            tray_check->click();
+            QVERIFY(minimized_check->isEnabled());
+        } else {
+            QVERIFY(!tray_check->isVisibleTo(&dialog));
+            QVERIFY(!minimized_check->isVisibleTo(&dialog));
         }
     }
 

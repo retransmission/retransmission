@@ -204,11 +204,6 @@ public:
         return n_set;
     }
 
-    constexpr void reset() noexcept
-    {
-        words_ = {};
-    }
-
     constexpr TorrentFieldSet& operator|=(TorrentFieldSet const& that) noexcept
     {
         for (size_t i = 0; i < WordCount; ++i) {
@@ -587,11 +582,6 @@ public:
 
     [[nodiscard]] Percent recheck_progress() const noexcept;
 
-    [[nodiscard]] static consteval TorrentFieldSet peer_progress_fields() noexcept
-    {
-        return metadata_percent_complete_fields() | fields<TR_KEY_peers, TR_KEY_total_size>();
-    }
-
     [[nodiscard]] Percent peer_progress(Peer const& peer) const noexcept;
 
     // The daemon's own ratio.
@@ -725,11 +715,6 @@ public:
     [[nodiscard]] constexpr auto manual_announce_time() const noexcept
     {
         return manual_announce_time_;
-    }
-
-    [[nodiscard]] static consteval TorrentFieldSet can_manual_announce_fields() noexcept
-    {
-        return fields<TR_KEY_status, TR_KEY_manual_announce_time>();
     }
 
     [[nodiscard]] constexpr bool can_manual_announce_at(time_t const now) const noexcept

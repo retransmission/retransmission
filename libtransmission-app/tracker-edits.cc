@@ -4,12 +4,13 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
-#include <cstddef> // size_t
+#include <cstddef> // ptrdiff_t, size_t
 #include <iterator> // std::empty(), std::size()
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <variant>
@@ -19,8 +20,10 @@
 #include "libtransmission/quark.h"
 #include "libtransmission/types.h" // tr_torrent_id_t
 
+#include "libtransmission-app/prefs.h"
 #include "libtransmission-app/rpc-client.h"
 #include "libtransmission-app/session.h"
+#include "libtransmission-app/torrent-details.h"
 #include "libtransmission-app/torrent-list.h"
 #include "libtransmission-app/torrent.h"
 #include "libtransmission-app/tracker-edits.h"
@@ -71,6 +74,16 @@ private:
     std::vector<TrackerListSet> sets_;
     std::unordered_map<std::string, size_t> index_;
 };
+
+// `TrackerRows::rows()`'s order
+[[nodiscard]] bool row_less(TrackerRow const& lhs, TrackerRow const& rhs)
+{
+    auto const key = [](TrackerRow const& row) {
+        auto const& tracker = row.tracker;
+        return std::tuple{ row.torrent_id, tracker.tier, tracker.is_backup, tracker.announce.sv() };
+    };
+    return key(lhs) < key(rhs);
+}
 
 } // namespace
 
@@ -269,6 +282,76 @@ std::variant<TrackerTextForm::Submitted, tr_announce_list::ParseError> TrackerTe
     }
 
     return mode_ == Mode::Add ? Submitted::NothingNew : Submitted::Unchanged;
+}
+
+// ---
+
+TrackerRows::TrackerRows(Session& session, TorrentDetails const& details, Prefs const& prefs)
+    : session_{ session }
+    , details_{ details }
+    , prefs_{ prefs }
+    , editor_{ session }
+    , prefs_connection_{ prefs.observe_changes([this](tr_quark const key) {
+        if (key == TR_KEY_show_backup_trackers) {
+            refresh();
+        }
+    }) }
+{
+}
+
+void TrackerRows::refresh()
+{
+    auto const show_backups = prefs_.get<bool>(TR_KEY_show_backup_trackers);
+    auto fresh = std::vector<TrackerRow>{};
+    for (auto const* const torrent : details_.torrents()) {
+        for (auto const& tracker : torrent->tracker_stats()) {
+            if (show_backups || !tracker.is_backup) {
+                fresh.push_back({ .torrent_id = torrent->id(), .tracker = tracker });
+            }
+        }
+    }
+    std::ranges::sort(fresh, row_less);
+
+    // both are sorted, so one pass pairs them up
+    auto row = size_t{};
+    for (auto iter = std::begin(fresh); row < std::size(rows_) || iter != std::end(fresh);) {
+        auto const pos = std::begin(rows_) + static_cast<std::ptrdiff_t>(row);
+        if (iter == std::end(fresh) || (row < std::size(rows_) && row_less(rows_[row], *iter))) {
+            row_removing(row);
+            rows_.erase(pos);
+            row_removed(row);
+        } else if (row == std::size(rows_) || row_less(*iter, rows_[row])) {
+            row_inserting(row);
+            rows_.insert(pos, std::move(*iter++));
+            row_inserted(row++);
+        } else {
+            rows_[row] = std::move(*iter++);
+            row_changed(row++);
+        }
+    }
+}
+
+TrackerActions TrackerRows::actions(std::span<size_t const> const selected) const
+{
+    return tracker_actions(details_.torrents(), refs(selected), editor_.pending());
+}
+
+bool TrackerRows::remove(std::span<size_t const> const selected)
+{
+    return actions(selected).remove && editor_.send(plan_tracker_remove(session_.torrents(), refs(selected)));
+}
+
+std::vector<TrackerRef> TrackerRows::refs(std::span<size_t const> const selected) const
+{
+    auto refs = std::vector<TrackerRef>{};
+    refs.reserve(std::size(selected));
+    for (auto const row : selected) {
+        if (row < std::size(rows_)) {
+            auto const& [torrent_id, tracker] = rows_[row];
+            refs.push_back({ .torrent_id = torrent_id, .announce = std::string{ tracker.announce.sv() } });
+        }
+    }
+    return refs;
 }
 
 } // namespace tr::app
