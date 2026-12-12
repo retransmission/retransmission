@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef> // size_t
 #include <cstdint>
+#include <memory>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -19,6 +20,7 @@
 #include <libtransmission/crypto-utils.h>
 #include <libtransmission/net.h>
 #include <libtransmission/peer-mgr.h>
+#include <libtransmission/peer-socket.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/torrent-builder.h>
 #include <libtransmission/torrent.h>
@@ -36,6 +38,55 @@ auto constexpr MaxWaitMsec = 5000;
 
 // How many dials a list holds.
 auto constexpr ListSize = size_t{ 36U };
+
+// Counts against the session's socket limit and does nothing else.
+class IdleSocket final : public tr_peer_socket
+{
+public:
+    explicit IdleSocket(tr_socket_address const& address)
+        : tr_peer_socket{ address }
+    {
+    }
+
+    constexpr void set_read_enabled(bool /*enabled*/) noexcept override
+    {
+    }
+
+    constexpr void set_write_enabled(bool /*enabled*/) noexcept override
+    {
+    }
+
+    [[nodiscard]] constexpr bool is_read_enabled() const noexcept override
+    {
+        return false;
+    }
+
+    [[nodiscard]] constexpr bool is_write_enabled() const noexcept override
+    {
+        return false;
+    }
+
+    [[nodiscard]] constexpr bool is_connected() const noexcept override
+    {
+        return false;
+    }
+
+    [[nodiscard]] constexpr tr_transport_protocol type() const noexcept override
+    {
+        return tr_transport_protocol::TCP;
+    }
+
+protected:
+    [[nodiscard]] constexpr size_t try_read_impl(InBuf& /*buf*/, size_t /*n_bytes*/, tr_error* /*error*/) noexcept override
+    {
+        return {};
+    }
+
+    [[nodiscard]] constexpr size_t try_write_impl(OutBuf& /*buf*/, size_t /*n_bytes*/, tr_error* /*error*/) noexcept override
+    {
+        return {};
+    }
+};
 
 class PeerMgrTest : public SessionTest
 {
@@ -179,6 +230,29 @@ TEST_F(PeerMgrTest, torrentThatMayNotDownloadIsDialedLikeASeed)
     }
 
     EXPECT_EQ(dials({ { download, 2U }, { limited, 2U }, { seed, 2U } }), dialOrder());
+}
+
+TEST_F(PeerMgrTest, seedsLeaveSocketsForIncomingPeers)
+{
+    static auto constexpr SocketLimit = uint16_t{ 20U };
+    // 95% of SocketLimit, rounded down
+    static auto constexpr MaxDialingSockets = size_t{ 19U };
+
+    auto* const seed = startTorrent("seed", true, TR_PRI_HIGH);
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    addPeers(seed, ListSize + 1U);
+    addPeers(download, 2U);
+
+    blockingRunInSessionThread([this] { tr_sessionSetPeerLimit(session_, SocketLimit); });
+    // sockets that aren't peers, as those of handshakes aren't
+    auto sockets = std::vector<std::unique_ptr<IdleSocket>>{};
+    std::ranges::generate_n(std::back_inserter(sockets), MaxDialingSockets, [this] {
+        return std::make_unique<IdleSocket>(nextAddress());
+    });
+    EXPECT_EQ(dials({ { download, 2U } }), dialOrder());
+
+    sockets.pop_back();
+    EXPECT_EQ(dials({ { download, 2U }, { seed, ListSize - 2U } }), dialOrder());
 }
 
 } // namespace
