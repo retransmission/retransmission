@@ -1,0 +1,180 @@
+// This file Copyright © Mnemosaic LLC.
+// It may be used under GPLv2 (SPDX: GPL-2.0-only), GPLv3 (SPDX: GPL-3.0-only),
+// or any future license endorsed by Mnemosaic LLC.
+// License text can be found in the licenses/ folder.
+
+#include "libtransmission-app/file-tree-controller.h"
+
+#include <algorithm>
+#include <cstddef> // size_t
+#include <iterator> // std::size()
+#include <optional>
+#include <span>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include <libtransmission/transmission.h> // tr_file_index_t
+#include <libtransmission/types.h> // tr_priority_t
+
+#include "libtransmission-app/file-tree.h"
+#include "libtransmission-app/open-path.h"
+#include "libtransmission-app/session.h"
+#include "libtransmission-app/torrent-details.h"
+#include "libtransmission-app/torrent.h"
+
+namespace tr::app
+{
+
+FileTreeController::FileTreeController(Session& session, TorrentDetails& details) noexcept
+    : session_{ &session }
+    , details_{ &details }
+{
+}
+
+FileTreeController::~FileTreeController()
+{
+    destroyed();
+}
+
+Torrent const* FileTreeController::torrent() const noexcept
+{
+    return details_ != nullptr ? details_->single_torrent() : nullptr;
+}
+
+void FileTreeController::set_preview(std::vector<TorrentFile> files)
+{
+    replace(FileTree{ std::move(files) });
+}
+
+void FileTreeController::follow()
+{
+    if (details_ == nullptr) {
+        return;
+    }
+
+    auto const* const tor = torrent();
+    auto const id = tor != nullptr ? std::optional{ tor->id() } : std::nullopt;
+    auto const files = tor != nullptr ? std::span{ tor->files() } : std::span<TorrentFile const>{};
+
+    // rows follow their files by position, which only holds within one torrent
+    if (id != torrent_id_) {
+        torrent_id_ = id;
+        replace(FileTree{ { std::begin(files), std::end(files) } });
+        return;
+    }
+
+    auto update = tree_.update(files, details_->edits_pending(DetailsPart::Files));
+    if (auto* const fresh = std::get_if<FileTree>(&update); fresh != nullptr) {
+        replace(std::move(*fresh));
+        return;
+    }
+
+    if (auto const& changes = std::get<FileTree::Changes>(update); !changes.empty()) {
+        changed(changes);
+    }
+}
+
+void FileTreeController::replace(FileTree tree)
+{
+    about_to_reset();
+    tree_ = std::move(tree);
+    reset();
+}
+
+bool FileTreeController::can_open() const noexcept
+{
+    auto const* const tor = torrent();
+    return tor != nullptr && can_open_path(*session_, *tor);
+}
+
+std::optional<std::string> FileTreeController::open_path(Id const row) const
+{
+    auto const* const tor = torrent();
+    if (tor == nullptr || !tree_.has_row(row)) {
+        return {};
+    }
+
+    return tr::app::open_path(*session_, *tor, tree_.path(row), tree_.path_kind(row));
+}
+
+void FileTreeController::rename(Id const row, std::string new_name)
+{
+    auto const* const tor = torrent();
+    if (tor == nullptr || !tree_.has_row(row)) {
+        return;
+    }
+
+    session_->rename_torrent_path({ tor->id() }, tree_.path(row), std::move(new_name));
+}
+
+void FileTreeController::wanted_click(Id const row, std::span<Id const> const selection)
+{
+    auto const click = tree_.click(row, selection);
+    edit_wanted(click.files, click.wanted);
+}
+
+void FileTreeController::priority_click(Id const row, std::span<Id const> const selection)
+{
+    auto const click = tree_.click(row, selection);
+    edit_priority(click.files, click.priority);
+}
+
+void FileTreeController::set_wanted(std::span<Id const> const rows, bool const wanted)
+{
+    edit_wanted(tree_.files_under(rows), wanted);
+}
+
+void FileTreeController::set_priority(std::span<Id const> const rows, tr_priority_t const priority)
+{
+    edit_priority(tree_.files_under(rows), priority);
+}
+
+void FileTreeController::want_only(std::span<Id const> const rows)
+{
+    auto const wanted = tree_.files_under(rows);
+    if (std::empty(wanted)) {
+        return;
+    }
+
+    auto unwanted = std::vector<tr_file_index_t>{};
+    for (size_t i = 0, n = std::size(files()); i < n; ++i) {
+        if (auto const file = static_cast<tr_file_index_t>(i); !std::ranges::binary_search(wanted, file)) {
+            unwanted.push_back(file);
+        }
+    }
+
+    edit_wanted(wanted, true);
+    edit_wanted(unwanted, false);
+}
+
+void FileTreeController::edit_wanted(std::vector<tr_file_index_t> const& files, bool const wanted)
+{
+    auto edit = tree_.set_wanted(files, wanted);
+    if (std::empty(edit.files)) {
+        return;
+    }
+
+    if (details_ != nullptr) {
+        details_->set_files_wanted(edit.files, wanted);
+    }
+
+    changed(FileTree::Changes{ .names = {}, .values = std::move(edit.rows) });
+}
+
+void FileTreeController::edit_priority(std::vector<tr_file_index_t> const& files, tr_priority_t const priority)
+{
+    auto edit = tree_.set_priority(files, priority);
+    if (std::empty(edit.files)) {
+        return;
+    }
+
+    if (details_ != nullptr) {
+        details_->set_files_priority(edit.files, priority);
+    }
+
+    changed(FileTree::Changes{ .names = {}, .values = std::move(edit.rows) });
+}
+
+} // namespace tr::app

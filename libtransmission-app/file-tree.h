@@ -11,6 +11,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include <libtransmission/types.h> // tr_file_index_t, tr_priority_t
@@ -124,9 +125,10 @@ public:
         }
     };
 
-    // Follows `files` in place, relabeling renamed rows and keeping every Id; nullopt, changing nothing, when `files`
-    // needs other rows. `hold_choices` keeps this tree's wanted and priority: unanswered user edits.
-    [[nodiscard]] std::optional<Changes> update(std::span<TorrentFile const> files, bool hold_choices);
+    // Follows `files` in place, relabeling renamed rows and keeping every Id; when `files` needs other rows,
+    // changes nothing and returns their tree. `hold_choices` keeps this tree's wanted and priority: unanswered
+    // user edits.
+    [[nodiscard]] std::variant<Changes, FileTree> update(std::span<TorrentFile const> files, bool hold_choices);
 
     // the files as shown, with the user's edits
     [[nodiscard]] constexpr std::vector<TorrentFile> const& files() const noexcept
@@ -143,6 +145,12 @@ public:
     [[nodiscard]] Node const& node(Id const id) const
     {
         return nodes_.at(id);
+    }
+
+    // any row but `Root`
+    [[nodiscard]] constexpr bool has_row(Id const id) const noexcept
+    {
+        return id != Root && id < size();
     }
 
     // '/'-joined from the top row down, as `TorrentFile::name` spells it

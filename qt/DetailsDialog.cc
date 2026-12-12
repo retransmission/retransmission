@@ -29,7 +29,6 @@
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 
-#include <QtGui/QDesktopServices>
 #include <QtGui/QFont>
 #include <QtGui/QFontMetrics>
 #include <QtGui/QResizeEvent>
@@ -47,7 +46,6 @@
 #include <libtransmission/types.h>
 #include <libtransmission/values.h>
 
-#include <libtransmission-app/open-path.h>
 #include <libtransmission-app/option-field.h>
 #include <libtransmission-app/peer-list.h>
 #include <libtransmission-app/prefs.h>
@@ -448,7 +446,6 @@ void DetailsDialog::resetUI()
     ui_debounce_timer_.stop();
     pending_parts_ = {};
 
-    ui_.filesView->clear();
     refreshLabels();
     comment_text_.reset();
 
@@ -551,10 +548,6 @@ void DetailsDialog::refreshUI(tr::app::DetailsParts const& parts)
     if (parts.contains(DetailsPart::Peers)) {
         refreshPeers(torrents);
     }
-
-    if (parts.contains(DetailsPart::Files)) {
-        refreshFiles();
-    }
 }
 
 void DetailsDialog::refreshOptions(std::vector<Torrent const*> const& torrents)
@@ -601,17 +594,6 @@ void DetailsDialog::refreshPeers(std::vector<Torrent const*> const& torrents)
         [](PeerItem* const row, PeerListItem item) { row->refresh(std::move(item)); },
         [](PeerItem* const row) { delete row; }); // ~QTreeWidgetItem removes it from the view
     ui_.peersView->addTopLevelItems(new_items);
-}
-
-void DetailsDialog::refreshFiles()
-{
-    if (auto const* const tor = details_.single_torrent(); tor != nullptr) {
-        ui_.filesView->setOpenable(tr::app::can_open_path(session_, *tor));
-        ui_.filesView->update(tor->files(), details_.edits_pending());
-    } else {
-        ui_.filesView->setOpenable(false);
-        ui_.filesView->clear();
-    }
 }
 
 void DetailsDialog::refreshTitle(std::vector<Torrent const*> const& torrents)
@@ -1062,34 +1044,7 @@ void DetailsDialog::initPeersTab()
     bindPrefCheckBox(ui_.showExtraPeerDetailsCheck, TR_KEY_show_extra_peer_details);
 }
 
-void DetailsDialog::initFilesTab() const
+void DetailsDialog::initFilesTab()
 {
-    connect(ui_.filesView, &FileTreeView::openRequested, this, &DetailsDialog::onOpenRequested);
-    connect(ui_.filesView, &FileTreeView::pathEdited, this, &DetailsDialog::onPathEdited);
-    connect(ui_.filesView, &FileTreeView::priorityChanged, this, &DetailsDialog::onFilePriorityChanged);
-    connect(ui_.filesView, &FileTreeView::wantedChanged, this, &DetailsDialog::onFileWantedChanged);
-}
-
-void DetailsDialog::onFilePriorityChanged(std::vector<tr_file_index_t> const& files, tr_priority_t const priority)
-{
-    details_.set_files_priority(files, priority);
-}
-
-void DetailsDialog::onFileWantedChanged(std::vector<tr_file_index_t> const& files, bool const wanted)
-{
-    details_.set_files_wanted(files, wanted);
-}
-
-void DetailsDialog::onPathEdited(QString const& old_path, QString const& new_name)
-{
-    session_.rename_torrent_path(details_.ids(), old_path.toStdString(), new_name.toStdString());
-}
-
-void DetailsDialog::onOpenRequested(std::string const& subpath, tr::app::PathKind const kind) const
-{
-    if (auto const* const tor = details_.single_torrent(); tor != nullptr) {
-        if (auto const path = tr::app::open_path(session_, *tor, subpath, kind); path) {
-            QDesktopServices::openUrl(QUrl::fromLocalFile(Utils::qstringFromUtf8(*path)));
-        }
-    }
+    ui_.filesView->setFiles(details_.files());
 }

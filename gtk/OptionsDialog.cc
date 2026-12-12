@@ -91,7 +91,6 @@ void OptionsDialog::Impl::addResponseCB(int const response)
         options.download_dir = destination_chooser_->get_filename();
         options.paused = !run_check_->get_active();
         options.bandwidth_priority = static_cast<tr_priority_t>(gtr_combo_box_get_active_enum(*priority_combo_));
-        options.set_file_choices(file_list_->preview_files());
 
         if (!prompt_.accept(std::move(options), trash_check_->get_active())) {
             return;
@@ -113,9 +112,7 @@ void OptionsDialog::Impl::on_prompt_changed()
     trash_check_->set_sensitive(prompt_.can_trash_source());
     update_accept();
 
-    auto files = prompt_.add().files();
-    file_list_->set_sensitive(!std::empty(files));
-    file_list_->set_preview(std::move(files));
+    file_list_->set_sensitive(!std::empty(prompt_.files().files()));
 }
 
 void OptionsDialog::Impl::update_accept()
@@ -184,7 +181,7 @@ OptionsDialog::Impl::Impl(
     , prompt_{ core, std::move(add) }
     , source_chooser_(gtr_get_widget_derived<PathButton>(builder, "source_button"))
     , destination_chooser_(gtr_get_widget_derived<PathButton>(builder, "destination_button"))
-    , file_list_(gtr_get_widget_derived<FileList>(builder, "files_view_scroll", "files_view", core_, nullptr))
+    , file_list_(gtr_get_widget_derived<FileList>(builder, "files_view_scroll", "files_view", prompt_.files()))
     , run_check_(gtr_get_widget<Gtk::CheckButton>(builder, "start_check"))
     , trash_check_(gtr_get_widget<Gtk::CheckButton>(builder, "trash_check"))
     , priority_combo_(gtr_get_widget<Gtk::ComboBox>(builder, "priority_combo"))

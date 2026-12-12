@@ -14,6 +14,7 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <libtransmission/types.h> // tr_file_index_t, tr_priority_t
@@ -96,10 +97,10 @@ bool FileTree::has_rows_of(FileTree const& that) const noexcept
            });
 }
 
-std::optional<FileTree::Changes> FileTree::update(std::span<TorrentFile const> const files, bool const hold_choices)
+std::variant<FileTree::Changes, FileTree> FileTree::update(std::span<TorrentFile const> const files, bool const hold_choices)
 {
     if (std::size(files) != std::size(files_)) {
-        return {};
+        return FileTree{ { std::begin(files), std::end(files) } };
     }
 
     auto changes = Changes{};
@@ -108,7 +109,7 @@ std::optional<FileTree::Changes> FileTree::update(std::span<TorrentFile const> c
     if (!std::ranges::equal(files, files_, {}, &TorrentFile::name, &TorrentFile::name)) {
         auto fresh = FileTree{ { std::begin(files), std::end(files) } };
         if (!has_rows_of(fresh)) {
-            return {};
+            return fresh;
         }
 
         for (Id id = 0, n = static_cast<Id>(size()); id < n; ++id) {
@@ -276,7 +277,7 @@ FileTree::Edit FileTree::set_priority(std::span<tr_file_index_t const> const fil
 
 FileTree::Click FileTree::click(Id const row, std::span<Id const> const selection) const
 {
-    if (row == Root || row >= size()) {
+    if (!has_row(row)) {
         return {};
     }
 
