@@ -68,6 +68,7 @@ public:
     virtual void close_completed_file(tr_torrent_id_t id, tr_file_index_t file, LocalData::OnCompletedFileClosed on_closed) = 0;
     virtual void create_empty_files(tr_torrent_id_t id) = 0;
     virtual void find_files(tr_torrent_id_t id, bool stop_at_first, LocalData::OnFound on_found) = 0;
+    virtual void read_piece_hashes(tr_torrent_id_t id, LocalData::OnPieceHashes on_read) = 0;
 
     [[nodiscard]] virtual bool admin_op_pending(tr_torrent_id_t id) const = 0;
     virtual void begin_shutdown() = 0;
@@ -129,6 +130,14 @@ void create_empty_files_on_disk(StorageDescriptor const& desc);
 [[nodiscard]] std::vector<std::optional<tr_torrent_files::FoundFile>> find_files(
     StorageDescriptor const& desc,
     bool stop_at_first);
+
+// `hash` is the piece's unless `error` is set. Reads `error` before
+// piece_hash() may replace it, as LocalData::OnTest describes.
+[[nodiscard]] LocalData::PieceHashes piece_hashes(
+    StorageDescriptor const& desc,
+    tr_piece_index_t piece,
+    tr_sha1_digest_t const& hash,
+    tr_error& error);
 
 } // namespace detail
 

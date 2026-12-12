@@ -305,7 +305,8 @@ TEST_F(TorrentMetainfoTest, saveAnnounceList)
 }
 
 // The info dict's keys aren't sorted. A tracker edit, which rewrites the
-// file, keeps the info dict's bytes, and with them the info hash.
+// file, keeps the info dict's bytes, and with them the info hash and the
+// place of the piece hashes.
 TEST_F(TorrentMetainfoTest, saveAnnounceListKeepsTheInfoDictsBytes)
 {
     auto const hash = std::string(std::tuple_size_v<tr_sha1_digest_t>, 'h');
@@ -316,6 +317,7 @@ TEST_F(TorrentMetainfoTest, saveAnnounceListKeepsTheInfoDictsBytes)
 
     auto tm = tr_torrent_metainfo{};
     ASSERT_TRUE(tm.parse_torrent_file(filename.sv()));
+    EXPECT_TRUE(tm.has_canonical_pieces_key());
     EXPECT_TRUE(tm.announce_list().add("https://example.com/announce"sv, 0));
     EXPECT_TRUE(tm.save_announce_list(filename.sv(), &error)) << error;
 
@@ -324,11 +326,21 @@ TEST_F(TorrentMetainfoTest, saveAnnounceListKeepsTheInfoDictsBytes)
     EXPECT_EQ(tm.info_hash(), saved.info_hash());
     EXPECT_EQ(1U, std::size(saved.announce_list()));
     EXPECT_EQ(saved.info_dict_offset(), tm.info_dict_offset());
+    EXPECT_EQ(saved.piece_hashes_offset(), tm.piece_hashes_offset());
 
     auto const empty_filename = tr_pathbuf{ sandboxDir(), "/empty.torrent"sv };
     ASSERT_TRUE(tr_file_save(empty_filename.sv(), ""sv, &error)) << error;
     EXPECT_FALSE(tm.save_announce_list(empty_filename.sv(), &error));
     EXPECT_TRUE(error);
+}
+
+// A read at piece_hashes_offset() looks for `6:pieces<N>:` just before it.
+TEST_F(TorrentMetainfoTest, aPiecesLengthWithLeadingZerosIsntCanonical)
+{
+    auto const hash = std::string(std::tuple_size_v<tr_sha1_digest_t>, 'h');
+    auto tm = tr_torrent_metainfo{};
+    ASSERT_TRUE(tm.parse_benc(fmt::format("d4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces020:{:s}ee", hash)));
+    EXPECT_FALSE(tm.has_canonical_pieces_key());
 }
 
 TEST_F(TorrentMetainfoTest, magnetInfoHash)

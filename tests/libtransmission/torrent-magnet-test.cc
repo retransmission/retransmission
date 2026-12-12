@@ -59,7 +59,7 @@ TEST_F(TorrentMagnetTest, getMetadataPiece)
     EXPECT_TRUE(torrent_metainfo.parse_benc(benc, &error));
     EXPECT_FALSE(error) << error.message();
 
-    EXPECT_EQ(tor->piece_hash(0), torrent_metainfo.piece_hash(0));
+    EXPECT_EQ(tor->info_hash(), torrent_metainfo.info_hash());
 }
 
 TEST_F(TorrentMagnetTest, getMetadataPieceAfterTrackerEdit)

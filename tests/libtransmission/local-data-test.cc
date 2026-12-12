@@ -195,18 +195,22 @@ protected:
         auto wanted = tr_bitfield{ std::size(files) };
         wanted.set_has_all();
 
-        return std::make_shared<tr::StorageDescriptor const>(
-            tr::StorageDescriptor{ .id = TorId,
-                                   .block_info = block_info,
-                                   .files = std::move(tf),
-                                   .fpm = std::move(fpm),
-                                   .files_wanted = std::move(wanted),
-                                   .name = "test",
-                                   .download_dir = sandboxDir(),
-                                   .incomplete_dir = {},
-                                   .current_dir = sandboxDir(),
-                                   .preallocation = tr_file_preallocation::None,
-                                   .partial_file_naming = false });
+        return std::make_shared<tr::StorageDescriptor const>(tr::StorageDescriptor{
+            .id = TorId,
+            .block_info = block_info,
+            .files = std::move(tf),
+            .fpm = std::move(fpm),
+            .files_wanted = std::move(wanted),
+            .name = "test",
+            .download_dir = sandboxDir(),
+            .incomplete_dir = {},
+            .current_dir = sandboxDir(),
+            .preallocation = tr_file_preallocation::None,
+            .partial_file_naming = false,
+            .piece_hashes = std::make_shared<std::vector<tr_sha1_digest_t> const>(block_info.piece_count()),
+            .torrent_file = {},
+            .info_hash = {},
+            .piece_hashes_offset = 0U });
     }
 
     [[nodiscard]] auto makeLocalData(
@@ -312,7 +316,7 @@ TEST_F(LocalDataWorkersTest, synchronousOperationsRunInline)
             EXPECT_EQ(TorId, tor_id);
             EXPECT_EQ(0U, piece);
             EXPECT_FALSE(error) << error;
-            EXPECT_EQ(tr_sha1::digest(patternString(0U, BlockSize)), hash);
+            EXPECT_EQ(tr_sha1::digest(patternString(0U, BlockSize)), hash.actual);
             hashed = true;
         });
     EXPECT_TRUE(hashed);
@@ -658,8 +662,8 @@ TEST_F(LocalDataWorkersTest, pieceIsHashedFromBufferedBlocks)
     createFileWithContents(pathOf("data.bin"), zeroes);
 
     auto hash = std::optional<tr_sha1_digest_t>{};
-    local_data->test_piece(TorId, 0U, [&hash](tr_torrent_id_t, tr_piece_index_t, tr_error const&, auto found) {
-        hash = found;
+    local_data->test_piece(TorId, 0U, [&hash](tr_torrent_id_t, tr_piece_index_t, tr_error const&, auto const& found) {
+        hash = found.actual;
     });
 
     EXPECT_TRUE(pumpUntil([&hash]() { return hash.has_value(); }));
@@ -683,9 +687,9 @@ TEST_F(LocalDataWorkersTest, pieceLargerThanTheRetainedCacheIsReadBack)
     ASSERT_TRUE(pumpUntil([&n_done, n_writes]() { return n_done == n_writes; }));
 
     auto hash = std::optional<tr_sha1_digest_t>{};
-    local_data->test_piece(TorId, 0U, [&hash](tr_torrent_id_t, tr_piece_index_t, tr_error const& error, auto found) {
+    local_data->test_piece(TorId, 0U, [&hash](tr_torrent_id_t, tr_piece_index_t, tr_error const& error, auto const& found) {
         EXPECT_FALSE(error);
-        hash = found;
+        hash = found.actual;
     });
     ASSERT_TRUE(pumpUntil([&hash]() { return hash.has_value(); }));
     EXPECT_EQ(tr_sha1::digest(patternString(0U, PieceSize)), *hash);
@@ -706,10 +710,13 @@ TEST_F(LocalDataWorkersTest, resizingRetainedCapacityEvictsOldestPiecesAndAllows
     auto const hash_pieces = [&] {
         for (auto piece = tr_piece_index_t{}; piece < 2U; ++piece) {
             auto hash = std::optional<tr_sha1_digest_t>{};
-            local_data->test_piece(TorId, piece, [&hash](tr_torrent_id_t, tr_piece_index_t, tr_error const& error, auto found) {
-                EXPECT_FALSE(error);
-                hash = found;
-            });
+            local_data->test_piece(
+                TorId,
+                piece,
+                [&hash](tr_torrent_id_t, tr_piece_index_t, tr_error const& error, auto const& found) {
+                    EXPECT_FALSE(error);
+                    hash = found.actual;
+                });
             ASSERT_TRUE(pumpUntil([&hash]() { return hash.has_value(); }));
             EXPECT_EQ(tr_sha1::digest(patternString(piece * PieceSize, PieceSize)), *hash);
             EXPECT_EQ(1U, local_data->stats().hashes_from_disk);
@@ -744,8 +751,8 @@ TEST_F(LocalDataWorkersTest, pieceIsReadBackWhenItsBuffersAreGone)
     EXPECT_TRUE(pumpUntil([&closed]() { return closed; }));
 
     auto hash = std::optional<tr_sha1_digest_t>{};
-    local_data->test_piece(TorId, 0U, [&hash](tr_torrent_id_t, tr_piece_index_t, tr_error const&, auto found) {
-        hash = found;
+    local_data->test_piece(TorId, 0U, [&hash](tr_torrent_id_t, tr_piece_index_t, tr_error const&, auto const& found) {
+        hash = found.actual;
     });
 
     EXPECT_TRUE(pumpUntil([&hash]() { return hash.has_value(); }));
@@ -1631,11 +1638,14 @@ TEST_F(LocalDataThreadlessTest, aSeedReplaysItsSchedule)
                 [&local_data, &events, block](tr_torrent_id_t, tr_byte_span_t, tr_error const& error) {
                     EXPECT_FALSE(error) << error;
                     events.emplace_back(fmt::format("wrote {}", block));
-                    local_data.test_piece(TorId, block, [&events, block](auto, auto, tr_error const& hash_error, auto hash) {
-                        EXPECT_FALSE(hash_error) << hash_error;
-                        EXPECT_EQ(tr_sha1::digest(patternString(block * BlockSize, BlockSize)), hash);
-                        events.emplace_back(fmt::format("hashed {}", block));
-                    });
+                    local_data.test_piece(
+                        TorId,
+                        block,
+                        [&events, block](auto, auto, tr_error const& hash_error, auto const& hashes) {
+                            EXPECT_FALSE(hash_error) << hash_error;
+                            EXPECT_EQ(tr_sha1::digest(patternString(block * BlockSize, BlockSize)), hashes.actual);
+                            events.emplace_back(fmt::format("hashed {}", block));
+                        });
                 });
         }
 

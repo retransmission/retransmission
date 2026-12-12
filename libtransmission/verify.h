@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <cstdint> // uint64_t
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -43,6 +44,9 @@ class TimerMaker;
  * A span inside one file that finds the file missing ends the reading of
  * that file: each of its pieces is missing, and is reported unread.
  *
+ * A verify starts once its torrent has prepared for it, so a torrent
+ * waiting in line holds nothing for its verify.
+ *
  * Between spans, the first verify in line whose torrent has no move or
  * rename pending hashes the next one. Verifies under way come first, so a
  * verify that waited out a move or rename picks up where it left off, and
@@ -65,6 +69,9 @@ public:
         // The bytes of the file that holds byte `byte` of the torrent
         [[nodiscard]] virtual tr_byte_span_t file_span(uint64_t byte) const = 0;
 
+        // Called when the verify comes up. It starts once `ready` runs.
+        // To end it instead, remove() it.
+        virtual void prepare(std::function<void()> ready) = 0;
         virtual void on_verify_started() = 0;
         // `hash` is empty if the piece couldn't be read
         virtual void on_piece_hashed(tr_piece_index_t piece, std::optional<tr_sha1_digest_t> const& hash) = 0;
@@ -117,6 +124,7 @@ private:
     void step();
     [[nodiscard]] std::set<Node>::const_iterator find_runnable(Node const* limit = nullptr) const;
     void activate(std::set<Node>::const_iterator const& iter);
+    void on_prepared(uint64_t token);
     [[nodiscard]] tr_byte_span_t next_span(Node const& node) const;
     void start_next();
     void report_missing(Node& active);
@@ -143,7 +151,8 @@ private:
     // counts only if this hasn't changed since the span went out.
     uint64_t active_token_ = 0U;
 
-    // True while step() waits for the backend, which may answer before it returns.
+    // True while step() waits for an answer that may come before the call
+    // returns: from the backend, or from a verify's prepare().
     bool in_step_ = false;
 
     std::chrono::milliseconds sleep_per_seconds_during_verify_ = {};

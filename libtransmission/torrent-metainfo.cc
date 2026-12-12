@@ -301,8 +301,18 @@ struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
                 return false;
             }
 
-            tm_.pieces_.resize(len / Sha1Len);
-            std::copy_n(std::data(value), len, reinterpret_cast<char*>(std::data(tm_.pieces_)));
+            auto hashes = std::vector<tr_sha1_digest_t>(len / Sha1Len);
+            std::copy_n(std::data(value), len, reinterpret_cast<char*>(std::data(hashes)));
+            tm_.piece_hashes_ = std::make_shared<std::vector<tr_sha1_digest_t> const>(std::move(hashes));
+            if (len != 0U) {
+                tm_.pieces_offset_in_info_dict_ = static_cast<uint64_t>(context.tokenSpan().second) - len -
+                    tm_.info_dict_offset_;
+                // The key comes just before its value, and is no shorter than "6:pieces".
+                auto const prefix = tr_torrent_metainfo::pieces_prefix(len);
+                auto const raw = context.raw();
+                tm_.has_canonical_pieces_key_ = std::string_view{ std::data(raw) + std::size(raw) - len - std::size(prefix),
+                                                                  std::size(prefix) } == prefix;
+            }
         } else if (pathStartsWith(PieceLayersKey)) {
             // currently unused. TODO support for bittorrent v2
             // TODO https://github.com/transmission/transmission/issues/458
@@ -468,14 +478,12 @@ private:
             }
 
             tm_.block_info_ = tr_block_info{ tm_.files_.total_size(), piece_size_ };
-            if (tm_.block_info_.piece_count() != std::size(tm_.pieces_)) {
+            auto const n_hashes = tm_.piece_hashes_ ? std::size(*tm_.piece_hashes_) : size_t{};
+            if (tm_.block_info_.piece_count() != n_hashes) {
                 if (!context.error) {
                     context.error.set(
                         EINVAL,
-                        fmt::format(
-                            "'pieces' and torrent size mismatch: {}, {}",
-                            tm_.block_info_.piece_count(),
-                            std::size(tm_.pieces_)));
+                        fmt::format("'pieces' and torrent size mismatch: {}, {}", tm_.block_info_.piece_count(), n_hashes));
                 }
                 return false;
             }
@@ -854,6 +862,11 @@ bool tr_torrent_metainfo::migrate_file(
     }
 
     return migrate_existing_legacy_file(old_filename, dirname, name, info_hash_string, suffix);
+}
+
+std::string tr_torrent_metainfo::pieces_prefix(uint64_t const hashes_len)
+{
+    return fmt::format("6:pieces{:d}:", hashes_len);
 }
 
 void tr_torrent_metainfo::remove_file(

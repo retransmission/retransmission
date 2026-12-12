@@ -109,9 +109,23 @@ public:
     using OnRead = std::function<
         void(tr_torrent_id_t, tr_byte_span_t byte_span, tr_error const& error, std::span<uint8_t const> data)>;
 
-    // Required. `hash` is empty if the piece couldn't be read.
+    // A piece's hash, and the hash the torrent says it should have.
+    struct PieceHashes {
+        // empty if the piece couldn't be read
+        std::optional<tr_sha1_digest_t> actual;
+
+        // empty if the torrent's hash couldn't be read
+        std::optional<tr_sha1_digest_t> expected;
+
+        [[nodiscard]] constexpr bool match() const noexcept
+        {
+            return actual && expected && *actual == *expected;
+        }
+    };
+
+    // Required. `error` says why a hash is empty. If both are, it's about `expected`.
     using OnTest = std::function<
-        void(tr_torrent_id_t, tr_piece_index_t piece, tr_error const& error, std::optional<tr_sha1_digest_t> hash)>;
+        void(tr_torrent_id_t, tr_piece_index_t piece, tr_error const& error, PieceHashes const& hashes)>;
 
     // Required. `hashes` holds the digest of each piece that ends in
     // `span`, in order. A failed read leaves it empty. `sha` comes back
@@ -144,6 +158,10 @@ public:
     // Where each file is, or nothing for a file that isn't on disk.
     // The views refer to the torrent's storage descriptor.
     using OnFound = std::function<void(tr_torrent_id_t, std::span<std::optional<tr_torrent_files::FoundFile> const> found)>;
+
+    // Required. `hashes` is null if they couldn't be read, as `error` says.
+    using OnPieceHashes = std::function<
+        void(tr_torrent_id_t, tr_error const& error, std::shared_ptr<std::vector<tr_sha1_digest_t> const> hashes)>;
 
     struct MoveRequest {
         // Required. Runs when the move starts, after the ops queued before it.
@@ -271,6 +289,10 @@ public:
     // With `stop_at_first`, `found` ends at the first file found. It's
     // empty if the torrent is gone.
     void find_files(tr_torrent_id_t id, bool stop_at_first, OnFound on_found);
+
+    // Reads every piece's hash as StorageDescriptor::read_piece_hashes()
+    // does. It touches no torrent data files, so data ops and barriers don't wait for it.
+    void read_piece_hashes(tr_torrent_id_t id, OnPieceHashes on_read);
 
     void move(tr_torrent_id_t id, MoveRequest request);
     void remove(tr_torrent_id_t id, tr_torrent_remove_func remove_func, OnRemove on_remove = {});

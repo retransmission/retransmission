@@ -351,6 +351,20 @@ std::vector<std::optional<tr_torrent_files::FoundFile>> find_files(StorageDescri
     return found;
 }
 
+LocalData::PieceHashes piece_hashes(
+    StorageDescriptor const& desc,
+    tr_piece_index_t const piece,
+    tr_sha1_digest_t const& hash,
+    tr_error& error)
+{
+    auto hashes = LocalData::PieceHashes{};
+    if (!error) {
+        hashes.actual = hash;
+    }
+    hashes.expected = desc.piece_hash(piece, &error);
+    return hashes;
+}
+
 } // namespace detail
 
 LocalData::LocalData(tr_open_files& open_files, DescriptorProvider provider)
@@ -410,11 +424,16 @@ void LocalData::test_piece(tr_torrent_id_t const id, tr_piece_index_t const piec
         return;
     }
 
-    auto hash = tr_sha1_digest_t{};
     auto const desc = provider_(id);
-    auto const error = desc ? tr_ioRecalculateHash(*desc, open_files_, piece, hash, scratch_) : tr_error::from_errno(EINVAL);
+    if (!desc || piece >= desc->block_info.piece_count()) {
+        std::move(on_test)(id, piece, tr_error::from_errno(EINVAL), {});
+        return;
+    }
 
-    std::move(on_test)(id, piece, error, !error ? std::optional<tr_sha1_digest_t>{ hash } : std::nullopt);
+    auto hash = tr_sha1_digest_t{};
+    auto error = tr_ioRecalculateHash(*desc, open_files_, piece, hash, scratch_);
+    auto const hashes = detail::piece_hashes(*desc, piece, hash, error);
+    std::move(on_test)(id, piece, error, hashes);
 }
 
 void LocalData::hash_span(
@@ -552,6 +571,28 @@ void LocalData::find_files(
     } else {
         on_found(id, {});
     }
+}
+
+void LocalData::read_piece_hashes(
+    tr_torrent_id_t const id,
+    OnPieceHashes on_read) // NOLINT(performance-unnecessary-value-param)
+{
+    TR_ASSERT(on_read);
+
+    if (threaded_) {
+        threaded_->read_piece_hashes(id, std::move(on_read));
+        return;
+    }
+
+    auto const desc = provider_(id);
+    if (!desc) {
+        on_read(id, tr_error::from_errno(EINVAL), {});
+        return;
+    }
+
+    auto error = tr_error{};
+    auto hashes = desc->read_piece_hashes(&error);
+    on_read(id, error, std::move(hashes));
 }
 
 void LocalData::move(tr_torrent_id_t const id, MoveRequest request) // NOLINT(performance-unnecessary-value-param)

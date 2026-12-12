@@ -131,6 +131,10 @@ struct HashSpanOp {
     LocalData::OnHashSpan on_hashed;
 };
 
+struct ReadPieceHashesOp {
+    LocalData::OnPieceHashes on_read;
+};
+
 struct BarrierOp {
     // Runs exclusively on the session thread. True means it handed
     // disk work to an admin lane, and the barrier stays up until
@@ -140,7 +144,7 @@ struct BarrierOp {
     std::optional<tr_byte_span_t> span;
 };
 
-using QueuedOp = std::variant<ReadOp, TestOp, WriteOp, HashSpanOp, BarrierOp>;
+using QueuedOp = std::variant<ReadOp, TestOp, WriteOp, HashSpanOp, ReadPieceHashesOp, BarrierOp>;
 
 // Implements rule 3 of LocalData's ordering contract.
 // Session thread only; needs no lock.
@@ -420,6 +424,10 @@ private:
             return test->span;
         }
 
+        if (std::holds_alternative<ReadPieceHashesOp>(op)) {
+            return tr_byte_span_t{};
+        }
+
         return {};
     }
 
@@ -499,6 +507,7 @@ public:
     using OnClose = LocalData::OnClose;
     using OnCompletedFileClosed = LocalData::OnCompletedFileClosed;
     using OnFound = LocalData::OnFound;
+    using OnPieceHashes = LocalData::OnPieceHashes;
     using Marshal = LocalData::Marshal;
     using DescriptorProvider = LocalData::DescriptorProvider;
     using Stats = LocalData::Stats;
@@ -774,6 +783,13 @@ public:
         gate_.submit(id, BarrierOp{ .body = std::move(body), .span = {} });
     }
 
+    // Runs on the short lane as a data op on the gate, so whole-torrent barriers
+    // such as close_torrent() wait for it before a removal unlinks the .torrent file.
+    void read_piece_hashes(tr_torrent_id_t const id, OnPieceHashes on_read) override
+    {
+        gate_.submit(id, ReadPieceHashesOp{ .on_read = std::move(on_read) });
+    }
+
     [[nodiscard]] bool admin_op_pending(tr_torrent_id_t const id) const override
     {
         return gate_.admin_op_pending(id);
@@ -813,15 +829,22 @@ public:
     }
 
     // True once no op is queued, running, or waiting to be delivered.
-    // A file close holds no gate, so the lanes are checked too.
+    // File closes hold no gate, so the lanes and pending completions are checked too.
     [[nodiscard]] bool is_quiet() override
     {
         if (!gate_.idle()) {
             return false;
         }
 
-        auto const lock = std::scoped_lock{ work_mutex_ };
-        return n_admin_jobs_ == 0U;
+        {
+            auto const lock = std::scoped_lock{ work_mutex_ };
+            if (n_admin_jobs_ != 0U) {
+                return false;
+            }
+        }
+
+        auto const lock = std::scoped_lock{ done_mutex_ };
+        return std::empty(done_);
     }
 
     [[nodiscard]] Stats stats() const noexcept override
@@ -1390,6 +1413,8 @@ private:
             admit_test(id, std::move(*test));
         } else if (auto* const hash = std::get_if<HashSpanOp>(&op); hash != nullptr) {
             admit_hash_span(id, std::move(*hash));
+        } else if (auto* const read_hashes = std::get_if<ReadPieceHashesOp>(&op); read_hashes != nullptr) {
+            admit_read_piece_hashes(id, std::move(*read_hashes));
         } else {
             admit_write(id, std::get<WriteOp>(std::move(op)));
         }
@@ -1433,6 +1458,33 @@ private:
         if (!flush_scheduled) {
             schedule_flush();
         }
+    }
+
+    void admit_read_piece_hashes(tr_torrent_id_t const id, ReadPieceHashesOp op)
+    {
+        auto desc = provider_(id);
+        if (!desc) {
+            std::move(op.on_read)(id, tr_error::from_errno(EINVAL), {});
+            return;
+        }
+
+        auto const read_slot = gate_.begin_read(id, {});
+        post_admin(short_lane_, [this, id, desc = std::move(desc), read_slot, on_read = std::move(op.on_read)] mutable {
+            auto error = tr_error{};
+            auto hashes = desc->read_piece_hashes(&error);
+            desc.reset();
+
+            post_completion([this,
+                             id,
+                             read_slot,
+                             error = std::move(error),
+                             hashes = std::move(hashes),
+                             on_read = std::move(on_read)] mutable {
+                auto hold = gate_.hold(id);
+                hold.end_read(read_slot);
+                std::move(on_read)(id, error, std::move(hashes));
+            });
+        });
     }
 
     [[nodiscard]] bool has_staged_ops() const noexcept
@@ -2239,12 +2291,13 @@ private:
             hashes_from_disk_.fetch_add(1U, std::memory_order_relaxed);
         }
 
+        auto const hashes = detail::piece_hashes(*pending.desc, op.piece, hash, error);
         pending.desc.reset();
 
-        post_completion([this, id = pending.tor_id, op = std::move(op), error = std::move(error), hash] mutable {
+        post_completion([this, id = pending.tor_id, op = std::move(op), error = std::move(error), hashes] mutable {
             auto hold = gate_.hold(id);
             hold.end_hash(op.span);
-            std::move(op.on_test)(id, op.piece, error, !error ? std::optional<tr_sha1_digest_t>{ hash } : std::nullopt);
+            std::move(op.on_test)(id, op.piece, error, hashes);
         });
     }
 

@@ -76,6 +76,11 @@ class TorrentDiskIoTest_hashResultForInvalidatedPieceIsDropped_Test;
 class TorrentDiskIoTest_lazyCheckOfALostPieceIsDropped_Test;
 class TorrentDiskIoTest_stoppingCancelsInFlightLazyPieceCheckAndClosesFiles_Test;
 class TorrentDiskIoTest_canceledLazyPieceCheckDoesNotSettleLaterWaiter_Test;
+class TorrentDiskIoTest_aSeedChecksAPieceAgainstItsTorrentFile_Test;
+class TorrentDiskIoTest_aLazyCheckWithoutTheTorrentFileSendsNothing_Test;
+class TorrentDiskIoTest_aSeedMadeIncompleteReadsHashesAsItDownloads_Test;
+class TorrentDiskIoTest_aTrackerEditDuringAPieceCheckKeepsThePiece_Test;
+class TorrentDiskIoTest_aVerifyThatCantReadThePieceHashesChecksWaitingPieces_Test;
 class TorrentDiskIoWorkersTest_cancelledVerificationRestoresDeferredPieceHashes_Test;
 class UploadTest;
 
@@ -525,9 +530,9 @@ struct tr_torrent {
 
     [[nodiscard]] std::optional<tr_torrent_files::FoundFile> find_file(tr_file_index_t file_index) const;
 
-    // A snapshot of this torrent's on-disk layout for disk IO.
-    // Cached until the next invalidate_storage_descriptor() call, which
-    // tr_torrentNew() and tr_torrentSetDownloadDir() make on the caller's thread.
+    // A snapshot of this torrent's on-disk layout for disk IO, cached until
+    // something in it changes. Some changes come on the caller's thread, so
+    // storage_descriptor_mutex_ guards the cache.
     [[nodiscard]] std::shared_ptr<tr::StorageDescriptor const> storage_descriptor() const;
 
     // Call after changing anything that affects where this torrent's
@@ -1132,6 +1137,11 @@ private:
     friend class tr::test::TorrentDiskIoTest_lazyCheckOfALostPieceIsDropped_Test;
     friend class tr::test::TorrentDiskIoTest_stoppingCancelsInFlightLazyPieceCheckAndClosesFiles_Test;
     friend class tr::test::TorrentDiskIoTest_canceledLazyPieceCheckDoesNotSettleLaterWaiter_Test;
+    friend class tr::test::TorrentDiskIoTest_aSeedChecksAPieceAgainstItsTorrentFile_Test;
+    friend class tr::test::TorrentDiskIoTest_aLazyCheckWithoutTheTorrentFileSendsNothing_Test;
+    friend class tr::test::TorrentDiskIoTest_aSeedMadeIncompleteReadsHashesAsItDownloads_Test;
+    friend class tr::test::TorrentDiskIoTest_aTrackerEditDuringAPieceCheckKeepsThePiece_Test;
+    friend class tr::test::TorrentDiskIoTest_aVerifyThatCantReadThePieceHashesChecksWaitingPieces_Test;
     friend class tr::test::TorrentDiskIoWorkersTest_cancelledVerificationRestoresDeferredPieceHashes_Test;
     friend bool tr_torrentSetMetainfoFromFile(tr_torrent* tor, tr_torrent_metainfo const* metainfo, char const* filename);
     friend tr_torrent* tr_torrentNew(tr_torrent_builder* builder, tr_torrent** setme_duplicate_of);
@@ -1394,6 +1404,7 @@ private:
     void on_have_all_metainfo(int64_t size);
     void on_piece_completed(tr_piece_index_t piece);
     void on_piece_failed(tr_piece_index_t piece);
+    void drop_downloaded_piece(tr_piece_index_t piece);
 
     using OnPieceChecked = std::function<void(bool ok)>;
 
@@ -1405,7 +1416,11 @@ private:
     // Hashes the piece as a tr::LocalData data op, and reports to
     // `on_checked`, maybe before this returns.
     void check_piece_lazily(tr_piece_index_t piece, OnPieceChecked on_checked);
-    void on_piece_checked(tr_piece_index_t piece, uint64_t token, bool ok);
+    void on_piece_checked(
+        tr_piece_index_t piece,
+        uint64_t token,
+        tr_error const& test_error,
+        tr::LocalData::PieceHashes const& hashes);
     void cancel_piece_checks();
     void on_file_completed(tr_file_index_t file) const;
     void on_tracker_response(tr_tracker_event const* event);
@@ -1453,6 +1468,10 @@ private:
     // that passes, unless the session fully verifies added torrents.
     // With `run_added_script`, it runs once the torrent's dir is known.
     void queue_verify(bool new_torrent, bool run_added_script = false);
+    void set_piece_hashes(std::shared_ptr<std::vector<tr_sha1_digest_t> const> hashes);
+    void maybe_drop_piece_hashes();
+    void on_piece_hashes_unreadable(tr_error const& read_error);
+
     void check_new_seed(uint64_t token, std::vector<time_t> mtimes) const;
     void start_verifier(bool has_local_data, std::vector<time_t> mtimes);
 
@@ -1576,6 +1595,9 @@ private:
 
     // Saved in the resume file, so a restart can finish what a kill interrupts.
     bool completion_move_pending_ = false;
+
+    // Whether torrent_file() holds metainfo_, so the piece hashes can be read from it.
+    bool has_torrent_file_ = false;
 
     std::atomic<bool> is_deleting_ = false;
     bool removal_queued_ = false;
