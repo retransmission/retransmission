@@ -54,7 +54,7 @@ auto constexpr ListSize = size_t{ 36U };
 auto constexpr OthersShare = size_t{ 4U };
 
 auto constexpr PeerLimit = uint16_t{ 3U };
-// 95% of PeerLimit, rounded down: dials stop once the peers counted against them reach it.
+// 95% of PeerLimit, rounded down, as dial_limit() computes it.
 auto constexpr MaxOutboundPeers = size_t{ 2U };
 
 // Counts against the session's socket limit and does nothing else.
@@ -343,9 +343,10 @@ TEST_F(PeerMgrTest, torrentThatMayNotDownloadIsDialedLikeASeed)
     EXPECT_EQ(dials({ { download, 2U }, { limited, 2U }, { seed, 2U } }), dialOrder());
 }
 
-TEST_F(PeerMgrTest, seedsAreNotListedWhileSocketsAreAllInUse)
+TEST_F(PeerMgrTest, seedsStopDialingWhileAQuarterOfThePeerLimitIsConnecting)
 {
     static auto constexpr SocketLimit = uint16_t{ 20U };
+    static auto constexpr MaxConnecting = size_t{ SocketLimit / 4U };
 
     auto* const seed = startTorrent("seed", true, TR_PRI_HIGH);
     auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
@@ -353,13 +354,41 @@ TEST_F(PeerMgrTest, seedsAreNotListedWhileSocketsAreAllInUse)
     addPeers(download, 2U);
 
     blockingRunInSessionThread([this] { tr_sessionSetPeerLimit(session_, SocketLimit); });
+    // sockets that aren't peers, as those of handshakes aren't
     auto sockets = std::vector<std::unique_ptr<IdleSocket>>{};
-    std::ranges::generate_n(std::back_inserter(sockets), SocketLimit, [this] {
+    std::ranges::generate_n(std::back_inserter(sockets), MaxConnecting, [this] {
         return std::make_unique<IdleSocket>(nextAddress());
     });
     EXPECT_EQ(dials({ { download, 2U } }), dialOrder());
 
-    sockets.clear();
+    sockets.pop_back();
+    EXPECT_EQ(dials({ { download, 2U }, { seed, ListSize - 2U } }), dialOrder());
+}
+
+TEST_F(PeerMgrTest, seedsLeaveSocketsForIncomingPeers)
+{
+    static auto constexpr SocketLimit = uint16_t{ 20U };
+    static auto constexpr NumPeers = size_t{ 15U };
+    // 95% of SocketLimit, rounded down
+    static auto constexpr MaxDialingSockets = size_t{ 19U };
+
+    auto* const seed = startTorrent("seed", true, TR_PRI_HIGH);
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    blockingRunInSessionThread([this] { tr_sessionSetPeerLimit(session_, SocketLimit); });
+    for (auto i = size_t{}; i < NumPeers; ++i) {
+        std::ignore = connectPeer(seed);
+    }
+    addPeers(seed, ListSize + 1U);
+    addPeers(download, 2U);
+
+    // too few sockets that aren't peers to stop the seed's dials by themselves
+    auto sockets = std::vector<std::unique_ptr<IdleSocket>>{};
+    std::ranges::generate_n(std::back_inserter(sockets), MaxDialingSockets - NumPeers, [this] {
+        return std::make_unique<IdleSocket>(nextAddress());
+    });
+    EXPECT_EQ(dials({ { download, 2U } }), dialOrder());
+
+    sockets.pop_back();
     EXPECT_EQ(dials({ { download, 2U }, { seed, ListSize - 2U } }), dialOrder());
 }
 
