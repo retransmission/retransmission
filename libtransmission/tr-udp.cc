@@ -11,9 +11,10 @@
 #include <ctime> // time_t
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
-#include <utility> // std::cmp_less
+#include <utility> // std::cmp_less, std::exchange
 
 #ifdef _WIN32
 #include <ws2tcpip.h>
@@ -24,6 +25,7 @@
 #endif
 
 #ifdef __linux__
+#include <linux/errqueue.h> // sock_extended_err
 #include <netinet/udp.h> // UDP_GRO, UDP_SEGMENT
 #endif
 
@@ -210,6 +212,76 @@ void enable_receive_coalescing([[maybe_unused]] tr_socket_t const sock)
     }
 #endif
 }
+
+// Queues an ICMP error on the socket for each datagram that causes one, for drain_icmp_reports().
+void enable_icmp_reports([[maybe_unused]] tr_socket_t const sock, [[maybe_unused]] int const family)
+{
+#ifdef __linux__
+    static int constexpr On = 1;
+    auto const level = family == AF_INET ? SOL_IP : SOL_IPV6;
+    auto const name = family == AF_INET ? IP_RECVERR : IPV6_RECVERR;
+    if (setsockopt(sock, level, name, &On, sizeof(On)) != 0) {
+        auto const error_code = sockerrno;
+        tr_logAddDebug(fmt::format("ICMP error reports refused: {} ({})", tr_net_strerror(error_code), error_code));
+    }
+#endif
+}
+
+#ifdef __linux__
+// Hands each ICMP report queued on `s` to µTP, which decides what it means. Other reports (local
+// errors) are dropped. A queued report wakes the read callback until it is read, so all are read.
+void drain_icmp_reports(evutil_socket_t const s, tr_session* const session)
+{
+    for (;;) {
+        // The quoted datagram; µTP needs its first 20 bytes, so a longer one may be cut (MSG_TRUNC).
+        auto buf = std::array<unsigned char, 2048>{};
+        auto to = sockaddr_storage{};
+        alignas(cmsghdr) auto control = std::array<unsigned char, 512>{};
+        auto iov = iovec{ .iov_base = std::data(buf), .iov_len = std::size(buf) };
+        auto msg = msghdr{};
+        msg.msg_name = &to;
+        msg.msg_namelen = sizeof(to);
+        msg.msg_iov = &iov;
+        msg.msg_iovlen = 1U;
+        msg.msg_control = std::data(control);
+        msg.msg_controllen = std::size(control);
+
+        auto const n_read = recvmsg(s, &msg, MSG_ERRQUEUE | MSG_DONTWAIT);
+        if (n_read < 0) {
+            // Linux's EWOULDBLOCK is EAGAIN
+            if (auto const error_code = sockerrno; error_code != EAGAIN) {
+                tr_logAddDebug(
+                    fmt::format("Couldn't read ICMP error reports: {} ({})", tr_net_strerror(error_code), error_code));
+            }
+            return;
+        }
+
+        if (!session->allowsUTP() || session->utp_context == nullptr) {
+            continue;
+        }
+        for (auto* cmsg = CMSG_FIRSTHDR(&msg); cmsg != nullptr; cmsg = CMSG_NXTHDR(&msg, cmsg)) {
+            if ((cmsg->cmsg_level != SOL_IP || cmsg->cmsg_type != IP_RECVERR) &&
+                (cmsg->cmsg_level != SOL_IPV6 || cmsg->cmsg_type != IPV6_RECVERR)) {
+                continue;
+            }
+            auto err = sock_extended_err{};
+            std::memcpy(&err, CMSG_DATA(cmsg), sizeof(err));
+            if (err.ee_origin == SO_EE_ORIGIN_ICMP || err.ee_origin == SO_EE_ORIGIN_ICMP6) {
+                // ee_info is the next-hop MTU of a "too big" report
+                tr_utp_icmp(
+                    session,
+                    std::data(buf),
+                    static_cast<size_t>(n_read),
+                    reinterpret_cast<sockaddr const*>(&to),
+                    msg.msg_namelen,
+                    err.ee_type,
+                    err.ee_code,
+                    err.ee_info);
+            }
+        }
+    }
+}
+#endif
 
 #if (defined(HAVE_RECVMMSG) && defined(UDP_GRO)) || defined(UDP_COALESCED_INFO)
 // Hands each datagram in `buf` to handle_packet(). A coalesced read (UDP_GRO, UDP_COALESCED_INFO)
@@ -405,12 +477,78 @@ bool read_datagrams(evutil_socket_t const s, tr_session* const session)
 }
 #endif
 
+#ifdef TR_HAVE_ICMP_SOCKET
+// Opens a non-blocking ICMP datagram socket of `family`, or gives TR_BAD_SOCKET.
+[[nodiscard]] tr_socket_t open_icmp_socket(int const family)
+{
+    auto const sock = socket(family, SOCK_DGRAM, family == AF_INET ? IPPROTO_ICMP : IPPROTO_ICMPV6);
+    if (!is_valid_socket(sock)) {
+        auto const error_code = sockerrno;
+        tr_logAddDebug(fmt::format("ICMP socket refused: {} ({})", tr_net_strerror(error_code), error_code));
+        return TR_BAD_SOCKET;
+    }
+    if (evutil_make_socket_nonblocking(static_cast<evutil_socket_t>(sock)) != 0) {
+        auto const error_code = sockerrno;
+        tr_logAddDebug(fmt::format("Couldn't make ICMP socket non-blocking: {} ({})", tr_net_strerror(error_code), error_code));
+        tr_net_close_socket(sock);
+        return TR_BAD_SOCKET;
+    }
+    return sock;
+}
+
+// Hands each report on `s` about a datagram from our UDP port to µTP, which decides what it means.
+// One ICMP socket gets the reports for every process on the host; parse_icmp_report() drops the others.
+void drain_icmp_socket(evutil_socket_t const s, tr_session* const session, int const family)
+{
+    for (;;) {
+        auto buf = std::array<unsigned char, 2048>{};
+        auto const n_read = recv(s, std::data(buf), std::size(buf), 0);
+        if (n_read < 0) {
+            // macOS's EWOULDBLOCK is EAGAIN
+            if (auto const error_code = sockerrno; error_code != EAGAIN) {
+                tr_logAddDebug(fmt::format("Couldn't read ICMP reports: {} ({})", tr_net_strerror(error_code), error_code));
+            }
+            return;
+        }
+
+        if (!session->allowsUTP() || session->utp_context == nullptr) {
+            continue;
+        }
+        auto const datagram = std::span{ std::data(buf), static_cast<size_t>(n_read) };
+        if (auto const report = session->udp_core_->parse_icmp_report(datagram, family, session->udpPort()); report) {
+            tr_utp_icmp(
+                session,
+                std::data(buf) + report->offset,
+                report->buflen,
+                reinterpret_cast<sockaddr const*>(&report->to),
+                report->tolen,
+                report->type,
+                report->code,
+                report->next_hop_mtu);
+        }
+    }
+}
+
+void icmp4_callback(evutil_socket_t const s, short /*type*/, void* const vsession)
+{
+    drain_icmp_socket(s, static_cast<tr_session*>(vsession), AF_INET);
+}
+
+void icmp6_callback(evutil_socket_t const s, short /*type*/, void* const vsession)
+{
+    drain_icmp_socket(s, static_cast<tr_session*>(vsession), AF_INET6);
+}
+#endif
+
 void event_callback(evutil_socket_t s, [[maybe_unused]] short type, void* vsession)
 {
     TR_ASSERT(vsession != nullptr);
     TR_ASSERT(type == EV_READ);
 
     auto* const session = static_cast<tr_session*>(vsession);
+#ifdef __linux__
+    drain_icmp_reports(s, session);
+#endif
     if (read_datagrams(s, session)) {
         // To reduce protocol overhead, we wait until we've read all UDP packets
         // we can, then send one ACK for each µTP socket that received packet(s).
@@ -427,9 +565,14 @@ void event_callback(evutil_socket_t s, [[maybe_unused]] short type, void* vsessi
     return addrport ? addrport->display_name() : std::string{};
 }
 
-void log_send_error(sockaddr const* const to, int const error_code)
+// `first_error` is the error of the first try, or `error_code` when the send was not tried again.
+void log_send_error(sockaddr const* const to, int const error_code, int const first_error)
 {
-    tr_logAddWarn(
+    // A retry that failed with another report: the address, or the next report, belongs to a peer or
+    // DHT node that is gone. The same error twice is not a queued report, but the local stack's.
+    auto const level = error_code != first_error && tr_net_is_queued_icmp_error(error_code) ? TR_LOG_DEBUG : TR_LOG_WARN;
+    tr_logAddLevel(
+        level,
         fmt::format(
             "Couldn't send to {address}: {errno} ({error})",
             fmt::arg("address", display_name(to)),
@@ -533,6 +676,8 @@ public:
 
     void flush(tr_socket_t const sock)
     {
+        auto retried = size_;
+        auto retried_error = int{};
         for (size_t next = 0; next < size_;) {
             auto const n_messages = build_messages(next);
             auto const n_sent = sendmmsg(sock, std::data(messages_), n_messages, 0);
@@ -550,6 +695,12 @@ public:
             // sendmmsg() fails only when its first message does, so none of this call's messages went out.
             // Earlier calls sent everything before `next`.
             auto const error_code = sockerrno;
+            if (tr_net_is_queued_icmp_error(error_code) && retried != next) {
+                // first, so that another path's "too big" report does not stop segmentation here
+                retried = next;
+                retried_error = error_code;
+                continue;
+            }
             if (message_ends_[0] - next > 1U && is_gso_error(error_code)) {
                 // Rebuilt without segmentation, these datagrams go out on the next try;
                 // the kernel fragments an oversized one.
@@ -567,7 +718,10 @@ public:
                 break;
             }
             // Drop only the datagram that failed; the next call starts with the one after it.
-            log_send_error(reinterpret_cast<sockaddr const*>(&datagrams_[next].to), error_code);
+            log_send_error(
+                reinterpret_cast<sockaddr const*>(&datagrams_[next].to),
+                error_code,
+                retried == next ? retried_error : error_code);
             ++next;
         }
         size_ = 0;
@@ -799,6 +953,101 @@ public:
 
 // BEP-32 explains why we need to bind to one IPv6 address
 
+std::optional<tr_session::tr_udp_core::IcmpReport> tr_session::tr_udp_core::parse_icmp_report(
+    std::span<unsigned char const> const datagram,
+    int const family,
+    tr_port const our_port)
+{
+    static auto constexpr IcmpHeaderSize = size_t{ 8U };
+    static auto constexpr Ipv4HeaderMinSize = size_t{ 20U };
+    static auto constexpr Ipv6HeaderSize = size_t{ 40U };
+    static auto constexpr UdpHeaderSize = size_t{ 8U };
+    static auto constexpr UtpHeaderSize = size_t{ 20U }; // µTP finds the connection by it
+    static auto constexpr ProtocolUdp = uint8_t{ 17U };
+    auto const size = std::size(datagram);
+    auto const be16 = [&datagram](size_t const at) {
+        return static_cast<uint32_t>(datagram[at] << 8U | datagram[at + 1U]);
+    };
+    // the IHL field: the header's length in 32-bit words
+    auto const ipv4_header_size = [&datagram](size_t const at) {
+        return static_cast<size_t>(datagram[at] & 0x0FU) * 4U;
+    };
+
+    auto report = IcmpReport{};
+    auto udp = size_t{};
+    auto quoted_destination = size_t{};
+    if (family == AF_INET) {
+        // macOS hands over the outer IPv4 header too
+        if (size < Ipv4HeaderMinSize || datagram[0] >> 4U != 4U || ipv4_header_size(0) < Ipv4HeaderMinSize) {
+            return {};
+        }
+        auto const icmp = ipv4_header_size(0);
+        auto const inner = icmp + IcmpHeaderSize;
+        if (size < inner + Ipv4HeaderMinSize) {
+            return {};
+        }
+        report.type = datagram[icmp];
+        report.code = datagram[icmp + 1U];
+        // the error reports: destination unreachable, source quench, redirect, time exceeded,
+        // parameter problem
+        if (report.type != 3U && report.type != 4U && report.type != 5U && report.type != 11U && report.type != 12U) {
+            return {};
+        }
+        if (datagram[inner] >> 4U != 4U || ipv4_header_size(inner) < Ipv4HeaderMinSize || datagram[inner + 9U] != ProtocolUdp) {
+            return {};
+        }
+        if (report.type == 3U && report.code == 4U) {
+            // fragmentation needed: the next-hop MTU (RFC 1191)
+            report.next_hop_mtu = be16(icmp + 6U);
+        }
+        udp = inner + ipv4_header_size(inner);
+        quoted_destination = inner + 16U;
+    } else {
+        // no outer IPv6 header
+        auto const inner = IcmpHeaderSize;
+        if (size < inner + Ipv6HeaderSize) {
+            return {};
+        }
+        report.type = datagram[0];
+        report.code = datagram[1];
+        // the error reports: destination unreachable, packet too big, time exceeded, parameter problem
+        if (report.type < 1U || report.type > 4U) {
+            return {};
+        }
+        // a UDP header right after the IPv6 header; extension headers are not followed
+        if (datagram[inner] >> 4U != 6U || datagram[inner + 6U] != ProtocolUdp) {
+            return {};
+        }
+        if (report.type == 2U) {
+            report.next_hop_mtu = be16(4U) << 16U | be16(6U);
+        }
+        udp = inner + Ipv6HeaderSize;
+        quoted_destination = inner + 24U;
+    }
+
+    if (size < udp + UdpHeaderSize + UtpHeaderSize || be16(udp) != our_port.host()) {
+        return {};
+    }
+    report.offset = udp + UdpHeaderSize;
+    report.buflen = size - report.offset;
+    if (family == AF_INET) {
+        auto to = sockaddr_in{};
+        to.sin_family = AF_INET;
+        std::memcpy(&to.sin_addr, &datagram[quoted_destination], sizeof(to.sin_addr));
+        std::memcpy(&to.sin_port, &datagram[udp + 2U], sizeof(to.sin_port));
+        std::memcpy(&report.to, &to, sizeof(to));
+        report.tolen = sizeof(to);
+    } else {
+        auto to = sockaddr_in6{};
+        to.sin6_family = AF_INET6;
+        std::memcpy(&to.sin6_addr, &datagram[quoted_destination], sizeof(to.sin6_addr));
+        std::memcpy(&to.sin6_port, &datagram[udp + 2U], sizeof(to.sin6_port));
+        std::memcpy(&report.to, &to, sizeof(to));
+        report.tolen = sizeof(to);
+    }
+    return report;
+}
+
 tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
     : udp_port_{ udp_port }
     , session_{ session }
@@ -846,6 +1095,7 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
             session_.setSocketDiffServ(sock, TR_AF_INET);
             set_socket_buffers(sock, session_.allowsUTP());
             enable_receive_coalescing(sock);
+            enable_icmp_reports(sock, AF_INET);
             if (send_queue4_) {
                 send_queue4_->enable_segmentation(sock);
             }
@@ -898,6 +1148,7 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
             session_.setSocketDiffServ(sock, TR_AF_INET6);
             set_socket_buffers(sock, session_.allowsUTP());
             enable_receive_coalescing(sock);
+            enable_icmp_reports(sock, AF_INET6);
             if (send_queue6_) {
                 send_queue6_->enable_segmentation(sock);
             }
@@ -919,12 +1170,45 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
     if (!is_valid_socket(udp4_socket_) && !is_valid_socket(udp6_socket_)) {
         tr_logAddError("Couldn't create any UDP sockets.");
     }
+
+#ifdef TR_HAVE_ICMP_SOCKET
+    auto const listen_icmp =
+        [this](int const family, tr_socket_t& sock, tr::evhelpers::event_unique_ptr& event, event_callback_fn const callback) {
+            sock = open_icmp_socket(family);
+            if (is_valid_socket(sock)) {
+                event.reset(
+                    tr::evhelpers::event_new_pri2(
+                        session_.event_base(),
+                        static_cast<evutil_socket_t>(sock),
+                        EV_READ | EV_PERSIST,
+                        callback,
+                        &session_));
+                event_add(event.get(), nullptr);
+            }
+        };
+    if (is_valid_socket(udp4_socket_)) {
+        listen_icmp(AF_INET, icmp4_socket_, icmp4_event_, icmp4_callback);
+    }
+    if (is_valid_socket(udp6_socket_)) {
+        listen_icmp(AF_INET6, icmp6_socket_, icmp6_event_, icmp6_callback);
+    }
+#endif
 }
 
 tr_session::tr_udp_core::~tr_udp_core()
 {
     flush_timer_.reset();
     flush();
+
+#ifdef TR_HAVE_ICMP_SOCKET
+    icmp6_event_.reset();
+    icmp4_event_.reset();
+    for (auto const sock : { icmp6_socket_, icmp4_socket_ }) {
+        if (is_valid_socket(sock)) {
+            tr_net_close_socket(sock);
+        }
+    }
+#endif
 
     udp6_event_.reset();
 
@@ -949,8 +1233,9 @@ void tr_session::tr_udp_core::sendto(
     bool const dont_fragment) const
 {
     auto err = int{};
+    auto first_error = int{};
     if (to->sa_family != AF_INET && to->sa_family != AF_INET6) {
-        err = EAFNOSUPPORT;
+        err = first_error = EAFNOSUPPORT;
     } else if (auto const sock = to->sa_family == AF_INET ? udp4_socket_ : udp6_socket_; !is_valid_socket(sock)) {
         // don't warn on bad sockets; the system may not support IPv6
         return;
@@ -959,13 +1244,19 @@ void tr_session::tr_udp_core::sendto(
         return;
     } else if (err = send_datagram(sock, buf, buflen, to, tolen, dont_fragment); err == 0) {
         return;
+    } else if (
+        first_error = std::exchange(
+            err,
+            tr_net_is_queued_icmp_error(err) ? send_datagram(sock, buf, buflen, to, tolen, dont_fragment) : err);
+        err == 0) {
+        return;
     } else if (dont_fragment && err == EMSGSIZE) {
         // Too large for the interface, or for a learnt IPv4 path MTU. Dropped here like a probe dropped
         // further along the path.
         return;
     }
 
-    log_send_error(to, err);
+    log_send_error(to, err, first_error);
 }
 
 void tr_session::tr_udp_core::sendto_soon(

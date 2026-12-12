@@ -28,6 +28,18 @@ void tr_utp_init(tr_session* session);
     socklen_t fromlen,
     tr_session* ss);
 
+// Hands µTP an ICMP report on one of its datagrams: the datagram's start, where it went, and the
+// report's ICMP (or ICMPv6) type and code, and next-hop MTU.
+void tr_utp_icmp(
+    tr_session* ss,
+    unsigned char const* buf,
+    size_t buflen,
+    struct sockaddr const* to,
+    socklen_t tolen,
+    uint8_t type,
+    uint8_t code,
+    uint32_t next_hop_mtu);
+
 void tr_utp_issue_deferred_acks(tr_session* ss);
 
 void tr_utp_close(tr_session* session);

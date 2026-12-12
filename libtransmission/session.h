@@ -30,7 +30,12 @@
 #include <ws2tcpip.h>
 #include <mswsock.h> // LPFN_WSARECVMSG
 #else
-#include <sys/socket.h> // socklen_t
+#include <sys/socket.h> // socklen_t, sockaddr_storage
+#endif
+
+#ifdef __APPLE__
+// An unprivileged ICMP datagram socket gets the host's ICMP error reports, which tr_udp_core hands to µTP.
+#define TR_HAVE_ICMP_SOCKET
 #endif
 
 #include <event2/util.h> // for evutil_socket_t
@@ -422,6 +427,24 @@ private:
             return udp6_socket_;
         }
 
+        // An ICMP error report about a datagram we sent, as an ICMP datagram socket reads it.
+        struct IcmpReport {
+            sockaddr_storage to; // the quoted datagram's destination
+            socklen_t tolen;
+            size_t offset; // where the quoted UDP payload starts in the report
+            size_t buflen; // the length of that payload
+            uint8_t type;
+            uint8_t code;
+            uint32_t next_hop_mtu; // of a "too big" report, else 0
+        };
+
+        // The report in `datagram`, read from an ICMP socket of `family`, if it is an error report
+        // that quotes a UDP datagram from `our_port` with at least the 20-byte µTP header.
+        [[nodiscard]] static std::optional<IcmpReport> parse_icmp_report(
+            std::span<unsigned char const> datagram,
+            int family,
+            tr_port our_port);
+
 #ifdef UDP_COALESCED_INFO
         // WSARecvMsg() from the provider of `sock`, or nullptr when reads use recvfrom()
         [[nodiscard]] constexpr LPFN_WSARECVMSG wsa_recvmsg(tr_socket_t const sock) const noexcept
@@ -443,6 +466,12 @@ private:
 #endif
         tr::evhelpers::event_unique_ptr udp4_event_;
         tr::evhelpers::event_unique_ptr udp6_event_;
+#ifdef TR_HAVE_ICMP_SOCKET
+        tr_socket_t icmp4_socket_ = TR_BAD_SOCKET;
+        tr_socket_t icmp6_socket_ = TR_BAD_SOCKET;
+        tr::evhelpers::event_unique_ptr icmp4_event_;
+        tr::evhelpers::event_unique_ptr icmp6_event_;
+#endif
         std::unique_ptr<SendQueue> send_queue4_;
         std::unique_ptr<SendQueue> send_queue6_;
         std::unique_ptr<tr::Timer> flush_timer_;

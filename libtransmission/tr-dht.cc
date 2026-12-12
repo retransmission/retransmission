@@ -81,8 +81,12 @@ int dht_random_bytes(void* buf, size_t size)
 
 int dht_sendto(int sockfd, void const* buf, int len, int flags, struct sockaddr const* to, int tolen)
 {
-    // NOLINTNEXTLINE(readability-redundant-casting)
-    return static_cast<int>(sendto(sockfd, static_cast<char const*>(buf), len, flags, to, tolen));
+    auto const send = [&] {
+        // NOLINTNEXTLINE(readability-redundant-casting)
+        return static_cast<int>(sendto(sockfd, static_cast<char const*>(buf), len, flags, to, tolen));
+    };
+    auto const sent = send();
+    return sent == -1 && tr_net_is_queued_icmp_error(sockerrno) ? send() : sent;
 }
 
 #if defined(_WIN32) && !defined(__MINGW32__)
