@@ -27,11 +27,6 @@ class MakeDialog : public BaseDialog
 
 public:
     MakeDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* parent = nullptr);
-    ~MakeDialog() override = default;
-    MakeDialog(MakeDialog&&) = delete;
-    MakeDialog(MakeDialog const&) = delete;
-    MakeDialog& operator=(MakeDialog&&) = delete;
-    MakeDialog& operator=(MakeDialog const&) = delete;
 
 protected:
     // QWidget

@@ -19,7 +19,6 @@
 #include <QtGui/QIcon>
 #include <QtGui/QPixmap>
 
-#include <QtWidgets/QMessageBox>
 #include <QtWidgets/QSystemTrayIcon>
 
 #include "SessionErrors.h"

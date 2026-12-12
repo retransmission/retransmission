@@ -26,11 +26,6 @@ public:
     enum Role { TrackerRole = Qt::UserRole };
 
     explicit TrackerModel(tr::app::TrackerRows& rows, QObject* parent = nullptr);
-    ~TrackerModel() override = default;
-    TrackerModel(TrackerModel&&) = delete;
-    TrackerModel(TrackerModel const&) = delete;
-    TrackerModel& operator=(TrackerModel&&) = delete;
-    TrackerModel& operator=(TrackerModel const&) = delete;
 
     // QAbstractItemModel
     [[nodiscard]] int rowCount(QModelIndex const& parent = QModelIndex{}) const override;

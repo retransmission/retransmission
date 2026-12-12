@@ -11,8 +11,7 @@
 
 #include <QtWidgets/QTreeView>
 
-#include <libtransmission/transmission.h> // tr_file_index_t
-#include <libtransmission/types.h> // tr_priority_t
+#include <libtransmission/types.h> // tr_file_index_t, tr_priority_t
 
 #include <libtransmission-app/file-tree.h>
 #include <libtransmission-app/open-path.h> // PathKind
@@ -30,12 +29,7 @@ class FileTreeView : public QTreeView
     Q_OBJECT
 
 public:
-    explicit FileTreeView(QWidget* parent = nullptr, bool editable = true);
-    ~FileTreeView() override = default;
-    FileTreeView(FileTreeView&&) = delete;
-    FileTreeView(FileTreeView const&) = delete;
-    FileTreeView& operator=(FileTreeView&&) = delete;
-    FileTreeView& operator=(FileTreeView const&) = delete;
+    explicit FileTreeView(QWidget* parent = nullptr);
 
     void clear();
 
@@ -82,7 +76,7 @@ private slots:
 private:
     void initContextMenu();
     void openItem(tr::app::FileTree::Id id);
-    [[nodiscard]] QModelIndexList selectedSourceRows(int column = 0) const;
+    [[nodiscard]] QModelIndexList selectedSourceRows() const;
 
     FileTreeModel* model_ = {};
     QSortFilterProxyModel* proxy_ = {};

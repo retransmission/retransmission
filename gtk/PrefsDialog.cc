@@ -20,7 +20,6 @@
 #include <libtransmission-app/rpc-whitelist.h>
 #include <libtransmission-app/session.h>
 
-#include <libtransmission/transmission.h>
 #include <libtransmission/types.h>
 
 #include <gtkmm/adjustment.h>
@@ -46,7 +45,6 @@
 #include <fmt/format.h>
 #include <sigslot/signal.hpp>
 
-#include <array>
 #include <chrono>
 #include <cstddef> // size_t
 #include <cstdint> // int64_t
@@ -764,9 +762,7 @@ RemotePage::RemotePage(
     web_client_tag_ = core.web_client_changed.connect_scoped(&RemotePage::refresh_web_client_button, this);
     refresh_web_client_button();
 
-    setup_item_view_button_event_handling(*view_, {}, [this](double view_x, double view_y) {
-        return on_item_view_button_released(*view_, view_x, view_y);
-    });
+    setup_item_view_button_event_handling(*view_);
     view_->get_selection()->signal_changed().connect([this] { refresh_remove_button(); });
 
     auto* r = Gtk::make_managed<Gtk::CellRendererText>();

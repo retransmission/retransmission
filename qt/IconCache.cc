@@ -23,7 +23,6 @@
 
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QFileIconProvider>
-#include <QtWidgets/QStyle>
 
 #ifdef _WIN32
 #include <QtGui/QPixmapCache>
@@ -36,7 +35,6 @@
 #include "QtCompat.h"
 #endif
 
-#include <optional>
 #include <utility>
 
 /***
@@ -50,7 +48,7 @@ IconCache& IconCache::get()
     return singleton;
 }
 
-QIcon IconCache::guessMimeIcon(QString const& filename, QIcon fallback) const
+QIcon IconCache::guessMimeIcon(QString const& filename) const
 {
     QIcon icon;
 
@@ -70,11 +68,7 @@ QIcon IconCache::guessMimeIcon(QString const& filename, QIcon fallback) const
 
 #endif
 
-    if (icon.isNull()) {
-        icon = std::move(fallback);
-    }
-
-    return icon;
+    return icon.isNull() ? file_icon_ : icon;
 }
 
 QIcon IconCache::getMimeTypeIcon(QString const& mime_type_name, bool const is_folder) const
@@ -89,7 +83,7 @@ QIcon IconCache::getMimeTypeIcon(QString const& mime_type_name, bool const is_fo
         static auto const MimeDb = QMimeDatabase{};
         auto const type = MimeDb.mimeTypeForName(mime_type_name);
         auto const filename = QStringLiteral("filename.%1").arg(type.preferredSuffix());
-        icon = guessMimeIcon(filename, file_icon_);
+        icon = guessMimeIcon(filename);
         return icon;
     }
 
@@ -116,11 +110,6 @@ QIcon IconCache::getMimeTypeIcon(QString const& mime_type_name, bool const is_fo
     }
 
     return icon;
-}
-
-QIcon IconCache::getThemeIcon(QString const& name, std::optional<QStyle::StandardPixmap> const& fallback) const
-{
-    return getThemeIcon(name, name + QStringLiteral("-symbolic"), fallback);
 }
 
 /***
@@ -196,21 +185,13 @@ QIcon IconCache::getMimeIcon(QString const& filename) const
 
 #endif
 
-QIcon IconCache::getThemeIcon(
-    QString const& name,
-    QString const& fallbackName,
-    std::optional<QStyle::StandardPixmap> const& fallbackPixmap) const
+QIcon IconCache::getThemeIcon(QString const& name)
 {
     auto const rtl_suffix = QApplication::layoutDirection() == Qt::RightToLeft ? QStringLiteral("-rtl") : QString{};
 
     auto icon = QIcon::fromTheme(name + rtl_suffix);
-
     if (icon.isNull()) {
-        icon = QIcon::fromTheme(fallbackName + rtl_suffix);
-    }
-
-    if (icon.isNull() && fallbackPixmap.has_value()) {
-        icon = QApplication::style()->standardIcon(*fallbackPixmap, nullptr);
+        icon = QIcon::fromTheme(name + QStringLiteral("-symbolic") + rtl_suffix);
     }
 
     return icon;

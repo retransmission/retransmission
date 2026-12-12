@@ -311,23 +311,11 @@ public:
     // Fetches `keys` for `ids`. Sends nothing when `ids` is empty.
     void refresh_torrents(Ids ids, TorrentKeySet keys);
 
-    // --- verbs. Each sends its request, then re-fetches `MainStats` for the same
-    // ids so `torrents()` shows the new state without waiting for a poll. A verb
-    // given no ids sends nothing: "every torrent" is the explicit `_all` call.
-
-    void start_torrents(Ids ids);
-    void start_torrents_now(Ids ids);
-    void stop_torrents(Ids ids);
-    void start_all_torrents();
-    void stop_all_torrents();
-    // Leaves out a listed torrent unless it `Torrent::can_verify()`:
-    // sessions before 4.0.1 stop such a torrent and verify it anyway.
-    void verify_torrents(Ids ids);
-    void reannounce_torrents(Ids ids);
-    void queue_move_top(Ids ids);
-    void queue_move_up(Ids ids);
-    void queue_move_down(Ids ids);
-    void queue_move_bottom(Ids ids);
+    // Sends a torrent verb such as `TR_KEY_torrent_start`, then re-fetches `MainStats` for the same
+    // ids so `torrents()` shows the new state without waiting for a poll. A verb given no ids sends
+    // nothing: "every torrent" is `send_torrent_verb_to_all()`. `run_torrent_action()` picks the verb.
+    void send_torrent_verb(tr_quark method, Ids ids);
+    void send_torrent_verb_to_all(tr_quark method);
 
     // Removes `ids` from the session, with their data when `delete_local_data`. On
     // success the rows leave `torrents()` at once, as if a poll had named them
@@ -573,7 +561,6 @@ public:
     // Applies a full `session_get` reply: `import_session_settings()`, the session's
     // `version`, and its type from `session_id` (Embedded while an embedded session is
     // set, else Local or Remote by `tr_session_id::is_local()`, else unknown).
-    // Fires `session_updated`.
     void import_session_info(tr_variant::Map const& args);
 
     // the session's version string, empty until a `session_get` reports it
@@ -581,9 +568,6 @@ public:
     {
         return session_version_;
     }
-
-    // after `import_session_info()`
-    sigslot::signal<> session_updated;
 
     // --- blocklist
 
@@ -835,9 +819,6 @@ private:
 
     // sends `method` for `scope`, then fetches `MainStats` for it
     void send_torrent_verb(tr_quark method, TorrentScope scope);
-
-    // sends `method` for `ids`, as above; sends nothing when `ids` is empty
-    void send_torrent_verb(tr_quark method, Ids ids);
 
     // `add` if a prompt can ask about it. Else nullopt, after `drop_duplicate()` for a torrent that
     // `torrents()` already has, or a failure in `add_report_` for a local file that isn't a torrent.

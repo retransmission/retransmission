@@ -48,11 +48,6 @@ public:
     // Disarms the timer. Requests already in flight still land in the session.
     void stop();
 
-    [[nodiscard]] constexpr bool is_running() const noexcept
-    {
-        return running_;
-    }
-
     // Fetches everything now: every torrent with `MainAll`, the stats, the info.
     // Counts as the full poll, and while running restarts the tick so the next one
     // is a whole interval away.

@@ -13,8 +13,7 @@
 #include <string>
 #include <vector>
 
-#include <libtransmission/transmission.h> // tr_file_index_t
-#include <libtransmission/types.h> // tr_priority_t
+#include <libtransmission/types.h> // tr_file_index_t, tr_priority_t
 #include <libtransmission/values.h>
 
 #include "libtransmission-app/open-path.h" // PathKind

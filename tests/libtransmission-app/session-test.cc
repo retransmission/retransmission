@@ -389,9 +389,6 @@ TEST_F(AppSessionTest, importingInfoReadsTheVersionAndType)
 
     EXPECT_TRUE(std::empty(session_.session_version()));
 
-    auto updates = 0;
-    auto const tag = session_.session_updated.connect_scoped([&updates] { ++updates; });
-
     // a session id is local while this machine holds its lock file
     auto const local_id = tr_session_id{ [] { return std::time(nullptr); } };
     auto args = tr_variant::Map{ 3U };
@@ -400,7 +397,6 @@ TEST_F(AppSessionTest, importingInfoReadsTheVersionAndType)
     args.insert_or_assign(TR_KEY_peer_limit_global, 123);
     session_.import_session_info(args);
 
-    EXPECT_EQ(1, updates);
     EXPECT_EQ("4.2.0", session_.session_version());
     EXPECT_TRUE(session_.is_local_filesystem());
     EXPECT_FALSE(session_.is_embedded());
@@ -413,7 +409,6 @@ TEST_F(AppSessionTest, importingInfoReadsTheVersionAndType)
     // without a session id the type is unknown, and a reply without a version keeps the old one
     session_.set_session_type(Session::Type::Local);
     session_.import_session_info(tr_variant::Map{});
-    EXPECT_EQ(3, updates);
     EXPECT_FALSE(session_.is_local_filesystem());
     EXPECT_FALSE(session_.is_embedded());
     EXPECT_EQ("4.2.0", session_.session_version());
@@ -947,32 +942,6 @@ TEST_F(AppSessionErrorReplyTest, aFailedStatsResetFiresTheSignal)
     EXPECT_EQ(0, updates);
 }
 
-class AppSessionVerifyTest : public MockRpcSessionTest
-{
-};
-
-// A torrent without metadata has no data to verify.
-TEST_F(AppSessionVerifyTest, skipsListedTorrentsWithoutMetadata)
-{
-    session_.torrents().update(
-        make_args(make_list(
-            make_row(1, kv(TR_KEY_metadata_percent_complete, 0.5)),
-            make_row(2, kv(TR_KEY_metadata_percent_complete, 1.0)))),
-        TorrentList::Coverage::Complete,
-        std::time(nullptr));
-    connect();
-
-    session_.verify_torrents({ 1 });
-    EXPECT_TRUE(no_requests());
-
-    // an unlisted id is the session's to judge
-    session_.verify_torrents({ 1, 2, 3 });
-    auto const requests = take_requests(2U); // the verb, then its re-fetch
-    ASSERT_EQ(2U, std::size(requests));
-    EXPECT_EQ("torrent_verify", requests.front().method);
-    EXPECT_EQ((Session::Ids{ 2, 3 }), requests.front().ids);
-}
-
 // A toolkit's event queue outlives the Session, so a torrent_get reply may be delivered after it is gone.
 TEST_F(AppSessionRpcTest, aTorrentReplyToADestroyedSessionDoesNothing)
 {
@@ -989,18 +958,7 @@ TEST_F(AppSessionRpcTest, aTorrentReplyToADestroyedSessionDoesNothing)
 
 TEST_F(AppSessionRpcTest, verbsWithNoIdsSendNothing)
 {
-    for (
-        auto const verb : { &Session::start_torrents,
-                            &Session::start_torrents_now,
-                            &Session::stop_torrents,
-                            &Session::verify_torrents,
-                            &Session::reannounce_torrents,
-                            &Session::queue_move_top,
-                            &Session::queue_move_up,
-                            &Session::queue_move_down,
-                            &Session::queue_move_bottom }) {
-        (session_.*verb)({});
-    }
+    session_.send_torrent_verb(TR_KEY_torrent_start, {});
     session_.remove_torrents({}, false);
     session_.set_torrent_location({}, sandbox_dir(), false);
     session_.rename_torrent_path({}, "old", "new");
@@ -1023,7 +981,7 @@ TEST_F(AppSessionRpcTest, startReFetchesItsTorrents)
         [this] { session_.refresh_all_torrents(TorrentKeySet::MainAll); },
         [this, id] { return has_name(id) && activity(id) == TR_STATUS_STOPPED; }));
 
-    session_.start_torrents({ id });
+    session_.send_torrent_verb(TR_KEY_torrent_start, { id });
     EXPECT_TRUE(loop_.pump_until([this, id] { return activity(id) != TR_STATUS_STOPPED; }));
 }
 
@@ -1033,16 +991,16 @@ TEST_F(AppSessionRpcTest, everyVerbReFetchesItsTorrents)
     auto const id = add_torrent(Debian);
 
     for (
-        auto const verb : { &Session::stop_torrents,
-                            &Session::verify_torrents,
-                            &Session::reannounce_torrents,
-                            &Session::queue_move_top,
-                            &Session::queue_move_up,
-                            &Session::queue_move_down,
-                            &Session::queue_move_bottom,
-                            &Session::start_torrents_now }) {
+        auto const method : { TR_KEY_torrent_stop,
+                              TR_KEY_torrent_verify,
+                              TR_KEY_torrent_reannounce,
+                              TR_KEY_queue_move_top,
+                              TR_KEY_queue_move_up,
+                              TR_KEY_queue_move_down,
+                              TR_KEY_queue_move_bottom,
+                              TR_KEY_torrent_start_now }) {
         session_.torrents().clear();
-        (session_.*verb)({ id, id });
+        session_.send_torrent_verb(method, { id, id });
         // the stats-only row needs info, so a `MainAll` fetch follows; let it land before the next clear()
         EXPECT_TRUE(loop_.pump_until([this, id] { return has_name(id); }));
     }
@@ -1061,7 +1019,7 @@ TEST_F(AppSessionRpcTest, startAllReachesEveryTorrent)
 
     // A torrent that is still verifying starts when its check ends, which can be after
     // the verb's own re-fetch, so ask again until both have started.
-    session_.start_all_torrents();
+    session_.send_torrent_verb_to_all(TR_KEY_torrent_start);
     EXPECT_TRUE(refresh_until(
         [this] { session_.refresh_all_torrents(TorrentKeySet::MainStats); },
         [this, id1, id2] { return activity(id1) != TR_STATUS_STOPPED && activity(id2) != TR_STATUS_STOPPED; }));
@@ -1073,16 +1031,14 @@ TEST_F(AppSessionRpcTest, theAllVerbsDropTheTorrentsTheSessionLacks)
     auto const kept = add_torrent(Debian);
 
     // a torrent per verb: the first `gone` may still be closing when the second is added
-    for (
-        auto const& [verb, filename] :
-        { std::pair{ &Session::start_all_torrents, Arch }, std::pair{ &Session::stop_all_torrents, Gimp } }) {
+    for (auto const& [method, filename] : { std::pair{ TR_KEY_torrent_start, Arch }, std::pair{ TR_KEY_torrent_stop, Gimp } }) {
         auto const gone = add_torrent(filename);
         session_.refresh_all_torrents(TorrentKeySet::MainAll);
         ASSERT_TRUE(loop_.pump_until([this] { return session_.torrents().size() == 2U; }));
 
         tr_torrentRemove(tr_torrentFindFromId(core_, gone), false);
 
-        (session_.*verb)();
+        session_.send_torrent_verb_to_all(method);
         EXPECT_TRUE(loop_.pump_until([this, gone] { return session_.torrents().find(gone) == nullptr; }));
         EXPECT_NE(nullptr, session_.torrents().find(kept));
     }
@@ -1099,7 +1055,7 @@ TEST_F(AppSessionRpcTest, startAllAfterStopRemovesNothing)
     tr_torrentRemove(tr_torrentFindFromId(core_, id2), false);
 
     // the start's reply is the only one in flight; running it sends the re-fetch
-    session_.start_all_torrents();
+    session_.send_torrent_verb_to_all(TR_KEY_torrent_start);
     ASSERT_TRUE(loop_.pump_one(10s));
     rpc_.stop();
 
@@ -1115,7 +1071,7 @@ TEST_F(AppSessionRpcTest, queueMoveReFetchesThePosition)
     ASSERT_TRUE(loop_.pump_until([this] { return session_.torrents().size() == 2U; }));
     ASSERT_LT(session_.torrents().find(id1)->queue_position(), session_.torrents().find(id2)->queue_position());
 
-    session_.queue_move_top({ id2 });
+    session_.send_torrent_verb(TR_KEY_queue_move_top, { id2 });
     EXPECT_TRUE(loop_.pump_until([this, id2] { return session_.torrents().find(id2)->queue_position() == 0U; }));
 }
 
@@ -1881,14 +1837,9 @@ TEST_F(AppSessionRpcTest, refreshSessionInfoImportsTheReply)
     tr_sessionSetPeerLimit(core_, session_limit);
     ASSERT_TRUE(loop_.pump_until([this] { return tr_sessionGetPeerLimit(core_) == session_limit; }));
 
-    auto updates = 0;
-    auto const tag = session_.session_updated.connect_scoped([&updates] { ++updates; });
-
     session_.refresh_session_info();
-    ASSERT_TRUE(loop_.pump_until([&updates] { return updates > 0; }));
-    EXPECT_EQ(1, updates);
+    ASSERT_TRUE(loop_.pump_until([this] { return !std::empty(session_.session_version()); }));
     EXPECT_EQ(session_limit, prefs_.get<size_t>(TR_KEY_peer_limit_global));
-    EXPECT_FALSE(std::empty(session_.session_version()));
     EXPECT_FALSE(session_.is_embedded());
 }
 
@@ -2750,7 +2701,7 @@ TEST_F(AppSessionLifecycleTest, startCanLoadTheTorrentsPaused)
     session_.start(true);
     EXPECT_EQ(std::optional{ true }, fetch_paused());
 
-    session_.start_torrents({ session_.torrents()[0].id() });
+    session_.send_torrent_verb(TR_KEY_torrent_start, { session_.torrents()[0].id() });
     ASSERT_TRUE(loop_.pump_until([this] { return !session_.torrents()[0].is_paused(); }));
 
     // these starts wait for the close
@@ -2817,16 +2768,13 @@ TEST_F(AppSessionLifecycleTest, aBlocklistUpdateReportsTheRuleCountAndRefreshesT
     start_on(server);
     loop_.drain(); // the new source's first refresh
 
-    auto refreshed = false;
-    auto const refreshed_connection = session_.session_updated.connect_scoped([&refreshed] { refreshed = true; });
     auto changes = 0;
     auto const changed_connection = session_.blocklist_update_changed.connect_scoped([&changes] { ++changes; });
     session_.update_blocklist();
     EXPECT_TRUE(session_.blocklist_update_pending());
     EXPECT_EQ(1, changes);
 
-    EXPECT_TRUE(loop_.pump_until([&refreshed] { return refreshed; }));
-    EXPECT_FALSE(session_.blocklist_update_pending());
+    EXPECT_TRUE(loop_.pump_until([this] { return !session_.blocklist_update_pending(); }));
     EXPECT_EQ(2, changes);
     EXPECT_EQ(std::vector<int64_t>{ 42 }, updated_);
     EXPECT_TRUE(std::empty(failed_));
@@ -3281,10 +3229,8 @@ TEST_F(AppSessionLifecycleTest, stopForgetsTheSessionsInfoAndTorrents)
     };
     start_on(server);
 
-    auto updates = 0;
-    auto const updated_connection = session_.session_updated.connect_scoped([&updates] { ++updates; });
     session_.refresh_session_info();
-    ASSERT_TRUE(loop_.pump_until([&updates] { return updates > 0; }));
+    ASSERT_TRUE(loop_.pump_until([this] { return !std::empty(session_.session_version()); }));
     EXPECT_EQ(42, session_.blocklist_info().rule_count);
     EXPECT_EQ(Session::BlocklistInfo::Updated::At, session_.blocklist_info().updated);
     EXPECT_EQ("9.9.9"sv, session_.session_version());

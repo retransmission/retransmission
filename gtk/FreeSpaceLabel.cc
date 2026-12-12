@@ -64,11 +64,6 @@ void FreeSpaceLabel::Impl::update()
     label_.set_markup(std::empty(text) ? std::string{} : fmt::format("<i>{:s}</i>", text.raw()));
 }
 
-FreeSpaceLabel::FreeSpaceLabel(tr::app::Session& core, std::string_view dir)
-    : impl_(std::make_unique<Impl>(*this, core, dir))
-{
-}
-
 FreeSpaceLabel::FreeSpaceLabel(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& /*builder*/,

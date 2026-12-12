@@ -6,7 +6,6 @@
 #pragma once
 
 #include <libtransmission/converters.h>
-#include <libtransmission/variant.h>
 
 class QString;
 

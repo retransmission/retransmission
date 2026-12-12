@@ -17,10 +17,8 @@ FilterListModel<ItemT>::FilterListModel(Glib::RefPtr<ModelType> const& model, Gl
 #else
     : Gtk::TreeModelFilter(model)
     , matches_all_(filter->matches_all())
-    , matches_none_(filter->matches_none())
     , signal_changed_tag_{ filter->signal_changed().connect([this, filter](auto /*changes*/) {
         matches_all_ = filter->matches_all();
-        matches_none_ = filter->matches_none();
         refilter();
     }) }
 {
@@ -29,10 +27,6 @@ FilterListModel<ItemT>::FilterListModel(Glib::RefPtr<ModelType> const& model, Gl
     auto const filter_func = [this, filter](const_iterator const& iter) {
         if (matches_all_) {
             return true;
-        }
-
-        if (matches_none_) {
-            return false;
         }
 
         auto const* const self = iter->get_value(self_col);

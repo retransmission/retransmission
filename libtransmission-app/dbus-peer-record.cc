@@ -6,9 +6,11 @@
 #include <algorithm> // std::ranges::find()
 #include <array>
 #include <iterator> // std::end()
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility> // std::move()
 #include <vector>
 
 #include <fmt/format.h>
@@ -287,6 +289,31 @@ bool write_dbus_peer_record(std::string_view const config_dir, DBusPeerRecord co
     }
 
     return tr_file_save(record_path(config_dir), contents, error);
+}
+
+DBusPeer::DBusPeer(DBusPeerRecord record, int const timeout_msec) noexcept
+    : record_{ std::move(record) }
+    , timeout_msec_{ timeout_msec }
+{
+}
+
+std::string DBusPeer::description() const
+{
+    return fmt::format("D-Bus peer {:s} ({:s} {:s})", record_.bus_name, record_.interface, record_.path);
+}
+
+std::unique_ptr<Instance> find_dbus_peer(
+    std::string_view const config_dir,
+    std::string_view const bus_id,
+    std::string_view const self,
+    DBusNameOwner const& name_owner,
+    DBusPeerMaker const& make)
+{
+    auto peer = select_dbus_peer(config_dir, bus_id, self, name_owner, [&make](DBusPeerRecord const& record) {
+        return !make(record, DBusPeerProbeTimeoutMsec)->config_dir().empty();
+    });
+
+    return peer ? make(std::move(*peer), -1) : nullptr;
 }
 
 } // namespace tr::interop
