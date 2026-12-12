@@ -419,13 +419,15 @@ private:
         char const* const begin = &info_dict_begin_.front();
         char const* const end = &context.raw().back() + 1;
         auto const info_dict_benc = std::string_view{ begin, static_cast<size_t>(end - begin) };
-        auto const hash = tr_sha1::digest(info_dict_benc);
-        auto const hash2 = tr_sha256::digest(info_dict_benc);
-
-        tm_.info_hash_ = hash;
+        tm_.info_hash_ = tr_sha1::digest(info_dict_benc);
         tm_.info_hash_str_ = tr_sha1_string{ tm_.info_hash_ };
-        tm_.info_hash2_ = hash2;
-        tm_.info_hash2_str_ = tr_sha256_string{ tm_.info_hash2_ };
+
+        // only v2 and hybrid torrents have a v2 info hash
+        if (tm_.has_v2_metadata()) {
+            tm_.info_hash2_ = tr_sha256::digest(info_dict_benc);
+            tm_.info_hash2_str_ = tr_sha256_string{ tm_.info_hash2_ };
+        }
+
         tm_.info_dict_size_ = std::size(info_dict_benc);
         return true;
     }

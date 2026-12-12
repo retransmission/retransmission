@@ -165,6 +165,12 @@ tr_piece_index_t Wishlist::get_salt(tr_piece_index_t const piece)
 
 void Wishlist::candidate_list_upkeep()
 {
+    // nothing to ask for, so skip the walk over every piece
+    if (mediator_.client_is_done()) {
+        CandidateVec{}.swap(candidates_); // unlike clear(), frees the storage
+        return;
+    }
+
     auto n_old_c = std::size(candidates_);
     auto const n_pieces = mediator_.piece_count();
     candidates_.reserve(n_pieces);

@@ -30,6 +30,8 @@ protected:
         mutable std::set<tr_block_index_t> client_has_block_;
         mutable std::set<tr_piece_index_t> client_has_piece_;
         mutable std::set<tr_piece_index_t> client_wants_piece_;
+        // how often the wishlist asked about a single piece
+        mutable size_t n_piece_queries_ = 0;
         bool is_sequential_download_ = false;
         tr_piece_index_t sequential_download_from_piece_ = 0;
 
@@ -42,12 +44,25 @@ protected:
 
         [[nodiscard]] bool client_has_piece(tr_piece_index_t piece) const override
         {
+            ++n_piece_queries_;
             return client_has_piece_.contains(piece);
         }
 
         [[nodiscard]] bool client_wants_piece(tr_piece_index_t piece) const override
         {
+            ++n_piece_queries_;
             return client_wants_piece_.contains(piece);
+        }
+
+        [[nodiscard]] bool client_is_done() const override
+        {
+            for (tr_piece_index_t piece = 0, n_pieces = piece_count(); piece < n_pieces; ++piece) {
+                if (client_wants_piece_.contains(piece) && !client_has_piece_.contains(piece)) {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         [[nodiscard]] bool is_sequential_download() const override
@@ -1608,6 +1623,70 @@ TEST_F(PeerMgrWishlistTest, setFileWantedUpdatesCandidateListAdd)
         EXPECT_NE(0U, requested.count(200, 300));
         EXPECT_NE(0U, requested.count(300, 400));
     }
+}
+
+TEST_F(PeerMgrWishlistTest, doesNotWalkPiecesWhenClientIsDone)
+{
+    auto mediator = MockMediator{};
+
+    // setup: three pieces
+    mediator.block_span_[0] = { .begin = 0, .end = 100 };
+    mediator.block_span_[1] = { .begin = 100, .end = 200 };
+    mediator.block_span_[2] = { .begin = 200, .end = 300 };
+
+    // peer has all pieces
+    mediator.piece_replication_[0] = 1;
+    mediator.piece_replication_[1] = 1;
+    mediator.piece_replication_[2] = 1;
+
+    // we have the two pieces that we want
+    mediator.client_has_piece_.insert(0);
+    mediator.client_has_piece_.insert(1);
+    mediator.client_wants_piece_.insert(0);
+    mediator.client_wants_piece_.insert(1);
+
+    // no piece is looked at to find that there is nothing to request
+    auto wishlist = Wishlist{ mediator };
+    EXPECT_EQ(0U, mediator.n_piece_queries_);
+    EXPECT_TRUE(std::empty(wishlist.next(1000, PeerHasAllPieces)));
+
+    // now we want the missing piece too
+    mediator.client_wants_piece_.insert(2);
+    wishlist.on_files_wanted_changed();
+
+    // so it should be requested
+    auto const spans = wishlist.next(1000, PeerHasAllPieces);
+    ASSERT_EQ(1U, std::size(spans));
+    EXPECT_EQ(mediator.block_span_[2].begin, spans[0].begin);
+    EXPECT_EQ(mediator.block_span_[2].end, spans[0].end);
+}
+
+TEST_F(PeerMgrWishlistTest, setFileWantedClearsCandidateListWhenClientIsDone)
+{
+    auto mediator = MockMediator{};
+
+    // setup: two pieces
+    mediator.block_span_[0] = { .begin = 0, .end = 100 };
+    mediator.block_span_[1] = { .begin = 100, .end = 200 };
+
+    // peer has all pieces
+    mediator.piece_replication_[0] = 1;
+    mediator.piece_replication_[1] = 1;
+
+    // we have piece 0 and want both
+    mediator.client_has_piece_.insert(0);
+    mediator.client_wants_piece_.insert(0);
+    mediator.client_wants_piece_.insert(1);
+
+    // allow the wishlist to build its cache
+    auto wishlist = Wishlist{ mediator };
+
+    // now we don't want the missing piece anymore
+    mediator.client_wants_piece_.erase(1);
+    wishlist.on_files_wanted_changed();
+
+    // so there is nothing left to request
+    EXPECT_TRUE(std::empty(wishlist.next(1000, PeerHasAllPieces)));
 }
 
 TEST_F(PeerMgrWishlistTest, setFileWantedUpdatesCandidateListAddHad)

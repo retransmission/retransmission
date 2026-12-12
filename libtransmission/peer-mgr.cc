@@ -415,6 +415,12 @@ public:
             return tor_.piece_is_wanted(piece);
         }
 
+        [[nodiscard]] bool client_is_done() const override
+        {
+            // not tor_.is_done(): files_wanted_changed_ fires before that flag is refreshed
+            return tor_.left_until_done() == 0U;
+        }
+
         [[nodiscard]] bool is_sequential_download() const override
         {
             return tor_.is_sequential_download();
