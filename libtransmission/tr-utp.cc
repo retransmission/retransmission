@@ -219,6 +219,8 @@ bool tr_utp_packet(
 // NOLINTNEXTLINE(misc-const-correctness)
 void tr_utp_issue_deferred_acks(tr_session* ss)
 {
+    // the batch's own sends carry its time, so they leave before the peer IOs read
+    ss->udp_core_->flush();
     tr_peer_socket_utp::read_received();
     // after the read: the peer IOs can spend long enough on it that an earlier time would
     // date their sends, and these ACKs, too early
