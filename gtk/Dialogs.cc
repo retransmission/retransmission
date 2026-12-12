@@ -5,9 +5,9 @@
 #include "Dialogs.h"
 
 #include "GtkCompat.h"
-#include "Session.h"
 
 #include <libtransmission-app/remove-prompt.h>
+#include <libtransmission-app/session.h>
 
 #include <gtkmm/messagedialog.h>
 
@@ -85,11 +85,11 @@ using tr::app::RemovePrompt;
 
 void gtr_confirm_remove(
     Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     std::vector<tr_torrent_id_t> const& torrent_ids,
     bool const delete_files)
 {
-    auto const prompt = tr::app::remove_prompt(core->torrents(), torrent_ids, delete_files);
+    auto const prompt = tr::app::remove_prompt(core.torrents(), torrent_ids, delete_files);
     if (!prompt) {
         return;
     }
@@ -120,11 +120,11 @@ void gtr_confirm_remove(
     // The ids name torrents in this session only. The response handler owns the connection,
     // so it lasts as long as the dialog.
     auto stopped_tag = std::make_shared<sigslot::scoped_connection>(
-        core->stopped.connect_scoped([dialog = d.get()] { dialog->response(TR_GTK_RESPONSE_TYPE(CANCEL)); }));
+        core.stopped.connect_scoped([dialog = d.get()] { dialog->response(TR_GTK_RESPONSE_TYPE(CANCEL)); }));
 
-    d->signal_response().connect([d, core, torrent_ids, delete_files, stopped_tag](int response) mutable {
+    d->signal_response().connect([d, &core, torrent_ids, delete_files, stopped_tag](int response) mutable {
         if (response == TR_GTK_RESPONSE_TYPE(ACCEPT)) {
-            core->remove_torrents(torrent_ids, delete_files);
+            core.remove_torrents(torrent_ids, delete_files);
         }
 
         d.reset();

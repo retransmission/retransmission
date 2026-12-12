@@ -26,14 +26,15 @@
 
 #include <libtransmission-app/display-modes.h>
 #include <libtransmission-app/prefs.h>
-#include <libtransmission-app/rpc-client.h>
+#include <libtransmission-app/session.h>
 #include <libtransmission-app/torrent-keys.h>
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/torrent.h>
 
-#include "Session.h"
 #include "Torrent.h"
+#include "Toolkit.h"
 #include "TorrentFilter.h"
+#include "TorrentListModel.h"
 #include "TorrentSorter.h"
 #include "Utils.h"
 
@@ -45,23 +46,11 @@ namespace
 {
 
 // The client's Session, with the embedded session it starts open to the C API.
-class TestCore final : public Session
+class TestCore final : public tr::app::Session
 {
 public:
     using tr::app::Session::embedded_session;
-
-    [[nodiscard]] static Glib::RefPtr<TestCore> create(std::string config_dir, tr::app::Prefs& prefs, tr::app::RpcClient& rpc)
-    {
-        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-        return Glib::make_refptr_for_instance(new TestCore{ std::move(config_dir), prefs, rpc });
-    }
-
-private:
-    TestCore(std::string config_dir, tr::app::Prefs& prefs, tr::app::RpcClient& rpc)
-        : Glib::ObjectBase{ typeid(TestCore) }
-        , Session{ std::move(config_dir), prefs, rpc }
-    {
-    }
+    using tr::app::Session::Session;
 };
 
 // The client's Session on the embedded session it starts in a sandbox, kept off the network.
@@ -75,8 +64,8 @@ protected:
 
         tr::settings::save(tr_sessionGetSettingsFilename(sandbox_dir()), offline_settings(sandbox_dir()));
         prefs_ = std::make_unique<tr::app::Prefs>(sandbox_dir());
-        rpc_ = std::make_unique<tr::app::RpcClient>(&gtr_run_on_ui_thread);
-        core_ = TestCore::create(sandbox_dir(), *prefs_, *rpc_);
+        core_ = std::make_unique<TestCore>(sandbox_dir(), *prefs_, toolkit_);
+        model_ = std::make_unique<TorrentListModel>(*core_, *prefs_);
         core_->start();
         session_ = core_->embedded_session();
         ASSERT_NE(nullptr, session_);
@@ -88,11 +77,12 @@ protected:
         core_->stop();
         core_->wait_for_close();
 
-        // Replies already queued for the main loop read `rpc_`, so run them while it lives.
+        // Replies already queued for the main loop read the Session, so run them while it lives.
         auto const context = Glib::MainContext::get_default();
         while (context->iteration(false)) {
         }
 
+        model_.reset();
         core_.reset();
     }
 
@@ -136,7 +126,7 @@ protected:
     [[nodiscard]] Glib::RefPtr<Torrent> listed(tr_torrent_id_t const id) const
     {
         if (auto const row = core_->torrents().row_of(id); row) {
-            return gtr_ptr_dynamic_cast<Torrent>(core_->get_model()->get_object(static_cast<guint>(*row)));
+            return gtr_ptr_dynamic_cast<Torrent>(model_->get_model()->get_object(static_cast<guint>(*row)));
         }
         return {};
     }
@@ -146,8 +136,9 @@ protected:
 
     tr_session* session_ = nullptr;
     std::unique_ptr<tr::app::Prefs> prefs_;
-    std::unique_ptr<tr::app::RpcClient> rpc_;
-    Glib::RefPtr<TestCore> core_;
+    GtkToolkit toolkit_;
+    std::unique_ptr<TestCore> core_;
+    std::unique_ptr<TorrentListModel> model_;
 };
 
 } // namespace
@@ -161,7 +152,7 @@ TEST_F(GtkSessionTest, stopEmptiesTheModelAndLetsGoOfTheSession)
     auto const name = torrent->get_name();
 
     core_->stop();
-    EXPECT_EQ(0U, core_->get_model()->get_n_items());
+    EXPECT_EQ(0U, model_->get_model()->get_n_items());
     EXPECT_EQ(nullptr, core_->embedded_session());
     EXPECT_FALSE(core_->is_embedded());
     EXPECT_EQ(name, torrent->get_name());
@@ -173,15 +164,15 @@ TEST_F(GtkSessionTest, setPrefSyncsSessionPrefsToTheSession)
     auto const new_limit = size_t{ 111 };
     ASSERT_NE(new_limit, tr_sessionGetPeerLimit(session_));
 
-    core_->set_pref(TR_KEY_peer_limit_global, new_limit);
+    prefs_->set(TR_KEY_peer_limit_global, new_limit);
     EXPECT_TRUE(wait_for([this]() { return tr_sessionGetPeerLimit(session_) == new_limit; }));
 }
 
-// set_pref() leaves settings.json alone, and stopping the session saves the pref.
+// Setting a pref leaves settings.json alone, and stopping the session saves the pref.
 TEST_F(GtkSessionTest, setPrefIsSavedWhenTheSessionStops)
 {
     auto const old_value = prefs_->get<bool>(TR_KEY_compact_view);
-    core_->set_pref(TR_KEY_compact_view, !old_value);
+    prefs_->set(TR_KEY_compact_view, !old_value);
     EXPECT_EQ(old_value, tr::app::Prefs{ sandbox_dir() }.get<bool>(TR_KEY_compact_view));
 
     core_->stop();
@@ -191,11 +182,11 @@ TEST_F(GtkSessionTest, setPrefIsSavedWhenTheSessionStops)
 // A torrent the session adds shows up in the list once it is fetched.
 TEST_F(GtkSessionTest, listsAnAddedTorrentOnceFetched)
 {
-    EXPECT_EQ(0U, core_->get_model()->get_n_items());
+    EXPECT_EQ(0U, model_->get_model()->get_n_items());
 
     auto const id = add_listed_torrent(Debian);
 
-    EXPECT_EQ(1U, core_->get_model()->get_n_items());
+    EXPECT_EQ(1U, model_->get_model()->get_n_items());
     auto const torrent = listed(id);
     ASSERT_TRUE(torrent);
     EXPECT_EQ("debian-11.2.0-amd64-DVD-1.iso", torrent->get_name());
@@ -210,7 +201,7 @@ TEST_F(GtkSessionTest, aRemovedTorrentsObjectKeepsItsValues)
     auto const progress = torrent->get_long_progress_text();
 
     core_->remove_torrents({ id }, false);
-    ASSERT_TRUE(wait_for([this] { return core_->get_model()->get_n_items() == 0U; }));
+    ASSERT_TRUE(wait_for([this] { return model_->get_model()->get_n_items() == 0U; }));
 
     EXPECT_EQ(id, torrent->get_id());
     EXPECT_EQ("debian-11.2.0-amd64-DVD-1.iso", torrent->get_name());
@@ -224,11 +215,11 @@ TEST_F(GtkSessionTest, aPollInFlightDoesNotBringBackARemovedTorrent)
 
     core_->refresh_all_torrents(tr::app::TorrentKeySet::MainStats);
     core_->remove_torrents({ id }, false);
-    ASSERT_TRUE(wait_for([this] { return core_->get_model()->get_n_items() == 0U; }));
+    ASSERT_TRUE(wait_for([this] { return model_->get_model()->get_n_items() == 0U; }));
 
     // let every reply land
     std::ignore = wait_for([] { return false; }, 300ms);
-    EXPECT_EQ(0U, core_->get_model()->get_n_items());
+    EXPECT_EQ(0U, model_->get_model()->get_n_items());
     EXPECT_EQ(nullptr, core_->torrents().find(id));
 }
 
@@ -244,7 +235,7 @@ TEST_F(GtkSessionTest, aFetchedChangeReachesTheObject)
     // a rename also edits the metainfo, which fetches the torrent again, so gather every change
     auto changed_ids = tr::app::TorrentList::Ids{};
     auto changed_fields = Torrent::Fields{};
-    auto connection = sigc::connection{ core_->signal_torrents_changed().connect(
+    auto connection = sigc::connection{ model_->signal_torrents_changed().connect(
         [&changed_ids, &changed_fields](auto const& ids, auto const& fields) {
             changed_ids.insert(std::end(changed_ids), std::begin(ids), std::end(ids));
             changed_fields |= fields;

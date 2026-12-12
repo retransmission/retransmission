@@ -9,7 +9,6 @@
 #include <functional>
 #include <iterator>
 #include <string_view>
-#include <tuple>
 #include <utility>
 
 #include <QtCore/QByteArray>
@@ -22,6 +21,8 @@
 
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QSystemTrayIcon>
+
+#include "SessionErrors.h"
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -47,21 +48,18 @@
 #include <libtransmission/quark.h>
 
 #include <libtransmission-app/closing-status.h>
-#include <libtransmission-app/interop.h>
 #include <libtransmission-app/notices.h>
-#include <libtransmission-app/session-poller.h>
+#include <libtransmission-app/prefs.h>
+#include <libtransmission-app/session.h>
 #include <libtransmission-app/startup-coordinator.h>
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/units.h>
-#include <libtransmission-app/watch-dir.h>
 
 #include "AccessibleSqueezeLabel.h"
 #include "Formatter.h"
 #include "MainWindow.h"
 #include "OptionsDialog.h"
-#include "Prefs.h"
 #include "QtCompat.h"
-#include "Session.h"
 #include "TorrentModel.h"
 #include "Utils.h"
 
@@ -171,8 +169,7 @@ QAccessibleInterface* accessibleFactory(QString const& className, QObject* objec
 } // namespace
 
 Application::Application(
-    Prefs& prefs,
-    RpcClient& rpc,
+    tr::app::Prefs& prefs,
     std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator,
     bool minimized,
     QString const& config_dir,
@@ -181,7 +178,6 @@ Application::Application(
     char** argv)
     : QApplication{ argc, argv }
     , prefs_{ prefs }
-    , interop_instance_{ *this, config_dir.toStdString() }
 {
     setApplicationName(ConfigName);
     loadTranslations();
@@ -197,17 +193,13 @@ Application::Application(
     QAccessible::installFactory(&accessibleFactory);
 #endif
 
-    session_ = std::make_unique<Session>(config_dir, prefs_, rpc);
+    session_ = std::make_unique<tr::app::Session>(config_dir.toStdString(), prefs_, toolkit_);
+    session_errors_ = std::make_unique<SessionErrors>(*session_);
     favicon_cache_ = std::make_unique<tr::app::FaviconCache<QPixmap>>(
         session_->torrents(),
         QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation).toStdString(),
-        [](std::function<void()> func) {
-            // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks): Qt deletes the slot object after the call
-            QMetaObject::invokeMethod(qApp, std::move(func), Qt::QueuedConnection);
-        },
+        [this](std::function<void()> func) { toolkit_.run_on_ui_thread(std::move(func)); },
         &decodeFavicon);
-    poller_ = std::make_unique<tr::app::SessionPoller>(*session_, timer_maker_);
-    watch_dir_ = std::make_unique<tr::app::WatchDir>(*session_, prefs_, timer_maker_, dir_monitor_maker_);
     model_ = std::make_unique<TorrentModel>(session_->torrents());
     window_ = std::make_unique<MainWindow>(*session_, prefs_, *model_, minimized);
 
@@ -254,7 +246,6 @@ Application::Application(
         }
     });
 
-    poller_->start();
     if (!session_->launch()) {
         window_->openSession();
     }
@@ -265,7 +256,7 @@ Application::Application(
 
     // torrent files passed in on the command line
     for (QString const& filename : filenames) {
-        std::ignore = addTorrent(tr::app::AddData{ filename.toStdString() });
+        addTorrent(tr::app::AddData{ filename.toStdString() });
     }
 
 #ifdef QT_DBUS_LIB
@@ -291,7 +282,13 @@ Application::Application(
     // Publish whichever session this client shows. A launch handed here lands in that
     // session, a remote one included; the click reaches the window the user has open
     // on this config dir rather than starting a second client beside it.
-    session_->publish(std::move(startup_coordinator), interop_instance_);
+    // Show and unminimize the window rather than just alert the user.
+    // We took over another launch, and a launch that produces no window did nothing.
+    session_->publish(
+        std::move(startup_coordinator),
+        [this](std::string_view const activation_token) { window_->presentWindow(Utils::qstringFromUtf8(activation_token)); },
+        {},
+        [this] { raise(); });
 }
 
 Application::~Application() = default;
@@ -300,8 +297,6 @@ void Application::beginShutdown()
 {
     session_->shut_down([this] {
         saveGeometry();
-
-        watch_dir_.reset();
 
         auto const message = tr("Shutting down…");
         window_->setShuttingDown(message);
@@ -483,14 +478,11 @@ void Application::saveGeometry() const
 ****
 ***/
 
-bool Application::addTorrent(tr::app::AddData add) const
+void Application::addTorrent(tr::app::AddData add) const
 {
-    if (!session_->request_add(std::move(add))) {
-        return false;
+    if (session_->request_add(std::move(add))) {
+        raise();
     }
-
-    raise();
-    return true;
 }
 
 // ---
@@ -518,21 +510,3 @@ void Application::onNotificationClosed(quint32 const notification_id)
     notice_ids_.erase(notification_id);
 }
 #endif
-
-tr::interop::Reply Application::LocalInstance::present_window(std::string_view const activation_token)
-{
-    // COM can still call in through an object it handed out before `withdraw()`.
-    if (app_.session_->is_shutting_down()) {
-        return tr::interop::Reply::No;
-    }
-
-    // Show and unminimize the window rather than just alert the user.
-    // We took over another launch, and a launch that produces no window did nothing.
-    app_.window_->presentWindow(Utils::qstringFromUtf8(activation_token));
-    return tr::interop::Reply::Yes;
-}
-
-tr::interop::Reply Application::LocalInstance::add_metainfo(std::string_view const metainfo)
-{
-    return app_.addTorrent(tr::app::AddData::from_wire_metainfo(metainfo)) ? tr::interop::Reply::Yes : tr::interop::Reply::No;
-}

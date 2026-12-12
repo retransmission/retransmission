@@ -10,14 +10,17 @@
 #include "BaseDialog.h"
 #include "ui_StatsDialog.h"
 
+namespace tr::app
+{
 class Session;
+} // namespace tr::app
 
 class StatsDialog : public BaseDialog
 {
     Q_OBJECT
 
 public:
-    explicit StatsDialog(Session& session, QWidget* parent = nullptr);
+    explicit StatsDialog(tr::app::Session& session, QWidget* parent = nullptr);
     ~StatsDialog() override = default;
     StatsDialog(StatsDialog&&) = delete;
     StatsDialog(StatsDialog const&) = delete;
@@ -28,7 +31,7 @@ private:
     void updateStats();
     void confirmReset();
 
-    Session& session_;
+    tr::app::Session& session_;
 
     Ui::StatsDialog ui_ = {};
 

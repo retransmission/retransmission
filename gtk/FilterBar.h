@@ -25,7 +25,7 @@ namespace tr::app
 class Prefs;
 } // namespace tr::app
 
-class Session;
+class TorrentListModel;
 
 class FilterBarExtraInit : public Glib::ExtraClassInit
 {
@@ -49,7 +49,7 @@ public:
     FilterBar(
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
-        Glib::RefPtr<Session> const& core,
+        TorrentListModel& model,
         tr::app::Prefs& prefs);
     FilterBar(FilterBar&&) = delete;
     FilterBar(FilterBar const&) = delete;

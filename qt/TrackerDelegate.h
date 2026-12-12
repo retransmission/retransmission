@@ -9,8 +9,6 @@
 
 class QStyle;
 
-class Session;
-
 namespace tr::app
 {
 struct TrackerStat;

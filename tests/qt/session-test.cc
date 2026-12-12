@@ -22,8 +22,11 @@
 #include <libtransmission/transmission.h>
 #include <libtransmission/api-compat.h>
 
-#include "Prefs.h"
-#include "Session.h"
+#include <libtransmission-app/prefs.h>
+#include <libtransmission-app/session.h>
+
+#include "SessionErrors.h"
+#include "Toolkit.h"
 #include "qt-test-fixtures.h"
 #include "rpc-test-fixtures.h"
 
@@ -107,14 +110,14 @@ private slots:
         // setup: a loopback RPC server for the session to talk to
         auto server = MockRpcServer{};
 
-        // setup: make a Prefs that points at the loopback server
-        auto prefs = Prefs{};
+        // setup: make a tr::app::Prefs that points at the loopback server
+        auto prefs = tr::app::Prefs{};
         setRemotePrefs(prefs, server.port());
         prefs.set(TR_KEY_download_dir, sandbox_dir);
 
-        // setup: make a Session
-        auto rpc = RpcClient{};
-        auto session = Session{ sandbox_dir, prefs, rpc };
+        // setup: make a tr::app::Session
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandbox_dir.toStdString(), prefs, toolkit };
         session.restart();
 
         // action: changing download-dir posts a "session-set" with the value
@@ -141,11 +144,11 @@ private slots:
         auto const sandbox_dir = sandboxDir();
         auto server = MockRpcServer{};
 
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         setRemotePrefs(prefs, server.port());
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandbox_dir, prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandbox_dir.toStdString(), prefs, toolkit };
         session.restart();
 
         // toggling the pref is a bare session_set (no follow-up session_get to
@@ -164,14 +167,15 @@ private slots:
 
     void failed_add_shows_a_message_box()
     {
-        auto prefs = Prefs{};
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto prefs = tr::app::Prefs{};
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
+        auto const errors = SessionErrors{ session };
 
-        // Session's own slot connected first, so it has run by the time this one does.
+        // the boxes' slot connected first, so it has run by the time this one does
         auto reported = false;
         auto const tag = session.torrent_add_report.connect_scoped(
-            [&reported](Session::AddReport const& /*report*/) { reported = true; });
+            [&reported](tr::app::Session::AddReport const& /*report*/) { reported = true; });
 
         // never started, the session fails each request with no round trip
         session.add_torrent(tr::app::AddData{ "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567" });
@@ -187,10 +191,10 @@ private slots:
 
     void failed_add_after_shut_down_shows_no_message_box()
     {
-        class TestSession : public Session
+        class TestSession : public tr::app::Session
         {
         public:
-            using Session::Session;
+            using tr::app::Session::Session;
 
         protected:
             void exit_if_shutdown_hangs() noexcept override
@@ -198,9 +202,10 @@ private slots:
             }
         };
 
-        auto prefs = Prefs{};
-        auto rpc = RpcClient{};
-        auto session = TestSession{ sandboxDir(), prefs, rpc };
+        auto prefs = tr::app::Prefs{};
+        auto toolkit = QtToolkit{};
+        auto session = TestSession{ sandboxDir().toStdString(), prefs, toolkit };
+        auto const errors = SessionErrors{ session };
         session.shut_down();
 
         auto bad_file = tr::app::AddData{};
@@ -222,13 +227,14 @@ private slots:
     // Like duplicates: one box for the batch, with each entry in its details.
     void several_failed_adds_share_a_message_box()
     {
-        auto prefs = Prefs{};
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto prefs = tr::app::Prefs{};
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
+        auto const errors = SessionErrors{ session };
 
         auto reported = false;
         auto const tag = session.torrent_add_report.connect_scoped(
-            [&reported](Session::AddReport const& /*report*/) { reported = true; });
+            [&reported](tr::app::Session::AddReport const& /*report*/) { reported = true; });
 
         // never started, the session fails each request with no round trip
         session.add_torrent(tr::app::AddData{ "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=first" });

@@ -50,8 +50,6 @@
 #include <utility>
 #include <vector>
 
-struct tr_error;
-
 /***
 ****
 ***/
@@ -231,9 +229,6 @@ void setup_item_view_button_event_handling(
     std::function<bool(double, double)> const& release_callback);
 #endif
 
-/* move a file or folder to the trash can, or delete it when the trash can refuses */
-bool gtr_file_trash_or_remove(std::string_view filename, tr_error* error);
-
 // Reads the primary selection's text, then the clipboard's, and calls `on_read` with both.
 // One that holds no text reads as empty.
 void gtr_read_clipboard_text(
@@ -256,7 +251,13 @@ void gtr_label_set_text(Gtk::Label& lb, Glib::ustring const& text);
 ****
 ***/
 
-class Session;
+namespace tr::app
+{
+struct RequestError;
+} // namespace tr::app
+
+// why a request failed, in words
+[[nodiscard]] std::string gtr_request_error_text(tr::app::RequestError const& error);
 
 template<typename T, typename U>
 [[nodiscard]] inline Glib::RefPtr<T> gtr_ptr_static_cast(Glib::RefPtr<U> const& ptr)

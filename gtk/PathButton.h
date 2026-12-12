@@ -15,7 +15,10 @@
 #include <string>
 #include <vector>
 
+namespace tr::app
+{
 class Session;
+} // namespace tr::app
 
 // Picks a path, offering the recent ones: a button that browses this machine,
 // or a text field, as `set_browsable()` or `set_session()` says.
@@ -41,7 +44,7 @@ public:
     // The path is `core`'s, so it is browsable only while the session's files are on this
     // machine, and text typed for it is dropped when the session stops, uncommitted.
     // Without a session, the path is this machine's.
-    void set_session(Glib::RefPtr<Session> const& core);
+    void set_session(tr::app::Session& core);
 
     // Whether pressing Enter in the text field activates the enclosing dialog's default widget.
     void set_activates_default(bool value);

@@ -26,7 +26,7 @@
 
 #include "FilterBar.h"
 #include "FilterBarComboBox.h"
-#include "Prefs.h"
+#include <libtransmission-app/prefs.h>
 #include "UserMetaType.h"
 #include "qt-test-fixtures.h"
 
@@ -69,7 +69,7 @@ class FilterBarTest : public QObject
     } };
 
     struct Client {
-        Prefs prefs;
+        tr::app::Prefs prefs;
         tr::app::TorrentList torrents{ prefs };
         FilterBar bar{ prefs, torrents };
         time_t now = 1;

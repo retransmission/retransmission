@@ -6,8 +6,9 @@
 #include "PathButton.h"
 
 #include "GtkCompat.h"
-#include "Session.h"
 #include "Utils.h"
+
+#include <libtransmission-app/session.h>
 
 #include <gtkmm/box.h>
 #include <gtkmm/button.h>
@@ -156,7 +157,7 @@ public:
 
     void set_recent_paths(std::vector<std::string> const& value);
     void set_browsable(bool browsable);
-    void set_session(Glib::RefPtr<Session> const& core);
+    void set_session(tr::app::Session& core);
     void set_activates_default(bool value);
 
     void add_filter(Glib::RefPtr<Gtk::FileFilter> const& value);
@@ -307,15 +308,15 @@ void PathButton::Impl::set_recent_paths(std::vector<std::string> const& value)
     update_visibility();
 }
 
-void PathButton::Impl::set_session(Glib::RefPtr<Session> const& core)
+void PathButton::Impl::set_session(tr::app::Session& core)
 {
-    auto const follow = [this, &session = *core] {
-        set_browsable(session.is_local_filesystem());
+    auto const follow = [this, &core] {
+        set_browsable(core.is_local_filesystem());
     };
     follow();
-    type_changed_tag_ = core->type_changed.connect_scoped(follow);
+    type_changed_tag_ = core.type_changed.connect_scoped(follow);
     // a pick or typed path from before the stop would go to the next session, maybe on another machine
-    stopped_tag_ = core->stopped.connect_scoped([this] {
+    stopped_tag_ = core.stopped.connect_scoped([this] {
         close_dialog();
         popover_.popdown();
         entry_menu_.popdown();
@@ -553,7 +554,7 @@ void PathButton::set_browsable(bool const browsable)
     impl_->set_browsable(browsable);
 }
 
-void PathButton::set_session(Glib::RefPtr<Session> const& core)
+void PathButton::set_session(tr::app::Session& core)
 {
     impl_->set_session(core);
 }

@@ -44,7 +44,13 @@ namespace
 
 RpcClient::RpcClient(UiThreadFunc run_on_ui_thread)
     : verbose_{ tr_env_key_exists("TR_RPC_VERBOSE") }
-    , run_on_ui_thread_{ std::move(run_on_ui_thread) }
+    , run_on_ui_thread_{ [hook = std::move(run_on_ui_thread), alive = std::weak_ptr{ alive_ }](std::function<void()> fn) {
+        hook([alive, fn = std::move(fn)] {
+            if (!alive.expired()) {
+                fn();
+            }
+        });
+    } }
 {
 }
 
@@ -95,11 +101,13 @@ void RpcClient::fetch(
     std::chrono::seconds const timeout,
     std::function<void(tr_web::FetchResponse const&)> on_done)
 {
-    auto on_fetched = [this, generation = generation_, on_done = std::move(on_done)](tr_web::FetchResponse const& response) {
+    // the hook is copied, so a reply to a destroyed client does nothing
+    auto on_fetched = [this, run = run_on_ui_thread_, generation = generation_, on_done = std::move(on_done)](
+                          tr_web::FetchResponse const& response) {
         // Init-captured so that the member isn't const.
         // A plain capture of a const& would make every move of this closure a copy.
         // NOLINTNEXTLINE(bugprone-exception-escape): MSVC STL's std::map move constructor allocates
-        run_on_ui_thread_([this, generation, on_done, response = tr_web::FetchResponse{ response }] {
+        run([this, generation, on_done, response = tr_web::FetchResponse{ response }] {
             if (!is_stale(generation)) {
                 on_done(response);
             }
@@ -210,13 +218,14 @@ void RpcClient::send_embedded_request(tr_variant&& req, int64_t const id)
         fmt::print("{:s}:{:d} sending req:\n{:s}\n", __FILE__, __LINE__, tr_variant_serde::json().to_string(req));
     }
 
-    // runs inside this call for a sync method, or later on the libtransmission thread
-    tr_rpc_request_exec(session_, std::move(req), [this, id](tr_variant response) {
+    // Runs inside this call for a sync method, or later on the libtransmission thread.
+    // The hook is copied, so a reply to a destroyed client does nothing.
+    tr_rpc_request_exec(session_, std::move(req), [this, run = run_on_ui_thread_, id](tr_variant response) {
         api_compat::convert_incoming_data(response);
         auto result = parse_response_data(response);
 
         // answer() drops the reply to a request that stop() already answered
-        run_on_ui_thread_([this, id, result = std::move(result)] mutable { answer(id, std::move(result)); });
+        run([this, id, result = std::move(result)] mutable { answer(id, std::move(result)); });
     });
 }
 

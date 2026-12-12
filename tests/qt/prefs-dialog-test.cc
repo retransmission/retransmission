@@ -6,6 +6,7 @@
 #include <array>
 #include <memory>
 #include <utility>
+#include <vector>
 
 #include <QApplication>
 #include <QCheckBox>
@@ -15,7 +16,6 @@
 #include <QLineEdit>
 #include <QPointer>
 #include <QPushButton>
-#include <QSignalSpy>
 #include <QSpinBox>
 #include <QSystemTrayIcon>
 #include <QStackedWidget>
@@ -28,20 +28,17 @@
 #include <libtransmission/quark.h>
 
 #include "PathButton.h"
-#include "Prefs.h"
+#include <libtransmission-app/prefs.h>
 #include "PrefsDialog.h"
-#include "Session.h"
+#include <libtransmission-app/session.h>
+#include "Toolkit.h"
 #include "qt-test-fixtures.h"
 #include "rpc-test-fixtures.h"
-
-// QSignalSpy needs tr_quark registered as a metatype to capture the argument of
-// Prefs::changed(tr_quark).
-Q_DECLARE_METATYPE(tr_quark)
 
 namespace
 {
 // Waits for the reply to a request sent last, so every reply before it has landed.
-[[nodiscard]] bool drainReplies(Session& session)
+[[nodiscard]] bool drainReplies(tr::app::Session& session)
 {
     auto const done = std::make_shared<bool>(false);
     session.send(TR_KEY_session_stats, {}, [done](auto const& /*response*/) { *done = true; });
@@ -61,18 +58,18 @@ private slots:
     }
 
     // Toggling the "verify data when download completes" checkbox must flow
-    // through PrefsDialog::set() into Prefs, which emits changed(tr_quark). This
+    // through PrefsDialog::set() into Prefs, which reports the change. This
     // is the wiring the GUI relies on to persist the preference.
     void toggling_verify_check_emits_prefs_changed()
     {
         auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
         QVERIFY(QDir{}.mkpath(dl_dir));
 
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         writeQuietSettings(sandboxDir(), dl_dir);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
         session.restart();
         QVERIFY(session.is_local_filesystem());
 
@@ -84,18 +81,18 @@ private slots:
             return;
         }
 
-        // Spy after construction: the dialog drops the toggle that showing
+        // Record after construction: the dialog drops the toggle that showing
         // the pref causes, so only a genuine user toggle reaches Prefs.
-        auto const spy = QSignalSpy{ &prefs, qOverload<tr_quark>(&Prefs::changed) };
+        auto keys = std::vector<tr_quark>{};
+        auto const tag = prefs.observe_changes([&keys](tr_quark const key) { keys.push_back(key); });
 
         auto const was_checked = check->isChecked();
         check->click();
         QCOMPARE(check->isChecked(), !was_checked);
 
-        // exactly one changed(key) for the verify-on-completion preference
+        // exactly one change, of the verify-on-completion preference
         auto constexpr Key = TR_KEY_torrent_complete_verify_enabled;
-        QCOMPARE(spy.count(), 1);
-        QCOMPARE(spy.first().at(0).value<tr_quark>(), Key);
+        QVERIFY(keys == std::vector<tr_quark>{ Key });
         QCOMPARE(prefs.get<bool>(Key), !was_checked);
     }
 
@@ -107,11 +104,11 @@ private slots:
         auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
         QVERIFY(QDir{}.mkpath(dl_dir));
 
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         writeQuietSettings(sandboxDir(), dl_dir);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
         session.restart();
         QVERIFY(session.is_local_filesystem());
 
@@ -134,17 +131,17 @@ private slots:
         }
         QVERIFY(check->isEnabled());
 
-        // Spy after construction: the dialog drops the toggle that showing
+        // Record after construction: the dialog drops the toggle that showing
         // the pref causes, so only a genuine user toggle reaches Prefs.
-        auto const spy = QSignalSpy{ &prefs, qOverload<tr_quark>(&Prefs::changed) };
+        auto keys = std::vector<tr_quark>{};
+        auto const tag = prefs.observe_changes([&keys](tr_quark const key) { keys.push_back(key); });
 
         auto const was_checked = check->isChecked();
         check->click();
         QCOMPARE(check->isChecked(), !was_checked);
 
         auto constexpr Key = TR_KEY_blocklist_updates_enabled;
-        QCOMPARE(spy.count(), 1);
-        QCOMPARE(spy.first().at(0).value<tr_quark>(), Key);
+        QVERIFY(keys == std::vector<tr_quark>{ Key });
         QCOMPARE(prefs.get<bool>(Key), !was_checked);
     }
 
@@ -155,11 +152,11 @@ private slots:
         auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
         QVERIFY(QDir{}.mkpath(dl_dir));
 
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         writeQuietSettings(sandboxDir(), dl_dir);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
         session.restart();
 
         auto dialog = PrefsDialog{ session, prefs };
@@ -192,11 +189,11 @@ private slots:
 
         auto server = MockRpcServer{};
 
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         setRemotePrefs(prefs, server.port());
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
         session.restart();
 
         session.test_port();
@@ -216,11 +213,11 @@ private slots:
     {
         auto server = MockRpcServer{};
 
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         setRemotePrefs(prefs, server.port());
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
         session.restart();
 
         auto dialog = PrefsDialog{ session, prefs };
@@ -242,11 +239,11 @@ private slots:
     {
         auto server = MockRpcServer{};
 
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         setRemotePrefs(prefs, server.port());
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
         session.restart();
         QVERIFY(!session.is_local_filesystem());
 
@@ -273,11 +270,11 @@ private slots:
         auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
         QVERIFY(QDir{}.mkpath(dl_dir));
 
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         writeQuietSettings(sandboxDir(), dl_dir);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
         session.restart();
         QVERIFY(session.is_local_filesystem());
         prefs.set(TR_KEY_watch_dir_enabled, true); // which enables the watch dir's button
@@ -310,11 +307,11 @@ private slots:
         auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
         QVERIFY(QDir{}.mkpath(dl_dir));
 
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         writeQuietSettings(sandboxDir(), dl_dir);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
         session.restart();
         prefs.set(TR_KEY_speed_limit_up_enabled, false);
         prefs.set(TR_KEY_watch_dir_enabled, false);
@@ -367,11 +364,11 @@ private slots:
         auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
         QVERIFY(QDir{}.mkpath(dl_dir));
 
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         writeQuietSettings(sandboxDir(), dl_dir);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
         session.restart();
         // after the start, which reads back the session's own values
         prefs.set(TR_KEY_speed_limit_down_enabled, false);
@@ -401,11 +398,11 @@ private slots:
         auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
         QVERIFY(QDir{}.mkpath(dl_dir));
 
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         writeQuietSettings(sandboxDir(), dl_dir);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
         session.restart();
         prefs.set(TR_KEY_alt_speed_up, 100); // after the start, which reads back the session's own value
 
@@ -430,11 +427,11 @@ private slots:
         auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
         QVERIFY(QDir{}.mkpath(dl_dir));
 
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         writeQuietSettings(sandboxDir(), dl_dir);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
         session.restart();
         // after the start, which reads back the session's own values
         prefs.set(TR_KEY_incomplete_dir_enabled, true);
@@ -467,11 +464,11 @@ private slots:
         auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
         QVERIFY(QDir{}.mkpath(dl_dir));
 
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         writeQuietSettings(sandboxDir(), dl_dir);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
         session.restart();
         prefs.set(TR_KEY_alt_speed_time_enabled, true); // after the start, which reads back the session's own value
 
@@ -503,7 +500,6 @@ private slots:
 
 int main(int argc, char** argv)
 {
-    qRegisterMetaType<tr_quark>("tr_quark");
     auto const app = QApplication{ argc, argv };
 
     auto test = PrefsDialogTest{};

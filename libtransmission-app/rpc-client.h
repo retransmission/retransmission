@@ -14,6 +14,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant> // std::monostate
 
 #include <sigslot/signal.hpp>
 
@@ -97,14 +98,12 @@ public:
     // Invoked with the response of a single request, always on the UI thread.
     using ResponseFunc = std::function<void(RpcResponse)>;
 
-    // Marshals a function onto the UI thread. Toolkits inject their own:
-    // Qt -> QMetaObject::invokeMethod(..., Qt::QueuedConnection),
-    // GTK -> Glib::signal_idle().connect_once(...).
+    // Marshals a function onto the UI thread, e.g. `Toolkit::run_on_ui_thread()`.
     // It must run `fn` on the thread that calls exec() and stop(),
     // because `fn` uses the client's state without locking.
     // It must queue `fn`, never run it inside the call, even on that thread:
     // a caller records a request's handle after exec() returns.
-    // It must drop `fn` once the client is destroyed.
+    // A function the client queued does nothing once the client is destroyed.
     using UiThreadFunc = std::function<void(std::function<void()>)>;
 
     explicit RpcClient(UiThreadFunc run_on_ui_thread);
@@ -221,7 +220,8 @@ private:
     std::optional<RequestError> network_error_;
     bool const verbose_;
 
-    UiThreadFunc run_on_ui_thread_;
+    std::shared_ptr<std::monostate const> const alive_ = std::make_shared<std::monostate const>();
+    UiThreadFunc const run_on_ui_thread_; // after alive_, which it watches
 
     // Declared last so they're destroyed first: the curl thread must stop
     // before the signals it may fire.

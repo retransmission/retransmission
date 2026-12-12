@@ -19,9 +19,10 @@
 namespace tr::app
 {
 class Prefs;
+class Session;
 } // namespace tr::app
 
-class Session;
+class TorrentListModel;
 
 class DetailsDialog : public Gtk::Dialog
 {
@@ -30,7 +31,8 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Gtk::Window& parent,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
+        TorrentListModel& model,
         tr::app::Prefs& prefs);
     DetailsDialog(DetailsDialog&&) = delete;
     DetailsDialog(DetailsDialog const&) = delete;
@@ -40,7 +42,8 @@ public:
 
     [[nodiscard]] static std::unique_ptr<DetailsDialog> create(
         Gtk::Window& parent,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
+        TorrentListModel& model,
         tr::app::Prefs& prefs);
 
     void set_torrents(std::vector<tr_torrent_id_t> const& torrent_ids);

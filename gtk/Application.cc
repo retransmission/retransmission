@@ -8,7 +8,6 @@
 #include "Actions.h"
 #include "DetailsDialog.h"
 #include "Dialogs.h"
-#include "DirMonitor.h"
 #include "FilterBar.h"
 #include "GtkCompat.h"
 #include "MainWindow.h"
@@ -19,24 +18,21 @@
 #include "Prefs.h"
 #include "PrefsDialog.h"
 #include "RelocateDialog.h"
-#include "Session.h"
 #include "SessionDialog.h"
 #include "ShutdownStatus.h"
 #include "StatsDialog.h"
 #include "SystemTrayIcon.h"
-#include "Timer.h"
+#include "Toolkit.h"
+#include "TorrentListModel.h"
 #include "Utils.h"
 
 #include <libtransmission-app/add-data.h>
 #include <libtransmission-app/app.h>
-#include <libtransmission-app/interop.h>
 #include <libtransmission-app/open-path.h>
 #include <libtransmission-app/rpc-client.h>
-#include <libtransmission-app/session-poller.h>
 #include <libtransmission-app/session.h>
 #include <libtransmission-app/startup-coordinator.h>
 #include <libtransmission-app/torrent-actions.h>
-#include <libtransmission-app/watch-dir.h>
 #include <libtransmission-app/window-presence.h>
 
 #include <libtransmission/api-compat.h>
@@ -149,7 +145,6 @@ public:
 
     // files this instance was handed, e.g. on its command line, added with the launch's flags
     void open_handed_files(std::vector<Glib::RefPtr<Gio::File>> const& files);
-    [[nodiscard]] bool add_wire_metainfo(std::string_view metainfo);
 
     void on_startup();
     void on_activate();
@@ -160,25 +155,6 @@ public:
     }
 
     void actions_handler(Glib::ustring const& action_name);
-
-private:
-    // Every method here is one call into something Impl already does.
-    // Decisions belong in tr::interop::StartupCoordinator, not here.
-    class LocalInstance final : public tr::interop::ThisProcess
-    {
-    public:
-        explicit LocalInstance(Impl& impl)
-            : ThisProcess{ impl.config_dir_ }
-            , impl_{ impl }
-        {
-        }
-
-        [[nodiscard]] tr::interop::Reply present_window(std::string_view activation_token) override;
-        [[nodiscard]] tr::interop::Reply add_metainfo(std::string_view metainfo) override;
-
-    private:
-        Impl& impl_;
-    };
 
 private:
     void show_details_dialog(std::vector<tr_torrent_id_t> const& ids);
@@ -202,8 +178,7 @@ private:
     void app_setup();
     void main_window_setup();
 
-    // true from the start of the exit on, and whenever there is no Session to read:
-    // before startup, and after the exit has torn it down
+    // true from the start of the exit on, and before startup, when there is no Session to read
     [[nodiscard]] bool is_shutting_down() const noexcept
     {
         return core_ == nullptr || core_->is_shutting_down();
@@ -253,16 +228,11 @@ private:
     sigc::connection update_model_soon_tag_;
     sigc::connection refresh_actions_tag_;
 
-    // Declared before core_, which holds a reference to each.
-    tr::app::RpcClient rpc_{ &gtr_run_on_ui_thread };
-    LocalInstance interop_instance_{ *this };
-    Glib::RefPtr<Session> core_;
+    GtkToolkit toolkit_; // before core_, which uses it
+    std::unique_ptr<tr::app::Session> core_;
+    std::unique_ptr<TorrentListModel> model_; // mirrors core_'s torrents
 
-    // Declared after core_, which they observe or hold references to.
-    GlibTimerMaker timer_maker_;
-    GioDirMonitorMaker dir_monitor_maker_;
-    std::unique_ptr<tr::app::SessionPoller> poller_;
-    std::unique_ptr<tr::app::WatchDir> watch_dir_;
+    // Declared after core_, which they observe.
     sigslot::scoped_connection closing_progress_tag_;
     sigslot::scoped_connection shut_down_finished_tag_;
     sigslot::scoped_connection close_requested_tag_;
@@ -271,6 +241,7 @@ private:
     sigslot::scoped_connection stopped_tag_;
     sigslot::scoped_connection add_prompt_tag_;
     sigslot::scoped_connection add_report_tag_;
+    sigslot::scoped_connection prefs_tag_;
     sigslot::scoped_connection location_failed_tag_;
     sigslot::scoped_connection rename_failed_tag_;
     sigslot::scoped_connection stats_reset_failed_tag_;
@@ -321,7 +292,7 @@ void gtr_window_present_single(std::unique_ptr<T>& window, F&& create)
 void Application::Impl::show_details_dialog(std::vector<tr_torrent_id_t> const& ids)
 {
     gtr_window_present_single(details_, [this, &ids] {
-        auto dialog = DetailsDialog::create(*wind_, core_, prefs_);
+        auto dialog = DetailsDialog::create(*wind_, *core_, *model_, prefs_);
         dialog->set_torrents(ids);
         return dialog;
     });
@@ -492,11 +463,10 @@ void Application::Impl::on_startup()
     g_unix_signal_add(SIGTERM, &signal_handler, this);
 #endif
 
-    core_ = Session::create(config_dir_, prefs_, rpc_);
-    poller_ = std::make_unique<tr::app::SessionPoller>(*core_, timer_maker_);
-    watch_dir_ = std::make_unique<tr::app::WatchDir>(*core_, prefs_, timer_maker_, dir_monitor_maker_);
+    core_ = std::make_unique<tr::app::Session>(config_dir_, prefs_, toolkit_);
+    model_ = std::make_unique<TorrentListModel>(*core_, prefs_);
     shut_down_finished_tag_ = core_->shut_down_finished.connect_scoped([this] {
-        // `core_` is mid-emit, so tear it down from a later turn of the loop
+        // `core_` is mid-emit, so close the windows from a later turn of the loop
         Glib::signal_idle().connect(sigc::mem_fun(*this, &Impl::on_shut_down_finished));
     });
 
@@ -514,7 +484,7 @@ void Application::Impl::on_startup()
     app_.set_menubar(main_menu);
 
     /* create main window now to be a parent to any error dialogs */
-    wind_ = MainWindow::create(app_, actions, core_, prefs_);
+    wind_ = MainWindow::create(app_, actions, *core_, *model_, prefs_);
     wind_->set_show_menubar(true);
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     wind_->property_maximized().signal_changed().connect(sigc::mem_fun(*this, &Impl::on_main_window_size_allocated));
@@ -553,7 +523,12 @@ void Application::Impl::on_startup()
     ensure_magnet_handler_exists();
 
     // After the window exists, so present_window() has something to present.
-    core_->publish(std::move(startup_coordinator_), interop_instance_);
+    core_->publish(
+        std::move(startup_coordinator_),
+        [this](std::string_view const activation_token) {
+            presentMainWindow(Glib::ustring{ std::string{ activation_token } });
+        },
+        handed_add_options());
 }
 
 void Application::on_activate()
@@ -648,8 +623,6 @@ bool Application::configDirIsContended() const noexcept
 
 void Application::Impl::app_setup()
 {
-    gtr_actions_set_core(core_);
-
     /* set up core handlers */
     add_prompt_tag_ = core_->torrent_add_prompt.connect_scoped(&Impl::on_add_prompt, this);
     add_report_tag_ = core_->torrent_add_report.connect_scoped(&Impl::on_add_report, this);
@@ -661,7 +634,7 @@ void Application::Impl::app_setup()
             wind_->set_busy(core_->add_fetch_pending());
         }
     });
-    core_->signal_prefs_changed().connect(sigc::mem_fun(*this, &Impl::on_prefs_changed));
+    prefs_tag_ = prefs_.observe_changes([this](tr_quark const key) { on_prefs_changed(key); });
     type_changed_tag_ = core_->type_changed.connect_scoped([this] {
         if (msgwin_ != nullptr && !core_->has_message_log()) {
             gtr_window_close_now(*msgwin_); // e.g. while the connection dialog holds a modal grab
@@ -669,8 +642,6 @@ void Application::Impl::app_setup()
 
         refresh_actions_soon();
     });
-
-    poller_->start();
 
     /* set up main window */
     main_window_setup();
@@ -791,7 +762,7 @@ void Application::Impl::main_window_setup()
     wind_->signal_selection_changed().connect(sigc::mem_fun(*this, &Impl::refresh_actions_soon));
     refresh_actions_soon();
     // Start All and Pause All read every torrent, not only the selected ones
-    core_->signal_torrents_changed().connect(sigc::hide(sigc::hide(sigc::mem_fun(*this, &Impl::refresh_actions_soon))));
+    model_->signal_torrents_changed().connect(sigc::hide(sigc::hide(sigc::mem_fun(*this, &Impl::refresh_actions_soon))));
     gtr_window_on_close(*wind_, sigc::mem_fun(*this, &Impl::winclose));
     refresh_actions();
 
@@ -816,10 +787,6 @@ bool Application::Impl::on_shut_down_finished()
     msgwin_.reset();
     icon_.reset();
     wind_.reset();
-
-    watch_dir_.reset();
-    poller_.reset();
-    core_.reset();
 
     app_.release();
     return false;
@@ -930,7 +897,7 @@ void Application::Impl::on_add_report(tr::app::Session::AddReport const& report)
         show_error(
             std::size(failed) == 1U ? _("Couldn't add torrent") : _("Couldn't add torrents"),
             list(failed, [](auto const& failure) {
-                return fmt::format("{:s}\n    {:s}", failure.name, Session::error_text(failure.error));
+                return fmt::format("{:s}\n    {:s}", failure.name, gtr_request_error_text(failure.error));
             }));
     }
 
@@ -943,7 +910,7 @@ void Application::Impl::on_add_report(tr::app::Session::AddReport const& report)
 
 void Application::Impl::on_location_failed(tr::app::Session::LocationError const& error) const
 {
-    show_error(_("Couldn't move torrent"), fmt::format("{:s}\n    {:s}", error.location, Session::error_text(error.error)));
+    show_error(_("Couldn't move torrent"), fmt::format("{:s}\n    {:s}", error.location, gtr_request_error_text(error.error)));
 }
 
 void Application::Impl::on_rename_failed(tr::app::Session::RenameError const& error) const
@@ -953,14 +920,14 @@ void Application::Impl::on_rename_failed(tr::app::Session::RenameError const& er
             fmt::runtime(_("Couldn't rename '{old_path}' as '{path}': {error}")),
             fmt::arg("old_path", error.old_path),
             fmt::arg("path", error.new_name),
-            fmt::arg("error", Session::error_text(error.error))),
+            fmt::arg("error", gtr_request_error_text(error.error))),
         error.may_fix_by_editing() ? _("Please correct the errors and try again.") : Glib::ustring{},
         details_.get());
 }
 
 void Application::Impl::on_stats_reset_failed(tr::app::RequestError const& error) const
 {
-    show_error(_("Couldn't reset statistics"), Session::error_text(error));
+    show_error(_("Couldn't reset statistics"), gtr_request_error_text(error));
 }
 
 // a modal error box on `parent` (or the main window); `secondary` may be empty
@@ -985,7 +952,7 @@ void Application::Impl::on_add_prompt(tr::app::AddData const& add, tr::app::AddO
         return;
     }
 
-    auto w = std::shared_ptr<OptionsDialog>(OptionsDialog::create(*wind_, core_, add, options));
+    auto w = std::shared_ptr<OptionsDialog>(OptionsDialog::create(*wind_, *core_, add, options));
 
     gtr_window_on_close(*w, [w] mutable { w.reset(); });
 
@@ -1007,7 +974,7 @@ void Application::Impl::on_prefs_changed(tr_quark const key)
     switch (key) {
     case TR_KEY_show_notification_area_icon:
         if (bool const show = prefs_.get<bool>(key); show && icon_ == nullptr) {
-            icon_ = SystemTrayIcon::create(*wind_, core_);
+            icon_ = SystemTrayIcon::create(*wind_, *core_);
         } else if (!show && icon_ != nullptr) {
             icon_.reset();
         }
@@ -1068,12 +1035,12 @@ bool Application::Impl::run_torrent_action(TorrentAction const action)
         switch (action) {
         case TorrentAction::Remove:
         case TorrentAction::Delete:
-            gtr_confirm_remove(*wind_, core_, ids, action == TorrentAction::Delete);
+            gtr_confirm_remove(*wind_, *core_, ids, action == TorrentAction::Delete);
             break;
 
         case TorrentAction::SetLocation:
             {
-                auto w = std::shared_ptr<RelocateDialog>(RelocateDialog::create(*wind_, core_, ids));
+                auto w = std::shared_ptr<RelocateDialog>(RelocateDialog::create(*wind_, *core_, ids));
                 gtr_window_on_close(*w, [w] mutable { w.reset(); });
                 w->show();
             }
@@ -1148,34 +1115,34 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
     bool changed = false;
 
     if (action_name == "open-torrent-from-url") {
-        gtr_read_clipboard_text([core = core_](Glib::ustring const& selection, Glib::ustring const& clipboard) {
-            core->request_add(
+        gtr_read_clipboard_text([&core = *core_](Glib::ustring const& selection, Glib::ustring const& clipboard) {
+            core.request_add(
                 tr::app::AddData::from_clipboard(selection.raw(), clipboard.raw()),
                 tr::app::Session::AddPrompt::Always);
         });
     } else if (action_name == "open-torrent") {
-        auto w = std::shared_ptr<TorrentFileChooserDialog>(TorrentFileChooserDialog::create(*wind_, core_, prefs_));
+        auto w = std::shared_ptr<TorrentFileChooserDialog>(TorrentFileChooserDialog::create(*wind_, *core_, prefs_));
         w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
         w->show();
     } else if (action_name == "show-stats") {
-        gtr_window_present_single(stats_dialog_, [this] { return StatsDialog::create(*wind_, core_); });
+        gtr_window_present_single(stats_dialog_, [this] { return StatsDialog::create(*wind_, *core_); });
     } else if (action_name == "donate") {
         gtr_open_uri(TR_PROJ_URL_DONATE);
     } else if (auto const torrent_action = to_torrent_action(action_name)) {
         changed = run_torrent_action(*torrent_action);
     } else if (action_name == "new-torrent") {
-        auto w = std::shared_ptr<MakeDialog>(MakeDialog::create(*wind_, core_, prefs_));
+        auto w = std::shared_ptr<MakeDialog>(MakeDialog::create(*wind_, *core_, prefs_));
         gtr_window_on_close(*w, [w] mutable { w.reset(); });
         w->show();
     } else if (action_name == "quit") {
         on_app_exit();
     } else if (action_name == "change-session") {
-        gtr_window_present_single(session_dialog_, [this] { return SessionDialog::create(*wind_, core_, prefs_); });
+        gtr_window_present_single(session_dialog_, [this] { return SessionDialog::create(*wind_, *core_, prefs_); });
     } else if (action_name == "edit-preferences") {
-        gtr_window_present_single(prefs_dialog_, [this] { return PrefsDialog::create(*wind_, core_, prefs_); });
+        gtr_window_present_single(prefs_dialog_, [this] { return PrefsDialog::create(*wind_, *core_, prefs_); });
     } else if (action_name == "toggle-message-log") {
         if (msgwin_ == nullptr) {
-            msgwin_ = MessageLogWindow::create(*wind_, core_, prefs_);
+            msgwin_ = MessageLogWindow::create(*wind_, prefs_);
             gtr_window_on_close(*msgwin_, [this] {
                 gtr_action_set_toggled("toggle-message-log", false);
                 msgwin_.reset();
@@ -1201,23 +1168,4 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
     if (changed) {
         update_model_soon();
     }
-}
-
-tr::interop::Reply Application::Impl::LocalInstance::present_window(std::string_view const activation_token)
-{
-    impl_.presentMainWindow(Glib::ustring{ std::string{ activation_token } });
-    return tr::interop::Reply::Yes;
-}
-
-bool Application::Impl::add_wire_metainfo(std::string_view const metainfo)
-{
-    return core_->request_add(
-        tr::app::AddData::from_wire_metainfo(metainfo),
-        tr::app::Session::AddPrompt::FromPrefs,
-        handed_add_options());
-}
-
-tr::interop::Reply Application::Impl::LocalInstance::add_metainfo(std::string_view const metainfo)
-{
-    return impl_.add_wire_metainfo(metainfo) ? tr::interop::Reply::Yes : tr::interop::Reply::No;
 }

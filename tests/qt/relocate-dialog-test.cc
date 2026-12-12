@@ -10,10 +10,10 @@
 
 #include <libtransmission-app/torrent-list.h>
 
-#include "Prefs.h"
+#include <libtransmission-app/prefs.h>
 #include "RelocateDialog.h"
-#include "RpcClient.h"
-#include "Session.h"
+#include <libtransmission-app/session.h>
+#include "Toolkit.h"
 
 #include "qt-test-fixtures.h"
 
@@ -38,9 +38,9 @@ void RelocateDialogTest::closesWhenItsSessionStops()
 {
     auto dir = QTemporaryDir{};
     QVERIFY(dir.isValid());
-    auto prefs = Prefs{ dir.path() };
-    auto rpc = RpcClient{};
-    auto session = Session{ dir.path(), prefs, rpc };
+    auto prefs = tr::app::Prefs{ dir.path().toStdString() };
+    auto toolkit = QtToolkit{};
+    auto session = tr::app::Session{ dir.path().toStdString(), prefs, toolkit };
 
     auto const dialog = QPointer<RelocateDialog>{ new RelocateDialog{ session, tr::app::TorrentList::Ids{ 1 } } };
     dialog->show();

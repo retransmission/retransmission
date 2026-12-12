@@ -14,10 +14,10 @@
 
 #include <libtransmission/quark.h>
 
-#include "Prefs.h"
-#include "RpcClient.h"
-#include "Session.h"
+#include <libtransmission-app/prefs.h>
+#include <libtransmission-app/session.h>
 #include "SessionDialog.h"
+#include "Toolkit.h"
 
 #include "qt-test-fixtures.h"
 
@@ -48,9 +48,9 @@ void SessionDialogTest::okNeedsAHostForARemoteSession()
 {
     auto dir = QTemporaryDir{};
     QVERIFY(dir.isValid());
-    auto prefs = Prefs{ dir.path() };
-    auto rpc = RpcClient{};
-    auto session = Session{ dir.path(), prefs, rpc };
+    auto prefs = tr::app::Prefs{ dir.path().toStdString() };
+    auto toolkit = QtToolkit{};
+    auto session = tr::app::Session{ dir.path().toStdString(), prefs, toolkit };
 
     auto dialog = SessionDialog{ session, prefs };
     auto* const remote = child<QRadioButton>(dialog, "remoteSessionRadio");
@@ -83,9 +83,9 @@ void SessionDialogTest::acceptingSwitchesToTheSourceItShows()
 {
     auto dir = QTemporaryDir{};
     QVERIFY(dir.isValid());
-    auto prefs = Prefs{ dir.path() };
-    auto rpc = RpcClient{};
-    auto session = Session{ dir.path(), prefs, rpc };
+    auto prefs = tr::app::Prefs{ dir.path().toStdString() };
+    auto toolkit = QtToolkit{};
+    auto session = tr::app::Session{ dir.path().toStdString(), prefs, toolkit };
 
     auto dialog = SessionDialog{ session, prefs };
     auto* const remote = child<QRadioButton>(dialog, "remoteSessionRadio");

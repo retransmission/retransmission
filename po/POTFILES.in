@@ -16,7 +16,6 @@ gtk/OptionsDialog.cc
 gtk/PathButton.cc
 gtk/PrefsDialog.cc
 gtk/RelocateDialog.cc
-gtk/Session.cc
 gtk/SessionDialog.cc
 gtk/StatsDialog.cc
 gtk/SystemTrayIcon.cc

@@ -8,11 +8,11 @@
 #include "GtkCompat.h"
 #include "HigWorkarea.h" // GUI_PAD, GUI_PAD_BIG
 #include "IconCache.h"
-#include "Session.h"
 #include "Utils.h"
 
 #include <libtransmission-app/file-tree.h>
 #include <libtransmission-app/open-path.h>
+#include <libtransmission-app/session.h>
 #include <libtransmission-app/torrent-details.h>
 #include <libtransmission-app/torrent.h>
 
@@ -173,7 +173,7 @@ public:
     Impl(
         Glib::RefPtr<Gtk::Builder> const& builder,
         Glib::ustring const& view_name,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
         tr::app::TorrentDetails* details);
     Impl(Impl&&) = delete;
     Impl(Impl const&) = delete;
@@ -220,7 +220,7 @@ private:
     void cell_edited_callback(Glib::ustring const& newname);
 
 private:
-    Glib::RefPtr<Session> const core_;
+    tr::app::Session& core_;
 
     // the details dialog's, which sends a live torrent's edits; nullptr in an add
     // dialog, whose list previews a torrent that the session doesn't have yet
@@ -443,7 +443,7 @@ void FileList::Impl::onRowActivated(Gtk::TreeModel::Path const& path, Gtk::TreeV
     }
 
     auto const id = iter->get_value(file_cols.id);
-    if (auto const filename = tr::app::open_path(*core_, *tor, tree_.path(id), tree_.path_kind(id)); filename) {
+    if (auto const filename = tr::app::open_path(core_, *tor, tree_.path(id), tree_.path_kind(id)); filename) {
         gtr_open_file(*filename);
     }
 }
@@ -538,7 +538,7 @@ void FileList::Impl::cell_edited_callback(Glib::ustring const& newname)
     }
 
     if (auto const iter = store_->get_iter(row.get_path()); iter) {
-        core_->rename_torrent_path(details_->ids(), tree_.path(iter->get_value(file_cols.id)), newname.raw());
+        core_.rename_torrent_path(details_->ids(), tree_.path(iter->get_value(file_cols.id)), newname.raw());
     }
 }
 
@@ -546,7 +546,7 @@ FileList::FileList(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Glib::ustring const& view_name,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     tr::app::TorrentDetails* const details)
     : Gtk::ScrolledWindow(cast_item)
     , impl_(std::make_unique<Impl>(builder, view_name, core, details))
@@ -556,7 +556,7 @@ FileList::FileList(
 FileList::Impl::Impl(
     Glib::RefPtr<Gtk::Builder> const& builder,
     Glib::ustring const& view_name,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     tr::app::TorrentDetails* const details)
     : core_(core)
     , details_(details)

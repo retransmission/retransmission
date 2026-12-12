@@ -17,8 +17,6 @@ namespace tr::app
 class Prefs;
 } // namespace tr::app
 
-class Session;
-
 class MessageLogWindow : public Gtk::Window
 {
 public:
@@ -26,18 +24,14 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Gtk::Window& parent,
-        Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs);
+        tr::app::Prefs& prefs);
     MessageLogWindow(MessageLogWindow&&) = delete;
     MessageLogWindow(MessageLogWindow const&) = delete;
     MessageLogWindow& operator=(MessageLogWindow&&) = delete;
     MessageLogWindow& operator=(MessageLogWindow const&) = delete;
     ~MessageLogWindow() override;
 
-    [[nodiscard]] static std::unique_ptr<MessageLogWindow> create(
-        Gtk::Window& parent,
-        Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs);
+    [[nodiscard]] static std::unique_ptr<MessageLogWindow> create(Gtk::Window& parent, tr::app::Prefs& prefs);
 
 private:
     class Impl;

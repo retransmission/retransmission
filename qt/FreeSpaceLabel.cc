@@ -16,8 +16,8 @@
 #include <libtransmission/values.h>
 
 #include <libtransmission-app/free-space.h>
+#include <libtransmission-app/session.h>
 
-#include "Session.h"
 #include "Timer.h"
 #include "TrFormat.h"
 #include "Utils.h"
@@ -27,7 +27,7 @@ FreeSpaceLabel::FreeSpaceLabel(QWidget* const parent)
 {
 }
 
-void FreeSpaceLabel::setSession(Session& session)
+void FreeSpaceLabel::setSession(tr::app::Session& session)
 {
     auto timer_maker = QtTimerMaker{};
     free_space_ = std::make_unique<tr::app::FreeSpace>(session, timer_maker);

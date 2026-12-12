@@ -6,12 +6,12 @@
 #include "SessionDialog.h"
 
 #include "GtkCompat.h"
-#include "Session.h"
 #include "Utils.h"
 
 #include <libtransmission-app/option-ranges.h>
 #include <libtransmission-app/prefs.h>
 #include <libtransmission-app/session-source.h>
+#include <libtransmission-app/session.h>
 
 #include <gtkmm/checkbutton.h>
 #include <gtkmm/entry.h>
@@ -25,11 +25,7 @@
 class SessionDialog::Impl
 {
 public:
-    Impl(
-        SessionDialog& dialog,
-        Glib::RefPtr<Gtk::Builder> const& builder,
-        Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs);
+    Impl(SessionDialog& dialog, Glib::RefPtr<Gtk::Builder> const& builder, tr::app::Session& core, tr::app::Prefs const& prefs);
     Impl(Impl&&) = delete;
     Impl(Impl const&) = delete;
     Impl& operator=(Impl&&) = delete;
@@ -42,7 +38,7 @@ private:
     void on_response(int response);
 
     SessionDialog& dialog_;
-    Glib::RefPtr<Session> const core_;
+    tr::app::Session& core_;
 
     Gtk::CheckButton* const remote_radio_;
     Gtk::Entry* const host_entry_;
@@ -90,7 +86,7 @@ void SessionDialog::Impl::on_response(int const response)
 {
     if (response == TR_GTK_RESPONSE_TYPE(OK)) {
         port_spin_->update(); // a typed port counts before the spin button commits it
-        if (!core_->change_source(source())) {
+        if (!core_.change_source(source())) {
             return;
         }
     }
@@ -101,7 +97,7 @@ void SessionDialog::Impl::on_response(int const response)
 SessionDialog::Impl::Impl(
     SessionDialog& dialog,
     Glib::RefPtr<Gtk::Builder> const& builder,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     tr::app::Prefs const& prefs)
     : dialog_{ dialog }
     , core_{ core }
@@ -163,7 +159,7 @@ SessionDialog::SessionDialog(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     tr::app::Prefs const& prefs)
     : Gtk::Dialog{ cast_item }
     , impl_{ std::make_unique<Impl>(*this, builder, core, prefs) }
@@ -173,10 +169,7 @@ SessionDialog::SessionDialog(
 
 SessionDialog::~SessionDialog() = default;
 
-std::unique_ptr<SessionDialog> SessionDialog::create(
-    Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs)
+std::unique_ptr<SessionDialog> SessionDialog::create(Gtk::Window& parent, tr::app::Session& core, tr::app::Prefs const& prefs)
 {
     auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("SessionDialog.ui"));
     return std::unique_ptr<SessionDialog>(gtr_get_widget_derived<SessionDialog>(builder, "SessionDialog", parent, core, prefs));
