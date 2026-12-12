@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <ctime> // time_t
 #include <iterator>
-#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -208,13 +207,6 @@ private slots:
             [&spans](QModelIndex const& top_left, QModelIndex const& bottom_right) {
                 spans.emplace_back(top_left.row(), bottom_right.row());
             });
-        auto changed = Ids{};
-        QObject::connect(
-            &client.model,
-            &TorrentModel::torrentsChanged,
-            [&changed](std::span<tr_torrent_id_t const> const ids, tr::app::TorrentFieldSet const& /*fields*/) {
-                changed.insert(std::end(changed), std::begin(ids), std::end(ids));
-            });
 
         auto const added_on = [](time_t const added_date) {
             auto row = tr_variant::Map{ 2U };
@@ -225,7 +217,7 @@ private slots:
 
         // no row shows the date, and sorting by name doesn't read it
         client.list.update(make_args(added_on(Now - (2 * 86400))), Coverage::Partial, Now);
-        QVERIFY(changed == Ids{ 1 });
+        QVERIFY(client.list[0].added_date() == Now - (2 * 86400));
         QVERIFY(spans.empty());
 
         client.prefs.set(TR_KEY_sort_mode, SortMode::SortByAge);

@@ -20,6 +20,7 @@
 #include <libtransmission-app/display-modes.h>
 #include <libtransmission-app/limit-menu.h>
 #include <libtransmission-app/transfer-stats.h>
+#include <libtransmission-app/window-refresh.h>
 
 #include <libtransmission/transmission.h>
 #include <libtransmission/values.h>
@@ -44,7 +45,6 @@
 #include <giomm/simpleactiongroup.h>
 
 #include <glibmm/i18n.h>
-#include <glibmm/main.h>
 #include <glibmm/miscutils.h>
 #include <glibmm/ustring.h>
 #include <glibmm/variant.h>
@@ -104,7 +104,7 @@ public:
         tr::app::Session& core,
         TorrentListModel& model,
         Prefs& prefs);
-    ~Impl();
+    ~Impl() = default;
     Impl(Impl&&) = delete;
     Impl(Impl const&) = delete;
     Impl& operator=(Impl const&) = delete;
@@ -112,7 +112,7 @@ public:
 
     [[nodiscard]] Glib::RefPtr<TorrentViewSelection> get_selection() const;
 
-    void refresh();
+    void refresh(tr::app::WindowParts parts, tr::app::TransferStats const& stats);
 
     void prefsChanged(tr_quark key);
 
@@ -137,14 +137,14 @@ private:
     void on_popup_menu(double event_x, double event_y);
 
     void updateStats();
-    void updateSpeeds();
+    void updateSpeeds(tr::app::TransferStats const& stats);
 
     void syncAltSpeedButton();
 
     void update_filter_notice(guint visible_count);
 
     // the title and the network indicator name the daemon, while there is one
-    void refresh_daemon_indicators();
+    void refresh_title() const;
     void refresh_network_indicator() const;
 
     void onOptionsClicked();
@@ -182,9 +182,6 @@ private:
     Gtk::ToggleButton* alt_speed_button_ = nullptr;
     Gtk::Button* network_button_ = nullptr;
     Gtk::Image* network_image_ = nullptr;
-    sigc::connection network_timer_;
-    sigslot::scoped_connection source_changed_tag_;
-    sigslot::scoped_connection stopped_tag_;
     sigslot::scoped_connection prefs_tag_;
     IF_GTKMM4(Gtk::PopoverMenu*, Gtk::Menu*) popup_menu_ = nullptr;
 };
@@ -289,6 +286,9 @@ void MainWindow::Impl::init_view(TorrentView* view, Glib::RefPtr<FilterBar::Mode
     selection_ = Gtk::MultiSelection::create(model);
     selection_->signal_selection_changed().connect(
         [this](guint /*position*/, guint /*n_items*/) { signal_selection_changed_.emit(); });
+    // the selection loses the rows the model loses without `selection-changed`
+    selection_->signal_items_changed().connect(
+        [this](guint /*position*/, guint /*removed*/, guint /*added*/) { signal_selection_changed_.emit(); });
 
     view->set_factory(prefs_.get<bool>(TR_KEY_compact_view) ? item_factory_compact_ : item_factory_full_);
     view->set_model(selection_);
@@ -354,10 +354,6 @@ void MainWindow::Impl::prefsChanged(tr_quark const key)
         toolbar_->set_visible(prefs_.get<bool>(key));
         break;
 
-    case TR_KEY_statusbar_stats:
-        refresh();
-        break;
-
     case TR_KEY_alt_speed_enabled:
     case TR_KEY_alt_speed_up:
     case TR_KEY_alt_speed_down:
@@ -367,11 +363,6 @@ void MainWindow::Impl::prefsChanged(tr_quark const key)
     default:
         break;
     }
-}
-
-MainWindow::Impl::~Impl()
-{
-    network_timer_.disconnect();
 }
 
 void MainWindow::Impl::update_filter_notice(guint const visible_count)
@@ -585,11 +576,9 @@ MainWindow::MainWindow(
     app.add_window(*this);
 }
 
-void MainWindow::Impl::refresh_daemon_indicators()
+void MainWindow::Impl::refresh_title() const
 {
-    auto const endpoint = core_.daemon_endpoint();
-
-    if (endpoint) {
+    if (auto const endpoint = core_.daemon_endpoint()) {
         window_.set_title(
             fmt::format(
                 fmt::runtime(_("{appname} - {host}:{port}")),
@@ -599,22 +588,16 @@ void MainWindow::Impl::refresh_daemon_indicators()
     } else {
         window_.set_title(Glib::get_application_name());
     }
-
-    network_timer_.disconnect();
-    network_button_->set_visible(endpoint.has_value());
-    if (endpoint) {
-        refresh_network_indicator();
-        network_timer_ = Glib::signal_timeout().connect_seconds(
-            [this] {
-                refresh_network_indicator();
-                return true;
-            },
-            1U);
-    }
 }
 
 void MainWindow::Impl::refresh_network_indicator() const
 {
+    auto const endpoint = core_.daemon_endpoint();
+    network_button_->set_visible(endpoint.has_value());
+    if (!endpoint) {
+        return;
+    }
+
     using Status = tr::app::Session::ConnectionStatus;
     auto const status = core_.connection_status();
 
@@ -639,8 +622,7 @@ void MainWindow::Impl::refresh_network_indicator() const
     network_image_->set_from_icon_name(icon_name, Gtk::ICON_SIZE_MENU);
 #endif
 
-    auto const endpoint = core_.daemon_endpoint();
-    auto const host = endpoint ? endpoint->host : std::string{};
+    auto const& host = endpoint->host;
     auto const health = [&status, &host, this] -> std::string {
         switch (status.health) {
         case Status::Health::Error:
@@ -740,16 +722,9 @@ MainWindow::Impl::Impl(
     prefsChanged(TR_KEY_compact_view);
     prefsChanged(TR_KEY_show_filterbar);
     prefsChanged(TR_KEY_show_statusbar);
-    prefsChanged(TR_KEY_statusbar_stats);
     prefsChanged(TR_KEY_show_toolbar);
     prefsChanged(TR_KEY_alt_speed_enabled);
     prefs_tag_ = prefs_.observe_changes([this](tr_quark const key) { prefsChanged(key); });
-
-    refresh_daemon_indicators();
-    source_changed_tag_ = core_.source_changed.connect_scoped(&Impl::refresh_daemon_indicators, this);
-    stopped_tag_ = core_.stopped.connect_scoped(&Impl::refresh_daemon_indicators, this);
-
-    refresh();
 
 #if !GTKMM_CHECK_VERSION(4, 0, 0)
     /* prevent keyboard events being sent to the window first */
@@ -784,10 +759,8 @@ void MainWindow::Impl::updateStats()
     }
 }
 
-void MainWindow::Impl::updateSpeeds()
+void MainWindow::Impl::updateSpeeds(tr::app::TransferStats const& stats)
 {
-    auto const stats = tr::app::transfer_stats(core_.torrents());
-
     dl_lb_->set_text(tr::app::speed_down_text(stats.speed_down));
     dl_lb_->set_visible(stats.shows_speed_down);
 
@@ -795,15 +768,27 @@ void MainWindow::Impl::updateSpeeds()
     ul_lb_->set_visible(stats.shows_speed_up);
 }
 
-void MainWindow::refresh()
+void MainWindow::refresh(tr::app::WindowParts const parts, tr::app::TransferStats const& stats)
 {
-    impl_->refresh();
+    impl_->refresh(parts, stats);
 }
 
-void MainWindow::Impl::refresh()
+void MainWindow::Impl::refresh(tr::app::WindowParts const parts, tr::app::TransferStats const& stats)
 {
-    updateSpeeds();
-    updateStats();
+    using enum tr::app::WindowPart;
+
+    if (parts.contains(Title)) {
+        refresh_title();
+    }
+
+    if (parts.contains(Statusbar)) {
+        updateSpeeds(stats);
+        updateStats();
+    }
+
+    if (parts.contains(NetworkIndicator)) {
+        refresh_network_indicator();
+    }
 }
 
 Glib::RefPtr<MainWindow::Impl::TorrentViewSelection> MainWindow::Impl::get_selection() const

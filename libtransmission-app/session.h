@@ -42,6 +42,11 @@
 struct tr_error;
 struct tr_session;
 
+namespace tr
+{
+class Timer;
+} // namespace tr
+
 namespace tr::interop
 {
 class Instance;
@@ -260,17 +265,21 @@ public:
 
         Activity activity = Activity::Idle;
         Health health = Health::NoReplyYet;
-        std::chrono::seconds since_last_reply = {};
+        std::chrono::seconds since_last_reply = {}; // zero unless `LastResponded`
+
+        [[nodiscard]] constexpr bool operator==(ConnectionStatus const&) const noexcept = default;
     };
 
-    // a daemon's requests and replies since the last `stop()`; refresh about once a second
-    [[nodiscard]] ConnectionStatus connection_status() const noexcept;
-
-    // after each remote reply, which may set or clear `network_error()`
-    [[nodiscard]] constexpr sigslot::signal<>& network_response() noexcept
+    // Counts a daemon's requests and replies since the last `stop()`.
+    [[nodiscard]] constexpr ConnectionStatus const& connection_status() const noexcept
     {
-        return rpc_.network_response;
+        return reported_status_;
     }
+
+    // When `connection_status()` or the `network_error()` it describes answers differently:
+    // after a request or a reply, as the activity and then the health age past their
+    // thresholds, and each second of `LastResponded`.
+    sigslot::signal<> connection_status_changed;
 
     // --- torrents
 
@@ -742,6 +751,9 @@ private:
     // `tr_session_id::is_local()` opens the daemon's lock file, and every poll repeats the id, so it is probed once
     [[nodiscard]] Type probe_session_type(std::string_view id);
 
+    // fires `connection_status_changed` if it has, then arms its timer for the next change
+    void update_connection_status();
+
     void on_port_tested(tr_address_type ip_protocol, RpcResponse const& response);
     void set_blocklist_update_pending(bool pending);
     void update_sleep_inhibit();
@@ -791,6 +803,11 @@ private:
     std::optional<ConnectionStatus::Clock::time_point> last_reply_; // that wasn't a network error, from a daemon
     std::optional<ConnectionStatus::Clock::time_point> last_send_; // to a daemon
     std::optional<DaemonEndpoint> daemon_endpoint_; // from `start_remote()` until `stop()`
+
+    // what `connection_status_changed` last reported
+    ConnectionStatus reported_status_;
+    std::optional<RequestError> reported_error_;
+
     bool importing_settings_ = false;
     bool shutting_down_ = false;
     bool shut_down_finished_ = false;
@@ -817,6 +834,9 @@ private:
     sigslot::scoped_connection auth_required_connection_;
     sigslot::scoped_connection data_send_connection_;
     sigslot::scoped_connection data_read_connection_;
+    sigslot::scoped_connection network_response_connection_;
+
+    std::unique_ptr<tr::Timer> const connection_status_timer_; // `update_connection_status()` at the next change
 
     // last: they observe this Session
     std::unique_ptr<SessionPoller> poller_;
@@ -826,8 +846,15 @@ private:
 namespace detail
 {
 
+struct ConnectionStatusAt {
+    Session::ConnectionStatus status;
+
+    // when a later `now` first gets another `status`; nullopt if none does
+    std::optional<Session::ConnectionStatus::Clock::time_point> next_change;
+};
+
 // public for tests; `last_reply` is the last reply that wasn't a network error
-[[nodiscard]] Session::ConnectionStatus make_connection_status(
+[[nodiscard]] ConnectionStatusAt make_connection_status(
     bool network_error,
     std::optional<Session::ConnectionStatus::Clock::time_point> last_reply,
     std::optional<Session::ConnectionStatus::Clock::time_point> last_send,

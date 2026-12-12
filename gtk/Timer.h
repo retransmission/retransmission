@@ -17,6 +17,7 @@
 
 // As with libtransmission's own timer, a new timer is single-shot
 // and `start()` on a running timer does nothing.
+// An interval longer than GLib holds, about 49 days, fires at that limit.
 class GlibTimer final : public tr::Timer
 {
 public:

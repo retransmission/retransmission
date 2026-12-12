@@ -3503,6 +3503,70 @@ TEST_F(AppSessionLifecycleTest, connectionStatusFollowsTheReplies)
     EXPECT_EQ(Health::NoReplyYet, session_.connection_status().health);
 }
 
+TEST_F(AppSessionLifecycleTest, connectionStatusChangedFollowsTheTraffic)
+{
+    using Activity = Session::ConnectionStatus::Activity;
+
+    auto changes = std::vector<Session::ConnectionStatus>{};
+    auto const tag = session_.connection_status_changed.connect_scoped(
+        [this, &changes] { changes.push_back(session_.connection_status()); });
+
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_on(server);
+    ASSERT_TRUE(exec_and_wait(rpc_, loop_, TR_KEY_session_stats).success());
+    ASSERT_FALSE(std::empty(changes));
+    EXPECT_EQ(Activity::Sending, changes.front().activity);
+    EXPECT_EQ(Activity::SendingAndReceiving, changes.back().activity);
+
+    // the Session's first timer, armed for the activity's decay
+    auto const& timer = *toolkit_.timer_maker().timers().front();
+    EXPECT_TRUE(timer.isRunning());
+    EXPECT_FALSE(timer.is_repeating());
+    EXPECT_GT(timer.interval(), 0ms);
+    EXPECT_LE(timer.interval(), 3s);
+
+    // the timer reports a change only if the status changed by then, e.g. on a slow runner
+    auto const n_changes = std::size(changes);
+    auto const before = session_.connection_status();
+    timer.fire();
+    EXPECT_EQ(n_changes + (session_.connection_status() == before ? 0U : 1U), std::size(changes));
+    EXPECT_TRUE(timer.isRunning());
+
+    session_.stop();
+    ASSERT_EQ(n_changes + 1U, std::size(changes));
+    EXPECT_EQ(Activity::Idle, changes.back().activity);
+    EXPECT_FALSE(timer.isRunning());
+}
+
+TEST_F(AppSessionLifecycleTest, connectionStatusChangedReportsANewNetworkError)
+{
+    using Health = Session::ConnectionStatus::Health;
+
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_negotiated(server);
+
+    auto healths = std::vector<Health>{};
+    auto const tag = session_.connection_status_changed.connect_scoped(
+        [this, &healths] { healths.push_back(session_.connection_status().health); });
+
+    // an unparsable reply is a network error
+    server.set_body_override("not json");
+    std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
+    ASSERT_TRUE(session_.has_network_error());
+    ASSERT_FALSE(std::empty(healths));
+    EXPECT_EQ(Health::Error, healths.back());
+    EXPECT_FALSE(toolkit_.timer_maker().timers().front()->isRunning()); // an error shows until the next reply
+
+    // the same error again changes nothing
+    auto const n_changes = std::size(healths);
+    std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
+    EXPECT_EQ(n_changes, std::size(healths));
+
+    server.set_body_override({});
+    ASSERT_TRUE(exec_and_wait(rpc_, loop_, TR_KEY_session_stats).success());
+    EXPECT_EQ(Health::Responding, healths.back());
+}
+
 TEST(AppConnectionStatusTest, picksTheIconAndTheSentence)
 {
     using Status = Session::ConnectionStatus;
@@ -3521,8 +3585,8 @@ TEST(AppConnectionStatusTest, picksTheIconAndTheSentence)
         LocalTest{ false, std::nullopt, std::nullopt, Activity::Idle, Health::NoReplyYet },
         LocalTest{ false, std::nullopt, 1s, Activity::Sending, Health::NoReplyYet },
         LocalTest{ false, 1s, 1s, Activity::SendingAndReceiving, Health::Responding },
-        LocalTest{ false, 3s, 10s, Activity::Receiving, Health::Responding },
-        LocalTest{ false, 4s, 4s, Activity::Idle, Health::Responding },
+        LocalTest{ false, 2s, 10s, Activity::Receiving, Health::Responding },
+        LocalTest{ false, 3s, 3s, Activity::Idle, Health::Responding },
         LocalTest{ false, 30s, 1s, Activity::Sending, Health::LastResponded },
         LocalTest{ false, 119s, 1s, Activity::Sending, Health::LastResponded },
         LocalTest{ false, 120s, 1s, Activity::Sending, Health::NotResponding },
@@ -3537,14 +3601,65 @@ TEST(AppConnectionStatusTest, picksTheIconAndTheSentence)
 
     for (auto const& test : Tests) {
         auto const status = tr::app::detail::make_connection_status(
-            test.network_error,
-            at(test.reply_age),
-            at(test.send_age),
-            now);
+                                test.network_error,
+                                at(test.reply_age),
+                                at(test.send_age),
+                                now)
+                                .status;
         EXPECT_EQ(test.activity, status.activity);
         EXPECT_EQ(test.health, status.health);
-        EXPECT_EQ(test.reply_age.value_or(0s), status.since_last_reply);
+        EXPECT_EQ(test.health == Health::LastResponded ? *test.reply_age : 0s, status.since_last_reply);
     }
+}
+
+TEST(AppConnectionStatusTest, namesTheNextChange)
+{
+    using Clock = Session::ConnectionStatus::Clock;
+
+    static auto constexpr Ages = std::array<std::optional<Clock::duration>, 11>{
+        std::nullopt, 0ms, 1500ms, 3s, 10s, 29999ms, 30s, 45500ms, 119s, 2min, 1h,
+    };
+
+    auto const now = Clock::now();
+    auto const at = [now](std::optional<Clock::duration> const age) {
+        return age ? std::optional{ now - *age } : std::nullopt;
+    };
+
+    for (auto const network_error : { false, true }) {
+        for (auto const reply_age : Ages) {
+            for (auto const send_age : Ages) {
+                auto const status_at = [&](Clock::time_point const when) {
+                    return tr::app::detail::make_connection_status(network_error, at(reply_age), at(send_age), when).status;
+                };
+                auto const next = tr::app::detail::make_connection_status(network_error, at(reply_age), at(send_age), now)
+                                      .next_change;
+
+                auto const description = fmt::format(
+                    "error {} reply {} send {}",
+                    network_error,
+                    reply_age ? std::chrono::duration_cast<std::chrono::milliseconds>(*reply_age).count() : -1,
+                    send_age ? std::chrono::duration_cast<std::chrono::milliseconds>(*send_age).count() : -1);
+                if (!next) {
+                    EXPECT_EQ(status_at(now), status_at(now + 24h)) << description;
+                    continue;
+                }
+
+                EXPECT_GT(*next, now) << description;
+                EXPECT_EQ(status_at(now), status_at(*next - 1ns)) << description;
+                EXPECT_NE(status_at(now), status_at(*next)) << description;
+            }
+        }
+    }
+
+    auto const next_change =
+        [&at, now](std::optional<Clock::duration> const reply_age, std::optional<Clock::duration> const send_age) {
+            return tr::app::detail::make_connection_status(false, at(reply_age), at(send_age), now).next_change;
+        };
+    // a reply 45.5 s ago reads "45 s" until 46 s
+    EXPECT_EQ(now + 500ms, next_change(45500ms, std::nullopt));
+    // the activity decays before the health
+    EXPECT_EQ(now + 2s, next_change(1s, 5s));
+    EXPECT_EQ(now + 1s, next_change(10s, 2s));
 }
 
 } // namespace

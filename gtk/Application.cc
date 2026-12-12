@@ -34,6 +34,7 @@
 #include <libtransmission-app/startup-coordinator.h>
 #include <libtransmission-app/torrent-actions.h>
 #include <libtransmission-app/window-presence.h>
+#include <libtransmission-app/window-refresh.h>
 
 #include <libtransmission/converters.h>
 #include <libtransmission/macros.h>
@@ -80,11 +81,6 @@
 #endif
 
 using namespace std::literals;
-
-namespace
-{
-auto constexpr RefreshIntervalSeconds = 2;
-} // namespace
 
 namespace
 {
@@ -160,8 +156,9 @@ private:
     void show_config_dir_busy();
     void show_about_dialog();
 
-    bool refresh_actions();
-    void refresh_actions_soon();
+    // paints what `window_refresh_` names
+    void refresh_window(tr::app::WindowParts parts);
+    void refresh_actions();
 
     void on_main_window_size_allocated();
     void on_main_window_focus_in();
@@ -189,10 +186,6 @@ private:
     void on_closing_progress(tr_disk_activity const& activity);
     void inhibit_logout(std::string const& reason);
 
-    bool update_model_once();
-    void update_model_soon();
-    bool update_model_loop();
-
     [[nodiscard]] tr::app::AddOptions handed_add_options() const;
     void open_files(std::vector<Glib::RefPtr<Gio::File>> const& files, tr::app::AddOptions const& options = {});
 
@@ -208,8 +201,8 @@ private:
     void on_prefs_changed(tr_quark key);
 
     void copy_magnet_link_to_clipboard(tr_torrent_id_t id) const;
-    // whether it ran: the selection enabled it
-    bool run_torrent_action(TorrentAction action);
+    // runs `action` if the selection enables it
+    void run_torrent_action(TorrentAction action);
 
 private:
     Application& app_;
@@ -223,9 +216,6 @@ private:
     Glib::RefPtr<Gtk::Builder> ui_builder_;
 
     unsigned int activation_count_ = 0;
-    sigc::connection timer_;
-    sigc::connection update_model_soon_tag_;
-    sigc::connection refresh_actions_tag_;
 
     GtkToolkit toolkit_; // before core_, which uses it
     std::unique_ptr<tr::app::Session> core_;
@@ -258,6 +248,9 @@ private:
     std::unique_ptr<DetailsDialog> details_; // shows the selection
     std::unique_ptr<AboutDialog> about_dialog_;
     std::unique_ptr<StatsDialog> stats_dialog_;
+
+    std::unique_ptr<tr::app::WindowRefresh> window_refresh_; // after wind_, which it reads the selection from
+    sigslot::scoped_connection window_refresh_tag_;
 
     // until `core_` takes it
     std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator_;
@@ -307,32 +300,30 @@ void Application::Impl::show_details_dialog(std::vector<tr_torrent_id_t> const& 
     });
 }
 
-bool Application::Impl::refresh_actions()
+void Application::Impl::refresh_window(tr::app::WindowParts const parts)
 {
-    if (!is_shutting_down()) {
-        auto const ids = wind_->get_selected_torrent_ids();
-        auto const actions = tr::app::torrent_actions(*core_, ids, time(nullptr));
-        for (auto const& [name, action] : TorrentActionEntries) {
-            gtr_action_set_sensitive(name, actions.contains(action));
-        }
+    wind_->refresh(parts, window_refresh_->transfer_stats());
 
-        gtr_action_set_sensitive("toggle-message-log", core_->has_message_log());
-
-        // The details window follows the selection from this idle callback,
-        // so a burst of selection changes, e.g. one per removed row, refreshes it once.
-        if (details_ != nullptr) {
-            details_->set_torrents(ids);
-        }
+    if (parts.contains(tr::app::WindowPart::Actions)) {
+        refresh_actions();
     }
 
-    refresh_actions_tag_.disconnect();
-    return false;
+    if (parts.contains(tr::app::WindowPart::Tray) && icon_ != nullptr) {
+        icon_->refresh(window_refresh_->transfer_stats());
+    }
 }
 
-void Application::Impl::refresh_actions_soon()
+void Application::Impl::refresh_actions()
 {
-    if (!is_shutting_down() && !refresh_actions_tag_.connected()) {
-        refresh_actions_tag_ = Glib::signal_idle().connect(sigc::mem_fun(*this, &Impl::refresh_actions));
+    auto const actions = window_refresh_->actions();
+    for (auto const& [name, action] : TorrentActionEntries) {
+        gtr_action_set_sensitive(name, actions.contains(action));
+    }
+
+    // The details window follows the selection here, where `window_refresh_` batches
+    // a burst of selection changes, e.g. one per removed row.
+    if (details_ != nullptr) {
+        details_->set_torrents(window_refresh_->selection());
     }
 }
 
@@ -609,15 +600,17 @@ void Application::Impl::app_setup()
             gtr_window_close_now(*msgwin_); // e.g. while the connection dialog holds a modal grab
         }
 
-        refresh_actions_soon();
+        gtr_action_set_sensitive("toggle-message-log", core_->has_message_log());
     });
+    gtr_action_set_sensitive("toggle-message-log", core_->has_message_log());
+    window_refresh_ = std::make_unique<tr::app::WindowRefresh>(*core_, prefs_, toolkit_.timer_maker(), [this] {
+        return wind_->get_selected_torrent_ids();
+    });
+    window_refresh_tag_ = window_refresh_->refresh.connect_scoped(&Impl::refresh_window, this);
 
     /* set up main window */
     main_window_setup();
     on_prefs_changed(TR_KEY_show_notification_area_icon);
-
-    timer_ = Glib::signal_timeout().connect_seconds(sigc::mem_fun(*this, &Impl::update_model_loop), RefreshIntervalSeconds);
-    update_model_once();
 
     // A GTK 3 tray takes the icon only after launch, so here the icon's existence stands in for its being shown.
     if (tr::app::hides_at_launch(start_iconified_, icon_ != nullptr)) {
@@ -721,12 +714,8 @@ bool Application::Impl::winclose()
 
 void Application::Impl::main_window_setup()
 {
-    wind_->signal_selection_changed().connect(sigc::mem_fun(*this, &Impl::refresh_actions_soon));
-    refresh_actions_soon();
-    // Start All and Pause All read every torrent, not only the selected ones
-    model_->signal_torrents_changed().connect(sigc::hide(sigc::hide(sigc::mem_fun(*this, &Impl::refresh_actions_soon))));
+    wind_->signal_selection_changed().connect([this] { window_refresh_->selection_changed(); });
     gtr_window_on_close(*wind_, sigc::mem_fun(*this, &Impl::winclose));
-    refresh_actions();
 
     gtr_widget_on_drop(
         *wind_,
@@ -759,10 +748,6 @@ void Application::Impl::on_app_exit()
     if (is_shutting_down()) {
         return;
     }
-
-    refresh_actions_tag_.disconnect();
-    update_model_soon_tag_.disconnect();
-    timer_.disconnect();
 
     // The exit ends in `shut_down_finished`, which tears down the rest.
     closing_progress_tag_ = core_->closing_progress.connect_scoped(
@@ -935,7 +920,9 @@ void Application::Impl::on_prefs_changed(tr_quark const key)
     switch (key) {
     case TR_KEY_show_notification_area_icon:
         if (bool const show = prefs_.get<bool>(key); show && icon_ == nullptr) {
-            icon_ = SystemTrayIcon::create(*wind_, *core_);
+            if (icon_ = SystemTrayIcon::create(*wind_, *core_); icon_ != nullptr) {
+                icon_->refresh(window_refresh_->transfer_stats());
+            }
         } else if (!show && icon_ != nullptr) {
             icon_.reset();
         }
@@ -950,44 +937,12 @@ void Application::Impl::on_prefs_changed(tr_quark const key)
     }
 }
 
-bool Application::Impl::update_model_once()
-{
-    if (wind_ != nullptr) {
-        wind_->refresh();
-    }
-
-    refresh_actions();
-
-    if (icon_ != nullptr) {
-        icon_->refresh();
-    }
-
-    update_model_soon_tag_.disconnect();
-    return false;
-}
-
-void Application::Impl::update_model_soon()
-{
-    if (!update_model_soon_tag_.connected()) {
-        update_model_soon_tag_ = Glib::signal_idle().connect(sigc::mem_fun(*this, &Impl::update_model_once));
-    }
-}
-
-bool Application::Impl::update_model_loop()
-{
-    if (!is_shutting_down()) {
-        update_model_once();
-    }
-
-    return !is_shutting_down();
-}
-
 void Application::Impl::show_about_dialog()
 {
     gtr_window_present_single(about_dialog_, [this] { return AboutDialog::create(*wind_); });
 }
 
-bool Application::Impl::run_torrent_action(TorrentAction const action)
+void Application::Impl::run_torrent_action(TorrentAction const action)
 {
     auto const run_in_client = [this, action](std::vector<tr_torrent_id_t> const& ids) {
         switch (action) {
@@ -1033,7 +988,7 @@ bool Application::Impl::run_torrent_action(TorrentAction const action)
         }
     };
 
-    return tr::app::run_torrent_action(*core_, action, wind_->get_selected_torrent_ids(), time(nullptr), run_in_client);
+    tr::app::run_torrent_action(*core_, action, wind_->get_selected_torrent_ids(), time(nullptr), run_in_client);
 }
 
 void Application::Impl::copy_magnet_link_to_clipboard(tr_torrent_id_t const id) const
@@ -1068,8 +1023,6 @@ namespace
 
 void Application::Impl::actions_handler(Glib::ustring const& action_name)
 {
-    bool changed = false;
-
     if (action_name == "open-torrent-from-url") {
         gtr_read_clipboard_text([&core = *core_](Glib::ustring const& selection, Glib::ustring const& clipboard) {
             core.request_add(
@@ -1085,7 +1038,7 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
     } else if (action_name == "donate") {
         gtr_open_uri(TR_PROJ_URL_DONATE);
     } else if (auto const torrent_action = to_torrent_action(action_name)) {
-        changed = run_torrent_action(*torrent_action);
+        run_torrent_action(*torrent_action);
     } else if (action_name == "new-torrent") {
         auto w = std::shared_ptr<MakeDialog>(MakeDialog::create(*wind_, *core_, prefs_));
         gtr_window_on_close(*w, [w] mutable { w.reset(); });
@@ -1119,9 +1072,5 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
         presentMainWindow();
     } else {
         gtr_warning(fmt::format("Unhandled action: {}", action_name));
-    }
-
-    if (changed) {
-        update_model_soon();
     }
 }

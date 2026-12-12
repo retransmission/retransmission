@@ -5,8 +5,10 @@
 
 #include "Timer.h"
 
+#include <algorithm> // std::clamp
 #include <chrono>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <utility>
 
@@ -39,8 +41,10 @@ void QtTimer::set_repeating(bool const repeating)
     timer_.setSingleShot(!repeating);
 }
 
-void QtTimer::set_interval(std::chrono::milliseconds const interval)
+void QtTimer::set_interval(std::chrono::milliseconds interval)
 {
+    interval = std::clamp(interval, std::chrono::milliseconds{}, std::chrono::milliseconds{ std::numeric_limits<int>::max() });
+
     // QTimer::setInterval() restarts a running timer; as with libtransmission's
     // own timer, an unchanged interval leaves it alone
     if (timer_.intervalAsDuration() != interval) {

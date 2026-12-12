@@ -383,13 +383,18 @@ private:
 };
 
 // A Session whose type a test sets, as a live session learns it from the server,
-// and whose client a test may drive
+// and whose client a test may drive. Its `shut_down()` leaves the test's process alone.
 class TypedSession : public tr::app::Session
 {
 public:
     using tr::app::Session::rpc;
     using tr::app::Session::Session;
     using tr::app::Session::set_session_type;
+
+protected:
+    void exit_if_shutdown_hangs() noexcept override
+    {
+    }
 };
 
 // A Session with the toolkit and prefs it needs, declared in the order their

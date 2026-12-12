@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <libtransmission-app/window-refresh.h> // WindowParts
+
 #include <libtransmission/types.h> // tr_torrent_id_t
 
 #include <gtkmm/application.h>
@@ -55,7 +57,8 @@ public:
     void unselect_all();
 
     void set_busy(bool isBusy);
-    void refresh();
+    // paints the title, the statusbar and the network indicator, as `parts` names them
+    void refresh(tr::app::WindowParts parts, tr::app::TransferStats const& stats);
 
     [[nodiscard]] sigc::signal<void()>& signal_selection_changed();
 

@@ -18,6 +18,7 @@
 
 #include <QtCore/QMimeData>
 #include <QtCore/QProcess> // openSelect() on Windows and macOS
+#include <QtCore/QTimer>
 
 #include <QActionGroup> // unqualified: QtWidgets on Qt5, QtGui on Qt6
 #include <QtGui/QClipboard>
@@ -142,8 +143,6 @@ MainWindow::MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, Torrent
     , filter_model_{ prefs }
     , torrent_delegate_{ new TorrentDelegate{ this } }
     , torrent_delegate_min_{ new TorrentDelegateMin{ this } }
-    , network_timer_{ this }
-    , refresh_timer_{ this }
 {
     setAcceptDrops(true);
 
@@ -151,7 +150,6 @@ MainWindow::MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, Torrent
     qApp->setAttribute(Qt::ApplicationAttribute::AA_DontShowIconsInMenus, false);
 
     ui_.setupUi(this);
-    refreshTitle();
 
     ui_.listView->setStyle(lvp_style_.get());
     ui_.listView->setAttribute(Qt::WA_MacShowFocusRect, false);
@@ -185,24 +183,15 @@ MainWindow::MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, Torrent
     });
     connect(ui_.action_Quit, &QAction::triggered, qApp, &QCoreApplication::quit);
 
-    auto refresh_action_sensitivity_soon = [this] {
-        refreshSoon(RefreshActionSensitivity);
+    auto selection_changed = [this] {
+        window_refresh_.selection_changed();
     };
-    connect(&filter_model_, &TorrentFilter::rowsInserted, this, refresh_action_sensitivity_soon);
-    connect(&filter_model_, &TorrentFilter::rowsRemoved, this, refresh_action_sensitivity_soon);
-    connect(&model_, &TorrentModel::torrentsChanged, this, refresh_action_sensitivity_soon);
+    // A refilter can hide selected rows, which the view's selection model drops without a signal.
+    connect(&filter_model_, &TorrentFilter::layoutChanged, this, selection_changed);
 
     filter_model_.setSourceModel(&model_);
-    auto refresh_soon_adapter = [this] {
-        refreshSoon(~RefreshIcon);
-    };
-    connect(&model_, &TorrentModel::modelReset, this, refresh_soon_adapter);
-    connect(&model_, &TorrentModel::rowsRemoved, this, refresh_soon_adapter);
-    connect(&model_, &TorrentModel::rowsInserted, this, refresh_soon_adapter);
-    connect(&model_, &TorrentModel::torrentsChanged, this, refresh_soon_adapter);
-
     ui_.listView->setModel(&filter_model_);
-    connect(ui_.listView->selectionModel(), &QItemSelectionModel::selectionChanged, refresh_action_sensitivity_soon);
+    connect(ui_.listView->selectionModel(), &QItemSelectionModel::selectionChanged, selection_changed);
 
     auto const sort_modes = std::to_array<std::pair<QAction*, SortMode>>({
         { ui_.action_SortByActivity, SortMode::SortByActivity },
@@ -258,8 +247,15 @@ MainWindow::MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, Torrent
     ui_.verticalLayout->insertWidget(0, filter_bar);
     filter_bar_ = filter_bar;
 
+    // On the next turn, once both models have settled: a removal reaches the filter
+    // model's signals before the source model's count drops.
     auto refresh_header_soon = [this] {
-        refreshSoon(RefreshTorrentViewHeader);
+        if (!std::exchange(header_refresh_pending_, true)) {
+            QTimer::singleShot(0, this, [this] {
+                header_refresh_pending_ = false;
+                refreshTorrentViewHeader();
+            });
+        }
     };
     connect(&model_, &TorrentModel::rowsInserted, this, refresh_header_soon);
     connect(&model_, &TorrentModel::rowsRemoved, this, refresh_header_soon);
@@ -288,48 +284,17 @@ MainWindow::MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, Torrent
         refreshPref(key);
     }
 
+    credentials_rejected_connection_ = session_.credentials_rejected.connect_scoped(&MainWindow::openSession, this);
+    contended_connection_ = session_.config_dir_contended.connect_scoped(&MainWindow::showConfigDirBusy, this);
+    window_refresh_connection_ = window_refresh_.refresh.connect_scoped(&MainWindow::refreshWindow, this);
+
+    refreshIcons();
+    refreshTorrentViewHeader();
+    window_refresh_.refresh_all();
+
     // after TR_KEY_show_notification_area_icon has shown the tray icon or not
     if (!tr::app::hides_at_launch(minimized, is_shown(tray_icon_))) {
         presentWindow();
-    }
-
-    auto refresh_status_soon = [this] {
-        refreshSoon(RefreshStatusBar);
-    };
-    source_changed_connection_ = session_.source_changed.connect_scoped(&MainWindow::onSessionSourceChanged, this);
-    stopped_connection_ = session_.stopped.connect_scoped([this] {
-        refreshDaemonIndicators();
-        refreshSoon(RefreshTrayIcon);
-    });
-    stats_connection_ = session_.stats_updated.connect_scoped(refresh_status_soon);
-    // whether a torrent's folder can be opened depends on the session's type
-    type_changed_connection_ = session_.type_changed.connect_scoped([this] { refreshSoon(RefreshActionSensitivity); });
-    credentials_rejected_connection_ = session_.credentials_rejected.connect_scoped(&MainWindow::openSession, this);
-    contended_connection_ = session_.config_dir_contended.connect_scoped(&MainWindow::showConfigDirBusy, this);
-    network_response_connection_ = session_.network_response().connect_scoped(&MainWindow::onNetworkResponse, this);
-
-    connect(&network_timer_, &QTimer::timeout, this, &MainWindow::updateNetworkLabel);
-    connect(&refresh_timer_, &QTimer::timeout, this, &MainWindow::onRefreshTimer);
-
-    refreshSoon(~0);
-}
-
-void MainWindow::onSessionSourceChanged()
-{
-    refreshDaemonIndicators();
-}
-
-void MainWindow::refreshDaemonIndicators()
-{
-    refreshSoon(RefreshTitle);
-
-    if (session_.daemon_endpoint()) {
-        updateNetworkLabel();
-        ui_.networkLabel->show();
-        network_timer_.start(1000);
-    } else {
-        ui_.networkLabel->hide();
-        network_timer_.stop();
     }
 }
 
@@ -522,8 +487,6 @@ void MainWindow::openHelp() const
 
 void MainWindow::setShuttingDown(QString const& message)
 {
-    disconnect(&refresh_timer_, &QTimer::timeout, this, &MainWindow::onRefreshTimer);
-    refresh_timer_.stop();
     ui_.menubar->setEnabled(false);
 
     for (auto* const action : findChildren<QAction*>()) {
@@ -640,47 +603,28 @@ void MainWindow::setClosingStatus(tr::app::ClosingStatus const& status)
     tray_icon_.setToolTip(text);
 }
 
-void MainWindow::refreshSoon(int fields)
+void MainWindow::refreshWindow(tr::app::WindowParts const parts)
 {
-    refresh_fields_ |= fields;
+    using enum tr::app::WindowPart;
 
-    if (!refresh_timer_.isActive()) {
-        refresh_timer_.setSingleShot(true);
-        refresh_timer_.start(200);
-    }
-}
-
-void MainWindow::onRefreshTimer()
-{
-    int fields = 0;
-    std::swap(fields, refresh_fields_);
-
-    if (fields & RefreshTitle) {
+    if (parts.contains(Title)) {
         refreshTitle();
     }
 
-    if (fields & RefreshIcon) {
-        refreshIcons();
+    if (parts.contains(Tray)) {
+        refreshTrayIcon(window_refresh_.transfer_stats());
     }
 
-    if (fields & (RefreshTrayIcon | RefreshStatusBar)) {
-        auto const stats = tr::app::transfer_stats(model_.list());
-
-        if (fields & RefreshTrayIcon) {
-            refreshTrayIcon(stats);
-        }
-
-        if (fields & RefreshStatusBar) {
-            refreshStatusBar(stats);
-        }
+    if (parts.contains(Statusbar)) {
+        refreshStatusBar(window_refresh_.transfer_stats());
     }
 
-    if (fields & RefreshTorrentViewHeader) {
-        refreshTorrentViewHeader();
-    }
-
-    if (fields & RefreshActionSensitivity) {
+    if (parts.contains(Actions)) {
         refreshActionSensitivity();
+    }
+
+    if (parts.contains(NetworkIndicator)) {
+        refreshNetworkIndicator();
     }
 }
 
@@ -764,14 +708,13 @@ void MainWindow::refreshTorrentViewHeader()
 
 void MainWindow::refreshActionSensitivity()
 {
-    auto ids = getSelectedTorrents();
-    auto const actions = tr::app::torrent_actions(session_, ids, time(nullptr));
+    auto const actions = window_refresh_.actions();
     for (auto const& [qaction, action] : torrentActionTable(ui_)) {
         qaction->setEnabled(actions.contains(action));
     }
 
     if (!details_dialog_.isNull()) {
-        details_dialog_->setIds(std::move(ids));
+        details_dialog_->setIds(window_refresh_.selection());
     }
 }
 
@@ -952,8 +895,6 @@ void MainWindow::refreshPref(tr_quark const key)
             for (auto* action : ui_.action_TotalRatio->actionGroup()->actions()) {
                 action->setChecked(needle == action->property(StatsModeKey));
             }
-
-            refreshSoon(RefreshStatusBar);
         }
         break;
 
@@ -992,7 +933,6 @@ void MainWindow::refreshPref(tr_quark const key)
     case TR_KEY_show_notification_area_icon:
         b = prefs_.get<bool>(key);
         tray_icon_.setVisible(b);
-        refreshSoon(RefreshTrayIcon);
         break;
 
     case TR_KEY_compact_view:
@@ -1212,8 +1152,15 @@ void MainWindow::removeTorrents(tr::app::TorrentList::Ids ids, bool const delete
     }
 }
 
-void MainWindow::updateNetworkLabel()
+// the network label names the daemon, while there is one
+void MainWindow::refreshNetworkIndicator() const
 {
+    auto const endpoint = session_.daemon_endpoint();
+    ui_.networkLabel->setVisible(endpoint.has_value());
+    if (!endpoint) {
+        return;
+    }
+
     using Status = tr::app::Session::ConnectionStatus;
     auto const status = session_.connection_status();
 
@@ -1233,8 +1180,7 @@ void MainWindow::updateNetworkLabel()
         return pixmap_network_idle_;
     }();
 
-    auto const endpoint = session_.daemon_endpoint();
-    auto const host = endpoint ? Utils::qstringFromUtf8(endpoint->host) : QString{};
+    auto const host = Utils::qstringFromUtf8(endpoint->host);
     auto const tip = [&status, &host, this] -> QString {
         switch (status.health) {
         case Status::Health::Error:
@@ -1259,12 +1205,6 @@ void MainWindow::updateNetworkLabel()
 
     ui_.networkLabel->setPixmap(pixmap);
     ui_.networkLabel->setToolTip(tip);
-}
-
-void MainWindow::onNetworkResponse()
-{
-    refreshSoon(RefreshTrayIcon);
-    updateNetworkLabel();
 }
 
 void MainWindow::dragEnterEvent(QDragEnterEvent* event)
@@ -1309,7 +1249,8 @@ bool MainWindow::event(QEvent* e)
         [[fallthrough]];
 
     case QEvent::ApplicationPaletteChange:
-        refreshSoon(RefreshIcon);
+        refreshIcons();
+        refreshNetworkIndicator();
         break;
 
     default:

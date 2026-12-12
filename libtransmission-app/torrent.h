@@ -652,9 +652,16 @@ public:
         return start_date_;
     }
 
+    // the time from which this torrent may reannounce; nullopt while it can't transfer
+    [[nodiscard]] constexpr std::optional<time_t> manual_announce_allowed_at() const noexcept
+    {
+        return is_ready_to_transfer() ? std::optional{ manual_announce_time_ } : std::nullopt;
+    }
+
     [[nodiscard]] constexpr bool can_manual_announce_at(time_t const now) const noexcept
     {
-        return is_ready_to_transfer() && manual_announce_time_ <= now;
+        auto const allowed_at = manual_announce_allowed_at();
+        return allowed_at && *allowed_at <= now;
     }
 
     [[nodiscard]] constexpr auto const& peers() const noexcept

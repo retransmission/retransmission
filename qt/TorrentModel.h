@@ -8,7 +8,6 @@
 #include <array>
 #include <cstddef> // size_t
 #include <optional>
-#include <span>
 #include <vector>
 
 #include <sigslot/signal.hpp>
@@ -18,8 +17,6 @@
 #include <QtCore/QString>
 
 #include <QtGui/QIcon>
-
-#include <libtransmission/types.h> // tr_torrent_id_t
 
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/torrent.h>
@@ -46,11 +43,6 @@ public:
 
     [[nodiscard]] int rowCount(QModelIndex const& parent = QModelIndex{}) const override;
     [[nodiscard]] QVariant data(QModelIndex const& index, int role = Qt::DisplayRole) const override;
-
-signals:
-    // The list's `Changes` ids, ascending and unique, as a view that lives for
-    // the emit: connect directly, not queued.
-    void torrentsChanged(std::span<tr_torrent_id_t const> ids, tr::app::TorrentFieldSet const& fields);
 
 private:
     // the conversions the delegate asks for on every paint, built on first use

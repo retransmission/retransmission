@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <ctime> // time_t
 #include <functional>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -56,8 +57,16 @@ static_assert(TorrentActionCount <= 32U); // see `EnumSet`
 // the torrent actions that are enabled for a selection
 using TorrentActions = EnumSet<TorrentAction>;
 
+struct TorrentActionsAt {
+    TorrentActions actions;
+
+    // when a later `now` first gets other `actions` while the torrents stay as they are:
+    // the first time a selected torrent may reannounce, while none may yet; nullopt if none will
+    std::optional<time_t> next_change;
+};
+
 // skips ids that `session.torrents()` doesn't list; `now` decides Reannounce
-[[nodiscard]] TorrentActions torrent_actions(Session const& session, std::span<tr_torrent_id_t const> selected, time_t now);
+[[nodiscard]] TorrentActionsAt torrent_actions(Session const& session, std::span<tr_torrent_id_t const> selected, time_t now);
 
 // Runs `action` only if `torrent_actions()` enables it now, and returns whether it ran: a shortcut can
 // fire before a client refreshes its menus.

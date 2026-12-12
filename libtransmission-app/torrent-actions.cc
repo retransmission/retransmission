@@ -10,6 +10,7 @@
 #include <ctime> // time_t
 #include <functional>
 #include <iterator> // std::empty(), std::size()
+#include <optional>
 #include <span>
 #include <utility> // std::move
 #include <vector>
@@ -58,7 +59,10 @@ constexpr auto SessionVerbs = std::array{
     SessionVerb{ .action = TorrentAction::PauseAll, .method = TR_KEY_torrent_stop, .all = true },
 };
 
-[[nodiscard]] TorrentActions actions_for(Session const& session, std::span<Torrent const* const> const found, time_t const now)
+[[nodiscard]] TorrentActionsAt actions_for(
+    Session const& session,
+    std::span<Torrent const* const> const found,
+    time_t const now)
 {
     auto const& torrents = session.torrents();
     auto const any = !std::empty(found);
@@ -98,12 +102,23 @@ constexpr auto SessionVerbs = std::array{
     set(TorrentAction::OpenFolder, one && can_open_path(session, *found.front()));
     set(TorrentAction::CopyMagnetLink, one);
     set(TorrentAction::SelectAll, !std::empty(torrents));
-    return actions;
+
+    // while Reannounce is off, it turns on when the first selected torrent may announce
+    auto next_change = std::optional<time_t>{};
+    if (!actions.contains(TorrentAction::Reannounce)) {
+        for (auto const* const tor : found) {
+            if (auto const at = tor->manual_announce_allowed_at(); at && (!next_change || *at < *next_change)) {
+                next_change = at;
+            }
+        }
+    }
+
+    return { .actions = actions, .next_change = next_change };
 }
 
 } // namespace
 
-TorrentActions torrent_actions(Session const& session, std::span<tr_torrent_id_t const> const selected, time_t const now)
+TorrentActionsAt torrent_actions(Session const& session, std::span<tr_torrent_id_t const> const selected, time_t const now)
 {
     return actions_for(session, find_selected(session.torrents(), selected), now);
 }
@@ -116,7 +131,7 @@ bool run_torrent_action(
     std::function<void(std::vector<tr_torrent_id_t>)> const& run_in_client)
 {
     auto found = find_selected(session.torrents(), selected);
-    if (!actions_for(session, found, now).contains(action)) {
+    if (!actions_for(session, found, now).actions.contains(action)) {
         return false;
     }
 
