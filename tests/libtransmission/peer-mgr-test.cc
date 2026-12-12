@@ -42,6 +42,8 @@
 
 #include "test-fixtures.h"
 
+using namespace std::literals;
+
 namespace tr::test
 {
 namespace
@@ -52,6 +54,10 @@ auto constexpr MaxWaitMsec = 5000;
 // when downloading torrents could fill the list.
 auto constexpr ListSize = size_t{ 36U };
 auto constexpr OthersShare = size_t{ 4U };
+
+auto constexpr PeerLimit = uint16_t{ 3U };
+// 95% of PeerLimit, rounded down, as dial_limit() computes it.
+auto constexpr MaxOutboundPeers = size_t{ 2U };
 
 // Counts against the session's socket limit and does nothing else.
 class IdleSocket final : public tr_peer_socket
@@ -200,6 +206,33 @@ protected:
         return remote;
     }
 
+    // Has the peer at `remote` download the one block of the seed it is connected to.
+    static void downloadBlock(evutil_socket_t const remote)
+    {
+        static auto constexpr Interested = "\0\0\0\1\2"sv;
+        static auto constexpr Unchoke = "\0\0\0\1\1"sv;
+        // piece 0, offset 0, length TrBlockSize
+        static auto constexpr Request = "\0\0\0\15\6\0\0\0\0\0\0\0\0\0\0\100\0"sv;
+
+        auto received = std::string{};
+        sendFromPeer(remote, Interested);
+        EXPECT_TRUE(waitFor(
+            [remote, &received] {
+                receiveAtPeer(remote, received);
+                return received.contains(Unchoke);
+            },
+            MaxWaitMsec));
+
+        received.clear();
+        sendFromPeer(remote, Request);
+        EXPECT_TRUE(waitFor(
+            [remote, &received] {
+                receiveAtPeer(remote, received);
+                return std::size(received) >= TrBlockSize;
+            },
+            MaxWaitMsec));
+    }
+
     // Listens on a loopback TCP port for connections that it will never answer.
     [[nodiscard]] std::pair<evutil_socket_t, tr_socket_address> listenOnLoopback()
     {
@@ -234,6 +267,19 @@ protected:
     static void sendFromPeer(evutil_socket_t const remote, std::string_view const bytes)
     {
         EXPECT_EQ(static_cast<int>(std::size(bytes)), send(remote, std::data(bytes), std::size(bytes), 0));
+    }
+
+    // Appends what the peer at `remote` has been sent to `received`.
+    static void receiveAtPeer(evutil_socket_t const remote, std::string& received)
+    {
+        auto buf = std::array<char, 4096>{};
+        for (;;) {
+            auto const n = recv(remote, std::data(buf), std::size(buf), 0);
+            if (n <= 0) {
+                break;
+            }
+            received.append(std::data(buf), static_cast<size_t>(n));
+        }
     }
 
     // The dials a new list holds, the first to be dialed first.
@@ -396,6 +442,49 @@ TEST_F(PeerMgrTest, seedsLeaveSocketsForIncomingPeers)
 
     sockets.pop_back();
     EXPECT_EQ(dials({ { download, 2U }, { seed, ListSize - 2U } }), dialOrder());
+}
+
+TEST_F(PeerMgrTest, downloadsDialIntoASessionThatSeedsFilled)
+{
+    auto* const seed = startTorrent("seed", true, TR_PRI_HIGH);
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    blockingRunInSessionThread([this] { tr_sessionSetPeerLimit(session_, PeerLimit); });
+    for (auto i = size_t{}; i < MaxOutboundPeers; ++i) {
+        std::ignore = connectPeer(seed);
+    }
+    addPeers(seed, 2U);
+    addPeers(download, 2U);
+
+    EXPECT_EQ(dials({ { download, 2U } }), dialOrder());
+}
+
+TEST_F(PeerMgrTest, downloadsLeaveRoomForIncomingPeers)
+{
+    auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    blockingRunInSessionThread([this] { tr_sessionSetPeerLimit(session_, PeerLimit); });
+    for (auto i = size_t{}; i < MaxOutboundPeers; ++i) {
+        std::ignore = connectPeer(download);
+    }
+    addPeers(seed, 2U);
+    addPeers(download, 2U);
+
+    EXPECT_EQ(dials({}), dialOrder());
+}
+
+TEST_F(PeerMgrTest, sessionOverItsPeerLimitClosesSeedsPeersFirst)
+{
+    auto* const seed = startTorrent("seed", true, TR_PRI_HIGH);
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+
+    // The seed's peer is the one that has been of use.
+    downloadBlock(connectPeer(seed));
+    std::ignore = connectPeer(download);
+
+    blockingRunInSessionThread([this] { tr_sessionSetPeerLimit(session_, 1U); });
+    EXPECT_TRUE(waitForInSessionThread([seed, download] { return peerCount(seed) + peerCount(download) == 1U; }, MaxWaitMsec));
+    EXPECT_EQ(0U, peerCount(seed));
+    EXPECT_EQ(1U, peerCount(download));
 }
 
 TEST_F(PeerMgrTest, torrentIsDialedForNoMorePeersThanItHasFreeSlots)

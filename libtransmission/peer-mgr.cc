@@ -2440,11 +2440,13 @@ constexpr struct {
             return a->is_disconnecting() ? 1 : -1;
         }
 
-        if (auto const val = a->peer_info->compare_by_piece_data_time(*b->peer_info); val != 0) {
-            return -val;
+        // get_peer_candidates() lets a downloading torrent dial into a session that other
+        // torrents have filled, so the peer closed to make room has to be one of theirs.
+        if (auto const val = tr_compare_3way(!is_downloading(*a->swarm->tor), !is_downloading(*b->swarm->tor)); val != 0) {
+            return val;
         }
 
-        return tr_compare_3way(a->swarm->tor->is_done(), b->swarm->tor->is_done());
+        return -a->peer_info->compare_by_piece_data_time(*b->peer_info);
     }
 
     [[nodiscard]] bool operator()(
@@ -2868,8 +2870,7 @@ struct CandidateListShares {
 }
 
 // 95% of the peer limit, where dials stop to leave the rest for incoming peers -- ticket #2609:
-// every torrent's once the session's peers reach it, and those of torrents that aren't
-// downloading as soon as its sockets do.
+// downloading torrents' once their own peers reach it, other torrents' once the session's sockets do.
 [[nodiscard]] constexpr size_t dial_limit(tr_session const& session) noexcept
 {
     return static_cast<size_t>(static_cast<double>(session.peerLimit()) * 0.95);
@@ -2913,13 +2914,23 @@ void get_peer_candidates(tr_session const& session, tr_torrents& torrents, tr_pe
     auto const now = tr_time();
     auto const now_msec = tr_time_msec();
 
-    if (tr_peerMsgs::size() >= dial_limit(session)) {
-        return;
-    }
-
     // make_new_peer_connections() doesn't dial for a torrent that isn't downloading while such
     // torrents can't dial, so its candidates would only hold up the next list.
     auto const others_can_dial = other_torrents_can_dial(session);
+
+    // A downloading torrent also dials into a session that other torrents have filled:
+    // enforceSessionPeerLimit() makes room by closing one of their peers.
+    auto n_downloading_peers = size_t{};
+    for (auto const* const tor : torrents) {
+        if (is_downloading(*tor)) {
+            n_downloading_peers += tor->swarm->peerCount();
+        }
+    }
+    auto const downloading_can_dial = n_downloading_peers < dial_limit(session);
+
+    if (!downloading_can_dial && !others_can_dial) {
+        return;
+    }
 
     auto candidates = std::vector<peer_candidate>{};
     candidates.reserve(tr_peer_info::known_connectable_count());
@@ -2941,7 +2952,7 @@ void get_peer_candidates(tr_session const& session, tr_torrents& torrents, tr_pe
             continue;
         }
 
-        if (!is_downloading(*tor) && !others_can_dial) {
+        if (!(is_downloading(*tor) ? downloading_can_dial : others_can_dial)) {
             continue;
         }
 
@@ -3162,7 +3173,7 @@ void tr_peerMgr::make_new_peer_connections()
             if (auto const& peer_info = tor->swarm->get_existing_peer_info(sock_addr); peer_info && !peer_info->is_in_use()) {
                 // A torrent that isn't downloading dials only while other_torrents_can_dial(), checked
                 // again here because a list of candidates outlives the moment it was made. Downloading
-                // torrents aren't held to it.
+                // torrents aren't held to it, as get_peer_candidates() explains.
                 if (!is_downloading(*tor) && !other_torrents_can_dial(*session)) {
                     continue;
                 }
