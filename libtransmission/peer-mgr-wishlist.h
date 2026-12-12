@@ -46,27 +46,28 @@ private:
     struct Candidate {
         Candidate(tr_piece_index_t piece_in, tr_piece_index_t salt_in, Mediator const* mediator);
 
+        // Orders candidates from least wanted to most wanted.
         [[nodiscard]] constexpr auto operator<=>(Candidate const& that) const noexcept
         {
-            // prefer pieces closer to completion, skipped in sequential mode
+            // want pieces closer to completion more, except in sequential mode
             // where we want to prioritize pieces in order.
             if (!is_sequential) {
-                if (auto const val = std::size(unrequested) <=> std::size(that.unrequested); val != 0) {
+                if (auto const val = std::size(that.unrequested) <=> std::size(unrequested); val != 0) {
                     return val;
                 }
             }
 
-            // prefer higher priority
-            if (auto const val = that.priority <=> priority; val != 0) {
+            // want higher priority more
+            if (auto const val = priority <=> that.priority; val != 0) {
                 return val;
             }
 
-            // prefer rarer pieces
-            if (auto const val = replication <=> that.replication; val != 0) {
+            // want rarer pieces more
+            if (auto const val = that.replication <=> replication; val != 0) {
                 return val;
             }
 
-            return salt <=> that.salt;
+            return that.salt <=> salt;
         }
 
         [[nodiscard]] constexpr auto operator==(Candidate const& that) const noexcept
@@ -102,6 +103,8 @@ private:
         bool is_sequential;
     };
 
+    // Kept sorted, least wanted first. A piece completes from among the most
+    // wanted, so erasing it moves only the few candidates after it.
     using CandidateVec = std::vector<Candidate>;
 
 public:
@@ -303,14 +306,22 @@ private:
 
     // ---
 
+    // Searches from the back, where the pieces being downloaded are.
+    template<typename Pred>
+    [[nodiscard]] constexpr CandidateVec::iterator rfind_if(Pred const& pred)
+    {
+        auto const iter = std::find_if(std::rbegin(candidates_), std::rend(candidates_), pred);
+        return iter == std::rend(candidates_) ? std::end(candidates_) : std::prev(iter.base());
+    }
+
     [[nodiscard]] constexpr CandidateVec::iterator find_by_piece(tr_piece_index_t const piece)
     {
-        return std::ranges::find_if(candidates_, [piece](auto const& c) { return c.piece == piece; });
+        return rfind_if([piece](auto const& c) { return c.piece == piece; });
     }
 
     [[nodiscard]] constexpr CandidateVec::iterator find_by_block(tr_block_index_t const block)
     {
-        return std::ranges::find_if(candidates_, [block](auto const& c) { return c.block_belongs(block); });
+        return rfind_if([block](auto const& c) { return c.block_belongs(block); });
     }
 
     [[nodiscard]] tr_piece_index_t get_salt(tr_piece_index_t piece);

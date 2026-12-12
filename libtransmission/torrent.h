@@ -334,11 +334,8 @@ struct tr_torrent {
         return completion_.count_has_bytes_in_span(byte_span_for_file(file));
     }
 
-    [[nodiscard]] auto has_file(tr_file_index_t file) const
-    {
-        auto const span = byte_span_for_file(file);
-        return completion_.count_has_bytes_in_span(span) == span.end - span.begin;
-    }
+    // True if every byte of the file is ours, which an empty file's are.
+    [[nodiscard]] bool has_file(tr_file_index_t file) const;
 
     [[nodiscard]] auto has_piece(tr_piece_index_t piece) const
     {

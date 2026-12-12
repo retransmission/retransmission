@@ -1345,6 +1345,44 @@ TEST_F(PeerMgrWishlistTest, doesNotRequestPieceAfterPieceCompleted)
     EXPECT_EQ(10U, requested.count(100, 300));
 }
 
+TEST_F(PeerMgrWishlistTest, completedPiecesLeaveTheRestInOrder)
+{
+    auto mediator = MockMediator{};
+
+    // eight pieces of ten blocks, the later ones rarer, so wanted in the
+    // order 7, 6, 5, 4, 3, 2, 1, 0
+    static auto constexpr NPieces = tr_piece_index_t{ 8U };
+    for (tr_piece_index_t piece = 0U; piece < NPieces; ++piece) {
+        mediator.block_span_[piece] = { .begin = piece * 10U, .end = (piece + 1U) * 10U };
+        mediator.piece_replication_[piece] = 1U + NPieces - piece;
+        mediator.client_wants_piece_.insert(piece);
+    }
+    auto wishlist = Wishlist{ mediator };
+
+    // the most wanted piece completes as usual, from its requests
+    wishlist.on_sent_request(mediator.block_span_[7]);
+    for (auto [block, end] = mediator.block_span_[7]; block < end; ++block) {
+        mediator.client_has_block_.insert(block);
+        wishlist.on_got_block(block);
+    }
+
+    // and the least wanted, and one in between, without requests
+    for (auto const piece : { 7U, 0U, 4U }) {
+        mediator.client_has_piece_.insert(piece);
+        wishlist.on_piece_completed(piece);
+    }
+
+    // the rest come out most wanted first
+    for (auto const piece : { 6U, 5U, 3U, 2U, 1U }) {
+        auto const spans = wishlist.next(10U, PeerHasAllPieces);
+        ASSERT_EQ(1U, std::size(spans)) << piece;
+        EXPECT_EQ(mediator.block_span_[piece].begin, spans[0].begin) << piece;
+        EXPECT_EQ(mediator.block_span_[piece].end, spans[0].end) << piece;
+        wishlist.on_sent_request(spans[0]);
+    }
+    EXPECT_TRUE(std::empty(wishlist.next(10U, PeerHasAllPieces)));
+}
+
 TEST_F(PeerMgrWishlistTest, settingPriorityResortsCandidates)
 {
     auto const get_spans = [](size_t n_wanted) {
