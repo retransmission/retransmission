@@ -265,17 +265,18 @@ void remove_leftovers(
 }
 
 // Renames `file` on disk to add or strip `.part` so it matches `is_complete`
-// and `desc.partial_file_naming`.
-void sync_partial_suffix_on_disk(StorageDescriptor const& desc, tr_file_index_t const file, bool const is_complete)
+// and `desc.partial_file_naming`. Returns the file's mtime, which a rename
+// keeps, or 0 if the file isn't on disk.
+time_t sync_partial_suffix_on_disk(StorageDescriptor const& desc, tr_file_index_t const file, bool const is_complete)
 {
     auto const found = desc.find(file);
     if (!found) {
-        return;
+        return {};
     }
 
     auto const needs_suffix = desc.partial_file_naming && !is_complete;
     if (found->is_partial == needs_suffix) {
-        return;
+        return found->last_modified_at;
     }
 
     auto const oldpath = found->filename<tr_pathbuf>();
@@ -285,7 +286,7 @@ void sync_partial_suffix_on_disk(StorageDescriptor const& desc, tr_file_index_t 
                                      needs_suffix ? tr_torrent_files::PartialFileSuffix : ""sv };
 
     if (tr_sys_path_is_same(oldpath, newpath)) {
-        return;
+        return found->last_modified_at;
     }
 
     if (auto error = tr_error{}; !tr_sys_path_rename(oldpath, newpath, &error)) {
@@ -298,6 +299,13 @@ void sync_partial_suffix_on_disk(StorageDescriptor const& desc, tr_file_index_t 
                 fmt::arg("error_code", error.code())),
             desc.name);
     }
+
+    return found->last_modified_at;
+}
+
+time_t sync_completed_file_on_disk(StorageDescriptor const& desc, tr_file_index_t const file)
+{
+    return file < desc.files.file_count() ? sync_partial_suffix_on_disk(desc, file, true) : time_t{};
 }
 
 void sync_partial_suffixes_on_disk(StorageDescriptor const& desc, tr_bitfield const& complete)
@@ -487,23 +495,32 @@ void LocalData::close_torrent(
 void LocalData::close_file(
     tr_torrent_id_t const tor_id,
     tr_file_index_t const file_num,
-    OnClose on_close, // NOLINT(performance-unnecessary-value-param)
-    bool const strip_partial_suffix)
+    OnClose on_close) // NOLINT(performance-unnecessary-value-param)
 {
     if (threaded_) {
-        threaded_->close_file(tor_id, file_num, std::move(on_close), strip_partial_suffix);
+        threaded_->close_file(tor_id, file_num, std::move(on_close));
         return;
     }
 
     open_files_.close_file(tor_id, file_num);
-    if (strip_partial_suffix) {
-        if (auto const desc = provider_(tor_id); desc && file_num < desc->files.file_count()) {
-            detail::sync_partial_suffix_on_disk(*desc, file_num, true);
-        }
-    }
     if (on_close) {
         on_close(tor_id);
     }
+}
+
+void LocalData::close_completed_file(
+    tr_torrent_id_t const tor_id,
+    tr_file_index_t const file_num,
+    OnCompletedFileClosed on_closed) // NOLINT(performance-unnecessary-value-param)
+{
+    if (threaded_) {
+        threaded_->close_completed_file(tor_id, file_num, std::move(on_closed));
+        return;
+    }
+
+    open_files_.close_file(tor_id, file_num);
+    auto const desc = provider_(tor_id);
+    on_closed(tor_id, desc ? detail::sync_completed_file_on_disk(*desc, file_num) : time_t{});
 }
 
 void LocalData::create_empty_files(tr_torrent_id_t const id)

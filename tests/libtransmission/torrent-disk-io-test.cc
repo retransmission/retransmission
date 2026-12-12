@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <functional>
 #include <future>
@@ -340,9 +341,46 @@ protected:
         auto contents = std::string(2U * PieceSize, '\0');
         contents.front() = first_byte;
         createFileWithContents(path, contents);
-        auto const fs_path = std::filesystem::path{ std::u8string{ std::begin(path.sv()), std::end(path.sv()) } };
-        std::filesystem::last_write_time(fs_path, std::filesystem::file_time_type::clock::now() - std::chrono::hours{ 1 });
+        setMtimeAnHourAgo(path);
         return builder;
+    }
+
+    static void setMtimeAnHourAgo(std::string_view const path)
+    {
+        auto const fs_path = std::filesystem::path{ std::u8string{ std::begin(path), std::end(path) } };
+        std::filesystem::last_write_time(fs_path, std::filesystem::file_time_type::clock::now() - std::chrono::hours{ 1 });
+    }
+
+    // The file mtimes in `tor`'s resume file, which a restart compares
+    // with the files on disk.
+    [[nodiscard]] std::vector<time_t> savedMtimes(tr_torrent* const tor)
+    {
+        blockingRunInSessionThread([tor] { tor->save_resume_file(); });
+
+        auto ret = std::vector<time_t>{};
+        auto const resume = tr_variant_serde::benc().parse_file(tor->resume_file());
+        auto const* const map = resume ? resume->get_if<tr_variant::Map>() : nullptr;
+        auto const* const progress = map != nullptr ? map->find_if<tr_variant::Map>(TR_KEY_progress) : nullptr;
+        auto const* const mtimes = progress != nullptr ? progress->find_if<tr_variant::Vector>(TR_KEY_mtimes) : nullptr;
+        if (mtimes != nullptr) {
+            for (auto const& mtime : *mtimes) {
+                ret.push_back(static_cast<time_t>(mtime.value_if<int64_t>().value_or(-1)));
+            }
+        }
+        return ret;
+    }
+
+    // The saved mtimes match the files on disk, so pieces checked now
+    // stay checked after a restart.
+    void expectSavedMtimesMatchDisk(tr_torrent* const tor)
+    {
+        auto const saved = savedMtimes(tor);
+        ASSERT_EQ(tor->file_count(), std::size(saved));
+        for (tr_file_index_t file = 0; file < tor->file_count(); ++file) {
+            auto const info = tr_sys_path_get_info(tr_torrentFindFile(tor, file));
+            ASSERT_TRUE(info) << "file " << file;
+            EXPECT_EQ(info->last_modified_at, saved[file]) << "file " << file;
+        }
     }
 
     // True if the fd pool holds none of `tor`'s files.
@@ -1239,6 +1277,50 @@ TEST_F(TorrentDiskIoTest, writtenPieceIsNotAdvertisedUntilItsHashCompletes)
     });
 }
 
+// The file is set back an hour after its last write, so the saved mtime
+// matches it only if it was read from the disk. The resume file is saved
+// before the file closes, as the save timer may do, so the mtime is saved
+// only if recording it marks the torrent dirty.
+TEST_F(TorrentDiskIoTest, aCompletedFileSavesItsMtime)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    auto const span = tor->block_span_for_piece(0U);
+    blockingRunInSessionThread([this, tor, span] {
+        for (auto block = span.begin; block < span.end; ++block) {
+            tor->save_block(block, zeroBlock(tor, block));
+        }
+
+        // the writes, then the hash that completes the file
+        pump(tr::detail::DiskThread::Worker);
+        pump(tr::detail::DiskThread::Worker);
+        ASSERT_TRUE(tor->has_file(0U));
+        setMtimeAnHourAgo(tr_torrentFindFile(tor, 0U));
+        tor->save_resume_file();
+
+        // the file's close
+        pump(tr::detail::DiskThread::ShortLane);
+    });
+    expectSavedMtimesMatchDisk(tor);
+}
+
+// A verify cut short saves no mtimes. The pieces it didn't reach were
+// checked against the files as they were before.
+TEST_F(TorrentDiskIoTest, aStoppedVerifySavesNoMtimes)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    auto const before = savedMtimes(tor);
+    ASSERT_EQ(tor->file_count(), std::size(before));
+    for (tr_file_index_t file = 0; file < tor->file_count(); ++file) {
+        setMtimeAnHourAgo(tr_torrentFindFile(tor, file));
+    }
+
+    startVerify(tor);
+    tr_torrentStop(tor);
+    blockingRunInSessionThread([this] { pump(); });
+    EXPECT_EQ(TR_STATUS_STOPPED, tr_torrentStat(tor).activity);
+    EXPECT_EQ(before, savedMtimes(tor));
+}
+
 TEST_F(TorrentDiskIoTest, failedHashNeverMakesThePieceAvailable)
 {
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
@@ -1548,6 +1630,25 @@ TEST_F(SynchronousDiskIoTest, aNewTorrentWhoseFirstPieceFailsIsVerified)
         EXPECT_TRUE(tor->has_piece(1U));
         EXPECT_TRUE(tor->is_piece_checked(1U));
     });
+}
+
+TEST_F(SynchronousDiskIoTest, aNewSeedSavesItsFilesMtimes)
+{
+    auto builder = zeroFileOnDiskBuilder();
+    auto* const tor = createTorrentAndWaitForVerifyDone(&builder);
+    ASSERT_NE(nullptr, tor);
+    expectSavedMtimesMatchDisk(tor);
+}
+
+TEST_F(SynchronousDiskIoTest, aVerifySavesItsFilesMtimes)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    for (tr_file_index_t file = 0; file < tor->file_count(); ++file) {
+        setMtimeAnHourAgo(tr_torrentFindFile(tor, file));
+    }
+
+    EXPECT_TRUE(blockingTorrentVerify(tor));
+    expectSavedMtimesMatchDisk(tor);
 }
 
 // Set Location without a move finds which of the torrent's dirs holds its files.
