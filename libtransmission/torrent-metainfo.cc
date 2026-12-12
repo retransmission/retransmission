@@ -4,6 +4,7 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
+#include <bit>
 #include <cerrno> // for EINVAL
 #include <cstddef>
 #include <cstdint>
@@ -455,6 +456,13 @@ private:
             if (piece_size_ == 0U) {
                 if (!context.error) {
                     context.error.set(EINVAL, fmt::format("invalid 'piece length': {}", piece_size_));
+                }
+                return false;
+            }
+
+            if (tm_.is_v2_ && (piece_size_ < TrBlockSize || !std::has_single_bit(piece_size_))) {
+                if (!context.error) {
+                    context.error.set(EINVAL, fmt::format("BTv2 piece sizes must be powers of 2 and at least 16 KiB"));
                 }
                 return false;
             }
