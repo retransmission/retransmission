@@ -84,8 +84,8 @@ namespace tr
  * event, so that the requests one pass issued can be merged before any
  * worker takes one.
  *
- * Scheduling: pending reads and pending writes are each drained in
- * (torrent, offset) order, one elevator sweep at a time, taking the
+ * Scheduling: pending reads, and each file's pending writes, are drained
+ * in (torrent, offset) order, one elevator sweep at a time, taking the
  * next batch of arrivals once the current sweep is empty. An op that
  * arrives during a sweep waits for the next one, so a requester that
  * keeps asking for the bytes just ahead of the workers can't hold them
@@ -93,6 +93,8 @@ namespace tr
  * A worker takes the sweep's first op along with the ops that continue
  * it and does the whole run with one call. That turns the swarm's
  * scattered block requests into sequential disk IO of up to MaxRunBytes.
+ * A file takes one write at a time, and workers pass over a file that
+ * another worker is writing. See WriteLanes.
  * A worker takes a piece hash, a run of reads, and a run of writes in
  * turn, skipping the kinds that have nothing waiting, so that a flood
  * of one kind can't starve the others. A hash can read a whole piece
@@ -1055,6 +1057,8 @@ private:
         tr_byte_span_t span;
         std::unique_ptr<BlockData> data;
         OnWrite on_write;
+        // the file that holds the first byte. See WriteLanes.
+        tr_file_index_t file = {};
         tr::profile::Stamp admitted = {};
     };
 
@@ -1216,6 +1220,102 @@ private:
         bool pending_sorted_ = true;
         std::vector<Op> sweep_;
         size_t cursor_ = 0U;
+    };
+
+    // Pending writes, in an elevator queue per file, and one write per
+    // file at a time. Linux filesystems hold a file's inode lock through
+    // each buffered write, and on Windows the descriptor's io_lock() does
+    // the same, so a second worker writing a file would only wait for the
+    // first, on Linux spinning in the kernel. A worker passes over a file
+    // that another is writing and takes another file's run, or other work.
+    // A block that runs past the end of its file goes with its first file.
+    // Workers look for an idle file in (torrent, file) order, starting at
+    // the last one taken, so each file waits at most one pass over the
+    // others. Guarded by work_mutex_.
+    class WriteLanes
+    {
+    public:
+        // a torrent's file
+        using Key = std::pair<tr_torrent_id_t, tr_file_index_t>;
+
+        // True if take_run() has something to give.
+        [[nodiscard]] bool has_ready() const noexcept
+        {
+            return std::size(lanes_) > n_busy_;
+        }
+
+        // `batch` must already be sorted in `compare_op` order.
+        void append(std::vector<PendingWrite>& batch)
+        {
+            auto hint = std::end(lanes_);
+            auto first = std::begin(batch);
+            while (first != std::end(batch)) {
+                auto const key = key_of(*first);
+                auto const last = std::find_if(first, std::end(batch), [&key](auto const& op) { return key_of(op) != key; });
+                segment_.assign(std::make_move_iterator(first), std::make_move_iterator(last));
+                hint = lanes_.try_emplace(hint, key);
+                hint->second.queue.append(segment_);
+                ++hint;
+                first = last;
+            }
+            batch.clear();
+        }
+
+        // Takes the next idle file's run. The file stays busy until finish().
+        [[nodiscard]] Run<PendingWrite> take_run()
+        {
+            if (!has_ready()) {
+                return {};
+            }
+
+            auto it = lanes_.lower_bound(next_);
+            for (;;) {
+                if (it == std::end(lanes_)) {
+                    it = std::begin(lanes_);
+                }
+                if (!it->second.busy) {
+                    break;
+                }
+                ++it;
+            }
+
+            it->second.busy = true;
+            ++n_busy_;
+            next_ = it->first;
+            return it->second.queue.take_run();
+        }
+
+        // The file's write is done. True if more are waiting for it.
+        bool finish(Key const& key)
+        {
+            auto const it = lanes_.find(key);
+            TR_ASSERT(it != std::end(lanes_) && it->second.busy);
+            it->second.busy = false;
+            --n_busy_;
+            if (it->second.queue.empty()) {
+                lanes_.erase(it);
+                return false;
+            }
+            return true;
+        }
+
+        [[nodiscard]] static Key key_of(PendingWrite const& op) noexcept
+        {
+            return { op.tor_id, op.file };
+        }
+
+    private:
+        struct Lane {
+            SweepQueue<PendingWrite> queue;
+            bool busy = false;
+        };
+
+        // Each lane has writes queued, or one running, or both.
+        std::map<Key, Lane> lanes_;
+        size_t n_busy_ = 0U;
+        Key next_;
+        // reused by append()
+        std::vector<PendingWrite> segment_;
     };
 
     // For tests: the threads that were never started. The session thread
@@ -1415,6 +1515,7 @@ private:
 
         gate_.begin_write(id, span);
 
+        auto const file = desc->fpm.file_offset(span.begin).index;
         auto const flush_scheduled = has_staged_ops();
         staged_writes_.emplace_back(
             PendingWrite{
@@ -1423,6 +1524,7 @@ private:
                 .span = span,
                 .data = std::move(op.data),
                 .on_write = std::move(op.on_write),
+                .file = file,
             });
 
         if (!flush_scheduled) {
@@ -1541,7 +1643,23 @@ private:
     // True if take_turn() has something to give. Call with work_mutex_ held.
     [[nodiscard]] bool has_waiting_work() const noexcept
     {
-        return !std::empty(pending_tests_) || !reads_.empty() || !writes_.empty() || !std::empty(pending_hash_spans_);
+        return !std::empty(pending_tests_) || !reads_.empty() || writes_.has_ready() || !std::empty(pending_hash_spans_);
+    }
+
+    // The write into `key`'s file is done, so the file's next one may go.
+    // The worker that wrote it comes back for it unless other work is
+    // waiting. Then another worker is woken for it.
+    void finish_write_lane(WriteLanes::Key const& key)
+    {
+        auto wake = false;
+        {
+            auto const lock = std::scoped_lock{ work_mutex_ };
+            wake = writes_.finish(key) && (!std::empty(pending_tests_) || !reads_.empty() || !std::empty(pending_hash_spans_));
+        }
+
+        if (wake) {
+            work_cv_.notify_one();
+        }
     }
 
     void run_turn(Turn turn, std::vector<uint8_t>& scratch, DiskActivityBoard::WriteSlot& write_slot)
@@ -1948,6 +2066,7 @@ private:
                   error.code() });
         }
 #endif
+        finish_write_lane(WriteLanes::key_of(run.front()));
 
         board_.queued_write_bytes.fetch_sub(n_bytes, std::memory_order_relaxed);
         if (!error) {
@@ -2160,7 +2279,7 @@ private:
     // turns taken while a verify span waited. See take_turn().
     size_t turns_ahead_of_verify_ = 0U;
     SweepQueue<PendingRead> reads_;
-    SweepQueue<PendingWrite> writes_;
+    WriteLanes writes_;
     bool stopping_ = false;
     bool paused_ = false;
     bool lanes_paused_ = false;
