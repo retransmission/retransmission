@@ -80,10 +80,8 @@
 #include <csignal>
 #include <functional> // std::invoke
 #include <iterator> // std::back_inserter
-#include <map>
 #include <memory>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -313,7 +311,9 @@ private:
     std::unique_ptr<MessageLogWindow> msgwin_;
     std::unique_ptr<PrefsDialog> prefs_dialog_;
     std::unique_ptr<SessionDialog> session_dialog_;
-    std::map<std::string, std::unique_ptr<DetailsDialog>> details_;
+    std::unique_ptr<DetailsDialog> details_; // shows the selection
+    std::unique_ptr<AboutDialog> about_dialog_;
+    std::unique_ptr<StatsDialog> stats_dialog_;
 
     // until `core_` takes it
     std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator_;
@@ -328,43 +328,28 @@ void gtr_window_present(T const& window)
     window->present(GDK_CURRENT_TIME);
 }
 
-/***
-****
-****  DETAILS DIALOGS MANAGEMENT
-****
-***/
-
-[[nodiscard]] std::string get_details_dialog_key(std::vector<tr_torrent_id_t> const& id_list)
+// Presents the one `window` of its kind, made first by `create()` if it isn't open.
+// Closing it destroys it.
+template<typename T, typename F>
+void gtr_window_present_single(std::unique_ptr<T>& window, F&& create)
 {
-    auto tmp = id_list;
-    std::ranges::sort(tmp);
-
-    std::ostringstream gstr;
-
-    for (auto const id : tmp) {
-        gstr << id << ' ';
+    if (window == nullptr) {
+        window = std::forward<F>(create)();
+        gtr_window_on_close(*window, [&window] { window.reset(); });
     }
 
-    return gstr.str();
+    gtr_window_present(window);
 }
 
 } // namespace
 
 void Application::Impl::show_details_dialog(std::vector<tr_torrent_id_t> const& ids)
 {
-    auto const key = get_details_dialog_key(ids);
-
-    auto dialog_it = details_.find(key);
-
-    if (dialog_it == details_.end()) {
+    gtr_window_present_single(details_, [this, &ids] {
         auto dialog = DetailsDialog::create(*wind_, core_, prefs_);
         dialog->set_torrents(ids);
-        gtr_window_on_close(*dialog, [this, key] { details_.erase(key); });
-        dialog_it = details_.try_emplace(key, std::move(dialog)).first;
-        dialog_it->second->show();
-    }
-
-    gtr_window_present(dialog_it->second);
+        return dialog;
+    });
 }
 
 /****
@@ -376,12 +361,19 @@ void Application::Impl::show_details_dialog(std::vector<tr_torrent_id_t> const& 
 bool Application::Impl::refresh_actions()
 {
     if (!is_shutting_down()) {
-        auto const actions = tr::app::torrent_actions(*core_, wind_->get_selected_torrent_ids(), time(nullptr));
+        auto const ids = wind_->get_selected_torrent_ids();
+        auto const actions = tr::app::torrent_actions(*core_, ids, time(nullptr));
         for (auto const& [name, action] : TorrentActionEntries) {
             gtr_action_set_sensitive(name, actions.enabled(action));
         }
 
         gtr_action_set_sensitive("toggle-message-log", core_->has_message_log());
+
+        // The details window follows the selection from this idle callback,
+        // so a burst of selection changes, e.g. one per removed row, refreshes it once.
+        if (details_ != nullptr) {
+            details_->set_torrents(ids);
+        }
     }
 
     refresh_actions_tag_.disconnect();
@@ -537,7 +529,7 @@ void Application::Impl::on_startup()
         Glib::signal_idle().connect(sigc::mem_fun(*this, &Impl::on_shut_down_finished));
     });
 
-    core_->start(start_paused_);
+    auto const launched = core_->launch(start_paused_);
     if (core_->is_config_dir_contended()) {
         app_.quit();
         return;
@@ -575,7 +567,16 @@ void Application::Impl::on_startup()
     // As at startup: `main()` reports the busy config dir once the app has quit.
     contended_tag_ = core_->config_dir_contended.connect_scoped([this] { app_.quit(); });
     // A details window's torrent ids name torrents in the stopped session only.
-    stopped_tag_ = core_->stopped.connect_scoped([this] { details_.clear(); });
+    // Closing it, rather than destroying it, runs its close handler, which takes the focus off a spin first.
+    stopped_tag_ = core_->stopped.connect_scoped([this] {
+        if (details_ != nullptr) {
+            gtr_window_close_now(*details_);
+        }
+    });
+
+    if (!launched) {
+        gtr_action_activate("change-session");
+    }
 
     /* if there's no magnet link handler registered, register us */
     ensure_magnet_handler_exists();
@@ -885,7 +886,9 @@ void Application::Impl::main_window_setup()
 bool Application::Impl::on_shut_down_finished()
 {
     closing_progress_tag_.disconnect();
-    details_.clear();
+    details_.reset();
+    about_dialog_.reset();
+    stats_dialog_.reset();
 
     prefs_dialog_.reset();
     session_dialog_.reset();
@@ -1024,8 +1027,6 @@ void Application::Impl::on_location_failed(tr::app::Session::LocationError const
 
 void Application::Impl::on_rename_failed(tr::app::Session::RenameError const& error) const
 {
-    auto const iter = details_.find(get_details_dialog_key(error.ids));
-    Gtk::Window* const parent = iter != std::end(details_) ? iter->second.get() : nullptr;
     show_error(
         fmt::format(
             fmt::runtime(_("Couldn't rename '{old_path}' as '{path}': {error}")),
@@ -1033,7 +1034,7 @@ void Application::Impl::on_rename_failed(tr::app::Session::RenameError const& er
             fmt::arg("path", error.new_name),
             fmt::arg("error", Session::error_text(error.error))),
         error.may_fix_by_editing() ? _("Please correct the errors and try again.") : Glib::ustring{},
-        parent);
+        details_.get());
 }
 
 void Application::Impl::on_stats_reset_failed(tr::app::RequestError const& error) const
@@ -1137,9 +1138,7 @@ bool Application::Impl::update_model_loop()
 
 void Application::Impl::show_about_dialog()
 {
-    auto d = std::shared_ptr<AboutDialog>{ AboutDialog::create(*wind_) };
-    gtr_window_on_close(*d, [d] mutable { d.reset(); });
-    d->show();
+    gtr_window_present_single(about_dialog_, [this] { return AboutDialog::create(*wind_); });
 }
 
 bool Application::Impl::run_torrent_action(TorrentAction const action)
@@ -1238,9 +1237,7 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
         w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
         w->show();
     } else if (action_name == "show-stats") {
-        auto dialog = std::shared_ptr<StatsDialog>(StatsDialog::create(*wind_, core_));
-        gtr_window_on_close(*dialog, [dialog] mutable { dialog.reset(); });
-        dialog->show();
+        gtr_window_present_single(stats_dialog_, [this] { return StatsDialog::create(*wind_, core_); });
     } else if (action_name == "donate") {
         gtr_open_uri(TR_PROJ_URL_DONATE);
     } else if (auto const torrent_action = to_torrent_action(action_name)) {
@@ -1252,19 +1249,9 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
     } else if (action_name == "quit") {
         on_app_exit();
     } else if (action_name == "change-session") {
-        if (session_dialog_ == nullptr) {
-            session_dialog_ = SessionDialog::create(*wind_, core_, prefs_);
-            gtr_window_on_close(*session_dialog_, [this] { session_dialog_.reset(); });
-        }
-
-        gtr_window_present(session_dialog_);
+        gtr_window_present_single(session_dialog_, [this] { return SessionDialog::create(*wind_, core_, prefs_); });
     } else if (action_name == "edit-preferences") {
-        if (prefs_dialog_ == nullptr) {
-            prefs_dialog_ = PrefsDialog::create(*wind_, core_, prefs_);
-            gtr_window_on_close(*prefs_dialog_, [this] { prefs_dialog_.reset(); });
-        }
-
-        gtr_window_present(prefs_dialog_);
+        gtr_window_present_single(prefs_dialog_, [this] { return PrefsDialog::create(*wind_, core_, prefs_); });
     } else if (action_name == "toggle-message-log") {
         if (msgwin_ == nullptr) {
             msgwin_ = MessageLogWindow::create(*wind_, core_, prefs_);

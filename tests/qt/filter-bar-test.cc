@@ -257,6 +257,28 @@ private slots:
         edit->clear();
         QVERIFY(client.prefs.get<QString>(TR_KEY_filter_text).isEmpty());
     }
+
+    // as a double-click on the torrent list's "Showing" header does
+    static void clearResetsEveryFilter()
+    {
+        auto client = Client{};
+        client.list({ "a.example", "b.example" });
+        auto* const edit = client.bar.findChild<QLineEdit*>();
+        QVERIFY(edit != nullptr);
+
+        client.prefs.set(TR_KEY_show_mode, ShowMode::ShowPaused);
+        client.prefs.set(TR_KEY_filter_trackers, QStringLiteral("b.example"));
+        edit->setText(QStringLiteral("alpha"));
+
+        client.bar.clear();
+
+        QCOMPARE(client.prefs.get<ShowMode>(TR_KEY_show_mode), ShowMode::ShowAll);
+        QVERIFY(client.prefs.get<QString>(TR_KEY_filter_trackers).isEmpty());
+        QVERIFY(client.prefs.get<QString>(TR_KEY_filter_text).isEmpty());
+        QCOMPARE(activityCombo(client.bar)->currentText(), QStringLiteral("All"));
+        QCOMPARE(trackerCombo(client.bar)->currentText(), QStringLiteral("All"));
+        QVERIFY(edit->text().isEmpty());
+    }
 };
 
 } // namespace

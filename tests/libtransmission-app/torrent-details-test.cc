@@ -508,6 +508,33 @@ TEST_F(AppTorrentDetailsTest, aLabelsEditSetsTheTypedLabelsOnEveryShownTorrent)
     EXPECT_TRUE(no_requests());
 }
 
+// e.g. the user types labels, then picks other torrents in the main window
+TEST_F(AppTorrentDetailsTest, switchingTorrentsCommitsTheTypedLabelsToTheOnesShownUntilNow)
+{
+    update_list(
+        make_list(make_row(1, kv(TR_KEY_labels, make_list("linux"sv))), make_row(2, kv(TR_KEY_labels, make_list("bsd"sv)))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+    auto field = LabelsField{};
+    field.show(details.labels());
+
+    // the same ids switch nothing, so the edit stays typed
+    EXPECT_FALSE(details.set_ids({ 1 }, field, "linux, iso"));
+    EXPECT_TRUE(no_requests());
+
+    EXPECT_TRUE(details.set_ids({ 2 }, field, "linux, iso"));
+    EXPECT_EQ((Ids{ 2 }), details.ids());
+    auto const requests = take_requests(2U);
+    auto const set = std::ranges::find(requests, "torrent_set"sv, &Request::method);
+    ASSERT_NE(std::end(requests), set);
+    EXPECT_EQ((Ids{ 1 }), set->ids);
+    EXPECT_EQ(
+        (std::vector<std::string>{ "linux", "iso" }),
+        tr::serializer::to_value<std::vector<std::string>>(set->params, TR_KEY_labels));
+}
+
 TEST_F(AppTorrentDetailsTest, aLabelsEditSendsNothingOnceNoShownTorrentIsInTheList)
 {
     update_list(make_list(make_row(1, kv(TR_KEY_labels, make_list("linux"sv)))));

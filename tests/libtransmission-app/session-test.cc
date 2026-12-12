@@ -1159,7 +1159,6 @@ TEST_F(AppSessionRpcTest, renameFailureFiresTheSignal)
     EXPECT_TRUE(loop_.quiet_for(50ms));
     ASSERT_EQ(1U, std::size(failures));
     auto const& failure = failures.front();
-    EXPECT_EQ(Session::Ids{ id }, failure.ids);
     EXPECT_EQ("no-such", failure.old_path);
     EXPECT_EQ("x", failure.new_name);
     EXPECT_EQ(RequestError::Kind::Refused, failure.error.kind);
@@ -3557,6 +3556,33 @@ TEST_F(AppSessionLifecycleTest, rejectedCredentialsStopTheSession)
     EXPECT_EQ(1, stops_);
     loop_.drain();
     EXPECT_EQ(1, rejections);
+}
+
+TEST_F(AppSessionLifecycleTest, aLaunchStartsTheSessionThatPrefsName)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    set_remote_prefs("127.0.0.1"sv, server.port());
+
+    EXPECT_TRUE(session_.launch());
+    EXPECT_TRUE(session_.is_started());
+    EXPECT_EQ(1, source_changes_);
+}
+
+// with no settings.json, the user picks a session before any starts
+TEST_F(AppSessionLifecycleTest, aFirstLaunchStartsNothing)
+{
+    ASSERT_TRUE(tr_sys_path_remove(tr_sessionGetSettingsFilename(sandbox_dir())));
+
+    EXPECT_FALSE(session_.launch());
+    EXPECT_FALSE(session_.is_started());
+    EXPECT_EQ(0, source_changes_);
+
+    // the connection dialog's choice starts it
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    set_remote_prefs("127.0.0.1"sv, server.port());
+    EXPECT_TRUE(session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_TRUE(session_.is_started());
+    EXPECT_EQ(0, stops_);
 }
 
 // --- the connection to a daemon

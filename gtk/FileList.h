@@ -44,6 +44,10 @@ public:
     // until the session answers the user's edits, the list keeps showing them.
     void update();
 
+    // Drops the rows, e.g. when the details dialog shows other torrents, so that
+    // `update()` builds them anew rather than keep the rows of the torrent shown until now.
+    void clear();
+
     // Shows the files of a torrent the session doesn't have yet, e.g. one an add dialog
     // asks about. Keeps the user's wanted and priority choices for `preview_files()`.
     void set_preview(std::vector<tr::app::TorrentFile> files);

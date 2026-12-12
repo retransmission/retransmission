@@ -11,21 +11,17 @@
 
 #include <sigslot/signal.hpp>
 
-#include <QtCore/QTimer>
-
 #include <QtGui/QStandardItemModel>
 
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QWidget>
 
-#include <libtransmission/quark.h>
-
 #include <libtransmission-app/filter-counts.h>
 
 #include "Prefs.h"
+#include "Timer.h"
 
 class QLabel;
-class QString;
 
 class FilterBarComboBox;
 
@@ -53,15 +49,17 @@ private:
     [[nodiscard]] FilterBarComboBox* createTrackerCombo(QStandardItemModel* model);
     [[nodiscard]] FilterBarComboBox* createActivityCombo(QStandardItemModel* model);
 
-    // these mirror `counts_` in the combo boxes
+    // these mirror `counts_` in the combo boxes and the line edit
     void refreshModeCounts();
     void insertSite(size_t row);
     void refreshSiteCount(size_t row);
     void removeSite(size_t row);
     void refreshFavicon(std::string_view sitename);
     void selectSite();
+    void selectMode();
+    void refreshText();
 
-    Prefs& prefs_;
+    QtTimerMaker timer_maker_;
     tr::app::FilterCounts counts_;
 
     QStandardItemModel* const activity_model_ = new QStandardItemModel{ this };
@@ -72,15 +70,6 @@ private:
     FilterBarComboBox* const tracker_combo_ = createTrackerCombo(tracker_model_);
     QLineEdit* const line_edit_ = new QLineEdit{ this };
 
-    QTimer text_timer_;
-
-    std::array<sigslot::scoped_connection, 5U> counts_connections_;
+    std::array<sigslot::scoped_connection, 7U> counts_connections_;
     sigslot::scoped_connection favicon_connection_;
-
-private slots:
-    void refreshPref(tr_quark key);
-    void applyText();
-    void onActivityIndexChanged(int index);
-    void onTextChanged(QString const& str);
-    void onTrackerIndexChanged(int index);
 };

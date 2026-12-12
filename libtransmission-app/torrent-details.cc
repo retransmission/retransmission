@@ -150,6 +150,17 @@ bool TorrentDetails::set_ids(Ids ids)
     return true;
 }
 
+bool TorrentDetails::set_ids(Ids ids, LabelsField& labels_field, std::string_view const typed_labels)
+{
+    TorrentList::normalize(ids);
+    if (ids == ids_) {
+        return false;
+    }
+
+    set_labels(labels_field, typed_labels);
+    return set_ids(std::move(ids));
+}
+
 bool TorrentDetails::is_shown(tr_torrent_id_t const id) const noexcept
 {
     return std::ranges::binary_search(ids_, id);

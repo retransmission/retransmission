@@ -6,7 +6,10 @@
 #pragma once
 
 #include <memory>
-#include <span>
+#ifdef QT_DBUS_LIB
+#include <optional>
+#include <set>
+#endif
 #include <string>
 #include <string_view>
 #include <utility>
@@ -20,12 +23,10 @@
 
 #include <QtWidgets/QApplication>
 
-#include <libtransmission/types.h> // tr_torrent_id_t
-
 #include <libtransmission-app/add-data.h>
 #include <libtransmission-app/favicon-cache.h>
 #include <libtransmission-app/interop.h>
-#include <libtransmission-app/torrent.h>
+#include <libtransmission-app/notices.h>
 
 #include "DirMonitor.h"
 #include "Prefs.h"
@@ -69,8 +70,6 @@ public:
 
     void raise() const;
     [[nodiscard]] bool addTorrent(tr::app::AddData add) const;
-    void notifyApp(QString const& title, QString const& body, QStringList const& actions = {}, QVariantMap const& hints = {})
-        const;
 
     // True when this launch found the config dir held by another session.
     // We give way rather than write over the files that session owns.
@@ -88,6 +87,7 @@ public:
 private slots:
 #ifdef QT_DBUS_LIB
     void onNotificationActionInvoked(quint32 notification_id, QString action_key);
+    void onNotificationClosed(quint32 notification_id);
 #endif
 
 private:
@@ -112,10 +112,11 @@ private:
     void beginShutdown();
     void saveGeometry() const;
     void loadTranslations();
-    void onTorrentsAdded(std::span<tr_torrent_id_t const> torrent_ids) const;
-    void onTorrentsCompleted(std::span<tr_torrent_id_t const> torrent_ids) const;
-    [[nodiscard]] QStringList getNames(std::span<tr_torrent_id_t const> ids) const;
-    void notifyTorrentAdded(tr::app::Torrent const& tor) const;
+    void showNotice(tr::app::Notice const& notice);
+#ifdef QT_DBUS_LIB
+    // Sends `notice` to the desktop's notification service. Returns false if none took it.
+    [[nodiscard]] bool sendDBusNotice(tr::app::Notice const& notice, QString const& title);
+#endif
 
     Prefs& prefs_;
 
@@ -130,6 +131,15 @@ private:
     std::unique_ptr<tr::app::WatchDir> watch_dir_;
     QTranslator qt_translator_;
     QTranslator app_translator_;
+
+#ifdef QT_DBUS_LIB
+    // The notifications this client showed with actions. A notification service may
+    // send any notification's `ActionInvoked` to every client, so each acts on its own only.
+    std::set<quint32> notice_ids_;
+
+    // what the notification service supports; unknown until it answers
+    std::optional<tr::app::NoticeService> notice_service_;
+#endif
 
     sigslot::scoped_connection torrents_connection_;
     sigslot::scoped_connection contended_connection_;
