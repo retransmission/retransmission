@@ -410,7 +410,72 @@ struct tr_file_view {
     bool wanted = {}; // do we want to download this file?
 };
 
+// What the swarm remembers about a peer, whether or not it is connected.
+// Times are epoch seconds; 0 means never.
+struct tr_known_peer_stat {
+    // the peer's listening address, which may differ from a connected socket's address
+    std::string addr;
+    uint16_t port = {};
+
+    tr_peer_from from_first = {};
+    tr_peer_from from_best = {};
+
+    // nullopt when we have not learned the answer yet
+    std::optional<bool> is_connectable;
+    std::optional<bool> supports_utp;
+    std::optional<bool> prefers_encryption;
+    std::optional<bool> supports_holepunch;
+    std::optional<bool> is_seed; // has every piece; nullopt until its bitfield is known
+    std::optional<bool> is_upload_only; // says it downloads nothing more (BEP 21, PEX); not that it is complete
+
+    time_t last_attempt_time = {};
+    time_t connection_changed_time = {};
+    time_t last_piece_data_time = {};
+    time_t next_attempt_time = {};
+
+    uint32_t canonical_priority = {};
+    uint8_t fruitless_count = {};
+    uint8_t holepunch_attempts = {};
+
+    bool is_connected = {};
+    bool is_connecting = {};
+    bool is_banned = {};
+    bool is_blocklisted = {};
+    bool is_inactive = {};
+};
+
+// What a connection's transport reports about it: TCP from the kernel, µTP from libutp.
+// A value is nullopt where the transport or the platform does not report it.
+struct tr_peer_transport_stat {
+    // smoothed round-trip time and its variation
+    std::optional<uint32_t> rtt_usec;
+    std::optional<uint32_t> rtt_var_usec;
+
+    // bytes the sender may have in flight before an acknowledgement: the congestion window
+    std::optional<uint64_t> send_window;
+
+    // the largest payload a packet on this path carries: TCP's MSS, or the UDP payload of a µTP packet
+    std::optional<uint32_t> path_mtu;
+
+    // packets sent again
+    std::optional<uint64_t> retransmits;
+
+    // µTP only: the one-way queuing delays LEDBAT measures, ours and the peer's
+    std::optional<uint32_t> queue_delay_ours_usec;
+    std::optional<uint32_t> queue_delay_theirs_usec;
+
+    // µTP only: the receive window the peer advertised last, in bytes
+    std::optional<uint32_t> peer_window;
+
+    // µTP only: path MTU discovery's probes sent and lost, and the ICMP "too big" reports received
+    std::optional<uint32_t> mtu_probes;
+    std::optional<uint32_t> mtu_probes_lost;
+    std::optional<uint32_t> icmp_too_big;
+};
+
 struct tr_peer_stat {
+    tr_known_peer_stat known;
+
     std::string addr;
     std::string flag_str;
 
@@ -438,6 +503,9 @@ struct tr_peer_stat {
     // how much of the torrent the peer has
     tr::Values::Percent progress;
 
+    // what the connection's transport reports about it
+    tr_peer_transport_stat transport;
+
     uint16_t port = {};
     uint8_t from = {};
 
@@ -452,6 +520,8 @@ struct tr_peer_stat {
     bool peer_is_choked = {};
     bool peer_is_interested = {};
     bool supports_holepunch = {};
+    // we and the peer swap peer lists (ut_pex); false for private torrents
+    bool supports_pex = {};
 };
 
 /** @brief Used by `tr_sessionGetStats()` and `tr_sessionGetCumulativeStats()` */

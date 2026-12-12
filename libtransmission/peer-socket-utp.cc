@@ -129,6 +129,31 @@ public:
         return is_connected_;
     }
 
+    // libutp has no accessor yet for the round-trip times, the send window, the peer's window
+    // or the MTU probe and ICMP counts, so those stay empty
+    [[nodiscard]] tr_peer_transport_stat transport_stats() const override
+    {
+        auto stats = tr_peer_transport_stat{};
+        if (!is_connected_) {
+            return stats;
+        }
+
+        auto ours = uint32{};
+        auto theirs = uint32{};
+        if (utp_get_delays(sock_, &ours, &theirs, nullptr) == 0) {
+            stats.queue_delay_ours_usec = ours;
+            stats.queue_delay_theirs_usec = theirs;
+        }
+
+        // nullptr in libutp builds that keep no statistics
+        if (auto const* const utp_stats = utp_get_stats(sock_); utp_stats != nullptr) {
+            stats.path_mtu = utp_stats->mtu_guess;
+            stats.retransmits = uint64_t{ utp_stats->rexmit } + utp_stats->fastrexmit;
+        }
+
+        return stats;
+    }
+
     [[nodiscard]] constexpr tr_transport_protocol type() const noexcept override
     {
         return tr_transport_protocol::UTP;

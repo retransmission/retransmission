@@ -1673,6 +1673,13 @@ void tr_torrentPeersAsync(tr_torrent* const tor, tr_torrent_peers_func callback)
         std::move(on_gone));
 }
 
+std::vector<tr_known_peer_stat> tr_torrentKnownPeers(tr_torrent const* tor, bool const with_connected)
+{
+    tr_return_val_if_fail(tr_isTorrent(tor), {});
+
+    return tr_peerMgrKnownPeerStats(tor, with_connected);
+}
+
 void tr_torrentAvailability(tr_torrent const* tor, std::span<int8_t> const tab)
 {
     tr_return_if_fail(tr_isTorrent(tor));

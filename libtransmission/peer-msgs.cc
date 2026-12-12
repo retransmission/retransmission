@@ -406,6 +406,11 @@ public:
         return io_->socket_address();
     }
 
+    [[nodiscard]] tr_peer_transport_stat transport_stats() const override
+    {
+        return io_->transport_stats();
+    }
+
     [[nodiscard]] std::string display_name() const override
     {
         return socket_address().display_name();
@@ -585,6 +590,11 @@ public:
         auto const active = client_is_interested() && !client_is_choked();
         TR_ASSERT(!active || !tor_.is_done());
         return active;
+    }
+
+    [[nodiscard]] bool can_ut_pex() const noexcept override
+    {
+        return can_send_ut_pex();
     }
 
     [[nodiscard]] bool can_ut_holepunch() const noexcept override

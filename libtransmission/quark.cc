@@ -95,6 +95,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "bytes_to_peer"sv, // rpc
     "cache-size-mb"sv, // rpc, tr_session::Settings
     "cache_size_mib"sv, // rpc, tr_session::Settings
+    "canonical_priority"sv, // rpc
     "checked_bytes"sv, // rpc
     "clientIsChoked"sv, // rpc
     "clientIsInterested"sv, // rpc
@@ -110,6 +111,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "completion_move_pending"sv, // .resume
     "config-dir"sv, // rpc
     "config_dir"sv, // rpc
+    "connection_changed_time"sv, // rpc
     "cookies"sv, // rpc
     "corrupt"sv, // .resume
     "corruptEver"sv, // rpc
@@ -218,14 +220,17 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "fromLtep"sv, // rpc
     "fromPex"sv, // rpc
     "fromTracker"sv, // rpc
+    "from_best"sv, // rpc
     "from_cache"sv, // rpc
     "from_dht"sv, // rpc
+    "from_first"sv, // rpc
     "from_holepunch"sv, // rpc
     "from_incoming"sv, // rpc
     "from_lpd"sv, // rpc
     "from_ltep"sv, // rpc
     "from_pex"sv, // rpc
     "from_tracker"sv, // rpc
+    "fruitless_count"sv, // rpc
     "group"sv, // .resume, rpc
     "group-get"sv, // rpc
     "group-set"sv, // rpc
@@ -244,9 +249,11 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "have_total"sv, // rpc
     "have_unchecked"sv, // rpc
     "have_valid"sv, // rpc
+    "holepunch_attempts"sv, // rpc
     "honorsSessionLimits"sv, // rpc
     "honors_session_limits"sv, // rpc
     "host"sv, // rpc
+    "icmp_too_big"sv, // rpc
     "id"sv, // dht.dat, rpc
     "id_timestamp"sv, // dht.dat
     "idle-limit"sv, // .resume
@@ -281,17 +288,26 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "isUTP"sv, // rpc
     "isUploadingTo"sv, // rpc
     "is_backup"sv, // rpc
+    "is_banned"sv, // rpc
+    "is_blocklisted"sv, // rpc
+    "is_connectable"sv, // rpc
+    "is_connected"sv, // rpc
+    "is_connecting"sv, // rpc
     "is_downloading"sv, // rpc
     "is_downloading_from"sv, // rpc
     "is_encrypted"sv, // rpc
     "is_finished"sv, // rpc
     "is_folder"sv, // rpc
+    "is_inactive"sv, // rpc
     "is_incoming"sv, // rpc
     "is_private"sv, // rpc
+    "is_seed"sv, // rpc
     "is_stalled"sv, // rpc
+    "is_upload_only"sv, // rpc
     "is_uploading_to"sv, // rpc
     "is_utp"sv, // rpc
     "jsonrpc"sv, // json-rpc
+    "known_peers"sv, // rpc
     "labels"sv, // .resume, rpc
     "lastAnnouncePeerCount"sv, // rpc
     "lastAnnounceResult"sv, // rpc
@@ -310,6 +326,8 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "last_announce_succeeded"sv, // rpc
     "last_announce_time"sv, // rpc
     "last_announce_timed_out"sv, // rpc
+    "last_attempt_time"sv, // rpc
+    "last_piece_data_time"sv, // rpc
     "last_scrape_result"sv, // rpc
     "last_scrape_start_time"sv, // rpc
     "last_scrape_succeeded"sv, // rpc
@@ -358,11 +376,14 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "move"sv, // rpc
     "msg_type"sv, // BT protocol
     "mtimes"sv, // .resume
+    "mtu_probes"sv, // rpc
+    "mtu_probes_lost"sv, // rpc
     "name"sv, // .resume, .torrent, rpc
     "new_torrent_dialog_dir"sv, // gtk app, qt app
     "nextAnnounceTime"sv, // rpc
     "nextScrapeTime"sv, // rpc
     "next_announce_time"sv, // rpc
+    "next_attempt_time"sv, // rpc
     "next_scrape_time"sv, // rpc
     "nodes"sv, // dht.dat
     "nodes6"sv, // dht.dat
@@ -371,6 +392,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "p"sv, // BEP0010; BT protocol
     "params"sv, // json-rpc
     "path"sv, // .torrent, rpc
+    "path_mtu"sv, // rpc
     "paused"sv, // .resume, rpc
     "pausedTorrentCount"sv, // rpc
     "paused_torrent_count"sv, // rpc
@@ -397,6 +419,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "peer_port_random_low"sv, // tr_session::Settings
     "peer_port_random_on_start"sv, // rpc, tr_session::Settings
     "peer_socket_diffserv"sv, // tr_session::Settings
+    "peer_window"sv, // rpc
     "peers"sv, // rpc
     "peers2"sv, // .resume
     "peers2-6"sv, // .resume
@@ -432,6 +455,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "port_test"sv, // rpc
     "preallocation"sv, // tr_session::Settings
     "preferred_transports"sv, // rpc, tr_session::Settings
+    "prefers_encryption"sv, // rpc
     "primary-mime-type"sv, // rpc
     "primary_mime_type"sv, // rpc
     "priorities"sv, // rpc
@@ -452,6 +476,8 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "queue-stalled-enabled"sv, // rpc, tr_session::Settings
     "queue-stalled-minutes"sv, // rpc, tr_session::Settings
     "queuePosition"sv, // rpc
+    "queue_delay_ours"sv, // rpc
+    "queue_delay_theirs"sv, // rpc
     "queue_move_bottom"sv, // rpc
     "queue_move_down"sv, // rpc
     "queue_move_top"sv, // rpc
@@ -502,6 +528,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "rename_partial_files"sv, // rpc, tr_session::Settings
     "reqq"sv, // BEP0010; BT protocol, rpc, tr_session::Settings
     "result"sv, // rpc
+    "retransmits"sv, // rpc
     "rpc-authentication-required"sv, // daemon, rpc server settings
     "rpc-bind-address"sv, // daemon, rpc server settings
     "rpc-enabled"sv, // daemon, rpc server settings
@@ -533,6 +560,8 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "rpc_version_semver"sv, // rpc
     "rpc_whitelist"sv, // daemon, gtk app, rpc server settings
     "rpc_whitelist_enabled"sv, // daemon, rpc server settings
+    "rtt"sv, // rpc
+    "rtt_var"sv, // rpc
     "scrape"sv, // rpc
     "scrape-paused-torrents-enabled"sv, // tr_session::Settings
     "scrapeState"sv, // rpc
@@ -577,6 +606,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "seeder_count"sv, // rpc
     "seeding-time-seconds"sv, // .resume
     "seeding_time_seconds"sv, // .resume
+    "send_window"sv, // rpc
     "sequential_download"sv, // .resume, daemon, rpc, tr_session::Settings
     "sequential_download_from_piece"sv, // .resume, rpc
     "session-close"sv, // rpc
@@ -651,6 +681,8 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "statusbar-stats"sv, // gtk app, qt app
     "statusbar_stats"sv, // gtk app, qt app
     "supports_holepunch"sv, // rpc
+    "supports_pex"sv, // rpc
+    "supports_utp"sv, // rpc
     "tag"sv, // rpc
     "tcp-enabled"sv, // rpc, tr_session::Settings
     "tcp_enabled"sv, // rpc, tr_session::Settings

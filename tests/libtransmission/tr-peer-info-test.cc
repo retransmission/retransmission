@@ -74,6 +74,41 @@ TEST_F(PeerInfoTest, mergeConnectable)
     }
 }
 
+TEST_F(PeerInfoTest, mergeUploadOnlyFromConnected)
+{
+    // that's upload-only hint, that's seed status, this' upload-only hint -> this' merged hint
+    static auto constexpr Tests = std::array{
+        std::pair{ std::tuple{ std::optional<bool>{}, std::optional<bool>{}, std::optional<bool>{} }, std::optional<bool>{} },
+        std::pair{ std::tuple{ std::optional<bool>{}, std::optional{ false }, std::optional{ true } }, std::optional<bool>{} },
+        std::pair{ std::tuple{ std::optional{ false }, std::optional{ false }, std::optional{ true } },
+                   std::optional{ false } },
+        std::pair{ std::tuple{ std::optional{ true }, std::optional<bool>{}, std::optional<bool>{} }, std::optional{ true } },
+        std::pair{ std::tuple{ std::optional<bool>{}, std::optional{ true }, std::optional{ false } }, std::optional{ true } },
+    };
+
+    for (auto const& [condition, result] : Tests) {
+        auto const& [that_hint, that_seed, this_hint] = condition;
+
+        auto info_this = tr_peer_info{ tr_address{}, 0, TR_PEER_FROM_PEX, {} };
+        auto info_that = tr_peer_info{ tr_address{}, 0, TR_PEER_FROM_PEX, {} };
+
+        if (this_hint) {
+            info_this.set_upload_only(*this_hint);
+        }
+        if (that_hint) {
+            info_that.set_upload_only(*that_hint);
+        }
+        if (that_seed) {
+            info_that.set_seed(*that_seed);
+        }
+        info_that.set_connected(time_t{});
+
+        info_this.merge(info_that);
+
+        EXPECT_EQ(info_this.upload_only_hint(), result);
+    }
+}
+
 TEST_F(PeerInfoTest, updateCanonicalPriority)
 {
     static auto constexpr Tests = std::array{
