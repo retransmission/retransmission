@@ -26,6 +26,7 @@
 #include "libtransmission/crypto-utils.h"
 #include "libtransmission/disk-activity-board.h"
 #include "libtransmission/error.h"
+#include "libtransmission/file.h"
 #include "libtransmission/inout.h"
 #include "libtransmission/log.h"
 #include "libtransmission/open-files.h"
@@ -306,6 +307,42 @@ void sync_partial_suffixes_on_disk(StorageDescriptor const& desc, tr_bitfield co
     }
 }
 
+// Creates each wanted zero-length file that isn't on disk under the current dir.
+void create_empty_files_on_disk(StorageDescriptor const& desc)
+{
+    if (std::empty(desc.current_dir)) {
+        return;
+    }
+
+    for (tr_file_index_t file = 0, n_files = desc.files.file_count(); file < n_files; ++file) {
+        if (desc.files.file_size(file) != 0U || !desc.files_wanted.test(file) || desc.find(file)) {
+            continue;
+        }
+
+        auto const filename = tr_pathbuf{ desc.current_dir, '/', desc.files.path(file) };
+        tr_sys_dir_create(tr_sys_path_dirname(filename), TR_SYS_DIR_CREATE_PARENTS, 0777);
+        if (auto const fd = tr_sys_file_open(filename, TR_SYS_FILE_WRITE | TR_SYS_FILE_CREATE | TR_SYS_FILE_SEQUENTIAL, 0666);
+            fd != TR_BAD_SYS_FILE) {
+            tr_sys_file_close(fd);
+        }
+    }
+}
+
+// See LocalData::find_files().
+std::vector<std::optional<tr_torrent_files::FoundFile>> find_files(StorageDescriptor const& desc, bool const stop_at_first)
+{
+    auto found = std::vector<std::optional<tr_torrent_files::FoundFile>>{};
+    auto const n_files = desc.files.file_count();
+    found.reserve(n_files);
+    for (tr_file_index_t file = 0; file < n_files; ++file) {
+        found.emplace_back(desc.find(file));
+        if (stop_at_first && found.back()) {
+            break;
+        }
+    }
+    return found;
+}
+
 } // namespace detail
 
 LocalData::LocalData(tr_open_files& open_files, DescriptorProvider provider)
@@ -469,6 +506,37 @@ void LocalData::close_file(
     }
 }
 
+void LocalData::create_empty_files(tr_torrent_id_t const id)
+{
+    if (threaded_) {
+        threaded_->create_empty_files(id);
+        return;
+    }
+
+    if (auto const desc = provider_(id); desc) {
+        detail::create_empty_files_on_disk(*desc);
+    }
+}
+
+void LocalData::find_files(
+    tr_torrent_id_t const id,
+    bool const stop_at_first,
+    OnFound on_found) // NOLINT(performance-unnecessary-value-param)
+{
+    TR_ASSERT(on_found);
+
+    if (threaded_) {
+        threaded_->find_files(id, stop_at_first, std::move(on_found));
+        return;
+    }
+
+    if (auto const desc = provider_(id); desc) {
+        on_found(id, detail::find_files(*desc, stop_at_first));
+    } else {
+        on_found(id, {});
+    }
+}
+
 void LocalData::move(tr_torrent_id_t const id, MoveRequest request) // NOLINT(performance-unnecessary-value-param)
 {
     if (threaded_) {
@@ -601,10 +669,10 @@ struct detail::LocalDataTestAccess {
             seed);
     }
 
-    static void set_workers_paused(LocalData& local_data, bool const paused)
+    static void set_workers_paused(LocalData& local_data, bool const paused, bool const lanes_too)
     {
         if (local_data.threaded_) {
-            local_data.threaded_->set_paused(paused);
+            local_data.threaded_->set_paused(paused, lanes_too);
         }
     }
 
@@ -632,9 +700,9 @@ void detail::deliver(LocalData& local_data)
     }
 }
 
-void detail::set_workers_paused(LocalData& local_data, bool const paused)
+void detail::set_workers_paused(LocalData& local_data, bool const paused, bool const lanes_too)
 {
-    LocalDataTestAccess::set_workers_paused(local_data, paused);
+    LocalDataTestAccess::set_workers_paused(local_data, paused, lanes_too);
 }
 
 } // namespace tr

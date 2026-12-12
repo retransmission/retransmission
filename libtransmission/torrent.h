@@ -120,8 +120,6 @@ struct tr_torrent {
         }
 
         tr_torrent& tor_;
-        // Disengaged until the resume file scan runs; an empty string means no file was found.
-        std::optional<tr::shared_string> first_found_dir_;
     };
 
     class CumulativeCount
@@ -527,9 +525,8 @@ struct tr_torrent {
     [[nodiscard]] std::optional<tr_torrent_files::FoundFile> find_file(tr_file_index_t file_index) const;
 
     // A snapshot of this torrent's on-disk layout for disk IO.
-    // Cached until the next invalidate_storage_descriptor() call.
-    // Safe to call from any thread: tr_torrentNew() checks the first
-    // piece on the caller's thread.
+    // Cached until the next invalidate_storage_descriptor() call, which
+    // tr_torrentNew() and tr_torrentSetDownloadDir() make on the caller's thread.
     [[nodiscard]] std::shared_ptr<tr::StorageDescriptor const> storage_descriptor() const;
 
     // Call after changing anything that affects where this torrent's
@@ -757,7 +754,9 @@ struct tr_torrent {
 
     void set_download_dir(std::string_view path, bool is_new_torrent = false);
 
-    // A supplied result belongs to the current initialization, not a persistent filesystem cache.
+    // `first_found_dir` is the dir a lookup found the first file in, empty if
+    // it found none. Without it, the short lane looks, and the incomplete dir
+    // stands in until it has.
     void refresh_current_dir(std::optional<tr::shared_string> const& first_found_dir = {});
 
     [[nodiscard]] constexpr auto id() const noexcept
@@ -1254,10 +1253,6 @@ private:
         return n_secs;
     }
 
-    // Checks the piece on disk now, on the calling thread, unless it's been
-    // checked since its files last changed.
-    [[nodiscard]] bool ensure_piece_is_checked(tr_piece_index_t piece);
-
     // Hashes pieces we just finished downloading and records the results.
     // An answer arrives later, by which time its piece may have been
     // invalidated and downloaded again. A token says which version of a
@@ -1414,7 +1409,6 @@ private:
     void on_file_completed(tr_file_index_t file) const;
     void on_tracker_response(tr_tracker_event const* event);
 
-    void create_empty_files() const;
     void recheck_completeness();
 
     [[nodiscard]] bool use_new_metainfo(std::vector<char> const& metadata, tr_error* error);
@@ -1438,10 +1432,28 @@ private:
     // this torrent's copies, and cleared.
     void finish_completion(bool recent_change, bool was_running, bool after_kill = false) const;
 
-    void start_in_session_thread();
+    // Once the short lane has looked at the files, unchecks the pieces of
+    // those changed since the resume file was saved, picks the current dir
+    // from where they are, and calls `then` with whether it found any.
+    void check_files_at_startup(std::function<void(tr_torrent*, bool has_any_local_data)> then);
+
+    // What start() changed, for a start that finds no data to put back.
+    struct StartUndo {
+        // the seed ratio mode start() lifted, if any
+        std::optional<tr_ratiolimit> ratio_mode;
+        time_t date_started = {};
+    };
+
+    void start_in_session_thread(std::optional<bool> has_any_local_data, StartUndo undo);
     void maybe_finish_stop_close();
 
-    [[nodiscard]] bool is_new_torrent_a_seed();
+    // Stops the torrent and verifies it. With `new_torrent`, a torrent whose
+    // files all look complete hashes only its first piece, and is a seed if
+    // that passes, unless the session fully verifies added torrents.
+    // With `run_added_script`, it runs once the torrent's dir is known.
+    void queue_verify(bool new_torrent, bool run_added_script = false);
+    void check_new_seed(uint64_t token) const;
+    void start_verifier(bool has_local_data);
 
     //tr_stat stats_ = {};
 
@@ -1546,6 +1558,12 @@ private:
 
     VerifyState verify_state_ = VerifyState::None;
     uint64_t verify_token_ = 0U;
+
+    // Changes with each start(), so a file lookup can tell it's stale.
+    uint64_t start_token_ = 0U;
+
+    // Changes with each refresh_current_dir(), so a file lookup can tell it's stale.
+    uint64_t current_dir_token_ = 0U;
 
     tr_completeness completeness_ = TR_LEECH;
     // Changes with completeness_, so a deferred done step can tell it's stale.

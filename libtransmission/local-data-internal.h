@@ -68,12 +68,14 @@ public:
         tr_file_index_t file,
         LocalData::OnClose on_close,
         bool strip_partial_suffix) = 0;
+    virtual void create_empty_files(tr_torrent_id_t id) = 0;
+    virtual void find_files(tr_torrent_id_t id, bool stop_at_first, LocalData::OnFound on_found) = 0;
 
     [[nodiscard]] virtual bool admin_op_pending(tr_torrent_id_t id) const = 0;
     virtual void begin_shutdown() = 0;
     [[nodiscard]] virtual bool is_quiet() = 0;
     [[nodiscard]] virtual LocalData::Stats stats() const noexcept = 0;
-    virtual void set_paused(bool paused) = 0;
+    virtual void set_paused(bool paused, bool lanes_too) = 0;
     virtual void set_retained_bytes(size_t max_bytes) = 0;
     virtual bool step(DiskThread which) = 0;
     virtual void deliver() = 0;
@@ -119,6 +121,12 @@ void sync_partial_suffix_on_disk(StorageDescriptor const& desc, tr_file_index_t 
 
 // sync_partial_suffix_on_disk() for every file, complete or not as `complete` says.
 void sync_partial_suffixes_on_disk(StorageDescriptor const& desc, tr_bitfield const& complete);
+
+void create_empty_files_on_disk(StorageDescriptor const& desc);
+
+[[nodiscard]] std::vector<std::optional<tr_torrent_files::FoundFile>> find_files(
+    StorageDescriptor const& desc,
+    bool stop_at_first);
 
 } // namespace detail
 

@@ -2739,7 +2739,16 @@ TEST_F(AppSessionLifecycleTest, startCanLoadTheTorrentsPaused)
     session_.stop();
     session_.start(false);
     ASSERT_TRUE(loop_.pump_until([this] { return source_changes_ == 3; }));
-    EXPECT_EQ(std::optional{ false }, fetch_paused());
+
+    // a loaded torrent starts once the session has looked at its files
+    auto const deadline = std::chrono::steady_clock::now() + 10s;
+    auto paused = fetch_paused();
+    while (paused == std::optional{ true } && std::chrono::steady_clock::now() < deadline) {
+        loop_.drain();
+        paused = fetch_paused();
+    }
+    loop_.drain();
+    EXPECT_EQ(std::optional{ false }, paused);
 
     session_.stop();
     session_.start(true);

@@ -108,7 +108,8 @@ TEST_F(TorrentBuilderTest, builderBeatsResumeFile)
 
     EXPECT_EQ(PeerLimit, tor->peer_limit());
     EXPECT_EQ(!ResumeIsSequential, tor->is_sequential_download());
-    EXPECT_NE(TR_STATUS_STOPPED, tr_torrentStat(tor).activity);
+    // it starts once the short lane has looked at its files
+    EXPECT_TRUE(waitFor([tor] { return tr_torrentStat(tor).activity != TR_STATUS_STOPPED; }, 5000));
 }
 
 TEST_F(TorrentBuilderTest, magnetLinkDropsTheSavedTorrentFile)
