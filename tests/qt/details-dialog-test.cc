@@ -10,6 +10,7 @@
 
 #include <QAbstractButton>
 #include <QAbstractItemView>
+#include <QAbstractSpinBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -50,6 +51,7 @@ private slots:
     void pickingARatioLimitShowsItsSpinAtOnce();
     void closingWithARenameOpenLeavesTheFileTreeAlone();
     void aTrackerDialogKeepsItsTextWhileItsTorrentIsNotListed();
+    void deletingTheDialogWhileASpinHasFocusReachesNoHandler();
 
 private:
     // a session that is never started, whose list holds torrent 1
@@ -162,6 +164,35 @@ void DetailsDialogTest::aTrackerDialogKeepsItsTextWhileItsTorrentIsNotListed()
     QVERIFY(!trackers_dialog.isNull());
     QVERIFY(trackers_dialog->isVisible());
     QCOMPARE(text.toPlainText(), typed);
+}
+
+// e.g. by deleting its parent while it is shown. Hiding the dialog, after its members are gone,
+// takes focus from the spin, which emits `editingFinished`.
+void DetailsDialogTest::deletingTheDialogWhileASpinHasFocusReachesNoHandler()
+{
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    auto dialog = std::make_unique<DetailsDialog>(client->session, client->prefs);
+    dialog->setIds({ 1 });
+    child<QTabWidget>(*dialog, QStringLiteral("tabs")).setCurrentWidget(&child<QWidget>(*dialog, QStringLiteral("optionsTab")));
+    dialog->show();
+    dialog->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(dialog.get()));
+
+    auto& spin = child<QAbstractSpinBox>(*dialog, QStringLiteral("peerLimitSpin"));
+    spin.setFocus();
+    QVERIFY(spin.hasFocus());
+    QTest::keyClicks(&spin, QStringLiteral("7"));
+
+    // stands in for the dialog's own handlers, which read its members
+    auto reached = false;
+    QObject::connect(&spin, &QAbstractSpinBox::editingFinished, dialog.get(), [&reached] { reached = true; });
+    auto emitted = false;
+    QObject::connect(&spin, &QAbstractSpinBox::editingFinished, &spin, [&emitted] { emitted = true; });
+
+    dialog.reset();
+    QVERIFY(emitted);
+    QVERIFY(!reached);
 }
 
 } // namespace

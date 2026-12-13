@@ -428,6 +428,13 @@ DetailsDialog::DetailsDialog(tr::app::Session& session, tr::app::Prefs& prefs, Q
 DetailsDialog::~DetailsDialog()
 {
     prev_tab_index = ui_.tabs->currentIndex();
+
+    // Disconnect the children: they outlive the members their handlers use, and ~QDialog's hide()
+    // takes focus from a field, which then emits `editingFinished`. Deleting a shown dialog thus drops
+    // a typed edit; ~PrefsDialog hides first instead, since its edits must save.
+    for (auto* const child : findChildren<QObject*>()) {
+        child->disconnect(this);
+    }
 }
 
 void DetailsDialog::resizeEvent(QResizeEvent* event)
