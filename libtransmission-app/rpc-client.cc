@@ -57,7 +57,7 @@ struct RpcClient::UiGate {
             return;
         }
 
-        gate->hook([gate, fn = std::forward<Fn>(fn)]() mutable {
+        gate->hook([gate, fn = std::forward<Fn>(fn)] mutable {
             if (gate->alive.load(std::memory_order_acquire)) {
                 fn();
             }
@@ -128,12 +128,9 @@ void RpcClient::fetch(
     // `gate` drops the reply if this client is destroyed before the fetch finishes
     auto on_fetched =
         [this, gate = ui_gate_, generation = generation_, on_done = std::move(on_done)](tr_web::FetchResponse const& response) {
-            // Init-captured so that the member isn't const.
-            // A plain capture of a const& would make every move of this closure a copy.
-            // NOLINTNEXTLINE(bugprone-exception-escape): MSVC STL's std::map move constructor allocates
-            UiGate::post(gate, [this, generation, on_done, response = tr_web::FetchResponse{ response }] {
+            UiGate::post(gate, [this, generation, on_done, response = std::make_shared<tr_web::FetchResponse>(response)] {
                 if (!is_stale(generation)) {
-                    on_done(response);
+                    on_done(*response);
                 }
             });
         };
