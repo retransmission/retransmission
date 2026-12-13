@@ -25,6 +25,7 @@
  * @{
  */
 
+class BlockRequesterCounts;
 class tr_swarm;
 struct tr_peer;
 struct tr_torrent;
@@ -281,6 +282,11 @@ struct tr_peer {
         set_active_requests({ .begin = block, .end = block + 1U }, false);
     }
 
+    // Count this peer's active requests in `counts` from now on, or stop
+    // counting them with nullptr. The swarm owns `counts` and must clear it
+    // here before the peer leaves the swarm.
+    void set_requester_counts(BlockRequesterCounts* counts);
+
     /// The following fields are only to be used in peer-mgr.cc.
     /// TODO(ckerr): refactor them out of `tr_peer`
 
@@ -300,6 +306,8 @@ struct tr_peer {
 
 private:
     tr_bitfield active_requests_;
+
+    BlockRequesterCounts* requester_counts_ = nullptr;
 };
 
 // ---

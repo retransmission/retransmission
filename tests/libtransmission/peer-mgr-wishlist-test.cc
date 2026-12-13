@@ -8,7 +8,6 @@
 #include <cstddef> // size_t
 #include <cstdint>
 #include <map>
-#include <optional>
 #include <random>
 #include <set>
 #include <vector>
@@ -98,16 +97,15 @@ protected:
             return webseed_requests_.contains(block);
         }
 
-        [[nodiscard]] uint64_t slowest_requester_speed(tr_block_index_t block) const override
+        [[nodiscard]] bool has_requester_at_most(tr_block_index_t block, uint64_t max_speed) const override
         {
-            auto slowest = std::optional<uint64_t>{};
             for (size_t i = 0; i < std::size(peer_requests_); ++i) {
-                if (peer_requests_[i].test(block)) {
-                    auto const speed = i < std::size(peer_speeds_) ? peer_speeds_[i] : uint64_t{};
-                    slowest = std::min(slowest.value_or(speed), speed);
+                auto const speed = i < std::size(peer_speeds_) ? peer_speeds_[i] : uint64_t{};
+                if (peer_requests_[i].test(block) && speed <= max_speed) {
+                    return true;
                 }
             }
-            return slowest.value_or(0U);
+            return false;
         }
 
         [[nodiscard]] bool is_sequential_download() const override
@@ -743,6 +741,118 @@ TEST_F(PeerMgrWishlistTest, endgameStateMatchesActiveRequestsThroughRandomEvents
             wishlist.on_got_block(block);
             break;
         }
+    }
+}
+
+TEST_F(PeerMgrWishlistTest, outpacedSpeedLimitMatchesOutpaces)
+{
+    for (
+        auto const peer_speed :
+        { Wishlist::EndgameOutpaceMinMargin, uint64_t{ 100U } * 1024U, uint64_t{ 4U } * 1024U * 1024U }) {
+        auto const limit = Wishlist::outpaced_speed_limit(peer_speed);
+        for (
+            auto const speed :
+            { uint64_t{}, std::max(limit, uint64_t{ 1U }) - 1U, limit, limit + 1U, peer_speed / 2U, peer_speed }) {
+            EXPECT_EQ(Wishlist::outpaces(peer_speed, speed), speed <= limit) << peer_speed << ' ' << speed;
+        }
+    }
+}
+
+TEST_F(PeerMgrWishlistTest, blockRequesterCountsFollowActiveRequests)
+{
+    static auto constexpr BlockCount = tr_block_index_t{ 8 };
+
+    auto counts = BlockRequesterCounts{};
+    auto first = tr_bitfield{ BlockCount };
+    auto second = tr_bitfield{ BlockCount };
+
+    // the same order as tr_peer::set_active_requests(): counts first, then the bits
+    auto const request = [&counts](tr_bitfield& requests, tr_block_span_t const span) {
+        counts.on_requested(requests, span);
+        requests.set_span(span.begin, span.end);
+    };
+    auto const release = [&counts](tr_bitfield& requests, tr_block_span_t const span) {
+        counts.on_released(requests, span);
+        requests.unset_span(span.begin, span.end);
+    };
+    auto const expect_counts = [&counts](std::array<uint8_t, BlockCount> const& expected) {
+        for (auto block = tr_block_index_t{}; block < BlockCount; ++block) {
+            EXPECT_EQ(expected[block], counts.count(block)) << block;
+        }
+        EXPECT_EQ(
+            static_cast<size_t>(std::ranges::count_if(expected, [](uint8_t const n) { return n > 0U; })),
+            counts.requested_block_count());
+    };
+
+    request(first, { .begin = 0, .end = 4 });
+    expect_counts({ 1, 1, 1, 1, 0, 0, 0, 0 });
+
+    // overlapping spans only count the blocks that change
+    request(first, { .begin = 2, .end = 6 });
+    expect_counts({ 1, 1, 1, 1, 1, 1, 0, 0 });
+
+    // a requester joins with requests it already holds
+    second.set_span(3, 8);
+    counts.add(second);
+    expect_counts({ 1, 1, 1, 2, 2, 2, 1, 1 });
+
+    // releasing twice only counts once
+    release(first, { .begin = 0, .end = 4 });
+    release(first, { .begin = 0, .end = 4 });
+    expect_counts({ 0, 0, 0, 1, 2, 2, 1, 1 });
+
+    // a requester leaves
+    counts.remove(second);
+    expect_counts({ 0, 0, 0, 0, 1, 1, 0, 0 });
+
+    EXPECT_EQ(0U, counts.count(BlockCount * 2U));
+}
+
+TEST_F(PeerMgrWishlistTest, blockRequesterCountsMatchBitfieldsThroughRandomChanges)
+{
+    static auto constexpr BlockCount = tr_block_index_t{ 64 };
+    static auto constexpr RequesterCount = size_t{ 4 };
+
+    auto counts = BlockRequesterCounts{};
+    auto requests = std::vector<tr_bitfield>(RequesterCount, tr_bitfield{ BlockCount });
+    auto is_counted = std::vector<bool>(RequesterCount, true);
+
+    auto const seed = std::array<uint32_t, 1>{ 0x5eedU };
+    auto seed_sequence = std::seed_seq{ seed.begin(), seed.end() };
+    auto random = std::minstd_rand{ seed_sequence };
+    for (auto iteration = size_t{}; iteration < 2000U; ++iteration) {
+        auto const requester = random() % RequesterCount;
+        auto& bits = requests[requester];
+        if (random() % 10U == 0U) {
+            // a requester leaves or rejoins
+            if (is_counted[requester]) {
+                counts.remove(bits);
+            } else {
+                counts.add(bits);
+            }
+            is_counted[requester] = !is_counted[requester];
+        } else {
+            auto const begin = static_cast<tr_block_index_t>(random() % BlockCount);
+            auto const end = std::min(BlockCount, begin + 1U + static_cast<tr_block_index_t>(random() % 8U));
+            auto const requested = random() % 2U == 0U;
+            if (is_counted[requester] && requested) {
+                counts.on_requested(bits, { .begin = begin, .end = end });
+            } else if (is_counted[requester]) {
+                counts.on_released(bits, { .begin = begin, .end = end });
+            }
+            bits.set_span(begin, end, requested);
+        }
+
+        auto n_requested = size_t{};
+        for (auto block = tr_block_index_t{}; block < BlockCount; ++block) {
+            auto expected = size_t{};
+            for (size_t i = 0; i < RequesterCount; ++i) {
+                expected += is_counted[i] && requests[i].test(block) ? 1U : 0U;
+            }
+            ASSERT_EQ(expected, counts.count(block)) << iteration << ' ' << block;
+            n_requested += expected > 0U ? 1U : 0U;
+        }
+        ASSERT_EQ(n_requested, counts.requested_block_count()) << iteration;
     }
 }
 
