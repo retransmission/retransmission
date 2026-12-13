@@ -95,15 +95,16 @@ struct MultiPoolNode {
 };
 
 // Whether libcurl was built with both a default CURLOPT_CAINFO and a default CURLOPT_CAPATH
-[[nodiscard]] bool has_default_ca_file_and_path(CURL* const easy) noexcept
+[[nodiscard]] bool has_default_ca_file_and_path() noexcept
 {
 #if LIBCURL_VERSION_NUM >= 0x075400 /* 7.84.0 */
+    // CURLINFO_CAINFO and CURLINFO_CAPATH report the build's defaults, whatever the handle's options
+    auto const easy = easy_unique_ptr{ curl_easy_init() };
     char* file = nullptr;
     char* path = nullptr;
-    return curl_easy_getinfo(easy, CURLINFO_CAINFO, &file) == CURLE_OK && file != nullptr &&
-        curl_easy_getinfo(easy, CURLINFO_CAPATH, &path) == CURLE_OK && path != nullptr;
+    return easy != nullptr && curl_easy_getinfo(easy.get(), CURLINFO_CAINFO, &file) == CURLE_OK && file != nullptr &&
+        curl_easy_getinfo(easy.get(), CURLINFO_CAPATH, &path) == CURLE_OK && path != nullptr;
 #else
-    (void)easy;
     return false;
 #endif
 }
@@ -460,6 +461,7 @@ public:
     bool const curl_avoid_http2 = check_curl_gh10936() || check_curl_gh6312(); // both related to curl http2 bugs
     bool const curl_avoid_http2_uploads = check_curl_cve_2026_92392(); // curl http2 bug that only affects uploads
     bool const curl_dont_limit_range_requests = check_curl_gh14899();
+    bool const curl_has_default_ca_file_and_path = curl_helpers::has_default_ca_file_and_path();
 
     Mediator& mediator;
 
@@ -647,7 +649,7 @@ public:
             // libcurl skips its CA cache when a CA path is set (OpenSSL before 8.23, GnuTLS),
             // so every new connection would reload the CA file. Trust the built-in CA file alone:
             // Debian and Ubuntu default to both, and update-ca-certificates writes the same CAs to each.
-            if (curl_helpers::has_default_ca_file_and_path(e)) {
+            if (curl_has_default_ca_file_and_path) {
                 (void)curl_easy_setopt(e, CURLOPT_CAPATH, nullptr);
             }
 
@@ -665,7 +667,7 @@ public:
             (void)curl_easy_setopt(e, CURLOPT_PROXY_CAINFO, curl_ca_bundle.c_str());
         } else {
             // HTTPS proxies get the same built-in CA file and path, and the same Windows cert stores, as servers do above
-            if (curl_helpers::has_default_ca_file_and_path(e)) {
+            if (curl_has_default_ca_file_and_path) {
                 (void)curl_easy_setopt(e, CURLOPT_PROXY_CAPATH, nullptr);
             }
 
