@@ -539,13 +539,15 @@ struct tr_session;
 // an interface on a platform that can't bind to one
 [[nodiscard]] bool tr_net_interface_refuses_sockets(std::string_view bind_interface);
 
+// true when the named interface exists and has an IPv4 address;
+// always false on Windows, which can't bind to an interface
+[[nodiscard]] bool tr_net_interface_has_ipv4(std::string_view bind_interface);
+
 [[nodiscard]] bool tr_netSetSocketInterface(
     tr_socket_t sock,
     tr_address_type type,
     std::string_view bind_interface,
     bool suppress_msgs = false);
-
-[[nodiscard]] std::optional<std::string> tr_netCurlInterfaceString(std::string_view bind_interface);
 
 [[nodiscard]] tr_socket_t tr_netBindTCP(
     tr_address const& addr,

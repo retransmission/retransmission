@@ -1107,17 +1107,17 @@ TEST_F(NetTest, effectiveBindInterface)
     }
 }
 
-TEST_F(NetTest, curlInterfaceString)
+TEST_F(NetTest, interfaceHasIpv4)
 {
-    EXPECT_FALSE(tr_netCurlInterfaceString(""sv));
-    EXPECT_FALSE(tr_netCurlInterfaceString("  "sv));
+    EXPECT_FALSE(tr_net_interface_has_ipv4(""sv));
+    EXPECT_FALSE(tr_net_interface_has_ipv4("blocked"sv));
+    EXPECT_FALSE(tr_net_interface_has_ipv4("tr-no-such-interface"sv));
 
-    auto const bound = tr_netCurlInterfaceString(" utun4 "sv);
-    ASSERT_TRUE(bound);
-    EXPECT_EQ("if!utun4"sv, *bound);
-
-    // blocked is refused before the request reaches curl, so it gets no interface string
-    EXPECT_FALSE(tr_netCurlInterfaceString("blocked"sv));
+#if defined(__APPLE__)
+    EXPECT_TRUE(tr_net_interface_has_ipv4(" lo0 "sv));
+#elif defined(__linux__)
+    EXPECT_TRUE(tr_net_interface_has_ipv4(" lo "sv));
+#endif
 }
 
 TEST_F(NetTest, interfaceIndex)

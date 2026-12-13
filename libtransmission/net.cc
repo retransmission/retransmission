@@ -190,6 +190,24 @@ void forget_missing_interface()
 } // namespace
 #endif
 
+bool tr_net_interface_has_ipv4([[maybe_unused]] std::string_view const bind_interface)
+{
+#ifndef _WIN32
+    auto const name = tr_net_effective_bind_interface(bind_interface);
+    struct ifaddrs* ifa = nullptr;
+    if (std::empty(name) || tr_net_interface_is_blocked(name) || getifaddrs(&ifa) != 0) {
+        return false;
+    }
+    auto const ifa_uniq = std::unique_ptr<ifaddrs, void (*)(struct ifaddrs*)>{ ifa, freeifaddrs };
+    for (; ifa != nullptr; ifa = ifa->ifa_next) {
+        if (ifa->ifa_addr != nullptr && ifa->ifa_addr->sa_family == AF_INET && ifa->ifa_name == name) {
+            return true;
+        }
+    }
+#endif
+    return false;
+}
+
 bool tr_netSetSocketInterface(
     tr_socket_t const sock,
     [[maybe_unused]] tr_address_type const type,
@@ -251,18 +269,6 @@ bool tr_netSetSocketInterface(
     }
     return false;
 #endif
-}
-
-std::optional<std::string> tr_netCurlInterfaceString(std::string_view const bind_interface)
-{
-    // blocked gets no interface string: tr_web refuses the fetch before
-    // curl is involved, rather than naming an interface that can't exist
-    auto const name = tr_net_effective_bind_interface(bind_interface);
-    if (std::empty(name) || tr_net_interface_is_blocked(name)) {
-        return {};
-    }
-
-    return fmt::format("if!{}", name);
 }
 
 // - TCP Sockets

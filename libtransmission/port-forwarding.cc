@@ -223,17 +223,30 @@ private:
         }
 
         // miniupnpc's multicastif accepts an interface name in place of an address.
-        // A blocked binding has no interface to give it, and miniupnpc would fall
-        // back to the default route rather than fail, so UPnP stays off in that case.
         auto const upnp_bindaddr = is_interface_bound ? std::string{ bind_interface } :
                                                         mediator_.incoming_peer_address().display_name();
-        upnp_state_ = tr_upnpPulse(
-            upnp_,
-            mediator_.advertised_peer_port(),
-            mediator_.local_peer_port(),
-            is_enabled && !tr_net_interface_is_blocked(bind_interface),
-            do_check,
-            upnp_bindaddr);
+        // UPnP runs over a bound interface only while that interface can carry it:
+        // - a binding that refuses every peer socket would get a mapping no peer can use
+        // - miniupnpc fails discovery at once on an interface without an IPv4 address,
+        //   so it would retry on every pulse
+        // Until then UPnP sends nothing at all: even an unmap would reach the gateway over
+        // whatever other route there is. A mapping it holds is forgotten, as
+        // bind_interface_changed() forgets one, so it isn't reported as still forwarded.
+        auto const upnp_can_run = !is_interface_bound ||
+            (!tr_net_interface_refuses_sockets(bind_interface) && tr_net_interface_has_ipv4(bind_interface));
+        if (upnp_can_run) {
+            upnp_state_ = tr_upnpPulse(
+                upnp_,
+                mediator_.advertised_peer_port(),
+                mediator_.local_peer_port(),
+                is_enabled,
+                do_check,
+                upnp_bindaddr);
+        } else if (upnp_state_ == TR_PORT_MAPPED) {
+            tr_upnpDiscard(upnp_);
+            upnp_ = nullptr;
+            upnp_state_ = TR_PORT_UNMAPPED;
+        }
 
         if (auto const new_state = state(); new_state != old_state) {
             tr_logAddInfo(

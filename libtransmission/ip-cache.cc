@@ -277,8 +277,10 @@ void tr_ip_cache::update_source_addr(tr_address_type type)
         upkeep_timers_[type]->set_interval(RetryUpkeepInterval);
 
         tr_logAddDebug(fmt::format("Couldn't obtain source {} address: {} ({})", protocol, tr_net_strerror(err), err));
+        // a binding that refuses every socket was reported once when it took effect
         if (std::ranges::all_of(source_addr_checked_, std::identity{}) &&
-            std::ranges::all_of(source_addr_, std::logical_not{})) {
+            std::ranges::all_of(source_addr_, std::logical_not{}) &&
+            !tr_net_interface_refuses_sockets(mediator_.settings_bind_interface())) {
             tr_logAddError("Couldn't obtain source address in any IP protocol, no network connections possible");
         }
 
