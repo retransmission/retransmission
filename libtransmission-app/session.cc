@@ -448,6 +448,7 @@ void Session::stop_session()
     adds_in_flight_ = 0U;
     set_add_fetches_in_flight(0U); // nothing from before the stop will end one
     port_test_pending_.fill(false);
+    auto const blocklist_was_pending = std::exchange(blocklist_update_pending_, false);
     session_sets_in_flight_.clear();
 
     if (auto* const session = std::exchange(started_session_, nullptr); session != nullptr) {
@@ -475,6 +476,9 @@ void Session::stop_session()
     set_session_type({});
     forget_recent_paths();
     clear_caches();
+    if (blocklist_was_pending) {
+        blocklist_update_changed();
+    }
     stats_ = {};
     cumulative_stats_ = {};
     stats_updated();
@@ -1436,13 +1440,12 @@ Session::Type Session::probe_session_type(std::string_view const id)
 
 void Session::update_blocklist()
 {
-    if (blocklist_update_pending_) {
+    if (blocklist_update_pending_ || shutting_down_) {
         return;
     }
 
     set_blocklist_update_pending(true);
-    // `send()`, not `send_for_session()`: a stop answers it, so a UI waiting on it resolves
-    send(TR_KEY_blocklist_update, {}, [this](RpcResponse const& response) {
+    send_for_session(TR_KEY_blocklist_update, {}, [this](RpcResponse const& response) {
         set_blocklist_update_pending(false);
 
         auto const* const args = response.result_map();

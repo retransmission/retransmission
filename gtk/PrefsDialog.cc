@@ -431,6 +431,7 @@ private:
     void onBlocklistUpdateFailed(std::optional<tr::app::RequestError> const& error);
     void showBlocklistUpdateResult(Glib::ustring const& text);
     void onBlocklistUpdate();
+    void onSessionStopped();
     void refresh_update_button();
 
 private:
@@ -445,6 +446,7 @@ private:
     sigslot::scoped_connection blocklist_updated_tag_;
     sigslot::scoped_connection blocklist_update_failed_tag_;
     sigslot::scoped_connection blocklist_info_tag_;
+    sigslot::scoped_connection stopped_tag_;
     sigc::connection blocklist_update_result_tag_;
 };
 
@@ -522,6 +524,15 @@ void PrivacyPage::onBlocklistUpdate()
     form().update_blocklist();
 }
 
+// The stop ends an update unreported, and a result shown is the stopped session's.
+void PrivacyPage::onSessionStopped()
+{
+    blocklist_update_result_tag_.disconnect();
+    if (std::exchange(showing_update_status_, false)) {
+        onBlocklistInfo();
+    }
+}
+
 // follows the URL as typed, before it commits
 void PrivacyPage::refresh_update_button()
 {
@@ -562,6 +573,7 @@ PrivacyPage::PrivacyPage(
     blocklist_update_failed_tag_ = core.blocklist_update_failed.connect_scoped(
         [this](std::optional<tr::app::RequestError> const& error) { onBlocklistUpdateFailed(error); });
     blocklist_info_tag_ = core.blocklist_info_changed.connect_scoped(&PrivacyPage::onBlocklistInfo, this);
+    stopped_tag_ = core.stopped.connect_scoped(&PrivacyPage::onSessionStopped, this);
     onBlocklistInfo();
 }
 

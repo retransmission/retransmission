@@ -13,6 +13,7 @@
 #include <QFileDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
 #include <QSpinBox>
@@ -127,6 +128,30 @@ private slots:
         client.session.stop();
         QVERIFY(status_label.isHidden());
         QVERIFY(date_label.isHidden());
+    }
+
+    // The stop ends the update unreported, so nothing else would end the box's wait.
+    void a_stop_closes_the_blocklist_update_box()
+    {
+        auto server = MockRpcServer{ /*advertise_tr5=*/true };
+        server.answer_nothing();
+        auto client = TestClient{ sandboxDir(), &server };
+
+        auto dialog = PrefsDialog{ client.session, client.prefs };
+        if (auto& enable_check = child<QCheckBox>(dialog, QStringLiteral("blocklistCheck")); !enable_check.isChecked()) {
+            enable_check.click();
+        }
+        child<QLineEdit>(dialog, QStringLiteral("blocklistEdit")).setText(QStringLiteral("https://example.com/blocklist"));
+        auto& button = child<QPushButton>(dialog, QStringLiteral("updateBlocklistButton"));
+        QVERIFY(button.isEnabled());
+        button.click();
+        auto const box = QPointer<QMessageBox>{ dialog.findChild<QMessageBox*>() };
+        QVERIFY(!box.isNull());
+        QVERIFY(box->isVisible());
+
+        client.session.stop();
+        QVERIFY(box.isNull() || !box->isVisible());
+        QTRY_VERIFY(box.isNull());
     }
 
     // A port test's result stays with the dialog that ran it, since the port can change state.

@@ -3020,19 +3020,27 @@ TEST_F(AppSessionLifecycleTest, aBlocklistUpdateWithoutARuleCountFails)
     EXPECT_TRUE(std::empty(updated_));
 }
 
-// Its progress UI would otherwise never resolve.
-TEST_F(AppSessionLifecycleTest, aStopFailsAPendingBlocklistUpdate)
+// The update was the stopped session's, so the next one may start its own.
+TEST_F(AppSessionLifecycleTest, aStopEndsAPendingBlocklistUpdateUnreported)
 {
     auto server = MockRpcServer{ /*advertise_tr5=*/true };
-    start_on(server);
+    start_negotiated(server);
+    server.answer_nothing();
 
     session_.update_blocklist();
-    session_.stop();
+    ASSERT_TRUE(loop_.pump_until([&server] {
+        return std::ranges::any_of(server.request_bodies(), [](auto const& body) { return body.contains("blocklist_update"); });
+    }));
 
-    EXPECT_TRUE(loop_.pump_until([this] { return !std::empty(failed_); }));
-    EXPECT_EQ(1U, std::size(failed_));
-    EXPECT_TRUE(std::empty(updated_));
+    auto changes = Emissions{ session_.blocklist_update_changed };
+    session_.stop();
     EXPECT_FALSE(session_.blocklist_update_pending());
+    EXPECT_EQ(1U, std::size(changes));
+
+    loop_.drain();
+    EXPECT_TRUE(std::empty(failed_));
+    EXPECT_TRUE(std::empty(updated_));
+    EXPECT_EQ(1U, std::size(changes));
 }
 
 // Stopping or switching sessions cancels an in-flight relocate's or stats reset's error signal.
@@ -3091,8 +3099,8 @@ TEST_F(AppSessionLifecycleTest, aStopIgnoresAPendingRenameFailure)
 }
 
 // Nothing listens on port 1, so the download fails without leaving this machine.
-// stop() answers the pending update at once, and the late embedded failure after close is dropped.
-TEST_F(AppSessionLifecycleTest, aRestartFailsAPendingEmbeddedBlocklistUpdate)
+// The failure arrives once the old session closes, and is the old session's.
+TEST_F(AppSessionLifecycleTest, aRestartEndsAPendingEmbeddedBlocklistUpdateUnreported)
 {
     auto settings = offline_settings(sandbox_dir());
     settings.insert_or_assign(TR_KEY_blocklist_url, "http://127.0.0.1:1/blocklist"sv);
@@ -3103,11 +3111,11 @@ TEST_F(AppSessionLifecycleTest, aRestartFailsAPendingEmbeddedBlocklistUpdate)
 
     session_.update_blocklist();
     session_.restart();
+    EXPECT_FALSE(session_.blocklist_update_pending());
 
-    EXPECT_TRUE(loop_.pump_until([this] { return !std::empty(failed_); }));
     ASSERT_TRUE(pump_until_closed());
     loop_.drain();
-    EXPECT_EQ(1U, std::size(failed_));
+    EXPECT_TRUE(std::empty(failed_));
     EXPECT_TRUE(std::empty(updated_));
 }
 
@@ -3192,6 +3200,7 @@ TEST_F(AppSessionLifecycleTest, nothingFailsAfterAShutDown)
     loop_.drain();
 
     EXPECT_FALSE(session_.port_test_pending());
+    EXPECT_FALSE(session_.blocklist_update_pending());
     EXPECT_EQ(0U, session_.pending_session_sets(TR_KEY_peer_limit_global));
     EXPECT_EQ(0, failures);
     EXPECT_TRUE(std::empty(failed_));
@@ -3206,6 +3215,7 @@ TEST_F(AppSessionLifecycleTest, nothingFailsAfterAShutDown)
     session_.resolve_add(bad_file, wanted, [&failures](std::optional<AddData> const& /*resolved*/) { ++failures; });
     session_.add_torrent(AddData{ "http://127.0.0.1:1/a.torrent" });
     session_.test_port();
+    session_.update_blocklist();
     prefs_.set(TR_KEY_peer_limit_global, int64_t{ 99 });
     session_.send(TR_KEY_session_stats, {}, [&failures](RpcResponse const& /*response*/) { ++failures; });
     EXPECT_EQ(Session::Tag{}, session_.set_torrents({ 1 }, {}));
@@ -3215,6 +3225,7 @@ TEST_F(AppSessionLifecycleTest, nothingFailsAfterAShutDown)
     EXPECT_FALSE(session_.is_started());
     EXPECT_FALSE(session_.add_fetch_pending());
     EXPECT_FALSE(session_.port_test_pending());
+    EXPECT_FALSE(session_.blocklist_update_pending());
     EXPECT_EQ(0U, session_.pending_session_sets(TR_KEY_peer_limit_global));
     EXPECT_EQ(0, prompts);
     EXPECT_EQ(0, failures);
