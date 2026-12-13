@@ -81,7 +81,7 @@ set_tests_properties(QT.details-dialog QT.file-tree-view QT.main-window
 
 # These drive a real loopback HTTP server (evhttp) instead of a fake QNAM.
 # Its header reaches libtransmission internals such as net.h, which guard on __TRANSMISSION__.
-foreach(target qt-test-session qt-test-options-dialog qt-test-prefs-dialog qt-test-main-window)
+foreach(target qt-test-session qt-test-options-dialog qt-test-prefs-dialog qt-test-main-window qt-test-details-dialog)
     target_link_libraries(${target}
         PRIVATE
             libevent::core

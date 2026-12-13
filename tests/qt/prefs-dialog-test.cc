@@ -36,14 +36,6 @@
 
 namespace
 {
-// Waits for the reply to a request sent last, so every reply before it has landed.
-[[nodiscard]] bool drainReplies(tr::app::Session& session)
-{
-    auto const done = std::make_shared<bool>(false);
-    session.send(TR_KEY_session_stats, {}, [done](auto const& /*response*/) { *done = true; });
-    return QTest::qWaitFor([done] { return *done; }, 10000);
-}
-
 // Clicks `check` and verifies that Prefs reports one change, of `key` to the new state.
 // Record after construction: the dialog drops the toggle that showing the pref causes,
 // so only a genuine user toggle reaches Prefs.

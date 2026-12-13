@@ -829,7 +829,7 @@ void Session::fetch_torrents(TorrentKeySet const keys, TorrentScope const& scope
     auto const coverage = scope.coverage();
     auto const generation = torrents_.generation();
     auto const seq = ++next_fetch_seq_;
-    send(
+    send_for_session(
         TR_KEY_torrent_get,
         make_torrent_get_params(keys, scope),
         [this, coverage, generation, seq, on_done = std::move(on_done)](RpcResponse response) {
@@ -1327,7 +1327,7 @@ Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params)
     auto const tag = next_tag_++;
 
     // `torrent_set_done` fires after the re-fetch is applied, so a listener reads the new values
-    send(
+    send_for_session(
         TR_KEY_torrent_set,
         std::move(params),
         [this, tag, generation = torrents_.generation(), scope = std::move(*scope)](RpcResponse const& response) {
@@ -1340,7 +1340,6 @@ Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params)
                 torrent_set_done(tag, SetResult{});
                 return;
             }
-
             fetch_torrents(TorrentKeySet::DetailStats, scope, [this, tag](RpcResponse const& /*fetched*/) {
                 torrent_set_done(tag, SetResult{});
             });

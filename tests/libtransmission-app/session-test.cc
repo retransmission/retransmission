@@ -3098,6 +3098,35 @@ TEST_F(AppSessionLifecycleTest, aStopIgnoresAPendingRenameFailure)
     EXPECT_TRUE(std::empty(failures));
 }
 
+// Stopping or switching sessions drops pending `torrent_set_done` replies, whether cut short
+// during `torrent_set` or during its follow-up re-fetch.
+TEST_F(AppSessionLifecycleTest, aStopDropsPendingTorrentSetDone)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_negotiated(server);
+    // first set succeeds so its re-fetch hangs; second set hangs directly
+    server.answer_only({ std::string{} });
+
+    auto done = Emissions{ session_.torrent_set_done };
+    auto stopped = false;
+    std::ignore = session_.set_torrents({ 1 }, TR_KEY_peer_limit, 7);
+    ASSERT_TRUE(loop_.pump_until([&server] {
+        return std::ranges::any_of(server.request_bodies(), [](std::string const& body) {
+            return parse_request(body).method == "torrent_get"sv;
+        });
+    }));
+    std::ignore = session_.set_torrents({ 2 }, TR_KEY_peer_limit, 8);
+    session_.send(TR_KEY_session_stats, {}, [&stopped](RpcResponse const& response) {
+        EXPECT_FALSE(response.success());
+        stopped = true;
+    });
+
+    session_.stop();
+    ASSERT_TRUE(loop_.pump_until([&stopped] { return stopped; }));
+    loop_.drain();
+    EXPECT_TRUE(std::empty(done));
+}
+
 // Nothing listens on port 1, so the download fails without leaving this machine.
 // The failure arrives once the old session closes, and is the old session's.
 TEST_F(AppSessionLifecycleTest, aRestartEndsAPendingEmbeddedBlocklistUpdateUnreported)

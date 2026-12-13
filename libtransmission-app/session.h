@@ -469,7 +469,8 @@ public:
     // On success re-fetches `DetailStats` for `ids`, then fires `torrent_set_done` with the returned tag.
     // By then `torrents()` holds what the set changed, and a fetch in flight before the set can no
     // longer appear to undo it, so a dialog can hold its widgets until then.
-    // The tag fires on failure too, without the re-fetch, but never inside this call or after `shut_down()`.
+    // The tag fires on failure too, without the re-fetch, but never inside this call,
+    // after `stop()`, or after `shut_down()`.
     [[nodiscard]] Tag set_torrents(Ids ids, tr_variant::Map params);
 
     // `val` goes through `tr::serializer::to_variant()`, so a toolkit type needs its converter visible

@@ -3,9 +3,12 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <algorithm>
 #include <cstdint> // int64_t
 #include <ctime>
 #include <memory>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include <QAbstractButton>
@@ -16,7 +19,9 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QEvent>
+#include <QItemSelectionModel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QObject>
 #include <QPlainTextEdit>
 #include <QPointer>
@@ -39,12 +44,15 @@
 #include "Toolkit.h"
 #include <libtransmission-app/session.h>
 #include "qt-test-fixtures.h"
+#include "rpc-test-fixtures.h"
 
 #include "../libtransmission-app/torrent-get-helpers.h"
 
 namespace
 {
-class DetailsDialogTest : public QObject
+class DetailsDialogTest
+    : public QObject
+    , BasicTest
 {
     Q_OBJECT
 
@@ -55,6 +63,7 @@ private slots:
     void aTrackerDialogKeepsItsTextWhileItsTorrentIsNotListed();
     void deletingTheDialogWhileASpinHasFocusReachesNoHandler();
     void deletingTheDialogDetachesTrackerModelBeforeHiding();
+    void aStopReportsNoTrackerRemovalItCutShort();
 
 private:
     // a session that is never started, whose list holds torrent 1
@@ -240,6 +249,45 @@ void DetailsDialogTest::deletingTheDialogDetachesTrackerModelBeforeHiding()
     dialog.reset();
     QVERIFY(watch.saw_hide);
     QVERIFY(watch.detached_at_hide);
+}
+
+// The removal was for the stopped session's torrents.
+void DetailsDialogTest::aStopReportsNoTrackerRemovalItCutShort()
+{
+    auto const dir = QTemporaryDir{};
+    QVERIFY(dir.isValid());
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    auto client = TestClient{ dir.path(), &server };
+    auto& session = client.session;
+
+    // past the CSRF handshake, so the removal reaches the server, which then answers nothing
+    QVERIFY(drainReplies(session));
+    server.answer_nothing();
+    auto constexpr Announce = std::string_view{ "https://tracker.example/announce" };
+    session.torrents().update(
+        make_args(
+            make_list(make_row(1, kv(TR_KEY_tracker_list, Announce), kv(TR_KEY_trackers, make_list(make_tracker(Announce)))))),
+        tr::app::TorrentList::Coverage::Partial,
+        std::time(nullptr));
+
+    auto dialog = DetailsDialog{ session, client.prefs };
+    dialog.setIds({ 1 });
+    auto const& view = child<QAbstractItemView>(dialog, QStringLiteral("trackersView"));
+    view.selectionModel()->select(view.model()->index(0, 0), QItemSelectionModel::ClearAndSelect);
+    auto& remove_button = child<QAbstractButton>(dialog, QStringLiteral("removeTrackerButton"));
+    QVERIFY(remove_button.isEnabled());
+    remove_button.click();
+    QTRY_VERIFY(std::ranges::any_of(server.request_bodies(), [](std::string const& body) {
+        return parse_request(body).method == std::string_view{ "torrent_set" };
+    }));
+
+    auto sets = 0;
+    auto const tag = session.torrent_set_done.connect_scoped(
+        [&sets](tr::app::Session::Tag /*tag*/, tr::app::Session::SetResult const& /*result*/) { ++sets; });
+    session.stop();
+    QVERIFY(drainReplies(session));
+    QCOMPARE(sets, 0);
+    QCOMPARE(dialog.findChild<QMessageBox*>(), nullptr);
 }
 
 } // namespace
