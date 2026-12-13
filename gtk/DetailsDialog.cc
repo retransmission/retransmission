@@ -252,7 +252,12 @@ public:
     Impl(Impl const&) = delete;
     Impl& operator=(Impl&&) = delete;
     Impl& operator=(Impl const&) = delete;
-    ~Impl() = default;
+
+    // The dialog destroys this before its widgets, which may switch pages then.
+    ~Impl()
+    {
+        page_switch_tag_.disconnect();
+    }
 
     void set_torrents(std::vector<tr_torrent_id_t> torrent_ids);
 
@@ -378,6 +383,7 @@ private:
 
     sigslot::scoped_connection details_changed_tag_;
     sigslot::scoped_connection details_ids_tag_;
+    sigc::connection page_switch_tag_;
 
     static guint last_page_;
 };
@@ -1771,7 +1777,7 @@ DetailsDialog::Impl::Impl(
     auto* const n = gtr_get_widget<Gtk::Notebook>(builder, "dialog_pages");
     n->set_current_page(static_cast<int>(last_page_));
     show_page(n->get_nth_page(n->get_current_page()));
-    n->signal_switch_page().connect([show_page](Gtk::Widget* const page, guint const page_number) {
+    page_switch_tag_ = n->signal_switch_page().connect([show_page](Gtk::Widget* const page, guint const page_number) {
         last_page_ = page_number;
         show_page(page);
     });
