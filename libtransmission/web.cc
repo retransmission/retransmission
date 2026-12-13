@@ -4,9 +4,6 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
-#if defined(_WIN32) && defined(WITH_OPENSSL)
-#include <array>
-#endif
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -23,8 +20,6 @@
 #include <utility>
 
 #ifdef _WIN32
-#include <windows.h>
-#include <wincrypt.h>
 #include <ws2tcpip.h>
 #else
 #include <sys/socket.h> // setsockopt, SOL_SOCKET, SO_RC...
@@ -36,28 +31,6 @@
 
 #include <small/vector.hpp>
 
-#if defined(_WIN32) && !defined(WITH_OPENSSL)
-#error Windows builds require the OpenSSL crypto backend (WITH_CRYPTO=openssl): \
-    tracker TLS certs are verified against the Windows system certificate store, \
-    which is injected into the OpenSSL trust store by ssl_context_func() below.
-#endif
-
-#if defined(_WIN32) && defined(WITH_OPENSSL)
-// <wincrypt.h> (included above via <windows.h>) defines X509_NAME and several
-// other names as macros that collide with the OpenSSL declarations of the same
-// names. Undefine them before including the OpenSSL headers, as curl does in
-// its own Windows OpenSSL bridge code.
-#undef X509_NAME
-#undef X509_EXTENSIONS
-#undef X509_CERT_PAIR
-#undef PKCS7_ISSUER_AND_SERIAL
-#undef PKCS7_SIGNER_INFO
-#undef OCSP_REQUEST
-#undef OCSP_RESPONSE
-#include <openssl/ssl.h>
-#include <openssl/x509.h>
-#include <openssl/x509_vfy.h>
-#endif
 #include "libtransmission/env.h"
 #include "libtransmission/log.h"
 #include "libtransmission/net.h"
@@ -136,75 +109,6 @@ struct MultiPoolNode {
 }
 
 } // namespace curl_helpers
-
-#if defined(_WIN32) && defined(WITH_OPENSSL)
-// libcurl 8.3+ gives each new SSL_CTX the X509_STORE it caches per multi handle
-// before calling ssl_context_func(). This ex_data slot marks a store that already holds the system certs.
-[[nodiscard]] int system_certs_added_index() noexcept
-{
-    static int const index = X509_STORE_get_ex_new_index(0, nullptr, nullptr, nullptr, nullptr);
-    return index;
-}
-
-CURLcode ssl_context_func(CURL* /*curl*/, void* ssl_ctx, void* /*user_data*/)
-{
-    auto* const cert_store = SSL_CTX_get_cert_store(static_cast<SSL_CTX*>(ssl_ctx));
-    if (cert_store == nullptr) {
-        return CURLE_OK;
-    }
-
-    curl_version_info_data const* const curl_ver = curl_version_info(CURLVERSION_NOW);
-    if (curl_ver->age >= 0 && std::string_view{ curl_ver->ssl_version }.starts_with("Schannel"sv)) {
-        return CURLE_OK;
-    }
-
-    auto const added_index = system_certs_added_index();
-    if (added_index >= 0 && X509_STORE_get_ex_data(cert_store, added_index) != nullptr) {
-        return CURLE_OK;
-    }
-
-    static auto constexpr SysStoreNames = std::to_array<LPCWSTR>({
-        L"CA",
-        L"ROOT",
-    });
-
-    auto all_added = true;
-    for (auto& sys_store_name : SysStoreNames) {
-        auto* const sys_cert_store = CertOpenSystemStoreW(0, sys_store_name);
-        if (sys_cert_store == nullptr) {
-            all_added = false;
-            continue;
-        }
-
-        PCCERT_CONTEXT sys_cert = nullptr;
-
-        while (true) {
-            sys_cert = CertFindCertificateInStore(sys_cert_store, X509_ASN_ENCODING, 0, CERT_FIND_ANY, nullptr, sys_cert);
-            if (sys_cert == nullptr) {
-                break;
-            }
-
-            unsigned char const* der = sys_cert->pbCertEncoded;
-            X509* const cert = d2i_X509(nullptr, &der, static_cast<long>(sys_cert->cbCertEncoded));
-            if (cert == nullptr) {
-                continue;
-            }
-
-            (void)X509_STORE_add_cert(cert_store, cert);
-            X509_free(cert);
-        }
-
-        CertCloseStore(sys_cert_store, 0);
-    }
-
-    // leave a store unmarked if a system store failed to open, so the next SSL_CTX retries
-    if (added_index >= 0 && all_added) {
-        (void)X509_STORE_set_ex_data(cert_store, added_index, cert_store);
-    }
-
-    return CURLE_OK;
-}
-#endif
 } // namespace
 
 // ---
@@ -747,8 +651,10 @@ public:
                 (void)curl_easy_setopt(e, CURLOPT_CAPATH, nullptr);
             }
 
-#if defined(_WIN32) && defined(WITH_OPENSSL)
-            (void)curl_easy_setopt(e, CURLOPT_SSL_CTX_FUNCTION, ssl_context_func);
+#ifdef _WIN32
+            // Windows keeps its CAs in the system cert stores, which TLS backends such as OpenSSL do not read unasked.
+            // Not set on other platforms: libcurl never caches a CA store built with CURLSSLOPT_NATIVE_CA.
+            (void)curl_easy_setopt(e, CURLOPT_SSL_OPTIONS, long{ CURLSSLOPT_NATIVE_CA });
 #endif
         }
 
@@ -757,9 +663,15 @@ public:
             (void)curl_easy_setopt(e, CURLOPT_PROXY_SSL_VERIFYPEER, 0L);
         } else if (!std::empty(curl_ca_bundle)) {
             (void)curl_easy_setopt(e, CURLOPT_PROXY_CAINFO, curl_ca_bundle.c_str());
-        } else if (curl_helpers::has_default_ca_file_and_path(e)) {
-            // same CA cache fix as CURLOPT_CAPATH above: HTTPS proxies get the same built-in CA file and path
-            (void)curl_easy_setopt(e, CURLOPT_PROXY_CAPATH, nullptr);
+        } else {
+            // HTTPS proxies get the same built-in CA file and path, and the same Windows cert stores, as servers do above
+            if (curl_helpers::has_default_ca_file_and_path(e)) {
+                (void)curl_easy_setopt(e, CURLOPT_PROXY_CAPATH, nullptr);
+            }
+
+#ifdef _WIN32
+            (void)curl_easy_setopt(e, CURLOPT_PROXY_SSL_OPTIONS, long{ CURLSSLOPT_NATIVE_CA });
+#endif
         }
 
         if (auto const& ua = user_agent; !std::empty(ua)) {
