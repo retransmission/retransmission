@@ -420,6 +420,44 @@ TEST_F(AppTorrentDetailsTest, aStopShowsNoTorrent)
     EXPECT_TRUE(no_requests());
 }
 
+// A daemon that restarted may number its torrents anew, so the shown ids may name others.
+TEST_F(AppTorrentDetailsTest, aRenumberingShowsNoTorrent)
+{
+    update_list(make_list(
+        make_row(1, kv(TR_KEY_name, "alpha"sv), kv(TR_KEY_hash_string, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"sv))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+    auto const ids_changes = Emissions{ details.ids_changed };
+
+    // the poll's reply lists another torrent as 1
+    server_.set_body_override(
+        R"({"jsonrpc":"2.0","id":1,"result":{"torrents":[{"id":1,"hash_string":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]}})");
+    timer_maker_.timers().front()->fire();
+    ASSERT_TRUE(loop_.pump_until([&ids_changes] { return !std::empty(ids_changes); }));
+    EXPECT_EQ(1U, std::size(ids_changes));
+    EXPECT_TRUE(std::empty(details.torrents()));
+}
+
+// A `DetailAll` fetch may have failed or been dropped during an outage; reconnecting fetches it again.
+TEST_F(AppTorrentDetailsTest, aReconnectReFetchesTheShownTorrentsDetails)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+
+    session_.reconnected();
+    auto const requests = take_requests(4U); // poller's 3 + details' DetailAll
+    auto const detail = std::ranges::find_if(requests, [](Request const& req) {
+        return req.method == "torrent_get"sv && req.fields == field_names(TorrentKeySet::DetailAll);
+    });
+    ASSERT_NE(std::end(requests), detail);
+    EXPECT_EQ((Ids{ 1 }), detail->ids);
+}
+
 // e.g. the view follows the main window's selection once the next session's torrents arrive
 TEST_F(AppTorrentDetailsTest, afterAStopTheNextSessionsTorrentsShowEvenWithAShownOnesId)
 {

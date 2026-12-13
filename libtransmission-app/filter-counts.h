@@ -42,7 +42,7 @@ class Prefs;
  *
  * It also settles the tracker filter, clearing it once its site is known to
  * be gone: other sites are listed without it, or every listed torrent's info
- * has arrived. Until then, e.g. at startup or while reconnecting, a site that
+ * has arrived. Until then, e.g. at startup or after a renumbering, a site that
  * isn't listed may only mean the torrents haven't loaded yet.
  */
 class FilterCounts

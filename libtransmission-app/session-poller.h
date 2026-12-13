@@ -27,7 +27,8 @@ struct PollIntervals {
 // recently active torrents, the stats and the info; once per `full_list` the
 // torrent poll asks for every torrent instead, so the list also learns of
 // removals and of torrents that never showed activity. A stopped session pauses the
-// timer, and a new session source or reconnect gets `refresh_now()`. Each `Session` owns one.
+// timer, and a new session source, a reconnect or a renumbering gets `refresh_now()`.
+// Each `Session` owns one.
 class SessionPoller
 {
 public:
@@ -52,6 +53,8 @@ public:
     void refresh_now();
 
 private:
+    friend class Session;
+
     void tick();
 
     Session& session_;
@@ -64,6 +67,7 @@ private:
 
     sigslot::scoped_connection source_changed_connection_;
     sigslot::scoped_connection reconnected_connection_;
+    sigslot::scoped_connection renumbered_connection_;
     sigslot::scoped_connection stopped_connection_;
 };
 

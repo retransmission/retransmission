@@ -134,7 +134,10 @@ TorrentDetails::TorrentDetails(Session& session, tr::TimerMaker& timer_maker)
     , torrents_connection_{ session.torrents().changed.connect_scoped(&TorrentDetails::on_torrents_changed, this) }
     , set_done_connection_{ session.torrent_set_done.connect_scoped(
           [this](Session::Tag const tag, Session::SetResult const& /*result*/) { on_set_done(tag); }) }
-    , stopped_connection_{ session.stopped.connect_scoped(&TorrentDetails::on_stopped, this) }
+    , reconnected_connection_{ session.reconnected.connect_scoped(
+          [this] { session_.refresh_torrents(ids_, TorrentKeySet::DetailAll); }) }
+    , stopped_connection_{ session.stopped.connect_scoped([this] { std::ignore = set_ids({}); }) }
+    , renumbered_connection_{ session.renumbered.connect_scoped([this] { std::ignore = set_ids({}); }) }
 {
     timer_->start_repeating(PollInterval);
 }
@@ -283,18 +286,6 @@ void TorrentDetails::on_set_done(Session::Tag const tag)
     }
 }
 
-void TorrentDetails::on_stopped()
-{
-    if (std::empty(ids_)) {
-        return; // the view shows nothing already
-    }
-
-    ids_.clear();
-    pending_.clear(); // a stopped session's sets are moot, and a late answer to one is ignored
-    files_.follow();
-    ids_changed();
-}
-
 void TorrentDetails::on_torrents_changed(TorrentList::Changes const& changes)
 {
     if (std::empty(ids_)) {
@@ -307,7 +298,7 @@ void TorrentDetails::on_torrents_changed(TorrentList::Changes const& changes)
     std::ranges::set_intersection(ids_, changes.edited, std::back_inserter(edited));
     session_.refresh_torrents(std::move(edited), TorrentKeySet::DetailInfo);
 
-    // a reconnect rebuilds the list with `MainAll`, so freshly inserted shown torrents need all detail fields
+    // a shown torrent that joins the list may have come with a list fetch, which carries no detail fields
     auto inserted = Ids{};
     auto const& list = session_.torrents();
     for (auto const row : changes.inserted) {

@@ -22,6 +22,7 @@
 #include "libtransmission/digest.h"
 #include "libtransmission/log.h"
 #include "libtransmission/quark.h"
+#include "libtransmission/serializer.h" // tr::serializer::to_value()
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/types.h"
 #include "libtransmission/variant.h"
@@ -85,6 +86,19 @@ std::vector<Torrent const*> TorrentList::find(std::span<tr_torrent_id_t const> c
     return torrents;
 }
 
+TorrentList::Ids TorrentList::ids_of(std::vector<tr_sha1_digest_t> hashes) const
+{
+    auto ids = Ids{};
+    std::ranges::sort(hashes);
+    for (auto const& entry : entries_) {
+        // a zero hash is how `Torrent::hash()` says it is unknown
+        if (auto const& hash = entry.torrent->hash(); hash != tr_sha1_digest_t{} && std::ranges::binary_search(hashes, hash)) {
+            ids.push_back(entry.id());
+        }
+    }
+    return ids;
+}
+
 TorrentList::Parsed TorrentList::parse_rows(tr_variant::Vector const& torrents)
 {
     auto parsed = Parsed{};
@@ -94,6 +108,7 @@ TorrentList::Parsed TorrentList::parse_rows(tr_variant::Vector const& torrents)
     // in table format, the first entry names the keys and each later one holds a torrent's values
     auto const* const header = !std::empty(torrents) ? torrents.front().get_if<tr_variant::Vector>() : nullptr;
     auto id_column = std::optional<size_t>{};
+    auto hash_column = std::optional<size_t>{};
     if (header != nullptr) {
         keys.reserve(std::size(*header));
         for (auto const& name : *header) {
@@ -101,6 +116,8 @@ TorrentList::Parsed TorrentList::parse_rows(tr_variant::Vector const& torrents)
             auto const key = name.value_if<std::string_view>().and_then(tr_quark_lookup).value_or(TR_KEY_NONE);
             if (key == TR_KEY_id) {
                 id_column = std::size(keys);
+            } else if (key == TR_KEY_hash_string) {
+                hash_column = std::size(keys);
             }
             keys.push_back(key);
         }
@@ -108,18 +125,27 @@ TorrentList::Parsed TorrentList::parse_rows(tr_variant::Vector const& torrents)
 
     for (auto const& item : std::span{ torrents }.subspan(header != nullptr ? 1U : 0U)) {
         auto id = std::optional<tr_torrent_id_t>{};
+        auto hash = std::optional<tr_sha1_digest_t>{};
 
         if (header != nullptr) {
-            auto const* const values = item.get_if<tr_variant::Vector>();
-            if (values != nullptr && id_column && *id_column < std::size(*values)) {
-                id = (*values)[*id_column].value_if<tr_torrent_id_t>();
+            if (auto const* const values = item.get_if<tr_variant::Vector>(); values != nullptr) {
+                auto const column = [values](std::optional<size_t> const index) {
+                    return index && *index < std::size(*values) ? &(*values)[*index] : nullptr;
+                };
+                if (auto const* const value = column(id_column); value != nullptr) {
+                    id = value->value_if<tr_torrent_id_t>();
+                }
+                if (auto const* const value = column(hash_column); value != nullptr) {
+                    hash = tr::serializer::to_value<tr_sha1_digest_t>(*value);
+                }
             }
         } else if (auto const* const map = item.get_if<tr_variant::Map>(); map != nullptr) {
             id = map->value_if<tr_torrent_id_t>(TR_KEY_id);
+            hash = tr::serializer::to_value<tr_sha1_digest_t>(*map, TR_KEY_hash_string);
         }
 
         if (id) {
-            rows.push_back({ .id = *id, .values = &item });
+            rows.push_back({ .id = *id, .values = &item, .hash = hash.value_or(tr_sha1_digest_t{}) });
         } else {
             ++n_skipped;
         }
@@ -128,6 +154,67 @@ TorrentList::Parsed TorrentList::parse_rows(tr_variant::Vector const& torrents)
     // duplicates become adjacent, still in response order, so the later row wins
     std::ranges::stable_sort(rows, {}, &Row::id);
     return parsed;
+}
+
+// An id names one torrent for as long as the session runs, even once that torrent is removed,
+// and the session gives each new torrent an id above every id it has given before. So a listed
+// torrent at a lower id is a new run's numbering. One at a higher id was removed and added again,
+// or a new run moved it there, which shows once a reply lists another torrent at its old id.
+// A hash is unknown on either side when a row didn't carry it.
+std::optional<TorrentList::Ids> TorrentList::moved(std::span<Row const> const rows) const
+{
+    if (std::empty(entries_)) {
+        return Ids{}; // e.g. the first fetch after a `clear()`
+    }
+
+    auto unlisted = std::vector<Row>{}; // the rows at unlisted ids or entries whose hash was unknown
+    auto iter = std::begin(entries_);
+    for (auto const& row : rows) {
+        if (row.hash == tr_sha1_digest_t{}) {
+            continue;
+        }
+
+        // both ascend by id, so a single step handles the common dense case before falling back to binary search
+        if (iter != std::end(entries_) && iter->id() < row.id) {
+            ++iter;
+            if (iter != std::end(entries_) && iter->id() < row.id) {
+                iter = std::ranges::lower_bound(iter, std::end(entries_), row.id, {}, &Entry::id);
+            }
+        }
+
+        auto const* const tor = iter != std::end(entries_) && iter->id() == row.id ? iter->torrent.get() : nullptr;
+        if (tor == nullptr || tor->hash() == tr_sha1_digest_t{}) {
+            unlisted.push_back(row);
+        } else if (tor->hash() != row.hash) {
+            return {};
+        }
+    }
+
+    auto ids = Ids{};
+    if (std::empty(unlisted)) {
+        return ids;
+    }
+
+    // one pass over the list: `find(hash)` per row is a linear search; `stable_sort` keeps the lowest id first per hash
+    std::ranges::stable_sort(unlisted, {}, &Row::hash);
+    for (auto const& entry : entries_) {
+        auto const& hash = entry.torrent->hash();
+        if (hash == tr_sha1_digest_t{}) {
+            continue;
+        }
+
+        auto const match = std::ranges::lower_bound(unlisted, hash, {}, &Row::hash);
+        if (match == std::end(unlisted) || match->hash != hash) {
+            continue;
+        }
+
+        if (match->id < entry.id()) {
+            return {};
+        }
+
+        ids.push_back(entry.id());
+    }
+    return ids;
 }
 
 void TorrentList::apply_rows(
@@ -302,17 +389,15 @@ void TorrentList::report_seed_ratio_prefs_change()
     }
 }
 
-void TorrentList::update(tr_variant::Map const& args, Coverage const coverage, time_t const now)
+bool TorrentList::update(tr_variant::Map const& args, Coverage const coverage, time_t const now)
 {
     TR_ASSERT(!updating_);
 
     auto const* const torrents = args.find_if<tr_variant::Vector>(TR_KEY_torrents);
     auto const* const removed = args.find_if<tr_variant::Vector>(TR_KEY_removed);
     if (torrents == nullptr && removed == nullptr) {
-        return;
+        return true;
     }
-
-    updating_ = true;
 
     // `removed` outranks a row for the same id: a session that is still closing a
     // removed torrent reports it both ways, and it is gone
@@ -330,7 +415,19 @@ void TorrentList::update(tr_variant::Map const& args, Coverage const coverage, t
     if (parsed.n_skipped != 0U) {
         tr_logAddWarn(fmt::format("Ignored {:d} torrent record(s) that had no usable id", parsed.n_skipped));
     }
-    std::erase_if(parsed.rows, [&removed_ids](Row const& row) { return std::ranges::binary_search(removed_ids, row.id); });
+    // against the list before any row applies or `removed` strips closing rows:
+    // a reply that shows a renumbering changes nothing
+    auto moved_ids = moved(parsed.rows);
+    if (!moved_ids) {
+        return false;
+    }
+    auto gone = std::move(*moved_ids);
+
+    if (!std::empty(removed_ids)) {
+        std::erase_if(parsed.rows, [&removed_ids](Row const& row) { return std::ranges::binary_search(removed_ids, row.id); });
+    }
+
+    updating_ = true;
 
     auto newcomers = std::vector<Entry>{};
     auto seen = std::vector<Seen>{};
@@ -338,7 +435,6 @@ void TorrentList::update(tr_variant::Map const& args, Coverage const coverage, t
     apply_rows(parsed.rows, parsed.keys, newcomers, seen);
     insert_runs(newcomers);
 
-    auto gone = Ids{};
     for (auto const id : removed_ids) {
         if (find(id) != nullptr) {
             gone.push_back(id);
@@ -359,6 +455,7 @@ void TorrentList::update(tr_variant::Map const& args, Coverage const coverage, t
     report(seen, std::move(gone), now);
 
     updating_ = false;
+    return true;
 }
 
 void TorrentList::remove(Ids ids)

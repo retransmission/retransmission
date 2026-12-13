@@ -64,12 +64,14 @@ public:
         Ids completed; // `left_until_done` reached zero after downloading something
         Ids edited; // the session's copy of the metainfo changed: `edit_date` moved, or the metadata arrived
         Ids need_info; // first seen without a name, e.g. a new magnet or a stats-only row; fetch their info
-        Ids removed; // the rows the response's `removed` named, plus those a complete response omitted
+        // the rows the response's `removed` named, those a complete response omitted,
+        // and those whose torrent a row lists under another id
+        Ids removed;
 
         [[nodiscard]] bool any() const noexcept;
     };
 
-    // a torrent the session has had longer than this is not `added`, so a startup or reconnect list is quiet
+    // a torrent the session has had longer than this is not `added`, so a startup or renumbering list is quiet
     static constexpr auto AddedWindow = time_t{ 60 };
 
     explicit TorrentList(Prefs const& prefs);
@@ -82,7 +84,12 @@ public:
     // Skips a row without a usable id, which also stops a complete response removing by absence,
     // and a row whose id `removed` names: the session is still closing it.
     // A slot must not call `update()` or `clear()`.
-    void update(tr_variant::Map const& args, Coverage coverage, time_t now);
+    // Returns false, changing nothing, if a row shows that the session renumbered its torrents, as a
+    // restarted daemon may: the row's id is listed with another info hash, or the row lists a listed
+    // torrent at a lower, unlisted id. The list then needs a `clear()` and a complete fetch. A row that
+    // lists a torrent at a higher, unlisted id, e.g. one removed and added again, replaces its old row:
+    // a session lists an info hash once.
+    bool update(tr_variant::Map const& args, Coverage coverage, time_t now);
 
     // for a removal this client asked for and the session confirmed; the rows are reported through
     // `changed` as `removed`, as a response naming them would
@@ -119,6 +126,10 @@ public:
 
     // the listed torrents among `ids`, in `ids` order
     [[nodiscard]] std::vector<Torrent const*> find(std::span<tr_torrent_id_t const> ids) const;
+
+    // The ids of the listed torrents among `hashes`, in id order.
+    // One pass over the list, where `find(hash)` for each hash searches all of it.
+    [[nodiscard]] Ids ids_of(std::vector<tr_sha1_digest_t> hashes) const;
 
     [[nodiscard]] std::optional<size_t> row_of(tr_torrent_id_t id) const noexcept;
 
@@ -161,6 +172,7 @@ private:
     struct Row {
         tr_torrent_id_t id = 0;
         tr_variant const* values = nullptr;
+        tr_sha1_digest_t hash = {}; // its `hash_string`, or zero as in `Torrent::hash()` if it carries no usable one
     };
 
     // what the update did to one torrent, by id: rows move before `changed` fires
@@ -177,6 +189,10 @@ private:
     };
 
     [[nodiscard]] static Parsed parse_rows(tr_variant::Vector const& torrents);
+
+    // the listed torrents that `rows` list at a higher, unlisted id;
+    // nullopt if `rows` show that the session renumbered its torrents, as `update()` says
+    [[nodiscard]] std::optional<Ids> moved(std::span<Row const> rows) const;
 
     // applies id-sorted `rows`; new torrents go to `newcomers`, not the list, so no row moves yet
     void apply_rows(

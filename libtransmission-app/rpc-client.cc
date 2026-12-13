@@ -150,7 +150,7 @@ bool RpcClient::fire(sigslot::signal<>& signal, uint64_t const generation)
     return is_stale(generation);
 }
 
-void RpcClient::report_network_response(uint64_t const generation, uint64_t const request, std::optional<RequestError> error)
+bool RpcClient::report_network_response(uint64_t const generation, uint64_t const request, std::optional<RequestError> error)
 {
     // e.g. a timeout that arrives after later requests got through says nothing about the connection now
     auto const is_network_error = error.has_value();
@@ -162,16 +162,14 @@ void RpcClient::report_network_response(uint64_t const generation, uint64_t cons
     }
 
     if (!is_network_error && fire(data_read_progress, generation)) {
-        return;
+        return false;
     }
 
     if (fire(network_response, generation)) {
-        return;
+        return false;
     }
 
-    if (reconnecting) {
-        reconnected();
-    }
+    return reconnecting;
 }
 
 RpcResponse RpcClient::unreachable_response(RequestError::Kind const kind)
@@ -304,43 +302,51 @@ void RpcClient::send_remote_request(std::string body, int64_t const id)
                         // Take no session id or RPC style: a 413 won't carry the headers below.
                         if (status == 413) {
                             result.error = RequestError{ .kind = RequestError::Kind::RequestTooLarge };
-                            report_network_response(generation, request);
-                            answer(id, std::move(result));
-                            return;
-                        }
-
-                        if (new_session_id) {
-                            session_id_ = *new_session_id;
-                        }
-
-                        if (is_tr5) {
-                            network_style_ = api_compat::Style::Tr5;
-                        }
-
-                        if (status == 409 && new_session_id) {
-                            // session id expired; we've captured the new one, so resend.
-                            // The server did answer, so an older request's late error stays stale.
-                            newest_answered_ = std::max(newest_answered_, request);
-                            send_remote_request(std::move(body), id);
-                            return;
-                        }
-
-                        // a handler may stop this client, e.g. to ask the user for credentials
-                        if (status == 401 && fire(auth_required, generation)) {
-                            return;
-                        }
-
-                        if (transport_error) {
-                            result.error = std::move(transport_error);
-                        } else if (parsed) {
-                            result = parse_response_data(*parsed);
                         } else {
-                            result.error = RequestError{ .kind = RequestError::Kind::UnexpectedReply, .http_status = status };
+                            if (new_session_id) {
+                                session_id_ = *new_session_id;
+                            }
+
+                            if (is_tr5) {
+                                network_style_ = api_compat::Style::Tr5;
+                            }
+
+                            if (status == 409 && new_session_id) {
+                                // session id expired; we've captured the new one, so resend.
+                                // The server did answer, so an older request's late error stays stale.
+                                newest_answered_ = std::max(newest_answered_, request);
+                                send_remote_request(std::move(body), id);
+                                return;
+                            }
+
+                            // a handler may stop this client, e.g. to ask the user for credentials
+                            if (status == 401 && fire(auth_required, generation)) {
+                                return;
+                            }
+
+                            if (transport_error) {
+                                result.error = std::move(transport_error);
+                            } else if (parsed) {
+                                result = parse_response_data(*parsed);
+                            } else {
+                                result.error = RequestError{ .kind = RequestError::Kind::UnexpectedReply,
+                                                             .http_status = status };
+                            }
                         }
 
                         auto const is_network_error = result.error && result.error->is_network_error();
-                        report_network_response(generation, request, is_network_error ? result.error : std::nullopt);
+                        auto const reconnecting = report_network_response(
+                            generation,
+                            request,
+                            is_network_error ? result.error : std::nullopt);
+                        if (is_stale(generation)) {
+                            return;
+                        }
+
                         answer(id, std::move(result));
+                        if (reconnecting && !is_stale(generation)) {
+                            reconnected();
+                        }
                     } catch (...) {
                         // if a signal handler threw before answer(), the request ends unanswered
                         pending_.erase(id);

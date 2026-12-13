@@ -38,4 +38,5 @@ private:
     Ui::RelocateDialog ui_ = {};
     sigslot::scoped_connection type_changed_connection_;
     sigslot::scoped_connection stopped_connection_;
+    sigslot::scoped_connection renumbered_connection_;
 };

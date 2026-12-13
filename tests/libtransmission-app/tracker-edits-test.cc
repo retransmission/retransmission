@@ -119,7 +119,7 @@ protected:
             kv(TR_KEY_trackers, trackers_of(list))));
     }
 
-    // Lists torrent `from` again as `to`, as a reconnected daemon may.
+    // Lists torrent `from` again as `to`, as a restarted daemon may.
     void renumber(tr_torrent_id_t const from, tr_torrent_id_t const to)
     {
         auto const tracker_list = std::string{ find(from)->tracker_list().sv() };
@@ -599,7 +599,7 @@ TEST_F(AppTrackerEditsTest, formEditOfTheSameListSendsNothing)
     EXPECT_TRUE(no_requests());
 }
 
-// A reconnected daemon may renumber its torrents: the form edits the one it opened with,
+// A restarted daemon may renumber its torrents: the form edits the one it opened with,
 // not whichever now has its id.
 TEST_F(AppTrackerEditsTest, formFollowsItsTorrentToANewId)
 {

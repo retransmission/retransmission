@@ -117,7 +117,7 @@ private:
 };
 
 // Add takes new URLs for its torrents; Edit takes one torrent's whole list.
-// Names torrents by info hash: after a reconnect, an id may name another torrent.
+// Names torrents by info hash: after a renumbering, an id may name another torrent.
 class TrackerTextForm
 {
 public:

@@ -186,8 +186,8 @@ public:
     sigslot::signal<DetailsParts> changed;
 
     // The shown torrents are others now: the view redraws all of itself, labels field included.
-    // Fires for a `set_ids()` that changes the ids, and when the session stops with torrents
-    // shown, since the next one renumbers its torrents. `files()` has followed by then.
+    // Fires for a `set_ids()` that changes the ids, and when the session stops or renumbers its
+    // torrents while some are shown, since their ids may name others then. `files()` has followed by then.
     // A slot may destroy this object.
     sigslot::signal<> ids_changed;
 
@@ -243,7 +243,6 @@ private:
     }
     void on_set_done(Session::Tag tag);
     void on_torrents_changed(TorrentList::Changes const& changes);
-    void on_stopped();
 
     Session& session_;
     Ids ids_;
@@ -259,7 +258,9 @@ private:
     std::unique_ptr<tr::Timer> const timer_;
     sigslot::scoped_connection torrents_connection_;
     sigslot::scoped_connection set_done_connection_;
+    sigslot::scoped_connection reconnected_connection_;
     sigslot::scoped_connection stopped_connection_;
+    sigslot::scoped_connection renumbered_connection_;
 };
 
 } // namespace tr::app

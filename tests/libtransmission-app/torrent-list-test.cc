@@ -318,6 +318,162 @@ TEST_F(AppTorrentListTest, findsATorrentByItsHash)
     EXPECT_EQ(list_.find(tr_sha1_digest_t{}), list_.find(1));
 }
 
+// --- renumbering
+
+namespace
+{
+
+auto constexpr AlphaHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"sv;
+auto constexpr BravoHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"sv;
+
+} // namespace
+
+// A restarted daemon may number its torrents anew, and a row's values are the torrent its id names now.
+TEST_F(AppTorrentListTest, aRowWhoseIdNamesAnotherTorrentChangesNothing)
+{
+    list_.update(
+        make_args(make_list(
+            make_row(1, kv(TR_KEY_name, "alpha"sv), kv(TR_KEY_hash_string, AlphaHash)),
+            make_row(2, kv(TR_KEY_name, "bravo"sv), kv(TR_KEY_hash_string, BravoHash)))),
+        Coverage::Complete,
+        Now);
+    recorder_.reset();
+
+    auto const renumbered = [] {
+        return make_list(
+            make_row(1, kv(TR_KEY_rate_download, 100), kv(TR_KEY_hash_string, BravoHash)),
+            make_row(3, kv(TR_KEY_rate_download, 100), kv(TR_KEY_hash_string, AlphaHash)));
+    };
+    EXPECT_FALSE(list_.update(make_args(renumbered()), Coverage::Partial, Now));
+    EXPECT_FALSE(list_.update(make_args(to_table(renumbered())), Coverage::Partial, Now));
+    EXPECT_FALSE(list_.update(make_args(renumbered()), Coverage::Complete, Now));
+
+    EXPECT_TRUE(std::empty(recorder_.lines));
+    EXPECT_EQ(ids_of(list_), (Ids{ 1, 2 }));
+    EXPECT_EQ("alpha"sv, list_.find(1)->name());
+    EXPECT_TRUE(list_.find(1)->download_speed().is_zero());
+}
+
+// A session lists an info hash once, e.g. a torrent removed and added again, before a poll reports
+// the removal: the old row goes.
+TEST_F(AppTorrentListTest, aRowThatListsATorrentUnderANewIdReplacesItsOldRow)
+{
+    list_.update(
+        make_args(make_list(
+            make_row(1, kv(TR_KEY_name, "alpha"sv), kv(TR_KEY_hash_string, AlphaHash)),
+            make_row(2, kv(TR_KEY_name, "bravo"sv), kv(TR_KEY_hash_string, BravoHash)))),
+        Coverage::Complete,
+        Now);
+    recorder_.reset();
+
+    EXPECT_TRUE(list_.update(
+        make_args(make_list(make_row(3, kv(TR_KEY_name, "alpha"sv), kv(TR_KEY_hash_string, AlphaHash)))),
+        Coverage::Partial,
+        Now));
+    EXPECT_EQ(ids_of(list_), (Ids{ 2, 3 }));
+    EXPECT_EQ(recorder_.last_changes().removed, (Ids{ 1 }));
+}
+
+// A session gives a torrent added again an id above its old one, so only a new run's numbering
+// lists a known torrent at a lower id, e.g. in the poll right after a restart, which holds only the
+// torrents active since.
+TEST_F(AppTorrentListTest, aKnownTorrentAtALowerIdIsARenumbering)
+{
+    auto constexpr CharlieHash = "cccccccccccccccccccccccccccccccccccccccc"sv;
+    list_.update(
+        make_args(make_list(
+            make_row(1, kv(TR_KEY_hash_string, AlphaHash)),
+            make_row(5, kv(TR_KEY_hash_string, BravoHash)),
+            make_row(9, kv(TR_KEY_hash_string, CharlieHash)))),
+        Coverage::Complete,
+        Now);
+    recorder_.reset();
+
+    EXPECT_FALSE(list_.update(make_args(make_list(make_row(3, kv(TR_KEY_hash_string, BravoHash)))), Coverage::Partial, Now));
+    EXPECT_TRUE(std::empty(recorder_.lines));
+    EXPECT_EQ(ids_of(list_), (Ids{ 1, 5, 9 }));
+}
+
+// e.g. another client adds torrent 1 again as 6, then this client adds torrent 7 and lists it first
+TEST_F(AppTorrentListTest, aTorrentAddedAgainBelowANewerOneIsNoRenumbering)
+{
+    list_.update(
+        make_args(make_list(make_row(1, kv(TR_KEY_hash_string, AlphaHash)), make_row(7, kv(TR_KEY_hash_string, BravoHash)))),
+        Coverage::Complete,
+        Now);
+
+    EXPECT_TRUE(list_.update(make_args(make_list(make_row(6, kv(TR_KEY_hash_string, AlphaHash)))), Coverage::Partial, Now));
+    EXPECT_EQ(ids_of(list_), (Ids{ 6, 7 }));
+}
+
+// The complete response removes the old id by its absence, so the torrent is listed once.
+TEST_F(AppTorrentListTest, aCompleteResponseMayListATorrentUnderAnotherId)
+{
+    list_.update(make_args(make_list(make_row(1, kv(TR_KEY_hash_string, AlphaHash)))), Coverage::Complete, Now);
+
+    EXPECT_TRUE(list_.update(make_args(make_list(make_row(3, kv(TR_KEY_hash_string, AlphaHash)))), Coverage::Complete, Now));
+    EXPECT_EQ(ids_of(list_), (Ids{ 3 }));
+}
+
+// e.g. a torrent removed and added again, which the session numbers anew
+TEST_F(AppTorrentListTest, aTorrentTheResponseRemovesMayComeBackUnderAnotherId)
+{
+    list_.update(make_args(make_list(make_row(1, kv(TR_KEY_hash_string, AlphaHash)))), Coverage::Complete, Now);
+
+    EXPECT_TRUE(
+        list_.update(make_args(make_list(make_row(3, kv(TR_KEY_hash_string, AlphaHash))), Ids{ 1 }), Coverage::Partial, Now));
+    EXPECT_EQ(ids_of(list_), (Ids{ 3 }));
+}
+
+TEST_F(AppTorrentListTest, aHashThatEitherSideLacksShowsNoRenumbering)
+{
+    seed({ 1 });
+
+    EXPECT_TRUE(list_.update(make_args(make_list(make_row(1, kv(TR_KEY_hash_string, AlphaHash)))), Coverage::Partial, Now));
+    EXPECT_EQ(list_.find(tr_sha1_from_string(AlphaHash).value_or(tr_sha1_digest_t{})), list_.find(1));
+
+    EXPECT_TRUE(list_.update(make_args(make_list(make_row(1, kv(TR_KEY_rate_download, 100)))), Coverage::Partial, Now));
+    EXPECT_FALSE(list_.find(1)->download_speed().is_zero());
+}
+
+TEST_F(AppTorrentListTest, aHashlessEntryLearningAnotherTorrentsHashDetectsRenumberingOrMove)
+{
+    list_.update(make_args(make_list(make_row(1), make_row(2, kv(TR_KEY_hash_string, AlphaHash)))), Coverage::Complete, Now);
+    recorder_.reset();
+
+    // lower id: renumbering
+    EXPECT_FALSE(list_.update(make_args(make_list(make_row(1, kv(TR_KEY_hash_string, AlphaHash)))), Coverage::Partial, Now));
+    EXPECT_TRUE(std::empty(recorder_.lines));
+    EXPECT_EQ(ids_of(list_), (Ids{ 1, 2 }));
+
+    // higher id: replaces the older entry instead of leaving duplicate hashes
+    list_.clear();
+    ASSERT_TRUE(list_.update(
+        make_args(make_list(make_row(1, kv(TR_KEY_hash_string, AlphaHash)), make_row(2))),
+        Coverage::Complete,
+        Now));
+    EXPECT_TRUE(list_.update(make_args(make_list(make_row(2, kv(TR_KEY_hash_string, AlphaHash)))), Coverage::Partial, Now));
+    EXPECT_EQ(ids_of(list_), (Ids{ 2 }));
+}
+
+TEST_F(AppTorrentListTest, aRemovedRowWithAConflictingHashShowsRenumbering)
+{
+    list_.update(
+        make_args(make_list(make_row(2, kv(TR_KEY_name, "alpha"sv), kv(TR_KEY_hash_string, AlphaHash)))),
+        Coverage::Complete,
+        Now);
+    recorder_.reset();
+
+    // same id, different hash
+    EXPECT_FALSE(
+        list_.update(make_args(make_list(make_row(2, kv(TR_KEY_hash_string, BravoHash))), Ids{ 2 }), Coverage::Partial, Now));
+    // lower unlisted id, same hash
+    EXPECT_FALSE(
+        list_.update(make_args(make_list(make_row(1, kv(TR_KEY_hash_string, AlphaHash))), Ids{ 1 }), Coverage::Partial, Now));
+    EXPECT_TRUE(std::empty(recorder_.lines));
+    EXPECT_EQ(ids_of(list_), (Ids{ 2 }));
+}
+
 // --- formats
 
 TEST_F(AppTorrentListTest, tableFormatMatchesObjectFormat)

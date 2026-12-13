@@ -31,6 +31,7 @@ private slots:
     }
 
     void closesWhenItsSessionStops();
+    void closesWhenItsSessionRenumbers();
 };
 
 // e.g. a switch to another session, whose torrent 1 is another torrent
@@ -46,6 +47,22 @@ void RelocateDialogTest::closesWhenItsSessionStops()
     dialog->show();
 
     session.stop();
+
+    QTRY_VERIFY(dialog.isNull());
+}
+
+void RelocateDialogTest::closesWhenItsSessionRenumbers()
+{
+    auto dir = QTemporaryDir{};
+    QVERIFY(dir.isValid());
+    auto prefs = tr::app::Prefs{ dir.path().toStdString() };
+    auto toolkit = QtToolkit{};
+    auto session = tr::app::Session{ dir.path().toStdString(), prefs, toolkit };
+
+    auto const dialog = QPointer<RelocateDialog>{ new RelocateDialog{ session, tr::app::TorrentList::Ids{ 1 } } };
+    dialog->show();
+
+    session.renumbered();
 
     QTRY_VERIFY(dialog.isNull());
 }
