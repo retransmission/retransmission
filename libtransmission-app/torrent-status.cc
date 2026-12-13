@@ -225,8 +225,8 @@ bool shows_time_left(Torrent const& tor)
 
 RemainingTime remaining_time(Torrent const& tor) noexcept
 {
-    if (tor.has_eta()) {
-        return { .phrase = RemainingTime::Phrase::Duration, .seconds = tor.eta() };
+    if (auto const eta = tor.eta()) {
+        return { .phrase = RemainingTime::Phrase::Duration, .seconds = *eta };
     }
 
     return { .phrase = RemainingTime::Phrase::Unknown };

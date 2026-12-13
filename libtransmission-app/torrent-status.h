@@ -141,7 +141,7 @@ struct RemainingTime {
 // while the torrent downloads, or seeds toward a ratio goal
 [[nodiscard]] bool shows_time_left(Torrent const& tor);
 
-// `Unknown` for every ETA without a duration, e.g. `TR_ETA_NOT_AVAIL` or `TR_ETA_UNKNOWN`
+// `Torrent::eta()`, or `Unknown` without one
 [[nodiscard]] RemainingTime remaining_time(Torrent const& tor) noexcept;
 
 // a client turns each part into text and joins a line's parts with its separator
