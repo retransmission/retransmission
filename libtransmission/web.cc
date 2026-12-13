@@ -646,7 +646,7 @@ public:
         } else if (!std::empty(curl_ca_bundle)) {
             (void)curl_easy_setopt(e, CURLOPT_CAINFO, curl_ca_bundle.c_str());
         } else {
-            // libcurl skips its CA cache when a CA path is set (OpenSSL before 8.23, GnuTLS),
+            // libcurl skips its CA cache when a CA path is set (GnuTLS, or OpenSSL in libcurl before 8.23),
             // so every new connection would reload the CA file. Trust the built-in CA file alone:
             // Debian and Ubuntu default to both, and update-ca-certificates writes the same CAs to each.
             if (curl_has_default_ca_file_and_path) {
@@ -666,7 +666,7 @@ public:
         } else if (!std::empty(curl_ca_bundle)) {
             (void)curl_easy_setopt(e, CURLOPT_PROXY_CAINFO, curl_ca_bundle.c_str());
         } else {
-            // HTTPS proxies get the same built-in CA file and path, and the same Windows cert stores, as servers do above
+            // HTTPS proxies trust the same CAs as servers above
             if (curl_has_default_ca_file_and_path) {
                 (void)curl_easy_setopt(e, CURLOPT_PROXY_CAPATH, nullptr);
             }
