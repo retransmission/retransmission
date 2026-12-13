@@ -413,12 +413,19 @@ public:
             std::function<bool(tr_piece_index_t)> const& peer_has_piece,
             std::function<bool(tr_block_index_t)> const& peer_has_active_request,
             size_t const max_endgame_duplicates,
-            uint64_t const peer_speed)
+            uint64_t const peer_speed,
+            Wishlist::EndgameDuplicates const endgame_duplicates)
         {
             // peers and speeds may have changed since the last call
             slow_peers_limit_.reset();
             slow_peers_.clear();
-            return wishlist_.next(n_wanted_blocks, peer_has_piece, peer_has_active_request, max_endgame_duplicates, peer_speed);
+            return wishlist_.next(
+                n_wanted_blocks,
+                peer_has_piece,
+                peer_has_active_request,
+                max_endgame_duplicates,
+                peer_speed,
+                endgame_duplicates);
         }
 
         [[nodiscard]] bool client_has_block(tr_block_index_t const block) const override
@@ -449,6 +456,23 @@ public:
             auto const n_requested = swarm_.peer_requesters.requested_block_count() +
                 swarm_.webseed_requesters.requested_block_count();
             return n_requested * TrBlockSize >= tor_.left_until_done();
+        }
+
+        // Endgame duplicates other than displacements add requests, which draw
+        // on the session-wide write budget, so below the refill threshold they
+        // are held back for first copies another torrent may be waiting for.
+        // With no other torrent downloading, nobody is: duplicates are then
+        // what frees the budget, since each copy that arrives cancels the
+        // slower ones. Displacing a slower requester cancels its request, so
+        // that is always allowed.
+        [[nodiscard]] Wishlist::EndgameDuplicates endgame_duplicates_allowed(std::optional<size_t> const spare) const
+        {
+            if (!spare || *spare >= tor_.session->request_refill_threshold_blocks() || !is_endgame() ||
+                !swarm_.is_another_torrent_downloading()) {
+                return Wishlist::EndgameDuplicates::Any;
+            }
+
+            return Wishlist::EndgameDuplicates::DisplacementsOnly;
         }
 
         [[nodiscard]] uint8_t count_active_requests(tr_block_index_t const block) const override
@@ -861,6 +885,17 @@ public:
     std::function<tr_port()> const get_client_advertised_port = [this] {
         return tor->session->advertisedPeerPort();
     };
+
+    // Whether another incomplete torrent has peers or webseeds to download
+    // from. O(torrents), so only asked when the write budget is short.
+    [[nodiscard]] bool is_another_torrent_downloading() const
+    {
+        return std::ranges::any_of(tor->session->torrents(), [this](tr_torrent const* const other) {
+            auto const* const other_swarm = other->swarm;
+            return other != tor && other->is_running() && !other->is_done() && other->client_can_download() &&
+                (!std::empty(other_swarm->peers) || other_swarm->webseed_requesters.requested_block_count() != 0U);
+        });
+    }
 
     // Whether peer_requesters and webseed_requesters match a full scan of
     // the requesters' bitfields. O(blocks * requesters): for debug builds
@@ -1514,7 +1549,8 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
 
     // Keep the session's in-flight data under its disk budget. Every
     // requester comes through here, so this is the one place to clamp.
-    if (auto const spare = torrent->session->spare_request_blocks(); spare) {
+    auto const spare = torrent->session->spare_request_blocks();
+    if (spare) {
         // Each peer asks for seconds of data, so many peers can want far more than the budget.
         // Capping each peer at its share keeps the first peer in a refill pass from taking every
         // spare block while the others run dry. Queued writes hold part of the budget, so only
@@ -1552,18 +1588,26 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
     // Endgame duplicates: no more than the peer delivers in about a second,
     // but always at least one. numwant above already holds the peer to its
     // share of the write budget, so this only narrows it further. None for
-    // a peer whose losing copy could not be cancelled.
+    // a peer whose losing copy could not be cancelled, and only displacements
+    // while another torrent needs the write budget (see endgame_duplicates_allowed()).
     auto const now_msec = tr_time_msec();
     auto const speed = peer->get_piece_speed(now_msec, tr_direction::PeerToClient).base_quantity();
     auto const max_duplicates = peer->can_cancel_requests() ? std::max(size_t{ 1U }, static_cast<size_t>(speed / TrBlockSize)) :
                                                               NoEndgameDuplicates;
+    auto const endgame_duplicates = max_duplicates != NoEndgameDuplicates ? controller->endgame_duplicates_allowed(spare) :
+                                                                            Wishlist::EndgameDuplicates::Any;
+    if (endgame_duplicates == Wishlist::EndgameDuplicates::DisplacementsOnly) {
+        // come back once the budget has room again
+        torrent->session->defer_requests();
+    }
 
     auto spans = controller->next(
         numwant,
         [peer](tr_piece_index_t p) { return peer->has_piece(p); },
         [peer](tr_block_index_t b) { return peer->active_requests().test(b) || peer->is_refill_excluded(b); },
         max_duplicates,
-        speed);
+        speed,
+        endgame_duplicates);
 
     if (max_duplicates != NoEndgameDuplicates && speed >= Wishlist::EndgameOutpaceMinMargin) {
         cancel_displaced_requests(*torrent->swarm, spans, peer, now_msec);

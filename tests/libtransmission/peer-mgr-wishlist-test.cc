@@ -744,6 +744,45 @@ TEST_F(PeerMgrWishlistTest, endgameStateMatchesActiveRequestsThroughRandomEvents
     }
 }
 
+TEST_F(PeerMgrWishlistTest, endgameDisplacementsOnlyAddNoNewDuplicates)
+{
+    static auto constexpr Slow = uint64_t{ 25U } * 1024U;
+    static auto constexpr Fast = uint64_t{ 4U } * 1024U * 1024U;
+    static auto constexpr DisplacementsOnly = Wishlist::EndgameDuplicates::DisplacementsOnly;
+
+    auto mediator = MockMediator{};
+    mediator.block_span_[0] = { .begin = 0, .end = 4 };
+    mediator.piece_replication_[0] = 3;
+    mediator.client_wants_piece_.insert(0);
+
+    // two slow peers hold blocks 0-1, only the first holds blocks 2-3
+    mediator.peer_requests_.emplace_back(4);
+    mediator.peer_requests_.emplace_back(4);
+    mediator.peer_requests_[0].set_span(0, 4);
+    mediator.peer_requests_[1].set_span(0, 2);
+    mediator.peer_speeds_ = { Slow, Slow };
+
+    auto wishlist = Wishlist{ mediator };
+    wishlist.on_sent_request({ .begin = 0, .end = 4 });
+    mediator.is_endgame_ = true;
+
+    // without displacements, blocks 2-3 would be new duplicates: none
+    EXPECT_TRUE(std::empty(wishlist.next(4, PeerHasAllPieces, {}, 4U, Slow, DisplacementsOnly)));
+
+    // a fast peer still displaces a slow requester of blocks 0-1, which
+    // costs no budget, but takes no new duplicate of blocks 2-3
+    auto const spans = wishlist.next(4, PeerHasAllPieces, {}, 4U, Fast, DisplacementsOnly);
+    ASSERT_EQ(1U, std::size(spans));
+    EXPECT_EQ(0U, spans[0].begin);
+    EXPECT_EQ(2U, spans[0].end);
+
+    // with any duplicates allowed it takes those too
+    auto const all = wishlist.next(4, PeerHasAllPieces, {}, 4U, Fast, Wishlist::EndgameDuplicates::Any);
+    ASSERT_EQ(1U, std::size(all));
+    EXPECT_EQ(0U, all[0].begin);
+    EXPECT_EQ(4U, all[0].end);
+}
+
 TEST_F(PeerMgrWishlistTest, outpacedSpeedLimitMatchesOutpaces)
 {
     for (

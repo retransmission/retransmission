@@ -328,19 +328,26 @@ public:
     // blocks back and forth on noise.
     static auto constexpr EndgameOutpaceMinMargin = uint64_t{ 64U } * 1024U;
 
+    // Which endgame duplicates a peer may take. Displacing a slower requester
+    // is budget-neutral, since that requester's request is cancelled; any
+    // other duplicate adds a request.
+    enum class EndgameDuplicates : uint8_t { DisplacementsOnly, Any };
+
     // the next blocks that we should request from a peer.
     // `max_endgame_duplicates` caps how many endgame duplicates (blocks some
     // other peer is already requesting) the peer may hold in total, counting
     // the ones it already holds; 0 limits it to unrequested blocks. `peer_speed`
     // (bytes/s) lets the peer take a block that is already at the two-requester
     // cap from a much slower requester; the caller is then expected to cancel
-    // that slower requester's request.
+    // that slower requester's request. `endgame_duplicates` can limit the
+    // peer to such displacements.
     [[nodiscard]] std::vector<tr_block_span_t> next(
         size_t n_wanted_blocks,
         std::function<bool(tr_piece_index_t)> const& peer_has_piece,
         std::function<bool(tr_block_index_t)> const& peer_has_active_request = {},
         size_t max_endgame_duplicates = std::numeric_limits<size_t>::max(),
-        uint64_t peer_speed = 0U);
+        uint64_t peer_speed = 0U,
+        EndgameDuplicates endgame_duplicates = EndgameDuplicates::Any);
 
     // whether a peer at `peer_speed` should displace a requester at `slowest_speed`
     [[nodiscard]] static constexpr bool outpaces(uint64_t const peer_speed, uint64_t const slowest_speed) noexcept
@@ -362,13 +369,15 @@ private:
         size_t n_max,
         std::function<bool(tr_piece_index_t)> const& peer_has_piece,
         std::function<bool(tr_block_index_t)> const& peer_has_active_request,
-        uint64_t peer_speed) const;
+        uint64_t peer_speed,
+        EndgameDuplicates endgame_duplicates) const;
 
     [[nodiscard]] bool is_endgame_pick(
         Candidate const& candidate,
         tr_block_index_t block,
         std::function<bool(tr_block_index_t)> const& peer_has_active_request,
-        std::optional<uint64_t> outpaced_limit) const;
+        std::optional<uint64_t> outpaced_limit,
+        EndgameDuplicates endgame_duplicates) const;
 
     // Endgame duplicates (blocks with a second requester) this peer already
     // holds, counted up to `max` since the caller only needs to know whether
