@@ -363,6 +363,13 @@ struct tr_torrent {
         return has_block(block) || blocks_pending_write_.contains(block) || blocks_awaiting_hash_.contains(block);
     }
 
+    // Blocks has_block_or_pending() counts but has_block() does not yet:
+    // still in left_until_done(), though no longer requested from anyone.
+    [[nodiscard]] size_t count_pending_blocks() const noexcept
+    {
+        return std::size(blocks_pending_write_) + std::size(blocks_awaiting_hash_);
+    }
+
     [[nodiscard]] auto has_blocks(tr_block_span_t span) const
     {
         return completion_.has_blocks(span);

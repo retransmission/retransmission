@@ -968,4 +968,35 @@ TEST_F(PeerMgrEndgameTest, onlyPeersThatCanCancelGetDuplicates)
     EXPECT_EQ(1U, countOffered(tor, 0U, FakePeer::Cancel::Possible));
     EXPECT_EQ(2U, countOffered(tor, FastSpeed, FakePeer::Cancel::Possible));
 }
+
+TEST_F(PeerMgrEndgameTest, blocksPendingWriteCountAsCoveredForEndgame)
+{
+    static auto constexpr Seed = uint32_t{ 1U };
+    static auto constexpr NWorkers = size_t{ 1U };
+    static auto constexpr Paused = true;
+    static auto constexpr Unpaused = false;
+
+    auto* const tor = partialTorrent();
+    ASSERT_NE(nullptr, tor);
+    startThreadlessDiskIo(Seed, NWorkers);
+
+    auto const sock = connectUnchokingSeed(tor, PortA);
+    ASSERT_FALSE(HasFatalFailure());
+    ASSERT_TRUE(waitForRequestsTo(tor, PortA, 2U));
+
+    // disk writes queue up instead of finishing
+    blockingRunInSessionThread([this] { tr::detail::set_workers_paused(session_->local_data, Paused); });
+
+    // A delivers block 0, which waits to be written
+    auto piece = std::string(8U, '\0'); // piece index 0, offset 0
+    piece.append(TrBlockSize, '\0');
+    sendAll(sock, makeMessage(7U, piece)); // Piece
+    ASSERT_TRUE(waitForRequestsTo(tor, PortA, 1U));
+
+    // Only block 1 is requested, half of what is left, but block 0 is
+    // pending: that's endgame, so another peer may duplicate block 1.
+    EXPECT_EQ(1U, countOffered(tor, 0U, FakePeer::Cancel::Possible));
+
+    blockingRunInSessionThread([this] { tr::detail::set_workers_paused(session_->local_data, Unpaused); });
+}
 } // namespace tr::test
