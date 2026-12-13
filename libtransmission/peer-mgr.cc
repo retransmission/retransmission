@@ -1455,6 +1455,9 @@ void cancel_displaced_requests(
         }
     }
 }
+
+// Wishlist::next()'s max_endgame_duplicates for "unrequested blocks only"
+auto constexpr NoEndgameDuplicates = size_t{ 0U };
 } // namespace
 
 // NOLINTNEXTLINE(misc-const-correctness)
@@ -1507,10 +1510,12 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
 
     // Endgame duplicates: no more than the peer delivers in about a second,
     // but always at least one. numwant above already holds the peer to its
-    // share of the write budget, so this only narrows it further.
+    // share of the write budget, so this only narrows it further. None for
+    // a peer whose losing copy could not be cancelled.
     auto const now_msec = tr_time_msec();
     auto const speed = peer->get_piece_speed(now_msec, tr_direction::PeerToClient).base_quantity();
-    auto const max_duplicates = std::max(size_t{ 1U }, static_cast<size_t>(speed / TrBlockSize));
+    auto const max_duplicates = peer->can_cancel_requests() ? std::max(size_t{ 1U }, static_cast<size_t>(speed / TrBlockSize)) :
+                                                              NoEndgameDuplicates;
 
     auto spans = controller->next(
         numwant,
@@ -1519,7 +1524,7 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
         max_duplicates,
         speed);
 
-    if (speed >= Wishlist::EndgameOutpaceMinMargin) {
+    if (max_duplicates != NoEndgameDuplicates && speed >= Wishlist::EndgameOutpaceMinMargin) {
         cancel_displaced_requests(*torrent->swarm, spans, peer, now_msec);
     }
 
