@@ -13,7 +13,8 @@
 //
 //     transport-benchmark [--transport tcp|utp|both] [--size-mib N] [--seconds N] [--sample-ms N]
 //                         [--repeat N] [--timeout SECONDS] [--listen ADDRESS:PORT | --connect ADDRESS:PORT]
-//                         [--idle-seconds N] [--receiver-address ADDRESS]
+//                         [--idle-seconds N] [--receiver-address ADDRESS] [--peers N]
+//                         [--receive-buffer BYTES] [--udp-gro on|off] [--burst-ms N --burst-kib N]
 //
 // --listen and --connect split the two ends across two processes, normally on two hosts, to measure
 // through real network cards. The --listen side receives and the --connect side sends; start the
@@ -28,6 +29,21 @@
 // --receiver-address ADDRESS binds the receiving session to that loopback address instead of 127.0.0.1,
 // so a caller can tell the two directions apart: transport-link.py sends only the data through its
 // bottleneck queue, and the ACKs back on a path of their own.
+//
+// --peers N sends to N receiving sessions at once, one connection each, as a seed serves N peers.
+// Each receives --size-mib, each on a UDP socket of its own; the result row counts them together.
+// It needs both ends in one process.
+//
+// These receiver options make the receiving sockets behave like a peer other than our own:
+// - --receive-buffer BYTES sets SO_RCVBUF on each receiving session's UDP sockets, as setsockopt() takes
+//   it: Linux doubles it and caps it at net.core.rmem_max. 106496 gives Linux's default of 212992.
+// - --udp-gro off turns UDP_GRO off on them (Linux only), so a segmented send arrives as one queued
+//   datagram per segment, as it does for a peer that doesn't coalesce its reads.
+// Each prints the resulting buffer size on stderr.
+//
+// --burst-ms N --burst-kib K sends in bursts: every N ms the sender may queue K KiB more, and what it
+// doesn't queue before the next tick is not carried over. This is how a peer with a download limit
+// takes data: its window opens once a period, and the sender's congestion window goes out at once.
 //
 // --idle-seconds N measures what the sessions cost with nothing to send: it sleeps N seconds before the
 // first connection, and again after each transfer with the connection still open. Each sleep prints
@@ -65,6 +81,11 @@
 #include <netinet/in.h>
 #include <sys/resource.h> // getrusage()
 #include <sys/socket.h>
+#include <unistd.h> // sysconf()
+#endif
+
+#ifdef __linux__
+#include <netinet/udp.h> // UDP_GRO
 #endif
 
 #include <event2/util.h>
@@ -111,6 +132,11 @@ struct Options {
     std::optional<tr_socket_address> connect; // send to a --listen on another host
     std::chrono::seconds idle = {}; // zero: no idle measurement
     tr_address receiver_address = loopbackIpv4(); // with both ends in one process
+    int peers = 1; // receiving sessions, with both ends in one process
+    std::optional<int> receive_buffer; // SO_RCVBUF of the receiving sessions' UDP sockets
+    bool udp_gro = true; // false: UDP_GRO off on those sockets
+    std::chrono::milliseconds burst_interval = {}; // zero: no bursts
+    uint64_t burst_bytes = 0;
 };
 
 struct Result {
@@ -130,6 +156,10 @@ struct Transfer {
     std::shared_ptr<tr_peerIo> receiver;
 
     uint64_t bytes_queued = 0; // sender thread only
+    // With --burst-ms: what the sender may still queue before the next tick (sender thread only).
+    std::chrono::milliseconds burst_interval = {};
+    uint64_t burst_bytes = 0;
+    std::optional<uint64_t> burst_left;
     std::atomic<uint64_t> bytes_received = 0;
     std::optional<Clock::time_point> first_byte_at; // receiver thread only; with --connect, the first write
     Clock::time_point last_byte_at;
@@ -197,12 +227,23 @@ void refill(tr_peerIo* const io, Transfer& transfer)
     }
 
     auto space = io->get_write_buffer_space(tr_time_msec());
-    while (space > 0U && transfer.bytes_queued < transfer.total_bytes && transfer.unreceived() < MaxUnreceived) {
-        auto const n = std::min<uint64_t>(
-            { ChunkSize, space, transfer.total_bytes - transfer.bytes_queued, MaxUnreceived - transfer.unreceived() });
+    auto const burst_left = [&transfer] {
+        return transfer.burst_left.value_or(UINT64_MAX);
+    };
+    while (
+        space > 0U && transfer.bytes_queued < transfer.total_bytes && transfer.unreceived() < MaxUnreceived &&
+        burst_left() > 0U) {
+        auto const n = std::min<uint64_t>({ ChunkSize,
+                                            space,
+                                            transfer.total_bytes - transfer.bytes_queued,
+                                            MaxUnreceived - transfer.unreceived(),
+                                            burst_left() });
         io->write_bytes(std::data(Chunk), n, true /*is_piece_data*/);
         transfer.bytes_queued += n;
         space -= n;
+        if (transfer.burst_left) {
+            *transfer.burst_left -= n;
+        }
     }
 }
 
@@ -268,12 +309,21 @@ void startSender(tr_session* const session, Transfer& transfer, std::shared_ptr<
 {
     transfer.sender = std::move(io);
     transfer.sender->set_callbacks(onSenderReadable, onSenderWrote, onError, &transfer);
+    auto const bursting = transfer.burst_interval > std::chrono::milliseconds::zero();
+    if (bursting) {
+        transfer.burst_left = transfer.burst_bytes;
+    }
     refill(transfer.sender.get(), transfer);
 
     // Write callbacks alone leave the buffer empty once a bandwidth period's budget is spent,
-    // so also refill on a timer, as peer-msgs does on its pulse.
-    transfer.refill_timer = session->timerMaker().create([&transfer] { refill(transfer.sender.get(), transfer); });
-    transfer.refill_timer->start_repeating(RefillInterval);
+    // so also refill on a timer, as peer-msgs does on its pulse. With bursts, the timer opens each burst.
+    transfer.refill_timer = session->timerMaker().create([&transfer] {
+        if (transfer.burst_left) {
+            transfer.burst_left = transfer.burst_bytes;
+        }
+        refill(transfer.sender.get(), transfer);
+    });
+    transfer.refill_timer->start_repeating(bursting ? transfer.burst_interval : RefillInterval);
 }
 
 void startReceiver(tr_session* const session, Transfer& transfer, std::shared_ptr<tr_peer_socket> socket)
@@ -284,23 +334,31 @@ void startReceiver(tr_session* const session, Transfer& transfer, std::shared_pt
 }
 
 #ifdef WITH_UTP
-// The receiving session's µTP accepts go to the benchmark instead of its peer manager.
-Transfer* utp_transfer = nullptr;
+// The receiving sessions' µTP accepts go to the benchmark instead of their peer managers: each to the
+// transfer in its session's slot. run() lists every receiving session before any connects, and each
+// slot is then set and read only on its own session's thread.
+std::vector<std::pair<tr_session*, Transfer*>> utp_transfers;
+
+[[nodiscard]] Transfer*& utpTransfer(tr_session const* const session)
+{
+    return std::ranges::find(utp_transfers, session, &std::pair<tr_session*, Transfer*>::first)->second;
+}
 
 uint64 onUtpAccept(utp_callback_arguments* const args)
 {
     auto* const session = static_cast<tr_session*>(utp_context_get_userdata(args->context));
+    auto* const transfer = utpTransfer(session);
     auto storage = sockaddr_storage{};
     auto len = socklen_t{ sizeof(storage) };
     utp_getpeername(args->socket, reinterpret_cast<sockaddr*>(&storage), &len);
     auto const address = tr_socket_address::from_sockaddr(reinterpret_cast<sockaddr const*>(&storage));
     // A second connection, such as a scan of the --listen port, would replace the measured one.
-    if (utp_transfer == nullptr || utp_transfer->receiver || !address) {
+    if (transfer == nullptr || transfer->receiver || !address) {
         utp_close(args->socket);
         return 0;
     }
 
-    startReceiver(session, *utp_transfer, tr_peer_socket_utp::create(*address, args->socket, session->timerMaker()));
+    startReceiver(session, *transfer, tr_peer_socket_utp::create(*address, args->socket, session->timerMaker()));
     return 0;
 }
 
@@ -502,6 +560,64 @@ private:
 #endif
 }
 
+#ifndef _WIN32
+// Applies --receive-buffer and --udp-gro to the UDP sockets that `session` bound to `bound4` and `bound6`
+// at its peer port. tr_udp_core keeps its sockets to itself, so they are found among the process's.
+void tuneReceiveSockets(tr_session* const session, tr_address const& bound4, tr_address const& bound6, Options const& options)
+{
+    if (!options.receive_buffer && options.udp_gro) {
+        return;
+    }
+    auto const port = tr_port::from_host(tr_sessionGetPeerPort(session));
+    auto const fail = [](std::string_view const call) {
+        auto const error_code = errno;
+        return std::runtime_error{ fmt::format("{}: {} ({})", call, std::strerror(error_code), error_code) };
+    };
+    auto const open_max = sysconf(_SC_OPEN_MAX);
+    // RLIM_INFINITY reads as -1; the session's sockets are among the first few hundred.
+    auto const fd_end = open_max > 0 ? std::min(open_max, long{ 65536 }) : long{ 65536 };
+    auto tuned = 0;
+    for (int fd = 0; fd < fd_end; ++fd) {
+        auto type = int{};
+        auto type_len = socklen_t{ sizeof(type) };
+        auto storage = sockaddr_storage{};
+        auto len = socklen_t{ sizeof(storage) };
+        if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &type_len) != 0 || type != SOCK_DGRAM ||
+            getsockname(fd, reinterpret_cast<sockaddr*>(&storage), &len) != 0) {
+            continue;
+        }
+        auto const at = tr_socket_address::from_sockaddr(reinterpret_cast<sockaddr const*>(&storage));
+        if (!at || (*at != tr_socket_address{ bound4, port } && *at != tr_socket_address{ bound6, port })) {
+            continue;
+        }
+        if (options.receive_buffer &&
+            setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &*options.receive_buffer, sizeof(*options.receive_buffer)) != 0) {
+            throw fail("setsockopt(SO_RCVBUF)");
+        }
+#ifdef UDP_GRO
+        if (int const off = 0; !options.udp_gro && setsockopt(fd, IPPROTO_UDP, UDP_GRO, &off, sizeof(off)) != 0) {
+            throw fail("setsockopt(UDP_GRO)");
+        }
+#endif
+        auto rcvbuf = int{};
+        auto rcvbuf_len = socklen_t{ sizeof(rcvbuf) };
+        if (getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcvbuf, &rcvbuf_len) != 0) {
+            throw fail("getsockopt(SO_RCVBUF)");
+        }
+        fmt::print(
+            stderr,
+            "receiver {}: SO_RCVBUF {} bytes, UDP_GRO {}\n",
+            at->display_name(),
+            rcvbuf,
+            options.udp_gro ? "on" : "off");
+        ++tuned;
+    }
+    if (tuned == 0) {
+        throw std::runtime_error{ fmt::format("found no UDP socket on port {} to set up", port.host()) };
+    }
+}
+#endif
+
 // Sleeps for --idle-seconds and prints the process's CPU time and voluntary context switches
 // (wake-ups of its threads) over that time, per second. parseOptions() rejects --idle-seconds on Windows.
 void measureIdle([[maybe_unused]] std::string_view const phase, [[maybe_unused]] Options const& options)
@@ -577,16 +693,17 @@ void stopReceiver(tr_session* const session, Transfer& transfer)
             transfer.receiver.reset();
         }
 #ifdef WITH_UTP
-        utp_transfer = nullptr;
+        utpTransfer(session) = nullptr;
 #endif
     });
 }
 
-// Waits for the transfer to finish, or for --seconds to pass, printing samples on the way.
-// Returns an error message, or an empty string on success.
+// Waits for every transfer to finish, or for --seconds to pass, printing samples on the way.
+// `done` holds each transfer's future, in the same order. Returns the first error message, or an
+// empty string on success.
 [[nodiscard]] std::string wait(
-    Transfer& transfer,
-    std::future<std::string>& done,
+    std::vector<Transfer*> const& transfers,
+    std::vector<std::future<std::string>>& done,
     std::string_view const transport,
     Clock::time_point const started,
     Options const& options)
@@ -596,22 +713,40 @@ void stopReceiver(tr_session* const session, Transfer& transfer)
     auto next_sample = started + options.sample_interval;
     auto sampled_at = started;
     auto sampled_bytes = uint64_t{};
+    auto const sum = [&transfers](auto const& bytes) {
+        auto total = uint64_t{};
+        for (auto const* const transfer : transfers) {
+            total += bytes(*transfer);
+        }
+        return total;
+    };
 
     if (sampling) {
         auto const since_epoch = std::chrono::system_clock::now() - (Clock::now() - started);
         fmt::print("started {} {:.3f}\n", transport, std::chrono::duration<double>{ since_epoch.time_since_epoch() }.count());
     }
 
+    // A future is valid until its result is taken.
+    auto const pending = [&done] {
+        return std::ranges::find_if(done, [](auto const& future) { return future.valid(); });
+    };
     for (;;) {
         auto const wake = sampling ? std::min(next_sample, deadline) : deadline;
-        if (done.wait_until(wake) == std::future_status::ready) {
-            return done.get();
+        for (
+            auto next = pending(); next != std::end(done) && next->wait_until(wake) == std::future_status::ready;
+            next = pending()) {
+            if (auto error = next->get(); !std::empty(error)) {
+                return error;
+            }
+        }
+        if (pending() == std::end(done)) {
+            return {};
         }
 
         if (auto const now = Clock::now(); sampling && now >= next_sample) {
             // A late wakeup makes one longer sample; the ticks it overslept are skipped, since
             // samples taken back to back would cover almost no time and read as a stall.
-            auto const bytes = transfer.bytes_received.load();
+            auto const bytes = sum([](Transfer const& transfer) { return transfer.bytes_received.load(); });
             auto const seconds = std::chrono::duration<double>{ now - sampled_at }.count();
             fmt::print(
                 "sample {} {:.3f} {:.3f}\n",
@@ -626,73 +761,106 @@ void stopReceiver(tr_session* const session, Transfer& transfer)
             }
         }
 
-        if (Clock::now() >= deadline) {
+        if (auto const now = Clock::now(); now >= deadline) {
             if (options.duration) {
-                transfer.ended.emplace(transfer.bytes_received.load(), Clock::now());
-                transfer.finish({});
-                return done.get(); // an error that came in after wait_until() returned wins
+                for (auto* const transfer : transfers) {
+                    transfer->ended.emplace(transfer->bytes_received.load(), now);
+                    transfer->finish({});
+                }
+                // an error that came in after wait_until() returned wins
+                for (auto next = pending(); next != std::end(done); next = pending()) {
+                    if (auto error = next->get(); !std::empty(error)) {
+                        return error;
+                    }
+                }
+                return {};
             }
-            return "timed out after " + std::to_string(transfer.delivered()) + " bytes";
+            return "timed out after " + std::to_string(sum([](Transfer const& transfer) { return transfer.delivered(); })) +
+                " bytes";
         }
     }
 }
 
 [[nodiscard]] std::optional<Result> measure(
     Session const& sender,
-    Session const& receiver,
+    std::vector<std::unique_ptr<Session>> const& receivers,
     std::string_view const transport,
     Options const& options)
 {
-    auto transfer = Transfer{};
-    transfer.total_bytes = options.duration ? UINT64_MAX : options.size_mib * 1024U * 1024U;
-    auto done = transfer.done.get_future();
+    auto transfers = std::vector<std::unique_ptr<Transfer>>{};
+    auto done = std::vector<std::future<std::string>>{};
+    for (size_t i = 0; i < std::size(receivers); ++i) {
+        auto& transfer = *transfers.emplace_back(std::make_unique<Transfer>());
+        transfer.total_bytes = options.duration ? UINT64_MAX : options.size_mib * 1024U * 1024U;
+        transfer.burst_interval = options.burst_interval;
+        transfer.burst_bytes = options.burst_bytes;
+        done.emplace_back(transfer.done.get_future());
+    }
+    auto const connected = [&transfers] {
+        return std::ranges::all_of(transfers, [](auto const& transfer) { return transfer->receiver || transfer->finished; });
+    };
 
     auto const cpu_started = processCpuSeconds();
     auto const started = Clock::now();
 
-    auto listener = std::optional<Listener>{};
+    auto listeners = std::vector<std::unique_ptr<Listener>>{};
     if (transport == "tcp"sv) {
-        listener.emplace(tr_socket_address{ options.receiver_address, tr_port{} });
-        runBlocking(sender.get(), [&] {
-            auto* const session = sender.get();
-            if (auto io = tr_peerIo::new_outgoing(
-                    session,
-                    &session->top_bandwidth_,
-                    listener->address(),
-                    InfoHash,
-                    false /*seed*/,
-                    false /*utp*/)) {
-                startSender(session, transfer, std::move(io));
-            }
-        });
-        auto const deadline = Clock::now() + options.timeout;
-        while (transfer.sender && !transfer.receiver && !transfer.finished && Clock::now() < deadline) {
-            runBlocking(receiver.get(), [&] {
-                if (auto incoming = tr_netAccept(receiver.get(), listener->sock()); incoming) {
-                    auto& [socket_address, sock] = *incoming;
-                    startReceiver(receiver.get(), transfer, tr_peer_socket_tcp::create(*receiver.get(), socket_address, sock));
+        for (auto& transfer : transfers) {
+            auto const& listener = listeners.emplace_back(
+                std::make_unique<Listener>(tr_socket_address{ options.receiver_address, tr_port{} }));
+            runBlocking(sender.get(), [&] {
+                auto* const session = sender.get();
+                if (auto io = tr_peerIo::new_outgoing(
+                        session,
+                        &session->top_bandwidth_,
+                        listener->address(),
+                        InfoHash,
+                        false /*seed*/,
+                        false /*utp*/)) {
+                    startSender(session, *transfer, std::move(io));
                 }
             });
+        }
+        auto const deadline = Clock::now() + options.timeout;
+        while (
+            std::ranges::all_of(transfers, [](auto const& transfer) { return transfer->sender != nullptr; }) && !connected() &&
+            Clock::now() < deadline) {
+            for (size_t i = 0; i < std::size(transfers); ++i) {
+                auto& transfer = *transfers[i];
+                auto* const session = receivers[i]->get();
+                runBlocking(session, [&] {
+                    if (transfer.receiver) {
+                        return;
+                    }
+                    if (auto incoming = tr_netAccept(session, listeners[i]->sock()); incoming) {
+                        auto& [socket_address, sock] = *incoming;
+                        startReceiver(session, transfer, tr_peer_socket_tcp::create(*session, socket_address, sock));
+                    }
+                });
+            }
             std::this_thread::sleep_for(1ms);
         }
     } else {
 #ifdef WITH_UTP
-        runBlocking(receiver.get(), [&] {
-            utp_transfer = &transfer;
-            utp_set_callback(receiver.get()->utp_context, UTP_ON_ACCEPT, onUtpAccept);
-        });
-        auto const port = tr_port::from_host(tr_sessionGetPeerPort(receiver.get()));
-        runBlocking(sender.get(), [&] {
-            auto* const session = sender.get();
-            if (auto io = tr_peerIo::new_outgoing_utp(
-                    session,
-                    &session->top_bandwidth_,
-                    tr_socket_address{ options.receiver_address, port },
-                    InfoHash,
-                    false /*seed*/)) {
-                startSender(session, transfer, std::move(io));
-            }
-        });
+        for (size_t i = 0; i < std::size(transfers); ++i) {
+            auto* const session = receivers[i]->get();
+            runBlocking(session, [&] {
+                utpTransfer(session) = transfers[i].get();
+                utp_set_callback(session->utp_context, UTP_ON_ACCEPT, onUtpAccept);
+            });
+            auto const port = tr_port::from_host(tr_sessionGetPeerPort(session));
+            runBlocking(sender.get(), [&] {
+                auto* const sending = sender.get();
+                if (auto io = tr_peerIo::new_outgoing_utp(
+                        sending,
+                        &sending->top_bandwidth_,
+                        tr_socket_address{ options.receiver_address, port },
+                        InfoHash,
+                        false /*seed*/)) {
+                    startSender(sending, *transfers[i], std::move(io));
+                }
+            });
+        }
 #else
         fmt::print(stderr, "this build has no µTP support\n");
         return {};
@@ -700,34 +868,56 @@ void stopReceiver(tr_session* const session, Transfer& transfer)
     }
 
     auto error = std::string{};
-    if (!transfer.sender) {
+    if (!std::ranges::all_of(transfers, [](auto const& transfer) { return transfer->sender != nullptr; })) {
         error = "couldn't open the outgoing connection";
     } else {
-        error = wait(transfer, done, transport, started, options);
+        auto waiting = std::vector<Transfer*>{};
+        for (auto const& transfer : transfers) {
+            waiting.push_back(transfer.get());
+        }
+        error = wait(waiting, done, transport, started, options);
     }
     auto const cpu_seconds = processCpuSeconds() - cpu_started;
 
     if (std::empty(error) && options.idle > std::chrono::seconds::zero()) {
-        // The connection stays open with nothing to send.
-        runBlocking(sender.get(), [&] { transfer.refill_timer.reset(); });
+        // The connections stay open with nothing to send.
+        runBlocking(sender.get(), [&] {
+            for (auto& transfer : transfers) {
+                transfer->refill_timer.reset();
+            }
+        });
         measureIdle(std::string{ transport } + "-connected", options);
     }
 
-    stopSender(sender.get(), transfer);
-    stopReceiver(receiver.get(), transfer);
+    for (size_t i = 0; i < std::size(transfers); ++i) {
+        stopSender(sender.get(), *transfers[i]);
+        stopReceiver(receivers[i]->get(), *transfers[i]);
+    }
 
-    if (transferFailed(transport, transfer, std::move(error), "received nothing"sv)) {
+    // The error, if any, is the whole run's; each transfer must also have received something.
+    if (transferFailed(transport, *transfers.front(), std::move(error), "received nothing"sv) ||
+        std::ranges::any_of(transfers, [transport](auto const& transfer) {
+            return transferFailed(transport, *transfer, {}, "received nothing"sv);
+        })) {
         return {};
     }
 
     auto const seconds = [](auto const from, auto const to) {
         return std::chrono::duration<double>{ to - from }.count();
     };
+    auto bytes = uint64_t{};
+    auto first_byte_at = *transfers.front()->first_byte_at;
+    auto last_byte_at = Clock::time_point{};
+    for (auto const& transfer : transfers) {
+        bytes += transfer->ended ? transfer->ended->first : transfer->bytes_received.load();
+        first_byte_at = std::min(first_byte_at, *transfer->first_byte_at);
+        last_byte_at = std::max(last_byte_at, transfer->ended ? transfer->ended->second : transfer->last_byte_at);
+    }
     return Result{
         .transport = transport,
-        .bytes = transfer.ended ? transfer.ended->first : transfer.bytes_received.load(),
-        .connect_seconds = seconds(started, *transfer.first_byte_at),
-        .transfer_seconds = seconds(*transfer.first_byte_at, transfer.ended ? transfer.ended->second : transfer.last_byte_at),
+        .bytes = bytes,
+        .connect_seconds = seconds(started, first_byte_at),
+        .transfer_seconds = seconds(first_byte_at, last_byte_at),
         .cpu_seconds = cpu_seconds,
     };
 }
@@ -746,13 +936,14 @@ auto constexpr ConnectDelay = 1s;
 {
     auto transfer = Transfer{};
     transfer.total_bytes = options.size_mib * 1024U * 1024U;
-    auto done = transfer.done.get_future();
+    auto done = std::vector<std::future<std::string>>{};
+    done.emplace_back(transfer.done.get_future());
     auto* const session = receiver.get();
 
 #ifdef WITH_UTP
     if (transport == "utp"sv) {
         runBlocking(session, [&] {
-            utp_transfer = &transfer;
+            utpTransfer(session) = &transfer;
             utp_set_callback(session->utp_context, UTP_ON_ACCEPT, onUtpAccept);
         });
     }
@@ -780,7 +971,7 @@ auto constexpr ConnectDelay = 1s;
     if (!transfer.connected) {
         error = fmt::format("nothing connected within {} s", AcceptWait.count());
     } else {
-        error = wait(transfer, done, transport, Clock::now(), options);
+        error = wait({ &transfer }, done, transport, Clock::now(), options);
     }
     stopReceiver(session, transfer);
 
@@ -808,7 +999,10 @@ auto constexpr ConnectDelay = 1s;
     auto transfer = Transfer{};
     transfer.total_bytes = options.size_mib * 1024U * 1024U;
     transfer.remote_receiver = true;
-    auto done = transfer.done.get_future();
+    transfer.burst_interval = options.burst_interval;
+    transfer.burst_bytes = options.burst_bytes;
+    auto done = std::vector<std::future<std::string>>{};
+    done.emplace_back(transfer.done.get_future());
     auto* const session = sender.get();
 
     std::this_thread::sleep_for(ConnectDelay);
@@ -826,7 +1020,7 @@ auto constexpr ConnectDelay = 1s;
     if (!transfer.sender) {
         error = "couldn't open the outgoing connection";
     } else {
-        error = wait(transfer, done, transport, started, options);
+        error = wait({ &transfer }, done, transport, started, options);
     }
     auto const ended = Clock::now();
     auto const cpu_ended = processCpuSeconds();
@@ -880,12 +1074,23 @@ auto constexpr ConnectDelay = 1s;
             options.idle = std::chrono::seconds{ seconds };
         } else if (auto address = tr_address::from_string(value); arg == "--receiver-address"sv && address) {
             options.receiver_address = *address;
+        } else if (auto peers = int{}; arg == "--peers"sv && parse_number(value, peers)) {
+            options.peers = peers;
+        } else if (auto bytes = int{}; arg == "--receive-buffer"sv && parse_number(value, bytes)) {
+            options.receive_buffer = bytes;
+        } else if (arg == "--udp-gro"sv && (value == "on"sv || value == "off"sv)) {
+            options.udp_gro = value == "on"sv;
+        } else if (arg == "--burst-ms"sv && parse_number(value, msec)) {
+            options.burst_interval = std::chrono::milliseconds{ msec };
+        } else if (auto kib = uint64_t{}; arg == "--burst-kib"sv && parse_number(value, kib)) {
+            options.burst_bytes = kib * 1024U;
         } else {
             fmt::print(
                 stderr,
                 "usage: {} [--transport tcp|utp|both] [--size-mib N] [--seconds N] [--sample-ms N] [--repeat N] "
                 "[--timeout SECONDS] [--listen ADDRESS:PORT | --connect ADDRESS:PORT] [--idle-seconds N] "
-                "[--receiver-address ADDRESS]\n",
+                "[--receiver-address ADDRESS] [--peers N] [--receive-buffer BYTES] [--udp-gro on|off] "
+                "[--burst-ms N --burst-kib N]\n",
                 argv[0]);
             return {};
         }
@@ -907,6 +1112,33 @@ auto constexpr ConnectDelay = 1s;
         fmt::print(stderr, "--receiver-address needs both ends in one process\n");
         return {};
     }
+    if ((options.listen || options.connect) && options.peers > 1) {
+        fmt::print(stderr, "--peers needs both ends in one process\n");
+        return {};
+    }
+    if (options.connect && (options.receive_buffer || !options.udp_gro)) {
+        fmt::print(stderr, "--receive-buffer and --udp-gro set up the receiving end: give them to --listen\n");
+        return {};
+    }
+    if ((options.burst_interval > std::chrono::milliseconds::zero()) != (options.burst_bytes > 0U)) {
+        fmt::print(stderr, "--burst-ms and --burst-kib go together\n");
+        return {};
+    }
+    if (options.listen && options.burst_bytes > 0U) {
+        fmt::print(stderr, "--burst-ms sets up the sending end: give it to --connect\n");
+        return {};
+    }
+#ifdef _WIN32
+    if (options.receive_buffer || !options.udp_gro) {
+        fmt::print(stderr, "--receive-buffer and --udp-gro are not available on Windows\n");
+        return {};
+    }
+#elif !defined(UDP_GRO)
+    if (!options.udp_gro) {
+        fmt::print(stderr, "--udp-gro needs UDP_GRO, which only Linux has\n");
+        return {};
+    }
+#endif
     if (options.duration && options.idle > std::chrono::seconds::zero()) {
         fmt::print(stderr, "--idle-seconds needs a --size-mib run: --seconds ends with bytes still in flight\n");
         return {};
@@ -939,6 +1171,18 @@ int run(int argc, char** argv)
     auto failed = false;
     if (options->listen) {
         auto const receiver = Session{ root / "receiver", Bind::Listen, *options->listen };
+#ifndef _WIN32
+        // --listen binds the one address it is given; its other family keeps the wildcard.
+        auto const& listen_address = options->listen->address();
+        tuneReceiveSockets(
+            receiver.get(),
+            listen_address.is_ipv4() ? listen_address : *tr_address::from_string("0.0.0.0"sv),
+            listen_address.is_ipv4() ? *tr_address::from_string("::"sv) : listen_address,
+            *options);
+#endif
+#ifdef WITH_UTP
+        utp_transfers.emplace_back(receiver.get(), nullptr);
+#endif
         auto listener = std::optional<Listener>{};
         if (std::ranges::find(options->transports, "tcp"sv) != std::end(options->transports)) {
             listener.emplace(*options->listen);
@@ -975,10 +1219,31 @@ int run(int argc, char** argv)
         }
     } else {
         auto const sender = Session{ root / "sender", Bind::Loopback, { loopbackIpv4(), {} } };
-        auto const receiver = Session{ root / "receiver", Bind::Loopback, { options->receiver_address, {} } };
+        auto receivers = std::vector<std::unique_ptr<Session>>{};
+        for (int i = 0; i < options->peers; ++i) {
+            auto const& receiver = receivers.emplace_back(
+                std::make_unique<Session>(
+                    root / fmt::format("receiver-{}", i),
+                    Bind::Loopback,
+                    tr_socket_address{ options->receiver_address, {} }));
+#ifndef _WIN32
+            // As Session binds them: the given address, and its family's other loopback.
+            auto const& address = options->receiver_address;
+            tuneReceiveSockets(
+                receiver->get(),
+                address.is_ipv4() ? address : loopbackIpv4(),
+                address.is_ipv4() ? *tr_address::from_string("::1"sv) : address,
+                *options);
+#endif
+#ifdef WITH_UTP
+            utp_transfers.emplace_back(receiver->get(), nullptr);
+#endif
+        }
 #ifdef WITH_UTP
         useThreadSafeUtpClock(sender.get());
-        useThreadSafeUtpClock(receiver.get());
+        for (auto const& receiver : receivers) {
+            useThreadSafeUtpClock(receiver->get());
+        }
 #endif
 
         measureIdle("unconnected", *options);
@@ -986,7 +1251,7 @@ int run(int argc, char** argv)
         // Alternate transports so slow drift on the host affects both alike.
         for (int round = 0; round < options->repeat && !failed; ++round) {
             for (auto const transport : options->transports) {
-                if (auto result = measure(sender, receiver, transport, *options)) {
+                if (auto result = measure(sender, receivers, transport, *options)) {
                     results.emplace_back(*result);
                 } else {
                     failed = true;

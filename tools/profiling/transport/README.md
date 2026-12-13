@@ -14,6 +14,7 @@ repository root.
 | whether µTP yields to the link and keeps queueing delay low | `transport-link.py --choke` |
 | where the CPU time goes | `transport-link.py --perf` |
 | whether a branch is faster or slower than `main` | `transport-compare.py` |
+| how a seed's sends fare against peers with small buffers that take data in bursts | `transport-benchmark --peers` with the receiver options |
 
 ## Example: checking a µTP change
 
@@ -110,6 +111,26 @@ compare the middle of several `--repeat` runs:
 
 ```sh
 taskset -c 2 $B --transport both --size-mib 1024 --repeat 5
+```
+
+Our receiver reads into a 4 MiB socket buffer with `UDP_GRO` on, and it takes
+data as fast as it comes. Most peers do not: libtorrent keeps Linux's default
+212,992-byte buffer, reads each datagram on its own, and with a download limit
+opens its window once a period, so the sender's whole congestion window
+arrives at once. These options make the receiving side behave that way:
+
+| Option | Effect |
+|---|---|
+| `--peers N` | N receiving sessions, one connection and one UDP socket each, as a seed serving N peers |
+| `--receive-buffer BYTES` | `SO_RCVBUF` on the receivers' UDP sockets; Linux doubles it, so 106496 gives its default |
+| `--udp-gro off` | each segment of a segmented send is queued as a datagram of its own (Linux only) |
+| `--burst-ms N --burst-kib K` | the sender may queue K KiB every N ms, and loses what it does not queue in time |
+
+Each receiver prints its resulting buffer size on stderr. For 4 peers at
+120 Mbit/s each:
+
+```sh
+$B --transport utp --size-mib 512 --peers 4 --receive-buffer 106496 --udp-gro off --burst-ms 100 --burst-kib 1464
 ```
 
 µTP exists to move data in the background without slowing the user's other
