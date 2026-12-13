@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef> // std::byte
 #include <cstdint> // uint32_t, uint64_t
 #include <cstring> // for std::memcpy()
@@ -12,6 +13,7 @@
 #include <deque>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -87,6 +89,11 @@ protected:
             return {};
         }
 
+        [[nodiscard]] std::string_view bind_interface() const override
+        {
+            return bind_interface_;
+        }
+
         // Mock DNS lookup that only resolves localhost
         [[nodiscard]] std::optional<tr_socket_address> dns_lookup(
             tr_address_type const ip_protocol,
@@ -94,6 +101,7 @@ protected:
             uint16_t const service,
             std::string_view /*log_name*/) const override
         {
+            ++n_dns_lookups_;
             auto const is_localhost = name == "localhost"sv;
             auto const port = tr_port::from_host(service);
             switch (ip_protocol) {
@@ -148,6 +156,11 @@ protected:
         };
 
         std::deque<Sent> sent_;
+
+        std::string bind_interface_;
+
+        // dns_lookup() runs on the announcer's lookup threads
+        mutable std::atomic<size_t> n_dns_lookups_ = 0U;
 
         std::unique_ptr<event_base, void (*)(event_base*)> const event_base_;
     };
@@ -483,6 +496,27 @@ TEST_F(AnnouncerUdpTest, reconnectsAfterResetConnections)
     response.reset();
     announcer->scrape(request, [&response](tr_scrape_response const& resp) { response = resp; });
     std::ignore = parseConnectionRequest(waitForAnnouncerToSendMessage(mediator));
+}
+
+// A "blocked" binding refuses the request socket, but not the system resolver.
+TEST_F(AnnouncerUdpTest, doesNotLookUpTrackersWhileBlocked)
+{
+    auto mediator = MockMediator{};
+    mediator.bind_interface_ = "blocked";
+    auto announcer = tr_announcer_udp::create(mediator);
+    auto upkeep_timer = createUpkeepTimer(mediator, announcer);
+
+    auto [request, expected_response] = buildSimpleScrapeRequestAndResponse();
+    announcer->scrape(request, [](tr_scrape_response const& /*response*/) {});
+
+    // let the upkeep timer run a few times
+    std::ignore = tr::test::waitFor(mediator.eventBase(), [] { return false; }, 1s);
+    EXPECT_EQ(0U, mediator.n_dns_lookups_.load());
+    EXPECT_TRUE(std::empty(mediator.sent_));
+
+    mediator.bind_interface_.clear();
+    std::ignore = parseConnectionRequest(waitForAnnouncerToSendMessage(mediator));
+    EXPECT_NE(0U, mediator.n_dns_lookups_.load());
 }
 
 TEST_F(AnnouncerUdpTest, canDestructCleanlyEvenWhenBusy)

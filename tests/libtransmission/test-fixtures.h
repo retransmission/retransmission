@@ -579,6 +579,12 @@ protected:
             [this] { return session_->udp_core_ ? session_->udp_core_->socket4() : TR_BAD_SOCKET; });
     }
 
+    // whether the session has a DHT, read on the session thread
+    [[nodiscard]] bool hasDht()
+    {
+        return blockingRunInSessionThread([this] { return session_->dht_ != nullptr; });
+    }
+
     // Waits for `test` to hold, checking it on the session thread,
     // which owns the torrent state that tests wait on.
     [[nodiscard]] bool waitForInSessionThread(std::function<bool()> const& test, std::chrono::milliseconds::rep const msec)

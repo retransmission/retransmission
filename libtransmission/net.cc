@@ -139,6 +139,19 @@ unsigned tr_net_interface_index(std::string_view const bind_interface)
     return if_nametoindex(std::string{ name }.c_str());
 }
 
+bool tr_net_interface_refuses_sockets(std::string_view const bind_interface)
+{
+    if (tr_net_interface_is_default(bind_interface)) {
+        return false;
+    }
+
+#ifdef __APPLE__
+    return tr_net_interface_index(bind_interface) == 0U;
+#else
+    return true;
+#endif
+}
+
 #ifdef __APPLE__
 namespace
 {

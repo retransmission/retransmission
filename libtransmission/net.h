@@ -532,6 +532,11 @@ struct tr_session;
 // empty, blocked, or names an interface that doesn't exist
 [[nodiscard]] unsigned tr_net_interface_index(std::string_view bind_interface);
 
+// true when tr_netSetSocketInterface() would refuse every socket for
+// `bind_interface`: it is blocked, names a missing interface, or names
+// an interface on a platform that can't bind to one
+[[nodiscard]] bool tr_net_interface_refuses_sockets(std::string_view bind_interface);
+
 [[nodiscard]] bool tr_netSetSocketInterface(
     tr_socket_t sock,
     tr_address_type type,

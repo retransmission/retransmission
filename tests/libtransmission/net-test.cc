@@ -1133,6 +1133,21 @@ TEST_F(NetTest, interfaceIndex)
 #endif
 }
 
+TEST_F(NetTest, interfaceRefusesSockets)
+{
+    EXPECT_FALSE(tr_net_interface_refuses_sockets(""sv));
+    EXPECT_FALSE(tr_net_interface_refuses_sockets(" "sv));
+    EXPECT_TRUE(tr_net_interface_refuses_sockets("blocked"sv));
+    EXPECT_TRUE(tr_net_interface_refuses_sockets("tr-no-such-interface"sv));
+
+#if defined(__APPLE__)
+    EXPECT_FALSE(tr_net_interface_refuses_sockets(" lo0 "sv));
+#elif defined(__linux__)
+    // only macOS binds sockets to an interface by name
+    EXPECT_TRUE(tr_net_interface_refuses_sockets("lo"sv));
+#endif
+}
+
 TEST_F(NetTest, missingInterfaceWarnsOncePerOutage)
 {
 #ifndef __APPLE__

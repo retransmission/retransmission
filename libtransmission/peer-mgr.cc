@@ -2558,6 +2558,12 @@ void tr_peerMgr::reconnect_pulse()
     // if we're over the per-session peer limits, cull some peers
     enforceSessionPeerLimit(session->peerLimit(), torrents_);
 
+    // A dial the binding refuses would count against the peer as unreachable,
+    // and that penalty would outlast the outage: the peer pool survives a rebind.
+    if (tr_net_interface_refuses_sockets(session->bind_interface())) {
+        return;
+    }
+
     // try to make new peer connections
     make_new_peer_connections();
 }

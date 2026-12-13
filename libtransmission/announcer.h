@@ -142,6 +142,10 @@ public:
         virtual ~Mediator() noexcept = default;
         virtual void sendto(void const* buf, size_t buflen, sockaddr const* addr, socklen_t addrlen) = 0;
         [[nodiscard]] virtual std::optional<tr_address> announce_ip() const = 0;
+
+        // the session's bind_interface setting; empty means normal OS routing
+        [[nodiscard]] virtual std::string_view bind_interface() const = 0;
+
         [[nodiscard]] virtual std::optional<tr_socket_address> dns_lookup(
             tr_address_type ip_protocol,
             std::string_view name,

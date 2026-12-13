@@ -952,7 +952,9 @@ void tr_session::apply_network_bindings(
         }
     }
 
-    if (!new_settings.dht_enabled) {
+    // a "blocked" binding refuses the DHT's sockets, but not the system
+    // resolver its bootstrap lookups use, so don't create one
+    if (!new_settings.dht_enabled || tr_net_interface_is_blocked(new_settings.bind_interface)) {
         dht_.reset();
     } else if (!dht_) {
         dht_ = tr_dht::create(dht_mediator_, advertisedPeerPort(), udp_core_->socket4(), udp_core_->socket6());

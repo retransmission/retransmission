@@ -421,8 +421,10 @@ struct tau_tracker {
         for (ipp_t ipp = 0; ipp < NUM_TR_AF_INET_TYPES; ++ipp) {
             auto const ipp_enum = static_cast<tr_address_type>(ipp);
 
-            // update the addr if our lookup is past its shelf date
-            if (auto& dns = addr_pending_dns_[ipp]; !dns && addr_expires_at_[ipp] <= now) {
+            // update the addr if our lookup is past its shelf date.
+            // A "blocked" binding refuses the request sockets, but not the system resolver.
+            if (auto& dns = addr_pending_dns_[ipp];
+                !dns && addr_expires_at_[ipp] <= now && !tr_net_interface_is_blocked(mediator_.bind_interface())) {
                 addr_[ipp].reset();
                 dns = std::async(std::launch::async, [this, ipp_enum] {
                     return mediator_.dns_lookup(ipp_enum, host_lookup, port.host(), log_name());

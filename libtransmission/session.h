@@ -160,6 +160,11 @@ private:
             return tr_address::from_string(session_.announceIP());
         }
 
+        [[nodiscard]] std::string_view bind_interface() const override
+        {
+            return session_.settings_.bind_interface;
+        }
+
     private:
         tr_session& session_;
     };

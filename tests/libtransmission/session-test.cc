@@ -16,11 +16,13 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include <event2/http.h>
+#include <event2/util.h>
 
 #include <fmt/format.h>
 
@@ -34,6 +36,8 @@
 #include <libtransmission/crypto-utils.h>
 #include <libtransmission/file-utils.h> // tr_file_read(), tr_file_save()
 #include <libtransmission/file.h>
+#include <libtransmission/net.h>
+#include <libtransmission/peer-mgr.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/session-id.h>
 #include <libtransmission/session.h>
@@ -801,6 +805,90 @@ TEST_F(SessionTest, interfaceChangeRestartsTrafficCounts)
     EXPECT_TRUE(stopped.contains(fmt::format("uploaded={:d}&", Uploaded))) << stopped;
     EXPECT_TRUE(started.contains("uploaded=0&"sv)) << started;
 #endif
+}
+
+// A "blocked" binding refuses the DHT's sockets, but not the resolver its bootstrap uses.
+TEST_F(SessionTest, hasNoDhtWhileBlocked)
+{
+    tr_sessionSetBindInterface(session_, "blocked"sv);
+    tr_sessionSetDHTEnabled(session_, true);
+    EXPECT_FALSE(hasDht());
+
+    tr_sessionSetBindInterface(session_, ""sv);
+    EXPECT_TRUE(waitFor([this] { return hasDht(); }, 5s));
+
+    tr_sessionSetDHTEnabled(session_, false);
+}
+
+// A dial the binding refuses must not count against the peer,
+// so a known peer is dialed as soon as the binding works again.
+TEST_F(SessionTest, dialsKnownPeersRightAfterBlocked)
+{
+    // a peer that accepts connections but never answers a handshake
+    struct Listener {
+        Listener()
+            : sock{ socket(AF_INET, SOCK_STREAM, 0) }
+        {
+        }
+
+        Listener(Listener const&) = delete;
+        Listener(Listener&&) = delete;
+        Listener& operator=(Listener const&) = delete;
+        Listener& operator=(Listener&&) = delete;
+
+        ~Listener()
+        {
+            if (is_valid_socket(sock)) {
+                tr_net_close_socket(sock);
+            }
+        }
+
+        // true if a dial was waiting to be accepted
+        [[nodiscard]] bool was_dialed() const
+        {
+            auto const peer = accept(sock, nullptr, nullptr);
+            if (!is_valid_socket(peer)) {
+                return false;
+            }
+            tr_net_close_socket(peer);
+            return true;
+        }
+
+        tr_socket_t const sock;
+    };
+
+    auto const listener = Listener{};
+    auto sin = sockaddr_in{};
+    sin.sin_family = AF_INET;
+    sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    auto sinlen = socklen_t{ sizeof(sin) };
+    if (!is_valid_socket(listener.sock) || bind(listener.sock, reinterpret_cast<sockaddr*>(&sin), sinlen) != 0 ||
+        listen(listener.sock, 8) != 0 || getsockname(listener.sock, reinterpret_cast<sockaddr*>(&sin), &sinlen) != 0) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+    ASSERT_EQ(0, evutil_make_socket_nonblocking(listener.sock));
+    auto const peer = tr_socket_address::from_sockaddr(reinterpret_cast<sockaddr*>(&sin));
+    ASSERT_TRUE(peer);
+
+    // the listener answers TCP dials only
+    tr_sessionSetUTPEnabled(session_, false);
+    tr_sessionSetBindInterface(session_, "blocked"sv);
+
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    ASSERT_NE(nullptr, tor);
+    tr_torrentStartNow(tor);
+    // only a local source may name a loopback peer
+    EXPECT_EQ(1U, blockingRunInSessionThread([tor, &peer] {
+                  auto const pex = tr_pex{ *peer };
+                  return tr_peerMgrAddPex(tor, TR_PEER_FROM_LPD, std::span{ &pex, 1U });
+              }));
+
+    // let several reconnect pulses go by with the peer as a candidate
+    ASSERT_TRUE(blockingRunInSessionThread([tor] { return tor->is_running(); }));
+    EXPECT_FALSE(waitFor([&listener] { return listener.was_dialed(); }, 3s));
+
+    tr_sessionSetBindInterface(session_, ""sv);
+    EXPECT_TRUE(waitFor([&listener] { return listener.was_dialed(); }, 5s));
 }
 
 TEST_F(SessionTest, statsRatioHasNoDataUntilBytesMove)
