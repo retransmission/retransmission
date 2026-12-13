@@ -817,8 +817,10 @@ private:
     // `torrent_get` for `scope`, applied to `torrents_`; `on_done` runs after the apply
     void fetch_torrents(TorrentKeySet keys, TorrentScope const& scope, RpcClient::ResponseFunc on_done = {});
 
-    // sends `method` for `scope`, then fetches `MainStats` for it
-    void send_torrent_verb(tr_quark method, TorrentScope scope);
+    // sends `method` for `scope`, then fetches `MainStats` for it.
+    // Not an overload of `send_torrent_verb()`: `{}` also makes a `TorrentScope`,
+    // so GCC 12 finds `send_torrent_verb(method, {})` ambiguous.
+    void send_torrent_verb_to(tr_quark method, TorrentScope scope);
 
     // `add` if a prompt can ask about it. Else nullopt, after `drop_duplicate()` for a torrent that
     // `torrents()` already has, or a failure in `add_report_` for a local file that isn't a torrent.

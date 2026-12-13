@@ -786,7 +786,7 @@ void Session::on_torrents_changed(TorrentList::Changes const& changes)
 
 // --- verbs
 
-void Session::send_torrent_verb(tr_quark const method, TorrentScope scope)
+void Session::send_torrent_verb_to(tr_quark const method, TorrentScope scope)
 {
     auto params = tr_variant::Map{ 1U };
     scope.add_to(params);
@@ -801,13 +801,13 @@ void Session::send_torrent_verb(tr_quark const method, TorrentScope scope)
 void Session::send_torrent_verb(tr_quark const method, Ids ids)
 {
     if (auto scope = TorrentScope::of(std::move(ids))) {
-        send_torrent_verb(method, std::move(*scope));
+        send_torrent_verb_to(method, std::move(*scope));
     }
 }
 
 void Session::send_torrent_verb_to_all(tr_quark const method)
 {
-    send_torrent_verb(method, TorrentScope::all());
+    send_torrent_verb_to(method, TorrentScope::all());
 }
 
 void Session::remove_torrents(Ids ids, bool const delete_local_data)
