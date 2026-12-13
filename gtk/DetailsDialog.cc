@@ -1480,6 +1480,10 @@ void TrackersDialog::on_response(int const response)
     case TrackerTextForm::Submitted::Unchanged:
         close();
         break;
+
+    case TrackerTextForm::Submitted::NotListed:
+        gtr_show_error(*this, _("Couldn't save the tracker list"));
+        break;
     }
 }
 

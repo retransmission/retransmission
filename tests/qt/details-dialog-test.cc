@@ -6,11 +6,18 @@
 #include <cstdint> // int64_t
 #include <ctime>
 #include <memory>
+#include <vector>
 
+#include <QAbstractButton>
 #include <QAbstractItemView>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QLineEdit>
 #include <QObject>
+#include <QPlainTextEdit>
+#include <QPointer>
+#include <QPushButton>
 #include <QString>
 #include <QTemporaryDir>
 #include <QTabWidget>
@@ -42,6 +49,7 @@ private slots:
     void theOptionsTabTakesNoEditsWhileItShowsNoTorrent();
     void pickingARatioLimitShowsItsSpinAtOnce();
     void closingWithARenameOpenLeavesTheFileTreeAlone();
+    void aTrackerDialogKeepsItsTextWhileItsTorrentIsNotListed();
 
 private:
     // a session that is never started, whose list holds torrent 1
@@ -50,9 +58,12 @@ private:
             : prefs{ dir.path().toStdString() }
             , session{ dir.path().toStdString(), prefs, toolkit }
         {
+            using namespace std::literals;
             session.torrents().update(
                 make_args(make_list(make_row(
                     1,
+                    kv(TR_KEY_name, "alpha"sv),
+                    kv(TR_KEY_hash_string, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"sv),
                     kv(TR_KEY_seed_ratio_mode, int64_t{ TR_RATIOLIMIT_GLOBAL }),
                     kv(TR_KEY_files, make_list(make_file_row("alpha/one", 10)))))),
                 tr::app::TorrentList::Coverage::Partial,
@@ -121,6 +132,36 @@ void DetailsDialogTest::closingWithARenameOpenLeavesTheFileTreeAlone()
 
     // closes the editor and the dialog with it, while shown
     dialog.reset();
+}
+
+// e.g. while the list is fetched anew after the daemon renumbered its torrents
+void DetailsDialogTest::aTrackerDialogKeepsItsTextWhileItsTorrentIsNotListed()
+{
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    auto dialog = DetailsDialog{ client->session, client->prefs };
+    dialog.setIds({ 1 });
+
+    auto& add_button = child<QAbstractButton>(dialog, QStringLiteral("addTrackerButton"));
+    QTRY_VERIFY(add_button.isEnabled());
+    add_button.click();
+    auto const trackers_dialog = QPointer<QDialog>{ dialog.findChild<QDialog*>(QStringLiteral("TrackersDialog")) };
+    QVERIFY(!trackers_dialog.isNull());
+    QVERIFY(trackers_dialog->isVisible());
+
+    auto const typed = QStringLiteral("https://tracker.example/announce");
+    auto& text = child<QPlainTextEdit>(*trackers_dialog, QStringLiteral("trackerList"));
+    text.setPlainText(typed);
+
+    client->session.torrents().update(
+        make_args({}, std::vector<tr_torrent_id_t>{ 1 }),
+        tr::app::TorrentList::Coverage::Partial,
+        std::time(nullptr));
+    child<QDialogButtonBox>(*trackers_dialog, QStringLiteral("dialogButtons")).button(QDialogButtonBox::Ok)->click();
+
+    QVERIFY(!trackers_dialog.isNull());
+    QVERIFY(trackers_dialog->isVisible());
+    QCOMPARE(text.toPlainText(), typed);
 }
 
 } // namespace

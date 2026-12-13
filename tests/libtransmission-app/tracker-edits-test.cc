@@ -179,6 +179,11 @@ protected:
         return sets;
     }
 
+    void update(tr_variant::Map row)
+    {
+        session_.torrents().update(make_args(make_list(std::move(row))), TorrentList::Coverage::Partial, Now);
+    }
+
 private:
     // a tier's first tracker is the one it announces to, as when the session starts; the rest are backups
     [[nodiscard]] static tr_variant::Vector trackers_of(tr_announce_list const& list)
@@ -190,11 +195,6 @@ private:
             prev_tier = tracker.tier;
         }
         return trackers;
-    }
-
-    void update(tr_variant::Map row)
-    {
-        session_.torrents().update(make_args(make_list(std::move(row))), TorrentList::Coverage::Partial, Now);
     }
 };
 
@@ -267,7 +267,11 @@ TEST_F(AppTrackerEditsTest, addSkipsWhatATorrentHasAndATorrentThatGainsNothing)
 
 TEST_F(AppTrackerEditsTest, addToATorrentWithNoTrackersStartsItsList)
 {
-    add_torrent(1, ""sv);
+    update(make_row(
+        1,
+        kv(TR_KEY_name, "alpha"sv),
+        kv(TR_KEY_hash_string, fmt::format("{:040x}", 1)),
+        kv(TR_KEY_tracker_list, ""sv)));
 
     auto const edit = tr::app::plan_tracker_add(shown({ 1 }), A);
     auto const expected = std::vector<TrackerListSet>{ { .ids = { 1 }, .tracker_list = fmt::format("{:s}\n", A) } };
@@ -615,7 +619,8 @@ TEST_F(AppTrackerEditsTest, formFollowsItsTorrentToANewId)
     EXPECT_EQ(expected, sets_sent(take_requests(2U)));
 }
 
-TEST_F(AppTrackerEditsTest, aFormWhoseTorrentsAreGoneSendsNothing)
+// e.g. while the list is fetched anew after a renumbering: the dialog keeps the text for another try
+TEST_F(AppTrackerEditsTest, aFormWhoseTorrentsAreNotListedSendsNothing)
 {
     connect();
     add_torrent(1, A);
@@ -627,8 +632,32 @@ TEST_F(AppTrackerEditsTest, aFormWhoseTorrentsAreGoneSendsNothing)
     std::ignore = take_requests(1U); // the info fetch for the renumbered row
     session_.torrents().update(make_args(make_list(), std::vector<tr_torrent_id_t>{ 7 }), TorrentList::Coverage::Partial, Now);
 
-    EXPECT_EQ((std::variant<Submitted, ParseError>{ Submitted::Unchanged }), add.submit(B));
-    EXPECT_EQ((std::variant<Submitted, ParseError>{ Submitted::Unchanged }), edit.submit(B));
+    EXPECT_EQ((std::variant<Submitted, ParseError>{ Submitted::NotListed }), add.submit(B));
+    EXPECT_EQ((std::variant<Submitted, ParseError>{ Submitted::NotListed }), edit.submit(B));
+    EXPECT_TRUE(no_requests());
+}
+
+// A `MainStats` poll carries `hash_string` before `MainAll` brings `name` and `tracker_list`;
+// adding against that half-loaded row would overwrite existing trackers with only the new one.
+TEST_F(AppTrackerEditsTest, aFormWaitsForTrackersOnAStatsOnlyRow)
+{
+    connect();
+    add_torrent(1, A);
+    add_torrent(2, A);
+    std::ignore = take_requests(2U); // the info fetches for the new, nameless rows
+
+    auto add = TrackerTextForm{ session_, TrackerTextForm::Mode::Add, shown({ 1 }) };
+    auto multi_add = TrackerTextForm{ session_, TrackerTextForm::Mode::Add, shown({ 1, 2 }) };
+    auto edit = TrackerTextForm{ session_, TrackerTextForm::Mode::Edit, shown({ 1 }) };
+
+    // torrent 1 is removed and re-added as 3; a `MainStats` poll arrives before `MainAll`
+    update(make_row(3, kv(TR_KEY_hash_string, fmt::format("{:040x}", 1))));
+    std::ignore = take_requests(1U); // `need_info` MainAll fetch still in flight
+
+    EXPECT_FALSE(tr::app::can_edit_trackers(*find(3)));
+    EXPECT_EQ((std::variant<Submitted, ParseError>{ Submitted::NotListed }), add.submit(B));
+    EXPECT_EQ((std::variant<Submitted, ParseError>{ Submitted::NotListed }), multi_add.submit(B));
+    EXPECT_EQ((std::variant<Submitted, ParseError>{ Submitted::NotListed }), edit.submit(""sv));
     EXPECT_TRUE(no_requests());
 }
 
