@@ -8,6 +8,7 @@
 #include <cstddef> // size_t
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <random>
 #include <set>
 #include <vector>
@@ -36,6 +37,8 @@ protected:
         // count_active_requests() scans these the way the real mediator scans
         // connected peers.
         mutable std::vector<tr_bitfield> peer_requests_;
+        // download speed of peer_requests_[i]; missing entries count as 0
+        mutable std::vector<uint64_t> peer_speeds_;
         mutable std::set<tr_block_index_t> webseed_requests_;
         bool is_endgame_ = false;
         bool is_sequential_download_ = false;
@@ -77,6 +80,18 @@ protected:
         [[nodiscard]] bool is_requested_by_webseed(tr_block_index_t block) const override
         {
             return webseed_requests_.contains(block);
+        }
+
+        [[nodiscard]] uint64_t slowest_requester_speed(tr_block_index_t block) const override
+        {
+            auto slowest = std::optional<uint64_t>{};
+            for (size_t i = 0; i < std::size(peer_requests_); ++i) {
+                if (peer_requests_[i].test(block)) {
+                    auto const speed = i < std::size(peer_speeds_) ? peer_speeds_[i] : uint64_t{};
+                    slowest = std::min(slowest.value_or(speed), speed);
+                }
+            }
+            return slowest.value_or(0U);
         }
 
         [[nodiscard]] bool is_sequential_download() const override
@@ -302,6 +317,129 @@ TEST_F(PeerMgrWishlistTest, endgameRequestsEachInFlightBlockFromOnlyOneAdditiona
     ASSERT_EQ(1U, std::size(spans));
     EXPECT_EQ(5U, spans[0].begin);
     EXPECT_EQ(6U, spans[0].end);
+}
+
+TEST_F(PeerMgrWishlistTest, endgameCapsDuplicatesPerPeer)
+{
+    auto mediator = MockMediator{};
+    mediator.block_span_[0] = { .begin = 0, .end = 10 };
+    mediator.piece_replication_[0] = 3;
+    mediator.client_wants_piece_.insert(0);
+
+    // peer 0 holds every block, so all remaining work is endgame duplicates
+    mediator.peer_requests_.emplace_back(10);
+    mediator.peer_requests_[0].set_span(0, 10);
+
+    auto wishlist = Wishlist{ mediator };
+    wishlist.on_sent_request({ .begin = 0, .end = 10 });
+    mediator.is_endgame_ = true;
+
+    // a slow peer (cap 1) gets one duplicate, not all ten
+    auto spans = wishlist.next(10, PeerHasAllPieces, {}, 1U);
+    ASSERT_EQ(1U, std::size(spans));
+    ASSERT_EQ(1U, spans[0].end - spans[0].begin);
+    auto const dup = spans[0].begin;
+
+    // once it holds that duplicate, it gets no more
+    mediator.peer_requests_.emplace_back(10);
+    mediator.peer_requests_[1].set(dup);
+    auto const peer1_has_request = [&mediator](tr_block_index_t block) {
+        return mediator.peer_requests_[1].test(block);
+    };
+    EXPECT_TRUE(std::empty(wishlist.next(10, PeerHasAllPieces, peer1_has_request, 1U)));
+
+    // a peer allowed three gets three
+    spans = wishlist.next(10, PeerHasAllPieces, {}, 3U);
+    auto requested = tr_bitfield{ 10 };
+    for (auto const& [begin, end] : spans) {
+        requested.set_span(begin, end);
+    }
+    EXPECT_EQ(3U, requested.count());
+}
+
+TEST_F(PeerMgrWishlistTest, endgameCapDoesNotLimitUnrequestedBlocks)
+{
+    auto mediator = MockMediator{};
+    mediator.block_span_[0] = { .begin = 0, .end = 10 };
+    mediator.block_span_[1] = { .begin = 10, .end = 20 };
+    mediator.piece_replication_[0] = 2;
+    mediator.piece_replication_[1] = 2;
+    mediator.client_wants_piece_.insert(0);
+    mediator.client_wants_piece_.insert(1);
+
+    mediator.peer_requests_.emplace_back(20);
+    mediator.peer_requests_[0].set_span(0, 10);
+
+    auto wishlist = Wishlist{ mediator };
+    wishlist.on_sent_request({ .begin = 0, .end = 10 });
+
+    // outside endgame, the cap changes nothing: all 10 unrequested blocks
+    auto spans = wishlist.next(20, PeerHasAllPieces, {}, 1U);
+    auto requested = tr_bitfield{ 20 };
+    for (auto const& [begin, end] : spans) {
+        requested.set_span(begin, end);
+    }
+    EXPECT_EQ(10U, requested.count());
+    EXPECT_EQ(10U, requested.count(10, 20));
+
+    // in endgame, unrequested blocks still come first and in full, plus
+    // only the one allowed duplicate
+    mediator.is_endgame_ = true;
+    spans = wishlist.next(20, PeerHasAllPieces, {}, 1U);
+    requested = tr_bitfield{ 20 };
+    for (auto const& [begin, end] : spans) {
+        requested.set_span(begin, end);
+    }
+    EXPECT_EQ(11U, requested.count());
+    EXPECT_EQ(10U, requested.count(10, 20));
+    EXPECT_EQ(1U, requested.count(0, 10));
+}
+
+TEST_F(PeerMgrWishlistTest, endgameFastPeerDisplacesSlowRequester)
+{
+    static auto constexpr Slow = uint64_t{ 25U } * 1024U;
+    static auto constexpr Fast = uint64_t{ 4U } * 1024U * 1024U;
+
+    auto mediator = MockMediator{};
+    mediator.block_span_[0] = { .begin = 0, .end = 4 };
+    mediator.piece_replication_[0] = 3;
+    mediator.client_wants_piece_.insert(0);
+
+    // a fast peer and a slow peer already hold every block: both slots taken
+    mediator.peer_requests_.emplace_back(4);
+    mediator.peer_requests_.emplace_back(4);
+    mediator.peer_requests_[0].set_span(0, 4);
+    mediator.peer_requests_[1].set_span(0, 4);
+    mediator.peer_speeds_ = { Fast, Slow };
+
+    auto wishlist = Wishlist{ mediator };
+    wishlist.on_sent_request({ .begin = 0, .end = 4 });
+    mediator.is_endgame_ = true;
+
+    // not past the cap without a speed, or less than 4x the slowest holder
+    EXPECT_TRUE(std::empty(wishlist.next(4, PeerHasAllPieces, {}, 4U)));
+    EXPECT_TRUE(std::empty(wishlist.next(4, PeerHasAllPieces, {}, 4U, Slow * 3U)));
+
+    // a much faster peer gets them, still bounded by its duplicate cap
+    auto spans = wishlist.next(4, PeerHasAllPieces, {}, 2U, Fast);
+    auto requested = tr_bitfield{ 4 };
+    for (auto const& [begin, end] : spans) {
+        requested.set_span(begin, end);
+    }
+    EXPECT_EQ(2U, requested.count());
+
+    // but not where both holders are fast
+    mediator.peer_speeds_ = { Fast, Fast };
+    EXPECT_TRUE(std::empty(wishlist.next(4, PeerHasAllPieces, {}, 4U, Fast)));
+
+    // a requester with no measured speed yet counts as slow, but only a
+    // peer faster by the absolute margin displaces it
+    mediator.peer_speeds_ = { Fast };
+    EXPECT_TRUE(std::empty(wishlist.next(4, PeerHasAllPieces, {}, 4U, Wishlist::EndgameOutpaceMinMargin - 1U)));
+    spans = wishlist.next(4, PeerHasAllPieces, {}, 4U, Wishlist::EndgameOutpaceMinMargin);
+    ASSERT_EQ(1U, std::size(spans));
+    EXPECT_EQ(0U, spans[0].begin);
+    EXPECT_EQ(4U, spans[0].end);
 }
 
 TEST_F(PeerMgrWishlistTest, endgameRejectDoesNotFreeABlockStillHeldByAnotherPeer)
