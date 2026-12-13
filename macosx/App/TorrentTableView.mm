@@ -6,6 +6,8 @@
 
 #import "CocoaCompatibility.h"
 
+#import "TorrentCellViewModel.h"
+
 #import "TorrentTableView.h"
 #import "Controller.h"
 #import "FileListNode.h"
@@ -237,74 +239,31 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
     if ([item isKindOfClass:[Torrent class]]) {
         Torrent* torrent = (Torrent*)item;
         BOOL const minimal = [self.fDefaults boolForKey:@"SmallView"];
-        BOOL const error = torrent.anyErrorOrWarning;
 
-        TorrentCell* torrentCell;
-        if (minimal) {
-            torrentCell = [outlineView makeViewWithIdentifier:@"SmallTorrentCell" owner:self];
-            if (!torrentCell) {
-                torrentCell = [[SmallTorrentCell alloc] initWithFrame:NSMakeRect(0, 0, NSWidth(outlineView.bounds), self.rowHeight)];
-                torrentCell.identifier = @"SmallTorrentCell";
-                [torrentCell layoutSubtreeIfNeeded];
-            }
+        NSString* cellIdentifier = minimal ? @"SmallTorrentCell" : @"TorrentCell";
+        TorrentCell* torrentCell = [outlineView makeViewWithIdentifier:cellIdentifier owner:self];
+        if (!torrentCell) {
+            Class cellClass = minimal ? [SmallTorrentCell class] : [TorrentCell class];
+            torrentCell = [[cellClass alloc] initWithFrame:NSMakeRect(0, 0, NSWidth(outlineView.bounds), self.rowHeight)];
+            torrentCell.identifier = cellIdentifier;
+            torrentCell.fTorrentTableView = self;
+            torrentCell.fActionButton.action = @selector(displayTorrentActionPopover:);
+            torrentCell.fControlButton.action = @selector(toggleControlForTorrent:);
+            torrentCell.fRevealButton.action = @selector(revealTorrentFile:);
 
-            // set torrent icon or error badge
-            torrentCell.fIconView.image = error ? [NSImage re_multicolorSymbolNamed:@"exclamationmark.triangle.fill"] : torrent.icon;
-
-            // set torrent status
-            torrentCell.fTorrentStatusField.stringValue = [self.fDefaults boolForKey:@"DisplaySmallStatusRegular"] ?
-                torrent.shortStatusString :
-                torrent.remainingTimeString;
-        } else {
-            torrentCell = [outlineView makeViewWithIdentifier:@"TorrentCell" owner:self];
-            if (!torrentCell) {
-                torrentCell = [[TorrentCell alloc] initWithFrame:NSMakeRect(0, 0, NSWidth(outlineView.bounds), self.rowHeight)];
-                torrentCell.identifier = @"TorrentCell";
-                [torrentCell layoutSubtreeIfNeeded];
-            }
-
-            torrentCell.fTorrentProgressField.stringValue = torrent.progressString;
-
-            // set torrent icon and error badge
-            [torrentCell setAnyErrorOrWarning:error];
-            torrentCell.fIconView.image = torrent.icon;
-
-            // set torrent status
-            NSString* status;
-            if (item == self.hoveringData.hoveredTorrent) {
-                status = self.hoveringData.statusText;
-            }
-            torrentCell.fTorrentStatusField.stringValue = status ?: torrent.statusString;
+            [torrentCell layoutSubtreeIfNeeded];
         }
 
-        torrentCell.fTorrentTableView = self;
+        NSString* hoverStatus = (item == self.hoveringData.hoveredTorrent) ? self.hoveringData.statusText : nil;
+        TorrentCellViewModel* viewModel = [[TorrentCellViewModel alloc] initWithTorrent:torrent isMinimal:minimal
+                                                                            sortByGroup:[self.fDefaults boolForKey:@"SortByGroup"]
+                                                              displaySmallStatusRegular:[self.fDefaults boolForKey:@"DisplaySmallStatusRegular"]
+                                                                        hoverStatusText:hoverStatus];
 
-        // setting objectValue updates the cell's progress bar
-        torrentCell.objectValue = torrent;
-
-        torrentCell.fTorrentTitleField.stringValue = torrent.name;
-
-        torrentCell.fActionButton.action = @selector(displayTorrentActionPopover:);
-
-        NSInteger const groupValue = torrent.groupValue;
-        NSImage* groupImage;
-        if (groupValue != -1) {
-            if (![self.fDefaults boolForKey:@"SortByGroup"]) {
-                NSColor* groupColor = [GroupsController.groups colorForIndex:groupValue];
-                groupImage = [NSImage discIconWithColor:groupColor insetFactor:0];
-            }
-        }
-
-        torrentCell.fGroupIndicatorView.image = groupImage;
-
-        torrentCell.fControlButton.action = @selector(toggleControlForTorrent:);
-        torrentCell.fRevealButton.action = @selector(revealTorrentFile:);
-
-        // redraw buttons
-        torrentCell.fControlButton.needsDisplay = YES;
-        torrentCell.fRevealButton.needsDisplay = YES;
+        [torrentCell configureWithViewModel:viewModel];
 
         return torrentCell;
+
     } else {
         TorrentGroup* group = (TorrentGroup*)item;
         GroupCell* groupCell = [outlineView makeViewWithIdentifier:@"GroupCell" owner:self];

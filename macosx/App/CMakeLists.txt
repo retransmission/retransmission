@@ -150,6 +150,8 @@ target_sources(${TR_NAME}-mac
         TorrentCellControlButton.mm
         TorrentCellRevealButton.h
         TorrentCellRevealButton.mm
+        TorrentCellViewModel.h
+        TorrentCellViewModel.mm
         TorrentContextMenuProvider.h
         TorrentContextMenuProvider.mm
         TorrentGroup.h
