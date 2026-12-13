@@ -64,6 +64,9 @@ private slots:
     void deletingTheDialogWhileASpinHasFocusReachesNoHandler();
     void deletingTheDialogDetachesTrackerModelBeforeHiding();
     void aStopReportsNoTrackerRemovalItCutShort();
+    void aStopDropsTheTextTypedIntoASpin();
+    void switchingTorrentsDropsTheTextTypedIntoASpin();
+    void aStopDropsTheTextTypedIntoTheLabelsField();
 
 private:
     // a session that is never started, whose list holds torrent 1
@@ -288,6 +291,99 @@ void DetailsDialogTest::aStopReportsNoTrackerRemovalItCutShort()
     QVERIFY(drainReplies(session));
     QCOMPARE(sets, 0);
     QCOMPARE(dialog.findChild<QMessageBox*>(), nullptr);
+}
+
+// The tab shows no torrent then. Disabling it takes focus from the spin, which would read the text.
+void DetailsDialogTest::aStopDropsTheTextTypedIntoASpin()
+{
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    auto dialog = DetailsDialog{ client->session, client->prefs };
+    dialog.setIds({ 1 });
+    child<QTabWidget>(dialog, QStringLiteral("tabs")).setCurrentWidget(&child<QWidget>(dialog, QStringLiteral("optionsTab")));
+    dialog.show();
+    dialog.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&dialog));
+
+    auto& spin = child<QAbstractSpinBox>(dialog, QStringLiteral("peerLimitSpin"));
+    auto const shown = spin.text();
+    spin.setFocus();
+    QVERIFY(spin.hasFocus());
+    spin.selectAll();
+    QTest::keyClicks(&spin, QStringLiteral("77"));
+    QVERIFY(spin.text() != shown);
+
+    auto sets = 0;
+    auto const tag = client->session.torrent_set_done.connect_scoped(
+        [&sets](tr::app::Session::Tag /*tag*/, tr::app::Session::SetResult const& /*result*/) { ++sets; });
+    client->session.stop();
+    QVERIFY(!spin.hasFocus());
+    QCOMPARE(spin.text(), shown);
+
+    QTest::qWait(10); // a set's answer would land on a later turn
+    QCOMPARE(sets, 0);
+}
+
+// Text typed for one torrent is dropped when the dialog switches to another, never committed to it.
+void DetailsDialogTest::switchingTorrentsDropsTheTextTypedIntoASpin()
+{
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    client->session.torrents().update(
+        make_args(make_list(make_row(2, kv(TR_KEY_peer_limit, int64_t{ 42 })))),
+        tr::app::TorrentList::Coverage::Partial,
+        std::time(nullptr));
+
+    auto dialog = DetailsDialog{ client->session, client->prefs };
+    dialog.setIds({ 1 });
+    child<QTabWidget>(dialog, QStringLiteral("tabs")).setCurrentWidget(&child<QWidget>(dialog, QStringLiteral("optionsTab")));
+    dialog.show();
+    dialog.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&dialog));
+
+    auto& spin = child<QAbstractSpinBox>(dialog, QStringLiteral("peerLimitSpin"));
+    spin.setFocus();
+    QVERIFY(spin.hasFocus());
+    spin.selectAll();
+    QTest::keyClicks(&spin, QStringLiteral("77"));
+
+    auto sets = 0;
+    auto const tag = client->session.torrent_set_done.connect_scoped(
+        [&sets](tr::app::Session::Tag /*tag*/, tr::app::Session::SetResult const& /*result*/) { ++sets; });
+    dialog.setIds({ 2 });
+    QCOMPARE(spin.text(), QStringLiteral("42"));
+
+    dialog.close();
+    QTest::qWait(10); // a set's answer would land on a later turn
+    QCOMPARE(sets, 0);
+}
+
+// Typed for the stopped session's torrents, the text neither stays in the field nor is sent as the dialog closes.
+void DetailsDialogTest::aStopDropsTheTextTypedIntoTheLabelsField()
+{
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    auto dialog = DetailsDialog{ client->session, client->prefs };
+    dialog.setIds({ 1 });
+    child<QTabWidget>(dialog, QStringLiteral("tabs")).setCurrentWidget(&child<QWidget>(dialog, QStringLiteral("infoTab")));
+    dialog.show();
+    dialog.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&dialog));
+
+    auto& field = child<QLineEdit>(dialog, QStringLiteral("labelsLineEdit"));
+    field.setFocus();
+    QVERIFY(field.hasFocus());
+    QTest::keyClicks(&field, QStringLiteral("linux"));
+
+    auto sets = 0;
+    auto const tag = client->session.torrent_set_done.connect_scoped(
+        [&sets](tr::app::Session::Tag /*tag*/, tr::app::Session::SetResult const& /*result*/) { ++sets; });
+    client->session.stop();
+    QCOMPARE(field.text(), QString{});
+
+    dialog.close();
+    QTest::qWait(10); // a set's answer would land on a later turn
+    QCOMPARE(sets, 0);
 }
 
 } // namespace
