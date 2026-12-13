@@ -184,16 +184,28 @@ public:
         return info_dict_offset_ + pieces_offset_in_info_dict_;
     }
 
-    // Whether pieces_prefix() comes just before the hashes, as a read at
-    // piece_hashes_offset() expects.
-    [[nodiscard]] constexpr bool has_canonical_pieces_key() const noexcept
-    {
-        return has_canonical_pieces_key_;
-    }
+    // Reads one piece's hash from `benc_filename`, first at `piece_hashes_offset`,
+    // falling back to parsing `benc_filename` and checking `info_hash`.
+    // Sets `error` only if it returns nothing. If `file_mutex` is non-null,
+    // holds a shared lock only while the file is open.
+    [[nodiscard]] static std::optional<tr_sha1_digest_t> read_piece_hash(
+        std::string_view benc_filename,
+        tr_sha1_digest_t const& info_hash,
+        tr_piece_index_t piece_count,
+        uint64_t piece_hashes_offset,
+        tr_piece_index_t piece,
+        tr_error* error = nullptr,
+        std::shared_mutex* file_mutex = nullptr);
 
-    // The 'pieces' key and the length of its `hashes_len` bytes of hashes,
-    // spelled the usual way.
-    [[nodiscard]] static std::string pieces_prefix(uint64_t hashes_len);
+    // Reads every piece's hash from `benc_filename`, checked against `info_hash`
+    // and `piece_count`. Sets `error` only if it returns null. If `file_mutex`
+    // is non-null, holds a shared lock only while reading the file.
+    [[nodiscard]] static std::shared_ptr<std::vector<tr_sha1_digest_t> const> read_piece_hashes(
+        std::string_view benc_filename,
+        tr_sha1_digest_t const& info_hash,
+        tr_piece_index_t piece_count,
+        tr_error* error = nullptr,
+        std::shared_mutex* file_mutex = nullptr);
 
     [[nodiscard]] constexpr bool has_v1_metadata() const noexcept
     {
@@ -279,7 +291,6 @@ private:
     // 0 if the info dict has no hashes; otherwise past its leading 'd'
     uint64_t pieces_offset_in_info_dict_ = 0;
 
-    bool has_canonical_pieces_key_ = false;
     bool has_magnet_info_hash_ = false;
     bool is_private_ = false;
     bool is_v2_ = false;

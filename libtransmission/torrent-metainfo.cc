@@ -4,15 +4,18 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cerrno> // for EINVAL
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <shared_mutex>
 #include <string>
 #include <string_view>
+#include <tuple> // std::tuple_size_v
 #include <utility>
 #include <vector>
 
@@ -307,11 +310,6 @@ struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
             if (len != 0U) {
                 tm_.pieces_offset_in_info_dict_ = static_cast<uint64_t>(context.tokenSpan().second) - len -
                     tm_.info_dict_offset_;
-                // The key comes just before its value, and is no shorter than "6:pieces".
-                auto const prefix = tr_torrent_metainfo::pieces_prefix(len);
-                auto const raw = context.raw();
-                tm_.has_canonical_pieces_key_ = std::string_view{ std::data(raw) + std::size(raw) - len - std::size(prefix),
-                                                                  std::size(prefix) } == prefix;
             }
         } else if (pathStartsWith(PieceLayersKey)) {
             // currently unused. TODO support for bittorrent v2
@@ -650,6 +648,47 @@ struct InfoDictSpan {
 
     return InfoDictSpan{ .begin = *handler.begin, .end = *handler.end, .pieces = handler.pieces };
 }
+
+[[nodiscard]] std::optional<std::string_view> read_pieces_bytes(
+    std::string_view const benc_filename,
+    tr_sha1_digest_t const& info_hash,
+    tr_piece_index_t const piece_count,
+    std::vector<char>& contents,
+    std::shared_mutex* const file_mutex,
+    tr_error* const error)
+{
+    auto read_error = tr_error{};
+    {
+        auto const lock = file_mutex != nullptr ? std::shared_lock{ *file_mutex } : std::shared_lock<std::shared_mutex>{};
+        if (!tr_file_read(benc_filename, contents, &read_error)) {
+            if (error != nullptr) {
+                *error = std::move(read_error);
+            }
+            return {};
+        }
+    }
+
+    auto const benc = std::string_view{ std::data(contents), std::size(contents) };
+    auto const span = parse_info_dict_span(benc, true, &read_error);
+    if (!span) {
+        if (error != nullptr) {
+            *error = std::move(read_error);
+        }
+        return {};
+    }
+
+    static auto constexpr HashLen = std::tuple_size_v<tr_sha1_digest_t>;
+    auto const expected_len = uint64_t{ piece_count } * HashLen;
+    auto const pieces = span->pieces.value_or(std::string_view{});
+    if (tr_sha1::digest(benc.substr(span->begin, span->end - span->begin)) != info_hash || std::size(pieces) != expected_len) {
+        if (error != nullptr) {
+            error->set(EINVAL, "torrent file has changed");
+        }
+        return {};
+    }
+
+    return pieces;
+}
 } // namespace
 
 bool tr_torrent_metainfo::parse_benc(std::string_view benc, tr_error* error)
@@ -772,6 +811,89 @@ bool tr_torrent_metainfo::save_announce_list(std::string_view const benc_filenam
     return true;
 }
 
+std::optional<tr_sha1_digest_t> tr_torrent_metainfo::read_piece_hash(
+    std::string_view const benc_filename,
+    tr_sha1_digest_t const& info_hash,
+    tr_piece_index_t const piece_count,
+    uint64_t const piece_hashes_offset,
+    tr_piece_index_t const piece,
+    tr_error* const error,
+    std::shared_mutex* const file_mutex)
+{
+    TR_ASSERT(piece < piece_count);
+
+    static auto constexpr HashLen = std::tuple_size_v<tr_sha1_digest_t>;
+    auto hash = tr_sha1_digest_t{};
+
+    {
+        auto const lock = file_mutex != nullptr ? std::shared_lock{ *file_mutex } : std::shared_lock<std::shared_mutex>{};
+        auto open_error = tr_error{};
+        auto const fd = tr_sys_file_open(benc_filename, TR_SYS_FILE_READ, 0, &open_error);
+        if (fd == TR_BAD_SYS_FILE) {
+            if (error != nullptr) {
+                *error = std::move(open_error);
+            }
+            return {};
+        }
+
+        // The 'pieces' key and the length of its hashes come just before them,
+        // which shows that the file still has its hashes at this offset.
+        auto expected_buf = std::array<char, 32>{};
+        auto const expected_end = fmt::format_to_n(
+            std::data(expected_buf),
+            std::size(expected_buf),
+            "6:pieces{:d}:",
+            uint64_t{ piece_count } * HashLen);
+        TR_ASSERT(expected_end.size <= std::size(expected_buf));
+        auto const expected_prefix = std::string_view{ std::data(expected_buf), expected_end.size };
+        auto const prefix_len = std::size(expected_prefix);
+
+        auto prefix_buf = std::array<char, 32>{};
+        auto n_read = uint64_t{};
+        auto const ok = piece_hashes_offset >= prefix_len &&
+            tr_sys_file_read_at(fd, std::data(prefix_buf), prefix_len, piece_hashes_offset - prefix_len, &n_read) &&
+            n_read == prefix_len && std::string_view{ std::data(prefix_buf), prefix_len } == expected_prefix &&
+            tr_sys_file_read_at(fd, std::data(hash), HashLen, piece_hashes_offset + (uint64_t{ piece } * HashLen), &n_read) &&
+            n_read == HashLen;
+        tr_sys_file_close(fd);
+
+        if (ok) {
+            return hash;
+        }
+    }
+
+    // A readable file that lacks the hashes at the cached offset may still
+    // have them elsewhere: a tracker edit moves them or shortens the file
+    // past the old offset, and a read set up before the edit looks where they were.
+    auto contents = std::vector<char>{};
+    if (auto const pieces = read_pieces_bytes(benc_filename, info_hash, piece_count, contents, file_mutex, error); pieces) {
+        std::copy_n(std::data(*pieces) + (uint64_t{ piece } * HashLen), HashLen, reinterpret_cast<char*>(std::data(hash)));
+        return hash;
+    }
+
+    return {};
+}
+
+std::shared_ptr<std::vector<tr_sha1_digest_t> const> tr_torrent_metainfo::read_piece_hashes(
+    std::string_view const benc_filename,
+    tr_sha1_digest_t const& info_hash,
+    tr_piece_index_t const piece_count,
+    tr_error* const error,
+    std::shared_mutex* const file_mutex)
+{
+    auto contents = std::vector<char>{};
+    auto const pieces = read_pieces_bytes(benc_filename, info_hash, piece_count, contents, file_mutex, error);
+    if (!pieces) {
+        return {};
+    }
+
+    auto hashes = std::vector<tr_sha1_digest_t>(piece_count);
+    if (!std::empty(*pieces)) {
+        std::copy_n(std::data(*pieces), std::size(*pieces), reinterpret_cast<char*>(std::data(hashes)));
+    }
+    return std::make_shared<std::vector<tr_sha1_digest_t> const>(std::move(hashes));
+}
+
 namespace
 {
 [[nodiscard]] tr_pathbuf make_hash_filename(
@@ -862,11 +984,6 @@ bool tr_torrent_metainfo::migrate_file(
     }
 
     return migrate_existing_legacy_file(old_filename, dirname, name, info_hash_string, suffix);
-}
-
-std::string tr_torrent_metainfo::pieces_prefix(uint64_t const hashes_len)
-{
-    return fmt::format("6:pieces{:d}:", hashes_len);
 }
 
 void tr_torrent_metainfo::remove_file(

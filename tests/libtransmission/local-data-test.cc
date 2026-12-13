@@ -210,7 +210,8 @@ protected:
             .piece_hashes = std::make_shared<std::vector<tr_sha1_digest_t> const>(block_info.piece_count()),
             .torrent_file = {},
             .info_hash = {},
-            .piece_hashes_offset = 0U });
+            .piece_hashes_offset = 0U,
+            .torrent_file_mutex = {} });
     }
 
     [[nodiscard]] auto makeLocalData(
@@ -320,6 +321,17 @@ TEST_F(LocalDataWorkersTest, synchronousOperationsRunInline)
             hashed = true;
         });
     EXPECT_TRUE(hashed);
+
+    auto oob_error = tr_error{};
+    local_data.test_piece(
+        TorId,
+        desc->block_info.piece_count(),
+        [&oob_error](tr_torrent_id_t, tr_piece_index_t, tr_error const& error, auto const& hash) {
+            oob_error = error;
+            EXPECT_FALSE(hash.actual);
+            EXPECT_FALSE(hash.expected);
+        });
+    EXPECT_EQ(EINVAL, oob_error.code());
 
     // Move runs on_placed before on_move; empty parent skips the move.
     auto events = std::vector<std::string>{};

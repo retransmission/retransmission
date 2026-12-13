@@ -11,9 +11,11 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
-#include <sstream>
 #include <ranges>
+#include <shared_mutex>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -878,7 +880,10 @@ void tr_torrentFreeInSessionThread(tr_torrent* tor)
     TR_ASSERT(!tor->is_running());
 
     if (tor->is_deleting_) {
-        tr_torrent_metainfo::remove_file(tor->session->torrentDir(), tor->name(), tor->info_hash_string(), ".torrent"sv);
+        {
+            auto const file_lock = std::unique_lock{ *tor->session->torrent_file_mutex(tor->info_hash()) };
+            tr_torrent_metainfo::remove_file(tor->session->torrentDir(), tor->name(), tor->info_hash_string(), ".torrent"sv);
+        }
         tr_torrent_metainfo::remove_file(tor->session->torrentDir(), tor->name(), tor->info_hash_string(), ".magnet"sv);
         tr_torrent_metainfo::remove_file(tor->session->resumeDir(), tor->name(), tor->info_hash_string(), ".resume"sv);
     } else {
@@ -892,7 +897,7 @@ void tr_torrentFreeInSessionThread(tr_torrent* tor)
 
 // ---
 
-void tr_torrent::on_metainfo_updated()
+void tr_torrent::apply_metainfo_fields_locked()
 {
     completion_ = tr_completion{ this, &block_info() };
     obfuscated_hash_ = tr_sha1::digest("req2"sv, info_hash());
@@ -903,8 +908,16 @@ void tr_torrent::on_metainfo_updated()
     checked_pieces_ = tr_bitfield{ static_cast<size_t>(piece_count()) };
     blocks_pending_write_ = tr_bitfield{ static_cast<size_t>(block_count()) };
     blocks_awaiting_hash_.clear();
+    storage_descriptor_.reset();
+}
+
+void tr_torrent::on_metainfo_updated()
+{
+    {
+        auto const lock = std::scoped_lock{ storage_descriptor_mutex_ };
+        apply_metainfo_fields_locked();
+    }
     cancel_piece_checks();
-    invalidate_storage_descriptor();
 }
 
 void tr_torrent::on_metainfo_completed()
@@ -1067,6 +1080,7 @@ void tr_torrent::init(tr_torrent_builder const& builder)
 
         if (has_metainfo()) // torrent file
         {
+            auto const file_lock = std::unique_lock{ *session->torrent_file_mutex(info_hash()) };
             has_torrent_file_ = builder.save(file_path, &error);
         } else // magnet link
         {
@@ -1085,10 +1099,9 @@ void tr_torrent::init(tr_torrent_builder const& builder)
     }
 
     // The stored file is the one parsed, so its piece hashes are where the metainfo says.
-    if (builder.source_filename() == file_path) {
+    if (builder.source_filename() == file_path && session->mayWriteConfigDir()) {
         has_torrent_file_ = has_metainfo();
     }
-    maybe_drop_piece_hashes();
 
     torrent_announcer = session->announcer_->addTorrent(this, &tr_torrent::on_tracker_response);
 
@@ -1108,10 +1121,13 @@ void tr_torrent::init(tr_torrent_builder const& builder)
             check_files_at_startup({});
         }
         on_metainfo_completed();
-    } else if (check_files) {
-        check_files_at_startup(start_if_stable);
     } else {
-        start_if_stable(this, {});
+        maybe_drop_piece_hashes();
+        if (check_files) {
+            check_files_at_startup(start_if_stable);
+        } else {
+            start_if_stable(this, {});
+        }
     }
 
     // A kill interrupted this torrent's completion move, so finish it once loading is done.
@@ -1137,9 +1153,13 @@ void tr_torrent::init(tr_torrent_builder const& builder)
 void tr_torrent::set_metainfo(tr_torrent_metainfo tm)
 {
     TR_ASSERT(!has_metainfo());
-    metainfo_ = std::move(tm);
-    has_torrent_file_ = true; // callers save it first
-    on_metainfo_updated();
+    {
+        auto const lock = std::scoped_lock{ storage_descriptor_mutex_ };
+        metainfo_ = std::move(tm);
+        apply_metainfo_fields_locked();
+    }
+    has_torrent_file_ = session->mayWriteConfigDir(); // callers save it first
+    cancel_piece_checks();
 
     got_metainfo_(this);
     session->onMetadataCompleted(id());
@@ -1336,7 +1356,8 @@ std::shared_ptr<tr::StorageDescriptor const> tr_torrent::storage_descriptor() co
                                    .piece_hashes = metainfo_.piece_hashes(),
                                    .torrent_file = torrent_file(),
                                    .info_hash = info_hash(),
-                                   .piece_hashes_offset = metainfo_.piece_hashes_offset() });
+                                   .piece_hashes_offset = metainfo_.piece_hashes_offset(),
+                                   .torrent_file_mutex = session->torrent_file_mutex(info_hash()) });
     }
 
     return storage_descriptor_;
@@ -1744,7 +1765,7 @@ public:
     [[nodiscard]] tr_block_info const& block_info() const override;
     [[nodiscard]] tr_byte_span_t file_span(uint64_t byte) const override;
 
-    void prepare(std::function<void()> ready) override;
+    void prepare(std::function<void(bool)> ready) override;
     void on_verify_started() override;
     void on_piece_hashed(tr_piece_index_t piece, std::optional<tr_sha1_digest_t> const& hash) override;
     void on_verify_done(bool aborted) override;
@@ -1841,20 +1862,17 @@ void tr_torrent::queue_verify(bool const new_torrent, bool const run_added_scrip
 
 // A client's thread may call this, while storage_descriptor() copies the
 // hashes on the session thread under the same lock.
-void tr_torrent::set_piece_hashes(std::shared_ptr<std::vector<tr_sha1_digest_t> const> hashes)
+void tr_torrent::set_piece_hashes(std::shared_ptr<std::vector<tr_sha1_digest_t> const> hashes) noexcept
 {
     auto const lock = std::scoped_lock{ storage_descriptor_mutex_ };
     metainfo_.set_piece_hashes(std::move(hashes));
     storage_descriptor_.reset();
 }
 
-// A done torrent needs few hashes, which it reads from its .torrent file as it goes.
-// A session that may not write the config dir keeps them, since the session that
-// holds the dir may rewrite or remove the file.
-void tr_torrent::maybe_drop_piece_hashes()
+// A seed needs few hashes, which it reads from its .torrent file as it goes.
+void tr_torrent::maybe_drop_piece_hashes() noexcept
 {
-    if (has_torrent_file_ && metainfo_.has_canonical_pieces_key() && session->mayWriteConfigDir() && is_done() &&
-        verify_state_ == VerifyState::None && metainfo_.piece_hashes()) {
+    if (has_torrent_file_ && has_all() && verify_state_ == VerifyState::None && metainfo_.piece_hashes()) {
         set_piece_hashes({});
     }
 }
@@ -1868,19 +1886,21 @@ void tr_torrent::on_piece_hashes_unreadable(tr_error const& read_error)
             fmt::arg("path", torrent_file()),
             fmt::arg("error", read_error.message()),
             fmt::arg("error_code", read_error.code())));
+    start_when_stable_ = false;
+    set_dirty();
+    set_is_queued(false);
 
-    if (!is_running() && verify_state_ == VerifyState::None) {
+    if (!is_running()) {
         return;
     }
 
-    // On a later turn: a peer reading or writing a piece may be the caller.
+    // On a later turn: a peer reading a piece may be the caller.
     // A verify queued meanwhile, or a stop, changes the token, and whatever
     // comes after it meets the hashes on its own.
     session->queue_session_thread([session = session, tor_id = id(), token = verify_token_] {
         auto const lock = session->unique_lock();
         if (auto* const tor = session->torrents().get(tor_id);
-            tor != nullptr && tor->verify_token_ == token && (tor->is_running() || tor->verify_state_ != VerifyState::None)) {
-            tor->start_when_stable_ = false;
+            tor != nullptr && tor->verify_token_ == token && tor->is_running()) {
             tor->stop_now();
         }
     });
@@ -1891,12 +1911,19 @@ void tr_torrent::check_new_seed(uint64_t const token, std::vector<time_t> mtimes
     session->local_data.test_piece(
         id(),
         0U,
-        [session = session,
-         token,
-         mtimes = std::move(
-             mtimes)](tr_torrent_id_t const id, tr_piece_index_t const piece, tr_error const&, auto const& hashes) mutable {
+        [session = session, token, mtimes = std::move(mtimes)](
+            tr_torrent_id_t const id,
+            tr_piece_index_t const piece,
+            tr_error const& test_error,
+            auto const& hashes) mutable {
             auto* const tor = session->torrents().get(id);
             if (tor == nullptr || tor->is_deleting_ || tor->verify_token_ != token) {
+                return;
+            }
+
+            if (!hashes.expected) {
+                tor->on_piece_hashes_unreadable(test_error);
+                tor->set_verify_state(VerifyState::None);
                 return;
             }
 
@@ -1914,6 +1941,7 @@ void tr_torrent::check_new_seed(uint64_t const token, std::vector<time_t> mtimes
             tor->completion_.set_has_all();
             tor->file_mtimes_ = std::move(mtimes);
             tor->recheck_completeness();
+            tor->maybe_drop_piece_hashes();
             tor->date_done_ = tor->date_added_; // Must be after recheck_completeness()
             session->verify_done_(id);
 
@@ -1953,6 +1981,7 @@ void tr_torrent::cancel_verify()
     }
 
     session->verifier().remove(id());
+    maybe_drop_piece_hashes();
 }
 
 void tr_torrent::set_verify_state(VerifyState const state)
@@ -1979,12 +2008,11 @@ tr_byte_span_t tr_torrent::VerifyMediator::file_span(uint64_t const byte) const
     return tor_->byte_span_for_file(tor_->fpm_.file_offset(byte).index);
 }
 
-// A verify compares every piece, so it reads all the hashes first. With no
-// local data it compares nothing, and only keeps the hashes if it can read them.
-void tr_torrent::VerifyMediator::prepare(std::function<void()> ready)
+// A verify compares every piece, so it reads all the hashes first.
+void tr_torrent::VerifyMediator::prepare(std::function<void(bool)> ready)
 {
     if (tor_->metainfo_.piece_hashes()) {
-        ready();
+        ready(true);
         return;
     }
 
@@ -1992,21 +2020,20 @@ void tr_torrent::VerifyMediator::prepare(std::function<void()> ready)
         tor_->id(),
         [session = tor_->session,
          token = tor_->verify_token_,
-         has_local_data = has_local_data_,
          ready = std::move(ready)](tr_torrent_id_t const id, tr_error const& error, auto hashes) {
             auto* const tor = session->torrents().get(id);
             if (tor == nullptr || tor->is_deleting_ || tor->verify_token_ != token) {
                 return;
             }
 
-            if (hashes) {
-                tor->set_piece_hashes(std::move(hashes));
-            } else if (has_local_data) {
-                tor->on_piece_hashes_unreadable(error); // whose stop ends the verify
+            if (!hashes) {
+                tor->on_piece_hashes_unreadable(error);
+                ready(false);
                 return;
             }
 
-            ready();
+            tor->set_piece_hashes(std::move(hashes));
+            ready(true);
         });
 }
 
@@ -2025,7 +2052,7 @@ void tr_torrent::VerifyMediator::on_verify_started()
 
 void tr_torrent::VerifyMediator::on_piece_hashed(tr_piece_index_t const piece, std::optional<tr_sha1_digest_t> const& hash)
 {
-    auto const has_piece = hash && *hash == tor_->piece_hash(piece);
+    auto const has_piece = hash && *hash == tor_->metainfo_.piece_hash(piece);
     if (auto const had_piece = tor_->has_piece(piece); !has_piece || !had_piece) {
         tor_->set_has_piece(piece, has_piece);
         tor_->set_dirty();
@@ -2055,9 +2082,9 @@ void tr_torrent::VerifyMediator::on_verify_done(bool const aborted)
     }
 
     tor_->set_verify_state(VerifyState::None);
+    tor_->maybe_drop_piece_hashes();
 
     if (aborted || tor_->is_deleting_) {
-        tor_->maybe_drop_piece_hashes();
         return;
     }
 
@@ -2072,7 +2099,6 @@ void tr_torrent::VerifyMediator::on_verify_done(bool const aborted)
         }
 
         tor->recheck_completeness();
-        tor->maybe_drop_piece_hashes();
 
         session->verify_done_(id);
 
@@ -2419,11 +2445,16 @@ bool tr_torrent::set_announce_list(tr_announce_list announce_list)
     auto saved = false;
     if (has_metainfo()) {
         filename = torrent_file();
-        // The save moves the piece hashes, and a client's thread may be the
-        // caller, while storage_descriptor() reads where they are.
-        auto const descriptor_lock = std::scoped_lock{ storage_descriptor_mutex_ };
-        saved = metainfo_.save_announce_list(filename, &save_error);
-        storage_descriptor_.reset();
+        auto const file_mutex = session->torrent_file_mutex(info_hash());
+        auto const new_offset = metainfo_.write_announce_list(filename, &save_error, file_mutex.get());
+        saved = new_offset.has_value();
+        if (saved) {
+            // The save moved the piece hashes, and a client's thread may be
+            // the caller, while storage_descriptor() reads where they are.
+            auto const descriptor_lock = std::scoped_lock{ storage_descriptor_mutex_ };
+            metainfo_.set_info_dict_offset(*new_offset);
+            storage_descriptor_.reset();
+        }
     } else {
         filename = magnet_file();
         saved = tr_file_save(filename, magnet(), &save_error);
@@ -2657,18 +2688,14 @@ void tr_torrent::on_piece_failed(tr_piece_index_t const piece)
 {
     tr_logAddDebugTor(this, fmt::format("Piece {}, which was just downloaded, failed its checksum test", piece));
 
-    bytes_corrupt_ += piece_size(piece);
-    drop_downloaded_piece(piece);
-    got_bad_piece_(this, piece);
-}
-
-// Downloads every block of the piece again, held back or not.
-void tr_torrent::drop_downloaded_piece(tr_piece_index_t const piece)
-{
-    bytes_downloaded_.reduce(piece_size(piece));
+    auto const n = piece_size(piece);
+    bytes_corrupt_ += n;
+    bytes_downloaded_.reduce(n);
+    // download every block again, held back or not
     set_has_piece(piece, false);
     set_dirty(); // the resume file lists this piece's blocks
     set_needs_completeness_check();
+    got_bad_piece_(this, piece);
 }
 
 void tr_torrent::test_pieces(std::span<tr_piece_index_t const> const pieces)
@@ -2693,7 +2720,7 @@ void tr_torrent::test_pieces(std::span<tr_piece_index_t const> const pieces)
             id(),
             piece,
             [session = this->session,
-             token](tr_torrent_id_t const tor_id, tr_piece_index_t const tested, tr_error const& error, auto const& hashes) {
+             token](tr_torrent_id_t const tor_id, tr_piece_index_t const tested, tr_error const&, auto const& hashes) {
                 auto* const tor = session->torrents().get(tor_id);
                 if (tor == nullptr || tor->verify_state_ != VerifyState::None) {
                     return;
@@ -2707,11 +2734,8 @@ void tr_torrent::test_pieces(std::span<tr_piece_index_t const> const pieces)
                 tor->hash_tokens_.erase(iter);
 
                 TR_ASSERT(tor->is_piece_written(tested));
-                if (!hashes.expected) {
-                    // No fault of the peers'. Get the piece again once its hash can be read.
-                    tor->drop_downloaded_piece(tested);
-                    tor->on_piece_hashes_unreadable(error);
-                } else if (hashes.match()) {
+                TR_ASSERT(hashes.expected);
+                if (hashes.match()) {
                     tor->checked_pieces_.set(tested);
                     tor->count_written_blocks(tor->block_span_for_piece(tested));
                 } else {

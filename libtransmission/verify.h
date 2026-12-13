@@ -69,9 +69,9 @@ public:
         // The bytes of the file that holds byte `byte` of the torrent
         [[nodiscard]] virtual tr_byte_span_t file_span(uint64_t byte) const = 0;
 
-        // Called when the verify comes up. It starts once `ready` runs.
-        // To end it instead, remove() it.
-        virtual void prepare(std::function<void()> ready) = 0;
+        // Called when the verify comes up. Call `ready(true)` to start it,
+        // or `ready(false)` to abort it without starting.
+        virtual void prepare(std::function<void(bool)> ready) = 0;
         virtual void on_verify_started() = 0;
         // `hash` is empty if the piece couldn't be read
         virtual void on_piece_hashed(tr_piece_index_t piece, std::optional<tr_sha1_digest_t> const& hash) = 0;
@@ -124,7 +124,7 @@ private:
     void step();
     [[nodiscard]] std::set<Node>::const_iterator find_runnable(Node const* limit = nullptr) const;
     void activate(std::set<Node>::const_iterator const& iter);
-    void on_prepared(uint64_t token);
+    void on_prepared(uint64_t token, bool ok);
     [[nodiscard]] tr_byte_span_t next_span(Node const& node) const;
     void start_next();
     void report_missing(Node& active);

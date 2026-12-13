@@ -78,9 +78,7 @@ class TorrentDiskIoTest_stoppingCancelsInFlightLazyPieceCheckAndClosesFiles_Test
 class TorrentDiskIoTest_canceledLazyPieceCheckDoesNotSettleLaterWaiter_Test;
 class TorrentDiskIoTest_aSeedChecksAPieceAgainstItsTorrentFile_Test;
 class TorrentDiskIoTest_aLazyCheckWithoutTheTorrentFileSendsNothing_Test;
-class TorrentDiskIoTest_aSeedMadeIncompleteReadsHashesAsItDownloads_Test;
 class TorrentDiskIoTest_aTrackerEditDuringAPieceCheckKeepsThePiece_Test;
-class TorrentDiskIoTest_aVerifyThatCantReadThePieceHashesChecksWaitingPieces_Test;
 class TorrentDiskIoWorkersTest_cancelledVerificationRestoresDeferredPieceHashes_Test;
 class UploadTest;
 
@@ -577,11 +575,6 @@ struct tr_torrent {
     }
 
     /// METAINFO - OTHER
-
-    [[nodiscard]] auto piece_hash(tr_piece_index_t i) const
-    {
-        return metainfo_.piece_hash(i);
-    }
 
     void set_name(std::string_view name)
     {
@@ -1139,9 +1132,7 @@ private:
     friend class tr::test::TorrentDiskIoTest_canceledLazyPieceCheckDoesNotSettleLaterWaiter_Test;
     friend class tr::test::TorrentDiskIoTest_aSeedChecksAPieceAgainstItsTorrentFile_Test;
     friend class tr::test::TorrentDiskIoTest_aLazyCheckWithoutTheTorrentFileSendsNothing_Test;
-    friend class tr::test::TorrentDiskIoTest_aSeedMadeIncompleteReadsHashesAsItDownloads_Test;
     friend class tr::test::TorrentDiskIoTest_aTrackerEditDuringAPieceCheckKeepsThePiece_Test;
-    friend class tr::test::TorrentDiskIoTest_aVerifyThatCantReadThePieceHashesChecksWaitingPieces_Test;
     friend class tr::test::TorrentDiskIoWorkersTest_cancelledVerificationRestoresDeferredPieceHashes_Test;
     friend bool tr_torrentSetMetainfoFromFile(tr_torrent* tor, tr_torrent_metainfo const* metainfo, char const* filename);
     friend tr_torrent* tr_torrentNew(tr_torrent_builder* builder, tr_torrent** setme_duplicate_of);
@@ -1400,11 +1391,11 @@ private:
     void init(tr_torrent_builder const& builder);
 
     void on_metainfo_updated();
+    void apply_metainfo_fields_locked();
     void on_metainfo_completed();
     void on_have_all_metainfo(int64_t size);
     void on_piece_completed(tr_piece_index_t piece);
     void on_piece_failed(tr_piece_index_t piece);
-    void drop_downloaded_piece(tr_piece_index_t piece);
 
     using OnPieceChecked = std::function<void(bool ok)>;
 
@@ -1468,8 +1459,8 @@ private:
     // that passes, unless the session fully verifies added torrents.
     // With `run_added_script`, it runs once the torrent's dir is known.
     void queue_verify(bool new_torrent, bool run_added_script = false);
-    void set_piece_hashes(std::shared_ptr<std::vector<tr_sha1_digest_t> const> hashes);
-    void maybe_drop_piece_hashes();
+    void set_piece_hashes(std::shared_ptr<std::vector<tr_sha1_digest_t> const> hashes) noexcept;
+    void maybe_drop_piece_hashes() noexcept;
     void on_piece_hashes_unreadable(tr_error const& read_error);
 
     void check_new_seed(uint64_t token, std::vector<time_t> mtimes) const;
@@ -1596,7 +1587,8 @@ private:
     // Saved in the resume file, so a restart can finish what a kill interrupts.
     bool completion_move_pending_ = false;
 
-    // Whether torrent_file() holds metainfo_, so the piece hashes can be read from it.
+    // Whether torrent_file() holds metainfo_ in a config dir this session owns,
+    // so the piece hashes can be read from it.
     bool has_torrent_file_ = false;
 
     std::atomic<bool> is_deleting_ = false;

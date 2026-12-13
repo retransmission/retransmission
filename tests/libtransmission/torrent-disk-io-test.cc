@@ -471,11 +471,16 @@ protected:
         blockingRunInSessionThread([this] { pump(tr::detail::DiskThread::ShortLane); });
     }
 
-    // The verify starts once the short lane has looked for the files.
+    // The verify starts once the short lane has looked for the files and read any piece hashes.
     void startVerify(tr_torrent* const tor) override
     {
         queueVerify(tor);
-        EXPECT_TRUE(waitFor([tor] { return tr_torrentStat(tor).activity == TR_STATUS_CHECK; }, MaxWaitMsec));
+        EXPECT_TRUE(waitFor(
+            [this, tor] {
+                blockingRunInSessionThread([this] { pump(tr::detail::DiskThread::ShortLane); });
+                return tr_torrentStat(tor).activity == TR_STATUS_CHECK;
+            },
+            MaxWaitMsec));
     }
 
     // A new torrent verifies, which reads on the disk workers and leaves
@@ -1475,119 +1480,30 @@ TEST_F(TorrentDiskIoTest, aLazyCheckWithoutTheTorrentFileSendsNothing)
     blockingRunInSessionThread([tor] { EXPECT_FALSE(tor->is_running()); });
 }
 
-// A done torrent that wants a file again downloads it without its piece
-// hashes in memory, and checks each piece against its .torrent file.
-TEST_F(TorrentDiskIoTest, aSeedMadeIncompleteReadsHashesAsItDownloads)
-{
-    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
-    ASSERT_NE(nullptr, tor);
-    auto const file = tr_file_index_t{ 0U };
-
-    blockingRunInSessionThread([this, tor, file] {
-        ASSERT_FALSE(tor->has_piece(0U));
-        tr_torrentSetFileDLs(tor, { &file, 1U }, false);
-        tor->recheck_completeness();
-        ASSERT_TRUE(tor->is_done());
-        EXPECT_EQ(nullptr, tor->metainfo().piece_hashes());
-
-        tr_torrentSetFileDLs(tor, { &file, 1U }, true);
-        tor->recheck_completeness();
-        ASSERT_FALSE(tor->is_done());
-
-        auto const span = tor->block_span_for_piece(0U);
-        for (auto block = span.begin; block < span.end; ++block) {
-            tor->save_block(block, zeroBlock(tor, block));
-        }
-
-        // the writes, then the hash
-        pump();
-        pump();
-        EXPECT_TRUE(tor->has_piece(0U));
-        EXPECT_TRUE(tor->is_piece_checked(0U));
-        EXPECT_TRUE(tor->error().empty()) << tor->error().errmsg();
-    });
-}
-
 // A tracker edit moves the piece hashes in the .torrent file. A piece
 // check queued before the edit still finds them.
 TEST_F(TorrentDiskIoTest, aTrackerEditDuringAPieceCheckKeepsThePiece)
 {
-    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
     ASSERT_NE(nullptr, tor);
-    auto const file = tr_file_index_t{ 0U };
     startTorrent(tor);
 
-    blockingRunInSessionThread([this, tor, file] {
-        tr_torrentSetFileDLs(tor, { &file, 1U }, false);
-        tor->recheck_completeness();
+    blockingRunInSessionThread([this, tor] {
         ASSERT_EQ(nullptr, tor->metainfo().piece_hashes());
-        tr_torrentSetFileDLs(tor, { &file, 1U }, true);
-        tor->recheck_completeness();
-
-        auto const span = tor->block_span_for_piece(0U);
-        for (auto block = span.begin; block < span.end; ++block) {
-            tor->save_block(block, zeroBlock(tor, block));
-        }
-        pump();
-        ASSERT_TRUE(tor->hash_tokens_.contains(0U));
+        tor->checked_pieces_.set(0U, false);
+        auto read_error = std::optional<tr_error>{};
+        auto const length = std::min<uint32_t>(TrBlockSize, tor->piece_size(0U));
+        tor->read_piece_data(0U, 0U, length, [&read_error](auto, auto, tr_error const& error, auto) { read_error = error; });
 
         EXPECT_TRUE(tor->set_announce_list("https://a.example.com/announce\nhttps://b.example.com/announce"));
         pump();
-        EXPECT_TRUE(tor->has_piece(0U));
+        pump();
+        ASSERT_TRUE(read_error.has_value());
+        EXPECT_FALSE(*read_error) << *read_error;
         EXPECT_TRUE(tor->is_piece_checked(0U));
         EXPECT_TRUE(tor->is_running());
         EXPECT_TRUE(tor->error().empty()) << tor->error().errmsg();
     });
-}
-
-// A verify that can't read the piece hashes checks the pieces that
-// waited for it, then closes the stopped torrent's files.
-TEST_F(TorrentDiskIoTest, aVerifyThatCantReadThePieceHashesChecksWaitingPieces)
-{
-    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
-    ASSERT_NE(nullptr, tor);
-    auto const file = tr_file_index_t{ 0U };
-    startTorrent(tor);
-
-    blockingRunInSessionThread([this, tor, file] {
-        tr_torrentSetFileDLs(tor, { &file, 1U }, false);
-        tor->recheck_completeness();
-        ASSERT_EQ(nullptr, tor->metainfo().piece_hashes());
-        tr_torrentSetFileDLs(tor, { &file, 1U }, true);
-        tor->recheck_completeness();
-        tor->set_has_piece(1U, false); // so that piece 0 doesn't complete, and close, the file
-
-        auto const span = tor->block_span_for_piece(0U);
-        for (auto block = span.begin; block < span.end; ++block) {
-            tor->save_block(block, zeroBlock(tor, block));
-        }
-        pump();
-        ASSERT_TRUE(tor->hash_tokens_.contains(0U));
-
-        // Cut the .torrent after the piece hashes: a piece's check still
-        // reads its hash, but the verify can't parse the file.
-        auto contents = std::vector<char>{};
-        ASSERT_TRUE(tr_file_read(tor->torrent_file(), contents));
-        contents.resize(tor->metainfo().piece_hashes_offset() + (tor->piece_count() * std::size(tr_sha1_digest_t{})));
-        createFileWithContents(tor->torrent_file(), std::string_view{ std::data(contents), std::size(contents) });
-
-        tr_torrentVerify(tor);
-        pump(tr::detail::DiskThread::Worker); // the check ends while the verify is queued
-    });
-
-    // The verify comes up on the session thread's timer, between these.
-    EXPECT_TRUE(waitForInSessionThread(
-        [this, tor] {
-            pump();
-            return tor->error().is_local_error() && std::empty(tor->hash_tokens_);
-        },
-        MaxWaitMsec));
-    blockingRunInSessionThread([this, tor] {
-        pump(); // the close
-        EXPECT_EQ(TR_STATUS_STOPPED, tor->activity());
-        EXPECT_TRUE(tor->has_piece(0U));
-    });
-    EXPECT_TRUE(poolHoldsNoFilesOf(tor));
 }
 
 TEST_F(TorrentDiskIoTest, stoppingCancelsInFlightLazyPieceCheckAndClosesFiles)
@@ -1845,7 +1761,7 @@ TEST_F(SynchronousDiskIoTest, aSeedDropsItsPieceHashes)
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
     ASSERT_NE(nullptr, tor);
     blockingRunInSessionThread([tor] {
-        EXPECT_TRUE(tor->is_done());
+        EXPECT_TRUE(tor->has_all());
         EXPECT_EQ(nullptr, tor->metainfo().piece_hashes());
     });
 }
@@ -1856,6 +1772,21 @@ TEST_F(SynchronousDiskIoTest, aLeechKeepsItsPieceHashes)
     ASSERT_NE(nullptr, tor);
     blockingRunInSessionThread([tor] {
         EXPECT_FALSE(tor->is_done());
+        EXPECT_NE(nullptr, tor->metainfo().piece_hashes());
+    });
+}
+
+// A partial seed still lacks unwanted files, which the user may later want,
+// so it keeps its piece hashes in memory.
+TEST_F(SynchronousDiskIoTest, aPartialSeedKeepsItsPieceHashes)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    ASSERT_NE(nullptr, tor);
+    auto const file = tr_file_index_t{ 0U };
+    blockingRunInSessionThread([tor, file] {
+        tr_torrentSetFileDLs(tor, { &file, 1U }, false);
+        EXPECT_TRUE(tor->is_done());
+        EXPECT_FALSE(tor->has_all());
         EXPECT_NE(nullptr, tor->metainfo().piece_hashes());
     });
 }
@@ -1903,8 +1834,13 @@ TEST_F(SynchronousDiskIoTest, aSeedReadsItsPieceHashesFromItsTorrentFile)
     }
 
     EXPECT_TRUE(tor->set_announce_list("https://a.example.com/announce\nhttps://b.example.com/announce"));
-    EXPECT_EQ((*hashes)[1], tor->storage_descriptor()->piece_hash(1));
+    auto const long_desc = tor->storage_descriptor();
+    EXPECT_EQ((*hashes)[1], long_desc->piece_hash(1));
     EXPECT_EQ((*hashes)[1], old_desc->piece_hash(1));
+
+    // Shrinking the file puts `long_desc`'s offset past EOF.
+    EXPECT_TRUE(tor->set_announce_list(""));
+    EXPECT_EQ((*hashes)[1], long_desc->piece_hash(1));
 
     createFileWithContents(tor->torrent_file(), std::string(old_desc->piece_hashes_offset + 64U, 'X'));
     EXPECT_FALSE(old_desc->piece_hash(1, &error));
@@ -1927,12 +1863,25 @@ TEST_F(SynchronousDiskIoTest, aVerifyReadsThePieceHashesItNeeds)
 }
 
 // A verify that can't read the piece hashes doesn't run, so the torrent
-// keeps every piece it had.
+// keeps every piece it had and marks itself dirty so the pause persists.
 TEST_F(SynchronousDiskIoTest, aVerifyWithoutTheTorrentFileKeepsThePieces)
 {
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
     ASSERT_NE(nullptr, tor);
     auto const torrent_file = tor->torrent_file();
+    auto const resume_file = tor->resume_file();
+
+    auto const read_paused = [&resume_file] {
+        auto serde = tr_variant_serde::benc();
+        auto const top = serde.parse_file(resume_file);
+        auto const* const map = top ? top->get_if<tr_variant::Map>() : nullptr;
+        return map != nullptr ? map->value_if<bool>(TR_KEY_paused) : std::nullopt;
+    };
+
+    tr_torrentStart(tor);
+    ASSERT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, MaxWaitMsec));
+    blockingRunInSessionThread([tor] { tor->save_resume_file(); });
+    ASSERT_EQ(false, read_paused());
     ASSERT_TRUE(tr_sys_path_remove(torrent_file));
 
     tr_torrentVerify(tor);
@@ -1941,22 +1890,9 @@ TEST_F(SynchronousDiskIoTest, aVerifyWithoutTheTorrentFileKeepsThePieces)
         EXPECT_EQ(TR_STATUS_STOPPED, tor->activity());
         EXPECT_TRUE(tor->has_all());
         EXPECT_TRUE(tor->error().errmsg().contains(torrent_file)) << tor->error().errmsg();
+        tor->save_resume_file();
     });
-}
-
-// With no local data, a verify has nothing to compare, so it needs no
-// piece hashes: it finds every piece missing.
-TEST_F(SynchronousDiskIoTest, aVerifyWithNoLocalDataNeedsNoTorrentFile)
-{
-    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
-    ASSERT_NE(nullptr, tor);
-    ASSERT_TRUE(tr_sys_path_remove(tor->torrent_file()));
-    for (tr_file_index_t file = 0; file < tor->file_count(); ++file) {
-        ASSERT_TRUE(tr_sys_path_remove(tr_torrentFindFile(tor, file)));
-    }
-
-    EXPECT_TRUE(blockingTorrentVerify(tor));
-    blockingRunInSessionThread([tor] { EXPECT_TRUE(tor->has_none()); });
+    EXPECT_EQ(true, read_paused());
 }
 
 // A verify that finds no local data leaves every piece to download, so the
@@ -4402,6 +4338,31 @@ TEST_F(ThreadlessVerifyTest, aSeedWaitingToVerifyHoldsNoPieceHashes)
         pumpUntil([this, first, second, n_before] { return wasVerified(first, n_before) && wasVerified(second, n_before); }));
     EXPECT_FALSE(holds_hashes(first));
     EXPECT_FALSE(holds_hashes(second));
+}
+
+// Stopping a seed's verify after a piece fails leaves the torrent incomplete,
+// so it keeps the piece hashes the verify read.
+TEST_F(ThreadlessVerifyTest, anAbortedVerifyThatLostAPieceKeepsThePieceHashes)
+{
+    auto* const tor = zeroFileInit("seed", 2U);
+    ASSERT_TRUE(pumpVerify(tor));
+    ASSERT_TRUE(blockingRunInSessionThread([tor] { return tor->metainfo().piece_hashes() == nullptr; }));
+
+    createFileWithContents(tr_torrentFindFile(tor, 0U), std::string(tor->total_size(), '\1'));
+    queueVerify(tor);
+    ASSERT_TRUE(
+        pumpUntil([tor] { return tr_torrentStat(tor).activity == TR_STATUS_CHECK; }, tr::detail::DiskThread::ShortLane));
+    blockingRunInSessionThread([this] {
+        readNextSpan();
+        deliver();
+    });
+    tr_torrentStop(tor);
+    EXPECT_TRUE(pumpUntil([tor] { return tr_torrentStat(tor).activity == TR_STATUS_STOPPED; }));
+
+    blockingRunInSessionThread([tor] {
+        EXPECT_FALSE(tor->has_all());
+        EXPECT_NE(nullptr, tor->metainfo().piece_hashes());
+    });
 }
 
 // A stopped verify leaves its span in flight, and that span's result lands

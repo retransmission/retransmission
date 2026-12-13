@@ -144,16 +144,21 @@ void tr_verifier::activate(std::set<Node>::const_iterator const& iter)
         return; // under way
     }
 
-    // The verify may start, or be removed, before prepare() returns.
+    // The verify may start, fail, or be removed before prepare() returns.
     in_step_ = true;
-    active.mediator->prepare([this, token = active_token_] { on_prepared(token); });
+    active.mediator->prepare([this, token = active_token_](bool const ok) { on_prepared(token, ok); });
     in_step_ = false;
 }
 
-void tr_verifier::on_prepared(uint64_t const token)
+void tr_verifier::on_prepared(uint64_t const token, bool const ok)
 {
     // a verify that remove() ended
     if (!active_ || token != active_token_) {
+        return;
+    }
+
+    if (!ok) {
+        finish(true);
         return;
     }
 
@@ -162,7 +167,7 @@ void tr_verifier::on_prepared(uint64_t const token)
 
     // step() goes on by itself if prepare() answered at once.
     if (!in_step_) {
-        schedule_step();
+        step();
     }
 }
 

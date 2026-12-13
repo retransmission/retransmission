@@ -317,7 +317,6 @@ TEST_F(TorrentMetainfoTest, saveAnnounceListKeepsTheInfoDictsBytes)
 
     auto tm = tr_torrent_metainfo{};
     ASSERT_TRUE(tm.parse_torrent_file(filename.sv()));
-    EXPECT_TRUE(tm.has_canonical_pieces_key());
     EXPECT_TRUE(tm.announce_list().add("https://example.com/announce"sv, 0));
     EXPECT_TRUE(tm.save_announce_list(filename.sv(), &error)) << error;
 
@@ -332,15 +331,10 @@ TEST_F(TorrentMetainfoTest, saveAnnounceListKeepsTheInfoDictsBytes)
     ASSERT_TRUE(tr_file_save(empty_filename.sv(), ""sv, &error)) << error;
     EXPECT_FALSE(tm.save_announce_list(empty_filename.sv(), &error));
     EXPECT_TRUE(error);
-}
 
-// A read at piece_hashes_offset() looks for `6:pieces<N>:` just before it.
-TEST_F(TorrentMetainfoTest, aPiecesLengthWithLeadingZerosIsntCanonical)
-{
-    auto const hash = std::string(std::tuple_size_v<tr_sha1_digest_t>, 'h');
-    auto tm = tr_torrent_metainfo{};
-    ASSERT_TRUE(tm.parse_benc(fmt::format("d4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces020:{:s}ee", hash)));
-    EXPECT_FALSE(tm.has_canonical_pieces_key());
+    error = tr_error::from_errno(ENOENT);
+    EXPECT_FALSE(tr_torrent_metainfo::read_piece_hash(empty_filename.sv(), tm.info_hash(), 1U, 0U, 0U, &error));
+    EXPECT_EQ(EINVAL, error.code());
 }
 
 TEST_F(TorrentMetainfoTest, magnetInfoHash)
