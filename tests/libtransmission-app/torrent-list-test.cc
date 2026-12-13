@@ -318,6 +318,24 @@ TEST_F(AppTorrentListTest, findsATorrentByItsHash)
     EXPECT_EQ(list_.find(tr_sha1_digest_t{}), list_.find(1));
 }
 
+TEST_F(AppTorrentListTest, idsOfFindsKnownHashesInIdOrderAndSkipsZeroHashes)
+{
+    auto const alpha = tr_sha1_from_string("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"sv).value_or(tr_sha1_digest_t{});
+    auto const bravo = tr_sha1_from_string("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"sv).value_or(tr_sha1_digest_t{});
+    auto const charlie = tr_sha1_from_string("cccccccccccccccccccccccccccccccccccccccc"sv).value_or(tr_sha1_digest_t{});
+
+    list_.update(
+        make_args(make_list(
+            make_row(1),
+            make_row(2, kv(TR_KEY_hash_string, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"sv)),
+            make_row(5, kv(TR_KEY_hash_string, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"sv)))),
+        Coverage::Complete,
+        Now);
+
+    EXPECT_EQ((Ids{ 2, 5 }), list_.ids_of({ alpha, bravo, alpha, charlie, tr_sha1_digest_t{} }));
+    EXPECT_TRUE(std::empty(list_.ids_of({ tr_sha1_digest_t{}, charlie })));
+}
+
 // --- renumbering
 
 namespace

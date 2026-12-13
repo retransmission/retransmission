@@ -27,6 +27,7 @@
 
 #include <woke/woke.hpp>
 
+#include "libtransmission/digest.h" // tr_sha1_digest_t
 #include "libtransmission/quark.h"
 #include "libtransmission/serializer.h"
 #include "libtransmission/transmission.h"
@@ -314,8 +315,10 @@ public:
     void send_torrent_verb(tr_quark method, Ids ids);
     void send_torrent_verb_to_all(tr_quark method);
 
-    // on success the rows leave `torrents()` at once; after a failure, the next poll decides
-    void remove_torrents(Ids ids, bool delete_local_data);
+    // By info hash, e.g. `RemovePrompt::hashes`: an id taken before the user answered may name
+    // another torrent by then. On success the rows leave `torrents()` at once, unless a renumbering
+    // cleared it meanwhile; otherwise the next poll decides.
+    void remove_torrents(std::vector<tr_sha1_digest_t> hashes, bool delete_local_data);
 
     // No re-fetch: the move is asynchronous. It marks the torrent edited, and
     // `TorrentList::Changes::edited` fetches `MainAll`.

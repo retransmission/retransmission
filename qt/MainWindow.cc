@@ -780,7 +780,7 @@ void MainWindow::runTorrentAction(tr::app::TorrentAction const action)
         switch (action) {
         case TorrentAction::Remove:
         case TorrentAction::Delete:
-            removeTorrents(std::move(ids), action == TorrentAction::Delete);
+            removeTorrents(ids, action == TorrentAction::Delete);
             break;
 
         case TorrentAction::SetLocation:
@@ -1060,17 +1060,17 @@ void MainWindow::addTorrents(QStringList const& filenames)
     }
 }
 
-void MainWindow::removeTorrents(tr::app::TorrentList::Ids ids, bool const delete_files)
+void MainWindow::removeTorrents(tr::app::TorrentList::Ids const& ids, bool const delete_files)
 {
     using Note = tr::app::RemovePrompt::Note;
     using Question = tr::app::RemovePrompt::Question;
 
-    auto const prompt = tr::app::remove_prompt(model_.list(), ids, delete_files);
+    auto prompt = tr::app::remove_prompt(model_.list(), ids, delete_files);
     if (!prompt) {
         return;
     }
 
-    auto const question_text = [count = static_cast<int>(prompt->count)](Question const question) -> QString {
+    auto const question_text = [count = static_cast<int>(prompt->count())](Question const question) -> QString {
         switch (question) {
         case Question::RemoveOne:
             return tr("Remove torrent?");
@@ -1139,11 +1139,11 @@ void MainWindow::removeTorrents(tr::app::TorrentList::Ids ids, bool const delete
     auto* spacer = new QSpacerItem{ 450, 0, QSizePolicy::Minimum, QSizePolicy::Expanding };
     layout->addItem(spacer, layout->rowCount(), 0, 1, layout->columnCount());
 
-    // the ids name torrents in this session only
+    // the prompt asks about this session's torrents only
     auto const stopped_connection = session_.stopped.connect_scoped([&msg_box] { msg_box.reject(); });
     if (msg_box.exec() == QMessageBox::Ok) {
         ui_.listView->selectionModel()->clear();
-        session_.remove_torrents(std::move(ids), delete_files);
+        session_.remove_torrents(std::move(prompt->hashes), delete_files);
     }
 }
 

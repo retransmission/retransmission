@@ -55,6 +55,7 @@
 #include "libtransmission-app/torrent.h"
 
 #include "mock-rpc-server.h"
+#include "mock-rpc-session-test.h"
 #include "test-fixtures.h"
 #include "torrent-get-helpers.h"
 
@@ -901,6 +902,7 @@ class AppSessionErrorReplyTest
 
 // `hash_string` values, for the tests that list torrents by info hash
 auto constexpr AlphaHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"sv;
+auto constexpr BravoHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"sv;
 
 // An error reply may carry a partial `data.result`; applied as a complete list, it would empty the list.
 TEST_F(AppSessionErrorReplyTest, leavesTheListAlone)
@@ -1135,6 +1137,107 @@ TEST_F(AppSessionErrorReplyTest, aSetFromBeforeAClearSkipsItsRefetch)
         EXPECT_NE("torrent_get"sv, parse_request(body).method);
     }
 }
+
+class AppSessionRemoveTest : public MockRpcSessionTest
+{
+protected:
+    void SetUp() override
+    {
+        connect();
+    }
+
+    void list(tr_torrent_id_t const alpha_id, tr_torrent_id_t const bravo_id)
+    {
+        session_.torrents().update(
+            make_args(make_list(
+                make_row(alpha_id, kv(TR_KEY_name, "alpha"sv), kv(TR_KEY_hash_string, AlphaHash)),
+                make_row(bravo_id, kv(TR_KEY_name, "bravo"sv), kv(TR_KEY_hash_string, BravoHash)))),
+            TorrentList::Coverage::Complete,
+            std::time(nullptr));
+    }
+
+    // waits until a `torrent_remove` is answered, then returns every `torrent_remove` sent since the previous call
+    [[nodiscard]] std::vector<Request> answered_removes()
+    {
+        auto const removes = [this] {
+            auto requests = std::vector<Request>{};
+            auto const bodies = server_.request_bodies();
+            for (auto iter = std::begin(bodies) + static_cast<std::ptrdiff_t>(seen_); iter != std::end(bodies); ++iter) {
+                if (auto request = parse_request(*iter); request.method == "torrent_remove"sv) {
+                    requests.push_back(std::move(request));
+                }
+            }
+            return requests;
+        };
+        EXPECT_TRUE(loop_.pump_until([&removes] { return !std::empty(removes()); }));
+        std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats); // the remove's reply landed before this one
+        loop_.drain();
+        auto result = removes();
+        seen_ = std::size(server_.request_bodies());
+        return result;
+    }
+};
+
+// A prompt takes the hashes before the user answers, and a daemon that restarts meanwhile
+// may give a torrent's id to another.
+TEST_F(AppSessionRemoveTest, removeNamesItsTorrentsByHash)
+{
+    list(1, 2);
+
+    session_.remove_torrents({ tr_sha1_from_string(AlphaHash).value_or(tr_sha1_digest_t{}) }, true);
+
+    // the restart renumbers the list before the session answers
+    session_.torrents().clear();
+    list(2, 1);
+
+    auto const requests = answered_removes();
+    ASSERT_EQ(1U, std::size(requests));
+    auto const& request = requests.front();
+    EXPECT_EQ(std::optional{ true }, request.params.value_if<bool>(TR_KEY_delete_local_data));
+    EXPECT_EQ(
+        std::optional{ std::vector{ std::string{ AlphaHash } } },
+        tr::serializer::to_value<std::vector<std::string>>(request.params, TR_KEY_ids));
+
+    // the renumbering cleared the list since, so the next poll decides
+    EXPECT_NE(nullptr, session_.torrents().find(2));
+}
+
+// Duplicate hashes would ask the daemon to remove the same torrent twice; zero hashes name none.
+TEST_F(AppSessionRemoveTest, removeDeduplicatesAndSkipsZeroHashes)
+{
+    list(1, 2);
+
+    auto const alpha = tr_sha1_from_string(AlphaHash).value_or(tr_sha1_digest_t{});
+    session_.remove_torrents({ tr_sha1_digest_t{} }, false);
+    EXPECT_TRUE(no_requests());
+
+    session_.remove_torrents({ alpha, tr_sha1_digest_t{}, alpha }, false);
+    auto const requests = answered_removes();
+    ASSERT_EQ(1U, std::size(requests));
+    EXPECT_EQ(
+        std::optional{ std::vector{ std::string{ AlphaHash } } },
+        tr::serializer::to_value<std::vector<std::string>>(requests.front().params, TR_KEY_ids));
+    EXPECT_EQ(nullptr, session_.torrents().find(1));
+    EXPECT_NE(nullptr, session_.torrents().find(2));
+}
+
+// e.g. another client adds it again before the session answers
+TEST_F(AppSessionRemoveTest, aRemoveLeavesTheTorrentAddedAgainMeanwhile)
+{
+    list(1, 2);
+
+    session_.remove_torrents({ tr_sha1_from_string(AlphaHash).value_or(tr_sha1_digest_t{}) }, false);
+    session_.torrents().update(
+        make_args(make_list(make_row(3, kv(TR_KEY_hash_string, AlphaHash)))),
+        TorrentList::Coverage::Partial,
+        std::time(nullptr));
+    ASSERT_EQ(nullptr, session_.torrents().find(1));
+
+    ASSERT_EQ(1U, std::size(answered_removes()));
+    EXPECT_NE(nullptr, session_.torrents().find(3));
+    EXPECT_NE(nullptr, session_.torrents().find(2));
+}
+
 // e.g. a session that predates the method
 TEST_F(AppSessionErrorReplyTest, aFailedStatsResetFiresTheSignal)
 {
@@ -1285,7 +1388,7 @@ TEST_F(AppSessionRpcTest, removeDropsTheRowsAtOnce)
     auto const id2 = add_torrent(Arch);
     ASSERT_TRUE(list_all(2U));
 
-    session_.remove_torrents({ id2 }, false);
+    session_.remove_torrents({ session_.torrents().find(id2)->hash() }, false);
     EXPECT_TRUE(loop_.pump_until([this, id2] { return session_.torrents().find(id2) == nullptr; }));
     EXPECT_NE(nullptr, session_.torrents().find(id1));
     EXPECT_FALSE(session_has(id2));

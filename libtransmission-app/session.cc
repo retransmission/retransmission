@@ -30,6 +30,7 @@
 #include "libtransmission/constants.h" // TrHttpServerRpcRelativePath, TrHttpServerWebRelativePath
 #include "libtransmission/converters.h"
 #include "libtransmission/crypto-utils.h" // tr_base64_encode(), tr_ssha1_matches()
+#include "libtransmission/digest.h" // tr_sha1_digest_t
 #include "libtransmission/file.h"
 #include "libtransmission/log.h"
 #include "libtransmission/macros.h"
@@ -900,21 +901,24 @@ void Session::send_torrent_verb_to_all(tr_quark const method)
     send_torrent_verb_to(method, TorrentScope::all());
 }
 
-void Session::remove_torrents(Ids ids, bool const delete_local_data)
+void Session::remove_torrents(std::vector<tr_sha1_digest_t> hashes, bool const delete_local_data)
 {
-    auto scope = TorrentScope::of(std::move(ids));
-    if (!scope) {
+    std::erase(hashes, tr_sha1_digest_t{});
+    std::ranges::sort(hashes);
+    auto const [dupes_begin, dupes_end] = std::ranges::unique(hashes);
+    hashes.erase(dupes_begin, dupes_end);
+    if (std::empty(hashes)) {
         return;
     }
 
     auto params = tr_variant::Map{ 2U };
-    scope->add_to(params);
+    params.try_emplace(TR_KEY_ids, tr::serializer::to_variant(hashes));
     params.try_emplace(TR_KEY_delete_local_data, delete_local_data);
-    auto const generation = torrents_.generation();
-    send(
+    // the ids they have as the request goes, so a torrent added again under a new id meanwhile stays
+    send_for_session(
         TR_KEY_torrent_remove,
         std::move(params),
-        [this, generation, ids = std::move(scope->ids)](RpcResponse const& response) {
+        [this, generation = torrents_.generation(), ids = torrents_.ids_of(std::move(hashes))](RpcResponse const& response) {
             if (generation == torrents_.generation() && response.success()) {
                 torrents_.remove(ids); // the rows go now rather than on the next poll
             }

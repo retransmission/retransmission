@@ -100,7 +100,7 @@ private slots:
 
 private:
     [[nodiscard]] tr::app::TorrentList::Ids getSelectedTorrents() const;
-    void removeTorrents(tr::app::TorrentList::Ids ids, bool delete_files);
+    void removeTorrents(tr::app::TorrentList::Ids const& ids, bool delete_files);
 
     [[nodiscard]] QMenu* createOptionsMenu();
     [[nodiscard]] QMenu* createStatsModeMenu();

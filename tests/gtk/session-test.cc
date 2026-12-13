@@ -179,7 +179,7 @@ TEST_F(GtkSessionTest, aRemovedTorrentsObjectKeepsItsValues)
     ASSERT_TRUE(torrent);
     auto const progress = torrent->get_long_progress_text();
 
-    core_->remove_torrents({ id }, false);
+    core_->remove_torrents({ core_->torrents().find(id)->hash() }, false);
     ASSERT_TRUE(spin_until([this] { return model_->get_model()->get_n_items() == 0U; }, 10s));
 
     EXPECT_EQ(id, torrent->get_id());
@@ -191,9 +191,11 @@ TEST_F(GtkSessionTest, aRemovedTorrentsObjectKeepsItsValues)
 TEST_F(GtkSessionTest, aPollInFlightDoesNotBringBackARemovedTorrent)
 {
     auto const id = add_listed_torrent(Debian);
+    auto const* const tor = core_->torrents().find(id);
+    ASSERT_NE(nullptr, tor);
 
     core_->refresh_all_torrents(tr::app::TorrentKeySet::MainStats);
-    core_->remove_torrents({ id }, false);
+    core_->remove_torrents({ tor->hash() }, false);
     ASSERT_TRUE(spin_until([this] { return model_->get_model()->get_n_items() == 0U; }, 10s));
 
     // let every reply land
