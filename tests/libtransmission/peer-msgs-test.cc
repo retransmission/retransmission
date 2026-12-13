@@ -755,4 +755,142 @@ TEST_F(PeerMsgsTest, eachMetadataReplyAnswersOneRequest)
 
     blockingRunInSessionThread([&] { msgs.reset(); });
 }
+
+namespace
+{
+// A peer outside the swarm: the swarm doesn't count it as a requester, so a
+// test can ask tr_peerMgrGetNextRequests() what a peer delivering at a given
+// speed would be offered without changing what the swarm's peers hold.
+class FakePeer final : public tr_peer
+{
+public:
+    FakePeer(tr_torrent const& tor, uint64_t const speed_byps)
+        : tr_peer{ tor }
+        , has_{ tor.piece_count() }
+        , speed_{ speed_byps, Speed::Units::Byps }
+    {
+        has_.set_has_all();
+    }
+
+    [[nodiscard]] Speed get_piece_speed(uint64_t /*now*/, tr_direction const direction) const override
+    {
+        return direction == tr_direction::PeerToClient ? speed_ : Speed{};
+    }
+
+    [[nodiscard]] std::string display_name() const override
+    {
+        return "fake";
+    }
+
+    [[nodiscard]] tr_bitfield const& has() const noexcept override
+    {
+        return has_;
+    }
+
+    [[nodiscard]] size_t active_req_count(tr_direction /*direction*/) const noexcept override
+    {
+        return {};
+    }
+
+    void request_blocks(tr_block_span_t const* /*block_spans*/, size_t /*n_spans*/) override
+    {
+    }
+
+    void request_more_blocks() override
+    {
+    }
+
+    void ban() override
+    {
+    }
+
+private:
+    tr_bitfield has_;
+    Speed speed_;
+};
+
+// Endgame through the peer manager: a torrent missing only piece 0, whose two
+// blocks the swarm's seeds request as soon as they unchoke the client.
+class PeerMgrEndgameTest : public PeerMsgsTest
+{
+protected:
+    static auto constexpr FastSpeed = uint64_t{ 1024U } * 1024U;
+
+    // the torrent, missing only piece 0
+    [[nodiscard]] tr_torrent* partialTorrent()
+    {
+        auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+        EXPECT_NE(nullptr, tor);
+        if (tor != nullptr) {
+            EXPECT_EQ(2U, tor->block_span_for_piece(0U).end - tor->block_span_for_piece(0U).begin);
+            EXPECT_EQ(tor->piece_size(0U), tor->left_until_done());
+        }
+        return tor;
+    }
+
+    // Connects a seed on `port` and has it unchoke the client, which then requests from it.
+    // Returns the test's end of the seed's socket.
+    tr_socket_t connectUnchokingSeed(tr_torrent* const tor, uint16_t const port)
+    {
+        connectPeer(tor, true, port);
+        auto const sock = peer_sockets_.back();
+        EXPECT_TRUE(waitForInSessionThread(
+            [tor, port] {
+                auto const stats = tr_peerMgrPeerStats(tor);
+                return std::ranges::any_of(stats, [port](auto const& st) {
+                    return st.port == port && st.client_is_interested;
+                });
+            },
+            2000));
+        sendAll(sock, makeMessage(1U, {})); // Unchoke
+        return sock;
+    }
+
+    // Requests the client has in flight to the swarm peer on `port`.
+    [[nodiscard]] static size_t requestsTo(tr_torrent const* const tor, uint16_t const port)
+    {
+        auto const stats = tr_peerMgrPeerStats(tor);
+        auto const iter = std::ranges::find_if(stats, [port](auto const& st) { return st.port == port; });
+        return iter != std::end(stats) ? iter->active_reqs_to_peer : size_t{};
+    }
+
+    [[nodiscard]] bool waitForRequestsTo(tr_torrent const* const tor, uint16_t const port, size_t const n_requests)
+    {
+        return waitForInSessionThread([tor, port, n_requests] { return requestsTo(tor, port) == n_requests; }, 2000);
+    }
+};
+} // namespace
+
+TEST_F(PeerMgrEndgameTest, fastPeerDisplacesSlowestRequester)
+{
+    static auto constexpr PortA = uint16_t{ 48000U };
+    static auto constexpr PortB = uint16_t{ 48001U };
+
+    auto* const tor = partialTorrent();
+    ASSERT_NE(nullptr, tor);
+
+    // A requests both missing blocks; that is endgame, so B takes one of
+    // them as a duplicate, its cap at a speed of 0
+    connectUnchokingSeed(tor, PortA);
+    ASSERT_FALSE(HasFatalFailure());
+    ASSERT_TRUE(waitForRequestsTo(tor, PortA, 2U));
+    connectUnchokingSeed(tor, PortB);
+    ASSERT_FALSE(HasFatalFailure());
+    ASSERT_TRUE(waitForRequestsTo(tor, PortB, 1U));
+
+    // A fast peer takes the block with one requester as a duplicate, and the
+    // one at the two-requester cap by displacing a slower requester (A and B
+    // both deliver nothing), whose request is cancelled.
+    auto const [n_offered, n_in_flight] = blockingRunInSessionThread([tor] {
+        auto const fast = FakePeer{ *tor, FastSpeed };
+        auto const spans = tr_peerMgrGetNextRequests(tor, &fast, 8U);
+        auto n_blocks = size_t{};
+        for (auto const& [begin, end] : spans) {
+            n_blocks += end - begin;
+        }
+        return std::pair{ n_blocks, requestsTo(tor, PortA) + requestsTo(tor, PortB) };
+    });
+    EXPECT_EQ(2U, n_offered);
+    EXPECT_EQ(2U, n_in_flight);
+}
 } // namespace tr::test

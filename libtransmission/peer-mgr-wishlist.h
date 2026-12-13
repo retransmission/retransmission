@@ -12,11 +12,13 @@
 #include <algorithm>
 #include <compare>
 #include <cstddef> // size_t
-#include <cstdint> // uint8_t
+#include <cstdint> // uint8_t, uint64_t
 #include <functional>
+#include <limits>
 #include <vector>
 
 #include <small/set.hpp>
+#include <small/vector.hpp>
 
 #include "libtransmission/bitfield.h"
 #include "libtransmission/crypto-utils.h"
@@ -43,6 +45,10 @@ public:
         // Webseeds can't receive BitTorrent CANCEL messages, so a block they're
         // holding is always treated as saturated, separate from the peer count.
         [[nodiscard]] virtual bool is_requested_by_webseed(tr_block_index_t block) const = 0;
+        // Download speed (bytes/s) of the slowest connected BitTorrent peer
+        // currently requesting this block. Only asked in endgame, for blocks
+        // already at the two-requester cap.
+        [[nodiscard]] virtual uint64_t slowest_requester_speed(tr_block_index_t block) const = 0;
         [[nodiscard]] virtual bool is_sequential_download() const = 0;
         [[nodiscard]] virtual tr_piece_index_t sequential_download_from_piece() const = 0;
         [[nodiscard]] virtual size_t count_piece_replication(tr_piece_index_t piece) const = 0;
@@ -211,13 +217,53 @@ public:
         recalculate_salt();
     }
 
-    // the next blocks that we should request from a peer
+    // Endgame block that is already at the two-requester cap may still go to
+    // a peer at least this many times faster than its slowest requester...
+    static auto constexpr EndgameOutpaceFactor = uint64_t{ 4U };
+    // ...and at least this many bytes/s faster, so idle peers don't trade
+    // blocks back and forth on noise.
+    static auto constexpr EndgameOutpaceMinMargin = uint64_t{ 64U } * 1024U;
+
+    // the next blocks that we should request from a peer.
+    // `max_endgame_duplicates` caps how many endgame duplicates (blocks some
+    // other peer is already requesting) the peer may hold in total, counting
+    // the ones it already holds; 0 limits it to unrequested blocks. `peer_speed`
+    // (bytes/s) lets the peer take a block that is already at the two-requester
+    // cap from a much slower requester; the caller is then expected to cancel
+    // that slower requester's request.
     [[nodiscard]] std::vector<tr_block_span_t> next(
         size_t n_wanted_blocks,
         std::function<bool(tr_piece_index_t)> const& peer_has_piece,
-        std::function<bool(tr_block_index_t)> const& peer_has_active_request = {});
+        std::function<bool(tr_block_index_t)> const& peer_has_active_request = {},
+        size_t max_endgame_duplicates = std::numeric_limits<size_t>::max(),
+        uint64_t peer_speed = 0U);
+
+    // whether a peer at `peer_speed` should displace a requester at `slowest_speed`
+    [[nodiscard]] static constexpr bool outpaces(uint64_t const peer_speed, uint64_t const slowest_speed) noexcept
+    {
+        return peer_speed >= slowest_speed * EndgameOutpaceFactor && peer_speed - slowest_speed >= EndgameOutpaceMinMargin;
+    }
 
 private:
+    // Appends the endgame duplicates this peer may take to `blocks`, up to `n_max` in all.
+    void add_endgame_blocks(
+        small::vector<tr_block_index_t>& blocks,
+        size_t n_max,
+        std::function<bool(tr_piece_index_t)> const& peer_has_piece,
+        std::function<bool(tr_block_index_t)> const& peer_has_active_request,
+        uint64_t peer_speed) const;
+
+    [[nodiscard]] bool is_endgame_pick(
+        Candidate const& candidate,
+        tr_block_index_t block,
+        std::function<bool(tr_block_index_t)> const& peer_has_active_request,
+        uint64_t peer_speed) const;
+
+    // Endgame duplicates (blocks with a second requester) this peer already holds.
+    [[nodiscard]] size_t count_endgame_duplicates_held(
+        std::function<bool(tr_piece_index_t)> const& peer_has_piece,
+        std::function<bool(tr_block_index_t)> const& peer_has_active_request) const;
+
     constexpr void dec_replication() noexcept
     {
         std::ranges::for_each(candidates_, [](Candidate& candidate) { --candidate.replication; });

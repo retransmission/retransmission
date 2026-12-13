@@ -5,6 +5,7 @@
 
 #include <algorithm> // std::adjacent_find, std::sort
 #include <cstddef>
+#include <cstdint> // uint64_t
 #include <functional>
 #include <ranges>
 #include <vector>
@@ -71,7 +72,9 @@ Wishlist::Candidate::Candidate(
 std::vector<tr_block_span_t> Wishlist::next(
     size_t const n_wanted_blocks,
     std::function<bool(tr_piece_index_t)> const& peer_has_piece,
-    std::function<bool(tr_block_index_t)> const& peer_has_active_request)
+    std::function<bool(tr_block_index_t)> const& peer_has_active_request,
+    size_t const max_endgame_duplicates,
+    uint64_t const peer_speed)
 {
     if (n_wanted_blocks == 0U) {
         return {};
@@ -101,29 +104,14 @@ std::vector<tr_block_span_t> Wishlist::next(
     // Once every remaining block is already requested, let one more peer
     // race for it instead of sitting idle. The count below is only checked
     // here, in endgame, to keep the normal path above cheap.
-    if (std::size(blocks) < n_wanted_blocks && mediator_.is_endgame()) {
-        for (auto const& candidate : candidates_) {
-            if (std::size(blocks) >= n_wanted_blocks) {
-                break;
-            }
-
-            if (candidate.replication == 0 || !peer_has_piece(candidate.piece)) {
-                continue;
-            }
-
-            for (auto [block, end] = candidate.block_span; block < end && std::size(blocks) < n_wanted_blocks; ++block) {
-                if (candidate.unrequested.contains(block) || mediator_.client_has_block(block) ||
-                    (peer_has_active_request && peer_has_active_request(block))) {
-                    continue;
-                }
-
-                if (mediator_.is_requested_by_webseed(block) || mediator_.count_active_requests(block) >= 2U) {
-                    continue;
-                }
-
-                blocks.push_back(block);
-            }
-        }
+    if (max_endgame_duplicates > 0U && std::size(blocks) < n_wanted_blocks && mediator_.is_endgame()) {
+        // Duplicates are handed out first-come, so without a cap a slow
+        // peer asking early would take a second-requester slot on every
+        // remaining block and leave nothing for a fast peer asking later.
+        auto const n_held = count_endgame_duplicates_held(peer_has_piece, peer_has_active_request);
+        auto const budget = max_endgame_duplicates > n_held ? max_endgame_duplicates - n_held : size_t{};
+        auto const n_max = std::size(blocks) + std::min(budget, n_wanted_blocks - std::size(blocks));
+        add_endgame_blocks(blocks, n_max, peer_has_piece, peer_has_active_request, peer_speed);
     }
 
     // Endgame can append blocks out of piece order, so sort. No dedupe
@@ -131,6 +119,72 @@ std::vector<tr_block_span_t> Wishlist::next(
     // the two phases never pick the same one.
     std::ranges::sort(blocks);
     return make_spans(blocks);
+}
+
+void Wishlist::add_endgame_blocks(
+    small::vector<tr_block_index_t>& blocks,
+    size_t const n_max,
+    std::function<bool(tr_piece_index_t)> const& peer_has_piece,
+    std::function<bool(tr_block_index_t)> const& peer_has_active_request,
+    uint64_t const peer_speed) const
+{
+    for (auto const& candidate : candidates_) {
+        if (std::size(blocks) >= n_max) {
+            break;
+        }
+
+        if (candidate.replication == 0 || !peer_has_piece(candidate.piece)) {
+            continue;
+        }
+
+        for (auto [block, end] = candidate.block_span; block < end && std::size(blocks) < n_max; ++block) {
+            if (is_endgame_pick(candidate, block, peer_has_active_request, peer_speed)) {
+                blocks.push_back(block);
+            }
+        }
+    }
+}
+
+bool Wishlist::is_endgame_pick(
+    Candidate const& candidate,
+    tr_block_index_t const block,
+    std::function<bool(tr_block_index_t)> const& peer_has_active_request,
+    uint64_t const peer_speed) const
+{
+    if (candidate.unrequested.contains(block) || mediator_.client_has_block(block) ||
+        (peer_has_active_request && peer_has_active_request(block)) || mediator_.is_requested_by_webseed(block)) {
+        return false;
+    }
+
+    // a block at the two-requester cap only goes to a peer that outpaces
+    // its slowest requester, who is then cancelled
+    return mediator_.count_active_requests(block) < 2U ||
+        (peer_speed >= EndgameOutpaceMinMargin && outpaces(peer_speed, mediator_.slowest_requester_speed(block)));
+}
+
+size_t Wishlist::count_endgame_duplicates_held(
+    std::function<bool(tr_piece_index_t)> const& peer_has_piece,
+    std::function<bool(tr_block_index_t)> const& peer_has_active_request) const
+{
+    if (!peer_has_active_request) {
+        return {};
+    }
+
+    auto n_held = size_t{};
+    for (auto const& candidate : candidates_) {
+        if (!peer_has_piece(candidate.piece)) {
+            continue;
+        }
+
+        for (auto [block, end] = candidate.block_span; block < end; ++block) {
+            if (!candidate.unrequested.contains(block) && peer_has_active_request(block) &&
+                mediator_.count_active_requests(block) >= 2U) {
+                ++n_held;
+            }
+        }
+    }
+
+    return n_held;
 }
 
 void Wishlist::on_got_bad_piece(tr_piece_index_t const piece)

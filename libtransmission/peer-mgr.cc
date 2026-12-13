@@ -411,9 +411,11 @@ public:
         [[nodiscard]] auto next(
             size_t const n_wanted_blocks,
             std::function<bool(tr_piece_index_t)> const& peer_has_piece,
-            std::function<bool(tr_block_index_t)> const& peer_has_active_request)
+            std::function<bool(tr_block_index_t)> const& peer_has_active_request,
+            size_t const max_endgame_duplicates,
+            uint64_t const peer_speed)
         {
-            return wishlist_.next(n_wanted_blocks, peer_has_piece, peer_has_active_request);
+            return wishlist_.next(n_wanted_blocks, peer_has_piece, peer_has_active_request, max_endgame_duplicates, peer_speed);
         }
 
         [[nodiscard]] bool client_has_block(tr_block_index_t const block) const override
@@ -472,6 +474,13 @@ public:
             return std::ranges::any_of(swarm_.webseeds, [block](auto const& webseed) {
                 return webseed->active_requests().test(block);
             });
+        }
+
+        [[nodiscard]] uint64_t slowest_requester_speed(tr_block_index_t const block) const override
+        {
+            auto const now_msec = tr_time_msec();
+            auto const* const peer = swarm_.slowest_requester(block, nullptr, now_msec);
+            return peer != nullptr ? peer->get_piece_speed(now_msec, tr_direction::PeerToClient).base_quantity() : uint64_t{};
         }
 
         [[nodiscard]] bool is_sequential_download() const override
@@ -838,6 +847,29 @@ public:
     std::function<tr_port()> const get_client_advertised_port = [this] {
         return tor->session->advertisedPeerPort();
     };
+
+    // The connected peer requesting `block` that is delivering slowest, if any.
+    [[nodiscard]] tr_peerMsgs* slowest_requester(
+        tr_block_index_t const block,
+        tr_peer const* const skip,
+        uint64_t const now_msec) const
+    {
+        auto* slowest = static_cast<tr_peerMsgs*>(nullptr);
+        auto slowest_speed = uint64_t{};
+        for (auto const& peer : peers) {
+            if (peer.get() == skip || !peer->active_requests().test(block)) {
+                continue;
+            }
+
+            if (auto const speed = peer->get_piece_speed(now_msec, tr_direction::PeerToClient).base_quantity();
+                slowest == nullptr || speed < slowest_speed) {
+                slowest = peer.get();
+                slowest_speed = speed;
+            }
+        }
+
+        return slowest;
+    }
 
 private:
     void rebuild_webseeds()
@@ -1362,6 +1394,32 @@ void tr_peerMgrFree(tr_peerMgr const* const manager)
  *    tr_peerMgrGetNextRequests() is called.
  */
 
+namespace
+{
+// A block in `spans` can only be at the two-requester cap if the wishlist
+// let `peer` displace its slowest requester, so cancel that one. Another
+// requester remains, so the block doesn't go back to the pool, and the
+// cancel returns the slower peer's write budget.
+void cancel_displaced_requests(
+    tr_swarm const& swarm,
+    std::vector<tr_block_span_t> const& spans,
+    tr_peer const* const peer,
+    uint64_t const now_msec)
+{
+    for (auto const& [begin, end] : spans) {
+        for (auto block = begin; block < end; ++block) {
+            if (swarm.wishlist_controller->count_active_requests(block) < 2U) {
+                continue;
+            }
+
+            if (auto* const slowest = swarm.slowest_requester(block, peer, now_msec); slowest != nullptr) {
+                slowest->maybe_cancel_block_request(block);
+            }
+        }
+    }
+}
+} // namespace
+
 // NOLINTNEXTLINE(misc-const-correctness)
 std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_peer const* peer, size_t numwant)
 {
@@ -1419,10 +1477,25 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
         controller = std::make_unique<tr_swarm::WishlistController>(*torrent->swarm);
     }
 
-    return controller->next(
+    // Endgame duplicates: no more than the peer delivers in about a second,
+    // but always at least one. numwant above already holds the peer to its
+    // share of the write budget, so this only narrows it further.
+    auto const now_msec = tr_time_msec();
+    auto const speed = peer->get_piece_speed(now_msec, tr_direction::PeerToClient).base_quantity();
+    auto const max_duplicates = std::max(size_t{ 1U }, static_cast<size_t>(speed / TrBlockSize));
+
+    auto spans = controller->next(
         numwant,
         [peer](tr_piece_index_t p) { return peer->has_piece(p); },
-        [peer](tr_block_index_t b) { return peer->active_requests().test(b) || peer->is_refill_excluded(b); });
+        [peer](tr_block_index_t b) { return peer->active_requests().test(b) || peer->is_refill_excluded(b); },
+        max_duplicates,
+        speed);
+
+    if (speed >= Wishlist::EndgameOutpaceMinMargin) {
+        cancel_displaced_requests(*torrent->swarm, spans, peer, now_msec);
+    }
+
+    return spans;
 }
 
 // --- BEP 55: Holepunch extension ---
