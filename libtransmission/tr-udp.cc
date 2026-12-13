@@ -7,12 +7,14 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint> // uint16_t
+#include <cstdlib> // std::abs
 #include <cstring> // std::memcpy
-#include <ctime> // time_t
+#include <ctime> // clock_gettime, time_t, timespec
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility> // std::cmp_less
 
 #ifdef _WIN32
@@ -126,7 +128,8 @@ bool handle_packet(
     unsigned char* const buf,
     size_t const buflen,
     sockaddr* const from_sa,
-    socklen_t const fromlen)
+    socklen_t const fromlen,
+    uint64_t const received_us)
 {
     auto const from_str = [from_sa] {
         return tr_socket_address::from_sockaddr(from_sa).value_or(tr_socket_address{}).display_name();
@@ -149,7 +152,7 @@ bool handle_packet(
             tr_logAddTrace(fmt::format("{} Couldn't parse UDP tracker packet.", from_str()));
         }
     } else if (session->allowsUTP() && session->utp_context != nullptr) {
-        if (tr_utp_packet(buf, buflen, from_sa, fromlen, session)) {
+        if (tr_utp_packet(buf, buflen, from_sa, fromlen, session, received_us)) {
             return true;
         }
 
@@ -229,6 +232,105 @@ void enable_receive_coalescing([[maybe_unused]] tr_socket_t const sock)
 #endif
 }
 
+// The kernel's wall-clock receive timestamps: the option that turns them on, and the control
+// message that carries one.
+#if defined(SO_TIMESTAMPNS) // Linux
+#define TR_RECEIVE_STAMPS
+auto constexpr ReceiveStampOption = SO_TIMESTAMPNS;
+auto constexpr ReceiveStampType = SCM_TIMESTAMPNS;
+using ReceiveStamp = timespec;
+#endif
+
+// Has the kernel stamp each datagram with the time it arrived, for µTP's delay samples. Only
+// read_datagrams()'s recvmmsg() loop reads the stamps; other reads use the time of the read. On
+// Linux, turning it on for any socket makes the kernel read the wall clock for every packet the
+// host receives, not only ours (netstamp_needed_key).
+void enable_receive_timestamps([[maybe_unused]] tr_socket_t const sock, [[maybe_unused]] bool const utp)
+{
+#if defined(TR_RECEIVE_STAMPS) && defined(HAVE_RECVMMSG)
+    if (utp && has_recvmmsg()) {
+        int const on = 1;
+        (void)setsockopt(sock, SOL_SOCKET, ReceiveStampOption, &on, sizeof(on));
+    }
+#endif
+}
+
+#ifdef HAVE_RECVMMSG
+// Turns the kernel's receive timestamps, which are wall-clock time, into times on
+// tr_utp_now_us()'s monotonic clock, with one reading of each clock per batch.
+//
+// Each stamp is converted with the clocks' offset at the time of the read. A wall-clock step
+// or a suspend (CLOCK_REALTIME counts suspended time, steady_clock on Linux does not) between
+// a datagram's arrival and the read would date it wrongly, and libutp echoes the delay sample
+// to the peer, whose LEDBAT takes a low sample as its new delay base and then reads every
+// later sample as queueing; libtorrent keeps a base for at least 20 minutes. So the stamps are
+// used only while the offset holds still: every datagram in a batch arrived after the last read
+// that emptied its socket, and the offset then must be within MaxOffsetChangeNs of the current.
+class ReceiveClock
+{
+public:
+    explicit ReceiveClock([[maybe_unused]] evutil_socket_t const sock)
+        : now_us_{ tr_utp_now_us() }
+        , sock_{ sock }
+    {
+#ifdef TR_RECEIVE_STAMPS
+        // 1 ms: a change this small misdates a datagram by no more than that, against LEDBAT's
+        // 100 ms target, and covers the time between the two clock reads
+        static auto constexpr MaxOffsetChangeNs = int64_t{ 1000000 };
+
+        auto real = timespec{};
+        (void)clock_gettime(CLOCK_REALTIME, &real);
+        real_minus_now_ns_ = to_ns(real) - (static_cast<int64_t>(now_us_) * 1000);
+        auto const emptied = emptied_offset_ns.find(sock_);
+        stamps_usable_ = emptied != std::end(emptied_offset_ns) &&
+            std::abs(real_minus_now_ns_ - emptied->second) <= MaxOffsetChangeNs;
+#endif
+    }
+
+    // Call when this batch's read left the socket empty.
+    void socket_emptied() const
+    {
+        emptied_offset_ns[sock_] = real_minus_now_ns_;
+    }
+
+    // When the datagram that `msg` read arrived, never after the batch was read; the read time
+    // when it has no stamp or the stamps are unusable.
+    [[nodiscard]] uint64_t at([[maybe_unused]] msghdr& msg) const noexcept
+    {
+#ifdef TR_RECEIVE_STAMPS
+        for (auto* cmsg = CMSG_FIRSTHDR(&msg); stamps_usable_ && cmsg != nullptr; cmsg = CMSG_NXTHDR(&msg, cmsg)) {
+            if (cmsg->cmsg_level == SOL_SOCKET && cmsg->cmsg_type == ReceiveStampType) {
+                auto stamp = ReceiveStamp{};
+                std::memcpy(&stamp, CMSG_DATA(cmsg), sizeof(stamp));
+                auto const ns = to_ns(stamp) - real_minus_now_ns_;
+                return ns > 0 ? std::min(now_us_, static_cast<uint64_t>(ns / 1000)) : now_us_;
+            }
+        }
+#endif
+        return now_us_;
+    }
+
+private:
+    [[nodiscard]] static int64_t to_ns(timespec const& ts) noexcept
+    {
+        return (static_cast<int64_t>(ts.tv_sec) * 1000000000) + ts.tv_nsec;
+    }
+
+    // Per socket, the offset at the last read that emptied it; per thread, as the reads are.
+    // A socket that reuses a closed one's number is newer than that read, so the entry holds.
+    static thread_local inline std::unordered_map<evutil_socket_t, int64_t> emptied_offset_ns;
+
+    uint64_t now_us_;
+    evutil_socket_t sock_;
+    int64_t real_minus_now_ns_ = 0;
+    bool stamps_usable_ = false;
+};
+
+// Room for a UDP_GRO segment size and two receive timestamps: a 32-bit libc with 64-bit time_t
+// adds a 64-bit copy when the kernel (Linux before 5.1) sends a 32-bit time.
+auto constexpr ReadControlSize = CMSG_SPACE(sizeof(int)) + (2 * CMSG_SPACE(sizeof(timespec)));
+#endif
+
 #if (defined(HAVE_RECVMMSG) && defined(UDP_GRO)) || defined(UDP_COALESCED_INFO)
 // Hands each datagram in `buf` to handle_packet(). A coalesced read (UDP_GRO, UDP_COALESCED_INFO)
 // holds several datagrams of `segment_size` bytes each, the last possibly shorter.
@@ -238,10 +340,11 @@ bool handle_read(
     size_t const buflen,
     size_t const segment_size,
     sockaddr* const from_sa,
-    socklen_t const fromlen)
+    socklen_t const fromlen,
+    uint64_t const received_us)
 {
     if (segment_size >= buflen) {
-        return handle_packet(session, buf, buflen, from_sa, fromlen);
+        return handle_packet(session, buf, buflen, from_sa, fromlen, received_us);
     }
 
     auto got_utp_packet = false;
@@ -253,9 +356,9 @@ bool handle_read(
             // On the heap: see read_datagrams().
             thread_local auto const copy = std::make_unique<std::array<unsigned char, DatagramBufferSize>>();
             std::memcpy(std::data(*copy), segment, len);
-            got_utp_packet |= handle_packet(session, std::data(*copy), len, from_sa, fromlen);
+            got_utp_packet |= handle_packet(session, std::data(*copy), len, from_sa, fromlen, received_us);
         } else {
-            got_utp_packet |= handle_packet(session, segment, len, from_sa, fromlen);
+            got_utp_packet |= handle_packet(session, segment, len, from_sa, fromlen, received_us);
         }
     }
     return got_utp_packet;
@@ -279,7 +382,13 @@ bool read_datagrams_one_at_a_time(evutil_socket_t const s, tr_session* const ses
             return got_utp_packet;
         }
 
-        got_utp_packet |= handle_packet(session, std::data(buf), static_cast<size_t>(n_read), from_sa, fromlen);
+        got_utp_packet |= handle_packet(
+            session,
+            std::data(buf),
+            static_cast<size_t>(n_read),
+            from_sa,
+            fromlen,
+            tr_utp_now_us());
     }
 }
 
@@ -301,7 +410,7 @@ bool read_datagrams(evutil_socket_t const s, tr_session* const session)
         std::array<unsigned char, DatagramBufferSize> buf;
         sockaddr_storage from;
         iovec iov;
-        alignas(cmsghdr) std::array<unsigned char, CMSG_SPACE(sizeof(int))> control;
+        alignas(cmsghdr) std::array<unsigned char, ReadControlSize> control;
     };
     // Per thread, so that a read neither shares nor value-initialises the buffers. On the heap, because
     // a thread_local object takes up space in every thread of the process, whether it reads or not.
@@ -328,6 +437,8 @@ bool read_datagrams(evutil_socket_t const s, tr_session* const session)
             return got_utp_packet;
         }
 
+        auto const clock = ReceiveClock{ s };
+        auto const time_scope = tr_utp_time_scope{ session->utp_context }; // one clock read per batch
         for (int i = 0; i < n_read; ++i) {
             auto& datagram = datagrams[i];
             auto& header = headers[i];
@@ -337,6 +448,7 @@ bool read_datagrams(evutil_socket_t const s, tr_session* const session)
             if (header.msg_len == 0U || (header.msg_hdr.msg_flags & (MSG_TRUNC | MSG_CTRUNC)) != 0) {
                 continue;
             }
+            auto const received_us = clock.at(header.msg_hdr);
 #ifdef UDP_GRO
             auto segment_size = static_cast<size_t>(header.msg_len);
             for (auto* cmsg = CMSG_FIRSTHDR(&header.msg_hdr); cmsg != nullptr; cmsg = CMSG_NXTHDR(&header.msg_hdr, cmsg)) {
@@ -352,19 +464,22 @@ bool read_datagrams(evutil_socket_t const s, tr_session* const session)
                 header.msg_len,
                 segment_size,
                 reinterpret_cast<sockaddr*>(&datagram.from),
-                header.msg_hdr.msg_namelen);
+                header.msg_hdr.msg_namelen,
+                received_us);
 #else
             got_utp_packet |= handle_packet(
                 session,
                 std::data(datagram.buf),
                 header.msg_len,
                 reinterpret_cast<sockaddr*>(&datagram.from),
-                header.msg_hdr.msg_namelen);
+                header.msg_hdr.msg_namelen,
+                received_us);
 #endif
         }
 
         // a short batch means the socket is drained
         if (std::cmp_less(n_read, DatagramsPerRead)) {
+            clock.socket_emptied();
             return got_utp_packet;
         }
     }
@@ -412,7 +527,7 @@ bool read_datagrams(evutil_socket_t const s, tr_session* const session)
             }
         }
 
-        got_utp_packet |= handle_read(session, std::data(buf), n_read, segment_size, msg.name, msg.namelen);
+        got_utp_packet |= handle_read(session, std::data(buf), n_read, segment_size, msg.name, msg.namelen, tr_utp_now_us());
     }
 }
 #else
@@ -874,6 +989,7 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
             if (send_queue4_) {
                 send_queue4_->enable_segmentation(sock);
             }
+            enable_receive_timestamps(sock, session_.allowsUTP());
             udp4_socket_ = sock;
 #ifdef UDP_COALESCED_INFO
             wsa_recvmsg4_ = find_wsa_recvmsg(sock);
@@ -926,6 +1042,7 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
             if (send_queue6_) {
                 send_queue6_->enable_segmentation(sock);
             }
+            enable_receive_timestamps(sock, session_.allowsUTP());
             udp6_socket_ = sock;
 #ifdef UDP_COALESCED_INFO
             wsa_recvmsg6_ = find_wsa_recvmsg(sock);
