@@ -402,6 +402,9 @@ public:
             size_t const max_endgame_duplicates,
             uint64_t const peer_speed)
         {
+            // peers and speeds may have changed since the last call
+            slow_peers_limit_.reset();
+            slow_peers_.clear();
             return wishlist_.next(n_wanted_blocks, peer_has_piece, peer_has_active_request, max_endgame_duplicates, peer_speed);
         }
 
@@ -422,46 +425,43 @@ public:
 
         [[nodiscard]] bool is_endgame() const override
         {
-            auto const count_active_requests = [](uint64_t const count, auto const& peer) {
-                return count + peer->active_req_count(tr_direction::ClientToPeer);
-            };
-
-            auto const n_active = std::accumulate(
-                                      std::begin(swarm_.peers),
-                                      std::end(swarm_.peers),
-                                      uint64_t{},
-                                      count_active_requests) +
-                std::accumulate(std::begin(swarm_.webseeds), std::end(swarm_.webseeds), uint64_t{}, count_active_requests);
-
-            return n_active * TrBlockSize >= tor_.left_until_done();
+            // A block counts once however many requesters it has, so endgame
+            // duplicates don't make the remaining blocks look covered.
+            auto const n_requested = swarm_.peer_requesters.requested_block_count() +
+                swarm_.webseed_requesters.requested_block_count();
+            return n_requested * TrBlockSize >= tor_.left_until_done();
         }
 
         [[nodiscard]] uint8_t count_active_requests(tr_block_index_t const block) const override
         {
-            auto n_requesters = uint8_t{};
-            for (auto const& peer : swarm_.peers) {
-                if (peer->active_requests().test(block) && ++n_requesters >= 2U) {
-                    return 2U;
-                }
-            }
-
-            return n_requesters;
+            return std::min(swarm_.peer_requesters.count(block), uint8_t{ 2U });
         }
 
         [[nodiscard]] bool is_requested_by_webseed(tr_block_index_t const block) const override
         {
             // HTTP webseeds cannot receive BitTorrent CANCEL messages, so a block
             // a webseed is already requesting is never a candidate for anyone else.
-            return std::ranges::any_of(swarm_.webseeds, [block](auto const& webseed) {
-                return webseed->active_requests().test(block);
-            });
+            return swarm_.webseed_requesters.count(block) > 0U;
         }
 
-        [[nodiscard]] uint64_t slowest_requester_speed(tr_block_index_t const block) const override
+        [[nodiscard]] bool has_requester_at_most(tr_block_index_t const block, uint64_t const max_speed) const override
         {
-            auto const now_msec = tr_time_msec();
-            auto const* const peer = swarm_.slowest_requester(block, nullptr, now_msec);
-            return peer != nullptr ? peer->get_piece_speed(now_msec, tr_direction::PeerToClient).base_quantity() : uint64_t{};
+            // Asked for many blocks in one next() call, so gather the slow
+            // peers once per call instead of measuring every peer per block.
+            if (slow_peers_limit_ != max_speed) {
+                auto const now_msec = tr_time_msec();
+                slow_peers_.clear();
+                for (auto const& peer : swarm_.peers) {
+                    if (peer->get_piece_speed(now_msec, tr_direction::PeerToClient).base_quantity() <= max_speed) {
+                        slow_peers_.push_back(peer.get());
+                    }
+                }
+                slow_peers_limit_ = max_speed;
+            }
+
+            return std::ranges::any_of(slow_peers_, [block](tr_peer const* const peer) {
+                return peer->active_requests().test(block);
+            });
         }
 
         [[nodiscard]] bool is_sequential_download() const override
@@ -503,6 +503,10 @@ public:
         tr_swarm& swarm_;
         Wishlist wishlist_;
         std::array<sigslot::scoped_connection, 16U> signal_tags_; // depends-on: wishlist_
+
+        // has_requester_at_most()'s per-next() cache
+        mutable std::optional<uint64_t> slow_peers_limit_;
+        mutable std::vector<tr_peer const*> slow_peers_;
     };
 
     [[nodiscard]] auto unique_lock() const
@@ -562,6 +566,7 @@ public:
         auto const lock = unique_lock();
 
         peer_disconnect(tor, peer->has(), peer->active_requests());
+        peer->set_requester_counts(nullptr);
 
         auto const& peer_info = peer->peer_info;
         TR_ASSERT(peer_info);
@@ -585,6 +590,10 @@ public:
     {
         auto tmp = Peers{};
         std::swap(tmp, peers);
+        // none of them is in `peers` anymore, so none counts as a requester
+        for (auto const& peer : tmp) {
+            peer->set_requester_counts(nullptr);
+        }
         for (auto const& peer : tmp) {
             remove_peer(peer);
         }
@@ -802,6 +811,11 @@ public:
 
     tr_torrent* const tor;
 
+    // Requesters per block among `peers` and among `webseeds`. Declared
+    // before both so they outlive the peers that update them.
+    BlockRequesterCounts peer_requesters;
+    BlockRequesterCounts webseed_requesters;
+
     std::vector<std::unique_ptr<tr_webseed>> webseeds;
 
     Peers peers;
@@ -816,6 +830,15 @@ public:
     std::function<tr_port()> const get_client_advertised_port = [this] {
         return tor->session->advertisedPeerPort();
     };
+
+    // Whether peer_requesters and webseed_requesters match a full scan of
+    // the requesters' bitfields. O(blocks * requesters): for debug builds
+    // and tests only.
+    [[nodiscard]] bool requester_counts_match() const
+    {
+        auto const n_blocks = tor->block_count();
+        return counts_match(peer_requesters, peers, n_blocks) && counts_match(webseed_requesters, webseeds, n_blocks);
+    }
 
     // The connected peer requesting `block` that is delivering slowest, if any.
     [[nodiscard]] tr_peerMsgs* slowest_requester(
@@ -841,6 +864,26 @@ public:
     }
 
 private:
+    template<typename Requesters>
+    [[nodiscard]] static bool counts_match(
+        BlockRequesterCounts const& counts,
+        Requesters const& requesters,
+        tr_block_index_t const n_blocks)
+    {
+        auto n_requested = size_t{};
+        for (auto block = tr_block_index_t{}; block < n_blocks; ++block) {
+            auto const n = std::ranges::count_if(requesters, [block](auto const& r) {
+                return r->active_requests().test(block);
+            });
+            if (std::cmp_not_equal(counts.count(block), n)) {
+                return false;
+            }
+            n_requested += n > 0 ? 1U : 0U;
+        }
+
+        return n_requested == counts.requested_block_count();
+    }
+
     void rebuild_webseeds()
     {
         auto const n = tor->webseed_count();
@@ -849,6 +892,7 @@ private:
         webseeds.reserve(n);
         for (size_t i = 0; i < n; ++i) {
             webseeds.emplace_back(tr_webseed::create(*tor, tor->webseed(i), &tr_swarm::peer_callback_webseed, this));
+            webseeds.back()->set_requester_counts(&webseed_requesters);
         }
         webseeds.shrink_to_fit();
 
@@ -1322,6 +1366,14 @@ tr_peer::~tr_peer()
 
 void tr_peer::set_active_requests(tr_block_span_t const span, bool const requested)
 {
+    if (requester_counts_ != nullptr) {
+        if (requested) {
+            requester_counts_->on_requested(active_requests_, span);
+        } else {
+            requester_counts_->on_released(active_requests_, span);
+        }
+    }
+
     auto const previous = active_requests_.count();
     active_requests_.set_span(span.begin, span.end, requested);
     session->update_active_request_count(previous, active_requests_.count());
@@ -1329,8 +1381,25 @@ void tr_peer::set_active_requests(tr_block_span_t const span, bool const request
 
 void tr_peer::clear_active_requests() noexcept
 {
+    if (requester_counts_ != nullptr) {
+        requester_counts_->remove(active_requests_);
+    }
+
     session->update_active_request_count(active_requests_.count(), 0U);
     active_requests_.set_has_none();
+}
+
+void tr_peer::set_requester_counts(BlockRequesterCounts* const counts)
+{
+    if (requester_counts_ != nullptr) {
+        requester_counts_->remove(active_requests_);
+    }
+
+    requester_counts_ = counts;
+
+    if (requester_counts_ != nullptr) {
+        requester_counts_->add(active_requests_);
+    }
 }
 
 // ---
@@ -1455,6 +1524,12 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
     }
 
     return spans;
+}
+
+bool tr_peerMgrRequesterCountsMatch(tr_torrent const* const tor)
+{
+    auto const lock = tor->unique_lock();
+    return tor->swarm->requester_counts_match();
 }
 
 // --- BEP 55: Holepunch extension ---
@@ -1648,6 +1723,7 @@ void create_bit_torrent_peer(
     auto const
         msgs = tr_peerMsgs::create(tor, std::move(peer_info), std::move(io), peer_id, &tr_swarm::peer_callback_bt, swarm);
     swarm->peers.emplace_back(msgs);
+    msgs->set_requester_counts(&swarm->peer_requesters);
 
     ++swarm->stats.peer_count;
     ++swarm->stats.peer_from_count[msgs->peer_info->from_first()];
@@ -2647,6 +2723,7 @@ void tr_peerMgr::reconnect_pulse()
     auto bad_peers_buf = bad_peers_t{};
     for (auto const* const tor : torrents_) {
         auto* const swarm = tor->swarm;
+        TR_ASSERT(swarm->requester_counts_match());
 
         if (!swarm->is_running) {
             swarm->remove_all_peers();

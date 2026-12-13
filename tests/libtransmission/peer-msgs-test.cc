@@ -815,6 +815,8 @@ class PeerMgrEndgameTest : public PeerMsgsTest
 {
 protected:
     static auto constexpr FastSpeed = uint64_t{ 1024U } * 1024U;
+    static auto constexpr PortA = uint16_t{ 48000U };
+    static auto constexpr PortB = uint16_t{ 48001U };
 
     // the torrent, missing only piece 0
     [[nodiscard]] tr_torrent* partialTorrent()
@@ -854,6 +856,16 @@ protected:
         return iter != std::end(stats) ? iter->active_reqs_to_peer : size_t{};
     }
 
+    [[nodiscard]] bool requesterCountsMatch(tr_torrent const* const tor)
+    {
+        return blockingRunInSessionThread([tor] { return tr_peerMgrRequesterCountsMatch(tor); });
+    }
+
+    [[nodiscard]] bool waitForPeerCount(tr_torrent const* const tor, size_t const n_peers)
+    {
+        return waitForInSessionThread([tor, n_peers] { return std::size(tr_peerMgrPeerStats(tor)) == n_peers; }, 5000);
+    }
+
     [[nodiscard]] bool waitForRequestsTo(tr_torrent const* const tor, uint16_t const port, size_t const n_requests)
     {
         return waitForInSessionThread([tor, port, n_requests] { return requestsTo(tor, port) == n_requests; }, 2000);
@@ -863,9 +875,6 @@ protected:
 
 TEST_F(PeerMgrEndgameTest, fastPeerDisplacesSlowestRequester)
 {
-    static auto constexpr PortA = uint16_t{ 48000U };
-    static auto constexpr PortB = uint16_t{ 48001U };
-
     auto* const tor = partialTorrent();
     ASSERT_NE(nullptr, tor);
 
@@ -892,5 +901,29 @@ TEST_F(PeerMgrEndgameTest, fastPeerDisplacesSlowestRequester)
     });
     EXPECT_EQ(2U, n_offered);
     EXPECT_EQ(2U, n_in_flight);
+}
+
+TEST_F(PeerMgrEndgameTest, requesterCountsFollowPeersInAndOut)
+{
+    auto* const tor = partialTorrent();
+    ASSERT_NE(nullptr, tor);
+
+    connectUnchokingSeed(tor, PortA);
+    ASSERT_FALSE(HasFatalFailure());
+    ASSERT_TRUE(waitForRequestsTo(tor, PortA, 2U));
+    auto const sock_b = connectUnchokingSeed(tor, PortB);
+    ASSERT_FALSE(HasFatalFailure());
+    ASSERT_TRUE(waitForRequestsTo(tor, PortB, 1U));
+    EXPECT_TRUE(requesterCountsMatch(tor));
+
+    // B hangs up, so the swarm removes it with its duplicate request
+    shutdown(sock_b, TR_IF_WIN32(SD_BOTH, SHUT_RDWR));
+    ASSERT_TRUE(waitForPeerCount(tor, 1U));
+    EXPECT_TRUE(requesterCountsMatch(tor));
+
+    // stopping the torrent removes every peer
+    blockingRunInSessionThread([tor] { tr_torrentStop(tor); });
+    ASSERT_TRUE(waitForPeerCount(tor, 0U));
+    EXPECT_TRUE(requesterCountsMatch(tor));
 }
 } // namespace tr::test

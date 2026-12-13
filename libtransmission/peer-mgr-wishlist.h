@@ -15,6 +15,7 @@
 #include <cstdint> // uint8_t, uint64_t
 #include <functional>
 #include <limits>
+#include <optional>
 #include <vector>
 
 #include <small/set.hpp>
@@ -22,7 +23,110 @@
 
 #include "libtransmission/bitfield.h"
 #include "libtransmission/crypto-utils.h"
+#include "libtransmission/tr-assert.h"
 #include "libtransmission/types.h"
+
+/**
+ * How many requesters each block has, kept in step with their
+ * tr_peer::active_requests() bits so that a lookup is O(1) instead of a
+ * walk over every connected peer.
+ */
+class BlockRequesterCounts
+{
+public:
+    [[nodiscard]] uint8_t count(tr_block_index_t const block) const noexcept
+    {
+        return block < std::size(counts_) ? counts_[block] : uint8_t{};
+    }
+
+    // Blocks with at least one requester.
+    [[nodiscard]] constexpr size_t requested_block_count() const noexcept
+    {
+        return n_requested_blocks_;
+    }
+
+    // `before` is the requester's bitfield before `span` was set (on_requested)
+    // or cleared (on_released); only the bits that change are counted.
+    void on_requested(tr_bitfield const& before, tr_block_span_t const span)
+    {
+        if (std::size(counts_) < span.end) {
+            counts_.resize(span.end);
+        }
+
+        for (auto block = span.begin; block < span.end; ++block) {
+            if (!before.test(block)) {
+                increment(block);
+            }
+        }
+    }
+
+    void on_released(tr_bitfield const& before, tr_block_span_t const span) noexcept
+    {
+        for (auto block = span.begin; block < span.end; ++block) {
+            if (before.test(block)) {
+                decrement(block);
+            }
+        }
+    }
+
+    // a requester and all its current requests join...
+    void add(tr_bitfield const& requests)
+    {
+        if (std::size(counts_) < requests.size()) {
+            counts_.resize(requests.size());
+        }
+
+        for_each_request(requests, [this](tr_block_index_t const block) { increment(block); });
+    }
+
+    // ...or leave
+    void remove(tr_bitfield const& requests) noexcept
+    {
+        for_each_request(requests, [this](tr_block_index_t const block) { decrement(block); });
+    }
+
+private:
+    template<typename Func>
+    static void for_each_request(tr_bitfield const& requests, Func const& func)
+    {
+        auto n_left = requests.count();
+        for (auto block = tr_block_index_t{}; n_left > 0U && block < requests.size(); ++block) {
+            if (requests.test(block)) {
+                func(block);
+                --n_left;
+            }
+        }
+    }
+
+    void increment(tr_block_index_t const block) noexcept
+    {
+        TR_ASSERT(block < std::size(counts_));
+        TR_ASSERT(counts_[block] < std::numeric_limits<uint8_t>::max());
+        if (block >= std::size(counts_) || counts_[block] == std::numeric_limits<uint8_t>::max()) {
+            return;
+        }
+
+        if (counts_[block]++ == 0U) {
+            ++n_requested_blocks_;
+        }
+    }
+
+    void decrement(tr_block_index_t const block) noexcept
+    {
+        TR_ASSERT(block < std::size(counts_));
+        TR_ASSERT(counts_[block] > 0U);
+        if (block >= std::size(counts_) || counts_[block] == 0U) {
+            return;
+        }
+
+        if (--counts_[block] == 0U) {
+            --n_requested_blocks_;
+        }
+    }
+
+    std::vector<uint8_t> counts_;
+    size_t n_requested_blocks_ = 0U;
+};
 
 /**
  * Figures out what blocks we want to request next.
@@ -43,10 +147,10 @@ public:
         // Webseeds can't receive BitTorrent CANCEL messages, so a block they're
         // holding is always treated as saturated, separate from the peer count.
         [[nodiscard]] virtual bool is_requested_by_webseed(tr_block_index_t block) const = 0;
-        // Download speed (bytes/s) of the slowest connected BitTorrent peer
-        // currently requesting this block. Only asked in endgame, for blocks
-        // already at the two-requester cap.
-        [[nodiscard]] virtual uint64_t slowest_requester_speed(tr_block_index_t block) const = 0;
+        // Whether a connected BitTorrent peer downloading at no more than
+        // `max_speed` (bytes/s) is requesting this block. Only asked in endgame,
+        // for blocks already at the two-requester cap.
+        [[nodiscard]] virtual bool has_requester_at_most(tr_block_index_t block, uint64_t max_speed) const = 0;
         [[nodiscard]] virtual bool is_sequential_download() const = 0;
         [[nodiscard]] virtual tr_piece_index_t sequential_download_from_piece() const = 0;
         [[nodiscard]] virtual size_t count_piece_replication(tr_piece_index_t piece) const = 0;
@@ -233,6 +337,13 @@ public:
         return peer_speed >= slowest_speed * EndgameOutpaceFactor && peer_speed - slowest_speed >= EndgameOutpaceMinMargin;
     }
 
+    // The fastest requester a peer at `peer_speed` outpaces, i.e. outpaces(peer_speed, s)
+    // holds exactly for s <= this. Only meaningful if peer_speed >= EndgameOutpaceMinMargin.
+    [[nodiscard]] static constexpr uint64_t outpaced_speed_limit(uint64_t const peer_speed) noexcept
+    {
+        return std::min(peer_speed / EndgameOutpaceFactor, peer_speed - EndgameOutpaceMinMargin);
+    }
+
 private:
     // Appends the endgame duplicates this peer may take to `blocks`, up to `n_max` in all.
     void add_endgame_blocks(
@@ -246,12 +357,15 @@ private:
         Candidate const& candidate,
         tr_block_index_t block,
         std::function<bool(tr_block_index_t)> const& peer_has_active_request,
-        uint64_t peer_speed) const;
+        std::optional<uint64_t> outpaced_limit) const;
 
-    // Endgame duplicates (blocks with a second requester) this peer already holds.
+    // Endgame duplicates (blocks with a second requester) this peer already
+    // holds, counted up to `max` since the caller only needs to know whether
+    // the peer is under it.
     [[nodiscard]] size_t count_endgame_duplicates_held(
         std::function<bool(tr_piece_index_t)> const& peer_has_piece,
-        std::function<bool(tr_block_index_t)> const& peer_has_active_request) const;
+        std::function<bool(tr_block_index_t)> const& peer_has_active_request,
+        size_t max) const;
 
     constexpr void dec_replication() noexcept
     {
@@ -339,7 +453,7 @@ private:
     // churn while this specific block still has two real requesters.
     void reset_block(tr_block_index_t const block)
     {
-        if (mediator_.client_has_block(block) || other_requester_remains(block, false)) {
+        if (mediator_.client_has_block(block) || other_requester_remains(block, OwnRequest::Released)) {
             return;
         }
 
@@ -359,7 +473,8 @@ private:
 
             for (auto i = end; i > begin; --i) {
                 auto const block = i - 1U;
-                if (requests.test(block) && !mediator_.client_has_block(block) && !other_requester_remains(block, true)) {
+                if (requests.test(block) && !mediator_.client_has_block(block) &&
+                    !other_requester_remains(block, OwnRequest::StillCounted)) {
                     candidate.unrequested.insert(block);
                 }
             }
@@ -368,14 +483,17 @@ private:
         std::ranges::sort(candidates_);
     }
 
-    // self_bit_still_set: reset_block()'s caller already cleared its own bit
-    // before calling; reset_blocks_bitfield()'s has not, so it always counts
-    // as one requester. A webseed holding the block always counts as "other
-    // requester remains", since it can't be re-requested elsewhere anyway.
-    [[nodiscard]] bool other_requester_remains(tr_block_index_t const block, bool const self_bit_still_set) const
+    // Whether the releasing requester's own request is still in the counts:
+    // reset_block()'s caller already cleared its own bit before calling;
+    // reset_blocks_bitfield()'s has not, so it always counts as one requester.
+    enum class OwnRequest : uint8_t { Released, StillCounted };
+
+    // A webseed holding the block always counts as "other requester remains",
+    // since it can't be re-requested elsewhere anyway.
+    [[nodiscard]] bool other_requester_remains(tr_block_index_t const block, OwnRequest const own_request) const
     {
-        return mediator_.is_requested_by_webseed(block) ||
-            mediator_.count_active_requests(block) > (self_bit_still_set ? 1U : 0U);
+        auto const n_own = own_request == OwnRequest::StillCounted ? 1U : 0U;
+        return mediator_.is_requested_by_webseed(block) || mediator_.count_active_requests(block) > n_own;
     }
 
     // ---
