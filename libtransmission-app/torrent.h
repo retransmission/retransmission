@@ -601,6 +601,7 @@ public:
         return is_stalled_;
     }
 
+    // can be a kind that `tr_stat::Error` doesn't name, from a newer session
     [[nodiscard]] constexpr auto error_code() const noexcept
     {
         return error_code_;

@@ -78,6 +78,9 @@ using ProgressPhrase = TorrentProgress::Phrase;
 [[nodiscard]] constexpr std::optional<Phrase> error_phrase(tr_stat::Error const error) noexcept
 {
     switch (error) {
+    case tr_stat::Error::Ok:
+        return {};
+
     case tr_stat::Error::TrackerWarning:
         return Phrase::TrackerWarning;
 
@@ -85,11 +88,11 @@ using ProgressPhrase = TorrentProgress::Phrase;
         return Phrase::TrackerError;
 
     case tr_stat::Error::LocalError:
-        return Phrase::LocalError;
-
-    default:
-        return {};
+        break;
     }
+
+    // also a kind that this build doesn't name, e.g. from a newer session: its message says what went wrong
+    return Phrase::LocalError;
 }
 
 // a torrent that is stopped, verifying, or queued
