@@ -43,6 +43,27 @@ void write_raw(std::string_view const config_dir, std::string_view const content
 
 } // namespace
 
+// Only the bus can prove a peer has exited. A busy peer can cause any other error.
+TEST_F(DBusPeerRecordTest, classifiesTheErrorsThatProveAPeerGone)
+{
+    for (
+        auto const name : { "org.freedesktop.DBus.Error.ServiceUnknown"sv,
+                            "org.freedesktop.DBus.Error.NameHasNoOwner"sv,
+                            "org.freedesktop.DBus.Error.Disconnected"sv }) {
+        EXPECT_EQ(interop::Reply::Gone, interop::dbus_error_reply(name)) << name;
+    }
+
+    for (
+        auto const name : { "org.freedesktop.DBus.Error.NoReply"sv,
+                            "org.freedesktop.DBus.Error.Timeout"sv,
+                            "org.freedesktop.DBus.Error.UnknownMethod"sv,
+                            "org.freedesktop.DBus.Error.InvalidSignature"sv,
+                            "org.example.Error.Busy"sv,
+                            ""sv }) {
+        EXPECT_EQ(interop::Reply::Unanswered, interop::dbus_error_reply(name)) << name;
+    }
+}
+
 TEST_F(DBusPeerRecordTest, roundTrips)
 {
     auto const written = interop::DBusPeerRecord{ ":1.42",

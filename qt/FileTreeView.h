@@ -5,13 +5,18 @@
 
 #pragma once
 
+#include <span>
+#include <string>
 #include <vector>
 
 #include <QtWidgets/QTreeView>
 
-#include <libtransmission-app/torrent.h> // TorrentFile
+#include <libtransmission/transmission.h> // tr_file_index_t
+#include <libtransmission/types.h> // tr_priority_t
 
-#include "Typedefs.h" // file_indices_t
+#include <libtransmission-app/file-tree.h>
+#include <libtransmission-app/open-path.h> // PathKind
+#include <libtransmission-app/torrent.h> // TorrentFile
 
 class QAction;
 class QMenu;
@@ -33,15 +38,25 @@ public:
     FileTreeView& operator=(FileTreeView const&) = delete;
 
     void clear();
-    void update(std::vector<tr::app::TorrentFile> const& files, bool update_fields = true);
+
+    // `hold_choices`: see `tr::app::FileTree::update()`
+    void update(std::span<tr::app::TorrentFile const> files, bool hold_choices = false);
 
     void setEditable(bool editable);
 
+    // whether a row offers to open: see `tr::app::can_open_path()`
+    void setOpenable(bool openable);
+
+    // the files as shown, with the user's choices
+    [[nodiscard]] std::vector<tr::app::TorrentFile> const& files() const noexcept;
+
 signals:
-    void priorityChanged(file_indices_t const& file_indices, int priority);
-    void wantedChanged(file_indices_t const& file_indices, bool wanted);
+    void priorityChanged(std::vector<tr_file_index_t> const& files, tr_priority_t priority);
+    void wantedChanged(std::vector<tr_file_index_t> const& files, bool wanted);
     void pathEdited(QString const& old_path, QString const& new_name);
-    void openRequested(QString const& path);
+
+    // `subpath` and `kind`: what `tr::app::open_path()` takes
+    void openRequested(std::string const& subpath, tr::app::PathKind kind);
 
 protected:
     // QWidget
@@ -59,17 +74,15 @@ private slots:
     void checkSelectedItems();
     void uncheckSelectedItems();
     void onlyCheckSelectedItems();
-    void setSelectedItemsPriority();
-    [[nodiscard]] bool openSelectedItem();
+    void openSelectedItem();
     void renameSelectedItem();
 
     void refreshContextMenuActionsSensitivity();
 
 private:
     void initContextMenu();
+    void openItem(tr::app::FileTree::Id id);
     [[nodiscard]] QModelIndexList selectedSourceRows(int column = 0) const;
-
-    [[nodiscard]] static Qt::CheckState getCumulativeCheckState(QModelIndexList const& indices);
 
     FileTreeModel* model_ = {};
     QSortFilterProxyModel* proxy_ = {};
@@ -80,9 +93,8 @@ private:
     QAction* check_selected_action_ = {};
     QAction* uncheck_selected_action_ = {};
     QAction* only_check_selected_action_ = {};
-    QAction* high_priority_action_ = {};
-    QAction* normal_priority_action_ = {};
-    QAction* low_priority_action_ = {};
     QAction* open_action_ = {};
     QAction* rename_action_ = {};
+
+    bool is_openable_ = false;
 };

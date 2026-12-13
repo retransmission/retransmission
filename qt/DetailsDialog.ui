@@ -522,19 +522,15 @@
           <item row="6" column="0">
            <widget class="QLabel" name="labelsLabel">
             <property name="text">
-             <string>Labels:</string>
+             <string>&amp;Labels:</string>
             </property>
             <property name="buddy">
-             <cstring>labelsTextEdit</cstring>
+             <cstring>labelsLineEdit</cstring>
             </property>
            </widget>
           </item>
           <item row="6" column="1">
-           <widget class="QPlainTextEdit" name="labelsTextEdit">
-            <property name="tabChangesFocus">
-             <bool>true</bool>
-            </property>
-           </widget>
+           <widget class="QLineEdit" name="labelsLineEdit"/>
           </item>
           <item row="7" column="0">
            <widget class="QLabel" name="commentLabel">
@@ -732,12 +728,9 @@
            </widget>
           </item>
           <item row="1" column="1">
-           <widget class="QSpinBox" name="singleUpSpin">
+           <widget class="OptionSpinBox" name="singleUpSpin">
             <property name="enabled">
              <bool>false</bool>
-            </property>
-            <property name="maximum">
-             <number>999999999</number>
             </property>
             <property name="singleStep">
              <number>5</number>
@@ -752,12 +745,9 @@
            </widget>
           </item>
           <item row="2" column="1">
-           <widget class="QSpinBox" name="singleDownSpin">
+           <widget class="OptionSpinBox" name="singleDownSpin">
             <property name="enabled">
              <bool>false</bool>
-            </property>
-            <property name="maximum">
-             <number>999999999</number>
             </property>
             <property name="singleStep">
              <number>5</number>
@@ -802,14 +792,7 @@
              <widget class="QComboBox" name="ratioCombo"/>
             </item>
             <item>
-             <widget class="QDoubleSpinBox" name="ratioSpin">
-              <property name="maximum">
-               <double>999999999.000000000000000</double>
-              </property>
-              <property name="singleStep">
-               <double>0.500000000000000</double>
-              </property>
-             </widget>
+             <widget class="OptionDoubleSpinBox" name="ratioSpin"/>
             </item>
            </layout>
           </item>
@@ -829,15 +812,9 @@
              <widget class="QComboBox" name="idleCombo"/>
             </item>
             <item>
-             <widget class="QSpinBox" name="idleSpin">
+             <widget class="OptionSpinBox" name="idleSpin">
               <property name="suffix">
                <string notr="true"> minute(s)</string>
-              </property>
-              <property name="minimum">
-               <number>1</number>
-              </property>
-              <property name="maximum">
-               <number>40320</number>
               </property>
               <property name="singleStep">
                <number>5</number>
@@ -866,13 +843,7 @@
            </widget>
           </item>
           <item row="0" column="1">
-           <widget class="QSpinBox" name="peerLimitSpin">
-            <property name="minimum">
-             <number>1</number>
-            </property>
-            <property name="maximum">
-             <number>300</number>
-            </property>
+           <widget class="OptionSpinBox" name="peerLimitSpin">
             <property name="singleStep">
              <number>5</number>
             </property>
@@ -911,6 +882,16 @@
   </layout>
  </widget>
  <customwidgets>
+  <customwidget>
+   <class>OptionSpinBox</class>
+   <extends>QSpinBox</extends>
+   <header>OptionSpinBox.h</header>
+  </customwidget>
+  <customwidget>
+   <class>OptionDoubleSpinBox</class>
+   <extends>QDoubleSpinBox</extends>
+   <header>OptionSpinBox.h</header>
+  </customwidget>
   <customwidget>
    <class>SqueezeLabel</class>
    <extends>QLabel</extends>

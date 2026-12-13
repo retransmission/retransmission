@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <cstddef> // size_t, ptrdiff_t
 #include <cstdlib> // std::getenv()
 #include <deque>
 #include <functional>
@@ -17,10 +18,13 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <fmt/format.h>
 
 #include <gtest/gtest.h>
+
+#include <sigslot/signal.hpp>
 
 #include <libtransmission/file.h>
 #include <libtransmission/macros.h>
@@ -40,6 +44,29 @@ protected:
     {
         tr::app::init();
     }
+};
+
+// A concrete `tr::app::Prefs` that records the keys its change signal reports,
+// so tests can assert exactly when (and whether) change notifications fire.
+class TestPrefs final : public tr::app::Prefs
+{
+public:
+    using tr::app::Prefs::Prefs;
+
+    [[nodiscard]] std::vector<tr_quark> const& changed_keys() const noexcept
+    {
+        return changed_keys_;
+    }
+
+    void clear_changed() noexcept
+    {
+        changed_keys_.clear();
+    }
+
+private:
+    std::vector<tr_quark> changed_keys_;
+    sigslot::scoped_connection changed_connection_ = observe_changes(
+        [this](tr_quark const key) { changed_keys_.push_back(key); });
 };
 
 // Creates a unique temporary directory on construction and recursively removes
@@ -159,8 +186,17 @@ public:
         return [this](std::function<void()> fn) {
             auto const lock = std::scoped_lock{ mutex_ };
             queue_.push_back(std::move(fn));
+            ++n_queued_;
             cv_.notify_one();
         };
+    }
+
+    // How many closures the marshaler has queued, run or not. A reply that reaches
+    // no caller still queues one, so a test can wait for it to land.
+    [[nodiscard]] size_t n_queued() const
+    {
+        auto const lock = std::scoped_lock{ mutex_ };
+        return n_queued_;
     }
 
     // Runs one queued closure, waiting up to `wait` for one to arrive. Returns whether one ran.
@@ -179,6 +215,26 @@ public:
 
         fn();
         return true;
+    }
+
+    // Waits until `n` closures are queued. Returns false if `timeout` passes first.
+    [[nodiscard]] bool wait_for_queued(size_t const n, std::chrono::milliseconds const timeout = std::chrono::seconds{ 10 })
+    {
+        auto lock = std::unique_lock{ mutex_ };
+        return cv_.wait_for(lock, timeout, [this, n] { return std::size(queue_) >= n; });
+    }
+
+    // Runs the closure queued at `index`, so a test can deliver replies out of order.
+    void pump_at(size_t const index)
+    {
+        auto fn = std::function<void()>{};
+        {
+            auto const lock = std::scoped_lock{ mutex_ };
+            fn = std::move(queue_.at(index));
+            queue_.erase(std::begin(queue_) + static_cast<std::ptrdiff_t>(index));
+        }
+
+        fn();
     }
 
     // Pumps until `pred` holds. Returns false if `timeout` passes first.
@@ -227,9 +283,10 @@ public:
     }
 
 private:
-    std::mutex mutex_;
+    mutable std::mutex mutex_;
     std::condition_variable cv_;
     std::deque<std::function<void()>> queue_;
+    size_t n_queued_ = 0U;
 };
 
 // Sends `method` with no params; the future holds its reply.
@@ -250,6 +307,14 @@ private:
     auto fut = exec_async(client, method);
     return loop.pump_until_ready(fut);
 }
+
+// A Session whose type a test sets, as a live session learns it from the server
+class TypedSession : public tr::app::Session
+{
+public:
+    using tr::app::Session::Session;
+    using tr::app::Session::set_session_type;
+};
 
 // A Session with the client and prefs it needs, declared in the order their
 // lifetimes require: the loop outlives the client, whose late replies call its

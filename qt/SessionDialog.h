@@ -7,6 +7,8 @@
 
 #include <QtGui/QWidgetList>
 
+#include <libtransmission-app/session-source.h>
+
 #include "BaseDialog.h"
 #include "ui_SessionDialog.h"
 
@@ -33,8 +35,9 @@ private slots:
     void resensitize() const;
 
 private:
+    [[nodiscard]] tr::app::SessionSource source() const;
+
     Session& session_;
-    Prefs& prefs_;
 
     Ui::SessionDialog ui_ = {};
 

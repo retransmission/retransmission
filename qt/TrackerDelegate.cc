@@ -5,14 +5,14 @@
 
 #include "TrackerDelegate.h"
 
+#include <ctime> // time()
+
 #include <QtGui/QAbstractTextDocumentLayout>
 #include <QtGui/QPainter>
 #include <QtGui/QPixmap>
 #include <QtGui/QTextDocument>
 
 #include <QtWidgets/QApplication>
-
-#include <libtransmission/web-utils.h>
 
 #include <libtransmission-app/favicon-cache.h>
 #include <libtransmission-app/torrent.h>
@@ -95,9 +95,9 @@ ItemLayout::ItemLayout(
 ****
 ***/
 
-QSize TrackerDelegate::sizeHint(QStyleOptionViewItem const& option, TrackerInfo const& info) const
+QSize TrackerDelegate::sizeHint(QStyleOptionViewItem const& option, TrackerStat const& tracker) const
 {
-    ItemLayout const layout{ getText(info),
+    ItemLayout const layout{ getText(tracker),
                              true,
                              option.direction,
                              QPoint{ 0, 0 },
@@ -107,31 +107,30 @@ QSize TrackerDelegate::sizeHint(QStyleOptionViewItem const& option, TrackerInfo 
 
 QSize TrackerDelegate::sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const
 {
-    auto const tracker_info = index.data(TrackerModel::TrackerRole).value<TrackerInfo>();
-    return sizeHint(option, tracker_info);
+    return sizeHint(option, index.data(TrackerModel::TrackerRole).value<TrackerStat>());
 }
 
 void TrackerDelegate::paint(QPainter* painter, QStyleOptionViewItem const& option, QModelIndex const& index) const
 {
-    auto const tracker_info = index.data(TrackerModel::TrackerRole).value<TrackerInfo>();
+    auto const tracker = index.data(TrackerModel::TrackerRole).value<TrackerStat>();
     painter->save();
     painter->setClipRect(option.rect);
     drawBackground(painter, option, index);
-    drawTracker(painter, option, tracker_info);
+    drawTracker(painter, option, tracker);
     drawFocus(painter, option, option.rect);
     painter->restore();
 }
 
-void TrackerDelegate::drawTracker(QPainter* painter, QStyleOptionViewItem const& option, TrackerInfo const& inf) const
+void TrackerDelegate::drawTracker(QPainter* painter, QStyleOptionViewItem const& option, TrackerStat const& tracker) const
 {
     bool const is_item_selected((option.state & QStyle::State_Selected) != 0);
     bool const is_item_enabled((option.state & QStyle::State_Enabled) != 0);
     bool const is_item_active((option.state & QStyle::State_Active) != 0);
 
-    QIcon const tracker_icon{ trApp->find_favicon(inf.st.sitename.sv()) };
+    QIcon const tracker_icon{ trApp->favicon_cache().find(tracker.sitename.sv()) };
 
     QRect const content_rect(option.rect.adjusted(Margin.width(), Margin.height(), -Margin.width(), -Margin.height()));
-    ItemLayout const layout(getText(inf), is_item_selected, option.direction, content_rect.topLeft(), content_rect.width());
+    ItemLayout const layout(getText(tracker), is_item_selected, option.direction, content_rect.topLeft(), content_rect.width());
 
     painter->save();
 
@@ -164,28 +163,25 @@ void TrackerDelegate::setShowMore(bool b)
     show_more_ = b;
 }
 
-QString TrackerDelegate::getText(TrackerInfo const& inf) const
+QString TrackerDelegate::getText(TrackerStat const& tracker) const
 {
     QString str;
 
     // hostname
-    str += inf.st.is_backup ? QStringLiteral("<i>") : QStringLiteral("<b>");
-    if (auto const parsed = tr_urlParse(inf.st.announce.sv()); parsed) {
-        str += QStringLiteral("%1:%2").arg(Utils::qstringFromUtf8(parsed->host).toHtmlEscaped(), QString::number(parsed->port));
-    }
-    str += inf.st.is_backup ? QStringLiteral("</i>") : QStringLiteral("</b>");
+    str += tracker.is_backup ? QStringLiteral("<i>") : QStringLiteral("<b>");
+    str += Utils::qstringFromUtf8(tracker.host.sv()).toHtmlEscaped();
+    str += tracker.is_backup ? QStringLiteral("</i>") : QStringLiteral("</b>");
 
     // announce & scrape info
-    auto const now = time(nullptr);
-    for (auto const& line : tracker_status_lines(inf.st, show_more_)) {
+    for (auto const& line : tracker_status_lines(tracker, show_more_, time(nullptr))) {
         str += QStringLiteral("<br/>\n");
-        str += getLineText(line, now);
+        str += getLineText(line);
     }
 
     return str;
 }
 
-QString TrackerDelegate::getLineText(TrackerStatusLine const& line, time_t const now)
+QString TrackerDelegate::getLineText(TrackerStatusLine const& line)
 {
     using Phrase = TrackerStatusLine::Phrase;
 
@@ -196,11 +192,8 @@ QString TrackerDelegate::getLineText(TrackerStatusLine const& line, time_t const
     auto const success_markup_begin = QStringLiteral("<span style=\"color:#008B00\">");
     auto const success_markup_end = QStringLiteral("</span>");
 
-    auto const time_until = [&line, now] {
-        return Formatter::timeToString(static_cast<int>(line.time - now));
-    };
-    auto const time_since = [&line, now] {
-        return Formatter::timeToString(static_cast<int>(now - line.time));
+    auto const time_span = [&line] {
+        return Formatter::timeToString(line.seconds);
     };
     auto const message = [&line] {
         return Utils::qstringFromUtf8(line.message).toHtmlEscaped();
@@ -215,7 +208,7 @@ QString TrackerDelegate::getLineText(TrackerStatusLine const& line, time_t const
             fmt::arg("markup_begin", success_markup_begin),
             fmt::arg("peer_count", line.peer_count),
             fmt::arg("markup_end", success_markup_end),
-            fmt::arg("time_span", time_since()));
+            fmt::arg("time_span", time_span()));
 
     case Phrase::LastAnnounceTimedOut:
         //: {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration
@@ -223,7 +216,7 @@ QString TrackerDelegate::getLineText(TrackerStatusLine const& line, time_t const
             "Peer list request {markup_begin}timed out{markup_end} {time_span} ago; will retry",
             fmt::arg("markup_begin", timeout_markup_begin),
             fmt::arg("markup_end", timeout_markup_end),
-            fmt::arg("time_span", time_since()));
+            fmt::arg("time_span", time_span()));
 
     case Phrase::LastAnnounceError:
         //: {markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message,
@@ -233,21 +226,21 @@ QString TrackerDelegate::getLineText(TrackerStatusLine const& line, time_t const
             fmt::arg("markup_begin", err_markup_begin),
             fmt::arg("error", message()),
             fmt::arg("markup_end", err_markup_end),
-            fmt::arg("time_span", time_since()));
+            fmt::arg("time_span", time_span()));
 
     case Phrase::AnnounceInactive:
         return tr("No updates scheduled");
 
     case Phrase::AnnounceWaiting:
         //: {time_span} is duration
-        return TR_FORMAT("Asking for more peers in {time_span}", fmt::arg("time_span", time_until()));
+        return TR_FORMAT("Asking for more peers in {time_span}", fmt::arg("time_span", time_span()));
 
     case Phrase::AnnounceQueued:
         return tr("Queued to ask for more peers");
 
     case Phrase::AnnounceActive:
         //: {time_span} is duration
-        return TR_FORMAT("Asking for more peers now… <small>{time_span}</small>", fmt::arg("time_span", time_since()));
+        return TR_FORMAT("Asking for more peers now… <small>{time_span}</small>", fmt::arg("time_span", time_span()));
 
     case Phrase::LastScrapeError:
         //: {markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message,
@@ -257,7 +250,7 @@ QString TrackerDelegate::getLineText(TrackerStatusLine const& line, time_t const
             fmt::arg("markup_begin", err_markup_begin),
             fmt::arg("error", message()),
             fmt::arg("markup_end", err_markup_end),
-            fmt::arg("time_span", time_since()));
+            fmt::arg("time_span", time_span()));
 
     case Phrase::LastScrapeGotCounts:
         {
@@ -278,7 +271,7 @@ QString TrackerDelegate::getLineText(TrackerStatusLine const& line, time_t const
                 fmt::arg("markup_begin", success_markup_begin),
                 fmt::arg("leecher_count", line.leecher_count),
                 fmt::arg("markup_end", success_markup_end),
-                fmt::arg("time_span", time_since()));
+                fmt::arg("time_span", time_span()));
             return str;
         }
 
@@ -288,18 +281,18 @@ QString TrackerDelegate::getLineText(TrackerStatusLine const& line, time_t const
             "Tracker had {markup_begin}no information{markup_end} on peer counts {time_span} ago",
             fmt::arg("markup_begin", success_markup_begin),
             fmt::arg("markup_end", success_markup_end),
-            fmt::arg("time_span", time_since()));
+            fmt::arg("time_span", time_span()));
 
     case Phrase::ScrapeWaiting:
         //: {time_span} is duration
-        return TR_FORMAT("Asking for peer counts in {time_span}", fmt::arg("time_span", time_until()));
+        return TR_FORMAT("Asking for peer counts in {time_span}", fmt::arg("time_span", time_span()));
 
     case Phrase::ScrapeQueued:
         return tr("Queued to ask for peer counts");
 
     case Phrase::ScrapeActive:
         //: {time_span} is duration
-        return TR_FORMAT("Asking for peer counts now… <small>{time_span}</small>", fmt::arg("time_span", time_since()));
+        return TR_FORMAT("Asking for peer counts now… <small>{time_span}</small>", fmt::arg("time_span", time_span()));
     }
 
     return {};

@@ -143,6 +143,8 @@ static CGFloat const kTrailingOffset = -5.0; // inverted for constraints.
     _fDownloadField = downloadField;
     _fUploadField = uploadField;
     _fRatioField = ratioField;
+
+    [self setupActionButton];
 }
 
 - (void)setupConstraints
@@ -174,6 +176,36 @@ static CGFloat const kTrailingOffset = -5.0; // inverted for constraints.
                                                forOrientation:NSLayoutConstraintOrientationHorizontal];
 }
 
+- (void)setupActionButton
+{
+    NSButton* statusButton = [NSButton buttonWithTitle:@"" target:self action:@selector(actionButtonDidClicked)];
+    // act on the press: the stats timer reloads this row's view even while the mouse is down
+    [statusButton sendActionOn:NSEventMaskLeftMouseDown];
+
+    statusButton.bordered = NO;
+    statusButton.transparent = YES;
+    statusButton.accessibilityElement = NO;
+    statusButton.refusesFirstResponder = YES;
+    statusButton.translatesAutoresizingMaskIntoConstraints = NO;
+
+    [self addSubview:statusButton];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [statusButton.leadingAnchor constraintEqualToAnchor:self.fTrailingStackView.leadingAnchor],
+        [statusButton.trailingAnchor constraintEqualToAnchor:self.fTrailingStackView.trailingAnchor],
+        [statusButton.topAnchor constraintEqualToAnchor:self.fTrailingStackView.topAnchor],
+        [statusButton.bottomAnchor constraintEqualToAnchor:self.fTrailingStackView.bottomAnchor],
+    ]];
+}
+
+- (void)actionButtonDidClicked
+{
+    if (self.statusItemsClickHandler) {
+        self.statusItemsClickHandler(self);
+    }
+}
+
+#pragma mark - Handle Background
 - (void)setBackgroundStyle:(NSBackgroundStyle)backgroundStyle
 {
     [super setBackgroundStyle:backgroundStyle];
@@ -192,6 +224,7 @@ static CGFloat const kTrailingOffset = -5.0; // inverted for constraints.
     self.fRatioField.textColor = color;
 }
 
+#pragma mark - Update Data
 - (void)updateImage:(NSImage*)image
 {
     self.fIndicatorView.image = image;
@@ -230,11 +263,4 @@ static CGFloat const kTrailingOffset = -5.0; // inverted for constraints.
     }
     self.toolTip = tooltipGroup;
 }
-
-- (BOOL)isPointInStatusArea:(NSPoint)pointInCell
-{
-    NSRect const statusRect = self.fTrailingStackView.frame;
-    return NSMinX(statusRect) <= pointInCell.x && pointInCell.x <= NSMaxX(statusRect);
-}
-
 @end

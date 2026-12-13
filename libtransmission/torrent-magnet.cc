@@ -11,12 +11,13 @@
 #include <fstream>
 #include <ios>
 #include <iterator>
-#include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility> // std::move
+#include <vector>
 
 #include <fmt/format.h>
 
@@ -40,6 +41,9 @@ namespace
 // don't ask for the same metadata piece more than this often
 auto constexpr MinRepeatIntervalSecs = time_t{ 3 };
 
+// drop a size's download after this long unasked, if peers are asking for other sizes
+auto constexpr MaxUnaskedSecs = time_t{ 60 };
+
 template<typename T>
 [[nodiscard]] constexpr T n_metadata_pieces(T const& numerator) noexcept
 {
@@ -60,7 +64,8 @@ void tr_metadata_download::create_all_needed(int64_t const n_pieces)
 }
 
 tr_metadata_download::tr_metadata_download(std::string_view log_name, int64_t const size)
-    : log_name_{ std::string{ log_name } }
+    : size_{ static_cast<size_t>(size) }
+    , log_name_{ std::string{ log_name } }
 {
     TR_ASSERT(is_valid_metadata_size(size));
 
@@ -68,22 +73,20 @@ tr_metadata_download::tr_metadata_download(std::string_view log_name, int64_t co
     tr_logAddDebugMagnet(this, fmt::format("metadata is {} bytes in {} pieces", size, n));
 
     piece_count_ = n;
-    metadata_.resize(size);
     create_all_needed(n);
 }
 
-void tr_torrent::maybe_start_metadata_transfer(int64_t const size)
+[[nodiscard]] std::vector<char> tr_metadata_download::get_metadata() const
 {
-    if (has_metainfo() || metadata_download_) {
-        return;
+    TR_ASSERT(is_complete());
+
+    auto metadata = std::vector<char>{};
+    metadata.reserve(size_);
+    for (auto const& data : pieces_ | std::views::values) {
+        metadata.insert(std::end(metadata), std::begin(data), std::end(data));
     }
 
-    if (!tr_metadata_download::is_valid_metadata_size(size)) {
-        TR_ASSERT(false);
-        return;
-    }
-
-    metadata_download_ = std::make_unique<tr_metadata_download>(name(), size);
+    return metadata;
 }
 
 [[nodiscard]] std::optional<tr_metadata_piece> tr_torrent::get_metadata_piece(int64_t const piece) const
@@ -136,7 +139,7 @@ bool tr_torrent::use_metainfo_from_file(tr_torrent_metainfo const* metainfo, cha
     // tor should keep this metainfo
     set_metainfo(*metainfo);
 
-    metadata_download_.reset();
+    metadata_downloads_.clear();
 
     return true;
 }
@@ -181,18 +184,44 @@ namespace set_metadata_piece_helpers
 
     return top;
 }
+
+// Returns a torrent file and the offset of `info_dict` in it.
+// `info_dict` is copied as it is.
+// Re-encoding a dict that isn't canonical changes its hash.
+[[nodiscard]] std::pair<std::string, size_t> build_metainfo(tr_torrent_metainfo const& tm, std::string_view const info_dict)
+{
+    static auto constexpr BencodedInfoKey = std::string_view{ "4:info" };
+
+    // entries are written in key order, so the info dict goes between these two
+    auto before = tr_variant::Map{};
+    auto after = tr_variant::Map{};
+    for (auto& [key, val] : build_metainfo_except_info_dict(tm)) {
+        auto& map = tr_quark_get_string_view(key) < tr_quark_get_string_view(TR_KEY_info) ? before : after;
+        map.try_emplace(key, std::move(val));
+    }
+
+    auto const serde = tr_variant_serde::benc();
+    auto const head = serde.to_string(tr_variant{ std::move(before) });
+    auto const tail = serde.to_string(tr_variant{ std::move(after) });
+
+    auto benc = std::string{};
+    benc.reserve(std::size(head) + std::size(BencodedInfoKey) + std::size(info_dict) + std::size(tail));
+    benc.append(head, 0U, std::size(head) - 1U); // all but the closing 'e'
+    benc.append(BencodedInfoKey);
+    auto const offset = std::size(benc);
+    benc.append(info_dict);
+    benc.append(tail, 1U); // all but the opening 'd'
+    return { std::move(benc), offset };
+}
 } // namespace set_metadata_piece_helpers
 } // namespace
 
-[[nodiscard]] bool tr_torrent::use_new_metainfo(tr_error* error)
+[[nodiscard]] bool tr_torrent::use_new_metainfo(std::vector<char> const& metadata, tr_error* const error)
 {
     using namespace set_metadata_piece_helpers;
 
-    auto const& m = metadata_download_;
-    TR_ASSERT(m);
-
     // test the info_dict checksum
-    if (tr_sha1::digest(m->get_metadata()) != info_hash()) {
+    if (tr_sha1::digest(metadata) != info_hash()) {
         if (error != nullptr) {
             error->set(EINVAL, "metadata doesn't match the info hash");
         }
@@ -200,28 +229,26 @@ namespace set_metadata_piece_helpers
         return false;
     }
 
-    // checksum passed; now try to parse it as benc
-    auto serde = tr_variant_serde::benc().inplace();
-    auto info_dict_v = serde.parse(m->get_metadata());
-    if (!info_dict_v) {
-        if (error != nullptr) {
-            *error = std::move(serde.error_);
-            serde.error_ = {};
-        }
-
-        return false;
-    }
-
-    // yay we have an info dict. Let's make a torrent file
-    auto top = build_metainfo_except_info_dict(metainfo());
-    top.try_emplace(TR_KEY_info, std::move(*info_dict_v));
-    auto const benc = serde.to_string(tr_variant{ std::move(top) });
+    // checksum passed; now make a torrent file around `metadata`
+    auto const [benc, offset] = build_metainfo(metainfo(), { std::data(metadata), std::size(metadata) });
 
     // does this synthetic torrent file parse?
     auto metainfo = tr_torrent_metainfo{};
     if (!metainfo.parse_benc(benc, error)) {
         return false;
     }
+
+    // was `metadata`, and nothing else, parsed as the info dict?
+    // Its offset and size answer that exactly, and the matching hash follows from them.
+    if (metainfo.info_dict_offset() != offset || metainfo.info_dict_size() != std::size(metadata)) {
+        if (error != nullptr) {
+            error->set(EINVAL, "metadata isn't a single bencoded dict");
+        }
+
+        return false;
+    }
+
+    TR_ASSERT(metainfo.info_hash() == info_hash());
 
     // save it
     if (!tr_file_save(torrent_file(), benc, error)) {
@@ -237,23 +264,25 @@ namespace set_metadata_piece_helpers
     return true;
 }
 
-void tr_torrent::on_have_all_metainfo()
+void tr_torrent::on_have_all_metainfo(int64_t const size)
 {
-    auto& m = metadata_download_;
-    if (!m) {
+    auto const iter = metadata_downloads_.find(size);
+    if (iter == std::end(metadata_downloads_) || !iter->second.is_complete()) {
         return;
     }
 
-    if (auto error = tr_error{}; !use_new_metainfo(&error)) /* drat. */
+    if (auto error = tr_error{}; !use_new_metainfo(iter->second.get_metadata(), &error)) /* drat. */
     {
         tr_logAddWarnTor(
             this,
             fmt::format(
                 "Couldn't parse magnet metainfo: '{error}'. Redownloading metadata",
                 fmt::arg("error", error.message())));
+        metadata_downloads_.erase(iter);
+        return;
     }
 
-    m.reset();
+    metadata_downloads_.clear();
 }
 
 bool tr_metadata_download::set_metadata_piece(int64_t const piece, void const* const data, size_t const len)
@@ -277,8 +306,9 @@ bool tr_metadata_download::set_metadata_piece(int64_t const piece, void const* c
         return false;
     }
 
-    auto const offset = piece * MetadataPieceSize;
-    std::copy_n(static_cast<char const*>(data), len, std::begin(metadata_) + offset);
+    auto const* const bytes = static_cast<char const*>(data);
+    pieces_.try_emplace(piece, bytes, bytes + len);
+    have_ += len;
 
     needed.erase(iter);
     tr_logAddDebugMagnet(this, fmt::format("saving metainfo piece {}... {} remain", piece, std::size(needed)));
@@ -286,20 +316,40 @@ bool tr_metadata_download::set_metadata_piece(int64_t const piece, void const* c
     return std::empty(needed);
 }
 
-void tr_torrent::set_metadata_piece(int64_t const piece, void const* const data, size_t const len)
+void tr_torrent::set_metadata_piece(int64_t const size, int64_t const piece, void const* const data, size_t const len)
 {
     TR_ASSERT(data != nullptr);
 
     tr_logAddDebugTor(this, fmt::format("got metadata piece {} of {} bytes", piece, len));
 
-    if (auto& m = metadata_download_; m && m->set_metadata_piece(piece, data, len)) {
+    auto const iter = metadata_downloads_.find(size);
+    if (iter == std::end(metadata_downloads_)) {
+        return;
+    }
+
+    auto const is_complete = iter->second.set_metadata_piece(piece, data, len);
+
+    // all sizes together hold at most MaxMetadataSize, so drop other sizes, largest first
+    auto total = uint64_t{};
+    for (auto const& download : metadata_downloads_ | std::views::values) {
+        total += download.get_metadata_have();
+    }
+    while (std::cmp_greater(total, tr_metadata_download::MaxMetadataSize)) {
+        auto const largest = std::ranges::max_element(metadata_downloads_, {}, [size](auto const& item) {
+            return item.first == size ? uint64_t{} : item.second.get_metadata_have();
+        });
+        total -= largest->second.get_metadata_have();
+        metadata_downloads_.erase(largest);
+    }
+
+    if (is_complete) {
         tr_logAddDebugTor(this, fmt::format("we now have all the metainfo!"));
 
         // Why queue this invocation in session thread:
         // https://github.com/transmission/transmission/pull/6383#discussion_r1429202253
-        session->queue_session_thread([s = session, id = id()] {
+        session->queue_session_thread([s = session, id = id(), size] {
             if (auto* tor = s->torrents().get(id); tor != nullptr) {
-                tor->on_have_all_metainfo();
+                tor->on_have_all_metainfo(size);
             }
         });
     }
@@ -309,6 +359,8 @@ void tr_torrent::set_metadata_piece(int64_t const piece, void const* const data,
 
 [[nodiscard]] std::optional<int64_t> tr_metadata_download::get_next_metadata_request(time_t const now)
 {
+    asked_at_ = now;
+
     auto& needed = pieces_needed_;
     if (std::empty(needed) || needed.front().requested_at + MinRepeatIntervalSecs >= now) {
         return {};
@@ -322,23 +374,17 @@ void tr_torrent::set_metadata_piece(int64_t const piece, void const* const data,
     return req.piece;
 }
 
-[[nodiscard]] std::optional<int64_t> tr_torrent::get_next_metadata_request(time_t const now)
+[[nodiscard]] std::optional<int64_t> tr_torrent::get_next_metadata_request(int64_t const size, time_t const now)
 {
-    if (auto& m = metadata_download_) {
-        return m->get_next_metadata_request(now);
+    if (has_metainfo() || !tr_metadata_download::is_valid_metadata_size(size)) {
+        return {};
     }
 
-    return {};
-}
+    std::erase_if(metadata_downloads_, [size, now](auto const& item) {
+        return item.first != size && item.second.last_asked_at() + MaxUnaskedSecs <= now;
+    });
 
-[[nodiscard]] uint64_t tr_metadata_download::get_metadata_have() const noexcept
-{
-    auto needed = uint64_t{};
-    for (auto const& node : pieces_needed_) {
-        needed += get_piece_length(node.piece);
-    }
-
-    return std::size(metadata_) - needed;
+    return metadata_downloads_.try_emplace(size, name(), size).first->second.get_next_metadata_request(now);
 }
 
 [[nodiscard]] tr::Values::Percent tr_torrent::get_metadata_percent() const noexcept
@@ -347,8 +393,11 @@ void tr_torrent::set_metadata_piece(int64_t const piece, void const* const data,
         return { info_dict_size(), info_dict_size() };
     }
 
-    if (auto const& m = metadata_download_; m) {
-        return { m->get_metadata_have(), m->get_metadata_size() };
+    // the download that's furthest along
+    auto const downloads = metadata_downloads_ | std::views::values;
+    if (auto const iter = std::ranges::max_element(downloads, {}, &tr_metadata_download::get_metadata_have);
+        iter != std::ranges::end(downloads)) {
+        return { (*iter).get_metadata_have(), (*iter).get_metadata_size() };
     }
 
     return {}; // no peer has reported the size yet

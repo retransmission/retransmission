@@ -36,7 +36,7 @@ If this does not happen, you can add Retransmission to Leopard's firewall manual
 To allow other peers to connect to you, you will need to forward a port from the router to your computer.
 
 ### NAT-PMP / UPnP
-By default Retransmission will try to forward this port for you, using [UPnP]([https://en.wikipedia.org/wiki/UPnP) or [NAT-PMP](https://en.wikipedia.org/wiki/NAT-PMP).
+By default Retransmission will try to forward this port for you, using [UPnP](https://en.wikipedia.org/wiki/UPnP) or [NAT-PMP](https://en.wikipedia.org/wiki/NAT-PMP).
 
 Most routers manufactured since 2001 have either the UPnP or NAT-PMP feature.
 

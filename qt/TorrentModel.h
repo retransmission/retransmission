@@ -47,8 +47,11 @@ public:
         return torrents_;
     }
 
-    // forgets every torrent, e.g. when the session changes
-    void clear();
+    // A changed row reports `dataChanged()` only if the change meets the
+    // fields a row shows, `tr::app::TorrentRowFields`, or `fields`: those
+    // that a proxy sorting or filtering this model reads. Until a proxy
+    // names them, every field.
+    void setProxyFields(tr::app::TorrentFieldSet const& fields) noexcept;
 
     // QAbstractItemModel
     [[nodiscard]] int rowCount(QModelIndex const& parent = QModelIndex{}) const override;
@@ -58,7 +61,6 @@ signals:
     // The list's `Changes` ids, ascending and unique, as a view that lives for
     // the emit: connect directly, not queued.
     void torrentsChanged(std::span<tr_torrent_id_t const> ids, tr::app::TorrentFieldSet const& fields);
-    void torrentsEdited(std::span<tr_torrent_id_t const> ids);
 
 private:
     // the conversions the delegate asks for on every paint, built on first use
@@ -74,6 +76,7 @@ private:
     void onChanged(tr::app::TorrentList::Changes const& changes);
 
     tr::app::TorrentList& torrents_;
+    tr::app::TorrentFieldSet data_fields_ = tr::app::Torrent::all_fields(); // see `setProxyFields()`
     mutable std::vector<Row> rows_; // parallel to the list's rows
     std::array<sigslot::scoped_connection, 5> connections_;
 };

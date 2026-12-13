@@ -109,14 +109,7 @@ std::string Percent::to_string(std::locale const& loc) const
 
 std::string Percent::to_whole_string(std::locale const& loc) const
 {
-    auto const hundredths = ten_thousandths();
-
-    if (hundredths == Granularity) {
-        return fmt::format(loc, "{:L}", 100U);
-    }
-
-    // incomplete never reads as 100
-    return fmt::format(loc, "{:L}", std::min((hundredths + 50U) / 100U, uint64_t{ 99U }));
+    return fmt::format(loc, "{:L}", to_whole());
 }
 
 Ratio Ratio::from_double(double const ratio) noexcept

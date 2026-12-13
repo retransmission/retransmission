@@ -18,12 +18,10 @@
 #include <QMessageBox>
 #include <QStringList>
 #include <QTest>
-#include <QTimer>
 
 #include <libtransmission/transmission.h>
 #include <libtransmission/api-compat.h>
 
-#include "FreeSpaceLabel.h"
 #include "Prefs.h"
 #include "Session.h"
 #include "qt-test-fixtures.h"
@@ -59,14 +57,6 @@ namespace
 
     abort();
     return {};
-}
-
-// Point `prefs` at `server`, which the next Session::restart() then connects to.
-void setRemotePrefs(Prefs& prefs, MockRpcServer const& server)
-{
-    prefs.set(TR_KEY_remote_session_enabled, true);
-    prefs.set(TR_KEY_remote_session_host, QStringLiteral("127.0.0.1"));
-    prefs.set(TR_KEY_remote_session_port, static_cast<int>(server.port()));
 }
 
 // Pump the Qt event loop until `pred` is true or we time out. Returning control
@@ -119,7 +109,7 @@ private slots:
 
         // setup: make a Prefs that points at the loopback server
         auto prefs = Prefs{};
-        setRemotePrefs(prefs, server);
+        setRemotePrefs(prefs, server.port());
         prefs.set(TR_KEY_download_dir, sandbox_dir);
 
         // setup: make a Session
@@ -152,7 +142,7 @@ private slots:
         auto server = MockRpcServer{};
 
         auto prefs = Prefs{};
-        setRemotePrefs(prefs, server);
+        setRemotePrefs(prefs, server.port());
 
         auto rpc = RpcClient{};
         auto session = Session{ sandbox_dir, prefs, rpc };
@@ -172,23 +162,11 @@ private slots:
         QVERIFY(waitUntil(has_session_set));
     }
 
-    // A failed request is worth a message box only while the app is on screen.
-    static void failed_add_shows_a_message_box_unless_shutting_down_data()
+    void failed_add_shows_a_message_box()
     {
-        QTest::addColumn<bool>("shutting_down");
-        QTest::newRow("running") << false;
-        QTest::newRow("shutting down") << true;
-    }
-    void failed_add_shows_a_message_box_unless_shutting_down()
-    {
-        QFETCH(bool const, shutting_down);
-
         auto prefs = Prefs{};
         auto rpc = RpcClient{};
         auto session = Session{ sandboxDir(), prefs, rpc };
-        if (shutting_down) {
-            session.setShuttingDown();
-        }
 
         // Session's own slot connected first, so it has run by the time this one does.
         auto reported = false;
@@ -203,7 +181,41 @@ private slots:
         auto const n_boxes = std::ranges::count_if(boxes, [](QWidget const* const widget) {
             return qobject_cast<QMessageBox const*>(widget) != nullptr;
         });
-        QCOMPARE(n_boxes, shutting_down ? 0 : 1);
+        QCOMPARE(n_boxes, 1);
+        qDeleteAll(boxes);
+    }
+
+    void failed_add_after_shut_down_shows_no_message_box()
+    {
+        class TestSession : public Session
+        {
+        public:
+            using Session::Session;
+
+        protected:
+            void exit_if_shutdown_hangs() noexcept override
+            {
+            }
+        };
+
+        auto prefs = Prefs{};
+        auto rpc = RpcClient{};
+        auto session = TestSession{ sandboxDir(), prefs, rpc };
+        session.shut_down();
+
+        auto bad_file = tr::app::AddData{};
+        bad_file.type = tr::app::AddData::Type::File;
+        bad_file.source = "/bad.torrent";
+        bad_file.metainfo = "not bencode";
+        session.add_torrent(tr::app::AddData{ "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567" });
+        QVERIFY(!session.request_add(std::move(bad_file), tr::app::Session::AddPrompt::Always));
+        QCoreApplication::processEvents();
+
+        auto const boxes = QApplication::topLevelWidgets();
+        auto const n_boxes = std::ranges::count_if(boxes, [](QWidget const* const widget) {
+            return qobject_cast<QMessageBox const*>(widget) != nullptr;
+        });
+        QCOMPARE(n_boxes, 0);
         qDeleteAll(boxes);
     }
 
@@ -234,35 +246,6 @@ private slots:
         QVERIFY(details.front().contains(QStringLiteral("first")));
         QVERIFY(details.front().contains(QStringLiteral("second")));
         qDeleteAll(widgets);
-    }
-
-    // The reply to a request sent before a restart arrives after stop(), so RpcClient drops it as a network error.
-    // FreeSpaceLabel still schedules its next request, or it would stop updating.
-    void restart_keeps_free_space_polling()
-    {
-        auto server = MockRpcServer{};
-
-        auto prefs = Prefs{};
-        setRemotePrefs(prefs, server);
-
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
-        session.restart();
-
-        auto label = FreeSpaceLabel{};
-        auto const* const timer = label.findChild<QTimer*>();
-        QVERIFY(timer != nullptr);
-        if (timer == nullptr) {
-            return;
-        }
-
-        // Setting the path sends a free_space request and stops the timer until it's answered.
-        label.setSession(session);
-        label.setPath(sandboxDir());
-        QVERIFY(!timer->isActive());
-        session.restart();
-
-        QVERIFY(waitUntil([timer] { return timer->isActive(); }));
     }
 };
 } // namespace

@@ -6,13 +6,16 @@
 #pragma once
 
 #include <memory>
-#include <span>
+#ifdef QT_DBUS_LIB
+#include <optional>
+#include <set>
+#endif
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <sigslot/signal.hpp>
 
-#include <QtCore/QPointer>
 #include <QtCore/QTranslator>
 #include <QtCore/QVariant>
 
@@ -20,12 +23,10 @@
 
 #include <QtWidgets/QApplication>
 
-#include <libtransmission/types.h> // tr_torrent_id_t
-
 #include <libtransmission-app/add-data.h>
 #include <libtransmission-app/favicon-cache.h>
 #include <libtransmission-app/interop.h>
-#include <libtransmission-app/torrent.h>
+#include <libtransmission-app/notices.h>
 
 #include "DirMonitor.h"
 #include "Prefs.h"
@@ -68,80 +69,62 @@ public:
     ~Application() override;
 
     void raise() const;
-    void addTorrent(tr::app::AddData add) const;
-    void notifyApp(QString const& title, QString const& body, QStringList const& actions = {}, QVariantMap hints = {}) const;
+    [[nodiscard]] bool addTorrent(tr::app::AddData add) const;
 
     // True when this launch found the config dir held by another session.
     // We give way rather than write over the files that session owns.
     [[nodiscard]] bool configDirIsContended() const noexcept;
 
-    // Call once the event loop is done. Saves the prefs and leaves the screen right away,
+    // Call once the event loop is done. Leaves the screen and saves the prefs right away,
     // then returns when the session has finished closing, which can take many seconds.
     void shutdown();
 
-    [[nodiscard]] QPixmap find_favicon(std::string_view const sitename) const
+    [[nodiscard]] tr::app::FaviconCache<QPixmap>& favicon_cache() const noexcept
     {
-        auto const* const icon = favicon_cache_.find(sitename);
-        return icon != nullptr ? *icon : QPixmap{};
+        return *favicon_cache_;
     }
-
-    void load_favicon(std::string_view const url)
-    {
-        auto weak_self = QPointer<Application>{ this };
-
-        favicon_cache_.load(url, [weak_self = std::move(weak_self)](QPixmap const* /*favicon_or_nullptr*/) {
-            if (!weak_self.isNull()) {
-                weak_self.data()->faviconsChanged();
-            }
-        });
-    }
-
-signals:
-    void faviconsChanged();
 
 private slots:
 #ifdef QT_DBUS_LIB
     void onNotificationActionInvoked(quint32 notification_id, QString action_key);
+    void onNotificationClosed(quint32 notification_id);
 #endif
 
 private:
     // Every method here is one call into something Application already does.
     // Decisions belong in tr::interop::StartupCoordinator, not here.
-    class LocalInstance final : public tr::interop::Instance
+    class LocalInstance final : public tr::interop::ThisProcess
     {
     public:
-        explicit LocalInstance(Application& app) noexcept
-            : app_{ app }
+        LocalInstance(Application& app, std::string config_dir) noexcept
+            : ThisProcess{ std::move(config_dir) }
+            , app_{ app }
         {
         }
 
         [[nodiscard]] tr::interop::Reply present_window(std::string_view activation_token) override;
         [[nodiscard]] tr::interop::Reply add_metainfo(std::string_view metainfo) override;
-        [[nodiscard]] std::string config_dir() override;
-        [[nodiscard]] std::string description() const override;
 
     private:
         Application& app_;
     };
 
     void beginShutdown();
-    void onConfigDirContended();
     void saveGeometry() const;
     void loadTranslations();
-    void onTorrentsAdded(std::span<tr_torrent_id_t const> torrent_ids) const;
-    void onTorrentsCompleted(std::span<tr_torrent_id_t const> torrent_ids) const;
-    [[nodiscard]] QStringList getNames(std::span<tr_torrent_id_t const> ids) const;
-    void notifyTorrentAdded(tr::app::Torrent const& tor) const;
-
-    // the favicons of a torrent's trackers
-    void loadFavicons(tr::app::Torrent const& tor);
+    void showNotice(tr::app::Notice const& notice);
+#ifdef QT_DBUS_LIB
+    // Sends `notice` to the desktop's notification service. Returns false if none took it.
+    [[nodiscard]] bool sendDBusNotice(tr::app::Notice const& notice, QString const& title);
+#endif
 
     Prefs& prefs_;
-    QString const config_dir_;
 
     QtTimerMaker timer_maker_;
     QtDirMonitorMaker dir_monitor_maker_;
+    LocalInstance interop_instance_; // before session_, which publishes it
     std::unique_ptr<Session> session_;
+    std::unique_ptr<tr::app::FaviconCache<QPixmap>> favicon_cache_; // follows `session_`'s torrents
     std::unique_ptr<tr::app::SessionPoller> poller_;
     std::unique_ptr<TorrentModel> model_;
     std::unique_ptr<MainWindow> window_;
@@ -149,15 +132,21 @@ private:
     QTranslator qt_translator_;
     QTranslator app_translator_;
 
-    tr::app::FaviconCache<QPixmap> favicon_cache_;
+#ifdef QT_DBUS_LIB
+    // The notifications this client showed with actions. A notification service may
+    // send any notification's `ActionInvoked` to every client, so each acts on its own only.
+    std::set<quint32> notice_ids_;
+
+    // what the notification service supports; unknown until it answers
+    std::optional<tr::app::NoticeService> notice_service_;
+#endif
+
     sigslot::scoped_connection torrents_connection_;
     sigslot::scoped_connection contended_connection_;
+    sigslot::scoped_connection close_requested_connection_;
     sigslot::scoped_connection add_prompt_connection_;
     sigslot::scoped_connection add_fetch_connection_;
-
-    LocalInstance interop_instance_{ *this };
-    std::unique_ptr<tr::interop::StartupCoordinator> const startup_coordinator_;
-    bool config_dir_contended_ = false;
+    sigslot::scoped_connection closing_progress_connection_;
 };
 
 #define trApp (dynamic_cast<Application*>(Application::instance()))

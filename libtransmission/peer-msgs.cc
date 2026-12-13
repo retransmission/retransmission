@@ -12,13 +12,14 @@
 #include <deque>
 #include <functional> // std::greater
 #include <iterator>
+#include <list>
 #include <memory> // std::unique_ptr
 #include <optional>
 #include <queue>
 #include <ratio>
+#include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -28,6 +29,7 @@
 
 #include "libtransmission/bep55-holepunch.h"
 #include "libtransmission/bitfield.h"
+#include "libtransmission/block-data.h"
 #include "libtransmission/block-info.h"
 #include "libtransmission/clients.h"
 #include "libtransmission/constants.h"
@@ -197,6 +199,9 @@ auto constexpr KeepaliveIntervalSecs = time_t{ 100 };
 
 auto constexpr MetadataReqQ = size_t{ 64U };
 
+// most metadata requests a peer can leave unanswered
+auto constexpr MaxClientMetadataRequests = size_t{ 2U };
+
 auto constexpr PeerReqQDefault = 500U;
 
 // when we're making requests from another peer,
@@ -247,8 +252,9 @@ struct tr_incoming {
     MessageBuffer payload;
 
     struct incoming_piece_data {
-        explicit incoming_piece_data(uint32_t block_size)
-            : buf{ std::make_unique<tr::LocalData::BlockData>() }
+        incoming_piece_data(tr_block_index_t block_in, uint32_t block_size)
+            : block{ block_in }
+            , buf{ std::make_unique<tr::LocalData::BlockData>() }
             , block_size_{ block_size }
         {
             buf->resize(block_size);
@@ -272,6 +278,7 @@ struct tr_incoming {
             return have_.count() >= block_size_;
         }
 
+        tr_block_index_t const block;
         std::unique_ptr<tr::LocalData::BlockData> buf;
 
     private:
@@ -279,7 +286,12 @@ struct tr_incoming {
         uint32_t const block_size_;
     };
 
-    std::unordered_map<tr_block_index_t, incoming_piece_data> blocks;
+    // Blocks arriving in more than one Piece message, oldest first.
+    // A peer sends a block's parts back to back, so one that still waits
+    // for parts while newer blocks arrive was most likely abandoned.
+    // Starting one more than MaxPartialBlocks drops the oldest.
+    static constexpr auto MaxPartialBlocks = size_t{ 8U };
+    std::list<incoming_piece_data> blocks;
 };
 
 #define myLogMacro(msgs, level, text) \
@@ -678,10 +690,23 @@ private:
         return next;
     }
 
-    void maybe_send_metadata_requests(time_t now) const;
+    // forgets one of our requests for `piece`; false if we made none
+    bool forget_client_metadata_request(int64_t const piece) noexcept
+    {
+        auto& reqs = client_requested_metadata_pieces_;
+        auto const iter = std::ranges::find(reqs, piece);
+        if (iter == std::ranges::end(reqs)) {
+            return false;
+        }
+
+        reqs.erase(iter);
+        return true;
+    }
+
+    void maybe_send_metadata_requests(time_t now);
     [[nodiscard]] size_t add_next_metadata_piece();
     [[nodiscard]] bool start_next_read(uint64_t now_msec);
-    void on_upload_read(peer_request const& req, tr_error const& error, std::unique_ptr<tr::LocalData::BlockData> data);
+    void on_upload_read(peer_request const& req, tr_error const& error, std::span<uint8_t const> data);
 
     [[nodiscard]] size_t fill_output_buffer_impl(time_t now_sec, uint64_t now_msec);
     void fill_output_buffer(time_t now_sec, uint64_t now_msec)
@@ -738,6 +763,7 @@ private:
     // ---
 
     size_t protocol_send_keepalive() const; // NOLINT(modernize-use-nodiscard)
+    size_t protocol_send_piece(peer_request const& req, std::span<uint8_t const> data) const; // NOLINT(modernize-use-nodiscard)
 
     template<typename... Args>
     size_t protocol_send_message(uint8_t type, Args const&... args) const;
@@ -843,6 +869,12 @@ private:
     std::array<std::vector<tr_pex>, NUM_TR_AF_INET_TYPES> pex_;
 
     std::queue<int64_t> peer_requested_metadata_pieces_;
+
+    // metadata pieces we requested from this peer and it hasn't answered
+    std::vector<int64_t> client_requested_metadata_pieces_;
+
+    // the metadata size this peer announced, or 0 (BEP 9)
+    int64_t metadata_size_ = 0;
 
     // when we last wrote to the peer, starting with the handshake
     time_t client_sent_at_ = tr_time();
@@ -1022,6 +1054,7 @@ size_t tr_peerMsgsImpl::protocol_send_message(uint8_t type, Args const&... args)
 {
     using namespace protocol_send_message_helpers;
 
+    TR_ASSERT(type != BtPeerMsgs::Piece);
     logtrace(this, build_log_message(type, args...));
 
     auto out = MessageBuffer{};
@@ -1030,7 +1063,28 @@ size_t tr_peerMsgsImpl::protocol_send_message(uint8_t type, Args const&... args)
     auto const n_bytes_added = std::size(out);
     // Every completed piece queues a HAVE for every peer, and nothing waits on one,
     // so HAVEs ride along with the next flush instead of each scheduling their own.
-    io_->write(out, type == BtPeerMsgs::Piece, type == BtPeerMsgs::Have ? tr_peerIo::Flush::WithNext : tr_peerIo::Flush::Soon);
+    io_->write(out, false, type == BtPeerMsgs::Have ? tr_peerIo::Flush::WithNext : tr_peerIo::Flush::Soon);
+    return n_bytes_added;
+}
+
+size_t tr_peerMsgsImpl::protocol_send_piece(peer_request const& req, std::span<uint8_t const> const data) const
+{
+    using namespace protocol_send_message_helpers;
+
+    logtrace(this, build_log_message(BtPeerMsgs::Piece, req.index, req.offset, data));
+
+    auto const msg_len = static_cast<uint32_t>(sizeof(BtPeerMsgs::Piece) + sizeof(req.index) + sizeof(req.offset) + req.length);
+    TR_ASSERT(is_message_length_correct(tor_, BtPeerMsgs::Piece, msg_len));
+
+    auto header = tr::StackBuffer<16U, std::byte>{};
+    header.add_uint32(msg_len);
+    header.add_uint8(BtPeerMsgs::Piece);
+    header.add_uint32(req.index);
+    header.add_uint32(req.offset);
+
+    auto const n_bytes_added = std::size(header) + req.length;
+    io_->write_bytes(std::data(header), std::size(header), true, tr_peerIo::Flush::WithNext);
+    io_->write_bytes(std::data(data), req.length, true, tr_peerIo::Flush::Soon);
     return n_bytes_added;
 }
 
@@ -1356,7 +1410,7 @@ void tr_peerMsgsImpl::send_ltep_handshake()
     // Client name and version (as a utf-8 string). This is a much more
     // reliable way of identifying the client than relying on the
     // peer id encoding.
-    val.try_emplace(TR_KEY_v, tr_variant::unmanaged_string(TR_PROJ_APPNAME_CAPITALIZED " " USERAGENT_PREFIX));
+    val.try_emplace(TR_KEY_v, tr_variant::unmanaged_string(TR_USER_AGENT_NAME " " TR_USER_AGENT_VERSION));
 
     // https://www.bittorrent.org/beps/bep_0021.html
     // A peer that is a partial seed SHOULD include an extra header in
@@ -1441,8 +1495,9 @@ void tr_peerMsgsImpl::parse_ltep_handshake(MessageReader& payload)
         if (auto const metadata_size = map->value_if<int64_t>(TR_KEY_metadata_size)) {
             if (!tr_metadata_download::is_valid_metadata_size(*metadata_size)) {
                 ut_metadata_id_ = 0U;
-            } else {
-                tor_.maybe_start_metadata_transfer(*metadata_size);
+            } else if (metadata_size_ == 0) {
+                // the info dict can't change, so neither can its size
+                metadata_size_ = *metadata_size;
             }
         }
     }
@@ -1485,7 +1540,8 @@ void tr_peerMsgsImpl::parse_ltep_handshake(MessageReader& payload)
         logtrace(this, fmt::format("peer's port is now {:d}", *p));
     }
 
-    if (io_->is_incoming()) {
+    // like PEX, these give us an address on a peer's say-so
+    if (io_->is_incoming() && tor_.allows_pex()) {
         if (auto const addr_compact = map->value_if<std::string_view>(TR_KEY_ipv4);
             addr_compact && std::size(*addr_compact) == tr_address::CompactAddrBytes[TR_AF_INET]) {
             auto pex = tr_pex{ peer_info->listen_socket_address(), peer_info->pex_flags() };
@@ -1540,8 +1596,9 @@ void tr_peerMsgsImpl::parse_ut_metadata(MessageReader& payload_in)
 
     switch (msg_type) {
     case MetadataMsgType::Data:
-        if (auto const piece_len = msg_end - serde.end(); (piece * MetadataPieceSize) + piece_len <= total_size) {
-            tor_.set_metadata_piece(piece, serde.end(), piece_len);
+        // only pieces we asked for, of the size the peer announced
+        if (forget_client_metadata_request(piece) && total_size == metadata_size_) {
+            tor_.set_metadata_piece(metadata_size_, piece, serde.end(), static_cast<size_t>(msg_end - serde.end()));
         }
         break;
 
@@ -1559,6 +1616,9 @@ void tr_peerMsgsImpl::parse_ut_metadata(MessageReader& payload_in)
         break;
 
     case MetadataMsgType::Reject:
+        forget_client_metadata_request(piece);
+        break;
+
     default:
         break;
     }
@@ -1819,7 +1879,14 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
     }
 
     auto& blocks = incoming_.blocks;
-    auto& incoming_block = blocks.try_emplace(block, block_size).first->second;
+    auto iter = std::ranges::find(blocks, block, &tr_incoming::incoming_piece_data::block);
+    if (iter == std::ranges::end(blocks)) {
+        if (std::size(blocks) >= tr_incoming::MaxPartialBlocks) {
+            blocks.pop_front();
+        }
+        iter = blocks.emplace(std::end(blocks), block, block_size);
+    }
+    auto& incoming_block = *iter;
     payload.to_buf(std::span{ incoming_block.buf->data() + loc.block_offset, len });
 
     if (!incoming_block.add_span(loc.block_offset, loc.block_offset + len)) {
@@ -1831,14 +1898,13 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
     }
 
     auto block_buf = std::move(incoming_block.buf);
-    blocks.erase(block); // note: invalidates `incoming_block` local
+    blocks.erase(iter); // note: invalidates `incoming_block` local
     auto const ok = client_got_block(std::move(block_buf), block);
     return { ok ? ReadState::Now : ReadState::Err, len };
 }
 
-// Returns false if the block can't be used, either because it is the wrong
-// size or because we already have it. That only stops the caller from
-// draining this peer's input buffer for one pass. It is not a disconnect.
+// Returns false if the block is the wrong size, stopping the caller from
+// draining this peer's input buffer for one pass.
 bool tr_peerMsgsImpl::client_got_block(std::unique_ptr<tr::LocalData::BlockData> block_data, tr_block_index_t const block)
 {
     auto const n_expected = tor_.block_size(block);
@@ -1851,7 +1917,16 @@ bool tr_peerMsgsImpl::client_got_block(std::unique_ptr<tr::LocalData::BlockData>
     logtrace(this, fmt::format("got block {:d}", block));
 
     if (!tor_.on_block_received(block)) {
-        return false; // another peer beat us to it
+        // The torrent can't take the block now (e.g. a move or rename is pending).
+        // Release the request so it doesn't hold write budget until timeout, and
+        // reject missing blocks so the wishlist requests them again once idle.
+        if (active_requests().test(block)) {
+            unset_active_request(block);
+            if (!tor_.has_block_or_pending(block)) {
+                publish(tr_peer_event::GotRejected(tor_.block_info(), block));
+            }
+        }
+        return true;
     }
 
     unset_active_request(block);
@@ -2029,13 +2104,16 @@ void tr_peerMsgsImpl::pulse()
     fill_output_buffer(now_sec, now_msec);
 }
 
-void tr_peerMsgsImpl::maybe_send_metadata_requests(time_t now) const
+void tr_peerMsgsImpl::maybe_send_metadata_requests(time_t const now)
 {
-    if (!can_xfer_metadata()) {
+    auto& reqs = client_requested_metadata_pieces_;
+    if (!can_xfer_metadata() || metadata_size_ == 0 || std::size(reqs) >= MaxClientMetadataRequests) {
         return;
     }
 
-    if (auto const piece = tor_.get_next_metadata_request(now); piece) {
+    if (auto const piece = tor_.get_next_metadata_request(metadata_size_, now); piece) {
+        reqs.push_back(*piece);
+
         auto tmp = tr_variant::Map{ 2U };
         tmp.try_emplace(TR_KEY_msg_type, MetadataMsgType::Request);
         tmp.try_emplace(TR_KEY_piece, *piece);
@@ -2170,17 +2248,14 @@ void tr_peerMsgsImpl::check_request_timeout(time_t const now)
         req.length,
         [weak = weak_from_this(), req](tr_torrent_id_t, tr_byte_span_t, tr_error const& error, auto data) {
             if (auto const self = weak.lock(); self) {
-                self->on_upload_read(req, error, std::move(data));
+                self->on_upload_read(req, error, data);
             }
         });
 
     return true;
 }
 
-void tr_peerMsgsImpl::on_upload_read(
-    peer_request const& req,
-    tr_error const& error,
-    std::unique_ptr<tr::LocalData::BlockData> data)
+void tr_peerMsgsImpl::on_upload_read(peer_request const& req, tr_error const& error, std::span<uint8_t const> const data)
 {
     TR_ASSERT(n_bytes_reading_ >= req.length);
     n_bytes_reading_ -= req.length;
@@ -2199,13 +2274,12 @@ void tr_peerMsgsImpl::on_upload_read(
         // We may have lost the piece while the read was in flight. A piece
         // loses the block it shares with a neighbor that fails its hash,
         // and that block is then written again, maybe under this read.
-        if (error || data == nullptr || std::size(*data) < req.length || !tor_.has_piece(req.index)) {
+        if (error || std::size(data) < req.length || !tor_.has_piece(req.index)) {
             if (io_->supports_fext()) {
                 protocol_send_reject(req);
             }
         } else {
-            auto const piece_data = std::string_view{ reinterpret_cast<char const*>(data->data()), req.length };
-            protocol_send_message(BtPeerMsgs::Piece, req.index, req.offset, piece_data);
+            protocol_send_piece(req, data);
         }
     }
 

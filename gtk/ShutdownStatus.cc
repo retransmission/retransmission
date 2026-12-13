@@ -7,129 +7,99 @@
 
 #include "Utils.h" // tr_format_time_left(), tr_strlsize()
 
+#include <libtransmission-app/closing-status.h>
+
 #include <libtransmission/transmission.h>
 
 #include <glibmm/i18n.h>
 
 #include <fmt/format.h>
 
-#include <algorithm>
-#include <cstddef>
-#include <cstdint>
 #include <string>
-#include <tuple>
-#include <vector>
+#include <utility>
 
 namespace
 {
-using Op = tr_disk_activity::Op;
-using Kind = Op::Kind;
+using Detail = tr::app::ClosingStatus::Detail;
+using Headline = tr::app::ClosingStatus::Headline;
 
-// moves take longest, so they lead
-[[nodiscard]] constexpr int rank(Kind const kind) noexcept
+[[nodiscard]] std::string headline_text(Headline const headline)
 {
-    switch (kind) {
-    case Kind::Move:
-        return 0;
-    case Kind::Remove:
-        return 1;
-    case Kind::Write:
-        return 2;
-    case Kind::Rename:
-        return 3;
-    case Kind::Close:
-        return 4;
-    }
-    return 5;
-}
+    switch (headline) {
+    case Headline::FinishingDiskWrites:
+        return _("Finishing disk writes…");
 
-[[nodiscard]] constexpr uint64_t remaining(Op const& op) noexcept
-{
-    return op.total - std::min(op.done, op.total);
-}
-
-// the op that will take longest: the slowest kind, then the most left to do
-[[nodiscard]] Op const* pick(std::vector<Op> const& ops)
-{
-    auto const it = std::ranges::min_element(ops, [](Op const& a, Op const& b) {
-        return std::tuple{ rank(a.kind), remaining(b) } < std::tuple{ rank(b.kind), remaining(a) };
-    });
-    return it != std::end(ops) ? &*it : nullptr;
-}
-
-[[nodiscard]] std::string headline_for(Op const* const op)
-{
-    if (op != nullptr && op->kind == Kind::Move) {
+    case Headline::MovingFiles:
         return _("Moving files…");
-    }
 
-    if (op != nullptr && op->kind == Kind::Remove) {
+    case Headline::DeletingFiles:
         return _("Deleting files…");
+
+    case Headline::ClosingConnections:
+        return _("Closing connections…");
+
+    case Headline::ShuttingDown:
+        break;
     }
 
-    return _("Finishing disk writes…");
+    return _("Shutting down…");
 }
 
-// Empty unless it has a number that moves.
-[[nodiscard]] std::string describe(Op const& op, tr_disk_activity const& activity)
+[[nodiscard]] std::string detail_text(tr::app::ClosingStatus const& status)
 {
-    switch (op.kind) {
-    case Kind::Write:
-        if (activity.queued_write_bytes == 0U) {
-            return {};
-        }
-        if (auto const n_others = static_cast<size_t>(std::ranges::count(activity.in_flight, Kind::Write, &Op::kind)) - 1U;
-            n_others > 0U) {
-            return fmt::format(
-                fmt::runtime(ngettext(
-                    "Writing '{name}' and {count:L} more — {size} remaining",
-                    "Writing '{name}' and {count:L} more — {size} remaining",
-                    static_cast<unsigned long>(n_others))),
-                fmt::arg("name", op.torrent_name),
-                fmt::arg("count", n_others),
-                fmt::arg("size", tr_strlsize(activity.queued_write_bytes)));
-        }
+    switch (status.detail) {
+    case Detail::Writing:
         return fmt::format(
             fmt::runtime(_("Writing '{name}' — {size} remaining")),
-            fmt::arg("name", op.torrent_name),
-            fmt::arg("size", tr_strlsize(activity.queued_write_bytes)));
+            fmt::arg("name", status.torrent_name),
+            fmt::arg("size", tr_strlsize(status.bytes_left)));
 
-    case Kind::Move:
-        if (op.total == 0U) {
-            return {};
-        }
-        if (op.file_count > 1U) {
-            return fmt::format(
-                fmt::runtime(_("'{name}' to '{path}' — file {file:L} of {files:L}, {done} of {total}")),
-                fmt::arg("name", op.torrent_name),
-                fmt::arg("path", op.destination),
-                fmt::arg("file", op.file_index + 1U),
-                fmt::arg("files", op.file_count),
-                fmt::arg("done", tr_strlsize(op.done)),
-                fmt::arg("total", tr_strlsize(op.total)));
-        }
+    case Detail::WritingWithOthers:
+        return fmt::format(
+            fmt::runtime(ngettext(
+                "Writing '{name}' and {count:L} more — {size} remaining",
+                "Writing '{name}' and {count:L} more — {size} remaining",
+                static_cast<unsigned long>(status.other_writes))),
+            fmt::arg("name", status.torrent_name),
+            fmt::arg("count", status.other_writes),
+            fmt::arg("size", tr_strlsize(status.bytes_left)));
+
+    case Detail::Moving:
         return fmt::format(
             fmt::runtime(_("'{name}' to '{path}' — {done} of {total}")),
-            fmt::arg("name", op.torrent_name),
-            fmt::arg("path", op.destination),
-            fmt::arg("done", tr_strlsize(op.done)),
-            fmt::arg("total", tr_strlsize(op.total)));
+            fmt::arg("name", status.torrent_name),
+            fmt::arg("path", status.destination),
+            fmt::arg("done", tr_strlsize(status.done)),
+            fmt::arg("total", tr_strlsize(status.total)));
 
-    case Kind::Remove:
-        if (op.total == 0U) {
-            return {};
-        }
+    case Detail::MovingFileOfFiles:
+        return fmt::format(
+            fmt::runtime(_("'{name}' to '{path}' — file {file:L} of {files:L}, {done} of {total}")),
+            fmt::arg("name", status.torrent_name),
+            fmt::arg("path", status.destination),
+            fmt::arg("file", status.file_number),
+            fmt::arg("files", status.file_count),
+            fmt::arg("done", tr_strlsize(status.done)),
+            fmt::arg("total", tr_strlsize(status.total)));
+
+    case Detail::Removing:
         return fmt::format(
             fmt::runtime(ngettext(
                 "'{name}' — {done:L} of {total:L} file",
                 "'{name}' — {done:L} of {total:L} files",
-                static_cast<unsigned long>(op.total))),
-            fmt::arg("name", op.torrent_name),
-            fmt::arg("done", op.done),
-            fmt::arg("total", op.total));
+                static_cast<unsigned long>(status.total))),
+            fmt::arg("name", status.torrent_name),
+            fmt::arg("done", status.done),
+            fmt::arg("total", status.total));
 
-    case Kind::Rename:
-    case Kind::Close:
+    case Detail::TrackersReplied:
+        return fmt::format(
+            fmt::runtime(_("Sending upload/download totals to trackers… {replied:L} of {total:L} replied, {time_left}")),
+            fmt::arg("replied", status.done),
+            fmt::arg("total", status.total),
+            fmt::arg("time_left", tr_format_time_left(status.seconds_left)));
+
+    case Detail::None:
         break;
     }
 
@@ -139,36 +109,23 @@ using Kind = Op::Kind;
 
 ShutdownStatus make_shutdown_status(tr_disk_activity const& activity)
 {
-    auto const* const op = pick(activity.in_flight);
-    auto const n_waiting = static_cast<unsigned long>(activity.queued_admin_count);
+    auto const status = tr::app::closing_status(activity);
+    auto const n_waiting = static_cast<unsigned long>(status.waiting_count);
+    auto detail = detail_text(status);
 
-    if (op != nullptr || n_waiting != 0U || activity.phase == tr_close_phase::DrainingDisk) {
-        auto status = ShutdownStatus{ .headline = headline_for(op), .detail = op != nullptr ? describe(*op, activity) : "" };
-        if (n_waiting != 0U && std::empty(status.detail)) {
-            status.detail = fmt::format(
-                fmt::runtime(ngettext("{count:L} more torrent waiting", "{count:L} more torrents waiting", n_waiting)),
-                fmt::arg("count", n_waiting));
-        } else if (n_waiting != 0U) {
-            status.detail = fmt::format(
-                fmt::runtime(ngettext(
-                    "{status}, and {count:L} more torrent waiting",
-                    "{status}, and {count:L} more torrents waiting",
-                    n_waiting)),
-                fmt::arg("status", status.detail),
-                fmt::arg("count", n_waiting));
-        }
-        return status;
+    if (n_waiting != 0U && std::empty(detail)) {
+        detail = fmt::format(
+            fmt::runtime(ngettext("{count:L} more torrent waiting", "{count:L} more torrents waiting", n_waiting)),
+            fmt::arg("count", n_waiting));
+    } else if (n_waiting != 0U) {
+        detail = fmt::format(
+            fmt::runtime(ngettext(
+                "{status}, and {count:L} more torrent waiting",
+                "{status}, and {count:L} more torrents waiting",
+                n_waiting)),
+            fmt::arg("status", detail),
+            fmt::arg("count", n_waiting));
     }
 
-    if (activity.phase == tr_close_phase::WaitingTrackers && activity.trackers_total != 0U) {
-        return { .headline = _("Closing connections…"),
-                 .detail = fmt::format(
-                     fmt::runtime(
-                         _("Sending upload/download totals to trackers… {replied:L} of {total:L} replied, {time_left}")),
-                     fmt::arg("replied", activity.trackers_total - activity.trackers_pending),
-                     fmt::arg("total", activity.trackers_total),
-                     fmt::arg("time_left", tr_format_time_left(activity.trackers_time_left.count()))) };
-    }
-
-    return { .headline = _("Shutting down…"), .detail = {} };
+    return { .headline = headline_text(status.headline), .detail = std::move(detail) };
 }

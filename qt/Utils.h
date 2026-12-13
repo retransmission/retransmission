@@ -8,21 +8,30 @@
 #include <string_view>
 #include <utility>
 
+#include <QtCore/QCoreApplication> // Q_DECLARE_TR_FUNCTIONS
 #include <QtCore/QPointer>
 #include <QtCore/QString>
+
+#include <libtransmission/announce-list.h>
+
+#include <libtransmission-app/option-ranges.h>
 
 class QAbstractItemView;
 class QColor;
 class QHeaderView;
 class QIcon;
 class QModelIndex;
+class QPlainTextEdit;
 class QRect;
 class QSpinBox;
+class QWidget;
 
 struct tr_error;
 
 class Utils
 {
+    Q_DECLARE_TR_FUNCTIONS(Utils)
+
 public:
     [[nodiscard]] static QIcon getIconFromIndex(QModelIndex const& index);
 
@@ -59,4 +68,18 @@ public:
 
     // Sets the spin box's prefix and suffix to the translated `format`'s text around its `field`.
     static void updateSpinBoxFormat(QSpinBox* spinBox, char const* context, char const* format, std::string_view field);
+
+    // Selects the URL in `edit` that `error` names, ready to fix, and says what is wrong with it.
+    // `error` is from parsing `edit->toPlainText()`.
+    static void showTrackerTextError(QPlainTextEdit* edit, tr_announce_list::ParseError const& error);
+
+    // a window-modal warning on `parent`; `detail` may be empty
+    static void showError(QWidget* parent, QString const& text, QString const& detail = {});
+
+    // Limits the spin box to the values that `range` offers.
+    template<typename SpinBox, typename T>
+    static void setRange(SpinBox* const spin_box, tr::app::OptionRange<T> const& range)
+    {
+        spin_box->setRange(range.min, range.max);
+    }
 };

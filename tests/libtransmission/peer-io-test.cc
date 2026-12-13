@@ -6,10 +6,13 @@
 #ifdef WITH_UTP
 
 #include <array>
+#include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #include <ws2tcpip.h>
@@ -40,18 +43,48 @@ protected:
     void TearDown() override
     {
         blockingRunInSessionThread([this] { peer_io_.reset(); });
-        if (is_valid_socket(endpoint_sock_)) {
-            tr_net_close_socket(endpoint_sock_);
-        }
-        if (is_valid_socket(udp_endpoint_sock_)) {
-            tr_net_close_socket(udp_endpoint_sock_);
+        for (auto const sock : socks_) {
+            tr_net_close_socket(sock);
         }
 
         SessionTest::TearDown();
     }
 
-    tr_socket_t endpoint_sock_ = TR_BAD_SOCKET;
-    tr_socket_t udp_endpoint_sock_ = TR_BAD_SOCKET;
+    // Binds a listening TCP socket and a UDP socket to one loopback port, and sets endpoint_ to it.
+    // A port bind() picks for one protocol can be taken or reserved for the other (Windows: WSAEACCES).
+    // Windows reserves ports in ranges and can hand out ports in sequence.
+    // Alternating which protocol picks the port gets each retry out of such a range.
+    // Every socket stays open until TearDown(), so neither protocol picks a port twice.
+    void bindEndpoints()
+    {
+        static auto constexpr MaxSockets = size_t{ 32U };
+
+        for (auto tcp_picks = true;; tcp_picks = !tcp_picks) {
+            auto const tcp_sock = socket(AF_INET, SOCK_STREAM, 0);
+            ASSERT_TRUE(is_valid_socket(tcp_sock)) << tr_net_error(sockerrno);
+            socks_.push_back(tcp_sock);
+            auto const udp_sock = socket(AF_INET, SOCK_DGRAM, 0);
+            ASSERT_TRUE(is_valid_socket(udp_sock)) << tr_net_error(sockerrno);
+            socks_.push_back(udp_sock);
+            auto const picker = tcp_picks ? tcp_sock : udp_sock;
+            auto const follower = tcp_picks ? udp_sock : tcp_sock;
+
+            auto [addr, addrlen] = tr_socket_address::to_sockaddr(*tr_address::from_string("127.0.0.1"sv), {});
+            ASSERT_EQ(0, bind(picker, reinterpret_cast<sockaddr const*>(&addr), addrlen)) << tr_net_error(sockerrno);
+            ASSERT_EQ(0, getsockname(picker, reinterpret_cast<sockaddr*>(&addr), &addrlen)) << tr_net_error(sockerrno);
+            if (bind(follower, reinterpret_cast<sockaddr const*>(&addr), addrlen) == 0) {
+                endpoint_ = tr_socket_address::from_sockaddr(reinterpret_cast<sockaddr const*>(&addr));
+                ASSERT_TRUE(endpoint_);
+                ASSERT_EQ(0, evutil_make_socket_nonblocking(static_cast<evutil_socket_t>(tcp_sock))) << tr_net_error(sockerrno);
+                ASSERT_EQ(0, listen(tcp_sock, 8)) << tr_net_error(sockerrno);
+                return;
+            }
+            ASSERT_LT(std::size(socks_), MaxSockets) << tr_net_error(sockerrno);
+        }
+    }
+
+    std::vector<tr_socket_t> socks_;
+    std::optional<tr_socket_address> endpoint_;
     tr_bandwidth quota_;
     std::shared_ptr<tr_peerIo> peer_io_;
 };
@@ -60,21 +93,9 @@ protected:
 
 TEST_F(PeerIoTest, reconnectsInPreferredTransportOrder)
 {
-    endpoint_sock_ = socket(AF_INET, SOCK_STREAM, 0);
-    ASSERT_TRUE(is_valid_socket(endpoint_sock_)) << tr_net_error(sockerrno);
-    ASSERT_EQ(0, evutil_make_socket_nonblocking(static_cast<evutil_socket_t>(endpoint_sock_))) << tr_net_error(sockerrno);
-    auto [addr, addrlen] = tr_socket_address::to_sockaddr(*tr_address::from_string("127.0.0.1"sv), {});
-    ASSERT_EQ(0, bind(endpoint_sock_, reinterpret_cast<sockaddr const*>(&addr), addrlen)) << tr_net_error(sockerrno);
-    ASSERT_EQ(0, getsockname(endpoint_sock_, reinterpret_cast<sockaddr*>(&addr), &addrlen)) << tr_net_error(sockerrno);
-    auto const endpoint = tr_socket_address::from_sockaddr(reinterpret_cast<sockaddr const*>(&addr));
-    ASSERT_TRUE(endpoint);
+    ASSERT_NO_FATAL_FAILURE(bindEndpoints());
 
-    ASSERT_EQ(0, listen(endpoint_sock_, 8)) << tr_net_error(sockerrno);
-    udp_endpoint_sock_ = socket(AF_INET, SOCK_DGRAM, 0);
-    ASSERT_TRUE(is_valid_socket(udp_endpoint_sock_)) << tr_net_error(sockerrno);
-    ASSERT_EQ(0, bind(udp_endpoint_sock_, reinterpret_cast<sockaddr const*>(&addr), addrlen)) << tr_net_error(sockerrno);
-
-    blockingRunInSessionThread([this, endpoint = *endpoint] {
+    blockingRunInSessionThread([this, endpoint = *endpoint_] {
         for (
             auto const transports : {
                 std::array{ tr_transport_protocol::UTP, tr_transport_protocol::TCP },

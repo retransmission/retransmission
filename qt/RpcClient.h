@@ -5,16 +5,11 @@
 
 #pragma once
 
-#include <array>
-
 #include <sigslot/signal.hpp>
 
 #include <QtCore/QObject>
-#include <QtCore/QString>
 
 #include <libtransmission-app/rpc-client.h>
-
-using tr::app::RpcResponse;
 
 // Qt wrapper for tr::app::RpcClient
 class RpcClient : public QObject
@@ -22,8 +17,6 @@ class RpcClient : public QObject
     Q_OBJECT
 
 public:
-    using ResponseFunc = tr::app::RpcClient::ResponseFunc;
-
     explicit RpcClient(QObject* parent = nullptr);
     ~RpcClient() override;
     RpcClient(RpcClient&&) = delete;
@@ -37,12 +30,9 @@ public:
     }
 
 signals:
-    void httpAuthenticationRequired();
-    void dataReadProgress();
-    void dataSendProgress();
-    void networkResponse(bool is_network_error, QString const& message);
+    void networkResponse();
 
 private:
     tr::app::RpcClient impl_;
-    std::array<sigslot::scoped_connection, 4> connections_;
+    sigslot::scoped_connection network_response_connection_;
 };

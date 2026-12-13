@@ -3,8 +3,6 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
-#include <vector>
-
 #include <QApplication>
 #include <QSignalSpy>
 #include <QString>
@@ -13,8 +11,9 @@
 #include <libtransmission/macros.h>
 #include <libtransmission/quark.h>
 
+#include <libtransmission-app/app.h>
+
 #include "Prefs.h"
-#include "TrQtInit.h"
 #include "qt-test-fixtures.h"
 
 Q_DECLARE_METATYPE(tr_quark)
@@ -51,17 +50,6 @@ private slots:
         auto constexpr Key = TR_KEY_download_dir;
         auto const val_a = QStringLiteral("/tmp/" TR_PROJ_APPNAME "-test-download-dir");
         auto const val_b = QStringLiteral("/tmp/" TR_PROJ_APPNAME "-test-download-dir-b");
-
-        auto prefs = Prefs{};
-        verify_get_set_by_property(prefs, Key, val_a, val_b);
-    }
-
-    // QStringList round-trips exercise the Qt-only Converter in VariantHelpers.
-    void handles_qstringlist()
-    {
-        auto constexpr Key = TR_KEY_recent_download_paths;
-        auto const val_a = std::vector<QString>{ QStringLiteral("one"), QStringLiteral("two"), QStringLiteral("three") };
-        auto const val_b = std::vector<QString>{ QStringLiteral("alpha"), QStringLiteral("beta") };
 
         auto prefs = Prefs{};
         verify_get_set_by_property(prefs, Key, val_a, val_b);
@@ -109,7 +97,7 @@ private slots:
 int main(int argc, char** argv)
 {
     qRegisterMetaType<tr_quark>("tr_quark");
-    trqt::trqt_init();
+    tr::app::init();
     auto const app = QApplication{ argc, argv };
     auto test = PrefsTest{};
     return QTest::qExec(&test, argc, argv);

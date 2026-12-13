@@ -6,7 +6,6 @@
 #include "Actions.h"
 
 #include "Prefs.h"
-#include "PrefsDialog.h"
 #include "Session.h"
 #include "Utils.h"
 
@@ -81,6 +80,7 @@ constexpr auto PrefToggleEntries = std::to_array<std::pair<std::string_view, tr_
 });
 
 constexpr auto Entries = std::array{
+    "change-session"sv,
     "copy-magnet-link-to-clipboard"sv,
     "delete-torrent"sv,
     "deselect-all"sv,

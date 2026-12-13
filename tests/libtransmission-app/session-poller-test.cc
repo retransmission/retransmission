@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cstddef> // size_t
 #include <string>
 #include <string_view>
 #include <tuple> // std::ignore
@@ -33,7 +32,6 @@ namespace
 using namespace std::literals;
 using tr::app::SessionPoller;
 using tr::app::TorrentKeySet;
-using tr::test::FakeTimerMaker;
 
 // whether `body` is a request for `method`
 [[nodiscard]] bool is_request(std::string_view const body, std::string_view const method)
@@ -65,44 +63,8 @@ using tr::test::FakeTimerMaker;
     });
 }
 
-// A Session whose client talks to a MockRpcServer that answers every request
-// with an empty success, and a FakeTimerMaker for the poller under test.
-class AppSessionPollerTest
-    : public TransmissionTest
-    , public SessionUnderTest<>
+class AppSessionPollerTest : public MockRpcSessionTest
 {
-protected:
-    void TearDown() override
-    {
-        loop_.drain();
-    }
-
-    // Starts the client on the mock and completes its CSRF handshake, so every
-    // later request reaches the mock exactly once.
-    void connect()
-    {
-        rpc_.start(server_.url());
-        std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
-        seen_ = std::size(server_.request_bodies());
-    }
-
-    // Waits for `n` more requests to reach the mock and for their replies to land,
-    // then returns every request body sent since the previous call.
-    [[nodiscard]] std::vector<std::string> take_bodies(size_t const n)
-    {
-        EXPECT_TRUE(loop_.pump_until([this, n] { return std::size(server_.request_bodies()) >= seen_ + n; }));
-        loop_.drain();
-
-        auto bodies = server_.request_bodies();
-        bodies.erase(std::begin(bodies), std::begin(bodies) + static_cast<std::ptrdiff_t>(seen_));
-        seen_ += std::size(bodies);
-        return bodies;
-    }
-
-    // after the client, a base: TearDown drains the client's requests before the server goes
-    MockRpcServer server_{ /*advertise_tr5=*/true };
-    FakeTimerMaker timer_maker_;
-    size_t seen_ = 0;
 };
 
 // A stopped client would only answer each tick with a network error.
@@ -137,6 +99,19 @@ TEST_F(AppSessionPollerTest, aNewSourceFetchesEverything)
     EXPECT_FALSE(std::empty(the_request(bodies, "session_stats")));
     EXPECT_FALSE(std::empty(the_request(bodies, "session_get")));
     EXPECT_FALSE(timer_maker_.timers().front()->isRunning());
+}
+
+TEST_F(AppSessionPollerTest, aReconnectFetchesEverything)
+{
+    auto poller = SessionPoller{ session_, timer_maker_, { .tick = 3s, .full_list = 60s } };
+    connect();
+
+    session_.reconnected();
+
+    auto const bodies = take_bodies(3);
+    EXPECT_TRUE(has_every_key(the_request(bodies, "torrent_get"), TorrentKeySet::MainAll));
+    EXPECT_FALSE(std::empty(the_request(bodies, "session_stats")));
+    EXPECT_FALSE(std::empty(the_request(bodies, "session_get")));
 }
 
 TEST_F(AppSessionPollerTest, startAndStopDriveOneRepeatingTimer)

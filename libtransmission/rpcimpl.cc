@@ -815,7 +815,7 @@ namespace make_torrent_field_helpers
     case TR_KEY_group:
         return tor.bandwidth_group().sv();
     case TR_KEY_hash_string:
-        return tr_variant::unmanaged_string(tor.info_hash_string().sv());
+        return tor.info_hash_string().sv();
     case TR_KEY_have_unchecked:
         return st.have_unchecked;
     case TR_KEY_have_valid:
@@ -1894,10 +1894,9 @@ void add_strings_from_var(std::set<std::string_view>& strings, tr_variant const&
     };
 
     auto const make_disk_stats_map = [](tr::LocalData::Stats const& stats) {
-        auto stats_map = tr_variant::Map{ 7U };
+        auto stats_map = tr_variant::Map{ 6U };
         stats_map.try_emplace(TR_KEY_blocks_read, stats.blocks_read);
         stats_map.try_emplace(TR_KEY_blocks_written, stats.blocks_written);
-        stats_map.try_emplace(TR_KEY_cached_reads, stats.cached_reads);
         stats_map.try_emplace(TR_KEY_hashes_from_buffers, stats.hashes_from_buffers);
         stats_map.try_emplace(TR_KEY_hashes_from_disk, stats.hashes_from_disk);
         stats_map.try_emplace(TR_KEY_read_runs, stats.read_runs);
@@ -1923,6 +1922,15 @@ void add_strings_from_var(std::set<std::string_view>& strings, tr_variant const&
     args_out.try_emplace(TR_KEY_torrent_count, total);
     args_out.try_emplace(TR_KEY_upload_speed, session->piece_speed(tr_direction::Up).base_quantity());
 
+    return { JsonRpc::Error::SUCCESS, std::string{} };
+}
+
+[[nodiscard]] std::pair<JsonRpc::Error::Code, std::string> sessionStatsReset(
+    tr_session* const session,
+    tr_variant::Map const& /*args_in*/,
+    tr_variant::Map& /*args_out*/)
+{
+    session->stats().clear();
     return { JsonRpc::Error::SUCCESS, std::string{} };
 }
 
@@ -2611,7 +2619,7 @@ using SessionAccessors = std::pair<SessionGetter, SessionSetter>;
 
 using SyncHandler = std::pair<JsonRpc::Error::Code, std::string> (*)(tr_session*, tr_variant::Map const&, tr_variant::Map&);
 
-auto const sync_handlers = small::max_size_map<tr_quark, std::pair<SyncHandler, bool /*has_side_effects*/>, 20U>{ {
+auto const sync_handlers = small::max_size_map<tr_quark, std::pair<SyncHandler, bool /*has_side_effects*/>, 21U>{ {
     { TR_KEY_free_space, { freeSpace, false } },
     { TR_KEY_group_get, { groupGet, false } },
     { TR_KEY_group_set, { groupSet, true } },
@@ -2623,6 +2631,7 @@ auto const sync_handlers = small::max_size_map<tr_quark, std::pair<SyncHandler, 
     { TR_KEY_session_get, { sessionGet, false } },
     { TR_KEY_session_set, { sessionSet, true } },
     { TR_KEY_session_stats, { sessionStats, false } },
+    { TR_KEY_session_stats_reset, { sessionStatsReset, true } },
     { TR_KEY_torrent_get, { torrentGet, false } },
     { TR_KEY_torrent_reannounce, { torrentReannounce, true } },
     { TR_KEY_torrent_remove, { torrentRemove, true } },

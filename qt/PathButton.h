@@ -5,11 +5,20 @@
 
 #pragma once
 
+#include <sigslot/signal.hpp>
+
+#include <QtCore/QPointer>
 #include <QtCore/QStringList>
 
 #include <QtWidgets/QToolButton>
 
+class QFileDialog;
 class QMenu;
+
+namespace tr::app
+{
+class Session;
+} // namespace tr::app
 
 class PathButton : public QToolButton
 {
@@ -32,6 +41,10 @@ public:
     void setPath(QString const& path);
     void setRecentPaths(QStringList const& paths);
 
+    // The path is `session`'s, so the file dialog closes when it stops: the next session
+    // may be on another machine.
+    void setSession(tr::app::Session& session);
+
     [[nodiscard]] constexpr auto const& path() const noexcept
     {
         return path_;
@@ -48,7 +61,7 @@ protected:
     void paintEvent(QPaintEvent* event) override;
 
 private slots:
-    void onClicked() const;
+    void onClicked();
     void onFileSelected(QString const& path);
 
 private:
@@ -63,5 +76,7 @@ private:
     QString path_;
     QString title_;
     QMenu* menu_ = nullptr;
+    QPointer<QFileDialog> dialog_;
     Mode mode_ = DirectoryMode;
+    sigslot::scoped_connection stopped_connection_;
 };

@@ -5,10 +5,15 @@
 
 #pragma once
 
+#include <memory>
+
+#include <sigslot/signal.hpp>
+
 #include <QtCore/QString>
-#include <QtCore/QTimer>
 
 #include <QtWidgets/QLabel>
+
+#include <libtransmission-app/free-space.h>
 
 class Session;
 
@@ -24,14 +29,13 @@ public:
     FreeSpaceLabel& operator=(FreeSpaceLabel&&) = delete;
     FreeSpaceLabel& operator=(FreeSpaceLabel const&) = delete;
 
+    // once, before `setPath()`
     void setSession(Session& session);
     void setPath(QString const& path);
 
-private slots:
-    void onTimer();
-
 private:
-    Session* session_ = {};
-    QString path_;
-    QTimer timer_;
+    void refresh();
+
+    std::unique_ptr<tr::app::FreeSpace> free_space_; // from `setSession()`
+    sigslot::scoped_connection changed_connection_;
 };

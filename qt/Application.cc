@@ -6,16 +6,19 @@
 #include "Application.h"
 
 #include <algorithm>
+#include <functional>
 #include <iterator>
-#include <span>
+#include <string_view>
+#include <tuple>
 #include <utility>
 
+#include <QtCore/QByteArray>
 #include <QtCore/QEventLoop>
-#include <QtCore/QFileInfo>
 #include <QtCore/QLibraryInfo>
-#include <QtCore/QRegularExpression>
+#include <QtCore/QStandardPaths>
 
 #include <QtGui/QIcon>
+#include <QtGui/QPixmap>
 
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QSystemTrayIcon>
@@ -27,6 +30,10 @@
 #endif
 
 #ifdef QT_DBUS_LIB
+#include <QtCore/QUrl>
+
+#include <QtGui/QDesktopServices>
+
 #include <QtDBus/QDBusConnection>
 #include <QtDBus/QDBusMessage>
 #include <QtDBus/QDBusReply>
@@ -38,13 +45,14 @@
 
 #include <libtransmission/macros.h>
 #include <libtransmission/quark.h>
-#include <libtransmission/transmission.h> // tr_sessionGetSettingsFilename
-#include <libtransmission/values.h>
 
+#include <libtransmission-app/closing-status.h>
 #include <libtransmission-app/interop.h>
+#include <libtransmission-app/notices.h>
 #include <libtransmission-app/session-poller.h>
 #include <libtransmission-app/startup-coordinator.h>
 #include <libtransmission-app/torrent-list.h>
+#include <libtransmission-app/units.h>
 #include <libtransmission-app/watch-dir.h>
 
 #include "AccessibleSqueezeLabel.h"
@@ -69,6 +77,24 @@ auto const FDONotificationsInterfaceName = QStringLiteral("org.freedesktop.Notif
 #endif
 // NOLINTEND(cert-err58-cpp)
 
+#ifdef QT_DBUS_LIB
+[[nodiscard]] QString noticeActionLabel(tr::app::Notice::Action const action)
+{
+    using Action = tr::app::Notice::Action;
+
+    switch (action) {
+    case Action::StartNow:
+        return QObject::tr("Start Now");
+    case Action::Open:
+        return Application::tr("Open");
+    case Action::None:
+        break;
+    }
+
+    return {};
+}
+#endif
+
 [[nodiscard]] bool loadTranslation(
     QTranslator& translator,
     QString const& name,
@@ -86,30 +112,25 @@ auto const FDONotificationsInterfaceName = QStringLiteral("org.freedesktop.Notif
 
 void initUnits()
 {
-    using tr::Values::Config;
-
-    Config::speed = { Config::Base::Kilo,
-                      QObject::tr("B/s").toStdString(),
-                      QObject::tr("kB/s").toStdString(),
-                      QObject::tr("MB/s").toStdString(),
-                      QObject::tr("GB/s").toStdString(),
-                      QObject::tr("TB/s").toStdString() };
-
-    Config::memory = { Config::Base::Kibi,
-                       QObject::tr("B").toStdString(),
-                       QObject::tr("KiB").toStdString(),
-                       QObject::tr("MiB").toStdString(),
-                       QObject::tr("GiB").toStdString(),
-                       QObject::tr("TiB").toStdString() };
-
-    Config::storage = { Config::Base::Kilo,
-                        QObject::tr("B").toStdString(),
-                        QObject::tr("kB").toStdString(),
-                        QObject::tr("MB").toStdString(),
-                        QObject::tr("GB").toStdString(),
-                        QObject::tr("TB").toStdString() };
-
-    Config::ratio = { .none = Formatter::tr("None").toStdString(), .infinity = "\xE2\x88\x9E" };
+    tr::app::set_units(
+        {
+            .speed = { QObject::tr("B/s").toStdString(),
+                       QObject::tr("kB/s").toStdString(),
+                       QObject::tr("MB/s").toStdString(),
+                       QObject::tr("GB/s").toStdString(),
+                       QObject::tr("TB/s").toStdString() },
+            .memory = { QObject::tr("B").toStdString(),
+                        QObject::tr("KiB").toStdString(),
+                        QObject::tr("MiB").toStdString(),
+                        QObject::tr("GiB").toStdString(),
+                        QObject::tr("TiB").toStdString() },
+            .storage = { QObject::tr("B").toStdString(),
+                         QObject::tr("kB").toStdString(),
+                         QObject::tr("MB").toStdString(),
+                         QObject::tr("GB").toStdString(),
+                         QObject::tr("TB").toStdString() },
+            .ratio_none = Formatter::tr("None").toStdString(),
+        });
 }
 
 [[nodiscard]] auto makeWindowIcon()
@@ -134,6 +155,19 @@ QAccessibleInterface* accessibleFactory(QString const& className, QObject* objec
 
 #endif // QT_CONFIG(accessibility)
 
+// scaled to the cache's size, keeping its aspect ratio
+[[nodiscard]] QPixmap decodeFavicon(std::string_view const bytes)
+{
+    using Cache = tr::app::FaviconCache<QPixmap>;
+
+    auto icon = QPixmap{};
+    if (!icon.loadFromData(QByteArray::fromRawData(std::data(bytes), static_cast<int>(std::size(bytes))))) {
+        return {};
+    }
+
+    return icon.scaled({ Cache::Width, Cache::Height }, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+}
+
 } // namespace
 
 Application::Application(
@@ -147,8 +181,7 @@ Application::Application(
     char** argv)
     : QApplication{ argc, argv }
     , prefs_{ prefs }
-    , config_dir_{ config_dir }
-    , startup_coordinator_{ std::move(startup_coordinator) }
+    , interop_instance_{ *this, config_dir.toStdString() }
 {
     setApplicationName(ConfigName);
     loadTranslations();
@@ -160,21 +193,19 @@ Application::Application(
     setAttribute(Qt::AA_DontShowIconsInMenus);
 #endif
 
-    // ensure our config directory exists
-    QDir const dir(config_dir);
-
-    if (!dir.exists()) {
-        dir.mkpath(config_dir);
-    }
-
-    // is this the first time we've run transmission?
-    bool const first_time = !QFileInfo::exists(Utils::qstringFromUtf8(tr_sessionGetSettingsFilename(config_dir.toStdString())));
-
 #if QT_CONFIG(accessibility)
     QAccessible::installFactory(&accessibleFactory);
 #endif
 
     session_ = std::make_unique<Session>(config_dir, prefs_, rpc);
+    favicon_cache_ = std::make_unique<tr::app::FaviconCache<QPixmap>>(
+        session_->torrents(),
+        QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation).toStdString(),
+        [](std::function<void()> func) {
+            // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks): Qt deletes the slot object after the call
+            QMetaObject::invokeMethod(qApp, std::move(func), Qt::QueuedConnection);
+        },
+        &decodeFavicon);
     poller_ = std::make_unique<tr::app::SessionPoller>(*session_, timer_maker_);
     watch_dir_ = std::make_unique<tr::app::WatchDir>(*session_, prefs_, timer_maker_, dir_monitor_maker_);
     model_ = std::make_unique<TorrentModel>(session_->torrents());
@@ -194,10 +225,13 @@ Application::Application(
         Qt::DirectConnection);
 #endif
 
-    contended_connection_ = session_->config_dir_contended.connect_scoped(&Application::onConfigDirContended, this);
+    // A session started from the connection dialog finds the dir held after exec() is under way,
+    // where returning from the constructor no longer ends the launch.
+    contended_connection_ = session_->config_dir_contended.connect_scoped([] { quit(); });
+    close_requested_connection_ = session_->close_requested.connect_scoped([] { quit(); });
     add_prompt_connection_ = session_->torrent_add_prompt.connect_scoped(
         [this](tr::app::AddData const& add, tr::app::AddOptions const& options) {
-            auto* const dialog = new OptionsDialog{ *session_, prefs_, add, options, window_.get() };
+            auto* const dialog = new OptionsDialog{ *session_, add, options, window_.get() };
             dialog->show();
             QApplication::alert(dialog);
         });
@@ -209,31 +243,19 @@ Application::Application(
         }
     });
     torrents_connection_ = session_->torrents().changed.connect_scoped([this](tr::app::TorrentList::Changes const& changes) {
-        // the trackers of a new torrent, and of one whose trackers changed
-        for (auto const row : changes.inserted) {
-            loadFavicons(session_->torrents()[row]);
+#if defined(Q_OS_WIN) || defined(Q_OS_MAC)
+        if (!std::empty(changes.completed) && prefs_.get<bool>(TR_KEY_torrent_complete_sound_enabled)) {
+            beep();
         }
+#endif
 
-        for (auto const& change : changes.changed) {
-            if ((change.fields & tr::app::Torrent::fields<TR_KEY_trackers>()).any()) {
-                loadFavicons(session_->torrents()[change.row]);
-            }
-        }
-
-        if (!std::empty(changes.added)) {
-            onTorrentsAdded(changes.added);
-        }
-
-        if (!std::empty(changes.completed)) {
-            onTorrentsCompleted(changes.completed);
+        for (auto const& notice : tr::app::notices(*session_, prefs_, changes)) {
+            showNotice(notice);
         }
     });
 
     poller_->start();
-
-    if (!first_time) {
-        session_->start();
-    } else {
+    if (!session_->launch()) {
         window_->openSession();
     }
 
@@ -243,7 +265,7 @@ Application::Application(
 
     // torrent files passed in on the command line
     for (QString const& filename : filenames) {
-        addTorrent(tr::app::AddData{ filename.toStdString() });
+        std::ignore = addTorrent(tr::app::AddData{ filename.toStdString() });
     }
 
 #ifdef QT_DBUS_LIB
@@ -255,6 +277,13 @@ Application::Application(
             QStringLiteral("ActionInvoked"),
             this,
             SLOT(onNotificationActionInvoked(quint32, QString)));
+        bus.connect(
+            FDONotificationsServiceName,
+            FDONotificationsPath,
+            FDONotificationsInterfaceName,
+            QStringLiteral("NotificationClosed"),
+            this,
+            SLOT(onNotificationClosed(quint32)));
     }
 
 #endif
@@ -262,42 +291,36 @@ Application::Application(
     // Publish whichever session this client shows. A launch handed here lands in that
     // session, a remote one included; the click reaches the window the user has open
     // on this config dir rather than starting a second client beside it.
-    startup_coordinator_->publish(interop_instance_);
+    session_->publish(std::move(startup_coordinator), interop_instance_);
 }
 
 Application::~Application() = default;
 
 void Application::beginShutdown()
 {
-    if (config_dir_contended_ || session_->isShuttingDown()) {
-        return;
-    }
+    session_->shut_down([this] {
+        saveGeometry();
 
-    saveGeometry();
+        watch_dir_.reset();
 
-    watch_dir_.reset();
+        auto const message = tr("Shutting down…");
+        window_->setShuttingDown(message);
+        closing_progress_connection_ = session_->closing_progress.connect_scoped(
+            [this](tr_disk_activity const& activity) { window_->setClosingStatus(tr::app::closing_status(activity)); });
 
-    // Nobody is left to read a message box, or to take a launch.
-    session_->setShuttingDown();
-    startup_coordinator_->withdraw();
-
-    // A dialog commits its pending edits when it hides, so this comes before the save.
-    // The save still misses a session key's edit that the session hasn't applied yet.
-    setQuitOnLastWindowClosed(false);
-    for (auto* const widget : topLevelWidgets()) {
-        widget->hide();
-    }
-
-    auto const message = tr("Shutting down…");
-    window_->setShuttingDown(message);
+        // A dialog commits its pending edits when it hides, so this comes before the save.
+        // The save still misses a session key's edit that the session hasn't applied yet.
+        setQuitOnLastWindowClosed(false);
+        for (auto* const widget : topLevelWidgets()) {
+            widget->hide();
+        }
 
 #ifdef Q_OS_WIN
-    // Windows ignores the reason unless it has a window, and hide() can change the window's id.
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr): a WId is an HWND
-    ::ShutdownBlockReasonCreate(reinterpret_cast<HWND>(window_->effectiveWinId()), message.toStdWString().c_str());
+        // Windows ignores the reason unless it has a window, and hide() can change the window's id.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr): a WId is an HWND
+        ::ShutdownBlockReasonCreate(reinterpret_cast<HWND>(window_->effectiveWinId()), message.toStdWString().c_str());
 #endif
-
-    session_->shut_down();
+    });
 }
 
 void Application::shutdown()
@@ -305,16 +328,16 @@ void Application::shutdown()
     beginShutdown();
 
     // An event loop rather than wait_for_close(), so that the tray icon stays responsive.
-    if (session_->is_closing()) {
+    if (!session_->has_shut_down()) {
         auto loop = QEventLoop{};
-        auto const closed_connection = session_->closed.connect_scoped([&loop] { loop.quit(); });
+        auto const finished_connection = session_->shut_down_finished.connect_scoped([&loop] { loop.quit(); });
         loop.exec();
     }
 }
 
 bool Application::configDirIsContended() const noexcept
 {
-    return config_dir_contended_;
+    return session_->is_config_dir_contended();
 }
 
 void Application::loadTranslations()
@@ -349,71 +372,89 @@ void Application::loadTranslations()
     }
 }
 
-QStringList Application::getNames(std::span<tr_torrent_id_t const> const torrent_ids) const
+#ifdef QT_DBUS_LIB
+bool Application::sendDBusNotice(tr::app::Notice const& notice, QString const& title)
 {
-    QStringList names;
-    for (auto const& id : torrent_ids) {
-        if (auto const* const tor = session_->torrents().find(id); tor != nullptr) {
-            names.push_back(Utils::qstringFromUtf8(tor->name()));
+    using tr::app::Notice;
+
+    if (auto bus = QDBusConnection::sessionBus(); bus.isConnected()) {
+        if (!notice_service_) {
+            auto const caps_msg = QDBusMessage::createMethodCall(
+                FDONotificationsServiceName,
+                FDONotificationsPath,
+                FDONotificationsInterfaceName,
+                QStringLiteral("GetCapabilities"));
+            if (QDBusReply<QStringList> const caps = bus.call(caps_msg); caps.isValid()) {
+                notice_service_.emplace();
+                for (auto const& cap : caps.value()) {
+                    notice_service_->add_capability(cap.toStdString());
+                }
+            }
+        }
+
+        // a service that hasn't answered yet gets the plainest notice
+        auto const service = notice_service_.value_or(tr::app::NoticeService{});
+
+        auto actions = QStringList{};
+        if (service.offers_action(notice)) {
+            actions << Utils::qstringFromUtf8(notice.action_key) << noticeActionLabel(notice.action);
+        }
+
+        auto hints = QVariantMap{};
+        if (notice.kind == Notice::Kind::Completed) {
+            hints.insert(QStringLiteral("category"), QStringLiteral("transfer.complete"));
+            if (notice.sound) {
+                hints.insert(QStringLiteral("sound-name"), QStringLiteral("complete-download"));
+            } else {
+                hints.insert(QStringLiteral("suppress-sound"), true);
+            }
+        }
+
+        QDBusMessage m = QDBusMessage::createMethodCall(
+            FDONotificationsServiceName,
+            FDONotificationsPath,
+            FDONotificationsInterfaceName,
+            QStringLiteral("Notify"));
+        QVariantList args;
+        args.append(QStringLiteral(TR_PROJ_APPNAME_TITLECASE)); // app_name
+        args.append(0U); // replaces_id
+        args.append(QStringLiteral(TR_QT_ICON_NAME)); // icon
+        args.append(title); // summary
+        args.append(Utils::qstringFromUtf8(service.body(notice))); // body
+        args.append(actions);
+        args.append(hints);
+        args.append(static_cast<int32_t>(-1)); // use the default timeout period
+        m.setArguments(args);
+        QDBusReply<quint32> const reply_msg = bus.call(m);
+
+        if (reply_msg.isValid() && reply_msg.value() > 0) {
+            if (!actions.isEmpty()) {
+                notice_ids_.insert(reply_msg.value());
+            }
+
+            return true;
         }
     }
 
-    names.sort();
-    return names;
+    return false;
 }
+#endif
 
-void Application::onTorrentsAdded(std::span<tr_torrent_id_t const> const torrent_ids) const
+void Application::showNotice(tr::app::Notice const& notice)
 {
-    if (!prefs_.get<bool>(TR_KEY_torrent_added_notification_enabled)) {
+    using tr::app::Notice;
+
+    auto const title = notice.kind == Notice::Kind::Added ?
+        tr("Torrent Added") :
+        tr("Torrent(s) Completed", nullptr, static_cast<int>(std::size(notice.names)));
+
+#ifdef QT_DBUS_LIB
+    if (sendDBusNotice(notice, title)) {
         return;
-    }
-
-    for (auto id : torrent_ids) {
-        if (auto const* const tor = session_->torrents().find(id); tor != nullptr) {
-            notifyTorrentAdded(*tor);
-        }
-    }
-}
-
-void Application::onTorrentsCompleted(std::span<tr_torrent_id_t const> const torrent_ids) const
-{
-    auto const sound = prefs_.get<bool>(TR_KEY_torrent_complete_sound_enabled);
-
-#if defined(Q_OS_WIN) || defined(Q_OS_MAC)
-    if (sound) {
-        beep();
     }
 #endif
 
-    if (!prefs_.get<bool>(TR_KEY_torrent_complete_notification_enabled)) {
-        return;
-    }
-
-    auto const title = tr("Torrent(s) Completed", nullptr, static_cast<int>(std::size(torrent_ids)));
-    auto const body = getNames(torrent_ids).join(QStringLiteral("\n"));
-
-    auto hints = QVariantMap{};
-    if (sound) {
-        hints.insert(QStringLiteral("sound-name"), QStringLiteral("complete-download"));
-    } else {
-        hints.insert(QStringLiteral("suppress-sound"), true);
-    }
-
-    notifyApp(title, body, {}, std::move(hints));
-}
-
-void Application::notifyTorrentAdded(tr::app::Torrent const& tor) const
-{
-    QStringList actions;
-    actions << QString{ QStringLiteral("start-now(%1)") }.arg(tor.id()) << QObject::tr("Start Now");
-    notifyApp(tr("Torrent Added"), Utils::qstringFromUtf8(tor.name()), actions);
-}
-
-void Application::loadFavicons(tr::app::Torrent const& tor)
-{
-    for (auto const& tracker : tor.tracker_stats()) {
-        load_favicon(tracker.announce.sv());
-    }
+    window_->trayIcon().showMessage(title, Utils::qstringFromUtf8(tr::app::NoticeService{}.body(notice)));
 }
 
 // ---
@@ -438,26 +479,18 @@ void Application::saveGeometry() const
 
 // ---
 
-void Application::onConfigDirContended()
-{
-    // main() checks this flag after exec() and skips its settings.json save;
-    // the settings on disk are the holder's.
-    config_dir_contended_ = true;
-
-    // A session started from the connection dialog gets here after exec() is under way,
-    // where returning from the constructor no longer ends the launch.
-    quit();
-}
-
 /***
 ****
 ***/
 
-void Application::addTorrent(tr::app::AddData add) const
+bool Application::addTorrent(tr::app::AddData add) const
 {
-    session_->request_add(std::move(add));
+    if (!session_->request_add(std::move(add))) {
+        return false;
+    }
 
     raise();
+    return true;
 }
 
 // ---
@@ -467,53 +500,32 @@ void Application::raise() const
     alert(window_.get());
 }
 
-void Application::notifyApp(QString const& title, QString const& body, QStringList const& actions, QVariantMap hints) const
-{
-#ifdef QT_DBUS_LIB
-    if (auto bus = QDBusConnection::sessionBus(); bus.isConnected()) {
-        QDBusMessage m = QDBusMessage::createMethodCall(
-            FDONotificationsServiceName,
-            FDONotificationsPath,
-            FDONotificationsInterfaceName,
-            QStringLiteral("Notify"));
-        QVariantList args;
-        args.append(QStringLiteral(TR_PROJ_APPNAME_CAPITALIZED)); // app_name
-        args.append(0U); // replaces_id
-        args.append(QStringLiteral(TR_QT_ICON_NAME)); // icon
-        args.append(title); // summary
-        args.append(body); // body
-        args.append(actions);
-        hints.insert(QStringLiteral("category"), QStringLiteral("transfer.complete"));
-        args.append(hints);
-        args.append(static_cast<int32_t>(-1)); // use the default timeout period
-        m.setArguments(args);
-        QDBusReply<quint32> const reply_msg = bus.call(m);
-
-        if (reply_msg.isValid() && reply_msg.value() > 0) {
-            return;
-        }
-    }
-
-#endif
-
-    window_->trayIcon().showMessage(title, body);
-}
-
 #ifdef QT_DBUS_LIB
 // NOLINTNEXTLINE(performance-unnecessary-value-param)
-void Application::onNotificationActionInvoked(quint32 /* notification_id */, QString action_key)
+void Application::onNotificationActionInvoked(quint32 const notification_id, QString action_key)
 {
-    static QRegularExpression const StartNowRegex{ QStringLiteral(R"rgx(start-now\((\d+)\))rgx") };
-
-    if (auto const match = StartNowRegex.match(action_key); match.hasMatch()) {
-        int const torrent_id = match.captured(1).toInt();
-        session_->start_torrents_now({ torrent_id });
+    if (!notice_ids_.contains(notification_id)) {
+        return;
     }
+
+    if (auto const path = tr::app::run_notice_action(*session_, action_key.toStdString()); path) {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(Utils::qstringFromUtf8(*path)));
+    }
+}
+
+void Application::onNotificationClosed(quint32 const notification_id)
+{
+    notice_ids_.erase(notification_id);
 }
 #endif
 
 tr::interop::Reply Application::LocalInstance::present_window(std::string_view const activation_token)
 {
+    // COM can still call in through an object it handed out before `withdraw()`.
+    if (app_.session_->is_shutting_down()) {
+        return tr::interop::Reply::No;
+    }
+
     // Show and unminimize the window rather than just alert the user.
     // We took over another launch, and a launch that produces no window did nothing.
     app_.window_->presentWindow(Utils::qstringFromUtf8(activation_token));
@@ -522,23 +534,5 @@ tr::interop::Reply Application::LocalInstance::present_window(std::string_view c
 
 tr::interop::Reply Application::LocalInstance::add_metainfo(std::string_view const metainfo)
 {
-    auto add = tr::app::AddData::from_wire_metainfo(metainfo);
-    if (add.type == tr::app::AddData::Type::None) {
-        return tr::interop::Reply::No;
-    }
-
-    app_.addTorrent(std::move(add));
-    return tr::interop::Reply::Yes;
-}
-
-std::string Application::LocalInstance::config_dir()
-{
-    // We canonicalize here rather than trust however this process was configured.
-    // interop.h requires a canonical answer from every implementation.
-    return tr::interop::canonical_config_dir(app_.config_dir_.toStdString());
-}
-
-std::string Application::LocalInstance::description() const
-{
-    return "this process";
+    return app_.addTorrent(tr::app::AddData::from_wire_metainfo(metainfo)) ? tr::interop::Reply::Yes : tr::interop::Reply::No;
 }

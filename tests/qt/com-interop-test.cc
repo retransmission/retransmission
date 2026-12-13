@@ -21,8 +21,6 @@
 #include <libtransmission-app/interop-names.h>
 #include <libtransmission-app/interop.h>
 
-#include "Transports.h"
-
 namespace
 {
 
@@ -79,10 +77,10 @@ private slots:
     {
         // Asking twice catches a lookup that answers itself by starting a client.
         // The second transport would find what the first one launched.
-        auto first = tr::interop::make_transport(QStringLiteral("C:/one"));
+        auto first = tr::interop::make_transport("C:/one");
         QVERIFY(first->find_other_instance() == nullptr);
 
-        auto second = tr::interop::make_transport(QStringLiteral("C:/two"));
+        auto second = tr::interop::make_transport("C:/two");
         QVERIFY(second->find_other_instance() == nullptr);
     }
 
@@ -91,19 +89,19 @@ private slots:
         auto first_instance = FakeInstance{ "C:/one" };
         auto second_instance = FakeInstance{ "C:/two" };
 
-        auto first_publisher = tr::interop::make_transport(QStringLiteral("C:/one"));
+        auto first_publisher = tr::interop::make_transport("C:/one");
         first_publisher->publish(first_instance);
 
-        auto second_publisher = tr::interop::make_transport(QStringLiteral("C:/two"));
+        auto second_publisher = tr::interop::make_transport("C:/two");
         second_publisher->publish(second_instance);
 
-        auto first = tr::interop::make_transport(QStringLiteral("C:/one"))->find_other_instance();
+        auto first = tr::interop::make_transport("C:/one")->find_other_instance();
         QVERIFY(first != nullptr);
         QCOMPARE(first->config_dir(), std::string{ "C:/one" });
         QVERIFY(first->present_window({}) == tr::interop::Reply::Yes);
         QVERIFY(first->add_metainfo("alpha") == tr::interop::Reply::Yes);
 
-        auto second = tr::interop::make_transport(QStringLiteral("C:/two"))->find_other_instance();
+        auto second = tr::interop::make_transport("C:/two")->find_other_instance();
         QVERIFY(second != nullptr);
         QCOMPARE(second->config_dir(), std::string{ "C:/two" });
         QVERIFY(second->add_metainfo("beta") == tr::interop::Reply::Yes);
@@ -118,12 +116,12 @@ private slots:
         auto instance = FakeInstance{ "C:/gone" };
 
         {
-            auto publisher = tr::interop::make_transport(QStringLiteral("C:/gone"));
+            auto publisher = tr::interop::make_transport("C:/gone");
             publisher->publish(instance);
-            QVERIFY(tr::interop::make_transport(QStringLiteral("C:/gone"))->find_other_instance() != nullptr);
+            QVERIFY(tr::interop::make_transport("C:/gone")->find_other_instance() != nullptr);
         }
 
-        QVERIFY(tr::interop::make_transport(QStringLiteral("C:/gone"))->find_other_instance() == nullptr);
+        QVERIFY(tr::interop::make_transport("C:/gone")->find_other_instance() == nullptr);
     }
 
     // A client that predates config-specific monikers registers under the class id alone,
@@ -132,10 +130,10 @@ private slots:
     static void falls_back_to_the_class_id_when_nobody_claims_this_config_dir()
     {
         auto instance = FakeInstance{ "C:/legacy" };
-        auto publisher = tr::interop::make_transport(QStringLiteral("C:/legacy"));
+        auto publisher = tr::interop::make_transport("C:/legacy");
         publisher->publish(instance);
 
-        auto const found = tr::interop::make_transport(QStringLiteral("C:/unclaimed"))->find_other_instance();
+        auto const found = tr::interop::make_transport("C:/unclaimed")->find_other_instance();
         QVERIFY(found != nullptr);
         QCOMPARE(found->config_dir(), std::string{ "C:/legacy" });
     }
@@ -149,13 +147,13 @@ private slots:
         auto first_instance = FakeInstance{ "C:/first" };
         auto second_instance = FakeInstance{ "C:/second" };
 
-        auto first_publisher = tr::interop::make_transport(QStringLiteral("C:/first"));
+        auto first_publisher = tr::interop::make_transport("C:/first");
         first_publisher->publish(first_instance);
 
-        auto second_publisher = tr::interop::make_transport(QStringLiteral("C:/second"));
+        auto second_publisher = tr::interop::make_transport("C:/second");
         second_publisher->publish(second_instance);
 
-        auto const found = tr::interop::make_transport(QStringLiteral("C:/neither"))->find_other_instance();
+        auto const found = tr::interop::make_transport("C:/neither")->find_other_instance();
         QVERIFY(found != nullptr);
         QCOMPARE(found->config_dir(), std::string{ "C:/first" });
     }
@@ -166,7 +164,7 @@ private slots:
     static void an_old_launcher_reaches_this_client_through_the_class_id()
     {
         auto instance = FakeInstance{ "C:/old" };
-        auto publisher = tr::interop::make_transport(QStringLiteral("C:/old"));
+        auto publisher = tr::interop::make_transport("C:/old");
         publisher->publish(instance);
 
         auto* unknown = static_cast<IUnknown*>(nullptr);

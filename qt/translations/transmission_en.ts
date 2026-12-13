@@ -63,7 +63,20 @@
 <context>
     <name>DetailsDialog</name>
     <message>
-        <location filename="../DetailsDialog.cc" line="+469"/>
+        <location filename="../DetailsDialog.cc" line="+466"/>
+        <source>{torrent_name} Properties</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <location line="+5"/>
+        <source>Properties - {torrent_count:L} Torrent(s)</source>
+        <translation>
+            <numerusform>Properties - {torrent_count:L} Torrent</numerusform>
+            <numerusform>Properties - {torrent_count:L} Torrents</numerusform>
+        </translation>
+    </message>
+    <message>
+        <location line="+3"/>
         <source>None</source>
         <translation type="unfinished"></translation>
     </message>
@@ -105,19 +118,33 @@
     </message>
     <message numerus="yes">
         <location line="+63"/>
-        <source>{total_size} ({piece_count:L} pieces @ {piece_size})</source>
+        <source>{total_size} in {file_count:L} file(s)</source>
         <translation>
-            <numerusform>{total_size} ({piece_count:L} piece @ {piece_size})</numerusform>
-            <numerusform>{total_size} ({piece_count:L} pieces @ {piece_size})</numerusform>
+            <numerusform>{total_size} in {file_count:L} file</numerusform>
+            <numerusform>{total_size} in {file_count:L} files</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location line="+6"/>
-        <source>{total_size} ({piece_count:L} pieces)</source>
+        <source>({piece_count:L} piece(s) @ {piece_size})</source>
         <translation>
-            <numerusform>{total_size} ({piece_count:L} piece)</numerusform>
-            <numerusform>{total_size} ({piece_count:L} pieces)</numerusform>
+            <numerusform>({piece_count:L} piece @ {piece_size})</numerusform>
+            <numerusform>({piece_count:L} pieces @ {piece_size})</numerusform>
         </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+5"/>
+        <source>({piece_count:L} piece(s))</source>
+        <translation>
+            <numerusform>({piece_count:L} piece)</numerusform>
+            <numerusform>({piece_count:L} pieces)</numerusform>
+        </translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>{files} {pieces}</source>
+        <extracomment>{files} is &quot;{total_size} in {file_count} file(s)&quot; and {pieces} is &quot;({piece_count} piece(s) @ {piece_size})&quot;</extracomment>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+28"/>
@@ -223,19 +250,19 @@
     <message>
         <location line="-872"/>
         <source>{current_size} (100%)</source>
-        <extracomment>Text following the &quot;Have:&quot; label in torrent properties dialog; {current_size} is amount of downloaded and verified data</extracomment>
+        <extracomment>Text following the &quot;Have:&quot; label in torrent properties dialog; {current_size} is amount of downloaded and verified data of the wanted files</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+8"/>
         <source>{current_size} of {complete_size} ({percent_done}%)</source>
-        <extracomment>Text following the &quot;Have:&quot; label in torrent properties dialog; {current_size} is amount of downloaded and verified data, {complete_size} is overall size of torrent data, {percent_done} is percentage ({current_size}/{complete_size}*100)</extracomment>
+        <extracomment>Text following the &quot;Have:&quot; label in torrent properties dialog; {current_size} is amount of downloaded and verified data of the wanted files, {complete_size} is the size of the wanted files, {percent_done} is percentage ({current_size}/{complete_size}*100)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+9"/>
         <source>{current_size} of {complete_size} ({percent_done}%), {unverified_size} Unverified</source>
-        <extracomment>Text following the &quot;Have:&quot; label in torrent properties dialog; {current_size} is amount of downloaded data (both verified and unverified), {complete_size} is overall size of torrent data, {percent_done} is percentage ({current_size}/{complete_size}*100), {unverified_size} is amount of downloaded but not yet verified data</extracomment>
+        <extracomment>Text following the &quot;Have:&quot; label in torrent properties dialog; {current_size} is amount of downloaded data of the wanted files (both verified and unverified), {complete_size} is the size of the wanted files, {percent_done} is percentage ({current_size}/{complete_size}*100), {unverified_size} is amount of downloaded but not yet verified data</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2438,23 +2465,6 @@ To add a new primary URL, add it after a blank line.</source>
         <extracomment>Second (optional) part of torrent progress string, notice that leading space (before the dash) is included here</extracomment>
         <translation type="unfinished"></translation>
     </message>
-    <message numerus="yes">
-        <location line="+40"/>
-        <source>Downloading from {active_count:L} peer(s)</source>
-        <extracomment>First part of phrase &quot;Downloading from ... peer(s) and ... web seed(s)&quot;</extracomment>
-        <translation>
-            <numerusform>Downloading from {active_count:L} peer</numerusform>
-            <numerusform>Downloading from {active_count:L} peers</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location line="+22"/>
-        <source>Seeding to {active_count:L} peer(s)</source>
-        <translation>
-            <numerusform>Seeding to {active_count:L} peer</numerusform>
-            <numerusform>Seeding to {active_count:L} peers</numerusform>
-        </translation>
-    </message>
     <message>
         <location line="+18"/>
         <source> - </source>
@@ -2462,16 +2472,15 @@ To add a new primary URL, add it after a blank line.</source>
     </message>
     <message numerus="yes">
         <location line="-50"/>
-        <source>Downloading metadata from {active_count:L} peer(s) ({percent_done}% done)</source>
+        <source>Downloading metadata from {active_count:L} connected peer(s) ({percent_done}% done)</source>
         <translation>
-            <numerusform>Downloading metadata from {active_count:L} peer ({percent_done}% done)</numerusform>
-            <numerusform>Downloading metadata from {active_count:L} peers ({percent_done}% done)</numerusform>
+            <numerusform>Downloading metadata from {active_count:L} connected peer ({percent_done}% done)</numerusform>
+            <numerusform>Downloading metadata from {active_count:L} connected peers ({percent_done}% done)</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location line="+15"/>
         <source>Downloading from {active_count:L} of {connected_count:L} connected peer(s)</source>
-        <extracomment>First part of phrase &quot;Downloading from ... of ... connected peer(s) and ... web seed(s)&quot;</extracomment>
         <translation>
             <numerusform>Downloading from {active_count:L} of {connected_count:L} connected peer</numerusform>
             <numerusform>Downloading from {active_count:L} of {connected_count:L} connected peers</numerusform>
@@ -2479,11 +2488,18 @@ To add a new primary URL, add it after a blank line.</source>
     </message>
     <message numerus="yes">
         <location line="+8"/>
-        <source> and {webseed_count:L} web seed(s)</source>
-        <extracomment>Second (optional) part of phrase &quot;Downloading from ... of ... connected peer(s) and ... web seed(s)&quot;, notice that leading space (before &quot;and&quot;) is included here</extracomment>
+        <source>Downloading from {active_count:L} webseed(s)</source>
         <translation>
-            <numerusform> and {webseed_count:L} web seed</numerusform>
-            <numerusform> and {webseed_count:L} web seeds</numerusform>
+            <numerusform>Downloading from {active_count:L} webseed</numerusform>
+            <numerusform>Downloading from {active_count:L} webseeds</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+7"/>
+        <source>Downloading from {active_count:L} of {connected_count:L} connected peer(s) and webseed(s)</source>
+        <translation>
+            <numerusform>Downloading from {active_count:L} of {connected_count:L} connected peer and webseed</numerusform>
+            <numerusform>Downloading from {active_count:L} of {connected_count:L} connected peers and webseeds</numerusform>
         </translation>
     </message>
     <message numerus="yes">

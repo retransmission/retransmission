@@ -30,6 +30,10 @@ public:
 
     [[nodiscard]] virtual bool am_in_session_thread() const noexcept = 0;
 
+    // Drain remaining events and join the session thread. Idempotent.
+    // The underlying event_base stays alive until the thread object is destroyed.
+    virtual void stop() = 0;
+
     virtual void queue(callback_t&& func) = 0;
 
     virtual void run(callback_t&& func) = 0;

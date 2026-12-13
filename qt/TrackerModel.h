@@ -5,22 +5,18 @@
 
 #pragma once
 
-#include <vector>
+#include <array>
+
+#include <sigslot/signal.hpp>
 
 #include <QtCore/QAbstractListModel>
 
-#include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/torrent.h>
+#include <libtransmission-app/tracker-edits.h>
 
-class TorrentModel;
+Q_DECLARE_METATYPE(tr::app::TrackerStat)
 
-struct TrackerInfo {
-    tr::app::TrackerStat st;
-    int torrent_id = {};
-};
-
-Q_DECLARE_METATYPE(TrackerInfo)
-
+// The rows of a `TrackerRows`, which it follows
 class TrackerModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -29,26 +25,18 @@ public:
     // NOLINTNEXTLINE(performance-enum-size)
     enum Role { TrackerRole = Qt::UserRole };
 
-    explicit TrackerModel(QObject* parent = nullptr)
-        : QAbstractListModel{ parent }
-    {
-    }
-
+    explicit TrackerModel(tr::app::TrackerRows& rows, QObject* parent = nullptr);
     ~TrackerModel() override = default;
     TrackerModel(TrackerModel&&) = delete;
     TrackerModel(TrackerModel const&) = delete;
     TrackerModel& operator=(TrackerModel&&) = delete;
     TrackerModel& operator=(TrackerModel const&) = delete;
 
-    void refresh(TorrentModel const& torrent_model, tr::app::TorrentList::Ids const& ids);
-    [[nodiscard]] int find(int torrent_id, QString const& url) const;
-
     // QAbstractItemModel
     [[nodiscard]] int rowCount(QModelIndex const& parent = QModelIndex{}) const override;
     [[nodiscard]] QVariant data(QModelIndex const& index, int role = Qt::DisplayRole) const override;
 
 private:
-    using rows_t = std::vector<TrackerInfo>;
-
-    rows_t rows_;
+    tr::app::TrackerRows const& source_;
+    std::array<sigslot::scoped_connection, 5U> connections_;
 };

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -23,9 +24,10 @@
 
 using namespace std::literals;
 
-using tr::app::compare_torrents;
 using tr::app::SortMode;
 using tr::app::Torrent;
+using tr::app::TorrentSorter;
+using tr::app::detail::compare_torrents;
 
 namespace
 {
@@ -41,8 +43,17 @@ protected:
         return tor;
     }
 
+    // names compared as plain strings, which the tests' ASCII names collate as
+    [[nodiscard]] static std::weak_ordering compare(TorrentSorter const& sorter, Torrent const& a, Torrent const& b)
+    {
+        return sorter.compare(a, b, [&a, &b] { return a.name() <=> b.name(); });
+    }
+
     tr::app::Prefs prefs_;
 };
+
+auto constexpr LowHash = "0000000000000000000000000000000000000001"sv;
+auto constexpr HighHash = "0000000000000000000000000000000000000002"sv;
 
 } // namespace
 
@@ -191,8 +202,8 @@ TEST_F(AppTorrentSortTest, byEtaPutsTorrentsWithoutOneFirst)
 
 TEST_F(AppTorrentSortTest, sortModeFieldsNameWhatTheComparatorReads)
 {
-    using tr::app::sort_mode_fields;
     using tr::app::TorrentFieldSet;
+    using tr::app::detail::sort_mode_fields;
 
     EXPECT_FALSE(sort_mode_fields(SortMode::SortByName).any());
     EXPECT_FALSE(sort_mode_fields(SortMode::SortById).any());
@@ -216,4 +227,95 @@ TEST_F(AppTorrentSortTest, sortModeFieldsNameWhatTheComparatorReads)
     EXPECT_TRUE(reads(
         SortMode::SortByActivity,
         sort_mode_fields(SortMode::SortByState) | Torrent::fields<TR_KEY_rate_download, TR_KEY_webseeds_sending_to_us>()));
+}
+
+// ---
+
+TEST_F(AppTorrentSortTest, sorterListsTheModesGreatestKeysFirst)
+{
+    prefs_.set(TR_KEY_sort_mode, SortMode::SortBySize);
+    auto const sorter = TorrentSorter{ prefs_ };
+
+    auto const big = make(1, kv(TR_KEY_size_when_done, 200), kv(TR_KEY_name, "zulu"sv));
+    auto const little = make(2, kv(TR_KEY_size_when_done, 100), kv(TR_KEY_name, "alpha"sv));
+    EXPECT_EQ(compare(sorter, big, little), std::weak_ordering::less);
+    EXPECT_EQ(compare(sorter, little, big), std::weak_ordering::greater);
+}
+
+TEST_F(AppTorrentSortTest, sorterBreaksTiesByNameThenByHash)
+{
+    auto const sorter = TorrentSorter{ prefs_ }; // by name, the default
+
+    auto const alpha = make(1, kv(TR_KEY_name, "alpha"sv), kv(TR_KEY_hash_string, HighHash));
+    auto const beta = make(2, kv(TR_KEY_name, "beta"sv), kv(TR_KEY_hash_string, LowHash));
+    EXPECT_EQ(compare(sorter, alpha, beta), std::weak_ordering::less);
+
+    auto const low = make(3, kv(TR_KEY_name, "same"sv), kv(TR_KEY_hash_string, LowHash));
+    auto const high = make(4, kv(TR_KEY_name, "same"sv), kv(TR_KEY_hash_string, HighHash));
+    EXPECT_EQ(compare(sorter, low, high), std::weak_ordering::less);
+    EXPECT_EQ(compare(sorter, low, low), std::weak_ordering::equivalent);
+}
+
+TEST_F(AppTorrentSortTest, sorterComparesNamesOnlyOnATie)
+{
+    prefs_.set(TR_KEY_sort_mode, SortMode::SortBySize);
+    auto const sorter = TorrentSorter{ prefs_ };
+
+    auto const big = make(1, kv(TR_KEY_size_when_done, 200));
+    auto const little = make(2, kv(TR_KEY_size_when_done, 100));
+    auto calls = 0;
+    auto const compare_names = [&calls] {
+        ++calls;
+        return std::weak_ordering::equivalent;
+    };
+    EXPECT_EQ(sorter.compare(big, little, compare_names), std::weak_ordering::less);
+    EXPECT_EQ(0, calls);
+    EXPECT_EQ(sorter.compare(big, big, compare_names), std::weak_ordering::equivalent);
+    EXPECT_EQ(1, calls);
+}
+
+TEST_F(AppTorrentSortTest, sorterReversesTheWholeOrder)
+{
+    prefs_.set(TR_KEY_sort_mode, SortMode::SortBySize);
+    prefs_.set(TR_KEY_sort_reversed, true);
+    auto const sorter = TorrentSorter{ prefs_ };
+
+    auto const big = make(1, kv(TR_KEY_size_when_done, 200), kv(TR_KEY_name, "alpha"sv));
+    auto const little = make(2, kv(TR_KEY_size_when_done, 100), kv(TR_KEY_name, "alpha"sv));
+    auto const beta = make(3, kv(TR_KEY_size_when_done, 100), kv(TR_KEY_name, "beta"sv));
+    auto const beta_high = make(4, kv(TR_KEY_size_when_done, 100), kv(TR_KEY_name, "beta"sv), kv(TR_KEY_hash_string, HighHash));
+    EXPECT_EQ(compare(sorter, little, big), std::weak_ordering::less);
+    EXPECT_EQ(compare(sorter, beta, little), std::weak_ordering::less);
+    EXPECT_EQ(compare(sorter, beta_high, beta), std::weak_ordering::less);
+}
+
+TEST_F(AppTorrentSortTest, sorterFollowsThePrefsAndSaysWhatChanged)
+{
+    auto sorter = TorrentSorter{ prefs_ };
+    auto changes = std::vector<TorrentSorter::Change>{};
+    auto const tag = sorter.changed.connect_scoped(
+        [&changes](TorrentSorter::Change const change) { changes.push_back(change); });
+
+    auto const big = make(1, kv(TR_KEY_size_when_done, 200), kv(TR_KEY_name, "beta"sv));
+    auto const little = make(2, kv(TR_KEY_size_when_done, 100), kv(TR_KEY_name, "alpha"sv));
+    EXPECT_EQ(compare(sorter, big, little), std::weak_ordering::greater);
+
+    prefs_.set(TR_KEY_sort_mode, SortMode::SortBySize);
+    EXPECT_EQ(compare(sorter, big, little), std::weak_ordering::less);
+    prefs_.set(TR_KEY_sort_reversed, true);
+    EXPECT_EQ(compare(sorter, big, little), std::weak_ordering::greater);
+    prefs_.set(TR_KEY_sort_reversed, true); // unchanged
+    prefs_.set(TR_KEY_show_mode, tr::app::ShowMode::ShowPaused); // not the sorter's
+
+    EXPECT_EQ((std::vector{ TorrentSorter::Change::Different, TorrentSorter::Change::Inverted }), changes);
+}
+
+TEST_F(AppTorrentSortTest, sorterFieldsAreTheModesPlusTheTieBreaks)
+{
+    auto const sorter = TorrentSorter{ prefs_ };
+    auto constexpr TieBreaks = Torrent::fields<TR_KEY_hash_string, TR_KEY_name>();
+    EXPECT_EQ(TieBreaks, sorter.fields());
+
+    prefs_.set(TR_KEY_sort_mode, SortMode::SortByActivity);
+    EXPECT_EQ(tr::app::detail::sort_mode_fields(SortMode::SortByActivity) | TieBreaks, sorter.fields());
 }

@@ -44,7 +44,6 @@ public:
         tr::app::Prefs& prefs);
 
     void set_torrents(std::vector<tr_torrent_id_t> const& torrent_ids);
-    void refresh();
 
 private:
     class Impl;

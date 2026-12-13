@@ -1,5 +1,10 @@
 # Retransmission profiling
 
+| To find out | Use |
+| :-- | :-- |
+| How fast one of our daemons downloads from another, and where the time goes | `run.sh`, described here |
+| How one daemon holds up against many libtorrent peers: disk, memory, stalls | [`swarm/`](swarm/README.md) |
+
 The benchmark runs a local seeder, downloader, and private HTTP tracker inside
 one container. It transfers a deterministic 1024 MiB file over TCP, explicitly
 re-verifies the downloaded torrent, checks SHA-256, then shuts down both daemons
@@ -229,6 +234,11 @@ workload; it does not establish real-disk or internet throughput. Verification
 throttling is set to zero. Startup and explicit verification poll at 100 ms;
 transfer progress polls at 20 ms. No cache-dropping or host sysctl changes are performed.
 
+## Swarm benchmark
+
+To measure one daemon against many libtorrent peers, seeding or downloading,
+with limits on its memory, CPU and disk, see [swarm/README.md](swarm/README.md).
+
 ## Code Blocks
 
 Build any client with `-DENABLE_BLOCK_PROFILING=ON` and set a unique
@@ -380,6 +390,7 @@ is occupied. The work directory must already exist.
 
 ```sh
 python3 -m unittest discover -s tools/profiling -v
+python3 -m unittest discover -s tools/profiling/swarm -v
 docker compose -f tools/profiling/compose.yaml config --quiet
 ```
 

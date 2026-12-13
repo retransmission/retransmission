@@ -7,7 +7,7 @@
 
 #include <array>
 #include <concepts>
-#include <locale>
+#include <limits>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -28,8 +28,8 @@
 // -tr-function-alias QT_TR_NOOP+=TR_FORMAT,QT_TR_N_NOOP+=TR_FORMAT_N
 #define TR_FORMAT(source, ...) ::trqt::formatTranslation(tr(source), source, __VA_ARGS__)
 
-// Like TR_FORMAT, with the plural form picked by `n`.
-#define TR_FORMAT_N(source, n, ...) ::trqt::formatTranslation(tr(source, nullptr, n), source, __VA_ARGS__)
+// Like TR_FORMAT, with the plural form picked by `n`, an integer of any type.
+#define TR_FORMAT_N(source, n, ...) ::trqt::formatTranslation(tr(source, nullptr, ::trqt::pluralCount(n)), source, __VA_ARGS__)
 
 template<>
 struct fmt::formatter<QString> : formatter<std::string_view> {
@@ -44,9 +44,21 @@ struct fmt::formatter<QString> : formatter<std::string_view> {
 namespace trqt
 {
 
-// The locale that {fmt} uses for "L" fields.
-// It formats numbers with QLocale{}, so they match QString::arg("%L1").
-[[nodiscard]] std::locale const& fmtLocale();
+// `n` clamped to tr()'s `int`, so a large count doesn't wrap into a wrong plural form.
+// tr() reads a negative `n` as "no count", so those clamp to 0.
+template<std::integral T>
+[[nodiscard]] constexpr int pluralCount(T const n) noexcept
+{
+    if (std::cmp_less(n, 0)) {
+        return 0;
+    }
+
+    if (std::cmp_greater(n, std::numeric_limits<int>::max())) {
+        return std::numeric_limits<int>::max();
+    }
+
+    return static_cast<int>(n);
+}
 
 // Splits `translation` around its `name` field, e.g. into a spin box's prefix and suffix.
 // A translation without exactly that one field is ignored in favor of `source`.

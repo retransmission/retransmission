@@ -35,7 +35,7 @@ AboutDialog::AboutDialog(BaseObjectType* const cast_item, Glib::RefPtr<Gtk::Buil
     icon->set_from_icon_name(TR_GTK_ICON_NAME, Gtk::ICON_SIZE_DIALOG);
 #endif
 
-    gtr_get_widget<Gtk::Label>(builder, "title_label")->set_text(TR_PROJ_APPNAME_CAPITALIZED " " LONG_VERSION_STRING);
+    gtr_get_widget<Gtk::Label>(builder, "title_label")->set_text(TR_PROJ_APPNAME_TITLECASE " " LONG_VERSION_STRING);
     auto* const copyright = gtr_get_widget<Gtk::Label>(builder, "copyright_label");
     copyright->set_text(gtr_with_app_name(copyright->get_text()));
     gtr_get_widget<Gtk::Label>(builder, "homepage_label")

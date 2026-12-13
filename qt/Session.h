@@ -9,10 +9,10 @@
 
 #include <QtCore/QObject>
 #include <QtCore/QString>
-#include <QtCore/QUrl>
 
 #include <QtWidgets/QMessageBox>
 
+#include <libtransmission-app/rpc-client.h>
 #include <libtransmission-app/session.h>
 
 #include "Prefs.h"
@@ -32,38 +32,26 @@ public:
     Session& operator=(Session const&) = delete;
     ~Session() override;
 
-    [[nodiscard]] QUrl getRemoteUrl() const;
-
-    // From here on, a failure shows no message box: the app has left the screen,
-    // and a reply that `stop()` cut short fails only because the session went away.
-    void setShuttingDown() noexcept
-    {
-        is_shutting_down_ = true;
-    }
-
-    [[nodiscard]] constexpr bool isShuttingDown() const noexcept
-    {
-        return is_shutting_down_;
-    }
-
     void copyMagnetLinkToClipboard(int torrent_id);
 
-public slots:
-    void launchWebInterface() const;
+    // why a request failed, in words
+    [[nodiscard]] static QString errorText(tr::app::RequestError const& error);
 
 signals:
-    void dataReadProgress();
-    void dataSendProgress();
-    void networkResponse(bool is_network_error, QString const& message);
-    void httpAuthenticationRequired();
+    void networkResponse();
 
 private:
     void onRenameFailed(RenameError const& error) const;
+    void onLocationFailed(LocationError const& error) const;
+    void onStatsResetFailed(tr::app::RequestError const& error) const;
     void onAddReport(AddReport const& report) const;
+    // `text` is rich text, so escape the values in it. With no `detail`, it must open with a tag:
+    // macOS's native box, used then, shows untagged text as plain text, entities and all.
+    // `detail` is plain text.
     void showMessage(QMessageBox::Icon icon, QString const& title, QString const& text, QString const& detail = {}) const;
 
-    bool is_shutting_down_ = false;
-
     sigslot::scoped_connection rename_failed_connection_;
+    sigslot::scoped_connection location_failed_connection_;
+    sigslot::scoped_connection stats_reset_failed_connection_;
     sigslot::scoped_connection add_report_connection_;
 };

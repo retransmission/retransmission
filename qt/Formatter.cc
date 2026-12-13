@@ -5,9 +5,11 @@
 
 #include "Formatter.h"
 
-#include <algorithm>
+#include <cstdint>
 
 #include <libtransmission/values.h>
+
+#include <libtransmission-app/duration.h>
 
 #include "TrFormat.h"
 
@@ -49,27 +51,25 @@ QString Formatter::storageToString(int64_t const bytes)
     return storageToString(static_cast<uint64_t>(bytes));
 }
 
-QString Formatter::timeToString(int seconds)
+QString Formatter::timeToString(int64_t const seconds)
 {
-    seconds = std::max(seconds, 0);
+    using Unit = tr::app::Duration::Unit;
 
-    if (seconds < 60) {
-        return TR_FORMAT_N("{seconds:L} second(s)", seconds, fmt::arg("seconds", seconds));
+    auto const duration = tr::app::Duration::from_seconds(seconds);
+
+    switch (duration.unit) {
+    case Unit::Seconds:
+        return TR_FORMAT_N("{seconds:L} second(s)", duration.count, fmt::arg("seconds", duration.count));
+
+    case Unit::Minutes:
+        return TR_FORMAT_N("{minutes:L} minute(s)", duration.count, fmt::arg("minutes", duration.count));
+
+    case Unit::Hours:
+        return TR_FORMAT_N("{hours:L} hour(s)", duration.count, fmt::arg("hours", duration.count));
+
+    case Unit::Days:
+        return TR_FORMAT_N("{days:L} day(s)", duration.count, fmt::arg("days", duration.count));
     }
 
-    auto const minutes = seconds / 60;
-
-    if (minutes < 60) {
-        return TR_FORMAT_N("{minutes:L} minute(s)", minutes, fmt::arg("minutes", minutes));
-    }
-
-    auto const hours = minutes / 60;
-
-    if (hours < 24) {
-        return TR_FORMAT_N("{hours:L} hour(s)", hours, fmt::arg("hours", hours));
-    }
-
-    auto const days = hours / 24;
-
-    return TR_FORMAT_N("{days:L} day(s)", days, fmt::arg("days", days));
+    return {};
 }

@@ -5,23 +5,24 @@
 
 #include "Utils.h"
 
+#include <libtransmission-app/duration.h>
 #include <libtransmission-app/interop.h>
 #include <libtransmission-app/trash.h>
 
+#include <libtransmission/announce-list.h>
 #include <libtransmission/error.h>
 #include <libtransmission/macros.h>
 #include <libtransmission/string-utils.h>
-#include <libtransmission/torrent-metainfo.h>
-#include <libtransmission/tr-strbuf.h>
 #include <libtransmission/types.h> // TR_PRI_*
 #include <libtransmission/values.h>
-#include <libtransmission/version.h> /* SHORT_VERSION_STRING */
 #include <libtransmission/web-utils.h>
 
 #include <gdkmm/display.h>
 #include <gtkmm/cellrenderertext.h>
 #include <gtkmm/liststore.h>
 #include <gtkmm/messagedialog.h>
+#include <gtkmm/textbuffer.h>
+#include <gtkmm/textview.h>
 #include <gtkmm/treemodel.h>
 #include <gtkmm/treemodelcolumn.h>
 
@@ -38,29 +39,42 @@
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 #include <gdkmm/clipboard.h>
+#include <gtkmm/droptarget.h>
 #include <gtkmm/eventcontroller.h>
+#include <gtkmm/eventcontrollerfocus.h>
 #include <gtkmm/gesture.h>
 #include <gtkmm/gestureclick.h>
+
+#include <glibmm/vectorutils.h>
 #else
+#include <gdkmm/dragcontext.h>
 #include <gdkmm/window.h>
 #include <gtkmm/clipboard.h>
+#include <gtkmm/selectiondata.h>
 #endif
+
+#include <sigc++/adaptors/hide.h>
 
 #include <fmt/format.h>
 
+#include <algorithm>
+#include <cmath> // std::isfinite(), std::pow(), std::round()
 #include <functional>
+#include <iterator>
 #include <memory>
+#include <optional>
 #include <stack>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #include <gtk/gtk.h>
 
 #include <gdk/gdk.h>
 
-#if GTK_CHECK_VERSION(4, 0, 0) && defined(GDK_WINDOWING_X11)
-#include <optional>
+#include <glib.h> // g_strtod(), g_unichar_*()
 
+#if GTK_CHECK_VERSION(4, 0, 0) && defined(GDK_WINDOWING_X11)
 #include <gdk/x11/gdkx.h>
 #endif
 
@@ -82,12 +96,6 @@ void gtr_warning(std::string const& message)
 {
     // NOLINTNEXTLINE(*-vararg)
     g_warning("%s", message.c_str());
-}
-
-void gtr_error(std::string const& message)
-{
-    // NOLINTNEXTLINE(*-vararg)
-    g_error("%s", message.c_str());
 }
 
 void gtr_run_on_ui_thread(std::function<void()> func)
@@ -120,26 +128,6 @@ void gtr_run_on_ui_thread(std::function<void()> func)
 ****
 ***/
 
-Glib::ustring gtr_get_unicode_string(GtrUnicode uni)
-{
-    switch (uni) {
-    case GtrUnicode::Up:
-        return "\xE2\x96\xB4";
-
-    case GtrUnicode::Down:
-        return "\xE2\x96\xBE";
-
-    case GtrUnicode::Inf:
-        return "\xE2\x88\x9E";
-
-    case GtrUnicode::Bullet:
-        return "\xE2\x88\x99";
-
-    default:
-        return "err";
-    }
-}
-
 Glib::ustring tr_strlsize(tr::Values::Storage const& storage)
 {
     return storage.is_zero() ? Q_("None") : storage.to_string();
@@ -150,131 +138,122 @@ Glib::ustring tr_strlsize(guint64 n_bytes)
     return tr_strlsize(Storage{ n_bytes, Storage::Units::Bytes });
 }
 
-namespace
+using DurationUnit = tr::app::Duration::Unit;
+
+std::string tr_format_time_from_now(int64_t const seconds)
 {
-auto constexpr SecondsPerMinute = time_t{ 60 };
-auto constexpr SecondsPerHour = time_t{ 3600 };
-auto constexpr SecondsPerDay = time_t{ 86400 };
+    auto const [unit, count] = tr::app::Duration::from_seconds(seconds);
+    auto const plural = gtr_plural_count(count);
 
-[[nodiscard]] std::string tr_format_future_time(time_t seconds)
-{
-    if (auto const days_from_now = seconds / SecondsPerDay; days_from_now > 0) {
+    switch (unit) {
+    case DurationUnit::Days:
         return fmt::format(
-            fmt::runtime(ngettext("{days_from_now:L} day from now", "{days_from_now:L} days from now", days_from_now)),
-            fmt::arg("days_from_now", days_from_now));
+            fmt::runtime(ngettext("{days_from_now:L} day from now", "{days_from_now:L} days from now", plural)),
+            fmt::arg("days_from_now", count));
+
+    case DurationUnit::Hours:
+        return fmt::format(
+            fmt::runtime(ngettext("{hours_from_now:L} hour from now", "{hours_from_now:L} hours from now", plural)),
+            fmt::arg("hours_from_now", count));
+
+    case DurationUnit::Minutes:
+        return fmt::format(
+            fmt::runtime(ngettext("{minutes_from_now:L} minute from now", "{minutes_from_now:L} minutes from now", plural)),
+            fmt::arg("minutes_from_now", count));
+
+    case DurationUnit::Seconds:
+        return fmt::format(
+            fmt::runtime(ngettext("{seconds_from_now:L} second from now", "{seconds_from_now:L} seconds from now", plural)),
+            fmt::arg("seconds_from_now", count));
     }
 
-    if (auto const hours_from_now = (seconds % SecondsPerDay) / SecondsPerHour; hours_from_now > 0) {
-        return fmt::format(
-            fmt::runtime(ngettext("{hours_from_now:L} hour from now", "{hours_from_now:L} hours from now", hours_from_now)),
-            fmt::arg("hours_from_now", hours_from_now));
-    }
-
-    if (auto const minutes_from_now = (seconds % SecondsPerHour) / SecondsPerMinute; minutes_from_now > 0) {
-        return fmt::format(
-            fmt::runtime(
-                ngettext("{minutes_from_now:L} minute from now", "{minutes_from_now:L} minutes from now", minutes_from_now)),
-            fmt::arg("minutes_from_now", minutes_from_now));
-    }
-
-    if (auto const seconds_from_now = seconds % SecondsPerMinute; seconds_from_now > 0) {
-        return fmt::format(
-            fmt::runtime(
-                ngettext("{seconds_from_now:L} second from now", "{seconds_from_now:L} seconds from now", seconds_from_now)),
-            fmt::arg("seconds_from_now", seconds_from_now));
-    }
-
-    return _("now");
+    return {};
 }
 
-[[nodiscard]] std::string tr_format_past_time(time_t seconds)
+std::string tr_format_time_ago(int64_t const seconds)
 {
-    if (auto const days_ago = seconds / SecondsPerDay; days_ago > 0) {
+    auto const [unit, count] = tr::app::Duration::from_seconds(seconds);
+    auto const plural = gtr_plural_count(count);
+
+    switch (unit) {
+    case DurationUnit::Days:
         return fmt::format(
-            fmt::runtime(ngettext("{days_ago:L} day ago", "{days_ago:L} days ago", days_ago)),
-            fmt::arg("days_ago", days_ago));
+            fmt::runtime(ngettext("{days_ago:L} day ago", "{days_ago:L} days ago", plural)),
+            fmt::arg("days_ago", count));
+
+    case DurationUnit::Hours:
+        return fmt::format(
+            fmt::runtime(ngettext("{hours_ago:L} hour ago", "{hours_ago:L} hours ago", plural)),
+            fmt::arg("hours_ago", count));
+
+    case DurationUnit::Minutes:
+        return fmt::format(
+            fmt::runtime(ngettext("{minutes_ago:L} minute ago", "{minutes_ago:L} minutes ago", plural)),
+            fmt::arg("minutes_ago", count));
+
+    case DurationUnit::Seconds:
+        return fmt::format(
+            fmt::runtime(ngettext("{seconds_ago:L} second ago", "{seconds_ago:L} seconds ago", plural)),
+            fmt::arg("seconds_ago", count));
     }
 
-    if (auto const hours_ago = (seconds % SecondsPerDay) / SecondsPerHour; hours_ago > 0) {
-        return fmt::format(
-            fmt::runtime(ngettext("{hours_ago:L} hour ago", "{hours_ago:L} hours ago", hours_ago)),
-            fmt::arg("hours_ago", hours_ago));
-    }
-
-    if (auto const minutes_ago = (seconds % SecondsPerHour) / SecondsPerMinute; minutes_ago > 0) {
-        return fmt::format(
-            fmt::runtime(ngettext("{minutes_ago:L} minute ago", "{minutes_ago:L} minutes ago", minutes_ago)),
-            fmt::arg("minutes_ago", minutes_ago));
-    }
-
-    if (auto const seconds_ago = seconds % SecondsPerMinute; seconds_ago > 0) {
-        return fmt::format(
-            fmt::runtime(ngettext("{seconds_ago:L} second ago", "{seconds_ago:L} seconds ago", seconds_ago)),
-            fmt::arg("seconds_ago", seconds_ago));
-    }
-
-    return _("now");
+    return {};
 }
 
-} // namespace
-
-std::string tr_format_time(time_t timestamp)
+std::string tr_format_time(int64_t const seconds)
 {
-    if (auto const days = timestamp / SecondsPerDay; days > 0) {
-        return fmt::format(fmt::runtime(ngettext("{days:L} day", "{days:L} days", days)), fmt::arg("days", days));
-    }
+    auto const [unit, count] = tr::app::Duration::from_seconds(seconds);
+    auto const plural = gtr_plural_count(count);
 
-    if (auto const hours = (timestamp % SecondsPerDay) / SecondsPerHour; hours > 0) {
-        return fmt::format(fmt::runtime(ngettext("{hours:L} hour", "{hours:L} hours", hours)), fmt::arg("hours", hours));
-    }
+    switch (unit) {
+    case DurationUnit::Days:
+        return fmt::format(fmt::runtime(ngettext("{days:L} day", "{days:L} days", plural)), fmt::arg("days", count));
 
-    if (auto const minutes = (timestamp % SecondsPerHour) / SecondsPerMinute; minutes > 0) {
+    case DurationUnit::Hours:
+        return fmt::format(fmt::runtime(ngettext("{hours:L} hour", "{hours:L} hours", plural)), fmt::arg("hours", count));
+
+    case DurationUnit::Minutes:
         return fmt::format(
-            fmt::runtime(ngettext("{minutes:L} minute", "{minutes:L} minutes", minutes)),
-            fmt::arg("minutes", minutes));
-    }
+            fmt::runtime(ngettext("{minutes:L} minute", "{minutes:L} minutes", plural)),
+            fmt::arg("minutes", count));
 
-    if (auto const seconds = timestamp % SecondsPerMinute; seconds > 0) {
+    case DurationUnit::Seconds:
         return fmt::format(
-            fmt::runtime(ngettext("{seconds:L} second", "{seconds:L} seconds", seconds)),
-            fmt::arg("seconds", seconds));
+            fmt::runtime(ngettext("{seconds:L} second", "{seconds:L} seconds", plural)),
+            fmt::arg("seconds", count));
     }
 
-    return _("now");
+    return {};
 }
 
-std::string tr_format_time_left(time_t timestamp)
+std::string tr_format_time_left(int64_t const seconds)
 {
-    if (auto const days_left = timestamp / SecondsPerDay; days_left > 0) {
+    auto const [unit, count] = tr::app::Duration::from_seconds(seconds);
+    auto const plural = gtr_plural_count(count);
+
+    switch (unit) {
+    case DurationUnit::Days:
         return fmt::format(
-            fmt::runtime(ngettext("{days_left:L} day left", "{days_left:L} days left", days_left)),
-            fmt::arg("days_left", days_left));
+            fmt::runtime(ngettext("{days_left:L} day left", "{days_left:L} days left", plural)),
+            fmt::arg("days_left", count));
+
+    case DurationUnit::Hours:
+        return fmt::format(
+            fmt::runtime(ngettext("{hours_left:L} hour left", "{hours_left:L} hours left", plural)),
+            fmt::arg("hours_left", count));
+
+    case DurationUnit::Minutes:
+        return fmt::format(
+            fmt::runtime(ngettext("{minutes_left:L} minute left", "{minutes_left:L} minutes left", plural)),
+            fmt::arg("minutes_left", count));
+
+    case DurationUnit::Seconds:
+        return fmt::format(
+            fmt::runtime(ngettext("{seconds_left:L} second left", "{seconds_left:L} seconds left", plural)),
+            fmt::arg("seconds_left", count));
     }
 
-    if (auto const hours_left = (timestamp % SecondsPerDay) / SecondsPerHour; hours_left > 0) {
-        return fmt::format(
-            fmt::runtime(ngettext("{hours_left:L} hour left", "{hours_left:L} hours left", hours_left)),
-            fmt::arg("hours_left", hours_left));
-    }
-
-    if (auto const minutes_left = (timestamp % SecondsPerHour) / SecondsPerMinute; minutes_left > 0) {
-        return fmt::format(
-            fmt::runtime(ngettext("{minutes_left:L} minute left", "{minutes_left:L} minutes left", minutes_left)),
-            fmt::arg("minutes_left", minutes_left));
-    }
-
-    if (auto const seconds_left = timestamp % SecondsPerMinute; seconds_left > 0) {
-        return fmt::format(
-            fmt::runtime(ngettext("{seconds_left:L} second left", "{seconds_left:L} seconds left", seconds_left)),
-            fmt::arg("seconds_left", seconds_left));
-    }
-
-    return _("now");
-}
-
-std::string tr_format_time_relative(time_t timestamp, time_t origin)
-{
-    return timestamp < origin ? tr_format_future_time(origin - timestamp) : tr_format_past_time(timestamp - origin);
+    return {};
 }
 
 std::string gtr_add_key(Glib::RefPtr<Gio::File> const& file)
@@ -551,17 +530,6 @@ void gtr_object_notify_emit(Glib::ObjectBase& object)
     g_signal_emit_by_name(object.gobj(), "notify", nullptr);
 }
 
-std::string gtr_get_help_uri(std::string_view const relative_path)
-{
-    return fmt::format("{:s}/gtk/{}.{}x/{}", TR_PROJ_URL_HELP, MAJOR_VERSION, MINOR_VERSION / 10, relative_path);
-}
-
-void gtr_open_file(std::string_view const base, std::string_view const relative_path)
-{
-    auto const filename = tr_pathbuf{ base, "/"sv, relative_path };
-    gtr_open_file(filename.sv());
-}
-
 void gtr_open_file(std::string_view const filename)
 {
     auto const filename_ustr = Glib::ustring{ filename.data(), filename.size() };
@@ -751,6 +719,143 @@ Gtk::Window& gtr_widget_get_window(Gtk::Widget& widget)
 #endif
 }
 
+void gtr_widget_on_focus_leave(Gtk::Widget& widget, std::function<void()> const& callback)
+{
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    auto const controller = Gtk::EventControllerFocus::create();
+    controller->signal_leave().connect(callback);
+    widget.add_controller(controller);
+#else
+    widget.add_events(Gdk::FOCUS_CHANGE_MASK);
+    widget.signal_focus_out_event().connect_notify(sigc::hide<0>(callback));
+#endif
+}
+
+void gtr_widget_on_drop(Gtk::Widget& widget, TrDroppedFiles on_files, TrDroppedText on_text)
+{
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    using FileListValue = Glib::Value<GSList*>;
+    using StringValue = Glib::Value<Glib::ustring>;
+
+    auto const controller = Gtk::DropTarget::create(G_TYPE_INVALID, Gdk::DragAction::COPY);
+    controller->set_gtypes(
+        on_text ? std::vector<GType>{ StringValue::value_type(), GDK_TYPE_FILE_LIST } :
+                  std::vector<GType>{ GDK_TYPE_FILE_LIST });
+    controller->signal_drop().connect(
+        [on_files = std::move(on_files),
+         on_text = std::move(on_text)](Glib::ValueBase const& value, double /*x*/, double /*y*/) {
+            if (G_VALUE_HOLDS(value.gobj(), GDK_TYPE_FILE_LIST)) {
+                auto files = FileListValue{};
+                files.init(value.gobj());
+                return on_files(
+                    Glib::SListHandler<Glib::RefPtr<Gio::File>>::slist_to_vector(
+                        files.get(),
+                        Glib::OwnershipType::OWNERSHIP_NONE));
+            }
+
+            if (on_text && G_VALUE_HOLDS(value.gobj(), StringValue::value_type())) {
+                auto text = StringValue{};
+                text.init(value.gobj());
+                return on_text(text.get());
+            }
+
+            return false;
+        },
+        false);
+    widget.add_controller(controller);
+#else
+    widget.drag_dest_set(Gtk::DEST_DEFAULT_ALL, Gdk::ACTION_COPY);
+    widget.drag_dest_add_uri_targets();
+    if (on_text) {
+        widget.drag_dest_add_text_targets();
+    }
+    widget.signal_drag_data_received().connect([on_files = std::move(on_files), on_text = std::move(on_text)](
+                                                   Glib::RefPtr<Gdk::DragContext> const& context,
+                                                   int /*x*/,
+                                                   int /*y*/,
+                                                   Gtk::SelectionData const& data,
+                                                   guint /*info*/,
+                                                   guint const time) {
+        auto took = false;
+        if (auto const uris = data.get_uris(); !uris.empty()) {
+            auto files = std::vector<Glib::RefPtr<Gio::File>>{};
+            std::ranges::transform(uris, std::back_inserter(files), &Gio::File::create_for_uri);
+            took = on_files(files);
+        } else if (on_text) {
+            took = on_text(data.get_text());
+        }
+        context->drag_finish(took, false, time);
+    });
+#endif
+}
+
+std::optional<double> gtr_spin_parse_number(Glib::ustring const& text)
+{
+    auto const stripped = std::string{ tr_strv_strip(text.raw()) };
+    if (stripped.empty()) {
+        return {};
+    }
+
+    // in the C locale's or the user's format, e.g. "1.5" or "1,5"
+    char* end = nullptr;
+    if (auto const value = g_strtod(stripped.c_str(), &end); *end == '\0') {
+        return std::isfinite(value) ? std::optional{ value } : std::nullopt;
+    }
+
+    // a whole number in the locale's digits, which GTK's own parser reads too
+    auto const digits = Glib::ustring{ stripped };
+    auto it = digits.begin();
+    auto const negative = *it == '-';
+    if (negative) {
+        ++it;
+    }
+    if (it == digits.end()) {
+        return {};
+    }
+
+    auto value = 0.0;
+    for (; it != digits.end(); ++it) {
+        if (g_unichar_isdigit(*it) == FALSE) {
+            return {};
+        }
+        value = (value * 10) + g_unichar_digit_value(*it);
+    }
+    return negative ? -value : value;
+}
+
+double gtr_spin_round(Gtk::SpinButton const& spin, double const value) noexcept
+{
+    auto const scale = std::pow(10.0, spin.get_digits());
+    return std::round(value * scale) / scale;
+}
+
+sigc::connection gtr_spin_on_input(Gtk::SpinButton& spin, TrSpinTextParser parse)
+{
+    // what an `input` handler returns
+    static constexpr int Parsed = TRUE;
+    static constexpr int Rejected = IF_GTKMM4(Gtk::SpinButton::INPUT_ERROR, Gtk::INPUT_ERROR);
+
+    auto on_input = [&spin, parse = std::move(parse)](double& value) {
+        if (auto const parsed = parse(spin.get_text())) {
+            value = gtr_spin_round(spin, *parsed); // so the spin holds what it shows
+            return Parsed;
+        }
+
+        // GTK sets the spin to `value` even after an error: to its own value, which it then shows again
+        value = spin.get_value();
+        return Rejected;
+    };
+
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    return spin.signal_input().connect(on_input, false);
+#else
+    return spin.signal_input().connect(
+        // NOLINTNEXTLINE(readability-non-const-parameter): on_input() writes through it
+        [on_input = std::move(on_input)](double* const value) { return on_input(*value); },
+        false);
+#endif
+}
+
 void gtr_window_set_skip_taskbar_hint([[maybe_unused]] Gtk::Window& window, [[maybe_unused]] bool value)
 {
 #if GTK_CHECK_VERSION(4, 0, 0)
@@ -784,31 +889,75 @@ void gtr_window_raise([[maybe_unused]] Gtk::Window& window)
 #endif
 }
 
-// ---
-
-void gtr_unrecognized_url_dialog(Gtk::Widget& parent, Glib::ustring const& url)
+void gtr_window_close_now(Gtk::Window& window)
 {
-    Glib::ustring gstr;
-
-    auto w = std::make_shared<Gtk::MessageDialog>(
-        gtr_widget_get_window(parent),
-        fmt::format(fmt::runtime(_("Unsupported URL: '{url}'")), fmt::arg("url", url)),
-        false /*use markup*/,
-        TR_GTK_MESSAGE_TYPE(ERROR),
-        TR_GTK_BUTTONS_TYPE(CLOSE),
-        true /*modal*/);
-
-    gstr += fmt::format(
-        fmt::runtime(_("{appname} doesn't know how to use '{url}'")),
-        fmt::arg("appname", TR_PROJ_APPNAME_CAPITALIZED),
-        fmt::arg("url", url));
-
-    if (tr_magnet_metainfo{}.parseMagnet(url.raw())) {
-        gstr += "\n \n";
-        gstr += _("This magnet link appears to be intended for something other than BitTorrent.");
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    window.close(); // runs `close-request` before it returns
+#else
+    auto* const widget = GTK_WIDGET(window.gobj());
+    auto* const gdk_window = gtk_widget_get_window(widget);
+    if (gdk_window == nullptr) {
+        window.close();
+        return;
     }
 
-    w->set_secondary_text(gstr);
+    // what gtk_main_do_event() does with a delete event, minus its check for a grab
+    g_object_ref(widget); // a `delete-event` handler may free `window`
+    auto* const event = gdk_event_new(GDK_DELETE);
+    event->any.window = GDK_WINDOW(g_object_ref(gdk_window));
+    event->any.send_event = TRUE;
+    if (gtk_widget_event(widget, event) == FALSE) {
+        gtk_widget_destroy(widget);
+    }
+    gdk_event_free(event);
+    g_object_unref(widget);
+#endif
+}
+
+// ---
+
+void gtr_show_tracker_text_error(Gtk::TextView& view, tr_announce_list::ParseError const& error)
+{
+    auto const* fmt_str = "";
+    switch (error.kind) {
+    case tr_announce_list::ParseError::Kind::Duplicate:
+        fmt_str = _("Line {line} repeats an earlier tracker: {url}");
+        break;
+
+    case tr_announce_list::ParseError::Kind::NotATracker:
+        fmt_str = _("Line {line} is not a tracker announce URL: {url}");
+        break;
+    }
+    auto const text = fmt::format(fmt::runtime(fmt_str), fmt::arg("line", error.line), fmt::arg("url", error.url));
+
+    // the URL's UTF-8 bytes in the parsed text, as character offsets in the buffer
+    auto const buffer = view.get_buffer();
+    auto const utf8 = buffer->get_text(false);
+    auto const text_bytes = std::string_view{ utf8.raw() };
+    auto const url = text_bytes.substr(error.offset);
+    auto const begin = g_utf8_pointer_to_offset(std::data(text_bytes), std::data(url));
+    auto const end = begin + g_utf8_strlen(std::data(url), static_cast<gssize>(std::size(error.url)));
+    buffer->select_range(
+        buffer->get_iter_at_offset(static_cast<int>(begin)),
+        buffer->get_iter_at_offset(static_cast<int>(end)));
+    view.scroll_to(buffer->get_insert());
+    view.grab_focus();
+
+    gtr_show_error(gtr_widget_get_window(view), text);
+}
+
+void gtr_show_error(Gtk::Window& parent, Glib::ustring const& primary, Glib::ustring const& secondary)
+{
+    auto w = std::make_shared<Gtk::MessageDialog>(
+        parent,
+        primary,
+        false,
+        TR_GTK_MESSAGE_TYPE(ERROR),
+        TR_GTK_BUTTONS_TYPE(CLOSE),
+        true);
+    if (!std::empty(secondary)) {
+        w->set_secondary_text(secondary);
+    }
     w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
     w->show();
 }
@@ -847,36 +996,47 @@ std::string gtr_activation_token()
     return ret;
 }
 
-void gtr_paste_clipboard_url_into_entry(Gtk::Entry& entry)
+void gtr_read_clipboard_text(std::function<void(Glib::ustring const& selection, Glib::ustring const& clipboard)> const& on_read)
 {
-    auto const process = [&entry](Glib::ustring const& text) {
-        if (auto const sv = tr_strv_strip(text.raw()); tr::interop::is_metainfo_link(sv)) {
-            entry.set_text(text);
-            return true;
-        }
-        return false;
-    };
-
 #if GTKMM_CHECK_VERSION(4, 0, 0)
-    auto const request = [](Glib::RefPtr<Gdk::Clipboard> const& clipboard, auto&& callback) {
-        clipboard->read_text_async(
-            [clipboard, callback](Glib::RefPtr<Gio::AsyncResult>& result) { callback(clipboard->read_text_finish(result)); });
+    auto const read = [](Glib::RefPtr<Gdk::Clipboard> const& clipboard, std::function<void(Glib::ustring const&)> on_text) {
+        clipboard->read_text_async([clipboard, on_text = std::move(on_text)](Glib::RefPtr<Gio::AsyncResult>& result) {
+            auto text = Glib::ustring{};
+            try {
+                text = clipboard->read_text_finish(result);
+            } catch (Glib::Error const&) {
+                text.clear(); // it holds no text
+            }
+            on_text(text);
+        });
     };
 
-    request(Gdk::Display::get_default()->get_primary_clipboard(), [request, process](Glib::ustring const& text) {
-        if (!process(text)) {
-            request(Gdk::Display::get_default()->get_clipboard(), process);
-        }
+    read(Gdk::Display::get_default()->get_primary_clipboard(), [read, on_read](Glib::ustring const& selection) {
+        read(Gdk::Display::get_default()->get_clipboard(), [selection, on_read](Glib::ustring const& clipboard) {
+            on_read(selection, clipboard);
+        });
     });
 #else
-    for (
-        auto const& str : { Gtk::Clipboard::get(GDK_SELECTION_PRIMARY)->wait_for_text(),
-                            Gtk::Clipboard::get(GDK_SELECTION_CLIPBOARD)->wait_for_text() }) {
-        if (process(str)) {
-            break;
-        }
-    }
+    on_read(
+        Gtk::Clipboard::get(GDK_SELECTION_PRIMARY)->wait_for_text(),
+        Gtk::Clipboard::get(GDK_SELECTION_CLIPBOARD)->wait_for_text());
 #endif
+}
+
+void gtr_paste_clipboard_tracker_into_buffer(Glib::RefPtr<Gtk::TextBuffer> const& buffer)
+{
+    // `buffer` is kept alive, so a late answer lands harmlessly after its view closes,
+    // and it fills only an empty buffer, so it can't replace what the user typed meanwhile
+    gtr_read_clipboard_text([buffer](Glib::ustring const& selection, Glib::ustring const& clipboard) {
+        for (auto const* const text : { &selection, &clipboard }) {
+            if (auto const sv = tr_strv_strip(text->raw()); tr_urlIsValidTracker(sv)) {
+                if (buffer->get_char_count() == 0) {
+                    buffer->set_text(Glib::ustring{ std::string{ sv } });
+                }
+                return;
+            }
+        }
+    });
 }
 
 /***
@@ -897,5 +1057,5 @@ std::string gtr_get_full_resource_path(std::string const& rel_path)
 
 Glib::ustring gtr_with_app_name(Glib::ustring const& text)
 {
-    return fmt::format(fmt::runtime(text.raw()), fmt::arg("appname", TR_PROJ_APPNAME_CAPITALIZED));
+    return fmt::format(fmt::runtime(text.raw()), fmt::arg("appname", TR_PROJ_APPNAME_TITLECASE));
 }

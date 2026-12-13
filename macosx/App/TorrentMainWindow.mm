@@ -3,6 +3,7 @@
 // License text can be found in the licenses/ folder.
 
 #import "TorrentMainWindow.h"
+#import "TorrentMainView.h"
 
 @implementation TorrentMainWindow
 

@@ -5,12 +5,12 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <cstddef> // size_t
 #include <cstdint>
 #include <cstdlib> // EXIT_FAILURE
 #include <ctime> // std::time()
+#include <filesystem>
 #include <functional>
 #include <future>
 #include <iterator>
@@ -29,11 +29,13 @@
 
 #include <sigslot/signal.hpp>
 
+#include <libtransmission/crypto-utils.h>
 #include <libtransmission/file-utils.h>
 #include <libtransmission/file.h>
 #include <libtransmission/log.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/session-id.h>
+#include <libtransmission/serializer.h>
 #include <libtransmission/session.h>
 #include <libtransmission/torrent-builder.h>
 #include <libtransmission/transmission.h>
@@ -41,9 +43,11 @@
 #include <libtransmission/variant.h>
 
 #include "libtransmission-app/add-data.h"
+#include "libtransmission-app/interop.h"
 #include "libtransmission-app/prefs.h"
 #include "libtransmission-app/rpc-client.h"
 #include "libtransmission-app/session.h"
+#include "libtransmission-app/startup-coordinator.h"
 #include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent-list.h"
 #include "libtransmission-app/torrent.h"
@@ -71,16 +75,26 @@ using namespace tr::app;
     };
 }
 
-// exposes the protected setters so the test can drive the inputs directly
-class TestSession : public Session
+// Exposes protected members so the test can drive the inputs directly and watch the close.
+// Its `shut_down()` keeps the test's process, and counts the exit timers it would have started.
+class TestSession : public TypedSession
 {
 public:
     using Session::clear_session_info;
+    using Session::embedded_session;
+    using Session::is_closing;
     using Session::pending_session_sets;
-    using Session::Session;
     using Session::set_busy;
     using Session::set_embedded_session;
-    using Session::set_session_type;
+    using TypedSession::TypedSession;
+
+    int exit_timers_ = 0;
+
+protected:
+    void exit_if_shutdown_hangs() noexcept override
+    {
+        ++exit_timers_;
+    }
 };
 
 // A Session whose client is never started, so every reply is the inline "not connected" error.
@@ -136,6 +150,66 @@ TEST_F(AppSessionTest, inhibitsNapOnlyForEmbeddedSession)
     EXPECT_FALSE(session_.should_inhibit_nap()); // remote daemon
 }
 
+// What a client may offer, by where the session runs. An unknown type offers nothing.
+TEST_F(AppSessionTest, featuresFollowTheSessionType)
+{
+    struct Expected {
+        std::string_view name;
+        std::optional<Session::Type> type;
+        bool local_filesystem;
+        bool message_log;
+        bool rpc_server_settings;
+        bool sleep_inhibit;
+    };
+
+    static auto constexpr Rows = std::array{
+        Expected{ "unknown", std::nullopt, false, false, false, false },
+        Expected{ "embedded", Session::Type::Embedded, true, true, true, true },
+        Expected{ "local daemon", Session::Type::Local, true, false, false, true },
+        Expected{ "remote daemon", Session::Type::Remote, false, false, false, false },
+    };
+
+    for (auto const& row : Rows) {
+        SCOPED_TRACE(row.name);
+        session_.set_session_type(row.type);
+        EXPECT_EQ(row.local_filesystem, session_.is_local_filesystem());
+        EXPECT_EQ(row.message_log, session_.has_message_log());
+        EXPECT_EQ(row.rpc_server_settings, session_.has_rpc_server_settings());
+        EXPECT_EQ(row.sleep_inhibit, session_.can_inhibit_sleep());
+    }
+}
+
+TEST_F(AppSessionTest, typeChangedFiresOncePerChange)
+{
+    auto changes = 0;
+    auto const tag = session_.type_changed.connect_scoped([&changes] { ++changes; });
+
+    session_.set_session_type(Session::Type::Local);
+    session_.set_session_type(Session::Type::Local);
+    EXPECT_EQ(1, changes);
+
+    session_.set_session_type(Session::Type::Remote);
+    EXPECT_EQ(2, changes);
+
+    // stop() forgets the session, so its type is unknown until the next one reports
+    session_.stop();
+    EXPECT_EQ(3, changes);
+    EXPECT_FALSE(session_.is_local_filesystem());
+}
+
+// so a pending edit can still reach the session that the user made it for
+TEST_F(AppSessionTest, stoppingFiresWhileTheSessionIsStillKnown)
+{
+    session_.set_session_type(Session::Type::Local);
+
+    auto was_local = std::optional<bool>{};
+    auto const tag = session_.stopping.connect_scoped([this, &was_local] { was_local = session_.is_local_filesystem(); });
+    session_.stop();
+
+    EXPECT_EQ(true, was_local);
+    EXPECT_FALSE(session_.is_local_filesystem());
+}
+
 // message_level applies to this process's logger rather than being
 // sent over RPC, so it works without any session at all.
 TEST_F(AppSessionTest, appliesMessageLevelToTheProcessLogger)
@@ -168,25 +242,74 @@ TEST_F(AppSessionTest, importingSettingsIgnoresAppPrefs)
 // a response without it keeps the info from before.
 TEST_F(AppSessionTest, importingSettingsReadsBlocklistInfo)
 {
-    EXPECT_FALSE(session_.blocklist_size().has_value());
-    EXPECT_FALSE(session_.blocklist_date().has_value());
+    using Updated = Session::BlocklistInfo::Updated;
+    auto changes = 0;
+    auto const connection = session_.blocklist_info_changed.connect_scoped([&changes] { ++changes; });
+    EXPECT_FALSE(session_.blocklist_info().rule_count.has_value());
+    EXPECT_EQ(Updated::Unknown, session_.blocklist_info().updated);
 
     auto settings = tr_variant::Map{ 2U };
     settings.insert_or_assign(TR_KEY_blocklist_size, 42);
     settings.insert_or_assign(TR_KEY_blocklist_date, 1700000000);
     session_.import_session_settings(settings);
     session_.import_session_settings(tr_variant::Map{});
+    EXPECT_EQ(1, changes);
 
-    EXPECT_EQ(session_.blocklist_size(), 42);
+    auto const& info = session_.blocklist_info();
+    EXPECT_EQ(info.rule_count, 42);
+    EXPECT_EQ(Updated::At, info.updated);
     // Compare the counts, not the sys_seconds.
     // Printing a sys_seconds on failure needs std::to_chars for floating point, which old macOS lacks.
-    auto const date = session_.blocklist_date();
-    ASSERT_TRUE(date.has_value());
-    EXPECT_EQ(date->time_since_epoch().count(), 1700000000);
+    EXPECT_EQ(info.updated_at.time_since_epoch().count(), 1700000000);
+
+    settings.insert_or_assign(TR_KEY_blocklist_date, 0);
+    session_.import_session_settings(settings);
+    EXPECT_EQ(Updated::Never, session_.blocklist_info().updated);
+    EXPECT_EQ(2, changes);
 
     session_.clear_session_info();
-    EXPECT_FALSE(session_.blocklist_size().has_value());
-    EXPECT_FALSE(session_.blocklist_date().has_value());
+    EXPECT_FALSE(session_.blocklist_info().rule_count.has_value());
+    EXPECT_EQ(Updated::Unknown, session_.blocklist_info().updated);
+    EXPECT_EQ(3, changes);
+}
+
+// The recent download folders are the session's, so a forgotten session, or one that doesn't
+// report them, leaves none, and they never land in the prefs, which outlive the session.
+TEST_F(AppSessionTest, recentDownloadPathsAreTheSessions)
+{
+    auto const paths = std::vector<std::string>{ "/a", "/b" };
+    auto settings = tr_variant::Map{ 1U };
+    settings.insert_or_assign(TR_KEY_recent_download_paths, tr::serializer::to_variant(paths));
+    session_.import_session_info(settings);
+    EXPECT_EQ(paths, session_.recent_download_paths());
+    EXPECT_FALSE(tr::app::prefs_is_core(TR_KEY_recent_download_paths));
+
+    session_.import_session_info(tr_variant::Map{});
+    EXPECT_TRUE(std::empty(session_.recent_download_paths()));
+
+    session_.import_session_info(settings);
+    session_.stop();
+    EXPECT_TRUE(std::empty(session_.recent_download_paths()));
+}
+
+// The recent locations are the session's: a session that doesn't report them, or a stopped one,
+// leaves none, and torrents in no shared dir start at the download dir.
+TEST_F(AppSessionTest, locationChoicesTakeTheRecentPathsTheSessionReported)
+{
+    auto const paths = std::vector<std::string>{ "/a", "/b" };
+    auto settings = tr_variant::Map{ 1U };
+    settings.insert_or_assign(TR_KEY_recent_relocate_paths, tr::serializer::to_variant(paths));
+    session_.import_session_info(settings);
+    EXPECT_EQ(paths, session_.location_choices({}).recent_paths);
+    EXPECT_EQ("/a", session_.location_choices({}).location);
+
+    session_.import_session_info(tr_variant::Map{});
+    EXPECT_TRUE(std::empty(session_.location_choices({}).recent_paths));
+
+    session_.import_session_info(settings);
+    session_.stop();
+    EXPECT_TRUE(std::empty(session_.location_choices({}).recent_paths));
+    EXPECT_EQ(prefs_.get<std::string>(TR_KEY_download_dir), session_.location_choices({}).location);
 }
 
 [[nodiscard]] tr_variant::Map make_stats_map(uint64_t const uploaded, uint64_t const downloaded, uint64_t const session_count)
@@ -234,6 +357,27 @@ TEST_F(AppSessionTest, importingStatsReadsBothRunsAndBusy)
     idle.insert_or_assign(TR_KEY_busy, false);
     session_.import_session_stats(idle);
     EXPECT_FALSE(session_.should_inhibit_sleep());
+}
+
+// e.g. the statusbar after a switch to a daemon whose credentials prompt was cancelled
+TEST_F(AppSessionTest, stopForgetsTheStats)
+{
+    auto args = tr_variant::Map{ 2U };
+    args.insert_or_assign(TR_KEY_current_stats, make_stats_map(300U, 100U, 1U));
+    args.insert_or_assign(TR_KEY_cumulative_stats, make_stats_map(9000U, 3000U, 7U));
+    session_.import_session_stats(args);
+
+    auto updates = 0;
+    auto const tag = session_.stats_updated.connect_scoped([&updates] { ++updates; });
+    session_.stop();
+
+    EXPECT_EQ(1, updates);
+    EXPECT_EQ(tr_session_stats{}.ratio, session_.stats().ratio);
+    EXPECT_EQ(0U, session_.stats().uploadedBytes);
+    EXPECT_EQ(0U, session_.stats().sessionCount);
+    EXPECT_EQ(tr_session_stats{}.ratio, session_.cumulative_stats().ratio);
+    EXPECT_EQ(0U, session_.cumulative_stats().uploadedBytes);
+    EXPECT_EQ(0U, session_.cumulative_stats().sessionCount);
 }
 
 TEST_F(AppSessionTest, importingInfoReadsTheVersionAndType)
@@ -539,23 +683,16 @@ TEST_F(AppSessionRpcTest, importingSettingsReadsRpcServerSettingsWhenEmbedded)
     EXPECT_EQ(rpc_port, prefs_.get<uint16_t>(TR_KEY_rpc_port));
 }
 
-// The recently-used paths come from the session on request,
-// since adding a torrent changes them without a settings-changed notice.
-TEST_F(AppSessionRpcTest, fetchesRecentPathsFromTheSession)
+// e.g. what the user typed into an open Preferences dialog, which would otherwise show the salted text
+TEST_F(AppSessionRpcTest, importingSettingsKeepsAPlaintextPasswordTheSessionHoldsSalted)
 {
-    auto const download_dir = sandbox_dir() + "/dl";
-    std::ignore = add_torrent(Debian, download_dir);
+    session_.set_embedded_session(core_);
 
-    auto paths = std::vector<std::string>{};
-    auto replied = std::atomic<bool>{ false };
-    session_.fetch_recent_paths(TR_KEY_recent_download_paths, [&paths, &replied](std::vector<std::string> const& value) {
-        paths = value;
-        replied = true;
-    });
+    prefs_.set(TR_KEY_rpc_password, "secret"s);
+    ASSERT_TRUE(loop_.pump_until([this] { return tr_ssha1_matches(tr_sessionGetRPCPassword(core_), "secret"); }));
 
-    ASSERT_TRUE(loop_.pump_until([&replied]() { return replied.load(); }));
-    ASSERT_FALSE(std::empty(paths));
-    EXPECT_EQ(download_dir, paths.front());
+    session_.import_session_settings(tr_variant::Map{});
+    EXPECT_EQ("secret", prefs_.get<std::string>(TR_KEY_rpc_password));
 }
 
 TEST_F(AppSessionRpcTest, fetchesAMagnetLinkFromTheSession)
@@ -745,6 +882,96 @@ TEST_F(AppSessionErrorReplyTest, leavesTheListAlone)
     EXPECT_EQ(1U, session_.torrents().size());
 }
 
+// A daemon that restarted may have renumbered its torrents and changed its settings;
+// any `torrent_get` already in flight must not repopulate the cleared list.
+TEST_F(AppSessionErrorReplyTest, aReplyAfterANetworkErrorClearsStateAndDropsInFlightTorrents)
+{
+    static auto constexpr StatsBody = R"({"result":"success","arguments":{"torrents":[{"id":2}]}})"sv;
+    auto const garbled = MockRpcServer{ /*advertise_tr5=*/false, /*require_auth=*/false, "not json" };
+    auto const server = MockRpcServer{ /*advertise_tr5=*/false, /*require_auth=*/false, std::string{ StatsBody } };
+    rpc_.start(garbled.url());
+
+    session_.torrents().update(
+        make_args(make_list(make_row(1, kv(TR_KEY_name, "listed"sv)))),
+        TorrentList::Coverage::Partial,
+        std::time(nullptr));
+    auto const recent = std::vector<std::string>{ "/a" };
+    auto info = tr_variant::Map{ 3U };
+    info.try_emplace(TR_KEY_version, "4.0"sv);
+    info.try_emplace(TR_KEY_session_id, "not-a-local-session"sv);
+    info.try_emplace(TR_KEY_recent_download_paths, tr::serializer::to_variant(recent));
+    session_.import_session_info(info);
+    auto stats = tr_variant::Map{ 1U };
+    stats.insert_or_assign(TR_KEY_current_stats, make_stats_map(300U, 100U, 1U));
+    session_.import_session_stats(stats);
+    std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
+    ASSERT_TRUE(session_.has_network_error());
+    EXPECT_EQ(1U, session_.torrents().size());
+    EXPECT_EQ("4.0"sv, session_.session_version());
+
+    auto reconnects = 0;
+    auto const tag = session_.reconnected.connect_scoped([&reconnects] { ++reconnects; });
+    auto type_changes = 0;
+    auto const type_tag = session_.type_changed.connect_scoped([&type_changes] { ++type_changes; });
+
+    rpc_.start(server.url());
+    session_.refresh_active_torrents();
+    ASSERT_TRUE(loop_.pump_until([&reconnects] { return reconnects == 1; }));
+    loop_.drain();
+    EXPECT_TRUE(std::empty(session_.torrents()));
+    EXPECT_TRUE(std::empty(session_.session_version()));
+    // a reconnect keeps the type, recent paths and stats, so the dialogs that follow them don't flicker
+    EXPECT_EQ(0, type_changes);
+    EXPECT_EQ(recent, session_.recent_download_paths());
+    EXPECT_EQ(300U, session_.stats().uploadedBytes);
+}
+
+// e.g. a session that predates the method
+TEST_F(AppSessionErrorReplyTest, aFailedStatsResetFiresTheSignal)
+{
+    static auto constexpr ErrorBody = R"({"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"Method not found"}})"sv;
+    auto const server = MockRpcServer{ /*advertise_tr5=*/true, /*require_auth=*/false, std::string{ ErrorBody } };
+    rpc_.start(server.url());
+
+    auto errmsg = std::optional<std::string>{};
+    auto const failed_tag = session_.session_stats_reset_failed.connect_scoped(
+        [&errmsg](RequestError const& error) { errmsg = error.message; });
+    auto updates = 0;
+    auto const updated_tag = session_.stats_updated.connect_scoped([&updates] { ++updates; });
+
+    session_.reset_session_stats();
+    ASSERT_TRUE(loop_.pump_until([&errmsg] { return errmsg.has_value(); }));
+    EXPECT_EQ("Method not found"sv, *errmsg);
+    loop_.drain();
+    EXPECT_EQ(0, updates);
+}
+
+class AppSessionVerifyTest : public MockRpcSessionTest
+{
+};
+
+// A torrent without metadata has no data to verify.
+TEST_F(AppSessionVerifyTest, skipsListedTorrentsWithoutMetadata)
+{
+    session_.torrents().update(
+        make_args(make_list(
+            make_row(1, kv(TR_KEY_metadata_percent_complete, 0.5)),
+            make_row(2, kv(TR_KEY_metadata_percent_complete, 1.0)))),
+        TorrentList::Coverage::Complete,
+        std::time(nullptr));
+    connect();
+
+    session_.verify_torrents({ 1 });
+    EXPECT_TRUE(no_requests());
+
+    // an unlisted id is the session's to judge
+    session_.verify_torrents({ 1, 2, 3 });
+    auto const requests = take_requests(2U); // the verb, then its re-fetch
+    ASSERT_EQ(2U, std::size(requests));
+    EXPECT_EQ("torrent_verify", requests.front().method);
+    EXPECT_EQ((Session::Ids{ 2, 3 }), requests.front().ids);
+}
+
 // A toolkit's event queue outlives the Session, so a torrent_get reply may be delivered after it is gone.
 TEST_F(AppSessionRpcTest, aTorrentReplyToADestroyedSessionDoesNothing)
 {
@@ -932,12 +1159,31 @@ TEST_F(AppSessionRpcTest, renameFailureFiresTheSignal)
     EXPECT_TRUE(loop_.quiet_for(50ms));
     ASSERT_EQ(1U, std::size(failures));
     auto const& failure = failures.front();
-    EXPECT_EQ(Session::Ids{ id }, failure.ids);
     EXPECT_EQ("no-such", failure.old_path);
     EXPECT_EQ("x", failure.new_name);
-    EXPECT_FALSE(std::empty(failure.errmsg));
-    EXPECT_FALSE(failure.network_error);
+    EXPECT_EQ(RequestError::Kind::Refused, failure.error.kind);
+    EXPECT_FALSE(std::empty(failure.error.message));
     EXPECT_EQ(nullptr, session_.torrents().find(id));
+}
+
+// Neither path exists, so a sent rename would fail.
+TEST_F(AppSessionRpcTest, aRenameThatKeepsTheNameSendsNothing)
+{
+    auto const id = add_torrent(Debian);
+
+    auto failures = size_t{};
+    auto const tag = session_.torrent_rename_failed.connect_scoped(
+        [&failures](Session::RenameError const& /*error*/) { ++failures; });
+
+    session_.rename_torrent_path({ id }, "no-such", "no-such");
+    session_.rename_torrent_path({ id }, "no-such/dir", "dir");
+    EXPECT_TRUE(loop_.quiet_for(50ms));
+    EXPECT_EQ(0U, failures);
+
+    session_.rename_torrent_path({ id }, "no-such/dir", "no-such");
+    EXPECT_TRUE(loop_.pump_until([&failures] { return failures == 1U; }));
+    EXPECT_TRUE(loop_.quiet_for(50ms));
+    EXPECT_EQ(1U, failures);
 }
 
 // `name` is in `Rename` but not `MainStats`, and the list's row is seeded, so only the re-fetch updates it.
@@ -953,6 +1199,82 @@ TEST_F(AppSessionRpcTest, renameReFetchesTheTorrent)
     session_.rename_torrent_path({ id }, "debian-11.2.0-amd64-DVD-1.iso", "renamed.iso");
     EXPECT_TRUE(loop_.pump_until([this, id] { return session_.torrents().find(id)->name() == "renamed.iso"; }));
     EXPECT_EQ(0U, failures);
+}
+
+TEST_F(AppSessionRpcTest, setLocationFailureFiresTheSignal)
+{
+    auto const id = add_torrent(Debian);
+
+    auto failures = std::vector<Session::LocationError>{};
+    auto const tag = session_.torrent_location_failed.connect_scoped(
+        [&failures](Session::LocationError const& error) { failures.push_back(error); });
+
+    session_.set_torrent_location({ id }, "relative/path", true);
+    ASSERT_TRUE(loop_.pump_until([&failures] { return !std::empty(failures); }));
+    EXPECT_TRUE(loop_.quiet_for(50ms));
+    ASSERT_EQ(1U, std::size(failures));
+    EXPECT_EQ("relative/path", failures.front().location);
+    EXPECT_EQ(RequestError::Kind::Refused, failures.front().error.kind);
+    EXPECT_FALSE(std::empty(failures.front().error.message));
+}
+
+// Torrents that share a dir start there, whatever the recent locations hold.
+TEST_F(AppSessionRpcTest, locationChoicesStartAtTheTorrentsSharedDir)
+{
+    auto const dir = fmt::format("{:s}/shared", sandbox_dir());
+    auto const id1 = add_torrent(Debian, dir);
+    auto const id2 = add_torrent(Arch, dir);
+    session_.refresh_all_torrents(TorrentKeySet::MainAll);
+    ASSERT_TRUE(loop_.pump_until([this] { return session_.torrents().size() == 2U; }));
+
+    auto settings = tr_variant::Map{ 1U };
+    settings.insert_or_assign(TR_KEY_recent_relocate_paths, tr::serializer::to_variant(std::vector<std::string>{ "/other" }));
+    session_.import_session_settings(settings);
+
+    auto const choices = session_.location_choices(Session::Ids{ id1, id2, 999 });
+    EXPECT_EQ(std::vector<std::string>{ "/other" }, choices.recent_paths);
+    EXPECT_EQ(dir, choices.location);
+    EXPECT_TRUE(choices.move);
+}
+
+// Torrents in different dirs start at the newest recent location.
+TEST_F(AppSessionRpcTest, locationChoicesFallBackToTheNewestRecentPath)
+{
+    auto const id1 = add_torrent(Debian, fmt::format("{:s}/a", sandbox_dir()));
+    auto const id2 = add_torrent(Arch, fmt::format("{:s}/b", sandbox_dir()));
+
+    // the session records a location once the torrent is there
+    auto const recent = fmt::format("{:s}/c", sandbox_dir());
+    session_.set_torrent_location({ id1 }, recent, false);
+    ASSERT_TRUE(loop_.pump_until([this, id1, &recent] { return session_download_dir(id1) == recent; }));
+    session_.refresh_all_torrents(TorrentKeySet::MainAll);
+    session_.refresh_session_info();
+    auto const ids = Session::Ids{ id1, id2 };
+    ASSERT_TRUE(loop_.pump_until([this, &ids, &recent] {
+        auto const paths = session_.location_choices(ids).recent_paths;
+        return session_.torrents().size() == 2U && !std::empty(paths) && paths.front() == recent;
+    }));
+
+    auto const choices = session_.location_choices(ids);
+    EXPECT_EQ(recent, choices.recent_paths.front());
+    EXPECT_EQ(recent, choices.location);
+    EXPECT_FALSE(choices.move); // as the last set_torrent_location() chose
+}
+
+// The session records a new torrent's folder as it adds it, and reports it in its info.
+TEST_F(AppSessionRpcTest, theSessionInfoReportsAnAddedTorrentsFolder)
+{
+    auto const download_dir = fmt::format("{:s}/dl", sandbox_dir());
+    auto options = AddOptions{};
+    options.download_dir = download_dir;
+    session_.add_torrent(AddData{ copy_asset(Arch) }, std::move(options));
+    ASSERT_TRUE(loop_.pump_until([this] { return session_.torrents().size() == 1U; }));
+
+    session_.refresh_session_info();
+    EXPECT_TRUE(loop_.pump_until([this, &download_dir] {
+        auto const& paths = session_.recent_download_paths();
+        return !std::empty(paths) && paths.front() == download_dir;
+    }));
 }
 
 TEST_F(AppSessionRpcTest, addTorrentListsTheNewTorrent)
@@ -1011,6 +1333,38 @@ TEST_F(AppSessionRpcTest, aCreatedTorrentKeepsItsFileAndSeedsItsData)
     EXPECT_EQ(data_dir, session_.torrents()[0].download_dir());
     EXPECT_TRUE(tr_sys_path_exists(source));
     EXPECT_EQ(0, prompts);
+}
+
+TEST_F(AppSessionRpcTest, aCreatedTorrentAnchorsARelativeTopPathWithoutFollowingItsLeafSymlink)
+{
+    auto const data_dir = fmt::format("{:s}/data", sandbox_dir());
+    ASSERT_TRUE(tr_sys_dir_create(data_dir, TR_SYS_DIR_CREATE_PARENTS, 0777));
+
+#ifndef _WIN32
+    auto const top = fmt::format("{:s}/what-it-shares", data_dir);
+    auto const target_dir = fmt::format("{:s}/elsewhere", sandbox_dir());
+    ASSERT_TRUE(tr_sys_dir_create(target_dir, TR_SYS_DIR_CREATE_PARENTS, 0777));
+    auto const target = fmt::format("{:s}/raw", target_dir);
+    ASSERT_TRUE(tr_file_save(target, "data"sv));
+    std::filesystem::create_symlink(target, top);
+#endif
+
+    auto const data_path = std::filesystem::path{ std::u8string{ std::begin(data_dir), std::end(data_dir) } };
+    auto const relative_dir_u8 = std::filesystem::relative(data_path).generic_u8string();
+    if (std::empty(relative_dir_u8)) {
+        GTEST_SKIP() << "the sandbox has no path relative to the working directory";
+    }
+
+    auto const relative = fmt::format(
+        "{:s}/what-it-shares",
+        std::string{ std::begin(relative_dir_u8), std::end(relative_dir_u8) });
+
+    session_.add_created_torrent(copy_asset(Arch), relative);
+
+    ASSERT_TRUE(loop_.pump_until([this] { return session_.torrents().size() == 1U && session_.torrents()[0].has_name(); }));
+    auto const download_dir = session_.torrents()[0].download_dir().sv();
+    EXPECT_FALSE(tr_sys_path_is_relative(download_dir));
+    EXPECT_TRUE(tr_sys_path_is_same(data_dir, download_dir)) << download_dir;
 }
 
 TEST_F(AppSessionRpcTest, addTorrentReportsADuplicateAndDisposesOfItsSourceFile)
@@ -1194,7 +1548,8 @@ TEST_F(AppSessionRpcTest, addTorrentReportsWhatCanNotBeAdded)
 
     ASSERT_TRUE(loop_.pump_until([this] { return !std::empty(reports_); }));
     ASSERT_EQ(1U, std::size(reports_.front().failed));
-    EXPECT_FALSE(std::empty(reports_.front().failed.front().errmsg));
+    EXPECT_EQ(RequestError::Kind::Refused, reports_.front().failed.front().error.kind);
+    EXPECT_FALSE(std::empty(reports_.front().failed.front().error.message));
 }
 
 TEST_F(AppSessionRpcTest, aPromptedUrlIsFetchedByAnEmbeddedSession)
@@ -1333,7 +1688,8 @@ TEST_F(AppSessionRpcTest, aRejectedAddReportsTheErrorAndKeepsTheSourceFile)
 
     ASSERT_TRUE(loop_.pump_until([this] { return !std::empty(reports_); }));
     ASSERT_EQ(1U, std::size(reports_.front().failed));
-    EXPECT_FALSE(std::empty(reports_.front().failed.front().errmsg));
+    EXPECT_EQ(RequestError::Kind::Refused, reports_.front().failed.front().error.kind);
+    EXPECT_FALSE(std::empty(reports_.front().failed.front().error.message));
     EXPECT_TRUE(tr_sys_path_exists(source));
 }
 
@@ -1373,7 +1729,7 @@ TEST_F(AppSessionRpcTest, resolveAddDropsAFileThatIsNotATorrent)
     ASSERT_TRUE(loop_.pump_until([this] { return !std::empty(reports_); }));
     ASSERT_EQ(1U, std::size(reports_.front().failed));
     EXPECT_EQ(source, reports_.front().failed.front().name);
-    EXPECT_FALSE(std::empty(reports_.front().failed.front().errmsg));
+    EXPECT_EQ(RequestError{ .kind = RequestError::Kind::NotATorrent }, reports_.front().failed.front().error);
 }
 
 // `peer_limit` is in `DetailStats` but not `MainAll`, so only the set's re-fetch can bring it.
@@ -1397,8 +1753,8 @@ TEST_F(AppSessionRpcTest, setTorrentsFiresItsTagAfterTheReFetchLands)
     EXPECT_NE(Session::Tag{}, set);
     ASSERT_TRUE(loop_.pump_until([&done] { return !std::empty(done); }));
     EXPECT_EQ(std::vector{ set }, done);
-    EXPECT_TRUE(result.success);
-    EXPECT_EQ(""sv, result.errmsg);
+    EXPECT_TRUE(result.success());
+    EXPECT_FALSE(result.error);
     EXPECT_EQ(7U, peer_limit_at_done);
 }
 
@@ -1428,7 +1784,7 @@ TEST_F(AppSessionRpcTest, setTorrentsFiresItsTagOnFailure)
     auto const id = add_torrent(Debian);
 
     auto done = std::vector<Session::Tag>{};
-    auto result = Session::SetResult{ .errmsg = {}, .success = true, .network_error = false };
+    auto result = Session::SetResult{};
     auto const tag = session_.torrent_set_done.connect_scoped(
         [&done, &result](Session::Tag const set, Session::SetResult const& set_result) {
             done.push_back(set);
@@ -1442,9 +1798,10 @@ TEST_F(AppSessionRpcTest, setTorrentsFiresItsTagOnFailure)
 
     ASSERT_TRUE(loop_.pump_until([&done] { return !std::empty(done); }));
     EXPECT_EQ(std::vector{ set }, done);
-    EXPECT_FALSE(result.success);
-    EXPECT_FALSE(std::empty(result.errmsg));
-    EXPECT_FALSE(result.network_error);
+    EXPECT_FALSE(result.success());
+    ASSERT_TRUE(result.error);
+    EXPECT_EQ(RequestError::Kind::Refused, result.error->kind);
+    EXPECT_FALSE(std::empty(result.error->message));
     EXPECT_TRUE(loop_.quiet_for(50ms));
     EXPECT_EQ(0U, session_.torrents().size());
 }
@@ -1460,8 +1817,9 @@ TEST_F(AppSessionRpcTest, setTorrentsReportsAnInvalidTrackerList)
     std::ignore = session_.set_torrents({ id }, TR_KEY_tracker_list, "not a url"s);
 
     ASSERT_TRUE(loop_.pump_until([&results] { return !std::empty(results); }));
-    EXPECT_FALSE(results.front().success);
-    EXPECT_FALSE(results.front().network_error);
+    EXPECT_FALSE(results.front().success());
+    ASSERT_TRUE(results.front().error);
+    EXPECT_FALSE(results.front().error->is_network_error());
 }
 
 TEST_F(AppSessionRpcTest, setTorrentsAfterStopFiresItsTag)
@@ -1469,7 +1827,7 @@ TEST_F(AppSessionRpcTest, setTorrentsAfterStopFiresItsTag)
     auto const id = add_torrent(Debian);
 
     auto done = std::vector<Session::Tag>{};
-    auto result = Session::SetResult{ .errmsg = {}, .success = true, .network_error = false };
+    auto result = Session::SetResult{};
     auto const tag = session_.torrent_set_done.connect_scoped(
         [&done, &result](Session::Tag const set, Session::SetResult const& set_result) {
             done.push_back(set);
@@ -1481,8 +1839,9 @@ TEST_F(AppSessionRpcTest, setTorrentsAfterStopFiresItsTag)
 
     ASSERT_TRUE(loop_.pump_until([&done] { return !std::empty(done); }));
     EXPECT_EQ(std::vector{ set }, done);
-    EXPECT_FALSE(result.success);
-    EXPECT_TRUE(result.network_error);
+    EXPECT_FALSE(result.success());
+    ASSERT_TRUE(result.error);
+    EXPECT_EQ(RequestError::Kind::SessionStopped, result.error->kind);
     EXPECT_TRUE(loop_.quiet_for(50ms));
     EXPECT_EQ(0U, session_.torrents().size());
 }
@@ -1497,6 +1856,20 @@ TEST_F(AppSessionRpcTest, refreshSessionStatsImportsTheReply)
     EXPECT_EQ(1, updates);
     EXPECT_GE(session_.stats().sessionCount, 1U);
     EXPECT_GE(session_.cumulative_stats().sessionCount, 1U);
+}
+
+TEST_F(AppSessionRpcTest, resetSessionStatsZeroesThemAndRefreshes)
+{
+    auto updates = 0;
+    auto const tag = session_.stats_updated.connect_scoped([&updates] { ++updates; });
+    session_.refresh_session_stats();
+    ASSERT_TRUE(loop_.pump_until([&updates] { return updates == 1; }));
+    ASSERT_GE(session_.cumulative_stats().sessionCount, 1U);
+
+    session_.reset_session_stats();
+    ASSERT_TRUE(loop_.pump_until([&updates] { return updates == 2; }));
+    EXPECT_EQ(0U, session_.stats().sessionCount);
+    EXPECT_EQ(0U, session_.cumulative_stats().sessionCount);
 }
 
 TEST_F(AppSessionRpcTest, refreshSessionInfoImportsTheReply)
@@ -1514,6 +1887,23 @@ TEST_F(AppSessionRpcTest, refreshSessionInfoImportsTheReply)
     EXPECT_EQ(1, updates);
     EXPECT_EQ(session_limit, prefs_.get<size_t>(TR_KEY_peer_limit_global));
     EXPECT_FALSE(std::empty(session_.session_version()));
+    EXPECT_FALSE(session_.is_embedded());
+}
+
+// A daemon is Local while this machine holds the lock file its session id names,
+// which only a process sharing this machine's temp dir can hold. Any other daemon
+// is Remote, so a client can be wrong only by offering too little.
+TEST_F(AppSessionRpcTest, aSessionOnThisMachineReachedOverRpcIsLocal)
+{
+#ifdef __sun
+    // tr_session_id::is_local() relies on file locking that Solaris lacks
+    GTEST_SKIP();
+#endif
+
+    EXPECT_FALSE(session_.is_local_filesystem()); // unknown until the session reports its id
+
+    session_.refresh_session_info();
+    ASSERT_TRUE(loop_.pump_until([this] { return session_.is_local_filesystem(); }));
     EXPECT_FALSE(session_.is_embedded());
 }
 
@@ -1573,7 +1963,7 @@ protected:
     void start_negotiated(MockRpcServer const& server)
     {
         start_on(server);
-        ASSERT_TRUE(exec_and_wait(rpc_, loop_, TR_KEY_session_stats).success);
+        ASSERT_TRUE(exec_and_wait(rpc_, loop_, TR_KEY_session_stats).success());
     }
 
     // The next `torrent_add` that `server` receives, as sent. For use after `start_negotiated()`.
@@ -1622,21 +2012,25 @@ protected:
         params.try_emplace(TR_KEY_paused, paused);
         auto added = false;
         session_.send(TR_KEY_torrent_add, std::move(params), [&added](RpcResponse const& response) {
-            EXPECT_TRUE(response.success);
+            EXPECT_TRUE(response.success());
             added = true;
         });
         return loop_.pump_until([&added] { return added; });
     }
 
+    [[nodiscard]] tr::Settings saved_settings() const
+    {
+        return tr::settings::load(tr_sessionGetSettingsFilename(sandbox_dir()));
+    }
+
     UiLoop loop_;
     RpcClient rpc_{ loop_.marshaler() };
     Prefs prefs_;
-    Session session_{ sandbox_dir(), prefs_, rpc_ };
+    TestSession session_{ sandbox_dir(), prefs_, rpc_ };
 
     size_t n_adds_seen_ = 0U;
     int source_changes_ = 0;
     int stops_ = 0;
-    int closes_ = 0;
     int contentions_ = 0;
     std::vector<int64_t> updated_;
     std::vector<std::string> failed_;
@@ -1645,12 +2039,11 @@ private:
     sigslot::scoped_connection source_changed_connection_ = session_.source_changed.connect_scoped(
         [this] { ++source_changes_; });
     sigslot::scoped_connection stopped_connection_ = session_.stopped.connect_scoped([this] { ++stops_; });
-    sigslot::scoped_connection closed_connection_ = session_.closed.connect_scoped([this] { ++closes_; });
     sigslot::scoped_connection contended_connection_ = session_.config_dir_contended.connect_scoped([this] { ++contentions_; });
     sigslot::scoped_connection updated_connection_ = session_.blocklist_updated.connect_scoped(
         [this](int64_t const n) { updated_.push_back(n); });
     sigslot::scoped_connection failed_connection_ = session_.blocklist_update_failed.connect_scoped(
-        [this](std::string_view const errmsg) { failed_.emplace_back(errmsg); });
+        [this](std::optional<RequestError> const& error) { failed_.emplace_back(error ? error->message : std::string{}); });
 };
 
 TEST_F(AppSessionLifecycleTest, startsAnEmbeddedSessionWhenPrefsNameNoRemote)
@@ -1660,7 +2053,19 @@ TEST_F(AppSessionLifecycleTest, startsAnEmbeddedSessionWhenPrefsNameNoRemote)
     EXPECT_TRUE(session_.is_embedded());
     EXPECT_TRUE(std::empty(session_.remote_url()));
     EXPECT_EQ(1, source_changes_);
-    EXPECT_TRUE(exec_and_wait(rpc_, loop_, TR_KEY_session_stats).success);
+    EXPECT_TRUE(exec_and_wait(rpc_, loop_, TR_KEY_session_stats).success());
+}
+
+// An add prompt can open before the first `session_get` reply.
+TEST_F(AppSessionLifecycleTest, anEmbeddedStartReadsTheRecentDownloadPaths)
+{
+    auto const paths = std::vector<std::string>{ "/a", "/b" };
+    auto settings = offline_settings(sandbox_dir());
+    settings.insert_or_assign(TR_KEY_recent_download_paths, tr::serializer::to_variant(paths));
+    tr::settings::save(tr_sessionGetSettingsFilename(sandbox_dir()), settings);
+
+    session_.start();
+    EXPECT_EQ(paths, session_.recent_download_paths());
 }
 
 TEST_F(AppSessionLifecycleTest, anEmbeddedSessionLoadsItsTorrents)
@@ -1721,7 +2126,7 @@ TEST_F(AppSessionLifecycleTest, sendsCredentialsOnlyWhenPrefsRequireThem)
         prefs_.set(TR_KEY_remote_session_password, "secret"s);
 
         session_.start();
-        EXPECT_TRUE(exec_and_wait(rpc_, loop_, TR_KEY_session_stats).success);
+        EXPECT_TRUE(exec_and_wait(rpc_, loop_, TR_KEY_session_stats).success());
         EXPECT_EQ(requires_auth, server.saw_authorization());
 
         session_.stop();
@@ -1731,7 +2136,9 @@ TEST_F(AppSessionLifecycleTest, sendsCredentialsOnlyWhenPrefsRequireThem)
 
 TEST_F(AppSessionLifecycleTest, webClientUrlFollowsTheSource)
 {
-    prefs_.set(TR_KEY_rpc_port, 12345);
+    auto settings = offline_settings(sandbox_dir());
+    settings.insert_or_assign(TR_KEY_rpc_port, int64_t{ 12345 });
+    tr::settings::save(tr_sessionGetSettingsFilename(sandbox_dir()), settings);
     session_.start();
     EXPECT_EQ("http://localhost:12345"sv, session_.web_client_url());
     session_.stop();
@@ -1747,12 +2154,41 @@ TEST_F(AppSessionLifecycleTest, webClientUrlFollowsTheSource)
     EXPECT_EQ("http://a%20b:p%40ss@example.com:9091/transmission/web/"sv, session_.web_client_url());
 }
 
+// An embedded session serves its web client from its own RPC server; a remote one from its url.
+TEST_F(AppSessionLifecycleTest, canOpenTheWebClientWhereOneIsServed)
+{
+    auto settings = offline_settings(sandbox_dir());
+    settings.insert_or_assign(TR_KEY_rpc_enabled, false);
+    tr::settings::save(tr_sessionGetSettingsFilename(sandbox_dir()), settings);
+    auto changes = 0;
+    auto const tag = session_.web_client_changed.connect_scoped([&changes] { ++changes; });
+
+    session_.start();
+    EXPECT_FALSE(session_.can_open_web_client());
+    EXPECT_LT(0, std::exchange(changes, 0));
+    prefs_.set(TR_KEY_rpc_enabled, true);
+    EXPECT_TRUE(session_.can_open_web_client());
+    EXPECT_LT(0, std::exchange(changes, 0));
+    session_.stop();
+    ASSERT_TRUE(pump_until_closed());
+    EXPECT_LT(0, std::exchange(changes, 0));
+
+    // the pref is the embedded session's, so it says nothing about a remote one
+    prefs_.set(TR_KEY_rpc_enabled, false);
+    set_remote_prefs("example.com"sv, 9091);
+    session_.start();
+    EXPECT_TRUE(session_.can_open_web_client());
+    session_.stop();
+    EXPECT_FALSE(session_.can_open_web_client());
+}
+
 TEST_F(AppSessionLifecycleTest, aContendedConfigDirStartsNothing)
 {
     auto* const holder = tr_sessionInit(sandbox_dir(), false, offline_settings(sandbox_dir()));
 
     session_.start();
     EXPECT_EQ(1, contentions_);
+    EXPECT_TRUE(session_.is_config_dir_contended());
     EXPECT_EQ(0, source_changes_);
     EXPECT_FALSE(session_.is_embedded());
 
@@ -1760,8 +2196,99 @@ TEST_F(AppSessionLifecycleTest, aContendedConfigDirStartsNothing)
 
     session_.start();
     EXPECT_EQ(1, contentions_);
+    EXPECT_FALSE(session_.is_config_dir_contended());
     EXPECT_EQ(1, source_changes_);
     EXPECT_TRUE(session_.is_embedded());
+}
+
+// The settings.json in a contended config dir belongs to the process that holds the dir.
+TEST_F(AppSessionLifecycleTest, aShutDownLeavesAContendedConfigDirsSettingsAlone)
+{
+    auto const close_holder = [](tr_session* const s) {
+        tr_sessionClose(s, 0.5);
+    };
+    auto const holder = std::unique_ptr<tr_session, decltype(close_holder)>{
+        tr_sessionInit(sandbox_dir(), false, offline_settings(sandbox_dir())),
+        close_holder,
+    };
+    auto const filename = tr_sessionGetSettingsFilename(sandbox_dir());
+    auto before = std::vector<char>{};
+    ASSERT_TRUE(tr_file_read(filename, before));
+
+    session_.start();
+    ASSERT_TRUE(session_.is_config_dir_contended());
+    prefs_.set(TR_KEY_show_toolbar, !prefs_.get<bool>(TR_KEY_show_toolbar));
+    session_.shut_down();
+
+    auto after = std::vector<char>{};
+    EXPECT_TRUE(tr_file_read(filename, after));
+    EXPECT_EQ(before, after);
+}
+
+// A random peer port is the commonest such setting: the file can't know it.
+TEST_F(AppSessionLifecycleTest, anEmbeddedStartReadsBackTheSettingsItChanged)
+{
+    auto settings = offline_settings(sandbox_dir());
+    settings.insert_or_assign(TR_KEY_peer_port_random_on_start, true);
+    settings.insert_or_assign(TR_KEY_peer_port_random_low, int64_t{ 50001 });
+    settings.insert_or_assign(TR_KEY_peer_port_random_high, int64_t{ 50999 });
+    tr::settings::save(tr_sessionGetSettingsFilename(sandbox_dir()), settings);
+    auto port_at_source_change = 0;
+    auto const tag = session_.source_changed.connect_scoped(
+        [this, &port_at_source_change] { port_at_source_change = prefs_.get<int>(TR_KEY_peer_port); });
+
+    session_.start();
+    ASSERT_TRUE(session_.is_embedded());
+
+    auto const port = tr_sessionGetPeerPort(session_.embedded_session());
+    EXPECT_LE(50001, port);
+    EXPECT_GE(50999, port);
+    EXPECT_EQ(port, port_at_source_change);
+    EXPECT_EQ(0U, session_.pending_session_sets(TR_KEY_peer_port)); // read back, not sent back
+}
+
+// The incomplete dir only when it is in use.
+TEST_F(AppSessionLifecycleTest, anEmbeddedStartCreatesItsDownloadDirs)
+{
+    auto const download_dir = fmt::format("{:s}/new/downloads", sandbox_dir());
+    auto const incomplete_dir = fmt::format("{:s}/new/incomplete", sandbox_dir());
+    auto const unused_dir = fmt::format("{:s}/unused/incomplete", sandbox_dir());
+    auto const save_with_incomplete_dir = [&](std::string_view const dir, bool const enabled) {
+        auto settings = offline_settings(download_dir);
+        settings.insert_or_assign(TR_KEY_incomplete_dir, dir);
+        settings.insert_or_assign(TR_KEY_incomplete_dir_enabled, enabled);
+        tr::settings::save(tr_sessionGetSettingsFilename(sandbox_dir()), settings);
+    };
+
+    save_with_incomplete_dir(unused_dir, false);
+    session_.start();
+    ASSERT_TRUE(session_.is_embedded());
+    EXPECT_TRUE(tr_sys_path_exists(download_dir));
+    EXPECT_FALSE(tr_sys_path_exists(unused_dir));
+
+    session_.stop();
+    save_with_incomplete_dir(incomplete_dir, true);
+    session_.start();
+    ASSERT_TRUE(loop_.pump_until([this] { return session_.is_embedded(); }));
+    EXPECT_TRUE(tr_sys_path_exists(incomplete_dir));
+}
+
+// A daemon's `session_close` ends the daemon; an embedded session leaves that to its client.
+TEST_F(AppSessionLifecycleTest, aSessionCloseFromAnotherClientFiresCloseRequested)
+{
+    auto requests = 0;
+    auto const tag = session_.close_requested.connect_scoped([&requests] { ++requests; });
+
+    session_.start();
+    auto* const session = session_.embedded_session();
+    ASSERT_NE(nullptr, session);
+
+    auto other = RpcClient{ loop_.marshaler() };
+    other.start(session);
+    ASSERT_TRUE(exec_and_wait(other, loop_, TR_KEY_session_close).success());
+    EXPECT_TRUE(loop_.pump_until([&requests] { return requests == 1; }));
+    EXPECT_TRUE(session_.is_embedded());
+    other.stop();
 }
 
 // The close happens on another thread, so stop() returns while it's under way.
@@ -1773,10 +2300,8 @@ TEST_F(AppSessionLifecycleTest, stopForgetsTheSessionNowAndClosesItLater)
     EXPECT_FALSE(session_.is_embedded());
     EXPECT_EQ(1, stops_);
     EXPECT_TRUE(session_.is_closing());
-    EXPECT_EQ(0, closes_);
 
     EXPECT_TRUE(pump_until_closed());
-    EXPECT_EQ(1, closes_);
 }
 
 TEST_F(AppSessionLifecycleTest, stoppingWithoutAnEmbeddedSessionHasNothingToClose)
@@ -1792,7 +2317,7 @@ TEST_F(AppSessionLifecycleTest, stoppingWithoutAnEmbeddedSessionHasNothingToClos
     EXPECT_FALSE(session_.is_closing());
 
     loop_.drain();
-    EXPECT_EQ(0, closes_);
+    EXPECT_FALSE(session_.is_closing());
 }
 
 // The closing session holds the config dir, so a start must wait or it would find the dir contended.
@@ -1805,8 +2330,23 @@ TEST_F(AppSessionLifecycleTest, aStartDuringACloseWaitsForIt)
 
     EXPECT_TRUE(loop_.pump_until([this] { return source_changes_ == 2; }));
     EXPECT_TRUE(session_.is_embedded());
-    EXPECT_EQ(1, closes_);
+    EXPECT_FALSE(session_.is_closing());
     EXPECT_EQ(0, contentions_);
+}
+
+// The start that replaces the pending one has no session to stop.
+TEST_F(AppSessionLifecycleTest, aRestartDuringACloseStopsOnce)
+{
+    session_.start();
+    session_.restart();
+    session_.restart();
+    EXPECT_EQ(1, stops_);
+
+    EXPECT_TRUE(loop_.pump_until([this] { return source_changes_ == 2; }));
+    loop_.drain();
+    EXPECT_EQ(2, source_changes_);
+    EXPECT_TRUE(session_.is_embedded());
+    EXPECT_EQ(1, stops_);
 }
 
 // A remote session doesn't need the config dir that the closing session holds.
@@ -1838,7 +2378,7 @@ TEST_F(AppSessionLifecycleTest, aStopCancelsAStartWaitingOnAClose)
 
 TEST_F(AppSessionLifecycleTest, addTorrentNeverDisposesOfTheSessionsOwnCopy)
 {
-    session_.start_embedded();
+    session_.start();
 
     auto const torrents_dir = fmt::format("{:s}/torrents", session_.config_dir());
     ASSERT_TRUE(tr_sys_dir_create(torrents_dir, TR_SYS_DIR_CREATE_PARENTS, 0777));
@@ -1855,7 +2395,7 @@ TEST_F(AppSessionLifecycleTest, addTorrentNeverDisposesOfTheSessionsOwnCopy)
 
 TEST_F(AppSessionLifecycleTest, addTorrentRenamesAWatchDirFileUnderTheConfigDir)
 {
-    session_.start_embedded();
+    session_.start();
 
     auto const watch_dir = fmt::format("{:s}/watch", session_.config_dir());
     ASSERT_TRUE(tr_sys_dir_create(watch_dir, TR_SYS_DIR_CREATE_PARENTS, 0777));
@@ -2187,18 +2727,8 @@ TEST_F(AppSessionLifecycleTest, aStopEndsAPendingFetch)
     EXPECT_EQ(2, changes);
 }
 
-TEST_F(AppSessionLifecycleTest, startEmbeddedIgnoresTheRemotePrefs)
-{
-    set_remote_prefs("example.com"sv, 9091);
-    session_.start_embedded();
-
-    EXPECT_TRUE(session_.is_embedded());
-    EXPECT_TRUE(std::empty(session_.remote_url()));
-    EXPECT_EQ(1, source_changes_);
-}
-
 // Arch has no trackers or webseeds, so running it stays off the network.
-TEST_F(AppSessionLifecycleTest, startEmbeddedCanLoadTheTorrentsPaused)
+TEST_F(AppSessionLifecycleTest, startCanLoadTheTorrentsPaused)
 {
     // whether the session's one torrent is paused, once a fetch brings it back
     auto const fetch_paused = [this]() -> std::optional<bool> {
@@ -2214,7 +2744,7 @@ TEST_F(AppSessionLifecycleTest, startEmbeddedCanLoadTheTorrentsPaused)
 
     session_.stop();
     ASSERT_TRUE(pump_until_closed());
-    session_.start_embedded(true);
+    session_.start(true);
     EXPECT_EQ(std::optional{ true }, fetch_paused());
 
     session_.start_torrents({ session_.torrents()[0].id() });
@@ -2222,12 +2752,21 @@ TEST_F(AppSessionLifecycleTest, startEmbeddedCanLoadTheTorrentsPaused)
 
     // these starts wait for the close
     session_.stop();
-    session_.start_embedded(false);
+    session_.start(false);
     ASSERT_TRUE(loop_.pump_until([this] { return source_changes_ == 3; }));
-    EXPECT_EQ(std::optional{ false }, fetch_paused());
+
+    // a loaded torrent starts once the session has looked at its files
+    auto const deadline = std::chrono::steady_clock::now() + 10s;
+    auto paused = fetch_paused();
+    while (paused == std::optional{ true } && std::chrono::steady_clock::now() < deadline) {
+        loop_.drain();
+        paused = fetch_paused();
+    }
+    loop_.drain();
+    EXPECT_EQ(std::optional{ false }, paused);
 
     session_.stop();
-    session_.start_embedded(true);
+    session_.start(true);
     ASSERT_TRUE(loop_.pump_until([this] { return source_changes_ == 4; }));
     EXPECT_EQ(std::optional{ true }, fetch_paused());
 }
@@ -2239,10 +2778,9 @@ TEST_F(AppSessionLifecycleTest, waitForCloseFinishesTheCloseOnce)
 
     session_.wait_for_close();
     EXPECT_FALSE(session_.is_closing());
-    EXPECT_EQ(1, closes_);
 
     loop_.drain(); // the thread's own report of the finished close
-    EXPECT_EQ(1, closes_);
+    EXPECT_FALSE(session_.is_closing());
 }
 
 // The config dir is free again as soon as the destructor returns.
@@ -2255,7 +2793,7 @@ TEST_F(AppSessionLifecycleTest, destroyingASessionFinishesItsClose)
     }
 
     {
-        auto closing = Session{ sandbox_dir(), prefs_, rpc_ };
+        auto closing = TestSession{ sandbox_dir(), prefs_, rpc_ };
         closing.start();
         ASSERT_TRUE(closing.is_embedded());
         closing.stop();
@@ -2277,12 +2815,18 @@ TEST_F(AppSessionLifecycleTest, aBlocklistUpdateReportsTheRuleCountAndRefreshesT
 
     auto refreshed = false;
     auto const refreshed_connection = session_.session_updated.connect_scoped([&refreshed] { refreshed = true; });
+    auto changes = 0;
+    auto const changed_connection = session_.blocklist_update_changed.connect_scoped([&changes] { ++changes; });
     session_.update_blocklist();
+    EXPECT_TRUE(session_.blocklist_update_pending());
+    EXPECT_EQ(1, changes);
 
     EXPECT_TRUE(loop_.pump_until([&refreshed] { return refreshed; }));
+    EXPECT_FALSE(session_.blocklist_update_pending());
+    EXPECT_EQ(2, changes);
     EXPECT_EQ(std::vector<int64_t>{ 42 }, updated_);
     EXPECT_TRUE(std::empty(failed_));
-    EXPECT_EQ(42, session_.blocklist_size());
+    EXPECT_EQ(42, session_.blocklist_info().rule_count);
 }
 
 TEST_F(AppSessionLifecycleTest, aBlocklistUpdateErrorReportsItsMessage)
@@ -2337,10 +2881,95 @@ TEST_F(AppSessionLifecycleTest, aStopFailsAPendingBlocklistUpdate)
     EXPECT_TRUE(loop_.pump_until([this] { return !std::empty(failed_); }));
     EXPECT_EQ(1U, std::size(failed_));
     EXPECT_TRUE(std::empty(updated_));
+    EXPECT_FALSE(session_.blocklist_update_pending());
+}
+
+// Stopping or switching sessions cancels an in-flight relocate's error signal.
+TEST_F(AppSessionLifecycleTest, aStopIgnoresAPendingSetLocationFailure)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_negotiated(server);
+
+    auto failures = 0U;
+    auto const tag = session_.torrent_location_failed.connect_scoped(
+        [&failures](Session::LocationError const& /*error*/) { ++failures; });
+
+    auto stale_landed = false;
+    session_.set_torrent_location({ 1 }, "/elsewhere", true);
+    session_.send(TR_KEY_session_stats, {}, [&stale_landed](RpcResponse const& response) {
+        EXPECT_FALSE(response.success());
+        stale_landed = true;
+    });
+    session_.stop();
+
+    ASSERT_TRUE(loop_.pump_until([&stale_landed] { return stale_landed; }));
+    ASSERT_TRUE(loop_.pump_until([&server] {
+        return std::ranges::any_of(server.request_bodies(), [](std::string const& body) {
+            return body.contains("torrent_set_location");
+        });
+    }));
+    loop_.drain();
+    EXPECT_EQ(0U, failures);
+}
+
+TEST_F(AppSessionLifecycleTest, aStopIgnoresAPendingStatsResetFailure)
+{
+    auto const server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_negotiated(server);
+
+    auto failures = 0U;
+    auto const tag = session_.session_stats_reset_failed.connect_scoped(
+        [&failures](RequestError const& /*error*/) { ++failures; });
+
+    auto stale_landed = false;
+    session_.reset_session_stats();
+    session_.send(TR_KEY_session_stats, {}, [&stale_landed](RpcResponse const& response) {
+        EXPECT_FALSE(response.success());
+        stale_landed = true;
+    });
+    session_.stop();
+
+    ASSERT_TRUE(loop_.pump_until([&stale_landed] { return stale_landed; }));
+    ASSERT_TRUE(loop_.pump_until([&server] {
+        return std::ranges::any_of(server.request_bodies(), [](std::string const& body) {
+            return body.contains("session_stats_reset");
+        });
+    }));
+    loop_.drain();
+    EXPECT_EQ(0U, failures);
+}
+
+// Stopping or switching sessions cancels an in-flight rename's error signal.
+TEST_F(AppSessionLifecycleTest, aStopIgnoresAPendingRenameFailure)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_negotiated(server);
+    server.answer_nothing();
+
+    auto failures = 0U;
+    auto const tag = session_.torrent_rename_failed.connect_scoped(
+        [&failures](Session::RenameError const& /*error*/) { ++failures; });
+
+    auto stopped = false;
+    session_.rename_torrent_path({ 1 }, "old", "new");
+    session_.send(TR_KEY_session_stats, {}, [&stopped](RpcResponse const& response) {
+        EXPECT_FALSE(response.success());
+        stopped = true;
+    });
+    ASSERT_TRUE(loop_.pump_until([&server] {
+        return std::ranges::any_of(server.request_bodies(), [](std::string const& body) {
+            return body.contains("torrent_rename_path");
+        });
+    }));
+
+    session_.stop();
+    ASSERT_TRUE(loop_.pump_until([&stopped] { return stopped; }));
+    loop_.drain();
+    EXPECT_EQ(0U, failures);
 }
 
 // Nothing listens on port 1, so the download fails without leaving this machine.
-// That failure reaches the session thread only after the close that restart() queues.
+// stop() answers the pending update at once, and the late embedded failure after close is dropped.
 TEST_F(AppSessionLifecycleTest, aRestartFailsAPendingEmbeddedBlocklistUpdate)
 {
     auto settings = offline_settings(sandbox_dir());
@@ -2354,8 +2983,307 @@ TEST_F(AppSessionLifecycleTest, aRestartFailsAPendingEmbeddedBlocklistUpdate)
     session_.restart();
 
     EXPECT_TRUE(loop_.pump_until([this] { return !std::empty(failed_); }));
+    ASSERT_TRUE(pump_until_closed());
+    loop_.drain();
     EXPECT_EQ(1U, std::size(failed_));
     EXPECT_TRUE(std::empty(updated_));
+}
+
+// libtransmission never saves an embedded session's settings, so switching to another session must.
+TEST_F(AppSessionLifecycleTest, stoppingAnEmbeddedSessionSavesItsSettings)
+{
+    session_.start();
+    ASSERT_TRUE(session_.is_embedded());
+
+    auto params = tr_variant::Map{ 1U };
+    params.try_emplace(TR_KEY_peer_limit_global, int64_t{ 77 });
+    auto applied = false;
+    session_.send(TR_KEY_session_set, std::move(params), [&applied](RpcResponse const& response) {
+        EXPECT_TRUE(response.success());
+        applied = true;
+    });
+    ASSERT_TRUE(loop_.pump_until([&applied] { return applied; }));
+    prefs_.set(TR_KEY_show_toolbar, false);
+
+    session_.stop();
+    auto const saved = saved_settings();
+    EXPECT_EQ(77, saved.value_if<int64_t>(TR_KEY_peer_limit_global));
+    EXPECT_EQ(std::optional{ false }, saved.value_if<bool>(TR_KEY_show_toolbar));
+    EXPECT_TRUE(pump_until_closed());
+}
+
+// A daemon saves its own settings, so the file keeps the local ones for the next embedded session.
+TEST_F(AppSessionLifecycleTest, shuttingDownOnADaemonSavesOnlyTheAppPrefs)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_negotiated(server);
+
+    auto remote = tr_variant::Map{ 1U };
+    remote.try_emplace(TR_KEY_download_dir, "/the/daemons/downloads"sv);
+    session_.import_session_settings(remote);
+    ASSERT_EQ("/the/daemons/downloads", prefs_.get<std::string>(TR_KEY_download_dir));
+    prefs_.set(TR_KEY_show_toolbar, false);
+    auto const n_requests = std::size(server.request_bodies());
+
+    session_.shut_down();
+    loop_.drain();
+
+    EXPECT_EQ(1, session_.exit_timers_);
+    auto const saved = saved_settings();
+    EXPECT_EQ(sandbox_dir(), saved.value_if<std::string_view>(TR_KEY_download_dir));
+    EXPECT_EQ(std::optional{ false }, saved.value_if<bool>(TR_KEY_show_toolbar));
+    EXPECT_EQ(n_requests, std::size(server.request_bodies()));
+
+    // A later `stop()` does nothing once `shut_down()` has already saved and stopped the session.
+    prefs_.set(TR_KEY_show_toolbar, true);
+    session_.stop();
+    EXPECT_EQ(1, stops_);
+    EXPECT_EQ(std::optional{ false }, saved_settings().value_if<bool>(TR_KEY_show_toolbar));
+}
+
+// The user has quit, so in-flight requests don't fail and new work after `shut_down()` is ignored.
+TEST_F(AppSessionLifecycleTest, nothingFailsAfterAShutDown)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_negotiated(server);
+    server.answer_nothing();
+
+    auto failures = 0;
+    auto prompts = 0;
+    auto const rename_tag = session_.torrent_rename_failed.connect_scoped(
+        [&failures](Session::RenameError const& /*error*/) { ++failures; });
+    auto const location_tag = session_.torrent_location_failed.connect_scoped(
+        [&failures](Session::LocationError const& /*error*/) { ++failures; });
+    auto const add_tag = session_.torrent_add_report.connect_scoped(
+        [&failures](Session::AddReport const& /*report*/) { ++failures; });
+    auto const prompt_tag = session_.torrent_add_prompt.connect_scoped(
+        [&prompts](AddData const& /*add*/, AddOptions const& /*options*/) { ++prompts; });
+    session_.add_torrent(AddData{ MagnetLink });
+    session_.update_blocklist();
+    session_.rename_torrent_path({ 1 }, "old", "new");
+    session_.set_torrent_location({ 1 }, "/new/location", true);
+    session_.test_port();
+    prefs_.set(TR_KEY_peer_limit_global, int64_t{ 88 });
+    session_.send(TR_KEY_session_stats, {}, [&failures](RpcResponse const& /*response*/) { ++failures; });
+
+    session_.shut_down();
+    loop_.drain();
+
+    EXPECT_FALSE(session_.port_test_pending());
+    EXPECT_EQ(0U, session_.pending_session_sets(TR_KEY_peer_limit_global));
+    EXPECT_EQ(0, failures);
+    EXPECT_TRUE(std::empty(failed_));
+
+    // Work issued after `shut_down()` is ignored rather than stranding state or reporting errors.
+    auto bad_file = AddData{};
+    bad_file.type = AddData::Type::File;
+    bad_file.source = "/bad.torrent";
+    bad_file.metainfo = "not bencode";
+    EXPECT_FALSE(session_.request_add(bad_file, Session::AddPrompt::Always));
+    auto const wanted = std::make_shared<int>(0);
+    session_.resolve_add(bad_file, wanted, [&failures](std::optional<AddData> const& /*resolved*/) { ++failures; });
+    session_.add_torrent(AddData{ "http://127.0.0.1:1/a.torrent" });
+    session_.test_port();
+    prefs_.set(TR_KEY_peer_limit_global, int64_t{ 99 });
+    session_.send(TR_KEY_session_stats, {}, [&failures](RpcResponse const& /*response*/) { ++failures; });
+    EXPECT_EQ(Session::Tag{}, session_.set_torrents({ 1 }, {}));
+    session_.restart();
+    loop_.drain();
+
+    EXPECT_FALSE(session_.is_started());
+    EXPECT_FALSE(session_.add_fetch_pending());
+    EXPECT_FALSE(session_.port_test_pending());
+    EXPECT_EQ(0U, session_.pending_session_sets(TR_KEY_peer_limit_global));
+    EXPECT_EQ(0, prompts);
+    EXPECT_EQ(0, failures);
+    EXPECT_TRUE(std::empty(failed_));
+}
+
+// A client ends its process on `shut_down_finished`, so it fires once whatever the source,
+// and only when nothing is left to wait for.
+TEST_F(AppSessionLifecycleTest, aShutDownFinishesAfterTheEmbeddedSessionsClose)
+{
+    auto finishes = 0;
+    auto closing_at_finish = true;
+    auto const tag = session_.shut_down_finished.connect_scoped([this, &finishes, &closing_at_finish] {
+        ++finishes;
+        closing_at_finish = session_.is_closing();
+    });
+    session_.start();
+    ASSERT_TRUE(session_.is_embedded());
+
+    session_.shut_down();
+    EXPECT_FALSE(session_.has_shut_down());
+    ASSERT_TRUE(loop_.pump_until([&finishes] { return finishes != 0; }));
+    EXPECT_FALSE(closing_at_finish);
+    EXPECT_TRUE(session_.has_shut_down());
+    loop_.drain();
+    EXPECT_EQ(1, finishes);
+}
+
+TEST_F(AppSessionLifecycleTest, aShutDownFinishesOnTheNextTurnWithNoCloseToWaitFor)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_negotiated(server);
+    auto finishes = 0;
+    auto const tag = session_.shut_down_finished.connect_scoped([&finishes] { ++finishes; });
+
+    session_.shut_down();
+    EXPECT_EQ(0, finishes); // not while the client is still in its call
+    EXPECT_FALSE(session_.has_shut_down());
+    EXPECT_FALSE(session_.is_closing());
+    loop_.drain();
+    EXPECT_EQ(1, finishes);
+    EXPECT_TRUE(session_.has_shut_down());
+}
+
+// A process that can't get back to its event loop finishes its exit by waiting.
+TEST_F(AppSessionLifecycleTest, waitForCloseFinishesAShutDown)
+{
+    auto finishes = 0;
+    auto const tag = session_.shut_down_finished.connect_scoped([&finishes] { ++finishes; });
+    session_.start();
+    ASSERT_TRUE(session_.is_embedded());
+
+    session_.shut_down();
+    session_.wait_for_close();
+    EXPECT_EQ(1, finishes);
+    EXPECT_TRUE(session_.has_shut_down());
+
+    loop_.drain(); // the thread's own report of the finished close
+    EXPECT_EQ(1, finishes);
+}
+
+TEST_F(AppSessionLifecycleTest, aSecondShutDownDoesNothing)
+{
+    session_.start();
+    ASSERT_TRUE(session_.is_embedded());
+
+    auto screens_left = 0;
+    session_.shut_down([&screens_left] { ++screens_left; });
+    session_.shut_down([&screens_left] { ++screens_left; });
+    EXPECT_EQ(1, session_.exit_timers_);
+    EXPECT_EQ(1, stops_);
+    EXPECT_EQ(1, screens_left);
+    EXPECT_TRUE(pump_until_closed());
+}
+
+// A quit gives a pending edit the same last chance as a switch: after the windows hide,
+// while a pref set still reaches the session.
+TEST_F(AppSessionLifecycleTest, shuttingDownFiresStoppingOnceTheScreenIsLeft)
+{
+    session_.start();
+    ASSERT_TRUE(session_.is_embedded());
+
+    auto left_screen = false;
+    auto stoppings = 0;
+    auto after_leaving_screen = false;
+    auto sets_in_flight = size_t{};
+    auto const tag = session_.stopping.connect_scoped([this, &left_screen, &stoppings, &after_leaving_screen, &sets_in_flight] {
+        ++stoppings;
+        after_leaving_screen = left_screen;
+        prefs_.set(TR_KEY_peer_limit_global, size_t{ 111 });
+        sets_in_flight = session_.pending_session_sets(TR_KEY_peer_limit_global);
+    });
+    session_.shut_down([&left_screen] { left_screen = true; });
+    session_.stop(); // does nothing after shut_down()
+
+    EXPECT_EQ(1, stoppings);
+    EXPECT_TRUE(after_leaving_screen);
+    EXPECT_EQ(1U, sets_in_flight);
+    EXPECT_TRUE(pump_until_closed());
+}
+
+namespace
+{
+
+// This process, as a launch would find it. Answers nothing: no launch asks it here.
+class SilentInstance final : public tr::interop::ThisProcess
+{
+public:
+    using ThisProcess::ThisProcess;
+
+    [[nodiscard]] tr::interop::Reply present_window(std::string_view /*activation_token*/) noexcept override
+    {
+        return tr::interop::Reply::Unanswered;
+    }
+
+    [[nodiscard]] tr::interop::Reply add_metainfo(std::string_view /*metainfo*/) noexcept override
+    {
+        return tr::interop::Reply::Unanswered;
+    }
+};
+
+// Sets `withdrawn` when the coordinator lets go of it, which `withdraw()` does.
+class WithdrawnTransport final : public tr::interop::Transport
+{
+public:
+    explicit WithdrawnTransport(bool& withdrawn) noexcept
+        : withdrawn_{ withdrawn }
+    {
+    }
+
+    WithdrawnTransport(WithdrawnTransport&&) = delete;
+    WithdrawnTransport(WithdrawnTransport const&) = delete;
+    WithdrawnTransport& operator=(WithdrawnTransport&&) = delete;
+    WithdrawnTransport& operator=(WithdrawnTransport const&) = delete;
+
+    ~WithdrawnTransport() override
+    {
+        withdrawn_ = true;
+    }
+
+    void publish(tr::interop::Instance& /*self*/) noexcept override
+    {
+    }
+
+    [[nodiscard]] std::unique_ptr<tr::interop::Instance> find_other_instance() noexcept override
+    {
+        return {};
+    }
+
+private:
+    bool& withdrawn_;
+};
+
+} // namespace
+
+// A launch that arrives while the client leaves the screen waits for this process to exit,
+// and a dialog that commits its edits as it hides gets them into the save.
+TEST_F(AppSessionLifecycleTest, shutDownWithdrawsThenLeavesTheScreenThenSaves)
+{
+    auto withdrawn = false;
+    auto self = SilentInstance{ sandbox_dir() };
+    auto prefs = Prefs{ sandbox_dir() };
+    auto rpc = RpcClient{ loop_.marshaler() };
+    auto session = TestSession{ sandbox_dir(), prefs, rpc };
+    auto stops = 0;
+    auto const stop_tag = session.stopped.connect_scoped([&stops] { ++stops; });
+
+    session.start();
+    session.publish(
+        std::make_unique<tr::interop::StartupCoordinator>(sandbox_dir(), std::make_unique<WithdrawnTransport>(withdrawn)),
+        self);
+    ASSERT_FALSE(withdrawn);
+
+    auto const old_toolbar = prefs.get<bool>(TR_KEY_show_toolbar);
+    auto const new_peer_limit = prefs.get<int64_t>(TR_KEY_peer_limit_global) + 1;
+    auto left_screen = false;
+    session.shut_down([&] {
+        left_screen = true;
+        EXPECT_TRUE(withdrawn);
+        EXPECT_TRUE(session.is_shutting_down());
+        EXPECT_EQ(0, stops);
+        prefs.set(TR_KEY_show_toolbar, !old_toolbar); // an app pref committed as a dialog hides
+        prefs.set(TR_KEY_peer_limit_global, new_peer_limit); // a core session pref committed as a dialog hides
+    });
+
+    EXPECT_TRUE(left_screen);
+    EXPECT_EQ(1, stops);
+    auto const saved = saved_settings();
+    EXPECT_EQ(std::optional{ !old_toolbar }, saved.value_if<bool>(TR_KEY_show_toolbar));
+    EXPECT_EQ(std::optional{ new_peer_limit }, saved.value_if<int64_t>(TR_KEY_peer_limit_global));
+    EXPECT_TRUE(loop_.pump_until([&session] { return !session.is_closing(); }));
 }
 
 // The next session never shows the previous one's values, and numbers its torrents from 1 too.
@@ -2372,8 +3300,8 @@ TEST_F(AppSessionLifecycleTest, stopForgetsTheSessionsInfoAndTorrents)
     auto const updated_connection = session_.session_updated.connect_scoped([&updates] { ++updates; });
     session_.refresh_session_info();
     ASSERT_TRUE(loop_.pump_until([&updates] { return updates > 0; }));
-    EXPECT_EQ(42, session_.blocklist_size());
-    EXPECT_TRUE(session_.blocklist_date().has_value());
+    EXPECT_EQ(42, session_.blocklist_info().rule_count);
+    EXPECT_EQ(Session::BlocklistInfo::Updated::At, session_.blocklist_info().updated);
     EXPECT_EQ("9.9.9"sv, session_.session_version());
 
     auto row = make_row(1, kv(TR_KEY_name, "kept"sv));
@@ -2382,8 +3310,7 @@ TEST_F(AppSessionLifecycleTest, stopForgetsTheSessionsInfoAndTorrents)
 
     session_.stop();
     EXPECT_EQ(1, stops_);
-    EXPECT_FALSE(session_.blocklist_size().has_value());
-    EXPECT_FALSE(session_.blocklist_date().has_value());
+    EXPECT_EQ(Session::BlocklistInfo{}, session_.blocklist_info());
     EXPECT_TRUE(std::empty(session_.session_version()));
     EXPECT_EQ(0U, session_.torrents().size());
 }
@@ -2410,6 +3337,11 @@ TEST_F(AppSessionLifecycleTest, aPortTestReportsEachProtocol)
     EXPECT_EQ(3, changes);
     EXPECT_EQ(Status::Open, session_.port_status(TR_AF_INET));
     EXPECT_EQ(Status::Open, session_.port_status(TR_AF_INET6));
+
+    // the two agree, so a UI shows one status
+    auto const summary = session_.port_status_summary();
+    EXPECT_EQ(Status::Open, summary.ipv4);
+    EXPECT_FALSE(summary.ipv6.has_value());
 }
 
 TEST_F(AppSessionLifecycleTest, aClosedPortAndAnErrorEachHaveAStatus)
@@ -2433,6 +3365,20 @@ TEST_F(AppSessionLifecycleTest, aClosedPortAndAnErrorEachHaveAStatus)
     session_.test_port();
     EXPECT_TRUE(pump_until_port_tested());
     EXPECT_EQ(Status::Error, session_.port_status(TR_AF_INET));
+}
+
+// e.g. Test Port in an open Prefs dialog after a cancelled credentials prompt
+TEST_F(AppSessionLifecycleTest, aStartForgetsAPortTestFromWhileStopped)
+{
+    using Status = Session::PortStatus;
+
+    session_.test_port();
+    ASSERT_TRUE(pump_until_port_tested());
+    ASSERT_EQ(Status::Error, session_.port_status(TR_AF_INET));
+
+    EXPECT_TRUE(session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_EQ(Status::Unknown, session_.port_status(TR_AF_INET));
+    EXPECT_EQ(Status::Unknown, session_.port_status(TR_AF_INET6));
 }
 
 TEST_F(AppSessionLifecycleTest, aPortTestWhileOneIsPendingSendsNothing)
@@ -2517,6 +3463,218 @@ TEST_F(AppSessionLifecycleTest, aStopEndsAPendingPortTest)
     EXPECT_EQ(Session::PortStatus::Unknown, session_.port_status(TR_AF_INET));
     EXPECT_TRUE(pump_until_port_tested());
     EXPECT_EQ(Session::PortStatus::Unknown, session_.port_status(TR_AF_INET));
+}
+
+// --- changing the source
+
+TEST_F(AppSessionLifecycleTest, changeSourceRefusesAProblemAndChangesNothing)
+{
+    session_.start();
+    auto source = SessionSource::from_prefs(prefs_);
+    source.remote = true;
+    source.host = {};
+
+    EXPECT_FALSE(session_.change_source(source));
+    EXPECT_FALSE(prefs_.get<bool>(TR_KEY_remote_session_enabled));
+    EXPECT_TRUE(session_.is_embedded());
+    EXPECT_EQ(0, stops_);
+}
+
+TEST_F(AppSessionLifecycleTest, changeSourceRestartsOnlyForAnotherSession)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_on(server);
+    auto const url = session_.remote_url();
+
+    // the password isn't used without authentication
+    auto source = SessionSource::from_prefs(prefs_);
+    source.password = "unused";
+    EXPECT_TRUE(session_.change_source(source));
+    EXPECT_EQ(0, stops_);
+    EXPECT_EQ(1, source_changes_);
+    EXPECT_EQ("unused"sv, prefs_.get<std::string>(TR_KEY_remote_session_password));
+
+    source.remote = false;
+    EXPECT_TRUE(session_.change_source(source));
+    EXPECT_EQ(1, stops_);
+    EXPECT_EQ(2, source_changes_);
+    EXPECT_TRUE(session_.is_embedded());
+
+    source.remote = true;
+    EXPECT_TRUE(session_.change_source(source));
+    EXPECT_EQ(2, stops_);
+    EXPECT_EQ(3, source_changes_);
+    EXPECT_EQ(url, session_.remote_url());
+    EXPECT_TRUE(pump_until_closed());
+}
+
+// e.g. after `credentials_rejected`: applying the same source starts it again
+TEST_F(AppSessionLifecycleTest, changeSourceStartsAStoppedSession)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_on(server);
+    session_.stop();
+
+    EXPECT_TRUE(session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_EQ(1, stops_);
+    EXPECT_EQ(2, source_changes_);
+    EXPECT_FALSE(std::empty(session_.remote_url()));
+}
+
+// e.g. a first launch's connection dialog, with an add prompt that follows `stopped` already open
+TEST_F(AppSessionLifecycleTest, changeSourceDoesNotStopASessionThatNeverStarted)
+{
+    EXPECT_TRUE(session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_EQ(0, stops_);
+    EXPECT_EQ(1, source_changes_);
+    EXPECT_TRUE(session_.is_embedded());
+}
+
+TEST_F(AppSessionLifecycleTest, aRemoteStartReadsTheSourceNormalized)
+{
+    set_remote_prefs(" example.com "sv, 9091);
+    prefs_.set(TR_KEY_remote_session_url_base_path, "custom"s);
+    session_.start();
+
+    EXPECT_EQ("http://example.com:9091/custom/rpc"sv, session_.remote_url());
+}
+
+TEST_F(AppSessionLifecycleTest, rejectedCredentialsStopTheSession)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true, /*require_auth=*/true };
+    auto rejections = 0;
+    auto const tag = session_.credentials_rejected.connect_scoped([this, &rejections] {
+        EXPECT_TRUE(std::empty(session_.remote_url())); // stopped first
+        ++rejections;
+    });
+    start_on(server);
+
+    session_.refresh_session_stats();
+
+    EXPECT_TRUE(loop_.pump_until([&rejections] { return rejections > 0; }));
+    EXPECT_EQ(1, rejections);
+    EXPECT_EQ(1, stops_);
+    loop_.drain();
+    EXPECT_EQ(1, rejections);
+}
+
+TEST_F(AppSessionLifecycleTest, aLaunchStartsTheSessionThatPrefsName)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    set_remote_prefs("127.0.0.1"sv, server.port());
+
+    EXPECT_TRUE(session_.launch());
+    EXPECT_TRUE(session_.is_started());
+    EXPECT_EQ(1, source_changes_);
+}
+
+// with no settings.json, the user picks a session before any starts
+TEST_F(AppSessionLifecycleTest, aFirstLaunchStartsNothing)
+{
+    ASSERT_TRUE(tr_sys_path_remove(tr_sessionGetSettingsFilename(sandbox_dir())));
+
+    EXPECT_FALSE(session_.launch());
+    EXPECT_FALSE(session_.is_started());
+    EXPECT_EQ(0, source_changes_);
+
+    // the connection dialog's choice starts it
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    set_remote_prefs("127.0.0.1"sv, server.port());
+    EXPECT_TRUE(session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_TRUE(session_.is_started());
+    EXPECT_EQ(0, stops_);
+}
+
+// --- the connection to a daemon
+
+TEST_F(AppSessionLifecycleTest, daemonEndpointNamesTheDaemon)
+{
+    EXPECT_EQ(std::nullopt, session_.daemon_endpoint());
+
+    session_.start();
+    EXPECT_EQ(std::nullopt, session_.daemon_endpoint());
+    session_.stop();
+    ASSERT_TRUE(pump_until_closed());
+
+    static auto constexpr Hosts = std::array{
+        std::pair{ "example.com"sv, "example.com"sv },
+        std::pair{ "::1"sv, "[::1]"sv },
+        std::pair{ "bücher.example"sv, "bücher.example"sv }, // an internationalized domain name
+    };
+
+    for (auto const& [host, expected] : Hosts) {
+        set_remote_prefs(host, 9092);
+        session_.start();
+
+        auto const endpoint = session_.daemon_endpoint();
+        ASSERT_TRUE(endpoint);
+        EXPECT_EQ(expected, endpoint->host);
+        EXPECT_EQ(9092, endpoint->port);
+
+        session_.stop();
+        EXPECT_EQ(std::nullopt, session_.daemon_endpoint());
+    }
+}
+
+TEST_F(AppSessionLifecycleTest, connectionStatusFollowsTheReplies)
+{
+    using Health = Session::ConnectionStatus::Health;
+
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_on(server);
+    EXPECT_EQ(Health::NoReplyYet, session_.connection_status().health);
+
+    auto replied = false;
+    session_.send(TR_KEY_session_stats, {}, [&replied](RpcResponse const& /*response*/) { replied = true; });
+    ASSERT_TRUE(loop_.pump_until([&replied] { return replied; }));
+    EXPECT_EQ(Health::Responding, session_.connection_status().health);
+
+    session_.stop();
+    EXPECT_EQ(Health::NoReplyYet, session_.connection_status().health);
+}
+
+TEST(AppConnectionStatusTest, picksTheIconAndTheSentence)
+{
+    using Status = Session::ConnectionStatus;
+    using Activity = Status::Activity;
+    using Health = Status::Health;
+
+    struct LocalTest {
+        bool network_error;
+        std::optional<std::chrono::seconds> reply_age;
+        std::optional<std::chrono::seconds> send_age;
+        Activity activity;
+        Health health;
+    };
+
+    static auto constexpr Tests = std::array{
+        LocalTest{ false, std::nullopt, std::nullopt, Activity::Idle, Health::NoReplyYet },
+        LocalTest{ false, std::nullopt, 1s, Activity::Sending, Health::NoReplyYet },
+        LocalTest{ false, 1s, 1s, Activity::SendingAndReceiving, Health::Responding },
+        LocalTest{ false, 3s, 10s, Activity::Receiving, Health::Responding },
+        LocalTest{ false, 4s, 4s, Activity::Idle, Health::Responding },
+        LocalTest{ false, 30s, 1s, Activity::Sending, Health::LastResponded },
+        LocalTest{ false, 119s, 1s, Activity::Sending, Health::LastResponded },
+        LocalTest{ false, 120s, 1s, Activity::Sending, Health::NotResponding },
+        LocalTest{ true, std::nullopt, 1s, Activity::Error, Health::Error },
+        LocalTest{ true, 1s, 1s, Activity::Error, Health::Error },
+    };
+
+    auto const now = Status::Clock::now();
+    auto const at = [now](std::optional<std::chrono::seconds> const age) {
+        return age ? std::optional{ now - *age } : std::nullopt;
+    };
+
+    for (auto const& test : Tests) {
+        auto const status = tr::app::detail::make_connection_status(
+            test.network_error,
+            at(test.reply_age),
+            at(test.send_age),
+            now);
+        EXPECT_EQ(test.activity, status.activity);
+        EXPECT_EQ(test.health, status.health);
+        EXPECT_EQ(test.reply_age.value_or(0s), status.since_last_reply);
+    }
 }
 
 } // namespace

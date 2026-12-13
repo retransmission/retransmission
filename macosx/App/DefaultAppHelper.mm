@@ -4,7 +4,7 @@
 
 #import "DefaultAppHelper.h"
 
-#import <AppKit/AppKit.h>
+@import AppKit;
 #import "UTTypeAdditions.h"
 
 static NSString* const kMagnetURLScheme = @"magnet";

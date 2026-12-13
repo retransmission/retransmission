@@ -4,7 +4,7 @@ add_test(
     NAME QT.desktop-file
     COMMAND ${CMAKE_COMMAND}
         -Ddesktop_file=${CMAKE_BINARY_DIR}/qt/${TR_NAME}-qt.desktop
-        -Dapp_name=${TR_PROJ_APPNAME_CAPITALIZED}
+        -Dapp_name=${TR_PROJ_APPNAME_TITLECASE}
         -Dicon_name=${TR_QT_ICON_NAME}
         -Dexe=$<TARGET_FILE_BASE_NAME:${TR_NAME}-qt>
         -Dvalidator=${DESKTOP_FILE_VALIDATE}
@@ -58,18 +58,23 @@ function(add_trqt_test source)
 endfunction()
 
 add_trqt_test(dir-monitor-test.cc)
+add_trqt_test(file-tree-model-test.cc)
 add_trqt_test(filter-bar-test.cc)
+add_trqt_test(formatter-test.cc)
 add_trqt_test(options-dialog-test.cc)
 add_trqt_test(prefs-test.cc)
 add_trqt_test(prefs-dialog-test.cc)
+add_trqt_test(relocate-dialog-test.cc)
+add_trqt_test(session-dialog-test.cc)
 add_trqt_test(session-test.cc)
 add_trqt_test(timer-test.cc)
 add_trqt_test(torrent-model-test.cc)
 add_trqt_test(tr-format-test.cc)
 
-# Builds a window, so it asks for a platform that needs no display on every host.
+# Each builds a window, so it asks for a platform that needs no display on every host.
+add_trqt_test(details-dialog-test.cc)
 add_trqt_test(main-window-test.cc)
-set_tests_properties(QT.main-window
+set_tests_properties(QT.details-dialog QT.main-window
     PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
@@ -113,7 +118,7 @@ if(ENABLE_QT_DBUS_INTEROP)
     # whole suite as passed rather than skipped.
     set_tests_properties(QT.dbus-interop
         PROPERTIES
-            SKIP_REGULAR_EXPRESSION "no session bus;another ${TR_PROJ_APPNAME_CAPITALIZED} owns this bus")
+            SKIP_REGULAR_EXPRESSION "no session bus;another ${TR_PROJ_APPNAME_TITLECASE} owns this bus")
 endif()
 
 get_property(QT_TEST_TARGETS DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY QT_TEST_TARGETS)

@@ -10,7 +10,6 @@
 
 #include <QtCore/QModelIndex>
 
-#include <QtGui/QBrush>
 #include <QtGui/QFont>
 #include <QtGui/QFontMetrics>
 #include <QtGui/QIcon>
@@ -21,6 +20,7 @@
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QStyleOptionProgressBar>
 
+#include <libtransmission-app/torrent-status.h>
 #include <libtransmission-app/torrent.h>
 
 #include "Formatter.h"
@@ -151,105 +151,31 @@ QSize TorrentDelegateMin::itemSizeHint(QStyleOptionViewItem const& option, Item 
 
 void TorrentDelegateMin::drawTorrent(QPainter* painter, QStyleOptionViewItem const& option, Item const& item) const
 {
-    auto const* style = QApplication::style();
     auto const& tor = item.torrent;
-
-    bool const is_paused = tor.is_paused();
-
-    bool const is_item_selected((option.state & QStyle::State_Selected) != 0);
-    bool const is_item_enabled((option.state & QStyle::State_Enabled) != 0);
-    bool const is_item_active((option.state & QStyle::State_Active) != 0);
-
-    painter->save();
-
-    if (is_item_selected) {
-        auto color_group = is_item_enabled ? QPalette::Normal : QPalette::Disabled;
-
-        if (color_group == QPalette::Normal && !is_item_active) {
-            color_group = QPalette::Inactive;
-        }
-
-        painter->fillRect(option.rect, option.palette.brush(color_group, QPalette::Highlight));
-    }
-
-    auto icon_mode = QIcon::Mode{};
-
-    if (is_paused || !is_item_enabled) {
-        icon_mode = QIcon::Disabled;
-    } else if (is_item_selected) {
-        icon_mode = QIcon::Selected;
-    } else {
-        icon_mode = QIcon::Normal;
-    }
-
-    auto const icon_state = is_paused ? QIcon::Off : QIcon::On;
-    auto const color_group = is_item_active ? QPalette::Normal : QPalette::Inactive;
-    auto const color_role = is_item_selected ? QPalette::HighlightedText : QPalette::Text;
-
-    auto text_color = (tor.has_error() && !is_item_selected) ? QColor{ Qt::GlobalColor::red } :
-                                                               option.palette.color(color_group, color_role);
-    if (is_paused || !is_item_enabled) {
-        text_color.setAlphaF(0.5);
-    }
-
-    QStyle::State progress_bar_state(option.state);
-
-    if (is_paused) {
-        progress_bar_state = QStyle::State_None;
-    }
-
-    progress_bar_state |= QStyle::State_Small | QStyle::State_Horizontal;
-
-    // Native icons draw QIcon::Selected in the active HighlightedText, which inactive selections don't use.
-    QIcon::Mode const emblem_im = is_item_selected && is_item_active ? QIcon::Selected : QIcon::Normal;
-    QIcon const emblem_icon = tor.has_error() ? warningEmblem() : QIcon{};
+    auto const look = tr::app::row_look(tor);
+    auto state = beginPaint(*painter, option, look);
 
     // layout
-    QSize const m(margin(*style));
-    QRect const content_rect(option.rect.adjusted(m.width(), m.height(), -m.width(), -m.height()));
+    auto const m = margin(*QApplication::style());
+    auto const content_rect = QRect{ option.rect.adjusted(m.width(), m.height(), -m.width(), -m.height()) };
     auto const layout = ItemLayout{ item.name, //
                                     shortStatusString(tor),
-                                    emblem_icon,
+                                    state.emblem,
                                     option.font,
                                     option.direction,
                                     content_rect.topLeft(),
                                     content_rect.width() };
 
     // render
-    painter->setPen(text_color);
-
-    item.icon.paint(painter, layout.icon_rect, Qt::AlignCenter, icon_mode, icon_state);
-
-    if (!emblem_icon.isNull()) {
-        emblem_icon.paint(painter, layout.emblem_rect, Qt::AlignCenter, emblem_im, icon_state);
-    }
-
+    painter->setPen(state.text_color);
+    state.paintIcon(*painter, item.icon, layout.icon_rect, layout.emblem_rect);
     painter->setFont(layout.name_font);
     painter->drawText(layout.name_rect, Qt::AlignLeft | Qt::AlignVCenter, layout.nameText());
     painter->setFont(layout.status_font);
     painter->drawText(layout.status_rect, Qt::AlignLeft | Qt::AlignVCenter, layout.statusText());
-    progress_bar_style_.rect = layout.bar_rect;
-
-    if (tor.is_downloading()) {
-        progress_bar_style_.palette.setBrush(QPalette::Highlight, BlueBrush);
-        progress_bar_style_.palette.setColor(QPalette::Base, BlueBack);
-        progress_bar_style_.palette.setColor(QPalette::Window, BlueBack);
-    } else if (tor.is_seeding()) {
-        progress_bar_style_.palette.setBrush(QPalette::Highlight, GreenBrush);
-        progress_bar_style_.palette.setColor(QPalette::Base, GreenBack);
-        progress_bar_style_.palette.setColor(QPalette::Window, GreenBack);
-    } else {
-        progress_bar_style_.palette.setBrush(QPalette::Highlight, SilverBrush);
-        progress_bar_style_.palette.setColor(QPalette::Base, SilverBack);
-        progress_bar_style_.palette.setColor(QPalette::Window, SilverBack);
-    }
-
-    progress_bar_style_.state = progress_bar_state;
-    progress_bar_style_.text = Formatter::percentToString(tor.percent_done());
-    progress_bar_style_.textVisible = true;
-    progress_bar_style_.textAlignment = Qt::AlignCenter;
-    setProgressBarPercentDone(option, tor);
-    StyleHelper::drawProgressBar(*painter, progress_bar_style_);
-
-    painter->restore();
+    state.bar.rect = layout.bar_rect;
+    state.bar.text = Formatter::percentToString(look.bar);
+    state.bar.textVisible = true;
+    state.bar.textAlignment = Qt::AlignCenter;
+    StyleHelper::drawProgressBar(*painter, state.bar);
 }

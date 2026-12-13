@@ -13,8 +13,6 @@
 #include <libtransmission-app/session.h>
 #include <libtransmission-app/torrent-list.h>
 
-#include <libtransmission/transmission.h>
-#include <libtransmission/types.h>
 #include <libtransmission/variant.h>
 
 #include <gdkmm/pixbuf.h>
@@ -24,15 +22,9 @@
 
 #include <glibmm/object.h>
 #include <glibmm/refptr.h>
-#include <glibmm/ustring.h>
 
-#include <cstddef>
 #include <memory>
 #include <string>
-#include <vector>
-
-struct tr_session;
-struct tr_torrent;
 
 class Session
     : public Glib::Object
@@ -49,64 +41,30 @@ public:
 public:
     ~Session() override;
 
-    // A Session for the embedded session that `start_embedded()` creates in `config_dir`.
+    // A Session whose `start()` connects to the session that prefs name; an embedded one runs in `config_dir`.
     [[nodiscard]] static Glib::RefPtr<Session> create(std::string config_dir, tr::app::Prefs& prefs, tr::app::RpcClient& rpc);
 
     [[nodiscard]] Glib::RefPtr<Gio::ListModel> get_model() const;
     [[nodiscard]] Glib::RefPtr<Model> get_sorted_model() const;
 
-    // the embedded session, or nullptr before `start_embedded()` or after `stop()`
-    [[nodiscard]] tr_session* get_session() const noexcept
-    {
-        return embedded_session();
-    }
-
-    [[nodiscard]] size_t get_unpaused_torrent_count() const;
-
-    [[nodiscard]] size_t get_torrent_count() const;
-
-    [[nodiscard]] tr_torrent* find_torrent(tr_torrent_id_t id) const;
-
-    // TODO(c++20) std::span
-    [[nodiscard]] std::vector<tr_torrent*> find_torrents(std::vector<tr_torrent_id_t> const& ids) const;
-
     [[nodiscard]] tr::app::FaviconCache<Glib::RefPtr<Gdk::Pixbuf>>& favicon_cache() const;
 
-    /******
-    *******
-    ******/
-
-    // Fetches a torrent that changed outside the session's RPC, e.g. one
-    // renamed through the C API, so the list shows it before the next poll.
-    void fetch_torrent(tr_torrent_id_t id);
+    // why a request failed, in words
+    [[nodiscard]] static std::string error_text(tr::app::RequestError const& error);
 
     /******
     *******
     ******/
 
-    // Sets a pref and saves the prefs file. The session learns of a session pref
-    // from Prefs, through the tr::app::Session base.
+    // Sets a pref. The session learns of a session pref from Prefs, through the
+    // tr::app::Session base, which saves the prefs file when the session stops.
     template<typename T>
     void set_pref(tr_quark const key, T const& val)
     {
-        if (prefs_.set(key, val)) {
-            save_prefs();
-        }
+        prefs_.set(key, val);
     }
 
-    // Copies the embedded session's settings into Prefs without echoing them back,
-    // e.g. after the session changed one itself.
-    void import_embedded_settings();
-
     // ---
-
-    // Asks the session for its recently-used paths, `TR_KEY_recent_download_paths` or
-    // `TR_KEY_recent_relocate_paths`, and hands them to `on_paths` on the GTK thread.
-    // A slot bound to a widget or other sigc::trackable is skipped once that object is gone.
-    // Hides the base's std::function overload on purpose: with both visible, a lambda would be ambiguous.
-    void fetch_recent_paths(tr_quark key, sigc::slot<void(std::vector<Glib::ustring> const&)> on_paths);
-
-    void open_folder(tr_torrent_id_t torrent_id) const;
 
     [[nodiscard]] sigc::signal<void(tr_quark)>& signal_prefs_changed();
     // the torrents an update changed, by id, and the union of the fields it changed

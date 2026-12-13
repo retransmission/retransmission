@@ -5,26 +5,21 @@
 
 #pragma once
 
+#include <sigslot/signal.hpp>
+
 #include <libtransmission-app/torrent-list.h>
 
 #include "BaseDialog.h"
 #include "ui_RelocateDialog.h"
 
-class Prefs;
 class Session;
-class TorrentModel;
 
 class RelocateDialog : public BaseDialog
 {
     Q_OBJECT
 
 public:
-    RelocateDialog(
-        Session& session,
-        Prefs const& prefs,
-        TorrentModel const& model,
-        tr::app::TorrentList::Ids ids,
-        QWidget* parent = nullptr);
+    RelocateDialog(Session& session, tr::app::TorrentList::Ids ids, QWidget* parent = nullptr);
     ~RelocateDialog() override = default;
     RelocateDialog(RelocateDialog&&) = delete;
     RelocateDialog(RelocateDialog const&) = delete;
@@ -33,15 +28,16 @@ public:
 
 private slots:
     void onSetLocation();
-    void onMoveToggled(bool b) const;
 
 private:
+    void setLocationWidget(bool is_local);
+    void updateLocality();
     [[nodiscard]] QString newLocation() const;
 
     Session& session_;
     tr::app::TorrentList::Ids const ids_;
 
     Ui::RelocateDialog ui_ = {};
-
-    static bool move_flag;
+    sigslot::scoped_connection type_changed_connection_;
+    sigslot::scoped_connection stopped_connection_;
 };

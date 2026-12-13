@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <libtransmission/types.h> // tr_torrent_id_t
+
 #include <gtkmm/application.h>
 #include <gtkmm/applicationwindow.h>
 #include <gtkmm/builder.h>
@@ -13,6 +15,7 @@
 #include <glibmm/refptr.h>
 
 #include <memory>
+#include <vector>
 
 namespace tr::app
 {
@@ -20,7 +23,6 @@ class Prefs;
 } // namespace tr::app
 
 class Session;
-class Torrent;
 
 class MainWindow : public Gtk::ApplicationWindow
 {
@@ -44,8 +46,7 @@ public:
         Glib::RefPtr<Session> const& core,
         tr::app::Prefs& prefs);
 
-    void for_each_selected_torrent(std::function<void(Glib::RefPtr<Torrent> const&)> const& callback) const;
-    bool for_each_selected_torrent_until(std::function<bool(Glib::RefPtr<Torrent> const&)> const& callback) const;
+    [[nodiscard]] std::vector<tr_torrent_id_t> get_selected_torrent_ids() const;
 
     void select_all();
     void unselect_all();

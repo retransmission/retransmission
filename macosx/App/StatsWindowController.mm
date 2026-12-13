@@ -193,7 +193,7 @@ static tr_session* fLib = NULL;
                                                            @"This will clear the global statistics displayed by %@."
                                                             " Individual torrent statistics will not be affected.",
                                                            "Stats reset -> message"),
-                                                       @TR_PROJ_APPNAME_CAPITALIZED];
+                                                       @TR_PROJ_APPNAME_TITLECASE];
     alert.alertStyle = NSAlertStyleWarning;
     [alert addButtonWithTitle:NSLocalizedString(@"Reset", "Stats reset -> button")];
     [alert addButtonWithTitle:NSLocalizedString(@"Cancel", "Stats reset -> button")];

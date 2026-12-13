@@ -12,15 +12,17 @@ runs:
   steps:
     - name: Get Build Tools
       shell: pwsh
-      run: |
+      run: | # zizmor: ignore[github-env] sets up later build steps; runs only in unprivileged build jobs
         $RepoRoot = if (Test-Path (Join-Path . 'src/release/windows/main.ps1')) { Join-Path . 'src' } else { (Get-Item .).FullName }
-        $DepsPrefix = (Join-Path (Get-Item .).Root.Name "${{ inputs.arch }}-prefix")
+        $DepsPrefix = (Join-Path (Get-Item .).Root.Name "${env:INPUTS_ARCH}-prefix")
         "REPO_ROOT=${RepoRoot}" | Out-File $Env:GITHUB_ENV -Append
         "DEPS_PREFIX=${DepsPrefix}" | Out-File $Env:GITHUB_ENV -Append
         (Join-Path $DepsPrefix bin) | Out-File $Env:GITHUB_PATH -Append
 
         # the preinstalled OpenSSL would shadow the built one at configure time
         & "C:\Program Files\OpenSSL\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- | Out-Host
+      env:
+        INPUTS_ARCH: ${{ inputs.arch }}
     - name: Get Cache Key
       id: cache-key
       shell: pwsh
@@ -30,16 +32,19 @@ runs:
             exit 1
         }
         try {
-            $DepsHash = & (Join-Path $Env:REPO_ROOT release windows main.ps1) -Mode DepsHash -BuildArch ${{ inputs.arch }} -BuildPart ${{ inputs.type }}
+            $DepsHash = & (Join-Path $Env:REPO_ROOT release windows main.ps1) -Mode DepsHash -BuildArch $env:INPUTS_ARCH -BuildPart $env:INPUTS_TYPE
             # The janitor retires old generations by matching "-$CACHE_SCHEMA-",
             # so the schema needs a dash on either side of it.
-            "key=win-deps-${{ inputs.arch }}-${{ inputs.type }}-${Env:CACHE_SCHEMA}-${DepsHash}" | Out-File $Env:GITHUB_OUTPUT -Append
+            "key=win-deps-${env:INPUTS_ARCH}-${env:INPUTS_TYPE}-${Env:CACHE_SCHEMA}-${DepsHash}" | Out-File $Env:GITHUB_OUTPUT -Append
         } catch {
             Write-Error ("{1}{0}{2}{0}{3}" -f [Environment]::NewLine, $_.ToString(), $_.InvocationInfo.PositionMessage, $_.ScriptStackTrace) -ErrorAction Continue
             exit 1
         }
+      env:
+        INPUTS_ARCH: ${{ inputs.arch }}
+        INPUTS_TYPE: ${{ inputs.type }}
     - name: Restore Cache
-      uses: actions/cache/restore@v5
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       id: restore-cache
       with:
         path: ${{ env.DEPS_PREFIX }}
@@ -53,14 +58,17 @@ runs:
           nasm
         $Env:PATH = "$(Join-Path $Env:ProgramFiles NASM);$Env:PATH"
         try {
-            & (Join-Path $Env:REPO_ROOT release windows main.ps1) -Mode Build -BuildArch ${{ inputs.arch }} -BuildPart ${{ inputs.type }}
+            & (Join-Path $Env:REPO_ROOT release windows main.ps1) -Mode Build -BuildArch $env:INPUTS_ARCH -BuildPart $env:INPUTS_TYPE
         } catch {
             Write-Error ("{1}{0}{2}{0}{3}" -f [Environment]::NewLine, $_.ToString(), $_.InvocationInfo.PositionMessage, $_.ScriptStackTrace) -ErrorAction Continue
             exit 1
         }
+      env:
+        INPUTS_ARCH: ${{ inputs.arch }}
+        INPUTS_TYPE: ${{ inputs.type }}
     - name: Save Cache
       if: steps.restore-cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v5
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       id: cache
       with:
         path: ${{ env.DEPS_PREFIX }}

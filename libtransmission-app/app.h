@@ -5,10 +5,16 @@
 
 #pragma once
 
+#include <string>
+#include <string_view>
+
 namespace tr::app
 {
 
 // should be called once when starting the app
 void init();
+
+// The user guide's URL for this version, or for `page` in it, e.g. "html/preferences.html"
+[[nodiscard]] std::string help_url(std::string_view page = {});
 
 } // namespace tr::app

@@ -8,16 +8,15 @@
 #include "GtkCompat.h"
 #include "HigWorkarea.h" // GUI_PAD, GUI_PAD_BIG
 #include "IconCache.h"
-#include "PrefsDialog.h"
 #include "Session.h"
 #include "Utils.h"
 
+#include <libtransmission-app/file-tree.h>
+#include <libtransmission-app/open-path.h>
+#include <libtransmission-app/torrent-details.h>
 #include <libtransmission-app/torrent.h>
 
-#include <libtransmission/error.h>
-#include <libtransmission/file-utils.h>
-#include <libtransmission/string-utils.h>
-#include <libtransmission/transmission.h>
+#include <libtransmission/types.h>
 #include <libtransmission/utils.h>
 #include <libtransmission/values.h>
 
@@ -25,9 +24,9 @@
 #include <gtkmm/cellrendererprogress.h>
 #include <gtkmm/cellrenderertext.h>
 #include <gtkmm/cellrenderertoggle.h>
-#include <gtkmm/messagedialog.h>
 #include <gtkmm/treemodel.h>
 #include <gtkmm/treemodelcolumn.h>
+#include <gtkmm/treerowreference.h>
 #include <gtkmm/treeselection.h>
 #include <gtkmm/treestore.h>
 #include <gtkmm/treeview.h>
@@ -35,23 +34,17 @@
 #include <giomm/icon.h>
 
 #include <glibmm/i18n.h>
-#include <glibmm/main.h>
 #include <glibmm/markup.h>
-#include <glibmm/miscutils.h>
-#include <glibmm/nodetree.h>
 
 #include <fmt/format.h>
 
 #include <algorithm>
 #include <cmath> // std::lround()
+#include <cstdint>
 #include <memory>
 #include <optional>
-#include <queue>
 #include <span>
-#include <stack>
 #include <string>
-#include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -60,12 +53,7 @@ using namespace std::literals;
 namespace
 {
 
-enum : uint16_t {
-    /* these two fields could be any number at all so long as they're not
-     * TR_PRI_LOW, TR_PRI_NORMAL, TR_PRI_HIGH, true, or false */
-    NOT_SET = 1000,
-    MIXED = 1001,
-};
+using tr::app::FileTree;
 
 class FileModelColumns : public Gtk::TreeModelColumnRecord
 {
@@ -78,10 +66,9 @@ public:
         add(prog);
         add(prog_str);
         add(prog_key);
-        add(index);
+        add(id);
         add(size);
         add(size_str);
-        add(have);
         add(priority);
         add(enabled);
     }
@@ -91,79 +78,92 @@ public:
     Gtk::TreeModelColumn<Glib::ustring> label_esc;
     Gtk::TreeModelColumn<int> prog;
     Gtk::TreeModelColumn<Glib::ustring> prog_str;
-    Gtk::TreeModelColumn<int> prog_key; // progress in 0.01% steps for sorting and change checks; -1 before the first refresh
-    Gtk::TreeModelColumn<unsigned int> index;
+    Gtk::TreeModelColumn<int> prog_key; // progress in 0.01% steps, for sorting and change checks
+    Gtk::TreeModelColumn<FileTree::Id> id; // the row's `FileTree` node
     Gtk::TreeModelColumn<uint64_t> size;
     Gtk::TreeModelColumn<Glib::ustring> size_str;
-    Gtk::TreeModelColumn<uint64_t> have;
-    Gtk::TreeModelColumn<int> priority;
-    Gtk::TreeModelColumn<int> enabled;
+    Gtk::TreeModelColumn<int> priority; // `FileTree::priority_rank()`
+    Gtk::TreeModelColumn<int> enabled; // `FileTree::wanted_rank()`
 };
 
 FileModelColumns const file_cols;
 
-// the files of a live torrent, or of a preview's
-class FileSource
+// shows `node`'s name in `iter`'s row; a file's icon follows its name's type
+void show_row_name(Gtk::TreeModel::iterator const& iter, FileTree::Node const& node)
 {
-public:
-    explicit FileSource(tr_torrent* const tor) noexcept
-        : tor_{ tor }
+    auto const label = Glib::ustring{ node.name };
+    auto const mime_type = node.is_folder() ? DirectoryMimeType : tr_get_mime_type_for_filename(node.name);
+    (*iter)[file_cols.label] = label;
+    (*iter)[file_cols.label_esc] = Glib::Markup::escape_text(label);
+    (*iter)[file_cols.icon] = gtr_get_mime_type_icon(mime_type);
+}
+
+// a row's size, progress, wanted and priority, as its sortable columns hold them
+struct RowValues {
+    uint64_t size = 0U;
+    int prog_key = 0;
+    int enabled = 0;
+    int priority = 0;
+
+    [[nodiscard]] static RowValues of(FileTree::Node const& node) noexcept
     {
+        return {
+            .size = node.size,
+            // Percent compares at 0.01%, so equal keys display the same
+            .prog_key = static_cast<int>(std::lround(node.progress().to_fraction() * 10'000)),
+            .enabled = FileTree::wanted_rank(node.wanted),
+            .priority = FileTree::priority_rank(node.priority),
+        };
     }
 
-    explicit FileSource(std::vector<tr::app::TorrentFile>& preview) noexcept
-        : preview_{ &preview }
+    [[nodiscard]] static RowValues of(Gtk::TreeModel::iterator const& iter)
     {
+        return {
+            .size = iter->get_value(file_cols.size),
+            .prog_key = iter->get_value(file_cols.prog_key),
+            .enabled = iter->get_value(file_cols.enabled),
+            .priority = iter->get_value(file_cols.priority),
+        };
     }
 
-    [[nodiscard]] tr_file_index_t size() const
+    // whether `that` has another value in the column that sorts the rows
+    [[nodiscard]] bool sorts_apart_from(RowValues const& that, int const sort_column_id) const noexcept
     {
-        return tor_ != nullptr ? tr_torrentFileCount(tor_) : static_cast<tr_file_index_t>(std::size(*preview_));
+        return (sort_column_id == file_cols.size.index() && size != that.size) ||
+            (sort_column_id == file_cols.prog_key.index() && prog_key != that.prog_key) ||
+            (sort_column_id == file_cols.enabled.index() && enabled != that.enabled) ||
+            (sort_column_id == file_cols.priority.index() && priority != that.priority);
     }
-
-    [[nodiscard]] tr_file_view operator[](tr_file_index_t const index) const
-    {
-        if (tor_ != nullptr) {
-            return tr_torrentFile(tor_, index);
-        }
-
-        auto const& file = (*preview_)[index];
-        auto view = tr_file_view{};
-        view.name = file.name.c_str();
-        view.have = file.have;
-        view.length = file.size;
-        view.progress = file.progress();
-        view.priority = file.priority;
-        view.wanted = file.wanted;
-        return view;
-    }
-
-    void set_priority(std::span<tr_file_index_t const> const indices, tr_priority_t const priority) const
-    {
-        if (tor_ != nullptr) {
-            tr_torrentSetFilePriorities(tor_, indices, priority);
-        } else {
-            for (auto const index : indices) {
-                (*preview_)[index].priority = priority;
-            }
-        }
-    }
-
-    void set_wanted(std::span<tr_file_index_t const> const indices, bool const wanted) const
-    {
-        if (tor_ != nullptr) {
-            tr_torrentSetFileDLs(tor_, indices, wanted);
-        } else {
-            for (auto const index : indices) {
-                (*preview_)[index].wanted = wanted;
-            }
-        }
-    }
-
-private:
-    tr_torrent* tor_ = nullptr;
-    std::vector<tr::app::TorrentFile>* preview_ = nullptr;
 };
+
+// Shows `node`'s size, progress, wanted and priority in `iter`'s row. With `old`,
+// what the row shows now, sets only the columns that change: each set redraws the row.
+void show_row_values(Gtk::TreeModel::iterator const& iter, FileTree::Node const& node, RowValues const* const old)
+{
+    auto const now = RowValues::of(node);
+
+    if (old == nullptr || now.size != old->size) {
+        (*iter)[file_cols.size] = now.size;
+        (*iter)[file_cols.size_str] = tr_strlsize(now.size);
+    }
+
+    if (old == nullptr || now.prog_key != old->prog_key) {
+        auto const progress = node.progress();
+        (*iter)[file_cols.prog] = static_cast<int>(100 * progress.to_fraction());
+        (*iter)[file_cols.prog_str] = fmt::format(
+            fmt::runtime(_("{percent}%")),
+            fmt::arg("percent", progress.to_whole_string()));
+        (*iter)[file_cols.prog_key] = now.prog_key;
+    }
+
+    if (old == nullptr || now.enabled != old->enabled) {
+        (*iter)[file_cols.enabled] = now.enabled;
+    }
+
+    if (old == nullptr || now.priority != old->priority) {
+        (*iter)[file_cols.priority] = now.priority;
+    }
+}
 
 } // namespace
 
@@ -171,409 +171,122 @@ class FileList::Impl
 {
 public:
     Impl(
-        FileList& widget,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Glib::ustring const& view_name,
         Glib::RefPtr<Session> const& core,
-        tr_torrent_id_t torrent_id);
+        tr::app::TorrentDetails* details);
     Impl(Impl&&) = delete;
     Impl(Impl const&) = delete;
     Impl& operator=(Impl&&) = delete;
     Impl& operator=(Impl const&) = delete;
-    ~Impl();
+    ~Impl() = default;
 
-    void set_torrent(tr_torrent_id_t torrent_id);
+    void update();
     void set_preview(std::vector<tr::app::TorrentFile> files);
-    void reset_torrent();
+    void clear();
 
-    [[nodiscard]] std::span<tr::app::TorrentFile const> preview_files() const
+    [[nodiscard]] std::span<tr::app::TorrentFile const> preview_files() const noexcept
     {
-        return preview_ ? std::span<tr::app::TorrentFile const>{ *preview_ } : std::span<tr::app::TorrentFile const>{};
+        if (details_ != nullptr) {
+            return {};
+        }
+
+        return tree_.files();
     }
 
 private:
-    void clearData();
-    void refresh();
+    // shows `tree_`'s new values in the rows that `ids` name
+    void show_values(std::span<FileTree::Id const> ids);
 
-    // the live torrent's or the preview's files; nullopt if the torrent is gone
-    [[nodiscard]] std::optional<FileSource> file_source();
-
-    // rebuilds the model from `file_source()`
+    // rebuilds the model from `tree_`
     void build_store();
-    void show_preview_columns(bool preview);
+
+    void set_wanted(std::vector<tr_file_index_t> const& files, bool wanted);
+    void set_priority(std::vector<tr_file_index_t> const& files, tr_priority_t priority);
+
+    // the details dialog's one torrent; nullptr while it shows several, or in a preview
+    [[nodiscard]] tr::app::Torrent const* torrent() const noexcept
+    {
+        return details_ != nullptr ? details_->single_torrent() : nullptr;
+    }
 
     bool getAndSelectEventPath(double view_x, double view_y, Gtk::TreeViewColumn*& col, Gtk::TreeModel::Path& path);
 
     [[nodiscard]] std::vector<tr_file_index_t> getActiveFilesForPath(Gtk::TreeModel::Path const& path) const;
-    [[nodiscard]] std::vector<tr_file_index_t> getSelectedFilesAndDescendants() const;
-    [[nodiscard]] std::vector<tr_file_index_t> getSubtree(Gtk::TreeModel::Path const& path) const;
 
     bool onViewButtonPressed(guint button, TrGdkModifierType state, double view_x, double view_y);
     bool onViewPathToggled(Gtk::TreeViewColumn* col, Gtk::TreeModel::Path const& path);
     void onRowActivated(Gtk::TreeModel::Path const& path, Gtk::TreeViewColumn* col);
-    void cell_edited_callback(Glib::ustring const& path_string, Glib::ustring const& newname);
-    void on_rename_done(Glib::ustring const& path_string, Glib::ustring const& newname, tr_error const& error);
-    void on_rename_done_idle(Glib::ustring const& path_string, Glib::ustring const& newname, tr_error const& error);
+    void cell_edited_callback(Glib::ustring const& newname);
 
 private:
-    FileList& widget_;
-
     Glib::RefPtr<Session> const core_;
-    // GtkWidget* top_ = nullptr; // == widget_
+
+    // the details dialog's, which sends a live torrent's edits; nullptr in an add
+    // dialog, whose list previews a torrent that the session doesn't have yet
+    tr::app::TorrentDetails* const details_;
+
     Gtk::TreeView* view_ = nullptr;
     Glib::RefPtr<Gtk::TreeStore> store_;
-    Gtk::CellRendererText* name_renderer_ = nullptr;
-    Gtk::TreeViewColumn* progress_column_ = nullptr;
-    tr_torrent_id_t torrent_id_ = {};
-    // set while previewing, when `torrent_id_` names no torrent
-    std::optional<std::vector<tr::app::TorrentFile>> preview_;
-    sigc::connection timeout_tag_;
-    std::queue<sigc::connection> rename_done_tags_;
+    std::vector<Gtk::TreeModel::iterator> rows_; // `store_`'s rows, by `FileTree` Id; a re-sort keeps them valid
+
+    // The row whose name the user is editing. It follows the row as a resort moves it,
+    // e.g. when a rename's re-fetch relabels another row; the edit's path would not.
+    Gtk::TreeRowReference editing_row_;
+
+    // The shown files: a preview's, which hold the user's choices, or a copy of a
+    // live torrent's, which shows the user's edits before the session answers them.
+    FileTree tree_;
 };
 
-void FileList::Impl::clearData()
+void FileList::Impl::show_values(std::span<FileTree::Id const> const ids)
 {
-    torrent_id_ = -1;
-    preview_.reset();
-
-    timeout_tag_.disconnect();
-}
-
-FileList::Impl::~Impl()
-{
-    while (!rename_done_tags_.empty()) {
-        rename_done_tags_.front().disconnect();
-        rename_done_tags_.pop();
-    }
-
-    clearData();
-}
-
-/***
-****
-***/
-
-namespace
-{
-
-struct RefreshData {
+    auto order = TR_GTK_SORT_TYPE(ASCENDING);
     int sort_column_id = 0;
-    bool resort_needed = false;
-    FileSource files;
-};
+    store_->get_sort_column_id(sort_column_id, order);
 
-bool refreshFilesForeach(
-    Glib::RefPtr<Gtk::TreeStore> const& store,
-    Gtk::TreeModel::iterator const& iter,
-    RefreshData& refresh_data)
-{
-    bool const is_file = iter->children().empty();
-
-    auto const old_enabled = iter->get_value(file_cols.enabled);
-    auto const old_have = iter->get_value(file_cols.have);
-    auto const old_priority = iter->get_value(file_cols.priority);
-    auto const old_prog_key = iter->get_value(file_cols.prog_key);
-    auto const old_size = iter->get_value(file_cols.size);
-
-    auto new_enabled = int{};
-    auto new_have = decltype(old_have){};
-    auto new_priority = int{};
-    auto new_percent = tr::Values::Percent{};
-    auto new_size = decltype(old_size){};
-
-    if (is_file) {
-        auto const index = iter->get_value(file_cols.index);
-        auto const file = refresh_data.files[index];
-
-        new_enabled = static_cast<int>(file.wanted);
-        new_priority = int{ file.priority };
-        new_have = file.have;
-        new_size = file.length;
-        new_percent = file.progress;
-    } else {
-        new_enabled = NOT_SET;
-        new_priority = NOT_SET;
-
-        /* since gtk_tree_model_foreach() is depth-first, we can
-         * get the `sub' info by walking the immediate children */
-
-        for (auto const& child : iter->children()) {
-            auto const child_size = child[file_cols.size];
-            auto const child_have = child[file_cols.have];
-            auto const child_priority = child[file_cols.priority];
-            auto const child_enabled = child[file_cols.enabled];
-
-            if (child_enabled != static_cast<int>(false) && (child_enabled != NOT_SET)) {
-                new_size += child_size;
-                new_have += child_have;
-            }
-
-            if (new_enabled == NOT_SET) {
-                new_enabled = child_enabled;
-            } else if (new_enabled != child_enabled) {
-                new_enabled = MIXED;
-            }
-
-            if (new_priority == NOT_SET) {
-                new_priority = child_priority;
-            } else if (new_priority != child_priority) {
-                new_priority = MIXED;
-            }
-        }
-
-        new_percent = tr::Values::Percent{ new_have, new_size };
-    }
-
-    // Percent compares at 0.01%, so equal keys display the same
-    auto const new_prog_key = static_cast<int>(std::lround(new_percent.to_fraction() * 10'000));
-
-    if (!refresh_data.resort_needed &&
-        ((refresh_data.sort_column_id == file_cols.priority.index() && new_priority != old_priority) ||
-         (refresh_data.sort_column_id == file_cols.enabled.index() && new_enabled != old_enabled) ||
-         (refresh_data.sort_column_id == file_cols.prog_key.index() && new_prog_key != old_prog_key))) {
-        /* Changing a value in the sort column can trigger a resort
-         * which breaks this foreach () call. (See #3529)
-         * As a workaround: if that's about to happen, temporarily disable
-         * sorting until we finish walking the tree. */
-        refresh_data.resort_needed = true;
-
-        store->set_sort_column(GTK_TREE_SORTABLE_UNSORTED_SORT_COLUMN_ID, TR_GTK_SORT_TYPE(ASCENDING));
-    }
-
-    if (new_enabled != old_enabled) {
-        (*iter)[file_cols.enabled] = new_enabled;
-    }
-
-    if (new_priority != old_priority) {
-        (*iter)[file_cols.priority] = new_priority;
-    }
-
-    if (new_size != old_size) {
-        (*iter)[file_cols.size] = new_size;
-        (*iter)[file_cols.size_str] = tr_strlsize(new_size);
-    }
-
-    if (new_have != old_have) {
-        (*iter)[file_cols.have] = new_have;
-    }
-
-    if (new_prog_key != old_prog_key) {
-        (*iter)[file_cols.prog] = static_cast<int>(100 * new_percent.to_fraction());
-        (*iter)[file_cols.prog_str] = fmt::format(
-            fmt::runtime(_("{percent}%")),
-            fmt::arg("percent", new_percent.to_whole_string()));
-        (*iter)[file_cols.prog_key] = new_prog_key;
-    }
-
-    return false; /* keep walking */
-}
-
-void gtr_tree_model_foreach_postorder(Glib::RefPtr<Gtk::TreeModel> const& model, Gtk::TreeModel::SlotForeachIter const& func)
-{
-    auto items = std::stack<Gtk::TreeModel::iterator>();
-    if (auto const root_child_it = model->children().begin(); root_child_it) {
-        items.push(root_child_it);
-    }
-
-    while (!items.empty()) {
-        while (items.top()) {
-            if (auto const child_it = items.top()->children().begin(); child_it) {
-                items.push(child_it);
-            } else {
-                func(items.top()++);
-            }
-        }
-
-        items.pop();
-
-        if (!items.empty()) {
-            func(items.top()++);
-        }
-    }
-}
-
-} // namespace
-
-std::optional<FileSource> FileList::Impl::file_source()
-{
-    if (preview_) {
-        return FileSource{ *preview_ };
-    }
-
-    if (auto* const tor = core_->find_torrent(torrent_id_); tor != nullptr) {
-        return FileSource{ tor };
-    }
-
-    return {};
-}
-
-void FileList::Impl::refresh()
-{
-    if (auto const files = file_source(); !files) {
-        widget_.clear();
-    } else {
-        Gtk::SortType order = TR_GTK_SORT_TYPE(ASCENDING);
-        int sort_column_id = 0;
-        store_->get_sort_column_id(sort_column_id, order);
-
-        RefreshData refresh_data{ .sort_column_id = sort_column_id, .resort_needed = false, .files = *files };
-        gtr_tree_model_foreach_postorder(store_, [this, &refresh_data](Gtk::TreeModel::iterator const& iter) {
-            return refreshFilesForeach(store_, iter, refresh_data);
-        });
-
-        if (refresh_data.resort_needed) {
-            store_->set_sort_column(sort_column_id, order);
-        }
-    }
-}
-
-/***
-****
-***/
-
-namespace
-{
-
-bool getSelectedFilesForeach(
-    Gtk::TreeModel::iterator const& iter,
-    Glib::RefPtr<Gtk::TreeSelection> const& sel,
-    std::vector<tr_file_index_t>& indexBuf)
-{
-    if (bool const is_file = iter->children().empty(); is_file) {
-        /* active means: if it's selected or any ancestor is selected */
-        bool is_active = sel->is_selected(iter);
-
-        if (!is_active) {
-            for (auto walk = iter->parent(); !is_active && walk; walk = walk->parent()) {
-                is_active = sel->is_selected(walk);
-            }
-        }
-
-        if (is_active) {
-            indexBuf.push_back(iter->get_value(file_cols.index));
-        }
-    }
-
-    return false; /* keep walking */
-}
-
-} // namespace
-
-std::vector<tr_file_index_t> FileList::Impl::getSelectedFilesAndDescendants() const
-{
-    auto const sel = view_->get_selection();
-    std::vector<tr_file_index_t> indexBuf;
-    store_->foreach_iter(
-        [&sel, &indexBuf](Gtk::TreeModel::iterator const& iter) { return getSelectedFilesForeach(iter, sel, indexBuf); });
-    return indexBuf;
-}
-
-namespace
-{
-
-bool getSubtreeForeach(
-    Gtk::TreeModel::Path const& path,
-    Gtk::TreeModel::iterator const& iter,
-    Gtk::TreeModel::Path const& subtree_path,
-    std::vector<tr_file_index_t>& indexBuf)
-{
-    if (bool const is_file = iter->children().empty(); is_file && (path == subtree_path || path.is_descendant(subtree_path))) {
-        indexBuf.push_back(iter->get_value(file_cols.index));
-    }
-
-    return false; /* keep walking */
-}
-
-} // namespace
-
-std::vector<tr_file_index_t> FileList::Impl::getSubtree(Gtk::TreeModel::Path const& subtree_path) const
-{
-    std::vector<tr_file_index_t> indexBuf;
-    store_->foreach ([&subtree_path, &indexBuf](Gtk::TreeModel::Path const& path, Gtk::TreeModel::iterator const& iter) {
-        return getSubtreeForeach(path, iter, subtree_path, indexBuf);
+    auto const resort = std::ranges::any_of(ids, [this, sort_column_id](FileTree::Id const id) {
+        return RowValues::of(tree_.node(id)).sorts_apart_from(RowValues::of(rows_[id]), sort_column_id);
     });
-    return indexBuf;
+
+    // A new value in the sort column moves its row with a scan of its
+    // siblings, so the rows sort once instead.
+    if (resort) {
+        store_->set_sort_column(GTK_TREE_SORTABLE_UNSORTED_SORT_COLUMN_ID, TR_GTK_SORT_TYPE(ASCENDING));
+    }
+
+    for (auto const id : ids) {
+        auto const old = RowValues::of(rows_[id]);
+        show_row_values(rows_[id], tree_.node(id), &old);
+    }
+
+    if (resort) {
+        store_->set_sort_column(sort_column_id, order);
+    }
 }
 
-/* if `path' is a selected row, all selected rows are returned.
- * otherwise, only the row indicated by `path' is returned.
- * this is for toggling all the selected rows' states in a batch.
- *
- * indexBuf should be large enough to hold tr_inf.fileCount files.
- */
+// If `path` is a selected row, the files at or below each selected row;
+// else the files at or below `path`. A click edits the selection as a batch.
 std::vector<tr_file_index_t> FileList::Impl::getActiveFilesForPath(Gtk::TreeModel::Path const& path) const
 {
-    if (view_->get_selection()->is_selected(path)) {
-        /* clicked in a selected row... use the current selection */
-        return getSelectedFilesAndDescendants();
+    auto paths = std::vector<Gtk::TreeModel::Path>{ path };
+    if (auto const sel = view_->get_selection(); sel->is_selected(path)) {
+        paths = sel->get_selected_rows();
     }
 
-    /* clicked OUTSIDE of the selected row... just use the clicked row */
-    return getSubtree(path);
-}
-
-/***
-****
-***/
-
-void FileList::clear()
-{
-    impl_->reset_torrent();
-}
-
-namespace
-{
-
-struct build_data {
-    FileSource const* files = nullptr;
-    Gtk::TreeStore::iterator iter;
-    Glib::RefPtr<Gtk::TreeStore> store;
-};
-
-struct row_struct {
-    uint64_t length = 0;
-    Glib::ustring name;
-    int index = 0;
-};
-
-using FileRowNode = Glib::NodeTree<row_struct>;
-
-// NOLINTNEXTLINE(misc-const-correctness)
-void buildTree(FileRowNode& node, build_data& build)
-{
-    auto const& child_data = node.data();
-    bool const isLeaf = node.child_count() == 0;
-
-    auto const mime_type = isLeaf ? tr_get_mime_type_for_filename(child_data.name.raw()) : DirectoryMimeType;
-    auto const icon = gtr_get_mime_type_icon(mime_type);
-    auto const file = isLeaf ? (*build.files)[child_data.index] : tr_file_view{};
-    int const priority = isLeaf ? file.priority : 0;
-    bool const enabled = isLeaf ? file.wanted : true;
-    auto const name_esc = Glib::Markup::escape_text(child_data.name);
-
-    auto const child_iter = build.store->prepend(build.iter->children());
-    (*child_iter)[file_cols.index] = child_data.index;
-    (*child_iter)[file_cols.label] = child_data.name;
-    (*child_iter)[file_cols.label_esc] = name_esc;
-    (*child_iter)[file_cols.size] = child_data.length;
-    (*child_iter)[file_cols.size_str] = tr_strlsize(child_data.length);
-    (*child_iter)[file_cols.icon] = icon;
-    (*child_iter)[file_cols.priority] = priority;
-    (*child_iter)[file_cols.enabled] = static_cast<int>(enabled);
-    (*child_iter)[file_cols.prog_key] = -1;
-
-    if (!isLeaf) {
-        build_data b = build;
-        b.iter = child_iter;
-        node.foreach ([&b](auto& child_node) { buildTree(child_node, b); }, TR_GLIB_NODE_TREE_TRAVERSE_FLAGS(FileRowNode, ALL));
+    auto rows = std::vector<FileTree::Id>{};
+    for (auto const& row_path : paths) {
+        if (auto const iter = store_->get_iter(row_path); iter) {
+            rows.push_back(iter->get_value(file_cols.id));
+        }
     }
+
+    return tree_.files_under(rows);
 }
 
-} // namespace
-
-void FileList::set_torrent(tr_torrent_id_t torrent_id)
+void FileList::update()
 {
-    impl_->set_torrent(torrent_id);
+    impl_->update();
 }
 
 void FileList::set_preview(std::vector<tr::app::TorrentFile> files)
@@ -581,101 +294,70 @@ void FileList::set_preview(std::vector<tr::app::TorrentFile> files)
     impl_->set_preview(std::move(files));
 }
 
-std::span<tr::app::TorrentFile const> FileList::preview_files() const
+void FileList::clear()
+{
+    impl_->clear();
+}
+
+std::span<tr::app::TorrentFile const> FileList::preview_files() const noexcept
 {
     return impl_->preview_files();
 }
 
-namespace
+void FileList::Impl::update()
 {
-struct PairHash {
-    template<typename T1, typename T2>
-    auto operator()(std::pair<T1, T2> const& pair) const
-    {
-        return std::hash<T1>{}(pair.first) ^ std::hash<T2>{}(pair.second);
-    }
-};
-} // namespace
-
-void FileList::Impl::set_torrent(tr_torrent_id_t torrent_id)
-{
-    if (!preview_ && torrent_id_ == torrent_id && store_ != nullptr && !store_->children().empty()) {
+    // a preview has no torrent to follow
+    if (details_ == nullptr) {
         return;
     }
 
-    /* unset the old fields */
-    clearData();
-    show_preview_columns(false);
+    auto const* const tor = torrent();
+    auto const files = tor != nullptr ? std::span<tr::app::TorrentFile const>{ tor->files() } :
+                                        std::span<tr::app::TorrentFile const>{};
 
-    torrent_id_ = torrent_id;
-    build_store();
+    // until `clear()`, the rows follow the same torrent's files,
+    // keeping the user's edits until the session answers them
+    if (auto const changes = tree_.update(files, details_->edits_pending()); changes) {
+        for (auto const id : changes->names) {
+            show_row_name(rows_[id], tree_.node(id));
+        }
 
-    if (torrent_id_ > 0) {
-        timeout_tag_ = Glib::signal_timeout().connect_seconds(
-            [this] { return refresh(), true; },
-            SECONDARY_WINDOW_REFRESH_INTERVAL_SECONDS);
+        show_values(changes->values);
+        return;
     }
+
+    tree_ = FileTree{ { std::begin(files), std::end(files) } };
+    build_store();
 }
 
 void FileList::Impl::set_preview(std::vector<tr::app::TorrentFile> files)
 {
-    clearData();
-    show_preview_columns(true);
-
-    preview_ = std::move(files);
+    tree_ = FileTree{ std::move(files) };
     build_store();
 }
 
-void FileList::Impl::show_preview_columns(bool const preview)
+void FileList::Impl::clear()
 {
-    name_renderer_->property_editable() = !preview;
-    progress_column_->set_visible(!preview);
+    tree_ = FileTree{};
+    build_store();
 }
 
 void FileList::Impl::build_store()
 {
-    /* instantiate the model */
     store_ = Gtk::TreeStore::create(file_cols);
+    editing_row_ = {};
 
-    /* populate the model */
-    if (auto const files = file_source()) {
-        // build a GNode tree of the files
-        auto root = FileRowNode{};
-
-        auto nodes = std::unordered_map<std::pair<FileRowNode* /*parent*/, std::string_view>, FileRowNode*, PairHash>{};
-
-        for (tr_file_index_t i = 0, n_files = files->size(); i < n_files; ++i) {
-            auto* parent = &root;
-            auto const file = (*files)[i];
-
-            auto path = std::string_view{ file.name };
-            auto token = std::string_view{};
-            while (tr_strv_sep(&path, &token, '/')) {
-                auto*& node = nodes[std::make_pair(parent, token)];
-
-                if (node == nullptr) {
-                    auto const is_leaf = std::empty(path);
-
-                    node = parent->prepend_data({});
-                    auto& node_data = node->data();
-                    node_data.name = std::string{ token };
-                    node_data.index = is_leaf ? static_cast<int>(i) : -1;
-                    node_data.length = is_leaf ? file.length : 0;
-                }
-
-                parent = node;
-            }
-        }
-
-        // now, add them to the model
-        struct build_data build;
-        build.files = &*files;
-        build.store = store_;
-        root.foreach (
-            [&build](auto& child_node) { buildTree(child_node, build); },
-            TR_GLIB_NODE_TREE_TRAVERSE_FLAGS(FileRowNode, ALL));
-
-        refresh();
+    // A row's parent has a lower Id, so its row is added first. Each row goes
+    // first among its siblings, where adding it and setting its columns skip
+    // a walk over them; the sort below orders the rows.
+    rows_.assign(tree_.size(), {});
+    for (auto id = FileTree::Id{ FileTree::Root + 1U }, n = static_cast<FileTree::Id>(tree_.size()); id < n; ++id) {
+        auto const& node = tree_.node(id);
+        auto const iter = node.parent == FileTree::Root ? store_->prepend() : store_->prepend(rows_[node.parent]->children());
+        (*iter)[file_cols.id] = id;
+        show_row_name(iter, node);
+        show_row_values(iter, node, nullptr);
+        rows_[id] = iter;
     }
 
     view_->set_model(store_);
@@ -684,15 +366,6 @@ void FileList::Impl::build_store()
     store_->set_sort_column(file_cols.label, TR_GTK_SORT_TYPE(ASCENDING));
 
     view_->expand_row(Gtk::TreeModel::Path("0"), false);
-    // view_->expand_all();
-}
-
-void FileList::Impl::reset_torrent()
-{
-    clearData();
-
-    store_ = Gtk::TreeStore::create(file_cols);
-    view_->set_model(store_);
 }
 
 /***
@@ -701,6 +374,13 @@ void FileList::Impl::reset_torrent()
 
 namespace
 {
+
+// whether a click in `col` edits a row's wanted or priority
+[[nodiscard]] bool is_choice_column(Gtk::TreeViewColumn const& col)
+{
+    auto const id = col.get_sort_column_id();
+    return id == file_cols.enabled.index() || id == file_cols.priority.index();
+}
 
 void renderDownload(Gtk::CellRenderer* renderer, Gtk::TreeModel::const_iterator const& iter)
 {
@@ -711,8 +391,8 @@ void renderDownload(Gtk::CellRenderer* renderer, Gtk::TreeModel::const_iterator 
     }
 
     auto const enabled = iter->get_value(file_cols.enabled);
-    toggle_renderer->property_inconsistent() = enabled == MIXED;
-    toggle_renderer->property_active() = enabled == static_cast<int>(true);
+    toggle_renderer->property_inconsistent() = enabled == FileTree::wanted_rank(std::nullopt);
+    toggle_renderer->property_active() = enabled == FileTree::wanted_rank(true);
 }
 
 void renderPriority(Gtk::CellRenderer* renderer, Gtk::TreeModel::const_iterator const& iter)
@@ -725,16 +405,16 @@ void renderPriority(Gtk::CellRenderer* renderer, Gtk::TreeModel::const_iterator 
 
     Glib::ustring text;
 
-    switch (auto const priority = iter->get_value(file_cols.priority); priority) {
-    case TR_PRI_HIGH:
+    switch (iter->get_value(file_cols.priority)) {
+    case FileTree::priority_rank(TR_PRI_HIGH):
         text = _("High");
         break;
 
-    case TR_PRI_NORMAL:
+    case FileTree::priority_rank(TR_PRI_NORMAL):
         text = _("Normal");
         break;
 
-    case TR_PRI_LOW:
+    case FileTree::priority_rank(TR_PRI_LOW):
         text = _("Low");
         break;
 
@@ -746,105 +426,49 @@ void renderPriority(Gtk::CellRenderer* renderer, Gtk::TreeModel::const_iterator 
     text_renderer->property_text() = text;
 }
 
-/* build a filename from tr_torrentGetCurrentDir() + the model's FC_LABELs */
-[[nodiscard]] std::string build_filename(tr_torrent const* tor, Gtk::TreeModel::iterator const& iter)
-{
-    std::vector<std::string> tokens;
-    for (auto child = iter; child; child = child->parent()) {
-        tokens.push_back(child->get_value(file_cols.label));
-    }
-
-    tokens.emplace_back(tr_torrentGetCurrentDir(tor));
-    std::ranges::reverse(tokens);
-    return Glib::build_filename(tokens);
-}
-
-[[nodiscard]] std::optional<std::string> get_filename_to_open(tr_torrent const* tor, Gtk::TreeModel::iterator const& iter)
-{
-    auto file = Gio::File::create_for_path(build_filename(tor, iter));
-
-    // if the selected file is complete, use it
-    if (iter->get_value(file_cols.prog) == 100 && file->query_exists()) {
-        return file->get_path();
-    }
-
-    // use nearest existing ancestor instead
-    for (;;) {
-        file = file->get_parent();
-
-        if (!file) {
-            return {};
-        }
-
-        if (file->query_exists()) {
-            return file->get_path();
-        }
-    }
-}
 } // namespace
 
-void FileList::Impl::onRowActivated(Gtk::TreeModel::Path const& path, Gtk::TreeViewColumn* /*col*/)
+// a folder opens, as a file does
+void FileList::Impl::onRowActivated(Gtk::TreeModel::Path const& path, Gtk::TreeViewColumn* const col)
 {
-    auto const* const tor = core_->find_torrent(torrent_id_);
-    if (tor == nullptr) {
+    // a click in the wanted or priority column edits the row
+    if (col != nullptr && is_choice_column(*col)) {
         return;
     }
 
+    auto const* const tor = torrent();
     auto const iter = store_->get_iter(path);
-    if (!iter) {
+    if (tor == nullptr || !iter) {
         return;
     }
 
-    if (auto const filename = get_filename_to_open(tor, iter); filename) {
+    auto const id = iter->get_value(file_cols.id);
+    if (auto const filename = tr::app::open_path(*core_, *tor, tree_.path(id), tree_.path_kind(id)); filename) {
         gtr_open_file(*filename);
     }
 }
 
 bool FileList::Impl::onViewPathToggled(Gtk::TreeViewColumn* col, Gtk::TreeModel::Path const& path)
 {
-    if (col == nullptr || path.empty()) {
+    if (col == nullptr || path.empty() || !is_choice_column(*col) || (details_ != nullptr && torrent() == nullptr)) {
         return false;
     }
 
-    bool handled = false;
-
-    auto const cid = col->get_sort_column_id();
-    auto const files = file_source();
-
-    if (files && (cid == file_cols.priority.index() || cid == file_cols.enabled.index())) {
-        auto const indexBuf = getActiveFilesForPath(path);
-
-        auto const iter = store_->get_iter(path);
-
-        if (cid == file_cols.priority.index()) {
-            auto const old_priority = iter->get_value(file_cols.priority);
-            auto new_priority = TR_PRI_NORMAL;
-
-            switch (old_priority) {
-            case TR_PRI_NORMAL:
-                new_priority = TR_PRI_HIGH;
-                break;
-
-            case TR_PRI_HIGH:
-                new_priority = TR_PRI_LOW;
-                break;
-
-            default:
-                new_priority = TR_PRI_NORMAL;
-                break;
-            }
-
-            files->set_priority(indexBuf, new_priority);
-        } else {
-            auto const enabled = iter->get_value(file_cols.enabled);
-            files->set_wanted(indexBuf, enabled == static_cast<int>(false));
-        }
-
-        refresh();
-        handled = true;
+    auto const iter = store_->get_iter(path);
+    if (!iter) {
+        return false;
     }
 
-    return handled;
+    auto const& node = tree_.node(iter->get_value(file_cols.id));
+    auto const files = getActiveFilesForPath(path);
+
+    if (col->get_sort_column_id() == file_cols.priority.index()) {
+        set_priority(files, FileTree::next_priority(node.priority));
+    } else {
+        set_wanted(files, FileTree::toggled_wanted(node.wanted));
+    }
+
+    return true;
 }
 
 /**
@@ -882,86 +506,40 @@ bool FileList::Impl::onViewButtonPressed(guint button, TrGdkModifierType state, 
     return handled;
 }
 
-void FileList::Impl::on_rename_done(Glib::ustring const& path_string, Glib::ustring const& newname, tr_error const& error)
+void FileList::Impl::set_wanted(std::vector<tr_file_index_t> const& files, bool const wanted)
 {
-    rename_done_tags_.push(Glib::signal_idle().connect([this, path_string, newname, error] {
-        rename_done_tags_.pop();
-        on_rename_done_idle(path_string, newname, error);
-        return false;
-    }));
-}
-
-void FileList::Impl::on_rename_done_idle(Glib::ustring const& path_string, Glib::ustring const& newname, tr_error const& error)
-{
-    if (!error) {
-        if (auto const iter = store_->get_iter(path_string); iter) {
-            bool const isLeaf = iter->children().empty();
-            auto const mime_type = isLeaf ? tr_get_mime_type_for_filename(newname.raw()) : DirectoryMimeType;
-            auto const icon = gtr_get_mime_type_icon(mime_type);
-
-            (*iter)[file_cols.label] = newname;
-            (*iter)[file_cols.icon] = icon;
-
-            if (!iter->parent()) {
-                core_->fetch_torrent(torrent_id_);
-            }
+    if (auto const edit = tree_.set_wanted(files, wanted); !std::empty(edit.files)) {
+        if (details_ != nullptr) {
+            details_->set_files_wanted(edit.files, wanted);
         }
-    } else {
-        auto w = std::make_shared<Gtk::MessageDialog>(
-            gtr_widget_get_window(widget_),
-            fmt::format(
-                fmt::runtime(_("Couldn't rename '{old_path}' as '{path}': {error} ({error_code})")),
-                fmt::arg("old_path", path_string),
-                fmt::arg("path", newname),
-                fmt::arg("error", error.message()),
-                fmt::arg("error_code", error.code())),
-            false,
-            TR_GTK_MESSAGE_TYPE(ERROR),
-            TR_GTK_BUTTONS_TYPE(CLOSE),
-            true);
-        w->set_secondary_text(_("Please correct the errors and try again."));
-        w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
-        w->show();
+
+        show_values(edit.rows);
     }
 }
 
-void FileList::Impl::cell_edited_callback(Glib::ustring const& path_string, Glib::ustring const& newname)
+void FileList::Impl::set_priority(std::vector<tr_file_index_t> const& files, tr_priority_t const priority)
 {
-    tr_torrent* const tor = core_->find_torrent(torrent_id_);
-
-    if (tor == nullptr) {
-        return;
-    }
-
-    auto iter = store_->get_iter(path_string);
-    if (!iter) {
-        return;
-    }
-
-    /* build oldpath */
-    Glib::ustring oldpath;
-
-    for (;;) {
-        oldpath.insert(0, iter->get_value(file_cols.label));
-
-        iter = iter->parent();
-        if (!iter) {
-            break;
+    if (auto const edit = tree_.set_priority(files, priority); !std::empty(edit.files)) {
+        if (details_ != nullptr) {
+            details_->set_files_priority(edit.files, priority);
         }
 
-        oldpath.insert(0, 1, G_DIR_SEPARATOR);
+        show_values(edit.rows);
+    }
+}
+
+// On success the session's re-fetch brings the new name, and `update()` shows it;
+// `Application` reports a failure.
+void FileList::Impl::cell_edited_callback(Glib::ustring const& newname)
+{
+    auto const row = std::exchange(editing_row_, {});
+    if (torrent() == nullptr || !row.is_valid()) {
+        return;
     }
 
-    /* do the renaming */
-    tr_torrentRenamePath(
-        tor,
-        oldpath.raw(),
-        newname.raw(),
-        [this, path_string, newname](
-            tr_torrent_id_t const /*tor_id*/,
-            std::string_view const /*oldpath*/,
-            std::string_view const /*newname*/,
-            tr_error const& error) { on_rename_done(path_string, newname, error); });
+    if (auto const iter = store_->get_iter(row.get_path()); iter) {
+        core_->rename_torrent_path(details_->ids(), tree_.path(iter->get_value(file_cols.id)), newname.raw());
+    }
 }
 
 FileList::FileList(
@@ -969,20 +547,19 @@ FileList::FileList(
     Glib::RefPtr<Gtk::Builder> const& builder,
     Glib::ustring const& view_name,
     Glib::RefPtr<Session> const& core,
-    tr_torrent_id_t torrent_id)
+    tr::app::TorrentDetails* const details)
     : Gtk::ScrolledWindow(cast_item)
-    , impl_(std::make_unique<Impl>(*this, builder, view_name, core, torrent_id))
+    , impl_(std::make_unique<Impl>(builder, view_name, core, details))
 {
 }
 
 FileList::Impl::Impl(
-    FileList& widget,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Glib::ustring const& view_name,
     Glib::RefPtr<Session> const& core,
-    tr_torrent_id_t torrent_id)
-    : widget_(widget)
-    , core_(core)
+    tr::app::TorrentDetails* const details)
+    : core_(core)
+    , details_(details)
     , view_(gtr_get_widget<Gtk::TreeView>(builder, view_name))
 {
     static constexpr auto FileAndSizeScale = 0.8;
@@ -1018,10 +595,13 @@ FileList::Impl::Impl(
 #endif
         /* add text renderer */
         auto* text_rend = Gtk::make_managed<Gtk::CellRendererText>();
-        name_renderer_ = text_rend;
+        text_rend->property_editable() = details_ != nullptr; // a preview's names are the torrent's own
         text_rend->property_ellipsize() = TR_PANGO_ELLIPSIZE_MODE(END);
         text_rend->property_scale() = FileAndSizeScale;
-        text_rend->signal_edited().connect(sigc::mem_fun(*this, &Impl::cell_edited_callback));
+        text_rend->signal_editing_started().connect([this](Gtk::CellEditable* /*editable*/, Glib::ustring const& path) {
+            editing_row_ = Gtk::TreeRowReference{ store_, Gtk::TreeModel::Path{ path } };
+        });
+        text_rend->signal_edited().connect(sigc::hide<0>(sigc::mem_fun(*this, &Impl::cell_edited_callback)));
         col->pack_start(*text_rend, true);
         col->set_spacing(GUI_PAD_SMALL);
         col->add_attribute(text_rend->property_text(), file_cols.label);
@@ -1051,8 +631,8 @@ FileList::Impl::Impl(
         col->add_attribute(rend->property_value(), file_cols.prog);
         col->set_sizing(TR_GTK_TREE_VIEW_COLUMN_SIZING(FIXED));
         col->set_sort_column(file_cols.prog_key);
+        col->set_visible(details_ != nullptr); // a preview has no progress
         view_->append_column(*col);
-        progress_column_ = col;
     }
 
     {
@@ -1079,7 +659,7 @@ FileList::Impl::Impl(
     /* add tooltip to tree */
     view_->set_tooltip_column(file_cols.label_esc.index());
 
-    set_torrent(torrent_id);
+    build_store();
 }
 
 FileList::~FileList() = default;

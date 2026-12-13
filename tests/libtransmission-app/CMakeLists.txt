@@ -5,29 +5,54 @@ add_executable(libtransmission-app-test)
 target_sources(libtransmission-app-test
 	PRIVATE
 		add-data-test.cc
+		add-prompt-test.cc
+		closing-status-test.cc
 		converter-tests.cc
 		dbus-peer-record-test.cc
+		duration-test.cc
 		favicon-cache-test.cc
+		file-tree-test.cc
+		filter-counts-test.cc
+		free-space-test.cc
 		interop-test.cc
 		keyed-rows-test.cc
+		limit-menu-test.cc
 		mock-rpc-server.h
+		notices-test.cc
+		open-path-test.cc
+		option-field-test.cc
+		option-ranges-test.cc
 		peer-list-test.cc
+		prefs-form-test.cc
 		prefs-test.cc
+		remove-prompt-test.cc
 		rpc-client-test.cc
-		rpc-queue-test.cc
+		rpc-whitelist-test.cc
 		session-poller-test.cc
+		session-source-test.cc
 		session-test.cc
+		sum-test.cc
 		test-fixtures.h
+		torrent-actions-test.cc
+		torrent-creator-test.cc
+		torrent-details-test.cc
 		torrent-filter-test.cc
 		torrent-get-helpers.h
+		torrent-icon-test.cc
+		torrent-info-test.cc
 		torrent-keys-test.cc
 		torrent-list-test.cc
 		torrent-sort-test.cc
+		torrent-status-test.cc
 		torrent-test.cc
+		tracker-edits-test.cc
 		tracker-status-test.cc
+		transfer-stats-test.cc
 		trash-test.cc
 		uniform-value-test.cc
-		watch-dir-test.cc)
+		units-test.cc
+		watch-dir-test.cc
+		window-presence-test.cc)
 
 set_property(
 	TARGET libtransmission-app-test
@@ -41,6 +66,11 @@ target_compile_definitions(libtransmission-app-test
 	PRIVATE
 		-DLIBTRANSMISSION_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/tests/libtransmission/assets"
 		__TRANSMISSION__)
+
+target_compile_options(libtransmission-app-test
+	PRIVATE
+		# session-test.cc has more sections than an MSVC object holds by default
+		$<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
 
 target_link_libraries(libtransmission-app-test
 	PRIVATE

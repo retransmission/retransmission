@@ -7,15 +7,15 @@
 #include "Macros.h"
 #include "Notify.h"
 #include "Prefs.h"
-#include "Transports.h"
 #include "Utils.h"
 
 #include <libtransmission-app/app.h>
 #include <libtransmission-app/interop.h>
+#include <libtransmission-app/prefs-form.h>
 #include <libtransmission-app/startup-coordinator.h>
+#include <libtransmission-app/units.h>
 
 #include <libtransmission/macros.h>
-#include <libtransmission/transmission.h>
 #include <libtransmission/version.h>
 
 #include <gtkmm.h>
@@ -42,7 +42,6 @@
 
 namespace
 {
-auto const* const AppConfigDirName = TR_PROJ_SHARED_CONFIG_DIRNAME;
 auto const* const AppName = MY_NAME;
 
 [[nodiscard]] Glib::OptionEntry create_option_entry(
@@ -83,7 +82,7 @@ int main(int argc, char** argv)
     /* init glib/gtk */
     Gio::init();
     Glib::init();
-    Glib::set_application_name(TR_PROJ_APPNAME_CAPITALIZED);
+    Glib::set_application_name(TR_PROJ_APPNAME_TITLECASE);
 
     /* Workaround "..." */
     Gio::File::create_for_path(".");
@@ -138,20 +137,15 @@ int main(int argc, char** argv)
     }
 
     // init the unit formatters
-    using tr::Values::Config;
-    Config::speed = { Config::Base::Kilo, _("B/s"), _("kB/s"), _("MB/s"), _("GB/s"), _("TB/s") };
-    Config::memory = { Config::Base::Kibi, _("B"), _("KiB"), _("MiB"), _("GiB"), _("TiB") };
-    Config::storage = { Config::Base::Kilo, _("B"), _("kB"), _("MB"), _("GB"), _("TB") };
-    Config::ratio = { .none = Q_("None"), .infinity = gtr_get_unicode_string(GtrUnicode::Inf) };
+    tr::app::set_units(
+        {
+            .speed = { _("B/s"), _("kB/s"), _("MB/s"), _("GB/s"), _("TB/s") },
+            .memory = { _("B"), _("KiB"), _("MiB"), _("GiB"), _("TiB") },
+            .storage = { _("B"), _("kB"), _("MB"), _("GB"), _("TB") },
+            .ratio_none = Q_("None"),
+        });
 
-    /* set up the config dir */
-    if (std::empty(config_dir)) {
-        config_dir = tr::platform::get_default_config_dir(AppConfigDirName);
-    }
-
-    // Spell the dir the way every client does,
-    // so that `-g dir`, `-g dir/` and a symlink to it all name one instance.
-    config_dir = tr::interop::canonical_config_dir_created(config_dir);
+    config_dir = tr::interop::launch_config_dir(config_dir);
 
     // Try to hand this launch to an instance already running on this config dir before starting ourselves.
     // GApplication would forward the arguments if this were a unique application,
@@ -188,7 +182,7 @@ int main(int argc, char** argv)
 
     auto prefs = tr::app::Prefs{ config_dir };
 
-    start_iconified |= prefs.get<bool>(TR_KEY_start_minimized);
+    start_iconified = tr::app::starts_minimized(prefs, start_iconified);
 
     /* init the application for the specified config dir */
     auto app = Application{ config_dir, prefs, start_paused, start_iconified, std::move(startup_coordinator) };

@@ -26,6 +26,7 @@
 #include "libtransmission/types.h"
 #include "libtransmission/variant.h"
 
+#include "libtransmission-app/duration.h"
 #include "libtransmission-app/prefs.h"
 #include "libtransmission-app/torrent.h"
 
@@ -72,6 +73,18 @@ Torrent const* TorrentList::find(tr_sha1_digest_t const& hash) const noexcept
         return entry.torrent->hash();
     });
     return iter != std::end(entries_) ? iter->torrent.get() : nullptr;
+}
+
+std::vector<Torrent const*> TorrentList::find(std::span<tr_torrent_id_t const> const ids) const
+{
+    auto torrents = std::vector<Torrent const*>{};
+    torrents.reserve(std::size(ids));
+    for (auto const id : ids) {
+        if (auto const* const tor = find(id); tor != nullptr) {
+            torrents.push_back(tor);
+        }
+    }
+    return torrents;
 }
 
 // --- update
@@ -264,7 +277,8 @@ void TorrentList::report(std::span<Seen const> const seen, Ids removed, time_t c
         }
 
         // the notification shows the name, so a nameless magnet waits for its name
-        if (!entry.added_reported && tor.has_name() && tor.added_date() != 0 && now - tor.added_date() < AddedWindow) {
+        if (!entry.added_reported && tor.has_name() && tor.added_date() != 0 &&
+            seconds_between(tor.added_date(), now) < AddedWindow) {
             changes.added.push_back(item.id);
             entry.added_reported = true;
         }
@@ -378,6 +392,8 @@ void TorrentList::normalize(Ids& ids)
 void TorrentList::clear()
 {
     TR_ASSERT(!updating_);
+
+    ++generation_;
 
     if (std::empty(entries_)) {
         return;

@@ -13,6 +13,11 @@
 
 #include <memory>
 
+namespace tr::app
+{
+class Prefs;
+} // namespace tr::app
+
 class Session;
 
 class MakeDialog : public Gtk::Dialog
@@ -22,14 +27,18 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Gtk::Window& parent,
-        Glib::RefPtr<Session> const& core);
+        Glib::RefPtr<Session> const& core,
+        tr::app::Prefs& prefs);
     MakeDialog(MakeDialog&&) = delete;
     MakeDialog(MakeDialog const&) = delete;
     MakeDialog& operator=(MakeDialog&&) = delete;
     MakeDialog& operator=(MakeDialog const&) = delete;
     ~MakeDialog() override;
 
-    [[nodiscard]] static std::unique_ptr<MakeDialog> create(Gtk::Window& parent, Glib::RefPtr<Session> const& core);
+    [[nodiscard]] static std::unique_ptr<MakeDialog> create(
+        Gtk::Window& parent,
+        Glib::RefPtr<Session> const& core,
+        tr::app::Prefs& prefs);
 
 private:
     class Impl;

@@ -3,6 +3,7 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -58,6 +59,27 @@ TEST_F(GtkUtilsTest, addKeyReturnsAMagnetLinkThatStillParses)
     EXPECT_TRUE(actual.parseMagnet(gtr_add_key(Gio::File::create_for_commandline_arg(std::string{ Link }))));
     EXPECT_EQ(expected.info_hash(), actual.info_hash());
     EXPECT_EQ(expected.name(), actual.name());
+}
+
+TEST_F(GtkUtilsTest, spinParseNumberReadsANumber)
+{
+    EXPECT_EQ(std::optional{ 42.0 }, gtr_spin_parse_number("42"));
+    EXPECT_EQ(std::optional{ -3.0 }, gtr_spin_parse_number("-3"));
+    EXPECT_EQ(std::optional{ 1.5 }, gtr_spin_parse_number("1.5"));
+    EXPECT_EQ(std::optional{ 7.0 }, gtr_spin_parse_number(" 7 "));
+}
+
+TEST_F(GtkUtilsTest, spinParseNumberReadsTheLocalesDigits)
+{
+    EXPECT_EQ(std::optional{ 42.0 }, gtr_spin_parse_number("\u0664\u0662")); // Arabic-Indic "42"
+    EXPECT_EQ(std::optional{ -42.0 }, gtr_spin_parse_number("-\u0664\u0662"));
+}
+
+TEST_F(GtkUtilsTest, spinParseNumberRejectsTextThatIsNotANumber)
+{
+    for (auto const* const text : { "", " ", "-", "abc", "3o", "1.5x", "\u0664x", "inf", "nan" }) {
+        EXPECT_FALSE(gtr_spin_parse_number(text).has_value()) << text;
+    }
 }
 
 } // namespace

@@ -96,7 +96,6 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "bytes_to_peer"sv, // rpc
     "cache-size-mb"sv, // rpc, tr_session::Settings
     "cache_size_mib"sv, // rpc, tr_session::Settings
-    "cached_reads"sv, // rpc
     "checked_bytes"sv, // rpc
     "clientIsChoked"sv, // rpc
     "clientIsInterested"sv, // rpc
@@ -361,6 +360,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "msg_type"sv, // BT protocol
     "mtimes"sv, // .resume
     "name"sv, // .resume, .torrent, rpc
+    "new_torrent_dialog_dir"sv, // gtk app, qt app
     "nextAnnounceTime"sv, // rpc
     "nextScrapeTime"sv, // rpc
     "next_announce_time"sv, // rpc
@@ -593,6 +593,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "session_id"sv, // rpc
     "session_set"sv, // rpc
     "session_stats"sv, // rpc
+    "session_stats_reset"sv, // rpc
     "show-backup-trackers"sv, // gtk app, qt app
     "show-extra-peer-details"sv, // gtk app, qt app
     "show-filterbar"sv, // gtk app, qt app
@@ -807,7 +808,7 @@ tr_quark tr_quark_new(std::string_view const str)
     auto* perma = new char[len + 1];
     std::copy_n(std::begin(str), len, perma);
     perma[len] = '\0';
-    my_runtime.emplace_back(perma);
+    my_runtime.emplace_back(perma, len);
     return ret;
 }
 

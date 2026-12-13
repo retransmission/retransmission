@@ -2,19 +2,10 @@
 // It may be used under the MIT (SPDX: MIT) license.
 // License text can be found in the licenses/ folder.
 
-#if __has_feature(modules)
 @import UserNotifications;
-
 @import Sparkle;
+@import QuickLookUI;
 @import SystemConfiguration;
-#else
-#import <UserNotifications/UserNotifications.h>
-
-#import <Sparkle/Sparkle.h>
-#import <SystemConfiguration/SystemConfiguration.h>
-#endif
-
-#import <Quartz/Quartz.h>
 
 #include <atomic> /* atomic, atomic_fetch_add_explicit, memory_order_relaxed */
 #include <iterator>
@@ -392,7 +383,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 // they hold the same transfer, or both add the torrent files that appear in one watch folder.
 [[nodiscard]] static BOOL sharesDownloadsWithTransmission()
 {
-    if ([transferHashPrefixes(configFolderURL(TR_PROJ_APPNAME_CAPITALIZED))
+    if ([transferHashPrefixes(configFolderURL(TR_PROJ_APPNAME_TITLECASE))
             intersectsSet:transferHashPrefixes(configFolderURL(kTransmissionAppName))]) {
         return YES;
     }
@@ -454,12 +445,12 @@ static void replaceImportedRPCPassword()
                                        @"%@ can't copy Transmission's remote access password. "
                                         "Until you set a new one in the Remote preferences, remote access refuses every login.",
                                        "Transmission import remote access alert -> message"),
-                                   @TR_PROJ_APPNAME_CAPITALIZED] :
+                                   @TR_PROJ_APPNAME_TITLECASE] :
         [NSString stringWithFormat:NSLocalizedString(
                                        @"%@ can't copy Transmission's remote access password or save a new one, so remote access is off. "
                                         "Set a password in the Remote preferences, then turn remote access back on.",
                                        "Transmission import remote access alert -> message"),
-                                   @TR_PROJ_APPNAME_CAPITALIZED];
+                                   @TR_PROJ_APPNAME_TITLECASE];
     [alert runModal];
 }
 
@@ -501,7 +492,7 @@ static void replaceImportedRPCPassword()
                                                            backing:NSBackingStoreBuffered
                                                              defer:NO];
     window.releasedWhenClosed = NO;
-    window.title = @TR_PROJ_APPNAME_CAPITALIZED;
+    window.title = @TR_PROJ_APPNAME_TITLECASE;
     window.contentView = stack;
     [window setContentSize:stack.fittingSize];
     [window center];
@@ -540,7 +531,7 @@ static void offerToImportFromTransmission()
 {
     // Both folders come from one lookup, so when TRANSMISSION_HOME names a folder for both apps, nothing is copied.
     NSURL* const transmissionFolder = configFolderURL(kTransmissionAppName);
-    NSURL* const configFolder = configFolderURL(TR_PROJ_APPNAME_CAPITALIZED);
+    NSURL* const configFolder = configFolderURL(TR_PROJ_APPNAME_TITLECASE);
 
     // An existing config folder holds this app's own transfers, so it is never replaced.
     BOOL const canCopyTransfers = [transmissionFolder checkResourceIsReachableAndReturnError:nil] &&
@@ -557,9 +548,9 @@ static void offerToImportFromTransmission()
                                            @"%@ can copy your settings and transfers from Transmission. "
                                             "The two apps will share your downloaded files, so run only one at a time.",
                                            "Transmission import alert -> message"),
-                                       @TR_PROJ_APPNAME_CAPITALIZED] :
+                                       @TR_PROJ_APPNAME_TITLECASE] :
             [NSString stringWithFormat:NSLocalizedString(@"%@ can copy your settings from Transmission, but not its transfers.", "Transmission import alert -> message"),
-                                       @TR_PROJ_APPNAME_CAPITALIZED];
+                                       @TR_PROJ_APPNAME_TITLECASE];
         if (isTransmissionRunning()) {
             message = [NSString
                 stringWithFormat:@"%@\n\n%@", message, NSLocalizedString(@"Quit Transmission, then click Import.", "Transmission import alert -> message")];
@@ -625,12 +616,12 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         NSAlert* alert = [[NSAlert alloc] init];
         [alert addButtonWithTitle:NSLocalizedString(@"OK", "Already running alert -> button")];
         alert.messageText = [NSString stringWithFormat:NSLocalizedString(@"%@ is already running.", "Already running alert -> title"),
-                                                       @TR_PROJ_APPNAME_CAPITALIZED];
+                                                       @TR_PROJ_APPNAME_TITLECASE];
         alert.informativeText = [NSString stringWithFormat:NSLocalizedString(
                                                                @"There is already a copy of %@ running. "
                                                                 "This copy cannot be opened until that instance is quit.",
                                                                "Already running alert -> message"),
-                                                           @TR_PROJ_APPNAME_CAPITALIZED];
+                                                           @TR_PROJ_APPNAME_TITLECASE];
         alert.alertStyle = NSAlertStyleCritical;
 
         [alert runModal];
@@ -651,7 +642,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         alert.informativeText = [NSString stringWithFormat:NSLocalizedString(
                                                                @"Quit Transmission before opening %@. The two apps would work on the same downloads.",
                                                                "Transmission running alert -> message"),
-                                                           @TR_PROJ_APPNAME_CAPITALIZED];
+                                                           @TR_PROJ_APPNAME_TITLECASE];
         alert.alertStyle = NSAlertStyleCritical;
 
         [alert runModal];
@@ -707,7 +698,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
         initUnits();
 
-        auto const default_config_dir = tr::platform::get_default_config_dir(TR_PROJ_APPNAME_CAPITALIZED);
+        auto const default_config_dir = tr::platform::get_default_config_dir(TR_PROJ_APPNAME_TITLECASE);
         _fLib = tr_sessionInit(default_config_dir, YES, settings, trashDataFile);
         _fConfigDirectory = @(default_config_dir.c_str());
 
@@ -1325,7 +1316,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         alert.messageText = NSLocalizedString(@"Transmission is running.", "Transmission launched alert -> title");
         alert.informativeText = [NSString
             stringWithFormat:NSLocalizedString(@"%@ will quit, because the two apps would work on the same downloads.", "Transmission launched alert -> message"),
-                             @TR_PROJ_APPNAME_CAPITALIZED];
+                             @TR_PROJ_APPNAME_TITLECASE];
         alert.alertStyle = NSAlertStyleCritical;
 
         // Transmission just opened and is the active app, so the alert stays behind it until the user comes here.

@@ -6,12 +6,14 @@
 #include "FreeSpaceLabel.h"
 
 #include "Session.h"
-#include "Utils.h"
+#include "Timer.h"
 
-#include <libtransmission/file.h>
+#include <libtransmission-app/free-space.h>
+
+#include <libtransmission/values.h>
 
 #include <glibmm/i18n.h>
-#include <glibmm/main.h>
+#include <glibmm/ustring.h>
 
 #include <fmt/format.h>
 
@@ -27,37 +29,39 @@ public:
     Impl(Impl const&) = delete;
     Impl& operator=(Impl&&) = delete;
     Impl& operator=(Impl const&) = delete;
-    ~Impl();
+    ~Impl() = default;
 
     void set_dir(std::string_view dir);
 
 private:
-    bool on_freespace_timer();
+    void update();
 
     FreeSpaceLabel& label_;
     Glib::RefPtr<Session> const core_;
-    std::string dir_;
-    sigc::connection timer_id_;
+    GlibTimerMaker timer_maker_;
+    tr::app::FreeSpace free_space_{ *core_, timer_maker_ };
+    sigslot::scoped_connection changed_connection_;
 };
 
-FreeSpaceLabel::Impl::~Impl()
+void FreeSpaceLabel::Impl::update()
 {
-    timer_id_.disconnect();
-}
+    auto text = Glib::ustring{};
 
-bool FreeSpaceLabel::Impl::on_freespace_timer()
-{
-    if (core_->get_session() == nullptr) {
-        return false;
+    switch (free_space_.status()) {
+    case tr::app::FreeSpace::Status::Known:
+        text = fmt::format(
+            fmt::runtime(_("{disk_space} free")),
+            fmt::arg("disk_space", tr::Values::Storage{ free_space_.bytes(), tr::Values::Storage::Units::Bytes }.to_string()));
+        break;
+    case tr::app::FreeSpace::Status::Failed:
+        text = _("Error");
+        break;
+    case tr::app::FreeSpace::Status::Idle:
+    case tr::app::FreeSpace::Status::Asking:
+        break;
     }
 
-    auto const capacity = tr_sys_path_get_capacity(dir_);
-    auto const text = capacity ?
-        fmt::format(fmt::runtime(_("{disk_space} free")), fmt::arg("disk_space", tr_strlsize(capacity->available))) :
-        _("Error");
-    label_.set_markup(fmt::format("<i>{:s}</i>", text));
-
-    return true;
+    label_.set_markup(std::empty(text) ? std::string{} : fmt::format("<i>{:s}</i>", text.raw()));
 }
 
 FreeSpaceLabel::FreeSpaceLabel(Glib::RefPtr<Session> const& core, std::string_view dir)
@@ -77,13 +81,13 @@ FreeSpaceLabel::FreeSpaceLabel(
 
 FreeSpaceLabel::~FreeSpaceLabel() = default;
 
-FreeSpaceLabel::Impl::Impl(FreeSpaceLabel& label, Glib::RefPtr<Session> const& core, std::string_view dir)
+FreeSpaceLabel::Impl::Impl(FreeSpaceLabel& label, Glib::RefPtr<Session> const& core, std::string_view const dir)
     : label_(label)
     , core_(core)
-    , dir_(dir)
+    , changed_connection_(free_space_.changed.connect_scoped(&Impl::update, this))
 {
-    timer_id_ = Glib::signal_timeout().connect_seconds(sigc::mem_fun(*this, &Impl::on_freespace_timer), 3);
-    on_freespace_timer();
+    set_dir(dir);
+    update();
 }
 
 void FreeSpaceLabel::set_dir(std::string_view dir)
@@ -91,8 +95,7 @@ void FreeSpaceLabel::set_dir(std::string_view dir)
     impl_->set_dir(dir);
 }
 
-void FreeSpaceLabel::Impl::set_dir(std::string_view dir)
+void FreeSpaceLabel::Impl::set_dir(std::string_view const dir)
 {
-    dir_ = dir;
-    on_freespace_timer();
+    free_space_.set_path(dir);
 }

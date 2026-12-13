@@ -26,6 +26,7 @@ public:
 
 private:
     void updateStats();
+    void confirmReset();
 
     Session& session_;
 

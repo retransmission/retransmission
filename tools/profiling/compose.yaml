@@ -1,5 +1,7 @@
 services:
   benchmark:
+    # compose.swarm.yaml runs this image too.
+    image: profiling-benchmark
     build:
       context: ../..
       dockerfile: tools/profiling/Dockerfile

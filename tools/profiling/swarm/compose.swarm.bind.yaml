@@ -1,0 +1,7 @@
+# Puts the swarm rig's library in a host directory instead of RAM.
+volumes:
+  library:
+    driver_opts:
+      type: none
+      device: ${WORK_DIRECTORY:?Set WORK_DIRECTORY to an existing disk-backed directory}
+      o: bind

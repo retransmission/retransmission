@@ -5,7 +5,6 @@
 
 #pragma once
 
-#include <cstddef>
 #include <ctime>
 #include <memory>
 
@@ -18,10 +17,12 @@
 #include <QtWidgets/QMainWindow>
 #include <QtWidgets/QSystemTrayIcon>
 
+#include <libtransmission-app/closing-status.h>
+#include <libtransmission-app/torrent-actions.h>
 #include <libtransmission-app/torrent-list.h>
+#include <libtransmission-app/transfer-stats.h>
 
 #include "Prefs.h"
-#include "Speed.h"
 #include "TorrentFilter.h"
 #include "ui_MainWindow.h"
 
@@ -56,6 +57,9 @@ public:
     // While the session closes, the tray icon says `message` and offers nothing to do.
     void setShuttingDown(QString const& message);
 
+    // Replaces that message with what the close is waiting for.
+    void setClosingStatus(tr::app::ClosingStatus const& status);
+
     [[nodiscard]] constexpr QSystemTrayIcon& trayIcon() noexcept
     {
         return tray_icon_;
@@ -66,31 +70,15 @@ public:
     // compositor may leave the window unfocused. See tr::interop::activation_token().
     void presentWindow(QString const& activation_token = {});
 
+    // Runs `action` on the selected torrents, if the selection enables it.
+    void runTorrentAction(tr::app::TorrentAction action);
+
 public slots:
-    void startAll();
-    void startSelected();
-    void startSelectedNow();
-    void pauseAll();
-    void pauseSelected();
-    void removeSelected();
-    void deleteSelected();
-    void verifySelected();
-    void queueMoveTop();
-    void queueMoveUp();
-    void queueMoveDown();
-    void queueMoveBottom();
-    void reannounceSelected();
-
-    void setToolbarVisible(bool visible);
-    void setFilterbarVisible(bool visible);
-    void setStatusbarVisible(bool visible);
-    void setCompactView(bool visible);
-    void wrongAuthentication();
-
     void openSession();
 
 protected:
     // QWidget
+    void closeEvent(QCloseEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dropEvent(QDropEvent* event) override;
@@ -100,33 +88,26 @@ protected:
 
 private slots:
     void addTorrents(QStringList const& filenames);
-    void copyMagnetLinkToClipboard();
-    void dataReadProgress();
-    void dataSendProgress();
     void newTorrent();
-    void onNetworkResponse(bool is_network_error, QString const& message);
+    void onNetworkResponse();
     void onRefreshTimer();
     void onSortModeChanged(QAction const* action);
     void onStatsModeChanged(QAction const* action);
     void openAbout();
     void openDonate() const;
-    void openFolder();
     void openHelp() const;
     void openPreferences();
-    void openProperties();
     void openStats();
     void openTorrent();
     void openURL();
     void refreshPref(tr_quark key);
-    void removeTorrents(bool delete_files);
-    void setLocation();
-    void setSortAscendingPref(bool b);
     void toggleSpeedMode();
-    void toggleWindows(bool do_show);
+    void toggleWindow();
     void trayActivated(QSystemTrayIcon::ActivationReason reason);
 
 private:
-    [[nodiscard]] tr::app::TorrentList::Ids getSelectedTorrents(bool with_metadata_only = false) const;
+    [[nodiscard]] tr::app::TorrentList::Ids getSelectedTorrents() const;
+    void removeTorrents(tr::app::TorrentList::Ids ids, bool delete_files);
     void updateNetworkLabel();
     void refreshSoon(int fields);
 
@@ -160,31 +141,13 @@ private:
     TorrentFilter filter_model_;
     TorrentDelegate* torrent_delegate_ = {};
     TorrentDelegateMin* torrent_delegate_min_ = {};
-    time_t last_send_time_ = {};
-    time_t last_read_time_ = {};
     QTimer network_timer_;
-    bool network_error_ = {};
-    QAction* dlimit_off_action_ = {};
-    QAction* dlimit_on_action_ = {};
-    QAction* ulimit_off_action_ = {};
-    QAction* ulimit_on_action_ = {};
-    QAction* ratio_off_action_ = {};
-    QAction* ratio_on_action_ = {};
     QWidget* filter_bar_ = {};
     QAction* alt_speed_action_ = {};
-    QString error_message_;
     bool auto_add_clipboard_links_ = {};
     QStringList clipboard_processed_keys_;
 
     QString const show_options_checkbox_name_ = QStringLiteral("show-options-checkbox");
-
-    struct TransferStats {
-        Speed speed_up;
-        Speed speed_down;
-        size_t peers_sending = 0;
-        size_t peers_receiving = 0;
-    };
-    [[nodiscard]] TransferStats getTransferStats() const;
 
     static constexpr auto RefreshTitle = 1 << 0;
     static constexpr auto RefreshStatusBar = 1 << 1;
@@ -196,12 +159,16 @@ private:
     QTimer refresh_timer_;
     sigslot::scoped_connection stats_connection_;
     sigslot::scoped_connection source_changed_connection_;
+    sigslot::scoped_connection credentials_rejected_connection_;
+    sigslot::scoped_connection stopped_connection_;
+    sigslot::scoped_connection type_changed_connection_;
 
     void onSessionSourceChanged();
+    void refreshDaemonIndicators();
     void refreshActionSensitivity();
     void refreshIcons();
-    void refreshStatusBar(TransferStats const& stats);
+    void refreshStatusBar(tr::app::TransferStats const& stats);
     void refreshTitle();
     void refreshTorrentViewHeader();
-    void refreshTrayIcon(TransferStats const& stats);
+    void refreshTrayIcon(tr::app::TransferStats const& stats);
 };

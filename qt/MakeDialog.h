@@ -7,12 +7,14 @@
 
 #include <optional>
 
-#include <libtransmission/makemeta.h>
+#include <libtransmission-app/torrent-creator.h>
 
 #include "BaseDialog.h"
+#include "Timer.h"
 #include "ui_MakeDialog.h"
 
 class QAbstractButton;
+class Prefs;
 class Session;
 
 class MakeDialog : public BaseDialog
@@ -20,7 +22,7 @@ class MakeDialog : public BaseDialog
     Q_OBJECT
 
 public:
-    explicit MakeDialog(Session& session, QWidget* parent = nullptr);
+    MakeDialog(Session& session, Prefs& prefs, QWidget* parent = nullptr);
     ~MakeDialog() override = default;
     MakeDialog(MakeDialog&&) = delete;
     MakeDialog(MakeDialog const&) = delete;
@@ -40,9 +42,12 @@ private slots:
 private:
     [[nodiscard]] QString getSource() const;
     void updatePiecesLabel();
+
     Session& session_;
+    Prefs& prefs_;
 
     Ui::MakeDialog ui_ = {};
 
-    std::optional<tr_metainfo_builder> builder_;
+    QtTimerMaker timer_maker_;
+    std::optional<tr::app::TorrentCreator> creator_;
 };

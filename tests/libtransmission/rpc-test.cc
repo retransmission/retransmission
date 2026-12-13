@@ -374,7 +374,7 @@ TEST_F(RpcTest, idAsync)
 
         // cleanup
         tr_torrentRemove(tor, false);
-        EXPECT_TRUE(waitFor([this] { return std::empty(session_->torrents()); }, 5s));
+        EXPECT_TRUE(waitForInSessionThread([this] { return std::empty(session_->torrents()); }, 5000));
     }
 }
 
@@ -850,6 +850,21 @@ TEST_F(RpcTest, torrentGetOmitsATorrentWhoseRemovalIsPending)
     EXPECT_TRUE(std::empty(torrentGetFirst(session_, { TR_KEY_id })));
 }
 
+// the response may outlive the torrent it describes
+TEST_F(RpcTest, torrentGetHashStringOutlivesItsTorrent)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::NoFiles);
+    ASSERT_NE(nullptr, tor);
+    auto const id = tr_torrentId(tor);
+    auto const expected = std::string{ tor->info_hash_string().sv() };
+    auto const first = torrentGetFirst(session_, { TR_KEY_hash_string });
+
+    tr_torrentRemove(tor, false);
+    EXPECT_TRUE(waitForInSessionThread([this, id] { return session_->torrents().get(id) == nullptr; }, 5000));
+
+    EXPECT_EQ(first.value_if<std::string_view>(TR_KEY_hash_string), expected);
+}
+
 TEST_F(RpcTest, torrentGetIsFolder)
 {
     // the zero torrent holds three files, so its content lands in a directory
@@ -1010,7 +1025,8 @@ TEST_F(RpcTest, torrentGetCurrentDir)
     };
     ASSERT_EQ(TR_LOC_DONE, blockingRunInSessionThread(set_location));
     ASSERT_FALSE(tor->is_done());
-    EXPECT_EQ(download_dir, get_current_dir());
+    // the short lane finds it there after the location is set
+    EXPECT_TRUE(waitFor([&] { return get_current_dir() == download_dir; }, 5000));
 
     // cleanup
     tr_torrentRemove(tor, false);
@@ -1207,6 +1223,45 @@ TEST_F(RpcTest, recentlyActiveEmptyOnStartup)
     auto* torrents = result->find_if<tr_variant::Vector>(TR_KEY_torrents);
     ASSERT_NE(torrents, nullptr);
     EXPECT_EQ(0UL, std::size(*torrents));
+}
+
+TEST_F(RpcTest, sessionStatsResetZeroesEveryCount)
+{
+    session_->stats().add_uploaded(1000U);
+    session_->stats().add_downloaded(2000U);
+    session_->stats().add_files_created(3U);
+
+    auto const reset = rpcCall(session_, TR_KEY_session_stats_reset, {});
+    EXPECT_NE(nullptr, reset.find_if<tr_variant::Map>(TR_KEY_result));
+    EXPECT_EQ(nullptr, reset.find_if<tr_variant::Map>(TR_KEY_error));
+
+    auto const response = rpcCall(session_, TR_KEY_session_stats, {});
+    auto const* const result = response.find_if<tr_variant::Map>(TR_KEY_result);
+    ASSERT_NE(nullptr, result);
+    for (auto const stats_key : { TR_KEY_current_stats, TR_KEY_cumulative_stats }) {
+        auto const* const stats = result->find_if<tr_variant::Map>(stats_key);
+        ASSERT_NE(nullptr, stats) << tr_quark_get_string_view(stats_key);
+        for (auto const key : { TR_KEY_uploaded_bytes, TR_KEY_downloaded_bytes, TR_KEY_files_added, TR_KEY_session_count }) {
+            EXPECT_EQ(int64_t{ 0 }, stats->value_if<int64_t>(key))
+                << tr_quark_get_string_view(stats_key) << '.' << tr_quark_get_string_view(key);
+        }
+    }
+}
+
+// A client sends legacy requests until it learns that the session speaks JSON-RPC,
+// so a method with no legacy name must still answer one.
+TEST_F(RpcTest, sessionStatsResetLegacy)
+{
+    session_->stats().add_uploaded(1000U);
+
+    auto constexpr Request = R"json({"method":"session_stats_reset","tag":7})json"sv;
+    auto constexpr Expected = R"json({
+    "arguments": {},
+    "result": "success",
+    "tag": 7
+})json"sv;
+    EXPECT_EQ(Expected, makeRequest(session_, Request));
+    EXPECT_EQ(0U, session_->stats().cumulative().uploadedBytes);
 }
 
 TEST_F(RpcTest, torrentGetLegacy)

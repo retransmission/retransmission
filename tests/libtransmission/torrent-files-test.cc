@@ -349,10 +349,13 @@ TEST_F(TorrentFilesTest, removeReportsTheFilesItRemoves)
     createFileWithContents(tr_pathbuf{ download, "/name/sub/c"sv }, "c"sv);
 
     auto reports = std::vector<std::pair<size_t, size_t>>{};
-    files.remove(roots, "name", tr_sys_path_remove, nullptr, [&reports](size_t const n_removed, size_t const n_files) {
+    auto error = tr_error{};
+    files.remove(roots, "name", tr_sys_path_remove, &error, [&reports](size_t const n_removed, size_t const n_files) {
         reports.emplace_back(n_removed, n_files);
     });
 
+    // the folders couldn't go until their files had, which is no failure
+    EXPECT_FALSE(error) << error;
     using Report = std::pair<size_t, size_t>;
     EXPECT_EQ((std::vector<Report>{ { 0U, 3U }, { 1U, 3U }, { 2U, 3U }, { 3U, 3U } }), reports);
     EXPECT_FALSE(tr_sys_path_exists(tr_pathbuf{ download, "/name"sv }));

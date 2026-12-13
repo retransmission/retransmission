@@ -121,7 +121,7 @@ set(TR_NAME ${PROJECT_NAME})
 
 # The app's names, read from libtransmission/macros.h.
 # The code looks up installed data under TR_PROJ_APPNAME, e.g. <datadir>/retransmission/public_html.
-foreach(NAME IN ITEMS TR_PROJ_APPNAME TR_PROJ_APPNAME_CAPITALIZED TR_PROJ_DOMAIN_TLD TR_PROJ_DOMAIN_SLD)
+foreach(NAME IN ITEMS TR_PROJ_APPNAME TR_PROJ_APPNAME_TITLECASE TR_PROJ_DOMAIN_TLD TR_PROJ_DOMAIN_SLD)
     tr_read_header_define(${PROJECT_SOURCE_DIR}/libtransmission/macros.h ${NAME} ${NAME})
 endforeach()
 
@@ -156,11 +156,7 @@ set(TR_VERSION_BETA_NUMBER "") # empty string for not beta
 set(TR_VERSION_DEV TRUE)
 
 # derived from above: release type
-if(TR_VERSION_DEV)
-    set(TR_NIGHTLY_RELEASE 1)
-elseif(NOT "${TR_VERSION_BETA_NUMBER}" STREQUAL "")
-    set(TR_BETA_RELEASE 1)
-else()
+if(NOT TR_VERSION_DEV AND "${TR_VERSION_BETA_NUMBER}" STREQUAL "")
     set(TR_STABLE_RELEASE 1)
 endif()
 
@@ -195,7 +191,14 @@ if(TR_VERSION_DEV OR NOT "${TR_VERSION_BETA_NUMBER}" STREQUAL "")
         string(APPEND TR_SEMVER "dev")
     endif()
 endif()
-set(TR_USER_AGENT_PREFIX "${TR_SEMVER}")
+
+# client name and version in the session's HTTP User-Agent and BEP 10 handshake
+if(NOT DEFINED TR_USER_AGENT_NAME)
+    set(TR_USER_AGENT_NAME "${TR_PROJ_APPNAME_TITLECASE}")
+endif()
+if(NOT DEFINED TR_USER_AGENT_VERSION)
+    set(TR_USER_AGENT_VERSION "${TR_SEMVER}")
+endif()
 
 # derived from above: peer-id prefix. https://www.bittorrent.org/beps/bep_0020.html
 # chars 4, 5, 6 are major, minor, patch in https://en.wikipedia.org/wiki/Base62
@@ -203,22 +206,24 @@ set(TR_USER_AGENT_PREFIX "${TR_SEMVER}")
 # '-TR400B-' (4.0.0 Beta)
 # '-TR400Z-' (4.0.0 Dev)
 # '-TR4000-' (4.0.0)
-set(TR_PEER_ID_PREFIX "-TR")
-set(BASE62 "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
-string(SUBSTRING "${BASE62}" "${TR_VERSION_MAJOR}" 1 TMPSTR)
-string(APPEND TR_PEER_ID_PREFIX "${TMPSTR}")
-string(SUBSTRING "${BASE62}" "${TR_VERSION_MINOR}" 1 TMPSTR)
-string(APPEND TR_PEER_ID_PREFIX "${TMPSTR}")
-string(SUBSTRING "${BASE62}" "${TR_VERSION_PATCH}" 1 TMPSTR)
-string(APPEND TR_PEER_ID_PREFIX "${TMPSTR}")
-if(TR_VERSION_DEV)
-    string(APPEND TR_PEER_ID_PREFIX "Z")
-elseif(NOT "${TR_VERSION_BETA_NUMBER}" STREQUAL "")
-    string(APPEND TR_PEER_ID_PREFIX "B")
-else()
-    string(APPEND TR_PEER_ID_PREFIX "0")
+if(NOT DEFINED TR_PEER_ID_PREFIX)
+    set(TR_PEER_ID_PREFIX "-TR")
+    set(BASE62 "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
+    string(SUBSTRING "${BASE62}" "${TR_VERSION_MAJOR}" 1 TMPSTR)
+    string(APPEND TR_PEER_ID_PREFIX "${TMPSTR}")
+    string(SUBSTRING "${BASE62}" "${TR_VERSION_MINOR}" 1 TMPSTR)
+    string(APPEND TR_PEER_ID_PREFIX "${TMPSTR}")
+    string(SUBSTRING "${BASE62}" "${TR_VERSION_PATCH}" 1 TMPSTR)
+    string(APPEND TR_PEER_ID_PREFIX "${TMPSTR}")
+    if(TR_VERSION_DEV)
+        string(APPEND TR_PEER_ID_PREFIX "Z")
+    elseif(NOT "${TR_VERSION_BETA_NUMBER}" STREQUAL "")
+        string(APPEND TR_PEER_ID_PREFIX "B")
+    else()
+        string(APPEND TR_PEER_ID_PREFIX "0")
+    endif()
+    string(APPEND TR_PEER_ID_PREFIX "-")
 endif()
-string(APPEND TR_PEER_ID_PREFIX "-")
 
 set(TR_VCS_REVISION_FILE "${PROJECT_SOURCE_DIR}/REVISION")
 

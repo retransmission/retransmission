@@ -29,7 +29,7 @@
 
 #include "libtransmission/constants.h" // TrHttpServerRpcRelativePath, TrHttpServerWebRelativePath
 #include "libtransmission/converters.h"
-#include "libtransmission/crypto-utils.h" // tr_base64_encode()
+#include "libtransmission/crypto-utils.h" // tr_base64_encode(), tr_ssha1_matches()
 #include "libtransmission/file.h"
 #include "libtransmission/log.h"
 #include "libtransmission/macros.h"
@@ -48,10 +48,13 @@
 
 #include "libtransmission-app/prefs.h"
 #include "libtransmission-app/rpc-client.h"
-#include "libtransmission-app/rpc-queue.h"
+#include "libtransmission-app/startup-coordinator.h"
 #include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent-list.h"
+#include "libtransmission-app/torrent.h"
+#include "libtransmission-app/uniform-value.h"
 
+using namespace std::chrono_literals;
 using namespace std::string_view_literals;
 
 namespace tr::app
@@ -81,40 +84,41 @@ void exit_process_after(std::chrono::milliseconds const delay)
 namespace
 {
 
-struct Credentials {
-    std::string username;
-    std::string password;
-};
-
-// what the remote session requires, if anything
-[[nodiscard]] std::optional<Credentials> remote_credentials(Prefs const& prefs)
+// the remote session the prefs name, as a start reads it
+[[nodiscard]] SessionSource remote_source(Prefs const& prefs)
 {
-    auto username = prefs.get<std::string>(TR_KEY_remote_session_username);
-    if (!prefs.get<bool>(TR_KEY_remote_session_requires_authentication) || std::empty(username)) {
-        return {};
+    return SessionSource::from_prefs(prefs).normalized();
+}
+
+// whether the remote session needs credentials: a source without a user name sends none
+[[nodiscard]] bool sends_credentials(SessionSource const& source) noexcept
+{
+    return source.requires_authentication && !std::empty(source.username);
+}
+
+// `source.host` as a URL writes it
+[[nodiscard]] std::string url_host(SessionSource const& source)
+{
+    if (source.host.contains(':') && !source.host.starts_with('[')) {
+        return fmt::format("[{:s}]", source.host); // a bare IPv6 literal
     }
 
-    return Credentials{ .username = std::move(username), .password = prefs.get<std::string>(TR_KEY_remote_session_password) };
+    return source.host;
 }
 
 // `relative_path` on the remote session. `userinfo` is empty or ends with '@'.
 [[nodiscard]] std::string remote_url_for(
-    Prefs const& prefs,
+    SessionSource const& source,
     std::string_view const relative_path,
     std::string_view const userinfo = {})
 {
-    auto host = prefs.get<std::string>(TR_KEY_remote_session_host);
-    if (host.contains(':') && !host.starts_with('[')) {
-        host = fmt::format("[{:s}]", host); // a bare IPv6 literal
-    }
-
     return fmt::format(
         "{:s}://{:s}{:s}:{:d}{:s}{:s}",
-        prefs.get<bool>(TR_KEY_remote_session_https) ? "https"sv : "http"sv,
+        source.https ? "https"sv : "http"sv,
         userinfo,
-        host,
-        prefs.get<int>(TR_KEY_remote_session_port),
-        prefs.get<std::string>(TR_KEY_remote_session_url_base_path),
+        url_host(source),
+        source.port,
+        source.url_base_path,
         relative_path);
 }
 
@@ -127,6 +131,18 @@ Session::Session(std::string config_dir, Prefs& prefs, RpcClient& rpc, tr_torren
     , rpc_{ rpc }
 {
     torrents_connection_ = torrents_.changed.connect_scoped(&Session::on_torrents_changed, this);
+    // A reconnect keeps the session type, recent paths and stats, so the dialogs that follow them
+    // don't flicker: the url names the same machine, and the next replies correct them.
+    reconnected_connection_ = rpc_.reconnected.connect_scoped([this] {
+        clear_caches();
+        reconnected();
+    });
+    auth_required_connection_ = rpc_.auth_required.connect_scoped([this] {
+        stop();
+        credentials_rejected();
+    });
+    data_send_connection_ = rpc_.data_send_progress.connect_scoped([this] { last_send_ = ConnectionStatus::Clock::now(); });
+    data_read_connection_ = rpc_.data_read_progress.connect_scoped([this] { last_reply_ = ConnectionStatus::Clock::now(); });
 
     prefs_connection_ = prefs_.observe_changes([this](tr_quark const key) {
         if (key == TR_KEY_inhibit_desktop_hibernation) {
@@ -135,6 +151,10 @@ Session::Session(std::string config_dir, Prefs& prefs, RpcClient& rpc, tr_torren
 
         if (key == TR_KEY_peer_port) {
             forget_port_status();
+        }
+
+        if (key == TR_KEY_rpc_enabled) {
+            web_client_changed();
         }
 
         if (prefs_is_core(key) && !importing_settings_) {
@@ -146,6 +166,10 @@ Session::Session(std::string config_dir, Prefs& prefs, RpcClient& rpc, tr_torren
 // NOLINTNEXTLINE(bugprone-exception-escape): stop() allocates
 Session::~Session()
 {
+    if (startup_coordinator_) {
+        startup_coordinator_->withdraw();
+    }
+
     if (started_session_ != nullptr) {
         stop();
     }
@@ -157,36 +181,73 @@ Session::~Session()
 
 // --- lifecycle
 
-void Session::start()
+void Session::start(bool const paused)
 {
+    TR_ASSERT(started_session_ == nullptr && std::empty(rpc_.url()));
+    if (shutting_down_) {
+        return;
+    }
+
+    config_dir_contended_ = false;
+
     if (prefs_.get<bool>(TR_KEY_remote_session_enabled)) {
         start_remote();
     } else {
-        start_embedded();
+        start_embedded(paused);
     }
+}
+
+bool Session::launch(bool const paused)
+{
+    if (!tr_sys_path_exists(tr_sessionGetSettingsFilename(config_dir_))) {
+        return false;
+    }
+
+    start(paused);
+    return true;
 }
 
 void Session::start_remote()
 {
-    TR_ASSERT(started_session_ == nullptr && std::empty(rpc_.url()));
     start_after_close_.reset(); // the latest start wins
 
-    auto const url = remote_url_for(prefs_, TrHttpServerRpcRelativePath);
-    if (auto credentials = remote_credentials(prefs_)) {
-        rpc_.start(url, std::move(credentials->username), std::move(credentials->password));
+    auto source = remote_source(prefs_);
+    daemon_endpoint_ = DaemonEndpoint{ .host = url_host(source), .port = source.port };
+    auto url = remote_url_for(source, TrHttpServerRpcRelativePath);
+    if (sends_credentials(source)) {
+        rpc_.start(std::move(url), std::move(source.username), std::move(source.password));
     } else {
-        rpc_.start(url);
+        rpc_.start(std::move(url));
     }
 
+    forget_port_status(); // this session's port is untested
     source_changed();
+    web_client_changed();
 }
+
+namespace
+{
+// The session creates a dir when it first writes there, but a client shows its dirs,
+// and their free space, before that.
+void create_download_dirs(tr_session const* const session)
+{
+    auto const create = [](std::string_view const dir) {
+        if (!std::empty(dir)) {
+            tr_sys_dir_create(dir, TR_SYS_DIR_CREATE_PARENTS, 0777);
+        }
+    };
+
+    create(tr_sessionGetDownloadDir(session));
+    if (tr_sessionIsIncompleteDirEnabled(session)) {
+        create(tr_sessionGetIncompleteDir(session));
+    }
+}
+} // namespace
 
 void Session::start_embedded(bool const paused)
 {
-    TR_ASSERT(started_session_ == nullptr && std::empty(rpc_.url()));
-
     if (is_closing()) {
-        start_after_close_ = PendingStart{ .paused = paused };
+        start_after_close_ = paused;
         return;
     }
 
@@ -196,13 +257,32 @@ void Session::start_embedded(bool const paused)
 
     if (tr_sessionConfigDirIsContended(session)) {
         tr_sessionClose(session, 1); // it has loaded no torrents, so no tracker to wait on
+        config_dir_contended_ = true;
         config_dir_contended();
         return;
     }
 
+    // Runs on whichever thread handles the request, e.g. the session thread for the RPC server's.
+    // `session_alive_` ignores a `session_close` that arrives after `stop()`.
+    auto on_rpc = [this, alive = std::weak_ptr{ session_alive_ }](tr_rpc_callback_type const type, auto /*tor_id*/) {
+        if (type == TR_RPC_SESSION_CLOSE) {
+            rpc_.run_on_ui_thread([this, alive] {
+                if (!alive.expired()) {
+                    close_requested();
+                }
+            });
+        }
+
+        return TR_RPC_OK;
+    };
+    tr_sessionSetRPCCallback(session, std::move(on_rpc));
+
+    create_download_dirs(session);
     started_session_ = session;
     set_embedded_session(session);
     rpc_.start(session);
+
+    import_session_settings(tr_sessionGetSettings(session));
 
     auto builder = tr_torrent_builder{ session };
     if (paused) {
@@ -210,19 +290,41 @@ void Session::start_embedded(bool const paused)
     }
     tr_sessionLoadTorrents(session, &builder);
 
+    forget_port_status(); // this session's port is untested
     source_changed();
+    web_client_changed();
 }
 
 void Session::stop()
 {
+    if (shutting_down_) {
+        return;
+    }
+
+    stopping();
+
+    if (started_session_ != nullptr) {
+        save_prefs();
+    }
+
+    stop_session();
+}
+
+void Session::stop_session()
+{
     start_after_close_.reset();
     rpc_.stop();
+    daemon_endpoint_.reset();
+    last_reply_.reset();
+    last_send_.reset();
     set_embedded_session(nullptr);
 
-    adds_alive_ = std::make_shared<std::monostate const>();
+    session_alive_ = std::make_shared<std::monostate const>();
     add_report_ = {};
     adds_in_flight_ = 0U;
     set_add_fetches_in_flight(0U); // nothing from before the stop will end one
+    port_test_pending_.fill(false);
+    session_sets_in_flight_.clear();
 
     if (auto* const session = std::exchange(started_session_, nullptr); session != nullptr) {
         close_thread_ = std::thread{ [this, session] {
@@ -246,24 +348,116 @@ void Session::stop()
         } };
     }
 
+    set_session_type({});
+    forget_recent_paths();
+    clear_caches();
+    stats_ = {};
+    cumulative_stats_ = {};
+    stats_updated();
+    stopped();
+    web_client_changed();
+}
+
+void Session::clear_caches()
+{
     torrents_.clear();
     clear_session_info();
-    set_session_type({});
     forget_port_status();
-    stopped();
+}
+
+void Session::forget_recent_paths()
+{
+    recent_relocate_paths_.clear();
+    if (!std::empty(recent_download_paths_)) {
+        recent_download_paths_.clear();
+        recent_download_paths_changed();
+    }
 }
 
 void Session::restart()
 {
-    stop();
+    // `stop()` fires `stopped` even with nothing to stop, and `start()` replaces a pending start
+    if (is_started()) {
+        stop();
+    }
+
     start();
 }
 
-void Session::shut_down()
+bool Session::change_source(SessionSource const& source)
+{
+    if (source.problem()) {
+        return false;
+    }
+
+    auto const unchanged = is_started() && source.starts_same_session_as(SessionSource::from_prefs(prefs_));
+    source.save(prefs_);
+
+    if (!unchanged) {
+        restart();
+    }
+
+    return true;
+}
+
+void Session::publish(std::unique_ptr<tr::interop::StartupCoordinator> coordinator, tr::interop::Instance& self)
+{
+    TR_ASSERT(coordinator != nullptr && startup_coordinator_ == nullptr);
+
+    startup_coordinator_ = std::move(coordinator);
+    if (shutting_down_) {
+        startup_coordinator_->withdraw();
+        return;
+    }
+
+    startup_coordinator_->publish(self);
+}
+
+void Session::shut_down(std::function<void()> const& leave_screen)
+{
+    if (std::exchange(shutting_down_, true)) {
+        return;
+    }
+
+    exit_if_shutdown_hangs();
+
+    if (startup_coordinator_) {
+        startup_coordinator_->withdraw();
+    }
+
+    if (leave_screen) {
+        leave_screen();
+    }
+
+    // while prefs still reach the session
+    stopping();
+
+    prefs_connection_.disconnect();
+    reconnected_connection_.disconnect();
+    save_prefs();
+    stop_session();
+    torrents_connection_.disconnect();
+
+    // An embedded session's close finishes in `wait_for_close()`.
+    if (!is_closing()) {
+        rpc_.run_on_ui_thread([this, alive = std::weak_ptr{ alive_ }] {
+            if (alive.lock()) {
+                finish_shut_down();
+            }
+        });
+    }
+}
+
+void Session::finish_shut_down()
+{
+    if (!std::exchange(shut_down_finished_, true)) {
+        shut_down_finished();
+    }
+}
+
+void Session::exit_if_shutdown_hangs()
 {
     exit_process_after();
-    save_prefs();
-    stop();
 }
 
 void Session::wait_for_close()
@@ -273,11 +467,17 @@ void Session::wait_for_close()
     }
 
     close_thread_.join();
-    closed();
 
-    if (auto const pending = std::exchange(start_after_close_, {})) {
-        start_embedded(pending->paused);
+    if (shutting_down_) {
+        finish_shut_down();
+    } else if (auto const pending = std::exchange(start_after_close_, {})) {
+        start_embedded(*pending);
     }
+}
+
+bool Session::can_open_web_client() const
+{
+    return is_embedded() ? prefs_.get<bool>(TR_KEY_rpc_enabled) : !std::empty(remote_url());
 }
 
 std::string Session::web_client_url() const
@@ -286,29 +486,125 @@ std::string Session::web_client_url() const
         return fmt::format("http://localhost:{:d}", prefs_.get<int>(TR_KEY_rpc_port));
     }
 
+    auto const source = remote_source(prefs_);
     auto userinfo = std::string{};
-    if (auto const credentials = remote_credentials(prefs_)) {
-        tr_urlPercentEncode(userinfo, credentials->username);
+    if (sends_credentials(source)) {
+        tr_urlPercentEncode(userinfo, source.username);
         userinfo += ':';
-        tr_urlPercentEncode(userinfo, credentials->password);
+        tr_urlPercentEncode(userinfo, source.password);
         userinfo += '@';
     }
 
-    return remote_url_for(prefs_, TrHttpServerWebRelativePath, userinfo);
+    return remote_url_for(source, TrHttpServerWebRelativePath, userinfo);
+}
+
+Session::ConnectionStatus Session::connection_status() const noexcept
+{
+    return detail::make_connection_status(has_network_error(), last_reply_, last_send_, ConnectionStatus::Clock::now());
+}
+
+Session::ConnectionStatus detail::make_connection_status(
+    bool const network_error,
+    std::optional<Session::ConnectionStatus::Clock::time_point> const last_reply,
+    std::optional<Session::ConnectionStatus::Clock::time_point> const last_send,
+    Session::ConnectionStatus::Clock::time_point const now) noexcept
+{
+    using Activity = Session::ConnectionStatus::Activity;
+    using Health = Session::ConnectionStatus::Health;
+
+    // how long a request or a reply counts as traffic
+    static auto constexpr ActivityPeriod = 3s;
+
+    auto status = Session::ConnectionStatus{};
+    if (last_reply) {
+        status.since_last_reply = std::chrono::duration_cast<std::chrono::seconds>(now - *last_reply);
+    }
+
+    auto const receiving = last_reply && now - *last_reply <= ActivityPeriod;
+    auto const sending = last_send && now - *last_send <= ActivityPeriod;
+    if (network_error) {
+        status.activity = Activity::Error;
+    } else if (sending && receiving) {
+        status.activity = Activity::SendingAndReceiving;
+    } else if (sending) {
+        status.activity = Activity::Sending;
+    } else if (receiving) {
+        status.activity = Activity::Receiving;
+    } else {
+        status.activity = Activity::Idle;
+    }
+
+    if (network_error) {
+        status.health = Health::Error;
+    } else if (!last_reply) {
+        status.health = Health::NoReplyYet;
+    } else if (status.since_last_reply < 30s) {
+        status.health = Health::Responding;
+    } else if (status.since_last_reply < 2min) {
+        status.health = Health::LastResponded;
+    } else {
+        status.health = Health::NotResponding;
+    }
+
+    return status;
 }
 
 // --- rpc
 
 void Session::send(tr_quark const method, tr_variant::Map params, RpcClient::ResponseFunc on_done)
 {
-    rpc_.exec(method, std::move(params), [alive = std::weak_ptr{ alive_ }, on_done = std::move(on_done)](RpcResponse response) {
-        if (on_done && alive.lock()) {
-            on_done(std::move(response));
-        }
-    });
+    send(method, std::move(params), std::move(on_done), alive_);
+}
+
+void Session::send_for_session(tr_quark const method, tr_variant::Map params, RpcClient::ResponseFunc on_done)
+{
+    send(method, std::move(params), std::move(on_done), session_alive_);
+}
+
+void Session::send(
+    tr_quark const method,
+    tr_variant::Map params,
+    RpcClient::ResponseFunc on_done,
+    std::weak_ptr<void const> alive)
+{
+    auto wrapped = on_done ?
+        RpcClient::ResponseFunc{ [this, alive = std::move(alive), on_done = std::move(on_done)](RpcResponse response) {
+            if (!alive.expired() && !shutting_down_) {
+                on_done(std::move(response));
+            }
+        } } :
+        RpcClient::ResponseFunc{};
+    rpc_.exec(method, std::move(params), std::move(wrapped));
 }
 
 // --- torrents
+
+// Only `All` lets the reply remove by absence.
+struct Session::TorrentScope {
+    enum class Kind : uint8_t {
+        All,
+        RecentlyActive,
+        Listed,
+    };
+
+    Kind kind = Kind::All;
+    Ids ids; // `Listed` only; never empty
+
+    [[nodiscard]] static TorrentScope all() noexcept;
+    [[nodiscard]] static TorrentScope recently_active() noexcept;
+
+    // `Listed` for `ids` as a toolkit hands them over, in selection order and
+    // maybe with repeats; nullopt when none are left, so there is nothing to send
+    [[nodiscard]] static std::optional<TorrentScope> of(Ids ids) noexcept;
+
+    [[nodiscard]] constexpr TorrentList::Coverage coverage() const noexcept
+    {
+        return kind == Kind::All ? TorrentList::Coverage::Complete : TorrentList::Coverage::Partial;
+    }
+
+    // sets `ids`: omitted for `All`, "recently_active", or the list
+    void add_to(tr_variant::Map& params) const;
+};
 
 Session::TorrentScope Session::TorrentScope::all() noexcept
 {
@@ -358,12 +654,16 @@ tr_variant::Map Session::make_torrent_get_params(TorrentKeySet const keys, Torre
 void Session::fetch_torrents(TorrentKeySet const keys, TorrentScope const& scope, RpcClient::ResponseFunc on_done)
 {
     auto const coverage = scope.coverage();
+    auto const generation = torrents_.generation();
     send(
         TR_KEY_torrent_get,
         make_torrent_get_params(keys, scope),
-        [this, coverage, on_done = std::move(on_done)](RpcResponse response) {
-            if (auto const* const args = response.result_map()) {
-                torrents_.update(*args, coverage, std::time(nullptr));
+        [this, coverage, generation, on_done = std::move(on_done)](RpcResponse response) {
+            // a reply to a fetch sent before the list was cleared may name renumbered torrents
+            if (generation == torrents_.generation()) {
+                if (auto const* const args = response.result_map()) {
+                    torrents_.update(*args, coverage, std::time(nullptr));
+                }
             }
 
             if (on_done) {
@@ -407,14 +707,11 @@ void Session::send_torrent_verb(tr_quark const method, TorrentScope scope)
     auto params = tr_variant::Map{ 1U };
     scope.add_to(params);
 
-    RpcQueue::create()
-        .add([this, method, params = std::move(params)](RpcClient::ResponseFunc done) mutable {
-            send(method, std::move(params), std::move(done));
-        })
-        .add([this, scope = std::move(scope)](RpcClient::ResponseFunc done) {
-            fetch_torrents(TorrentKeySet::MainStats, scope, std::move(done));
-        })
-        .run();
+    send(method, std::move(params), [this, scope = std::move(scope)](RpcResponse const& response) {
+        if (response.success()) {
+            fetch_torrents(TorrentKeySet::MainStats, scope);
+        }
+    });
 }
 
 void Session::send_torrent_verb(tr_quark const method, Ids ids)
@@ -451,6 +748,10 @@ void Session::stop_all_torrents()
 
 void Session::verify_torrents(Ids ids)
 {
+    std::erase_if(ids, [this](tr_torrent_id_t const id) {
+        auto const* const tor = torrents().find(id);
+        return tor != nullptr && !tor->can_verify();
+    });
     send_torrent_verb(TR_KEY_torrent_verify, std::move(ids));
 }
 
@@ -489,11 +790,15 @@ void Session::remove_torrents(Ids ids, bool const delete_local_data)
     auto params = tr_variant::Map{ 2U };
     scope->add_to(params);
     params.try_emplace(TR_KEY_delete_local_data, delete_local_data);
-    send(TR_KEY_torrent_remove, std::move(params), [this, ids = std::move(scope->ids)](RpcResponse const& response) {
-        if (response.success) {
-            torrents_.remove(ids); // the rows go now rather than on the next poll
-        }
-    });
+    auto const generation = torrents_.generation();
+    send(
+        TR_KEY_torrent_remove,
+        std::move(params),
+        [this, generation, ids = std::move(scope->ids)](RpcResponse const& response) {
+            if (generation == torrents_.generation() && response.success()) {
+                torrents_.remove(ids); // the rows go now rather than on the next poll
+            }
+        });
 }
 
 void Session::set_torrent_location(Ids ids, std::string location, bool const move)
@@ -503,15 +808,48 @@ void Session::set_torrent_location(Ids ids, std::string location, bool const mov
         return;
     }
 
+    last_location_move_ = move;
+
     auto params = tr_variant::Map{ 3U };
     scope->add_to(params);
-    params.try_emplace(TR_KEY_location, std::move(location));
+    params.try_emplace(TR_KEY_location, location);
     params.try_emplace(TR_KEY_move, move);
-    send(TR_KEY_torrent_set_location, std::move(params));
+    send_for_session(
+        TR_KEY_torrent_set_location,
+        std::move(params),
+        [this, location = std::move(location)](RpcResponse const& response) {
+            if (response.error) {
+                torrent_location_failed(LocationError{ .location = location, .error = *response.error });
+            }
+        });
+}
+
+Session::LocationChoices Session::location_choices(std::span<tr_torrent_id_t const> const ids) const
+{
+    auto choices = LocationChoices{
+        .recent_paths = recent_relocate_paths_,
+        .location = {},
+        .move = last_location_move_,
+    };
+
+    if (auto const shared = uniform_value(torrents_.find(ids), &Torrent::download_dir); shared && !std::empty(*shared)) {
+        choices.location = shared->sv();
+    } else if (!std::empty(choices.recent_paths)) {
+        choices.location = choices.recent_paths.front();
+    } else {
+        choices.location = prefs_.get<std::string>(TR_KEY_download_dir);
+    }
+
+    return choices;
 }
 
 void Session::rename_torrent_path(Ids ids, std::string old_path, std::string new_name)
 {
+    // the session would accept it, and mark the torrent edited for nothing
+    if (auto const slash = old_path.rfind('/'); std::string_view{ old_path }.substr(slash + 1U) == new_name) {
+        return;
+    }
+
     auto scope = TorrentScope::of(std::move(ids));
     if (!scope) {
         return;
@@ -522,27 +860,23 @@ void Session::rename_torrent_path(Ids ids, std::string old_path, std::string new
     params.try_emplace(TR_KEY_path, old_path);
     params.try_emplace(TR_KEY_name, new_name);
     auto failure = RenameError{
-        .ids = scope->ids,
         .old_path = std::move(old_path),
         .new_name = std::move(new_name),
-        .errmsg = {},
-        .network_error = false,
+        .error = {},
     };
 
-    RpcQueue::create()
-        .add(
-            [this, params = std::move(params)](RpcClient::ResponseFunc done) mutable {
-                send(TR_KEY_torrent_rename_path, std::move(params), std::move(done));
-            },
-            [this, failure = std::move(failure)](RpcResponse const& response) mutable {
-                failure.errmsg = response.errmsg;
-                failure.network_error = response.network_error;
+    send_for_session(
+        TR_KEY_torrent_rename_path,
+        std::move(params),
+        [this, scope = std::move(*scope), failure = std::move(failure)](RpcResponse const& response) mutable {
+            if (response.error) {
+                failure.error = *response.error;
                 torrent_rename_failed(failure);
-            })
-        .add([this, scope = std::move(*scope)](RpcClient::ResponseFunc done) {
-            fetch_torrents(TorrentKeySet::Rename, scope, std::move(done));
-        })
-        .run();
+                return;
+            }
+
+            fetch_torrents(TorrentKeySet::Rename, scope);
+        });
 }
 
 // --- adding torrents
@@ -585,7 +919,7 @@ void sort_and_dedupe(std::vector<Entry>& entries)
 
 bool Session::request_add(AddData add, AddPrompt const prompt, AddOptions options)
 {
-    if (add.type == AddData::Type::None && prompt != AddPrompt::Always) {
+    if (shutting_down_ || (add.type == AddData::Type::None && prompt != AddPrompt::Always)) {
         return false;
     }
 
@@ -617,6 +951,10 @@ void Session::resolve_add(
     std::weak_ptr<void const> wanted,
     std::function<void(std::optional<AddData>)> on_resolved)
 {
+    if (shutting_down_) {
+        return;
+    }
+
     if (add.type != AddData::Type::Url) {
         on_resolved(drop_unless_promptable(std::move(add)));
         schedule_add_report();
@@ -633,7 +971,7 @@ void Session::resolve_add(
         std::move(url),
         Timeout,
         [this,
-         alive = std::weak_ptr{ adds_alive_ },
+         alive = std::weak_ptr{ session_alive_ },
          wanted = std::move(wanted),
          add = std::move(add),
          on_resolved = std::move(on_resolved)](tr_web::FetchResponse const& response) mutable {
@@ -656,6 +994,20 @@ void Session::resolve_add(
         });
 }
 
+void Session::report_unrecognized_add(std::string_view const text)
+{
+    if (shutting_down_) {
+        return;
+    }
+
+    // `AddData` takes a magnet link only with a BitTorrent hash
+    auto const url = tr_urlParse(text);
+    auto const is_magnet = url && url->scheme == "magnet"sv;
+    auto const kind = is_magnet ? RequestError::Kind::NotBitTorrent : RequestError::Kind::NotATorrent;
+    add_report_.failed.emplace_back(std::string{ text }, RequestError{ .kind = kind });
+    schedule_add_report();
+}
+
 std::optional<AddData> Session::drop_unless_promptable(AddData add)
 {
     auto const tm = add.parsed();
@@ -663,7 +1015,7 @@ std::optional<AddData> Session::drop_unless_promptable(AddData add)
     if (!tm) {
         // Reported here, not by sending it: resolving must not add anything, and the file may be huge.
         if (add.type == AddData::Type::File) {
-            add_report_.failed.emplace_back(add.readable_name(), "can't be read as a torrent");
+            add_report_.failed.emplace_back(add.readable_name(), RequestError{ .kind = RequestError::Kind::NotATorrent });
             return {};
         }
 
@@ -680,6 +1032,10 @@ std::optional<AddData> Session::drop_unless_promptable(AddData add)
 
 void Session::add_torrent(AddData add, AddOptions options)
 {
+    if (shutting_down_) {
+        return;
+    }
+
     auto args = tr_variant::Map{ 8U };
 
     switch (add.type) {
@@ -723,35 +1079,36 @@ void Session::add_torrent(AddData add, AddOptions options)
     }
 
     ++adds_in_flight_;
-    send(
-        TR_KEY_torrent_add,
-        std::move(args),
-        [this, alive = std::weak_ptr{ adds_alive_ }, add = std::move(add)](RpcResponse const& response) {
-            if (alive.expired()) {
-                return;
-            }
+    send_for_session(TR_KEY_torrent_add, std::move(args), [this, add = std::move(add)](RpcResponse const& response) {
+        --adds_in_flight_;
+        if (add.type == AddData::Type::Url) {
+            set_add_fetches_in_flight(add_fetches_in_flight_ - 1U);
+        }
 
-            --adds_in_flight_;
-            if (add.type == AddData::Type::Url) {
-                set_add_fetches_in_flight(add_fetches_in_flight_ - 1U);
-            }
-
-            on_torrent_add_reply(add, response);
-            schedule_add_report();
-        });
+        on_torrent_add_reply(add, response);
+        schedule_add_report();
+    });
 }
 
 void Session::add_created_torrent(std::string_view const torrent_file, std::string_view const top)
 {
+    auto const dir = tr_sys_path_dirname(top);
     auto options = AddOptions{};
-    options.download_dir = tr_sys_path_dirname(top);
+    if (tr_sys_path_is_relative(top) || tr_sys_path_is_relative(dir)) {
+        options.download_dir = tr_sys_path_resolve(dir);
+    }
+
+    if (std::empty(options.download_dir)) {
+        options.download_dir = dir;
+    }
+
     add_torrent(AddData{ torrent_file }, std::move(options));
 }
 
 void Session::on_torrent_add_reply(AddData const& add, RpcResponse const& response)
 {
-    if (!response.success) {
-        add_report_.failed.emplace_back(add.readable_name(), response.errmsg);
+    if (response.error) {
+        add_report_.failed.emplace_back(add.readable_name(), *response.error);
         return;
     }
 
@@ -796,7 +1153,7 @@ void Session::schedule_add_report()
         return;
     }
 
-    rpc_.run_on_ui_thread([this, alive = std::weak_ptr{ adds_alive_ }] {
+    rpc_.run_on_ui_thread([this, alive = std::weak_ptr{ session_alive_ }] {
         // Nothing to report if an add started since then, which ends the batch later,
         // or if another of these already fired the report.
         if (!alive.expired() && !adds_pending() && !add_report_.empty()) {
@@ -837,30 +1194,34 @@ Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params)
     }
 
     scope->add_to(params);
-    auto const tag = next_tag_++;
-    auto const result = std::make_shared<SetResult>(SetResult{ .errmsg = {}, .success = true, .network_error = false });
+    if (shutting_down_) {
+        send(TR_KEY_torrent_set, std::move(params)); // no reply comes, so nothing to tag or re-fetch
+        return {};
+    }
 
-    // the re-fetch step takes the chain's `done`, so `finally` runs after its reply is applied
-    RpcQueue::create()
-        .add(
-            [this, params = std::move(params)](RpcClient::ResponseFunc done) mutable {
-                send(TR_KEY_torrent_set, std::move(params), std::move(done));
-            },
-            [result](RpcResponse const& response) {
-                *result = SetResult{ .errmsg = response.errmsg, .success = false, .network_error = response.network_error };
-            })
-        .add([this, scope = std::move(*scope)](RpcClient::ResponseFunc done) {
-            fetch_torrents(TorrentKeySet::DetailStats, scope, std::move(done));
-        })
-        .finally([this, tag, result] { torrent_set_done(tag, *result); })
-        .run();
+    auto const tag = next_tag_++;
+
+    // `torrent_set_done` fires after the re-fetch is applied, so a listener reads the new values
+    send(TR_KEY_torrent_set, std::move(params), [this, tag, scope = std::move(*scope)](RpcResponse const& response) {
+        if (!response.success()) {
+            torrent_set_done(tag, SetResult{ .error = response.error });
+            return;
+        }
+
+        fetch_torrents(TorrentKeySet::DetailStats, scope, [this, tag](RpcResponse const& /*fetched*/) {
+            torrent_set_done(tag, SetResult{});
+        });
+    });
 
     return tag;
 }
 
 // --- session stats
 
-void Session::load_stats(tr_variant::Map const& map, tr_session_stats& stats)
+namespace
+{
+// reads one `session_stats` map, e.g. `current_stats`, into `stats`
+void load_stats(tr_variant::Map const& map, tr_session_stats& stats)
 {
     static constexpr auto Fields = std::tuple{
         tr::serializer::Field<&tr_session_stats::downloadedBytes>{ TR_KEY_downloaded_bytes },
@@ -873,6 +1234,7 @@ void Session::load_stats(tr_variant::Map const& map, tr_session_stats& stats)
 
     stats.ratio = tr::Values::Ratio{ stats.uploadedBytes, stats.downloadedBytes };
 }
+} // namespace
 
 void Session::refresh_session_stats()
 {
@@ -880,6 +1242,18 @@ void Session::refresh_session_stats()
         if (auto const* const args = response.result_map()) {
             import_session_stats(*args);
         }
+    });
+}
+
+void Session::reset_session_stats()
+{
+    send_for_session(TR_KEY_session_stats_reset, {}, [this](RpcResponse const& response) {
+        if (response.error) {
+            session_stats_reset_failed(*response.error);
+            return;
+        }
+
+        refresh_session_stats();
     });
 }
 
@@ -942,11 +1316,19 @@ Session::Type Session::probe_session_type(std::string_view const id)
 
 void Session::update_blocklist()
 {
+    if (blocklist_update_pending_) {
+        return;
+    }
+
+    set_blocklist_update_pending(true);
+    // `send()`, not `send_for_session()`: a stop answers it, so a UI waiting on it resolves
     send(TR_KEY_blocklist_update, {}, [this](RpcResponse const& response) {
+        set_blocklist_update_pending(false);
+
         auto const* const args = response.result_map();
         auto const rule_count = args != nullptr ? args->value_if<int64_t>(TR_KEY_blocklist_size) : std::nullopt;
         if (!rule_count) {
-            blocklist_update_failed(response.errmsg);
+            blocklist_update_failed(response.error);
             return;
         }
 
@@ -955,13 +1337,20 @@ void Session::update_blocklist()
     });
 }
 
+void Session::set_blocklist_update_pending(bool const pending)
+{
+    if (std::exchange(blocklist_update_pending_, pending) != pending) {
+        blocklist_update_changed();
+    }
+}
+
 // --- port test
 
 void Session::test_port()
 {
     static auto constexpr IpStr = std::array{ "ipv4"sv, "ipv6"sv };
 
-    if (port_test_pending()) {
+    if (port_test_pending() || shutting_down_) {
         return;
     }
 
@@ -972,9 +1361,19 @@ void Session::test_port()
     for (auto const ip_protocol : { TR_AF_INET, TR_AF_INET6 }) {
         auto params = tr_variant::Map{ 1U };
         params.try_emplace(TR_KEY_ip_protocol, tr_variant::unmanaged_string(IpStr[ip_protocol]));
-        send(TR_KEY_port_test, std::move(params), [this, ip_protocol](RpcResponse const& response) {
+        send_for_session(TR_KEY_port_test, std::move(params), [this, ip_protocol](RpcResponse const& response) {
             on_port_tested(ip_protocol, response);
         });
+    }
+}
+
+void Session::clear_session_info()
+{
+    session_version_.clear();
+    probed_id_.reset();
+    if (blocklist_info_ != BlocklistInfo{}) {
+        blocklist_info_ = {};
+        blocklist_info_changed();
     }
 }
 
@@ -1069,7 +1468,7 @@ void Session::sync_pref_to_session(tr_quark const key)
             auto params = tr_variant::Map{ 1U };
             params.insert_or_assign(key, prefs_.get<tr_variant>(key));
             session_sets_in_flight_.push_back(key);
-            send(TR_KEY_session_set, std::move(params), [this, key](RpcResponse const& /*response*/) {
+            send_for_session(TR_KEY_session_set, std::move(params), [this, key](RpcResponse const& /*response*/) {
                 // one entry per request: another set of the same key may still be in flight
                 if (auto const iter = std::ranges::find(session_sets_in_flight_, key);
                     iter != std::end(session_sets_in_flight_)) {
@@ -1101,13 +1500,22 @@ void Session::import_session_settings(tr_variant::Map const& settings)
         }
     }
 
+    auto blocklist = blocklist_info_;
     if (auto const size = settings.value_if<int64_t>(TR_KEY_blocklist_size)) {
-        blocklist_size_ = size;
+        blocklist.rule_count = size;
     }
 
     if (auto const date = settings.value_if<int64_t>(TR_KEY_blocklist_date)) {
-        blocklist_date_ = std::chrono::sys_seconds{ std::chrono::seconds{ *date } };
+        blocklist.updated = *date == 0 ? BlocklistInfo::Updated::Never : BlocklistInfo::Updated::At;
+        blocklist.updated_at = std::chrono::sys_seconds{ std::chrono::seconds{ *date } };
     }
+
+    if (blocklist != blocklist_info_) {
+        blocklist_info_ = blocklist;
+        blocklist_info_changed();
+    }
+
+    import_recent_paths(settings);
 
     // For security reasons, the RPC server's own settings aren't in
     // `session_get` responses; read them directly when the session is embedded.
@@ -1119,7 +1527,12 @@ void Session::import_session_settings(tr_variant::Map const& settings)
 
         prefs_.set(TR_KEY_rpc_authentication_required, tr_sessionIsRPCPasswordEnabled(embedded));
         prefs_.set(TR_KEY_rpc_enabled, tr_sessionIsRPCEnabled(embedded));
-        prefs_.set(TR_KEY_rpc_password, tr_sessionGetRPCPassword(embedded));
+        // The session holds the password salted, so a pref holding the plaintext that matches it stays,
+        // e.g. as the user typed it in an open dialog.
+        if (auto const salted = tr_sessionGetRPCPassword(embedded);
+            !tr_ssha1_matches(salted, prefs_.get<std::string>(TR_KEY_rpc_password))) {
+            prefs_.set(TR_KEY_rpc_password, salted);
+        }
         prefs_.set(TR_KEY_rpc_port, tr_sessionGetRPCPort(embedded));
         prefs_.set(TR_KEY_rpc_username, tr_sessionGetRPCUsername(embedded));
         prefs_.set(TR_KEY_rpc_whitelist, tr_sessionGetRPCWhitelist(embedded));
@@ -1129,22 +1542,25 @@ void Session::import_session_settings(tr_variant::Map const& settings)
     importing_settings_ = false;
 }
 
-void Session::fetch_recent_paths(tr_quark const key, std::function<void(std::vector<std::string> const&)> on_paths)
+void Session::import_recent_paths(tr_variant::Map const& settings)
 {
-    auto params = tr_variant::Map{ 1U };
-    params.try_emplace(TR_KEY_fields, make_fields({ key }));
-
-    send(TR_KEY_session_get, std::move(params), [key, on_paths = std::move(on_paths)](RpcResponse const& response) {
-        auto paths = std::vector<std::string>{};
-
-        if (auto const* const result = response.args_map(); result != nullptr) {
-            if (auto const iter = result->find(key); iter != std::end(*result)) {
-                paths = tr::serializer::to_value<std::vector<std::string>>(iter->second).value_or(std::vector<std::string>{});
-            }
+    // returns true iff `paths` changed
+    auto const import_paths = [&settings](tr_quark const key, std::vector<std::string>& paths) {
+        auto next = std::vector<std::string>{};
+        if (auto const iter = settings.find(key); iter != std::end(settings)) {
+            next = tr::serializer::to_value<std::vector<std::string>>(iter->second).value_or(std::vector<std::string>{});
         }
 
-        on_paths(paths);
-    });
+        if (next == paths) {
+            return false;
+        }
+        paths = std::move(next);
+        return true;
+    };
+    import_paths(TR_KEY_recent_relocate_paths, recent_relocate_paths_);
+    if (import_paths(TR_KEY_recent_download_paths, recent_download_paths_)) {
+        recent_download_paths_changed();
+    }
 }
 
 void Session::fetch_magnet_link(tr_torrent_id_t const id, std::function<void(std::string_view)> on_link)
@@ -1175,23 +1591,27 @@ std::optional<tr::Settings> Session::embedded_settings() const
 
 void Session::save_prefs() const
 {
-    prefs_.save(config_dir_, embedded_settings());
+    if (!std::empty(config_dir_) && !config_dir_contended_) {
+        prefs_.save(config_dir_, embedded_settings());
+    }
 }
 
 void Session::set_session_type(std::optional<Type> const type)
 {
-    if (session_type_ != type) {
-        session_type_ = type;
-        update_sleep_inhibit();
-        update_nap_inhibit();
+    auto const changed = session_type_ != type;
+    session_type_ = type;
+
+    // should_inhibit_sleep() ignores busyness while the session can't inhibit sleep,
+    // so drop it before notifying: a later switch to a session that can starts from a clean slate
+    if (!can_inhibit_sleep()) {
+        busy_ = false;
     }
 
-    // should_inhibit_sleep() ignores busyness once we're non-local,
-    // so a non-local session's remembered busyness is meaningless --
-    // drop it here so a later switch back to a local session
-    // starts from a clean slate.
-    if (!is_local_filesystem()) {
-        busy_ = false;
+    if (changed) {
+        update_sleep_inhibit();
+        update_nap_inhibit();
+        type_changed();
+        web_client_changed();
     }
 }
 
@@ -1205,13 +1625,13 @@ void Session::set_busy(bool const busy)
 
 bool Session::should_inhibit_sleep() const
 {
-    return is_local_filesystem() && busy_ && prefs_.get<bool>(TR_KEY_inhibit_desktop_hibernation);
+    return can_inhibit_sleep() && busy_ && prefs_.get<bool>(TR_KEY_inhibit_desktop_hibernation);
 }
 
 void Session::update_sleep_inhibit()
 {
     if (should_inhibit_sleep()) {
-        sleep_inhibitor_.inhibit(TR_PROJ_APPNAME_CAPITALIZED, "Torrents are active");
+        sleep_inhibitor_.inhibit(TR_PROJ_APPNAME_TITLECASE, "Torrents are active");
     } else {
         sleep_inhibitor_.uninhibit();
     }
@@ -1220,7 +1640,7 @@ void Session::update_sleep_inhibit()
 void Session::update_nap_inhibit()
 {
     if (should_inhibit_nap()) {
-        nap_inhibitor_.inhibit(TR_PROJ_APPNAME_CAPITALIZED, "Application is running");
+        nap_inhibitor_.inhibit(TR_PROJ_APPNAME_TITLECASE, "Application is running");
     } else {
         nap_inhibitor_.uninhibit();
     }

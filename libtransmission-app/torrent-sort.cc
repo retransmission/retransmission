@@ -7,10 +7,14 @@
 
 #include <compare>
 #include <limits>
+#include <optional>
+#include <utility>
 
+#include "libtransmission/quark.h"
 #include "libtransmission/values.h"
 
 #include "libtransmission-app/display-modes.h"
+#include "libtransmission-app/prefs.h"
 #include "libtransmission-app/torrent.h"
 
 namespace tr::app
@@ -81,6 +85,9 @@ namespace
 }
 
 } // namespace
+
+namespace detail
+{
 
 // NB: `sort_mode_fields(mode)` lists every field read here; keep them in sync
 std::partial_ordering compare_torrents(Torrent const& a, Torrent const& b, SortMode const mode)
@@ -168,6 +175,66 @@ std::partial_ordering compare_torrents(Torrent const& a, Torrent const& b, SortM
     }
 
     return val;
+}
+
+} // namespace detail
+
+// ---
+
+TorrentSorter::TorrentSorter(Prefs const& prefs)
+    : prefs_{ prefs }
+{
+    for (auto const key : { TR_KEY_sort_mode, TR_KEY_sort_reversed }) {
+        load(key);
+    }
+
+    prefs_connection_ = prefs_.observe_changes([this](tr_quark const key) {
+        if (auto const change = load(key)) {
+            changed(*change);
+        }
+    });
+}
+
+std::optional<TorrentSorter::Change> TorrentSorter::load(tr_quark const key)
+{
+    switch (key) {
+    case TR_KEY_sort_mode:
+        if (auto const was = std::exchange(mode_, prefs_.get<SortMode>(key)); was != mode_) {
+            return Change::Different;
+        }
+        return {};
+
+    case TR_KEY_sort_reversed:
+        if (auto const was = std::exchange(reversed_, prefs_.get<bool>(key)); was != reversed_) {
+            return Change::Inverted;
+        }
+        return {};
+
+    default:
+        return {};
+    }
+}
+
+std::weak_ordering TorrentSorter::compare_keys(Torrent const& a, Torrent const& b) const
+{
+    // `compare_torrents()` ranks the torrent listed first greatest, so ask it about `b` first
+    auto const val = detail::compare_torrents(b, a, mode_);
+
+    if (val < 0) {
+        return std::weak_ordering::less;
+    }
+
+    if (val > 0) {
+        return std::weak_ordering::greater;
+    }
+
+    return std::weak_ordering::equivalent;
+}
+
+TorrentFieldSet TorrentSorter::fields() const noexcept
+{
+    // and the name and hash that break its ties
+    return detail::sort_mode_fields(mode_) | Torrent::fields<TR_KEY_hash_string, TR_KEY_name>();
 }
 
 } // namespace tr::app

@@ -134,11 +134,12 @@ inline bool waitFor(
     return std::empty(rest) ? value : std::nullopt;
 }
 
-// On a tr::LocalData started threadless, does the disk work waiting on
-// the threads of `which`, then delivers its callbacks. What those enqueue
-// waits for the next call.
+// On a tr::LocalData started threadless, flushes any staged ops, does
+// the disk work waiting on the threads of `which`, then delivers its
+// callbacks. What those enqueue waits for the next call.
 inline void runThreadlessDiskIo(tr::LocalData& local_data, tr::detail::DiskThread const which = tr::detail::DiskThread::Any)
 {
+    tr::detail::deliver(local_data);
     while (tr::detail::step(local_data, which)) {
     }
     tr::detail::deliver(local_data);
@@ -393,6 +394,22 @@ protected:
         return session_->peer_mgr_.get();
     }
 
+    [[nodiscard]] tr_session::tr_udp_core* udpCore() const noexcept
+    {
+        return session_->udp_core_.get();
+    }
+
+    // Where the session keeps the handlers of incoming UDP tracker and DHT messages, so a test can swap them.
+    [[nodiscard]] std::unique_ptr<tr_announcer_udp>& announcerUdp() const noexcept
+    {
+        return session_->announcer_udp_;
+    }
+
+    [[nodiscard]] std::unique_ptr<tr_dht>& dht() const noexcept
+    {
+        return session_->dht_;
+    }
+
     // Whether a request refill is waiting for finished disk writes. Session thread only.
     [[nodiscard]] bool requestsDeferred() const noexcept
     {
@@ -490,6 +507,24 @@ protected:
 
         return createTorrentAndWaitForVerifyDone(&builder);
     }
+
+    // the info dict that zeroTorrentMagnetInit()'s torrent downloads
+    static auto constexpr ZeroTorrentInfoDictBase64 =
+        "ZDU6ZmlsZXNsZDY6bGVuZ3RoaTEwNDg1NzZlNDpwYXRobDc6MTA0ODU3NmVlZDY6bGVuZ3RoaTQw"
+        "OTZlNDpwYXRobDQ6NDA5NmVlZDY6bGVuZ3RoaTUxMmU0OnBhdGhsMzo1MTJlZWU0Om5hbWUyNDpm"
+        "aWxlcy1maWxsZWQtd2l0aC16ZXJvZXMxMjpwaWVjZSBsZW5ndGhpMzI3NjhlNjpwaWVjZXM2NjA6"
+        "UYhDGEm0YTFS/XvbpqP/Ck/WQktRiEMYSbRhMVL9e9umo/8KT9ZCS1GIQxhJtGExUv1726aj/wpP"
+        "1kJLUYhDGEm0YTFS/XvbpqP/Ck/WQktRiEMYSbRhMVL9e9umo/8KT9ZCS1GIQxhJtGExUv1726aj"
+        "/wpP1kJLUYhDGEm0YTFS/XvbpqP/Ck/WQktRiEMYSbRhMVL9e9umo/8KT9ZCS1GIQxhJtGExUv17"
+        "26aj/wpP1kJLUYhDGEm0YTFS/XvbpqP/Ck/WQktRiEMYSbRhMVL9e9umo/8KT9ZCS1GIQxhJtGEx"
+        "Uv1726aj/wpP1kJLUYhDGEm0YTFS/XvbpqP/Ck/WQktRiEMYSbRhMVL9e9umo/8KT9ZCS1GIQxhJ"
+        "tGExUv1726aj/wpP1kJLUYhDGEm0YTFS/XvbpqP/Ck/WQktRiEMYSbRhMVL9e9umo/8KT9ZCS1GI"
+        "QxhJtGExUv1726aj/wpP1kJLUYhDGEm0YTFS/XvbpqP/Ck/WQktRiEMYSbRhMVL9e9umo/8KT9ZC"
+        "S1GIQxhJtGExUv1726aj/wpP1kJLUYhDGEm0YTFS/XvbpqP/Ck/WQktRiEMYSbRhMVL9e9umo/8K"
+        "T9ZCS1GIQxhJtGExUv1726aj/wpP1kJLUYhDGEm0YTFS/XvbpqP/Ck/WQktRiEMYSbRhMVL9e9um"
+        "o/8KT9ZCS1GIQxhJtGExUv1726aj/wpP1kJLUYhDGEm0YTFS/XvbpqP/Ck/WQktRiEMYSbRhMVL9"
+        "e9umo/8KT9ZCS1GIQxhJtGExUv1726aj/wpP1kJLUYhDGEm0YTFS/XvbpqP/Ck/WQktRiEMYSbRh"
+        "MVL9e9umo/8KT9ZCSzpX+QPk899JzAVbjTNoaVd8IP9dNzpwcml2YXRlaTBlZQ==";
 
     [[nodiscard]] tr_torrent* zeroTorrentMagnetInit()
     {
@@ -668,7 +703,7 @@ protected:
     // asked for it returns.
     [[nodiscard]] bool diskIoIsSynchronous() const
     {
-        return session_->local_data.is_synchronous();
+        return !session_->local_data.has_workers();
     }
 
     // Switches the session from the synchronous disk IO backend to the
@@ -679,15 +714,9 @@ protected:
     {
         blockingRunInSessionThread([this, seed, n_workers, paused] {
             auto& local_data = session_->local_data;
-            tr::detail::start_threadless(
-                local_data,
-                n_workers,
-                seed,
-                session_->openFiles(),
-                session_->local_data_marshal(),
-                session_->storage_descriptor_provider());
+            tr::detail::start_threadless(local_data, n_workers, seed, session_->local_data_marshal());
             if (paused) {
-                local_data.set_workers_paused(true);
+                tr::detail::set_workers_paused(local_data, true);
             }
         });
     }

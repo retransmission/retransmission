@@ -243,8 +243,15 @@ public:
 
     ~Impl()
     {
-        startShutdown(0ms);
-        curl_thread->join();
+        stop();
+    }
+
+    void stop()
+    {
+        if (curl_thread && curl_thread->joinable()) {
+            startShutdown(0ms);
+            curl_thread->join();
+        }
     }
 
     void startShutdown(std::chrono::milliseconds deadline)
@@ -1187,6 +1194,11 @@ void tr_web::fetch(FetchOptions&& options)
 void tr_web::startShutdown(std::chrono::milliseconds deadline)
 {
     impl_->startShutdown(deadline);
+}
+
+void tr_web::stop()
+{
+    impl_->stop();
 }
 
 void tr_web::network_changed()

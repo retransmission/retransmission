@@ -9,6 +9,10 @@ inputs:
     description: "CTest build configuration"
     required: false
     default: ""
+  include-regex:
+    description: "Run only the tests whose names match this regex"
+    required: false
+    default: ""
   timeout:
     description: "CTest timeout in seconds"
     required: false
@@ -29,25 +33,30 @@ runs:
   using: composite
   steps:
     - name: Set test environment
-      uses: ./.github/actions/set-test-env
+      uses: $/.github/actions/set-test-env
       with:
         enable-sanitizers: ${{ inputs.enable-sanitizers }}
         enable-asan: ${{ inputs.enable-asan }}
         extra-asan-options: ${{ inputs.extra-asan-options }}
     - name: Detect platform
       id: platform
-      uses: ./.github/actions/detect-platform
+      uses: $/.github/actions/detect-platform
     - name: Run ctest
       shell: bash
       env:
+        INCLUDE_REGEX: ${{ inputs.include-regex }}
         OS_FAMILY: ${{ steps.platform.outputs.os-family }}
+        INPUTS_BUILD_DIR: ${{ inputs.build-dir }}
+        INPUTS_BUILD_CONFIG: ${{ inputs.build-config }}
+        INPUTS_TIMEOUT: ${{ inputs.timeout }}
+        INPUTS_ENABLE_SANITIZERS: ${{ inputs.enable-sanitizers }}
       run: |
         set -euo pipefail
 
-        build_dir="${{ inputs.build-dir }}"
-        build_config="${{ inputs.build-config }}"
-        timeout="${{ inputs.timeout }}"
-        enable_sanitizers="${{ inputs.enable-sanitizers }}"
+        build_dir="${INPUTS_BUILD_DIR}"
+        build_config="${INPUTS_BUILD_CONFIG}"
+        timeout="${INPUTS_TIMEOUT}"
+        enable_sanitizers="${INPUTS_ENABLE_SANITIZERS}"
 
         if command -v nproc >/dev/null 2>&1; then
           parallel=$(nproc)
@@ -65,6 +74,9 @@ runs:
         fi
         if [[ -n "$timeout" ]]; then
           args+=("--timeout" "$timeout")
+        fi
+        if [[ -n "$INCLUDE_REGEX" ]]; then
+          args+=("--tests-regex" "$INCLUDE_REGEX")
         fi
 
         crash_marker=""

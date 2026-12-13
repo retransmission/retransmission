@@ -5,25 +5,20 @@
 
 #include "OptionsDialog.h"
 
-#include <memory>
-#include <optional>
 #include <utility>
-#include <variant>
 
-#include <QtCore/QFileInfo>
 #include <QtCore/QSignalBlocker>
 #include <QtCore/QString>
+#include <QtCore/QStringList>
 
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QPushButton>
 
-#include <libtransmission/quark.h>
 #include <libtransmission/types.h>
 
 #include "FileTreeModel.h"
 #include "FreeSpaceLabel.h"
-#include "Prefs.h"
 #include "Session.h"
 #include "Utils.h"
 
@@ -31,16 +26,10 @@
 ****
 ***/
 
-OptionsDialog::OptionsDialog(
-    Session& session,
-    Prefs const& prefs,
-    tr::app::AddData addme,
-    tr::app::AddOptions const& preset,
-    QWidget* parent)
+OptionsDialog::OptionsDialog(Session& session, tr::app::AddData addme, tr::app::AddOptions const& preset, QWidget* const parent)
     : BaseDialog{ parent }
-    , add_{ std::move(addme) }
     , session_{ session }
-    , is_local_fs_{ session_.is_local_filesystem() }
+    , prompt_{ session, std::move(addme) }
 {
     ui_.setupUi(this);
 
@@ -50,19 +39,27 @@ OptionsDialog::OptionsDialog(
     edit_timer_.setSingleShot(true);
     connect(&edit_timer_, &QTimer::timeout, this, &OptionsDialog::onDestinationChanged);
 
-    if (add_.type == tr::app::AddData::Type::File) {
+    auto const source_text = Utils::qstringFromUtf8(prompt_.source_text());
+    if (prompt_.source_field() == tr::app::AddPrompt::SourceField::File) {
         ui_.sourceStack->setCurrentWidget(ui_.sourceButton);
         ui_.sourceButton->setMode(PathButton::FileMode);
         ui_.sourceButton->setTitle(tr("Open a Torrent"));
         ui_.sourceButton->setNameFilter(tr("Torrent Files (*.torrent);;All Files (*.*)"));
-        ui_.sourceButton->setPath(Utils::qstringFromUtf8(add_.source));
-        connect(ui_.sourceButton, &PathButton::pathChanged, this, &OptionsDialog::onSourceChanged);
+        ui_.sourceButton->setPath(source_text);
+        connect(ui_.sourceButton, &PathButton::pathChanged, this, [this](QString const& path) {
+            prompt_.set_source(path.toStdString());
+        });
     } else {
         ui_.sourceStack->setCurrentWidget(ui_.sourceEdit);
-        submitted_source_ = Utils::qstringFromUtf8(add_.readable_name());
-        ui_.sourceEdit->setText(submitted_source_);
+        ui_.sourceEdit->setText(source_text);
         ui_.sourceEdit->selectAll();
-        connect(ui_.sourceEdit, &QLineEdit::editingFinished, this, &OptionsDialog::onSourceChanged);
+        connect(ui_.sourceEdit, &QLineEdit::textEdited, this, [this](QString const& text) {
+            prompt_.edit_source(text.toStdString());
+            updateAcceptButton();
+        });
+        connect(ui_.sourceEdit, &QLineEdit::editingFinished, this, [this] {
+            prompt_.set_source(ui_.sourceEdit->text().toStdString());
+        });
     }
 
     ui_.sourceStack->setFixedHeight(ui_.sourceStack->currentWidget()->sizeHint().height());
@@ -76,19 +73,12 @@ OptionsDialog::OptionsDialog(
     ui_.freeSpaceLabel->setSession(session_);
     ui_.freeSpaceLabel->setPath(download_dir);
 
-    auto const recent_download_paths = prefs.get<QStringList>(TR_KEY_recent_download_paths);
-
     ui_.destinationButton->setMode(PathButton::DirectoryMode);
     ui_.destinationButton->setTitle(tr("Select Destination Folder"));
     ui_.destinationButton->setPath(download_dir);
-    ui_.destinationButton->setRecentPaths(recent_download_paths);
 
-    ui_.destinationCombo->addItems(recent_download_paths);
     ui_.destinationCombo->setCurrentText(download_dir);
-
-    if (is_local_fs_) {
-        local_destination_.setPath(download_dir);
-    }
+    updateRecentPaths();
 
     connect(ui_.destinationButton, &PathButton::pathChanged, this, &OptionsDialog::onDestinationChanged);
     connect(ui_.destinationCombo, &QComboBox::editTextChanged, &edit_timer_, qOverload<>(&QTimer::start));
@@ -102,22 +92,20 @@ OptionsDialog::OptionsDialog(
     ui_.priorityCombo->setCurrentIndex(ui_.priorityCombo->findData(preset.bandwidth_priority.value_or(TR_PRI_NORMAL)));
 
     ui_.startCheck->setChecked(!preset.paused.value_or(false));
-    ui_.trashCheck->setChecked(add_.trash_source);
+    ui_.trashCheck->setChecked(prompt_.add().trash_source);
 
+    setAttribute(Qt::WA_DeleteOnClose);
     // a resolve that lands after the user is done with the dialog must not report a duplicate
-    connect(this, &QDialog::rejected, this, [this] { resolving_.reset(); });
-    connect(ui_.dialogButtons, &QDialogButtonBox::rejected, this, [this] {
-        resolving_.reset();
-        deleteLater();
-    });
+    connect(this, &QDialog::rejected, this, [this] { prompt_.cancel(); });
+    connect(ui_.dialogButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(ui_.dialogButtons, &QDialogButtonBox::accepted, this, &OptionsDialog::onAccepted);
 
-    connect(ui_.filesView, &FileTreeView::priorityChanged, this, &OptionsDialog::onPriorityChanged);
-    connect(ui_.filesView, &FileTreeView::wantedChanged, this, &OptionsDialog::onWantedChanged);
+    type_changed_connection_ = session_.type_changed.connect_scoped(&OptionsDialog::updateWidgetsLocality, this);
+    recent_paths_connection_ = session_.recent_download_paths_changed.connect_scoped(&OptionsDialog::updateRecentPaths, this);
+    prompt_changed_connection_ = prompt_.changed.connect_scoped(&OptionsDialog::reload, this);
+    prompt_ended_connection_ = prompt_.ended.connect_scoped([this] { reject(); });
 
-    session_connection_ = session_.session_updated.connect_scoped(&OptionsDialog::onSessionUpdated, this);
-
-    updateWidgetsLocality();
+    setDestinationWidget(session_.is_local_filesystem());
     reload();
 }
 
@@ -129,106 +117,94 @@ OptionsDialog::~OptionsDialog() = default;
 
 void OptionsDialog::reload()
 {
+    // a dropped source
+    if (prompt_.add().type == tr::app::AddData::Type::None) {
+        clearSource();
+    }
+
+    ui_.trashCheck->setEnabled(prompt_.can_trash_source());
+    updateAcceptButton();
+
     ui_.filesView->clear();
 
-    files_ = add_.files();
+    auto const files = prompt_.add().files();
 
-    bool const have_files_to_show = !std::empty(files_);
+    bool const have_files_to_show = !std::empty(files);
 
     ui_.filesView->setVisible(have_files_to_show);
     layout()->setSizeConstraint(have_files_to_show ? QLayout::SetDefaultConstraint : QLayout::SetFixedSize);
 
-    ui_.filesView->update(files_);
+    ui_.filesView->update(files);
     ui_.filesView->hideColumn(FileTreeModel::COL_PROGRESS);
 }
 
-void OptionsDialog::updateWidgetsLocality()
+void OptionsDialog::updateAcceptButton()
 {
-    ui_.destinationStack->setCurrentWidget(is_local_fs_ ? static_cast<QWidget*>(ui_.destinationButton) : ui_.destinationCombo);
+    ui_.dialogButtons->button(QDialogButtonBox::Open)->setEnabled(prompt_.can_accept());
+}
+
+void OptionsDialog::updateRecentPaths()
+{
+    auto recent_download_paths = QStringList{};
+    for (auto const& path : session_.recent_download_paths()) {
+        recent_download_paths << Utils::qstringFromUtf8(path);
+    }
+
+    ui_.destinationButton->setRecentPaths(recent_download_paths);
+
+    auto const blocker = QSignalBlocker{ ui_.destinationCombo };
+    auto const current_text = ui_.destinationCombo->currentText();
+    ui_.destinationCombo->clear();
+    ui_.destinationCombo->addItems(recent_download_paths);
+    ui_.destinationCombo->setCurrentText(current_text);
+}
+
+QString OptionsDialog::destination() const
+{
+    return ui_.destinationStack->currentWidget() == ui_.destinationButton ? ui_.destinationButton->path() :
+                                                                            ui_.destinationCombo->currentText();
+}
+
+void OptionsDialog::setDestinationWidget(bool const is_local)
+{
+    ui_.destinationStack->setCurrentWidget(is_local ? static_cast<QWidget*>(ui_.destinationButton) : ui_.destinationCombo);
     ui_.destinationStack->setFixedHeight(ui_.destinationStack->currentWidget()->sizeHint().height());
     ui_.destinationLabel->setBuddy(ui_.destinationStack->currentWidget());
 }
 
-void OptionsDialog::onSessionUpdated()
+void OptionsDialog::updateWidgetsLocality()
 {
-    auto const is_local_fs = session_.is_local_filesystem();
-
-    if (is_local_fs_ != is_local_fs) {
-        is_local_fs_ = is_local_fs;
-        updateWidgetsLocality();
+    auto const is_local = session_.is_local_filesystem();
+    auto* const target = is_local ? static_cast<QWidget*>(ui_.destinationButton) : ui_.destinationCombo;
+    if (ui_.destinationStack->currentWidget() == target) {
+        return;
     }
-}
 
-void OptionsDialog::onPriorityChanged(file_indices_t const& file_indices, int priority)
-{
-    for (int const i : file_indices) {
-        files_[i].priority = static_cast<tr_priority_t>(priority);
+    auto const current = destination();
+    if (is_local) {
+        auto const blocker = QSignalBlocker{ ui_.destinationButton };
+        ui_.destinationButton->setPath(current);
+    } else {
+        auto const blocker = QSignalBlocker{ ui_.destinationCombo };
+        ui_.destinationCombo->setCurrentText(current);
     }
-}
 
-void OptionsDialog::onWantedChanged(file_indices_t const& file_indices, bool is_wanted)
-{
-    for (int const i : file_indices) {
-        files_[i].wanted = is_wanted;
-    }
+    setDestinationWidget(is_local);
+    onDestinationChanged();
 }
 
 void OptionsDialog::onAccepted()
 {
     auto options = tr::app::AddOptions{};
 
-    options.download_dir = (ui_.destinationStack->currentWidget() == ui_.destinationButton ?
-                                local_destination_.absolutePath() :
-                                ui_.destinationCombo->currentText())
-                               .toStdString();
+    options.download_dir = destination().toStdString();
     options.paused = !ui_.startCheck->isChecked();
     options.bandwidth_priority = static_cast<tr_priority_t>(ui_.priorityCombo->currentData().toInt());
-    options.set_file_choices(files_);
+    options.set_file_choices(ui_.filesView->files());
 
-    add_.trash_source = ui_.trashCheck->isChecked();
-    resolving_.reset();
-    session_.add_torrent(add_, std::move(options));
-
-    deleteLater();
-}
-
-void OptionsDialog::onSourceChanged()
-{
-    auto add = tr::app::AddData{};
-
-    if (ui_.sourceStack->currentWidget() == ui_.sourceButton) {
-        add = tr::app::AddData{ ui_.sourceButton->path().toStdString() };
-    } else {
-        auto const text = ui_.sourceEdit->text();
-        if (text == submitted_source_) {
-            return;
-        }
-
-        submitted_source_ = text;
-        add = tr::app::AddData{ text.toStdString() };
+    if (prompt_.accept(std::move(options), ui_.trashCheck->isChecked())) {
+        accept();
     }
-
-    add_ = add;
-    reload();
-
-    resolving_.reset();
-    if (add.type == tr::app::AddData::Type::None) {
-        return;
-    }
-
-    // runs only while `resolving_` is this source's token, so `this` is alive
-    resolving_ = std::make_shared<std::monostate const>();
-    session_.resolve_add(std::move(add), resolving_, [this](std::optional<tr::app::AddData> resolved) {
-        if (resolved) {
-            add_ = std::move(*resolved);
-        } else {
-            // dropped: listed already, or not a torrent. The add report tells the user which.
-            add_ = {};
-            clearSource();
-        }
-
-        reload();
-    });
 }
 
 void OptionsDialog::clearSource()
@@ -238,16 +214,10 @@ void OptionsDialog::clearSource()
         ui_.sourceButton->setPath({});
     } else {
         ui_.sourceEdit->clear();
-        submitted_source_.clear();
     }
 }
 
 void OptionsDialog::onDestinationChanged()
 {
-    if (ui_.destinationStack->currentWidget() == ui_.destinationButton) {
-        local_destination_.setPath(ui_.destinationButton->path());
-        ui_.freeSpaceLabel->setPath(local_destination_.absolutePath());
-    } else {
-        ui_.freeSpaceLabel->setPath(ui_.destinationCombo->currentText());
-    }
+    ui_.freeSpaceLabel->setPath(destination());
 }

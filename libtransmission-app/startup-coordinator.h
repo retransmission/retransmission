@@ -29,7 +29,7 @@ using MetainfoProvider = std::function<std::vector<std::string>()>;
 class StartupCoordinator
 {
 public:
-    // `config_dir` must already exist; create it with canonical_config_dir_created().
+    // `config_dir` must already exist, as launch_config_dir() leaves it.
     StartupCoordinator(std::string config_dir, std::unique_ptr<Transport> transport);
     StartupCoordinator(StartupCoordinator&&) = delete;
     StartupCoordinator(StartupCoordinator const&) = delete;

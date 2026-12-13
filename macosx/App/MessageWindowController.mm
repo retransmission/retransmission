@@ -2,7 +2,7 @@
 // It may be used under the MIT (SPDX: MIT) license.
 // License text can be found in the licenses/ folder.
 
-#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+@import UniformTypeIdentifiers;
 
 #include <libtransmission/log.h>
 #include <libtransmission/file.h>

@@ -717,9 +717,6 @@ fields_t load(tr_torrent* const tor, tr_torrent::ResumeHelper& helper, fields_t 
         fields_loaded |= load_peers(map, tor);
     }
 
-    // Note: load_filenames() must come before load_progress()
-    // so that load_progress() -> helper.load_checked_pieces() -> tor_.find_file()
-    // will know where to look
     if ((fields_to_load & Filenames) != 0) {
         fields_loaded |= load_filenames(map, tor);
     }

@@ -13,8 +13,18 @@
 
 #include <libtransmission/error.h> // tr_error
 
+#include "libtransmission-app/interop.h" // Reply
+
 namespace tr::interop
 {
+
+// How a D-Bus call that failed with the error named `error_name` answers.
+// Three errors prove the peer is gone. ServiceUnknown and NameHasNoOwner are the bus
+// reporting that nobody owns the name any more, and Disconnected is this process losing
+// the bus. Every other error can also come from a busy client, so it is Unanswered.
+// Matched by name, the one thing every binding reports: QDBusError has no type for
+// NameHasNoOwner.
+[[nodiscard]] Reply dbus_error_reply(std::string_view error_name) noexcept;
 
 // This struct holds the contents of `${config_dir}/dbus-peer`.
 // That file exists to give another client the information it needs to

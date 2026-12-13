@@ -109,14 +109,14 @@ struct Field<MemberPtr, Key> {
     {
         static_assert(std::is_base_of_v<Owner, Derived>);
         auto const iter = map.find(key);
-        return iter != std::end(map) && set(static_cast<Owner*>(derived)->*MemberPtr, iter->second);
+        return iter != std::end(map) && set(static_cast<Owner*>(derived)->*MemberPointer, iter->second);
     }
 
     template<typename Derived>
     void save(Derived const* derived, tr_variant::Map& map) const
     {
         static_assert(std::is_base_of_v<Owner, Derived>);
-        map.try_emplace(key, to_variant(static_cast<Owner const*>(derived)->*MemberPtr));
+        map.try_emplace(key, to_variant(static_cast<Owner const*>(derived)->*MemberPointer));
     }
 };
 

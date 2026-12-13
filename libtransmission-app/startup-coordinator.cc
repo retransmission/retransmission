@@ -197,9 +197,8 @@ enum class StartupDecision : uint8_t {
 class StartupCoordinator::Impl
 {
 public:
-    // `config_dir` must already exist. Both clients create it with
-    // canonical_config_dir_created() before constructing the coordinator, and a dir
-    // must exist before a file in it can be locked.
+    // `config_dir` must already exist, since a dir must exist before a file in it can be locked.
+    // Both clients get it from launch_config_dir(), which creates it.
     Impl(std::string config_dir, std::unique_ptr<Transport> transport)
         : config_dir_{ std::move(config_dir) }
         , ours_canonical_{ canonical_config_dir(config_dir_) }

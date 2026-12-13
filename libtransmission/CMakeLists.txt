@@ -1,5 +1,6 @@
 include(CheckAtomic)
 include(CheckLibraryExists)
+include(CMakePushCheckState)
 include(CheckSymbolExists)
 
 if(ENABLE_NLS)
@@ -7,6 +8,11 @@ if(ENABLE_NLS)
 endif()
 
 check_symbol_exists(SO_REUSEPORT "sys/types.h;sys/socket.h" HAVE_SO_REUSEPORT)
+cmake_push_check_state()
+list(APPEND CMAKE_REQUIRED_DEFINITIONS -D_GNU_SOURCE)
+check_symbol_exists(recvmmsg "sys/types.h;sys/socket.h" HAVE_RECVMMSG)
+check_symbol_exists(sendmmsg "sys/types.h;sys/socket.h" HAVE_SENDMMSG)
+cmake_pop_check_state()
 
 add_compile_options(
     # equivalent of XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC YES for this directory
@@ -33,6 +39,8 @@ target_sources(${TR_NAME}
         announcer-udp.cc
         announcer.cc
         announcer.h
+        local-data-internal.h
+        local-data-workers.cc
         local-data.cc
         local-data.h
         api-compat.cc
@@ -45,6 +53,7 @@ target_sources(${TR_NAME}
         bep55-introducer-store.h
         bitfield.cc
         bitfield.h
+        block-data.h
         block-info.cc
         block-info.h
         blocklist-download.cc
@@ -67,6 +76,7 @@ target_sources(${TR_NAME}
         converters.cc
         converters.h
         digest.h
+        disk-activity-board.h
         error.cc
         error.h
         env.cc
@@ -130,6 +140,7 @@ target_sources(${TR_NAME}
         quark.h
         resume.cc
         resume.h
+        retained-blocks.h
         rpc-server.cc
         rpc-server.h
         rpcimpl.cc
@@ -252,6 +263,10 @@ target_compile_definitions(${TR_NAME}
         $<$<BOOL:${WITH_KQUEUE}>:WITH_KQUEUE>
         $<$<BOOL:${ENABLE_UTP}>:WITH_UTP>
         $<$<BOOL:${HAVE_SO_REUSEPORT}>:HAVE_SO_REUSEPORT=1>
+        $<$<BOOL:${HAVE_RECVMMSG}>:HAVE_RECVMMSG=1>
+        $<$<BOOL:${HAVE_SENDMMSG}>:HAVE_SENDMMSG=1>
+        # macOS declares IPV6_DONTFRAG only in its RFC 3542 socket API
+        $<$<PLATFORM_ID:Darwin>:__APPLE_USE_RFC_3542>
     PUBLIC
         $<$<STREQUAL:${CRYPTO_PKG},ccrypto>:WITH_CCRYPTO>
         $<$<STREQUAL:${CRYPTO_PKG},mbedtls>:WITH_MBEDTLS>
@@ -269,7 +284,6 @@ tr_target_compile_definitions_for_functions(${TR_NAME}
         ntohll
         posix_fadvise
         posix_fallocate
-        preadv2
         sendfile64)
 
 target_include_directories(${TR_NAME}

@@ -250,11 +250,16 @@ class HarnessTest(unittest.TestCase):
                 self.assertEqual(settings["disk_io_threads"], 4)
                 self.assertEqual(settings["disk_io_workers"], 4)
                 self.assertEqual(settings["torrent_added_verify_mode"], "full")
+                self.assertEqual((settings["tcp_enabled"], settings["utp_enabled"]), (True, False))
                 self.assertNotIn("disk_write_budget_mib", settings)
                 start_daemon(stack, Path("daemon"), root, root, "leech", 19092, 51414, disk_write_budget_mib=256)
                 settings = json.loads((root / "leech/config/settings.json").read_text())
                 self.assertEqual(settings["disk_write_budget_mib"], 256)
                 self.assertEqual(settings["disk_io_threads"], 2)
+                for transport, enabled in (("utp", (False, True)), ("both", (True, True))):
+                    start_daemon(stack, Path("daemon"), root, root, transport, 19093, 51415, transport=transport)
+                    settings = json.loads((root / transport / "config/settings.json").read_text())
+                    self.assertEqual((settings["tcp_enabled"], settings["utp_enabled"]), enabled)
                 stack.close()
 
     def test_thread_roles_come_from_recorded_scopes(self):

@@ -5,11 +5,9 @@
 
 #pragma once
 
-#include <algorithm> // std::min_element
 #include <array>
 #include <cstddef> // size_t
 #include <cstdint>
-#include <functional>
 #include <utility> // std::exchange
 #include <vector>
 
@@ -31,21 +29,26 @@ public:
         return nullptr;
     }
 
-    [[nodiscard]] constexpr bool contains(Key const& key) const noexcept
-    {
-        return find(key) != nullptr;
-    }
-
-    // Returns the value evicted to make room, or an empty one.
+    // Returns the value replaced or evicted to make room, or an empty one.
     [[nodiscard]] Val add(Key&& key, Val&& val)
     {
-        auto& entry = *std::min_element(std::begin(entries_), std::end(entries_), [](auto const& a, auto const& b) {
-            return a.sequence_ < b.sequence_;
-        });
-        auto evicted = take(entry);
-        entry.key_ = std::move(key);
-        entry.val_ = std::move(val);
-        entry.sequence_ = next_sequence_++;
+        static_assert(N > 0U);
+
+        auto* slot = std::data(entries_);
+        for (auto& entry : entries_) {
+            if (entry.sequence_ != InvalidSeq && entry.key_ == key) {
+                slot = &entry;
+                break;
+            }
+            if (entry.sequence_ < slot->sequence_) {
+                slot = &entry;
+            }
+        }
+
+        auto evicted = take(*slot);
+        slot->key_ = std::move(key);
+        slot->val_ = std::move(val);
+        slot->sequence_ = next_sequence_++;
 
         key = {};
         return evicted;
@@ -61,7 +64,8 @@ public:
         return {};
     }
 
-    [[nodiscard]] std::vector<Val> erase_if(std::function<bool(Key const&, Val const&)> const& test)
+    template<typename Pred>
+    [[nodiscard]] std::vector<Val> erase_if(Pred const& test)
     {
         auto erased = std::vector<Val>{};
         for (auto& entry : entries_) {
@@ -92,17 +96,6 @@ private:
     [[nodiscard]] constexpr Entry* find(Key const& key) noexcept
     {
         for (auto& entry : entries_) {
-            if (entry.sequence_ != InvalidSeq && entry.key_ == key) {
-                return &entry;
-            }
-        }
-
-        return nullptr;
-    }
-
-    [[nodiscard]] constexpr Entry const* find(Key const& key) const noexcept
-    {
-        for (auto const& entry : entries_) {
             if (entry.sequence_ != InvalidSeq && entry.key_ == key) {
                 return &entry;
             }

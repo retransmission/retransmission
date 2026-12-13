@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <algorithm> // std::min()
 #include <array>
 #include <compare>
 #include <cstddef> // size_t
@@ -269,6 +270,18 @@ public:
     [[nodiscard]] constexpr double to_fraction() const noexcept
     {
         return static_cast<double>(ten_thousandths()) / static_cast<double>(Granularity);
+    }
+
+    // Whole percents in [0..100], rounded half up and capped at 99 until complete.
+    [[nodiscard]] constexpr unsigned to_whole() const noexcept
+    {
+        auto const hundredths = ten_thousandths();
+        if (hundredths == Granularity) {
+            return 100U;
+        }
+
+        // incomplete never reads as 100
+        return static_cast<unsigned>(std::min((hundredths + 50U) / 100U, uint64_t{ 99U }));
     }
 
     // Digits only, for a "{percent}%" template that the caller translates:

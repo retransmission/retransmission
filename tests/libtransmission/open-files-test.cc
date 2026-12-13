@@ -29,6 +29,7 @@
 
 #include <libtransmission/error.h>
 #include <libtransmission/file.h>
+#include <libtransmission/lru-cache.h>
 #include <libtransmission/open-files.h>
 #include <libtransmission/tr-strbuf.h>
 #include <libtransmission/types.h>
@@ -613,4 +614,34 @@ TEST_F(OpenFilesTest, closesLeastRecentlyUsedFile)
     std::ranges::sort(sorted);
     EXPECT_EQ(sorted, results);
     EXPECT_GT(std::ranges::count(results, true), 0);
+}
+
+TEST(LruCacheTest, addReplacesExistingKeyWithoutDuplicatingSlots)
+{
+    auto cache = tr_lru_cache<int, std::string, 3U>{};
+    EXPECT_EQ(""sv, cache.add(1, "a"s));
+    EXPECT_EQ(""sv, cache.add(2, "b"s));
+
+    // Replacing key 1 updates its value and refreshes its recency without
+    // consuming a second slot in the 3-entry cache.
+    EXPECT_EQ("a"sv, cache.add(1, "c"s));
+    ASSERT_NE(nullptr, cache.get(1));
+    EXPECT_EQ("c"sv, *cache.get(1));
+
+    // Adding two more keys fills the remaining slot and evicts key 2 (oldest).
+    EXPECT_EQ(""sv, cache.add(3, "d"s));
+    EXPECT_EQ("b"sv, cache.add(4, "e"s));
+    EXPECT_EQ(nullptr, cache.get(2));
+    ASSERT_NE(nullptr, cache.get(1));
+    EXPECT_EQ("c"sv, *cache.get(1));
+    ASSERT_NE(nullptr, cache.get(3));
+    EXPECT_EQ("d"sv, *cache.get(3));
+    ASSERT_NE(nullptr, cache.get(4));
+    EXPECT_EQ("e"sv, *cache.get(4));
+
+    auto const removed = cache.erase_if([](int const key, std::string const&) { return key == 3; });
+    EXPECT_EQ((std::vector<std::string>{ "d"s }), removed);
+    EXPECT_EQ(nullptr, cache.get(3));
+    EXPECT_NE(nullptr, cache.get(1));
+    EXPECT_NE(nullptr, cache.get(4));
 }

@@ -97,6 +97,8 @@ private:
         tr_priority_t priority;
 
         tr_piece_index_t salt;
+
+        // Picks the ordering in operator<=>, so it must be the same in every candidate.
         bool is_sequential;
     };
 

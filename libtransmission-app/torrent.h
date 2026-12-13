@@ -5,12 +5,13 @@
 
 #pragma once
 
-#include <algorithm> // std::ranges::any_of()
+#include <algorithm> // std::min(), std::ranges::any_of()
 #include <array>
 #include <bit> // std::popcount()
 #include <cstddef> // size_t
 #include <cstdint>
 #include <ctime> // time_t
+#include <iterator> // std::size()
 #include <limits>
 #include <optional>
 #include <span>
@@ -203,11 +204,6 @@ public:
         return n_set;
     }
 
-    constexpr void reset() noexcept
-    {
-        words_ = {};
-    }
-
     constexpr TorrentFieldSet& operator|=(TorrentFieldSet const& that) noexcept
     {
         for (size_t i = 0; i < WordCount; ++i) {
@@ -389,6 +385,14 @@ public:
         return download_dir_;
     }
 
+    // where the torrent's files are now: `download_dir()`, or the incomplete dir
+    // while downloading. `download_dir()` until a row carries `current_dir`, which
+    // sessions older than 4.2 never send.
+    [[nodiscard]] auto const& current_dir() const noexcept
+    {
+        return std::empty(current_dir_) ? download_dir_ : current_dir_;
+    }
+
     [[nodiscard]] constexpr auto const& labels() const noexcept
     {
         return labels_;
@@ -399,9 +403,16 @@ public:
         return primary_mime_type_;
     }
 
+    // whether the torrent's files sit in a folder of its own. Sessions older than 4.2
+    // don't send `is_folder`, and several files make one.
     [[nodiscard]] constexpr bool is_folder() const noexcept
     {
-        return is_folder_;
+        return is_folder_ || file_count_ > 1U;
+    }
+
+    [[nodiscard]] static consteval TorrentFieldSet is_folder_fields() noexcept
+    {
+        return fields<TR_KEY_file_count, TR_KEY_is_folder>();
     }
 
     [[nodiscard]] constexpr bool is_private() const noexcept
@@ -413,6 +424,17 @@ public:
 
     [[nodiscard]] constexpr auto const& files() const noexcept
     {
+        return files_;
+    }
+
+    // `files()` once a `files` row has named them, else empty:
+    // a `file_stats` row sizes the list before a `files` row names its entries
+    [[nodiscard]] constexpr std::span<TorrentFile const> named_files() const noexcept
+    {
+        if (std::ranges::any_of(files_, [](TorrentFile const& file) { return std::empty(file.name); })) {
+            return {};
+        }
+
         return files_;
     }
 
@@ -487,6 +509,20 @@ public:
         return desired_available_;
     }
 
+    [[nodiscard]] static consteval TorrentFieldSet size_done_fields() noexcept
+    {
+        return fields<TR_KEY_left_until_done, TR_KEY_size_when_done>();
+    }
+
+    // `size_when_done - left_until_done`: everything on disk, wanted or not,
+    // since a session's `size_when_done` also counts the unwanted data it holds
+    [[nodiscard]] constexpr auto size_done() const noexcept
+    {
+        auto const when_done = size_when_done_.base_quantity();
+        auto const left = std::min(left_until_done_.base_quantity(), when_done);
+        return Storage{ when_done - left, Storage::Units::Bytes };
+    }
+
     [[nodiscard]] constexpr auto downloaded_ever() const noexcept
     {
         return downloaded_ever_;
@@ -517,6 +553,12 @@ public:
         return metadata_percent_complete().is_complete();
     }
 
+    // a torrent without metadata has no data to verify
+    [[nodiscard]] bool can_verify() const noexcept
+    {
+        return has_metadata();
+    }
+
     // The percents built from byte counts are `Percent{}` until the torrent has metadata.
 
     [[nodiscard]] static consteval TorrentFieldSet percent_complete_fields() noexcept
@@ -528,7 +570,7 @@ public:
 
     [[nodiscard]] static consteval TorrentFieldSet percent_done_fields() noexcept
     {
-        return metadata_percent_complete_fields() | fields<TR_KEY_left_until_done, TR_KEY_size_when_done>();
+        return metadata_percent_complete_fields() | size_done_fields();
     }
 
     [[nodiscard]] Percent percent_done() const noexcept;
@@ -539,11 +581,6 @@ public:
     }
 
     [[nodiscard]] Percent recheck_progress() const noexcept;
-
-    [[nodiscard]] static consteval TorrentFieldSet peer_progress_fields() noexcept
-    {
-        return metadata_percent_complete_fields() | fields<TR_KEY_peers, TR_KEY_total_size>();
-    }
 
     [[nodiscard]] Percent peer_progress(Peer const& peer) const noexcept;
 
@@ -680,11 +717,6 @@ public:
         return manual_announce_time_;
     }
 
-    [[nodiscard]] static consteval TorrentFieldSet can_manual_announce_fields() noexcept
-    {
-        return fields<TR_KEY_status, TR_KEY_manual_announce_time>();
-    }
-
     [[nodiscard]] constexpr bool can_manual_announce_at(time_t const now) const noexcept
     {
         return is_ready_to_transfer() && manual_announce_time_ <= now;
@@ -736,6 +768,23 @@ public:
     [[nodiscard]] constexpr unsigned active_peer_count() const noexcept
     {
         return active_peers_down() + peers_getting_from_us_;
+    }
+
+    [[nodiscard]] static consteval TorrentFieldSet shows_speed_fields() noexcept
+    {
+        return metadata_percent_complete_fields() | active_peer_count_fields();
+    }
+
+    // Once the torrent has its metadata, the download speed shows while it downloads,
+    // and the upload speed while it downloads or uploads.
+    [[nodiscard]] bool shows_speed_down() const noexcept
+    {
+        return active_peers_down() != 0U && has_metadata();
+    }
+
+    [[nodiscard]] bool shows_speed_up() const noexcept
+    {
+        return active_peer_count() != 0U && has_metadata();
     }
 
     [[nodiscard]] constexpr auto peer_limit() const noexcept
@@ -842,6 +891,17 @@ public:
     // The seed ratio that applies to this torrent: its own, the session's, or none.
     [[nodiscard]] std::optional<double> effective_seed_ratio() const;
 
+    [[nodiscard]] static consteval TorrentFieldSet is_seeding_toward_ratio_fields() noexcept
+    {
+        return effective_seed_ratio_fields() | fields<TR_KEY_status>();
+    }
+
+    // seeding, with a seed ratio that will stop it
+    [[nodiscard]] bool is_seeding_toward_ratio() const
+    {
+        return is_seeding() && effective_seed_ratio().has_value();
+    }
+
     [[nodiscard]] static consteval TorrentFieldSet seed_ratio_percent_done_fields() noexcept
     {
         return effective_seed_ratio_fields() | fields<TR_KEY_is_finished, TR_KEY_left_until_done, TR_KEY_upload_ratio>();
@@ -855,7 +915,7 @@ public:
 
     [[nodiscard]] static consteval TorrentFieldSet activity_percent_done_fields() noexcept
     {
-        return seed_ratio_percent_done_fields() | percent_done_fields() | fields<TR_KEY_status>();
+        return is_seeding_toward_ratio_fields() | seed_ratio_percent_done_fields() | percent_done_fields();
     }
 
     // Progress of the current activity: `seed_ratio_percent_done()` while seeding
@@ -867,7 +927,7 @@ private:
     [[nodiscard]] Percent progress_of(uint64_t have, uint64_t total) const noexcept;
 
     void set_field(tr_quark key, tr_variant const& value, TorrentFieldSet& changed);
-    void finish_update(TorrentFieldSet const& changed);
+    void finish_update(TorrentFieldSet& changed);
 
     Prefs const& prefs_;
     tr_torrent_id_t const id_;
@@ -884,6 +944,7 @@ private:
     std::vector<tr::shared_string> sitenames_;
     tr::shared_string comment_;
     tr::shared_string creator_;
+    tr::shared_string current_dir_;
     tr::shared_string download_dir_;
     tr::shared_string error_string_;
     tr::shared_string primary_mime_type_;
@@ -966,6 +1027,7 @@ public:
         Field<&Torrent::comment_>{ TR_KEY_comment },
         Field<&Torrent::corrupt_ever_>{ TR_KEY_corrupt_ever },
         Field<&Torrent::creator_>{ TR_KEY_creator },
+        Field<&Torrent::current_dir_>{ TR_KEY_current_dir },
         Field<&Torrent::date_created_>{ TR_KEY_date_created },
         Field<&Torrent::desired_available_>{ TR_KEY_desired_available },
         Field<&Torrent::download_dir_>{ TR_KEY_download_dir },

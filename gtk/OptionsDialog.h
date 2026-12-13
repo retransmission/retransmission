@@ -9,7 +9,6 @@
 
 #include <gtkmm/builder.h>
 #include <gtkmm/dialog.h>
-#include <gtkmm/entry.h>
 #include <gtkmm/filechoosernative.h>
 #include <gtkmm/window.h>
 
@@ -23,28 +22,6 @@ class Prefs;
 } // namespace tr::app
 
 class Session;
-
-class TorrentUrlChooserDialog : public Gtk::Dialog
-{
-public:
-    TorrentUrlChooserDialog(
-        BaseObjectType* cast_item,
-        Glib::RefPtr<Gtk::Builder> const& builder,
-        Gtk::Window& parent,
-        Glib::RefPtr<Session> const& core);
-    TorrentUrlChooserDialog(TorrentUrlChooserDialog&&) = delete;
-    TorrentUrlChooserDialog(TorrentUrlChooserDialog const&) = delete;
-    TorrentUrlChooserDialog& operator=(TorrentUrlChooserDialog&&) = delete;
-    TorrentUrlChooserDialog& operator=(TorrentUrlChooserDialog const&) = delete;
-    ~TorrentUrlChooserDialog() override = default;
-
-    [[nodiscard]] static std::unique_ptr<TorrentUrlChooserDialog> create(
-        Gtk::Window& parent,
-        Glib::RefPtr<Session> const& core);
-
-private:
-    void onOpenURLResponse(int response, Gtk::Entry const& entry, Glib::RefPtr<Session> const& core);
-};
 
 class TorrentFileChooserDialog : public Gtk::FileChooserNative
 {

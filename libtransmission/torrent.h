@@ -10,10 +10,12 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef> // size_t
 #include <cstdint> // uint64_t, uint16_t
 #include <ctime>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -26,6 +28,7 @@
 
 #include <sigslot/signal.hpp>
 
+#include <small/set.hpp>
 #include <small/vector.hpp>
 
 #include "libtransmission/announce-list.h"
@@ -44,7 +47,6 @@
 #include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/types.h"
-#include "libtransmission/verify.h"
 
 struct tr_torrent_builder;
 class tr_swarm;
@@ -72,6 +74,8 @@ class RenameTest_multifileTorrent_Test;
 class RenameTest_singleFilenameTorrent_Test;
 class TorrentDiskIoTest_hashResultForInvalidatedPieceIsDropped_Test;
 class TorrentDiskIoTest_lazyCheckOfALostPieceIsDropped_Test;
+class TorrentDiskIoTest_stoppingCancelsInFlightLazyPieceCheckAndClosesFiles_Test;
+class TorrentDiskIoTest_canceledLazyPieceCheckDoesNotSettleLaterWaiter_Test;
 class TorrentDiskIoWorkersTest_cancelledVerificationRestoresDeferredPieceHashes_Test;
 class UploadTest;
 
@@ -117,8 +121,6 @@ struct tr_torrent {
         }
 
         tr_torrent& tor_;
-        // Disengaged until the resume file scan runs; an empty string means no file was found.
-        std::optional<tr::shared_string> first_found_dir_;
     };
 
     class CumulativeCount
@@ -159,30 +161,6 @@ struct tr_torrent {
     private:
         uint64_t prev_ = {};
         uint64_t cur_ = {};
-    };
-
-    // tr_verifier removes it before the torrent is freed.
-    class VerifyMediator : public tr_verifier::Mediator
-    {
-    public:
-        explicit VerifyMediator(tr_torrent* const tor)
-            : tor_{ tor }
-        {
-        }
-
-        ~VerifyMediator() override = default;
-
-        [[nodiscard]] tr_torrent_id_t id() const override;
-        [[nodiscard]] tr_block_info const& block_info() const override;
-        [[nodiscard]] tr_byte_span_t file_span(uint64_t byte) const override;
-
-        void on_verify_started() override;
-        void on_piece_hashed(tr_piece_index_t piece, std::optional<tr_sha1_digest_t> const& hash) override;
-        void on_verify_done(bool aborted) override;
-
-    private:
-        tr_torrent* const tor_;
-        std::optional<time_t> time_started_;
     };
 
     // ---
@@ -380,9 +358,9 @@ struct tr_torrent {
     // True if the block is ours, or will be once its write or its
     // piece's hash finishes. Peers use this instead of has_block() to
     // tell whether they still need a block.
-    [[nodiscard]] constexpr auto has_block_or_pending(tr_block_index_t const block) const
+    [[nodiscard]] bool has_block_or_pending(tr_block_index_t const block) const
     {
-        return has_block(block) || blocks_pending_write_.test(block) || blocks_awaiting_hash_.test(block);
+        return has_block(block) || blocks_pending_write_.test(block) || blocks_awaiting_hash_.contains(block);
     }
 
     [[nodiscard]] auto has_blocks(tr_block_span_t span) const
@@ -548,9 +526,8 @@ struct tr_torrent {
     [[nodiscard]] std::optional<tr_torrent_files::FoundFile> find_file(tr_file_index_t file_index) const;
 
     // A snapshot of this torrent's on-disk layout for disk IO.
-    // Cached until the next invalidate_storage_descriptor() call.
-    // Safe to call from any thread: tr_torrentNew() checks the first
-    // piece on the caller's thread.
+    // Cached until the next invalidate_storage_descriptor() call, which
+    // tr_torrentNew() and tr_torrentSetDownloadDir() make on the caller's thread.
     [[nodiscard]] std::shared_ptr<tr::StorageDescriptor const> storage_descriptor() const;
 
     // Call after changing anything that affects where this torrent's
@@ -558,10 +535,11 @@ struct tr_torrent {
     // metainfo.
     //
     // Dirs and file subpaths change inside disk-IO barriers, so no op in
-    // flight holds a stale layout. Wanted files, the preallocation mode,
-    // and the partial-file suffix may change at any time. They only decide
-    // how a missing file gets created, and an op in flight at worst
-    // creates it the old way.
+    // flight holds a stale layout, except that tr_torrentSetDownloadDir()
+    // changes the download dir at once, on the caller's thread. Wanted
+    // files, the preallocation mode, and the partial-file suffix may
+    // change at any time. They only decide how a missing file gets
+    // created, and an op in flight at worst creates it the old way.
     void invalidate_storage_descriptor() noexcept
     {
         auto const lock = std::scoped_lock{ storage_descriptor_mutex_ };
@@ -603,6 +581,7 @@ struct tr_torrent {
     void set_name(std::string_view name)
     {
         metainfo_.set_name(name);
+        invalidate_storage_descriptor();
     }
 
     [[nodiscard]] constexpr auto const& name() const noexcept
@@ -702,10 +681,6 @@ struct tr_torrent {
 
     /// METAINFO - PIECE CHECKSUMS
 
-    // Checks the piece on disk now, on the session thread, unless it's been
-    // checked since its files last changed.
-    [[nodiscard]] bool ensure_piece_is_checked(tr_piece_index_t piece);
-
     // Reads `length` bytes at `offset` in a piece we have, to send to a
     // peer. A piece whose files changed since it was last checked is
     // hashed first, as a tr::LocalData data op. If that check fails, so
@@ -713,17 +688,15 @@ struct tr_torrent {
     // `on_read` may run before this returns.
     void read_piece_data(tr_piece_index_t piece, uint32_t offset, uint32_t length, tr::LocalData::OnRead on_read);
 
-    void cancel_pending_verify();
-
     /// METAINFO - MAGNET
-
-    void maybe_start_metadata_transfer(int64_t size);
 
     [[nodiscard]] std::optional<tr_metadata_piece> get_metadata_piece(int64_t piece) const;
 
-    void set_metadata_piece(int64_t piece, void const* data, size_t len);
+    // `size` is the metadata size announced by the peer that sent the piece
+    void set_metadata_piece(int64_t size, int64_t piece, void const* data, size_t len);
 
-    [[nodiscard]] std::optional<int64_t> get_next_metadata_request(time_t now);
+    // `size` is the metadata size announced by the peer that will be asked
+    [[nodiscard]] std::optional<int64_t> get_next_metadata_request(int64_t size, time_t now);
 
     [[nodiscard]] tr::Values::Percent get_metadata_percent() const noexcept;
 
@@ -782,7 +755,9 @@ struct tr_torrent {
 
     void set_download_dir(std::string_view path, bool is_new_torrent = false);
 
-    // A supplied result belongs to the current initialization, not a persistent filesystem cache.
+    // `first_found_dir` is the dir a lookup found the first file in, empty if
+    // it found none. Without it, the short lane looks, and the incomplete dir
+    // stands in until it has.
     void refresh_current_dir(std::optional<tr::shared_string> const& first_found_dir = {});
 
     [[nodiscard]] constexpr auto id() const noexcept
@@ -898,9 +873,9 @@ struct tr_torrent {
     // Whether `tr_torrentRemove()` has been called. Set on the caller's thread,
     // before the session thread queues the removal, so RPC leaves the torrent
     // out of its replies from then on, even one that runs in between.
-    [[nodiscard]] constexpr auto is_deleting() const noexcept
+    [[nodiscard]] auto is_deleting() const noexcept
     {
-        return is_deleting_;
+        return is_deleting_.load();
     }
 
     constexpr void stop_soon() noexcept
@@ -1072,8 +1047,9 @@ struct tr_torrent {
     }
 
     // Call this when a block arrives from a peer.
-    // Returns false if we already have the block, or are already saving
-    // it. Discard the data in that case.
+    // Returns false if the block can't be saved now: we have it or are
+    // saving it, the torrent is being verified, or an admin op on the
+    // whole torrent is pending. Discard the data in that case.
     [[nodiscard]] bool on_block_received(tr_block_index_t block);
 
     // Writes a block that on_block_received() accepted.
@@ -1161,6 +1137,8 @@ struct tr_torrent {
 private:
     friend class tr::test::TorrentDiskIoTest_hashResultForInvalidatedPieceIsDropped_Test;
     friend class tr::test::TorrentDiskIoTest_lazyCheckOfALostPieceIsDropped_Test;
+    friend class tr::test::TorrentDiskIoTest_stoppingCancelsInFlightLazyPieceCheckAndClosesFiles_Test;
+    friend class tr::test::TorrentDiskIoTest_canceledLazyPieceCheckDoesNotSettleLaterWaiter_Test;
     friend class tr::test::TorrentDiskIoWorkersTest_cancelledVerificationRestoresDeferredPieceHashes_Test;
     friend bool tr_torrentSetMetainfoFromFile(tr_torrent* tor, tr_torrent_metainfo const* metainfo, char const* filename);
     friend tr_torrent* tr_torrentNew(tr_torrent_builder* builder, tr_torrent** setme_duplicate_of);
@@ -1283,13 +1261,15 @@ private:
         return n_secs;
     }
 
-    [[nodiscard]] bool check_piece(tr_piece_index_t piece) const;
-
     // Hashes pieces we just finished downloading and records the results.
     // An answer arrives later, by which time its piece may have been
     // invalidated and downloaded again. A token says which version of a
-    // piece was hashed, so a hash of an older version is dropped.
+    // piece was hashed, so a hash of an older version is dropped. While a
+    // verify is queued, it only records the tokens: see hash_tokens_.
     void test_pieces(std::span<tr_piece_index_t const> pieces);
+
+    // The blocks in `span` that are held back until a hash passes, in order.
+    [[nodiscard]] auto blocks_awaiting_hash_in(tr_block_span_t span) const;
 
     // True if each of the piece's blocks is written: counted, or held
     // back until the piece's hash passes.
@@ -1358,6 +1338,13 @@ private:
 
     void set_verify_state(VerifyState state);
 
+    // tr_verifier's view of the torrent. Defined in torrent.cc.
+    class VerifyMediator;
+
+    // Ends a verify, whether waiting for its close, queued, or running.
+    // The piece hashes it held back start.
+    void cancel_verify();
+
     [[nodiscard]] constexpr std::optional<tr::Values::Percent> verify_progress() const noexcept
     {
         if (verify_state_ != VerifyState::Active) {
@@ -1381,10 +1368,7 @@ private:
 
     // ---
 
-    void set_has_piece(tr_piece_index_t piece, bool has)
-    {
-        completion_.set_has_piece(piece, has);
-    }
+    void set_has_piece(tr_piece_index_t piece, bool has);
 
     constexpr void bump_date_changed(time_t when)
     {
@@ -1414,41 +1398,70 @@ private:
 
     void on_metainfo_updated();
     void on_metainfo_completed();
-    void on_have_all_metainfo();
+    void on_have_all_metainfo(int64_t size);
     void on_piece_completed(tr_piece_index_t piece);
     void on_piece_failed(tr_piece_index_t piece);
 
     using OnPieceChecked = std::function<void(bool ok)>;
 
+    struct PieceCheckWaiters {
+        uint64_t token = 0U;
+        std::vector<OnPieceChecked> waiters;
+    };
+
     // Hashes the piece as a tr::LocalData data op, and reports to
     // `on_checked`, maybe before this returns.
     void check_piece_lazily(tr_piece_index_t piece, OnPieceChecked on_checked);
-    void on_piece_checked(tr_piece_index_t piece, bool ok);
+    void on_piece_checked(tr_piece_index_t piece, uint64_t token, bool ok);
+    void cancel_piece_checks();
     void on_file_completed(tr_file_index_t file) const;
     void on_tracker_response(tr_tracker_event const* event);
 
-    void create_empty_files() const;
     void recheck_completeness();
 
-    [[nodiscard]] bool use_new_metainfo(tr_error* error);
+    [[nodiscard]] bool use_new_metainfo(std::vector<char> const& metadata, tr_error* error);
 
-    void update_file_path(tr_file_index_t file, std::optional<bool> has_file) const;
-
-    void set_location_in_session_thread(std::function<std::string()> path, bool move_from_old_path, int volatile* setme_state);
+    // With `clear_killed_move`, the move also clears the copies that an
+    // earlier move, killed partway, left at the old location.
+    void set_location_in_session_thread(
+        std::function<std::string()> path,
+        bool move_from_old_path,
+        int volatile* setme_state,
+        bool clear_killed_move = false,
+        std::function<void(tr_torrent_id_t, tr_error const&)> on_finished = {});
 
     // The two session-thread halves of rename_path(), on either side of the disk work.
     [[nodiscard]] tr_error check_rename(std::string_view oldpath, std::string_view newname) const;
     void apply_rename(std::string_view oldpath, std::string_view newname);
 
-    // Once done, move the files from the incomplete dir to the download dir.
-    void leave_incomplete_dir();
-
     // Moves a done torrent's files to where they end up, then runs the done step.
-    void finish_completion(bool recent_change, bool was_running) const;
+    // `after_kill` says a kill interrupted this move in an earlier session.
+    // Only then are same-named files left in the incomplete dir known to be
+    // this torrent's copies, and cleared.
+    void finish_completion(bool recent_change, bool was_running, bool after_kill = false) const;
 
-    void start_in_session_thread();
+    // Once the short lane has looked at the files, unchecks the pieces of
+    // those changed since the resume file was saved, picks the current dir
+    // from where they are, and calls `then` with whether it found any.
+    void check_files_at_startup(std::function<void(tr_torrent*, bool has_any_local_data)> then);
 
-    [[nodiscard]] bool is_new_torrent_a_seed();
+    // What start() changed, for a start that finds no data to put back.
+    struct StartUndo {
+        // the seed ratio mode start() lifted, if any
+        std::optional<tr_ratiolimit> ratio_mode;
+        time_t date_started = {};
+    };
+
+    void start_in_session_thread(std::optional<bool> has_any_local_data, StartUndo undo);
+    void maybe_finish_stop_close();
+
+    // Stops the torrent and verifies it. With `new_torrent`, a torrent whose
+    // files all look complete hashes only its first piece, and is a seed if
+    // that passes, unless the session fully verifies added torrents.
+    // With `run_added_script`, it runs once the torrent's dir is known.
+    void queue_verify(bool new_torrent, bool run_added_script = false);
+    void check_new_seed(uint64_t token) const;
+    void start_verifier(bool has_local_data);
 
     //tr_stat stats_ = {};
 
@@ -1464,27 +1477,29 @@ private:
     tr_bitfield blocks_pending_write_ = tr_bitfield{ 0 };
 
     // Written blocks that complete a piece whose hash hasn't passed.
-    // completion_ counts them once it passes, so it never counts a
-    // piece that might be bad.
-    tr_bitfield blocks_awaiting_hash_ = tr_bitfield{ 0 };
+    // completion_ counts them once no piece they belong to is being
+    // hashed, so it never counts a piece that might be bad.
+    small::set<tr_block_index_t> blocks_awaiting_hash_;
 
-    // which version of a piece each in-flight hash is checking.
-    // An entry lives only as long as its hash.
+    // Which version of a piece each hash is checking. An entry lives until
+    // its hash's result arrives or the piece loses a block. While a verify
+    // is queued, test_pieces() adds entries without starting their hashes;
+    // cancelling the verify starts them, and starting it drops them.
     std::unordered_map<tr_piece_index_t, uint64_t> hash_tokens_;
     uint64_t next_hash_token_ = 0U;
 
-    // Who's waiting on each piece's lazy check. A piece is hashed once,
-    // however many requests for it arrive meanwhile.
-    std::unordered_map<tr_piece_index_t, std::vector<OnPieceChecked>> piece_check_waiters_;
+    // Who's waiting on each piece's lazy check, tagged with a generation token
+    // so a canceled check's result can't settle a later check's waiters.
+    std::unordered_map<tr_piece_index_t, PieceCheckWaiters> piece_check_waiters_;
+    uint64_t next_piece_check_token_ = 0U;
 
     tr_labels_t labels_;
 
     tr_torrent_metainfo metainfo_;
 
-    /* Used when the torrent has been created with a magnet link
-     * and we're in the process of downloading the metainfo from
-     * other peers */
-    std::unique_ptr<tr_metadata_download> metadata_download_;
+    // A magnet link's info dict downloads, keyed by the size that peers announced.
+    // A peer announcing a wrong size stalls only its own.
+    std::map<int64_t, tr_metadata_download> metadata_downloads_;
 
     tr_bandwidth bandwidth_;
 
@@ -1552,6 +1567,12 @@ private:
     VerifyState verify_state_ = VerifyState::None;
     uint64_t verify_token_ = 0U;
 
+    // Changes with each start(), so a file lookup can tell it's stale.
+    uint64_t start_token_ = 0U;
+
+    // Changes with each refresh_current_dir(), so a file lookup can tell it's stale.
+    uint64_t current_dir_token_ = 0U;
+
     tr_completeness completeness_ = TR_LEECH;
     // Changes with completeness_, so a deferred done step can tell it's stale.
     uint64_t completeness_token_ = 0U;
@@ -1563,8 +1584,9 @@ private:
     // Saved in the resume file, so a restart can finish what a kill interrupts.
     bool completion_move_pending_ = false;
 
-    bool is_deleting_ = false;
+    std::atomic<bool> is_deleting_ = false;
     bool removal_queued_ = false;
+    bool pending_stop_close_ = false;
     bool is_dirty_ = false;
     bool is_queued_ = false;
     bool is_running_ = false;

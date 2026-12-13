@@ -104,8 +104,8 @@ public:
     bool utp_enabled = true;
     double ratio_limit = 2.0;
     size_t unused_cache_size_mbytes = 4U; // TODO(TR5): remove
-    // Threads for writing torrent data to disk and hashing finished
-    // pieces. Zero runs all disk IO on the session thread instead.
+    // Threads for reading and writing torrent data, hashing pieces, and
+    // verifying. Zero runs all disk IO on the session thread instead.
     size_t disk_io_threads = 4U;
     // The most memory that downloaded data may occupy while it waits for
     // the disk: blocks requested but not yet received, plus blocks

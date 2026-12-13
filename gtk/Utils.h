@@ -7,12 +7,15 @@
 
 #include "GtkCompat.h"
 
+#include <libtransmission/announce-list.h>
 #include <libtransmission/values.h>
 
 #include <gtkmm/builder.h>
 #include <gtkmm/combobox.h>
-#include <gtkmm/entry.h>
 #include <gtkmm/label.h>
+#include <gtkmm/spinbutton.h>
+#include <gtkmm/textbuffer.h>
+#include <gtkmm/textview.h>
 #include <gtkmm/treeview.h>
 #include <gtkmm/widget.h>
 #include <gtkmm/window.h>
@@ -29,12 +32,18 @@
 #include <gtkmm/listview.h>
 #endif
 
+#include <sigc++/connection.h>
+
 #include <fmt/format.h>
 
+#include <algorithm>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <functional>
+#include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -49,7 +58,6 @@ struct tr_error;
 
 void gtr_message(std::string const& message);
 void gtr_warning(std::string const& message);
-void gtr_error(std::string const& message);
 
 // Runs `func` on the GTK thread, from the main loop's idle queue.
 // Safe to call from any thread, e.g. from a libtransmission callback.
@@ -60,10 +68,6 @@ void gtr_run_on_ui_thread(std::function<void()> func);
 /***
 ****
 ***/
-
-enum class GtrUnicode : uint8_t { Up, Down, Inf, Bullet };
-
-[[nodiscard]] Glib::ustring gtr_get_unicode_string(GtrUnicode uni);
 
 /* return a human-readable string for the size given in bytes. */
 [[nodiscard]] Glib::ustring tr_strlsize(guint64 size_in_bytes);
@@ -84,9 +88,25 @@ template<typename... Ts>
         std::vector<Glib::VariantBase>{ Glib::Variant<std::remove_cvref_t<Ts>>::create(std::forward<Ts>(args))... });
 }
 
-[[nodiscard]] std::string tr_format_time_relative(time_t timestamp, time_t origin);
-[[nodiscard]] std::string tr_format_time_left(time_t timestamp);
-[[nodiscard]] std::string tr_format_time(time_t timestamp);
+// Clamps a count to `ngettext()`'s `unsigned long` range so large counts don't wrap into a wrong plural form.
+template<std::integral T>
+[[nodiscard]] constexpr unsigned long gtr_plural_count(T const count) noexcept
+{
+    if constexpr (std::signed_integral<T>) {
+        if (count <= 0) {
+            return 0UL;
+        }
+    }
+
+    return static_cast<unsigned long>(
+        std::min<uint64_t>(static_cast<uint64_t>(count), std::numeric_limits<unsigned long>::max()));
+}
+
+// durations, as in "5 minutes", "5 minutes ago", "5 minutes from now", "5 minutes left"
+[[nodiscard]] std::string tr_format_time(int64_t seconds);
+[[nodiscard]] std::string tr_format_time_ago(int64_t seconds);
+[[nodiscard]] std::string tr_format_time_from_now(int64_t seconds);
+[[nodiscard]] std::string tr_format_time_left(int64_t seconds);
 
 /***
 ****
@@ -106,11 +126,8 @@ template<typename T>
     return dummy_value.create_param_spec(name, nick, blurb, TR_GLIB_PARAM_FLAGS(READABLE));
 }
 
-void gtr_open_file(std::string_view base, std::string_view relative_path);
 void gtr_open_file(std::string_view filename);
 void gtr_open_uri(std::string_view uri);
-
-[[nodiscard]] std::string gtr_get_help_uri(std::string_view relative_path = "");
 
 /***
 ****
@@ -121,9 +138,38 @@ void gtr_widget_set_visible(Gtk::Widget& widget, bool is_visible);
 
 [[nodiscard]] Gtk::Window& gtr_widget_get_window(Gtk::Widget& widget);
 
+// runs `callback` whenever keyboard focus leaves `widget`
+void gtr_widget_on_focus_leave(Gtk::Widget& widget, std::function<void()> const& callback);
+
+using TrDroppedFiles = std::function<bool(std::vector<Glib::RefPtr<Gio::File>> const&)>;
+using TrDroppedText = std::function<bool(Glib::ustring const&)>;
+
+// Hands what is dropped on `widget` to `on_files`, or, given `on_text`, a drop of text, such as a link
+// from a browser, to that. Each returns whether it took the drop.
+void gtr_widget_on_drop(Gtk::Widget& widget, TrDroppedFiles on_files, TrDroppedText on_text = {});
+
+// The number a spin's text shows, or nullopt unless all of the text is one.
+// Reads the locale's decimal point and digits, as GTK's own parser does;
+// that parser would take 3 from "3o", and 0 from "abc" or from empty text.
+[[nodiscard]] std::optional<double> gtr_spin_parse_number(Glib::ustring const& text);
+
+// `value` rounded to the digits `spin` shows
+[[nodiscard]] double gtr_spin_round(Gtk::SpinButton const& spin, double value) noexcept;
+
+using TrSpinTextParser = std::function<std::optional<double>(Glib::ustring const&)>;
+
+// Makes `spin` read its text with `parse`, as GTK does on Enter, on focus-out, and before an arrow steps it.
+// A number is rounded to the digits the spin shows. Text that `parse` rejects is no edit:
+// the spin keeps its value and shows it again.
+sigc::connection gtr_spin_on_input(Gtk::SpinButton& spin, TrSpinTextParser parse = gtr_spin_parse_number);
+
 void gtr_window_set_skip_taskbar_hint(Gtk::Window& window, bool value);
 void gtr_window_set_urgency_hint(Gtk::Window& window, bool value);
 void gtr_window_raise(Gtk::Window& window);
+
+// Closes `window` at once, as its close button does. GTK 3's `close()` queues the close,
+// then drops it if another window holds a modal grab by then, e.g. a dialog just opened.
+void gtr_window_close_now(Gtk::Window& window);
 
 /***
 ****
@@ -139,7 +185,12 @@ void gtr_combo_box_set_active_enum(Gtk::ComboBox& combo, int value);
 ****
 ***/
 
-void gtr_unrecognized_url_dialog(Gtk::Widget& parent, Glib::ustring const& url);
+// Selects the URL in `view` that `error` names, ready to fix, and says what is wrong with it.
+// `error` is from parsing the view's text.
+void gtr_show_tracker_text_error(Gtk::TextView& view, tr_announce_list::ParseError const& error);
+
+// a modal error box on `parent`; `secondary` may be empty
+void gtr_show_error(Gtk::Window& parent, Glib::ustring const& primary, Glib::ustring const& secondary = {});
 
 // the key for `tr::app::AddData` that names `file`: its path, or else its URI, e.g. a link given on the command line
 [[nodiscard]] std::string gtr_add_key(Glib::RefPtr<Gio::File> const& file);
@@ -183,20 +234,18 @@ void setup_item_view_button_event_handling(
 /* move a file or folder to the trash can, or delete it when the trash can refuses */
 bool gtr_file_trash_or_remove(std::string_view filename, tr_error* error);
 
-void gtr_paste_clipboard_url_into_entry(Gtk::Entry& entry);
+// Reads the primary selection's text, then the clipboard's, and calls `on_read` with both.
+// One that holds no text reads as empty.
+void gtr_read_clipboard_text(
+    std::function<void(Glib::ustring const& selection, Glib::ustring const& clipboard)> const& on_read);
+
+// fills `buffer` with a tracker announce URL from the primary selection or the clipboard, if either holds one
+void gtr_paste_clipboard_tracker_into_buffer(Glib::RefPtr<Gtk::TextBuffer> const& buffer);
 
 /* Only call gtk_label_set_text() if the new text differs from the old.
  * This prevents the label from having to recalculate its size
  * and prevents selected text in the label from being deselected */
 void gtr_label_set_text(Gtk::Label& lb, Glib::ustring const& text);
-
-template<typename T>
-[[nodiscard]] inline T gtr_str_strip(T const& text)
-{
-    auto const new_begin = text.find_first_not_of("\t\n\v\f\r ");
-    auto const new_end = text.find_last_not_of("\t\n\v\f\r ");
-    return new_begin == T::npos ? T() : text.substr(new_begin, new_end == T::npos ? new_end : new_end - new_begin + 1);
-}
 
 [[nodiscard]] std::string gtr_get_full_resource_path(std::string const& rel_path);
 
@@ -212,7 +261,7 @@ class Session;
 template<typename T, typename U>
 [[nodiscard]] inline Glib::RefPtr<T> gtr_ptr_static_cast(Glib::RefPtr<U> const& ptr)
 {
-#if GLIBMM_CHECK_VERSION(2, 68, 0)
+#if GTKMM_CHECK_VERSION(4, 0, 0)
     return std::static_pointer_cast<T>(ptr);
 #else
     return Glib::RefPtr<T>::cast_static(ptr);
@@ -222,7 +271,7 @@ template<typename T, typename U>
 template<typename T, typename U>
 [[nodiscard]] inline Glib::RefPtr<T> gtr_ptr_dynamic_cast(Glib::RefPtr<U> const& ptr)
 {
-#if GLIBMM_CHECK_VERSION(2, 68, 0)
+#if GTKMM_CHECK_VERSION(4, 0, 0)
     return std::dynamic_pointer_cast<T>(ptr);
 #else
     return Glib::RefPtr<T>::cast_dynamic(ptr);

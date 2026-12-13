@@ -111,12 +111,15 @@ TEST_F(ValuesTest, percentNeverReadsCompleteEarly)
     EXPECT_DOUBLE_EQ(0.9999, almost.to_fraction());
     EXPECT_DOUBLE_EQ(0.99995, almost.quotient());
     EXPECT_EQ("99.9", almost.to_string());
+    EXPECT_EQ(99U, almost.to_whole());
     EXPECT_EQ("99", almost.to_whole_string());
 
     EXPECT_EQ("99.9", (Percent{ 9995U, 10000U }).to_string()); // would round to "100.0"
+    EXPECT_EQ(99U, (Percent{ 996U, 1000U }).to_whole()); // would round to 100
     EXPECT_EQ("99", (Percent{ 996U, 1000U }).to_whole_string()); // would round to "100"
 
     EXPECT_EQ("100", (Percent{ 1U, 1U }).to_string());
+    EXPECT_EQ(100U, (Percent{ 1U, 1U }).to_whole());
     EXPECT_EQ("100", (Percent{ 1U, 1U }).to_whole_string());
     EXPECT_EQ("100", (Percent{ 0U, 0U }).to_string());
 }
@@ -131,8 +134,13 @@ TEST_F(ValuesTest, percentToStringTiers)
     EXPECT_EQ("50.0", (Percent{ 1U, 2U }).to_string());
     EXPECT_EQ("99.9", (Percent{ 999U, 1000U }).to_string());
 
+    EXPECT_EQ(0U, (Percent{ 4U, 1000U }).to_whole());
     EXPECT_EQ("0", (Percent{ 4U, 1000U }).to_whole_string());
+    EXPECT_EQ(1U, (Percent{ 5U, 1000U }).to_whole()); // half rounds up
     EXPECT_EQ("1", (Percent{ 5U, 1000U }).to_whole_string()); // half rounds up
+    EXPECT_EQ(15U, (Percent{ 29U, 200U }).to_whole());
+    EXPECT_EQ(29U, (Percent{ 29U, 100U }).to_whole());
+    EXPECT_EQ(50U, (Percent{ 1U, 2U }).to_whole());
     EXPECT_EQ("50", (Percent{ 1U, 2U }).to_whole_string());
 }
 

@@ -38,7 +38,7 @@ public:
 
     // Ends a refresh: passes each row that it did not name to `remove(row)`, then forgets them
     template<std::invocable<Row&> Remove>
-    void remove_unseen(Remove&& remove)
+    void remove_unseen(Remove const& remove)
     {
         for (auto& [key, row] : rows_) {
             std::invoke(remove, row);

@@ -174,3 +174,19 @@ TEST_F(PeerInfoTest, holepunchAttemptFlag)
     info.reset_holepunch_attempts();
     EXPECT_FALSE(info.is_holepunch_attempt());
 }
+
+TEST_F(PeerInfoTest, peerThatNeverAnswersKeepsTheLongestWait)
+{
+    static auto constexpr DialedAt = time_t{ 1000000 };
+    static auto constexpr TwoHours = time_t{ 7200 };
+
+    auto info = tr_peer_info{ tr_address{}, 0, TR_PEER_FROM_PEX, {} };
+    info.set_connection_attempt_time(DialedAt);
+    info.set_connectable(false);
+    for (auto i = 0; i < 300; ++i) {
+        info.on_fruitless_connection();
+    }
+
+    EXPECT_FALSE(info.reconnect_interval_has_passed(DialedAt + TwoHours - 1));
+    EXPECT_TRUE(info.reconnect_interval_has_passed(DialedAt + TwoHours));
+}

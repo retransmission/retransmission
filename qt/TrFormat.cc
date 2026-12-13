@@ -6,6 +6,7 @@
 #include "TrFormat.h"
 
 #include <algorithm>
+#include <locale>
 #include <optional>
 #include <set>
 #include <string>
@@ -186,9 +187,9 @@ void warnBadTranslation(QString const& translation, char const* source)
     }
 }
 
-} // namespace
-
-std::locale const& fmtLocale()
+// The locale that {fmt} uses for "L" fields.
+// It formats numbers with QLocale{}, so they match QString::arg("%L1").
+[[nodiscard]] std::locale const& fmtLocale()
 {
     // QLocale::setDefault() can change QLocale{} at any time, so compare on every call.
     static thread_local auto cache = std::optional<std::pair<QLocale, std::locale>>{};
@@ -202,6 +203,8 @@ std::locale const& fmtLocale()
 
     return cache->second;
 }
+
+} // namespace
 
 std::pair<QString, QString> splitAtField(QString const& translation, char const* const source, std::string_view const name)
 {

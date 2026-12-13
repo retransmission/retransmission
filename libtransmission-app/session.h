@@ -35,10 +35,17 @@
 
 #include "libtransmission-app/add-data.h"
 #include "libtransmission-app/rpc-client.h"
+#include "libtransmission-app/session-source.h"
 #include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent-list.h"
 
 struct tr_session;
+
+namespace tr::interop
+{
+class Instance;
+class StartupCoordinator;
+} // namespace tr::interop
 
 namespace tr::app
 {
@@ -91,44 +98,106 @@ public:
     // --- lifecycle
 
     // Connects to the session that prefs name: `remote_session_*`, or else an embedded one.
+    // An embedded session loads its saved torrents paused when `paused`, and reads back the
+    // settings its start changed, e.g. a random peer port, before anything can show them.
     // Fires `source_changed`, or `config_dir_contended` if the embedded session can't have
-    // its config dir. An embedded session started during a close waits until `closed` has
-    // fired, since the closing session holds that dir until then.
+    // its config dir. An embedded session started during a close waits until that close has
+    // finished, since the closing session holds that dir until then.
     // A started Session must `stop()` before it starts again.
-    void start();
+    void start(bool paused = false);
 
-    // Starts an embedded session whatever prefs name, as `start()` would, for a client
-    // that can't drive a remote session. Its saved torrents load paused when `paused`.
-    void start_embedded(bool paused = false);
+    // The start a client makes at launch: as `start()`, unless this is the first run, with
+    // no settings.json in `config_dir()`. Then it starts nothing and returns false, and the
+    // client asks the user which session to use, e.g. with its connection dialog, whose
+    // `change_source()` starts it.
+    [[nodiscard]] bool launch(bool paused = false);
 
-    // Disconnects from the session, forgets its info and torrents, and fires `stopped`.
+    // Disconnects from the session, forgets its info, stats and torrents, and fires `stopped`.
+    // First fires `stopping`, while edits can still reach the session,
+    // then saves settings.json when it ends an embedded session;
+    // libtransmission never saves an embedded session's settings.
     // `tr_sessionClose()` can wait on trackers for seconds, so an embedded session
-    // closes on another thread: `is_closing()` until `closed` fires on the UI thread.
-    // Cancels a start that is waiting on an earlier close.
+    // closes on another thread, and `closing_progress` reports on it until it finishes.
+    // Cancels a start that is waiting on an earlier close. Does nothing after `shut_down()`.
     void stop();
 
+    // Stops the session if one is started, then starts the one prefs name.
     void restart();
 
-    // For a client that has left the screen and is quitting: `save_prefs()`, then
-    // `stop()`. Ends the process if it is still running after `ShutdownGracePeriod`,
-    // since a stuck close would otherwise leave a process the user can't see or quit.
-    void shut_down();
+    // Applies a connection dialog's `source`: saves it to the `remote_session_*` prefs, then
+    // restarts, unless this Session has started the session that `source` starts.
+    // Returns false, and changes nothing, when `source.problem()`.
+    [[nodiscard]] bool change_source(SessionSource const& source);
 
-    [[nodiscard]] bool is_closing() const noexcept
+    // Takes the coordinator that launched this client, and makes `self` reachable through it
+    // to later launches. `shut_down()` withdraws it. `self` must outlive this Session.
+    void publish(std::unique_ptr<tr::interop::StartupCoordinator> coordinator, tr::interop::Instance& self);
+
+    // The exit every client shares, for one that is quitting. On the first call only:
+    // 1. `is_shutting_down()` from here on, and no request gets a reply, so nothing fails in
+    //    front of a user who has quit, e.g. a blocklist update or dialog request that `stop()`
+    //    answers with "session stopped".
+    // 2. The process ends if it is still running after `ShutdownGracePeriod`,
+    //    since a stuck close would otherwise leave a process the user can't see or quit.
+    // 3. The coordinator from `publish()` withdraws, so a later launch waits for this process to exit.
+    // 4. `leave_screen` runs: the client hides its windows, then `stopping` fires. The edits a dialog
+    //    commits at either one reach the session and the save below.
+    // 5. Saves settings.json unless `is_config_dir_contended()` — the settings there are the other
+    //    process's — and stops the session.
+    // 6. `shut_down_finished` fires once nothing is left to wait for: when an embedded session's
+    //    close finishes, else on the UI loop's next turn. The client ends its process then.
+    // The Session can't start again.
+    void shut_down(std::function<void()> const& leave_screen = {});
+
+    [[nodiscard]] constexpr bool is_started() const noexcept
     {
-        return close_thread_.joinable();
+        return rpc_.is_started();
     }
 
-    // Blocks until a close has finished, then fires `closed`.
+    [[nodiscard]] constexpr bool is_shutting_down() const noexcept
+    {
+        return shutting_down_;
+    }
+
+    // Whether `shut_down_finished` has fired.
+    [[nodiscard]] constexpr bool has_shut_down() const noexcept
+    {
+        return shut_down_finished_;
+    }
+
+    // Whether the last `start()` found the config dir held by another process.
+    [[nodiscard]] constexpr bool is_config_dir_contended() const noexcept
+    {
+        return config_dir_contended_;
+    }
+
+    // Blocks until a close has finished, then fires `shut_down_finished` if this is a shut-down.
     // For a process that can't get back to its event loop, e.g. during an OS shutdown.
     void wait_for_close();
 
     sigslot::signal<> source_changed;
+    sigslot::signal<> reconnected; // a remote reply ended a network error; caches are cleared
+    // as `stop()` or `shut_down()` begins to end the session: the last moment to send it an edit
+    sigslot::signal<> stopping;
+    // The session has ended, e.g. for a switch to another (`change_source()`). The next one
+    // numbers its torrents anew and may be on another machine, so a dialog that holds this
+    // session's torrent ids or folders closes, as does a file chooser picking one of its paths.
+    // Preferences stay open, and `PrefsForm` shows the next session's values as they arrive.
+    // A daemon that restarts doesn't stop the session.
     sigslot::signal<> stopped;
-    // what an embedded session's close is waiting for, about twice a second until `closed`
+    // what an embedded session's close is waiting for, about twice a second until it finishes
     sigslot::signal<tr_disk_activity const&> closing_progress;
-    sigslot::signal<> closed;
     sigslot::signal<> config_dir_contended;
+    sigslot::signal<> shut_down_finished;
+
+    // Another RPC client sent the embedded session `session_close`. A client quits, as the
+    // daemon does. Never fires for a daemon, which closes itself.
+    sigslot::signal<> close_requested;
+
+    // A daemon refused this Session's credentials, or asked for some. This Session has
+    // stopped, so it doesn't keep asking; a client asks the user, e.g. with its connection
+    // dialog, whose `change_source()` starts it again.
+    sigslot::signal<> credentials_rejected;
 
     // where an embedded session keeps its settings and torrents
     [[nodiscard]] constexpr std::string const& config_dir() const noexcept
@@ -145,10 +214,63 @@ public:
     // where a browser finds the session's web client, with any credentials the session needs
     [[nodiscard]] std::string web_client_url() const;
 
+    // whether `web_client_url()` serves a web client: an embedded session's while its RPC server
+    // is enabled, a remote session's once its url is known
+    [[nodiscard]] bool can_open_web_client() const;
+
+    // when `can_open_web_client()` may answer differently: as the session starts, stops or
+    // learns its type, and as the `rpc_enabled` pref changes
+    sigslot::signal<> web_client_changed;
+
+    // --- the connection to a daemon, which a client shows while it has one:
+    // e.g. in its window title, and with an indicator. It changes with `source_changed`
+    // and `stopped`.
+
+    struct DaemonEndpoint {
+        std::string host; // as a URL writes it, so an IPv6 address is in brackets
+        int port = 0;
+    };
+
+    // the daemon this Session is connected to; nullopt for an embedded session, or none
+    [[nodiscard]] constexpr std::optional<DaemonEndpoint> const& daemon_endpoint() const noexcept
+    {
+        return daemon_endpoint_;
+    }
+
+    // What the indicator shows: an icon for `activity`, and a sentence for `health`.
+    struct ConnectionStatus {
+        using Clock = std::chrono::steady_clock;
+
+        // the traffic of the last few seconds
+        enum class Activity : uint8_t {
+            Error, // the last reply was a network error
+            Idle,
+            Receiving,
+            Sending,
+            SendingAndReceiving,
+        };
+
+        enum class Health : uint8_t {
+            Error, // the last reply was a network error, which `network_error()` describes
+            NoReplyYet,
+            Responding,
+            LastResponded, // `since_last_reply` ago
+            NotResponding,
+        };
+
+        Activity activity = Activity::Idle;
+        Health health = Health::NoReplyYet;
+        std::chrono::seconds since_last_reply = {};
+    };
+
+    // Counts a daemon's requests and replies since the last `stop()`.
+    // A client refreshes its indicator about once a second.
+    [[nodiscard]] ConnectionStatus connection_status() const noexcept;
+
     // --- torrents
 
     // The session's torrents as last fetched. Views connect to its signals.
-    // `stop()` clears it.
+    // `stop()` and `reconnected` clear it: a daemon that restarted may have renumbered its torrents.
     [[nodiscard]] TorrentList& torrents() noexcept
     {
         return torrents_;
@@ -180,6 +302,8 @@ public:
     void stop_torrents(Ids ids);
     void start_all_torrents();
     void stop_all_torrents();
+    // Leaves out a listed torrent unless it `Torrent::can_verify()`:
+    // sessions before 4.0.1 stop such a torrent and verify it anyway.
     void verify_torrents(Ids ids);
     void reannounce_torrents(Ids ids);
     void queue_move_top(Ids ids);
@@ -195,23 +319,65 @@ public:
     // Moves `ids` to `location`, moving their files when `move`. No re-fetch: the
     // session moves asynchronously, so a reply-time fetch would still carry the old
     // `download_dir`. The move marks the torrent edited, and `edited` fetches `MainAll`.
+    // A request the session refuses or never answers fires `torrent_location_failed`,
+    // unless `stop()` came first. A move that fails later sets the torrent's error instead.
     void set_torrent_location(Ids ids, std::string location, bool move);
 
+    struct LocationError {
+        std::string location;
+        RequestError error;
+    };
+
+    sigslot::signal<LocationError const&> torrent_location_failed;
+
+    // What a "set location" dialog for some torrents starts with.
+    struct LocationChoices {
+        // the session's recent locations, newest first, as last read from it;
+        // none from a session that doesn't report them
+        std::vector<std::string> recent_paths;
+
+        // the torrents' shared `download_dir`, else the newest recent location,
+        // else the session's `download_dir`
+        std::string location;
+
+        // as the last `set_torrent_location()` chose; true before the first
+        bool move = true;
+    };
+
+    // The choices for `ids`. Torrents that have left the list don't count.
+    [[nodiscard]] LocationChoices location_choices(std::span<tr_torrent_id_t const> ids) const;
+
     // Renames `old_path`, relative to the torrent root, to `new_name`, then
-    // re-fetches `Rename`. On failure fires `torrent_rename_failed` instead.
+    // re-fetches `Rename`. On failure fires `torrent_rename_failed` instead,
+    // unless `stop()` came first.
+    // Sends nothing if `new_name` is already `old_path`'s last name.
     void rename_torrent_path(Ids ids, std::string old_path, std::string new_name);
 
     struct RenameError {
-        Ids ids;
         std::string old_path;
         std::string new_name;
-        std::string errmsg; // the session's message, or the transport's
-        bool network_error = false; // the user can't fix a network error by editing the path
+        RequestError error;
+
+        // whether editing the name might help: a network error isn't the name's fault
+        [[nodiscard]] constexpr bool may_fix_by_editing() const noexcept
+        {
+            return !error.is_network_error();
+        }
     };
 
     sigslot::signal<RenameError const&> torrent_rename_failed;
 
     // --- adding torrents
+
+    // The session's recent download folders, newest first, as last read from it;
+    // none from a session that doesn't report them
+    [[nodiscard]] constexpr std::vector<std::string> const& recent_download_paths() const noexcept
+    {
+        return recent_download_paths_;
+    }
+
+    // when `recent_download_paths()` changes
+    sigslot::signal<> recent_download_paths_changed;
 
     // Whether to ask the user about a torrent before adding it.
     enum class AddPrompt : uint8_t {
@@ -229,8 +395,8 @@ public:
     //
     // `options` go to `add_torrent()`, or to the prompt as the choices it starts with.
     //
-    // Returns false if it ignored the request: a `Type::None` one, unless `AddPrompt::Always`
-    // asks the user to fill it in.
+    // Returns false if it ignored the request: shutting down, or a `Type::None` one
+    // unless `AddPrompt::Always` asks the user to fill it in.
     bool request_add(AddData add, AddPrompt prompt = AddPrompt::FromPrefs, AddOptions options = {});
 
     // the request's options, with `download_dir` and `paused` filled in from the prefs if it left them unset
@@ -244,11 +410,15 @@ public:
     // - A local file that isn't a torrent is dropped too: there is nothing to ask about it.
     //   `torrent_add_report` reports it as a failed add.
     // `on_resolved` gets the readied torrent, or nullopt if it was dropped. It runs inside this
-    // call unless `add` is a URL.
+    // call unless `add` is a URL, and never after `shut_down()`.
     // `wanted` belongs to whoever waits for the answer, e.g. the prompt. A fetch that lands after
     // it expires, after `stop()` or after this Session is destroyed does nothing with `add`: no
     // disposal, no report, no `on_resolved`. So the user can accept or cancel during a fetch.
     void resolve_add(AddData add, std::weak_ptr<void const> wanted, std::function<void(std::optional<AddData>)> on_resolved);
+
+    // Reports `text`, which a prompt's user named as a source, as a failed add in the next
+    // `torrent_add_report`: it names nothing `AddData` can add.
+    void report_unrecognized_add(std::string_view text);
 
     // Whether an add is waiting on a URL fetch, e.g. for a busy cursor:
     // `resolve_add()`'s own, or the session's for a URL that `add_torrent()` sent it.
@@ -274,7 +444,7 @@ public:
     struct AddReport {
         struct Failure {
             std::string name; // the add's `readable_name()`
-            std::string errmsg; // the session's message, the transport's, or `resolve_add()`'s
+            RequestError error;
 
             [[nodiscard]] auto operator<=>(Failure const&) const = default;
         };
@@ -315,9 +485,12 @@ public:
 
     // How the session answered a `set_torrents()` call's `torrent_set`.
     struct SetResult {
-        std::string errmsg; // on failure, the session's message or the transport's
-        bool success = false;
-        bool network_error = false; // the session never answered
+        std::optional<RequestError> error; // set when it failed
+
+        [[nodiscard]] constexpr bool success() const noexcept
+        {
+            return !error;
+        }
     };
 
     // Sends `torrent_set` with `params` for `ids` (this adds `ids` to `params`),
@@ -328,6 +501,7 @@ public:
     // longer appear to undo it.
     // The tag fires on failure and network error too, without the re-fetch, and
     // never inside this call: `RpcClient::UiThreadFunc` queues every reply.
+    // It never fires after `shut_down()`, which drops every reply.
     // Sends nothing when `ids` is empty.
     [[nodiscard]] Tag set_torrents(Ids ids, tr_variant::Map params);
 
@@ -348,17 +522,24 @@ public:
     // Asks the session for `session_stats`, then `import_session_stats()`.
     void refresh_session_stats();
 
+    // Zeroes the session's statistics, this run's and every run's, then refreshes them.
+    // A failure, e.g. from a session that predates `session_stats_reset`, fires
+    // `session_stats_reset_failed` instead.
+    void reset_session_stats();
+
+    sigslot::signal<RequestError const&> session_stats_reset_failed;
+
     // Applies a `session_stats` reply's arguments: `stats()`, `cumulative_stats()` and
     // the `busy` flag behind `should_inhibit_sleep()`. Fires `stats_updated`.
     void import_session_stats(tr_variant::Map const& args);
 
-    // this run of the session, as of the last import
+    // this run of the session, as of the last import; `stop()` clears it
     [[nodiscard]] constexpr tr_session_stats const& stats() const noexcept
     {
         return stats_;
     }
 
-    // every run of the session, as of the last import
+    // every run of the session, as of the last import; `stop()` clears it
     [[nodiscard]] constexpr tr_session_stats const& cumulative_stats() const noexcept
     {
         return cumulative_stats_;
@@ -374,8 +555,7 @@ public:
     // Applies a full `session_get` reply: `import_session_settings()`, the session's
     // `version`, and its type from `session_id` (Embedded while an embedded session is
     // set, else Local or Remote by `tr_session_id::is_local()`, else unknown).
-    // Fires `session_updated`. A reply to a partial `session_get`, e.g. the blocklist
-    // fields alone, lacks `session_id`, so give that to `import_session_settings()`.
+    // Fires `session_updated`.
     void import_session_info(tr_variant::Map const& args);
 
     // the session's version string, empty until a `session_get` reports it
@@ -384,17 +564,27 @@ public:
         return session_version_;
     }
 
-    // after `import_session_info()`, and after a derived class imports settings another way
+    // after `import_session_info()`
     sigslot::signal<> session_updated;
 
     // --- blocklist
 
     // Asks the session to download its blocklist. One of the two signals below answers
     // each call. A success also refreshes the session info, for the new size and date.
+    // Sends nothing while an update is pending.
     void update_blocklist();
 
+    // Whether an update awaits its reply. A UI holds its Update control on this.
+    [[nodiscard]] constexpr bool blocklist_update_pending() const noexcept
+    {
+        return blocklist_update_pending_;
+    }
+
+    // when `blocklist_update_pending()` changes, before the signal that answers the update
+    sigslot::signal<> blocklist_update_changed;
+
     sigslot::signal<int64_t /*rule_count*/> blocklist_updated;
-    sigslot::signal<std::string_view /*errmsg*/> blocklist_update_failed;
+    sigslot::signal<std::optional<RequestError> const& /*why, unless the reply just lacked the count*/> blocklist_update_failed;
 
     // --- port test
 
@@ -410,16 +600,28 @@ public:
     // Sends nothing while a test is pending.
     void test_port();
 
-    // `Unknown` until a test, and again after the peer port changes, `stop()`
+    // `Unknown` until a test, and again after the peer port changes, a start, `stop()`
     // or `forget_port_status()`.
     [[nodiscard]] constexpr PortStatus port_status(tr_address_type const ip_protocol) const noexcept
     {
         return port_status_[ip_protocol];
     }
 
-    // Back to `Unknown`. An old result says little about the port now, so a UI
-    // calls this when it opens, to show only what it tested itself.
+    // back to `Unknown`
     void forget_port_status();
+
+    // What a UI shows for the port test: one status when IPv4 and IPv6 agree, else both
+    struct PortStatusSummary {
+        PortStatus ipv4 = PortStatus::Unknown;
+        std::optional<PortStatus> ipv6; // only when it differs from `ipv4`
+    };
+
+    [[nodiscard]] constexpr PortStatusSummary port_status_summary() const noexcept
+    {
+        auto const ipv4 = port_status(TR_AF_INET);
+        auto const ipv6 = port_status(TR_AF_INET6);
+        return { .ipv4 = ipv4, .ipv6 = ipv6 == ipv4 ? std::nullopt : std::optional{ ipv6 } };
+    }
 
     // Whether a test awaits its replies. It can outlast a `Checking` status, since
     // the peer port can change in the meantime. A UI holds the port's widgets on this.
@@ -431,9 +633,14 @@ public:
     // when `port_status()` or `port_test_pending()` changes
     sigslot::signal<> port_test_changed;
 
-    // --- session
+    // --- session type, and the features it allows. Each is false while the type is unknown:
+    // an embedded session is Embedded from its start, and a daemon's type arrives with its
+    // first `session_get` reply. `stop()` makes it unknown again.
 
-    // keep the machine awake: a local-filesystem session with active transfers
+    // when the session's type changes, and with it what the session allows
+    sigslot::signal<> type_changed;
+
+    // keep the machine awake: `can_inhibit_sleep()`, active transfers, and the pref allows it
     [[nodiscard]] bool should_inhibit_sleep() const;
 
     // returns true iff the session runs inside this process
@@ -448,62 +655,106 @@ public:
         return is_embedded();
     }
 
-    // returns true iff the session runs on this machine
+    // Whether the session's files are on this machine. Only then may a client open a
+    // torrent's files, browse for a path the session uses, or seed a torrent it created.
     [[nodiscard]] constexpr bool is_local_filesystem() const noexcept
     {
         return session_type_.value_or(Type::Remote) != Type::Remote;
     }
 
+    // The message log shows this process's log, which holds the session's messages only
+    // when the session runs in this process.
+    [[nodiscard]] constexpr bool has_message_log() const noexcept
+    {
+        return is_embedded();
+    }
+
+    // `session_get` withholds the RPC server's settings, so only an embedded
+    // session's can be shown or changed.
+    [[nodiscard]] constexpr bool has_rpc_server_settings() const noexcept
+    {
+        return is_embedded();
+    }
+
+    // Keeping this machine awake helps only a session whose transfers run on it,
+    // so only then is `inhibit_desktop_hibernation` offered or applied.
+    [[nodiscard]] constexpr bool can_inhibit_sleep() const noexcept
+    {
+        return is_local_filesystem();
+    }
+
+    // the network error of the newest remote request answered, if it had one
+    [[nodiscard]] constexpr std::optional<RequestError> const& network_error() const noexcept
+    {
+        return rpc_.network_error();
+    }
+
+    [[nodiscard]] constexpr bool has_network_error() const noexcept
+    {
+        return rpc_.has_network_error();
+    }
+
     // Issues `method` and runs `on_done` with the reply unless this Session has
-    // been destroyed by then. Every request goes through here, this class's own
-    // and a client's, so no reply ever reaches a dead Session.
+    // been destroyed or shut down by then. A dialog's last edit, sent from `shut_down()`'s
+    // `leave_screen`, still goes out, though a daemon may not get it before the process
+    // ends; once `shut_down()` returns, nothing is sent.
+    // Every RPC goes through here or through `send_for_session()`, so no reply
+    // ever reaches a dead Session.
     void send(tr_quark method, tr_variant::Map params = {}, RpcClient::ResponseFunc on_done = {});
 
-    // Copy the session's settings, e.g. a `session_get` response, into Prefs without echoing them back to the session.
+    // Copy all the session's settings, e.g. a full `session_get` response, into Prefs without echoing them back to the session.
     // Leaves alone a key with a `session_set` of ours in flight: a `session_get`
     // queued before that set carries the value it is replacing.
-    // Also refreshes the blocklist info that `settings` reports.
+    // Also refreshes the blocklist info and recent paths that `settings` reports; a recent list it
+    // lacks is one the session doesn't report, so it is empty.
     // Also refreshes the RPC server settings when the session is embedded.
     // For security reasons, an embedded session is the only place to read them.
     void import_session_settings(tr_variant::Map const& settings);
-
-    // Asks the session for its recently-used paths, `TR_KEY_recent_download_paths` or
-    // `TR_KEY_recent_relocate_paths`, and hands them to `on_paths` on the UI thread.
-    // Imported settings carry these lists too, but only as of the last import:
-    // libtransmission adds to them without reporting a settings change.
-    void fetch_recent_paths(tr_quark key, std::function<void(std::vector<std::string> const&)> on_paths);
 
     // Asks the session for `id`'s magnet link and hands it to `on_link` on the UI thread.
     // Calls nothing when the reply has no link, e.g. once the torrent is gone.
     void fetch_magnet_link(tr_torrent_id_t id, std::function<void(std::string_view)> on_link);
 
-    // The blocklist's rule count, or nullopt until the session reports it.
-    [[nodiscard]] constexpr std::optional<int64_t> blocklist_size() const noexcept
+    // The session's blocklist, as it last reported it
+    struct BlocklistInfo {
+        enum class Updated : uint8_t {
+            Unknown, // the session hasn't said, which daemons older than 4.2 never do
+            Never,
+            At, // `updated_at`
+        };
+
+        std::optional<int64_t> rule_count; // nullopt until the session reports it
+        Updated updated = Updated::Unknown;
+        std::chrono::sys_seconds updated_at;
+
+        [[nodiscard]] bool operator==(BlocklistInfo const&) const noexcept = default;
+    };
+
+    [[nodiscard]] constexpr BlocklistInfo const& blocklist_info() const noexcept
     {
-        return blocklist_size_;
+        return blocklist_info_;
     }
 
-    // When the session's blocklist was last updated, or the epoch if never.
-    // nullopt until the session reports it, which daemons older than 4.2 never do.
-    [[nodiscard]] constexpr std::optional<std::chrono::sys_seconds> blocklist_date() const noexcept
-    {
-        return blocklist_date_;
-    }
+    // when `blocklist_info()` changes, e.g. with a poll or as the session stops
+    sigslot::signal<> blocklist_info_changed;
 
     // The embedded session's settings, e.g. for `Prefs::save()`;
     // nullopt when there is no embedded session.
     [[nodiscard]] std::optional<tr::Settings> embedded_settings() const;
 
-    // Writes settings.json: the app prefs plus the embedded session's own settings.
-    // Comes before `stop()`, which ends the embedded session.
-    void save_prefs() const;
-
 protected:
+    // Whether an embedded session's close is under way. A client waits on
+    // `shut_down_finished` instead, which fires for a daemon's session too.
+    [[nodiscard]] bool is_closing() const noexcept
+    {
+        return close_thread_.joinable();
+    }
+
     void set_session_type(std::optional<Type> type);
     void set_busy(bool busy);
 
     // The embedded session, or nullptr when there isn't one, e.g. after `stop()`.
-    // For a client's features that still use the C API instead of RPC.
+    // For a test that drives it with the C API: a client goes through RPC.
     [[nodiscard]] constexpr tr_session* embedded_session() const noexcept
     {
         return embedded_session_;
@@ -521,45 +772,36 @@ protected:
     }
 
     // Forget the previous session's blocklist info and version, e.g. after disconnecting from it.
-    constexpr void clear_session_info() noexcept
-    {
-        blocklist_size_.reset();
-        blocklist_date_.reset();
-        session_version_.clear();
-        probed_id_.reset();
-    }
+    void clear_session_info();
 
     // how many `session_set` requests for `key` await their reply
     [[nodiscard]] size_t pending_session_sets(tr_quark key) const noexcept;
 
+    // `shut_down()`'s exit timer. A test overrides it to keep its process.
+    virtual void exit_if_shutdown_hangs();
+
 private:
+    // forgets what the session reported: its torrents, info and port status
+    void clear_caches();
+
+    // A stopped session's recent paths are no session's. A reconnect keeps them.
+    void forget_recent_paths();
+
+    // Writes settings.json in `config_dir()`: the app prefs, plus the embedded session's
+    // own settings, unless the dir is contended. Sends nothing: a daemon got each change as
+    // a `session_set` when it was made, and saves its settings itself. So while connected to
+    // one, the file keeps the session settings it had, and the next embedded session starts
+    // from them.
+    void save_prefs() const;
+    void stop_session();
+    void finish_shut_down(); // fires `shut_down_finished`, once
+    void send(tr_quark method, tr_variant::Map params, RpcClient::ResponseFunc on_done, std::weak_ptr<void const> alive);
+
+    // `send()` for a request about this session: its reply is dropped once the session stops.
+    void send_for_session(tr_quark method, tr_variant::Map params, RpcClient::ResponseFunc on_done);
+
     // Which torrents a `torrent_get` names. Owned, so it can ride in a reply closure.
-    // Only `All` lets the reply remove by absence.
-    struct TorrentScope {
-        enum class Kind : uint8_t {
-            All,
-            RecentlyActive,
-            Listed,
-        };
-
-        Kind kind = Kind::All;
-        Ids ids; // `Listed` only; never empty
-
-        [[nodiscard]] static TorrentScope all() noexcept;
-        [[nodiscard]] static TorrentScope recently_active() noexcept;
-
-        // `Listed` for `ids` as a toolkit hands them over, in selection order and
-        // maybe with repeats; nullopt when none are left, so there is nothing to send
-        [[nodiscard]] static std::optional<TorrentScope> of(Ids ids) noexcept;
-
-        [[nodiscard]] constexpr TorrentList::Coverage coverage() const noexcept
-        {
-            return kind == Kind::All ? TorrentList::Coverage::Complete : TorrentList::Coverage::Partial;
-        }
-
-        // sets `ids`: omitted for `All`, "recently_active", or the list
-        void add_to(tr_variant::Map& params) const;
-    };
+    struct TorrentScope;
 
     // `torrent_get` params: `format: "table"`, the `fields` of `keys`, and `scope`'s ids
     [[nodiscard]] static tr_variant::Map make_torrent_get_params(TorrentKeySet keys, TorrentScope const& scope);
@@ -593,18 +835,20 @@ private:
     // the list's own needs: `MainAll` for the torrents that lack info or were edited
     void on_torrents_changed(TorrentList::Changes const& changes);
 
-    // reads one `session_stats` map, e.g. `current_stats`, into `stats`
-    static void load_stats(tr_variant::Map const& map, tr_session_stats& stats);
+    void import_recent_paths(tr_variant::Map const& settings);
 
     // Local or Remote by `tr_session_id::is_local()`, which opens the daemon's
     // lock file; every poll repeats the id, so it is probed once
     [[nodiscard]] Type probe_session_type(std::string_view id);
 
     void on_port_tested(tr_address_type ip_protocol, RpcResponse const& response);
+    void set_blocklist_update_pending(bool pending);
     void update_sleep_inhibit();
     void update_nap_inhibit();
     void sync_pref_to_session(tr_quark key);
+
     void start_remote();
+    void start_embedded(bool paused);
 
     std::string const config_dir_;
     tr_torrent_remove_func const remove_func_;
@@ -615,15 +859,12 @@ private:
     tr_session* started_session_ = nullptr; // the embedded session, when this class started it
     std::thread close_thread_;
 
-    // an embedded start that waits for `closed`
-    struct PendingStart {
-        bool paused = false;
-    };
-    std::optional<PendingStart> start_after_close_;
+    // an embedded start that waits for the close to finish: its `paused`
+    std::optional<bool> start_after_close_;
+    std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator_;
     woke::SleepInhibitor sleep_inhibitor_;
     woke::NapInhibitor nap_inhibitor_;
-    std::optional<std::chrono::sys_seconds> blocklist_date_;
-    std::optional<int64_t> blocklist_size_;
+    BlocklistInfo blocklist_info_;
     std::optional<Type> session_type_;
 
     // the last `session_id` probed and its answer
@@ -635,12 +876,22 @@ private:
 
     std::array<PortStatus, NUM_TR_AF_INET_TYPES> port_status_ = {};
     std::array<bool, NUM_TR_AF_INET_TYPES> port_test_pending_ = {};
+    bool blocklist_update_pending_ = false;
     tr_session_stats stats_ = {};
     tr_session_stats cumulative_stats_ = {};
     std::string session_version_;
+    std::vector<std::string> recent_download_paths_; // as the session last reported them
+    std::vector<std::string> recent_relocate_paths_; // as the session last reported them
     Tag next_tag_ = 1; // 0 is never issued
     bool busy_ = false;
+    std::optional<ConnectionStatus::Clock::time_point> last_reply_; // that wasn't a network error, from a daemon
+    std::optional<ConnectionStatus::Clock::time_point> last_send_; // to a daemon
+    std::optional<DaemonEndpoint> daemon_endpoint_; // from `start_remote()` until `stop()`
     bool importing_settings_ = false;
+    bool shutting_down_ = false;
+    bool shut_down_finished_ = false;
+    bool config_dir_contended_ = false;
+    bool last_location_move_ = true;
 
     // the core prefs with a `session_set` in flight, one entry per request
     std::vector<tr_quark> session_sets_in_flight_;
@@ -649,8 +900,8 @@ private:
     size_t adds_in_flight_ = 0U; // `torrent_add` requests
     size_t add_fetches_in_flight_ = 0U; // URL fetches: `resolve_add()`'s, and the session's for a URL sent to it
 
-    // Like `alive_`, and replaced by `stop()`: an add from before a stop is forgotten.
-    std::shared_ptr<std::monostate const> adds_alive_ = std::make_shared<std::monostate const>();
+    // Like `alive_`, but replaced by each stop: a reply that captured it before the stop does nothing.
+    std::shared_ptr<std::monostate const> session_alive_ = std::make_shared<std::monostate const>();
 
     // Reply closures hold a weak_ptr to this token, so a reply the UI thread
     // delivers after this Session is destroyed does nothing.
@@ -658,6 +909,23 @@ private:
 
     sigslot::scoped_connection prefs_connection_;
     sigslot::scoped_connection torrents_connection_;
+    sigslot::scoped_connection reconnected_connection_;
+    sigslot::scoped_connection auth_required_connection_;
+    sigslot::scoped_connection data_send_connection_;
+    sigslot::scoped_connection data_read_connection_;
 };
+
+namespace detail
+{
+
+// `Session::connection_status()`'s rule, public for tests: clients call that instead.
+// `last_reply` is the time of the last reply that wasn't a network error.
+[[nodiscard]] Session::ConnectionStatus make_connection_status(
+    bool network_error,
+    std::optional<Session::ConnectionStatus::Clock::time_point> last_reply,
+    std::optional<Session::ConnectionStatus::Clock::time_point> last_send,
+    Session::ConnectionStatus::Clock::time_point now) noexcept;
+
+} // namespace detail
 
 } // namespace tr::app

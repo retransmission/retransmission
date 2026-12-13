@@ -13,15 +13,22 @@
 #include <thread>
 #include <vector>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <cstdlib> // setenv(), unsetenv()
 #include <unistd.h> // symlink()
 #endif
+
+#include <fmt/format.h>
 
 #include <gtest/gtest.h>
 
 #include <libtransmission/crypto-utils.h> // tr_base64_decode()
+#include <libtransmission/env.h> // tr_env_get_string(), tr_env_key_exists()
 #include <libtransmission/file.h>
 #include <libtransmission/file-utils.h> // tr_file_save()
+#include <libtransmission/string-utils.h> // tr_win32_utf8_to_native()
 
 #include <libtransmission-app/interop-names.h>
 #include <libtransmission-app/interop.h>
@@ -485,23 +492,123 @@ TEST_F(InteropTest, aSymlinkedConfigDirHasTheComMonikerItemOfItsTarget)
 
 // The first launch on a config dir has to reach the same spelling as every launch after it.
 // It cannot resolve a dir that is not there yet, so it creates the dir first.
-TEST_F(InteropTest, canonicalConfigDirCreatedResolvesADirThatWasNotThere)
+TEST_F(InteropTest, launchConfigDirResolvesADirThatWasNotThere)
 {
     auto const missing = sandboxDir() + "/made-on-demand";
     ASSERT_FALSE(tr_sys_path_exists(missing));
 
-    auto const first = interop::canonical_config_dir_created(missing);
+    auto const first = interop::launch_config_dir(missing);
     EXPECT_TRUE(tr_sys_path_exists(missing));
 
     // What a later launch computes, now that the dir exists.
     EXPECT_EQ(interop::canonical_config_dir(missing), first);
 }
 
+namespace
+{
+
+class ScopedEnvVar final
+{
+public:
+    ScopedEnvVar(std::string key, std::string_view const value)
+        : key_{ std::move(key) }
+        , prev_{ tr_env_key_exists(key_.c_str()) ? std::optional{ tr_env_get_string(key_) } : std::nullopt }
+    {
+        set(key_, value);
+    }
+
+    ScopedEnvVar(ScopedEnvVar&&) = delete;
+    ScopedEnvVar(ScopedEnvVar const&) = delete;
+    ScopedEnvVar& operator=(ScopedEnvVar&&) = delete;
+    ScopedEnvVar& operator=(ScopedEnvVar const&) = delete;
+
+    ~ScopedEnvVar()
+    {
+        if (prev_) {
+            set(key_, *prev_);
+        } else {
+            unset(key_);
+        }
+    }
+
+private:
+    static void set(std::string const& key, std::string_view const value)
+    {
+#ifdef _WIN32
+        SetEnvironmentVariableW(tr_win32_utf8_to_native(key).c_str(), tr_win32_utf8_to_native(value).c_str());
+#else
+        setenv(key.c_str(), std::string{ value }.c_str(), 1);
+#endif
+    }
+
+    static void unset(std::string const& key)
+    {
+#ifdef _WIN32
+        SetEnvironmentVariableW(tr_win32_utf8_to_native(key).c_str(), nullptr);
+#else
+        unsetenv(key.c_str());
+#endif
+    }
+
+    std::string const key_;
+    std::optional<std::string> const prev_;
+};
+
+} // namespace
+
+// A launch with no `-g` and one with `-g` naming the default dir must name one instance.
+TEST_F(InteropTest, launchConfigDirIsTheNamedDirOrTheDefaultCreated)
+{
+    auto const named = sandboxDir() + "/named/";
+    auto const launched_named = interop::launch_config_dir(named);
+    EXPECT_EQ(interop::canonical_config_dir(sandboxDir() + "/named"), launched_named);
+
+    auto const home = sandboxDir() + "/home";
+    auto const launched = [&] {
+        auto const guard = ScopedEnvVar{ "TRANSMISSION_HOME", home };
+        return interop::launch_config_dir({});
+    }();
+    EXPECT_TRUE(tr_sys_path_exists(home));
+    EXPECT_EQ(interop::canonical_config_dir(home), launched);
+}
+
+namespace
+{
+
+// A client's ThisProcess, minus the window and the adds.
+class Launched final : public interop::ThisProcess
+{
+public:
+    using ThisProcess::ThisProcess;
+
+    [[nodiscard]] interop::Reply present_window(std::string_view /*activation_token*/) noexcept override
+    {
+        return interop::Reply::Yes;
+    }
+
+    [[nodiscard]] interop::Reply add_metainfo(std::string_view /*metainfo*/) noexcept override
+    {
+        return interop::Reply::Yes;
+    }
+};
+
+} // namespace
+
+// A later launch compares the answer with its own canonical dir, however this process spelled its own.
+TEST_F(InteropTest, thisProcessAnswersItsCanonicalConfigDir)
+{
+    auto const dir = sandboxDir() + "/launched";
+    ASSERT_TRUE(tr_sys_dir_create(dir, TR_SYS_DIR_CREATE_PARENTS, 0700));
+
+    auto self = Launched{ dir + "/./" };
+    EXPECT_EQ(interop::canonical_config_dir(dir), self.config_dir());
+}
+
 #ifndef _WIN32
 // The creation is what makes the difference. An unresolved dir keeps the caller's
 // spelling, and a resolved one does not. A first launch that skipped the creation would
 // name the instance one way and every launch after it another.
-TEST_F(InteropTest, canonicalConfigDirCreatedResolvesSymlinksAnUncreatedDirCannot)
+TEST_F(InteropTest, launchConfigDirResolvesSymlinksAnUncreatedDirCannot)
 {
     auto const real_dir = sandboxDir() + "/real3";
     ASSERT_TRUE(tr_sys_dir_create(real_dir, TR_SYS_DIR_CREATE_PARENTS, 0700));
@@ -510,7 +617,7 @@ TEST_F(InteropTest, canonicalConfigDirCreatedResolvesSymlinksAnUncreatedDirCanno
 
     auto const via_link = link_dir + "/inner";
     EXPECT_EQ(via_link, interop::canonical_config_dir(via_link));
-    EXPECT_EQ(real_dir + "/inner", interop::canonical_config_dir_created(via_link));
+    EXPECT_EQ(real_dir + "/inner", interop::launch_config_dir(via_link));
 }
 #endif
 
@@ -710,6 +817,99 @@ TEST_F(InteropTest, aLaunchGivesUpOnAWithdrawnInstanceThatNeverExits)
 
     auto launcher = make_coordinator(sandboxDir());
     EXPECT_EQ(1, launcher->delegate(Intent::Present, {}, {}, 200ms));
+}
+
+namespace
+{
+
+// A RemoteInstance whose wire is a script. It records each call as the method name,
+// followed by a space and the argument when there is one.
+class ScriptedWire final : public interop::RemoteInstance
+{
+public:
+    // Each bool call takes the next of these, and Yes once they run out.
+    std::deque<interop::Reply> bool_answers;
+    std::optional<std::string> string_answer;
+    std::vector<std::string> calls;
+
+    [[nodiscard]] std::string description() const override
+    {
+        return "scripted wire";
+    }
+
+private:
+    [[nodiscard]] interop::Reply call_bool(std::string_view const method, std::optional<std::string_view> const arg) override
+    {
+        calls.push_back(arg ? fmt::format("{:s} {:s}", method, *arg) : std::string{ method });
+
+        if (std::empty(bool_answers)) {
+            return interop::Reply::Yes;
+        }
+
+        auto const answer = bool_answers.front();
+        bool_answers.pop_front();
+        return answer;
+    }
+
+    [[nodiscard]] std::optional<std::string> call_string(std::string_view const method) override
+    {
+        calls.emplace_back(method);
+        return string_answer;
+    }
+};
+
+} // namespace
+
+TEST_F(InteropTest, remotePresentWithoutATokenCallsPresentWindow)
+{
+    auto wire = ScriptedWire{};
+    EXPECT_EQ(interop::Reply::Yes, wire.present_window({}));
+    EXPECT_EQ(std::vector<std::string>{ "PresentWindow" }, wire.calls);
+}
+
+TEST_F(InteropTest, remotePresentOffersTheTokenFirst)
+{
+    auto wire = ScriptedWire{};
+    EXPECT_EQ(interop::Reply::Yes, wire.present_window("launch-token"));
+    EXPECT_EQ(std::vector<std::string>{ "PresentWindowWithToken launch-token" }, wire.calls);
+}
+
+// A release from before the token method leaves it unanswered, and must still present.
+TEST_F(InteropTest, remotePresentFallsBackWhenTheTokenGoesUnanswered)
+{
+    auto wire = ScriptedWire{};
+    wire.bool_answers = { interop::Reply::Unanswered, interop::Reply::Yes };
+    EXPECT_EQ(interop::Reply::Yes, wire.present_window("launch-token"));
+    EXPECT_EQ((std::vector<std::string>{ "PresentWindowWithToken launch-token", "PresentWindow" }), wire.calls);
+}
+
+// A peer that answered the token call, or is gone, gets no second call.
+TEST_F(InteropTest, remotePresentTakesAnyOtherAnswerToTheToken)
+{
+    for (auto const answer : { interop::Reply::No, interop::Reply::Gone }) {
+        auto wire = ScriptedWire{};
+        wire.bool_answers = { answer };
+        EXPECT_EQ(answer, wire.present_window("launch-token"));
+        EXPECT_EQ(std::vector<std::string>{ "PresentWindowWithToken launch-token" }, wire.calls);
+    }
+}
+
+TEST_F(InteropTest, remoteAddSendsTheMetainfoAndItsAnswer)
+{
+    auto wire = ScriptedWire{};
+    wire.bool_answers = { interop::Reply::Gone };
+    EXPECT_EQ(interop::Reply::Gone, wire.add_metainfo("magnet:?xt=1"));
+    EXPECT_EQ(std::vector<std::string>{ "AddMetainfo magnet:?xt=1" }, wire.calls);
+}
+
+TEST_F(InteropTest, remoteConfigDirIsEmptyWithoutAnAnswer)
+{
+    auto wire = ScriptedWire{};
+    EXPECT_EQ("", wire.config_dir());
+
+    wire.string_answer = "/config";
+    EXPECT_EQ("/config", wire.config_dir());
+    EXPECT_EQ((std::vector<std::string>{ "ConfigDir", "ConfigDir" }), wire.calls);
 }
 
 TEST_F(InteropTest, destroysTransportWhenDestroyed)

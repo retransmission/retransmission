@@ -41,6 +41,7 @@
 #include "libtransmission/log.h"
 #include "libtransmission/macros.h"
 #include "libtransmission/net.h"
+#include "libtransmission/open-files.h"
 #include "libtransmission/peer-mgr.h"
 #include "libtransmission/peer-socket-tcp.h"
 #include "libtransmission/peer-socket.h"
@@ -63,6 +64,7 @@
 #include "libtransmission/types.h"
 #include "libtransmission/utils.h" // _()
 #include "libtransmission/variant.h"
+#include "libtransmission/verify.h"
 #include "libtransmission/version.h"
 #include "libtransmission/web.h"
 
@@ -175,17 +177,14 @@ tr_port tr_session::randomPort() const
     return tr_port::from_host(lower + tr_rand_int(range + 1U));
 }
 
-/* Generate a peer id : "-TRxyzb-" + 12 random alphanumeric
-   characters, where x is the major version number, y is the
-   minor version number, z is the maintenance number, and b
-   designates beta (Azureus-style) */
+// TR_PEER_ID_PREFIX + random alphanumerics, the last one a checksum
 tr_peer_id_t tr_peerIdInit()
 {
     auto peer_id = tr_peer_id_t{};
     auto* it = std::data(peer_id);
 
-    // starts with -TRXXXX-
-    auto constexpr Prefix = std::string_view{ PEERID_PREFIX };
+    auto constexpr Prefix = std::string_view{ TR_PEER_ID_PREFIX };
+    static_assert(std::size(Prefix) < std::size(tr_peer_id_t{}));
     auto const* const end = it + std::size(peer_id);
     it = std::copy_n(std::data(Prefix), std::size(Prefix), it);
 
@@ -306,7 +305,7 @@ std::optional<std::string> tr_session::WebMediator::cookieFile() const
 
 std::optional<std::string_view> tr_session::WebMediator::userAgent() const
 {
-    return TR_PROJ_APPNAME_CAPITALIZED "/" SHORT_VERSION_STRING;
+    return TR_USER_AGENT_NAME "/" TR_USER_AGENT_VERSION;
 }
 
 tr_web::BindAddresses tr_session::WebMediator::bind_addresses() const
@@ -581,6 +580,13 @@ void tr_session::on_now_timer()
     now_timer_->set_interval(std::chrono::duration_cast<std::chrono::milliseconds>(target_interval));
 }
 
+void tr_session::collect_files_created() noexcept
+{
+    if (auto const n = open_files_->take_files_created(); n > 0U) {
+        stats().add_files_created(n);
+    }
+}
+
 namespace
 {
 namespace queue_helpers
@@ -721,7 +727,7 @@ void tr_session::initImpl(init_data& data)
     tr_logAddInfo(
         fmt::format(
             "{appname} version {version} starting",
-            fmt::arg("appname", TR_PROJ_APPNAME_CAPITALIZED),
+            fmt::arg("appname", TR_PROJ_APPNAME_TITLECASE),
             fmt::arg("version", LONG_VERSION_STRING)));
 
     setSettings(settings, true);
@@ -730,7 +736,7 @@ void tr_session::initImpl(init_data& data)
     // Stopping a running worker pool safely isn't worth the
     // complexity of a live switch.
     try {
-        local_data.start_workers(settings_.disk_io_threads, open_files_, local_data_marshal(), storage_descriptor_provider());
+        local_data.start_workers(settings_.disk_io_threads, local_data_marshal());
     } catch (std::exception const& e) {
         tr_logAddError(
             fmt::format("Couldn't start disk IO workers, continuing without them: {error}", fmt::arg("error", e.what())));
@@ -772,7 +778,7 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
     // the rest of the func is session_ responding to settings changes
 
     if (force || new_settings.disk_write_budget_mib != old_settings.disk_write_budget_mib) {
-        local_data.set_write_budget(effective_write_budget_bytes());
+        local_data.set_retained_bytes(effective_write_budget_bytes() / 2U);
     }
 
     if (auto const& val = new_settings.log_level; force || val != old_settings.log_level) {
@@ -821,7 +827,7 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
 
     if (auto const& val = new_settings.sleep_per_seconds_during_verify;
         force || val != old_settings.sleep_per_seconds_during_verify) {
-        verifier_.set_sleep_per_seconds_during_verify(val);
+        verifier_->set_sleep_per_seconds_during_verify(val);
     }
 
     if (new_settings.preallocation_mode != old_settings.preallocation_mode ||
@@ -1457,7 +1463,7 @@ tr::LocalData::DescriptorProvider tr_session::storage_descriptor_provider()
     };
 }
 
-void tr_session::closeImplPart1(std::promise<void>* closed_promise, std::chrono::milliseconds const tracker_wait)
+void tr_session::closeImplPart1(std::promise<void>* const closed_promise, std::chrono::milliseconds const tracker_wait)
 {
     close_phase_ = tr_close_phase::Quiescing;
 
@@ -1513,18 +1519,23 @@ void tr_session::closeImplPart1(std::promise<void>* closed_promise, std::chrono:
     // new tasks.
     this->web_->startShutdown(tracker_wait);
 
-    // recycle the now-unused save_timer_ here to wait for the disk and the trackers
+    // recycle the now-unused save_timer_ if shutdown needs to poll for disk or trackers
     TR_ASSERT(!save_timer_);
     auto const now = std::chrono::steady_clock::now();
-    auto const deadline = now + tracker_wait;
-    close_tracker_deadline_ = deadline;
+    close_tracker_deadline_ = now + tracker_wait;
     next_slow_close_log_ = now + SlowCloseLogInterval;
-    save_timer_ = timerMaker().create([this, closed_promise, deadline] { closeImplPart2(closed_promise, deadline); });
-    save_timer_->start_repeating(50ms);
+    queue_session_thread([this, closed_promise] { closeImplPart2(closed_promise); });
 }
 
-void tr_session::closeImplPart2(std::promise<void>* closed_promise, std::chrono::time_point<std::chrono::steady_clock> deadline)
+void tr_session::closeImplPart2(std::promise<void>* const closed_promise)
 {
+    auto const retry_later = [this, closed_promise] {
+        if (!save_timer_) {
+            save_timer_ = timerMaker().create([this, closed_promise] { closeImplPart2(closed_promise); });
+        }
+        save_timer_->start_single_shot(50ms);
+    };
+
     auto const [n_sent, n_answered] = announcer_->stopsSentAndAnswered();
     close_stops_sent_ = n_sent;
     close_stops_answered_ = n_answered;
@@ -1532,9 +1543,21 @@ void tr_session::closeImplPart2(std::promise<void>* closed_promise, std::chrono:
     // The disk IO gets as long as it takes. A torrent's files would
     // otherwise be left with blocks that its resume file doesn't list.
     if (close_phase_ == tr_close_phase::DrainingDisk) {
+        // A download whose last piece has just landed is done. See to it
+        // here: the peer manager's pulse comes round too seldom to be
+        // counted on before the disk is idle, and the next session finds
+        // a seed from the start, with nothing left to notice.
+        {
+            auto const lock = unique_lock();
+            for (auto* const tor : torrents_.get_all()) {
+                tor->do_idle_work();
+            }
+        }
+
         if (!local_data.try_finish_shutdown()) {
             log_slow_close();
             announcer_->upkeep();
+            retry_later();
             return;
         }
 
@@ -1549,9 +1572,10 @@ void tr_session::closeImplPart2(std::promise<void>* closed_promise, std::chrono:
     // also wait for all ip cache updates to finish so that web_ can
     // safely destruct.
     if ((!web_->is_idle() || !announcer_udp_->is_idle() || !ip_cache_->try_shutdown()) &&
-        std::chrono::steady_clock::now() < deadline) {
+        std::chrono::steady_clock::now() < close_tracker_deadline_.load()) {
         close_phase_ = tr_close_phase::WaitingTrackers;
         announcer_->upkeep();
+        retry_later();
         return;
     }
 
@@ -1564,7 +1588,7 @@ void tr_session::closeImplPart2(std::promise<void>* closed_promise, std::chrono:
     collect_files_created();
     stats().save();
     peer_mgr_.reset();
-    local_data.close_all();
+    open_files_->close_all();
     tr_utp_close(this);
     this->udp_core_.reset();
 
@@ -1678,7 +1702,7 @@ void tr_sessionClose(
     tr_logAddInfo(
         fmt::format(
             "{appname} version {version} shutting down",
-            fmt::arg("appname", TR_PROJ_APPNAME_CAPITALIZED),
+            fmt::arg("appname", TR_PROJ_APPNAME_TITLECASE),
             fmt::arg("version", LONG_VERSION_STRING)));
 
     auto closed_promise = std::promise<void>{};
@@ -2057,6 +2081,7 @@ void tr_sessionSetRPCCallback(tr_session* session, tr_rpc_func func)
 {
     TR_ASSERT(session != nullptr);
 
+    auto const lock = session->unique_lock();
     session->rpc_func_ = std::move(func);
 }
 
@@ -2232,19 +2257,6 @@ size_t tr_sessionGetQueueStalledMinutes(tr_session const* session)
 
 // ---
 
-void tr_session::verify_remove(tr_torrent* const tor)
-{
-    tor->cancel_pending_verify();
-    verifier_.remove(tor->id());
-}
-
-void tr_session::verify_add(tr_torrent* const tor, bool const has_local_data)
-{
-    verifier_.add(std::make_unique<tr_torrent::VerifyMediator>(tor), tor->get_priority(), has_local_data);
-}
-
-// ---
-
 void tr_session::update_active_request_count(size_t const previous, size_t const current) noexcept
 {
     TR_ASSERT(active_request_count_ >= previous);
@@ -2262,7 +2274,7 @@ void tr_session::update_active_request_count(size_t const previous, size_t const
 
 void tr_session::resume_deferred_requests()
 {
-    if (!requests_deferred_) {
+    if (!requests_deferred_ || isClosing()) {
         return;
     }
 
@@ -2282,12 +2294,14 @@ void tr_session::resume_deferred_requests()
 
 std::optional<size_t> tr_session::spare_request_blocks() const noexcept
 {
-    auto const requested = uint64_t{ active_request_count_ } * TrBlockSize;
-    if (auto const spare = local_data.spare_write_bytes(requested); spare) {
-        return static_cast<size_t>(*spare / TrBlockSize);
+    if (!local_data.has_workers()) {
+        return {};
     }
 
-    return {};
+    auto const budget = effective_write_budget_bytes();
+    auto const in_flight = local_data.enqueued_write_bytes() + (uint64_t{ active_request_count_ } * TrBlockSize);
+    auto const spare = budget - std::min(budget, in_flight);
+    return static_cast<size_t>(spare / TrBlockSize);
 }
 
 size_t tr_session::request_refill_threshold_blocks() const noexcept
@@ -2295,16 +2309,23 @@ size_t tr_session::request_refill_threshold_blocks() const noexcept
     return static_cast<size_t>(effective_write_budget_bytes() / TrBlockSize / 8U);
 }
 
+namespace
+{
+auto constexpr MiB = uint64_t{ 1024U } * 1024U;
+} // namespace
+
 uint64_t tr_session::effective_write_budget_bytes() const noexcept
 {
-    auto const bytes = uint64_t{ settings_.disk_write_budget_mib } * 1024U * 1024U;
-    return bytes != 0U ? bytes : automatic_write_budget_;
+    if (settings_.disk_write_budget_mib == 0U) {
+        return automatic_write_budget_;
+    }
+
+    static auto constexpr MaxMiB = uint64_t{ std::numeric_limits<size_t>::max() } / MiB;
+    return std::min<uint64_t>(settings_.disk_write_budget_mib, MaxMiB) * MiB;
 }
 
 uint64_t tr::detail::write_budget_for_memory(std::optional<uint64_t> const memory) noexcept
 {
-    static auto constexpr MiB = uint64_t{ 1024U } * 1024U;
-
     // A machine that doesn't report its memory is taken for a small one.
     static auto constexpr AssumedMemory = 512U * MiB;
 
@@ -2422,6 +2443,7 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
     , timer_maker_{ std::make_unique<tr::EvTimerMaker>(event_base()) }
     , settings_{ settings }
     , session_id_{ tr_time }
+    , open_files_{ std::make_unique<tr_open_files>() }
     , remove_func{ std::move(func) }
     , peer_mgr_{ tr_peerMgrNew(this), &tr_peerMgrFree }
     , rpc_server_{ std::make_unique<tr_rpc_server>(this, tr_rpc_server::Settings{ settings }) }
@@ -2429,6 +2451,7 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
     , automatic_write_budget_{ tr::detail::write_budget_for_memory(tr::platform::get_memory_size()) }
     , queue_timer_{ timer_maker_->create([this] { on_queue_timer(); }) }
     , save_timer_{ timer_maker_->create([this] { on_save_timer(); }) }
+    , verifier_{ std::make_unique<tr_verifier>(local_data, *timer_maker_, session_mutex_) }
 {
     busy_window_.store(compute_busy_window(), std::memory_order_relaxed);
 
@@ -2447,6 +2470,15 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
                 "overwrite each other's settings, resume files and stats.",
                 fmt::arg("path", config_dir_)));
     }
+}
+
+tr_session::~tr_session()
+{
+    // Stop background callback producers and drain the session thread before
+    // member destructors run, so queued callbacks and timers never touch
+    // partially destroyed session state.
+    web_->stop();
+    session_thread_->stop();
 }
 
 void tr_session::addIncoming(std::shared_ptr<tr_peer_socket> socket)

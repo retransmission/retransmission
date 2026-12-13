@@ -1,0 +1,610 @@
+// This file Copyright © Mnemosaic LLC.
+// It may be used under GPLv2 (SPDX: GPL-2.0-only), GPLv3 (SPDX: GPL-3.0-only),
+// or any future license endorsed by Mnemosaic LLC.
+// License text can be found in the licenses/ folder.
+
+#include <algorithm>
+#include <chrono>
+#include <cstddef> // size_t
+#include <cstdint>
+#include <ctime>
+#include <limits>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <tuple> // std::ignore
+#include <utility>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include <libtransmission/converters.h>
+#include <libtransmission/quark.h>
+#include <libtransmission/transmission.h>
+#include <libtransmission/variant.h>
+
+#include "libtransmission-app/session.h"
+#include "libtransmission-app/torrent-details.h"
+#include "libtransmission-app/torrent-keys.h"
+#include "libtransmission-app/torrent-list.h"
+#include "libtransmission-app/torrent.h"
+
+#include "../libtransmission/fake-timer.h"
+#include "mock-rpc-server.h"
+#include "test-fixtures.h"
+#include "torrent-get-helpers.h"
+
+namespace
+{
+
+using namespace std::literals;
+using tr::app::DetailsPart;
+using tr::app::DetailsParts;
+using tr::app::LabelsField;
+using tr::app::OptionNumber;
+using tr::app::Session;
+using tr::app::TorrentDetails;
+using tr::app::TorrentKeySet;
+using tr::app::TorrentLabels;
+using tr::app::TorrentList;
+using Ids = TorrentList::Ids;
+
+constexpr auto Now = time_t{ 1'700'000'000 };
+
+// the `fields` of a `torrent_get` for `keys`
+[[nodiscard]] std::vector<std::string> field_names(TorrentKeySet const keys)
+{
+    auto names = std::vector<std::string>{};
+    for (auto const key : tr::app::torrent_keys(keys)) {
+        names.emplace_back(tr_quark_get_string_view(key));
+    }
+    return names;
+}
+
+class AppTorrentDetailsTest : public MockRpcSessionTest
+{
+protected:
+    void SetUp() override
+    {
+        connect();
+    }
+
+    // applies `rows`, and the `removed` ids, as a fetch for some torrents would
+    void update_list(tr_variant::Vector rows, std::optional<Ids> const& removed = {})
+    {
+        session_.torrents().update(make_args(std::move(rows), removed), TorrentList::Coverage::Partial, Now);
+    }
+};
+
+TEST_F(AppTorrentDetailsTest, setIdsSortsThemAndFetchesTheirDetails)
+{
+    auto details = TorrentDetails{ session_, timer_maker_ };
+
+    EXPECT_TRUE(details.set_ids({ 3, 1, 3 }));
+    EXPECT_EQ((Ids{ 1, 3 }), details.ids());
+
+    auto const requests = take_requests(1U);
+    ASSERT_EQ(1U, std::size(requests));
+    EXPECT_EQ("torrent_get", requests.front().method);
+    EXPECT_EQ(field_names(TorrentKeySet::DetailAll), requests.front().fields);
+    EXPECT_EQ((Ids{ 1, 3 }), requests.front().ids);
+
+    // the same ids in another order are no change
+    EXPECT_FALSE(details.set_ids({ 3, 1 }));
+    EXPECT_TRUE(no_requests());
+}
+
+TEST_F(AppTorrentDetailsTest, pollsTheShownTorrentsStats)
+{
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    ASSERT_EQ(1U, std::size(timer_maker_.timers()));
+    auto const& timer = *timer_maker_.timers().front();
+    EXPECT_TRUE(timer.isRunning());
+    EXPECT_TRUE(timer.is_repeating());
+    EXPECT_EQ(TorrentDetails::PollInterval, timer.interval());
+
+    details.set_ids({ 2 });
+    std::ignore = take_requests(1U);
+
+    auto fired = std::vector<DetailsParts>{};
+    auto const tag = details.changed.connect_scoped([&fired](DetailsParts const& parts) { fired.push_back(parts); });
+
+    timer.fire();
+    // even with no field changed, the parts with text relative to the current time redraw
+    EXPECT_EQ((std::vector{ DetailsParts{ DetailsPart::Info, DetailsPart::Trackers } }), fired);
+
+    // until the view says which part it shows, a poll asks for everything
+    auto const requests = take_requests(1U);
+    ASSERT_EQ(1U, std::size(requests));
+    EXPECT_EQ(field_names(TorrentKeySet::DetailStats), requests.front().fields);
+    EXPECT_EQ((Ids{ 2 }), requests.front().ids);
+}
+
+// the peers and trackers cost the session the most to send, so they wait for their tab
+TEST_F(AppTorrentDetailsTest, pollsThePeersAndTrackersOnlyWhileTheirPartIsShown)
+{
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    auto const& timer = *timer_maker_.timers().front();
+    details.set_ids({ 2 });
+    std::ignore = take_requests(1U);
+
+    details.show_part(DetailsPart::Info);
+    timer.fire();
+    auto requests = take_requests(1U);
+    ASSERT_EQ(1U, std::size(requests));
+    EXPECT_EQ(field_names(TorrentKeySet::DetailPoll), requests.front().fields);
+
+    // a part's tab that comes into view gets its data at once
+    details.show_part(DetailsPart::Peers);
+    requests = take_requests(1U);
+    ASSERT_EQ(1U, std::size(requests));
+    EXPECT_EQ(field_names(TorrentKeySet::DetailPollPeers), requests.front().fields);
+
+    // one request per poll
+    timer.fire();
+    requests = take_requests(1U);
+    ASSERT_EQ(1U, std::size(requests));
+    EXPECT_EQ(field_names(TorrentKeySet::DetailPollPeers), requests.front().fields);
+
+    details.show_part(DetailsPart::Trackers);
+    requests = take_requests(1U);
+    ASSERT_EQ(1U, std::size(requests));
+    EXPECT_EQ(field_names(TorrentKeySet::DetailPollTrackers), requests.front().fields);
+}
+
+TEST_F(AppTorrentDetailsTest, torrentsAreTheShownOnesInTheList)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv)), make_row(2, kv(TR_KEY_name, "bravo"sv))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 5, 2, 1 });
+
+    auto ids = Ids{};
+    for (auto const* const tor : details.torrents()) {
+        ids.push_back(tor->id());
+    }
+    EXPECT_EQ((Ids{ 1, 2 }), ids);
+}
+
+TEST_F(AppTorrentDetailsTest, singleTorrentIsTheOneShownTorrentInTheList)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv)), make_row(2, kv(TR_KEY_name, "bravo"sv))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    EXPECT_EQ(nullptr, details.single_torrent());
+
+    details.set_ids({ 2 });
+    ASSERT_NE(nullptr, details.single_torrent());
+    EXPECT_EQ(2, details.single_torrent()->id());
+
+    details.set_ids({ 1, 2 });
+    EXPECT_EQ(nullptr, details.single_torrent());
+
+    // shown, but not in the list
+    details.set_ids({ 5 });
+    EXPECT_EQ(nullptr, details.single_torrent());
+}
+
+TEST_F(AppTorrentDetailsTest, optionsAreTheSharedSettingsAndTheFirstTorrentsNumbers)
+{
+    update_list(make_list(
+        make_row(
+            1,
+            kv(TR_KEY_honors_session_limits, true),
+            kv(TR_KEY_download_limited, true),
+            kv(TR_KEY_download_limit, int64_t{ 10 }),
+            kv(TR_KEY_upload_limit, int64_t{ 40 }),
+            kv(TR_KEY_seed_ratio_mode, static_cast<int64_t>(TR_RATIOLIMIT_SINGLE)),
+            kv(TR_KEY_seed_ratio_limit, 1.5),
+            kv(TR_KEY_seed_idle_limit, int64_t{ 30 }),
+            kv(TR_KEY_peer_limit, int64_t{ 7 })),
+        make_row(
+            2,
+            kv(TR_KEY_honors_session_limits, true),
+            kv(TR_KEY_download_limited, false),
+            kv(TR_KEY_download_limit, int64_t{ 20 }),
+            kv(TR_KEY_upload_limit, int64_t{ 40 }),
+            kv(TR_KEY_seed_ratio_mode, static_cast<int64_t>(TR_RATIOLIMIT_SINGLE)),
+            kv(TR_KEY_seed_ratio_limit, 3.0),
+            kv(TR_KEY_seed_idle_limit, int64_t{ 30 }),
+            kv(TR_KEY_peer_limit, int64_t{ 9 }))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    EXPECT_FALSE(details.options()) << "no torrent is shown";
+
+    details.set_ids({ 5 });
+    EXPECT_FALSE(details.options()) << "the shown torrent is not in the list";
+
+    details.set_ids({ 2, 1 });
+    auto const opts = details.options();
+    ASSERT_TRUE(opts);
+    EXPECT_EQ(true, opts->honors_session_limits);
+    EXPECT_EQ(std::nullopt, opts->download_limited);
+    EXPECT_EQ(TR_RATIOLIMIT_SINGLE, opts->seed_ratio_mode);
+    EXPECT_EQ((OptionNumber<int>{ .value = 10, .mixed = true }), opts->download_limit);
+    EXPECT_EQ((OptionNumber<int>{ .value = 40, .mixed = false }), opts->upload_limit);
+    EXPECT_EQ((OptionNumber<double>{ .value = 1.5, .mixed = true }), opts->seed_ratio_limit);
+    EXPECT_EQ((OptionNumber<int>{ .value = 30, .mixed = false }), opts->seed_idle_limit);
+    EXPECT_EQ((OptionNumber<int>{ .value = 7, .mixed = true }), opts->peer_limit);
+}
+
+TEST_F(AppTorrentDetailsTest, aSpeedLimitPastAnIntShowsAsTheMostItHolds)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_download_limit, int64_t{ 5'000'000'000 }))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    auto const opts = details.options();
+    ASSERT_TRUE(opts);
+    EXPECT_EQ(std::numeric_limits<int>::max(), opts->download_limit.value);
+}
+
+TEST_F(AppTorrentDetailsTest, anEditReFetchesTheShownTorrentsInfo)
+{
+    update_list(make_list(
+        make_row(1, kv(TR_KEY_name, "alpha"sv), kv(TR_KEY_edit_date, Now - 100)),
+        make_row(2, kv(TR_KEY_name, "bravo"sv), kv(TR_KEY_edit_date, Now - 100))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+
+    update_list(make_list(make_row(1, kv(TR_KEY_edit_date, Now - 50)), make_row(2, kv(TR_KEY_edit_date, Now - 50))));
+
+    // the Session's own `MainAll` fetch for both, and this one
+    auto const requests = take_requests(2U);
+    ASSERT_EQ(2U, std::size(requests));
+    auto const info_fields = field_names(TorrentKeySet::DetailInfo);
+    auto const info = std::ranges::find(requests, info_fields, &Request::fields);
+    ASSERT_NE(std::end(requests), info);
+    EXPECT_EQ((Ids{ 1 }), info->ids);
+}
+
+TEST_F(AppTorrentDetailsTest, aReinsertAfterClearReFetchesTheShownTorrentsDetails)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+
+    auto fired = DetailsParts{};
+    auto const tag = details.changed.connect_scoped([&fired](DetailsParts const& parts) { fired |= parts; });
+
+    session_.torrents().clear();
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv))));
+
+    auto const requests = take_requests(1U);
+    ASSERT_EQ(1U, std::size(requests));
+    EXPECT_EQ(field_names(TorrentKeySet::DetailAll), requests.front().fields);
+    EXPECT_EQ((Ids{ 1 }), requests.front().ids);
+    EXPECT_EQ(DetailsParts::all(), fired);
+}
+
+TEST_F(AppTorrentDetailsTest, changedNamesTheShownTorrentsChangedFields)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv)), make_row(2, kv(TR_KEY_name, "bravo"sv))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+
+    auto fired = std::vector<DetailsParts>{};
+    auto const tag = details.changed.connect_scoped([&fired](DetailsParts const& parts) { fired.push_back(parts); });
+
+    update_list(make_list(make_row(2, kv(TR_KEY_peer_limit, 9))));
+    EXPECT_TRUE(std::empty(fired));
+
+    // no part shows the speed
+    update_list(make_list(make_row(1, kv(TR_KEY_rate_download, 100))));
+    EXPECT_TRUE(std::empty(fired));
+
+    update_list(make_list(make_row(1, kv(TR_KEY_peer_limit, 8)), make_row(2, kv(TR_KEY_name, "charlie"sv))));
+    EXPECT_EQ(std::vector{ DetailsParts{ DetailsPart::Options } }, fired);
+}
+
+TEST_F(AppTorrentDetailsTest, aShownTorrentsRemovalChangesEveryField)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv)), make_row(2, kv(TR_KEY_name, "bravo"sv))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+
+    auto fired = std::vector<DetailsParts>{};
+    auto const tag = details.changed.connect_scoped([&fired](DetailsParts const& parts) { fired.push_back(parts); });
+
+    update_list({}, Ids{ 2 });
+    EXPECT_TRUE(std::empty(fired));
+
+    update_list({}, Ids{ 1 });
+    EXPECT_EQ(std::vector{ DetailsParts::all() }, fired);
+    EXPECT_TRUE(std::empty(details.torrents()));
+}
+
+TEST_F(AppTorrentDetailsTest, editsArePendingUntilTheSessionAnswersThemAll)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+    EXPECT_FALSE(details.edits_pending());
+
+    auto fired = std::vector<DetailsParts>{};
+    auto const tag = details.changed.connect_scoped([&fired](DetailsParts const& parts) { fired.push_back(parts); });
+
+    // each set's tag fires once its re-fetch lands, whoever sent it
+    auto sets_done = size_t{};
+    auto const done_tag = session_.torrent_set_done.connect_scoped(
+        [&sets_done](Session::Tag const /*set*/, Session::SetResult const& /*result*/) { ++sets_done; });
+
+    ASSERT_TRUE(details.options());
+    details.set_torrents(TR_KEY_peer_limit, 7);
+    details.set_torrents(TR_KEY_peer_limit, 8);
+    EXPECT_TRUE(details.edits_pending());
+    EXPECT_FALSE(details.options()) << "the Options tab holds the user's edits";
+
+    // another caller's set is none of these edits
+    std::ignore = session_.set_torrents({ 1 }, TR_KEY_peer_limit, 9);
+
+    // each set, then its re-fetch
+    auto const requests = take_requests(6U);
+    ASSERT_EQ(6U, std::size(requests));
+    EXPECT_EQ(3, std::ranges::count(requests, "torrent_set"sv, &Request::method));
+    EXPECT_TRUE(std::ranges::all_of(requests, [](Request const& req) { return req.ids == Ids{ 1 }; }));
+
+    // with all three tags fired, no reply is in flight
+    ASSERT_TRUE(loop_.pump_until([&sets_done] { return sets_done == 3U; }));
+    EXPECT_FALSE(details.edits_pending());
+    EXPECT_TRUE(loop_.quiet_for(50ms));
+    EXPECT_TRUE(details.options());
+
+    // one redraw, for the editable widgets that held the user's edits
+    EXPECT_EQ(std::vector{ DetailsParts::all() }, fired);
+}
+
+// A stop answers the edits it cut short, so the view stops holding its widgets
+// even when the old session never answers them.
+TEST_F(AppTorrentDetailsTest, aStopEndsTheEditsItCutShort)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+
+    server_.answer_nothing();
+    details.set_torrents(TR_KEY_peer_limit, 7);
+    std::ignore = take_requests(1U);
+    EXPECT_TRUE(details.edits_pending());
+
+    session_.stop();
+    EXPECT_TRUE(loop_.pump_until([&details] { return !details.edits_pending(); }));
+}
+
+TEST(AppLabelsFieldTest, parseSplitsAtEachCommaAndTrims)
+{
+    using Labels = std::vector<std::string>;
+
+    EXPECT_EQ((Labels{ "linux", "iso", "big files" }), LabelsField::parse(" linux,iso ,\tbig files "));
+    EXPECT_EQ((Labels{ "a", "b" }), LabelsField::parse(",a,, ,\t,b,"));
+    EXPECT_EQ((Labels{ "a;b", "c" }), LabelsField::parse("a;b, c")) << "the session takes a ';' in a label";
+    EXPECT_EQ(Labels{}, LabelsField::parse(""));
+    EXPECT_EQ(Labels{}, LabelsField::parse(" , , "));
+}
+
+TEST(AppLabelsFieldTest, textJoinsTheLabelsAsParseReadsThem)
+{
+    auto field = LabelsField{};
+    EXPECT_EQ("", field.text()) << "no torrent is shown";
+
+    auto const labels = std::vector<std::string>{ "linux", "big files" };
+    field.show(TorrentLabels{ .labels = labels, .mixed = false });
+    EXPECT_EQ("linux, big files", field.text());
+    EXPECT_EQ(labels, LabelsField::parse(field.text()));
+}
+
+TEST(AppLabelsFieldTest, takesEditsOnlyToTheLabelsEveryTorrentHas)
+{
+    auto field = LabelsField{};
+    EXPECT_FALSE(field.editable()) << "no torrent is shown";
+    EXPECT_FALSE(field.mixed());
+    EXPECT_EQ(std::nullopt, field.commit("linux"));
+
+    field.show(TorrentLabels{ .labels = {}, .mixed = true });
+    EXPECT_FALSE(field.editable());
+    EXPECT_TRUE(field.mixed());
+    EXPECT_EQ("", field.text());
+    EXPECT_EQ(std::nullopt, field.commit("linux"));
+
+    field.show(TorrentLabels{ .labels = { "linux" }, .mixed = false });
+    EXPECT_TRUE(field.editable());
+    EXPECT_FALSE(field.mixed());
+}
+
+TEST(AppLabelsFieldTest, commitSendsTheTypedLabelsWhenTheyDifferFromTheShownOnes)
+{
+    using Labels = std::vector<std::string>;
+
+    auto field = LabelsField{};
+    field.show(TorrentLabels{ .labels = { "linux" }, .mixed = false });
+
+    EXPECT_EQ(std::nullopt, field.commit(" linux ,")) << "the shown labels, however typed, are no edit";
+    EXPECT_EQ((Labels{ "linux", "iso" }), field.commit("linux, iso"));
+    EXPECT_EQ(std::nullopt, field.commit("linux, iso")) << "the field holds what it sent";
+    EXPECT_EQ((Labels{ "linux" }), field.commit("linux")) << "going back is an edit";
+    EXPECT_EQ(Labels{}, field.commit(" ")) << "an emptied field clears the labels";
+}
+
+// A label set without the session's trimming, e.g. through the C API, reads back trimmed.
+TEST(AppLabelsFieldTest, anUntouchedFieldSendsNothingEvenIfALabelHasSurroundingWhitespace)
+{
+    using Labels = std::vector<std::string>;
+
+    auto field = LabelsField{};
+    field.show(TorrentLabels{ .labels = { "a;b", " padded " }, .mixed = false });
+
+    EXPECT_EQ(std::nullopt, field.commit(field.text()));
+    EXPECT_EQ((Labels{ "a;b", "padded", "c" }), field.commit(field.text() + ", c"));
+}
+
+TEST_F(AppTorrentDetailsTest, labelsAreTheOnesEveryShownTorrentHas)
+{
+    update_list(make_list(
+        make_row(1, kv(TR_KEY_labels, make_list("linux"sv, "iso"sv))),
+        make_row(2, kv(TR_KEY_labels, make_list("linux"sv, "iso"sv))),
+        make_row(3, kv(TR_KEY_labels, make_list("linux"sv))),
+        make_row(4, kv(TR_KEY_labels, tr_variant::Vector{})),
+        make_row(5, kv(TR_KEY_labels, make_list("iso"sv, "linux"sv)))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    EXPECT_EQ(std::nullopt, details.labels()) << "no torrent is shown";
+
+    details.set_ids({ 9 });
+    EXPECT_EQ(std::nullopt, details.labels()) << "the shown torrent is not in the list";
+
+    details.set_ids({ 1, 2 });
+    EXPECT_EQ((TorrentLabels{ .labels = { "linux", "iso" }, .mixed = false }), details.labels());
+
+    details.set_ids({ 4 });
+    EXPECT_EQ((TorrentLabels{ .labels = {}, .mixed = false }), details.labels()) << "no labels";
+
+    details.set_ids({ 1, 3 });
+    EXPECT_EQ((TorrentLabels{ .labels = {}, .mixed = true }), details.labels());
+
+    details.set_ids({ 1, 5 });
+    EXPECT_EQ((TorrentLabels{ .labels = {}, .mixed = true }), details.labels()) << "the same labels in another order";
+}
+
+TEST_F(AppTorrentDetailsTest, aLabelsEditSetsTheTypedLabelsOnEveryShownTorrent)
+{
+    update_list(
+        make_list(make_row(1, kv(TR_KEY_labels, make_list("linux"sv))), make_row(2, kv(TR_KEY_labels, make_list("linux"sv)))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1, 2 });
+    std::ignore = take_requests(1U);
+    auto field = LabelsField{};
+    field.show(details.labels());
+
+    details.set_labels(field, "linux");
+    EXPECT_FALSE(details.edits_pending()) << "the shown labels are no edit";
+    EXPECT_TRUE(no_requests());
+
+    details.set_labels(field, "linux, iso");
+    EXPECT_TRUE(details.edits_pending());
+
+    // the set, then its re-fetch
+    auto const requests = take_requests(2U);
+    ASSERT_EQ(2U, std::size(requests));
+    auto const set = std::ranges::find(requests, "torrent_set"sv, &Request::method);
+    ASSERT_NE(std::end(requests), set);
+    EXPECT_EQ((Ids{ 1, 2 }), set->ids);
+    EXPECT_EQ(
+        (std::vector<std::string>{ "linux", "iso" }),
+        tr::serializer::to_value<std::vector<std::string>>(set->params, TR_KEY_labels));
+
+    // e.g. committed on focus-out, then again on close
+    details.set_labels(field, "linux, iso");
+    EXPECT_TRUE(no_requests());
+}
+
+// e.g. the user types labels, then picks other torrents in the main window
+TEST_F(AppTorrentDetailsTest, switchingTorrentsCommitsTheTypedLabelsToTheOnesShownUntilNow)
+{
+    update_list(
+        make_list(make_row(1, kv(TR_KEY_labels, make_list("linux"sv))), make_row(2, kv(TR_KEY_labels, make_list("bsd"sv)))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+    auto field = LabelsField{};
+    field.show(details.labels());
+
+    // the same ids switch nothing, so the edit stays typed
+    EXPECT_FALSE(details.set_ids({ 1 }, field, "linux, iso"));
+    EXPECT_TRUE(no_requests());
+
+    EXPECT_TRUE(details.set_ids({ 2 }, field, "linux, iso"));
+    EXPECT_EQ((Ids{ 2 }), details.ids());
+    auto const requests = take_requests(2U);
+    auto const set = std::ranges::find(requests, "torrent_set"sv, &Request::method);
+    ASSERT_NE(std::end(requests), set);
+    EXPECT_EQ((Ids{ 1 }), set->ids);
+    EXPECT_EQ(
+        (std::vector<std::string>{ "linux", "iso" }),
+        tr::serializer::to_value<std::vector<std::string>>(set->params, TR_KEY_labels));
+}
+
+TEST_F(AppTorrentDetailsTest, aLabelsEditSendsNothingOnceNoShownTorrentIsInTheList)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_labels, make_list("linux"sv)))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+    auto field = LabelsField{};
+    field.show(details.labels());
+    ASSERT_TRUE(field.editable());
+
+    update_list({}, Ids{ 1 });
+    details.set_labels(field, "iso");
+    EXPECT_FALSE(details.edits_pending());
+}
+
+// The session reads an empty file list as every file, so an edit of no files sends nothing.
+TEST_F(AppTorrentDetailsTest, aFileEditSendsItsKeyForSomeFiles)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+
+    auto const none = std::vector<tr_file_index_t>{};
+    details.set_files_wanted(none, true);
+    details.set_files_wanted(none, false);
+    details.set_files_priority(none, TR_PRI_HIGH);
+    EXPECT_FALSE(details.edits_pending());
+    EXPECT_TRUE(no_requests());
+
+    auto const some = std::vector<tr_file_index_t>{ 0U, 2U };
+    details.set_files_wanted(some, true);
+    details.set_files_wanted(some, false);
+    details.set_files_priority(some, TR_PRI_LOW);
+    details.set_files_priority(some, TR_PRI_NORMAL);
+    details.set_files_priority(some, TR_PRI_HIGH);
+    EXPECT_TRUE(details.edits_pending());
+
+    // each set, then its re-fetch
+    auto requests = take_requests(10U);
+    ASSERT_EQ(10U, std::size(requests));
+    std::erase_if(requests, [](Request const& req) { return req.method != "torrent_set"sv; });
+    ASSERT_EQ(5U, std::size(requests));
+
+    auto const sent_files = [&requests](tr_quark const key) -> std::optional<std::vector<tr_file_index_t>> {
+        for (auto const& req : requests) {
+            if (auto files = tr::serializer::to_value<std::vector<tr_file_index_t>>(req.params, key)) {
+                EXPECT_EQ((Ids{ 1 }), req.ids);
+                return files;
+            }
+        }
+        return {};
+    };
+    EXPECT_EQ(some, sent_files(TR_KEY_files_wanted));
+    EXPECT_EQ(some, sent_files(TR_KEY_files_unwanted));
+    EXPECT_EQ(some, sent_files(TR_KEY_priority_low));
+    EXPECT_EQ(some, sent_files(TR_KEY_priority_normal));
+    EXPECT_EQ(some, sent_files(TR_KEY_priority_high));
+}
+
+// Session::set_torrents() returns 0 when it sends nothing, and 0 never fires.
+TEST_F(AppTorrentDetailsTest, anEditOfNoTorrentsIsNotPending)
+{
+    auto details = TorrentDetails{ session_, timer_maker_ };
+
+    details.set_torrents(TR_KEY_peer_limit, 7);
+    EXPECT_FALSE(details.edits_pending());
+    EXPECT_TRUE(no_requests());
+}
+
+} // namespace

@@ -27,7 +27,7 @@
 
 namespace
 {
-LPCWSTR constexpr ServiceName = L"" TR_PROJ_APPNAME_CAPITALIZED "Daemon";
+LPCWSTR constexpr ServiceName = L"" TR_PROJ_APPNAME_TITLECASE "Daemon";
 
 // If we can get rid of this global variable...
 tr_daemon* daemon;

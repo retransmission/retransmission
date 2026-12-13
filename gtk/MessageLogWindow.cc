@@ -8,7 +8,6 @@
 #include "Actions.h"
 #include "GtkCompat.h"
 #include "Prefs.h"
-#include "PrefsDialog.h"
 #include "Session.h"
 #include "Utils.h"
 
@@ -48,6 +47,9 @@
 
 namespace
 {
+// how often new messages are read from the log
+auto constexpr RefreshIntervalSeconds = 2;
+
 class MessageLogColumnsModel : public Gtk::TreeModelColumnRecord
 {
 public:
@@ -87,7 +89,7 @@ private:
     bool onRefresh();
 
     void onSaveRequest();
-    void onSaveDialogResponse(Glib::RefPtr<Gtk::FileChooserNative>& d, int response);
+    void onSaveDialogResponse(int response);
     void doSave(std::string const& filename);
 
     void onClearRequest();
@@ -111,6 +113,9 @@ private:
     tr_log_level maxLevel_ = TR_LOG_INFO;
     bool isPaused_ = false;
     sigc::connection refresh_tag_;
+
+    // its response handler calls into this Impl, so ~Impl destroys it unanswered
+    Glib::RefPtr<Gtk::FileChooserNative> save_dialog_;
 
     static auto constexpr level_names_ = std::to_array<std::pair<tr_log_level, char const*>>({
         { TR_LOG_CRITICAL, NC_("Logging level", "Critical") },
@@ -256,11 +261,11 @@ void MessageLogWindow::Impl::doSave(std::string const& filename)
     }
 }
 
-void MessageLogWindow::Impl::onSaveDialogResponse(Glib::RefPtr<Gtk::FileChooserNative>& d, int response)
+void MessageLogWindow::Impl::onSaveDialogResponse(int const response)
 {
-    auto const filename = response == TR_GTK_RESPONSE_TYPE(ACCEPT) ? d->get_file()->get_path() : std::string();
+    auto const filename = response == TR_GTK_RESPONSE_TYPE(ACCEPT) ? save_dialog_->get_file()->get_path() : std::string();
 
-    d.reset();
+    save_dialog_.reset();
 
     if (!filename.empty()) {
         doSave(filename);
@@ -269,9 +274,17 @@ void MessageLogWindow::Impl::onSaveDialogResponse(Glib::RefPtr<Gtk::FileChooserN
 
 void MessageLogWindow::Impl::onSaveRequest()
 {
-    auto d = Gtk::FileChooserNative::create(_("Save Log"), window_, TR_GTK_FILE_CHOOSER_ACTION(SAVE), _("_Save"), _("_Cancel"));
-    d->signal_response().connect([this, d](int response) mutable { onSaveDialogResponse(d, response); });
-    d->show();
+    if (!save_dialog_) {
+        save_dialog_ = Gtk::FileChooserNative::create(
+            _("Save Log"),
+            window_,
+            TR_GTK_FILE_CHOOSER_ACTION(SAVE),
+            _("_Save"),
+            _("_Cancel"));
+        save_dialog_->signal_response().connect([this](int const response) { onSaveDialogResponse(response); });
+    }
+
+    save_dialog_->show();
 }
 
 void MessageLogWindow::Impl::onClearRequest()
@@ -372,6 +385,10 @@ bool MessageLogWindow::Impl::isRowVisible(Gtk::TreeModel::const_iterator const& 
 MessageLogWindow::Impl::~Impl()
 {
     refresh_tag_.disconnect();
+
+    if (save_dialog_) {
+        gtk_native_dialog_destroy(GTK_NATIVE_DIALOG(save_dialog_->gobj())); // hides it, with no response
+    }
 }
 
 namespace
@@ -476,10 +493,7 @@ MessageLogWindow::Impl::Impl(
     , filter_(Gtk::TreeModelFilter::create(store_))
     , sort_(Gtk::TreeModelSort::create(filter_))
     , maxLevel_{ prefs.get<tr_log_level>(TR_KEY_message_level) }
-    , refresh_tag_(
-          Glib::signal_timeout().connect_seconds(
-              sigc::mem_fun(*this, &Impl::onRefresh),
-              SECONDARY_WINDOW_REFRESH_INTERVAL_SECONDS))
+    , refresh_tag_(Glib::signal_timeout().connect_seconds(sigc::mem_fun(*this, &Impl::onRefresh), RefreshIntervalSeconds))
 {
     /**
     ***  toolbar

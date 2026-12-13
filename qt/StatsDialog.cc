@@ -5,6 +5,11 @@
 
 #include "StatsDialog.h"
 
+#include <QtWidgets/QAbstractButton>
+#include <QtWidgets/QDialogButtonBox>
+#include <QtWidgets/QMessageBox>
+#include <QtWidgets/QPushButton>
+
 #include "ColumnResizer.h"
 #include "Formatter.h"
 #include "Session.h"
@@ -21,9 +26,32 @@ StatsDialog::StatsDialog(Session& session, QWidget* parent)
     cr->addLayout(ui_.totalSectionLayout);
     cr->update();
 
+    ui_.dialogButtons->button(QDialogButtonBox::Close)->setDefault(true);
+    connect(ui_.dialogButtons->button(QDialogButtonBox::Reset), &QAbstractButton::clicked, this, &StatsDialog::confirmReset);
+
     // the session poll refreshes the stats every tick
     stats_connection_ = session_.stats_updated.connect_scoped(&StatsDialog::updateStats, this);
     updateStats();
+}
+
+void StatsDialog::confirmReset()
+{
+    auto* const box = new QMessageBox{ QMessageBox::Question,
+                                       windowTitle(),
+                                       tr("Reset your statistics?"),
+                                       QMessageBox::Reset | QMessageBox::Cancel,
+                                       this };
+    box->setInformativeText(
+        tr("These statistics are for your information only. "
+           "Resetting them doesn't affect the statistics logged by your BitTorrent trackers."));
+    box->setDefaultButton(QMessageBox::Cancel);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    connect(box, &QMessageBox::buttonClicked, this, [this, box](QAbstractButton* const button) {
+        if (box->standardButton(button) == QMessageBox::Reset) {
+            session_.reset_session_stats();
+        }
+    });
+    box->open();
 }
 
 void StatsDialog::updateStats()
@@ -34,12 +62,12 @@ void StatsDialog::updateStats()
     ui_.currentUploadedValueLabel->setText(Formatter::storageToString(current.uploadedBytes));
     ui_.currentDownloadedValueLabel->setText(Formatter::storageToString(current.downloadedBytes));
     ui_.currentRatioValueLabel->setText(QString::fromStdString(current.ratio.to_string()));
-    ui_.currentDurationValueLabel->setText(Formatter::timeToString(static_cast<int>(current.secondsActive)));
+    ui_.currentDurationValueLabel->setText(Formatter::timeToString(current.secondsActive));
 
     ui_.totalUploadedValueLabel->setText(Formatter::storageToString(total.uploadedBytes));
     ui_.totalDownloadedValueLabel->setText(Formatter::storageToString(total.downloadedBytes));
     ui_.totalRatioValueLabel->setText(QString::fromStdString(total.ratio.to_string()));
-    ui_.totalDurationValueLabel->setText(Formatter::timeToString(static_cast<int>(total.secondsActive)));
+    ui_.totalDurationValueLabel->setText(Formatter::timeToString(total.secondsActive));
 
     ui_.startCountLabel->setText(
         TR_FORMAT_N("Started {count:L} time(s)", static_cast<int>(total.sessionCount), fmt::arg("count", total.sessionCount)));

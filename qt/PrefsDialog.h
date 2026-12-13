@@ -6,20 +6,23 @@
 #pragma once
 
 #include <cstdint> // int64_t
-#include <functional>
-#include <initializer_list>
-#include <map>
-#include <string_view>
+#include <optional>
 
 #include <sigslot/signal.hpp>
 
 #include <QtCore/QPointer>
 
+#include <libtransmission/types.h>
+
+#include <libtransmission-app/prefs-form.h>
+
 #include "BaseDialog.h"
 #include "Prefs.h"
 #include "Session.h"
+#include "Timer.h"
 #include "ui_PrefsDialog.h"
 
+class QLocale;
 class QMessageBox;
 class QString;
 
@@ -36,42 +39,33 @@ public:
     PrefsDialog(PrefsDialog const&) = delete;
 
 private:
-    template<typename T>
-    void set(tr_quark const key, T const& val)
-    {
-        prefs_.set(key, val);
-        refreshPref(key);
-    }
-
-    void refreshPref(tr_quark key);
-    void sessionUpdated();
-
-    void portTestSetEnabled();
     void updatePortStatusLabel();
     [[nodiscard]] static QString getPortStatusText(tr::app::Session::PortStatus status);
+    [[nodiscard]] static QString getScheduleDayText(tr_sched_day day, QLocale const& locale);
+    [[nodiscard]] static QString getUnsupportedText(tr::app::PrefGate gate);
 
     void onUpdateBlocklistClicked();
+    void updateBlocklistButton() const;
     void onBlocklistUpdated(int64_t rule_count) const;
-    void onBlocklistUpdateFailed(std::string_view errmsg) const;
+    void onBlocklistUpdateFailed(std::optional<tr::app::RequestError> const& error) const;
     void updateBlocklistLabel();
     void updateLocality();
+    void updateWebClientButton();
 
-    template<typename T, typename W, typename Setter>
-    void addUpdater(W* w, tr_quark key, Setter setter);
-    template<typename T, typename W, typename Setter, typename Signal>
-    void bind(W* w, tr_quark key, Setter setter, Signal signal);
-    void bindEnabled(QWidgetList const& widgets, std::initializer_list<tr_quark> keys);
-
+    template<typename T, typename W, typename Signal>
+    void bindEdits(W* w, tr_quark key, Signal signal);
+    void bindFormEnabled(QWidgetList const& widgets, tr_quark key);
     template<typename T>
-    void initCombo(QComboBox* w, tr_quark key);
-    void initWidget(FreeSpaceLabel* w, tr_quark key);
-    void initWidget(PathButton* w, tr_quark key);
-    void initWidget(QCheckBox* w, tr_quark key);
-    void initWidget(QDoubleSpinBox* w, tr_quark key);
-    void initWidget(QLineEdit* w, tr_quark key);
-    void initWidget(QPlainTextEdit* w, tr_quark key);
-    void initWidget(QSpinBox* w, tr_quark key);
-    void initWidget(QTimeEdit* w, tr_quark key);
+    void initFormCombo(QComboBox* w, tr_quark key);
+    template<typename T, typename Spin>
+    void initFormSpin(Spin* w, tr_quark key);
+    void initFormWidget(PathButton* w, tr_quark key);
+    void initFormWidget(QCheckBox* w, tr_quark key);
+    void initFormWidget(QDoubleSpinBox* w, tr_quark key);
+    void initFormWidget(QLineEdit* w, tr_quark key);
+    void initFormWidget(QPlainTextEdit* w, tr_quark key);
+    void initFormWidget(QSpinBox* w, tr_quark key);
+    void initFormWidget(QTimeEdit* w, tr_quark key);
 
     void initDownloadingTab();
     void initSeedingTab();
@@ -84,17 +78,18 @@ private:
     Session& session_;
     Prefs& prefs_;
 
+    QtTimerMaker timer_maker_;
+    tr::app::PrefsForm form_;
+    tr::app::PrefsFormBinder binder_{ form_ };
+
     Ui::PrefsDialog ui_ = {};
-
-    bool is_local_fs_ = {};
-
-    std::multimap<tr_quark, std::function<void()>> updaters_;
 
     // the box showing the latest blocklist update, while it is open
     QPointer<QMessageBox> blocklist_box_;
 
-    sigslot::scoped_connection session_connection_;
-    sigslot::scoped_connection stopped_connection_;
+    sigslot::scoped_connection type_changed_connection_;
+    sigslot::scoped_connection blocklist_info_connection_;
+    sigslot::scoped_connection web_client_connection_;
     sigslot::scoped_connection port_test_connection_;
     sigslot::scoped_connection blocklist_updated_connection_;
     sigslot::scoped_connection blocklist_update_failed_connection_;

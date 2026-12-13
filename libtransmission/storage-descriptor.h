@@ -64,8 +64,14 @@ struct StorageDescriptor {
     // Whether new files get tr_torrent_files::PartialFileSuffix.
     bool partial_file_naming = false;
 
-    // Where the file lives on disk. Looks under download_dir first and
-    // incomplete_dir second, with and without the partial-file suffix.
+    // Where the files may live. The views refer to this descriptor.
+    [[nodiscard]] auto search_paths() const
+    {
+        return tr::search_paths(download_dir, incomplete_dir);
+    }
+
+    // Where the file lives on disk. Looks under search_paths(), with and
+    // without the partial-file suffix.
     [[nodiscard]] std::optional<tr_torrent_files::FoundFile> find(tr_file_index_t file_index) const;
 };
 

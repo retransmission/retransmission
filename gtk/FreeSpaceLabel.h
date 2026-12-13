@@ -3,6 +3,8 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#pragma once
+
 #include <gtkmm/builder.h>
 #include <gtkmm/label.h>
 

@@ -83,19 +83,22 @@ class Tracker(BaseHTTPRequestHandler):
         pass
 
 
+RPC_TIMEOUT_SECONDS = 5
+
+
 class Rpc:
     def __init__(self, port):
         self.url = f"http://127.0.0.1:{port}/transmission/rpc"
         self.token = ""
         self.opener = build_opener(ProxyHandler({}))
 
-    def call(self, method, **params):
+    def call(self, method, timeout=RPC_TIMEOUT_SECONDS, **params):
         data = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
         for _ in range(2):
             request = Request(self.url, data, {"X-Transmission-Session-Id": self.token,
                                               "Content-Type": "application/json"})
             try:
-                with self.opener.open(request, timeout=5) as response:
+                with self.opener.open(request, timeout=timeout) as response:
                     result = json.load(response)
                 if "error" in result:
                     raise RuntimeError(f"{method}: {result['error']}")
@@ -137,7 +140,8 @@ def stop(process):
 
 
 def start_daemon(stack, binary, root, output, name, rpc_port, peer_port, disk_io_workers=2,
-                 encryption="preferred", verify_mode="fast", disk_write_budget_mib=None, peer_limit=None, cpus=None):
+                 encryption="preferred", verify_mode="fast", disk_write_budget_mib=None, peer_limit=None, cpus=None,
+                 extra_env=None, transport="tcp"):
     # Fail before launching or sending RPC to an unrelated running daemon.
     with ExitStack() as ports:
         for port in (rpc_port, peer_port):
@@ -153,7 +157,11 @@ def start_daemon(stack, binary, root, output, name, rpc_port, peer_port, disk_io
         "rpc_authentication_required": False, "rpc_whitelist_enabled": False,
         "rpc_host_whitelist_enabled": False, "peer_port": peer_port,
         "peer_port_random_on_start": False, "dht_enabled": False,
-        "lpd_enabled": False, "pex_enabled": False, "utp_enabled": False,
+        "lpd_enabled": False, "pex_enabled": False,
+        # "tcp" or "utp" allows only that transport; "both" leaves the choice to the daemon, peer by peer.
+        "tcp_enabled": transport != "utp", "utp_enabled": transport != "tcp",
+        # No lookup of the daemon's global address, which it makes once it has a route out.
+        "ip_endpoints_ipv4": [], "ip_endpoints_ipv6": [],
         "port_forwarding_enabled": False, "speed_limit_up_enabled": False,
         "speed_limit_down_enabled": False, "alt_speed_enabled": False,
         "download_dir": str(download), "incomplete_dir_enabled": False,
@@ -174,7 +182,7 @@ def start_daemon(stack, binary, root, output, name, rpc_port, peer_port, disk_io
         settings["peer_limit_per_torrent"] = peer_limit
     (config / "settings.json").write_text(json.dumps(settings))
     log = stack.enter_context((output / f"{name}.log").open("w"))
-    env = dict(os.environ, TR_PROFILE_OUTPUT=str(output / f"{name}.csv"))
+    env = dict(os.environ, TR_PROFILE_OUTPUT=str(output / f"{name}.csv"), **(extra_env or {}))
     command = [str(binary), "--foreground", "--config-dir", str(config)]
     if cpus:
         command = ["taskset", "--cpu-list", cpus, *command]

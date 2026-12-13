@@ -1,0 +1,319 @@
+// This file Copyright © Mnemosaic LLC.
+// It may be used under GPLv2 (SPDX: GPL-2.0-only), GPLv3 (SPDX: GPL-3.0-only),
+// or any future license endorsed by Mnemosaic LLC.
+// License text can be found in the licenses/ folder.
+
+#include "libtransmission-app/torrent-details.h"
+
+#include <algorithm>
+#include <iterator> // std::back_inserter()
+#include <limits>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <fmt/format.h>
+#include <fmt/ranges.h> // fmt::join()
+
+#include "libtransmission/quark.h"
+#include "libtransmission/string-utils.h"
+#include "libtransmission/timer.h"
+#include "libtransmission/transmission.h" // tr_torrent_id_t
+
+#include "libtransmission-app/session.h"
+#include "libtransmission-app/torrent-info.h"
+#include "libtransmission-app/torrent-keys.h"
+#include "libtransmission-app/torrent-list.h"
+#include "libtransmission-app/torrent.h"
+#include "libtransmission-app/uniform-value.h"
+
+namespace tr::app
+{
+namespace
+{
+
+// a speed limit in kB/s, as its field edits it; one past what an `int` holds saturates
+[[nodiscard]] constexpr int field_kbyps(Torrent::Speed const speed) noexcept
+{
+    constexpr auto Max = double{ std::numeric_limits<int>::max() };
+    return static_cast<int>(std::min(speed.count(Torrent::Speed::Units::KByps), Max));
+}
+
+// what a poll asks for while the view shows `part`; everything until the view says
+[[nodiscard]] constexpr TorrentKeySet poll_keys(std::optional<DetailsPart> const part) noexcept
+{
+    if (!part) {
+        return TorrentKeySet::DetailStats;
+    }
+
+    switch (*part) {
+    case DetailsPart::Peers:
+        return TorrentKeySet::DetailPollPeers;
+    case DetailsPart::Trackers:
+        return TorrentKeySet::DetailPollTrackers;
+    default:
+        return TorrentKeySet::DetailPoll;
+    }
+}
+
+// the parts that show any of `fields`
+[[nodiscard]] DetailsParts parts_showing(TorrentFieldSet const& fields) noexcept
+{
+    auto const shows = [&fields](TorrentFieldSet const& part_fields) {
+        return (fields & part_fields).any();
+    };
+
+    auto parts = DetailsParts{};
+    if (shows(Torrent::fields<TR_KEY_name>())) {
+        parts |= { DetailsPart::Title };
+    }
+    if (shows(TorrentInfo::Fields)) {
+        parts |= { DetailsPart::Info };
+    }
+    if (shows(TorrentOptions::Fields)) {
+        parts |= { DetailsPart::Options };
+    }
+    if (shows(Torrent::fields<TR_KEY_peers, TR_KEY_webseeds_ex>())) {
+        parts |= { DetailsPart::Peers };
+    }
+    if (shows(Torrent::fields<TR_KEY_tracker_stats>())) {
+        parts |= { DetailsPart::Trackers };
+    }
+    if (shows(Torrent::fields<TR_KEY_files>())) {
+        parts |= { DetailsPart::Files };
+    }
+    return parts;
+}
+
+} // namespace
+
+std::string LabelsField::text() const
+{
+    if (!labels_) {
+        return {};
+    }
+
+    return fmt::format("{}", fmt::join(labels_->labels, ", "));
+}
+
+std::optional<std::vector<std::string>> LabelsField::commit(std::string_view const text)
+{
+    // `editable()`, spelled out so the optional access below is visibly checked
+    if (!labels_ || labels_->mixed) {
+        return {};
+    }
+
+    // against the held labels as `parse()` reads them, so an untouched field sends
+    // nothing even when a label has surrounding whitespace
+    auto typed = parse(text);
+    if (typed == parse(this->text())) {
+        return {};
+    }
+
+    labels_->labels = typed;
+    return typed;
+}
+
+std::vector<std::string> LabelsField::parse(std::string_view text)
+{
+    auto parsed = std::vector<std::string>{};
+    auto token = std::string_view{};
+    while (tr_strv_sep(&text, &token, ',')) {
+        if (auto const label = tr_strv_strip(token); !std::empty(label)) {
+            parsed.emplace_back(label);
+        }
+    }
+    return parsed;
+}
+
+TorrentDetails::TorrentDetails(Session& session, tr::TimerMaker& timer_maker)
+    : session_{ session }
+    , timer_{ timer_maker.create([this] { poll(); }) }
+    , torrents_connection_{ session.torrents().changed.connect_scoped(&TorrentDetails::on_torrents_changed, this) }
+    , set_done_connection_{ session.torrent_set_done.connect_scoped(
+          [this](Session::Tag const tag, Session::SetResult const& /*result*/) { on_set_done(tag); }) }
+{
+    timer_->start_repeating(PollInterval);
+}
+
+bool TorrentDetails::set_ids(Ids ids)
+{
+    TorrentList::normalize(ids);
+    if (ids == ids_) {
+        return false;
+    }
+
+    ids_ = std::move(ids);
+    session_.refresh_torrents(ids_, TorrentKeySet::DetailAll);
+    return true;
+}
+
+bool TorrentDetails::set_ids(Ids ids, LabelsField& labels_field, std::string_view const typed_labels)
+{
+    TorrentList::normalize(ids);
+    if (ids == ids_) {
+        return false;
+    }
+
+    set_labels(labels_field, typed_labels);
+    return set_ids(std::move(ids));
+}
+
+bool TorrentDetails::is_shown(tr_torrent_id_t const id) const noexcept
+{
+    return std::ranges::binary_search(ids_, id);
+}
+
+std::vector<Torrent const*> TorrentDetails::torrents() const
+{
+    return session_.torrents().find(ids_);
+}
+
+Torrent const* TorrentDetails::single_torrent() const noexcept
+{
+    return std::size(ids_) == 1U ? session_.torrents().find(ids_.front()) : nullptr;
+}
+
+std::optional<TorrentOptions> TorrentDetails::options() const
+{
+    // a pending set's re-fetch would show the edit; until then, the list has the old values
+    if (edits_pending()) {
+        return {};
+    }
+
+    auto const torrents = this->torrents();
+    if (std::empty(torrents)) {
+        return {};
+    }
+
+    auto const& first = *torrents.front();
+    auto const mixed = [&torrents](auto const getter) {
+        return !uniform_value(torrents, getter);
+    };
+
+    return TorrentOptions{
+        .honors_session_limits = uniform_value(torrents, &Torrent::honors_session_limits),
+        .download_limited = uniform_value(torrents, &Torrent::download_limited),
+        .upload_limited = uniform_value(torrents, &Torrent::upload_limited),
+        .bandwidth_priority = uniform_value(torrents, &Torrent::bandwidth_priority),
+        .seed_ratio_mode = uniform_value(torrents, &Torrent::seed_ratio_mode),
+        .seed_idle_mode = uniform_value(torrents, &Torrent::seed_idle_mode),
+        .download_limit = { .value = field_kbyps(first.download_limit()), .mixed = mixed(&Torrent::download_limit) },
+        .upload_limit = { .value = field_kbyps(first.upload_limit()), .mixed = mixed(&Torrent::upload_limit) },
+        .seed_ratio_limit = { .value = first.seed_ratio_limit(), .mixed = mixed(&Torrent::seed_ratio_limit) },
+        .seed_idle_limit = { .value = first.seed_idle_limit(), .mixed = mixed(&Torrent::seed_idle_limit) },
+        .peer_limit = { .value = first.peer_limit(), .mixed = mixed(&Torrent::peer_limit) },
+    };
+}
+
+std::optional<TorrentLabels> TorrentDetails::labels() const
+{
+    auto const torrents = this->torrents();
+    if (std::empty(torrents)) {
+        return {};
+    }
+
+    auto result = TorrentLabels{};
+    if (auto const shared = uniform_value(torrents, &Torrent::labels)) {
+        result.labels.reserve(std::size(*shared));
+        for (auto const& label : *shared) {
+            result.labels.emplace_back(label.sv());
+        }
+    } else {
+        result.mixed = true;
+    }
+    return result;
+}
+
+void TorrentDetails::set_labels(LabelsField& field, std::string_view const text)
+{
+    if (std::empty(torrents())) {
+        return;
+    }
+
+    if (auto const labels = field.commit(text)) {
+        set_torrents(TR_KEY_labels, *labels);
+    }
+}
+
+void TorrentDetails::show_part(DetailsPart const part)
+{
+    auto const was = std::exchange(shown_part_, part);
+    if (was == part) {
+        return;
+    }
+
+    // what the poll skipped while the part was hidden
+    if (auto const keys = poll_keys(part); keys != TorrentKeySet::DetailPoll) {
+        session_.refresh_torrents(ids_, keys);
+    }
+}
+
+void TorrentDetails::poll()
+{
+    session_.refresh_torrents(ids_, poll_keys(shown_part_));
+
+    changed(DetailsParts{ DetailsPart::Info, DetailsPart::Trackers });
+}
+
+void TorrentDetails::track(Session::Tag const tag)
+{
+    // 0 means nothing was sent, and never fires
+    if (tag != Session::Tag{}) {
+        pending_.push_back(tag);
+    }
+}
+
+void TorrentDetails::on_set_done(Session::Tag const tag)
+{
+    // The session re-fetched before firing, or, if the set failed, left the torrents as they
+    // were. Either way the view's editable widgets now hold what the list doesn't, so redraw
+    // them even when no field changed.
+    if (std::erase(pending_, tag) > 0U && !edits_pending()) {
+        changed(DetailsParts::all());
+    }
+}
+
+void TorrentDetails::on_torrents_changed(TorrentList::Changes const& changes)
+{
+    if (std::empty(ids_)) {
+        return;
+    }
+
+    // no poll re-fetches the `DetailInfo` fields, and an edit changes them,
+    // e.g. when a magnet link's metadata arrives
+    auto edited = Ids{};
+    std::ranges::set_intersection(ids_, changes.edited, std::back_inserter(edited));
+    session_.refresh_torrents(std::move(edited), TorrentKeySet::DetailInfo);
+
+    // a reconnect rebuilds the list with `MainAll`, so freshly inserted shown torrents need all detail fields
+    auto inserted = Ids{};
+    auto const& list = session_.torrents();
+    for (auto const row : changes.inserted) {
+        if (auto const id = list[row].id(); is_shown(id)) {
+            inserted.push_back(id);
+        }
+    }
+    auto const had_inserted = !std::empty(inserted);
+    session_.refresh_torrents(std::move(inserted), TorrentKeySet::DetailAll);
+
+    if (had_inserted || std::ranges::any_of(changes.removed, [this](tr_torrent_id_t const id) { return is_shown(id); })) {
+        changed(DetailsParts::all());
+        return;
+    }
+
+    auto fields = TorrentFieldSet{};
+    for (auto const& change : changes.changed) {
+        if (is_shown(change.id)) {
+            fields |= change.fields;
+        }
+    }
+
+    if (auto const parts = parts_showing(fields); !parts.empty()) {
+        changed(parts);
+    }
+}
+
+} // namespace tr::app

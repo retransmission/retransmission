@@ -12,7 +12,6 @@
 
 #include <libtransmission/constants.h>
 #include <libtransmission/net.h>
-#include <libtransmission/open-files.h>
 #include <libtransmission/peer-io.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/session.h>

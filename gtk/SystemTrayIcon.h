@@ -26,6 +26,9 @@ public:
 
     void refresh();
 
+    // Whether the desktop shows the icon, so that clicking it can bring back a hidden window.
+    [[nodiscard]] bool is_shown() const;
+
     // While the session closes: says `message` where the tray can, and offers nothing to do.
     void set_shutting_down(std::string const& message);
 

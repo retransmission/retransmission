@@ -14,6 +14,7 @@
 #include <libtransmission/error.h>
 #include <libtransmission/file.h>
 #include <libtransmission/inout.h>
+#include <libtransmission/open-files.h>
 #include <libtransmission/torrent.h>
 
 #include "test-fixtures.h"

@@ -10,9 +10,15 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QDir>
-#include <QElapsedTimer>
+#include <QFileDialog>
 #include <QLabel>
+#include <QLineEdit>
+#include <QPointer>
+#include <QPushButton>
 #include <QSignalSpy>
+#include <QSpinBox>
+#include <QSystemTrayIcon>
+#include <QStackedWidget>
 #include <QString>
 #include <QTabWidget>
 #include <QTest>
@@ -20,9 +26,8 @@
 
 #include <libtransmission/transmission.h>
 #include <libtransmission/quark.h>
-#include <libtransmission/variant.h>
 
-#include "FreeSpaceLabel.h"
+#include "PathButton.h"
 #include "Prefs.h"
 #include "PrefsDialog.h"
 #include "Session.h"
@@ -35,58 +40,12 @@ Q_DECLARE_METATYPE(tr_quark)
 
 namespace
 {
-// Point prefs at an in-process session. Such a session reports
-// is_local_filesystem(), which is what makes the dialog show the path button.
-void setLocalPrefs(Prefs& prefs, QString const& dl_dir)
+// Waits for the reply to a request sent last, so every reply before it has landed.
+[[nodiscard]] bool drainReplies(Session& session)
 {
-    prefs.set(TR_KEY_remote_session_enabled, false);
-    prefs.set(TR_KEY_download_dir, dl_dir);
-}
-
-// Keep an in-process session off the network so the test stays fast and
-// deterministic (mirrors the libtransmission session fixture defaults).
-void writeQuietSettings(QString const& config_dir)
-{
-    auto settings = tr::Settings{};
-    settings.insert_or_assign(TR_KEY_dht_enabled, false);
-    settings.insert_or_assign(TR_KEY_lpd_enabled, false);
-    settings.insert_or_assign(TR_KEY_pex_enabled, false);
-    settings.insert_or_assign(TR_KEY_port_forwarding_enabled, false);
-    settings.insert_or_assign(TR_KEY_utp_enabled, false);
-
-    tr::settings::save(tr_sessionGetSettingsFilename(config_dir.toStdString()), settings);
-}
-
-// Pump the Qt event loop until `pred` is true or we time out. Returning control
-// to the loop lets RpcClient deliver its queued-connection continuations.
-template<typename Predicate>
-[[nodiscard]] bool waitUntil(Predicate const& pred, int const timeout_ms = 10000)
-{
-    auto timer = QElapsedTimer{};
-    timer.start();
-    while (!pred()) {
-        if (timer.elapsed() > timeout_ms) {
-            return false;
-        }
-        QTest::qWait(20);
-    }
-    return true;
-}
-
-// Building the dialog kicks off FreeSpaceLabel's async free-space request, which
-// runs on a tr::app::RpcQueue. That queue keeps a reference to itself until it
-// finishes, so it must run to completion before teardown or the never-finished
-// queue leaks under LSan. A successful reply replaces the label's "Calculating…"
-// placeholder, proving the queue reached its final step and released itself.
-[[nodiscard]] bool drainFreeSpace(PrefsDialog& dialog)
-{
-    auto* const label = dialog.findChild<FreeSpaceLabel*>();
-    if (label == nullptr) {
-        return false;
-    }
-
-    auto const placeholder = label->text();
-    return waitUntil([label, placeholder] { return label->text() != placeholder; });
+    auto const done = std::make_shared<bool>(false);
+    session.send(TR_KEY_session_stats, {}, [done](auto const& /*response*/) { *done = true; });
+    return QTest::qWaitFor([done] { return *done; }, 10000);
 }
 
 class PrefsDialogTest
@@ -110,8 +69,7 @@ private slots:
         QVERIFY(QDir{}.mkpath(dl_dir));
 
         auto prefs = Prefs{};
-        writeQuietSettings(sandboxDir());
-        setLocalPrefs(prefs, dl_dir);
+        writeQuietSettings(sandboxDir(), dl_dir);
 
         auto rpc = RpcClient{};
         auto session = Session{ sandboxDir(), prefs, rpc };
@@ -119,7 +77,6 @@ private slots:
         QVERIFY(session.is_local_filesystem());
 
         auto dialog = PrefsDialog{ session, prefs };
-        QVERIFY(drainFreeSpace(dialog));
 
         auto* const check = dialog.findChild<QCheckBox*>(QStringLiteral("downloadDoneVerifyCheck"));
         QVERIFY(check != nullptr);
@@ -127,8 +84,8 @@ private slots:
             return;
         }
 
-        // Spy after construction: the initial setChecked() runs under a
-        // QSignalBlocker, so only a genuine user toggle reaches Prefs.
+        // Spy after construction: the dialog drops the toggle that showing
+        // the pref causes, so only a genuine user toggle reaches Prefs.
         auto const spy = QSignalSpy{ &prefs, qOverload<tr_quark>(&Prefs::changed) };
 
         auto const was_checked = check->isChecked();
@@ -151,8 +108,7 @@ private slots:
         QVERIFY(QDir{}.mkpath(dl_dir));
 
         auto prefs = Prefs{};
-        writeQuietSettings(sandboxDir());
-        setLocalPrefs(prefs, dl_dir);
+        writeQuietSettings(sandboxDir(), dl_dir);
 
         auto rpc = RpcClient{};
         auto session = Session{ sandboxDir(), prefs, rpc };
@@ -160,7 +116,6 @@ private slots:
         QVERIFY(session.is_local_filesystem());
 
         auto dialog = PrefsDialog{ session, prefs };
-        QVERIFY(drainFreeSpace(dialog));
 
         // the auto-update checkbox is only enabled while the blocklist is enabled
         auto* const enable_check = dialog.findChild<QCheckBox*>(QStringLiteral("blocklistCheck"));
@@ -179,8 +134,8 @@ private slots:
         }
         QVERIFY(check->isEnabled());
 
-        // Spy after construction: the initial setChecked() runs under a
-        // QSignalBlocker, so only a genuine user toggle reaches Prefs.
+        // Spy after construction: the dialog drops the toggle that showing
+        // the pref causes, so only a genuine user toggle reaches Prefs.
         auto const spy = QSignalSpy{ &prefs, qOverload<tr_quark>(&Prefs::changed) };
 
         auto const was_checked = check->isChecked();
@@ -201,15 +156,13 @@ private slots:
         QVERIFY(QDir{}.mkpath(dl_dir));
 
         auto prefs = Prefs{};
-        writeQuietSettings(sandboxDir());
-        setLocalPrefs(prefs, dl_dir);
+        writeQuietSettings(sandboxDir(), dl_dir);
 
         auto rpc = RpcClient{};
         auto session = Session{ sandboxDir(), prefs, rpc };
         session.restart();
 
         auto dialog = PrefsDialog{ session, prefs };
-        QVERIFY(drainFreeSpace(dialog));
 
         auto const* const status_label = dialog.findChild<QLabel*>(QStringLiteral("blocklistStatusLabel"));
         auto const* const date_label = dialog.findChild<QLabel*>(QStringLiteral("blocklistDateLabel"));
@@ -224,7 +177,7 @@ private slots:
         QVERIFY(date_label->isHidden());
 
         session.refresh_session_info();
-        QVERIFY(waitUntil([status_label] { return !status_label->isHidden(); }));
+        QVERIFY(QTest::qWaitFor([status_label] { return !status_label->isHidden(); }, 10000));
         QVERIFY(!date_label->isHidden());
 
         session.stop();
@@ -240,9 +193,7 @@ private slots:
         auto server = MockRpcServer{};
 
         auto prefs = Prefs{};
-        prefs.set(TR_KEY_remote_session_enabled, true);
-        prefs.set(TR_KEY_remote_session_host, QStringLiteral("127.0.0.1"));
-        prefs.set(TR_KEY_remote_session_port, static_cast<int>(server.port()));
+        setRemotePrefs(prefs, server.port());
 
         auto rpc = RpcClient{};
         auto session = Session{ sandboxDir(), prefs, rpc };
@@ -254,14 +205,102 @@ private slots:
         auto dialog = PrefsDialog{ session, prefs };
         QCOMPARE(session.port_status(TR_AF_INET), Status::Unknown);
 
-        QVERIFY(waitUntil([&session] { return !session.port_test_pending(); }));
+        QVERIFY(QTest::qWaitFor([&session] { return !session.port_test_pending(); }, 10000));
         QCOMPARE(session.port_status(TR_AF_INET), Status::Unknown);
 
-        // Sent last, so its reply lands last: the free-space request, which
-        // this server answers without a size, has finished too. See drainFreeSpace().
-        auto done = false;
-        session.send(TR_KEY_session_stats, {}, [&done](auto const& /*response*/) { done = true; });
-        QVERIFY(waitUntil([&done] { return done; }));
+        QVERIFY(drainReplies(session));
+    }
+
+    // The mock daemon, like one older than 3.00, never names its type, so its stop fires no `type_changed`.
+    void the_web_client_button_follows_a_stop()
+    {
+        auto server = MockRpcServer{};
+
+        auto prefs = Prefs{};
+        setRemotePrefs(prefs, server.port());
+
+        auto rpc = RpcClient{};
+        auto session = Session{ sandboxDir(), prefs, rpc };
+        session.restart();
+
+        auto dialog = PrefsDialog{ session, prefs };
+        auto const* const web_client_button = dialog.findChild<QPushButton*>(QStringLiteral("openWebClientButton"));
+        QVERIFY(web_client_button != nullptr);
+        if (web_client_button == nullptr) {
+            return;
+        }
+
+        QVERIFY(drainReplies(session));
+        QVERIFY(web_client_button->isEnabled()); // the daemon's own
+
+        session.stop();
+        QVERIFY(!web_client_button->isEnabled());
+    }
+
+    // A remote session's paths are typed, but the watch dir is this machine's, so it keeps its picker.
+    void a_remote_sessions_paths_are_typed_but_the_watch_dir_is_browsed()
+    {
+        auto server = MockRpcServer{};
+
+        auto prefs = Prefs{};
+        setRemotePrefs(prefs, server.port());
+
+        auto rpc = RpcClient{};
+        auto session = Session{ sandboxDir(), prefs, rpc };
+        session.restart();
+        QVERIFY(!session.is_local_filesystem());
+
+        auto dialog = PrefsDialog{ session, prefs };
+        auto const* const download_dir_stack = dialog.findChild<QStackedWidget*>(QStringLiteral("downloadDirStack"));
+        auto const* const watch_dir_button = dialog.findChild<PathButton*>(QStringLiteral("watchDirButton"));
+        QVERIFY(download_dir_stack != nullptr);
+        QVERIFY(watch_dir_button != nullptr);
+        if (download_dir_stack == nullptr || watch_dir_button == nullptr) {
+            return;
+        }
+
+        QCOMPARE(download_dir_stack->currentWidget()->objectName(), QStringLiteral("downloadDirEdit"));
+        QVERIFY(!watch_dir_button->isHidden());
+
+        QVERIFY(drainReplies(session));
+    }
+
+    // A folder picked for the session's download dir would go to the next session, which may be
+    // on another machine, so its picker closes when the session stops. The watch dir is this
+    // machine's, so its picker stays.
+    void a_session_paths_picker_closes_when_the_session_stops()
+    {
+        auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
+        QVERIFY(QDir{}.mkpath(dl_dir));
+
+        auto prefs = Prefs{};
+        writeQuietSettings(sandboxDir(), dl_dir);
+
+        auto rpc = RpcClient{};
+        auto session = Session{ sandboxDir(), prefs, rpc };
+        session.restart();
+        QVERIFY(session.is_local_filesystem());
+        prefs.set(TR_KEY_watch_dir_enabled, true); // which enables the watch dir's button
+
+        auto dialog = PrefsDialog{ session, prefs };
+        auto* const download_dir_button = dialog.findChild<PathButton*>(QStringLiteral("downloadDirButton"));
+        auto* const watch_dir_button = dialog.findChild<PathButton*>(QStringLiteral("watchDirButton"));
+        QVERIFY(download_dir_button != nullptr);
+        QVERIFY(watch_dir_button != nullptr);
+        if (download_dir_button == nullptr || watch_dir_button == nullptr) {
+            return;
+        }
+
+        download_dir_button->click();
+        auto const download_dir_picker = QPointer<QFileDialog>{ dialog.findChild<QFileDialog*>() };
+        QVERIFY(!download_dir_picker.isNull());
+        watch_dir_button->click();
+        QCOMPARE(dialog.findChildren<QFileDialog*>().size(), 2);
+
+        session.stop();
+
+        QTRY_VERIFY(download_dir_picker.isNull());
+        QCOMPARE(dialog.findChildren<QFileDialog*>().size(), 1);
     }
 
     // A widget that a checkbox enables must follow that checkbox's pref, both
@@ -272,21 +311,20 @@ private slots:
         QVERIFY(QDir{}.mkpath(dl_dir));
 
         auto prefs = Prefs{};
-        writeQuietSettings(sandboxDir());
-        setLocalPrefs(prefs, dl_dir);
-        prefs.set(TR_KEY_speed_limit_up_enabled, false);
-        prefs.set(TR_KEY_watch_dir_enabled, false);
+        writeQuietSettings(sandboxDir(), dl_dir);
 
         auto rpc = RpcClient{};
         auto session = Session{ sandboxDir(), prefs, rpc };
         session.restart();
+        prefs.set(TR_KEY_speed_limit_up_enabled, false);
+        prefs.set(TR_KEY_watch_dir_enabled, false);
+        prefs.set(TR_KEY_show_notification_area_icon, false);
 
         auto dialog = PrefsDialog{ session, prefs };
-        QVERIFY(drainFreeSpace(dialog));
 
         auto constexpr Pairs = std::array{
             std::pair{ "uploadSpeedLimitCheck", "uploadSpeedLimitSpin" },
-            std::pair{ "watchDirCheck", "watchDirStack" },
+            std::pair{ "watchDirCheck", "watchDirButton" },
         };
         for (auto const& [check_name, dependent_name] : Pairs) {
             auto* const check = dialog.findChild<QCheckBox*>(QString::fromUtf8(check_name));
@@ -303,6 +341,122 @@ private slots:
             check->click();
             QVERIFY(dependent->isEnabled());
         }
+
+        // starting minimized is starting as a tray icon alone, so both are offered only where a tray exists
+        auto* const tray_check = dialog.findChild<QCheckBox*>(QStringLiteral("showTrayIconCheck"));
+        auto* const minimized_check = dialog.findChild<QWidget*>(QStringLiteral("startMinimizedCheck"));
+        QVERIFY(tray_check != nullptr);
+        QVERIFY(minimized_check != nullptr);
+        if (tray_check == nullptr || minimized_check == nullptr) {
+            return;
+        }
+
+        if (QSystemTrayIcon::isSystemTrayAvailable()) {
+            QVERIFY(!minimized_check->isEnabled());
+            tray_check->click();
+            QVERIFY(minimized_check->isEnabled());
+        } else {
+            QVERIFY(!tray_check->isVisibleTo(&dialog));
+            QVERIFY(!minimized_check->isVisibleTo(&dialog));
+        }
+    }
+
+    // An open dialog shows a pref that changes elsewhere, e.g. from the main window's menus.
+    void speed_tab_follows_prefs_changed_elsewhere()
+    {
+        auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
+        QVERIFY(QDir{}.mkpath(dl_dir));
+
+        auto prefs = Prefs{};
+        writeQuietSettings(sandboxDir(), dl_dir);
+
+        auto rpc = RpcClient{};
+        auto session = Session{ sandboxDir(), prefs, rpc };
+        session.restart();
+        // after the start, which reads back the session's own values
+        prefs.set(TR_KEY_speed_limit_down_enabled, false);
+        prefs.set(TR_KEY_speed_limit_down, 100);
+
+        auto dialog = PrefsDialog{ session, prefs };
+        auto const* const check = dialog.findChild<QCheckBox*>(QStringLiteral("downloadSpeedLimitCheck"));
+        auto const* const spin = dialog.findChild<QSpinBox*>(QStringLiteral("downloadSpeedLimitSpin"));
+        QVERIFY(check != nullptr && spin != nullptr);
+        if (check == nullptr || spin == nullptr) {
+            return;
+        }
+        QCOMPARE(spin->value(), 100);
+        QVERIFY(!spin->isEnabled());
+
+        prefs.set(TR_KEY_speed_limit_down, 250);
+        prefs.set(TR_KEY_speed_limit_down_enabled, true);
+
+        QCOMPARE(spin->value(), 250);
+        QVERIFY(check->isChecked());
+        QVERIFY(spin->isEnabled());
+    }
+
+    // A spin sends its value once the user stops changing it, not at each arrow step.
+    void a_speed_limit_spin_commits_once_it_settles()
+    {
+        auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
+        QVERIFY(QDir{}.mkpath(dl_dir));
+
+        auto prefs = Prefs{};
+        writeQuietSettings(sandboxDir(), dl_dir);
+
+        auto rpc = RpcClient{};
+        auto session = Session{ sandboxDir(), prefs, rpc };
+        session.restart();
+        prefs.set(TR_KEY_alt_speed_up, 100); // after the start, which reads back the session's own value
+
+        auto dialog = PrefsDialog{ session, prefs };
+        auto* const spin = dialog.findChild<QSpinBox*>(QStringLiteral("altUploadSpeedLimitSpin"));
+        QVERIFY(spin != nullptr);
+        if (spin == nullptr) {
+            return;
+        }
+
+        spin->stepUp();
+        spin->stepUp();
+        QCOMPARE(prefs.get<int>(TR_KEY_alt_speed_up), 100);
+
+        QTRY_COMPARE(prefs.get<int>(TR_KEY_alt_speed_up), 110);
+    }
+
+    // A typed path is one edit, made when its editing finishes.
+    // Until then, a change made elsewhere leaves the user's text alone.
+    void a_typed_path_commits_when_its_editing_finishes()
+    {
+        auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
+        QVERIFY(QDir{}.mkpath(dl_dir));
+
+        auto prefs = Prefs{};
+        writeQuietSettings(sandboxDir(), dl_dir);
+
+        auto rpc = RpcClient{};
+        auto session = Session{ sandboxDir(), prefs, rpc };
+        session.restart();
+        // after the start, which reads back the session's own values
+        prefs.set(TR_KEY_incomplete_dir_enabled, true);
+        prefs.set(TR_KEY_incomplete_dir, QStringLiteral("/old"));
+
+        auto dialog = PrefsDialog{ session, prefs };
+        auto* const edit = dialog.findChild<QLineEdit*>(QStringLiteral("incompleteDirEdit"));
+        QVERIFY(edit != nullptr);
+        if (edit == nullptr) {
+            return;
+        }
+        QCOMPARE(edit->text(), QStringLiteral("/old"));
+
+        edit->selectAll();
+        QTest::keyClicks(edit, QStringLiteral("/typed"));
+        QCOMPARE(prefs.get<QString>(TR_KEY_incomplete_dir), QStringLiteral("/old"));
+
+        prefs.set(TR_KEY_incomplete_dir, QStringLiteral("/elsewhere"));
+        QCOMPARE(edit->text(), QStringLiteral("/typed"));
+
+        QTest::keyClick(edit, Qt::Key_Return);
+        QCOMPARE(prefs.get<QString>(TR_KEY_incomplete_dir), QStringLiteral("/typed"));
     }
 
     // Deleting the dialog while it has focus, as ~MainWindow does on a Qt5 quit,
@@ -314,16 +468,14 @@ private slots:
         QVERIFY(QDir{}.mkpath(dl_dir));
 
         auto prefs = Prefs{};
-        writeQuietSettings(sandboxDir());
-        setLocalPrefs(prefs, dl_dir);
-        prefs.set(TR_KEY_alt_speed_time_enabled, true);
+        writeQuietSettings(sandboxDir(), dl_dir);
 
         auto rpc = RpcClient{};
         auto session = Session{ sandboxDir(), prefs, rpc };
         session.restart();
+        prefs.set(TR_KEY_alt_speed_time_enabled, true); // after the start, which reads back the session's own value
 
         auto dialog = std::make_unique<PrefsDialog>(session, prefs);
-        QVERIFY(drainFreeSpace(*dialog));
         dialog->show();
         dialog->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(dialog.get()));

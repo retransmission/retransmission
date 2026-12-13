@@ -28,7 +28,7 @@ public:
         Glib::RefPtr<Gtk::Builder> const& builder,
         Gtk::Window& parent,
         Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs);
+        tr::app::Prefs& prefs);
     PrefsDialog(PrefsDialog&&) = delete;
     PrefsDialog(PrefsDialog const&) = delete;
     PrefsDialog& operator=(PrefsDialog&&) = delete;
@@ -38,12 +38,9 @@ public:
     [[nodiscard]] static std::unique_ptr<PrefsDialog> create(
         Gtk::Window& parent,
         Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs);
+        tr::app::Prefs& prefs);
 
 private:
     class Impl;
     std::unique_ptr<Impl> const impl_;
 };
-
-auto inline constexpr MAIN_WINDOW_REFRESH_INTERVAL_SECONDS = 2;
-auto inline constexpr SECONDARY_WINDOW_REFRESH_INTERVAL_SECONDS = 2;

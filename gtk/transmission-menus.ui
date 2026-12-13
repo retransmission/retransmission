@@ -63,6 +63,10 @@
       </section>
       <section>
         <item>
+          <attribute name="action">win.change-session</attribute>
+          <attribute name="label" translatable="yes">_Change Session…</attribute>
+        </item>
+        <item>
           <attribute name="action">win.edit-preferences</attribute>
           <attribute name="icon">preferences-system</attribute>
           <attribute name="label" translatable="yes">_Preferences</attribute>

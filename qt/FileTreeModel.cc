@@ -6,107 +6,47 @@
 #include "FileTreeModel.h"
 
 #include <algorithm>
-#include <cassert>
-#include <cstdint>
-#include <memory>
-#include <set>
+#include <cstddef> // size_t
+#include <iterator>
+#include <optional>
+#include <span>
+#include <utility>
+#include <vector>
 
 #include <small/map.hpp>
 
 #include <QtCore/QAbstractItemModel>
-#include <QtCore/QMutableListIterator>
+#include <QtCore/QCoreApplication>
 
 #include <libtransmission/types.h> // priorities
 
-#include "FileTreeItem.h"
-#include "QtCompat.h"
+#include <libtransmission-app/file-tree.h>
+#include <libtransmission-app/torrent.h>
+
+#include "Formatter.h"
+#include "IconCache.h"
+#include "Utils.h"
+
+using tr::app::FileTree;
 
 namespace
 {
 
-class PathIteratorBase
+[[nodiscard]] Qt::CheckState checkState(std::optional<bool> const wanted) noexcept
 {
-protected:
-    PathIteratorBase(QString const& path, QtrSizeArgType const slash_index)
-        : path_{ path }
-        , slash_index_{ slash_index }
-    {
-        token_.reserve(path.size() / 2);
+    if (!wanted) {
+        return Qt::PartiallyChecked;
     }
 
-    QString const& path_;
-    QString token_;
-    QtrSizeArgType slash_index_;
-
-    static QChar const SlashChar;
-};
-
-QChar const PathIteratorBase::SlashChar = QLatin1Char('/');
-
-class ForwardPathIterator : public PathIteratorBase
-{
-public:
-    explicit ForwardPathIterator(QString const& path)
-        : PathIteratorBase(path, path.size() - 1)
-    {
-    }
-
-    [[nodiscard]] bool hasNext() const
-    {
-        return slash_index_ > -1;
-    }
-
-    QString const& next()
-    {
-        auto const new_slash_index = path_.lastIndexOf(SlashChar, slash_index_);
-        token_.truncate(0);
-        token_.append(&path_.data()[new_slash_index + 1], slash_index_ - new_slash_index);
-        slash_index_ = new_slash_index - 1;
-        return token_;
-    }
-};
-
-class BackwardPathIterator : public PathIteratorBase
-{
-public:
-    explicit BackwardPathIterator(QString const& path)
-        : PathIteratorBase{ path, 0 }
-    {
-    }
-
-    [[nodiscard]] bool hasNext() const
-    {
-        return slash_index_ < path_.size();
-    }
-
-    QString const& next()
-    {
-        auto new_slash_index = path_.indexOf(SlashChar, slash_index_);
-
-        if (new_slash_index == -1) {
-            new_slash_index = path_.size();
-        }
-
-        token_.truncate(0);
-        token_.append(&path_.data()[slash_index_], new_slash_index - slash_index_);
-        slash_index_ = new_slash_index + 1;
-        return token_;
-    }
-};
+    return *wanted ? Qt::Checked : Qt::Unchecked;
+}
 
 } // namespace
 
 FileTreeModel::FileTreeModel(QObject* parent, bool is_editable)
     : QAbstractItemModel{ parent }
-    , root_item_{ std::make_unique<FileTreeItem>() }
     , is_editable_{ is_editable }
 {
-}
-
-FileTreeModel::~FileTreeModel()
-{
-    clearSubtree(QModelIndex{});
-    assert(std::empty(index_cache_));
 }
 
 void FileTreeModel::setEditable(bool is_editable)
@@ -114,48 +54,100 @@ void FileTreeModel::setEditable(bool is_editable)
     is_editable_ = is_editable;
 }
 
-FileTreeItem* FileTreeModel::itemFromIndex(QModelIndex const& index) const
+FileTreeModel::Id FileTreeModel::idOf(QModelIndex const& index) noexcept
 {
-    if (!index.isValid()) {
-        return nullptr;
-    }
-
-    assert(index.model() == this);
-    return static_cast<FileTreeItem*>(index.internalPointer());
+    return index.isValid() ? static_cast<Id>(index.internalId()) : FileTree::Root;
 }
 
-QModelIndexList FileTreeModel::getOrphanIndices(QModelIndexList const& indices) const
+QModelIndex FileTreeModel::indexOf(Id const id, int const column) const
 {
-    QModelIndexList orphan_indices = indices;
-
-    // NOLINTNEXTLINE(modernize-use-ranges)
-    std::sort(orphan_indices.begin(), orphan_indices.end());
-
-    for (QMutableListIterator<QModelIndex> it(orphan_indices); it.hasNext();) {
-        QModelIndex walk = it.next();
-
-        for (;;) {
-            walk = parent(walk, walk.column());
-
-            if (!walk.isValid()) {
-                break;
-            }
-
-            // NOLINTNEXTLINE(modernize-use-ranges)
-            if (std::binary_search(orphan_indices.begin(), orphan_indices.end(), walk)) {
-                it.remove();
-                break;
-            }
-        }
+    if (id == FileTree::Root) {
+        return {};
     }
 
-    return orphan_indices;
+    return createIndex(static_cast<int>(tree_.node(id).row), column, quintptr{ id });
+}
+
+QString FileTreeModel::priorityString(std::optional<tr_priority_t> const priority)
+{
+    // these strings' translations are in the "FileTreeItem" context
+    if (priority == TR_PRI_LOW) {
+        return QCoreApplication::translate("FileTreeItem", "Low");
+    }
+
+    if (priority == TR_PRI_NORMAL) {
+        return QCoreApplication::translate("FileTreeItem", "Normal");
+    }
+
+    if (priority == TR_PRI_HIGH) {
+        return QCoreApplication::translate("FileTreeItem", "High");
+    }
+
+    return QCoreApplication::translate("FileTreeItem", "Mixed");
 }
 
 QVariant FileTreeModel::data(QModelIndex const& index, int role) const
 {
-    if (index.isValid()) {
-        return itemFromIndex(index)->data(index.column(), role);
+    if (!index.isValid()) {
+        return {};
+    }
+
+    auto const& node = tree_.node(idOf(index));
+    auto const column = index.column();
+
+    switch (role) {
+    case ProgressRole:
+        return QVariant::fromValue(node.progress());
+
+    case Qt::ToolTipRole:
+    case Qt::EditRole:
+        if (column == COL_NAME) {
+            return names_[idOf(index)];
+        }
+        break;
+
+    case Qt::TextAlignmentRole:
+        if (column == COL_SIZE) {
+            return static_cast<int>(Qt::AlignRight | Qt::AlignVCenter);
+        }
+        break;
+
+    case Qt::DisplayRole:
+    case SortRole:
+        switch (column) {
+        case COL_NAME:
+            return names_[idOf(index)];
+
+        case COL_SIZE:
+            return role == Qt::DisplayRole ? QVariant{ Formatter::storageToString(node.size) } :
+                                             QVariant{ quint64{ node.size } };
+
+        case COL_PROGRESS:
+            return role == Qt::DisplayRole ? QVariant{ Formatter::percentToString(node.progress()) } :
+                                             QVariant{ node.progress().to_fraction() };
+
+        case COL_WANTED:
+            return role == Qt::DisplayRole ? checkState(node.wanted) : FileTree::wanted_rank(node.wanted);
+
+        case COL_PRIORITY:
+            return role == Qt::DisplayRole ? QVariant{ priorityString(node.priority) } :
+                                             QVariant{ FileTree::priority_rank(node.priority) };
+
+        default:
+            break;
+        }
+        break;
+
+    case Qt::DecorationRole:
+        if (column == COL_NAME) {
+            auto const& icon_cache = IconCache::get();
+            return node.is_folder() ? icon_cache.folderIcon() :
+                                      icon_cache.guessMimeIcon(names_[idOf(index)], icon_cache.fileIcon());
+        }
+        break;
+
+    default:
+        break;
     }
 
     return {};
@@ -163,6 +155,10 @@ QVariant FileTreeModel::data(QModelIndex const& index, int role) const
 
 Qt::ItemFlags FileTreeModel::flags(QModelIndex const& index) const
 {
+    if (!index.isValid()) {
+        return {};
+    }
+
     int i(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
 
     if (is_editable_ && index.column() == COL_NAME) {
@@ -178,10 +174,8 @@ Qt::ItemFlags FileTreeModel::flags(QModelIndex const& index) const
 
 bool FileTreeModel::setData(QModelIndex const& index, QVariant const& value, int role)
 {
-    if (role == Qt::EditRole) {
-        FileTreeItem const* item = itemFromIndex(index);
-
-        emit pathEdited(item->path(), value.toString());
+    if (role == Qt::EditRole && index.isValid()) {
+        emit pathEdited(Utils::qstringFromUtf8(tree_.path(idOf(index))), value.toString());
     }
 
     return false; // don't update the view until the session confirms the change
@@ -216,38 +210,30 @@ QVariant FileTreeModel::headerData(int column, Qt::Orientation orientation, int 
 
 QModelIndex FileTreeModel::index(int row, int column, QModelIndex const& parent) const
 {
-    if (hasIndex(row, column, parent)) {
-        auto* const parent_item = parent.isValid() ? itemFromIndex(parent) : root_item_.get();
-
-        if (auto* const child_item = parent_item->child(row); child_item != nullptr) {
-            return createIndex(row, column, child_item);
-        }
+    if (!hasIndex(row, column, parent)) {
+        return {};
     }
 
-    return {};
+    auto const& children = tree_.node(idOf(parent)).children;
+    return createIndex(row, column, quintptr{ children[static_cast<size_t>(row)] });
 }
 
 QModelIndex FileTreeModel::parent(QModelIndex const& child) const
 {
-    return parent(child, 0); // QAbstractItemModel::parent() wants col 0
-}
-
-QModelIndex FileTreeModel::parent(QModelIndex const& child, int column) const
-{
-    QModelIndex parent;
-
-    if (child.isValid()) {
-        parent = indexOf(itemFromIndex(child)->parent(), column);
+    if (!child.isValid()) {
+        return {};
     }
 
-    return parent;
+    return indexOf(tree_.node(idOf(child)).parent, 0); // QAbstractItemModel::parent() wants col 0
 }
 
 int FileTreeModel::rowCount(QModelIndex const& parent) const
 {
-    FileTreeItem const* parent_item = parent.isValid() ? itemFromIndex(parent) : root_item_.get();
+    if (parent.isValid() && parent.column() != 0) {
+        return 0;
+    }
 
-    return parent_item->childCount();
+    return static_cast<int>(std::size(tree_.node(idOf(parent)).children));
 }
 
 int FileTreeModel::columnCount(QModelIndex const& parent) const
@@ -257,296 +243,126 @@ int FileTreeModel::columnCount(QModelIndex const& parent) const
     return NUM_COLUMNS;
 }
 
-QModelIndex FileTreeModel::indexOf(FileTreeItem* item, int column) const
-{
-    if (item == nullptr || item == root_item_.get()) {
-        return {};
-    }
-
-    return createIndex(item->row(), column, item);
-}
-
-void FileTreeModel::clearSubtree(QModelIndex const& top)
-{
-    for (auto i = rowCount(top); i > 0;) {
-        clearSubtree(index(--i, 0, top));
-    }
-
-    FileTreeItem* const item = itemFromIndex(top);
-
-    if (item == nullptr) {
-        return;
-    }
-
-    if (auto const idx = item->fileIndex(); idx != -1) {
-        if (auto const iter = index_cache_.find(idx); iter != std::end(index_cache_)) {
-            index_cache_.erase(iter);
-        }
-    }
-
-    delete item;
-}
-
 void FileTreeModel::clear()
 {
-    beginResetModel();
-    clearSubtree(QModelIndex{});
-    root_item_ = std::make_unique<FileTreeItem>();
-    endResetModel();
-
-    assert(std::empty(index_cache_));
+    reset(FileTree{});
 }
 
-FileTreeItem* FileTreeModel::findItemForFileIndex(int file_index) const
+void FileTreeModel::update(std::span<tr::app::TorrentFile const> const files, bool const hold_choices)
 {
-    auto iter = index_cache_.find(file_index);
-    return iter == std::end(index_cache_) ? nullptr : iter->second;
-}
-
-void FileTreeModel::addFile(
-    int file_index,
-    QString const& filename,
-    bool wanted,
-    int priority,
-    uint64_t total_size,
-    uint64_t have,
-    bool update_fields)
-{
-    auto* item = findItemForFileIndex(file_index);
-
-    if (item != nullptr) // this file is already in the tree, we've added this
-    {
-        QModelIndex index_with_changed_parents;
-        ForwardPathIterator filename_it(filename);
-
-        while (filename_it.hasNext()) {
-            auto const& token = filename_it.next();
-            auto const& [first_col, last_col] = item->update(token, wanted, priority, have, update_fields);
-
-            if (first_col >= 0) {
-                emit dataChanged(indexOf(item, first_col), indexOf(item, last_col));
-
-                if (!index_with_changed_parents.isValid() && first_col <= COL_PRIORITY && last_col >= COL_SIZE) {
-                    index_with_changed_parents = indexOf(item, 0);
-                }
-            }
-
-            item = item->parent();
+    if (auto const changes = tree_.update(files, hold_choices); changes) {
+        for (auto const id : changes->names) {
+            names_[id] = Utils::qstringFromUtf8(tree_.node(id).name);
         }
 
-        assert(item == root_item_.get());
-
-        if (index_with_changed_parents.isValid()) {
-            emitParentsChanged(index_with_changed_parents, COL_SIZE, COL_PRIORITY);
-        }
-    } else // we haven't build the FileTreeItems for these tokens yet
-    {
-        bool added = false;
-
-        item = root_item_.get();
-        BackwardPathIterator filename_it(filename);
-
-        while (filename_it.hasNext()) {
-            QString const& token = filename_it.next();
-            FileTreeItem* child(item->child(token));
-
-            if (child == nullptr) {
-                added = true;
-                auto const parent_index = indexOf(item, 0);
-                auto const n = item->childCount();
-
-                beginInsertRows(parent_index, n, n);
-
-                if (!filename_it.hasNext()) {
-                    child = new FileTreeItem{ token, file_index, total_size };
-                } else {
-                    child = new FileTreeItem{ token };
-                }
-
-                item->appendChild(child);
-                endInsertRows();
-            }
-
-            item = child;
-        }
-
-        if (item != root_item_.get()) {
-            assert(item->fileIndex() == file_index);
-            assert(item->totalSize() == total_size);
-
-            index_cache_[file_index] = item;
-
-            auto const [first_col, last_col] = item->update(item->name(), wanted, priority, have, added || update_fields);
-
-            if (first_col >= 0) {
-                emit dataChanged(indexOf(item, first_col), indexOf(item, last_col));
-            }
-        }
-    }
-}
-
-void FileTreeModel::emitParentsChanged(
-    QModelIndex const& index,
-    int first_column,
-    int last_column,
-    std::set<QModelIndex>* visited_parent_indices)
-{
-    assert(first_column <= last_column);
-
-    QModelIndex walk = index;
-
-    for (;;) {
-        walk = parent(walk, first_column);
-
-        if (!walk.isValid()) {
-            break;
-        }
-
-        if (visited_parent_indices != nullptr) {
-            if (visited_parent_indices->contains(walk)) {
-                break;
-            }
-
-            visited_parent_indices->insert(walk);
-        }
-
-        emit dataChanged(walk, walk.sibling(walk.row(), last_column));
-    }
-}
-
-void FileTreeModel::emitSubtreeChanged(QModelIndex const& idx, int first_column, int last_column)
-{
-    assert(first_column <= last_column);
-
-    int const child_count = rowCount(idx);
-
-    if (child_count == 0) {
+        // a rename reaches the name column, which sorts the rows by default
+        emitRowsChanged(changes->names, COL_NAME, COL_NAME);
+        emitRowsChanged(changes->values, COL_SIZE, COL_PRIORITY);
         return;
     }
 
-    // tell everyone that this item changed
-    emit dataChanged(index(0, first_column, idx), index(child_count - 1, last_column, idx));
+    reset(FileTree{ { std::begin(files), std::end(files) } });
+}
 
-    // walk the subitems
-    for (int i = 0; i < child_count; ++i) {
-        emitSubtreeChanged(index(i, 0, idx), first_column, last_column);
+void FileTreeModel::reset(FileTree tree)
+{
+    beginResetModel();
+
+    tree_ = std::move(tree);
+
+    names_.clear();
+    names_.reserve(tree_.size());
+    for (Id id = 0, n = static_cast<Id>(tree_.size()); id < n; ++id) {
+        names_.push_back(Utils::qstringFromUtf8(tree_.node(id).name));
     }
+
+    endResetModel();
+}
+
+void FileTreeModel::emitRowsChanged(std::span<Id const> const ids, int const first_column, int const last_column)
+{
+    for (auto const id : ids) {
+        emit dataChanged(indexOf(id, first_column), indexOf(id, last_column));
+    }
+}
+
+std::vector<FileTreeModel::Id> FileTreeModel::idsOf(QModelIndexList const& indices)
+{
+    auto ids = std::vector<Id>{};
+    ids.reserve(static_cast<size_t>(indices.size()));
+    for (auto const& index : indices) {
+        if (index.isValid()) {
+            ids.push_back(idOf(index));
+        }
+    }
+    return ids;
+}
+
+std::vector<tr_file_index_t> FileTreeModel::filesUnder(QModelIndexList const& indices) const
+{
+    return tree_.files_under(idsOf(indices));
+}
+
+std::vector<FileTreeModel::Id> FileTreeModel::topmost(QModelIndexList const& indices) const
+{
+    auto ids = idsOf(indices);
+    std::ranges::sort(ids);
+
+    auto const has_listed_ancestor = [this, &ids](Id id) {
+        while (id != FileTree::Root) {
+            id = tree_.node(id).parent;
+            if (std::ranges::binary_search(ids, id)) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    auto topmost = std::vector<Id>{};
+    for (auto const id : ids) {
+        if (!has_listed_ancestor(id)) {
+            topmost.push_back(id);
+        }
+    }
+    return topmost;
 }
 
 void FileTreeModel::twiddleWanted(QModelIndexList const& indices)
 {
-    auto wanted_indices = small::max_size_map<bool, QModelIndexList, 2U>{};
-
-    for (QModelIndex const& i : getOrphanIndices(indices)) {
-        FileTreeItem const* const item = itemFromIndex(i);
-        wanted_indices[item->isSubtreeWanted() != Qt::Checked] << i;
+    auto rows = small::max_size_map<bool, std::vector<Id>, 2U>{};
+    for (auto const id : topmost(indices)) {
+        rows[FileTree::toggled_wanted(tree_.node(id).wanted)].push_back(id);
     }
 
-    for (auto const wanted : { false, true }) {
-        if (wanted_indices.contains(wanted)) {
-            setWanted(wanted_indices[wanted], wanted);
-        }
+    for (auto const& [wanted, ids] : rows) {
+        setWanted(tree_.files_under(ids), wanted);
     }
 }
 
 void FileTreeModel::twiddlePriority(QModelIndexList const& indices)
 {
-    auto priority_indices = small::max_size_map<int, QModelIndexList, 8U>{};
-
-    for (QModelIndex const& i : getOrphanIndices(indices)) {
-        FileTreeItem const* const item = itemFromIndex(i);
-        int priority = item->priority();
-
-        // ... -> normal -> high -> low -> normal -> ...; mixed -> normal
-        if (priority == FileTreeItem::Normal) {
-            priority = TR_PRI_HIGH;
-        } else if (priority == FileTreeItem::High) {
-            priority = TR_PRI_LOW;
-        } else {
-            priority = TR_PRI_NORMAL;
-        }
-
-        priority_indices[priority] << i;
+    auto rows = small::max_size_map<tr_priority_t, std::vector<Id>, 3U>{};
+    for (auto const id : topmost(indices)) {
+        rows[FileTree::next_priority(tree_.node(id).priority)].push_back(id);
     }
 
-    for (int i = TR_PRI_LOW; i <= TR_PRI_HIGH; ++i) {
-        if (priority_indices.contains(i)) {
-            setPriority(priority_indices[i], i);
-        }
+    for (auto const& [priority, ids] : rows) {
+        setPriority(tree_.files_under(ids), priority);
     }
 }
 
-void FileTreeModel::setWanted(QModelIndexList const& indices, bool wanted)
+void FileTreeModel::setWanted(std::vector<tr_file_index_t> const& files, bool const wanted)
 {
-    if (indices.isEmpty()) {
-        return;
-    }
-
-    QModelIndexList const orphan_indices = getOrphanIndices(indices);
-
-    auto file_ids = file_indices_t{};
-
-    for (QModelIndex const& i : orphan_indices) {
-        FileTreeItem* const item = itemFromIndex(i);
-        item->setSubtreeWanted(wanted, file_ids);
-
-        emit dataChanged(i, i);
-        emitSubtreeChanged(i, COL_WANTED, COL_WANTED);
-    }
-
-    // emit parent changes separately to avoid multiple updates for same items
-    auto parent_indices = std::set<QModelIndex>{};
-
-    for (QModelIndex const& i : orphan_indices) {
-        emitParentsChanged(i, COL_SIZE, COL_WANTED, &parent_indices);
-    }
-
-    if (!std::empty(file_ids)) {
-        emit wantedChanged(file_ids, wanted);
+    if (auto const edit = tree_.set_wanted(files, wanted); !std::empty(edit.files)) {
+        emitRowsChanged(edit.rows, COL_SIZE, COL_PRIORITY);
+        emit wantedChanged(edit.files, wanted);
     }
 }
 
-void FileTreeModel::setPriority(QModelIndexList const& indices, int priority)
+void FileTreeModel::setPriority(std::vector<tr_file_index_t> const& files, tr_priority_t const priority)
 {
-    if (indices.isEmpty()) {
-        return;
+    if (auto const edit = tree_.set_priority(files, priority); !std::empty(edit.files)) {
+        emitRowsChanged(edit.rows, COL_SIZE, COL_PRIORITY);
+        emit priorityChanged(edit.files, priority);
     }
-
-    QModelIndexList const orphan_indices = getOrphanIndices(indices);
-
-    auto file_ids = file_indices_t{};
-
-    for (QModelIndex const& i : orphan_indices) {
-        FileTreeItem* const item = itemFromIndex(i);
-        item->setSubtreePriority(priority, file_ids);
-
-        emit dataChanged(i, i);
-        emitSubtreeChanged(i, COL_PRIORITY, COL_PRIORITY);
-    }
-
-    // emit parent changes separately to avoid multiple updates for same items
-    auto parent_indices = std::set<QModelIndex>{};
-    for (QModelIndex const& i : orphan_indices) {
-        emitParentsChanged(i, COL_PRIORITY, COL_PRIORITY, &parent_indices);
-    }
-
-    if (!std::empty(file_ids)) {
-        emit priorityChanged(file_ids, priority);
-    }
-}
-
-bool FileTreeModel::openFile(QModelIndex const& index)
-{
-    if (!index.isValid()) {
-        return false;
-    }
-
-    FileTreeItem const* const item = itemFromIndex(index);
-
-    if (item->fileIndex() < 0 || !item->isComplete()) {
-        return false;
-    }
-
-    emit openRequested(item->path());
-    return true;
 }

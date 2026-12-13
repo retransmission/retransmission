@@ -9,79 +9,158 @@
 #include "IconCache.h"
 #include "Utils.h"
 
-#include <libtransmission/transmission.h>
-#include <libtransmission/utils.h>
+#include <libtransmission-app/torrent-icon.h>
+#include <libtransmission-app/torrent-status.h>
+#include <libtransmission-app/transfer-stats.h>
+
 #include <libtransmission/values.h>
 
 #include <glibmm/i18n.h>
-#include <glibmm/value.h>
 
 #include <fmt/format.h>
 
 #include <array>
 #include <memory>
-#include <string_view>
 #include <utility>
-
-using namespace std::string_view_literals;
 
 using Shared = tr::app::Torrent;
 
 namespace
 {
 
-template<typename T>
-Glib::Value<T>& column_value_cast(Glib::ValueBase& value, Gtk::TreeModelColumn<T> const& /*column*/)
+[[nodiscard]] std::string get_time_left_text(Shared const& tor)
 {
-    return static_cast<Glib::Value<T>&>(value);
-}
-
-[[nodiscard]] std::string_view get_activity_direction(tr_torrent_activity activity)
-{
-    switch (activity) {
-    case TR_STATUS_DOWNLOAD:
-        return "down"sv;
-    case TR_STATUS_SEED:
-        return "up"sv;
-    default:
-        return "idle"sv;
+    if (tor.has_eta()) {
+        return tr_format_time_left(tor.eta());
     }
+
+    return _("Remaining time unknown");
 }
 
-// --- the fields each piece of text reads
+[[nodiscard]] std::string get_transfer_text(Shared const& tor)
+{
+    switch (tr::app::transfer_indicator(tor)) {
+    case tr::app::TransferIndicator::Speeds:
+        return tr::app::speeds_text(tor.download_speed(), tor.upload_speed());
 
-auto constexpr HasMetadataFields = Shared::metadata_percent_complete_fields();
+    case tr::app::TransferIndicator::SpeedUp:
+        return tr::app::speed_up_text(tor.upload_speed());
 
-auto constexpr ShortTransferFields = HasMetadataFields |
-    Shared::active_peers_down_fields() |
-    Shared::fields<TR_KEY_is_stalled, TR_KEY_peers_getting_from_us, TR_KEY_rate_download, TR_KEY_rate_upload>();
+    case tr::app::TransferIndicator::Stalled:
+        return _("Stalled");
 
-auto constexpr ShortStatusFields = ShortTransferFields |
-    Shared::recheck_progress_fields() |
-    Shared::fields<TR_KEY_is_finished, TR_KEY_status, TR_KEY_upload_ratio>();
+    case tr::app::TransferIndicator::None:
+        break;
+    }
 
-auto constexpr LongProgressFields = Shared::effective_seed_ratio_fields() |
-    Shared::have_total_fields() |
-    Shared::is_seed_fields() |
-    Shared::percent_complete_fields() |
-    Shared::percent_done_fields() |
-    Shared::fields<TR_KEY_eta,
-                   TR_KEY_left_until_done,
-                   TR_KEY_size_when_done,
-                   TR_KEY_status,
-                   TR_KEY_total_size,
-                   TR_KEY_upload_ratio,
-                   TR_KEY_uploaded_ever>();
+    return {};
+}
 
-auto constexpr LongStatusFields = ShortStatusFields |
-    Shared::fields<TR_KEY_error, TR_KEY_error_string, TR_KEY_peers_connected, TR_KEY_peers_sending_to_us>();
+[[nodiscard]] Glib::ustring get_progress_text(tr::app::TorrentProgress const& progress)
+{
+    using Phrase = tr::app::TorrentProgress::Phrase;
+
+    switch (progress.phrase) {
+    case Phrase::Metadata:
+        return fmt::format(
+            // xgettext:no-c-format
+            fmt::runtime(_("Magnetized torrent - retrieving metadata ({percent_done}%)")),
+            fmt::arg("percent_done", progress.percent.to_string()));
+
+    case Phrase::Downloading:
+        // 50 MB of 200 MB (25%)
+        return fmt::format(
+            fmt::runtime(_("{current_size} of {complete_size} ({percent_done}%)")),
+            fmt::arg("current_size", tr_strlsize(progress.have)),
+            fmt::arg("complete_size", tr_strlsize(progress.size)),
+            fmt::arg("percent_done", progress.percent.to_string()));
+
+    case Phrase::PartialSeedWithGoal:
+        // 50 MB of 200 MB (25%), uploaded 30 MB (Ratio: X%, Goal: Y%)
+        return fmt::format(
+            // xgettext:no-c-format
+            fmt::runtime(_(
+                "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})")),
+            fmt::arg("current_size", tr_strlsize(progress.have)),
+            fmt::arg("complete_size", tr_strlsize(progress.size)),
+            fmt::arg("percent_complete", progress.percent.to_string()),
+            fmt::arg("uploaded_size", tr_strlsize(progress.uploaded)),
+            fmt::arg("ratio", progress.ratio.to_string()),
+            fmt::arg("seed_ratio", progress.seed_ratio.to_string()));
+
+    case Phrase::PartialSeed:
+        return fmt::format(
+            // xgettext:no-c-format
+            fmt::runtime(
+                _("{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio})")),
+            fmt::arg("current_size", tr_strlsize(progress.have)),
+            fmt::arg("complete_size", tr_strlsize(progress.size)),
+            fmt::arg("percent_complete", progress.percent.to_string()),
+            fmt::arg("uploaded_size", tr_strlsize(progress.uploaded)),
+            fmt::arg("ratio", progress.ratio.to_string()));
+
+    case Phrase::SeedWithGoal:
+        return fmt::format(
+            fmt::runtime(_("{complete_size}, uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})")),
+            fmt::arg("complete_size", tr_strlsize(progress.size)),
+            fmt::arg("uploaded_size", tr_strlsize(progress.uploaded)),
+            fmt::arg("ratio", progress.ratio.to_string()),
+            fmt::arg("seed_ratio", progress.seed_ratio.to_string()));
+
+    case Phrase::Seed:
+        return fmt::format(
+            fmt::runtime(_("{complete_size}, uploaded {uploaded_size} (Ratio: {ratio})")),
+            fmt::arg("complete_size", tr_strlsize(progress.size)),
+            fmt::arg("uploaded_size", tr_strlsize(progress.uploaded)),
+            fmt::arg("ratio", progress.ratio.to_string()));
+    }
+
+    return {};
+}
+
+[[nodiscard]] Glib::ustring get_part_text(tr::app::RowPart const part, Shared const& tor)
+{
+    switch (part) {
+    case tr::app::RowPart::Status:
+        return Torrent::get_status_text(tr::app::torrent_status(tor));
+
+    case tr::app::RowPart::CompactStatus:
+        return Torrent::get_status_text(tr::app::compact_torrent_status(tor));
+
+    case tr::app::RowPart::Progress:
+        return get_progress_text(tr::app::torrent_progress(tor));
+
+    case tr::app::RowPart::Transfer:
+        return get_transfer_text(tor);
+
+    case tr::app::RowPart::TimeLeft:
+        return get_time_left_text(tor);
+    }
+
+    return {};
+}
+
+// a row's line: its parts' texts, separated by " - "
+[[nodiscard]] Glib::ustring get_line_text(tr::app::RowParts const& parts, Shared const& tor)
+{
+    auto text = Glib::ustring{};
+
+    for (auto const part : parts) {
+        if (!text.empty()) {
+            text += " - ";
+        }
+
+        text += get_part_text(part, tor);
+    }
+
+    return text;
+}
 
 } // namespace
 
 Torrent::Columns::Columns()
 {
     add(self);
-    add(name_collated);
 }
 
 class Torrent::Impl
@@ -111,9 +190,9 @@ public:
         return *shared_;
     }
 
-    [[nodiscard]] Glib::ustring const& name_collated() const noexcept
+    [[nodiscard]] tr::app::RowLook look() const
     {
-        return name_collated_;
+        return tr::app::row_look(shared());
     }
 
     [[nodiscard]] std::string const& name_collate_key() const noexcept
@@ -123,8 +202,6 @@ public:
 
     void update(Fields const& fields);
     void detach();
-
-    void get_value(int column, Glib::ValueBase& value) const;
 
     [[nodiscard]] Glib::RefPtr<TorrentIconType> get_icon() const;
     [[nodiscard]] Glib::ustring get_short_status_text() const;
@@ -138,15 +215,10 @@ private:
     void update_names();
     void notify_property_changes(Fields const& fields) const;
 
-    [[nodiscard]] Glib::ustring get_short_transfer_text() const;
-    [[nodiscard]] Glib::ustring get_error_text() const;
-    [[nodiscard]] Glib::ustring get_activity_text() const;
-
     Torrent& torrent_;
     Shared const* shared_;
     std::unique_ptr<Shared const> detached_; // set by `detach()`
 
-    Glib::ustring name_collated_;
     std::string name_collate_key_;
 };
 
@@ -176,25 +248,21 @@ void Torrent::Impl::detach()
 
 void Torrent::Impl::update_names()
 {
-    auto const lowercase_name = Glib::ustring{ shared().name() }.lowercase();
-    name_collated_ = fmt::format("{}\t{}", lowercase_name, shared().hash_string().sv());
-
-    // the name alone: collation can ignore the tab, which would let the hash decide between "a" and "ab"
-    name_collate_key_ = lowercase_name.collate_key();
+    name_collate_key_ = Glib::ustring{ shared().name() }.lowercase().collate_key();
 }
 
 void Torrent::Impl::notify_property_changes(Fields const& fields) const
 {
     static auto constexpr PropertiesFields = std::to_array<std::pair<Property, Fields>>({
-        { Property::ICON, HasMetadataFields | Shared::fields<TR_KEY_is_folder, TR_KEY_primary_mime_type>() },
+        { Property::ICON, tr::app::TorrentIconFields },
         { Property::NAME, Shared::fields<TR_KEY_name>() },
-        { Property::PERCENT_DONE, Shared::activity_percent_done_fields() },
-        { Property::PERCENT_DONE_TEXT, Shared::activity_percent_done_fields() },
-        { Property::SHORT_STATUS, ShortStatusFields },
-        { Property::LONG_PROGRESS, LongProgressFields },
-        { Property::LONG_STATUS, LongStatusFields },
-        { Property::SENSITIVE, Shared::fields<TR_KEY_status>() },
-        { Property::CSS_CLASSES, Shared::fields<TR_KEY_error, TR_KEY_status>() },
+        { Property::PERCENT_DONE, tr::app::RowBarFields },
+        { Property::PERCENT_DONE_TEXT, tr::app::RowBarFields },
+        { Property::SHORT_STATUS, tr::app::CompactLineFields },
+        { Property::LONG_PROGRESS, tr::app::ProgressLineFields },
+        { Property::LONG_STATUS, tr::app::StatusLineFields },
+        { Property::SENSITIVE, tr::app::RowDimmedFields },
+        { Property::CSS_CLASSES, tr::app::RowToneFields | tr::app::RowErrorFields },
     });
     static_assert(std::size(PropertiesFields) == PropertyStore::PropertyCount - 1);
 
@@ -226,163 +294,34 @@ void Torrent::Impl::notify_property_changes(Fields const& fields) const
 #endif
 }
 
-void Torrent::Impl::get_value(int column, Glib::ValueBase& value) const
-{
-    static auto const& columns = get_columns();
-
-    if (column == columns.self.index()) {
-        column_value_cast(value, columns.self).set(&torrent_);
-    } else if (column == columns.name_collated.index()) {
-        column_value_cast(value, columns.name_collated).set(name_collated_);
-    }
-}
-
 Glib::RefPtr<TorrentIconType> Torrent::Impl::get_icon() const
 {
     auto const& tor = shared();
-    return tor.has_metadata() ? gtr_get_torrent_icon(tor.primary_mime_type().sv(), tor.is_folder()) : gtr_get_magnet_icon();
+    return tr::app::shows_magnet_icon(tor) ? gtr_get_magnet_icon() :
+                                             gtr_get_torrent_icon(tor.primary_mime_type().sv(), tor.is_folder());
 }
 
 Glib::ustring Torrent::Impl::get_short_status_text() const
 {
-    auto const& tor = shared();
-
-    switch (tor.activity()) {
-    case TR_STATUS_STOPPED:
-        return tor.is_finished() ? _("Seeding complete") : _("Paused");
-
-    case TR_STATUS_CHECK_WAIT:
-        return _("Queued for verification");
-
-    case TR_STATUS_DOWNLOAD_WAIT:
-        return _("Queued for download");
-
-    case TR_STATUS_SEED_WAIT:
-        return _("Queued for seeding");
-
-    case TR_STATUS_CHECK:
-        return fmt::format(
-            // xgettext:no-c-format
-            fmt::runtime(_("Verifying local data ({percent_done}% tested)")),
-            fmt::arg("percent_done", tor.recheck_progress().to_string()));
-
-    case TR_STATUS_DOWNLOAD:
-    case TR_STATUS_SEED:
-        return fmt::format(
-            "{:s} {:s}",
-            get_short_transfer_text(),
-            fmt::format(fmt::runtime(_("Ratio: {ratio}")), fmt::arg("ratio", tor.upload_ratio().to_string())));
-
-    default:
-        return {};
-    }
+    return get_line_text(tr::app::compact_line(shared()), shared());
 }
 
 Glib::ustring Torrent::Impl::get_long_progress_text() const
 {
-    auto const& tor = shared();
-
-    Glib::ustring gstr;
-
-    auto const seed_ratio = tor.effective_seed_ratio();
-    auto const seed_ratio_text = [&seed_ratio] {
-        return tr::Values::Ratio::from_double(seed_ratio.value_or(0.0)).to_string();
-    };
-
-    if (!tor.is_done()) // downloading
-    {
-        // 50 MB of 200 MB (25%)
-        gstr += fmt::format(
-            fmt::runtime(_("{current_size} of {complete_size} ({percent_done}%)")),
-            fmt::arg("current_size", tr_strlsize(tor.have_total())),
-            fmt::arg("complete_size", tr_strlsize(tor.size_when_done())),
-            fmt::arg("percent_done", tor.percent_done().to_string()));
-    } else if (!tor.is_seed() && seed_ratio) // partial seed, seed ratio
-    {
-        // 50 MB of 200 MB (25%), uploaded 30 MB (Ratio: X%, Goal: Y%)
-        gstr += fmt::format(
-            // xgettext:no-c-format
-            fmt::runtime(_(
-                "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})")),
-            fmt::arg("current_size", tr_strlsize(tor.have_total())),
-            fmt::arg("complete_size", tr_strlsize(tor.total_size())),
-            fmt::arg("percent_complete", tor.percent_complete().to_string()),
-            fmt::arg("uploaded_size", tr_strlsize(tor.uploaded_ever())),
-            fmt::arg("ratio", tor.upload_ratio().to_string()),
-            fmt::arg("seed_ratio", seed_ratio_text()));
-    } else if (!tor.is_seed()) // partial seed, no seed ratio
-    {
-        gstr += fmt::format(
-            // xgettext:no-c-format
-            fmt::runtime(
-                _("{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio})")),
-            fmt::arg("current_size", tr_strlsize(tor.have_total())),
-            fmt::arg("complete_size", tr_strlsize(tor.total_size())),
-            fmt::arg("percent_complete", tor.percent_complete().to_string()),
-            fmt::arg("uploaded_size", tr_strlsize(tor.uploaded_ever())),
-            fmt::arg("ratio", tor.upload_ratio().to_string()));
-    } else if (seed_ratio) // seed, seed ratio
-    {
-        gstr += fmt::format(
-            fmt::runtime(_("{complete_size}, uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})")),
-            fmt::arg("complete_size", tr_strlsize(tor.total_size())),
-            fmt::arg("uploaded_size", tr_strlsize(tor.uploaded_ever())),
-            fmt::arg("ratio", tor.upload_ratio().to_string()),
-            fmt::arg("seed_ratio", seed_ratio_text()));
-    } else // seed, no seed ratio
-    {
-        gstr += fmt::format(
-            fmt::runtime(_("{complete_size}, uploaded {uploaded_size} (Ratio: {ratio})")),
-            fmt::arg("complete_size", tr_strlsize(tor.total_size())),
-            fmt::arg("uploaded_size", tr_strlsize(tor.uploaded_ever())),
-            fmt::arg("ratio", tor.upload_ratio().to_string()));
-    }
-
-    // add time remaining when applicable
-    if (tor.activity() == TR_STATUS_DOWNLOAD || (seed_ratio && tor.activity() == TR_STATUS_SEED)) {
-        gstr += " - ";
-
-        if (tor.eta() < 0) {
-            gstr += _("Remaining time unknown");
-        } else {
-            gstr += tr_format_time_left(tor.eta());
-        }
-    }
-
-    return gstr;
+    return get_line_text(tr::app::progress_line(shared()), shared());
 }
 
 Glib::ustring Torrent::Impl::get_long_status_text() const
 {
-    auto status_str = get_error_text();
-    if (status_str.empty()) {
-        status_str = get_activity_text();
-    }
-
-    switch (shared().activity()) {
-    case TR_STATUS_CHECK_WAIT:
-    case TR_STATUS_CHECK:
-    case TR_STATUS_DOWNLOAD_WAIT:
-    case TR_STATUS_SEED_WAIT:
-    case TR_STATUS_STOPPED:
-        break;
-
-    default:
-        if (auto const buf = get_short_transfer_text(); !std::empty(buf)) {
-            status_str += fmt::format(" - {:s}", buf);
-        }
-    }
-
-    return status_str;
+    return get_line_text(tr::app::status_line(shared()), shared());
 }
 
 std::vector<Glib::ustring> Torrent::Impl::get_css_classes() const
 {
-    auto result = std::vector<Glib::ustring>({
-        fmt::format("tr-transfer-{}", get_activity_direction(shared().activity())),
-    });
+    auto const look = this->look();
+    auto result = std::vector<Glib::ustring>({ Torrent::get_tone_names(look.tone).css_class });
 
-    if (shared().has_error()) {
+    if (look.error) {
         result.emplace_back("tr-error");
     }
 
@@ -434,112 +373,103 @@ void Torrent::Impl::class_init(void* cls, void* /*user_data*/)
         });
 }
 
-Glib::ustring Torrent::Impl::get_short_transfer_text() const
+Glib::ustring Torrent::get_status_text(tr::app::TorrentStatus const& status)
 {
-    auto const& tor = shared();
+    using Phrase = tr::app::TorrentStatus::Phrase;
 
-    if (tor.has_metadata() && tor.active_peers_down() > 0) {
-        return fmt::format("{} ▾  {} ▴", tor.download_speed().to_string(), tor.upload_speed().to_string());
-    }
+    auto const active_count = status.active_count;
+    auto const connected_count = status.connected_count;
 
-    if (tor.has_metadata() && tor.peers_getting_from_us() > 0) {
-        return fmt::format("{} ▴", tor.upload_speed().to_string());
-    }
+    switch (status.phrase) {
+    case Phrase::Paused:
+        return _("Paused");
 
-    if (tor.is_stalled()) {
-        return _("Stalled");
-    }
+    case Phrase::SeedingComplete:
+        return _("Seeding complete");
 
-    return {};
-}
+    case Phrase::QueuedToVerify:
+        return _("Queued for verification");
 
-Glib::ustring Torrent::Impl::get_error_text() const
-{
-    auto const& tor = shared();
-    auto const message = tor.error_string().sv();
+    case Phrase::QueuedToDownload:
+        return _("Queued for download");
 
-    switch (tor.error_code()) {
-    case tr_stat::Error::TrackerWarning:
-        return fmt::format(fmt::runtime(_("Tracker warning: '{warning}'")), fmt::arg("warning", message));
+    case Phrase::QueuedToSeed:
+        return _("Queued for seeding");
 
-    case tr_stat::Error::TrackerError:
-        return fmt::format(fmt::runtime(_("Tracker error: '{error}'")), fmt::arg("error", message));
+    case Phrase::VerifyingProgress:
+        return fmt::format(
+            // xgettext:no-c-format
+            fmt::runtime(_("Verifying local data ({percent_done}% tested)")),
+            fmt::arg("percent_done", status.percent.to_string()));
 
-    case tr_stat::Error::LocalError:
-        return fmt::format(fmt::runtime(_("Local error: '{error}'")), fmt::arg("error", message));
+    case Phrase::Verifying:
+        return _("Verifying local data");
 
-    default:
-        return {};
-    }
-}
+    case Phrase::Downloading:
+        return C_("Verb", "Downloading");
 
-Glib::ustring Torrent::Impl::get_activity_text() const
-{
-    auto const& tor = shared();
-    auto const peers_connected = tor.peers_connected();
-    auto const peers_sending_to_us = tor.peers_sending_to_us();
-    auto const webseeds_sending_to_us = tor.webseeds_sending_to_us();
+    case Phrase::Seeding:
+        return C_("Verb", "Seeding");
 
-    switch (tor.activity()) {
-    case TR_STATUS_STOPPED:
-    case TR_STATUS_CHECK_WAIT:
-    case TR_STATUS_CHECK:
-    case TR_STATUS_DOWNLOAD_WAIT:
-    case TR_STATUS_SEED_WAIT:
-        return get_short_status_text();
+    case Phrase::DownloadingMetadata:
+        return fmt::format(
+            fmt::runtime(ngettext(
+                // xgettext:no-c-format
+                "Downloading metadata from {active_count:L} connected peer ({percent_done}% done)",
+                "Downloading metadata from {active_count:L} connected peers ({percent_done}% done)",
+                static_cast<unsigned long>(status.plural_count()))),
+            fmt::arg("active_count", active_count),
+            fmt::arg("percent_done", status.percent.to_string()));
 
-    case TR_STATUS_DOWNLOAD:
-        if (!tor.has_metadata()) {
-            return fmt::format(
-                fmt::runtime(ngettext(
-                    // xgettext:no-c-format
-                    "Downloading metadata from {active_count:L} connected peer ({percent_done}% done)",
-                    "Downloading metadata from {active_count:L} connected peers ({percent_done}% done)",
-                    peers_connected)),
-                fmt::arg("active_count", peers_connected),
-                fmt::arg("percent_done", tor.metadata_percent_complete().to_string()));
-        }
-
-        if (peers_sending_to_us != 0 && webseeds_sending_to_us != 0) {
-            return fmt::format(
-                fmt::runtime(ngettext(
-                    "Downloading from {active_count:L} of {connected_count:L} connected peer and webseed",
-                    "Downloading from {active_count:L} of {connected_count:L} connected peers and webseeds",
-                    peers_connected + webseeds_sending_to_us)),
-                fmt::arg("active_count", peers_sending_to_us + webseeds_sending_to_us),
-                fmt::arg("connected_count", peers_connected + webseeds_sending_to_us));
-        }
-
-        if (webseeds_sending_to_us != 0) {
-            return fmt::format(
-                fmt::runtime(ngettext(
-                    "Downloading from {active_count:L} webseed",
-                    "Downloading from {active_count:L} webseeds",
-                    webseeds_sending_to_us)),
-                fmt::arg("active_count", webseeds_sending_to_us));
-        }
-
+    case Phrase::DownloadingFromPeers:
         return fmt::format(
             fmt::runtime(ngettext(
                 "Downloading from {active_count:L} of {connected_count:L} connected peer",
                 "Downloading from {active_count:L} of {connected_count:L} connected peers",
-                peers_connected)),
-            fmt::arg("active_count", peers_sending_to_us),
-            fmt::arg("connected_count", peers_connected));
+                static_cast<unsigned long>(status.plural_count()))),
+            fmt::arg("active_count", active_count),
+            fmt::arg("connected_count", connected_count));
 
-    case TR_STATUS_SEED:
+    case Phrase::DownloadingFromWebseeds:
+        return fmt::format(
+            fmt::runtime(ngettext(
+                "Downloading from {active_count:L} webseed",
+                "Downloading from {active_count:L} webseeds",
+                static_cast<unsigned long>(status.plural_count()))),
+            fmt::arg("active_count", active_count));
+
+    case Phrase::DownloadingFromPeersAndWebseeds:
+        return fmt::format(
+            fmt::runtime(ngettext(
+                "Downloading from {active_count:L} of {connected_count:L} connected peer and webseed",
+                "Downloading from {active_count:L} of {connected_count:L} connected peers and webseeds",
+                static_cast<unsigned long>(status.plural_count()))),
+            fmt::arg("active_count", active_count),
+            fmt::arg("connected_count", connected_count));
+
+    case Phrase::SeedingToPeers:
         return fmt::format(
             fmt::runtime(ngettext(
                 "Seeding to {active_count:L} of {connected_count:L} connected peer",
                 "Seeding to {active_count:L} of {connected_count:L} connected peers",
-                peers_connected)),
-            fmt::arg("active_count", tor.peers_getting_from_us()),
-            fmt::arg("connected_count", peers_connected));
+                static_cast<unsigned long>(status.plural_count()))),
+            fmt::arg("active_count", active_count),
+            fmt::arg("connected_count", connected_count));
 
-    default:
-        g_assert_not_reached();
-        return {};
+    case Phrase::Ratio:
+        return fmt::format(fmt::runtime(_("Ratio: {ratio}")), fmt::arg("ratio", status.ratio.to_string()));
+
+    case Phrase::TrackerWarning:
+        return fmt::format(fmt::runtime(_("Tracker warning: '{warning}'")), fmt::arg("warning", status.message));
+
+    case Phrase::TrackerError:
+        return fmt::format(fmt::runtime(_("Tracker error: '{error}'")), fmt::arg("error", status.message));
+
+    case Phrase::LocalError:
+        return fmt::format(fmt::runtime(_("Local error: '{error}'")), fmt::arg("error", status.message));
     }
+
+    return {};
 }
 
 Torrent::Torrent()
@@ -570,11 +500,6 @@ Glib::ustring Torrent::get_name() const
     return Glib::ustring{ impl_->shared().name() };
 }
 
-Glib::ustring const& Torrent::get_name_collated() const noexcept
-{
-    return impl_->name_collated();
-}
-
 std::string const& Torrent::get_name_collate_key() const noexcept
 {
     return impl_->name_collate_key();
@@ -585,19 +510,14 @@ Glib::RefPtr<TorrentIconType> Torrent::get_icon() const
     return impl_->get_icon();
 }
 
-Torrent::Percent Torrent::get_percent_done() const
-{
-    return impl_->shared().activity_percent_done();
-}
-
 float Torrent::get_percent_done_fraction() const
 {
-    return static_cast<float>(get_percent_done().to_fraction());
+    return static_cast<float>(impl_->look().bar.to_fraction());
 }
 
 Glib::ustring Torrent::get_percent_done_text() const
 {
-    return fmt::format(fmt::runtime(_("{percent}%")), fmt::arg("percent", get_percent_done().to_whole_string()));
+    return fmt::format(fmt::runtime(_("{percent}%")), fmt::arg("percent", impl_->look().bar.to_whole_string()));
 }
 
 Glib::ustring Torrent::get_short_status_text() const
@@ -617,7 +537,7 @@ Glib::ustring Torrent::get_long_status_text() const
 
 bool Torrent::get_sensitive() const
 {
-    return !impl_->shared().is_paused();
+    return !impl_->look().dimmed;
 }
 
 std::vector<Glib::ustring> Torrent::get_css_classes() const
@@ -641,24 +561,30 @@ Glib::RefPtr<Torrent> Torrent::create(Shared const& torrent)
     return Glib::make_refptr_for_instance(new Torrent(torrent));
 }
 
+Torrent::ToneNames const& Torrent::get_tone_names(tr::app::RowLook::Tone const tone)
+{
+    using Tone = tr::app::RowLook::Tone;
+
+    static auto const down = ToneNames{ .css_class = "tr-transfer-down", .color = "tr_transfer_down_color" };
+    static auto const up = ToneNames{ .css_class = "tr-transfer-up", .color = "tr_transfer_up_color" };
+    static auto const idle = ToneNames{ .css_class = "tr-transfer-idle", .color = "tr_transfer_idle_color" };
+
+    switch (tone) {
+    case Tone::Downloading:
+        return down;
+
+    case Tone::Seeding:
+        return up;
+
+    case Tone::Idle:
+        break;
+    }
+
+    return idle;
+}
+
 Torrent::Columns const& Torrent::get_columns()
 {
     static Columns const columns;
     return columns;
-}
-
-int Torrent::get_item_id(Glib::RefPtr<Glib::ObjectBase const> const& item)
-{
-    if (auto const torrent = gtr_ptr_dynamic_cast<Torrent const>(item); torrent != nullptr) {
-        return torrent->get_id();
-    }
-
-    return 0;
-}
-
-void Torrent::get_item_value(Glib::RefPtr<Glib::ObjectBase const> const& item, int column, Glib::ValueBase& value)
-{
-    if (auto const torrent = gtr_ptr_dynamic_cast<Torrent const>(item); torrent != nullptr) {
-        torrent->impl_->get_value(column, value);
-    }
 }

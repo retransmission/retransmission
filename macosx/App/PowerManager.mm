@@ -43,7 +43,7 @@
 - (instancetype)init
 {
     if ((self = [super init])) {
-        _log = os_log_create(TR_PROJ_DOMAIN_APEX_REVERSED, "power");
+        _log = os_log_create(TR_PROJ_APPNAME_RDNS, "power");
         _listening = NO;
     }
 
@@ -72,7 +72,7 @@
         self.listening = YES;
     }
 
-    _napInhibitor.inhibit(TR_PROJ_APPNAME_CAPITALIZED, "Application is running");
+    _napInhibitor.inhibit(TR_PROJ_APPNAME_TITLECASE, "Application is running");
 }
 
 - (void)stop
@@ -118,7 +118,7 @@
     }
 
     if (shouldPreventSleep) {
-        _sleepInhibitor.inhibit(TR_PROJ_APPNAME_CAPITALIZED, "Torrents are active");
+        _sleepInhibitor.inhibit(TR_PROJ_APPNAME_TITLECASE, "Torrents are active");
     } else {
         _sleepInhibitor.uninhibit();
     }

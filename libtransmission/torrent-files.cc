@@ -353,7 +353,6 @@ void tr_torrent_files::MoveLeftovers::remove() const
     }
 
     // Protect the roots themselves while still cleaning their siblings and ancestors.
-    // If identity cannot be checked, leave the directory alone.
     auto const skip_directory = [this](std::string_view directory) {
         return std::ranges::any_of(roots, [this, directory](std::string_view const root) {
             auto path_error = tr_error{};
@@ -479,10 +478,11 @@ void tr_torrent_files::remove(
     if (on_progress) {
         on_progress(n_removed, n_found);
     }
+    auto* walk_error = error;
     auto const func_wrapper =
-        [&error, &func, &tmpdir, &on_progress, &n_removed, n_found](std::string_view const filename, bool const folder) {
+        [&walk_error, &func, &tmpdir, &on_progress, &n_removed, n_found](std::string_view const filename, bool const folder) {
             if (tmpdir != filename) {
-                func(filename, error);
+                func(filename, walk_error);
                 if (on_progress && !folder && n_removed < n_found) {
                     on_progress(++n_removed, n_found);
                 }
@@ -494,7 +494,12 @@ void tr_torrent_files::remove(
     // the folder hierarchy by removing top-level files & folders first.
     // But that can fail -- e.g. `func` might refuse to remove nonempty
     // directories -- so plan B is to remove everything bottom-up.
+    // Only plan B's failures are reported: what the first walk couldn't
+    // remove, the second gets another go at.
+    auto top_level_error = tr_error{};
+    walk_error = &top_level_error;
     depth_first_walk(tmpdir, func_wrapper, 1);
+    walk_error = error;
     depth_first_walk(tmpdir, func_wrapper);
 
     // The tmpdir comes out only once every file in it is gone.

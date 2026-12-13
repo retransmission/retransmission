@@ -10,48 +10,94 @@ target_sources(${LIBNAME}
     PRIVATE
         add-data.cc
         add-data.h
+        add-prompt.cc
+        add-prompt.h
         app.cc
         app.h
+        closing-status.cc
+        closing-status.h
         converters.cc
         converters.h
         dbus-peer-record.cc
         dbus-peer-record.h
         display-modes.h
+        duration.h
+        favicon-cache.cc
         favicon-cache.h
+        file-tree.cc
+        file-tree.h
+        filter-counts.cc
+        filter-counts.h
+        free-space.cc
+        free-space.h
         interop-names.h
         interop.cc
         interop.h
         keyed-rows.h
+        limit-menu.cc
+        limit-menu.h
+        notices.cc
+        notices.h
+        open-path.cc
+        open-path.h
+        option-field.h
+        option-ranges.h
         peer-list.cc
         peer-list.h
+        prefs-form.cc
+        prefs-form.h
         prefs.cc
         prefs.h
+        remove-prompt.cc
+        remove-prompt.h
         rpc-client.cc
         rpc-client.h
-        rpc-queue.h
+        rpc-whitelist.cc
+        rpc-whitelist.h
         session-poller.cc
         session-poller.h
+        session-source.cc
+        session-source.h
         session.cc
         session.h
         startup-coordinator.cc
         startup-coordinator.h
+        sum.h
+        torrent-actions.cc
+        torrent-actions.h
+        torrent-creator.cc
+        torrent-creator.h
+        torrent-details.cc
+        torrent-details.h
         torrent-filter.cc
         torrent-filter.h
         torrent-icon.h
+        torrent-info.cc
+        torrent-info.h
+        torrent-keys.cc
         torrent-keys.h
         torrent-list.cc
         torrent-list.h
         torrent-sort.cc
         torrent-sort.h
+        torrent-status.cc
+        torrent-status.h
         torrent.cc
         torrent.h
+        tracker-edits.cc
+        tracker-edits.h
         tracker-status.cc
         tracker-status.h
+        transfer-stats.cc
+        transfer-stats.h
         trash.cc
         trash.h
         uniform-value.h
+        units.cc
+        units.h
         watch-dir.cc
-        watch-dir.h)
+        watch-dir.h
+        window-presence.h)
 
 target_include_directories(${LIBNAME}
     PUBLIC

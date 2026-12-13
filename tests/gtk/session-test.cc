@@ -3,7 +3,6 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
-#include <atomic>
 #include <chrono>
 #include <clocale>
 #include <cstddef>
@@ -12,13 +11,11 @@
 #include <string_view>
 #include <thread>
 #include <tuple>
-#include <vector>
 
 #include <giomm/init.h>
 #include <glibmm/init.h>
 #include <glibmm/main.h>
 #include <glibmm/refptr.h>
-#include <glibmm/ustring.h>
 
 #include <gtest/gtest.h>
 
@@ -30,6 +27,7 @@
 #include <libtransmission-app/display-modes.h>
 #include <libtransmission-app/prefs.h>
 #include <libtransmission-app/rpc-client.h>
+#include <libtransmission-app/torrent-keys.h>
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/torrent.h>
 
@@ -46,6 +44,26 @@ using namespace std::literals;
 namespace
 {
 
+// The client's Session, with the embedded session it starts open to the C API.
+class TestCore final : public Session
+{
+public:
+    using tr::app::Session::embedded_session;
+
+    [[nodiscard]] static Glib::RefPtr<TestCore> create(std::string config_dir, tr::app::Prefs& prefs, tr::app::RpcClient& rpc)
+    {
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+        return Glib::make_refptr_for_instance(new TestCore{ std::move(config_dir), prefs, rpc });
+    }
+
+private:
+    TestCore(std::string config_dir, tr::app::Prefs& prefs, tr::app::RpcClient& rpc)
+        : Glib::ObjectBase{ typeid(TestCore) }
+        , Session{ std::move(config_dir), prefs, rpc }
+    {
+    }
+};
+
 // The client's Session on the embedded session it starts in a sandbox, kept off the network.
 class GtkSessionTest : public SandboxedTest
 {
@@ -58,9 +76,9 @@ protected:
         tr::settings::save(tr_sessionGetSettingsFilename(sandbox_dir()), offline_settings(sandbox_dir()));
         prefs_ = std::make_unique<tr::app::Prefs>(sandbox_dir());
         rpc_ = std::make_unique<tr::app::RpcClient>(&gtr_run_on_ui_thread);
-        core_ = Session::create(sandbox_dir(), *prefs_, *rpc_);
-        core_->start_embedded();
-        session_ = core_->get_session();
+        core_ = TestCore::create(sandbox_dir(), *prefs_, *rpc_);
+        core_->start();
+        session_ = core_->embedded_session();
         ASSERT_NE(nullptr, session_);
     }
 
@@ -109,7 +127,7 @@ protected:
         EXPECT_NE(nullptr, tor);
         auto const id = tr_torrentId(tor);
 
-        core_->fetch_torrent(id);
+        core_->refresh_torrents({ id }, tr::app::TorrentKeySet::MainAll);
         EXPECT_TRUE(wait_for([this, id] { return core_->torrents().find(id) != nullptr; }));
         return id;
     }
@@ -129,7 +147,7 @@ protected:
     tr_session* session_ = nullptr;
     std::unique_ptr<tr::app::Prefs> prefs_;
     std::unique_ptr<tr::app::RpcClient> rpc_;
-    Glib::RefPtr<Session> core_;
+    Glib::RefPtr<TestCore> core_;
 };
 
 } // namespace
@@ -144,7 +162,7 @@ TEST_F(GtkSessionTest, stopEmptiesTheModelAndLetsGoOfTheSession)
 
     core_->stop();
     EXPECT_EQ(0U, core_->get_model()->get_n_items());
-    EXPECT_EQ(nullptr, core_->get_session());
+    EXPECT_EQ(nullptr, core_->embedded_session());
     EXPECT_FALSE(core_->is_embedded());
     EXPECT_EQ(name, torrent->get_name());
 }
@@ -159,50 +177,15 @@ TEST_F(GtkSessionTest, setPrefSyncsSessionPrefsToTheSession)
     EXPECT_TRUE(wait_for([this]() { return tr_sessionGetPeerLimit(session_) == new_limit; }));
 }
 
-// set_pref() saves settings.json, and the saved copy holds the app pref that was set.
-TEST_F(GtkSessionTest, setPrefSavesSettings)
+// set_pref() leaves settings.json alone, and stopping the session saves the pref.
+TEST_F(GtkSessionTest, setPrefIsSavedWhenTheSessionStops)
 {
     auto const old_value = prefs_->get<bool>(TR_KEY_compact_view);
     core_->set_pref(TR_KEY_compact_view, !old_value);
+    EXPECT_EQ(old_value, tr::app::Prefs{ sandbox_dir() }.get<bool>(TR_KEY_compact_view));
 
-    auto const reloaded = tr::app::Prefs{ sandbox_dir() };
-    EXPECT_EQ(!old_value, reloaded.get<bool>(TR_KEY_compact_view));
-}
-
-// Importing copies the session's own values into Prefs without echoing them back.
-TEST_F(GtkSessionTest, importEmbeddedSettingsReadsTheSession)
-{
-    auto const session_limit = uint16_t{ 99 };
-    tr_sessionSetPeerLimit(session_, session_limit);
-    ASSERT_TRUE(wait_for([this]() { return tr_sessionGetPeerLimit(session_) == session_limit; }));
-    ASSERT_NE(session_limit, prefs_->get<size_t>(TR_KEY_peer_limit_global));
-
-    core_->import_embedded_settings();
-    EXPECT_EQ(session_limit, prefs_->get<size_t>(TR_KEY_peer_limit_global));
-}
-
-// Recent paths arrive on the main loop, and a torrent's download dir is among them.
-TEST_F(GtkSessionTest, fetchesRecentPathsOnTheMainLoop)
-{
-    auto const download_dir = sandbox_dir() + "/dl";
-    auto builder = tr_torrent_builder{ session_ };
-    ASSERT_TRUE(builder.set_metainfo_from_file(LIBTRANSMISSION_TEST_ASSETS_DIR "/debian-11.2.0-amd64-DVD-1.iso.torrent"));
-    builder.set_download_dir(download_dir);
-    builder.set_paused(true);
-    ASSERT_NE(nullptr, tr_torrentNew(&builder, nullptr));
-
-    auto paths = std::vector<Glib::ustring>{};
-    auto replies = 0;
-    core_->fetch_recent_paths(TR_KEY_recent_download_paths, [&paths, &replies](std::vector<Glib::ustring> const& value) {
-        paths = value;
-        ++replies;
-    });
-    EXPECT_EQ(0, replies); // not before the loop runs
-
-    ASSERT_TRUE(wait_for([&replies]() { return replies > 0; }));
-    EXPECT_EQ(1, replies);
-    ASSERT_FALSE(paths.empty());
-    EXPECT_EQ(download_dir, paths.front().raw());
+    core_->stop();
+    EXPECT_EQ(!old_value, tr::app::Prefs{ sandbox_dir() }.get<bool>(TR_KEY_compact_view));
 }
 
 // A torrent the session adds shows up in the list once it is fetched.
@@ -267,15 +250,7 @@ TEST_F(GtkSessionTest, aFetchedChangeReachesTheObject)
             changed_fields |= fields;
         }) };
 
-    // the rename finishes on another thread, so fetch once it has
-    auto renamed = std::atomic<bool>{ false };
-    tr_torrentRenamePath(
-        core_->find_torrent(id),
-        "debian-11.2.0-amd64-DVD-1.iso",
-        "renamed.iso",
-        [&renamed](auto /*id*/, auto /*oldpath*/, auto /*newname*/, auto const& /*error*/) { renamed = true; });
-    ASSERT_TRUE(wait_for([&renamed] { return renamed.load(); }));
-    core_->fetch_torrent(id);
+    core_->rename_torrent_path({ id }, "debian-11.2.0-amd64-DVD-1.iso", "renamed.iso");
     ASSERT_TRUE(wait_for([&changed_fields] { return (changed_fields & NameField).any(); }));
 
     tr::app::TorrentList::normalize(changed_ids);
@@ -292,15 +267,15 @@ TEST_F(GtkSessionTest, sortsBySortModeThenName)
     auto const debian = listed(add_listed_torrent(Debian));
     ASSERT_TRUE(arch && debian);
 
-    auto const sorter = TorrentSorter::create();
+    auto const sorter = TorrentSorter::create(*prefs_);
     EXPECT_LT(sorter->compare(*arch, *debian), 0);
 
-    sorter->set_reversed(true);
+    prefs_->set(TR_KEY_sort_reversed, true);
     EXPECT_GT(sorter->compare(*arch, *debian), 0);
 
     // the larger torrent first
-    sorter->set_reversed(false);
-    sorter->set_mode(SortMode::SortBySize);
+    prefs_->set(TR_KEY_sort_reversed, false);
+    prefs_->set(TR_KEY_sort_mode, tr::app::SortMode::SortBySize);
     ASSERT_GT(debian->get_shared().size_when_done(), arch->get_shared().size_when_done());
     EXPECT_LT(sorter->compare(*debian, *arch), 0);
 }
@@ -341,7 +316,7 @@ TEST_F(GtkSessionTest, sortsANameBeforeTheNamesItBegins)
     auto const a = make(1, "a", "ffffffffffffffffffffffffffffffffffffffff");
     auto const ab = make(2, "ab", "0000000000000000000000000000000000000000");
 
-    auto const sorter = TorrentSorter::create();
+    auto const sorter = TorrentSorter::create(*prefs_);
     EXPECT_LT(sorter->compare(*Torrent::create(*a), *Torrent::create(*ab)), 0);
 
     std::setlocale(LC_COLLATE, old_locale.c_str());

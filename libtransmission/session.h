@@ -28,6 +28,7 @@
 
 #ifdef _WIN32
 #include <ws2tcpip.h>
+#include <mswsock.h> // LPFN_WSARECVMSG
 #else
 #include <sys/socket.h> // socklen_t
 #endif
@@ -47,7 +48,6 @@
 #include "libtransmission/ip-cache.h"
 #include "libtransmission/local-data.h"
 #include "libtransmission/net.h" // for tr_port, tr_tos_t
-#include "libtransmission/open-files.h"
 #include "libtransmission/port-forwarding.h"
 #include "libtransmission/quark.h"
 #include "libtransmission/rpc-server.h"
@@ -64,16 +64,17 @@
 #include "libtransmission/tr-lpd.h"
 #include "libtransmission/types.h"
 #include "libtransmission/utils-ev.h"
-#include "libtransmission/verify.h"
 #include "libtransmission/web.h"
 
 [[nodiscard]] tr_peer_id_t tr_peerIdInit();
 
+class tr_open_files;
 class tr_peer_socket;
 struct tr_pex;
 struct tr_torrent;
 struct struct_utp_context;
 struct tr_variant;
+class tr_verifier;
 
 namespace tr::test
 {
@@ -427,7 +428,22 @@ private:
         tr_udp_core& operator=(tr_udp_core const&) = delete;
         tr_udp_core& operator=(tr_udp_core&&) = delete;
 
-        void sendto(void const* buf, size_t buflen, struct sockaddr const* to, socklen_t tolen) const;
+        // `dont_fragment` sends this one datagram with the don't-fragment bit set.
+        void sendto(void const* buf, size_t buflen, struct sockaddr const* to, socklen_t tolen, bool dont_fragment = false)
+            const;
+
+        // Like sendto(), but may hold the datagram to send it together with others in one
+        // system call: at the next flush(), or in the next pass of the event loop at the latest.
+        // A `dont_fragment` datagram is sent at once.
+        void sendto_soon(
+            void const* buf,
+            size_t buflen,
+            struct sockaddr const* to,
+            socklen_t tolen,
+            bool dont_fragment = false);
+
+        // Sends every datagram sendto_soon() holds.
+        void flush();
 
         [[nodiscard]] constexpr auto socket4() const noexcept
         {
@@ -439,19 +455,43 @@ private:
             return udp6_socket_;
         }
 
+#ifdef UDP_COALESCED_INFO
+        // WSARecvMsg() from the provider of `sock`, or nullptr when reads use recvfrom()
+        [[nodiscard]] constexpr LPFN_WSARECVMSG wsa_recvmsg(tr_socket_t const sock) const noexcept
+        {
+            return sock == udp4_socket_ ? wsa_recvmsg4_ : wsa_recvmsg6_;
+        }
+#endif
+
     private:
+        class SendQueue;
+
         tr_port const udp_port_;
         tr_session& session_;
         tr_socket_t udp4_socket_ = TR_BAD_SOCKET;
         tr_socket_t udp6_socket_ = TR_BAD_SOCKET;
+#ifdef UDP_COALESCED_INFO
+        LPFN_WSARECVMSG wsa_recvmsg4_ = nullptr;
+        LPFN_WSARECVMSG wsa_recvmsg6_ = nullptr;
+#endif
         tr::evhelpers::event_unique_ptr udp4_event_;
         tr::evhelpers::event_unique_ptr udp6_event_;
+        std::unique_ptr<SendQueue> send_queue4_;
+        std::unique_ptr<SendQueue> send_queue6_;
+        std::unique_ptr<tr::Timer> flush_timer_;
+        bool is_flush_scheduled_ = false;
     };
 
 public:
     using Settings = tr::SessionSettings;
 
     explicit tr_session(std::string_view config_dir, tr::Settings const& settings, tr_torrent_remove_func func);
+    ~tr_session();
+
+    tr_session(tr_session const&) = delete;
+    tr_session(tr_session&&) = delete;
+    tr_session& operator=(tr_session const&) = delete;
+    tr_session& operator=(tr_session&&) = delete;
 
     [[nodiscard]] std::string_view sessionId() const
     {
@@ -772,9 +812,9 @@ public:
 
     //
 
-    [[nodiscard]] constexpr auto& openFiles() noexcept
+    [[nodiscard]] tr_open_files& openFiles() noexcept
     {
-        return open_files_;
+        return *open_files_;
     }
 
     // Call after changing a setting that every torrent's storage
@@ -956,12 +996,7 @@ public:
     }
 
     // tr_open_files counts the files it creates, from any thread.
-    void collect_files_created() noexcept
-    {
-        if (auto const n = open_files_.take_files_created(); n > 0U) {
-            stats().add_files_created(n);
-        }
-    }
+    void collect_files_created() noexcept;
 
     // The incoming peer port that's been opened on the local machine
     // that Transmission is running on.
@@ -1125,6 +1160,7 @@ public:
 
     auto rpcNotify(tr_rpc_callback_type type, std::optional<tr_torrent_id_t> tor_id = {})
     {
+        auto const lock = unique_lock();
         if (rpc_func_) {
             return rpc_func_(type, tor_id);
         }
@@ -1189,6 +1225,12 @@ public:
         return ip_cache_->source_addr(type);
     }
 
+    [[nodiscard]] bool has_source_address(tr_address_type type) const noexcept
+    {
+        TR_ASSERT(tr_address::is_valid(type));
+        return ip_cache_->has_source_addr(type);
+    }
+
     [[nodiscard]] auto speed_limit(tr_direction const dir) const noexcept
     {
         auto const kbyps = dir == tr_direction::Down ? settings_.speed_limit_down : settings_.speed_limit_up;
@@ -1234,10 +1276,10 @@ public:
         return settings().ratio_limit;
     }
 
-    // `has_local_data` is tr_torrent::has_any_local_data(), which the
-    // caller has already looked up
-    void verify_add(tr_torrent* tor, bool has_local_data);
-    void verify_remove(tr_torrent* tor);
+    [[nodiscard]] tr_verifier& verifier() noexcept
+    {
+        return *verifier_;
+    }
 
     void fetch(tr_web::FetchOptions&& options) const
     {
@@ -1330,7 +1372,7 @@ private:
     static void start_torrents_after_rebind(std::vector<tr_torrent*> const& restarting);
 
     void closeImplPart1(std::promise<void>* closed_promise, std::chrono::milliseconds tracker_wait);
-    void closeImplPart2(std::promise<void>* closed_promise, std::chrono::time_point<std::chrono::steady_clock> deadline);
+    void closeImplPart2(std::promise<void>* closed_promise);
     void log_slow_close();
 
     void on_now_timer();
@@ -1534,7 +1576,7 @@ private:
 
     tr_session_id session_id_;
 
-    tr_open_files open_files_;
+    std::unique_ptr<tr_open_files> const open_files_;
 
     tr::Blocklists blocklists_;
 
@@ -1582,7 +1624,7 @@ private:
 
 public:
     // depends-on: open_files_, torrents_
-    tr::LocalData local_data{ torrents_, open_files_ };
+    tr::LocalData local_data{ *open_files_, storage_descriptor_provider() };
 
     // How `tr_torrentRemove()` deletes local data; empty means `tr_sys_path_remove()`.
     // Set at init and never changed, so any thread may read it.
@@ -1660,7 +1702,7 @@ private:
     std::unique_ptr<tr::Timer> save_timer_;
 
     // depends-on: local_data, timer_maker_, session_mutex_
-    tr_verifier verifier_{ local_data, *timer_maker_, session_mutex_ };
+    std::unique_ptr<tr_verifier> const verifier_;
 
 public:
     std::unique_ptr<tr::Timer> utp_timer;

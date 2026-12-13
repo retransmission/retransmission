@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <functional>
 #include <future>
 #include <iterator>
@@ -36,11 +37,13 @@
 #include <libtransmission/transmission.h>
 
 #include <libtransmission/bitfield.h>
+#include <libtransmission/block-data.h>
 #include <libtransmission/crypto-utils.h>
 #include <libtransmission/error.h>
 #include <libtransmission/file.h>
 #include <libtransmission/inout.h>
 #include <libtransmission/local-data.h>
+#include <libtransmission/open-files.h>
 #include <libtransmission/peer-common.h>
 #include <libtransmission/peer-io.h>
 #include <libtransmission/peer-mgr.h>
@@ -282,6 +285,17 @@ protected:
         size_t const n_pieces,
         std::vector<uint64_t> const& file_sizes = {})
     {
+        auto builder = zeroPiecesBuilder(name, piece_size, n_pieces, file_sizes);
+        return createTorrentAndWaitForVerifyDone(&builder);
+    }
+
+    // The builder of zeroPiecesTorrentInit()'s torrent.
+    [[nodiscard]] tr_torrent_builder zeroPiecesBuilder(
+        std::string_view const name,
+        size_t const piece_size,
+        size_t const n_pieces,
+        std::vector<uint64_t> const& file_sizes = {})
+    {
         auto const piece_hash = tr_sha1::digest(std::string(piece_size, '\0'));
         auto pieces = std::string{};
         for (auto i = size_t{}; i < n_pieces; ++i) {
@@ -312,7 +326,23 @@ protected:
         auto builder = tr_torrent_builder{ session_ };
         EXPECT_TRUE(builder.set_metainfo(tr_variant_serde::benc().to_string(std::move(metainfo))));
         builder.set_paused(true);
-        return createTorrentAndWaitForVerifyDone(&builder);
+        return builder;
+    }
+
+    // The builder of a two-piece, one-file torrent of zeroes, whose file
+    // was written to the download dir an hour before the torrent is added.
+    // `first_byte` starts the file.
+    [[nodiscard]] tr_torrent_builder zeroFileOnDiskBuilder(char const first_byte = '\0')
+    {
+        static auto constexpr PieceSize = size_t{ 16384U };
+        auto builder = zeroPiecesBuilder("on-disk", PieceSize, 2U);
+        auto const path = tr_pathbuf{ tr_sessionGetDownloadDir(session_), "/on-disk"sv };
+        auto contents = std::string(2U * PieceSize, '\0');
+        contents.front() = first_byte;
+        createFileWithContents(path, contents);
+        auto const fs_path = std::filesystem::path{ std::u8string{ std::begin(path.sv()), std::end(path.sv()) } };
+        std::filesystem::last_write_time(fs_path, std::filesystem::file_time_type::clock::now() - std::chrono::hours{ 1 });
+        return builder;
     }
 
     // True if the fd pool holds none of `tor`'s files.
@@ -329,7 +359,7 @@ protected:
     }
 
     // Starts `tor`'s verify, and waits until it's under way.
-    static void startVerify(tr_torrent* const tor)
+    virtual void startVerify(tr_torrent* const tor)
     {
         tr_torrentVerify(tor);
         EXPECT_TRUE(waitFor([tor] { return tr_torrentStat(tor).activity == TR_STATUS_CHECK; }, MaxWaitMsec));
@@ -386,16 +416,37 @@ protected:
         tr::detail::deliver(session_->local_data);
     }
 
+    // Starts `tor`, once the short lane has looked for its files.
+    void startTorrent(tr_torrent* const tor)
+    {
+        tr_torrentStart(tor);
+        blockingRunInSessionThread([this] { pump(tr::detail::DiskThread::ShortLane); });
+    }
+
+    // Queues `tor`'s verify, once the short lane has looked for its files.
+    void queueVerify(tr_torrent* const tor)
+    {
+        tr_torrentVerify(tor);
+        blockingRunInSessionThread([this] { pump(tr::detail::DiskThread::ShortLane); });
+    }
+
+    // The verify starts once the short lane has looked for the files.
+    void startVerify(tr_torrent* const tor) override
+    {
+        queueVerify(tor);
+        EXPECT_TRUE(waitFor([tor] { return tr_torrentStat(tor).activity == TR_STATUS_CHECK; }, MaxWaitMsec));
+    }
+
     // A new torrent verifies, which reads on the disk workers and leaves
     // the closing of its files to the short lane. That runs here, so that
     // a test's steps start with nothing queued.
     [[nodiscard]] tr_torrent* createTorrentAndWaitForVerifyDone(tr_torrent_builder* builder) override
     {
         auto& local_data = session_->local_data;
-        local_data.set_workers_paused(false);
+        tr::detail::set_workers_paused(local_data, false);
         auto* const tor = TorrentDiskIoTestBase::createTorrentAndWaitForVerifyDone(builder);
         blockingRunInSessionThread([this] { pump(); });
-        local_data.set_workers_paused(true);
+        tr::detail::set_workers_paused(local_data, true);
         return tor;
     }
 
@@ -418,6 +469,11 @@ protected:
             pump();
         }
     }
+};
+
+// Covers the session's scripts, on whichever backend the environment asks for.
+class TorrentScriptTest : public TorrentDiskIoTestBase
+{
 };
 
 // Covers the torrent's admin ops, a step at a time: what the torrent says
@@ -526,7 +582,7 @@ protected:
 
     void TearDown() override
     {
-        session_->local_data.set_workers_paused(false);
+        tr::detail::set_workers_paused(session_->local_data, false);
         blockingRunInSessionThread([this] { webseed_.reset(); });
         peers_.clear();
         TorrentDiskIoWorkersTest::TearDown();
@@ -685,7 +741,7 @@ protected:
         EXPECT_EQ(0U, requestCount());
 
         // The peer manager's pulse would hand the spare blocks to the peers above, so it is stopped.
-        session_->local_data.set_workers_paused(true);
+        tr::detail::set_workers_paused(session_->local_data, true);
         auto n_blocks = size_t{};
         blockingRunInSessionThread([this, tor, &peer_torrents, &requester, queued_blocks, &holder, &n_blocks] {
             tr::detail::tr_peerMgrStopBandwidthTimer(peerManager());
@@ -793,7 +849,7 @@ protected:
             called = true;
         });
 
-        session_->local_data.set_workers_paused(true);
+        tr::detail::set_workers_paused(session_->local_data, true);
         blockingRunInSessionThread([tor, &before] {
             auto const block = tor->block_span_for_piece(0U).begin;
             tor->save_block(block, zeroBlock(tor, block));
@@ -806,7 +862,7 @@ protected:
 
         // the callback waits for the move out, which waits for the write
         blockingRunInSessionThread([&called] { EXPECT_FALSE(called); });
-        session_->local_data.set_workers_paused(false);
+        tr::detail::set_workers_paused(session_->local_data, false);
         EXPECT_TRUE(waitFor([&called] { return called.load(); }, MaxWaitMsec));
         tr_sessionSetCompletenessCallback(session_, nullptr);
         return dir;
@@ -964,7 +1020,7 @@ protected:
     // Has the peer send its one request with `send_request`, and runs
     // `during` on the session thread while the read for that request is
     // in flight.
-    void runDuringARead(tr_torrent* const tor, std::function<void()> const& send_request, std::function<void()> const& during)
+    void runDuringARead(std::function<void()> const& send_request, std::function<void()> const& during)
     {
         // A read is never in flight on the synchronous backend, so this
         // moves a session that has it to the backend with no threads.
@@ -972,12 +1028,7 @@ protected:
             startThreadlessDiskIo(1U);
         }
 
-        blockingRunInSessionThread([this, tor] {
-            // a closed file keeps the page cache from answering,
-            // and paused workers keep the disk from answering
-            session_->openFiles().close_torrent(tor->id());
-            session_->local_data.set_workers_paused(true);
-        });
+        blockingRunInSessionThread([this] { tr::detail::set_workers_paused(session_->local_data, true); });
 
         // the read starts as soon as the request arrives
         send_request();
@@ -991,7 +1042,7 @@ protected:
 
         blockingRunInSessionThread([this, &during] {
             during();
-            session_->local_data.set_workers_paused(false);
+            tr::detail::set_workers_paused(session_->local_data, false);
         });
     }
 
@@ -1145,6 +1196,8 @@ TEST_F(TorrentDiskIoTest, failedWriteStopsTorrent)
 {
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
     auto const block = tor->block_span_for_piece(0).begin;
+    startTorrent(tor);
+    ASSERT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, MaxWaitMsec));
 
     blockingRunInSessionThread([tor, block] {
         ASSERT_TRUE(tor->on_block_received(block));
@@ -1235,6 +1288,7 @@ TEST_F(TorrentDiskIoTest, hashResultForInvalidatedPieceIsDropped)
         tor->set_has_piece(0, false);
         pump();
         EXPECT_FALSE(tor->has_piece(0));
+        EXPECT_EQ(span.end - span.begin, tor->count_missing_blocks_in_piece(0));
         EXPECT_EQ(0U, n_completed);
     });
 }
@@ -1262,6 +1316,76 @@ TEST_F(TorrentDiskIoTest, lazyCheckOfALostPieceIsDropped)
         EXPECT_TRUE(*read_error);
         EXPECT_FALSE(tor->is_piece_checked(0));
         EXPECT_TRUE(tor->error().empty()) << tor->error().errmsg();
+    });
+}
+
+TEST_F(TorrentDiskIoTest, stoppingCancelsInFlightLazyPieceCheckAndClosesFiles)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+
+    blockingRunInSessionThread([this, tor] {
+        tor->checked_pieces_.set(0, false);
+
+        auto read_error = std::optional<tr_error>{};
+        auto const length = std::min<uint32_t>(TrBlockSize, tor->piece_size(0));
+        tor->read_piece_data(0, 0, length, [&read_error](auto, auto, tr_error const& error, auto) { read_error = error; });
+        EXPECT_FALSE(read_error.has_value());
+
+        // Stopping cancels the waiter immediately so the in-flight check does
+        // not enqueue a read behind close_torrent() and reopen a closed file.
+        tor->stop_now();
+        EXPECT_TRUE(read_error.has_value());
+        if (read_error) {
+            EXPECT_TRUE(*read_error);
+        }
+
+        pump();
+        pump();
+    });
+    EXPECT_TRUE(poolHoldsNoFilesOf(tor));
+}
+
+TEST_F(TorrentDiskIoTest, canceledLazyPieceCheckDoesNotSettleLaterWaiter)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+
+    // Stage a corrupt copy at a second location.
+    auto const new_dir = tr_pathbuf{ sandboxDir(), "/corrupt-location"sv };
+    auto const corrupt_file = tr_pathbuf{ new_dir, '/', tor->file_subpath(0U) };
+    createFileWithContents(corrupt_file, std::string(tor->file_size(0U), 'X'));
+
+    blockingRunInSessionThread([this, tor, &new_dir] {
+        tor->checked_pieces_.set(0, false);
+
+        auto first_error = std::optional<tr_error>{};
+        auto const length = std::min<uint32_t>(TrBlockSize, tor->piece_size(0));
+        tor->read_piece_data(0, 0, length, [&first_error](auto, auto, tr_error const& error, auto) { first_error = error; });
+        EXPECT_FALSE(first_error.has_value());
+
+        // Stop cancels the first waiter while its check against the valid file is still in flight.
+        tor->stop_now();
+        EXPECT_TRUE(first_error.has_value());
+        if (first_error) {
+            EXPECT_TRUE(*first_error);
+        }
+
+        // Relocate without moving files and queue a second lazy check behind the barrier.
+        tr_torrentSetLocation(tor, new_dir, false, nullptr);
+        auto second_error = std::optional<tr_error>{};
+        tor->read_piece_data(0, 0, length, [&second_error](auto, auto, tr_error const& error, auto) { second_error = error; });
+        EXPECT_FALSE(second_error.has_value());
+
+        // The first check passes against the old dir, but its token is stale; the second
+        // check hashes the corrupt file at the new dir and fails the second waiter.
+        pump();
+        pump();
+        EXPECT_TRUE(second_error.has_value());
+        if (second_error) {
+            EXPECT_TRUE(*second_error);
+        }
+        EXPECT_FALSE(tor->is_piece_checked(0));
     });
 }
 
@@ -1322,7 +1446,7 @@ TEST_F(TorrentDiskIoTest, blockArrivingDuringVerificationIsRefused)
     });
 
     // the verify reads through the disk workers
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([&verified]() { return verified.load(); }, MaxWaitMsec));
 }
 
@@ -1387,6 +1511,160 @@ TEST_F(SynchronousDiskIoTest, aMoveClosesTheTorrentsFiles)
     EXPECT_TRUE(poolHoldsNoFilesOf(tor));
 }
 
+// A verify that finds none of the torrent's files pauses it with an error.
+TEST_F(SynchronousDiskIoTest, aVerifyThatFindsNoFilesPausesTheTorrent)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    for (tr_file_index_t file = 0; file < tor->file_count(); ++file) {
+        EXPECT_TRUE(tr_sys_path_remove(tr_torrentFindFile(tor, file)));
+    }
+
+    EXPECT_TRUE(blockingTorrentVerify(tor));
+    EXPECT_TRUE(blockingRunInSessionThread([tor] { return tor->error().is_local_error(); }));
+}
+
+// A new torrent whose files look complete on disk hashes just its first
+// piece, and is a seed if that passes.
+TEST_F(SynchronousDiskIoTest, aNewTorrentOnDiskChecksJustItsFirstPiece)
+{
+    auto builder = zeroFileOnDiskBuilder();
+    auto* const tor = createTorrentAndWaitForVerifyDone(&builder);
+    ASSERT_NE(nullptr, tor);
+    blockingRunInSessionThread([tor] {
+        EXPECT_TRUE(tor->has_all());
+        EXPECT_TRUE(tor->is_piece_checked(0U));
+        EXPECT_FALSE(tor->is_piece_checked(1U));
+    });
+}
+
+// If that piece fails, the torrent is verified as usual.
+TEST_F(SynchronousDiskIoTest, aNewTorrentWhoseFirstPieceFailsIsVerified)
+{
+    auto builder = zeroFileOnDiskBuilder('\1');
+    auto* const tor = createTorrentAndWaitForVerifyDone(&builder);
+    ASSERT_NE(nullptr, tor);
+    blockingRunInSessionThread([tor] {
+        EXPECT_FALSE(tor->has_piece(0U));
+        EXPECT_TRUE(tor->has_piece(1U));
+        EXPECT_TRUE(tor->is_piece_checked(1U));
+    });
+}
+
+// Set Location without a move finds which of the torrent's dirs holds its files.
+TEST_F(SynchronousDiskIoTest, setLocationWithoutAMoveFindsTheFiles)
+{
+    tr_sessionSetIncompleteDir(session_, tr_pathbuf{ sandboxDir(), "/incomplete"sv });
+    tr_sessionSetIncompleteDirEnabled(session_, true);
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    auto const elsewhere = tr_pathbuf{ sandboxDir(), "/elsewhere"sv };
+    for (tr_file_index_t file = 0; file < tor->file_count(); ++file) {
+        createFileWithContents(tr_pathbuf{ elsewhere, '/', tor->file_subpath(file) }, std::string(tor->file_size(file), '\0'));
+    }
+
+    auto& state = newLocationState();
+    tr_torrentSetLocation(tor, elsewhere, false, &state);
+    EXPECT_TRUE(waitFor([&state] { return state != TR_LOC_MOVING; }, MaxWaitMsec));
+    EXPECT_EQ(elsewhere.sv(), blockingRunInSessionThread([tor] { return std::string{ tor->current_dir().sv() }; }));
+}
+
+// The added script is told the dir that holds the torrent's files, though
+// the short lane has yet to find it when the torrent is added.
+TEST_F(TorrentScriptTest, addedScriptIsToldTheDirThatHoldsTheFiles)
+{
+#ifdef _WIN32
+    GTEST_SKIP() << "the script is a shell script";
+#else
+    tr_sessionSetIncompleteDir(session_, tr_pathbuf{ sandboxDir(), "/incomplete"sv });
+    tr_sessionSetIncompleteDirEnabled(session_, true);
+    auto const out = tr_pathbuf{ sandboxDir(), "/torrent-dir.txt"sv };
+    auto const script = tr_pathbuf{ sandboxDir(), "/added.sh"sv };
+    createFileWithContents(script, std::string{ "#!/bin/sh\nprintf '%s' \"$TR_TORRENT_DIR\" > '" } + out.c_str() + "'\n");
+    std::filesystem::permissions(script.c_str(), std::filesystem::perms::owner_all);
+    tr_sessionSetScript(session_, TR_SCRIPT_ON_TORRENT_ADDED, script);
+    tr_sessionSetScriptEnabled(session_, TR_SCRIPT_ON_TORRENT_ADDED, true);
+
+    auto builder = zeroFileOnDiskBuilder();
+    auto* const tor = createTorrentAndWaitForVerifyDone(&builder);
+    ASSERT_NE(nullptr, tor);
+    auto const download_dir = std::string{ tr_sessionGetDownloadDir(session_) };
+    auto contents = std::vector<char>{};
+    EXPECT_TRUE(waitFor(
+        [&] {
+            return tr_file_read(out, contents) && std::string_view{ std::data(contents), std::size(contents) } == download_dir;
+        },
+        MaxWaitMsec));
+#endif
+}
+
+// A torrent whose data is gone doesn't start.
+TEST_F(SynchronousDiskIoTest, aStartThatFindsNoFilesLeavesTheTorrentStopped)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    // the verify's done step, which may start the torrent, has run
+    blockingRunInSessionThread([] {});
+    for (tr_file_index_t file = 0; file < tor->file_count(); ++file) {
+        EXPECT_TRUE(tr_sys_path_remove(tr_torrentFindFile(tor, file)));
+    }
+
+    tr_torrentStart(tor);
+    EXPECT_TRUE(blockingRunInSessionThread([tor] { return !tor->is_running() && tor->error().is_local_error(); }));
+}
+
+// No write creates a zero-length file, so a start does, if it's wanted.
+TEST_F(SynchronousDiskIoTest, startCreatesTheWantedEmptyFiles)
+{
+    auto* const tor = zeroPiecesTorrentInit("empty-files", 16384U, 1U, { 16384U, 0U, 0U });
+    ASSERT_NE(nullptr, tor);
+    auto const unwanted = tr_file_index_t{ 2U };
+    tr_torrentSetFileDLs(tor, std::span{ &unwanted, 1U }, false);
+
+    tr_torrentStartNow(tor);
+    blockingRunInSessionThread([tor] {
+        auto const dir = tor->current_dir().sv();
+        EXPECT_TRUE(tr_sys_path_exists(tr_pathbuf{ dir, '/', tor->file_subpath(1U) }));
+        EXPECT_FALSE(tr_sys_path_exists(tr_pathbuf{ dir, '/', tor->file_subpath(2U) }));
+    });
+}
+
+TEST_F(SynchronousDiskIoTest, webseedInlineWriteErrorDoesNotUseAfterFree)
+{
+    static auto constexpr TwoBlocks = size_t{ 2U } * TrBlockSize;
+    auto const server = LoopbackServer::create(TR_AF_INET);
+    if (!server) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+    server->setHandler([](evhttp_request* const request) {
+        LoopbackServer::reply(request, 206, "Partial Content", std::string(TwoBlocks, '\0'));
+    });
+
+    auto* const tor = zeroPiecesTorrentInit("webseed-inline-err", TwoBlocks, 1U);
+    ASSERT_NE(nullptr, tor);
+
+    // Put a directory at the target file path so opening for write fails inline.
+    auto const target = tr_pathbuf{ tor->current_dir().sv(), '/', tor->file_subpath(0U) };
+    ASSERT_TRUE(tr_sys_dir_create(target, TR_SYS_DIR_CREATE_PARENTS, 0777));
+
+    tr_torrentStart(tor);
+    ASSERT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, MaxWaitMsec));
+
+    auto webseed = std::unique_ptr<tr_webseed>{};
+    auto tag = tor->stopped_.connect_scoped([&webseed](tr_torrent*) { webseed.reset(); });
+
+    blockingRunInSessionThread([tor, &server, &webseed] {
+        webseed = tr_webseed::create(*tor, server->url(), nullptr, nullptr);
+        auto const span = tr_block_span_t{ .begin = 0U, .end = 2U };
+        webseed->request_blocks(&span, 1U);
+    });
+
+    EXPECT_TRUE(waitForInSessionThread([tor] { return !tor->is_running() && tor->error().is_local_error(); }, MaxWaitMsec));
+    EXPECT_TRUE(blockingRunInSessionThread([&tag, &webseed] {
+        tag.disconnect();
+        auto const was_reset = webseed == nullptr;
+        webseed.reset();
+        return was_reset;
+    }));
+}
+
 // ---
 
 TEST_F(TorrentAdminOpsTest, doneStepRunsAfterTheMoveOutAndSeesTheDownloadDir)
@@ -1437,6 +1715,214 @@ TEST_F(TorrentAdminOpsTest, doneStepRunsAfterTheMoveOutAndSeesTheDownloadDir)
     });
 
     tr_sessionSetCompletenessCallback(session_, nullptr);
+}
+
+// A verify looks for the torrent's files on the short lane.
+TEST_F(TorrentAdminOpsTest, verifyLooksForTheFilesOnTheShortLane)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    for (tr_file_index_t file = 0; file < tor->file_count(); ++file) {
+        EXPECT_TRUE(tr_sys_path_remove(tr_torrentFindFile(tor, file)));
+    }
+
+    tr_torrentVerify(tor);
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(TR_STATUS_CHECK_WAIT, tor->activity());
+        ASSERT_TRUE(stepShortLane());
+        EXPECT_FALSE(tor->error().is_local_error());
+
+        // finding none, it pauses the torrent
+        deliver();
+        EXPECT_TRUE(tor->error().is_local_error());
+    });
+}
+
+// A start looks for the torrent's files on the short lane before it goes
+// on. Meanwhile the torrent runs, and its running time counts from the
+// start. Finding no files, it stops with an error, and puts back the seed
+// ratio and the start date it replaced.
+TEST_F(TorrentAdminOpsTest, startLooksForTheFilesOnTheShortLane)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    tr_torrentSetRatioMode(tor, TR_RATIOLIMIT_SINGLE);
+    tr_torrentSetRatioLimit(tor, 0.0);
+    for (tr_file_index_t file = 0; file < tor->file_count(); ++file) {
+        EXPECT_TRUE(tr_sys_path_remove(tr_torrentFindFile(tor, file)));
+    }
+    auto const start_date_before = tr_torrentStat(tor).start_date;
+
+    tr_torrentStart(tor);
+    blockingRunInSessionThread([&] {
+        EXPECT_TRUE(tor->is_running());
+        EXPECT_LE(tr_time() - 1, tr_torrentStat(tor).start_date);
+        EXPECT_EQ(TR_RATIOLIMIT_UNLIMITED, tor->seed_ratio_mode());
+        ASSERT_TRUE(stepShortLane());
+        EXPECT_TRUE(tor->is_running());
+        EXPECT_FALSE(tor->error().is_local_error());
+
+        deliver();
+        EXPECT_FALSE(tor->is_running());
+        EXPECT_TRUE(tor->error().is_local_error());
+        EXPECT_EQ(TR_RATIOLIMIT_SINGLE, tor->seed_ratio_mode());
+        EXPECT_EQ(start_date_before, tr_torrentStat(tor).start_date);
+    });
+}
+
+// With nothing downloaded, there's nothing to lose, and a start doesn't look.
+TEST_F(TorrentAdminOpsTest, startOfATorrentWithNothingDownloadedDoesntLook)
+{
+    auto* const tor = zeroPiecesTorrentInit("nothing", 16384U, 1U);
+
+    tr_torrentStart(tor);
+    blockingRunInSessionThread([&] {
+        EXPECT_TRUE(tor->is_running());
+        EXPECT_FALSE(session_->local_data.admin_op_pending(tor->id()));
+    });
+}
+
+// A torrent loaded with its progress starts once the short lane has looked
+// at its files. Until then it keeps the checked pieces it loaded, and the
+// pieces of a file changed since they were saved are unchecked after.
+TEST_F(TorrentAdminOpsTest, aLoadedTorrentStartsOnceItsFilesAreLookedAt)
+{
+    auto builder = zeroFileOnDiskBuilder();
+    builder.set_paused(false);
+    EXPECT_TRUE(builder.save(builder.metainfo().torrent_file(session_->torrentDir())));
+
+    // the file has changed since this was saved
+    auto mtimes = tr_variant::Vector{};
+    mtimes.emplace_back(int64_t{ 1 });
+    auto progress = tr_variant::Map{ 3U };
+    progress.try_emplace(TR_KEY_mtimes, std::move(mtimes));
+    progress.try_emplace(TR_KEY_pieces, tr_variant::unmanaged_string("all"sv));
+    progress.try_emplace(TR_KEY_blocks, tr_variant::unmanaged_string("all"sv));
+    auto resume = tr_variant::Map{ 1U };
+    resume.try_emplace(TR_KEY_progress, std::move(progress));
+    auto serde = tr_variant_serde::benc();
+    EXPECT_TRUE(serde.to_file(tr_variant{ std::move(resume) }, builder.metainfo().resume_file(session_->resumeDir())));
+
+    auto* const tor = tr_torrentNew(&builder, nullptr);
+    ASSERT_NE(nullptr, tor);
+    blockingRunInSessionThread([&] {
+        EXPECT_FALSE(tor->is_running());
+        EXPECT_TRUE(tor->is_piece_checked(0U));
+
+        ASSERT_TRUE(stepShortLane());
+        deliver();
+        EXPECT_FALSE(tor->is_piece_checked(0U));
+        EXPECT_TRUE(tor->is_running());
+    });
+}
+
+// Set Location without a move leaves the short lane to find which of the
+// torrent's dirs holds its files. Until then, it's the incomplete dir.
+TEST_F(TorrentAdminOpsTest, setLocationWithoutAMoveFindsTheFilesOnTheShortLane)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    auto const incomplete_dir = std::string{ tor->incomplete_dir().sv() };
+    auto const elsewhere = tr_pathbuf{ sandboxDir(), "/elsewhere"sv };
+    for (tr_file_index_t file = 0; file < tor->file_count(); ++file) {
+        createFileWithContents(tr_pathbuf{ elsewhere, '/', tor->file_subpath(file) }, std::string(tor->file_size(file), '\0'));
+    }
+
+    tr_torrentSetLocation(tor, elsewhere, false, nullptr);
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(elsewhere.sv(), tor->download_dir().sv());
+        EXPECT_EQ(incomplete_dir, tor->current_dir().sv());
+        EXPECT_TRUE(session_->local_data.admin_op_pending(tor->id()));
+
+        ASSERT_TRUE(stepShortLane());
+        deliver();
+        EXPECT_EQ(elsewhere.sv(), tor->current_dir().sv());
+    });
+}
+
+// A new torrent looks for its files on the short lane and hashes its
+// first piece on a worker. Until then, it's queued for verification.
+TEST_F(TorrentAdminOpsTest, aNewTorrentOnDiskIsCheckedOffTheSessionThread)
+{
+    auto builder = zeroFileOnDiskBuilder();
+    auto const n_before = verifiedCount();
+    auto* const tor = tr_torrentNew(&builder, nullptr);
+    ASSERT_NE(nullptr, tor);
+
+    blockingRunInSessionThread([&] {
+        // the short lane finds the torrent's dir, then looks at its files
+        EXPECT_EQ(TR_STATUS_CHECK_WAIT, tor->activity());
+        ASSERT_TRUE(stepShortLane());
+        deliver();
+        ASSERT_TRUE(stepShortLane());
+        deliver();
+        EXPECT_EQ(TR_STATUS_CHECK_WAIT, tor->activity());
+        EXPECT_FALSE(tor->has_all());
+
+        pump(tr::detail::DiskThread::Worker);
+        EXPECT_TRUE(tor->has_all());
+        EXPECT_FALSE(tor->is_piece_checked(1U));
+        EXPECT_EQ(TR_STATUS_STOPPED, tor->activity());
+    });
+    EXPECT_TRUE(wasVerified(tor, n_before));
+}
+
+// A start leaves its empty files to the short lane, and the torrent's
+// writes don't wait for them.
+TEST_F(TorrentAdminOpsTest, startCreatesEmptyFilesOnTheShortLane)
+{
+    auto* const tor = zeroPiecesTorrentInit("empty-files", 16384U, 1U, { 16384U, 0U });
+    ASSERT_NE(nullptr, tor);
+
+    tr_torrentStartNow(tor);
+    blockingRunInSessionThread([&] {
+        auto const dir = std::string{ tor->current_dir().sv() };
+        auto const subpath = std::string{ tor->file_subpath(1U) };
+        EXPECT_FALSE(fileExists(dir, subpath));
+        EXPECT_FALSE(session_->local_data.admin_op_pending(tor->id()));
+
+        tor->save_block(0U, zeroBlock(tor, 0U));
+        pump(tr::detail::DiskThread::Worker);
+        EXPECT_EQ(0U, session_->local_data.enqueued_write_bytes());
+        EXPECT_FALSE(fileExists(dir, subpath));
+
+        ASSERT_TRUE(stepShortLane());
+        EXPECT_TRUE(fileExists(dir, subpath));
+    });
+}
+
+TEST_F(TorrentAdminOpsTest, staleCompletionDoesNotMoveIncompleteTorrent)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    auto const download_dir = std::string{ tor->download_dir().sv() };
+    auto const incomplete_dir = std::string{ tor->incomplete_dir().sv() };
+    auto const subpath = std::string{ tor->file_subpath(1U) };
+
+    // Hold the session thread briefly so two off-thread completeness toggles
+    // run before the queued finish_completion() callback executes.
+    auto entered = std::promise<void>{};
+    auto release = std::promise<void>{};
+    auto const allow_continue = release.get_future();
+    session_->run_in_session_thread([&entered, &allow_continue] {
+        entered.set_value();
+        allow_continue.wait();
+    });
+    entered.get_future().wait();
+
+    auto const file = tr_file_index_t{ 0U };
+    tor->set_files_wanted(std::span{ &file, 1U }, false);
+    EXPECT_TRUE(tor->is_done());
+    tor->set_files_wanted(std::span{ &file, 1U }, true);
+    EXPECT_FALSE(tor->is_done());
+
+    release.set_value();
+
+    blockingRunInSessionThread([&] {
+        EXPECT_FALSE(tor->is_done());
+        EXPECT_FALSE(tor->completion_move_pending());
+        EXPECT_FALSE(session_->local_data.admin_op_pending(tor->id()));
+        EXPECT_EQ(incomplete_dir, tor->current_dir().sv());
+        EXPECT_TRUE(fileExists(incomplete_dir, subpath));
+        EXPECT_FALSE(fileExists(download_dir, subpath));
+        EXPECT_TRUE(diskIsIdle());
+    });
 }
 
 TEST_F(TorrentAdminOpsTest, renameAppliesItsNamesAfterTheDiskStep)
@@ -1595,7 +2081,7 @@ TEST_F(RequestBudgetTest, peersResumeOnlyAfterReceivedDataIsWritten)
             return tor->is_running();
         },
         MaxWaitMsec));
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     auto& first = addPeer(*tor);
     ASSERT_TRUE(waitFor([this] { return requestCount() >= 32U; }, 15000));
     EXPECT_EQ(32U, requestCount());
@@ -1621,7 +2107,7 @@ TEST_F(RequestBudgetTest, peersResumeOnlyAfterReceivedDataIsWritten)
     EXPECT_EQ(0U, spareBlocks());
     EXPECT_EQ(BudgetBlocks, requestCount());
 
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([this] { return session_->local_data.enqueued_write_bytes() == 0U; }, MaxWaitMsec));
     EXPECT_TRUE(waitFor([this] { return requestCount() > BudgetBlocks; }, MaxWaitMsec));
     EXPECT_EQ(BudgetBlocks + 1U, requestCount());
@@ -1640,7 +2126,7 @@ TEST_F(RequestBudgetTest, peersResumeWhenWritesFreePartOfTheBudget)
             return tor->is_running();
         },
         MaxWaitMsec));
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     auto& first = addPeer(*tor);
     ASSERT_TRUE(waitFor([this]() { return requestCount() >= 32U; }, 15000));
     std::ignore = addPeer(*tor);
@@ -1661,7 +2147,7 @@ TEST_F(RequestBudgetTest, peersResumeWhenWritesFreePartOfTheBudget)
     // while that block is still queued.
     blockingRunInSessionThread([this, tor] {
         session_->local_data.close_file(tor->id(), 0U, [this](tr_torrent_id_t) {
-            session_->local_data.set_workers_paused(true);
+            tr::detail::set_workers_paused(session_->local_data, true);
         });
     });
     receiveBlock(first, blocks[NFreed]);
@@ -1671,7 +2157,7 @@ TEST_F(RequestBudgetTest, peersResumeWhenWritesFreePartOfTheBudget)
 
     // The peer manager's pulse would request the freed blocks too, so it is stopped.
     blockingRunInSessionThread([this] { tr::detail::tr_peerMgrStopBandwidthTimer(peerManager()); });
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([this]() { return requestCount() == BudgetBlocks + NFreed; }, MaxWaitMsec));
     EXPECT_EQ(TrBlockSize, session_->local_data.enqueued_write_bytes());
 }
@@ -1686,7 +2172,7 @@ TEST_F(RequestBudgetTest, peersResumeWhenTheDiskQueueDrains)
             return tor->is_running();
         },
         MaxWaitMsec));
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     auto& first = addPeer(*tor);
     ASSERT_TRUE(waitFor([this]() { return requestCount() >= 32U; }, 15000));
     std::ignore = addPeer(*tor);
@@ -1699,7 +2185,7 @@ TEST_F(RequestBudgetTest, peersResumeWhenTheDiskQueueDrains)
     ASSERT_TRUE(waitFor([this]() { return session_->local_data.enqueued_write_bytes() == TrBlockSize; }, MaxWaitMsec));
 
     blockingRunInSessionThread([this] { tr::detail::tr_peerMgrStopBandwidthTimer(peerManager()); });
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor(
         [this]() { return session_->local_data.enqueued_write_bytes() == 0U && requestCount() == BudgetBlocks + 1U; },
         MaxWaitMsec));
@@ -1712,7 +2198,7 @@ TEST_F(RequestBudgetTest, peersRequestNothingWhileTheTorrentMoves)
     ASSERT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, MaxWaitMsec));
 
     // the move waits for a worker...
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     auto& state = newLocationState();
     tr_torrentSetLocation(tor, tr_pathbuf{ session_->configDir(), "/target"sv }, true, &state);
     blockingRunInSessionThread([this, tor] { EXPECT_TRUE(session_->local_data.admin_op_pending(tor->id())); });
@@ -1727,7 +2213,7 @@ TEST_F(RequestBudgetTest, peersRequestNothingWhileTheTorrentMoves)
         15000));
     EXPECT_FALSE(waitFor([this] { return requestCount() != 0U; }, 1000));
 
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([&state] { return state == TR_LOC_DONE; }, MaxWaitMsec));
     EXPECT_TRUE(waitFor([this] { return requestCount() != 0U; }, 15000));
 }
@@ -1742,7 +2228,7 @@ TEST_F(RequestBudgetTest, unrequestedBlockIsRefusedWhileTheBudgetIsSpent)
             return tor->is_running();
         },
         MaxWaitMsec));
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     auto& first = addPeer(*tor);
     ASSERT_TRUE(waitFor([this] { return requestCount() >= 32U; }, 15000));
     auto& second = addPeer(*tor);
@@ -1990,7 +2476,7 @@ TEST_F(RequestBudgetTest, duplicateWebseedResponseReleasesItsReservation)
         },
         MaxWaitMsec));
 
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([&] {
         webseed_ = tr_webseed::create(*tor, server->url(), nullptr, nullptr);
         auto const span = tr_block_span_t{ .begin = 0U, .end = 1U };
@@ -2008,8 +2494,102 @@ TEST_F(RequestBudgetTest, duplicateWebseedResponseReleasesItsReservation)
         EXPECT_EQ(0U, webseed_->active_requests().count());
         EXPECT_EQ(TrBlockSize, session_->local_data.enqueued_write_bytes());
     });
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([this] { return spareBlocks() == BudgetBlocks; }, MaxWaitMsec));
+}
+
+// A webseed's block that the torrent can't take, here because a move is
+// under way, is reported as rejected. Nothing else puts a block that a
+// webseed asked for back among the blocks to request.
+TEST_F(RequestBudgetTest, aWebseedBlockTheTorrentTurnsDownIsRejected)
+{
+    auto release_response = std::promise<void>{};
+    auto const response_allowed = release_response.get_future().share();
+    auto requested = std::promise<void>{};
+    auto server = LoopbackServer::create(TR_AF_INET);
+    if (!server) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+    server->setHandler([&](evhttp_request* const request) {
+        requested.set_value();
+        EXPECT_EQ(std::future_status::ready, response_allowed.wait_for(5s));
+        LoopbackServer::reply(request, 206, "Partial Content", std::string(TrBlockSize, '\0'));
+    });
+    auto* const tor = startBudgetTorrent("turned-down.bin");
+
+    // counted on the session thread, where the webseed reports
+    auto n_rejected = size_t{};
+    static auto constexpr CountRejections = [](tr_peer* /*peer*/, tr_peer_event const& event, void* const count) {
+        if (event.type == tr_peer_event::Type::ClientGotRej) {
+            ++*static_cast<size_t*>(count);
+        }
+    };
+
+    // the move waits for a worker
+    tr::detail::set_workers_paused(session_->local_data, true);
+    auto& state = newLocationState();
+    blockingRunInSessionThread([&] {
+        webseed_ = tr_webseed::create(*tor, server->url(), CountRejections, &n_rejected);
+        auto const span = tr_block_span_t{ .begin = 0U, .end = 1U };
+        webseed_->request_blocks(&span, 1U);
+        tr_torrentSetLocation(tor, tr_pathbuf{ session_->configDir(), "/target"sv }, true, &state);
+        EXPECT_TRUE(session_->local_data.admin_op_pending(tor->id()));
+    });
+    EXPECT_EQ(std::future_status::ready, requested.get_future().wait_for(5s));
+    release_response.set_value();
+
+    EXPECT_TRUE(waitForInSessionThread([this] { return webseed_->active_requests().count() == 0U; }, MaxWaitMsec));
+    blockingRunInSessionThread([tor, &n_rejected] {
+        EXPECT_EQ(1U, n_rejected);
+        EXPECT_FALSE(tor->has_block_or_pending(0U));
+    });
+
+    tr::detail::set_workers_paused(session_->local_data, false);
+    EXPECT_TRUE(waitFor([&state] { return state == TR_LOC_DONE; }, MaxWaitMsec));
+}
+
+// A peer's block that the torrent turns down while a move is pending frees its
+// request and write budget right away and is re-requested once the move ends.
+TEST_F(RequestBudgetTest, aPeerBlockTheTorrentTurnsDownIsRejectedAndReRequested)
+{
+    auto* const tor = startBudgetTorrent("peer-turned-down.bin");
+    auto& peer = addPeer(*tor);
+    ASSERT_TRUE(waitFor(
+        [&peer] {
+            collectMessages(peer);
+            return !peer.requests.empty();
+        },
+        MaxWaitMsec));
+
+    auto const initial_requests = peer.requests.size();
+    auto const req = peer.requests.front();
+    auto const block = tor->piece_loc(req.piece, req.offset).block;
+    auto const spare_before = spareBlocks();
+
+    tr::detail::set_workers_paused(session_->local_data, true);
+    auto& state = newLocationState();
+    blockingRunInSessionThread([&] {
+        tr_torrentSetLocation(tor, tr_pathbuf{ session_->configDir(), "/target"sv }, true, &state);
+        EXPECT_TRUE(session_->local_data.admin_op_pending(tor->id()));
+    });
+
+    receiveBlock(peer, req);
+
+    // Dropping the block frees its active request and write budget immediately.
+    EXPECT_TRUE(waitFor([this, spare_before] { return spareBlocks() == spare_before + 1U; }, MaxWaitMsec));
+    blockingRunInSessionThread([tor, block] { EXPECT_FALSE(tor->has_block_or_pending(block)); });
+
+    // Once the move finishes, the rejected block is requested again without waiting for timeout.
+    tr::detail::set_workers_paused(session_->local_data, false);
+    ASSERT_TRUE(waitFor([&state] { return state == TR_LOC_DONE; }, MaxWaitMsec));
+    EXPECT_TRUE(waitFor(
+        [&peer, initial_requests, req] {
+            collectMessages(peer);
+            return std::ranges::any_of(std::span{ peer.requests }.subspan(initial_requests), [req](Request const& next) {
+                return next.piece == req.piece && next.offset == req.offset;
+            });
+        },
+        MaxWaitMsec));
 }
 
 TEST_P(WebseedRequestBudgetTest, rangeRequestsResumeAfterTheDiskQueueDrains)
@@ -2070,7 +2650,7 @@ TEST_P(WebseedRequestBudgetTest, rangeRequestsResumeAfterTheDiskQueueDrains)
     });
 
     auto* const tor = makeBudgetTorrent("webseed.bin", server->url());
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     tr_torrentStart(tor);
     ASSERT_TRUE(
         waitFor([this, available_bytes] { return session_->local_data.enqueued_write_bytes() == available_bytes; }, 15000));
@@ -2079,7 +2659,7 @@ TEST_P(WebseedRequestBudgetTest, rangeRequestsResumeAfterTheDiskQueueDrains)
     auto const requests_when_full = requests.load();
     EXPECT_FALSE(waitFor([&requests, requests_when_full]() { return requests.load() != requests_when_full; }, 2500));
 
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     ASSERT_TRUE(waitFor(
         [tor] {
             auto const lock = tor->unique_lock();
@@ -2104,7 +2684,7 @@ TEST_P(TorrentRemovalTest, waitsForWritesAndHashesBeforeUnregistering)
     auto const filename = tr_torrentFindFile(tor, 0U);
     auto hash_completed = false;
 
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([this, tor, id, &hash_completed] {
         tor->save_block(0U, zeroBlock(tor, 0U));
         session_->local_data.test_piece(
@@ -2120,7 +2700,7 @@ TEST_P(TorrentRemovalTest, waitsForWritesAndHashesBeforeUnregistering)
         EXPECT_FALSE(tor->is_running());
         EXPECT_FALSE(tor->on_block_received(1U));
     });
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
 
     EXPECT_TRUE(waitForInSessionThread([this, id]() { return session_->torrents().get(id) == nullptr; }, MaxWaitMsec));
     blockingRunInSessionThread([this, &hash_completed] {
@@ -2137,7 +2717,7 @@ TEST_P(TorrentRemovalTest, rpcSeesTheRemovalBeforeDiskIoDrains)
     auto const filename = tr_torrentFindFile(tor, 0U);
 
     // A paused write holds back the removal.
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([this, tor, id] {
         tor->save_block(0U, zeroBlock(tor, 0U));
         tr_torrentRemove(tor, GetParam());
@@ -2163,7 +2743,7 @@ TEST_P(TorrentRemovalTest, rpcSeesTheRemovalBeforeDiskIoDrains)
         // the torrent itself stays until its disk IO drains
         EXPECT_EQ(tor, session_->torrents().get(id));
     });
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
 
     EXPECT_TRUE(waitForInSessionThread([this, id] { return session_->torrents().get(id) == nullptr; }, MaxWaitMsec));
     // the first request's keep-or-delete choice stands
@@ -2211,14 +2791,14 @@ TEST_F(TorrentDiskIoWorkersTest, queuedWritesConsumeTheRequestBudget)
     EXPECT_GT(*budget, 0U);
 
     // a queued write takes its block out of the budget until it lands
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([this, tor, block, &budget] {
         ASSERT_TRUE(tor->on_block_received(block));
         tor->save_block(block, zeroBlock(tor, block));
         EXPECT_EQ(*budget - 1U, session_->spare_request_blocks());
     });
 
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitForInSessionThread([tor, block]() { return tor->has_block(block); }, MaxWaitMsec));
     blockingRunInSessionThread([this, &budget] { EXPECT_EQ(budget, session_->spare_request_blocks()); });
 }
@@ -2228,7 +2808,7 @@ TEST_F(TorrentDiskIoWorkersTest, writesBehindBarriersConsumeTheRequestBudget)
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
     auto const block = tor->block_span_for_piece(0).begin;
 
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([this, tor, block] {
         auto const budget = session_->spare_request_blocks();
         ASSERT_TRUE(budget.has_value());
@@ -2238,7 +2818,7 @@ TEST_F(TorrentDiskIoWorkersTest, writesBehindBarriersConsumeTheRequestBudget)
         EXPECT_EQ(*budget - 2U, session_->spare_request_blocks());
     });
 
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(
         waitForInSessionThread([tor, block]() { return tor->has_block(block) && tor->has_block(block + 1U); }, MaxWaitMsec));
     EXPECT_EQ(0U, session_->local_data.enqueued_write_bytes());
@@ -2254,6 +2834,7 @@ TEST_F(TorrentDiskIoWorkersTest, blockCountsOnlyAfterItsWriteFinishes)
         tor->save_block(block, zeroBlock(tor, block));
 
         // the write is on a worker, so the block is pending but not ours
+        EXPECT_FALSE(tor->has_block(block));
         EXPECT_TRUE(tor->has_block_or_pending(block));
         EXPECT_FALSE(tor->on_block_received(block));
     });
@@ -2271,7 +2852,7 @@ TEST_F(TorrentDiskIoWorkersTest, blockArrivingDuringAMoveIsDropped)
 
     // The move waits for a worker. A block that was requested before the
     // move began arrives, and isn't queued behind it.
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([this, tor, block, &target, &state] {
         tr_torrentSetLocation(tor, target, true, &state);
         EXPECT_EQ(TR_LOC_MOVING, state);
@@ -2283,7 +2864,7 @@ TEST_F(TorrentDiskIoWorkersTest, blockArrivingDuringAMoveIsDropped)
     });
 
     // once the move is done, the block can be downloaded again
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitForInSessionThread([&state] { return state == TR_LOC_DONE; }, MaxWaitMsec));
     blockingRunInSessionThread([this, tor, block] {
         EXPECT_FALSE(session_->local_data.admin_op_pending(tor->id()));
@@ -2303,7 +2884,7 @@ TEST_F(TorrentDiskIoWorkersTest, queuedMovesUseTheLatestSourceDirectory)
     auto& last_state = newLocationState();
     auto closed = std::atomic<bool>{ false };
 
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([this, tor, block, &first_dir, &last_dir, &first_state, &last_state, &closed] {
         tor->save_block(block, zeroBlock(tor, block));
         tr_torrentSetLocation(tor, first_dir, true, &first_state);
@@ -2313,7 +2894,7 @@ TEST_F(TorrentDiskIoWorkersTest, queuedMovesUseTheLatestSourceDirectory)
         session_->local_data.close_torrent(tor->id(), [&closed](tr_torrent_id_t) { closed = true; });
     });
 
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([&closed] { return closed.load(); }, MaxWaitMsec));
     blockingRunInSessionThread([tor, &last_dir, &first_state, &last_state] {
         EXPECT_EQ(TR_LOC_DONE, first_state);
@@ -2334,7 +2915,7 @@ TEST_F(TorrentDiskIoWorkersTest, verificationWaitsForPendingWrites)
     auto verified = std::atomic<bool>{ false };
     auto const tag = session_->verify_done_.connect_scoped([&verified](tr_torrent_id_t) { verified = true; });
 
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([tor, span] {
         for (auto block = span.begin; block < span.end; ++block) {
             tor->save_block(block, zeroBlock(tor, block));
@@ -2344,7 +2925,7 @@ TEST_F(TorrentDiskIoWorkersTest, verificationWaitsForPendingWrites)
     });
     EXPECT_FALSE(verified);
 
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([&verified]() { return verified.load(); }, MaxWaitMsec));
     blockingRunInSessionThread([this, tor] {
         EXPECT_TRUE(tor->has_piece(0));
@@ -2361,7 +2942,7 @@ TEST_F(TorrentDiskIoWorkersTest, stoppingCancelsVerificationWaitingForWrites)
     auto verified = std::atomic<bool>{ false };
     auto const tag = session_->verify_done_.connect_scoped([&verified](tr_torrent_id_t) { verified = true; });
 
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([this, tor, block, &closed] {
         tor->save_block(block, zeroBlock(tor, block));
         tr_torrentVerify(tor);
@@ -2370,7 +2951,7 @@ TEST_F(TorrentDiskIoWorkersTest, stoppingCancelsVerificationWaitingForWrites)
         session_->local_data.close_torrent(tor->id(), [&closed](tr_torrent_id_t) { closed = true; });
     });
 
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([&closed] { return closed.load(); }, MaxWaitMsec));
     blockingRunInSessionThread([tor, &verified] {
         EXPECT_EQ(TR_STATUS_STOPPED, tor->activity());
@@ -2389,7 +2970,7 @@ TEST_F(TorrentDiskIoWorkersTest, cancelledVerificationRestoresDeferredPieceHashe
         }
     });
 
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([tor, block] {
         // the paused write holds the verify back...
         tor->save_block(block, zeroBlock(tor, block));
@@ -2404,7 +2985,7 @@ TEST_F(TorrentDiskIoWorkersTest, cancelledVerificationRestoresDeferredPieceHashe
         tr_torrentStop(tor);
     });
 
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([&hashed] { return hashed.load(); }, MaxWaitMsec));
 }
 
@@ -2456,7 +3037,7 @@ TEST_F(TorrentDiskIoWorkersTest, sessionStatsReportsDiskCounters)
     EXPECT_EQ(static_cast<int64_t>(expected.write_runs), disk->value_if<int64_t>(TR_KEY_write_runs));
     EXPECT_EQ(int64_t{ 1 }, disk->value_if<int64_t>(TR_KEY_hashes_from_buffers));
     EXPECT_EQ(int64_t{ 0 }, disk->value_if<int64_t>(TR_KEY_hashes_from_disk));
-    for (auto const key : { TR_KEY_blocks_read, TR_KEY_cached_reads, TR_KEY_read_runs }) {
+    for (auto const key : { TR_KEY_blocks_read, TR_KEY_read_runs }) {
         EXPECT_EQ(int64_t{ 0 }, disk->value_if<int64_t>(key)) << tr_quark_get_string_view(key);
     }
 }
@@ -2494,7 +3075,7 @@ TEST_F(TorrentDiskIoWorkersTest, closeSavesWritesThatLandWhileItWaits)
     ASSERT_FALSE(tor->has_piece(0));
 
     // the writes wait until the close resumes the workers
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([tor, span] {
         for (auto block = span.begin; block < span.end; ++block) {
             ASSERT_TRUE(tor->on_block_received(block));
@@ -2676,7 +3257,7 @@ TEST_F(TorrentDiskIoWorkersTest, doneStepOfAnUndoneCompletionIsDropped)
     });
 
     // A paused write holds back each completion's done step.
-    session_->local_data.set_workers_paused(true);
+    tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([tor] {
         auto const block = tor->block_span_for_piece(0U).begin;
         tor->save_block(block, zeroBlock(tor, block));
@@ -2693,7 +3274,7 @@ TEST_F(TorrentDiskIoWorkersTest, doneStepOfAnUndoneCompletionIsDropped)
     auto closed = std::atomic<bool>{ false };
     blockingRunInSessionThread(
         [this, id, &closed] { session_->local_data.close_torrent(id, [&closed](tr_torrent_id_t) { closed = true; }); });
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([&closed] { return closed.load(); }, MaxWaitMsec));
     tr_sessionSetCompletenessCallback(session_, nullptr);
 
@@ -2738,6 +3319,117 @@ TEST_F(IncompleteDirWorkersTest, failedSetLocationStillLeavesTheIncompleteDir)
               }));
     EXPECT_EQ(TR_LOC_ERROR, state);
     expectFilesIn(tor, download_dir);
+}
+
+TEST_F(IncompleteDirWorkersTest, failedCompletionMoveKeepsPendingAndSkipsDoneStep)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    auto const incomplete_dir = std::string{ tor->incomplete_dir().sv() };
+
+    // Point download_dir under a regular file so moving out of incomplete_dir fails.
+    auto const blocker = tr_pathbuf{ sandboxDir(), "/blocker" };
+    createFileWithContents(blocker, std::string_view{ "x" });
+    auto const bad_download_dir = tr_pathbuf{ blocker, "/target" };
+    blockingRunInSessionThread([tor, &bad_download_dir] { tor->set_download_dir(bad_download_dir); });
+
+    auto done_called = std::atomic<bool>{ false };
+    auto completeness_called = std::atomic<bool>{ false };
+    auto const done_conn = tor->done_.connect_scoped([&done_called](tr_torrent*, bool) { done_called = true; });
+    tr_sessionSetCompletenessCallback(session_, [&completeness_called](tr_torrent_id_t, tr_completeness, bool) {
+        completeness_called = true;
+    });
+
+    auto const file = tr_file_index_t{ 0U };
+    tr_torrentSetFileDLs(tor, std::span{ &file, 1U }, false);
+
+    EXPECT_TRUE(waitForInSessionThread(
+        [this, tor] { return tor->error().is_local_error() && !session_->local_data.admin_op_pending(tor->id()); },
+        MaxWaitMsec));
+
+    blockingRunInSessionThread([tor, &incomplete_dir, &done_called, &completeness_called] {
+        EXPECT_TRUE(tor->completion_move_pending());
+        EXPECT_EQ(incomplete_dir, tor->incomplete_dir().sv());
+        EXPECT_EQ(incomplete_dir, tor->current_dir().sv());
+        EXPECT_FALSE(done_called.load());
+        EXPECT_FALSE(completeness_called.load());
+    });
+
+    tr_sessionSetCompletenessCallback(session_, nullptr);
+}
+
+// A completion clears nothing from the incomplete dir that it didn't move
+// out itself. A file there with a torrent file's name and size may be
+// another torrent's: only the retry of a move that a kill interrupted
+// knows it for a leftover copy.
+TEST_F(IncompleteDirWorkersTest, aCompletionLeavesSameNamedFilesInTheIncompleteDir)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    auto const download_dir = std::string{ tor->download_dir().sv() };
+    auto const incomplete_dir = std::string{ tor->incomplete_dir().sv() };
+
+    // The torrent's files are in the download dir already, as when it
+    // was added over existing data...
+    auto others = std::vector<std::pair<std::string, uint64_t>>{};
+    blockingRunInSessionThread([tor, &download_dir, &incomplete_dir, &others] {
+        for (auto file = tr_file_index_t{}; file < tor->file_count(); ++file) {
+            auto const found = tor->find_file(file);
+            ASSERT_TRUE(found);
+            ASSERT_EQ(incomplete_dir, found->base);
+            auto const old_path = found->filename();
+            auto const new_path = found->filename_under(download_dir);
+            ASSERT_TRUE(tr_sys_dir_create(tr_sys_path_dirname(new_path), TR_SYS_DIR_CREATE_PARENTS, 0700));
+            ASSERT_TRUE(tr_sys_path_rename(old_path, new_path));
+            if (!found->is_partial) {
+                others.emplace_back(old_path, found->size);
+            }
+        }
+    });
+    ASSERT_FALSE(std::empty(others));
+
+    // ...and files of the same names and sizes are in the incomplete dir.
+    for (auto const& [path, size] : others) {
+        createFileWithContents(path, std::string(static_cast<size_t>(size), 'x'));
+    }
+
+    EXPECT_EQ(download_dir, completeBehindAWrite(tor));
+    expectFilesIn(tor, download_dir);
+    for (auto const& [path, size] : others) {
+        EXPECT_TRUE(tr_sys_path_exists(path)) << path;
+    }
+}
+
+// A download whose last piece lands while the session closes is still
+// seen to be done, and leaves the incomplete dir, before the close ends.
+// The next session would never do it: it finds a seed from the start.
+TEST_F(IncompleteDirWorkersTest, aDownloadThatCompletesDuringTheCloseLeavesTheIncompleteDir)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    auto const span = tor->block_span_for_piece(0);
+    auto const hash = tor->info_hash();
+    auto const download_dir = std::string{ tor->download_dir().sv() };
+    ASSERT_FALSE(tor->has_piece(0));
+    ASSERT_NE(download_dir, tor->current_dir().sv());
+
+    // the writes wait until the close resumes the workers
+    tr::detail::set_workers_paused(session_->local_data, true);
+    blockingRunInSessionThread([tor, span] {
+        for (auto block = span.begin; block < span.end; ++block) {
+            ASSERT_TRUE(tor->on_block_received(block));
+            tor->save_block(block, zeroBlock(tor, block));
+        }
+    });
+    closeSession();
+
+    session_ = tr_sessionInit(sandboxDir(), false, settings());
+    auto builder = tr_torrent_builder{ session_ };
+    ASSERT_EQ(1U, tr_sessionLoadTorrents(session_, &builder));
+    auto const* const reloaded = session_->torrents().get(hash);
+    ASSERT_NE(nullptr, reloaded);
+    EXPECT_TRUE(reloaded->is_done());
+    // the short lane finds it there after the torrent loads
+    EXPECT_TRUE(waitForInSessionThread(
+        [reloaded, &download_dir] { return reloaded->current_dir().sv() == download_dir; },
+        MaxWaitMsec));
 }
 
 TEST_F(UploadTest, servesEveryRequestedBlock)
@@ -2856,7 +3548,6 @@ TEST_F(UploadTest, rejectsAPieceLostDuringItsRead)
     connectPeer(tor);
 
     runDuringARead(
-        tor,
         [this] { request(1U, TrBlockSize); },
         [tor] {
             loseFirstBlock(tor, 1U);
@@ -2901,17 +3592,19 @@ protected:
     static auto constexpr TopDir = "files-filled-with-zeroes"sv;
 
     // Starts a verify, which waits at its first span until finishVerify().
+    // The short lane looks for the torrent's files before the verify starts.
     void startHeldVerify(tr_torrent* const tor)
     {
         n_verified_before_ = verifiedCount();
-        session_->local_data.set_workers_paused(true);
+        tr::detail::set_workers_paused(session_->local_data, true, false);
         startVerify(tor);
+        tr::detail::set_workers_paused(session_->local_data, true);
     }
 
     // Lets the verify go on, and waits for it to finish.
     [[nodiscard]] bool finishVerify(tr_torrent const* const tor)
     {
-        session_->local_data.set_workers_paused(false);
+        tr::detail::set_workers_paused(session_->local_data, false);
         return waitForVerify(tor, n_verified_before_);
     }
 
@@ -3004,7 +3697,7 @@ TEST_F(VerifyDuringPathChangeTest, stoppingEndsAVerify)
     auto closed = std::atomic<bool>{};
     blockingRunInSessionThread(
         [this, tor, &closed] { session_->local_data.close_torrent(tor->id(), [&closed](tr_torrent_id_t) { closed = true; }); });
-    session_->local_data.set_workers_paused(false);
+    tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([&closed] { return closed.load(); }, MaxWaitMsec));
     EXPECT_EQ(0U, nVerified());
     EXPECT_EQ(TR_STATUS_STOPPED, tr_torrentStat(tor).activity);
@@ -3015,6 +3708,31 @@ TEST_F(TorrentDiskIoWorkersTest, aVerifyClosesTheFilesItReads)
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
     blockingTorrentVerify(tor);
     EXPECT_TRUE(poolHoldsNoFilesOf(tor));
+}
+
+TEST_F(TorrentDiskIoWorkersTest, pausingWhileLastBlockOfPieceWritesHashesFromBuffersAndClosesFiles)
+{
+    auto* const tor = zeroPiecesTorrentInit("pause-in-flight", size_t{ 2U } * TrBlockSize, 2U);
+    auto const span = tor->block_span_for_piece(0U);
+
+    // Pause the torrent while the final block of piece 0 is still writing.
+    // Piece 0 does not finish the file, so stop_now()'s close is the only one.
+    tr::detail::set_workers_paused(session_->local_data, true);
+    blockingRunInSessionThread([tor, span] {
+        for (auto block = span.begin; block < span.end; ++block) {
+            ASSERT_TRUE(tor->on_block_received(block));
+            tor->save_block(block, zeroBlock(tor, block));
+        }
+        tr_torrentStop(tor);
+    });
+
+    tr::detail::set_workers_paused(session_->local_data, false);
+    EXPECT_TRUE(waitForInSessionThread([tor] { return tor->has_piece(0U); }, MaxWaitMsec));
+    EXPECT_TRUE(waitFor([this, tor] { return poolHoldsNoFilesOf(tor); }, MaxWaitMsec));
+
+    auto const stats = session_->local_data.stats();
+    EXPECT_EQ(1U, stats.hashes_from_buffers);
+    EXPECT_EQ(0U, stats.hashes_from_disk);
 }
 
 namespace
@@ -3068,6 +3786,8 @@ protected:
                     auto n = size_t{};
                     while (tr::detail::step(session_->local_data, tr::detail::DiskThread::Worker)) {
                         ++n;
+                    }
+                    while (tr::detail::step(session_->local_data, tr::detail::DiskThread::ShortLane)) {
                     }
                     deliver();
                     return n;
@@ -3139,14 +3859,16 @@ TEST_F(ThreadlessVerifyTest, aVerifyWaitingForAMoveLetsTheNextOneGo)
     startVerify(moving);
     auto& state = newLocationState();
     queueMove(moving, target, &state);
-    tr_torrentVerify(next);
+    queueVerify(next);
 
-    EXPECT_TRUE(pumpUntil([this, next, n_before] { return wasVerified(next, n_before); }, tr::detail::DiskThread::Worker));
+    EXPECT_TRUE(
+        pumpUntil([next] { return tr_torrentStat(next).activity == TR_STATUS_STOPPED; }, tr::detail::DiskThread::Worker));
     EXPECT_FALSE(wasVerified(moving, n_before));
     EXPECT_EQ(TR_LOC_MOVING, state);
     EXPECT_TRUE(blockingRunInSessionThread([next] { return next->has_all(); }));
 
-    EXPECT_TRUE(pumpUntil([this, moving, n_before] { return wasVerified(moving, n_before); }));
+    EXPECT_TRUE(
+        pumpUntil([this, moving, next, n_before] { return wasVerified(moving, n_before) && wasVerified(next, n_before); }));
     EXPECT_EQ(TR_LOC_DONE, state);
     EXPECT_TRUE(blockingRunInSessionThread([moving] { return moving->has_all(); }));
     EXPECT_EQ(target.sv(), blockingRunInSessionThread([moving] { return std::string{ moving->current_dir().sv() }; }));
@@ -3179,7 +3901,9 @@ TEST_F(ThreadlessVerifyTest, aVerifysLastStepWaitsForAMove)
 TEST_F(ThreadlessVerifyTest, aVerifyWithNoLocalDataReadsNothing)
 {
     auto* const tor = zeroPiecesTorrentInit("empty", 16384U, 4U);
-    EXPECT_TRUE(blockingTorrentVerify(tor));
+    auto const n_before = verifiedCount();
+    queueVerify(tor);
+    EXPECT_TRUE(waitForVerify(tor, n_before));
     EXPECT_TRUE(blockingRunInSessionThread([tor] { return tor->has_none(); }));
 }
 
@@ -3194,11 +3918,11 @@ TEST_F(ThreadlessVerifyTest, aStoppedVerifysSpanLeavesTheNextOneAlone)
     auto const n_before = verifiedCount();
 
     startVerify(stopped);
-    tr_torrentVerify(next);
+    queueVerify(next);
     tr_torrentStop(stopped);
     EXPECT_TRUE(waitFor([next] { return tr_torrentStat(next).activity == TR_STATUS_CHECK; }, MaxWaitMsec));
 
-    EXPECT_TRUE(pumpUntil([this, next, n_before] { return wasVerified(next, n_before); }, tr::detail::DiskThread::Worker));
+    EXPECT_TRUE(pumpUntil([this, next, n_before] { return wasVerified(next, n_before); }));
     EXPECT_TRUE(blockingRunInSessionThread([next] { return next->has_all(); }));
     EXPECT_FALSE(wasVerified(stopped, n_before));
 }
@@ -3219,7 +3943,7 @@ TEST_F(ThreadlessVerifyTest, aVerifyThatWaitedForARenameGoesBackFirst)
         done = true;
     });
     waitForAdminOp(renamed);
-    tr_torrentVerify(other);
+    queueVerify(other);
 
     // the renamed torrent's span lands, and the other torrent takes its place
     EXPECT_TRUE(
@@ -3228,11 +3952,12 @@ TEST_F(ThreadlessVerifyTest, aVerifyThatWaitedForARenameGoesBackFirst)
     // the rename finishes, and the renamed torrent's verify goes on first
     EXPECT_TRUE(pumpUntil([&done] { return done.load(); }, tr::detail::DiskThread::ShortLane));
     EXPECT_TRUE(
-        pumpUntil([this, renamed, n_before] { return wasVerified(renamed, n_before); }, tr::detail::DiskThread::Worker));
+        pumpUntil([renamed] { return tr_torrentStat(renamed).activity == TR_STATUS_STOPPED; }, tr::detail::DiskThread::Worker));
     EXPECT_FALSE(wasVerified(other, n_before));
     EXPECT_TRUE(blockingRunInSessionThread([renamed] { return renamed->has_all(); }));
 
-    EXPECT_TRUE(pumpUntil([this, other, n_before] { return wasVerified(other, n_before); }));
+    EXPECT_TRUE(
+        pumpUntil([this, renamed, other, n_before] { return wasVerified(renamed, n_before) && wasVerified(other, n_before); }));
     EXPECT_TRUE(blockingRunInSessionThread([other] { return other->has_all(); }));
 }
 

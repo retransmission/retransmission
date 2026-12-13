@@ -13,18 +13,17 @@
 
 #include "libtransmission/macros.h"
 #include "libtransmission/tr-getopt.h"
-#include "libtransmission/transmission.h"
 #include "libtransmission/utils.h" // tr_main
 #include "libtransmission/version.h"
 
 #include <libtransmission-app/app.h>
 #include <libtransmission-app/interop.h>
+#include <libtransmission-app/prefs-form.h>
 #include <libtransmission-app/startup-coordinator.h>
 
 #include "Application.h"
 #include "Prefs.h"
 #include "RpcClient.h"
-#include "Transports.h"
 #include "Utils.h"
 
 using namespace std::string_view_literals;
@@ -212,17 +211,11 @@ int tr_main(int argc, char** argv)
     // Resolve the config dir before asking whether a client is already running. The answer
     // is per config dir, and two clients on different dirs are separate instances,
     // not duplicates.
-    if (config_dir.isNull()) {
-        config_dir = QString::fromStdString(tr::platform::get_default_config_dir(TR_PROJ_SHARED_CONFIG_DIRNAME));
-    }
-
-    // Spell the dir the way every client does,
-    // so that `-g dir`, `-g dir/` and a symlink to it all name one instance.
-    auto const config_dir_str = tr::interop::canonical_config_dir_created(config_dir.toStdString());
+    auto const config_dir_str = tr::interop::launch_config_dir(config_dir.toStdString());
     config_dir = Utils::qstringFromUtf8(config_dir_str);
     auto startup_coordinator = std::make_unique<tr::interop::StartupCoordinator>(
         config_dir_str,
-        tr::interop::make_transport(config_dir));
+        tr::interop::make_transport(config_dir_str));
     // -r/-p/-u/-w name a session on another host, which is not this config dir's instance at all.
     // These are read into prefs further down, past the point a handed-over launch returns from.
     // `minimized` is not among them. It chooses how our own window opens, which is moot
@@ -261,14 +254,7 @@ int tr_main(int argc, char** argv)
         prefs.set(TR_KEY_remote_session_enabled, true);
     }
 
-    if (prefs.get<bool>(TR_KEY_start_minimized)) {
-        minimized = true;
-    }
-
-    // start as minimized only if the system tray present
-    if (!prefs.get<bool>(TR_KEY_show_notification_area_icon)) {
-        minimized = false;
-    }
+    minimized = tr::app::starts_minimized(prefs, minimized);
 
     auto qt_argv = std::vector<char*>{ argv[0] };
     if (qt_args_start_idx >= 0) {
@@ -288,12 +274,12 @@ int tr_main(int argc, char** argv)
 
     auto const ret = QApplication::exec();
 
+    app.shutdown();
+
     // A launch that starts its session from the connection dialog only finds out here that the dir is held.
     if (app.configDirIsContended()) {
         return tr::interop::report_config_dir_busy(config_dir_str);
     }
-
-    app.shutdown();
 
     return ret;
 }

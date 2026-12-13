@@ -518,7 +518,11 @@ void tr_peerIo::write_bytes(void const* bytes, size_t n_bytes, bool is_piece_dat
         return;
     }
 
-    outbuf_info_.emplace_back(n_bytes, is_piece_data);
+    if (!std::empty(outbuf_info_) && outbuf_info_.back().second == is_piece_data) {
+        outbuf_info_.back().first += n_bytes;
+    } else {
+        outbuf_info_.emplace_back(n_bytes, is_piece_data);
+    }
 
     auto [resbuf, reslen] = outbuf_.reserve_space(n_bytes);
     filter_.encrypt(static_cast<std::byte const*>(bytes), n_bytes, resbuf);

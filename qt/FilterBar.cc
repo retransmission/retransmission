@@ -5,19 +5,22 @@
 
 #include "FilterBar.h"
 
-#include <span>
-#include <utility>
+#include <cstddef> // size_t
+#include <iterator> // std::size()
+#include <optional>
+#include <string_view>
+#include <utility> // std::pair
 
+#include <QtGui/QPixmap>
 #include <QtGui/QStandardItemModel>
 
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
 
-#include <libtransmission/quark.h>
-
-#include <libtransmission-app/torrent-filter.h>
-#include <libtransmission-app/torrent.h>
+#include <libtransmission-app/display-modes.h>
+#include <libtransmission-app/filter-counts.h>
+#include <libtransmission-app/torrent-list.h>
 
 #include "Application.h"
 #include "FilterBarComboBox.h"
@@ -25,44 +28,53 @@
 #include "IconCache.h"
 #include "NativeIcon.h"
 #include "Prefs.h"
-#include "TorrentModel.h"
-#include "UserMetaType.h"
 #include "Utils.h"
 
-// NOLINTNEXTLINE(performance-enum-size)
-enum { ACTIVITY_ROLE = FilterBarComboBox::UserRole, TRACKER_ROLE };
+using tr::app::FilterCounts;
+using tr::app::ShowMode;
 
 /***
 ****
 ***/
 
-FilterBarComboBox* FilterBar::createActivityCombo()
+FilterBarComboBox* FilterBar::createActivityCombo(QStandardItemModel* const model)
 {
     auto* c = new FilterBarComboBox{ this };
     auto* delegate = new FilterBarComboBoxDelegate{ this, c };
     c->setItemDelegate(delegate);
 
-    auto* model = new QStandardItemModel{ this };
-
-    auto* row = new QStandardItem{ tr("All") };
-    row->setData(QVariant::fromValue(ShowMode::ShowAll), ACTIVITY_ROLE);
-    model->appendRow(row);
-
-    model->appendRow(new QStandardItem{}); // separator
-    FilterBarComboBoxDelegate::setSeparator(model, model->index(1, 0));
-
-    auto add_row = [model](auto const show_mode, QString const& label, std::optional<icons::Type> const type) {
-        auto* new_row = type ? new QStandardItem{ icons::icon(*type), label } : new QStandardItem{ label };
-        new_row->setData(QVariant::fromValue(show_mode), ACTIVITY_ROLE);
-        model->appendRow(new_row);
+    auto const label = [](ShowMode const show_mode) -> std::pair<QString, std::optional<icons::Type>> {
+        switch (show_mode) {
+        case ShowMode::ShowAll:
+            return { tr("All"), std::nullopt };
+        case ShowMode::ShowActive:
+            return { tr("Active"), icons::Type::TorrentStateActive };
+        case ShowMode::ShowDownloading:
+            return { tr("Downloading"), icons::Type::TorrentStateDownloading };
+        case ShowMode::ShowSeeding:
+            return { tr("Seeding"), icons::Type::TorrentStateSeeding };
+        case ShowMode::ShowPaused:
+            return { tr("Paused"), icons::Type::TorrentStatePaused };
+        case ShowMode::ShowFinished:
+            return { tr("Seeding complete"), icons::Type::TorrentStateFinished };
+        case ShowMode::ShowVerifying:
+            return { tr("Verifying"), icons::Type::TorrentStateVerifying };
+        case ShowMode::ShowError:
+            return { tr("Error"), icons::Type::TorrentStateError };
+        }
+        return {};
     };
-    add_row(ShowMode::ShowActive, tr("Active"), icons::Type::TorrentStateActive);
-    add_row(ShowMode::ShowSeeding, tr("Seeding"), icons::Type::TorrentStateSeeding);
-    add_row(ShowMode::ShowDownloading, tr("Downloading"), icons::Type::TorrentStateDownloading);
-    add_row(ShowMode::ShowPaused, tr("Paused"), icons::Type::TorrentStatePaused);
-    add_row(ShowMode::ShowFinished, tr("Seeding complete"), icons::Type::TorrentStateFinished);
-    add_row(ShowMode::ShowVerifying, tr("Verifying"), icons::Type::TorrentStateVerifying);
-    add_row(ShowMode::ShowError, tr("Error"), icons::Type::TorrentStateError);
+
+    for (auto const show_mode : FilterCounts::ModeRows) {
+        if (!show_mode) {
+            model->appendRow(new QStandardItem{});
+            FilterBarComboBoxDelegate::setSeparator(model, model->index(model->rowCount() - 1, 0));
+            continue;
+        }
+
+        auto const [text, icon] = label(*show_mode);
+        model->appendRow(icon ? new QStandardItem{ icons::icon(*icon), text } : new QStandardItem{ text });
+    }
 
     c->setModel(model);
     return c;
@@ -75,103 +87,85 @@ FilterBarComboBox* FilterBar::createActivityCombo()
 namespace
 {
 
-[[nodiscard]] auto getCountString(size_t n)
+void setCount(QStandardItem* const item, int const count)
 {
-    return QStringLiteral("%L1").arg(n);
+    item->setData(count, FilterBarComboBox::CountRole);
+    item->setData(QStringLiteral("%L1").arg(count), FilterBarComboBox::CountStringRole);
 }
 
-// the field behind the per-tracker counts
-auto constexpr TrackerFields = tr::app::Torrent::fields<TR_KEY_trackers>();
-
-[[nodiscard]] auto displayName(QString const& sitename)
+// none without an `Application`, as in a test
+[[nodiscard]] QPixmap findFavicon(std::string_view const sitename)
 {
-    auto name = sitename;
-
-    if (!name.isEmpty()) {
-        name.front() = name.front().toTitleCase();
-    }
-
-    return name;
+    return trApp != nullptr ? trApp->favicon_cache().find(sitename) : QPixmap{};
 }
 
 } // namespace
 
-void FilterBar::refreshTrackers()
+void FilterBar::refreshModeCounts()
 {
-    // NOLINTNEXTLINE(performance-enum-size)
-    enum { ROW_TOTALS = 0, ROW_SEPARATOR, ROW_FIRST_TRACKER };
+    auto const& counts = counts_.mode_counts();
 
-    // update the "All" row
-    auto const num_torrents = torrents_.rowCount();
-    auto* item = tracker_model_->item(ROW_TOTALS);
-    item->setData(num_torrents, FilterBarComboBox::CountRole);
-    item->setData(getCountString(static_cast<size_t>(num_torrents)), FilterBarComboBox::CountStringRole);
-
-    auto update_tracker_item = [](QStandardItem* i, auto const& it) {
-        auto const& [sitename, count] = *it;
-
-        i->setData(displayName(sitename), Qt::DisplayRole);
-        i->setData(sitename, TRACKER_ROLE);
-        i->setData(getCountString(static_cast<size_t>(count)), FilterBarComboBox::CountStringRole);
-        i->setData(trApp->find_favicon(sitename.toStdString()), Qt::DecorationRole);
-        i->setData(static_cast<int>(count), FilterBarComboBox::CountRole);
-
-        return i;
-    };
-
-    // only the distinct sitenames become QStrings
-    auto new_trackers = small::map<QString, int>{};
-    for (auto const& [sitename, count] : tr::app::count_torrents_per_sitename(torrents_.list())) {
-        new_trackers.emplace(Utils::qstringFromUtf8(sitename.sv()), count);
-    }
-    auto old_it = sitename_counts_.cbegin();
-    auto new_it = new_trackers.cbegin();
-    auto const old_end = sitename_counts_.cend();
-    auto const new_end = new_trackers.cend();
-    bool any_added = false;
-    int row = ROW_FIRST_TRACKER;
-
-    while ((old_it != old_end) || (new_it != new_end)) {
-        if ((old_it == old_end) || ((new_it != new_end) && (old_it->first > new_it->first))) {
-            tracker_model_->insertRow(row, update_tracker_item(new QStandardItem{ 1 }, new_it));
-            any_added = true;
-            ++new_it;
-            ++row;
-        } else if ((new_it == new_end) || ((old_it != old_end) && (old_it->first < new_it->first))) {
-            tracker_model_->removeRow(row);
-            ++old_it;
-        } else // update
-        {
-            update_tracker_item(tracker_model_->item(row), new_it);
-            ++old_it;
-            ++new_it;
-            ++row;
+    for (size_t row = 0; row < std::size(FilterCounts::ModeRows); ++row) {
+        if (auto const mode = FilterCounts::ModeRows[row]) {
+            setCount(activity_model_->item(static_cast<int>(row)), counts[static_cast<size_t>(*mode)]);
         }
     }
 
-    if (any_added) // the one added might match our filter...
-    {
-        refreshPref(TR_KEY_filter_trackers);
-    }
-
-    sitename_counts_.swap(new_trackers);
+    setCount(tracker_model_->item(FilterCounts::AllRow), counts[static_cast<size_t>(ShowMode::ShowAll)]);
 }
 
-FilterBarComboBox* FilterBar::createTrackerCombo(QStandardItemModel* model)
+void FilterBar::insertSite(size_t const row)
+{
+    auto const& site = counts_.sites()[row];
+
+    auto* const item = new QStandardItem{ Utils::qstringFromUtf8(site.display_name()) };
+    item->setData(findFavicon(site.sitename.sv()), Qt::DecorationRole);
+    setCount(item, site.count);
+    tracker_model_->insertRow(FilterCounts::tracker_row(row), item);
+}
+
+void FilterBar::refreshSiteCount(size_t const row)
+{
+    setCount(tracker_model_->item(FilterCounts::tracker_row(row)), counts_.sites()[row].count);
+}
+
+void FilterBar::removeSite(size_t const row)
+{
+    tracker_model_->removeRow(FilterCounts::tracker_row(row));
+}
+
+void FilterBar::refreshFavicon(std::string_view const sitename)
+{
+    if (auto const row = counts_.site_row(sitename); row) {
+        tracker_model_->item(FilterCounts::tracker_row(*row))->setData(findFavicon(sitename), Qt::DecorationRole);
+    }
+}
+
+void FilterBar::selectSite()
+{
+    tracker_combo_->setCurrentIndex(counts_.selected_tracker_row());
+}
+
+void FilterBar::selectMode()
+{
+    activity_combo_->setCurrentIndex(counts_.selected_mode_row());
+}
+
+void FilterBar::refreshText()
+{
+    line_edit_->setText(Utils::qstringFromUtf8(counts_.text()));
+}
+
+FilterBarComboBox* FilterBar::createTrackerCombo(QStandardItemModel* const model)
 {
     auto* c = new FilterBarComboBox{ this };
     auto* delegate = new FilterBarComboBoxDelegate{ this, c };
     c->setItemDelegate(delegate);
 
-    auto* row = new QStandardItem{ tr("All") };
-    row->setData(QString{}, TRACKER_ROLE);
-    int const count = torrents_.rowCount();
-    row->setData(count, FilterBarComboBox::CountRole);
-    row->setData(getCountString(static_cast<size_t>(count)), FilterBarComboBox::CountStringRole);
-    model->appendRow(row);
+    model->appendRow(new QStandardItem{ tr("All") });
 
     model->appendRow(new QStandardItem{}); // separator
-    FilterBarComboBoxDelegate::setSeparator(model, model->index(1, 0));
+    FilterBarComboBoxDelegate::setSeparator(model, model->index(model->rowCount() - 1, 0));
 
     c->setModel(model);
     return c;
@@ -181,12 +175,10 @@ FilterBarComboBox* FilterBar::createTrackerCombo(QStandardItemModel* model)
 ****
 ***/
 
-FilterBar::FilterBar(Prefs& prefs, TorrentModel const& torrents, QWidget* parent)
+FilterBar::FilterBar(Prefs& prefs, tr::app::TorrentList& torrents, QWidget* parent)
     : QWidget{ parent }
-    , prefs_{ prefs }
-    , torrents_{ torrents }
+    , counts_{ torrents, prefs, timer_maker_ }
     , count_label_{ new QLabel{ tr("&Show:"), this } }
-    , is_bootstrapping_{ true }
 {
     auto* h = new QHBoxLayout{ this };
     h->setContentsMargins(3, 3, 3, 3);
@@ -201,27 +193,35 @@ FilterBar::FilterBar(Prefs& prefs, TorrentModel const& torrents, QWidget* parent
     line_edit_->setClearButtonEnabled(true);
     line_edit_->setPlaceholderText(tr("Search…"));
     line_edit_->setMaximumWidth(250);
-    connect(line_edit_, &QLineEdit::textChanged, this, &FilterBar::onTextChanged);
+    connect(line_edit_, &QLineEdit::textChanged, this, [this](QString const& text) { counts_.set_text(text.toStdString()); });
+    connect(activity_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int const row) {
+        counts_.select_mode_row(row);
+    });
+    connect(tracker_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int const row) {
+        counts_.select_tracker_row(row);
+    });
 
-    // listen for changes from the other players
-    connect(&prefs_, qOverload<tr_quark>(&Prefs::changed), this, &FilterBar::refreshPref);
-    connect(activity_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this, &FilterBar::onActivityIndexChanged);
-    connect(tracker_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this, &FilterBar::onTrackerIndexChanged);
-    connect(&torrents_, &TorrentModel::modelReset, this, &FilterBar::recountAllSoon);
-    connect(&torrents_, &TorrentModel::rowsInserted, this, &FilterBar::recountAllSoon);
-    connect(&torrents_, &TorrentModel::rowsRemoved, this, &FilterBar::recountAllSoon);
-    connect(&torrents_, &TorrentModel::torrentsChanged, this, &FilterBar::onTorrentsChanged);
-    connect(&recount_timer_, &QTimer::timeout, this, &FilterBar::recount);
-    connect(&text_timer_, &QTimer::timeout, this, &FilterBar::applyText);
-    connect(trApp, &Application::faviconsChanged, this, &FilterBar::recountTrackersSoon);
+    if (trApp != nullptr) {
+        favicon_connection_ = trApp->favicon_cache().site_answered.connect_scoped(&FilterBar::refreshFavicon, this);
+    }
 
-    recountAllSoon();
-    is_bootstrapping_ = false; // NOLINT cppcoreguidelines-prefer-member-initializer
+    counts_connections_ = {
+        counts_.mode_counts_changed.connect_scoped(&FilterBar::refreshModeCounts, this),
+        counts_.site_inserted.connect_scoped(&FilterBar::insertSite, this),
+        counts_.site_changed.connect_scoped(&FilterBar::refreshSiteCount, this),
+        counts_.site_removed.connect_scoped(&FilterBar::removeSite, this),
+        counts_.selected_site_changed.connect_scoped(&FilterBar::selectSite, this),
+        counts_.selected_mode_changed.connect_scoped(&FilterBar::selectMode, this),
+        counts_.text_changed.connect_scoped(&FilterBar::refreshText, this),
+    };
 
     // initialize our state
-    for (tr_quark const key : { TR_KEY_show_mode, TR_KEY_filter_trackers }) {
-        refreshPref(key);
+    refreshModeCounts();
+    for (size_t row = 0, n = std::size(counts_.sites()); row < n; ++row) {
+        insertSite(row);
     }
+    selectSite();
+    selectMode();
 }
 
 /***
@@ -230,147 +230,5 @@ FilterBar::FilterBar(Prefs& prefs, TorrentModel const& torrents, QWidget* parent
 
 void FilterBar::clear()
 {
-    activity_combo_->setCurrentIndex(0);
-    tracker_combo_->setCurrentIndex(0);
-    line_edit_->clear();
-}
-
-/***
-****
-***/
-
-void FilterBar::refreshPref(tr_quark key)
-{
-    switch (key) {
-    case TR_KEY_show_mode:
-        {
-            auto const show_mode = prefs_.get<ShowMode>(key);
-            QAbstractItemModel const* const model = activity_combo_->model();
-            // match()'s default flags compare the values as strings,
-            // and Qt 5 cannot stringify a ShowMode.
-            QModelIndexList indices = model->match(
-                model->index(0, 0),
-                ACTIVITY_ROLE,
-                QVariant::fromValue(show_mode),
-                1,
-                Qt::MatchExactly);
-            activity_combo_->setCurrentIndex(indices.isEmpty() ? 0 : indices.first().row());
-            break;
-        }
-
-    case TR_KEY_filter_trackers:
-        {
-            auto const sitename = prefs_.get<QString>(key);
-            auto const start = tracker_model_->index(0, 0);
-            auto const indices = tracker_model_->match(start, TRACKER_ROLE, sitename, 1, Qt::MatchExactly);
-
-            if (!indices.isEmpty()) {
-                tracker_combo_->setCurrentIndex(indices.first().row());
-            } else // hm, we don't seem to have this tracker anymore...
-            {
-                bool const is_bootstrapping = tracker_model_->rowCount() <= 2;
-
-                if (!is_bootstrapping) {
-                    prefs_.set(key, QString{});
-                }
-            }
-
-            break;
-        }
-
-    default:
-        break;
-    }
-}
-
-void FilterBar::onTorrentsChanged(std::span<tr_torrent_id_t const> const ids, tr::app::TorrentFieldSet const& changed_fields)
-{
-    Q_UNUSED(ids)
-
-    if ((changed_fields & TrackerFields).any()) {
-        recountTrackersSoon();
-    }
-
-    if ((changed_fields & tr::app::show_mode_fields()).any()) {
-        recountActivitySoon();
-    }
-}
-
-void FilterBar::onTextChanged(QString const& str)
-{
-    if (is_bootstrapping_) {
-        return;
-    }
-
-    // the user probably hit the 'clear' button
-    if (str.trimmed().isEmpty()) {
-        text_timer_.stop();
-        applyText();
-        return;
-    }
-
-    // the user is probably still typing
-    if (!text_timer_.isActive()) {
-        text_timer_.setSingleShot(true);
-        text_timer_.start(500);
-    }
-}
-
-void FilterBar::applyText()
-{
-    prefs_.set(TR_KEY_filter_text, line_edit_->text().trimmed());
-}
-
-void FilterBar::onTrackerIndexChanged(int i)
-{
-    if (!is_bootstrapping_) {
-        auto const sitename = tracker_combo_->itemData(i, TRACKER_ROLE).toString();
-        prefs_.set(TR_KEY_filter_trackers, sitename);
-    }
-}
-
-void FilterBar::onActivityIndexChanged(int i)
-{
-    if (!is_bootstrapping_) {
-        auto const show_mode = activity_combo_->itemData(i, ACTIVITY_ROLE).value<ShowMode>();
-        prefs_.set(TR_KEY_show_mode, show_mode);
-    }
-}
-
-/***
-****
-***/
-
-void FilterBar::recountSoon(Pending const& fields)
-{
-    pending_ |= fields;
-
-    if (!recount_timer_.isActive()) {
-        recount_timer_.setSingleShot(true);
-        recount_timer_.start(800);
-    }
-}
-
-void FilterBar::recount()
-{
-    QAbstractItemModel* model = activity_combo_->model();
-
-    decltype(pending_) pending = {};
-    std::swap(pending_, pending);
-
-    if (pending[ACTIVITY]) {
-        auto const torrents_per_mode = tr::app::count_torrents_per_mode(torrents_.list());
-
-        for (int row = 0, n = model->rowCount(); row < n; ++row) {
-            auto const index = model->index(row, 0);
-            auto const show_mode = index.data(ACTIVITY_ROLE).value<ShowMode>();
-            auto const count = torrents_per_mode[static_cast<int>(show_mode)];
-            model->setData(index, count, FilterBarComboBox::CountRole);
-            model->setData(index, getCountString(count), FilterBarComboBox::CountStringRole);
-        }
-    }
-
-    if (pending[TRACKERS]) {
-        refreshTrackers();
-    }
+    counts_.clear_filters();
 }

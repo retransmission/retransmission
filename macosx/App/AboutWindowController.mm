@@ -88,7 +88,7 @@ static AboutWindowController* fAboutBoxInstance = nil;
     iconView.translatesAutoresizingMaskIntoConstraints = NO;
     [contentView addSubview:iconView];
 
-    NSTextField* titleField = [NSTextField labelWithString:@TR_PROJ_APPNAME_CAPITALIZED];
+    NSTextField* titleField = [NSTextField labelWithString:@TR_PROJ_APPNAME_TITLECASE];
     titleField.font = [NSFont systemFontOfSize:24 weight:NSFontWeightBold];
     titleField.selectable = YES;
     titleField.focusRingType = NSFocusRingTypeNone;

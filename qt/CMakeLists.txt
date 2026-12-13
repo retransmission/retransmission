@@ -19,11 +19,8 @@ target_sources(${TR_NAME}-qt-lib
         DetailsDialog.h
         DirMonitor.cc
         DirMonitor.h
-        FaviconCache.cc
         FileTreeDelegate.cc
         FileTreeDelegate.h
-        FileTreeItem.cc
-        FileTreeItem.h
         FileTreeModel.cc
         FileTreeModel.h
         FileTreeView.cc
@@ -53,6 +50,7 @@ target_sources(${TR_NAME}-qt-lib
         NativeIcon.h
         OptionsDialog.cc
         OptionsDialog.h
+        OptionSpinBox.h
         PathButton.cc
         PathButton.h
         Prefs.h
@@ -90,14 +88,8 @@ target_sources(${TR_NAME}-qt-lib
         TrackerDelegate.h
         TrackerModel.cc
         TrackerModel.h
-        TrackerModelFilter.cc
-        TrackerModelFilter.h
-        Transports.h
         TrFormat.cc
         TrFormat.h
-        TrQtInit.cc
-        TrQtInit.h
-        Typedefs.h
         UserMetaType.h
         Utils.cc
         Utils.h

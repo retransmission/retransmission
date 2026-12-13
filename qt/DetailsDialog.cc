@@ -6,27 +6,25 @@
 #include "DetailsDialog.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <ctime>
-#include <functional>
 #include <initializer_list>
-#include <iterator> // std::back_inserter()
-#include <map>
-#include <memory>
-#include <ranges>
-#include <set>
+#include <limits>
+#include <optional>
 #include <span>
-#include <type_traits>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <variant>
+#include <vector>
 
 #include <fmt/format.h>
-#include <fmt/ranges.h> // fmt::join()
 
+#include <QtCore/QCoreApplication> // Q_DECLARE_TR_FUNCTIONS
 #include <QtCore/QDateTime>
-#include <QtCore/QFile>
 #include <QtCore/QItemSelectionModel>
 #include <QtCore/QList>
-#include <QtCore/QRegularExpression>
 #include <QtCore/QSignalBlocker>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
@@ -36,36 +34,39 @@
 #include <QtGui/QFontMetrics>
 #include <QtGui/QResizeEvent>
 
+#include <QtWidgets/QDialogButtonBox>
 #include <QtWidgets/QHeaderView>
-#include <QtWidgets/QInputDialog>
 #include <QtWidgets/QLabel>
-#include <QtWidgets/QMessageBox>
+#include <QtWidgets/QLineEdit>
+#include <QtWidgets/QPlainTextEdit>
 #include <QtWidgets/QStyle>
 #include <QtWidgets/QTreeWidgetItem>
 
 #include <libtransmission/announce-list.h>
 #include <libtransmission/quark.h>
-#include <libtransmission/shared-string.h>
 #include <libtransmission/types.h>
 #include <libtransmission/values.h>
 
+#include <libtransmission-app/open-path.h>
+#include <libtransmission-app/option-field.h>
 #include <libtransmission-app/peer-list.h>
+#include <libtransmission-app/rpc-client.h>
+#include <libtransmission-app/torrent-info.h>
 #include <libtransmission-app/torrent.h>
-#include <libtransmission-app/uniform-value.h>
+#include <libtransmission-app/tracker-edits.h>
 
 #include "BaseDialog.h"
 #include "ColumnResizer.h"
 #include "Formatter.h"
 #include "NativeIcon.h"
+#include "OptionSpinBox.h"
 #include "Prefs.h"
 #include "Session.h"
 #include "Speed.h"
 #include "SqueezeLabel.h"
 #include "TorrentDelegate.h"
-#include "TorrentModel.h"
 #include "TrackerDelegate.h"
 #include "TrackerModel.h"
-#include "TrackerModelFilter.h"
 #include "TrFormat.h"
 #include "ui_TrackersDialog.h"
 #include "Utils.h"
@@ -74,59 +75,97 @@ using tr::app::PeerColumn;
 using tr::app::PeerFlag;
 using tr::app::PeerListItem;
 using tr::app::Torrent;
-using tr::app::uniform_value;
 
 // ---
 
 namespace
 {
 
+using tr::app::TrackerTextForm;
+
+// Takes trackers as text: new URLs to add, or a torrent's list to edit. Stays open until
+// the session takes the edit, so a bad line or a refused edit can be fixed.
 class TrackersDialog : public BaseDialog
 {
-    Q_OBJECT
+    // its words are the details dialog's
+    Q_DECLARE_TR_FUNCTIONS(DetailsDialog)
 
 public:
-    explicit TrackersDialog(QString const& tracker_list, QWidget* parent = nullptr)
+    // Add for `torrents`, or Edit for the one in it. Deletes itself when closed.
+    TrackersDialog(
+        Session& session,
+        TrackerTextForm::Mode const mode,
+        std::span<tr::app::Torrent const* const> const torrents,
+        QWidget* const parent)
         : BaseDialog{ parent }
+        , form_{ session, mode, torrents }
+        , done_connection_{ form_.done().connect_scoped(&TrackersDialog::onDone, this) }
+        , stopped_connection_{ session.stopped.connect_scoped([this] { close(); }) }
     {
         ui_.setupUi(this);
-        ui_.trackerList->setPlainText(tracker_list);
+        setAttribute(Qt::WA_DeleteOnClose);
+
+        if (mode == TrackerTextForm::Mode::Edit) {
+            auto const& torrent = *torrents.front();
+            setWindowTitle(TR_FORMAT("{torrent_name} - Edit Trackers", fmt::arg("torrent_name", torrent.name())));
+            ui_.trackerList->setPlainText(Utils::qstringFromUtf8(torrent.tracker_list().sv()));
+        } else {
+            setWindowTitle(tr("Add URL(s)"));
+            // each added tracker gets a tier of its own, so the tier hints don't apply
+            ui_.backupLabel->setText(tr("Add tracker announce URLs, one per line:"));
+            ui_.primaryLabel->hide();
+        }
+
         connect(ui_.dialogButtons, &QDialogButtonBox::clicked, this, &TrackersDialog::onButtonBoxClicked);
     }
 
-signals:
-    void trackerListEdited(QString /*tracker_list*/);
-
-private slots:
-    void onButtonBoxClicked(QAbstractButton* button)
+private:
+    void onButtonBoxClicked(QAbstractButton* const button)
     {
-        if (ui_.dialogButtons->standardButton(button) == QDialogButtonBox::Ok) {
-            emit trackerListEdited(ui_.trackerList->toPlainText());
+        if (ui_.dialogButtons->standardButton(button) != QDialogButtonBox::Ok) {
+            close();
+            return;
         }
 
-        close();
+        auto const submitted = form_.submit(ui_.trackerList->toPlainText().toStdString());
+        if (auto const* const error = std::get_if<tr_announce_list::ParseError>(&submitted); error != nullptr) {
+            Utils::showTrackerTextError(ui_.trackerList, *error);
+            return;
+        }
+
+        switch (std::get<TrackerTextForm::Submitted>(submitted)) {
+        case TrackerTextForm::Submitted::Sent:
+            setEnabled(false);
+            break;
+
+        case TrackerTextForm::Submitted::NothingNew:
+            Utils::showError(this, tr("No new URLs found."));
+            break;
+
+        case TrackerTextForm::Submitted::Unchanged:
+            close();
+            break;
+        }
     }
 
-private:
+    void onDone(std::optional<tr::app::RequestError> const& error)
+    {
+        setEnabled(true);
+
+        if (error) {
+            Utils::showError(this, tr("Couldn't save the tracker list"), Session::errorText(*error));
+        } else {
+            close();
+        }
+    }
+
     Ui::TrackersDialog ui_{};
+    TrackerTextForm form_;
+    sigslot::scoped_connection done_connection_;
+    sigslot::scoped_connection stopped_connection_; // closes the dialog: an edit is for this session's torrents
 };
 
-[[nodiscard]] constexpr tr_quark priorityKey(int priority)
-{
-    switch (priority) {
-    case TR_PRI_LOW:
-        return TR_KEY_priority_low;
-
-    case TR_PRI_HIGH:
-        return TR_KEY_priority_high;
-
-    default:
-        return TR_KEY_priority_normal;
-    }
-}
-
 int constexpr DebounceIntervalMSec = 100;
-int constexpr RefreshIntervalMSec = 4000;
 
 // the peers view's index for `column`
 [[nodiscard]] constexpr int col(PeerColumn const column) noexcept
@@ -152,12 +191,12 @@ void setIfIdle(QComboBox* const box, int const index)
     }
 }
 
-template<typename SpinBox, typename Value>
-void setIfIdle(SpinBox* const spin, Value const value)
+// A spin box sends only what its `commit()` returns, so it needs no blocker.
+template<typename SpinBox>
+void setIfIdle(SpinBox* const spin, tr::app::OptionNumber<typename SpinBox::Value> const& number)
 {
     if (!spin->hasFocus()) {
-        auto const blocker = QSignalBlocker{ spin };
-        spin->setValue(value);
+        spin->setNumber(number);
     }
 }
 
@@ -238,6 +277,19 @@ void setCheck(QCheckBox* const check, std::optional<bool> const value, QWidget* 
     return lines.join(QLatin1Char('\n'));
 }
 
+// `t` as a local date and time, or nullopt for 0 or a time that QDateTime cannot hold.
+// Qt 5's `fromSecsSinceEpoch()` multiplies by 1000 unchecked, so huge times are rejected first.
+[[nodiscard]] std::optional<QString> dateTimeString(time_t const t)
+{
+    if (t > 0 && std::cmp_less_equal(t, std::numeric_limits<qint64>::max() / 1000)) {
+        if (auto const dt = QDateTime::fromSecsSinceEpoch(t); dt.isValid()) {
+            return dt.toString();
+        }
+    }
+
+    return {};
+}
+
 } // namespace
 
 // ---
@@ -294,36 +346,61 @@ public:
 private:
     void refreshCells()
     {
-        auto const& peer = item_.peer();
-        auto const progress = item_.progress();
+        auto const cells = item_.cells();
+        auto const speed_text = [](std::optional<tr::Values::Speed> const& speed) {
+            return speed ? Speed{ *speed }.toQstring() : QString{};
+        };
+        auto const count_text = [](std::optional<size_t> const count) {
+            return count ? QString::number(*count) : QString{};
+        };
 
-        setText(col(PeerColumn::UploadSpeed), peer.rate_to_peer.is_zero() ? QString{} : Speed{ peer.rate_to_peer }.toQstring());
-        setText(
-            col(PeerColumn::UploadRequests),
-            peer.active_reqs_to_client > 0 ? QString::number(peer.active_reqs_to_client) : QString{});
-        setText(
-            col(PeerColumn::DownloadSpeed),
-            peer.rate_to_client.is_zero() ? QString{} : Speed{ peer.rate_to_client }.toQstring());
-        setText(
-            col(PeerColumn::DownloadRequests),
-            peer.active_reqs_to_peer > 0 ? QString::number(peer.active_reqs_to_peer) : QString{});
-        setText(
-            col(PeerColumn::Progress),
-            progress != tr::Values::Percent{} ? Formatter::percentToString(progress) : QString{});
-        setText(col(PeerColumn::Flags), Utils::qstringFromUtf8(peer.flags));
+        setText(col(PeerColumn::UploadSpeed), speed_text(cells.upload_speed));
+        setText(col(PeerColumn::UploadRequests), count_text(cells.upload_requests));
+        setText(col(PeerColumn::DownloadSpeed), speed_text(cells.download_speed));
+        setText(col(PeerColumn::DownloadRequests), count_text(cells.download_requests));
+        setText(col(PeerColumn::Progress), cells.progress ? Formatter::percentToString(*cells.progress) : QString{});
+        setText(col(PeerColumn::Flags), Utils::qstringFromUtf8(item_.peer().flags));
     }
 };
+
+namespace
+{
+[[nodiscard]] QString peerColumnTitle(PeerColumn const column)
+{
+    switch (column) {
+    case PeerColumn::Encrypted:
+        return {};
+    case PeerColumn::UploadSpeed:
+        return DetailsDialog::tr("Up");
+    case PeerColumn::UploadRequests:
+        return DetailsDialog::tr("Up Reqs");
+    case PeerColumn::DownloadSpeed:
+        return DetailsDialog::tr("Down");
+    case PeerColumn::DownloadRequests:
+        return DetailsDialog::tr("Dn Reqs");
+    case PeerColumn::Progress:
+        return DetailsDialog::tr("%");
+    case PeerColumn::Flags:
+        return DetailsDialog::tr("Flags");
+    case PeerColumn::Address:
+        return DetailsDialog::tr("Address");
+    case PeerColumn::Client:
+        return DetailsDialog::tr("Client");
+    }
+
+    return {};
+}
+} // namespace
 
 // ---
 
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
 int DetailsDialog::prev_tab_index = 0;
 
-DetailsDialog::DetailsDialog(Session& session, Prefs& prefs, TorrentModel const& model, QWidget* parent)
+DetailsDialog::DetailsDialog(Session& session, Prefs& prefs, QWidget* parent)
     : BaseDialog{ parent }
     , session_{ session }
     , prefs_{ prefs }
-    , model_{ model }
 {
     ui_.setupUi(this);
 
@@ -334,29 +411,29 @@ DetailsDialog::DetailsDialog(Session& session, Prefs& prefs, TorrentModel const&
     initOptionsTab();
 
     ui_.tabs->setCurrentIndex(prev_tab_index);
+    showCurrentTab();
+    connect(ui_.tabs, &QTabWidget::currentChanged, this, &DetailsDialog::showCurrentTab);
 
     resize(prefs_.get<int>(TR_KEY_details_window_width), prefs_.get<int>(TR_KEY_details_window_height));
 
-    for (tr_quark const key : { TR_KEY_show_tracker_scrapes, TR_KEY_show_backup_trackers, TR_KEY_show_extra_peer_details }) {
+    for (tr_quark const key : { TR_KEY_show_tracker_scrapes, TR_KEY_show_extra_peer_details }) {
         refreshPref(key);
     }
 
-    connect(&model_, &TorrentModel::torrentsChanged, this, &DetailsDialog::onTorrentsChanged);
-    connect(&model_, &TorrentModel::torrentsEdited, this, &DetailsDialog::onTorrentsEdited);
     connect(&prefs_, qOverload<tr_quark>(&Prefs::changed), this, &DetailsDialog::refreshPref);
-    set_done_connection_ = session_.torrent_set_done.connect_scoped(&DetailsDialog::onTorrentSetDone, this);
-
-    // call refreshModel periodically
-    connect(&model_timer_, &QTimer::timeout, this, &DetailsDialog::refreshModel);
-    model_timer_.start(RefreshIntervalMSec);
-    refreshModel();
+    details_changed_connection_ = details_.changed.connect_scoped(
+        [this](tr::app::DetailsParts const& parts) { scheduleRefreshUI(parts); });
+    // The ids name torrents in this session only. The torrent list is empty by then,
+    // so closing sends no labels edit.
+    stopped_connection_ = session_.stopped.connect_scoped([this] { close(); });
 
     // set up the debounce timer
-    connect(&ui_debounce_timer_, &QTimer::timeout, this, &DetailsDialog::refreshUI);
+    connect(&ui_debounce_timer_, &QTimer::timeout, this, [this] { refreshUI(std::exchange(pending_parts_, {})); });
     ui_debounce_timer_.setSingleShot(true);
 
-    // set labels
-    connect(ui_.dialogButtons, &QDialogButtonBox::clicked, this, &DetailsDialog::onButtonBoxClicked);
+    // a typed labels edit saves on Enter, on focus-out, and on close
+    connect(ui_.labelsLineEdit, &QLineEdit::editingFinished, this, &DetailsDialog::commitLabels);
+    connect(this, &QDialog::finished, this, &DetailsDialog::commitLabels);
 }
 
 DetailsDialog::~DetailsDialog()
@@ -375,28 +452,29 @@ void DetailsDialog::resizeEvent(QResizeEvent* event)
 
 void DetailsDialog::setIds(tr::app::TorrentList::Ids ids)
 {
-    if (ids != ids_) {
-        ui_.filesView->clear();
-
-        ids_ = std::move(ids);
-        session_.refresh_torrents(ids_, tr::app::TorrentKeySet::DetailAll);
-        labels_need_refresh_ = true;
-
-        refreshUI();
+    if (!details_.set_ids(std::move(ids), labels_field_, ui_.labelsLineEdit->text().toStdString())) {
+        return;
     }
+
+    ui_.filesView->clear();
+    refreshLabels();
+    comment_text_.reset();
+
+    refreshUI(tr::app::DetailsParts::all());
 }
 
 void DetailsDialog::refreshPref(tr_quark const key)
 {
     if (key == TR_KEY_show_tracker_scrapes) {
-        auto* selection_model = ui_.trackersView->selectionModel();
         tracker_delegate_->setShowMore(prefs_.get<bool>(key));
-        selection_model->clear();
+
+        // `reset()` re-lays out the rows for their new height, and clears the selection
+        auto* const selection_model = ui_.trackersView->selectionModel();
+        auto const selection = selection_model->selection();
+        auto const current = selection_model->currentIndex();
         ui_.trackersView->reset();
-        selection_model->select(selection_model->selection(), QItemSelectionModel::Select);
-        selection_model->setCurrentIndex(selection_model->currentIndex(), QItemSelectionModel::NoUpdate);
-    } else if (key == TR_KEY_show_backup_trackers) {
-        tracker_filter_->setShowBackupTrackers(prefs_.get<bool>(key));
+        selection_model->select(selection, QItemSelectionModel::Select);
+        selection_model->setCurrentIndex(current, QItemSelectionModel::NoUpdate);
     } else if (key == TR_KEY_show_extra_peer_details) {
         bool const show = prefs_.get<bool>(key);
         for (auto const column : tr::app::PeerColumns) {
@@ -415,461 +493,391 @@ void DetailsDialog::bindPrefCheckBox(QAbstractButton* const check, tr_quark cons
 
 // ---
 
-void DetailsDialog::refreshModel()
+void DetailsDialog::showCurrentTab()
 {
-    session_.refresh_torrents(ids_, tr::app::TorrentKeySet::DetailStats);
+    using tr::app::DetailsPart;
+
+    auto const tab_parts = std::array{
+        std::pair{ ui_.infoTab, DetailsPart::Info },         std::pair{ ui_.peersTab, DetailsPart::Peers },
+        std::pair{ ui_.trackersTab, DetailsPart::Trackers }, std::pair{ ui_.filesTab, DetailsPart::Files },
+        std::pair{ ui_.optionsTab, DetailsPart::Options },
+    };
+    for (auto const& [tab, part] : tab_parts) {
+        if (tab == ui_.tabs->currentWidget()) {
+            details_.show_part(part);
+        }
+    }
 }
 
-void DetailsDialog::onTorrentsEdited(std::span<tr_torrent_id_t const> const ids)
+void DetailsDialog::scheduleRefreshUI(tr::app::DetailsParts const& parts)
 {
-    // refresh the edited torrents that are on display here
-    auto interesting_ids = tr::app::TorrentList::Ids{};
-    std::ranges::set_intersection(ids_, ids, std::back_inserter(interesting_ids));
-    session_.refresh_torrents(std::move(interesting_ids), tr::app::TorrentKeySet::DetailInfo);
-}
-
-void DetailsDialog::scheduleRefreshUI()
-{
+    pending_parts_ |= parts;
     if (!ui_debounce_timer_.isActive()) {
         ui_debounce_timer_.start(DebounceIntervalMSec);
     }
 }
 
-void DetailsDialog::onTorrentsChanged(std::span<tr_torrent_id_t const> const ids, tr::app::TorrentFieldSet const& /*fields*/)
+void DetailsDialog::commitLabels()
 {
-    if (std::ranges::any_of(ids_, [&ids](auto const id) { return std::ranges::binary_search(ids, id); })) {
-        scheduleRefreshUI();
-    }
+    details_.set_labels(labels_field_, ui_.labelsLineEdit->text().toStdString());
 }
 
-void DetailsDialog::onTorrentSetDone(tr::app::Session::Tag const tag, tr::app::Session::SetResult const& /*result*/)
+// Filled when the torrents are first shown, so no poll overwrites what the user types.
+void DetailsDialog::refreshLabels()
 {
-    // The Session re-fetched before firing. canEdit() held refreshUI() back, so start it here:
-    // a set that changed nothing fires no `torrentsChanged` to do it.
-    if (pending_changes_tags_.erase(tag) > 0 && canEdit()) {
-        scheduleRefreshUI();
-    }
-}
-
-void DetailsDialog::onButtonBoxClicked(QAbstractButton* const button)
-{
-    if (ui_.dialogButtons->standardButton(button) != QDialogButtonBox::Close) {
-        return;
-    }
-
-    if (ui_.labelsTextEdit->isReadOnly()) { // no edits could have been made
-        return;
-    }
-
-    auto const labels_text = ui_.labelsTextEdit->toPlainText().trimmed();
-
-    if (labels_text == labels_baseline_) { // no edits have been made
-        return;
-    }
-
-    static auto const Separators = QRegularExpression{ QStringLiteral("[,;]\\s*") };
-    torrentSet(TR_KEY_labels, labels_text.split(Separators, Qt::SkipEmptyParts));
-}
-
-void DetailsDialog::refreshUI()
-{
-    auto const none = tr("None");
     auto const mixed = tr("Mixed");
-    auto const now = time(nullptr);
 
-    // build a list of torrents
-    auto torrents = QList<Torrent const*>{};
-    for (auto const id : ids_) {
-        if (auto const* const tor = model_.list().find(id); tor != nullptr) {
-            torrents << tor;
-        }
+    labels_field_.show(details_.labels());
+    ui_.labelsLineEdit->setText(Utils::qstringFromUtf8(labels_field_.text()));
+    ui_.labelsLineEdit->setPlaceholderText(labels_field_.mixed() ? mixed : tr("None"));
+    ui_.labelsLineEdit->setAccessibleDescription(labels_field_.mixed() ? mixed : QString{});
+    ui_.labelsLineEdit->setReadOnly(!labels_field_.editable());
+    ui_.labelsLineEdit->setEnabled(!labels_field_.mixed());
+}
+
+void DetailsDialog::refreshUI(tr::app::DetailsParts const& parts)
+{
+    using tr::app::DetailsPart;
+
+    auto const torrents = details_.torrents();
+
+    if (parts.contains(DetailsPart::Title)) {
+        refreshTitle(torrents);
     }
 
-    // `getter` totalled over every torrent
-    auto const sum = [&torrents](auto const getter) {
-        auto total = std::decay_t<std::invoke_result_t<decltype(getter), Torrent const&>>{};
-
-        for (Torrent const* const tor : torrents) {
-            total += std::invoke(getter, *tor);
-        }
-
-        return total;
-    };
-
-    ///
-    ///  activity tab
-    ///
-
-    // stateValueLabel
-    auto string = QString{};
-    if (torrents.empty()) {
-        string = none;
-    } else if (auto const activity = uniform_value(torrents, &Torrent::activity); !activity) {
-        string = mixed;
-    } else if (*activity != TR_STATUS_STOPPED) {
-        string = TorrentDelegate::activityString(*torrents.front());
-    } else if (std::ranges::all_of(torrents, &Torrent::is_finished)) {
-        string = tr("Seeding complete");
-    } else {
-        string = tr("Paused");
+    if (parts.contains(DetailsPart::Info)) {
+        refreshInfo(torrents);
     }
 
-    ui_.stateValueLabel->setText(string);
-    auto const state_string = string;
-
-    // haveValueLabel
-    uint64_t size_when_done = 0;
-    uint64_t available = 0;
-
-    if (torrents.empty()) {
-        string = none;
-    } else {
-        uint64_t left_until_done = 0;
-        uint64_t have_verified = 0;
-        uint64_t have_unverified = 0;
-
-        for (Torrent const* const tor : torrents) {
-            if (tor->has_metadata()) {
-                have_unverified += tor->have_unchecked().base_quantity();
-                have_verified += tor->have_valid().base_quantity();
-                size_when_done += tor->size_when_done().base_quantity();
-                left_until_done += tor->left_until_done().base_quantity();
-                available += tor->size_when_done().base_quantity() - tor->left_until_done().base_quantity() +
-                    tor->desired_available().base_quantity();
-            }
-        }
-
-        auto const pct = tr::Values::Percent{ size_when_done - left_until_done, size_when_done }.to_string();
-        auto const size_when_done_str = Formatter::storageToString(size_when_done);
-
-        if (have_unverified == 0U && left_until_done == 0U) {
-            //: Text following the "Have:" label in torrent properties dialog;
-            //: {current_size} is amount of downloaded and verified data
-            string = TR_FORMAT("{current_size} (100%)", fmt::arg("current_size", Formatter::storageToString(have_verified)));
-        } else if (have_unverified == 0U) {
-            //: Text following the "Have:" label in torrent properties dialog;
-            //: {current_size} is amount of downloaded and verified data,
-            //: {complete_size} is overall size of torrent data,
-            //: {percent_done} is percentage ({current_size}/{complete_size}*100)
-            string = TR_FORMAT(
-                "{current_size} of {complete_size} ({percent_done}%)",
-                fmt::arg("current_size", Formatter::storageToString(have_verified)),
-                fmt::arg("complete_size", size_when_done_str),
-                fmt::arg("percent_done", pct));
-        } else {
-            //: Text following the "Have:" label in torrent properties dialog;
-            //: {current_size} is amount of downloaded data (both verified and unverified),
-            //: {complete_size} is overall size of torrent data,
-            //: {percent_done} is percentage ({current_size}/{complete_size}*100),
-            //: {unverified_size} is amount of downloaded but not yet verified data
-            string = TR_FORMAT(
-                "{current_size} of {complete_size} ({percent_done}%), {unverified_size} Unverified",
-                fmt::arg("current_size", Formatter::storageToString(have_verified + have_unverified)),
-                fmt::arg("complete_size", size_when_done_str),
-                fmt::arg("percent_done", pct),
-                fmt::arg("unverified_size", Formatter::storageToString(have_unverified)));
-        }
+    if (parts.contains(DetailsPart::Options)) {
+        refreshOptions(torrents);
     }
 
-    ui_.haveValueLabel->setText(string);
-
-    // availabilityValueLabel
-    if (torrents.empty() || size_when_done == 0) {
-        string = none;
-    } else {
-        string = TR_FORMAT("{percent}%", fmt::arg("percent", tr::Values::Percent{ available, size_when_done }.to_string()));
+    if (parts.contains(DetailsPart::Trackers)) {
+        trackers_.refresh();
+        refreshTrackerButtons();
     }
 
-    ui_.availabilityValueLabel->setText(string);
-
-    // downloadedValueLabel
-    if (torrents.empty()) {
-        string = none;
-    } else {
-        auto const downloaded_str = Formatter::storageToString(sum(&Torrent::downloaded_ever).base_quantity());
-
-        if (auto const failed = sum(&Torrent::corrupt_ever); !failed.is_zero()) {
-            string = TR_FORMAT(
-                "{downloaded_size} (+{discarded_size} discarded after failed checksum)",
-                fmt::arg("downloaded_size", downloaded_str),
-                fmt::arg("discarded_size", Formatter::storageToString(failed.base_quantity())));
-        } else {
-            string = downloaded_str;
-        }
+    if (parts.contains(DetailsPart::Peers)) {
+        refreshPeers(torrents);
     }
 
-    ui_.downloadedValueLabel->setText(string);
-
-    // uploadedValueLabel
-    if (torrents.empty()) {
-        string = none;
-    } else {
-        auto const uploaded = sum(&Torrent::uploaded_ever).base_quantity();
-        string = TR_FORMAT(
-            "{uploaded_size} (Ratio: {ratio})",
-            fmt::arg("uploaded_size", Formatter::storageToString(uploaded)),
-            fmt::arg("ratio", tr::Values::Ratio{ uploaded, sum(&Torrent::size_when_done).base_quantity() }.to_string()));
+    if (parts.contains(DetailsPart::Files)) {
+        refreshFiles();
     }
+}
 
-    ui_.uploadedValueLabel->setText(string);
+void DetailsDialog::refreshOptions(std::vector<Torrent const*> const& torrents)
+{
+    // with no torrent shown, an edit would go to none
+    ui_.optionsTab->setEnabled(!std::empty(torrents));
 
-    // runningTimeValueLabel
-    if (torrents.empty()) {
-        string = none;
-    } else if (std::ranges::all_of(torrents, &Torrent::is_paused)) {
-        string = state_string; // paused || finished
-    } else if (auto const started = uniform_value(torrents, &Torrent::start_date); started && *started != 0) {
-        string = Formatter::timeToString(static_cast<int>(std::difftime(now, *started)));
-    } else {
-        string = mixed;
-    }
+    if (auto const opts = details_.options()) {
+        setCheck(ui_.sessionLimitCheck, opts->honors_session_limits);
+        setCheck(ui_.singleDownCheck, opts->download_limited, ui_.singleDownSpin);
+        setCheck(ui_.singleUpCheck, opts->upload_limited, ui_.singleUpSpin);
 
-    ui_.runningTimeValueLabel->setText(string);
-
-    // remainingTimeValueLabel
-    if (torrents.empty()) {
-        string = none;
-    } else if (auto const eta = uniform_value(torrents, &Torrent::eta); !eta) {
-        string = mixed;
-    } else if (*eta < 0) {
-        string = tr("Unknown");
-    } else {
-        string = Formatter::timeToString(static_cast<int>(*eta));
-    }
-
-    ui_.remainingTimeValueLabel->setText(string);
-
-    // lastActivityValueLabel
-    if (torrents.empty()) {
-        string = none;
-    } else {
-        auto const latest = std::ranges::max(torrents, {}, &Torrent::activity_date)->activity_date();
-        auto const seconds = static_cast<int>(std::difftime(now, latest));
-
-        if (latest == 0) {
-            string = none;
-        } else if (seconds < 5) {
-            string = tr("Active now");
-        } else {
-            string = TR_FORMAT("{time_span} ago", fmt::arg("time_span", Formatter::timeToString(seconds)));
-        }
-    }
-
-    ui_.lastActivityValueLabel->setText(string);
-
-    // errorValueLabel
-    if (torrents.empty()) {
-        string = none;
-    } else if (auto const error = uniform_value(torrents, &TorrentDelegate::errorString); !error) {
-        string = mixed;
-    } else {
-        string = error->isEmpty() ? none : *error;
-    }
-
-    ui_.errorValueLabel->setText(string);
-
-    ///
-    /// information tab
-    ///
-
-    // sizeValueLabel
-    if (torrents.empty()) {
-        string = none;
-    } else {
-        auto const pieces = sum(&Torrent::piece_count);
-        auto const size = sum(&Torrent::total_size).base_quantity();
-        auto const piece_size = uniform_value(torrents, &Torrent::piece_size).value_or(0U);
-
-        if (size == 0) {
-            string = none;
-        } else if (piece_size > 0U) {
-            string = TR_FORMAT_N(
-                "{total_size} ({piece_count:L} pieces @ {piece_size})",
-                pieces,
-                fmt::arg("total_size", Formatter::storageToString(size)),
-                fmt::arg("piece_count", pieces),
-                fmt::arg("piece_size", Formatter::memoryToString(piece_size)));
-        } else {
-            string = TR_FORMAT_N(
-                "{total_size} ({piece_count:L} pieces)",
-                pieces,
-                fmt::arg("total_size", Formatter::storageToString(size)),
-                fmt::arg("piece_count", pieces));
-        }
-    }
-
-    ui_.sizeValueLabel->setText(string);
-
-    // hashValueLabel
-    if (torrents.empty()) {
-        string = none;
-    } else if (auto const hash = uniform_value(torrents, &Torrent::hash_string)) {
-        string = Utils::qstringFromUtf8(*hash);
-    } else {
-        string = mixed;
-    }
-
-    ui_.hashValueLabel->setText(string);
-
-    // privacyValueLabel
-    if (torrents.empty()) {
-        string = none;
-    } else if (auto const is_private = uniform_value(torrents, &Torrent::is_private)) {
-        string = *is_private ? tr("Private to this tracker -- DHT and PEX disabled") : tr("Public torrent");
-    } else {
-        string = mixed;
-    }
-
-    ui_.privacyValueLabel->setText(string);
-
-    // labelsTextEdit
-    if (labels_need_refresh_) {
-        labels_need_refresh_ = false;
-
-        auto const labels = uniform_value(torrents, &Torrent::labels);
-        bool const editable = labels.has_value();
-        labels_baseline_ = editable ?
-            Utils::qstringFromUtf8(
-                fmt::format("{}", fmt::join(*labels | std::views::transform(&tr::shared_string::sv), ", "))) :
-            QString{};
-        ui_.labelsTextEdit->setPlainText(labels_baseline_);
-        ui_.labelsTextEdit->setPlaceholderText(editable || torrents.empty() ? none : mixed);
-        ui_.labelsTextEdit->setReadOnly(!editable);
-        ui_.labelsTextEdit->setEnabled(editable || torrents.empty());
-    }
-
-    // commentTextEdit
-    auto const comment = uniform_value(torrents, &Torrent::comment);
-    bool const is_comment_mixed = !torrents.empty() && !comment.has_value();
-    if (torrents.empty()) {
-        string = none;
-    } else if (is_comment_mixed) {
-        string = mixed;
-    } else {
-        string = Utils::qstringFromUtf8(comment->sv());
-    }
-
-    if (ui_.commentTextEdit->toPlainText() != string) {
-        ui_.commentTextEdit->setPlainText(string);
-    }
-
-    ui_.commentTextEdit->setEnabled(!is_comment_mixed && !string.isEmpty());
-
-    // originValueLabel
-    auto const creator = uniform_value(torrents, &Torrent::creator);
-    auto const created = uniform_value(torrents, &Torrent::date_created);
-
-    if (torrents.empty()) {
-        string = none;
-    } else if (!creator || !created) {
-        string = mixed;
-    } else if (creator->empty() && *created <= 0) {
-        string = tr("N/A");
-    } else if (*created <= 0) {
-        string = TR_FORMAT("Created by {creator}", fmt::arg("creator", creator->sv()));
-    } else if (creator->empty()) {
-        auto const date_str = QDateTime::fromSecsSinceEpoch(*created).toString();
-        string = TR_FORMAT("Created on {date}", fmt::arg("date", date_str));
-    } else {
-        auto const date_str = QDateTime::fromSecsSinceEpoch(*created).toString();
-        string = TR_FORMAT("Created by {creator} on {date}", fmt::arg("creator", creator->sv()), fmt::arg("date", date_str));
-    }
-
-    ui_.originValueLabel->setText(string);
-
-    // locationValueLabel
-    if (torrents.empty()) {
-        string = none;
-    } else if (auto const path = uniform_value(torrents, &Torrent::download_dir)) {
-        string = Utils::qstringFromUtf8(path->sv());
-    } else {
-        string = mixed;
-    }
-
-    ui_.locationValueLabel->setText(string);
-
-    // addedValueLabel
-    if (torrents.empty()) {
-        string = none;
-    } else if (auto const added = uniform_value(torrents, &Torrent::added_date); !added) {
-        string = mixed;
-    } else if (*added <= 0) {
-        string = tr("N/A");
-    } else {
-        string = QDateTime::fromSecsSinceEpoch(*added).toString();
-    }
-
-    ui_.addedValueLabel->setText(string);
-
-    ///
-    ///  Options Tab
-    ///
-
-    if (canEdit() && !torrents.empty()) {
-        Torrent const& baseline = *torrents.front();
-
-        setCheck(ui_.sessionLimitCheck, uniform_value(torrents, &Torrent::honors_session_limits));
-        setCheck(ui_.singleDownCheck, uniform_value(torrents, &Torrent::download_limited), ui_.singleDownSpin);
-        setCheck(ui_.singleUpCheck, uniform_value(torrents, &Torrent::upload_limited), ui_.singleUpSpin);
-
-        auto const priority = uniform_value(torrents, &Torrent::bandwidth_priority);
+        auto const& priority = opts->bandwidth_priority;
         setIfIdle(ui_.bandwidthPriorityCombo, priority ? ui_.bandwidthPriorityCombo->findData(*priority) : -1);
-        setIfIdle(ui_.singleDownSpin, static_cast<int>(baseline.download_limit().count(tr::Values::Speed::Units::KByps)));
-        setIfIdle(ui_.singleUpSpin, static_cast<int>(baseline.upload_limit().count(tr::Values::Speed::Units::KByps)));
-        setIfIdle(ui_.peerLimitSpin, baseline.peer_limit());
-    }
+        setIfIdle(ui_.singleDownSpin, opts->download_limit);
+        setIfIdle(ui_.singleUpSpin, opts->upload_limit);
+        setIfIdle(ui_.peerLimitSpin, opts->peer_limit);
 
-    if (!torrents.empty()) {
-        Torrent const& baseline = *torrents.front();
-
-        auto const ratio_mode = uniform_value(torrents, &Torrent::seed_ratio_mode);
+        auto const& ratio_mode = opts->seed_ratio_mode;
         setIfIdle(ui_.ratioCombo, ratio_mode ? ui_.ratioCombo->findData(*ratio_mode) : -1);
-        ui_.ratioSpin->setVisible(ratio_mode == TR_RATIOLIMIT_SINGLE);
-        setIfIdle(ui_.ratioSpin, baseline.seed_ratio_limit());
+        setIfIdle(ui_.ratioSpin, opts->seed_ratio_limit);
 
-        auto const idle_mode = uniform_value(torrents, &Torrent::seed_idle_mode);
+        auto const& idle_mode = opts->seed_idle_mode;
         setIfIdle(ui_.idleCombo, idle_mode ? ui_.idleCombo->findData(*idle_mode) : -1);
-        ui_.idleSpin->setVisible(idle_mode == TR_IDLELIMIT_SINGLE);
-        setIfIdle(ui_.idleSpin, baseline.seed_idle_limit());
+        setIfIdle(ui_.idleSpin, opts->seed_idle_limit);
         onIdleLimitChanged();
+
+        refreshSeedLimitSpins();
     }
+}
 
-    ///
-    ///  Tracker tab
-    ///
-
-    tracker_model_->refresh(model_, ids_);
-    ui_.editTrackersButton->setEnabled(std::size(ids_) == 1);
-
-    ///
-    ///  Peers tab
-    ///
-
+void DetailsDialog::refreshPeers(std::vector<Torrent const*> const& torrents)
+{
     auto new_items = QList<QTreeWidgetItem*>{};
 
-    for (Torrent const* const tor : torrents) {
-        for (auto const& peer : tor->peers()) {
-            auto item = PeerListItem{ *tor, peer };
-            auto const key = item.key();
-            peers_.add_or_update(
-                key,
-                [&] {
-                    auto* const row = new PeerItem{ std::move(item), icon_encrypted_ };
-                    new_items << row;
-                    return row;
-                },
-                [&](PeerItem* const row) { row->refresh(std::move(item)); });
-        }
-    }
-
+    tr::app::refresh_peer_rows(
+        peers_,
+        torrents,
+        [&](PeerListItem item) {
+            auto* const row = new PeerItem{ std::move(item), icon_encrypted_ };
+            new_items << row;
+            return row;
+        },
+        [](PeerItem* const row, PeerListItem item) { row->refresh(std::move(item)); },
+        [](PeerItem* const row) { delete row; }); // ~QTreeWidgetItem removes it from the view
     ui_.peersView->addTopLevelItems(new_items);
-    peers_.remove_unseen([](PeerItem* const row) { delete row; }); // ~QTreeWidgetItem removes it from the view
+}
 
-    if (std::size(ids_) == 1) {
-        ui_.filesView->update(torrents[0]->files(), canEdit());
+void DetailsDialog::refreshFiles()
+{
+    if (auto const* const tor = details_.single_torrent(); tor != nullptr) {
+        ui_.filesView->setOpenable(tr::app::can_open_path(session_, *tor));
+        ui_.filesView->update(tor->files(), details_.edits_pending());
     } else {
+        ui_.filesView->setOpenable(false);
         ui_.filesView->clear();
     }
+}
+
+void DetailsDialog::refreshTitle(std::vector<Torrent const*> const& torrents)
+{
+    if (torrents.empty()) {
+        setWindowTitle(tr("Torrent Properties"));
+    } else if (torrents.size() == 1U) {
+        // a title's "[*]" marks where a modified window shows '*'; "[*][*]" shows "[*]"
+        auto title = TR_FORMAT("{torrent_name} Properties", fmt::arg("torrent_name", torrents.front()->name()));
+        setWindowTitle(title.replace(QStringLiteral("[*]"), QStringLiteral("[*][*]")));
+    } else {
+        setWindowTitle(TR_FORMAT_N(
+            "Properties - {torrent_count:L} Torrent(s)",
+            torrents.size(),
+            fmt::arg("torrent_count", torrents.size())));
+    }
+}
+
+void DetailsDialog::refreshInfo(std::vector<Torrent const*> const& torrents)
+{
+    using tr::app::TorrentInfo;
+
+    auto const info = tr::app::torrent_info(torrents, time(nullptr));
+    auto const none = tr("None");
+    auto const mixed = tr("Mixed");
+    auto const unknown = tr("Unknown");
+
+    if (!info) {
+        for (
+            auto* const label : { ui_.stateValueLabel,
+                                  ui_.haveValueLabel,
+                                  ui_.availabilityValueLabel,
+                                  ui_.downloadedValueLabel,
+                                  ui_.uploadedValueLabel,
+                                  ui_.runningTimeValueLabel,
+                                  ui_.remainingTimeValueLabel,
+                                  ui_.lastActivityValueLabel,
+                                  ui_.errorValueLabel,
+                                  ui_.sizeValueLabel,
+                                  ui_.hashValueLabel,
+                                  ui_.privacyValueLabel,
+                                  ui_.originValueLabel,
+                                  ui_.locationValueLabel,
+                                  ui_.addedValueLabel }) {
+            label->setText(none);
+        }
+
+        setCommentText(none);
+        ui_.commentTextEdit->setEnabled(false);
+        return;
+    }
+
+    ///
+    ///  activity section
+    ///
+
+    auto const state_string = info->state ? TorrentDelegate::statusText(*info->state) : mixed;
+    ui_.stateValueLabel->setText(state_string);
+
+    ui_.haveValueLabel->setText(info->have ? haveString(*info->have) : unknown);
+
+    if (!info->have) {
+        ui_.availabilityValueLabel->setText(unknown);
+    } else if (info->have->wanted.is_zero()) {
+        ui_.availabilityValueLabel->setText(none);
+    } else {
+        ui_.availabilityValueLabel->setText(TR_FORMAT("{percent}%", fmt::arg("percent", info->have->available.to_string())));
+    }
+
+    if (auto const downloaded = Formatter::storageToString(info->downloaded.base_quantity()); info->discarded.is_zero()) {
+        ui_.downloadedValueLabel->setText(downloaded);
+    } else {
+        ui_.downloadedValueLabel->setText(TR_FORMAT(
+            "{downloaded_size} (+{discarded_size} discarded after failed checksum)",
+            fmt::arg("downloaded_size", downloaded),
+            fmt::arg("discarded_size", Formatter::storageToString(info->discarded.base_quantity()))));
+    }
+
+    ui_.uploadedValueLabel->setText(TR_FORMAT(
+        "{uploaded_size} (Ratio: {ratio})",
+        fmt::arg("uploaded_size", Formatter::storageToString(info->uploaded.base_quantity())),
+        fmt::arg("ratio", info->ratio.to_string())));
+
+    if (auto const& running = info->running_time; !running) {
+        ui_.runningTimeValueLabel->setText(mixed);
+    } else if (running->phrase == TorrentInfo::RunningTime::Phrase::State) {
+        ui_.runningTimeValueLabel->setText(state_string);
+    } else {
+        ui_.runningTimeValueLabel->setText(Formatter::timeToString(running->seconds));
+    }
+
+    if (auto const& remaining = info->remaining_time; !remaining) {
+        ui_.remainingTimeValueLabel->setText(mixed);
+    } else if (remaining->phrase == TorrentInfo::RemainingTime::Phrase::Unknown) {
+        ui_.remainingTimeValueLabel->setText(unknown);
+    } else {
+        ui_.remainingTimeValueLabel->setText(Formatter::timeToString(remaining->seconds));
+    }
+
+    ui_.lastActivityValueLabel->setText(lastActivityString(info->last_activity));
+
+    if (auto const& error = info->error; !error) {
+        ui_.errorValueLabel->setText(mixed);
+    } else if (!error->status) {
+        ui_.errorValueLabel->setText(none);
+    } else {
+        ui_.errorValueLabel->setText(TorrentDelegate::statusText(*error->status));
+    }
+
+    ///
+    /// details section
+    ///
+
+    ui_.sizeValueLabel->setText(info->size ? sizeString(*info->size) : unknown);
+    ui_.hashValueLabel->setText(info->hash ? Utils::qstringFromUtf8(info->hash->sv()) : mixed);
+
+    if (!info->is_private) {
+        ui_.privacyValueLabel->setText(mixed);
+    } else {
+        ui_.privacyValueLabel->setText(
+            *info->is_private ? tr("Private to this tracker -- DHT and PEX disabled") : tr("Public torrent"));
+    }
+
+    setCommentText(info->comment ? Utils::qstringFromUtf8(*info->comment) : mixed);
+    ui_.commentTextEdit->setEnabled(info->comment && !info->comment->empty());
+
+    ui_.originValueLabel->setText(info->origin ? originString(*info->origin) : mixed);
+    ui_.locationValueLabel->setText(info->location ? Utils::qstringFromUtf8(*info->location) : mixed);
+
+    ui_.addedValueLabel->setText(info->added ? dateTimeString(*info->added).value_or(tr("N/A")) : mixed);
+}
+
+// `setPlainText()` resets the scroll position and the selection, and normalizes line
+// endings on readback, so compare against the last string passed to it rather than `toPlainText()`
+void DetailsDialog::setCommentText(QString const& text)
+{
+    if (comment_text_ != text) {
+        comment_text_ = text;
+        ui_.commentTextEdit->setPlainText(text);
+    }
+}
+
+QString DetailsDialog::haveString(tr::app::TorrentInfo::Have const& have)
+{
+    using Phrase = tr::app::TorrentInfo::Have::Phrase;
+
+    auto const current_size = Formatter::storageToString(have.have.base_quantity());
+    auto const complete_size = Formatter::storageToString(have.wanted.base_quantity());
+    auto const percent_done = have.done.to_string();
+
+    switch (have.phrase) {
+    case Phrase::Done:
+        //: Text following the "Have:" label in torrent properties dialog;
+        //: {current_size} is amount of downloaded and verified data of the wanted files
+        return TR_FORMAT("{current_size} (100%)", fmt::arg("current_size", current_size));
+
+    case Phrase::Partial:
+        //: Text following the "Have:" label in torrent properties dialog;
+        //: {current_size} is amount of downloaded and verified data of the wanted files,
+        //: {complete_size} is the size of the wanted files,
+        //: {percent_done} is percentage ({current_size}/{complete_size}*100)
+        return TR_FORMAT(
+            "{current_size} of {complete_size} ({percent_done}%)",
+            fmt::arg("current_size", current_size),
+            fmt::arg("complete_size", complete_size),
+            fmt::arg("percent_done", percent_done));
+
+    case Phrase::Unverified:
+        //: Text following the "Have:" label in torrent properties dialog;
+        //: {current_size} is amount of downloaded data of the wanted files (both verified and unverified),
+        //: {complete_size} is the size of the wanted files,
+        //: {percent_done} is percentage ({current_size}/{complete_size}*100),
+        //: {unverified_size} is amount of downloaded but not yet verified data
+        return TR_FORMAT(
+            "{current_size} of {complete_size} ({percent_done}%), {unverified_size} Unverified",
+            fmt::arg("current_size", current_size),
+            fmt::arg("complete_size", complete_size),
+            fmt::arg("percent_done", percent_done),
+            fmt::arg("unverified_size", Formatter::storageToString(have.unverified.base_quantity())));
+    }
+
+    return {};
+}
+
+QString DetailsDialog::sizeString(tr::app::TorrentInfo::Size const& size)
+{
+    auto total = Formatter::storageToString(size.total.base_quantity());
+    if (size.total.is_zero()) {
+        return total;
+    }
+
+    auto files = size.file_count > 0U ? TR_FORMAT_N(
+                                            "{total_size} in {file_count:L} file(s)",
+                                            size.file_count,
+                                            fmt::arg("total_size", total),
+                                            fmt::arg("file_count", size.file_count)) :
+                                        std::move(total);
+    if (size.piece_count == 0U) {
+        return files;
+    }
+
+    auto const pieces = size.piece_size ?
+        TR_FORMAT_N(
+            "({piece_count:L} piece(s) @ {piece_size})",
+            size.piece_count,
+            fmt::arg("piece_count", size.piece_count),
+            fmt::arg("piece_size", Formatter::memoryToString(*size.piece_size))) :
+        TR_FORMAT_N("({piece_count:L} piece(s))", size.piece_count, fmt::arg("piece_count", size.piece_count));
+
+    //: {files} is "{total_size} in {file_count} file(s)" and {pieces} is "({piece_count} piece(s) @ {piece_size})"
+    return TR_FORMAT("{files} {pieces}", fmt::arg("files", files), fmt::arg("pieces", pieces));
+}
+
+QString DetailsDialog::originString(tr::app::TorrentInfo::Origin const& origin)
+{
+    using Phrase = tr::app::TorrentInfo::Origin::Phrase;
+
+    switch (origin.phrase) {
+    case Phrase::CreatedByOn:
+        if (auto const date = dateTimeString(origin.date)) {
+            return TR_FORMAT("Created by {creator} on {date}", fmt::arg("creator", origin.creator), fmt::arg("date", *date));
+        }
+        [[fallthrough]];
+
+    case Phrase::CreatedBy:
+        return TR_FORMAT("Created by {creator}", fmt::arg("creator", origin.creator));
+
+    case Phrase::CreatedOn:
+        if (auto const date = dateTimeString(origin.date)) {
+            return TR_FORMAT("Created on {date}", fmt::arg("date", *date));
+        }
+        break;
+
+    case Phrase::Unknown:
+        break;
+    }
+
+    return tr("N/A");
+}
+
+QString DetailsDialog::lastActivityString(tr::app::TorrentInfo::LastActivity const& last_activity)
+{
+    using Phrase = tr::app::TorrentInfo::LastActivity::Phrase;
+
+    switch (last_activity.phrase) {
+    case Phrase::Never:
+        return tr("None");
+
+    case Phrase::Now:
+        return tr("Active now");
+
+    case Phrase::Ago:
+        return TR_FORMAT("{time_span} ago", fmt::arg("time_span", Formatter::timeToString(last_activity.seconds)));
+    }
+
+    return {};
 }
 
 // ---
@@ -879,8 +887,7 @@ void DetailsDialog::initInfoTab()
     int const cbh = QFontMetrics{ ui_.commentTextEdit->font() }.lineSpacing() * 4;
     ui_.commentTextEdit->setMinimumHeight(cbh);
 
-    int const lteh = QFontMetrics{ ui_.labelsTextEdit->font() }.lineSpacing() * 2;
-    ui_.labelsTextEdit->setFixedHeight(lteh);
+    refreshLabels();
 
     auto* cr = new ColumnResizer{ this };
     cr->addLayout(ui_.activitySectionLayout);
@@ -890,6 +897,14 @@ void DetailsDialog::initInfoTab()
 
 // ---
 
+// Each seeding limit's spin shows while its combo picks a limit of the torrents' own.
+// A pick shows or hides it at once: the refresh waits for the session to answer the edit.
+void DetailsDialog::refreshSeedLimitSpins()
+{
+    ui_.ratioSpin->setVisible(ui_.ratioCombo->currentData().toInt() == TR_RATIOLIMIT_SINGLE);
+    ui_.idleSpin->setVisible(ui_.idleCombo->currentData().toInt() == TR_IDLELIMIT_SINGLE);
+}
+
 void DetailsDialog::onIdleLimitChanged()
 {
     //: Spin box format, "Stop seeding if idle for: [ 5 minutes ]"
@@ -897,96 +912,50 @@ void DetailsDialog::onIdleLimitChanged()
     Utils::updateSpinBoxFormat(ui_.idleSpin, "DetailsDialog", units_format, "minutes");
 }
 
-void DetailsDialog::onTrackerSelectionChanged()
+std::vector<size_t> DetailsDialog::selectedTrackerRows() const
 {
-    ui_.removeTrackerButton->setEnabled(ui_.trackersView->selectionModel()->hasSelection());
+    auto rows = std::vector<size_t>{};
+    for (auto const& index : ui_.trackersView->selectionModel()->selectedRows()) {
+        rows.push_back(static_cast<size_t>(index.row()));
+    }
+    return rows;
+}
+
+void DetailsDialog::refreshTrackerButtons()
+{
+    auto const actions = trackers_.actions(selectedTrackerRows());
+    ui_.addTrackerButton->setEnabled(actions.add);
+    ui_.editTrackersButton->setEnabled(actions.edit != nullptr);
+    ui_.removeTrackerButton->setEnabled(actions.remove);
 }
 
 void DetailsDialog::onAddTrackerClicked()
 {
-    bool ok = false;
-    auto const text_qstr = QInputDialog::getMultiLineText(
-        this,
-        tr("Add URL(s)"),
-        tr("Add tracker announce URLs, one per line:"),
-        {},
-        &ok);
-    if (!ok) {
-        return;
-    }
-
-    // for each URL entered by the user...
-    auto announce_list = tr_announce_list{};
-    announce_list.parse(text_qstr.toStdString());
-    auto url_to_ids = std::map<QString, std::set<tr_torrent_id_t>>{};
-    for (auto const& info : announce_list) {
-        // for each selected torrent...
-        auto const announce_url = Utils::qstringFromUtf8(info.announce.sv());
-        for (auto const& id : ids_) {
-            // make a note if the torrent doesn't already have the URL
-            if (tracker_model_->find(id, announce_url) == -1) {
-                url_to_ids[announce_url].insert(id);
-            }
-        }
-    }
-
-    // now reverse the map so that if we're adding identical trackers
-    // to more than one torrent, that can be batched into a single call
-    auto ids_to_urls = std::map<std::set<tr_torrent_id_t>, std::set<QString>>{};
-    for (auto& [announce_url, ids] : url_to_ids) {
-        ids_to_urls[ids].insert(announce_url);
-    }
-
-    if (std::empty(ids_to_urls)) {
-        QMessageBox::warning(this, tr("Error"), tr("No new URLs found."));
-    } else {
-        for (auto const& [ids, urls] : ids_to_urls) {
-            torrentSet(tr::app::TorrentList::Ids{ std::begin(ids), std::end(ids) }, TR_KEY_tracker_add, urls);
-        }
-    }
-}
-
-void DetailsDialog::onTrackerListEdited(QString const& tracker_list)
-{
-    torrentSet(TR_KEY_tracker_list, tracker_list);
+    auto* const dialog = new TrackersDialog{ session_, TrackerTextForm::Mode::Add, details_.torrents(), this };
+    dialog->open();
 }
 
 void DetailsDialog::onEditTrackersClicked()
 {
-    if (std::size(ids_) != 1) {
-        return;
+    if (auto const* const tor = trackers_.actions({}).edit; tor != nullptr) {
+        auto* const dialog = new TrackersDialog{ session_, TrackerTextForm::Mode::Edit, std::span{ &tor, 1U }, this };
+        dialog->open();
     }
-
-    auto const* const tor = model_.list().find(*std::begin(ids_));
-    if (tor == nullptr) {
-        return;
-    }
-
-    auto* dialog = new TrackersDialog{ Utils::qstringFromUtf8(tor->tracker_list().sv()), this };
-    dialog->setWindowTitle(TR_FORMAT("{torrent_name} - Edit Trackers", fmt::arg("torrent_name", tor->name())));
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    connect(dialog, &TrackersDialog::trackerListEdited, this, &DetailsDialog::onTrackerListEdited);
-    dialog->open();
 }
 
 void DetailsDialog::onRemoveTrackerClicked()
 {
-    // make a map of torrentIds to announce URLs to remove
-    QItemSelectionModel* selection_model = ui_.trackersView->selectionModel();
-    QModelIndexList const selected_rows = selection_model->selectedRows();
-    auto torrent_id_to_tracker_ids = std::map<int, std::set<int>>{};
+    trackers_.remove(selectedTrackerRows());
+    ui_.trackersView->selectionModel()->clearSelection(); // which refreshes the buttons
+}
 
-    for (auto const& model_index : selected_rows) {
-        auto const inf = ui_.trackersView->model()->data(model_index, TrackerModel::TrackerRole).value<TrackerInfo>();
-        torrent_id_to_tracker_ids[inf.torrent_id].insert(static_cast<int>(inf.st.id));
+void DetailsDialog::onTrackersRemoved(std::optional<tr::app::RequestError> const& error)
+{
+    refreshTrackerButtons();
+
+    if (error) {
+        Utils::showError(this, tr("Couldn't save the tracker list"), Session::errorText(*error));
     }
-
-    // batch all of a tracker's torrents into one command
-    for (auto const& [torrent_id, tracker_ids] : torrent_id_to_tracker_ids) {
-        torrentSet({ torrent_id }, TR_KEY_tracker_remove, tracker_ids);
-    }
-
-    selection_model->clearSelection();
 }
 
 void DetailsDialog::initOptionsTab()
@@ -994,6 +963,13 @@ void DetailsDialog::initOptionsTab()
     auto const speed_unit_suffix = QStringLiteral(" %1").arg(Speed::displayName(Speed::Units::KByps));
     ui_.singleDownSpin->setSuffix(speed_unit_suffix);
     ui_.singleUpSpin->setSuffix(speed_unit_suffix);
+
+    Utils::setRange(ui_.singleDownSpin, tr::app::SpeedLimitRange);
+    Utils::setRange(ui_.singleUpSpin, tr::app::SpeedLimitRange);
+    Utils::setRange(ui_.ratioSpin, tr::app::SeedRatioLimitRange);
+    ui_.ratioSpin->setSingleStep(tr::app::SeedRatioLimitStep);
+    Utils::setRange(ui_.idleSpin, tr::app::SeedIdleLimitRange);
+    Utils::setRange(ui_.peerLimitSpin, tr::app::PeerLimitRange);
 
     ui_.bandwidthPriorityCombo->addItem(tr("High"), TR_PRI_HIGH);
     ui_.bandwidthPriorityCombo->addItem(tr("Normal"), TR_PRI_NORMAL);
@@ -1018,26 +994,22 @@ void DetailsDialog::initOptionsTab()
     auto const bind_check = [this](QCheckBox* const check, tr_quark const key, QWidget* const spin = nullptr) {
         connect(check, &QCheckBox::clicked, this, [this, check, key, spin](bool const val) {
             setCheck(check, val, spin);
-            torrentSet(key, val);
+            details_.set_torrents(key, val);
         });
     };
     auto const bind_combo = [this](QComboBox* const combo, tr_quark const key) {
         connect(combo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this, combo, key](int const index) {
             if (index != -1) {
-                torrentSet(key, combo->itemData(index).toInt());
+                details_.set_torrents(key, combo->itemData(index).toInt());
             }
         });
     };
-    // `editingFinished` also fires when focus only passes through the spin,
-    // so send a value only if the user changed it: with several torrents
-    // shown, the spin holds the first one's value, not every torrent's
-    auto const bind_spin = [this](auto* const spin, tr_quark const key) {
-        using Spin = std::remove_pointer_t<decltype(spin)>;
-        auto const edited = std::make_shared<bool>(false);
-        connect(spin, qOverload<decltype(spin->value())>(&Spin::valueChanged), this, [edited] { *edited = true; });
-        connect(spin, &QAbstractSpinBox::editingFinished, this, [this, spin, key, edited] {
-            if (std::exchange(*edited, false)) {
-                torrentSet(key, spin->value());
+    // while the torrents differ, a spin shows blank, described as mixed
+    auto const bind_spin = [this, mixed = tr("Mixed")](auto* const spin, tr_quark const key) {
+        spin->setMixedDescription(mixed);
+        connect(spin, &QAbstractSpinBox::editingFinished, this, [this, spin, key] {
+            if (auto const value = spin->commit()) {
+                details_.set_torrents(key, *value);
             }
         });
     };
@@ -1048,6 +1020,9 @@ void DetailsDialog::initOptionsTab()
     bind_combo(ui_.bandwidthPriorityCombo, TR_KEY_bandwidth_priority);
     bind_combo(ui_.ratioCombo, TR_KEY_seed_ratio_mode);
     bind_combo(ui_.idleCombo, TR_KEY_seed_idle_mode);
+    for (auto* const combo : { ui_.ratioCombo, ui_.idleCombo }) {
+        connect(combo, qOverload<int>(&QComboBox::currentIndexChanged), this, &DetailsDialog::refreshSeedLimitSpins);
+    }
     bind_spin(ui_.singleDownSpin, TR_KEY_download_limit);
     bind_spin(ui_.singleUpSpin, TR_KEY_upload_limit);
     bind_spin(ui_.ratioSpin, TR_KEY_seed_ratio_limit);
@@ -1061,12 +1036,9 @@ void DetailsDialog::initOptionsTab()
 
 void DetailsDialog::initTrackerTab()
 {
-    tracker_model_ = new TrackerModel{ this };
-    tracker_filter_ = new TrackerModelFilter{ this };
-    tracker_filter_->setSourceModel(tracker_model_);
     tracker_delegate_ = new TrackerDelegate{ this };
 
-    ui_.trackersView->setModel(tracker_filter_);
+    ui_.trackersView->setModel(new TrackerModel{ trackers_, this });
     ui_.trackersView->setItemDelegate(tracker_delegate_);
 
     ui_.addTrackerButton->setIcon(icons::icon(icons::Type::AddTracker));
@@ -1083,9 +1055,10 @@ void DetailsDialog::initTrackerTab()
         ui_.trackersView->selectionModel(),
         &QItemSelectionModel::selectionChanged,
         this,
-        &DetailsDialog::onTrackerSelectionChanged);
+        &DetailsDialog::refreshTrackerButtons);
+    trackers_removed_connection_ = trackers_.removed().connect_scoped(&DetailsDialog::onTrackersRemoved, this);
 
-    onTrackerSelectionChanged();
+    refreshTrackerButtons();
 }
 
 // ---
@@ -1094,8 +1067,11 @@ void DetailsDialog::initPeersTab()
 {
     auto const speed_width_str = Speed{ 1024U, Speed::Units::MByps }.toQstring();
 
-    ui_.peersView->setHeaderLabels(
-        { QString{}, tr("Up"), tr("Up Reqs"), tr("Down"), tr("Dn Reqs"), tr("%"), tr("Flags"), tr("Address"), tr("Client") });
+    auto titles = QStringList{};
+    for (auto const column : tr::app::PeerColumns) {
+        titles << peerColumnTitle(column);
+    }
+    ui_.peersView->setHeaderLabels(titles);
     ui_.peersView->sortByColumn(col(tr::app::DefaultPeerSortColumn), Qt::AscendingOrder);
 
     auto const set_width = [this](PeerColumn const column, QString const& sample) {
@@ -1124,44 +1100,26 @@ void DetailsDialog::initFilesTab() const
     connect(ui_.filesView, &FileTreeView::wantedChanged, this, &DetailsDialog::onFileWantedChanged);
 }
 
-void DetailsDialog::onFilePriorityChanged(file_indices_t const& indices, int const priority)
+void DetailsDialog::onFilePriorityChanged(std::vector<tr_file_index_t> const& files, tr_priority_t const priority)
 {
-    torrentSet(priorityKey(priority), indices);
+    details_.set_files_priority(files, priority);
 }
 
-void DetailsDialog::onFileWantedChanged(file_indices_t const& indices, bool const wanted)
+void DetailsDialog::onFileWantedChanged(std::vector<tr_file_index_t> const& files, bool const wanted)
 {
-    torrentSet(wanted ? TR_KEY_files_wanted : TR_KEY_files_unwanted, indices);
+    details_.set_files_wanted(files, wanted);
 }
 
 void DetailsDialog::onPathEdited(QString const& old_path, QString const& new_name)
 {
-    session_.rename_torrent_path(ids_, old_path.toStdString(), new_name.toStdString());
+    session_.rename_torrent_path(details_.ids(), old_path.toStdString(), new_name.toStdString());
 }
 
-void DetailsDialog::onOpenRequested(QString const& path) const
+void DetailsDialog::onOpenRequested(std::string const& subpath, tr::app::PathKind const kind) const
 {
-    if (!session_.is_local_filesystem()) {
-        return;
-    }
-
-    for (int const id : ids_) {
-        auto const* const tor = model_.list().find(id);
-
-        if (tor == nullptr) {
-            continue;
-        }
-
-        auto const local_file_path = Utils::qstringFromUtf8(tor->download_dir().sv()) + QLatin1Char('/') + path;
-
-        if (!QFile::exists(local_file_path)) {
-            continue;
-        }
-
-        if (QDesktopServices::openUrl(QUrl::fromLocalFile(local_file_path))) {
-            break;
+    if (auto const* const tor = details_.single_torrent(); tor != nullptr) {
+        if (auto const path = tr::app::open_path(session_, *tor, subpath, kind); path) {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(Utils::qstringFromUtf8(*path)));
         }
     }
 }
-
-#include "DetailsDialog.moc"

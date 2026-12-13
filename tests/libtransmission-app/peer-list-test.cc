@@ -117,6 +117,28 @@ TEST(PeerListItemTest, keyIsTorrentAddressAndPort)
     EXPECT_EQ(item.key(), (tr::app::PeerKey{ .torrent_id = 7, .address = "10.0.0.1", .port = 51413U }));
 }
 
+TEST(PeerListItemTest, aZeroCellIsBlank)
+{
+    auto const blank = make_item(make_peer("10.0.0.1"sv)).cells();
+    EXPECT_FALSE(blank.upload_speed);
+    EXPECT_FALSE(blank.upload_requests);
+    EXPECT_FALSE(blank.download_speed);
+    EXPECT_FALSE(blank.download_requests);
+    EXPECT_FALSE(blank.progress);
+
+    auto peer = make_peer("10.0.0.1"sv);
+    peer.rate_to_peer = Speed{ 1U, Speed::Units::KByps };
+    peer.active_reqs_to_client = 2U;
+    peer.rate_to_client = Speed{ 3U, Speed::Units::KByps };
+    peer.active_reqs_to_peer = 4U;
+    auto const cells = make_item(std::move(peer), Percent{ 1U, 2U }).cells();
+    EXPECT_EQ(Speed(1U, Speed::Units::KByps), cells.upload_speed);
+    EXPECT_EQ(2U, cells.upload_requests);
+    EXPECT_EQ(Speed(3U, Speed::Units::KByps), cells.download_speed);
+    EXPECT_EQ(4U, cells.download_requests);
+    EXPECT_EQ((Percent{ 1U, 2U }), cells.progress);
+}
+
 TEST(PeerListItemTest, comparesEachColumn)
 {
     // `lo` has the later address, so only the column can put it first

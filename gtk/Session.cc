@@ -5,24 +5,30 @@
 #include "Session.h"
 
 #include "Notify.h"
-#include "PrefsDialog.h"
 #include "SortListModel.hh"
 #include "Torrent.h"
 #include "TorrentSorter.h"
 #include "Utils.h"
 
+#include <libtransmission-app/notices.h>
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/torrent.h>
 
 #include <libtransmission/converters.h>
 #include <libtransmission/macros.h>
-#include <libtransmission/transmission.h>
+#include <libtransmission/quark.h>
 #include <libtransmission/variant.h>
 
+#include <gdkmm/pixbuf.h>
+
 #include <giomm/liststore.h>
+#include <giomm/memoryinputstream.h>
 
+#include <glibmm/error.h>
 #include <glibmm/i18n.h>
+#include <glibmm/miscutils.h>
 
+#include <fmt/format.h>
 #include <sigslot/signal.hpp>
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
@@ -31,7 +37,6 @@
 #include <gtkmm/treemodelsort.h>
 #endif
 
-#include <algorithm>
 #include <array>
 #include <cstring> // strstr
 #include <initializer_list>
@@ -43,8 +48,26 @@
 using tr::app::FaviconCache;
 using tr::app::Prefs;
 using tr::app::RpcClient;
-using tr::app::SortMode;
 using tr::app::TorrentList;
+
+namespace
+{
+
+// stretched to the cache's size, as every icon in a list is the same size
+[[nodiscard]] Glib::RefPtr<Gdk::Pixbuf> decode_favicon(std::string_view const bytes)
+{
+    using Cache = FaviconCache<Glib::RefPtr<Gdk::Pixbuf>>;
+
+    try {
+        auto const stream = Gio::MemoryInputStream::create();
+        stream->add_data(std::data(bytes), static_cast<gssize>(std::size(bytes)), nullptr);
+        return Gdk::Pixbuf::create_from_stream_at_scale(stream, Cache::Width, Cache::Height, false);
+    } catch (Glib::Error const&) {
+        return {};
+    }
+}
+
+} // namespace
 
 class Session::Impl
 {
@@ -77,8 +100,6 @@ public:
 private:
     [[nodiscard]] Glib::RefPtr<Session> get_core_ptr() const;
 
-    void on_pref_changed(tr_quark key);
-
     // keep raw_model_ a mirror of the list's rows
     void on_rows_inserted(size_t row, size_t count);
     void on_rows_removing(size_t row, size_t count);
@@ -95,9 +116,12 @@ private:
 
     Glib::RefPtr<Gio::ListStore<Torrent>> raw_model_;
     Glib::RefPtr<SortListModel<Torrent>> sorted_model_;
-    Glib::RefPtr<TorrentSorter> sorter_ = TorrentSorter::create();
+    Glib::RefPtr<TorrentSorter> sorter_ = TorrentSorter::create(core_.prefs_);
 
-    FaviconCache<Glib::RefPtr<Gdk::Pixbuf>> favicon_cache_;
+    FaviconCache<Glib::RefPtr<Gdk::Pixbuf>> favicon_cache_{ core_.torrents(),
+                                                            Glib::get_user_cache_dir(),
+                                                            &gtr_run_on_ui_thread,
+                                                            &decode_favicon };
 };
 
 Glib::RefPtr<Session> Session::Impl::get_core_ptr() const
@@ -130,26 +154,6 @@ Glib::RefPtr<SortListModel<Torrent>> Session::Impl::get_model()
     return sorted_model_;
 }
 
-/***
-****
-***/
-
-void Session::Impl::on_pref_changed(tr_quark const key)
-{
-    switch (key) {
-    case TR_KEY_sort_mode:
-        sorter_->set_mode(core_.prefs_.get<SortMode>(TR_KEY_sort_mode));
-        break;
-
-    case TR_KEY_sort_reversed:
-        sorter_->set_reversed(core_.prefs_.get<bool>(TR_KEY_sort_reversed));
-        break;
-
-    default:
-        break;
-    }
-}
-
 /**
 ***
 **/
@@ -179,20 +183,9 @@ Session::Impl::Impl(Session& core)
                            torrents.rows_removing.connect_scoped(&Impl::on_rows_removing, this),
                            torrents.changed.connect_scoped(&Impl::on_torrents_changed, this) };
     signal_torrents_changed_.connect(sigc::hide<0>(sigc::mem_fun(*sorter_, &TorrentSorter::update)));
-    sorted_model_ = SortListModel<Torrent>::create(gtr_ptr_static_cast<Gio::ListModel>(raw_model_), sorter_);
+    sorted_model_ = SortListModel<Torrent>::create(raw_model_, sorter_);
 
-    /* init from prefs & listen to pref changes */
-    on_pref_changed(TR_KEY_sort_mode);
-    on_pref_changed(TR_KEY_sort_reversed);
-    signal_prefs_changed_.connect([this](auto key) { on_pref_changed(key); });
     prefs_changed_tag_ = core_.prefs_.observe_changes([this](tr_quark const key) { signal_prefs_changed_.emit(key); });
-}
-
-void Session::import_embedded_settings()
-{
-    if (auto const settings = embedded_settings(); settings) {
-        import_session_settings(*settings);
-    }
 }
 
 /***
@@ -224,12 +217,8 @@ void Session::Impl::on_rows_removing(size_t const row, size_t const count)
 
 void Session::Impl::on_torrents_changed(TorrentList::Changes const& changes)
 {
-    for (auto const id : changes.added) {
-        gtr_notify_torrent_added(get_core_ptr(), core_.prefs_, id);
-    }
-
-    for (auto const id : changes.completed) {
-        gtr_notify_torrent_completed(get_core_ptr(), core_.prefs_, id);
+    for (auto const& notice : tr::app::notices(core_, core_.prefs_, changes)) {
+        gtr_notify(get_core_ptr(), notice);
     }
 
     if (std::empty(changes.changed)) {
@@ -246,83 +235,44 @@ void Session::Impl::on_torrents_changed(TorrentList::Changes const& changes)
     signal_torrents_changed_.emit(ids, changes.changed_fields);
 }
 
-void Session::fetch_torrent(tr_torrent_id_t const id)
-{
-    refresh_torrents({ id }, tr::app::TorrentKeySet::MainAll);
-}
-
-// ---
-
-void Session::fetch_recent_paths(tr_quark const key, sigc::slot<void(std::vector<Glib::ustring> const&)> on_paths)
-{
-    tr::app::Session::fetch_recent_paths(key, [on_paths = std::move(on_paths)](std::vector<std::string> const& paths) {
-        on_paths(std::vector<Glib::ustring>{ std::begin(paths), std::end(paths) });
-    });
-}
-
-/***
-****
-***/
-
-size_t Session::get_torrent_count() const
-{
-    return std::size(torrents());
-}
-
-size_t Session::get_unpaused_torrent_count() const
-{
-    return static_cast<size_t>(std::ranges::count_if(torrents().torrents(), [](auto const& tor) { return !tor.is_paused(); }));
-}
-
-std::vector<tr_torrent*> Session::find_torrents(std::vector<tr_torrent_id_t> const& ids) const
-{
-    auto ret = std::vector<tr_torrent*>{};
-
-    if (auto* const session = get_session()) {
-        ret.reserve(std::size(ids));
-
-        for (auto const& id : ids) {
-            if (auto* const tor = tr_torrentFindFromId(session, id)) {
-                ret.emplace_back(tor);
-            }
-        }
-    }
-
-    return ret;
-}
-
-tr_torrent* Session::find_torrent(tr_torrent_id_t id) const
-{
-    tr_torrent* tor = nullptr;
-
-    if (auto* const session = get_session(); session != nullptr) {
-        tor = tr_torrentFindFromId(session, id);
-    }
-
-    return tor;
-}
-
 FaviconCache<Glib::RefPtr<Gdk::Pixbuf>>& Session::favicon_cache() const
 {
     return impl_->favicon_cache();
 }
 
-void Session::open_folder(tr_torrent_id_t torrent_id) const
+std::string Session::error_text(tr::app::RequestError const& error)
 {
-    if (auto const* tor = find_torrent(torrent_id); tor != nullptr) {
-        auto const current_dir = tr_torrentGetCurrentDir(tor);
+    using Kind = tr::app::RequestError::Kind;
 
-        if (tr_torrentFileCount(tor) == 1) {
-            auto const subpath = std::string_view{ tr_torrentFile(tor, 0).name };
-            if (auto const slash = subpath.find('/'); slash != std::string_view::npos) {
-                gtr_open_file(current_dir, subpath.substr(0, slash));
-            } else {
-                gtr_open_file(current_dir);
-            }
-        } else {
-            gtr_open_file(current_dir, tr_torrentName(tor));
-        }
+    switch (error.kind) {
+    case Kind::Refused:
+        return std::empty(error.message) ? std::string{ _("unknown error") } : error.message;
+    case Kind::Transport:
+        return error.message;
+    case Kind::NotATorrent:
+        return _("can't be read as a torrent");
+    case Kind::NotBitTorrent:
+        return _("This magnet link appears to be intended for something other than BitTorrent.");
+    case Kind::NotConnected:
+        return _("not connected to a session");
+    case Kind::SessionStopped:
+        return _("session stopped");
+    case Kind::TimedOut:
+        return _("request timed out");
+    case Kind::CouldNotConnect:
+        return _("couldn't connect to the server");
+    case Kind::ConnectionLost:
+        return _("the connection was lost");
+    case Kind::RequestTooLarge:
+        return fmt::format(
+            fmt::runtime(_(
+                "request body larger than configured limit in the server, consider increasing '{key}' in the server settings")),
+            fmt::arg("key", tr_quark_get_string_view(TR_KEY_rpc_max_request_body_size)));
+    case Kind::UnexpectedReply:
+        return fmt::format(fmt::runtime(_("unexpected response (HTTP {status})")), fmt::arg("status", error.http_status));
     }
+
+    return {};
 }
 
 sigc::signal<void(tr_quark)>& Session::signal_prefs_changed()
