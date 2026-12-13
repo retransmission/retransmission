@@ -999,4 +999,32 @@ TEST_F(PeerMgrEndgameTest, blocksPendingWriteCountAsCoveredForEndgame)
 
     blockingRunInSessionThread([this] { tr::detail::set_workers_paused(session_->local_data, Unpaused); });
 }
+
+TEST_F(PeerMgrEndgameTest, messageBehindLateBlockCopyIsRead)
+{
+    auto* const tor = partialTorrent();
+    ASSERT_NE(nullptr, tor);
+
+    auto const sock = connectUnchokingSeed(tor, PortA);
+    ASSERT_FALSE(HasFatalFailure());
+    ASSERT_TRUE(waitForRequestsTo(tor, PortA, 2U));
+
+    // A delivers block 0
+    auto payload = std::string(8U, '\0'); // piece index 0, offset 0
+    payload.append(TrBlockSize, '\0');
+    auto const piece = makeMessage(7U, payload); // Piece
+    sendAll(sock, piece);
+    ASSERT_TRUE(waitForRequestsTo(tor, PortA, 1U));
+
+    // A late second copy of block 0, as when a cancel crosses the block on
+    // the wire, then nothing more but a Choke. Its last byte arrives in the
+    // same read as the Choke, which must still be read: A sends nothing
+    // else that would get the client to read on.
+    auto const view = std::string_view{ piece };
+    sendAll(sock, view.substr(0U, std::size(view) - 1U));
+    sendAll(sock, std::string{ view.back() } + makeMessage(0U, {})); // Choke
+
+    // Without fast extensions, the Choke drops A's request for block 1
+    EXPECT_TRUE(waitForRequestsTo(tor, PortA, 0U));
+}
 } // namespace tr::test
