@@ -223,6 +223,15 @@ bool shows_time_left(Torrent const& tor)
     return tor.is_downloading() || tor.is_seeding_toward_ratio();
 }
 
+RemainingTime remaining_time(Torrent const& tor) noexcept
+{
+    if (tor.has_eta()) {
+        return { .phrase = RemainingTime::Phrase::Duration, .seconds = tor.eta() };
+    }
+
+    return { .phrase = RemainingTime::Phrase::Unknown };
+}
+
 RowParts progress_line(Torrent const& tor)
 {
     auto parts = RowParts{ RowPart::Progress };

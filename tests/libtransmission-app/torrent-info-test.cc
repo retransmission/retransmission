@@ -29,6 +29,7 @@ namespace
 {
 
 using namespace std::literals;
+using tr::app::RemainingTime;
 using tr::app::Torrent;
 using tr::app::TorrentInfo;
 using tr::app::TorrentStatus;
@@ -216,8 +217,6 @@ TEST_F(AppTorrentInfoTest, runningTimeOfPausedAndRunningTorrentsIsMixedInAnyOrde
 
 TEST_F(AppTorrentInfoTest, remainingTimeIsTheSharedEta)
 {
-    using RemainingTime = TorrentInfo::RemainingTime;
-
     auto const* const a = add(1, kv(TR_KEY_eta, int64_t{ 300 }));
     auto const* const b = add(2, kv(TR_KEY_eta, int64_t{ 300 }));
     auto const* const unknown = add(3, kv(TR_KEY_eta, int64_t{ TR_ETA_UNKNOWN }));
@@ -229,8 +228,6 @@ TEST_F(AppTorrentInfoTest, remainingTimeIsTheSharedEta)
 
 TEST_F(AppTorrentInfoTest, remainingTimesWithoutADurationAgree)
 {
-    using RemainingTime = TorrentInfo::RemainingTime;
-
     auto const* const not_available = add(1, kv(TR_KEY_eta, int64_t{ TR_ETA_NOT_AVAIL }));
     auto const* const unknown = add(2, kv(TR_KEY_eta, int64_t{ TR_ETA_UNKNOWN }));
 

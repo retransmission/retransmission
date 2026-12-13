@@ -372,14 +372,18 @@ QString TorrentDelegate::transferText(Torrent const& tor)
     return {};
 }
 
-QString TorrentDelegate::timeLeftText(Torrent const& tor)
+QString TorrentDelegate::timeLeftText(tr::app::RemainingTime const& remaining)
 {
-    if (!tor.has_eta()) {
-        return tr("Remaining time unknown");
+    switch (remaining.phrase) {
+    case tr::app::RemainingTime::Phrase::Duration:
+        //: {time_span} is a duration
+        return TR_FORMAT("{time_span} left", fmt::arg("time_span", Formatter::timeToString(remaining.seconds)));
+
+    case tr::app::RemainingTime::Phrase::Unknown:
+        break;
     }
 
-    //: {time_span} is a duration
-    return TR_FORMAT("{time_span} left", fmt::arg("time_span", Formatter::timeToString(tor.eta())));
+    return tr("Remaining time unknown");
 }
 
 QString TorrentDelegate::partText(tr::app::RowPart const part, Torrent const& tor)
@@ -398,7 +402,7 @@ QString TorrentDelegate::partText(tr::app::RowPart const part, Torrent const& to
         return transferText(tor);
 
     case tr::app::RowPart::TimeLeft:
-        return timeLeftText(tor);
+        return timeLeftText(tr::app::remaining_time(tor));
     }
 
     return {};

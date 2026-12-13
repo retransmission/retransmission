@@ -6,7 +6,7 @@
 #pragma once
 
 #include <cstddef> // size_t
-#include <cstdint> // uint8_t
+#include <cstdint> // int64_t, uint8_t
 #include <optional>
 #include <span>
 #include <string_view>
@@ -112,6 +112,18 @@ struct TorrentProgress {
     [[nodiscard]] constexpr bool operator==(TorrentProgress const&) const noexcept = default;
 };
 
+struct RemainingTime {
+    enum class Phrase : uint8_t {
+        Duration, // `seconds`
+        Unknown,
+    };
+
+    Phrase phrase = Phrase::Unknown;
+    int64_t seconds = 0;
+
+    [[nodiscard]] constexpr bool operator==(RemainingTime const&) const noexcept = default;
+};
+
 // The error, if the torrent has one. `message` refers to `tor`.
 [[nodiscard]] std::optional<TorrentStatus> error_status(Torrent const& tor TR_LIFETIMEBOUND) noexcept;
 
@@ -129,13 +141,16 @@ struct TorrentProgress {
 // while the torrent downloads, or seeds toward a ratio goal
 [[nodiscard]] bool shows_time_left(Torrent const& tor);
 
+// `Unknown` for every ETA without a duration, e.g. `TR_ETA_NOT_AVAIL` or `TR_ETA_UNKNOWN`
+[[nodiscard]] RemainingTime remaining_time(Torrent const& tor) noexcept;
+
 // a client turns each part into text and joins a line's parts with its separator
 enum class RowPart : uint8_t {
     Status, // `torrent_status()`
     CompactStatus, // `compact_torrent_status()`
     Progress, // `torrent_progress()`
     Transfer, // `transfer_indicator()`
-    TimeLeft, // `Torrent::eta()`
+    TimeLeft, // `remaining_time()`
 };
 
 using RowParts = small::max_size_vector<RowPart, 3>;
@@ -202,15 +217,19 @@ inline constexpr auto TorrentProgressFields = Torrent::effective_seed_ratio_fiel
     Torrent::percent_done_fields() |
     Torrent::fields<TR_KEY_upload_ratio, TR_KEY_uploaded_ever>();
 
-// plus `Torrent::eta()`
-inline constexpr auto ShowsTimeLeftFields = Torrent::is_seeding_toward_ratio_fields() | Torrent::fields<TR_KEY_eta>();
+inline constexpr auto ShowsTimeLeftFields = Torrent::is_seeding_toward_ratio_fields();
+
+inline constexpr auto RemainingTimeFields = Torrent::fields<TR_KEY_eta>();
 
 // plus the fields that each part's text reads
-inline constexpr auto ProgressLineFields = TorrentProgressFields | ShowsTimeLeftFields;
+inline constexpr auto ProgressLineFields = TorrentProgressFields | ShowsTimeLeftFields | RemainingTimeFields;
 
 inline constexpr auto StatusLineFields = TorrentStatusFields | TransferIndicatorFields;
 
-inline constexpr auto CompactLineFields = TransferIndicatorFields | CompactTorrentStatusFields | ShowsTimeLeftFields;
+inline constexpr auto CompactLineFields = TransferIndicatorFields |
+    CompactTorrentStatusFields |
+    ShowsTimeLeftFields |
+    RemainingTimeFields;
 
 // the fields that `row_look()` reads for each member
 inline constexpr auto RowToneFields = Torrent::fields<TR_KEY_status>();

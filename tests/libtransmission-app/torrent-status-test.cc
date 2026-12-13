@@ -25,6 +25,7 @@
 #include "torrent-get-helpers.h"
 
 using namespace std::literals;
+using tr::app::RemainingTime;
 using tr::app::RowLook;
 using tr::app::RowPart;
 using tr::app::RowParts;
@@ -542,6 +543,26 @@ TEST_F(AppTorrentStatusTest, theTimeLeftShowsWhileDownloadingOrSeedingTowardAGoa
                 status(activity),
                 seed_ratio_mode(TR_RATIOLIMIT_SINGLE),
                 kv(TR_KEY_seed_ratio_limit, 2.0))));
+    }
+}
+
+// --- remaining_time()
+
+TEST_F(AppTorrentStatusTest, theRemainingTimeIsTheEta)
+{
+    for (auto const seconds : { int64_t{ 0 }, int64_t{ 300 } }) {
+        EXPECT_EQ(
+            (RemainingTime{ .phrase = RemainingTime::Phrase::Duration, .seconds = seconds }),
+            tr::app::remaining_time(make_torrent(kv(TR_KEY_eta, seconds))));
+    }
+}
+
+TEST_F(AppTorrentStatusTest, anEtaWithoutADurationIsAnUnknownRemainingTime)
+{
+    for (auto const eta : { int64_t{ TR_ETA_NOT_AVAIL }, int64_t{ TR_ETA_UNKNOWN }, int64_t{ -3 } }) {
+        EXPECT_EQ(
+            (RemainingTime{ .phrase = RemainingTime::Phrase::Unknown }),
+            tr::app::remaining_time(make_torrent(kv(TR_KEY_eta, eta))));
     }
 }
 

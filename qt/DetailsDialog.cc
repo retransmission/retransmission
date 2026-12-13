@@ -728,7 +728,7 @@ void DetailsDialog::refreshInfo(std::vector<Torrent const*> const& torrents)
 
     if (auto const& remaining = info->remaining_time; !remaining) {
         ui_.remainingTimeValueLabel->setText(mixed);
-    } else if (remaining->phrase == TorrentInfo::RemainingTime::Phrase::Unknown) {
+    } else if (remaining->phrase == tr::app::RemainingTime::Phrase::Unknown) {
         ui_.remainingTimeValueLabel->setText(unknown);
     } else {
         ui_.remainingTimeValueLabel->setText(Formatter::timeToString(remaining->seconds));
