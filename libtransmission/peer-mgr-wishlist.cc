@@ -68,7 +68,8 @@ std::vector<tr_block_span_t> Wishlist::next(
     std::function<bool(tr_piece_index_t)> const& peer_has_piece,
     std::function<bool(tr_block_index_t)> const& peer_has_active_request,
     size_t const max_endgame_duplicates,
-    uint64_t const peer_speed)
+    uint64_t const peer_speed,
+    EndgameDuplicates const endgame_duplicates)
 {
     if (n_wanted_blocks == 0U) {
         return {};
@@ -105,7 +106,7 @@ std::vector<tr_block_span_t> Wishlist::next(
         auto const n_held = count_endgame_duplicates_held(peer_has_piece, peer_has_active_request, max_endgame_duplicates);
         auto const budget = max_endgame_duplicates > n_held ? max_endgame_duplicates - n_held : size_t{};
         auto const n_max = std::size(blocks) + std::min(budget, n_wanted_blocks - std::size(blocks));
-        add_endgame_blocks(blocks, n_max, peer_has_piece, peer_has_active_request, peer_speed);
+        add_endgame_blocks(blocks, n_max, peer_has_piece, peer_has_active_request, peer_speed, endgame_duplicates);
     }
 
     // Endgame can append blocks out of piece order, so sort. No dedupe
@@ -120,11 +121,15 @@ void Wishlist::add_endgame_blocks(
     size_t const n_max,
     std::function<bool(tr_piece_index_t)> const& peer_has_piece,
     std::function<bool(tr_block_index_t)> const& peer_has_active_request,
-    uint64_t const peer_speed) const
+    uint64_t const peer_speed,
+    EndgameDuplicates const endgame_duplicates) const
 {
     // the block's slowest requester can't be displaced unless the peer is at least this fast
     auto const outpaced_limit = peer_speed >= EndgameOutpaceMinMargin ? std::optional{ outpaced_speed_limit(peer_speed) } :
                                                                         std::nullopt;
+    if (!outpaced_limit && endgame_duplicates == EndgameDuplicates::DisplacementsOnly) {
+        return;
+    }
 
     for (auto const& candidate : candidates_) {
         if (std::size(blocks) >= n_max) {
@@ -136,7 +141,7 @@ void Wishlist::add_endgame_blocks(
         }
 
         for (auto [block, end] = candidate.block_span; block < end && std::size(blocks) < n_max; ++block) {
-            if (is_endgame_pick(candidate, block, peer_has_active_request, outpaced_limit)) {
+            if (is_endgame_pick(candidate, block, peer_has_active_request, outpaced_limit, endgame_duplicates)) {
                 blocks.push_back(block);
             }
         }
@@ -147,12 +152,14 @@ bool Wishlist::is_endgame_pick(
     Candidate const& candidate,
     tr_block_index_t const block,
     std::function<bool(tr_block_index_t)> const& peer_has_active_request,
-    std::optional<uint64_t> const outpaced_limit) const
+    std::optional<uint64_t> const outpaced_limit,
+    EndgameDuplicates const endgame_duplicates) const
 {
-    // cheapest checks first: a saturated block is the common case
-    // once every remaining block has its second requester
+    // cheapest checks first: a saturated block is the common case once
+    // every remaining block has its second requester. A saturated block can
+    // only be displaced; any other is a new duplicate.
     auto const is_saturated = mediator_.count_active_requests(block) >= 2U;
-    if (is_saturated && !outpaced_limit) {
+    if (is_saturated ? !outpaced_limit : endgame_duplicates == EndgameDuplicates::DisplacementsOnly) {
         return false;
     }
 
