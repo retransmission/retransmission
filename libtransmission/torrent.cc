@@ -753,11 +753,14 @@ void tr_torrent::start_after_restart()
 
     // start() would re-check the queue and local data and, for a torrent
     // that has just reached its seed ratio, disable the ratio limit. This
-    // torrent was running a moment ago, so it keeps its slot and its limits.
+    // torrent was running a moment ago, so it keeps its slot and its limits,
+    // and its files count as present without a search.
     is_running_ = true;
+    date_started_ = tr_time();
+    ++start_token_; // a file search from an earlier start() must not start it again
     session->add_started_torrent();
     set_dirty();
-    start_in_session_thread();
+    start_in_session_thread(true, StartUndo{});
 }
 
 void tr_torrent::stop_now()

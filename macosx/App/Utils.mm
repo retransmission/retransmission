@@ -9,8 +9,8 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 
-#import <AppKit/AppKit.h>
-#import <SystemConfiguration/SystemConfiguration.h>
+@import AppKit;
+@import SystemConfiguration;
 
 #include <libtransmission/transmission.h>
 
