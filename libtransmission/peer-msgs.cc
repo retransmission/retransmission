@@ -1856,16 +1856,21 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
         return { ReadState::Err, len };
     }
 
+    // A late copy of a block we already have, e.g. the losing endgame
+    // duplicate, or one of a piece deselected while it was in flight, is
+    // dropped but is no error. ReadState::Err would stop reading the
+    // messages already buffered behind it until this peer sends more,
+    // and a peer we have stopped asking may never send more.
     if (tor_.has_block_or_pending(block)) {
         logtrace(this, fmt::format("got completed block {:d} ({:d}:{:d}->{:d})", block, piece, offset, len));
-        return { ReadState::Err, len };
+        return { ReadState::Now, len };
     }
 
     if (auto const block_loc = tor_.block_loc(block); !tor_.piece_is_wanted(block_loc.piece)) {
         if (auto const block_last_loc = tor_.block_last_loc(block);
             block_loc.piece == block_last_loc.piece || !tor_.piece_is_wanted(block_last_loc.piece)) {
             logwarn(this, fmt::format("got unwanted block {:d} ({:d}:{:d}->{:d})", block, piece, offset, len));
-            return { ReadState::Err, len };
+            return { ReadState::Now, len };
         }
     }
 
