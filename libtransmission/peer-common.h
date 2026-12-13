@@ -263,6 +263,13 @@ struct tr_peer {
         return false;
     }
 
+    // Whether a request sent to this peer can be cancelled again. Endgame
+    // duplicates rely on cancelling the losing copy, so only such peers get them.
+    [[nodiscard]] virtual bool can_cancel_requests() const noexcept
+    {
+        return true;
+    }
+
     virtual void ban() = 0;
 
     tr_session* const session;

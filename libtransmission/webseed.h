@@ -32,4 +32,10 @@ public:
         void* callback_data);
 
     [[nodiscard]] virtual tr_webseed_view get_view() const = 0;
+
+    // HTTP has no BitTorrent CANCEL, so a webseed never takes endgame duplicates.
+    [[nodiscard]] bool can_cancel_requests() const noexcept override
+    {
+        return false;
+    }
 };

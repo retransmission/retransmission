@@ -764,10 +764,14 @@ namespace
 class FakePeer final : public tr_peer
 {
 public:
-    FakePeer(tr_torrent const& tor, uint64_t const speed_byps)
+    // whether can_cancel_requests(), as for a BitTorrent peer, or not, as for a webseed
+    enum class Cancel : uint8_t { Possible, Impossible };
+
+    FakePeer(tr_torrent const& tor, uint64_t const speed_byps, Cancel const cancel = Cancel::Possible)
         : tr_peer{ tor }
         , has_{ tor.piece_count() }
         , speed_{ speed_byps, Speed::Units::Byps }
+        , cancel_{ cancel }
     {
         has_.set_has_all();
     }
@@ -804,9 +808,15 @@ public:
     {
     }
 
+    [[nodiscard]] bool can_cancel_requests() const noexcept override
+    {
+        return cancel_ == Cancel::Possible;
+    }
+
 private:
     tr_bitfield has_;
     Speed speed_;
+    Cancel cancel_;
 };
 
 // Endgame through the peer manager: a torrent missing only piece 0, whose two
@@ -854,6 +864,19 @@ protected:
         auto const stats = tr_peerMgrPeerStats(tor);
         auto const iter = std::ranges::find_if(stats, [port](auto const& st) { return st.port == port; });
         return iter != std::end(stats) ? iter->active_reqs_to_peer : size_t{};
+    }
+
+    // How many blocks tr_peerMgrGetNextRequests() offers a FakePeer.
+    [[nodiscard]] size_t countOffered(tr_torrent* const tor, uint64_t const speed_byps, FakePeer::Cancel const cancel)
+    {
+        return blockingRunInSessionThread([tor, speed_byps, cancel] {
+            auto const peer = FakePeer{ *tor, speed_byps, cancel };
+            auto n_blocks = size_t{};
+            for (auto const& [begin, end] : tr_peerMgrGetNextRequests(tor, &peer, 8U)) {
+                n_blocks += end - begin;
+            }
+            return n_blocks;
+        });
     }
 
     [[nodiscard]] bool requesterCountsMatch(tr_torrent const* const tor)
@@ -925,5 +948,24 @@ TEST_F(PeerMgrEndgameTest, requesterCountsFollowPeersInAndOut)
     blockingRunInSessionThread([tor] { tr_torrentStop(tor); });
     ASSERT_TRUE(waitForPeerCount(tor, 0U));
     EXPECT_TRUE(requesterCountsMatch(tor));
+}
+
+TEST_F(PeerMgrEndgameTest, onlyPeersThatCanCancelGetDuplicates)
+{
+    auto* const tor = partialTorrent();
+    ASSERT_NE(nullptr, tor);
+
+    // A requests both missing blocks, so only duplicates are left
+    connectUnchokingSeed(tor, PortA);
+    ASSERT_FALSE(HasFatalFailure());
+    ASSERT_TRUE(waitForRequestsTo(tor, PortA, 2U));
+
+    // a webseed's losing copy could not be cancelled
+    EXPECT_EQ(0U, countOffered(tor, FastSpeed, FakePeer::Cancel::Impossible));
+    EXPECT_EQ(0U, countOffered(tor, 0U, FakePeer::Cancel::Impossible));
+
+    // a BitTorrent peer gets what it delivers in about a second, at least one
+    EXPECT_EQ(1U, countOffered(tor, 0U, FakePeer::Cancel::Possible));
+    EXPECT_EQ(2U, countOffered(tor, FastSpeed, FakePeer::Cancel::Possible));
 }
 } // namespace tr::test
