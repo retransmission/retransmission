@@ -433,10 +433,14 @@ public:
         [[nodiscard]] bool is_endgame() const override
         {
             // A block counts once however many requesters it has, so endgame
-            // duplicates don't make the remaining blocks look covered.
-            auto const n_requested = swarm_.peer_requesters.requested_block_count() +
-                swarm_.webseed_requesters.requested_block_count();
-            return n_requested * TrBlockSize >= tor_.left_until_done();
+            // duplicates don't make the remaining blocks look covered. Blocks
+            // still being written or awaiting their piece's hash are in
+            // left_until_done() but no longer requested, so they count as
+            // covered. Otherwise endgame waits for the write queue to drain,
+            // and then nothing refills an idle peer until its next pulse.
+            auto const n_covered = swarm_.peer_requesters.requested_block_count() +
+                swarm_.webseed_requesters.requested_block_count() + tor_.count_pending_blocks();
+            return n_covered * TrBlockSize >= tor_.left_until_done();
         }
 
         // Endgame duplicates other than displacements add requests, which draw
