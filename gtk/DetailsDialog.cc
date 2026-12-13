@@ -68,6 +68,8 @@
 #include <atkmm/object.h>
 #endif
 
+#include <sigc++/trackable.h>
+
 #include <fmt/format.h>
 #include <sigslot/signal.hpp>
 
@@ -237,7 +239,7 @@ private:
 
 } // namespace
 
-class DetailsDialog::Impl
+class DetailsDialog::Impl : public sigc::trackable
 {
 public:
     Impl(
@@ -763,7 +765,7 @@ void DetailsDialog::Impl::info_page_init(Glib::RefPtr<Gtk::Builder> const& build
 
     labels_entry_ = gtr_get_widget<Gtk::Entry>(builder, "labels_entry");
     labels_entry_->signal_activate().connect(sigc::mem_fun(*this, &Impl::commitLabels));
-    gtr_widget_on_focus_leave(*labels_entry_, [this] { commitLabels(); });
+    gtr_widget_on_focus_leave(*labels_entry_, sigc::mem_fun(*this, &Impl::commitLabels));
     refreshLabels();
 }
 
