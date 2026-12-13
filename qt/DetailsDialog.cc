@@ -1005,7 +1005,7 @@ void DetailsDialog::initTrackerTab()
 {
     tracker_delegate_ = new TrackerDelegate{ this };
 
-    ui_.trackersView->setModel(new TrackerModel{ trackers_, this });
+    ui_.trackersView->setModel(&tracker_model_);
     ui_.trackersView->setItemDelegate(tracker_delegate_);
 
     ui_.addTrackerButton->setIcon(icons::icon(icons::Type::AddTracker));
