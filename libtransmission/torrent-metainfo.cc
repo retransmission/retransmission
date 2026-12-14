@@ -79,11 +79,8 @@ auto constexpr MaxBencDepth = 32;
 
 [[nodiscard]] std::shared_ptr<std::vector<tr_sha1_digest_t> const> copy_piece_hashes(char const* const src, size_t const n)
 {
-    auto hashes = std::vector<tr_sha1_digest_t>(n);
-    if (n != 0U) {
-        std::copy_n(src, n * sizeof(tr_sha1_digest_t), reinterpret_cast<char*>(std::data(hashes)));
-    }
-    return std::make_shared<std::vector<tr_sha1_digest_t> const>(std::move(hashes));
+    auto const* const first = reinterpret_cast<tr_sha1_digest_t const*>(src);
+    return std::make_shared<std::vector<tr_sha1_digest_t> const>(first, first + n);
 }
 } // namespace
 
