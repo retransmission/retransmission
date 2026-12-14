@@ -98,7 +98,6 @@ struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
     int64_t length_ = 0;
     std::string encoding_ = "UTF-8";
     std::string_view info_dict_begin_;
-    bool seen_info_dict_ = false;
     tr_tracker_tier_t tier_ = 0;
     std::string file_subpath_;
     int64_t file_length_ = 0;
@@ -134,12 +133,11 @@ struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
 
             addSubpath(*path_element);
         } else if (pathIs(InfoKey)) {
-            if (seen_info_dict_) {
+            if (!std::empty(info_dict_begin_)) {
                 context.error.set(EINVAL, "duplicate 'info' dict");
                 return false;
             }
 
-            seen_info_dict_ = true;
             info_dict_begin_ = context.raw();
             tm_.info_dict_offset_ = context.tokenSpan().first;
         } else if (pathIs(InfoKey, FileTreeKey)) {
