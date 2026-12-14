@@ -210,8 +210,7 @@ protected:
             .piece_hashes = std::make_shared<std::vector<tr_sha1_digest_t> const>(block_info.piece_count()),
             .torrent_file = {},
             .info_hash = {},
-            .piece_hashes_offset = 0U,
-            .torrent_file_mutex = {} });
+            .piece_hashes_offset = 0U });
     }
 
     [[nodiscard]] auto makeLocalData(

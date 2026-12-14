@@ -12,7 +12,6 @@
 #include <cstdint> // uint64_t
 #include <memory>
 #include <optional>
-#include <shared_mutex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -77,8 +76,6 @@ struct StorageDescriptor {
     std::string torrent_file;
     tr_sha1_digest_t info_hash = {};
     uint64_t piece_hashes_offset = 0;
-    // Shared lock held while reading `torrent_file`, so rewrites/removals don't race on Windows.
-    std::shared_ptr<std::shared_mutex> torrent_file_mutex;
 
     // Where the files may live. The views refer to this descriptor.
     [[nodiscard]] auto search_paths() const

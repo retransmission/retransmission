@@ -20,7 +20,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <shared_mutex>
 #include <span>
 #include <string>
 #include <string_view>
@@ -1554,16 +1553,7 @@ public:
     // Set at init and never changed, so any thread may read it.
     tr_torrent_remove_func const remove_func;
 
-    // Serializes .torrent file rewrites and removals against off-thread piece-hash reads.
-    [[nodiscard]] std::shared_ptr<std::shared_mutex> torrent_file_mutex(tr_sha1_digest_t const& info_hash) const noexcept
-    {
-        auto const stripe = std::to_integer<size_t>(info_hash[0]) % std::size(*torrent_file_mutexes_);
-        return { torrent_file_mutexes_, &(*torrent_file_mutexes_)[stripe] };
-    }
-
 private:
-    std::shared_ptr<std::array<std::shared_mutex, 64>> const
-        torrent_file_mutexes_ = std::make_shared<std::array<std::shared_mutex, 64>>();
     // depends-on: settings_, session_thread_, timer_maker_, web_
     IPCacheMediator ip_cache_mediator_{ *this };
     std::shared_ptr<tr_ip_cache> ip_cache_ = tr_ip_cache::create(ip_cache_mediator_);

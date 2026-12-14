@@ -9,6 +9,7 @@
 #include <cerrno> // for EINVAL
 #include <cstddef>
 #include <cstdint>
+#include <functional> // std::hash
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -62,6 +63,17 @@ std::string tr_torrent_metainfo::fix_webseed_url(tr_torrent_metainfo const& tm, 
 namespace
 {
 auto constexpr MaxBencDepth = 32;
+
+// Reads of a stored .torrent file take this shared, and its rewrites and
+// removals take it unique, since Windows won't replace or remove an open file.
+// Every path to a stored file shares its basename, so stripes go by basename.
+[[nodiscard]] std::shared_mutex& torrent_file_mutex(std::string_view const filename)
+{
+    // Leaked on purpose, so a worker thread still reading during static
+    // destruction never meets a destroyed mutex.
+    static auto* const mutexes = new std::array<std::shared_mutex, 64>{};
+    return (*mutexes)[std::hash<std::string_view>{}(tr_sys_path_basename(filename)) % std::size(*mutexes)];
+}
 } // namespace
 
 struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
@@ -654,12 +666,11 @@ struct InfoDictSpan {
     tr_sha1_digest_t const& info_hash,
     tr_piece_index_t const piece_count,
     std::vector<char>& contents,
-    std::shared_mutex* const file_mutex,
     tr_error* const error)
 {
     auto read_error = tr_error{};
     {
-        auto const lock = file_mutex != nullptr ? std::shared_lock{ *file_mutex } : std::shared_lock<std::shared_mutex>{};
+        auto const lock = std::shared_lock{ torrent_file_mutex(benc_filename) };
         if (!tr_file_read(benc_filename, contents, &read_error)) {
             if (error != nullptr) {
                 *error = std::move(read_error);
@@ -738,10 +749,8 @@ bool tr_torrent_metainfo::parse_torrent_file(std::string_view filename, std::vec
     return tr_file_read(filename, *contents, error) && parse_benc({ std::data(*contents), std::size(*contents) }, error);
 }
 
-std::optional<uint64_t> tr_torrent_metainfo::write_announce_list(
-    std::string_view const benc_filename,
-    tr_error* const error,
-    std::shared_mutex* const file_mutex) const
+std::optional<uint64_t> tr_torrent_metainfo::write_announce_list(std::string_view const benc_filename, tr_error* const error)
+    const
 {
     auto contents = std::vector<char>{};
     if (!tr_file_read(benc_filename, contents, error)) {
@@ -790,11 +799,8 @@ std::optional<uint64_t> tr_torrent_metainfo::write_announce_list(
         new_info->end - new_info->begin,
         old_benc.substr(old_info->begin, old_info->end - old_info->begin));
 
-    {
-        auto const lock = file_mutex != nullptr ? std::unique_lock{ *file_mutex } : std::unique_lock<std::shared_mutex>{};
-        if (!tr_file_save(benc_filename, benc, error)) {
-            return {};
-        }
+    if (!save_file(benc_filename, benc, error)) {
+        return {};
     }
 
     return new_info->begin;
@@ -817,8 +823,7 @@ std::optional<tr_sha1_digest_t> tr_torrent_metainfo::read_piece_hash(
     tr_piece_index_t const piece_count,
     uint64_t const piece_hashes_offset,
     tr_piece_index_t const piece,
-    tr_error* const error,
-    std::shared_mutex* const file_mutex)
+    tr_error* const error)
 {
     TR_ASSERT(piece < piece_count);
 
@@ -826,7 +831,7 @@ std::optional<tr_sha1_digest_t> tr_torrent_metainfo::read_piece_hash(
     auto hash = tr_sha1_digest_t{};
 
     {
-        auto const lock = file_mutex != nullptr ? std::shared_lock{ *file_mutex } : std::shared_lock<std::shared_mutex>{};
+        auto const lock = std::shared_lock{ torrent_file_mutex(benc_filename) };
         auto open_error = tr_error{};
         auto const fd = tr_sys_file_open(benc_filename, TR_SYS_FILE_READ, 0, &open_error);
         if (fd == TR_BAD_SYS_FILE) {
@@ -866,7 +871,7 @@ std::optional<tr_sha1_digest_t> tr_torrent_metainfo::read_piece_hash(
     // have them elsewhere: a tracker edit moves them or shortens the file
     // past the old offset, and a read set up before the edit looks where they were.
     auto contents = std::vector<char>{};
-    if (auto const pieces = read_pieces_bytes(benc_filename, info_hash, piece_count, contents, file_mutex, error); pieces) {
+    if (auto const pieces = read_pieces_bytes(benc_filename, info_hash, piece_count, contents, error); pieces) {
         std::copy_n(std::data(*pieces) + (uint64_t{ piece } * HashLen), HashLen, reinterpret_cast<char*>(std::data(hash)));
         return hash;
     }
@@ -878,11 +883,10 @@ std::shared_ptr<std::vector<tr_sha1_digest_t> const> tr_torrent_metainfo::read_p
     std::string_view const benc_filename,
     tr_sha1_digest_t const& info_hash,
     tr_piece_index_t const piece_count,
-    tr_error* const error,
-    std::shared_mutex* const file_mutex)
+    tr_error* const error)
 {
     auto contents = std::vector<char>{};
-    auto const pieces = read_pieces_bytes(benc_filename, info_hash, piece_count, contents, file_mutex, error);
+    auto const pieces = read_pieces_bytes(benc_filename, info_hash, piece_count, contents, error);
     if (!pieces) {
         return {};
     }
@@ -947,6 +951,7 @@ bool migrate_existing_legacy_file(
     std::string_view const suffix)
 {
     auto const new_filename = make_hash_filename(dirname, info_hash_string, suffix);
+    auto const lock = std::unique_lock{ torrent_file_mutex(new_filename) };
     if (tr_sys_path_exists(new_filename)) {
         tr_sys_path_remove(old_filename);
         return false;
@@ -972,6 +977,21 @@ std::string tr_torrent_metainfo::make_filename(std::string_view const dirname, s
     return std::string{ make_hash_filename(dirname, info_hash_string(), suffix).sv() };
 }
 
+bool tr_torrent_metainfo::save_file(std::string_view const benc_filename, std::string_view const benc, tr_error* const error)
+{
+    auto const lock = std::unique_lock{ torrent_file_mutex(benc_filename) };
+    return tr_file_save(benc_filename, benc, error);
+}
+
+bool tr_torrent_metainfo::copy_file(
+    std::string_view const src_filename,
+    std::string_view const benc_filename,
+    tr_error* const error)
+{
+    auto const lock = std::unique_lock{ torrent_file_mutex(benc_filename) };
+    return tr_file_copy_atomic(src_filename, benc_filename, error);
+}
+
 bool tr_torrent_metainfo::migrate_file(
     std::string_view const dirname,
     std::string_view const name,
@@ -995,10 +1015,11 @@ void tr_torrent_metainfo::remove_file(
     auto filename = std::empty(dirname) ? tr_pathbuf{} : tr_pathbuf{ dirname, '/' };
     auto const dir_len = std::size(filename);
 
-    append_legacy_basename(filename, name, info_hash_string, suffix);
+    filename.append(info_hash_string, suffix);
+    auto const lock = std::unique_lock{ torrent_file_mutex(filename) };
     tr_sys_path_remove(filename, nullptr);
 
     filename.resize(dir_len);
-    filename.append(info_hash_string, suffix);
+    append_legacy_basename(filename, name, info_hash_string, suffix);
     tr_sys_path_remove(filename, nullptr);
 }

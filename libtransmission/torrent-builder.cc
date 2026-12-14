@@ -16,7 +16,6 @@
 
 #include "libtransmission/bandwidth.h" // tr_isPriority()
 #include "libtransmission/error.h"
-#include "libtransmission/file-utils.h"
 #include "libtransmission/session.h"
 #include "libtransmission/torrent.h"
 #include "libtransmission/tr-assert.h"
@@ -96,7 +95,7 @@ bool tr_torrent_builder::save(std::string_view const filename, tr_error* const e
         return false;
     }
 
-    return tr_file_save(filename, contents_, error);
+    return tr_torrent_metainfo::save_file(filename, { std::data(contents_), std::size(contents_) }, error);
 }
 
 // ---

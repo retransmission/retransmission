@@ -57,18 +57,12 @@ std::optional<tr_sha1_digest_t> StorageDescriptor::piece_hash(tr_piece_index_t c
         block_info.piece_count(),
         piece_hashes_offset,
         piece,
-        error,
-        torrent_file_mutex.get());
+        error);
 }
 
 std::shared_ptr<std::vector<tr_sha1_digest_t> const> StorageDescriptor::read_piece_hashes(tr_error* const error) const
 {
-    return tr_torrent_metainfo::read_piece_hashes(
-        torrent_file,
-        info_hash,
-        block_info.piece_count(),
-        error,
-        torrent_file_mutex.get());
+    return tr_torrent_metainfo::read_piece_hashes(torrent_file, info_hash, block_info.piece_count(), error);
 }
 
 } // namespace tr

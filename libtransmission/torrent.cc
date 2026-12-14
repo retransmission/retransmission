@@ -14,7 +14,6 @@
 #include <mutex>
 #include <optional>
 #include <ranges>
-#include <shared_mutex>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -880,10 +879,7 @@ void tr_torrentFreeInSessionThread(tr_torrent* tor)
     TR_ASSERT(!tor->is_running());
 
     if (tor->is_deleting_) {
-        {
-            auto const file_lock = std::unique_lock{ *tor->session->torrent_file_mutex(tor->info_hash()) };
-            tr_torrent_metainfo::remove_file(tor->session->torrentDir(), tor->name(), tor->info_hash_string(), ".torrent"sv);
-        }
+        tr_torrent_metainfo::remove_file(tor->session->torrentDir(), tor->name(), tor->info_hash_string(), ".torrent"sv);
         tr_torrent_metainfo::remove_file(tor->session->torrentDir(), tor->name(), tor->info_hash_string(), ".magnet"sv);
         tr_torrent_metainfo::remove_file(tor->session->resumeDir(), tor->name(), tor->info_hash_string(), ".resume"sv);
     } else {
@@ -1080,7 +1076,6 @@ void tr_torrent::init(tr_torrent_builder const& builder)
 
         if (has_metainfo()) // torrent file
         {
-            auto const file_lock = std::unique_lock{ *session->torrent_file_mutex(info_hash()) };
             has_torrent_file_ = builder.save(file_path, &error);
         } else // magnet link
         {
@@ -1356,8 +1351,7 @@ std::shared_ptr<tr::StorageDescriptor const> tr_torrent::storage_descriptor() co
                                    .piece_hashes = metainfo_.piece_hashes(),
                                    .torrent_file = torrent_file(),
                                    .info_hash = info_hash(),
-                                   .piece_hashes_offset = metainfo_.piece_hashes_offset(),
-                                   .torrent_file_mutex = session->torrent_file_mutex(info_hash()) });
+                                   .piece_hashes_offset = metainfo_.piece_hashes_offset() });
     }
 
     return storage_descriptor_;
@@ -2445,8 +2439,7 @@ bool tr_torrent::set_announce_list(tr_announce_list announce_list)
     auto saved = false;
     if (has_metainfo()) {
         filename = torrent_file();
-        auto const file_mutex = session->torrent_file_mutex(info_hash());
-        auto const new_offset = metainfo_.write_announce_list(filename, &save_error, file_mutex.get());
+        auto const new_offset = metainfo_.write_announce_list(filename, &save_error);
         saved = new_offset.has_value();
         if (saved) {
             // The save moved the piece hashes, and a client's thread may be

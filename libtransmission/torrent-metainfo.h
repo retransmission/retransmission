@@ -9,7 +9,6 @@
 #include <ctime>
 #include <memory>
 #include <optional>
-#include <shared_mutex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -43,12 +42,8 @@ public:
         tr_error* error = nullptr);
 
     // Writes announce_list() into `benc_filename`, returning the info dict's
-    // new offset. On failure, the file is left unchanged. If `file_mutex` is
-    // non-null, holds a unique lock across the file replacement.
-    [[nodiscard]] std::optional<uint64_t> write_announce_list(
-        std::string_view benc_filename,
-        tr_error* error = nullptr,
-        std::shared_mutex* file_mutex = nullptr) const;
+    // new offset. On failure, the file is left unchanged.
+    [[nodiscard]] std::optional<uint64_t> write_announce_list(std::string_view benc_filename, tr_error* error = nullptr) const;
 
     // Writes announce_list() into `benc_filename`, this torrent's .torrent file.
     // Also updates info_dict_offset(), since the announce keys precede the info dict.
@@ -186,26 +181,22 @@ public:
 
     // Reads one piece's hash from `benc_filename`, first at `piece_hashes_offset`,
     // falling back to parsing `benc_filename` and checking `info_hash`.
-    // Sets `error` only if it returns nothing. If `file_mutex` is non-null,
-    // holds a shared lock only while the file is open.
+    // Sets `error` only if it returns nothing.
     [[nodiscard]] static std::optional<tr_sha1_digest_t> read_piece_hash(
         std::string_view benc_filename,
         tr_sha1_digest_t const& info_hash,
         tr_piece_index_t piece_count,
         uint64_t piece_hashes_offset,
         tr_piece_index_t piece,
-        tr_error* error = nullptr,
-        std::shared_mutex* file_mutex = nullptr);
+        tr_error* error = nullptr);
 
     // Reads every piece's hash from `benc_filename`, checked against `info_hash`
-    // and `piece_count`. Sets `error` only if it returns null. If `file_mutex`
-    // is non-null, holds a shared lock only while reading the file.
+    // and `piece_count`. Sets `error` only if it returns null.
     [[nodiscard]] static std::shared_ptr<std::vector<tr_sha1_digest_t> const> read_piece_hashes(
         std::string_view benc_filename,
         tr_sha1_digest_t const& info_hash,
         tr_piece_index_t piece_count,
-        tr_error* error = nullptr,
-        std::shared_mutex* file_mutex = nullptr);
+        tr_error* error = nullptr);
 
     [[nodiscard]] constexpr bool has_v1_metadata() const noexcept
     {
@@ -250,6 +241,18 @@ public:
     {
         return make_filename(resume_dir, ".resume");
     }
+
+    // These write, copy, rename, and remove a torrent's stored files while
+    // no read above has the file open, which Windows requires.
+
+    [[nodiscard]] static bool save_file(std::string_view benc_filename, std::string_view benc, tr_error* error = nullptr);
+
+    // Copies `src_filename` to `benc_filename`, which keeps its old
+    // contents until the copy is whole.
+    [[nodiscard]] static bool copy_file(
+        std::string_view src_filename,
+        std::string_view benc_filename,
+        tr_error* error = nullptr);
 
     static bool migrate_file(
         std::string_view dirname,

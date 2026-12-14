@@ -11,10 +11,8 @@
 #include <fstream>
 #include <ios>
 #include <iterator>
-#include <mutex>
 #include <optional>
 #include <ranges>
-#include <shared_mutex>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -27,7 +25,6 @@
 
 #include "libtransmission/crypto-utils.h" // for tr_sha1()
 #include "libtransmission/error.h"
-#include "libtransmission/file-utils.h"
 #include "libtransmission/file.h"
 #include "libtransmission/quark.h"
 #include "libtransmission/torrent-magnet.h"
@@ -131,11 +128,8 @@ tr_metadata_download::tr_metadata_download(std::string_view log_name, int64_t co
 bool tr_torrent::use_metainfo_from_file(tr_torrent_metainfo const* metainfo, char const* filename_in, tr_error* error)
 {
     // add .torrent file
-    {
-        auto const file_lock = std::unique_lock{ *session->torrent_file_mutex(info_hash()) };
-        if (!tr_sys_path_copy(filename_in, torrent_file(), error)) {
-            return false;
-        }
+    if (!tr_torrent_metainfo::copy_file(filename_in, torrent_file(), error)) {
+        return false;
     }
 
     // remove .magnet file
@@ -256,11 +250,8 @@ namespace set_metadata_piece_helpers
     TR_ASSERT(metainfo.info_hash() == info_hash());
 
     // save it
-    {
-        auto const file_lock = std::unique_lock{ *session->torrent_file_mutex(info_hash()) };
-        if (!tr_file_save(torrent_file(), benc, error)) {
-            return false;
-        }
+    if (!tr_torrent_metainfo::save_file(torrent_file(), benc, error)) {
+        return false;
     }
 
     // remove .magnet file
