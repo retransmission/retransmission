@@ -1022,7 +1022,6 @@ void tr_torrent::init(tr_torrent_builder const& builder)
         auto const from_builder = apply_builder(this, resume_helper, tr_resume::All, builder);
         loaded = from_builder | tr_resume::load(this, resume_helper, tr_resume::All & ~from_builder);
         set_dirty(was_dirty);
-        tr_torrent_metainfo::migrate_file(session->torrentDir(), name(), info_hash_string(), ".torrent"sv);
     }
 
     completeness_ = completion_.status();
@@ -1053,11 +1052,15 @@ void tr_torrent::init(tr_torrent_builder const& builder)
     }
 
     auto const file_path = store_file();
+    auto const& source_filename = builder.source_filename();
+    auto const legacy_file_path = metainfo_.legacy_torrent_file(session->torrentDir());
+    auto const migrated = tr_torrent_metainfo::migrate_file(session->torrentDir(), name(), info_hash_string(), ".torrent"sv);
 
     // if we don't have a local .torrent or .magnet file already,
     // assume the torrent is new.
     // A builder that read the stored file has already shown that it exists.
-    bool const is_new_torrent = builder.source_filename() != file_path && !tr_sys_path_exists(file_path);
+    bool const is_new_torrent = source_filename != file_path && source_filename != legacy_file_path &&
+        !tr_sys_path_exists(file_path);
 
     if (is_new_torrent) {
         session->add_recent_download_dir(download_dir_.sv());
@@ -1088,7 +1091,7 @@ void tr_torrent::init(tr_torrent_builder const& builder)
     }
 
     // The stored file is the one parsed, so its piece hashes are where the metainfo says.
-    if (builder.source_filename() == file_path && session->mayWriteConfigDir()) {
+    if ((source_filename == file_path || (migrated && source_filename == legacy_file_path)) && session->mayWriteConfigDir()) {
         has_torrent_file_ = has_metainfo();
     }
 

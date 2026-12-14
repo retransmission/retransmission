@@ -982,24 +982,33 @@ bool migrate_existing_legacy_file(
         return false;
     }
 
-    auto const renamed = tr_sys_path_rename(old_filename, new_filename);
-    if (!renamed) {
+    if (auto error = tr_error{}; !tr_sys_path_rename(old_filename, new_filename, &error)) {
         tr_logAddError(
             fmt::format(
-                "Migrated torrent file from '{old_path}' to '{path}'",
+                "Couldn't migrate '{old_path}' to '{path}': {error} ({error_code})",
                 fmt::arg("old_path", old_filename),
-                fmt::arg("path", new_filename)),
+                fmt::arg("path", new_filename),
+                fmt::arg("error", error.message()),
+                fmt::arg("error_code", error.code())),
             name);
-        return true;
+        return false;
     }
 
-    return renamed;
+    tr_logAddDebug(
+        fmt::format("Migrated '{old_path}' to '{path}'", fmt::arg("old_path", old_filename), fmt::arg("path", new_filename)),
+        name);
+    return true;
 }
 } // namespace
 
 std::string tr_torrent_metainfo::make_filename(std::string_view const dirname, std::string_view const suffix) const
 {
     return std::string{ make_hash_filename(dirname, info_hash_string(), suffix).sv() };
+}
+
+std::string tr_torrent_metainfo::make_legacy_filename(std::string_view const dirname, std::string_view const suffix) const
+{
+    return std::string{ ::make_legacy_filename(dirname, name(), info_hash_string(), suffix).sv() };
 }
 
 bool tr_torrent_metainfo::save_file(std::string_view const benc_filename, std::string_view const benc, tr_error* const error)

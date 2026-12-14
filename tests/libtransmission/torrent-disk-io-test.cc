@@ -1838,6 +1838,52 @@ TEST_F(SynchronousDiskIoTest, aSessionWithoutTheConfigDirKeepsPieceHashes)
     });
 }
 
+// A seed whose .torrent file has the name Transmission 3.00 gave it loads
+// as the same torrent. The file gets the current name, and the seed reads
+// its piece hashes from it.
+TEST_F(SynchronousDiskIoTest, aSeedMigratesItsLegacyTorrentFileAndReadsHashesFromIt)
+{
+    auto const* const seed = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, seed);
+    auto const hash = seed->info_hash();
+    auto const torrent_file = seed->torrent_file();
+    auto const legacy_file = seed->metainfo().legacy_torrent_file(session_->torrentDir());
+    closeSession();
+    ASSERT_NE(torrent_file, legacy_file);
+    ASSERT_TRUE(tr_sys_path_rename(torrent_file, legacy_file));
+
+    session_ = tr_sessionInit(sandboxDir(), false, settings());
+    auto builder = tr_torrent_builder{ session_ };
+    ASSERT_EQ(1U, tr_sessionLoadTorrents(session_, &builder));
+    EXPECT_TRUE(tr_sys_path_exists(torrent_file));
+    EXPECT_FALSE(tr_sys_path_exists(legacy_file));
+
+    auto* const tor = blockingRunInSessionThread([this, hash] { return session_->torrents().get(hash); });
+    ASSERT_NE(nullptr, tor);
+    auto const hashes = blockingRunInSessionThread([this, tor] {
+        EXPECT_TRUE(tor->has_all());
+        EXPECT_EQ(nullptr, tor->metainfo().piece_hashes());
+        auto result = std::optional<tr::LocalData::PieceHashes>{};
+        session_->local_data.test_piece(tor->id(), 0U, [&result](auto, auto, tr_error const&, auto const& got) {
+            result = got;
+        });
+        return result;
+    });
+    ASSERT_TRUE(hashes.has_value());
+    EXPECT_TRUE(hashes->match());
+
+    // blockingTorrentVerify() listens to the fixture's first session
+    auto verified = std::atomic<bool>{};
+    auto const tag = session_->verify_done_.connect_scoped([&verified](tr_torrent_id_t) { verified = true; });
+    tr_torrentVerify(tor);
+    EXPECT_TRUE(waitFor([&verified] { return verified.load(); }, MaxWaitMsec));
+    blockingRunInSessionThread([tor] {
+        EXPECT_TRUE(tor->has_all());
+        EXPECT_TRUE(tor->is_piece_checked(0U));
+        EXPECT_EQ(nullptr, tor->metainfo().piece_hashes());
+    });
+}
+
 // A seed reads each piece hash from its .torrent file, where a tracker
 // edit moves them. A read that was set up before the edit finds them
 // anyway, and a file without them gives an error, never the wrong bytes.
