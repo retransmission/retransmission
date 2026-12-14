@@ -2776,7 +2776,8 @@ TEST_F(AppSessionLifecycleTest, aBlocklistUpdateReportsTheRuleCountAndRefreshesT
     EXPECT_TRUE(session_.blocklist_update_pending());
     EXPECT_EQ(1, changes);
 
-    EXPECT_TRUE(loop_.pump_until([this] { return !session_.blocklist_update_pending(); }));
+    EXPECT_TRUE(loop_.pump_until([this] { return session_.blocklist_info().rule_count.has_value(); }));
+    EXPECT_FALSE(session_.blocklist_update_pending());
     EXPECT_EQ(2, changes);
     EXPECT_EQ(std::vector<int64_t>{ 42 }, updated_);
     EXPECT_TRUE(std::empty(failed_));
