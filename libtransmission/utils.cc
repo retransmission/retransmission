@@ -210,17 +210,7 @@ std::string_view tr_get_mime_type_for_filename(std::string_view filename)
         auto const suffix_lc = tr_strlower(filename.substr(pos + 1));
         auto const it = std::ranges::lower_bound(MimeTypeSuffixes, suffix_lc, {}, Project);
         if (it != std::end(MimeTypeSuffixes) && suffix_lc == it->suffix) {
-            std::string_view mime_type = it->mime_type;
-
-            // https://github.com/transmission/transmission/issues/5965#issuecomment-1704421231
-            // An mp4 file's correct mime-type depends on the codecs used in the file,
-            // which we have no way of inspecting and which might not be downloaded yet.
-            // Let's use `video/mp4` since that's by far the most common use case for torrents.
-            if (mime_type == "application/mp4") {
-                mime_type = "video/mp4";
-            }
-
-            return mime_type;
+            return it->mime_type;
         }
     }
 
