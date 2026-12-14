@@ -79,12 +79,12 @@ public:
 
     [[nodiscard]] constexpr file_offset_t file_offset(uint64_t const offset) const noexcept
     {
-        auto const begin = std::begin(file_bytes_);
         // First span with `offset < end`; skips 0-byte files `[offset, offset)`.
         auto const it = std::ranges::upper_bound(file_bytes_, offset, {}, &tr_byte_span_t::end);
-        auto const file_index = static_cast<tr_file_index_t>(it - begin);
-        auto const file_offset = offset - it->begin;
-        return file_offset_t{ .index = file_index, .offset = file_offset };
+        return {
+            .index = static_cast<tr_file_index_t>(it - std::begin(file_bytes_)),
+            .offset = offset - it->begin,
+        };
     }
 
     [[nodiscard]] constexpr size_t file_count() const noexcept
