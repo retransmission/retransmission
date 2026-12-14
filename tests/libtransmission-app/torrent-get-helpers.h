@@ -16,7 +16,9 @@
 #include <libtransmission/types.h> // tr_torrent_id_t
 #include <libtransmission/variant.h>
 
-// Builders for the `torrent_get` rows that `tr::app::Torrent` and `TorrentList` read.
+#include "libtransmission-app/torrent.h"
+
+// Builders for the `torrent_get` rows that `tr::app::Torrent` and `TorrentList` read, and for its files.
 
 using KeyVal = std::pair<tr_quark, tr_variant>;
 
@@ -78,4 +80,26 @@ template<typename... Items>
     }
 
     return args;
+}
+
+[[nodiscard]] inline tr::app::TorrentFile make_torrent_file(
+    std::string_view const name,
+    uint64_t const size,
+    uint64_t const have = 0U)
+{
+    auto file = tr::app::TorrentFile{};
+    file.name = name;
+    file.size = size;
+    file.have = have;
+    return file;
+}
+
+// bravo/docs/readme.txt, bravo/docs/notes.txt, bravo/video.bin
+[[nodiscard]] inline std::vector<tr::app::TorrentFile> make_files()
+{
+    return {
+        make_torrent_file("bravo/docs/readme.txt", 100U, 100U),
+        make_torrent_file("bravo/docs/notes.txt", 200U, 50U),
+        make_torrent_file("bravo/video.bin", 1000U),
+    };
 }

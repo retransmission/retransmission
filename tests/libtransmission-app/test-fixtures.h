@@ -17,6 +17,8 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -70,6 +72,37 @@ private:
     std::vector<tr_quark> changed_keys_;
     sigslot::scoped_connection changed_connection_ = observe_changes(
         [this](tr_quark const key) { changed_keys_.push_back(key); });
+};
+
+template<typename... Args>
+struct EmissionValue {
+    using type = std::tuple<std::decay_t<Args>...>;
+};
+
+template<typename Arg>
+struct EmissionValue<Arg> {
+    using type = std::decay_t<Arg>;
+};
+
+// What `signal` fired with, one element per emission: its argument, a tuple of its
+// arguments if it has several, or an empty tuple if it has none.
+template<typename... Args>
+class Emissions : public std::vector<typename EmissionValue<Args...>::type>
+{
+public:
+    explicit Emissions(sigslot::signal<Args...>& signal)
+        : connection_{ signal.connect_scoped([this](Args const&... args) { this->emplace_back(args...); }) }
+    {
+    }
+
+    Emissions(Emissions const&) = delete;
+    Emissions(Emissions&&) = delete;
+    Emissions& operator=(Emissions const&) = delete;
+    Emissions& operator=(Emissions&&) = delete;
+    ~Emissions() = default;
+
+private:
+    sigslot::scoped_connection connection_;
 };
 
 // Creates a unique temporary directory on construction and recursively removes

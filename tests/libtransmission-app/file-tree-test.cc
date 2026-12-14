@@ -4,7 +4,6 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
-#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -19,6 +18,8 @@
 #include "libtransmission-app/open-path.h"
 #include "libtransmission-app/torrent.h"
 
+#include "torrent-get-helpers.h"
+
 using namespace std::literals;
 using tr::app::FileTree;
 using tr::app::PathKind;
@@ -27,25 +28,6 @@ using Id = FileTree::Id;
 
 namespace
 {
-
-[[nodiscard]] TorrentFile make_file(std::string_view const name, uint64_t const size, uint64_t const have = 0U)
-{
-    auto file = TorrentFile{};
-    file.name = name;
-    file.size = size;
-    file.have = have;
-    return file;
-}
-
-// bravo/docs/readme.txt, bravo/docs/notes.txt, bravo/video.bin
-[[nodiscard]] std::vector<TorrentFile> make_files()
-{
-    return {
-        make_file("bravo/docs/readme.txt"sv, 100U, 100U),
-        make_file("bravo/docs/notes.txt"sv, 200U, 50U),
-        make_file("bravo/video.bin"sv, 1000U),
-    };
-}
 
 // the row named `name` below `parent`
 [[nodiscard]] Id child(FileTree const& tree, Id const parent, std::string_view const name)
@@ -98,18 +80,18 @@ TEST(FileTreeTest, emptyTreeHasOnlyRoot)
 TEST(FileTreeTest, skipsNamelessFiles)
 {
     // the session can send a torrent's file sizes before their names
-    auto const nameless = FileTree{ { make_file(""sv, 10U), make_file(""sv, 20U) } };
+    auto const nameless = FileTree{ { make_torrent_file(""sv, 10U), make_torrent_file(""sv, 20U) } };
     EXPECT_EQ(1U, nameless.size());
     EXPECT_EQ(2U, std::size(nameless.files()));
 
-    auto const mixed = FileTree{ { make_file(""sv, 10U), make_file("one.txt"sv, 20U) } };
+    auto const mixed = FileTree{ { make_torrent_file(""sv, 10U), make_torrent_file("one.txt"sv, 20U) } };
     ASSERT_EQ(2U, mixed.size());
     EXPECT_EQ(1U, mixed.node(child(mixed, FileTree::Root, "one.txt"sv)).file);
 }
 
 TEST(FileTreeTest, keepsAFileApartFromAFolderOfTheSameName)
 {
-    auto const tree = FileTree{ { make_file("a"sv, 1U), make_file("a/b"sv, 2U) } };
+    auto const tree = FileTree{ { make_torrent_file("a"sv, 1U), make_torrent_file("a/b"sv, 2U) } };
 
     auto const& top = tree.node(FileTree::Root).children;
     ASSERT_EQ(2U, std::size(top));
@@ -264,7 +246,7 @@ TEST(FileTreeTest, updateRefusesOtherRows)
     EXPECT_EQ(std::nullopt, tree.update(split, false));
 
     auto more = make_files();
-    more.push_back(make_file("bravo/extra.txt"sv, 1U));
+    more.push_back(make_torrent_file("bravo/extra.txt"sv, 1U));
     EXPECT_EQ(std::nullopt, tree.update(more, false));
 
     auto unnamed = make_files();

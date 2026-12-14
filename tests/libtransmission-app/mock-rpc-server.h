@@ -6,39 +6,28 @@
 #pragma once
 
 #include <atomic>
-#include <chrono>
-#include <cstddef> // size_t
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
-#include <thread>
-#include <tuple> // std::ignore
 #include <utility>
 #include <vector>
 
-#include <event2/buffer.h>
-#include <event2/event.h>
 #include <event2/http.h>
 
 #include <fmt/format.h>
 
-#include <gtest/gtest.h>
-
 #include <libtransmission/constants.h> // TrDefaultHttpServerBasePath, TrHttpServerRpcRelativePath, TrRpcSessionIdHeader, TrRpcVersionHeader
-#include <libtransmission/net.h> // sockaddr_storage, ntohs()
 #include <libtransmission/quark.h>
 #include <libtransmission/rpcimpl.h> // TrRpcVersionSemver
 #include <libtransmission/types.h> // tr_torrent_id_t
 #include <libtransmission/variant.h>
 
-#include "../libtransmission/fake-timer.h"
-#include "test-fixtures.h"
-
-auto constexpr SessionId = std::string_view{ "test-session-id" };
+#include "../libtransmission/loopback-server.h"
 
 // A minimal in-process stand-in for transmission-daemon's RPC endpoint. It does
-// just enough to exercise tr::app::RpcClient's remote transport end to end: the
+// just enough to exercise an RPC client's remote transport end to end: the
 // CSRF handshake (reply 409 with an TR_PROJ_SHARED_RPC_SESSION_ID_HEADER that the
 // client must echo back), optionally advertising the Tr5 RPC version, followed
 // by a valid success response. It records every request body so tests can assert
@@ -50,51 +39,19 @@ public:
         : advertise_tr5_{ advertise_tr5 }
         , require_auth_{ require_auth }
         , body_override_{ std::move(body_override) }
-        , base_{ event_base_new() }
-        , http_{ evhttp_new(base_) }
     {
-        evhttp_set_allowed_methods(http_, EVHTTP_REQ_GET | EVHTTP_REQ_POST | EVHTTP_REQ_HEAD);
-
-        auto* const handle = evhttp_bind_socket_with_handle(http_, "127.0.0.1", 0);
-        auto ss = sockaddr_storage{};
-        auto sslen = socklen_t{ sizeof(ss) };
-        getsockname(evhttp_bound_socket_get_fd(handle), reinterpret_cast<sockaddr*>(&ss), &sslen);
-        port_ = ntohs(reinterpret_cast<sockaddr_in const*>(&ss)->sin_port);
-
-        evhttp_set_gencb(http_, &MockRpcServer::on_request, this);
-
-        thread_ = std::thread{ [this]() {
-            // Poll instead of a blocking dispatch so teardown doesn't depend on
-            // libevent being built with cross-thread wakeup support.
-            while (!stop_.load(std::memory_order_acquire)) {
-                event_base_loop(base_, EVLOOP_NONBLOCK);
-                std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
-            }
-        } };
+        http_->setHandler([this](evhttp_request* const req) { handle(req); });
     }
-
-    ~MockRpcServer()
-    {
-        stop_.store(true, std::memory_order_release);
-        if (thread_.joinable()) {
-            thread_.join();
-        }
-        evhttp_free(http_);
-        event_base_free(base_);
-    }
-
-    MockRpcServer(MockRpcServer const&) = delete;
-    MockRpcServer& operator=(MockRpcServer const&) = delete;
 
     // the RPC endpoint, e.g. for `RpcClient::start()`
     [[nodiscard]] std::string url() const
     {
-        return fmt::format("http://127.0.0.1:{:d}{:s}{:s}", port_, TrDefaultHttpServerBasePath, TrHttpServerRpcRelativePath);
+        return http_->url(fmt::format("{:s}{:s}", TrDefaultHttpServerBasePath, TrHttpServerRpcRelativePath));
     }
 
-    [[nodiscard]] constexpr uint16_t port() const noexcept
+    [[nodiscard]] uint16_t port() const noexcept
     {
-        return port_;
+        return http_->port();
     }
 
     // Answers later RPC requests with `body`, or with an empty result if `body` is empty.
@@ -142,16 +99,13 @@ public:
     }
 
 private:
-    static void on_request(evhttp_request* req, void* vself)
-    {
-        static_cast<MockRpcServer*>(vself)->handle(req);
-    }
+    using Headers = std::vector<std::pair<std::string, std::string>>;
 
-    void handle(evhttp_request* req)
+    static auto constexpr SessionId = std::string_view{ "test-session-id" };
+
+    void handle(evhttp_request* const req)
     {
         auto* const in_headers = evhttp_request_get_input_headers(req);
-        auto const* const session_id = evhttp_find_header(in_headers, std::data(TrRpcSessionIdHeader));
-
         record_request(req, in_headers);
 
         // the request stays open until this server is destroyed
@@ -159,41 +113,25 @@ private:
             return;
         }
 
-        auto* const out_headers = evhttp_request_get_output_headers(req);
-        auto* const out = evbuffer_new();
-
-        auto get_body = std::string{};
-        if (evhttp_request_get_command(req) == EVHTTP_REQ_GET) {
-            auto const lock = std::scoped_lock{ mutex_ };
-            get_body = get_body_;
-        }
-
-        if (!std::empty(get_body)) {
-            evbuffer_add(out, std::data(get_body), std::size(get_body));
-            evhttp_send_reply(req, 200, "OK", out);
+        auto const lock = std::scoped_lock{ mutex_ };
+        if (evhttp_request_get_command(req) == EVHTTP_REQ_GET && !std::empty(get_body_)) {
+            tr::test::LoopbackServer::reply(req, HTTP_OK, "OK", get_body_);
         } else if (require_auth_ && evhttp_find_header(in_headers, "Authorization") == nullptr) {
             // challenge with Basic so libcurl knows how to retry with credentials
-            evhttp_add_header(out_headers, "WWW-Authenticate", "Basic realm=\"transmission\"");
-            evhttp_send_reply(req, 401, "Unauthorized", out);
-        } else if (session_id == nullptr) {
+            auto const headers = Headers{ { "WWW-Authenticate", R"(Basic realm="transmission")" } };
+            tr::test::LoopbackServer::reply(req, 401, "Unauthorized", {}, headers);
+        } else if (evhttp_find_header(in_headers, std::data(TrRpcSessionIdHeader)) == nullptr) {
             // CSRF handshake: reject and hand back a session id to retry with.
-            evhttp_add_header(out_headers, std::data(TrRpcSessionIdHeader), std::string{ SessionId }.c_str());
+            auto headers = Headers{ { std::string{ TrRpcSessionIdHeader }, std::string{ SessionId } } };
             if (advertise_tr5_) {
-                evhttp_add_header(out_headers, std::data(TrRpcVersionHeader), std::data(TrRpcVersionSemver));
+                headers.emplace_back(TrRpcVersionHeader, TrRpcVersionSemver);
             }
-            evhttp_send_reply(req, 409, "Conflict", out);
+            tr::test::LoopbackServer::reply(req, 409, "Conflict", {}, headers);
         } else {
-            evhttp_add_header(out_headers, "Content-Type", "application/json");
             static auto constexpr Body = std::string_view{ R"({"jsonrpc":"2.0","id":1,"result":{}})" };
-            auto body = std::string{ Body };
-            if (auto const lock = std::scoped_lock{ mutex_ }; !std::empty(body_override_)) {
-                body = body_override_;
-            }
-            evbuffer_add(out, std::data(body), std::size(body));
-            evhttp_send_reply(req, 200, "OK", out);
+            auto const headers = Headers{ { "Content-Type", "application/json" } };
+            tr::test::LoopbackServer::reply(req, HTTP_OK, "OK", std::empty(body_override_) ? Body : body_override_, headers);
         }
-
-        evbuffer_free(out);
     }
 
     void record_request(evhttp_request* req, evkeyvalq* in_headers)
@@ -222,24 +160,20 @@ private:
         }
     }
 
-    bool advertise_tr5_;
-    bool require_auth_;
-    std::string body_override_;
+    bool const advertise_tr5_;
+    bool const require_auth_;
     std::atomic<bool> silent_ = false;
 
     mutable std::mutex mutex_;
+    std::string body_override_;
+    std::string get_body_;
     bool saw_authorization_ = false;
     std::vector<std::string> bodies_;
-    std::string get_body_;
     std::string content_type_;
     std::string user_agent_;
 
-    event_base* base_;
-    evhttp* http_;
-    uint16_t port_ = 0;
-
-    std::thread thread_;
-    std::atomic<bool> stop_ = false;
+    // last, so its thread stops before the members its handler uses go
+    std::unique_ptr<tr::test::LoopbackServer> const http_ = tr::test::LoopbackServer::create();
 };
 
 // what a test checks in one request body
@@ -275,61 +209,3 @@ struct Request {
     }
     return req;
 }
-
-// A Session whose client talks to a MockRpcServer, and a FakeTimerMaker for the
-// object under test. The server answers every request with an empty success,
-// unless a test calls `answer_nothing()`.
-class MockRpcSessionTest
-    : public TransmissionTest
-    , public SessionUnderTest<>
-{
-protected:
-    void TearDown() override
-    {
-        loop_.drain();
-    }
-
-    // Starts the client on the mock and completes its CSRF handshake, so every
-    // later request reaches the mock exactly once.
-    void connect()
-    {
-        rpc_.start(server_.url());
-        std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
-        seen_ = std::size(server_.request_bodies());
-    }
-
-    // Waits for `n` more requests to reach the mock and for their replies, if any, to land,
-    // then returns every request body sent since the previous call.
-    [[nodiscard]] std::vector<std::string> take_bodies(size_t const n)
-    {
-        EXPECT_TRUE(loop_.pump_until([this, n] { return std::size(server_.request_bodies()) >= seen_ + n; }));
-        loop_.drain();
-
-        auto bodies = server_.request_bodies();
-        bodies.erase(std::begin(bodies), std::begin(bodies) + static_cast<std::ptrdiff_t>(seen_));
-        seen_ += std::size(bodies);
-        return bodies;
-    }
-
-    // take_bodies(), each body parsed into a Request
-    [[nodiscard]] std::vector<Request> take_requests(size_t const n)
-    {
-        auto requests = std::vector<Request>{};
-        for (auto const& body : take_bodies(n)) {
-            requests.push_back(parse_request(body));
-        }
-        return requests;
-    }
-
-    // true if no request reaches the mock for a while
-    [[nodiscard]] bool no_requests()
-    {
-        std::ignore = loop_.quiet_for(std::chrono::milliseconds{ 50 });
-        return std::size(server_.request_bodies()) == seen_;
-    }
-
-    // after the client, a base: TearDown drains the client's requests before the server goes
-    MockRpcServer server_{ /*advertise_tr5=*/true };
-    tr::test::FakeTimerMaker timer_maker_;
-    size_t seen_ = 0;
-};

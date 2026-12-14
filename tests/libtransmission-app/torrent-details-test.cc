@@ -30,7 +30,7 @@
 #include "libtransmission-app/torrent.h"
 
 #include "../libtransmission/fake-timer.h"
-#include "mock-rpc-server.h"
+#include "mock-rpc-session-test.h"
 #include "test-fixtures.h"
 #include "torrent-get-helpers.h"
 

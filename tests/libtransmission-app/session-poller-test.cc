@@ -23,7 +23,7 @@
 #include "libtransmission-app/torrent-keys.h"
 
 #include "../libtransmission/fake-timer.h"
-#include "mock-rpc-server.h"
+#include "mock-rpc-session-test.h"
 #include "test-fixtures.h"
 
 namespace

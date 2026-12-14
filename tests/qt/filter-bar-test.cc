@@ -237,11 +237,10 @@ private slots:
     static void setsTheTextPrefWhenTheUserPauses()
     {
         auto client = Client{};
-        auto* const edit = client.bar.findChild<QLineEdit*>();
-        QVERIFY(edit != nullptr);
+        auto& edit = child<QLineEdit>(client.bar);
 
         // `tr::app::TorrentFilter` trims the text when it reads it
-        edit->setText(QStringLiteral("  alpha "));
+        edit.setText(QStringLiteral("  alpha "));
         QVERIFY(client.prefs.get<QString>(TR_KEY_filter_text).isEmpty());
         QTRY_COMPARE(client.prefs.get<QString>(TR_KEY_filter_text), QStringLiteral("  alpha "));
     }
@@ -249,12 +248,11 @@ private slots:
     static void clearingTheTextSetsThePrefAtOnce()
     {
         auto client = Client{};
-        auto* const edit = client.bar.findChild<QLineEdit*>();
-        QVERIFY(edit != nullptr);
+        auto& edit = child<QLineEdit>(client.bar);
 
         client.prefs.set(TR_KEY_filter_text, QStringLiteral("alpha"));
-        edit->setText(QStringLiteral("alpha"));
-        edit->clear();
+        edit.setText(QStringLiteral("alpha"));
+        edit.clear();
         QVERIFY(client.prefs.get<QString>(TR_KEY_filter_text).isEmpty());
     }
 
