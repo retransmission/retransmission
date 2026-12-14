@@ -5,16 +5,13 @@
 
 #pragma once
 
-#include <glibmm/refptr.h>
-
 namespace tr::app
 {
 struct Notice;
-} // namespace tr::app
-
 class Session;
+} // namespace tr::app
 
 void gtr_notify_init();
 
 // Shows `notice`. Picking its action runs it on `core`.
-void gtr_notify(Glib::RefPtr<Session> const& core, tr::app::Notice const& notice);
+void gtr_notify(tr::app::Session& core, tr::app::Notice const& notice);

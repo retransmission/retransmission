@@ -46,13 +46,18 @@
 #include "libtransmission/web-utils.h"
 #include "libtransmission/web.h" // tr_web::FetchResponse
 
+#include "libtransmission-app/interop.h"
 #include "libtransmission-app/prefs.h"
 #include "libtransmission-app/rpc-client.h"
+#include "libtransmission-app/session-poller.h"
 #include "libtransmission-app/startup-coordinator.h"
+#include "libtransmission-app/toolkit.h"
 #include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent-list.h"
 #include "libtransmission-app/torrent.h"
+#include "libtransmission-app/trash.h"
 #include "libtransmission-app/uniform-value.h"
+#include "libtransmission-app/watch-dir.h"
 
 using namespace std::chrono_literals;
 using namespace std::string_view_literals;
@@ -124,11 +129,66 @@ namespace
 
 } // namespace
 
-Session::Session(std::string config_dir, Prefs& prefs, RpcClient& rpc, tr_torrent_remove_func remove_func)
+namespace
+{
+
+// This process, as a later launch reaches it through the startup coordinator
+class LocalInstance final : public tr::interop::ThisProcess
+{
+public:
+    LocalInstance(
+        Session& session,
+        std::function<void(std::string_view)> present_window,
+        AddOptions handed_options,
+        std::function<void()> on_handed_add)
+        : ThisProcess{ session.config_dir() }
+        , session_{ session }
+        , present_window_{ std::move(present_window) }
+        , handed_options_{ std::move(handed_options) }
+        , on_handed_add_{ std::move(on_handed_add) }
+    {
+    }
+
+    [[nodiscard]] tr::interop::Reply present_window(std::string_view const activation_token) override
+    {
+        // COM can still call in through an object it handed out before `withdraw()`.
+        if (session_.is_shutting_down() || !present_window_) {
+            return tr::interop::Reply::No;
+        }
+
+        present_window_(activation_token);
+        return tr::interop::Reply::Yes;
+    }
+
+    [[nodiscard]] tr::interop::Reply add_metainfo(std::string_view const metainfo) override
+    {
+        if (!session_.request_add(AddData::from_wire_metainfo(metainfo), Session::AddPrompt::FromPrefs, handed_options_)) {
+            return tr::interop::Reply::No;
+        }
+
+        if (on_handed_add_) {
+            on_handed_add_();
+        }
+
+        return tr::interop::Reply::Yes;
+    }
+
+private:
+    Session& session_;
+    std::function<void(std::string_view)> const present_window_;
+    AddOptions const handed_options_;
+    std::function<void()> const on_handed_add_;
+};
+
+} // namespace
+
+Session::Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit)
     : config_dir_{ std::move(config_dir) }
-    , remove_func_{ remove_func ? std::move(remove_func) : tr_sys_path_remove }
     , prefs_{ prefs }
-    , rpc_{ rpc }
+    , toolkit_{ toolkit }
+    , rpc_{ [&toolkit](std::function<void()> fn) { toolkit.run_on_ui_thread(std::move(fn)); } }
+    , poller_{ std::make_unique<SessionPoller>(*this, toolkit.timer_maker()) }
+    , watch_dir_{ std::make_unique<WatchDir>(*this, prefs, toolkit) }
 {
     torrents_connection_ = torrents_.changed.connect_scoped(&Session::on_torrents_changed, this);
     // A reconnect keeps the session type, recent paths and stats, so the dialogs that follow them
@@ -160,6 +220,13 @@ Session::Session(std::string config_dir, Prefs& prefs, RpcClient& rpc, tr_torren
         if (prefs_is_core(key) && !importing_settings_) {
             sync_pref_to_session(key);
         }
+    });
+}
+
+bool Session::trash_or_remove(std::string_view const path, tr_error* const error) const
+{
+    return tr::app::trash_or_remove(path, error, [this](std::string_view const target, std::string& why) {
+        return toolkit_.trash(target, why);
     });
 }
 
@@ -221,6 +288,7 @@ void Session::start_remote()
     }
 
     forget_port_status(); // this session's port is untested
+    poller_->start();
     source_changed();
     web_client_changed();
 }
@@ -253,7 +321,11 @@ void Session::start_embedded(bool const paused)
 
     TR_ASSERT(!std::empty(config_dir_));
 
-    auto* const session = tr_sessionInit(config_dir_, true, tr_sessionLoadSettings(config_dir_), remove_func_);
+    auto* const session = tr_sessionInit(
+        config_dir_,
+        true,
+        tr_sessionLoadSettings(config_dir_),
+        [this](std::string_view const path, tr_error* const error) { return trash_or_remove(path, error); });
 
     if (tr_sessionConfigDirIsContended(session)) {
         tr_sessionClose(session, 1); // it has loaded no torrents, so no tracker to wait on
@@ -266,7 +338,7 @@ void Session::start_embedded(bool const paused)
     // `session_alive_` ignores a `session_close` that arrives after `stop()`.
     auto on_rpc = [this, alive = std::weak_ptr{ session_alive_ }](tr_rpc_callback_type const type, auto /*tor_id*/) {
         if (type == TR_RPC_SESSION_CLOSE) {
-            rpc_.run_on_ui_thread([this, alive] {
+            toolkit_.run_on_ui_thread([this, alive] {
                 if (!alive.expired()) {
                     close_requested();
                 }
@@ -291,6 +363,7 @@ void Session::start_embedded(bool const paused)
     tr_sessionLoadTorrents(session, &builder);
 
     forget_port_status(); // this session's port is untested
+    poller_->start();
     source_changed();
     web_client_changed();
 }
@@ -333,14 +406,14 @@ void Session::stop_session()
                 TrSessionCloseTimeoutSecs,
                 [this, alive = std::weak_ptr{ alive_ }](tr_disk_activity const& activity) {
                     // A plain `activity` capture would be const, so moving the lambda would copy it, which can throw.
-                    rpc_.run_on_ui_thread([this, alive, activity = activity] {
+                    toolkit_.run_on_ui_thread([this, alive, activity = activity] {
                         if (alive.lock()) {
                             closing_progress(activity);
                         }
                     });
                 });
 
-            rpc_.run_on_ui_thread([this, alive = std::weak_ptr{ alive_ }] {
+            toolkit_.run_on_ui_thread([this, alive = std::weak_ptr{ alive_ }] {
                 if (alive.lock()) {
                     wait_for_close();
                 }
@@ -400,9 +473,13 @@ bool Session::change_source(SessionSource const& source)
     return true;
 }
 
-void Session::publish(std::unique_ptr<tr::interop::StartupCoordinator> coordinator, tr::interop::Instance& self)
+void Session::publish(
+    std::unique_ptr<tr::interop::StartupCoordinator> coordinator,
+    std::function<void(std::string_view)> present_window,
+    AddOptions handed_options,
+    std::function<void()> on_handed_add)
 {
-    TR_ASSERT(coordinator != nullptr && startup_coordinator_ == nullptr);
+    TR_ASSERT(coordinator != nullptr && present_window && startup_coordinator_ == nullptr);
 
     startup_coordinator_ = std::move(coordinator);
     if (shutting_down_) {
@@ -410,7 +487,12 @@ void Session::publish(std::unique_ptr<tr::interop::StartupCoordinator> coordinat
         return;
     }
 
-    startup_coordinator_->publish(self);
+    local_instance_ = std::make_unique<LocalInstance>(
+        *this,
+        std::move(present_window),
+        std::move(handed_options),
+        std::move(on_handed_add));
+    startup_coordinator_->publish(*local_instance_);
 }
 
 void Session::shut_down(std::function<void()> const& leave_screen)
@@ -424,6 +506,8 @@ void Session::shut_down(std::function<void()> const& leave_screen)
     if (startup_coordinator_) {
         startup_coordinator_->withdraw();
     }
+
+    watch_dir_.reset(); // no new adds once the user has quit
 
     if (leave_screen) {
         leave_screen();
@@ -440,7 +524,7 @@ void Session::shut_down(std::function<void()> const& leave_screen)
 
     // An embedded session's close finishes in `wait_for_close()`.
     if (!is_closing()) {
-        rpc_.run_on_ui_thread([this, alive = std::weak_ptr{ alive_ }] {
+        toolkit_.run_on_ui_thread([this, alive = std::weak_ptr{ alive_ }] {
             if (alive.lock()) {
                 finish_shut_down();
             }
@@ -1153,7 +1237,7 @@ void Session::schedule_add_report()
         return;
     }
 
-    rpc_.run_on_ui_thread([this, alive = std::weak_ptr{ session_alive_ }] {
+    toolkit_.run_on_ui_thread([this, alive = std::weak_ptr{ session_alive_ }] {
         // Nothing to report if an add started since then, which ends the batch later,
         // or if another of these already fired the report.
         if (!alive.expired() && !adds_pending() && !add_report_.empty()) {
@@ -1178,7 +1262,7 @@ void Session::dispose_source_file(AddData const& add) const
     }
 
     if (add.trash_source) {
-        remove_func_(add.source, nullptr);
+        std::ignore = trash_or_remove(add.source, nullptr);
     } else if (add.from_watch_dir) {
         tr_sys_path_rename(add.source, fmt::format("{:s}.added", add.source));
     }

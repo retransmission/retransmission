@@ -20,9 +20,9 @@
 #include <libtransmission-app/torrent-list.h>
 
 #include "DetailsDialog.h"
-#include "Prefs.h"
-#include "RpcClient.h"
-#include "Session.h"
+#include <libtransmission-app/prefs.h>
+#include "Toolkit.h"
+#include <libtransmission-app/session.h>
 
 #include "../libtransmission-app/torrent-get-helpers.h"
 
@@ -40,8 +40,8 @@ private:
     // a session that is never started, whose list holds torrent 1
     struct Client {
         explicit Client(QString const& config_dir)
-            : prefs{ config_dir }
-            , session{ config_dir, prefs, rpc }
+            : prefs{ config_dir.toStdString() }
+            , session{ config_dir.toStdString(), prefs, toolkit }
         {
             session.torrents().update(
                 make_args(make_list(make_row(1, kv(TR_KEY_seed_ratio_mode, int64_t{ TR_RATIOLIMIT_GLOBAL })))),
@@ -49,9 +49,9 @@ private:
                 std::time(nullptr));
         }
 
-        Prefs prefs;
-        RpcClient rpc;
-        Session session;
+        tr::app::Prefs prefs;
+        QtToolkit toolkit;
+        tr::app::Session session;
     };
 };
 

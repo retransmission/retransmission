@@ -17,8 +17,8 @@
 #include <QtWidgets/QWidget>
 
 #include <libtransmission-app/filter-counts.h>
+#include <libtransmission-app/prefs.h>
 
-#include "Prefs.h"
 #include "Timer.h"
 
 class QLabel;
@@ -35,7 +35,7 @@ class FilterBar : public QWidget
     Q_OBJECT
 
 public:
-    FilterBar(Prefs& prefs, tr::app::TorrentList& torrents, QWidget* parent = nullptr);
+    FilterBar(tr::app::Prefs& prefs, tr::app::TorrentList& torrents, QWidget* parent = nullptr);
     ~FilterBar() override = default;
     FilterBar(FilterBar&&) = delete;
     FilterBar(FilterBar const&) = delete;

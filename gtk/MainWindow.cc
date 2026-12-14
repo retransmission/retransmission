@@ -8,9 +8,10 @@
 #include "FilterBar.h"
 #include "GtkCompat.h"
 #include "Prefs.h"
-#include "Session.h"
 #include "Torrent.h"
 #include "Utils.h"
+
+#include <libtransmission-app/session.h>
 
 #if !GTKMM_CHECK_VERSION(4, 0, 0)
 #include "TorrentCellRenderer.h"
@@ -100,7 +101,8 @@ public:
         MainWindow& window,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Glib::RefPtr<Gio::ActionGroup> const& actions,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
+        TorrentListModel& model,
         Prefs& prefs);
     ~Impl();
     Impl(Impl&&) = delete;
@@ -150,7 +152,7 @@ private:
 
 private:
     MainWindow& window_;
-    Glib::RefPtr<Session> const core_;
+    tr::app::Session& core_;
     Prefs& prefs_;
 
     sigc::signal<void()> signal_selection_changed_;
@@ -182,10 +184,10 @@ private:
     Gtk::ToggleButton* alt_speed_button_ = nullptr;
     Gtk::Button* network_button_ = nullptr;
     Gtk::Image* network_image_ = nullptr;
-    sigc::connection pref_handler_id_;
     sigc::connection network_timer_;
     sigslot::scoped_connection source_changed_tag_;
     sigslot::scoped_connection stopped_tag_;
+    sigslot::scoped_connection prefs_tag_;
     IF_GTKMM4(Gtk::PopoverMenu*, Gtk::Menu*) popup_menu_ = nullptr;
 };
 
@@ -378,12 +380,11 @@ void MainWindow::Impl::prefsChanged(tr_quark const key)
 MainWindow::Impl::~Impl()
 {
     network_timer_.disconnect();
-    pref_handler_id_.disconnect();
 }
 
 void MainWindow::Impl::update_filter_notice(guint const visible_count)
 {
-    auto const count = core_->get_model()->get_n_items();
+    auto const count = static_cast<guint>(std::size(core_.torrents()));
     filter_notice_->set_visible(visible_count != count);
 
     if (visible_count != count) {
@@ -413,7 +414,7 @@ void MainWindow::Impl::syncAltSpeedButton()
 
 void MainWindow::Impl::alt_speed_toggled_cb()
 {
-    core_->set_pref(TR_KEY_alt_speed_enabled, alt_speed_button_->get_active());
+    prefs_.set(TR_KEY_alt_speed_enabled, alt_speed_button_->get_active());
 }
 
 /***
@@ -552,7 +553,7 @@ Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createStatsMenu()
         action_name,
         [this, action_name, actions, to_var](gint32 const ival) {
             actions->change_action_state(action_name, to_var(ival));
-            core_->set_pref(Key, static_cast<StatsMode>(ival));
+            prefs_.set(Key, static_cast<StatsMode>(ival));
         },
         static_cast<StatsType>(current_value));
 
@@ -583,11 +584,13 @@ Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createStatsMenu()
 std::unique_ptr<MainWindow> MainWindow::create(
     Gtk::Application& app,
     Glib::RefPtr<Gio::ActionGroup> const& actions,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
+    TorrentListModel& model,
     Prefs& prefs)
 {
     auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("MainWindow.ui"));
-    return std::unique_ptr<MainWindow>(gtr_get_widget_derived<MainWindow>(builder, "MainWindow", app, actions, core, prefs));
+    return std::unique_ptr<MainWindow>(
+        gtr_get_widget_derived<MainWindow>(builder, "MainWindow", app, actions, core, model, prefs));
 }
 
 MainWindow::MainWindow(
@@ -595,17 +598,18 @@ MainWindow::MainWindow(
     Glib::RefPtr<Gtk::Builder> const& builder,
     Gtk::Application& app,
     Glib::RefPtr<Gio::ActionGroup> const& actions,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
+    TorrentListModel& model,
     Prefs& prefs)
     : Gtk::ApplicationWindow(cast_item)
-    , impl_(std::make_unique<Impl>(*this, builder, actions, core, prefs))
+    , impl_(std::make_unique<Impl>(*this, builder, actions, core, model, prefs))
 {
     app.add_window(*this);
 }
 
 void MainWindow::Impl::refresh_daemon_indicators()
 {
-    auto const endpoint = core_->daemon_endpoint();
+    auto const endpoint = core_.daemon_endpoint();
 
     if (endpoint) {
         window_.set_title(
@@ -634,7 +638,7 @@ void MainWindow::Impl::refresh_daemon_indicators()
 void MainWindow::Impl::refresh_network_indicator() const
 {
     using Status = tr::app::Session::ConnectionStatus;
-    auto const status = core_->connection_status();
+    auto const status = core_.connection_status();
 
     auto const icon_name = [&status] {
         switch (status.activity) {
@@ -657,13 +661,13 @@ void MainWindow::Impl::refresh_network_indicator() const
     network_image_->set_from_icon_name(icon_name, Gtk::ICON_SIZE_MENU);
 #endif
 
-    auto const endpoint = core_->daemon_endpoint();
+    auto const endpoint = core_.daemon_endpoint();
     auto const host = endpoint ? endpoint->host : std::string{};
     auto const health = [&status, &host, this] -> std::string {
         switch (status.health) {
         case Status::Health::Error:
-            if (auto const& error = core_->network_error()) {
-                return Session::error_text(*error);
+            if (auto const& error = core_.network_error()) {
+                return gtr_request_error_text(*error);
             }
             return {};
         case Status::Health::NoReplyYet:
@@ -690,7 +694,8 @@ MainWindow::Impl::Impl(
     MainWindow& window,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Glib::RefPtr<Gio::ActionGroup> const& actions,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
+    TorrentListModel& model,
     Prefs& prefs)
     : window_(window)
     , core_(core)
@@ -698,7 +703,7 @@ MainWindow::Impl::Impl(
     , scroll_(gtr_get_widget<Gtk::ScrolledWindow>(builder, "torrents_view_scroll"))
     , view_(gtr_get_widget<TorrentView>(builder, "torrents_view"))
     , toolbar_(gtr_get_widget<Gtk::Widget>(builder, "toolbar"))
-    , filter_(gtr_get_widget_derived<FilterBar>(builder, "filterbar", core_, prefs_))
+    , filter_(gtr_get_widget_derived<FilterBar>(builder, "filterbar", model, prefs_))
     , filter_notice_(gtr_get_widget<Gtk::Label>(builder, "filter_notice_label"))
     , status_(gtr_get_widget<Gtk::Widget>(builder, "statusbar"))
     , ul_lb_(gtr_get_widget<Gtk::Label>(builder, "upload_speed_label"))
@@ -775,11 +780,11 @@ MainWindow::Impl::Impl(
     prefsChanged(TR_KEY_statusbar_stats);
     prefsChanged(TR_KEY_show_toolbar);
     prefsChanged(TR_KEY_alt_speed_enabled);
-    pref_handler_id_ = core_->signal_prefs_changed().connect(sigc::mem_fun(*this, &Impl::prefsChanged));
+    prefs_tag_ = prefs_.observe_changes([this](tr_quark const key) { prefsChanged(key); });
 
     refresh_daemon_indicators();
-    source_changed_tag_ = core_->source_changed.connect_scoped(&Impl::refresh_daemon_indicators, this);
-    stopped_tag_ = core_->stopped.connect_scoped(&Impl::refresh_daemon_indicators, this);
+    source_changed_tag_ = core_.source_changed.connect_scoped(&Impl::refresh_daemon_indicators, this);
+    stopped_tag_ = core_.stopped.connect_scoped(&Impl::refresh_daemon_indicators, this);
 
     refresh();
 
@@ -798,8 +803,8 @@ void MainWindow::Impl::updateStats()
 {
     auto const stats = tr::app::statusbar_stats(
         prefs_.get<StatsMode>(TR_KEY_statusbar_stats),
-        core_->stats(),
-        core_->cumulative_stats());
+        core_.stats(),
+        core_.cumulative_stats());
 
     switch (stats.phrase) {
     case tr::app::StatusbarStats::Phrase::Ratio:
@@ -818,7 +823,7 @@ void MainWindow::Impl::updateStats()
 
 void MainWindow::Impl::updateSpeeds()
 {
-    auto const stats = tr::app::transfer_stats(core_->torrents());
+    auto const stats = tr::app::transfer_stats(core_.torrents());
 
     dl_lb_->set_text(tr::app::speed_down_text(stats.speed_down));
     dl_lb_->set_visible(stats.shows_speed_down);

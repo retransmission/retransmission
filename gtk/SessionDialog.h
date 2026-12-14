@@ -16,9 +16,8 @@
 namespace tr::app
 {
 class Prefs;
-} // namespace tr::app
-
 class Session;
+} // namespace tr::app
 
 // Picks the session to run: an embedded one, or a daemon's.
 class SessionDialog : public Gtk::Dialog
@@ -28,7 +27,7 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Gtk::Window& parent,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
         tr::app::Prefs const& prefs);
     SessionDialog(SessionDialog&&) = delete;
     SessionDialog(SessionDialog const&) = delete;
@@ -38,7 +37,7 @@ public:
 
     [[nodiscard]] static std::unique_ptr<SessionDialog> create(
         Gtk::Window& parent,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
         tr::app::Prefs const& prefs);
 
 private:

@@ -42,6 +42,8 @@
 #include "libtransmission-app/torrent-actions.h"
 #include "libtransmission-app/torrent.h"
 #include "libtransmission-app/window-presence.h"
+#include <libtransmission-app/prefs.h>
+#include <libtransmission-app/session.h>
 
 #include "AboutDialog.h"
 #include "Application.h"
@@ -50,11 +52,10 @@
 #include "Formatter.h"
 #include "MakeDialog.h"
 #include "NativeIcon.h"
-#include "Prefs.h"
 #include "PrefsDialog.h"
 #include "RelocateDialog.h"
-#include "Session.h"
 #include "SessionDialog.h"
+#include "SessionErrors.h"
 #include "Speed.h"
 #include "StatsDialog.h"
 #include "TorrentDelegate.h"
@@ -140,7 +141,7 @@ public:
     }
 };
 
-MainWindow::MainWindow(Session& session, Prefs& prefs, TorrentModel& model, bool minimized)
+MainWindow::MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, TorrentModel& model, bool minimized)
     : session_{ session }
     , prefs_{ prefs }
     , model_{ model }
@@ -255,7 +256,7 @@ MainWindow::MainWindow(Session& session, Prefs& prefs, TorrentModel& model, bool
     tray_icon_.setContextMenu(menu);
     tray_icon_.setIcon(QIcon::fromTheme(QStringLiteral(TR_PROJ_APPNAME "-tray-icon"), QApplication::windowIcon()));
 
-    connect(&prefs_, qOverload<tr_quark>(&Prefs::changed), this, &MainWindow::refreshPref);
+    prefs_connection_ = prefs_.observe_changes([this](tr_quark const key) { refreshPref(key); });
     connect(ui_.action_ShowMainWindow, &QAction::triggered, this, &MainWindow::toggleWindow);
     connect(&tray_icon_, &QSystemTrayIcon::activated, this, &MainWindow::trayActivated);
     // closeEvent() decides whether closing the window quits
@@ -314,7 +315,7 @@ MainWindow::MainWindow(Session& session, Prefs& prefs, TorrentModel& model, bool
     // whether a torrent's folder can be opened depends on the session's type
     type_changed_connection_ = session_.type_changed.connect_scoped([this] { refreshSoon(RefreshActionSensitivity); });
     credentials_rejected_connection_ = session_.credentials_rejected.connect_scoped(&MainWindow::openSession, this);
-    connect(&session_, &Session::networkResponse, this, &MainWindow::onNetworkResponse);
+    network_response_connection_ = session_.network_response().connect_scoped(&MainWindow::onNetworkResponse, this);
 
     connect(&network_timer_, &QTimer::timeout, this, &MainWindow::updateNetworkLabel);
     connect(&refresh_timer_, &QTimer::timeout, this, &MainWindow::onRefreshTimer);
@@ -901,7 +902,9 @@ void MainWindow::runTorrentAction(tr::app::TorrentAction const action)
             break;
 
         case TorrentAction::CopyMagnetLink:
-            session_.copyMagnetLinkToClipboard(ids.front());
+            session_.fetch_magnet_link(ids.front(), [](std::string_view const link) {
+                QApplication::clipboard()->setText(Utils::qstringFromUtf8(link));
+            });
             break;
 
         case TorrentAction::SelectAll:
@@ -1140,7 +1143,7 @@ void MainWindow::openURL()
         tr::app::AddData::from_clipboard(
             clipboard->text(QClipboard::Selection).toStdString(),
             clipboard->text(QClipboard::Clipboard).toStdString()),
-        Session::AddPrompt::Always);
+        tr::app::Session::AddPrompt::Always);
 }
 
 void MainWindow::addTorrentFromClipboard()
@@ -1151,7 +1154,7 @@ void MainWindow::addTorrentFromClipboard()
         for (auto& add : tr::app::AddData::from_text(text.toStdString())) {
             if (auto const key = QString::fromStdString(add.source); !clipboard_processed_keys_.contains(key)) {
                 clipboard_processed_keys_.append(key);
-                std::ignore = trApp->addTorrent(std::move(add));
+                trApp->addTorrent(std::move(add));
             }
         }
     }
@@ -1171,7 +1174,7 @@ void MainWindow::addTorrents(QStringList const& filenames)
         }
     }
 
-    auto const prompt = show_options ? Session::AddPrompt::Always : Session::AddPrompt::Never;
+    auto const prompt = show_options ? tr::app::Session::AddPrompt::Always : tr::app::Session::AddPrompt::Never;
     for (QString const& filename : filenames) {
         session_.request_add(tr::app::AddData{ filename.toStdString() }, prompt);
     }
@@ -1299,7 +1302,7 @@ void MainWindow::updateNetworkLabel()
         switch (status.health) {
         case Status::Health::Error:
             if (auto const& error = session_.network_error()) {
-                return Session::errorText(*error);
+                return SessionErrors::errorText(*error);
             }
             return {};
         case Status::Health::NoReplyYet:
@@ -1355,7 +1358,7 @@ void MainWindow::dropEvent(QDropEvent* event)
     }
 
     for (auto& add : adds) {
-        std::ignore = trApp->addTorrent(std::move(add));
+        trApp->addTorrent(std::move(add));
     }
 }
 

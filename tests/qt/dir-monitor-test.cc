@@ -8,7 +8,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 
-#include "DirMonitor.h"
+#include "Toolkit.h"
 
 #include "qt-test-fixtures.h"
 
@@ -36,9 +36,9 @@ private slots:
     {
         auto const dir = QTemporaryDir{};
         QVERIFY(dir.isValid());
-        auto maker = QtDirMonitorMaker{};
+        auto toolkit = QtToolkit{};
         auto changes = 0;
-        auto const monitor = maker.create(dir.path().toStdString(), [&changes] { ++changes; });
+        auto const monitor = toolkit.monitor_dir(dir.path().toStdString(), [&changes] { ++changes; });
         QVERIFY(monitor != nullptr);
 
         drop_file(dir);
@@ -49,9 +49,9 @@ private slots:
     {
         auto const dir = QTemporaryDir{};
         QVERIFY(dir.isValid());
-        auto maker = QtDirMonitorMaker{};
+        auto toolkit = QtToolkit{};
         auto changes = 0;
-        auto monitor = maker.create(dir.path().toStdString(), [&changes] { ++changes; });
+        auto monitor = toolkit.monitor_dir(dir.path().toStdString(), [&changes] { ++changes; });
         QVERIFY(monitor != nullptr);
         monitor.reset();
 
@@ -62,8 +62,8 @@ private slots:
 
     static void cannotMonitorAMissingDir()
     {
-        auto maker = QtDirMonitorMaker{};
-        QVERIFY(maker.create("/nonexistent/watch/dir", [] {}) == nullptr);
+        auto toolkit = QtToolkit{};
+        QVERIFY(toolkit.monitor_dir("/nonexistent/watch/dir", [] {}) == nullptr);
     }
 };
 

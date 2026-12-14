@@ -17,12 +17,12 @@
 
 #include <libtransmission/announce-list.h>
 
+#include <libtransmission-app/prefs.h>
+#include <libtransmission-app/session.h>
 #include <libtransmission-app/torrent-creator.h>
 
 #include "ColumnResizer.h"
 #include "Formatter.h"
-#include "Prefs.h"
-#include "Session.h"
 #include "TrFormat.h"
 #include "ui_MakeProgressDialog.h"
 #include "Utils.h"
@@ -37,7 +37,7 @@ class MakeProgressDialog : public BaseDialog
     Q_OBJECT
 
 public:
-    MakeProgressDialog(Session& session, TorrentCreator& creator, QWidget* parent = nullptr);
+    MakeProgressDialog(tr::app::Session& session, TorrentCreator& creator, QWidget* parent = nullptr);
 
 private slots:
     void onButtonBoxClicked(QAbstractButton* button);
@@ -45,7 +45,7 @@ private slots:
 private:
     void refresh();
 
-    Session& session_;
+    tr::app::Session& session_;
     TorrentCreator& creator_;
     Ui::MakeProgressDialog ui_ = {};
     sigslot::scoped_connection progress_connection_;
@@ -54,7 +54,7 @@ private:
 
 } // namespace
 
-MakeProgressDialog::MakeProgressDialog(Session& session, TorrentCreator& creator, QWidget* const parent)
+MakeProgressDialog::MakeProgressDialog(tr::app::Session& session, TorrentCreator& creator, QWidget* const parent)
     : BaseDialog{ parent }
     , session_{ session }
     , creator_{ creator }
@@ -198,7 +198,7 @@ void MakeDialog::onSourceChanged()
     }
 }
 
-MakeDialog::MakeDialog(Session& session, Prefs& prefs, QWidget* const parent)
+MakeDialog::MakeDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* const parent)
     : BaseDialog{ parent }
     , session_{ session }
     , prefs_{ prefs }

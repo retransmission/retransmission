@@ -13,16 +13,19 @@
 #include <memory>
 #include <string_view>
 
+namespace tr::app
+{
 class Session;
+} // namespace tr::app
 
 class FreeSpaceLabel : public Gtk::Label
 {
 public:
-    explicit FreeSpaceLabel(Glib::RefPtr<Session> const& core, std::string_view dir = {});
+    explicit FreeSpaceLabel(tr::app::Session& core, std::string_view dir = {});
     FreeSpaceLabel(
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
         std::string_view dir = {});
     FreeSpaceLabel(FreeSpaceLabel&&) = delete;
     FreeSpaceLabel(FreeSpaceLabel const&) = delete;

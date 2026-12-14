@@ -16,9 +16,8 @@
 namespace tr::app
 {
 class Prefs;
-} // namespace tr::app
-
 class Session;
+} // namespace tr::app
 
 class PrefsDialog : public Gtk::Dialog
 {
@@ -27,7 +26,7 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Gtk::Window& parent,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
         tr::app::Prefs& prefs);
     PrefsDialog(PrefsDialog&&) = delete;
     PrefsDialog(PrefsDialog const&) = delete;
@@ -37,7 +36,7 @@ public:
 
     [[nodiscard]] static std::unique_ptr<PrefsDialog> create(
         Gtk::Window& parent,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
         tr::app::Prefs& prefs);
 
 private:

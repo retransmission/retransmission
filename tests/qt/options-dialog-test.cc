@@ -44,8 +44,9 @@
 #include "FreeSpaceLabel.h"
 #include "OptionsDialog.h"
 #include "PathButton.h"
-#include "Prefs.h"
-#include "Session.h"
+#include <libtransmission-app/prefs.h>
+#include <libtransmission-app/session.h>
+#include "Toolkit.h"
 #include "VariantHelpers.h"
 #include "qt-test-fixtures.h"
 #include "rpc-test-fixtures.h"
@@ -56,36 +57,36 @@ auto const Magnet = QStringLiteral("magnet:?xt=urn:btih:0123456789abcdef01234567
 auto const ListedHash = QStringLiteral("89abcdef0123456789abcdef0123456789abcdef");
 auto const DownloadDir = QStringLiteral("/data/downloads");
 
-// a Session whose type the test sets, as a live session learns it from the server
-class TypedSession : public Session
+// a tr::app::Session whose type the test sets, as a live session learns it from the server
+class TypedSession : public tr::app::Session
 {
 public:
-    using Session::Session;
+    using tr::app::Session::Session;
     using tr::app::Session::set_session_type;
 };
 
 // Point prefs at a remote RPC server on the loopback `port` with `DownloadDir` as its folder.
 // The session stays "remote" (no server-provided local session id), so the dialog shows the combo.
-void setRemoteDownloadPrefs(Prefs& prefs, std::uint16_t const port)
+void setRemoteDownloadPrefs(tr::app::Prefs& prefs, std::uint16_t const port)
 {
     setRemotePrefs(prefs, port);
     prefs.set(TR_KEY_download_dir, DownloadDir);
 }
 
 // The dialog as the app opens it for `Magnet`: `request_add()` hands `torrent_add_prompt` the torrent and the choices to start with.
-[[nodiscard]] std::unique_ptr<OptionsDialog> promptToAdd(Session& session, tr::app::AddOptions options = {})
+[[nodiscard]] std::unique_ptr<OptionsDialog> promptToAdd(tr::app::Session& session, tr::app::AddOptions options = {})
 {
     auto dialog = std::unique_ptr<OptionsDialog>{};
     auto const tag = session.torrent_add_prompt.connect_scoped(
         [&dialog, &session](tr::app::AddData const& add, tr::app::AddOptions const& preset) {
             dialog = std::make_unique<OptionsDialog>(session, add, preset);
         });
-    session.request_add(tr::app::AddData{ Magnet.toStdString() }, Session::AddPrompt::Always, std::move(options));
+    session.request_add(tr::app::AddData{ Magnet.toStdString() }, tr::app::Session::AddPrompt::Always, std::move(options));
     return dialog;
 }
 
 // The session's recent download folders, as its `session_get` reply reports them.
-void setRecentPaths(Session& session, std::vector<QString> const& paths)
+void setRecentPaths(tr::app::Session& session, std::vector<QString> const& paths)
 {
     auto settings = tr_variant::Map{ 1U };
     settings.try_emplace(TR_KEY_recent_download_paths, tr::serializer::to_variant(paths));
@@ -131,11 +132,11 @@ private slots:
 
         auto server = MockRpcServer{};
 
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         setRemoteDownloadPrefs(prefs, server.port());
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
         session.restart();
         setRecentPaths(session, recents);
         QVERIFY(!session.is_local_filesystem());
@@ -172,11 +173,11 @@ private slots:
     {
         auto server = MockRpcServer{};
 
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         setRemoteDownloadPrefs(prefs, server.port());
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
         session.restart();
         setRecentPaths(session, std::vector<QString>{});
         QVERIFY(!session.is_local_filesystem());
@@ -199,12 +200,12 @@ private slots:
     {
         auto server = MockRpcServer{};
 
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         setRemoteDownloadPrefs(prefs, server.port());
         prefs.set(TR_KEY_start_added_torrents, true);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
         session.restart();
 
         auto preset = tr::app::AddOptions{};
@@ -236,11 +237,11 @@ private slots:
     {
         auto server = MockRpcServer{};
 
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         setRemoteDownloadPrefs(prefs, server.port());
 
-        auto rpc = RpcClient{};
-        auto session = TypedSession{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = TypedSession{ sandboxDir().toStdString(), prefs, toolkit };
         session.restart();
         QVERIFY(!session.is_local_filesystem());
 
@@ -300,11 +301,11 @@ private slots:
         auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
         QVERIFY(QDir{}.mkpath(dl_dir));
 
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         writeQuietSettings(sandboxDir(), dl_dir);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
         session.restart();
         setRecentPaths(session, recents);
         QVERIFY(session.is_local_filesystem());
@@ -344,11 +345,11 @@ private slots:
         auto const dl_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("downloads"));
         QVERIFY(QDir{}.mkpath(dl_dir));
 
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         writeQuietSettings(sandboxDir(), dl_dir);
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
         session.restart();
         setRecentPaths(session, std::vector<QString>{});
         QVERIFY(session.is_local_filesystem());
@@ -373,11 +374,11 @@ private slots:
     {
         auto server = MockRpcServer{};
 
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         setRemoteDownloadPrefs(prefs, server.port());
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
         session.restart();
 
         auto row = tr_variant::Map{ 3U };
@@ -392,7 +393,7 @@ private slots:
         QCOMPARE(session.torrents().size(), size_t{ 1U });
 
         auto duplicates = QStringList{};
-        auto const tag = session.torrent_add_report.connect_scoped([&duplicates](Session::AddReport const& report) {
+        auto const tag = session.torrent_add_report.connect_scoped([&duplicates](tr::app::Session::AddReport const& report) {
             for (auto const& duplicate : report.duplicates) {
                 duplicates << QString::fromStdString(duplicate.hash_string);
             }
@@ -423,11 +424,11 @@ private slots:
     {
         auto server = MockRpcServer{};
 
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         setRemoteDownloadPrefs(prefs, server.port());
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
         session.restart();
 
         auto dialog = std::unique_ptr<OptionsDialog>{};
@@ -435,7 +436,7 @@ private slots:
             [&dialog, &session](tr::app::AddData const& add, tr::app::AddOptions const& preset) {
                 dialog = std::make_unique<OptionsDialog>(session, add, preset);
             });
-        session.request_add(tr::app::AddData{}, Session::AddPrompt::Always);
+        session.request_add(tr::app::AddData{}, tr::app::Session::AddPrompt::Always);
         QVERIFY(dialog != nullptr);
         if (dialog == nullptr) {
             return;
@@ -473,11 +474,11 @@ private slots:
     {
         auto server = MockRpcServer{};
 
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         setRemoteDownloadPrefs(prefs, server.port());
 
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
         session.restart();
 
         auto dialog = promptToAdd(session);

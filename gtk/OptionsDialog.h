@@ -19,9 +19,8 @@
 namespace tr::app
 {
 class Prefs;
-} // namespace tr::app
-
 class Session;
+} // namespace tr::app
 
 class TorrentFileChooserDialog : public Gtk::FileChooserNative
 {
@@ -34,14 +33,14 @@ public:
 
     [[nodiscard]] static std::unique_ptr<TorrentFileChooserDialog> create(
         Gtk::Window& parent,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
         tr::app::Prefs& prefs);
 
 protected:
-    TorrentFileChooserDialog(Gtk::Window& parent, Glib::RefPtr<Session> const& core, tr::app::Prefs& prefs);
+    TorrentFileChooserDialog(Gtk::Window& parent, tr::app::Session& core, tr::app::Prefs& prefs);
 
 private:
-    void onOpenDialogResponse(int response, Glib::RefPtr<Session> const& core);
+    void onOpenDialogResponse(int response, tr::app::Session& core);
 
     tr::app::Prefs& prefs_;
 };
@@ -53,7 +52,7 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Gtk::Window& parent,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
         tr::app::AddData add,
         tr::app::AddOptions const& preset);
     OptionsDialog(OptionsDialog&&) = delete;
@@ -65,7 +64,7 @@ public:
     // asks about adding `add`, starting from the choices in `preset`: what `torrent_add_prompt` fired with
     [[nodiscard]] static std::unique_ptr<OptionsDialog> create(
         Gtk::Window& parent,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
         tr::app::AddData add,
         tr::app::AddOptions const& preset);
 

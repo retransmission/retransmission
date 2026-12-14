@@ -28,7 +28,7 @@
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/torrent.h>
 
-#include "Prefs.h"
+#include <libtransmission-app/prefs.h>
 #include "TorrentFilter.h"
 #include "TorrentModel.h"
 #include "UserMetaType.h"
@@ -95,7 +95,7 @@ using Spans = std::vector<std::pair<int, int>>;
 // The list, the model over it, and the sort/filter proxy over that,
 // with Qt's own model tester checking both models' signals.
 struct Client {
-    Prefs prefs;
+    tr::app::Prefs prefs;
     tr::app::TorrentList list{ prefs };
     TorrentModel model{ list };
     TorrentFilter filter{ prefs };
@@ -236,7 +236,7 @@ private slots:
     static void placesANewRowAfterTheSameUpdateMovedAnother()
     {
         // sort by a live field, which the proxy reads through TorrentRole
-        auto prefs = Prefs{};
+        auto prefs = tr::app::Prefs{};
         prefs.set(TR_KEY_sort_mode, SortMode::SortByActivity);
         auto list = tr::app::TorrentList{ prefs };
         auto model = TorrentModel{ list };

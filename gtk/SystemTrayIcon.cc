@@ -7,9 +7,9 @@
 
 #include "Actions.h"
 #include "Macros.h"
-#include "Session.h"
 #include "Utils.h"
 
+#include <libtransmission-app/session.h>
 #include <libtransmission-app/transfer-stats.h>
 
 #include <libtransmission/macros.h>
@@ -68,12 +68,16 @@ char const* const AppName = MY_NAME;
 class SystemTrayIcon::Impl
 {
 public:
-    Impl(Gtk::Window& main_window, Glib::RefPtr<Session> const& core);
+    Impl(Gtk::Window& main_window, tr::app::Session& core);
     Impl(Impl&&) = delete;
     Impl(Impl const&) = delete;
     Impl& operator=(Impl&&) = delete;
     Impl& operator=(Impl const&) = delete;
+#if defined(TR_SYS_TRAY_IMPL_NONE)
+    ~Impl() = default;
+#else
     ~Impl();
+#endif
 
     void refresh();
     void set_shutting_down(std::string const& message);
@@ -86,7 +90,7 @@ private:
     [[nodiscard]] std::string make_tooltip_text() const;
 
 private:
-    Glib::RefPtr<Session> const core_;
+    tr::app::Session& core_;
 
 #if !defined(TR_SYS_TRAY_IMPL_NONE)
     Gtk::Menu* menu_;
@@ -163,10 +167,6 @@ bool SystemTrayIcon::Impl::is_shown() const
     return icon_->is_embedded();
 }
 
-#else
-
-SystemTrayIcon::Impl::~Impl() = default;
-
 #endif
 
 namespace
@@ -187,7 +187,7 @@ namespace
 
 } // namespace
 
-SystemTrayIcon::SystemTrayIcon(Gtk::Window& main_window, Glib::RefPtr<Session> const& core)
+SystemTrayIcon::SystemTrayIcon(Gtk::Window& main_window, tr::app::Session& core)
     : impl_(std::make_unique<Impl>(main_window, core))
 {
 }
@@ -227,12 +227,12 @@ bool SystemTrayIcon::is_available()
 #endif
 }
 
-std::unique_ptr<SystemTrayIcon> SystemTrayIcon::create(Gtk::Window& main_window, Glib::RefPtr<Session> const& core)
+std::unique_ptr<SystemTrayIcon> SystemTrayIcon::create(Gtk::Window& main_window, tr::app::Session& core)
 {
     return is_available() ? std::make_unique<SystemTrayIcon>(main_window, core) : nullptr;
 }
 
-SystemTrayIcon::Impl::Impl([[maybe_unused]] Gtk::Window& main_window, Glib::RefPtr<Session> const& core)
+SystemTrayIcon::Impl::Impl([[maybe_unused]] Gtk::Window& main_window, tr::app::Session& core)
     : core_(core)
 {
 #if !defined(TR_SYS_TRAY_IMPL_NONE)
@@ -263,9 +263,9 @@ std::string SystemTrayIcon::Impl::make_tooltip_text() const
 {
     using tr::app::TrayTip;
 
-    auto const stats = tr::app::transfer_stats(core_->torrents());
+    auto const stats = tr::app::transfer_stats(core_.torrents());
 
-    switch (tr::app::tray_tip(stats, core_->has_network_error())) {
+    switch (tr::app::tray_tip(stats, core_.has_network_error())) {
     case TrayTip::NetworkError:
         return _("Network error");
     case TrayTip::Speeds:
