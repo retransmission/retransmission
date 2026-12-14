@@ -547,8 +547,28 @@ TEST_F(TorrentFilesTest, sortedByPath)
     files.add("name/a"sv, 1U);
     files.add("name/b"sv, 2U);
 
-    auto const expected = std::vector<std::pair<std::string, uint64_t>>{ { "name/a", 1U }, { "name/b", 2U }, { "name/c", 3U } };
+    auto const expected = std::vector<std::pair<std::string_view, uint64_t>>{
+        { "name/a"sv, 1U },
+        { "name/b"sv, 2U },
+        { "name/c"sv, 3U },
+    };
     EXPECT_EQ(expected, files.sorted_by_path());
+}
+
+TEST_F(TorrentFilesTest, findDuplicatePath)
+{
+    auto files = tr_torrent_files{};
+    EXPECT_EQ(std::nullopt, files.find_duplicate_path());
+
+    files.add("name/a"sv, 1U);
+    EXPECT_EQ(std::nullopt, files.find_duplicate_path());
+
+    files.add("name/c"sv, 3U);
+    files.add("name/b"sv, 2U);
+    EXPECT_EQ(std::nullopt, files.find_duplicate_path());
+
+    files.add("name/b"sv, 4U);
+    EXPECT_EQ("name/b"sv, files.find_duplicate_path());
 }
 
 TEST_F(TorrentFilesTest, find)

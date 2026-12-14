@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "libtransmission/block-info.h"
+#include "libtransmission/macros.h"
 #include "libtransmission/magnet-metainfo.h"
 #include "libtransmission/shared-string.h"
 #include "libtransmission/torrent-files.h"
@@ -44,7 +45,7 @@ public:
 
     // FILES
 
-    [[nodiscard]] constexpr auto const& files() const noexcept
+    [[nodiscard]] constexpr auto const& files() const noexcept TR_LIFETIMEBOUND
     {
         return files_;
     }

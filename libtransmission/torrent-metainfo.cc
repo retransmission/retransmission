@@ -401,12 +401,8 @@ private:
 
         // FIXME: update for hybrid torrents with duplicate info between "file tree" and "files"
         // when "file tree" (bittorrent v2) supported
-        auto sorted_paths = tm_.files_.sorted_by_path();
-        if (auto const dupe = std::ranges::adjacent_find(
-                sorted_paths,
-                [](auto const& p1, auto const& p2) { return p1.first == p2.first; });
-            dupe != sorted_paths.end()) {
-            context.error.set(EINVAL, fmt::format("duplicate path [{:s}]", dupe->first));
+        if (auto const dupe = tm_.files_.find_duplicate_path()) {
+            context.error.set(EINVAL, fmt::format("duplicate path [{:s}]", *dupe));
             return false;
         }
 

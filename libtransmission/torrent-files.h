@@ -5,7 +5,6 @@
 
 #pragma once
 
-#include <algorithm> // std::sort()
 #include <cstddef>
 #include <cstdint> // uint64_t
 #include <functional>
@@ -19,6 +18,7 @@
 #include <vector>
 
 #include "libtransmission/file.h"
+#include "libtransmission/macros.h"
 #include "libtransmission/types.h"
 
 struct tr_error;
@@ -85,18 +85,11 @@ public:
         total_size_ = uint64_t{};
     }
 
-    [[nodiscard]] auto sorted_by_path() const
-    {
-        auto ret = std::vector<std::pair<std::string /*path*/, uint64_t /*size*/>>{};
-        ret.reserve(std::size(files_));
-        std::ranges::transform(files_, std::back_inserter(ret), [](auto const& in) {
-            return std::make_pair(in.path_, in.size_);
-        });
+    // Returned views refer to `*this` and are invalidated by destruction or mutation.
+    [[nodiscard]] std::vector<std::pair<std::string_view /*path*/, uint64_t /*size*/>> sorted_by_path() const TR_LIFETIMEBOUND;
 
-        std::ranges::sort(ret);
-
-        return ret;
-    }
+    // Returned view refers to `*this` and is invalidated by destruction or mutation.
+    [[nodiscard]] std::optional<std::string_view> find_duplicate_path() const TR_LIFETIMEBOUND;
 
     constexpr tr_file_index_t add(std::string_view path, uint64_t file_size)
     {
