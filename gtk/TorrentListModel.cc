@@ -72,7 +72,9 @@ TorrentListModel::~TorrentListModel()
 
     // A view may still hold a `Torrent`, so detach each one while `session_.torrents()` is still alive.
     for (guint i = 0U, n = raw_model_->get_n_items(); i < n; ++i) {
-        raw_model_->get_item(i)->detach();
+        if (auto const torrent = raw_model_->get_item(i)) {
+            torrent->detach();
+        }
     }
 }
 
@@ -108,7 +110,9 @@ void TorrentListModel::on_rows_removing(size_t const row, size_t const count)
 {
     // A view may still hold one of these, so give it a copy of the torrent the list is about to destroy.
     for (auto i = row; i < row + count; ++i) {
-        raw_model_->get_item(static_cast<guint>(i))->detach();
+        if (auto const torrent = raw_model_->get_item(static_cast<guint>(i))) {
+            torrent->detach();
+        }
     }
 
     raw_model_->splice(static_cast<guint>(row), static_cast<guint>(count), {});
@@ -125,7 +129,9 @@ void TorrentListModel::on_torrents_changed(TorrentList::Changes const& changes)
     }
 
     for (auto const& change : changes.changed) {
-        raw_model_->get_item(static_cast<guint>(change.row))->update(change.fields);
+        if (auto const torrent = raw_model_->get_item(static_cast<guint>(change.row))) {
+            torrent->update(change.fields);
+        }
     }
 
     signal_torrents_changed_.emit(changes.changed_fields);
