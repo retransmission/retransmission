@@ -1480,6 +1480,29 @@ TEST_F(TorrentDiskIoTest, aLazyCheckWithoutTheTorrentFileSendsNothing)
     blockingRunInSessionThread([tor] { EXPECT_FALSE(tor->is_running()); });
 }
 
+// Without the hash to compare against, a piece check doesn't read the piece.
+TEST_F(TorrentDiskIoTest, aPieceCheckWithoutItsHashOpensNoFiles)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    ASSERT_TRUE(tr_sys_path_remove(tor->torrent_file()));
+    ASSERT_TRUE(poolHoldsNoFilesOf(tor));
+
+    auto const hashes = blockingRunInSessionThread([this, tor] {
+        auto result = std::optional<tr::LocalData::PieceHashes>{};
+        session_->local_data.test_piece(tor->id(), 0U, [&result](auto, auto, tr_error const& error, auto const& got) {
+            EXPECT_TRUE(error);
+            result = got;
+        });
+        pump();
+        return result;
+    });
+    ASSERT_TRUE(hashes.has_value());
+    EXPECT_FALSE(hashes->expected.has_value());
+    EXPECT_FALSE(hashes->actual.has_value());
+    EXPECT_TRUE(poolHoldsNoFilesOf(tor));
+}
+
 // A tracker edit moves the piece hashes in the .torrent file. A piece
 // check queued before the edit still finds them.
 TEST_F(TorrentDiskIoTest, aTrackerEditDuringAPieceCheckKeepsThePiece)
@@ -1845,6 +1868,28 @@ TEST_F(SynchronousDiskIoTest, aSeedReadsItsPieceHashesFromItsTorrentFile)
     createFileWithContents(tor->torrent_file(), std::string(old_desc->piece_hashes_offset + 64U, 'X'));
     EXPECT_FALSE(old_desc->piece_hash(1, &error));
     EXPECT_TRUE(error);
+}
+
+// Without the hash to compare against, a piece check doesn't read the piece.
+TEST_F(SynchronousDiskIoTest, aPieceCheckWithoutItsHashOpensNoFiles)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    ASSERT_TRUE(tr_sys_path_remove(tor->torrent_file()));
+    ASSERT_TRUE(poolHoldsNoFilesOf(tor));
+
+    auto const hashes = blockingRunInSessionThread([this, tor] {
+        auto result = std::optional<tr::LocalData::PieceHashes>{};
+        session_->local_data.test_piece(tor->id(), 0U, [&result](auto, auto, tr_error const& error, auto const& got) {
+            EXPECT_TRUE(error);
+            result = got;
+        });
+        return result;
+    });
+    ASSERT_TRUE(hashes.has_value());
+    EXPECT_FALSE(hashes->expected.has_value());
+    EXPECT_FALSE(hashes->actual.has_value());
+    EXPECT_TRUE(poolHoldsNoFilesOf(tor));
 }
 
 // A verify reads every piece hash, checked against the info hash, and

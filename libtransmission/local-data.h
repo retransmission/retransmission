@@ -123,7 +123,8 @@ public:
         }
     };
 
-    // Required. `error` says why a hash is empty. If both are, it's about `expected`.
+    // Required. `error` says why a hash is empty. A piece without
+    // `expected` isn't read, so it lacks `actual` too.
     using OnTest = std::function<
         void(tr_torrent_id_t, tr_piece_index_t piece, tr_error const& error, PieceHashes const& hashes)>;
 

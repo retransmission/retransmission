@@ -2279,19 +2279,26 @@ private:
     {
         TR_PROFILE_SCOPE("storage.test_piece");
         auto& op = pending.op;
-        auto hash = tr_sha1_digest_t{};
-        auto error = tr_error{};
 
-        if (auto const blocks = retained_.take(pending.tor_id, op.piece); !std::empty(blocks)) {
-            TR_PROFILE_SCOPE("storage.hash_retained_buffers");
-            hash = hash_retained_piece(pending.desc->block_info, op.piece, blocks);
-            hashes_from_buffers_.fetch_add(1U, std::memory_order_relaxed);
-        } else {
-            error = tr_ioRecalculateHash(*pending.desc, open_files_, op.piece, hash, scratch);
-            hashes_from_disk_.fetch_add(1U, std::memory_order_relaxed);
+        // Without the hash to compare against, reading the piece is wasted work.
+        auto error = tr_error{};
+        auto hashes = LocalData::PieceHashes{ .actual = {}, .expected = pending.desc->piece_hash(op.piece, &error) };
+        if (hashes.expected) {
+            auto hash = tr_sha1_digest_t{};
+            if (auto const blocks = retained_.take(pending.tor_id, op.piece); !std::empty(blocks)) {
+                TR_PROFILE_SCOPE("storage.hash_retained_buffers");
+                hash = hash_retained_piece(pending.desc->block_info, op.piece, blocks);
+                hashes_from_buffers_.fetch_add(1U, std::memory_order_relaxed);
+            } else {
+                error = tr_ioRecalculateHash(*pending.desc, open_files_, op.piece, hash, scratch);
+                hashes_from_disk_.fetch_add(1U, std::memory_order_relaxed);
+            }
+
+            if (!error) {
+                hashes.actual = hash;
+            }
         }
 
-        auto const hashes = detail::piece_hashes(*pending.desc, op.piece, hash, error);
         pending.desc.reset();
 
         post_completion([this, id = pending.tor_id, op = std::move(op), error = std::move(error), hashes] mutable {

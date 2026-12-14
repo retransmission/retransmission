@@ -131,14 +131,6 @@ void create_empty_files_on_disk(StorageDescriptor const& desc);
     StorageDescriptor const& desc,
     bool stop_at_first);
 
-// `hash` is the piece's unless `error` is set. Reads `error` before
-// piece_hash() may replace it, as LocalData::OnTest describes.
-[[nodiscard]] LocalData::PieceHashes piece_hashes(
-    StorageDescriptor const& desc,
-    tr_piece_index_t piece,
-    tr_sha1_digest_t const& hash,
-    tr_error& error);
-
 } // namespace detail
 
 } // namespace tr

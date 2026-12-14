@@ -351,20 +351,6 @@ std::vector<std::optional<tr_torrent_files::FoundFile>> find_files(StorageDescri
     return found;
 }
 
-LocalData::PieceHashes piece_hashes(
-    StorageDescriptor const& desc,
-    tr_piece_index_t const piece,
-    tr_sha1_digest_t const& hash,
-    tr_error& error)
-{
-    auto hashes = LocalData::PieceHashes{};
-    if (!error) {
-        hashes.actual = hash;
-    }
-    hashes.expected = desc.piece_hash(piece, &error);
-    return hashes;
-}
-
 } // namespace detail
 
 LocalData::LocalData(tr_open_files& open_files, DescriptorProvider provider)
@@ -430,9 +416,17 @@ void LocalData::test_piece(tr_torrent_id_t const id, tr_piece_index_t const piec
         return;
     }
 
-    auto hash = tr_sha1_digest_t{};
-    auto error = tr_ioRecalculateHash(*desc, open_files_, piece, hash, scratch_);
-    auto const hashes = detail::piece_hashes(*desc, piece, hash, error);
+    // Without the hash to compare against, reading the piece is wasted work.
+    auto error = tr_error{};
+    auto hashes = PieceHashes{ .actual = {}, .expected = desc->piece_hash(piece, &error) };
+    if (hashes.expected) {
+        auto hash = tr_sha1_digest_t{};
+        error = tr_ioRecalculateHash(*desc, open_files_, piece, hash, scratch_);
+        if (!error) {
+            hashes.actual = hash;
+        }
+    }
+
     std::move(on_test)(id, piece, error, hashes);
 }
 
