@@ -61,7 +61,7 @@ void tr_file_piece_map::reset(tr_block_info const& block_info, std::span<uint64_
             end_byte = begin_byte;
             end_piece = begin_piece + 1U;
         }
-        file_bytes_[i] = byte_span_t{ .begin = begin_byte, .end = end_byte };
+        file_bytes_[i] = tr_byte_span_t{ .begin = begin_byte, .end = end_byte };
         file_pieces_[i] = piece_span_t{ .begin = begin_piece, .end = end_piece };
         offset += file_size;
     }
