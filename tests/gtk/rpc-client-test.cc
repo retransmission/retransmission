@@ -30,7 +30,7 @@ using namespace std::literals;
 namespace
 {
 
-// An embedded session in a sandbox, with peer discovery and port forwarding off.
+// An embedded session in a sandbox, kept off the network.
 class GtkRpcClientTest : public SandboxedTest
 {
 protected:
@@ -38,12 +38,7 @@ protected:
     {
         Glib::init();
 
-        auto settings = tr_sessionGetDefaultSettings();
-        for (auto const key : { TR_KEY_dht_enabled, TR_KEY_lpd_enabled, TR_KEY_port_forwarding_enabled, TR_KEY_utp_enabled }) {
-            settings.insert_or_assign(key, false);
-        }
-
-        session_ = tr_sessionInit(sandbox_dir(), false, settings);
+        session_ = tr_sessionInit(sandbox_dir(), false, offline_settings(sandbox_dir()));
     }
 
     void TearDown() override

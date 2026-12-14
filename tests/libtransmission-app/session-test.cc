@@ -77,17 +77,22 @@ using SourceChange = Session::SourceChange;
 }
 
 // Exposes protected members so the test can drive the inputs directly and watch the close.
+// Leaves the poller unconstructed so starting a remote session without a server sends no RPCs.
 // Its `shut_down()` keeps the test's process, and counts the exit timers it would have started.
 class TestSession : public TypedSession
 {
 public:
+    TestSession(std::string config_dir, Prefs& prefs, Toolkit& toolkit)
+        : TypedSession{ std::move(config_dir), prefs, toolkit, WithoutPoller{} }
+    {
+    }
+
     using Session::clear_session_info;
     using Session::embedded_session;
     using Session::is_closing;
     using Session::pending_session_sets;
     using Session::set_busy;
     using Session::set_embedded_session;
-    using TypedSession::TypedSession;
 
     int exit_timers_ = 0;
 
@@ -942,8 +947,8 @@ TEST_F(AppSessionErrorReplyTest, aReplyAfterANetworkErrorClearsStateAndDropsInFl
 
     rpc_.start(server.url());
     session_.refresh_active_torrents();
-    // before the replies to the reconnect's own refresh land
     ASSERT_TRUE(loop_.pump_until([&reconnects] { return std::size(reconnects) == 1U; }));
+    loop_.drain();
     EXPECT_TRUE(std::empty(session_.torrents()));
     EXPECT_TRUE(std::empty(session_.session_version()));
     // a reconnect keeps the type, recent paths and stats, so the dialogs that follow them don't flicker
@@ -1833,14 +1838,11 @@ protected:
         session_.start();
     }
 
-    // Starts on `server` and finishes the initial refresh and CSRF handshake, so no
-    // startup request is still in flight and each later request reaches it once.
+    // Starts on `server` and finishes the CSRF handshake, so each later request reaches it once.
     void start_negotiated(MockRpcServer const& server)
     {
-        auto replies = 0;
-        auto const tag = rpc_.network_response.connect_scoped([&replies] { ++replies; });
         start_on(server);
-        ASSERT_TRUE(loop_.pump_until([&replies] { return replies == 3; }));
+        ASSERT_TRUE(exec_and_wait(rpc_, loop_, TR_KEY_session_stats).success());
     }
 
     // The next `torrent_add` that `server` receives, as sent. For use after `start_negotiated()`.

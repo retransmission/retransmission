@@ -186,12 +186,22 @@ private:
 } // namespace
 
 Session::Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit)
+    : Session{ std::move(config_dir), prefs, toolkit, /*with_poller=*/true }
+{
+}
+
+Session::Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit, WithoutPoller /*tag*/)
+    : Session{ std::move(config_dir), prefs, toolkit, /*with_poller=*/false }
+{
+}
+
+Session::Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit, bool const with_poller)
     : config_dir_{ std::move(config_dir) }
     , prefs_{ prefs }
     , toolkit_{ toolkit }
     , rpc_{ [&toolkit](std::function<void()> fn) { toolkit.run_on_ui_thread(std::move(fn)); } }
     , connection_status_timer_{ toolkit.timer_maker().create([this] { update_connection_status(); }) }
-    , poller_{ std::make_unique<SessionPoller>(*this, toolkit.timer_maker()) }
+    , poller_{ with_poller ? std::make_unique<SessionPoller>(*this, toolkit.timer_maker()) : nullptr }
     , watch_dir_{ std::make_unique<WatchDir>(*this, prefs, toolkit) }
 {
     torrents_connection_ = torrents_.changed.connect_scoped(&Session::on_torrents_changed, this);
@@ -295,7 +305,9 @@ void Session::start_remote()
     }
 
     forget_port_status(); // this session's port is untested
-    poller_->start();
+    if (poller_) {
+        poller_->start();
+    }
     source_changed();
     web_client_changed();
 }
@@ -371,7 +383,9 @@ void Session::start_embedded(bool const paused)
     tr_sessionLoadTorrents(session, &builder);
 
     forget_port_status(); // this session's port is untested
-    poller_->start();
+    if (poller_) {
+        poller_->start();
+    }
     source_changed();
     web_client_changed();
 }

@@ -662,6 +662,11 @@ public:
     [[nodiscard]] std::optional<tr::Settings> embedded_settings() const;
 
 protected:
+    // Skips constructing `poller_`, for a test that starts a remote session
+    // without a server to answer RPCs.
+    struct WithoutPoller {};
+    Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit, WithoutPoller /*tag*/);
+
     // a client waits on `shut_down_finished` instead, which fires for a daemon too
     [[nodiscard]] bool is_closing() const noexcept
     {
@@ -700,6 +705,8 @@ protected:
     virtual void exit_if_shutdown_hangs();
 
 private:
+    Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit, bool with_poller);
+
     void clear_caches();
 
     // A stopped session's recent paths are no session's. A reconnect keeps them.

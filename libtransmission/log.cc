@@ -152,6 +152,10 @@ void logAddImpl(
         auto buf = std::array<char, 64U>{};
         auto const timestr = tr_logGetTimeStr(now, std::data(buf), std::size(buf));
 
+        // fmt's flockfile TSan annotation checks GCC's __SANITIZE_THREAD__, which
+        // Clang doesn't define, so concurrent fmt::print() calls report a race.
+        static auto* const print_mutex = new std::mutex{};
+        auto const lock = std::scoped_lock{ *print_mutex };
         if (std::empty(name)) {
             fmt::print(stderr, "[{:s}] {:s}\n", timestr, msg);
         } else {
