@@ -3,7 +3,6 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
-#include <cerrno>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -64,13 +63,6 @@ std::optional<tr_sha1_digest_t> StorageDescriptor::piece_hash(tr_piece_index_t c
         return (*piece_hashes)[piece];
     }
 
-    if (torrent_dir.empty()) {
-        if (error != nullptr) {
-            error->set_from_errno(ENOENT);
-        }
-        return {};
-    }
-
     auto const path = torrent_file_path(torrent_dir, info_hash);
     return tr_torrent_metainfo::read_piece_hash(
         path.sv(),
@@ -83,13 +75,6 @@ std::optional<tr_sha1_digest_t> StorageDescriptor::piece_hash(tr_piece_index_t c
 
 std::shared_ptr<std::vector<tr_sha1_digest_t> const> StorageDescriptor::read_piece_hashes(tr_error* const error) const
 {
-    if (torrent_dir.empty()) {
-        if (error != nullptr) {
-            error->set_from_errno(ENOENT);
-        }
-        return {};
-    }
-
     auto const path = torrent_file_path(torrent_dir, info_hash);
     return tr_torrent_metainfo::read_piece_hashes(path.sv(), info_hash, block_info.piece_count(), error);
 }
