@@ -749,12 +749,11 @@ bool tr_torrent_metainfo::parse_torrent_file(std::string_view filename, std::vec
     return tr_file_read(filename, *contents, error) && parse_benc({ std::data(*contents), std::size(*contents) }, error);
 }
 
-std::optional<uint64_t> tr_torrent_metainfo::write_announce_list(std::string_view const benc_filename, tr_error* const error)
-    const
+bool tr_torrent_metainfo::save_announce_list(std::string_view const benc_filename, tr_error* const error)
 {
     auto contents = std::vector<char>{};
     if (!tr_file_read(benc_filename, contents, error)) {
-        return {};
+        return false;
     }
     auto const old_benc = std::string_view{ std::data(contents), std::size(contents) };
 
@@ -762,7 +761,7 @@ std::optional<uint64_t> tr_torrent_metainfo::write_announce_list(std::string_vie
     // and the variant pass skips parsing and re-encoding it.
     auto const old_info = parse_info_dict_span(old_benc, false, error);
     if (!old_info) {
-        return {};
+        return false;
     }
 
     static auto constexpr EmptyDict = "de"sv;
@@ -779,7 +778,7 @@ std::optional<uint64_t> tr_torrent_metainfo::write_announce_list(std::string_vie
             *error = std::move(serde.error_);
         }
 
-        return {};
+        return false;
     }
 
     if (auto* const map = top->get_if<tr_variant::Map>(); map != nullptr) {
@@ -789,7 +788,7 @@ std::optional<uint64_t> tr_torrent_metainfo::write_announce_list(std::string_vie
     auto benc = serde.to_string(*top);
     auto const new_info = parse_info_dict_span(benc, false, error);
     if (!new_info) {
-        return {};
+        return false;
     }
 
     // Writing sorts each dict's keys. The info dict keeps its own bytes, which
@@ -800,20 +799,10 @@ std::optional<uint64_t> tr_torrent_metainfo::write_announce_list(std::string_vie
         old_benc.substr(old_info->begin, old_info->end - old_info->begin));
 
     if (!save_file(benc_filename, benc, error)) {
-        return {};
-    }
-
-    return new_info->begin;
-}
-
-bool tr_torrent_metainfo::save_announce_list(std::string_view const benc_filename, tr_error* const error)
-{
-    auto const offset = write_announce_list(benc_filename, error);
-    if (!offset) {
         return false;
     }
 
-    info_dict_offset_ = *offset;
+    info_dict_offset_ = new_info->begin;
     return true;
 }
 

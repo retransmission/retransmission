@@ -936,11 +936,14 @@ bool tr_sessionConfigDirIsContended(tr_session const* session)
 
 // ---
 
-void tr_sessionSetIncompleteFileNamingEnabled(tr_session* session, bool enabled)
+void tr_sessionSetIncompleteFileNamingEnabled(tr_session* const session, bool const enabled)
 {
     TR_ASSERT(session != nullptr);
 
-    session->settings_.is_incomplete_file_naming_enabled = enabled;
+    {
+        auto const lock = session->unique_lock();
+        session->settings_.is_incomplete_file_naming_enabled = enabled;
+    }
     session->run_in_session_thread([session] { session->invalidate_storage_descriptors(); });
 }
 
@@ -2212,6 +2215,7 @@ void tr_session::invalidate_storage_descriptors()
 {
     TR_ASSERT(am_in_session_thread());
 
+    auto const lock = unique_lock();
     for (auto* const tor : torrents_) {
         tor->invalidate_storage_descriptor();
     }

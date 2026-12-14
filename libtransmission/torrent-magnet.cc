@@ -347,6 +347,7 @@ void tr_torrent::set_metadata_piece(int64_t const size, int64_t const piece, voi
         // Why queue this invocation in session thread:
         // https://github.com/transmission/transmission/pull/6383#discussion_r1429202253
         session->queue_session_thread([s = session, id = id(), size] {
+            auto const lock = s->unique_lock();
             if (auto* tor = s->torrents().get(id); tor != nullptr) {
                 tor->on_have_all_metainfo(size);
             }

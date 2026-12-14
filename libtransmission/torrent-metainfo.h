@@ -41,19 +41,10 @@ public:
         std::vector<char>* contents = nullptr,
         tr_error* error = nullptr);
 
-    // Writes announce_list() into `benc_filename`, returning the info dict's
-    // new offset. On failure, the file is left unchanged.
-    [[nodiscard]] std::optional<uint64_t> write_announce_list(std::string_view benc_filename, tr_error* error = nullptr) const;
-
     // Writes announce_list() into `benc_filename`, this torrent's .torrent file.
     // Also updates info_dict_offset(), since the announce keys precede the info dict.
     // On failure, the file is left unchanged.
     [[nodiscard]] bool save_announce_list(std::string_view benc_filename, tr_error* error = nullptr);
-
-    constexpr void set_info_dict_offset(uint64_t const offset) noexcept
-    {
-        info_dict_offset_ = offset;
-    }
 
     // FILES
 

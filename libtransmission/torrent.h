@@ -17,7 +17,6 @@
 #include <functional>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -529,13 +528,11 @@ struct tr_torrent {
     [[nodiscard]] std::optional<tr_torrent_files::FoundFile> find_file(tr_file_index_t file_index) const;
 
     // A snapshot of this torrent's on-disk layout for disk IO, cached until
-    // something in it changes. Some changes come on the caller's thread, so
-    // storage_descriptor_mutex_ guards the cache.
+    // something in it changes. The session lock guards the cache.
     [[nodiscard]] std::shared_ptr<tr::StorageDescriptor const> storage_descriptor() const;
 
-    // Call after changing anything that affects where this torrent's
-    // data lives on disk: dirs, file subpaths, wanted files, or the
-    // metainfo.
+    // Call after changing anything that affects where this torrent's data
+    // lives on disk: dirs, file subpaths, wanted files, or the metainfo.
     //
     // Dirs and file subpaths change inside disk-IO barriers, so no op in
     // flight holds a stale layout, except that tr_torrentSetDownloadDir()
@@ -543,11 +540,7 @@ struct tr_torrent {
     // files, the preallocation mode, and the partial-file suffix may
     // change at any time. They only decide how a missing file gets
     // created, and an op in flight at worst creates it the old way.
-    void invalidate_storage_descriptor() noexcept
-    {
-        auto const lock = std::scoped_lock{ storage_descriptor_mutex_ };
-        storage_descriptor_.reset();
-    }
+    void invalidate_storage_descriptor();
 
     [[nodiscard]] bool has_any_local_data() const;
 
@@ -1391,7 +1384,6 @@ private:
     void init(tr_torrent_builder const& builder);
 
     void on_metainfo_updated();
-    void apply_metainfo_fields_locked();
     void on_metainfo_completed();
     void on_have_all_metainfo(int64_t size);
     void on_piece_completed(tr_piece_index_t piece);
@@ -1511,7 +1503,6 @@ private:
     tr_file_piece_map fpm_ = tr_file_piece_map{ metainfo_ };
 
     // see storage_descriptor()
-    mutable std::mutex storage_descriptor_mutex_;
     mutable std::shared_ptr<tr::StorageDescriptor const> storage_descriptor_;
 
     // when Transmission thinks the torrent's files were last changed

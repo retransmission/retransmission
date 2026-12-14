@@ -11,7 +11,6 @@
 #include <functional>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <ranges>
 #include <sstream>
@@ -181,7 +180,10 @@ tr_torrent* tr_torrentFindFromMagnetLink(tr_session* session, std::string_view c
 
 bool tr_torrentSetMetainfoFromFile(tr_torrent* tor, tr_torrent_metainfo const* metainfo, char const* filename)
 {
-    if (tr_torrentHasMetadata(tor)) {
+    tr_return_val_if_fail(tr_isTorrent(tor), false);
+
+    auto const lock = tor->unique_lock();
+    if (tor->has_metainfo()) {
         return false;
     }
 
@@ -893,7 +895,7 @@ void tr_torrentFreeInSessionThread(tr_torrent* tor)
 
 // ---
 
-void tr_torrent::apply_metainfo_fields_locked()
+void tr_torrent::on_metainfo_updated()
 {
     completion_ = tr_completion{ this, &block_info() };
     obfuscated_hash_ = tr_sha1::digest("req2"sv, info_hash());
@@ -904,16 +906,8 @@ void tr_torrent::apply_metainfo_fields_locked()
     checked_pieces_ = tr_bitfield{ static_cast<size_t>(piece_count()) };
     blocks_pending_write_ = tr_bitfield{ static_cast<size_t>(block_count()) };
     blocks_awaiting_hash_.clear();
-    storage_descriptor_.reset();
-}
-
-void tr_torrent::on_metainfo_updated()
-{
-    {
-        auto const lock = std::scoped_lock{ storage_descriptor_mutex_ };
-        apply_metainfo_fields_locked();
-    }
     cancel_piece_checks();
+    invalidate_storage_descriptor();
 }
 
 void tr_torrent::on_metainfo_completed()
@@ -1148,13 +1142,9 @@ void tr_torrent::init(tr_torrent_builder const& builder)
 void tr_torrent::set_metainfo(tr_torrent_metainfo tm)
 {
     TR_ASSERT(!has_metainfo());
-    {
-        auto const lock = std::scoped_lock{ storage_descriptor_mutex_ };
-        metainfo_ = std::move(tm);
-        apply_metainfo_fields_locked();
-    }
+    metainfo_ = std::move(tm);
     has_torrent_file_ = session->mayWriteConfigDir(); // callers save it first
-    cancel_piece_checks();
+    on_metainfo_updated();
 
     got_metainfo_(this);
     session->onMetadataCompleted(id());
@@ -1333,7 +1323,7 @@ std::optional<tr_torrent_files::FoundFile> tr_torrent::find_file(tr_file_index_t
 
 std::shared_ptr<tr::StorageDescriptor const> tr_torrent::storage_descriptor() const
 {
-    auto const lock = std::scoped_lock{ storage_descriptor_mutex_ };
+    auto const lock = unique_lock();
 
     if (!storage_descriptor_) {
         storage_descriptor_ = std::make_shared<tr::StorageDescriptor const>(
@@ -1357,6 +1347,12 @@ std::shared_ptr<tr::StorageDescriptor const> tr_torrent::storage_descriptor() co
     return storage_descriptor_;
 }
 
+void tr_torrent::invalidate_storage_descriptor()
+{
+    auto const lock = unique_lock();
+    storage_descriptor_.reset();
+}
+
 bool tr_torrent::has_any_local_data() const
 {
     return files().has_any_local_data(search_paths());
@@ -1366,6 +1362,7 @@ void tr_torrentSetDownloadDir(tr_torrent* tor, std::string_view const path)
 {
     tr_return_if_fail(tr_isTorrent(tor));
 
+    auto const lock = tor->unique_lock();
     if (tor->download_dir() != path) {
         tor->set_download_dir(path, true);
     }
@@ -1854,13 +1851,10 @@ void tr_torrent::queue_verify(bool const new_torrent, bool const run_added_scrip
     });
 }
 
-// A client's thread may call this, while storage_descriptor() copies the
-// hashes on the session thread under the same lock.
 void tr_torrent::set_piece_hashes(std::shared_ptr<std::vector<tr_sha1_digest_t> const> hashes) noexcept
 {
-    auto const lock = std::scoped_lock{ storage_descriptor_mutex_ };
     metainfo_.set_piece_hashes(std::move(hashes));
-    storage_descriptor_.reset();
+    invalidate_storage_descriptor();
 }
 
 // A seed needs few hashes, which it reads from its .torrent file as it goes.
@@ -2439,15 +2433,8 @@ bool tr_torrent::set_announce_list(tr_announce_list announce_list)
     auto saved = false;
     if (has_metainfo()) {
         filename = torrent_file();
-        auto const new_offset = metainfo_.write_announce_list(filename, &save_error);
-        saved = new_offset.has_value();
-        if (saved) {
-            // The save moved the piece hashes, and a client's thread may be
-            // the caller, while storage_descriptor() reads where they are.
-            auto const descriptor_lock = std::scoped_lock{ storage_descriptor_mutex_ };
-            metainfo_.set_info_dict_offset(*new_offset);
-            storage_descriptor_.reset();
-        }
+        saved = metainfo_.save_announce_list(filename, &save_error);
+        invalidate_storage_descriptor(); // the save moves the piece hashes
     } else {
         filename = magnet_file();
         saved = tr_file_save(filename, magnet(), &save_error);
@@ -3089,6 +3076,7 @@ void tr_torrent::rename_path(std::string_view oldpath, std::string_view newname,
         *this,
         [oldpath = std::string(oldpath), newname = std::string(newname), cb = std::move(callback)](
             tr_torrent* const tor) mutable {
+            auto const lock = tor->unique_lock();
             auto* const session = tor->session;
             auto const tor_id = tor->id();
 
