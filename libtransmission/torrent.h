@@ -421,12 +421,12 @@ struct tr_torrent {
 
     [[nodiscard]] auto piece_span_for_file(tr_file_index_t file) const
     {
-        return fpm_.piece_span_for_file(file);
+        return fpm_->piece_span_for_file(file);
     }
 
-    [[nodiscard]] constexpr auto file_offset(tr_block_info::Location const loc) const noexcept
+    [[nodiscard]] auto file_offset(tr_block_info::Location const loc) const noexcept
     {
-        return fpm_.file_offset(loc.byte);
+        return fpm_->file_offset(loc.byte);
     }
 
     /// WANTED
@@ -491,12 +491,12 @@ struct tr_torrent {
 
     /// METAINFO - FILES
 
-    [[nodiscard]] constexpr auto const& files() const noexcept
+    [[nodiscard]] auto const& files() const noexcept
     {
         return metainfo_.files();
     }
 
-    [[nodiscard]] constexpr auto file_count() const noexcept
+    [[nodiscard]] auto file_count() const noexcept
     {
         return metainfo_.file_count();
     }
@@ -506,20 +506,26 @@ struct tr_torrent {
         subdirectory. */
     [[nodiscard]] bool is_folder() const;
 
-    [[nodiscard]] constexpr auto const& file_subpath(tr_file_index_t i) const
+    [[nodiscard]] auto const& file_subpath(tr_file_index_t i) const
     {
         return metainfo_.file_subpath(i);
     }
 
-    [[nodiscard]] constexpr auto file_size(tr_file_index_t i) const
+    [[nodiscard]] auto file_size(tr_file_index_t i) const
     {
         return metainfo_.file_size(i);
     }
 
-    void set_file_subpath(tr_file_index_t i, std::string_view subpath)
+    void set_file_subpaths(std::span<std::pair<tr_file_index_t, std::string_view> const> const subpaths)
     {
-        metainfo_.set_file_subpath(i, subpath);
+        metainfo_.set_file_subpaths(subpaths);
         invalidate_storage_descriptor();
+    }
+
+    void set_file_subpath(tr_file_index_t const i, std::string_view const subpath)
+    {
+        auto const item = std::pair{ i, subpath };
+        set_file_subpaths({ &item, 1U });
     }
 
     // The views refer to the torrent's directories, not to the returned container.
@@ -1346,9 +1352,9 @@ private:
     // must be called after the torrent's announce list changes.
     void on_announce_list_changed();
 
-    [[nodiscard]] constexpr tr_byte_span_t byte_span_for_file(tr_file_index_t file) const
+    [[nodiscard]] tr_byte_span_t byte_span_for_file(tr_file_index_t file) const
     {
-        return fpm_.byte_span_for_file(file);
+        return fpm_->byte_span_for_file(file);
     }
 
     bool use_metainfo_from_file(tr_torrent_metainfo const* metainfo, char const* filename, tr_error* error);
@@ -1501,7 +1507,7 @@ private:
 
     tr_completion completion_;
 
-    tr_file_piece_map fpm_ = tr_file_piece_map{ metainfo_ };
+    std::shared_ptr<tr_file_piece_map const> fpm_ = tr_file_piece_map::empty_shared();
 
     // see storage_descriptor()
     mutable std::shared_ptr<tr::StorageDescriptor const> storage_descriptor_;
@@ -1526,8 +1532,8 @@ private:
 
     mutable SimpleSmoothedSpeed eta_speed_;
 
-    tr_files_wanted files_wanted_{ &fpm_ };
-    tr_file_priorities file_priorities_{ &fpm_ };
+    tr_files_wanted files_wanted_{ fpm_.get() };
+    tr_file_priorities file_priorities_{ fpm_.get() };
 
     /* If the initiator of the connection receives a handshake in which the
      * peer_id does not match the expected peerid, then the initiator is

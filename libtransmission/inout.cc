@@ -55,10 +55,10 @@ template<typename Byte, typename Fn>
     }
 
     auto error = tr_error{};
-    auto [file_index, file_offset] = desc.fpm.file_offset(begin);
+    auto [file_index, file_offset] = desc.fpm->file_offset(begin);
     for (auto done = size_t{}; done < std::size(buf) && !error;) {
         auto const n_bytes = static_cast<size_t>(
-            std::min<uint64_t>(std::size(buf) - done, desc.files.file_size(file_index) - file_offset));
+            std::min<uint64_t>(std::size(buf) - done, desc.files->file_size(file_index) - file_offset));
         fn(file_index, file_offset, buf.subspan(done, n_bytes), error);
 
         done += n_bytes;
@@ -127,7 +127,7 @@ bool write_entire_buf(tr_sys_file_t const fd, uint64_t file_offset, std::span<ui
     }
 
     // does the file exist?
-    auto const file_size = desc.files.file_size(file_index);
+    auto const file_size = desc.files->file_size(file_index);
     auto const prealloc = writable && desc.files_wanted.test(file_index) ? desc.preallocation : tr_file_preallocation::None;
     if (auto const found = desc.find(file_index)) {
         auto const filename = found->filename<tr_pathbuf>();
@@ -143,7 +143,7 @@ bool write_entire_buf(tr_sys_file_t const fd, uint64_t file_offset, std::span<ui
     // do we want to create it?
     else if (writable) {
         auto const suffix = desc.partial_file_naming ? tr_torrent_files::PartialFileSuffix : ""sv;
-        auto const filename = tr_pathbuf{ desc.current_dir.sv(), '/', desc.files.path(file_index), suffix };
+        auto const filename = tr_pathbuf{ desc.current_dir.sv(), '/', desc.files->path(file_index), suffix };
         if (auto file = open_files.get(tor_id, file_index, writable, filename, prealloc, file_size, error, sequential); file) {
             return file;
         }
@@ -154,13 +154,13 @@ bool write_entire_buf(tr_sys_file_t const fd, uint64_t file_offset, std::span<ui
         // reaches the user via the torrent's local error, so put the
         // filename back in
         error.prefix_message(
-            fmt::format(fmt::runtime(_("Couldn't get '{path}': ")), fmt::arg("path", desc.files.path(file_index))));
+            fmt::format(fmt::runtime(_("Couldn't get '{path}': ")), fmt::arg("path", desc.files->path(file_index))));
     } else { // the file doesn't exist, and we can't create it
         error.set(
             ENOENT,
             fmt::format(
                 fmt::runtime(_("Couldn't get '{path}': {error} ({error_code})")),
-                fmt::arg("path", desc.files.path(file_index)),
+                fmt::arg("path", desc.files->path(file_index)),
                 fmt::arg("error", tr_strerror(ENOENT)),
                 fmt::arg("error_code", ENOENT)));
     }
@@ -176,8 +176,8 @@ void read_bytes(
     bool const verify,
     tr_error& error)
 {
-    TR_ASSERT(file_index < desc.files.file_count());
-    auto const file_size = desc.files.file_size(file_index);
+    TR_ASSERT(file_index < desc.files->file_count());
+    auto const file_size = desc.files->file_size(file_index);
     TR_ASSERT(file_size == 0U || file_offset < file_size);
     TR_ASSERT(file_offset + std::size(buf) <= file_size);
     if (file_size == 0U) {
@@ -203,7 +203,7 @@ void read_bytes(
         tr_logAddError(
             fmt::format(
                 "Couldn't read '{path}': {error} ({error_code})",
-                fmt::arg("path", desc.files.path(file_index)),
+                fmt::arg("path", desc.files->path(file_index)),
                 fmt::arg("error", error.message()),
                 fmt::arg("error_code", error.code())),
             desc.name);
@@ -218,8 +218,8 @@ void write_bytes(
     std::span<uint8_t const> buf,
     tr_error& error)
 {
-    TR_ASSERT(file_index < desc.files.file_count());
-    auto const file_size = desc.files.file_size(file_index);
+    TR_ASSERT(file_index < desc.files->file_count());
+    auto const file_size = desc.files->file_size(file_index);
     TR_ASSERT(file_size == 0U || file_offset < file_size);
     TR_ASSERT(file_offset + std::size(buf) <= file_size);
     if (file_size == 0U) {
@@ -238,7 +238,7 @@ void write_bytes(
         tr_logAddError(
             fmt::format(
                 "Couldn't save '{path}': {error} ({error_code})",
-                fmt::arg("path", desc.files.path(file_index)),
+                fmt::arg("path", desc.files->path(file_index)),
                 fmt::arg("error", error.message()),
                 fmt::arg("error_code", error.code())),
             desc.name);

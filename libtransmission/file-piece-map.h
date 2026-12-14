@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstddef> // for ptrdiff_t, size_t
 #include <cstdint> // for uint64_t
+#include <memory>
 #include <optional>
 #include <span>
 #include <utility>
@@ -47,6 +48,9 @@ public:
 
     using file_offset_t = offset_t<tr_file_index_t>;
 
+    [[nodiscard]] static std::shared_ptr<tr_file_piece_map const> const& empty_shared();
+
+    tr_file_piece_map() = default;
     explicit tr_file_piece_map(tr_torrent_metainfo const& tm);
     tr_file_piece_map(tr_block_info const& block_info, std::span<uint64_t const> file_sizes);
 

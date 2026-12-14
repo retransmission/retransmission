@@ -160,7 +160,7 @@ namespace
     };
 
     auto const paths = desc->search_paths();
-    auto leftovers = desc->files.move(paths, target.parent, desc->name, &error, needs_copy, on_progress);
+    auto leftovers = desc->files->move(paths, target.parent, desc->name, &error, needs_copy, on_progress);
     if (!leftovers) {
         if (!error && (needs_copy == nullptr || !*needs_copy)) {
             error.set_from_errno(EIO);
@@ -169,7 +169,7 @@ namespace
     }
 
     if (target.clear_killed_move) {
-        desc->files.add_copies_left_by_killed_move(*leftovers, paths, target.parent);
+        desc->files->add_copies_left_by_killed_move(*leftovers, paths, target.parent);
     }
 
     return leftovers;
@@ -206,7 +206,7 @@ void remove_leftovers(
     };
 
     auto error = tr_error{};
-    desc->files.remove(desc->search_paths(), desc->name, remove_func, &error, on_progress);
+    desc->files->remove(desc->search_paths(), desc->name, remove_func, &error, on_progress);
     return error;
 }
 
@@ -306,12 +306,12 @@ time_t sync_partial_suffix_on_disk(StorageDescriptor const& desc, tr_file_index_
 
 time_t sync_completed_file_on_disk(StorageDescriptor const& desc, tr_file_index_t const file)
 {
-    return file < desc.files.file_count() ? sync_partial_suffix_on_disk(desc, file, true) : time_t{};
+    return file < desc.files->file_count() ? sync_partial_suffix_on_disk(desc, file, true) : time_t{};
 }
 
 void sync_partial_suffixes_on_disk(StorageDescriptor const& desc, tr_bitfield const& complete)
 {
-    for (tr_file_index_t file = 0, n_files = desc.files.file_count(); file < n_files; ++file) {
+    for (tr_file_index_t file = 0, n_files = desc.files->file_count(); file < n_files; ++file) {
         sync_partial_suffix_on_disk(desc, file, complete.test(file));
     }
 }
@@ -323,12 +323,12 @@ void create_empty_files_on_disk(StorageDescriptor const& desc)
         return;
     }
 
-    for (tr_file_index_t file = 0, n_files = desc.files.file_count(); file < n_files; ++file) {
-        if (desc.files.file_size(file) != 0U || !desc.files_wanted.test(file) || desc.find(file)) {
+    for (tr_file_index_t file = 0, n_files = desc.files->file_count(); file < n_files; ++file) {
+        if (desc.files->file_size(file) != 0U || !desc.files_wanted.test(file) || desc.find(file)) {
             continue;
         }
 
-        auto const filename = tr_pathbuf{ desc.current_dir.sv(), '/', desc.files.path(file) };
+        auto const filename = tr_pathbuf{ desc.current_dir.sv(), '/', desc.files->path(file) };
         tr_sys_dir_create(tr_sys_path_dirname(filename), TR_SYS_DIR_CREATE_PARENTS, 0777);
         if (auto const fd = tr_sys_file_open(filename, TR_SYS_FILE_WRITE | TR_SYS_FILE_CREATE | TR_SYS_FILE_SEQUENTIAL, 0666);
             fd != TR_BAD_SYS_FILE) {
@@ -341,7 +341,7 @@ void create_empty_files_on_disk(StorageDescriptor const& desc)
 std::vector<std::optional<tr_torrent_files::FoundFile>> find_files(StorageDescriptor const& desc, bool const stop_at_first)
 {
     auto found = std::vector<std::optional<tr_torrent_files::FoundFile>>{};
-    auto const n_files = desc.files.file_count();
+    auto const n_files = desc.files->file_count();
     found.reserve(n_files);
     for (tr_file_index_t file = 0; file < n_files; ++file) {
         found.emplace_back(desc.find(file));

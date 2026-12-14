@@ -92,6 +92,7 @@ struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
 
     tr_torrent_metainfo& tm_;
     bool const include_piece_hashes_;
+    tr_torrent_files files_;
     size_t n_pieces_ = 0;
     uint32_t piece_size_ = {};
     int64_t length_ = 0;
@@ -187,7 +188,7 @@ struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
     bool StartArray(Context const& context) override
     {
         if (pathIs(InfoKey, FilesKey)) {
-            state_ = std::empty(tm_.files_) ? State::Files : State::FilesIgnored;
+            state_ = std::empty(files_) ? State::Files : State::FilesIgnored;
             file_subpath_.clear();
             file_length_ = 0;
         } else if (pathStartsWith(InfoKey, FilesKey, ArrayKey, PathUtf8Key)) {
@@ -423,7 +424,7 @@ private:
             context.error.set(EINVAL, fmt::format("invalid path [{:s}]", file_subpath_));
             ok = false;
         } else {
-            tm_.files_.add(file_subpath_, file_length_);
+            files_.add(file_subpath_, file_length_);
         }
 
         file_length_ = 0;
@@ -446,13 +447,13 @@ private:
 
         // FIXME: update for hybrid torrents with duplicate info between "file tree" and "files"
         // when "file tree" (bittorrent v2) supported
-        if (auto const dupe = tm_.files_.find_duplicate_path()) {
+        if (auto const dupe = files_.find_duplicate_path()) {
             context.error.set(EINVAL, fmt::format("duplicate path [{:s}]", *dupe));
             return false;
         }
 
         if (auto const root = tr_torrent_files::sanitize_subpath(tm_.name_); !std::empty(root)) {
-            tm_.files_.insert_subpath_prefix(root);
+            files_.insert_subpath_prefix(root);
         }
 
         TR_ASSERT(info_dict_begin_[0] == 'd');
@@ -482,13 +483,13 @@ private:
         // If 'length' is present then the download represents a single file,
         // otherwise it represents a set of files which go in a directory structure.
         // In the single file case, 'length' maps to the length of the file in bytes."
-        if (tm_.file_count() == 0 && length_ != 0 && !std::empty(tm_.name_)) {
-            tm_.files_.add(tr_torrent_files::sanitize_subpath(tm_.name_), length_);
+        if (files_.file_count() == 0 && length_ != 0 && !std::empty(tm_.name_)) {
+            files_.add(tr_torrent_files::sanitize_subpath(tm_.name_), length_);
         }
 
         if (auto const has_metainfo = tm_.info_dict_size() != 0U; has_metainfo) {
             // do some sanity checks to make sure the torrent looks sane
-            if (tm_.file_count() == 0) {
+            if (files_.file_count() == 0) {
                 if (!context.error) {
                     context.error.set(EINVAL, "no files found");
                 }
@@ -509,7 +510,7 @@ private:
                 return false;
             }
 
-            tm_.block_info_ = tr_block_info{ tm_.files_.total_size(), piece_size_ };
+            tm_.block_info_ = tr_block_info{ files_.total_size(), piece_size_ };
             if (tm_.block_info_.piece_count() != n_pieces_) {
                 if (!context.error) {
                     context.error.set(
@@ -519,6 +520,7 @@ private:
                 return false;
             }
 
+            tm_.files_ = std::make_shared<tr_torrent_files const>(std::move(files_));
             return true;
         }
 
@@ -760,6 +762,19 @@ bool tr_torrent_metainfo::parse_torrent_file(
 
     return tr_file_read(filename, *contents, error) &&
         parse_benc({ std::data(*contents), std::size(*contents) }, error, include_piece_hashes);
+}
+
+void tr_torrent_metainfo::set_file_subpaths(std::span<std::pair<tr_file_index_t, std::string_view> const> const subpaths)
+{
+    if (std::ranges::all_of(subpaths, [this](auto const& item) { return file_subpath(item.first) == item.second; })) {
+        return;
+    }
+
+    auto copy = std::make_shared<tr_torrent_files>(*files_);
+    for (auto const& [i, subpath] : subpaths) {
+        copy->set_path(i, subpath);
+    }
+    files_ = std::move(copy);
 }
 
 bool tr_torrent_metainfo::save_announce_list(std::string_view const benc_filename, tr_error* const error)

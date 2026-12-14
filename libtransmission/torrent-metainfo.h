@@ -29,9 +29,9 @@ struct tr_error;
 
 struct tr_torrent_metainfo : public tr_magnet_metainfo {
 public:
-    [[nodiscard]] constexpr auto empty() const noexcept
+    [[nodiscard]] auto empty() const noexcept
     {
-        return std::empty(files_);
+        return std::empty(*files_);
     }
 
     // Without `include_piece_hashes`, piece_hashes() is null afterwards,
@@ -61,27 +61,28 @@ public:
 
     // FILES
 
-    [[nodiscard]] constexpr auto const& files() const noexcept TR_LIFETIMEBOUND
+    [[nodiscard]] auto const& files() const noexcept TR_LIFETIMEBOUND
+    {
+        return *files_;
+    }
+    [[nodiscard]] auto const& shared_files() const noexcept
     {
         return files_;
     }
-    [[nodiscard]] constexpr auto file_count() const noexcept
+    [[nodiscard]] auto file_count() const noexcept
     {
         return files().file_count();
     }
-    [[nodiscard]] constexpr auto file_size(tr_file_index_t i) const
+    [[nodiscard]] auto file_size(tr_file_index_t i) const
     {
         return files().file_size(i);
     }
-    [[nodiscard]] constexpr auto const& file_subpath(tr_file_index_t i) const
+    [[nodiscard]] auto const& file_subpath(tr_file_index_t i) const
     {
         return files().path(i);
     }
 
-    void set_file_subpath(tr_file_index_t i, std::string_view subpath)
-    {
-        files_.set_path(i, subpath);
-    }
+    void set_file_subpaths(std::span<std::pair<tr_file_index_t, std::string_view> const> subpaths);
 
     /// BLOCK INFO
 
@@ -305,7 +306,7 @@ private:
 
     tr_block_info block_info_ = tr_block_info{ 0, 0 };
 
-    tr_torrent_files files_;
+    std::shared_ptr<tr_torrent_files const> files_ = tr_torrent_files::empty_shared();
 
     std::shared_ptr<std::vector<tr_sha1_digest_t> const> piece_hashes_;
 

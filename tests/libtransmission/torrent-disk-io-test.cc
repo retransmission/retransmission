@@ -1707,6 +1707,43 @@ TEST_F(SynchronousDiskIoTest, aRenameClosesTheTorrentsFiles)
     EXPECT_TRUE(poolHoldsNoFilesOf(tor));
 }
 
+// A descriptor shares the torrent's file list and piece map without letting
+// a later rename mutate them.
+TEST_F(SynchronousDiskIoTest, aRenameLeavesEarlierDescriptorsUntouched)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    auto before = std::shared_ptr<tr::StorageDescriptor const>{};
+    auto old_path_0 = std::string{};
+    blockingRunInSessionThread([&] {
+        before = tor->storage_descriptor();
+        EXPECT_EQ(&tor->files(), before->files.get());
+        EXPECT_EQ(tor->download_dir().c_str(), before->download_dir.c_str());
+        EXPECT_EQ(tor->current_dir().c_str(), before->current_dir.c_str());
+        old_path_0 = before->files->path(0);
+    });
+
+    auto renamed = std::atomic<bool>{};
+    tr_torrentRenamePath(
+        tor,
+        "files-filled-with-zeroes"sv,
+        "renamed"sv,
+        [&renamed](tr_torrent_id_t, auto, auto, tr_error const& error) {
+            EXPECT_FALSE(error) << error;
+            renamed = true;
+        });
+    ASSERT_TRUE(waitFor([&renamed] { return renamed.load(); }, MaxWaitMsec));
+
+    blockingRunInSessionThread([&] {
+        auto const after = tor->storage_descriptor();
+        EXPECT_NE(before.get(), after.get());
+        EXPECT_EQ(old_path_0, before->files->path(0));
+        EXPECT_NE(before->files.get(), after->files.get());
+        EXPECT_EQ(&tor->files(), after->files.get());
+        EXPECT_TRUE(after->files->path(0).starts_with("renamed/"sv)) << after->files->path(0);
+        EXPECT_EQ(before->fpm.get(), after->fpm.get());
+    });
+}
+
 // ...nor move one. A file moved across filesystems leaves its old fd
 // pointing at the old copy, too.
 TEST_F(SynchronousDiskIoTest, aMoveClosesTheTorrentsFiles)

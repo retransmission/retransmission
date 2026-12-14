@@ -50,8 +50,8 @@ struct StorageDescriptor {
     tr_torrent_id_t id = {};
 
     tr_block_info block_info;
-    tr_torrent_files files;
-    tr_file_piece_map fpm;
+    std::shared_ptr<tr_torrent_files const> files = tr_torrent_files::empty_shared();
+    std::shared_ptr<tr_file_piece_map const> fpm = tr_file_piece_map::empty_shared();
 
     // Only wanted files get preallocated when they're created.
     tr_bitfield files_wanted{ 0 };

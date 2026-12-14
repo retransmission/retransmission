@@ -902,10 +902,10 @@ void tr_torrent::on_metainfo_updated()
 {
     completion_ = tr_completion{ this, &block_info() };
     obfuscated_hash_ = tr_sha1::digest("req2"sv, info_hash());
-    fpm_ = tr_file_piece_map{ metainfo_ };
+    fpm_ = std::empty(metainfo_) ? tr_file_piece_map::empty_shared() : std::make_shared<tr_file_piece_map const>(metainfo_);
     file_mtimes_.resize(file_count());
-    file_priorities_ = tr_file_priorities{ &fpm_ };
-    files_wanted_ = tr_files_wanted{ &fpm_ };
+    file_priorities_ = tr_file_priorities{ fpm_.get() };
+    files_wanted_ = tr_files_wanted{ fpm_.get() };
     checked_pieces_ = tr_bitfield{ static_cast<size_t>(piece_count()) };
     blocks_pending_write_ = tr_bitfield{ static_cast<size_t>(block_count()) };
     blocks_awaiting_hash_.clear();
@@ -1339,7 +1339,7 @@ std::shared_ptr<tr::StorageDescriptor const> tr_torrent::storage_descriptor() co
         storage_descriptor_ = std::make_shared<tr::StorageDescriptor const>(
             tr::StorageDescriptor{ .id = id(),
                                    .block_info = block_info(),
-                                   .files = files(),
+                                   .files = metainfo_.shared_files(),
                                    .fpm = fpm_,
                                    .files_wanted = files_wanted_.wanted_files(),
                                    .name = std::string{ std::string_view{ name() } },
@@ -1592,10 +1592,11 @@ void tr_torrentStatAsync(tr_session* const session, tr_torrent_stats_func callba
 
 // ---
 
-tr_file_view tr_torrentFile(tr_torrent const* tor, tr_file_index_t file)
+tr_file_view tr_torrentFile(tr_torrent const* const tor, tr_file_index_t const file)
 {
     tr_return_val_if_fail(tr_isTorrent(tor), {});
 
+    auto const lock = tor->unique_lock();
     auto const& subpath = tor->file_subpath(file);
     auto const priority = tor->file_priority(file);
     auto const wanted = tor->file_is_wanted(file);
@@ -1615,17 +1616,19 @@ tr_file_view tr_torrentFile(tr_torrent const* tor, tr_file_index_t file)
     };
 }
 
-size_t tr_torrentFileCount(tr_torrent const* tor)
+size_t tr_torrentFileCount(tr_torrent const* const tor)
 {
     tr_return_val_if_fail(tr_isTorrent(tor), {});
 
+    auto const lock = tor->unique_lock();
     return tor->file_count();
 }
 
-std::string_view tr_torrentPrimaryMimeType(tr_torrent const* tor)
+std::string_view tr_torrentPrimaryMimeType(tr_torrent const* const tor)
 {
     tr_return_val_if_fail(tr_isTorrent(tor), {});
 
+    auto const lock = tor->unique_lock();
     return tor->primary_mime_type();
 }
 
@@ -1657,10 +1660,11 @@ size_t tr_torrentTrackerCount(tr_torrent const* tor)
     return tr_announcerTrackerCount(tor);
 }
 
-tr_torrent_view tr_torrentView(tr_torrent const* tor)
+tr_torrent_view tr_torrentView(tr_torrent const* const tor)
 {
     tr_return_val_if_fail(tr_isTorrent(tor), {});
 
+    auto const lock = tor->unique_lock();
     return {
         .name = tor->name().c_str(),
         .hash_string = tor->info_hash_string().c_str(),
@@ -2009,7 +2013,7 @@ tr_block_info const& tr_torrent::VerifyMediator::block_info() const
 
 tr_byte_span_t tr_torrent::VerifyMediator::file_span(uint64_t const byte) const
 {
-    return tor_->byte_span_for_file(tor_->fpm_.file_offset(byte).index);
+    return tor_->byte_span_for_file(tor_->fpm_->file_offset(byte).index);
 }
 
 // A verify compares every piece, so it reads all the hashes first.
@@ -2552,10 +2556,11 @@ std::string tr_torrentGetTrackerList(tr_torrent const* tor)
 
 // ---
 
-uint64_t tr_torrentGetBytesLeftToAllocate(tr_torrent const* tor)
+uint64_t tr_torrentGetBytesLeftToAllocate(tr_torrent const* const tor)
 {
     tr_return_val_if_fail(tr_isTorrent(tor), {});
 
+    auto const lock = tor->unique_lock();
     uint64_t bytes_left = 0;
 
     for (tr_file_index_t i = 0, n = tor->file_count(); i < n; ++i) {
@@ -2619,7 +2624,7 @@ void tr_torrent::on_piece_completed(tr_piece_index_t const piece)
     set_needs_completeness_check();
 
     // if this piece completes any file, invoke the fileCompleted func for it
-    for (auto [file, file_end] = fpm_.file_span_for_piece(piece); file < file_end; ++file) {
+    for (auto [file, file_end] = fpm_->file_span_for_piece(piece); file < file_end; ++file) {
         if (has_file(file)) {
             on_file_completed(file);
         }
@@ -2901,10 +2906,11 @@ void tr_torrent::on_block_written(tr_block_index_t const block, tr_error const& 
 
 // ---
 
-std::string tr_torrentFindFile(tr_torrent const* tor, tr_file_index_t file_num)
+std::string tr_torrentFindFile(tr_torrent const* const tor, tr_file_index_t const file_num)
 {
     tr_return_val_if_fail(tr_isTorrent(tor), {});
 
+    auto const lock = tor->unique_lock();
     if (auto const found = tor->find_file(file_num); found) {
         return found->filename();
     }
@@ -3025,7 +3031,11 @@ namespace rename_helpers
     return indices;
 }
 
-void renameTorrentFileString(tr_torrent* tor, std::string_view oldpath, std::string_view newname, tr_file_index_t file_index)
+[[nodiscard]] std::optional<std::string> renamedTorrentFileString(
+    tr_torrent const* tor,
+    std::string_view oldpath,
+    std::string_view newname,
+    tr_file_index_t file_index)
 {
     auto name = std::string{};
     auto const subpath = std::string_view{ tor->file_subpath(file_index) };
@@ -3041,7 +3051,7 @@ void renameTorrentFileString(tr_torrent* tor, std::string_view oldpath, std::str
         auto const tmp = tr_sys_path_dirname(oldpath);
 
         if (std::empty(tmp)) {
-            return;
+            return {};
         }
 
         if (oldpath_len >= std::size(subpath)) {
@@ -3051,9 +3061,11 @@ void renameTorrentFileString(tr_torrent* tor, std::string_view oldpath, std::str
         }
     }
 
-    if (subpath != name) {
-        tor->set_file_subpath(file_index, name);
+    if (subpath == name) {
+        return {};
     }
+
+    return name;
 }
 
 } // namespace rename_helpers
@@ -3077,9 +3089,16 @@ void tr_torrent::apply_rename(std::string_view const oldpath, std::string_view c
     auto const file_indices = renameFindAffectedFiles(this, oldpath);
 
     /* update tr_info.files */
+    auto names = std::vector<std::string>{};
+    names.reserve(std::size(file_indices));
+    auto renames = std::vector<std::pair<tr_file_index_t, std::string_view>>{};
+    renames.reserve(std::size(file_indices));
     for (auto const& file_index : file_indices) {
-        renameTorrentFileString(this, oldpath, newname, file_index);
+        if (auto name = renamedTorrentFileString(this, oldpath, newname, file_index); name) {
+            renames.emplace_back(file_index, names.emplace_back(std::move(*name)));
+        }
     }
+    set_file_subpaths(renames);
 
     /* update tr_info.name if user changed the toplevel */
     if (std::size(file_indices) == file_count() && !oldpath.contains('/')) {

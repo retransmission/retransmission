@@ -498,9 +498,7 @@ void save_filenames(tr_variant::Map& map, tr_torrent const* const tor)
         return {};
     }
 
-    for (auto const& [i, subpath] : renames) {
-        tor->set_file_subpath(i, subpath);
-    }
+    tor->set_file_subpaths(renames);
 
     return Filenames;
 }

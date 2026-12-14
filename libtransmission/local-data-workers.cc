@@ -1578,7 +1578,7 @@ private:
 
         gate_.begin_write(id, span);
 
-        auto const file = desc->fpm.file_offset(span.begin).index;
+        auto const file = desc->fpm->file_offset(span.begin).index;
         auto const flush_scheduled = has_staged_ops();
         staged_writes_.emplace_back(
             PendingWrite{
@@ -1909,8 +1909,8 @@ private:
 
     [[nodiscard]] std::optional<tr_byte_span_t> file_span_of(tr_torrent_id_t const id, tr_file_index_t const file) const
     {
-        if (auto const desc = provider_(id); desc && file < desc->files.file_count()) {
-            return desc->fpm.byte_span_for_file(file);
+        if (auto const desc = provider_(id); desc && file < desc->files->file_count()) {
+            return desc->fpm->byte_span_for_file(file);
         }
         return {};
     }

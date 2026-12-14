@@ -53,7 +53,7 @@ small::max_size_vector<std::string_view, 2> search_paths(
 
 std::optional<tr_torrent_files::FoundFile> StorageDescriptor::find(tr_file_index_t const file_index) const
 {
-    return files.find(file_index, search_paths());
+    return files->find(file_index, search_paths());
 }
 
 std::optional<tr_sha1_digest_t> StorageDescriptor::piece_hash(tr_piece_index_t const piece, tr_error* const error) const
