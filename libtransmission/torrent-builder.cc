@@ -50,7 +50,6 @@ bool tr_torrent_builder::set_metainfo_from_file(std::string_view const filename,
     }
 
     if (!metainfo_.parse_torrent_file(filename, &contents_, error)) {
-        metainfo_ = {};
         contents_.clear();
         return false;
     }
@@ -69,7 +68,6 @@ bool tr_torrent_builder::set_metainfo(std::string_view const contents, tr_error*
     torrent_filename_.clear();
     contents_.assign(std::begin(contents), std::end(contents));
     if (!metainfo_.parse_benc(contents, error)) {
-        metainfo_ = {};
         contents_.clear();
         return false;
     }
