@@ -752,19 +752,6 @@ bool tr_torrent_metainfo::parse_torrent_file(std::string_view filename, std::vec
     return tr_file_read(filename, *contents, error) && parse_benc({ std::data(*contents), std::size(*contents) }, error);
 }
 
-void tr_torrent_metainfo::set_file_subpaths(std::span<std::pair<tr_file_index_t, std::string_view> const> const subpaths)
-{
-    if (std::ranges::all_of(subpaths, [this](auto const& item) { return file_subpath(item.first) == item.second; })) {
-        return;
-    }
-
-    auto copy = std::make_shared<tr_torrent_files>(*files_);
-    for (auto const& [i, subpath] : subpaths) {
-        copy->set_path(i, subpath);
-    }
-    files_ = std::move(copy);
-}
-
 bool tr_torrent_metainfo::save_announce_list(std::string_view const benc_filename, tr_error* const error)
 {
     auto contents = std::vector<char>{};

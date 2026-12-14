@@ -79,7 +79,11 @@ public:
         return files().path(i);
     }
 
-    void set_file_subpaths(std::span<std::pair<tr_file_index_t, std::string_view> const> subpaths);
+    // Replaces the whole list, since disk IO may still be reading the old one.
+    void set_files(tr_torrent_files files)
+    {
+        files_ = std::make_shared<tr_torrent_files const>(std::move(files));
+    }
 
     /// BLOCK INFO
 

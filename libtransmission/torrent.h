@@ -516,16 +516,10 @@ struct tr_torrent {
         return metainfo_.file_size(i);
     }
 
-    void set_file_subpaths(std::span<std::pair<tr_file_index_t, std::string_view> const> const subpaths)
+    void set_files(tr_torrent_files files)
     {
-        metainfo_.set_file_subpaths(subpaths);
+        metainfo_.set_files(std::move(files));
         invalidate_storage_descriptor();
-    }
-
-    void set_file_subpath(tr_file_index_t const i, std::string_view const subpath)
-    {
-        auto const item = std::pair{ i, subpath };
-        set_file_subpaths({ &item, 1U });
     }
 
     // The views refer to the torrent's directories, not to the returned container.

@@ -498,7 +498,11 @@ void save_filenames(tr_variant::Map& map, tr_torrent const* const tor)
         return {};
     }
 
-    tor->set_file_subpaths(renames);
+    auto files = tor->files();
+    for (auto const& [i, subpath] : renames) {
+        files.set_path(i, subpath);
+    }
+    tor->set_files(std::move(files));
 
     return Filenames;
 }

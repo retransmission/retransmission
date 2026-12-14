@@ -3029,14 +3029,14 @@ namespace rename_helpers
     return indices;
 }
 
-[[nodiscard]] std::optional<std::string> renamedTorrentFileString(
-    tr_torrent const* tor,
+void renameTorrentFileString(
+    tr_torrent_files& files,
     std::string_view oldpath,
     std::string_view newname,
     tr_file_index_t file_index)
 {
     auto name = std::string{};
-    auto const subpath = std::string_view{ tor->file_subpath(file_index) };
+    auto const subpath = std::string_view{ files.path(file_index) };
     auto const oldpath_len = std::size(oldpath);
 
     if (!oldpath.contains('/')) {
@@ -3049,7 +3049,7 @@ namespace rename_helpers
         auto const tmp = tr_sys_path_dirname(oldpath);
 
         if (std::empty(tmp)) {
-            return {};
+            return;
         }
 
         if (oldpath_len >= std::size(subpath)) {
@@ -3059,11 +3059,9 @@ namespace rename_helpers
         }
     }
 
-    if (subpath == name) {
-        return {};
+    if (subpath != name) {
+        files.set_path(file_index, name);
     }
-
-    return name;
 }
 
 } // namespace rename_helpers
@@ -3087,16 +3085,11 @@ void tr_torrent::apply_rename(std::string_view const oldpath, std::string_view c
     auto const file_indices = renameFindAffectedFiles(this, oldpath);
 
     /* update tr_info.files */
-    auto names = std::vector<std::string>{};
-    names.reserve(std::size(file_indices));
-    auto renames = std::vector<std::pair<tr_file_index_t, std::string_view>>{};
-    renames.reserve(std::size(file_indices));
+    auto renamed = files();
     for (auto const& file_index : file_indices) {
-        if (auto name = renamedTorrentFileString(this, oldpath, newname, file_index); name) {
-            renames.emplace_back(file_index, names.emplace_back(std::move(*name)));
-        }
+        renameTorrentFileString(renamed, oldpath, newname, file_index);
     }
-    set_file_subpaths(renames);
+    set_files(std::move(renamed));
 
     /* update tr_info.name if user changed the toplevel */
     if (std::size(file_indices) == file_count() && !oldpath.contains('/')) {
