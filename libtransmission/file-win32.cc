@@ -143,13 +143,15 @@ using wide_pathbuf = tr_strbuf<wchar_t, 1024>;
     auto wide_path = wide_pathbuf{};
 
     auto prefix = std::wstring_view{};
+    auto is_bare_drive = false;
     if (auto const unc_prefix = is_utf8_unc_path(path)) {
         // UNC path: "\\server\share" -> "\\?\UNC\server\share"
         path.remove_prefix(unc_prefix->size());
         prefix = NativeUncPathPrefix;
     } else if (!tr_sys_path_is_relative(path)) {
-        // local path: "C:" -> "\\?\C:"
+        // local path: "C:\dir" -> "\\?\C:\dir"
         prefix = NativeLocalPathPrefix;
+        is_bare_drive = std::size(path) == 2U && path[1] == ':';
     }
 
     // MultiByteToWideChar() takes an int length and rejects an empty string
@@ -179,6 +181,12 @@ using wide_pathbuf = tr_strbuf<wchar_t, 1024>;
                                 return a == L'\\' && b == L'\\';
                             }).begin();
     wide_path.resize(static_cast<size_t>(std::distance(std::begin(wide_path), unique_end)));
+
+    // "C:" is the drive's root. Under the prefix it would name the volume
+    // device instead, which has no file attributes: "C:" -> "\\?\C:\"
+    if (is_bare_drive) {
+        wide_path.append(L'\\');
+    }
 
     return wide_path;
 }

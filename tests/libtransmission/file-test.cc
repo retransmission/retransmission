@@ -377,6 +377,13 @@ TEST_F(FileTest, pathExists)
 
     tr_sys_path_remove(path1);
 
+#ifdef _WIN32
+    // A bare drive is the drive's root
+    if (std::size(test_dir) >= 2U && test_dir[1] == ':') {
+        EXPECT_TRUE(tr_sys_path_exists(test_dir.sv().substr(0, 2)));
+    }
+#endif
+
     if (createSymlink(path1.c_str(), path2.c_str(), false)) {
         // Non-existent file does not exist (via symlink)
         EXPECT_FALSE(tr_sys_path_exists(path1));
