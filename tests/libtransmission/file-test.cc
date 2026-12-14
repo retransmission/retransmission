@@ -349,33 +349,27 @@ TEST_F(FileTest, pathExists)
     auto const path2 = tr_pathbuf{ test_dir, "/b"sv };
 
     // Non-existent file does not exist
-    auto error = tr_error{};
-    EXPECT_FALSE(tr_sys_path_exists(path1, &error));
-    EXPECT_FALSE(error) << error;
+    EXPECT_FALSE(tr_sys_path_exists(path1));
 
     // Create file and see that it exists
     createFileWithContents(path1, "test");
-    EXPECT_TRUE(tr_sys_path_exists(path1, &error));
-    EXPECT_FALSE(error) << error;
+    EXPECT_TRUE(tr_sys_path_exists(path1));
 
     tr_sys_path_remove(path1);
 
     // Create directory and see that it exists
     tr_sys_dir_create(path1, 0, 0777);
-    EXPECT_TRUE(tr_sys_path_exists(path1, &error));
-    EXPECT_FALSE(error) << error;
+    EXPECT_TRUE(tr_sys_path_exists(path1));
 
     tr_sys_path_remove(path1);
 
     if (createSymlink(path1.c_str(), path2.c_str(), false)) {
         // Non-existent file does not exist (via symlink)
-        EXPECT_FALSE(tr_sys_path_exists(path1, &error));
-        EXPECT_FALSE(error) << error;
+        EXPECT_FALSE(tr_sys_path_exists(path1));
 
         // Create file and see that it exists (via symlink)
         createFileWithContents(path2, "test");
-        EXPECT_TRUE(tr_sys_path_exists(path1, &error));
-        EXPECT_FALSE(error) << error;
+        EXPECT_TRUE(tr_sys_path_exists(path1));
 
         tr_sys_path_remove(path2);
         tr_sys_path_remove(path1);
@@ -383,8 +377,7 @@ TEST_F(FileTest, pathExists)
         /* Create directory and see that it exists (via symlink) */
         tr_sys_dir_create(path2, 0, 0777);
         EXPECT_TRUE(createSymlink(path1.c_str(), path2.c_str(), true)); /* Win32: directory and file symlinks differ :( */
-        EXPECT_TRUE(tr_sys_path_exists(path1, &error));
-        EXPECT_FALSE(error) << error;
+        EXPECT_TRUE(tr_sys_path_exists(path1));
 
         tr_sys_path_remove(path2);
         tr_sys_path_remove(path1);
