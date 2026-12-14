@@ -221,6 +221,21 @@ std::string_view tr_get_mime_type_for_filename(std::string_view filename)
     return Fallback;
 }
 
+std::string_view tr_get_suffix_for_mime_type(std::string_view const mime_type) noexcept
+{
+    static auto constexpr Project = [](mime_type_suffix const& entry) {
+        return entry.mime_type;
+    };
+    static_assert(std::ranges::is_sorted(MimeTypePreferredSuffixes, {}, Project));
+
+    auto const it = std::ranges::lower_bound(MimeTypePreferredSuffixes, mime_type, {}, Project);
+    if (it != std::end(MimeTypePreferredSuffixes) && it->mime_type == mime_type) {
+        return it->suffix;
+    }
+
+    return {};
+}
+
 // --- tr_num_parse()
 
 template<std::integral T>
