@@ -111,16 +111,59 @@ TEST_F(TorrentMetainfoTest, sanitizesPathElements)
 }
 
 // 3.00 named these files with the name's path separators replaced by '_'
-TEST_F(TorrentMetainfoTest, migratesLegacyFileForANameWithASlash)
+TEST_F(TorrentMetainfoTest, migrateFile)
 {
     static auto constexpr Hash = "0123456789abcdef0123456789abcdef01234567"sv;
-    auto const dir = tr_pathbuf{ sandboxDir(), "/resume"sv };
-    auto const legacy = tr_pathbuf{ dir, "/a_b."sv, Hash.substr(0, 16), ".resume"sv };
-    createFileWithContents(legacy, "de"sv);
+    static auto constexpr Name = "a/b/c"sv;
+    auto const dir = tr_pathbuf{ sandboxDir(), "/torrents"sv };
+    auto const legacy = tr_pathbuf{ dir, "/a_b_c."sv, Hash.substr(0, 16), ".torrent"sv };
+    auto const current = tr_pathbuf{ dir, '/', Hash, ".torrent"sv };
 
-    EXPECT_TRUE(tr_torrent_metainfo::migrate_file(dir, "a/b"sv, Hash, ".resume"sv));
+    // No-op when no legacy file exists
+    EXPECT_FALSE(tr_torrent_metainfo::migrate_file(dir, Name, Hash, ".torrent"sv));
+    EXPECT_FALSE(tr_sys_path_exists(current));
+
+    // Renames legacy file when current file does not exist
+    createFileWithContents(legacy, "legacy-data"sv);
+    EXPECT_TRUE(tr_torrent_metainfo::migrate_file(dir, Name, Hash, ".torrent"sv));
     EXPECT_FALSE(tr_sys_path_exists(legacy));
-    EXPECT_TRUE(tr_sys_path_exists(tr_pathbuf{ dir, '/', Hash, ".resume"sv }));
+    ASSERT_TRUE(tr_sys_path_exists(current));
+    expectContents(current, "legacy-data"sv);
+
+    // No-op when only current file exists
+    EXPECT_FALSE(tr_torrent_metainfo::migrate_file(dir, Name, Hash, ".torrent"sv));
+    EXPECT_TRUE(tr_sys_path_exists(current));
+
+    // Removes legacy file and keeps current file when both exist
+    createFileWithContents(current, "current-data"sv);
+    createFileWithContents(legacy, "stale-legacy"sv);
+    EXPECT_FALSE(tr_torrent_metainfo::migrate_file(dir, Name, Hash, ".torrent"sv));
+    EXPECT_FALSE(tr_sys_path_exists(legacy));
+    ASSERT_TRUE(tr_sys_path_exists(current));
+    expectContents(current, "current-data"sv);
+}
+
+TEST_F(TorrentMetainfoTest, removeFile)
+{
+    static auto constexpr Hash = "fedcba9876543210fedcba9876543210fedcba98"sv;
+    static auto constexpr Name = "dir/sub/name"sv;
+    auto const dir = tr_pathbuf{ sandboxDir(), "/torrents"sv };
+    auto const legacy = tr_pathbuf{ dir, "/dir_sub_name."sv, Hash.substr(0, 16), ".torrent"sv };
+    auto const current = tr_pathbuf{ dir, '/', Hash, ".torrent"sv };
+
+    createFileWithContents(legacy, "legacy"sv);
+    createFileWithContents(current, "current"sv);
+    ASSERT_TRUE(tr_sys_path_exists(legacy));
+    ASSERT_TRUE(tr_sys_path_exists(current));
+
+    tr_torrent_metainfo::remove_file(dir, Name, Hash, ".torrent"sv);
+    EXPECT_FALSE(tr_sys_path_exists(legacy));
+    EXPECT_FALSE(tr_sys_path_exists(current));
+
+    // Safe no-op when neither file exists
+    tr_torrent_metainfo::remove_file(dir, Name, Hash, ".torrent"sv);
+    EXPECT_FALSE(tr_sys_path_exists(legacy));
+    EXPECT_FALSE(tr_sys_path_exists(current));
 }
 
 TEST_F(TorrentMetainfoTest, parseBencFuzzRegressions)

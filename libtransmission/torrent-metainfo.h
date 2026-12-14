@@ -176,19 +176,19 @@ public:
 
     // UTILS
 
-    [[nodiscard]] auto torrent_file(std::string_view torrent_dir = {}) const
+    [[nodiscard]] auto torrent_file(std::string_view const torrent_dir = {}) const
     {
-        return make_filename(torrent_dir, name(), info_hash_string(), BasenameFormat::Hash, ".torrent");
+        return make_filename(torrent_dir, ".torrent");
     }
 
-    [[nodiscard]] auto magnet_file(std::string_view torrent_dir = {}) const
+    [[nodiscard]] auto magnet_file(std::string_view const torrent_dir = {}) const
     {
-        return make_filename(torrent_dir, name(), info_hash_string(), BasenameFormat::Hash, ".magnet");
+        return make_filename(torrent_dir, ".magnet");
     }
 
-    [[nodiscard]] auto resume_file(std::string_view resume_dir = {}) const
+    [[nodiscard]] auto resume_file(std::string_view const resume_dir = {}) const
     {
-        return make_filename(resume_dir, name(), info_hash_string(), BasenameFormat::Hash, ".resume");
+        return make_filename(resume_dir, ".resume");
     }
 
     static bool migrate_file(
@@ -208,19 +208,7 @@ private:
     [[nodiscard]] static bool parse_impl(tr_torrent_metainfo& setme, std::string_view benc, tr_error* error);
     [[nodiscard]] static std::string fix_webseed_url(tr_torrent_metainfo const& tm, std::string_view url);
 
-    enum class BasenameFormat : uint8_t { Hash, NameAndPartialHash };
-
-    [[nodiscard]] static std::string make_filename(
-        std::string_view dirname,
-        std::string_view name,
-        std::string_view info_hash_string,
-        BasenameFormat format,
-        std::string_view suffix);
-
-    [[nodiscard]] auto make_filename(std::string_view dirname, BasenameFormat format, std::string_view suffix) const
-    {
-        return make_filename(dirname, name(), info_hash_string(), format, suffix);
-    }
+    [[nodiscard]] std::string make_filename(std::string_view dirname, std::string_view suffix) const;
 
     tr_block_info block_info_ = tr_block_info{ 0, 0 };
 

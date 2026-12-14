@@ -653,43 +653,59 @@ bool tr_torrent_metainfo::save_announce_list(std::string_view const benc_filenam
     return true;
 }
 
-std::string tr_torrent_metainfo::make_filename(
-    std::string_view dirname,
-    std::string_view name,
-    std::string_view info_hash_string,
-    BasenameFormat format,
-    std::string_view suffix)
+namespace
 {
-    // `[${dirname}/]${name}.${info_hash}${suffix}`
+[[nodiscard]] tr_pathbuf make_hash_filename(
+    std::string_view const dirname,
+    std::string_view const info_hash_string,
+    std::string_view const suffix)
+{
     // `[${dirname}/]${info_hash}${suffix}`
-    auto filename = std::empty(dirname) ? tr_pathbuf{} : tr_pathbuf{ dirname, '/' };
-    if (format == BasenameFormat::Hash) {
-        filename.append(info_hash_string);
-    } else {
-        // 3.00 named these with the name's path separators replaced by '_'
-        auto basename = std::string{ name };
-        std::ranges::replace(basename, '/', '_');
-#ifdef _WIN32
-        std::ranges::replace(basename, '\\', '_');
-#endif
-        filename.append(basename, '.', info_hash_string.substr(0, 16));
-    }
-    filename.append(suffix);
-    return std::string{ filename.sv() };
+    return std::empty(dirname) ? tr_pathbuf{ info_hash_string, suffix } : tr_pathbuf{ dirname, '/', info_hash_string, suffix };
 }
 
-bool tr_torrent_metainfo::migrate_file(
-    std::string_view dirname,
-    std::string_view name,
-    std::string_view info_hash_string,
-    std::string_view suffix)
+void append_legacy_basename(
+    tr_pathbuf& filename,
+    std::string_view const name,
+    std::string_view const info_hash_string,
+    std::string_view const suffix)
 {
-    auto const old_filename = make_filename(dirname, name, info_hash_string, BasenameFormat::NameAndPartialHash, suffix);
-    if (!tr_sys_path_exists(old_filename)) {
-        return false;
-    }
+    // 3.00 named these with the name's path separators replaced by '_'
+    auto const name_offset = std::size(filename);
+    filename.append(name);
+    std::replace(std::begin(filename) + name_offset, std::end(filename), '/', '_');
+#ifdef _WIN32
+    std::replace(std::begin(filename) + name_offset, std::end(filename), '\\', '_');
+#endif
+    filename.append('.', info_hash_string.substr(0, 16), suffix);
+}
 
-    auto const new_filename = make_filename(dirname, name, info_hash_string, BasenameFormat::Hash, suffix);
+[[nodiscard]] tr_pathbuf make_legacy_filename(
+    std::string_view const dirname,
+    std::string_view const name,
+    std::string_view const info_hash_string,
+    std::string_view const suffix)
+{
+    // `[${dirname}/]${name}.${info_hash}${suffix}`
+    auto filename = std::empty(dirname) ? tr_pathbuf{} : tr_pathbuf{ dirname, '/' };
+    append_legacy_basename(filename, name, info_hash_string, suffix);
+    return filename;
+}
+
+// Kept out-of-line so migrate_file()'s common no-op path uses one tr_pathbuf stack slot.
+#if defined(_MSC_VER)
+__declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+[[gnu::noinline]]
+#endif
+bool migrate_existing_legacy_file(
+    std::string_view const old_filename,
+    std::string_view const dirname,
+    std::string_view const name,
+    std::string_view const info_hash_string,
+    std::string_view const suffix)
+{
+    auto const new_filename = make_hash_filename(dirname, info_hash_string, suffix);
     if (tr_sys_path_exists(new_filename)) {
         tr_sys_path_remove(old_filename);
         return false;
@@ -708,16 +724,40 @@ bool tr_torrent_metainfo::migrate_file(
 
     return renamed;
 }
+} // namespace
+
+std::string tr_torrent_metainfo::make_filename(std::string_view const dirname, std::string_view const suffix) const
+{
+    return std::string{ make_hash_filename(dirname, info_hash_string(), suffix).sv() };
+}
+
+bool tr_torrent_metainfo::migrate_file(
+    std::string_view const dirname,
+    std::string_view const name,
+    std::string_view const info_hash_string,
+    std::string_view const suffix)
+{
+    auto const old_filename = make_legacy_filename(dirname, name, info_hash_string, suffix);
+    if (!tr_sys_path_exists(old_filename)) {
+        return false;
+    }
+
+    return migrate_existing_legacy_file(old_filename, dirname, name, info_hash_string, suffix);
+}
 
 void tr_torrent_metainfo::remove_file(
-    std::string_view dirname,
-    std::string_view name,
-    std::string_view info_hash_string,
-    std::string_view suffix)
+    std::string_view const dirname,
+    std::string_view const name,
+    std::string_view const info_hash_string,
+    std::string_view const suffix)
 {
-    auto filename = make_filename(dirname, name, info_hash_string, BasenameFormat::NameAndPartialHash, suffix);
+    auto filename = std::empty(dirname) ? tr_pathbuf{} : tr_pathbuf{ dirname, '/' };
+    auto const dir_len = std::size(filename);
+
+    append_legacy_basename(filename, name, info_hash_string, suffix);
     tr_sys_path_remove(filename, nullptr);
 
-    filename = make_filename(dirname, name, info_hash_string, BasenameFormat::Hash, suffix);
+    filename.resize(dir_len);
+    filename.append(info_hash_string, suffix);
     tr_sys_path_remove(filename, nullptr);
 }
