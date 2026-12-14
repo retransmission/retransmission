@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "libtransmission/block-info.h"
@@ -20,6 +21,7 @@
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/torrent-files.h"
 #include "libtransmission/types.h"
+#include "libtransmission/variant.h"
 
 struct tr_error;
 
@@ -45,6 +47,12 @@ public:
     // Also updates info_dict_offset(), since the announce keys precede the info dict.
     // On failure, the file is left unchanged.
     [[nodiscard]] bool save_announce_list(std::string_view benc_filename, tr_error* error = nullptr);
+
+    // A .torrent file of `top`'s keys and an 'info' key whose value is
+    // `info_dict`, copied as it is, since re-encoding a dict whose keys
+    // aren't sorted changes its info hash. Also returns where `info_dict` starts.
+    // `top` must not have an 'info' key.
+    [[nodiscard]] static std::pair<std::string, uint64_t> make_benc(tr_variant::Map top, std::string_view info_dict);
 
     // FILES
 

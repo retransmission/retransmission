@@ -332,6 +332,16 @@ TEST_F(TorrentMetainfoTest, saveAnnounceListKeepsTheInfoDictsBytes)
     EXPECT_FALSE(tm.save_announce_list(empty_filename.sv(), &error));
     EXPECT_TRUE(error);
 
+    auto const other_benc = fmt::format("d4:infod6:lengthi1e4:name1:b12:piece lengthi16384e6:pieces20:{:s}ee", hash);
+    auto const other_filename = tr_pathbuf{ sandboxDir(), "/other.torrent"sv };
+    ASSERT_TRUE(tr_file_save(other_filename.sv(), other_benc, &error)) << error;
+    auto const offset_before = tm.info_dict_offset();
+    error = {};
+    EXPECT_FALSE(tm.save_announce_list(other_filename.sv(), &error));
+    EXPECT_EQ(EINVAL, error.code());
+    EXPECT_EQ(offset_before, tm.info_dict_offset());
+    expectContents(other_filename.sv(), other_benc);
+
     error = tr_error::from_errno(ENOENT);
     EXPECT_FALSE(tr_torrent_metainfo::read_piece_hash(empty_filename.sv(), tm.info_hash(), 1U, 0U, 0U, &error));
     EXPECT_EQ(EINVAL, error.code());

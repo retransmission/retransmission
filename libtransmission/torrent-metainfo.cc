@@ -28,6 +28,7 @@
 #include "libtransmission/file-utils.h"
 #include "libtransmission/file.h"
 #include "libtransmission/log.h"
+#include "libtransmission/quark.h"
 #include "libtransmission/string-utils.h"
 #include "libtransmission/torrent-files.h"
 #include "libtransmission/torrent-metainfo.h"
@@ -576,16 +577,10 @@ private:
 namespace
 {
 // Finds the top-level info dict (or the last one if there are several),
-// and optionally its 'pieces' value, as the metainfo parser does.
+// and its 'pieces' value, as the metainfo parser does.
 struct InfoDictSpanHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
     using BasicHandler = tr::benc::BasicHandler<MaxBencDepth>;
 
-    explicit InfoDictSpanHandler(bool const capture_pieces_in = false) noexcept
-        : capture_pieces{ capture_pieces_in }
-    {
-    }
-
-    bool const capture_pieces = false;
     std::optional<uint64_t> begin;
     std::optional<uint64_t> end;
     std::optional<std::string_view> pieces;
@@ -613,7 +608,7 @@ struct InfoDictSpanHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
 
     bool String(std::string_view const value, Context const& context) override
     {
-        if (capture_pieces && pathIs("info"sv, "pieces"sv)) {
+        if (pathIs("info"sv, "pieces"sv)) {
             if (pieces) {
                 context.error.set(EINVAL, "invalid duplicate 'pieces'");
                 return false;
@@ -632,13 +627,10 @@ struct InfoDictSpan {
     std::optional<std::string_view> pieces;
 };
 
-[[nodiscard]] std::optional<InfoDictSpan> parse_info_dict_span(
-    std::string_view const benc,
-    bool const capture_pieces,
-    tr_error* const error)
+[[nodiscard]] std::optional<InfoDictSpan> parse_info_dict_span(std::string_view const benc, tr_error* const error)
 {
     auto stack = tr::benc::ParserStack<MaxBencDepth>{};
-    auto handler = InfoDictSpanHandler{ capture_pieces };
+    auto handler = InfoDictSpanHandler{};
     auto parse_error = tr_error{};
     if (!tr::benc::parse(benc, stack, handler, nullptr, &parse_error)) {
         if (!parse_error) {
@@ -668,23 +660,16 @@ struct InfoDictSpan {
     std::vector<char>& contents,
     tr_error* const error)
 {
-    auto read_error = tr_error{};
     {
         auto const lock = std::shared_lock{ torrent_file_mutex(benc_filename) };
-        if (!tr_file_read(benc_filename, contents, &read_error)) {
-            if (error != nullptr) {
-                *error = std::move(read_error);
-            }
+        if (!tr_file_read(benc_filename, contents, error)) {
             return {};
         }
     }
 
     auto const benc = std::string_view{ std::data(contents), std::size(contents) };
-    auto const span = parse_info_dict_span(benc, true, &read_error);
+    auto const span = parse_info_dict_span(benc, error);
     if (!span) {
-        if (error != nullptr) {
-            *error = std::move(read_error);
-        }
         return {};
     }
 
@@ -759,51 +744,76 @@ bool tr_torrent_metainfo::save_announce_list(std::string_view const benc_filenam
 
     // Find the info dict before rewriting, so a file without one stays untouched
     // and the variant pass skips parsing and re-encoding it.
-    auto const old_info = parse_info_dict_span(old_benc, false, error);
-    if (!old_info) {
+    auto const info = parse_info_dict_span(old_benc, error);
+    if (!info) {
+        return false;
+    }
+
+    auto const info_dict = old_benc.substr(info->begin, info->end - info->begin);
+    if (std::size(info_dict) != info_dict_size_ || tr_sha1::digest(info_dict) != info_hash_) {
+        if (error != nullptr) {
+            error->set(EINVAL, "torrent file has changed");
+        }
         return false;
     }
 
     static auto constexpr EmptyDict = "de"sv;
     auto stub = std::string{};
-    stub.reserve(std::size(old_benc) - (old_info->end - old_info->begin) + std::size(EmptyDict));
-    stub.append(old_benc.substr(0U, old_info->begin));
+    stub.reserve(std::size(old_benc) - std::size(info_dict) + std::size(EmptyDict));
+    stub.append(old_benc.substr(0U, info->begin));
     stub.append(EmptyDict);
-    stub.append(old_benc.substr(old_info->end));
+    stub.append(old_benc.substr(info->end));
 
     auto serde = tr_variant_serde::benc();
-    auto top = serde.parse(stub);
-    if (!top) {
+    auto top = serde.inplace().parse(stub);
+    auto* const map = top ? top->get_if<tr_variant::Map>() : nullptr;
+    if (map == nullptr) {
         if (error != nullptr) {
-            *error = std::move(serde.error_);
+            *error = top ? tr_error{ EINVAL, "invalid metainfo" } : std::move(serde.error_);
         }
 
         return false;
     }
 
-    if (auto* const map = top->get_if<tr_variant::Map>(); map != nullptr) {
-        announce_list().add_to_map(*map);
-    }
+    map->erase(TR_KEY_info);
+    announce_list().add_to_map(*map);
 
-    auto benc = serde.to_string(*top);
-    auto const new_info = parse_info_dict_span(benc, false, error);
-    if (!new_info) {
-        return false;
-    }
-
-    // Writing sorts each dict's keys. The info dict keeps its own bytes, which
-    // the info hash covers, and where the piece hashes are.
-    benc.replace(
-        new_info->begin,
-        new_info->end - new_info->begin,
-        old_benc.substr(old_info->begin, old_info->end - old_info->begin));
-
+    // The info dict keeps its own bytes, which the info hash covers.
+    auto const [benc, offset] = make_benc(std::move(*map), info_dict);
     if (!save_file(benc_filename, benc, error)) {
         return false;
     }
 
-    info_dict_offset_ = new_info->begin;
+    info_dict_offset_ = offset;
     return true;
+}
+
+std::pair<std::string, uint64_t> tr_torrent_metainfo::make_benc(tr_variant::Map top, std::string_view const info_dict)
+{
+    static auto constexpr InfoKey = "info"sv;
+    static auto constexpr BencodedInfoKey = "4:info"sv;
+
+    // The encoder writes keys in order, so the info dict goes between these two.
+    auto before = tr_variant::Map{};
+    auto after = tr_variant::Map{};
+    for (auto& [key, val] : top) {
+        auto const key_sv = tr_quark_get_string_view(key);
+        TR_ASSERT(key_sv != InfoKey);
+        (key_sv < InfoKey ? before : after).try_emplace(key, std::move(val));
+    }
+
+    auto const serde = tr_variant_serde::benc();
+    auto const head = serde.to_string(tr_variant{ std::move(before) });
+    auto const tail = serde.to_string(tr_variant{ std::move(after) });
+
+    auto benc = std::string{};
+    benc.reserve(std::size(head) + std::size(BencodedInfoKey) + std::size(info_dict) + std::size(tail));
+    benc.append(head, 0U, std::size(head) - 1U); // all but the closing 'e'
+    benc.append(BencodedInfoKey);
+    auto const offset = uint64_t{ std::size(benc) };
+    benc.append(info_dict);
+    benc.append(tail, 1U); // all but the opening 'd'
+    return { std::move(benc), offset };
 }
 
 std::optional<tr_sha1_digest_t> tr_torrent_metainfo::read_piece_hash(
@@ -821,12 +831,8 @@ std::optional<tr_sha1_digest_t> tr_torrent_metainfo::read_piece_hash(
 
     {
         auto const lock = std::shared_lock{ torrent_file_mutex(benc_filename) };
-        auto open_error = tr_error{};
-        auto const fd = tr_sys_file_open(benc_filename, TR_SYS_FILE_READ, 0, &open_error);
+        auto const fd = tr_sys_file_open(benc_filename, TR_SYS_FILE_READ, 0, error);
         if (fd == TR_BAD_SYS_FILE) {
-            if (error != nullptr) {
-                *error = std::move(open_error);
-            }
             return {};
         }
 
