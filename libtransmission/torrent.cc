@@ -1100,8 +1100,8 @@ void tr_torrent::init(tr_torrent_builder const& builder)
         has_torrent_file_ = has_metainfo();
     }
 
-    // The builder parsed no piece hashes. A new torrent keeps them through its first check.
-    if (has_metainfo() && (is_new_torrent || !may_drop_piece_hashes())) {
+    // The builder parsed no piece hashes.
+    if (has_metainfo() && !may_drop_piece_hashes()) {
         set_piece_hashes(metainfo_.piece_hashes_in(builder.contents()));
     }
 
@@ -1949,7 +1949,6 @@ void tr_torrent::check_new_seed(uint64_t const token, std::vector<time_t> mtimes
             tor->completion_.set_has_all();
             tor->file_mtimes_ = std::move(mtimes);
             tor->recheck_completeness();
-            tor->maybe_drop_piece_hashes();
             tor->date_done_ = tor->date_added_; // Must be after recheck_completeness()
             session->verify_done_(id);
 
@@ -1989,7 +1988,6 @@ void tr_torrent::cancel_verify()
     }
 
     session->verifier().remove(id());
-    maybe_drop_piece_hashes();
 }
 
 void tr_torrent::set_verify_state(VerifyState const state)
