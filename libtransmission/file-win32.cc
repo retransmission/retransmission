@@ -193,13 +193,12 @@ using wide_pathbuf = tr_strbuf<wchar_t, 1024>;
 }
 
 [[nodiscard]] tr_sys_file_t open_file(
-    std::string_view const path,
+    wide_pathbuf const& wide_path,
     DWORD const access,
     DWORD const disposition,
     DWORD const flags,
-    tr_error* error)
+    tr_error* const error)
 {
-    auto const wide_path = path_to_native_path(path);
     auto const ret = CreateFileW(
         wide_path.c_str(),
         access,
@@ -214,6 +213,16 @@ using wide_pathbuf = tr_strbuf<wchar_t, 1024>;
     }
 
     return ret;
+}
+
+[[nodiscard]] tr_sys_file_t open_file(
+    std::string_view const path,
+    DWORD const access,
+    DWORD const disposition,
+    DWORD const flags,
+    tr_error* const error)
+{
+    return open_file(path_to_native_path(path), access, disposition, flags, error);
 }
 
 [[nodiscard]] bool create_dir(
@@ -369,14 +378,13 @@ std::optional<tr_sys_path_info> tr_sys_path_get_info(std::string_view const path
     }
 
     // Opening a link opens its target.
-    if (auto const handle = CreateFileW(wide_path.c_str(), 0, 0, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
-        handle != INVALID_HANDLE_VALUE) {
+    if (auto const handle = open_file(wide_path, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, error);
+        handle != TR_BAD_SYS_FILE) {
         auto ret = tr_sys_file_get_info_(handle, error);
         CloseHandle(handle);
         return ret;
     }
 
-    set_system_error(error, GetLastError());
     return {};
 }
 
@@ -517,18 +525,9 @@ namespace
 {
 [[nodiscard]] std::optional<DWORD> volume_serial_number(std::string_view const path)
 {
-    auto const wide_path = path_to_native_path(path);
-
     // FILE_FLAG_BACKUP_SEMANTICS is what lets this open a directory.
-    auto const handle = CreateFileW(
-        wide_path.c_str(),
-        0,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr,
-        OPEN_EXISTING,
-        FILE_FLAG_BACKUP_SEMANTICS,
-        nullptr);
-    if (handle == INVALID_HANDLE_VALUE) {
+    auto const handle = open_file(path, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (handle == TR_BAD_SYS_FILE) {
         return {};
     }
 
