@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <iterator>
-#include <vector>
+#include <span>
 
 #include <small/set.hpp>
 
@@ -16,22 +16,14 @@
 #include "libtransmission/types.h"
 
 tr_file_piece_map::tr_file_piece_map(tr_torrent_metainfo const& tm)
+    : tr_file_piece_map{ tm.block_info(), tm.files().file_sizes() }
 {
-    reset(tm);
 }
 
 tr_file_piece_map::tr_file_piece_map(tr_block_info const& block_info, std::span<uint64_t const> const file_sizes)
 {
-    reset(block_info, file_sizes);
-}
-
-void tr_file_piece_map::reset(tr_block_info const& block_info, std::span<uint64_t const> const file_sizes)
-{
     file_bytes_.resize(file_sizes.size());
-    file_bytes_.shrink_to_fit();
-
     file_pieces_.resize(file_sizes.size());
-    file_pieces_.shrink_to_fit();
 
     auto edge_pieces = small::set<tr_piece_index_t, 1024U>{};
     edge_pieces.reserve(file_sizes.size() * 2U);
@@ -67,16 +59,6 @@ void tr_file_piece_map::reset(tr_block_info const& block_info, std::span<uint64_
     }
 
     edge_pieces_.assign(std::begin(edge_pieces), std::end(edge_pieces));
-}
-
-void tr_file_piece_map::reset(tr_torrent_metainfo const& tm)
-{
-    auto const n = tm.file_count();
-    auto file_sizes = std::vector<uint64_t>(n);
-    for (tr_file_index_t i = 0U; i < n; ++i) {
-        file_sizes[i] = tm.file_size(i);
-    }
-    reset(tm.block_info(), file_sizes);
 }
 
 // ---

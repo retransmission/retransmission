@@ -124,9 +124,6 @@ public:
 private:
     using byte_span_t = index_span_t<uint64_t>;
 
-    void reset(tr_torrent_metainfo const& tm);
-    void reset(tr_block_info const& block_info, std::span<uint64_t const> file_sizes);
-
     std::vector<byte_span_t> file_bytes_;
     std::vector<piece_span_t> file_pieces_;
     std::vector<tr_piece_index_t> edge_pieces_;
