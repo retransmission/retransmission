@@ -783,14 +783,10 @@ bool tr_torrent_metainfo::save_announce_list(std::string_view const benc_filenam
     }
     auto const old_benc = std::string_view{ std::data(contents), std::size(contents) };
 
-    // Find the info dict before rewriting, so a file without one stays untouched
-    // and the variant pass skips parsing and re-encoding it.
-    auto const info = parse_info_dict_span(old_benc, error);
-    if (!info) {
-        return false;
-    }
-
-    auto const info_dict = old_benc.substr(info->begin, info->end - info->begin);
+    // The info dict is where the last parse or save found it.
+    // A file whose bytes there don't match the info hash stays untouched.
+    auto const info_dict = info_dict_offset_ <= std::size(old_benc) ? old_benc.substr(info_dict_offset_, info_dict_size_) :
+                                                                      std::string_view{};
     if (std::size(info_dict) != info_dict_size_ || tr_sha1::digest(info_dict) != info_hash_) {
         if (error != nullptr) {
             error->set(EINVAL, "torrent file has changed");
@@ -801,9 +797,9 @@ bool tr_torrent_metainfo::save_announce_list(std::string_view const benc_filenam
     static auto constexpr EmptyDict = "de"sv;
     auto stub = std::string{};
     stub.reserve(std::size(old_benc) - std::size(info_dict) + std::size(EmptyDict));
-    stub.append(old_benc.substr(0U, info->begin));
+    stub.append(old_benc.substr(0U, info_dict_offset_));
     stub.append(EmptyDict);
-    stub.append(old_benc.substr(info->end));
+    stub.append(old_benc.substr(info_dict_offset_ + info_dict_size_));
 
     auto serde = tr_variant_serde::benc();
     auto top = serde.inplace().parse(stub);

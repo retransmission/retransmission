@@ -271,7 +271,7 @@ TEST_F(TorrentMetainfoTest, saveAnnounceList)
     EXPECT_EQ(old_offset, tm.info_dict_offset());
     error = {};
 
-    // this one fails after re-encoding, before writing: the file has no info dict
+    // a file without the torrent's info dict is left alone
     auto const no_info_filename = tr_pathbuf{ sandboxDir(), "/no-info.torrent"sv };
     auto constexpr NoInfo = "d7:comment3:fooe"sv;
     EXPECT_TRUE(tr_file_save(no_info_filename.sv(), NoInfo, &error)) << error;
