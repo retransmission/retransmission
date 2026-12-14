@@ -4,100 +4,37 @@
 
 #import "TorrentCellActionButton.h"
 #import "NSImageAdditions.h"
-#import "TorrentTableView.h"
-#import "Torrent.h"
 #import "TorrentCell.h"
+#import "TorrentCellViewModel.h"
 
 @interface TorrentCellActionButton ()
-@property(nonatomic) NSTrackingArea* fTrackingArea;
-@property(nonatomic) NSImage* fImage;
-@property(nonatomic) NSImage* fAlternativeImage;
-@property(nonatomic, readonly) TorrentTableView* torrentTableView;
-@property(nonatomic) NSUserDefaults* fDefaults;
+@property(nonatomic) NSImage* fActiveImage;
+@property(nonatomic) NSImage* fEmptyImage;
 @end
 
 @implementation TorrentCellActionButton
 
-- (TorrentTableView*)torrentTableView
-{
-    return self.torrentCell.fTorrentTableView;
-}
-
 - (instancetype)initWithFrame:(NSRect)frameRect
 {
     if (self = [super initWithFrame:frameRect]) {
-        self.fDefaults = NSUserDefaults.standardUserDefaults;
-        self.fImage = [NSImage re_symbolNamed:@"chevron.down.circle.fill"
-                                       colors:@[ NSColor.whiteColor, NSColor.systemGrayColor ]];
-
-        // hide image by default and show only on hover
-        self.fAlternativeImage = [[NSImage alloc] init];
-        self.image = self.fAlternativeImage;
-
-        // disable button click highlighting
+        _fActiveImage = [NSImage re_symbolNamed:@"chevron.down.circle.fill"
+                                         colors:@[ NSColor.whiteColor, NSColor.systemGrayColor ]];
+        _fEmptyImage = [[NSImage alloc] init];
         [self.cell setHighlightsBy:NSNoCellMask];
+        [self updateAppearance];
     }
     return self;
 }
 
-- (void)handleIsHovering:(BOOL)isHovering
+- (BOOL)shouldEndHoverOnMouseDown
 {
-    self.image = isHovering ? self.fImage : self.fAlternativeImage;
+    return !self.torrentCell.viewModel.isMinimal;
 }
 
-- (void)mouseEntered:(NSEvent*)event
+- (void)updateAppearance
 {
-    [super mouseEntered:event];
-
-    [self handleIsHovering:YES];
-
-    [self.torrentTableView hoverEventBeganForView:self];
-}
-
-- (void)mouseExited:(NSEvent*)event
-{
-    [super mouseExited:event];
-
-    [self handleIsHovering:NO];
-
-    [self.torrentTableView hoverEventEndedForView:self];
-}
-
-- (void)mouseDown:(NSEvent*)event
-{
-    //when filterbar is shown, we need to remove focus otherwise action fails
-    [self.window makeFirstResponder:self.torrentTableView];
-
-    [super mouseDown:event];
-
-    BOOL minimal = [self.fDefaults boolForKey:@"SmallView"];
-    if (!minimal) {
-        [self.torrentTableView hoverEventEndedForView:self];
-    }
-}
-
-- (void)updateTrackingAreas
-{
-    [super updateTrackingAreas];
-
-    if (self.fTrackingArea != nil) {
-        [self removeTrackingArea:self.fTrackingArea];
-    }
-
-    NSTrackingAreaOptions options = (NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways);
-
-    // Check if mouse is currently inside the bounds
-    NSPoint mouseLocation = [self.window mouseLocationOutsideOfEventStream];
-    NSPoint localPoint = [self convertPoint:mouseLocation fromView:nil];
-    if (NSPointInRect(localPoint, self.bounds)) {
-        options |= NSTrackingAssumeInside;
-        [self handleIsHovering:YES];
-    } else {
-        [self handleIsHovering:NO];
-    }
-
-    self.fTrackingArea = [[NSTrackingArea alloc] initWithRect:self.bounds options:options owner:self userInfo:nil];
-    [self addTrackingArea:self.fTrackingArea];
+    BOOL const isHovering = (self.hoverState != TorrentCellButtonHoverStateOff);
+    self.image = isHovering ? self.fActiveImage : self.fEmptyImage;
 }
 
 @end

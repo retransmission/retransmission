@@ -4,121 +4,42 @@
 
 #import "TorrentCellControlButton.h"
 #import "NSImageAdditions.h"
-#import "TorrentTableView.h"
-#import "Torrent.h"
-#import "TorrentCell.h"
-
-typedef NS_ENUM(NSInteger, ControlButtonHoverState) {
-    ControlButtonHoverStateOff,
-    ControlButtonHoverStateHover,
-    ControlButtonHoverStateOn
-};
-
-@interface TorrentCellControlButton ()
-@property(nonatomic) NSTrackingArea* fTrackingArea;
-@property(nonatomic) ControlButtonHoverState buttonState;
-@property(nonatomic, readonly) TorrentTableView* torrentTableView;
-@end
 
 @implementation TorrentCellControlButton
 
-- (TorrentTableView*)torrentTableView
+- (void)setActionType:(TorrentControlActionType)actionType
 {
-    return self.torrentCell.fTorrentTableView;
-}
-
-- (instancetype)initWithFrame:(NSRect)frameRect
-{
-    if (self = [super initWithFrame:frameRect]) {
-        self.buttonState = ControlButtonHoverStateOff;
-        [self updateImage];
+    if (_actionType == actionType && self.image != nil) {
+        return;
     }
-    return self;
+    _actionType = actionType;
+    [self updateAppearance];
 }
 
-- (void)resetImage
+- (BOOL)shouldEndHoverOnMouseDown
 {
-    self.buttonState = ControlButtonHoverStateOff;
-    [self updateImage];
+    return YES;
 }
 
-- (void)mouseEntered:(NSEvent*)event
+- (void)updateAppearance
 {
-    [super mouseEntered:event];
-    self.buttonState = ControlButtonHoverStateHover;
-    [self updateImage];
-
-    [self.torrentTableView hoverEventBeganForView:self];
-}
-
-- (void)mouseExited:(NSEvent*)event
-{
-    [super mouseExited:event];
-    self.buttonState = ControlButtonHoverStateOff;
-    [self updateImage];
-
-    [self.torrentTableView hoverEventEndedForView:self];
-}
-
-- (void)mouseDown:(NSEvent*)event
-{
-    //when filterbar is shown, we need to remove focus otherwise action fails
-    [self.window makeFirstResponder:self.torrentTableView];
-
-    [super mouseDown:event];
-    self.buttonState = ControlButtonHoverStateOn;
-    [self updateImage];
-
-    [self.torrentTableView hoverEventEndedForView:self];
-}
-
-- (void)updateImage
-{
-    Torrent* torrent = [self.torrentTableView itemAtRow:[self.torrentTableView rowForView:self]];
+    [super updateAppearance];
 
     NSString* symbolName;
-    if (torrent.active) {
+    switch (self.actionType) {
+    case TorrentControlActionTypePause:
         symbolName = @"pause.fill";
-    } else if (NSApp.currentEvent.modifierFlags & NSEventModifierFlagOption) {
+        break;
+    case TorrentControlActionTypeStartNow:
         symbolName = @"forward.fill";
-    } else if (torrent.waitingToStart) {
-        symbolName = @"pause.fill";
-    } else {
-        symbolName = @"play.fill";
-    }
-
-    NSImage* controlImage = [NSImage re_symbolNamed:symbolName pointSize:15.0 weight:NSFontWeightRegular];
-
-    self.image = controlImage;
-
-    switch (self.buttonState) {
-    case ControlButtonHoverStateOff:
-        self.contentTintColor = [NSColor secondaryLabelColor];
-        break;
-    case ControlButtonHoverStateHover:
-        self.contentTintColor = [NSColor labelColor];
-        break;
-    case ControlButtonHoverStateOn:
-        self.contentTintColor = [NSColor controlAccentColor];
-        break;
-    }
-
-    if (NSApp.currentEvent.modifierFlags & NSEventModifierFlagOption && torrent.active == NO) {
         self.contentTintColor = [NSColor systemOrangeColor];
-    }
-}
-
-- (void)updateTrackingAreas
-{
-    [super updateTrackingAreas];
-
-    if (self.fTrackingArea != nil) {
-        [self removeTrackingArea:self.fTrackingArea];
+        break;
+    case TorrentControlActionTypeStart:
+        symbolName = @"play.fill";
+        break;
     }
 
-    NSTrackingAreaOptions options = (NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways);
-    self.fTrackingArea = [[NSTrackingArea alloc] initWithRect:self.bounds options:options owner:self userInfo:nil];
-    [self addTrackingArea:self.fTrackingArea];
+    self.image = [NSImage re_symbolNamed:symbolName pointSize:15.0 weight:NSFontWeightRegular];
 }
 
 @end

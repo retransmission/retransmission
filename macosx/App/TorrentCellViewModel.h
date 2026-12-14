@@ -9,6 +9,19 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+typedef NS_ENUM(NSInteger, TorrentControlActionType) {
+    TorrentControlActionTypeStart,
+    TorrentControlActionTypePause,
+    TorrentControlActionTypeStartNow,
+};
+
+typedef NS_ENUM(NSInteger, TorrentCellHoveredButton) {
+    TorrentCellHoveredButtonNone,
+    TorrentCellHoveredButtonControl,
+    TorrentCellHoveredButtonReveal,
+    TorrentCellHoveredButtonAction,
+};
+
 @interface TorrentCellViewModel : NSObject
 
 @property(nonatomic, readonly) Torrent* torrent;
@@ -23,11 +36,15 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly, nullable) NSImage* groupIndicatorImage;
 @property(nonatomic, readonly) tr_priority_t priority;
 
+@property(nonatomic, readonly) TorrentControlActionType controlActionType;
+@property(nonatomic, readonly) BOOL isIconHidden;
+
 - (instancetype)initWithTorrent:(Torrent*)torrent
                       isMinimal:(BOOL)isMinimal
                     sortByGroup:(BOOL)sortByGroup
       displaySmallStatusRegular:(BOOL)displaySmallStatusRegular
-                hoverStatusText:(nullable NSString*)hoverStatusText;
+             isOptionKeyPressed:(BOOL)isOptionKeyPressed
+                  hoveredButton:(TorrentCellHoveredButton)hoveredButton;
 
 @end
 

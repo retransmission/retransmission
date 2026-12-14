@@ -76,6 +76,9 @@ static CGFloat const kErrorImageSize = 20.0;
 
     [self setTorrentPriority:viewModel.priority];
 
+    self.fControlButton.actionType = viewModel.controlActionType;
+    self.fIconView.hidden = viewModel.isIconHidden;
+
     self.fControlButton.needsDisplay = YES;
     self.fRevealButton.needsDisplay = YES;
 }
