@@ -19,6 +19,9 @@ const copyright =
 // If the format changes, we'll just update this script.
 const url = 'https://cdn.jsdelivr.net/gh/jshttp/mime-db@master/db.json';
 
+// code-unit order, which matches the C++ byte order the tables are binary-searched in
+const compare = (lhs, rhs) => (lhs < rhs ? -1 : lhs > rhs ? 1 : 0);
+
 async function main() {
   const response = await fetch(url);
   const mime_types = await response.json()
@@ -32,7 +35,7 @@ async function main() {
     }, [])
     .sort((lhs, rhs) => {
       // Sort by extension
-      const extension_order = lhs.extension.localeCompare(rhs.extension);
+      const extension_order = compare(lhs.extension, rhs.extension);
       if (extension_order !== 0)
         return extension_order;
 

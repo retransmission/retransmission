@@ -204,6 +204,7 @@ std::string_view tr_get_mime_type_for_filename(std::string_view filename)
     static auto constexpr Project = [](mime_type_suffix const& entry) {
         return entry.suffix;
     };
+    static_assert(std::ranges::is_sorted(MimeTypeSuffixes, {}, Project));
 
     if (auto const pos = filename.rfind('.'); pos != std::string_view::npos) {
         auto const suffix_lc = tr_strlower(filename.substr(pos + 1));
