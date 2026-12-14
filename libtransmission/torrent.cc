@@ -1343,13 +1343,13 @@ std::shared_ptr<tr::StorageDescriptor const> tr_torrent::storage_descriptor() co
                                    .fpm = fpm_,
                                    .files_wanted = files_wanted_.wanted_files(),
                                    .name = std::string{ std::string_view{ name() } },
-                                   .download_dir = std::string{ download_dir().sv() },
-                                   .incomplete_dir = std::string{ incomplete_dir().sv() },
-                                   .current_dir = std::string{ current_dir().sv() },
+                                   .download_dir = download_dir(),
+                                   .incomplete_dir = incomplete_dir(),
+                                   .current_dir = current_dir(),
                                    .preallocation = session->preallocationMode(),
                                    .partial_file_naming = session->isIncompleteFileNamingEnabled(),
                                    .piece_hashes = metainfo_.piece_hashes(),
-                                   .torrent_file = torrent_file(),
+                                   .torrent_dir = session->sharedTorrentDir(),
                                    .info_hash = info_hash(),
                                    .piece_hashes_offset = metainfo_.piece_hashes_offset() });
     }

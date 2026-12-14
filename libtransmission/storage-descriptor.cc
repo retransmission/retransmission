@@ -3,6 +3,7 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <cerrno>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -12,14 +13,26 @@
 
 #include "libtransmission/digest.h"
 #include "libtransmission/error.h"
+#include "libtransmission/shared-string.h"
 #include "libtransmission/storage-descriptor.h"
 #include "libtransmission/torrent-files.h"
 #include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/tr-assert.h"
+#include "libtransmission/tr-strbuf.h"
 #include "libtransmission/types.h"
+
+using namespace std::literals;
 
 namespace tr
 {
+
+namespace
+{
+[[nodiscard]] tr_pathbuf torrent_file_path(tr::shared_string const& torrent_dir, tr_sha1_digest_t const& info_hash)
+{
+    return tr_pathbuf{ torrent_dir.sv(), '/', tr_sha1_string{ info_hash }.sv(), ".torrent"sv };
+}
+} // namespace
 
 small::max_size_vector<std::string_view, 2> search_paths(
     std::string_view const download_dir,
@@ -51,8 +64,16 @@ std::optional<tr_sha1_digest_t> StorageDescriptor::piece_hash(tr_piece_index_t c
         return (*piece_hashes)[piece];
     }
 
+    if (torrent_dir.empty()) {
+        if (error != nullptr) {
+            error->set_from_errno(ENOENT);
+        }
+        return {};
+    }
+
+    auto const path = torrent_file_path(torrent_dir, info_hash);
     return tr_torrent_metainfo::read_piece_hash(
-        torrent_file,
+        path.sv(),
         info_hash,
         block_info.piece_count(),
         piece_hashes_offset,
@@ -62,7 +83,15 @@ std::optional<tr_sha1_digest_t> StorageDescriptor::piece_hash(tr_piece_index_t c
 
 std::shared_ptr<std::vector<tr_sha1_digest_t> const> StorageDescriptor::read_piece_hashes(tr_error* const error) const
 {
-    return tr_torrent_metainfo::read_piece_hashes(torrent_file, info_hash, block_info.piece_count(), error);
+    if (torrent_dir.empty()) {
+        if (error != nullptr) {
+            error->set_from_errno(ENOENT);
+        }
+        return {};
+    }
+
+    auto const path = torrent_file_path(torrent_dir, info_hash);
+    return tr_torrent_metainfo::read_piece_hashes(path.sv(), info_hash, block_info.piece_count(), error);
 }
 
 } // namespace tr

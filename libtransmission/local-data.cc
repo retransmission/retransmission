@@ -31,6 +31,7 @@
 #include "libtransmission/log.h"
 #include "libtransmission/open-files.h"
 #include "libtransmission/profile.h"
+#include "libtransmission/shared-string.h"
 #include "libtransmission/storage-descriptor.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/tr-strbuf.h"
@@ -327,7 +328,7 @@ void create_empty_files_on_disk(StorageDescriptor const& desc)
             continue;
         }
 
-        auto const filename = tr_pathbuf{ desc.current_dir, '/', desc.files.path(file) };
+        auto const filename = tr_pathbuf{ desc.current_dir.sv(), '/', desc.files.path(file) };
         tr_sys_dir_create(tr_sys_path_dirname(filename), TR_SYS_DIR_CREATE_PARENTS, 0777);
         if (auto const fd = tr_sys_file_open(filename, TR_SYS_FILE_WRITE | TR_SYS_FILE_CREATE | TR_SYS_FILE_SEQUENTIAL, 0666);
             fd != TR_BAD_SYS_FILE) {

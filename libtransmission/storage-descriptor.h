@@ -23,6 +23,7 @@
 #include "libtransmission/digest.h"
 #include "libtransmission/error.h"
 #include "libtransmission/file-piece-map.h"
+#include "libtransmission/shared-string.h"
 #include "libtransmission/torrent-files.h"
 #include "libtransmission/types.h"
 
@@ -58,11 +59,11 @@ struct StorageDescriptor {
     // The torrent name, for log messages.
     std::string name;
 
-    std::string download_dir;
-    std::string incomplete_dir;
+    tr::shared_string download_dir;
+    tr::shared_string incomplete_dir;
 
     // Where new files are created. One of the two dirs above.
-    std::string current_dir;
+    tr::shared_string current_dir;
 
     tr_file_preallocation preallocation = tr_file_preallocation::None;
 
@@ -72,26 +73,26 @@ struct StorageDescriptor {
     // The pieces' hashes, while they're in memory.
     std::shared_ptr<std::vector<tr_sha1_digest_t> const> piece_hashes;
 
-    // The .torrent file, which always has them.
-    std::string torrent_file;
+    // Where the .torrent file lives (named `<info_hash>.torrent`), which always has the hashes.
+    tr::shared_string torrent_dir;
     tr_sha1_digest_t info_hash = {};
     uint64_t piece_hashes_offset = 0;
 
     // Where the files may live. The views refer to this descriptor.
     [[nodiscard]] auto search_paths() const
     {
-        return tr::search_paths(download_dir, incomplete_dir);
+        return tr::search_paths(download_dir.sv(), incomplete_dir.sv());
     }
 
     // Where the file lives on disk. Looks under search_paths(), with and
     // without the partial-file suffix.
     [[nodiscard]] std::optional<tr_torrent_files::FoundFile> find(tr_file_index_t file_index) const;
 
-    // The hash `piece` should have. Reads it from `torrent_file` if the
-    // hashes aren't in memory. Sets `error` only if it returns nothing.
+    // The hash `piece` should have. Reads it from the .torrent file in `torrent_dir`
+    // if the hashes aren't in memory. Sets `error` only if it returns nothing.
     [[nodiscard]] std::optional<tr_sha1_digest_t> piece_hash(tr_piece_index_t piece, tr_error* error = nullptr) const;
 
-    // Every piece's hash, read from `torrent_file` and checked against `info_hash`.
+    // Every piece's hash, read from the .torrent file in `torrent_dir` and checked against `info_hash`.
     [[nodiscard]] std::shared_ptr<std::vector<tr_sha1_digest_t> const> read_piece_hashes(tr_error* error = nullptr) const;
 };
 

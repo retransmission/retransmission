@@ -40,6 +40,7 @@
 #include <libtransmission/local-data.h>
 #include <libtransmission/open-files.h>
 #include <libtransmission/retained-blocks.h>
+#include <libtransmission/shared-string.h>
 #include <libtransmission/storage-descriptor.h>
 #include <libtransmission/torrent-files.h>
 #include <libtransmission/types.h>
@@ -202,13 +203,13 @@ protected:
             .fpm = std::move(fpm),
             .files_wanted = std::move(wanted),
             .name = "test",
-            .download_dir = sandboxDir(),
+            .download_dir = tr::shared_string{ sandboxDir() },
             .incomplete_dir = {},
-            .current_dir = sandboxDir(),
+            .current_dir = tr::shared_string{ sandboxDir() },
             .preallocation = tr_file_preallocation::None,
             .partial_file_naming = false,
             .piece_hashes = std::make_shared<std::vector<tr_sha1_digest_t> const>(block_info.piece_count()),
-            .torrent_file = {},
+            .torrent_dir = {},
             .info_hash = {},
             .piece_hashes_offset = 0U });
     }

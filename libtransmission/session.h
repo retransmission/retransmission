@@ -552,7 +552,12 @@ public:
         return !configDirIsContended();
     }
 
-    [[nodiscard]] constexpr auto const& torrentDir() const noexcept
+    [[nodiscard]] std::string_view torrentDir() const noexcept
+    {
+        return torrent_dir_.sv();
+    }
+
+    [[nodiscard]] tr::shared_string const& sharedTorrentDir() const noexcept
     {
         return torrent_dir_;
     }
@@ -1441,7 +1446,7 @@ private:
     tr_config_dir_lock const config_dir_lock_;
 
     std::string const resume_dir_;
-    std::string const torrent_dir_;
+    tr::shared_string const torrent_dir_;
     std::string const blocklist_dir_;
 
     std::unique_ptr<tr_session_thread> const session_thread_;

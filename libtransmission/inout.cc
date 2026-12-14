@@ -22,6 +22,7 @@
 #include "libtransmission/log.h"
 #include "libtransmission/open-files.h"
 #include "libtransmission/profile.h"
+#include "libtransmission/shared-string.h"
 #include "libtransmission/storage-descriptor.h"
 #include "libtransmission/string-utils.h"
 #include "libtransmission/torrent-files.h"
@@ -142,7 +143,7 @@ bool write_entire_buf(tr_sys_file_t const fd, uint64_t file_offset, std::span<ui
     // do we want to create it?
     else if (writable) {
         auto const suffix = desc.partial_file_naming ? tr_torrent_files::PartialFileSuffix : ""sv;
-        auto const filename = tr_pathbuf{ desc.current_dir, '/', desc.files.path(file_index), suffix };
+        auto const filename = tr_pathbuf{ desc.current_dir.sv(), '/', desc.files.path(file_index), suffix };
         if (auto file = open_files.get(tor_id, file_index, writable, filename, prealloc, file_size, error, sequential); file) {
             return file;
         }
