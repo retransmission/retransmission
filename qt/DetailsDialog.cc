@@ -413,9 +413,7 @@ DetailsDialog::DetailsDialog(tr::app::Session& session, tr::app::Prefs& prefs, Q
     prefs_connection_ = prefs_.observe_changes([this](tr_quark const key) { refreshPref(key); });
     details_changed_connection_ = details_.changed.connect_scoped(
         [this](tr::app::DetailsParts const& parts) { scheduleRefreshUI(parts); });
-    // The ids name torrents in this session only. The torrent list is empty by then,
-    // so closing sends no labels edit.
-    stopped_connection_ = session_.stopped.connect_scoped([this] { close(); });
+    details_ids_connection_ = details_.ids_changed.connect_scoped(&DetailsDialog::resetUI, this);
 
     connect(&ui_debounce_timer_, &QTimer::timeout, this, [this] { refreshUI(std::exchange(pending_parts_, {})); });
     ui_debounce_timer_.setSingleShot(true);
@@ -441,9 +439,14 @@ void DetailsDialog::resizeEvent(QResizeEvent* event)
 
 void DetailsDialog::setIds(tr::app::TorrentList::Ids ids)
 {
-    if (!details_.set_ids(std::move(ids), labels_field_, ui_.labelsLineEdit->text().toStdString())) {
-        return;
-    }
+    details_.set_ids(std::move(ids), labels_field_, ui_.labelsLineEdit->text().toStdString());
+}
+
+void DetailsDialog::resetUI()
+{
+    // everything redraws now, so nothing is left for the debounce
+    ui_debounce_timer_.stop();
+    pending_parts_ = {};
 
     ui_.filesView->clear();
     refreshLabels();

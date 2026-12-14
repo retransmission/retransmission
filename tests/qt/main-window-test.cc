@@ -5,6 +5,7 @@
 
 #include <ctime>
 #include <memory>
+#include <string_view>
 
 #include <QAbstractItemView>
 #include <QApplication>
@@ -50,7 +51,7 @@ private slots:
     void placesTheActivationTokenWhereTheWaylandBackendLooks();
     void namesTheDaemonItIsConnectedTo();
     void aRemovePromptClosesWhenTheSessionStops();
-    void theDetailsDialogClosesWhenTheSessionStops();
+    void theDetailsDialogEmptiesWhenTheSessionStops();
     void theTrayIconSaysWhatTheCloseIsWaitingFor();
 
 private:
@@ -217,25 +218,36 @@ void MainWindowTest::aRemovePromptClosesWhenTheSessionStops()
 }
 
 // e.g. a switch to another session, whose torrent 1 is another torrent
-void MainWindowTest::theDetailsDialogClosesWhenTheSessionStops()
+void MainWindowTest::theDetailsDialogEmptiesWhenTheSessionStops()
 {
+    using namespace std::literals;
+
     auto client = std::make_unique<Client>();
     QVERIFY(client->dir.isValid());
+    auto const show_torrent_1 = [&client](std::string_view const name) {
+        client->session.torrents().update(
+            make_args(make_list(make_row(1, kv(TR_KEY_name, name)))),
+            tr::app::TorrentList::Coverage::Partial,
+            std::time(nullptr));
+    };
 
-    client->session.torrents().update(
-        make_args(make_list(make_row(1))),
-        tr::app::TorrentList::Coverage::Partial,
-        std::time(nullptr));
-
-    child<QAbstractItemView>(client->window, QStringLiteral("listView")).selectAll();
+    show_torrent_1("alpha"sv);
+    auto& view = child<QAbstractItemView>(client->window, QStringLiteral("listView"));
+    view.selectAll();
 
     client->window.runTorrentAction(tr::app::TorrentAction::Properties);
     auto const dialog = QPointer<DetailsDialog>{ client->window.findChild<DetailsDialog*>() };
     QVERIFY(!dialog.isNull());
+    QCOMPARE(dialog->windowTitle(), QStringLiteral("alpha Properties"));
 
     client->session.stop();
+    QCOMPARE(dialog->windowTitle(), QStringLiteral("Torrent Properties"));
 
-    QTRY_VERIFY(dialog.isNull());
+    // the next session's torrent 1 fills it once selected
+    show_torrent_1("bravo"sv);
+    view.selectAll();
+    QTRY_COMPARE(dialog->windowTitle(), QStringLiteral("bravo Properties"));
+    QVERIFY(!dialog.isNull());
 }
 
 // While the session closes, every window is hidden, so the tray icon's tip is all the user sees.

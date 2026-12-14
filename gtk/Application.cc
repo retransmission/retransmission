@@ -155,6 +155,9 @@ public:
 
 private:
     void show_details_dialog(std::vector<tr_torrent_id_t> const& ids);
+    void show_session_dialog();
+    // opens the connection dialog, which says that no local session can start
+    void show_config_dir_busy();
     void show_about_dialog();
 
     bool refresh_actions();
@@ -234,7 +237,6 @@ private:
     sigslot::scoped_connection close_requested_tag_;
     sigslot::scoped_connection credentials_rejected_tag_;
     sigslot::scoped_connection contended_tag_;
-    sigslot::scoped_connection stopped_tag_;
     sigslot::scoped_connection add_prompt_tag_;
     sigslot::scoped_connection add_report_tag_;
     sigslot::scoped_connection prefs_tag_;
@@ -284,6 +286,17 @@ void gtr_window_present_single(std::unique_ptr<T>& window, F&& create)
 }
 
 } // namespace
+
+void Application::Impl::show_session_dialog()
+{
+    gtr_window_present_single(session_dialog_, [this] { return SessionDialog::create(*wind_, *core_, prefs_); });
+}
+
+void Application::Impl::show_config_dir_busy()
+{
+    show_session_dialog();
+    session_dialog_->show_config_dir_busy();
+}
 
 void Application::Impl::show_details_dialog(std::vector<tr_torrent_id_t> const& ids)
 {
@@ -447,10 +460,6 @@ void Application::Impl::on_startup()
     });
 
     auto const launched = core_->launch(start_paused_);
-    if (core_->is_config_dir_contended()) {
-        app_.quit();
-        return;
-    }
 
     ui_builder_ = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("transmission-menus.ui"));
     auto const actions = gtr_actions_init(ui_builder_, prefs_, this);
@@ -480,17 +489,11 @@ void Application::Impl::on_startup()
 
     close_requested_tag_ = core_->close_requested.connect_scoped([] { gtr_action_activate("quit"); });
     credentials_rejected_tag_ = core_->credentials_rejected.connect_scoped([] { gtr_action_activate("change-session"); });
-    // As at startup: `main()` reports the busy config dir once the app has quit.
-    contended_tag_ = core_->config_dir_contended.connect_scoped([this] { app_.quit(); });
-    // A details window's torrent ids name torrents in the stopped session only.
-    // Closing it, rather than destroying it, runs its close handler, which takes the focus off a spin first.
-    stopped_tag_ = core_->stopped.connect_scoped([this] {
-        if (details_ != nullptr) {
-            gtr_window_close_now(*details_);
-        }
-    });
+    contended_tag_ = core_->config_dir_contended.connect_scoped([this] { show_config_dir_busy(); });
 
-    if (!launched) {
+    if (core_->is_config_dir_contended()) {
+        show_config_dir_busy();
+    } else if (!launched) {
         gtr_action_activate("change-session");
     }
 
@@ -514,10 +517,6 @@ void Application::on_activate()
 
 void Application::Impl::on_activate()
 {
-    if (configDirIsContended()) {
-        return;
-    }
-
     activation_count_++;
 
     // the primary's first 'activate' must not show a window that starts hidden in the tray
@@ -570,9 +569,7 @@ void Application::on_open(std::vector<Glib::RefPtr<Gio::File>> const& files, Gli
 {
     Gtk::Application::on_open(files, hint);
 
-    if (!impl_->configDirIsContended()) {
-        impl_->open_handed_files(files);
-    }
+    impl_->open_handed_files(files);
 }
 
 Application::Application(
@@ -759,8 +756,7 @@ bool Application::Impl::on_shut_down_finished()
 
 void Application::Impl::on_app_exit()
 {
-    // a contended launch is already quitting, and has no window to leave
-    if (is_shutting_down() || configDirIsContended()) {
+    if (is_shutting_down()) {
         return;
     }
 
@@ -1097,7 +1093,7 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
     } else if (action_name == "quit") {
         on_app_exit();
     } else if (action_name == "change-session") {
-        gtr_window_present_single(session_dialog_, [this] { return SessionDialog::create(*wind_, *core_, prefs_); });
+        show_session_dialog();
     } else if (action_name == "edit-preferences") {
         gtr_window_present_single(prefs_dialog_, [this] { return PrefsDialog::create(*wind_, *core_, prefs_); });
     } else if (action_name == "toggle-message-log") {

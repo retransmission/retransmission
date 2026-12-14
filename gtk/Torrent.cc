@@ -254,7 +254,7 @@ void Torrent::Impl::update_names()
 void Torrent::Impl::notify_property_changes(Fields const& fields) const
 {
     static auto constexpr PropertiesFields = std::to_array<std::pair<Property, Fields>>({
-        { Property::ICON, tr::app::TorrentIconFields },
+        { Property::ICON, tr::app::TorrentIconFields | tr::app::RowErrorFields }, // the icon carries the error emblem
         { Property::NAME, Shared::fields<TR_KEY_name>() },
         { Property::PERCENT_DONE, tr::app::RowBarFields },
         { Property::PERCENT_DONE_TEXT, tr::app::RowBarFields },
@@ -297,8 +297,9 @@ void Torrent::Impl::notify_property_changes(Fields const& fields) const
 Glib::RefPtr<TorrentIconType> Torrent::Impl::get_icon() const
 {
     auto const& tor = shared();
-    return tr::app::shows_magnet_icon(tor) ? gtr_get_magnet_icon() :
-                                             gtr_get_torrent_icon(tor.primary_mime_type().sv(), tor.is_folder());
+    auto const has_error = look().error;
+    return tr::app::shows_magnet_icon(tor) ? gtr_get_magnet_icon(has_error) :
+                                             gtr_get_torrent_icon(tor.primary_mime_type().sv(), tor.is_folder(), has_error);
 }
 
 Glib::ustring Torrent::Impl::get_short_status_text() const

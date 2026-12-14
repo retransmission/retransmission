@@ -20,6 +20,7 @@
 
 #include <libtransmission/values.h>
 
+#include <libtransmission-app/torrent-icon.h>
 #include <libtransmission-app/torrent-status.h>
 #include <libtransmission-app/torrent.h>
 #include <libtransmission-app/transfer-stats.h>
@@ -167,7 +168,7 @@ ItemLayout::ItemLayout(
     emblem_rect = QStyle::alignedRect(
         direction,
         Qt::AlignRight | Qt::AlignBottom,
-        emblem_icon.actualSize(icon_rect.size() / 2, QIcon::Normal, QIcon::On),
+        emblem_icon.actualSize(icon_rect.size() * tr::app::ErrorEmblemScale, QIcon::Normal, QIcon::On),
         icon_rect);
 }
 
@@ -520,16 +521,21 @@ TorrentDelegate::PaintState TorrentDelegate::beginPaint(
 
     auto const color_group = is_item_active ? QPalette::Normal : QPalette::Inactive;
     auto const color_role = is_item_selected ? QPalette::HighlightedText : QPalette::Text;
-    state.text_color = look.error && !is_item_selected ? QColor{ Qt::GlobalColor::red } :
-                                                         option.palette.color(color_group, color_role);
-    if (is_dimmed) {
-        state.text_color.setAlphaF(0.5);
-    }
+    auto const dim = [is_dimmed](QColor const& color) {
+        return is_dimmed ? Utils::getFadedColor(color) : color;
+    };
+
+    state.text_color = dim(
+        look.error && !is_item_selected ? QColor{ Qt::GlobalColor::red } : option.palette.color(color_group, color_role));
 
     auto const& colors = barColors(look.tone);
-    state.bar.palette.setBrush(QPalette::Highlight, colors.fill);
-    state.bar.palette.setColor(QPalette::Base, colors.back);
-    state.bar.palette.setColor(QPalette::Window, colors.back);
+    auto const back = dim(colors.back);
+    state.bar.palette.setBrush(QPalette::Highlight, dim(colors.fill));
+    state.bar.palette.setColor(QPalette::Base, back);
+    state.bar.palette.setColor(QPalette::Window, back);
+    if (is_dimmed) {
+        state.bar.palette.setColor(QPalette::WindowText, dim(state.bar.palette.color(QPalette::WindowText)));
+    }
     state.bar.direction = option.direction;
     state.bar.maximum = 1000;
     state.bar.progress = static_cast<int>(look.bar.to_fraction() * state.bar.maximum);

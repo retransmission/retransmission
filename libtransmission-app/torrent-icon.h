@@ -30,4 +30,8 @@ inline auto constexpr FolderIconScale = 0.6;
 inline auto constexpr MimeIconScale = 0.9;
 inline auto constexpr MimeIconOffset = 1.0 - MimeIconScale;
 
+// A torrent with an error shows an error emblem at this scale in its icon's bottom trailing corner.
+inline auto constexpr ErrorEmblemScale = 0.5;
+inline auto constexpr ErrorEmblemOffset = 1.0 - ErrorEmblemScale;
+
 } // namespace tr::app

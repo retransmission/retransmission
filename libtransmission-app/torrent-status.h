@@ -160,8 +160,8 @@ struct RowLook {
     Tone tone = {};
     // NOLINTNEXTLINE(readability-redundant-member-init): lets designated initializers omit it
     tr::Values::Percent bar = {}; // the bar's fill, and its label if it has one: `Torrent::activity_percent_done()`
-    bool dimmed = false; // paused
-    bool error = false; // the text takes the error colour, except in a selected row
+    bool dimmed = false; // paused: the icon, the text and the bar dim
+    bool error = false; // the icon carries the error emblem, and the text takes the error colour except in a selected row
 
     [[nodiscard]] constexpr bool operator==(RowLook const&) const noexcept = default;
 };

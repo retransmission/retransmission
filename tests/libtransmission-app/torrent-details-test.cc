@@ -80,9 +80,11 @@ protected:
 TEST_F(AppTorrentDetailsTest, setIdsSortsThemAndFetchesTheirDetails)
 {
     auto details = TorrentDetails{ session_, timer_maker_ };
+    auto const ids_changes = Emissions{ details.ids_changed };
 
     EXPECT_TRUE(details.set_ids({ 3, 1, 3 }));
     EXPECT_EQ((Ids{ 1, 3 }), details.ids());
+    EXPECT_EQ(1U, std::size(ids_changes));
 
     auto const requests = take_requests(1U);
     ASSERT_EQ(1U, std::size(requests));
@@ -93,6 +95,7 @@ TEST_F(AppTorrentDetailsTest, setIdsSortsThemAndFetchesTheirDetails)
     // the same ids in another order are no change
     EXPECT_FALSE(details.set_ids({ 3, 1 }));
     EXPECT_TRUE(no_requests());
+    EXPECT_EQ(1U, std::size(ids_changes));
 }
 
 TEST_F(AppTorrentDetailsTest, pollsTheShownTorrentsStats)
@@ -363,7 +366,7 @@ TEST_F(AppTorrentDetailsTest, editsArePendingUntilTheSessionAnswersThemAll)
     EXPECT_EQ(std::vector{ AllDetailsParts }, fired);
 }
 
-// A stop answers the edits it cut short, so the view stops holding its widgets
+// A stop ends the edits it cut short, so the view stops holding its widgets
 // even when the old session never answers them.
 TEST_F(AppTorrentDetailsTest, aStopEndsTheEditsItCutShort)
 {
@@ -378,8 +381,67 @@ TEST_F(AppTorrentDetailsTest, aStopEndsTheEditsItCutShort)
     std::ignore = take_requests(1U);
     EXPECT_TRUE(details.edits_pending());
 
+    auto fired = Emissions{ details.changed };
+
     session_.stop();
-    EXPECT_TRUE(loop_.pump_until([&details] { return !details.edits_pending(); }));
+    EXPECT_FALSE(details.edits_pending());
+
+    // the stop's answer to the cut-short edit is no news
+    fired.clear();
+    loop_.drain();
+    EXPECT_TRUE(std::empty(fired));
+}
+
+// The next session numbers its torrents anew, so the shown ids would name others.
+TEST_F(AppTorrentDetailsTest, aStopShowsNoTorrent)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_labels, make_list("linux"sv)))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+    ASSERT_TRUE(details.labels());
+
+    auto fired = size_t{};
+    auto const tag = details.ids_changed.connect_scoped([&details, &fired] {
+        EXPECT_TRUE(std::empty(details.ids())) << "a slot reads the cleared state";
+        ++fired;
+    });
+
+    session_.stop();
+    EXPECT_EQ(1U, fired);
+    EXPECT_TRUE(std::empty(details.ids()));
+    EXPECT_TRUE(std::empty(details.torrents()));
+    EXPECT_EQ(std::nullopt, details.labels());
+    EXPECT_EQ(std::nullopt, details.options());
+
+    // a poll asks the stopped session for nothing
+    timer_maker_.timers().front()->fire();
+    EXPECT_TRUE(no_requests());
+}
+
+// e.g. the view follows the main window's selection once the next session's torrents arrive
+TEST_F(AppTorrentDetailsTest, afterAStopTheNextSessionsTorrentsShowEvenWithAShownOnesId)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+
+    session_.stop();
+    connect();
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "bravo"sv))));
+
+    EXPECT_TRUE(details.set_ids({ 1 })) << "the next session's torrent 1 is another torrent";
+    auto const requests = take_requests(1U);
+    ASSERT_EQ(1U, std::size(requests));
+    EXPECT_EQ(field_names(TorrentKeySet::DetailAll), requests.front().fields);
+    EXPECT_EQ((Ids{ 1 }), requests.front().ids);
+
+    auto const* const tor = details.single_torrent();
+    ASSERT_NE(nullptr, tor);
+    EXPECT_EQ("bravo"sv, tor->name());
 }
 
 TEST(AppLabelsFieldTest, parseSplitsAtEachCommaAndTrims)

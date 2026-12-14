@@ -133,6 +133,7 @@ TorrentDetails::TorrentDetails(Session& session, tr::TimerMaker& timer_maker)
     , torrents_connection_{ session.torrents().changed.connect_scoped(&TorrentDetails::on_torrents_changed, this) }
     , set_done_connection_{ session.torrent_set_done.connect_scoped(
           [this](Session::Tag const tag, Session::SetResult const& /*result*/) { on_set_done(tag); }) }
+    , stopped_connection_{ session.stopped.connect_scoped(&TorrentDetails::on_stopped, this) }
 {
     timer_->start_repeating(PollInterval);
 }
@@ -146,6 +147,7 @@ bool TorrentDetails::set_ids(Ids ids)
 
     ids_ = std::move(ids);
     session_.refresh_torrents(ids_, TorrentKeySet::DetailAll);
+    ids_changed();
     return true;
 }
 
@@ -252,6 +254,10 @@ void TorrentDetails::show_part(DetailsPart const part)
 
 void TorrentDetails::poll()
 {
+    if (std::empty(ids_)) {
+        return;
+    }
+
     session_.refresh_torrents(ids_, poll_keys(shown_part_));
 
     changed(DetailsParts{ DetailsPart::Info, DetailsPart::Trackers });
@@ -272,6 +278,17 @@ void TorrentDetails::on_set_done(Session::Tag const tag)
     if (std::erase(pending_, tag) > 0U && !edits_pending()) {
         changed(AllDetailsParts);
     }
+}
+
+void TorrentDetails::on_stopped()
+{
+    if (std::empty(ids_) && !edits_pending()) {
+        return; // the view shows nothing already
+    }
+
+    ids_.clear();
+    pending_.clear(); // a stopped session's sets are moot, and a late answer to one is ignored
+    ids_changed();
 }
 
 void TorrentDetails::on_torrents_changed(TorrentList::Changes const& changes)
