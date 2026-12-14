@@ -235,7 +235,8 @@ namespace set_metadata_piece_helpers
         tr_sys_path_remove(magnet_file());
     }
 
-    // tor should keep this metainfo
+    // tor should keep this metainfo, and its hashes for the download ahead
+    metainfo.set_piece_hashes(metainfo.piece_hashes_in(benc));
     set_metainfo(std::move(metainfo));
 
     return true;

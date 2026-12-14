@@ -91,7 +91,6 @@ struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
     using BasicHandler = tr::benc::BasicHandler<MaxBencDepth>;
 
     tr_torrent_metainfo& tm_;
-    bool const include_piece_hashes_;
     tr_torrent_files files_;
     size_t n_pieces_ = 0;
     uint32_t piece_size_ = {};
@@ -111,9 +110,8 @@ struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
     };
     State state_ = State::UsePath;
 
-    MetainfoHandler(tr_torrent_metainfo& tm, bool const include_piece_hashes)
+    explicit MetainfoHandler(tr_torrent_metainfo& tm)
         : tm_{ tm }
-        , include_piece_hashes_{ include_piece_hashes }
     {
     }
 
@@ -337,9 +335,6 @@ struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
             }
 
             n_pieces_ = len / Sha1Len;
-            if (include_piece_hashes_) {
-                tm_.piece_hashes_ = copy_piece_hashes(std::data(value), n_pieces_);
-            }
             if (len != 0U) {
                 tm_.pieces_offset_in_info_dict_ = static_cast<uint64_t>(context.tokenSpan().second) - len -
                     tm_.info_dict_offset_;
@@ -709,14 +704,14 @@ struct InfoDictSpan {
 }
 } // namespace
 
-bool tr_torrent_metainfo::parse_benc(std::string_view const benc, tr_error* error, bool const include_piece_hashes)
+bool tr_torrent_metainfo::parse_benc(std::string_view const benc, tr_error* error)
 {
     // Reset the object to avoid accidentally failing checks
     // because of the old data
     *this = tr_torrent_metainfo{};
 
     auto stack = tr::benc::ParserStack<MaxBencDepth>{};
-    auto handler = MetainfoHandler{ *this, include_piece_hashes };
+    auto handler = MetainfoHandler{ *this };
 
     auto local_error = tr_error{};
     if (error == nullptr) {
@@ -746,11 +741,7 @@ bool tr_torrent_metainfo::parse_benc(std::string_view const benc, tr_error* erro
     return true;
 }
 
-bool tr_torrent_metainfo::parse_torrent_file(
-    std::string_view filename,
-    std::vector<char>* contents,
-    tr_error* error,
-    bool const include_piece_hashes)
+bool tr_torrent_metainfo::parse_torrent_file(std::string_view filename, std::vector<char>* contents, tr_error* error)
 {
     auto local_contents = std::vector<char>{};
 
@@ -758,8 +749,7 @@ bool tr_torrent_metainfo::parse_torrent_file(
         contents = &local_contents;
     }
 
-    return tr_file_read(filename, *contents, error) &&
-        parse_benc({ std::data(*contents), std::size(*contents) }, error, include_piece_hashes);
+    return tr_file_read(filename, *contents, error) && parse_benc({ std::data(*contents), std::size(*contents) }, error);
 }
 
 void tr_torrent_metainfo::set_file_subpaths(std::span<std::pair<tr_file_index_t, std::string_view> const> const subpaths)

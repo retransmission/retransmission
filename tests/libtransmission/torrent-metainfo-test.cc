@@ -504,20 +504,18 @@ TEST_F(TorrentMetainfoTest, rejectsDuplicateInfoDictAndResetsOnFailure)
         hash,
         hash);
 
-    for (auto const include_piece_hashes : { true, false }) {
-        auto tm = tr_torrent_metainfo{};
-        auto error = tr_error{};
-        EXPECT_FALSE(tm.parse_benc(duplicate_info, &error, include_piece_hashes));
-        EXPECT_EQ(EINVAL, error.code());
-        EXPECT_TRUE(std::empty(tm.info_hash_string()));
-        EXPECT_EQ(0U, tm.info_dict_size());
+    auto tm = tr_torrent_metainfo{};
+    auto error = tr_error{};
+    EXPECT_FALSE(tm.parse_benc(duplicate_info, &error));
+    EXPECT_EQ(EINVAL, error.code());
+    EXPECT_TRUE(std::empty(tm.info_hash_string()));
+    EXPECT_EQ(0U, tm.info_dict_size());
 
-        error = {};
-        EXPECT_FALSE(tm.parse_benc(mismatched_pieces, &error, include_piece_hashes));
-        EXPECT_EQ(EINVAL, error.code());
-        EXPECT_TRUE(std::empty(tm.info_hash_string()));
-        EXPECT_EQ(0U, tm.info_dict_size());
-    }
+    error = {};
+    EXPECT_FALSE(tm.parse_benc(mismatched_pieces, &error));
+    EXPECT_EQ(EINVAL, error.code());
+    EXPECT_TRUE(std::empty(tm.info_hash_string()));
+    EXPECT_EQ(0U, tm.info_dict_size());
 }
 
 } // namespace tr::test

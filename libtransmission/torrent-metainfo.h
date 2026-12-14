@@ -20,7 +20,6 @@
 #include "libtransmission/macros.h"
 #include "libtransmission/magnet-metainfo.h"
 #include "libtransmission/shared-string.h"
-#include "libtransmission/tr-assert.h"
 #include "libtransmission/torrent-files.h"
 #include "libtransmission/types.h"
 #include "libtransmission/variant.h"
@@ -34,9 +33,8 @@ public:
         return std::empty(*files_);
     }
 
-    // Without `include_piece_hashes`, piece_hashes() is null afterwards,
-    // and piece_hashes_in() can copy them out of `benc` later.
-    bool parse_benc(std::string_view benc, tr_error* error = nullptr, bool include_piece_hashes = true);
+    // piece_hashes() is null afterwards. piece_hashes_in() copies them out of `benc`.
+    bool parse_benc(std::string_view benc, tr_error* error = nullptr);
 
     // Helper function wrapper around parseBenc().
     // If you're looping through several files, passing in a non-nullptr
@@ -45,8 +43,7 @@ public:
     [[nodiscard]] bool parse_torrent_file(
         std::string_view benc_filename,
         std::vector<char>* contents = nullptr,
-        tr_error* error = nullptr,
-        bool include_piece_hashes = true);
+        tr_error* error = nullptr);
 
     // Writes announce_list() into `benc_filename`, this torrent's .torrent file.
     // Also updates info_dict_offset(), since the announce keys precede the info dict.
@@ -160,16 +157,10 @@ public:
         return is_private_;
     }
 
-    // The 'pieces' hashes, or null if they were let go.
+    // The 'pieces' hashes that set_piece_hashes() gave, or null.
     [[nodiscard]] constexpr auto const& piece_hashes() const noexcept
     {
         return piece_hashes_;
-    }
-
-    [[nodiscard]] tr_sha1_digest_t const& piece_hash(tr_piece_index_t const piece) const noexcept
-    {
-        TR_ASSERT(piece_hashes_);
-        return (*piece_hashes_)[piece];
     }
 
     // Null lets them go. The .torrent file still has them, at piece_hashes_offset().

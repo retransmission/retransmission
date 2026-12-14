@@ -372,7 +372,7 @@ TEST_F(TorrentMagnetTest, setMetainfoFromFileLoadsMissingPieceHashes)
     createFileWithContents(torrent_path, benc);
 
     auto tm = tr_torrent_metainfo{};
-    ASSERT_TRUE(tm.parse_torrent_file(torrent_path, nullptr, nullptr, false));
+    ASSERT_TRUE(tm.parse_torrent_file(torrent_path));
     ASSERT_EQ(nullptr, tm.piece_hashes());
 
     auto builder = tr_torrent_builder{ session_ };
