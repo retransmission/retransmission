@@ -1836,6 +1836,116 @@ TEST_F(SynchronousDiskIoTest, aSessionWithoutTheConfigDirKeepsPieceHashes)
         EXPECT_TRUE(tor->is_done());
         EXPECT_NE(nullptr, tor->metainfo().piece_hashes());
     });
+    closeSession();
+}
+
+// A session that doesn't hold the config dir leaves its files alone when
+// the user edits a torrent's trackers or removes the torrent.
+TEST_F(SynchronousDiskIoTest, aSessionWithoutTheConfigDirLeavesItsTorrentFilesAlone)
+{
+    auto const* const seed = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, seed);
+    auto const hash = seed->info_hash();
+    auto const torrent_file = seed->torrent_file();
+    auto const resume_file = seed->resume_file();
+    closeSession();
+
+    auto torrent_contents = std::vector<char>{};
+    ASSERT_TRUE(tr_file_read(torrent_file, torrent_contents));
+    auto const expected = std::string_view{ std::data(torrent_contents), std::size(torrent_contents) };
+    ASSERT_TRUE(tr_sys_path_exists(resume_file));
+
+    auto const lock = tr_config_dir_lock{ sandboxDir() };
+    ASSERT_TRUE(lock.is_held());
+    session_ = tr_sessionInit(sandboxDir(), false, settings());
+    ASSERT_TRUE(tr_sessionConfigDirIsContended(session_));
+    auto builder = tr_torrent_builder{ session_ };
+    ASSERT_EQ(1U, tr_sessionLoadTorrents(session_, &builder));
+    auto* const tor = blockingRunInSessionThread([this, hash] { return session_->torrents().get(hash); });
+    ASSERT_NE(nullptr, tor);
+
+    EXPECT_TRUE(tor->set_announce_list("https://a.example.com/announce\nhttps://b.example.com/announce"));
+    EXPECT_EQ(2U, std::size(tor->announce_list()));
+    expectContents(torrent_file, expected);
+
+    auto const id = tor->id();
+    tr_torrentRemove(tor, false);
+    EXPECT_TRUE(waitForInSessionThread([this, id] { return session_->torrents().get(id) == nullptr; }, MaxWaitMsec));
+    expectContents(torrent_file, expected);
+    EXPECT_TRUE(tr_sys_path_exists(resume_file));
+    closeSession();
+}
+
+// A session that doesn't hold the config dir still reads a 3.00-named
+// seed's .resume file without migrating either file.
+TEST_F(SynchronousDiskIoTest, aSessionWithoutTheConfigDirLoadsLegacyNamedSeed)
+{
+    auto const* const seed = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, seed);
+    auto const hash = seed->info_hash();
+    auto const torrent_file = seed->torrent_file();
+    auto const resume_file = seed->resume_file();
+    auto const legacy_torrent = seed->metainfo().legacy_torrent_file(session_->torrentDir());
+    auto const legacy_resume = seed->metainfo().legacy_resume_file(session_->resumeDir());
+    closeSession();
+    ASSERT_TRUE(tr_sys_path_rename(torrent_file, legacy_torrent));
+    ASSERT_TRUE(tr_sys_path_rename(resume_file, legacy_resume));
+
+    auto const lock = tr_config_dir_lock{ sandboxDir() };
+    ASSERT_TRUE(lock.is_held());
+    session_ = tr_sessionInit(sandboxDir(), false, settings());
+    ASSERT_TRUE(tr_sessionConfigDirIsContended(session_));
+    auto builder = tr_torrent_builder{ session_ };
+    ASSERT_EQ(1U, tr_sessionLoadTorrents(session_, &builder));
+
+    blockingRunInSessionThread([this, hash] {
+        auto const* const tor = session_->torrents().get(hash);
+        ASSERT_NE(nullptr, tor);
+        EXPECT_TRUE(tor->has_all());
+        EXPECT_NE(nullptr, tor->metainfo().piece_hashes());
+    });
+    EXPECT_TRUE(tr_sys_path_exists(legacy_torrent));
+    EXPECT_FALSE(tr_sys_path_exists(torrent_file));
+    EXPECT_TRUE(tr_sys_path_exists(legacy_resume));
+    EXPECT_FALSE(tr_sys_path_exists(resume_file));
+    closeSession();
+}
+
+// A renamed seed whose .torrent and .resume files still have Transmission 3.00
+// names migrates both using the original metainfo name and drops piece hashes.
+TEST_F(SynchronousDiskIoTest, aRenamedSeedMigratesItsLegacyTorrentFile)
+{
+    auto* const seed = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, seed);
+    auto const hash = seed->info_hash();
+    auto const torrent_file = seed->torrent_file();
+    auto const resume_file = seed->resume_file();
+    auto const legacy_torrent = seed->metainfo().legacy_torrent_file(session_->torrentDir());
+    auto const legacy_resume = seed->metainfo().legacy_resume_file(session_->resumeDir());
+    blockingRunInSessionThread([seed] {
+        seed->set_name("renamed-torrent"sv);
+        seed->set_peer_limit(seed->peer_limit() + 1U);
+        seed->save_resume_file();
+    });
+    closeSession();
+    ASSERT_TRUE(tr_sys_path_rename(torrent_file, legacy_torrent));
+    ASSERT_TRUE(tr_sys_path_rename(resume_file, legacy_resume));
+
+    session_ = tr_sessionInit(sandboxDir(), false, settings());
+    auto builder = tr_torrent_builder{ session_ };
+    ASSERT_EQ(1U, tr_sessionLoadTorrents(session_, &builder));
+    EXPECT_TRUE(tr_sys_path_exists(torrent_file));
+    EXPECT_FALSE(tr_sys_path_exists(legacy_torrent));
+    EXPECT_TRUE(tr_sys_path_exists(resume_file));
+    EXPECT_FALSE(tr_sys_path_exists(legacy_resume));
+
+    blockingRunInSessionThread([this, hash] {
+        auto const* const tor = session_->torrents().get(hash);
+        ASSERT_NE(nullptr, tor);
+        EXPECT_EQ("renamed-torrent"sv, tor->name());
+        EXPECT_TRUE(tor->has_all());
+        EXPECT_EQ(nullptr, tor->metainfo().piece_hashes());
+    });
 }
 
 // A seed whose .torrent file has the name Transmission 3.00 gave it loads

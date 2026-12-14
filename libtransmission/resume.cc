@@ -627,11 +627,20 @@ fields_t load(tr_torrent* const tor, tr_torrent::ResumeHelper& helper, fields_t 
 {
     TR_ASSERT(tr_isTorrent(tor));
 
-    tr_torrent_metainfo::migrate_file(tor->session->resumeDir(), tor->name(), tor->info_hash_string(), ".resume"sv);
+    if (tor->session->mayWriteConfigDir()) {
+        tr_torrent_metainfo::migrate_file(tor->session->resumeDir(), tor->name(), tor->info_hash_string(), ".resume"sv);
+    }
 
-    auto const filename = tor->resume_file();
+    auto filename = tor->resume_file();
+    if (!tr_sys_path_exists(filename)) {
+        filename = tor->metainfo().legacy_resume_file(tor->session->resumeDir());
+        if (!tr_sys_path_exists(filename)) {
+            return {};
+        }
+    }
+
     auto benc = std::vector<char>{};
-    if (!tr_sys_path_exists(filename) || !tr_file_read(filename, benc)) {
+    if (!tr_file_read(filename, benc)) {
         return {};
     }
 

@@ -125,18 +125,31 @@ tr_metadata_download::tr_metadata_download(std::string_view log_name, int64_t co
     return {};
 }
 
-bool tr_torrent::use_metainfo_from_file(tr_torrent_metainfo const* metainfo, char const* filename_in, tr_error* error)
+bool tr_torrent::use_metainfo_from_file(
+    tr_torrent_metainfo const* const metainfo,
+    char const* const filename_in,
+    tr_error* const error)
 {
-    // add .torrent file
-    if (!tr_torrent_metainfo::copy_file(filename_in, torrent_file(), error)) {
-        return false;
+    auto tm = *metainfo;
+    if (tm.has_v1_metadata() && !tm.piece_hashes()) {
+        auto hashes = tr_torrent_metainfo::read_piece_hashes(filename_in, tm.info_hash(), tm.piece_count(), error);
+        if (!hashes) {
+            return false;
+        }
+        tm.set_piece_hashes(std::move(hashes));
     }
 
-    // remove .magnet file
-    tr_sys_path_remove(magnet_file());
+    // The stored files belong to the session that holds the config dir.
+    if (session->mayWriteConfigDir()) {
+        if (!tr_torrent_metainfo::copy_file(filename_in, torrent_file(), error)) {
+            return false;
+        }
+
+        tr_sys_path_remove(magnet_file());
+    }
 
     // tor should keep this metainfo
-    set_metainfo(*metainfo);
+    set_metainfo(std::move(tm));
 
     metadata_downloads_.clear();
 
@@ -222,13 +235,14 @@ namespace set_metadata_piece_helpers
 
     TR_ASSERT(metainfo.info_hash() == info_hash());
 
-    // save it
-    if (!tr_torrent_metainfo::save_file(torrent_file(), benc, error)) {
-        return false;
-    }
+    // The stored files belong to the session that holds the config dir.
+    if (session->mayWriteConfigDir()) {
+        if (!tr_torrent_metainfo::save_file(torrent_file(), benc, error)) {
+            return false;
+        }
 
-    // remove .magnet file
-    tr_sys_path_remove(magnet_file());
+        tr_sys_path_remove(magnet_file());
+    }
 
     // tor should keep this metainfo
     set_metainfo(std::move(metainfo));

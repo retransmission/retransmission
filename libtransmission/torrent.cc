@@ -881,9 +881,12 @@ void tr_torrentFreeInSessionThread(tr_torrent* tor)
     TR_ASSERT(!tor->is_running());
 
     if (tor->is_deleting_) {
-        tr_torrent_metainfo::remove_file(tor->session->torrentDir(), tor->name(), tor->info_hash_string(), ".torrent"sv);
-        tr_torrent_metainfo::remove_file(tor->session->torrentDir(), tor->name(), tor->info_hash_string(), ".magnet"sv);
-        tr_torrent_metainfo::remove_file(tor->session->resumeDir(), tor->name(), tor->info_hash_string(), ".resume"sv);
+        // The config dir's files belong to the session that holds it.
+        if (tor->session->mayWriteConfigDir()) {
+            tr_torrent_metainfo::remove_file(tor->session->torrentDir(), tor->name(), tor->info_hash_string(), ".torrent"sv);
+            tr_torrent_metainfo::remove_file(tor->session->torrentDir(), tor->name(), tor->info_hash_string(), ".magnet"sv);
+            tr_torrent_metainfo::remove_file(tor->session->resumeDir(), tor->name(), tor->info_hash_string(), ".resume"sv);
+        }
     } else {
         // The close's stop saved it once its writes landed. Save what
         // changed since, such as a piece hashed after that save.
@@ -1004,6 +1007,14 @@ void tr_torrent::init(tr_torrent_builder const& builder)
     start_when_stable_ = !session->shouldPauseAddedTorrents();
     set_sequential_download(session->sequential_download());
 
+    auto const file_path = store_file();
+    auto const& source_filename = builder.source_filename();
+    auto const from_stored_file = source_filename == file_path;
+    auto const from_legacy_file = !from_stored_file && !std::empty(source_filename) &&
+        source_filename == metainfo_.legacy_torrent_file(session->torrentDir());
+    auto const migrated = session->mayWriteConfigDir() &&
+        tr_torrent_metainfo::migrate_file(session->torrentDir(), name(), info_hash_string(), ".torrent"sv);
+
     tr_resume::fields_t loaded = {};
     auto resume_helper = ResumeHelper{ *this };
 
@@ -1051,16 +1062,10 @@ void tr_torrent::init(tr_torrent_builder const& builder)
         set_idle_limit_minutes(session->idleLimitMinutes());
     }
 
-    auto const file_path = store_file();
-    auto const& source_filename = builder.source_filename();
-    auto const legacy_file_path = metainfo_.legacy_torrent_file(session->torrentDir());
-    auto const migrated = tr_torrent_metainfo::migrate_file(session->torrentDir(), name(), info_hash_string(), ".torrent"sv);
-
     // if we don't have a local .torrent or .magnet file already,
     // assume the torrent is new.
     // A builder that read the stored file has already shown that it exists.
-    bool const is_new_torrent = source_filename != file_path && source_filename != legacy_file_path &&
-        !tr_sys_path_exists(file_path);
+    bool const is_new_torrent = !from_stored_file && !from_legacy_file && !tr_sys_path_exists(file_path);
 
     if (is_new_torrent) {
         session->add_recent_download_dir(download_dir_.sv());
@@ -1091,7 +1096,7 @@ void tr_torrent::init(tr_torrent_builder const& builder)
     }
 
     // The stored file is the one parsed, so its piece hashes are where the metainfo says.
-    if ((source_filename == file_path || (migrated && source_filename == legacy_file_path)) && session->mayWriteConfigDir()) {
+    if ((from_stored_file || (migrated && from_legacy_file)) && session->mayWriteConfigDir()) {
         has_torrent_file_ = has_metainfo();
     }
 
@@ -1148,7 +1153,7 @@ void tr_torrent::set_metainfo(tr_torrent_metainfo tm)
 {
     TR_ASSERT(!has_metainfo());
     metainfo_ = std::move(tm);
-    has_torrent_file_ = session->mayWriteConfigDir(); // callers save it first
+    has_torrent_file_ = session->mayWriteConfigDir(); // callers that may write it saved it
     on_metainfo_updated();
 
     got_metainfo_(this);
@@ -2443,6 +2448,13 @@ bool tr_torrent::set_announce_list(tr_announce_list announce_list)
     auto const lock = unique_lock();
 
     metainfo_.announce_list() = std::move(announce_list);
+
+    // The stored files belong to the session that holds the config dir,
+    // and a torrent without its own .torrent copy must not touch disk.
+    if (!session->mayWriteConfigDir() || (has_metainfo() && !has_torrent_file_)) {
+        on_announce_list_changed();
+        return true;
+    }
 
     // save the changes
     auto save_error = tr_error{};

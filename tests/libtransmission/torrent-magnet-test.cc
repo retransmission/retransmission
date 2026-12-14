@@ -341,4 +341,27 @@ TEST_F(TorrentMagnetTest, metadataHaveCountsReceivedBytes)
     EXPECT_EQ(expected, download.get_metadata());
 }
 
+TEST_F(TorrentMagnetTest, setMetainfoFromFileLoadsMissingPieceHashes)
+{
+    auto const hash = std::string(std::tuple_size_v<tr_sha1_digest_t>, 'h');
+    auto const benc = fmt::format("d4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:{:s}ee", hash);
+    auto const torrent_path = tr_pathbuf{ sandboxDir(), "/source.torrent"sv };
+    createFileWithContents(torrent_path, benc);
+
+    auto tm = tr_torrent_metainfo{};
+    ASSERT_TRUE(tm.parse_torrent_file(torrent_path, nullptr, nullptr, false));
+    ASSERT_EQ(nullptr, tm.piece_hashes());
+
+    auto builder = tr_torrent_builder{ session_ };
+    ASSERT_TRUE(builder.set_metainfo_from_magnet_link(tm.info_hash_string().sv()));
+    builder.set_paused(true);
+    auto* const tor = tr_torrentNew(&builder, nullptr);
+    ASSERT_NE(nullptr, tor);
+
+    EXPECT_TRUE(tr_torrentSetMetainfoFromFile(tor, &tm, torrent_path.c_str()));
+    EXPECT_TRUE(tor->has_metainfo());
+    ASSERT_NE(nullptr, tor->metainfo().piece_hashes());
+    EXPECT_EQ(1U, std::size(*tor->metainfo().piece_hashes()));
+}
+
 } // namespace tr::test
