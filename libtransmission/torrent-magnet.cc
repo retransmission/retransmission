@@ -259,7 +259,7 @@ namespace set_metadata_piece_helpers
     tr_sys_path_remove(magnet_file());
 
     // tor should keep this metainfo
-    set_metainfo(metainfo);
+    set_metainfo(std::move(metainfo));
 
     return true;
 }
