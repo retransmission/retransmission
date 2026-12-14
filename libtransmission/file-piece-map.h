@@ -118,9 +118,6 @@ public:
     }
 
 private:
-    void reset(tr_torrent_metainfo const& tm);
-    void reset(tr_block_info const& block_info, std::span<uint64_t const> file_sizes);
-
     std::vector<tr_byte_span_t> file_bytes_;
     std::vector<piece_span_t> file_pieces_;
 };
