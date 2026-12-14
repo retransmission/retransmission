@@ -422,7 +422,7 @@ struct tr_torrent {
         return fpm_.piece_span_for_file(file);
     }
 
-    [[nodiscard]] constexpr auto file_offset(tr_block_info::Location const loc) const
+    [[nodiscard]] constexpr auto file_offset(tr_block_info::Location const loc) const noexcept
     {
         return fpm_.file_offset(loc.byte);
     }
