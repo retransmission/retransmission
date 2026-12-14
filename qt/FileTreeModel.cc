@@ -5,15 +5,12 @@
 
 #include "FileTreeModel.h"
 
-#include <algorithm>
 #include <cstddef> // size_t
 #include <iterator>
 #include <optional>
 #include <span>
 #include <utility>
 #include <vector>
-
-#include <small/map.hpp>
 
 #include <QtCore/QAbstractItemModel>
 #include <QtCore/QCoreApplication>
@@ -96,7 +93,10 @@ QVariant FileTreeModel::data(QModelIndex const& index, int role) const
 
     switch (role) {
     case ProgressRole:
-        return QVariant::fromValue(node.progress());
+        if (auto const progress = node.progress(); progress) {
+            return QVariant::fromValue(*progress);
+        }
+        break;
 
     case Qt::ToolTipRole:
     case Qt::EditRole:
@@ -122,8 +122,14 @@ QVariant FileTreeModel::data(QModelIndex const& index, int role) const
                                              QVariant{ quint64{ node.size } };
 
         case COL_PROGRESS:
-            return role == Qt::DisplayRole ? QVariant{ Formatter::percentToString(node.progress()) } :
-                                             QVariant{ node.progress().to_fraction() };
+            if (role == SortRole) {
+                return FileTree::progress_rank(node.progress());
+            }
+
+            if (auto const progress = node.progress(); progress) {
+                return Formatter::percentToString(*progress);
+            }
+            break;
 
         case COL_WANTED:
             return role == Qt::DisplayRole ? checkState(node.wanted) : FileTree::wanted_rank(node.wanted);
@@ -301,52 +307,16 @@ std::vector<tr_file_index_t> FileTreeModel::filesUnder(QModelIndexList const& in
     return tree_.files_under(idsOf(indices));
 }
 
-std::vector<FileTreeModel::Id> FileTreeModel::topmost(QModelIndexList const& indices) const
+void FileTreeModel::clickWanted(QModelIndex const& index, QModelIndexList const& selection)
 {
-    auto ids = idsOf(indices);
-    std::ranges::sort(ids);
-
-    auto const has_listed_ancestor = [this, &ids](Id id) {
-        while (id != FileTree::Root) {
-            id = tree_.node(id).parent;
-            if (std::ranges::binary_search(ids, id)) {
-                return true;
-            }
-        }
-        return false;
-    };
-
-    auto topmost = std::vector<Id>{};
-    for (auto const id : ids) {
-        if (!has_listed_ancestor(id)) {
-            topmost.push_back(id);
-        }
-    }
-    return topmost;
+    auto const click = tree_.click(idOf(index), idsOf(selection));
+    setWanted(click.files, click.wanted);
 }
 
-void FileTreeModel::twiddleWanted(QModelIndexList const& indices)
+void FileTreeModel::clickPriority(QModelIndex const& index, QModelIndexList const& selection)
 {
-    auto rows = small::max_size_map<bool, std::vector<Id>, 2U>{};
-    for (auto const id : topmost(indices)) {
-        rows[FileTree::toggled_wanted(tree_.node(id).wanted)].push_back(id);
-    }
-
-    for (auto const& [wanted, ids] : rows) {
-        setWanted(tree_.files_under(ids), wanted);
-    }
-}
-
-void FileTreeModel::twiddlePriority(QModelIndexList const& indices)
-{
-    auto rows = small::max_size_map<tr_priority_t, std::vector<Id>, 3U>{};
-    for (auto const id : topmost(indices)) {
-        rows[FileTree::next_priority(tree_.node(id).priority)].push_back(id);
-    }
-
-    for (auto const& [priority, ids] : rows) {
-        setPriority(tree_.files_under(ids), priority);
-    }
+    auto const click = tree_.click(idOf(index), idsOf(selection));
+    setPriority(click.files, click.priority);
 }
 
 void FileTreeModel::setWanted(std::vector<tr_file_index_t> const& files, bool const wanted)

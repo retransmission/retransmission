@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include <libtransmission/types.h>
+#include <libtransmission/values.h>
 
 #include "libtransmission-app/file-tree.h"
 #include "libtransmission-app/open-path.h"
@@ -118,9 +119,42 @@ TEST(FileTreeTest, foldersSumTheirWantedFiles)
     // its folders leave it out
     EXPECT_EQ(100U, tree.node(docs).size);
     EXPECT_EQ(100U, tree.node(docs).have);
-    EXPECT_TRUE(tree.node(docs).progress().is_complete());
+    ASSERT_TRUE(tree.node(docs).progress());
+    EXPECT_TRUE(tree.node(docs).progress()->is_complete());
     EXPECT_EQ(1100U, tree.node(bravo).size);
     EXPECT_EQ(100U, tree.node(bravo).have);
+}
+
+TEST(FileTreeTest, aFolderWithNoWantedFilesHasNoProgress)
+{
+    auto files = make_files();
+    files[0].wanted = false;
+    files[1].wanted = false;
+    files.push_back(make_torrent_file("bravo/empty/a.txt"sv, 0U));
+    auto tree = FileTree{ std::move(files) };
+
+    auto const bravo = child(tree, FileTree::Root, "bravo"sv);
+    auto const docs = child(tree, bravo, "docs"sv);
+    auto const notes = child(tree, docs, "notes.txt"sv);
+    auto const empty = child(tree, bravo, "empty"sv);
+
+    EXPECT_EQ(std::nullopt, tree.node(docs).progress());
+
+    // an unwanted file keeps its own
+    EXPECT_EQ((tr::Values::Percent{ 50U, 200U }), tree.node(notes).progress());
+
+    // a folder with some wanted files counts those
+    EXPECT_EQ((tr::Values::Percent{ 0U, 1000U }), tree.node(bravo).progress());
+
+    // a folder of wanted empty files is complete
+    ASSERT_TRUE(tree.node(empty).progress());
+    EXPECT_TRUE(tree.node(empty).progress()->is_complete());
+
+    // the user's edits count
+    std::ignore = tree.set_wanted(std::vector<tr_file_index_t>{ 3U }, false);
+    EXPECT_EQ(std::nullopt, tree.node(empty).progress());
+    std::ignore = tree.set_wanted(std::vector<tr_file_index_t>{ 1U }, true);
+    EXPECT_EQ((tr::Values::Percent{ 50U, 200U }), tree.node(docs).progress());
 }
 
 TEST(FileTreeTest, foldersShowMixedChoices)
@@ -318,6 +352,46 @@ TEST(FileTreeTest, editsChangeTheFilesAndTheirFolders)
     EXPECT_TRUE(std::empty(edit.rows));
 }
 
+TEST(FileTreeTest, aClickOnASelectedRowEditsTheSelection)
+{
+    auto files = make_files();
+    files[2].wanted = false;
+    files[2].priority = TR_PRI_HIGH;
+    auto const tree = FileTree{ std::move(files) };
+
+    auto const bravo = child(tree, FileTree::Root, "bravo"sv);
+    auto const docs = child(tree, bravo, "docs"sv);
+    auto const readme = child(tree, docs, "readme.txt"sv);
+    auto const video = child(tree, bravo, "video.bin"sv);
+    auto const selection = std::vector{ readme, video };
+
+    // the clicked row's next value, for every selected row
+    auto const click = tree.click(readme, selection);
+    EXPECT_EQ((std::vector<tr_file_index_t>{ 0U, 2U }), click.files);
+    EXPECT_FALSE(click.wanted);
+    EXPECT_EQ(TR_PRI_HIGH, click.priority);
+    EXPECT_EQ(TR_PRI_LOW, tree.click(video, selection).priority);
+
+    // a selected folder takes its files along
+    auto const folder = tree.click(docs, std::vector{ docs, video });
+    EXPECT_EQ((std::vector<tr_file_index_t>{ 0U, 1U, 2U }), folder.files);
+    EXPECT_FALSE(folder.wanted);
+
+    // a row outside the selection edits only itself
+    auto const outside = tree.click(video, std::vector{ readme });
+    EXPECT_EQ((std::vector<tr_file_index_t>{ 2U }), outside.files);
+    EXPECT_TRUE(outside.wanted);
+
+    // a mixed folder becomes wanted, at normal priority
+    auto const mixed = tree.click(bravo, std::vector{ bravo });
+    EXPECT_TRUE(mixed.wanted);
+    EXPECT_EQ(TR_PRI_NORMAL, mixed.priority);
+
+    // no row, no files
+    EXPECT_TRUE(std::empty(tree.click(FileTree::Root, std::vector{ FileTree::Root }).files));
+    EXPECT_TRUE(std::empty(tree.click(99U, std::vector<Id>{ 99U }).files));
+}
+
 TEST(FileTreeTest, togglesAndCycles)
 {
     EXPECT_FALSE(FileTree::toggled_wanted(true));
@@ -338,4 +412,11 @@ TEST(FileTreeTest, ranksSortMixedRows)
     EXPECT_LT(FileTree::priority_rank(TR_PRI_LOW), FileTree::priority_rank(TR_PRI_NORMAL));
     EXPECT_LT(FileTree::priority_rank(TR_PRI_NORMAL), FileTree::priority_rank(TR_PRI_HIGH));
     EXPECT_LT(FileTree::priority_rank(TR_PRI_HIGH), FileTree::priority_rank(std::nullopt));
+
+    using tr::Values::Percent;
+    EXPECT_LT(FileTree::progress_rank(std::nullopt), FileTree::progress_rank(Percent{ 0U, 10U }));
+    EXPECT_EQ(0, FileTree::progress_rank(Percent{ 0U, 10U }));
+    EXPECT_EQ(5'000, FileTree::progress_rank(Percent{ 1U, 2U }));
+    EXPECT_EQ(9'999, FileTree::progress_rank(Percent{ 99'999U, 100'000U }));
+    EXPECT_EQ(10'000, FileTree::progress_rank(Percent{ 10U, 10U }));
 }
