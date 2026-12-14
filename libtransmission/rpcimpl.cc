@@ -1698,8 +1698,9 @@ void onMetadataFetched(tr_web::FetchResponse const& web_response)
                 fmt::runtime(_("Couldn't fetch torrent: {error} ({error_code})")),
                 fmt::arg("error", response_str),
                 fmt::arg("error_code", status)));
+    } else if (!data->builder.set_metainfo(body)) {
+        tr_rpc_idle_done(data->data, JsonRpc::Error::CORRUPT_TORRENT, {});
     } else {
-        data->builder.set_metainfo(body);
         add_torrent_impl(data->data, data->builder);
     }
 

@@ -1092,6 +1092,11 @@ void tr_torrent::init(tr_torrent_builder const& builder)
         has_torrent_file_ = has_metainfo();
     }
 
+    // The builder parsed no piece hashes. A new torrent keeps them through its first check.
+    if (has_metainfo() && (is_new_torrent || !may_drop_piece_hashes())) {
+        set_piece_hashes(metainfo_.piece_hashes_in(builder.contents()));
+    }
+
     torrent_announcer = session->announcer_->addTorrent(this, &tr_torrent::on_tracker_response);
 
     auto const has_metainfo = this->has_metainfo();
@@ -1110,13 +1115,10 @@ void tr_torrent::init(tr_torrent_builder const& builder)
             check_files_at_startup({});
         }
         on_metainfo_completed();
+    } else if (check_files) {
+        check_files_at_startup(start_if_stable);
     } else {
-        maybe_drop_piece_hashes();
-        if (check_files) {
-            check_files_at_startup(start_if_stable);
-        } else {
-            start_if_stable(this, {});
-        }
+        start_if_stable(this, {});
     }
 
     // A kill interrupted this torrent's completion move, so finish it once loading is done.
@@ -1766,6 +1768,7 @@ private:
     bool const has_local_data_;
     std::vector<time_t> mtimes_;
     std::optional<time_t> time_started_;
+    std::shared_ptr<std::vector<tr_sha1_digest_t> const> piece_hashes_;
 };
 
 void tr_torrentVerify(tr_torrent* const torrent_in)
@@ -1858,9 +1861,14 @@ void tr_torrent::set_piece_hashes(std::shared_ptr<std::vector<tr_sha1_digest_t> 
 }
 
 // A seed needs few hashes, which it reads from its .torrent file as it goes.
+bool tr_torrent::may_drop_piece_hashes() const noexcept
+{
+    return has_torrent_file_ && has_all();
+}
+
 void tr_torrent::maybe_drop_piece_hashes() noexcept
 {
-    if (has_torrent_file_ && has_all() && verify_state_ == VerifyState::None && metainfo_.piece_hashes()) {
+    if (may_drop_piece_hashes() && metainfo_.piece_hashes()) {
         set_piece_hashes({});
     }
 }
@@ -1999,17 +2007,18 @@ tr_byte_span_t tr_torrent::VerifyMediator::file_span(uint64_t const byte) const
 // A verify compares every piece, so it reads all the hashes first.
 void tr_torrent::VerifyMediator::prepare(std::function<void(bool)> ready)
 {
-    if (tor_->metainfo_.piece_hashes()) {
+    if (piece_hashes_ = tor_->metainfo_.piece_hashes(); piece_hashes_) {
         ready(true);
         return;
     }
 
     tor_->session->local_data.read_piece_hashes(
         tor_->id(),
-        [session = tor_->session,
+        [this,
+         sess = tor_->session,
          token = tor_->verify_token_,
          ready = std::move(ready)](tr_torrent_id_t const id, tr_error const& error, auto hashes) {
-            auto* const tor = session->torrents().get(id);
+            auto* const tor = sess->torrents().get(id);
             if (tor == nullptr || tor->is_deleting_ || tor->verify_token_ != token) {
                 return;
             }
@@ -2020,7 +2029,7 @@ void tr_torrent::VerifyMediator::prepare(std::function<void(bool)> ready)
                 return;
             }
 
-            tor->set_piece_hashes(std::move(hashes));
+            piece_hashes_ = std::move(hashes);
             ready(true);
         });
 }
@@ -2040,7 +2049,8 @@ void tr_torrent::VerifyMediator::on_verify_started()
 
 void tr_torrent::VerifyMediator::on_piece_hashed(tr_piece_index_t const piece, std::optional<tr_sha1_digest_t> const& hash)
 {
-    auto const has_piece = hash && *hash == tor_->metainfo_.piece_hash(piece);
+    TR_ASSERT(piece_hashes_);
+    auto const has_piece = hash && *hash == (*piece_hashes_)[piece];
     if (auto const had_piece = tor_->has_piece(piece); !has_piece || !had_piece) {
         tor_->set_has_piece(piece, has_piece);
         tor_->set_dirty();
@@ -2070,7 +2080,11 @@ void tr_torrent::VerifyMediator::on_verify_done(bool const aborted)
     }
 
     tor_->set_verify_state(VerifyState::None);
-    tor_->maybe_drop_piece_hashes();
+    if (piece_hashes_ && !tor_->may_drop_piece_hashes() && !tor_->metainfo_.piece_hashes()) {
+        tor_->set_piece_hashes(std::move(piece_hashes_));
+    } else {
+        tor_->maybe_drop_piece_hashes();
+    }
 
     if (aborted || tor_->is_deleting_) {
         return;

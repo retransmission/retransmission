@@ -493,4 +493,31 @@ TEST_F(TorrentMetainfoTest, v2InfoHashNeedsV2Metadata)
     EXPECT_EQ(tr_sha256_string{ tr_sha256::digest(HybridInfo) }, tm.info_hash2_string());
 }
 
+TEST_F(TorrentMetainfoTest, rejectsDuplicateInfoDictAndResetsOnFailure)
+{
+    auto const hash = std::string(std::tuple_size_v<tr_sha1_digest_t>, 'h');
+    auto const duplicate_info = fmt::format(
+        "d4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:{:s}e4:infodee",
+        hash);
+    auto const mismatched_pieces = fmt::format(
+        "d4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces40:{:s}{:s}ee",
+        hash,
+        hash);
+
+    for (auto const include_piece_hashes : { true, false }) {
+        auto tm = tr_torrent_metainfo{};
+        auto error = tr_error{};
+        EXPECT_FALSE(tm.parse_benc(duplicate_info, &error, include_piece_hashes));
+        EXPECT_EQ(EINVAL, error.code());
+        EXPECT_TRUE(std::empty(tm.info_hash_string()));
+        EXPECT_EQ(0U, tm.info_dict_size());
+
+        error = {};
+        EXPECT_FALSE(tm.parse_benc(mismatched_pieces, &error, include_piece_hashes));
+        EXPECT_EQ(EINVAL, error.code());
+        EXPECT_TRUE(std::empty(tm.info_hash_string()));
+        EXPECT_EQ(0U, tm.info_dict_size());
+    }
+}
+
 } // namespace tr::test

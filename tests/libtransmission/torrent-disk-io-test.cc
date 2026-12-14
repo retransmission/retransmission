@@ -4311,8 +4311,9 @@ TEST_F(ThreadlessVerifyTest, aVerifyWithNoLocalDataReadsNothing)
     EXPECT_TRUE(blockingRunInSessionThread([tor] { return tor->has_none(); }));
 }
 
-// A verify reads its seed's piece hashes when it starts, so a seed
-// waiting in line holds none.
+// A verify holds its seed's piece hashes itself without mutating the torrent's
+// metainfo or invalidating its storage descriptor, and a seed waiting in line
+// holds none.
 TEST_F(ThreadlessVerifyTest, aSeedWaitingToVerifyHoldsNoPieceHashes)
 {
     auto* const first = zeroFileInit("first", 2U);
@@ -4324,19 +4325,22 @@ TEST_F(ThreadlessVerifyTest, aSeedWaitingToVerifyHoldsNoPieceHashes)
     };
     ASSERT_FALSE(holds_hashes(first));
     ASSERT_FALSE(holds_hashes(second));
+    auto const first_desc = blockingRunInSessionThread([first] { return first->storage_descriptor(); });
 
     auto const n_before = verifiedCount();
     queueVerify(first);
     queueVerify(second);
     EXPECT_TRUE(
         pumpUntil([first] { return tr_torrentStat(first).activity == TR_STATUS_CHECK; }, tr::detail::DiskThread::ShortLane));
-    EXPECT_TRUE(holds_hashes(first));
+    EXPECT_FALSE(holds_hashes(first));
+    EXPECT_EQ(first_desc, blockingRunInSessionThread([first] { return first->storage_descriptor(); }));
     EXPECT_EQ(TR_STATUS_CHECK_WAIT, tr_torrentStat(second).activity);
     EXPECT_FALSE(holds_hashes(second));
 
     EXPECT_TRUE(
         pumpUntil([this, first, second, n_before] { return wasVerified(first, n_before) && wasVerified(second, n_before); }));
     EXPECT_FALSE(holds_hashes(first));
+    EXPECT_EQ(first_desc, blockingRunInSessionThread([first] { return first->storage_descriptor(); }));
     EXPECT_FALSE(holds_hashes(second));
 }
 

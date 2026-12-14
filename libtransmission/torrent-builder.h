@@ -32,6 +32,7 @@ struct tr_torrent_builder {
     bool set_metainfo(std::string_view contents, tr_error* error = nullptr);
     bool set_metainfo_from_file(std::string_view filename, tr_error* error = nullptr);
     bool set_metainfo_from_magnet_link(std::string_view magnet_link, tr_error* error = nullptr);
+    // Holds no piece hashes. tr_torrentNew() copies them out of the benc if the torrent needs them.
     [[nodiscard]] tr_torrent_metainfo const& metainfo() const noexcept;
 
     // The file set_metainfo_from_file() read, or empty for the other sources.
@@ -72,6 +73,8 @@ private:
 
     [[nodiscard]] tr_session* session() const noexcept;
     [[nodiscard]] tr_torrent_metainfo steal_metainfo() noexcept;
+    // The benc that metainfo() was parsed from, which still holds the piece hashes.
+    [[nodiscard]] std::string_view contents() const noexcept;
     [[nodiscard]] tr_priority_t bandwidth_priority() const noexcept;
     [[nodiscard]] std::string const& incomplete_dir() const noexcept;
     [[nodiscard]] tr_labels_t const& labels() const noexcept;
@@ -94,6 +97,7 @@ private:
     std::vector<tr_file_index_t> normal_;
     std::vector<tr_file_index_t> high_;
 
+    // metainfo_ is parsed without its piece hashes, which stay in here.
     std::vector<char> contents_;
 
     std::string incomplete_dir_;

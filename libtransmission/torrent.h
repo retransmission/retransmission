@@ -1452,6 +1452,7 @@ private:
     // With `run_added_script`, it runs once the torrent's dir is known.
     void queue_verify(bool new_torrent, bool run_added_script = false);
     void set_piece_hashes(std::shared_ptr<std::vector<tr_sha1_digest_t> const> hashes) noexcept;
+    [[nodiscard]] bool may_drop_piece_hashes() const noexcept;
     void maybe_drop_piece_hashes() noexcept;
     void on_piece_hashes_unreadable(tr_error const& read_error);
 

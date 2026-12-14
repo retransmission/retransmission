@@ -32,7 +32,9 @@ public:
         return std::empty(files_);
     }
 
-    bool parse_benc(std::string_view benc, tr_error* error = nullptr);
+    // Without `include_piece_hashes`, piece_hashes() is null afterwards,
+    // and piece_hashes_in() can copy them out of `benc` later.
+    bool parse_benc(std::string_view benc, tr_error* error = nullptr, bool include_piece_hashes = true);
 
     // Helper function wrapper around parseBenc().
     // If you're looping through several files, passing in a non-nullptr
@@ -41,7 +43,8 @@ public:
     [[nodiscard]] bool parse_torrent_file(
         std::string_view benc_filename,
         std::vector<char>* contents = nullptr,
-        tr_error* error = nullptr);
+        tr_error* error = nullptr,
+        bool include_piece_hashes = true);
 
     // Writes announce_list() into `benc_filename`, this torrent's .torrent file.
     // Also updates info_dict_offset(), since the announce keys precede the info dict.
@@ -177,6 +180,9 @@ public:
     {
         return info_dict_offset_ + pieces_offset_in_info_dict_;
     }
+
+    // Copies the 'pieces' hashes out of `benc`, the bytes this was parsed from.
+    [[nodiscard]] std::shared_ptr<std::vector<tr_sha1_digest_t> const> piece_hashes_in(std::string_view benc) const;
 
     // Reads one piece's hash from `benc_filename`, first at `piece_hashes_offset`,
     // falling back to parsing `benc_filename` and checking `info_hash`.

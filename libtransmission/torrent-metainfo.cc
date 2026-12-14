@@ -75,16 +75,28 @@ auto constexpr MaxBencDepth = 32;
     static auto* const mutexes = new std::array<std::shared_mutex, 64>{};
     return (*mutexes)[std::hash<std::string_view>{}(tr_sys_path_basename(filename)) % std::size(*mutexes)];
 }
+
+[[nodiscard]] std::shared_ptr<std::vector<tr_sha1_digest_t> const> copy_piece_hashes(char const* const src, size_t const n)
+{
+    auto hashes = std::vector<tr_sha1_digest_t>(n);
+    if (n != 0U) {
+        std::copy_n(src, n * sizeof(tr_sha1_digest_t), reinterpret_cast<char*>(std::data(hashes)));
+    }
+    return std::make_shared<std::vector<tr_sha1_digest_t> const>(std::move(hashes));
+}
 } // namespace
 
 struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
     using BasicHandler = tr::benc::BasicHandler<MaxBencDepth>;
 
     tr_torrent_metainfo& tm_;
+    bool const include_piece_hashes_;
+    size_t n_pieces_ = 0;
     uint32_t piece_size_ = {};
     int64_t length_ = 0;
     std::string encoding_ = "UTF-8";
     std::string_view info_dict_begin_;
+    bool seen_info_dict_ = false;
     tr_tracker_tier_t tier_ = 0;
     std::string file_subpath_;
     int64_t file_length_ = 0;
@@ -98,8 +110,9 @@ struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
     };
     State state_ = State::UsePath;
 
-    explicit MetainfoHandler(tr_torrent_metainfo& tm)
+    MetainfoHandler(tr_torrent_metainfo& tm, bool const include_piece_hashes)
         : tm_{ tm }
+        , include_piece_hashes_{ include_piece_hashes }
     {
     }
 
@@ -119,6 +132,12 @@ struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
 
             addSubpath(*path_element);
         } else if (pathIs(InfoKey)) {
+            if (seen_info_dict_) {
+                context.error.set(EINVAL, "duplicate 'info' dict");
+                return false;
+            }
+
+            seen_info_dict_ = true;
             info_dict_begin_ = context.raw();
             tm_.info_dict_offset_ = context.tokenSpan().first;
         } else if (pathIs(InfoKey, FileTreeKey)) {
@@ -317,9 +336,10 @@ struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
                 return false;
             }
 
-            auto hashes = std::vector<tr_sha1_digest_t>(len / Sha1Len);
-            std::copy_n(std::data(value), len, reinterpret_cast<char*>(std::data(hashes)));
-            tm_.piece_hashes_ = std::make_shared<std::vector<tr_sha1_digest_t> const>(std::move(hashes));
+            n_pieces_ = len / Sha1Len;
+            if (include_piece_hashes_) {
+                tm_.piece_hashes_ = copy_piece_hashes(std::data(value), n_pieces_);
+            }
             if (len != 0U) {
                 tm_.pieces_offset_in_info_dict_ = static_cast<uint64_t>(context.tokenSpan().second) - len -
                     tm_.info_dict_offset_;
@@ -489,12 +509,11 @@ private:
             }
 
             tm_.block_info_ = tr_block_info{ tm_.files_.total_size(), piece_size_ };
-            auto const n_hashes = tm_.piece_hashes_ ? std::size(*tm_.piece_hashes_) : size_t{};
-            if (tm_.block_info_.piece_count() != n_hashes) {
+            if (tm_.block_info_.piece_count() != n_pieces_) {
                 if (!context.error) {
                     context.error.set(
                         EINVAL,
-                        fmt::format("'pieces' and torrent size mismatch: {}, {}", tm_.block_info_.piece_count(), n_hashes));
+                        fmt::format("'pieces' and torrent size mismatch: {}, {}", tm_.block_info_.piece_count(), n_pieces_));
                 }
                 return false;
             }
@@ -576,8 +595,7 @@ private:
 
 namespace
 {
-// Finds the top-level info dict (or the last one if there are several),
-// and its 'pieces' value, as the metainfo parser does.
+// Finds the top-level info dict and its 'pieces' value.
 struct InfoDictSpanHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
     using BasicHandler = tr::benc::BasicHandler<MaxBencDepth>;
 
@@ -588,9 +606,12 @@ struct InfoDictSpanHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
     bool StartDict(Context const& context) override
     {
         if (pathIs("info"sv)) {
+            if (begin) {
+                context.error.set(EINVAL, "duplicate 'info' dict");
+                return false;
+            }
+
             begin = context.tokenSpan().first;
-            end.reset();
-            pieces.reset();
         }
 
         return BasicHandler::StartDict(context);
@@ -687,14 +708,14 @@ struct InfoDictSpan {
 }
 } // namespace
 
-bool tr_torrent_metainfo::parse_benc(std::string_view benc, tr_error* error)
+bool tr_torrent_metainfo::parse_benc(std::string_view const benc, tr_error* error, bool const include_piece_hashes)
 {
     // Reset the object to avoid accidentally failing checks
     // because of the old data
     *this = tr_torrent_metainfo{};
 
     auto stack = tr::benc::ParserStack<MaxBencDepth>{};
-    auto handler = MetainfoHandler{ *this };
+    auto handler = MetainfoHandler{ *this, include_piece_hashes };
 
     auto local_error = tr_error{};
     if (error == nullptr) {
@@ -713,6 +734,7 @@ bool tr_torrent_metainfo::parse_benc(std::string_view benc, tr_error* error)
     }
 
     if (!ok) {
+        *this = tr_torrent_metainfo{};
         return false;
     }
 
@@ -723,7 +745,11 @@ bool tr_torrent_metainfo::parse_benc(std::string_view benc, tr_error* error)
     return true;
 }
 
-bool tr_torrent_metainfo::parse_torrent_file(std::string_view filename, std::vector<char>* contents, tr_error* error)
+bool tr_torrent_metainfo::parse_torrent_file(
+    std::string_view filename,
+    std::vector<char>* contents,
+    tr_error* error,
+    bool const include_piece_hashes)
 {
     auto local_contents = std::vector<char>{};
 
@@ -731,7 +757,8 @@ bool tr_torrent_metainfo::parse_torrent_file(std::string_view filename, std::vec
         contents = &local_contents;
     }
 
-    return tr_file_read(filename, *contents, error) && parse_benc({ std::data(*contents), std::size(*contents) }, error);
+    return tr_file_read(filename, *contents, error) &&
+        parse_benc({ std::data(*contents), std::size(*contents) }, error, include_piece_hashes);
 }
 
 bool tr_torrent_metainfo::save_announce_list(std::string_view const benc_filename, tr_error* const error)
@@ -886,11 +913,14 @@ std::shared_ptr<std::vector<tr_sha1_digest_t> const> tr_torrent_metainfo::read_p
         return {};
     }
 
-    auto hashes = std::vector<tr_sha1_digest_t>(piece_count);
-    if (!std::empty(*pieces)) {
-        std::copy_n(std::data(*pieces), std::size(*pieces), reinterpret_cast<char*>(std::data(hashes)));
-    }
-    return std::make_shared<std::vector<tr_sha1_digest_t> const>(std::move(hashes));
+    return copy_piece_hashes(std::data(*pieces), piece_count);
+}
+
+std::shared_ptr<std::vector<tr_sha1_digest_t> const> tr_torrent_metainfo::piece_hashes_in(std::string_view const benc) const
+{
+    auto const n_pieces = size_t{ piece_count() };
+    TR_ASSERT(piece_hashes_offset() + (n_pieces * sizeof(tr_sha1_digest_t)) <= std::size(benc));
+    return copy_piece_hashes(std::data(benc) + piece_hashes_offset(), n_pieces);
 }
 
 namespace

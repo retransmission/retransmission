@@ -37,6 +37,10 @@ tr_session* tr_torrent_builder::session() const noexcept
 
 bool tr_torrent_builder::set_metainfo_from_file(std::string_view const filename, tr_error* const error)
 {
+    torrent_filename_.clear();
+    contents_.clear();
+    metainfo_ = {};
+
     if (std::empty(filename)) {
         if (error != nullptr) {
             error->set(EINVAL, "no filename specified"sv);
@@ -45,7 +49,9 @@ bool tr_torrent_builder::set_metainfo_from_file(std::string_view const filename,
         return false;
     }
 
-    if (!metainfo_.parse_torrent_file(filename, &contents_, error)) {
+    if (!metainfo_.parse_torrent_file(filename, &contents_, error, false)) {
+        metainfo_ = {};
+        contents_.clear();
         return false;
     }
 
@@ -62,7 +68,13 @@ bool tr_torrent_builder::set_metainfo(std::string_view const contents, tr_error*
 {
     torrent_filename_.clear();
     contents_.assign(std::begin(contents), std::end(contents));
-    return metainfo_.parse_benc(contents, error);
+    if (!metainfo_.parse_benc(contents, error, false)) {
+        metainfo_ = {};
+        contents_.clear();
+        return false;
+    }
+
+    return true;
 }
 
 bool tr_torrent_builder::set_metainfo_from_magnet_link(std::string_view const magnet_link, tr_error* const error)
@@ -83,6 +95,11 @@ tr_torrent_metainfo tr_torrent_builder::steal_metainfo() noexcept
     return std::exchange(metainfo_, {});
 }
 
+std::string_view tr_torrent_builder::contents() const noexcept
+{
+    return { std::data(contents_), std::size(contents_) };
+}
+
 bool tr_torrent_builder::save(std::string_view const filename, tr_error* const error) const
 {
     TR_ASSERT(!std::empty(filename));
@@ -95,7 +112,7 @@ bool tr_torrent_builder::save(std::string_view const filename, tr_error* const e
         return false;
     }
 
-    return tr_torrent_metainfo::save_file(filename, { std::data(contents_), std::size(contents_) }, error);
+    return tr_torrent_metainfo::save_file(filename, contents(), error);
 }
 
 // ---
