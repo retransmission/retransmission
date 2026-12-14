@@ -5,10 +5,12 @@
 
 #pragma once
 
+#include <cstddef> // std::byte
 #include <cstdint> // uint32_t, uint64_t
 #include <ctime>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -201,6 +203,14 @@ public:
         std::string_view benc_filename,
         tr_sha1_digest_t const& info_hash,
         tr_piece_index_t piece_count,
+        tr_error* error = nullptr);
+
+    // Fills `setme` with the bytes at `offset` in `benc_filename`, such as
+    // a piece of the info dict for BEP 9 peers.
+    [[nodiscard]] static bool read_file_bytes(
+        std::string_view benc_filename,
+        uint64_t offset,
+        std::span<std::byte> setme,
         tr_error* error = nullptr);
 
     [[nodiscard]] constexpr bool has_v1_metadata() const noexcept

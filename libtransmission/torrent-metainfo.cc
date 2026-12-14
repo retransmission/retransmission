@@ -14,6 +14,7 @@
 #include <mutex>
 #include <optional>
 #include <shared_mutex>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple> // std::tuple_size_v
@@ -914,6 +915,32 @@ std::shared_ptr<std::vector<tr_sha1_digest_t> const> tr_torrent_metainfo::read_p
     }
 
     return copy_piece_hashes(std::data(*pieces), piece_count);
+}
+
+bool tr_torrent_metainfo::read_file_bytes(
+    std::string_view const benc_filename,
+    uint64_t const offset,
+    std::span<std::byte> const setme,
+    tr_error* const error)
+{
+    auto const lock = std::shared_lock{ torrent_file_mutex(benc_filename) };
+    auto const fd = tr_sys_file_open(benc_filename, TR_SYS_FILE_READ, 0, error);
+    if (fd == TR_BAD_SYS_FILE) {
+        return false;
+    }
+
+    auto n_read = uint64_t{};
+    auto const ok = tr_sys_file_read_at(fd, std::data(setme), std::size(setme), offset, &n_read, error);
+    tr_sys_file_close(fd);
+    if (ok && n_read != std::size(setme)) {
+        if (error != nullptr) {
+            error->set(EINVAL, "file is too short");
+        }
+
+        return false;
+    }
+
+    return ok;
 }
 
 std::shared_ptr<std::vector<tr_sha1_digest_t> const> tr_torrent_metainfo::piece_hashes_in(std::string_view const benc) const

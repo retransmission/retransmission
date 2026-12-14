@@ -8,8 +8,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <ctime>
-#include <fstream>
-#include <ios>
 #include <iterator>
 #include <optional>
 #include <ranges>
@@ -92,7 +90,7 @@ tr_metadata_download::tr_metadata_download(std::string_view log_name, int64_t co
 {
     TR_ASSERT(piece >= 0);
 
-    if (!has_metainfo()) {
+    if (!has_metainfo() || !has_torrent_file_) {
         return {};
     }
 
@@ -104,21 +102,14 @@ tr_metadata_download::tr_metadata_download(std::string_view log_name, int64_t co
         return {};
     }
 
-    auto in = std::ifstream{ torrent_file(), std::ios_base::in | std::ios_base::binary };
-    if (!in.is_open()) {
-        return {};
-    }
     auto const offset_in_info_dict = piece * MetadataPieceSize;
-    if (auto const offset_in_file = info_dict_offset() + offset_in_info_dict;
-        !in.seekg(static_cast<std::streamoff>(offset_in_file))) {
-        return {};
-    }
-
     auto const piece_len = static_cast<size_type>(offset_in_info_dict) + MetadataPieceSize <= info_dict_size ?
         MetadataPieceSize :
         info_dict_size - offset_in_info_dict;
-    if (auto ret = tr_metadata_piece(piece_len);
-        in.read(reinterpret_cast<char*>(std::data(ret)), static_cast<std::streamsize>(std::size(ret)))) {
+    if (auto ret = tr_metadata_piece(piece_len); tr_torrent_metainfo::read_file_bytes(
+            torrent_file(),
+            info_dict_offset() + offset_in_info_dict,
+            { std::data(ret), std::size(ret) })) {
         return ret;
     }
 

@@ -75,6 +75,29 @@ TEST_F(TorrentMagnetTest, getMetadataPieceAfterTrackerEdit)
     EXPECT_EQ(tor->info_hash(), tr_sha1::digest(getMetadata(*tor)));
 }
 
+TEST_F(TorrentMagnetTest, getMetadataPieceAndTrackerEditIgnoreDiskWithoutTorrentFile)
+{
+    auto const hash = std::string(std::tuple_size_v<tr_sha1_digest_t>, 'h');
+    auto const benc = fmt::format("d4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:{:s}ee", hash);
+
+    auto builder = tr_torrent_builder{ session_ };
+    ASSERT_TRUE(builder.set_metainfo(benc));
+    builder.set_paused(true);
+
+    // Pre-existing file at the stored path prevents saving a copy, so the torrent
+    // has no owned .torrent file on disk and must neither serve nor rewrite it.
+    auto const stored_path = builder.metainfo().torrent_file(session_->torrentDir());
+    static auto constexpr Unrelated = "unrelated-disk-bytes"sv;
+    createFileWithContents(stored_path, Unrelated);
+
+    auto* const tor = tr_torrentNew(&builder, nullptr);
+    ASSERT_NE(nullptr, tor);
+    EXPECT_FALSE(tor->get_metadata_piece(0).has_value());
+    EXPECT_TRUE(tor->set_announce_list("https://a.example.com/announce\nhttps://b.example.com/announce"));
+    EXPECT_EQ(2U, std::size(tor->announce_list()));
+    expectContents(stored_path, Unrelated);
+}
+
 TEST_F(TorrentMagnetTest, setMetadataPiece)
 {
     auto* const tor = zeroTorrentMagnetInit();
