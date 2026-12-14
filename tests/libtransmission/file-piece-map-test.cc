@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef> // size_t
 #include <cstdint> // uint64_t
+#include <initializer_list>
 #include <limits>
 #include <numeric>
 #include <vector>
