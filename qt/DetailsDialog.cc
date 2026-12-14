@@ -266,7 +266,7 @@ void setCheck(QCheckBox* const check, std::optional<bool> const value, QWidget* 
 // One line per known flag, e.g. "D: Downloading from this peer"
 [[nodiscard]] QString peerFlagsTooltip(std::string_view const flag_str)
 {
-    auto const flags = tr::app::PeerFlags::from_string(flag_str);
+    auto const flags = tr::app::peer_flags(flag_str);
     auto lines = QStringList{};
 
     for (auto const& [flag, letter] : tr::app::PeerFlagLetters) {
@@ -461,7 +461,7 @@ void DetailsDialog::setIds(tr::app::TorrentList::Ids ids)
     refreshLabels();
     comment_text_.reset();
 
-    refreshUI(tr::app::DetailsParts::all());
+    refreshUI(tr::app::AllDetailsParts);
 }
 
 void DetailsDialog::refreshPref(tr_quark const key)

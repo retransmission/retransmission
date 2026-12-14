@@ -14,14 +14,11 @@
 #include <QtGui/QFontMetrics>
 #include <QtGui/QIcon>
 #include <QtGui/QPainter>
-#include <QtGui/QPixmap>
-#include <QtGui/QPixmapCache>
 
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QStyleOptionProgressBar>
 
 #include <libtransmission-app/torrent-status.h>
-#include <libtransmission-app/torrent.h>
 
 #include "Formatter.h"
 #include "StyleHelper.h"
@@ -143,7 +140,7 @@ ItemLayout::ItemLayout(
 
 QSize TorrentDelegateMin::itemSizeHint(QStyleOptionViewItem const& option, Item const& item) const
 {
-    auto const m = margin(*QApplication::style());
+    auto const m = Margin;
     auto const layout = ItemLayout{ item.name, shortStatusString(item.torrent),      QIcon{}, option.font, option.direction,
                                     QPoint{},  option.rect.width() - (m.width() * 2) };
     return layout.size() + m * 2;
@@ -156,7 +153,7 @@ void TorrentDelegateMin::drawTorrent(QPainter* painter, QStyleOptionViewItem con
     auto state = beginPaint(*painter, option, look);
 
     // layout
-    auto const m = margin(*QApplication::style());
+    auto const m = Margin;
     auto const content_rect = QRect{ option.rect.adjusted(m.width(), m.height(), -m.width(), -m.height()) };
     auto const layout = ItemLayout{ item.name, //
                                     shortStatusString(tor),

@@ -12,7 +12,6 @@
 #include <cstdint>
 #include <ctime> // time_t
 #include <iterator> // std::size()
-#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -121,7 +120,6 @@ struct TrackerStat {
     bool last_announce_succeeded = false;
     bool last_announce_timed_out = false;
     bool last_scrape_succeeded = false;
-    bool last_scrape_timed_out = false;
     bool sitename_is_derived = false; // from `announce`; set by Torrent, not by the session
 
     template<auto MemberPtr>
@@ -145,7 +143,6 @@ struct TrackerStat {
         Field<&TrackerStat::last_scrape_start_time>{ TR_KEY_last_scrape_start_time },
         Field<&TrackerStat::last_scrape_succeeded>{ TR_KEY_last_scrape_succeeded },
         Field<&TrackerStat::last_scrape_time>{ TR_KEY_last_scrape_time },
-        Field<&TrackerStat::last_scrape_timed_out>{ TR_KEY_last_scrape_timed_out },
         Field<&TrackerStat::leecher_count>{ TR_KEY_leecher_count },
         Field<&TrackerStat::next_announce_time>{ TR_KEY_next_announce_time },
         Field<&TrackerStat::next_scrape_time>{ TR_KEY_next_scrape_time },
@@ -176,18 +173,14 @@ class Torrent;
 // changed, or a mask of the fields that a derived value or a view reads.
 // `Torrent::fields()` builds one from `torrent_get` keys. Usable in constant
 // expressions, so a view can keep its field-to-widget table `constexpr`.
-// TODO: use std::bitset once libstdc++ 13 is the minimum; older ones lack its constexpr operations
 class TorrentFieldSet
 {
 public:
-    // one bit per member of `Torrent`, which checks that they fit
-    static constexpr size_t Capacity = 64U;
-
     constexpr TorrentFieldSet() noexcept = default;
 
     [[nodiscard]] constexpr bool any() const noexcept
     {
-        return std::ranges::any_of(words_, [](Word const word) { return word != 0U; });
+        return bits_ != 0U;
     }
 
     [[nodiscard]] constexpr bool none() const noexcept
@@ -197,26 +190,18 @@ public:
 
     [[nodiscard]] constexpr size_t count() const noexcept
     {
-        auto n_set = size_t{};
-        for (auto const word : words_) {
-            n_set += static_cast<size_t>(std::popcount(word));
-        }
-        return n_set;
+        return static_cast<size_t>(std::popcount(bits_));
     }
 
     constexpr TorrentFieldSet& operator|=(TorrentFieldSet const& that) noexcept
     {
-        for (size_t i = 0; i < WordCount; ++i) {
-            words_[i] |= that.words_[i];
-        }
+        bits_ |= that.bits_;
         return *this;
     }
 
     constexpr TorrentFieldSet& operator&=(TorrentFieldSet const& that) noexcept
     {
-        for (size_t i = 0; i < WordCount; ++i) {
-            words_[i] &= that.words_[i];
-        }
+        bits_ &= that.bits_;
         return *this;
     }
 
@@ -235,17 +220,13 @@ public:
 private:
     friend class Torrent;
 
-    using Word = uint64_t;
-
-    static constexpr auto WordBits = static_cast<size_t>(std::numeric_limits<Word>::digits);
-    static constexpr auto WordCount = Capacity / WordBits;
-
+    // past 64 members, `Torrent::all_fields()` is no constant expression
     constexpr void set(size_t const bit) noexcept
     {
-        words_[bit / WordBits] |= Word{ 1U } << (bit % WordBits);
+        bits_ |= uint64_t{ 1U } << bit;
     }
 
-    std::array<Word, WordCount> words_ = {};
+    uint64_t bits_ = 0U;
 };
 
 /**
@@ -473,11 +454,6 @@ public:
         return left_until_done_.is_zero();
     }
 
-    [[nodiscard]] constexpr auto have_valid() const noexcept
-    {
-        return have_valid_;
-    }
-
     [[nodiscard]] constexpr auto have_unchecked() const noexcept
     {
         return have_unchecked_;
@@ -702,19 +678,9 @@ public:
         return added_date_;
     }
 
-    [[nodiscard]] constexpr auto edit_date() const noexcept
-    {
-        return edit_date_;
-    }
-
     [[nodiscard]] constexpr auto start_date() const noexcept
     {
         return start_date_;
-    }
-
-    [[nodiscard]] constexpr auto manual_announce_time() const noexcept
-    {
-        return manual_announce_time_;
     }
 
     [[nodiscard]] constexpr bool can_manual_announce_at(time_t const now) const noexcept

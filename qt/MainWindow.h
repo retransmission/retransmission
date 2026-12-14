@@ -5,7 +5,6 @@
 
 #pragma once
 
-#include <ctime>
 #include <memory>
 
 #include <sigslot/signal.hpp>
@@ -26,7 +25,6 @@
 #include "ui_MainWindow.h"
 
 class QAction;
-class QIcon;
 class QMenu;
 
 namespace tr::app
@@ -51,11 +49,6 @@ class MainWindow : public QMainWindow
 
 public:
     MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, TorrentModel& model, bool minimized);
-    ~MainWindow() override = default;
-    MainWindow(MainWindow&&) = delete;
-    MainWindow(MainWindow const&) = delete;
-    MainWindow& operator=(MainWindow&&) = delete;
-    MainWindow& operator=(MainWindow const&) = delete;
 
     // While the session closes, the tray icon says `message` and offers nothing to do.
     void setShuttingDown(QString const& message);
@@ -134,7 +127,6 @@ private:
 
     Ui_MainWindow ui_ = {};
 
-    time_t last_full_update_time_ = {};
     QPointer<SessionDialog> session_dialog_;
     QPointer<PrefsDialog> prefs_dialog_;
     QPointer<AboutDialog> about_dialog_;

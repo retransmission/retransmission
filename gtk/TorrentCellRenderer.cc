@@ -43,7 +43,7 @@
 namespace
 {
 
-auto const DefaultBarHeight = 12;
+auto const BarHeight = 12;
 auto const CompactBarWidth = 50;
 auto const SmallScale = 0.9;
 auto const CompactIconSize = Gtk::ICON_SIZE_MENU;
@@ -84,11 +84,6 @@ public:
         return property_torrent_;
     }
 
-    [[nodiscard]] auto& property_bar_height()
-    {
-        return property_bar_height_;
-    }
-
     [[nodiscard]] auto& property_compact()
     {
         return property_compact_;
@@ -111,7 +106,6 @@ private:
     TorrentCellRenderer& renderer_;
 
     Glib::Property<Torrent*> property_torrent_;
-    Glib::Property<int> property_bar_height_;
     Glib::Property<bool> property_compact_;
 
     Gtk::CellRendererText* text_renderer_ = nullptr;
@@ -157,7 +151,7 @@ Gtk::Requisition TorrentCellRenderer::Impl::get_size_compact(Gtk::Widget& widget
 
     return {
         .width = (xpad * 2) + icon_size.width + GUI_PAD + CompactBarWidth + GUI_PAD + stat_size.width,
-        .height = (ypad * 2) + std::max(name_size.height, property_bar_height_.get_value()),
+        .height = (ypad * 2) + std::max(name_size.height, BarHeight),
     };
 }
 
@@ -201,8 +195,8 @@ Gtk::Requisition TorrentCellRenderer::Impl::get_size_full(Gtk::Widget& widget) c
 
     return {
         .width = (xpad * 2) + icon_size.width + GUI_PAD + std::max(prog_size.width, stat_size.width),
-        .height = (ypad * 2) + name_size.height + prog_size.height + GUI_PAD_SMALL + property_bar_height_.get_value() +
-            GUI_PAD_SMALL + stat_size.height,
+        .height = (ypad * 2) + name_size.height + prog_size.height + GUI_PAD_SMALL + BarHeight + GUI_PAD_SMALL +
+            stat_size.height,
     };
 }
 
@@ -505,7 +499,7 @@ void TorrentCellRenderer::Impl::render_full(
     prct_area.set_x(prog_area.get_x());
     prct_area.set_y(prog_area.get_y() + prog_area.get_height() + GUI_PAD_SMALL);
     prct_area.set_width(prog_area.get_width());
-    prct_area.set_height(property_bar_height_.get_value());
+    prct_area.set_height(BarHeight);
 
     /* status */
     stat_area.set_x(prct_area.get_x());
@@ -585,7 +579,6 @@ TorrentCellRenderer::~TorrentCellRenderer() = default;
 TorrentCellRenderer::Impl::Impl(TorrentCellRenderer& renderer)
     : renderer_(renderer)
     , property_torrent_(renderer, "torrent", nullptr)
-    , property_bar_height_(renderer, "bar-height", DefaultBarHeight)
     , property_compact_(renderer, "compact", false)
     , text_renderer_(Gtk::make_managed<Gtk::CellRendererText>())
     , progress_renderer_(Gtk::make_managed<Gtk::CellRendererProgress>())
@@ -601,11 +594,6 @@ TorrentCellRenderer::Impl::Impl(TorrentCellRenderer& renderer)
 Glib::PropertyProxy<Torrent*> TorrentCellRenderer::property_torrent()
 {
     return impl_->property_torrent().get_proxy();
-}
-
-Glib::PropertyProxy<int> TorrentCellRenderer::property_bar_height()
-{
-    return impl_->property_bar_height().get_proxy();
 }
 
 Glib::PropertyProxy<bool> TorrentCellRenderer::property_compact()

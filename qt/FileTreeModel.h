@@ -13,8 +13,7 @@
 #include <QtCore/QAbstractItemModel>
 #include <QtCore/QString>
 
-#include <libtransmission/transmission.h> // tr_file_index_t
-#include <libtransmission/types.h> // tr_priority_t
+#include <libtransmission/types.h> // tr_file_index_t, tr_priority_t
 #include <libtransmission/values.h>
 
 #include <libtransmission-app/file-tree.h>
@@ -40,12 +39,7 @@ public:
 
     using Id = tr::app::FileTree::Id;
 
-    explicit FileTreeModel(QObject* parent = nullptr, bool is_editable = true);
-    FileTreeModel& operator=(FileTreeModel&&) = delete;
-    FileTreeModel& operator=(FileTreeModel const&) = delete;
-    FileTreeModel(FileTreeModel&&) = delete;
-    FileTreeModel(FileTreeModel const&) = delete;
-    ~FileTreeModel() override = default;
+    explicit FileTreeModel(QObject* parent = nullptr);
 
     void setEditable(bool editable);
 
@@ -102,7 +96,7 @@ private:
 
     tr::app::FileTree tree_;
     std::vector<QString> names_; // `tree_`'s names, by Id, as the name column shows them
-    bool is_editable_ = {};
+    bool is_editable_ = true;
 };
 
 Q_DECLARE_METATYPE(tr::Values::Percent)

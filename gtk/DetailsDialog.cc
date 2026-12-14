@@ -31,7 +31,6 @@
 #include <libtransmission/announce-list.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/types.h>
-#include <libtransmission/utils.h>
 #include <libtransmission/values.h>
 
 #include <gdkmm/pixbuf.h>
@@ -76,7 +75,6 @@
 #include <array>
 #include <compare>
 #include <cstddef>
-#include <cstdint>
 #include <cstdlib> // abort()
 #include <iterator>
 #include <memory>
@@ -261,7 +259,7 @@ public:
     void set_torrents(std::vector<tr_torrent_id_t> torrent_ids);
 
     // redraws `parts`; with no torrent shown, they show none
-    void refresh(tr::app::DetailsParts const& parts = tr::app::DetailsParts::all());
+    void refresh(tr::app::DetailsParts const& parts = tr::app::AllDetailsParts);
 
 private:
     void info_page_init(Glib::RefPtr<Gtk::Builder> const& builder);
@@ -378,10 +376,6 @@ private:
     Gtk::Widget* options_page_ = nullptr;
 
     sigslot::scoped_connection details_changed_tag_;
-
-    Glib::Quark const TORRENT_ID_KEY = Glib::Quark("tr-torrent-id-key");
-    Glib::Quark const TEXT_BUFFER_KEY = Glib::Quark("tr-text-buffer-key");
-    Glib::Quark const URL_ENTRY_KEY = Glib::Quark("tr-url-entry-key");
 
     static guint last_page_;
 };
@@ -1009,7 +1003,7 @@ bool DetailsDialog::Impl::onPeerViewQueryTooltip(int x, int y, bool keyboard_tip
     std::ostringstream gstr;
     gstr << "<b>" << Glib::Markup::escape_text(name) << "</b>\n" << Glib::Markup::escape_text(peer.address) << "\n \n";
 
-    auto const flags = tr::app::PeerFlags::from_string(peer.flags);
+    auto const flags = tr::app::peer_flags(peer.flags);
     for (auto const& [flag, letter] : tr::app::PeerFlagLetters) {
         if (flags.contains(flag)) {
             gstr << letter << ": " << peer_flag_description(flag) << '\n';
@@ -1134,9 +1128,7 @@ void DetailsDialog::Impl::peer_page_init(Glib::RefPtr<Gtk::Builder> const& build
     });
     auto* v = gtr_get_widget<Gtk::TreeView>(builder, "webseeds_view");
     v->set_model(webseed_store_);
-    setup_item_view_button_event_handling(*v, {}, [v](double view_x, double view_y) {
-        return on_item_view_button_released(*v, view_x, view_y);
-    });
+    setup_item_view_button_event_handling(*v);
 
     {
         auto* r = Gtk::make_managed<Gtk::CellRendererText>();
@@ -1175,9 +1167,7 @@ void DetailsDialog::Impl::peer_page_init(Glib::RefPtr<Gtk::Builder> const& build
     peer_view_->set_model(m);
     peer_view_->set_has_tooltip(true);
     peer_view_->signal_query_tooltip().connect(sigc::mem_fun(*this, &Impl::onPeerViewQueryTooltip), false);
-    setup_item_view_button_event_handling(*peer_view_, {}, [this](double view_x, double view_y) {
-        return on_item_view_button_released(*peer_view_, view_x, view_y);
-    });
+    setup_item_view_button_event_handling(*peer_view_);
 
     setPeerViewColumns(peer_view_, prefs_);
 
@@ -1587,8 +1577,7 @@ void DetailsDialog::Impl::tracker_page_init(Glib::RefPtr<Gtk::Builder> const& /*
         *tracker_view_,
         [this](guint /*button*/, TrGdkModifierType /*state*/, double view_x, double view_y, bool context_menu_requested) {
             return on_item_view_button_pressed(*tracker_view_, view_x, view_y, context_menu_requested);
-        },
-        [this](double view_x, double view_y) { return on_item_view_button_released(*tracker_view_, view_x, view_y); });
+        });
 
     auto const sel = tracker_view_->get_selection();
     sel->signal_changed().connect(sigc::mem_fun(*this, &Impl::refresh_tracker_buttons));

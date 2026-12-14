@@ -14,7 +14,6 @@
 #include <QtGui/QIcon>
 #include <QtGui/QPainter>
 #include <QtGui/QPixmap>
-#include <QtGui/QPixmapCache>
 
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QStyleOptionProgressBar>
@@ -183,13 +182,6 @@ TorrentDelegate::TorrentDelegate(QObject* parent)
 /***
 ****
 ***/
-
-QSize TorrentDelegate::margin(QStyle const& style) const
-{
-    Q_UNUSED(style)
-
-    return { 4, 4 };
-}
 
 TorrentDelegate::Item TorrentDelegate::item(QModelIndex const& index)
 {
@@ -449,7 +441,7 @@ QString TorrentDelegate::statusString(Torrent const& tor)
 
 QSize TorrentDelegate::itemSizeHint(QStyleOptionViewItem const& option, Item const& item) const
 {
-    auto const m = margin(*QApplication::style());
+    auto const m = Margin;
     auto const layout = ItemLayout{ item.name,
                                     progressString(item.torrent),
                                     statusString(item.torrent),
@@ -559,7 +551,7 @@ void TorrentDelegate::drawTorrent(QPainter* painter, QStyleOptionViewItem const&
     auto state = beginPaint(*painter, option, tr::app::row_look(tor));
 
     // layout
-    auto const m = margin(*QApplication::style());
+    auto const m = Margin;
     auto const content_rect = QRect{ option.rect.adjusted(m.width(), m.height(), -m.width(), -m.height()) };
     auto const layout = ItemLayout{ item.name,   progressString(tor), statusString(tor),      state.emblem,
                                     option.font, option.direction,    content_rect.topLeft(), content_rect.width() };

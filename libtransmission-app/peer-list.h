@@ -20,6 +20,7 @@
 #include <libtransmission/values.h>
 #include <libtransmission/web-utils.h> // tr_address_sort_key
 
+#include "libtransmission-app/enum-set.h"
 #include "libtransmission-app/keyed-rows.h"
 #include "libtransmission-app/torrent.h"
 
@@ -62,50 +63,21 @@ inline constexpr auto PeerFlagLetters = std::to_array<std::pair<PeerFlag, char>>
     { PeerFlag::Incoming, 'I' },
 });
 
-// The flags that a peer's `flag_str` names; letters this version does not know are skipped
-class PeerFlags
-{
-public:
-    constexpr PeerFlags() noexcept = default;
+using PeerFlags = EnumSet<PeerFlag>;
 
-    [[nodiscard]] static constexpr PeerFlags from_string(std::string_view const flag_str) noexcept
-    {
-        auto flags = PeerFlags{};
-        for (auto const ch : flag_str) {
-            for (auto const& [flag, letter] : PeerFlagLetters) {
-                if (letter == ch) {
-                    flags.insert(flag);
-                }
+// The flags that a peer's `flag_str` names; letters this version does not know are skipped
+[[nodiscard]] constexpr PeerFlags peer_flags(std::string_view const flag_str) noexcept
+{
+    auto flags = PeerFlags{};
+    for (auto const ch : flag_str) {
+        for (auto const& [flag, letter] : PeerFlagLetters) {
+            if (letter == ch) {
+                flags.insert(flag);
             }
         }
-        return flags;
     }
-
-    constexpr void insert(PeerFlag const flag) noexcept
-    {
-        bits_ |= bit(flag);
-    }
-
-    [[nodiscard]] constexpr bool contains(PeerFlag const flag) const noexcept
-    {
-        return (bits_ & bit(flag)) != 0U;
-    }
-
-    [[nodiscard]] constexpr bool empty() const noexcept
-    {
-        return bits_ == 0U;
-    }
-
-    [[nodiscard]] constexpr bool operator==(PeerFlags const&) const noexcept = default;
-
-private:
-    [[nodiscard]] static constexpr uint16_t bit(PeerFlag const flag) noexcept
-    {
-        return static_cast<uint16_t>(1U << static_cast<unsigned>(flag));
-    }
-
-    uint16_t bits_ = 0;
-};
+    return flags;
+}
 
 // --- addresses
 

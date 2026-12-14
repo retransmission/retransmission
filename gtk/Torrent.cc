@@ -472,12 +472,6 @@ Glib::ustring Torrent::get_status_text(tr::app::TorrentStatus const& status)
     return {};
 }
 
-Torrent::Torrent()
-    : Glib::ObjectBase(typeid(Torrent))
-    , ExtraClassInit(&Impl::class_init)
-{
-}
-
 Torrent::Torrent(Shared const& torrent)
     : Glib::ObjectBase(typeid(Torrent))
     , ExtraClassInit(&Impl::class_init)

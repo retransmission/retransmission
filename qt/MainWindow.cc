@@ -9,6 +9,7 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
+#include <ctime>
 #include <memory>
 #include <string>
 #include <tuple>
@@ -72,13 +73,9 @@ namespace
 char const* const StatsModeKey = "stats-mode";
 char const* const SortModeKey = "sort-mode";
 
-[[nodiscard]] tr::app::WindowState window_state_of(QWidget const& window)
+[[nodiscard]] bool is_on_screen(QWidget const& window)
 {
-    if (!window.isVisible()) {
-        return tr::app::WindowState::Hidden;
-    }
-
-    return window.isMinimized() ? tr::app::WindowState::Minimized : tr::app::WindowState::Shown;
+    return window.isVisible() && !window.isMinimized();
 }
 
 // whether the desktop shows `icon`, so that clicking it can bring back a hidden window
@@ -298,8 +295,7 @@ MainWindow::MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, Torrent
     }
 
     // after TR_KEY_show_notification_area_icon has shown the tray icon or not
-    auto const asked = minimized ? tr::app::WindowState::Hidden : tr::app::WindowState::Shown;
-    if (tr::app::next_presence(asked, tr::app::WindowEvent::Launch, is_shown(tray_icon_)) == tr::app::WindowPresence::Present) {
+    if (!tr::app::hides_at_launch(minimized, is_shown(tray_icon_))) {
         presentWindow();
     }
 
@@ -796,7 +792,7 @@ void MainWindow::refreshActionSensitivity()
     auto ids = getSelectedTorrents();
     auto const actions = tr::app::torrent_actions(session_, ids, time(nullptr));
     for (auto const& [qaction, action] : torrentActionTable(ui_)) {
-        qaction->setEnabled(actions.enabled(action));
+        qaction->setEnabled(actions.contains(action));
     }
 
     if (!details_dialog_.isNull()) {
@@ -971,11 +967,7 @@ void MainWindow::presentWindow(QString const& activation_token)
 
 void MainWindow::toggleWindow()
 {
-    auto const presence = tr::app::next_presence(
-        window_state_of(*this),
-        tr::app::WindowEvent::TrayActivated,
-        is_shown(tray_icon_));
-    if (presence == tr::app::WindowPresence::HideToTray) {
+    if (tr::app::hides_on_tray_activation(is_on_screen(*this), is_shown(tray_icon_))) {
         hide();
     } else {
         presentWindow();
@@ -1393,11 +1385,7 @@ bool MainWindow::event(QEvent* e)
 void MainWindow::closeEvent(QCloseEvent* const event)
 {
     // Qt hides the window, and quits if told to once no other top-level window is left.
-    auto const presence = tr::app::next_presence(
-        window_state_of(*this),
-        tr::app::WindowEvent::CloseRequested,
-        is_shown(tray_icon_));
-    QApplication::setQuitOnLastWindowClosed(presence == tr::app::WindowPresence::Quit);
+    QApplication::setQuitOnLastWindowClosed(!tr::app::hides_on_close(is_shown(tray_icon_)));
     QMainWindow::closeEvent(event);
 }
 

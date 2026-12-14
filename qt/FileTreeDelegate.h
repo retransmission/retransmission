@@ -16,11 +16,6 @@ public:
         : QItemDelegate{ parent }
     {
     }
-    ~FileTreeDelegate() override = default;
-    FileTreeDelegate(FileTreeDelegate&&) = delete;
-    FileTreeDelegate(FileTreeDelegate const&) = delete;
-    FileTreeDelegate& operator=(FileTreeDelegate&&) = delete;
-    FileTreeDelegate& operator=(FileTreeDelegate const&) = delete;
 
     // QAbstractItemDelegate
     [[nodiscard]] QSize sizeHint(QStyleOptionViewItem const& item, QModelIndex const& index) const override;
