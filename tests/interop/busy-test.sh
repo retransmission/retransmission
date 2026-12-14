@@ -35,19 +35,23 @@ MOCK="$3"
 
 . "$(dirname "$0")/mock-lib.sh"
 
-# The record rounds put a mock on the launcher's bus, so they run on a private one,
-# never touching a developer's own session or any Transmission running on it.
-# Without the means for that, only the bare round runs.
+# Every round needs a private session bus: the launch publishes its peer record on it,
+# and a private bus never touches a developer's own session or any Transmission on it.
+command -v dbus-run-session > /dev/null || exit "$SKIP"
+if [ -z "${BUSY_TEST_ON_PRIVATE_BUS:-}" ]; then
+    BUSY_TEST_ON_PRIVATE_BUS=1 exec dbus-run-session -- "$0" "$@"
+fi
+
+# The record rounds also need python3-gi to put the mock on that bus; without it,
+# only the bare round runs (and a pass still skips the test).
 record_rounds=1
 if ! have_mock_prerequisites; then
     record_rounds=0
-elif [ -z "${BUSY_TEST_ON_PRIVATE_BUS:-}" ]; then
-    BUSY_TEST_ON_PRIVATE_BUS=1 exec dbus-run-session -- "$0" "$@"
 fi
 
 workdir="$(mktemp -d)"
 daemon_pid=''
-trap 'stop_mocks; [ -n "$daemon_pid" ] && kill "$daemon_pid" 2> /dev/null; rm -rf "$workdir"' EXIT
+trap 'stop_mocks; if [ -n "$daemon_pid" ]; then kill "$daemon_pid" 2> /dev/null; wait "$daemon_pid" 2> /dev/null; fi; rm -rf "$workdir"' EXIT
 
 config_dir="$workdir/config"
 mkdir -p "$config_dir"
