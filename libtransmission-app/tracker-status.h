@@ -16,8 +16,7 @@
 namespace tr::app
 {
 
-// One line of a tracker's status text, below its host name.
-// Each client maps `phrase` to its own sentence, filled from the fields that phrase names.
+// each client maps `phrase` to its own sentence, filled from the fields that phrase names
 struct TrackerStatusLine {
     enum class Phrase : uint8_t {
         // the last announce, `seconds` ago
@@ -54,8 +53,7 @@ struct TrackerStatusLine {
 
 using TrackerStatusLines = small::max_size_vector<TrackerStatusLine, 4>;
 
-// `tracker`'s last announce and announce state, then, if `with_scrape`, its last scrape and scrape state, as of `now`.
-// A backup tracker has no lines.
+// announce lines, then scrape lines if `with_scrape`; none for a backup tracker
 // The views refer to `tracker`, not to the returned container.
 [[nodiscard]] TrackerStatusLines tracker_status_lines(TrackerStat const& tracker, bool with_scrape, time_t now);
 

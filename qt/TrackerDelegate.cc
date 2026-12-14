@@ -26,10 +26,6 @@
 
 using namespace tr::app;
 
-/***
-****
-***/
-
 namespace
 {
 auto constexpr Spacing = 6;
@@ -90,10 +86,6 @@ ItemLayout::ItemLayout(
 }
 
 } // namespace
-
-/***
-****
-***/
 
 QSize TrackerDelegate::sizeHint(QStyleOptionViewItem const& option, TrackerStat const& tracker) const
 {
@@ -167,12 +159,10 @@ QString TrackerDelegate::getText(TrackerStat const& tracker) const
 {
     QString str;
 
-    // hostname
     str += tracker.is_backup ? QStringLiteral("<i>") : QStringLiteral("<b>");
     str += Utils::qstringFromUtf8(tracker.host.sv()).toHtmlEscaped();
     str += tracker.is_backup ? QStringLiteral("</i>") : QStringLiteral("</b>");
 
-    // announce & scrape info
     for (auto const& line : tracker_status_lines(tracker, show_more_, time(nullptr))) {
         str += QStringLiteral("<br/>\n");
         str += getLineText(line);

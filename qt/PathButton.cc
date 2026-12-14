@@ -155,15 +155,13 @@ void PathButton::onFileSelected(QString const& path)
 
 void PathButton::rebuildMenu()
 {
-    // The button has no menu of its own until recent paths arrive; rebuild it
-    // from scratch each time so a refreshed session_get reply stays in sync.
+    // rebuilt from scratch each time, so a refreshed session_get reply stays in sync
     setMenu(nullptr);
     delete menu_;
     menu_ = nullptr;
 
     if (recent_paths_.isEmpty()) {
-        // Without recents the button behaves like a plain chooser: a click opens
-        // the dialog directly (e.g. file pickers).
+        // without recents, a click opens the chooser directly
         setPopupMode(DelayedPopup);
         update();
         return;
@@ -183,8 +181,7 @@ void PathButton::rebuildMenu()
     menu_->addSeparator();
     connect(menu_->addAction(tr("Other\u2026")), &QAction::triggered, this, &PathButton::onClicked);
 
-    // With recents present, clicking anywhere on the button drops down the menu;
-    // the "Other\u2026" entry is what opens the full file chooser.
+    // with recents, a click drops down the menu, whose "Other\u2026" opens the chooser
     setMenu(menu_);
     setPopupMode(InstantPopup);
     update();

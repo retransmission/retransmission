@@ -27,9 +27,6 @@
 namespace tr::app
 {
 
-// --- flags
-
-// The states that a peer's `flag_str` names, one letter each
 enum class PeerFlag : uint8_t {
     Utp, // T: connected over µTP
     OptimisticUnchoke, // O
@@ -79,10 +76,7 @@ using PeerFlags = EnumSet<PeerFlag>;
     return flags;
 }
 
-// --- addresses
-
-// Sorts peer addresses: IPv4, then IPv6, each numerically,
-// then any other address as text, ignoring ASCII case.
+// IPv4, then IPv6, each numerically, then any other address as text, ignoring ASCII case
 class PeerAddressKey
 {
 public:
@@ -98,8 +92,6 @@ private:
     tr_address_sort_key ip_ = {};
     std::string text_; // lowercase
 };
-
-// --- columns
 
 // A peer list's columns, in display order
 enum class PeerColumn : uint8_t {
@@ -132,13 +124,10 @@ inline constexpr auto PeerColumns = std::to_array<PeerColumn>({
     return column == PeerColumn::UploadRequests || column == PeerColumn::DownloadRequests;
 }
 
-// A peer list starts out sorted by this column, ascending
+// a peer list starts out sorted by this column, ascending
 inline constexpr auto DefaultPeerSortColumn = PeerColumn::Address;
 
-// --- items
-
-// What identifies a peer list's row across refreshes.
-// The port matters: peers behind one NAT share an address.
+// the port matters: peers behind one NAT share an address
 struct PeerKey {
     tr_torrent_id_t torrent_id = {};
     std::string address;
@@ -148,7 +137,6 @@ struct PeerKey {
     [[nodiscard]] bool operator==(PeerKey const&) const = default;
 };
 
-// One row of a peer list: a torrent's peer, with what the list sorts it by
 class PeerListItem
 {
 public:
@@ -167,8 +155,7 @@ public:
 
     [[nodiscard]] PeerKey key() const;
 
-    // The numbers the item's row shows. Each is nullopt, a blank cell, when it is zero,
-    // so the busy peers stand out in a long list.
+    // a zero is nullopt, a blank cell, so the busy peers stand out in a long list
     struct Cells {
         std::optional<tr::Values::Speed> upload_speed;
         std::optional<size_t> upload_requests;
@@ -179,8 +166,7 @@ public:
 
     [[nodiscard]] Cells cells() const;
 
-    // Ascending order by `column`, then by address, port, and torrent.
-    // Client names compare ignoring ASCII case.
+    // by `column`, then address, port, and torrent; client names ignore ASCII case
     [[nodiscard]] std::weak_ordering compare(PeerListItem const& that, PeerColumn column) const;
 
 private:
@@ -192,9 +178,8 @@ private:
     tr_torrent_id_t torrent_id_ = {};
 };
 
-// Refreshes a peer list's `rows` to the peers of `torrents`: `add(item)` returns a new peer's
-// row, `update(row, item)` refreshes a known peer's, and `remove(row)` takes the row of each
-// peer that has left.
+// `add(item)` returns a new peer's row, `update(row, item)` refreshes a known peer's,
+// and `remove(row)` takes the row of each peer that has left.
 template<typename Row, typename Add, typename Update, typename Remove>
 void refresh_peer_rows(
     KeyedRows<PeerKey, Row>& rows,

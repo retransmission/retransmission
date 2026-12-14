@@ -81,8 +81,6 @@ std::map<tr::shared_string, int> count_torrents_per_sitename(TorrentList const& 
     return counts;
 }
 
-// ---
-
 TorrentFilter::TorrentFilter(Prefs const& prefs, CaseFold case_fold)
     : prefs_{ prefs }
     , case_fold_{ std::move(case_fold) }

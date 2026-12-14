@@ -253,7 +253,6 @@ Application::Application(
         return;
     }
 
-    // torrent files passed in on the command line
     for (QString const& filename : filenames) {
         addTorrent(tr::app::AddData{ filename.toStdString() });
     }
@@ -451,16 +450,13 @@ void Application::showNotice(tr::app::Notice const& notice)
     window_->trayIcon().showMessage(title, Utils::qstringFromUtf8(tr::app::NoticeService{}.body(notice)));
 }
 
-// ---
-
 void Application::saveGeometry() const
 {
     if (window_ != nullptr) {
         bool const is_maximized = window_->isMaximized();
         prefs_.set(TR_KEY_main_window_is_maximized, is_maximized);
 
-        // When maximized, keep the previously-saved "normal" geometry so the
-        // window can be restored to it after un-maximizing.
+        // a maximized window keeps the saved normal geometry, to restore when un-maximized
         if (!is_maximized) {
             auto const geometry = window_->geometry();
             prefs_.set(TR_KEY_main_window_height, std::max(100, geometry.height()));
@@ -471,20 +467,12 @@ void Application::saveGeometry() const
     }
 }
 
-// ---
-
-/***
-****
-***/
-
 void Application::addTorrent(tr::app::AddData add) const
 {
     if (session_->request_add(std::move(add))) {
         raise();
     }
 }
-
-// ---
 
 void Application::raise() const
 {

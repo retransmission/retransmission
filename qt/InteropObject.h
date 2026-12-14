@@ -13,21 +13,15 @@
 #include <libtransmission-app/interop-names.h>
 #include <libtransmission-app/interop.h>
 
-// Exposes this process's Instance through QtDBus and ActiveQt.
-// Each slot converts its arguments and forwards one call.
-// Matching and launch policy belong to tr::interop.
-//
-// Incoming calls run on the GUI thread.
-// QtDBus uses the thread that registered the object,
-// while apartment-threaded COM marshals calls to the main thread.
-// The forwarded Instance may therefore access widgets directly.
+// Forwards QtDBus and ActiveQt calls to this process's Instance; policy belongs to tr::interop.
+// Calls arrive on the GUI thread, so the Instance may touch widgets:
+// QtDBus uses the registering thread, and apartment-threaded COM marshals to the main thread.
 class InteropObject : public QObject
 {
     Q_OBJECT
 
 #ifdef ENABLE_DBUS_INTEROP
-    // The interface this build exports.
-    // A peer record may point callers at a different interface exported by another client.
+    // the interface this build exports; a peer record may point callers at another client's
     Q_CLASSINFO("D-Bus Interface", TR_INTEROP_DBUS_INTERFACE_NAME)
 #endif
 
@@ -46,8 +40,7 @@ public:
     explicit InteropObject(QObject* parent = nullptr);
     explicit InteropObject(tr::interop::Instance& instance, QObject* parent = nullptr);
 
-    // Names the Instance every InteropObject answers for.
-    // The Instance must outlive every InteropObject that forwards calls to it.
+    // the Instance every InteropObject answers for; it must outlive them
     // NOLINTNEXTLINE(readability-identifier-naming): spelled like the tr::interop API it serves
     static void publish_instance(tr::interop::Instance* instance) noexcept;
 
@@ -55,15 +48,14 @@ public slots:
     // NOLINTBEGIN(readability-identifier-naming)
     [[nodiscard]] bool PresentWindow() const;
 
-    // PresentWindow plus the caller's activation token, so focus can follow the
-    // caller's launch to this window. See interop-names.h for when a caller uses which.
+    // PresentWindow plus the caller's activation token, so focus can follow the caller's launch;
+    // interop-names.h says when a caller uses which
     [[nodiscard]] bool PresentWindowWithToken(QString const& activation_token) const;
 
     [[nodiscard]] bool AddMetainfo(QString const& metainfo) const;
 
-    // Return the canonical absolute path of this client's config directory.
-    // Callers use it to avoid handing a launch to a client serving a different session.
-    // See interop-names.h for the normalization contract.
+    // canonical absolute path; callers use it to avoid handing a launch to a client serving another session
+    // interop-names.h has the normalization contract
     [[nodiscard]] QString ConfigDir() const;
     // NOLINTEND(readability-identifier-naming)
 

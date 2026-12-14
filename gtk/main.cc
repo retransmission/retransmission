@@ -56,7 +56,6 @@ auto const* const AppName = MY_NAME;
     return entry;
 }
 
-// The launch's torrent arguments as plain strings, for tr::interop::encode_metainfo_args().
 [[nodiscard]] std::vector<std::string> arguments_of(int const argc, char** const argv)
 {
     auto args = std::vector<std::string>{};
@@ -74,12 +73,10 @@ int main(int argc, char** argv)
 {
     tr::app::init();
 
-    /* init i18n */
     bindtextdomain(GETTEXT_PACKAGE, TRANSMISSIONLOCALEDIR);
     bind_textdomain_codeset(GETTEXT_PACKAGE, "UTF-8");
     textdomain(GETTEXT_PACKAGE);
 
-    /* init glib/gtk */
     Gio::init();
     Glib::init();
     Glib::set_application_name(TR_PROJ_APPNAME_TITLECASE);
@@ -92,13 +89,11 @@ int main(int argc, char** argv)
         [](GObject* object) -> Glib::ObjectBase* { return new Gio::File(G_FILE(object)); });
     g_type_ensure(Gio::File::get_type());
 
-    /* default settings */
     std::string config_dir;
     bool show_version = false;
     bool start_paused = false;
     bool start_iconified = false;
 
-    /* parse the command line */
     auto const config_dir_option = create_option_entry("config-dir", 'g', _("Where to look for configuration files"));
     auto const paused_option = create_option_entry("paused", 'p', _("Start with all torrents paused"));
     auto const minimized_option = create_option_entry("minimized", 'm', _("Start minimized in notification area"));
@@ -130,13 +125,11 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    /* handle the trivial "version" option */
     if (show_version) {
         fmt::print(stderr, "{} {}\n", AppName, LONG_VERSION_STRING);
         return 0;
     }
 
-    // init the unit formatters
     tr::app::set_units(
         {
             .speed = { _("B/s"), _("kB/s"), _("MB/s"), _("GB/s"), _("TB/s") },
@@ -147,21 +140,14 @@ int main(int argc, char** argv)
 
     config_dir = tr::interop::launch_config_dir(config_dir);
 
-    // Try to hand this launch to an instance already running on this config dir before starting ourselves.
-    // GApplication would forward the arguments if this were a unique application,
-    // but its bus name reaches only clients built on this toolkit.
-    // This reaches whoever serves the config dir.
+    // Hand this launch to an instance already serving this config dir, of either toolkit.
+    // GApplication's uniqueness reaches only clients built on this toolkit.
     auto startup_coordinator = std::make_unique<tr::interop::StartupCoordinator>(
         config_dir,
         tr::interop::make_transport(config_dir));
-    // Intent comes from the raw argument list, as in the Qt client.
-    // A launch whose torrent arguments were all unreadable must report that, not present
-    // someone else's window. It reports on stderr and exits when an instance is there,
-    // and in the client it goes on to start when none is.
-    //
-    // No option this client takes asks for something a running instance cannot give, so no
-    // launch here is standalone. `start_iconified` chooses how our own window opens, which
-    // is moot once another instance takes the launch.
+    // Intent comes from the raw argument list, as in the Qt client, so a launch whose torrent
+    // arguments were all unreadable reports that rather than present another instance's window.
+    // No option here needs this process, so no launch is standalone; `start_iconified` is moot once handed off.
     auto constexpr Standalone = false;
     auto const intent = tr::interop::intent_of(Standalone, argc > 1);
 
@@ -177,14 +163,12 @@ int main(int argc, char** argv)
         return *exit_code;
     }
 
-    /* init notifications */
     gtr_notify_init();
 
     auto prefs = tr::app::Prefs{ config_dir };
 
     start_iconified = tr::app::starts_minimized(prefs, start_iconified);
 
-    /* init the application for the specified config dir */
     auto app = Application{ config_dir, prefs, start_paused, start_iconified, std::move(startup_coordinator) };
     auto const result = app.run(argc, argv);
 

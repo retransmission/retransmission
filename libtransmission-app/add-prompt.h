@@ -21,11 +21,8 @@ namespace tr::app
 
 class Session;
 
-// What a dialog that asks about adding a torrent holds besides its widgets:
-// the source its user names, readied by `Session::resolve_add()`, and the add it sends.
-// A source it can't use leaves the prompt with none: a torrent the session lists already,
-// a file that isn't a torrent, or text that names nothing to add.
-// `Session::torrent_add_report` tells the user which.
+// A source it can't use leaves the prompt with none: a listed torrent, a file that isn't
+// a torrent, or text naming nothing to add. `Session::torrent_add_report` tells the user which.
 class AddPrompt
 {
 public:
@@ -49,8 +46,7 @@ public:
         return source_field_;
     }
 
-    // What the source field shows: the text that last named the source,
-    // at first the add's `readable_name()`. Empty while the prompt has no source.
+    // the text that last named the source, at first the add's `readable_name()`; empty while there is none
     [[nodiscard]] constexpr std::string const& source_text() const noexcept
     {
         return source_text_;
@@ -62,39 +58,31 @@ public:
         return add_;
     }
 
-    // The user typed `text` into the source field but hasn't named it as the source yet.
-    // Changes only `can_accept()`, so it fires nothing.
+    // typed but not yet named as the source; changes only `can_accept()`, so fires nothing
     void edit_source(std::string_view text);
 
-    // The user named `key` as the source: picked a file, or committed the field's text.
-    // Unless it names the current source, `add()` becomes it at once and again once readied,
-    // and `changed` fires each time. A URL is readied when its fetch ends.
+    // Unless `key` names the current source, `add()` becomes it at once and again once readied
+    // (a URL when its fetch ends), and `changed` fires each time.
     void set_source(std::string_view key);
 
-    // whether the source can go to the trash once added: a local file's only
     [[nodiscard]] constexpr bool can_trash_source() const noexcept
     {
         return add_.type == AddData::Type::File;
     }
 
-    // Whether `accept()` may send an add: the source field has text the user typed,
-    // or else the prompt has a source.
+    // if the user typed in the source field, whether that text isn't blank; else whether the prompt has a source
     [[nodiscard]] bool can_accept() const;
 
-    // Sends the add with the user's choices, trashing its source once added if `trash_source`
-    // and `can_trash_source()`. That ends the prompt.
-    // Returns false, sending nothing, if the prompt has no source, or if the user typed another
-    // one: that is named as `set_source()` does, for the user to make choices for its files.
+    // Sends the add, which ends the prompt, trashing its source once added if `trash_source`
+    // and `can_trash_source()`. Returns false, sending nothing, if there is no source, or if the user
+    // typed another one: that is named as `set_source()` does, for the user to make choices for its files.
     [[nodiscard]] bool accept(AddOptions options, bool trash_source);
 
-    // the user cancelled, which ends the prompt
     void cancel() noexcept;
 
-    // when `add()` changes, and with it `can_trash_source()` and maybe `can_accept()`
     sigslot::signal<> changed;
 
-    // When the session stops, which ends the prompt: its destination is that session's folder.
-    // `accept()` and `cancel()` end it without this.
+    // when the session stops, whose folder the destination is; not on `accept()` or `cancel()`
     sigslot::signal<> ended;
 
 private:

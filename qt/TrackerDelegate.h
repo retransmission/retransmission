@@ -27,7 +27,6 @@ public:
 
     void setShowMore(bool b);
 
-    // QAbstractItemDelegate
     [[nodiscard]] QSize sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const override;
     void paint(QPainter* painter, QStyleOptionViewItem const& option, QModelIndex const& index) const override;
 

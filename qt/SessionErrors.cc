@@ -22,8 +22,7 @@
 namespace
 {
 
-// `headline` in bold over `body`, as rich text. Both are plain text, so each is
-// escaped: they may hold the session's messages and torrent or file names.
+// both get escaped: they may hold the session's messages and torrent or file names
 [[nodiscard]] QString headlineAndBody(QString const& headline, QString const& body)
 {
     auto text = QStringLiteral("<p><b>%1</b></p>").arg(headline.toHtmlEscaped());

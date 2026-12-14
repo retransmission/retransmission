@@ -88,8 +88,6 @@ QVariant TorrentModel::data(QModelIndex const& index, int const role) const
     }
 }
 
-// ---
-
 void TorrentModel::onRowsInserting(size_t const row, size_t const count)
 {
     beginInsertRows(QModelIndex{}, static_cast<int>(row), static_cast<int>(row + count - 1U));

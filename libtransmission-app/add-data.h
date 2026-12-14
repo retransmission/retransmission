@@ -20,7 +20,6 @@ namespace tr::app
 {
 struct TorrentFile;
 
-// A torrent that someone asked to add, before the session has it.
 struct AddData {
     enum class Type : uint8_t {
         None, // not something that can be added
@@ -32,60 +31,50 @@ struct AddData {
 
     AddData() = default;
 
-    // Classifies `key`: a URL, a magnet link, a local file's path or `file://` URI, or base64'd metainfo.
-    // Anything else is `Type::None`.
+    // a URL, a magnet link, a local file's path or `file://` URI, or base64'd metainfo; else `Type::None`
     explicit AddData(std::string_view key);
 
-    // The two forms interop-names.h defines for AddMetainfo, and no others:
-    // a link as itself, or a torrent file's contents base64'd. Anything else is `Type::None`.
-    // A bare path is not one of them. The constructor would resolve it against this process's
-    // working directory and read whatever it found there. The sender named that file
-    // but does not share it, and across a bus need not even own it.
+    // Only the two forms interop-names.h defines for AddMetainfo: a link as itself, or a torrent
+    // file's contents base64'd. Anything else is `Type::None`, including a bare path: the constructor
+    // would resolve it against this process's working directory and read whatever it found there.
+    // The sender named that file but does not share it, and across a bus need not even own it.
     [[nodiscard]] static AddData from_wire_metainfo(std::string_view metainfo);
 
-    // One add for each line of `text`, e.g. dropped or pasted text: the line without its
-    // surrounding whitespace, as the constructor classifies it. Lines it can't classify are left out.
+    // one add per trimmed line, e.g. of dropped or pasted text; lines it can't classify are left out
     [[nodiscard]] static std::vector<AddData> from_text(std::string_view text);
 
-    // What an Open URL prompt starts with: the primary selection's text if it names an add,
-    // else the clipboard's, each without its surrounding whitespace. `Type::None` if neither does.
+    // the primary selection's text if it names an add, else the clipboard's; trimmed
     [[nodiscard]] static AddData from_clipboard(std::string_view selection, std::string_view clipboard);
 
     [[nodiscard]] std::string readable_name() const;
     [[nodiscard]] std::string readable_short_name() const;
 
-    // What can be known of the torrent before the session adds it: a magnet link's name and hash,
-    // or a .torrent's contents. nullopt for a URL or for a file that isn't a torrent.
+    // a magnet link's name and hash, or a .torrent's contents; nullopt for a URL or a non-torrent
     [[nodiscard]] std::optional<tr_torrent_metainfo> parsed() const;
 
-    // The torrent's files as a prompt first shows them: all wanted, normal priority, nothing downloaded.
-    // Empty where `parsed()` can't name them: a link, or a file that isn't a torrent.
+    // all wanted, normal priority, nothing downloaded; empty where `parsed()` can't name them
     [[nodiscard]] std::vector<TorrentFile> files() const;
 
     Type type = Type::None;
     std::string source;
     std::string metainfo;
 
-    // What becomes of a local .torrent once the session has the torrent:
-    // trashed if `trash_source`, else renamed to `<name>.added` if `from_watch_dir`, else kept.
-    // A watch dir's file must not stay as it is, or the watch dir would offer it again.
+    // A local .torrent, once added: trashed if `trash_source`, else renamed to `<name>.added`
+    // if `from_watch_dir`, so the watch dir won't offer it again, else kept.
     bool trash_source = false;
     bool from_watch_dir = false;
 };
 
 class Prefs;
 
-// The folder an Open dialog for torrents starts in: where it was last used, if that folder
-// still exists, else empty, for the toolkit's default.
+// where it was last used, if that folder still exists, else empty for the toolkit's default
 [[nodiscard]] std::string open_dialog_dir(Prefs const& prefs);
 
-// Remembers the folder of the first file an Open dialog's user picked, for its next use.
-// Read it from the selection: with the XDG portal, the dialog reports the folder it started in.
+// the folder of `first_file`, not the dialog's: with the XDG portal, the dialog reports the folder it started in.
 // An empty `first_file`, a file with no local path, changes nothing.
 void remember_open_dialog_dir(Prefs& prefs, std::string_view first_file);
 
-// What the user chose for a torrent they're adding.
-// Whatever is left unset gets the session's default.
+// whatever is left unset gets the session's default
 struct AddOptions {
     std::string download_dir;
     std::optional<bool> paused; // defaults to the `start_added_torrents` pref instead
@@ -96,7 +85,6 @@ struct AddOptions {
     std::vector<int> priority_low;
     std::vector<int> priority_high;
 
-    // sets the file indices above from the choices in `files`, e.g. a prompt's
     void set_file_choices(std::span<TorrentFile const> files);
 };
 

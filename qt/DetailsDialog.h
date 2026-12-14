@@ -53,14 +53,12 @@ public:
 
     void setIds(tr::app::TorrentList::Ids ids);
 
-    // QWidget
     QSize sizeHint() const override
     {
         return QSize{ 440, 460 };
     }
 
 protected:
-    // QWidget
     void resizeEvent(QResizeEvent* event) override;
 
 private:
@@ -78,7 +76,6 @@ private:
     // tells `details_` which part the current tab shows
     void showCurrentTab();
 
-    // Keeps a checkbox and a boolean pref in sync
     void bindPrefCheckBox(QAbstractButton* check, tr_quark key);
 
     [[nodiscard]] std::vector<size_t> selectedTrackerRows() const;
@@ -102,21 +99,17 @@ private:
 private slots:
     void refreshPref(tr_quark key);
 
-    // Details tab
     void commitLabels();
 
-    // Tracker tab
     void onAddTrackerClicked();
     void onEditTrackersClicked();
     void onRemoveTrackerClicked();
 
-    // Files tab
     void onFilePriorityChanged(std::vector<tr_file_index_t> const& files, tr_priority_t priority);
     void onFileWantedChanged(std::vector<tr_file_index_t> const& files, bool wanted);
     void onPathEdited(QString const& old_path, QString const& new_name);
     void onOpenRequested(std::string const& subpath, tr::app::PathKind kind) const;
 
-    // Options tab
     void refreshSeedLimitSpins();
     void onIdleLimitChanged();
 

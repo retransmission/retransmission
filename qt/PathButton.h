@@ -45,14 +45,12 @@ public:
         return path_;
     }
 
-    // QWidget
     [[nodiscard]] QSize sizeHint() const override;
 
 signals:
     void pathChanged(QString const& path);
 
 protected:
-    // QWidget
     void paintEvent(QPaintEvent* event) override;
 
 private slots:

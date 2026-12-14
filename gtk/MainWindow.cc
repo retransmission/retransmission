@@ -189,10 +189,6 @@ private:
     IF_GTKMM4(Gtk::PopoverMenu*, Gtk::Menu*) popup_menu_ = nullptr;
 };
 
-/***
-****
-***/
-
 void MainWindow::Impl::on_popup_menu([[maybe_unused]] double event_x, [[maybe_unused]] double event_y)
 {
     if (popup_menu_ == nullptr) {
@@ -337,9 +333,8 @@ void MainWindow::Impl::prefsChanged(tr_quark const key)
         view_->set_factory(prefs_.get<bool>(key) ? item_factory_compact_ : item_factory_full_);
 #else
         renderer_->property_compact() = prefs_.get<bool>(key);
-        /* since the cell size has changed, we need gtktreeview to revalidate
-         * its fixed-height mode values. Unfortunately there's not an API call
-         * for that, but this seems to work */
+        // the cell size changed; GtkTreeView has no call to revalidate its fixed-height rows,
+        // but toggling these seems to
         view_->set_fixed_height_mode(false);
         view_->set_row_separator_func({});
         view_->unset_row_separator_func();
@@ -414,10 +409,6 @@ void MainWindow::Impl::alt_speed_toggled_cb()
     prefs_.set(TR_KEY_alt_speed_enabled, alt_speed_button_->get_active());
 }
 
-/***
-****  Limit menus
-***/
-
 // `word_on_label` words the on item's label from the limit's text
 Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createLimitMenu(
     Glib::RefPtr<Gio::SimpleActionGroup> const& actions,
@@ -488,10 +479,6 @@ Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createLimitMenu(
     return m;
 }
 
-/***
-****  Option menu
-***/
-
 Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createOptionsMenu()
 {
     auto top = Gio::Menu::create();
@@ -541,7 +528,6 @@ Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createStatsMenu()
         return StatsVariant::create(static_cast<StatsType>(mode));
     };
 
-    // build the action group
     static auto constexpr Key = TR_KEY_statusbar_stats;
     auto const action_name = "stats-mode"s;
     auto const current_value = prefs_.get<StatsMode>(Key);
@@ -554,7 +540,6 @@ Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createStatsMenu()
         },
         static_cast<StatsType>(current_value));
 
-    // build the menu
     auto const full_action_name = fmt::format("{}.{}", StatsMenuActionGroupName, action_name);
     auto top = Gio::Menu::create();
     auto const stats_modes = std::array<std::pair<StatsMode, char const*>, StatsModeCount>({ {
@@ -573,10 +558,6 @@ Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createStatsMenu()
 
     return top;
 }
-
-/***
-****  PUBLIC
-***/
 
 std::unique_ptr<MainWindow> MainWindow::create(
     Gtk::Application& app,
@@ -709,7 +690,6 @@ MainWindow::Impl::Impl(
     , network_button_(gtr_get_widget<Gtk::Button>(builder, "network_button"))
     , network_image_(gtr_get_widget<Gtk::Image>(builder, "network_button_image"))
 {
-    /* make the window */
     window.set_default_size(prefs_.get<int>(TR_KEY_main_window_width), prefs_.get<int>(TR_KEY_main_window_height));
 #if !GTKMM_CHECK_VERSION(4, 0, 0)
     window.move(prefs_.get<int>(TR_KEY_main_window_x), prefs_.get<int>(TR_KEY_main_window_y));
@@ -721,11 +701,6 @@ MainWindow::Impl::Impl(
 
     window.insert_action_group("win", actions);
 
-    /**
-    *** Statusbar
-    **/
-
-    /* gear */
     auto* gear_button = gtr_get_widget<Gtk::MenuButton>(builder, "gear_button");
     gear_button->set_menu_model(createOptionsMenu());
 #if GTKMM_CHECK_VERSION(4, 0, 0)
@@ -739,16 +714,10 @@ MainWindow::Impl::Impl(
     gear_button->signal_clicked().connect([this] { onOptionsClicked(); }, false);
 #endif
 
-    /* turtle */
     alt_speed_button_->signal_toggled().connect(sigc::mem_fun(*this, &Impl::alt_speed_toggled_cb));
 
-    /* ratio selector */
     auto* ratio_button = gtr_get_widget<Gtk::MenuButton>(builder, "ratio_button");
     ratio_button->set_menu_model(createStatsMenu());
-
-    /**
-    *** Workarea
-    **/
 
     init_view(view_, filter_->get_filter_model());
     filter_->signal_visible_count_changed().connect(sigc::mem_fun(*this, &Impl::update_filter_notice));
@@ -768,7 +737,6 @@ MainWindow::Impl::Impl(
         dl_lb_->set_size_request(width, height);
     }
 
-    /* listen for prefs changes that affect the window */
     prefsChanged(TR_KEY_compact_view);
     prefsChanged(TR_KEY_show_filterbar);
     prefsChanged(TR_KEY_show_statusbar);

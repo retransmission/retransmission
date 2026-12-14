@@ -34,14 +34,12 @@ namespace tr::app
 
 class Session;
 
-// When an edit in a preferences control reaches `Prefs`, and so the session.
 enum class PrefCommit : uint8_t {
     Now, // each change is a choice: a check, a combo
     Settled, // a number: once edits rest for `PrefsForm::SettleTime`, or when its editing finishes
     Finished, // text or a path: when its editing finishes, i.e. a pick, Enter, or focus leaving it
 };
 
-// A number control's values, inclusive, its arrows' step, and its decimals.
 struct PrefNumber {
     double min = 0.0;
     double max = 0.0;
@@ -63,7 +61,6 @@ struct PrefNumber {
     }
 };
 
-// What the session, or the client, must offer for a control's pref to be edited there.
 enum class PrefGate : uint8_t {
     None,
     RpcServer, // `Session::has_rpc_server_settings()`
@@ -77,7 +74,6 @@ enum class PrefGate : uint8_t {
     return gate == PrefGate::InhibitSleep || gate == PrefGate::TrayIcon;
 }
 
-// A preferences dialog's control for one pref: what it offers, when it is enabled, and when its edits commit.
 struct PrefControl {
     tr_quark key = TR_KEY_NONE;
     PrefCommit commit = PrefCommit::Now;
@@ -119,11 +115,9 @@ inline constexpr auto ScheduleWeekDays = std::array{
     return iter != std::end(ScheduleWeekDays) ? static_cast<int>(std::distance(std::begin(ScheduleWeekDays), iter)) + 1 : 0;
 }
 
-// The alt-speed schedule's day choices in a combo's order: every day, weekdays, weekends,
-// then each day of the week from the locale's first day of the week: `first_iso_weekday`, or else Monday.
+// every day, weekdays, weekends, then each day from `first_iso_weekday`, or else Monday
 [[nodiscard]] constexpr std::array<tr_sched_day, 10> schedule_day_choices(int const first_iso_weekday) noexcept
 {
-    // every element names a day; the loop below puts the seven weekdays in the locale's order
     auto choices = std::array<tr_sched_day, 10>{
         TR_SCHED_ALL, TR_SCHED_WEEKDAY, TR_SCHED_WEEKEND, TR_SCHED_MON, TR_SCHED_TUES,
         TR_SCHED_WED, TR_SCHED_THURS,   TR_SCHED_FRI,     TR_SCHED_SAT, TR_SCHED_SUN,
@@ -138,21 +132,16 @@ inline constexpr auto ScheduleWeekDays = std::array{
     return choices;
 }
 
-// A preferences dialog's edits, between its controls and `Prefs`.
-// - A control reports every change with `edit()`, a pick with `choose()`, and Enter or focus
-//   leaving it with `finish()`. Each edit commits as its `PrefControl::commit` says.
-// - Every pending edit commits when the session begins to stop, and when the form is destroyed.
-// - A pref that changes, by a commit or elsewhere, fires `value_changed`, so its controls and any
-//   display of it follow. While a control holds an uncommitted edit for the pref, nothing fires:
-//   that edit, once committed, wins.
+// A preferences dialog's edits, between its controls and `Prefs`:
+// - each edit commits as its `PrefControl::commit` says, and all commit when the session begins to stop
+// - `value_changed` fires for a changed pref, except while a control holds an uncommitted edit for it:
+//   that edit, once committed, wins
 class PrefsForm
 {
 public:
-    // how long `Settled` edits must rest before they commit
     static constexpr auto SettleTime = std::chrono::milliseconds{ 500 };
 
-    // `prefs` and `session` must outlive this object. `timer_maker` makes its timer here.
-    // `has_tray_icon`: whether this client can show a tray icon, which the `TrayIcon` gate asks.
+    // `prefs` and `session` must outlive this object; `timer_maker` is used only here
     PrefsForm(Prefs& prefs, Session& session, tr::TimerMaker& timer_maker, bool has_tray_icon = true);
     // commits every pending edit, firing no signals
     ~PrefsForm();
@@ -172,14 +161,11 @@ public:
     // whether the control for `key` can edit its pref here: its `gate` is open
     [[nodiscard]] bool is_supported(tr_quark key) const;
 
-    // Whether the control for `key` is enabled: `is_supported()`, and each of its `enabled_by`
-    // prefs is true. A port test holds the peer port's control, and the test's button with it,
-    // until the test's replies arrive.
+    // `is_supported()` and every `enabled_by` pref; also off for the peer port during a port test
     [[nodiscard]] bool is_enabled(tr_quark key) const;
 
-    // Whether to offer updating the blocklist now: the blocklist URL's control is enabled,
-    // `typed_url`, the URL as the user has typed it so far, is a URL, and no update is pending.
-    // Whenever this may change other than by the typed URL, `enabled_changed` fires for `TR_KEY_blocklist_url`.
+    // the blocklist URL's control is enabled, `typed_url` is a URL, and no update is pending;
+    // `enabled_changed` fires for `TR_KEY_blocklist_url` whenever this may change other than by `typed_url`
     [[nodiscard]] bool can_update_blocklist(std::string_view typed_url) const;
 
     // Updates the blocklist from the URL the user typed, which commits first: the session uses its own.
@@ -191,8 +177,7 @@ public:
     // `Session::web_client_url()` with the RPC port that the user chose, which commits first.
     [[nodiscard]] std::string web_client_url();
 
-    // The user changed the control for `key` to `value`.
-    // A change back to the pref's value leaves nothing to commit.
+    // a change back to the pref's value leaves nothing to commit
     template<typename T>
     void edit(tr_quark const key, T const& value)
     {
@@ -204,7 +189,6 @@ public:
         stage(key, [&prefs = prefs_, key, value] { prefs.set(key, value); });
     }
 
-    // The user picked `value` for the control for `key`, e.g. from a chooser: it commits at once.
     template<typename T>
     void choose(tr_quark const key, T const& value)
     {
@@ -217,15 +201,13 @@ public:
 
     void commit_all();
 
-    // The controls for this key should show its pref's value. One that already shows it
-    // should stay as it is: showing it anew could move the cursor, or drop digits being typed.
+    // controls already showing the value should leave it: showing it anew could move the cursor or drop typed digits
     sigslot::signal<tr_quark> value_changed;
 
     // the control for this key should take `is_enabled(key)`, and `is_supported(key)` if it shows that
     sigslot::signal<tr_quark> enabled_changed;
 
 private:
-    // holds `commit_edit` as the pending edit for `key`, then commits it as the control says
     void stage(tr_quark key, std::function<void()> commit_edit);
     void commit(tr_quark key);
     void on_pref_changed(tr_quark key);
@@ -245,7 +227,6 @@ private:
     sigslot::scoped_connection type_changed_connection_;
 };
 
-// How a widget follows the enable rule of the control for a key, and that control's gate.
 struct ControlState {
     bool enabled = false; // `PrefsForm::is_enabled()`
 
@@ -263,10 +244,7 @@ struct ControlState {
     [[nodiscard]] bool operator==(ControlState const&) const = default;
 };
 
-// Binds a preferences dialog's widgets to a `PrefsForm`. The toolkit gives each widget's get and set; this
-// - shows each pref in its widgets now, and whenever the form refreshes it;
-// - drops the edits that widgets report while it shows a pref, since that change isn't the user's;
-// - tells each widget, now and whenever it may change, how its control's enable rule and gate look.
+// drops the edits that widgets report while it shows them a pref: that change isn't the user's
 class PrefsFormBinder
 {
 public:
@@ -278,7 +256,6 @@ public:
     PrefsFormBinder& operator=(PrefsFormBinder const&) = delete;
     ~PrefsFormBinder() = default;
 
-    // `PrefsForm::edit()`, unless a widget is being shown its pref
     template<typename T>
     void edit(tr_quark const key, T const& value)
     {
@@ -287,7 +264,6 @@ public:
         }
     }
 
-    // `PrefsForm::choose()`, unless a widget is being shown its pref
     template<typename T>
     void choose(tr_quark const key, T const& value)
     {
@@ -299,15 +275,13 @@ public:
     // Runs `show` now, and whenever the form refreshes `key`, e.g. to redraw a widget that follows the pref.
     void on_value(tr_quark key, std::function<void()> show);
 
-    // Passes `show` the pref for `key`, a `T`, now and whenever the form refreshes it.
     template<typename T, typename Show>
     void show_value(tr_quark const key, Show show)
     {
         on_value(key, [&prefs = form_.prefs(), key, show = std::move(show)] { show(prefs.get<T>(key)); });
     }
 
-    // As above, but only while `shown()`, what the widget shows, differs from the pref:
-    // showing a value anew can move a field's cursor, or drop digits being typed.
+    // only while `shown()` differs from the pref
     template<typename T, typename Shown, typename Show>
     void show_value(tr_quark const key, Shown shown, Show show)
     {
@@ -319,7 +293,6 @@ public:
         });
     }
 
-    // the state of the control for `key`
     [[nodiscard]] ControlState state(tr_quark key) const;
 
     // Passes `follow` the state of the control for `key` now, and whenever it may change.

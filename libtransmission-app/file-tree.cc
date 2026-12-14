@@ -101,8 +101,7 @@ std::optional<FileTree::Changes> FileTree::update(std::span<TorrentFile const> c
 
     auto changes = Changes{};
 
-    // a build places each row by its names alone, so new names in the same
-    // places keep every row
+    // a build places each row by its names alone, so new names in the same places keep every row
     if (!std::ranges::equal(files, files_, {}, &TorrentFile::name, &TorrentFile::name)) {
         auto fresh = FileTree{ { std::begin(files), std::end(files) } };
         if (!has_rows_of(fresh)) {

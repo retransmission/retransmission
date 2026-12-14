@@ -13,9 +13,7 @@
 namespace tr::app
 {
 
-// The total of what `getter` yields for each item in `items`, in the type
-// `getter` returns. `items` holds pointers, as a selection of torrents does,
-// and `getter` takes what they point to.
+// in the type `getter` returns; `getter` takes what `items`' pointers point to
 template<typename Items, typename Getter>
     requires std::ranges::input_range<Items const>
 [[nodiscard]] constexpr auto sum(Items const& items, Getter const& getter)

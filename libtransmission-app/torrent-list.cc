@@ -49,8 +49,6 @@ TorrentList::TorrentList(Prefs const& prefs)
 {
 }
 
-// --- lookup
-
 std::optional<size_t> TorrentList::row_of(tr_torrent_id_t const id) const noexcept
 {
     auto const iter = std::ranges::lower_bound(entries_, id, {}, &Entry::id);
@@ -86,8 +84,6 @@ std::vector<Torrent const*> TorrentList::find(std::span<tr_torrent_id_t const> c
     }
     return torrents;
 }
-
-// --- update
 
 TorrentList::Parsed TorrentList::parse_rows(tr_variant::Vector const& torrents)
 {
@@ -349,8 +345,7 @@ void TorrentList::update(tr_variant::Map const& args, Coverage const coverage, t
         }
     }
 
-    // A skipped row is a torrent we couldn't identify, so removing by
-    // absence could evict a torrent the session still has.
+    // a skipped row's torrent is unknown, so removing by absence could evict one the session still has
     if (coverage == Coverage::Complete && torrents != nullptr && parsed.n_skipped == 0U) {
         std::ranges::set_difference(
             entries_ | std::views::transform(&Entry::id),

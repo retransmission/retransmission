@@ -21,7 +21,6 @@ public:
 
     void addLayout(QGridLayout* layout);
 
-    // QObject
     bool eventFilter(QObject* object, QEvent* event) override;
 
 public slots:

@@ -40,9 +40,8 @@ constexpr auto MainInfoKeys = std::to_array<tr_quark>({
     TR_KEY_trackers,
 });
 
-// `current_dir` rides with the stats: a finished download leaves the incomplete
-// dir on its own, and `edit_date` misses that move when it lands within the
-// second of the torrent's last edit, e.g. a small torrent's add.
+// `current_dir` rides with the stats: a finished download leaves the incomplete dir,
+// and `edit_date` misses that move within the second of the last edit.
 constexpr auto MainStatsKeys = std::to_array<tr_quark>({
     TR_KEY_checked_bytes,
     TR_KEY_current_dir,
@@ -91,13 +90,11 @@ constexpr auto DetailInfoKeys = std::to_array<tr_quark>({
     TR_KEY_trackers,
 });
 
-// The details dialog's changing fields but its peers and trackers.
-// `edit_date` rides along so a `torrent_set` that edits the metainfo, e.g. labels
-// or trackers, reports `TorrentList::Changes::edited` from its own re-fetch.
-// `labels` and `tracker_list` ride along so such a set shows its result from that
-// re-fetch even when `edit_date` did not move: two edits within a second share a
-// date. The seed ratio keys ride along so the dialog's ratio widgets settle on that
-// re-fetch too, instead of showing the old limit until the next list poll.
+// The details dialog's changing fields but its peers and trackers, plus these, so that a
+// `torrent_set` shows its result from its own re-fetch:
+// - `edit_date`, so a set that edits the metainfo, e.g. labels, reports `TorrentList::Changes::edited`
+// - `labels` and `tracker_list`, for when `edit_date` didn't move: two edits within a second share a date
+// - the seed ratio keys, so the ratio widgets don't show the old limit until the next list poll
 constexpr auto DetailPollKeys = std::to_array<tr_quark>({
     TR_KEY_activity_date,
     TR_KEY_bandwidth_priority,
@@ -145,9 +142,8 @@ constexpr auto RenameKeys = std::to_array<tr_quark>({
 });
 // clang-format on
 
-// The sorted union of two sorted unique key arrays. The arrays are template
-// arguments because the result's length must be a constant expression, and a
-// function parameter is never one, even in a consteval function.
+// The sorted union of two sorted unique key arrays. Template arguments, since the result's
+// length must be a constant expression, which a function parameter never is.
 template<auto Lhs, auto Rhs>
 [[nodiscard]] consteval auto merge_keys()
 {

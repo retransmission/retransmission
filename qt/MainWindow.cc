@@ -116,11 +116,7 @@ char const* const SortModeKey = "sort-mode";
 
 } // namespace
 
-/**
- * This is a proxy-style for that forces it to be always disabled.
- * We use this to make our torrent list view behave consistently on
- * both GTK and Qt implementations.
- */
+// no activation on single click, as in the GTK client
 class ListViewProxyStyle : public QProxyStyle
 {
 public:
@@ -160,7 +156,6 @@ MainWindow::MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, Torrent
     ui_.listView->setStyle(lvp_style_.get());
     ui_.listView->setAttribute(Qt::WA_MacShowFocusRect, false);
 
-    // ui signals
     // each view toggle and the pref it sets
     for (
         auto const& [action, key] : std::to_array<std::pair<QAction*, tr_quark>>({
@@ -197,7 +192,6 @@ MainWindow::MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, Torrent
     connect(&filter_model_, &TorrentFilter::rowsRemoved, this, refresh_action_sensitivity_soon);
     connect(&model_, &TorrentModel::torrentsChanged, this, refresh_action_sensitivity_soon);
 
-    // torrent view
     filter_model_.setSourceModel(&model_);
     auto refresh_soon_adapter = [this] {
         refreshSoon(~RefreshIcon);
@@ -324,7 +318,6 @@ void MainWindow::onSessionSourceChanged()
     refreshDaemonIndicators();
 }
 
-// The title and the network label name the daemon, while there is one.
 void MainWindow::refreshDaemonIndicators()
 {
     refreshSoon(RefreshTitle);
@@ -338,10 +331,6 @@ void MainWindow::refreshDaemonIndicators()
         network_timer_.stop();
     }
 }
-
-/****
-*****
-****/
 
 void MainWindow::initStatusBar()
 {
@@ -364,8 +353,7 @@ QMenu* MainWindow::createOptionsMenu()
 {
     auto* const menu = new QMenu{ this };
 
-    // Fills a limit's submenu. When it opens, it checks its off or on item,
-    // and `word_on_text` words the on item's text from the limit's text.
+    // `word_on_text` words the on item's text from the limit's text
     auto const init_limit_sub_menu =
         [this](QMenu* const sub_menu, QString const& off_text, tr::app::LimitMenu const limit_menu, auto const word_on_text) {
             // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
@@ -440,18 +428,10 @@ QMenu* MainWindow::createStatsModeMenu()
     return menu;
 }
 
-/****
-*****
-****/
-
 void MainWindow::onSortModeChanged(QAction const* action)
 {
     prefs_.set(TR_KEY_sort_mode, action->property(SortModeKey).value<SortMode>());
 }
-
-/****
-*****
-****/
 
 void MainWindow::showEvent(QShowEvent* event)
 {
@@ -459,10 +439,6 @@ void MainWindow::showEvent(QShowEvent* event)
 
     ui_.action_ShowMainWindow->setChecked(true);
 }
-
-/****
-*****
-****/
 
 void MainWindow::hideEvent(QHideEvent* event)
 {
@@ -472,10 +448,6 @@ void MainWindow::hideEvent(QHideEvent* event)
         ui_.action_ShowMainWindow->setChecked(false);
     }
 }
-
-/****
-*****
-****/
 
 void MainWindow::openSession()
 {
@@ -540,10 +512,6 @@ void MainWindow::openHelp() const
 {
     QDesktopServices::openUrl(QUrl{ QString::fromStdString(tr::app::help_url()) });
 }
-
-/****
-*****
-****/
 
 void MainWindow::setShuttingDown(QString const& message)
 {
@@ -832,8 +800,6 @@ void MainWindow::refreshIcons()
     set_icon(ui_.action_Statistics, icons::Type::Statistics);
     set_icon(ui_.action_Verify, icons::Type::VerifyTorrent);
 
-    // network icons
-
     auto network_pixmap = [](icons::Type type) {
         auto constexpr Size = QSize{ 16, 16 };
         return icons::icon(type).pixmap(Size);
@@ -844,10 +810,6 @@ void MainWindow::refreshIcons()
     pixmap_network_transmit_receive_ = network_pixmap(icons::Type::NetworkTransmitReceive);
     pixmap_network_error_ = network_pixmap(icons::Type::NetworkError);
 }
-
-/**
-***
-**/
 
 tr::app::TorrentList::Ids MainWindow::getSelectedTorrents() const
 {
@@ -915,18 +877,10 @@ void MainWindow::runTorrentAction(tr::app::TorrentAction const action)
     tr::app::run_torrent_action(session_, action, getSelectedTorrents(), time(nullptr), run_in_client);
 }
 
-/**
-***
-**/
-
 void MainWindow::onStatsModeChanged(QAction const* action)
 {
     prefs_.set(TR_KEY_statusbar_stats, action->property(StatsModeKey).value<StatsMode>());
 }
-
-/**
-***
-**/
 
 void MainWindow::toggleSpeedMode()
 {
@@ -936,16 +890,10 @@ void MainWindow::toggleSpeedMode()
     alt_speed_action_->setChecked(checked);
 }
 
-/**
-***
-**/
-
 void MainWindow::presentWindow(QString const& activation_token)
 {
     if (!activation_token.isEmpty()) {
-        // Where the Wayland backend looks for the token when activateWindow() runs.
-        // It consumes and clears the variable. Other platforms leave it, and a token
-        // is single-use, so nothing later can spend it twice.
+        // the Wayland backend consumes this in activateWindow(); elsewhere a stale single-use token is harmless
         qputenv("XDG_ACTIVATION_TOKEN", activation_token.toUtf8());
     }
 
@@ -1059,9 +1007,7 @@ void MainWindow::refreshPref(tr_quark const key)
 
     case TR_KEY_main_window_is_maximized:
         if (prefs_.get<bool>(key)) {
-            // Set the state rather than calling showMaximized() so a window
-            // that is hidden (e.g. started minimized to tray) stays hidden
-            // until it is explicitly shown.
+            // not showMaximized(), so a hidden window, e.g. one started minimized to tray, stays hidden
             setWindowState(windowState() | Qt::WindowMaximized);
         }
         break;
@@ -1095,10 +1041,6 @@ void MainWindow::refreshPref(tr_quark const key)
         break;
     }
 }
-
-/***
-****
-***/
 
 void MainWindow::newTorrent()
 {
@@ -1263,10 +1205,6 @@ void MainWindow::removeTorrents(tr::app::TorrentList::Ids ids, bool const delete
     }
 }
 
-/***
-****
-***/
-
 void MainWindow::updateNetworkLabel()
 {
     using Status = tr::app::Session::ConnectionStatus;
@@ -1322,10 +1260,6 @@ void MainWindow::onNetworkResponse()
     updateNetworkLabel();
 }
 
-/***
-****
-***/
-
 void MainWindow::dragEnterEvent(QDragEnterEvent* event)
 {
     QMimeData const* mime = event->mimeData();
@@ -1377,10 +1311,6 @@ bool MainWindow::event(QEvent* e)
 
     return QMainWindow::event(e);
 }
-
-/***
-****
-***/
 
 void MainWindow::closeEvent(QCloseEvent* const event)
 {

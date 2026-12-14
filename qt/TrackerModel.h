@@ -16,7 +16,6 @@
 
 Q_DECLARE_METATYPE(tr::app::TrackerStat)
 
-// The rows of a `TrackerRows`, which it follows
 class TrackerModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -27,7 +26,6 @@ public:
 
     explicit TrackerModel(tr::app::TrackerRows& rows, QObject* parent = nullptr);
 
-    // QAbstractItemModel
     [[nodiscard]] int rowCount(QModelIndex const& parent = QModelIndex{}) const override;
     [[nodiscard]] QVariant data(QModelIndex const& index, int role = Qt::DisplayRole) const override;
 
