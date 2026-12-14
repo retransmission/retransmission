@@ -89,8 +89,7 @@ bool tr_sys_path_is_relative(std::string_view path)
 
 bool tr_sys_path_exists(std::string_view const path)
 {
-    auto ec = std::error_code{};
-    return std::filesystem::exists(tr_u8path(path), ec);
+    return tr_sys_path_get_info(path).has_value();
 }
 
 bool tr_sys_path_is_same(std::string_view path1, std::string_view path2, tr_error* error)

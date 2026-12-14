@@ -5,10 +5,12 @@
 
 #include <algorithm>
 #include <cctype> // for isalpha()
+#include <climits> // INT_MAX
+#include <cstddef> // std::ptrdiff_t
 #include <cstring>
 #include <ctime>
 #include <functional>
-#include <iterator> // for std::back_inserter
+#include <iterator> // for std::distance
 #include <optional>
 #include <ranges>
 #include <string>
@@ -24,6 +26,7 @@
 #include "libtransmission/file.h"
 #include "libtransmission/string-utils.h"
 #include "libtransmission/tr-assert.h"
+#include "libtransmission/tr-strbuf.h"
 #include "libtransmission/types.h"
 
 using namespace std::literals;
@@ -131,47 +134,53 @@ bool is_valid_path(std::string_view path)
     return path.find_first_of(R"(<>:"|?*)"sv) == std::string_view::npos;
 }
 
-[[nodiscard]] auto path_to_fixed_native_path(std::string_view const path)
-{
-    auto wide_path = tr_win32_utf8_to_native(path);
-
-    // convert '/' to '\'
-    static auto constexpr Convert = [](wchar_t wch) {
-        return wch == L'/' ? L'\\' : wch;
-    };
-    std::ranges::transform(wide_path, std::begin(wide_path), Convert);
-
-    // squash multiple consecutive separators into one to avoid ERROR_INVALID_NAME
-    static auto constexpr Equal = [](wchar_t a, wchar_t b) {
-        return a == b && a == L'\\';
-    };
-    auto const tmp = wide_path;
-    wide_path.clear();
-    std::ranges::unique_copy(tmp, std::back_inserter(wide_path), Equal);
-
-    return wide_path;
-}
+using wide_pathbuf = tr_strbuf<wchar_t, 1024>;
 
 /* Extending maximum path length limit up to ~32K. See "Naming Files, Paths, and Namespaces"
    https://msdn.microsoft.com/en-us/library/windows/desktop/aa365247.aspx for more info */
-[[nodiscard]] auto path_to_native_path(std::string_view path)
+[[nodiscard]] wide_pathbuf path_to_native_path(std::string_view path)
 {
+    auto wide_path = wide_pathbuf{};
+
+    auto prefix = std::wstring_view{};
     if (auto const unc_prefix = is_utf8_unc_path(path)) {
         // UNC path: "\\server\share" -> "\\?\UNC\server\share"
-        path.remove_prefix(unc_prefix->size()); // remove path's UNC prefix
-        auto wide_path = path_to_fixed_native_path(path);
-        wide_path.insert(0, NativeUncPathPrefix);
-        return wide_path;
-    }
-
-    if (!tr_sys_path_is_relative(path)) {
+        path.remove_prefix(unc_prefix->size());
+        prefix = NativeUncPathPrefix;
+    } else if (!tr_sys_path_is_relative(path)) {
         // local path: "C:" -> "\\?\C:"
-        auto wide_path = path_to_fixed_native_path(path);
-        wide_path.insert(0, NativeLocalPathPrefix);
+        prefix = NativeLocalPathPrefix;
+    }
+
+    // MultiByteToWideChar() takes an int length and rejects an empty string
+    if (std::empty(path) || std::size(path) > static_cast<size_t>(INT_MAX)) {
+        SetLastError(ERROR_INVALID_PARAMETER);
         return wide_path;
     }
 
-    return path_to_fixed_native_path(path);
+    auto const prefix_len = std::size(prefix);
+    auto const path_len = static_cast<int>(std::size(path));
+    wide_path.resize(prefix_len + std::size(path));
+    std::ranges::copy(prefix, std::begin(wide_path));
+
+    // A UTF-8 byte sequence of length N always decodes to at most N UTF-16 code units.
+    auto const
+        wide_len = MultiByteToWideChar(CP_UTF8, 0, std::data(path), path_len, std::data(wide_path) + prefix_len, path_len);
+    if (wide_len <= 0) {
+        wide_path.clear();
+        return wide_path;
+    }
+
+    // convert '/' to '\' and squash consecutive separators to avoid ERROR_INVALID_NAME
+    auto const body_begin = std::begin(wide_path) + static_cast<std::ptrdiff_t>(prefix_len);
+    auto const body_end = body_begin + wide_len;
+    std::ranges::replace(body_begin, body_end, L'/', L'\\');
+    auto const unique_end = std::ranges::unique(body_begin, body_end, [](wchar_t const a, wchar_t const b) {
+                                return a == L'\\' && b == L'\\';
+                            }).begin();
+    wide_path.resize(static_cast<size_t>(std::distance(std::begin(wide_path), unique_end)));
+
+    return wide_path;
 }
 
 [[nodiscard]] tr_sys_file_t open_file(
@@ -302,12 +311,14 @@ void create_temp_path(char* path_template, CallbackT const& callback, tr_error* 
 // Symlinks and junctions are links; other reparse points, such as
 // cloud-file placeholders, are not. An unreadable tag counts as a link,
 // so a junction is never followed.
-[[nodiscard]] bool is_link_reparse_point(std::wstring wide_path)
+//
+// Trims `wide_path`'s trailing separators in place.
+[[nodiscard]] bool is_link_reparse_point(wide_pathbuf& wide_path)
 {
     // https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-findfirstfilew
     // "An attempt to open a search with a trailing backslash always fails."
-    if (auto const pos = wide_path.find_last_not_of(L'\\'); pos != std::wstring::npos) {
-        wide_path.erase(pos + 1);
+    if (auto const pos = wide_path.sv().find_last_not_of(L'\\'); pos != std::wstring_view::npos) {
+        wide_path.resize(pos + 1);
     }
 
     auto data = WIN32_FIND_DATAW{};
@@ -325,7 +336,7 @@ void create_temp_path(char* path_template, CallbackT const& callback, tr_error* 
 
 std::optional<tr_sys_path_info> tr_sys_path_get_info(std::string_view const path, int const flags, tr_error* const error)
 {
-    auto const wide_path = path_to_native_path(path);
+    auto wide_path = path_to_native_path(path);
 
     auto attributes = WIN32_FILE_ATTRIBUTE_DATA{};
     if (std::empty(wide_path) || !to_bool(GetFileAttributesExW(wide_path.c_str(), GetFileExInfoStandard, &attributes))) {

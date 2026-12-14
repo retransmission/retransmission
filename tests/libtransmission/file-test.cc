@@ -348,14 +348,28 @@ TEST_F(FileTest, pathExists)
     auto const path1 = tr_pathbuf{ test_dir, "/a"sv };
     auto const path2 = tr_pathbuf{ test_dir, "/b"sv };
 
-    // Non-existent file does not exist
+    // Empty path does not exist
+    EXPECT_FALSE(tr_sys_path_exists(""sv));
+
+    // Non-existent file and missing parent do not exist
     EXPECT_FALSE(tr_sys_path_exists(path1));
+    EXPECT_FALSE(tr_sys_path_exists(tr_pathbuf{ test_dir, "/missing/child"sv }));
 
     // Create file and see that it exists
     createFileWithContents(path1, "test");
     EXPECT_TRUE(tr_sys_path_exists(path1));
 
+    // Regular file used as a directory prefix does not exist
+    EXPECT_FALSE(tr_sys_path_exists(tr_pathbuf{ path1, "/child"sv }));
+
     tr_sys_path_remove(path1);
+
+    // UTF-8 path
+    auto const utf8_path = tr_pathbuf{ test_dir, "/caf\xC3\xA9_\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E"sv };
+    EXPECT_FALSE(tr_sys_path_exists(utf8_path));
+    createFileWithContents(utf8_path, "test");
+    EXPECT_TRUE(tr_sys_path_exists(utf8_path));
+    tr_sys_path_remove(utf8_path);
 
     // Create directory and see that it exists
     tr_sys_dir_create(path1, 0, 0777);
@@ -371,6 +385,13 @@ TEST_F(FileTest, pathExists)
         createFileWithContents(path2, "test");
         EXPECT_TRUE(tr_sys_path_exists(path1));
 
+        tr_sys_path_remove(path2);
+        tr_sys_path_remove(path1);
+
+        // Symlink loop does not exist
+        EXPECT_TRUE(createSymlink(path1.c_str(), path2.c_str(), false));
+        EXPECT_TRUE(createSymlink(path2.c_str(), path1.c_str(), false));
+        EXPECT_FALSE(tr_sys_path_exists(path1));
         tr_sys_path_remove(path2);
         tr_sys_path_remove(path1);
 
