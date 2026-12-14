@@ -23,4 +23,8 @@ TEST_F(UtilsTest, mimeTypes)
     EXPECT_EQ("video/x-msvideo"sv, tr_get_mime_type_for_filename(".avi"sv));
     EXPECT_EQ("video/x-msvideo"sv, tr_get_mime_type_for_filename("/path/to/FILENAME.AVI"sv));
     EXPECT_EQ("application/octet-stream"sv, tr_get_mime_type_for_filename("music.ajoijfeisfe"sv));
+
+    // a digit sorts before an underscore
+    EXPECT_EQ("application/x-authorware-bin"sv, tr_get_mime_type_for_filename("file.x32"sv));
+    EXPECT_EQ("model/vnd.parasolid.transmit.binary"sv, tr_get_mime_type_for_filename("file.x_b"sv));
 }
