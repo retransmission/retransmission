@@ -454,6 +454,9 @@ public:
     static auto constexpr MaxRedirects = long{ 10 };
     static auto constexpr MaxCachedConnections = static_cast<long>(MaxTotalConnections);
     static auto constexpr MaxlifetimeConn = long{ 24 * 60 * 60 }; // default since curl 8.17.0, disabled by default before
+#ifdef _WIN32
+    static long constexpr NativeCa = CURLSSLOPT_NATIVE_CA; // int before curl 8.15, long from 8.15 on
+#endif
 
     bool const curl_verbose = tr_env_key_exists("TR_CURL_VERBOSE");
     bool const curl_ssl_verify = !tr_env_key_exists("TR_CURL_SSL_NO_VERIFY");
@@ -656,7 +659,7 @@ public:
 #ifdef _WIN32
             // Windows keeps its CAs in the system cert stores, which TLS backends such as OpenSSL do not read unasked.
             // Not set on other platforms: libcurl never caches a CA store built with CURLSSLOPT_NATIVE_CA.
-            (void)curl_easy_setopt(e, CURLOPT_SSL_OPTIONS, long{ CURLSSLOPT_NATIVE_CA });
+            (void)curl_easy_setopt(e, CURLOPT_SSL_OPTIONS, NativeCa);
 #endif
         }
 
@@ -672,7 +675,7 @@ public:
             }
 
 #ifdef _WIN32
-            (void)curl_easy_setopt(e, CURLOPT_PROXY_SSL_OPTIONS, long{ CURLSSLOPT_NATIVE_CA });
+            (void)curl_easy_setopt(e, CURLOPT_PROXY_SSL_OPTIONS, NativeCa);
 #endif
         }
 
