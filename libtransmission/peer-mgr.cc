@@ -902,8 +902,7 @@ public:
     }
 
     // Whether peer_requesters and webseed_requesters match a full scan of
-    // the requesters' bitfields. O(blocks * requesters): for debug builds
-    // and tests only.
+    // the requesters' bitfields. O(blocks * requesters), so for tests only.
     [[nodiscard]] bool requester_counts_match() const
     {
         auto const n_blocks = tor->block_count();
@@ -2870,7 +2869,6 @@ void tr_peerMgr::reconnect_pulse()
     auto bad_peers_buf = bad_peers_t{};
     for (auto const* const tor : torrents_) {
         auto* const swarm = tor->swarm;
-        TR_ASSERT(swarm->requester_counts_match());
 
         if (!swarm->is_running) {
             swarm->remove_all_peers();
