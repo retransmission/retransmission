@@ -7,6 +7,7 @@
 #include <locale>
 #include <string_view>
 #include <type_traits>
+#include <utility> // std::declval, which fmt/base.h uses but does not include
 
 #include <fmt/format.h>
 
