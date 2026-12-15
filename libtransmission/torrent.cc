@@ -1715,9 +1715,10 @@ void tr_torrentStartNow(tr_torrent* tor)
 class tr_torrent::VerifyMediator final : public tr_verifier::Mediator
 {
 public:
-    explicit VerifyMediator(tr_torrent* const tor, bool const has_local_data)
+    VerifyMediator(tr_torrent* const tor, bool const has_local_data, std::vector<time_t> mtimes)
         : tor_{ tor }
         , has_local_data_{ has_local_data }
+        , mtimes_{ std::move(mtimes) }
     {
     }
 
@@ -1732,6 +1733,7 @@ public:
 private:
     tr_torrent* const tor_;
     bool const has_local_data_;
+    std::vector<time_t> mtimes_;
     std::optional<time_t> time_started_;
 };
 
@@ -1782,7 +1784,7 @@ void tr_torrent::queue_verify(bool const new_torrent, bool const run_added_scrip
         session->local_data.close_torrent(tor->id());
         session->local_data.find_files(
             tor->id(),
-            !look_for_seed,
+            false,
             [session, token, look_for_seed, added_script](tr_torrent_id_t const id, auto const found) {
                 auto* const torrent = session->torrents().get(id);
                 if (torrent != nullptr) {
@@ -1800,22 +1802,33 @@ void tr_torrent::queue_verify(bool const new_torrent, bool const run_added_scrip
                     looks_complete = found_file && !found_file->is_partial && found_file->size == torrent->file_size(file) &&
                         found_file->last_modified_at < torrent->date_added_;
                 }
+
+                // the files' mtimes from before the check reads them
+                auto mtimes = std::vector<time_t>(torrent->file_count());
+                for (size_t file = 0, n_files = std::min(std::size(found), std::size(mtimes)); file < n_files; ++file) {
+                    mtimes[file] = found[file] ? found[file]->last_modified_at : 0;
+                }
+
                 if (looks_complete) {
-                    torrent->check_new_seed(token);
+                    torrent->check_new_seed(token, std::move(mtimes));
                     return;
                 }
 
-                torrent->start_verifier(std::ranges::any_of(found, [](auto const& file) { return file.has_value(); }));
+                auto const has_local_data = std::ranges::any_of(found, [](auto const& file) { return file.has_value(); });
+                torrent->start_verifier(has_local_data, std::move(mtimes));
             });
     });
 }
 
-void tr_torrent::check_new_seed(uint64_t const token) const
+void tr_torrent::check_new_seed(uint64_t const token, std::vector<time_t> mtimes) const
 {
     session->local_data.test_piece(
         id(),
         0U,
-        [session = session, token](tr_torrent_id_t const id, tr_piece_index_t const piece, tr_error const&, auto const hash) {
+        [session = session,
+         token,
+         mtimes = std::move(
+             mtimes)](tr_torrent_id_t const id, tr_piece_index_t const piece, tr_error const&, auto const hash) mutable {
             auto* const tor = session->torrents().get(id);
             if (tor == nullptr || tor->is_deleting_ || tor->verify_token_ != token) {
                 return;
@@ -1827,12 +1840,13 @@ void tr_torrent::check_new_seed(uint64_t const token) const
             tor->set_dirty();
             tor->checked_pieces_.set(piece, checked);
             if (!checked) {
-                tor->start_verifier(true);
+                tor->start_verifier(true, std::move(mtimes));
                 return;
             }
 
             tor->set_verify_state(VerifyState::None);
             tor->completion_.set_has_all();
+            tor->file_mtimes_ = std::move(mtimes);
             tor->recheck_completeness();
             tor->date_done_ = tor->date_added_; // Must be after recheck_completeness()
             session->verify_done_(id);
@@ -1843,7 +1857,7 @@ void tr_torrent::check_new_seed(uint64_t const token) const
         });
 }
 
-void tr_torrent::start_verifier(bool const has_local_data)
+void tr_torrent::start_verifier(bool const has_local_data, std::vector<time_t> mtimes)
 {
     if (did_files_disappear(this, has_local_data)) {
         error().set_local_error(
@@ -1856,7 +1870,10 @@ void tr_torrent::start_verifier(bool const has_local_data)
     hash_tokens_.clear();
     blocks_awaiting_hash_.clear();
     cancel_piece_checks();
-    session->verifier().add(std::make_unique<VerifyMediator>(this, has_local_data), get_priority(), has_local_data);
+    session->verifier().add(
+        std::make_unique<VerifyMediator>(this, has_local_data, std::move(mtimes)),
+        get_priority(),
+        has_local_data);
 }
 
 void tr_torrent::cancel_verify()
@@ -1944,6 +1961,10 @@ void tr_torrent::VerifyMediator::on_verify_done(bool const aborted)
     if (aborted || tor_->is_deleting_) {
         return;
     }
+
+    // every piece is checked against the files as of these mtimes
+    tor_->file_mtimes_ = std::move(mtimes_);
+    tor_->set_dirty();
 
     auto finish = [session = tor_->session](tr_torrent_id_t const id) {
         auto* const tor = session->torrents().get(id);
@@ -2428,10 +2449,10 @@ void tr_torrent::on_file_completed(tr_file_index_t const file) const
     // Close the file and strip its `.part` suffix off the session thread.
     // The per-file barrier lets IO on the torrent's other files keep flowing,
     // and records the file's mtime only once the handle is closed and renamed.
-    session->local_data.close_file(
+    session->local_data.close_completed_file(
         id(),
         file,
-        [session = this->session, file](tr_torrent_id_t const tor_id) {
+        [session = this->session, file](tr_torrent_id_t const tor_id, time_t const mtime) {
             auto* const tor = session->torrents().get(tor_id);
             if (tor == nullptr || tor->is_deleting_) {
                 return;
@@ -2439,9 +2460,9 @@ void tr_torrent::on_file_completed(tr_file_index_t const file) const
 
             // Now that the file is complete, closed, and renamed, start watching
             // its mtime timestamp for changes to know if we need to reverify pieces.
-            tor->file_mtimes_[file] = tr_time();
-        },
-        true);
+            tor->file_mtimes_[file] = mtime;
+            tor->set_dirty();
+        });
 }
 
 void tr_torrent::on_piece_completed(tr_piece_index_t const piece)
