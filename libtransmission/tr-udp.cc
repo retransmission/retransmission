@@ -228,21 +228,20 @@ auto constexpr ReceiveStampType = SCM_TIMESTAMP;
 using ReceiveStamp = timeval;
 #endif
 
-// Has the kernel stamp each datagram with the time it arrived, for µTP's delay samples. Only
-// read_datagrams()'s recvmmsg() loop reads the stamps; other reads use the time of the read. On
-// Linux, turning it on for any socket makes the kernel read the wall clock for every packet the
-// host receives, not only ours (netstamp_needed_key).
+// Has the kernel stamp each datagram with the time it arrived, for µTP's delay samples; reads
+// without the stamps use the time of the read. On Linux, turning it on for any socket makes the
+// kernel read the wall clock for every packet the host receives, not only ours (netstamp_needed_key).
 void enable_receive_timestamps([[maybe_unused]] tr_socket_t const sock, [[maybe_unused]] bool const utp)
 {
-#if defined(TR_RECEIVE_STAMPS) && defined(HAVE_RECVMMSG)
-    if (utp && has_recvmmsg()) {
+#ifdef TR_RECEIVE_STAMPS
+    if (utp) {
         int const on = 1;
         (void)setsockopt(sock, SOL_SOCKET, ReceiveStampOption, &on, sizeof(on));
     }
 #endif
 }
 
-#ifdef HAVE_RECVMMSG
+#ifndef _WIN32
 // Turns the kernel's receive timestamps, which are wall-clock time, into times on
 // tr_utp_now_us()'s monotonic clock, with one reading of each clock per batch.
 //
@@ -357,7 +356,7 @@ bool handle_read(
 }
 #endif
 
-// Reads every pending datagram, one per recvfrom() call; returns true if any was a µTP packet.
+// Reads every pending datagram, one per call; returns true if any was a µTP packet.
 bool read_datagrams_one_at_a_time(evutil_socket_t const s, tr_session* const session)
 {
     // On the heap: see the recvmmsg() version of read_datagrams()
@@ -367,20 +366,37 @@ bool read_datagrams_one_at_a_time(evutil_socket_t const s, tr_session* const ses
 
     for (;;) {
         auto from = sockaddr_storage{};
-        auto fromlen = socklen_t{ sizeof(from) };
         auto* const from_sa = reinterpret_cast<sockaddr*>(&from);
+#ifdef _WIN32
+        auto fromlen = socklen_t{ sizeof(from) };
         auto const n_read = recvfrom(s, reinterpret_cast<char*>(std::data(buf)), std::size(buf) - 1, 0, from_sa, &fromlen);
         if (n_read <= 0) {
             return got_utp_packet;
         }
+        auto const received_us = tr_utp_now_us();
+#else
+        auto iov = iovec{ .iov_base = std::data(buf), .iov_len = std::size(buf) - 1U };
+        alignas(cmsghdr) auto control = std::array<unsigned char, ReadControlSize>{};
+        auto msg = msghdr{};
+        msg.msg_name = &from;
+        msg.msg_namelen = sizeof(from);
+        msg.msg_iov = &iov;
+        msg.msg_iovlen = 1U;
+        msg.msg_control = std::data(control);
+        msg.msg_controllen = std::size(control);
+        auto const n_read = recvmsg(s, &msg, 0);
+        if (n_read <= 0) {
+            // EAGAIN: see ReceiveClock. POSIX lets EWOULDBLOCK differ; Linux, macOS and the BSDs do not.
+            if (n_read < 0 && sockerrno == EAGAIN) {
+                ReceiveClock{ s }.socket_emptied();
+            }
+            return got_utp_packet;
+        }
+        auto const fromlen = msg.msg_namelen;
+        auto const received_us = ReceiveClock{ s }.at(msg);
+#endif
 
-        got_utp_packet |= handle_packet(
-            session,
-            std::data(buf),
-            static_cast<size_t>(n_read),
-            from_sa,
-            fromlen,
-            tr_utp_now_us());
+        got_utp_packet |= handle_packet(session, std::data(buf), static_cast<size_t>(n_read), from_sa, fromlen, received_us);
     }
 }
 
