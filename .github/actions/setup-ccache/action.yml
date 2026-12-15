@@ -47,7 +47,7 @@ runs:
         INPUTS_MAX_SIZE: ${{ inputs.max-size }}
     - name: Restore ccache
       if: ${{ inputs.in-container == 'true' }}
-      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ env.CCACHE_DIR }}
         key: ccache-${{ env.CCACHE_KEY }}-
@@ -97,7 +97,7 @@ runs:
         tar -xzf "$tarball" -C "$RUNNER_TEMP"
         echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
     - if: ${{ inputs.in-container != 'true' }}
-      uses: hendrikmuhs/ccache-action@d62db5f07c26379fc4b4e0916f098a92573c3b03 # v1.2.23
+      uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2.27
       with:
         key: ${{ env.CCACHE_KEY }}
         max-size: ${{ inputs.max-size }}
