@@ -4,6 +4,7 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
+#include <array>
 #include <cstddef> // size_t
 #include <cstdint>
 #include <memory>
@@ -13,6 +14,15 @@
 #include <utility>
 #include <vector>
 
+#ifdef _WIN32
+#include <ws2tcpip.h>
+#else
+#include <netinet/in.h>
+#include <sys/socket.h>
+#endif
+
+#include <event2/util.h>
+
 #include <gtest/gtest.h>
 
 #include <libtransmission/transmission.h>
@@ -20,12 +30,14 @@
 #include <libtransmission/crypto-utils.h>
 #include <libtransmission/net.h>
 #include <libtransmission/peer-mgr.h>
+#include <libtransmission/peer-socket-tcp.h>
 #include <libtransmission/peer-socket.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/torrent-builder.h>
 #include <libtransmission/torrent.h>
 #include <libtransmission/tr-strbuf.h>
 #include <libtransmission/types.h>
+#include <libtransmission/utils.h> // tr_time()
 #include <libtransmission/variant.h>
 
 #include "test-fixtures.h"
@@ -91,12 +103,12 @@ protected:
 class PeerMgrTest : public SessionTest
 {
 protected:
-    void SetUp() override
+    void TearDown() override
     {
-        SessionTest::SetUp();
-
-        // The tests read the list of dials. Nothing is to be dialed.
-        blockingRunInSessionThread([this] { tr::detail::tr_peerMgrStopBandwidthTimer(peerManager()); });
+        for (auto const sock : remote_sockets_) {
+            evutil_closesocket(sock);
+        }
+        SessionTest::TearDown();
     }
 
     // Starts a one-block torrent of zeroes that has no trackers.
@@ -138,24 +150,103 @@ protected:
         return { *tr_address::from_string("192.0.2.1"), tr_port::from_host(next_port_++) };
     }
 
-    // Tells `tor` about `n` peers that nobody has dialed.
-    void addPeers(tr_torrent* const tor, size_t const n)
+    // Tells `tor` about `n` peers that nobody has dialed. Returns their addresses.
+    // Nobody will dial them: the tests read the list of dials, so this stops the pulse that dials them.
+    std::vector<tr_socket_address> addPeers(tr_torrent* const tor, size_t const n)
     {
         auto pex = std::vector<tr_pex>{};
         std::ranges::generate_n(std::back_inserter(pex), n, [this] { return tr_pex{ nextAddress() }; });
-        blockingRunInSessionThread(
-            [tor, &pex] { EXPECT_EQ(std::size(pex), tr_peerMgrAddPex(tor, TR_PEER_FROM_TRACKER, pex)); });
+        blockingRunInSessionThread([this, tor, &pex] {
+            tr::detail::tr_peerMgrStopBandwidthTimer(peerManager());
+            EXPECT_EQ(std::size(pex), tr_peerMgrAddPex(tor, TR_PEER_FROM_TRACKER, pex));
+        });
+
+        auto addresses = std::vector<tr_socket_address>{};
+        std::ranges::transform(pex, std::back_inserter(addresses), &tr_pex::socket_address);
+        return addresses;
+    }
+
+    [[nodiscard]] static size_t peerCount(tr_torrent const* const tor)
+    {
+        return std::size(tr_peerMgrPeerStats(tor));
+    }
+
+    // Connects a peer that has no pieces to `tor`. Returns the peer's end of the connection.
+    [[nodiscard]] evutil_socket_t connectPeer(tr_torrent const* const tor)
+    {
+        auto const n_peers = peerCount(tor);
+
+        auto sockets = std::array<evutil_socket_t, 2>{};
+        EXPECT_EQ(0, evutil_socketpair(TR_IF_WIN32(AF_INET, AF_UNIX), SOCK_STREAM, 0, std::data(sockets)));
+        EXPECT_EQ(0, evutil_make_socket_nonblocking(sockets[0]));
+        EXPECT_EQ(0, evutil_make_socket_nonblocking(sockets[1]));
+        auto const remote = sockets[1];
+        remote_sockets_.push_back(remote);
+
+        auto handshake = std::string{ "\023BitTorrent protocol" };
+        handshake.append(8U, '\0');
+        auto const& hash = tor->info_hash();
+        handshake.append(reinterpret_cast<char const*>(std::data(hash)), std::size(hash));
+        handshake.append("-TEST00-000000000000");
+        sendFromPeer(remote, handshake);
+
+        blockingRunInSessionThread([this, fd = sockets[0]] {
+            auto const address = tr_socket_address{ *tr_address::from_string("127.0.0.1"), tr_port::from_host(next_port_++) };
+            tr_peerMgrAddIncoming(peerManager(), tr_peer_socket_tcp::create(*session_, address, static_cast<tr_socket_t>(fd)));
+        });
+        EXPECT_TRUE(waitForInSessionThread([tor, n_peers] { return peerCount(tor) == n_peers + 1U; }, MaxWaitMsec));
+        return remote;
+    }
+
+    // Listens on a loopback TCP port for connections that it will never answer.
+    [[nodiscard]] std::pair<evutil_socket_t, tr_socket_address> listenOnLoopback()
+    {
+        auto const fd = socket(AF_INET, SOCK_STREAM, 0);
+        remote_sockets_.push_back(fd);
+        auto sin = sockaddr_in{};
+        sin.sin_family = AF_INET;
+        sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        auto* const sa = reinterpret_cast<sockaddr*>(&sin);
+        auto len = socklen_t{ sizeof(sin) };
+        EXPECT_EQ(0, bind(fd, sa, len));
+        EXPECT_EQ(0, listen(fd, 8));
+        EXPECT_EQ(0, getsockname(fd, sa, &len));
+        EXPECT_EQ(0, evutil_make_socket_nonblocking(fd));
+        return { fd, *tr_socket_address::from_sockaddr(sa) };
+    }
+
+    // Takes the connections waiting at `listener`. Returns how many there were.
+    [[nodiscard]] size_t acceptAll(evutil_socket_t const listener)
+    {
+        auto n = size_t{};
+        for (;;) {
+            auto const fd = accept(listener, nullptr, nullptr);
+            if (fd == EVUTIL_INVALID_SOCKET) {
+                return n;
+            }
+            remote_sockets_.push_back(fd);
+            ++n;
+        }
+    }
+
+    static void sendFromPeer(evutil_socket_t const remote, std::string_view const bytes)
+    {
+        EXPECT_EQ(static_cast<int>(std::size(bytes)), send(remote, std::data(bytes), std::size(bytes), 0));
+    }
+
+    // The dials a new list holds, the first to be dialed first.
+    [[nodiscard]] std::vector<std::pair<tr_torrent_id_t, tr_socket_address>> dialList()
+    {
+        auto list = std::vector<std::pair<tr_torrent_id_t, tr_socket_address>>{};
+        blockingRunInSessionThread([this, &list] { list = tr::detail::tr_peerMgrOutboundCandidates(peerManager()); });
+        return list;
     }
 
     // The torrent of each dial a new list holds, the first to be dialed first.
     [[nodiscard]] std::vector<tr_torrent_id_t> dialOrder()
     {
         auto ids = std::vector<tr_torrent_id_t>{};
-        blockingRunInSessionThread([this, &ids] {
-            std::ranges::copy(
-                std::views::keys(tr::detail::tr_peerMgrOutboundCandidates(peerManager())),
-                std::back_inserter(ids));
-        });
+        std::ranges::copy(std::views::keys(dialList()), std::back_inserter(ids));
         return ids;
     }
 
@@ -171,6 +262,20 @@ protected:
 
 private:
     uint16_t next_port_ = 1024U;
+
+    // the test's sockets, closed when it ends
+    std::vector<evutil_socket_t> remote_sockets_;
+};
+
+// A session whose dials go out over TCP, so that one to a listening port connects at once.
+class PeerMgrTcpTest : public PeerMgrTest
+{
+protected:
+    void SetUp() override
+    {
+        settings().insert_or_assign(TR_KEY_utp_enabled, false);
+        PeerMgrTest::SetUp();
+    }
 };
 
 TEST_F(PeerMgrTest, downloadsAreDialedFirst)
@@ -253,6 +358,73 @@ TEST_F(PeerMgrTest, seedsLeaveSocketsForIncomingPeers)
 
     sockets.pop_back();
     EXPECT_EQ(dials({ { download, 2U }, { seed, ListSize - 2U } }), dialOrder());
+}
+
+TEST_F(PeerMgrTest, torrentIsDialedForNoMorePeersThanItHasFreeSlots)
+{
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    blockingRunInSessionThread([download] { tr_torrentSetPeerLimit(download, 3U); });
+    std::ignore = connectPeer(download);
+    addPeers(download, 5U);
+
+    EXPECT_EQ(dials({ { download, 2U } }), dialOrder());
+}
+
+TEST_F(PeerMgrTest, holePunchRetryIsDialedAheadOfUntriedPeers)
+{
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    auto const addresses = addPeers(download, 3U);
+    auto const& punched = addresses[1];
+
+    // what a hole punch that didn't connect leaves behind
+    blockingRunInSessionThread([download, &punched] {
+        auto const info = tr::detail::tr_peerMgrKnownPeer(download, punched);
+        ASSERT_TRUE(info);
+        info->on_holepunch_attempt();
+        info->on_fruitless_connection();
+        info->set_connection_attempt_time(tr_time());
+    });
+    auto list = dialList();
+    ASSERT_FALSE(std::empty(list));
+    EXPECT_EQ(punched, list.front().second);
+
+    // The retry is also the one dial that a torrent with one free slot gets.
+    blockingRunInSessionThread([download] { tr_torrentSetPeerLimit(download, 1U); });
+    list = dialList();
+    ASSERT_EQ(1U, std::size(list));
+    EXPECT_EQ(punched, list.front().second);
+}
+
+TEST_F(PeerMgrTcpTest, dialsInFlightTakeATorrentsFreeSlots)
+{
+    static auto constexpr Slots = uint16_t{ 2U };
+
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    blockingRunInSessionThread([download] { tr_torrentSetPeerLimit(download, Slots); });
+
+    // Twice as many peers as slots. Each takes a connection and never answers its handshake.
+    auto listeners = std::vector<evutil_socket_t>{};
+    auto pex = std::vector<tr_pex>{};
+    for (auto i = 0U; i < 2U * Slots; ++i) {
+        auto const [listener, address] = listenOnLoopback();
+        listeners.push_back(listener);
+        pex.emplace_back(address);
+    }
+    blockingRunInSessionThread(
+        [download, &pex] { EXPECT_EQ(std::size(pex), tr_peerMgrAddPex(download, TR_PEER_FROM_LPD, pex)); });
+
+    auto n_dialed = size_t{};
+    auto const count_dials = [this, &listeners, &n_dialed] {
+        for (auto const listener : listeners) {
+            n_dialed += acceptAll(listener);
+        }
+        return n_dialed;
+    };
+    EXPECT_TRUE(waitFor([&count_dials] { return count_dials() >= Slots; }, MaxWaitMsec));
+
+    // Three more of the peer manager's pulses dial nobody else.
+    EXPECT_FALSE(waitFor([&count_dials] { return count_dials() > Slots; }, 1500));
+    EXPECT_EQ(dials({}), dialOrder());
 }
 
 } // namespace
