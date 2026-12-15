@@ -46,7 +46,6 @@ public:
 private:
 #if !GTKMM_CHECK_VERSION(4, 0, 0)
     bool matches_all_ = false;
-    bool matches_none_ = false;
 
     sigc::connection signal_changed_tag_;
 #endif

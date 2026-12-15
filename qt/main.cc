@@ -19,12 +19,12 @@
 #include <libtransmission-app/app.h>
 #include <libtransmission-app/interop.h>
 #include <libtransmission-app/prefs-form.h>
+#include <libtransmission-app/prefs.h>
 #include <libtransmission-app/startup-coordinator.h>
 
 #include "Application.h"
-#include "Prefs.h"
-#include "RpcClient.h"
 #include "Utils.h"
+#include "VariantHelpers.h"
 
 using namespace std::string_view_literals;
 
@@ -116,7 +116,6 @@ namespace
            "  " MY_NAME " [options...] [[--] torrent files...] [--- Qt options...]";
 }
 
-// The launch's torrent arguments as plain strings, for tr::interop::encode_metainfo_args().
 [[nodiscard]] std::vector<std::string> argumentsOf(QStringList const& filenames)
 {
     auto args = std::vector<std::string>{};
@@ -134,7 +133,6 @@ int tr_main(int argc, char** argv)
 {
     tr::app::init();
 
-    // parse the command-line arguments
     bool minimized = false;
     QString host;
     QString port;
@@ -208,18 +206,15 @@ int tr_main(int argc, char** argv)
         }
     }
 
-    // Resolve the config dir before asking whether a client is already running. The answer
-    // is per config dir, and two clients on different dirs are separate instances,
-    // not duplicates.
+    // before asking for a running client: clients on different config dirs are separate instances
     auto const config_dir_str = tr::interop::launch_config_dir(config_dir.toStdString());
     config_dir = Utils::qstringFromUtf8(config_dir_str);
     auto startup_coordinator = std::make_unique<tr::interop::StartupCoordinator>(
         config_dir_str,
         tr::interop::make_transport(config_dir_str));
-    // -r/-p/-u/-w name a session on another host, which is not this config dir's instance at all.
-    // These are read into prefs further down, past the point a handed-over launch returns from.
-    // `minimized` is not among them. It chooses how our own window opens, which is moot
-    // once another instance takes the launch, and a torrent still belongs in that instance.
+    // -r/-p/-u/-w name a session on another host, not this config dir's instance,
+    // and are read into prefs further down, past where a handed-over launch returns.
+    // `minimized` doesn't count: it's moot once another instance takes the launch.
     auto const standalone = !host.isNull() || !port.isNull() || !username.isNull() || !password.isNull();
 
     auto const intent = tr::interop::intent_of(standalone, !filenames.isEmpty());
@@ -232,7 +227,7 @@ int tr_main(int argc, char** argv)
         return *exit_code;
     }
 
-    auto prefs = Prefs{ config_dir };
+    auto prefs = tr::app::Prefs{ config_dir.toStdString() };
 
     if (!host.isNull()) {
         prefs.set(TR_KEY_remote_session_host, host);
@@ -261,22 +256,16 @@ int tr_main(int argc, char** argv)
         qt_argv.insert(qt_argv.end(), &argv[qt_args_start_idx], &argv[argc]);
     }
 
-    // run the app
     auto qt_argc = static_cast<int>(std::size(qt_argv));
-    auto rpc = RpcClient{};
     auto app = Application{
-        prefs, rpc, std::move(startup_coordinator), minimized, config_dir, filenames, qt_argc, std::data(qt_argv)
+        prefs, std::move(startup_coordinator), minimized, config_dir, filenames, qt_argc, std::data(qt_argv)
     };
-
-    if (app.configDirIsContended()) {
-        return tr::interop::report_config_dir_busy(config_dir_str);
-    }
 
     auto const ret = QApplication::exec();
 
     app.shutdown();
 
-    // A launch that starts its session from the connection dialog only finds out here that the dir is held.
+    // The connection dialog said why no session ran; a launch from a terminal hears it too.
     if (app.configDirIsContended()) {
         return tr::interop::report_config_dir_busy(config_dir_str);
     }

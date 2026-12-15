@@ -85,9 +85,8 @@ auto const BusDriverPath = Glib::ustring{ "/org/freedesktop/DBus" };
     return { std::data(sv), std::size(sv) };
 }
 
-// The first value of a reply, or nothing when the reply is malformed.
-// Throws what the call throws.
-// `timeout_msec` is GDBus's: -1 for its default, which a merely busy client must be given.
+// nothing when the reply is malformed; throws what the call throws
+// `timeout_msec` is GDBus's: -1 for its default, which a merely busy client must be given
 template<typename T>
 [[nodiscard]] std::optional<T> first_value_or_throw(
     Glib::RefPtr<Gio::DBus::Connection> const& connection,
@@ -107,8 +106,7 @@ template<typename T>
         return {};
     }
 
-    // An answer of the wrong type means a client that does not speak this interface.
-    // Report it as no answer at all.
+    // an answer of the wrong type means a client that doesn't speak this interface: no answer
     auto child = Glib::VariantBase{};
     result.get_child(child, 0U);
     if (!child.is_of_type(Glib::Variant<T>::variant_type())) {
@@ -118,7 +116,6 @@ template<typename T>
     return Glib::VariantBase::cast_dynamic<Glib::Variant<T>>(child).get();
 }
 
-// The first value of a reply, or nothing if the call failed.
 template<typename T>
 [[nodiscard]] std::optional<T> first_value(
     Glib::RefPtr<Gio::DBus::Connection> const& connection,
@@ -145,15 +142,13 @@ template<typename T, typename... Args>
     return first_value<T>(connection, BusDriverPath, BusDriverName, method, gtr_variant_tuple(args...), BusDriverName);
 }
 
-// The unique name owning `name`, or empty when nobody does.
-// We ask the bus itself. A recorded name that comes back unowned belongs to a client that
-// has exited, and is not worth a method call's timeout.
+// asks the bus: a recorded name that comes back unowned belongs to a client that
+// has exited, and is not worth a method call's timeout
 [[nodiscard]] Glib::ustring name_owner(Glib::RefPtr<Gio::DBus::Connection> const& connection, Glib::ustring const& name)
 {
     return bus_driver_call<Glib::ustring>(connection, "GetNameOwner", name).value_or(Glib::ustring{});
 }
 
-// The ID of the bus this connection is on, or empty if the bus driver did not say.
 [[nodiscard]] std::string bus_id(Glib::RefPtr<Gio::DBus::Connection> const& connection)
 {
     return bus_driver_call<Glib::ustring>(connection, "GetId").value_or(Glib::ustring{}).raw();
@@ -167,28 +162,13 @@ template<typename T, typename... Args>
     return bus_driver_call<guint32>(connection, "RequestName", name, guint32{ 0U }) == PrimaryOwner;
 }
 
-class DBusInstance final : public tr::interop::RemoteInstance
+class DBusInstance final : public tr::interop::DBusPeer
 {
 public:
-    // `timeout_msec` goes to every call; see first_value_or_throw().
-    // answers_config_dir() is the one caller that shortens it.
-    DBusInstance(
-        Glib::RefPtr<Gio::DBus::Connection> connection,
-        Glib::ustring service,
-        Glib::ustring interface,
-        Glib::ustring path,
-        int const timeout_msec = -1)
-        : connection_{ std::move(connection) }
-        , service_{ std::move(service) }
-        , interface_{ std::move(interface) }
-        , path_{ std::move(path) }
-        , timeout_msec_{ timeout_msec }
+    DBusInstance(Glib::RefPtr<Gio::DBus::Connection> connection, tr::interop::DBusPeerRecord record, int const timeout_msec)
+        : DBusPeer{ std::move(record), timeout_msec }
+        , connection_{ std::move(connection) }
     {
-    }
-
-    [[nodiscard]] std::string description() const override
-    {
-        return fmt::format("D-Bus peer {:s} ({:s} {:s})", service_.raw(), interface_.raw(), path_.raw());
     }
 
 private:
@@ -197,7 +177,14 @@ private:
     [[nodiscard]] std::optional<T> call(std::string_view const method, std::optional<std::string_view> const arg) const
     {
         auto const params = arg ? gtr_variant_tuple(to_ustring(*arg)) : Glib::VariantContainerBase{};
-        return first_value_or_throw<T>(connection_, path_, interface_, to_ustring(method), params, service_, timeout_msec_);
+        return first_value_or_throw<T>(
+            connection_,
+            to_ustring(record_.path),
+            to_ustring(record_.interface),
+            to_ustring(method),
+            params,
+            to_ustring(record_.bus_name),
+            timeout_msec_);
     }
 
     [[nodiscard]] tr::interop::Reply call_bool(std::string_view const method, std::optional<std::string_view> const arg)
@@ -227,25 +214,7 @@ private:
     }
 
     Glib::RefPtr<Gio::DBus::Connection> const connection_;
-    Glib::ustring const service_;
-    Glib::ustring const interface_;
-    Glib::ustring const path_;
-    int const timeout_msec_;
 };
-
-// The probe select_dbus_peer() runs on a record it cannot place on a bus: ConfigDir() at
-// the record's own names, waited on only briefly. See DBusPeerProbeTimeout.
-[[nodiscard]] bool answers_config_dir(
-    Glib::RefPtr<Gio::DBus::Connection> const& connection,
-    tr::interop::DBusPeerRecord const& record)
-{
-    auto peer = DBusInstance{ connection,
-                              to_ustring(record.bus_name),
-                              to_ustring(record.interface),
-                              to_ustring(record.path),
-                              tr::interop::DBusPeerProbeTimeoutMsec };
-    return !peer.config_dir().empty();
-}
 
 } // namespace
 
@@ -340,22 +309,14 @@ std::unique_ptr<tr::interop::Instance> DBusTransport::find_other_instance()
         return {};
     }
 
-    auto const peer = tr::interop::select_dbus_peer(
+    return tr::interop::find_dbus_peer(
         config_dir_,
         bus_id(connection),
         connection->get_unique_name().raw(),
         [&connection](std::string_view const name) { return name_owner(connection, to_ustring(name)).raw(); },
-        [&connection](tr::interop::DBusPeerRecord const& record) { return answers_config_dir(connection, record); });
-
-    if (!peer) {
-        return {};
-    }
-
-    return std::make_unique<DBusInstance>(
-        connection,
-        to_ustring(peer->bus_name),
-        to_ustring(peer->interface),
-        to_ustring(peer->path));
+        [&connection](tr::interop::DBusPeerRecord record, int const timeout_msec) {
+            return std::make_unique<DBusInstance>(connection, std::move(record), timeout_msec);
+        });
 }
 
 namespace tr::interop

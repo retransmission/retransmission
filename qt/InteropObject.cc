@@ -8,8 +8,7 @@
 namespace
 {
 
-// Mutable by design. publish_instance() names the process's one Instance once the
-// transports exist, and only ever on the GUI thread.
+// publish_instance() sets it once the transports exist and clears it at teardown, on the GUI thread only
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
 tr::interop::Instance* published_instance = nullptr;
 

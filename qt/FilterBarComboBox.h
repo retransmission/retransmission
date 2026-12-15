@@ -16,18 +16,11 @@ public:
     enum { CountRole = Qt::UserRole + 1, CountStringRole, UserRole };
 
     explicit FilterBarComboBox(QWidget* parent = nullptr);
-    ~FilterBarComboBox() override = default;
-    FilterBarComboBox(FilterBarComboBox&&) = delete;
-    FilterBarComboBox(FilterBarComboBox const&) = delete;
-    FilterBarComboBox& operator=(FilterBarComboBox&&) = delete;
-    FilterBarComboBox& operator=(FilterBarComboBox const&) = delete;
 
-    // QWidget
     [[nodiscard]] QSize minimumSizeHint() const override;
     [[nodiscard]] QSize sizeHint() const override;
 
 protected:
-    // QWidget
     void paintEvent(QPaintEvent* e) override;
 
 private:

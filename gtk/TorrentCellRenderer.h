@@ -25,7 +25,6 @@ public:
 
     [[nodiscard]] Glib::PropertyProxy<Torrent*> property_torrent();
 
-    [[nodiscard]] Glib::PropertyProxy<int> property_bar_height();
     [[nodiscard]] Glib::PropertyProxy<bool> property_compact();
 
 protected:

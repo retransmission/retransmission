@@ -15,7 +15,6 @@
 namespace tr::app
 {
 
-// What a slow close is waiting for: a headline, and a detail line that has a number that moves.
 // Each client maps each phrase to its own sentence, filled from the fields that phrase names.
 struct ClosingStatus {
     enum class Headline : uint8_t {
@@ -50,15 +49,13 @@ struct ClosingStatus {
     size_t other_writes = 0U;
     int64_t seconds_left = 0;
 
-    // moves, removals and renames waiting their turn, which a client
-    // appends to the detail, or shows in its place when it is `None`
+    // queued moves, removals and renames; a client appends them to the detail, or shows them for `None`
     size_t waiting_count = 0U;
 
     [[nodiscard]] constexpr bool operator==(ClosingStatus const&) const noexcept = default;
 };
 
-// The status of a close that reports `activity`, leading with the disk op that will take longest.
-// The views refer to `activity`.
+// leads with the disk op that will take longest; the views refer to `activity`
 [[nodiscard]] ClosingStatus closing_status(tr_disk_activity const& activity TR_LIFETIMEBOUND) noexcept;
 
 } // namespace tr::app

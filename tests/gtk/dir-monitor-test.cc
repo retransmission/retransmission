@@ -11,7 +11,7 @@
 
 #include <libtransmission/file-utils.h>
 
-#include "DirMonitor.h"
+#include "Toolkit.h"
 
 #include "test-fixtures.h"
 
@@ -34,7 +34,7 @@ protected:
         EXPECT_TRUE(tr_file_save(sandbox_dir() + "/new.torrent", "contents"sv));
     }
 
-    GioDirMonitorMaker maker_;
+    GtkToolkit toolkit_;
 };
 
 } // namespace
@@ -42,7 +42,7 @@ protected:
 TEST_F(GioDirMonitorTest, reportsANewFile)
 {
     auto changes = 0;
-    auto const monitor = maker_.create(sandbox_dir(), [&changes] { ++changes; });
+    auto const monitor = toolkit_.monitor_dir(sandbox_dir(), [&changes] { ++changes; });
     ASSERT_NE(nullptr, monitor);
 
     drop_file();
@@ -52,7 +52,7 @@ TEST_F(GioDirMonitorTest, reportsANewFile)
 TEST_F(GioDirMonitorTest, staysQuietOnceDestroyed)
 {
     auto changes = 0;
-    auto monitor = maker_.create(sandbox_dir(), [&changes] { ++changes; });
+    auto monitor = toolkit_.monitor_dir(sandbox_dir(), [&changes] { ++changes; });
     ASSERT_NE(nullptr, monitor);
     monitor.reset();
 

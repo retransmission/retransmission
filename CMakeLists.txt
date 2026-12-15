@@ -44,7 +44,7 @@ include(GNUInstallDirs)
 include(TrMacros)
 
 set(CURL_MINIMUM_MAJOR 7)
-set(CURL_MINIMUM_MINOR 68)
+set(CURL_MINIMUM_MINOR 71)
 set(CURL_MINIMUM_PATCH 0)
 set(CURL_MINIMUM ${CURL_MINIMUM_MAJOR}.${CURL_MINIMUM_MINOR}.${CURL_MINIMUM_PATCH})
 math(EXPR CURL_MINIMUM_VERSION_NUM "(${CURL_MINIMUM_MAJOR} << 16) | (${CURL_MINIMUM_MINOR} << 8) | ${CURL_MINIMUM_PATCH}"
@@ -105,7 +105,6 @@ tr_auto_option(USE_SYSTEM_NATPMP "Use system natpmp library" ${USE_SYSTEM_DEFAUL
 tr_auto_option(USE_SYSTEM_SIGSLOT "Use system sigslot library" ${USE_SYSTEM_DEFAULT})
 tr_auto_option(USE_SYSTEM_SIMDUTF "Use system simdutf library" ${USE_SYSTEM_DEFAULT})
 tr_auto_option(USE_SYSTEM_SMALL "Use system small library" ${USE_SYSTEM_DEFAULT})
-tr_auto_option(USE_SYSTEM_UTP "Use system utp library" ${USE_SYSTEM_DEFAULT})
 tr_auto_option(USE_SYSTEM_PSL "Use system psl library" ${USE_SYSTEM_DEFAULT})
 tr_list_option(USE_GTK_VERSION "Use specific GTK version" AUTO 3 4)
 tr_list_option(USE_QT_VERSION "Use specific Qt version" AUTO 5 6)
@@ -694,6 +693,9 @@ tr_add_external_auto_library(PSL libpsl
     TARGET psl::psl)
 
 if(ENABLE_UTP)
+    # always our libutp fork, which has performance fixes that system copies lack,
+    # whatever USE_SYSTEM_UTP the cache or a parent project holds
+    set(USE_SYSTEM_UTP OFF)
     tr_add_external_auto_library(UTP libutp
         SUBPROJECT
         CMAKE_ARGS

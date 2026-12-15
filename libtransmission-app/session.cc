@@ -36,6 +36,7 @@
 #include "libtransmission/quark.h"
 #include "libtransmission/serializer.h"
 #include "libtransmission/session-id.h"
+#include "libtransmission/timer.h"
 #include "libtransmission/torrent-builder.h"
 #include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/tr-assert.h"
@@ -46,13 +47,18 @@
 #include "libtransmission/web-utils.h"
 #include "libtransmission/web.h" // tr_web::FetchResponse
 
+#include "libtransmission-app/interop.h"
 #include "libtransmission-app/prefs.h"
 #include "libtransmission-app/rpc-client.h"
+#include "libtransmission-app/session-poller.h"
 #include "libtransmission-app/startup-coordinator.h"
+#include "libtransmission-app/toolkit.h"
 #include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent-list.h"
 #include "libtransmission-app/torrent.h"
+#include "libtransmission-app/trash.h"
 #include "libtransmission-app/uniform-value.h"
+#include "libtransmission-app/watch-dir.h"
 
 using namespace std::chrono_literals;
 using namespace std::string_view_literals;
@@ -79,24 +85,26 @@ void exit_process_after(std::chrono::milliseconds const delay)
     } }.detach();
 }
 
-// ---
-
 namespace
 {
 
-// the remote session the prefs name, as a start reads it
+// how long after a request or a reply the connection shows traffic
+auto constexpr ActivityPeriod = 3s;
+
+// how long after the last reply the connection is `Responding`; `LastResponded` follows until `NotRespondingAfter`
+auto constexpr RespondingPeriod = 30s;
+auto constexpr NotRespondingAfter = 2min;
+
 [[nodiscard]] SessionSource remote_source(Prefs const& prefs)
 {
     return SessionSource::from_prefs(prefs).normalized();
 }
 
-// whether the remote session needs credentials: a source without a user name sends none
 [[nodiscard]] bool sends_credentials(SessionSource const& source) noexcept
 {
     return source.requires_authentication && !std::empty(source.username);
 }
 
-// `source.host` as a URL writes it
 [[nodiscard]] std::string url_host(SessionSource const& source)
 {
     if (source.host.contains(':') && !source.host.starts_with('[')) {
@@ -124,11 +132,77 @@ namespace
 
 } // namespace
 
-Session::Session(std::string config_dir, Prefs& prefs, RpcClient& rpc, tr_torrent_remove_func remove_func)
+namespace
+{
+
+// This process, as a later launch reaches it through the startup coordinator
+class LocalInstance final : public tr::interop::ThisProcess
+{
+public:
+    LocalInstance(
+        Session& session,
+        std::function<void(std::string_view)> present_window,
+        AddOptions handed_options,
+        std::function<void()> on_handed_add)
+        : ThisProcess{ session.config_dir() }
+        , session_{ session }
+        , present_window_{ std::move(present_window) }
+        , handed_options_{ std::move(handed_options) }
+        , on_handed_add_{ std::move(on_handed_add) }
+    {
+    }
+
+    [[nodiscard]] tr::interop::Reply present_window(std::string_view const activation_token) override
+    {
+        // COM can still call in through an object it handed out before `withdraw()`.
+        if (session_.is_shutting_down() || !present_window_) {
+            return tr::interop::Reply::No;
+        }
+
+        present_window_(activation_token);
+        return tr::interop::Reply::Yes;
+    }
+
+    [[nodiscard]] tr::interop::Reply add_metainfo(std::string_view const metainfo) override
+    {
+        if (!session_.request_add(AddData::from_wire_metainfo(metainfo), Session::AddPrompt::FromPrefs, handed_options_)) {
+            return tr::interop::Reply::No;
+        }
+
+        if (on_handed_add_) {
+            on_handed_add_();
+        }
+
+        return tr::interop::Reply::Yes;
+    }
+
+private:
+    Session& session_;
+    std::function<void(std::string_view)> const present_window_;
+    AddOptions const handed_options_;
+    std::function<void()> const on_handed_add_;
+};
+
+} // namespace
+
+Session::Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit)
+    : Session{ std::move(config_dir), prefs, toolkit, /*with_poller=*/true }
+{
+}
+
+Session::Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit, WithoutPoller /*tag*/)
+    : Session{ std::move(config_dir), prefs, toolkit, /*with_poller=*/false }
+{
+}
+
+Session::Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit, bool const with_poller)
     : config_dir_{ std::move(config_dir) }
-    , remove_func_{ remove_func ? std::move(remove_func) : tr_sys_path_remove }
     , prefs_{ prefs }
-    , rpc_{ rpc }
+    , toolkit_{ toolkit }
+    , rpc_{ [&toolkit](std::function<void()> fn) { toolkit.run_on_ui_thread(std::move(fn)); } }
+    , connection_status_timer_{ toolkit.timer_maker().create([this] { update_connection_status(); }) }
+    , poller_{ with_poller ? std::make_unique<SessionPoller>(*this, toolkit.timer_maker()) : nullptr }
+    , watch_dir_{ std::make_unique<WatchDir>(*this, prefs, toolkit) }
 {
     torrents_connection_ = torrents_.changed.connect_scoped(&Session::on_torrents_changed, this);
     // A reconnect keeps the session type, recent paths and stats, so the dialogs that follow them
@@ -141,8 +215,13 @@ Session::Session(std::string config_dir, Prefs& prefs, RpcClient& rpc, tr_torren
         stop();
         credentials_rejected();
     });
-    data_send_connection_ = rpc_.data_send_progress.connect_scoped([this] { last_send_ = ConnectionStatus::Clock::now(); });
+    data_send_connection_ = rpc_.data_send_progress.connect_scoped([this] {
+        last_send_ = ConnectionStatus::Clock::now();
+        update_connection_status();
+    });
+    // `network_response` follows, and updates the status
     data_read_connection_ = rpc_.data_read_progress.connect_scoped([this] { last_reply_ = ConnectionStatus::Clock::now(); });
+    network_response_connection_ = rpc_.network_response.connect_scoped([this] { update_connection_status(); });
 
     prefs_connection_ = prefs_.observe_changes([this](tr_quark const key) {
         if (key == TR_KEY_inhibit_desktop_hibernation) {
@@ -163,6 +242,13 @@ Session::Session(std::string config_dir, Prefs& prefs, RpcClient& rpc, tr_torren
     });
 }
 
+bool Session::trash_or_remove(std::string_view const path, tr_error* const error) const
+{
+    return tr::app::trash_or_remove(path, error, [this](std::string_view const target, std::string& why) {
+        return toolkit_.trash(target, why);
+    });
+}
+
 // NOLINTNEXTLINE(bugprone-exception-escape): stop() allocates
 Session::~Session()
 {
@@ -178,8 +264,6 @@ Session::~Session()
         close_thread_.join();
     }
 }
-
-// --- lifecycle
 
 void Session::start(bool const paused)
 {
@@ -221,14 +305,16 @@ void Session::start_remote()
     }
 
     forget_port_status(); // this session's port is untested
+    if (poller_) {
+        poller_->start();
+    }
     source_changed();
     web_client_changed();
 }
 
 namespace
 {
-// The session creates a dir when it first writes there, but a client shows its dirs,
-// and their free space, before that.
+// a client shows its dirs and their free space before the session first writes there
 void create_download_dirs(tr_session const* const session)
 {
     auto const create = [](std::string_view const dir) {
@@ -253,11 +339,16 @@ void Session::start_embedded(bool const paused)
 
     TR_ASSERT(!std::empty(config_dir_));
 
-    auto* const session = tr_sessionInit(config_dir_, true, tr_sessionLoadSettings(config_dir_), remove_func_);
+    auto* const session = tr_sessionInit(
+        config_dir_,
+        true,
+        tr_sessionLoadSettings(config_dir_),
+        [this](std::string_view const path, tr_error* const error) { return trash_or_remove(path, error); });
 
     if (tr_sessionConfigDirIsContended(session)) {
         tr_sessionClose(session, 1); // it has loaded no torrents, so no tracker to wait on
         config_dir_contended_ = true;
+        settings_are_elsewhere_ = true;
         config_dir_contended();
         return;
     }
@@ -266,7 +357,7 @@ void Session::start_embedded(bool const paused)
     // `session_alive_` ignores a `session_close` that arrives after `stop()`.
     auto on_rpc = [this, alive = std::weak_ptr{ session_alive_ }](tr_rpc_callback_type const type, auto /*tor_id*/) {
         if (type == TR_RPC_SESSION_CLOSE) {
-            rpc_.run_on_ui_thread([this, alive] {
+            toolkit_.run_on_ui_thread([this, alive] {
                 if (!alive.expired()) {
                     close_requested();
                 }
@@ -279,6 +370,7 @@ void Session::start_embedded(bool const paused)
 
     create_download_dirs(session);
     started_session_ = session;
+    settings_are_elsewhere_ = false;
     set_embedded_session(session);
     rpc_.start(session);
 
@@ -291,6 +383,9 @@ void Session::start_embedded(bool const paused)
     tr_sessionLoadTorrents(session, &builder);
 
     forget_port_status(); // this session's port is untested
+    if (poller_) {
+        poller_->start();
+    }
     source_changed();
     web_client_changed();
 }
@@ -317,6 +412,7 @@ void Session::stop_session()
     daemon_endpoint_.reset();
     last_reply_.reset();
     last_send_.reset();
+    update_connection_status(); // `rpc_.stop()` cleared the network error
     set_embedded_session(nullptr);
 
     session_alive_ = std::make_shared<std::monostate const>();
@@ -333,14 +429,14 @@ void Session::stop_session()
                 TrSessionCloseTimeoutSecs,
                 [this, alive = std::weak_ptr{ alive_ }](tr_disk_activity const& activity) {
                     // A plain `activity` capture would be const, so moving the lambda would copy it, which can throw.
-                    rpc_.run_on_ui_thread([this, alive, activity = activity] {
+                    toolkit_.run_on_ui_thread([this, alive, activity = activity] {
                         if (alive.lock()) {
                             closing_progress(activity);
                         }
                     });
                 });
 
-            rpc_.run_on_ui_thread([this, alive = std::weak_ptr{ alive_ }] {
+            toolkit_.run_on_ui_thread([this, alive = std::weak_ptr{ alive_ }] {
                 if (alive.lock()) {
                     wait_for_close();
                 }
@@ -384,25 +480,37 @@ void Session::restart()
     start();
 }
 
-bool Session::change_source(SessionSource const& source)
+Session::SourceChange Session::change_source(SessionSource const& source)
 {
     if (source.problem()) {
-        return false;
+        return SourceChange::Invalid;
     }
 
     auto const unchanged = is_started() && source.starts_same_session_as(SessionSource::from_prefs(prefs_));
+
+    // Asked before the stop, so that a refusal leaves the running session alone. While this
+    // Session's own embedded session closes, it holds the dir, and the start waits for the close.
+    if (!unchanged && !source.remote && !is_closing() && tr_configDirIsContended(config_dir_)) {
+        settings_are_elsewhere_ = true;
+        return SourceChange::ConfigDirBusy;
+    }
+
     source.save(prefs_);
 
     if (!unchanged) {
         restart();
     }
 
-    return true;
+    return is_config_dir_contended() ? SourceChange::ConfigDirTaken : SourceChange::Applied;
 }
 
-void Session::publish(std::unique_ptr<tr::interop::StartupCoordinator> coordinator, tr::interop::Instance& self)
+void Session::publish(
+    std::unique_ptr<tr::interop::StartupCoordinator> coordinator,
+    std::function<void(std::string_view)> present_window,
+    AddOptions handed_options,
+    std::function<void()> on_handed_add)
 {
-    TR_ASSERT(coordinator != nullptr && startup_coordinator_ == nullptr);
+    TR_ASSERT(coordinator != nullptr && present_window && startup_coordinator_ == nullptr);
 
     startup_coordinator_ = std::move(coordinator);
     if (shutting_down_) {
@@ -410,7 +518,12 @@ void Session::publish(std::unique_ptr<tr::interop::StartupCoordinator> coordinat
         return;
     }
 
-    startup_coordinator_->publish(self);
+    local_instance_ = std::make_unique<LocalInstance>(
+        *this,
+        std::move(present_window),
+        std::move(handed_options),
+        std::move(on_handed_add));
+    startup_coordinator_->publish(*local_instance_);
 }
 
 void Session::shut_down(std::function<void()> const& leave_screen)
@@ -424,6 +537,8 @@ void Session::shut_down(std::function<void()> const& leave_screen)
     if (startup_coordinator_) {
         startup_coordinator_->withdraw();
     }
+
+    watch_dir_.reset(); // no new adds once the user has quit
 
     if (leave_screen) {
         leave_screen();
@@ -440,7 +555,7 @@ void Session::shut_down(std::function<void()> const& leave_screen)
 
     // An embedded session's close finishes in `wait_for_close()`.
     if (!is_closing()) {
-        rpc_.run_on_ui_thread([this, alive = std::weak_ptr{ alive_ }] {
+        toolkit_.run_on_ui_thread([this, alive = std::weak_ptr{ alive_ }] {
             if (alive.lock()) {
                 finish_shut_down();
             }
@@ -498,12 +613,26 @@ std::string Session::web_client_url() const
     return remote_url_for(source, TrHttpServerWebRelativePath, userinfo);
 }
 
-Session::ConnectionStatus Session::connection_status() const noexcept
+void Session::update_connection_status()
 {
-    return detail::make_connection_status(has_network_error(), last_reply_, last_send_, ConnectionStatus::Clock::now());
+    auto const now = ConnectionStatus::Clock::now();
+    auto const [status, next_change] = detail::make_connection_status(has_network_error(), last_reply_, last_send_, now);
+    auto const changed = status != reported_status_ || network_error() != reported_error_;
+    reported_status_ = status;
+    reported_error_ = network_error();
+
+    // a running timer ignores `start()`
+    connection_status_timer_->stop();
+    if (next_change) {
+        connection_status_timer_->start_single_shot(std::chrono::ceil<std::chrono::milliseconds>(*next_change - now));
+    }
+
+    if (changed) {
+        connection_status_changed();
+    }
 }
 
-Session::ConnectionStatus detail::make_connection_status(
+detail::ConnectionStatusAt detail::make_connection_status(
     bool const network_error,
     std::optional<Session::ConnectionStatus::Clock::time_point> const last_reply,
     std::optional<Session::ConnectionStatus::Clock::time_point> const last_send,
@@ -511,20 +640,36 @@ Session::ConnectionStatus detail::make_connection_status(
 {
     using Activity = Session::ConnectionStatus::Activity;
     using Health = Session::ConnectionStatus::Health;
+    using TimePoint = Session::ConnectionStatus::Clock::time_point;
 
-    // how long a request or a reply counts as traffic
-    static auto constexpr ActivityPeriod = 3s;
+    auto ret = ConnectionStatusAt{};
+    auto& status = ret.status;
 
-    auto status = Session::ConnectionStatus{};
-    if (last_reply) {
-        status.since_last_reply = std::chrono::duration_cast<std::chrono::seconds>(now - *last_reply);
-    }
+    // each part of the answer holds until a time it names here, if any
+    auto const until = [&ret](TimePoint const when) {
+        if (!ret.next_change || when < *ret.next_change) {
+            ret.next_change = when;
+        }
+    };
 
-    auto const receiving = last_reply && now - *last_reply <= ActivityPeriod;
-    auto const sending = last_send && now - *last_send <= ActivityPeriod;
+    // until the next reply
     if (network_error) {
         status.activity = Activity::Error;
-    } else if (sending && receiving) {
+        status.health = Health::Error;
+        return ret;
+    }
+
+    auto const sending = last_send && now < *last_send + ActivityPeriod;
+    if (sending) {
+        until(*last_send + ActivityPeriod);
+    }
+
+    auto const receiving = last_reply && now < *last_reply + ActivityPeriod;
+    if (receiving) {
+        until(*last_reply + ActivityPeriod);
+    }
+
+    if (sending && receiving) {
         status.activity = Activity::SendingAndReceiving;
     } else if (sending) {
         status.activity = Activity::Sending;
@@ -534,22 +679,21 @@ Session::ConnectionStatus detail::make_connection_status(
         status.activity = Activity::Idle;
     }
 
-    if (network_error) {
-        status.health = Health::Error;
-    } else if (!last_reply) {
+    if (!last_reply) {
         status.health = Health::NoReplyYet;
-    } else if (status.since_last_reply < 30s) {
+    } else if (auto const reply_age = now - *last_reply; reply_age < RespondingPeriod) {
         status.health = Health::Responding;
-    } else if (status.since_last_reply < 2min) {
+        until(*last_reply + RespondingPeriod);
+    } else if (reply_age < NotRespondingAfter) {
         status.health = Health::LastResponded;
+        status.since_last_reply = std::chrono::floor<std::chrono::seconds>(reply_age);
+        until(*last_reply + status.since_last_reply + 1s); // the next whole second, or `NotRespondingAfter`
     } else {
         status.health = Health::NotResponding;
     }
 
-    return status;
+    return ret;
 }
-
-// --- rpc
 
 void Session::send(tr_quark const method, tr_variant::Map params, RpcClient::ResponseFunc on_done)
 {
@@ -577,8 +721,6 @@ void Session::send(
     rpc_.exec(method, std::move(params), std::move(wrapped));
 }
 
-// --- torrents
-
 // Only `All` lets the reply remove by absence.
 struct Session::TorrentScope {
     enum class Kind : uint8_t {
@@ -593,8 +735,7 @@ struct Session::TorrentScope {
     [[nodiscard]] static TorrentScope all() noexcept;
     [[nodiscard]] static TorrentScope recently_active() noexcept;
 
-    // `Listed` for `ids` as a toolkit hands them over, in selection order and
-    // maybe with repeats; nullopt when none are left, so there is nothing to send
+    // `ids` may be in selection order, with repeats; nullopt when none are left
     [[nodiscard]] static std::optional<TorrentScope> of(Ids ids) noexcept;
 
     [[nodiscard]] constexpr TorrentList::Coverage coverage() const noexcept
@@ -700,9 +841,7 @@ void Session::on_torrents_changed(TorrentList::Changes const& changes)
     }
 }
 
-// --- verbs
-
-void Session::send_torrent_verb(tr_quark const method, TorrentScope scope)
+void Session::send_torrent_verb_to(tr_quark const method, TorrentScope scope)
 {
     auto params = tr_variant::Map{ 1U };
     scope.add_to(params);
@@ -717,67 +856,13 @@ void Session::send_torrent_verb(tr_quark const method, TorrentScope scope)
 void Session::send_torrent_verb(tr_quark const method, Ids ids)
 {
     if (auto scope = TorrentScope::of(std::move(ids))) {
-        send_torrent_verb(method, std::move(*scope));
+        send_torrent_verb_to(method, std::move(*scope));
     }
 }
 
-void Session::start_torrents(Ids ids)
+void Session::send_torrent_verb_to_all(tr_quark const method)
 {
-    send_torrent_verb(TR_KEY_torrent_start, std::move(ids));
-}
-
-void Session::start_torrents_now(Ids ids)
-{
-    send_torrent_verb(TR_KEY_torrent_start_now, std::move(ids));
-}
-
-void Session::stop_torrents(Ids ids)
-{
-    send_torrent_verb(TR_KEY_torrent_stop, std::move(ids));
-}
-
-void Session::start_all_torrents()
-{
-    send_torrent_verb(TR_KEY_torrent_start, TorrentScope::all());
-}
-
-void Session::stop_all_torrents()
-{
-    send_torrent_verb(TR_KEY_torrent_stop, TorrentScope::all());
-}
-
-void Session::verify_torrents(Ids ids)
-{
-    std::erase_if(ids, [this](tr_torrent_id_t const id) {
-        auto const* const tor = torrents().find(id);
-        return tor != nullptr && !tor->can_verify();
-    });
-    send_torrent_verb(TR_KEY_torrent_verify, std::move(ids));
-}
-
-void Session::reannounce_torrents(Ids ids)
-{
-    send_torrent_verb(TR_KEY_torrent_reannounce, std::move(ids));
-}
-
-void Session::queue_move_top(Ids ids)
-{
-    send_torrent_verb(TR_KEY_queue_move_top, std::move(ids));
-}
-
-void Session::queue_move_up(Ids ids)
-{
-    send_torrent_verb(TR_KEY_queue_move_up, std::move(ids));
-}
-
-void Session::queue_move_down(Ids ids)
-{
-    send_torrent_verb(TR_KEY_queue_move_down, std::move(ids));
-}
-
-void Session::queue_move_bottom(Ids ids)
-{
-    send_torrent_verb(TR_KEY_queue_move_bottom, std::move(ids));
+    send_torrent_verb_to(method, TorrentScope::all());
 }
 
 void Session::remove_torrents(Ids ids, bool const delete_local_data)
@@ -879,13 +964,10 @@ void Session::rename_torrent_path(Ids ids, std::string old_path, std::string new
         });
 }
 
-// --- adding torrents
-
 namespace
 {
 
-// Whether `a` comes before `b` in a list a user reads.
-// No toolkit's collation is at hand here, so only ASCII case is ignored.
+// no toolkit's collation is at hand here, so only ASCII case is ignored
 [[nodiscard]] bool name_precedes(std::string_view const a, std::string_view const b) noexcept
 {
     static auto constexpr Fold = [](char const ch) constexpr noexcept {
@@ -895,7 +977,6 @@ namespace
     return std::ranges::lexicographical_compare(a, b, {}, Fold, Fold);
 }
 
-// puts a report's entries in name order and drops the repeats
 template<typename Entry>
 void sort_and_dedupe(std::vector<Entry>& entries)
 {
@@ -1153,7 +1234,7 @@ void Session::schedule_add_report()
         return;
     }
 
-    rpc_.run_on_ui_thread([this, alive = std::weak_ptr{ session_alive_ }] {
+    toolkit_.run_on_ui_thread([this, alive = std::weak_ptr{ session_alive_ }] {
         // Nothing to report if an add started since then, which ends the batch later,
         // or if another of these already fired the report.
         if (!alive.expired() && !adds_pending() && !add_report_.empty()) {
@@ -1178,13 +1259,11 @@ void Session::dispose_source_file(AddData const& add) const
     }
 
     if (add.trash_source) {
-        remove_func_(add.source, nullptr);
+        std::ignore = trash_or_remove(add.source, nullptr);
     } else if (add.from_watch_dir) {
         tr_sys_path_rename(add.source, fmt::format("{:s}.added", add.source));
     }
 }
-
-// --- torrent_set
 
 Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params)
 {
@@ -1216,11 +1295,8 @@ Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params)
     return tag;
 }
 
-// --- session stats
-
 namespace
 {
-// reads one `session_stats` map, e.g. `current_stats`, into `stats`
 void load_stats(tr_variant::Map const& map, tr_session_stats& stats)
 {
     static constexpr auto Fields = std::tuple{
@@ -1274,8 +1350,6 @@ void Session::import_session_stats(tr_variant::Map const& args)
     stats_updated();
 }
 
-// --- session info
-
 void Session::refresh_session_info()
 {
     send(TR_KEY_session_get, {}, [this](RpcResponse const& response) {
@@ -1299,8 +1373,6 @@ void Session::import_session_info(tr_variant::Map const& args)
             return probe_session_type(id);
         }));
     }
-
-    session_updated();
 }
 
 Session::Type Session::probe_session_type(std::string_view const id)
@@ -1311,8 +1383,6 @@ Session::Type Session::probe_session_type(std::string_view const id)
 
     return probed_id_->type;
 }
-
-// --- blocklist
 
 void Session::update_blocklist()
 {
@@ -1343,8 +1413,6 @@ void Session::set_blocklist_update_pending(bool const pending)
         blocklist_update_changed();
     }
 }
-
-// --- port test
 
 void Session::test_port()
 {
@@ -1401,8 +1469,6 @@ void Session::on_port_tested(tr_address_type const ip_protocol, RpcResponse cons
     port_test_changed();
 }
 
-// --- session
-
 size_t Session::pending_session_sets(tr_quark const key) const noexcept
 {
     return static_cast<size_t>(std::ranges::count(session_sets_in_flight_, key));
@@ -1413,8 +1479,7 @@ void Session::sync_pref_to_session(tr_quark const key)
     auto* const embedded = embedded_session_;
 
     switch (key) {
-    // For security reasons, the RPC server's own settings can't be changed
-    // via RPC, so apply them directly when the session is embedded.
+    // for security, RPC can't change the RPC server's own settings, so apply them directly
     case TR_KEY_rpc_authentication_required:
         if (embedded != nullptr) {
             tr_sessionSetRPCPasswordEnabled(embedded, prefs_.get<bool>(key));
@@ -1457,8 +1522,7 @@ void Session::sync_pref_to_session(tr_quark const key)
         }
         break;
 
-    // The log level applies to this process's logger, not the session,
-    // so there is nothing to send over RPC.
+    // this process's logger, not the session's: nothing to send
     case TR_KEY_message_level:
         tr_logSetLevel(prefs_.get<tr_log_level>(key));
         break;
@@ -1487,9 +1551,8 @@ void Session::import_session_settings(tr_variant::Map const& settings)
     auto const* const embedded = embedded_session_;
 
     for (auto const& [key, value] : settings) {
-        // An embedded session's port comes from the session itself, below:
-        // tr_sessionGetSettings() carries the configured port, and session_get
-        // the advertised one, which port forwarding can remap.
+        // read from the session below: tr_sessionGetSettings() carries the configured port,
+        // and `session_get` the advertised one, which port forwarding can remap
         if (key == TR_KEY_peer_port && embedded != nullptr) {
             continue;
         }
@@ -1517,8 +1580,7 @@ void Session::import_session_settings(tr_variant::Map const& settings)
 
     import_recent_paths(settings);
 
-    // For security reasons, the RPC server's own settings aren't in
-    // `session_get` responses; read them directly when the session is embedded.
+    // for security, `session_get` withholds the RPC server's settings, so read them directly
     if (embedded != nullptr) {
         // the port the session listens on, which neither settings source above reports
         if (pending_session_sets(TR_KEY_peer_port) == 0U) {
@@ -1527,8 +1589,7 @@ void Session::import_session_settings(tr_variant::Map const& settings)
 
         prefs_.set(TR_KEY_rpc_authentication_required, tr_sessionIsRPCPasswordEnabled(embedded));
         prefs_.set(TR_KEY_rpc_enabled, tr_sessionIsRPCEnabled(embedded));
-        // The session holds the password salted, so a pref holding the plaintext that matches it stays,
-        // e.g. as the user typed it in an open dialog.
+        // the session holds the password salted, so a matching plaintext pref stays, e.g. as typed in an open dialog
         if (auto const salted = tr_sessionGetRPCPassword(embedded);
             !tr_ssha1_matches(salted, prefs_.get<std::string>(TR_KEY_rpc_password))) {
             prefs_.set(TR_KEY_rpc_password, salted);
@@ -1591,7 +1652,7 @@ std::optional<tr::Settings> Session::embedded_settings() const
 
 void Session::save_prefs() const
 {
-    if (!std::empty(config_dir_) && !config_dir_contended_) {
+    if (!std::empty(config_dir_) && !settings_are_elsewhere_) {
         prefs_.save(config_dir_, embedded_settings());
     }
 }
@@ -1601,8 +1662,8 @@ void Session::set_session_type(std::optional<Type> const type)
     auto const changed = session_type_ != type;
     session_type_ = type;
 
-    // should_inhibit_sleep() ignores busyness while the session can't inhibit sleep,
-    // so drop it before notifying: a later switch to a session that can starts from a clean slate
+    // should_inhibit_sleep() ignores busyness while the session can't inhibit sleep, so drop it
+    // before notifying: a later switch to a session that can starts from a clean slate
     if (!can_inhibit_sleep()) {
         busy_ = false;
     }

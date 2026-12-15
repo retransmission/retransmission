@@ -12,23 +12,23 @@
 #include "BaseDialog.h"
 #include "ui_SessionDialog.h"
 
+namespace tr::app
+{
 class Prefs;
 class Session;
+} // namespace tr::app
 
 class SessionDialog : public BaseDialog
 {
     Q_OBJECT
 
 public:
-    SessionDialog(Session& session, Prefs& prefs, QWidget* parent = nullptr);
-    ~SessionDialog() override = default;
-    SessionDialog(SessionDialog&&) = delete;
-    SessionDialog(SessionDialog const&) = delete;
-    SessionDialog& operator=(SessionDialog&&) = delete;
-    SessionDialog& operator=(SessionDialog const&) = delete;
+    SessionDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* parent = nullptr);
+
+    // Says that a local session can't start while another program uses its config dir.
+    void showConfigDirBusy();
 
 public slots:
-    // QDialog
     void accept() override;
 
 private slots:
@@ -37,7 +37,7 @@ private slots:
 private:
     [[nodiscard]] tr::app::SessionSource source() const;
 
-    Session& session_;
+    tr::app::Session& session_;
 
     Ui::SessionDialog ui_ = {};
 

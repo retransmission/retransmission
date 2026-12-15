@@ -14,13 +14,13 @@
 #include <QtGui/QIcon>
 #include <QtGui/QPainter>
 #include <QtGui/QPixmap>
-#include <QtGui/QPixmapCache>
 
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QStyleOptionProgressBar>
 
 #include <libtransmission/values.h>
 
+#include <libtransmission-app/torrent-icon.h>
 #include <libtransmission-app/torrent-status.h>
 #include <libtransmission-app/torrent.h>
 #include <libtransmission-app/transfer-stats.h>
@@ -41,7 +41,6 @@ namespace
 constexpr auto GuiPad = 6;
 constexpr auto BarHeight = 12;
 
-// a progress bar's fill and background
 struct BarColors {
     QColor fill;
     QColor back;
@@ -169,7 +168,7 @@ ItemLayout::ItemLayout(
     emblem_rect = QStyle::alignedRect(
         direction,
         Qt::AlignRight | Qt::AlignBottom,
-        emblem_icon.actualSize(icon_rect.size() / 2, QIcon::Normal, QIcon::On),
+        emblem_icon.actualSize(icon_rect.size() * tr::app::ErrorEmblemScale, QIcon::Normal, QIcon::On),
         icon_rect);
 }
 
@@ -183,13 +182,6 @@ TorrentDelegate::TorrentDelegate(QObject* parent)
 /***
 ****
 ***/
-
-QSize TorrentDelegate::margin(QStyle const& style) const
-{
-    Q_UNUSED(style)
-
-    return { 4, 4 };
-}
 
 TorrentDelegate::Item TorrentDelegate::item(QModelIndex const& index)
 {
@@ -412,7 +404,6 @@ QString TorrentDelegate::partText(tr::app::RowPart const part, Torrent const& to
     return {};
 }
 
-// a row's line: its parts' texts, separated by " - "
 QString TorrentDelegate::lineText(tr::app::RowParts const& parts, Torrent const& tor)
 {
     auto text = QString{};
@@ -443,13 +434,9 @@ QString TorrentDelegate::statusString(Torrent const& tor)
     return lineText(tr::app::status_line(tor), tor);
 }
 
-/***
-****
-***/
-
 QSize TorrentDelegate::itemSizeHint(QStyleOptionViewItem const& option, Item const& item) const
 {
-    auto const m = margin(*QApplication::style());
+    auto const m = Margin;
     auto const layout = ItemLayout{ item.name,
                                     progressString(item.torrent),
                                     statusString(item.torrent),
@@ -463,13 +450,11 @@ QSize TorrentDelegate::itemSizeHint(QStyleOptionViewItem const& option, Item con
 
 QSize TorrentDelegate::sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const
 {
-    // if the font changed, invalidate the height cache
     if (height_font_ != option.font) {
         height_font_ = option.font;
         height_hint_.reset();
     }
 
-    // ensure the height is cached
     if (!height_hint_) {
         height_hint_ = itemSizeHint(option, item(index)).height();
     }
@@ -536,16 +521,21 @@ TorrentDelegate::PaintState TorrentDelegate::beginPaint(
 
     auto const color_group = is_item_active ? QPalette::Normal : QPalette::Inactive;
     auto const color_role = is_item_selected ? QPalette::HighlightedText : QPalette::Text;
-    state.text_color = look.error && !is_item_selected ? QColor{ Qt::GlobalColor::red } :
-                                                         option.palette.color(color_group, color_role);
-    if (is_dimmed) {
-        state.text_color.setAlphaF(0.5);
-    }
+    auto const dim = [is_dimmed](QColor const& color) {
+        return is_dimmed ? Utils::getFadedColor(color) : color;
+    };
+
+    state.text_color = dim(
+        look.error && !is_item_selected ? QColor{ Qt::GlobalColor::red } : option.palette.color(color_group, color_role));
 
     auto const& colors = barColors(look.tone);
-    state.bar.palette.setBrush(QPalette::Highlight, colors.fill);
-    state.bar.palette.setColor(QPalette::Base, colors.back);
-    state.bar.palette.setColor(QPalette::Window, colors.back);
+    auto const back = dim(colors.back);
+    state.bar.palette.setBrush(QPalette::Highlight, dim(colors.fill));
+    state.bar.palette.setColor(QPalette::Base, back);
+    state.bar.palette.setColor(QPalette::Window, back);
+    if (is_dimmed) {
+        state.bar.palette.setColor(QPalette::WindowText, dim(state.bar.palette.color(QPalette::WindowText)));
+    }
     state.bar.direction = option.direction;
     state.bar.maximum = 1000;
     state.bar.progress = static_cast<int>(look.bar.to_fraction() * state.bar.maximum);
@@ -559,12 +549,11 @@ void TorrentDelegate::drawTorrent(QPainter* painter, QStyleOptionViewItem const&
     auto state = beginPaint(*painter, option, tr::app::row_look(tor));
 
     // layout
-    auto const m = margin(*QApplication::style());
+    auto const m = Margin;
     auto const content_rect = QRect{ option.rect.adjusted(m.width(), m.height(), -m.width(), -m.height()) };
     auto const layout = ItemLayout{ item.name,   progressString(tor), statusString(tor),      state.emblem,
                                     option.font, option.direction,    content_rect.topLeft(), content_rect.width() };
 
-    // render
     painter->setPen(state.text_color);
     state.paintIcon(*painter, item.icon, layout.icon_rect, layout.emblem_rect);
     painter->setFont(layout.name_font);

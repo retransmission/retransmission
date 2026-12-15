@@ -6,7 +6,6 @@
 #include "Actions.h"
 
 #include "Prefs.h"
-#include "Session.h"
 #include "Utils.h"
 
 #include <libtransmission/quark.h>
@@ -41,7 +40,7 @@ using VariantString = Glib::Variant<Glib::ustring>;
 namespace
 {
 
-Session* myCore = nullptr;
+tr::app::Prefs* myPrefs = nullptr;
 
 void action_cb(Gio::SimpleAction const& action, gpointer user_data)
 {
@@ -51,7 +50,7 @@ void action_cb(Gio::SimpleAction const& action, gpointer user_data)
 void sort_changed_cb(Gio::SimpleAction& action, Glib::VariantBase const& value, gpointer /*user_data*/)
 {
     action.set_state(value);
-    myCore->set_pref(TR_KEY_sort_mode, Glib::VariantBase::cast_dynamic<VariantString>(value).get());
+    myPrefs->set(TR_KEY_sort_mode, Glib::VariantBase::cast_dynamic<VariantString>(value).get());
 }
 
 constexpr auto ShowToggleEntries = std::array{
@@ -66,10 +65,9 @@ void toggle_pref_cb(Gio::SimpleAction& action, gpointer prefs_key)
     val = !val;
 
     action.set_state(Glib::Variant<bool>::create(val));
-    myCore->set_pref(GPOINTER_TO_INT(prefs_key), val);
+    myPrefs->set(GPOINTER_TO_INT(prefs_key), val);
 }
 
-// action-name, prefs_name
 constexpr auto PrefToggleEntries = std::to_array<std::pair<std::string_view, tr_quark>>({
     { "alt-speed-enabled"sv, TR_KEY_alt_speed_enabled },
     { "compact-view"sv, TR_KEY_compact_view },
@@ -118,17 +116,13 @@ std::unordered_map<Glib::ustring, Glib::RefPtr<Gio::SimpleAction>> key_to_action
 
 } // namespace
 
-void gtr_actions_set_core(Glib::RefPtr<Session> const& core)
-{
-    myCore = core.get();
-}
-
 Glib::RefPtr<Gio::SimpleActionGroup> gtr_actions_init(
     Glib::RefPtr<Gtk::Builder> const& builder,
-    tr::app::Prefs const& prefs,
+    tr::app::Prefs& prefs,
     gpointer callback_user_data)
 {
     myBuilder = builder.get();
+    myPrefs = &prefs;
 
     auto action_group = Gio::SimpleActionGroup::create();
 
@@ -171,10 +165,6 @@ Glib::RefPtr<Gio::SimpleActionGroup> gtr_actions_init(
 
     return action_group;
 }
-
-/****
-*****
-****/
 
 namespace
 {

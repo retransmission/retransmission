@@ -28,11 +28,6 @@ public:
     enum Mode : uint8_t { DirectoryMode, FileMode };
 
     explicit PathButton(QWidget* parent = nullptr);
-    ~PathButton() override = default;
-    PathButton(PathButton&&) = delete;
-    PathButton(PathButton const&) = delete;
-    PathButton& operator=(PathButton&&) = delete;
-    PathButton& operator=(PathButton const&) = delete;
 
     void setMode(Mode mode);
     void setTitle(QString const& title);
@@ -50,14 +45,12 @@ public:
         return path_;
     }
 
-    // QWidget
     [[nodiscard]] QSize sizeHint() const override;
 
 signals:
     void pathChanged(QString const& path);
 
 protected:
-    // QWidget
     void paintEvent(QPaintEvent* event) override;
 
 private slots:

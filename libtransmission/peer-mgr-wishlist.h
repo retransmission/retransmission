@@ -148,6 +148,8 @@ public:
         // `max_speed` (bytes/s) is requesting this block. Only asked in endgame,
         // for blocks already at the two-requester cap.
         [[nodiscard]] virtual bool has_requester_at_most(tr_block_index_t block, uint64_t max_speed) const = 0;
+        // True if no wanted piece is missing.
+        [[nodiscard]] virtual bool client_is_done() const = 0;
         [[nodiscard]] virtual bool is_sequential_download() const = 0;
         [[nodiscard]] virtual tr_piece_index_t sequential_download_from_piece() const = 0;
         [[nodiscard]] virtual size_t count_piece_replication(tr_piece_index_t piece) const = 0;

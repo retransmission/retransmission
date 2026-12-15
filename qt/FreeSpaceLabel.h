@@ -15,7 +15,10 @@
 
 #include <libtransmission-app/free-space.h>
 
+namespace tr::app
+{
 class Session;
+} // namespace tr::app
 
 class FreeSpaceLabel : public QLabel
 {
@@ -23,14 +26,9 @@ class FreeSpaceLabel : public QLabel
 
 public:
     explicit FreeSpaceLabel(QWidget* parent = nullptr);
-    ~FreeSpaceLabel() override = default;
-    FreeSpaceLabel(FreeSpaceLabel&&) = delete;
-    FreeSpaceLabel(FreeSpaceLabel const&) = delete;
-    FreeSpaceLabel& operator=(FreeSpaceLabel&&) = delete;
-    FreeSpaceLabel& operator=(FreeSpaceLabel const&) = delete;
 
     // once, before `setPath()`
-    void setSession(Session& session);
+    void setSession(tr::app::Session& session);
     void setPath(QString const& path);
 
 private:

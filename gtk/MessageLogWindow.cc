@@ -8,7 +8,6 @@
 #include "Actions.h"
 #include "GtkCompat.h"
 #include "Prefs.h"
-#include "Session.h"
 #include "Utils.h"
 
 #include <libtransmission/log.h>
@@ -47,7 +46,6 @@
 
 namespace
 {
-// how often new messages are read from the log
 auto constexpr RefreshIntervalSeconds = 2;
 
 class MessageLogColumnsModel : public Gtk::TreeModelColumnRecord
@@ -74,11 +72,7 @@ MessageLogColumnsModel const message_log_cols;
 class MessageLogWindow::Impl
 {
 public:
-    Impl(
-        MessageLogWindow& window,
-        Glib::RefPtr<Gtk::Builder> const& builder,
-        Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs);
+    Impl(MessageLogWindow& window, Glib::RefPtr<Gtk::Builder> const& builder, tr::app::Prefs& prefs);
     Impl(Impl&&) = delete;
     Impl(Impl const&) = delete;
     Impl& operator=(Impl&&) = delete;
@@ -104,7 +98,7 @@ private:
 
 private:
     MessageLogWindow& window_;
-    Glib::RefPtr<Session> const core_;
+    tr::app::Prefs& prefs_;
 
     Gtk::TreeView* view_ = nullptr;
     Glib::RefPtr<Gtk::ListStore> store_;
@@ -136,10 +130,6 @@ namespace
 }
 
 } // namespace
-
-/****
-*****
-****/
 
 /* is the user looking at the latest messages? */
 bool MessageLogWindow::Impl::is_pinned_to_new() const
@@ -176,10 +166,6 @@ void MessageLogWindow::Impl::scroll_to_bottom()
     }
 }
 
-/****
-*****
-****/
-
 // static
 void MessageLogWindow::Impl::level_combo_init(Gtk::ComboBox* const level_combo, tr_log_level const pref_level)
 {
@@ -203,7 +189,7 @@ void MessageLogWindow::Impl::level_combo_changed_cb(Gtk::ComboBox* combo_box)
     bool const pinned_to_new = is_pinned_to_new();
 
     tr_logSetLevel(level);
-    core_->set_pref(TR_KEY_message_level, level);
+    prefs_.set(TR_KEY_message_level, level);
     maxLevel_ = level;
     filter_->refilter();
 
@@ -416,7 +402,6 @@ void addLatestMessagesToStore(
         row[message_log_cols.message] = message.message;
         row[message_log_cols.sequence] = ++sequence;
 
-        /* if it's an error message, dump it to the terminal too */
         if (message.level == TR_LOG_ERROR) {
             auto gstr = fmt::format("{}:{} {}", message.file, message.line, message.message);
 
@@ -453,41 +438,29 @@ bool MessageLogWindow::Impl::onRefresh()
     return true;
 }
 
-/**
-***  Public Functions
-**/
-
-std::unique_ptr<MessageLogWindow> MessageLogWindow::create(
-    Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs)
+std::unique_ptr<MessageLogWindow> MessageLogWindow::create(Gtk::Window& parent, tr::app::Prefs& prefs)
 {
     auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("MessageLogWindow.ui"));
     return std::unique_ptr<MessageLogWindow>(
-        gtr_get_widget_derived<MessageLogWindow>(builder, "MessageLogWindow", parent, core, prefs));
+        gtr_get_widget_derived<MessageLogWindow>(builder, "MessageLogWindow", parent, prefs));
 }
 
 MessageLogWindow::MessageLogWindow(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs)
+    tr::app::Prefs& prefs)
     : Gtk::Window(cast_item)
-    , impl_(std::make_unique<Impl>(*this, builder, core, prefs))
+    , impl_(std::make_unique<Impl>(*this, builder, prefs))
 {
     set_transient_for(parent);
 }
 
 MessageLogWindow::~MessageLogWindow() = default;
 
-MessageLogWindow::Impl::Impl(
-    MessageLogWindow& window,
-    Glib::RefPtr<Gtk::Builder> const& builder,
-    Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs)
+MessageLogWindow::Impl::Impl(MessageLogWindow& window, Glib::RefPtr<Gtk::Builder> const& builder, tr::app::Prefs& prefs)
     : window_(window)
-    , core_(core)
+    , prefs_(prefs)
     , view_(gtr_get_widget<Gtk::TreeView>(builder, "messages_view"))
     , store_(Gtk::ListStore::create(message_log_cols))
     , filter_(Gtk::TreeModelFilter::create(store_))
@@ -495,10 +468,6 @@ MessageLogWindow::Impl::Impl(
     , maxLevel_{ prefs.get<tr_log_level>(TR_KEY_message_level) }
     , refresh_tag_(Glib::signal_timeout().connect_seconds(sigc::mem_fun(*this, &Impl::onRefresh), RefreshIntervalSeconds))
 {
-    /**
-    ***  toolbar
-    **/
-
     auto const action_group = Gio::SimpleActionGroup::create();
 
     auto const save_action = Gio::SimpleAction::create("save-message-log");
@@ -519,10 +488,6 @@ MessageLogWindow::Impl::Impl(
 
     window_.insert_action_group("win", action_group);
 
-    /**
-    ***  messages
-    **/
-
     // cheaper to populate *before* it has listeners
     addLatestMessagesToStore(store_, log_messages(), std::size(log_messages()));
     onRefresh();
@@ -531,9 +496,7 @@ MessageLogWindow::Impl::Impl(
     filter_->set_visible_func(sigc::mem_fun(*this, &Impl::isRowVisible));
 
     view_->set_model(sort_);
-    setup_item_view_button_event_handling(*view_, {}, [this](double view_x, double view_y) {
-        return on_item_view_button_released(*view_, view_x, view_y);
-    });
+    setup_item_view_button_event_handling(*view_);
     appendColumn(view_, message_log_cols.sequence);
     appendColumn(view_, message_log_cols.name);
     appendColumn(view_, message_log_cols.message);

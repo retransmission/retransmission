@@ -16,16 +16,10 @@ class FilterBarComboBoxDelegate : public QItemDelegate
 
 public:
     FilterBarComboBoxDelegate(QObject* parent, QComboBox* combo);
-    ~FilterBarComboBoxDelegate() override = default;
-    FilterBarComboBoxDelegate(FilterBarComboBoxDelegate&&) = delete;
-    FilterBarComboBoxDelegate(FilterBarComboBoxDelegate const&) = delete;
-    FilterBarComboBoxDelegate& operator=(FilterBarComboBoxDelegate&&) = delete;
-    FilterBarComboBoxDelegate& operator=(FilterBarComboBoxDelegate const&) = delete;
 
     [[nodiscard]] static bool isSeparator(QModelIndex const& index);
     static void setSeparator(QAbstractItemModel* model, QModelIndex const& index);
 
-    // QAbstractItemDelegate
     void paint(QPainter* painter, QStyleOptionViewItem const& option, QModelIndex const& index) const override;
     [[nodiscard]] QSize sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const override;
 

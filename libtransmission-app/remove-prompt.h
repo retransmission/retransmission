@@ -19,8 +19,7 @@ namespace tr::app
 
 class TorrentList;
 
-// What the confirmation before removing torrents says.
-// Each client maps `question` and each of `notes` to its own sentence.
+// each client maps `question` and each of `notes` to its own sentence
 struct RemovePrompt {
     // A question without the count picks its wording by `count == 1`:
     // a language's plural form for 1 can also serve 21, 31, and so on.
@@ -58,9 +57,7 @@ struct RemovePrompt {
     [[nodiscard]] bool operator==(RemovePrompt const&) const noexcept = default;
 };
 
-// The prompt for removing the torrents of `ids` that `torrents` holds,
-// deleting their downloaded files if `delete_files`. nullopt if it holds none.
-// A repeated id counts once.
+// nullopt if `torrents` holds none of `ids`. A repeated id counts once.
 // The notes, by the first case that fits:
 // - none is incomplete or connected: what adding them again needs;
 // - all are incomplete: that they are;

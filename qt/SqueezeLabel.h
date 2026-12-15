@@ -49,14 +49,8 @@ class SqueezeLabel : public QLabel
 
 public:
     explicit SqueezeLabel(QWidget* parent = nullptr);
-    ~SqueezeLabel() override = default;
-    SqueezeLabel(SqueezeLabel&&) = delete;
-    SqueezeLabel(SqueezeLabel const&) = delete;
-    SqueezeLabel& operator=(SqueezeLabel&&) = delete;
-    SqueezeLabel& operator=(SqueezeLabel const&) = delete;
 
 protected:
-    // QWidget
     void paintEvent(QPaintEvent* paint_event) override;
 
 private:

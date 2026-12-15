@@ -17,11 +17,8 @@ namespace tr::app
 
 class Prefs;
 
-// A statusbar menu for one of the session's limits. Its items:
-// - the off item ("Unlimited", "Seed Forever") turns the limit off;
-// - the on item shows the current limit, and turns it on, keeping that value;
-// - each stock item sets the limit to its stock value and turns it on.
-// When the menu opens, the off or on item is checked, as `is_limited()` says.
+// A statusbar limit menu: an off item ("Unlimited", "Seed Forever"), an on item that keeps
+// the current limit, and stock items that set it and turn it on.
 class LimitMenu
 {
 public:
@@ -37,19 +34,16 @@ public:
     {
     }
 
-    // the current limit's text, for the on item
     [[nodiscard]] std::string limit_text(Prefs const& prefs) const;
 
     [[nodiscard]] bool is_limited(Prefs const& prefs) const;
 
-    // for the off and on items
     void set_limited(Prefs& prefs, bool limited) const;
 
     // the stock items' text, in ascending order of their limits
     [[nodiscard]] std::vector<std::string> stock_texts() const;
 
-    // For the stock item at `index` in `stock_texts()`; ignores any other index.
-    // The limit changes before it turns on, so turning it on never applies the old value.
+    // ignores a bad `index`; sets the limit before turning it on, so the old value never applies
     void choose_stock(Prefs& prefs, size_t index) const;
 
 private:

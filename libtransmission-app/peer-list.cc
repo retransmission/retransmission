@@ -56,8 +56,6 @@ PeerAddressKey::PeerAddressKey(std::string_view const address)
     std::ranges::transform(address, std::back_inserter(text_), to_ascii_lower);
 }
 
-// ---
-
 PeerListItem::PeerListItem(tr_torrent_id_t const torrent_id, Peer peer, tr::Values::Percent const progress)
     : peer_{ std::move(peer) }
     , address_key_{ peer_.address }

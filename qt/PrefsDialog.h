@@ -15,10 +15,10 @@
 #include <libtransmission/types.h>
 
 #include <libtransmission-app/prefs-form.h>
+#include <libtransmission-app/prefs.h>
+#include <libtransmission-app/session.h>
 
 #include "BaseDialog.h"
-#include "Prefs.h"
-#include "Session.h"
 #include "Timer.h"
 #include "ui_PrefsDialog.h"
 
@@ -31,7 +31,7 @@ class PrefsDialog : public BaseDialog
     Q_OBJECT
 
 public:
-    PrefsDialog(Session& session, Prefs& prefs, QWidget* parent = nullptr);
+    PrefsDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* parent = nullptr);
     ~PrefsDialog() override;
     PrefsDialog& operator=(PrefsDialog&&) = delete;
     PrefsDialog& operator=(PrefsDialog const&) = delete;
@@ -75,8 +75,8 @@ private:
     void initDesktopTab();
     void initRemoteTab();
 
-    Session& session_;
-    Prefs& prefs_;
+    tr::app::Session& session_;
+    tr::app::Prefs& prefs_;
 
     QtTimerMaker timer_maker_;
     tr::app::PrefsForm form_;

@@ -492,6 +492,12 @@ public:
             });
         }
 
+        [[nodiscard]] bool client_is_done() const override
+        {
+            // not tor_.is_done(): files_wanted_changed_ fires before that flag is refreshed
+            return tor_.left_until_done() == 0U;
+        }
+
         [[nodiscard]] bool is_sequential_download() const override
         {
             return tor_.is_sequential_download();
@@ -973,6 +979,7 @@ private:
         is_running = false;
         remove_all_peers();
         wishlist_controller.reset();
+        introducer_store_ = {}; // frees it; peers' PEX refills it after a restart
         for (auto& [sockaddr, peer_info] : connectable_pool) {
             peer_info->destroy_handshake();
             peer_info->reset_holepunch_attempts();

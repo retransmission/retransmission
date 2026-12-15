@@ -7,7 +7,6 @@
 
 #include "GtkCompat.h"
 #include "PathButton.h"
-#include "Session.h"
 #include "Utils.h"
 
 #include <libtransmission-app/session.h>
@@ -25,7 +24,7 @@ public:
     Impl(
         RelocateDialog& dialog,
         Glib::RefPtr<Gtk::Builder> const& builder,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
         std::vector<tr_torrent_id_t> const& torrent_ids);
     Impl(Impl&&) = delete;
     Impl(Impl const&) = delete;
@@ -37,7 +36,7 @@ private:
     void onResponse(int response);
 
     RelocateDialog& dialog_;
-    Glib::RefPtr<Session> const core_;
+    tr::app::Session& core_;
     std::vector<tr_torrent_id_t> const torrent_ids_;
 
     PathButton* chooser_ = nullptr;
@@ -49,7 +48,7 @@ private:
 void RelocateDialog::Impl::onResponse(int const response)
 {
     if (response == TR_GTK_RESPONSE_TYPE(APPLY)) {
-        core_->set_torrent_location(torrent_ids_, chooser_->get_filename(), move_tb_->get_active());
+        core_.set_torrent_location(torrent_ids_, chooser_->get_filename(), move_tb_->get_active());
     }
 
     dialog_.close();
@@ -59,7 +58,7 @@ RelocateDialog::RelocateDialog(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     std::vector<int> const& torrent_ids)
     : Gtk::Dialog(cast_item)
     , impl_(std::make_unique<Impl>(*this, builder, core, torrent_ids))
@@ -71,7 +70,7 @@ RelocateDialog::~RelocateDialog() = default;
 
 std::unique_ptr<RelocateDialog> RelocateDialog::create(
     Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     std::vector<tr_torrent_id_t> const& torrent_ids)
 {
     auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("RelocateDialog.ui"));
@@ -82,7 +81,7 @@ std::unique_ptr<RelocateDialog> RelocateDialog::create(
 RelocateDialog::Impl::Impl(
     RelocateDialog& dialog,
     Glib::RefPtr<Gtk::Builder> const& builder,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     std::vector<tr_torrent_id_t> const& torrent_ids)
     : dialog_(dialog)
     , core_(core)
@@ -93,9 +92,9 @@ RelocateDialog::Impl::Impl(
     dialog_.set_default_response(TR_GTK_RESPONSE_TYPE(CANCEL));
     dialog_.signal_response().connect(sigc::mem_fun(*this, &Impl::onResponse));
     // the ids name torrents in this session only
-    stopped_tag_ = core_->stopped.connect_scoped([this] { gtr_window_close_now(dialog_); });
+    stopped_tag_ = core_.stopped.connect_scoped([this] { gtr_window_close_now(dialog_); });
 
-    auto const choices = core_->location_choices(torrent_ids_);
+    auto const choices = core_.location_choices(torrent_ids_);
     chooser_->set_recent_paths(choices.recent_paths);
     chooser_->set_session(core_);
     chooser_->set_filename(choices.location);

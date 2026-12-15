@@ -1628,18 +1628,28 @@ void session_load_torrents(tr_session* session, tr_torrent_builder* builder, std
     auto const& folder = session->torrentDir();
 
     auto load_func = [&folder, &n_torrents, builder, buf = std::vector<char>{}](std::string_view name) mutable {
+        auto error = tr_error{};
         if (name.ends_with(".torrent"sv)) {
             auto const path = tr_pathbuf{ folder, '/', name };
-            if (builder->set_metainfo_from_file(path.sv()) && tr_torrentNew(builder, nullptr) != nullptr) {
+            if (builder->set_metainfo_from_file(path.sv(), &error) && tr_torrentNew(builder, nullptr) != nullptr) {
                 ++n_torrents;
             }
         } else if (name.ends_with(".magnet"sv)) {
             auto const path = tr_pathbuf{ folder, '/', name };
-            if (tr_file_read(path, buf) &&
-                builder->set_metainfo_from_magnet_link(std::string_view{ std::data(buf), std::size(buf) }, nullptr) &&
+            if (tr_file_read(path, buf, &error) &&
+                builder->set_metainfo_from_magnet_link(std::string_view{ std::data(buf), std::size(buf) }, &error) &&
                 tr_torrentNew(builder, nullptr) != nullptr) {
                 ++n_torrents;
             }
+        }
+
+        if (error) {
+            tr_logAddWarn(
+                fmt::format(
+                    "Couldn't load torrent file '{name}': {errmsg} ({errno})",
+                    fmt::arg("name", name),
+                    fmt::arg("errmsg", error.message()),
+                    fmt::arg("errno", error.code())));
         }
     };
 

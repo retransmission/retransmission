@@ -95,7 +95,6 @@ public:
         return sites_;
     }
 
-    // the row in `sites()` of `sitename`; nullopt if it isn't listed
     [[nodiscard]] std::optional<size_t> site_row(std::string_view sitename) const;
 
     // the tracker menu's row of `sites()[site]`
@@ -132,11 +131,9 @@ public:
     // Sets every filter to show everything, dropping search text the text filter hasn't taken yet.
     void clear_filters();
 
-    // `mode_counts()` changed
     sigslot::signal<> mode_counts_changed;
 
-    // Fired row by row as `sites()` changes, so that a view can mirror it.
-    // Each names a row of `sites()` as it is when the signal fires.
+    // each names a row of `sites()` as it is when the signal fires
     sigslot::signal<size_t /*row*/> site_inserted;
     sigslot::signal<size_t /*row*/> site_changed; // its count
     sigslot::signal<size_t /*row*/> site_removed;

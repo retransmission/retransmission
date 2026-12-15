@@ -14,14 +14,12 @@
 #include <QtGui/QFontMetrics>
 #include <QtGui/QIcon>
 #include <QtGui/QPainter>
-#include <QtGui/QPixmap>
-#include <QtGui/QPixmapCache>
 
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QStyleOptionProgressBar>
 
+#include <libtransmission-app/torrent-icon.h>
 #include <libtransmission-app/torrent-status.h>
-#include <libtransmission-app/torrent.h>
 
 #include "Formatter.h"
 #include "StyleHelper.h"
@@ -126,7 +124,7 @@ ItemLayout::ItemLayout(
     emblem_rect = QStyle::alignedRect(
         direction,
         Qt::AlignRight | Qt::AlignBottom,
-        emblem_icon.actualSize(icon_rect.size() / 2, QIcon::Normal, QIcon::On),
+        emblem_icon.actualSize(icon_rect.size() * tr::app::ErrorEmblemScale, QIcon::Normal, QIcon::On),
         icon_rect);
     bar_rect = QStyle::alignedRect(direction, Qt::AlignRight | Qt::AlignVCenter, bar_size, base_rect);
     Utils::narrowRect(base_rect, icon_rect.width() + GuiPad, bar_rect.width() + GuiPad, direction);
@@ -143,7 +141,7 @@ ItemLayout::ItemLayout(
 
 QSize TorrentDelegateMin::itemSizeHint(QStyleOptionViewItem const& option, Item const& item) const
 {
-    auto const m = margin(*QApplication::style());
+    auto const m = Margin;
     auto const layout = ItemLayout{ item.name, shortStatusString(item.torrent),      QIcon{}, option.font, option.direction,
                                     QPoint{},  option.rect.width() - (m.width() * 2) };
     return layout.size() + m * 2;
@@ -156,7 +154,7 @@ void TorrentDelegateMin::drawTorrent(QPainter* painter, QStyleOptionViewItem con
     auto state = beginPaint(*painter, option, look);
 
     // layout
-    auto const m = margin(*QApplication::style());
+    auto const m = Margin;
     auto const content_rect = QRect{ option.rect.adjusted(m.width(), m.height(), -m.width(), -m.height()) };
     auto const layout = ItemLayout{ item.name, //
                                     shortStatusString(tor),
@@ -166,7 +164,6 @@ void TorrentDelegateMin::drawTorrent(QPainter* painter, QStyleOptionViewItem con
                                     content_rect.topLeft(),
                                     content_rect.width() };
 
-    // render
     painter->setPen(state.text_color);
     state.paintIcon(*painter, item.icon, layout.icon_rect, layout.emblem_rect);
     painter->setFont(layout.name_font);

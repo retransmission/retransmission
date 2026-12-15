@@ -32,6 +32,7 @@ AddPrompt::AddPrompt(Session& session, AddData add)
         ended(); // last: its slot may destroy this prompt, e.g. by closing the dialog
     }) }
 {
+    files_.set_preview(add_.files());
 }
 
 void AddPrompt::edit_source(std::string_view const text)
@@ -69,7 +70,7 @@ bool AddPrompt::name_source(std::string_view key)
             source_text_.clear();
         }
 
-        changed();
+        on_add_changed();
         return true;
     }
 
@@ -85,12 +86,12 @@ bool AddPrompt::name_source(std::string_view key)
             source_text_.clear();
         }
 
-        changed();
+        on_add_changed();
     });
 
     // a URL being fetched: show it as it stands meanwhile
     if (resolving_) {
-        changed();
+        on_add_changed();
     }
 
     return true;
@@ -117,9 +118,16 @@ bool AddPrompt::accept(AddOptions options, bool const trash_source)
     }
 
     add_.trash_source = trash_source && can_trash_source();
+    options.set_file_choices(files_.files());
     end();
     session_.add_torrent(std::exchange(add_, {}), std::move(options));
     return true;
+}
+
+void AddPrompt::on_add_changed()
+{
+    files_.set_preview(add_.files());
+    changed();
 }
 
 void AddPrompt::cancel() noexcept

@@ -6,6 +6,7 @@
 #include "libtransmission-app/torrent-actions.h"
 
 #include <algorithm>
+#include <array>
 #include <ctime> // time_t
 #include <functional>
 #include <iterator> // std::empty(), std::size()
@@ -13,6 +14,7 @@
 #include <utility> // std::move
 #include <vector>
 
+#include "libtransmission/quark.h"
 #include "libtransmission/types.h" // tr_torrent_id_t
 
 #include "libtransmission-app/open-path.h"
@@ -35,6 +37,27 @@ namespace
     return torrents.find(ids);
 }
 
+// the session verbs that `run_torrent_action()` sends itself
+struct SessionVerb {
+    TorrentAction action;
+    tr_quark method;
+    bool all = false; // for every torrent, not the selected ones
+};
+
+constexpr auto SessionVerbs = std::array{
+    SessionVerb{ .action = TorrentAction::Start, .method = TR_KEY_torrent_start },
+    SessionVerb{ .action = TorrentAction::StartNow, .method = TR_KEY_torrent_start_now },
+    SessionVerb{ .action = TorrentAction::Pause, .method = TR_KEY_torrent_stop },
+    SessionVerb{ .action = TorrentAction::Verify, .method = TR_KEY_torrent_verify },
+    SessionVerb{ .action = TorrentAction::Reannounce, .method = TR_KEY_torrent_reannounce },
+    SessionVerb{ .action = TorrentAction::QueueMoveTop, .method = TR_KEY_queue_move_top },
+    SessionVerb{ .action = TorrentAction::QueueMoveUp, .method = TR_KEY_queue_move_up },
+    SessionVerb{ .action = TorrentAction::QueueMoveDown, .method = TR_KEY_queue_move_down },
+    SessionVerb{ .action = TorrentAction::QueueMoveBottom, .method = TR_KEY_queue_move_bottom },
+    SessionVerb{ .action = TorrentAction::StartAll, .method = TR_KEY_torrent_start, .all = true },
+    SessionVerb{ .action = TorrentAction::PauseAll, .method = TR_KEY_torrent_stop, .all = true },
+};
+
 [[nodiscard]] TorrentActions actions_for(Session const& session, std::span<Torrent const* const> const found, time_t const now)
 {
     auto const& torrents = session.torrents();
@@ -44,7 +67,9 @@ namespace
 
     auto actions = TorrentActions{};
     auto const set = [&actions](TorrentAction const action, bool const enabled) {
-        actions.set_enabled(action, enabled);
+        if (enabled) {
+            actions.insert(action);
+        }
     };
 
     set(TorrentAction::Start, std::ranges::any_of(found, &Torrent::is_paused));
@@ -90,59 +115,26 @@ bool run_torrent_action(
     time_t const now,
     std::function<void(std::vector<tr_torrent_id_t>)> const& run_in_client)
 {
-    auto const found = find_selected(session.torrents(), selected);
-    if (!actions_for(session, found, now).enabled(action)) {
+    auto found = find_selected(session.torrents(), selected);
+    if (!actions_for(session, found, now).contains(action)) {
         return false;
+    }
+
+    // sessions before 4.0.1 stop a torrent that can't verify, and verify it anyway
+    if (action == TorrentAction::Verify) {
+        std::erase_if(found, [](Torrent const* const tor) { return !tor->can_verify(); });
     }
 
     auto ids = TorrentList::Ids{};
     ids.reserve(std::size(found));
     std::ranges::transform(found, std::back_inserter(ids), &Torrent::id);
 
-    switch (action) {
-    case TorrentAction::Start:
-        session.start_torrents(std::move(ids));
-        break;
-    case TorrentAction::StartNow:
-        session.start_torrents_now(std::move(ids));
-        break;
-    case TorrentAction::Pause:
-        session.stop_torrents(std::move(ids));
-        break;
-    case TorrentAction::Verify:
-        session.verify_torrents(std::move(ids));
-        break;
-    case TorrentAction::Reannounce:
-        session.reannounce_torrents(std::move(ids));
-        break;
-    case TorrentAction::QueueMoveTop:
-        session.queue_move_top(std::move(ids));
-        break;
-    case TorrentAction::QueueMoveUp:
-        session.queue_move_up(std::move(ids));
-        break;
-    case TorrentAction::QueueMoveDown:
-        session.queue_move_down(std::move(ids));
-        break;
-    case TorrentAction::QueueMoveBottom:
-        session.queue_move_bottom(std::move(ids));
-        break;
-    case TorrentAction::StartAll:
-        session.start_all_torrents();
-        break;
-    case TorrentAction::PauseAll:
-        session.stop_all_torrents();
-        break;
-    case TorrentAction::Remove:
-    case TorrentAction::Delete:
-    case TorrentAction::SetLocation:
-    case TorrentAction::Properties:
-    case TorrentAction::DeselectAll:
-    case TorrentAction::OpenFolder:
-    case TorrentAction::CopyMagnetLink:
-    case TorrentAction::SelectAll:
+    if (auto const verb = std::ranges::find(SessionVerbs, action, &SessionVerb::action); verb == std::end(SessionVerbs)) {
         run_in_client(std::move(ids));
-        break;
+    } else if (verb->all) {
+        session.send_torrent_verb_to_all(verb->method);
+    } else {
+        session.send_torrent_verb(verb->method, std::move(ids));
     }
 
     return true;

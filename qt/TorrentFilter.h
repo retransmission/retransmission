@@ -11,28 +11,20 @@
 #include <QtCore/QSortFilterProxyModel>
 #include <QtCore/QTimer>
 
+#include <libtransmission-app/prefs.h>
 #include <libtransmission-app/torrent-filter.h>
 #include <libtransmission-app/torrent-sort.h>
-
-#include "Prefs.h"
 
 class TorrentFilter : public QSortFilterProxyModel
 {
     Q_OBJECT
 
 public:
-    explicit TorrentFilter(Prefs const& prefs);
-    ~TorrentFilter() override = default;
-    TorrentFilter(TorrentFilter&&) = delete;
-    TorrentFilter(TorrentFilter const&) = delete;
-    TorrentFilter& operator=(TorrentFilter&&) = delete;
-    TorrentFilter& operator=(TorrentFilter const&) = delete;
+    explicit TorrentFilter(tr::app::Prefs const& prefs);
 
-    // QAbstractProxyModel
     void setSourceModel(QAbstractItemModel* source_model) override;
 
 protected:
-    // QSortFilterProxyModel
     [[nodiscard]] bool filterAcceptsRow(int source_row, QModelIndex const& source_parent) const override;
     [[nodiscard]] bool lessThan(QModelIndex const& source_left, QModelIndex const& source_right) const override;
 

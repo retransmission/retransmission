@@ -9,7 +9,6 @@
 #include "GtkCompat.h"
 #include "PathButton.h"
 #include "Prefs.h"
-#include "Session.h"
 #include "SystemTrayIcon.h"
 #include "Timer.h"
 #include "Utils.h"
@@ -19,8 +18,8 @@
 #include <libtransmission-app/prefs.h>
 #include <libtransmission-app/rpc-client.h>
 #include <libtransmission-app/rpc-whitelist.h>
+#include <libtransmission-app/session.h>
 
-#include <libtransmission/transmission.h>
 #include <libtransmission/types.h>
 
 #include <gtkmm/adjustment.h>
@@ -46,7 +45,6 @@
 #include <fmt/format.h>
 #include <sigslot/signal.hpp>
 
-#include <array>
 #include <chrono>
 #include <cstddef> // size_t
 #include <cstdint> // int64_t
@@ -59,18 +57,10 @@
 
 using namespace tr::Values;
 
-/**
-***
-**/
-
 class PrefsDialog::Impl
 {
 public:
-    Impl(
-        PrefsDialog& dialog,
-        Glib::RefPtr<Gtk::Builder> const& builder,
-        Glib::RefPtr<Session> const& core,
-        tr::app::Prefs& prefs);
+    Impl(PrefsDialog& dialog, Glib::RefPtr<Gtk::Builder> const& builder, tr::app::Session& core, tr::app::Prefs& prefs);
     Impl(Impl&&) = delete;
     Impl(Impl const&) = delete;
     Impl& operator=(Impl&&) = delete;
@@ -82,16 +72,11 @@ private:
 
 private:
     PrefsDialog& dialog_;
-    Glib::RefPtr<Session> const core_;
     GlibTimerMaker timer_maker_;
 
     // Shared with the pages, which may outlive this: their widgets go with the dialog's.
     std::shared_ptr<tr::app::PrefsForm> const form_;
 };
-
-/**
-***
-**/
 
 void PrefsDialog::Impl::response_cb(int response)
 {
@@ -113,7 +98,7 @@ public:
     PageBase(
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
         std::shared_ptr<tr::app::PrefsForm> const& form);
     PageBase(PageBase&&) = delete;
     PageBase(PageBase const&) = delete;
@@ -121,8 +106,8 @@ public:
     PageBase& operator=(PageBase const&) = delete;
     ~PageBase() override = default;
 
-    // The `bind_*()` controls edit their prefs through the form, which refreshes each one
-    // whenever its pref changes, by its own commit or elsewhere. Each follows its enable rule.
+    // each `bind_*()` control edits its pref through the form, which refreshes it whenever the pref changes,
+    // here or elsewhere; each follows its enable rule
     Gtk::CheckButton* bind_check_button(Glib::ustring const& name, tr_quark key);
     PathButton* bind_chooser_button(Glib::ustring const& name, tr_quark key);
     Gtk::Entry* bind_entry(Glib::ustring const& name, tr_quark key);
@@ -178,7 +163,7 @@ public:
     // While the session doesn't offer that control's pref, `widget` hides or its tooltip says why.
     void follow_enabled(Gtk::Widget& widget, tr_quark key);
 
-    [[nodiscard]] Glib::RefPtr<Session> const& core() const noexcept
+    [[nodiscard]] tr::app::Session& core() const noexcept
     {
         return core_;
     }
@@ -218,7 +203,7 @@ private:
 
 private:
     Glib::RefPtr<Gtk::Builder> const builder_;
-    Glib::RefPtr<Session> const core_;
+    tr::app::Session& core_;
     std::shared_ptr<tr::app::PrefsForm> const form_;
     tr::app::PrefsFormBinder binder_{ *form_ };
 };
@@ -226,7 +211,7 @@ private:
 PageBase::PageBase(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     std::shared_ptr<tr::app::PrefsForm> const& form)
     : Gtk::Box(cast_item)
     , builder_(builder)
@@ -372,10 +357,6 @@ Gtk::TextView* PageBase::bind_text_view(Glib::ustring const& name, tr_quark cons
     return view;
 }
 
-/****
-*****  Download Tab
-****/
-
 void bind_downloading_page(PageBase& page)
 {
     page.bind_check_button("watch_dir_check", TR_KEY_watch_dir_enabled);
@@ -400,10 +381,6 @@ void bind_downloading_page(PageBase& page)
     });
 }
 
-/****
-*****  Torrent Tab
-****/
-
 void bind_seeding_page(PageBase& page)
 {
     page.bind_check_button("stop_seeding_ratio_check", TR_KEY_seed_ratio_limited);
@@ -413,10 +390,6 @@ void bind_seeding_page(PageBase& page)
     page.bind_check_button("seeding_done_script_check", TR_KEY_script_torrent_done_seeding_enabled);
     page.bind_chooser_button("seeding_done_script_chooser", TR_KEY_script_torrent_done_seeding_filename);
 }
-
-/****
-*****  Desktop Tab
-****/
 
 void bind_desktop_page(PageBase& page)
 {
@@ -431,10 +404,6 @@ void bind_desktop_page(PageBase& page)
     page.bind_check_button("ding_no_torrent_finish_check", TR_KEY_torrent_complete_sound_enabled);
 }
 
-/****
-*****  Peer Tab
-****/
-
 class PrivacyPage : public PageBase
 {
     static auto constexpr BlocklistUpdateResultDisplayTimeoutInSeconds = 3U;
@@ -443,7 +412,7 @@ public:
     PrivacyPage(
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
         std::shared_ptr<tr::app::PrefsForm> const& form);
     PrivacyPage(PrivacyPage&&) = delete;
     PrivacyPage(PrivacyPage const&) = delete;
@@ -477,7 +446,7 @@ private:
 void PrivacyPage::onBlocklistInfo()
 {
     using Updated = tr::app::Session::BlocklistInfo::Updated;
-    auto const& info = core()->blocklist_info();
+    auto const& info = core().blocklist_info();
 
     if (!showing_update_status_) {
         auto const rule_count = info.rule_count;
@@ -508,7 +477,6 @@ void PrivacyPage::onBlocklistInfo()
                 fmt::arg("date", Glib::DateTime::create_now_local(info.updated_at.time_since_epoch().count()).format("%c"))));
 }
 
-/* prefs dialog is being destroyed, so stop listening to blocklist updates */
 PrivacyPage::~PrivacyPage()
 {
     blocklist_update_result_tag_.disconnect();
@@ -517,9 +485,10 @@ PrivacyPage::~PrivacyPage()
 void PrivacyPage::onBlocklistUpdateFailed(std::optional<tr::app::RequestError> const& error)
 {
     showBlocklistUpdateResult(
-        error ?
-            fmt::format(fmt::runtime(_("Couldn't update blocklist: {error}")), fmt::arg("error", Session::error_text(*error))) :
-            _("Couldn't update blocklist"));
+        error ? fmt::format(
+                    fmt::runtime(_("Couldn't update blocklist: {error}")),
+                    fmt::arg("error", gtr_request_error_text(*error))) :
+                _("Couldn't update blocklist"));
 }
 
 // shows `text` for a while, then the blocklist info again
@@ -537,7 +506,6 @@ void PrivacyPage::showBlocklistUpdateResult(Glib::ustring const& text)
         BlocklistUpdateResultDisplayTimeoutInSeconds);
 }
 
-/* user pushed a button to update the blocklist */
 void PrivacyPage::onBlocklistUpdate()
 {
     showing_update_status_ = true;
@@ -557,7 +525,7 @@ void PrivacyPage::refresh_update_button()
 PrivacyPage::PrivacyPage(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     std::shared_ptr<tr::app::PrefsForm> const& form)
     : PageBase(cast_item, builder, core, form)
     , updateBlocklistButton_(get_widget<Gtk::Button>("update_blocklist_button"))
@@ -583,17 +551,13 @@ PrivacyPage::PrivacyPage(
     binder().follow_state(TR_KEY_blocklist_url, [this](tr::app::ControlState const& /*state*/) { refresh_update_button(); });
     url_entry_->signal_changed().connect([this] { refresh_update_button(); });
 
-    blocklist_updated_tag_ = core->blocklist_updated.connect_scoped(
+    blocklist_updated_tag_ = core.blocklist_updated.connect_scoped(
         [this](int64_t const /*rule_count*/) { showBlocklistUpdateResult(_("Blocklist updated!")); });
-    blocklist_update_failed_tag_ = core->blocklist_update_failed.connect_scoped(
+    blocklist_update_failed_tag_ = core.blocklist_update_failed.connect_scoped(
         [this](std::optional<tr::app::RequestError> const& error) { onBlocklistUpdateFailed(error); });
-    blocklist_info_tag_ = core->blocklist_info_changed.connect_scoped(&PrivacyPage::onBlocklistInfo, this);
+    blocklist_info_tag_ = core.blocklist_info_changed.connect_scoped(&PrivacyPage::onBlocklistInfo, this);
     onBlocklistInfo();
 }
-
-/****
-*****  Remote Tab
-****/
 
 class RemotePage : public PageBase
 {
@@ -614,7 +578,7 @@ public:
     RemotePage(
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
         std::shared_ptr<tr::app::PrefsForm> const& form);
     RemotePage(RemotePage&&) = delete;
     RemotePage(RemotePage const&) = delete;
@@ -625,7 +589,6 @@ public:
 private:
     // every row's address, including a new row's empty one
     [[nodiscard]] std::vector<std::string> whitelist_entries() const;
-    // the list's addresses, as the pref holds them
     [[nodiscard]] std::string whitelist_text() const;
     void onAddressEdited(Glib::ustring const& path, Glib::ustring const& address);
     void drop_empty_rows();
@@ -732,13 +695,13 @@ void RemotePage::refresh_remove_button()
 
 void RemotePage::refresh_web_client_button()
 {
-    open_button_->set_sensitive(core()->can_open_web_client());
+    open_button_->set_sensitive(core().can_open_web_client());
 }
 
 RemotePage::RemotePage(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     std::shared_ptr<tr::app::PrefsForm> const& form)
     : PageBase(cast_item, builder, core, form)
     , view_(get_widget<Gtk::TreeView>("rpc_whitelist_view"))
@@ -764,12 +727,10 @@ RemotePage::RemotePage(
 
     // `this->`, since the constructor's `form` parameter hides the accessor
     open_button_->signal_clicked().connect([this] { gtr_open_uri(this->form().web_client_url()); });
-    web_client_tag_ = core->web_client_changed.connect_scoped(&RemotePage::refresh_web_client_button, this);
+    web_client_tag_ = core.web_client_changed.connect_scoped(&RemotePage::refresh_web_client_button, this);
     refresh_web_client_button();
 
-    setup_item_view_button_event_handling(*view_, {}, [this](double view_x, double view_y) {
-        return on_item_view_button_released(*view_, view_x, view_y);
-    });
+    setup_item_view_button_event_handling(*view_);
     view_->get_selection()->signal_changed().connect([this] { refresh_remove_button(); });
 
     auto* r = Gtk::make_managed<Gtk::CellRendererText>();
@@ -794,10 +755,6 @@ RemotePage::RemotePage(
     remove_button_->signal_clicked().connect([this] { onRemoveWhitelistClicked(); });
     add_button->signal_clicked().connect([this] { onAddWhitelistClicked(); });
 }
-
-/****
-*****  Bandwidth Tab
-****/
 
 void bind_speed_page(PageBase& page)
 {
@@ -831,17 +788,13 @@ void bind_speed_page(PageBase& page)
     page.follow_enabled(*page.get_widget<Gtk::Label>("alt_speed_days_label"), TR_KEY_alt_speed_time_day);
 }
 
-/****
-*****  Network Tab
-****/
-
 class NetworkPage : public PageBase
 {
 public:
     NetworkPage(
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
         std::shared_ptr<tr::app::PrefsForm> const& form);
     NetworkPage(NetworkPage&&) = delete;
     NetworkPage(NetworkPage const&) = delete;
@@ -882,7 +835,7 @@ std::string_view NetworkPage::getPortStatusText(tr::app::Session::PortStatus con
 
 void NetworkPage::updatePortStatusText()
 {
-    auto const status = core()->port_status_summary();
+    auto const status = core().port_status_summary();
     auto const status_ipv4 = getPortStatusText(status.ipv4);
 
     portLabel_->set_markup(
@@ -896,7 +849,7 @@ void NetworkPage::updatePortStatusText()
 NetworkPage::NetworkPage(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     std::shared_ptr<tr::app::PrefsForm> const& form)
     : PageBase(cast_item, builder, core, form)
     , portLabel_(get_widget<Gtk::Label>("listening_port_status_label"))
@@ -907,7 +860,7 @@ NetworkPage::NetworkPage(
     // `this->`, since the constructor's `form` parameter hides the accessor
     port_button->signal_clicked().connect([this] { this->form().test_port(); });
     follow_enabled(*port_button, TR_KEY_peer_port);
-    portTag_ = core->port_test_changed.connect_scoped([this] { updatePortStatusText(); });
+    portTag_ = core.port_test_changed.connect_scoped([this] { updatePortStatusText(); });
     updatePortStatusText();
 
     bind_check_button("pick_random_listening_port_at_start_check", TR_KEY_peer_port_random_on_start);
@@ -925,11 +878,7 @@ NetworkPage::NetworkPage(
 
 } // namespace
 
-/****
-*****
-****/
-
-std::unique_ptr<PrefsDialog> PrefsDialog::create(Gtk::Window& parent, Glib::RefPtr<Session> const& core, tr::app::Prefs& prefs)
+std::unique_ptr<PrefsDialog> PrefsDialog::create(Gtk::Window& parent, tr::app::Session& core, tr::app::Prefs& prefs)
 {
     auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("PrefsDialog.ui"));
     return std::unique_ptr<PrefsDialog>(gtr_get_widget_derived<PrefsDialog>(builder, "PrefsDialog", parent, core, prefs));
@@ -939,7 +888,7 @@ PrefsDialog::PrefsDialog(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     tr::app::Prefs& prefs)
     : Gtk::Dialog(cast_item)
     , impl_(std::make_unique<Impl>(*this, builder, core, prefs))
@@ -953,23 +902,22 @@ PrefsDialog::~PrefsDialog() = default;
 PrefsDialog::Impl::Impl(
     PrefsDialog& dialog,
     Glib::RefPtr<Gtk::Builder> const& builder,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     tr::app::Prefs& prefs)
     : dialog_(dialog)
-    , core_(core)
-    , form_(std::make_shared<tr::app::PrefsForm>(prefs, *core, timer_maker_, SystemTrayIcon::is_available()))
+    , form_(std::make_shared<tr::app::PrefsForm>(prefs, core, timer_maker_, SystemTrayIcon::is_available()))
 {
     auto const page = [&](Glib::ustring const& name) -> PageBase& {
-        return *gtr_get_widget_derived<PageBase>(builder, name, core_, form_);
+        return *gtr_get_widget_derived<PageBase>(builder, name, core, form_);
     };
 
     bind_speed_page(page("speed_page_layout"));
     bind_downloading_page(page("downloading_page_layout"));
     bind_seeding_page(page("seeding_page_layout"));
-    gtr_get_widget_derived<PrivacyPage>(builder, "privacy_page_layout", core_, form_);
-    gtr_get_widget_derived<NetworkPage>(builder, "network_page_layout", core_, form_);
+    gtr_get_widget_derived<PrivacyPage>(builder, "privacy_page_layout", core, form_);
+    gtr_get_widget_derived<NetworkPage>(builder, "network_page_layout", core, form_);
     bind_desktop_page(page("desktop_page_layout"));
-    gtr_get_widget_derived<RemotePage>(builder, "remote_page_layout", core_, form_);
+    gtr_get_widget_derived<RemotePage>(builder, "remote_page_layout", core, form_);
 
     dialog_.signal_response().connect(sigc::mem_fun(*this, &Impl::response_cb));
 }

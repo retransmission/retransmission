@@ -5,14 +5,12 @@
 
 #pragma once
 
-#include <ctime>
 #include <memory>
 
 #include <sigslot/signal.hpp>
 
 #include <QtCore/QPointer>
 #include <QtCore/QStringList>
-#include <QtCore/QTimer>
 
 #include <QtWidgets/QMainWindow>
 #include <QtWidgets/QSystemTrayIcon>
@@ -21,21 +19,25 @@
 #include <libtransmission-app/torrent-actions.h>
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/transfer-stats.h>
+#include <libtransmission-app/window-refresh.h>
 
-#include "Prefs.h"
+#include "Timer.h"
 #include "TorrentFilter.h"
 #include "ui_MainWindow.h"
 
 class QAction;
-class QIcon;
 class QMenu;
+
+namespace tr::app
+{
+class Prefs;
+class Session;
+} // namespace tr::app
 
 class AboutDialog;
 class DetailsDialog;
 class ListViewProxyStyle;
-class Prefs;
 class PrefsDialog;
-class Session;
 class SessionDialog;
 class StatsDialog;
 class TorrentDelegate;
@@ -47,12 +49,7 @@ class MainWindow : public QMainWindow
     Q_OBJECT
 
 public:
-    MainWindow(Session& session, Prefs& prefs, TorrentModel& model, bool minimized);
-    ~MainWindow() override = default;
-    MainWindow(MainWindow&&) = delete;
-    MainWindow(MainWindow const&) = delete;
-    MainWindow& operator=(MainWindow&&) = delete;
-    MainWindow& operator=(MainWindow const&) = delete;
+    MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, TorrentModel& model, bool minimized);
 
     // While the session closes, the tray icon says `message` and offers nothing to do.
     void setShuttingDown(QString const& message);
@@ -65,9 +62,8 @@ public:
         return tray_icon_;
     }
 
-    // Bring the window up from wherever it is: hidden to the tray, minimized, or behind another.
-    // `activation_token` is the caller's pass for taking focus; without one the
-    // compositor may leave the window unfocused. See tr::interop::activation_token().
+    // from hidden, minimized or behind another window; without `activation_token`,
+    // the compositor may leave it unfocused (see tr::interop::activation_token())
     void presentWindow(QString const& activation_token = {});
 
     // Runs `action` on the selected torrents, if the selection enables it.
@@ -77,7 +73,6 @@ public slots:
     void openSession();
 
 protected:
-    // QWidget
     void closeEvent(QCloseEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
@@ -89,8 +84,6 @@ protected:
 private slots:
     void addTorrents(QStringList const& filenames);
     void newTorrent();
-    void onNetworkResponse();
-    void onRefreshTimer();
     void onSortModeChanged(QAction const* action);
     void onStatsModeChanged(QAction const* action);
     void openAbout();
@@ -108,8 +101,6 @@ private slots:
 private:
     [[nodiscard]] tr::app::TorrentList::Ids getSelectedTorrents() const;
     void removeTorrents(tr::app::TorrentList::Ids ids, bool delete_files);
-    void updateNetworkLabel();
-    void refreshSoon(int fields);
 
     [[nodiscard]] QMenu* createOptionsMenu();
     [[nodiscard]] QMenu* createStatsModeMenu();
@@ -117,8 +108,11 @@ private:
 
     void addTorrentFromClipboard();
 
-    Session& session_;
-    Prefs& prefs_;
+    // opens the connection dialog, which says that no local session can start
+    void showConfigDirBusy();
+
+    tr::app::Session& session_;
+    tr::app::Prefs& prefs_;
     TorrentModel& model_;
 
     std::shared_ptr<ListViewProxyStyle> lvp_style_;
@@ -131,7 +125,6 @@ private:
 
     Ui_MainWindow ui_ = {};
 
-    time_t last_full_update_time_ = {};
     QPointer<SessionDialog> session_dialog_;
     QPointer<PrefsDialog> prefs_dialog_;
     QPointer<AboutDialog> about_dialog_;
@@ -141,32 +134,26 @@ private:
     TorrentFilter filter_model_;
     TorrentDelegate* torrent_delegate_ = {};
     TorrentDelegateMin* torrent_delegate_min_ = {};
-    QTimer network_timer_;
     QWidget* filter_bar_ = {};
     QAction* alt_speed_action_ = {};
     bool auto_add_clipboard_links_ = {};
     QStringList clipboard_processed_keys_;
+    bool header_refresh_pending_ = false;
 
     QString const show_options_checkbox_name_ = QStringLiteral("show-options-checkbox");
 
-    static constexpr auto RefreshTitle = 1 << 0;
-    static constexpr auto RefreshStatusBar = 1 << 1;
-    static constexpr auto RefreshTrayIcon = 1 << 2;
-    static constexpr auto RefreshTorrentViewHeader = 1 << 3;
-    static constexpr auto RefreshActionSensitivity = 1 << 4;
-    static constexpr auto RefreshIcon = 1 << 5;
-    int refresh_fields_ = {};
-    QTimer refresh_timer_;
-    sigslot::scoped_connection stats_connection_;
-    sigslot::scoped_connection source_changed_connection_;
+    QtTimerMaker timer_maker_;
+    tr::app::WindowRefresh window_refresh_{ session_, prefs_, timer_maker_, [this] { return getSelectedTorrents(); } };
+    sigslot::scoped_connection window_refresh_connection_;
     sigslot::scoped_connection credentials_rejected_connection_;
-    sigslot::scoped_connection stopped_connection_;
-    sigslot::scoped_connection type_changed_connection_;
+    sigslot::scoped_connection contended_connection_;
+    sigslot::scoped_connection prefs_connection_;
 
-    void onSessionSourceChanged();
-    void refreshDaemonIndicators();
+    // paints what `window_refresh_` names
+    void refreshWindow(tr::app::WindowParts parts);
     void refreshActionSensitivity();
     void refreshIcons();
+    void refreshNetworkIndicator() const;
     void refreshStatusBar(tr::app::TransferStats const& stats);
     void refreshTitle();
     void refreshTorrentViewHeader();

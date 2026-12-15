@@ -7,11 +7,11 @@
 
 #include <libtransmission-app/duration.h>
 #include <libtransmission-app/interop.h>
-#include <libtransmission-app/trash.h>
+#include <libtransmission-app/rpc-client.h>
 
 #include <libtransmission/announce-list.h>
-#include <libtransmission/error.h>
 #include <libtransmission/macros.h>
+#include <libtransmission/quark.h>
 #include <libtransmission/string-utils.h>
 #include <libtransmission/types.h> // TR_PRI_*
 #include <libtransmission/values.h>
@@ -82,10 +82,6 @@ using namespace std::literals;
 
 using namespace tr::Values;
 
-/***
-****
-***/
-
 void gtr_message(std::string const& message)
 {
     // NOLINTNEXTLINE(*-vararg)
@@ -123,10 +119,6 @@ void gtr_run_on_ui_thread(std::function<void()> func)
         // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
         [](gpointer data) { delete static_cast<Func*>(data); });
 }
-
-/***
-****
-***/
 
 Glib::ustring tr_strlsize(tr::Values::Storage const& storage)
 {
@@ -272,8 +264,6 @@ std::string gtr_add_key(Glib::RefPtr<Gio::File> const& file)
     return uri;
 }
 
-/* pop up the context menu if a user right-clicks.
-   if the row they right-click on isn't selected, select it. */
 bool on_item_view_button_pressed(
     Gtk::TreeView& view,
     double event_x,
@@ -351,32 +341,26 @@ bool on_item_view_button_pressed(
 
 #endif
 
-/* if the user clicked in an empty area of the list,
- * clear all the selections. */
-bool on_item_view_button_released(Gtk::TreeView& view, double event_x, double event_y)
+namespace
+{
+
+void on_item_view_button_released(Gtk::TreeView& view, double const event_x, double const event_y)
 {
     if (Gtk::TreeModel::Path path; !view.get_path_at_pos(static_cast<int>(event_x), static_cast<int>(event_y), path)) {
         view.get_selection()->unselect_all();
     }
-
-    return false;
 }
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 
-bool on_item_view_button_released(Gtk::ListView& view, double event_x, double event_y)
+void on_item_view_button_released(Gtk::ListView& view, double const event_x, double const event_y)
 {
     if (!get_position_from_allocation(view, event_x, event_y).has_value()) {
         view.get_model()->unselect_all();
     }
-
-    return false;
 }
 
 #endif
-
-namespace
-{
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 
@@ -398,8 +382,7 @@ namespace
 template<typename T>
 void setup_item_view_button_event_handling_impl(
     T& view,
-    std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback,
-    std::function<bool(double, double)> const& release_callback)
+    std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback)
 {
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     auto controller = Gtk::GestureClick::create();
@@ -428,22 +411,17 @@ void setup_item_view_button_event_handling_impl(
             },
             false);
     }
-    if (release_callback) {
-        controller->signal_released().connect(
-            [&view, release_callback, controller](int /*n_press*/, double view_x, double view_y) {
-                auto const [event_x, event_y] = convert_widget_to_bin_window_coords(
-                    view,
-                    static_cast<int>(view_x),
-                    static_cast<int>(view_y));
+    controller->signal_released().connect([&view, controller](int /*n_press*/, double view_x, double view_y) {
+        auto const [event_x, event_y] = convert_widget_to_bin_window_coords(
+            view,
+            static_cast<int>(view_x),
+            static_cast<int>(view_y));
 
-                auto* const sequence = controller->get_current_sequence();
-                auto const event = controller->get_last_event(sequence);
-
-                if (event->get_event_type() == TR_GDK_EVENT_TYPE(BUTTON_RELEASE) && release_callback(event_x, event_y)) {
-                    controller->set_sequence_state(sequence, Gtk::EventSequenceState::CLAIMED);
-                }
-            });
-    }
+        auto const event = controller->get_last_event(controller->get_current_sequence());
+        if (event->get_event_type() == TR_GDK_EVENT_TYPE(BUTTON_RELEASE)) {
+            on_item_view_button_released(view, event_x, event_y);
+        }
+    });
     view.add_controller(controller);
 #else
     if (press_callback) {
@@ -453,10 +431,10 @@ void setup_item_view_button_event_handling_impl(
             },
             false);
     }
-    if (release_callback) {
-        view.signal_button_release_event().connect(
-            [release_callback](GdkEventButton* event) { return release_callback(event->x, event->y); });
-    }
+    view.signal_button_release_event().connect([&view](GdkEventButton* event) {
+        on_item_view_button_released(view, event->x, event->y);
+        return false;
+    });
 #endif
 }
 
@@ -464,37 +442,21 @@ void setup_item_view_button_event_handling_impl(
 
 void setup_item_view_button_event_handling(
     Gtk::TreeView& view,
-    std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback,
-    std::function<bool(double, double)> const& release_callback)
+    std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback)
 {
-    setup_item_view_button_event_handling_impl(view, press_callback, release_callback);
+    setup_item_view_button_event_handling_impl(view, press_callback);
 }
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 
 void setup_item_view_button_event_handling(
     Gtk::ListView& view,
-    std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback,
-    std::function<bool(double, double)> const& release_callback)
+    std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback)
 {
-    setup_item_view_button_event_handling_impl(view, press_callback, release_callback);
+    setup_item_view_button_event_handling_impl(view, press_callback);
 }
 
 #endif
-
-bool gtr_file_trash_or_remove(std::string_view const filename, tr_error* const error)
-{
-    g_return_val_if_fail(!filename.empty(), false);
-
-    return tr::app::trash_or_remove(filename, error, [](std::string_view const path, std::string& why) {
-        try {
-            return Gio::File::create_for_path(std::string{ path })->trash();
-        } catch (Glib::Error const& e) {
-            why = TR_GLIB_EXCEPTION_WHAT(e);
-            return false;
-        }
-    });
-}
 
 namespace
 {
@@ -572,8 +534,6 @@ void gtr_open_uri(std::string_view const uri)
     gtr_message(fmt::format("Couldn't open '{url}'", fmt::arg("url", uri)));
 }
 
-// ---
-
 namespace
 {
 
@@ -598,14 +558,12 @@ void gtr_combo_box_set_active_enum(Gtk::ComboBox& combo, int value)
 {
     auto const& column = enum_combo_cols.value;
 
-    /* do the value and current value match? */
     if (auto const iter = combo.get_active(); iter) {
         if (iter->get_value(column) == value) {
             return;
         }
     }
 
-    /* find the one to select */
     for (auto const& row : combo.get_model()->children()) {
         if (row.get_value(column) == value) {
             combo.set_active(TR_GTK_TREE_MODEL_CHILD_ITER(row));
@@ -653,8 +611,6 @@ void gtr_priority_combo_init(Gtk::ComboBox& combo)
             { _("Low"), TR_PRI_LOW },
         });
 }
-
-// ---
 
 void gtr_widget_set_visible(Gtk::Widget& widget, bool is_visible)
 {
@@ -914,8 +870,6 @@ void gtr_window_close_now(Gtk::Window& window)
 #endif
 }
 
-// ---
-
 void gtr_show_tracker_text_error(Gtk::TextView& view, tr_announce_list::ParseError const& error)
 {
     auto const* fmt_str = "";
@@ -962,22 +916,15 @@ void gtr_show_error(Gtk::Window& parent, Glib::ustring const& primary, Glib::ust
     w->show();
 }
 
-/***
-****
-***/
-
 std::string gtr_activation_token()
 {
     if (auto token = tr::interop::activation_token(); !std::empty(token)) {
         return token;
     }
 
-    // GTK4 moves the token out of the environment before main() runs, into a stash of
-    // GDK's. The stash has no public getter, but GApplicationClass.add_platform_data is
-    // public, and GTK's override fills the platform data a remote GtkApplication would
-    // send from exactly that stash. Build that data on a throwaway application and read
-    // the token back out.
-    // GTK3 leaves the environment alone this early, so the code above answers there.
+    // GTK 4 moves the token into a GDK stash with no public getter. GTK's add_platform_data
+    // fills platform data from that stash, so build it on a throwaway app and read it back.
+    // GTK 3 leaves the environment alone this early, so the code above answers there.
     // NOLINTNEXTLINE(*-vararg)
     auto* const app = G_APPLICATION(g_object_new(GTK_TYPE_APPLICATION, "flags", G_APPLICATION_NON_UNIQUE, nullptr));
 
@@ -1039,10 +986,6 @@ void gtr_paste_clipboard_tracker_into_buffer(Glib::RefPtr<Gtk::TextBuffer> const
     });
 }
 
-/***
-****
-***/
-
 void gtr_label_set_text(Gtk::Label& lb, Glib::ustring const& text)
 {
     if (lb.get_text() != text) {
@@ -1058,4 +1001,39 @@ std::string gtr_get_full_resource_path(std::string const& rel_path)
 Glib::ustring gtr_with_app_name(Glib::ustring const& text)
 {
     return fmt::format(fmt::runtime(text.raw()), fmt::arg("appname", TR_PROJ_APPNAME_TITLECASE));
+}
+
+std::string gtr_request_error_text(tr::app::RequestError const& error)
+{
+    using Kind = tr::app::RequestError::Kind;
+
+    switch (error.kind) {
+    case Kind::Refused:
+        return std::empty(error.message) ? std::string{ _("unknown error") } : error.message;
+    case Kind::Transport:
+        return error.message;
+    case Kind::NotATorrent:
+        return _("can't be read as a torrent");
+    case Kind::NotBitTorrent:
+        return _("This magnet link appears to be intended for something other than BitTorrent.");
+    case Kind::NotConnected:
+        return _("not connected to a session");
+    case Kind::SessionStopped:
+        return _("session stopped");
+    case Kind::TimedOut:
+        return _("request timed out");
+    case Kind::CouldNotConnect:
+        return _("couldn't connect to the server");
+    case Kind::ConnectionLost:
+        return _("the connection was lost");
+    case Kind::RequestTooLarge:
+        return fmt::format(
+            fmt::runtime(_(
+                "request body larger than configured limit in the server, consider increasing '{key}' in the server settings")),
+            fmt::arg("key", tr_quark_get_string_view(TR_KEY_rpc_max_request_body_size)));
+    case Kind::UnexpectedReply:
+        return fmt::format(fmt::runtime(_("unexpected response (HTTP {status})")), fmt::arg("status", error.http_status));
+    }
+
+    return {};
 }

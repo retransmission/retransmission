@@ -6,17 +6,21 @@
 #include "SessionDialog.h"
 
 #include "GtkCompat.h"
-#include "Session.h"
 #include "Utils.h"
 
 #include <libtransmission-app/option-ranges.h>
 #include <libtransmission-app/prefs.h>
 #include <libtransmission-app/session-source.h>
+#include <libtransmission-app/session.h>
 
 #include <gtkmm/checkbutton.h>
 #include <gtkmm/entry.h>
 #include <gtkmm/spinbutton.h>
 #include <gtkmm/widget.h>
+
+#include <glibmm/i18n.h>
+
+#include <fmt/format.h>
 
 #include <memory>
 #include <string>
@@ -25,16 +29,14 @@
 class SessionDialog::Impl
 {
 public:
-    Impl(
-        SessionDialog& dialog,
-        Glib::RefPtr<Gtk::Builder> const& builder,
-        Glib::RefPtr<Session> const& core,
-        tr::app::Prefs const& prefs);
+    Impl(SessionDialog& dialog, Glib::RefPtr<Gtk::Builder> const& builder, tr::app::Session& core, tr::app::Prefs const& prefs);
     Impl(Impl&&) = delete;
     Impl(Impl const&) = delete;
     Impl& operator=(Impl&&) = delete;
     Impl& operator=(Impl const&) = delete;
     ~Impl() = default;
+
+    void show_config_dir_busy() const;
 
 private:
     [[nodiscard]] tr::app::SessionSource source() const;
@@ -42,7 +44,7 @@ private:
     void on_response(int response);
 
     SessionDialog& dialog_;
-    Glib::RefPtr<Session> const core_;
+    tr::app::Session& core_;
 
     Gtk::CheckButton* const remote_radio_;
     Gtk::Entry* const host_entry_;
@@ -88,9 +90,20 @@ void SessionDialog::Impl::resensitize() const
 
 void SessionDialog::Impl::on_response(int const response)
 {
+    using SourceChange = tr::app::Session::SourceChange;
+
     if (response == TR_GTK_RESPONSE_TYPE(OK)) {
         port_spin_->update(); // a typed port counts before the spin button commits it
-        if (!core_->change_source(source())) {
+        switch (core_.change_source(source())) {
+        case SourceChange::Applied:
+            break;
+
+        case SourceChange::Invalid:
+        case SourceChange::ConfigDirTaken: // already said on this dialog
+            return;
+
+        case SourceChange::ConfigDirBusy:
+            show_config_dir_busy();
             return;
         }
     }
@@ -98,10 +111,21 @@ void SessionDialog::Impl::on_response(int const response)
     dialog_.close();
 }
 
+void SessionDialog::Impl::show_config_dir_busy() const
+{
+    gtr_show_error(
+        dialog_,
+        _("Couldn't start the local session"),
+        fmt::format(
+            fmt::runtime(
+                _("Another program is already using '{path}'. Quit that program, or connect to it as a remote session.")),
+            fmt::arg("path", core_.config_dir())));
+}
+
 SessionDialog::Impl::Impl(
     SessionDialog& dialog,
     Glib::RefPtr<Gtk::Builder> const& builder,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     tr::app::Prefs const& prefs)
     : dialog_{ dialog }
     , core_{ core }
@@ -163,7 +187,7 @@ SessionDialog::SessionDialog(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     tr::app::Prefs const& prefs)
     : Gtk::Dialog{ cast_item }
     , impl_{ std::make_unique<Impl>(*this, builder, core, prefs) }
@@ -173,10 +197,12 @@ SessionDialog::SessionDialog(
 
 SessionDialog::~SessionDialog() = default;
 
-std::unique_ptr<SessionDialog> SessionDialog::create(
-    Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core,
-    tr::app::Prefs const& prefs)
+void SessionDialog::show_config_dir_busy() const
+{
+    impl_->show_config_dir_busy();
+}
+
+std::unique_ptr<SessionDialog> SessionDialog::create(Gtk::Window& parent, tr::app::Session& core, tr::app::Prefs const& prefs)
 {
     auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("SessionDialog.ui"));
     return std::unique_ptr<SessionDialog>(gtr_get_widget_derived<SessionDialog>(builder, "SessionDialog", parent, core, prefs));
