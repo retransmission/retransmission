@@ -918,9 +918,9 @@ std::string tr_torrent_metainfo::make_filename(std::string_view const dirname, s
     return std::string{ make_hash_filename(dirname, info_hash_string(), suffix).sv() };
 }
 
-std::string tr_torrent_metainfo::make_legacy_filename(std::string_view const dirname, std::string_view const suffix) const
+std::string tr_torrent_metainfo::legacy_torrent_file(std::string_view const torrent_dir) const
 {
-    return std::string{ ::make_legacy_filename(dirname, name(), info_hash_string(), suffix).sv() };
+    return std::string{ make_legacy_filename(torrent_dir, name(), info_hash_string(), ".torrent"sv).sv() };
 }
 
 bool tr_torrent_metainfo::save_file(std::string_view const benc_filename, std::string_view const benc, tr_error* const error)

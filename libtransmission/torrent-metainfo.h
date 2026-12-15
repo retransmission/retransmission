@@ -265,17 +265,9 @@ public:
         std::string_view benc_filename,
         tr_error* error = nullptr);
 
-    // Where Transmission 3.00 stored the .torrent and .resume files.
-    // migrate_file() renames them to torrent_file() and resume_file().
-    [[nodiscard]] auto legacy_torrent_file(std::string_view const torrent_dir) const
-    {
-        return make_legacy_filename(torrent_dir, ".torrent");
-    }
-
-    [[nodiscard]] auto legacy_resume_file(std::string_view const resume_dir) const
-    {
-        return make_legacy_filename(resume_dir, ".resume");
-    }
+    // Where Transmission 3.00 stored the .torrent file.
+    // migrate_file() renames it to torrent_file().
+    [[nodiscard]] std::string legacy_torrent_file(std::string_view torrent_dir) const;
 
     // Renames the file Transmission 3.00 named, and returns whether it did.
     // If a file already has the current name, removes the old one instead.
@@ -297,7 +289,6 @@ private:
     [[nodiscard]] static std::string fix_webseed_url(tr_torrent_metainfo const& tm, std::string_view url);
 
     [[nodiscard]] std::string make_filename(std::string_view dirname, std::string_view suffix) const;
-    [[nodiscard]] std::string make_legacy_filename(std::string_view dirname, std::string_view suffix) const;
 
     tr_block_info block_info_ = tr_block_info{ 0, 0 };
 
