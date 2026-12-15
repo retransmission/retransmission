@@ -1777,7 +1777,6 @@ private:
     bool const has_local_data_;
     std::vector<time_t> mtimes_;
     std::optional<time_t> time_started_;
-    std::shared_ptr<std::vector<tr_sha1_digest_t> const> piece_hashes_;
 };
 
 void tr_torrentVerify(tr_torrent* const torrent_in)
@@ -1871,15 +1870,11 @@ bool tr_torrent::is_piece_hash(tr_piece_index_t const piece, std::optional<tr_sh
     return hash && hashes && *hash == (*hashes)[piece];
 }
 
-// A seed with every piece checked needs no hash until its next verify.
-bool tr_torrent::may_drop_piece_hashes() const noexcept
-{
-    return has_torrent_file_ && has_all() && checked_pieces_.has_all();
-}
-
+// A seed with every piece checked needs no hash until its next verify,
+// and a verify needs them all until it ends.
 void tr_torrent::maybe_drop_piece_hashes() noexcept
 {
-    if (may_drop_piece_hashes()) {
+    if (has_torrent_file_ && has_all() && checked_pieces_.has_all() && verify_state_ == VerifyState::None) {
         metainfo_.set_piece_hashes({});
     }
 }
@@ -1909,16 +1904,13 @@ void tr_torrent::with_piece_hashes(std::function<void(bool)> then)
                 return;
             }
 
-            // a verify may have brought them in meanwhile
-            if (!tor->metainfo_.piece_hashes()) {
-                if (hashes) {
-                    tor->metainfo_.set_piece_hashes(std::move(hashes));
-                } else {
-                    tor->on_piece_hashes_unreadable(error);
-                }
+            auto const ok = hashes != nullptr;
+            if (ok) {
+                tor->metainfo_.set_piece_hashes(std::move(hashes));
+            } else {
+                tor->on_piece_hashes_unreadable(error);
             }
 
-            auto const ok = tor->metainfo_.piece_hashes() != nullptr;
             for (auto const& waiter : std::exchange(tor->piece_hashes_waiters_, {})) {
                 waiter(ok);
             }
@@ -2062,16 +2054,7 @@ tr_byte_span_t tr_torrent::VerifyMediator::file_span(uint64_t const byte) const
 // A verify compares every piece, so it reads all the hashes first.
 void tr_torrent::VerifyMediator::prepare(std::function<void(bool)> ready)
 {
-    tor_->with_piece_hashes([this, tor = tor_, token = tor_->verify_token_, ready = std::move(ready)](bool const ok) {
-        // a verify that was canceled meanwhile is gone, and `this` with it
-        if (tor->is_deleting_ || tor->verify_token_ != token) {
-            return;
-        }
-
-        // The verify keeps its own hold, since the torrent may let go of them.
-        piece_hashes_ = tor->metainfo_.piece_hashes();
-        ready(ok);
-    });
+    tor_->with_piece_hashes(std::move(ready));
 }
 
 void tr_torrent::VerifyMediator::on_verify_started()
@@ -2089,8 +2072,7 @@ void tr_torrent::VerifyMediator::on_verify_started()
 
 void tr_torrent::VerifyMediator::on_piece_hashed(tr_piece_index_t const piece, std::optional<tr_sha1_digest_t> const& hash)
 {
-    TR_ASSERT(piece_hashes_);
-    auto const has_piece = hash && *hash == (*piece_hashes_)[piece];
+    auto const has_piece = tor_->is_piece_hash(piece, hash);
     if (auto const had_piece = tor_->has_piece(piece); !has_piece || !had_piece) {
         tor_->set_has_piece(piece, has_piece);
         tor_->set_dirty();
@@ -2120,11 +2102,7 @@ void tr_torrent::VerifyMediator::on_verify_done(bool const aborted)
     }
 
     tor_->set_verify_state(VerifyState::None);
-    if (piece_hashes_ && !tor_->may_drop_piece_hashes() && !tor_->metainfo_.piece_hashes()) {
-        tor_->metainfo_.set_piece_hashes(std::move(piece_hashes_));
-    } else {
-        tor_->maybe_drop_piece_hashes();
-    }
+    tor_->maybe_drop_piece_hashes();
 
     if (aborted || tor_->is_deleting_) {
         return;

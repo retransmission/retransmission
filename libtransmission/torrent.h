@@ -1450,7 +1450,6 @@ private:
     void queue_verify(bool new_torrent, bool run_added_script = false);
     void with_piece_hashes(std::function<void(bool)> then);
     [[nodiscard]] bool is_piece_hash(tr_piece_index_t piece, std::optional<tr_sha1_digest_t> const& hash) const noexcept;
-    [[nodiscard]] bool may_drop_piece_hashes() const noexcept;
     void maybe_drop_piece_hashes() noexcept;
     void on_piece_hashes_unreadable(tr_error const& read_error);
 
