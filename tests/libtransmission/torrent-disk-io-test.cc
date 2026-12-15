@@ -798,6 +798,47 @@ protected:
         return requested;
     }
 
+    // Gives a torrent its last two requests, and sets `other` up with `add_source` while nearly all
+    // of the write budget is spoken for. Then leaves less of it spare than the refill threshold, and
+    // returns how many blocks a peer is offered of the first torrent, where only duplicates are left.
+    [[nodiscard]] size_t duplicatesOfferedBeside(tr_torrent* const other, std::function<void()> const& add_source)
+    {
+        static auto constexpr LastBlocks = size_t{ 2U };
+        static auto constexpr Spare = tr_block_index_t{ 4U };
+
+        auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+        tr_torrentStart(tor);
+        EXPECT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, MaxWaitMsec));
+        std::ignore = addSendingPeer(*tor);
+        EXPECT_TRUE(waitFor([this] { return requestCount() == LastBlocks; }, 15000));
+
+        auto holder = std::unique_ptr<RequestBudgetPeer>{};
+        blockingRunInSessionThread([other, &holder] {
+            holder = std::make_unique<RequestBudgetPeer>(*other);
+            holder->set_active_requests({ .begin = 0U, .end = BudgetBlocks - LastBlocks });
+        });
+        EXPECT_EQ(0U, spareBlocks());
+        add_source();
+
+        // in one session-thread call, so that no other peer takes the spare blocks first
+        auto n_blocks = size_t{};
+        blockingRunInSessionThread([this, tor, other, &holder, &n_blocks] {
+            for (auto block = tr_block_index_t{}; block < Spare; ++block) {
+                holder->unset_active_request(block);
+            }
+            EXPECT_EQ(size_t{ Spare }, session_->spare_request_blocks());
+            EXPECT_GT(session_->request_refill_threshold_blocks(), size_t{ Spare });
+
+            auto const peer = SeedRequestPeer{ *tor };
+            for (auto const& span : tr_peerMgrGetNextRequests(tor, &peer, BudgetBlocks)) {
+                n_blocks += span.end - span.begin;
+            }
+            tr_torrentStop(other);
+            holder.reset();
+        });
+        return n_blocks;
+    }
+
     static void receiveBlock(ConnectedPeer const& peer, Request const& request)
     {
         auto message = std::vector<uint8_t>{};
@@ -2546,6 +2587,45 @@ TEST_F(RequestBudgetTest, aWebseedBlockTheTorrentTurnsDownIsRejected)
 
     tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([&state] { return state == TR_LOC_DONE; }, MaxWaitMsec));
+}
+
+// Below the refill threshold, a torrent's endgame adds no duplicates while
+// another torrent could use the budget. One that only has a peer choking us can't.
+TEST_F(RequestBudgetTest, aTorrentWhosePeersChokeUsDoesNotHoldBackEndgameDuplicates)
+{
+    auto* const other = startBudgetTorrent("choked.bin");
+    auto const add_source = [this, other] {
+        auto const& peer = addSendingPeer(*other);
+        EXPECT_EQ(2U, senderCount());
+        receive(peer, { 0U, 0U, 0U, 1U, 0U });
+        EXPECT_TRUE(waitFor([this] { return senderCount() == 1U; }, MaxWaitMsec));
+    };
+    EXPECT_EQ(1U, duplicatesOfferedBeside(other, add_source));
+}
+
+// A torrent with nothing requested because the budget is spent is the one
+// that the spare blocks are kept for.
+TEST_F(RequestBudgetTest, aTorrentStarvedOfBudgetHoldsBackEndgameDuplicates)
+{
+    auto* const other = startBudgetTorrent("starved.bin");
+    auto const add_source = [this, other] {
+        auto const& peer = addSendingPeer(*other);
+        EXPECT_EQ(2U, senderCount());
+        EXPECT_TRUE(std::empty(peer.requests));
+    };
+    EXPECT_EQ(0U, duplicatesOfferedBeside(other, add_source));
+}
+
+TEST_F(RequestBudgetTest, aWebseedStarvedOfBudgetHoldsBackEndgameDuplicates)
+{
+    // nothing listens there, and nothing is requested from it
+    auto* const other = makeBudgetTorrent("starved-webseed.bin", "http://127.0.0.1:1/");
+    auto const add_source = [this, other] {
+        tr_torrentStart(other);
+        EXPECT_TRUE(waitForInSessionThread([other] { return other->is_running(); }, MaxWaitMsec));
+        EXPECT_FALSE(tr_torrentWebseed(other, 0U).is_downloading);
+    };
+    EXPECT_EQ(0U, duplicatesOfferedBeside(other, add_source));
 }
 
 // A peer's block that the torrent turns down while a move is pending frees its

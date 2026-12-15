@@ -859,15 +859,32 @@ public:
         return tor->session->advertisedPeerPort();
     };
 
-    // Whether another incomplete torrent has peers or webseeds to download
-    // from. O(torrents), so only asked when the write budget is short.
+    // Whether another incomplete torrent is requesting blocks, or would be if
+    // the write budget had room. Walks the torrents and their peers, so only
+    // asked when the write budget is short.
     [[nodiscard]] bool is_another_torrent_downloading() const
     {
         return std::ranges::any_of(tor->session->torrents(), [this](tr_torrent const* const other) {
-            auto const* const other_swarm = other->swarm;
-            return other != tor && other->is_running() && !other->is_done() && other->client_can_download() &&
-                (!std::empty(other_swarm->peers) || other_swarm->webseed_requesters.requested_block_count() != 0U);
+            return other != tor && other->is_running() && !other->is_done() && other->has_metainfo() &&
+                other->client_can_download() && !other->session->local_data.admin_op_pending(other->id()) &&
+                other->swarm->has_source();
         });
+    }
+
+    // Whether a peer or webseed has blocks requested or could be asked for
+    // some: it has pieces we want and lets us request them. Requests in
+    // flight alone would miss a torrent that has none because the write
+    // budget is spent.
+    [[nodiscard]] bool has_source() const
+    {
+        auto const can_send = [](auto const& peer) {
+            return peer->is_active(tr_direction::PeerToClient) && !peer->is_disconnecting();
+        };
+        auto const can_request = [](auto const& webseed) {
+            return webseed->can_request_blocks();
+        };
+        return webseed_requesters.requested_block_count() != 0U || std::ranges::any_of(peers, can_send) ||
+            std::ranges::any_of(webseeds, can_request);
     }
 
     // Whether peer_requesters and webseed_requesters match a full scan of

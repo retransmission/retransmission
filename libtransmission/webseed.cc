@@ -201,6 +201,11 @@ public:
         };
     }
 
+    [[nodiscard]] bool can_request_blocks() const noexcept override
+    {
+        return !is_banned_ && max_available_reqs().max_blocks != 0U;
+    }
+
     [[nodiscard]] constexpr size_t active_req_count(tr_direction dir) const noexcept override
     {
         if (dir == tr_direction::ClientToPeer) // blocks we've requested
