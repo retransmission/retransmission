@@ -825,14 +825,18 @@ TEST_F(PeerMgrWishlistTest, blockRequesterCountsFollowActiveRequests)
     auto first = tr_bitfield{ BlockCount };
     auto second = tr_bitfield{ BlockCount };
 
-    // the same order as tr_peer::set_active_requests(): counts first, then the bits
+    // the same order as tr_peer: counts first, then the bits
     auto const request = [&counts](tr_bitfield& requests, tr_block_span_t const span) {
         counts.on_requested(requests, span);
         requests.set_span(span.begin, span.end);
     };
     auto const release = [&counts](tr_bitfield& requests, tr_block_span_t const span) {
-        counts.on_released(requests, span);
-        requests.unset_span(span.begin, span.end);
+        for (auto block = span.begin; block < span.end; ++block) {
+            if (requests.test(block)) {
+                counts.on_released(block);
+                requests.unset(block);
+            }
+        }
     };
     auto const expect_counts = [&counts](std::array<uint8_t, BlockCount> const& expected) {
         for (auto block = tr_block_index_t{}; block < BlockCount; ++block) {
@@ -897,7 +901,11 @@ TEST_F(PeerMgrWishlistTest, blockRequesterCountsMatchBitfieldsThroughRandomChang
             if (is_counted[requester] && requested) {
                 counts.on_requested(bits, { .begin = begin, .end = end });
             } else if (is_counted[requester]) {
-                counts.on_released(bits, { .begin = begin, .end = end });
+                for (auto block = begin; block < end; ++block) {
+                    if (bits.test(block)) {
+                        counts.on_released(block);
+                    }
+                }
             }
             bits.set_span(begin, end, requested);
         }

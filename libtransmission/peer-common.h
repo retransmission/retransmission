@@ -281,13 +281,9 @@ struct tr_peer {
         return active_requests_;
     }
 
-    void set_active_requests(tr_block_span_t span, bool requested = true);
+    void set_active_requests(tr_block_span_t span);
+    void unset_active_request(tr_block_index_t block);
     void clear_active_requests() noexcept;
-
-    void unset_active_request(tr_block_index_t const block)
-    {
-        set_active_requests({ .begin = block, .end = block + 1U }, false);
-    }
 
     // Count this peer's active requests in `counts` from now on, or stop
     // counting them with nullptr. The swarm owns `counts` and must clear it

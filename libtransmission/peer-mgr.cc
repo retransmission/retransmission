@@ -1419,18 +1419,29 @@ tr_peer::~tr_peer()
     clear_active_requests();
 }
 
-void tr_peer::set_active_requests(tr_block_span_t const span, bool const requested)
+void tr_peer::set_active_requests(tr_block_span_t const span)
 {
     if (requester_counts_ != nullptr) {
-        if (requested) {
-            requester_counts_->on_requested(active_requests_, span);
-        } else {
-            requester_counts_->on_released(active_requests_, span);
-        }
+        requester_counts_->on_requested(active_requests_, span);
     }
 
     auto const previous = active_requests_.count();
-    active_requests_.set_span(span.begin, span.end, requested);
+    active_requests_.set_span(span.begin, span.end);
+    session->update_active_request_count(previous, active_requests_.count());
+}
+
+void tr_peer::unset_active_request(tr_block_index_t const block)
+{
+    if (!active_requests_.test(block)) {
+        return;
+    }
+
+    if (requester_counts_ != nullptr) {
+        requester_counts_->on_released(block);
+    }
+
+    auto const previous = active_requests_.count();
+    active_requests_.unset(block);
     session->update_active_request_count(previous, active_requests_.count());
 }
 
