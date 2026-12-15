@@ -138,6 +138,8 @@ using wide_pathbuf = tr_strbuf<wchar_t, 1024>;
 
 /* Extending maximum path length limit up to ~32K. See "Naming Files, Paths, and Namespaces"
    https://msdn.microsoft.com/en-us/library/windows/desktop/aa365247.aspx for more info */
+// A path with no native form comes back empty. Callers pass that on
+// unchecked: the Win32 file calls fail on an empty name.
 [[nodiscard]] wide_pathbuf path_to_native_path(std::string_view path)
 {
     auto wide_path = wide_pathbuf{};
@@ -156,7 +158,6 @@ using wide_pathbuf = tr_strbuf<wchar_t, 1024>;
 
     // MultiByteToWideChar() takes an int length and rejects an empty string
     if (std::empty(path) || std::size(path) > static_cast<size_t>(INT_MAX)) {
-        SetLastError(ERROR_INVALID_PARAMETER);
         return wide_path;
     }
 
@@ -198,18 +199,15 @@ using wide_pathbuf = tr_strbuf<wchar_t, 1024>;
     DWORD const flags,
     tr_error* error)
 {
-    tr_sys_file_t ret = TR_BAD_SYS_FILE;
-
-    if (auto const wide_path = path_to_native_path(path); !std::empty(wide_path)) {
-        ret = CreateFileW(
-            wide_path.c_str(),
-            access,
-            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-            nullptr,
-            disposition,
-            flags,
-            nullptr);
-    }
+    auto const wide_path = path_to_native_path(path);
+    auto const ret = CreateFileW(
+        wide_path.c_str(),
+        access,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr,
+        disposition,
+        flags,
+        nullptr);
 
     if (ret == TR_BAD_SYS_FILE) {
         set_system_error(error, GetLastError());
@@ -347,7 +345,7 @@ std::optional<tr_sys_path_info> tr_sys_path_get_info(std::string_view const path
     auto wide_path = path_to_native_path(path);
 
     auto attributes = WIN32_FILE_ATTRIBUTE_DATA{};
-    if (std::empty(wide_path) || !to_bool(GetFileAttributesExW(wide_path.c_str(), GetFileExInfoStandard, &attributes))) {
+    if (!to_bool(GetFileAttributesExW(wide_path.c_str(), GetFileExInfoStandard, &attributes))) {
         set_system_error(error, GetLastError());
         return {};
     }
@@ -520,9 +518,6 @@ namespace
 [[nodiscard]] std::optional<DWORD> volume_serial_number(std::string_view const path)
 {
     auto const wide_path = path_to_native_path(path);
-    if (std::empty(wide_path)) {
-        return {};
-    }
 
     // FILE_FLAG_BACKUP_SEMANTICS is what lets this open a directory.
     auto const handle = CreateFileW(
@@ -580,26 +575,23 @@ template<typename Op>
 
 bool tr_sys_path_rename(std::string_view const src_path, std::string_view const dst_path, tr_error* error)
 {
-    bool ret = false;
     auto const wide_src_path = path_to_native_path(src_path);
     auto const wide_dst_path = path_to_native_path(dst_path);
 
-    if (!std::empty(wide_src_path) && !std::empty(wide_dst_path)) {
-        DWORD flags = MOVEFILE_REPLACE_EXISTING;
-        auto const dst_attributes = GetFileAttributesW(wide_dst_path.c_str());
+    DWORD flags = MOVEFILE_REPLACE_EXISTING;
+    auto const dst_attributes = GetFileAttributesW(wide_dst_path.c_str());
 
-        if (auto const src_attributes = GetFileAttributesW(wide_src_path.c_str());
-            src_attributes != INVALID_FILE_ATTRIBUTES && (src_attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-            flags = 0;
-        } else if (dst_attributes != INVALID_FILE_ATTRIBUTES && (dst_attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-            flags = 0;
-        }
-
-        auto const move_file = [&wide_src_path, &wide_dst_path, flags] {
-            return to_bool(MoveFileExW(wide_src_path.c_str(), wide_dst_path.c_str(), flags));
-        };
-        ret = move_file() || retry_without_read_only(wide_dst_path.c_str(), dst_attributes, move_file);
+    if (auto const src_attributes = GetFileAttributesW(wide_src_path.c_str());
+        src_attributes != INVALID_FILE_ATTRIBUTES && (src_attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+        flags = 0;
+    } else if (dst_attributes != INVALID_FILE_ATTRIBUTES && (dst_attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+        flags = 0;
     }
+
+    auto const move_file = [&wide_src_path, &wide_dst_path, flags] {
+        return to_bool(MoveFileExW(wide_src_path.c_str(), wide_dst_path.c_str(), flags));
+    };
+    auto const ret = move_file() || retry_without_read_only(wide_dst_path.c_str(), dst_attributes, move_file);
 
     if (!ret) {
         set_system_error(error, GetLastError());
@@ -634,10 +626,6 @@ bool tr_sys_path_copy(
 {
     auto const wide_src_path = path_to_native_path(src_path);
     auto const wide_dst_path = path_to_native_path(dst_path);
-    if (std::empty(wide_src_path) || std::empty(wide_dst_path)) {
-        set_system_error(error, ERROR_INVALID_PARAMETER);
-        return false;
-    }
 
     auto cancel = BOOL{ FALSE };
     DWORD const flags = COPY_FILE_ALLOW_DECRYPTED_DESTINATION | COPY_FILE_FAIL_IF_EXISTS;
@@ -655,18 +643,16 @@ bool tr_sys_path_remove(std::string_view const path, tr_error* error)
 {
     bool ret = false;
 
-    if (auto const wide_path = path_to_native_path(path); !std::empty(wide_path)) {
-        DWORD const attributes = GetFileAttributesW(wide_path.c_str());
+    auto const wide_path = path_to_native_path(path);
 
-        if (attributes != INVALID_FILE_ATTRIBUTES) {
-            if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-                ret = to_bool(RemoveDirectoryW(wide_path.c_str()));
-            } else {
-                auto const delete_file = [&wide_path] {
-                    return to_bool(DeleteFileW(wide_path.c_str()));
-                };
-                ret = delete_file() || retry_without_read_only(wide_path.c_str(), attributes, delete_file);
-            }
+    if (DWORD const attributes = GetFileAttributesW(wide_path.c_str()); attributes != INVALID_FILE_ATTRIBUTES) {
+        if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+            ret = to_bool(RemoveDirectoryW(wide_path.c_str()));
+        } else {
+            auto const delete_file = [&wide_path] {
+                return to_bool(DeleteFileW(wide_path.c_str()));
+            };
+            ret = delete_file() || retry_without_read_only(wide_path.c_str(), attributes, delete_file);
         }
     }
 
