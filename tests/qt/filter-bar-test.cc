@@ -217,7 +217,7 @@ private slots:
         QVERIFY(client.prefs.get<QString>(TR_KEY_filter_trackers).isEmpty());
     }
 
-    // e.g. while reconnecting to a remote session
+    // e.g. while connecting to a remote session
     static void keepsTheTrackerPrefWhileNoTorrentsAreListed()
     {
         auto client = Client{};

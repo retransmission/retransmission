@@ -117,7 +117,7 @@ private:
 };
 
 // Add takes new URLs for its torrents; Edit takes one torrent's whole list.
-// Names torrents by info hash: after a reconnect, an id may name another torrent.
+// Names torrents by info hash: after a renumbering, an id may name another torrent.
 class TrackerTextForm
 {
 public:
@@ -129,7 +129,10 @@ public:
     enum class Submitted : uint8_t {
         Sent, // `done()` fires once the session answers
         NothingNew, // Add: each torrent has each URL already
-        Unchanged, // Edit: the text is the torrent's list already. Either mode: no torrent is left
+        Unchanged, // Edit: the text is the torrent's list already
+        // The list holds none of the form's torrents, e.g. while it is fetched anew after a
+        // renumbering, so the dialog keeps the text for another try.
+        NotListed,
     };
 
     TrackerTextForm(Session& session, Mode mode, std::span<Torrent const* const> torrents);

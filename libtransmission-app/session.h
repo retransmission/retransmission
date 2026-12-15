@@ -27,6 +27,7 @@
 
 #include <woke/woke.hpp>
 
+#include "libtransmission/digest.h" // tr_sha1_digest_t
 #include "libtransmission/quark.h"
 #include "libtransmission/serializer.h"
 #include "libtransmission/transmission.h"
@@ -190,12 +191,16 @@ public:
     void wait_for_close();
 
     sigslot::signal<> source_changed;
-    sigslot::signal<> reconnected; // a remote reply ended a network error; caches are cleared
+    sigslot::signal<> reconnected; // a remote reply ended a network error
+    // A reply showed that the session renumbered its torrents, as a daemon may when it restarts,
+    // so an id from before may name another torrent now. `torrents()` and the session info are
+    // cleared by then. `TorrentDetails` forgets its ids and dialogs holding ids close on it.
+    sigslot::signal<> renumbered;
     // as `stop()` or `shut_down()` begins to end the session: the last moment to send it an edit
     sigslot::signal<> stopping;
     // The next session renumbers its torrents and may be on another machine,
     // so dialogs holding torrent ids or paths close; a details window empties instead
-    // (`TorrentDetails::ids_changed`). A daemon restart doesn't fire this.
+    // (`TorrentDetails::ids_changed`). A daemon restart doesn't fire this, but may fire `renumbered`.
     // Preferences stay open: `PrefsForm` shows the next session's values as they arrive.
     sigslot::signal<> stopped;
     // what an embedded session's close is waiting for, about twice a second until it finishes
@@ -284,7 +289,7 @@ public:
     // --- torrents
 
     // The session's torrents as last fetched. Views connect to its signals.
-    // `stop()` and `reconnected` clear it: a daemon that restarted may have renumbered its torrents.
+    // `stop()` and `renumbered` clear it.
     [[nodiscard]] TorrentList& torrents() noexcept
     {
         return torrents_;
@@ -310,8 +315,10 @@ public:
     void send_torrent_verb(tr_quark method, Ids ids);
     void send_torrent_verb_to_all(tr_quark method);
 
-    // on success the rows leave `torrents()` at once; after a failure, the next poll decides
-    void remove_torrents(Ids ids, bool delete_local_data);
+    // By info hash, e.g. `RemovePrompt::hashes`: an id taken before the user answered may name
+    // another torrent by then. On success the rows leave `torrents()` at once, unless a renumbering
+    // cleared it meanwhile; otherwise the next poll decides.
+    void remove_torrents(std::vector<tr_sha1_digest_t> hashes, bool delete_local_data);
 
     // No re-fetch: the move is asynchronous. It marks the torrent edited, and
     // `TorrentList::Changes::edited` fetches `MainAll`.
@@ -709,7 +716,7 @@ private:
 
     void clear_caches();
 
-    // A stopped session's recent paths are no session's. A reconnect keeps them.
+    // A stopped session's recent paths are no session's. A renumbering keeps them.
     void forget_recent_paths();
 
     // Writes the app prefs and the embedded session's settings, unless the dir is contended.
@@ -728,7 +735,8 @@ private:
 
     [[nodiscard]] static tr_variant::Map make_torrent_get_params(TorrentKeySet keys, TorrentScope const& scope);
 
-    // `torrent_get` for `scope`, applied to `torrents_`; `on_done` runs after the apply
+    // `torrent_get` for `scope`, applied to `torrents_`; if the reply renumbers them, the caches are
+    // cleared and `renumbered` fires instead. `on_done` runs after either.
     void fetch_torrents(TorrentKeySet keys, TorrentScope const& scope, RpcClient::ResponseFunc on_done = {});
 
     // Not an overload of `send_torrent_verb()`: `{}` also makes a `TorrentScope`,
@@ -808,7 +816,13 @@ private:
     std::vector<std::string> recent_download_paths_; // as the session last reported them
     std::vector<std::string> recent_relocate_paths_; // as the session last reported them
     Tag next_tag_ = 1; // 0 is never issued
+    uint64_t next_fetch_seq_ = 0U; // numbers each `fetch_torrents()`
+    uint64_t min_fetch_seq_ = 0U; // replies with seq < this predate a reconnect and are dropped
+    uint64_t reply_fetch_seq_ = 0U; // `next_fetch_seq_` at the start of the current remote reply
+    uint64_t reply_torrents_generation_ = 0U; // `torrents_.generation()` at the start of the current remote reply
     bool busy_ = false;
+    std::array<bool, NUM_TR_AF_INET_TYPES>
+        port_tested_in_reply_ = {}; // set per protocol when the current reply answered `port_test`
     std::optional<ConnectionStatus::Clock::time_point> last_reply_; // that wasn't a network error, from a daemon
     std::optional<ConnectionStatus::Clock::time_point> last_send_; // to a daemon
     std::optional<DaemonEndpoint> daemon_endpoint_; // from `start_remote()` until `stop()`

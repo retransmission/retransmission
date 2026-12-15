@@ -254,7 +254,7 @@ protected:
         auto n = size_t{};
         for (;;) {
             auto const fd = accept(listener, nullptr, nullptr);
-            if (fd == EVUTIL_INVALID_SOCKET) {
+            if (!is_valid_socket(fd)) {
                 return n;
             }
             remote_sockets_.push_back(fd);

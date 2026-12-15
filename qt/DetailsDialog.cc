@@ -141,6 +141,10 @@ private:
         case TrackerTextForm::Submitted::Unchanged:
             close();
             break;
+
+        case TrackerTextForm::Submitted::NotListed:
+            Utils::showError(this, tr("Couldn't save the tracker list"));
+            break;
         }
     }
 

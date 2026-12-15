@@ -18,6 +18,7 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -27,7 +28,7 @@ using tr::app::RemovePrompt;
 
 [[nodiscard]] std::string question_text(RemovePrompt const& prompt)
 {
-    auto const count = prompt.count;
+    auto const count = prompt.count();
 
     switch (prompt.question) {
     case RemovePrompt::Question::RemoveOne:
@@ -89,7 +90,7 @@ void gtr_confirm_remove(
     std::vector<tr_torrent_id_t> const& torrent_ids,
     bool const delete_files)
 {
-    auto const prompt = tr::app::remove_prompt(core.torrents(), torrent_ids, delete_files);
+    auto prompt = tr::app::remove_prompt(core.torrents(), torrent_ids, delete_files);
     if (!prompt) {
         return;
     }
@@ -117,18 +118,19 @@ void gtr_confirm_remove(
     d->add_button(delete_files ? _("_Delete") : _("_Remove"), TR_GTK_RESPONSE_TYPE(ACCEPT));
     d->set_default_response(TR_GTK_RESPONSE_TYPE(CANCEL));
 
-    // The ids name torrents in this session only. The response handler owns the connection,
+    // The prompt asks about this session's torrents only. The response handler owns the connection,
     // so it lasts as long as the dialog.
     auto stopped_tag = std::make_shared<sigslot::scoped_connection>(
         core.stopped.connect_scoped([dialog = d.get()] { dialog->response(TR_GTK_RESPONSE_TYPE(CANCEL)); }));
 
-    d->signal_response().connect([d, &core, torrent_ids, delete_files, stopped_tag](int response) mutable {
-        if (response == TR_GTK_RESPONSE_TYPE(ACCEPT)) {
-            core.remove_torrents(torrent_ids, delete_files);
-        }
+    d->signal_response().connect(
+        [d, &core, hashes = std::move(prompt->hashes), delete_files, stopped_tag](int response) mutable {
+            if (response == TR_GTK_RESPONSE_TYPE(ACCEPT)) {
+                core.remove_torrents(std::move(hashes), delete_files);
+            }
 
-        d.reset();
-    });
+            d.reset();
+        });
 
     d->show();
 }

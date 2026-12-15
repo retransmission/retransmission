@@ -30,6 +30,7 @@
 #include "libtransmission/constants.h" // TrHttpServerRpcRelativePath, TrHttpServerWebRelativePath
 #include "libtransmission/converters.h"
 #include "libtransmission/crypto-utils.h" // tr_base64_encode(), tr_ssha1_matches()
+#include "libtransmission/digest.h" // tr_sha1_digest_t
 #include "libtransmission/file.h"
 #include "libtransmission/log.h"
 #include "libtransmission/macros.h"
@@ -205,10 +206,32 @@ Session::Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit, bool co
     , watch_dir_{ std::make_unique<WatchDir>(*this, prefs, toolkit) }
 {
     torrents_connection_ = torrents_.changed.connect_scoped(&Session::on_torrents_changed, this);
-    // A reconnect keeps the session type, recent paths and stats, so the dialogs that follow them
-    // don't flicker: the url names the same machine, and the next replies correct them.
     reconnected_connection_ = rpc_.reconnected.connect_scoped([this] {
-        clear_caches();
+        // Drop pre-outage `torrent_get` replies while keeping follow-up fetches sent during this reply.
+        min_fetch_seq_ = std::max(min_fetch_seq_, reply_fetch_seq_ + 1U);
+
+        if (torrents_.generation() != reply_torrents_generation_) {
+            // `clear_caches()` and `renumbered()` already ran during this reply, so `poller_` already refreshed
+            if (poller_) {
+                auto const blocker = poller_->reconnected_connection_.blocker();
+                reconnected();
+            } else {
+                reconnected();
+            }
+            return;
+        }
+
+        auto forgot = false;
+        for (size_t i = 0U; i < NUM_TR_AF_INET_TYPES; ++i) {
+            if (!port_tested_in_reply_[i] && port_status_[i] != PortStatus::Unknown &&
+                port_status_[i] != PortStatus::Checking) {
+                port_status_[i] = PortStatus::Unknown;
+                forgot = true;
+            }
+        }
+        if (forgot) {
+            port_test_changed();
+        }
         reconnected();
     });
     auth_required_connection_ = rpc_.auth_required.connect_scoped([this] {
@@ -221,7 +244,12 @@ Session::Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit, bool co
     });
     // `network_response` follows, and updates the status
     data_read_connection_ = rpc_.data_read_progress.connect_scoped([this] { last_reply_ = ConnectionStatus::Clock::now(); });
-    network_response_connection_ = rpc_.network_response.connect_scoped([this] { update_connection_status(); });
+    network_response_connection_ = rpc_.network_response.connect_scoped([this] {
+        reply_fetch_seq_ = next_fetch_seq_;
+        reply_torrents_generation_ = torrents_.generation();
+        port_tested_in_reply_.fill(false);
+        update_connection_status();
+    });
 
     prefs_connection_ = prefs_.observe_changes([this](tr_quark const key) {
         if (key == TR_KEY_inhibit_desktop_hibernation) {
@@ -796,14 +824,19 @@ void Session::fetch_torrents(TorrentKeySet const keys, TorrentScope const& scope
 {
     auto const coverage = scope.coverage();
     auto const generation = torrents_.generation();
+    auto const seq = ++next_fetch_seq_;
     send(
         TR_KEY_torrent_get,
         make_torrent_get_params(keys, scope),
-        [this, coverage, generation, on_done = std::move(on_done)](RpcResponse response) {
-            // a reply to a fetch sent before the list was cleared may name renumbered torrents
-            if (generation == torrents_.generation()) {
-                if (auto const* const args = response.result_map()) {
-                    torrents_.update(*args, coverage, std::time(nullptr));
+        [this, coverage, generation, seq, on_done = std::move(on_done)](RpcResponse response) {
+            // a reply to a fetch sent before the list was cleared or reconnected may be stale or renumbered
+            if (generation == torrents_.generation() && seq >= min_fetch_seq_) {
+                // The reply, not `reconnected`, shows a renumbering: a network error can end with
+                // the daemon still running, and a daemon can restart between two polls without one.
+                if (auto const* const args = response.result_map();
+                    args != nullptr && !torrents_.update(*args, coverage, std::time(nullptr))) {
+                    clear_caches();
+                    renumbered();
                 }
             }
 
@@ -846,11 +879,14 @@ void Session::send_torrent_verb_to(tr_quark const method, TorrentScope scope)
     auto params = tr_variant::Map{ 1U };
     scope.add_to(params);
 
-    send(method, std::move(params), [this, scope = std::move(scope)](RpcResponse const& response) {
-        if (response.success()) {
-            fetch_torrents(TorrentKeySet::MainStats, scope);
-        }
-    });
+    send(
+        method,
+        std::move(params),
+        [this, generation = torrents_.generation(), scope = std::move(scope)](RpcResponse const& response) {
+            if (generation == torrents_.generation() && response.success()) {
+                fetch_torrents(TorrentKeySet::MainStats, scope);
+            }
+        });
 }
 
 void Session::send_torrent_verb(tr_quark const method, Ids ids)
@@ -865,21 +901,24 @@ void Session::send_torrent_verb_to_all(tr_quark const method)
     send_torrent_verb_to(method, TorrentScope::all());
 }
 
-void Session::remove_torrents(Ids ids, bool const delete_local_data)
+void Session::remove_torrents(std::vector<tr_sha1_digest_t> hashes, bool const delete_local_data)
 {
-    auto scope = TorrentScope::of(std::move(ids));
-    if (!scope) {
+    std::erase(hashes, tr_sha1_digest_t{});
+    std::ranges::sort(hashes);
+    auto const [dupes_begin, dupes_end] = std::ranges::unique(hashes);
+    hashes.erase(dupes_begin, dupes_end);
+    if (std::empty(hashes)) {
         return;
     }
 
     auto params = tr_variant::Map{ 2U };
-    scope->add_to(params);
+    params.try_emplace(TR_KEY_ids, tr::serializer::to_variant(hashes));
     params.try_emplace(TR_KEY_delete_local_data, delete_local_data);
-    auto const generation = torrents_.generation();
-    send(
+    // the ids they have as the request goes, so a torrent added again under a new id meanwhile stays
+    send_for_session(
         TR_KEY_torrent_remove,
         std::move(params),
-        [this, generation, ids = std::move(scope->ids)](RpcResponse const& response) {
+        [this, generation = torrents_.generation(), ids = torrents_.ids_of(std::move(hashes))](RpcResponse const& response) {
             if (generation == torrents_.generation() && response.success()) {
                 torrents_.remove(ids); // the rows go now rather than on the next poll
             }
@@ -953,14 +992,17 @@ void Session::rename_torrent_path(Ids ids, std::string old_path, std::string new
     send_for_session(
         TR_KEY_torrent_rename_path,
         std::move(params),
-        [this, scope = std::move(*scope), failure = std::move(failure)](RpcResponse const& response) mutable {
+        [this, generation = torrents_.generation(), scope = std::move(*scope), failure = std::move(failure)](
+            RpcResponse const& response) mutable {
             if (response.error) {
                 failure.error = *response.error;
                 torrent_rename_failed(failure);
                 return;
             }
 
-            fetch_torrents(TorrentKeySet::Rename, scope);
+            if (generation == torrents_.generation()) {
+                fetch_torrents(TorrentKeySet::Rename, scope);
+            }
         });
 }
 
@@ -1281,16 +1323,24 @@ Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params)
     auto const tag = next_tag_++;
 
     // `torrent_set_done` fires after the re-fetch is applied, so a listener reads the new values
-    send(TR_KEY_torrent_set, std::move(params), [this, tag, scope = std::move(*scope)](RpcResponse const& response) {
-        if (!response.success()) {
-            torrent_set_done(tag, SetResult{ .error = response.error });
-            return;
-        }
+    send(
+        TR_KEY_torrent_set,
+        std::move(params),
+        [this, tag, generation = torrents_.generation(), scope = std::move(*scope)](RpcResponse const& response) {
+            if (!response.success()) {
+                torrent_set_done(tag, SetResult{ .error = response.error });
+                return;
+            }
 
-        fetch_torrents(TorrentKeySet::DetailStats, scope, [this, tag](RpcResponse const& /*fetched*/) {
-            torrent_set_done(tag, SetResult{});
+            if (generation != torrents_.generation()) {
+                torrent_set_done(tag, SetResult{});
+                return;
+            }
+
+            fetch_torrents(TorrentKeySet::DetailStats, scope, [this, tag](RpcResponse const& /*fetched*/) {
+                torrent_set_done(tag, SetResult{});
+            });
         });
-    });
 
     return tag;
 }
@@ -1454,6 +1504,7 @@ void Session::forget_port_status()
 void Session::on_port_tested(tr_address_type const ip_protocol, RpcResponse const& response)
 {
     port_test_pending_[ip_protocol] = false;
+    port_tested_in_reply_[ip_protocol] = true;
 
     // Otherwise the peer port changed during the test, so its answer is about an old port.
     if (auto& status = port_status_[ip_protocol]; status == PortStatus::Checking) {

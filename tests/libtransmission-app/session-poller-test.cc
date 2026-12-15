@@ -14,6 +14,8 @@
 
 #include <gtest/gtest.h>
 
+#include <sigslot/signal.hpp>
+
 #include <libtransmission/quark.h>
 
 #include "libtransmission-app/prefs.h"
@@ -65,6 +67,19 @@ using tr::app::TorrentKeySet;
 
 class AppSessionPollerTest : public MockRpcSessionTest
 {
+protected:
+    // fires `signal`, then expects the Session's own poller to fetch everything at once
+    void expect_a_full_fetch_on(sigslot::signal<>& signal)
+    {
+        connect();
+
+        signal();
+
+        auto const bodies = take_bodies(3);
+        EXPECT_TRUE(has_every_key(the_request(bodies, "torrent_get"), TorrentKeySet::MainAll));
+        EXPECT_FALSE(std::empty(the_request(bodies, "session_stats")));
+        EXPECT_FALSE(std::empty(the_request(bodies, "session_get")));
+    }
 };
 
 // A stopped client would only answer each tick with a network error.
@@ -86,29 +101,20 @@ TEST_F(AppSessionPollerTest, aStoppedSessionPausesTheTimerUntilANewSource)
     std::ignore = take_bodies(6U);
 }
 
-// through the Session's own poller
 TEST_F(AppSessionPollerTest, aNewSourceFetchesEverything)
 {
-    connect();
-
-    session_.source_changed();
-
-    auto const bodies = take_bodies(3);
-    EXPECT_TRUE(has_every_key(the_request(bodies, "torrent_get"), TorrentKeySet::MainAll));
-    EXPECT_FALSE(std::empty(the_request(bodies, "session_stats")));
-    EXPECT_FALSE(std::empty(the_request(bodies, "session_get")));
+    expect_a_full_fetch_on(session_.source_changed);
 }
 
 TEST_F(AppSessionPollerTest, aReconnectFetchesEverything)
 {
-    connect();
+    expect_a_full_fetch_on(session_.reconnected);
+}
 
-    session_.reconnected();
-
-    auto const bodies = take_bodies(3);
-    EXPECT_TRUE(has_every_key(the_request(bodies, "torrent_get"), TorrentKeySet::MainAll));
-    EXPECT_FALSE(std::empty(the_request(bodies, "session_stats")));
-    EXPECT_FALSE(std::empty(the_request(bodies, "session_get")));
+// the renumbering cleared the list, so it is fetched whole at once
+TEST_F(AppSessionPollerTest, aRenumberingFetchesEverything)
+{
+    expect_a_full_fetch_on(session_.renumbered);
 }
 
 TEST_F(AppSessionPollerTest, startAndStopDriveOneRepeatingTimer)

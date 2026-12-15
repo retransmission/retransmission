@@ -7,11 +7,14 @@
 
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t
+#include <iterator> // std::size()
 #include <optional>
 #include <span>
+#include <vector>
 
 #include <small/vector.hpp>
 
+#include "libtransmission/digest.h" // tr_sha1_digest_t
 #include "libtransmission/types.h" // tr_torrent_id_t
 
 namespace tr::app
@@ -50,14 +53,19 @@ struct RemovePrompt {
 
     using Notes = small::max_size_vector<Note, 2>;
 
-    size_t count = 0; // the torrents being removed
+    std::vector<tr_sha1_digest_t> hashes; // the torrents being removed, in id order, for `Session::remove_torrents()`
     Question question = {};
     Notes notes; // one or two, one per line
+
+    [[nodiscard]] constexpr size_t count() const noexcept
+    {
+        return std::size(hashes);
+    }
 
     [[nodiscard]] bool operator==(RemovePrompt const&) const noexcept = default;
 };
 
-// nullopt if `torrents` holds none of `ids`. A repeated id counts once.
+// nullopt if `torrents` holds none of `ids` with a known hash. A repeated id counts once.
 // The notes, by the first case that fits:
 // - none is incomplete or connected: what adding them again needs;
 // - all are incomplete: that they are;

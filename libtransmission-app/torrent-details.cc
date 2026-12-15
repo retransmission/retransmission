@@ -134,7 +134,10 @@ TorrentDetails::TorrentDetails(Session& session, tr::TimerMaker& timer_maker)
     , torrents_connection_{ session.torrents().changed.connect_scoped(&TorrentDetails::on_torrents_changed, this) }
     , set_done_connection_{ session.torrent_set_done.connect_scoped(
           [this](Session::Tag const tag, Session::SetResult const& /*result*/) { on_set_done(tag); }) }
-    , stopped_connection_{ session.stopped.connect_scoped(&TorrentDetails::on_stopped, this) }
+    , reconnected_connection_{ session.reconnected.connect_scoped(
+          [this] { session_.refresh_torrents(ids_, TorrentKeySet::DetailAll); }) }
+    , stopped_connection_{ session.stopped.connect_scoped([this] { std::ignore = set_ids({}); }) }
+    , renumbered_connection_{ session.renumbered.connect_scoped([this] { std::ignore = set_ids({}); }) }
 {
     timer_->start_repeating(PollInterval);
 }
@@ -233,14 +236,28 @@ std::optional<TorrentLabels> TorrentDetails::labels() const
 
 void TorrentDetails::set_labels(LabelsField& field, std::string_view const text)
 {
-    if (std::empty(torrents())) {
+    auto ids = listed_ids();
+    if (std::empty(ids)) {
         return;
     }
 
     if (auto const labels = field.commit(text)) {
         // nothing holds for it: the labels field keeps what the user typed
-        std::ignore = session_.set_torrents(ids_, TR_KEY_labels, *labels);
+        std::ignore = session_.set_torrents(std::move(ids), TR_KEY_labels, *labels);
     }
+}
+
+TorrentDetails::Ids TorrentDetails::listed_ids() const
+{
+    auto ids = Ids{};
+    ids.reserve(std::size(ids_));
+    auto const& list = session_.torrents();
+    for (auto const id : ids_) {
+        if (list.find(id) != nullptr) {
+            ids.push_back(id);
+        }
+    }
+    return ids;
 }
 
 void TorrentDetails::show_part(DetailsPart const part)
@@ -283,23 +300,16 @@ void TorrentDetails::on_set_done(Session::Tag const tag)
     }
 }
 
-void TorrentDetails::on_stopped()
-{
-    if (std::empty(ids_)) {
-        return; // the view shows nothing already
-    }
-
-    ids_.clear();
-    pending_.clear(); // a stopped session's sets are moot, and a late answer to one is ignored
-    files_.follow();
-    ids_changed();
-}
-
 void TorrentDetails::on_torrents_changed(TorrentList::Changes const& changes)
 {
     if (std::empty(ids_)) {
         return;
     }
+
+    // a removed id never names this torrent again in the same run, so drop it before another run can reuse it
+    auto const removed_shown = std::erase_if(ids_, [&changes](tr_torrent_id_t const id) {
+                                   return std::ranges::binary_search(changes.removed, id);
+                               }) != 0U;
 
     // no poll re-fetches the `DetailInfo` fields, and an edit changes them,
     // e.g. when a magnet link's metadata arrives
@@ -307,7 +317,7 @@ void TorrentDetails::on_torrents_changed(TorrentList::Changes const& changes)
     std::ranges::set_intersection(ids_, changes.edited, std::back_inserter(edited));
     session_.refresh_torrents(std::move(edited), TorrentKeySet::DetailInfo);
 
-    // a reconnect rebuilds the list with `MainAll`, so freshly inserted shown torrents need all detail fields
+    // a shown torrent that joins the list may have come with a list fetch, which carries no detail fields
     auto inserted = Ids{};
     auto const& list = session_.torrents();
     for (auto const row : changes.inserted) {
@@ -318,7 +328,16 @@ void TorrentDetails::on_torrents_changed(TorrentList::Changes const& changes)
     auto const had_inserted = !std::empty(inserted);
     session_.refresh_torrents(std::move(inserted), TorrentKeySet::DetailAll);
 
-    if (had_inserted || std::ranges::any_of(changes.removed, [this](tr_torrent_id_t const id) { return is_shown(id); })) {
+    if (removed_shown) {
+        if (std::empty(ids_)) {
+            pending_.clear();
+        }
+        files_.follow();
+        ids_changed();
+        return;
+    }
+
+    if (had_inserted) {
         notify(AllDetailsParts);
         return;
     }

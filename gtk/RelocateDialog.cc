@@ -43,6 +43,7 @@ private:
     Gtk::CheckButton* move_tb_ = nullptr;
 
     sigslot::scoped_connection stopped_tag_;
+    sigslot::scoped_connection renumbered_tag_;
 };
 
 void RelocateDialog::Impl::onResponse(int const response)
@@ -91,8 +92,12 @@ RelocateDialog::Impl::Impl(
 {
     dialog_.set_default_response(TR_GTK_RESPONSE_TYPE(CANCEL));
     dialog_.signal_response().connect(sigc::mem_fun(*this, &Impl::onResponse));
-    // the ids name torrents in this session only
-    stopped_tag_ = core_.stopped.connect_scoped([this] { gtr_window_close_now(dialog_); });
+    // the ids name torrents in this session's current numbering only
+    auto const close = [this] {
+        gtr_window_close_now(dialog_);
+    };
+    stopped_tag_ = core_.stopped.connect_scoped(close);
+    renumbered_tag_ = core_.renumbered.connect_scoped(close);
 
     auto const choices = core_.location_choices(torrent_ids_);
     chooser_->set_recent_paths(choices.recent_paths);

@@ -21,6 +21,7 @@
 #include <thread>
 #include <tuple> // std::ignore
 #include <type_traits> // std::invoke_result_t
+#include <utility>
 #include <vector>
 
 #include <fmt/format.h>
@@ -30,6 +31,7 @@
 #include <sigslot/signal.hpp>
 
 #include <libtransmission/crypto-utils.h>
+#include <libtransmission/digest.h>
 #include <libtransmission/file-utils.h>
 #include <libtransmission/file.h>
 #include <libtransmission/log.h>
@@ -53,6 +55,7 @@
 #include "libtransmission-app/torrent.h"
 
 #include "mock-rpc-server.h"
+#include "mock-rpc-session-test.h"
 #include "test-fixtures.h"
 #include "torrent-get-helpers.h"
 
@@ -893,9 +896,13 @@ TEST_F(AppSessionRpcTest, anEditedTorrentGetsMainAll)
 // TransmissionTest's suite setup brings up networking (Winsock on Windows) before the mock server binds.
 class AppSessionErrorReplyTest
     : public TransmissionTest
-    , public SessionUnderTest<TestSession>
+    , public SessionUnderTest<>
 {
 };
+
+// `hash_string` values, for the tests that list torrents by info hash
+auto constexpr AlphaHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"sv;
+auto constexpr BravoHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"sv;
 
 // An error reply may carry a partial `data.result`; applied as a complete list, it would empty the list.
 TEST_F(AppSessionErrorReplyTest, leavesTheListAlone)
@@ -915,17 +922,58 @@ TEST_F(AppSessionErrorReplyTest, leavesTheListAlone)
     EXPECT_EQ(1U, session_.torrents().size());
 }
 
-// A daemon that restarted may have renumbered its torrents and changed its settings;
-// any `torrent_get` already in flight must not repopulate the cleared list.
-TEST_F(AppSessionErrorReplyTest, aReplyAfterANetworkErrorClearsStateAndDropsInFlightTorrents)
+// A network error can end with the daemon still running, its torrents numbered as before.
+TEST_F(AppSessionErrorReplyTest, aReplyAfterANetworkErrorKeepsTheList)
 {
-    static auto constexpr StatsBody = R"({"result":"success","arguments":{"torrents":[{"id":2}]}})"sv;
-    auto const garbled = MockRpcServer{ /*advertise_tr5=*/false, /*require_auth=*/false, "not json" };
-    auto const server = MockRpcServer{ /*advertise_tr5=*/false, /*require_auth=*/false, std::string{ StatsBody } };
+    static auto constexpr Body =
+        R"({"jsonrpc":"2.0","id":1,"result":{"torrents":[{"id":1,"hash_string":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}})"sv;
+    auto const garbled = MockRpcServer{ /*advertise_tr5=*/true, /*require_auth=*/false, "not json" };
+    auto const server = MockRpcServer{ /*advertise_tr5=*/true, /*require_auth=*/false, std::string{ Body } };
     rpc_.start(garbled.url());
 
     session_.torrents().update(
-        make_args(make_list(make_row(1, kv(TR_KEY_name, "listed"sv)))),
+        make_args(make_list(make_row(1, kv(TR_KEY_name, "listed"sv), kv(TR_KEY_hash_string, AlphaHash)))),
+        TorrentList::Coverage::Partial,
+        std::time(nullptr));
+    auto info = tr_variant::Map{ 1U };
+    info.try_emplace(TR_KEY_version, "4.0"sv);
+    session_.import_session_info(info);
+    session_.test_port();
+    ASSERT_TRUE(loop_.pump_until([this] { return session_.port_status(TR_AF_INET) == Session::PortStatus::Error; }));
+    std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
+    ASSERT_TRUE(session_.has_network_error());
+
+    auto reconnects = Emissions{ session_.reconnected };
+    auto renumberings = Emissions{ session_.renumbered };
+    auto removals = Emissions{ session_.torrents().rows_removing };
+
+    rpc_.start(server.url());
+    session_.refresh_active_torrents();
+    ASSERT_TRUE(loop_.pump_until([&reconnects] { return std::size(reconnects) == 1U; }));
+    std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats); // the reconnect's own refresh landed before this one
+    loop_.drain();
+
+    EXPECT_TRUE(std::empty(renumberings));
+    EXPECT_TRUE(std::empty(removals)) << "a view keeps its selection";
+    ASSERT_EQ(1U, session_.torrents().size());
+    auto const* const tor = session_.torrents().find(1);
+    ASSERT_NE(nullptr, tor);
+    EXPECT_EQ("listed"sv, tor->name());
+    EXPECT_EQ("4.0"sv, session_.session_version());
+    EXPECT_EQ(Session::PortStatus::Unknown, session_.port_status(TR_AF_INET));
+}
+
+// A daemon that restarted may have renumbered its torrents and changed its settings, and its replies
+// show it whether or not a network error came between, e.g. after a restart between two polls.
+TEST_F(AppSessionErrorReplyTest, aReplyThatRenumbersTheTorrentsClearsTheListAndTheSessionInfo)
+{
+    static auto constexpr Body =
+        R"({"jsonrpc":"2.0","id":1,"result":{"torrents":[{"id":1,"hash_string":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]}})"sv;
+    auto const server = MockRpcServer{ /*advertise_tr5=*/true, /*require_auth=*/false, std::string{ Body } };
+    rpc_.start(server.url());
+
+    session_.torrents().update(
+        make_args(make_list(make_row(1, kv(TR_KEY_name, "listed"sv), kv(TR_KEY_hash_string, AlphaHash)))),
         TorrentList::Coverage::Partial,
         std::time(nullptr));
     auto const recent = std::vector<std::string>{ "/a" };
@@ -937,24 +985,257 @@ TEST_F(AppSessionErrorReplyTest, aReplyAfterANetworkErrorClearsStateAndDropsInFl
     auto stats = tr_variant::Map{ 1U };
     stats.insert_or_assign(TR_KEY_current_stats, make_stats_map(300U, 100U, 1U));
     session_.import_session_stats(stats);
-    std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
-    ASSERT_TRUE(session_.has_network_error());
-    EXPECT_EQ(1U, session_.torrents().size());
-    EXPECT_EQ("4.0"sv, session_.session_version());
 
     auto reconnects = Emissions{ session_.reconnected };
     auto type_changes = Emissions{ session_.type_changed };
+    auto listed_at_renumbering = std::vector<size_t>{};
+    auto version_at_renumbering = std::string{};
+    auto const tag = session_.renumbered.connect_scoped([&] {
+        listed_at_renumbering.push_back(session_.torrents().size());
+        version_at_renumbering = session_.session_version();
+    });
+
+    session_.refresh_active_torrents();
+    ASSERT_TRUE(loop_.pump_until([&listed_at_renumbering] { return !std::empty(listed_at_renumbering); }));
+    EXPECT_EQ(std::vector<size_t>{ 0U }, listed_at_renumbering);
+    EXPECT_TRUE(std::empty(version_at_renumbering));
+    EXPECT_TRUE(std::empty(reconnects));
+    // a renumbering keeps the type, recent paths and stats, so the dialogs that follow them don't flicker
+    EXPECT_TRUE(std::empty(type_changes));
+    EXPECT_EQ(recent, session_.recent_download_paths());
+    EXPECT_EQ(300U, session_.stats().uploadedBytes);
+
+    // the refetch lists the torrent the session numbers 1 now
+    ASSERT_TRUE(loop_.pump_until([this] { return session_.torrents().find(1) != nullptr; }));
+    loop_.drain();
+    EXPECT_EQ(std::vector<size_t>{ 0U }, listed_at_renumbering);
+    auto const* const tor = session_.torrents().find(1);
+    ASSERT_NE(nullptr, tor);
+    EXPECT_FALSE(tor->has_name());
+}
+
+// A renumbering reply that also ends a network error refreshes once, not twice.
+TEST_F(AppSessionErrorReplyTest, aRenumberingReplyAfterANetworkErrorRefreshesOnce)
+{
+    static auto constexpr Body =
+        R"({"jsonrpc":"2.0","id":1,"result":{"torrents":[{"id":1,"name":"bravo","hash_string":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]}})"sv;
+    auto const garbled = MockRpcServer{ /*advertise_tr5=*/true, /*require_auth=*/false, "not json" };
+    auto const server = MockRpcServer{ /*advertise_tr5=*/true, /*require_auth=*/false, std::string{ Body } };
+    rpc_.start(garbled.url());
+
+    session_.torrents().update(
+        make_args(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv), kv(TR_KEY_hash_string, AlphaHash)))),
+        TorrentList::Coverage::Partial,
+        std::time(nullptr));
+    std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
+    ASSERT_TRUE(session_.has_network_error());
+
+    auto reconnects = Emissions{ session_.reconnected };
+    auto renumberings = Emissions{ session_.renumbered };
 
     rpc_.start(server.url());
     session_.refresh_active_torrents();
     ASSERT_TRUE(loop_.pump_until([&reconnects] { return std::size(reconnects) == 1U; }));
+    ASSERT_TRUE(loop_.pump_until([this] { return session_.torrents().find(1) != nullptr; }));
+    std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
     loop_.drain();
-    EXPECT_TRUE(std::empty(session_.torrents()));
-    EXPECT_TRUE(std::empty(session_.session_version()));
-    // a reconnect keeps the type, recent paths and stats, so the dialogs that follow them don't flicker
-    EXPECT_TRUE(std::empty(type_changes));
-    EXPECT_EQ(recent, session_.recent_download_paths());
-    EXPECT_EQ(300U, session_.stats().uploadedBytes);
+
+    EXPECT_EQ(1U, std::size(renumberings));
+    auto torrent_gets = size_t{};
+    for (auto const& body : server.request_bodies()) {
+        if (parse_request(body).method == "torrent_get"sv) {
+            ++torrent_gets;
+        }
+    }
+    // 1 initial active poll (CSRF session id was already set by `garbled`) + 1 MainAll refresh
+    EXPECT_EQ(2U, torrent_gets);
+    auto const* const tor = session_.torrents().find(1);
+    ASSERT_NE(nullptr, tor);
+    EXPECT_EQ("bravo"sv, tor->name());
+}
+
+// A follow-up fetch launched inside a reconnecting reply (e.g. `set_torrents`'s `DetailStats`)
+// is not dropped by the reconnect's stale-fetch cutoff.
+TEST_F(AppSessionErrorReplyTest, aReconnectingSetKeepsItsFollowUpRefetch)
+{
+    static auto constexpr DetailBody =
+        R"({"jsonrpc":"2.0","id":1,"result":{"torrents":[{"id":1,"name":"listed","hash_string":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","peer_limit":42}]}})"sv;
+    static auto constexpr EmptyBody = R"({"jsonrpc":"2.0","id":1,"result":{}})"sv;
+    auto const garbled = MockRpcServer{ /*advertise_tr5=*/true, /*require_auth=*/false, "not json" };
+    auto const server = tr::test::LoopbackServer::create();
+    ASSERT_TRUE(server);
+    server->setHandler([srv = server.get()](evhttp_request* const req) {
+        auto const body = srv->lastRequest().body;
+        // only `DetailStats` asks for `peer_limit`; `MainAll` gets an empty result so it cannot mask a dropped refetch
+        auto const reply = body.find("\"peer_limit\"") != std::string::npos &&
+                body.find("\"torrent_get\"") != std::string::npos ?
+            DetailBody :
+            EmptyBody;
+        tr::test::LoopbackServer::reply(req, 200, "OK", reply);
+    });
+    rpc_.start(garbled.url());
+
+    session_.torrents().update(
+        make_args(
+            make_list(make_row(1, kv(TR_KEY_name, "listed"sv), kv(TR_KEY_hash_string, AlphaHash), kv(TR_KEY_peer_limit, 7)))),
+        TorrentList::Coverage::Partial,
+        std::time(nullptr));
+    std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
+    ASSERT_TRUE(session_.has_network_error());
+
+    auto done_tags = std::vector<Session::Tag>{};
+    auto const conn = session_.torrent_set_done.connect_scoped(
+        [&done_tags](Session::Tag const tag, Session::SetResult const& /*result*/) { done_tags.push_back(tag); });
+
+    rpc_.start(server->url("/transmission/rpc"));
+    auto const tag = session_.set_torrents({ 1 }, TR_KEY_peer_limit, 42);
+    ASSERT_NE(Session::Tag{}, tag);
+    ASSERT_TRUE(loop_.pump_until([&done_tags] { return !std::empty(done_tags); }));
+    loop_.drain();
+    auto const* const tor = session_.torrents().find(1);
+    ASSERT_NE(nullptr, tor);
+    EXPECT_EQ(42U, tor->peer_limit());
+}
+
+// A fetch sent before a renumbering cleared the list is dropped when its reply arrives.
+TEST_F(AppSessionErrorReplyTest, aFetchFromBeforeAClearIsDropped)
+{
+    static auto constexpr Body =
+        R"({"jsonrpc":"2.0","id":1,"result":{"torrents":[{"id":1,"name":"stale","hash_string":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}})"sv;
+    auto const server = MockRpcServer{ /*advertise_tr5=*/true, /*require_auth=*/false, std::string{ Body } };
+    rpc_.start(server.url());
+    std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
+
+    session_.refresh_active_torrents();
+    session_.torrents().clear();
+
+    std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
+    loop_.drain();
+    EXPECT_EQ(0U, session_.torrents().size());
+}
+
+// A pre-renumbering `set_torrents()` still fires `torrent_set_done` without re-fetching its stale ids.
+TEST_F(AppSessionErrorReplyTest, aSetFromBeforeAClearSkipsItsRefetch)
+{
+    auto const server = MockRpcServer{ /*advertise_tr5=*/true };
+    rpc_.start(server.url());
+    std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
+
+    auto done_tags = std::vector<Session::Tag>{};
+    auto const conn = session_.torrent_set_done.connect_scoped(
+        [&done_tags](Session::Tag const tag, Session::SetResult const& /*result*/) { done_tags.push_back(tag); });
+
+    auto const tag = session_.set_torrents({ 1 }, TR_KEY_peer_limit, 7);
+    ASSERT_NE(Session::Tag{}, tag);
+    session_.torrents().clear();
+
+    ASSERT_TRUE(loop_.pump_until([&done_tags] { return !std::empty(done_tags); }));
+    loop_.drain();
+    EXPECT_EQ((std::vector{ tag }), done_tags);
+
+    for (auto const& body : server.request_bodies()) {
+        EXPECT_NE("torrent_get"sv, parse_request(body).method);
+    }
+}
+
+class AppSessionRemoveTest : public MockRpcSessionTest
+{
+protected:
+    void SetUp() override
+    {
+        connect();
+    }
+
+    void list(tr_torrent_id_t const alpha_id, tr_torrent_id_t const bravo_id)
+    {
+        session_.torrents().update(
+            make_args(make_list(
+                make_row(alpha_id, kv(TR_KEY_name, "alpha"sv), kv(TR_KEY_hash_string, AlphaHash)),
+                make_row(bravo_id, kv(TR_KEY_name, "bravo"sv), kv(TR_KEY_hash_string, BravoHash)))),
+            TorrentList::Coverage::Complete,
+            std::time(nullptr));
+    }
+
+    // waits until a `torrent_remove` is answered, then returns every `torrent_remove` sent since the previous call
+    [[nodiscard]] std::vector<Request> answered_removes()
+    {
+        auto const removes = [this] {
+            auto requests = std::vector<Request>{};
+            auto const bodies = server_.request_bodies();
+            for (auto iter = std::begin(bodies) + static_cast<std::ptrdiff_t>(seen_); iter != std::end(bodies); ++iter) {
+                if (auto request = parse_request(*iter); request.method == "torrent_remove"sv) {
+                    requests.push_back(std::move(request));
+                }
+            }
+            return requests;
+        };
+        EXPECT_TRUE(loop_.pump_until([&removes] { return !std::empty(removes()); }));
+        std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats); // the remove's reply landed before this one
+        loop_.drain();
+        auto result = removes();
+        seen_ = std::size(server_.request_bodies());
+        return result;
+    }
+};
+
+// A prompt takes the hashes before the user answers, and a daemon that restarts meanwhile
+// may give a torrent's id to another.
+TEST_F(AppSessionRemoveTest, removeNamesItsTorrentsByHash)
+{
+    list(1, 2);
+
+    session_.remove_torrents({ tr_sha1_from_string(AlphaHash).value_or(tr_sha1_digest_t{}) }, true);
+
+    // the restart renumbers the list before the session answers
+    session_.torrents().clear();
+    list(2, 1);
+
+    auto const requests = answered_removes();
+    ASSERT_EQ(1U, std::size(requests));
+    auto const& request = requests.front();
+    EXPECT_EQ(std::optional{ true }, request.params.value_if<bool>(TR_KEY_delete_local_data));
+    EXPECT_EQ(
+        std::optional{ std::vector{ std::string{ AlphaHash } } },
+        tr::serializer::to_value<std::vector<std::string>>(request.params, TR_KEY_ids));
+
+    // the renumbering cleared the list since, so the next poll decides
+    EXPECT_NE(nullptr, session_.torrents().find(2));
+}
+
+// Duplicate hashes would ask the daemon to remove the same torrent twice; zero hashes name none.
+TEST_F(AppSessionRemoveTest, removeDeduplicatesAndSkipsZeroHashes)
+{
+    list(1, 2);
+
+    auto const alpha = tr_sha1_from_string(AlphaHash).value_or(tr_sha1_digest_t{});
+    session_.remove_torrents({ tr_sha1_digest_t{} }, false);
+    EXPECT_TRUE(no_requests());
+
+    session_.remove_torrents({ alpha, tr_sha1_digest_t{}, alpha }, false);
+    auto const requests = answered_removes();
+    ASSERT_EQ(1U, std::size(requests));
+    EXPECT_EQ(
+        std::optional{ std::vector{ std::string{ AlphaHash } } },
+        tr::serializer::to_value<std::vector<std::string>>(requests.front().params, TR_KEY_ids));
+    EXPECT_EQ(nullptr, session_.torrents().find(1));
+    EXPECT_NE(nullptr, session_.torrents().find(2));
+}
+
+// e.g. another client adds it again before the session answers
+TEST_F(AppSessionRemoveTest, aRemoveLeavesTheTorrentAddedAgainMeanwhile)
+{
+    list(1, 2);
+
+    session_.remove_torrents({ tr_sha1_from_string(AlphaHash).value_or(tr_sha1_digest_t{}) }, false);
+    session_.torrents().update(
+        make_args(make_list(make_row(3, kv(TR_KEY_hash_string, AlphaHash)))),
+        TorrentList::Coverage::Partial,
+        std::time(nullptr));
+    ASSERT_EQ(nullptr, session_.torrents().find(1));
+
+    ASSERT_EQ(1U, std::size(answered_removes()));
+    EXPECT_NE(nullptr, session_.torrents().find(3));
+    EXPECT_NE(nullptr, session_.torrents().find(2));
 }
 
 // e.g. a session that predates the method
@@ -1107,7 +1388,7 @@ TEST_F(AppSessionRpcTest, removeDropsTheRowsAtOnce)
     auto const id2 = add_torrent(Arch);
     ASSERT_TRUE(list_all(2U));
 
-    session_.remove_torrents({ id2 }, false);
+    session_.remove_torrents({ session_.torrents().find(id2)->hash() }, false);
     EXPECT_TRUE(loop_.pump_until([this, id2] { return session_.torrents().find(id2) == nullptr; }));
     EXPECT_NE(nullptr, session_.torrents().find(id1));
     EXPECT_FALSE(session_has(id2));

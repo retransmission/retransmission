@@ -5,12 +5,16 @@
 
 #include <ctime>
 #include <memory>
+#include <string>
 #include <string_view>
+#include <vector>
 
+#include <QAbstractButton>
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QCloseEvent>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPointer>
 #include <QSystemTrayIcon>
 #include <QTemporaryDir>
@@ -19,6 +23,7 @@
 #include <QWidget>
 
 #include <libtransmission/quark.h>
+#include <libtransmission/serializer.h>
 
 #include <libtransmission-app/closing-status.h>
 #include <libtransmission-app/torrent-actions.h>
@@ -33,6 +38,7 @@
 #include "TorrentModel.h"
 #include "qt-test-fixtures.h"
 
+#include "../libtransmission-app/mock-rpc-server.h"
 #include "../libtransmission-app/torrent-get-helpers.h"
 
 namespace
@@ -51,6 +57,7 @@ private slots:
     void placesTheActivationTokenWhereTheWaylandBackendLooks();
     void namesTheDaemonItIsConnectedTo();
     void aRemovePromptClosesWhenTheSessionStops();
+    void aRemoveGoesToTheTorrentsThePromptAskedAbout();
     void theDetailsDialogEmptiesWhenTheSessionStops();
     void theTrayIconSaysWhatTheCloseIsWaitingFor();
 
@@ -187,11 +194,13 @@ void MainWindowTest::namesTheDaemonItIsConnectedTo()
 // e.g. a switch to another session, whose torrent 1 is another torrent
 void MainWindowTest::aRemovePromptClosesWhenTheSessionStops()
 {
-    auto client = std::make_unique<Client>();
+    using namespace std::literals;
+
+    auto const client = std::make_unique<Client>();
     QVERIFY(client->dir.isValid());
 
     client->session.torrents().update(
-        make_args(make_list(make_row(1))),
+        make_args(make_list(make_row(1, kv(TR_KEY_hash_string, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"sv)))),
         tr::app::TorrentList::Coverage::Partial,
         std::time(nullptr));
 
@@ -215,6 +224,66 @@ void MainWindowTest::aRemovePromptClosesWhenTheSessionStops()
 
     QVERIFY(stopped_while_asking);
     QVERIFY(!left_open);
+}
+
+// e.g. a daemon that restarts while the prompt waits, and gives the torrent's id to another
+void MainWindowTest::aRemoveGoesToTheTorrentsThePromptAskedAbout()
+{
+    using namespace std::literals;
+    static auto constexpr AlphaHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"sv;
+    static auto constexpr BravoHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"sv;
+
+    auto const server = MockRpcServer{ /*advertise_tr5=*/true };
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    client->prefs.set(TR_KEY_remote_session_enabled, true);
+    client->prefs.set(TR_KEY_remote_session_host, QStringLiteral("127.0.0.1"));
+    client->prefs.set(TR_KEY_remote_session_port, static_cast<int>(server.port()));
+    client->session.start();
+    // wait for the CSRF handshake and Tr5 style upgrade so `torrent_remove` goes out once in Tr5 style
+    QTRY_COMPARE(client->session.connection_status().health, tr::app::Session::ConnectionStatus::Health::Responding);
+
+    client->session.torrents().update(
+        make_args(make_list(make_row(1, kv(TR_KEY_hash_string, AlphaHash)))),
+        tr::app::TorrentList::Coverage::Complete,
+        std::time(nullptr));
+    child<QAbstractItemView>(client->window, QStringLiteral("listView")).selectAll();
+
+    // The prompt waits for an answer in a nested event loop, where the list is renumbered.
+    auto answered = false;
+    QTimer::singleShot(0, &client->window, [&client, &answered] {
+        auto* const prompt = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (prompt == nullptr) {
+            return;
+        }
+
+        client->session.torrents().clear();
+        client->session.torrents().update(
+            make_args(
+                make_list(make_row(1, kv(TR_KEY_hash_string, BravoHash)), make_row(2, kv(TR_KEY_hash_string, AlphaHash)))),
+            tr::app::TorrentList::Coverage::Complete,
+            std::time(nullptr));
+        prompt->button(QMessageBox::Ok)->click();
+        answered = true;
+    });
+
+    client->window.runTorrentAction(tr::app::TorrentAction::Delete);
+    QVERIFY(answered);
+
+    // each `torrent_remove`'s ids
+    auto const removes = [&server] {
+        auto ids = std::vector<std::vector<std::string>>{};
+        for (auto const& body : server.request_bodies()) {
+            if (auto const request = parse_request(body); request.method == "torrent_remove"sv) {
+                ids.push_back(
+                    tr::serializer::to_value<std::vector<std::string>>(request.params, TR_KEY_ids)
+                        .value_or(std::vector<std::string>{}));
+            }
+        }
+        return ids;
+    };
+    QTRY_VERIFY(!std::empty(removes()));
+    QCOMPARE(removes(), std::vector<std::vector<std::string>>{ { std::string{ AlphaHash } } });
 }
 
 // e.g. a switch to another session, whose torrent 1 is another torrent

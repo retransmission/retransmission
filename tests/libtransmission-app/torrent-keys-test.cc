@@ -28,7 +28,7 @@ namespace
 
 } // namespace
 
-// Sorted, unique, carrying `id` and feeding only `Torrent` fields are torrent-keys.cc's static_asserts.
+// Sorted, unique, carrying `id` and `hash_string`, and feeding only `Torrent` fields are torrent-keys.cc's static_asserts.
 
 TEST(TorrentKeysTest, theAllSetsAreTheUnionOfTheirInfoAndStatsSets)
 {
@@ -69,7 +69,6 @@ TEST(TorrentKeysTest, statsSetsOmitTheInfoOnlyFields)
 {
     for (auto const set : { TorrentKeySet::MainStats, TorrentKeySet::DetailStats }) {
         EXPECT_FALSE(has(set, TR_KEY_name));
-        EXPECT_FALSE(has(set, TR_KEY_hash_string));
         EXPECT_FALSE(has(set, TR_KEY_added_date));
     }
 }

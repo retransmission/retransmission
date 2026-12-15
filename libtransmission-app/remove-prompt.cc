@@ -6,9 +6,11 @@
 #include "libtransmission-app/remove-prompt.h"
 
 #include <cstddef> // size_t
+#include <iterator> // std::size()
 #include <optional>
 #include <span>
 
+#include "libtransmission/digest.h" // tr_sha1_digest_t
 #include "libtransmission/types.h" // tr_torrent_id_t
 
 #include "libtransmission-app/torrent-list.h"
@@ -27,23 +29,25 @@ std::optional<RemovePrompt> remove_prompt(
     auto unique_ids = TorrentList::Ids(ids.begin(), ids.end());
     TorrentList::normalize(unique_ids);
 
-    auto count = size_t{};
+    auto prompt = RemovePrompt{};
+    prompt.hashes.reserve(std::size(unique_ids));
     auto incomplete = size_t{};
     auto connected = size_t{};
     for (auto const id : unique_ids) {
-        if (auto const* const tor = torrents.find(id); tor != nullptr) {
-            ++count;
-            incomplete += tor->is_done() ? 0U : 1U;
-            connected += tor->peers_connected() != 0U ? 1U : 0U;
+        auto const* const tor = torrents.find(id);
+        if (tor == nullptr || tor->hash() == tr_sha1_digest_t{}) {
+            continue;
         }
+        prompt.hashes.push_back(tor->hash());
+        incomplete += tor->is_done() ? 0U : 1U;
+        connected += tor->peers_connected() != 0U ? 1U : 0U;
     }
 
+    auto const count = prompt.count();
     if (count == 0U) {
         return {};
     }
 
-    auto prompt = RemovePrompt{};
-    prompt.count = count;
     auto const one = count == 1U;
 
     if (delete_files) {
