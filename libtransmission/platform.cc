@@ -133,7 +133,7 @@ auto win32_get_known_folder(REFKNOWNFOLDERID folder_id)
 {
     auto content = std::vector<char>{};
     if (auto const filename = fmt::format("{:s}/{:s}"sv, xdgConfigHome(), "user-dirs.dirs"sv);
-        !tr_sys_path_exists(filename) || !tr_file_read(filename, content) || std::empty(content)) {
+        !tr_file_read_optional(filename, content) || std::empty(content)) {
         return {};
     }
 
