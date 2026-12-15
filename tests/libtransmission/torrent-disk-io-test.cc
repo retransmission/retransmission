@@ -3771,7 +3771,8 @@ TEST_F(TorrentDiskIoWorkersTest, requestBudgetTracksChangesAndPeerDestruction)
             first.unset_active_request(1U);
             first.unset_active_request(1U);
             EXPECT_EQ(*budget - 5U, session_->spare_request_blocks());
-            first.set_active_requests({ .begin = 2U, .end = 4U }, false);
+            first.unset_active_request(2U);
+            first.unset_active_request(3U);
             EXPECT_EQ(*budget - 3U, session_->spare_request_blocks());
 
             second.ban();

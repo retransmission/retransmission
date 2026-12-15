@@ -45,8 +45,8 @@ public:
         return n_requested_blocks_;
     }
 
-    // `before` is the requester's bitfield before `span` was set (on_requested)
-    // or cleared (on_released); only the bits that change are counted.
+    // `before` is the requester's bitfield before `span` was set; only the
+    // bits that change are counted.
     void on_requested(tr_bitfield const& before, tr_block_span_t const span)
     {
         if (std::size(counts_) < span.end) {
@@ -60,13 +60,10 @@ public:
         }
     }
 
-    void on_released(tr_bitfield const& before, tr_block_span_t const span) noexcept
+    // a requester that had requested `block` no longer does
+    void on_released(tr_block_index_t const block) noexcept
     {
-        for (auto block = span.begin; block < span.end; ++block) {
-            if (before.test(block)) {
-                decrement(block);
-            }
-        }
+        decrement(block);
     }
 
     // a requester and all its current requests join...
