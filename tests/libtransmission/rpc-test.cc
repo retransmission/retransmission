@@ -1169,6 +1169,9 @@ TEST_F(RpcTest, torrentGetKnownPeersListsConnectedFirst)
     });
     ASSERT_TRUE(waitForInSessionThread([tor] { return std::size(tr_peerMgrPeerStats(tor)) == 1U; }, 2000));
 
+    // a full swarm makes no outgoing connections, so the pool peer below is never dialed
+    tr_torrentSetPeerLimit(tor, 1U);
+
     auto const addr = tr_address::from_string("1.2.3.4"sv);
     ASSERT_TRUE(addr);
     auto const pex = tr_pex{ tr_socket_address{ *addr, tr_port::from_host(51413) }, ADDED_F_UTP_FLAGS };
