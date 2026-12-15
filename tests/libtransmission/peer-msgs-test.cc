@@ -971,14 +971,11 @@ TEST_F(PeerMgrEndgameTest, onlyPeersThatCanCancelGetDuplicates)
 
 TEST_F(PeerMgrEndgameTest, blocksPendingWriteCountAsCoveredForEndgame)
 {
-    static auto constexpr Seed = uint32_t{ 1U };
-    static auto constexpr NWorkers = size_t{ 1U };
     static auto constexpr Paused = true;
     static auto constexpr Unpaused = false;
 
     auto* const tor = partialTorrent();
     ASSERT_NE(nullptr, tor);
-    startThreadlessDiskIo(Seed, NWorkers);
 
     auto const sock = connectUnchokingSeed(tor, PortA);
     ASSERT_FALSE(HasFatalFailure());
@@ -991,7 +988,8 @@ TEST_F(PeerMgrEndgameTest, blocksPendingWriteCountAsCoveredForEndgame)
     auto piece = std::string(8U, '\0'); // piece index 0, offset 0
     piece.append(TrBlockSize, '\0');
     sendAll(sock, makeMessage(7U, piece)); // Piece
-    ASSERT_TRUE(waitForRequestsTo(tor, PortA, 1U));
+    EXPECT_TRUE(waitForRequestsTo(tor, PortA, 1U));
+    EXPECT_EQ(TrBlockSize, session_->local_data.enqueued_write_bytes());
 
     // Only block 1 is requested, half of what is left, but block 0 is
     // pending: that's endgame, so another peer may duplicate block 1.
