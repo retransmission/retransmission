@@ -33,6 +33,9 @@ public:
 
     [[nodiscard]] virtual tr_webseed_view get_view() const = 0;
 
+    // Whether it could take more requests now if the write budget has room.
+    [[nodiscard]] virtual bool can_request_blocks() const noexcept = 0;
+
     // HTTP has no BitTorrent CANCEL, so a webseed never takes endgame duplicates.
     [[nodiscard]] bool can_cancel_requests() const noexcept override
     {
