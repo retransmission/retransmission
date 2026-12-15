@@ -460,6 +460,9 @@ public:
 
     [[nodiscard]] std::optional<tr_variant> parse_file(std::string_view filename);
 
+    // like parse_file(), but quiet if `filename` can't be looked up
+    [[nodiscard]] std::optional<tr_variant> parse_file_optional(std::string_view filename);
+
     [[nodiscard]] constexpr char const* end() const noexcept
     {
         return end_;
@@ -484,6 +487,7 @@ private:
     {
     }
 
+    [[nodiscard]] std::optional<tr_variant> read_and_parse(std::string_view filename, bool optional);
     [[nodiscard]] std::optional<tr_variant> parse_json(std::string_view input);
     [[nodiscard]] std::optional<tr_variant> parse_benc(std::string_view input);
 

@@ -87,12 +87,24 @@ std::optional<tr_variant> tr_variant_serde::parse(std::string_view input)
     return type_ == Type::Json ? parse_json(input) : parse_benc(input);
 }
 
-[[nodiscard]] std::optional<tr_variant> tr_variant_serde::parse_file(std::string_view filename)
+std::optional<tr_variant> tr_variant_serde::parse_file(std::string_view const filename)
+{
+    return read_and_parse(filename, false);
+}
+
+std::optional<tr_variant> tr_variant_serde::parse_file_optional(std::string_view const filename)
+{
+    return read_and_parse(filename, true);
+}
+
+std::optional<tr_variant> tr_variant_serde::read_and_parse(std::string_view const filename, bool const optional)
 {
     TR_ASSERT_MSG(!parse_inplace_, "not supported in parse_file()");
     parse_inplace_ = false;
+    error_ = {};
 
-    if (auto buf = std::vector<char>{}; tr_file_read(filename, buf, &error_)) {
+    auto buf = std::vector<char>{};
+    if (optional ? tr_file_read_optional(filename, buf, &error_) : tr_file_read(filename, buf, &error_)) {
         return parse(buf);
     }
 
