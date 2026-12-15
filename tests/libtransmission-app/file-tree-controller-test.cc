@@ -297,12 +297,18 @@ TEST_F(AppFileTreeControllerTest, priorityAndMenuEditsSendTheFilesBelowTheRows)
     auto requests = take_requests(6U);
     std::erase_if(requests, [](Request const& req) { return req.method != "torrent_set"sv; });
     ASSERT_EQ(3U, std::size(requests));
-    auto const sent = [&requests](size_t const i, tr_quark const key) {
-        return tr::serializer::to_value<std::vector<tr_file_index_t>>(requests.at(i).params, key);
+    auto const sent = [&requests](tr_quark const key) -> std::optional<std::vector<tr_file_index_t>> {
+        for (auto const& req : requests) {
+            if (auto indices = tr::serializer::to_value<std::vector<tr_file_index_t>>(req.params, key)) {
+                EXPECT_EQ((Ids{ 1 }), req.ids);
+                return indices;
+            }
+        }
+        return {};
     };
-    EXPECT_EQ((std::vector<tr_file_index_t>{ 0U, 1U }), sent(0U, TR_KEY_priority_high));
-    EXPECT_EQ((std::vector<tr_file_index_t>{ 0U, 1U }), sent(1U, TR_KEY_priority_low));
-    EXPECT_EQ((std::vector<tr_file_index_t>{ 2U }), sent(2U, TR_KEY_files_unwanted)) << "the docs were wanted already";
+    EXPECT_EQ((std::vector<tr_file_index_t>{ 0U, 1U }), sent(TR_KEY_priority_high));
+    EXPECT_EQ((std::vector<tr_file_index_t>{ 0U, 1U }), sent(TR_KEY_priority_low));
+    EXPECT_EQ((std::vector<tr_file_index_t>{ 2U }), sent(TR_KEY_files_unwanted)) << "the docs were wanted already";
 }
 
 TEST_F(AppFileTreeControllerTest, renameSendsTheRowsPath)
