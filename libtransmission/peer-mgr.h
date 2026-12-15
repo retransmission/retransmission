@@ -360,13 +360,13 @@ public:
     }
 
     // the earliest time we would try to connect again, or 0 while in use
-    [[nodiscard]] time_t next_connection_attempt_time(time_t const now) const noexcept
+    [[nodiscard]] time_t next_connection_attempt_time(time_t const now, bool const downloading) const noexcept
     {
         if (is_in_use()) {
             return {};
         }
 
-        return std::max(connection_attempted_at_, connection_changed_at_) + get_reconnect_interval_secs(now);
+        return std::max(connection_attempted_at_, connection_changed_at_) + get_reconnect_interval_secs(now, downloading);
     }
 
     [[nodiscard]] constexpr bool has_transferred_piece_data() const noexcept
@@ -375,10 +375,9 @@ public:
     }
 
     // `downloading` is whether the torrent that would dial this peer has pieces left to get and may get them.
-    [[nodiscard]] constexpr auto reconnect_interval_has_passed(time_t const now, bool const downloading) const noexcept
+    [[nodiscard]] auto reconnect_interval_has_passed(time_t const now, bool const downloading) const noexcept
     {
-        auto const interval = now - std::max(connection_attempted_at_, connection_changed_at_);
-        return interval >= get_reconnect_interval_secs(now, downloading);
+        return now >= next_connection_attempt_time(now, downloading);
     }
 
     [[nodiscard]] constexpr std::optional<time_t> idle_secs(time_t now) const noexcept
@@ -605,6 +604,8 @@ private:
     std::optional<bool> is_utp_supported_;
     std::optional<bool> is_encryption_preferred_;
     std::optional<bool> is_holepunch_supported_;
+    std::optional<bool> is_seed_;
+    std::optional<bool> is_upload_only_;
 
     tr_peer_from const from_first_; // where the peer was first found
     tr_peer_from from_best_; // the "best" place where this peer was found
@@ -618,8 +619,6 @@ private:
 
     bool is_banned_ = false;
     bool is_connected_ = false;
-    std::optional<bool> is_seed_;
-    std::optional<bool> is_upload_only_;
 
     std::unique_ptr<tr_handshake> outgoing_handshake_;
 
@@ -786,7 +785,7 @@ void tr_peerMgrTorrentAvailability(tr_torrent const* tor, std::span<int8_t> tab)
 
 [[nodiscard]] std::vector<tr_peer_stat> tr_peerMgrPeerStats(tr_torrent const* tor);
 
-[[nodiscard]] std::vector<tr_known_peer_stat> tr_peerMgrKnownPeerStats(tr_torrent const* tor, bool with_connected);
+[[nodiscard]] std::vector<tr_known_peer_stat> tr_peerMgrKnownPeerStats(tr_torrent const* tor);
 
 [[nodiscard]] tr_webseed_view tr_peerMgrWebseed(tr_torrent const* tor, size_t i);
 

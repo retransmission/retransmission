@@ -2039,7 +2039,7 @@ namespace peer_stat_helpers
         .last_attempt_time = info.connection_attempt_time(),
         .connection_changed_time = info.connection_changed_time(),
         .last_piece_data_time = info.latest_piece_data_time(),
-        .next_attempt_time = info.next_connection_attempt_time(now),
+        .next_attempt_time = info.next_connection_attempt_time(now, is_downloading(tor)),
         .canonical_priority = info.get_canonical_priority(),
         .fruitless_count = info.fruitless_connection_count(),
         .holepunch_attempts = info.holepunch_attempt_count(),
@@ -2168,7 +2168,7 @@ std::vector<tr_peer_stat> tr_peerMgrPeerStats(tr_torrent const* tor)
     return ret;
 }
 
-std::vector<tr_known_peer_stat> tr_peerMgrKnownPeerStats(tr_torrent const* tor, bool const with_connected)
+std::vector<tr_known_peer_stat> tr_peerMgrKnownPeerStats(tr_torrent const* tor)
 {
     TR_ASSERT(tr_isTorrent(tor));
     TR_ASSERT(tor->swarm->manager != nullptr);
@@ -2176,10 +2176,8 @@ std::vector<tr_known_peer_stat> tr_peerMgrKnownPeerStats(tr_torrent const* tor, 
     auto const lock = tor->unique_lock();
     auto const now = tr_time();
     auto ret = std::vector<tr_known_peer_stat>{};
-    if (with_connected) {
-        for (auto const& peer : tor->swarm->peers) {
-            ret.emplace_back(peer_stat_helpers::get_known_peer_stats(*tor, *peer->peer_info, now));
-        }
+    for (auto const& peer : tor->swarm->peers) {
+        ret.emplace_back(peer_stat_helpers::get_known_peer_stats(*tor, *peer->peer_info, now));
     }
     for (auto const& peer_info : std::views::values(tor->swarm->connectable_pool)) {
         if (!peer_info->is_connected()) {

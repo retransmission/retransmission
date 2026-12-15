@@ -912,9 +912,9 @@ void tr_torrentManualUpdate(tr_torrent* torrent);
 // Has the same restrictions as `tr_sessionSetCompletenessCallback`.
 void tr_torrentPeersAsync(tr_torrent* torrent, tr_torrent_peers_func callback);
 
-// Peers the swarm knows of but is not connected to, including ones mid-handshake.
-// `with_connected` puts the connected peers first, in tr_torrentPeers() order.
-std::vector<tr_known_peer_stat> tr_torrentKnownPeers(tr_torrent const* torrent, bool with_connected = false);
+// Peers the swarm knows of, including ones mid-handshake.
+// The connected peers come first, in tr_torrentPeers() order.
+std::vector<tr_known_peer_stat> tr_torrentKnownPeers(tr_torrent const* torrent);
 
 // --- tr_tracker_stat
 
