@@ -43,6 +43,7 @@ target_sources(libtransmission-test
         net-test.cc
         open-files-test.cc
         peer-io-test.cc
+        peer-mgr-test.cc
         peer-mgr-wishlist-test.cc
         peer-msgs-test.cc
         peer-socket-tcp-test.cc
