@@ -446,10 +446,10 @@ public:
         // Endgame duplicates other than displacements add requests, which draw
         // on the session-wide write budget, so below the refill threshold they
         // are held back for first copies another torrent may be waiting for.
-        // With no other torrent downloading, nobody is: duplicates are then
-        // what frees the budget, since each copy that arrives cancels the
-        // slower ones. Displacing a slower requester cancels its request, so
-        // that is always allowed.
+        // With no other torrent downloading outside endgame, nobody is:
+        // duplicates are then what frees the budget, since each copy that
+        // arrives cancels the slower ones. Displacing a slower requester
+        // cancels its request, so that is always allowed.
         [[nodiscard]] Wishlist::EndgameDuplicates endgame_duplicates_allowed(std::optional<size_t> const spare) const
         {
             if (!spare || *spare >= tor_.session->request_refill_threshold_blocks() || !is_endgame() ||
@@ -865,15 +865,16 @@ public:
         return tor->session->advertisedPeerPort();
     };
 
-    // Whether another incomplete torrent is requesting blocks, or would be if
-    // the write budget had room. Walks the torrents and their peers, so only
-    // asked when the write budget is short.
+    // Whether another incomplete torrent may need the write budget for first
+    // copies: it has a source and isn't in endgame, where every block it needs
+    // is already requested. Walks the torrents and their peers, so only asked
+    // when the write budget is short.
     [[nodiscard]] bool is_another_torrent_downloading() const
     {
         return std::ranges::any_of(tor->session->torrents(), [this](tr_torrent const* const other) {
             return other != tor && other->is_running() && !other->is_done() && other->has_metainfo() &&
                 other->client_can_download() && !other->session->local_data.admin_op_pending(other->id()) &&
-                other->swarm->has_source();
+                other->swarm->has_source() && !other->swarm->is_endgame();
         });
     }
 
@@ -891,6 +892,13 @@ public:
         };
         return webseed_requesters.requested_block_count() != 0U || std::ranges::any_of(peers, can_send) ||
             std::ranges::any_of(webseeds, can_request);
+    }
+
+    // Whether every block still needed is requested or already received.
+    // A swarm without a wishlist requests nothing, so it needs no more budget.
+    [[nodiscard]] bool is_endgame() const
+    {
+        return !wishlist_controller || wishlist_controller->is_endgame();
     }
 
     // Whether peer_requesters and webseed_requesters match a full scan of

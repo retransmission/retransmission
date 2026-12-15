@@ -806,16 +806,18 @@ protected:
         static auto constexpr LastBlocks = size_t{ 2U };
         static auto constexpr Spare = tr_block_index_t{ 4U };
 
+        auto const n_requested = requestCount();
         auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
         tr_torrentStart(tor);
         EXPECT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, MaxWaitMsec));
         std::ignore = addSendingPeer(*tor);
-        EXPECT_TRUE(waitFor([this] { return requestCount() == LastBlocks; }, 15000));
+        EXPECT_TRUE(waitFor([this, n_requested] { return requestCount() == n_requested + LastBlocks; }, 15000));
 
+        auto const n_held = static_cast<tr_block_index_t>(BudgetBlocks - n_requested - LastBlocks);
         auto holder = std::unique_ptr<RequestBudgetPeer>{};
-        blockingRunInSessionThread([other, &holder] {
+        blockingRunInSessionThread([other, n_held, &holder] {
             holder = std::make_unique<RequestBudgetPeer>(*other);
-            holder->set_active_requests({ .begin = 0U, .end = BudgetBlocks - LastBlocks });
+            holder->set_active_requests({ .begin = 0U, .end = n_held });
         });
         EXPECT_EQ(0U, spareBlocks());
         add_source();
@@ -837,6 +839,26 @@ protected:
             holder.reset();
         });
         return n_blocks;
+    }
+
+    // Starts a torrent that needs only its first two blocks, and connects a peer that both are requested from.
+    [[nodiscard]] std::pair<tr_torrent*, ConnectedPeer&> startTorrentInEndgame(std::string_view const name)
+    {
+        static auto constexpr LastBlocks = tr_block_index_t{ 2U };
+
+        auto* const tor = startBudgetTorrent(name);
+        blockingRunInSessionThread([tor] {
+            for (auto block = LastBlocks; block < tor->block_count(); ++block) {
+                tor->save_block(block, zeroBlock(tor, block));
+            }
+        });
+        EXPECT_TRUE(waitForInSessionThread(
+            [tor] { return tor->count_pending_blocks() == 0U && tor->left_until_done() == LastBlocks * TrBlockSize; },
+            MaxWaitMsec));
+
+        auto& peer = addSendingPeer(*tor);
+        EXPECT_TRUE(waitFor([this] { return requestCount() == LastBlocks; }, 15000));
+        return { tor, peer };
     }
 
     static void receiveBlock(ConnectedPeer const& peer, Request const& request)
@@ -2601,6 +2623,53 @@ TEST_F(RequestBudgetTest, aTorrentWhosePeersChokeUsDoesNotHoldBackEndgameDuplica
         EXPECT_TRUE(waitFor([this] { return senderCount() == 1U; }, MaxWaitMsec));
     };
     EXPECT_EQ(1U, duplicatesOfferedBeside(other, add_source));
+}
+
+// A torrent in endgame has requested every block it needs, so it has no first
+// copies to keep the spare blocks for.
+TEST_F(RequestBudgetTest, aTorrentInEndgameDoesNotHoldBackEndgameDuplicates)
+{
+    auto* const other = startTorrentInEndgame("endgame.bin").first;
+    auto const add_source = [this] {
+        EXPECT_EQ(2U, senderCount());
+    };
+    EXPECT_EQ(1U, duplicatesOfferedBeside(other, add_source));
+}
+
+// Once its requests are released, a torrent needs first copies of those blocks
+// again, and the spare blocks are kept for it.
+TEST_F(RequestBudgetTest, aTorrentWhoseLastRequestsAreReleasedHoldsBackEndgameDuplicates)
+{
+    auto const endgame = startTorrentInEndgame("released.bin");
+    auto* const other = endgame.first;
+    auto& peer = endgame.second;
+    auto const n_released = static_cast<tr_block_index_t>(std::size(peer.requests));
+    auto holder = std::unique_ptr<RequestBudgetPeer>{};
+    auto const add_source = [this, other, &peer, n_released, &holder] {
+        // choke first, so that the rejected blocks aren't requested anew right away
+        receive(peer, { 0U, 0U, 0U, 1U, 0U });
+        EXPECT_TRUE(waitFor([this] { return senderCount() == 1U; }, MaxWaitMsec));
+        for (auto const& request : peer.requests) {
+            auto reject = std::vector<uint8_t>{ 0U, 0U, 0U, 13U, 16U };
+            appendUint32(reject, request.piece);
+            appendUint32(reject, request.offset);
+            appendUint32(reject, request.length);
+            receive(peer, reject);
+        }
+        EXPECT_TRUE(waitFor([this, n_released] { return spareBlocks() == n_released; }, MaxWaitMsec));
+
+        // with the budget spent again, the unchoke can't request them anew
+        blockingRunInSessionThread([other, n_released, &holder] {
+            holder = std::make_unique<RequestBudgetPeer>(*other);
+            holder->set_active_requests({ .begin = 0U, .end = n_released });
+        });
+        receive(peer, { 0U, 0U, 0U, 1U, 1U });
+        EXPECT_TRUE(waitFor([this] { return senderCount() == 2U; }, MaxWaitMsec));
+        collectMessages(peer);
+        EXPECT_EQ(n_released, std::size(peer.requests));
+    };
+    EXPECT_EQ(0U, duplicatesOfferedBeside(other, add_source));
+    blockingRunInSessionThread([&holder] { holder.reset(); });
 }
 
 // A torrent with nothing requested because the budget is spent is the one
