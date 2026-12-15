@@ -611,17 +611,6 @@ namespace make_torrent_field_helpers
     }
 }
 
-// unknown values are serialized as null
-template<typename T>
-[[nodiscard]] tr_variant make_nullable(std::optional<T> const value)
-{
-    if (value) {
-        return *value;
-    }
-
-    return nullptr;
-}
-
 void add_known_peer_keys(tr_variant::Map& peer_map, tr_known_peer_stat const& known)
 {
     peer_map.try_emplace(TR_KEY_canonical_priority, known.canonical_priority);
@@ -632,32 +621,32 @@ void add_known_peer_keys(tr_variant::Map& peer_map, tr_known_peer_stat const& kn
     peer_map.try_emplace(TR_KEY_holepunch_attempts, known.holepunch_attempts);
     peer_map.try_emplace(TR_KEY_is_banned, known.is_banned);
     peer_map.try_emplace(TR_KEY_is_blocklisted, known.is_blocklisted);
-    peer_map.try_emplace(TR_KEY_is_connectable, make_nullable(known.is_connectable));
+    peer_map.try_emplace(TR_KEY_is_connectable, tr::serializer::to_variant(known.is_connectable));
     peer_map.try_emplace(TR_KEY_is_connected, known.is_connected);
     peer_map.try_emplace(TR_KEY_is_connecting, known.is_connecting);
     peer_map.try_emplace(TR_KEY_is_inactive, known.is_inactive);
-    peer_map.try_emplace(TR_KEY_is_seed, make_nullable(known.is_seed));
-    peer_map.try_emplace(TR_KEY_is_upload_only, make_nullable(known.is_upload_only));
+    peer_map.try_emplace(TR_KEY_is_seed, tr::serializer::to_variant(known.is_seed));
+    peer_map.try_emplace(TR_KEY_is_upload_only, tr::serializer::to_variant(known.is_upload_only));
     peer_map.try_emplace(TR_KEY_last_attempt_time, known.last_attempt_time);
     peer_map.try_emplace(TR_KEY_last_piece_data_time, known.last_piece_data_time);
     peer_map.try_emplace(TR_KEY_next_attempt_time, known.next_attempt_time);
-    peer_map.try_emplace(TR_KEY_prefers_encryption, make_nullable(known.prefers_encryption));
-    peer_map.try_emplace(TR_KEY_supports_utp, make_nullable(known.supports_utp));
+    peer_map.try_emplace(TR_KEY_prefers_encryption, tr::serializer::to_variant(known.prefers_encryption));
+    peer_map.try_emplace(TR_KEY_supports_utp, tr::serializer::to_variant(known.supports_utp));
 }
 
 void add_transport_keys(tr_variant::Map& peer_map, tr_peer_transport_stat const& transport)
 {
-    peer_map.try_emplace(TR_KEY_icmp_too_big, make_nullable(transport.icmp_too_big));
-    peer_map.try_emplace(TR_KEY_mtu_probes, make_nullable(transport.mtu_probes));
-    peer_map.try_emplace(TR_KEY_mtu_probes_lost, make_nullable(transport.mtu_probes_lost));
-    peer_map.try_emplace(TR_KEY_path_mtu, make_nullable(transport.path_mtu));
-    peer_map.try_emplace(TR_KEY_peer_window, make_nullable(transport.peer_window));
-    peer_map.try_emplace(TR_KEY_queue_delay_ours, make_nullable(transport.queue_delay_ours_usec));
-    peer_map.try_emplace(TR_KEY_queue_delay_theirs, make_nullable(transport.queue_delay_theirs_usec));
-    peer_map.try_emplace(TR_KEY_retransmits, make_nullable(transport.retransmits));
-    peer_map.try_emplace(TR_KEY_rtt, make_nullable(transport.rtt_usec));
-    peer_map.try_emplace(TR_KEY_rtt_var, make_nullable(transport.rtt_var_usec));
-    peer_map.try_emplace(TR_KEY_send_window, make_nullable(transport.send_window));
+    peer_map.try_emplace(TR_KEY_icmp_too_big, tr::serializer::to_variant(transport.icmp_too_big));
+    peer_map.try_emplace(TR_KEY_mtu_probes, tr::serializer::to_variant(transport.mtu_probes));
+    peer_map.try_emplace(TR_KEY_mtu_probes_lost, tr::serializer::to_variant(transport.mtu_probes_lost));
+    peer_map.try_emplace(TR_KEY_path_mtu, tr::serializer::to_variant(transport.path_mtu));
+    peer_map.try_emplace(TR_KEY_peer_window, tr::serializer::to_variant(transport.peer_window));
+    peer_map.try_emplace(TR_KEY_queue_delay_ours, tr::serializer::to_variant(transport.queue_delay_ours_usec));
+    peer_map.try_emplace(TR_KEY_queue_delay_theirs, tr::serializer::to_variant(transport.queue_delay_theirs_usec));
+    peer_map.try_emplace(TR_KEY_retransmits, tr::serializer::to_variant(transport.retransmits));
+    peer_map.try_emplace(TR_KEY_rtt, tr::serializer::to_variant(transport.rtt_usec));
+    peer_map.try_emplace(TR_KEY_rtt_var, tr::serializer::to_variant(transport.rtt_var_usec));
+    peer_map.try_emplace(TR_KEY_send_window, tr::serializer::to_variant(transport.send_window));
 }
 
 [[nodiscard]] auto make_peer_vec(tr_torrent const& tor)
@@ -701,14 +690,14 @@ void add_transport_keys(tr_variant::Map& peer_map, tr_peer_transport_stat const&
 
 [[nodiscard]] auto make_known_peer_vec(tr_torrent const& tor)
 {
-    auto const known_peers = tr_torrentKnownPeers(&tor, true);
+    auto const known_peers = tr_torrentKnownPeers(&tor);
     auto known_vec = tr_variant::Vector{};
     known_vec.reserve(std::size(known_peers));
     for (auto const& known : known_peers) {
         auto peer_map = tr_variant::Map{ 22U };
         peer_map.try_emplace(TR_KEY_address, known.addr);
         peer_map.try_emplace(TR_KEY_port, known.port);
-        peer_map.try_emplace(TR_KEY_supports_holepunch, make_nullable(known.supports_holepunch));
+        peer_map.try_emplace(TR_KEY_supports_holepunch, tr::serializer::to_variant(known.supports_holepunch));
         add_known_peer_keys(peer_map, known);
         known_vec.emplace_back(std::move(peer_map));
     }
