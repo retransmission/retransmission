@@ -214,20 +214,30 @@ void enable_receive_coalescing([[maybe_unused]] tr_socket_t const sock)
 #endif
 }
 
-// Has the kernel stamp each datagram with the time it arrived. SO_TIMESTAMPNS is Linux-only, and
-// only read_datagrams()'s recvmmsg() loop reads the stamps, for µTP; other reads use the time of
-// the read. Turning it on for any socket makes the kernel read the wall clock for every packet the
+// The kernel's wall-clock receive timestamps: the option that turns them on, and the control
+// message that carries one.
+#if defined(SO_TIMESTAMPNS) // Linux
+#define TR_RECEIVE_STAMPS
+auto constexpr ReceiveStampOption = SO_TIMESTAMPNS;
+auto constexpr ReceiveStampType = SCM_TIMESTAMPNS;
+using ReceiveStamp = timespec;
+#endif
+
+// Has the kernel stamp each datagram with the time it arrived, for µTP's delay samples. Only
+// read_datagrams()'s recvmmsg() loop reads the stamps; other reads use the time of the read. On
+// Linux, turning it on for any socket makes the kernel read the wall clock for every packet the
 // host receives, not only ours (netstamp_needed_key).
 void enable_receive_timestamps([[maybe_unused]] tr_socket_t const sock, [[maybe_unused]] bool const utp)
 {
-#if defined(SO_TIMESTAMPNS) && defined(HAVE_RECVMMSG)
+#if defined(TR_RECEIVE_STAMPS) && defined(HAVE_RECVMMSG)
     if (utp && has_recvmmsg()) {
         int const on = 1;
-        (void)setsockopt(sock, SOL_SOCKET, SO_TIMESTAMPNS, &on, sizeof(on));
+        (void)setsockopt(sock, SOL_SOCKET, ReceiveStampOption, &on, sizeof(on));
     }
 #endif
 }
 
+#ifdef HAVE_RECVMMSG
 // Turns the kernel's receive timestamps, which are wall-clock time, into times on
 // tr_utp_now_us()'s monotonic clock, with one reading of each clock per batch.
 //
@@ -245,7 +255,7 @@ public:
         : now_us_{ tr_utp_now_us() }
         , sock_{ sock }
     {
-#ifdef SO_TIMESTAMPNS
+#ifdef TR_RECEIVE_STAMPS
         // 1 ms: a change this small misdates a datagram by no more than that, against LEDBAT's
         // 100 ms target, and covers the time between the two clock reads
         static auto constexpr MaxOffsetChangeNs = int64_t{ 1000000 };
@@ -265,21 +275,21 @@ public:
         emptied_offset_ns[sock_] = real_minus_now_ns_;
     }
 
-    // When the batch was read: the time for a datagram without a timestamp.
-    [[nodiscard]] uint64_t now_us() const noexcept
+    // When the datagram that `msg` read arrived, never after the batch was read; the read time
+    // when it has no stamp or the stamps are unusable.
+    [[nodiscard]] uint64_t at([[maybe_unused]] msghdr& msg) const noexcept
     {
-        return now_us_;
-    }
-
-    // When a datagram stamped `real` arrived, never after the batch was read; the read time when
-    // the stamps are unusable.
-    [[nodiscard]] uint64_t at([[maybe_unused]] timespec const& real) const noexcept
-    {
-        if (!stamps_usable_) {
-            return now_us_;
+#ifdef TR_RECEIVE_STAMPS
+        for (auto* cmsg = CMSG_FIRSTHDR(&msg); stamps_usable_ && cmsg != nullptr; cmsg = CMSG_NXTHDR(&msg, cmsg)) {
+            if (cmsg->cmsg_level == SOL_SOCKET && cmsg->cmsg_type == ReceiveStampType) {
+                auto stamp = ReceiveStamp{};
+                std::memcpy(&stamp, CMSG_DATA(cmsg), sizeof(stamp));
+                auto const ns = to_ns(stamp) - real_minus_now_ns_;
+                return ns > 0 ? std::min(now_us_, static_cast<uint64_t>(ns / 1000)) : now_us_;
+            }
         }
-        auto const ns = to_ns(real) - real_minus_now_ns_;
-        return ns > 0 ? std::min(now_us_, static_cast<uint64_t>(ns / 1000)) : now_us_;
+#endif
+        return now_us_;
     }
 
 private:
@@ -297,6 +307,11 @@ private:
     int64_t real_minus_now_ns_ = 0;
     bool stamps_usable_ = false;
 };
+
+// Room for a UDP_GRO segment size and two receive timestamps: a 32-bit libc with 64-bit time_t
+// adds a 64-bit copy when the kernel (Linux before 5.1) sends a 32-bit time.
+auto constexpr ReadControlSize = CMSG_SPACE(sizeof(int)) + (2 * CMSG_SPACE(sizeof(timespec)));
+#endif
 
 #if (defined(HAVE_RECVMMSG) && defined(UDP_GRO)) || defined(UDP_COALESCED_INFO)
 // Hands each datagram in `buf` to handle_packet(). A coalesced read (UDP_GRO, UDP_COALESCED_INFO)
@@ -377,9 +392,7 @@ bool read_datagrams(evutil_socket_t const s, tr_session* const session)
         std::array<unsigned char, DatagramBufferSize> buf;
         sockaddr_storage from;
         iovec iov;
-        // room for a UDP_GRO segment size and two SO_TIMESTAMPNS receive times: a 32-bit libc with
-        // 64-bit time_t adds a 64-bit copy when the kernel (before 5.1) sends a 32-bit time
-        alignas(cmsghdr) std::array<unsigned char, CMSG_SPACE(sizeof(int)) + (2 * CMSG_SPACE(sizeof(timespec)))> control;
+        alignas(cmsghdr) std::array<unsigned char, ReadControlSize> control;
     };
     // Per thread, so that a read neither shares nor value-initialises the buffers. On the heap, because
     // a thread_local object takes up space in every thread of the process, whether it reads or not.
@@ -417,27 +430,16 @@ bool read_datagrams(evutil_socket_t const s, tr_session* const session)
             if (header.msg_len == 0U || (header.msg_hdr.msg_flags & (MSG_TRUNC | MSG_CTRUNC)) != 0) {
                 continue;
             }
-            auto received_us = clock.now_us();
+            auto const received_us = clock.at(header.msg_hdr);
 #ifdef UDP_GRO
             auto segment_size = static_cast<size_t>(header.msg_len);
-#endif
             for (auto* cmsg = CMSG_FIRSTHDR(&header.msg_hdr); cmsg != nullptr; cmsg = CMSG_NXTHDR(&header.msg_hdr, cmsg)) {
-#ifdef UDP_GRO
                 if (cmsg->cmsg_level == SOL_UDP && cmsg->cmsg_type == UDP_GRO) {
                     auto gso_size = int{};
                     std::memcpy(&gso_size, CMSG_DATA(cmsg), sizeof(gso_size));
                     segment_size = gso_size > 0 ? static_cast<size_t>(gso_size) : segment_size;
                 }
-#endif
-#ifdef SO_TIMESTAMPNS
-                if (cmsg->cmsg_level == SOL_SOCKET && cmsg->cmsg_type == SCM_TIMESTAMPNS) {
-                    auto real = timespec{};
-                    std::memcpy(&real, CMSG_DATA(cmsg), sizeof(real));
-                    received_us = clock.at(real);
-                }
-#endif
             }
-#ifdef UDP_GRO
             got_utp_packet |= handle_read(
                 session,
                 std::data(datagram.buf),
