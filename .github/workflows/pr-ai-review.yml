@@ -193,7 +193,7 @@ jobs:
           chmod +x "$RUNNER_TEMP/ai-review/pr-review-threads"
           sudo ln -sf "$RUNNER_TEMP/ai-review/pr-review-threads" /usr/local/bin/pr-review-threads
 
-      - uses: anthropics/claude-code-action@79726e053e92242dd7646f03bbe761ca2a2a6aa6 # v1.0.293
+      - uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         with:
           # A long-lived token from `claude setup-token`; runs are billed to
           # that account's Claude subscription rather than to an API key.
