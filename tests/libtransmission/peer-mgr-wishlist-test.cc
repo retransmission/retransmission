@@ -33,8 +33,8 @@ protected:
         mutable std::set<tr_block_index_t> client_has_block_;
         mutable std::set<tr_piece_index_t> client_has_piece_;
         mutable std::set<tr_piece_index_t> client_wants_piece_;
-        // count_active_requests() scans these the way the real mediator scans
-        // connected peers.
+        // Each peer's active requests. count_active_requests() counts the
+        // peers requesting a block, as the swarm's BlockRequesterCounts does.
         mutable std::vector<tr_bitfield> peer_requests_;
         // download speed of peer_requests_[i]; missing entries count as 0
         mutable std::vector<uint64_t> peer_speeds_;
