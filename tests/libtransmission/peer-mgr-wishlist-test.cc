@@ -138,9 +138,21 @@ protected:
             return piece_priority_[piece];
         }
 
+        // Like the real mediator: every peer's and webseed's requests.
         [[nodiscard]] tr_bitfield active_requests() const override
         {
-            return active_requests_;
+            auto requests = active_requests_;
+            for (auto const& peer_requests : peer_requests_) {
+                requests |= peer_requests;
+            }
+            if (!std::empty(webseed_requests_)) {
+                auto webseed = tr_bitfield{ *webseed_requests_.rbegin() + 1U };
+                for (auto const block : webseed_requests_) {
+                    webseed.set(block);
+                }
+                requests |= webseed;
+            }
+            return requests;
         }
     };
 
@@ -495,6 +507,47 @@ TEST_F(PeerMgrWishlistTest, endgameRejectDoesNotFreeABlockStillHeldByAnotherPeer
     mediator.peer_requests_[1].unset(0);
     wishlist.on_sent_cancel(0);
     EXPECT_FALSE(std::empty(wishlist.next(1, PeerHasAllPieces)));
+}
+
+TEST_F(PeerMgrWishlistTest, reselectedPieceLeavesRequestedBlocksToTheirRequesters)
+{
+    static auto constexpr FastSpeed = uint64_t{ 1024U } * 1024U;
+
+    auto mediator = MockMediator{};
+    mediator.block_span_[0] = { .begin = 0, .end = 4 };
+    mediator.piece_replication_[0] = 3;
+    mediator.client_wants_piece_.insert(0);
+
+    // two fast peers request block 0, one of them block 1, and a webseed block 2
+    mediator.peer_requests_.assign(2, tr_bitfield{ 4 });
+    mediator.peer_requests_[0].set_span(0, 2);
+    mediator.peer_requests_[1].set(0);
+    mediator.peer_speeds_ = { FastSpeed, FastSpeed };
+    mediator.webseed_requests_.insert(2);
+
+    auto wishlist = Wishlist{ mediator };
+    wishlist.on_sent_request({ .begin = 0, .end = 3 });
+
+    // deselecting the piece doesn't cancel its requests
+    mediator.client_wants_piece_.erase(0);
+    wishlist.on_files_wanted_changed();
+    EXPECT_TRUE(std::empty(wishlist.next(4, PeerHasAllPieces)));
+    mediator.client_wants_piece_.insert(0);
+    wishlist.on_files_wanted_changed();
+
+    // a slower peer only gets the block that nobody requested
+    auto const spans = wishlist.next(4, PeerHasAllPieces, {}, 4, FastSpeed / 2U);
+    ASSERT_EQ(1U, std::size(spans));
+    EXPECT_EQ(3U, spans.front().begin);
+    EXPECT_EQ(4U, spans.front().end);
+
+    // a block goes back in the pool once its last requester lets go
+    mediator.peer_requests_[0].unset(1);
+    wishlist.on_got_reject(1);
+    auto const freed = wishlist.next(4, PeerHasAllPieces);
+    ASSERT_EQ(2U, std::size(freed));
+    EXPECT_EQ(1U, freed.front().begin);
+    EXPECT_EQ(2U, freed.front().end);
 }
 
 TEST_F(PeerMgrWishlistTest, endgameGuardDoesNotDependOnEndgameStillBeingActive)

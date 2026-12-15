@@ -60,6 +60,7 @@ Wishlist::Candidate::Candidate(
 {
     // A piece that stops being wanted keeps its requests in flight,
     // so its blocks may already be requested when it is wanted again.
+    // reset_block() adds such a block once its last requester releases it.
     unrequested.reserve(block_span.end - block_span.begin);
     for (auto [begin, i] = block_span; i > begin; --i) {
         if (auto const block = i - 1U; !mediator->client_has_block(block) && !active_requests.test(block)) {
