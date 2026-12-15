@@ -196,22 +196,20 @@ protected:
         auto wanted = tr_bitfield{ std::size(files) };
         wanted.set_has_all();
 
-        return std::make_shared<tr::StorageDescriptor const>(tr::StorageDescriptor{
-            .id = TorId,
-            .block_info = block_info,
-            .files = std::make_shared<tr_torrent_files const>(std::move(tf)),
-            .fpm = std::make_shared<tr_file_piece_map const>(std::move(fpm)),
-            .files_wanted = std::move(wanted),
-            .name = "test",
-            .download_dir = tr::shared_string{ sandboxDir() },
-            .incomplete_dir = {},
-            .current_dir = tr::shared_string{ sandboxDir() },
-            .preallocation = tr_file_preallocation::None,
-            .partial_file_naming = false,
-            .piece_hashes = std::make_shared<std::vector<tr_sha1_digest_t> const>(block_info.piece_count()),
-            .torrent_dir = {},
-            .info_hash = {},
-            .piece_hashes_offset = 0U });
+        return std::make_shared<tr::StorageDescriptor const>(
+            tr::StorageDescriptor{ .id = TorId,
+                                   .block_info = block_info,
+                                   .files = std::make_shared<tr_torrent_files const>(std::move(tf)),
+                                   .fpm = std::make_shared<tr_file_piece_map const>(std::move(fpm)),
+                                   .files_wanted = std::move(wanted),
+                                   .name = "test",
+                                   .download_dir = tr::shared_string{ sandboxDir() },
+                                   .incomplete_dir = {},
+                                   .current_dir = tr::shared_string{ sandboxDir() },
+                                   .preallocation = tr_file_preallocation::None,
+                                   .partial_file_naming = false,
+                                   .torrent_dir = {},
+                                   .info_hash = {} });
     }
 
     [[nodiscard]] auto makeLocalData(
@@ -317,21 +315,10 @@ TEST_F(LocalDataWorkersTest, synchronousOperationsRunInline)
             EXPECT_EQ(TorId, tor_id);
             EXPECT_EQ(0U, piece);
             EXPECT_FALSE(error) << error;
-            EXPECT_EQ(tr_sha1::digest(patternString(0U, BlockSize)), hash.actual);
+            EXPECT_EQ(tr_sha1::digest(patternString(0U, BlockSize)), hash);
             hashed = true;
         });
     EXPECT_TRUE(hashed);
-
-    auto oob_error = tr_error{};
-    local_data.test_piece(
-        TorId,
-        desc->block_info.piece_count(),
-        [&oob_error](tr_torrent_id_t, tr_piece_index_t, tr_error const& error, auto const& hash) {
-            oob_error = error;
-            EXPECT_FALSE(hash.actual);
-            EXPECT_FALSE(hash.expected);
-        });
-    EXPECT_EQ(EINVAL, oob_error.code());
 
     // Move runs on_placed before on_move; empty parent skips the move.
     auto events = std::vector<std::string>{};
@@ -676,8 +663,8 @@ TEST_F(LocalDataWorkersTest, pieceIsHashedFromBufferedBlocks)
     createFileWithContents(pathOf("data.bin"), zeroes);
 
     auto hash = std::optional<tr_sha1_digest_t>{};
-    local_data->test_piece(TorId, 0U, [&hash](tr_torrent_id_t, tr_piece_index_t, tr_error const&, auto const& found) {
-        hash = found.actual;
+    local_data->test_piece(TorId, 0U, [&hash](tr_torrent_id_t, tr_piece_index_t, tr_error const&, auto found) {
+        hash = found;
     });
 
     EXPECT_TRUE(pumpUntil([&hash]() { return hash.has_value(); }));
@@ -701,9 +688,9 @@ TEST_F(LocalDataWorkersTest, pieceLargerThanTheRetainedCacheIsReadBack)
     ASSERT_TRUE(pumpUntil([&n_done, n_writes]() { return n_done == n_writes; }));
 
     auto hash = std::optional<tr_sha1_digest_t>{};
-    local_data->test_piece(TorId, 0U, [&hash](tr_torrent_id_t, tr_piece_index_t, tr_error const& error, auto const& found) {
+    local_data->test_piece(TorId, 0U, [&hash](tr_torrent_id_t, tr_piece_index_t, tr_error const& error, auto found) {
         EXPECT_FALSE(error);
-        hash = found.actual;
+        hash = found;
     });
     ASSERT_TRUE(pumpUntil([&hash]() { return hash.has_value(); }));
     EXPECT_EQ(tr_sha1::digest(patternString(0U, PieceSize)), *hash);
@@ -724,13 +711,10 @@ TEST_F(LocalDataWorkersTest, resizingRetainedCapacityEvictsOldestPiecesAndAllows
     auto const hash_pieces = [&] {
         for (auto piece = tr_piece_index_t{}; piece < 2U; ++piece) {
             auto hash = std::optional<tr_sha1_digest_t>{};
-            local_data->test_piece(
-                TorId,
-                piece,
-                [&hash](tr_torrent_id_t, tr_piece_index_t, tr_error const& error, auto const& found) {
-                    EXPECT_FALSE(error);
-                    hash = found.actual;
-                });
+            local_data->test_piece(TorId, piece, [&hash](tr_torrent_id_t, tr_piece_index_t, tr_error const& error, auto found) {
+                EXPECT_FALSE(error);
+                hash = found;
+            });
             ASSERT_TRUE(pumpUntil([&hash]() { return hash.has_value(); }));
             EXPECT_EQ(tr_sha1::digest(patternString(piece * PieceSize, PieceSize)), *hash);
             EXPECT_EQ(1U, local_data->stats().hashes_from_disk);
@@ -765,8 +749,8 @@ TEST_F(LocalDataWorkersTest, pieceIsReadBackWhenItsBuffersAreGone)
     EXPECT_TRUE(pumpUntil([&closed]() { return closed; }));
 
     auto hash = std::optional<tr_sha1_digest_t>{};
-    local_data->test_piece(TorId, 0U, [&hash](tr_torrent_id_t, tr_piece_index_t, tr_error const&, auto const& found) {
-        hash = found.actual;
+    local_data->test_piece(TorId, 0U, [&hash](tr_torrent_id_t, tr_piece_index_t, tr_error const&, auto found) {
+        hash = found;
     });
 
     EXPECT_TRUE(pumpUntil([&hash]() { return hash.has_value(); }));
@@ -1652,14 +1636,11 @@ TEST_F(LocalDataThreadlessTest, aSeedReplaysItsSchedule)
                 [&local_data, &events, block](tr_torrent_id_t, tr_byte_span_t, tr_error const& error) {
                     EXPECT_FALSE(error) << error;
                     events.emplace_back(fmt::format("wrote {}", block));
-                    local_data.test_piece(
-                        TorId,
-                        block,
-                        [&events, block](auto, auto, tr_error const& hash_error, auto const& hashes) {
-                            EXPECT_FALSE(hash_error) << hash_error;
-                            EXPECT_EQ(tr_sha1::digest(patternString(block * BlockSize, BlockSize)), hashes.actual);
-                            events.emplace_back(fmt::format("hashed {}", block));
-                        });
+                    local_data.test_piece(TorId, block, [&events, block](auto, auto, tr_error const& hash_error, auto hash) {
+                        EXPECT_FALSE(hash_error) << hash_error;
+                        EXPECT_EQ(tr_sha1::digest(patternString(block * BlockSize, BlockSize)), hash);
+                        events.emplace_back(fmt::format("hashed {}", block));
+                    });
                 });
         }
 

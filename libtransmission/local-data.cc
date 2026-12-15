@@ -411,24 +411,11 @@ void LocalData::test_piece(tr_torrent_id_t const id, tr_piece_index_t const piec
         return;
     }
 
+    auto hash = tr_sha1_digest_t{};
     auto const desc = provider_(id);
-    if (!desc || piece >= desc->block_info.piece_count()) {
-        std::move(on_test)(id, piece, tr_error::from_errno(EINVAL), {});
-        return;
-    }
+    auto const error = desc ? tr_ioRecalculateHash(*desc, open_files_, piece, hash, scratch_) : tr_error::from_errno(EINVAL);
 
-    // Without the hash to compare against, reading the piece is wasted work.
-    auto error = tr_error{};
-    auto hashes = PieceHashes{ .actual = {}, .expected = desc->piece_hash(piece, &error) };
-    if (hashes.expected) {
-        auto hash = tr_sha1_digest_t{};
-        error = tr_ioRecalculateHash(*desc, open_files_, piece, hash, scratch_);
-        if (!error) {
-            hashes.actual = hash;
-        }
-    }
-
-    std::move(on_test)(id, piece, error, hashes);
+    std::move(on_test)(id, piece, error, !error ? std::optional<tr_sha1_digest_t>{ hash } : std::nullopt);
 }
 
 void LocalData::hash_span(

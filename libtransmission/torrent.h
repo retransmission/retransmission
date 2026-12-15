@@ -1127,6 +1127,7 @@ private:
     friend class tr::test::TorrentDiskIoTest_aLazyCheckWithoutTheTorrentFileSendsNothing_Test;
     friend class tr::test::TorrentDiskIoTest_aTrackerEditDuringAPieceCheckKeepsThePiece_Test;
     friend class tr::test::TorrentDiskIoWorkersTest_cancelledVerificationRestoresDeferredPieceHashes_Test;
+    friend class tr::test::UploadTest;
     friend bool tr_torrentSetMetainfoFromFile(tr_torrent* tor, tr_torrent_metainfo const* metainfo, char const* filename);
     friend tr_torrent* tr_torrentNew(tr_torrent_builder* builder, tr_torrent** setme_duplicate_of);
     friend void tr_torrentFreeInSessionThread(tr_torrent* tor);
@@ -1399,11 +1400,7 @@ private:
     // Hashes the piece as a tr::LocalData data op, and reports to
     // `on_checked`, maybe before this returns.
     void check_piece_lazily(tr_piece_index_t piece, OnPieceChecked on_checked);
-    void on_piece_checked(
-        tr_piece_index_t piece,
-        uint64_t token,
-        tr_error const& test_error,
-        tr::LocalData::PieceHashes const& hashes);
+    void on_piece_checked(tr_piece_index_t piece, uint64_t token, std::optional<tr_sha1_digest_t> const& hash);
     void cancel_piece_checks();
     void on_file_completed(tr_file_index_t file) const;
     void on_tracker_response(tr_tracker_event const* event);
@@ -1451,12 +1448,13 @@ private:
     // that passes, unless the session fully verifies added torrents.
     // With `run_added_script`, it runs once the torrent's dir is known.
     void queue_verify(bool new_torrent, bool run_added_script = false);
-    void set_piece_hashes(std::shared_ptr<std::vector<tr_sha1_digest_t> const> hashes) noexcept;
+    void with_piece_hashes(std::function<void(bool)> then);
+    [[nodiscard]] bool is_piece_hash(tr_piece_index_t piece, std::optional<tr_sha1_digest_t> const& hash) const noexcept;
     [[nodiscard]] bool may_drop_piece_hashes() const noexcept;
     void maybe_drop_piece_hashes() noexcept;
     void on_piece_hashes_unreadable(tr_error const& read_error);
 
-    void check_new_seed(uint64_t token, std::vector<time_t> mtimes) const;
+    void check_new_seed(uint64_t token, std::vector<time_t> mtimes);
     void start_verifier(bool has_local_data, std::vector<time_t> mtimes);
 
     //tr_stat stats_ = {};
@@ -1488,6 +1486,10 @@ private:
     // so a canceled check's result can't settle a later check's waiters.
     std::unordered_map<tr_piece_index_t, PieceCheckWaiters> piece_check_waiters_;
     uint64_t next_piece_check_token_ = 0U;
+
+    // What to call once the piece hashes are read from the .torrent file.
+    // See with_piece_hashes().
+    std::vector<std::function<void(bool)>> piece_hashes_waiters_;
 
     tr_labels_t labels_;
 

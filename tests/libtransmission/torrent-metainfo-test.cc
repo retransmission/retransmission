@@ -325,7 +325,6 @@ TEST_F(TorrentMetainfoTest, saveAnnounceListKeepsTheInfoDictsBytes)
     EXPECT_EQ(tm.info_hash(), saved.info_hash());
     EXPECT_EQ(1U, std::size(saved.announce_list()));
     EXPECT_EQ(saved.info_dict_offset(), tm.info_dict_offset());
-    EXPECT_EQ(saved.piece_hashes_offset(), tm.piece_hashes_offset());
 
     auto const empty_filename = tr_pathbuf{ sandboxDir(), "/empty.torrent"sv };
     ASSERT_TRUE(tr_file_save(empty_filename.sv(), ""sv, &error)) << error;
@@ -343,7 +342,7 @@ TEST_F(TorrentMetainfoTest, saveAnnounceListKeepsTheInfoDictsBytes)
     expectContents(other_filename.sv(), other_benc);
 
     error = tr_error::from_errno(ENOENT);
-    EXPECT_FALSE(tr_torrent_metainfo::read_piece_hash(empty_filename.sv(), tm.info_hash(), 1U, 0U, 0U, &error));
+    EXPECT_EQ(nullptr, tr_torrent_metainfo::read_piece_hashes(empty_filename.sv(), tm.info_hash(), 1U, &error));
     EXPECT_EQ(EINVAL, error.code());
 }
 

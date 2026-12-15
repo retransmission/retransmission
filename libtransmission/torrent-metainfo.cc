@@ -712,62 +712,6 @@ std::pair<std::string, uint64_t> tr_torrent_metainfo::make_benc(tr_variant::Map 
     return { std::move(benc), offset };
 }
 
-std::optional<tr_sha1_digest_t> tr_torrent_metainfo::read_piece_hash(
-    std::string_view const benc_filename,
-    tr_sha1_digest_t const& info_hash,
-    tr_piece_index_t const piece_count,
-    uint64_t const piece_hashes_offset,
-    tr_piece_index_t const piece,
-    tr_error* const error)
-{
-    TR_ASSERT(piece < piece_count);
-
-    static auto constexpr HashLen = std::tuple_size_v<tr_sha1_digest_t>;
-    auto hash = tr_sha1_digest_t{};
-
-    {
-        auto const lock = std::shared_lock{ torrent_file_mutex(benc_filename) };
-        auto const fd = tr_sys_file_open(benc_filename, TR_SYS_FILE_READ, 0, error);
-        if (fd == TR_BAD_SYS_FILE) {
-            return {};
-        }
-
-        // The 'pieces' key and the length of its hashes come just before them,
-        // which shows that the file still has its hashes at this offset.
-        auto expected_buf = std::array<char, 32>{};
-        auto const expected_end = fmt::format_to_n(
-            std::data(expected_buf),
-            std::size(expected_buf),
-            "6:pieces{:d}:",
-            uint64_t{ piece_count } * HashLen);
-        TR_ASSERT(expected_end.size <= std::size(expected_buf));
-        auto const expected_prefix = std::string_view{ std::data(expected_buf), expected_end.size };
-        auto const prefix_len = std::size(expected_prefix);
-
-        auto prefix_buf = std::array<char, 32>{};
-        auto n_read = uint64_t{};
-        auto const ok = piece_hashes_offset >= prefix_len &&
-            tr_sys_file_read_at(fd, std::data(prefix_buf), prefix_len, piece_hashes_offset - prefix_len, &n_read) &&
-            n_read == prefix_len && std::string_view{ std::data(prefix_buf), prefix_len } == expected_prefix &&
-            tr_sys_file_read_at(fd, std::data(hash), HashLen, piece_hashes_offset + (uint64_t{ piece } * HashLen), &n_read) &&
-            n_read == HashLen;
-        tr_sys_file_close(fd);
-
-        if (ok) {
-            return hash;
-        }
-    }
-
-    // A readable file that lacks the hashes at the cached offset may still
-    // have them elsewhere: a tracker edit moves them or shortens the file
-    // past the old offset, and a read set up before the edit looks where they were.
-    if (auto const hashes = read_piece_hashes(benc_filename, info_hash, piece_count, error); hashes) {
-        return (*hashes)[piece];
-    }
-
-    return {};
-}
-
 std::shared_ptr<std::vector<tr_sha1_digest_t> const> tr_torrent_metainfo::read_piece_hashes(
     std::string_view const benc_filename,
     tr_sha1_digest_t const& info_hash,
@@ -831,8 +775,9 @@ bool tr_torrent_metainfo::read_file_bytes(
 std::shared_ptr<std::vector<tr_sha1_digest_t> const> tr_torrent_metainfo::piece_hashes_in(std::string_view const benc) const
 {
     auto const n_pieces = size_t{ piece_count() };
-    TR_ASSERT(piece_hashes_offset() + (n_pieces * sizeof(tr_sha1_digest_t)) <= std::size(benc));
-    return copy_piece_hashes(std::data(benc) + piece_hashes_offset(), n_pieces);
+    auto const offset = info_dict_offset_ + pieces_offset_in_info_dict_;
+    TR_ASSERT(offset + (n_pieces * sizeof(tr_sha1_digest_t)) <= std::size(benc));
+    return copy_piece_hashes(std::data(benc) + offset, n_pieces);
 }
 
 namespace

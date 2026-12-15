@@ -109,24 +109,9 @@ public:
     using OnRead = std::function<
         void(tr_torrent_id_t, tr_byte_span_t byte_span, tr_error const& error, std::span<uint8_t const> data)>;
 
-    // A piece's hash, and the hash the torrent says it should have.
-    struct PieceHashes {
-        // empty if the piece couldn't be read
-        std::optional<tr_sha1_digest_t> actual;
-
-        // empty if the torrent's hash couldn't be read
-        std::optional<tr_sha1_digest_t> expected;
-
-        [[nodiscard]] constexpr bool match() const noexcept
-        {
-            return actual && expected && *actual == *expected;
-        }
-    };
-
-    // Required. `error` says why a hash is empty. A piece without
-    // `expected` isn't read, so it lacks `actual` too.
+    // Required. `hash` is empty if the piece couldn't be read.
     using OnTest = std::function<
-        void(tr_torrent_id_t, tr_piece_index_t piece, tr_error const& error, PieceHashes const& hashes)>;
+        void(tr_torrent_id_t, tr_piece_index_t piece, tr_error const& error, std::optional<tr_sha1_digest_t> hash)>;
 
     // Required. `hashes` holds the digest of each piece that ends in
     // `span`, in order. A failed read leaves it empty. `sha` comes back

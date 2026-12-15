@@ -9,7 +9,6 @@
 #include <cstdint> // uint32_t, uint64_t
 #include <ctime>
 #include <memory>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -167,31 +166,14 @@ public:
         return piece_hashes_;
     }
 
-    // Null lets them go. The .torrent file still has them, at piece_hashes_offset().
+    // Null lets them go. The .torrent file still has them.
     void set_piece_hashes(std::shared_ptr<std::vector<tr_sha1_digest_t> const> hashes) noexcept
     {
         piece_hashes_ = std::move(hashes);
     }
 
-    // Where the 'pieces' hashes start in the .torrent file.
-    [[nodiscard]] constexpr uint64_t piece_hashes_offset() const noexcept
-    {
-        return info_dict_offset_ + pieces_offset_in_info_dict_;
-    }
-
     // Copies the 'pieces' hashes out of `benc`, the bytes this was parsed from.
     [[nodiscard]] std::shared_ptr<std::vector<tr_sha1_digest_t> const> piece_hashes_in(std::string_view benc) const;
-
-    // Reads one piece's hash from `benc_filename`, first at `piece_hashes_offset`,
-    // falling back to parsing `benc_filename` and checking `info_hash`.
-    // Sets `error` only if it returns nothing.
-    [[nodiscard]] static std::optional<tr_sha1_digest_t> read_piece_hash(
-        std::string_view benc_filename,
-        tr_sha1_digest_t const& info_hash,
-        tr_piece_index_t piece_count,
-        uint64_t piece_hashes_offset,
-        tr_piece_index_t piece,
-        tr_error* error = nullptr);
 
     // Reads every piece's hash from `benc_filename`, checked against `info_hash`
     // and `piece_count`. Sets `error` only if it returns null.
