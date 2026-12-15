@@ -636,7 +636,7 @@ void add_known_peer_keys(tr_variant::Map& peer_map, tr_known_peer_stat const& kn
 
 void add_transport_keys(tr_variant::Map& peer_map, tr_peer_transport_stat const& transport)
 {
-    peer_map.try_emplace(TR_KEY_cwnd, tr::serializer::to_variant(transport.cwnd));
+    peer_map.try_emplace(TR_KEY_congestion_window, tr::serializer::to_variant(transport.congestion_window));
     peer_map.try_emplace(TR_KEY_icmp_too_big, tr::serializer::to_variant(transport.icmp_too_big));
     peer_map.try_emplace(TR_KEY_max_payload_per_packet, tr::serializer::to_variant(transport.max_payload_per_packet));
     peer_map.try_emplace(TR_KEY_mtu_probes, tr::serializer::to_variant(transport.mtu_probes));

@@ -212,7 +212,7 @@ TEST_F(PeerSocketUtpTest, reportsQueuingDelaysOnceConnected)
     EXPECT_TRUE(stats.queue_delay_theirs_usec);
     // libutp has no accessor for these
     EXPECT_FALSE(stats.rtt_usec);
-    EXPECT_FALSE(stats.cwnd);
+    EXPECT_FALSE(stats.congestion_window);
     EXPECT_FALSE(stats.peer_window);
 }
 

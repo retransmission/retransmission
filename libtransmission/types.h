@@ -452,7 +452,7 @@ struct tr_peer_transport_stat {
     std::optional<uint32_t> rtt_var_usec;
 
     // our congestion window: bytes we may have in flight before an acknowledgement
-    std::optional<uint64_t> cwnd;
+    std::optional<uint64_t> congestion_window;
 
     // packets sent again
     std::optional<uint64_t> retransmit_count;

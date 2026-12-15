@@ -254,7 +254,7 @@ TEST_F(PeerSocketTcpTest, reportsTransportStatsOnceConnected)
 #else
         EXPECT_FALSE(stats.path_mtu);
 #endif
-        EXPECT_LT(0U, stats.cwnd.value_or(0U));
+        EXPECT_LT(0U, stats.congestion_window.value_or(0U));
         EXPECT_EQ(0U, stats.retransmit_count.value_or(1U));
         // µTP only
         EXPECT_FALSE(stats.queue_delay_ours_usec);

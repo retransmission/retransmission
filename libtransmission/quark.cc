@@ -111,6 +111,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "completion_move_pending"sv, // .resume
     "config-dir"sv, // rpc
     "config_dir"sv, // rpc
+    "congestion_window"sv, // rpc
     "connection_changed_time"sv, // rpc
     "cookies"sv, // rpc
     "corrupt"sv, // .resume
@@ -124,7 +125,6 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "current-stats"sv, // rpc
     "current_dir"sv, // rpc
     "current_stats"sv, // rpc
-    "cwnd"sv, // rpc
     "data"sv, // json-rpc, rpc
     "dateCreated"sv, // rpc
     "date_created"sv, // rpc
