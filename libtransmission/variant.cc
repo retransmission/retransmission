@@ -15,7 +15,6 @@
 
 #include "libtransmission/api-compat.h"
 #include "libtransmission/error.h"
-#include "libtransmission/file.h"
 #include "libtransmission/file-utils.h"
 #include "libtransmission/log.h"
 #include "libtransmission/tr-assert.h"
@@ -136,12 +135,10 @@ namespace tr::settings
 
 Settings load(std::string_view filename)
 {
-    if (tr_sys_path_exists(filename)) {
-        if (auto var = tr_variant_serde::json().parse_file(filename)) {
-            if (auto* settings = var->get_if<tr_variant::Map>()) {
-                tr::api_compat::convert_incoming_data(*settings);
-                return std::move(*settings);
-            }
+    if (auto var = tr_variant_serde::json().parse_file_optional(filename)) {
+        if (auto* settings = var->get_if<tr_variant::Map>()) {
+            tr::api_compat::convert_incoming_data(*settings);
+            return std::move(*settings);
         }
     }
 
