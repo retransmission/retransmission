@@ -13,14 +13,11 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include <small/vector.hpp>
 
 #include "libtransmission/bitfield.h"
 #include "libtransmission/block-info.h"
-#include "libtransmission/digest.h"
-#include "libtransmission/error.h"
 #include "libtransmission/file-piece-map.h"
 #include "libtransmission/shared-string.h"
 #include "libtransmission/torrent-files.h"
@@ -69,10 +66,6 @@ struct StorageDescriptor {
     // Whether new files get tr_torrent_files::PartialFileSuffix.
     bool partial_file_naming = false;
 
-    // Where the .torrent file lives (named `<info_hash>.torrent`), which has the piece hashes.
-    tr::shared_string torrent_dir;
-    tr_sha1_digest_t info_hash = {};
-
     // Where the files may live. The views refer to this descriptor.
     [[nodiscard]] auto search_paths() const
     {
@@ -82,9 +75,6 @@ struct StorageDescriptor {
     // Where the file lives on disk. Looks under search_paths(), with and
     // without the partial-file suffix.
     [[nodiscard]] std::optional<tr_torrent_files::FoundFile> find(tr_file_index_t file_index) const;
-
-    // Every piece's hash, read from the .torrent file in `torrent_dir` and checked against `info_hash`.
-    [[nodiscard]] std::shared_ptr<std::vector<tr_sha1_digest_t> const> read_piece_hashes(tr_error* error = nullptr) const;
 };
 
 } // namespace tr

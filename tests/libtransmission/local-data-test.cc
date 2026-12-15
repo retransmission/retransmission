@@ -207,9 +207,7 @@ protected:
                                    .incomplete_dir = {},
                                    .current_dir = tr::shared_string{ sandboxDir() },
                                    .preallocation = tr_file_preallocation::None,
-                                   .partial_file_naming = false,
-                                   .torrent_dir = {},
-                                   .info_hash = {} });
+                                   .partial_file_naming = false });
     }
 
     [[nodiscard]] auto makeLocalData(

@@ -1348,9 +1348,7 @@ std::shared_ptr<tr::StorageDescriptor const> tr_torrent::storage_descriptor() co
                                    .incomplete_dir = incomplete_dir(),
                                    .current_dir = current_dir(),
                                    .preallocation = session->preallocationMode(),
-                                   .partial_file_naming = session->isIncompleteFileNamingEnabled(),
-                                   .torrent_dir = session->sharedTorrentDir(),
-                                   .info_hash = info_hash() });
+                                   .partial_file_naming = session->isIncompleteFileNamingEnabled() });
     }
 
     return storage_descriptor_;
@@ -1902,6 +1900,9 @@ void tr_torrent::with_piece_hashes(std::function<void(bool)> then)
 
     session->local_data.read_piece_hashes(
         id(),
+        torrent_file(),
+        info_hash(),
+        piece_count(),
         [session = session](tr_torrent_id_t const tor_id, tr_error const& error, auto hashes) {
             auto* const tor = session->torrents().get(tor_id);
             if (tor == nullptr) {

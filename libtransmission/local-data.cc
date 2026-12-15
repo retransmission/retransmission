@@ -33,6 +33,7 @@
 #include "libtransmission/profile.h"
 #include "libtransmission/shared-string.h"
 #include "libtransmission/storage-descriptor.h"
+#include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/tr-strbuf.h"
 #include "libtransmission/types.h"
@@ -557,23 +558,20 @@ void LocalData::find_files(
 
 void LocalData::read_piece_hashes(
     tr_torrent_id_t const id,
+    std::string torrent_file, // NOLINT(performance-unnecessary-value-param)
+    tr_sha1_digest_t const& info_hash,
+    tr_piece_index_t const piece_count,
     OnPieceHashes on_read) // NOLINT(performance-unnecessary-value-param)
 {
     TR_ASSERT(on_read);
 
     if (threaded_) {
-        threaded_->read_piece_hashes(id, std::move(on_read));
-        return;
-    }
-
-    auto const desc = provider_(id);
-    if (!desc) {
-        on_read(id, tr_error::from_errno(EINVAL), {});
+        threaded_->read_piece_hashes(id, std::move(torrent_file), info_hash, piece_count, std::move(on_read));
         return;
     }
 
     auto error = tr_error{};
-    auto hashes = desc->read_piece_hashes(&error);
+    auto hashes = tr_torrent_metainfo::read_piece_hashes(torrent_file, info_hash, piece_count, &error);
     on_read(id, error, std::move(hashes));
 }
 

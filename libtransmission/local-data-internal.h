@@ -68,7 +68,12 @@ public:
     virtual void close_completed_file(tr_torrent_id_t id, tr_file_index_t file, LocalData::OnCompletedFileClosed on_closed) = 0;
     virtual void create_empty_files(tr_torrent_id_t id) = 0;
     virtual void find_files(tr_torrent_id_t id, bool stop_at_first, LocalData::OnFound on_found) = 0;
-    virtual void read_piece_hashes(tr_torrent_id_t id, LocalData::OnPieceHashes on_read) = 0;
+    virtual void read_piece_hashes(
+        tr_torrent_id_t id,
+        std::string torrent_file,
+        tr_sha1_digest_t const& info_hash,
+        tr_piece_index_t piece_count,
+        LocalData::OnPieceHashes on_read) = 0;
 
     [[nodiscard]] virtual bool admin_op_pending(tr_torrent_id_t id) const = 0;
     virtual void begin_shutdown() = 0;

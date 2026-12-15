@@ -276,9 +276,14 @@ public:
     // empty if the torrent is gone.
     void find_files(tr_torrent_id_t id, bool stop_at_first, OnFound on_found);
 
-    // Reads every piece's hash as StorageDescriptor::read_piece_hashes()
+    // Reads every piece's hash from `torrent_file`, as tr_torrent_metainfo::read_piece_hashes()
     // does. It touches no torrent data files, so data ops and barriers don't wait for it.
-    void read_piece_hashes(tr_torrent_id_t id, OnPieceHashes on_read);
+    void read_piece_hashes(
+        tr_torrent_id_t id,
+        std::string torrent_file,
+        tr_sha1_digest_t const& info_hash,
+        tr_piece_index_t piece_count,
+        OnPieceHashes on_read);
 
     void move(tr_torrent_id_t id, MoveRequest request);
     void remove(tr_torrent_id_t id, tr_torrent_remove_func remove_func, OnRemove on_remove = {});

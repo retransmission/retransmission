@@ -44,6 +44,7 @@
 #include "libtransmission/profile.h"
 #include "libtransmission/retained-blocks.h"
 #include "libtransmission/storage-descriptor.h"
+#include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/types.h"
 
@@ -132,6 +133,9 @@ struct HashSpanOp {
 };
 
 struct ReadPieceHashesOp {
+    std::string torrent_file;
+    tr_sha1_digest_t info_hash;
+    tr_piece_index_t piece_count;
     LocalData::OnPieceHashes on_read;
 };
 
@@ -785,9 +789,19 @@ public:
 
     // Runs on the short lane as a data op on the gate, so whole-torrent barriers
     // such as close_torrent() wait for it before a removal unlinks the .torrent file.
-    void read_piece_hashes(tr_torrent_id_t const id, OnPieceHashes on_read) override
+    void read_piece_hashes(
+        tr_torrent_id_t const id,
+        std::string torrent_file,
+        tr_sha1_digest_t const& info_hash,
+        tr_piece_index_t const piece_count,
+        OnPieceHashes on_read) override
     {
-        gate_.submit(id, ReadPieceHashesOp{ .on_read = std::move(on_read) });
+        gate_.submit(
+            id,
+            ReadPieceHashesOp{ .torrent_file = std::move(torrent_file),
+                               .info_hash = info_hash,
+                               .piece_count = piece_count,
+                               .on_read = std::move(on_read) });
     }
 
     [[nodiscard]] bool admin_op_pending(tr_torrent_id_t const id) const override
@@ -1462,24 +1476,17 @@ private:
 
     void admit_read_piece_hashes(tr_torrent_id_t const id, ReadPieceHashesOp op)
     {
-        auto desc = provider_(id);
-        if (!desc) {
-            std::move(op.on_read)(id, tr_error::from_errno(EINVAL), {});
-            return;
-        }
-
         auto const read_slot = gate_.begin_read(id, {});
-        post_admin(short_lane_, [this, id, desc = std::move(desc), read_slot, on_read = std::move(op.on_read)] mutable {
+        post_admin(short_lane_, [this, id, read_slot, op = std::move(op)] mutable {
             auto error = tr_error{};
-            auto hashes = desc->read_piece_hashes(&error);
-            desc.reset();
+            auto hashes = tr_torrent_metainfo::read_piece_hashes(op.torrent_file, op.info_hash, op.piece_count, &error);
 
             post_completion([this,
                              id,
                              read_slot,
                              error = std::move(error),
                              hashes = std::move(hashes),
-                             on_read = std::move(on_read)] mutable {
+                             on_read = std::move(op.on_read)] mutable {
                 auto hold = gate_.hold(id);
                 hold.end_read(read_slot);
                 std::move(on_read)(id, error, std::move(hashes));
