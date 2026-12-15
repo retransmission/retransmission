@@ -10,6 +10,7 @@
 #include <functional>
 #include <optional>
 #include <string_view>
+#include <utility> // std::move
 #include <vector>
 
 #ifndef _WIN32
@@ -26,59 +27,69 @@
 
 using namespace std::literals;
 
-bool tr_file_read(std::string_view filename, std::vector<char>& contents, tr_error* error)
+namespace
 {
-    auto const szfilename = tr_pathbuf{ filename };
-
-    /* try to stat the file */
-    auto local_error = tr_error{};
-    if (error == nullptr) {
-        error = &local_error;
-    }
-
-    auto const info = tr_sys_path_get_info(szfilename, 0, error);
-    if (!info) {
-        tr_logAddError(
-            fmt::format(
-                "Couldn't read '{path}': {error} ({error_code})",
-                fmt::arg("path", filename),
-                fmt::arg("error", error->message()),
-                fmt::arg("error_code", error->code())));
+[[nodiscard]] bool read_regular_file(
+    std::string_view const filename,
+    tr_sys_path_info const& info,
+    std::vector<char>& contents,
+    tr_error& error)
+{
+    if (!info.isFile()) {
+        error.set(EISDIR, "Not a regular file"sv);
         return false;
     }
 
-    if (!info->isFile()) {
-        tr_logAddError(fmt::format("Couldn't read '{path}': Not a regular file", fmt::arg("path", filename)));
-        error->set(EISDIR, "Not a regular file"sv);
-        return false;
-    }
-
-    /* Load the torrent file into our buffer */
-    auto const fd = tr_sys_file_open(szfilename, TR_SYS_FILE_READ | TR_SYS_FILE_SEQUENTIAL, 0, error);
+    auto const fd = tr_sys_file_open(filename, TR_SYS_FILE_READ | TR_SYS_FILE_SEQUENTIAL, 0, &error);
     if (fd == TR_BAD_SYS_FILE) {
-        tr_logAddError(
-            fmt::format(
-                "Couldn't read '{path}': {error} ({error_code})",
-                fmt::arg("path", filename),
-                fmt::arg("error", error->message()),
-                fmt::arg("error_code", error->code())));
         return false;
     }
 
-    contents.resize(info->size);
-    if (!tr_sys_file_read(fd, std::data(contents), info->size, nullptr, error)) {
-        tr_logAddError(
-            fmt::format(
-                "Couldn't read '{path}': {error} ({error_code})",
-                fmt::arg("path", filename),
-                fmt::arg("error", error->message()),
-                fmt::arg("error_code", error->code())));
-        tr_sys_file_close(fd);
-        return false;
-    }
-
+    contents.resize(info.size);
+    auto const ok = tr_sys_file_read(fd, std::data(contents), info.size, nullptr, &error);
     tr_sys_file_close(fd);
-    return true;
+    return ok;
+}
+
+// Every failure is logged and copied to `error`, except a failed
+// lookup of `filename` when `quiet_if_missing` is set.
+[[nodiscard]] bool file_read(
+    std::string_view const filename,
+    std::vector<char>& contents,
+    tr_error* const error,
+    bool const quiet_if_missing)
+{
+    auto local_error = tr_error{};
+    auto const info = tr_sys_path_get_info(filename, 0, &local_error);
+    if (!info && quiet_if_missing) {
+        return false;
+    }
+
+    if (info && read_regular_file(filename, *info, contents, local_error)) {
+        return true;
+    }
+
+    tr_logAddError(
+        fmt::format(
+            "Couldn't read '{path}': {error} ({error_code})",
+            fmt::arg("path", filename),
+            fmt::arg("error", local_error.message()),
+            fmt::arg("error_code", local_error.code())));
+    if (error != nullptr) {
+        *error = std::move(local_error);
+    }
+    return false;
+}
+} // namespace
+
+bool tr_file_read(std::string_view const filename, std::vector<char>& contents, tr_error* const error)
+{
+    return file_read(filename, contents, error, false);
+}
+
+bool tr_file_read_optional(std::string_view const filename, std::vector<char>& contents, tr_error* const error)
+{
+    return file_read(filename, contents, error, true);
 }
 
 bool tr_file_save(std::string_view filename, std::string_view contents, tr_error* error)
