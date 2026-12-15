@@ -239,6 +239,11 @@ void enable_receive_coalescing([[maybe_unused]] tr_socket_t const sock)
 auto constexpr ReceiveStampOption = SO_TIMESTAMPNS;
 auto constexpr ReceiveStampType = SCM_TIMESTAMPNS;
 using ReceiveStamp = timespec;
+#elif defined(SO_TIMESTAMP) && !defined(_WIN32) // BSDs, macOS; Windows' SO_TIMESTAMP is no socket option
+#define TR_RECEIVE_STAMPS
+auto constexpr ReceiveStampOption = SO_TIMESTAMP;
+auto constexpr ReceiveStampType = SCM_TIMESTAMP;
+using ReceiveStamp = timeval;
 #endif
 
 // Has the kernel stamp each datagram with the time it arrived, for µTP's delay samples. Only
@@ -314,6 +319,11 @@ private:
     [[nodiscard]] static int64_t to_ns(timespec const& ts) noexcept
     {
         return (static_cast<int64_t>(ts.tv_sec) * 1000000000) + ts.tv_nsec;
+    }
+
+    [[nodiscard]] static int64_t to_ns(timeval const& tv) noexcept
+    {
+        return (static_cast<int64_t>(tv.tv_sec) * 1000000000) + (static_cast<int64_t>(tv.tv_usec) * 1000);
     }
 
     // Per socket, the offset at the last read that emptied it; per thread, as the reads are.
