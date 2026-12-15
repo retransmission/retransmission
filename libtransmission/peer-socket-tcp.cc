@@ -172,14 +172,14 @@ void set_congestion_control([[maybe_unused]] tr_socket_t const s, [[maybe_unused
         stats.rtt_usec = info.tcpi_rtt;
         stats.rtt_var_usec = info.tcpi_rttvar;
     }
-    stats.path_mtu = info.tcpi_snd_mss;
+    stats.send_mss = info.tcpi_snd_mss;
 #ifdef __linux__
     // Linux counts the congestion window in segments
-    stats.send_window = uint64_t{ info.tcpi_snd_cwnd } * info.tcpi_snd_mss;
-    stats.retransmits = info.tcpi_total_retrans;
+    stats.cwnd = uint64_t{ info.tcpi_snd_cwnd } * info.tcpi_snd_mss;
+    stats.retransmit_count = info.tcpi_total_retrans;
 #else
-    stats.send_window = info.tcpi_snd_cwnd;
-    stats.retransmits = info.tcpi_snd_rexmitpack;
+    stats.cwnd = info.tcpi_snd_cwnd;
+    stats.retransmit_count = info.tcpi_snd_rexmitpack;
 #endif
 #elif defined(TCP_CONNECTION_INFO)
     auto info = tcp_connection_info{};
@@ -192,9 +192,9 @@ void set_congestion_control([[maybe_unused]] tr_socket_t const s, [[maybe_unused
         stats.rtt_usec = info.tcpi_srtt * 1000U;
         stats.rtt_var_usec = info.tcpi_rttvar * 1000U;
     }
-    stats.send_window = info.tcpi_snd_cwnd;
-    stats.path_mtu = info.tcpi_maxseg;
-    stats.retransmits = info.tcpi_txretransmitpackets;
+    stats.cwnd = info.tcpi_snd_cwnd;
+    stats.send_mss = info.tcpi_maxseg;
+    stats.retransmit_count = info.tcpi_txretransmitpackets;
 #endif
     return stats;
 }

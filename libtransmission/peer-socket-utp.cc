@@ -129,7 +129,7 @@ public:
         return is_connected_;
     }
 
-    // libutp has no accessor yet for the round-trip times, the send window, the peer's window
+    // libutp has no accessor yet for the round-trip times, the congestion window, the peer's window
     // or the MTU probe and ICMP counts, so those stay empty
     [[nodiscard]] tr_peer_transport_stat transport_stats() const override
     {
@@ -148,7 +148,7 @@ public:
         // nullptr in libutp builds that keep no statistics
         if (auto const* const utp_stats = utp_get_stats(sock_); utp_stats != nullptr) {
             stats.path_mtu = utp_stats->mtu_guess;
-            stats.retransmits = uint64_t{ utp_stats->rexmit } + utp_stats->fastrexmit;
+            stats.retransmit_count = uint64_t{ utp_stats->rexmit } + utp_stats->fastrexmit;
         }
 
         return stats;

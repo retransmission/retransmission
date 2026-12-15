@@ -636,6 +636,7 @@ void add_known_peer_keys(tr_variant::Map& peer_map, tr_known_peer_stat const& kn
 
 void add_transport_keys(tr_variant::Map& peer_map, tr_peer_transport_stat const& transport)
 {
+    peer_map.try_emplace(TR_KEY_cwnd, tr::serializer::to_variant(transport.cwnd));
     peer_map.try_emplace(TR_KEY_icmp_too_big, tr::serializer::to_variant(transport.icmp_too_big));
     peer_map.try_emplace(TR_KEY_mtu_probes, tr::serializer::to_variant(transport.mtu_probes));
     peer_map.try_emplace(TR_KEY_mtu_probes_lost, tr::serializer::to_variant(transport.mtu_probes_lost));
@@ -643,10 +644,10 @@ void add_transport_keys(tr_variant::Map& peer_map, tr_peer_transport_stat const&
     peer_map.try_emplace(TR_KEY_peer_window, tr::serializer::to_variant(transport.peer_window));
     peer_map.try_emplace(TR_KEY_queue_delay_ours, tr::serializer::to_variant(transport.queue_delay_ours_usec));
     peer_map.try_emplace(TR_KEY_queue_delay_theirs, tr::serializer::to_variant(transport.queue_delay_theirs_usec));
-    peer_map.try_emplace(TR_KEY_retransmits, tr::serializer::to_variant(transport.retransmits));
+    peer_map.try_emplace(TR_KEY_retransmit_count, tr::serializer::to_variant(transport.retransmit_count));
     peer_map.try_emplace(TR_KEY_rtt, tr::serializer::to_variant(transport.rtt_usec));
     peer_map.try_emplace(TR_KEY_rtt_var, tr::serializer::to_variant(transport.rtt_var_usec));
-    peer_map.try_emplace(TR_KEY_send_window, tr::serializer::to_variant(transport.send_window));
+    peer_map.try_emplace(TR_KEY_send_mss, tr::serializer::to_variant(transport.send_mss));
 }
 
 [[nodiscard]] auto make_peer_vec(tr_torrent const& tor)
@@ -655,7 +656,7 @@ void add_transport_keys(tr_variant::Map& peer_map, tr_peer_transport_stat const&
     auto peers_vec = tr_variant::Vector{};
     peers_vec.reserve(std::size(peers));
     for (auto const& peer : peers) {
-        auto peer_map = tr_variant::Map{ 52U };
+        auto peer_map = tr_variant::Map{ 55U };
         peer_map.try_emplace(TR_KEY_active_reqs_to_client, peer.active_reqs_to_client);
         peer_map.try_emplace(TR_KEY_active_reqs_to_peer, peer.active_reqs_to_peer);
         peer_map.try_emplace(TR_KEY_address, peer.addr);

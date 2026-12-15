@@ -451,14 +451,17 @@ struct tr_peer_transport_stat {
     std::optional<uint32_t> rtt_usec;
     std::optional<uint32_t> rtt_var_usec;
 
-    // bytes the sender may have in flight before an acknowledgement: the congestion window
-    std::optional<uint64_t> send_window;
-
-    // the largest payload a packet on this path carries: TCP's MSS, or the UDP payload of a µTP packet
-    std::optional<uint32_t> path_mtu;
+    // our congestion window: bytes we may have in flight before an acknowledgement
+    std::optional<uint64_t> cwnd;
 
     // packets sent again
-    std::optional<uint64_t> retransmits;
+    std::optional<uint64_t> retransmit_count;
+
+    // TCP only: the largest segment payload we send, without the TCP and IP headers
+    std::optional<uint32_t> send_mss;
+
+    // µTP only: the UDP payload of the largest packet the path carries
+    std::optional<uint32_t> path_mtu;
 
     // µTP only: the one-way queuing delays LEDBAT measures, ours and the peer's
     std::optional<uint32_t> queue_delay_ours_usec;

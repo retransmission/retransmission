@@ -124,6 +124,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "current-stats"sv, // rpc
     "current_dir"sv, // rpc
     "current_stats"sv, // rpc
+    "cwnd"sv, // rpc
     "data"sv, // json-rpc, rpc
     "dateCreated"sv, // rpc
     "date_created"sv, // rpc
@@ -528,7 +529,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "rename_partial_files"sv, // rpc, tr_session::Settings
     "reqq"sv, // BEP0010; BT protocol, rpc, tr_session::Settings
     "result"sv, // rpc
-    "retransmits"sv, // rpc
+    "retransmit_count"sv, // rpc
     "rpc-authentication-required"sv, // daemon, rpc server settings
     "rpc-bind-address"sv, // daemon, rpc server settings
     "rpc-enabled"sv, // daemon, rpc server settings
@@ -606,7 +607,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "seeder_count"sv, // rpc
     "seeding-time-seconds"sv, // .resume
     "seeding_time_seconds"sv, // .resume
-    "send_window"sv, // rpc
+    "send_mss"sv, // rpc
     "sequential_download"sv, // .resume, daemon, rpc, tr_session::Settings
     "sequential_download_from_piece"sv, // .resume, rpc
     "session-close"sv, // rpc
