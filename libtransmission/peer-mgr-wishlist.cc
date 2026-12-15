@@ -53,9 +53,13 @@ Wishlist::Candidate::Candidate(tr_piece_index_t piece_in, tr_piece_index_t salt_
     , salt{ salt_in }
     , is_sequential{ mediator->is_sequential_download() }
 {
+    // A block can have requesters already: deselecting a piece drops its
+    // candidate but not its requests, and reselecting it makes a new one.
+    // reset_block() adds the block once its last requester releases it.
     unrequested.reserve(block_span.end - block_span.begin);
     for (auto [begin, i] = block_span; i > begin; --i) {
-        if (auto const block = i - 1U; !mediator->client_has_block(block)) {
+        if (auto const block = i - 1U; !mediator->client_has_block(block) && mediator->count_active_requests(block) == 0U &&
+            !mediator->is_requested_by_webseed(block)) {
             unrequested.insert(block);
         }
     }

@@ -1863,6 +1863,8 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
         if (auto const block_last_loc = tor_.block_last_loc(block);
             block_loc.piece == block_last_loc.piece || !tor_.piece_is_wanted(block_last_loc.piece)) {
             logwarn(this, fmt::format("got unwanted block {:d} ({:d}:{:d}->{:d})", block, piece, offset, len));
+            // answered, so if the piece is wanted again, the block can be requested again
+            unset_active_request(block);
             return { ReadState::Now, len };
         }
     }

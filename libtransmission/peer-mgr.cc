@@ -1489,9 +1489,10 @@ void tr_peerMgrFree(tr_peerMgr const* const manager)
 namespace
 {
 // A block in `spans` can only be at the two-requester cap if the wishlist
-// let `peer` displace its slowest requester, so cancel that one. Another
-// requester remains, so the block doesn't go back to the pool, and the
-// cancel returns the slower peer's write budget.
+// let `peer` displace its slowest requester, so cancel that one. The wishlist
+// has compared their speeds, and unrequested blocks have no requesters.
+// Another requester remains, so the block doesn't go back to the pool, and
+// the cancel returns the slower peer's write budget.
 void cancel_displaced_requests(
     tr_swarm const& swarm,
     std::vector<tr_block_span_t> const& spans,
