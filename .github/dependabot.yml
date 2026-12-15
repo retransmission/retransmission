@@ -1,7 +1,9 @@
 version: 2
 updates:
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/actions/*" # https://github.com/dependabot/dependabot-core/issues/6345#issuecomment-4279233496
     schedule:
       interval: "weekly"
     labels:
