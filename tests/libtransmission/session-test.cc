@@ -19,6 +19,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -1233,6 +1234,105 @@ TEST_F(UdpTest, routesEachDatagramOfACoalescedReadByItsOwnProtocol)
     GTEST_SKIP() << "no UDP_SEGMENT to send a coalescable run with";
 #endif
 }
+
+#ifdef WITH_UTP
+// A µTP packet that waits in the session's socket while the session is busy gets a delay sample
+// from its arrival: the timestamp difference in the reply leaves out the wait.
+TEST_F(UdpTest, utpDelaySampleLeavesOutTheWaitInTheSocket)
+{
+#if defined(SO_TIMESTAMPNS) || (defined(SO_TIMESTAMP) && !defined(_WIN32))
+    static auto constexpr Wait = std::chrono::milliseconds{ 200 };
+    recordMessages();
+    auto peer_addr = sockaddr_in{};
+    bindReceiver(receivers_.emplace_back(TR_BAD_SOCKET), peer_addr);
+    ASSERT_FALSE(HasFatalFailure());
+    auto const peer = receivers_.back();
+    auto const to = sessionAddress();
+
+    // qemu-user refuses SO_TIMESTAMPNS, so the session falls back to the time of the read.
+#ifdef SO_TIMESTAMPNS
+    auto constexpr StampOption = SO_TIMESTAMPNS;
+#else
+    auto constexpr StampOption = SO_TIMESTAMP;
+#endif
+    if (int const on = 1; setsockopt(peer, SOL_SOCKET, StampOption, &on, sizeof(on)) != 0) {
+        GTEST_SKIP() << "receive timestamps refused: " << tr_net_strerror(sockerrno);
+    }
+
+    // The session uses the stamps only after a read that emptied its socket.
+    auto const tracker = trackerMessage(16U, 1U);
+    ASSERT_EQ(
+        static_cast<TR_IF_WIN32(int, ssize_t)>(std::size(tracker)),
+        sendto(
+            peer,
+            reinterpret_cast<char const*>(std::data(tracker)),
+            static_cast<TR_IF_WIN32(int, size_t)>(std::size(tracker)),
+            0,
+            reinterpret_cast<sockaddr const*>(&to),
+            sizeof(to)))
+        << tr_net_strerror(sockerrno);
+    ASSERT_TRUE(waitForInSessionThread([this] { return !std::empty(tracker_messages_); }, 5000));
+
+    // µTP packet headers: type and version, extension, connection id, timestamp in µs, timestamp
+    // difference, window, seq_nr, ack_nr; all big-endian.
+    auto const send_utp = [&](uint8_t const type, uint16_t const conn_id, uint16_t const seq_nr, uint16_t const ack_nr) {
+        auto packet = std::array<uint8_t, 21>{}; // a DATA packet's one byte of payload last
+        packet[0] = static_cast<uint8_t>((type << 4U) | 1U);
+        auto const put16 = [&](size_t const at, uint16_t const val) {
+            auto const big = htons(val);
+            std::memcpy(&packet[at], &big, sizeof(big));
+        };
+        auto const stamp = htonl(static_cast<uint32_t>(tr_utp_now_us()));
+        std::memcpy(&packet[4], &stamp, sizeof(stamp));
+        put16(2, conn_id);
+        put16(12, 0x0010U); // window: 1 MiB
+        put16(16, seq_nr);
+        put16(18, ack_nr);
+        auto const len = type == 0U ? std::size(packet) : std::size(packet) - 1U;
+        return sendto(
+                   peer,
+                   reinterpret_cast<char const*>(std::data(packet)),
+                   static_cast<TR_IF_WIN32(int, size_t)>(len),
+                   0,
+                   reinterpret_cast<sockaddr const*>(&to),
+                   sizeof(to)) == static_cast<TR_IF_WIN32(int, ssize_t)>(len);
+    };
+    auto reply = std::array<uint8_t, 1500>{};
+    auto const receive_utp = [&] {
+        return recv(
+            peer,
+            reinterpret_cast<char*>(std::data(reply)),
+            static_cast<TR_IF_WIN32(int, size_t)>(std::size(reply)),
+            0);
+    };
+
+    // Connect. A SYN carries no delay sample. As in BEP 29, the connector acks the ST_STATE's
+    // seq_nr minus one.
+    ASSERT_TRUE(send_utp(4U, 1U, 1U, 0U)) << tr_net_strerror(sockerrno); // ST_SYN
+    ASSERT_GE(receive_utp(), 20) << tr_net_strerror(sockerrno);
+    ASSERT_EQ(0x21U, reply[0]); // ST_STATE
+    auto session_seq = uint16_t{};
+    std::memcpy(&session_seq, &reply[16], sizeof(session_seq));
+
+    // The session thread sends one byte of data and then sleeps, so the packet waits in the socket.
+    auto const sent = blockingRunInSessionThread([&] {
+        auto const ok = send_utp(0U, 2U, 2U, static_cast<uint16_t>(ntohs(session_seq) - 1U)); // ST_DATA
+        std::this_thread::sleep_for(Wait);
+        return ok;
+    });
+    ASSERT_TRUE(sent) << tr_net_strerror(sockerrno);
+
+    // The ACK's timestamp difference, at bytes 8-11, is the delay sample.
+    ASSERT_GE(receive_utp(), 20) << tr_net_strerror(sockerrno);
+    EXPECT_EQ(0x21U, reply[0]); // ST_STATE
+    auto difference = uint32_t{};
+    std::memcpy(&difference, &reply[8], sizeof(difference));
+    EXPECT_LT(ntohl(difference), std::chrono::microseconds{ Wait / 2 }.count());
+#else
+    GTEST_SKIP() << "no kernel receive timestamps";
+#endif
+}
+#endif
 
 // Batched sends must reach a receiver without UDP_GRO with every datagram's own size
 // and payload, whatever mix of sizes goes out in one batch.
