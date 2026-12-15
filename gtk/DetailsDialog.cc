@@ -1348,8 +1348,6 @@ void DetailsDialog::Impl::refreshTracker(std::vector<tr::app::Torrent const*> co
 
 void DetailsDialog::Impl::refreshFiles(std::vector<tr::app::Torrent const*> const& torrents)
 {
-    file_list_->update();
-
     // several torrents' files aren't listed together
     gtr_widget_set_visible(*file_list_, details_.single_torrent() != nullptr);
     gtr_widget_set_visible(*file_label_, std::size(torrents) > 1U);
@@ -1715,7 +1713,7 @@ DetailsDialog::Impl::Impl(
     , tracker_view_(gtr_get_widget<Gtk::TreeView>(builder, "trackers_view"))
     , scrape_check_(gtr_get_widget<Gtk::CheckButton>(builder, "more_tracker_details_check"))
     , all_check_(gtr_get_widget<Gtk::CheckButton>(builder, "backup_trackers_check"))
-    , file_list_(gtr_get_widget_derived<FileList>(builder, "files_view_scroll", "files_view", core, &details_))
+    , file_list_(gtr_get_widget_derived<FileList>(builder, "files_view_scroll", "files_view", details_.files()))
     , file_label_(gtr_get_widget<Gtk::Label>(builder, "files_label"))
     , options_page_(gtr_get_widget<Gtk::Widget>(builder, "options_page_layout"))
 {
@@ -1785,7 +1783,6 @@ void DetailsDialog::Impl::set_torrents(std::vector<tr_torrent_id_t> ids)
 
 void DetailsDialog::Impl::reset()
 {
-    file_list_->clear();
     refreshLabels();
     refresh();
 }

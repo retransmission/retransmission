@@ -23,6 +23,7 @@
 #include <libtransmission/transmission.h>
 #include <libtransmission/variant.h>
 
+#include "libtransmission-app/file-tree.h"
 #include "libtransmission-app/session.h"
 #include "libtransmission-app/torrent-details.h"
 #include "libtransmission-app/torrent-keys.h"
@@ -41,6 +42,7 @@ using namespace std::literals;
 using tr::app::AllDetailsParts;
 using tr::app::DetailsPart;
 using tr::app::DetailsParts;
+using tr::app::FileTree;
 using tr::app::LabelsField;
 using tr::app::OptionNumber;
 using tr::app::Session;
@@ -83,7 +85,6 @@ TEST_F(AppTorrentDetailsTest, setIdsSortsThemAndFetchesTheirDetails)
     auto const ids_changes = Emissions{ details.ids_changed };
 
     EXPECT_TRUE(details.set_ids({ 3, 1, 3 }));
-    EXPECT_EQ((Ids{ 1, 3 }), details.ids());
     EXPECT_EQ(1U, std::size(ids_changes));
 
     auto const requests = take_requests(1U);
@@ -331,7 +332,7 @@ TEST_F(AppTorrentDetailsTest, editsArePendingUntilTheSessionAnswersThemAll)
     auto details = TorrentDetails{ session_, timer_maker_ };
     details.set_ids({ 1 });
     std::ignore = take_requests(1U);
-    EXPECT_FALSE(details.edits_pending());
+    EXPECT_FALSE(details.edits_pending(DetailsPart::Options));
 
     auto fired = std::vector<DetailsParts>{};
     auto const tag = details.changed.connect_scoped([&fired](DetailsParts const& parts) { fired.push_back(parts); });
@@ -344,7 +345,7 @@ TEST_F(AppTorrentDetailsTest, editsArePendingUntilTheSessionAnswersThemAll)
     ASSERT_TRUE(details.options());
     details.set_torrents(TR_KEY_peer_limit, 7);
     details.set_torrents(TR_KEY_peer_limit, 8);
-    EXPECT_TRUE(details.edits_pending());
+    EXPECT_TRUE(details.edits_pending(DetailsPart::Options));
     EXPECT_FALSE(details.options()) << "the Options tab holds the user's edits";
 
     // another caller's set is none of these edits
@@ -358,12 +359,12 @@ TEST_F(AppTorrentDetailsTest, editsArePendingUntilTheSessionAnswersThemAll)
 
     // with all three tags fired, no reply is in flight
     ASSERT_TRUE(loop_.pump_until([&sets_done] { return sets_done == 3U; }));
-    EXPECT_FALSE(details.edits_pending());
+    EXPECT_FALSE(details.edits_pending(DetailsPart::Options));
     EXPECT_TRUE(loop_.quiet_for(50ms));
     EXPECT_TRUE(details.options());
 
     // one redraw, for the editable widgets that held the user's edits
-    EXPECT_EQ(std::vector{ AllDetailsParts }, fired);
+    EXPECT_EQ(std::vector{ DetailsParts{ DetailsPart::Options } }, fired);
 }
 
 // A stop ends the edits it cut short, so the view stops holding its widgets
@@ -379,12 +380,12 @@ TEST_F(AppTorrentDetailsTest, aStopEndsTheEditsItCutShort)
     server_.answer_nothing();
     details.set_torrents(TR_KEY_peer_limit, 7);
     std::ignore = take_requests(1U);
-    EXPECT_TRUE(details.edits_pending());
+    EXPECT_TRUE(details.edits_pending(DetailsPart::Options));
 
     auto fired = Emissions{ details.changed };
 
     session_.stop();
-    EXPECT_FALSE(details.edits_pending());
+    EXPECT_FALSE(details.edits_pending(DetailsPart::Options));
 
     // the stop's answer to the cut-short edit is no news
     fired.clear();
@@ -404,13 +405,12 @@ TEST_F(AppTorrentDetailsTest, aStopShowsNoTorrent)
 
     auto fired = size_t{};
     auto const tag = details.ids_changed.connect_scoped([&details, &fired] {
-        EXPECT_TRUE(std::empty(details.ids())) << "a slot reads the cleared state";
+        EXPECT_TRUE(std::empty(details.torrents())) << "a slot reads the cleared state";
         ++fired;
     });
 
     session_.stop();
     EXPECT_EQ(1U, fired);
-    EXPECT_TRUE(std::empty(details.ids()));
     EXPECT_TRUE(std::empty(details.torrents()));
     EXPECT_EQ(std::nullopt, details.labels());
     EXPECT_EQ(std::nullopt, details.options());
@@ -550,11 +550,9 @@ TEST_F(AppTorrentDetailsTest, aLabelsEditSetsTheTypedLabelsOnEveryShownTorrent)
     field.show(details.labels());
 
     details.set_labels(field, "linux");
-    EXPECT_FALSE(details.edits_pending()) << "the shown labels are no edit";
-    EXPECT_TRUE(no_requests());
+    EXPECT_TRUE(no_requests()) << "the shown labels are no edit";
 
     details.set_labels(field, "linux, iso");
-    EXPECT_TRUE(details.edits_pending());
 
     // the set, then its re-fetch
     auto const requests = take_requests(2U);
@@ -588,8 +586,10 @@ TEST_F(AppTorrentDetailsTest, switchingTorrentsCommitsTheTypedLabelsToTheOnesSho
     EXPECT_TRUE(no_requests());
 
     EXPECT_TRUE(details.set_ids({ 2 }, field, "linux, iso"));
-    EXPECT_EQ((Ids{ 2 }), details.ids());
     auto const requests = take_requests(2U);
+    auto const get = std::ranges::find(requests, "torrent_get"sv, &Request::method);
+    ASSERT_NE(std::end(requests), get);
+    EXPECT_EQ((Ids{ 2 }), get->ids);
     auto const set = std::ranges::find(requests, "torrent_set"sv, &Request::method);
     ASSERT_NE(std::end(requests), set);
     EXPECT_EQ((Ids{ 1 }), set->ids);
@@ -611,32 +611,42 @@ TEST_F(AppTorrentDetailsTest, aLabelsEditSendsNothingOnceNoShownTorrentIsInTheLi
 
     update_list({}, Ids{ 1 });
     details.set_labels(field, "iso");
-    EXPECT_FALSE(details.edits_pending());
+    EXPECT_TRUE(no_requests());
 }
 
 // The session reads an empty file list as every file, so an edit of no files sends nothing.
 TEST_F(AppTorrentDetailsTest, aFileEditSendsItsKeyForSomeFiles)
 {
-    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv))));
+    update_list(make_list(make_row(
+        1,
+        kv(TR_KEY_files, make_list(make_file_row("d/zero"sv, 1), make_file_row("d/one"sv, 1), make_file_row("d/two"sv, 1))))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
     details.set_ids({ 1 });
     std::ignore = take_requests(1U);
+    auto& files = details.files();
 
-    auto const none = std::vector<tr_file_index_t>{};
-    details.set_files_wanted(none, true);
-    details.set_files_wanted(none, false);
-    details.set_files_priority(none, TR_PRI_HIGH);
-    EXPECT_FALSE(details.edits_pending());
+    auto const none = std::vector<FileTree::Id>{};
+    files.set_wanted(none, false);
+    files.set_priority(none, TR_PRI_HIGH);
+    EXPECT_FALSE(details.edits_pending(DetailsPart::Files));
     EXPECT_TRUE(no_requests());
 
+    // the rows of files 0 and 2
+    auto const& tree = files.tree();
+    auto rows = std::vector<FileTree::Id>{};
+    for (auto id = FileTree::Id{ FileTree::Root + 1U }; id < tree.size(); ++id) {
+        if (auto const file = tree.node(id).file; file == 0U || file == 2U) {
+            rows.push_back(id);
+        }
+    }
     auto const some = std::vector<tr_file_index_t>{ 0U, 2U };
-    details.set_files_wanted(some, true);
-    details.set_files_wanted(some, false);
-    details.set_files_priority(some, TR_PRI_LOW);
-    details.set_files_priority(some, TR_PRI_NORMAL);
-    details.set_files_priority(some, TR_PRI_HIGH);
-    EXPECT_TRUE(details.edits_pending());
+    files.set_wanted(rows, false);
+    files.set_wanted(rows, true);
+    files.set_priority(rows, TR_PRI_LOW);
+    files.set_priority(rows, TR_PRI_NORMAL);
+    files.set_priority(rows, TR_PRI_HIGH);
+    EXPECT_TRUE(details.edits_pending(DetailsPart::Files));
 
     // each set, then its re-fetch
     auto requests = take_requests(10U);
@@ -660,13 +670,37 @@ TEST_F(AppTorrentDetailsTest, aFileEditSendsItsKeyForSomeFiles)
     EXPECT_EQ(some, sent_files(TR_KEY_priority_high));
 }
 
+// An edit holds only its own part, and only while its torrents are shown.
+TEST_F(AppTorrentDetailsTest, anEditHoldsItsPartForTheShownTorrents)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv)), make_row(2, kv(TR_KEY_name, "bravo"sv))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+    server_.answer_nothing(); // every edit stays pending
+
+    auto field = LabelsField{};
+    field.show(details.labels());
+    details.set_labels(field, "iso");
+    EXPECT_FALSE(details.edits_pending(DetailsPart::Options));
+    EXPECT_TRUE(details.options()) << "a labels edit holds the Options tab";
+
+    details.set_torrents(TR_KEY_peer_limit, 7);
+    EXPECT_FALSE(details.options());
+
+    details.set_ids({ 2 });
+    EXPECT_FALSE(details.edits_pending(DetailsPart::Options));
+    EXPECT_TRUE(details.options()) << "torrent 1's edit holds torrent 2's Options tab";
+}
+
 // Session::set_torrents() returns 0 when it sends nothing, and 0 never fires.
 TEST_F(AppTorrentDetailsTest, anEditOfNoTorrentsIsNotPending)
 {
     auto details = TorrentDetails{ session_, timer_maker_ };
 
     details.set_torrents(TR_KEY_peer_limit, 7);
-    EXPECT_FALSE(details.edits_pending());
+    EXPECT_FALSE(details.edits_pending(DetailsPart::Options));
     EXPECT_TRUE(no_requests());
 }
 

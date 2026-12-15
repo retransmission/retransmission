@@ -5,19 +5,13 @@
 
 #pragma once
 
-#include <span>
-#include <string>
 #include <vector>
 
 #include <QtCore/QItemSelectionModel>
 
 #include <QtWidgets/QTreeView>
 
-#include <libtransmission/types.h> // tr_file_index_t, tr_priority_t
-
 #include <libtransmission-app/file-tree.h>
-#include <libtransmission-app/open-path.h> // PathKind
-#include <libtransmission-app/torrent.h> // TorrentFile
 
 class QAction;
 class QMenu;
@@ -26,6 +20,11 @@ class QSortFilterProxyModel;
 class FileTreeDelegate;
 class FileTreeModel;
 
+namespace tr::app
+{
+class FileTreeController;
+} // namespace tr::app
+
 class FileTreeView : public QTreeView
 {
     Q_OBJECT
@@ -33,26 +32,8 @@ class FileTreeView : public QTreeView
 public:
     explicit FileTreeView(QWidget* parent = nullptr);
 
-    void clear();
-
-    // `hold_choices`: see `tr::app::FileTree::update()`
-    void update(std::span<tr::app::TorrentFile const> files, bool hold_choices = false);
-
-    void setEditable(bool editable);
-
-    // whether a row offers to open: see `tr::app::can_open_path()`
-    void setOpenable(bool openable);
-
-    // the files as shown, with the user's choices
-    [[nodiscard]] std::vector<tr::app::TorrentFile> const& files() const noexcept;
-
-signals:
-    void priorityChanged(std::vector<tr_file_index_t> const& files, tr_priority_t priority);
-    void wantedChanged(std::vector<tr_file_index_t> const& files, bool wanted);
-    void pathEdited(QString const& old_path, QString const& new_name);
-
-    // `subpath` and `kind`: what `tr::app::open_path()` takes
-    void openRequested(std::string const& subpath, tr::app::PathKind kind);
+    // Shows and edits `files`; call it once. Until then the view is empty.
+    void setFiles(tr::app::FileTreeController& files);
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
@@ -79,7 +60,11 @@ private slots:
 private:
     void initContextMenu();
     void openItem(tr::app::FileTree::Id id);
-    [[nodiscard]] QModelIndexList selectedSourceRows() const;
+    [[nodiscard]] std::vector<tr::app::FileTree::Id> selectedIds() const;
+    [[nodiscard]] tr::app::FileTree::Id currentId() const;
+
+    // nullptr before `setFiles()` and once the controller is gone
+    [[nodiscard]] tr::app::FileTreeController* files() const noexcept;
 
     FileTreeModel* model_ = {};
     QSortFilterProxyModel* proxy_ = {};
@@ -95,6 +80,4 @@ private:
 
     // the latest mouse press's, which decide what its click does
     Qt::KeyboardModifiers press_modifiers_;
-
-    bool is_openable_ = false;
 };

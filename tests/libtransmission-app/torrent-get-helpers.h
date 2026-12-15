@@ -82,6 +82,16 @@ template<typename... Items>
     return args;
 }
 
+// a `files` entry, as a `torrent_get` sends it
+[[nodiscard]] inline tr_variant::Map make_file_row(std::string_view const name, int64_t const size, int64_t const have = 0)
+{
+    auto file = tr_variant::Map{ 3U };
+    file.try_emplace(TR_KEY_name, name);
+    file.try_emplace(TR_KEY_length, size);
+    file.try_emplace(TR_KEY_bytes_completed, have);
+    return file;
+}
+
 [[nodiscard]] inline tr::app::TorrentFile make_torrent_file(
     std::string_view const name,
     uint64_t const size,

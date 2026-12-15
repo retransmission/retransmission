@@ -10,14 +10,16 @@
 #include <span>
 #include <vector>
 
+#include <sigslot/signal.hpp>
+
 #include <QtCore/QAbstractItemModel>
 #include <QtCore/QString>
 
-#include <libtransmission/types.h> // tr_file_index_t, tr_priority_t
+#include <libtransmission/types.h> // tr_priority_t
 #include <libtransmission/values.h>
 
+#include <libtransmission-app/file-tree-controller.h>
 #include <libtransmission-app/file-tree.h>
-#include <libtransmission-app/torrent.h> // TorrentFile
 
 class FileTreeModel final : public QAbstractItemModel
 {
@@ -39,35 +41,18 @@ public:
 
     using Id = tr::app::FileTree::Id;
 
-    explicit FileTreeModel(QObject* parent = nullptr);
+    // shows `files`, and sends it the user's renames
+    explicit FileTreeModel(tr::app::FileTreeController& files, QObject* parent = nullptr);
 
-    void setEditable(bool editable);
-
-    void clear();
-
-    // `hold_choices`: see `tr::app::FileTree::update()`
-    void update(std::span<tr::app::TorrentFile const> files, bool hold_choices);
-
-    [[nodiscard]] constexpr tr::app::FileTree const& tree() const noexcept
+    // nullptr once the controller is gone, when the model is empty: see
+    // `tr::app::FileTreeController::destroyed`
+    [[nodiscard]] constexpr tr::app::FileTreeController* files() const noexcept
     {
-        return tree_;
+        return files_;
     }
 
-    // `index`'s row in `tree()`; `Root` for an invalid index
+    // `index`'s row in the controller's tree; `Root` for an invalid index
     [[nodiscard]] static Id idOf(QModelIndex const& index) noexcept;
-
-    // the valid `indices`' rows in `tree()`
-    [[nodiscard]] static std::vector<Id> idsOf(QModelIndexList const& indices);
-
-    // the rows' files, each once
-    [[nodiscard]] std::vector<tr_file_index_t> filesUnder(QModelIndexList const& indices) const;
-
-    // a click on `index`'s wanted or priority: see `tr::app::FileTree::click()`
-    void clickWanted(QModelIndex const& index, QModelIndexList const& selection);
-    void clickPriority(QModelIndex const& index, QModelIndexList const& selection);
-
-    void setWanted(std::vector<tr_file_index_t> const& files, bool wanted);
-    void setPriority(std::vector<tr_file_index_t> const& files, tr_priority_t priority);
 
     [[nodiscard]] QVariant data(QModelIndex const& index, int role = Qt::DisplayRole) const override;
     [[nodiscard]] Qt::ItemFlags flags(QModelIndex const& index) const override;
@@ -80,19 +65,28 @@ public:
 
     [[nodiscard]] static QString priorityString(std::optional<tr_priority_t> priority);
 
-signals:
-    void priorityChanged(std::vector<tr_file_index_t> const& files, tr_priority_t priority);
-    void wantedChanged(std::vector<tr_file_index_t> const& files, bool wanted);
-    void pathEdited(QString const& old_path, QString const& new_name);
+    [[nodiscard]] static QString columnTitle(int column);
 
 private:
+    [[nodiscard]] constexpr tr::app::FileTree const& tree() const noexcept
+    {
+        return files_->tree();
+    }
+
     [[nodiscard]] QModelIndex indexOf(Id id, int column) const;
-    void reset(tr::app::FileTree tree);
+    void cacheNames();
+    void onReset();
+    void onChanged(tr::app::FileTree::Changes const& changes);
+    void onDestroyed();
     void emitRowsChanged(std::span<Id const> ids, int first_column, int last_column);
 
-    tr::app::FileTree tree_;
-    std::vector<QString> names_; // `tree_`'s names, by Id, as the name column shows them
-    bool is_editable_ = true;
+    tr::app::FileTreeController* files_;
+    std::vector<QString> names_; // `tree()`'s names, by Id, as the name column shows them
+
+    sigslot::scoped_connection about_to_reset_tag_;
+    sigslot::scoped_connection reset_tag_;
+    sigslot::scoped_connection changed_tag_;
+    sigslot::scoped_connection destroyed_tag_;
 };
 
 Q_DECLARE_METATYPE(tr::Values::Percent)
