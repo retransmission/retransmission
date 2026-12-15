@@ -360,6 +360,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "max-peers"sv, // .resume
     "maxConnectedPeers"sv, // rpc
     "max_connected_peers"sv, // rpc
+    "max_payload_per_packet"sv, // rpc
     "max_peers"sv, // .resume
     "memory-bytes"sv, // rpc
     "memory-units"sv, // rpc
@@ -393,6 +394,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "p"sv, // BEP0010; BT protocol
     "params"sv, // json-rpc
     "path"sv, // .torrent, rpc
+    "path_mtu"sv, // rpc
     "paused"sv, // .resume, rpc
     "pausedTorrentCount"sv, // rpc
     "paused_torrent_count"sv, // rpc
@@ -606,7 +608,6 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "seeder_count"sv, // rpc
     "seeding-time-seconds"sv, // .resume
     "seeding_time_seconds"sv, // .resume
-    "send_mss"sv, // rpc
     "sequential_download"sv, // .resume, daemon, rpc, tr_session::Settings
     "sequential_download_from_piece"sv, // .resume, rpc
     "session-close"sv, // rpc

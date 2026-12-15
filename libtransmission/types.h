@@ -458,7 +458,10 @@ struct tr_peer_transport_stat {
     std::optional<uint64_t> retransmit_count;
 
     // the largest payload we send in one packet, without the IP, TCP, UDP or µTP headers
-    std::optional<uint32_t> send_mss;
+    std::optional<uint32_t> max_payload_per_packet;
+
+    // the largest IP packet the path carries, headers included
+    std::optional<uint32_t> path_mtu;
 
     // µTP only: the one-way queuing delays LEDBAT measures, ours and the peer's
     std::optional<uint32_t> queue_delay_ours_usec;

@@ -227,7 +227,7 @@ TEST_F(PeerSocketTcpTest, reportsTransportStatsOnceConnected)
         peer_socket_->set_read_enabled(false);
         peer_socket_->set_write_enabled(false);
         if (!peer_socket_->is_connected()) {
-            EXPECT_FALSE(peer_socket_->transport_stats().send_mss);
+            EXPECT_FALSE(peer_socket_->transport_stats().max_payload_per_packet);
         }
     });
     ASSERT_TRUE(acceptPeer());
@@ -239,7 +239,7 @@ TEST_F(PeerSocketTcpTest, reportsTransportStatsOnceConnected)
 
 #if defined(__linux__) || defined(__FreeBSD__) || defined(__APPLE__)
     auto reports_stats = false;
-    blockingRunInSessionThread([&] { reports_stats = peer_socket_->transport_stats().send_mss.has_value(); });
+    blockingRunInSessionThread([&] { reports_stats = peer_socket_->transport_stats().max_payload_per_packet.has_value(); });
     if (!reports_stats) {
         GTEST_SKIP() << "the kernel reports no TCP info";
     }
@@ -248,7 +248,12 @@ TEST_F(PeerSocketTcpTest, reportsTransportStatsOnceConnected)
         auto const stats = peer_socket_->transport_stats();
         EXPECT_LT(0U, stats.rtt_usec.value_or(0U));
         EXPECT_TRUE(stats.rtt_var_usec);
-        EXPECT_LT(0U, stats.send_mss.value_or(0U));
+        EXPECT_LT(0U, stats.max_payload_per_packet.value_or(0U));
+#ifdef __linux__
+        EXPECT_LT(stats.max_payload_per_packet.value_or(0U), stats.path_mtu.value_or(0U));
+#else
+        EXPECT_FALSE(stats.path_mtu);
+#endif
         EXPECT_LT(0U, stats.cwnd.value_or(0U));
         EXPECT_EQ(0U, stats.retransmit_count.value_or(1U));
         // µTP only

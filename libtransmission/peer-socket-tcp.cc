@@ -172,10 +172,11 @@ void set_congestion_control([[maybe_unused]] tr_socket_t const s, [[maybe_unused
         stats.rtt_usec = info.tcpi_rtt;
         stats.rtt_var_usec = info.tcpi_rttvar;
     }
-    stats.send_mss = info.tcpi_snd_mss;
+    stats.max_payload_per_packet = info.tcpi_snd_mss;
 #ifdef __linux__
     // Linux counts the congestion window in segments
     stats.cwnd = uint64_t{ info.tcpi_snd_cwnd } * info.tcpi_snd_mss;
+    stats.path_mtu = info.tcpi_pmtu;
     stats.retransmit_count = info.tcpi_total_retrans;
 #else
     stats.cwnd = info.tcpi_snd_cwnd;
@@ -193,7 +194,7 @@ void set_congestion_control([[maybe_unused]] tr_socket_t const s, [[maybe_unused
         stats.rtt_var_usec = info.tcpi_rttvar * 1000U;
     }
     stats.cwnd = info.tcpi_snd_cwnd;
-    stats.send_mss = info.tcpi_maxseg;
+    stats.max_payload_per_packet = info.tcpi_maxseg;
     stats.retransmit_count = info.tcpi_txretransmitpackets;
 #endif
     return stats;
