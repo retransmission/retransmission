@@ -640,7 +640,6 @@ void add_transport_keys(tr_variant::Map& peer_map, tr_peer_transport_stat const&
     peer_map.try_emplace(TR_KEY_icmp_too_big, tr::serializer::to_variant(transport.icmp_too_big));
     peer_map.try_emplace(TR_KEY_mtu_probes, tr::serializer::to_variant(transport.mtu_probes));
     peer_map.try_emplace(TR_KEY_mtu_probes_lost, tr::serializer::to_variant(transport.mtu_probes_lost));
-    peer_map.try_emplace(TR_KEY_path_mtu, tr::serializer::to_variant(transport.path_mtu));
     peer_map.try_emplace(TR_KEY_peer_window, tr::serializer::to_variant(transport.peer_window));
     peer_map.try_emplace(TR_KEY_queue_delay_ours, tr::serializer::to_variant(transport.queue_delay_ours_usec));
     peer_map.try_emplace(TR_KEY_queue_delay_theirs, tr::serializer::to_variant(transport.queue_delay_theirs_usec));
@@ -656,7 +655,7 @@ void add_transport_keys(tr_variant::Map& peer_map, tr_peer_transport_stat const&
     auto peers_vec = tr_variant::Vector{};
     peers_vec.reserve(std::size(peers));
     for (auto const& peer : peers) {
-        auto peer_map = tr_variant::Map{ 55U };
+        auto peer_map = tr_variant::Map{ 54U };
         peer_map.try_emplace(TR_KEY_active_reqs_to_client, peer.active_reqs_to_client);
         peer_map.try_emplace(TR_KEY_active_reqs_to_peer, peer.active_reqs_to_peer);
         peer_map.try_emplace(TR_KEY_address, peer.addr);

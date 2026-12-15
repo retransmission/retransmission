@@ -254,7 +254,6 @@ TEST_F(PeerSocketTcpTest, reportsTransportStatsOnceConnected)
         // µTP only
         EXPECT_FALSE(stats.queue_delay_ours_usec);
         EXPECT_FALSE(stats.peer_window);
-        EXPECT_FALSE(stats.path_mtu);
     });
 #else
     blockingRunInSessionThread([this] { EXPECT_FALSE(peer_socket_->transport_stats().rtt_usec); });

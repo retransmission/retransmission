@@ -147,7 +147,9 @@ public:
 
         // nullptr in libutp builds that keep no statistics
         if (auto const* const utp_stats = utp_get_stats(sock_); utp_stats != nullptr) {
-            stats.path_mtu = utp_stats->mtu_guess;
+            // as libutp's get_packet_size(): the UDP payload less the 20-byte µTP header
+            static auto constexpr UtpHeaderSize = uint32_t{ 20U };
+            stats.send_mss = utp_stats->mtu_guess - UtpHeaderSize;
             stats.retransmit_count = uint64_t{ utp_stats->rexmit } + utp_stats->fastrexmit;
         }
 

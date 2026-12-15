@@ -393,7 +393,6 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "p"sv, // BEP0010; BT protocol
     "params"sv, // json-rpc
     "path"sv, // .torrent, rpc
-    "path_mtu"sv, // rpc
     "paused"sv, // .resume, rpc
     "pausedTorrentCount"sv, // rpc
     "paused_torrent_count"sv, // rpc

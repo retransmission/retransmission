@@ -405,7 +405,6 @@ enum // NOLINT(performance-enum-size)
     TR_KEY_p,
     TR_KEY_params,
     TR_KEY_path,
-    TR_KEY_path_mtu,
     TR_KEY_paused,
     TR_KEY_paused_torrent_count_camel_APICOMPAT,
     TR_KEY_paused_torrent_count,
