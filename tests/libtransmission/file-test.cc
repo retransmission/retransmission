@@ -381,6 +381,10 @@ TEST_F(FileTest, pathExists)
     // A bare drive is the drive's root
     if (std::size(test_dir) >= 2U && test_dir[1] == ':') {
         EXPECT_TRUE(tr_sys_path_exists(test_dir.sv().substr(0, 2)));
+
+        // An already-native path keeps its prefix
+        EXPECT_TRUE(tr_sys_path_exists(tr_pathbuf{ R"(\\?\)"sv, test_dir }));
+        EXPECT_TRUE(tr_sys_path_exists(tr_pathbuf{ R"(\\.\)"sv, test_dir }));
     }
 #endif
 

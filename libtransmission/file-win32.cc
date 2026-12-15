@@ -37,6 +37,7 @@ auto constexpr NativeLocalPathPrefix = L"\\\\?\\"sv;
 auto constexpr Utf8LocalPathPrefix = R"(\\?\)"sv;
 auto constexpr NativeUncPathPrefix = L"\\\\?\\UNC\\"sv;
 auto constexpr Utf8UncPathPrefix = R"(\\?\UNC\)"sv;
+auto constexpr NativeDeviceNamespacePathPrefix = L"\\\\.\\"sv;
 auto constexpr Utf8DeviceNamespacePathPrefix = R"(\\.\)"sv;
 auto constexpr DeltaEpochInSecs = INT64_C(11644473600);
 
@@ -150,6 +151,14 @@ using wide_pathbuf = tr_strbuf<wchar_t, 1024>;
         // UNC path: "\\server\share" -> "\\?\UNC\server\share"
         path.remove_prefix(unc_prefix->size());
         prefix = NativeUncPathPrefix;
+    } else if (path.starts_with(Utf8LocalPathPrefix)) {
+        // already native: "\\?\C:\dir" keeps its prefix
+        path.remove_prefix(std::size(Utf8LocalPathPrefix));
+        prefix = NativeLocalPathPrefix;
+    } else if (path.starts_with(Utf8DeviceNamespacePathPrefix)) {
+        // device path: "\\.\C:\dir" keeps its prefix
+        path.remove_prefix(std::size(Utf8DeviceNamespacePathPrefix));
+        prefix = NativeDeviceNamespacePathPrefix;
     } else if (!tr_sys_path_is_relative(path)) {
         // local path: "C:\dir" -> "\\?\C:\dir"
         prefix = NativeLocalPathPrefix;
