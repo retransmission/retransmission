@@ -555,4 +555,9 @@ struct tr_socket_option {
 // `tr_error{ err, tr_net_strerror(err) }`
 [[nodiscard]] tr_error tr_net_error(int err);
 
+// With IP_RECVERR, a queued ICMP error fails a UDP socket's next send once, whatever its address.
+// True for the errors one can carry: such a send is worth one more try. EMSGSIZE is one: another
+// path's "too big" report sets it. A don't-fragment send above the route MTU fails its retry too.
+[[nodiscard]] bool tr_net_is_queued_icmp_error(int err) noexcept;
+
 [[nodiscard]] int tr_make_listen_socket_ipv6only(tr_socket_t sock);

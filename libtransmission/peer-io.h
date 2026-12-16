@@ -374,6 +374,10 @@ private:
         tr_session& session,
         tr_socket_address const& socket_address,
         bool /*client_is_seed*/);
+    [[nodiscard]] static std::shared_ptr<tr_peer_socket> utp_holepunch_factory(
+        tr_session& session,
+        tr_socket_address const& socket_address,
+        bool /*client_is_seed*/);
     [[nodiscard]] static std::shared_ptr<tr_peer_socket> tcp_factory(
         tr_session& session,
         tr_socket_address const& socket_address,

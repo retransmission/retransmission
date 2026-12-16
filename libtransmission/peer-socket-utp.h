@@ -29,10 +29,13 @@ public:
         tr_socket_address const& socket_address,
         UTPSocket* sock,
         tr::TimerMaker& timer_maker);
+    // An outgoing connection. With `icmp_errors_soft`, no ICMP error ends it (a BEP 55 hole punch,
+    // whose first SYNs may reach the peer's NAT before the peer opens it).
     [[nodiscard]] static std::shared_ptr<tr_peer_socket_utp> create(
         tr_socket_address const& socket_address,
         struct_utp_context* ctx,
-        tr::TimerMaker& timer_maker);
+        tr::TimerMaker& timer_maker,
+        bool icmp_errors_soft);
 
     static void init(struct_utp_context* ctx);
 

@@ -94,7 +94,18 @@ std::shared_ptr<tr_peer_socket> tr_peerIo::utp_factory(
     if (!session.allowsUTP()) {
         return {};
     }
-    return tr_peer_socket_utp::create(socket_address, session.utp_context, session.timerMaker());
+    return tr_peer_socket_utp::create(socket_address, session.utp_context, session.timerMaker(), false);
+}
+
+std::shared_ptr<tr_peer_socket> tr_peerIo::utp_holepunch_factory(
+    tr_session& session,
+    tr_socket_address const& socket_address,
+    bool /*client_is_seed*/)
+{
+    if (!session.allowsUTP()) {
+        return {};
+    }
+    return tr_peer_socket_utp::create(socket_address, session.utp_context, session.timerMaker(), true);
 }
 
 std::shared_ptr<tr_peer_socket> tr_peerIo::tcp_factory(
@@ -187,12 +198,12 @@ std::shared_ptr<tr_peerIo> tr_peerIo::new_outgoing_utp(
     TR_ASSERT(session != nullptr);
     TR_ASSERT(socket_address.is_valid());
 
-    auto socket = utp_factory(*session, socket_address, client_is_seed);
+    auto socket = utp_holepunch_factory(*session, socket_address, client_is_seed);
     if (!socket) {
         return {};
     }
 
-    return tr_peerIo::create(session, std::move(socket), { utp_factory }, parent, &info_hash, false, client_is_seed);
+    return tr_peerIo::create(session, std::move(socket), { utp_holepunch_factory }, parent, &info_hash, false, client_is_seed);
 }
 
 // NOLINTNEXTLINE(bugprone-exception-escape): logging throws
