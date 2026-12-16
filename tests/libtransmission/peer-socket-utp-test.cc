@@ -172,7 +172,8 @@ protected:
     std::shared_ptr<tr_peer_socket_utp> accepted_; // the receiver's
     UTPSocket* accepted_sock_ = nullptr; // accepted_'s libutp socket
     FakeTimerMaker timer_maker_;
-    std::array<std::byte, 1024> chunk_ = {};
+    // Fits in one packet at the MTU a new connection starts from.
+    std::array<std::byte, 512> chunk_ = {};
     uint64_t now_msec_ = 1000;
 
 private:
@@ -226,8 +227,9 @@ TEST_F(PeerSocketUtpTest, reportsQueuingDelaysOnceConnected)
     auto const stats = accepted_->transport_stats();
     EXPECT_TRUE(stats.queue_delay_ours_usec);
     EXPECT_TRUE(stats.queue_delay_theirs_usec);
-    // libutp has no accessor for these
+    // this side has sent no data to time
     EXPECT_FALSE(stats.rtt_usec);
+    // libutp has no accessor for these
     EXPECT_FALSE(stats.congestion_window);
     EXPECT_FALSE(stats.peer_window);
 }
