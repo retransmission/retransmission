@@ -20,6 +20,7 @@
 
 #include <libtransmission-app/display-modes.h>
 #include <libtransmission-app/filter-counts.h>
+#include <libtransmission-app/prefs.h>
 #include <libtransmission-app/torrent-list.h>
 
 #include "Application.h"
@@ -27,15 +28,10 @@
 #include "FilterBarComboBoxDelegate.h"
 #include "IconCache.h"
 #include "NativeIcon.h"
-#include "Prefs.h"
 #include "Utils.h"
 
 using tr::app::FilterCounts;
 using tr::app::ShowMode;
-
-/***
-****
-***/
 
 FilterBarComboBox* FilterBar::createActivityCombo(QStandardItemModel* const model)
 {
@@ -79,10 +75,6 @@ FilterBarComboBox* FilterBar::createActivityCombo(QStandardItemModel* const mode
     c->setModel(model);
     return c;
 }
-
-/***
-****
-***/
 
 namespace
 {
@@ -175,7 +167,7 @@ FilterBarComboBox* FilterBar::createTrackerCombo(QStandardItemModel* const model
 ****
 ***/
 
-FilterBar::FilterBar(Prefs& prefs, tr::app::TorrentList& torrents, QWidget* parent)
+FilterBar::FilterBar(tr::app::Prefs& prefs, tr::app::TorrentList& torrents, QWidget* parent)
     : QWidget{ parent }
     , counts_{ torrents, prefs, timer_maker_ }
     , count_label_{ new QLabel{ tr("&Show:"), this } }
@@ -215,7 +207,6 @@ FilterBar::FilterBar(Prefs& prefs, tr::app::TorrentList& torrents, QWidget* pare
         counts_.text_changed.connect_scoped(&FilterBar::refreshText, this),
     };
 
-    // initialize our state
     refreshModeCounts();
     for (size_t row = 0, n = std::size(counts_.sites()); row < n; ++row) {
         insertSite(row);
@@ -223,10 +214,6 @@ FilterBar::FilterBar(Prefs& prefs, tr::app::TorrentList& torrents, QWidget* pare
     selectSite();
     selectMode();
 }
-
-/***
-****
-***/
 
 void FilterBar::clear()
 {

@@ -10,17 +10,17 @@
 
 #include <QtCore/QString>
 
+#include <libtransmission-app/prefs.h>
 #include <libtransmission-app/torrent-filter.h>
 #include <libtransmission-app/torrent-sort.h>
 #include <libtransmission-app/torrent.h>
 
-#include "Prefs.h"
 #include "TorrentModel.h"
 #include "Utils.h"
 
 using tr::app::Torrent;
 
-TorrentFilter::TorrentFilter(Prefs const& prefs)
+TorrentFilter::TorrentFilter(tr::app::Prefs const& prefs)
     : sorter_{ prefs }
     , filter_{ prefs, [](std::string_view const text) { return Utils::qstringFromUtf8(text).toCaseFolded().toStdString(); } }
 {
@@ -32,10 +32,6 @@ TorrentFilter::TorrentFilter(Prefs const& prefs)
     setDynamicSortFilter(true);
     sort(0, Qt::AscendingOrder); // `sorter_` reverses the order itself
 }
-
-/***
-****
-***/
 
 void TorrentFilter::setSourceModel(QAbstractItemModel* const source_model)
 {
@@ -58,10 +54,6 @@ void TorrentFilter::refilterSoon()
     }
 }
 
-/***
-****
-***/
-
 bool TorrentFilter::lessThan(QModelIndex const& left, QModelIndex const& right) const
 {
     auto const* const model = sourceModel();
@@ -75,10 +67,6 @@ bool TorrentFilter::lessThan(QModelIndex const& left, QModelIndex const& right) 
                    model->data(right, Qt::DisplayRole).toString()) <=> 0;
     }) < 0;
 }
-
-/***
-****
-***/
 
 bool TorrentFilter::filterAcceptsRow(int source_row, QModelIndex const& source_parent) const
 {

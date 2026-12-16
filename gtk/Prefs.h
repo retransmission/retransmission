@@ -10,9 +10,6 @@
 
 #include <glibmm/ustring.h>
 
-#include <string>
-#include <string_view>
-
 namespace tr::serializer
 {
 TR_DECLARE_CONVERTER(Glib::ustring)

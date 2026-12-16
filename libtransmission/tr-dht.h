@@ -98,6 +98,14 @@ public:
         // False when the config dir belongs to another session, whose dht.dat this one
         // must not overwrite. See tr_session::mayWriteConfigDir().
         [[nodiscard]] virtual bool may_write_config_dir() const = 0;
+
+        // Whether to resolve the built-in public bootstrap hosts on startup.
+        // Tests override this to stay off the network.
+        [[nodiscard]] virtual bool use_default_bootstraps() const
+        {
+            return true;
+        }
+
         [[nodiscard]] virtual tr::TimerMaker& timer_maker() = 0;
         [[nodiscard]] virtual API& api()
         {

@@ -9,7 +9,6 @@
 #include <unordered_set>
 #endif
 
-#include <optional>
 #include <unordered_map>
 
 #include <QtCore/QHashFunctions> // std::hash<QString>
@@ -18,13 +17,10 @@
 #include <QtGui/QIcon>
 
 #include <QtWidgets/QFileIconProvider>
-#include <QtWidgets/QStyle>
 
 #if defined(_WIN32)
 class QFileInfo;
 #endif
-
-class QModelIndex;
 
 class IconCache
 {
@@ -36,17 +32,13 @@ public:
         return folder_icon_;
     }
 
-    [[nodiscard]] constexpr auto const& fileIcon() const noexcept
-    {
-        return file_icon_;
-    }
-
     [[nodiscard]] constexpr auto const& magnetIcon() const noexcept
     {
         return magnet_icon_;
     }
 
-    [[nodiscard]] QIcon guessMimeIcon(QString const& filename, QIcon fallback = {}) const;
+    // the icon for `filename`'s type, or the generic file icon
+    [[nodiscard]] QIcon guessMimeIcon(QString const& filename) const;
     [[nodiscard]] QIcon getMimeTypeIcon(QString const& mime_type, bool is_folder) const;
 
 protected:
@@ -71,10 +63,6 @@ private:
     [[nodiscard]] QIcon getMimeIcon(QString const& filename) const;
 #endif
 
-    [[nodiscard]] QIcon getThemeIcon(QString const& name, std::optional<QStyle::StandardPixmap> const& fallback = {}) const;
-
-    [[nodiscard]] QIcon getThemeIcon(
-        QString const& name,
-        QString const& fallbackName,
-        std::optional<QStyle::StandardPixmap> const& fallbackPixmap) const;
+    // the theme's icon for `name`, else its symbolic one; null if it has neither
+    [[nodiscard]] static QIcon getThemeIcon(QString const& name);
 };

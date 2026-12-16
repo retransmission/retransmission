@@ -22,8 +22,11 @@ target_sources(${LIBNAME}
         dbus-peer-record.h
         display-modes.h
         duration.h
+        enum-set.h
         favicon-cache.cc
         favicon-cache.h
+        file-tree-controller.cc
+        file-tree-controller.h
         file-tree.cc
         file-tree.h
         filter-counts.cc
@@ -63,6 +66,7 @@ target_sources(${LIBNAME}
         startup-coordinator.cc
         startup-coordinator.h
         sum.h
+        toolkit.h
         torrent-actions.cc
         torrent-actions.h
         torrent-creator.cc
@@ -97,7 +101,9 @@ target_sources(${LIBNAME}
         units.h
         watch-dir.cc
         watch-dir.h
-        window-presence.h)
+        window-presence.h
+        window-refresh.cc
+        window-refresh.h)
 
 target_include_directories(${LIBNAME}
     PUBLIC

@@ -16,7 +16,10 @@
 #include <memory>
 #include <vector>
 
+namespace tr::app
+{
 class Session;
+} // namespace tr::app
 
 class RelocateDialog : public Gtk::Dialog
 {
@@ -25,7 +28,7 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         Gtk::Window& parent,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
         std::vector<tr_torrent_id_t> const& torrent_ids);
     RelocateDialog(RelocateDialog&&) = delete;
     RelocateDialog(RelocateDialog const&) = delete;
@@ -35,7 +38,7 @@ public:
 
     [[nodiscard]] static std::unique_ptr<RelocateDialog> create(
         Gtk::Window& parent,
-        Glib::RefPtr<Session> const& core,
+        tr::app::Session& core,
         std::vector<tr_torrent_id_t> const& torrent_ids);
 
 private:

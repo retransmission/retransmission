@@ -17,6 +17,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility> // std::pair
 #include <vector>
 
 #include "libtransmission/blocklist.h"
@@ -340,10 +341,11 @@ public:
         return piece_data_at_ != time_t{};
     }
 
-    [[nodiscard]] constexpr auto reconnect_interval_has_passed(time_t const now) const noexcept
+    // `downloading` is whether the torrent that would dial this peer has pieces left to get and may get them.
+    [[nodiscard]] constexpr auto reconnect_interval_has_passed(time_t const now, bool const downloading) const noexcept
     {
         auto const interval = now - std::max(connection_attempted_at_, connection_changed_at_);
-        return interval >= get_reconnect_interval_secs(now);
+        return interval >= get_reconnect_interval_secs(now, downloading);
     }
 
     [[nodiscard]] constexpr std::optional<time_t> idle_secs(time_t now) const noexcept
@@ -496,7 +498,7 @@ public:
     void merge(tr_peer_info& that) noexcept;
 
 private:
-    [[nodiscard]] constexpr time_t get_reconnect_interval_secs(time_t const now) const noexcept
+    [[nodiscard]] constexpr time_t get_reconnect_interval_secs(time_t const now, bool const downloading) const noexcept
     {
         // BEP 55: fast-retry in holepunch mode.
         if (is_holepunch_attempt()) {
@@ -513,10 +515,12 @@ private:
 
         // otherwise, the interval depends on how many times we've tried
         // and failed to connect to the peer. Penalize peers that were
-        // unreachable the last time we tried
+        // unreachable the last time we tried: less so for a downloading
+        // torrent, which may have few peers and loses more by waiting
+        // for one that was only busy.
         auto step = size_t{ num_consecutive_fruitless_ }; // wider than the count, so adding the penalty can't wrap
         if (unreachable) {
-            step += 2;
+            step += downloading ? 1 : 2;
         }
 
         switch (step) {
@@ -706,6 +710,12 @@ void tr_peerMgrStopBandwidthTimer(tr_peerMgr* manager);
 // For tests. Counts the senders now, instead of within the last quarter second, and keeps the
 // count for the requests that follow.
 [[nodiscard]] tr_peerMgrSenders tr_peerMgrCountSenders(tr_peerMgr* manager);
+
+// For tests. The peers a new list of outbound dials would hold, the first to be dialed first.
+[[nodiscard]] std::vector<std::pair<tr_torrent_id_t, tr_socket_address>> tr_peerMgrOutboundCandidates(tr_peerMgr* manager);
+
+// For tests. What `tor` knows about the peer at `address`, or nullptr if it doesn't know the peer.
+[[nodiscard]] std::shared_ptr<tr_peer_info> tr_peerMgrKnownPeer(tr_torrent const* tor, tr_socket_address const& address);
 } // namespace tr::detail
 
 void tr_peerMgrAddIncoming(tr_peerMgr* manager, std::shared_ptr<tr_peer_socket> socket);

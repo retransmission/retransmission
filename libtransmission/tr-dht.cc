@@ -141,8 +141,10 @@ public:
         init_state(state_filename_);
 
         auto hosts = read_bootstrap_file(tr_pathbuf{ mediator_.config_dir(), "/dht.bootstrap"sv });
-        for (auto const& [host, port] : DefaultBootstraps) {
-            hosts.emplace_back(host, tr_port::from_host(port));
+        if (mediator_.use_default_bootstraps()) {
+            for (auto const& [host, port] : DefaultBootstraps) {
+                hosts.emplace_back(host, tr_port::from_host(port));
+            }
         }
         start_bootstrap_lookup(std::move(hosts));
         bootstrap_timer_->start_single_shot(100ms);

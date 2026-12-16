@@ -7,7 +7,6 @@
 
 #include <cstddef> // size_t
 #include <optional>
-#include <string>
 #include <vector>
 
 #include <sigslot/signal.hpp>
@@ -16,9 +15,9 @@
 #include <QtCore/QTimer>
 
 #include <libtransmission-app/keyed-rows.h>
-#include <libtransmission-app/open-path.h> // PathKind
 #include <libtransmission-app/peer-list.h>
 #include <libtransmission-app/rpc-client.h> // RequestError
+#include <libtransmission-app/session.h>
 #include <libtransmission-app/torrent-details.h>
 #include <libtransmission-app/torrent-info.h>
 #include <libtransmission-app/torrent-list.h>
@@ -26,13 +25,16 @@
 #include <libtransmission-app/tracker-edits.h>
 
 #include "BaseDialog.h"
-#include "Session.h"
 #include "Timer.h"
 #include "ui_DetailsDialog.h"
 
 class QResizeEvent;
 
+namespace tr::app
+{
 class Prefs;
+} // namespace tr::app
+
 class TrackerDelegate;
 
 class DetailsDialog : public BaseDialog
@@ -40,7 +42,7 @@ class DetailsDialog : public BaseDialog
     Q_OBJECT
 
 public:
-    DetailsDialog(Session& session, Prefs& prefs, QWidget* parent = nullptr);
+    DetailsDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* parent = nullptr);
     DetailsDialog(DetailsDialog&&) = delete;
     DetailsDialog(DetailsDialog const&) = delete;
     DetailsDialog& operator=(DetailsDialog&&) = delete;
@@ -49,14 +51,12 @@ public:
 
     void setIds(tr::app::TorrentList::Ids ids);
 
-    // QWidget
     QSize sizeHint() const override
     {
         return QSize{ 440, 460 };
     }
 
 protected:
-    // QWidget
     void resizeEvent(QResizeEvent* event) override;
 
 private:
@@ -65,16 +65,17 @@ private:
     void initPeersTab();
     void initTrackerTab();
     void initInfoTab();
-    void initFilesTab() const;
+    void initFilesTab();
     void initOptionsTab();
 
     // redraws `parts`, with any others due, once the debounce interval passes
     void scheduleRefreshUI(tr::app::DetailsParts const& parts);
     void refreshUI(tr::app::DetailsParts const& parts);
+    // redraws everything for torrents other than the ones shown until now
+    void resetUI();
     // tells `details_` which part the current tab shows
     void showCurrentTab();
 
-    // Keeps a checkbox and a boolean pref in sync
     void bindPrefCheckBox(QAbstractButton* check, tr_quark key);
 
     [[nodiscard]] std::vector<size_t> selectedTrackerRows() const;
@@ -85,7 +86,6 @@ private:
     void refreshInfo(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshOptions(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshPeers(std::vector<tr::app::Torrent const*> const& torrents);
-    void refreshFiles();
     void refreshLabels();
     void setCommentText(QString const& text);
 
@@ -98,27 +98,18 @@ private:
 private slots:
     void refreshPref(tr_quark key);
 
-    // Details tab
     void commitLabels();
 
-    // Tracker tab
     void onAddTrackerClicked();
     void onEditTrackersClicked();
     void onRemoveTrackerClicked();
 
-    // Files tab
-    void onFilePriorityChanged(std::vector<tr_file_index_t> const& files, tr_priority_t priority);
-    void onFileWantedChanged(std::vector<tr_file_index_t> const& files, bool wanted);
-    void onPathEdited(QString const& old_path, QString const& new_name);
-    void onOpenRequested(std::string const& subpath, tr::app::PathKind kind) const;
-
-    // Options tab
     void refreshSeedLimitSpins();
     void onIdleLimitChanged();
 
 private:
-    Session& session_;
-    Prefs& prefs_;
+    tr::app::Session& session_;
+    tr::app::Prefs& prefs_;
 
     QtTimerMaker timer_maker_;
     tr::app::TorrentDetails details_{ session_, timer_maker_ };
@@ -139,7 +130,8 @@ private:
     QIcon const icon_encrypted_ = QIcon{ QStringLiteral(":/icons/encrypted.svg") };
 
     sigslot::scoped_connection details_changed_connection_;
-    sigslot::scoped_connection stopped_connection_;
+    sigslot::scoped_connection details_ids_connection_;
+    sigslot::scoped_connection prefs_connection_;
 
     static int prev_tab_index;
 };

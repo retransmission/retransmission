@@ -12,19 +12,17 @@
 #include "BaseDialog.h"
 #include "ui_RelocateDialog.h"
 
+namespace tr::app
+{
 class Session;
+} // namespace tr::app
 
 class RelocateDialog : public BaseDialog
 {
     Q_OBJECT
 
 public:
-    RelocateDialog(Session& session, tr::app::TorrentList::Ids ids, QWidget* parent = nullptr);
-    ~RelocateDialog() override = default;
-    RelocateDialog(RelocateDialog&&) = delete;
-    RelocateDialog(RelocateDialog const&) = delete;
-    RelocateDialog& operator=(RelocateDialog&&) = delete;
-    RelocateDialog& operator=(RelocateDialog const&) = delete;
+    RelocateDialog(tr::app::Session& session, tr::app::TorrentList::Ids ids, QWidget* parent = nullptr);
 
 private slots:
     void onSetLocation();
@@ -34,10 +32,11 @@ private:
     void updateLocality();
     [[nodiscard]] QString newLocation() const;
 
-    Session& session_;
+    tr::app::Session& session_;
     tr::app::TorrentList::Ids const ids_;
 
     Ui::RelocateDialog ui_ = {};
     sigslot::scoped_connection type_changed_connection_;
     sigslot::scoped_connection stopped_connection_;
+    sigslot::scoped_connection renumbered_connection_;
 };

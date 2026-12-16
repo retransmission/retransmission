@@ -7,14 +7,13 @@
 
 #include "GtkCompat.h"
 #include "PathButton.h"
-#include "Session.h"
 #include "Timer.h"
 #include "Utils.h"
 
 #include <libtransmission-app/prefs.h>
+#include <libtransmission-app/session.h>
 #include <libtransmission-app/torrent-creator.h>
 
-#include <libtransmission/announce-list.h>
 #include <libtransmission/values.h>
 
 #include <gtkmm/adjustment.h>
@@ -56,14 +55,14 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         TorrentCreator& creator,
-        Glib::RefPtr<Session> const& core);
+        tr::app::Session& core);
     MakeProgressDialog(MakeProgressDialog&&) = delete;
     MakeProgressDialog(MakeProgressDialog const&) = delete;
     MakeProgressDialog& operator=(MakeProgressDialog&&) = delete;
     MakeProgressDialog& operator=(MakeProgressDialog const&) = delete;
     ~MakeProgressDialog() override;
 
-    [[nodiscard]] static std::unique_ptr<MakeProgressDialog> create(TorrentCreator& creator, Glib::RefPtr<Session> const& core);
+    [[nodiscard]] static std::unique_ptr<MakeProgressDialog> create(TorrentCreator& creator, tr::app::Session& core);
 
 private:
     void onProgressDialogRefresh();
@@ -71,7 +70,7 @@ private:
 
 private:
     TorrentCreator& creator_;
-    Glib::RefPtr<Session> const core_;
+    tr::app::Session& core_;
 
     Gtk::Label* progress_label_ = nullptr;
     Gtk::ProgressBar* progress_bar_ = nullptr;
@@ -84,11 +83,7 @@ private:
 class MakeDialog::Impl
 {
 public:
-    Impl(
-        MakeDialog& dialog,
-        Glib::RefPtr<Gtk::Builder> const& builder,
-        Glib::RefPtr<Session> const& core,
-        tr::app::Prefs& prefs);
+    Impl(MakeDialog& dialog, Glib::RefPtr<Gtk::Builder> const& builder, tr::app::Session& core, tr::app::Prefs& prefs);
     Impl(Impl&&) = delete;
     Impl(Impl const&) = delete;
     Impl& operator=(Impl&&) = delete;
@@ -110,7 +105,7 @@ private:
 
 private:
     MakeDialog& dialog_;
-    Glib::RefPtr<Session> const core_;
+    tr::app::Session& core_;
     tr::app::Prefs& prefs_;
 
     Gtk::CheckButton* file_radio_ = nullptr;
@@ -140,7 +135,6 @@ void MakeProgressDialog::onProgressDialogRefresh()
     auto const& progress = creator_.progress();
     auto const is_done = progress.state != ProgressState::Hashing;
 
-    // progress text
     auto str = std::string{};
     auto const name = creator_.builder().name();
     switch (progress.state) {
@@ -166,7 +160,6 @@ void MakeProgressDialog::onProgressDialogRefresh()
 
     gtr_label_set_text(*progress_label_, str);
 
-    /* progress bar */
     if (is_done || progress.bytes_hashed == 0U) {
         str.clear();
     } else {
@@ -177,10 +170,9 @@ void MakeProgressDialog::onProgressDialogRefresh()
     progress_bar_->set_fraction(progress.percent.to_fraction());
     progress_bar_->set_text(str);
 
-    /* buttons */
     set_response_sensitive(TR_GTK_RESPONSE_TYPE(CANCEL), !is_done);
     set_response_sensitive(TR_GTK_RESPONSE_TYPE(CLOSE), is_done);
-    set_response_sensitive(TR_GTK_RESPONSE_TYPE(ACCEPT), creator_.can_seed(*core_));
+    set_response_sensitive(TR_GTK_RESPONSE_TYPE(ACCEPT), creator_.can_seed(core_));
 }
 
 MakeProgressDialog::~MakeProgressDialog()
@@ -201,7 +193,7 @@ void MakeProgressDialog::onProgressDialogResponse(int const response)
 
     case TR_GTK_RESPONSE_TYPE(ACCEPT):
         set_response_sensitive(TR_GTK_RESPONSE_TYPE(ACCEPT), false);
-        creator_.seed(*core_);
+        creator_.seed(core_);
         [[fallthrough]];
 
     case TR_GTK_RESPONSE_TYPE(CLOSE):
@@ -217,7 +209,7 @@ MakeProgressDialog::MakeProgressDialog(
     BaseObjectType* const cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     TorrentCreator& creator,
-    Glib::RefPtr<Session> const& core)
+    tr::app::Session& core)
     : Gtk::Dialog(cast_item)
     , creator_(creator)
     , core_(core)
@@ -228,11 +220,11 @@ MakeProgressDialog::MakeProgressDialog(
 
     progress_connection_ = creator_.progress_changed.connect_scoped(&MakeProgressDialog::onProgressDialogRefresh, this);
     // whether the torrent can be seeded also depends on the session's type
-    type_changed_connection_ = core_->type_changed.connect_scoped(&MakeProgressDialog::onProgressDialogRefresh, this);
+    type_changed_connection_ = core_.type_changed.connect_scoped(&MakeProgressDialog::onProgressDialogRefresh, this);
     onProgressDialogRefresh();
 }
 
-std::unique_ptr<MakeProgressDialog> MakeProgressDialog::create(TorrentCreator& creator, Glib::RefPtr<Session> const& core)
+std::unique_ptr<MakeProgressDialog> MakeProgressDialog::create(TorrentCreator& creator, tr::app::Session& core)
 {
     auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("MakeProgressDialog.ui"));
     return std::unique_ptr<MakeProgressDialog>(
@@ -269,7 +261,6 @@ void MakeDialog::Impl::onResponse(int const response)
         return;
     }
 
-    // show the .torrent's progress
     dialog_.set_sensitive(false);
     progress_dialog_ = MakeProgressDialog::create(*creator_, core_);
     progress_dialog_->set_transient_for(dialog_);
@@ -283,10 +274,6 @@ void MakeDialog::Impl::onResponse(int const response)
     });
     progress_dialog_->show();
 }
-
-/***
-****
-***/
 
 void MakeDialog::Impl::updatePiecesLabel() const
 {
@@ -364,7 +351,7 @@ MakeDialog::MakeDialog(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     tr::app::Prefs& prefs)
     : Gtk::Dialog(cast_item)
     , impl_(std::make_unique<Impl>(*this, builder, core, prefs))
@@ -374,7 +361,7 @@ MakeDialog::MakeDialog(
 
 MakeDialog::~MakeDialog() = default;
 
-std::unique_ptr<MakeDialog> MakeDialog::create(Gtk::Window& parent, Glib::RefPtr<Session> const& core, tr::app::Prefs& prefs)
+std::unique_ptr<MakeDialog> MakeDialog::create(Gtk::Window& parent, tr::app::Session& core, tr::app::Prefs& prefs)
 {
     auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("MakeDialog.ui"));
     return std::unique_ptr<MakeDialog>(gtr_get_widget_derived<MakeDialog>(builder, "MakeDialog", parent, core, prefs));
@@ -383,7 +370,7 @@ std::unique_ptr<MakeDialog> MakeDialog::create(Gtk::Window& parent, Glib::RefPtr
 MakeDialog::Impl::Impl(
     MakeDialog& dialog,
     Glib::RefPtr<Gtk::Builder> const& builder,
-    Glib::RefPtr<Session> const& core,
+    tr::app::Session& core,
     tr::app::Prefs& prefs)
     : dialog_(dialog)
     , core_(core)

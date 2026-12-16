@@ -22,10 +22,8 @@ namespace trqt
 namespace
 {
 
-// Formats localized numbers the way QLocale does, with its digits and separators.
-// {fmt} hands every "L" field of a number to this facet first.
-// A separator in one `char`, as std::numpunct<char> offers, could not hold
-// French's narrow no-break space or Arabic's thousands separator.
+// formats {fmt}'s "L" number fields with QLocale: std::numpunct<char>'s one-`char` separator
+// can't hold French's narrow no-break space or Arabic's thousands separator
 class QLocaleFacet final : public fmt::format_facet<std::locale>
 {
 public:
@@ -104,10 +102,7 @@ struct Field {
     return !std::empty(str) && is_start(str.front()) && std::all_of(std::begin(str) + 1, std::end(str), is_rest);
 }
 
-// Returns the replacement fields in `text`, or nullopt if it has a brace that isn't
-// an escaped brace or a named field.
-// {fmt} accepts more, e.g. positional fields,
-// but translations have no use for them.
+// nullopt for a brace that isn't escaped or a named field; translations need no positional fields
 [[nodiscard]] std::optional<std::vector<Field>> parseFields(std::string_view const text)
 {
     auto fields = std::vector<Field>{};
@@ -144,8 +139,8 @@ struct Field {
 }
 
 // Whether {fmt} can format `text` with these arguments without reporting an error.
-// Every field must name an argument,
-// and its spec must be empty, "L" for a number, or a spec that `source_fields` uses for that name.
+// Every field must name an argument, and its spec must be empty,
+// "L" for a number, or a spec that `source_fields` uses for that name.
 [[nodiscard]] bool fits(
     std::string_view const text,
     std::span<Field const> const source_fields,
@@ -187,8 +182,7 @@ void warnBadTranslation(QString const& translation, char const* source)
     }
 }
 
-// The locale that {fmt} uses for "L" fields.
-// It formats numbers with QLocale{}, so they match QString::arg("%L1").
+// for "L" fields, so numbers match QString::arg("%L1")
 [[nodiscard]] std::locale const& fmtLocale()
 {
     // QLocale::setDefault() can change QLocale{} at any time, so compare on every call.

@@ -37,20 +37,17 @@ enum class StartupDecision : uint8_t {
     Busy,
 };
 
-// `ours_canonical` is the canonical form of `config_dir`, which the caller computes
-// once rather than re-resolving per candidate.
+// `ours_canonical`: `config_dir` canonical, which the caller computes once rather than re-resolving per candidate
 [[nodiscard]] bool matches(Instance& other, std::string_view const config_dir, std::string_view const ours_canonical)
 {
     auto const theirs = other.config_dir();
 
-    // An empty answer means a release too old to have ConfigDir().
-    // Take it rather than start a second instance.
+    // a release too old to have ConfigDir(): take it rather than start a second instance
     if (std::empty(theirs)) {
         return true;
     }
 
-    // Check filesystem identity first. When both dirs exist, this sees through bind mounts
-    // and hard links, which comparing resolved paths does not.
+    // when both dirs exist, sees through bind mounts and hard links, which comparing resolved paths doesn't
     if (tr_sys_path_is_same(theirs, config_dir)) {
         return true;
     }
@@ -78,20 +75,16 @@ enum class StartupDecision : uint8_t {
 
     tr_logAddDebug(fmt::format("handing this launch to {:s}", other->description()));
 
-    // An instance that answers has handled the request, yes or no.
-    // Only silence, or an instance that has gone, leaves the launch with us.
+    // only silence, or an instance that has gone, leaves the launch with us
     switch (intent) {
     case Intent::AddTorrents:
         {
             auto decision = StartupDecision::Start;
 
-            // Read the torrents here, not earlier.
-            // Only now do we know an instance is there and serving this config dir.
+            // read the torrents here, not earlier: only now is an instance known to be serving this config dir
             auto const encoded = metainfos();
 
-            // Every argument failed to encode, and the provider reported each one.
-            // Starting anyway would end on the instance's config dir lock, blaming
-            // the dir for what is an argument problem.
+            // starting would end on the instance's config dir lock, blaming the dir for bad arguments
             if (std::empty(encoded)) {
                 return StartupDecision::NothingToAdd;
             }
@@ -106,28 +99,22 @@ enum class StartupDecision : uint8_t {
                     break;
 
                 case Reply::No:
-                    // One refusal decides the launch. A file the user named went nowhere,
-                    // and that is worth reporting even when the others landed.
+                    // one refusal decides the launch: a file the user named went nowhere
                     decision = StartupDecision::Refused;
                     break;
 
                 case Reply::Gone:
-                    // The instance died mid-handoff, and its config dir lock died with
-                    // it, so this launch starts and keeps the files. Whatever the
-                    // instance already took, the new session may re-take as a duplicate.
+                    // its config dir lock died with it, so this launch starts with the files;
+                    // the new session may re-take what the instance took as a duplicate
                     return StartupDecision::Start;
 
                 case Reply::Unanswered:
-                    // Silence before any answer proves nothing, so the launch starts.
-                    // An instance that is there but busy still holds its config dir
-                    // lock, and the launch ends on that.
+                    // silence before any answer proves nothing; a busy instance's config dir lock ends the launch
                     if (decision == StartupDecision::Start) {
                         return StartupDecision::Start;
                     }
 
-                    // Silence after an answer is an instance that is still there and has
-                    // stopped answering. Starting would fail on its config dir lock,
-                    // so report what was left undelivered instead.
+                    // the instance is still there, so starting would fail on its config dir lock
                     return StartupDecision::Interrupted;
                 }
             }
@@ -197,8 +184,6 @@ enum class StartupDecision : uint8_t {
 class StartupCoordinator::Impl
 {
 public:
-    // `config_dir` must already exist, since a dir must exist before a file in it can be locked.
-    // Both clients get it from launch_config_dir(), which creates it.
     Impl(std::string config_dir, std::unique_ptr<Transport> transport)
         : config_dir_{ std::move(config_dir) }
         , ours_canonical_{ canonical_config_dir(config_dir_) }
@@ -224,8 +209,7 @@ public:
     {
         using namespace std::chrono_literals;
 
-        // Read the torrents at most once. The retry after the lock wait below would
-        // otherwise re-read every file and re-print every per-argument report.
+        // at most once: the retry after the lock wait would re-read files and re-print reports
         auto encoded = std::optional<std::vector<std::string>>{};
         auto const metainfos_once = MetainfoProvider{ [&] {
             if (!encoded) {
@@ -247,8 +231,7 @@ public:
             return StartupDecision::Start;
         }
 
-        // Another launch is between delegation and publication. It releases this lock just
-        // after it publishes, so wait for that, or for it to give up and exit.
+        // another launch releases this lock just after it publishes; wait for that, or for it to exit
         auto const deadline = std::chrono::steady_clock::now() + patience;
         while (!lock_.try_acquire()) {
             if (std::chrono::steady_clock::now() >= deadline) {
@@ -258,8 +241,7 @@ public:
             std::this_thread::sleep_for(50ms);
         }
 
-        // Whoever released the lock published first,
-        // so give that peer one last chance before starting.
+        // whoever released the lock published first, so give that peer one last chance
         return delegate();
     }
 

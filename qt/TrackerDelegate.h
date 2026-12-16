@@ -9,8 +9,6 @@
 
 class QStyle;
 
-class Session;
-
 namespace tr::app
 {
 struct TrackerStat;
@@ -26,15 +24,9 @@ public:
         : QItemDelegate{ parent }
     {
     }
-    ~TrackerDelegate() override = default;
-    TrackerDelegate(TrackerDelegate&&) = delete;
-    TrackerDelegate(TrackerDelegate const&) = delete;
-    TrackerDelegate& operator=(TrackerDelegate&&) = delete;
-    TrackerDelegate& operator=(TrackerDelegate const&) = delete;
 
     void setShowMore(bool b);
 
-    // QAbstractItemDelegate
     [[nodiscard]] QSize sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const override;
     void paint(QPainter* painter, QStyleOptionViewItem const& option, QModelIndex const& index) const override;
 

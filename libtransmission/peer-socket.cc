@@ -42,5 +42,5 @@ size_t tr_peer_socket::try_write(OutBuf& buf, size_t max, tr_error* error)
 
 bool tr_peer_socket::limit_reached(tr_session const* const session) noexcept
 {
-    return n_open_sockets.load() >= session->peerLimit();
+    return open_count() >= session->peerLimit();
 }

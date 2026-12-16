@@ -10,10 +10,10 @@
 #endif
 
 #include <algorithm>
+#include <cstddef>
 #include <ctime>
 #include <optional>
-
-#include <small/map.hpp>
+#include <vector>
 
 #include "libtransmission/net.h"
 #include "libtransmission/utils.h"
@@ -28,32 +28,31 @@ class HolepunchIntroducerStore
 {
 public:
     struct Entry {
+        tr_socket_address target;
         tr_socket_address introducer;
         time_t recorded_at = 0;
     };
 
     void record(tr_socket_address const& target, tr_socket_address const& introducer)
     {
-        auto const now = tr_time();
+        auto const entry = Entry{ .target = target, .introducer = introducer, .recorded_at = tr_time() };
 
-        // Enforce max size only when inserting a new key (updates don't grow the store).
-        // Each call inserts at most one new key, so at most one eviction is needed.
-        if (!store_.contains(target) && std::size(store_) >= MaxSize) {
-            store_.erase(std::ranges::min_element(store_, [](auto const& a, auto const& b) {
-                return a.second.recorded_at < b.second.recorded_at;
-            }));
+        if (auto const it = std::ranges::find(store_, target, &Entry::target); it != std::end(store_)) {
+            *it = entry;
+        } else if (std::size(store_) < MaxSize) {
+            store_.push_back(entry);
+        } else {
+            *std::ranges::min_element(store_, {}, &Entry::recorded_at) = entry;
         }
-
-        store_.insert_or_assign(target, Entry{ .introducer = introducer, .recorded_at = now });
     }
 
-    [[nodiscard]] std::optional<tr_socket_address> find_introducer(tr_socket_address const& target) const
+    [[nodiscard]] std::optional<tr_socket_address> find_introducer(tr_socket_address const& target) const noexcept
     {
-        auto const now = tr_time();
-        auto const cutoff = now - MaxAgeSecs;
+        auto const cutoff = tr_time() - MaxAgeSecs;
 
-        if (auto const it = store_.find(target); it != store_.end() && it->second.recorded_at >= cutoff) {
-            return it->second.introducer;
+        if (auto const it = std::ranges::find(store_, target, &Entry::target);
+            it != std::end(store_) && it->recorded_at >= cutoff) {
+            return it->introducer;
         }
         return std::nullopt;
     }
@@ -62,7 +61,9 @@ public:
     static auto constexpr MaxAgeSecs = time_t{ 300 }; // 5 minutes
 
 private:
-    small::max_size_map<tr_socket_address, Entry, MaxSize> store_;
+    // Empty, and so unallocated, until the swarm's first PEX message;
+    // full, it is a single buffer.
+    std::vector<Entry> store_;
 };
 
 } // namespace bep55

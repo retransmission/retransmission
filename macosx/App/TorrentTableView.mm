@@ -6,6 +6,8 @@
 
 #import "CocoaCompatibility.h"
 
+#import "TorrentCellViewModel.h"
+
 #import "TorrentTableView.h"
 #import "Controller.h"
 #import "FileListNode.h"
@@ -31,7 +33,7 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
 
 @interface TorrentTableViewHoveringData : NSObject
 @property(nonatomic, nullable, weak) Torrent* hoveredTorrent;
-@property(nonatomic, nullable, copy) NSString* statusText;
+@property(nonatomic) TorrentCellHoveredButton hoveredButton;
 @end
 @implementation TorrentTableViewHoveringData
 @end
@@ -51,6 +53,8 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
 @property(nonatomic) NSView* fPositioningView;
 
 @property(nonatomic) TorrentTableViewHoveringData* hoveringData;
+@property(nonatomic) BOOL optionKeyPressed;
+@property(nonatomic) BOOL fLastSmallView;
 
 @end
 
@@ -89,6 +93,7 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
         self.delegate = self;
         self.indentationPerLevel = 0;
 
+        _fLastSmallView = [_fDefaults boolForKey:@"SmallView"];
         _piecesBarPercent = [_fDefaults boolForKey:@"PiecesBar"] ? 1.0 : 0.0;
 
         self.style = NSTableViewStyleFullWidth;
@@ -166,26 +171,6 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
     }
 }
 
-- (void)reloadDataForRowIndexes:(NSIndexSet*)rowIndexes columnIndexes:(NSIndexSet*)columnIndexes
-{
-    [super reloadDataForRowIndexes:rowIndexes columnIndexes:columnIndexes];
-
-    // redraw fControlButton
-    BOOL minimal = [self.fDefaults boolForKey:@"SmallView"];
-    [rowIndexes enumerateIndexesUsingBlock:^(NSUInteger row, BOOL*) {
-        id rowItem = [self itemAtRow:row];
-        if (![rowItem isKindOfClass:[TorrentGroup class]]) {
-            if (minimal) {
-                SmallTorrentCell* smallCell = [self viewAtColumn:0 row:row makeIfNecessary:NO];
-                [smallCell.fControlButton resetImage];
-            } else {
-                TorrentCell* torrentCell = [self viewAtColumn:0 row:row makeIfNecessary:NO];
-                [torrentCell.fControlButton resetImage];
-            }
-        }
-    }];
-}
-
 - (BOOL)usesAlternatingRowBackgroundColors
 {
     return ![self.fDefaults boolForKey:@"SmallView"];
@@ -220,6 +205,28 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
                        forKey:@"CollapsedGroupIndexes"];
 }
 
+- (TorrentCellViewModel*)viewModelForTorrent:(Torrent*)torrent
+{
+    BOOL const isCompact = [self.fDefaults boolForKey:@"SmallView"];
+    if (self.fLastSmallView != isCompact) {
+        self.fLastSmallView = isCompact;
+        self.hoveringData.hoveredTorrent = nil;
+        self.hoveringData.hoveredButton = TorrentCellHoveredButtonNone;
+    }
+
+    BOOL const isOption = (NSEvent.modifierFlags & NSEventModifierFlagOption) != 0;
+    self.optionKeyPressed = isOption;
+
+    TorrentCellHoveredButton hovered = (torrent == self.hoveringData.hoveredTorrent) ? self.hoveringData.hoveredButton :
+                                                                                       TorrentCellHoveredButtonNone;
+
+    return [[TorrentCellViewModel alloc] initWithTorrent:torrent isMinimal:isCompact
+                                             sortByGroup:[self.fDefaults boolForKey:@"SortByGroup"]
+                               displaySmallStatusRegular:[self.fDefaults boolForKey:@"DisplaySmallStatusRegular"]
+                                      isOptionKeyPressed:isOption
+                                           hoveredButton:hovered];
+}
+
 - (BOOL)outlineView:(NSOutlineView*)outlineView isGroupItem:(id)item
 {
     // We are implementing our own group styling.
@@ -237,74 +244,25 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
     if ([item isKindOfClass:[Torrent class]]) {
         Torrent* torrent = (Torrent*)item;
         BOOL const minimal = [self.fDefaults boolForKey:@"SmallView"];
-        BOOL const error = torrent.anyErrorOrWarning;
 
-        TorrentCell* torrentCell;
-        if (minimal) {
-            torrentCell = [outlineView makeViewWithIdentifier:@"SmallTorrentCell" owner:self];
-            if (!torrentCell) {
-                torrentCell = [[SmallTorrentCell alloc] initWithFrame:NSMakeRect(0, 0, NSWidth(outlineView.bounds), self.rowHeight)];
-                torrentCell.identifier = @"SmallTorrentCell";
-                [torrentCell layoutSubtreeIfNeeded];
-            }
+        NSString* cellIdentifier = minimal ? @"SmallTorrentCell" : @"TorrentCell";
+        TorrentCell* torrentCell = [outlineView makeViewWithIdentifier:cellIdentifier owner:self];
+        if (!torrentCell) {
+            Class cellClass = minimal ? [SmallTorrentCell class] : [TorrentCell class];
+            torrentCell = [[cellClass alloc] initWithFrame:NSMakeRect(0, 0, NSWidth(outlineView.bounds), self.rowHeight)];
+            torrentCell.identifier = cellIdentifier;
+            torrentCell.fTorrentTableView = self;
+            torrentCell.fActionButton.action = @selector(displayTorrentActionPopover:);
+            torrentCell.fControlButton.action = @selector(toggleControlForTorrent:);
+            torrentCell.fRevealButton.action = @selector(revealTorrentFile:);
 
-            // set torrent icon or error badge
-            torrentCell.fIconView.image = error ? [NSImage imageNamed:NSImageNameCaution] : torrent.icon;
-
-            // set torrent status
-            torrentCell.fTorrentStatusField.stringValue = [self.fDefaults boolForKey:@"DisplaySmallStatusRegular"] ?
-                torrent.shortStatusString :
-                torrent.remainingTimeString;
-        } else {
-            torrentCell = [outlineView makeViewWithIdentifier:@"TorrentCell" owner:self];
-            if (!torrentCell) {
-                torrentCell = [[TorrentCell alloc] initWithFrame:NSMakeRect(0, 0, NSWidth(outlineView.bounds), self.rowHeight)];
-                torrentCell.identifier = @"TorrentCell";
-                [torrentCell layoutSubtreeIfNeeded];
-            }
-
-            torrentCell.fTorrentProgressField.stringValue = torrent.progressString;
-
-            // set torrent icon and error badge
-            [torrentCell setAnyErrorOrWarning:error];
-            torrentCell.fIconView.image = torrent.icon;
-
-            // set torrent status
-            NSString* status;
-            if (item == self.hoveringData.hoveredTorrent) {
-                status = self.hoveringData.statusText;
-            }
-            torrentCell.fTorrentStatusField.stringValue = status ?: torrent.statusString;
+            [torrentCell layoutSubtreeIfNeeded];
         }
 
-        torrentCell.fTorrentTableView = self;
-
-        // setting objectValue updates the cell's progress bar
-        torrentCell.objectValue = torrent;
-
-        torrentCell.fTorrentTitleField.stringValue = torrent.name;
-
-        torrentCell.fActionButton.action = @selector(displayTorrentActionPopover:);
-
-        NSInteger const groupValue = torrent.groupValue;
-        NSImage* groupImage;
-        if (groupValue != -1) {
-            if (![self.fDefaults boolForKey:@"SortByGroup"]) {
-                NSColor* groupColor = [GroupsController.groups colorForIndex:groupValue];
-                groupImage = [NSImage discIconWithColor:groupColor insetFactor:0];
-            }
-        }
-
-        torrentCell.fGroupIndicatorView.image = groupImage;
-
-        torrentCell.fControlButton.action = @selector(toggleControlForTorrent:);
-        torrentCell.fRevealButton.action = @selector(revealTorrentFile:);
-
-        // redraw buttons
-        torrentCell.fControlButton.needsDisplay = YES;
-        torrentCell.fRevealButton.needsDisplay = YES;
+        [torrentCell configureWithViewModel:[self viewModelForTorrent:torrent]];
 
         return torrentCell;
+
     } else {
         TorrentGroup* group = (TorrentGroup*)item;
         GroupCell* groupCell = [outlineView makeViewWithIdentifier:@"GroupCell" owner:self];
@@ -433,11 +391,18 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
 {
     [super flagsChanged:event];
 
+    BOOL const isOptionKeyPressed = (event.modifierFlags & NSEventModifierFlagOption) != 0;
+    if (self.optionKeyPressed == isOptionKeyPressed) {
+        return;
+    }
+    self.optionKeyPressed = isOptionKeyPressed;
+
     NSRange visibleRows = [self rowsInRect:self.visibleRect];
-    for (NSInteger i = visibleRows.location; i < NSMaxRange(visibleRows); i++) {
-        TorrentCell* torrentCell = [self viewAtColumn:0 row:i makeIfNecessary:NO];
-        if ([torrentCell isKindOfClass:[TorrentCell class]]) {
-            [torrentCell.fControlButton updateImage];
+    for (NSUInteger i = visibleRows.location; i < NSMaxRange(visibleRows); i++) {
+        id item = [self itemAtRow:i];
+        if ([item isKindOfClass:[Torrent class]]) {
+            TorrentCell* torrentCell = [self viewAtColumn:0 row:i makeIfNecessary:NO];
+            [torrentCell configureWithViewModel:[self viewModelForTorrent:(Torrent*)item]];
         }
     }
 }
@@ -538,82 +503,53 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
 // A row's status field shows the hover tooltip while that row is hovered and the
 // torrent's own status otherwise, matching what outlineView:viewForTableColumn:
 // renders when it builds the cell.
-- (void)updateStatusTextForTorrent:(nullable Torrent*)torrent
+- (void)updateCellForTorrent:(nullable Torrent*)torrent
 {
-    NSInteger const row = [self rowForItem:torrent]; // if torrent is nil, row will be -1.
+    NSInteger const row = [self rowForItem:torrent];
     if (row < 0) {
         return;
     }
 
-    auto cell = (TorrentCell*)[self viewAtColumn:0 row:row makeIfNecessary:NO];
-    NSString* const hoverText = torrent == self.hoveringData.hoveredTorrent ? self.hoveringData.statusText : nil;
-    cell.fTorrentStatusField.stringValue = hoverText ?: torrent.statusString;
+    TorrentCell* cell = [self viewAtColumn:0 row:row makeIfNecessary:NO];
+    [cell configureWithViewModel:[self viewModelForTorrent:torrent]];
 }
 
 - (void)hoverEventBeganForView:(id)view
 {
-    BOOL minimal = [self.fDefaults boolForKey:@"SmallView"];
-    NSInteger row = [self rowForView:view];
-
-    if (minimal) {
-        if (row >= 0 && [view isKindOfClass:[TorrentCellActionButton class]]) {
-            SmallTorrentCell* smallCell = [self viewAtColumn:0 row:row makeIfNecessary:NO];
-            smallCell.fIconView.hidden = YES;
-        }
+    NSInteger const row = [self rowForView:view];
+    if (row < 0) {
         return;
     }
 
     Torrent* torrent = [self itemAtRow:row];
-
-    NSString* statusString;
+    TorrentCellHoveredButton hoveredButton = TorrentCellHoveredButtonNone;
     if ([view isKindOfClass:[TorrentCellRevealButton class]]) {
-        statusString = NSLocalizedString(@"Show the data file in Finder", "Torrent cell -> button info");
+        hoveredButton = TorrentCellHoveredButtonReveal;
     } else if ([view isKindOfClass:[TorrentCellControlButton class]]) {
-        if (torrent.active)
-            statusString = NSLocalizedString(@"Pause torrent", "Torrent Table -> tooltip");
-        else {
-            if (NSApp.currentEvent.modifierFlags & NSEventModifierFlagOption) {
-                statusString = NSLocalizedString(@"Bypass the queue and start now", "Torrent cell -> button info");
-            } else if (torrent.waitingToStart) {
-                statusString = NSLocalizedString(@"Stop waiting to start", "Torrent cell -> button info");
-            } else {
-                statusString = NSLocalizedString(@"Start torrent", "Torrent cell -> button info");
-            }
-        }
+        hoveredButton = TorrentCellHoveredButtonControl;
     } else if ([view isKindOfClass:[TorrentCellActionButton class]]) {
-        statusString = NSLocalizedString(@"Change torrent settings", "Torrent Table -> tooltip");
+        hoveredButton = TorrentCellHoveredButtonAction;
     }
 
     auto previousHoveredTorrent = self.hoveringData.hoveredTorrent;
 
-    if (statusString) {
-        self.hoveringData.hoveredTorrent = torrent;
-        self.hoveringData.statusText = statusString;
-    }
+    self.hoveringData.hoveredTorrent = torrent;
+    self.hoveringData.hoveredButton = hoveredButton;
 
-    [self updateStatusTextForTorrent:previousHoveredTorrent];
-    [self updateStatusTextForTorrent:torrent];
+    if (previousHoveredTorrent != torrent) {
+        [self updateCellForTorrent:previousHoveredTorrent];
+    }
+    [self updateCellForTorrent:torrent];
 }
 
 - (void)hoverEventEndedForView:(id)view
 {
-    BOOL minimal = [self.fDefaults boolForKey:@"SmallView"];
-    NSInteger row = [self rowForView:view];
-
-    if (minimal) {
-        if (row >= 0 && [view isKindOfClass:[TorrentCellActionButton class]]) {
-            SmallTorrentCell* smallCell = [self viewAtColumn:0 row:row makeIfNecessary:NO];
-            smallCell.fIconView.hidden = NO;
-        }
-        return;
-    }
-
     auto previousHoveredTorrent = self.hoveringData.hoveredTorrent;
 
     self.hoveringData.hoveredTorrent = nil;
-    self.hoveringData.statusText = nil;
+    self.hoveringData.hoveredButton = TorrentCellHoveredButtonNone;
 
-    [self updateStatusTextForTorrent:previousHoveredTorrent];
+    [self updateCellForTorrent:previousHoveredTorrent];
 }
 
 - (void)groupCellDidClicked:(GroupCell*)cell

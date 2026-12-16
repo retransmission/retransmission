@@ -14,10 +14,10 @@
 
 #include <libtransmission/quark.h>
 
-#include "Prefs.h"
-#include "RpcClient.h"
-#include "Session.h"
+#include <libtransmission-app/prefs.h>
+#include <libtransmission-app/session.h>
 #include "SessionDialog.h"
+#include "Toolkit.h"
 
 #include "qt-test-fixtures.h"
 
@@ -38,44 +38,31 @@ private slots:
     void acceptingSwitchesToTheSourceItShows();
 };
 
-template<typename T>
-[[nodiscard]] T* child(QWidget const& parent, char const* const name)
-{
-    return parent.findChild<T*>(QString::fromUtf8(name));
-}
-
 void SessionDialogTest::okNeedsAHostForARemoteSession()
 {
     auto dir = QTemporaryDir{};
     QVERIFY(dir.isValid());
-    auto prefs = Prefs{ dir.path() };
-    auto rpc = RpcClient{};
-    auto session = Session{ dir.path(), prefs, rpc };
+    auto prefs = tr::app::Prefs{ dir.path().toStdString() };
+    auto toolkit = QtToolkit{};
+    auto session = tr::app::Session{ dir.path().toStdString(), prefs, toolkit };
 
     auto dialog = SessionDialog{ session, prefs };
-    auto* const remote = child<QRadioButton>(dialog, "remoteSessionRadio");
-    auto* const host = child<QLineEdit>(dialog, "hostEdit");
-    auto* const buttons = child<QDialogButtonBox>(dialog, "dialogButtons");
-    QVERIFY(remote != nullptr && host != nullptr && buttons != nullptr);
-    if (remote == nullptr || host == nullptr || buttons == nullptr) {
-        return;
-    }
-
-    auto const* const ok = buttons->button(QDialogButtonBox::Ok);
+    auto& host = child<QLineEdit>(dialog, QStringLiteral("hostEdit"));
+    auto const* const ok = child<QDialogButtonBox>(dialog, QStringLiteral("dialogButtons")).button(QDialogButtonBox::Ok);
     QVERIFY(ok != nullptr);
     if (ok == nullptr) {
         return;
     }
 
-    host->clear();
+    host.clear();
     QVERIFY(ok->isEnabled()); // a local session uses no host
-    QVERIFY(!host->isEnabled());
+    QVERIFY(!host.isEnabled());
 
-    remote->click();
-    QVERIFY(host->isEnabled());
+    child<QRadioButton>(dialog, QStringLiteral("remoteSessionRadio")).click();
+    QVERIFY(host.isEnabled());
     QVERIFY(!ok->isEnabled());
 
-    QTest::keyClicks(host, QStringLiteral("example.com"));
+    QTest::keyClicks(&host, QStringLiteral("example.com"));
     QVERIFY(ok->isEnabled());
 }
 
@@ -83,29 +70,21 @@ void SessionDialogTest::acceptingSwitchesToTheSourceItShows()
 {
     auto dir = QTemporaryDir{};
     QVERIFY(dir.isValid());
-    auto prefs = Prefs{ dir.path() };
-    auto rpc = RpcClient{};
-    auto session = Session{ dir.path(), prefs, rpc };
+    auto prefs = tr::app::Prefs{ dir.path().toStdString() };
+    auto toolkit = QtToolkit{};
+    auto session = tr::app::Session{ dir.path().toStdString(), prefs, toolkit };
 
     auto dialog = SessionDialog{ session, prefs };
-    auto* const remote = child<QRadioButton>(dialog, "remoteSessionRadio");
-    auto* const host = child<QLineEdit>(dialog, "hostEdit");
-    auto* const https = child<QCheckBox>(dialog, "httpsCheck");
-    QVERIFY(remote != nullptr && host != nullptr && https != nullptr);
-    if (remote == nullptr || host == nullptr || https == nullptr) {
-        return;
-    }
+    child<QRadioButton>(dialog, QStringLiteral("remoteSessionRadio")).click();
+    child<QLineEdit>(dialog, QStringLiteral("hostEdit")).setText(QStringLiteral("127.0.0.1"));
+    child<QCheckBox>(dialog, QStringLiteral("httpsCheck")).click();
 
-    remote->click();
-    host->setText(QStringLiteral("example.com"));
-    https->click();
-
-    // starting a remote session sends nothing, so no daemon needs to be listening
+    // no daemon needs to be listening: starting a remote session doesn't wait for a reply
     dialog.accept();
 
     QVERIFY(prefs.get<bool>(TR_KEY_remote_session_enabled));
     QVERIFY(prefs.get<bool>(TR_KEY_remote_session_https));
-    QCOMPARE(session.remote_url(), std::string{ "https://example.com:9091/transmission/rpc" });
+    QCOMPARE(session.remote_url(), std::string{ "https://127.0.0.1:9091/transmission/rpc" });
 }
 
 } // namespace

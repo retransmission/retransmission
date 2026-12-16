@@ -88,7 +88,6 @@ private:
         }
     }
 
-    // fetches the icons of the sites of `tor`'s trackers
     void fetch_sites(Torrent const& tor)
     {
         for (auto const& tracker : tor.tracker_stats()) {
@@ -99,12 +98,10 @@ private:
         }
     }
 
-    // starts fetching the icon of `sitename` from `host`
     void fetch(std::string const& sitename, std::string_view const host, int const port)
     {
         known_.emplace(sitename);
 
-        // ports to try
         auto n_ports = 0;
         auto ports = std::array<int, 2>{};
         ports[n_ports++] = 80;
@@ -135,12 +132,10 @@ private:
 
     void scan_file_cache()
     {
-        // ensure the folders exist
         tr_sys_dir_create(cache_dir_, TR_SYS_DIR_CREATE_PARENTS, 0700);
         tr_sys_dir_create(icons_dir_, TR_SYS_DIR_CREATE_PARENTS, 0700);
 
-        // remember which hosts we've asked for a favicon so that we
-        // don't re-ask them every time we start a new session
+        // sites already asked, so they aren't re-asked every launch
         if (auto ifs = std::ifstream{ scraped_sitenames_filename_ }; ifs.is_open()) {
             auto sitename = std::string{};
             while (std::getline(ifs, sitename)) {
@@ -247,8 +242,7 @@ private:
     std::set<std::string, std::less<>> on_disk_; // the sites with an icon file
 
     std::map<std::string /*sitename*/, size_t /*n_unanswered*/, std::less<>> in_flight_;
-    // Fetches wait here for a free tr_web connection.
-    // Waiting in curl's queue instead would spend their timeout.
+    // fetches wait here for a free tr_web connection: in curl's queue they would spend their timeout
     std::deque<WaitingFetch> waiting_http_;
     std::deque<WaitingFetch> waiting_https_;
     size_t n_fetches_ = 0; // in tr_web, including those of answered sites

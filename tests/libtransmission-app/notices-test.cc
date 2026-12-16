@@ -25,7 +25,7 @@
 #include "libtransmission-app/session.h"
 #include "libtransmission-app/torrent-list.h"
 
-#include "mock-rpc-server.h"
+#include "mock-rpc-session-test.h"
 #include "test-fixtures.h"
 #include "torrent-get-helpers.h"
 
@@ -182,12 +182,13 @@ TEST_F(AppNoticesTest, openGivesThePathOfTheTorrentItNames)
         tr::app::run_notice_action(session_, completed({ 2 }).front().action_key));
 }
 
-// e.g. after a reconnect to a daemon that restarted and numbered its torrents anew
+// e.g. after a daemon restarted and numbered its torrents anew
 TEST_F(AppNoticesTest, anActionDoesNothingOnceItsTorrentIsGone)
 {
     auto const key = completed({ 1 }).front().action_key;
 
-    // another torrent takes over the id
+    // another torrent takes over the id, in the list the Session fetches anew
+    session_.torrents().clear();
     session_.torrents().update(
         make_args(make_list(make_row(1, kv(TR_KEY_name, "delta"sv), kv(TR_KEY_hash_string, hash_of(4))))),
         TorrentList::Coverage::Complete,

@@ -14,7 +14,11 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
+
+#include <libtransmission/types.h> // tr_file_index_t, tr_priority_t
+#include <libtransmission/values.h>
 
 #include "libtransmission-app/file-tree.h"
 #include "libtransmission-app/open-path.h"
@@ -93,20 +97,19 @@ bool FileTree::has_rows_of(FileTree const& that) const noexcept
            });
 }
 
-std::optional<FileTree::Changes> FileTree::update(std::span<TorrentFile const> const files, bool const hold_choices)
+std::variant<FileTree::Changes, FileTree> FileTree::update(std::span<TorrentFile const> const files, bool const hold_choices)
 {
     if (std::size(files) != std::size(files_)) {
-        return {};
+        return FileTree{ { std::begin(files), std::end(files) } };
     }
 
     auto changes = Changes{};
 
-    // a build places each row by its names alone, so new names in the same
-    // places keep every row
+    // a build places each row by its names alone, so new names in the same places keep every row
     if (!std::ranges::equal(files, files_, {}, &TorrentFile::name, &TorrentFile::name)) {
         auto fresh = FileTree{ { std::begin(files), std::end(files) } };
         if (!has_rows_of(fresh)) {
-            return {};
+            return fresh;
         }
 
         for (Id id = 0, n = static_cast<Id>(size()); id < n; ++id) {
@@ -200,7 +203,8 @@ PathKind FileTree::path_kind(Id const id) const
         return PathKind::Folder;
     }
 
-    return node.progress().is_complete() ? PathKind::CompleteFile : PathKind::File;
+    auto const progress = node.progress();
+    return progress && progress->is_complete() ? PathKind::CompleteFile : PathKind::File;
 }
 
 std::vector<tr_file_index_t> FileTree::files_under(std::span<Id const> const rows) const
@@ -269,6 +273,21 @@ FileTree::Edit FileTree::set_priority(std::span<tr_file_index_t const> const fil
     }
 
     return edit;
+}
+
+FileTree::Click FileTree::click(Id const row, std::span<Id const> const selection) const
+{
+    if (!has_row(row)) {
+        return {};
+    }
+
+    auto const& node = nodes_[row];
+    auto const is_selected = std::ranges::find(selection, row) != std::end(selection);
+    return {
+        .files = files_under(is_selected ? selection : std::span{ &row, 1U }),
+        .wanted = toggled_wanted(node.wanted),
+        .priority = next_priority(node.priority),
+    };
 }
 
 } // namespace tr::app

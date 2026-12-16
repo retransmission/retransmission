@@ -88,8 +88,6 @@ QVariant TorrentModel::data(QModelIndex const& index, int const role) const
     }
 }
 
-// ---
-
 void TorrentModel::onRowsInserting(size_t const row, size_t const count)
 {
     beginInsertRows(QModelIndex{}, static_cast<int>(row), static_cast<int>(row + count - 1U));
@@ -117,14 +115,9 @@ void TorrentModel::onChanged(TorrentList::Changes const& changes)
 {
     // Drop every stale conversion before the first dataChanged(): a sort
     // triggered by one span compares its rows against the others.
-    // `changed` is in row order, and the rows are in id order, so `ids` ascends.
-    auto ids = TorrentList::Ids{};
-    ids.reserve(std::size(changes.changed));
     auto data_rows = std::vector<size_t>{};
     data_rows.reserve(std::size(changes.changed));
     for (auto const& change : changes.changed) {
-        ids.push_back(change.id);
-
         if ((change.fields & data_fields_).any()) {
             data_rows.push_back(change.row);
         }
@@ -154,8 +147,4 @@ void TorrentModel::onChanged(TorrentList::Changes const& changes)
     // A sorting proxy placed each new row among the old rows before those
     // moved, so have it place the new rows again now that they have.
     emit_spans(changes.inserted);
-
-    if (!std::empty(ids)) {
-        emit torrentsChanged(ids, changes.changed_fields);
-    }
 }

@@ -13,16 +13,9 @@ class IconToolButton : public QToolButton
 
 public:
     explicit IconToolButton(QWidget* parent = nullptr);
-    ~IconToolButton() override = default;
-    IconToolButton(IconToolButton&&) = delete;
-    IconToolButton(IconToolButton const&) = delete;
-    IconToolButton& operator=(IconToolButton&&) = delete;
-    IconToolButton& operator=(IconToolButton const&) = delete;
 
-    // QWidget
     [[nodiscard]] QSize sizeHint() const override;
 
 protected:
-    // QWidget
     void paintEvent(QPaintEvent* event) override;
 };

@@ -11,6 +11,7 @@ target_sources(libtransmission-app-test
 		dbus-peer-record-test.cc
 		duration-test.cc
 		favicon-cache-test.cc
+		file-tree-controller-test.cc
 		file-tree-test.cc
 		filter-counts-test.cc
 		free-space-test.cc
@@ -18,6 +19,7 @@ target_sources(libtransmission-app-test
 		keyed-rows-test.cc
 		limit-menu-test.cc
 		mock-rpc-server.h
+		mock-rpc-session-test.h
 		notices-test.cc
 		open-path-test.cc
 		option-field-test.cc
@@ -52,7 +54,8 @@ target_sources(libtransmission-app-test
 		uniform-value-test.cc
 		units-test.cc
 		watch-dir-test.cc
-		window-presence-test.cc)
+		window-presence-test.cc
+		window-refresh-test.cc)
 
 set_property(
 	TARGET libtransmission-app-test

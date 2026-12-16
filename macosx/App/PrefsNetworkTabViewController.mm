@@ -5,6 +5,7 @@
 #include <libtransmission/string-utils.h>
 #include <libtransmission/transmission.h>
 
+#import "NSImageAdditions.h"
 #import "PrefsNetworkTabViewController.h"
 #import "Controller.h"
 #import "PrefsUI.h"
@@ -523,15 +524,15 @@ static NSString* TRDisplayableSessionBindInterface(NSString* bindInterface)
     switch (self.fPortChecker.status) {
     case PortStatusOpen:
         self.fPortStatusField.stringValue = NSLocalizedString(@"Port is open", "Preferences -> Network -> port status");
-        self.fPortStatusImage.image = [NSImage imageNamed:NSImageNameStatusAvailable];
+        self.fPortStatusImage.image = [NSImage re_symbolNamed:@"circle.fill" color:[NSColor systemGreenColor]];
         break;
     case PortStatusClosed:
         self.fPortStatusField.stringValue = NSLocalizedString(@"Port is closed", "Preferences -> Network -> port status");
-        self.fPortStatusImage.image = [NSImage imageNamed:NSImageNameStatusUnavailable];
+        self.fPortStatusImage.image = [NSImage re_symbolNamed:@"circle.fill" color:[NSColor systemRedColor]];
         break;
     case PortStatusError:
         self.fPortStatusField.stringValue = NSLocalizedString(@"Port check site is down", "Preferences -> Network -> port status");
-        self.fPortStatusImage.image = [NSImage imageNamed:NSImageNameStatusPartiallyAvailable];
+        self.fPortStatusImage.image = [NSImage re_symbolNamed:@"circle.fill" color:[NSColor systemYellowColor]];
         break;
     case PortStatusChecking:
         break;

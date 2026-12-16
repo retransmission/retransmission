@@ -4,9 +4,6 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
-#if defined(_WIN32) && defined(WITH_OPENSSL)
-#include <array>
-#endif
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -23,8 +20,6 @@
 #include <utility>
 
 #ifdef _WIN32
-#include <windows.h>
-#include <wincrypt.h>
 #include <ws2tcpip.h>
 #else
 #include <sys/socket.h> // setsockopt, SOL_SOCKET, SO_RC...
@@ -36,28 +31,6 @@
 
 #include <small/vector.hpp>
 
-#if defined(_WIN32) && !defined(WITH_OPENSSL)
-#error Windows builds require the OpenSSL crypto backend (WITH_CRYPTO=openssl): \
-    tracker TLS certs are verified against the Windows system certificate store, \
-    which is injected into the OpenSSL trust store by ssl_context_func() below.
-#endif
-
-#if defined(_WIN32) && defined(WITH_OPENSSL)
-// <wincrypt.h> (included above via <windows.h>) defines X509_NAME and several
-// other names as macros that collide with the OpenSSL declarations of the same
-// names. Undefine them before including the OpenSSL headers, as curl does in
-// its own Windows OpenSSL bridge code.
-#undef X509_NAME
-#undef X509_EXTENSIONS
-#undef X509_CERT_PAIR
-#undef PKCS7_ISSUER_AND_SERIAL
-#undef PKCS7_SIGNER_INFO
-#undef OCSP_REQUEST
-#undef OCSP_RESPONSE
-#include <openssl/ssl.h>
-#include <openssl/x509.h>
-#include <openssl/x509_vfy.h>
-#endif
 #include "libtransmission/env.h"
 #include "libtransmission/log.h"
 #include "libtransmission/net.h"
@@ -127,56 +100,22 @@ struct MultiPoolNode {
     std::optional<std::string> bind_interface;
 };
 
-} // namespace curl_helpers
-
-#if defined(_WIN32) && defined(WITH_OPENSSL)
-CURLcode ssl_context_func(CURL* /*curl*/, void* ssl_ctx, void* /*user_data*/)
+// Whether libcurl was built with both a default CURLOPT_CAINFO and a default CURLOPT_CAPATH
+[[nodiscard]] bool has_default_ca_file_and_path() noexcept
 {
-    auto* const cert_store = SSL_CTX_get_cert_store(static_cast<SSL_CTX*>(ssl_ctx));
-    if (cert_store == nullptr) {
-        return CURLE_OK;
-    }
-
-    curl_version_info_data const* const curl_ver = curl_version_info(CURLVERSION_NOW);
-    if (curl_ver->age >= 0 && std::string_view{ curl_ver->ssl_version }.starts_with("Schannel"sv)) {
-        return CURLE_OK;
-    }
-
-    static auto constexpr SysStoreNames = std::to_array<LPCWSTR>({
-        L"CA",
-        L"ROOT",
-    });
-
-    for (auto& sys_store_name : SysStoreNames) {
-        auto* const sys_cert_store = CertOpenSystemStoreW(0, sys_store_name);
-        if (sys_cert_store == nullptr) {
-            continue;
-        }
-
-        PCCERT_CONTEXT sys_cert = nullptr;
-
-        while (true) {
-            sys_cert = CertFindCertificateInStore(sys_cert_store, X509_ASN_ENCODING, 0, CERT_FIND_ANY, nullptr, sys_cert);
-            if (sys_cert == nullptr) {
-                break;
-            }
-
-            unsigned char const* der = sys_cert->pbCertEncoded;
-            X509* const cert = d2i_X509(nullptr, &der, static_cast<long>(sys_cert->cbCertEncoded));
-            if (cert == nullptr) {
-                continue;
-            }
-
-            (void)X509_STORE_add_cert(cert_store, cert);
-            X509_free(cert);
-        }
-
-        CertCloseStore(sys_cert_store, 0);
-    }
-
-    return CURLE_OK;
-}
+#if LIBCURL_VERSION_NUM >= 0x075400 /* 7.84.0 */
+    // CURLINFO_CAINFO and CURLINFO_CAPATH report the build's defaults, whatever the handle's options
+    auto const easy = easy_unique_ptr{ curl_easy_init() };
+    char* file = nullptr;
+    char* path = nullptr;
+    return easy != nullptr && curl_easy_getinfo(easy.get(), CURLINFO_CAINFO, &file) == CURLE_OK && file != nullptr &&
+        curl_easy_getinfo(easy.get(), CURLINFO_CAPATH, &path) == CURLE_OK && path != nullptr;
+#else
+    return false;
 #endif
+}
+
+} // namespace curl_helpers
 } // namespace
 
 // ---
@@ -547,6 +486,9 @@ public:
     static auto constexpr MaxRedirects = long{ 10 };
     static auto constexpr MaxCachedConnections = static_cast<long>(MaxTotalConnections);
     static auto constexpr MaxlifetimeConn = long{ 24 * 60 * 60 }; // default since curl 8.17.0, disabled by default before
+#ifdef _WIN32
+    static long constexpr NativeCa = CURLSSLOPT_NATIVE_CA; // int before curl 8.15, long from 8.15 on
+#endif
 
     bool const curl_verbose = tr_env_key_exists("TR_CURL_VERBOSE");
     bool const curl_ssl_verify = !tr_env_key_exists("TR_CURL_SSL_NO_VERIFY");
@@ -554,6 +496,7 @@ public:
     bool const curl_avoid_http2 = check_curl_gh10936() || check_curl_gh6312(); // both related to curl http2 bugs
     bool const curl_avoid_http2_uploads = check_curl_cve_2026_92392(); // curl http2 bug that only affects uploads
     bool const curl_dont_limit_range_requests = check_curl_gh14899();
+    bool const curl_has_default_ca_file_and_path = curl_helpers::has_default_ca_file_and_path();
 
     Mediator& mediator;
 
@@ -750,8 +693,17 @@ public:
         } else if (!std::empty(curl_ca_bundle)) {
             (void)curl_easy_setopt(e, CURLOPT_CAINFO, curl_ca_bundle.c_str());
         } else {
-#if defined(_WIN32) && defined(WITH_OPENSSL)
-            (void)curl_easy_setopt(e, CURLOPT_SSL_CTX_FUNCTION, ssl_context_func);
+            // libcurl skips its CA cache when a CA path is set (GnuTLS and wolfSSL, or OpenSSL in libcurl before 8.23),
+            // so every new connection would reload the CA file. Trust the built-in CA file alone:
+            // Debian and Ubuntu default to both, and update-ca-certificates writes the same CAs to each.
+            if (curl_has_default_ca_file_and_path) {
+                (void)curl_easy_setopt(e, CURLOPT_CAPATH, nullptr);
+            }
+
+#ifdef _WIN32
+            // Windows keeps its CAs in the system cert stores, which TLS backends such as OpenSSL do not read unasked.
+            // Not set on other platforms: libcurl never caches a CA store built with CURLSSLOPT_NATIVE_CA.
+            (void)curl_easy_setopt(e, CURLOPT_SSL_OPTIONS, NativeCa);
 #endif
         }
 
@@ -760,6 +712,15 @@ public:
             (void)curl_easy_setopt(e, CURLOPT_PROXY_SSL_VERIFYPEER, 0L);
         } else if (!std::empty(curl_ca_bundle)) {
             (void)curl_easy_setopt(e, CURLOPT_PROXY_CAINFO, curl_ca_bundle.c_str());
+        } else {
+            // HTTPS proxies trust the same CAs as servers above
+            if (curl_has_default_ca_file_and_path) {
+                (void)curl_easy_setopt(e, CURLOPT_PROXY_CAPATH, nullptr);
+            }
+
+#ifdef _WIN32
+            (void)curl_easy_setopt(e, CURLOPT_PROXY_SSL_OPTIONS, NativeCa);
+#endif
         }
 
         if (auto const& ua = user_agent; !std::empty(ua)) {

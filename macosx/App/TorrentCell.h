@@ -9,7 +9,12 @@
 @class TorrentCellControlButton;
 @class TorrentCellRevealButton;
 @class ProgressBarView;
+@class TorrentCellViewModel;
+
 @interface TorrentCell : NSTableCellView
+
+@property(nonatomic, readonly) TorrentCellViewModel* viewModel;
+- (void)configureWithViewModel:(TorrentCellViewModel*)viewModel;
 
 @property(nonatomic) TorrentCellActionButton* fActionButton;
 @property(nonatomic) TorrentCellControlButton* fControlButton;

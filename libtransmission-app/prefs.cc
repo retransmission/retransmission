@@ -54,16 +54,13 @@ Prefs::Prefs(std::string_view const config_dir)
 
 void Prefs::save(std::string_view const config_dir, std::optional<tr::Settings> const& local_session_settings) const
 {
-    // save the app settings.
     auto settings = tr::serializer::save(app_prefs_);
 
-    // if a local session exists, save its settings.
     if (local_session_settings) {
         settings.merge(*local_session_settings);
     }
 
-    // ensure we have all the settings we need.
-    // eg if we're connected to a remote session, `settings` doesn't have session settings yet.
+    // e.g. connected to a remote session, `settings` has no session settings yet
     settings.merge(get_fallback_settings(config_dir));
 
     remove_transient_keys(settings);

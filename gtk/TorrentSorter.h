@@ -19,8 +19,7 @@ namespace tr::app
 class Prefs;
 } // namespace tr::app
 
-// The main window's order: `tr::app::TorrentSorter`, which reads the
-// sort mode and its direction from the prefs.
+// reads the sort mode and its direction from the prefs
 class TorrentSorter : public SorterBase<Torrent>
 {
 public:

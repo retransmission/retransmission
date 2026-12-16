@@ -3,8 +3,8 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
-#include <cstdint>
-#include <iterator> // std::empty()
+#include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -14,59 +14,30 @@
 #include <QString>
 #include <QTest>
 
-#include <libtransmission/transmission.h>
-#include <libtransmission/types.h>
+#include <libtransmission/values.h>
 
 #include <libtransmission-app/app.h>
-#include <libtransmission-app/torrent.h>
+#include <libtransmission-app/file-tree-controller.h>
+#include <libtransmission-app/file-tree.h>
 
 #include "FileTreeModel.h"
+#include "file-tree-fixtures.h"
 #include "qt-test-fixtures.h"
 
-Q_DECLARE_METATYPE(std::vector<tr_file_index_t>)
-Q_DECLARE_METATYPE(tr_priority_t)
+#include "../libtransmission-app/torrent-get-helpers.h"
 
 using namespace std::literals;
 
-using tr::app::TorrentFile;
+using tr::app::FileTree;
+using tr::Values::Percent;
 
 namespace
 {
 
-[[nodiscard]] TorrentFile make_file(std::string_view const name, uint64_t const size, uint64_t const have = 0U)
-{
-    auto file = TorrentFile{};
-    file.name = name;
-    file.size = size;
-    file.have = have;
-    return file;
-}
-
-// bravo/docs/readme.txt, bravo/docs/notes.txt, bravo/video.bin
-[[nodiscard]] std::vector<TorrentFile> make_files()
-{
-    return {
-        make_file("bravo/docs/readme.txt"sv, 100U, 100U),
-        make_file("bravo/docs/notes.txt"sv, 200U, 50U),
-        make_file("bravo/video.bin"sv, 1000U),
-    };
-}
-
-// the row named `name` below `parent`
-[[nodiscard]] QModelIndex child(QAbstractItemModel const& model, QModelIndex const& parent, QString const& name)
-{
-    for (int row = 0, n = model.rowCount(parent); row < n; ++row) {
-        if (auto const index = model.index(row, FileTreeModel::COL_NAME, parent); index.data().toString() == name) {
-            return index;
-        }
-    }
-
-    return {};
-}
-
-// The model, with Qt's own model tester checking its signals
+// The model of a preview's files, with Qt's own model tester checking its signals
 struct Client {
-    FileTreeModel model;
+    tr::app::FileTreeController files;
+    FileTreeModel model{ files };
     QAbstractItemModelTester tester{ &model, QAbstractItemModelTester::FailureReportingMode::QtTest };
 };
 
@@ -78,17 +49,13 @@ private slots:
     static void initTestCase()
     {
         TR_QT_SKIP_UNLESS_SIGNALS_WORK();
-
-        // so that a QSignalSpy can hold the edit signals' arguments
-        qRegisterMetaType<std::vector<tr_file_index_t>>();
-        qRegisterMetaType<tr_priority_t>();
     }
 
     static void showsTheTree()
     {
         Client client;
         auto& model = client.model;
-        model.update(make_files(), false);
+        client.files.set_preview(make_files());
 
         QCOMPARE(model.rowCount(), 1);
         auto const bravo = child(model, {}, QStringLiteral("bravo"));
@@ -103,83 +70,83 @@ private slots:
         QCOMPARE(bravo.siblingAtColumn(FileTreeModel::COL_WANTED).data().toInt(), static_cast<int>(Qt::Checked));
     }
 
-    static void updatesRowsInPlace()
+    static void editsChangeRowsInPlace()
     {
         Client client;
         auto& model = client.model;
-        model.update(make_files(), false);
+        client.files.set_preview(make_files());
 
-        auto const docs = QPersistentModelIndex{
-            child(model, child(model, {}, QStringLiteral("bravo")), QStringLiteral("docs"))
-        };
+        auto const bravo = QPersistentModelIndex{ child(model, {}, QStringLiteral("bravo")) };
+        auto const docs = QPersistentModelIndex{ child(model, bravo, QStringLiteral("docs")) };
         auto const reset = QSignalSpy{ &model, &QAbstractItemModel::modelReset };
         auto const changed = QSignalSpy{ &model, &QAbstractItemModel::dataChanged };
 
-        // a rename relabels the row it names
-        auto files = make_files();
-        files[0].name = "bravo/papers/readme.txt";
-        files[1].name = "bravo/papers/notes.txt";
-        model.update(files, false);
+        auto const rows = std::vector{ FileTreeModel::idOf(docs) };
+        client.files.set_wanted(rows, false);
         QCOMPARE(reset.count(), 0);
-        QCOMPARE(changed.count(), 1);
+        QCOMPARE(changed.count(), 4); // bravo, docs, and the two files below docs
         QVERIFY(docs.isValid());
-        QCOMPARE(docs.data().toString(), QStringLiteral("papers"));
+        auto const bravo_wanted = QModelIndex{ bravo }.siblingAtColumn(FileTreeModel::COL_WANTED);
+        QCOMPARE(bravo_wanted.data().toInt(), static_cast<int>(Qt::PartiallyChecked));
 
-        // other rows need a new tree
-        files.push_back(make_file("bravo/extra.txt"sv, 1U));
-        model.update(files, false);
+        // a new preview replaces every row
+        auto files = make_files();
+        files.push_back(make_torrent_file("bravo/extra.txt"sv, 1U));
+        client.files.set_preview(files);
         QCOMPARE(reset.count(), 1);
+        QVERIFY(!docs.isValid());
         QCOMPARE(model.rowCount(child(model, {}, QStringLiteral("bravo"))), 3);
     }
 
-    static void editsSendTheFilesBelowTheRows()
+    static void aFolderWithNoWantedFilesShowsNoProgress()
     {
         Client client;
         auto& model = client.model;
-        model.update(make_files(), false);
+        auto files = make_files();
+        files[0].wanted = false;
+        files[1].wanted = false;
+        client.files.set_preview(files);
 
         auto const bravo = child(model, {}, QStringLiteral("bravo"));
         auto const docs = child(model, bravo, QStringLiteral("docs"));
         auto const notes = child(model, docs, QStringLiteral("notes.txt"));
-        auto wanted = QSignalSpy{ &model, &FileTreeModel::wantedChanged };
-        auto priority = QSignalSpy{ &model, &FileTreeModel::priorityChanged };
 
-        // a row and one below it toggle as the row above
-        model.twiddleWanted(QModelIndexList{ docs, notes });
-        QCOMPARE(wanted.count(), 1);
-        QCOMPARE(wanted.at(0).at(0).value<std::vector<tr_file_index_t>>(), (std::vector<tr_file_index_t>{ 0U, 1U }));
-        QCOMPARE(wanted.at(0).at(1).toBool(), false);
-        QCOMPARE(bravo.siblingAtColumn(FileTreeModel::COL_WANTED).data().toInt(), static_cast<int>(Qt::PartiallyChecked));
+        auto const docs_progress = docs.siblingAtColumn(FileTreeModel::COL_PROGRESS);
+        QVERIFY(!docs_progress.data().isValid());
+        QVERIFY(!docs_progress.data(FileTreeModel::ProgressRole).isValid());
+        QCOMPARE(docs_progress.data(FileTreeModel::SortRole).toInt(), FileTree::progress_rank(std::nullopt));
 
-        // normal steps to high
-        model.twiddlePriority(QModelIndexList{ bravo });
-        QCOMPARE(priority.count(), 1);
-        QCOMPARE(priority.at(0).at(0).value<std::vector<tr_file_index_t>>(), (std::vector<tr_file_index_t>{ 0U, 1U, 2U }));
-        QCOMPARE(priority.at(0).at(1).value<tr_priority_t>(), TR_PRI_HIGH);
-        QCOMPARE(model.tree().files()[2].priority, TR_PRI_HIGH);
+        // an unwanted file shows its own
+        auto const notes_progress = notes.siblingAtColumn(FileTreeModel::COL_PROGRESS);
+        QVERIFY(notes_progress.data(FileTreeModel::ProgressRole).isValid());
+        QCOMPARE(notes_progress.data(FileTreeModel::SortRole).toInt(), FileTree::progress_rank(Percent{ 50U, 200U }));
     }
 
-    static void editRequestsARenameOfThePath()
+    static void aModelOutlivingItsControllerIsEmpty()
+    {
+        auto files = std::make_unique<tr::app::FileTreeController>();
+        auto model = FileTreeModel{ *files };
+        auto const tester = QAbstractItemModelTester{ &model, QAbstractItemModelTester::FailureReportingMode::QtTest };
+        files->set_preview(make_files());
+        auto const bravo = child(model, {}, QStringLiteral("bravo"));
+        QVERIFY(bravo.isValid());
+
+        files.reset();
+        QCOMPARE(model.rowCount(), 0);
+
+        // e.g. a rename editor's commit while its dialog closes
+        QVERIFY(!model.setData(bravo, QStringLiteral("charlie")));
+    }
+
+    static void aPreviewsNamesAreNotEditable()
     {
         Client client;
         auto& model = client.model;
-        model.update(make_files(), false);
+        client.files.set_preview(make_files());
 
         auto const docs = child(model, child(model, {}, QStringLiteral("bravo")), QStringLiteral("docs"));
-        auto edited = QSignalSpy{ &model, &FileTreeModel::pathEdited };
-        QVERIFY(!model.setData(docs, QStringLiteral("papers")));
-        QCOMPARE(edited.count(), 1);
-        QCOMPARE(edited.at(0).at(0).toString(), QStringLiteral("bravo/docs"));
-        QCOMPARE(edited.at(0).at(1).toString(), QStringLiteral("papers"));
-    }
-
-    static void clearEmptiesTheModel()
-    {
-        Client client;
-        client.model.update(make_files(), false);
-        client.model.clear();
-        QCOMPARE(client.model.rowCount(), 0);
-        QVERIFY(std::empty(client.model.tree().files()));
+        QVERIFY(!model.flags(docs).testFlag(Qt::ItemIsEditable));
+        QVERIFY(model.flags(docs.siblingAtColumn(FileTreeModel::COL_WANTED)).testFlag(Qt::ItemIsUserCheckable));
     }
 };
 

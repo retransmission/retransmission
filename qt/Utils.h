@@ -26,8 +26,6 @@ class QRect;
 class QSpinBox;
 class QWidget;
 
-struct tr_error;
-
 class Utils
 {
     Q_DECLARE_TR_FUNCTIONS(Utils)
@@ -36,10 +34,6 @@ public:
     [[nodiscard]] static QIcon getIconFromIndex(QModelIndex const& index);
 
     [[nodiscard]] static QString qstringFromUtf8(std::string_view str);
-
-    // Moves a file or folder to the trash can, or deletes it when the trash can refuses.
-    // Any thread may call it.
-    static bool trashOrRemove(std::string_view filename, tr_error* error);
 
     // Fills in the {appname} field of an already-translated string, such as one from a .ui file.
     [[nodiscard]] static QString withAppName(QString text);
@@ -76,7 +70,6 @@ public:
     // a window-modal warning on `parent`; `detail` may be empty
     static void showError(QWidget* parent, QString const& text, QString const& detail = {});
 
-    // Limits the spin box to the values that `range` offers.
     template<typename SpinBox, typename T>
     static void setRange(SpinBox* const spin_box, tr::app::OptionRange<T> const& range)
     {

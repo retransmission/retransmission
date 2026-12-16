@@ -4,20 +4,25 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
-#include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple> // std::ignore
+#include <utility>
+#include <variant>
 #include <vector>
 
 #include <gtest/gtest.h>
 
 #include <libtransmission/types.h>
+#include <libtransmission/values.h>
 
 #include "libtransmission-app/file-tree.h"
 #include "libtransmission-app/open-path.h"
 #include "libtransmission-app/torrent.h"
+
+#include "torrent-get-helpers.h"
 
 using namespace std::literals;
 using tr::app::FileTree;
@@ -27,25 +32,6 @@ using Id = FileTree::Id;
 
 namespace
 {
-
-[[nodiscard]] TorrentFile make_file(std::string_view const name, uint64_t const size, uint64_t const have = 0U)
-{
-    auto file = TorrentFile{};
-    file.name = name;
-    file.size = size;
-    file.have = have;
-    return file;
-}
-
-// bravo/docs/readme.txt, bravo/docs/notes.txt, bravo/video.bin
-[[nodiscard]] std::vector<TorrentFile> make_files()
-{
-    return {
-        make_file("bravo/docs/readme.txt"sv, 100U, 100U),
-        make_file("bravo/docs/notes.txt"sv, 200U, 50U),
-        make_file("bravo/video.bin"sv, 1000U),
-    };
-}
 
 // the row named `name` below `parent`
 [[nodiscard]] Id child(FileTree const& tree, Id const parent, std::string_view const name)
@@ -58,6 +44,18 @@ namespace
 
     ADD_FAILURE() << "no row " << name;
     return FileTree::Root;
+}
+
+// the alternative of `tree.update()`'s result that holds a `T`, if it does
+template<typename T>
+[[nodiscard]] std::optional<T> update(FileTree& tree, std::span<TorrentFile const> const files, bool const hold)
+{
+    auto result = tree.update(files, hold);
+    if (auto* const that = std::get_if<T>(&result); that != nullptr) {
+        return std::move(*that);
+    }
+
+    return {};
 }
 
 } // namespace
@@ -74,6 +72,9 @@ TEST(FileTreeTest, buildsFoldersFromNames)
     auto const video = child(tree, bravo, "video.bin"sv);
 
     EXPECT_EQ(6U, tree.size());
+    EXPECT_FALSE(tree.has_row(FileTree::Root));
+    EXPECT_TRUE(tree.has_row(video));
+    EXPECT_FALSE(tree.has_row(6U));
     EXPECT_TRUE(tree.node(bravo).is_folder());
     EXPECT_TRUE(tree.node(docs).is_folder());
     EXPECT_EQ(0U, tree.node(readme).file);
@@ -98,18 +99,18 @@ TEST(FileTreeTest, emptyTreeHasOnlyRoot)
 TEST(FileTreeTest, skipsNamelessFiles)
 {
     // the session can send a torrent's file sizes before their names
-    auto const nameless = FileTree{ { make_file(""sv, 10U), make_file(""sv, 20U) } };
+    auto const nameless = FileTree{ { make_torrent_file(""sv, 10U), make_torrent_file(""sv, 20U) } };
     EXPECT_EQ(1U, nameless.size());
     EXPECT_EQ(2U, std::size(nameless.files()));
 
-    auto const mixed = FileTree{ { make_file(""sv, 10U), make_file("one.txt"sv, 20U) } };
+    auto const mixed = FileTree{ { make_torrent_file(""sv, 10U), make_torrent_file("one.txt"sv, 20U) } };
     ASSERT_EQ(2U, mixed.size());
     EXPECT_EQ(1U, mixed.node(child(mixed, FileTree::Root, "one.txt"sv)).file);
 }
 
 TEST(FileTreeTest, keepsAFileApartFromAFolderOfTheSameName)
 {
-    auto const tree = FileTree{ { make_file("a"sv, 1U), make_file("a/b"sv, 2U) } };
+    auto const tree = FileTree{ { make_torrent_file("a"sv, 1U), make_torrent_file("a/b"sv, 2U) } };
 
     auto const& top = tree.node(FileTree::Root).children;
     ASSERT_EQ(2U, std::size(top));
@@ -136,9 +137,42 @@ TEST(FileTreeTest, foldersSumTheirWantedFiles)
     // its folders leave it out
     EXPECT_EQ(100U, tree.node(docs).size);
     EXPECT_EQ(100U, tree.node(docs).have);
-    EXPECT_TRUE(tree.node(docs).progress().is_complete());
+    ASSERT_TRUE(tree.node(docs).progress());
+    EXPECT_TRUE(tree.node(docs).progress()->is_complete());
     EXPECT_EQ(1100U, tree.node(bravo).size);
     EXPECT_EQ(100U, tree.node(bravo).have);
+}
+
+TEST(FileTreeTest, aFolderWithNoWantedFilesHasNoProgress)
+{
+    auto files = make_files();
+    files[0].wanted = false;
+    files[1].wanted = false;
+    files.push_back(make_torrent_file("bravo/empty/a.txt"sv, 0U));
+    auto tree = FileTree{ std::move(files) };
+
+    auto const bravo = child(tree, FileTree::Root, "bravo"sv);
+    auto const docs = child(tree, bravo, "docs"sv);
+    auto const notes = child(tree, docs, "notes.txt"sv);
+    auto const empty = child(tree, bravo, "empty"sv);
+
+    EXPECT_EQ(std::nullopt, tree.node(docs).progress());
+
+    // an unwanted file keeps its own
+    EXPECT_EQ((tr::Values::Percent{ 50U, 200U }), tree.node(notes).progress());
+
+    // a folder with some wanted files counts those
+    EXPECT_EQ((tr::Values::Percent{ 0U, 1000U }), tree.node(bravo).progress());
+
+    // a folder of wanted empty files is complete
+    ASSERT_TRUE(tree.node(empty).progress());
+    EXPECT_TRUE(tree.node(empty).progress()->is_complete());
+
+    // the user's edits count
+    std::ignore = tree.set_wanted(std::vector<tr_file_index_t>{ 3U }, false);
+    EXPECT_EQ(std::nullopt, tree.node(empty).progress());
+    std::ignore = tree.set_wanted(std::vector<tr_file_index_t>{ 1U }, true);
+    EXPECT_EQ((tr::Values::Percent{ 50U, 200U }), tree.node(docs).progress());
 }
 
 TEST(FileTreeTest, foldersShowMixedChoices)
@@ -212,12 +246,12 @@ TEST(FileTreeTest, updateReportsTheRowsThatChanged)
     auto const notes = child(tree, docs, "notes.txt"sv);
 
     auto files = make_files();
-    auto changes = tree.update(files, false);
+    auto changes = update<FileTree::Changes>(tree, files, false);
     ASSERT_TRUE(changes);
     EXPECT_TRUE(std::empty(*changes));
 
     files[1].have = 150U;
-    changes = tree.update(files, false);
+    changes = update<FileTree::Changes>(tree, files, false);
     ASSERT_TRUE(changes);
     EXPECT_TRUE(std::empty(changes->names));
     EXPECT_EQ((std::vector{ bravo, docs, notes }), changes->values);
@@ -235,7 +269,7 @@ TEST(FileTreeTest, updateRelabelsRenamedRows)
     // a file renamed
     auto files = make_files();
     files[1].name = "bravo/docs/zeta.txt";
-    auto changes = tree.update(files, false);
+    auto changes = update<FileTree::Changes>(tree, files, false);
     ASSERT_TRUE(changes);
     EXPECT_EQ(std::vector{ notes }, changes->names);
     EXPECT_TRUE(std::empty(changes->values));
@@ -245,33 +279,45 @@ TEST(FileTreeTest, updateRelabelsRenamedRows)
     // a folder renamed: each file below it has a new name
     files[0].name = "bravo/papers/readme.txt";
     files[1].name = "bravo/papers/zeta.txt";
-    changes = tree.update(files, false);
+    changes = update<FileTree::Changes>(tree, files, false);
     ASSERT_TRUE(changes);
     EXPECT_EQ(std::vector{ docs }, changes->names);
     EXPECT_EQ("bravo/papers/zeta.txt"sv, tree.path(notes));
 }
 
-TEST(FileTreeTest, updateRefusesOtherRows)
+TEST(FileTreeTest, updateHandsBackATreeForOtherRows)
 {
     auto tree = FileTree{ make_files() };
 
+    // the tree that `files` needs, which leaves `tree` as it was
+    auto const fresh = [&tree](std::vector<TorrentFile> const& files) {
+        return update<FileTree>(tree, files, false);
+    };
+
     auto deeper = make_files();
     deeper[2].name = "bravo/media/video.bin";
-    EXPECT_EQ(std::nullopt, tree.update(deeper, false));
+    auto const deeper_tree = fresh(deeper);
+    ASSERT_TRUE(deeper_tree);
+    EXPECT_EQ("bravo/media/video.bin"sv, deeper_tree->files()[2].name);
+    EXPECT_EQ(2U, std::size(deeper_tree->node(child(*deeper_tree, FileTree::Root, "bravo"sv)).children));
 
     auto split = make_files();
     split[1].name = "bravo/papers/notes.txt";
-    EXPECT_EQ(std::nullopt, tree.update(split, false));
+    EXPECT_TRUE(fresh(split));
 
     auto more = make_files();
-    more.push_back(make_file("bravo/extra.txt"sv, 1U));
-    EXPECT_EQ(std::nullopt, tree.update(more, false));
+    more.push_back(make_torrent_file("bravo/extra.txt"sv, 1U));
+    auto const more_tree = fresh(more);
+    ASSERT_TRUE(more_tree);
+    EXPECT_EQ(4U, std::size(more_tree->files()));
 
     auto unnamed = make_files();
     for (auto& file : unnamed) {
         file.name.clear();
     }
-    EXPECT_EQ(std::nullopt, tree.update(unnamed, false));
+    auto const unnamed_tree = fresh(unnamed);
+    ASSERT_TRUE(unnamed_tree);
+    EXPECT_EQ(1U, unnamed_tree->size());
 
     // nothing changed
     auto const expected = make_files();
@@ -292,12 +338,12 @@ TEST(FileTreeTest, updateCanHoldTheUsersChoices)
     // a fetch sent before the edit carries the old choices
     auto files = make_files();
     files[2].have = 10U;
-    ASSERT_TRUE(tree.update(files, true));
+    ASSERT_TRUE(update<FileTree::Changes>(tree, files, true));
     EXPECT_EQ(std::optional{ false }, tree.node(video).wanted);
     EXPECT_EQ(std::optional{ TR_PRI_LOW }, tree.node(video).priority);
     EXPECT_EQ(10U, tree.node(video).have);
 
-    ASSERT_TRUE(tree.update(files, false));
+    ASSERT_TRUE(update<FileTree::Changes>(tree, files, false));
     EXPECT_EQ(std::optional{ true }, tree.node(video).wanted);
     EXPECT_EQ(std::optional{ TR_PRI_NORMAL }, tree.node(video).priority);
 }
@@ -336,6 +382,46 @@ TEST(FileTreeTest, editsChangeTheFilesAndTheirFolders)
     EXPECT_TRUE(std::empty(edit.rows));
 }
 
+TEST(FileTreeTest, aClickOnASelectedRowEditsTheSelection)
+{
+    auto files = make_files();
+    files[2].wanted = false;
+    files[2].priority = TR_PRI_HIGH;
+    auto const tree = FileTree{ std::move(files) };
+
+    auto const bravo = child(tree, FileTree::Root, "bravo"sv);
+    auto const docs = child(tree, bravo, "docs"sv);
+    auto const readme = child(tree, docs, "readme.txt"sv);
+    auto const video = child(tree, bravo, "video.bin"sv);
+    auto const selection = std::vector{ readme, video };
+
+    // the clicked row's next value, for every selected row
+    auto const click = tree.click(readme, selection);
+    EXPECT_EQ((std::vector<tr_file_index_t>{ 0U, 2U }), click.files);
+    EXPECT_FALSE(click.wanted);
+    EXPECT_EQ(TR_PRI_HIGH, click.priority);
+    EXPECT_EQ(TR_PRI_LOW, tree.click(video, selection).priority);
+
+    // a selected folder takes its files along
+    auto const folder = tree.click(docs, std::vector{ docs, video });
+    EXPECT_EQ((std::vector<tr_file_index_t>{ 0U, 1U, 2U }), folder.files);
+    EXPECT_FALSE(folder.wanted);
+
+    // a row outside the selection edits only itself
+    auto const outside = tree.click(video, std::vector{ readme });
+    EXPECT_EQ((std::vector<tr_file_index_t>{ 2U }), outside.files);
+    EXPECT_TRUE(outside.wanted);
+
+    // a mixed folder becomes wanted, at normal priority
+    auto const mixed = tree.click(bravo, std::vector{ bravo });
+    EXPECT_TRUE(mixed.wanted);
+    EXPECT_EQ(TR_PRI_NORMAL, mixed.priority);
+
+    // no row, no files
+    EXPECT_TRUE(std::empty(tree.click(FileTree::Root, std::vector{ FileTree::Root }).files));
+    EXPECT_TRUE(std::empty(tree.click(99U, std::vector<Id>{ 99U }).files));
+}
+
 TEST(FileTreeTest, togglesAndCycles)
 {
     EXPECT_FALSE(FileTree::toggled_wanted(true));
@@ -356,4 +442,11 @@ TEST(FileTreeTest, ranksSortMixedRows)
     EXPECT_LT(FileTree::priority_rank(TR_PRI_LOW), FileTree::priority_rank(TR_PRI_NORMAL));
     EXPECT_LT(FileTree::priority_rank(TR_PRI_NORMAL), FileTree::priority_rank(TR_PRI_HIGH));
     EXPECT_LT(FileTree::priority_rank(TR_PRI_HIGH), FileTree::priority_rank(std::nullopt));
+
+    using tr::Values::Percent;
+    EXPECT_LT(FileTree::progress_rank(std::nullopt), FileTree::progress_rank(Percent{ 0U, 10U }));
+    EXPECT_EQ(0, FileTree::progress_rank(Percent{ 0U, 10U }));
+    EXPECT_EQ(5'000, FileTree::progress_rank(Percent{ 1U, 2U }));
+    EXPECT_EQ(9'999, FileTree::progress_rank(Percent{ 99'999U, 100'000U }));
+    EXPECT_EQ(10'000, FileTree::progress_rank(Percent{ 10U, 10U }));
 }

@@ -16,14 +16,8 @@ public:
         : TorrentDelegate{ parent }
     {
     }
-    ~TorrentDelegateMin() override = default;
-    TorrentDelegateMin(TorrentDelegateMin&&) = delete;
-    TorrentDelegateMin(TorrentDelegateMin const&) = delete;
-    TorrentDelegateMin& operator=(TorrentDelegateMin&&) = delete;
-    TorrentDelegateMin& operator=(TorrentDelegateMin const&) = delete;
 
 protected:
-    // TorrentDelegate
     QSize itemSizeHint(QStyleOptionViewItem const& option, Item const& item) const override;
     void drawTorrent(QPainter* painter, QStyleOptionViewItem const& option, Item const& item) const override;
 };

@@ -3,17 +3,12 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
-// Required by libtransmission public headers in this test TU.
-// NOLINTNEXTLINE(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp)
-#define __TRANSMISSION__ // for libtransmission/net.h (via rpc-test-fixtures.h)
-
 #include <algorithm>
 #include <string>
 #include <string_view>
 
 #include <QApplication>
 #include <QDir>
-#include <QElapsedTimer>
 #include <QRegularExpression>
 #include <QMessageBox>
 #include <QStringList>
@@ -22,8 +17,11 @@
 #include <libtransmission/transmission.h>
 #include <libtransmission/api-compat.h>
 
-#include "Prefs.h"
-#include "Session.h"
+#include <libtransmission-app/prefs.h>
+#include <libtransmission-app/session.h>
+
+#include "SessionErrors.h"
+#include "Toolkit.h"
 #include "qt-test-fixtures.h"
 #include "rpc-test-fixtures.h"
 
@@ -59,22 +57,6 @@ namespace
     return {};
 }
 
-// Pump the Qt event loop until `pred` is true or we time out. Returning control
-// to the event loop lets RpcClient deliver its queued-connection continuations.
-template<typename Predicate>
-[[nodiscard]] bool waitUntil(Predicate pred, int const timeout_ms = 10000)
-{
-    auto timer = QElapsedTimer{};
-    timer.start();
-    while (!pred()) {
-        if (timer.elapsed() > timeout_ms) {
-            return false;
-        }
-        QTest::qWait(20);
-    }
-    return true;
-}
-
 class SessionTest
     : public QObject
     , SandboxedTest
@@ -99,26 +81,13 @@ private slots:
         QFETCH(Style const, initial_style);
         api_compat::set_default_style(initial_style);
 
-        // setup: the sandbox
-        auto const sandbox_dir = sandboxDir();
-        auto const downloads_dir = QDir{ sandbox_dir }.filePath(QStringLiteral("Downloads"));
-        QDir{}.mkpath(downloads_dir);
-
-        // setup: a loopback RPC server for the session to talk to
-        auto server = MockRpcServer{};
-
-        // setup: make a Prefs that points at the loopback server
-        auto prefs = Prefs{};
-        setRemotePrefs(prefs, server.port());
-        prefs.set(TR_KEY_download_dir, sandbox_dir);
-
-        // setup: make a Session
-        auto rpc = RpcClient{};
-        auto session = Session{ sandbox_dir, prefs, rpc };
-        session.restart();
+        // setup: a Session on a loopback RPC server
+        auto server = OldDaemon{};
+        auto client = TestClient{ sandboxDir(), &server };
+        auto const downloads_dir = QDir{ sandboxDir() }.filePath(QStringLiteral("Downloads"));
 
         // action: changing download-dir posts a "session-set" with the value
-        prefs.set(TR_KEY_download_dir, downloads_dir);
+        client.prefs.set(TR_KEY_download_dir, downloads_dir);
 
         // verify that session_set::download_dir was POSTed
         auto const payload_re = getSessionSetDownloadDirRegEx(initial_style, downloads_dir);
@@ -128,7 +97,7 @@ private slots:
                 return payload_re.match(QString::fromStdString(body)).hasMatch();
             });
         };
-        QVERIFY(waitUntil(has_session_set));
+        QVERIFY(QTest::qWaitFor(has_session_set, 10000));
     }
 
     // Toggling blocklist_updates_enabled (now a session-owned pref) must push a
@@ -138,19 +107,12 @@ private slots:
     {
         api_compat::set_default_style(Style::Tr5);
 
-        auto const sandbox_dir = sandboxDir();
-        auto server = MockRpcServer{};
-
-        auto prefs = Prefs{};
-        setRemotePrefs(prefs, server.port());
-
-        auto rpc = RpcClient{};
-        auto session = Session{ sandbox_dir, prefs, rpc };
-        session.restart();
+        auto server = OldDaemon{};
+        auto client = TestClient{ sandboxDir(), &server };
 
         // toggling the pref is a bare session_set (no follow-up session_get to
         // drain), so just assert it reaches the wire
-        prefs.set(TR_KEY_blocklist_updates_enabled, !prefs.get<bool>(TR_KEY_blocklist_updates_enabled));
+        client.prefs.set(TR_KEY_blocklist_updates_enabled, !client.prefs.get<bool>(TR_KEY_blocklist_updates_enabled));
 
         auto const has_session_set = [&server] {
             auto const bodies = server.request_bodies();
@@ -159,23 +121,24 @@ private slots:
                 return q.contains(QStringLiteral("session_set")) && q.contains(QStringLiteral("blocklist_updates_enabled"));
             });
         };
-        QVERIFY(waitUntil(has_session_set));
+        QVERIFY(QTest::qWaitFor(has_session_set, 10000));
     }
 
     void failed_add_shows_a_message_box()
     {
-        auto prefs = Prefs{};
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto prefs = tr::app::Prefs{};
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
+        auto const errors = SessionErrors{ session };
 
-        // Session's own slot connected first, so it has run by the time this one does.
+        // the boxes' slot connected first, so it has run by the time this one does
         auto reported = false;
         auto const tag = session.torrent_add_report.connect_scoped(
-            [&reported](Session::AddReport const& /*report*/) { reported = true; });
+            [&reported](tr::app::Session::AddReport const& /*report*/) { reported = true; });
 
         // never started, the session fails each request with no round trip
         session.add_torrent(tr::app::AddData{ "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567" });
-        QVERIFY(waitUntil([&reported] { return reported; }));
+        QVERIFY(QTest::qWaitFor([&reported] { return reported; }, 10000));
 
         auto const boxes = QApplication::topLevelWidgets();
         auto const n_boxes = std::ranges::count_if(boxes, [](QWidget const* const widget) {
@@ -187,10 +150,10 @@ private slots:
 
     void failed_add_after_shut_down_shows_no_message_box()
     {
-        class TestSession : public Session
+        class TestSession : public tr::app::Session
         {
         public:
-            using Session::Session;
+            using tr::app::Session::Session;
 
         protected:
             void exit_if_shutdown_hangs() noexcept override
@@ -198,9 +161,10 @@ private slots:
             }
         };
 
-        auto prefs = Prefs{};
-        auto rpc = RpcClient{};
-        auto session = TestSession{ sandboxDir(), prefs, rpc };
+        auto prefs = tr::app::Prefs{};
+        auto toolkit = QtToolkit{};
+        auto session = TestSession{ sandboxDir().toStdString(), prefs, toolkit };
+        auto const errors = SessionErrors{ session };
         session.shut_down();
 
         auto bad_file = tr::app::AddData{};
@@ -222,18 +186,19 @@ private slots:
     // Like duplicates: one box for the batch, with each entry in its details.
     void several_failed_adds_share_a_message_box()
     {
-        auto prefs = Prefs{};
-        auto rpc = RpcClient{};
-        auto session = Session{ sandboxDir(), prefs, rpc };
+        auto prefs = tr::app::Prefs{};
+        auto toolkit = QtToolkit{};
+        auto session = tr::app::Session{ sandboxDir().toStdString(), prefs, toolkit };
+        auto const errors = SessionErrors{ session };
 
         auto reported = false;
         auto const tag = session.torrent_add_report.connect_scoped(
-            [&reported](Session::AddReport const& /*report*/) { reported = true; });
+            [&reported](tr::app::Session::AddReport const& /*report*/) { reported = true; });
 
         // never started, the session fails each request with no round trip
         session.add_torrent(tr::app::AddData{ "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=first" });
         session.add_torrent(tr::app::AddData{ "magnet:?xt=urn:btih:89abcdef0123456789abcdef0123456789abcdef&dn=second" });
-        QVERIFY(waitUntil([&reported] { return reported; }));
+        QVERIFY(QTest::qWaitFor([&reported] { return reported; }, 10000));
 
         auto const widgets = QApplication::topLevelWidgets();
         auto details = QStringList{};

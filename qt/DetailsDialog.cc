@@ -29,7 +29,6 @@
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 
-#include <QtGui/QDesktopServices>
 #include <QtGui/QFont>
 #include <QtGui/QFontMetrics>
 #include <QtGui/QResizeEvent>
@@ -47,10 +46,11 @@
 #include <libtransmission/types.h>
 #include <libtransmission/values.h>
 
-#include <libtransmission-app/open-path.h>
 #include <libtransmission-app/option-field.h>
 #include <libtransmission-app/peer-list.h>
+#include <libtransmission-app/prefs.h>
 #include <libtransmission-app/rpc-client.h>
+#include <libtransmission-app/session.h>
 #include <libtransmission-app/torrent-info.h>
 #include <libtransmission-app/torrent.h>
 #include <libtransmission-app/tracker-edits.h>
@@ -60,8 +60,7 @@
 #include "Formatter.h"
 #include "NativeIcon.h"
 #include "OptionSpinBox.h"
-#include "Prefs.h"
-#include "Session.h"
+#include "SessionErrors.h"
 #include "Speed.h"
 #include "SqueezeLabel.h"
 #include "TorrentDelegate.h"
@@ -76,15 +75,12 @@ using tr::app::PeerFlag;
 using tr::app::PeerListItem;
 using tr::app::Torrent;
 
-// ---
-
 namespace
 {
 
 using tr::app::TrackerTextForm;
 
-// Takes trackers as text: new URLs to add, or a torrent's list to edit. Stays open until
-// the session takes the edit, so a bad line or a refused edit can be fixed.
+// stays open until the session takes the edit, so a bad line or a refused edit can be fixed
 class TrackersDialog : public BaseDialog
 {
     // its words are the details dialog's
@@ -93,7 +89,7 @@ class TrackersDialog : public BaseDialog
 public:
     // Add for `torrents`, or Edit for the one in it. Deletes itself when closed.
     TrackersDialog(
-        Session& session,
+        tr::app::Session& session,
         TrackerTextForm::Mode const mode,
         std::span<tr::app::Torrent const* const> const torrents,
         QWidget* const parent)
@@ -145,6 +141,10 @@ private:
         case TrackerTextForm::Submitted::Unchanged:
             close();
             break;
+
+        case TrackerTextForm::Submitted::NotListed:
+            Utils::showError(this, tr("Couldn't save the tracker list"));
+            break;
         }
     }
 
@@ -153,7 +153,7 @@ private:
         setEnabled(true);
 
         if (error) {
-            Utils::showError(this, tr("Couldn't save the tracker list"), Session::errorText(*error));
+            Utils::showError(this, tr("Couldn't save the tracker list"), SessionErrors::errorText(*error));
         } else {
             close();
         }
@@ -167,7 +167,6 @@ private:
 
 int constexpr DebounceIntervalMSec = 100;
 
-// the peers view's index for `column`
 [[nodiscard]] constexpr int col(PeerColumn const column) noexcept
 {
     return static_cast<int>(column);
@@ -181,8 +180,7 @@ int constexpr DebounceIntervalMSec = 100;
     return std::max(item_width, header_width);
 }
 
-// Updates a widget from the model unless the user is editing it, and
-// without echoing the new value back out through the widget's signals.
+// unless the user is editing it, and without echoing the value back through its signals
 void setIfIdle(QComboBox* const box, int const index)
 {
     if (!box->hasFocus()) {
@@ -200,8 +198,7 @@ void setIfIdle(SpinBox* const spin, tr::app::OptionNumber<typename SpinBox::Valu
     }
 }
 
-// Shows `value`, or partly checked when the torrents differ.
-// A limit check's `spin` is editable only while the check is checked.
+// a limit check's `spin` is editable only while the check is checked
 void setCheck(QCheckBox* const check, std::optional<bool> const value, QWidget* const spin = nullptr)
 {
     auto state = Qt::PartiallyChecked;
@@ -265,7 +262,7 @@ void setCheck(QCheckBox* const check, std::optional<bool> const value, QWidget* 
 // One line per known flag, e.g. "D: Downloading from this peer"
 [[nodiscard]] QString peerFlagsTooltip(std::string_view const flag_str)
 {
-    auto const flags = tr::app::PeerFlags::from_string(flag_str);
+    auto const flags = tr::app::peer_flags(flag_str);
     auto lines = QStringList{};
 
     for (auto const& [flag, letter] : tr::app::PeerFlagLetters) {
@@ -292,9 +289,6 @@ void setCheck(QCheckBox* const check, std::optional<bool> const value, QWidget* 
 
 } // namespace
 
-// ---
-
-// A row in the peers table
 class DetailsDialog::PeerItem : public QTreeWidgetItem
 {
     PeerListItem item_;
@@ -392,12 +386,10 @@ namespace
 }
 } // namespace
 
-// ---
-
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
 int DetailsDialog::prev_tab_index = 0;
 
-DetailsDialog::DetailsDialog(Session& session, Prefs& prefs, QWidget* parent)
+DetailsDialog::DetailsDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* parent)
     : BaseDialog{ parent }
     , session_{ session }
     , prefs_{ prefs }
@@ -420,14 +412,11 @@ DetailsDialog::DetailsDialog(Session& session, Prefs& prefs, QWidget* parent)
         refreshPref(key);
     }
 
-    connect(&prefs_, qOverload<tr_quark>(&Prefs::changed), this, &DetailsDialog::refreshPref);
+    prefs_connection_ = prefs_.observe_changes([this](tr_quark const key) { refreshPref(key); });
     details_changed_connection_ = details_.changed.connect_scoped(
         [this](tr::app::DetailsParts const& parts) { scheduleRefreshUI(parts); });
-    // The ids name torrents in this session only. The torrent list is empty by then,
-    // so closing sends no labels edit.
-    stopped_connection_ = session_.stopped.connect_scoped([this] { close(); });
+    details_ids_connection_ = details_.ids_changed.connect_scoped(&DetailsDialog::resetUI, this);
 
-    // set up the debounce timer
     connect(&ui_debounce_timer_, &QTimer::timeout, this, [this] { refreshUI(std::exchange(pending_parts_, {})); });
     ui_debounce_timer_.setSingleShot(true);
 
@@ -452,15 +441,19 @@ void DetailsDialog::resizeEvent(QResizeEvent* event)
 
 void DetailsDialog::setIds(tr::app::TorrentList::Ids ids)
 {
-    if (!details_.set_ids(std::move(ids), labels_field_, ui_.labelsLineEdit->text().toStdString())) {
-        return;
-    }
+    details_.set_ids(std::move(ids), labels_field_, ui_.labelsLineEdit->text().toStdString());
+}
 
-    ui_.filesView->clear();
+void DetailsDialog::resetUI()
+{
+    // everything redraws now, so nothing is left for the debounce
+    ui_debounce_timer_.stop();
+    pending_parts_ = {};
+
     refreshLabels();
     comment_text_.reset();
 
-    refreshUI(tr::app::DetailsParts::all());
+    refreshUI(tr::app::AllDetailsParts);
 }
 
 void DetailsDialog::refreshPref(tr_quark const key)
@@ -490,8 +483,6 @@ void DetailsDialog::bindPrefCheckBox(QAbstractButton* const check, tr_quark cons
     check->setChecked(prefs_.get<bool>(key));
     connect(check, &QAbstractButton::clicked, this, [this, key](bool const val) { prefs_.set(key, val); });
 }
-
-// ---
 
 void DetailsDialog::showCurrentTab()
 {
@@ -561,10 +552,6 @@ void DetailsDialog::refreshUI(tr::app::DetailsParts const& parts)
     if (parts.contains(DetailsPart::Peers)) {
         refreshPeers(torrents);
     }
-
-    if (parts.contains(DetailsPart::Files)) {
-        refreshFiles();
-    }
 }
 
 void DetailsDialog::refreshOptions(std::vector<Torrent const*> const& torrents)
@@ -611,17 +598,6 @@ void DetailsDialog::refreshPeers(std::vector<Torrent const*> const& torrents)
         [](PeerItem* const row, PeerListItem item) { row->refresh(std::move(item)); },
         [](PeerItem* const row) { delete row; }); // ~QTreeWidgetItem removes it from the view
     ui_.peersView->addTopLevelItems(new_items);
-}
-
-void DetailsDialog::refreshFiles()
-{
-    if (auto const* const tor = details_.single_torrent(); tor != nullptr) {
-        ui_.filesView->setOpenable(tr::app::can_open_path(session_, *tor));
-        ui_.filesView->update(tor->files(), details_.edits_pending());
-    } else {
-        ui_.filesView->setOpenable(false);
-        ui_.filesView->clear();
-    }
 }
 
 void DetailsDialog::refreshTitle(std::vector<Torrent const*> const& torrents)
@@ -673,10 +649,6 @@ void DetailsDialog::refreshInfo(std::vector<Torrent const*> const& torrents)
         ui_.commentTextEdit->setEnabled(false);
         return;
     }
-
-    ///
-    ///  activity section
-    ///
 
     auto const state_string = info->state ? TorrentDelegate::statusText(*info->state) : mixed;
     ui_.stateValueLabel->setText(state_string);
@@ -730,10 +702,6 @@ void DetailsDialog::refreshInfo(std::vector<Torrent const*> const& torrents)
     } else {
         ui_.errorValueLabel->setText(TorrentDelegate::statusText(*error->status));
     }
-
-    ///
-    /// details section
-    ///
 
     ui_.sizeValueLabel->setText(info->size ? sizeString(*info->size) : unknown);
     ui_.hashValueLabel->setText(info->hash ? Utils::qstringFromUtf8(info->hash->sv()) : mixed);
@@ -880,8 +848,6 @@ QString DetailsDialog::lastActivityString(tr::app::TorrentInfo::LastActivity con
     return {};
 }
 
-// ---
-
 void DetailsDialog::initInfoTab()
 {
     int const cbh = QFontMetrics{ ui_.commentTextEdit->font() }.lineSpacing() * 4;
@@ -895,10 +861,7 @@ void DetailsDialog::initInfoTab()
     cr->update();
 }
 
-// ---
-
-// Each seeding limit's spin shows while its combo picks a limit of the torrents' own.
-// A pick shows or hides it at once: the refresh waits for the session to answer the edit.
+// a pick shows or hides the spin at once: the refresh waits for the session to answer the edit
 void DetailsDialog::refreshSeedLimitSpins()
 {
     ui_.ratioSpin->setVisible(ui_.ratioCombo->currentData().toInt() == TR_RATIOLIMIT_SINGLE);
@@ -954,7 +917,7 @@ void DetailsDialog::onTrackersRemoved(std::optional<tr::app::RequestError> const
     refreshTrackerButtons();
 
     if (error) {
-        Utils::showError(this, tr("Couldn't save the tracker list"), Session::errorText(*error));
+        Utils::showError(this, tr("Couldn't save the tracker list"), SessionErrors::errorText(*error));
     }
 }
 
@@ -989,7 +952,6 @@ void DetailsDialog::initOptionsTab()
     cr->addLayout(ui_.peerConnectionsSectionLayout);
     cr->update();
 
-    // each control edits one property of every displayed torrent
     // a click on a partly checked box sets it for every torrent
     auto const bind_check = [this](QCheckBox* const check, tr_quark const key, QWidget* const spin = nullptr) {
         connect(check, &QCheckBox::clicked, this, [this, check, key, spin](bool const val) {
@@ -1032,8 +994,6 @@ void DetailsDialog::initOptionsTab()
     connect(ui_.idleSpin, qOverload<int>(&QSpinBox::valueChanged), this, &DetailsDialog::onIdleLimitChanged);
 }
 
-// ---
-
 void DetailsDialog::initTrackerTab()
 {
     tracker_delegate_ = new TrackerDelegate{ this };
@@ -1060,8 +1020,6 @@ void DetailsDialog::initTrackerTab()
 
     refreshTrackerButtons();
 }
-
-// ---
 
 void DetailsDialog::initPeersTab()
 {
@@ -1090,36 +1048,7 @@ void DetailsDialog::initPeersTab()
     bindPrefCheckBox(ui_.showExtraPeerDetailsCheck, TR_KEY_show_extra_peer_details);
 }
 
-// ---
-
-void DetailsDialog::initFilesTab() const
+void DetailsDialog::initFilesTab()
 {
-    connect(ui_.filesView, &FileTreeView::openRequested, this, &DetailsDialog::onOpenRequested);
-    connect(ui_.filesView, &FileTreeView::pathEdited, this, &DetailsDialog::onPathEdited);
-    connect(ui_.filesView, &FileTreeView::priorityChanged, this, &DetailsDialog::onFilePriorityChanged);
-    connect(ui_.filesView, &FileTreeView::wantedChanged, this, &DetailsDialog::onFileWantedChanged);
-}
-
-void DetailsDialog::onFilePriorityChanged(std::vector<tr_file_index_t> const& files, tr_priority_t const priority)
-{
-    details_.set_files_priority(files, priority);
-}
-
-void DetailsDialog::onFileWantedChanged(std::vector<tr_file_index_t> const& files, bool const wanted)
-{
-    details_.set_files_wanted(files, wanted);
-}
-
-void DetailsDialog::onPathEdited(QString const& old_path, QString const& new_name)
-{
-    session_.rename_torrent_path(details_.ids(), old_path.toStdString(), new_name.toStdString());
-}
-
-void DetailsDialog::onOpenRequested(std::string const& subpath, tr::app::PathKind const kind) const
-{
-    if (auto const* const tor = details_.single_torrent(); tor != nullptr) {
-        if (auto const path = tr::app::open_path(session_, *tor, subpath, kind); path) {
-            QDesktopServices::openUrl(QUrl::fromLocalFile(Utils::qstringFromUtf8(*path)));
-        }
-    }
+    ui_.filesView->setFiles(details_.files());
 }

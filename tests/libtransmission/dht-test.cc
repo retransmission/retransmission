@@ -348,6 +348,11 @@ protected:
             return may_write_config_dir_;
         }
 
+        [[nodiscard]] bool use_default_bootstraps() const override
+        {
+            return false;
+        }
+
         [[nodiscard]] tr::TimerMaker& timer_maker() override
         {
             return mock_timer_maker_;

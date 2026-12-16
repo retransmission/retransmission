@@ -17,15 +17,9 @@
 
 #include <QtCore/QString>
 
-// Translates `source` with the calling class's tr(),
-// then formats it with {fmt} named arguments:
 // TR_FORMAT("Created by {creator}", fmt::arg("creator", creator))
-//
-// A translation whose fields don't fit the arguments is ignored in favor of `source`,
-// because {fmt} is built without exceptions and aborts on a bad format string.
-//
-// lupdate extracts these strings only when run with
-// -tr-function-alias QT_TR_NOOP+=TR_FORMAT,QT_TR_N_NOOP+=TR_FORMAT_N
+// A translation whose fields don't fit falls back to `source`: {fmt} without exceptions aborts on bad formats.
+// lupdate needs -tr-function-alias QT_TR_NOOP+=TR_FORMAT,QT_TR_N_NOOP+=TR_FORMAT_N
 #define TR_FORMAT(source, ...) ::trqt::formatTranslation(tr(source), source, __VA_ARGS__)
 
 // Like TR_FORMAT, with the plural form picked by `n`, an integer of any type.
@@ -92,9 +86,7 @@ struct ArgInfo {
 
 } // namespace format_detail
 
-// Formats `translation` with {fmt} named arguments,
-// or formats `source` if `translation` has a field that doesn't fit them.
-// Named arguments are taken by value: {fmt} registers the names of non-const ones only.
+// falls back to `source` when a field doesn't fit; named arguments by value: {fmt} registers non-const ones' names only
 template<format_detail::NamedArg... Args>
 [[nodiscard]] QString formatTranslation(QString const& translation, char const* source, Args... args)
 {

@@ -24,7 +24,6 @@ public:
         update();
     }
 
-    // QWidget
     [[nodiscard]] QSize sizeHint() const override
     {
         QStyleOptionHeader option;
@@ -36,7 +35,6 @@ public:
     }
 
 protected:
-    // QWidget
     void paintEvent(QPaintEvent* /*event*/) override
     {
         QStyleOptionHeader option;

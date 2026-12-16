@@ -16,10 +16,9 @@
 
 #include <libtransmission-app/session.h>
 
-#include "Session.h"
 #include "Utils.h"
 
-RelocateDialog::RelocateDialog(Session& session, tr::app::TorrentList::Ids ids, QWidget* const parent)
+RelocateDialog::RelocateDialog(tr::app::Session& session, tr::app::TorrentList::Ids ids, QWidget* const parent)
     : BaseDialog{ parent }
     , session_{ session }
     , ids_{ std::move(ids) }
@@ -56,8 +55,12 @@ RelocateDialog::RelocateDialog(Session& session, tr::app::TorrentList::Ids ids, 
     connect(ui_.dialogButtons, &QDialogButtonBox::accepted, this, &RelocateDialog::onSetLocation);
 
     type_changed_connection_ = session_.type_changed.connect_scoped(&RelocateDialog::updateLocality, this);
-    // the ids name torrents in this session only
-    stopped_connection_ = session_.stopped.connect_scoped([this] { close(); });
+    // the ids name torrents in this session's current numbering only
+    auto const close_dialog = [this] {
+        close();
+    };
+    stopped_connection_ = session_.stopped.connect_scoped(close_dialog);
+    renumbered_connection_ = session_.renumbered.connect_scoped(close_dialog);
 }
 
 void RelocateDialog::setLocationWidget(bool const is_local)

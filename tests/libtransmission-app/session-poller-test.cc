@@ -14,6 +14,8 @@
 
 #include <gtest/gtest.h>
 
+#include <sigslot/signal.hpp>
+
 #include <libtransmission/quark.h>
 
 #include "libtransmission-app/prefs.h"
@@ -23,7 +25,7 @@
 #include "libtransmission-app/torrent-keys.h"
 
 #include "../libtransmission/fake-timer.h"
-#include "mock-rpc-server.h"
+#include "mock-rpc-session-test.h"
 #include "test-fixtures.h"
 
 namespace
@@ -65,6 +67,19 @@ using tr::app::TorrentKeySet;
 
 class AppSessionPollerTest : public MockRpcSessionTest
 {
+protected:
+    // fires `signal`, then expects the Session's own poller to fetch everything at once
+    void expect_a_full_fetch_on(sigslot::signal<>& signal)
+    {
+        connect();
+
+        signal();
+
+        auto const bodies = take_bodies(3);
+        EXPECT_TRUE(has_every_key(the_request(bodies, "torrent_get"), TorrentKeySet::MainAll));
+        EXPECT_FALSE(std::empty(the_request(bodies, "session_stats")));
+        EXPECT_FALSE(std::empty(the_request(bodies, "session_get")));
+    }
 };
 
 // A stopped client would only answer each tick with a network error.
@@ -78,40 +93,28 @@ TEST_F(AppSessionPollerTest, aStoppedSessionPausesTheTimerUntilANewSource)
 
     session_.stop();
     EXPECT_FALSE(timer.isRunning());
-    EXPECT_TRUE(poller.is_running());
 
     connect();
     session_.source_changed();
     EXPECT_TRUE(timer.isRunning());
-    std::ignore = take_bodies(3U);
+    // both `session_`'s own poller and `poller` answer `source_changed()`
+    std::ignore = take_bodies(6U);
 }
 
-// Even with the timer off.
 TEST_F(AppSessionPollerTest, aNewSourceFetchesEverything)
 {
-    auto poller = SessionPoller{ session_, timer_maker_, { .tick = 3s, .full_list = 60s } };
-    connect();
-
-    session_.source_changed();
-
-    auto const bodies = take_bodies(3);
-    EXPECT_TRUE(has_every_key(the_request(bodies, "torrent_get"), TorrentKeySet::MainAll));
-    EXPECT_FALSE(std::empty(the_request(bodies, "session_stats")));
-    EXPECT_FALSE(std::empty(the_request(bodies, "session_get")));
-    EXPECT_FALSE(timer_maker_.timers().front()->isRunning());
+    expect_a_full_fetch_on(session_.source_changed);
 }
 
 TEST_F(AppSessionPollerTest, aReconnectFetchesEverything)
 {
-    auto poller = SessionPoller{ session_, timer_maker_, { .tick = 3s, .full_list = 60s } };
-    connect();
+    expect_a_full_fetch_on(session_.reconnected);
+}
 
-    session_.reconnected();
-
-    auto const bodies = take_bodies(3);
-    EXPECT_TRUE(has_every_key(the_request(bodies, "torrent_get"), TorrentKeySet::MainAll));
-    EXPECT_FALSE(std::empty(the_request(bodies, "session_stats")));
-    EXPECT_FALSE(std::empty(the_request(bodies, "session_get")));
+// the renumbering cleared the list, so it is fetched whole at once
+TEST_F(AppSessionPollerTest, aRenumberingFetchesEverything)
+{
+    expect_a_full_fetch_on(session_.renumbered);
 }
 
 TEST_F(AppSessionPollerTest, startAndStopDriveOneRepeatingTimer)
@@ -120,11 +123,9 @@ TEST_F(AppSessionPollerTest, startAndStopDriveOneRepeatingTimer)
     ASSERT_EQ(1U, std::size(timer_maker_.timers()));
     auto const& timer = *timer_maker_.timers().front();
     EXPECT_FALSE(timer.isRunning());
-    EXPECT_FALSE(poller.is_running());
 
     poller.start();
     EXPECT_TRUE(timer.isRunning());
-    EXPECT_TRUE(poller.is_running());
     EXPECT_TRUE(timer.is_repeating());
     EXPECT_EQ(3s, timer.interval());
 
@@ -133,7 +134,6 @@ TEST_F(AppSessionPollerTest, startAndStopDriveOneRepeatingTimer)
 
     poller.stop();
     EXPECT_FALSE(timer.isRunning());
-    EXPECT_FALSE(poller.is_running());
 }
 
 TEST_F(AppSessionPollerTest, theFirstTickIsAFullPoll)
@@ -228,7 +228,6 @@ TEST_F(AppSessionPollerTest, refreshNowWhileStoppedLeavesTheTimerAlone)
     EXPECT_EQ(0, timer.startCount());
     EXPECT_EQ(0, timer.stopCount());
     EXPECT_FALSE(timer.isRunning());
-    EXPECT_FALSE(poller.is_running());
 }
 
 TEST_F(AppSessionPollerTest, ticksBeforeTheClientStartsSendNothing)
@@ -237,7 +236,6 @@ TEST_F(AppSessionPollerTest, ticksBeforeTheClientStartsSendNothing)
     poller.start();
     auto updates = 0;
     auto const stats_connection = session_.stats_updated.connect_scoped([&updates] { ++updates; });
-    auto const info_connection = session_.session_updated.connect_scoped([&updates] { ++updates; });
 
     // the client answers each request with a network error, which ends its chain
     timer_maker_.timers().front()->fire();
@@ -245,6 +243,7 @@ TEST_F(AppSessionPollerTest, ticksBeforeTheClientStartsSendNothing)
 
     EXPECT_TRUE(std::empty(server_.request_bodies()));
     EXPECT_EQ(0U, std::size(session_.torrents()));
+    EXPECT_TRUE(std::empty(session_.session_version()));
     EXPECT_EQ(0, updates);
 }
 

@@ -3,77 +3,16 @@
 // License text can be found in the licenses/ folder.
 
 #import "TorrentCellRevealButton.h"
-#import "TorrentTableView.h"
-#import "TorrentCell.h"
-
-@interface TorrentCellRevealButton ()
-@property(nonatomic) NSTrackingArea* fTrackingArea;
-@property(nonatomic, copy) NSString* revealImageString;
-@property(nonatomic, readonly) TorrentTableView* torrentTableView;
-@end
+#import "NSImageAdditions.h"
 
 @implementation TorrentCellRevealButton
-
-- (TorrentTableView*)torrentTableView
-{
-    return self.torrentCell.fTorrentTableView;
-}
 
 - (instancetype)initWithFrame:(NSRect)frameRect
 {
     if (self = [super initWithFrame:frameRect]) {
-        self.revealImageString = @"RevealOff";
-        [self updateImage];
+        self.image = [NSImage re_symbolNamed:@"magnifyingglass" pointSize:15.0 weight:NSFontWeightRegular];
     }
     return self;
-}
-
-- (void)mouseEntered:(NSEvent*)event
-{
-    [super mouseEntered:event];
-    self.revealImageString = @"RevealHover";
-    [self updateImage];
-
-    [self.torrentTableView hoverEventBeganForView:self];
-}
-
-- (void)mouseExited:(NSEvent*)event
-{
-    [super mouseExited:event];
-    self.revealImageString = @"RevealOff";
-    [self updateImage];
-
-    [self.torrentTableView hoverEventEndedForView:self];
-}
-
-- (void)mouseDown:(NSEvent*)event
-{
-    //when filterbar is shown, we need to remove focus otherwise action fails
-    [self.window makeFirstResponder:self.torrentTableView];
-
-    [super mouseDown:event];
-    self.revealImageString = @"RevealOn";
-    [self updateImage];
-}
-
-- (void)updateImage
-{
-    NSImage* revealImage = [NSImage imageNamed:self.revealImageString];
-    self.image = revealImage;
-    self.needsDisplay = YES;
-}
-
-- (void)updateTrackingAreas
-{
-    [super updateTrackingAreas];
-
-    if (self.fTrackingArea != nil) {
-        [self removeTrackingArea:self.fTrackingArea];
-    }
-
-    NSTrackingAreaOptions options = (NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways);
-    self.fTrackingArea = [[NSTrackingArea alloc] initWithRect:self.bounds options:options owner:self userInfo:nil];
-    [self addTrackingArea:self.fTrackingArea];
 }
 
 @end

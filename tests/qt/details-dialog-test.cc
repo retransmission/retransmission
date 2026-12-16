@@ -6,11 +6,21 @@
 #include <cstdint> // int64_t
 #include <ctime>
 #include <memory>
+#include <vector>
 
+#include <QAbstractButton>
+#include <QAbstractItemView>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QLineEdit>
 #include <QObject>
+#include <QPlainTextEdit>
+#include <QPointer>
+#include <QPushButton>
 #include <QString>
 #include <QTemporaryDir>
+#include <QTabWidget>
 #include <QTest>
 #include <QWidget>
 
@@ -20,9 +30,12 @@
 #include <libtransmission-app/torrent-list.h>
 
 #include "DetailsDialog.h"
-#include "Prefs.h"
-#include "RpcClient.h"
-#include "Session.h"
+#include "FileTreeModel.h"
+#include "FileTreeView.h"
+#include <libtransmission-app/prefs.h>
+#include "Toolkit.h"
+#include <libtransmission-app/session.h>
+#include "qt-test-fixtures.h"
 
 #include "../libtransmission-app/torrent-get-helpers.h"
 
@@ -35,71 +48,120 @@ class DetailsDialogTest : public QObject
 private slots:
     void theOptionsTabTakesNoEditsWhileItShowsNoTorrent();
     void pickingARatioLimitShowsItsSpinAtOnce();
+    void closingWithARenameOpenLeavesTheFileTreeAlone();
+    void aTrackerDialogKeepsItsTextWhileItsTorrentIsNotListed();
 
 private:
     // a session that is never started, whose list holds torrent 1
     struct Client {
-        explicit Client(QString const& config_dir)
-            : prefs{ config_dir }
-            , session{ config_dir, prefs, rpc }
+        Client()
+            : prefs{ dir.path().toStdString() }
+            , session{ dir.path().toStdString(), prefs, toolkit }
         {
+            using namespace std::literals;
             session.torrents().update(
-                make_args(make_list(make_row(1, kv(TR_KEY_seed_ratio_mode, int64_t{ TR_RATIOLIMIT_GLOBAL })))),
+                make_args(make_list(make_row(
+                    1,
+                    kv(TR_KEY_name, "alpha"sv),
+                    kv(TR_KEY_hash_string, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"sv),
+                    kv(TR_KEY_seed_ratio_mode, int64_t{ TR_RATIOLIMIT_GLOBAL }),
+                    kv(TR_KEY_files, make_list(make_file_row("alpha/one", 10)))))),
                 tr::app::TorrentList::Coverage::Partial,
                 std::time(nullptr));
         }
 
-        Prefs prefs;
-        RpcClient rpc;
-        Session session;
+        QTemporaryDir dir;
+        tr::app::Prefs prefs;
+        QtToolkit toolkit;
+        tr::app::Session session;
     };
 };
 
 // e.g. once the main window's selection is empty
 void DetailsDialogTest::theOptionsTabTakesNoEditsWhileItShowsNoTorrent()
 {
-    auto dir = QTemporaryDir{};
-    QVERIFY(dir.isValid());
-
-    auto const client = std::make_unique<Client>(dir.path());
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
     auto dialog = DetailsDialog{ client->session, client->prefs };
-    auto const* const tab = dialog.findChild<QWidget*>(QStringLiteral("optionsTab"));
-    QVERIFY(tab != nullptr);
-    if (tab == nullptr) {
-        return;
-    }
+    auto const& tab = child<QWidget>(dialog, QStringLiteral("optionsTab"));
 
     dialog.setIds({ 1 });
-    QVERIFY(tab->isEnabled());
+    QVERIFY(tab.isEnabled());
 
     dialog.setIds({});
-    QVERIFY(!tab->isEnabled());
+    QVERIFY(!tab.isEnabled());
 }
 
 // before the session answers the edit, which refreshes the tab
 void DetailsDialogTest::pickingARatioLimitShowsItsSpinAtOnce()
 {
-    auto dir = QTemporaryDir{};
-    QVERIFY(dir.isValid());
-
-    auto const client = std::make_unique<Client>(dir.path());
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
     auto dialog = DetailsDialog{ client->session, client->prefs };
-    auto* const combo = dialog.findChild<QComboBox*>(QStringLiteral("ratioCombo"));
-    auto const* const spin = dialog.findChild<QWidget*>(QStringLiteral("ratioSpin"));
-    QVERIFY(combo != nullptr);
-    QVERIFY(spin != nullptr);
-    if (combo == nullptr || spin == nullptr) {
-        return;
-    }
+    auto& combo = child<QComboBox>(dialog, QStringLiteral("ratioCombo"));
+    auto const& spin = child<QWidget>(dialog, QStringLiteral("ratioSpin"));
 
     dialog.setIds({ 1 });
-    QVERIFY(spin->isHidden());
+    QVERIFY(spin.isHidden());
 
-    combo->setCurrentIndex(combo->findData(TR_RATIOLIMIT_SINGLE));
-    QVERIFY(!spin->isHidden());
+    combo.setCurrentIndex(combo.findData(TR_RATIOLIMIT_SINGLE));
+    QVERIFY(!spin.isHidden());
 
-    combo->setCurrentIndex(combo->findData(TR_RATIOLIMIT_UNLIMITED));
-    QVERIFY(spin->isHidden());
+    combo.setCurrentIndex(combo.findData(TR_RATIOLIMIT_UNLIMITED));
+    QVERIFY(spin.isHidden());
+}
+
+// The dialog's widgets go after its TorrentDetails, so the file tree must not use the
+// Files tab's controller then, e.g. to commit a rename that closing interrupts.
+void DetailsDialogTest::closingWithARenameOpenLeavesTheFileTreeAlone()
+{
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    auto dialog = std::make_unique<DetailsDialog>(client->session, client->prefs);
+    dialog->setIds({ 1 });
+    child<QTabWidget>(*dialog, QStringLiteral("tabs")).setCurrentWidget(&child<QWidget>(*dialog, QStringLiteral("filesTab")));
+    dialog->show();
+    QVERIFY(QTest::qWaitForWindowExposed(dialog.get()));
+
+    auto& view = child<FileTreeView>(*dialog, QStringLiteral("filesView"));
+    auto const alpha = view.model()->index(0, FileTreeModel::COL_NAME);
+    QVERIFY(alpha.isValid());
+    view.setCurrentIndex(alpha);
+    static_cast<QAbstractItemView&>(view).edit(alpha);
+    QVERIFY(view.findChild<QLineEdit*>() != nullptr);
+
+    // closes the editor and the dialog with it, while shown
+    dialog.reset();
+}
+
+// e.g. while the list is fetched anew after the daemon renumbered its torrents
+void DetailsDialogTest::aTrackerDialogKeepsItsTextWhileItsTorrentIsNotListed()
+{
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    auto dialog = DetailsDialog{ client->session, client->prefs };
+    dialog.setIds({ 1 });
+
+    auto& add_button = child<QAbstractButton>(dialog, QStringLiteral("addTrackerButton"));
+    QTRY_VERIFY(add_button.isEnabled());
+    add_button.click();
+    auto const trackers_dialog = QPointer<QDialog>{ dialog.findChild<QDialog*>(QStringLiteral("TrackersDialog")) };
+    QVERIFY(!trackers_dialog.isNull());
+    QVERIFY(trackers_dialog->isVisible());
+
+    auto const typed = QStringLiteral("https://tracker.example/announce");
+    auto& text = child<QPlainTextEdit>(*trackers_dialog, QStringLiteral("trackerList"));
+    text.setPlainText(typed);
+
+    client->session.torrents().update(
+        make_args({}, std::vector<tr_torrent_id_t>{ 1 }),
+        tr::app::TorrentList::Coverage::Partial,
+        std::time(nullptr));
+    child<QDialogButtonBox>(*trackers_dialog, QStringLiteral("dialogButtons")).button(QDialogButtonBox::Ok)->click();
+
+    QVERIFY(!trackers_dialog.isNull());
+    QVERIFY(trackers_dialog->isVisible());
+    QCOMPARE(text.toPlainText(), typed);
 }
 
 } // namespace

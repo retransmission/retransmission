@@ -84,12 +84,10 @@ void FilterBarComboBox::paintEvent(QPaintEvent* e)
     auto painter = QStylePainter{ this };
     painter.setPen(palette().color(QPalette::Text));
 
-    // draw the combobox frame, focusrect and selected etc.
     QStyleOptionComboBox opt;
     initStyleOption(&opt);
     painter.drawComplexControl(QStyle::CC_ComboBox, opt);
 
-    // draw the icon and text
     QModelIndex const model_index = model()->index(currentIndex(), 0, rootModelIndex());
 
     if (model_index.isValid()) {
@@ -99,7 +97,6 @@ void FilterBarComboBox::paintEvent(QPaintEvent* e)
         QRect rect = s->subControlRect(QStyle::CC_ComboBox, &opt, QStyle::SC_ComboBoxEditField, this);
         rect.adjust(2, 1, -2, -1);
 
-        // draw the icon
         if (auto const icon = Utils::getIconFromIndex(model_index); !icon.isNull()) {
             // QComboBox sets State_Selected while it has focus,
             // but the label beside this icon is drawn in QPalette::Text.
@@ -111,7 +108,6 @@ void FilterBarComboBox::paintEvent(QPaintEvent* e)
             Utils::narrowRect(rect, icon_rect.width() + hmargin, 0, opt.direction);
         }
 
-        // draw the count
         auto text = model_index.data(CountStringRole).toString();
 
         if (!text.isEmpty()) {
@@ -127,7 +123,6 @@ void FilterBarComboBox::paintEvent(QPaintEvent* e)
             painter.setPen(pen);
         }
 
-        // draw the text
         text = model_index.data(Qt::DisplayRole).toString();
         text = painter.fontMetrics().elidedText(text, Qt::ElideRight, rect.width());
         painter.drawText(rect, Qt::AlignLeft | Qt::AlignVCenter, text);

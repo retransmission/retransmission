@@ -40,9 +40,8 @@ constexpr auto MainInfoKeys = std::to_array<tr_quark>({
     TR_KEY_trackers,
 });
 
-// `current_dir` rides with the stats: a finished download leaves the incomplete
-// dir on its own, and `edit_date` misses that move when it lands within the
-// second of the torrent's last edit, e.g. a small torrent's add.
+// `current_dir` rides with the stats: a finished download leaves the incomplete dir,
+// and `edit_date` misses that move within the second of the last edit.
 constexpr auto MainStatsKeys = std::to_array<tr_quark>({
     TR_KEY_checked_bytes,
     TR_KEY_current_dir,
@@ -51,6 +50,7 @@ constexpr auto MainStatsKeys = std::to_array<tr_quark>({
     TR_KEY_error,
     TR_KEY_error_string,
     TR_KEY_eta,
+    TR_KEY_hash_string,
     TR_KEY_have_unchecked,
     TR_KEY_have_valid,
     TR_KEY_id,
@@ -82,6 +82,7 @@ constexpr auto DetailInfoKeys = std::to_array<tr_quark>({
     TR_KEY_creator,
     TR_KEY_date_created,
     TR_KEY_files,
+    TR_KEY_hash_string,
     TR_KEY_id,
     TR_KEY_is_private,
     TR_KEY_labels,
@@ -91,13 +92,11 @@ constexpr auto DetailInfoKeys = std::to_array<tr_quark>({
     TR_KEY_trackers,
 });
 
-// The details dialog's changing fields but its peers and trackers.
-// `edit_date` rides along so a `torrent_set` that edits the metainfo, e.g. labels
-// or trackers, reports `TorrentList::Changes::edited` from its own re-fetch.
-// `labels` and `tracker_list` ride along so such a set shows its result from that
-// re-fetch even when `edit_date` did not move: two edits within a second share a
-// date. The seed ratio keys ride along so the dialog's ratio widgets settle on that
-// re-fetch too, instead of showing the old limit until the next list poll.
+// The details dialog's changing fields but its peers and trackers, plus these, so that a
+// `torrent_set` shows its result from its own re-fetch:
+// - `edit_date`, so a set that edits the metainfo, e.g. labels, reports `TorrentList::Changes::edited`
+// - `labels` and `tracker_list`, for when `edit_date` didn't move: two edits within a second share a date
+// - the seed ratio keys, so the ratio widgets don't show the old limit until the next list poll
 constexpr auto DetailPollKeys = std::to_array<tr_quark>({
     TR_KEY_activity_date,
     TR_KEY_bandwidth_priority,
@@ -109,6 +108,7 @@ constexpr auto DetailPollKeys = std::to_array<tr_quark>({
     TR_KEY_downloaded_ever,
     TR_KEY_edit_date,
     TR_KEY_file_stats,
+    TR_KEY_hash_string,
     TR_KEY_have_unchecked,
     TR_KEY_honors_session_limits,
     TR_KEY_id,
@@ -139,15 +139,15 @@ constexpr auto DetailTrackersKeys = std::to_array<tr_quark>({
 constexpr auto RenameKeys = std::to_array<tr_quark>({
     TR_KEY_file_stats,
     TR_KEY_files,
+    TR_KEY_hash_string,
     TR_KEY_id,
     TR_KEY_name,
     TR_KEY_primary_mime_type,
 });
 // clang-format on
 
-// The sorted union of two sorted unique key arrays. The arrays are template
-// arguments because the result's length must be a constant expression, and a
-// function parameter is never one, even in a consteval function.
+// The sorted union of two sorted unique key arrays. Template arguments, since the result's
+// length must be a constant expression, which a function parameter never is.
 template<auto Lhs, auto Rhs>
 [[nodiscard]] consteval auto merge_keys()
 {
@@ -169,13 +169,13 @@ constexpr auto DetailStatsKeys = merge_keys<DetailPollPeersKeys, DetailPollTrack
 constexpr auto MainAllKeys = merge_keys<MainInfoKeys, MainStatsKeys>();
 constexpr auto DetailAllKeys = merge_keys<DetailInfoKeys, DetailStatsKeys>();
 
-// Sorted, unique, carries `id`, and every other key feeds a `Torrent` member.
+// Sorted, unique, carries `id` and `hash_string`, and every other key feeds a `Torrent` member.
 // `Torrent::Fields` has no `id` entry: the id places the row, it is not a field.
 template<size_t N>
 [[nodiscard]] consteval bool is_valid_key_set(std::array<tr_quark, N> const& keys)
 {
     return std::ranges::is_sorted(keys) && std::ranges::adjacent_find(keys) == std::end(keys) &&
-        std::ranges::binary_search(keys, TR_KEY_id) &&
+        std::ranges::binary_search(keys, TR_KEY_id) && std::ranges::binary_search(keys, TR_KEY_hash_string) &&
         std::ranges::all_of(keys, [](tr_quark const key) { return key == TR_KEY_id || tr::serializer::has_key<Torrent>(key); });
 }
 

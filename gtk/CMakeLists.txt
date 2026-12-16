@@ -17,8 +17,6 @@ target_sources(${TR_NAME}-gtk-lib
         DetailsDialog.h
         Dialogs.cc
         Dialogs.h
-        DirMonitor.cc
-        DirMonitor.h
         DynamicPropertyStore.h
         FileList.cc
         FileList.h
@@ -55,8 +53,6 @@ target_sources(${TR_NAME}-gtk-lib
         RelocateDialog.h
         SessionDialog.cc
         SessionDialog.h
-        Session.cc
-        Session.h
         ShutdownStatus.cc
         ShutdownStatus.h
         SorterBase.h
@@ -69,12 +65,16 @@ target_sources(${TR_NAME}-gtk-lib
         SystemTrayIcon.h
         Timer.cc
         Timer.h
+        Toolkit.cc
+        Toolkit.h
         Torrent.cc
         Torrent.h
         TorrentCellRenderer.cc
         TorrentCellRenderer.h
         TorrentFilter.cc
         TorrentFilter.h
+        TorrentListModel.cc
+        TorrentListModel.h
         TorrentSorter.cc
         TorrentSorter.h
         Utils.cc

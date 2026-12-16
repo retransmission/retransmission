@@ -13,9 +13,7 @@
 
 #include <libtransmission/timer.h>
 
-// A `tr::Timer` over a `QTimer`, for the tr::app classes that take a `tr::TimerMaker`.
-// As with libtransmission's own timer, a new timer is single-shot and `start()` on
-// a running timer does nothing.
+// as with libtransmission's own timer: single-shot when new, and `start()` on a running timer does nothing
 class QtTimer final : public tr::Timer
 {
 public:

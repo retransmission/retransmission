@@ -17,11 +17,11 @@
 #include <vector>
 
 #include "libtransmission/announce-list.h"
+#include "libtransmission/digest.h" // tr_sha1_digest_t
 #include "libtransmission/quark.h"
 #include "libtransmission/types.h" // tr_torrent_id_t
 
 #include "libtransmission-app/prefs.h"
-#include "libtransmission-app/rpc-client.h"
 #include "libtransmission-app/session.h"
 #include "libtransmission-app/torrent-details.h"
 #include "libtransmission-app/torrent-list.h"
@@ -33,9 +33,19 @@ namespace tr::app
 namespace
 {
 
+// A `MainStats`-only row carries `hash_string` before `MainAll` brings `name` and trackers.
+[[nodiscard]] bool has_trackers_loaded(Torrent const& torrent) noexcept
+{
+    return torrent.has_name() || !std::empty(torrent.tracker_list().sv()) || !std::empty(torrent.tracker_stats());
+}
+
 // `torrent`'s trackers as the session last reported them; nullopt if they can't be edited
 [[nodiscard]] std::optional<tr_announce_list> reported_list(Torrent const& torrent)
 {
+    if (!has_trackers_loaded(torrent)) {
+        return {};
+    }
+
     // a torrent with no trackers has an empty list, which the session reports or not
     auto const text = torrent.tracker_list().sv();
     if (std::empty(text) && !std::empty(torrent.tracker_stats())) {
@@ -204,8 +214,6 @@ TrackerActions tracker_actions(
     return actions;
 }
 
-// ---
-
 TrackerEditor::TrackerEditor(Session& session)
     : session_{ session }
     , set_done_connection_{ session.torrent_set_done.connect_scoped(&TrackerEditor::on_set_done, this) }
@@ -245,8 +253,6 @@ void TrackerEditor::on_set_done(Session::Tag const tag, Session::SetResult const
     }
 }
 
-// ---
-
 TrackerTextForm::TrackerTextForm(Session& session, Mode const mode, std::span<Torrent const* const> const torrents)
     : session_{ session }
     , mode_{ mode }
@@ -263,13 +269,25 @@ std::variant<TrackerTextForm::Submitted, tr_announce_list::ParseError> TrackerTe
     auto const& list = session_.torrents();
     auto torrents = std::vector<Torrent const*>{};
     for (auto const& hash : hashes_) {
-        if (auto const* const torrent = list.find(hash); torrent != nullptr) {
-            torrents.push_back(torrent);
+        if (hash == tr_sha1_digest_t{}) {
+            continue;
         }
+
+        auto const* const torrent = list.find(hash);
+        if (torrent == nullptr) {
+            continue;
+        }
+
+        // `plan_tracker_*` or `continue` would silently skip this torrent (or report `NothingNew`/`Unchanged`) instead of waiting.
+        if (!has_trackers_loaded(*torrent)) {
+            return Submitted::NotListed;
+        }
+
+        torrents.push_back(torrent);
     }
 
     if (std::empty(torrents)) {
-        return Submitted::Unchanged;
+        return Submitted::NotListed;
     }
 
     auto edit = mode_ == Mode::Add ? plan_tracker_add(torrents, text) : plan_tracker_replace(*torrents.front(), text);
@@ -283,8 +301,6 @@ std::variant<TrackerTextForm::Submitted, tr_announce_list::ParseError> TrackerTe
 
     return mode_ == Mode::Add ? Submitted::NothingNew : Submitted::Unchanged;
 }
-
-// ---
 
 TrackerRows::TrackerRows(Session& session, TorrentDetails const& details, Prefs const& prefs)
     : session_{ session }

@@ -13,10 +13,10 @@
 namespace tr::app
 {
 
-// The `torrent_get` key sets a client asks for, named for the view that reads them.
 // An `Info` set holds fields only an edit changes, so it is fetched on demand;
 // a `Stats` set holds fields that change on their own, so it is what a poll refreshes.
-// Every set carries `TR_KEY_id`, which `TorrentList` needs to place a row.
+// Every set carries `TR_KEY_id`, which `TorrentList` needs to place a row, and `TR_KEY_hash_string`,
+// which tells it that the session renumbered its torrents.
 enum class TorrentKeySet : uint8_t {
     MainInfo, // the torrent list's fields that only an edit changes
     MainStats, // the torrent list's changing fields: what a poll and a verb re-fetch

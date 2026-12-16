@@ -17,6 +17,8 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -36,6 +38,9 @@
 #include "libtransmission-app/prefs.h"
 #include "libtransmission-app/rpc-client.h"
 #include "libtransmission-app/session.h"
+#include "libtransmission-app/toolkit.h"
+
+#include "../libtransmission/fake-timer.h"
 
 class TransmissionTest : public ::testing::Test
 {
@@ -67,6 +72,37 @@ private:
     std::vector<tr_quark> changed_keys_;
     sigslot::scoped_connection changed_connection_ = observe_changes(
         [this](tr_quark const key) { changed_keys_.push_back(key); });
+};
+
+template<typename... Args>
+struct EmissionValue {
+    using type = std::tuple<std::decay_t<Args>...>;
+};
+
+template<typename Arg>
+struct EmissionValue<Arg> {
+    using type = std::decay_t<Arg>;
+};
+
+// What `signal` fired with, one element per emission: its argument, a tuple of its
+// arguments if it has several, or an empty tuple if it has none.
+template<typename... Args>
+class Emissions : public std::vector<typename EmissionValue<Args...>::type>
+{
+public:
+    explicit Emissions(sigslot::signal<Args...>& signal)
+        : connection_{ signal.connect_scoped([this](Args const&... args) { this->emplace_back(args...); }) }
+    {
+    }
+
+    Emissions(Emissions const&) = delete;
+    Emissions(Emissions&&) = delete;
+    Emissions& operator=(Emissions const&) = delete;
+    Emissions& operator=(Emissions&&) = delete;
+    ~Emissions() = default;
+
+private:
+    sigslot::scoped_connection connection_;
 };
 
 // Creates a unique temporary directory on construction and recursively removes
@@ -308,29 +344,82 @@ private:
     return loop.pump_until_ready(fut);
 }
 
-// A Session whose type a test sets, as a live session learns it from the server
+// A test's toolkit: `run_on_ui_thread` is its UI thread, a timer fires only when the test fires it,
+// no directory can be monitored, and the trash refuses, so a removed file is deleted.
+class TestToolkit : public tr::app::Toolkit
+{
+public:
+    explicit TestToolkit(tr::app::RpcClient::UiThreadFunc run_on_ui_thread = {})
+        : run_on_ui_thread_{ std::move(run_on_ui_thread) }
+    {
+    }
+
+    void run_on_ui_thread(std::function<void()> fn) override
+    {
+        if (run_on_ui_thread_) {
+            run_on_ui_thread_(std::move(fn));
+        }
+    }
+
+    [[nodiscard]] tr::test::FakeTimerMaker& timer_maker() noexcept override
+    {
+        return timer_maker_;
+    }
+
+    [[nodiscard]] std::unique_ptr<tr::app::DirMonitor> monitor_dir(
+        std::string_view /*dirname*/,
+        std::function<void()> /*on_change*/) override
+    {
+        return {};
+    }
+
+    [[nodiscard]] bool trash(std::string_view /*path*/, std::string& why) override
+    {
+        why = "no trash can in tests";
+        return false;
+    }
+
+private:
+    tr::app::RpcClient::UiThreadFunc const run_on_ui_thread_;
+    tr::test::FakeTimerMaker timer_maker_;
+};
+
+// A Session whose type a test sets, as a live session learns it from the server,
+// and whose client a test may drive. Its `shut_down()` leaves the test's process alone.
 class TypedSession : public tr::app::Session
 {
 public:
+    using tr::app::Session::rpc;
     using tr::app::Session::Session;
     using tr::app::Session::set_session_type;
+
+protected:
+    void exit_if_shutdown_hangs() noexcept override
+    {
+    }
 };
 
-// A Session with the client and prefs it needs, declared in the order their
-// lifetimes require: the loop outlives the client, whose late replies call its
-// marshaler, and the client and prefs outlive the Session, which refers to both.
+// A Session with the toolkit and prefs it needs, declared in the order their
+// lifetimes require: the loop outlives the Session's client, whose late replies call
+// its marshaler, and the toolkit and prefs outlive the Session, which refers to both.
 // A fixture derives from it so its tests name the members directly.
-template<typename SessionT = tr::app::Session>
+template<typename SessionT = TypedSession>
 struct SessionUnderTest {
+    explicit SessionUnderTest(std::string config_dir = {})
+        : session_{ std::move(config_dir), prefs_, toolkit_ }
+    {
+    }
+
     UiLoop loop_;
-    tr::app::RpcClient rpc_{ loop_.marshaler() };
+    TestToolkit toolkit_{ loop_.marshaler() };
     tr::app::Prefs prefs_;
-    SessionT session_{ std::string{}, prefs_, rpc_ };
+    SessionT session_;
+    tr::app::RpcClient& rpc_ = session_.rpc();
 };
 
 // A Session whose client talks to an embedded `tr_session`, its replies pumped through `loop_`.
 // Teardown lands every outstanding reply before the client and then the session go away.
-template<typename SessionT = tr::app::Session>
+template<typename SessionT = TypedSession>
 class EmbeddedRpcSessionTest
     : public EmbeddedSessionTest
     , public SessionUnderTest<SessionT>

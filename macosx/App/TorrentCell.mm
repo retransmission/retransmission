@@ -2,6 +2,8 @@
 // It may be used under the MIT (SPDX: MIT) license.
 // License text can be found in the licenses/ folder.
 
+#import "TorrentCellViewModel.h"
+
 #import "TorrentCell.h"
 #import "NSImageAdditions.h"
 #import "ProgressBarView.h"
@@ -39,7 +41,8 @@ static CGFloat const kRevealButtonTrailingOffset = -8.0; // inverted for constra
 static CGFloat const kErrorImageSize = 20.0;
 
 @interface TorrentCell ()
-@property(nonatomic) tr_priority_t priority; // TODO: Add ViewModel.
+@property(nonatomic) TorrentCellViewModel* viewModel;
+@property(nonatomic) tr_priority_t priority;
 @property(nonatomic) NSImageView* errorImageView;
 @end
 
@@ -55,13 +58,38 @@ static CGFloat const kErrorImageSize = 20.0;
     return self;
 }
 
+- (void)configureWithViewModel:(TorrentCellViewModel*)viewModel
+{
+    self.viewModel = viewModel;
+
+    self.fTorrentTitleField.stringValue = viewModel.title;
+    self.fTorrentStatusField.stringValue = viewModel.statusText;
+    self.fIconView.image = viewModel.icon;
+    self.fGroupIndicatorView.image = viewModel.groupIndicatorImage;
+
+    if (!viewModel.isMinimal) {
+        self.fTorrentProgressField.stringValue = viewModel.progressText ?: @"";
+        [self setAnyErrorOrWarning:viewModel.hasErrorOrWarning];
+    }
+
+    self.objectValue = viewModel.torrent;
+
+    [self setTorrentPriority:viewModel.priority];
+
+    self.fControlButton.actionType = viewModel.controlActionType;
+    self.fIconView.hidden = viewModel.isIconHidden;
+
+    self.fControlButton.needsDisplay = YES;
+    self.fRevealButton.needsDisplay = YES;
+}
+
 - (void)configureViews
 {
     auto groupIndicatorView = [[NSImageView alloc] init];
 
     auto iconView = [[NSImageView alloc] init];
     auto errorImageView = [[NSImageView alloc] init];
-    errorImageView.image = [NSImage imageNamed:NSImageNameCaution];
+    errorImageView.image = [NSImage re_multicolorSymbolNamed:@"exclamationmark.triangle.fill"];
 
     auto actionButton = [[TorrentCellActionButton alloc] init];
 
@@ -291,8 +319,6 @@ static CGFloat const kErrorImageSize = 20.0;
         auto tableView = self.fTorrentTableView;
         [view updateWithTorrent:torrent tableView:tableView];
     }
-
-    [self setTorrentPriority:torrent.priority];
 }
 
 - (void)setTorrentPriority:(tr_priority_t)priority
