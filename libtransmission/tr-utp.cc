@@ -189,7 +189,7 @@ std::optional<size_t> tr_utp_route_mtu(
             auto reply = rt_msghdr{};
             std::memcpy(&reply, std::data(buf), sizeof(reply));
             if (reply.rtm_type != RTM_GET || reply.rtm_pid != request.rtm_pid || reply.rtm_seq != request.rtm_seq) {
-                continue; // another process's routing message
+                continue; // not the reply to this request
             }
 
             if (reply.rtm_errno == 0) {
