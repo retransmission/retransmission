@@ -2477,7 +2477,7 @@ void tr_torrent::on_piece_completed(tr_piece_index_t const piece)
     // bookkeeping
     set_needs_completeness_check();
 
-    // If this piece completes any file, invoke the fileCompleted func for it.
+    // Call on_file_completed() for each file this piece completes.
     // This is has_file() without the piece's own blocks, which are all here.
     // The search for a missing block starts just after the piece: when pieces
     // complete in order, the next one is missing, and the search ends there.
