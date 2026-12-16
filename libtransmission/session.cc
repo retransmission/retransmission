@@ -750,13 +750,22 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
 
     if (force || new_settings.disk_write_budget_mib != old_settings.disk_write_budget_mib) {
         local_data.set_retained_bytes(effective_write_budget_bytes() / 2U);
+    }
 
-        // Held writes take budget that requests to peers could use, so a
-        // hold takes at most half of it.
-        static auto constexpr WriteHoldBytes = uint64_t{ 16U } * 1024U * 1024U;
-        auto const half_budget = effective_write_budget_bytes() / 2U;
-        local_data.set_write_hold(
-            { .bytes = std::min(WriteHoldBytes, half_budget), .time = std::chrono::milliseconds{ 1000 } });
+    if (force || new_settings.disk_write_budget_mib != old_settings.disk_write_budget_mib ||
+        new_settings.disk_write_batch_mib != old_settings.disk_write_batch_mib ||
+        new_settings.disk_write_batch_ms != old_settings.disk_write_batch_ms) {
+        // The retained buffer cache uses at most half the write budget.
+        // Leave room in it for at least one block outside the hold.
+        static auto constexpr MaxWriteBatchMsec = size_t{ 5000U };
+        auto const max_batch = uint64_t{ local_data.retained_bytes() - TrBlockSize };
+        static auto constexpr BytesPerMib = size_t{ 1024U * 1024U };
+        // Clamp the MiB count first, so a large setting cannot overflow the product.
+        auto const batch = uint64_t{
+            std::min(new_settings.disk_write_batch_mib, 1U + local_data.retained_bytes() / BytesPerMib)
+        } * BytesPerMib;
+        auto const time = std::chrono::milliseconds{ std::min(new_settings.disk_write_batch_ms, MaxWriteBatchMsec) };
+        local_data.set_write_hold({ .bytes = std::min(batch, max_batch), .time = time });
     }
 
     if (auto const& val = new_settings.log_level; force || val != old_settings.log_level) {

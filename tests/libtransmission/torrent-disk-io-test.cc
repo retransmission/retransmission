@@ -1220,6 +1220,53 @@ TEST_P(WriteBudgetTest, followsTheSettingAtStartupAndRuntime)
 
 INSTANTIATE_TEST_SUITE_P(WriteBudget, WriteBudgetTest, ::testing::Values(int64_t{ 0 }, int64_t{ 1 }, int64_t{ 64 }));
 
+TEST_F(TorrentDiskIoWorkersTest, writeBatchSettingsReachLocalDataAtStartupAndRuntime)
+{
+    // At startup: the 0 ms that the fixture's quiet defaults set.
+    blockingRunInSessionThread([this] { EXPECT_EQ(std::chrono::milliseconds{ 0 }, session_->local_data.write_hold().time); });
+
+    struct Case {
+        int64_t budget_mib;
+        int64_t mib;
+        int64_t ms;
+        uint64_t hold_bytes;
+        std::chrono::milliseconds hold_time;
+    };
+    auto const cases = std::array{
+        Case{ .budget_mib = 64, .mib = 4, .ms = 250, .hold_bytes = 4U * MiB, .hold_time = std::chrono::milliseconds{ 250 } },
+        Case{ .budget_mib = 64, .mib = 16, .ms = 250, .hold_bytes = 16U * MiB, .hold_time = std::chrono::milliseconds{ 250 } },
+        // Leave space for one block in the retained buffer cache.
+        Case{ .budget_mib = 16,
+              .mib = 16,
+              .ms = 250,
+              .hold_bytes = (8U * MiB) - TrBlockSize,
+              .hold_time = std::chrono::milliseconds{ 250 } },
+        Case{ .budget_mib = 1,
+              .mib = 16,
+              .ms = 250,
+              .hold_bytes = (MiB / 2U) - TrBlockSize,
+              .hold_time = std::chrono::milliseconds{ 250 } },
+        // The retained buffer cache has a 32 MiB limit.
+        Case{ .budget_mib = 16384,
+              .mib = 2048,
+              .ms = 10000,
+              .hold_bytes = (32U * MiB) - TrBlockSize,
+              .hold_time = std::chrono::milliseconds{ 5000 } },
+    };
+    for (auto const& c : cases) {
+        SCOPED_TRACE(c.mib);
+        auto config = tr_sessionGetSettings(session_);
+        config.insert_or_assign(TR_KEY_disk_write_budget_mib, c.budget_mib);
+        config.insert_or_assign(TR_KEY_disk_write_batch_mib, c.mib);
+        config.insert_or_assign(TR_KEY_disk_write_batch_ms, c.ms);
+        tr_sessionSet(session_, config);
+        blockingRunInSessionThread([&] {
+            EXPECT_EQ(c.hold_bytes, session_->local_data.write_hold().bytes);
+            EXPECT_EQ(c.hold_time, session_->local_data.write_hold().time);
+        });
+    }
+}
+
 TEST(WriteBudgetForMemoryTest, isASixteenthOfMemoryFromOneTo64MiB)
 {
     static auto constexpr GiB = 1024U * MiB;
