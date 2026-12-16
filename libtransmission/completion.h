@@ -52,7 +52,7 @@ struct tr_completion {
         return blocks_.test(block);
     }
 
-    [[nodiscard]] bool has_blocks(tr_block_span_t const span) const
+    [[nodiscard]] bool has_blocks(tr_block_span_t const span) const noexcept
     {
         return blocks_.has_all(span.begin, span.end);
     }

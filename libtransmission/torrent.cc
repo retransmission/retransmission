@@ -2266,7 +2266,7 @@ tr_block_span_t tr_torrent::block_span_for_file(tr_file_index_t const file) cons
     return { .begin = begin_block, .end = end_block };
 }
 
-bool tr_torrent::has_file(tr_file_index_t const file) const
+bool tr_torrent::has_file(tr_file_index_t const file) const noexcept
 {
     return file_size(file) == 0U || completion_.has_blocks(block_span_for_file(file));
 }

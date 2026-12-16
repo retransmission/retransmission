@@ -335,7 +335,7 @@ struct tr_torrent {
     }
 
     // True if every byte of the file is ours, which an empty file's are.
-    [[nodiscard]] bool has_file(tr_file_index_t file) const;
+    [[nodiscard]] bool has_file(tr_file_index_t file) const noexcept;
 
     [[nodiscard]] auto has_piece(tr_piece_index_t piece) const
     {
