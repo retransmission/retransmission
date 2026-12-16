@@ -564,6 +564,17 @@ template<typename Enum, Enum Min, Enum Max>
     return false;
 }
 
+// Any kind that fits the type: a newer session may send one this build doesn't name.
+[[nodiscard]] bool to_stat_error(tr_variant const& src, tr_stat::Error* tgt)
+{
+    if (auto const val = src.value_if<std::underlying_type_t<tr_stat::Error>>()) {
+        *tgt = static_cast<tr_stat::Error>(*val);
+        return true;
+    }
+
+    return false;
+}
+
 template<typename Enum>
 [[nodiscard]] tr_variant from_enum(Enum const& src)
 {
@@ -661,7 +672,7 @@ TR_DEFINE_CONVERTER(tr_priority_t, (to_enum<tr_priority_t, TR_PRI_LOW, TR_PRI_HI
 TR_DEFINE_CONVERTER(tr_ratiolimit, (to_enum<tr_ratiolimit, TR_RATIOLIMIT_GLOBAL, TR_RATIOLIMIT_UNLIMITED>), from_enum)
 TR_DEFINE_CONVERTER(tr_sched_day, to_sched_day, from_sched_day)
 TR_DEFINE_CONVERTER(tr_sha1_digest_t, to_sha1_digest, from_sha1_digest)
-TR_DEFINE_CONVERTER(tr_stat::Error, (to_enum<tr_stat::Error, tr_stat::Error::Ok, tr_stat::Error::LocalError>), from_enum)
+TR_DEFINE_CONVERTER(tr_stat::Error, to_stat_error, from_enum)
 TR_DEFINE_CONVERTER(tr_torrent_activity, (to_enum<tr_torrent_activity, TR_STATUS_STOPPED, TR_STATUS_SEED>), from_enum)
 TR_DEFINE_CONVERTER(tr_tracker_state, (to_enum<tr_tracker_state, TR_TRACKER_INACTIVE, TR_TRACKER_ACTIVE>), from_enum)
 TR_DEFINE_CONVERTER(tr_verify_added_mode, to_verify_added_mode, from_verify_added_mode)

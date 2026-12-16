@@ -759,7 +759,7 @@ void DetailsDialog::Impl::refreshInfo(std::vector<tr::app::Torrent const*> const
 
     if (auto const& remaining = info->remaining_time; !remaining) {
         gtr_label_set_text(*eta_lb_, mixed);
-    } else if (remaining->phrase == TorrentInfo::RemainingTime::Phrase::Unknown) {
+    } else if (remaining->phrase == tr::app::RemainingTime::Phrase::Unknown) {
         gtr_label_set_text(*eta_lb_, unknown);
     } else {
         gtr_label_set_text(*eta_lb_, tr_format_time_left(remaining->seconds));

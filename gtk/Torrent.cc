@@ -28,10 +28,14 @@ using Shared = tr::app::Torrent;
 namespace
 {
 
-[[nodiscard]] std::string get_time_left_text(Shared const& tor)
+[[nodiscard]] std::string get_time_left_text(tr::app::RemainingTime const& remaining)
 {
-    if (tor.has_eta()) {
-        return tr_format_time_left(tor.eta());
+    switch (remaining.phrase) {
+    case tr::app::RemainingTime::Phrase::Duration:
+        return tr_format_time_left(remaining.seconds);
+
+    case tr::app::RemainingTime::Phrase::Unknown:
+        break;
     }
 
     return _("Remaining time unknown");
@@ -134,7 +138,7 @@ namespace
         return get_transfer_text(tor);
 
     case tr::app::RowPart::TimeLeft:
-        return get_time_left_text(tor);
+        return get_time_left_text(tr::app::remaining_time(tor));
     }
 
     return {};
