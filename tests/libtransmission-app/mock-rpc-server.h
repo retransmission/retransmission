@@ -5,10 +5,11 @@
 
 #pragma once
 
-#include <atomic>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -69,9 +70,17 @@ public:
     }
 
     // From now on, records each request but answers none, as a server that hangs would.
-    void answer_nothing() noexcept
+    void answer_nothing()
     {
-        silent_.store(true, std::memory_order_release);
+        answer_only({});
+    }
+
+    // Answers the next RPC requests with `bodies`, one each in order, then none, as answer_nothing() does.
+    // An empty body is an empty result.
+    void answer_only(std::deque<std::string> bodies)
+    {
+        auto const lock = std::scoped_lock{ mutex_ };
+        next_bodies_ = std::move(bodies);
     }
 
     [[nodiscard]] std::vector<std::string> request_bodies() const
@@ -106,17 +115,36 @@ private:
     void handle(evhttp_request* const req)
     {
         auto* const in_headers = evhttp_request_get_input_headers(req);
-        record_request(req, in_headers);
-
-        // the request stays open until this server is destroyed
-        if (silent_.load(std::memory_order_acquire)) {
-            return;
+        auto* const in_buf = evhttp_request_get_input_buffer(req);
+        auto const len = evbuffer_get_length(in_buf);
+        auto req_body = std::string{};
+        if (len > 0) {
+            req_body.assign(reinterpret_cast<char const*>(evbuffer_pullup(in_buf, -1)), len);
         }
 
+        auto const* const content_type = evhttp_find_header(in_headers, "Content-Type");
+        auto const* const user_agent = evhttp_find_header(in_headers, "User-Agent");
+        auto const* const authorization = evhttp_find_header(in_headers, "Authorization");
+
         auto const lock = std::scoped_lock{ mutex_ };
+        bodies_.push_back(std::move(req_body));
+        if (content_type != nullptr) {
+            content_type_ = content_type;
+        }
+        if (user_agent != nullptr) {
+            user_agent_ = user_agent;
+        }
+        if (authorization != nullptr) {
+            saw_authorization_ = true;
+        }
+
+        if (next_bodies_ && std::empty(*next_bodies_)) {
+            return; // the request stays open until this server is destroyed
+        }
+
         if (evhttp_request_get_command(req) == EVHTTP_REQ_GET && !std::empty(get_body_)) {
             tr::test::LoopbackServer::reply(req, HTTP_OK, "OK", get_body_);
-        } else if (require_auth_ && evhttp_find_header(in_headers, "Authorization") == nullptr) {
+        } else if (require_auth_ && authorization == nullptr) {
             // challenge with Basic so libcurl knows how to retry with credentials
             auto const headers = Headers{ { "WWW-Authenticate", R"(Basic realm="transmission")" } };
             tr::test::LoopbackServer::reply(req, 401, "Unauthorized", {}, headers);
@@ -130,42 +158,23 @@ private:
         } else {
             static auto constexpr Body = std::string_view{ R"({"jsonrpc":"2.0","id":1,"result":{}})" };
             auto const headers = Headers{ { "Content-Type", "application/json" } };
-            tr::test::LoopbackServer::reply(req, HTTP_OK, "OK", std::empty(body_override_) ? Body : body_override_, headers);
-        }
-    }
-
-    void record_request(evhttp_request* req, evkeyvalq* in_headers)
-    {
-        auto* const in_buf = evhttp_request_get_input_buffer(req);
-        auto const len = evbuffer_get_length(in_buf);
-        auto body = std::string{};
-        if (len > 0) {
-            body.assign(reinterpret_cast<char const*>(evbuffer_pullup(in_buf, -1)), len);
-        }
-
-        auto const* const content_type = evhttp_find_header(in_headers, "Content-Type");
-        auto const* const user_agent = evhttp_find_header(in_headers, "User-Agent");
-        auto const* const authorization = evhttp_find_header(in_headers, "Authorization");
-
-        auto const lock = std::scoped_lock{ mutex_ };
-        bodies_.push_back(std::move(body));
-        if (content_type != nullptr) {
-            content_type_ = content_type;
-        }
-        if (user_agent != nullptr) {
-            user_agent_ = user_agent;
-        }
-        if (authorization != nullptr) {
-            saw_authorization_ = true;
+            auto next_body = std::string{};
+            auto reply_body = std::string_view{ body_override_ };
+            if (next_bodies_) {
+                next_body = std::move(next_bodies_->front());
+                next_bodies_->pop_front();
+                reply_body = next_body;
+            }
+            tr::test::LoopbackServer::reply(req, HTTP_OK, "OK", std::empty(reply_body) ? Body : reply_body, headers);
         }
     }
 
     bool const advertise_tr5_;
     bool const require_auth_;
-    std::atomic<bool> silent_ = false;
 
     mutable std::mutex mutex_;
     std::string body_override_;
+    std::optional<std::deque<std::string>> next_bodies_; // nullopt: answers every request
     std::string get_body_;
     bool saw_authorization_ = false;
     std::vector<std::string> bodies_;

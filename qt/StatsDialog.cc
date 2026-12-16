@@ -33,10 +33,21 @@ StatsDialog::StatsDialog(tr::app::Session& session, QWidget* parent)
     // the session poll refreshes the stats every tick
     stats_connection_ = session_.stats_updated.connect_scoped(&StatsDialog::updateStats, this);
     updateStats();
+
+    // the reset prompt asks about this session's statistics only
+    stopped_connection_ = session_.stopped.connect_scoped([this] {
+        if (reset_prompt_ != nullptr) {
+            reset_prompt_->reject();
+        }
+    });
 }
 
 void StatsDialog::confirmReset()
 {
+    if (reset_prompt_ != nullptr) {
+        reset_prompt_->reject();
+    }
+
     auto* const box = new QMessageBox{ QMessageBox::Question,
                                        windowTitle(),
                                        tr("Reset your statistics?"),
@@ -52,6 +63,7 @@ void StatsDialog::confirmReset()
             session_.reset_session_stats();
         }
     });
+    reset_prompt_ = box;
     box->open();
 }
 

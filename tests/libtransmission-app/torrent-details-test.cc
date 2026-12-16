@@ -395,6 +395,34 @@ TEST_F(AppTorrentDetailsTest, aStopEndsTheEditsItCutShort)
     EXPECT_TRUE(std::empty(fired));
 }
 
+// An edit typed but not yet committed when the session stops was for its torrents: a view that
+// commits it as its selection follows the emptied list, or as focus leaves the field, sends nothing.
+TEST_F(AppTorrentDetailsTest, anEditCommittedAsOrAfterTheSessionStopsSendsNothing)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_labels, make_list("linux"sv)))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+    auto field = LabelsField{};
+    field.show(details.labels());
+    ASSERT_TRUE(field.editable());
+
+    auto const sets = Emissions{ session_.torrent_set_done };
+    auto const tag = session_.torrents().rows_removed.connect_scoped(
+        [&details, &field](size_t const /*row*/, size_t const /*count*/) {
+            details.set_torrents(TR_KEY_peer_limit, 7);
+            EXPECT_TRUE(details.set_ids({}, field, "iso"));
+        });
+    session_.stop();
+
+    details.set_labels(field, "iso, debian");
+    details.set_torrents(TR_KEY_peer_limit, 8);
+    loop_.drain();
+    EXPECT_TRUE(std::empty(sets));
+    EXPECT_FALSE(details.edits_pending(DetailsPart::Options));
+}
+
 // The next session numbers its torrents anew, so the shown ids would name others.
 TEST_F(AppTorrentDetailsTest, aStopShowsNoTorrent)
 {
