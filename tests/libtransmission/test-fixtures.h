@@ -701,7 +701,7 @@ protected:
     {
         blockingRunInSessionThread([this, seed, n_workers, paused] {
             auto& local_data = session_->local_data;
-            tr::detail::start_threadless(local_data, n_workers, seed, session_->local_data_marshal());
+            tr::detail::start_threadless(local_data, n_workers, seed, session_->local_data_marshal(), &session_->timerMaker());
             if (paused) {
                 tr::detail::set_workers_paused(local_data, true);
             }

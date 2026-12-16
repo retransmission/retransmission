@@ -9,6 +9,7 @@
 #error only libtransmission should #include this header.
 #endif
 
+#include <chrono>
 #include <cstddef> // size_t
 #include <cstdint> // uintX_t
 #include <ctime> // time_t
@@ -36,6 +37,7 @@ namespace tr
 class BlockData;
 class DiskActivityBoard;
 struct StorageDescriptor;
+class TimerMaker;
 
 namespace detail
 {
@@ -201,6 +203,14 @@ public:
         uint64_t blocks_read = 0U;
     };
 
+    // Workers hold written blocks until `bytes` of writes are held or
+    // the first held one has waited `time`, so that blocks arriving one
+    // at a time share a disk write. Zero in either holds nothing.
+    struct WriteHold {
+        uint64_t bytes = 0U;
+        std::chrono::milliseconds time = {};
+    };
+
     LocalData(tr_open_files& open_files, DescriptorProvider provider);
 
     LocalData(LocalData const&) = delete;
@@ -316,6 +326,11 @@ public:
     // Always zero on the synchronous backend.
     [[nodiscard]] uint64_t enqueued_write_bytes() const noexcept;
 
+    // Queued or running writes outside the hold.
+    [[nodiscard]] bool has_unheld_writes() const;
+    // The hold has parked writes or staged writes that can join it.
+    [[nodiscard]] bool has_held_writes() const;
+
     [[nodiscard]] Stats stats() const noexcept;
 
     // What the disk threads are doing, for a slow close to explain
@@ -330,6 +345,16 @@ public:
     {
         return retained_bytes_;
     }
+
+    void set_write_hold(WriteHold hold);
+
+    [[nodiscard]] WriteHold write_hold() const noexcept
+    {
+        return write_hold_;
+    }
+
+    // End the active hold, including its staged writes.
+    void end_write_hold();
 
     // How many bytes of reads one requester should keep in flight: two
     // runs' worth, so that one run is read while the last is consumed.
@@ -361,6 +386,7 @@ private:
 
     std::shared_ptr<detail::ThreadedLocalData> threaded_;
     size_t retained_bytes_ = MaxRetainedBytes;
+    WriteHold write_hold_;
 };
 
 namespace detail
@@ -379,7 +405,12 @@ namespace detail
 // waiting at each pick.
 // The gate, the queues, and the delivery of callbacks are the ones the
 // threads use.
-void start_threadless(LocalData& local_data, size_t worker_count, uint32_t seed, LocalData::Marshal marshal);
+void start_threadless(
+    LocalData& local_data,
+    size_t worker_count,
+    uint32_t seed,
+    LocalData::Marshal marshal,
+    TimerMaker* timers = nullptr);
 
 enum class DiskThread : uint8_t { Any, Worker, LongLane, ShortLane };
 

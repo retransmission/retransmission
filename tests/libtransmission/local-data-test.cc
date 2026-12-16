@@ -42,8 +42,10 @@
 #include <libtransmission/retained-blocks.h>
 #include <libtransmission/shared-string.h>
 #include <libtransmission/storage-descriptor.h>
+#include <libtransmission/timer-ev.h>
 #include <libtransmission/torrent-files.h>
 #include <libtransmission/types.h>
+#include <libtransmission/utils-ev.h>
 
 #include "test-fixtures.h"
 
@@ -1432,6 +1434,7 @@ TEST_F(LocalDataWorkersTest, queuedHashWaitsForAWriteThatOverlapsIt)
     auto const local_data = makeLocalData(
         makeDescriptor({ { "a.bin", BlockSize }, { "b.bin", 2U * BlockSize } }, 3U * BlockSize),
         1U);
+    local_data->set_write_hold({ .bytes = 64U * BlockSize, .time = std::chrono::hours{ 1 } });
 
     auto events = std::vector<std::string>{};
     auto const on_write = [&events](std::string_view const event) {
@@ -1459,6 +1462,7 @@ TEST_F(LocalDataWorkersTest, queuedHashWaitsForAWriteThatOverlapsIt)
     EXPECT_TRUE(pumpUntil([&events]() { return std::size(events) == 4U; }));
     EXPECT_EQ((std::vector<std::string>{ "wrote block 0", "closed a.bin", "wrote block 2", "hashed" }), events);
 
+    local_data->end_write_hold();
     shutdown(*local_data);
 }
 
@@ -1954,6 +1958,197 @@ TEST_F(LocalDataThreadlessTest, writesIssuedInOnePassCoalesceBeforeWorkersTakeTh
     EXPECT_EQ(4U, n_done);
     EXPECT_EQ(4U, local_data->stats().blocks_written);
     EXPECT_EQ(1U, local_data->stats().write_runs);
+
+    shutdown(*local_data);
+}
+
+TEST_F(LocalDataThreadlessTest, heldWritesGoOnceTheHoldFills)
+{
+    auto const local_data = makeThreadless(makeDescriptor({ { "data.bin", 4U * BlockSize } }, 4U * BlockSize), 1U);
+    local_data->set_write_hold({ .bytes = 4U * BlockSize, .time = std::chrono::hours{ 1 } });
+
+    auto n_done = size_t{};
+    for (auto block = size_t{}; block < 3U; ++block) {
+        writeBlocks(*local_data, block * BlockSize, (block + 1U) * BlockSize, [&n_done] { ++n_done; });
+        tr::test::runThreadlessDiskIo(*local_data);
+    }
+    EXPECT_EQ(0U, n_done);
+
+    // the fourth block fills the hold, and all four share one write
+    writeBlocks(*local_data, 3U * BlockSize, 4U * BlockSize, [&n_done] { ++n_done; });
+    tr::test::runThreadlessDiskIo(*local_data);
+    EXPECT_EQ(4U, n_done);
+    EXPECT_EQ(1U, local_data->stats().write_runs);
+
+    shutdown(*local_data);
+}
+
+TEST_F(LocalDataThreadlessTest, completeBufferBackedPiecesShareAHashTurn)
+{
+    auto const local_data = makeThreadless(makeDescriptor({ { "data.bin", 3U * BlockSize } }, BlockSize), 1U);
+    auto n_written = size_t{};
+    writeBlocks(*local_data, 0U, 3U * BlockSize, [&n_written] { ++n_written; });
+    tr::test::runThreadlessDiskIo(*local_data);
+    ASSERT_EQ(3U, n_written);
+
+    tr::detail::set_workers_paused(*local_data, true);
+    auto n_hashed = size_t{};
+    for (auto const piece : { 0U, 1U, 2U }) {
+        local_data->test_piece(TorId, piece, [&n_hashed](auto, auto, tr_error const& error, auto) {
+            EXPECT_FALSE(error) << error;
+            ++n_hashed;
+        });
+    }
+
+    EXPECT_TRUE(tr::detail::step(*local_data, DiskThread::Worker)); // Take the turn.
+    EXPECT_TRUE(tr::detail::step(*local_data, DiskThread::Worker)); // Run the turn.
+    tr::detail::deliver(*local_data);
+    EXPECT_EQ(3U, n_hashed);
+    EXPECT_EQ(3U, local_data->stats().hashes_from_buffers);
+
+    tr::test::runThreadlessDiskIo(*local_data);
+    shutdown(*local_data);
+}
+
+TEST_F(LocalDataThreadlessTest, endWriteHoldWritesTheHeldBlocks)
+{
+    auto const local_data = makeThreadless(makeDescriptor({ { "data.bin", 2U * BlockSize } }, 2U * BlockSize), 1U);
+    local_data->set_write_hold({ .bytes = 64U * BlockSize, .time = std::chrono::hours{ 1 } });
+
+    auto n_done = size_t{};
+    writeBlocks(*local_data, 0U, 2U * BlockSize, [&n_done] { ++n_done; });
+    tr::test::runThreadlessDiskIo(*local_data);
+    EXPECT_EQ(0U, n_done);
+
+    local_data->end_write_hold();
+    tr::test::runThreadlessDiskIo(*local_data);
+    EXPECT_EQ(2U, n_done);
+    EXPECT_EQ(1U, local_data->stats().write_runs);
+
+    shutdown(*local_data);
+}
+
+TEST_F(LocalDataThreadlessTest, heldWritesGoAtTheDeadline)
+{
+    auto const local_data = makeThreadless(makeDescriptor({ { "data.bin", BlockSize } }, BlockSize), 1U);
+    local_data->set_write_hold({ .bytes = 64U * BlockSize, .time = std::chrono::milliseconds{ 1 } });
+
+    auto n_done = size_t{};
+    writeBlocks(*local_data, 0U, BlockSize, [&n_done] { ++n_done; });
+    tr::detail::deliver(*local_data);
+    std::this_thread::sleep_for(std::chrono::milliseconds{ 10 });
+
+    tr::test::runThreadlessDiskIo(*local_data);
+    EXPECT_EQ(1U, n_done);
+
+    shutdown(*local_data);
+}
+
+TEST_F(LocalDataThreadlessTest, holdDeadlineWakesAnIdleThreadlessWorker)
+{
+    auto const base = tr::evhelpers::evbase_unique_ptr{ event_base_new() };
+    ASSERT_NE(nullptr, base);
+    auto timers = tr::EvTimerMaker{ base.get() };
+    auto const desc = makeDescriptor({ { "data.bin", 2U * BlockSize } }, BlockSize);
+    auto local_data = tr::LocalData{ open_files_, [desc](auto const id) { return id == TorId ? desc : nullptr; } };
+    tr::detail::start_threadless(local_data, 1U, 1U, marshal(), &timers);
+    local_data.set_write_hold({ .bytes = 2U * BlockSize, .time = 100ms });
+
+    auto n_done = size_t{};
+    writeBlocks(local_data, 0U, BlockSize, [&n_done] { ++n_done; });
+    runMarshaled();
+    EXPECT_EQ(0U, n_done);
+    local_data.end_write_hold();
+    runMarshaled();
+    EXPECT_EQ(1U, n_done);
+
+    // The first timer is still armed when the second hold begins.
+    std::this_thread::sleep_for(40ms);
+    writeBlocks(local_data, BlockSize, 2U * BlockSize, [&n_done] { ++n_done; });
+    runMarshaled();
+    EXPECT_EQ(1U, n_done);
+    EXPECT_TRUE(
+        tr::test::waitFor(
+            [&] {
+                EXPECT_GE(event_base_loop(base.get(), EVLOOP_NONBLOCK), 0);
+                runMarshaled();
+                return n_done == 2U;
+            },
+            2s));
+
+    local_data.end_write_hold();
+    shutdown(local_data);
+}
+
+TEST_F(LocalDataThreadlessTest, aBarrierEndsTheHold)
+{
+    auto const local_data = makeThreadless(makeDescriptor({ { "data.bin", 2U * BlockSize } }, 2U * BlockSize), 1U);
+    local_data->set_write_hold({ .bytes = 64U * BlockSize, .time = std::chrono::hours{ 1 } });
+
+    auto n_done = size_t{};
+    writeBlocks(*local_data, 0U, BlockSize, [&n_done] { ++n_done; });
+    tr::test::runThreadlessDiskIo(*local_data);
+    EXPECT_EQ(0U, n_done);
+
+    // The close would wait out the hold for the held block, and for the
+    // block staged in the same pass.
+    auto closed = false;
+    writeBlocks(*local_data, BlockSize, 2U * BlockSize, [&n_done] { ++n_done; });
+    local_data->close_torrent(TorId, [&closed](tr_torrent_id_t) { closed = true; });
+    tr::test::runThreadlessDiskIo(*local_data);
+    EXPECT_EQ(2U, n_done);
+    EXPECT_EQ(1U, local_data->stats().write_runs);
+    EXPECT_TRUE(closed);
+
+    shutdown(*local_data);
+}
+
+TEST_F(LocalDataThreadlessTest, aReadOfAHeldWriteEndsTheHold)
+{
+    auto const local_data = makeThreadless(makeDescriptor({ { "data.bin", BlockSize } }, BlockSize), 1U);
+    local_data->set_write_hold({ .bytes = 64U * BlockSize, .time = std::chrono::hours{ 1 } });
+
+    auto n_done = size_t{};
+    writeBlocks(*local_data, 0U, BlockSize, [&n_done] { ++n_done; });
+    tr::test::runThreadlessDiskIo(*local_data);
+
+    auto result = ReadResult{};
+    readInto(*local_data, 0U, BlockSize, result);
+    tr::test::runThreadlessDiskIo(*local_data);
+    EXPECT_EQ(1U, n_done);
+
+    // the write's completion let the read go
+    tr::test::runThreadlessDiskIo(*local_data);
+    EXPECT_TRUE(result.done);
+    EXPECT_EQ(patternString(0U, BlockSize), result.data);
+
+    shutdown(*local_data);
+}
+
+TEST_F(LocalDataWorkersTest, heldWritesGoAtTheDeadline)
+{
+    auto const local_data = makeLocalData(makeDescriptor({ { "data.bin", BlockSize } }, BlockSize), 2U);
+    local_data->set_write_hold({ .bytes = 64U * BlockSize, .time = std::chrono::milliseconds{ 50 } });
+
+    auto n_done = size_t{};
+    writeBlocks(*local_data, 0U, BlockSize, [&n_done] { ++n_done; });
+    EXPECT_TRUE(pumpUntil([&n_done]() { return n_done == 1U; }));
+
+    shutdown(*local_data);
+}
+
+TEST_F(LocalDataWorkersTest, beginShutdownEndsTheHold)
+{
+    auto const local_data = makeLocalData(makeDescriptor({ { "data.bin", BlockSize } }, BlockSize), 1U);
+    local_data->set_write_hold({ .bytes = 64U * BlockSize, .time = std::chrono::hours{ 1 } });
+
+    auto n_done = size_t{};
+    writeBlocks(*local_data, 0U, BlockSize, [&n_done] { ++n_done; });
+    runMarshaled();
+    EXPECT_EQ(0U, n_done);
+
+    local_data->begin_shutdown();
+    EXPECT_TRUE(pumpUntil([&n_done]() { return n_done == 1U; }));
 
     shutdown(*local_data);
 }

@@ -750,6 +750,13 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
 
     if (force || new_settings.disk_write_budget_mib != old_settings.disk_write_budget_mib) {
         local_data.set_retained_bytes(effective_write_budget_bytes() / 2U);
+
+        // Held writes take budget that requests to peers could use, so a
+        // hold takes at most half of it.
+        static auto constexpr WriteHoldBytes = uint64_t{ 16U } * 1024U * 1024U;
+        auto const half_budget = effective_write_budget_bytes() / 2U;
+        local_data.set_write_hold(
+            { .bytes = std::min(WriteHoldBytes, half_budget), .time = std::chrono::milliseconds{ 1000 } });
     }
 
     if (auto const& val = new_settings.log_level; force || val != old_settings.log_level) {
@@ -2159,7 +2166,7 @@ void tr_session::resume_deferred_requests()
     // the queue is empty, no later write will free more. With nothing
     // spare, a pass could send no requests.
     auto const spare = spare_request_blocks();
-    if (!spare || *spare == 0U || (*spare < request_refill_threshold_blocks() && local_data.enqueued_write_bytes() != 0U)) {
+    if (!spare || *spare == 0U || (*spare < request_refill_threshold_blocks() && local_data.has_unheld_writes())) {
         return;
     }
 
