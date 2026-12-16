@@ -5,12 +5,14 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstddef> // std::byte
 #include <cstdint>
 #include <ctime> // time_t
 #include <iterator> // std::back_inserter
+#include <limits>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -2782,53 +2784,41 @@ namespace connect_helpers
     return true;
 }
 
-[[nodiscard]] constexpr uint64_t addValToKey(uint64_t value, unsigned int width, uint64_t addme)
-{
-    value <<= width;
-    value |= addme;
-    return value;
-}
+template<size_t /*Width*/>
+struct ScoreCriterion {
+    uint64_t value;
+};
 
-/* smaller value is better */
-[[nodiscard]] uint64_t getPeerCandidateScore(
+// smaller value is better
+[[nodiscard]] auto get_peer_candidate_score(
     tr_torrent const* tor,
     tr_peer_info const& peer_info,
     uint8_t salt,
     time_t const now)
 {
-    auto i = uint64_t{};
-    auto score = uint64_t{};
+    static auto constexpr BuildScore = []<size_t... Widths>(ScoreCriterion<Widths>... criteria) {
+        auto score = uint64_t{};
+        static_assert((Widths + ...) <= std::numeric_limits<decltype(score)>::digits);
+        ((score <<= Widths, score |= criteria.value), ...);
+        return score;
+    };
 
-    // Prefer downloading torrents. This is the first key so that no number of
-    // other torrents' peers can hold back a download's.
-    i = is_downloading(*tor) ? 0U : 1U;
-    score = addValToKey(score, 1U, i);
+    static auto constexpr PeerFromBitWidth = std::bit_width(std::to_underlying(TR_PEER_FROM_N_TYPES) - 1U);
+    static auto constexpr SaltBitWidth = std::numeric_limits<decltype(salt)>::digits;
 
-    // BEP 55: a failed hole punch is retried while the NAT mapping it opened still stands,
-    // so among downloading torrents' peers, and among the others', the retry goes first.
-    i = peer_info.is_holepunch_attempt() ? 0U : 1U;
-    score = addValToKey(score, 1U, i);
-
-    /* prefer peers we've exchanged piece data with, or never tried, over other peers. */
-    i = peer_info.fruitless_connection_count() != 0U ? 1U : 0U;
-    score = addValToKey(score, 1U, i);
-
-    /* prefer the one we attempted least recently (to cycle through all peers) */
-    i = peer_info.connection_attempt_time();
-    score = addValToKey(score, 32U, i);
-
-    /* prefer peers belonging to a torrent of a higher priority */
+    // prefer peers belonging to a torrent of a higher priority
+    auto priority = uint64_t{};
     switch (tor->get_priority()) {
     case TR_PRI_HIGH:
-        i = 0;
+        priority = 0;
         break;
 
     case TR_PRI_NORMAL:
-        i = 1;
+        priority = 1;
         break;
 
     case TR_PRI_LOW:
-        i = 2;
+        priority = 2;
         break;
 
     default:
@@ -2836,29 +2826,38 @@ namespace connect_helpers
         break;
     }
 
-    score = addValToKey(score, 2U, i);
+    return BuildScore(
+        // Prefer downloading torrents. This is the first key so that no number of
+        // other torrents' peers can hold back a download's.
+        ScoreCriterion<1U>{ is_downloading(*tor) ? 0U : 1U },
 
-    // prefer recently-started torrents
-    i = tor->started_recently(now) ? 0 : 1;
-    score = addValToKey(score, 1U, i);
+        // BEP 55: a failed hole punch is retried while the NAT mapping it opened still stands,
+        // so among downloading torrents' peers, and among the others', the retry goes first.
+        ScoreCriterion<1U>{ peer_info.is_holepunch_attempt() ? 0U : 1U },
 
-    /* prefer peers that are known to be connectible */
-    i = peer_info.is_connectable().value_or(false) ? 0 : 1;
-    score = addValToKey(score, 1U, i);
+        // prefer peers we've exchanged piece data with, or never tried, over other peers.
+        ScoreCriterion<1U>{ peer_info.fruitless_connection_count() != 0U ? 1U : 0U },
 
-    /* prefer peers that we might be able to upload to */
-    i = peer_info.is_upload_only() ? 1 : 0;
-    score = addValToKey(score, 1U, i);
+        // prefer the one we attempted least recently (to cycle through all peers)
+        ScoreCriterion<32U>{ static_cast<uint64_t>(peer_info.connection_attempt_time()) },
 
-    /* Prefer peers that we got from more trusted sources.
-     * lower `fromBest` values indicate more trusted sources */
-    static auto constexpr PeerFromBitWidth = std::bit_width(std::to_underlying(TR_PEER_FROM_N_TYPES) - 1U);
-    score = addValToKey(score, PeerFromBitWidth, peer_info.from_best());
+        ScoreCriterion<2U>{ priority },
 
-    /* salt */
-    score = addValToKey(score, 8U, salt);
+        // prefer recently-started torrents
+        ScoreCriterion<1U>{ tor->started_recently(now) ? 0U : 1U },
 
-    return score;
+        // prefer peers that are known to be connectible
+        ScoreCriterion<1U>{ peer_info.is_connectable().value_or(false) ? 0U : 1U },
+
+        // prefer peers that we might be able to upload to
+        ScoreCriterion<1U>{ peer_info.is_upload_only() ? 1U : 0U },
+
+        // Prefer peers that we got from more trusted sources.
+        // lower `fromBest` values indicate more trusted sources
+        ScoreCriterion<PeerFromBitWidth>{ peer_info.from_best() },
+
+        // salt
+        ScoreCriterion<SaltBitWidth>{ salt });
 }
 
 // 95% of the peer limit, where dials stop to leave the rest for incoming peers -- ticket #2609:
@@ -2954,7 +2953,7 @@ void get_peer_candidates(tr_session const& session, tr_torrents& torrents, tr_pe
             if (peer_info->has_handshake()) {
                 ++n_dialing;
             } else if (is_peer_candidate(tor, *peer_info, now)) {
-                candidates.emplace_back(getPeerCandidateScore(tor, *peer_info, salter(), now), tor, peer_info.get());
+                candidates.emplace_back(get_peer_candidate_score(tor, *peer_info, salter(), now), tor, peer_info.get());
             }
         }
 
