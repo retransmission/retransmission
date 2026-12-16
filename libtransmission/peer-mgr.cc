@@ -2852,7 +2852,8 @@ namespace connect_helpers
 
     /* Prefer peers that we got from more trusted sources.
      * lower `fromBest` values indicate more trusted sources */
-    score = addValToKey(score, 4U, peer_info.from_best()); // TODO(tearfur): use std::bit_width(TR_PEER_FROM_N_TYPES - 1)
+    static auto constexpr PeerFromBitWidth = std::bit_width(std::to_underlying(TR_PEER_FROM_N_TYPES) - 1U);
+    score = addValToKey(score, PeerFromBitWidth, peer_info.from_best());
 
     /* salt */
     score = addValToKey(score, 8U, salt);
