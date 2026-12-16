@@ -129,6 +129,36 @@ public:
         return is_connected_;
     }
 
+    // libutp has no accessor yet for the round-trip times, the congestion window, the peer's window
+    // or the MTU probe and ICMP counts, so those stay empty
+    [[nodiscard]] tr_peer_transport_stat transport_stats() const override
+    {
+        auto stats = tr_peer_transport_stat{};
+        if (!is_connected_) {
+            return stats;
+        }
+
+        auto ours = uint32{};
+        auto theirs = uint32{};
+        if (utp_get_delays(sock_, &ours, &theirs, nullptr) == 0) {
+            stats.queue_delay_ours_usec = ours;
+            stats.queue_delay_theirs_usec = theirs;
+        }
+
+        // nullptr in libutp builds that keep no statistics
+        if (auto const* const utp_stats = utp_get_stats(sock_); utp_stats != nullptr) {
+            // mtu_guess is the UDP payload; libutp's get_packet_size() takes off the 20-byte µTP header
+            static auto constexpr UtpHeaderSize = uint32_t{ 20U };
+            static auto constexpr UdpHeaderSize = uint32_t{ 8U };
+            auto const ip_header_size = address().is_ipv4() ? uint32_t{ 20U } : uint32_t{ 40U };
+            stats.max_payload_per_packet = utp_stats->mtu_guess - UtpHeaderSize;
+            stats.path_mtu = utp_stats->mtu_guess + UdpHeaderSize + ip_header_size;
+            stats.retransmit_count = uint64_t{ utp_stats->rexmit } + utp_stats->fastrexmit;
+        }
+
+        return stats;
+    }
+
     [[nodiscard]] constexpr tr_transport_protocol type() const noexcept override
     {
         return tr_transport_protocol::UTP;
