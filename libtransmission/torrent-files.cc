@@ -121,6 +121,26 @@ void add_tree(std::set<std::string>& trees, std::string_view const base, std::st
 
 // ---
 
+std::vector<std::pair<std::string_view /*path*/, uint64_t /*size*/>> tr_torrent_files::sorted_by_path() const
+{
+    auto ret = std::vector<std::pair<std::string_view /*path*/, uint64_t /*size*/>>{};
+    ret.reserve(std::size(files_));
+    for (auto const& file : files_) {
+        ret.emplace_back(file.path_, file.size_);
+    }
+
+    std::ranges::sort(ret);
+
+    return ret;
+}
+
+std::optional<std::string_view> tr_torrent_files::find_duplicate_path() const
+{
+    auto const sorted = sorted_by_path();
+    auto const dupe = std::ranges::adjacent_find(sorted, {}, &decltype(sorted)::value_type::first);
+    return dupe != std::end(sorted) ? std::optional{ dupe->first } : std::nullopt;
+}
+
 std::optional<tr_torrent_files::FoundFile> tr_torrent_files::find(
     tr_file_index_t const file_index,
     std::span<std::string_view const> const paths) const
