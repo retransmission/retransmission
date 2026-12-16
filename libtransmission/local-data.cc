@@ -78,7 +78,7 @@ namespace
 }
 
 // The first `n` bytes of `scratch`, which grows to hold them and never
-// shrinks. A read or a copy overwrites them, so zeroing them first would
+// shrinks. A read overwrites them, so zeroing them first would
 // waste a pass over up to MaxRunBytes.
 [[nodiscard]] std::span<uint8_t> scratch_bytes(std::vector<uint8_t>& scratch, size_t const n)
 {

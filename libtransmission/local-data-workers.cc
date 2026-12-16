@@ -1027,7 +1027,7 @@ public:
             auto const lock = std::scoped_lock{ work_mutex_ };
             worker.turn = take_turn(worker.next);
         } else {
-            run_turn(std::exchange(worker.turn, {}), threads.scratch, threads.write_slot);
+            run_turn(std::exchange(worker.turn, {}), threads.scratch, threads.writeme, threads.write_slot);
         }
 
         return true;
@@ -1472,6 +1472,7 @@ private:
         std::mt19937 rng;
         std::vector<Worker> workers;
         std::vector<uint8_t> scratch;
+        std::vector<std::span<uint8_t const>> writeme;
         DiskActivityBoard::WriteSlot& write_slot;
         std::unique_ptr<Timer> hold_timer;
         // guarded by work_mutex_
@@ -1958,7 +1959,11 @@ private:
         }
     }
 
-    void run_turn(Turn turn, std::vector<uint8_t>& scratch, DiskActivityBoard::WriteSlot& write_slot)
+    void run_turn(
+        Turn turn,
+        std::vector<uint8_t>& scratch,
+        std::vector<std::span<uint8_t const>>& writeme,
+        DiskActivityBoard::WriteSlot& write_slot)
     {
         if (auto* const tests = std::get_if<Run<PendingTest>>(&turn); tests != nullptr) {
             for (auto& test : *tests) {
@@ -1967,7 +1972,7 @@ private:
         } else if (auto* const reads = std::get_if<Run<PendingRead>>(&turn); reads != nullptr) {
             exec_read_run(std::move(*reads));
         } else if (auto* const writes = std::get_if<Run<PendingWrite>>(&turn); writes != nullptr) {
-            exec_write_run(std::move(*writes), scratch, write_slot);
+            exec_write_run(std::move(*writes), writeme, write_slot);
         } else if (auto* const hash_span = std::get_if<PendingHashSpan>(&turn); hash_span != nullptr) {
             exec_hash_span(std::move(*hash_span), scratch);
         }
@@ -1976,6 +1981,7 @@ private:
     void worker_main()
     {
         auto scratch = std::vector<uint8_t>{};
+        auto writeme = std::vector<std::span<uint8_t const>>{};
         auto& write_slot = board_.add_write_slot();
         auto next = size_t{};
 
@@ -2012,7 +2018,7 @@ private:
                 return;
             }
 
-            run_turn(std::move(turn), scratch, write_slot);
+            run_turn(std::move(turn), scratch, writeme, write_slot);
         }
     }
 
@@ -2318,7 +2324,12 @@ private:
         workers_.clear();
     }
 
-    void exec_write_run(Run<PendingWrite> run, std::vector<uint8_t>& scratch, DiskActivityBoard::WriteSlot& write_slot)
+    // `writeme` is the worker's own, kept between runs so that its
+    // capacity is reused.
+    void exec_write_run(
+        Run<PendingWrite> run,
+        std::vector<std::span<uint8_t const>>& writeme,
+        DiskActivityBoard::WriteSlot& write_slot)
     {
         TR_ASSERT(!std::empty(run));
 
@@ -2345,15 +2356,10 @@ private:
         auto const begin = run.front().span.begin;
         auto const n_bytes = static_cast<size_t>(run.back().span.end - begin);
 
-        auto writeme = std::span<uint8_t const>{ *run.front().data }.first(run.front().span.size());
-        if (std::size(run) > 1U) {
-            // Adjacent blocks go to the disk as one write.
-            auto const buf = detail::scratch_bytes(scratch, n_bytes);
-            for (auto const& op : run) {
-                std::copy_n(std::data(*op.data), op.span.size(), std::data(buf) + (op.span.begin - begin));
-            }
-
-            writeme = buf;
+        // Adjacent blocks go to the disk as one write, straight from their buffers.
+        writeme.clear();
+        for (auto const& op : run) {
+            writeme.emplace_back(std::span<uint8_t const>{ *op.data }.first(op.span.size()));
         }
 
 #ifdef TR_ENABLE_BLOCK_PROFILING
