@@ -861,7 +861,7 @@ TEST_F(DontFragmentTest, utpProbeIsNotFragmented)
     });
 }
 
-// The session refuses an incoming µTP connection while µTP is off or the peer limit is reached.
+// The session refuses an incoming µTP connection while µTP is off.
 TEST_F(SessionTest, utpRefusesSynWhenNotAccepting)
 {
     // Whether the session answers a µTP SYN from a fresh loopback socket.
@@ -885,11 +885,6 @@ TEST_F(SessionTest, utpRefusesSynWhenNotAccepting)
     }
 
     tr_sessionSetUTPEnabled(session_, false);
-    EXPECT_FALSE(answers_syn());
-    tr_sessionSetUTPEnabled(session_, true);
-
-    // queued after the re-enable, which writes back a copy of all settings
-    blockingRunInSessionThread([this] { tr_sessionSetPeerLimit(session_, 0); });
     EXPECT_FALSE(answers_syn());
 }
 #endif

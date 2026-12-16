@@ -254,6 +254,14 @@ void utp_on_accept(tr_session* const session, UTPSocket* const utp_sock)
     auto from_storage = sockaddr_storage{};
     auto* const from = reinterpret_cast<sockaddr*>(&from_storage);
     socklen_t fromlen = sizeof(from_storage);
+
+    // Refused after the SYN-ACK, not in UTP_ON_FIREWALL: a SYN without a reply times out,
+    // and peers then mark this host as not supporting µTP.
+    if (tr_peer_socket::limit_reached(session)) {
+        utp_close(utp_sock);
+        return;
+    }
+
     utp_getpeername(utp_sock, from, &fromlen);
 
     if (auto addrport = tr_socket_address::from_sockaddr(reinterpret_cast<struct sockaddr*>(&from_storage)); addrport) {
@@ -280,7 +288,7 @@ uint64 utp_callback(utp_callback_arguments* args)
 
     case UTP_ON_FIREWALL:
         // Refused here, before libutp creates a socket and asks for its MTU.
-        return !session->allowsUTP() || tr_peer_socket::limit_reached(session) ? 1 : 0;
+        return !session->allowsUTP() ? 1 : 0;
 
     case UTP_ON_ACCEPT:
         utp_on_accept(session, args->socket);
