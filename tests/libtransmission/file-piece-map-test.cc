@@ -370,6 +370,62 @@ TEST_F(FilePieceMapTest, priorities)
     compare_to_expected();
 }
 
+TEST_F(FilePieceMapTest, edgePiecePriorities)
+{
+    // Verify interior vs edge pieces across priorities with 0-byte files at start, middle, and end:
+    //   file 0: 0B          -> pieces [0, 1)  (0-byte at start)
+    //   file 1: 3*PieceSize -> pieces [0, 3)  (edge 0 shared, interior 1, single-file edge 2)
+    //   file 2: 3*PieceSize -> pieces [3, 6)  (single-file edge 3, interior 4, single-file edge 5)
+    //   file 3: 1*PieceSize -> pieces [6, 7)  (single-piece file edge 6)
+    //   file 4: 0B          -> pieces [7, 8)  (0-byte mid-torrent)
+    //   file 5: 3*PieceSize -> pieces [7, 10) (edge 7 shared, interior 8, edge 9 shared)
+    //   file 6: 0B          -> pieces [9, 10) (0-byte at end)
+    constexpr auto Sizes = std::to_array<uint64_t>({
+        0U,
+        3U * PieceSize,
+        3U * PieceSize,
+        PieceSize,
+        0U,
+        3U * PieceSize,
+        0U,
+    });
+    auto const fpm = tr_file_piece_map{ block_info_, Sizes };
+    auto file_priorities = tr_file_priorities(&fpm);
+
+    auto const check_priorities =
+        [&](tr_priority_t const file1_pri, tr_priority_t const file2_pri, tr_priority_t const file5_pri) {
+            EXPECT_EQ(TR_PRI_HIGH, file_priorities.piece_priority(0U));
+            EXPECT_EQ(file1_pri, file_priorities.piece_priority(1U));
+            EXPECT_EQ(TR_PRI_HIGH, file_priorities.piece_priority(2U));
+            EXPECT_EQ(TR_PRI_HIGH, file_priorities.piece_priority(3U));
+            EXPECT_EQ(file2_pri, file_priorities.piece_priority(4U));
+            EXPECT_EQ(TR_PRI_HIGH, file_priorities.piece_priority(5U));
+            EXPECT_EQ(TR_PRI_HIGH, file_priorities.piece_priority(6U));
+            EXPECT_EQ(TR_PRI_HIGH, file_priorities.piece_priority(7U));
+            EXPECT_EQ(file5_pri, file_priorities.piece_priority(8U));
+            EXPECT_EQ(TR_PRI_HIGH, file_priorities.piece_priority(9U));
+        };
+
+    // Default state (priorities_ empty)
+    check_priorities(TR_PRI_NORMAL, TR_PRI_NORMAL, TR_PRI_NORMAL);
+
+    // Distinct priorities per multi-piece file, with 0-byte and single-piece files set low
+    EXPECT_TRUE(file_priorities.set(0U, TR_PRI_LOW));
+    EXPECT_TRUE(file_priorities.set(1U, TR_PRI_LOW));
+    EXPECT_FALSE(file_priorities.set(2U, TR_PRI_NORMAL));
+    EXPECT_TRUE(file_priorities.set(3U, TR_PRI_LOW));
+    EXPECT_TRUE(file_priorities.set(4U, TR_PRI_LOW));
+    EXPECT_TRUE(file_priorities.set(5U, TR_PRI_HIGH));
+    EXPECT_TRUE(file_priorities.set(6U, TR_PRI_LOW));
+    check_priorities(TR_PRI_LOW, TR_PRI_NORMAL, TR_PRI_HIGH);
+
+    constexpr auto AllFiles = std::to_array<tr_file_index_t>({ 0U, 1U, 2U, 3U, 4U, 5U, 6U });
+    for (auto const uniform_pri : { TR_PRI_LOW, TR_PRI_NORMAL, TR_PRI_HIGH }) {
+        EXPECT_TRUE(file_priorities.set(AllFiles, uniform_pri));
+        check_priorities(uniform_pri, uniform_pri, uniform_pri);
+    }
+}
+
 TEST_F(FilePieceMapTest, priorityBounds)
 {
     // A torrent with no files yet -- a magnet before its metadata arrives --
@@ -378,18 +434,25 @@ TEST_F(FilePieceMapTest, priorityBounds)
     auto empty_priorities = tr_file_priorities(&empty_fpm);
     EXPECT_FALSE(empty_priorities.set(0U, TR_PRI_HIGH));
     EXPECT_EQ(TR_PRI_NORMAL, empty_priorities.file_priority(0U));
+    EXPECT_EQ(TR_PRI_NORMAL, empty_priorities.piece_priority(0U));
+    EXPECT_EQ(TR_PRI_NORMAL, empty_priorities.piece_priority(std::numeric_limits<tr_piece_index_t>::max()));
 
     auto const fpm = tr_file_piece_map{ block_info_, FileSizes };
     auto file_priorities = tr_file_priorities(&fpm);
     tr_file_index_t const n_files = fpm.file_count();
+    auto const n_pieces = block_info_.piece_count();
 
     EXPECT_EQ(TR_PRI_NORMAL, file_priorities.file_priority(n_files));
+    EXPECT_EQ(TR_PRI_NORMAL, file_priorities.piece_priority(n_pieces));
+    EXPECT_EQ(TR_PRI_NORMAL, file_priorities.piece_priority(std::numeric_limits<tr_piece_index_t>::max()));
 
     EXPECT_TRUE(file_priorities.set(0U, TR_PRI_HIGH));
     EXPECT_FALSE(file_priorities.set(0U, TR_PRI_HIGH));
     EXPECT_FALSE(file_priorities.set(n_files, TR_PRI_LOW));
     EXPECT_EQ(TR_PRI_HIGH, file_priorities.file_priority(0U));
     EXPECT_EQ(TR_PRI_NORMAL, file_priorities.file_priority(n_files));
+    EXPECT_EQ(TR_PRI_NORMAL, file_priorities.piece_priority(n_pieces));
+    EXPECT_EQ(TR_PRI_NORMAL, file_priorities.piece_priority(std::numeric_limits<tr_piece_index_t>::max()));
 
     auto const invalid_files = std::to_array<tr_file_index_t>({ 1U, n_files });
     EXPECT_FALSE(file_priorities.set(invalid_files, TR_PRI_LOW));
