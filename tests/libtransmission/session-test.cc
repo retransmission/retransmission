@@ -894,7 +894,7 @@ TEST_F(SessionTest, dialsKnownPeersRightAfterBlocked)
         }
 
         // true if a dial was waiting to be accepted
-        [[nodiscard]] bool was_dialed() const
+        [[nodiscard]] bool wasDialed() const
         {
             auto const peer = accept(sock, nullptr, nullptr);
             if (!is_valid_socket(peer)) {
@@ -935,10 +935,10 @@ TEST_F(SessionTest, dialsKnownPeersRightAfterBlocked)
 
     // let several reconnect pulses go by with the peer as a candidate
     ASSERT_TRUE(blockingRunInSessionThread([tor] { return tor->is_running(); }));
-    EXPECT_FALSE(waitFor([&listener] { return listener.was_dialed(); }, 3s));
+    EXPECT_FALSE(waitFor([&listener] { return listener.wasDialed(); }, 3s));
 
     tr_sessionSetBindInterface(session_, ""sv);
-    EXPECT_TRUE(waitFor([&listener] { return listener.was_dialed(); }, 5s));
+    EXPECT_TRUE(waitFor([&listener] { return listener.wasDialed(); }, 5s));
 }
 
 TEST_F(SessionTest, statsRatioHasNoDataUntilBytesMove)

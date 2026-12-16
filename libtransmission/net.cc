@@ -141,14 +141,10 @@ unsigned tr_net_interface_index(std::string_view const bind_interface)
 
 bool tr_net_interface_refuses_sockets(std::string_view const bind_interface)
 {
-    if (tr_net_interface_is_default(bind_interface)) {
-        return false;
-    }
-
 #ifdef __APPLE__
-    return tr_net_interface_index(bind_interface) == 0U;
+    return !tr_net_interface_is_default(bind_interface) && tr_net_interface_index(bind_interface) == 0U;
 #else
-    return true;
+    return !tr_net_interface_is_default(bind_interface);
 #endif
 }
 
