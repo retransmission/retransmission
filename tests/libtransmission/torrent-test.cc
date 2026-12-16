@@ -213,7 +213,7 @@ TEST_F(TorrentTest, restartKeepsSeedRatioLimit)
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
     ASSERT_NE(nullptr, tor);
     tr_torrentStartNow(tor);
-    ASSERT_TRUE(tr::test::waitFor([tor]() { return tor->activity() == TR_STATUS_SEED; }, 5s));
+    ASSERT_TRUE(waitForInSessionThread([tor] { return tor->activity() == TR_STATUS_SEED; }, 5000));
 
     // A ratio of 0 is reached at once, but only the next rechoke pulse stops
     // the torrent. Restarting before then must leave the limit in place.
@@ -233,7 +233,7 @@ TEST_F(TorrentTest, restartLeavesPendingStop)
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
     ASSERT_NE(nullptr, tor);
     tr_torrentStartNow(tor);
-    ASSERT_TRUE(tr::test::waitFor([tor]() { return tor->activity() == TR_STATUS_SEED; }, 5s));
+    ASSERT_TRUE(waitForInSessionThread([tor] { return tor->activity() == TR_STATUS_SEED; }, 5000));
 
     // RPC and the seed limits stop a torrent on the next pulse; a restart
     // in between must not cancel that stop
@@ -243,7 +243,7 @@ TEST_F(TorrentTest, restartLeavesPendingStop)
         return tor->is_stopping();
     });
     EXPECT_TRUE(is_stopping);
-    EXPECT_TRUE(tr::test::waitFor([tor]() { return !tor->is_running(); }, 5s));
+    EXPECT_TRUE(waitForInSessionThread([tor] { return !tor->is_running(); }, 5000));
 }
 
 TEST_F(TorrentTest, setAnnounceListReportsSaveFailure)

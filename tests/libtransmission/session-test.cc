@@ -923,6 +923,7 @@ TEST_F(SessionTest, dialsKnownPeersRightAfterBlocked)
     // the listener answers TCP dials only
     tr_sessionSetUTPEnabled(session_, false);
     tr_sessionSetBindInterface(session_, "blocked"sv);
+    blockingRunInSessionThread([] {}); // the settings above apply before zeroTorrentInit() reads them
 
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
     ASSERT_NE(nullptr, tor);
