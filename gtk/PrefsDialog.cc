@@ -104,7 +104,12 @@ public:
     PageBase(PageBase const&) = delete;
     PageBase& operator=(PageBase&&) = delete;
     PageBase& operator=(PageBase const&) = delete;
-    ~PageBase() override = default;
+    ~PageBase() override
+    {
+        for (auto& tag : focus_tags_) {
+            tag.disconnect();
+        }
+    }
 
     // each `bind_*()` control edits its pref through the form, which refreshes it whenever the pref changes,
     // here or elsewhere; each follows its enable rule
@@ -151,10 +156,10 @@ public:
         // Leaving the spin finishes its edit, parsing any typed text first: this can run before the spin's own
         // focus-out handler. Enter commits a typed value too, which then settles: GTK 4 doesn't activate a spin
         // for the Enter that commits its text.
-        gtr_widget_on_focus_leave(*button, [this, button, key] {
+        focus_tags_.push_back(gtr_widget_on_focus_leave(*button, [this, button, key] {
             button->update();
             form_->finish(key);
-        });
+        }));
         follow_enabled(*button, key);
         return button;
     }
@@ -206,6 +211,7 @@ private:
     tr::app::Session& core_;
     std::shared_ptr<tr::app::PrefsForm> const form_;
     tr::app::PrefsFormBinder binder_{ *form_ };
+    std::vector<sigc::connection> focus_tags_;
 };
 
 PageBase::PageBase(
@@ -336,7 +342,7 @@ Gtk::Entry* PageBase::bind_entry(Glib::ustring const& name, tr_quark const key)
         [entry](std::string const& text) { entry->set_text(text); });
     entry->signal_changed().connect([this, entry, key] { binder_.edit(key, entry->get_text().raw()); });
     entry->signal_activate().connect([this, key] { form_->finish(key); });
-    gtr_widget_on_focus_leave(*entry, [this, key] { form_->finish(key); });
+    focus_tags_.push_back(gtr_widget_on_focus_leave(*entry, [this, key] { form_->finish(key); }));
     follow_enabled(*entry, key);
     return entry;
 }
@@ -352,7 +358,7 @@ Gtk::TextView* PageBase::bind_text_view(Glib::ustring const& name, tr_quark cons
         [buffer] { return buffer->get_text().raw(); },
         [buffer](std::string const& text) { buffer->set_text(text); });
     buffer->signal_changed().connect([this, buffer, key] { binder_.edit(key, buffer->get_text().raw()); });
-    gtr_widget_on_focus_leave(*view, [this, key] { form_->finish(key); });
+    focus_tags_.push_back(gtr_widget_on_focus_leave(*view, [this, key] { form_->finish(key); }));
     follow_enabled(*view, key);
     return view;
 }

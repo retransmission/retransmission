@@ -26,6 +26,7 @@
 
 #include "BaseDialog.h"
 #include "Timer.h"
+#include "TrackerModel.h"
 #include "ui_DetailsDialog.h"
 
 class QResizeEvent;
@@ -123,6 +124,8 @@ private:
 
     TrackerDelegate* tracker_delegate_ = {};
     tr::app::TrackerRows trackers_{ session_, details_, prefs_ };
+    // destroys before `trackers_`, detaching from `ui_.trackersView` before ~QDialog() hides
+    TrackerModel tracker_model_{ trackers_ };
     sigslot::scoped_connection trackers_removed_connection_;
 
     tr::app::KeyedRows<tr::app::PeerKey, PeerItem*> peers_;

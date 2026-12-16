@@ -68,6 +68,8 @@
 #include <atkmm/object.h>
 #endif
 
+#include <sigc++/trackable.h>
+
 #include <fmt/format.h>
 #include <sigslot/signal.hpp>
 
@@ -237,7 +239,7 @@ private:
 
 } // namespace
 
-class DetailsDialog::Impl
+class DetailsDialog::Impl : public sigc::trackable
 {
 public:
     Impl(
@@ -250,7 +252,12 @@ public:
     Impl(Impl const&) = delete;
     Impl& operator=(Impl&&) = delete;
     Impl& operator=(Impl const&) = delete;
-    ~Impl() = default;
+
+    // The dialog destroys this before its widgets, which may switch pages then.
+    ~Impl()
+    {
+        page_switch_tag_.disconnect();
+    }
 
     void set_torrents(std::vector<tr_torrent_id_t> torrent_ids);
 
@@ -376,6 +383,7 @@ private:
 
     sigslot::scoped_connection details_changed_tag_;
     sigslot::scoped_connection details_ids_tag_;
+    sigc::connection page_switch_tag_;
 
     static guint last_page_;
 };
@@ -763,7 +771,7 @@ void DetailsDialog::Impl::info_page_init(Glib::RefPtr<Gtk::Builder> const& build
 
     labels_entry_ = gtr_get_widget<Gtk::Entry>(builder, "labels_entry");
     labels_entry_->signal_activate().connect(sigc::mem_fun(*this, &Impl::commitLabels));
-    gtr_widget_on_focus_leave(*labels_entry_, [this] { commitLabels(); });
+    gtr_widget_on_focus_leave(*labels_entry_, sigc::mem_fun(*this, &Impl::commitLabels));
     refreshLabels();
 }
 
@@ -1769,7 +1777,7 @@ DetailsDialog::Impl::Impl(
     auto* const n = gtr_get_widget<Gtk::Notebook>(builder, "dialog_pages");
     n->set_current_page(static_cast<int>(last_page_));
     show_page(n->get_nth_page(n->get_current_page()));
-    n->signal_switch_page().connect([show_page](Gtk::Widget* const page, guint const page_number) {
+    page_switch_tag_ = n->signal_switch_page().connect([show_page](Gtk::Widget* const page, guint const page_number) {
         last_page_ = page_number;
         show_page(page);
     });

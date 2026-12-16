@@ -9,10 +9,13 @@
 #include <vector>
 
 #include <QAbstractButton>
+#include <QAbstractItemModel>
 #include <QAbstractItemView>
+#include <QAbstractSpinBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QEvent>
 #include <QLineEdit>
 #include <QObject>
 #include <QPlainTextEdit>
@@ -50,6 +53,8 @@ private slots:
     void pickingARatioLimitShowsItsSpinAtOnce();
     void closingWithARenameOpenLeavesTheFileTreeAlone();
     void aTrackerDialogKeepsItsTextWhileItsTorrentIsNotListed();
+    void deletingTheDialogWhileASpinHasFocusReachesNoHandler();
+    void deletingTheDialogDetachesTrackerModelBeforeHiding();
 
 private:
     // a session that is never started, whose list holds torrent 1
@@ -162,6 +167,79 @@ void DetailsDialogTest::aTrackerDialogKeepsItsTextWhileItsTorrentIsNotListed()
     QVERIFY(!trackers_dialog.isNull());
     QVERIFY(trackers_dialog->isVisible());
     QCOMPARE(text.toPlainText(), typed);
+}
+
+// e.g. by deleting its parent while it is shown. Hiding the dialog, after its members are gone,
+// takes focus from the spin, which emits `editingFinished`.
+void DetailsDialogTest::deletingTheDialogWhileASpinHasFocusReachesNoHandler()
+{
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    auto dialog = std::make_unique<DetailsDialog>(client->session, client->prefs);
+    dialog->setIds({ 1 });
+    child<QTabWidget>(*dialog, QStringLiteral("tabs")).setCurrentWidget(&child<QWidget>(*dialog, QStringLiteral("optionsTab")));
+    dialog->show();
+    dialog->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(dialog.get()));
+
+    auto& spin = child<QAbstractSpinBox>(*dialog, QStringLiteral("peerLimitSpin"));
+    spin.setFocus();
+    QVERIFY(spin.hasFocus());
+    QTest::keyClicks(&spin, QStringLiteral("7"));
+
+    // stands in for the dialog's own handlers, which read its members
+    auto reached = false;
+    QObject::connect(&spin, &QAbstractSpinBox::editingFinished, dialog.get(), [&reached] { reached = true; });
+    auto emitted = false;
+    QObject::connect(&spin, &QAbstractSpinBox::editingFinished, &spin, [&emitted] { emitted = true; });
+
+    dialog.reset();
+    QVERIFY(emitted);
+    QVERIFY(!reached);
+}
+
+// ~QDialog hides the dialog after its members are gone; the tracker view must not keep
+// a model backed by the destroyed TrackerRows while hiding.
+void DetailsDialogTest::deletingTheDialogDetachesTrackerModelBeforeHiding()
+{
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    auto dialog = std::make_unique<DetailsDialog>(client->session, client->prefs);
+    dialog->setIds({ 1 });
+    dialog->show();
+
+    auto const& view = child<QAbstractItemView>(*dialog, QStringLiteral("trackersView"));
+    auto const model = QPointer<QAbstractItemModel>{ view.model() };
+    QVERIFY(model != nullptr);
+
+    struct HideWatch : QObject {
+        QAbstractItemView const& view;
+        QPointer<QAbstractItemModel> const model;
+        bool saw_hide = false;
+        bool detached_at_hide = false;
+
+        HideWatch(QAbstractItemView const& v, QPointer<QAbstractItemModel> const& m)
+            : view{ v }
+            , model{ m }
+        {
+        }
+
+        bool eventFilter(QObject* const watched, QEvent* const event) override
+        {
+            if (event->type() == QEvent::Hide) {
+                saw_hide = true;
+                detached_at_hide = view.model() == nullptr && model.isNull();
+            }
+            return QObject::eventFilter(watched, event);
+        }
+    };
+
+    auto watch = HideWatch{ view, model };
+    dialog->installEventFilter(&watch);
+
+    dialog.reset();
+    QVERIFY(watch.saw_hide);
+    QVERIFY(watch.detached_at_hide);
 }
 
 } // namespace

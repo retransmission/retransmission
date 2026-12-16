@@ -255,7 +255,7 @@ PathButton::Impl::Impl(PathButton& widget)
             text_edited_.emit();
         }
     });
-    gtr_widget_on_focus_leave(*entry_, [this] { commit_entry(); });
+    gtr_widget_on_focus_leave(*entry_, sigc::mem_fun(*this, &Impl::commit_entry));
     entry_->signal_unmap().connect(sigc::mem_fun(*this, &Impl::commit_entry));
     tr_box_append(widget_, *entry_);
 
