@@ -153,6 +153,8 @@ target_sources(${TR_NAME}
         session-settings.h
         session-thread.cc
         session-thread.h
+        session-trace.cc
+        session-trace.h
         session.cc
         session.h
         shared-string.cc

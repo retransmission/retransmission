@@ -113,6 +113,21 @@ public:
         return socket_ ? socket_->transport_stats() : tr_peer_transport_stat{};
     }
 
+    [[nodiscard]] tr_peer_socket::UtpTrace utp_trace() const
+    {
+        return socket_ ? socket_->utp_trace() : tr_peer_socket::UtpTrace{};
+    }
+
+    [[nodiscard]] bool is_read_enabled() const
+    {
+        return socket_ && socket_->is_read_enabled();
+    }
+
+    [[nodiscard]] size_t write_buffer_size() const noexcept
+    {
+        return std::size(outbuf_);
+    }
+
     void clear();
 
     [[nodiscard]] bool reconnect(bool keep_transport);

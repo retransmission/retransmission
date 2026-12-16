@@ -34,6 +34,7 @@
 #include "libtransmission/env.h"
 #include "libtransmission/log.h"
 #include "libtransmission/net.h"
+#include "libtransmission/session-trace.h"
 #include "libtransmission/string-utils.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/utils.h"
@@ -882,6 +883,7 @@ public:
     // the thread started by Impl.curl_thread runs this function
     void curlThreadFunc()
     {
+        tr::trace::name_this_thread("tr-web");
         for (;;) {
             if (deadline_reached()) {
                 while (!std::empty(running_tasks_)) {

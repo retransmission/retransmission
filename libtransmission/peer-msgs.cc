@@ -511,6 +511,19 @@ public:
         maybe_send_block_requests();
     }
 
+    [[nodiscard]] Trace trace() const override
+    {
+        auto ret = trace_;
+        ret.desired_requests = desired_request_count_;
+        ret.peer_reqq = peer_reqq_.value_or(0U);
+        ret.inbuf_bytes = io_->read_buffer_size();
+        ret.outbuf_bytes = io_->write_buffer_size();
+        ret.read_enabled = io_->is_read_enabled();
+        ret.utp = io_->utp_trace();
+        ret.has_down_bandwidth = io_->has_bandwidth_left(tr_direction::Down);
+        return ret;
+    }
+
     void on_piece_completed(tr_piece_index_t piece) override
     {
         protocol_send_have(piece);
@@ -845,6 +858,15 @@ private:
     bool client_sent_ltep_handshake_ = false;
 
     size_t desired_request_count_ = 0;
+
+    // The id and the running totals. trace() fills in the rest.
+    Trace trace_ = { .id = next_trace_id() };
+
+    [[nodiscard]] static uint64_t next_trace_id() noexcept
+    {
+        static auto id = uint64_t{};
+        return ++id;
+    }
 
     uint8_t ut_pex_id_ = 0;
     uint8_t ut_metadata_id_ = 0;
@@ -1660,6 +1682,7 @@ ReadResult tr_peerMsgsImpl::process_peer_message(uint8_t const id, MessageReader
     switch (id) {
     case BtPeerMsgs::Choke:
         set_client_choked(true);
+        ++trace_.chokes_received;
 
         if (!fext) {
             publish(tr_peer_event::GotChoke());
@@ -1798,6 +1821,7 @@ ReadResult tr_peerMsgsImpl::process_peer_message(uint8_t const id, MessageReader
     case BtPeerMsgs::FextReject:
         {
             auto const req = peer_request::from_payload(payload);
+            ++trace_.rejects_received;
             if (auto const block = tor_.piece_loc(req.index, req.offset).block; active_requests().test(block)) {
                 unset_active_request(block);
 
@@ -1922,6 +1946,7 @@ bool tr_peerMsgsImpl::client_got_block(std::unique_ptr<tr::LocalData::BlockData>
     }
 
     logtrace(this, fmt::format("got block {:d}", block));
+    ++trace_.blocks_received;
 
     if (!tor_.on_block_received(block)) {
         // The torrent can't take the block now (e.g. a move or rename is pending).
@@ -2182,6 +2207,7 @@ void tr_peerMsgsImpl::check_request_timeout(time_t const now)
         if (now >= timeout) {
             // request timed out, discard
             cancel_block_request(block);
+            ++trace_.request_timeouts;
             return true;
         }
 

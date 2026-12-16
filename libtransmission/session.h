@@ -54,6 +54,7 @@
 #include "libtransmission/session-alt-speeds.h"
 #include "libtransmission/session-id.h"
 #include "libtransmission/session-thread.h"
+#include "libtransmission/session-trace.h"
 #include "libtransmission/stats.h"
 #include "libtransmission/timer.h"
 #include "libtransmission/torrent-queue.h"
@@ -102,6 +103,7 @@ private:
     private:
         static void onCanRead(evutil_socket_t fd, short /*what*/, void* vself)
         {
+            auto const timer = tr::trace::CallbackTimer{ typeid(tr::trace::TcpAccept) };
             auto const self = static_cast<BoundSocket const*>(vself);
             self->cb_(fd, self->cb_data_);
         }

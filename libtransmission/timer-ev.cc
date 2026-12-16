@@ -17,6 +17,7 @@
 #include <event2/event.h>
 
 #include "libtransmission/timer.h"
+#include "libtransmission/session-trace.h"
 #include "libtransmission/timer-ev.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/utils-ev.h"
@@ -143,6 +144,7 @@ private:
         is_running_ = is_repeating_;
 
         TR_ASSERT(callback_);
+        auto const timer = trace::CallbackTimer{ callback_.target_type() };
         callback_();
     }
 

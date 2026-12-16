@@ -17,6 +17,7 @@
 #include "libtransmission/bep55-holepunch.h"
 #include "libtransmission/net.h" // tr_socket_address
 #include "libtransmission/peer-common.h" // for tr_peer
+#include "libtransmission/peer-socket.h"
 #include "libtransmission/shared-string.h"
 #include "libtransmission/types.h"
 
@@ -121,6 +122,30 @@ public:
     [[nodiscard]] virtual tr_peer_transport_stat transport_stats() const = 0;
 
     // Ignored while the choke is locked, so a peer is not choked and unchoked in quick succession.
+    // State that the session trace records.
+    struct Trace {
+        // Unique per connection. Stands in for the peer's address.
+        uint64_t id = 0U;
+        size_t desired_requests = 0U;
+        // Zero if the peer didn't send one.
+        size_t peer_reqq = 0U;
+        size_t inbuf_bytes = 0U;
+        size_t outbuf_bytes = 0U;
+        bool read_enabled = false;
+        bool has_down_bandwidth = false;
+        // Totals since the connection opened.
+        uint64_t blocks_received = 0U;
+        uint64_t request_timeouts = 0U;
+        uint64_t rejects_received = 0U;
+        uint64_t chokes_received = 0U;
+        tr_peer_socket::UtpTrace utp;
+    };
+
+    [[nodiscard]] virtual Trace trace() const
+    {
+        return {};
+    }
+
     virtual void set_choke(bool peer_is_choked) = 0;
     [[nodiscard]] virtual bool is_choke_locked() const = 0;
     virtual void set_interested(bool client_is_interested) = 0;

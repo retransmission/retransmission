@@ -14,6 +14,8 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <string>
+#include <string_view>
 #include <tuple> // std::tie
 #include <unordered_map>
 #include <utility>
@@ -43,6 +45,7 @@
 #include "libtransmission/peer-msgs.h"
 #include "libtransmission/peer-socket.h"
 #include "libtransmission/profile.h"
+#include "libtransmission/session-trace.h"
 #include "libtransmission/session.h"
 #include "libtransmission/shared-string.h"
 #include "libtransmission/timer.h"
@@ -1179,6 +1182,7 @@ public:
 
 private:
     void bandwidth_pulse();
+    void trace_pulse(std::chrono::steady_clock::time_point pulse_began);
     void make_new_peer_connections();
     void peer_info_pulse();
     void rechoke_pulse() const;
@@ -1291,6 +1295,344 @@ void tr_peerMgrFree(tr_peerMgr const* const manager)
     delete manager;
 }
 
+// --- Session trace: see session-trace.h. These rows are written once a second:
+//   S  the session
+//   D  outgoing connection attempts, for unfinished and for finished torrents
+//   G  running torrents and their known peers, grouped by finished-or-not
+//      and by priority
+//   T  each running torrent that is unfinished or has peers
+//   P  each peer
+// Counts of events are totals since the session started.
+
+namespace
+{
+namespace trace_helpers
+{
+using tr::trace::add_row;
+using tr::trace::msec;
+
+// Totals of tr_peerMgrGetNextRequests() calls for one torrent.
+struct RequestCounts {
+    uint64_t calls = 0U;
+    // blocks the callers asked for
+    uint64_t wanted = 0U;
+    // blocks left of those after the disk write budget and the peer's share of it
+    uint64_t allowed = 0U;
+    // blocks the wishlist then handed out
+    uint64_t granted = 0U;
+    // calls that found the budget spent
+    uint64_t budget_spent = 0U;
+    // calls that the peer's share cut short
+    uint64_t share_cut = 0U;
+};
+
+// Totals of outgoing connection attempts.
+struct DialCounts {
+    // places taken in the list of peers to dial next
+    uint64_t listed = 0U;
+    // listed peers that were connected or handshaking when their turn came
+    uint64_t stale = 0U;
+    // candidates dropped because their torrent had no free slot for them
+    uint64_t no_slot = 0U;
+    // listed peers not dialed: the session had no socket to spare
+    uint64_t skipped_limit = 0U;
+    // not dialed: no socket could be made
+    uint64_t no_io = 0U;
+    // dialed, by the transport tried first
+    uint64_t started_utp = 0U;
+    uint64_t started_tcp = 0U;
+    uint64_t started_holepunch = 0U;
+    // handshakes that connected, by the transport they ended on
+    uint64_t ok_utp = 0U;
+    uint64_t ok_tcp = 0U;
+    // handshakes that failed with nothing read from the peer, by the
+    // transport they ended on
+    uint64_t failed_utp = 0U;
+    uint64_t failed_tcp = 0U;
+    // handshakes that failed after the peer sent something
+    uint64_t failed_talked = 0U;
+};
+
+// What a set of known peers is doing.
+struct PoolCounts {
+    size_t size = 0U;
+    size_t handshaking = 0U;
+    // never dialed
+    size_t never_tried = 0U;
+    // connected or dialed at least once since last exchanging piece data, to no use
+    size_t fruitless = 0U;
+    // the last dial reached nobody
+    size_t unreachable = 0U;
+    // could be dialed now
+    size_t candidates = 0U;
+
+    void add(PoolCounts const& that) noexcept
+    {
+        size += that.size;
+        handshaking += that.handshaking;
+        never_tried += that.never_tried;
+        fruitless += that.fruitless;
+        unreachable += that.unreachable;
+        candidates += that.candidates;
+    }
+};
+
+// Running torrents that are alike in being finished or not and in priority.
+struct GroupCounts {
+    size_t torrents = 0U;
+    size_t with_pool = 0U;
+    size_t with_peers = 0U;
+    size_t peers = 0U;
+    size_t utp_peers = 0U;
+    PoolCounts pool;
+};
+
+// Session thread only.
+struct State {
+    using Clock = tr::trace::Clock;
+
+    std::optional<Clock::time_point> last_pulse_began;
+    // The longest of each since the last snapshot.
+    Clock::duration max_pulse_gap = {};
+    Clock::duration max_pulse_duration = {};
+    uint64_t pulses = 0U;
+    uint64_t refills = 0U;
+    std::unordered_map<tr_torrent_id_t, RequestCounts> requests;
+
+    // Indexed by whether the torrent is finished.
+    std::array<DialCounts, 2> dial;
+    // Rebuilds of the list of peers to dial next, and the candidates they chose from.
+    uint64_t candidate_rebuilds = 0U;
+    uint64_t candidates_seen = 0U;
+    // Rebuilds that could list nobody, or only downloading torrents' peers,
+    // because the session was near its peer limit.
+    uint64_t rebuilds_at_peer_limit = 0U;
+    uint64_t rebuilds_downloads_only = 0U;
+    // Incoming handshakes, by how they ended.
+    uint64_t incoming_ok_utp = 0U;
+    uint64_t incoming_ok_tcp = 0U;
+    uint64_t incoming_failed = 0U;
+};
+
+[[nodiscard]] State& state()
+{
+    static auto instance = State{};
+    return instance;
+}
+
+void write_header()
+{
+    auto header = std::string{};
+    add_row(
+        header,
+        "#S",
+        "t_ms",
+        "gap_ms",
+        "pulse_ms",
+        "thread_user_ms",
+        "thread_sys_ms",
+        "voluntary_switches",
+        "involuntary_switches",
+        "major_faults",
+        "budget_blk",
+        "queued_write_bytes",
+        "in_flight",
+        "spare_blk",
+        "refill_blk",
+        "senders",
+        "senders_byps",
+        "down_limit_byps",
+        "down_piece_byps",
+        "down_raw_byps",
+        "up_limit_byps",
+        "up_piece_byps",
+        "up_raw_byps",
+        "write_runs",
+        "blocks_written",
+        "hashes_buf",
+        "hashes_disk",
+        "read_runs",
+        "blocks_read",
+        "refills",
+        "peers",
+        "torrents",
+        "open_sockets",
+        "peer_limit",
+        "incoming_handshakes",
+        "incoming_ok_utp",
+        "incoming_ok_tcp",
+        "incoming_failed",
+        "candidate_rebuilds",
+        "candidates_seen",
+        "rebuilds_at_peer_limit",
+        "rebuilds_downloads_only",
+        "utp_on",
+        "tcp_on",
+        "snapshot_us");
+    add_row(
+        header,
+        "#D",
+        "t_ms",
+        "class",
+        "listed",
+        "stale",
+        "no_slot",
+        "skipped_limit",
+        "no_io",
+        "started_utp",
+        "started_tcp",
+        "started_holepunch",
+        "ok_utp",
+        "ok_tcp",
+        "failed_utp",
+        "failed_tcp",
+        "failed_talked");
+    add_row(
+        header,
+        "#G",
+        "t_ms",
+        "class",
+        "prio",
+        "torrents",
+        "with_pool",
+        "with_peers",
+        "peers",
+        "utp_peers",
+        "pool",
+        "handshaking",
+        "never_tried",
+        "fruitless",
+        "unreachable",
+        "candidates");
+    add_row(
+        header,
+        "#T",
+        "t_ms",
+        "tor",
+        "down_piece_byps",
+        "down_raw_byps",
+        "up_piece_byps",
+        "up_raw_byps",
+        "left_bytes",
+        "can_dl",
+        "admin_op",
+        "peers",
+        "senders",
+        "unchoked",
+        "interested",
+        "utp",
+        "seeds",
+        "webseeds",
+        "in_flight",
+        "desired",
+        "pool",
+        "limit_byps",
+        "session_limits",
+        "prio",
+        "req_calls",
+        "req_wanted",
+        "req_allowed",
+        "req_granted",
+        "req_budget_spent",
+        "req_share_cut",
+        "handshaking",
+        "never_tried",
+        "fruitless",
+        "unreachable",
+        "candidates");
+    add_row(
+        header,
+        "#P",
+        "t_ms",
+        "tor",
+        "done",
+        "peer",
+        "utp",
+        "enc",
+        "incoming",
+        "seed",
+        "choked",
+        "interested",
+        "peer_choked",
+        "peer_interested",
+        "sender",
+        "down_byps",
+        "up_byps",
+        "in_flight",
+        "desired",
+        "share",
+        "reqq",
+        "peer_requests",
+        "inbuf",
+        "outbuf",
+        "read_on",
+        "bw_left",
+        "blocks",
+        "timeouts",
+        "rejects",
+        "chokes",
+        "rtt_us",
+        "cwnd",
+        "rexmit",
+        "payload",
+        "path_mtu",
+        "delay_ours_us",
+        "delay_theirs_us",
+        "mtu_probes",
+        "mtu_probes_lost",
+        "utp_rcvbuf",
+        "utp_mtu_ceiling",
+        "utp_cwnd_limited_ms",
+        "utp_rwnd_limited_ms",
+        "utp_app_limited_ms",
+        "utp_loss_cuts",
+        "utp_loss_cut_bytes",
+        "utp_delay_cut_bytes",
+        "utp_duplicates",
+        "client");
+    tr::trace::write(header);
+}
+
+// The torrent's counts, or nullptr if the trace is off.
+[[nodiscard]] RequestCounts* request_counts(tr_torrent_id_t const id)
+{
+    return tr::trace::enabled() ? &state().requests[id] : nullptr;
+}
+
+[[nodiscard]] DialCounts& dial_counts(tr_torrent const& tor)
+{
+    return state().dial[tor.is_done() ? 1U : 0U];
+}
+
+[[nodiscard]] constexpr int flag(bool const b) noexcept
+{
+    return b ? 1 : 0;
+}
+
+// -1 for no limit.
+[[nodiscard]] int64_t limit_byps(std::optional<tr::Values::Speed> const& limit) noexcept
+{
+    return limit ? static_cast<int64_t>(limit->base_quantity()) : -1;
+}
+
+// A peer names its own client, so keep the name to one short field.
+[[nodiscard]] std::string client_field(std::string_view const name)
+{
+    static auto constexpr MaxLen = size_t{ 40U };
+    auto ret = std::string{ name.substr(0U, MaxLen) };
+    std::ranges::replace_if(ret, [](unsigned char const ch) { return ch < 0x20U || ch == 0x7FU; }, '?');
+    return ret;
+}
+
+// -1 for what the transport doesn't report.
+template<typename T>
+[[nodiscard]] constexpr int64_t or_unknown(std::optional<T> const& val) noexcept
+{
+    return val ? static_cast<int64_t>(*val) : -1;
+}
+} // namespace trace_helpers
+} // namespace
+
 // ---
 
 /**
@@ -1316,6 +1658,12 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
 
     if (torrent->session->local_data.admin_op_pending(torrent->id())) {
         return {};
+    }
+
+    auto* const trace = trace_helpers::request_counts(torrent->id());
+    if (trace != nullptr) {
+        ++trace->calls;
+        trace->wanted += numwant;
     }
 
     // From a refill the budget turned away to the next one it admits.
@@ -1348,11 +1696,29 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
             torrent->session->defer_requests();
         }
 
+        if (trace != nullptr) {
+            if (*spare == 0U) {
+                ++trace->budget_spent;
+            } else if (share_left < std::min(numwant, *spare)) {
+                ++trace->share_cut;
+            }
+        }
+
         numwant = std::min({ numwant, *spare, share_left });
     }
 
+    if (trace != nullptr) {
+        trace->allowed += numwant;
+    }
+
     if (auto const& controller = torrent->swarm->wishlist_controller) {
-        return controller->next(numwant, [peer](tr_piece_index_t p) { return peer->has_piece(p); });
+        auto spans = controller->next(numwant, [peer](tr_piece_index_t p) { return peer->has_piece(p); });
+        if (trace != nullptr) {
+            for (auto const& span : spans) {
+                trace->granted += span.end - span.begin;
+            }
+        }
+        return spans;
     }
 
     return {};
@@ -1604,6 +1970,27 @@ void create_bit_torrent_peer(
     }
 
     auto* const tor = swarm->tor;
+
+    {
+        auto& trace = trace_helpers::state();
+        auto const utp = result.io->is_utp();
+        if (result.io->is_incoming()) {
+            if (!result.is_connected) {
+                ++trace.incoming_failed;
+            } else {
+                ++(utp ? trace.incoming_ok_utp : trace.incoming_ok_tcp);
+            }
+        } else {
+            auto& dial = trace_helpers::dial_counts(*tor);
+            if (result.is_connected) {
+                ++(utp ? dial.ok_utp : dial.ok_tcp);
+            } else if (result.read_anything_from_peer) {
+                ++dial.failed_talked;
+            } else {
+                ++(utp ? dial.failed_utp : dial.failed_tcp);
+            }
+        }
+    }
 
     if (!result.is_connected) {
         // A connection born from a holepunch (uTP rendezvous) must not itself
@@ -2752,6 +3139,8 @@ void tr_peerMgrRefillRequests(tr_peerMgr* const manager)
 {
     using namespace bandwidth_helpers;
 
+    ++trace_helpers::state().refills;
+
     // Clients wait on the session lock during this pass.
     for (auto* const requester : shuffled_requesters(manager)) {
         requester->request_more_blocks();
@@ -2783,6 +3172,8 @@ void tr_peerMgr::bandwidth_pulse()
     TR_PROFILE_SCOPE("peer.bandwidth_pulse");
     using namespace bandwidth_helpers;
 
+    // Taken before the lock, so that a wait for it shows in the trace.
+    auto const began = std::chrono::steady_clock::now();
     auto const lock = unique_lock();
 
     for (auto* const peer : shuffled_peers(this)) {
@@ -2799,6 +3190,8 @@ void tr_peerMgr::bandwidth_pulse()
     }
 
     reconnect_pulse();
+
+    trace_pulse(began);
 }
 
 // ---
@@ -2966,9 +3359,14 @@ void get_peer_candidates(tr_session const& session, tr_torrents& torrents, tr_pe
     }
     auto const downloading_can_dial = n_downloading_peers < dial_limit(session);
 
+    auto& trace = trace_helpers::state();
+    ++trace.candidate_rebuilds;
+
     if (!downloading_can_dial && !others_can_dial) {
+        ++trace.rebuilds_at_peer_limit;
         return;
     }
+    trace.rebuilds_downloads_only += others_can_dial ? 0U : 1U;
 
     auto candidates = std::vector<peer_candidate>{};
     candidates.reserve(tr_peer_info::known_connectable_count());
@@ -3027,6 +3425,7 @@ void get_peer_candidates(tr_session const& session, tr_torrents& torrents, tr_pe
                 std::end(candidates),
                 {},
                 &peer_candidate::score);
+            trace_helpers::dial_counts(*tor).no_slot += std::size(candidates) - n_before - n_free;
             candidates.resize(n_before + n_free);
         }
     }
@@ -3037,7 +3436,11 @@ void get_peer_candidates(tr_session const& session, tr_torrents& torrents, tr_pe
         candidates,
         std::begin(candidates) + static_cast<decltype(candidates)::difference_type>(n_keep),
         [](auto const& a, auto const& b) { return a.score < b.score; });
+    trace.candidates_seen += std::size(candidates);
     candidates.resize(n_keep);
+    for (auto const& candidate : candidates) {
+        ++trace_helpers::dial_counts(*candidate.tor).listed;
+    }
 
     // put the best candidates at the end of the list
     for (auto const& candidate : std::ranges::reverse_view(candidates)) {
@@ -3055,6 +3458,8 @@ void initiate_connection(tr_peerMgr* mgr, tr_swarm* s, tr_peer_info& peer_info)
 
     peer_info.reset_holepunch_attempts();
 
+    auto& dial = trace_helpers::dial_counts(*s->tor);
+
     auto peer_io = tr_peerIo::new_outgoing(
         session,
         &session->top_bandwidth_,
@@ -3067,7 +3472,9 @@ void initiate_connection(tr_peerMgr* mgr, tr_swarm* s, tr_peer_info& peer_info)
         tr_logAddTraceSwarm(s, fmt::format("peerIo not created; marking peer {} as unreachable", peer_info.display_name()));
         peer_info.set_connectable(false);
         peer_info.on_fruitless_connection();
+        ++dial.no_io;
     } else {
+        ++(peer_io->is_utp() ? dial.started_utp : dial.started_tcp);
         peer_info.start_handshake(
             &mgr->handshake_mediator_,
             peer_io,
@@ -3171,6 +3578,7 @@ bool connect_holepunch(tr_torrent* tor, tr_socket_address const& endpoint)
 
     // Count the attempt only once its dial starts.
     peer_info->on_holepunch_attempt();
+    ++trace_helpers::dial_counts(*tor).started_holepunch;
     peer_info->start_handshake(
         &s->manager->handshake_mediator_,
         peer_io,
@@ -3209,6 +3617,7 @@ void tr_peerMgr::make_new_peer_connections()
                 // again here because a list of candidates outlives the moment it was made. Downloading
                 // torrents aren't held to it, as get_peer_candidates() explains.
                 if (!is_downloading(*tor) && !other_torrents_can_dial(*session)) {
+                    ++trace_helpers::dial_counts(*tor).skipped_limit;
                     continue;
                 }
 
@@ -3225,6 +3634,8 @@ void tr_peerMgr::make_new_peer_connections()
                 } else if (!connect_holepunch(tor, sock_addr)) {
                     peer_info->reset_holepunch_attempts();
                 }
+            } else {
+                ++trace_helpers::dial_counts(*tor).stale;
             }
         }
     }
@@ -3259,4 +3670,303 @@ void HandshakeMediator::set_utp_failed(tr_sha1_digest_t const& info_hash, tr_soc
             }
         }
     }
+}
+
+void tr_peerMgr::trace_pulse(std::chrono::steady_clock::time_point const pulse_began)
+{
+    using namespace trace_helpers;
+
+    if (!tr::trace::enabled()) {
+        return;
+    }
+
+    auto& trace = state();
+    if (trace.pulses == 0U) {
+        write_header();
+    }
+
+    // The timer fires every BandwidthTimerPeriod, so a longer gap between
+    // pulses means the session thread was busy or waiting for its lock.
+    if (trace.last_pulse_began) {
+        trace.max_pulse_gap = std::max(trace.max_pulse_gap, pulse_began - *trace.last_pulse_began);
+    }
+    trace.last_pulse_began = pulse_began;
+    trace.max_pulse_duration = std::max(trace.max_pulse_duration, State::Clock::now() - pulse_began);
+
+    static auto constexpr PulsesPerSnapshot = uint64_t{ 1s / BandwidthTimerPeriod };
+    if (++trace.pulses % PulsesPerSnapshot != 0U) {
+        return;
+    }
+
+    static auto constexpr Down = tr_direction::Down;
+    static auto constexpr Up = tr_direction::Up;
+    static auto constexpr ClassNames = std::array<std::string_view, 2>{ "dl", "seed" };
+    auto const now = tr_time_msec();
+    auto const now_sec = tr_time();
+    auto const snapshot_began = State::Clock::now();
+    auto const t_ms = msec(snapshot_began.time_since_epoch());
+    auto const spare = session->spare_request_blocks();
+    auto const requestable = uint64_t{ spare.value_or(0U) } + session->active_request_count();
+    auto out = std::string{};
+
+    // Indexed by whether the torrent is finished, then by priority: low, normal, high.
+    auto groups = std::array<std::array<GroupCounts, 3>, 2>{};
+    auto n_peers = size_t{};
+    auto n_torrents = size_t{};
+    for (auto const* const tor : torrents_) {
+        if (!tor->is_running()) {
+            continue;
+        }
+
+        ++n_torrents;
+        auto const& swarm = *tor->swarm;
+        auto const is_done = tor->is_done();
+        n_peers += std::size(swarm.peers);
+
+        auto pool = PoolCounts{ .size = std::size(swarm.connectable_pool) };
+        for (auto const& info : std::views::values(swarm.connectable_pool)) {
+            pool.handshaking += info->has_handshake() ? 1U : 0U;
+            pool.never_tried += info->connection_attempt_time() == time_t{} ? 1U : 0U;
+            pool.fruitless += info->fruitless_connection_count() != 0U ? 1U : 0U;
+            pool.unreachable += info->is_connectable().value_or(true) ? 0U : 1U;
+            pool.candidates += connect_helpers::is_peer_candidate(tor, *info, now_sec) ? 1U : 0U;
+        }
+
+        auto n_senders = size_t{};
+        auto n_unchoked = size_t{};
+        auto n_interested = size_t{};
+        auto n_utp = size_t{};
+        auto n_seeds = size_t{};
+        auto n_in_flight = size_t{};
+        auto n_desired = size_t{};
+        for (auto const& peer : swarm.peers) {
+            auto const peer_trace = peer->trace();
+            auto const is_sender = peer->is_active(tr_direction::PeerToClient);
+            auto const in_flight = peer->active_req_count(tr_direction::ClientToPeer);
+            n_senders += is_sender ? 1U : 0U;
+            n_unchoked += peer->client_is_choked() ? 0U : 1U;
+            n_interested += peer->client_is_interested() ? 1U : 0U;
+            n_utp += peer->is_utp_connection() ? 1U : 0U;
+            n_seeds += peer->is_seed() ? 1U : 0U;
+            n_in_flight += in_flight;
+            n_desired += peer_trace.desired_requests;
+
+            auto const transport = peer->transport_stats();
+            auto const& utp = peer_trace.utp;
+            add_row(
+                out,
+                'P',
+                t_ms,
+                tor->id(),
+                flag(is_done),
+                peer_trace.id,
+                flag(peer->is_utp_connection()),
+                flag(peer->is_encrypted()),
+                flag(peer->is_incoming_connection()),
+                flag(peer->is_seed()),
+                flag(peer->client_is_choked()),
+                flag(peer->client_is_interested()),
+                flag(peer->peer_is_choked()),
+                flag(peer->peer_is_interested()),
+                flag(is_sender),
+                peer->get_piece_speed(now, tr_direction::PeerToClient).base_quantity(),
+                peer->get_piece_speed(now, tr_direction::ClientToPeer).base_quantity(),
+                in_flight,
+                peer_trace.desired_requests,
+                spare && !is_done ? static_cast<int64_t>(request_share_blocks(*peer, requestable, now)) : -1,
+                peer_trace.peer_reqq,
+                peer->active_req_count(tr_direction::PeerToClient),
+                peer_trace.inbuf_bytes,
+                peer_trace.outbuf_bytes,
+                flag(peer_trace.read_enabled),
+                flag(peer_trace.has_down_bandwidth),
+                peer_trace.blocks_received,
+                peer_trace.request_timeouts,
+                peer_trace.rejects_received,
+                peer_trace.chokes_received,
+                or_unknown(transport.rtt_usec),
+                or_unknown(transport.congestion_window),
+                or_unknown(transport.retransmit_count),
+                or_unknown(transport.max_payload_per_packet),
+                or_unknown(transport.path_mtu),
+                or_unknown(transport.queue_delay_ours_usec),
+                or_unknown(transport.queue_delay_theirs_usec),
+                or_unknown(transport.mtu_probes),
+                or_unknown(transport.mtu_probes_lost),
+                utp.rcvbuf,
+                utp.mtu_ceiling,
+                utp.cwnd_limited_ms,
+                utp.rwnd_limited_ms,
+                utp.app_limited_ms,
+                utp.loss_cuts,
+                utp.loss_cut_bytes,
+                utp.delay_cut_bytes,
+                utp.duplicates_received,
+                client_field(peer->user_agent().sv()));
+        }
+
+        auto const priority = static_cast<int>(tor->get_priority());
+        auto& group = groups[is_done ? 1U : 0U][static_cast<size_t>(std::clamp(priority, -1, 1) + 1)];
+        ++group.torrents;
+        group.with_pool += pool.size != 0U ? 1U : 0U;
+        group.with_peers += std::empty(swarm.peers) ? 0U : 1U;
+        group.peers += std::size(swarm.peers);
+        group.utp_peers += n_utp;
+        group.pool.add(pool);
+
+        // A session can seed tens of thousands of idle torrents.
+        if (is_done && std::empty(swarm.peers)) {
+            continue;
+        }
+
+        for (auto const& webseed : swarm.webseeds) {
+            n_in_flight += webseed->active_req_count(tr_direction::ClientToPeer);
+        }
+
+        auto const iter = trace.requests.find(tor->id());
+        auto const requests = iter != std::end(trace.requests) ? iter->second : RequestCounts{};
+        add_row(
+            out,
+            'T',
+            t_ms,
+            tor->id(),
+            tor->bandwidth().get_piece_speed(now, Down).base_quantity(),
+            tor->bandwidth().get_raw_speed(now, Down).base_quantity(),
+            tor->bandwidth().get_piece_speed(now, Up).base_quantity(),
+            tor->bandwidth().get_raw_speed(now, Up).base_quantity(),
+            tor->left_until_done(),
+            flag(tor->client_can_download()),
+            flag(session->local_data.admin_op_pending(tor->id())),
+            std::size(swarm.peers),
+            n_senders,
+            n_unchoked,
+            n_interested,
+            n_utp,
+            n_seeds,
+            std::size(swarm.webseeds),
+            n_in_flight,
+            n_desired,
+            pool.size,
+            limit_byps(tor->uses_speed_limit(Down) ? std::optional{ tor->speed_limit(Down) } : std::nullopt),
+            flag(tor->uses_session_limits()),
+            priority,
+            requests.calls,
+            requests.wanted,
+            requests.allowed,
+            requests.granted,
+            requests.budget_spent,
+            requests.share_cut,
+            pool.handshaking,
+            pool.never_tried,
+            pool.fruitless,
+            pool.unreachable,
+            pool.candidates);
+    }
+
+    auto const all_senders = senders(now);
+    auto const disk = session->local_data.stats();
+    auto const usage = tr::trace::thread_usage();
+    auto head = std::string{};
+    add_row(
+        head,
+        'S',
+        t_ms,
+        msec(trace.max_pulse_gap),
+        msec(trace.max_pulse_duration),
+        usage.user_us / 1000,
+        usage.sys_us / 1000,
+        usage.voluntary_switches,
+        usage.involuntary_switches,
+        usage.major_faults,
+        session->effective_write_budget_bytes() / TrBlockSize,
+        session->local_data.enqueued_write_bytes(),
+        session->active_request_count(),
+        spare ? static_cast<int64_t>(*spare) : -1,
+        session->request_refill_threshold_blocks(),
+        all_senders.count,
+        all_senders.rate_byps,
+        limit_byps(session->active_speed_limit(Down)),
+        session->top_bandwidth_.get_piece_speed(now, Down).base_quantity(),
+        session->top_bandwidth_.get_raw_speed(now, Down).base_quantity(),
+        limit_byps(session->active_speed_limit(Up)),
+        session->top_bandwidth_.get_piece_speed(now, Up).base_quantity(),
+        session->top_bandwidth_.get_raw_speed(now, Up).base_quantity(),
+        disk.write_runs,
+        disk.blocks_written,
+        disk.hashes_from_buffers,
+        disk.hashes_from_disk,
+        disk.read_runs,
+        disk.blocks_read,
+        trace.refills,
+        n_peers,
+        n_torrents,
+        tr_peer_socket::open_count(),
+        session->peerLimit(),
+        std::size(incoming_handshakes),
+        trace.incoming_ok_utp,
+        trace.incoming_ok_tcp,
+        trace.incoming_failed,
+        trace.candidate_rebuilds,
+        trace.candidates_seen,
+        trace.rebuilds_at_peer_limit,
+        trace.rebuilds_downloads_only,
+        flag(session->allowsUTP()),
+        flag(session->allowsTCP()),
+        std::chrono::duration_cast<std::chrono::microseconds>(State::Clock::now() - snapshot_began).count());
+
+    for (auto is_done = size_t{}; is_done < std::size(trace.dial); ++is_done) {
+        auto const& dial = trace.dial[is_done];
+        add_row(
+            head,
+            'D',
+            t_ms,
+            ClassNames[is_done],
+            dial.listed,
+            dial.stale,
+            dial.no_slot,
+            dial.skipped_limit,
+            dial.no_io,
+            dial.started_utp,
+            dial.started_tcp,
+            dial.started_holepunch,
+            dial.ok_utp,
+            dial.ok_tcp,
+            dial.failed_utp,
+            dial.failed_tcp,
+            dial.failed_talked);
+    }
+
+    for (auto is_done = size_t{}; is_done < std::size(groups); ++is_done) {
+        for (auto priority = size_t{}; priority < std::size(groups[is_done]); ++priority) {
+            auto const& group = groups[is_done][priority];
+            if (group.torrents == 0U) {
+                continue;
+            }
+
+            add_row(
+                head,
+                'G',
+                t_ms,
+                ClassNames[is_done],
+                static_cast<int>(priority) - 1,
+                group.torrents,
+                group.with_pool,
+                group.with_peers,
+                group.peers,
+                group.utp_peers,
+                group.pool.size,
+                group.pool.handshaking,
+                group.pool.never_tried,
+                group.pool.fruitless,
+                group.pool.unreachable,
+                group.pool.candidates);
+        }
+    }
+
+    tr::trace::write(head);
+    tr::trace::write(out);
+    tr::trace::write_process_rows();
+
+    trace.max_pulse_gap = {};
+    trace.max_pulse_duration = {};
 }

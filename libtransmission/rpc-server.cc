@@ -48,6 +48,7 @@
 #include "libtransmission/quark.h"
 #include "libtransmission/rpc-server.h"
 #include "libtransmission/rpcimpl.h"
+#include "libtransmission/session-trace.h"
 #include "libtransmission/session.h"
 #include "libtransmission/string-utils.h"
 #include "libtransmission/timer.h"
@@ -698,6 +699,8 @@ void handle_request(struct evhttp_request* req, void* arg)
     if (req == nullptr) {
         return;
     }
+
+    auto const timer = tr::trace::CallbackTimer{ typeid(tr::trace::RpcRequest) };
 
     auto* const con = evhttp_request_get_connection(req);
     if (con == nullptr) {

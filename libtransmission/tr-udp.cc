@@ -34,6 +34,7 @@
 #include "libtransmission/crypto-utils.h" // tr_base64_encode()
 #include "libtransmission/log.h"
 #include "libtransmission/net.h"
+#include "libtransmission/session-trace.h"
 #include "libtransmission/session.h"
 #include "libtransmission/string-utils.h"
 #include "libtransmission/tr-assert.h"
@@ -410,6 +411,7 @@ void event_callback(evutil_socket_t s, [[maybe_unused]] short type, void* vsessi
     TR_ASSERT(vsession != nullptr);
     TR_ASSERT(type == EV_READ);
 
+    auto const timer = tr::trace::CallbackTimer{ typeid(tr::trace::UdpRead) };
     auto* const session = static_cast<tr_session*>(vsession);
     if (read_datagrams(s, session)) {
         // To reduce protocol overhead, we wait until we've read all UDP packets

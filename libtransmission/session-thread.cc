@@ -22,6 +22,7 @@
 #include <event2/thread.h>
 
 #include "libtransmission/session-thread.h"
+#include "libtransmission/session-trace.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/utils-ev.h"
 
@@ -226,6 +227,7 @@ private:
         (void)signal(SIGPIPE, SIG_IGN);
 #endif
         tr_evthread_init();
+        tr::trace::name_this_thread("tr-session");
 
         constexpr auto ToggleLooping = [](evutil_socket_t, short /*evtype*/, void* vself) {
             auto* const self = static_cast<tr_session_thread_impl*>(vself);
@@ -269,6 +271,7 @@ private:
 
         // process the work queue
         for (auto const& func : work_queue) {
+            auto const timer = tr::trace::CallbackTimer{ func.target_type() };
             func();
         }
         work_queue.clear();

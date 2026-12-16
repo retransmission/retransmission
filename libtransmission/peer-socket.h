@@ -59,6 +59,30 @@ public:
         return {};
     }
 
+    // What the session trace records about a µTP connection beyond transport_stats().
+    // All -1 for other transports.
+    struct UtpTrace {
+        // Receive window with nothing buffered.
+        int64_t rcvbuf = -1;
+        int64_t mtu_ceiling = -1;
+        // Where the sending side's time went.
+        int64_t cwnd_limited_ms = -1;
+        int64_t rwnd_limited_ms = -1;
+        int64_t app_limited_ms = -1;
+        // Congestion window cuts: how many were for loss, and the bytes cut for
+        // loss and for queuing delay.
+        int64_t loss_cuts = -1;
+        int64_t loss_cut_bytes = -1;
+        int64_t delay_cut_bytes = -1;
+        // Packets that arrived more than once.
+        int64_t duplicates_received = -1;
+    };
+
+    [[nodiscard]] virtual UtpTrace utp_trace() const
+    {
+        return {};
+    }
+
     // Asks to be woken for reading only once this many bytes have arrived.
     // A hint: sockets that can't wait for a byte count ignore it.
     virtual void set_read_low_watermark(size_t /*n_bytes*/)

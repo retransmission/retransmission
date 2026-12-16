@@ -140,8 +140,8 @@ public:
         return is_connected_;
     }
 
-    // libutp has no accessor yet for the round-trip times, the congestion window, the peer's window
-    // or the MTU probe and ICMP counts, so those stay empty
+    // libutp has no accessor yet for the round-trip time's variation, the congestion window
+    // or the peer's window, so those stay empty
     [[nodiscard]] tr_peer_transport_stat transport_stats() const override
     {
         auto stats = tr_peer_transport_stat{};
@@ -156,6 +156,10 @@ public:
             stats.queue_delay_theirs_usec = theirs;
         }
 
+        if (auto rtt_usec = uint32{}; utp_get_rtt(sock_, &rtt_usec) == 0) {
+            stats.rtt_usec = rtt_usec;
+        }
+
         // nullptr in libutp builds that keep no statistics
         if (auto const* const utp_stats = utp_get_stats(sock_); utp_stats != nullptr) {
             // mtu_guess is the UDP payload; libutp's get_packet_size() takes off the 20-byte µTP header
@@ -165,9 +169,28 @@ public:
             stats.max_payload_per_packet = utp_stats->mtu_guess - UtpHeaderSize;
             stats.path_mtu = utp_stats->mtu_guess + UdpHeaderSize + ip_header_size;
             stats.retransmit_count = uint64_t{ utp_stats->rexmit } + utp_stats->fastrexmit;
+            stats.mtu_probes = utp_stats->mtu_probes;
+            stats.mtu_probes_lost = utp_stats->mtu_probes_lost;
+            stats.icmp_too_big = utp_stats->icmp_too_big;
         }
 
         return stats;
+    }
+
+    [[nodiscard]] UtpTrace utp_trace() const override
+    {
+        auto ret = UtpTrace{ .rcvbuf = utp_getsockopt(sock_, UTP_RCVBUF) };
+        if (auto const* const stats = utp_get_stats(sock_); stats != nullptr) {
+            ret.mtu_ceiling = stats->mtu_ceiling;
+            ret.cwnd_limited_ms = stats->cwnd_limited_ms;
+            ret.rwnd_limited_ms = stats->rwnd_limited_ms;
+            ret.app_limited_ms = stats->app_limited_ms;
+            ret.loss_cuts = stats->loss_cuts;
+            ret.loss_cut_bytes = static_cast<int64_t>(stats->loss_cut_bytes);
+            ret.delay_cut_bytes = static_cast<int64_t>(stats->delay_cut_bytes);
+            ret.duplicates_received = stats->nduprecv;
+        }
+        return ret;
     }
 
     [[nodiscard]] constexpr tr_transport_protocol type() const noexcept override

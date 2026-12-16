@@ -32,6 +32,7 @@
 #include "libtransmission/log.h"
 #include "libtransmission/peer-socket-tcp.h"
 #include "libtransmission/net.h"
+#include "libtransmission/session-trace.h"
 #include "libtransmission/session.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/utils.h" // tr_num_parse()
@@ -483,6 +484,7 @@ private:
     {
         // The socket can destruct inside the callbacks, so keep it alive for the time being.
         auto const s = static_cast<tr_peer_socket_tcp_impl*>(vs)->shared_from_this();
+        auto const timer = tr::trace::CallbackTimer{ typeid(tr::trace::TcpConnect) };
         tr_logAddTraceSock(s, "libevent says we can check TCP handshake status");
         TR_ASSERT(std::cmp_equal(s->sock_, fd));
 
@@ -521,6 +523,7 @@ private:
         // for the duration of this code block. This can happen when
         // a BT handshake did not complete successfully for example.
         auto const s = static_cast<tr_peer_socket_tcp_impl*>(vs)->shared_from_this();
+        auto const timer = tr::trace::CallbackTimer{ typeid(tr::trace::TcpRead) };
         tr_logAddTraceSock(s, "libevent says this peer socket is ready for reading");
 
         TR_ASSERT(std::cmp_equal(s->sock_, fd));
@@ -535,6 +538,7 @@ private:
         // for the duration of this code block. This can happen because
         // of a socket error for example.
         auto const s = static_cast<tr_peer_socket_tcp_impl*>(vs)->shared_from_this();
+        auto const timer = tr::trace::CallbackTimer{ typeid(tr::trace::TcpWrite) };
         tr_logAddTraceSock(s, "libevent says this peer socket is ready for writing");
 
         TR_ASSERT(std::cmp_equal(s->sock_, fd));

@@ -43,6 +43,7 @@
 #include "libtransmission/open-files.h"
 #include "libtransmission/profile.h"
 #include "libtransmission/retained-blocks.h"
+#include "libtransmission/session-trace.h"
 #include "libtransmission/storage-descriptor.h"
 #include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/tr-assert.h"
@@ -1747,6 +1748,7 @@ private:
 
     void worker_main()
     {
+        tr::trace::name_this_thread("tr-disk");
         auto scratch = std::vector<uint8_t>{};
         auto& write_slot = board_.add_write_slot();
         auto next = size_t{};
@@ -1788,6 +1790,7 @@ private:
 
     void admin_main(AdminLane& lane)
     {
+        tr::trace::name_this_thread(&lane == &long_lane_ ? "tr-admin-long" : "tr-admin-short");
         for (;;) {
             auto job = AdminLane::Job{};
 
