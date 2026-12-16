@@ -8,7 +8,6 @@
 #include <cstddef>
 #include <cstdint> // uint64_t
 #include <functional>
-#include <iterator>
 #include <optional>
 #include <set>
 #include <span>
@@ -30,17 +29,22 @@ struct tr_torrent_files {
 public:
     [[nodiscard]] constexpr bool empty() const noexcept
     {
-        return std::empty(files_);
+        return std::empty(sizes_);
     }
 
     [[nodiscard]] constexpr size_t file_count() const noexcept
     {
-        return std::size(files_);
+        return std::size(sizes_);
     }
 
-    [[nodiscard]] constexpr uint64_t file_size(tr_file_index_t file_index) const
+    [[nodiscard]] constexpr uint64_t file_size(tr_file_index_t const file_index) const
     {
-        return files_.at(file_index).size_;
+        return sizes_.at(file_index);
+    }
+
+    [[nodiscard]] constexpr std::span<uint64_t const> file_sizes() const noexcept TR_LIFETIMEBOUND
+    {
+        return sizes_;
     }
 
     [[nodiscard]] constexpr auto total_size() const noexcept
@@ -48,40 +52,47 @@ public:
         return total_size_;
     }
 
-    [[nodiscard]] constexpr std::string const& path(tr_file_index_t file_index) const
+    [[nodiscard]] constexpr std::string const& path(tr_file_index_t const file_index) const
     {
-        return files_.at(file_index).path_;
+        return paths_.at(file_index);
     }
 
-    void set_path(tr_file_index_t file_index, std::string_view path)
+    void set_path(tr_file_index_t const file_index, std::string_view const path)
     {
-        files_.at(file_index).set_path(path);
+        auto& current = paths_.at(file_index);
+        if (current != path) {
+            current = path;
+            current.shrink_to_fit();
+        }
     }
 
-    void insert_subpath_prefix(std::string_view path)
+    void insert_subpath_prefix(std::string_view const path)
     {
         auto prefix = std::string{ path };
         prefix += '/';
 
-        for (auto& file : files_) {
-            file.path_.insert(0, prefix);
-            file.path_.shrink_to_fit();
+        for (auto& current : paths_) {
+            current.insert(0, prefix);
+            current.shrink_to_fit();
         }
     }
 
-    constexpr void reserve(size_t n_files)
+    constexpr void reserve(size_t const n_files)
     {
-        files_.reserve(n_files);
+        paths_.reserve(n_files);
+        sizes_.reserve(n_files);
     }
 
     constexpr void shrink_to_fit()
     {
-        files_.shrink_to_fit();
+        paths_.shrink_to_fit();
+        sizes_.shrink_to_fit();
     }
 
     constexpr void clear() noexcept
     {
-        files_.clear();
+        paths_.clear();
+        sizes_.clear();
         total_size_ = uint64_t{};
     }
 
@@ -91,10 +102,11 @@ public:
     // Returned view refers to `*this` and is invalidated by destruction or mutation.
     [[nodiscard]] std::optional<std::string_view> find_duplicate_path() const TR_LIFETIMEBOUND;
 
-    constexpr tr_file_index_t add(std::string_view path, uint64_t file_size)
+    constexpr tr_file_index_t add(std::string_view const path, uint64_t const file_size)
     {
-        auto const ret = static_cast<tr_file_index_t>(std::size(files_));
-        files_.emplace_back(path, file_size);
+        auto const ret = static_cast<tr_file_index_t>(std::size(paths_));
+        paths_.emplace_back(path);
+        sizes_.push_back(file_size);
         total_size_ += file_size;
         return ret;
     }
@@ -229,25 +241,7 @@ public:
     }
 
 private:
-    struct file_t {
-        constexpr void set_path(std::string_view subpath)
-        {
-            if (path_ != subpath) {
-                path_ = subpath;
-                path_.shrink_to_fit();
-            }
-        }
-
-        constexpr file_t(std::string_view path, uint64_t size)
-            : path_{ path }
-            , size_{ size }
-        {
-        }
-
-        std::string path_;
-        uint64_t size_ = 0;
-    };
-
-    std::vector<file_t> files_;
+    std::vector<std::string> paths_;
+    std::vector<uint64_t> sizes_;
     uint64_t total_size_ = 0;
 };

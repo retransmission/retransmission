@@ -123,10 +123,11 @@ void add_tree(std::set<std::string>& trees, std::string_view const base, std::st
 
 std::vector<std::pair<std::string_view /*path*/, uint64_t /*size*/>> tr_torrent_files::sorted_by_path() const
 {
+    auto const n = std::size(paths_);
     auto ret = std::vector<std::pair<std::string_view /*path*/, uint64_t /*size*/>>{};
-    ret.reserve(std::size(files_));
-    for (auto const& file : files_) {
-        ret.emplace_back(file.path_, file.size_);
+    ret.reserve(n);
+    for (size_t i = 0U; i < n; ++i) {
+        ret.emplace_back(paths_[i], sizes_[i]);
     }
 
     std::ranges::sort(ret);
