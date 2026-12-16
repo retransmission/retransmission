@@ -498,9 +498,11 @@ void save_filenames(tr_variant::Map& map, tr_torrent const* const tor)
         return {};
     }
 
+    auto files = tor->files();
     for (auto const& [i, subpath] : renames) {
-        tor->set_file_subpath(i, subpath);
+        files.set_path(i, subpath);
     }
+    tor->set_files(std::move(files));
 
     return Filenames;
 }
@@ -627,7 +629,9 @@ fields_t load(tr_torrent* const tor, tr_torrent::ResumeHelper& helper, fields_t 
 {
     TR_ASSERT(tr_isTorrent(tor));
 
-    tr_torrent_metainfo::migrate_file(tor->session->resumeDir(), tor->name(), tor->info_hash_string(), ".resume"sv);
+    if (tor->session->mayWriteConfigDir()) {
+        tr_torrent_metainfo::migrate_file(tor->session->resumeDir(), tor->name(), tor->info_hash_string(), ".resume"sv);
+    }
 
     auto const filename = tor->resume_file();
     auto benc = std::vector<char>{};

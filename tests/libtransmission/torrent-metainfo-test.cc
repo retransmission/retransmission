@@ -271,7 +271,7 @@ TEST_F(TorrentMetainfoTest, saveAnnounceList)
     EXPECT_EQ(old_offset, tm.info_dict_offset());
     error = {};
 
-    // this one fails after re-encoding, before writing: the file has no info dict
+    // a file without the torrent's info dict is left alone
     auto const no_info_filename = tr_pathbuf{ sandboxDir(), "/no-info.torrent"sv };
     auto constexpr NoInfo = "d7:comment3:fooe"sv;
     EXPECT_TRUE(tr_file_save(no_info_filename.sv(), NoInfo, &error)) << error;
@@ -302,6 +302,48 @@ TEST_F(TorrentMetainfoTest, saveAnnounceList)
     // the new trackers moved the info dict, and tm knows where to
     EXPECT_NE(old_offset, saved.info_dict_offset());
     EXPECT_EQ(saved.info_dict_offset(), tm.info_dict_offset());
+}
+
+// The info dict's keys aren't sorted. A tracker edit, which rewrites the
+// file, keeps the info dict's bytes, and with them the info hash and the
+// place of the piece hashes.
+TEST_F(TorrentMetainfoTest, saveAnnounceListKeepsTheInfoDictsBytes)
+{
+    auto const hash = std::string(std::tuple_size_v<tr_sha1_digest_t>, 'h');
+    auto const filename = tr_pathbuf{ sandboxDir(), "/unsorted.torrent"sv };
+    auto const benc = fmt::format("d4:infod6:pieces20:{:s}6:lengthi1e4:name1:a12:piece lengthi16384eee", hash);
+    auto error = tr_error{};
+    ASSERT_TRUE(tr_file_save(filename.sv(), benc, &error)) << error;
+
+    auto tm = tr_torrent_metainfo{};
+    ASSERT_TRUE(tm.parse_torrent_file(filename.sv()));
+    EXPECT_TRUE(tm.announce_list().add("https://example.com/announce"sv, 0));
+    EXPECT_TRUE(tm.save_announce_list(filename.sv(), &error)) << error;
+
+    auto saved = tr_torrent_metainfo{};
+    ASSERT_TRUE(saved.parse_torrent_file(filename.sv()));
+    EXPECT_EQ(tm.info_hash(), saved.info_hash());
+    EXPECT_EQ(1U, std::size(saved.announce_list()));
+    EXPECT_EQ(saved.info_dict_offset(), tm.info_dict_offset());
+
+    auto const empty_filename = tr_pathbuf{ sandboxDir(), "/empty.torrent"sv };
+    ASSERT_TRUE(tr_file_save(empty_filename.sv(), ""sv, &error)) << error;
+    EXPECT_FALSE(tm.save_announce_list(empty_filename.sv(), &error));
+    EXPECT_TRUE(error);
+
+    auto const other_benc = fmt::format("d4:infod6:lengthi1e4:name1:b12:piece lengthi16384e6:pieces20:{:s}ee", hash);
+    auto const other_filename = tr_pathbuf{ sandboxDir(), "/other.torrent"sv };
+    ASSERT_TRUE(tr_file_save(other_filename.sv(), other_benc, &error)) << error;
+    auto const offset_before = tm.info_dict_offset();
+    error = {};
+    EXPECT_FALSE(tm.save_announce_list(other_filename.sv(), &error));
+    EXPECT_EQ(EINVAL, error.code());
+    EXPECT_EQ(offset_before, tm.info_dict_offset());
+    expectContents(other_filename.sv(), other_benc);
+
+    error = tr_error::from_errno(ENOENT);
+    EXPECT_EQ(nullptr, tr_torrent_metainfo::read_piece_hashes(empty_filename.sv(), tm.info_hash(), 1U, &error));
+    EXPECT_EQ(EINVAL, error.code());
 }
 
 TEST_F(TorrentMetainfoTest, magnetInfoHash)
@@ -448,6 +490,31 @@ TEST_F(TorrentMetainfoTest, v2InfoHashNeedsV2Metadata)
     EXPECT_TRUE(tm.has_v2_metadata());
     EXPECT_EQ(tr_sha1_string{ tr_sha1::digest(HybridInfo) }, tm.info_hash_string());
     EXPECT_EQ(tr_sha256_string{ tr_sha256::digest(HybridInfo) }, tm.info_hash2_string());
+}
+
+TEST_F(TorrentMetainfoTest, rejectsDuplicateInfoDictAndResetsOnFailure)
+{
+    auto const hash = std::string(std::tuple_size_v<tr_sha1_digest_t>, 'h');
+    auto const duplicate_info = fmt::format(
+        "d4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:{:s}e4:infodee",
+        hash);
+    auto const mismatched_pieces = fmt::format(
+        "d4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces40:{:s}{:s}ee",
+        hash,
+        hash);
+
+    auto tm = tr_torrent_metainfo{};
+    auto error = tr_error{};
+    EXPECT_FALSE(tm.parse_benc(duplicate_info, &error));
+    EXPECT_EQ(EINVAL, error.code());
+    EXPECT_TRUE(std::empty(tm.info_hash_string()));
+    EXPECT_EQ(0U, tm.info_dict_size());
+
+    error = {};
+    EXPECT_FALSE(tm.parse_benc(mismatched_pieces, &error));
+    EXPECT_EQ(EINVAL, error.code());
+    EXPECT_TRUE(std::empty(tm.info_hash_string()));
+    EXPECT_EQ(0U, tm.info_dict_size());
 }
 
 } // namespace tr::test

@@ -5,12 +5,19 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <memory>
 #include <span>
 
 #include "libtransmission/block-info.h"
 #include "libtransmission/file-piece-map.h"
 #include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/types.h"
+
+std::shared_ptr<tr_file_piece_map const> const& tr_file_piece_map::empty_shared()
+{
+    static auto const empty = std::make_shared<tr_file_piece_map const>();
+    return empty;
+}
 
 tr_file_piece_map::tr_file_piece_map(tr_torrent_metainfo const& tm)
     : tr_file_piece_map{ tm.block_info(), tm.files().file_sizes() }

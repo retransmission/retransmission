@@ -4,13 +4,20 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cerrno> // for EINVAL
 #include <cstddef>
 #include <cstdint>
+#include <functional> // std::hash
+#include <memory>
+#include <mutex>
 #include <optional>
+#include <shared_mutex>
+#include <span>
 #include <string>
 #include <string_view>
+#include <tuple> // std::tuple_size_v
 #include <utility>
 #include <vector>
 
@@ -22,6 +29,7 @@
 #include "libtransmission/file-utils.h"
 #include "libtransmission/file.h"
 #include "libtransmission/log.h"
+#include "libtransmission/quark.h"
 #include "libtransmission/string-utils.h"
 #include "libtransmission/torrent-files.h"
 #include "libtransmission/torrent-metainfo.h"
@@ -57,12 +65,31 @@ std::string tr_torrent_metainfo::fix_webseed_url(tr_torrent_metainfo const& tm, 
 namespace
 {
 auto constexpr MaxBencDepth = 32;
+
+// Reads of a stored .torrent file take this shared, and its rewrites and
+// removals take it unique, since Windows won't replace or remove an open file.
+// Every path to a stored file shares its basename, so stripes go by basename.
+[[nodiscard]] std::shared_mutex& torrent_file_mutex(std::string_view const filename)
+{
+    // Leaked on purpose, so a worker thread still reading during static
+    // destruction never meets a destroyed mutex.
+    static auto* const mutexes = new std::array<std::shared_mutex, 64>{};
+    return (*mutexes)[std::hash<std::string_view>{}(tr_sys_path_basename(filename)) % std::size(*mutexes)];
+}
+
+[[nodiscard]] std::shared_ptr<std::vector<tr_sha1_digest_t> const> copy_piece_hashes(char const* const src, size_t const n)
+{
+    auto const* const first = reinterpret_cast<tr_sha1_digest_t const*>(src);
+    return std::make_shared<std::vector<tr_sha1_digest_t> const>(first, first + n);
+}
 } // namespace
 
 struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
     using BasicHandler = tr::benc::BasicHandler<MaxBencDepth>;
 
     tr_torrent_metainfo& tm_;
+    tr_torrent_files files_;
+    size_t n_pieces_ = 0;
     uint32_t piece_size_ = {};
     int64_t length_ = 0;
     std::string encoding_ = "UTF-8";
@@ -101,6 +128,11 @@ struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
 
             addSubpath(*path_element);
         } else if (pathIs(InfoKey)) {
+            if (!std::empty(info_dict_begin_)) {
+                context.error.set(EINVAL, "duplicate 'info' dict");
+                return false;
+            }
+
             info_dict_begin_ = context.raw();
             tm_.info_dict_offset_ = context.tokenSpan().first;
         } else if (pathIs(InfoKey, FileTreeKey)) {
@@ -149,7 +181,7 @@ struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
     bool StartArray(Context const& context) override
     {
         if (pathIs(InfoKey, FilesKey)) {
-            state_ = std::empty(tm_.files_) ? State::Files : State::FilesIgnored;
+            state_ = std::empty(files_) ? State::Files : State::FilesIgnored;
             file_subpath_.clear();
             file_length_ = 0;
         } else if (pathStartsWith(InfoKey, FilesKey, ArrayKey, PathUtf8Key)) {
@@ -299,8 +331,11 @@ struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
                 return false;
             }
 
-            tm_.pieces_.resize(len / Sha1Len);
-            std::copy_n(std::data(value), len, reinterpret_cast<char*>(std::data(tm_.pieces_)));
+            n_pieces_ = len / Sha1Len;
+            if (len != 0U) {
+                tm_.pieces_offset_in_info_dict_ = static_cast<uint64_t>(context.tokenSpan().second) - len -
+                    tm_.info_dict_offset_;
+            }
         } else if (pathStartsWith(PieceLayersKey)) {
             // currently unused. TODO support for bittorrent v2
             // TODO https://github.com/transmission/transmission/issues/458
@@ -379,7 +414,7 @@ private:
             context.error.set(EINVAL, fmt::format("invalid path [{:s}]", file_subpath_));
             ok = false;
         } else {
-            tm_.files_.add(file_subpath_, file_length_);
+            files_.add(file_subpath_, file_length_);
         }
 
         file_length_ = 0;
@@ -402,13 +437,13 @@ private:
 
         // FIXME: update for hybrid torrents with duplicate info between "file tree" and "files"
         // when "file tree" (bittorrent v2) supported
-        if (auto const dupe = tm_.files_.find_duplicate_path()) {
+        if (auto const dupe = files_.find_duplicate_path()) {
             context.error.set(EINVAL, fmt::format("duplicate path [{:s}]", *dupe));
             return false;
         }
 
         if (auto const root = tr_torrent_files::sanitize_subpath(tm_.name_); !std::empty(root)) {
-            tm_.files_.insert_subpath_prefix(root);
+            files_.insert_subpath_prefix(root);
         }
 
         TR_ASSERT(info_dict_begin_[0] == 'd');
@@ -438,13 +473,13 @@ private:
         // If 'length' is present then the download represents a single file,
         // otherwise it represents a set of files which go in a directory structure.
         // In the single file case, 'length' maps to the length of the file in bytes."
-        if (tm_.file_count() == 0 && length_ != 0 && !std::empty(tm_.name_)) {
-            tm_.files_.add(tr_torrent_files::sanitize_subpath(tm_.name_), length_);
+        if (files_.file_count() == 0 && length_ != 0 && !std::empty(tm_.name_)) {
+            files_.add(tr_torrent_files::sanitize_subpath(tm_.name_), length_);
         }
 
         if (auto const has_metainfo = tm_.info_dict_size() != 0U; has_metainfo) {
             // do some sanity checks to make sure the torrent looks sane
-            if (tm_.file_count() == 0) {
+            if (files_.file_count() == 0) {
                 if (!context.error) {
                     context.error.set(EINVAL, "no files found");
                 }
@@ -465,19 +500,17 @@ private:
                 return false;
             }
 
-            tm_.block_info_ = tr_block_info{ tm_.files_.total_size(), piece_size_ };
-            if (tm_.block_info_.piece_count() != std::size(tm_.pieces_)) {
+            tm_.block_info_ = tr_block_info{ files_.total_size(), piece_size_ };
+            if (tm_.block_info_.piece_count() != n_pieces_) {
                 if (!context.error) {
                     context.error.set(
                         EINVAL,
-                        fmt::format(
-                            "'pieces' and torrent size mismatch: {}, {}",
-                            tm_.block_info_.piece_count(),
-                            std::size(tm_.pieces_)));
+                        fmt::format("'pieces' and torrent size mismatch: {}, {}", tm_.block_info_.piece_count(), n_pieces_));
                 }
                 return false;
             }
 
+            tm_.files_ = std::make_shared<tr_torrent_files const>(std::move(files_));
             return true;
         }
 
@@ -553,26 +586,7 @@ private:
     static constexpr std::string_view XCrossSeedKey = "x_cross_seed"sv;
 };
 
-namespace
-{
-// Finds the info dict the way MetainfoHandler does, skipping the rest of its work.
-struct InfoDictOffsetHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
-    using BasicHandler = tr::benc::BasicHandler<MaxBencDepth>;
-
-    std::optional<uint64_t> offset;
-
-    bool StartDict(Context const& context) override
-    {
-        if (pathIs("info"sv)) {
-            offset = context.tokenSpan().first;
-        }
-
-        return BasicHandler::StartDict(context);
-    }
-};
-} // namespace
-
-bool tr_torrent_metainfo::parse_benc(std::string_view benc, tr_error* error)
+bool tr_torrent_metainfo::parse_benc(std::string_view const benc, tr_error* error)
 {
     // Reset the object to avoid accidentally failing checks
     // because of the old data
@@ -598,6 +612,7 @@ bool tr_torrent_metainfo::parse_benc(std::string_view benc, tr_error* error)
     }
 
     if (!ok) {
+        *this = tr_torrent_metainfo{};
         return false;
     }
 
@@ -621,42 +636,148 @@ bool tr_torrent_metainfo::parse_torrent_file(std::string_view filename, std::vec
 
 bool tr_torrent_metainfo::save_announce_list(std::string_view const benc_filename, tr_error* const error)
 {
+    auto contents = std::vector<char>{};
+    if (!tr_file_read(benc_filename, contents, error)) {
+        return false;
+    }
+    auto const old_benc = std::string_view{ std::data(contents), std::size(contents) };
+
+    // The info dict is where the last parse or save found it.
+    // A file whose bytes there don't match the info hash stays untouched.
+    auto const info_dict = info_dict_offset_ <= std::size(old_benc) ? old_benc.substr(info_dict_offset_, info_dict_size_) :
+                                                                      std::string_view{};
+    if (std::size(info_dict) != info_dict_size_ || tr_sha1::digest(info_dict) != info_hash_) {
+        if (error != nullptr) {
+            error->set(EINVAL, "torrent file has changed");
+        }
+        return false;
+    }
+
+    static auto constexpr EmptyDict = "de"sv;
+    auto stub = std::string{};
+    stub.reserve(std::size(old_benc) - std::size(info_dict) + std::size(EmptyDict));
+    stub.append(old_benc.substr(0U, info_dict_offset_));
+    stub.append(EmptyDict);
+    stub.append(old_benc.substr(info_dict_offset_ + info_dict_size_));
+
     auto serde = tr_variant_serde::benc();
-    auto top = serde.parse_file(benc_filename);
-    if (!top) {
+    auto top = serde.inplace().parse(stub);
+    auto* const map = top ? top->get_if<tr_variant::Map>() : nullptr;
+    if (map == nullptr) {
         if (error != nullptr) {
-            *error = std::move(serde.error_);
+            *error = top ? tr_error{ EINVAL, "invalid metainfo" } : std::move(serde.error_);
         }
 
         return false;
     }
 
-    if (auto* const map = top->get_if<tr_variant::Map>(); map != nullptr) {
-        announce_list().add_to_map(*map);
-    }
+    map->erase(TR_KEY_info);
+    announce_list().add_to_map(*map);
 
-    // find the info dict before writing, so a rewrite without one leaves the file untouched
-    auto const benc = serde.to_string(*top);
-    auto stack = tr::benc::ParserStack<MaxBencDepth>{};
-    auto handler = InfoDictOffsetHandler{};
-    if (!tr::benc::parse(benc, stack, handler, nullptr, error)) {
+    // The info dict keeps its own bytes, which the info hash covers.
+    auto const [benc, offset] = make_benc(std::move(*map), info_dict);
+    if (!save_file(benc_filename, benc, error)) {
         return false;
     }
 
-    if (!handler.offset) {
-        if (error != nullptr) {
-            error->set(EINVAL, "missing 'info' dict");
-        }
-
-        return false;
-    }
-
-    if (!tr_file_save(benc_filename, benc, error)) {
-        return false;
-    }
-
-    info_dict_offset_ = *handler.offset;
+    info_dict_offset_ = offset;
     return true;
+}
+
+std::pair<std::string, uint64_t> tr_torrent_metainfo::make_benc(tr_variant::Map top, std::string_view const info_dict)
+{
+    static auto constexpr InfoKey = "info"sv;
+    static auto constexpr BencodedInfoKey = "4:info"sv;
+
+    // The encoder writes keys in order, so the info dict goes between these two.
+    auto before = tr_variant::Map{};
+    auto after = tr_variant::Map{};
+    for (auto& [key, val] : top) {
+        auto const key_sv = tr_quark_get_string_view(key);
+        TR_ASSERT(key_sv != InfoKey);
+        (key_sv < InfoKey ? before : after).try_emplace(key, std::move(val));
+    }
+
+    auto const serde = tr_variant_serde::benc();
+    auto const head = serde.to_string(tr_variant{ std::move(before) });
+    auto const tail = serde.to_string(tr_variant{ std::move(after) });
+
+    auto benc = std::string{};
+    benc.reserve(std::size(head) + std::size(BencodedInfoKey) + std::size(info_dict) + std::size(tail));
+    benc.append(head, 0U, std::size(head) - 1U); // all but the closing 'e'
+    benc.append(BencodedInfoKey);
+    auto const offset = uint64_t{ std::size(benc) };
+    benc.append(info_dict);
+    benc.append(tail, 1U); // all but the opening 'd'
+    return { std::move(benc), offset };
+}
+
+std::shared_ptr<std::vector<tr_sha1_digest_t> const> tr_torrent_metainfo::read_piece_hashes(
+    std::string_view const benc_filename,
+    tr_sha1_digest_t const& info_hash,
+    tr_piece_index_t const piece_count,
+    tr_error* const error)
+{
+    auto contents = std::vector<char>{};
+    {
+        auto const lock = std::shared_lock{ torrent_file_mutex(benc_filename) };
+        if (!tr_file_read(benc_filename, contents, error)) {
+            return {};
+        }
+    }
+
+    auto const benc = std::string_view{ std::data(contents), std::size(contents) };
+    // parse_benc() keeps an error that's already set
+    auto tm = tr_torrent_metainfo{};
+    if (auto parse_error = tr_error{}; !tm.parse_benc(benc, &parse_error)) {
+        if (error != nullptr) {
+            *error = std::move(parse_error);
+        }
+        return {};
+    }
+
+    if (tm.info_hash() != info_hash || tm.piece_count() != piece_count) {
+        if (error != nullptr) {
+            error->set(EINVAL, "torrent file has changed");
+        }
+        return {};
+    }
+
+    return tm.piece_hashes_in(benc);
+}
+
+bool tr_torrent_metainfo::read_file_bytes(
+    std::string_view const benc_filename,
+    uint64_t const offset,
+    std::span<std::byte> const setme,
+    tr_error* const error)
+{
+    auto const lock = std::shared_lock{ torrent_file_mutex(benc_filename) };
+    auto const fd = tr_sys_file_open(benc_filename, TR_SYS_FILE_READ, 0, error);
+    if (fd == TR_BAD_SYS_FILE) {
+        return false;
+    }
+
+    auto n_read = uint64_t{};
+    auto const ok = tr_sys_file_read_at(fd, std::data(setme), std::size(setme), offset, &n_read, error);
+    tr_sys_file_close(fd);
+    if (ok && n_read != std::size(setme)) {
+        if (error != nullptr) {
+            error->set(EINVAL, "file is too short");
+        }
+
+        return false;
+    }
+
+    return ok;
+}
+
+std::shared_ptr<std::vector<tr_sha1_digest_t> const> tr_torrent_metainfo::piece_hashes_in(std::string_view const benc) const
+{
+    auto const n_pieces = size_t{ piece_count() };
+    auto const offset = info_dict_offset_ + pieces_offset_in_info_dict_;
+    TR_ASSERT(offset + (n_pieces * sizeof(tr_sha1_digest_t)) <= std::size(benc));
+    return copy_piece_hashes(std::data(benc) + offset, n_pieces);
 }
 
 namespace
@@ -712,29 +833,54 @@ bool migrate_existing_legacy_file(
     std::string_view const suffix)
 {
     auto const new_filename = make_hash_filename(dirname, info_hash_string, suffix);
+    auto const lock = std::unique_lock{ torrent_file_mutex(new_filename) };
     if (tr_sys_path_exists(new_filename)) {
         tr_sys_path_remove(old_filename);
         return false;
     }
 
-    auto const renamed = tr_sys_path_rename(old_filename, new_filename);
-    if (!renamed) {
+    if (auto error = tr_error{}; !tr_sys_path_rename(old_filename, new_filename, &error)) {
         tr_logAddError(
             fmt::format(
-                "Migrated torrent file from '{old_path}' to '{path}'",
+                "Couldn't migrate '{old_path}' to '{path}': {error} ({error_code})",
                 fmt::arg("old_path", old_filename),
-                fmt::arg("path", new_filename)),
+                fmt::arg("path", new_filename),
+                fmt::arg("error", error.message()),
+                fmt::arg("error_code", error.code())),
             name);
-        return true;
+        return false;
     }
 
-    return renamed;
+    tr_logAddDebug(
+        fmt::format("Migrated '{old_path}' to '{path}'", fmt::arg("old_path", old_filename), fmt::arg("path", new_filename)),
+        name);
+    return true;
 }
 } // namespace
 
 std::string tr_torrent_metainfo::make_filename(std::string_view const dirname, std::string_view const suffix) const
 {
     return std::string{ make_hash_filename(dirname, info_hash_string(), suffix).sv() };
+}
+
+std::string tr_torrent_metainfo::legacy_torrent_file(std::string_view const torrent_dir) const
+{
+    return std::string{ make_legacy_filename(torrent_dir, name(), info_hash_string(), ".torrent"sv).sv() };
+}
+
+bool tr_torrent_metainfo::save_file(std::string_view const benc_filename, std::string_view const benc, tr_error* const error)
+{
+    auto const lock = std::unique_lock{ torrent_file_mutex(benc_filename) };
+    return tr_file_save(benc_filename, benc, error);
+}
+
+bool tr_torrent_metainfo::copy_file(
+    std::string_view const src_filename,
+    std::string_view const benc_filename,
+    tr_error* const error)
+{
+    auto const lock = std::unique_lock{ torrent_file_mutex(benc_filename) };
+    return tr_file_copy_atomic(src_filename, benc_filename, error);
 }
 
 bool tr_torrent_metainfo::migrate_file(
@@ -760,10 +906,11 @@ void tr_torrent_metainfo::remove_file(
     auto filename = std::empty(dirname) ? tr_pathbuf{} : tr_pathbuf{ dirname, '/' };
     auto const dir_len = std::size(filename);
 
-    append_legacy_basename(filename, name, info_hash_string, suffix);
+    filename.append(info_hash_string, suffix);
+    auto const lock = std::unique_lock{ torrent_file_mutex(filename) };
     tr_sys_path_remove(filename, nullptr);
 
     filename.resize(dir_len);
-    filename.append(info_hash_string, suffix);
+    append_legacy_basename(filename, name, info_hash_string, suffix);
     tr_sys_path_remove(filename, nullptr);
 }

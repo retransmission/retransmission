@@ -332,7 +332,9 @@ TEST_F(RenameTest, multifileTorrent)
         auto resume_helper = tr_torrent::ResumeHelper{ *tor };
         tr_resume::save(tor, resume_helper);
         // this is a bit dodgy code-wise, but let's make sure the .resume file got the name
-        tor->set_file_subpath(1, "gabba gabba hey"sv);
+        auto files = tor->files();
+        files.set_path(1, "gabba gabba hey"sv);
+        tor->set_files(std::move(files));
         return tr_resume::load(tor, resume_helper, tr_resume::All);
     });
     EXPECT_NE(decltype(loaded){ 0 }, (loaded & tr_resume::Filenames));

@@ -8,8 +8,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <ctime>
-#include <fstream>
-#include <ios>
 #include <iterator>
 #include <optional>
 #include <ranges>
@@ -25,7 +23,6 @@
 
 #include "libtransmission/crypto-utils.h" // for tr_sha1()
 #include "libtransmission/error.h"
-#include "libtransmission/file-utils.h"
 #include "libtransmission/file.h"
 #include "libtransmission/quark.h"
 #include "libtransmission/torrent-magnet.h"
@@ -93,7 +90,7 @@ tr_metadata_download::tr_metadata_download(std::string_view log_name, int64_t co
 {
     TR_ASSERT(piece >= 0);
 
-    if (!has_metainfo()) {
+    if (!has_metainfo() || !has_torrent_file_) {
         return {};
     }
 
@@ -105,39 +102,45 @@ tr_metadata_download::tr_metadata_download(std::string_view log_name, int64_t co
         return {};
     }
 
-    auto in = std::ifstream{ torrent_file(), std::ios_base::in | std::ios_base::binary };
-    if (!in.is_open()) {
-        return {};
-    }
     auto const offset_in_info_dict = piece * MetadataPieceSize;
-    if (auto const offset_in_file = info_dict_offset() + offset_in_info_dict;
-        !in.seekg(static_cast<std::streamoff>(offset_in_file))) {
-        return {};
-    }
-
     auto const piece_len = static_cast<size_type>(offset_in_info_dict) + MetadataPieceSize <= info_dict_size ?
         MetadataPieceSize :
         info_dict_size - offset_in_info_dict;
-    if (auto ret = tr_metadata_piece(piece_len);
-        in.read(reinterpret_cast<char*>(std::data(ret)), static_cast<std::streamsize>(std::size(ret)))) {
+    if (auto ret = tr_metadata_piece(piece_len); tr_torrent_metainfo::read_file_bytes(
+            torrent_file(),
+            info_dict_offset() + offset_in_info_dict,
+            { std::data(ret), std::size(ret) })) {
         return ret;
     }
 
     return {};
 }
 
-bool tr_torrent::use_metainfo_from_file(tr_torrent_metainfo const* metainfo, char const* filename_in, tr_error* error)
+bool tr_torrent::use_metainfo_from_file(
+    tr_torrent_metainfo const* const metainfo,
+    char const* const filename_in,
+    tr_error* const error)
 {
-    // add .torrent file
-    if (!tr_sys_path_copy(filename_in, torrent_file(), error)) {
-        return false;
+    auto tm = *metainfo;
+    if (tm.has_v1_metadata() && !tm.piece_hashes()) {
+        auto hashes = tr_torrent_metainfo::read_piece_hashes(filename_in, tm.info_hash(), tm.piece_count(), error);
+        if (!hashes) {
+            return false;
+        }
+        tm.set_piece_hashes(std::move(hashes));
     }
 
-    // remove .magnet file
-    tr_sys_path_remove(magnet_file());
+    // The stored files belong to the session that holds the config dir.
+    if (session->mayWriteConfigDir()) {
+        if (!tr_torrent_metainfo::copy_file(filename_in, torrent_file(), error)) {
+            return false;
+        }
+
+        tr_sys_path_remove(magnet_file());
+    }
 
     // tor should keep this metainfo
-    set_metainfo(*metainfo);
+    set_metainfo(std::move(tm));
 
     metadata_downloads_.clear();
 
@@ -184,35 +187,6 @@ namespace set_metadata_piece_helpers
 
     return top;
 }
-
-// Returns a torrent file and the offset of `info_dict` in it.
-// `info_dict` is copied as it is.
-// Re-encoding a dict that isn't canonical changes its hash.
-[[nodiscard]] std::pair<std::string, size_t> build_metainfo(tr_torrent_metainfo const& tm, std::string_view const info_dict)
-{
-    static auto constexpr BencodedInfoKey = std::string_view{ "4:info" };
-
-    // entries are written in key order, so the info dict goes between these two
-    auto before = tr_variant::Map{};
-    auto after = tr_variant::Map{};
-    for (auto& [key, val] : build_metainfo_except_info_dict(tm)) {
-        auto& map = tr_quark_get_string_view(key) < tr_quark_get_string_view(TR_KEY_info) ? before : after;
-        map.try_emplace(key, std::move(val));
-    }
-
-    auto const serde = tr_variant_serde::benc();
-    auto const head = serde.to_string(tr_variant{ std::move(before) });
-    auto const tail = serde.to_string(tr_variant{ std::move(after) });
-
-    auto benc = std::string{};
-    benc.reserve(std::size(head) + std::size(BencodedInfoKey) + std::size(info_dict) + std::size(tail));
-    benc.append(head, 0U, std::size(head) - 1U); // all but the closing 'e'
-    benc.append(BencodedInfoKey);
-    auto const offset = std::size(benc);
-    benc.append(info_dict);
-    benc.append(tail, 1U); // all but the opening 'd'
-    return { std::move(benc), offset };
-}
 } // namespace set_metadata_piece_helpers
 } // namespace
 
@@ -230,7 +204,9 @@ namespace set_metadata_piece_helpers
     }
 
     // checksum passed; now make a torrent file around `metadata`
-    auto const [benc, offset] = build_metainfo(metainfo(), { std::data(metadata), std::size(metadata) });
+    auto const [benc, offset] = tr_torrent_metainfo::make_benc(
+        build_metainfo_except_info_dict(metainfo()),
+        { std::data(metadata), std::size(metadata) });
 
     // does this synthetic torrent file parse?
     auto metainfo = tr_torrent_metainfo{};
@@ -250,15 +226,17 @@ namespace set_metadata_piece_helpers
 
     TR_ASSERT(metainfo.info_hash() == info_hash());
 
-    // save it
-    if (!tr_file_save(torrent_file(), benc, error)) {
-        return false;
+    // The stored files belong to the session that holds the config dir.
+    if (session->mayWriteConfigDir()) {
+        if (!tr_torrent_metainfo::save_file(torrent_file(), benc, error)) {
+            return false;
+        }
+
+        tr_sys_path_remove(magnet_file());
     }
 
-    // remove .magnet file
-    tr_sys_path_remove(magnet_file());
-
-    // tor should keep this metainfo
+    // tor should keep this metainfo, and its hashes for the download ahead
+    metainfo.set_piece_hashes(metainfo.piece_hashes_in(benc));
     set_metainfo(std::move(metainfo));
 
     return true;
@@ -348,6 +326,7 @@ void tr_torrent::set_metadata_piece(int64_t const size, int64_t const piece, voi
         // Why queue this invocation in session thread:
         // https://github.com/transmission/transmission/pull/6383#discussion_r1429202253
         session->queue_session_thread([s = session, id = id(), size] {
+            auto const lock = s->unique_lock();
             if (auto* tor = s->torrents().get(id); tor != nullptr) {
                 tor->on_have_all_metainfo(size);
             }

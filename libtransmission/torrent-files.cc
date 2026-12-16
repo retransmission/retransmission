@@ -10,6 +10,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -120,6 +121,12 @@ void add_tree(std::set<std::string>& trees, std::string_view const base, std::st
 } // unnamed namespace
 
 // ---
+
+std::shared_ptr<tr_torrent_files const> const& tr_torrent_files::empty_shared()
+{
+    static auto const empty = std::make_shared<tr_torrent_files const>();
+    return empty;
+}
 
 std::vector<std::pair<std::string_view /*path*/, uint64_t /*size*/>> tr_torrent_files::sorted_by_path() const
 {

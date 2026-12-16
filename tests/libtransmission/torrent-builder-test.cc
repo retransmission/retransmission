@@ -7,7 +7,10 @@
 #include <cerrno>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
+
+#include <fmt/format.h>
 
 #include <libtransmission/transmission.h>
 
@@ -222,6 +225,39 @@ TEST_F(TorrentBuilderTest, bandwidthPriorityIgnoresOutOfRangeValues)
     auto* const tor = tr_torrentNew(&builder, nullptr);
     ASSERT_NE(nullptr, tor);
     EXPECT_EQ(TR_PRI_HIGH, tor->get_priority());
+}
+
+TEST_F(TorrentBuilderTest, failedParseLeavesBuilderEmpty)
+{
+    auto const hash = std::string(std::tuple_size_v<tr_sha1_digest_t>, 'h');
+    auto const duplicate_info = fmt::format(
+        "d4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:{:s}e4:infodee",
+        hash);
+    auto const mismatched_pieces = fmt::format(
+        "d4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces40:{:s}{:s}ee",
+        hash,
+        hash);
+
+    auto builder = tr_torrent_builder{ session_ };
+    auto error = tr_error{};
+
+    EXPECT_FALSE(builder.set_metainfo(duplicate_info, &error));
+    EXPECT_EQ(EINVAL, error.code());
+    EXPECT_TRUE(std::empty(builder.metainfo().info_hash_string()));
+    EXPECT_EQ(nullptr, tr_torrentNew(&builder, nullptr));
+
+    error = {};
+    EXPECT_FALSE(builder.set_metainfo(mismatched_pieces, &error));
+    EXPECT_EQ(EINVAL, error.code());
+    EXPECT_TRUE(std::empty(builder.metainfo().info_hash_string()));
+    EXPECT_EQ(nullptr, tr_torrentNew(&builder, nullptr));
+
+    // A failed load on a reused builder clears the previous metainfo too.
+    ASSERT_TRUE(builder.set_metainfo_from_file(TorrentFile));
+    EXPECT_FALSE(builder.set_metainfo_from_file("/this/path/does/not/exist"sv));
+    EXPECT_TRUE(std::empty(builder.source_filename()));
+    EXPECT_TRUE(std::empty(builder.metainfo().info_hash_string()));
+    EXPECT_EQ(nullptr, tr_torrentNew(&builder, nullptr));
 }
 
 } // namespace

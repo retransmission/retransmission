@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint> // uint64_t
 #include <functional>
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
@@ -27,6 +28,8 @@ struct tr_error;
  */
 struct tr_torrent_files {
 public:
+    [[nodiscard]] static std::shared_ptr<tr_torrent_files const> const& empty_shared();
+
     [[nodiscard]] constexpr bool empty() const noexcept
     {
         return std::empty(sizes_);
