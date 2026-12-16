@@ -93,4 +93,5 @@ private:
     sigslot::scoped_connection port_test_connection_;
     sigslot::scoped_connection blocklist_updated_connection_;
     sigslot::scoped_connection blocklist_update_failed_connection_;
+    sigslot::scoped_connection stopped_connection_;
 };

@@ -10,6 +10,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -120,6 +121,33 @@ void add_tree(std::set<std::string>& trees, std::string_view const base, std::st
 } // unnamed namespace
 
 // ---
+
+std::shared_ptr<tr_torrent_files const> const& tr_torrent_files::empty_shared()
+{
+    static auto const empty = std::make_shared<tr_torrent_files const>();
+    return empty;
+}
+
+std::vector<std::pair<std::string_view /*path*/, uint64_t /*size*/>> tr_torrent_files::sorted_by_path() const
+{
+    auto const n = std::size(paths_);
+    auto ret = std::vector<std::pair<std::string_view /*path*/, uint64_t /*size*/>>{};
+    ret.reserve(n);
+    for (size_t i = 0U; i < n; ++i) {
+        ret.emplace_back(paths_[i], sizes_[i]);
+    }
+
+    std::ranges::sort(ret);
+
+    return ret;
+}
+
+std::optional<std::string_view> tr_torrent_files::find_duplicate_path() const
+{
+    auto const sorted = sorted_by_path();
+    auto const dupe = std::ranges::adjacent_find(sorted, {}, &decltype(sorted)::value_type::first);
+    return dupe != std::end(sorted) ? std::optional{ dupe->first } : std::nullopt;
+}
 
 std::optional<tr_torrent_files::FoundFile> tr_torrent_files::find(
     tr_file_index_t const file_index,

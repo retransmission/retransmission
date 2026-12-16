@@ -90,11 +90,12 @@ namespace
 void sigHandler(int signal);
 
 bool waitingOnWeb;
+bool webDownloadOk;
 
 void onTorrentFileDownloaded(tr_web::FetchResponse const& response)
 {
-    auto* builder = static_cast<tr_torrent_builder*>(response.user_data);
-    builder->set_metainfo(response.body);
+    auto* const builder = static_cast<tr_torrent_builder*>(response.user_data);
+    webDownloadOk = builder->set_metainfo(response.body);
     waitingOnWeb = false;
 }
 
@@ -350,6 +351,11 @@ int tr_main(int argc, char* argv[])
         waitingOnWeb = true;
         while (waitingOnWeb) {
             std::this_thread::sleep_for(1s);
+        }
+        if (!webDownloadOk) {
+            fprintf(stderr, "Failed opening torrent file `%s'\n", torrentPath);
+            tr_sessionClose(h);
+            return EXIT_FAILURE;
         }
     } else {
         fprintf(stderr, "ERROR: Unrecognized torrent \"%s\".\n", torrentPath);

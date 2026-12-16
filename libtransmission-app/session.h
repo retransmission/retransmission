@@ -155,8 +155,8 @@ public:
         std::function<void()> on_handed_add = {});
 
     // The exit every client shares; the Session can't start again. On the first call only:
-    // - no request gets a reply, so nothing fails in front of a user who has quit, e.g. a blocklist
-    //   update that `stop()` answers with "session stopped"; the process ends after `ShutdownGracePeriod`
+    // - no request gets a reply, so nothing fails in front of a user who has quit; the process ends
+    //   after `ShutdownGracePeriod`
     // - `publish()`'s coordinator withdraws, so a later launch waits for this process to exit
     // - `leave_screen` runs, then `stopping` fires; edits made at either still reach the session
     // - saves settings.json unless a start or `change_source()` found the config dir held by another
@@ -469,7 +469,8 @@ public:
     // On success re-fetches `DetailStats` for `ids`, then fires `torrent_set_done` with the returned tag.
     // By then `torrents()` holds what the set changed, and a fetch in flight before the set can no
     // longer appear to undo it, so a dialog can hold its widgets until then.
-    // The tag fires on failure too, without the re-fetch, but never inside this call or after `shut_down()`.
+    // The tag fires on failure too, without the re-fetch, but never inside this call,
+    // after `stop()`, or after `shut_down()`.
     [[nodiscard]] Tag set_torrents(Ids ids, tr_variant::Map params);
 
     // `val` goes through `tr::serializer::to_variant()`, so a toolkit type needs its converter visible
@@ -522,9 +523,9 @@ public:
 
     // --- blocklist
 
-    // Asks the session to download its blocklist. One of the two signals below answers
-    // each call. A success also refreshes the session info, for the new size and date.
-    // Sends nothing while an update is pending.
+    // Asks the session to download its blocklist, unless an update is pending already.
+    // One of the two signals below answers each update sent, unless the session stops first,
+    // which ends the update unreported. A success also refreshes the session info, for the new size and date.
     void update_blocklist();
 
     [[nodiscard]] constexpr bool blocklist_update_pending() const noexcept
@@ -532,7 +533,7 @@ public:
         return blocklist_update_pending_;
     }
 
-    // when `blocklist_update_pending()` changes, before the signal that answers the update
+    // when `blocklist_update_pending()` changes: before the signal that answers the update, or as the session stops
     sigslot::signal<> blocklist_update_changed;
 
     sigslot::signal<int64_t /*rule_count*/> blocklist_updated;

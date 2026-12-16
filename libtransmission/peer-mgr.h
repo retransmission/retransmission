@@ -36,6 +36,7 @@ class tr_peerMsgs;
 class tr_peer_socket;
 struct tr_peer;
 struct tr_peerMgr;
+struct tr_known_peer_stat;
 struct tr_peer_stat;
 struct tr_session;
 struct tr_torrent;
@@ -167,6 +168,12 @@ public:
 
     [[nodiscard]] constexpr auto is_seed() const noexcept
     {
+        return is_seed_.value_or(false);
+    }
+
+    // nullopt until a peer's bitfield, HAVE ALL or HAVE NONE says
+    [[nodiscard]] constexpr auto const& seed_status() const noexcept
+    {
         return is_seed_;
     }
 
@@ -177,7 +184,13 @@ public:
 
     [[nodiscard]] constexpr auto is_upload_only() const noexcept
     {
-        return is_upload_only_ || is_seed();
+        return is_upload_only_.value_or(false) || is_seed();
+    }
+
+    // the peer's own BEP 21 or PEX hint, or a guess from the swarm; says nothing about which pieces it has
+    [[nodiscard]] constexpr auto const& upload_only_hint() const noexcept
+    {
+        return is_upload_only_;
     }
 
     // ---
@@ -331,9 +344,29 @@ public:
         connection_attempted_at_ = value;
     }
 
+    [[nodiscard]] constexpr auto connection_changed_time() const noexcept
+    {
+        return connection_changed_at_;
+    }
+
+    [[nodiscard]] constexpr auto latest_piece_data_time() const noexcept
+    {
+        return piece_data_at_;
+    }
+
     constexpr void set_latest_piece_data_time(time_t value) noexcept
     {
         piece_data_at_ = value;
+    }
+
+    // the earliest time we would try to connect again, or 0 while in use
+    [[nodiscard]] time_t next_connection_attempt_time(time_t const now, bool const downloading) const noexcept
+    {
+        if (is_in_use()) {
+            return {};
+        }
+
+        return std::max(connection_attempted_at_, connection_changed_at_) + get_reconnect_interval_secs(now, downloading);
     }
 
     [[nodiscard]] constexpr bool has_transferred_piece_data() const noexcept
@@ -342,10 +375,9 @@ public:
     }
 
     // `downloading` is whether the torrent that would dial this peer has pieces left to get and may get them.
-    [[nodiscard]] constexpr auto reconnect_interval_has_passed(time_t const now, bool const downloading) const noexcept
+    [[nodiscard]] auto reconnect_interval_has_passed(time_t const now, bool const downloading) const noexcept
     {
-        auto const interval = now - std::max(connection_attempted_at_, connection_changed_at_);
-        return interval >= get_reconnect_interval_secs(now, downloading);
+        return now >= next_connection_attempt_time(now, downloading);
     }
 
     [[nodiscard]] constexpr std::optional<time_t> idle_secs(time_t now) const noexcept
@@ -423,6 +455,11 @@ public:
     constexpr void reset_holepunch_attempts() noexcept
     {
         holepunch_attempts_ = {};
+    }
+
+    [[nodiscard]] constexpr auto holepunch_attempt_count() const noexcept
+    {
+        return holepunch_attempts_;
     }
 
     [[nodiscard]] constexpr uint8_t pex_flags() const noexcept
@@ -567,6 +604,8 @@ private:
     std::optional<bool> is_utp_supported_;
     std::optional<bool> is_encryption_preferred_;
     std::optional<bool> is_holepunch_supported_;
+    std::optional<bool> is_seed_;
+    std::optional<bool> is_upload_only_;
 
     tr_peer_from const from_first_; // where the peer was first found
     tr_peer_from from_best_; // the "best" place where this peer was found
@@ -580,8 +619,6 @@ private:
 
     bool is_banned_ = false;
     bool is_connected_ = false;
-    bool is_seed_ = false;
-    bool is_upload_only_ = false;
 
     std::unique_ptr<tr_handshake> outgoing_handshake_;
 
@@ -747,6 +784,8 @@ void tr_peerMgrTorrentAvailability(tr_torrent const* tor, std::span<int8_t> tab)
 [[nodiscard]] uint64_t tr_peerMgrGetDesiredAvailable(tr_torrent const* tor);
 
 [[nodiscard]] std::vector<tr_peer_stat> tr_peerMgrPeerStats(tr_torrent const* tor);
+
+[[nodiscard]] std::vector<tr_known_peer_stat> tr_peerMgrKnownPeerStats(tr_torrent const* tor);
 
 [[nodiscard]] tr_webseed_view tr_peerMgrWebseed(tr_torrent const* tor, size_t i);
 

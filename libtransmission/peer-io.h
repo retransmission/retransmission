@@ -108,11 +108,19 @@ public:
         return socket_ ? socket_->is_utp() : false;
     }
 
+    [[nodiscard]] tr_peer_transport_stat transport_stats() const
+    {
+        return socket_ ? socket_->transport_stats() : tr_peer_transport_stat{};
+    }
+
     void clear();
 
     [[nodiscard]] bool reconnect(bool keep_transport);
 
     void set_enabled(tr_direction dir, bool is_enabled);
+
+    // Wake for reading only once this many bytes are waiting. 1 wakes for any data.
+    void set_read_low_watermark(size_t n_bytes);
 
     // Reads are on when we have bandwidth to spend and room to put the
     // bytes. Leaving them on without both spins the event loop, because

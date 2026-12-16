@@ -33,6 +33,7 @@
 #endif
 
 #include <sigc++/connection.h>
+#include <sigc++/functors/slot.h>
 
 #include <fmt/format.h>
 
@@ -115,7 +116,8 @@ void gtr_widget_set_visible(Gtk::Widget& widget, bool is_visible);
 
 [[nodiscard]] Gtk::Window& gtr_widget_get_window(Gtk::Widget& widget);
 
-void gtr_widget_on_focus_leave(Gtk::Widget& widget, std::function<void()> const& callback);
+// `widget` can lose focus as it is destroyed: pass a `sigc::trackable` slot or disconnect the result first.
+sigc::connection gtr_widget_on_focus_leave(Gtk::Widget& widget, sigc::slot<void()> const& callback);
 
 using TrDroppedFiles = std::function<bool(std::vector<Glib::RefPtr<Gio::File>> const&)>;
 using TrDroppedText = std::function<bool(Glib::ustring const&)>;

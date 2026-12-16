@@ -7,8 +7,12 @@
 
 #include <sigslot/signal.hpp>
 
+#include <QtCore/QPointer>
+
 #include "BaseDialog.h"
 #include "ui_StatsDialog.h"
+
+class QMessageBox;
 
 namespace tr::app
 {
@@ -30,5 +34,9 @@ private:
 
     Ui::StatsDialog ui_ = {};
 
+    // the "Reset your statistics?" prompt, while it is open
+    QPointer<QMessageBox> reset_prompt_;
+
     sigslot::scoped_connection stats_connection_;
+    sigslot::scoped_connection stopped_connection_;
 };

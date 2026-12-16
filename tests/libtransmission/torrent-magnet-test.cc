@@ -59,7 +59,7 @@ TEST_F(TorrentMagnetTest, getMetadataPiece)
     EXPECT_TRUE(torrent_metainfo.parse_benc(benc, &error));
     EXPECT_FALSE(error) << error.message();
 
-    EXPECT_EQ(tor->piece_hash(0), torrent_metainfo.piece_hash(0));
+    EXPECT_EQ(tor->info_hash(), torrent_metainfo.info_hash());
 }
 
 TEST_F(TorrentMagnetTest, getMetadataPieceAfterTrackerEdit)
@@ -73,6 +73,29 @@ TEST_F(TorrentMagnetTest, getMetadataPieceAfterTrackerEdit)
     EXPECT_NE(old_offset, tor->info_dict_offset());
 
     EXPECT_EQ(tor->info_hash(), tr_sha1::digest(getMetadata(*tor)));
+}
+
+TEST_F(TorrentMagnetTest, getMetadataPieceAndTrackerEditIgnoreDiskWithoutTorrentFile)
+{
+    auto const hash = std::string(std::tuple_size_v<tr_sha1_digest_t>, 'h');
+    auto const benc = fmt::format("d4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:{:s}ee", hash);
+
+    auto builder = tr_torrent_builder{ session_ };
+    ASSERT_TRUE(builder.set_metainfo(benc));
+    builder.set_paused(true);
+
+    // Pre-existing file at the stored path prevents saving a copy, so the torrent
+    // has no owned .torrent file on disk and must neither serve nor rewrite it.
+    auto const stored_path = builder.metainfo().torrent_file(session_->torrentDir());
+    static auto constexpr Unrelated = "unrelated-disk-bytes"sv;
+    createFileWithContents(stored_path, Unrelated);
+
+    auto* const tor = tr_torrentNew(&builder, nullptr);
+    ASSERT_NE(nullptr, tor);
+    EXPECT_FALSE(tor->get_metadata_piece(0).has_value());
+    EXPECT_TRUE(tor->set_announce_list("https://a.example.com/announce\nhttps://b.example.com/announce"));
+    EXPECT_EQ(2U, std::size(tor->announce_list()));
+    expectContents(stored_path, Unrelated);
 }
 
 TEST_F(TorrentMagnetTest, setMetadataPiece)
@@ -339,6 +362,29 @@ TEST_F(TorrentMagnetTest, metadataHaveCountsReceivedBytes)
     auto expected = first;
     expected.insert(std::end(expected), std::begin(last), std::end(last));
     EXPECT_EQ(expected, download.get_metadata());
+}
+
+TEST_F(TorrentMagnetTest, setMetainfoFromFileLoadsMissingPieceHashes)
+{
+    auto const hash = std::string(std::tuple_size_v<tr_sha1_digest_t>, 'h');
+    auto const benc = fmt::format("d4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:{:s}ee", hash);
+    auto const torrent_path = tr_pathbuf{ sandboxDir(), "/source.torrent"sv };
+    createFileWithContents(torrent_path, benc);
+
+    auto tm = tr_torrent_metainfo{};
+    ASSERT_TRUE(tm.parse_torrent_file(torrent_path));
+    ASSERT_EQ(nullptr, tm.piece_hashes());
+
+    auto builder = tr_torrent_builder{ session_ };
+    ASSERT_TRUE(builder.set_metainfo_from_magnet_link(tm.info_hash_string().sv()));
+    builder.set_paused(true);
+    auto* const tor = tr_torrentNew(&builder, nullptr);
+    ASSERT_NE(nullptr, tor);
+
+    EXPECT_TRUE(tr_torrentSetMetainfoFromFile(tor, &tm, torrent_path.c_str()));
+    EXPECT_TRUE(tor->has_metainfo());
+    ASSERT_NE(nullptr, tor->metainfo().piece_hashes());
+    EXPECT_EQ(1U, std::size(*tor->metainfo().piece_hashes()));
 }
 
 } // namespace tr::test

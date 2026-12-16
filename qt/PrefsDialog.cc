@@ -433,6 +433,12 @@ void PrefsDialog::initPrivacyTab()
     blocklist_update_failed_connection_ = session_.blocklist_update_failed.connect_scoped(
         &PrefsDialog::onBlocklistUpdateFailed,
         this);
+    // the stop ends an update unreported, and a result shown is the stopped session's
+    stopped_connection_ = session_.stopped.connect_scoped([this] {
+        if (blocklist_box_ != nullptr) {
+            blocklist_box_->close();
+        }
+    });
 
     updateBlocklistLabel();
 }

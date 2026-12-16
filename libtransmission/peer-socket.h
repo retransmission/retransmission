@@ -53,6 +53,18 @@ public:
 
     [[nodiscard]] constexpr virtual bool is_connected() const noexcept = 0;
 
+    // What the transport reports about the connection; empty by default.
+    [[nodiscard]] virtual tr_peer_transport_stat transport_stats() const
+    {
+        return {};
+    }
+
+    // Asks to be woken for reading only once this many bytes have arrived.
+    // A hint: sockets that can't wait for a byte count ignore it.
+    virtual void set_read_low_watermark(size_t /*n_bytes*/)
+    {
+    }
+
     void set_read_cb(RWCb cb)
     {
         read_cb_ = std::move(cb);

@@ -448,6 +448,7 @@ void Session::stop_session()
     adds_in_flight_ = 0U;
     set_add_fetches_in_flight(0U); // nothing from before the stop will end one
     port_test_pending_.fill(false);
+    auto const blocklist_was_pending = std::exchange(blocklist_update_pending_, false);
     session_sets_in_flight_.clear();
 
     if (auto* const session = std::exchange(started_session_, nullptr); session != nullptr) {
@@ -475,6 +476,9 @@ void Session::stop_session()
     set_session_type({});
     forget_recent_paths();
     clear_caches();
+    if (blocklist_was_pending) {
+        blocklist_update_changed();
+    }
     stats_ = {};
     cumulative_stats_ = {};
     stats_updated();
@@ -825,7 +829,7 @@ void Session::fetch_torrents(TorrentKeySet const keys, TorrentScope const& scope
     auto const coverage = scope.coverage();
     auto const generation = torrents_.generation();
     auto const seq = ++next_fetch_seq_;
-    send(
+    send_for_session(
         TR_KEY_torrent_get,
         make_torrent_get_params(keys, scope),
         [this, coverage, generation, seq, on_done = std::move(on_done)](RpcResponse response) {
@@ -1323,7 +1327,7 @@ Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params)
     auto const tag = next_tag_++;
 
     // `torrent_set_done` fires after the re-fetch is applied, so a listener reads the new values
-    send(
+    send_for_session(
         TR_KEY_torrent_set,
         std::move(params),
         [this, tag, generation = torrents_.generation(), scope = std::move(*scope)](RpcResponse const& response) {
@@ -1336,7 +1340,6 @@ Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params)
                 torrent_set_done(tag, SetResult{});
                 return;
             }
-
             fetch_torrents(TorrentKeySet::DetailStats, scope, [this, tag](RpcResponse const& /*fetched*/) {
                 torrent_set_done(tag, SetResult{});
             });
@@ -1436,13 +1439,12 @@ Session::Type Session::probe_session_type(std::string_view const id)
 
 void Session::update_blocklist()
 {
-    if (blocklist_update_pending_) {
+    if (blocklist_update_pending_ || shutting_down_) {
         return;
     }
 
     set_blocklist_update_pending(true);
-    // `send()`, not `send_for_session()`: a stop answers it, so a UI waiting on it resolves
-    send(TR_KEY_blocklist_update, {}, [this](RpcResponse const& response) {
+    send_for_session(TR_KEY_blocklist_update, {}, [this](RpcResponse const& response) {
         set_blocklist_update_pending(false);
 
         auto const* const args = response.result_map();

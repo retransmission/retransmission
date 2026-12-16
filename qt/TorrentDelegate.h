@@ -76,7 +76,7 @@ private:
     [[nodiscard]] static QString partText(tr::app::RowPart part, tr::app::Torrent const& tor);
     [[nodiscard]] static QString progressText(tr::app::TorrentProgress const& progress);
     [[nodiscard]] static QString transferText(tr::app::Torrent const& tor);
-    [[nodiscard]] static QString timeLeftText(tr::app::Torrent const& tor);
+    [[nodiscard]] static QString timeLeftText(tr::app::RemainingTime const& remaining);
 
     QIcon const warning_emblem_ = icons::icon(icons::Type::TorrentErrorEmblem);
     mutable std::optional<int> height_hint_;

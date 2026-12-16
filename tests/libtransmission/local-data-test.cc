@@ -40,6 +40,7 @@
 #include <libtransmission/local-data.h>
 #include <libtransmission/open-files.h>
 #include <libtransmission/retained-blocks.h>
+#include <libtransmission/shared-string.h>
 #include <libtransmission/storage-descriptor.h>
 #include <libtransmission/torrent-files.h>
 #include <libtransmission/types.h>
@@ -198,13 +199,13 @@ protected:
         return std::make_shared<tr::StorageDescriptor const>(
             tr::StorageDescriptor{ .id = TorId,
                                    .block_info = block_info,
-                                   .files = std::move(tf),
-                                   .fpm = std::move(fpm),
+                                   .files = std::make_shared<tr_torrent_files const>(std::move(tf)),
+                                   .fpm = std::make_shared<tr_file_piece_map const>(std::move(fpm)),
                                    .files_wanted = std::move(wanted),
                                    .name = "test",
-                                   .download_dir = sandboxDir(),
+                                   .download_dir = tr::shared_string{ sandboxDir() },
                                    .incomplete_dir = {},
-                                   .current_dir = sandboxDir(),
+                                   .current_dir = tr::shared_string{ sandboxDir() },
                                    .preallocation = tr_file_preallocation::None,
                                    .partial_file_naming = false });
     }
@@ -381,7 +382,9 @@ TEST_F(LocalDataWorkersTest, synchronousOperationsRunInline)
     EXPECT_TRUE(tr_sys_path_exists(pathOf("moved/renamed.bin")));
 
     auto removed_desc = std::make_shared<tr::StorageDescriptor>(*moved_desc);
-    removed_desc->files.set_path(0U, "renamed.bin"sv);
+    auto renamed_files = std::make_shared<tr_torrent_files>(*moved_desc->files);
+    renamed_files->set_path(0U, "renamed.bin"sv);
+    removed_desc->files = std::move(renamed_files);
     current = removed_desc;
     auto removed = false;
     local_data.remove(TorId, {}, [&removed](tr_torrent_id_t, tr_error const& error) {
