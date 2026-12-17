@@ -370,7 +370,7 @@ void tr_session::onIncomingPeerConnection(tr_socket_t fd, void* vsession)
 {
     auto* session = static_cast<tr_session*>(vsession);
 
-    if (auto const incoming_info = tr_netAccept(session, fd); incoming_info) {
+    if (auto const incoming_info = tr_netAccept(fd); incoming_info) {
         auto const& [socket_address, sock] = *incoming_info;
         tr_logAddTrace(fmt::format("new incoming connection {} ({})", sock, socket_address.display_name()));
         session->addIncoming(tr_peer_socket_tcp::create(*session, socket_address, sock));

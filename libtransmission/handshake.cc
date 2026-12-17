@@ -592,6 +592,10 @@ void tr_handshake::on_error(tr_peerIo* io, tr_error const& error, void* vhandsha
     auto const did_connect = io->is_connected();
     auto const& info_hash = io->torrent_hash();
 
+    if (did_connect) {
+        handshake->was_answered_ = true;
+    }
+
     auto const retry_plain = [&] {
         if (!handshake->send_handshake(io)) {
             handshake->done(false);

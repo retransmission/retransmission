@@ -28,11 +28,10 @@
 
 #include <fmt/format.h>
 
+#include "libtransmission/constants.h"
 #include "libtransmission/error.h"
 #include "libtransmission/log.h"
 #include "libtransmission/net.h"
-#include "libtransmission/peer-socket.h"
-#include "libtransmission/session.h"
 #include "libtransmission/string-utils.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/tr-strbuf.h"
@@ -254,10 +253,8 @@ tr_socket_t tr_netBindTCP(tr_address const& addr, tr_port port, bool suppress_ms
     return tr_netBindTCPImpl(addr, port, suppress_msgs, &unused);
 }
 
-std::optional<std::pair<tr_socket_address, tr_socket_t>> tr_netAccept(tr_session const* session, tr_socket_t listening_sockfd)
+std::optional<std::pair<tr_socket_address, tr_socket_t>> tr_netAccept(tr_socket_t const listening_sockfd)
 {
-    TR_ASSERT(session != nullptr);
-
     // accept the incoming connection
     auto sock = sockaddr_storage{};
     socklen_t len = sizeof(struct sockaddr_storage);
@@ -266,12 +263,9 @@ std::optional<std::pair<tr_socket_address, tr_socket_t>> tr_netAccept(tr_session
         return {};
     }
 
-    // get the address and port,
-    // make the socket unblocking,
-    // and confirm we don't have too many peers
+    // get the address and port, and make the socket unblocking
     auto const addrport = tr_socket_address::from_sockaddr(reinterpret_cast<struct sockaddr*>(&sock));
-    if (!addrport || evutil_make_socket_nonblocking(static_cast<evutil_socket_t>(sockfd)) == -1 ||
-        tr_peer_socket::limit_reached(session)) {
+    if (!addrport || evutil_make_socket_nonblocking(static_cast<evutil_socket_t>(sockfd)) == -1) {
         tr_net_close_socket(sockfd);
         return {};
     }

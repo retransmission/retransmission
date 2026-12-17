@@ -10,6 +10,7 @@
 #include <cstddef> // std::byte
 #include <cstdint>
 #include <ctime> // time_t
+#include <deque>
 #include <iterator> // std::back_inserter
 #include <memory>
 #include <optional>
@@ -1170,6 +1171,34 @@ public:
         return tor == nullptr ? nullptr : tor->swarm;
     }
 
+    // Remembers a dial, for drop_longest_dial().
+    void add_dial(tr_torrent const& tor, tr_peer_info const& peer_info)
+    {
+        // Every dial ends by the handshake's timeout, so this keeps the queue that short.
+        while (!std::empty(dials_) && !find_unanswered(dials_.front())) {
+            dials_.pop_front();
+        }
+
+        dials_.emplace_back(tor.id(), peer_info.listen_socket_address(), peer_info.connection_attempt_time());
+    }
+
+    // Frees a socket by giving up the dial that has waited longest for an answer, among those for
+    // torrents that aren't downloading. That says nothing about the peer, so it isn't marked as
+    // unreachable. Returns false if there is no such dial.
+    [[nodiscard]] bool drop_longest_dial()
+    {
+        while (!std::empty(dials_)) {
+            auto const peer_info = find_unanswered(dials_.front());
+            dials_.pop_front();
+            if (peer_info) {
+                peer_info->destroy_handshake();
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     tr_session* const session;
     tr_torrents& torrents_;
     tr::Blocklists const& blocklists_;
@@ -1178,6 +1207,16 @@ public:
     HandshakeMediator handshake_mediator_;
 
 private:
+    struct Dial {
+        tr_torrent_id_t tor_id;
+        tr_socket_address address;
+        time_t started_at;
+    };
+
+    // Returns the peer that `dial` still waits for, or nullptr if drop_longest_dial() must leave
+    // it alone: it is over, was answered, is a downloading torrent's, or is now a hole punch.
+    [[nodiscard]] std::shared_ptr<tr_peer_info> find_unanswered(Dial const& dial) const;
+
     void bandwidth_pulse();
     void make_new_peer_connections();
     void peer_info_pulse();
@@ -1239,6 +1278,10 @@ private:
     }
 
     OutboundCandidates outbound_candidates_;
+
+    // Our dials, oldest first, some of them over.
+    // Without hole punches, as it may be the peer that asked for one.
+    std::deque<Dial> dials_;
 
     tr_peerMgrSenders senders_;
     uint64_t senders_at_msec_ = 0U;
@@ -1721,18 +1764,44 @@ void create_bit_torrent_peer(
 } // namespace handshake_helpers
 } // namespace
 
+std::shared_ptr<tr_peer_info> tr_peerMgr::find_unanswered(Dial const& dial) const
+{
+    auto const* const tor = torrents_.get(dial.tor_id);
+    if (tor == nullptr || is_downloading(*tor)) {
+        return {};
+    }
+
+    auto peer_info = tor->swarm->get_existing_peer_info(dial.address);
+    if (!peer_info || peer_info->connection_attempt_time() != dial.started_at || !peer_info->is_dial_unanswered()) {
+        return {};
+    }
+
+    // `started_at` counts whole seconds, so if the dial failed in the second it started, a punch
+    // to the peer that starts in that second passes the checks above.
+    if (peer_info->is_holepunch_attempt()) {
+        return {};
+    }
+
+    return peer_info;
+}
+
 void tr_peerMgrAddIncoming(tr_peerMgr* manager, std::shared_ptr<tr_peer_socket> socket)
 {
     using namespace handshake_helpers;
 
     auto const lock = manager->unique_lock();
 
+    auto* const session = manager->session;
+
     if (manager->blocklists_.contains(socket->address())) {
         tr_logAddTrace(fmt::format("Banned IP address '{}' tried to connect to us", socket->display_name()));
-    } else if (!manager->incoming_handshakes.contains(socket->socket_address())) // we don't have a connection to them yet...
-    {
+    } else if (manager->incoming_handshakes.contains(socket->socket_address())) {
+        // we already have a connection to them
+    } else if (tr_peer_socket::open_count() > session->peerLimit() && !manager->drop_longest_dial()) {
+        // `socket` is one of those counted
+        tr_logAddTrace(fmt::format("Peer limit reached; refusing {}", socket->display_name()));
+    } else {
         auto const& socket_address = socket->socket_address();
-        auto* const session = manager->session;
         manager->incoming_handshakes.try_emplace(
             socket_address,
             &manager->handshake_mediator_,
@@ -2925,8 +2994,8 @@ namespace connect_helpers
 
 [[nodiscard]] bool other_torrents_can_dial(tr_session const& session) noexcept
 {
-    // Counted in sockets because incoming peers are refused once the sockets reach the peer limit,
-    // whether those sockets hold peers or handshakes.
+    // Counted in sockets because that is what limits incoming peers, whether those sockets hold
+    // peers or handshakes.
     return tr_peer_socket::open_count() < dial_limit(session);
 }
 
@@ -3075,6 +3144,10 @@ void initiate_connection(tr_peerMgr* mgr, tr_swarm* s, tr_peer_info& peer_info)
     }
 
     peer_info.set_connection_attempt_time(now);
+
+    if (peer_info.has_handshake()) {
+        mgr->add_dial(*s->tor, peer_info);
+    }
 }
 } // namespace connect_helpers
 
@@ -3118,9 +3191,8 @@ bool connect_holepunch(tr_torrent* tor, tr_socket_address const& endpoint)
     }
 
     // A punch that a BEP 55 connect message asks for can answer a peer that wants to reach us, so
-    // a torrent that isn't downloading refuses it only where incoming peers are refused: at the
-    // session's limit. make_new_peer_connections() holds such a torrent's punch retries to
-    // other_torrents_can_dial().
+    // a torrent that isn't downloading refuses it only at the session's limit.
+    // make_new_peer_connections() holds such a torrent's punch retries to other_torrents_can_dial().
     if (tr_peer_socket::limit_reached(session) && !is_downloading(*tor)) {
         tr_logAddTraceTor(
             tor,

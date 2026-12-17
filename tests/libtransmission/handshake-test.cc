@@ -237,6 +237,7 @@ public:
         RetryScript& operator=(RetryScript&&) = delete;
 
         std::optional<tr_transport_protocol> unavailable;
+        bool connects = true;
         std::vector<tr_transport_protocol> attempts;
         std::vector<std::shared_ptr<RetrySocket>> sockets;
     };
@@ -254,7 +255,7 @@ public:
             return {};
         }
 
-        return script.sockets.emplace_back(std::make_shared<RetrySocket>(address, protocol, true));
+        return script.sockets.emplace_back(std::make_shared<RetrySocket>(address, protocol, script.connects));
     }
 
     [[nodiscard]] static std::shared_ptr<tr_peer_socket> retryUtp(
@@ -487,6 +488,31 @@ TEST_F(HandshakeTest, skipsAlternateModeWhenTransportDidNotConnect)
                 EXPECT_EQ(transports[1], script.sockets.back()->type());
                 expectAttempt(*io, *script.sockets.back(), mode == TR_ENCRYPTION_PREFERRED);
             }
+        }
+    });
+}
+
+TEST_F(HandshakeTest, retryKeepsThePeersAnswer)
+{
+    blockingRunInSessionThread([this] {
+        for (auto const did_connect : { true, false }) {
+            SCOPED_TRACE(did_connect);
+
+            auto script = RetryScript{};
+            script.connects = false;
+            auto mediator = MediatorMock{ session_ };
+            mediator.torrents.emplace(UbuntuTorrent.info_hash, UbuntuTorrent);
+            constexpr auto Transports = std::array{ tr_transport_protocol::TCP, tr_transport_protocol::UTP };
+            auto io = createRetryIo(script, Transports, did_connect);
+            auto result = std::optional<tr_handshake::Result>{};
+            auto handshake = startHandshake(result, &mediator, io, TR_ENCRYPTION_PREFERRED);
+            EXPECT_EQ(did_connect, handshake->was_answered());
+
+            script.sockets.front()->fail(did_connect ? ECONNRESET : ETIMEDOUT);
+            ASSERT_FALSE(result);
+            ASSERT_EQ(2U, script.sockets.size());
+            EXPECT_FALSE(io->is_connected());
+            EXPECT_EQ(did_connect, handshake->was_answered());
         }
     });
 }

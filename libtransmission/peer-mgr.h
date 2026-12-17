@@ -285,6 +285,12 @@ public:
         return static_cast<bool>(outgoing_handshake_);
     }
 
+    // whether our dial to this peer still waits for an answer
+    [[nodiscard]] auto is_dial_unanswered() const noexcept
+    {
+        return has_handshake() && !outgoing_handshake_->was_answered();
+    }
+
     template<typename... Args>
     void start_handshake(Args&&... args)
     {

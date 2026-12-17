@@ -28,6 +28,7 @@
 #include <libtransmission/transmission.h>
 
 #include <libtransmission/crypto-utils.h>
+#include <libtransmission/error.h>
 #include <libtransmission/net.h>
 #include <libtransmission/peer-mgr.h>
 #include <libtransmission/peer-socket-tcp.h>
@@ -177,11 +178,9 @@ protected:
         return std::size(tr_peerMgrPeerStats(tor));
     }
 
-    // Connects a peer that has no pieces to `tor`. Returns the peer's end of the connection.
-    [[nodiscard]] evutil_socket_t connectPeer(tr_torrent const* const tor)
+    // Has a peer that has no pieces connect to `tor`. Returns the peer's end of the connection.
+    [[nodiscard]] evutil_socket_t openPeer(tr_torrent const* const tor)
     {
-        auto const n_peers = peerCount(tor);
-
         auto sockets = std::array<evutil_socket_t, 2>{};
         EXPECT_EQ(0, evutil_socketpair(TR_IF_WIN32(AF_INET, AF_UNIX), SOCK_STREAM, 0, std::data(sockets)));
         EXPECT_EQ(0, evutil_make_socket_nonblocking(sockets[0]));
@@ -200,8 +199,58 @@ protected:
             auto const address = tr_socket_address{ *tr_address::from_string("127.0.0.1"), tr_port::from_host(next_port_++) };
             tr_peerMgrAddIncoming(peerManager(), tr_peer_socket_tcp::create(*session_, address, static_cast<tr_socket_t>(fd)));
         });
+        return remote;
+    }
+
+    // Like openPeer(), and waits until `tor` has the peer.
+    [[nodiscard]] evutil_socket_t connectPeer(tr_torrent const* const tor)
+    {
+        auto const n_peers = peerCount(tor);
+        auto const remote = openPeer(tor);
         EXPECT_TRUE(waitForInSessionThread([tor, n_peers] { return peerCount(tor) == n_peers + 1U; }, MaxWaitMsec));
         return remote;
+    }
+
+    // Whether we hang up on the peer at `remote`. Closing with its handshake unread may reset the
+    // connection instead of ending it.
+    [[nodiscard]] static bool waitForHangup(evutil_socket_t const remote)
+    {
+        return waitFor(
+            [remote] {
+                auto ch = char{};
+                auto const n_read = recv(remote, &ch, 1, 0);
+                return n_read == 0 || (n_read < 0 && !tr_error::is_transient(EVUTIL_SOCKET_ERROR()));
+            },
+            MaxWaitMsec);
+    }
+
+    // Has `tor` dial the peer at `address`, and waits for the dial to start.
+    void dialPeer(tr_torrent* const tor, tr_socket_address const& address)
+    {
+        blockingRunInSessionThread([tor, &address] {
+            auto const pex = std::array{ tr_pex{ address } };
+            EXPECT_EQ(1U, tr_peerMgrAddPex(tor, TR_PEER_FROM_LPD, pex));
+        });
+        EXPECT_TRUE(waitForInSessionThread([tor, &address] { return isDialing(tor, address); }, MaxWaitMsec));
+    }
+
+    [[nodiscard]] static bool isDialing(tr_torrent const* const tor, tr_socket_address const& address)
+    {
+        auto const info = tr::detail::tr_peerMgrKnownPeer(tor, address);
+        return info && info->has_handshake();
+    }
+
+    // Lets the session have the peer sockets that are open now and no more.
+    void fillSession()
+    {
+        blockingRunInSessionThread(
+            [this] { tr_sessionSetPeerLimit(session_, static_cast<uint16_t>(tr_peer_socket::open_count())); });
+    }
+
+    // A loopback UDP port that takes µTP dials and never answers them.
+    [[nodiscard]] tr_socket_address silentUtpPeer()
+    {
+        return bindToLoopback(SOCK_DGRAM).second;
     }
 
     // Has the peer at `remote` download the one block of the seed it is connected to.
@@ -234,18 +283,9 @@ protected:
     // Listens on a loopback TCP port for connections that it will never answer.
     [[nodiscard]] std::pair<evutil_socket_t, tr_socket_address> listenOnLoopback()
     {
-        auto const fd = socket(AF_INET, SOCK_STREAM, 0);
-        remote_sockets_.push_back(fd);
-        auto sin = sockaddr_in{};
-        sin.sin_family = AF_INET;
-        sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        auto* const sa = reinterpret_cast<sockaddr*>(&sin);
-        auto len = socklen_t{ sizeof(sin) };
-        EXPECT_EQ(0, bind(fd, sa, len));
-        EXPECT_EQ(0, listen(fd, 8));
-        EXPECT_EQ(0, getsockname(fd, sa, &len));
-        EXPECT_EQ(0, evutil_make_socket_nonblocking(fd));
-        return { fd, *tr_socket_address::from_sockaddr(sa) };
+        auto const ret = bindToLoopback(SOCK_STREAM);
+        EXPECT_EQ(0, listen(ret.first, 8));
+        return ret;
     }
 
     // Takes the connections waiting at `listener`. Returns how many there were.
@@ -307,6 +347,22 @@ protected:
     }
 
 private:
+    // Opens a nonblocking socket of `type` on a free loopback port.
+    [[nodiscard]] std::pair<evutil_socket_t, tr_socket_address> bindToLoopback(int const type)
+    {
+        auto const fd = socket(AF_INET, type, 0);
+        remote_sockets_.push_back(fd);
+        auto sin = sockaddr_in{};
+        sin.sin_family = AF_INET;
+        sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        auto* const sa = reinterpret_cast<sockaddr*>(&sin);
+        auto len = socklen_t{ sizeof(sin) };
+        EXPECT_EQ(0, bind(fd, sa, len));
+        EXPECT_EQ(0, getsockname(fd, sa, &len));
+        EXPECT_EQ(0, evutil_make_socket_nonblocking(fd));
+        return { fd, *tr_socket_address::from_sockaddr(sa) };
+    }
+
     uint16_t next_port_ = 1024U;
 
     // the test's sockets, closed when it ends
@@ -428,6 +484,73 @@ TEST_F(PeerMgrTest, seedsLeaveSocketsForIncomingPeers)
 
     sockets.pop_back();
     EXPECT_EQ(dials({ { download, 2U }, { seed, ListSize - 2U } }), dialOrder());
+}
+
+TEST_F(PeerMgrTest, incomingPeerTakesTheSocketOfTheLongestUnansweredDial)
+{
+    auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
+    auto const first = silentUtpPeer();
+    auto const second = silentUtpPeer();
+    dialPeer(seed, first);
+    dialPeer(seed, second);
+    fillSession();
+
+    std::ignore = connectPeer(seed);
+    blockingRunInSessionThread([seed, &first, &second] {
+        EXPECT_FALSE(isDialing(seed, first));
+        EXPECT_TRUE(isDialing(seed, second));
+
+        // that we gave up says nothing about the peer
+        auto const info = tr::detail::tr_peerMgrKnownPeer(seed, first);
+        EXPECT_FALSE(info->is_connectable().has_value());
+        EXPECT_EQ(0U, info->fruitless_connection_count());
+    });
+
+    std::ignore = connectPeer(seed);
+    blockingRunInSessionThread([seed, &second] { EXPECT_FALSE(isDialing(seed, second)); });
+
+    // no dial is left to give up
+    EXPECT_TRUE(waitForHangup(openPeer(seed)));
+    EXPECT_EQ(2U, peerCount(seed));
+}
+
+TEST_F(PeerMgrTest, incomingPeerDoesNotTakeADownloadsDial)
+{
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    auto const peer = silentUtpPeer();
+    dialPeer(download, peer);
+    fillSession();
+
+    EXPECT_TRUE(waitForHangup(openPeer(download)));
+    blockingRunInSessionThread([download, &peer] { EXPECT_TRUE(isDialing(download, peer)); });
+}
+
+TEST_F(PeerMgrTest, incomingPeerDoesNotTakeAHolePunch)
+{
+    auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
+    auto const peer = silentUtpPeer();
+    dialPeer(seed, peer);
+
+    // what a punch looks like if it starts in the second that its peer's failed dial started
+    blockingRunInSessionThread([seed, &peer] { tr::detail::tr_peerMgrKnownPeer(seed, peer)->on_holepunch_attempt(); });
+    fillSession();
+
+    EXPECT_TRUE(waitForHangup(openPeer(seed)));
+    blockingRunInSessionThread([seed, &peer] { EXPECT_TRUE(isDialing(seed, peer)); });
+}
+
+TEST_F(PeerMgrTcpTest, incomingPeerDoesNotTakeAnAnsweredDial)
+{
+    auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
+    auto const [listener, address] = listenOnLoopback();
+    dialPeer(seed, address);
+    EXPECT_TRUE(waitForInSessionThread(
+        [seed, &address] { return !tr::detail::tr_peerMgrKnownPeer(seed, address)->is_dial_unanswered(); },
+        MaxWaitMsec));
+    fillSession();
+
+    EXPECT_TRUE(waitForHangup(openPeer(seed)));
+    blockingRunInSessionThread([seed, &address] { EXPECT_TRUE(isDialing(seed, address)); });
 }
 
 TEST_F(PeerMgrTest, downloadsDialIntoASessionThatSeedsFilled)

@@ -95,6 +95,12 @@ public:
     tr_handshake& operator=(tr_handshake const&) = delete;
     tr_handshake& operator=(tr_handshake&&) = delete;
 
+    // whether the peer has answered, on this connection or on one that a retry replaced
+    [[nodiscard]] auto was_answered() const noexcept
+    {
+        return was_answered_ || peer_io_->is_connected();
+    }
+
     // bittorrent handshake constants
     // https://www.bittorrent.org/beps/bep_0003.html#peer-protocol
     // https://wiki.theory.org/BitTorrentSpecification#Handshake
@@ -332,6 +338,10 @@ private:
     uint16_t ia_len_ = {};
 
     bool have_read_anything_from_peer_ = false;
+
+    // set when a connection that the peer answered fails, so that a retry's new connection still
+    // counts as answered
+    bool was_answered_ = false;
 
     bool have_sent_bittorrent_handshake_ = false;
 };
