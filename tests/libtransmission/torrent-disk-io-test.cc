@@ -1262,6 +1262,40 @@ TEST_F(TorrentDiskIoTest, blockIsNotOursUntilItsWriteFinishes)
     });
 }
 
+TEST_F(TorrentDiskIoTest, onlyBlocksBeingWrittenArePending)
+{
+    auto* const tor = zeroPiecesTorrentInit("pending-writes", size_t{ 4U } * TrBlockSize, 4U);
+    auto const last = tor->block_count() - 1U;
+    auto const is_saved = [last](tr_block_index_t const block) {
+        return block == 1U || block == 6U || block == last;
+    };
+
+    blockingRunInSessionThread([this, tor, &is_saved] {
+        for (auto block = tr_block_index_t{}; block < tor->block_count(); ++block) {
+            if (is_saved(block)) {
+                tor->save_block(block, zeroBlock(tor, block));
+            }
+        }
+
+        // the saved blocks are pending, and the ones between them are not
+        for (auto block = tr_block_index_t{}; block < tor->block_count(); ++block) {
+            EXPECT_EQ(is_saved(block), tor->has_block_or_pending(block)) << block;
+        }
+
+        pump();
+        for (auto block = tr_block_index_t{}; block < tor->block_count(); ++block) {
+            EXPECT_EQ(is_saved(block), tor->has_block(block)) << block;
+        }
+
+        // a write after the others finished is pending too
+        tor->save_block(0U, zeroBlock(tor, 0U));
+        EXPECT_TRUE(tor->has_block_or_pending(0U));
+        EXPECT_FALSE(tor->has_block(0U));
+        pump();
+        EXPECT_TRUE(tor->has_block(0U));
+    });
+}
+
 TEST_F(TorrentDiskIoTest, failedWriteStopsTorrent)
 {
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
