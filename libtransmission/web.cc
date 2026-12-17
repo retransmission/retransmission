@@ -4,6 +4,7 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -93,6 +94,53 @@ struct EasyDeleter {
 };
 
 using easy_unique_ptr = std::unique_ptr<CURL, EasyDeleter>;
+
+struct UrlDeleter {
+    void operator()(CURLU* const url) const noexcept
+    {
+        if (url != nullptr) {
+            curl_url_cleanup(url);
+        }
+    }
+};
+
+using url_unique_ptr = std::unique_ptr<CURLU, UrlDeleter>;
+
+struct StrDeleter {
+    void operator()(char* const str) const noexcept
+    {
+        if (str != nullptr) {
+            curl_free(str);
+        }
+    }
+};
+
+using str_unique_ptr = std::unique_ptr<char, StrDeleter>;
+
+[[nodiscard]] str_unique_ptr get_url_part(
+    url_unique_ptr const& url,
+    CURLUPart const part,
+    unsigned int const flags = 0U) noexcept
+{
+    char* str = nullptr;
+    return curl_url_get(url.get(), part, &str, flags) == CURLUE_OK ? str_unique_ptr{ str } : nullptr;
+}
+
+[[nodiscard]] url_unique_ptr parse_url(char const* const url, unsigned int const flags) noexcept
+{
+    if (auto u = url_unique_ptr{ curl_url() }; u && curl_url_set(u.get(), CURLUPART_URL, url, flags) == CURLUE_OK) {
+        return u;
+    }
+    return {};
+}
+
+[[nodiscard]] std::optional<std::string> get_env(char const* const name)
+{
+    if (auto const val = str_unique_ptr{ curl_getenv(name) }; val) {
+        return std::string{ val.get() };
+    }
+    return {};
+}
 
 struct MultiPoolNode {
     multi_unique_ptr multi;
@@ -512,6 +560,16 @@ public:
     Mediator& mediator;
 
     std::string curl_ca_bundle;
+    std::optional<std::string> const env_http_proxy = curl_helpers::get_env("http_proxy");
+    std::optional<std::string> const env_ftp_proxy = curl_helpers::get_env("ftp_proxy").or_else([] {
+        return curl_helpers::get_env("FTP_PROXY");
+    });
+    std::optional<std::string> const env_all_proxy = curl_helpers::get_env("all_proxy").or_else([] {
+        return curl_helpers::get_env("ALL_PROXY");
+    });
+    std::optional<std::string> const env_no_proxy = curl_helpers::get_env("no_proxy").or_else([] {
+        return curl_helpers::get_env("NO_PROXY");
+    });
 
     std::string cookie_file;
     std::string user_agent;
@@ -1008,40 +1066,204 @@ public:
     // Tasks wait in their host's list, without an easy handle, until curl has
     // a connection for them. Hosts with tasks waiting take turns.
 
-    // curl reads "" as no proxy, and a proxy URL without a scheme as an HTTP proxy.
-    [[nodiscard]] static bool is_http_proxy(std::string_view const proxy_url)
+    // Like Curl_inet_pton: parses bare IPv4/IPv6 literals without brackets, %zone, or :port.
+    [[nodiscard]] static std::optional<tr_address> parse_noproxy_ip(std::string_view const str)
     {
-        if (std::empty(proxy_url)) {
+        if (str.starts_with('[') || str.contains('%') || std::ranges::count(str, ':') == 1) {
+            return {};
+        }
+        return tr_address::from_string(str);
+    }
+
+    [[nodiscard]] static bool cidr_matches(tr_address const& host_addr, std::string_view const token)
+    {
+        auto const slash = token.find('/');
+        if (slash == std::string_view::npos) {
+            return parse_noproxy_ip(token) == host_addr;
+        }
+
+        auto const net = parse_noproxy_ip(token.substr(0, slash));
+        auto rem = std::string_view{};
+        auto const parsed_bits = tr_num_parse<unsigned>(token.substr(slash + 1U), &rem);
+        auto const max_bits = host_addr.is_ipv4() ? 32U : 128U;
+        if (!net || net->type != host_addr.type || !parsed_bits || !std::empty(rem) || *parsed_bits > max_bits) {
+            return false;
+        }
+        auto const bits = *parsed_bits == 0U ? max_bits : *parsed_bits;
+
+        auto host_bytes = std::array<std::byte, 16>{};
+        auto net_bytes = std::array<std::byte, 16>{};
+        host_addr.to_compact(std::begin(host_bytes));
+        net->to_compact(std::begin(net_bytes));
+
+        auto const full_bytes = bits / 8U;
+        if (!std::equal(std::begin(host_bytes), std::begin(host_bytes) + full_bytes, std::begin(net_bytes))) {
             return false;
         }
 
-        auto const scheme_end = proxy_url.find("://");
-        return scheme_end == std::string_view::npos || !tr_strlower(proxy_url.substr(0, scheme_end)).starts_with("socks");
+        if (auto const rem_bits = bits % 8U; rem_bits != 0U) {
+            auto const mask = std::byte{ static_cast<uint8_t>(0xFFU << (8U - rem_bits)) };
+            return (host_bytes[full_bytes] & mask) == (net_bytes[full_bytes] & mask);
+        }
+
+        return true;
+    }
+
+    // Matches curl's no_proxy / NO_PROXY check against a target host.
+    [[nodiscard]] bool bypasses_proxy(std::string_view host) const
+    {
+        if (!env_no_proxy || std::empty(*env_no_proxy)) {
+            return false;
+        }
+        if (*env_no_proxy == "*"sv) {
+            return true;
+        }
+
+        if (host.starts_with('[') && host.ends_with(']')) {
+            host.remove_prefix(1U);
+            host.remove_suffix(1U);
+        }
+
+        auto const host_addr = parse_noproxy_ip(host);
+        if (!host_addr && host.ends_with('.')) {
+            host.remove_suffix(1U);
+        }
+        if (std::empty(host)) {
+            return false;
+        }
+
+        auto const host_lower = host_addr ? std::string{} : tr_strlower(host);
+
+        static auto constexpr Spaces = " \t"sv;
+        static auto constexpr Delims = ", \t"sv;
+        auto remain = std::string_view{ *env_no_proxy };
+        while (!std::empty(remain)) {
+            auto const start = remain.find_first_not_of(Spaces);
+            if (start == std::string_view::npos) {
+                break;
+            }
+            remain.remove_prefix(start);
+            if (remain.starts_with(',')) {
+                remain.remove_prefix(1U);
+                continue;
+            }
+
+            auto const end = remain.find_first_of(Delims);
+            auto token = remain.substr(0U, end);
+            remain = end == std::string_view::npos ? std::string_view{} : remain.substr(end);
+
+            if (host_addr) {
+                if (cidr_matches(*host_addr, token)) {
+                    return true;
+                }
+            } else {
+                if (token.ends_with('.')) {
+                    token.remove_suffix(1U);
+                }
+                if (token.starts_with('.')) {
+                    token.remove_prefix(1U);
+                }
+                if (!std::empty(token)) {
+                    auto const tok = tr_strlower(token);
+                    if (host_lower == tok ||
+                        (std::size(host_lower) > std::size(tok) && host_lower.ends_with(tok) &&
+                         host_lower[std::size(host_lower) - std::size(tok) - 1U] == '.')) {
+                        return true;
+                    }
+                }
+            }
+
+            auto const next = remain.find_first_not_of(Spaces);
+            if (next == std::string_view::npos || remain[next] != ',') {
+                break;
+            }
+            remain.remove_prefix(next + 1U);
+        }
+
+        return false;
+    }
+
+    // When CURLOPT_PROXY is unset, curl checks <scheme>_proxy (ignoring
+    // uppercase HTTP_PROXY on POSIX for httpoxy), then all_proxy / ALL_PROXY.
+    [[nodiscard]] std::string const* candidate_proxy(
+        std::string_view const scheme,
+        std::optional<std::string> const& configured_proxy) const noexcept
+    {
+        if (configured_proxy) {
+            return std::empty(*configured_proxy) ? nullptr : &*configured_proxy;
+        }
+        if (scheme == "http"sv && env_http_proxy) {
+            return &*env_http_proxy;
+        }
+        if (scheme == "ftp"sv && env_ftp_proxy) {
+            return &*env_ftp_proxy;
+        }
+        if (env_all_proxy) {
+            return &*env_all_proxy;
+        }
+        return nullptr;
+    }
+
+    // Returns the proxy's canonical host:port key if curl treats it as an HTTP/HTTPS proxy.
+    [[nodiscard]] static std::optional<std::string> http_proxy_host_key(char const* const proxy)
+    {
+        auto const parsed = curl_helpers::parse_url(proxy, CURLU_NON_SUPPORT_SCHEME | CURLU_GUESS_SCHEME);
+        if (!parsed) {
+            return {};
+        }
+
+        auto const scheme = curl_helpers::get_url_part(parsed, CURLUPART_SCHEME);
+        auto const host = curl_helpers::get_url_part(parsed, CURLUPART_HOST);
+        if (!scheme || !host) {
+            return {};
+        }
+
+        auto const scheme_sv = std::string_view{ scheme.get() };
+        if (scheme_sv != "http"sv && scheme_sv != "https"sv) {
+            return {};
+        }
+
+        auto const port = curl_helpers::get_url_part(parsed, CURLUPART_PORT);
+        auto port_sv = scheme_sv == "https"sv ? "443"sv : "1080"sv;
+        if (port) {
+            port_sv = port.get();
+        }
+        return fmt::format("{:s}:{:s}", tr_strlower(host.get()), port_sv);
     }
 
     // Fetches with the same key share curl's per-host connection limit.
-    [[nodiscard]] static std::string host_key(Task const& task)
+    [[nodiscard]] std::string host_key(Task const& task) const
     {
         auto const& options = task.options();
         if (auto const& path = options.unix_socket_path; path) {
             return fmt::format("unix:{:s}", *path);
         }
 
-        // curl tunnels https through an HTTP proxy but sends http and ftp to the
-        // proxy itself, so those share the proxy's limit
-        auto const url = std::string_view{ options.url };
-        if (auto const scheme = tr_strlower(url.substr(0, url.find("://")));
-            (scheme == "http" || scheme == "ftp") && task.proxy_url && is_http_proxy(*task.proxy_url)) {
-            return fmt::format("proxy:{:s}", *task.proxy_url);
+        if (auto const parsed = curl_helpers::parse_url(options.url.c_str(), CURLU_GUESS_SCHEME); parsed) {
+            auto const scheme = curl_helpers::get_url_part(parsed, CURLUPART_SCHEME);
+            auto const host = curl_helpers::get_url_part(parsed, CURLUPART_HOST);
+            auto const port = curl_helpers::get_url_part(parsed, CURLUPART_PORT, CURLU_DEFAULT_PORT);
+            if (scheme && host && port) {
+                auto const scheme_sv = std::string_view{ scheme.get() };
+                auto const host_sv = std::string_view{ host.get() };
+
+                // curl tunnels https through an HTTP proxy but sends http and ftp to the
+                // proxy itself, so those share the proxy's limit
+                if (scheme_sv == "http"sv || scheme_sv == "ftp"sv) {
+                    if (auto const* const proxy = candidate_proxy(scheme_sv, task.proxy_url);
+                        proxy != nullptr && !bypasses_proxy(host_sv)) {
+                        if (auto key = http_proxy_host_key(proxy->c_str()); key) {
+                            return std::move(*key);
+                        }
+                    }
+                }
+
+                return fmt::format("{:s}:{:s}", tr_strlower(host_sv), port.get());
+            }
         }
 
-        if (auto const parsed = tr_urlParse(url); parsed) {
-            return fmt::format("{:s}:{:d}", tr_strlower(parsed->host), parsed->port);
-        }
-
-        // Some URLs that tr_urlParse() rejects still connect, such as ones with
-        // non-ASCII characters. Each is its own host, so that unrelated servers
-        // never wait on each other's connections.
+        // URLs that CURLU rejects fail before connecting; give each its own
+        // host so it never waits behind another server's connections.
         return options.url;
     }
 

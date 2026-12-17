@@ -6,6 +6,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -755,26 +756,30 @@ TEST_F(WebTest, hostWithBacklogDoesNotDelayOtherHosts)
     }
 }
 
-TEST_F(WebTest, unparsableUrlsDoNotShareAHost)
+TEST_F(WebTest, nonAsciiAndUserinfoUrlsShareTheirHost)
 {
     auto const other = LoopbackServer::create();
     if (!other) {
         GTEST_SKIP() << "IPv4 loopback is unavailable";
     }
 
-    // tr_urlParse() rejects the non-ASCII path, but curl fetches it
-    static auto constexpr Path = "/caf\xC3\xA9"sv;
-
-    // as many fetches as a host may have connections, none of which finishes
+    // Distinct non-ASCII paths and user:pass@ credentials on one host still share
+    // its per-host limit, and matching user:123pass@ credentials on another host
+    // do not collide with it.
     server4_->setHandler([](evhttp_request* /*req*/) {});
     auto stalled = std::vector<std::future<tr_web::FetchResponse>>{};
-    for (size_t i = 0; i < tr_web::MaxHostConnections; ++i) {
-        auto opts = options(Path);
+    for (size_t i = 0; i < tr_web::MaxTotalConnections; ++i) {
+        auto opts = tr_web::FetchOptions{
+            fmt::format("http://admin:123pass@127.0.0.1:{:d}/caf\xC3\xA9/{:d}", server4_->port(), i),
+            nullptr,
+            nullptr
+        };
         opts.timeout_secs = 60s;
         stalled.push_back(fetchAsync(std::move(opts)));
     }
 
-    auto const response = fetch({ other->url(Path), nullptr, nullptr });
+    auto const other_url = fmt::format("http://admin:123pass@127.0.0.1:{:d}/", other->port());
+    auto const response = fetch({ other_url, nullptr, nullptr });
     EXPECT_EQ(200, response.status);
     EXPECT_FALSE(response.errmsg);
 
@@ -782,6 +787,78 @@ TEST_F(WebTest, unparsableUrlsDoNotShareAHost)
         EXPECT_EQ(std::future_status::timeout, future.wait_for(0s));
     }
 }
+
+#ifndef _WIN32
+TEST_F(WebTest, envProxyAndNoProxyMatchCurl)
+{
+    class EnvRestore
+    {
+    public:
+        EnvRestore(std::unique_ptr<tr_web>& web, char const* const name)
+            : web_{ web }
+            , name_{ name }
+            , had_value_{ tr_env_key_exists(name) }
+            , old_value_{ tr_env_get_string(name) }
+        {
+        }
+
+        EnvRestore(EnvRestore const&) = delete;
+        EnvRestore(EnvRestore&&) = delete;
+        EnvRestore& operator=(EnvRestore const&) = delete;
+        EnvRestore& operator=(EnvRestore&&) = delete;
+
+        ~EnvRestore()
+        {
+            if (web_) {
+                web_->stop();
+            }
+            if (had_value_) {
+                setenv(name_, old_value_.c_str(), 1);
+            } else {
+                unsetenv(name_);
+            }
+        }
+
+    private:
+        std::unique_ptr<tr_web>& web_;
+        char const* const name_;
+        bool const had_value_;
+        std::string const old_value_;
+    };
+
+    auto const other = LoopbackServer::create();
+    if (!other) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+
+    auto const restore_http_proxy = EnvRestore{ web_, "http_proxy" };
+    auto const restore_no_proxy = EnvRestore{ web_, "no_proxy" };
+    auto const restore_upper_no_proxy = EnvRestore{ web_, "NO_PROXY" };
+    web_->stop();
+    setenv("http_proxy", fmt::format("127.0.0.1:{:d}", server4_->port()).c_str(), 1);
+    setenv("no_proxy", "127.0.0.1", 1);
+    unsetenv("NO_PROXY");
+    web_ = tr_web::create(mediator_);
+
+    // Plain-http fetches through http_proxy share the proxy's limit, while a
+    // host listed in no_proxy bypasses the stalled proxy directly.
+    server4_->setHandler([](evhttp_request* /*req*/) {});
+    auto stalled = std::vector<std::future<tr_web::FetchResponse>>{};
+    for (size_t i = 0; i < tr_web::MaxTotalConnections; ++i) {
+        auto opts = tr_web::FetchOptions{ fmt::format("http://host{:d}.invalid/", i), nullptr, nullptr };
+        opts.timeout_secs = 60s;
+        stalled.push_back(fetchAsync(std::move(opts)));
+    }
+
+    auto const response = fetch({ other->url(), nullptr, nullptr });
+    EXPECT_EQ(200, response.status);
+    EXPECT_FALSE(response.errmsg);
+
+    for (auto const& future : stalled) {
+        EXPECT_EQ(std::future_status::timeout, future.wait_for(0s));
+    }
+}
+#endif
 
 TEST_F(WebTest, plainHttpThroughProxyDoesNotDelayTunnels)
 {
