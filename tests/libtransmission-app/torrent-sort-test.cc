@@ -190,14 +190,18 @@ TEST_F(AppTorrentSortTest, byRatioOrdersNoneBelowNumbersBelowInfinite)
 
 TEST_F(AppTorrentSortTest, byEtaPutsTorrentsWithoutOneFirst)
 {
-    auto const unknown = make(1, kv(TR_KEY_eta, static_cast<int64_t>(TR_ETA_NOT_AVAIL)));
+    auto const not_available = make(1, kv(TR_KEY_eta, static_cast<int64_t>(TR_ETA_NOT_AVAIL)));
     auto const soon = make(2, kv(TR_KEY_eta, 100));
     auto const later = make(3, kv(TR_KEY_eta, 200));
 
-    EXPECT_EQ(compare_torrents(unknown, soon, SortMode::SortByEta), std::partial_ordering::less);
+    EXPECT_EQ(compare_torrents(not_available, soon, SortMode::SortByEta), std::partial_ordering::less);
     EXPECT_EQ(compare_torrents(soon, later, SortMode::SortByEta), std::partial_ordering::less);
-    EXPECT_EQ(compare_torrents(later, unknown, SortMode::SortByEta), std::partial_ordering::greater);
-    EXPECT_EQ(compare_torrents(unknown, unknown, SortMode::SortByEta), std::partial_ordering::equivalent);
+    EXPECT_EQ(compare_torrents(later, not_available, SortMode::SortByEta), std::partial_ordering::greater);
+    EXPECT_EQ(compare_torrents(not_available, not_available, SortMode::SortByEta), std::partial_ordering::equivalent);
+
+    // every ETA without a duration sorts the same
+    auto const unknown = make(4, kv(TR_KEY_eta, static_cast<int64_t>(TR_ETA_UNKNOWN)));
+    EXPECT_EQ(compare_torrents(not_available, unknown, SortMode::SortByEta), std::partial_ordering::equivalent);
 }
 
 TEST_F(AppTorrentSortTest, sortModeFieldsNameWhatTheComparatorReads)

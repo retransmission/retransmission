@@ -5,27 +5,34 @@
 
 #pragma once
 
+#include <cstddef> // std::byte
 #include <cstdint> // uint32_t, uint64_t
 #include <ctime>
+#include <memory>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "libtransmission/block-info.h"
+#include "libtransmission/macros.h"
 #include "libtransmission/magnet-metainfo.h"
 #include "libtransmission/shared-string.h"
 #include "libtransmission/torrent-files.h"
 #include "libtransmission/types.h"
+#include "libtransmission/variant.h"
 
 struct tr_error;
 
 struct tr_torrent_metainfo : public tr_magnet_metainfo {
 public:
-    [[nodiscard]] constexpr auto empty() const noexcept
+    [[nodiscard]] auto empty() const noexcept
     {
-        return std::empty(files_);
+        return std::empty(*files_);
     }
 
+    // piece_hashes() is null afterwards. piece_hashes_in() copies them out of `benc`.
     bool parse_benc(std::string_view benc, tr_error* error = nullptr);
 
     // Helper function wrapper around parseBenc().
@@ -42,28 +49,39 @@ public:
     // On failure, the file is left unchanged.
     [[nodiscard]] bool save_announce_list(std::string_view benc_filename, tr_error* error = nullptr);
 
+    // A .torrent file of `top`'s keys and an 'info' key whose value is
+    // `info_dict`, copied as it is, since re-encoding a dict whose keys
+    // aren't sorted changes its info hash. Also returns where `info_dict` starts.
+    // `top` must not have an 'info' key.
+    [[nodiscard]] static std::pair<std::string, uint64_t> make_benc(tr_variant::Map top, std::string_view info_dict);
+
     // FILES
 
-    [[nodiscard]] constexpr auto const& files() const noexcept
+    [[nodiscard]] auto const& files() const noexcept TR_LIFETIMEBOUND
+    {
+        return *files_;
+    }
+    [[nodiscard]] auto const& shared_files() const noexcept
     {
         return files_;
     }
-    [[nodiscard]] constexpr auto file_count() const noexcept
+    [[nodiscard]] auto file_count() const noexcept
     {
         return files().file_count();
     }
-    [[nodiscard]] constexpr auto file_size(tr_file_index_t i) const
+    [[nodiscard]] auto file_size(tr_file_index_t i) const
     {
         return files().file_size(i);
     }
-    [[nodiscard]] constexpr auto const& file_subpath(tr_file_index_t i) const
+    [[nodiscard]] auto const& file_subpath(tr_file_index_t i) const
     {
         return files().path(i);
     }
 
-    void set_file_subpath(tr_file_index_t i, std::string_view subpath)
+    // Replaces the whole list, since disk IO may still be reading the old one.
+    void set_files(tr_torrent_files files)
     {
-        files_.set_path(i, subpath);
+        files_ = std::make_shared<tr_torrent_files const>(std::move(files));
     }
 
     /// BLOCK INFO
@@ -142,16 +160,42 @@ public:
         return is_private_;
     }
 
-    [[nodiscard]] constexpr tr_sha1_digest_t const& piece_hash(tr_piece_index_t piece) const noexcept
+    // The 'pieces' hashes that set_piece_hashes() gave, or null.
+    [[nodiscard]] constexpr auto const& piece_hashes() const noexcept
     {
-        return pieces_[piece];
+        return piece_hashes_;
     }
+
+    // Null lets them go. The .torrent file still has them.
+    void set_piece_hashes(std::shared_ptr<std::vector<tr_sha1_digest_t> const> hashes) noexcept
+    {
+        piece_hashes_ = std::move(hashes);
+    }
+
+    // Copies the 'pieces' hashes out of `benc`, the bytes this was parsed from.
+    [[nodiscard]] std::shared_ptr<std::vector<tr_sha1_digest_t> const> piece_hashes_in(std::string_view benc) const;
+
+    // Reads every piece's hash from `benc_filename`, checked against `info_hash`
+    // and `piece_count`. Sets `error` only if it returns null.
+    [[nodiscard]] static std::shared_ptr<std::vector<tr_sha1_digest_t> const> read_piece_hashes(
+        std::string_view benc_filename,
+        tr_sha1_digest_t const& info_hash,
+        tr_piece_index_t piece_count,
+        tr_error* error = nullptr);
+
+    // Fills `setme` with the bytes at `offset` in `benc_filename`, such as
+    // a piece of the info dict for BEP 9 peers.
+    [[nodiscard]] static bool read_file_bytes(
+        std::string_view benc_filename,
+        uint64_t offset,
+        std::span<std::byte> setme,
+        tr_error* error = nullptr);
 
     [[nodiscard]] constexpr bool has_v1_metadata() const noexcept
     {
         // need 'pieces' field and 'files' or 'length'
         // TODO check for 'files' or 'length'
-        return !std::empty(pieces_);
+        return pieces_offset_in_info_dict_ != 0U;
     }
 
     [[nodiscard]] constexpr bool has_v2_metadata() const noexcept
@@ -176,21 +220,39 @@ public:
 
     // UTILS
 
-    [[nodiscard]] auto torrent_file(std::string_view torrent_dir = {}) const
+    [[nodiscard]] auto torrent_file(std::string_view const torrent_dir = {}) const
     {
-        return make_filename(torrent_dir, name(), info_hash_string(), BasenameFormat::Hash, ".torrent");
+        return make_filename(torrent_dir, ".torrent");
     }
 
-    [[nodiscard]] auto magnet_file(std::string_view torrent_dir = {}) const
+    [[nodiscard]] auto magnet_file(std::string_view const torrent_dir = {}) const
     {
-        return make_filename(torrent_dir, name(), info_hash_string(), BasenameFormat::Hash, ".magnet");
+        return make_filename(torrent_dir, ".magnet");
     }
 
-    [[nodiscard]] auto resume_file(std::string_view resume_dir = {}) const
+    [[nodiscard]] auto resume_file(std::string_view const resume_dir = {}) const
     {
-        return make_filename(resume_dir, name(), info_hash_string(), BasenameFormat::Hash, ".resume");
+        return make_filename(resume_dir, ".resume");
     }
 
+    // These write, copy, rename, and remove a torrent's stored files while
+    // no read above has the file open, which Windows requires.
+
+    [[nodiscard]] static bool save_file(std::string_view benc_filename, std::string_view benc, tr_error* error = nullptr);
+
+    // Copies `src_filename` to `benc_filename`, which keeps its old
+    // contents until the copy is whole.
+    [[nodiscard]] static bool copy_file(
+        std::string_view src_filename,
+        std::string_view benc_filename,
+        tr_error* error = nullptr);
+
+    // Where Transmission 3.00 stored the .torrent file.
+    // migrate_file() renames it to torrent_file().
+    [[nodiscard]] std::string legacy_torrent_file(std::string_view torrent_dir) const;
+
+    // Renames the file Transmission 3.00 named, and returns whether it did.
+    // If a file already has the current name, removes the old one instead.
     static bool migrate_file(
         std::string_view dirname,
         std::string_view name,
@@ -208,25 +270,13 @@ private:
     [[nodiscard]] static bool parse_impl(tr_torrent_metainfo& setme, std::string_view benc, tr_error* error);
     [[nodiscard]] static std::string fix_webseed_url(tr_torrent_metainfo const& tm, std::string_view url);
 
-    enum class BasenameFormat : uint8_t { Hash, NameAndPartialHash };
-
-    [[nodiscard]] static std::string make_filename(
-        std::string_view dirname,
-        std::string_view name,
-        std::string_view info_hash_string,
-        BasenameFormat format,
-        std::string_view suffix);
-
-    [[nodiscard]] auto make_filename(std::string_view dirname, BasenameFormat format, std::string_view suffix) const
-    {
-        return make_filename(dirname, name(), info_hash_string(), format, suffix);
-    }
+    [[nodiscard]] std::string make_filename(std::string_view dirname, std::string_view suffix) const;
 
     tr_block_info block_info_ = tr_block_info{ 0, 0 };
 
-    tr_torrent_files files_;
+    std::shared_ptr<tr_torrent_files const> files_ = tr_torrent_files::empty_shared();
 
-    std::vector<tr_sha1_digest_t> pieces_;
+    std::shared_ptr<std::vector<tr_sha1_digest_t> const> piece_hashes_;
 
     tr::shared_string comment_;
     tr::shared_string creator_;
@@ -239,6 +289,9 @@ private:
     // See https://www.bittorrent.org/beps/bep_0009.html
     uint64_t info_dict_size_ = 0;
     uint64_t info_dict_offset_ = 0;
+
+    // 0 if the info dict has no hashes; otherwise past its leading 'd'
+    uint64_t pieces_offset_in_info_dict_ = 0;
 
     bool has_magnet_info_hash_ = false;
     bool is_private_ = false;

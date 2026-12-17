@@ -26,6 +26,7 @@
 
 #include "BaseDialog.h"
 #include "Timer.h"
+#include "TrackerModel.h"
 #include "ui_DetailsDialog.h"
 
 class QResizeEvent;
@@ -70,7 +71,7 @@ private:
 
     // redraws `parts`, with any others due, once the debounce interval passes
     void scheduleRefreshUI(tr::app::DetailsParts const& parts);
-    void refreshUI(tr::app::DetailsParts const& parts);
+    void refreshUI(tr::app::DetailsParts const& parts, bool reset = false);
     // redraws everything for torrents other than the ones shown until now
     void resetUI();
     // tells `details_` which part the current tab shows
@@ -84,7 +85,8 @@ private:
 
     void refreshTitle(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshInfo(std::vector<tr::app::Torrent const*> const& torrents);
-    void refreshOptions(std::vector<tr::app::Torrent const*> const& torrents);
+    void refreshOptions(std::vector<tr::app::Torrent const*> const& torrents, bool reset = false);
+    void dropSpinTyping();
     void refreshPeers(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshLabels();
     void setCommentText(QString const& text);
@@ -123,6 +125,8 @@ private:
 
     TrackerDelegate* tracker_delegate_ = {};
     tr::app::TrackerRows trackers_{ session_, details_, prefs_ };
+    // destroys before `trackers_`, detaching from `ui_.trackersView` before ~QDialog() hides
+    TrackerModel tracker_model_{ trackers_ };
     sigslot::scoped_connection trackers_removed_connection_;
 
     tr::app::KeyedRows<tr::app::PeerKey, PeerItem*> peers_;

@@ -91,7 +91,7 @@ void tr_verifier::step()
         start_next();
     }
 
-    // nothing can go, or a span is in flight
+    // nothing can go, the verify is preparing, or a span is in flight
     if (!active_ || !active_->sha) {
         return;
     }
@@ -140,9 +140,34 @@ void tr_verifier::activate(std::set<Node>::const_iterator const& iter)
 {
     auto& active = active_.emplace(std::move(todo_.extract(iter).value()));
     ++active_token_;
-    if (!active.sha) {
-        active.sha = std::make_unique<tr_sha1>();
-        active.mediator->on_verify_started();
+    if (active.sha) {
+        return; // under way
+    }
+
+    // The verify may start, fail, or be removed before prepare() returns.
+    in_step_ = true;
+    active.mediator->prepare([this, token = active_token_](bool const ok) { on_prepared(token, ok); });
+    in_step_ = false;
+}
+
+void tr_verifier::on_prepared(uint64_t const token, bool const ok)
+{
+    // a verify that remove() ended
+    if (!active_ || token != active_token_) {
+        return;
+    }
+
+    if (!ok) {
+        finish(true);
+        return;
+    }
+
+    active_->sha = std::make_unique<tr_sha1>();
+    active_->mediator->on_verify_started();
+
+    // step() goes on by itself if prepare() answered at once.
+    if (!in_step_) {
+        step();
     }
 }
 

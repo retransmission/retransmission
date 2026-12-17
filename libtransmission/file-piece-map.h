@@ -10,8 +10,10 @@
 #endif
 
 #include <algorithm>
+#include <cstddef> // for ptrdiff_t, size_t
 #include <cstdint> // for uint64_t
-#include <cstddef> // for size_t
+#include <memory>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -39,43 +41,16 @@ public:
         uint64_t offset;
     };
 
-    using file_offset_t = offset_t<tr_file_index_t>;
-
-private:
-    template<typename T>
-    struct CompareToSpan {
-        using span_t = index_span_t<T>;
-
-        [[nodiscard]] static constexpr int compare(T const item, span_t const span) // <=>
-        {
-            if (item < span.begin) {
-                return -1;
-            }
-
-            if (item >= span.end) {
-                return 1;
-            }
-
-            return 0;
-        }
-
-        [[nodiscard]] constexpr bool operator()(T const item, span_t const span) const // <
-        {
-            return compare(item, span) < 0;
-        }
-
-        [[nodiscard]] static constexpr int compare(span_t const span, T const item) // <=>
-        {
-            return -compare(item, span);
-        }
-
-        [[nodiscard]] constexpr bool operator()(span_t const span, T const item) const // <
-        {
-            return compare(span, item) < 0;
-        }
+    struct piece_info_t {
+        tr_file_index_t first_file;
+        bool is_edge;
     };
 
-public:
+    using file_offset_t = offset_t<tr_file_index_t>;
+
+    [[nodiscard]] static std::shared_ptr<tr_file_piece_map const> const& empty_shared();
+
+    tr_file_piece_map() = default;
     explicit tr_file_piece_map(tr_torrent_metainfo const& tm);
     tr_file_piece_map(tr_block_info const& block_info, std::span<uint64_t const> file_sizes);
 
@@ -84,25 +59,56 @@ public:
         return file_pieces_[file];
     }
 
-    [[nodiscard]] constexpr file_span_t file_span_for_piece(tr_piece_index_t const piece) const
+    [[nodiscard]] constexpr std::optional<piece_info_t> piece_info(tr_piece_index_t const piece) const noexcept
     {
-        constexpr auto Compare = CompareToSpan<tr_piece_index_t>{};
-        auto const begin = std::begin(file_pieces_);
-        auto const [equal_begin, equal_end] = std::equal_range(begin, std::end(file_pieces_), piece, Compare);
-        return {
-            .begin = static_cast<tr_file_index_t>(equal_begin - begin),
-            .end = static_cast<tr_file_index_t>(equal_end - begin),
+        auto const it = std::ranges::upper_bound(file_pieces_, piece, {}, &piece_span_t::end);
+        if (it == std::end(file_pieces_)) {
+            return std::nullopt;
+        }
+
+        // Any piece shared by multiple files is the last piece of the first file touching it.
+        return piece_info_t{
+            .first_file = static_cast<tr_file_index_t>(it - std::begin(file_pieces_)),
+            .is_edge = piece == it->begin || piece + 1U == it->end,
         };
     }
 
-    [[nodiscard]] constexpr file_offset_t file_offset(uint64_t const offset) const
+    [[nodiscard]] constexpr file_span_t file_span_for_piece(tr_piece_index_t const piece) const noexcept
     {
-        constexpr auto Compare = CompareToSpan<uint64_t>{};
-        auto const begin = std::begin(file_bytes_);
-        auto const it = std::lower_bound(begin, std::end(file_bytes_), offset, Compare);
-        tr_file_index_t const file_index = std::distance(begin, it);
-        auto const file_offset = offset - it->begin;
-        return file_offset_t{ .index = file_index, .offset = file_offset };
+        auto const begin = std::begin(file_pieces_);
+        auto const end = std::end(file_pieces_);
+        auto const equal_begin = std::ranges::upper_bound(begin, end, piece, {}, &piece_span_t::end);
+        if (equal_begin == end) {
+            auto const n = static_cast<tr_file_index_t>(end - begin);
+            return { .begin = n, .end = n };
+        }
+
+        // Most pieces touch one file; gallop past `equal_begin` to bound multi-file search to O(log k).
+        auto lo = equal_begin + 1;
+        if (lo != end && lo->begin <= piece) {
+            auto step = std::ptrdiff_t{ 1 };
+            while (end - lo > step && lo[step].begin <= piece) {
+                lo += step;
+                step *= 2;
+            }
+            auto const hi = end - lo > step ? lo + step : end;
+            lo = std::ranges::upper_bound(lo + 1, hi, piece, {}, &piece_span_t::begin);
+        }
+
+        return {
+            .begin = static_cast<tr_file_index_t>(equal_begin - begin),
+            .end = static_cast<tr_file_index_t>(lo - begin),
+        };
+    }
+
+    [[nodiscard]] constexpr file_offset_t file_offset(uint64_t const offset) const noexcept
+    {
+        // First span with `offset < end`; skips 0-byte files `[offset, offset)`.
+        auto const it = std::ranges::upper_bound(file_bytes_, offset, {}, &tr_byte_span_t::end);
+        return {
+            .index = static_cast<tr_file_index_t>(it - std::begin(file_bytes_)),
+            .offset = offset - it->begin,
+        };
     }
 
     [[nodiscard]] constexpr size_t file_count() const noexcept
@@ -110,26 +116,14 @@ public:
         return std::size(file_pieces_);
     }
 
-    [[nodiscard]] constexpr auto byte_span_for_file(tr_file_index_t const file) const noexcept
+    [[nodiscard]] constexpr tr_byte_span_t byte_span_for_file(tr_file_index_t const file) const noexcept
     {
-        auto const& span = file_bytes_[file];
-        return tr_byte_span_t{ .begin = span.begin, .end = span.end };
-    }
-
-    [[nodiscard]] constexpr bool is_edge_piece(tr_piece_index_t const piece) const
-    {
-        return std::ranges::binary_search(edge_pieces_, piece);
+        return file_bytes_[file];
     }
 
 private:
-    using byte_span_t = index_span_t<uint64_t>;
-
-    void reset(tr_torrent_metainfo const& tm);
-    void reset(tr_block_info const& block_info, std::span<uint64_t const> file_sizes);
-
-    std::vector<byte_span_t> file_bytes_;
+    std::vector<tr_byte_span_t> file_bytes_;
     std::vector<piece_span_t> file_pieces_;
-    std::vector<tr_piece_index_t> edge_pieces_;
 };
 
 class tr_file_priorities
@@ -181,26 +175,20 @@ public:
         return priorities_[file];
     }
 
-    [[nodiscard]] constexpr tr_priority_t piece_priority(tr_piece_index_t const piece) const
+    [[nodiscard]] constexpr tr_priority_t piece_priority(tr_piece_index_t const piece) const noexcept
     {
-        // increase priority if a file begins or ends in this piece
-        // because that makes life easier for code/users using at incomplete files.
+        auto const info = fpm_->piece_info(piece);
+        if (!info) {
+            return TR_PRI_NORMAL;
+        }
+
+        // Prioritize edge pieces where a file begins or ends so incomplete files are more usable.
         // Xrefs: f2daeb242
-        if (fpm_->is_edge_piece(piece)) {
+        if (info->is_edge) {
             return TR_PRI_HIGH;
         }
 
-        // check the priorities of the files that touch this piece
-        if (auto const [begin_file, end_file] = fpm_->file_span_for_piece(piece); end_file <= std::size(priorities_)) {
-            using diff_type = decltype(priorities_)::difference_type;
-            auto const begin = std::begin(priorities_) + static_cast<diff_type>(begin_file);
-            auto const end = std::begin(priorities_) + static_cast<diff_type>(end_file);
-            if (auto const it = std::max_element(begin, end); it != end) {
-                return *it;
-            }
-        }
-
-        return TR_PRI_NORMAL;
+        return file_priority(info->first_file);
     }
 
 private:

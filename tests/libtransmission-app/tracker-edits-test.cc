@@ -8,6 +8,7 @@
 #include <cstddef> // ptrdiff_t, size_t
 #include <cstdint> // int64_t
 #include <ctime>
+#include <deque>
 #include <iterator> // std::begin()
 #include <memory>
 #include <optional>
@@ -93,6 +94,8 @@ auto constexpr A = "https://a.example/announce"sv;
 auto constexpr B = "https://b.example/announce"sv;
 auto constexpr C = "udp://c.example:6969/announce"sv;
 auto constexpr D = "https://d.example/announce"sv;
+
+auto constexpr Refusal = R"({"jsonrpc":"2.0","id":1,"error":{"code":2,"message":"invalid tracker list"}})"sv;
 
 // a `trackers` entry: its tier's current tracker, or a backup
 [[nodiscard]] tr_variant::Map make_tier_tracker(std::string_view const announce, int64_t const tier, bool const is_backup)
@@ -182,6 +185,38 @@ protected:
     void update(tr_variant::Map row)
     {
         session_.torrents().update(make_args(make_list(std::move(row))), TorrentList::Coverage::Partial, Now);
+    }
+
+    // Sends two tracker sets against a server that answers `replies` then hangs, waits for one set
+    // to fail and `expected_requests` to reach the server, then stops and verifies the edit ends silent.
+    void expect_stop_silences_failure(std::deque<std::string> replies, size_t const expected_requests)
+    {
+        connect();
+        add_torrent(1, A);
+        add_torrent(2, B);
+        std::ignore = take_requests(2U); // the list's fetches of what the new rows lack
+
+        server_.answer_only(std::move(replies));
+
+        auto editor = TrackerEditor{ session_ };
+        auto results = Emissions{ editor.done };
+        auto set_results = Emissions{ session_.torrent_set_done };
+        EXPECT_TRUE(editor.send(
+            std::vector<TrackerListSet>{
+                { .ids = { 1 }, .tracker_list = fmt::format("{:s}\n\n{:s}\n", A, C) },
+                { .ids = { 2 }, .tracker_list = fmt::format("{:s}\n\n{:s}\n", B, C) },
+            }));
+        std::ignore = take_requests(expected_requests);
+        ASSERT_TRUE(loop_.pump_until([&set_results] { return !std::empty(set_results); }));
+        ASSERT_EQ(1U, std::size(set_results));
+        ASSERT_TRUE(std::get<tr::app::Session::SetResult>(set_results.front()).error);
+        EXPECT_TRUE(std::empty(results));
+
+        session_.stop();
+        EXPECT_FALSE(editor.pending());
+        EXPECT_EQ((std::vector<std::optional<RequestError>>{ std::nullopt }), results);
+        loop_.drain();
+        EXPECT_EQ(1U, std::size(results));
     }
 
 private:
@@ -480,7 +515,7 @@ TEST_F(AppTrackerEditsTest, theEditorSendsEachSetAndFiresOnceAllAreAnswered)
 TEST_F(AppTrackerEditsTest, theEditorReportsARefusal)
 {
     connect();
-    server_.set_body_override(R"({"jsonrpc":"2.0","id":1,"error":{"code":2,"message":"invalid tracker list"}})");
+    server_.set_body_override(std::string{ Refusal });
 
     auto editor = TrackerEditor{ session_ };
     auto results = std::vector<std::optional<RequestError>>{};
@@ -510,8 +545,9 @@ TEST_F(AppTrackerEditsTest, theEditorSendsNothingForNoSets)
     EXPECT_FALSE(fired);
 }
 
-// A stop answers what it cut short, so a dialog waiting on the editor never hangs.
-TEST_F(AppTrackerEditsTest, aStopEndsThePendingEdit)
+// A stop ends a pending edit right away, so a dialog waiting on the editor never hangs,
+// and the edit was for the stopped session's torrents, so it reports nothing.
+TEST_F(AppTrackerEditsTest, aStopEndsThePendingEditUnreported)
 {
     connect();
     server_.answer_nothing();
@@ -525,9 +561,49 @@ TEST_F(AppTrackerEditsTest, aStopEndsThePendingEdit)
     std::ignore = take_requests(1U);
 
     session_.stop();
-    ASSERT_TRUE(loop_.pump_until([&results] { return !std::empty(results); }));
-    ASSERT_TRUE(results.front());
-    EXPECT_TRUE(results.front()->is_network_error());
+    EXPECT_FALSE(editor.pending());
+    EXPECT_EQ((std::vector<std::optional<RequestError>>{ std::nullopt }), results);
+    loop_.drain();
+    EXPECT_EQ((std::vector<std::optional<RequestError>>{ std::nullopt }), results);
+}
+
+// The report would come after the stop, about the stopped session's torrents.
+TEST_F(AppTrackerEditsTest, aStopSilencesAFailureFromEarlierInTheSameEdit)
+{
+    // the session refuses whichever set reaches it first, and never answers the other
+    expect_stop_silences_failure({ std::string{ Refusal } }, 2U);
+}
+
+// Even while another set is in its follow-up re-fetch, stopping drops the earlier refusal.
+TEST_F(AppTrackerEditsTest, aStopSilencesAFailureWhileAnotherSetReFetches)
+{
+    // the session refuses whichever set reaches it first and takes the other, but never answers its re-fetch
+    expect_stop_silences_failure({ std::string{ Refusal }, std::string{} }, 3U);
+}
+
+// An edit sent right after a stop still reports its own refusal.
+TEST_F(AppTrackerEditsTest, anEditSentRightAfterAStopStillReportsItsRefusal)
+{
+    connect();
+    server_.answer_nothing();
+
+    auto editor = TrackerEditor{ session_ };
+    auto results = Emissions{ editor.done };
+    EXPECT_TRUE(editor.send(std::vector<TrackerListSet>{ { .ids = { 1 }, .tracker_list = std::string{ A } } }));
+    std::ignore = take_requests(1U);
+
+    server_.answer_only({ std::string{ Refusal } });
+    session_.stop();
+    rpc_.start(server_.url());
+    ASSERT_EQ((std::vector<std::optional<RequestError>>{ std::nullopt }), results);
+    EXPECT_FALSE(editor.pending());
+
+    // Sent before the old session's cancelled callbacks drain on the UI loop.
+    EXPECT_TRUE(editor.send(std::vector<TrackerListSet>{ { .ids = { 2 }, .tracker_list = std::string{ B } } }));
+    ASSERT_TRUE(loop_.pump_until([&results] { return std::size(results) >= 2U; }));
+    ASSERT_EQ(2U, std::size(results));
+    ASSERT_TRUE(results.back().has_value());
+    EXPECT_EQ(RequestError::Kind::Refused, results.back()->kind);
 }
 
 // A slot may destroy the editor, as a dialog that closes on success does.

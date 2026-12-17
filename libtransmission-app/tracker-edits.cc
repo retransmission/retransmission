@@ -217,6 +217,15 @@ TrackerActions tracker_actions(
 TrackerEditor::TrackerEditor(Session& session)
     : session_{ session }
     , set_done_connection_{ session.torrent_set_done.connect_scoped(&TrackerEditor::on_set_done, this) }
+    , stopped_connection_{ session.stopped.connect_scoped([this] {
+        if (!std::empty(pending_)) {
+            pending_.clear();
+            error_.reset();
+
+            // the last use of `this`: a slot may destroy it
+            done(std::nullopt);
+        }
+    }) }
 {
 }
 

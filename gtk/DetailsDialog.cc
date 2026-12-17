@@ -68,6 +68,8 @@
 #include <atkmm/object.h>
 #endif
 
+#include <sigc++/trackable.h>
+
 #include <fmt/format.h>
 #include <sigslot/signal.hpp>
 
@@ -160,14 +162,15 @@ public:
     // Shows `number`, unless the spin already shows it: a refresh leaves the user's typing alone.
     void show(tr::app::OptionNumber<T> const& number)
     {
-        if (!field_.show({ .value = held(number.value), .mixed = number.mixed })) {
-            return;
+        if (field_.show({ .value = held(number.value), .mixed = number.mixed })) {
+            redraw();
         }
+    }
 
-        value_changed_tag_.block();
-        spin_.set_value(field_.value()); // emits `output` even for an unchanged value, so a blank redraws
-        value_changed_tag_.unblock();
-        describe();
+    // Shows the field's number again, dropping any text typed into the spin.
+    void drop_typing()
+    {
+        redraw();
     }
 
 private:
@@ -178,6 +181,14 @@ private:
         auto const adjustment = spin_.get_adjustment();
         auto const in_range = std::clamp(value, adjustment->get_lower(), adjustment->get_upper());
         return static_cast<T>(gtr_spin_round(spin_, in_range));
+    }
+
+    void redraw()
+    {
+        value_changed_tag_.block();
+        spin_.set_value(field_.value()); // emits `output` even for an unchanged value, so a blank redraws
+        value_changed_tag_.unblock();
+        describe();
     }
 
     [[nodiscard]] bool on_output()
@@ -237,7 +248,7 @@ private:
 
 } // namespace
 
-class DetailsDialog::Impl
+class DetailsDialog::Impl : public sigc::trackable
 {
 public:
     Impl(
@@ -250,7 +261,12 @@ public:
     Impl(Impl const&) = delete;
     Impl& operator=(Impl&&) = delete;
     Impl& operator=(Impl const&) = delete;
-    ~Impl() = default;
+
+    // The dialog destroys this before its widgets, which may switch pages then.
+    ~Impl()
+    {
+        page_switch_tag_.disconnect();
+    }
 
     void set_torrents(std::vector<tr_torrent_id_t> torrent_ids);
 
@@ -289,7 +305,8 @@ private:
     void refreshPeers(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshTracker(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshFiles(std::vector<tr::app::Torrent const*> const& torrents);
-    void refreshOptions();
+    void refreshOptions(std::vector<tr::app::Torrent const*> const& torrents);
+    void drop_spin_typing();
 
     void refreshPeerList(std::vector<tr::app::Torrent const*> const& torrents);
     void refreshWebseedList(std::vector<tr::app::Torrent const*> const& torrents);
@@ -376,6 +393,7 @@ private:
 
     sigslot::scoped_connection details_changed_tag_;
     sigslot::scoped_connection details_ids_tag_;
+    sigc::connection page_switch_tag_;
 
     static guint last_page_;
 };
@@ -406,8 +424,29 @@ void set_combo_enum(Gtk::ComboBox* const combobox, sigc::connection& tag, std::o
 
 } // namespace
 
-void DetailsDialog::Impl::refreshOptions()
+void DetailsDialog::Impl::drop_spin_typing()
 {
+    up_limit_spin_.drop_typing();
+    down_limit_spin_.drop_typing();
+    ratio_spin_.drop_typing();
+    idle_spin_.drop_typing();
+    max_peers_spin_.drop_typing();
+}
+
+void DetailsDialog::Impl::refreshOptions(std::vector<tr::app::Torrent const*> const& torrents)
+{
+    // Nothing to edit while no torrent is shown, e.g. while nothing is selected or after the session stops.
+    // Each spin first drops text typed for the torrents shown before: disabling the page takes focus
+    // from the spin, which would then read that text and keep showing it, though no torrent gets it.
+    if (std::empty(torrents)) {
+        if (options_page_->get_sensitive()) {
+            drop_spin_typing();
+            options_page_->set_sensitive(false);
+        }
+        return;
+    }
+    options_page_->set_sensitive(true);
+
     auto const opts = details_.options();
     if (!opts) {
         return;
@@ -417,21 +456,35 @@ void DetailsDialog::Impl::refreshOptions()
     // and a spin shows blank; an edit applies to them all.
     set_check(honor_limits_check_, honor_limits_check_tag_, opts->honors_session_limits);
 
-    set_check(down_limited_check_, down_limited_check_tag_, opts->download_limited);
+    auto const set_limit_check =
+        [](Gtk::CheckButton* const check, sigc::connection& tag, std::optional<bool> const value, auto& spin) {
+            if (!value.value_or(false) && spin.widget().get_sensitive()) {
+                spin.drop_typing();
+            }
+            set_check(check, tag, value);
+        };
+
+    set_limit_check(down_limited_check_, down_limited_check_tag_, opts->download_limited, down_limit_spin_);
     down_limit_spin_.show(opts->download_limit);
 
-    set_check(up_limited_check_, up_limited_check_tag_, opts->upload_limited);
+    set_limit_check(up_limited_check_, up_limited_check_tag_, opts->upload_limited, up_limit_spin_);
     up_limit_spin_.show(opts->upload_limit);
 
     set_combo_enum(bandwidth_combo_, bandwidth_combo_tag_, opts->bandwidth_priority);
 
+    auto const show_spin = [](auto& spin, auto const& number, bool const visible) {
+        if (!visible && spin.widget().get_visible()) {
+            spin.drop_typing();
+        }
+        spin.show(number);
+        gtr_widget_set_visible(spin.widget(), visible);
+    };
+
     set_combo_enum(ratio_combo_, ratio_combo_tag_, opts->seed_ratio_mode);
-    gtr_widget_set_visible(ratio_spin_.widget(), opts->seed_ratio_mode == TR_RATIOLIMIT_SINGLE);
-    ratio_spin_.show(opts->seed_ratio_limit);
+    show_spin(ratio_spin_, opts->seed_ratio_limit, opts->seed_ratio_mode == TR_RATIOLIMIT_SINGLE);
 
     set_combo_enum(idle_combo_, idle_combo_tag_, opts->seed_idle_mode);
-    gtr_widget_set_visible(idle_spin_.widget(), opts->seed_idle_mode == TR_IDLELIMIT_SINGLE);
-    idle_spin_.show(opts->seed_idle_limit);
+    show_spin(idle_spin_, opts->seed_idle_limit, opts->seed_idle_mode == TR_IDLELIMIT_SINGLE);
 
     max_peers_spin_.show(opts->peer_limit);
 }
@@ -706,7 +759,7 @@ void DetailsDialog::Impl::refreshInfo(std::vector<tr::app::Torrent const*> const
 
     if (auto const& remaining = info->remaining_time; !remaining) {
         gtr_label_set_text(*eta_lb_, mixed);
-    } else if (remaining->phrase == TorrentInfo::RemainingTime::Phrase::Unknown) {
+    } else if (remaining->phrase == tr::app::RemainingTime::Phrase::Unknown) {
         gtr_label_set_text(*eta_lb_, unknown);
     } else {
         gtr_label_set_text(*eta_lb_, tr_format_time_left(remaining->seconds));
@@ -763,7 +816,7 @@ void DetailsDialog::Impl::info_page_init(Glib::RefPtr<Gtk::Builder> const& build
 
     labels_entry_ = gtr_get_widget<Gtk::Entry>(builder, "labels_entry");
     labels_entry_->signal_activate().connect(sigc::mem_fun(*this, &Impl::commitLabels));
-    gtr_widget_on_focus_leave(*labels_entry_, [this] { commitLabels(); });
+    gtr_widget_on_focus_leave(*labels_entry_, sigc::mem_fun(*this, &Impl::commitLabels));
     refreshLabels();
 }
 
@@ -1590,9 +1643,6 @@ void DetailsDialog::Impl::refresh(tr::app::DetailsParts const& parts)
 
     auto const torrents = details_.torrents();
 
-    // nothing to edit while no torrent is shown, e.g. while nothing is selected
-    options_page_->set_sensitive(!std::empty(torrents));
-
     if (parts.contains(DetailsPart::Title)) {
         refreshTitle(torrents);
     }
@@ -1609,7 +1659,7 @@ void DetailsDialog::Impl::refresh(tr::app::DetailsParts const& parts)
         refreshFiles(torrents);
     }
     if (parts.contains(DetailsPart::Options)) {
-        refreshOptions();
+        refreshOptions(torrents);
     }
 }
 
@@ -1769,7 +1819,7 @@ DetailsDialog::Impl::Impl(
     auto* const n = gtr_get_widget<Gtk::Notebook>(builder, "dialog_pages");
     n->set_current_page(static_cast<int>(last_page_));
     show_page(n->get_nth_page(n->get_current_page()));
-    n->signal_switch_page().connect([show_page](Gtk::Widget* const page, guint const page_number) {
+    page_switch_tag_ = n->signal_switch_page().connect([show_page](Gtk::Widget* const page, guint const page_number) {
         last_page_ = page_number;
         show_page(page);
     });
@@ -1788,6 +1838,9 @@ void DetailsDialog::Impl::set_torrents(std::vector<tr_torrent_id_t> ids)
 void DetailsDialog::Impl::reset()
 {
     refreshLabels();
+    if (options_page_->get_sensitive() && !std::empty(details_.torrents())) {
+        drop_spin_typing();
+    }
     refresh();
 }
 

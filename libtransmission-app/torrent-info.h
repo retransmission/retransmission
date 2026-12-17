@@ -29,6 +29,7 @@ struct TorrentInfo {
 
     static constexpr auto Fields = ActivityStatusFields |
         ErrorStatusFields |
+        RemainingTimeFields |
         Torrent::metadata_percent_complete_fields() |
         Torrent::fields<TR_KEY_activity_date,
                         TR_KEY_added_date,
@@ -39,7 +40,6 @@ struct TorrentInfo {
                         TR_KEY_desired_available,
                         TR_KEY_download_dir,
                         TR_KEY_downloaded_ever,
-                        TR_KEY_eta,
                         TR_KEY_file_count,
                         TR_KEY_files,
                         TR_KEY_hash_string,
@@ -62,18 +62,6 @@ struct TorrentInfo {
         int64_t seconds = 0;
 
         [[nodiscard]] constexpr bool operator==(RunningTime const&) const noexcept = default;
-    };
-
-    struct RemainingTime {
-        enum class Phrase : uint8_t {
-            Duration, // `seconds`
-            Unknown,
-        };
-
-        Phrase phrase = Phrase::Unknown;
-        int64_t seconds = 0;
-
-        [[nodiscard]] constexpr bool operator==(RemainingTime const&) const noexcept = default;
     };
 
     // the most recently active torrent's last activity
@@ -147,7 +135,7 @@ struct TorrentInfo {
 
     std::optional<TorrentStatus> state; // `activity_status()`
     std::optional<RunningTime> running_time;
-    std::optional<RemainingTime> remaining_time;
+    std::optional<RemainingTime> remaining_time; // `remaining_time()`
     LastActivity last_activity;
     std::optional<Error> error;
 

@@ -25,6 +25,7 @@
 #include "torrent-get-helpers.h"
 
 using namespace std::literals;
+using tr::app::RemainingTime;
 using tr::app::RowLook;
 using tr::app::RowPart;
 using tr::app::RowParts;
@@ -267,6 +268,22 @@ TEST_F(AppTorrentStatusTest, anErrorTakesThePlaceOfTheActivity)
         EXPECT_EQ(expected, tr::app::torrent_status(tor));
         EXPECT_EQ(expected, tr::app::error_status(tor));
     }
+}
+
+TEST_F(AppTorrentStatusTest, anErrorOfAKindThisBuildDoesNotNameIsALocalError)
+{
+    // e.g. from a newer session
+    auto const unnamed = static_cast<int64_t>(tr_stat::Error::LocalError) + 1;
+    auto const tor = make_torrent(
+        has_metadata(),
+        status(TR_STATUS_SEED),
+        kv(TR_KEY_error, unnamed),
+        kv(TR_KEY_error_string, "it broke"sv));
+
+    auto const expected = TorrentStatus{ .phrase = Phrase::LocalError, .message = "it broke"sv };
+    EXPECT_EQ(expected, tr::app::torrent_status(tor));
+    EXPECT_EQ(expected, tr::app::error_status(tor));
+    EXPECT_TRUE(tr::app::row_look(tor).error);
 }
 
 TEST_F(AppTorrentStatusTest, anErrorMessageLosesItsSurroundingWhitespace)
@@ -526,6 +543,26 @@ TEST_F(AppTorrentStatusTest, theTimeLeftShowsWhileDownloadingOrSeedingTowardAGoa
                 status(activity),
                 seed_ratio_mode(TR_RATIOLIMIT_SINGLE),
                 kv(TR_KEY_seed_ratio_limit, 2.0))));
+    }
+}
+
+// --- remaining_time()
+
+TEST_F(AppTorrentStatusTest, theRemainingTimeIsTheEta)
+{
+    for (auto const seconds : { int64_t{ 0 }, int64_t{ 300 } }) {
+        EXPECT_EQ(
+            (RemainingTime{ .phrase = RemainingTime::Phrase::Duration, .seconds = seconds }),
+            tr::app::remaining_time(make_torrent(kv(TR_KEY_eta, seconds))));
+    }
+}
+
+TEST_F(AppTorrentStatusTest, anEtaWithoutADurationIsAnUnknownRemainingTime)
+{
+    for (auto const eta : { int64_t{ TR_ETA_NOT_AVAIL }, int64_t{ TR_ETA_UNKNOWN }, int64_t{ -3 } }) {
+        EXPECT_EQ(
+            (RemainingTime{ .phrase = RemainingTime::Phrase::Unknown }),
+            tr::app::remaining_time(make_torrent(kv(TR_KEY_eta, eta))));
     }
 }
 

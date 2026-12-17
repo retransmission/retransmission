@@ -601,6 +601,7 @@ public:
         return is_stalled_;
     }
 
+    // can be a kind that `tr_stat::Error` doesn't name, from a newer session
     [[nodiscard]] constexpr auto error_code() const noexcept
     {
         return error_code_;
@@ -616,15 +617,10 @@ public:
         return error_string_;
     }
 
-    // seconds remaining, or TR_ETA_NOT_AVAIL / TR_ETA_UNKNOWN
-    [[nodiscard]] constexpr auto eta() const noexcept
+    // seconds remaining; nullopt for every ETA without a duration, e.g. `TR_ETA_NOT_AVAIL` or `TR_ETA_UNKNOWN`
+    [[nodiscard]] constexpr std::optional<time_t> eta() const noexcept
     {
-        return eta_;
-    }
-
-    [[nodiscard]] constexpr bool has_eta() const noexcept
-    {
-        return eta_ >= 0;
+        return eta_ >= 0 ? std::optional{ eta_ } : std::nullopt;
     }
 
     [[nodiscard]] constexpr auto queue_position() const noexcept

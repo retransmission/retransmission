@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <iterator>
+#include <optional>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -213,7 +214,6 @@ TEST_F(AppTorrentTest, parsesObjectRow)
     EXPECT_TRUE(tor.has_error());
     EXPECT_EQ(tor.error_string(), "a warning"sv);
     EXPECT_EQ(tor.eta(), 120);
-    EXPECT_TRUE(tor.has_eta());
     EXPECT_EQ(tor.file_count(), 2U);
     EXPECT_EQ(tor.hash(), *tr_sha1_from_string(HashString));
     EXPECT_EQ(tor.hash_string(), HashString);
@@ -386,7 +386,7 @@ TEST_F(AppTorrentTest, tableRowWithFewerValuesThanKeysAppliesThePairs)
     EXPECT_EQ(changed, (Torrent::fields<TR_KEY_name, TR_KEY_total_size>()));
     EXPECT_EQ(tor.name(), "short row"sv);
     EXPECT_EQ(tor.total_size(), Storage(99, Storage::Units::Bytes));
-    EXPECT_EQ(tor.eta(), TR_ETA_NOT_AVAIL);
+    EXPECT_EQ(tor.eta(), std::nullopt);
 }
 
 TEST_F(AppTorrentTest, ignoresUnknownKeysAndWrongTypes)
