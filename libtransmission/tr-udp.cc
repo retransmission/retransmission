@@ -83,7 +83,14 @@ int set_socket_buffers(tr_socket_t fd, bool large)
     socklen_t sbuf_len = sizeof(sbuf);
 
     int size = large ? RecvBufferSize : SmallBufferSize;
-    if (set_buffer_size(fd, SO_RCVBUF, size, large) < 0) {
+    auto ret = set_buffer_size(fd, SO_RCVBUF, size, large);
+    // The BSDs refuse a size above kern.ipc.maxsockbuf, where Linux caps it at rmem_max.
+    // Halve it down to SendBufferSize, which FreeBSD's default limit of 2 MiB still holds.
+    while (ret < 0 && large && size > SendBufferSize) {
+        size /= 2;
+        ret = set_buffer_size(fd, SO_RCVBUF, size, large);
+    }
+    if (ret < 0) {
         tr_logAddDebug(fmt::format("Couldn't set receive buffer: {}", tr_net_strerror(sockerrno)));
     }
 
