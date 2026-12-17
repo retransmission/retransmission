@@ -1619,6 +1619,84 @@ TEST_F(TorrentDiskIoTest, blockSharedByTwoPiecesCountsOnceBothPass)
     });
 }
 
+// A file is complete once the last of its pieces is, in any order the
+// pieces complete, and its partial suffix comes off then and not before.
+TEST_F(TorrentDiskIoTest, aFileCompletesWithTheLastOfItsPieces)
+{
+    // Six pieces of two blocks. File 0 ends halfway through block 7, in
+    // piece 3; file 1 ends halfway through block 8, in piece 4; file 2
+    // has the rest. So pieces 3 and 4 each hold two files' blocks, and
+    // blocks 7 and 8 each hold two files' bytes.
+    static auto constexpr HalfBlock = uint64_t{ TrBlockSize / 2U };
+    tr_sessionSetIncompleteFileNamingEnabled(session_, true);
+
+    struct Step {
+        tr_piece_index_t piece;
+        std::array<bool, 3U> complete;
+    };
+
+    // Each file completes with a piece that has some of its blocks before
+    // it, after it, or both. Files 1 and 2 complete with piece 4: the last
+    // piece of one and the first of the other.
+    static auto constexpr Steps = std::to_array<Step>({
+        { .piece = 5U, .complete = { false, false, false } },
+        { .piece = 3U, .complete = { false, false, false } },
+        { .piece = 0U, .complete = { false, false, false } },
+        { .piece = 4U, .complete = { false, true, true } },
+        { .piece = 2U, .complete = { false, true, true } },
+        { .piece = 1U, .complete = { true, true, true } },
+    });
+
+    // The other way around: file 1 completes with its first piece, 3, and
+    // file 2 with its last, 5.
+    static auto constexpr OtherSteps = std::to_array<Step>({
+        { .piece = 4U, .complete = { false, false, false } },
+        { .piece = 3U, .complete = { false, true, false } },
+        { .piece = 5U, .complete = { false, true, true } },
+        { .piece = 0U, .complete = { false, true, true } },
+        { .piece = 1U, .complete = { false, true, true } },
+        { .piece = 2U, .complete = { true, true, true } },
+    });
+
+    auto const download = [this](std::string_view const name, std::span<Step const> const steps) {
+        auto* const tor = zeroPiecesTorrentInit(
+            name,
+            size_t{ 2U } * TrBlockSize,
+            6U,
+            { 15U * HalfBlock, 2U * HalfBlock, 7U * HalfBlock });
+        ASSERT_NE(nullptr, tor);
+
+        auto const is_renamed = [tor](tr_file_index_t const file) {
+            auto const path = tr_pathbuf{ tor->current_dir().sv(), '/', tor->file_subpath(file) };
+            return tr_sys_path_exists(path) && !tr_sys_path_exists(tr_pathbuf{ path, tr_torrent_files::PartialFileSuffix });
+        };
+
+        blockingRunInSessionThread([this, tor, name, steps, &is_renamed] {
+            for (auto const& [piece, complete] : steps) {
+                for (auto [block, end] = tor->block_span_for_piece(piece); block < end; ++block) {
+                    tor->save_block(block, zeroBlock(tor, block));
+                }
+
+                // the writes, the hash, and the closes that strip suffixes,
+                // each queued by the one before
+                pump();
+                while (tr::detail::step(session_->local_data)) {
+                    pump();
+                }
+
+                ASSERT_TRUE(tor->has_piece(piece));
+                for (tr_file_index_t file = 0U; file < std::size(complete); ++file) {
+                    EXPECT_EQ(complete[file], tor->has_file(file)) << name << " piece " << piece << " file " << file;
+                    EXPECT_EQ(complete[file], is_renamed(file)) << name << " piece " << piece << " file " << file;
+                }
+            }
+        });
+    };
+
+    download("by-piece-4", Steps);
+    download("by-piece-3", OtherSteps);
+}
+
 TEST_F(TorrentDiskIoTest, blockSharedWithAFailedPieceIsDownloadedAgain)
 {
     auto* const tor = straddlingTorrentInit();

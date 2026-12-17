@@ -87,6 +87,53 @@ TEST(Bitfield, countBounds)
     EXPECT_EQ(bf.size() - 1U, bf.count(1U, std::numeric_limits<size_t>::max()));
 }
 
+// Every span of a field that is set but for one bit, so each span
+// crosses partial bytes and whole words, and stops at the unset bit.
+TEST(Bitfield, hasAllInSpanMatchesCount)
+{
+    for (auto const bit_count : { size_t{ 1U }, size_t{ 7U }, size_t{ 8U }, size_t{ 9U }, size_t{ 70U }, size_t{ 150U } }) {
+        for (auto unset = size_t{}; unset <= bit_count; ++unset) {
+            auto bf = tr_bitfield{ bit_count };
+            bf.set_has_all();
+            if (unset < bit_count) {
+                bf.unset(unset);
+            }
+
+            for (auto begin = size_t{}; begin <= bit_count + 1U; ++begin) {
+                for (auto end = size_t{}; end <= bit_count + 1U; ++end) {
+                    auto const expected = begin >= end || bf.count(begin, end) == end - begin;
+                    EXPECT_EQ(expected, bf.has_all(begin, end))
+                        << "bit_count " << bit_count << " unset " << unset << " span [" << begin << ", " << end << ')';
+                }
+            }
+        }
+    }
+}
+
+TEST(Bitfield, hasAllInSpan)
+{
+    // a field that holds only the bits set so far
+    auto bf = tr_bitfield{ 100U };
+    EXPECT_TRUE(bf.has_all(5U, 5U));
+    EXPECT_FALSE(bf.has_all(0U, 1U));
+    EXPECT_TRUE(bf.set(3U));
+    EXPECT_TRUE(bf.has_all(3U, 4U));
+    EXPECT_FALSE(bf.has_all(3U, 5U));
+    EXPECT_FALSE(bf.has_all(3U, 100U));
+
+    // the bits past the end are unset, even in a full field
+    bf.set_has_all();
+    EXPECT_TRUE(bf.has_all(0U, 100U));
+    EXPECT_FALSE(bf.has_all(0U, 101U));
+    EXPECT_FALSE(bf.has_all(99U, std::numeric_limits<size_t>::max()));
+
+    // with no size yet, "have all" covers any span
+    auto unsized = tr_bitfield{ 0U };
+    EXPECT_FALSE(unsized.has_all(0U, 1U));
+    unsized.set_has_all();
+    EXPECT_TRUE(unsized.has_all(0U, 1000U));
+}
+
 TEST(Bitfield, ctorFromFlagArray)
 {
     auto constexpr Tests = std::to_array<std::array<bool, 10>>({
