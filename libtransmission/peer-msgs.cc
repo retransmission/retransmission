@@ -667,12 +667,16 @@ private:
 
     void on_peer_made_request(peer_request const& req)
     {
+        ++trace_.requests_received;
         if (can_add_request_from_peer(req)) {
             peer_requested_.emplace_back(req);
 
             fill_output_buffer(tr_time(), tr_time_msec());
-        } else if (io_->supports_fext()) {
-            protocol_send_reject(req);
+        } else {
+            ++trace_.requests_refused;
+            if (io_->supports_fext()) {
+                protocol_send_reject(req);
+            }
         }
     }
 
@@ -1712,6 +1716,7 @@ ReadResult tr_peerMsgsImpl::process_peer_message(uint8_t const id, MessageReader
     case BtPeerMsgs::NotInterested:
         if (peer_is_interested()) {
             set_peer_interested(false);
+            ++trace_.not_interested_received;
             update_active(tr_direction::ClientToPeer);
             publish(tr_peer_event::GotNotInterested());
         }
@@ -2285,6 +2290,7 @@ void tr_peerMsgsImpl::check_request_timeout(time_t const now)
     peer_requested_.pop_front();
 
     if (!is_valid_request(req) || !tor_.has_piece(req.index)) {
+        ++trace_.requests_refused;
         if (io_->supports_fext()) {
             protocol_send_reject(req);
         }
@@ -2326,6 +2332,7 @@ void tr_peerMsgsImpl::on_upload_read(peer_request const& req, tr_error const& er
         // loses the block it shares with a neighbor that fails its hash,
         // and that block is then written again, maybe under this read.
         if (error || std::size(data) < req.length || !tor_.has_piece(req.index)) {
+            ++trace_.requests_refused;
             if (io_->supports_fext()) {
                 protocol_send_reject(req);
             }

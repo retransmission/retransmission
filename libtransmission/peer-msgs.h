@@ -138,6 +138,11 @@ public:
         uint64_t request_timeouts = 0U;
         uint64_t rejects_received = 0U;
         uint64_t chokes_received = 0U;
+        uint64_t not_interested_received = 0U;
+        uint64_t requests_received = 0U;
+        // Requests we dropped or rejected. A peer without the Fast extension
+        // isn't told, so it may wait for the block forever.
+        uint64_t requests_refused = 0U;
         tr_peer_socket::UtpTrace utp;
     };
 
