@@ -22,6 +22,7 @@
 
 #include <libtransmission/constants.h>
 #include <libtransmission/crypto-utils.h> // tr_base64_encode()
+#include <libtransmission/env.h>
 #include <libtransmission/utils.h> // tr_num_parse()
 #include <libtransmission/web.h>
 
@@ -102,6 +103,18 @@ public:
         bind_addresses_[type] = std::move(address);
     }
 
+    [[nodiscard]] std::optional<std::string> proxyUrl() const override
+    {
+        auto const lock = std::scoped_lock{ mutex_ };
+        return proxy_url_;
+    }
+
+    void setProxyUrl(std::optional<std::string> url)
+    {
+        auto const lock = std::scoped_lock{ mutex_ };
+        proxy_url_ = std::move(url);
+    }
+
     [[nodiscard]] std::optional<std::string_view> userAgent() const override
     {
         if (user_agent_) {
@@ -115,6 +128,7 @@ public:
 private:
     mutable std::mutex mutex_;
     tr_web::BindAddresses bind_addresses_;
+    std::optional<std::string> proxy_url_;
 };
 
 class WebTest : public ::tr::test::SandboxedTest
@@ -761,6 +775,66 @@ TEST_F(WebTest, unparsableUrlsDoNotShareAHost)
     }
 
     auto const response = fetch({ other->url(Path), nullptr, nullptr });
+    EXPECT_EQ(200, response.status);
+    EXPECT_FALSE(response.errmsg);
+
+    for (auto const& future : stalled) {
+        EXPECT_EQ(std::future_status::timeout, future.wait_for(0s));
+    }
+}
+
+TEST_F(WebTest, plainHttpThroughProxyDoesNotDelayTunnels)
+{
+    for (auto const* const key : { "NO_PROXY", "no_proxy" }) {
+        if (auto const hosts = tr_env_get_string(key); hosts == "*" || hosts.contains("invalid")) {
+            GTEST_SKIP() << key << " makes curl bypass the proxy";
+        }
+    }
+
+    // the proxy never answers plain-http requests, and refuses CONNECT
+    server4_->setHandler([](evhttp_request* /*req*/) {});
+    mediator_.setProxyUrl(server4_->url());
+
+    // more hosts than may have connections, if each had its own
+    auto stalled = std::vector<std::future<tr_web::FetchResponse>>{};
+    for (size_t i = 0; i < tr_web::MaxTotalConnections; ++i) {
+        auto opts = tr_web::FetchOptions{ fmt::format("http://host{:d}.invalid/", i), nullptr, nullptr };
+        opts.timeout_secs = 60s;
+        stalled.push_back(fetchAsync(std::move(opts)));
+    }
+
+    // all of those share the proxy's connections, so a tunnel still gets one
+    auto opts = tr_web::FetchOptions{ "https://tunnel.invalid/", nullptr, nullptr };
+    opts.timeout_secs = 5s;
+    auto const response = fetch(std::move(opts));
+    EXPECT_FALSE(response.did_timeout);
+    EXPECT_TRUE(response.errmsg);
+
+    for (auto const& future : stalled) {
+        EXPECT_EQ(std::future_status::timeout, future.wait_for(0s));
+    }
+}
+
+TEST_F(WebTest, emptyProxyUrlMeansNoProxy)
+{
+    auto const other = LoopbackServer::create();
+    if (!other) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+
+    // curl connects directly, so each host keeps its own connections
+    mediator_.setProxyUrl("");
+
+    // as many fetches as a host may have connections, none of which finishes
+    server4_->setHandler([](evhttp_request* /*req*/) {});
+    auto stalled = std::vector<std::future<tr_web::FetchResponse>>{};
+    for (size_t i = 0; i < tr_web::MaxHostConnections; ++i) {
+        auto opts = options("/stalled"sv);
+        opts.timeout_secs = 60s;
+        stalled.push_back(fetchAsync(std::move(opts)));
+    }
+
+    auto const response = fetch({ other->url(), nullptr, nullptr });
     EXPECT_EQ(200, response.status);
     EXPECT_FALSE(response.errmsg);
 

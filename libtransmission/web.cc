@@ -1002,14 +1002,34 @@ public:
     // Tasks wait in their host's list, without an easy handle, until curl has
     // a connection for them. Hosts with tasks waiting take turns.
 
+    // curl reads "" as no proxy, and a proxy URL without a scheme as an HTTP proxy.
+    [[nodiscard]] static bool is_http_proxy(std::string_view const proxy_url)
+    {
+        if (std::empty(proxy_url)) {
+            return false;
+        }
+
+        auto const scheme_end = proxy_url.find("://");
+        return scheme_end == std::string_view::npos || !tr_strlower(proxy_url.substr(0, scheme_end)).starts_with("socks");
+    }
+
     // Fetches with the same key share curl's per-host connection limit.
-    [[nodiscard]] static std::string host_key(FetchOptions const& options)
+    [[nodiscard]] std::string host_key(FetchOptions const& options) const
     {
         if (auto const& path = options.unix_socket_path; path) {
             return fmt::format("unix:{:s}", *path);
         }
 
-        if (auto const parsed = tr_urlParse(options.url); parsed) {
+        // curl tunnels https through an HTTP proxy but sends http and ftp to the
+        // proxy itself, so those share the proxy's limit
+        auto const url = std::string_view{ options.url };
+        if (auto const scheme = tr_strlower(url.substr(0, url.find("://"))); scheme == "http" || scheme == "ftp") {
+            if (auto const& proxy = mediator.proxyUrl(); proxy && is_http_proxy(*proxy)) {
+                return fmt::format("proxy:{:s}", *proxy);
+            }
+        }
+
+        if (auto const parsed = tr_urlParse(url); parsed) {
             return fmt::format("{:s}:{:d}", tr_strlower(parsed->host), parsed->port);
         }
 
