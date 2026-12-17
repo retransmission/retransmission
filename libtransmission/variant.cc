@@ -98,7 +98,7 @@ std::optional<tr_variant> tr_variant_serde::parse_file_optional(std::string_view
 
 std::optional<tr_variant> tr_variant_serde::read_and_parse(std::string_view const filename, bool const optional)
 {
-    TR_ASSERT_MSG(!parse_inplace_, "not supported in parse_file()");
+    TR_ASSERT_MSG(!parse_inplace_, "inplace() is not supported when parsing files");
     parse_inplace_ = false;
     error_ = {};
 
