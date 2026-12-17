@@ -14,6 +14,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include <event2/http.h>
 
@@ -163,6 +164,23 @@ protected:
         return future.get();
     }
 
+    // the response, and when it arrived
+    using TimedResponse = std::pair<tr_web::FetchResponse, std::chrono::steady_clock::time_point>;
+
+    // Like fetchAsync(), but also records when the response arrived.
+    [[nodiscard]] std::future<TimedResponse> fetchTimed(tr_web::FetchOptions options)
+    {
+        auto const promise = std::make_shared<std::promise<TimedResponse>>();
+        auto future = promise->get_future();
+        options.done_func = [promise](tr_web::FetchResponse const& response) {
+            promise->set_value({ response, std::chrono::steady_clock::now() });
+        };
+
+        web_->fetch(std::move(options));
+
+        return future;
+    }
+
     [[nodiscard]] tr_web::FetchOptions options(std::string_view path = "/"sv, void* user_data = nullptr) const
     {
         auto options = tr_web::FetchOptions{ server4_->url(path), nullptr, user_data };
@@ -184,10 +202,10 @@ protected:
         return future;
     }
 
-    TestMediator mediator_;
-    std::unique_ptr<tr_web> web_ = tr_web::create(mediator_);
     std::unique_ptr<LoopbackServer> server4_ = LoopbackServer::create(TR_AF_INET);
     std::unique_ptr<LoopbackServer> server6_ = LoopbackServer::create(TR_AF_INET6);
+    TestMediator mediator_;
+    std::unique_ptr<tr_web> web_ = tr_web::create(mediator_);
 
     static auto constexpr TestMaxFileSize = 128U;
 };
@@ -654,6 +672,136 @@ TEST_F(WebTest, timeoutIsReported)
     ASSERT_TRUE(response.errmsg);
     EXPECT_TRUE(response.did_timeout) << *response.errmsg;
     EXPECT_NE(std::string::npos, response.errmsg->find("curl error: ")) << *response.errmsg;
+}
+
+TEST_F(WebTest, fetchWaitingForConnectionTimesOutFromFetch)
+{
+    // never replies, so every fetch holds its connection until it times out
+    server4_->setHandler([](evhttp_request* /*req*/) {});
+
+    static auto constexpr ShortTimeout = 1s;
+    static auto constexpr LongTimeout = 2s;
+    static auto constexpr ClockSlack = 50ms;
+    static auto constexpr Slack = 800ms;
+
+    // more fetches than the host may have connections, so the last ones wait for one
+    auto const start = std::chrono::steady_clock::now();
+    auto short_fetches = std::vector<std::future<TimedResponse>>{};
+    for (size_t i = 0; i < tr_web::MaxHostConnections + 2U; ++i) {
+        auto opts = options();
+        opts.timeout_secs = ShortTimeout;
+        short_fetches.push_back(fetchTimed(std::move(opts)));
+    }
+    auto opts = options();
+    opts.timeout_secs = LongTimeout;
+    auto long_fetch = fetchTimed(std::move(opts));
+
+    // the wait counts toward each fetch's timeout
+    for (auto& future : short_fetches) {
+        ASSERT_EQ(std::future_status::ready, future.wait_for(15s));
+        auto const [response, done_at] = future.get();
+        EXPECT_TRUE(response.did_timeout);
+        EXPECT_EQ(0, response.status);
+        ASSERT_TRUE(response.errmsg);
+        EXPECT_NE(std::string::npos, response.errmsg->find("curl error: ")) << *response.errmsg;
+        EXPECT_GE(done_at - start, ShortTimeout - ClockSlack);
+        EXPECT_LT(done_at - start, ShortTimeout + Slack);
+    }
+
+    // a fetch that gets a connection late has only the rest of its timeout left
+    ASSERT_EQ(std::future_status::ready, long_fetch.wait_for(15s));
+    auto const [response, done_at] = long_fetch.get();
+    EXPECT_TRUE(response.did_timeout);
+    EXPECT_GE(done_at - start, LongTimeout - ClockSlack);
+    EXPECT_LT(done_at - start, LongTimeout + Slack);
+}
+
+TEST_F(WebTest, hostWithBacklogDoesNotDelayOtherHosts)
+{
+    auto const other = LoopbackServer::create();
+    if (!other) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+
+    // more fetches than every host together may have connections, none of which finishes
+    server4_->setHandler([](evhttp_request* /*req*/) {});
+    auto stalled = std::vector<std::future<tr_web::FetchResponse>>{};
+    for (size_t i = 0; i < tr_web::MaxTotalConnections * 2U; ++i) {
+        auto opts = options("/stalled"sv);
+        opts.timeout_secs = 60s;
+        stalled.push_back(fetchAsync(std::move(opts)));
+    }
+
+    auto const response = fetch({ other->url(), nullptr, nullptr });
+    EXPECT_EQ(200, response.status);
+    EXPECT_FALSE(response.errmsg);
+
+    for (auto const& future : stalled) {
+        EXPECT_EQ(std::future_status::timeout, future.wait_for(0s));
+    }
+}
+
+TEST_F(WebTest, shutdownStartsWaitingFetchesToFinish)
+{
+    auto const dead = LoopbackServer::create();
+    if (!dead) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+    dead->setHandler([](evhttp_request* /*req*/) {});
+
+    // queue everything while the web thread is busy, so that shutdown
+    // begins with all of it still waiting for a connection
+    auto gate = ThreadGate{};
+    auto const paused = pauseWebThread(gate.future());
+    ASSERT_EQ(std::future_status::ready, paused.wait_for(15s));
+
+    static auto constexpr N = tr_web::MaxTotalConnections * 2U;
+    auto live_stops = std::vector<std::future<tr_web::FetchResponse>>{};
+    auto dead_stops = std::vector<std::future<tr_web::FetchResponse>>{};
+    auto others = std::vector<std::future<tr_web::FetchResponse>>{};
+    for (size_t i = 0; i < N; ++i) {
+        auto opts = options("/announce"sv);
+        opts.finish_at_shutdown = true;
+        live_stops.push_back(fetchAsync(std::move(opts)));
+
+        opts = tr_web::FetchOptions{ dead->url("/announce"), nullptr, nullptr };
+        opts.finish_at_shutdown = true;
+        dead_stops.push_back(fetchAsync(std::move(opts)));
+
+        others.push_back(fetchAsync(options("/scrape"sv)));
+    }
+
+    static auto constexpr Deadline = 3s;
+    auto const start = std::chrono::steady_clock::now();
+    web_->startShutdown(Deadline);
+    gate.open();
+
+    // fetches that needn't finish are cancelled without being sent
+    for (auto& future : others) {
+        ASSERT_EQ(std::future_status::ready, future.wait_for(15s));
+        auto const response = future.get();
+        EXPECT_EQ(0, response.status);
+        EXPECT_FALSE(response.did_connect);
+        EXPECT_TRUE(response.errmsg);
+    }
+
+    // every fetch to finish reaches a live host before the deadline,
+    // although a host that never answers holds some of the connections
+    for (auto& future : live_stops) {
+        ASSERT_EQ(std::future_status::ready, future.wait_for(15s));
+        auto const response = future.get();
+        EXPECT_FALSE(response.did_timeout);
+        EXPECT_EQ(200, response.status);
+    }
+
+    // the deadline ends the rest, whether or not they got a connection
+    for (auto& future : dead_stops) {
+        ASSERT_EQ(std::future_status::ready, future.wait_for(15s));
+        auto const response = future.get();
+        EXPECT_TRUE(response.did_timeout);
+    }
+    EXPECT_GE(std::chrono::steady_clock::now() - start, Deadline - 50ms);
+    EXPECT_TRUE(tr::test::waitFor([this]() { return web_->is_idle(); }, 5s));
 }
 
 TEST_F(WebTest, shutdownCancelsAllButFetchesToFinish)

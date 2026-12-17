@@ -9,15 +9,21 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint> // for uint64_t
+#include <deque>
+#include <functional>
 #include <list>
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <ranges>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #include <ws2tcpip.h>
@@ -92,6 +98,16 @@ using easy_unique_ptr = std::unique_ptr<CURL, EasyDeleter>;
 struct MultiPoolNode {
     multi_unique_ptr multi;
     tr_web::BindAddresses bind_addresses;
+    bool retired = false; // takes no new tasks: the network changed since it was made
+};
+
+struct StringHash {
+    using is_transparent = void;
+
+    [[nodiscard]] size_t operator()(std::string_view const str) const noexcept
+    {
+        return std::hash<std::string_view>{}(str);
+    }
 };
 
 // Whether libcurl was built with both a default CURLOPT_CAINFO and a default CURLOPT_CAPATH
@@ -230,7 +246,8 @@ public:
                 return;
             }
 
-            queued_tasks_.emplace_back(*this, std::move(options), std::move(bind_addresses));
+            auto& task = queued_tasks_.emplace_back(*this, std::move(options), std::move(bind_addresses));
+            task.self = std::prev(std::end(queued_tasks_));
         }
         queued_tasks_cv_.notify_one();
         {
@@ -245,7 +262,7 @@ public:
     [[nodiscard]] bool is_idle([[maybe_unused]] std::unique_lock<std::mutex> const& lock) const noexcept
     {
         TR_ASSERT(lock.owns_lock() && lock.mutex() == &tasks_mutex_);
-        return std::empty(queued_tasks_) && std::empty(running_tasks_);
+        return std::empty(queued_tasks_) && n_waiting_ == 0U && std::empty(running_tasks_);
     }
 
     [[nodiscard]] bool is_idle() const
@@ -253,6 +270,12 @@ public:
         auto const lock = std::unique_lock{ tasks_mutex_ };
         return is_idle(lock);
     }
+
+    using Clock = std::chrono::steady_clock;
+
+    class Task;
+    struct Host;
+    using Deadlines = std::multimap<Clock::time_point, Task*>;
 
     class Task
     {
@@ -264,12 +287,6 @@ public:
         {
             response.request_url = options_.url;
             response.user_data = options_.done_func_user_data;
-
-            if (options_.range) {
-                // preallocate the response body buffer
-                auto const& [first, last] = *options_.range;
-                response.body.reserve(last + 1U - first);
-            }
         }
 
         // Some of the curl_easy_setopt() args took a pointer to this task.
@@ -285,8 +302,10 @@ public:
                 curl_multi_remove_handle(multi_, easy());
             }
 
-            impl.paused_easy_handles.erase(easy());
-            easy_.reset();
+            if (easy_) {
+                impl.paused_easy_handles.erase(easy());
+                easy_.reset();
+            }
 
             if (req_header_slist_ != nullptr) {
                 curl_slist_free_all(req_header_slist_);
@@ -298,7 +317,7 @@ public:
             return easy_.get();
         }
 
-        [[nodiscard]] CURL* init_easy()
+        [[nodiscard]] CURL* init_easy() noexcept
         {
             easy_.reset(curl_easy_init());
             return easy();
@@ -393,14 +412,20 @@ public:
             options_.done_func = {};
         }
 
-        [[nodiscard]] bool operator==(Task const& that) const noexcept
-        {
-            return this == &that;
-        }
-
         tr_web::Impl& impl;
         tr_web::FetchResponse response;
         BindAddresses const bind_addresses;
+
+        // The task's place in whichever list holds it: queued_tasks_, its
+        // host's waiting list, or running_tasks_. Splicing keeps it valid.
+        std::list<Task>::iterator self;
+
+        // The rest are the web thread's, set once the task leaves queued_tasks_.
+
+        Host* host = nullptr;
+        std::optional<Deadlines::iterator> waiting_deadline; // while it waits, unless it never times out
+        bool started = false; // has an easy handle in a multi
+        bool counted = false; // counts toward its host's n_started
 
     private:
         tr_web::FetchOptions options_;
@@ -409,6 +434,17 @@ public:
         CURLM* multi_ = nullptr;
 
         curl_slist* req_header_slist_ = nullptr;
+    };
+
+    // The tasks that share curl's per-host connection limit. Web thread only.
+    struct Host {
+        std::string_view key; // its key in hosts_
+        std::list<Task> waiting; // oldest first
+        size_t n_tasks = 0; // tasks that point here, waiting or started
+        size_t n_started = 0; // started tasks in multis that take new tasks
+        size_t n_connections = 0; // what n_started needs: see connections_for()
+        bool multiplexes = false; // its last response came over HTTP/2 or later
+        bool in_turns = false; // in turns_
     };
 
     [[nodiscard]] static unsigned int get_curl_version() noexcept
@@ -453,7 +489,11 @@ public:
     static auto constexpr DnsCacheTimeoutSecs = long{ 60 * 60 };
     static auto constexpr MaxRedirects = long{ 10 };
     static auto constexpr MaxCachedConnections = static_cast<long>(MaxTotalConnections);
+    static auto constexpr MaxStreamsPerConnection = size_t{ 100 }; // libcurl's default
     static auto constexpr MaxlifetimeConn = long{ 24 * 60 * 60 }; // default since curl 8.17.0, disabled by default before
+    static auto constexpr MaxTimeoutMs = std::chrono::milliseconds{ std::min<int64_t>(
+        std::numeric_limits<long>::max(),
+        std::chrono::duration_cast<std::chrono::milliseconds>(Clock::duration::max() / 2).count()) };
 #ifdef _WIN32
     static long constexpr NativeCa = CURLSSLOPT_NATIVE_CA; // int before curl 8.15, long from 8.15 on
 #endif
@@ -478,7 +518,6 @@ public:
     // if unset: steady-state, all is good
     // if set: refuse new tasks and cancel running ones not marked finish_at_shutdown
     // if set and deadline reached: kill all remaining tasks
-    using Clock = std::chrono::steady_clock;
     static auto constexpr NoDeadline = std::chrono::nanoseconds::rep{ 0 };
 
     std::atomic<std::chrono::nanoseconds::rep> deadline_ns_ = {}; // NOLINT(readability-redundant-member-init)
@@ -605,7 +644,8 @@ public:
         return sock;
     }
 
-    [[nodiscard]] bool initEasy(Task& task)
+    // `timeout` is what remains of the task's own: 0 for none.
+    [[nodiscard]] bool initEasy(Task& task, std::chrono::milliseconds const timeout)
     {
         TR_ASSERT(std::this_thread::get_id() == curl_thread->get_id());
         auto* const e = task.init_easy();
@@ -683,7 +723,7 @@ public:
             (void)curl_easy_setopt(e, CURLOPT_USERAGENT, ua.c_str());
         }
 
-        (void)curl_easy_setopt(e, CURLOPT_TIMEOUT, static_cast<long>(task.options().timeout_secs.count()));
+        (void)curl_easy_setopt(e, CURLOPT_TIMEOUT_MS, static_cast<long>(std::clamp(timeout, 0ms, MaxTimeoutMs).count()));
         (void)curl_easy_setopt(e, CURLOPT_URL, task.options().url.c_str());
         if (auto const& socket_path = task.options().unix_socket_path; socket_path) {
             (void)curl_easy_setopt(e, CURLOPT_UNIX_SOCKET_PATH, socket_path->c_str());
@@ -757,8 +797,11 @@ public:
             // file when the request has a cross-site Referer.
             (void)curl_easy_setopt(e, CURLOPT_AUTOREFERER, 0L);
 
-            // set the range request
+            // set the range request and preallocate the response body buffer
             auto const& [first, last] = *range;
+            if (first <= last) {
+                task.response.body.reserve(last + 1U - first);
+            }
             auto const str = fmt::format("{:d}-{:d}", first, last);
             (void)curl_easy_setopt(e, CURLOPT_RANGE, str.c_str());
         }
@@ -812,20 +855,33 @@ public:
 
     void remove_task(Task& task)
     {
-        // Run the callback before taking tasks_mutex_.
-        // The default Mediator::run() invokes it on this thread.
-        // Without this, a callback that calls fetch() or is_idle() would deadlock.
+        // Run the callback first. The default Mediator::run() invokes it on this
+        // thread, where a fetch() or is_idle() under tasks_mutex_ would deadlock,
+        // and is_idle() mustn't report the task done before its callback ran.
         task.done();
 
-        auto const lock = std::unique_lock{ tasks_mutex_ };
+        auto* const host = task.host;
+        TR_ASSERT(host != nullptr);
+        if (task.counted) {
+            set_n_started(*host, host->n_started - 1U);
+        }
+        if (auto& entry = task.waiting_deadline; entry) {
+            waiting_deadlines_.erase(*entry);
+            entry.reset();
+        }
+        --host->n_tasks;
 
-        auto const iter = std::ranges::find(running_tasks_, task);
-        TR_ASSERT(iter != std::ranges::end(running_tasks_));
-        if (iter == std::ranges::end(running_tasks_)) {
-            return;
+        {
+            auto const lock = std::unique_lock{ tasks_mutex_ };
+            if (task.started) {
+                running_tasks_.erase(task.self);
+            } else {
+                host->waiting.erase(task.self);
+                --n_waiting_;
+            }
         }
 
-        running_tasks_.erase(iter);
+        forget_if_unused(*host);
     }
 
     void timeout_task(Task& task)
@@ -835,20 +891,44 @@ public:
         remove_task(task);
     }
 
-    // ends, as failed connections, the running fetches shutdown needn't wait for
-    void cancel_unfinished_at_shutdown()
+    [[nodiscard]] std::vector<Task*> waiting_tasks()
     {
-        auto tasks = small::vector<Task*, 4U>{};
-        for (auto& task : running_tasks_) {
-            if (!task.options().finish_at_shutdown) {
+        // every host with waiting tasks is in turns_
+        auto tasks = std::vector<Task*>{};
+        tasks.reserve(n_waiting_);
+        for (auto* const host : turns_) {
+            for (auto& task : host->waiting) {
                 tasks.push_back(&task);
             }
         }
+        return tasks;
+    }
+
+    // ends, as failed connections, the fetches shutdown needn't wait for
+    void cancel_unfinished_at_shutdown()
+    {
+        auto tasks = waiting_tasks();
+        for (auto& task : running_tasks_) {
+            tasks.push_back(&task);
+        }
 
         for (auto* const task : tasks) {
-            tr_logAddTrace(fmt::format("Cancelled fetch of '{}' at shutdown", task->options().url));
-            task->set_error(CURLE_ABORTED_BY_CALLBACK);
-            remove_task(*task);
+            if (!task->options().finish_at_shutdown) {
+                tr_logAddTrace(fmt::format("Cancelled fetch of '{}' at shutdown", task->options().url));
+                task->set_error(CURLE_ABORTED_BY_CALLBACK);
+                remove_task(*task);
+            }
+        }
+    }
+
+    void timeout_all_at_deadline()
+    {
+        while (!std::empty(running_tasks_)) {
+            timeout_task(running_tasks_.front());
+        }
+
+        for (auto* const task : waiting_tasks()) {
+            timeout_task(*task);
         }
     }
 
@@ -867,6 +947,7 @@ public:
         (void)curl_multi_setopt(multi.get(), CURLMOPT_MAXCONNECTS, MaxCachedConnections);
         (void)curl_multi_setopt(multi.get(), CURLMOPT_MAX_TOTAL_CONNECTIONS, static_cast<long>(MaxTotalConnections));
         (void)curl_multi_setopt(multi.get(), CURLMOPT_MAX_HOST_CONNECTIONS, static_cast<long>(MaxHostConnections));
+        (void)curl_multi_setopt(multi.get(), CURLMOPT_MAX_CONCURRENT_STREAMS, static_cast<long>(MaxStreamsPerConnection));
 
         auto const lock = std::unique_lock{ multi_pool_mutex_ };
         multi_pool_.emplace_back(std::move(multi), bind_addresses);
@@ -879,18 +960,251 @@ public:
         return multi_pool_.back().multi.get();
     }
 
+    // Returns the multi for new tasks with these bind addresses, making it if need be.
+    // It becomes the current multi, the one whose poll waits.
+    [[nodiscard]] CURLM* multi_for(BindAddresses const& bind_addresses)
+    {
+        auto const iter = std::ranges::find_if(multi_pool_, [&bind_addresses](auto const& node) {
+            return !node.retired && node.bind_addresses == bind_addresses;
+        });
+
+        if (iter == std::end(multi_pool_)) {
+            return push_multi(bind_addresses) ? current_multi() : nullptr;
+        }
+
+        if (iter != std::prev(std::end(multi_pool_))) {
+            auto const lock = std::unique_lock{ multi_pool_mutex_ };
+            std::rotate(iter, std::next(iter), std::end(multi_pool_));
+        }
+
+        return current_multi();
+    }
+
+    // New tasks get new multis, so new connections, after a network change.
+    // Started tasks finish in their old ones, which no longer count toward the limits.
+    void retire_multis()
+    {
+        for (auto& node : multi_pool_) {
+            node.retired = true;
+        }
+
+        for (auto& task : running_tasks_) {
+            if (std::exchange(task.counted, false)) {
+                set_n_started(*task.host, task.host->n_started - 1U);
+            }
+        }
+    }
+
+    // ---
+
+    // Tasks wait in their host's list, without an easy handle, until curl has
+    // a connection for them. Hosts with tasks waiting take turns.
+
+    // Fetches with the same key share curl's per-host connection limit.
+    [[nodiscard]] static std::string host_key(FetchOptions const& options)
+    {
+        if (auto const& path = options.unix_socket_path; path) {
+            return fmt::format("unix:{:s}", *path);
+        }
+
+        if (auto const parsed = tr_urlParse(options.url); parsed) {
+            return fmt::format("{:s}:{:d}", tr_strlower(parsed->host), parsed->port);
+        }
+
+        // curl fails these without connecting, so they can share one key
+        return {};
+    }
+
+    [[nodiscard]] Host& host_for(FetchOptions const& options)
+    {
+        auto const [iter, inserted] = hosts_.try_emplace(host_key(options));
+        if (inserted) {
+            iter->second.key = iter->first;
+        }
+        return iter->second;
+    }
+
+    void forget_if_unused(Host const& host)
+    {
+        if (host.n_tasks == 0U && !host.in_turns) {
+            hosts_.erase(hosts_.find(host.key));
+        }
+    }
+
+    [[nodiscard]] static constexpr size_t connections_for(bool const multiplexes, size_t const n_tasks) noexcept
+    {
+        return multiplexes ? (n_tasks + MaxStreamsPerConnection - 1U) / MaxStreamsPerConnection : n_tasks;
+    }
+
+    [[nodiscard]] static constexpr size_t max_started(Host const& host) noexcept
+    {
+        return MaxHostConnections * (host.multiplexes ? MaxStreamsPerConnection : 1U);
+    }
+
+    [[nodiscard]] bool has_room(Host const& host) const noexcept
+    {
+        if (host.n_started >= max_started(host)) {
+            return false;
+        }
+
+        // 0 if the task can share one of the host's connections
+        auto const n_more = connections_for(host.multiplexes, host.n_started + 1U) - host.n_connections;
+        return n_connections_ + n_more <= MaxTotalConnections;
+    }
+
+    void update_connections(Host& host) noexcept
+    {
+        auto const n_connections = connections_for(host.multiplexes, host.n_started);
+        n_connections_ = n_connections_ - host.n_connections + n_connections;
+        host.n_connections = n_connections;
+    }
+
+    void set_n_started(Host& host, size_t const n_started) noexcept
+    {
+        if (n_started < host.n_started) {
+            try_start_ = true;
+        }
+        host.n_started = n_started;
+        update_connections(host);
+    }
+
+    void set_multiplexes(Host& host, bool const multiplexes) noexcept
+    {
+        if (host.multiplexes != multiplexes) {
+            host.multiplexes = multiplexes;
+            try_start_ = true;
+            update_connections(host);
+        }
+    }
+
+    // Moves tasks from queued_tasks_ to their hosts' waiting lists.
+    void add_waiting(std::list<Task>& tasks)
+    {
+        if (std::empty(tasks)) {
+            return;
+        }
+
+        auto const now = mediator.now();
+        while (!std::empty(tasks)) {
+            auto& task = tasks.front();
+            auto& host = host_for(task.options());
+            task.host = &host;
+            ++host.n_tasks;
+
+            // the wait for a connection counts toward the timeout
+            if (auto const secs = task.options().timeout_secs; secs > 0s) {
+                auto const timeout = secs > std::chrono::duration_cast<std::chrono::seconds>(MaxTimeoutMs) ?
+                    MaxTimeoutMs :
+                    std::chrono::duration_cast<std::chrono::milliseconds>(secs);
+                task.waiting_deadline = waiting_deadlines_.emplace(now + timeout, &task);
+            }
+
+            host.waiting.splice(std::end(host.waiting), tasks, task.self);
+            if (!std::exchange(host.in_turns, true)) {
+                turns_.push_back(&host);
+            }
+        }
+
+        try_start_ = true;
+    }
+
+    // ends, as curl would, the waiting tasks whose timeout has come
+    void expire_waiting(Clock::time_point const now)
+    {
+        while (!std::empty(waiting_deadlines_)) {
+            auto const [deadline, task] = *std::begin(waiting_deadlines_);
+            if (now < deadline) {
+                break;
+            }
+
+            task->set_error(CURLE_OPERATION_TIMEDOUT);
+            task->response.did_timeout = true;
+            remove_task(*task);
+        }
+    }
+
+    [[nodiscard]] std::optional<Clock::duration> until_next_expiry(Clock::time_point const now) const noexcept
+    {
+        if (std::empty(waiting_deadlines_)) {
+            return {};
+        }
+        return std::max(Clock::duration{}, std::begin(waiting_deadlines_)->first - now);
+    }
+
+    // gives a waiting task its easy handle and adds it to a multi
+    void start_task(Task& task)
+    {
+        auto timeout = 0ms; // none
+        if (auto& entry = task.waiting_deadline; entry) {
+            // never 0, which curl reads as none
+            timeout = std::max(1ms, std::chrono::ceil<std::chrono::milliseconds>((*entry)->first - mediator.now()));
+            waiting_deadlines_.erase(*entry);
+            entry.reset();
+        }
+
+        auto* const multi = initEasy(task, timeout) ? multi_for(task.bind_addresses) : nullptr;
+        if (multi == nullptr) {
+            task.set_error(CURLE_OUT_OF_MEMORY);
+            remove_task(task);
+            return;
+        }
+
+        if (auto const status = task.set_multi(multi); status != CURLM_OK) {
+            task.response.errmsg = fmt::format(
+                "curl multi error: {} ({})",
+                curl_multi_strerror(status),
+                std::to_underlying(status));
+            remove_task(task);
+            return;
+        }
+
+        auto& host = *task.host;
+        task.counted = true;
+        set_n_started(host, host.n_started + 1U);
+
+        auto const lock = std::unique_lock{ tasks_mutex_ };
+        running_tasks_.splice(std::end(running_tasks_), host.waiting, task.self);
+        task.started = true;
+        --n_waiting_;
+    }
+
+    // starts waiting tasks while there's room, one per host per turn
+    void start_waiting()
+    {
+        if (!std::exchange(try_start_, false)) {
+            return;
+        }
+
+        for (auto started_any = true; started_any;) {
+            started_any = false;
+
+            for (auto n = std::size(turns_); n > 0U; --n) {
+                auto* const host = turns_.front();
+                turns_.pop_front();
+
+                if (!std::empty(host->waiting) && has_room(*host)) {
+                    start_task(host->waiting.front());
+                    started_any = true;
+                }
+
+                if (std::empty(host->waiting)) {
+                    host->in_turns = false;
+                    forget_if_unused(*host);
+                } else {
+                    turns_.push_back(host);
+                }
+            }
+        }
+    }
+
     // the thread started by Impl.curl_thread runs this function
     void curlThreadFunc()
     {
-        for (;;) {
-            if (deadline_reached()) {
-                while (!std::empty(running_tasks_)) {
-                    auto& task = running_tasks_.front();
-                    timeout_task(task);
-                }
-            }
+        auto new_tasks = std::list<Task>{};
 
-            auto failed_tasks = small::vector<Task*, 4U>{};
+        for (;;) {
+            auto shutting_down = false;
+            auto network_changed = false;
             if (auto lock = std::unique_lock{ tasks_mutex_ }; lock.owns_lock()) {
                 // sleep until there's something to do.
                 // NB: a pending shutdown must stop the wait; if it prolonged
@@ -904,48 +1218,36 @@ public:
                     break;
                 }
 
-                // add queued tasks
-                for (auto& task : queued_tasks_) {
-                    if (!initEasy(task) ||
-                        ((multi_pool_.empty() || network_changed_ ||
-                          multi_pool_.back().bind_addresses != task.bind_addresses) &&
-                         !push_multi(task.bind_addresses))) {
-                        task.set_error(CURLE_OUT_OF_MEMORY);
-                        failed_tasks.push_back(&task);
-                        continue;
-                    }
-                    network_changed_ = false;
-
-                    if (auto const status = task.set_multi(current_multi()); status != CURLM_OK) {
-                        task.response.errmsg = fmt::format(
-                            "curl multi error: {} ({})",
-                            curl_multi_strerror(status),
-                            std::to_underlying(status));
-                        failed_tasks.push_back(&task);
-                    }
-                }
-
-                running_tasks_.splice(std::end(running_tasks_), queued_tasks_);
+                // fetch() takes no new tasks once the deadline exists,
+                // so with it, this takes the last of them
+                n_waiting_ += std::size(queued_tasks_);
+                new_tasks.splice(std::end(new_tasks), queued_tasks_);
+                shutting_down = deadline_exists();
+                network_changed = std::exchange(network_changed_, false);
             }
 
-            for (auto const task : failed_tasks) {
-                // Keep failed tasks in one of the task lists until the done callback
-                // was invoked, so that there is no time gap between `is_idle()`
-                // becoming true and the callbacks being invoked.
-                remove_task(*task);
+            if (network_changed) {
+                retire_multis();
             }
-            failed_tasks.clear();
+
+            add_waiting(new_tasks);
+
+            // before any of them starts
+            if (shutting_down && !std::exchange(cancelled_unfinished_, true)) {
+                cancel_unfinished_at_shutdown();
+            }
+
+            if (deadline_reached()) {
+                timeout_all_at_deadline();
+            }
+
+            expire_waiting(mediator.now());
+            start_waiting();
 
             if (std::empty(running_tasks_)) {
+                // with nothing running, every waiting task had room to start
+                TR_ASSERT(n_waiting_ == 0U);
                 continue;
-            }
-
-            // before curl starts the queued ones
-            if (deadline_exists()) {
-                cancel_unfinished_at_shutdown();
-                if (std::empty(running_tasks_)) {
-                    continue;
-                }
             }
 
             auto const next_unpause_ms = paused_tasks_upkeep();
@@ -956,11 +1258,19 @@ public:
                 curl_multi_perform(node.multi.get(), &n_running);
             }
 
-            // Wake up once per second, or when the next task is due to unpause, whichever is sooner.
+            // Wake up once per second, when the next task is due to unpause,
+            // or when the next waiting task times out, whichever is soonest.
             static constexpr int DefaultTimeout = 1000;
-            auto const timeout_ms = next_unpause_ms && std::cmp_less(*next_unpause_ms, DefaultTimeout) ?
-                static_cast<int>(*next_unpause_ms) :
-                DefaultTimeout;
+            auto timeout_ms = DefaultTimeout;
+            if (next_unpause_ms && std::cmp_less(*next_unpause_ms, timeout_ms)) {
+                timeout_ms = static_cast<int>(*next_unpause_ms);
+            }
+            if (auto const until = until_next_expiry(mediator.now()); until) {
+                auto const ms = std::chrono::ceil<std::chrono::milliseconds>(*until).count();
+                if (std::cmp_less(ms, timeout_ms)) {
+                    timeout_ms = static_cast<int>(ms);
+                }
+            }
 
             // Wait for activity on the curl sockets, or for the timeout to expire.
             //
@@ -995,13 +1305,18 @@ public:
                         }
 
                         auto req_bytes_sent = long{};
+                        auto http_version = long{};
                         char* primary_ip = nullptr; // NOLINT(misc-const-correctness)
                         curl_easy_getinfo(e, CURLINFO_REQUEST_SIZE, &req_bytes_sent);
                         curl_easy_getinfo(e, CURLINFO_RESPONSE_CODE, &task->response.status);
                         curl_easy_getinfo(e, CURLINFO_PRIMARY_IP, &primary_ip);
+                        curl_easy_getinfo(e, CURLINFO_HTTP_VERSION, &http_version);
                         task->response.did_connect = task->response.status > 0 || req_bytes_sent > 0;
                         task->response.did_timeout = msg->data.result == CURLE_OPERATION_TIMEDOUT;
                         task->response.primary_ip = primary_ip;
+                        if (http_version != 0) { // 0 if there was no response
+                            set_multiplexes(*task->host, http_version >= CURL_HTTP_VERSION_2_0);
+                        }
                         remove_task(*task);
                     }
                 }
@@ -1029,8 +1344,21 @@ public:
 
     mutable std::mutex tasks_mutex_;
     std::condition_variable queued_tasks_cv_;
-    std::list<Task> queued_tasks_;
-    std::list<Task> running_tasks_;
+    std::list<Task> queued_tasks_; // from fetch(), not yet seen by the web thread
+    std::list<Task> running_tasks_; // started: they have easy handles
+
+    // Waiting tasks are in their hosts' lists. Only the web thread changes
+    // n_waiting_, and only under tasks_mutex_, so that is_idle() can read it.
+    size_t n_waiting_ = 0;
+
+    // The rest are the web thread's.
+
+    std::unordered_map<std::string, Host, curl_helpers::StringHash, std::equal_to<>> hosts_;
+    std::deque<Host*> turns_; // the hosts with waiting tasks, next first
+    Deadlines waiting_deadlines_;
+    size_t n_connections_ = 0; // the sum of the hosts' n_connections
+    bool try_start_ = false; // set when there may be room for waiting tasks
+    bool cancelled_unfinished_ = false;
 
     [[nodiscard]] CURLSH* shared()
     {
