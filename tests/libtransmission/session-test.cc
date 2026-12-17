@@ -1407,53 +1407,46 @@ TEST_F(UdpTest, stopsSegmentingWhenNineAddressesRefuse)
 }
 #ifdef WITH_UTP
 // The UDP sockets open before the µTP context exists, so the context must still get the
-// windows that fit them: a whole window may arrive or leave at once.
+// receive window that fits them: a whole window may arrive at once.
 TEST_F(UdpTest, utpWindowsFitUdpSocketBuffers)
 {
     struct Sizes {
         int rcvbuf = 0;
-        int sndbuf = 0;
         int rcv_window = -1;
-        int snd_window = -1;
     };
     auto done = std::promise<Sizes>{};
     session_->run_in_session_thread([&] {
         auto sizes = Sizes{};
         if (session_->udp_core_) {
             sizes.rcvbuf = session_->udp_core_->receive_buffer();
-            sizes.sndbuf = session_->udp_core_->send_buffer();
         }
-        if (auto* const ctx = session_->utp_context; ctx != nullptr) {
+        if (session_->utp_context != nullptr) {
             sizes.rcv_window = session_->utp_receive_window;
-            sizes.snd_window = utp_context_get_option(ctx, UTP_SNDBUF);
         }
         done.set_value(sizes);
     });
     auto const sizes = done.get_future().get();
 
     ASSERT_GT(sizes.rcvbuf, 0);
-    ASSERT_GT(sizes.sndbuf, 0);
     auto const rcv_window = tr_peer_socket_utp::socket_window(sizes.rcvbuf);
-    auto const snd_window = tr_peer_socket_utp::socket_window(sizes.sndbuf);
-    if (auto const full_window = tr_peer_socket_utp::socket_window(0); rcv_window == full_window && snd_window == full_window) {
-        // libutp starts at these windows, so a match would not show that they were applied
-        GTEST_SKIP() << "the UDP sockets hold full windows (raised rmem_max and wmem_max, or CAP_NET_ADMIN)";
+    if (rcv_window == tr_peer_socket_utp::socket_window(0)) {
+        // libutp starts at this window, so a match would not show that it was applied
+        GTEST_SKIP() << "the UDP sockets hold a full window (raised rmem_max, or CAP_NET_ADMIN)";
     }
     EXPECT_EQ(rcv_window, sizes.rcv_window);
-    EXPECT_EQ(snd_window, sizes.snd_window);
 }
 
-// The same on any host: buffers smaller than a full window lower both windows to fit them.
-// UTP_RCVBUF, the data a connection may hold unread, stays at libutp's full window.
+// The same on any host: a receive buffer smaller than a full window lowers the receive
+// window to fit it. UTP_RCVBUF, the data a connection may hold unread, and UTP_SNDBUF stay
+// at libutp's full window.
 TEST_F(SessionTest, utpWindowsFollowSmallUdpBuffers)
 {
     static auto constexpr RcvBuf = 2 * 64 * 1024;
-    static auto constexpr SndBuf = 2 * 32 * 1024;
 
     struct Windows {
         int rcv = -1;
-        int snd = -1;
         int rcvbuf = -1;
+        int sndbuf = -1;
     };
     auto done = std::promise<Windows>{};
     session_->run_in_session_thread([&] {
@@ -1462,15 +1455,15 @@ TEST_F(SessionTest, utpWindowsFollowSmallUdpBuffers)
             done.set_value({});
             return;
         }
-        tr_utp_set_udp_buffers(session_, RcvBuf, SndBuf);
+        tr_utp_set_udp_buffers(session_, RcvBuf);
         done.set_value(
-            { session_->utp_receive_window, utp_context_get_option(ctx, UTP_SNDBUF), utp_context_get_option(ctx, UTP_RCVBUF) });
+            { session_->utp_receive_window, utp_context_get_option(ctx, UTP_RCVBUF), utp_context_get_option(ctx, UTP_SNDBUF) });
     });
     auto const windows = done.get_future().get();
 
     EXPECT_EQ(tr_peer_socket_utp::socket_window(RcvBuf), windows.rcv);
-    EXPECT_EQ(tr_peer_socket_utp::socket_window(SndBuf), windows.snd);
     EXPECT_EQ(tr_peer_socket_utp::socket_window(0), windows.rcvbuf);
+    EXPECT_EQ(tr_peer_socket_utp::socket_window(0), windows.sndbuf);
 }
 #endif
 

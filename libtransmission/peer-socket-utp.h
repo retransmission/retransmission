@@ -44,8 +44,8 @@ public:
     // Call it after a batch of incoming UDP packets, before issuing deferred ACKs.
     static void read_received();
 
-    // libutp's per-connection window (UTP_RCVBUF or UTP_SNDBUF) for a UDP socket whose
-    // SO_RCVBUF or SO_SNDBUF, as getsockopt() reports it, is `udp_buffer`; 0 or less means unknown.
+    // The receive window of a µTP connection on a UDP socket whose SO_RCVBUF, as getsockopt()
+    // reports it, is `udp_buffer`; 0 or less means unknown.
     [[nodiscard]] static int socket_window(int udp_buffer) noexcept;
 
 protected:

@@ -13,7 +13,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utility> // std::cmp_less, std::pair
+#include <utility> // std::cmp_less
 
 #ifdef _WIN32
 #include <ws2tcpip.h>
@@ -69,9 +69,9 @@ int set_buffer_size(tr_socket_t fd, int optname, int size, [[maybe_unused]] bool
 }
 
 // Since we use a single UDP socket in order to implement multiple
-// µTP sockets, try to set up huge buffers. Returns the receive and send
-// buffers getsockopt() reports, each 0 for small buffers or when it is unknown.
-std::pair<int, int> set_socket_buffers(tr_socket_t fd, bool large)
+// µTP sockets, try to set up huge buffers. Returns the receive buffer
+// getsockopt() reports, 0 for small buffers or when it is unknown.
+int set_socket_buffers(tr_socket_t fd, bool large)
 {
     static auto constexpr RecvBufferSize = 4 * 1024 * 1024;
     static auto constexpr SendBufferSize = 1 * 1024 * 1024;
@@ -109,7 +109,7 @@ std::pair<int, int> set_socket_buffers(tr_socket_t fd, bool large)
         }
     }
 
-    return { rbuf, sbuf };
+    return rbuf;
 }
 
 // Hands one datagram to its protocol. Returns true for a µTP packet.
@@ -825,14 +825,10 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
     }
 
     // keeps the smallest known size: every µTP connection may use either socket
-    auto const note_buffers = [this](std::pair<int, int> const buffers) {
-        auto const keep_smallest = [](int& kept, int const size) {
-            if (size > 0 && (kept == 0 || size < kept)) {
-                kept = size;
-            }
-        };
-        keep_smallest(receive_buffer_, buffers.first);
-        keep_smallest(send_buffer_, buffers.second);
+    auto const note_buffers = [this](int const size) {
+        if (size > 0 && (receive_buffer_ == 0 || size < receive_buffer_)) {
+            receive_buffer_ = size;
+        }
     };
 
     if (!session.has_ip_protocol(TR_AF_INET)) {
@@ -944,7 +940,7 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
 
     // At session start, tr_utp_init() applies them instead: the µTP context doesn't exist yet.
     if (session_.allowsUTP()) {
-        tr_utp_set_udp_buffers(&session_, receive_buffer_, send_buffer_);
+        tr_utp_set_udp_buffers(&session_, receive_buffer_);
     }
 }
 

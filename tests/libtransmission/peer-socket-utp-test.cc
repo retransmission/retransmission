@@ -509,8 +509,8 @@ TEST_F(PeerSocketUtpTest, batchReadLeavesOtherSocketsAcksToThePass)
 } // namespace
 } // namespace tr::test
 
-// A whole window may arrive or leave at once, so the window must fit the UDP socket's
-// buffer: what it holds of payload, at most libutp's 1 MiB.
+// A whole window may arrive at once, so the receive window must fit the UDP socket's
+// receive buffer: what it holds of payload, at most libutp's 1 MiB.
 TEST(PeerSocketUtpWindowTest, fitsTheUdpSocketBuffer)
 {
     static auto constexpr FullWindow = 1024 * 1024;

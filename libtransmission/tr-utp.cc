@@ -29,7 +29,7 @@ void tr_utp_init(tr_session* /*session*/)
 {
 }
 
-void tr_utp_set_udp_buffers(tr_session* /*session*/, int /*udp_rcvbuf*/, int /*udp_sndbuf*/)
+void tr_utp_set_udp_buffers(tr_session* /*session*/, int /*udp_rcvbuf*/)
 {
 }
 
@@ -184,18 +184,15 @@ void tr_utp_init(tr_session* session)
     restart_timer(session);
 
     if (session->udp_core_) {
-        tr_utp_set_udp_buffers(session, session->udp_core_->receive_buffer(), session->udp_core_->send_buffer());
+        tr_utp_set_udp_buffers(session, session->udp_core_->receive_buffer());
     }
 }
 
-void tr_utp_set_udp_buffers(tr_session* session, int const udp_rcvbuf, int const udp_sndbuf)
+void tr_utp_set_udp_buffers(tr_session* session, int const udp_rcvbuf)
 {
-    auto* const ctx = session->utp_context;
-    if (ctx == nullptr) {
+    if (session->utp_context == nullptr) {
         return;
     }
-
-    utp_context_set_option(ctx, UTP_SNDBUF, tr_peer_socket_utp::socket_window(udp_sndbuf));
 
     auto const window = tr_peer_socket_utp::socket_window(udp_rcvbuf);
     if (window == session->utp_receive_window) {

@@ -430,19 +430,18 @@ void tr_peer_socket_utp::read_received()
 
 int tr_peer_socket_utp::socket_window(int const udp_buffer) noexcept
 {
-    // libutp's default UTP_RCVBUF and UTP_SNDBUF
+    // libutp's default UTP_RCVBUF
     static auto constexpr MaxWindow = 1024 * 1024;
 
     if (udp_buffer <= 0) {
         return MaxWindow;
     }
 
-    // A whole window may arrive, or leave, at once. If the socket can't queue it, the kernel
-    // drops datagrams on receive or fails the send with EAGAIN, and libutp waits at least 1 s to
-    // resend them. The window is not split among connections: the sockets are shared, but bursts
-    // from several connections rarely meet in one read or flush, and ACK-paced data arrives at
-    // the connections' combined rate, not a window at a time. Several bursts at once can still
-    // overflow the buffer.
+    // A whole window may arrive at once. If the socket can't queue it, the kernel drops
+    // datagrams, and libutp waits at least 1 s to resend them. The window is not split among
+    // connections: the socket is shared, but bursts from several connections rarely meet in
+    // one read, and ACK-paced data arrives at the connections' combined rate, not a window at
+    // a time. Several bursts at once can still overflow the buffer.
 #ifdef __linux__
     // Linux reports twice the payload the buffer holds; the rest is per-datagram bookkeeping,
     // which leaves room for DHT and tracker datagrams too.
@@ -457,10 +456,10 @@ int tr_peer_socket_utp::socket_window(int const udp_buffer) noexcept
 void tr_peer_socket_utp::init([[maybe_unused]] struct_utp_context* ctx)
 {
 #ifdef WITH_UTP
-    // UTP_RCVBUF and UTP_SNDBUF start at libutp's 1 MiB. They cap each connection's
+    // UTP_RCVBUF and UTP_SNDBUF stay at libutp's 1 MiB. They cap each connection's
     // window, so at a 50 ms RTT a connection can reach 20 MiB/s. tr_utp_set_udp_buffers()
-    // lowers UTP_SNDBUF, and the receive window each connection is created with, when the
-    // UDP sockets can't hold that much.
+    // lowers the receive window each connection is created with when the UDP sockets
+    // can't hold that much.
 
     // note: all the callback handlers here need to check `userdata` for nullptr
     // because libutp can fire callbacks on a socket after utp_close() is called
