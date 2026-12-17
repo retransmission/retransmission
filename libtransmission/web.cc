@@ -437,7 +437,7 @@ public:
         size_t n_tasks = 0; // tasks that point here, waiting or started
         size_t n_started = 0; // started tasks in multis that take new tasks
         size_t n_connections = 0; // what n_started needs: see connections_for()
-        bool multiplexes = false; // its last response came over HTTP/2 or later
+        bool multiplexes = false; // its last reply to an unredirected fetch came over HTTP/2 or later
         bool in_turns = false; // in turns_
     };
 
@@ -1308,15 +1308,19 @@ public:
 
                         auto req_bytes_sent = long{};
                         auto http_version = long{};
+                        auto n_redirects = long{};
                         char* primary_ip = nullptr; // NOLINT(misc-const-correctness)
                         curl_easy_getinfo(e, CURLINFO_REQUEST_SIZE, &req_bytes_sent);
                         curl_easy_getinfo(e, CURLINFO_RESPONSE_CODE, &task->response.status);
                         curl_easy_getinfo(e, CURLINFO_PRIMARY_IP, &primary_ip);
                         curl_easy_getinfo(e, CURLINFO_HTTP_VERSION, &http_version);
+                        curl_easy_getinfo(e, CURLINFO_REDIRECT_COUNT, &n_redirects);
                         task->response.did_connect = task->response.status > 0 || req_bytes_sent > 0;
                         task->response.did_timeout = msg->data.result == CURLE_OPERATION_TIMEDOUT;
                         task->response.primary_ip = primary_ip;
-                        if (http_version != 0) { // 0 if there was no response
+                        // the version is 0 if there was no response, and is
+                        // another host's if a redirect was followed
+                        if (http_version != 0 && n_redirects == 0) {
                             set_multiplexes(*task->host, http_version >= CURL_HTTP_VERSION_2_0);
                         }
                         remove_task(*task);
