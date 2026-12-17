@@ -822,9 +822,9 @@ TEST_F(HandshakeTest, connectTimeoutMovesUtpDialToTcp)
         auto mediator = MediatorMock{ session_, &timer_maker };
         mediator.torrents.emplace(UbuntuTorrent.info_hash, UbuntuTorrent);
         constexpr auto Transports = std::array{ tr_transport_protocol::UTP, tr_transport_protocol::TCP };
-        auto io = createRetryIo(script, Transports, false);
+        auto const io = createRetryIo(script, Transports, false);
         auto result = std::optional<tr_handshake::Result>{};
-        auto handshake = startHandshake(result, &mediator, io, TR_ENCRYPTION_PREFERRED);
+        auto const handshake = startHandshake(result, &mediator, io, TR_ENCRYPTION_PREFERRED);
 
         ASSERT_EQ(2U, timer_maker.timers().size());
         auto const* const handshake_timer = timer_maker.timers()[0];
@@ -866,9 +866,9 @@ TEST_F(HandshakeTest, connectTimeoutEndsUtpDialWithNoTransportLeft)
             auto timer_maker = FakeTimerMaker{};
             auto mediator = MediatorMock{ session_, &timer_maker };
             mediator.torrents.emplace(UbuntuTorrent.info_hash, UbuntuTorrent);
-            auto io = tcp_first ? createRetryIo(script, TcpFirst, false) : createRetryIo(script, UtpOnly, false);
+            auto const io = tcp_first ? createRetryIo(script, TcpFirst, false) : createRetryIo(script, UtpOnly, false);
             auto result = std::optional<tr_handshake::Result>{};
-            auto handshake = startHandshake(result, &mediator, io, TR_ENCRYPTION_PREFERRED);
+            auto const handshake = startHandshake(result, &mediator, io, TR_ENCRYPTION_PREFERRED);
 
             if (tcp_first) {
                 script.sockets.front()->fail(ECONNREFUSED);
@@ -897,9 +897,9 @@ TEST_F(HandshakeTest, connectTimeoutEndsTcpDial)
             auto mediator = MediatorMock{ session_, &timer_maker };
             mediator.torrents.emplace(UbuntuTorrent.info_hash, UbuntuTorrent);
             constexpr auto Transports = std::array{ tr_transport_protocol::TCP, tr_transport_protocol::UTP };
-            auto io = createRetryIo(script, Transports, false);
+            auto const io = createRetryIo(script, Transports, false);
             auto result = std::optional<tr_handshake::Result>{};
-            auto handshake = startHandshake(result, &mediator, io, mode);
+            auto const handshake = startHandshake(result, &mediator, io, mode);
 
             ASSERT_EQ(2U, timer_maker.timers().size());
             timer_maker.timers()[1]->fire();
@@ -919,9 +919,9 @@ TEST_F(HandshakeTest, connectTimeoutStopsWhenHandshakeEnds)
         auto mediator = MediatorMock{ session_, &timer_maker };
         mediator.torrents.emplace(UbuntuTorrent.info_hash, UbuntuTorrent);
         constexpr auto Transports = std::array{ tr_transport_protocol::UTP, tr_transport_protocol::TCP };
-        auto io = createRetryIo(script, Transports, false);
+        auto const io = createRetryIo(script, Transports, false);
         auto result = std::optional<tr_handshake::Result>{};
-        auto handshake = startHandshake(result, &mediator, io, TR_ENCRYPTION_PREFERRED);
+        auto const handshake = startHandshake(result, &mediator, io, TR_ENCRYPTION_PREFERRED);
 
         ASSERT_EQ(2U, timer_maker.timers().size());
         auto const* const handshake_timer = timer_maker.timers()[0];
@@ -949,9 +949,9 @@ TEST_F(HandshakeTest, connectTimeoutSparesConnectedSockets)
                 auto mediator = MediatorMock{ session_, &timer_maker };
                 mediator.torrents.emplace(UbuntuTorrent.info_hash, UbuntuTorrent);
                 auto const transports = std::array{ protocol };
-                auto io = createRetryIo(script, transports, true, incoming);
+                auto const io = createRetryIo(script, transports, true, incoming);
                 auto result = std::optional<tr_handshake::Result>{};
-                auto handshake = startHandshake(result, &mediator, io, TR_ENCRYPTION_PREFERRED);
+                auto const handshake = startHandshake(result, &mediator, io, TR_ENCRYPTION_PREFERRED);
 
                 ASSERT_EQ(2U, timer_maker.timers().size());
                 auto const* const connect_timer = timer_maker.timers()[1];
