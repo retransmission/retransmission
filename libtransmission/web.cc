@@ -1035,9 +1035,12 @@ public:
         }
     }
 
+    // Never more than curl's per-host limit: a host that stops multiplexing
+    // can have more tasks started than that.
     [[nodiscard]] static constexpr size_t connections_for(bool const multiplexes, size_t const n_tasks) noexcept
     {
-        return multiplexes ? (n_tasks + MaxStreamsPerConnection - 1U) / MaxStreamsPerConnection : n_tasks;
+        auto const n = multiplexes ? (n_tasks + MaxStreamsPerConnection - 1U) / MaxStreamsPerConnection : n_tasks;
+        return std::min(n, MaxHostConnections);
     }
 
     [[nodiscard]] static constexpr size_t max_started(Host const& host) noexcept
