@@ -21,7 +21,6 @@
 #include <string>
 #include <string_view>
 #include <thread>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -99,15 +98,6 @@ struct MultiPoolNode {
     multi_unique_ptr multi;
     tr_web::BindAddresses bind_addresses;
     bool retired = false; // takes no new tasks: the network changed since it was made
-};
-
-struct StringHash {
-    using is_transparent = void;
-
-    [[nodiscard]] size_t operator()(std::string_view const str) const noexcept
-    {
-        return std::hash<std::string_view>{}(str);
-    }
 };
 
 // Whether libcurl was built with both a default CURLOPT_CAINFO and a default CURLOPT_CAPATH
@@ -1353,7 +1343,7 @@ public:
 
     // The rest are the web thread's.
 
-    std::unordered_map<std::string, Host, curl_helpers::StringHash, std::equal_to<>> hosts_;
+    std::map<std::string, Host, std::less<>> hosts_;
     std::deque<Host*> turns_; // the hosts with waiting tasks, next first
     Deadlines waiting_deadlines_;
     size_t n_connections_ = 0; // the sum of the hosts' n_connections
