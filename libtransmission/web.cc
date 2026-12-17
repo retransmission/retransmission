@@ -252,7 +252,7 @@ public:
     [[nodiscard]] bool is_idle([[maybe_unused]] std::unique_lock<std::mutex> const& lock) const noexcept
     {
         TR_ASSERT(lock.owns_lock() && lock.mutex() == &tasks_mutex_);
-        return std::empty(queued_tasks_) && n_waiting_ == 0U && std::empty(running_tasks_);
+        return std::empty(queued_tasks_) && n_unfinished_ == 0U;
     }
 
     [[nodiscard]] bool is_idle() const
@@ -311,6 +311,11 @@ public:
         {
             easy_.reset(curl_easy_init());
             return easy();
+        }
+
+        [[nodiscard]] constexpr bool started() const noexcept
+        {
+            return multi_ != nullptr;
         }
 
         [[nodiscard]] CURLMcode set_multi(CURLM* const multi) noexcept
@@ -414,7 +419,6 @@ public:
 
         Host* host = nullptr;
         std::optional<Deadlines::iterator> waiting_deadline; // while it waits, unless it never times out
-        bool started = false; // has an easy handle in a multi
         bool counted = false; // counts toward its host's n_started
 
     private:
@@ -861,14 +865,15 @@ public:
         }
         --host->n_tasks;
 
+        if (task.started()) {
+            running_tasks_.erase(task.self);
+        } else {
+            host->waiting.erase(task.self);
+        }
+
         {
             auto const lock = std::unique_lock{ tasks_mutex_ };
-            if (task.started) {
-                running_tasks_.erase(task.self);
-            } else {
-                host->waiting.erase(task.self);
-                --n_waiting_;
-            }
+            --n_unfinished_;
         }
 
         forget_if_unused(*host);
@@ -885,7 +890,7 @@ public:
     {
         // every host with waiting tasks is in turns_
         auto tasks = std::vector<Task*>{};
-        tasks.reserve(n_waiting_);
+        tasks.reserve(n_unfinished_);
         for (auto* const host : turns_) {
             for (auto& task : host->waiting) {
                 tasks.push_back(&task);
@@ -1152,10 +1157,7 @@ public:
         task.counted = true;
         set_n_started(host, host.n_started + 1U);
 
-        auto const lock = std::unique_lock{ tasks_mutex_ };
         running_tasks_.splice(std::end(running_tasks_), host.waiting, task.self);
-        task.started = true;
-        --n_waiting_;
     }
 
     // starts waiting tasks while there's room, one per host per turn
@@ -1210,7 +1212,7 @@ public:
 
                 // fetch() takes no new tasks once the deadline exists,
                 // so with it, this takes the last of them
-                n_waiting_ += std::size(queued_tasks_);
+                n_unfinished_ += std::size(queued_tasks_);
                 new_tasks.splice(std::end(new_tasks), queued_tasks_);
                 shutting_down = deadline_exists();
                 network_changed = std::exchange(network_changed_, false);
@@ -1236,7 +1238,7 @@ public:
 
             if (std::empty(running_tasks_)) {
                 // with nothing running, every waiting task had room to start
-                TR_ASSERT(n_waiting_ == 0U);
+                TR_ASSERT(n_unfinished_ == 0U);
                 continue;
             }
 
@@ -1335,14 +1337,14 @@ public:
     mutable std::mutex tasks_mutex_;
     std::condition_variable queued_tasks_cv_;
     std::list<Task> queued_tasks_; // from fetch(), not yet seen by the web thread
-    std::list<Task> running_tasks_; // started: they have easy handles
 
-    // Waiting tasks are in their hosts' lists. Only the web thread changes
-    // n_waiting_, and only under tasks_mutex_, so that is_idle() can read it.
-    size_t n_waiting_ = 0;
+    // The tasks the web thread has taken and not yet removed. Only the web
+    // thread changes it, and only under tasks_mutex_, so that is_idle() can read it.
+    size_t n_unfinished_ = 0;
 
     // The rest are the web thread's.
 
+    std::list<Task> running_tasks_; // started: they have easy handles
     std::map<std::string, Host, std::less<>> hosts_;
     std::deque<Host*> turns_; // the hosts with waiting tasks, next first
     Deadlines waiting_deadlines_;
