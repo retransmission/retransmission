@@ -882,6 +882,7 @@ TEST_F(HandshakeTest, connectTimeoutEndsUtpDialWithNoTransportLeft)
             ASSERT_TRUE(result);
             EXPECT_FALSE(result->is_connected);
             EXPECT_EQ(attempts, script.attempts);
+            EXPECT_EQ(1U, mediator.utp_failures.size());
         }
     });
 }
