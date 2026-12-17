@@ -1098,9 +1098,12 @@ public:
             if (!std::exchange(host.in_turns, true)) {
                 turns_.push_back(&host);
             }
-        }
 
-        try_start_ = true;
+            // a host without room waits until room is freed, which sets try_start_
+            if (has_room(host)) {
+                try_start_ = true;
+            }
+        }
     }
 
     // ends, as curl would, the waiting tasks whose timeout has come
