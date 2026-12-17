@@ -248,6 +248,9 @@ private:
     bool fire_done(bool is_connected);
     void fire_timer();
 
+    void start_connect_timer();
+    void on_connect_timeout();
+
     static constexpr auto DhPoolMaxSize = size_t{ 32 };
     static inline auto dh_pool = small::max_size_vector<DH, DhPoolMaxSize>{};
     static inline auto dh_pool_mutex = std::mutex{};
@@ -303,6 +306,13 @@ private:
 
     static auto constexpr HandshakeTimeoutSec = std::chrono::seconds{ 30 };
 
+    // How long each transport of an outgoing handshake may take to connect.
+    // A dial to a host that never answers holds a socket this long, so it is far below
+    // HandshakeTimeoutSec. A peer that answers still gets through after lost SYNs:
+    // Linux resends a TCP SYN at 1, 3 and 7 s, libutp a µTP SYN at 3 and 9 s,
+    // and peers' round trips are under a second (50–700 ms on a busy seeding session).
+    static auto constexpr ConnectTimeout = std::chrono::seconds{ 10 };
+
     DoneFunc on_done_;
 
     std::optional<tr_peer_id_t> peer_id_;
@@ -310,6 +320,7 @@ private:
     std::shared_ptr<tr_peerIo> peer_io_;
 
     std::unique_ptr<tr::Timer> timeout_timer_;
+    std::unique_ptr<tr::Timer> connect_timer_;
 
     Mediator* mediator_ = nullptr;
 

@@ -237,6 +237,7 @@ public:
         RetryScript& operator=(RetryScript&&) = delete;
 
         std::optional<tr_transport_protocol> unavailable;
+        bool connects = true;
         std::vector<tr_transport_protocol> attempts;
         std::vector<std::shared_ptr<RetrySocket>> sockets;
     };
@@ -254,7 +255,7 @@ public:
             return {};
         }
 
-        return script.sockets.emplace_back(std::make_shared<RetrySocket>(address, protocol, true));
+        return script.sockets.emplace_back(std::make_shared<RetrySocket>(address, protocol, script.connects));
     }
 
     [[nodiscard]] static std::shared_ptr<tr_peer_socket> retryUtp(
@@ -795,7 +796,7 @@ TEST_F(HandshakeTest, retriesDoNotRestartHandshakeTimeout)
         auto result = std::optional<tr_handshake::Result>{};
         auto handshake = startHandshake(result, &mediator, io, TR_ENCRYPTION_PREFERRED);
 
-        ASSERT_EQ(1U, timer_maker.timers().size());
+        ASSERT_EQ(2U, timer_maker.timers().size());
         auto* const timer = timer_maker.timers().front();
         EXPECT_EQ(1, timer->startCount());
         script.sockets.back()->fail();
@@ -809,6 +810,129 @@ TEST_F(HandshakeTest, retriesDoNotRestartHandshakeTimeout)
         auto const attempts = script.attempts;
         script.sockets.back()->fail();
         EXPECT_EQ(attempts, script.attempts);
+    });
+}
+
+TEST_F(HandshakeTest, connectTimeoutMovesUtpDialToTcp)
+{
+    blockingRunInSessionThread([this] {
+        auto script = RetryScript{};
+        script.connects = false;
+        auto timer_maker = FakeTimerMaker{};
+        auto mediator = MediatorMock{ session_, &timer_maker };
+        mediator.torrents.emplace(UbuntuTorrent.info_hash, UbuntuTorrent);
+        constexpr auto Transports = std::array{ tr_transport_protocol::UTP, tr_transport_protocol::TCP };
+        auto io = createRetryIo(script, Transports, false);
+        auto result = std::optional<tr_handshake::Result>{};
+        auto handshake = startHandshake(result, &mediator, io, TR_ENCRYPTION_PREFERRED);
+
+        ASSERT_EQ(2U, timer_maker.timers().size());
+        auto const* const handshake_timer = timer_maker.timers()[0];
+        auto const* const connect_timer = timer_maker.timers()[1];
+        EXPECT_LT(connect_timer->interval(), handshake_timer->interval());
+        ASSERT_TRUE(connect_timer->isRunning());
+
+        // µTP: handled as libutp's own connect timeout, so the dial goes on to TCP
+        connect_timer->fire();
+        ASSERT_FALSE(result);
+        ASSERT_EQ(1U, mediator.utp_failures.size());
+        EXPECT_EQ(DefaultPeerSockAddr, mediator.utp_failures.front().second);
+        EXPECT_EQ((std::vector{ tr_transport_protocol::TCP }), script.attempts);
+
+        // TCP gets the full time to connect
+        EXPECT_EQ(2, connect_timer->stopCount());
+        EXPECT_EQ(2, connect_timer->startCount());
+        ASSERT_TRUE(connect_timer->isRunning());
+
+        connect_timer->fire();
+        ASSERT_TRUE(result);
+        EXPECT_FALSE(result->is_connected);
+        EXPECT_FALSE(result->read_anything_from_peer);
+        EXPECT_EQ(1, handshake_timer->startCount());
+    });
+}
+
+TEST_F(HandshakeTest, connectTimeoutEndsTcpDial)
+{
+    blockingRunInSessionThread([this] {
+        for (auto const mode : { TR_CLEAR_PREFERRED, TR_ENCRYPTION_PREFERRED }) {
+            SCOPED_TRACE(static_cast<int>(mode));
+
+            auto script = RetryScript{};
+            auto timer_maker = FakeTimerMaker{};
+            auto mediator = MediatorMock{ session_, &timer_maker };
+            mediator.torrents.emplace(UbuntuTorrent.info_hash, UbuntuTorrent);
+            constexpr auto Transports = std::array{ tr_transport_protocol::TCP, tr_transport_protocol::UTP };
+            auto io = createRetryIo(script, Transports, false);
+            auto result = std::optional<tr_handshake::Result>{};
+            auto handshake = startHandshake(result, &mediator, io, mode);
+
+            ASSERT_EQ(2U, timer_maker.timers().size());
+            timer_maker.timers()[1]->fire();
+            ASSERT_TRUE(result);
+            EXPECT_FALSE(result->is_connected);
+            EXPECT_TRUE(script.attempts.empty());
+            EXPECT_TRUE(mediator.utp_failures.empty());
+        }
+    });
+}
+
+TEST_F(HandshakeTest, connectTimeoutStopsWhenHandshakeEnds)
+{
+    blockingRunInSessionThread([this] {
+        auto script = RetryScript{};
+        auto timer_maker = FakeTimerMaker{};
+        auto mediator = MediatorMock{ session_, &timer_maker };
+        mediator.torrents.emplace(UbuntuTorrent.info_hash, UbuntuTorrent);
+        constexpr auto Transports = std::array{ tr_transport_protocol::UTP, tr_transport_protocol::TCP };
+        auto io = createRetryIo(script, Transports, false);
+        auto result = std::optional<tr_handshake::Result>{};
+        auto handshake = startHandshake(result, &mediator, io, TR_ENCRYPTION_PREFERRED);
+
+        ASSERT_EQ(2U, timer_maker.timers().size());
+        auto const* const handshake_timer = timer_maker.timers()[0];
+        auto const* const connect_timer = timer_maker.timers()[1];
+        handshake_timer->fire();
+        ASSERT_TRUE(result);
+        EXPECT_FALSE(connect_timer->isRunning());
+
+        connect_timer->fire();
+        EXPECT_TRUE(script.attempts.empty());
+        EXPECT_TRUE(mediator.utp_failures.empty());
+    });
+}
+
+TEST_F(HandshakeTest, connectTimeoutSparesConnectedSockets)
+{
+    blockingRunInSessionThread([this] {
+        for (auto const protocol : { tr_transport_protocol::UTP, tr_transport_protocol::TCP }) {
+            for (auto const incoming : { false, true }) {
+                SCOPED_TRACE(std::string{ tr_transport_protocol_to_sv(protocol) });
+                SCOPED_TRACE(incoming);
+
+                auto script = RetryScript{};
+                auto timer_maker = FakeTimerMaker{};
+                auto mediator = MediatorMock{ session_, &timer_maker };
+                mediator.torrents.emplace(UbuntuTorrent.info_hash, UbuntuTorrent);
+                auto const transports = std::array{ protocol };
+                auto io = createRetryIo(script, transports, true, incoming);
+                auto result = std::optional<tr_handshake::Result>{};
+                auto handshake = startHandshake(result, &mediator, io, TR_ENCRYPTION_PREFERRED);
+
+                ASSERT_EQ(2U, timer_maker.timers().size());
+                auto const* const connect_timer = timer_maker.timers()[1];
+                EXPECT_EQ(!incoming, connect_timer->isRunning());
+
+                connect_timer->fire();
+                EXPECT_FALSE(result);
+                EXPECT_TRUE(script.attempts.empty());
+
+                // The dial is still bounded by the handshake timeout.
+                timer_maker.timers()[0]->fire();
+                ASSERT_TRUE(result);
+                EXPECT_FALSE(result->is_connected);
+            }
+        }
     });
 }
 
