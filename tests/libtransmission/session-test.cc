@@ -1457,7 +1457,9 @@ TEST_F(SessionTest, utpWindowsFollowSmallUdpBuffers)
         }
         tr_utp_set_udp_buffers(session_, RcvBuf);
         done.set_value(
-            { session_->utp_receive_window, utp_context_get_option(ctx, UTP_RCVBUF), utp_context_get_option(ctx, UTP_SNDBUF) });
+            { .rcv = session_->utp_receive_window,
+              .rcvbuf = utp_context_get_option(ctx, UTP_RCVBUF),
+              .sndbuf = utp_context_get_option(ctx, UTP_SNDBUF) });
     });
     auto const windows = done.get_future().get();
 
