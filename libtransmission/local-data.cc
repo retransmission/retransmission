@@ -705,6 +705,13 @@ void LocalData::set_write_hold(WriteHold const hold)
     }
 }
 
+void LocalData::end_write_hold()
+{
+    if (threaded_) {
+        threaded_->end_write_hold();
+    }
+}
+
 struct detail::LocalDataTestAccess {
     static void start_threadless(
         LocalData& local_data,

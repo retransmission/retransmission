@@ -1255,6 +1255,7 @@ private:
 
     // The blocks in `span` that are held back until a hash passes, in order.
     [[nodiscard]] auto blocks_awaiting_hash_in(tr_block_span_t span) const;
+    void maybe_end_write_hold();
 
     // True if each of the piece's blocks is written: counted, or held
     // back until the piece's hash passes.

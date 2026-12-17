@@ -1309,6 +1309,76 @@ TEST_F(TorrentDiskIoTest, blockIsNotOursUntilItsWriteFinishes)
     });
 }
 
+TEST_F(TorrentDiskIoTest, writeHoldEndsWhenAllMissingWantedBytesArePending)
+{
+    static auto constexpr PieceSize = 24576U; // The middle block spans both pieces.
+    auto* const tor = zeroPiecesTorrentInit("hold-wanted", PieceSize, 2U, { PieceSize, PieceSize });
+
+    blockingRunInSessionThread([this, tor] {
+        auto const files = std::array<tr_file_index_t, 1U>{ 0U };
+        tor->set_files_wanted(files, false);
+
+        auto& local_data = session_->local_data;
+        local_data.set_write_hold({ .bytes = uint64_t{ 4U } * TrBlockSize, .time = std::chrono::hours{ 1 } });
+        auto const before = local_data.stats().blocks_written;
+        tor->save_block(0U, zeroBlock(tor, 0U));
+        tor->save_block(1U, zeroBlock(tor, 1U));
+        pump();
+        EXPECT_EQ(before, local_data.stats().blocks_written);
+
+        tor->save_block(2U, zeroBlock(tor, 2U));
+        pump();
+        EXPECT_EQ(before + 3U, local_data.stats().blocks_written);
+    });
+}
+
+TEST_F(TorrentDiskIoTest, writeHoldEndsWhileStopCloseIsPending)
+{
+    auto* const tor = zeroPiecesTorrentInit("hold-stop", size_t{ 2U } * TrBlockSize, 2U);
+
+    blockingRunInSessionThread([this, tor] {
+        auto& local_data = session_->local_data;
+        local_data.set_write_hold({ .bytes = uint64_t{ 4U } * TrBlockSize, .time = std::chrono::hours{ 1 } });
+        tor->save_block(0U, zeroBlock(tor, 0U));
+        EXPECT_TRUE(local_data.has_held_writes());
+        tr_torrentStop(tor);
+        EXPECT_FALSE(local_data.has_held_writes());
+
+        ASSERT_TRUE(tor->on_block_received(1U));
+        tor->save_block(1U, zeroBlock(tor, 1U));
+        EXPECT_FALSE(local_data.has_held_writes());
+        local_data.end_write_hold();
+        pump();
+    });
+}
+
+TEST_F(TorrentDiskIoTest, writeHoldContinuesAfterResumeWhileStopCloseIsPending)
+{
+    auto* const tor = zeroPiecesTorrentInit("hold-resume", size_t{ 2U } * TrBlockSize, 2U);
+    startTorrent(tor);
+
+    blockingRunInSessionThread([this, tor] {
+        ASSERT_TRUE(tor->is_running());
+        auto& local_data = session_->local_data;
+        local_data.set_write_hold({ .bytes = uint64_t{ 4U } * TrBlockSize, .time = std::chrono::hours{ 1 } });
+        tor->save_block(0U, zeroBlock(tor, 0U));
+        EXPECT_TRUE(local_data.has_held_writes());
+        tr_torrentStop(tor);
+        ASSERT_FALSE(tor->is_running());
+        EXPECT_FALSE(local_data.has_held_writes());
+        EXPECT_FALSE(tor->has_block(0U));
+        EXPECT_TRUE(tor->has_block_or_pending(0U));
+
+        tr_torrentStart(tor);
+        ASSERT_TRUE(tor->is_running());
+        ASSERT_TRUE(tor->on_block_received(1U));
+        tor->save_block(1U, zeroBlock(tor, 1U));
+        EXPECT_TRUE(local_data.has_held_writes());
+        local_data.end_write_hold();
+        pump();
+    });
+}
+
 TEST_F(TorrentDiskIoTest, failedWriteStopsTorrent)
 {
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);

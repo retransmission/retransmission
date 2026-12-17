@@ -110,6 +110,24 @@ std::vector<std::byte> tr_completion::create_piece_bitfield() const
 
 // --- mutators
 
+namespace
+{
+[[nodiscard]] bool block_touches_unwanted_piece(
+    tr_block_info const& block_info,
+    tr_completion::PieceIsWantedFunc const& piece_is_wanted,
+    tr_block_index_t const block)
+{
+    auto const first_piece = block_info.block_loc(block).piece;
+    auto const last_piece = block_info.block_last_loc(block).piece;
+    for (auto piece = first_piece; piece <= last_piece; ++piece) {
+        if (!piece_is_wanted(piece)) {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
 void tr_completion::add_block(tr_block_index_t block)
 {
     if (has_block(block)) {
@@ -119,7 +137,9 @@ void tr_completion::add_block(tr_block_index_t block)
     blocks_.set(block);
     size_now_ += block_info_->block_size(block);
 
-    size_when_done_.reset();
+    if (size_when_done_ && block_touches_unwanted_piece(*block_info_, piece_is_wanted_, block)) {
+        size_when_done_.reset();
+    }
     has_valid_.reset();
 }
 
@@ -161,7 +181,9 @@ void tr_completion::remove_block(tr_block_index_t block)
     blocks_.unset(block);
     size_now_ -= block_info_->block_size(block);
 
-    size_when_done_.reset();
+    if (size_when_done_ && block_touches_unwanted_piece(*block_info_, piece_is_wanted_, block)) {
+        size_when_done_.reset();
+    }
     has_valid_.reset();
 }
 
