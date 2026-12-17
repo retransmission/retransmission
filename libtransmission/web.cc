@@ -1006,8 +1006,10 @@ public:
             return fmt::format("{:s}:{:d}", tr_strlower(parsed->host), parsed->port);
         }
 
-        // curl fails these without connecting, so they can share one key
-        return {};
+        // Some URLs that tr_urlParse() rejects still connect, such as ones with
+        // non-ASCII characters. Each is its own host, so that unrelated servers
+        // never wait on each other's connections.
+        return options.url;
     }
 
     [[nodiscard]] Host& host_for(FetchOptions const& options)

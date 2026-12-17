@@ -741,6 +741,34 @@ TEST_F(WebTest, hostWithBacklogDoesNotDelayOtherHosts)
     }
 }
 
+TEST_F(WebTest, unparsableUrlsDoNotShareAHost)
+{
+    auto const other = LoopbackServer::create();
+    if (!other) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+
+    // tr_urlParse() rejects the non-ASCII path, but curl fetches it
+    static auto constexpr Path = "/caf\xC3\xA9"sv;
+
+    // as many fetches as a host may have connections, none of which finishes
+    server4_->setHandler([](evhttp_request* /*req*/) {});
+    auto stalled = std::vector<std::future<tr_web::FetchResponse>>{};
+    for (size_t i = 0; i < tr_web::MaxHostConnections; ++i) {
+        auto opts = options(Path);
+        opts.timeout_secs = 60s;
+        stalled.push_back(fetchAsync(std::move(opts)));
+    }
+
+    auto const response = fetch({ other->url(Path), nullptr, nullptr });
+    EXPECT_EQ(200, response.status);
+    EXPECT_FALSE(response.errmsg);
+
+    for (auto const& future : stalled) {
+        EXPECT_EQ(std::future_status::timeout, future.wait_for(0s));
+    }
+}
+
 TEST_F(WebTest, shutdownStartsWaitingFetchesToFinish)
 {
     auto const dead = LoopbackServer::create();
