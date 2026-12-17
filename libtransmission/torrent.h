@@ -1468,7 +1468,8 @@ private:
 
     // blocks we've received and are writing to disk.
     // A block leaves this set when its write finishes.
-    // Not a tr_bitfield: that reallocates and zeroes its array each time it fills from empty.
+    // Not a tr_bitfield: each time that fills from empty, it reallocates and zeroes
+    // an array covering every block index up to the one set, up to hundreds of KB.
     std::unordered_set<tr_block_index_t> blocks_pending_write_;
 
     // Written blocks that complete a piece whose hash hasn't passed.
