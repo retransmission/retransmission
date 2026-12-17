@@ -466,6 +466,18 @@ public:
             return tor_.piece_priority(piece);
         }
 
+        [[nodiscard]] tr_bitfield active_requests() const override
+        {
+            auto requests = tr_bitfield{ tor_.block_count() };
+            for (auto const& peer : swarm_.peers) {
+                requests |= peer->active_requests();
+            }
+            for (auto const& webseed : swarm_.webseeds) {
+                requests |= webseed->active_requests();
+            }
+            return requests;
+        }
+
     private:
         tr_torrent& tor_;
         tr_swarm& swarm_;
@@ -856,7 +868,7 @@ private:
     void on_torrent_done()
     {
         std::ranges::for_each(peers, [](auto const& peer) { peer->set_interested(false); });
-        wishlist_controller.reset();
+        wishlist_controller.reset(); // the next request builds another
     }
 
     void on_swarm_is_all_upload_only()
@@ -1314,6 +1326,12 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
     TR_PROFILE_SCOPE("peer.next_requests");
     TR_ASSERT(!torrent->is_done());
 
+    // Not until the swarm starts: a torrent shows as running before then,
+    // and a start that finds its files gone is undone.
+    if (!torrent->swarm->is_running) {
+        return {};
+    }
+
     if (torrent->session->local_data.admin_op_pending(torrent->id())) {
         return {};
     }
@@ -1351,11 +1369,14 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
         numwant = std::min({ numwant, *spare, share_left });
     }
 
-    if (auto const& controller = torrent->swarm->wishlist_controller) {
-        return controller->next(numwant, [peer](tr_piece_index_t p) { return peer->has_piece(p); });
+    // Built by the first request, so a torrent with nothing to download holds none.
+    auto& controller = torrent->swarm->wishlist_controller;
+    if (!controller) {
+        auto const lock = torrent->unique_lock();
+        controller = std::make_unique<tr_swarm::WishlistController>(*torrent->swarm);
     }
 
-    return {};
+    return controller->next(numwant, [peer](tr_piece_index_t p) { return peer->has_piece(p); });
 }
 
 // --- BEP 55: Holepunch extension ---
@@ -1911,7 +1932,6 @@ void tr_swarm::on_torrent_started()
 {
     auto const lock = unique_lock();
     is_running = true;
-    wishlist_controller = std::make_unique<WishlistController>(*this);
 }
 
 void tr_swarm::on_torrent_stopped()
@@ -3247,6 +3267,12 @@ std::shared_ptr<tr_peer_info> tr::detail::tr_peerMgrKnownPeer(tr_torrent const* 
 {
     auto const lock = tor->swarm->unique_lock();
     return tor->swarm->get_existing_peer_info(address);
+}
+
+bool tr::detail::tr_peerMgrHasWishlist(tr_torrent const* const tor)
+{
+    auto const lock = tor->swarm->unique_lock();
+    return tor->swarm->wishlist_controller != nullptr;
 }
 
 void HandshakeMediator::set_utp_failed(tr_sha1_digest_t const& info_hash, tr_socket_address const& socket_address)
