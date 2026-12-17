@@ -329,6 +329,7 @@ size_t tr_session::WebMediator::clamp(int torrent_id, size_t byte_count) const
 
 std::optional<std::string> tr_session::WebMediator::proxyUrl() const
 {
+    auto const lock = session_->unique_lock();
     return session_->settings().proxy_url;
 }
 

@@ -229,7 +229,7 @@ public:
             return byte_count;
         }
 
-        // Return the preferred proxy url
+        // Called synchronously by fetch(); unset leaves the proxy to curl's env vars.
         [[nodiscard]] virtual std::optional<std::string> proxyUrl() const
         {
             return std::nullopt;

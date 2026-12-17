@@ -219,6 +219,7 @@ public:
     void fetch(FetchOptions&& options)
     {
         auto bind_addresses = mediator.bind_addresses();
+        auto proxy_url = mediator.proxyUrl();
         {
             auto lock = std::unique_lock{ tasks_mutex_ };
 
@@ -236,7 +237,7 @@ public:
                 return;
             }
 
-            auto& task = queued_tasks_.emplace_back(*this, std::move(options), std::move(bind_addresses));
+            auto& task = queued_tasks_.emplace_back(*this, std::move(options), std::move(bind_addresses), std::move(proxy_url));
             task.self = std::prev(std::end(queued_tasks_));
         }
         queued_tasks_cv_.notify_one();
@@ -270,9 +271,14 @@ public:
     class Task
     {
     public:
-        Task(tr_web::Impl& impl_in, tr_web::FetchOptions&& options_in, BindAddresses bind_addresses_in)
+        Task(
+            tr_web::Impl& impl_in,
+            tr_web::FetchOptions&& options_in,
+            BindAddresses bind_addresses_in,
+            std::optional<std::string> proxy_url_in)
             : impl{ impl_in }
             , bind_addresses{ std::move(bind_addresses_in) }
+            , proxy_url{ std::move(proxy_url_in) }
             , options_{ std::move(options_in) }
         {
             response.request_url = options_.url;
@@ -410,6 +416,7 @@ public:
         tr_web::Impl& impl;
         tr_web::FetchResponse response;
         BindAddresses const bind_addresses;
+        std::optional<std::string> const proxy_url;
 
         // The task's place in whichever list holds it: queued_tasks_, its
         // host's waiting list, or running_tasks_. Splicing keeps it valid.
@@ -777,8 +784,8 @@ public:
         (void)curl_easy_setopt(e, CURLOPT_HEADERFUNCTION, &tr_web::Impl::on_header_received);
         (void)curl_easy_setopt(e, CURLOPT_HEADERDATA, &task);
 
-        if (auto const& proxy_url = mediator.proxyUrl(); proxy_url) {
-            (void)curl_easy_setopt(e, CURLOPT_PROXY, proxy_url->c_str());
+        if (task.proxy_url) {
+            (void)curl_easy_setopt(e, CURLOPT_PROXY, task.proxy_url->c_str());
         } else {
             (void)curl_easy_setopt(e, CURLOPT_PROXY, nullptr);
         }
@@ -1013,8 +1020,9 @@ public:
     }
 
     // Fetches with the same key share curl's per-host connection limit.
-    [[nodiscard]] std::string host_key(FetchOptions const& options) const
+    [[nodiscard]] static std::string host_key(Task const& task)
     {
+        auto const& options = task.options();
         if (auto const& path = options.unix_socket_path; path) {
             return fmt::format("unix:{:s}", *path);
         }
@@ -1022,10 +1030,9 @@ public:
         // curl tunnels https through an HTTP proxy but sends http and ftp to the
         // proxy itself, so those share the proxy's limit
         auto const url = std::string_view{ options.url };
-        if (auto const scheme = tr_strlower(url.substr(0, url.find("://"))); scheme == "http" || scheme == "ftp") {
-            if (auto const& proxy = mediator.proxyUrl(); proxy && is_http_proxy(*proxy)) {
-                return fmt::format("proxy:{:s}", *proxy);
-            }
+        if (auto const scheme = tr_strlower(url.substr(0, url.find("://")));
+            (scheme == "http" || scheme == "ftp") && task.proxy_url && is_http_proxy(*task.proxy_url)) {
+            return fmt::format("proxy:{:s}", *task.proxy_url);
         }
 
         if (auto const parsed = tr_urlParse(url); parsed) {
@@ -1038,9 +1045,9 @@ public:
         return options.url;
     }
 
-    [[nodiscard]] Host& host_for(FetchOptions const& options)
+    [[nodiscard]] Host& host_for(Task const& task)
     {
-        auto const [iter, inserted] = hosts_.try_emplace(host_key(options));
+        auto const [iter, inserted] = hosts_.try_emplace(host_key(task));
         if (inserted) {
             iter->second.key = iter->first;
         }
@@ -1138,7 +1145,7 @@ public:
         auto const now = mediator.now();
         while (!std::empty(tasks)) {
             auto& task = tasks.front();
-            auto& host = host_for(task.options());
+            auto& host = host_for(task);
             task.host = &host;
             ++host.n_tasks;
 

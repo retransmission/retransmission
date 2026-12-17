@@ -843,6 +843,81 @@ TEST_F(WebTest, emptyProxyUrlMeansNoProxy)
     }
 }
 
+TEST_F(WebTest, waitingFetchesKeepTheirProxyWhenProxyChanges)
+{
+    for (auto const* const key : { "NO_PROXY", "no_proxy" }) {
+        if (auto const hosts = tr_env_get_string(key); hosts == "*" || hosts.contains("invalid")) {
+            GTEST_SKIP() << key << " makes curl bypass the proxy";
+        }
+    }
+
+    auto const proxy = LoopbackServer::create();
+    if (!proxy) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+    proxy->setHandler([](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", "proxy"sv); });
+
+    auto direct_gate = ThreadGate{};
+    server4_->setHandler([resume = direct_gate.future()](evhttp_request* req) {
+        resume.wait();
+        LoopbackServer::reply(req, HTTP_OK, "OK", "direct"sv);
+    });
+
+    // fill server4_'s connections so one more direct fetch has to wait
+    mediator_.setProxyUrl("");
+    auto held_direct = std::vector<std::future<tr_web::FetchResponse>>{};
+    for (size_t i = 0; i < tr_web::MaxHostConnections; ++i) {
+        held_direct.push_back(fetchAsync(options("/held"sv)));
+    }
+    auto waiting_direct = fetchAsync(options("/waiting"sv));
+    ASSERT_TRUE(fetch({ "unsupported://127.0.0.1:1/", nullptr, nullptr }).errmsg);
+
+    // setting a proxy afterwards applies to new fetches, not the waiting direct one
+    mediator_.setProxyUrl(proxy->url());
+    auto const proxied = fetch({ "http://example.invalid/proxied", nullptr, nullptr });
+    EXPECT_EQ(200, proxied.status);
+    EXPECT_EQ("proxy"sv, proxied.body);
+
+    direct_gate.open();
+    ASSERT_EQ(std::future_status::ready, waiting_direct.wait_for(15s));
+    auto const direct_response = waiting_direct.get();
+    EXPECT_EQ(200, direct_response.status);
+    EXPECT_EQ("direct"sv, direct_response.body);
+    for (auto& future : held_direct) {
+        ASSERT_EQ(std::future_status::ready, future.wait_for(15s));
+        EXPECT_EQ(200, future.get().status);
+    }
+
+    // now fill the proxy's connections so one more proxied fetch has to wait
+    auto proxy_gate = ThreadGate{};
+    proxy->setHandler([resume = proxy_gate.future()](evhttp_request* req) {
+        resume.wait();
+        LoopbackServer::reply(req, HTTP_OK, "OK", "proxy"sv);
+    });
+    auto held_proxied = std::vector<std::future<tr_web::FetchResponse>>{};
+    for (size_t i = 0; i < tr_web::MaxHostConnections; ++i) {
+        held_proxied.push_back(fetchAsync({ fmt::format("http://host{:d}.invalid/", i), nullptr, nullptr }));
+    }
+    auto waiting_proxied = fetchAsync({ "http://waiting.invalid/", nullptr, nullptr });
+    ASSERT_TRUE(fetch({ "unsupported://127.0.0.1:1/", nullptr, nullptr }).errmsg);
+
+    // clearing the proxy applies to new fetches, while the waiting proxied one still uses the proxy
+    mediator_.setProxyUrl("");
+    auto const direct_after = fetch(options("/direct-after"sv));
+    EXPECT_EQ(200, direct_after.status);
+    EXPECT_EQ("direct"sv, direct_after.body);
+
+    proxy_gate.open();
+    ASSERT_EQ(std::future_status::ready, waiting_proxied.wait_for(15s));
+    auto const waiting_proxied_response = waiting_proxied.get();
+    EXPECT_EQ(200, waiting_proxied_response.status);
+    EXPECT_EQ("proxy"sv, waiting_proxied_response.body);
+    for (auto& future : held_proxied) {
+        ASSERT_EQ(std::future_status::ready, future.wait_for(15s));
+        EXPECT_EQ(200, future.get().status);
+    }
+}
+
 TEST_F(WebTest, fetchesThatFailAtOnceDoNotHoldUpTheirHost)
 {
     // curl fails these as soon as it runs them, with no socket to wait on
