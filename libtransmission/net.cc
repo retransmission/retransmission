@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iterator> // std::back_inserter
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
