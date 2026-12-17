@@ -22,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -362,7 +363,7 @@ struct tr_torrent {
     // tell whether they still need a block.
     [[nodiscard]] bool has_block_or_pending(tr_block_index_t const block) const
     {
-        return has_block(block) || blocks_pending_write_.test(block) || blocks_awaiting_hash_.contains(block);
+        return has_block(block) || blocks_pending_write_.contains(block) || blocks_awaiting_hash_.contains(block);
     }
 
     [[nodiscard]] auto has_blocks(tr_block_span_t span) const
@@ -1467,7 +1468,8 @@ private:
 
     // blocks we've received and are writing to disk.
     // A block leaves this set when its write finishes.
-    tr_bitfield blocks_pending_write_ = tr_bitfield{ 0 };
+    // Not a tr_bitfield: that reallocates and zeroes its array each time it fills from empty.
+    std::unordered_set<tr_block_index_t> blocks_pending_write_;
 
     // Written blocks that complete a piece whose hash hasn't passed.
     // completion_ counts them once no piece they belong to is being

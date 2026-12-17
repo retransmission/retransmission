@@ -16,6 +16,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -787,7 +788,7 @@ void tr_torrent::maybe_finish_stop_close()
     // verify disarms it.
     TR_ASSERT(verify_state_ == VerifyState::None);
 
-    if (!blocks_pending_write_.has_none() || !std::empty(hash_tokens_)) {
+    if (!std::empty(blocks_pending_write_) || !std::empty(hash_tokens_)) {
         return;
     }
 
@@ -907,7 +908,7 @@ void tr_torrent::on_metainfo_updated()
     file_priorities_ = tr_file_priorities{ fpm_.get() };
     files_wanted_ = tr_files_wanted{ fpm_.get() };
     checked_pieces_ = tr_bitfield{ static_cast<size_t>(piece_count()) };
-    blocks_pending_write_ = tr_bitfield{ static_cast<size_t>(block_count()) };
+    blocks_pending_write_.clear();
     blocks_awaiting_hash_.clear();
     cancel_piece_checks();
     invalidate_storage_descriptor();
@@ -2852,7 +2853,7 @@ void tr_torrent::save_block(tr_block_index_t const block, std::unique_ptr<tr::Lo
     TR_ASSERT(session->am_in_session_thread());
     TR_ASSERT(!has_block_or_pending(block));
 
-    blocks_pending_write_.set(block);
+    blocks_pending_write_.insert(block);
 
     session->local_data.write(
         id(),
@@ -2870,7 +2871,10 @@ void tr_torrent::on_block_written(tr_block_index_t const block, tr_error const& 
     TR_PROFILE_SCOPE("torrent.on_block_written");
     TR_ASSERT(session->am_in_session_thread());
 
-    blocks_pending_write_.unset(block);
+    blocks_pending_write_.erase(block);
+    if (std::empty(blocks_pending_write_)) {
+        std::unordered_set<tr_block_index_t>{}.swap(blocks_pending_write_); // unlike clear(), frees the buckets
+    }
 
     if (error) {
         if (!error_.is_local_error()) {
