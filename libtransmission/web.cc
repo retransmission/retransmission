@@ -1167,26 +1167,24 @@ public:
             return;
         }
 
-        for (auto started_any = true; started_any;) {
-            started_any = false;
+        // Starting tasks only uses up room, so a host without room
+        // gets none back before this returns.
+        auto blocked = std::deque<Host*>{};
+        while (!std::empty(turns_)) {
+            auto* const host = turns_.front();
+            turns_.pop_front();
 
-            for (auto n = std::size(turns_); n > 0U; --n) {
-                auto* const host = turns_.front();
-                turns_.pop_front();
-
-                if (!std::empty(host->waiting) && has_room(*host)) {
-                    start_task(host->waiting.front());
-                    started_any = true;
-                }
-
-                if (std::empty(host->waiting)) {
-                    host->in_turns = false;
-                    forget_if_unused(*host);
-                } else {
-                    turns_.push_back(host);
-                }
+            if (std::empty(host->waiting)) {
+                host->in_turns = false;
+                forget_if_unused(*host);
+            } else if (has_room(*host)) {
+                start_task(host->waiting.front());
+                turns_.push_back(host);
+            } else {
+                blocked.push_back(host);
             }
         }
+        turns_ = std::move(blocked);
     }
 
     // the thread started by Impl.curl_thread runs this function
