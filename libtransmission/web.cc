@@ -420,6 +420,7 @@ public:
         Host* host = nullptr;
         std::optional<Deadlines::iterator> waiting_deadline; // while it waits, unless it never times out
         bool counted = false; // counts toward its host's n_started
+        bool pipewait = false; // started with CURLOPT_PIPEWAIT
 
     private:
         tr_web::FetchOptions options_;
@@ -436,6 +437,7 @@ public:
         std::list<Task> waiting; // oldest first
         size_t n_tasks = 0; // tasks that point here, waiting or started
         size_t n_started = 0; // started tasks in multis that take new tasks
+        size_t n_solo = 0; // n_started tasks without CURLOPT_PIPEWAIT
         size_t n_connections = 0; // what n_started needs: see connections_for()
         bool multiplexes = false; // its last reply to an unredirected fetch came over HTTP/2 or later
         bool in_turns = false; // in turns_
@@ -809,6 +811,7 @@ public:
         // to the host is up open connections of their own.
         if (task.host->multiplexes) {
             (void)curl_easy_setopt(e, CURLOPT_PIPEWAIT, 1L);
+            task.pipewait = true;
         }
 
         if (!curl_dont_limit_range_requests || !task.options().range) {
@@ -863,9 +866,7 @@ public:
 
         auto* const host = task.host;
         TR_ASSERT(host != nullptr);
-        if (task.counted) {
-            set_n_started(*host, host->n_started - 1U);
-        }
+        uncount_task(task);
         if (auto& entry = task.waiting_deadline; entry) {
             waiting_deadlines_.erase(*entry);
             entry.reset();
@@ -984,16 +985,14 @@ public:
 
     // New tasks get new multis, so new connections, after a network change.
     // Started tasks finish in their old ones, which no longer count toward the limits.
-    void retire_multis()
+    void retire_multis() noexcept
     {
         for (auto& node : multi_pool_) {
             node.retired = true;
         }
 
         for (auto& task : running_tasks_) {
-            if (std::exchange(task.counted, false)) {
-                set_n_started(*task.host, task.host->n_started - 1U);
-            }
+            uncount_task(task);
         }
     }
 
@@ -1055,11 +1054,17 @@ public:
         }
     }
 
-    // Never more than curl's per-host limit: a host that stops multiplexing
-    // can have more tasks started than that.
-    [[nodiscard]] static constexpr size_t connections_for(bool const multiplexes, size_t const n_tasks) noexcept
+    // Tasks started without CURLOPT_PIPEWAIT each opened a connection of their
+    // own. Never more than curl's per-host limit: a host that stops
+    // multiplexing can have more tasks started than that.
+    [[nodiscard]] static constexpr size_t connections_for(
+        bool const multiplexes,
+        size_t const n_started,
+        size_t const n_solo) noexcept
     {
-        auto const n = multiplexes ? (n_tasks + MaxStreamsPerConnection - 1U) / MaxStreamsPerConnection : n_tasks;
+        TR_ASSERT(n_solo <= n_started);
+        auto const n = multiplexes ? n_solo + (n_started - n_solo + MaxStreamsPerConnection - 1U) / MaxStreamsPerConnection :
+                                     n_started;
         return std::min(n, MaxHostConnections);
     }
 
@@ -1075,23 +1080,42 @@ public:
         }
 
         // 0 if the task can share one of the host's connections
-        auto const n_more = connections_for(host.multiplexes, host.n_started + 1U) - host.n_connections;
+        auto const n_solo = host.n_solo + (host.multiplexes ? 0U : 1U);
+        auto const n_more = connections_for(host.multiplexes, host.n_started + 1U, n_solo) - host.n_connections;
         return n_connections_ + n_more <= MaxTotalConnections;
     }
 
     void update_connections(Host& host) noexcept
     {
-        auto const n_connections = connections_for(host.multiplexes, host.n_started);
+        auto const n_connections = connections_for(host.multiplexes, host.n_started, host.n_solo);
         n_connections_ = n_connections_ - host.n_connections + n_connections;
         host.n_connections = n_connections;
     }
 
-    void set_n_started(Host& host, size_t const n_started) noexcept
+    void count_task(Task& task) noexcept
     {
-        if (n_started < host.n_started) {
-            try_start_ = true;
+        TR_ASSERT(!task.counted);
+        auto& host = *task.host;
+        task.counted = true;
+        ++host.n_started;
+        if (!task.pipewait) {
+            ++host.n_solo;
         }
-        host.n_started = n_started;
+        update_connections(host);
+    }
+
+    void uncount_task(Task& task) noexcept
+    {
+        if (!std::exchange(task.counted, false)) {
+            return;
+        }
+
+        auto& host = *task.host;
+        --host.n_started;
+        if (!task.pipewait) {
+            --host.n_solo;
+        }
+        try_start_ = true;
         update_connections(host);
     }
 
@@ -1189,8 +1213,7 @@ public:
         }
 
         auto& host = *task.host;
-        task.counted = true;
-        set_n_started(host, host.n_started + 1U);
+        count_task(task);
 
         running_tasks_.splice(std::end(running_tasks_), host.waiting, task.self);
     }
