@@ -229,10 +229,9 @@ void remove_leftovers(
         auto src = tr_pathbuf{ parent, '/', oldpath };
         if (!tr_sys_path_exists(src)) {
             src += tr_torrent_files::PartialFileSuffix;
-        }
-
-        if (!tr_sys_path_exists(src)) {
-            continue;
+            if (!tr_sys_path_exists(src)) {
+                continue;
+            }
         }
 
         auto const dir = tr_sys_path_dirname(src);
