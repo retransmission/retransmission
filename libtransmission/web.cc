@@ -1222,6 +1222,62 @@ public:
         turns_ = std::move(blocked);
     }
 
+    // removes the tasks that curl has finished
+    void remove_done_tasks(CURLM* const multi)
+    {
+        CURLMsg const* msg = nullptr;
+        auto unused = int{};
+        while ((msg = curl_multi_info_read(multi, &unused)) != nullptr) {
+            if (auto* const e = msg->easy_handle; msg->msg == CURLMSG_DONE && e != nullptr) {
+                Task* task = nullptr;
+                curl_easy_getinfo(e, CURLINFO_PRIVATE, &task);
+
+                if (msg->data.result != CURLE_OK) {
+                    task->set_error(msg->data.result);
+                }
+
+                auto req_bytes_sent = long{};
+                auto http_version = long{};
+                auto n_redirects = long{};
+                char* primary_ip = nullptr; // NOLINT(misc-const-correctness)
+                curl_easy_getinfo(e, CURLINFO_REQUEST_SIZE, &req_bytes_sent);
+                curl_easy_getinfo(e, CURLINFO_RESPONSE_CODE, &task->response.status);
+                curl_easy_getinfo(e, CURLINFO_PRIMARY_IP, &primary_ip);
+                curl_easy_getinfo(e, CURLINFO_HTTP_VERSION, &http_version);
+                curl_easy_getinfo(e, CURLINFO_REDIRECT_COUNT, &n_redirects);
+                task->response.did_connect = task->response.status > 0 || req_bytes_sent > 0;
+                task->response.did_timeout = msg->data.result == CURLE_OPERATION_TIMEDOUT;
+                task->response.primary_ip = primary_ip;
+                // the version is 0 if there was no response, and is
+                // another host's if a redirect was followed
+                if (http_version != 0 && n_redirects == 0) {
+                    set_multiplexes(*task->host, http_version >= CURL_HTTP_VERSION_2_0);
+                }
+                remove_task(*task);
+            }
+        }
+    }
+
+    // advances all multis, removes finished tasks, and destroys drained old multis
+    void step_multis()
+    {
+        auto n_running = int{};
+        for (auto it = multi_pool_.begin(); it != multi_pool_.end();) {
+            auto* const multi = it->multi.get();
+            auto const status = curl_multi_perform(multi, &n_running);
+
+            remove_done_tasks(multi);
+
+            // Completed easy handles must be detached before their multi is destroyed.
+            if (status == CURLM_OK && n_running == 0 && it != std::prev(multi_pool_.end())) {
+                auto const lock = std::unique_lock{ multi_pool_mutex_ };
+                it = multi_pool_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
     // the thread started by Impl.curl_thread runs this function
     void curlThreadFunc()
     {
@@ -1276,11 +1332,12 @@ public:
             }
 
             auto const next_unpause_ms = paused_tasks_upkeep();
+            step_multis();
 
-            // start newly added or unpaused tasks
-            auto n_running = int{};
-            for (auto const& node : multi_pool_) {
-                curl_multi_perform(node.multi.get(), &n_running);
+            // Don't wait if nothing is running or if removed tasks left room for
+            // waiting ones: curl has no socket or timer that would end the wait.
+            if (std::empty(running_tasks_) || (try_start_ && !std::empty(turns_))) {
+                continue;
             }
 
             // Wake up once per second, when the next task is due to unpause,
@@ -1310,54 +1367,6 @@ public:
                 }
             }
             curl_multi_poll(current_multi(), nullptr, 0, numfds > 0 ? 0 : timeout_ms, &numfds);
-
-            for (auto it = multi_pool_.begin(); it != multi_pool_.end();) {
-                auto* const multi = it->multi.get();
-                // curl_multi_perform should be called again immediately after curl_multi_(poll|wait)
-                // https://curl.se/mail/lib-2018-03/0119.html
-                auto const status = curl_multi_perform(multi, &n_running);
-
-                // process any tasks that just finished
-                CURLMsg const* msg = nullptr;
-                auto unused = int{};
-                while ((msg = curl_multi_info_read(multi, &unused)) != nullptr) {
-                    if (auto* const e = msg->easy_handle; msg->msg == CURLMSG_DONE && e != nullptr) {
-                        Task* task = nullptr;
-                        curl_easy_getinfo(e, CURLINFO_PRIVATE, &task);
-
-                        if (msg->data.result != CURLE_OK) {
-                            task->set_error(msg->data.result);
-                        }
-
-                        auto req_bytes_sent = long{};
-                        auto http_version = long{};
-                        auto n_redirects = long{};
-                        char* primary_ip = nullptr; // NOLINT(misc-const-correctness)
-                        curl_easy_getinfo(e, CURLINFO_REQUEST_SIZE, &req_bytes_sent);
-                        curl_easy_getinfo(e, CURLINFO_RESPONSE_CODE, &task->response.status);
-                        curl_easy_getinfo(e, CURLINFO_PRIMARY_IP, &primary_ip);
-                        curl_easy_getinfo(e, CURLINFO_HTTP_VERSION, &http_version);
-                        curl_easy_getinfo(e, CURLINFO_REDIRECT_COUNT, &n_redirects);
-                        task->response.did_connect = task->response.status > 0 || req_bytes_sent > 0;
-                        task->response.did_timeout = msg->data.result == CURLE_OPERATION_TIMEDOUT;
-                        task->response.primary_ip = primary_ip;
-                        // the version is 0 if there was no response, and is
-                        // another host's if a redirect was followed
-                        if (http_version != 0 && n_redirects == 0) {
-                            set_multiplexes(*task->host, http_version >= CURL_HTTP_VERSION_2_0);
-                        }
-                        remove_task(*task);
-                    }
-                }
-
-                // Completed easy handles must be detached before their multi is destroyed.
-                if (status == CURLM_OK && n_running == 0 && it != std::prev(multi_pool_.end())) {
-                    auto const lock = std::unique_lock{ multi_pool_mutex_ };
-                    it = multi_pool_.erase(it);
-                } else {
-                    ++it;
-                }
-            }
         }
     }
 

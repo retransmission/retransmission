@@ -843,6 +843,26 @@ TEST_F(WebTest, emptyProxyUrlMeansNoProxy)
     }
 }
 
+TEST_F(WebTest, fetchesThatFailAtOnceDoNotHoldUpTheirHost)
+{
+    // curl fails these as soon as it runs them, with no socket to wait on
+    static auto constexpr N = tr_web::MaxHostConnections * 8U;
+    auto const start = std::chrono::steady_clock::now();
+    auto futures = std::vector<std::future<tr_web::FetchResponse>>{};
+    for (size_t i = 0; i < N; ++i) {
+        futures.push_back(fetchAsync({ "unsupported://127.0.0.1:1/", nullptr, nullptr }));
+    }
+
+    for (auto& future : futures) {
+        ASSERT_EQ(std::future_status::ready, future.wait_for(15s));
+        EXPECT_TRUE(future.get().errmsg);
+    }
+
+    // each group of MaxHostConnections starts as soon as the group before it fails,
+    // not after the 1 s poll timeout
+    EXPECT_LT(std::chrono::steady_clock::now() - start, 3s);
+}
+
 TEST_F(WebTest, shutdownStartsWaitingFetchesToFinish)
 {
     auto const dead = LoopbackServer::create();
