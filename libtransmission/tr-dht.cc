@@ -34,7 +34,6 @@
 #include <fmt/format.h>
 
 #include "libtransmission/crypto-utils.h"
-#include "libtransmission/file.h"
 #include "libtransmission/log.h"
 #include "libtransmission/macros.h"
 #include "libtransmission/net.h"
@@ -449,11 +448,7 @@ private:
         id_ = tr_rand_obj<Id>();
         id_timestamp_ = tr_time();
 
-        if (!tr_sys_path_exists(filename)) {
-            return;
-        }
-
-        auto otop = tr_variant_serde::benc().parse_file(filename);
+        auto otop = tr_variant_serde::benc().parse_file_optional(filename);
         if (!otop) {
             return;
         }

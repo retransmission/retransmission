@@ -20,7 +20,6 @@
 #include "libtransmission/bitfield.h"
 #include "libtransmission/converters.h"
 #include "libtransmission/file-utils.h"
-#include "libtransmission/file.h"
 #include "libtransmission/net.h"
 #include "libtransmission/peer-mgr.h" /* pex */
 #include "libtransmission/quark.h"
@@ -635,7 +634,7 @@ fields_t load(tr_torrent* const tor, tr_torrent::ResumeHelper& helper, fields_t 
 
     auto const filename = tor->resume_file();
     auto benc = std::vector<char>{};
-    if (!tr_sys_path_exists(filename) || !tr_file_read(filename, benc)) {
+    if (!tr_file_read_optional(filename, benc)) {
         return {};
     }
 
