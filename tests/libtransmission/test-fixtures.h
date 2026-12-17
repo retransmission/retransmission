@@ -410,6 +410,13 @@ protected:
         return session_->dht_;
     }
 
+    // Where the session keeps its announcer, so a test can swap in one that talks to a fake tracker.
+    // Swap it before adding torrents: each torrent's trackers point into the announcer that added it.
+    [[nodiscard]] std::unique_ptr<tr_announcer>& announcer() const noexcept
+    {
+        return session_->announcer_;
+    }
+
     // Whether a request refill is waiting for finished disk writes. Session thread only.
     [[nodiscard]] bool requestsDeferred() const noexcept
     {

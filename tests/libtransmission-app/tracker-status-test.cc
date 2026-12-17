@@ -149,9 +149,27 @@ TEST(AppTrackerStatusTest, inactiveAnnounceHidesTheLastAnnounce)
     // e.g. a paused torrent
     auto st = make_tracker();
     st.announce_state = TR_TRACKER_INACTIVE;
-    st.last_announce_succeeded = false;
-    st.last_announce_result = tr::shared_string{ "Could not connect to tracker" };
     EXPECT_EQ(std::vector{ Phrase::AnnounceInactive }, phrases_of(st, false));
+
+    st.last_announce_succeeded = false;
+    st.last_announce_timed_out = true;
+    st.last_announce_result = tr::shared_string{ "Tracker announce timed out" };
+    EXPECT_EQ(std::vector{ Phrase::AnnounceInactive }, phrases_of(st, false));
+}
+
+TEST(AppTrackerStatusTest, inactiveAnnounceKeepsTheLastAnnounceError)
+{
+    // e.g. a tracker that doesn't know the torrent, and isn't asked again
+    auto st = make_tracker();
+    st.announce_state = TR_TRACKER_INACTIVE;
+    st.last_announce_succeeded = false;
+    st.last_announce_result = tr::shared_string{ "Unregistered torrent" };
+    auto const expected = std::vector{ Phrase::LastAnnounceError, Phrase::AnnounceInactive };
+    EXPECT_EQ(expected, phrases_of(st, false));
+
+    // e.g. a paused torrent whose last announce couldn't connect
+    st.last_announce_result = tr::shared_string{ "Could not connect to tracker" };
+    EXPECT_EQ(expected, phrases_of(st, false));
 }
 
 TEST(AppTrackerStatusTest, announceStates)

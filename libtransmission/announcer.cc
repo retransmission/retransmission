@@ -380,9 +380,16 @@ struct tr_tier { // NOLINT(bugprone-exception-escape): falsely reports on MSVC S
         return {};
     }
 
+    // whether upkeep will announce this tier once announceAt comes;
+    // an error that gets no retry, such as "unregistered torrent", leaves none
+    [[nodiscard]] constexpr bool hasScheduledAnnounce() const noexcept
+    {
+        return announceAt != 0 && !std::empty(announce_events);
+    }
+
     [[nodiscard]] constexpr bool needsToAnnounce(time_t now) const
     {
-        return !isAnnouncing && !isScraping && announceAt != 0 && announceAt <= now && !std::empty(announce_events);
+        return !isAnnouncing && !isScraping && hasScheduledAnnounce() && announceAt <= now;
     }
 
     [[nodiscard]] bool needsToScrape(time_t now) const
@@ -1583,7 +1590,7 @@ namespace tracker_view_helpers
 
         if (tier.isAnnouncing) {
             view.announceState = TR_TRACKER_ACTIVE;
-        } else if (!tor.is_running() || tier.announceAt == 0) {
+        } else if (!tor.is_running() || !tier.hasScheduledAnnounce()) {
             view.announceState = TR_TRACKER_INACTIVE;
         } else if (tier.announceAt > now) {
             view.announceState = TR_TRACKER_WAITING;
