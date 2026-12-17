@@ -841,8 +841,8 @@ void tr_handshake::on_connect_timeout()
         return;
     }
 
-    // Silence on µTP often means only that the peer doesn't run it, so this is handled like
-    // libutp's own connect timeout, which comes later: the dial goes on to TCP.
+    // Handled like libutp's own connect timeout, which comes later: the dial goes on to its next
+    // transport, if one is left. Silence on µTP often means only that the peer doesn't run it.
     if (peer_io_->is_utp()) {
         on_error(peer_io_.get(), tr_net_error(ETIMEDOUT), this);
         return;

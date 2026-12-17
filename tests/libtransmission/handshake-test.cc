@@ -852,6 +852,40 @@ TEST_F(HandshakeTest, connectTimeoutMovesUtpDialToTcp)
     });
 }
 
+TEST_F(HandshakeTest, connectTimeoutEndsUtpDialWithNoTransportLeft)
+{
+    blockingRunInSessionThread([this] {
+        // A hole punch dials only µTP; a TCP-first dial reaches µTP after TCP fails.
+        constexpr auto UtpOnly = std::array{ tr_transport_protocol::UTP };
+        constexpr auto TcpFirst = std::array{ tr_transport_protocol::TCP, tr_transport_protocol::UTP };
+        for (auto const tcp_first : { false, true }) {
+            SCOPED_TRACE(tcp_first);
+
+            auto script = RetryScript{};
+            script.connects = false;
+            auto timer_maker = FakeTimerMaker{};
+            auto mediator = MediatorMock{ session_, &timer_maker };
+            mediator.torrents.emplace(UbuntuTorrent.info_hash, UbuntuTorrent);
+            auto io = tcp_first ? createRetryIo(script, TcpFirst, false) : createRetryIo(script, UtpOnly, false);
+            auto result = std::optional<tr_handshake::Result>{};
+            auto handshake = startHandshake(result, &mediator, io, TR_ENCRYPTION_PREFERRED);
+
+            if (tcp_first) {
+                script.sockets.front()->fail(ECONNREFUSED);
+            }
+
+            ASSERT_FALSE(result);
+            ASSERT_TRUE(io->is_utp());
+            ASSERT_EQ(2U, timer_maker.timers().size());
+            auto const attempts = script.attempts;
+            timer_maker.timers()[1]->fire();
+            ASSERT_TRUE(result);
+            EXPECT_FALSE(result->is_connected);
+            EXPECT_EQ(attempts, script.attempts);
+        }
+    });
+}
+
 TEST_F(HandshakeTest, connectTimeoutEndsTcpDial)
 {
     blockingRunInSessionThread([this] {
