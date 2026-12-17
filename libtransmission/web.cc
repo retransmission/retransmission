@@ -804,6 +804,13 @@ public:
             (void)curl_easy_setopt(e, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
         }
 
+        // connections_for() counts a multiplexing host's tasks as sharing
+        // connections. Without PIPEWAIT, tasks that start before a connection
+        // to the host is up open connections of their own.
+        if (task.host->multiplexes) {
+            (void)curl_easy_setopt(e, CURLOPT_PIPEWAIT, 1L);
+        }
+
         if (!curl_dont_limit_range_requests || !task.options().range) {
             (void)curl_easy_setopt(
                 e,
