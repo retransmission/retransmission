@@ -2810,8 +2810,8 @@ namespace connect_helpers
 /* is this atom someone that we'd want to initiate a connection to? */
 [[nodiscard]] bool is_peer_candidate(tr_torrent const* tor, tr_peer_info const& peer_info, time_t const now)
 {
-    // not if we're both upload only and pex is disabled
-    if (tor->is_done() && peer_info.is_upload_only() && !tor->allows_pex()) {
+    // not if we're both upload only
+    if (tor->is_done() && peer_info.is_upload_only()) {
         return false;
     }
 
@@ -2986,10 +2986,9 @@ void get_peer_candidates(tr_session const& session, tr_torrents& torrents, tr_pe
             continue;
         }
 
-        /* if everyone in the swarm is upload only and pex is disabled,
-         * then don't initiate connections */
+        // if everyone in the swarm is upload only, then don't initiate connections
         bool const seeding = tor->is_done();
-        if (seeding && swarm->is_all_upload_only() && !tor->allows_pex()) {
+        if (seeding && swarm->is_all_upload_only()) {
             continue;
         }
 

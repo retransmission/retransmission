@@ -383,6 +383,30 @@ TEST_F(PeerMgrTest, torrentThatMayNotDownloadIsDialedLikeASeed)
     EXPECT_EQ(dials({ { download, 2U }, { limited, 2U }, { seed, 2U } }), dialOrder());
 }
 
+TEST_F(PeerMgrTest, onlyDownloadsDialKnownSeeds)
+{
+    // A public torrent, so its peers could tell us of others.
+    auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
+    ASSERT_TRUE(seed->allows_pex());
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    auto const seed_peers = addPeers(seed, 3U);
+    auto const download_peers = addPeers(download, 2U);
+
+    blockingRunInSessionThread([seed, download, &seed_peers, &download_peers] {
+        tr::detail::tr_peerMgrKnownPeer(seed, seed_peers[0])->set_seed();
+        tr::detail::tr_peerMgrKnownPeer(seed, seed_peers[1])->set_upload_only();
+        tr::detail::tr_peerMgrKnownPeer(download, download_peers[0])->set_seed();
+    });
+    auto const list = dialList();
+    ASSERT_EQ(3U, std::size(list));
+    EXPECT_EQ(dials({ { download, 2U }, { seed, 1U } }), dialOrder());
+    EXPECT_EQ(seed_peers[2], list.back().second);
+
+    // a swarm of nothing but seeds
+    blockingRunInSessionThread([seed, &seed_peers] { tr::detail::tr_peerMgrKnownPeer(seed, seed_peers[2])->set_seed(); });
+    EXPECT_EQ(dials({ { download, 2U } }), dialOrder());
+}
+
 TEST_F(PeerMgrTest, seedsLeaveSocketsForIncomingPeers)
 {
     static auto constexpr SocketLimit = uint16_t{ 20U };
