@@ -478,7 +478,7 @@ void serve_file(struct evhttp_request* req, std::string_view const filename)
         std::string_view{ std::data(content), std::size(content) },
         encoding->encoding,
         encoding->identity_acceptable,
-        Z_DEFAULT_COMPRESSION); // browsers cache these for a day, so favor size
+        Z_DEFAULT_COMPRESSION); // browsers cache these for a day, so size beats `RpcDeflateLevel`'s speed
     if (response == nullptr) {
         return;
     }
