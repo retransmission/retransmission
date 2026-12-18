@@ -58,3 +58,6 @@
 [submodule "third-party/libwoke"]
 	path = third-party/libwoke
 	url = https://github.com/retransmission/libwoke.git
+[submodule "third-party/yyjson"]
+	path = third-party/yyjson
+	url = https://github.com/retransmission/yyjson.git
