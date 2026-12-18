@@ -1660,6 +1660,13 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
         numwant = std::min({ numwant, *spare, share_left });
     }
 
+    // Nothing to ask for, so skip endgame_duplicates_allowed(), which can
+    // walk every torrent in the session. A refill the budget cut short is
+    // already deferred above.
+    if (numwant == 0U) {
+        return {};
+    }
+
     // Built by the first request, so a torrent with nothing to download holds none.
     auto& controller = torrent->swarm->wishlist_controller;
     if (!controller) {
