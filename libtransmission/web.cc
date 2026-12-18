@@ -7,6 +7,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <compare>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint> // for uint64_t
@@ -23,7 +24,6 @@
 #include <string_view>
 #include <thread>
 #include <utility>
-#include <vector>
 
 #ifdef _WIN32
 #include <ws2tcpip.h>
@@ -143,9 +143,19 @@ using str_unique_ptr = std::unique_ptr<char, StrDeleter>;
     return {};
 }
 
+struct Route {
+    tr_web::BindAddresses bind_addresses;
+    std::optional<std::string> proxy_url;
+    std::optional<std::string> unix_socket_path;
+
+    [[nodiscard]] bool operator==(Route const&) const = default;
+    [[nodiscard]] auto operator<=>(Route const&) const = default;
+};
+
 struct MultiPoolNode {
     multi_unique_ptr multi;
-    tr_web::BindAddresses bind_addresses;
+    Route route;
+    int n_running = 0;
     bool retired = false; // takes no new tasks: the network changed since it was made
 };
 
@@ -267,8 +277,11 @@ public:
 
     void fetch(FetchOptions&& options)
     {
-        auto bind_addresses = mediator.bind_addresses();
-        auto proxy_url = mediator.proxyUrl();
+        auto route = curl_helpers::Route{
+            .bind_addresses = mediator.bind_addresses(),
+            .proxy_url = mediator.proxyUrl(),
+            .unix_socket_path = options.unix_socket_path,
+        };
         {
             auto lock = std::unique_lock{ tasks_mutex_ };
 
@@ -286,7 +299,7 @@ public:
                 return;
             }
 
-            auto& task = queued_tasks_.emplace_back(*this, std::move(options), std::move(bind_addresses), std::move(proxy_url));
+            auto& task = queued_tasks_.emplace_back(*this, std::move(options), std::move(route));
             task.self = std::prev(std::end(queued_tasks_));
         }
         queued_tasks_cv_.notify_one();
@@ -320,14 +333,9 @@ public:
     class Task
     {
     public:
-        Task(
-            tr_web::Impl& impl_in,
-            tr_web::FetchOptions&& options_in,
-            BindAddresses bind_addresses_in,
-            std::optional<std::string> proxy_url_in)
+        Task(tr_web::Impl& impl_in, tr_web::FetchOptions&& options_in, curl_helpers::Route route_in)
             : impl{ impl_in }
-            , bind_addresses{ std::move(bind_addresses_in) }
-            , proxy_url{ std::move(proxy_url_in) }
+            , route{ std::move(route_in) }
             , options_{ std::move(options_in) }
         {
             response.request_url = options_.url;
@@ -419,7 +427,7 @@ public:
 
         [[nodiscard]] auto bind_address(tr_address_type const type) const
         {
-            return bind_addresses[type].and_then(&tr_address::from_string);
+            return route.bind_addresses[type].and_then(&tr_address::from_string);
         }
 
         [[nodiscard]] bool add_data(void const* data, size_t const n_bytes)
@@ -464,8 +472,7 @@ public:
 
         tr_web::Impl& impl;
         tr_web::FetchResponse response;
-        BindAddresses const bind_addresses;
-        std::optional<std::string> const proxy_url;
+        curl_helpers::Route const route;
 
         // The task's place in whichever list holds it: queued_tasks_, its
         // host's waiting list, or running_tasks_. Splicing keeps it valid.
@@ -490,16 +497,28 @@ public:
 
     static auto constexpr NumIpProtocols = size_t{ 3 }; // FetchOptions::IPProtocol: ANY, V4, V6
 
-    // The tasks that share curl's per-host connection limit. Web thread only.
+    struct Pool;
+
+    // The tasks that share a multi's per-host connection limit. Web thread only.
     struct Host {
-        std::string_view key; // its key in hosts_
+        Pool* pool = nullptr;
+        std::string_view key; // its key in pool->hosts
         std::list<Task> waiting; // oldest first
         size_t n_tasks = 0; // tasks that point here, waiting or started
         size_t n_solo = 0; // started tasks in active multis without CURLOPT_PIPEWAIT
         std::array<size_t, NumIpProtocols> n_piped = {}; // started tasks in active multis with CURLOPT_PIPEWAIT, by ip_proto
         size_t n_connections = 0; // what n_solo and n_piped need: see connections_for()
         bool multiplexes = false; // its last reply to an unredirected fetch came over HTTP/2 or later
-        bool in_turns = false; // in turns_
+        bool in_turns = false; // in pool->turns
+    };
+
+    // Connection accounting for one non-retired multi (one Route). Web thread only.
+    struct Pool {
+        std::map<std::string, Host, std::less<>> hosts;
+        std::deque<Host*> turns; // the hosts with waiting tasks, next first
+        std::deque<Host*> blocked; // scratch deque reused by start_waiting()
+        size_t n_connections = 0; // the sum of hosts' n_connections
+        bool try_start = false; // set when there may be room for waiting tasks
     };
 
     [[nodiscard]] static unsigned int get_curl_version() noexcept
@@ -722,7 +741,7 @@ public:
         // curl applies them to every socket it opens regardless of the address family it
         // resolved, so an IPv4 bind address would also be forced onto IPv6 sockets.
         // open_socket() binds each socket according to its resolved family instead.
-        // Separate multi handles isolate the connection caches for different bind pairs.
+        // Separate multi handles isolate the connection caches for different routes.
 
         (void)curl_easy_setopt(e, CURLOPT_SHARE, shared());
         (void)curl_easy_setopt(e, CURLOPT_DNS_CACHE_TIMEOUT, DnsCacheTimeoutSecs);
@@ -842,8 +861,8 @@ public:
         (void)curl_easy_setopt(e, CURLOPT_HEADERFUNCTION, &tr_web::Impl::on_header_received);
         (void)curl_easy_setopt(e, CURLOPT_HEADERDATA, &task);
 
-        if (task.proxy_url) {
-            (void)curl_easy_setopt(e, CURLOPT_PROXY, task.proxy_url->c_str());
+        if (task.route.proxy_url) {
+            (void)curl_easy_setopt(e, CURLOPT_PROXY, task.route.proxy_url->c_str());
         } else {
             (void)curl_easy_setopt(e, CURLOPT_PROXY, nullptr);
         }
@@ -940,6 +959,9 @@ public:
             running_tasks_.erase(task.self);
         } else {
             host->waiting.erase(task.self);
+            if (std::empty(host->waiting) && host->in_turns) {
+                host->pool->try_start = true;
+            }
         }
 
         {
@@ -957,45 +979,37 @@ public:
         remove_task(task);
     }
 
-    [[nodiscard]] std::vector<Task*> waiting_tasks()
+    template<typename Func>
+    void for_each_unfinished(Func const& func)
     {
-        // every host with waiting tasks is in turns_
-        auto tasks = std::vector<Task*>{};
-        tasks.reserve(n_unfinished_);
-        for (auto* const host : turns_) {
-            for (auto& task : host->waiting) {
-                tasks.push_back(&task);
+        for (auto& [route, pool] : pools_) {
+            for (auto* const host : pool.turns) {
+                for (auto it = std::begin(host->waiting); it != std::end(host->waiting);) {
+                    func(*it++);
+                }
             }
         }
-        return tasks;
+
+        for (auto it = std::begin(running_tasks_); it != std::end(running_tasks_);) {
+            func(*it++);
+        }
     }
 
     // ends, as failed connections, the fetches shutdown needn't wait for
     void cancel_unfinished_at_shutdown()
     {
-        auto tasks = waiting_tasks();
-        for (auto& task : running_tasks_) {
-            tasks.push_back(&task);
-        }
-
-        for (auto* const task : tasks) {
-            if (!task->options().finish_at_shutdown) {
-                tr_logAddTrace(fmt::format("Cancelled fetch of '{}' at shutdown", task->options().url));
-                task->set_error(CURLE_ABORTED_BY_CALLBACK);
-                remove_task(*task);
+        for_each_unfinished([this](Task& task) {
+            if (!task.options().finish_at_shutdown) {
+                tr_logAddTrace(fmt::format("Cancelled fetch of '{}' at shutdown", task.options().url));
+                task.set_error(CURLE_ABORTED_BY_CALLBACK);
+                remove_task(task);
             }
-        }
+        });
     }
 
     void timeout_all_at_deadline()
     {
-        while (!std::empty(running_tasks_)) {
-            timeout_task(running_tasks_.front());
-        }
-
-        for (auto* const task : waiting_tasks()) {
-            timeout_task(*task);
-        }
+        for_each_unfinished([this](Task& task) { timeout_task(task); });
     }
 
     void network_changed()
@@ -1004,7 +1018,7 @@ public:
         network_changed_ = true;
     }
 
-    [[nodiscard]] bool push_multi(BindAddresses const& bind_addresses)
+    [[nodiscard]] bool push_multi(curl_helpers::Route const& route)
     {
         auto multi = curl_helpers::multi_unique_ptr{ curl_multi_init() };
         if (!multi) {
@@ -1016,42 +1030,37 @@ public:
         (void)curl_multi_setopt(multi.get(), CURLMOPT_MAX_CONCURRENT_STREAMS, static_cast<long>(MaxStreamsPerConnection));
 
         auto const lock = std::unique_lock{ multi_pool_mutex_ };
-        multi_pool_.emplace_back(std::move(multi), bind_addresses);
+        multi_pool_.emplace_back(std::move(multi), route);
         return true;
     }
 
-    [[nodiscard]] CURLM* current_multi() const noexcept
+    // Returns the non-retired multi for this route, making it if need be.
+    [[nodiscard]] CURLM* multi_for(curl_helpers::Route const& route)
     {
-        TR_ASSERT(!std::empty(multi_pool_));
-        return multi_pool_.back().multi.get();
-    }
-
-    // Returns the multi for new tasks with these bind addresses, making it if need be.
-    // It becomes the current multi, the one whose poll waits.
-    [[nodiscard]] CURLM* multi_for(BindAddresses const& bind_addresses)
-    {
-        auto const iter = std::ranges::find_if(multi_pool_, [&bind_addresses](auto const& node) {
-            return !node.retired && node.bind_addresses == bind_addresses;
+        auto const iter = std::ranges::find_if(multi_pool_, [&route](auto const& node) {
+            return !node.retired && node.route == route;
         });
-
-        if (iter == std::end(multi_pool_)) {
-            return push_multi(bind_addresses) ? current_multi() : nullptr;
+        if (iter != std::end(multi_pool_)) {
+            return iter->multi.get();
         }
 
-        if (iter != std::prev(std::end(multi_pool_))) {
-            auto const lock = std::unique_lock{ multi_pool_mutex_ };
-            std::rotate(iter, std::next(iter), std::end(multi_pool_));
-        }
-
-        return current_multi();
+        return push_multi(route) ? multi_pool_.back().multi.get() : nullptr;
     }
 
     // New tasks get new multis, so new connections, after a network change.
     // Started tasks finish in their old ones, which no longer count toward the limits.
-    void retire_multis() noexcept
+    void retire_multis()
     {
-        for (auto& node : multi_pool_) {
-            node.retired = true;
+        {
+            auto const lock = std::unique_lock{ multi_pool_mutex_ };
+            for (auto it = std::begin(multi_pool_); it != std::end(multi_pool_);) {
+                if (it->n_running == 0) {
+                    it = multi_pool_.erase(it);
+                } else {
+                    it->retired = true;
+                    ++it;
+                }
+            }
         }
 
         for (auto& task : running_tasks_) {
@@ -1233,25 +1242,18 @@ public:
     [[nodiscard]] std::pair<std::string, bool> host_key(Task const& task) const
     {
         auto const& options = task.options();
-        auto const parsed = curl_helpers::parse_url(options.url.c_str(), CURLU_GUESS_SCHEME);
-        auto const scheme = parsed ? curl_helpers::get_url_part(parsed, CURLUPART_SCHEME) : nullptr;
-        auto const scheme_sv = scheme ? std::string_view{ scheme.get() } : std::string_view{};
-        auto const is_https = scheme_sv == "https"sv;
-
-        if (auto const& path = options.unix_socket_path; path) {
-            return { fmt::format("unix:{:s}", *path), is_https };
-        }
-
-        if (parsed && scheme) {
+        if (auto const parsed = curl_helpers::parse_url(options.url.c_str(), CURLU_GUESS_SCHEME); parsed) {
+            auto const scheme = curl_helpers::get_url_part(parsed, CURLUPART_SCHEME);
             auto const host = curl_helpers::get_url_part(parsed, CURLUPART_HOST);
             auto const port = curl_helpers::get_url_part(parsed, CURLUPART_PORT, CURLU_DEFAULT_PORT);
-            if (host && port) {
+            if (scheme && host && port) {
+                auto const scheme_sv = std::string_view{ scheme.get() };
                 auto const host_sv = std::string_view{ host.get() };
 
-                // curl tunnels https through an HTTP proxy but sends http and ftp to the
-                // proxy itself, so those share the proxy's limit
-                if (scheme_sv == "http"sv || scheme_sv == "ftp"sv) {
-                    if (auto const* const proxy = candidate_proxy(scheme_sv, task.proxy_url);
+                // curl tunnels https through an HTTP proxy and bypasses proxies on
+                // Unix sockets, but sends other http and ftp fetches to the proxy itself
+                if (!task.route.unix_socket_path && (scheme_sv == "http"sv || scheme_sv == "ftp"sv)) {
+                    if (auto const* const proxy = candidate_proxy(scheme_sv, task.route.proxy_url);
                         proxy != nullptr && !bypasses_proxy(host_sv)) {
                         if (auto key = http_proxy_host_key(proxy->c_str()); key) {
                             return { std::move(*key), false };
@@ -1259,7 +1261,7 @@ public:
                     }
                 }
 
-                return { fmt::format("{:s}:{:s}", tr_strlower(host_sv), port.get()), is_https };
+                return { fmt::format("{:s}:{:s}", tr_strlower(host_sv), port.get()), scheme_sv == "https"sv };
             }
         }
 
@@ -1290,8 +1292,10 @@ public:
     {
         auto [key, is_https] = host_key(task);
         task.is_https = is_https;
-        auto const [iter, inserted] = hosts_.try_emplace(std::move(key));
+        auto& pool = pools_[task.route];
+        auto const [iter, inserted] = pool.hosts.try_emplace(std::move(key));
         if (inserted) {
+            iter->second.pool = &pool;
             iter->second.key = iter->first;
             iter->second.multiplexes = multiplexing_hosts_.get(iter->first) != nullptr;
         }
@@ -1303,7 +1307,8 @@ public:
     void forget_if_unused(Host const& host)
     {
         if (host.n_tasks == 0U && !host.in_turns) {
-            auto node = hosts_.extract(hosts_.find(host.key));
+            auto& hosts = host.pool->hosts;
+            auto node = hosts.extract(hosts.find(host.key));
             if (node.mapped().multiplexes) {
                 (void)multiplexing_hosts_.add(std::move(node.key()), true);
             }
@@ -1349,17 +1354,17 @@ public:
 
         auto const needed = needed_connections(host.multiplexes, n_solo, n_piped);
         // needed == host.n_connections when the task shares an existing connection
-        return needed <= MaxHostConnections && n_connections_ + (needed - host.n_connections) <= MaxTotalConnections;
+        return needed <= MaxHostConnections && host.pool->n_connections + (needed - host.n_connections) <= MaxTotalConnections;
     }
 
-    void update_connections(Host& host) noexcept
+    static void update_connections(Host& host) noexcept
     {
         auto const n_connections = connections_for(host.multiplexes, host.n_solo, host.n_piped);
-        n_connections_ = n_connections_ - host.n_connections + n_connections;
+        host.pool->n_connections = host.pool->n_connections - host.n_connections + n_connections;
         host.n_connections = n_connections;
     }
 
-    void count_task(Task& task) noexcept
+    static void count_task(Task& task) noexcept
     {
         TR_ASSERT(!task.counted);
         auto& host = *task.host;
@@ -1372,7 +1377,7 @@ public:
         update_connections(host);
     }
 
-    void uncount_task(Task& task) noexcept
+    static void uncount_task(Task& task) noexcept
     {
         if (!std::exchange(task.counted, false)) {
             return;
@@ -1384,7 +1389,7 @@ public:
         } else {
             --host.n_solo;
         }
-        try_start_ = true;
+        host.pool->try_start = true;
         update_connections(host);
     }
 
@@ -1401,21 +1406,18 @@ public:
         }
 
         host.multiplexes = multiplexes;
-        try_start_ = true;
+        host.pool->try_start = true;
         update_connections(host);
     }
 
     // Moves tasks from queued_tasks_ to their hosts' waiting lists.
-    void add_waiting(std::list<Task>& tasks)
+    void add_waiting(std::list<Task>& tasks, Clock::time_point const now)
     {
-        if (std::empty(tasks)) {
-            return;
-        }
-
-        auto const now = mediator.now();
         while (!std::empty(tasks)) {
             auto& task = tasks.front();
+            latest_route_ = task.route;
             auto& host = assign_host(task);
+            auto& pool = *host.pool;
 
             // the wait for a connection counts toward the timeout
             if (auto const secs = task.options().timeout_secs; secs > 0s) {
@@ -1427,12 +1429,12 @@ public:
 
             host.waiting.splice(std::end(host.waiting), tasks, task.self);
             if (!std::exchange(host.in_turns, true)) {
-                turns_.push_back(&host);
+                pool.turns.push_back(&host);
             }
 
-            // a host without room waits until room is freed, which sets try_start_
+            // a host without room waits until room is freed, which sets try_start
             if (has_room(host)) {
-                try_start_ = true;
+                pool.try_start = true;
             }
         }
     }
@@ -1452,26 +1454,18 @@ public:
         }
     }
 
-    [[nodiscard]] std::optional<Clock::duration> until_next_expiry(Clock::time_point const now) const noexcept
-    {
-        if (std::empty(waiting_deadlines_)) {
-            return {};
-        }
-        return std::max(Clock::duration{}, std::begin(waiting_deadlines_)->first - now);
-    }
-
     // gives a waiting task its easy handle and adds it to a multi
-    void start_task(Task& task)
+    void start_task(Task& task, Clock::time_point const now)
     {
         auto timeout = 0ms; // none
         if (auto& entry = task.waiting_deadline; entry) {
             // never 0, which curl reads as none
-            timeout = std::max(1ms, std::chrono::ceil<std::chrono::milliseconds>((*entry)->first - mediator.now()));
+            timeout = std::max(1ms, std::chrono::ceil<std::chrono::milliseconds>((*entry)->first - now));
             waiting_deadlines_.erase(*entry);
             entry.reset();
         }
 
-        auto* const multi = initEasy(task, timeout) ? multi_for(task.bind_addresses) : nullptr;
+        auto* const multi = initEasy(task, timeout) ? multi_for(task.route) : nullptr;
         if (multi == nullptr) {
             task.set_error(CURLE_OUT_OF_MEMORY);
             remove_task(task);
@@ -1493,31 +1487,59 @@ public:
         running_tasks_.splice(std::end(running_tasks_), host.waiting, task.self);
     }
 
-    // starts waiting tasks while there's room, one per host per turn
-    void start_waiting()
+    // starts waiting tasks in one pool while there's room, one per host per turn
+    void start_waiting(Pool& pool, Clock::time_point const now)
     {
-        if (!std::exchange(try_start_, false)) {
+        if (!std::exchange(pool.try_start, false)) {
             return;
         }
 
         // Starting tasks only uses up room, so a host without room
         // gets none back before this returns.
-        auto blocked = std::deque<Host*>{};
-        while (!std::empty(turns_)) {
-            auto* const host = turns_.front();
-            turns_.pop_front();
+        pool.blocked.clear();
+        while (!std::empty(pool.turns)) {
+            auto* const host = pool.turns.front();
+            pool.turns.pop_front();
 
             if (std::empty(host->waiting)) {
                 host->in_turns = false;
                 forget_if_unused(*host);
             } else if (has_room(*host)) {
-                start_task(host->waiting.front());
-                turns_.push_back(host);
+                start_task(host->waiting.front(), now);
+                if (std::empty(host->waiting)) {
+                    host->in_turns = false;
+                    forget_if_unused(*host);
+                } else {
+                    pool.turns.push_back(host);
+                }
             } else {
-                blocked.push_back(host);
+                pool.blocked.push_back(host);
             }
         }
-        turns_ = std::move(blocked);
+        std::swap(pool.turns, pool.blocked);
+    }
+
+    void start_waiting(Clock::time_point const now)
+    {
+        for (auto it = std::begin(pools_); it != std::end(pools_);) {
+            auto& pool = it->second;
+            start_waiting(pool, now);
+            if (std::empty(pool.hosts)) {
+                TR_ASSERT(std::empty(pool.turns));
+                TR_ASSERT(pool.n_connections == 0U);
+                it = pools_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
+    [[nodiscard]] bool has_runnable_waiting() const noexcept
+    {
+        return std::ranges::any_of(pools_, [](auto const& entry) {
+            auto const& pool = entry.second;
+            return pool.try_start && !std::empty(pool.turns);
+        });
     }
 
     // removes the tasks that curl has finished
@@ -1556,18 +1578,25 @@ public:
         }
     }
 
-    // advances all multis, removes finished tasks, and destroys drained old multis
+    [[nodiscard]] bool has_waiting_for(curl_helpers::Route const& route) const noexcept
+    {
+        auto const iter = pools_.find(route);
+        return iter != std::end(pools_) && !std::empty(iter->second.turns);
+    }
+
+    // advances all multis, removes finished tasks, and destroys drained unused multis
     void step_multis()
     {
-        auto n_running = int{};
-        for (auto it = multi_pool_.begin(); it != multi_pool_.end();) {
+        for (auto it = std::begin(multi_pool_); it != std::end(multi_pool_);) {
             auto* const multi = it->multi.get();
-            auto const status = curl_multi_perform(multi, &n_running);
+            auto const status = curl_multi_perform(multi, &it->n_running);
 
             remove_done_tasks(multi);
 
-            // Completed easy handles must be detached before their multi is destroyed.
-            if (status == CURLM_OK && n_running == 0 && it != std::prev(multi_pool_.end())) {
+            // Keep a non-retired multi for the latest route or one with tasks
+            // still waiting so fetches reuse its cached connections; destroy any other idle multi.
+            auto const keep_cached = !it->retired && (it->route == latest_route_ || has_waiting_for(it->route));
+            if (status == CURLM_OK && it->n_running == 0 && !keep_cached) {
                 auto const lock = std::unique_lock{ multi_pool_mutex_ };
                 it = multi_pool_.erase(it);
             } else {
@@ -1609,7 +1638,8 @@ public:
                 retire_multis();
             }
 
-            add_waiting(new_tasks);
+            auto const now = mediator.now();
+            add_waiting(new_tasks, now);
 
             // before any of them starts
             if (shutting_down && !std::exchange(cancelled_unfinished_, true)) {
@@ -1620,8 +1650,8 @@ public:
                 timeout_all_at_deadline();
             }
 
-            expire_waiting(mediator.now());
-            start_waiting();
+            expire_waiting(now);
+            start_waiting(now);
 
             if (std::empty(running_tasks_)) {
                 // with nothing running, every waiting task had room to start
@@ -1634,37 +1664,45 @@ public:
 
             // Don't wait if nothing is running or if removed tasks left room for
             // waiting ones: curl has no socket or timer that would end the wait.
-            if (std::empty(running_tasks_) || (try_start_ && !std::empty(turns_))) {
+            if (std::empty(running_tasks_) || std::empty(multi_pool_) || has_runnable_waiting()) {
                 continue;
             }
 
             // Wake up once per second, when the next task is due to unpause,
             // or when the next waiting task times out, whichever is soonest.
-            static constexpr int DefaultTimeout = 1000;
-            auto timeout_ms = DefaultTimeout;
-            if (next_unpause_ms && std::cmp_less(*next_unpause_ms, timeout_ms)) {
-                timeout_ms = static_cast<int>(*next_unpause_ms);
+            static auto constexpr DefaultTimeout = 1000ms;
+            auto timeout = DefaultTimeout;
+            if (next_unpause_ms && std::cmp_less(*next_unpause_ms, timeout.count())) {
+                timeout = std::chrono::milliseconds{ *next_unpause_ms };
             }
-            if (auto const until = until_next_expiry(mediator.now()); until) {
-                auto const ms = std::chrono::ceil<std::chrono::milliseconds>(*until).count();
-                if (std::cmp_less(ms, timeout_ms)) {
-                    timeout_ms = static_cast<int>(ms);
+            if (!std::empty(waiting_deadlines_)) {
+                auto const rem = std::max(Clock::duration{}, std::begin(waiting_deadlines_)->first - mediator.now());
+                if (rem < timeout) {
+                    timeout = std::chrono::ceil<std::chrono::milliseconds>(rem);
+                }
+            }
+            auto const timeout_ms = static_cast<int>(timeout.count());
+
+            // curl_multi_poll() watches a single multi handle. Prefer the active
+            // multi for the latest route, then any other active multi, so
+            // neither a stalled old route nor an idle cached multi sleeps through traffic.
+            auto blocking_it = std::prev(std::end(multi_pool_));
+            for (auto it = std::begin(multi_pool_); it != std::end(multi_pool_); ++it) {
+                if (it->n_running > 0) {
+                    blocking_it = it;
+                    if (!it->retired && it->route == latest_route_) {
+                        break;
+                    }
                 }
             }
 
-            // Wait for activity on the curl sockets, or for the timeout to expire.
-            //
-            // curl_multi_poll() watches a single multi handle. The old handles are
-            // only draining, so they get a non-blocking poll and the current handle
-            // absorbs the wait. An old handle that wakes during the wait is serviced
-            // on the next iteration.
             auto numfds = int{};
-            for (auto const& node : multi_pool_ | std::views::take(multi_pool_.size() - 1U)) {
-                if (curl_multi_poll(node.multi.get(), nullptr, 0, 0, &numfds) == CURLM_OK && numfds > 0) {
+            for (auto it = std::begin(multi_pool_); it != std::end(multi_pool_); ++it) {
+                if (it != blocking_it && curl_multi_poll(it->multi.get(), nullptr, 0, 0, &numfds) == CURLM_OK && numfds > 0) {
                     break;
                 }
             }
-            curl_multi_poll(current_multi(), nullptr, 0, numfds > 0 ? 0 : timeout_ms, &numfds);
+            curl_multi_poll(blocking_it->multi.get(), nullptr, 0, numfds > 0 ? 0 : timeout_ms, &numfds);
         }
     }
 
@@ -1690,11 +1728,9 @@ public:
 
     std::list<Task> running_tasks_; // started: they have easy handles
     tr_lru_cache<std::string, bool, MaxTotalConnections> multiplexing_hosts_;
-    std::map<std::string, Host, std::less<>> hosts_;
-    std::deque<Host*> turns_; // the hosts with waiting tasks, next first
+    curl_helpers::Route latest_route_;
+    std::map<curl_helpers::Route, Pool> pools_;
     Deadlines waiting_deadlines_;
-    size_t n_connections_ = 0; // the sum of the hosts' n_connections
-    bool try_start_ = false; // set when there may be room for waiting tasks
     bool cancelled_unfinished_ = false;
 
     [[nodiscard]] CURLSH* shared()
@@ -1707,7 +1743,7 @@ public:
         // Do *not* share HSTS cache
         // https://github.com/transmission/transmission/issues/5199
 
-        // Each multi owns its connection cache to isolate different bind-address pairs.
+        // Each multi owns its connection cache to isolate different routes.
 
         auto* const sh = shared();
         curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_COOKIE);

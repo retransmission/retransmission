@@ -489,6 +489,34 @@ TEST_F(WebTest, bindAddressChangeLetsInFlightFetchesComplete)
     EXPECT_EQ(second_response.body, third_response.body);
 }
 
+TEST_F(WebTest, stalledBindAddressDoesNotDelayNewBindAddress)
+{
+    server4_->setHandler([](evhttp_request* req) {
+        if (evhttp_request_get_uri(req) == "/live"sv) {
+            LoopbackServer::reply(req, HTTP_OK, "OK", "live"sv);
+        }
+    });
+
+    mediator_.setBindAddress(TR_AF_INET, "127.0.0.1");
+    auto stalled = std::vector<std::future<tr_web::FetchResponse>>{};
+    for (size_t i = 0; i < tr_web::MaxTotalConnections; ++i) {
+        auto opts = options("/stalled"sv);
+        opts.timeout_secs = 60s;
+        stalled.push_back(fetchAsync(std::move(opts)));
+    }
+
+    // A new bind-address pair gets its own multi and connection budget, so even
+    // the same host answers immediately instead of waiting behind the old pair.
+    mediator_.setBindAddress(TR_AF_INET, std::nullopt);
+    auto const response = fetch(options("/live"sv));
+    EXPECT_EQ(200, response.status);
+    EXPECT_EQ("live"sv, response.body);
+
+    for (auto const& future : stalled) {
+        EXPECT_EQ(std::future_status::timeout, future.wait_for(0s));
+    }
+}
+
 TEST_F(WebTest, connectionsNotReusedAcrossBindAddresses)
 {
     mediator_.setBindAddress(TR_AF_INET, "127.0.0.1");
