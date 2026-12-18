@@ -1342,10 +1342,12 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
 
         // A peer cut short by its share asks again as its blocks arrive. While little is spare, refill
         // it as writes finish too: shares grow as writes drain. With more spare, a refill per finished
-        // write would walk its torrent's peers for a few blocks each.
+        // write would walk its torrent's peers for a few blocks each. A peer cut short by the spare
+        // count took the last of it, so it waits for writes like a peer turned away.
         auto const share_cut = share_left < std::min(numwant, *spare) &&
             *spare < torrent->session->request_refill_threshold_blocks();
-        if (share_cut || *spare == 0U) {
+        auto const spare_cut = *spare < std::min(numwant, share_left);
+        if (share_cut || spare_cut || *spare == 0U) {
             torrent->session->defer_requests(torrent->id());
         }
 
