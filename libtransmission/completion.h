@@ -79,6 +79,20 @@ struct tr_completion {
         return size_when_done() - has_total();
     }
 
+    // Blocks we lack that are in a wanted piece; a block two pieces share
+    // is wanted if either is. Zero exactly when left_until_done() is. The
+    // first call after the wanted pieces or the blocks were replaced counts
+    // them in one pass over the pieces. Then adding or removing a block
+    // adjusts the count, so asking after every block costs O(1), which
+    // left_until_done() does not: each block drops its cached size.
+    [[nodiscard]] size_t count_missing_wanted_blocks() const;
+
+    [[nodiscard]] bool is_block_wanted(tr_block_index_t const block) const
+    {
+        return piece_is_wanted_(block_info_->block_loc(block).piece) ||
+            piece_is_wanted_(block_info_->block_last_loc(block).piece);
+    }
+
     // incomplete until the metainfo arrives, since the totals are unknown before then
     [[nodiscard]] constexpr tr::Values::Percent percent_complete() const noexcept
     {
@@ -141,9 +155,11 @@ struct tr_completion {
 
     void set_blocks(tr_bitfield blocks);
 
+    // the wanted pieces changed
     void invalidate_size_when_done()
     {
         size_when_done_.reset();
+        missing_wanted_blocks_.reset();
     }
 
     [[nodiscard]] uint64_t count_has_bytes_in_span(tr_byte_span_t span) const;
@@ -156,6 +172,7 @@ struct tr_completion {
 private:
     [[nodiscard]] uint64_t compute_has_valid() const;
     [[nodiscard]] uint64_t compute_size_when_done() const;
+    [[nodiscard]] size_t compute_missing_wanted_blocks() const;
 
     [[nodiscard]] uint64_t count_has_bytes_in_piece(tr_piece_index_t piece) const
     {
@@ -176,6 +193,10 @@ private:
     // Number of verified bytes we have right now. [0..totalSize]
     // Mutable because lazy-calculated
     mutable std::optional<uint64_t> has_valid_;
+
+    // count_missing_wanted_blocks(), once counted. [0..blockCount]
+    // Mutable because lazy-calculated
+    mutable std::optional<size_t> missing_wanted_blocks_;
 
     // Number of bytes we have now. [0..sizeWhenDone]
     uint64_t size_now_ = 0;

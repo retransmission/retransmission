@@ -457,11 +457,15 @@ public:
             // left_until_done() but no longer requested, so they count as
             // covered. Otherwise endgame waits for the write queue to drain,
             // and then nothing refills an idle peer until its next pulse.
-            // Only blocks of wanted pieces count: left_until_done() leaves out
-            // pieces deselected while their requests were in flight.
+            // Only blocks of wanted pieces count: requests in flight for pieces
+            // deselected since cover nothing we need.
+            // count_missing_wanted_blocks() rather than left_until_done(): each
+            // block received drops the latter's cached size, and recounting it
+            // walks every piece, while this is asked per request refill and,
+            // through is_another_torrent_downloading(), for other torrents too.
             auto const n_covered = swarm_.peer_requesters.requested_wanted_block_count() +
                 swarm_.webseed_requesters.requested_wanted_block_count() + tor_.count_pending_blocks();
-            return n_covered * TrBlockSize >= tor_.left_until_done();
+            return n_covered >= tor_.count_missing_wanted_blocks();
         }
 
         // Endgame duplicates other than displacements add requests, which draw
@@ -882,10 +886,9 @@ public:
         {
         }
 
-        // a block that straddles two pieces is wanted if either is
         [[nodiscard]] bool is_block_wanted(tr_block_index_t const block) const noexcept override
         {
-            return tor_.piece_is_wanted(tor_.block_loc(block).piece) || tor_.piece_is_wanted(tor_.block_last_loc(block).piece);
+            return tor_.is_block_wanted(block);
         }
 
     private:

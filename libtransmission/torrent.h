@@ -317,6 +317,12 @@ struct tr_torrent {
         return completion_.size_when_done();
     }
 
+    // O(1) after its first call, unlike left_until_done(); see tr_completion.
+    [[nodiscard]] size_t count_missing_wanted_blocks() const
+    {
+        return completion_.count_missing_wanted_blocks();
+    }
+
     [[nodiscard]] constexpr auto has_metainfo() const noexcept
     {
         return completion_.has_metainfo();
@@ -439,6 +445,12 @@ struct tr_torrent {
     [[nodiscard]] bool piece_is_wanted(tr_piece_index_t piece) const
     {
         return files_wanted_.piece_wanted(piece);
+    }
+
+    // a block that straddles two pieces is wanted if either is
+    [[nodiscard]] bool is_block_wanted(tr_block_index_t const block) const
+    {
+        return piece_is_wanted(block_loc(block).piece) || piece_is_wanted(block_last_loc(block).piece);
     }
 
     [[nodiscard]] constexpr bool file_is_wanted(tr_file_index_t file) const
