@@ -142,15 +142,12 @@ struct tr_sys_path_capacity {
 /**
  * @brief Portability wrapper for `access()`.
  *
- * @param[in]  path  Path to file or directory.
- * @param[out] error Pointer to error object. Optional, pass `nullptr` if you
- *                   are not interested in error details.
+ * @param[in] path Path to file or directory.
  *
- * @return `True` if path exists, `false` otherwise. Note that `false` will also
- *         be returned in case of error; if you need to distinguish the two,
- *         check if `error` is `nullptr` afterwards.
+ * @return `True` if path exists, `false` if it does not or if the check
+ *         itself failed. `tr_sys_path_get_info()` tells the two apart.
  */
-[[nodiscard]] bool tr_sys_path_exists(std::string_view path, tr_error* error = nullptr);
+[[nodiscard]] bool tr_sys_path_exists(std::string_view path);
 
 /**
  * @brief Check whether path is relative.

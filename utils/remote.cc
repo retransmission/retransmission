@@ -32,7 +32,6 @@
 #include <libtransmission/crypto-utils.h>
 #include <libtransmission/env.h>
 #include <libtransmission/file-utils.h>
-#include <libtransmission/file.h>
 #include <libtransmission/macros.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/rpcimpl.h>
@@ -1076,7 +1075,7 @@ enum : uint8_t {
 
 [[nodiscard]] std::string get_encoded_metainfo(std::string_view const filename)
 {
-    if (auto contents = std::vector<char>{}; tr_sys_path_exists(filename) && tr_file_read(filename, contents)) {
+    if (auto contents = std::vector<char>{}; tr_file_read_optional(filename, contents)) {
         return tr_base64_encode({ std::data(contents), std::size(contents) });
     }
 

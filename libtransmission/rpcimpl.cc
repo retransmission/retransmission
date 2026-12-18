@@ -614,28 +614,31 @@ namespace make_torrent_field_helpers
 void add_known_peer_keys(tr_variant::Map& peer_map, tr_known_peer_stat const& known)
 {
     peer_map.try_emplace(TR_KEY_canonical_priority, known.canonical_priority);
+    peer_map.try_emplace(TR_KEY_is_blocklisted, known.is_blocklisted);
+    peer_map.try_emplace(TR_KEY_is_connected, known.is_connected);
+    peer_map.try_emplace(TR_KEY_is_connecting, known.is_connecting);
+    peer_map.try_emplace(TR_KEY_is_seed, tr::serializer::to_variant(known.is_seed));
+    peer_map.try_emplace(TR_KEY_is_upload_only, tr::serializer::to_variant(known.is_upload_only));
+    peer_map.try_emplace(TR_KEY_prefers_encryption, tr::serializer::to_variant(known.prefers_encryption));
+    peer_map.try_emplace(TR_KEY_supports_utp, tr::serializer::to_variant(known.supports_utp));
+
+    // Undocumented fields, they may be modified at any time.
     peer_map.try_emplace(TR_KEY_connection_changed_time, known.connection_changed_time);
     peer_map.try_emplace(TR_KEY_from_best, tr_variant::unmanaged_string(peer_from_name(known.from_best)));
     peer_map.try_emplace(TR_KEY_from_first, tr_variant::unmanaged_string(peer_from_name(known.from_first)));
     peer_map.try_emplace(TR_KEY_fruitless_count, known.fruitless_count);
     peer_map.try_emplace(TR_KEY_holepunch_attempts, known.holepunch_attempts);
     peer_map.try_emplace(TR_KEY_is_banned, known.is_banned);
-    peer_map.try_emplace(TR_KEY_is_blocklisted, known.is_blocklisted);
     peer_map.try_emplace(TR_KEY_is_connectable, tr::serializer::to_variant(known.is_connectable));
-    peer_map.try_emplace(TR_KEY_is_connected, known.is_connected);
-    peer_map.try_emplace(TR_KEY_is_connecting, known.is_connecting);
     peer_map.try_emplace(TR_KEY_is_inactive, known.is_inactive);
-    peer_map.try_emplace(TR_KEY_is_seed, tr::serializer::to_variant(known.is_seed));
-    peer_map.try_emplace(TR_KEY_is_upload_only, tr::serializer::to_variant(known.is_upload_only));
     peer_map.try_emplace(TR_KEY_last_attempt_time, known.last_attempt_time);
     peer_map.try_emplace(TR_KEY_last_piece_data_time, known.last_piece_data_time);
     peer_map.try_emplace(TR_KEY_next_attempt_time, known.next_attempt_time);
-    peer_map.try_emplace(TR_KEY_prefers_encryption, tr::serializer::to_variant(known.prefers_encryption));
-    peer_map.try_emplace(TR_KEY_supports_utp, tr::serializer::to_variant(known.supports_utp));
 }
 
 void add_transport_keys(tr_variant::Map& peer_map, tr_peer_transport_stat const& transport)
 {
+    // Undocumented fields, they may be modified at any time.
     peer_map.try_emplace(TR_KEY_congestion_window, tr::serializer::to_variant(transport.congestion_window));
     peer_map.try_emplace(TR_KEY_icmp_too_big, tr::serializer::to_variant(transport.icmp_too_big));
     peer_map.try_emplace(TR_KEY_max_payload_per_packet, tr::serializer::to_variant(transport.max_payload_per_packet));

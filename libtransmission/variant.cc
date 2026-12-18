@@ -15,7 +15,6 @@
 
 #include "libtransmission/api-compat.h"
 #include "libtransmission/error.h"
-#include "libtransmission/file.h"
 #include "libtransmission/file-utils.h"
 #include "libtransmission/log.h"
 #include "libtransmission/tr-assert.h"
@@ -87,12 +86,24 @@ std::optional<tr_variant> tr_variant_serde::parse(std::string_view input)
     return type_ == Type::Json ? parse_json(input) : parse_benc(input);
 }
 
-[[nodiscard]] std::optional<tr_variant> tr_variant_serde::parse_file(std::string_view filename)
+std::optional<tr_variant> tr_variant_serde::parse_file(std::string_view const filename)
 {
-    TR_ASSERT_MSG(!parse_inplace_, "not supported in parse_file()");
-    parse_inplace_ = false;
+    return read_and_parse(filename, false);
+}
 
-    if (auto buf = std::vector<char>{}; tr_file_read(filename, buf, &error_)) {
+std::optional<tr_variant> tr_variant_serde::parse_file_optional(std::string_view const filename)
+{
+    return read_and_parse(filename, true);
+}
+
+std::optional<tr_variant> tr_variant_serde::read_and_parse(std::string_view const filename, bool const optional)
+{
+    TR_ASSERT_MSG(!parse_inplace_, "inplace() is not supported when parsing files");
+    parse_inplace_ = false;
+    error_ = {};
+
+    auto buf = std::vector<char>{};
+    if (optional ? tr_file_read_optional(filename, buf, &error_) : tr_file_read(filename, buf, &error_)) {
         return parse(buf);
     }
 
@@ -124,12 +135,10 @@ namespace tr::settings
 
 Settings load(std::string_view filename)
 {
-    if (tr_sys_path_exists(filename)) {
-        if (auto var = tr_variant_serde::json().parse_file(filename)) {
-            if (auto* settings = var->get_if<tr_variant::Map>()) {
-                tr::api_compat::convert_incoming_data(*settings);
-                return std::move(*settings);
-            }
+    if (auto var = tr_variant_serde::json().parse_file_optional(filename)) {
+        if (auto* settings = var->get_if<tr_variant::Map>()) {
+            tr::api_compat::convert_incoming_data(*settings);
+            return std::move(*settings);
         }
     }
 
