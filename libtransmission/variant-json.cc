@@ -7,24 +7,16 @@
 #include <cstddef> // size_t
 #include <cstdint> // int64_t, uint64_t
 #include <expected>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include <fmt/format.h>
 
 #include <small/vector.hpp>
-
-#include <rapidjson/encodedstream.h>
-#include <rapidjson/encodings.h>
-#include <rapidjson/error/en.h>
-#include <rapidjson/memorystream.h>
-#include <rapidjson/prettywriter.h>
-#include <rapidjson/reader.h>
-#include <rapidjson/writer.h>
 
 #include <yyjson.h>
 
@@ -33,6 +25,7 @@
 #include "libtransmission/error.h"
 #include "libtransmission/quark.h"
 #include "libtransmission/string-utils.h"
+#include "libtransmission/tr-assert.h"
 #include "libtransmission/utils.h"
 #include "libtransmission/variant-common.h"
 #include "libtransmission/variant.h"
@@ -210,98 +203,111 @@ namespace
 {
 namespace to_string_helpers
 {
-// implements RapidJSON's write-only stream concept using fmt::memory_buffer.
-// See <rapidjson/stream.h> for details.
-struct FmtOutputStream {
-    using Ch = char;
+struct ToMutDoc {
+    yyjson_mut_doc* doc;
 
-    void Put(Ch const ch)
+    yyjson_mut_val* operator()(std::monostate /*unused*/) const
     {
-        buf_.push_back(ch);
+        std::unreachable();
     }
 
-    void Flush()
+    yyjson_mut_val* operator()(std::nullptr_t) const
     {
+        return yyjson_mut_null(doc);
     }
 
-    [[nodiscard]] std::string to_string() const
+    yyjson_mut_val* operator()(bool const val) const
     {
-        return fmt::to_string(buf_);
+        return yyjson_mut_bool(doc, val);
     }
 
-private:
-    fmt::memory_buffer buf_;
-};
-
-template<typename WriterT>
-struct JsonWriter {
-    WriterT& writer;
-
-    void operator()(std::monostate /*unused*/) const
+    yyjson_mut_val* operator()(int64_t const val) const
     {
+        return yyjson_mut_sint(doc, val);
     }
 
-    void operator()(std::nullptr_t) const
+    yyjson_mut_val* operator()(double const val) const
     {
-        writer.Null();
+        return yyjson_mut_real(doc, val);
     }
 
-    void operator()(bool const val) const
+    yyjson_mut_val* operator()(std::string_view const val) const
     {
-        writer.Bool(val);
+        auto const utf8 = tr_strv_to_utf8_string(val);
+        return yyjson_mut_strncpy(doc, utf8.data(), utf8.size());
     }
 
-    void operator()(int64_t const val) const
+    yyjson_mut_val* operator()(tr_variant::Vector const& val) const
     {
-        writer.Int64(val);
-    }
-
-    void operator()(double const val) const
-    {
-        writer.Double(val);
-    }
-
-    void operator()(std::string_view const val) const
-    {
-        writer.String(tr_strv_to_utf8_string(val));
-    }
-
-    void operator()(tr_variant::Vector const& val) const
-    {
-        writer.StartArray();
+        auto* const arr = yyjson_mut_arr(doc);
         for (auto const& child : val) {
-            child.visit(*this);
+            auto* const v = child.visit(*this);
+            yyjson_mut_arr_append(arr, v);
         }
-        writer.EndArray();
+        return arr;
     }
 
-    void operator()(tr_variant::Map const& val) const
+    yyjson_mut_val* operator()(tr_variant::Map const& val) const
     {
-        writer.StartObject();
+        auto* const obj = yyjson_mut_obj(doc);
         for (auto const& [key, child] : tr::variant::detail::sorted_entries(val)) {
-            writer.Key(tr_strv_to_utf8_string(key));
-            child->visit(*this);
+            auto* const k = yyjson_mut_strn(doc, key.data(), key.size());
+            auto* const v = child->visit(*this);
+            yyjson_mut_obj_add(obj, k, v);
         }
-        writer.EndObject();
+        return obj;
     }
 };
 
-template<typename WriterT>
-[[nodiscard]] std::string to_json(tr_variant const& var)
+void* clear_and_resize_str(void* const vstr, size_t const size)
 {
-    auto buf = FmtOutputStream{};
-    auto writer = WriterT{ buf };
-    var.visit(JsonWriter<WriterT>{ writer });
-    return buf.to_string();
+    auto* const str = static_cast<std::string*>(vstr);
+    str->clear();
+    str->resize(size);
+    return str->data();
 }
 
+void* resize_str(void* const vstr, void* const /*ptr*/, size_t /*old_size*/, size_t const size)
+{
+    auto* const str = static_cast<std::string*>(vstr);
+    str->resize(size);
+    return str->data();
+}
+
+void clear_str(void* const vstr, void* const /*ptr*/)
+{
+    static_cast<std::string*>(vstr)->clear();
+}
 } // namespace to_string_helpers
 } // namespace
 
 std::string tr_variant_serde::to_json_string(tr_variant const& var) const
 {
     using namespace to_string_helpers;
-    using Out = FmtOutputStream;
 
-    return compact_ ? to_json<rapidjson::Writer<Out>>(var) : to_json<rapidjson::PrettyWriter<Out>>(var);
+    auto* const doc = yyjson_mut_doc_new(nullptr);
+    auto const doc_ptr = std::unique_ptr<yyjson_mut_doc, decltype(&yyjson_mut_doc_free)>{ doc, yyjson_mut_doc_free };
+
+    auto* const root = var.visit(ToMutDoc{ doc });
+    yyjson_mut_doc_set_root(doc, root);
+
+    auto ret = std::string{};
+    auto const alc = yyjson_alc{
+        .malloc = &clear_and_resize_str,
+        .realloc = &resize_str,
+        .free = &clear_str,
+        .ctx = &ret,
+    };
+    auto len = size_t{};
+    auto err = yyjson_write_err{};
+    [[maybe_unused]] auto const ptr = yyjson_mut_write_opts(
+        doc,
+        compact_ ? YYJSON_WRITE_NOFLAG : YYJSON_WRITE_PRETTY,
+        &alc,
+        &len,
+        &err);
+    TR_ASSERT(ptr != nullptr);
+    ret.resize(len);
+
+    return ret;
 }
