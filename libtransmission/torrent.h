@@ -376,6 +376,14 @@ struct tr_torrent {
         return std::size(blocks_pending_write_) + std::size(blocks_awaiting_hash_);
     }
 
+    // count_pending_blocks() in wanted pieces, by is_block_wanted(). A block
+    // of a piece deselected while it was pending is in no left count.
+    // Recounted on a file selection change.
+    [[nodiscard]] constexpr size_t count_pending_wanted_blocks() const noexcept
+    {
+        return n_pending_wanted_blocks_;
+    }
+
     [[nodiscard]] auto has_blocks(tr_block_span_t span) const
     {
         return completion_.has_blocks(span);
@@ -1376,6 +1384,12 @@ private:
 
     void set_has_piece(tr_piece_index_t piece, bool has);
 
+    // Keep n_pending_wanted_blocks_ in step as a block joins or leaves
+    // blocks_pending_write_ or blocks_awaiting_hash_.
+    void on_pending_block_added(tr_block_index_t block);
+    void on_pending_block_removed(tr_block_index_t block);
+    void recount_pending_wanted_blocks();
+
     constexpr void bump_date_changed(time_t when)
     {
         date_changed_ = std::max(date_changed_, when);
@@ -1493,6 +1507,9 @@ private:
     // completion_ counts them once no piece they belong to is being
     // hashed, so it never counts a piece that might be bad.
     small::set<tr_block_index_t> blocks_awaiting_hash_;
+
+    // count_pending_wanted_blocks()
+    size_t n_pending_wanted_blocks_ = 0U;
 
     // Which version of a piece each hash is checking. An entry lives until
     // its hash's result arrives or the piece loses a block. While a verify

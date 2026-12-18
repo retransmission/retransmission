@@ -723,6 +723,9 @@ void tr_peerMgrFree(tr_peerMgr const* manager);
 // webseeds' requests. A full scan, for tests.
 [[nodiscard]] bool tr_peerMgrRequesterCountsMatch(tr_torrent const* tor);
 
+// Whether `tor`'s swarm counts as in endgame. For tests.
+[[nodiscard]] bool tr_peerMgrIsEndgame(tr_torrent const* tor);
+
 // Give every downloading peer a chance to request more blocks.
 void tr_peerMgrRefillRequests(tr_peerMgr* manager);
 

@@ -1972,6 +1972,38 @@ TEST_F(TorrentDiskIoTest, blockSharedWithAFailedPieceIsDownloadedAgain)
     });
 }
 
+TEST_F(TorrentDiskIoTest, pendingWriteInADeselectedPieceDoesNotStartEndgame)
+{
+    // two files of one block each, nothing on disk
+    auto* const tor = zeroPiecesTorrentInit("deselected-pending", TrBlockSize, 2U, { TrBlockSize, TrBlockSize });
+    ASSERT_NE(nullptr, tor);
+    startTorrent(tor);
+
+    blockingRunInSessionThread([this, tor] {
+        // block 1, all of file 1, waits for its write
+        tor->save_block(1U, zeroBlock(tor, 1U));
+        EXPECT_EQ(1U, tor->count_pending_wanted_blocks());
+        EXPECT_FALSE(tr_peerMgrIsEndgame(tor));
+
+        // File 1 is deselected while its write is pending. Block 0, the only
+        // one still needed, is requested from nobody, so this isn't endgame.
+        auto const file = tr_file_index_t{ 1U };
+        tor->set_files_wanted(std::span{ &file, 1U }, false);
+        EXPECT_EQ(1U, tor->count_pending_blocks());
+        EXPECT_EQ(0U, tor->count_pending_wanted_blocks());
+        EXPECT_EQ(1U, tor->count_missing_wanted_blocks());
+        EXPECT_FALSE(tr_peerMgrIsEndgame(tor));
+
+        // reselected, the pending block counts again
+        tor->set_files_wanted(std::span{ &file, 1U }, true);
+        EXPECT_EQ(1U, tor->count_pending_wanted_blocks());
+
+        // written, and maybe hashed, it leaves both counts alike
+        pump();
+        EXPECT_EQ(tor->count_pending_blocks(), tor->count_pending_wanted_blocks());
+    });
+}
+
 TEST_F(TorrentDiskIoTest, blockArrivingDuringVerificationIsRefused)
 {
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
