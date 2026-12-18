@@ -138,6 +138,22 @@ protected:
         }
     };
 
+    // which blocks BlockRequesterCounts counts as wanted; all of them at first
+    struct MockWanted final : public BlockRequesterCounts::Wanted {
+        explicit MockWanted(tr_block_index_t const block_count)
+            : wanted_{ block_count }
+        {
+            wanted_.set_has_all();
+        }
+
+        [[nodiscard]] bool is_block_wanted(tr_block_index_t const block) const noexcept override
+        {
+            return wanted_.test(block);
+        }
+
+        tr_bitfield wanted_;
+    };
+
     static auto constexpr PeerHasAllPieces = [](tr_piece_index_t) {
         return true;
     };
@@ -930,12 +946,52 @@ TEST_F(PeerMgrWishlistTest, blockRequesterCountsHoldStorageOnlyWhileDownloading)
     EXPECT_EQ(0U, counts.storage_size());
 }
 
+TEST_F(PeerMgrWishlistTest, blockRequesterCountsLeaveOutDeselectedBlocks)
+{
+    static auto constexpr BlockCount = tr_block_index_t{ 8 };
+
+    auto wanted = MockWanted{ BlockCount };
+    auto counts = BlockRequesterCounts{ &wanted };
+    auto requests = tr_bitfield{ BlockCount };
+
+    // two blocks left, one of them requested: not every wanted block is covered
+    counts.on_requested(requests, { .begin = 6, .end = 7 });
+    requests.set(6);
+    EXPECT_EQ(1U, counts.requested_wanted_block_count());
+
+    // a request for a piece deselected while in flight covers nothing we need,
+    // so it must not make the remaining wanted block look requested
+    counts.on_requested(requests, { .begin = 0, .end = 1 });
+    requests.set(0);
+    wanted.wanted_.unset_span(0, 4);
+    counts.on_wanted_changed();
+    EXPECT_EQ(2U, counts.requested_block_count());
+    EXPECT_EQ(1U, counts.requested_wanted_block_count());
+
+    // requests in a deselected piece come and go without counting
+    counts.on_requested(requests, { .begin = 1, .end = 3 });
+    requests.set_span(1, 3);
+    EXPECT_EQ(1U, counts.requested_wanted_block_count());
+    counts.on_released(0);
+    requests.unset(0);
+    EXPECT_EQ(1U, counts.requested_wanted_block_count());
+
+    // reselected, they count again
+    wanted.wanted_.set_span(0, 4);
+    counts.on_wanted_changed();
+    EXPECT_EQ(3U, counts.requested_wanted_block_count());
+
+    counts.remove(requests);
+    EXPECT_EQ(0U, counts.requested_wanted_block_count());
+}
+
 TEST_F(PeerMgrWishlistTest, blockRequesterCountsMatchBitfieldsThroughRandomChanges)
 {
     static auto constexpr BlockCount = tr_block_index_t{ 64 };
     static auto constexpr RequesterCount = size_t{ 4 };
 
-    auto counts = BlockRequesterCounts{};
+    auto wanted = MockWanted{ BlockCount };
+    auto counts = BlockRequesterCounts{ &wanted };
     auto requests = std::vector<tr_bitfield>(RequesterCount, tr_bitfield{ BlockCount });
     auto is_counted = std::vector<bool>(RequesterCount, true);
 
@@ -945,7 +1001,13 @@ TEST_F(PeerMgrWishlistTest, blockRequesterCountsMatchBitfieldsThroughRandomChang
     for (auto iteration = size_t{}; iteration < 2000U; ++iteration) {
         auto const requester = random() % RequesterCount;
         auto& bits = requests[requester];
-        if (random() % 10U == 0U) {
+        if (random() % 20U == 0U) {
+            // a file selection change
+            auto const begin = static_cast<tr_block_index_t>(random() % BlockCount);
+            auto const end = std::min(BlockCount, begin + 1U + static_cast<tr_block_index_t>(random() % 16U));
+            wanted.wanted_.set_span(begin, end, random() % 2U == 0U);
+            counts.on_wanted_changed();
+        } else if (random() % 10U == 0U) {
             // a requester leaves or rejoins
             if (is_counted[requester]) {
                 counts.remove(bits);
@@ -970,6 +1032,7 @@ TEST_F(PeerMgrWishlistTest, blockRequesterCountsMatchBitfieldsThroughRandomChang
         }
 
         auto n_requested = size_t{};
+        auto n_requested_wanted = size_t{};
         for (auto block = tr_block_index_t{}; block < BlockCount; ++block) {
             auto expected = size_t{};
             for (size_t i = 0; i < RequesterCount; ++i) {
@@ -977,8 +1040,10 @@ TEST_F(PeerMgrWishlistTest, blockRequesterCountsMatchBitfieldsThroughRandomChang
             }
             ASSERT_EQ(expected, counts.count(block)) << iteration << ' ' << block;
             n_requested += expected > 0U ? 1U : 0U;
+            n_requested_wanted += expected > 0U && wanted.wanted_.test(block) ? 1U : 0U;
         }
         ASSERT_EQ(n_requested, counts.requested_block_count()) << iteration;
+        ASSERT_EQ(n_requested_wanted, counts.requested_wanted_block_count()) << iteration;
     }
 }
 
