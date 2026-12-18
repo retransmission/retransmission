@@ -313,7 +313,6 @@ target_link_libraries(${TR_NAME}
         ${LIBM_LIBRARY}
         ${LIBQUOTA_LIBRARY}
         ${TR_NETWORK_LIBRARIES}
-        RapidJSON
         simdutf::simdutf
         wildmat
         transmission::yyjson

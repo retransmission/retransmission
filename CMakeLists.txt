@@ -327,8 +327,6 @@ set(CMAKE_FOLDER "${TR_THIRD_PARTY_DIR_NAME}")
 
 set(SOURCE_ICONS_DIR "${PROJECT_SOURCE_DIR}/icons")
 
-find_package(RapidJSON)
-
 find_package(Threads)
 find_package(PkgConfig QUIET)
 
