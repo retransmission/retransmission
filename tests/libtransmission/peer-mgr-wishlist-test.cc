@@ -904,6 +904,50 @@ TEST_F(PeerMgrWishlistTest, blockRequesterCountsFollowActiveRequests)
     EXPECT_EQ(0U, counts.count(BlockCount * 2U));
 }
 
+TEST_F(PeerMgrWishlistTest, blockRequesterCountsHoldStorageOnlyWhileDownloading)
+{
+    static auto constexpr BlockCount = tr_block_index_t{ 8 };
+
+    auto counts = BlockRequesterCounts{};
+    auto requests = tr_bitfield{ BlockCount };
+
+    // a peer joining a torrent we only seed allocates nothing
+    counts.add(requests);
+    counts.on_requested(requests, { .begin = 3, .end = 3 });
+    EXPECT_EQ(0U, counts.storage_size());
+
+    // the first real request does
+    counts.on_requested(requests, { .begin = 2, .end = 4 });
+    requests.set_span(2, 4);
+    EXPECT_LE(4U, counts.storage_size());
+
+    // the torrent stops downloading with requests still in flight...
+    counts.release_when_idle();
+    EXPECT_EQ(1U, counts.count(2));
+    counts.on_released(2);
+    requests.unset(2);
+    EXPECT_EQ(1U, counts.count(3));
+
+    // ...so the storage goes with the last of them
+    counts.remove(requests);
+    requests.set_has_none();
+    EXPECT_EQ(0U, counts.storage_size());
+    EXPECT_EQ(0U, counts.requested_block_count());
+    EXPECT_EQ(0U, counts.count(3));
+
+    // downloading again allocates it again, and keeps it between requests
+    counts.on_requested(requests, { .begin = 0, .end = 1 });
+    requests.set(0);
+    EXPECT_EQ(1U, counts.count(0));
+    counts.on_released(0);
+    requests.unset(0);
+    EXPECT_NE(0U, counts.storage_size());
+
+    // with nothing in flight, it goes at once
+    counts.release_when_idle();
+    EXPECT_EQ(0U, counts.storage_size());
+}
+
 TEST_F(PeerMgrWishlistTest, blockRequesterCountsMatchBitfieldsThroughRandomChanges)
 {
     static auto constexpr BlockCount = tr_block_index_t{ 64 };

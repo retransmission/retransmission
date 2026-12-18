@@ -1013,6 +1013,7 @@ private:
         is_running = false;
         remove_all_peers();
         wishlist_controller.reset();
+        release_requester_counts_when_idle();
         introducer_store_ = {}; // frees it; peers' PEX refills it after a restart
         for (auto& [sockaddr, peer_info] : connectable_pool) {
             peer_info->destroy_handshake();
@@ -1051,6 +1052,16 @@ private:
     {
         std::ranges::for_each(peers, [](auto const& peer) { peer->set_interested(false); });
         wishlist_controller.reset(); // the next request builds another
+        release_requester_counts_when_idle();
+    }
+
+    // A torrent that is not downloading has no use for a count per block.
+    // Requests may still be in flight, e.g. a webseed's, so the storage
+    // goes once the last of them does.
+    void release_requester_counts_when_idle() noexcept
+    {
+        peer_requesters.release_when_idle();
+        webseed_requesters.release_when_idle();
     }
 
     void on_swarm_is_all_upload_only()

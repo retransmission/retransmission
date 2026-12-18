@@ -45,14 +45,22 @@ public:
         return n_requested_blocks_;
     }
 
+    // Blocks the storage holds a count for. None until the first request,
+    // so a torrent that never downloads never allocates any.
+    [[nodiscard]] constexpr size_t storage_size() const noexcept
+    {
+        return std::size(counts_);
+    }
+
     // `before` is the requester's bitfield before `span` was set; only the
     // bits that change are counted.
     void on_requested(tr_bitfield const& before, tr_block_span_t const span)
     {
-        if (std::size(counts_) < span.end) {
-            counts_.resize(span.end);
+        if (span.begin >= span.end) {
+            return;
         }
 
+        make_room(span.end);
         for (auto block = span.begin; block < span.end; ++block) {
             if (!before.test(block)) {
                 increment(block);
@@ -64,15 +72,18 @@ public:
     void on_released(tr_block_index_t const block) noexcept
     {
         decrement(block);
+        maybe_release();
     }
 
     // a requester and all its current requests join...
     void add(tr_bitfield const& requests)
     {
-        if (std::size(counts_) < requests.size()) {
-            counts_.resize(requests.size());
+        // most join with none, e.g. every peer of a torrent we seed
+        if (requests.has_none()) {
+            return;
         }
 
+        make_room(requests.size());
         for_each_request(requests, [this](tr_block_index_t const block) { increment(block); });
     }
 
@@ -80,6 +91,16 @@ public:
     void remove(tr_bitfield const& requests) noexcept
     {
         for_each_request(requests, [this](tr_block_index_t const block) { decrement(block); });
+        maybe_release();
+    }
+
+    // We stopped downloading, so free the storage once no block has a
+    // requester: now, or when the last request in flight is released.
+    // The next request allocates it again.
+    void release_when_idle() noexcept
+    {
+        release_when_idle_ = true;
+        maybe_release();
     }
 
 private:
@@ -92,6 +113,22 @@ private:
                 func(block);
                 --n_left;
             }
+        }
+    }
+
+    // a new request means we are downloading again, so keep the storage
+    void make_room(size_t const n_blocks)
+    {
+        release_when_idle_ = false;
+        if (std::size(counts_) < n_blocks) {
+            counts_.resize(n_blocks);
+        }
+    }
+
+    void maybe_release() noexcept
+    {
+        if (release_when_idle_ && n_requested_blocks_ == 0U && !std::empty(counts_)) {
+            std::vector<uint8_t>{}.swap(counts_); // unlike clear(), frees the storage
         }
     }
 
@@ -123,6 +160,7 @@ private:
 
     std::vector<uint8_t> counts_;
     size_t n_requested_blocks_ = 0U;
+    bool release_when_idle_ = false;
 };
 
 /**
