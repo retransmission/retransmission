@@ -109,9 +109,15 @@ void StatsDialog::Impl::dialogResponse(int response)
         w->set_secondary_text(
             _("These statistics are for your information only. "
               "Resetting them doesn't affect the statistics logged by your BitTorrent trackers."));
-        w->signal_response().connect([this, w](int inner_response) mutable {
+
+        // The prompt asks about this session's statistics only. The response handler owns the connection,
+        // so it lasts as long as the prompt.
+        auto const stopped_tag = std::make_shared<sigslot::scoped_connection>(
+            core_.stopped.connect_scoped([prompt = w.get()] { prompt->response(TR_GTK_RESPONSE_TYPE(CANCEL)); }));
+
+        w->signal_response().connect([&core = core_, w, stopped_tag](int inner_response) mutable {
             if (inner_response == TR_RESPONSE_RESET) {
-                core_.reset_session_stats();
+                core.reset_session_stats();
             }
             w.reset();
         });

@@ -20,6 +20,7 @@
 #include <libtransmission/benc.h>
 #include <libtransmission/crypto-utils.h> // tr_rand_buffer(), tr_rand_int()
 #include <libtransmission/error.h>
+#include <libtransmission/file-utils.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/tr-strbuf.h>
 #include <libtransmission/variant.h>
@@ -968,4 +969,29 @@ TEST_F(VariantTest, serdeFileOpsIgnoreAnEarlierError)
     EXPECT_TRUE(serde.to_file(tr_variant{ 1 }, filename)) << serde.error_;
     EXPECT_FALSE(serde.parse_file(missing));
     EXPECT_TRUE(serde.parse_file(filename)) << serde.error_;
+}
+
+TEST_F(VariantTest, serdeParseFileOptional)
+{
+    auto const sandbox = tr::test::Sandbox{};
+    auto const missing = tr_pathbuf{ sandbox.path(), "/missing.json"sv };
+    auto const filename = tr_pathbuf{ sandbox.path(), "/test.json"sv };
+    auto serde = tr_variant_serde::json();
+
+    // a missing file is not an error, and clears an earlier one
+    EXPECT_FALSE(serde.parse_file(missing));
+    EXPECT_TRUE(serde.error_);
+    EXPECT_FALSE(serde.parse_file_optional(missing));
+    EXPECT_FALSE(serde.error_) << serde.error_;
+
+    // a file that exists is parsed
+    EXPECT_TRUE(serde.to_file(tr_variant{ 1 }, filename)) << serde.error_;
+    auto const var = serde.parse_file_optional(filename);
+    ASSERT_TRUE(var) << serde.error_;
+    EXPECT_EQ(1, var->value_if<int64_t>());
+
+    // a file that exists but can't be parsed is an error
+    EXPECT_TRUE(tr_file_save(filename.sv(), "{"sv));
+    EXPECT_FALSE(serde.parse_file_optional(filename));
+    EXPECT_TRUE(serde.error_);
 }

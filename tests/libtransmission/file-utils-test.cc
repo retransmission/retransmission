@@ -3,6 +3,7 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -47,4 +48,41 @@ TEST_F(UtilsTest, saveFile)
     EXPECT_FALSE(tr_file_save(filename.sv(), contents, &error));
     ASSERT_TRUE(error);
     EXPECT_NE(0, error.code());
+}
+
+TEST_F(UtilsTest, readFileOptional)
+{
+    auto const sandbox = tr::test::Sandbox{};
+    auto buf = std::vector<char>{};
+    auto error = tr_error{};
+
+    // a missing file is not an error
+    auto const missing = tr_pathbuf{ sandbox.path(), "/missing.txt"sv };
+    EXPECT_FALSE(tr_file_read_optional(missing, buf, &error));
+    EXPECT_FALSE(error) << error;
+
+    // ...but it is for tr_file_read()
+    EXPECT_FALSE(tr_file_read(missing, buf, &error));
+    EXPECT_TRUE(error.is_enoent()) << error;
+    error = {};
+
+    // a file that exists is read
+    auto const present = tr_pathbuf{ sandbox.path(), "/present.txt"sv };
+    auto constexpr Contents = "these are the contents"sv;
+    ASSERT_TRUE(tr_file_save(present.sv(), Contents, &error)) << error;
+    EXPECT_TRUE(tr_file_read_optional(present, buf, &error));
+    EXPECT_FALSE(error) << error;
+    EXPECT_EQ(Contents, (std::string_view{ std::data(buf), std::size(buf) }));
+
+    // other paths that name no file aren't errors either
+    auto const under_a_file = tr_pathbuf{ present, "/child.txt"sv };
+    EXPECT_FALSE(tr_file_read_optional(under_a_file, buf, &error));
+    EXPECT_FALSE(error) << error;
+    auto const overlong = tr_pathbuf{ sandbox.path(), "/"sv, std::string(300U, 'x') };
+    EXPECT_FALSE(tr_file_read_optional(overlong, buf, &error));
+    EXPECT_FALSE(error) << error;
+
+    // a path that exists but cannot be read is an error
+    EXPECT_FALSE(tr_file_read_optional(sandbox.path(), buf, &error));
+    EXPECT_TRUE(error);
 }

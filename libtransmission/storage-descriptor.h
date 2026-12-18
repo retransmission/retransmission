@@ -9,6 +9,7 @@
 #error only libtransmission should #include this header.
 #endif
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -18,6 +19,7 @@
 #include "libtransmission/bitfield.h"
 #include "libtransmission/block-info.h"
 #include "libtransmission/file-piece-map.h"
+#include "libtransmission/shared-string.h"
 #include "libtransmission/torrent-files.h"
 #include "libtransmission/types.h"
 
@@ -44,8 +46,8 @@ struct StorageDescriptor {
     tr_torrent_id_t id = {};
 
     tr_block_info block_info;
-    tr_torrent_files files;
-    tr_file_piece_map fpm;
+    std::shared_ptr<tr_torrent_files const> files = tr_torrent_files::empty_shared();
+    std::shared_ptr<tr_file_piece_map const> fpm = tr_file_piece_map::empty_shared();
 
     // Only wanted files get preallocated when they're created.
     tr_bitfield files_wanted{ 0 };
@@ -53,11 +55,11 @@ struct StorageDescriptor {
     // The torrent name, for log messages.
     std::string name;
 
-    std::string download_dir;
-    std::string incomplete_dir;
+    tr::shared_string download_dir;
+    tr::shared_string incomplete_dir;
 
     // Where new files are created. One of the two dirs above.
-    std::string current_dir;
+    tr::shared_string current_dir;
 
     tr_file_preallocation preallocation = tr_file_preallocation::None;
 
@@ -67,7 +69,7 @@ struct StorageDescriptor {
     // Where the files may live. The views refer to this descriptor.
     [[nodiscard]] auto search_paths() const
     {
-        return tr::search_paths(download_dir, incomplete_dir);
+        return tr::search_paths(download_dir.sv(), incomplete_dir.sv());
     }
 
     // Where the file lives on disk. Looks under search_paths(), with and

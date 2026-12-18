@@ -5,10 +5,12 @@
 
 #include <algorithm>
 #include <cctype> // for isalpha()
+#include <climits> // INT_MAX
+#include <cstddef> // std::ptrdiff_t
 #include <cstring>
 #include <ctime>
 #include <functional>
-#include <iterator> // for std::back_inserter
+#include <iterator> // for std::distance
 #include <optional>
 #include <ranges>
 #include <string>
@@ -24,6 +26,7 @@
 #include "libtransmission/file.h"
 #include "libtransmission/string-utils.h"
 #include "libtransmission/tr-assert.h"
+#include "libtransmission/tr-strbuf.h"
 #include "libtransmission/types.h"
 
 using namespace std::literals;
@@ -34,6 +37,7 @@ auto constexpr NativeLocalPathPrefix = L"\\\\?\\"sv;
 auto constexpr Utf8LocalPathPrefix = R"(\\?\)"sv;
 auto constexpr NativeUncPathPrefix = L"\\\\?\\UNC\\"sv;
 auto constexpr Utf8UncPathPrefix = R"(\\?\UNC\)"sv;
+auto constexpr NativeDeviceNamespacePathPrefix = L"\\\\.\\"sv;
 auto constexpr Utf8DeviceNamespacePathPrefix = R"(\\.\)"sv;
 auto constexpr DeltaEpochInSecs = INT64_C(11644473600);
 
@@ -131,47 +135,93 @@ bool is_valid_path(std::string_view path)
     return path.find_first_of(R"(<>:"|?*)"sv) == std::string_view::npos;
 }
 
-[[nodiscard]] auto path_to_fixed_native_path(std::string_view const path)
+using wide_pathbuf = tr_strbuf<wchar_t, 1024>;
+
+/* Extending maximum path length limit up to ~32K. See "Naming Files, Paths, and Namespaces"
+   https://msdn.microsoft.com/en-us/library/windows/desktop/aa365247.aspx for more info */
+// A path with no native form comes back empty. Callers pass that on
+// unchecked: the Win32 file calls fail on an empty name.
+[[nodiscard]] wide_pathbuf path_to_native_path(std::string_view path)
 {
-    auto wide_path = tr_win32_utf8_to_native(path);
+    auto wide_path = wide_pathbuf{};
 
-    // convert '/' to '\'
-    static auto constexpr Convert = [](wchar_t wch) {
-        return wch == L'/' ? L'\\' : wch;
-    };
-    std::ranges::transform(wide_path, std::begin(wide_path), Convert);
+    auto prefix = std::wstring_view{};
+    auto is_bare_drive = false;
+    if (auto const unc_prefix = is_utf8_unc_path(path)) {
+        // UNC path: "\\server\share" -> "\\?\UNC\server\share"
+        path.remove_prefix(unc_prefix->size());
+        prefix = NativeUncPathPrefix;
+    } else if (path.starts_with(Utf8LocalPathPrefix)) {
+        // already native: "\\?\C:\dir" keeps its prefix
+        path.remove_prefix(std::size(Utf8LocalPathPrefix));
+        prefix = NativeLocalPathPrefix;
+    } else if (path.starts_with(Utf8DeviceNamespacePathPrefix)) {
+        // device path: "\\.\C:\dir" keeps its prefix
+        path.remove_prefix(std::size(Utf8DeviceNamespacePathPrefix));
+        prefix = NativeDeviceNamespacePathPrefix;
+    } else if (!tr_sys_path_is_relative(path)) {
+        // local path: "C:\dir" -> "\\?\C:\dir"
+        prefix = NativeLocalPathPrefix;
+        is_bare_drive = std::size(path) == 2U && path[1] == ':';
+    }
 
-    // squash multiple consecutive separators into one to avoid ERROR_INVALID_NAME
-    static auto constexpr Equal = [](wchar_t a, wchar_t b) {
-        return a == b && a == L'\\';
-    };
-    auto const tmp = wide_path;
-    wide_path.clear();
-    std::ranges::unique_copy(tmp, std::back_inserter(wide_path), Equal);
+    // MultiByteToWideChar() takes an int length and rejects an empty string
+    if (std::empty(path) || std::size(path) > static_cast<size_t>(INT_MAX)) {
+        return wide_path;
+    }
+
+    auto const prefix_len = std::size(prefix);
+    auto const path_len = static_cast<int>(std::size(path));
+    wide_path.resize(prefix_len + std::size(path));
+    std::ranges::copy(prefix, std::begin(wide_path));
+
+    // A UTF-8 byte sequence of length N always decodes to at most N UTF-16 code units.
+    auto const
+        wide_len = MultiByteToWideChar(CP_UTF8, 0, std::data(path), path_len, std::data(wide_path) + prefix_len, path_len);
+    if (wide_len <= 0) {
+        wide_path.clear();
+        return wide_path;
+    }
+
+    // convert '/' to '\' and squash consecutive separators to avoid ERROR_INVALID_NAME
+    auto const body_begin = std::begin(wide_path) + static_cast<std::ptrdiff_t>(prefix_len);
+    auto const body_end = body_begin + wide_len;
+    std::ranges::replace(body_begin, body_end, L'/', L'\\');
+    auto const unique_end = std::ranges::unique(body_begin, body_end, [](wchar_t const a, wchar_t const b) {
+                                return a == L'\\' && b == L'\\';
+                            }).begin();
+    wide_path.resize(static_cast<size_t>(std::distance(std::begin(wide_path), unique_end)));
+
+    // "C:" is the drive's root. Under the prefix it would name the volume
+    // device instead, which has no file attributes: "C:" -> "\\?\C:\"
+    if (is_bare_drive) {
+        wide_path.append(L'\\');
+    }
 
     return wide_path;
 }
 
-/* Extending maximum path length limit up to ~32K. See "Naming Files, Paths, and Namespaces"
-   https://msdn.microsoft.com/en-us/library/windows/desktop/aa365247.aspx for more info */
-[[nodiscard]] auto path_to_native_path(std::string_view path)
+[[nodiscard]] tr_sys_file_t open_file(
+    wide_pathbuf const& wide_path,
+    DWORD const access,
+    DWORD const disposition,
+    DWORD const flags,
+    tr_error* const error)
 {
-    if (auto const unc_prefix = is_utf8_unc_path(path)) {
-        // UNC path: "\\server\share" -> "\\?\UNC\server\share"
-        path.remove_prefix(unc_prefix->size()); // remove path's UNC prefix
-        auto wide_path = path_to_fixed_native_path(path);
-        wide_path.insert(0, NativeUncPathPrefix);
-        return wide_path;
+    auto const ret = CreateFileW(
+        wide_path.c_str(),
+        access,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr,
+        disposition,
+        flags,
+        nullptr);
+
+    if (ret == TR_BAD_SYS_FILE) {
+        set_system_error(error, GetLastError());
     }
 
-    if (!tr_sys_path_is_relative(path)) {
-        // local path: "C:" -> "\\?\C:"
-        auto wide_path = path_to_fixed_native_path(path);
-        wide_path.insert(0, NativeLocalPathPrefix);
-        return wide_path;
-    }
-
-    return path_to_fixed_native_path(path);
+    return ret;
 }
 
 [[nodiscard]] tr_sys_file_t open_file(
@@ -179,26 +229,9 @@ bool is_valid_path(std::string_view path)
     DWORD const access,
     DWORD const disposition,
     DWORD const flags,
-    tr_error* error)
+    tr_error* const error)
 {
-    tr_sys_file_t ret = TR_BAD_SYS_FILE;
-
-    if (auto const wide_path = path_to_native_path(path); !std::empty(wide_path)) {
-        ret = CreateFileW(
-            wide_path.c_str(),
-            access,
-            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-            nullptr,
-            disposition,
-            flags,
-            nullptr);
-    }
-
-    if (ret == TR_BAD_SYS_FILE) {
-        set_system_error(error, GetLastError());
-    }
-
-    return ret;
+    return open_file(path_to_native_path(path), access, disposition, flags, error);
 }
 
 [[nodiscard]] bool create_dir(
@@ -302,12 +335,14 @@ void create_temp_path(char* path_template, CallbackT const& callback, tr_error* 
 // Symlinks and junctions are links; other reparse points, such as
 // cloud-file placeholders, are not. An unreadable tag counts as a link,
 // so a junction is never followed.
-[[nodiscard]] bool is_link_reparse_point(std::wstring wide_path)
+//
+// Trims `wide_path`'s trailing separators in place.
+[[nodiscard]] bool is_link_reparse_point(wide_pathbuf& wide_path)
 {
     // https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-findfirstfilew
     // "An attempt to open a search with a trailing backslash always fails."
-    if (auto const pos = wide_path.find_last_not_of(L'\\'); pos != std::wstring::npos) {
-        wide_path.erase(pos + 1);
+    if (auto const pos = wide_path.sv().find_last_not_of(L'\\'); pos != std::wstring_view::npos) {
+        wide_path.resize(pos + 1);
     }
 
     auto data = WIN32_FIND_DATAW{};
@@ -325,10 +360,10 @@ void create_temp_path(char* path_template, CallbackT const& callback, tr_error* 
 
 std::optional<tr_sys_path_info> tr_sys_path_get_info(std::string_view const path, int const flags, tr_error* const error)
 {
-    auto const wide_path = path_to_native_path(path);
+    auto wide_path = path_to_native_path(path);
 
     auto attributes = WIN32_FILE_ATTRIBUTE_DATA{};
-    if (std::empty(wide_path) || !to_bool(GetFileAttributesExW(wide_path.c_str(), GetFileExInfoStandard, &attributes))) {
+    if (!to_bool(GetFileAttributesExW(wide_path.c_str(), GetFileExInfoStandard, &attributes))) {
         set_system_error(error, GetLastError());
         return {};
     }
@@ -352,14 +387,13 @@ std::optional<tr_sys_path_info> tr_sys_path_get_info(std::string_view const path
     }
 
     // Opening a link opens its target.
-    if (auto const handle = CreateFileW(wide_path.c_str(), 0, 0, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
-        handle != INVALID_HANDLE_VALUE) {
+    if (auto const handle = open_file(wide_path, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, error);
+        handle != TR_BAD_SYS_FILE) {
         auto ret = tr_sys_file_get_info_(handle, error);
         CloseHandle(handle);
         return ret;
     }
 
-    set_system_error(error, GetLastError());
     return {};
 }
 
@@ -500,21 +534,9 @@ namespace
 {
 [[nodiscard]] std::optional<DWORD> volume_serial_number(std::string_view const path)
 {
-    auto const wide_path = path_to_native_path(path);
-    if (std::empty(wide_path)) {
-        return {};
-    }
-
     // FILE_FLAG_BACKUP_SEMANTICS is what lets this open a directory.
-    auto const handle = CreateFileW(
-        wide_path.c_str(),
-        0,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr,
-        OPEN_EXISTING,
-        FILE_FLAG_BACKUP_SEMANTICS,
-        nullptr);
-    if (handle == INVALID_HANDLE_VALUE) {
+    auto const handle = open_file(path, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (handle == TR_BAD_SYS_FILE) {
         return {};
     }
 
@@ -561,26 +583,23 @@ template<typename Op>
 
 bool tr_sys_path_rename(std::string_view const src_path, std::string_view const dst_path, tr_error* error)
 {
-    bool ret = false;
     auto const wide_src_path = path_to_native_path(src_path);
     auto const wide_dst_path = path_to_native_path(dst_path);
 
-    if (!std::empty(wide_src_path) && !std::empty(wide_dst_path)) {
-        DWORD flags = MOVEFILE_REPLACE_EXISTING;
-        auto const dst_attributes = GetFileAttributesW(wide_dst_path.c_str());
+    DWORD flags = MOVEFILE_REPLACE_EXISTING;
+    auto const dst_attributes = GetFileAttributesW(wide_dst_path.c_str());
 
-        if (auto const src_attributes = GetFileAttributesW(wide_src_path.c_str());
-            src_attributes != INVALID_FILE_ATTRIBUTES && (src_attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-            flags = 0;
-        } else if (dst_attributes != INVALID_FILE_ATTRIBUTES && (dst_attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-            flags = 0;
-        }
-
-        auto const move_file = [&wide_src_path, &wide_dst_path, flags] {
-            return to_bool(MoveFileExW(wide_src_path.c_str(), wide_dst_path.c_str(), flags));
-        };
-        ret = move_file() || retry_without_read_only(wide_dst_path.c_str(), dst_attributes, move_file);
+    if (auto const src_attributes = GetFileAttributesW(wide_src_path.c_str());
+        src_attributes != INVALID_FILE_ATTRIBUTES && (src_attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+        flags = 0;
+    } else if (dst_attributes != INVALID_FILE_ATTRIBUTES && (dst_attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+        flags = 0;
     }
+
+    auto const move_file = [&wide_src_path, &wide_dst_path, flags] {
+        return to_bool(MoveFileExW(wide_src_path.c_str(), wide_dst_path.c_str(), flags));
+    };
+    auto const ret = move_file() || retry_without_read_only(wide_dst_path.c_str(), dst_attributes, move_file);
 
     if (!ret) {
         set_system_error(error, GetLastError());
@@ -615,10 +634,6 @@ bool tr_sys_path_copy(
 {
     auto const wide_src_path = path_to_native_path(src_path);
     auto const wide_dst_path = path_to_native_path(dst_path);
-    if (std::empty(wide_src_path) || std::empty(wide_dst_path)) {
-        set_system_error(error, ERROR_INVALID_PARAMETER);
-        return false;
-    }
 
     auto cancel = BOOL{ FALSE };
     DWORD const flags = COPY_FILE_ALLOW_DECRYPTED_DESTINATION | COPY_FILE_FAIL_IF_EXISTS;
@@ -636,18 +651,16 @@ bool tr_sys_path_remove(std::string_view const path, tr_error* error)
 {
     bool ret = false;
 
-    if (auto const wide_path = path_to_native_path(path); !std::empty(wide_path)) {
-        DWORD const attributes = GetFileAttributesW(wide_path.c_str());
+    auto const wide_path = path_to_native_path(path);
 
-        if (attributes != INVALID_FILE_ATTRIBUTES) {
-            if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-                ret = to_bool(RemoveDirectoryW(wide_path.c_str()));
-            } else {
-                auto const delete_file = [&wide_path] {
-                    return to_bool(DeleteFileW(wide_path.c_str()));
-                };
-                ret = delete_file() || retry_without_read_only(wide_path.c_str(), attributes, delete_file);
-            }
+    if (DWORD const attributes = GetFileAttributesW(wide_path.c_str()); attributes != INVALID_FILE_ATTRIBUTES) {
+        if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+            ret = to_bool(RemoveDirectoryW(wide_path.c_str()));
+        } else {
+            auto const delete_file = [&wide_path] {
+                return to_bool(DeleteFileW(wide_path.c_str()));
+            };
+            ret = delete_file() || retry_without_read_only(wide_path.c_str(), attributes, delete_file);
         }
     }
 

@@ -3,14 +3,29 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <algorithm>
 #include <cstdint> // int64_t
 #include <ctime>
 #include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
 
+#include <QAbstractButton>
+#include <QAbstractItemModel>
 #include <QAbstractItemView>
+#include <QAbstractSpinBox>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QEvent>
+#include <QItemSelectionModel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QObject>
+#include <QPlainTextEdit>
+#include <QPointer>
+#include <QPushButton>
 #include <QString>
 #include <QTemporaryDir>
 #include <QTabWidget>
@@ -29,12 +44,15 @@
 #include "Toolkit.h"
 #include <libtransmission-app/session.h>
 #include "qt-test-fixtures.h"
+#include "rpc-test-fixtures.h"
 
 #include "../libtransmission-app/torrent-get-helpers.h"
 
 namespace
 {
-class DetailsDialogTest : public QObject
+class DetailsDialogTest
+    : public QObject
+    , BasicTest
 {
     Q_OBJECT
 
@@ -42,6 +60,13 @@ private slots:
     void theOptionsTabTakesNoEditsWhileItShowsNoTorrent();
     void pickingARatioLimitShowsItsSpinAtOnce();
     void closingWithARenameOpenLeavesTheFileTreeAlone();
+    void aTrackerDialogKeepsItsTextWhileItsTorrentIsNotListed();
+    void deletingTheDialogWhileASpinHasFocusReachesNoHandler();
+    void deletingTheDialogDetachesTrackerModelBeforeHiding();
+    void aStopReportsNoTrackerRemovalItCutShort();
+    void aStopDropsTheTextTypedIntoASpin();
+    void switchingTorrentsDropsTheTextTypedIntoASpin();
+    void aStopDropsTheTextTypedIntoTheLabelsField();
 
 private:
     // a session that is never started, whose list holds torrent 1
@@ -50,9 +75,12 @@ private:
             : prefs{ dir.path().toStdString() }
             , session{ dir.path().toStdString(), prefs, toolkit }
         {
+            using namespace std::literals;
             session.torrents().update(
                 make_args(make_list(make_row(
                     1,
+                    kv(TR_KEY_name, "alpha"sv),
+                    kv(TR_KEY_hash_string, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"sv),
                     kv(TR_KEY_seed_ratio_mode, int64_t{ TR_RATIOLIMIT_GLOBAL }),
                     kv(TR_KEY_files, make_list(make_file_row("alpha/one", 10)))))),
                 tr::app::TorrentList::Coverage::Partial,
@@ -121,6 +149,241 @@ void DetailsDialogTest::closingWithARenameOpenLeavesTheFileTreeAlone()
 
     // closes the editor and the dialog with it, while shown
     dialog.reset();
+}
+
+// e.g. while the list is fetched anew after the daemon renumbered its torrents
+void DetailsDialogTest::aTrackerDialogKeepsItsTextWhileItsTorrentIsNotListed()
+{
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    auto dialog = DetailsDialog{ client->session, client->prefs };
+    dialog.setIds({ 1 });
+
+    auto& add_button = child<QAbstractButton>(dialog, QStringLiteral("addTrackerButton"));
+    QTRY_VERIFY(add_button.isEnabled());
+    add_button.click();
+    auto const trackers_dialog = QPointer<QDialog>{ dialog.findChild<QDialog*>(QStringLiteral("TrackersDialog")) };
+    QVERIFY(!trackers_dialog.isNull());
+    QVERIFY(trackers_dialog->isVisible());
+
+    auto const typed = QStringLiteral("https://tracker.example/announce");
+    auto& text = child<QPlainTextEdit>(*trackers_dialog, QStringLiteral("trackerList"));
+    text.setPlainText(typed);
+
+    client->session.torrents().update(
+        make_args({}, std::vector<tr_torrent_id_t>{ 1 }),
+        tr::app::TorrentList::Coverage::Partial,
+        std::time(nullptr));
+    child<QDialogButtonBox>(*trackers_dialog, QStringLiteral("dialogButtons")).button(QDialogButtonBox::Ok)->click();
+
+    QVERIFY(!trackers_dialog.isNull());
+    QVERIFY(trackers_dialog->isVisible());
+    QCOMPARE(text.toPlainText(), typed);
+}
+
+// e.g. by deleting its parent while it is shown. Hiding the dialog, after its members are gone,
+// takes focus from the spin, which emits `editingFinished`.
+void DetailsDialogTest::deletingTheDialogWhileASpinHasFocusReachesNoHandler()
+{
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    auto dialog = std::make_unique<DetailsDialog>(client->session, client->prefs);
+    dialog->setIds({ 1 });
+    child<QTabWidget>(*dialog, QStringLiteral("tabs")).setCurrentWidget(&child<QWidget>(*dialog, QStringLiteral("optionsTab")));
+    dialog->show();
+    dialog->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(dialog.get()));
+
+    auto& spin = child<QAbstractSpinBox>(*dialog, QStringLiteral("peerLimitSpin"));
+    spin.setFocus();
+    QVERIFY(spin.hasFocus());
+    QTest::keyClicks(&spin, QStringLiteral("7"));
+
+    // stands in for the dialog's own handlers, which read its members
+    auto reached = false;
+    QObject::connect(&spin, &QAbstractSpinBox::editingFinished, dialog.get(), [&reached] { reached = true; });
+    auto emitted = false;
+    QObject::connect(&spin, &QAbstractSpinBox::editingFinished, &spin, [&emitted] { emitted = true; });
+
+    dialog.reset();
+    QVERIFY(emitted);
+    QVERIFY(!reached);
+}
+
+// ~QDialog hides the dialog after its members are gone; the tracker view must not keep
+// a model backed by the destroyed TrackerRows while hiding.
+void DetailsDialogTest::deletingTheDialogDetachesTrackerModelBeforeHiding()
+{
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    auto dialog = std::make_unique<DetailsDialog>(client->session, client->prefs);
+    dialog->setIds({ 1 });
+    dialog->show();
+
+    auto const& view = child<QAbstractItemView>(*dialog, QStringLiteral("trackersView"));
+    auto const model = QPointer<QAbstractItemModel>{ view.model() };
+    QVERIFY(model != nullptr);
+
+    struct HideWatch : QObject {
+        QAbstractItemView const& view;
+        QPointer<QAbstractItemModel> const model;
+        bool saw_hide = false;
+        bool detached_at_hide = false;
+
+        HideWatch(QAbstractItemView const& v, QPointer<QAbstractItemModel> const& m)
+            : view{ v }
+            , model{ m }
+        {
+        }
+
+        bool eventFilter(QObject* const watched, QEvent* const event) override
+        {
+            if (event->type() == QEvent::Hide) {
+                saw_hide = true;
+                detached_at_hide = view.model() == nullptr && model.isNull();
+            }
+            return QObject::eventFilter(watched, event);
+        }
+    };
+
+    auto watch = HideWatch{ view, model };
+    dialog->installEventFilter(&watch);
+
+    dialog.reset();
+    QVERIFY(watch.saw_hide);
+    QVERIFY(watch.detached_at_hide);
+}
+
+// The removal was for the stopped session's torrents.
+void DetailsDialogTest::aStopReportsNoTrackerRemovalItCutShort()
+{
+    auto const dir = QTemporaryDir{};
+    QVERIFY(dir.isValid());
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    auto client = TestClient{ dir.path(), &server };
+    auto& session = client.session;
+
+    // past the CSRF handshake, so the removal reaches the server, which then answers nothing
+    QVERIFY(drainReplies(session));
+    server.answer_nothing();
+    auto constexpr Announce = std::string_view{ "https://tracker.example/announce" };
+    session.torrents().update(
+        make_args(
+            make_list(make_row(1, kv(TR_KEY_tracker_list, Announce), kv(TR_KEY_trackers, make_list(make_tracker(Announce)))))),
+        tr::app::TorrentList::Coverage::Partial,
+        std::time(nullptr));
+
+    auto dialog = DetailsDialog{ session, client.prefs };
+    dialog.setIds({ 1 });
+    auto const& view = child<QAbstractItemView>(dialog, QStringLiteral("trackersView"));
+    view.selectionModel()->select(view.model()->index(0, 0), QItemSelectionModel::ClearAndSelect);
+    auto& remove_button = child<QAbstractButton>(dialog, QStringLiteral("removeTrackerButton"));
+    QVERIFY(remove_button.isEnabled());
+    remove_button.click();
+    QTRY_VERIFY(std::ranges::any_of(server.request_bodies(), [](std::string const& body) {
+        return parse_request(body).method == std::string_view{ "torrent_set" };
+    }));
+
+    auto sets = 0;
+    auto const tag = session.torrent_set_done.connect_scoped(
+        [&sets](tr::app::Session::Tag /*tag*/, tr::app::Session::SetResult const& /*result*/) { ++sets; });
+    session.stop();
+    QVERIFY(drainReplies(session));
+    QCOMPARE(sets, 0);
+    QCOMPARE(dialog.findChild<QMessageBox*>(), nullptr);
+}
+
+// The tab shows no torrent then. Disabling it takes focus from the spin, which would read the text.
+void DetailsDialogTest::aStopDropsTheTextTypedIntoASpin()
+{
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    auto dialog = DetailsDialog{ client->session, client->prefs };
+    dialog.setIds({ 1 });
+    child<QTabWidget>(dialog, QStringLiteral("tabs")).setCurrentWidget(&child<QWidget>(dialog, QStringLiteral("optionsTab")));
+    dialog.show();
+    dialog.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&dialog));
+
+    auto& spin = child<QAbstractSpinBox>(dialog, QStringLiteral("peerLimitSpin"));
+    auto const shown = spin.text();
+    spin.setFocus();
+    QVERIFY(spin.hasFocus());
+    spin.selectAll();
+    QTest::keyClicks(&spin, QStringLiteral("77"));
+    QVERIFY(spin.text() != shown);
+
+    auto sets = 0;
+    auto const tag = client->session.torrent_set_done.connect_scoped(
+        [&sets](tr::app::Session::Tag /*tag*/, tr::app::Session::SetResult const& /*result*/) { ++sets; });
+    client->session.stop();
+    QVERIFY(!spin.hasFocus());
+    QCOMPARE(spin.text(), shown);
+
+    QTest::qWait(10); // a set's answer would land on a later turn
+    QCOMPARE(sets, 0);
+}
+
+// Text typed for one torrent is dropped when the dialog switches to another, never committed to it.
+void DetailsDialogTest::switchingTorrentsDropsTheTextTypedIntoASpin()
+{
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    client->session.torrents().update(
+        make_args(make_list(make_row(2, kv(TR_KEY_peer_limit, int64_t{ 42 })))),
+        tr::app::TorrentList::Coverage::Partial,
+        std::time(nullptr));
+
+    auto dialog = DetailsDialog{ client->session, client->prefs };
+    dialog.setIds({ 1 });
+    child<QTabWidget>(dialog, QStringLiteral("tabs")).setCurrentWidget(&child<QWidget>(dialog, QStringLiteral("optionsTab")));
+    dialog.show();
+    dialog.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&dialog));
+
+    auto& spin = child<QAbstractSpinBox>(dialog, QStringLiteral("peerLimitSpin"));
+    spin.setFocus();
+    QVERIFY(spin.hasFocus());
+    spin.selectAll();
+    QTest::keyClicks(&spin, QStringLiteral("77"));
+
+    auto sets = 0;
+    auto const tag = client->session.torrent_set_done.connect_scoped(
+        [&sets](tr::app::Session::Tag /*tag*/, tr::app::Session::SetResult const& /*result*/) { ++sets; });
+    dialog.setIds({ 2 });
+    QCOMPARE(spin.text(), QStringLiteral("42"));
+
+    dialog.close();
+    QTest::qWait(10); // a set's answer would land on a later turn
+    QCOMPARE(sets, 0);
+}
+
+// Typed for the stopped session's torrents, the text neither stays in the field nor is sent as the dialog closes.
+void DetailsDialogTest::aStopDropsTheTextTypedIntoTheLabelsField()
+{
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    auto dialog = DetailsDialog{ client->session, client->prefs };
+    dialog.setIds({ 1 });
+    child<QTabWidget>(dialog, QStringLiteral("tabs")).setCurrentWidget(&child<QWidget>(dialog, QStringLiteral("infoTab")));
+    dialog.show();
+    dialog.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&dialog));
+
+    auto& field = child<QLineEdit>(dialog, QStringLiteral("labelsLineEdit"));
+    field.setFocus();
+    QVERIFY(field.hasFocus());
+    QTest::keyClicks(&field, QStringLiteral("linux"));
+
+    auto sets = 0;
+    auto const tag = client->session.torrent_set_done.connect_scoped(
+        [&sets](tr::app::Session::Tag /*tag*/, tr::app::Session::SetResult const& /*result*/) { ++sets; });
+    client->session.stop();
+    QCOMPARE(field.text(), QString{});
+
+    dialog.close();
+    QTest::qWait(10); // a set's answer would land on a later turn
+    QCOMPARE(sets, 0);
 }
 
 } // namespace

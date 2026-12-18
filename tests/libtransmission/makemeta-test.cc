@@ -208,7 +208,7 @@ TEST_F(MakemetaTest, filesAreSortedByByteValue)
 
     auto const metainfo = testBuilder(builder);
     ASSERT_EQ(1U, metainfo.piece_count());
-    EXPECT_EQ(tr_sha1::digest("abcde"sv), metainfo.piece_hash(0));
+    EXPECT_EQ(tr_sha1::digest("abcde"sv), (*metainfo.piece_hashes_in(builder.benc()))[0]);
 }
 
 TEST_F(MakemetaTest, filesAreSortedByPathElement)

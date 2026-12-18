@@ -8,11 +8,16 @@
 #include <initializer_list>
 #include <optional>
 #include <ostream>
+#include <string>
 #include <utility> // std::move
 #include <vector>
 
+#include <fmt/format.h>
+
 #include <gtest/gtest.h>
 
+#include <libtransmission/crypto-utils.h> // tr_sha1_from_string()
+#include <libtransmission/digest.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/types.h> // tr_torrent_id_t
 #include <libtransmission/variant.h>
@@ -34,7 +39,7 @@ namespace tr::app
 // so failures print the prompt instead of its bytes
 void PrintTo(RemovePrompt const& prompt, std::ostream* os)
 {
-    *os << "{ count " << prompt.count << ", question " << static_cast<int>(prompt.question) << ", notes";
+    *os << "{ count " << prompt.count() << ", question " << static_cast<int>(prompt.question) << ", notes";
     for (auto const note : prompt.notes) {
         *os << ' ' << static_cast<int>(note);
     }
@@ -44,6 +49,17 @@ void PrintTo(RemovePrompt const& prompt, std::ostream* os)
 
 namespace
 {
+
+// the info hash of a listed torrent: its id, in hex
+[[nodiscard]] std::string hash_string_of(tr_torrent_id_t const id)
+{
+    return fmt::format("{:040x}", id);
+}
+
+[[nodiscard]] tr_sha1_digest_t hash_of(tr_torrent_id_t const id)
+{
+    return tr_sha1_from_string(hash_string_of(id)).value_or(tr_sha1_digest_t{});
+}
 
 // a torrent in the list
 struct Spec {
@@ -61,6 +77,7 @@ protected:
         for (auto const& spec : specs) {
             rows.emplace_back(make_row(
                 spec.id,
+                kv(TR_KEY_hash_string, hash_string_of(spec.id)),
                 kv(TR_KEY_left_until_done, int64_t{ spec.incomplete ? 1 : 0 }),
                 kv(TR_KEY_peers_connected, int64_t{ spec.connected ? 1 : 0 })));
         }
@@ -101,13 +118,20 @@ TEST_F(AppRemovePromptTest, promptsForNothingWithoutTorrents)
     EXPECT_FALSE(prompt({ 2, 3 }));
 }
 
+TEST_F(AppRemovePromptTest, skipsListedTorrentsWithoutAKnownHash)
+{
+    list_.update(make_args(make_list(make_row(1))), tr::app::TorrentList::Coverage::Complete, time_t{ 1 });
+
+    EXPECT_FALSE(prompt({ 1 }));
+}
+
 TEST_F(AppRemovePromptTest, countsOnlyTorrentsInTheList)
 {
     set_torrents({ { .id = 1 }, { .id = 2 } });
 
     auto const result = prompt({ 1, 2, 3 });
     ASSERT_TRUE(result);
-    EXPECT_EQ(2U, result->count);
+    EXPECT_EQ(2U, result->count());
 }
 
 TEST_F(AppRemovePromptTest, countsARepeatedIdOnce)
@@ -116,20 +140,32 @@ TEST_F(AppRemovePromptTest, countsARepeatedIdOnce)
 
     auto const result = prompt({ 2, 1, 2 });
     ASSERT_TRUE(result);
-    EXPECT_EQ(2U, result->count);
+    EXPECT_EQ(2U, result->count());
+}
+
+// the user answers later, when a restarted daemon may have given these ids to other torrents
+TEST_F(AppRemovePromptTest, namesTheListedTorrentsByHashInIdOrder)
+{
+    set_torrents({ { .id = 1 }, { .id = 2 }, { .id = 5 } });
+
+    auto const result = prompt({ 5, 3, 1, 5 });
+    ASSERT_TRUE(result);
+    EXPECT_EQ((std::vector{ hash_of(1), hash_of(5) }), result->hashes);
 }
 
 TEST_F(AppRemovePromptTest, asksByActionAndCount)
 {
     set_torrents({ { .id = 1 }, { .id = 2 } });
 
-    auto expected = RemovePrompt{ .count = 1U, .question = Question::RemoveOne, .notes = { Note::AddAgainOne } };
+    auto expected = RemovePrompt{ .hashes = { hash_of(1) }, .question = Question::RemoveOne, .notes = { Note::AddAgainOne } };
     EXPECT_EQ(expected, prompt({ 1 }, false));
 
     expected.question = Question::DeleteOne;
     EXPECT_EQ(expected, prompt({ 1 }, true));
 
-    expected = RemovePrompt{ .count = 2U, .question = Question::RemoveMany, .notes = { Note::AddAgainMany } };
+    expected = RemovePrompt{ .hashes = { hash_of(1), hash_of(2) },
+                             .question = Question::RemoveMany,
+                             .notes = { Note::AddAgainMany } };
     EXPECT_EQ(expected, prompt({ 1, 2 }, false));
 
     expected.question = Question::DeleteMany;

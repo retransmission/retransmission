@@ -50,6 +50,7 @@ constexpr auto MainStatsKeys = std::to_array<tr_quark>({
     TR_KEY_error,
     TR_KEY_error_string,
     TR_KEY_eta,
+    TR_KEY_hash_string,
     TR_KEY_have_unchecked,
     TR_KEY_have_valid,
     TR_KEY_id,
@@ -81,6 +82,7 @@ constexpr auto DetailInfoKeys = std::to_array<tr_quark>({
     TR_KEY_creator,
     TR_KEY_date_created,
     TR_KEY_files,
+    TR_KEY_hash_string,
     TR_KEY_id,
     TR_KEY_is_private,
     TR_KEY_labels,
@@ -106,6 +108,7 @@ constexpr auto DetailPollKeys = std::to_array<tr_quark>({
     TR_KEY_downloaded_ever,
     TR_KEY_edit_date,
     TR_KEY_file_stats,
+    TR_KEY_hash_string,
     TR_KEY_have_unchecked,
     TR_KEY_honors_session_limits,
     TR_KEY_id,
@@ -136,6 +139,7 @@ constexpr auto DetailTrackersKeys = std::to_array<tr_quark>({
 constexpr auto RenameKeys = std::to_array<tr_quark>({
     TR_KEY_file_stats,
     TR_KEY_files,
+    TR_KEY_hash_string,
     TR_KEY_id,
     TR_KEY_name,
     TR_KEY_primary_mime_type,
@@ -165,13 +169,13 @@ constexpr auto DetailStatsKeys = merge_keys<DetailPollPeersKeys, DetailPollTrack
 constexpr auto MainAllKeys = merge_keys<MainInfoKeys, MainStatsKeys>();
 constexpr auto DetailAllKeys = merge_keys<DetailInfoKeys, DetailStatsKeys>();
 
-// Sorted, unique, carries `id`, and every other key feeds a `Torrent` member.
+// Sorted, unique, carries `id` and `hash_string`, and every other key feeds a `Torrent` member.
 // `Torrent::Fields` has no `id` entry: the id places the row, it is not a field.
 template<size_t N>
 [[nodiscard]] consteval bool is_valid_key_set(std::array<tr_quark, N> const& keys)
 {
     return std::ranges::is_sorted(keys) && std::ranges::adjacent_find(keys) == std::end(keys) &&
-        std::ranges::binary_search(keys, TR_KEY_id) &&
+        std::ranges::binary_search(keys, TR_KEY_id) && std::ranges::binary_search(keys, TR_KEY_hash_string) &&
         std::ranges::all_of(keys, [](tr_quark const key) { return key == TR_KEY_id || tr::serializer::has_key<Torrent>(key); });
 }
 

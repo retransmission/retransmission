@@ -11,6 +11,7 @@
 
 #include <cstddef> // size_t
 #include <cstdint> // uintX_t
+#include <ctime> // time_t
 #include <functional>
 #include <memory>
 #include <optional>
@@ -63,8 +64,9 @@ struct LocalDataTestAccess;
  * 3. Admin ops are barriers. `move`, `rename`, `remove`,
  *    `close_torrent`, and `find_files` wait for the ops already in
  *    flight on their torrent, and ops started later wait for them.
- *    `close_file` does the same for the ops that touch its file, and
- *    `create_empty_files` for the ops that touch no bytes: the admin ops.
+ *    `close_file` and `close_completed_file` do the same for the ops
+ *    that touch their file, and `create_empty_files` for the ops that
+ *    touch no bytes: the admin ops.
  *
  * 4. Every callback fires exactly once. It may fire before the enqueue
  *    call returns, or long afterwards from the session thread. Callers
@@ -136,9 +138,16 @@ public:
 
     using OnClose = std::function<void(tr_torrent_id_t)>;
 
+    // Required. `mtime` is 0 if the file isn't on disk.
+    using OnCompletedFileClosed = std::function<void(tr_torrent_id_t, time_t mtime)>;
+
     // Where each file is, or nothing for a file that isn't on disk.
     // The views refer to the torrent's storage descriptor.
     using OnFound = std::function<void(tr_torrent_id_t, std::span<std::optional<tr_torrent_files::FoundFile> const> found)>;
+
+    // Required. `hashes` is null if they couldn't be read, as `error` says.
+    using OnPieceHashes = std::function<
+        void(tr_torrent_id_t, tr_error const& error, std::shared_ptr<std::vector<tr_sha1_digest_t> const> hashes)>;
 
     struct MoveRequest {
         // Required. Runs when the move starts, after the ops queued before it.
@@ -250,9 +259,12 @@ public:
     void close_torrent(tr_torrent_id_t tor_id, OnClose on_close = {}, std::optional<tr_bitfield> sync_complete = {});
 
     // Closes `file_num` under a per-file barrier so ops on other files keep
-    // flowing. With `strip_partial_suffix`, the file is complete: its `.part`
-    // suffix comes off the session thread after the handle is closed.
-    void close_file(tr_torrent_id_t tor_id, tr_file_index_t file_num, OnClose on_close = {}, bool strip_partial_suffix = false);
+    // flowing.
+    void close_file(tr_torrent_id_t tor_id, tr_file_index_t file_num, OnClose on_close = {});
+
+    // close_file() for a complete file. Its `.part` suffix comes off the
+    // session thread after the handle is closed.
+    void close_completed_file(tr_torrent_id_t tor_id, tr_file_index_t file_num, OnCompletedFileClosed on_closed);
 
     // Creates the torrent's wanted zero-length files that aren't on disk
     // yet, which no write creates. It keeps its place among admin ops but
@@ -263,6 +275,15 @@ public:
     // With `stop_at_first`, `found` ends at the first file found. It's
     // empty if the torrent is gone.
     void find_files(tr_torrent_id_t id, bool stop_at_first, OnFound on_found);
+
+    // Reads every piece's hash from `torrent_file`, as tr_torrent_metainfo::read_piece_hashes()
+    // does. It touches no torrent data files, so data ops and barriers don't wait for it.
+    void read_piece_hashes(
+        tr_torrent_id_t id,
+        std::string torrent_file,
+        tr_sha1_digest_t const& info_hash,
+        tr_piece_index_t piece_count,
+        OnPieceHashes on_read);
 
     void move(tr_torrent_id_t id, MoveRequest request);
     void remove(tr_torrent_id_t id, tr_torrent_remove_func remove_func, OnRemove on_remove = {});

@@ -49,17 +49,6 @@ using Torrents = std::span<Torrent const* const>;
     return TorrentInfo::RunningTime{ .phrase = Phrase::Duration, .seconds = seconds_between(*started, now) };
 }
 
-[[nodiscard]] std::optional<TorrentInfo::RemainingTime> remaining_time(Torrents const torrents) noexcept
-{
-    using Phrase = TorrentInfo::RemainingTime::Phrase;
-
-    // every ETA without a duration, e.g. `TR_ETA_NOT_AVAIL` or `TR_ETA_UNKNOWN`, reads the same
-    return uniform_value(torrents, [](Torrent const& tor) {
-        return tor.has_eta() ? TorrentInfo::RemainingTime{ .phrase = Phrase::Duration, .seconds = tor.eta() } :
-                               TorrentInfo::RemainingTime{ .phrase = Phrase::Unknown };
-    });
-}
-
 [[nodiscard]] TorrentInfo::LastActivity last_activity(Torrents const torrents, time_t const now) noexcept
 {
     using LastActivity = TorrentInfo::LastActivity;
@@ -179,7 +168,7 @@ std::optional<TorrentInfo> torrent_info(Torrents const torrents, time_t const no
 
     info.state = activity_status(torrents);
     info.running_time = running_time(torrents, now);
-    info.remaining_time = remaining_time(torrents);
+    info.remaining_time = uniform_value(torrents, [](Torrent const& tor) { return remaining_time(tor); });
     info.last_activity = last_activity(torrents, now);
     info.error = uniform_value(torrents, [](Torrent const& tor) { return TorrentInfo::Error{ .status = error_status(tor) }; });
 

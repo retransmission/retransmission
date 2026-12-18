@@ -125,7 +125,7 @@ bool tr_torrent_queue::to_file()
 
 std::vector<std::string> tr_torrent_queue::from_file()
 {
-    auto top = tr_variant_serde::json().parse_file(get_file_path(mediator_.config_dir()));
+    auto top = tr_variant_serde::json().parse_file_optional(get_file_path(mediator_.config_dir()));
     if (!top) {
         return {};
     }

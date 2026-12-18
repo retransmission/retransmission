@@ -218,7 +218,7 @@ TEST_F(TorrentTest, setAnnounceListReportsSaveFailure)
     EXPECT_TRUE(tr_file_save(tor->torrent_file(), "d7:comment3:fooe", &error)) << error;
     EXPECT_FALSE(tor->set_announce_list("https://a.example.com/announce"));
     EXPECT_TRUE(tor->error().is_local_error());
-    EXPECT_NE(std::string::npos, tor->error().errmsg().find("missing 'info' dict"));
+    EXPECT_NE(std::string::npos, tor->error().errmsg().find("torrent file has changed"));
 }
 
 // --- tr_sessionInit()'s remove func

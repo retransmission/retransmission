@@ -10,6 +10,7 @@
 #include <condition_variable>
 #include <cstddef> // size_t
 #include <cstdint> // uintX_t
+#include <ctime> // time_t
 #include <deque>
 #include <functional>
 #include <future>
@@ -39,6 +40,7 @@
 #include <libtransmission/local-data.h>
 #include <libtransmission/open-files.h>
 #include <libtransmission/retained-blocks.h>
+#include <libtransmission/shared-string.h>
 #include <libtransmission/storage-descriptor.h>
 #include <libtransmission/torrent-files.h>
 #include <libtransmission/types.h>
@@ -197,13 +199,13 @@ protected:
         return std::make_shared<tr::StorageDescriptor const>(
             tr::StorageDescriptor{ .id = TorId,
                                    .block_info = block_info,
-                                   .files = std::move(tf),
-                                   .fpm = std::move(fpm),
+                                   .files = std::make_shared<tr_torrent_files const>(std::move(tf)),
+                                   .fpm = std::make_shared<tr_file_piece_map const>(std::move(fpm)),
                                    .files_wanted = std::move(wanted),
                                    .name = "test",
-                                   .download_dir = sandboxDir(),
+                                   .download_dir = tr::shared_string{ sandboxDir() },
                                    .incomplete_dir = {},
-                                   .current_dir = sandboxDir(),
+                                   .current_dir = tr::shared_string{ sandboxDir() },
                                    .preallocation = tr_file_preallocation::None,
                                    .partial_file_naming = false });
     }
@@ -380,7 +382,9 @@ TEST_F(LocalDataWorkersTest, synchronousOperationsRunInline)
     EXPECT_TRUE(tr_sys_path_exists(pathOf("moved/renamed.bin")));
 
     auto removed_desc = std::make_shared<tr::StorageDescriptor>(*moved_desc);
-    removed_desc->files.set_path(0U, "renamed.bin"sv);
+    auto renamed_files = std::make_shared<tr_torrent_files>(*moved_desc->files);
+    renamed_files->set_path(0U, "renamed.bin"sv);
+    removed_desc->files = std::move(renamed_files);
     current = removed_desc;
     auto removed = false;
     local_data.remove(TorId, {}, [&removed](tr_torrent_id_t, tr_error const& error) {
@@ -2458,12 +2462,12 @@ TEST_F(LocalDataThreadlessTest, syncFileSuffixClosesAndRenamesOnShortLaneWithout
     tr::test::runThreadlessDiskIo(*local_data);
     ASSERT_TRUE(tr_sys_path_exists(pathOf("a.bin.part")));
 
-    auto synced = false;
-    local_data->close_file(TorId, 0U, [&synced](tr_torrent_id_t) { synced = true; }, true);
+    auto synced_mtime = std::optional<time_t>{};
+    local_data->close_completed_file(TorId, 0U, [&synced_mtime](tr_torrent_id_t, time_t const mtime) { synced_mtime = mtime; });
 
     // The rename waits for the short lane; the session thread did not rename it,
     // and the per-file barrier does not look like a whole-torrent admin op.
-    EXPECT_FALSE(synced);
+    EXPECT_FALSE(synced_mtime);
     EXPECT_FALSE(local_data->admin_op_pending(TorId));
     EXPECT_EQ(0U, local_data->activity().queued_admin_count);
     EXPECT_TRUE(tr_sys_path_exists(pathOf("a.bin.part")));
@@ -2485,9 +2489,10 @@ TEST_F(LocalDataThreadlessTest, syncFileSuffixClosesAndRenamesOnShortLaneWithout
     // Once the short lane closes and renames file 0, the callback fires and the read runs.
     ASSERT_TRUE(tr::detail::step(*local_data, DiskThread::ShortLane));
     tr::detail::deliver(*local_data);
-    EXPECT_TRUE(synced);
     EXPECT_FALSE(tr_sys_path_exists(pathOf("a.bin.part")));
-    EXPECT_TRUE(tr_sys_path_exists(pathOf("a.bin")));
+    auto const info = tr_sys_path_get_info(pathOf("a.bin"));
+    ASSERT_TRUE(info);
+    EXPECT_EQ(info->last_modified_at, synced_mtime);
 
     tr::test::runThreadlessDiskIo(*local_data);
     EXPECT_TRUE(read_a.done);

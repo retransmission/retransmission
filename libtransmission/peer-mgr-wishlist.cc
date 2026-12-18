@@ -8,6 +8,7 @@
 #include <cstdint> // uint64_t
 #include <functional>
 #include <optional>
+#include <ranges>
 #include <vector>
 
 #include <small/vector.hpp>
@@ -81,7 +82,7 @@ std::vector<tr_block_span_t> Wishlist::next(
 
     auto blocks = small::vector<tr_block_index_t>{};
     blocks.reserve(n_wanted_blocks);
-    for (auto const& candidate : candidates_) {
+    for (auto const& candidate : candidates_ | std::views::reverse) {
         auto const n_added = std::size(blocks);
         TR_ASSERT(n_added <= n_wanted_blocks);
 
@@ -135,7 +136,8 @@ void Wishlist::add_endgame_blocks(
         return;
     }
 
-    for (auto const& candidate : candidates_) {
+    // most wanted first, as in next(): candidates_ keeps them at the back
+    for (auto const& candidate : candidates_ | std::views::reverse) {
         if (std::size(blocks) >= n_max) {
             break;
         }

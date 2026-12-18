@@ -1238,8 +1238,13 @@ jobs:
       - name: Setup ccache
         uses: $/.github/actions/setup-ccache
         with:
-          max-size: 600M
+          max-size: 150M
       - name: Configure
+        env:
+          # Reuse ThinLTO codegen across the executables linked in this build
+          # without spending GitHub Actions cache budget.
+          # CMake takes its default linker flags from LDFLAGS.
+          LDFLAGS: -Wl,-cache_path_lto,${{ runner.temp }}/lto-cache
         run: |
           cmake \
             -S src \
@@ -1247,7 +1252,7 @@ jobs:
             -G Ninja \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_CXX_FLAGS='--system-header-prefix=fmt/' `# Needed to supress system header warnings in macos-26` \
             -DCMAKE_C_FLAGS='--system-header-prefix=fmt/' `# Needed to supress system header warnings in macos26` \
             -DCMAKE_INSTALL_PREFIX=pfx \
@@ -1265,7 +1270,7 @@ jobs:
             -DRUN_CLANG_TIDY=OFF \
             -DUSE_SYSTEM_DEFAULT=OFF
       - name: Make
-        run: cmake --build obj --config RelWithDebInfo
+        run: cmake --build obj --config Release
       - name: Test
         if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
         env:
@@ -1273,9 +1278,9 @@ jobs:
         uses: $/.github/actions/run-tests
         with:
           build-dir: obj
-          build-config: RelWithDebInfo
+          build-config: Release
       - name: Install
-        run: cmake --install obj --config RelWithDebInfo --strip
+        run: cmake --install obj --config Release --strip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}

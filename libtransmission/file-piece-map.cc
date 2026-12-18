@@ -5,78 +5,45 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iterator>
-#include <vector>
-
-#include <small/set.hpp>
+#include <memory>
+#include <span>
 
 #include "libtransmission/block-info.h"
 #include "libtransmission/file-piece-map.h"
 #include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/types.h"
 
-tr_file_piece_map::tr_file_piece_map(tr_torrent_metainfo const& tm)
+std::shared_ptr<tr_file_piece_map const> const& tr_file_piece_map::empty_shared()
 {
-    reset(tm);
+    static auto const empty = std::make_shared<tr_file_piece_map const>();
+    return empty;
+}
+
+tr_file_piece_map::tr_file_piece_map(tr_torrent_metainfo const& tm)
+    : tr_file_piece_map{ tm.block_info(), tm.files().file_sizes() }
+{
 }
 
 tr_file_piece_map::tr_file_piece_map(tr_block_info const& block_info, std::span<uint64_t const> const file_sizes)
 {
-    reset(block_info, file_sizes);
-}
-
-void tr_file_piece_map::reset(tr_block_info const& block_info, std::span<uint64_t const> const file_sizes)
-{
     file_bytes_.resize(file_sizes.size());
-    file_bytes_.shrink_to_fit();
-
     file_pieces_.resize(file_sizes.size());
-    file_pieces_.shrink_to_fit();
-
-    auto edge_pieces = small::set<tr_piece_index_t, 1024U>{};
-    edge_pieces.reserve(file_sizes.size() * 2U);
 
     uint64_t offset = 0U;
     for (tr_file_index_t i = 0U; i < file_sizes.size(); ++i) {
         auto const file_size = file_sizes[i];
-
         auto const begin_byte = offset;
-        auto end_byte = tr_byte_index_t{};
+        auto const end_byte = begin_byte + file_size;
 
         // N.B. If the last file in the torrent is 0 bytes, and the torrent size is a multiple of piece size,
         // then the computed piece index will be past-the-end. We handle this with std::min.
         auto const begin_piece = std::min(block_info.byte_loc(begin_byte).piece, block_info.piece_count() - 1U);
-        auto end_piece = tr_piece_index_t{};
+        auto const end_piece = file_size != 0U ? block_info.byte_loc(end_byte - 1U).piece + 1U : begin_piece + 1U;
 
-        edge_pieces.insert(begin_piece);
-
-        if (file_size != 0U) {
-            end_byte = begin_byte + file_size;
-            auto const final_byte = end_byte - 1U;
-            auto const final_piece = block_info.byte_loc(final_byte).piece;
-            end_piece = final_piece + 1U;
-
-            edge_pieces.insert(final_piece);
-        } else {
-            end_byte = begin_byte;
-            end_piece = begin_piece + 1U;
-        }
-        file_bytes_[i] = byte_span_t{ .begin = begin_byte, .end = end_byte };
+        file_bytes_[i] = tr_byte_span_t{ .begin = begin_byte, .end = end_byte };
         file_pieces_[i] = piece_span_t{ .begin = begin_piece, .end = end_piece };
-        offset += file_size;
+        offset = end_byte;
     }
-
-    edge_pieces_.assign(std::begin(edge_pieces), std::end(edge_pieces));
-}
-
-void tr_file_piece_map::reset(tr_torrent_metainfo const& tm)
-{
-    auto const n = tm.file_count();
-    auto file_sizes = std::vector<uint64_t>(n);
-    for (tr_file_index_t i = 0U; i < n; ++i) {
-        file_sizes[i] = tm.file_size(i);
-    }
-    reset(tm.block_info(), file_sizes);
 }
 
 // ---

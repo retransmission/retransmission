@@ -307,21 +307,23 @@ TEST_F(AppTorrentDetailsTest, changedNamesTheShownTorrentsChangedFields)
     EXPECT_EQ(std::vector{ DetailsParts{ DetailsPart::Options } }, fired);
 }
 
-TEST_F(AppTorrentDetailsTest, aShownTorrentsRemovalChangesEveryField)
+TEST_F(AppTorrentDetailsTest, aShownTorrentsRemovalChangesTheShownIds)
 {
     update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv)), make_row(2, kv(TR_KEY_name, "bravo"sv))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
     details.set_ids({ 1 });
 
-    auto fired = std::vector<DetailsParts>{};
-    auto const tag = details.changed.connect_scoped([&fired](DetailsParts const& parts) { fired.push_back(parts); });
+    auto ids_changes = Emissions{ details.ids_changed };
+    auto changed = Emissions{ details.changed };
 
     update_list({}, Ids{ 2 });
-    EXPECT_TRUE(std::empty(fired));
+    EXPECT_TRUE(std::empty(ids_changes));
+    EXPECT_TRUE(std::empty(changed));
 
     update_list({}, Ids{ 1 });
-    EXPECT_EQ(std::vector{ AllDetailsParts }, fired);
+    EXPECT_EQ(1U, std::size(ids_changes));
+    EXPECT_TRUE(std::empty(changed));
     EXPECT_TRUE(std::empty(details.torrents()));
 }
 
@@ -393,6 +395,34 @@ TEST_F(AppTorrentDetailsTest, aStopEndsTheEditsItCutShort)
     EXPECT_TRUE(std::empty(fired));
 }
 
+// An edit typed but not yet committed when the session stops was for its torrents: a view that
+// commits it as its selection follows the emptied list, or as focus leaves the field, sends nothing.
+TEST_F(AppTorrentDetailsTest, anEditCommittedAsOrAfterTheSessionStopsSendsNothing)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_labels, make_list("linux"sv)))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+    auto field = LabelsField{};
+    field.show(details.labels());
+    ASSERT_TRUE(field.editable());
+
+    auto const sets = Emissions{ session_.torrent_set_done };
+    auto const tag = session_.torrents().rows_removed.connect_scoped(
+        [&details, &field](size_t const /*row*/, size_t const /*count*/) {
+            details.set_torrents(TR_KEY_peer_limit, 7);
+            EXPECT_TRUE(details.set_ids({}, field, "iso"));
+        });
+    session_.stop();
+
+    details.set_labels(field, "iso, debian");
+    details.set_torrents(TR_KEY_peer_limit, 8);
+    loop_.drain();
+    EXPECT_TRUE(std::empty(sets));
+    EXPECT_FALSE(details.edits_pending(DetailsPart::Options));
+}
+
 // The next session numbers its torrents anew, so the shown ids would name others.
 TEST_F(AppTorrentDetailsTest, aStopShowsNoTorrent)
 {
@@ -418,6 +448,44 @@ TEST_F(AppTorrentDetailsTest, aStopShowsNoTorrent)
     // a poll asks the stopped session for nothing
     timer_maker_.timers().front()->fire();
     EXPECT_TRUE(no_requests());
+}
+
+// A daemon that restarted may number its torrents anew, so the shown ids may name others.
+TEST_F(AppTorrentDetailsTest, aRenumberingShowsNoTorrent)
+{
+    update_list(make_list(
+        make_row(1, kv(TR_KEY_name, "alpha"sv), kv(TR_KEY_hash_string, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"sv))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+    auto const ids_changes = Emissions{ details.ids_changed };
+
+    // the poll's reply lists another torrent as 1
+    server_.set_body_override(
+        R"({"jsonrpc":"2.0","id":1,"result":{"torrents":[{"id":1,"hash_string":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]}})");
+    timer_maker_.timers().front()->fire();
+    ASSERT_TRUE(loop_.pump_until([&ids_changes] { return !std::empty(ids_changes); }));
+    EXPECT_EQ(1U, std::size(ids_changes));
+    EXPECT_TRUE(std::empty(details.torrents()));
+}
+
+// A `DetailAll` fetch may have failed or been dropped during an outage; reconnecting fetches it again.
+TEST_F(AppTorrentDetailsTest, aReconnectReFetchesTheShownTorrentsDetails)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+
+    session_.reconnected();
+    auto const requests = take_requests(4U); // poller's 3 + details' DetailAll
+    auto const detail = std::ranges::find_if(requests, [](Request const& req) {
+        return req.method == "torrent_get"sv && req.fields == field_names(TorrentKeySet::DetailAll);
+    });
+    ASSERT_NE(std::end(requests), detail);
+    EXPECT_EQ((Ids{ 1 }), detail->ids);
 }
 
 // e.g. the view follows the main window's selection once the next session's torrents arrive
@@ -692,6 +760,59 @@ TEST_F(AppTorrentDetailsTest, anEditHoldsItsPartForTheShownTorrents)
     details.set_ids({ 2 });
     EXPECT_FALSE(details.edits_pending(DetailsPart::Options));
     EXPECT_TRUE(details.options()) << "torrent 1's edit holds torrent 2's Options tab";
+}
+
+// A torrent that has left the list may have left the session, and the next session may give
+// its id to another torrent, e.g. while a spin commits as the dialog closes.
+TEST_F(AppTorrentDetailsTest, anEditGoesOnlyToTheShownTorrentsTheListHolds)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv)), make_row(2, kv(TR_KEY_name, "bravo"sv))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1, 2 });
+    std::ignore = take_requests(1U);
+
+    update_list({}, Ids{ 2 });
+    details.set_torrents(TR_KEY_peer_limit, 7);
+    auto const requests = take_requests(2U); // the set, then its re-fetch
+    auto const set = std::ranges::find(requests, "torrent_set"sv, &Request::method);
+    ASSERT_NE(std::end(requests), set);
+    EXPECT_EQ((Ids{ 1 }), set->ids);
+    ASSERT_FALSE(details.edits_pending(DetailsPart::Options));
+
+    update_list({}, Ids{ 1 });
+    details.set_torrents(TR_KEY_peer_limit, 8);
+    EXPECT_FALSE(details.edits_pending(DetailsPart::Options));
+    EXPECT_TRUE(no_requests());
+}
+
+// Leaving the list drops the id from the details, so a restarted daemon reusing it doesn't adopt the dialog.
+TEST_F(AppTorrentDetailsTest, aRemovedTorrentIsNotAdoptedWhenItsIdReturns)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv), kv(TR_KEY_labels, make_list("linux"sv)))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+
+    auto field = LabelsField{};
+    field.show(details.labels());
+    auto ids_changes = Emissions{ details.ids_changed };
+
+    update_list({}, Ids{ 1 });
+    EXPECT_EQ(1U, std::size(ids_changes));
+    EXPECT_TRUE(std::empty(details.torrents()));
+
+    // committing labels while nothing is listed sends nothing and leaves the field untouched
+    details.set_labels(field, "iso");
+    EXPECT_EQ("linux"sv, field.text());
+    EXPECT_TRUE(no_requests());
+
+    // a new torrent at id 1 (e.g. after a restart while the list was empty) is not shown or polled
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "bravo"sv))));
+    EXPECT_TRUE(std::empty(details.torrents()));
+    timer_maker_.timers().front()->fire();
+    EXPECT_TRUE(no_requests());
 }
 
 // Session::set_torrents() returns 0 when it sends nothing, and 0 never fires.

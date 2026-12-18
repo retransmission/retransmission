@@ -15,8 +15,7 @@
 
 #include <fmt/format.h>
 
-#include <libtransmission/file-utils.h> // tr_file_read(), tr_file_save()
-#include <libtransmission/file.h> // tr_sys_path_get_info()
+#include <libtransmission/file-utils.h> // tr_file_read_optional(), tr_file_save()
 #include <libtransmission/log.h>
 #include <libtransmission/string-utils.h> // tr_strv_sep(), tr_strv_strip()
 #include <libtransmission/tr-strbuf.h> // tr_pathbuf
@@ -142,13 +141,9 @@ std::optional<DBusPeerRecord> read_dbus_peer_record(std::string_view const confi
 {
     auto const path = record_path(config_dir);
 
-    // quietly: tr_file_read() logs every failure, and most launches find no record
-    if (!tr_sys_path_get_info(path)) {
-        return {};
-    }
-
+    // most launches find no record
     auto contents = std::vector<char>{};
-    if (!tr_file_read(path, contents) || std::size(contents) > MaxRecordLen) {
+    if (!tr_file_read_optional(path, contents) || std::size(contents) > MaxRecordLen) {
         return {};
     }
 

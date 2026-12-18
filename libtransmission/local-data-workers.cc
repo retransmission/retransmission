@@ -44,6 +44,7 @@
 #include "libtransmission/profile.h"
 #include "libtransmission/retained-blocks.h"
 #include "libtransmission/storage-descriptor.h"
+#include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/types.h"
 
@@ -131,6 +132,13 @@ struct HashSpanOp {
     LocalData::OnHashSpan on_hashed;
 };
 
+struct ReadPieceHashesOp {
+    std::string torrent_file;
+    tr_sha1_digest_t info_hash;
+    tr_piece_index_t piece_count;
+    LocalData::OnPieceHashes on_read;
+};
+
 struct BarrierOp {
     // Runs exclusively on the session thread. True means it handed
     // disk work to an admin lane, and the barrier stays up until
@@ -140,7 +148,7 @@ struct BarrierOp {
     std::optional<tr_byte_span_t> span;
 };
 
-using QueuedOp = std::variant<ReadOp, TestOp, WriteOp, HashSpanOp, BarrierOp>;
+using QueuedOp = std::variant<ReadOp, TestOp, WriteOp, HashSpanOp, ReadPieceHashesOp, BarrierOp>;
 
 // Implements rule 3 of LocalData's ordering contract.
 // Session thread only; needs no lock.
@@ -420,6 +428,10 @@ private:
             return test->span;
         }
 
+        if (std::holds_alternative<ReadPieceHashesOp>(op)) {
+            return tr_byte_span_t{};
+        }
+
         return {};
     }
 
@@ -497,7 +509,9 @@ public:
     using RenameRequest = LocalData::RenameRequest;
     using OnRemove = LocalData::OnRemove;
     using OnClose = LocalData::OnClose;
+    using OnCompletedFileClosed = LocalData::OnCompletedFileClosed;
     using OnFound = LocalData::OnFound;
+    using OnPieceHashes = LocalData::OnPieceHashes;
     using Marshal = LocalData::Marshal;
     using DescriptorProvider = LocalData::DescriptorProvider;
     using Stats = LocalData::Stats;
@@ -684,8 +698,8 @@ public:
         submit_disk_work(id, std::move(body));
     }
 
-    // The two closes below are barriers. They take the files out of the
-    // pool and leave the closing itself to the short lane. See close_barrier().
+    // The closes below are barriers. They take the files out of the pool
+    // and leave the closing itself to the short lane.
 
     void close_torrent(tr_torrent_id_t const id, OnClose on_close, std::optional<tr_bitfield> sync_complete) override
     {
@@ -707,19 +721,29 @@ public:
 
     // A barrier on the file's bytes alone, or on the whole torrent if the
     // torrent has no such file.
-    void close_file(tr_torrent_id_t const id, tr_file_index_t const file, OnClose on_close, bool const strip_partial_suffix)
-        override
+    void close_file(tr_torrent_id_t const id, tr_file_index_t const file, OnClose on_close) override
     {
-        auto body = [this, id, file, on_close = std::move(on_close), strip_partial_suffix] mutable {
-            auto files = take_file_handle(id, file);
+        auto body = [this, id, file, on_close = std::move(on_close)] mutable {
+            return close_barrier(id, take_file_handle(id, file), {}, std::move(on_close));
+        };
 
-            auto sync = std::function<void()>{};
-            if (auto desc = strip_partial_suffix ? provider_(id) : nullptr; desc && file < desc->files.file_count()) {
-                sync = [desc = std::move(desc), file] {
-                    detail::sync_partial_suffix_on_disk(*desc, file, true);
-                };
-            }
-            return close_barrier(id, std::move(files), std::move(sync), std::move(on_close));
+        gate_.submit(id, BarrierOp{ .body = std::move(body), .span = file_span_of(id, file) });
+    }
+
+    // close_file()'s barrier, held until the short lane has closed the
+    // file and stripped its suffix.
+    void close_completed_file(tr_torrent_id_t const id, tr_file_index_t const file, OnCompletedFileClosed on_closed) override
+    {
+        auto body = [this, id, file, on_closed = std::move(on_closed)] mutable {
+            run_on_short_lane(
+                id,
+                [this, files = take_file_handle(id, file), desc = provider_(id), file] mutable {
+                    close_handles_now(files);
+                    return desc ? detail::sync_completed_file_on_disk(*desc, file) : time_t{};
+                },
+                [id, on_closed = std::move(on_closed)](time_t const mtime) { on_closed(id, mtime); },
+                false);
+            return true;
         };
 
         gate_.submit(id, BarrierOp{ .body = std::move(body), .span = file_span_of(id, file) });
@@ -763,6 +787,23 @@ public:
         gate_.submit(id, BarrierOp{ .body = std::move(body), .span = {} });
     }
 
+    // Runs on the short lane as a data op on the gate, so whole-torrent barriers
+    // such as close_torrent() wait for it before a removal unlinks the .torrent file.
+    void read_piece_hashes(
+        tr_torrent_id_t const id,
+        std::string torrent_file,
+        tr_sha1_digest_t const& info_hash,
+        tr_piece_index_t const piece_count,
+        OnPieceHashes on_read) override
+    {
+        gate_.submit(
+            id,
+            ReadPieceHashesOp{ .torrent_file = std::move(torrent_file),
+                               .info_hash = info_hash,
+                               .piece_count = piece_count,
+                               .on_read = std::move(on_read) });
+    }
+
     [[nodiscard]] bool admin_op_pending(tr_torrent_id_t const id) const override
     {
         return gate_.admin_op_pending(id);
@@ -802,15 +843,22 @@ public:
     }
 
     // True once no op is queued, running, or waiting to be delivered.
-    // A file close holds no gate, so the lanes are checked too.
+    // File closes hold no gate, so the lanes and pending completions are checked too.
     [[nodiscard]] bool is_quiet() override
     {
         if (!gate_.idle()) {
             return false;
         }
 
-        auto const lock = std::scoped_lock{ work_mutex_ };
-        return n_admin_jobs_ == 0U;
+        {
+            auto const lock = std::scoped_lock{ work_mutex_ };
+            if (n_admin_jobs_ != 0U) {
+                return false;
+            }
+        }
+
+        auto const lock = std::scoped_lock{ done_mutex_ };
+        return std::empty(done_);
     }
 
     [[nodiscard]] Stats stats() const noexcept override
@@ -1379,6 +1427,8 @@ private:
             admit_test(id, std::move(*test));
         } else if (auto* const hash = std::get_if<HashSpanOp>(&op); hash != nullptr) {
             admit_hash_span(id, std::move(*hash));
+        } else if (auto* const read_hashes = std::get_if<ReadPieceHashesOp>(&op); read_hashes != nullptr) {
+            admit_read_piece_hashes(id, std::move(*read_hashes));
         } else {
             admit_write(id, std::get<WriteOp>(std::move(op)));
         }
@@ -1422,6 +1472,26 @@ private:
         if (!flush_scheduled) {
             schedule_flush();
         }
+    }
+
+    void admit_read_piece_hashes(tr_torrent_id_t const id, ReadPieceHashesOp op)
+    {
+        auto const read_slot = gate_.begin_read(id, {});
+        post_admin(short_lane_, [this, id, read_slot, op = std::move(op)] mutable {
+            auto error = tr_error{};
+            auto hashes = tr_torrent_metainfo::read_piece_hashes(op.torrent_file, op.info_hash, op.piece_count, &error);
+
+            post_completion([this,
+                             id,
+                             read_slot,
+                             error = std::move(error),
+                             hashes = std::move(hashes),
+                             on_read = std::move(op.on_read)] mutable {
+                auto hold = gate_.hold(id);
+                hold.end_read(read_slot);
+                std::move(on_read)(id, error, std::move(hashes));
+            });
+        });
     }
 
     [[nodiscard]] bool has_staged_ops() const noexcept
@@ -1515,7 +1585,7 @@ private:
 
         gate_.begin_write(id, span);
 
-        auto const file = desc->fpm.file_offset(span.begin).index;
+        auto const file = desc->fpm->file_offset(span.begin).index;
         auto const flush_scheduled = has_staged_ops();
         staged_writes_.emplace_back(
             PendingWrite{
@@ -1846,8 +1916,8 @@ private:
 
     [[nodiscard]] std::optional<tr_byte_span_t> file_span_of(tr_torrent_id_t const id, tr_file_index_t const file) const
     {
-        if (auto const desc = provider_(id); desc && file < desc->files.file_count()) {
-            return desc->fpm.byte_span_for_file(file);
+        if (auto const desc = provider_(id); desc && file < desc->files->file_count()) {
+            return desc->fpm->byte_span_for_file(file);
         }
         return {};
     }

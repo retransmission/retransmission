@@ -21,7 +21,17 @@ struct tr_error;
  * @{
  */
 
+/**
+ * Reads a whole file into `contents`.
+ * Every failure is logged and set in `error`.
+ */
 bool tr_file_read(std::string_view filename, std::vector<char>& contents, tr_error* error = nullptr);
+
+/**
+ * Like tr_file_read(), but doesn't log or set `error`
+ * if `filename` can't be looked up (most often, nothing is there).
+ */
+[[nodiscard]] bool tr_file_read_optional(std::string_view filename, std::vector<char>& contents, tr_error* error = nullptr);
 
 /**
  * Moves a file by renaming it.

@@ -141,6 +141,10 @@ private:
         case TrackerTextForm::Submitted::Unchanged:
             close();
             break;
+
+        case TrackerTextForm::Submitted::NotListed:
+            Utils::showError(this, tr("Couldn't save the tracker list"));
+            break;
         }
     }
 
@@ -195,7 +199,7 @@ void setIfIdle(SpinBox* const spin, tr::app::OptionNumber<typename SpinBox::Valu
 }
 
 // a limit check's `spin` is editable only while the check is checked
-void setCheck(QCheckBox* const check, std::optional<bool> const value, QWidget* const spin = nullptr)
+void setCheck(QCheckBox* const check, std::optional<bool> const value, OptionSpinBox* const spin = nullptr)
 {
     auto state = Qt::PartiallyChecked;
     if (value) {
@@ -205,7 +209,11 @@ void setCheck(QCheckBox* const check, std::optional<bool> const value, QWidget* 
     check->setTristate(!value); // so a click never cycles back to partly checked
 
     if (spin != nullptr) {
-        spin->setEnabled(value.value_or(false));
+        auto const enabled = value.value_or(false);
+        if (!enabled && spin->isEnabled()) {
+            spin->dropTyping();
+        }
+        spin->setEnabled(enabled);
     }
 }
 
@@ -424,6 +432,13 @@ DetailsDialog::DetailsDialog(tr::app::Session& session, tr::app::Prefs& prefs, Q
 DetailsDialog::~DetailsDialog()
 {
     prev_tab_index = ui_.tabs->currentIndex();
+
+    // Disconnect the children: they outlive the members their handlers use, and ~QDialog's hide()
+    // takes focus from a field, which then emits `editingFinished`. Deleting a shown dialog thus drops
+    // a typed edit; ~PrefsDialog hides first instead, since its edits must save.
+    for (auto* const child : findChildren<QObject*>()) {
+        child->disconnect(this);
+    }
 }
 
 void DetailsDialog::resizeEvent(QResizeEvent* event)
@@ -449,7 +464,7 @@ void DetailsDialog::resetUI()
     refreshLabels();
     comment_text_.reset();
 
-    refreshUI(tr::app::AllDetailsParts);
+    refreshUI(tr::app::AllDetailsParts, /*reset=*/true);
 }
 
 void DetailsDialog::refreshPref(tr_quark const key)
@@ -522,7 +537,7 @@ void DetailsDialog::refreshLabels()
     ui_.labelsLineEdit->setEnabled(!labels_field_.mixed());
 }
 
-void DetailsDialog::refreshUI(tr::app::DetailsParts const& parts)
+void DetailsDialog::refreshUI(tr::app::DetailsParts const& parts, bool const reset)
 {
     using tr::app::DetailsPart;
 
@@ -537,7 +552,7 @@ void DetailsDialog::refreshUI(tr::app::DetailsParts const& parts)
     }
 
     if (parts.contains(DetailsPart::Options)) {
-        refreshOptions(torrents);
+        refreshOptions(torrents, reset);
     }
 
     if (parts.contains(DetailsPart::Trackers)) {
@@ -550,32 +565,62 @@ void DetailsDialog::refreshUI(tr::app::DetailsParts const& parts)
     }
 }
 
-void DetailsDialog::refreshOptions(std::vector<Torrent const*> const& torrents)
+void DetailsDialog::dropSpinTyping()
 {
-    // with no torrent shown, an edit would go to none
-    ui_.optionsTab->setEnabled(!std::empty(torrents));
+    ui_.singleDownSpin->dropTyping();
+    ui_.singleUpSpin->dropTyping();
+    ui_.ratioSpin->dropTyping();
+    ui_.idleSpin->dropTyping();
+    ui_.peerLimitSpin->dropTyping();
+}
+
+void DetailsDialog::refreshOptions(std::vector<Torrent const*> const& torrents, bool const reset)
+{
+    // With no torrent shown, e.g. after the session stops, an edit would go to none. Each spin box first
+    // drops text typed for the torrents shown before: disabling the tab takes focus from the spin box,
+    // which would then read that text and keep showing it, though no torrent gets it.
+    if (std::empty(torrents)) {
+        if (ui_.optionsTab->isEnabled()) {
+            dropSpinTyping();
+            ui_.optionsTab->setEnabled(false);
+        }
+        return;
+    }
+    ui_.optionsTab->setEnabled(true);
 
     if (auto const opts = details_.options()) {
+        // Update checks, combos, and spin visibility first: `setCheck()` and `refreshSeedLimitSpins()`
+        // drop typed text before disabling or hiding a focused spin, and the now-unfocused spin then
+        // takes the refreshed value below.
         setCheck(ui_.sessionLimitCheck, opts->honors_session_limits);
         setCheck(ui_.singleDownCheck, opts->download_limited, ui_.singleDownSpin);
         setCheck(ui_.singleUpCheck, opts->upload_limited, ui_.singleUpSpin);
 
         auto const& priority = opts->bandwidth_priority;
         setIfIdle(ui_.bandwidthPriorityCombo, priority ? ui_.bandwidthPriorityCombo->findData(*priority) : -1);
-        setIfIdle(ui_.singleDownSpin, opts->download_limit);
-        setIfIdle(ui_.singleUpSpin, opts->upload_limit);
-        setIfIdle(ui_.peerLimitSpin, opts->peer_limit);
 
         auto const& ratio_mode = opts->seed_ratio_mode;
         setIfIdle(ui_.ratioCombo, ratio_mode ? ui_.ratioCombo->findData(*ratio_mode) : -1);
-        setIfIdle(ui_.ratioSpin, opts->seed_ratio_limit);
 
         auto const& idle_mode = opts->seed_idle_mode;
         setIfIdle(ui_.idleCombo, idle_mode ? ui_.idleCombo->findData(*idle_mode) : -1);
-        setIfIdle(ui_.idleSpin, opts->seed_idle_limit);
-        onIdleLimitChanged();
 
         refreshSeedLimitSpins();
+
+        auto const set_spin = [reset](auto* const spin, auto const& number) {
+            if (reset) {
+                spin->setNumber(number);
+            } else {
+                setIfIdle(spin, number);
+            }
+        };
+
+        set_spin(ui_.singleDownSpin, opts->download_limit);
+        set_spin(ui_.singleUpSpin, opts->upload_limit);
+        set_spin(ui_.peerLimitSpin, opts->peer_limit);
+        set_spin(ui_.ratioSpin, opts->seed_ratio_limit);
+        set_spin(ui_.idleSpin, opts->seed_idle_limit);
+        onIdleLimitChanged();
     }
 }
 
@@ -683,7 +728,7 @@ void DetailsDialog::refreshInfo(std::vector<Torrent const*> const& torrents)
 
     if (auto const& remaining = info->remaining_time; !remaining) {
         ui_.remainingTimeValueLabel->setText(mixed);
-    } else if (remaining->phrase == TorrentInfo::RemainingTime::Phrase::Unknown) {
+    } else if (remaining->phrase == tr::app::RemainingTime::Phrase::Unknown) {
         ui_.remainingTimeValueLabel->setText(unknown);
     } else {
         ui_.remainingTimeValueLabel->setText(Formatter::timeToString(remaining->seconds));
@@ -860,8 +905,15 @@ void DetailsDialog::initInfoTab()
 // a pick shows or hides the spin at once: the refresh waits for the session to answer the edit
 void DetailsDialog::refreshSeedLimitSpins()
 {
-    ui_.ratioSpin->setVisible(ui_.ratioCombo->currentData().toInt() == TR_RATIOLIMIT_SINGLE);
-    ui_.idleSpin->setVisible(ui_.idleCombo->currentData().toInt() == TR_IDLELIMIT_SINGLE);
+    auto const set_visible = [](auto* const spin, bool const visible) {
+        if (!visible && spin->isVisible()) {
+            spin->dropTyping();
+        }
+        spin->setVisible(visible);
+    };
+
+    set_visible(ui_.ratioSpin, ui_.ratioCombo->currentData().toInt() == TR_RATIOLIMIT_SINGLE);
+    set_visible(ui_.idleSpin, ui_.idleCombo->currentData().toInt() == TR_IDLELIMIT_SINGLE);
 }
 
 void DetailsDialog::onIdleLimitChanged()
@@ -949,7 +1001,7 @@ void DetailsDialog::initOptionsTab()
     cr->update();
 
     // a click on a partly checked box sets it for every torrent
-    auto const bind_check = [this](QCheckBox* const check, tr_quark const key, QWidget* const spin = nullptr) {
+    auto const bind_check = [this](QCheckBox* const check, tr_quark const key, OptionSpinBox* const spin = nullptr) {
         connect(check, &QCheckBox::clicked, this, [this, check, key, spin](bool const val) {
             setCheck(check, val, spin);
             details_.set_torrents(key, val);
@@ -994,7 +1046,7 @@ void DetailsDialog::initTrackerTab()
 {
     tracker_delegate_ = new TrackerDelegate{ this };
 
-    ui_.trackersView->setModel(new TrackerModel{ trackers_, this });
+    ui_.trackersView->setModel(&tracker_model_);
     ui_.trackersView->setItemDelegate(tracker_delegate_);
 
     ui_.addTrackerButton->setIcon(icons::icon(icons::Type::AddTracker));

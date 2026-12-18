@@ -68,16 +68,6 @@ namespace
     return a_positive ? a_ratio / *a_limit <=> b_ratio / *b_limit : a_ratio <=> b_ratio;
 }
 
-// a torrent without an ETA sorts before one with one
-[[nodiscard]] std::strong_ordering compare_eta(Torrent const& a, Torrent const& b) noexcept
-{
-    if (a.has_eta() && b.has_eta()) {
-        return a.eta() <=> b.eta();
-    }
-
-    return static_cast<int>(a.has_eta()) <=> static_cast<int>(b.has_eta());
-}
-
 // swapped operands: the head of the queue compares greatest
 [[nodiscard]] constexpr std::strong_ordering compare_queue(Torrent const& a, Torrent const& b) noexcept
 {
@@ -167,7 +157,8 @@ std::partial_ordering compare_torrents(Torrent const& a, Torrent const& b, SortM
         break;
 
     case SortMode::SortByEta:
-        val = compare_eta(a, b);
+        // a torrent without an ETA compares least
+        val = a.eta() <=> b.eta();
         break;
 
     default:

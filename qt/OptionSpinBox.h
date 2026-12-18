@@ -54,6 +54,12 @@ public:
         redraw(field_.mixed());
     }
 
+    // Shows the field's number again, dropping any text typed into the spin box.
+    void dropTyping()
+    {
+        redraw(field_.mixed());
+    }
+
     // For `editingFinished()`, which also fires when focus only passes through:
     // returns the value to send to every torrent, if the user edited one.
     [[nodiscard]] std::optional<Value> commit()

@@ -152,10 +152,12 @@ public:
     // the shown torrents' labels, or nullopt when no shown torrent is in the list
     [[nodiscard]] std::optional<TorrentLabels> labels() const;
 
-    // sends what `field` commits for `text`; nothing when no shown torrent is listed
+    // sends what `field` commits for `text` to the shown torrents the list holds;
+    // unlike `set_torrents()`, it holds no part (`edits_pending()`)
     void set_labels(LabelsField& field, std::string_view text);
 
-    // an Options tab edit: `Session::set_torrents()` for the shown torrents
+    // An Options tab edit: `Session::set_torrents()` for the shown torrents that the list holds.
+    // A shown torrent that has left the list may have left the session, and its id may name another by then.
     template<typename Val>
     void set_torrents(tr_quark const key, Val const& val)
     {
@@ -180,15 +182,15 @@ public:
     void show_part(DetailsPart part);
 
     // Fires with the parts to redraw: those showing fields a fetch changed; every part when a shown
-    // torrent leaves; a part when its last pending edit is answered; and info and trackers at each
+    // torrent joins the list; a part when its last pending edit is answered; and info and trackers at each
     // poll that has torrents to show, since their relative-time text goes stale. `files()` has followed
     // by then. A slot may destroy this object.
     sigslot::signal<DetailsParts> changed;
 
     // The shown torrents are others now: the view redraws all of itself, labels field included.
-    // Fires for a `set_ids()` that changes the ids, and when the session stops with torrents
-    // shown, since the next one renumbers its torrents. `files()` has followed by then.
-    // A slot may destroy this object.
+    // Fires for a `set_ids()` that changes the ids, when a shown torrent leaves the list, and when
+    // the session stops or renumbers its torrents while some are shown, since their ids may name
+    // others then. `files()` has followed by then. A slot may destroy this object.
     sigslot::signal<> ids_changed;
 
 private:
@@ -232,18 +234,21 @@ private:
     void notify(DetailsParts parts);
 
     void poll();
-    // `Session::set_torrents()` for the shown torrents, which `edits_pending(part)` counts until answered
+
+    // the shown torrents that the list holds, which the edits go to
+    [[nodiscard]] Ids listed_ids() const;
+
+    // `Session::set_torrents()` for `listed_ids()`, which `edits_pending(part)` counts until answered
     template<typename Val>
     void set_torrents(tr_quark const key, Val const& val, DetailsPart const part)
     {
         // 0 means nothing was sent, and never fires
-        if (auto const tag = session_.set_torrents(ids_, key, val); tag != Session::Tag{}) {
+        if (auto const tag = session_.set_torrents(listed_ids(), key, val); tag != Session::Tag{}) {
             pending_.push_back({ .tag = tag, .part = part });
         }
     }
     void on_set_done(Session::Tag tag);
     void on_torrents_changed(TorrentList::Changes const& changes);
-    void on_stopped();
 
     Session& session_;
     Ids ids_;
@@ -259,7 +264,9 @@ private:
     std::unique_ptr<tr::Timer> const timer_;
     sigslot::scoped_connection torrents_connection_;
     sigslot::scoped_connection set_done_connection_;
+    sigslot::scoped_connection reconnected_connection_;
     sigslot::scoped_connection stopped_connection_;
+    sigslot::scoped_connection renumbered_connection_;
 };
 
 } // namespace tr::app

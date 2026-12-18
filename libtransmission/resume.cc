@@ -20,7 +20,6 @@
 #include "libtransmission/bitfield.h"
 #include "libtransmission/converters.h"
 #include "libtransmission/file-utils.h"
-#include "libtransmission/file.h"
 #include "libtransmission/net.h"
 #include "libtransmission/peer-mgr.h" /* pex */
 #include "libtransmission/quark.h"
@@ -498,9 +497,11 @@ void save_filenames(tr_variant::Map& map, tr_torrent const* const tor)
         return {};
     }
 
+    auto files = tor->files();
     for (auto const& [i, subpath] : renames) {
-        tor->set_file_subpath(i, subpath);
+        files.set_path(i, subpath);
     }
+    tor->set_files(std::move(files));
 
     return Filenames;
 }
@@ -627,11 +628,13 @@ fields_t load(tr_torrent* const tor, tr_torrent::ResumeHelper& helper, fields_t 
 {
     TR_ASSERT(tr_isTorrent(tor));
 
-    tr_torrent_metainfo::migrate_file(tor->session->resumeDir(), tor->name(), tor->info_hash_string(), ".resume"sv);
+    if (tor->session->mayWriteConfigDir()) {
+        tr_torrent_metainfo::migrate_file(tor->session->resumeDir(), tor->name(), tor->info_hash_string(), ".resume"sv);
+    }
 
     auto const filename = tor->resume_file();
     auto benc = std::vector<char>{};
-    if (!tr_sys_path_exists(filename) || !tr_file_read(filename, benc)) {
+    if (!tr_file_read_optional(filename, benc)) {
         return {};
     }
 

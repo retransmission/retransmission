@@ -31,7 +31,9 @@
 #include "libtransmission/log.h"
 #include "libtransmission/open-files.h"
 #include "libtransmission/profile.h"
+#include "libtransmission/shared-string.h"
 #include "libtransmission/storage-descriptor.h"
+#include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/tr-strbuf.h"
 #include "libtransmission/types.h"
@@ -159,7 +161,7 @@ namespace
     };
 
     auto const paths = desc->search_paths();
-    auto leftovers = desc->files.move(paths, target.parent, desc->name, &error, needs_copy, on_progress);
+    auto leftovers = desc->files->move(paths, target.parent, desc->name, &error, needs_copy, on_progress);
     if (!leftovers) {
         if (!error && (needs_copy == nullptr || !*needs_copy)) {
             error.set_from_errno(EIO);
@@ -168,7 +170,7 @@ namespace
     }
 
     if (target.clear_killed_move) {
-        desc->files.add_copies_left_by_killed_move(*leftovers, paths, target.parent);
+        desc->files->add_copies_left_by_killed_move(*leftovers, paths, target.parent);
     }
 
     return leftovers;
@@ -205,7 +207,7 @@ void remove_leftovers(
     };
 
     auto error = tr_error{};
-    desc->files.remove(desc->search_paths(), desc->name, remove_func, &error, on_progress);
+    desc->files->remove(desc->search_paths(), desc->name, remove_func, &error, on_progress);
     return error;
 }
 
@@ -227,10 +229,9 @@ void remove_leftovers(
         auto src = tr_pathbuf{ parent, '/', oldpath };
         if (!tr_sys_path_exists(src)) {
             src += tr_torrent_files::PartialFileSuffix;
-        }
-
-        if (!tr_sys_path_exists(src)) {
-            continue;
+            if (!tr_sys_path_exists(src)) {
+                continue;
+            }
         }
 
         auto const dir = tr_sys_path_dirname(src);
@@ -265,17 +266,18 @@ void remove_leftovers(
 }
 
 // Renames `file` on disk to add or strip `.part` so it matches `is_complete`
-// and `desc.partial_file_naming`.
-void sync_partial_suffix_on_disk(StorageDescriptor const& desc, tr_file_index_t const file, bool const is_complete)
+// and `desc.partial_file_naming`. Returns the file's mtime, which a rename
+// keeps, or 0 if the file isn't on disk.
+time_t sync_partial_suffix_on_disk(StorageDescriptor const& desc, tr_file_index_t const file, bool const is_complete)
 {
     auto const found = desc.find(file);
     if (!found) {
-        return;
+        return {};
     }
 
     auto const needs_suffix = desc.partial_file_naming && !is_complete;
     if (found->is_partial == needs_suffix) {
-        return;
+        return found->last_modified_at;
     }
 
     auto const oldpath = found->filename<tr_pathbuf>();
@@ -285,7 +287,7 @@ void sync_partial_suffix_on_disk(StorageDescriptor const& desc, tr_file_index_t 
                                      needs_suffix ? tr_torrent_files::PartialFileSuffix : ""sv };
 
     if (tr_sys_path_is_same(oldpath, newpath)) {
-        return;
+        return found->last_modified_at;
     }
 
     if (auto error = tr_error{}; !tr_sys_path_rename(oldpath, newpath, &error)) {
@@ -298,11 +300,18 @@ void sync_partial_suffix_on_disk(StorageDescriptor const& desc, tr_file_index_t 
                 fmt::arg("error_code", error.code())),
             desc.name);
     }
+
+    return found->last_modified_at;
+}
+
+time_t sync_completed_file_on_disk(StorageDescriptor const& desc, tr_file_index_t const file)
+{
+    return file < desc.files->file_count() ? sync_partial_suffix_on_disk(desc, file, true) : time_t{};
 }
 
 void sync_partial_suffixes_on_disk(StorageDescriptor const& desc, tr_bitfield const& complete)
 {
-    for (tr_file_index_t file = 0, n_files = desc.files.file_count(); file < n_files; ++file) {
+    for (tr_file_index_t file = 0, n_files = desc.files->file_count(); file < n_files; ++file) {
         sync_partial_suffix_on_disk(desc, file, complete.test(file));
     }
 }
@@ -314,12 +323,12 @@ void create_empty_files_on_disk(StorageDescriptor const& desc)
         return;
     }
 
-    for (tr_file_index_t file = 0, n_files = desc.files.file_count(); file < n_files; ++file) {
-        if (desc.files.file_size(file) != 0U || !desc.files_wanted.test(file) || desc.find(file)) {
+    for (tr_file_index_t file = 0, n_files = desc.files->file_count(); file < n_files; ++file) {
+        if (desc.files->file_size(file) != 0U || !desc.files_wanted.test(file) || desc.find(file)) {
             continue;
         }
 
-        auto const filename = tr_pathbuf{ desc.current_dir, '/', desc.files.path(file) };
+        auto const filename = tr_pathbuf{ desc.current_dir.sv(), '/', desc.files->path(file) };
         tr_sys_dir_create(tr_sys_path_dirname(filename), TR_SYS_DIR_CREATE_PARENTS, 0777);
         if (auto const fd = tr_sys_file_open(filename, TR_SYS_FILE_WRITE | TR_SYS_FILE_CREATE | TR_SYS_FILE_SEQUENTIAL, 0666);
             fd != TR_BAD_SYS_FILE) {
@@ -332,7 +341,7 @@ void create_empty_files_on_disk(StorageDescriptor const& desc)
 std::vector<std::optional<tr_torrent_files::FoundFile>> find_files(StorageDescriptor const& desc, bool const stop_at_first)
 {
     auto found = std::vector<std::optional<tr_torrent_files::FoundFile>>{};
-    auto const n_files = desc.files.file_count();
+    auto const n_files = desc.files->file_count();
     found.reserve(n_files);
     for (tr_file_index_t file = 0; file < n_files; ++file) {
         found.emplace_back(desc.find(file));
@@ -487,23 +496,32 @@ void LocalData::close_torrent(
 void LocalData::close_file(
     tr_torrent_id_t const tor_id,
     tr_file_index_t const file_num,
-    OnClose on_close, // NOLINT(performance-unnecessary-value-param)
-    bool const strip_partial_suffix)
+    OnClose on_close) // NOLINT(performance-unnecessary-value-param)
 {
     if (threaded_) {
-        threaded_->close_file(tor_id, file_num, std::move(on_close), strip_partial_suffix);
+        threaded_->close_file(tor_id, file_num, std::move(on_close));
         return;
     }
 
     open_files_.close_file(tor_id, file_num);
-    if (strip_partial_suffix) {
-        if (auto const desc = provider_(tor_id); desc && file_num < desc->files.file_count()) {
-            detail::sync_partial_suffix_on_disk(*desc, file_num, true);
-        }
-    }
     if (on_close) {
         on_close(tor_id);
     }
+}
+
+void LocalData::close_completed_file(
+    tr_torrent_id_t const tor_id,
+    tr_file_index_t const file_num,
+    OnCompletedFileClosed on_closed) // NOLINT(performance-unnecessary-value-param)
+{
+    if (threaded_) {
+        threaded_->close_completed_file(tor_id, file_num, std::move(on_closed));
+        return;
+    }
+
+    open_files_.close_file(tor_id, file_num);
+    auto const desc = provider_(tor_id);
+    on_closed(tor_id, desc ? detail::sync_completed_file_on_disk(*desc, file_num) : time_t{});
 }
 
 void LocalData::create_empty_files(tr_torrent_id_t const id)
@@ -535,6 +553,25 @@ void LocalData::find_files(
     } else {
         on_found(id, {});
     }
+}
+
+void LocalData::read_piece_hashes(
+    tr_torrent_id_t const id,
+    std::string torrent_file, // NOLINT(performance-unnecessary-value-param)
+    tr_sha1_digest_t const& info_hash,
+    tr_piece_index_t const piece_count,
+    OnPieceHashes on_read) // NOLINT(performance-unnecessary-value-param)
+{
+    TR_ASSERT(on_read);
+
+    if (threaded_) {
+        threaded_->read_piece_hashes(id, std::move(torrent_file), info_hash, piece_count, std::move(on_read));
+        return;
+    }
+
+    auto error = tr_error{};
+    auto hashes = tr_torrent_metainfo::read_piece_hashes(torrent_file, info_hash, piece_count, &error);
+    on_read(id, error, std::move(hashes));
 }
 
 void LocalData::move(tr_torrent_id_t const id, MoveRequest request) // NOLINT(performance-unnecessary-value-param)

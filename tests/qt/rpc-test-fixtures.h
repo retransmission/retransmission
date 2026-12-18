@@ -5,10 +5,12 @@
 
 #pragma once
 
+#include <memory>
 #include <string>
 
 #include <QDir>
 #include <QString>
+#include <QTest>
 
 #include <libtransmission/quark.h>
 #include <libtransmission/transmission.h>
@@ -75,3 +77,12 @@ private:
         return prefs;
     }
 };
+
+// Waits for the reply to a request sent last, so every reply before it has landed.
+// The first reply also completes the CSRF handshake with a `MockRpcServer`.
+[[nodiscard]] inline bool drainReplies(tr::app::Session& session)
+{
+    auto const done = std::make_shared<bool>(false);
+    session.send(TR_KEY_session_stats, {}, [done](auto const& /*response*/) { *done = true; });
+    return QTest::qWaitFor([done] { return *done; }, 10000);
+}

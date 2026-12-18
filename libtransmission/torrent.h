@@ -17,7 +17,6 @@
 #include <functional>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -76,6 +75,9 @@ class TorrentDiskIoTest_hashResultForInvalidatedPieceIsDropped_Test;
 class TorrentDiskIoTest_lazyCheckOfALostPieceIsDropped_Test;
 class TorrentDiskIoTest_stoppingCancelsInFlightLazyPieceCheckAndClosesFiles_Test;
 class TorrentDiskIoTest_canceledLazyPieceCheckDoesNotSettleLaterWaiter_Test;
+class TorrentDiskIoTest_aSeedChecksAPieceAgainstItsTorrentFile_Test;
+class TorrentDiskIoTest_aLazyCheckWithoutTheTorrentFileSendsNothing_Test;
+class TorrentDiskIoTest_aTrackerEditDuringAPieceCheckKeepsThePiece_Test;
 class TorrentDiskIoWorkersTest_cancelledVerificationRestoresDeferredPieceHashes_Test;
 class UploadTest;
 
@@ -334,11 +336,8 @@ struct tr_torrent {
         return completion_.count_has_bytes_in_span(byte_span_for_file(file));
     }
 
-    [[nodiscard]] auto has_file(tr_file_index_t file) const
-    {
-        auto const span = byte_span_for_file(file);
-        return completion_.count_has_bytes_in_span(span) == span.end - span.begin;
-    }
+    // True if every byte of the file is ours, which an empty file's are.
+    [[nodiscard]] bool has_file(tr_file_index_t file) const noexcept;
 
     [[nodiscard]] auto has_piece(tr_piece_index_t piece) const
     {
@@ -426,12 +425,12 @@ struct tr_torrent {
 
     [[nodiscard]] auto piece_span_for_file(tr_file_index_t file) const
     {
-        return fpm_.piece_span_for_file(file);
+        return fpm_->piece_span_for_file(file);
     }
 
-    [[nodiscard]] constexpr auto file_offset(tr_block_info::Location const loc) const
+    [[nodiscard]] auto file_offset(tr_block_info::Location const loc) const noexcept
     {
-        return fpm_.file_offset(loc.byte);
+        return fpm_->file_offset(loc.byte);
     }
 
     /// WANTED
@@ -496,12 +495,12 @@ struct tr_torrent {
 
     /// METAINFO - FILES
 
-    [[nodiscard]] constexpr auto const& files() const noexcept
+    [[nodiscard]] auto const& files() const noexcept
     {
         return metainfo_.files();
     }
 
-    [[nodiscard]] constexpr auto file_count() const noexcept
+    [[nodiscard]] auto file_count() const noexcept
     {
         return metainfo_.file_count();
     }
@@ -511,19 +510,19 @@ struct tr_torrent {
         subdirectory. */
     [[nodiscard]] bool is_folder() const;
 
-    [[nodiscard]] constexpr auto const& file_subpath(tr_file_index_t i) const
+    [[nodiscard]] auto const& file_subpath(tr_file_index_t i) const
     {
         return metainfo_.file_subpath(i);
     }
 
-    [[nodiscard]] constexpr auto file_size(tr_file_index_t i) const
+    [[nodiscard]] auto file_size(tr_file_index_t i) const
     {
         return metainfo_.file_size(i);
     }
 
-    void set_file_subpath(tr_file_index_t i, std::string_view subpath)
+    void set_files(tr_torrent_files files)
     {
-        metainfo_.set_file_subpath(i, subpath);
+        metainfo_.set_files(std::move(files));
         invalidate_storage_descriptor();
     }
 
@@ -532,14 +531,12 @@ struct tr_torrent {
 
     [[nodiscard]] std::optional<tr_torrent_files::FoundFile> find_file(tr_file_index_t file_index) const;
 
-    // A snapshot of this torrent's on-disk layout for disk IO.
-    // Cached until the next invalidate_storage_descriptor() call, which
-    // tr_torrentNew() and tr_torrentSetDownloadDir() make on the caller's thread.
+    // A snapshot of this torrent's on-disk layout for disk IO, cached until
+    // something in it changes. The session lock guards the cache.
     [[nodiscard]] std::shared_ptr<tr::StorageDescriptor const> storage_descriptor() const;
 
-    // Call after changing anything that affects where this torrent's
-    // data lives on disk: dirs, file subpaths, wanted files, or the
-    // metainfo.
+    // Call after changing anything that affects where this torrent's data
+    // lives on disk: dirs, file subpaths, wanted files, or the metainfo.
     //
     // Dirs and file subpaths change inside disk-IO barriers, so no op in
     // flight holds a stale layout, except that tr_torrentSetDownloadDir()
@@ -547,11 +544,7 @@ struct tr_torrent {
     // files, the preallocation mode, and the partial-file suffix may
     // change at any time. They only decide how a missing file gets
     // created, and an op in flight at worst creates it the old way.
-    void invalidate_storage_descriptor() noexcept
-    {
-        auto const lock = std::scoped_lock{ storage_descriptor_mutex_ };
-        storage_descriptor_.reset();
-    }
+    void invalidate_storage_descriptor();
 
     [[nodiscard]] bool has_any_local_data() const;
 
@@ -579,11 +572,6 @@ struct tr_torrent {
     }
 
     /// METAINFO - OTHER
-
-    [[nodiscard]] auto piece_hash(tr_piece_index_t i) const
-    {
-        return metainfo_.piece_hash(i);
-    }
 
     void set_name(std::string_view name)
     {
@@ -1139,7 +1127,11 @@ private:
     friend class tr::test::TorrentDiskIoTest_lazyCheckOfALostPieceIsDropped_Test;
     friend class tr::test::TorrentDiskIoTest_stoppingCancelsInFlightLazyPieceCheckAndClosesFiles_Test;
     friend class tr::test::TorrentDiskIoTest_canceledLazyPieceCheckDoesNotSettleLaterWaiter_Test;
+    friend class tr::test::TorrentDiskIoTest_aSeedChecksAPieceAgainstItsTorrentFile_Test;
+    friend class tr::test::TorrentDiskIoTest_aLazyCheckWithoutTheTorrentFileSendsNothing_Test;
+    friend class tr::test::TorrentDiskIoTest_aTrackerEditDuringAPieceCheckKeepsThePiece_Test;
     friend class tr::test::TorrentDiskIoWorkersTest_cancelledVerificationRestoresDeferredPieceHashes_Test;
+    friend class tr::test::UploadTest;
     friend bool tr_torrentSetMetainfoFromFile(tr_torrent* tor, tr_torrent_metainfo const* metainfo, char const* filename);
     friend tr_torrent* tr_torrentNew(tr_torrent_builder* builder, tr_torrent** setme_duplicate_of);
     friend void tr_torrentFreeInSessionThread(tr_torrent* tor);
@@ -1359,9 +1351,9 @@ private:
     // must be called after the torrent's announce list changes.
     void on_announce_list_changed();
 
-    [[nodiscard]] constexpr tr_byte_span_t byte_span_for_file(tr_file_index_t file) const
+    [[nodiscard]] tr_byte_span_t byte_span_for_file(tr_file_index_t file) const
     {
-        return fpm_.byte_span_for_file(file);
+        return fpm_->byte_span_for_file(file);
     }
 
     bool use_metainfo_from_file(tr_torrent_metainfo const* metainfo, char const* filename, tr_error* error);
@@ -1412,7 +1404,7 @@ private:
     // Hashes the piece as a tr::LocalData data op, and reports to
     // `on_checked`, maybe before this returns.
     void check_piece_lazily(tr_piece_index_t piece, OnPieceChecked on_checked);
-    void on_piece_checked(tr_piece_index_t piece, uint64_t token, bool ok);
+    void on_piece_checked(tr_piece_index_t piece, uint64_t token, std::optional<tr_sha1_digest_t> const& hash);
     void cancel_piece_checks();
     void on_file_completed(tr_file_index_t file) const;
     void on_tracker_response(tr_tracker_event const* event);
@@ -1460,8 +1452,13 @@ private:
     // that passes, unless the session fully verifies added torrents.
     // With `run_added_script`, it runs once the torrent's dir is known.
     void queue_verify(bool new_torrent, bool run_added_script = false);
-    void check_new_seed(uint64_t token) const;
-    void start_verifier(bool has_local_data);
+    void with_piece_hashes(std::function<void(bool)> then);
+    [[nodiscard]] bool is_piece_hash(tr_piece_index_t piece, std::optional<tr_sha1_digest_t> const& hash) const noexcept;
+    void maybe_drop_piece_hashes() noexcept;
+    void on_piece_hashes_unreadable(tr_error const& read_error);
+
+    void check_new_seed(uint64_t token, std::vector<time_t> mtimes);
+    void start_verifier(bool has_local_data, std::vector<time_t> mtimes);
 
     //tr_stat stats_ = {};
 
@@ -1493,6 +1490,10 @@ private:
     std::unordered_map<tr_piece_index_t, PieceCheckWaiters> piece_check_waiters_;
     uint64_t next_piece_check_token_ = 0U;
 
+    // What to call once the piece hashes are read from the .torrent file.
+    // See with_piece_hashes().
+    std::vector<std::function<void(bool)>> piece_hashes_waiters_;
+
     tr_labels_t labels_;
 
     tr_torrent_metainfo metainfo_;
@@ -1505,10 +1506,9 @@ private:
 
     tr_completion completion_;
 
-    tr_file_piece_map fpm_ = tr_file_piece_map{ metainfo_ };
+    std::shared_ptr<tr_file_piece_map const> fpm_ = tr_file_piece_map::empty_shared();
 
     // see storage_descriptor()
-    mutable std::mutex storage_descriptor_mutex_;
     mutable std::shared_ptr<tr::StorageDescriptor const> storage_descriptor_;
 
     // when Transmission thinks the torrent's files were last changed
@@ -1531,8 +1531,8 @@ private:
 
     mutable SimpleSmoothedSpeed eta_speed_;
 
-    tr_files_wanted files_wanted_{ &fpm_ };
-    tr_file_priorities file_priorities_{ &fpm_ };
+    tr_files_wanted files_wanted_{ fpm_.get() };
+    tr_file_priorities file_priorities_{ fpm_.get() };
 
     /* If the initiator of the connection receives a handshake in which the
      * peer_id does not match the expected peerid, then the initiator is
@@ -1583,6 +1583,10 @@ private:
 
     // Saved in the resume file, so a restart can finish what a kill interrupts.
     bool completion_move_pending_ = false;
+
+    // Whether torrent_file() holds metainfo_ in a config dir this session owns,
+    // so the piece hashes can be read from it.
+    bool has_torrent_file_ = false;
 
     std::atomic<bool> is_deleting_ = false;
     bool removal_queued_ = false;

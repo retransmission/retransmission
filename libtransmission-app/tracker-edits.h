@@ -102,9 +102,9 @@ public:
         return !std::empty(pending_);
     }
 
-    // once every sent set is answered: nullopt if all succeeded, else the first failure;
-    // by then `Session::torrents()` holds what the successful sets changed
-    // A slot may destroy this object.
+    // Once every sent set is answered: the first failure, if any; or none when `Session::stopped`
+    // ends a pending edit, since the edit was for the stopped session's torrents. By then
+    // `Session::torrents()` holds what the successful sets changed. A slot may destroy this object.
     sigslot::signal<std::optional<RequestError> const&> done;
 
 private:
@@ -114,10 +114,11 @@ private:
     std::vector<Session::Tag> pending_;
     std::optional<RequestError> error_;
     sigslot::scoped_connection set_done_connection_;
+    sigslot::scoped_connection stopped_connection_;
 };
 
 // Add takes new URLs for its torrents; Edit takes one torrent's whole list.
-// Names torrents by info hash: after a reconnect, an id may name another torrent.
+// Names torrents by info hash: after a renumbering, an id may name another torrent.
 class TrackerTextForm
 {
 public:
@@ -129,7 +130,10 @@ public:
     enum class Submitted : uint8_t {
         Sent, // `done()` fires once the session answers
         NothingNew, // Add: each torrent has each URL already
-        Unchanged, // Edit: the text is the torrent's list already. Either mode: no torrent is left
+        Unchanged, // Edit: the text is the torrent's list already
+        // The list holds none of the form's torrents, e.g. while it is fetched anew after a
+        // renumbering, so the dialog keeps the text for another try.
+        NotListed,
     };
 
     TrackerTextForm(Session& session, Mode mode, std::span<Torrent const* const> torrents);

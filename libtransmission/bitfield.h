@@ -92,6 +92,10 @@ public:
 
     [[nodiscard]] size_t count(size_t begin, size_t end) const;
 
+    // True if every bit in [begin, end) is set, which an empty or inverted
+    // span's are. Unlike `count(begin, end)`, it stops at the first unset bit.
+    [[nodiscard]] bool has_all(size_t begin, size_t end) const noexcept;
+
     [[nodiscard]] constexpr size_t size() const noexcept
     {
         return bit_count_;

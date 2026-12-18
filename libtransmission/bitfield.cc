@@ -6,6 +6,7 @@
 #include <algorithm> // std::copy, std::fill_n, std::min, std::max
 #include <cstddef>
 #include <cstdint>
+#include <cstring> // std::memcpy
 #include <span>
 #include <vector> // std::vector
 
@@ -41,6 +42,21 @@ void setAllTrue(std::span<std::byte> bytes, size_t const bit_count)
     std::ranges::fill(bytes, Val);
 
     bytes.back() = Val << calc_excess_bits(bit_count);
+}
+
+[[nodiscard]] bool all_bits_set(std::span<std::byte const> bytes) noexcept
+{
+    // A word at a time: a span can be a whole file's blocks.
+    using Word = uint64_t;
+    for (; std::size(bytes) >= sizeof(Word); bytes = bytes.subspan(sizeof(Word))) {
+        auto word = Word{};
+        std::memcpy(&word, std::data(bytes), sizeof(word));
+        if (word != ~Word{}) {
+            return false;
+        }
+    }
+
+    return std::ranges::all_of(bytes, [](std::byte const byte) { return byte == std::byte{ 0xFF }; });
 }
 
 } // namespace
@@ -119,6 +135,43 @@ size_t tr_bitfield::count(size_t const begin, size_t end) const
 
     TR_ASSERT(ret <= (end - begin));
     return ret;
+}
+
+bool tr_bitfield::has_all(size_t const begin, size_t const end) const noexcept
+{
+    if (begin >= end) {
+        return true;
+    }
+
+    if (is_size_known() && end > bit_count_) {
+        return false;
+    }
+
+    if (has_all()) {
+        return true;
+    }
+
+    if (has_none()) {
+        return false;
+    }
+
+    // bits past the end of flags_ are unset
+    auto const first_byte = begin >> 3U;
+    auto const last_byte = (end - 1U) >> 3U;
+    if (last_byte >= std::size(flags_)) {
+        return false;
+    }
+
+    // bit 0 is the high bit of byte 0
+    auto const first_mask = std::byte{ 0xFF } >> (begin & 7U);
+    auto const last_mask = std::byte{ 0xFF } << calc_excess_bits(end);
+    if (first_byte == last_byte) {
+        auto const mask = first_mask & last_mask;
+        return (flags_[first_byte] & mask) == mask;
+    }
+
+    return (flags_[first_byte] & first_mask) == first_mask && (flags_[last_byte] & last_mask) == last_mask &&
+        all_bits_set(std::span{ flags_ }.subspan(first_byte + 1U, last_byte - first_byte - 1U));
 }
 
 // ---

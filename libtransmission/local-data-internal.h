@@ -11,6 +11,7 @@
 
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t, uint32_t
+#include <ctime> // time_t
 #include <memory>
 #include <optional>
 #include <span>
@@ -63,13 +64,16 @@ public:
     virtual void remove(tr_torrent_id_t id, tr_torrent_remove_func remove_func, LocalData::OnRemove on_remove) = 0;
     virtual void rename(tr_torrent_id_t id, LocalData::RenameRequest request) = 0;
     virtual void close_torrent(tr_torrent_id_t id, LocalData::OnClose on_close, std::optional<tr_bitfield> sync_complete) = 0;
-    virtual void close_file(
-        tr_torrent_id_t id,
-        tr_file_index_t file,
-        LocalData::OnClose on_close,
-        bool strip_partial_suffix) = 0;
+    virtual void close_file(tr_torrent_id_t id, tr_file_index_t file, LocalData::OnClose on_close) = 0;
+    virtual void close_completed_file(tr_torrent_id_t id, tr_file_index_t file, LocalData::OnCompletedFileClosed on_closed) = 0;
     virtual void create_empty_files(tr_torrent_id_t id) = 0;
     virtual void find_files(tr_torrent_id_t id, bool stop_at_first, LocalData::OnFound on_found) = 0;
+    virtual void read_piece_hashes(
+        tr_torrent_id_t id,
+        std::string torrent_file,
+        tr_sha1_digest_t const& info_hash,
+        tr_piece_index_t piece_count,
+        LocalData::OnPieceHashes on_read) = 0;
 
     [[nodiscard]] virtual bool admin_op_pending(tr_torrent_id_t id) const = 0;
     virtual void begin_shutdown() = 0;
@@ -117,7 +121,11 @@ void remove_leftovers(
     std::string_view oldpath,
     std::string_view newname);
 
-void sync_partial_suffix_on_disk(StorageDescriptor const& desc, tr_file_index_t file, bool is_complete);
+time_t sync_partial_suffix_on_disk(StorageDescriptor const& desc, tr_file_index_t file, bool is_complete);
+
+// sync_partial_suffix_on_disk() for a complete file. Returns its mtime,
+// or 0 if it isn't on disk.
+[[nodiscard]] time_t sync_completed_file_on_disk(StorageDescriptor const& desc, tr_file_index_t file);
 
 // sync_partial_suffix_on_disk() for every file, complete or not as `complete` says.
 void sync_partial_suffixes_on_disk(StorageDescriptor const& desc, tr_bitfield const& complete);
