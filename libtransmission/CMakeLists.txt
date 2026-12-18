@@ -316,6 +316,7 @@ target_link_libraries(${TR_NAME}
         RapidJSON
         simdutf::simdutf
         wildmat
+        transmission::yyjson
         MadlerCrcany
         $<$<BOOL:${WIN32}>:crypt32>
         $<$<BOOL:${WIN32}>:shlwapi>
