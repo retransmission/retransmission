@@ -457,8 +457,10 @@ public:
             // left_until_done() but no longer requested, so they count as
             // covered. Otherwise endgame waits for the write queue to drain,
             // and then nothing refills an idle peer until its next pulse.
-            auto const n_covered = swarm_.peer_requesters.requested_block_count() +
-                swarm_.webseed_requesters.requested_block_count() + tor_.count_pending_blocks();
+            // Only blocks of wanted pieces count: left_until_done() leaves out
+            // pieces deselected while their requests were in flight.
+            auto const n_covered = swarm_.peer_requesters.requested_wanted_block_count() +
+                swarm_.webseed_requesters.requested_wanted_block_count() + tor_.count_pending_blocks();
             return n_covered * TrBlockSize >= tor_.left_until_done();
         }
 
@@ -579,6 +581,8 @@ public:
         , tags_{ {
               tor_in->done_.connect_scoped([this](tr_torrent*, bool) { on_torrent_done(); }),
               tor_in->doomed_.connect_scoped([this](tr_torrent*) { on_torrent_doomed(); }),
+              tor_in->files_wanted_changed_.connect_scoped(
+                  [this](tr_torrent*, std::span<tr_file_index_t const>, bool) { on_files_wanted_changed(); }),
               tor_in->got_bad_piece_.connect_scoped([this](tr_torrent*, tr_piece_index_t p) { on_got_bad_piece(p); }),
               tor_in->got_metainfo_.connect_scoped([this](tr_torrent*) { on_got_metainfo(); }),
               tor_in->piece_completed_.connect_scoped([this](tr_torrent*, tr_piece_index_t p) { on_piece_completed(p); }),
@@ -870,10 +874,30 @@ public:
 
     tr_torrent* const tor;
 
+    class WantedBlocks final : public BlockRequesterCounts::Wanted
+    {
+    public:
+        explicit WantedBlocks(tr_torrent const& tor_in) noexcept
+            : tor_{ tor_in }
+        {
+        }
+
+        // a block that straddles two pieces is wanted if either is
+        [[nodiscard]] bool is_block_wanted(tr_block_index_t const block) const noexcept override
+        {
+            return tor_.piece_is_wanted(tor_.block_loc(block).piece) || tor_.piece_is_wanted(tor_.block_last_loc(block).piece);
+        }
+
+    private:
+        tr_torrent const& tor_;
+    };
+
+    WantedBlocks const wanted_blocks{ *tor };
+
     // Requesters per block among `peers` and among `webseeds`. Declared
     // before both so they outlive the peers that update them.
-    BlockRequesterCounts peer_requesters;
-    BlockRequesterCounts webseed_requesters;
+    BlockRequesterCounts peer_requesters{ &wanted_blocks };
+    BlockRequesterCounts webseed_requesters{ &wanted_blocks };
 
     std::vector<std::unique_ptr<tr_webseed>> webseeds;
 
@@ -1053,6 +1077,12 @@ private:
         std::ranges::for_each(peers, [](auto const& peer) { peer->set_interested(false); });
         wishlist_controller.reset(); // the next request builds another
         release_requester_counts_when_idle();
+    }
+
+    void on_files_wanted_changed() noexcept
+    {
+        peer_requesters.on_wanted_changed();
+        webseed_requesters.on_wanted_changed();
     }
 
     // A torrent that is not downloading has no use for a count per block.
@@ -1263,7 +1293,7 @@ EXIT:
     // number of bad pieces a peer is allowed to send before we ban them
     static auto constexpr MaxBadPiecesPerPeer = 5U;
 
-    std::array<sigslot::scoped_connection, 8> const tags_;
+    std::array<sigslot::scoped_connection, 9> const tags_;
 
     mutable std::optional<bool> pool_is_all_upload_only_;
 

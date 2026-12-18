@@ -34,6 +34,20 @@
 class BlockRequesterCounts
 {
 public:
+    // Which blocks are in a piece we want.
+    struct Wanted {
+        virtual ~Wanted() = default;
+        [[nodiscard]] virtual bool is_block_wanted(tr_block_index_t block) const noexcept = 0;
+    };
+
+    BlockRequesterCounts() noexcept = default;
+
+    // Without `wanted`, every block is.
+    explicit BlockRequesterCounts(Wanted const* const wanted) noexcept
+        : wanted_{ wanted }
+    {
+    }
+
     [[nodiscard]] uint8_t count(tr_block_index_t const block) const noexcept
     {
         return block < std::size(counts_) ? counts_[block] : uint8_t{};
@@ -43,6 +57,14 @@ public:
     [[nodiscard]] constexpr size_t requested_block_count() const noexcept
     {
         return n_requested_blocks_;
+    }
+
+    // Blocks with at least one requester that are in a wanted piece. A
+    // request still in flight for a piece deselected since covers nothing
+    // we need.
+    [[nodiscard]] constexpr size_t requested_wanted_block_count() const noexcept
+    {
+        return n_requested_wanted_blocks_;
     }
 
     // Blocks the storage holds a count for. None until the first request,
@@ -94,6 +116,18 @@ public:
         maybe_release();
     }
 
+    // The wanted pieces changed, so recount which requested blocks are in
+    // them. One pass over the storage, only on a file selection change.
+    void on_wanted_changed() noexcept
+    {
+        n_requested_wanted_blocks_ = 0U;
+        for (auto block = tr_block_index_t{}; block < std::size(counts_); ++block) {
+            if (counts_[block] != 0U && is_wanted(block)) {
+                ++n_requested_wanted_blocks_;
+            }
+        }
+    }
+
     // We stopped downloading, so free the storage once no block has a
     // requester: now, or when the last request in flight is released.
     // The next request allocates it again.
@@ -116,6 +150,11 @@ private:
         }
     }
 
+    [[nodiscard]] bool is_wanted(tr_block_index_t const block) const noexcept
+    {
+        return wanted_ == nullptr || wanted_->is_block_wanted(block);
+    }
+
     // a new request means we are downloading again, so keep the storage
     void make_room(size_t const n_blocks)
     {
@@ -129,6 +168,7 @@ private:
     {
         if (release_when_idle_ && n_requested_blocks_ == 0U && !std::empty(counts_)) {
             std::vector<uint8_t>{}.swap(counts_); // unlike clear(), frees the storage
+            n_requested_wanted_blocks_ = 0U;
         }
     }
 
@@ -142,6 +182,9 @@ private:
 
         if (counts_[block]++ == 0U) {
             ++n_requested_blocks_;
+            if (is_wanted(block)) {
+                ++n_requested_wanted_blocks_;
+            }
         }
     }
 
@@ -155,11 +198,18 @@ private:
 
         if (--counts_[block] == 0U) {
             --n_requested_blocks_;
+            // on_wanted_changed() keeps this in step with is_wanted()
+            TR_ASSERT(!is_wanted(block) || n_requested_wanted_blocks_ > 0U);
+            if (is_wanted(block) && n_requested_wanted_blocks_ > 0U) {
+                --n_requested_wanted_blocks_;
+            }
         }
     }
 
+    Wanted const* wanted_ = nullptr;
     std::vector<uint8_t> counts_;
     size_t n_requested_blocks_ = 0U;
+    size_t n_requested_wanted_blocks_ = 0U;
     bool release_when_idle_ = false;
 };
 
