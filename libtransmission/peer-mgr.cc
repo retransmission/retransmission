@@ -447,18 +447,18 @@ public:
         {
             // A block counts once however many requesters it has, so endgame
             // duplicates don't make the remaining blocks look covered. Blocks
-            // still being written or awaiting their piece's hash are in
-            // left_until_done() but no longer requested, so they count as
-            // covered. Otherwise endgame waits for the write queue to drain,
-            // and then nothing refills an idle peer until its next pulse.
-            // Only blocks of wanted pieces count: requests in flight for pieces
-            // deselected since cover nothing we need.
+            // still being written or awaiting their piece's hash are missing
+            // but no longer requested, so they count as covered. Otherwise
+            // endgame waits for the write queue to drain, and then nothing
+            // refills an idle peer until its next pulse.
+            // Only blocks of wanted pieces count: requests in flight and
+            // pending writes for pieces deselected since cover nothing we need.
             // count_missing_wanted_blocks() rather than left_until_done(): each
             // block received drops the latter's cached size, and recounting it
             // walks every piece, while this is asked per request refill and,
             // through is_another_torrent_downloading(), for other torrents too.
             auto const n_covered = swarm_.peer_requesters.requested_wanted_block_count() +
-                swarm_.webseed_requesters.requested_wanted_block_count() + tor_.count_pending_blocks();
+                swarm_.webseed_requesters.requested_wanted_block_count() + tor_.count_pending_wanted_blocks();
             return n_covered >= tor_.count_missing_wanted_blocks();
         }
 
@@ -1690,6 +1690,12 @@ bool tr_peerMgrRequesterCountsMatch(tr_torrent const* const tor)
 {
     auto const lock = tor->unique_lock();
     return tor->swarm->requester_counts_match();
+}
+
+bool tr_peerMgrIsEndgame(tr_torrent const* const tor)
+{
+    auto const lock = tor->unique_lock();
+    return tor->swarm->is_endgame();
 }
 
 // --- BEP 55: Holepunch extension ---
