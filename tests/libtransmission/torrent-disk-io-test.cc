@@ -900,7 +900,9 @@ protected:
             }
         });
         EXPECT_TRUE(waitForInSessionThread(
-            [tor] { return tor->count_pending_blocks() == 0U && tor->left_until_done() == LastBlocks * TrBlockSize; },
+            [tor] {
+                return tor->count_pending_blocks() == 0U && tor->left_until_done() == uint64_t{ LastBlocks } * TrBlockSize;
+            },
             MaxWaitMsec));
 
         auto& peer = addSendingPeer(*tor);
