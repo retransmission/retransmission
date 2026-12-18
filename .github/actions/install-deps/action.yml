@@ -62,6 +62,7 @@ runs:
             libpsl-devel
             miniupnpc-devel
             openssl-devel
+            yyjson-devel
             zlib-devel
           )
 
@@ -158,6 +159,12 @@ runs:
           if [ ! "$DISTRO" = 'debian' ] || [ "$DISTRO_VERSION" -ge '14' ]; then
             BASE_PACKAGES+=(
               libsimdutf-dev
+            )
+          fi
+
+          if [ ! "$DISTRO" = 'debian' ] || [ "$DISTRO_VERSION" -ge '13' ]; then
+            BASE_PACKAGES+=(
+              libyyjson-dev
             )
           fi
 
@@ -292,6 +299,7 @@ runs:
           libpsl
           miniupnpc
           simdutf
+          yyjson
         )
 
         brew install --formulae "${BASE_PACKAGES[@]}"
