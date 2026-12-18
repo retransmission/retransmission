@@ -44,9 +44,10 @@ public:
 
     virtual void local_port_changed() = 0;
 
-    // Forget the gateways and mappings found over the old interface and
-    // start over. Nothing is unmapped: those requests would leave over
-    // the old route, which is exactly what a binding change forbids.
+    // Call around a change of the bind_interface setting. The first removes
+    // the port mappings while the old binding is in effect, since a UPnP
+    // mapping has no lease to expire; the second maps again over the new one.
+    virtual void bind_interface_changing() = 0;
     virtual void bind_interface_changed() = 0;
     virtual void set_enabled(bool enabled) = 0;
 };

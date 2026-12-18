@@ -754,6 +754,12 @@ void tr_torrent::start_after_restart()
     TR_ASSERT(session->am_in_session_thread());
     TR_ASSERT(!is_running());
 
+    // tr_torrentRemove() sets this on its caller's thread, at any time.
+    // Don't announce a torrent that its queued removal is about to stop.
+    if (is_deleting_) {
+        return;
+    }
+
     // start() would re-check the queue and local data and, for a torrent
     // that has just reached its seed ratio, disable the ratio limit. This
     // torrent was running a moment ago, so it keeps its slot and its limits,

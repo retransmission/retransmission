@@ -16,6 +16,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -36,6 +37,7 @@
 
 #include <libtransmission/crypto-utils.h> // tr_rand_obj
 #include <libtransmission/file.h>
+#include <libtransmission/log.h>
 #include <libtransmission/net.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/session-thread.h> // for tr_evthread_init();
@@ -619,6 +621,43 @@ TEST_F(DhtTest, usesBootstrapFile)
     EXPECT_EQ(expected.address(), actual_addrport.address());
     EXPECT_EQ(expected.port(), actual_addrport.port());
     EXPECT_EQ(expected.display_name(), actual_addrport.display_name());
+}
+
+// The lookup thread can outlive the session, so only the DHT's own timer may log for it.
+TEST_F(DhtTest, logsFailedBootstrapLookupsFromItsTimer)
+{
+    // an empty label is never a valid hostname, so this fails without a DNS query
+    static auto constexpr BadHost = "bad..host"sv;
+    if (auto ofs = std::ofstream{ tr_pathbuf{ sandboxDir(), "/dht.bootstrap" }.c_str() }; ofs) {
+        ofs << BadHost << " 8080\n";
+    }
+
+    auto const old_level = tr_logGetLevel();
+    tr_logSetLevel(TR_LOG_WARN);
+    tr_logSetQueueEnabled(true);
+    tr_logClearQueue();
+    auto const has_warning = [] {
+        return std::ranges::any_of(tr_logGetQueue(), [](auto const& msg) { return msg.message.contains(BadHost); });
+    };
+
+    auto mediator = MockMediator{ event_base_ };
+    mediator.config_dir_ = sandboxDir();
+    auto dht = tr_dht::create(mediator, ArbitraryPeerPort, ArbitrarySock4, ArbitrarySock6);
+
+    // the timer can't fire until the event loop runs
+    std::this_thread::sleep_for(500ms);
+    EXPECT_FALSE(has_warning());
+    EXPECT_TRUE(tr::test::waitFor(event_base_, has_warning, 5s));
+
+    // a destroyed DHT leaves nothing behind to log
+    dht = tr_dht::create(mediator, ArbitraryPeerPort, ArbitrarySock4, ArbitrarySock6);
+    dht.reset();
+    waitFor(event_base_, 500ms);
+    EXPECT_FALSE(has_warning());
+
+    tr_logSetQueueEnabled(false);
+    tr_logClearQueue();
+    tr_logSetLevel(old_level);
 }
 
 TEST_F(DhtTest, pingsAddedNodes)

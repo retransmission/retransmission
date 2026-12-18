@@ -576,6 +576,13 @@ void tr_session::on_now_timer()
         // can't tell the interface's old instance from its new one
         web_->network_changed();
         start_torrents_after_rebind(restarting);
+    } else if (lpd_ && !tr_net_interface_is_default(name)) {
+        // A tunnel can get its IPv4 address after it appears. Only LPD's
+        // sockets name that address, so only LPD must start again.
+        if (auto const addr = source_address(TR_AF_INET); addr && addr != lpd_source_addr_) {
+            auto const lock = unique_lock();
+            restart_lpd();
+        }
     }
 
     // set the timer to kick again right after (10ms after) the next second
@@ -861,6 +868,9 @@ std::vector<tr_torrent*> tr_session::stop_torrents_for_rebind()
         announcer_->flushStops();
     }
 
+    // the gateway must hear the unmap over the binding that made the mapping
+    port_forwarding_->bind_interface_changing();
+
     return restarting;
 }
 
@@ -879,6 +889,14 @@ void tr_session::apply_network_bindings(
     Settings const& old_settings)
 {
     auto const& new_settings = settings_;
+
+    // Read before any socket is bound: if the interface appears or moves
+    // while they are, on_now_timer() sees the difference and rebinds.
+    // Other settings changes rebuild only some sockets or none, so they
+    // must not hide a difference it has yet to see.
+    if (force || interface_changed) {
+        bound_interface_index_ = tr_net_interface_index(new_settings.bind_interface);
+    }
 
     // a query still in flight on the old binding must not refill the cache.
     // update_addr() asserts its protocol is supported, and the IP cache
@@ -927,7 +945,10 @@ void tr_session::apply_network_bindings(
         addr_changed = true;
     }
 
-    bound_interface_index_ = tr_net_interface_index(new_settings.bind_interface);
+    if (interface_changed) {
+        // a public port that NAT-PMP mapped on the old binding is gone
+        advertised_peer_port_ = local_peer_port_;
+    }
 
     if (auto const& val = new_settings.port_forwarding_enabled; force || val != old_settings.port_forwarding_enabled) {
         tr_sessionSetPortForwardingEnabled(this, val);
@@ -954,12 +975,7 @@ void tr_session::apply_network_bindings(
     // Sends out announce messages with advertisedPeerPort(), so this
     // section needs to happen here after the peer port settings changes
     if (auto const& val = new_settings.lpd_enabled; force || interface_changed || val != old_settings.lpd_enabled) {
-        // a "blocked" binding would refuse LPD's sockets, so don't try
-        if (val && !tr_net_interface_is_blocked(new_settings.bind_interface)) {
-            lpd_ = tr_lpd::create(lpd_mediator_, event_base());
-        } else {
-            lpd_.reset();
-        }
+        restart_lpd();
     }
 
     // a "blocked" binding refuses the DHT's sockets, but not the system
@@ -968,6 +984,17 @@ void tr_session::apply_network_bindings(
         dht_.reset();
     } else if (!dht_) {
         dht_ = tr_dht::create(dht_mediator_, advertisedPeerPort(), udp_core_->socket4(), udp_core_->socket6());
+    }
+}
+
+void tr_session::restart_lpd()
+{
+    lpd_.reset();
+    lpd_source_addr_ = source_address(TR_AF_INET);
+
+    // a "blocked" binding would refuse LPD's sockets, so don't try
+    if (settings_.lpd_enabled && !tr_net_interface_is_blocked(settings_.bind_interface)) {
+        lpd_ = tr_lpd::create(lpd_mediator_, event_base());
     }
 }
 

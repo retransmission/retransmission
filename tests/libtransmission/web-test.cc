@@ -703,17 +703,27 @@ TEST_F(WebTest, blockedInterfaceIsRefused)
 {
     // a "blocked" binding completes the fetch as a failed connection
     // without a request ever reaching the server
+    auto gate = ThreadGate{};
+    auto paused = pauseWebThread(gate.future());
+    ASSERT_EQ(std::future_status::ready, paused.wait_for(15s));
+
     mediator_.bind_interface_ = "blocked";
     auto user_data = int{};
+    auto future = fetchAsync(options("/blocked"sv, &user_data));
 
-    auto const response = fetch(options("/"sv, &user_data));
+    // the callback runs on tr_web's thread, never inside fetch()
+    EXPECT_EQ(std::future_status::timeout, future.wait_for(0s));
+    gate.open();
+    ASSERT_EQ(std::future_status::ready, future.wait_for(15s));
+
+    auto const response = future.get();
     EXPECT_EQ(0, response.status);
     EXPECT_FALSE(response.did_connect);
     EXPECT_FALSE(response.did_timeout);
     EXPECT_EQ(&user_data, response.user_data);
     ASSERT_TRUE(response.errmsg);
     EXPECT_TRUE(response.errmsg->contains("blocked"sv)) << *response.errmsg;
-    EXPECT_TRUE(std::empty(server4_->lastRequest().method));
+    EXPECT_NE("/blocked"sv, server4_->lastRequest().uri);
 }
 
 TEST_F(WebTest, bindInterfaceCapturedWhenQueued)

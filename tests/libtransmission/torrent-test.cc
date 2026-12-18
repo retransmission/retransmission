@@ -246,6 +246,32 @@ TEST_F(TorrentTest, restartLeavesPendingStop)
     EXPECT_TRUE(waitForInSessionThread([tor] { return !tor->is_running(); }, 5000));
 }
 
+TEST_F(TorrentTest, restartLeavesRemovedTorrentStopped)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    tr_torrentStartNow(tor);
+    ASSERT_TRUE(waitForInSessionThread([tor] { return tor->activity() == TR_STATUS_SEED; }, 5000));
+
+    // Ask for the removal on this thread while the session thread is between
+    // the stop and the start, so the removal itself runs only after both.
+    auto stopped = std::promise<void>{};
+    auto removing = std::promise<void>{};
+    auto is_running = std::promise<bool>{};
+    session_->queue_session_thread([&] {
+        EXPECT_TRUE(tor->stop_for_restart());
+        stopped.set_value();
+        removing.get_future().wait();
+        tor->start_after_restart();
+        is_running.set_value(tor->is_running());
+    });
+
+    stopped.get_future().wait();
+    tr_torrentRemove(tor, false);
+    removing.set_value();
+    EXPECT_FALSE(is_running.get_future().get());
+}
+
 TEST_F(TorrentTest, setAnnounceListReportsSaveFailure)
 {
     auto* const tor = zeroTorrentInit(ZeroTorrentState::NoFiles);

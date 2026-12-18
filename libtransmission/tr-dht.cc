@@ -17,6 +17,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -300,11 +301,17 @@ private:
     void on_bootstrap_timer()
     {
         auto lookup_done = false;
+        auto warnings = std::vector<std::string>{};
         {
             auto const lock = std::scoped_lock{ bootstrap_lookup_->mutex };
+            std::swap(warnings, bootstrap_lookup_->warnings);
             std::ranges::move(bootstrap_lookup_->nodes, std::back_inserter(bootstrap_queue_));
             bootstrap_lookup_->nodes.clear();
             lookup_done = bootstrap_lookup_->done;
+        }
+
+        for (auto& warning : warnings) {
+            tr_logAddWarn(std::move(warning));
         }
 
         // Since we don't want to abuse our bootstrap nodes,
@@ -530,7 +537,8 @@ private:
     // Resolves the bootstrap hosts on a thread of their own: getaddrinfo()
     // can block for seconds, and the session creates the DHT on its thread
     // while holding its lock. The thread is detached, so destroying the DHT
-    // never waits for the resolver; it shares only `bootstrap_lookup_`.
+    // never waits for the resolver; it shares only `bootstrap_lookup_`. It can
+    // outlive the session, so on_bootstrap_timer() logs its warnings.
     void start_bootstrap_lookup(BootstrapHosts hosts)
     {
         auto func = [lookup = bootstrap_lookup_, hosts = std::move(hosts)] {
@@ -546,9 +554,12 @@ private:
                     }
 
                     auto nodes = Nodes{};
-                    get_nodes_from_name(host.c_str(), port, nodes);
+                    auto warning = get_nodes_from_name(host.c_str(), port, nodes);
                     auto const lock = std::scoped_lock{ lookup->mutex };
                     std::ranges::move(nodes, std::back_inserter(lookup->nodes));
+                    if (warning) {
+                        lookup->warnings.push_back(std::move(*warning));
+                    }
                 }
             } catch (...) {
                 // the nodes resolved so far can still bootstrap the DHT
@@ -599,7 +610,8 @@ private:
         return hosts;
     }
 
-    static void get_nodes_from_name(char const* name, tr_port port_in, Nodes& nodes)
+    // Returns a warning for the caller to log if the lookup fails.
+    [[nodiscard]] static std::optional<std::string> get_nodes_from_name(char const* name, tr_port port_in, Nodes& nodes)
     {
         auto hints = addrinfo{};
         hints.ai_socktype = SOCK_DGRAM;
@@ -610,14 +622,12 @@ private:
         auto const port_str = fmt::format("{:d}", port_in.host());
         addrinfo* info = nullptr;
         if (int const rc = getaddrinfo(name, port_str.c_str(), &hints, &info); rc != 0) {
-            tr_logAddWarn(
-                fmt::format(
-                    "Couldn't look up '{address}:{port}': {error} ({error_code})",
-                    fmt::arg("address", name),
-                    fmt::arg("port", port_in.host()),
-                    fmt::arg("error", gai_strerror(rc)),
-                    fmt::arg("error_code", rc)));
-            return;
+            return fmt::format(
+                "Couldn't look up '{address}:{port}': {error} ({error_code})",
+                fmt::arg("address", name),
+                fmt::arg("port", port_in.host()),
+                fmt::arg("error", gai_strerror(rc)),
+                fmt::arg("error_code", rc));
         }
 
         for (auto const* infop = info; infop != nullptr; infop = infop->ai_next) {
@@ -627,6 +637,7 @@ private:
         }
 
         freeaddrinfo(info);
+        return {};
     }
 
     ///
@@ -648,6 +659,7 @@ private:
     struct BootstrapLookup {
         std::mutex mutex;
         Nodes nodes;
+        std::vector<std::string> warnings;
         bool done = false;
         std::atomic<bool> canceled = false;
     };

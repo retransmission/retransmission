@@ -1358,11 +1358,15 @@ private:
         Settings const& old_settings);
 
     // Call around apply_network_bindings() when the interface changes. The
-    // first stops every running torrent and flushes the queued "stopped"
-    // announces (see tr_announcer::flushStops()) while the current binding is
-    // in place; the second starts those torrents again on the new one.
+    // first stops every running torrent, flushes the queued "stopped"
+    // announces (see tr_announcer::flushStops()) and removes the port
+    // mappings while the current binding is in place; the second starts
+    // those torrents again on the new one.
     [[nodiscard]] std::vector<tr_torrent*> stop_torrents_for_rebind();
     static void start_torrents_after_rebind(std::vector<tr_torrent*> const& restarting);
+
+    // Replace lpd_ with one for the current settings, or with none if they rule it out.
+    void restart_lpd();
 
     void closeImplPart1(std::promise<void>* closed_promise, std::chrono::milliseconds tracker_wait);
     void closeImplPart2(std::promise<void>* closed_promise);
@@ -1550,8 +1554,8 @@ private:
 
     mutable std::recursive_mutex session_mutex_;
 
-    // The OS index the bound sockets were given for settings_.bind_interface,
-    // or 0 when the setting is empty/blocked or the interface was absent.
+    // The OS index of settings_.bind_interface just before the sockets were
+    // bound, or 0 when the setting is empty/blocked or the interface was absent.
     // on_now_timer() rebinds when the live index no longer matches.
     unsigned bound_interface_index_ = 0U;
 
@@ -1640,6 +1644,9 @@ private:
 
     // depends-on: lpd_mediator_
     std::unique_ptr<tr_lpd> lpd_;
+
+    // the IPv4 source address when lpd_ was created, for on_now_timer() to compare
+    std::optional<tr_address> lpd_source_addr_;
 
     // depends-on: udp_core_
     AnnouncerUdpMediator announcer_udp_mediator_{ *this };

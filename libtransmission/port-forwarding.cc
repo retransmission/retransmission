@@ -56,22 +56,21 @@ public:
         startTimer();
     }
 
-    void bind_interface_changed() override
+    void bind_interface_changing() override
     {
-        natpmp_.reset(); // its destructor only closes the library handle
-        natpmp_state_ = TR_PORT_UNMAPPED;
-
-        tr_upnpDiscard(upnp_);
-        upnp_ = nullptr;
-        upnp_state_ = TR_PORT_UNMAPPED;
-
         if (!is_enabled_) {
             return;
         }
 
-        stopTimer();
-        natPulse(false);
-        startTimer();
+        // unmap as set_enabled(false) does, then keep the setting
+        is_enabled_ = false;
+        stopForwarding();
+        is_enabled_ = true;
+    }
+
+    void bind_interface_changed() override
+    {
+        local_port_changed();
     }
 
     void set_enabled(bool enabled) override
@@ -193,8 +192,6 @@ private:
         auto const is_interface_bound = !tr_net_interface_is_default(bind_interface);
 
         // NAT-PMP has no per-interface control, so it can't run while bound to an interface.
-        // Dropping it rather than unmapping leaves any existing lease to expire on its own,
-        // since the unmap request itself would go out over the default route.
         if (is_interface_bound) {
             natpmp_.reset();
         } else if (!natpmp_) {
@@ -230,8 +227,8 @@ private:
         // - miniupnpc fails discovery at once on an interface without an IPv4 address,
         //   so it would retry on every pulse
         // Until then UPnP sends nothing at all: even an unmap would reach the gateway over
-        // whatever other route there is. A mapping it holds is forgotten, as
-        // bind_interface_changed() forgets one, so it isn't reported as still forwarded.
+        // whatever other route there is. A mapping it holds is forgotten, so it isn't
+        // reported as still forwarded.
         auto const upnp_can_run = !is_interface_bound ||
             (!tr_net_interface_refuses_sockets(bind_interface) && tr_net_interface_has_ipv4(bind_interface));
         if (upnp_can_run) {
