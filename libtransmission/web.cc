@@ -39,6 +39,7 @@
 
 #include "libtransmission/env.h"
 #include "libtransmission/log.h"
+#include "libtransmission/lru-cache.h"
 #include "libtransmission/net.h"
 #include "libtransmission/string-utils.h"
 #include "libtransmission/tr-assert.h"
@@ -474,7 +475,8 @@ public:
 
         Host* host = nullptr;
         std::optional<Deadlines::iterator> waiting_deadline; // while it waits, unless it never times out
-        bool counted = false; // counts toward its host's n_started
+        bool is_https = false;
+        bool counted = false; // counts toward its host's n_solo or n_piped
         bool pipewait = false; // started with CURLOPT_PIPEWAIT
 
     private:
@@ -486,14 +488,16 @@ public:
         curl_slist* req_header_slist_ = nullptr;
     };
 
+    static auto constexpr NumIpProtocols = size_t{ 3 }; // FetchOptions::IPProtocol: ANY, V4, V6
+
     // The tasks that share curl's per-host connection limit. Web thread only.
     struct Host {
         std::string_view key; // its key in hosts_
         std::list<Task> waiting; // oldest first
         size_t n_tasks = 0; // tasks that point here, waiting or started
-        size_t n_started = 0; // started tasks in multis that take new tasks
-        size_t n_solo = 0; // n_started tasks without CURLOPT_PIPEWAIT
-        size_t n_connections = 0; // what n_started needs: see connections_for()
+        size_t n_solo = 0; // started tasks in active multis without CURLOPT_PIPEWAIT
+        std::array<size_t, NumIpProtocols> n_piped = {}; // started tasks in active multis with CURLOPT_PIPEWAIT, by ip_proto
+        size_t n_connections = 0; // what n_solo and n_piped need: see connections_for()
         bool multiplexes = false; // its last reply to an unredirected fetch came over HTTP/2 or later
         bool in_turns = false; // in turns_
     };
@@ -807,10 +811,6 @@ public:
             // curl copies the body binary-safely rather than via strlen().
             (void)curl_easy_setopt(e, CURLOPT_POSTFIELDSIZE, static_cast<long>(std::size(*body)));
             (void)curl_easy_setopt(e, CURLOPT_COPYPOSTFIELDS, std::data(*body));
-
-            if (curl_avoid_http2_uploads) {
-                (void)curl_easy_setopt(e, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
-            }
         }
 
         // NOLINTNEXTLINE(misc-const-correctness)
@@ -867,14 +867,12 @@ public:
             (void)curl_easy_setopt(e, CURLOPT_RANGE, str.c_str());
         }
 
-        if (curl_avoid_http2) {
-            (void)curl_easy_setopt(e, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
-        }
-
         // connections_for() counts a multiplexing host's tasks as sharing
         // connections. Without PIPEWAIT, tasks that start before a connection
         // to the host is up open connections of their own.
-        if (task.host->multiplexes) {
+        if (forces_http1(task)) {
+            (void)curl_easy_setopt(e, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+        } else if (task.host->multiplexes && can_multiplex(task)) {
             (void)curl_easy_setopt(e, CURLOPT_PIPEWAIT, 1L);
             task.pipewait = true;
         }
@@ -1232,19 +1230,22 @@ public:
     }
 
     // Fetches with the same key share curl's per-host connection limit.
-    [[nodiscard]] std::string host_key(Task const& task) const
+    [[nodiscard]] std::pair<std::string, bool> host_key(Task const& task) const
     {
         auto const& options = task.options();
+        auto const parsed = curl_helpers::parse_url(options.url.c_str(), CURLU_GUESS_SCHEME);
+        auto const scheme = parsed ? curl_helpers::get_url_part(parsed, CURLUPART_SCHEME) : nullptr;
+        auto const scheme_sv = scheme ? std::string_view{ scheme.get() } : std::string_view{};
+        auto const is_https = scheme_sv == "https"sv;
+
         if (auto const& path = options.unix_socket_path; path) {
-            return fmt::format("unix:{:s}", *path);
+            return { fmt::format("unix:{:s}", *path), is_https };
         }
 
-        if (auto const parsed = curl_helpers::parse_url(options.url.c_str(), CURLU_GUESS_SCHEME); parsed) {
-            auto const scheme = curl_helpers::get_url_part(parsed, CURLUPART_SCHEME);
+        if (parsed && scheme) {
             auto const host = curl_helpers::get_url_part(parsed, CURLUPART_HOST);
             auto const port = curl_helpers::get_url_part(parsed, CURLUPART_PORT, CURLU_DEFAULT_PORT);
-            if (scheme && host && port) {
-                auto const scheme_sv = std::string_view{ scheme.get() };
+            if (host && port) {
                 auto const host_sv = std::string_view{ host.get() };
 
                 // curl tunnels https through an HTTP proxy but sends http and ftp to the
@@ -1253,70 +1254,107 @@ public:
                     if (auto const* const proxy = candidate_proxy(scheme_sv, task.proxy_url);
                         proxy != nullptr && !bypasses_proxy(host_sv)) {
                         if (auto key = http_proxy_host_key(proxy->c_str()); key) {
-                            return std::move(*key);
+                            return { std::move(*key), false };
                         }
                     }
                 }
 
-                return fmt::format("{:s}:{:s}", tr_strlower(host_sv), port.get());
+                return { fmt::format("{:s}:{:s}", tr_strlower(host_sv), port.get()), is_https };
             }
         }
 
         // URLs that CURLU rejects fail before connecting; give each its own
         // host so it never waits behind another server's connections.
-        return options.url;
+        return { options.url, false };
     }
 
-    [[nodiscard]] Host& host_for(Task const& task)
+    [[nodiscard]] bool forces_http1(Task const& task) const noexcept
     {
-        auto const [iter, inserted] = hosts_.try_emplace(host_key(task));
+        return curl_avoid_http2 || (curl_avoid_http2_uploads && task.options().body.has_value());
+    }
+
+    // curl's default CURL_HTTP_VERSION_2TLS negotiates HTTP/2 only over HTTPS.
+    [[nodiscard]] bool can_multiplex(Task const& task) const noexcept
+    {
+        return task.is_https && !forces_http1(task);
+    }
+
+    [[nodiscard]] static constexpr size_t ip_proto_index(Task const& task) noexcept
+    {
+        auto const idx = static_cast<size_t>(std::to_underlying(task.options().ip_proto));
+        TR_ASSERT(idx < NumIpProtocols);
+        return idx;
+    }
+
+    [[nodiscard]] Host& assign_host(Task& task)
+    {
+        auto [key, is_https] = host_key(task);
+        task.is_https = is_https;
+        auto const [iter, inserted] = hosts_.try_emplace(std::move(key));
         if (inserted) {
             iter->second.key = iter->first;
+            iter->second.multiplexes = multiplexing_hosts_.get(iter->first) != nullptr;
         }
+        task.host = &iter->second;
+        ++task.host->n_tasks;
         return iter->second;
     }
 
     void forget_if_unused(Host const& host)
     {
         if (host.n_tasks == 0U && !host.in_turns) {
-            hosts_.erase(hosts_.find(host.key));
+            auto node = hosts_.extract(hosts_.find(host.key));
+            if (node.mapped().multiplexes) {
+                (void)multiplexing_hosts_.add(std::move(node.key()), true);
+            }
         }
     }
 
     // Tasks started without CURLOPT_PIPEWAIT each opened a connection of their
-    // own. Never more than curl's per-host limit: a host that stops
-    // multiplexing can have more tasks started than that.
-    [[nodiscard]] static constexpr size_t connections_for(
+    // own, and CURL_IPRESOLVE_V4 and CURL_IPRESOLVE_V6 handles never share a
+    // connection.
+    [[nodiscard]] static constexpr size_t needed_connections(
         bool const multiplexes,
-        size_t const n_started,
-        size_t const n_solo) noexcept
+        size_t const n_solo,
+        std::array<size_t, NumIpProtocols> const& n_piped) noexcept
     {
-        TR_ASSERT(n_solo <= n_started);
-        auto const n = multiplexes ? n_solo + (n_started - n_solo + MaxStreamsPerConnection - 1U) / MaxStreamsPerConnection :
-                                     n_started;
-        return std::min(n, MaxHostConnections);
+        auto n = n_solo;
+        for (auto const streams : n_piped) {
+            n += multiplexes ? (streams + MaxStreamsPerConnection - 1U) / MaxStreamsPerConnection : streams;
+        }
+        return n;
     }
 
-    [[nodiscard]] static constexpr size_t max_started(Host const& host) noexcept
+    // Never more than curl's per-host limit: a host that stops multiplexing
+    // can have more tasks started than that.
+    [[nodiscard]] static constexpr size_t connections_for(
+        bool const multiplexes,
+        size_t const n_solo,
+        std::array<size_t, NumIpProtocols> const& n_piped) noexcept
     {
-        return MaxHostConnections * (host.multiplexes ? MaxStreamsPerConnection : 1U);
+        return std::min(needed_connections(multiplexes, n_solo, n_piped), MaxHostConnections);
     }
 
     [[nodiscard]] bool has_room(Host const& host) const noexcept
     {
-        if (host.n_started >= max_started(host)) {
-            return false;
+        TR_ASSERT(!std::empty(host.waiting));
+        auto const& next = host.waiting.front();
+        auto n_solo = host.n_solo;
+        auto n_piped = host.n_piped;
+        if (host.multiplexes && can_multiplex(next)) {
+            ++n_piped[ip_proto_index(next)];
+        } else {
+            ++n_solo;
         }
 
-        // 0 if the task can share one of the host's connections
-        auto const n_solo = host.n_solo + (host.multiplexes ? 0U : 1U);
-        auto const n_more = connections_for(host.multiplexes, host.n_started + 1U, n_solo) - host.n_connections;
-        return n_connections_ + n_more <= MaxTotalConnections;
+        auto const needed = needed_connections(host.multiplexes, n_solo, n_piped);
+        // needed == host.n_connections when the task shares an existing connection
+        return needed <= MaxHostConnections && n_connections_ + (needed - host.n_connections) <= MaxTotalConnections;
     }
 
     void update_connections(Host& host) noexcept
     {
-        auto const n_connections = connections_for(host.multiplexes, host.n_started, host.n_solo);
+        auto const n_connections = connections_for(host.multiplexes, host.n_solo, host.n_piped);
         n_connections_ = n_connections_ - host.n_connections + n_connections;
         host.n_connections = n_connections;
     }
@@ -1326,8 +1364,9 @@ public:
         TR_ASSERT(!task.counted);
         auto& host = *task.host;
         task.counted = true;
-        ++host.n_started;
-        if (!task.pipewait) {
+        if (task.pipewait) {
+            ++host.n_piped[ip_proto_index(task)];
+        } else {
             ++host.n_solo;
         }
         update_connections(host);
@@ -1340,21 +1379,30 @@ public:
         }
 
         auto& host = *task.host;
-        --host.n_started;
-        if (!task.pipewait) {
+        if (task.pipewait) {
+            --host.n_piped[ip_proto_index(task)];
+        } else {
             --host.n_solo;
         }
         try_start_ = true;
         update_connections(host);
     }
 
-    void set_multiplexes(Host& host, bool const multiplexes) noexcept
+    void set_multiplexes(Host& host, bool const multiplexes)
     {
-        if (host.multiplexes != multiplexes) {
-            host.multiplexes = multiplexes;
-            try_start_ = true;
-            update_connections(host);
+        if (host.multiplexes == multiplexes) {
+            return;
         }
+
+        if (multiplexes) {
+            (void)multiplexing_hosts_.add(std::string{ host.key }, true);
+        } else {
+            (void)multiplexing_hosts_.erase(std::string{ host.key });
+        }
+
+        host.multiplexes = multiplexes;
+        try_start_ = true;
+        update_connections(host);
     }
 
     // Moves tasks from queued_tasks_ to their hosts' waiting lists.
@@ -1367,9 +1415,7 @@ public:
         auto const now = mediator.now();
         while (!std::empty(tasks)) {
             auto& task = tasks.front();
-            auto& host = host_for(task);
-            task.host = &host;
-            ++host.n_tasks;
+            auto& host = assign_host(task);
 
             // the wait for a connection counts toward the timeout
             if (auto const secs = task.options().timeout_secs; secs > 0s) {
@@ -1502,7 +1548,7 @@ public:
                 task->response.primary_ip = primary_ip;
                 // the version is 0 if there was no response, and is
                 // another host's if a redirect was followed
-                if (http_version != 0 && n_redirects == 0) {
+                if (http_version != 0 && n_redirects == 0 && can_multiplex(*task)) {
                     set_multiplexes(*task->host, http_version >= CURL_HTTP_VERSION_2_0);
                 }
                 remove_task(*task);
@@ -1643,6 +1689,7 @@ public:
     // The rest are the web thread's.
 
     std::list<Task> running_tasks_; // started: they have easy handles
+    tr_lru_cache<std::string, bool, MaxTotalConnections> multiplexing_hosts_;
     std::map<std::string, Host, std::less<>> hosts_;
     std::deque<Host*> turns_; // the hosts with waiting tasks, next first
     Deadlines waiting_deadlines_;
