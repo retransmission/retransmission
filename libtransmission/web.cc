@@ -257,6 +257,15 @@ public:
         }
     }
 
+    void wake_curl_thread()
+    {
+        queued_tasks_cv_.notify_one();
+        auto const lock = std::unique_lock{ multi_pool_mutex_ };
+        for (auto const& node : multi_pool_) {
+            curl_multi_wakeup(node.multi.get());
+        }
+    }
+
     void startShutdown(std::chrono::milliseconds deadline)
     {
         // the deadline must be set under the mutex: curlThreadFunc() decides
@@ -265,14 +274,9 @@ public:
         {
             auto const lock = std::unique_lock{ tasks_mutex_ };
             deadline_ns_ = to_ns(mediator.now() + deadline);
+            wake_pending_.store(true, std::memory_order_release);
         }
-        queued_tasks_cv_.notify_one();
-        {
-            auto const lock = std::unique_lock{ multi_pool_mutex_ };
-            for (auto const& node : multi_pool_) {
-                curl_multi_wakeup(node.multi.get());
-            }
-        }
+        wake_curl_thread();
     }
 
     void fetch(FetchOptions&& options)
@@ -301,14 +305,11 @@ public:
 
             auto& task = queued_tasks_.emplace_back(*this, std::move(options), std::move(route));
             task.self = std::prev(std::end(queued_tasks_));
-        }
-        queued_tasks_cv_.notify_one();
-        {
-            auto const lock = std::unique_lock{ multi_pool_mutex_ };
-            for (auto const& node : multi_pool_) {
-                curl_multi_wakeup(node.multi.get());
+            if (wake_pending_.exchange(true, std::memory_order_release)) {
+                return;
             }
         }
+        wake_curl_thread();
     }
 
     // Callers pass their lock to prove they hold tasks_mutex_.
@@ -959,7 +960,7 @@ public:
             running_tasks_.erase(task.self);
         } else {
             host->waiting.erase(task.self);
-            if (std::empty(host->waiting) && host->in_turns) {
+            if (host->in_turns && (std::empty(host->waiting) || has_room(*host))) {
                 host->pool->try_start = true;
             }
         }
@@ -1014,8 +1015,12 @@ public:
 
     void network_changed()
     {
-        auto const lock = std::unique_lock{ tasks_mutex_ };
-        network_changed_ = true;
+        {
+            auto const lock = std::unique_lock{ tasks_mutex_ };
+            network_changed_ = true;
+            wake_pending_.store(true, std::memory_order_release);
+        }
+        wake_curl_thread();
     }
 
     [[nodiscard]] bool push_multi(curl_helpers::Route const& route)
@@ -1611,14 +1616,14 @@ public:
         auto new_tasks = std::list<Task>{};
 
         for (;;) {
-            auto shutting_down = false;
+            auto drained_all = false;
             auto network_changed = false;
             if (auto lock = std::unique_lock{ tasks_mutex_ }; lock.owns_lock()) {
                 // sleep until there's something to do.
                 // NB: a pending shutdown must stop the wait; if it prolonged
                 // it instead, the loop could sleep through its exit condition
                 auto const stop_waiting = [this, &lock] {
-                    return !is_idle(lock) || deadline_exists();
+                    return !is_idle(lock) || network_changed_ || deadline_exists();
                 };
                 queued_tasks_cv_.wait(lock, stop_waiting);
 
@@ -1628,9 +1633,10 @@ public:
 
                 // fetch() takes no new tasks once the deadline exists,
                 // so with it, this takes the last of them
+                wake_pending_.store(false, std::memory_order_relaxed);
                 n_unfinished_ += std::size(queued_tasks_);
                 new_tasks.splice(std::end(new_tasks), queued_tasks_);
-                shutting_down = deadline_exists();
+                drained_all = deadline_exists();
                 network_changed = std::exchange(network_changed_, false);
             }
 
@@ -1642,8 +1648,9 @@ public:
             add_waiting(new_tasks, now);
 
             // before any of them starts
-            if (shutting_down && !std::exchange(cancelled_unfinished_, true)) {
+            if (!cancelled_unfinished_ && deadline_exists()) {
                 cancel_unfinished_at_shutdown();
+                cancelled_unfinished_ = drained_all;
             }
 
             if (deadline_reached()) {
@@ -1662,21 +1669,31 @@ public:
             auto const next_unpause_ms = paused_tasks_upkeep();
             step_multis();
 
-            // Don't wait if nothing is running or if removed tasks left room for
-            // waiting ones: curl has no socket or timer that would end the wait.
-            if (std::empty(running_tasks_) || std::empty(multi_pool_) || has_runnable_waiting()) {
+            // Don't wait if nothing is running, if removed tasks left room for
+            // waiting ones, or if another thread woke us while multis were changing.
+            if (std::empty(running_tasks_) || std::empty(multi_pool_) || has_runnable_waiting() ||
+                wake_pending_.load(std::memory_order_acquire)) {
                 continue;
             }
 
             // Wake up once per second, when the next task is due to unpause,
-            // or when the next waiting task times out, whichever is soonest.
+            // when the next waiting task times out, or at the shutdown deadline.
             static auto constexpr DefaultTimeout = 1000ms;
             auto timeout = DefaultTimeout;
             if (next_unpause_ms && std::cmp_less(*next_unpause_ms, timeout.count())) {
                 timeout = std::chrono::milliseconds{ *next_unpause_ms };
             }
+            auto const poll_now = mediator.now();
             if (!std::empty(waiting_deadlines_)) {
-                auto const rem = std::max(Clock::duration{}, std::begin(waiting_deadlines_)->first - mediator.now());
+                auto const rem = std::max(Clock::duration{}, std::begin(waiting_deadlines_)->first - poll_now);
+                if (rem < timeout) {
+                    timeout = std::chrono::ceil<std::chrono::milliseconds>(rem);
+                }
+            }
+            if (auto const dl_ns = deadline_ns(); dl_ns != NoDeadline) {
+                auto const now_ns = to_ns(poll_now);
+                auto const rem = std::chrono::nanoseconds{ dl_ns <= now_ns ? std::chrono::nanoseconds::rep{ 0 } :
+                                                                             dl_ns - now_ns };
                 if (rem < timeout) {
                     timeout = std::chrono::ceil<std::chrono::milliseconds>(rem);
                 }
@@ -1709,6 +1726,7 @@ public:
     curl_helpers::shared_unique_ptr const curlsh_{ curl_share_init() };
 
     small::vector<curl_helpers::MultiPoolNode, 2U> multi_pool_;
+    std::atomic<bool> wake_pending_{ false };
     bool network_changed_ = false;
 
     // Only the curl thread modifies multi_pool_, all other threads read it. We only need
