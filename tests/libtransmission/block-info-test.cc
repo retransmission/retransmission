@@ -3,6 +3,7 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <algorithm>
 #include <cstdint>
 
 #include <libtransmission/bitfield.h>
@@ -34,6 +35,42 @@ TEST_F(BlockInfoTest, fieldsAreSet)
     EXPECT_EQ(0U, info.piece_size(info.piece_count() - 1));
     EXPECT_EQ(0U, info.piece_size());
     EXPECT_EQ(0U, info.total_size());
+}
+
+TEST_F(BlockInfoTest, smallV1PiecesUseOneBlockPerPiece)
+{
+    for (auto const piece_size : { 8192U, 10000U, 1U }) {
+        SCOPED_TRACE(piece_size);
+        auto const final_piece_size = std::max(1U, piece_size / 2U);
+        auto const total_size = (uint64_t{ piece_size } * 4U) + final_piece_size;
+        auto const info = tr_block_info{ total_size, piece_size };
+
+        EXPECT_EQ(piece_size, info.block_size());
+        EXPECT_EQ(5U, info.piece_count());
+        EXPECT_EQ(5U, info.block_count());
+        EXPECT_EQ(final_piece_size, info.piece_size(4U));
+        EXPECT_EQ(final_piece_size, info.block_size(4U));
+        EXPECT_EQ(total_size, info.total_size());
+
+        for (auto piece = tr_piece_index_t{}; piece < info.piece_count(); ++piece) {
+            auto const block = static_cast<tr_block_index_t>(piece);
+            auto const span = info.block_span_for_piece(piece);
+            EXPECT_EQ(block, span.begin);
+            EXPECT_EQ(block + 1U, span.end);
+
+            auto const begin = info.block_loc(block);
+            EXPECT_EQ(uint64_t{ piece } * piece_size, begin.byte);
+            EXPECT_EQ(piece, begin.piece);
+            EXPECT_EQ(block, begin.block);
+            EXPECT_EQ(0U, begin.piece_offset);
+            EXPECT_EQ(0U, begin.block_offset);
+
+            auto const last = info.block_last_loc(block);
+            EXPECT_EQ(begin.byte + info.piece_size(piece) - 1U, last.byte);
+            EXPECT_EQ(piece, last.piece);
+            EXPECT_EQ(block, last.block);
+        }
+    }
 }
 
 TEST_F(BlockInfoTest, handlesOddSize)
