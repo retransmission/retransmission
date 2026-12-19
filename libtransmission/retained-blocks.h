@@ -145,7 +145,10 @@ public:
     }
 
     // Takes the piece's blocks. Empty unless every one of them is here.
-    [[nodiscard]] std::vector<Block> take(tr_torrent_id_t const id, tr_piece_index_t const piece)
+    [[nodiscard]] std::vector<Block> take(
+        tr_torrent_id_t const id,
+        tr_piece_index_t const piece,
+        bool const discard_incomplete = true)
     {
         auto dropped = std::vector<Block>{};
         auto blocks = std::vector<Block>{};
@@ -159,8 +162,10 @@ public:
 
             if (auto& entry = it->second; entry.is_complete()) {
                 blocks = std::move(entry.blocks);
-            } else {
+            } else if (discard_incomplete) {
                 dropped = std::move(entry.blocks);
+            } else {
+                return {};
             }
 
             erase(it);

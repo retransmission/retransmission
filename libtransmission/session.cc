@@ -752,6 +752,22 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
         local_data.set_retained_bytes(effective_write_budget_bytes() / 2U);
     }
 
+    if (force || new_settings.disk_write_budget_mib != old_settings.disk_write_budget_mib ||
+        new_settings.disk_write_batch_mib != old_settings.disk_write_batch_mib ||
+        new_settings.disk_write_batch_ms != old_settings.disk_write_batch_ms) {
+        // The retained buffer cache uses at most half the write budget.
+        // Leave room in it for at least one block outside the hold.
+        static auto constexpr MaxWriteBatchMsec = size_t{ 5000U };
+        auto const max_batch = uint64_t{ local_data.retained_bytes() - TrBlockSize };
+        static auto constexpr BytesPerMib = size_t{ 1024U * 1024U };
+        // Clamp the MiB count first, so a large setting cannot overflow the product.
+        auto const batch = uint64_t{
+            std::min(new_settings.disk_write_batch_mib, 1U + local_data.retained_bytes() / BytesPerMib)
+        } * BytesPerMib;
+        auto const time = std::chrono::milliseconds{ std::min(new_settings.disk_write_batch_ms, MaxWriteBatchMsec) };
+        local_data.set_write_hold({ .bytes = std::min(batch, max_batch), .time = time });
+    }
+
     if (auto const& val = new_settings.log_level; force || val != old_settings.log_level) {
         tr_logSetLevel(val);
     }
@@ -2159,7 +2175,7 @@ void tr_session::resume_deferred_requests()
     // the queue is empty, no later write will free more. With nothing
     // spare, a pass could send no requests.
     auto const spare = spare_request_blocks();
-    if (!spare || *spare == 0U || (*spare < request_refill_threshold_blocks() && local_data.enqueued_write_bytes() != 0U)) {
+    if (!spare || *spare == 0U || (*spare < request_refill_threshold_blocks() && local_data.has_unheld_writes())) {
         return;
     }
 

@@ -2830,6 +2830,7 @@
 					"-D__APPLE_USE_RFC_3542",
 					"-DRAPIDJSON_HAS_STDSTRING=1",
 					"-DHAVE_FLOCK",
+					"-DHAVE_PWRITEV",
 					"-DWITH_CCRYPTO",
 				);
 				PRODUCT_NAME = transmission;
@@ -2928,6 +2929,7 @@
 					"-D__APPLE_USE_RFC_3542",
 					"-DRAPIDJSON_HAS_STDSTRING=1",
 					"-DHAVE_FLOCK",
+					"-DHAVE_PWRITEV",
 					"-DWITH_CCRYPTO",
 				);
 				PRODUCT_NAME = transmission;
@@ -3078,6 +3080,7 @@
 					"-D__APPLE_USE_RFC_3542",
 					"-DRAPIDJSON_HAS_STDSTRING=1",
 					"-DHAVE_FLOCK",
+					"-DHAVE_PWRITEV",
 					"-DWITH_CCRYPTO",
 				);
 				PRODUCT_NAME = transmission;

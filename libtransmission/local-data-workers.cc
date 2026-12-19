@@ -24,6 +24,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -44,6 +45,7 @@
 #include "libtransmission/profile.h"
 #include "libtransmission/retained-blocks.h"
 #include "libtransmission/storage-descriptor.h"
+#include "libtransmission/timer.h"
 #include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/types.h"
@@ -93,14 +95,23 @@ namespace tr
  * there, and no op waits more than two sweeps.
  * A worker takes the sweep's first op along with the ops that continue
  * it and does the whole run with one call. That turns the swarm's
- * scattered block requests into sequential disk IO of up to MaxRunBytes.
+ * scattered block requests into sequential disk IO: reads of up to
+ * MaxRunBytes, and writes of up to MaxWriteRunBytes.
  * A file takes one write at a time, and workers pass over a file that
  * another worker is writing. See WriteLanes.
- * A worker takes a piece hash, a run of reads, and a run of writes in
+ * A worker takes a hash turn, a run of reads, and a run of writes in
  * turn, skipping the kinds that have nothing waiting, so that a flood
  * of one kind can't starve the others. A hash can read a whole piece
- * from the disk, which is why it gets no more than its turn. A span of
- * a verify goes when none of those waits, or after a few turns of them.
+ * from the disk, so a hash turn reads at most one; pieces whose blocks
+ * are all in `retained_` share a turn. A span of a verify goes when
+ * none of those waits, or after a few turns of them.
+ *
+ * Blocks that arrive one at a time would each cost a write call and a
+ * worker wakeup, so admitted writes are held until the hold has enough
+ * bytes or the first has waited long enough (see LocalData::WriteHold), and only
+ * then handed to the workers. Fast traffic fills a hold quickly, and
+ * slow traffic has few blocks to delay. An op that queues in the gate may
+ * wait for held writes, so it ends the hold.
  *
  * A written block's buffer is kept in `retained_` so that the piece
  * hash can consume it instead of reading the piece back from disk.
@@ -240,8 +251,9 @@ public:
         Gate& gate_;
     };
 
-    explicit AdmissionGate(Dispatch dispatch)
+    AdmissionGate(Dispatch dispatch, std::function<void()> on_write_blocked)
         : dispatch_{ std::move(dispatch) }
+        , on_write_blocked_{ std::move(on_write_blocked) }
     {
     }
 
@@ -269,18 +281,21 @@ public:
 
     // Queue the op if a barrier blocks it or it must wait for a write,
     // else run it, then run whatever the gate allows next. Barriers
-    // always queue; advance() is what grants them.
-    void submit(tr_torrent_id_t const id, QueuedOp&& op)
+    // always queue; advance() is what grants them. True if the op queued.
+    [[nodiscard]] bool submit(tr_torrent_id_t const id, QueuedOp&& op)
     {
         auto& gate = gates_[id];
         auto const span = span_of(op);
-        if (std::holds_alternative<BarrierOp>(op) || (span && (is_blocked(gate, *span) || waits_for_write(gate, op, *span)))) {
+        auto const queued = std::holds_alternative<BarrierOp>(op) ||
+            (span && (is_blocked(gate, *span) || waits_for_write(gate, op, *span)));
+        if (queued) {
             gate.queue.emplace_back(std::move(op));
         } else {
             dispatch_(id, std::move(op));
         }
 
         advance(id);
+        return queued;
     }
 
     // An admin op's last callback has run. Let the ops behind it go.
@@ -332,6 +347,14 @@ public:
     void begin_write(tr_torrent_id_t const id, tr_byte_span_t const span)
     {
         gate_of(id).running_writes.emplace(span.begin, span.end);
+    }
+
+    [[nodiscard]] bool has_write_waiters() const
+    {
+        return std::ranges::any_of(gates_, [](auto const& entry) {
+            auto const& gate = entry.second;
+            return !gate.running_barrier && !std::empty(gate.queue) && front_waits_for_write(gate);
+        });
     }
 
 private:
@@ -391,6 +414,17 @@ private:
     [[nodiscard]] static bool waits_for_write(Gate const& gate, QueuedOp const& op, tr_byte_span_t const span) noexcept
     {
         return !std::holds_alternative<WriteOp>(op) && overlaps_running_write(gate, span);
+    }
+
+    [[nodiscard]] static bool front_waits_for_write(Gate const& gate)
+    {
+        auto const& op = gate.queue.front();
+        if (auto const* const barrier = std::get_if<BarrierOp>(&op); barrier != nullptr) {
+            return barrier->span ? overlaps_running_write(gate, *barrier->span) : !std::empty(gate.running_writes);
+        }
+
+        auto const span = span_of(op);
+        return span && waits_for_write(gate, op, *span);
     }
 
     // True if no op in flight touches the barrier's span and no completion
@@ -457,6 +491,11 @@ private:
                 return;
             }
 
+            if (front_waits_for_write(gate)) {
+                on_write_blocked_();
+                return;
+            }
+
             if (auto* const barrier = std::get_if<BarrierOp>(&gate.queue.front()); barrier != nullptr) {
                 if (!can_run(gate, *barrier)) {
                     return; // still draining
@@ -473,10 +512,6 @@ private:
                 continue;
             }
 
-            if (auto const span = span_of(gate.queue.front()); span && waits_for_write(gate, gate.queue.front(), *span)) {
-                return; // that write's completion calls advance() again
-            }
-
             auto op = std::move(gate.queue.front());
             gate.queue.pop_front();
             dispatch_(id, std::move(op));
@@ -491,6 +526,7 @@ private:
     }
 
     Dispatch dispatch_;
+    std::function<void()> on_write_blocked_;
     std::map<tr_torrent_id_t, Gate> gates_;
 };
 
@@ -524,18 +560,27 @@ public:
         Marshal marshal,
         size_t const n_workers,
         size_t const retained_bytes,
-        std::optional<uint32_t> const threadless_seed = {})
+        LocalData::WriteHold const write_hold,
+        std::optional<uint32_t> const threadless_seed,
+        TimerMaker* const threadless_timers)
         : open_files_{ open_files }
         , board_{ board }
         , provider_{ std::move(provider) }
         , marshal_{ std::move(marshal) }
-        , gate_{ [this](tr_torrent_id_t const id, QueuedOp&& op) { dispatch(id, std::move(op)); } }
+        , gate_{ [this](tr_torrent_id_t const id, QueuedOp&& op) { dispatch(id, std::move(op)); },
+                 [this] { end_write_hold(); } }
+        , hold_{ write_hold }
         , read_buf_pool_{ std::min(std::max(n_workers, size_t{ 1U }) * 2U, size_t{ 16U }) }
         , retained_{ retained_bytes }
     {
         if (threadless_seed) {
             // The session thread runs one write at a time.
             threadless_.emplace(n_workers, *threadless_seed, board_.add_write_slot());
+            if (threadless_timers != nullptr) {
+                threadless_->hold_timer = threadless_timers->create();
+                auto* const timer = threadless_->hold_timer.get();
+                timer->set_callback([this, timer] { on_hold_timer(*timer); });
+            }
             return;
         }
 
@@ -575,7 +620,7 @@ public:
             return;
         }
 
-        gate_.submit(id, ReadOp{ .span = span, .on_read = std::move(on_read) });
+        submit(id, ReadOp{ .span = span, .on_read = std::move(on_read) });
     }
 
     void test_piece(tr_torrent_id_t const id, tr_piece_index_t const piece, OnTest on_test) override
@@ -586,7 +631,7 @@ public:
             return;
         }
 
-        gate_.submit(
+        submit(
             id,
             TestOp{ .piece = piece, .span = desc->block_info.byte_span_for_piece(piece), .on_test = std::move(on_test) });
     }
@@ -594,7 +639,7 @@ public:
     void hash_span(tr_torrent_id_t const id, tr_byte_span_t const span, std::unique_ptr<tr_sha1> sha, OnHashSpan on_hashed)
         override
     {
-        gate_.submit(id, HashSpanOp{ .span = span, .sha = std::move(sha), .on_hashed = std::move(on_hashed) });
+        submit(id, HashSpanOp{ .span = span, .sha = std::move(sha), .on_hashed = std::move(on_hashed) });
     }
 
     void write(tr_torrent_id_t const id, tr_byte_span_t const span, std::unique_ptr<BlockData> data, OnWrite on_write) override
@@ -613,7 +658,7 @@ public:
         }
 
         board_.queued_write_bytes.fetch_add(span.size(), std::memory_order_relaxed);
-        gate_.submit(id, WriteOp{ .span = span, .data = std::move(data), .on_write = std::move(on_write) });
+        submit(id, WriteOp{ .span = span, .data = std::move(data), .on_write = std::move(on_write) });
     }
 
     // The ops below are barriers on the whole torrent whose disk work runs
@@ -716,7 +761,7 @@ public:
             return close_barrier(id, std::move(files), std::move(sync), std::move(on_close));
         };
 
-        gate_.submit(id, BarrierOp{ .body = std::move(body), .span = {} });
+        submit(id, BarrierOp{ .body = std::move(body), .span = {} });
     }
 
     // A barrier on the file's bytes alone, or on the whole torrent if the
@@ -727,7 +772,7 @@ public:
             return close_barrier(id, take_file_handle(id, file), {}, std::move(on_close));
         };
 
-        gate_.submit(id, BarrierOp{ .body = std::move(body), .span = file_span_of(id, file) });
+        submit(id, BarrierOp{ .body = std::move(body), .span = file_span_of(id, file) });
     }
 
     // close_file()'s barrier, held until the short lane has closed the
@@ -746,7 +791,7 @@ public:
             return true;
         };
 
-        gate_.submit(id, BarrierOp{ .body = std::move(body), .span = file_span_of(id, file) });
+        submit(id, BarrierOp{ .body = std::move(body), .span = file_span_of(id, file) });
     }
 
     // A barrier on no bytes, so it keeps its place among the torrent's
@@ -761,7 +806,7 @@ public:
             return false;
         };
 
-        gate_.submit(id, BarrierOp{ .body = std::move(body), .span = tr_byte_span_t{} });
+        submit(id, BarrierOp{ .body = std::move(body), .span = tr_byte_span_t{} });
     }
 
     // A barrier on the whole torrent, up until the callback has run, so
@@ -784,7 +829,7 @@ public:
             return true;
         };
 
-        gate_.submit(id, BarrierOp{ .body = std::move(body), .span = {} });
+        submit(id, BarrierOp{ .body = std::move(body), .span = {} });
     }
 
     // Runs on the short lane as a data op on the gate, so whole-torrent barriers
@@ -796,7 +841,7 @@ public:
         tr_piece_index_t const piece_count,
         OnPieceHashes on_read) override
     {
-        gate_.submit(
+        submit(
             id,
             ReadPieceHashesOp{ .torrent_file = std::move(torrent_file),
                                .info_hash = info_hash,
@@ -822,6 +867,7 @@ public:
         cancel_reads();
         read_buf_pool_.clear();
         set_paused(false, true);
+        set_write_hold({});
     }
 
     void cancel_reads()
@@ -892,6 +938,40 @@ public:
         retained_.set_capacity(max_bytes);
     }
 
+    // The writes held now go, and later ones are held by the new rule.
+    void set_write_hold(LocalData::WriteHold const hold) override
+    {
+        auto wake_timer = false;
+        {
+            auto const lock = std::scoped_lock{ work_mutex_ };
+            hold_ = hold;
+            wake_timer = timing_hold_;
+        }
+        flush_staged(false);
+        if (wake_timer) {
+            work_cv_.notify_all();
+        }
+    }
+
+    void end_write_hold() override
+    {
+        if (has_held_writes()) {
+            flush_staged(false);
+        }
+    }
+
+    [[nodiscard]] bool has_held_writes() const override
+    {
+        auto const lock = std::scoped_lock{ work_mutex_ };
+        return holds_writes() && (!std::empty(staged_writes_) || !std::empty(held_writes_));
+    }
+
+    [[nodiscard]] bool has_unheld_writes() const override
+    {
+        auto const lock = std::scoped_lock{ work_mutex_ };
+        return board_.queued_write_bytes.load(std::memory_order_relaxed) > held_write_bytes_;
+    }
+
     // One thread does the next thing it would do. A worker takes a turn,
     // or runs the turn it took earlier. A lane runs its next job. The
     // thread is picked at random from those of `which` that have
@@ -947,7 +1027,7 @@ public:
             auto const lock = std::scoped_lock{ work_mutex_ };
             worker.turn = take_turn(worker.next);
         } else {
-            run_turn(std::exchange(worker.turn, {}), threads.scratch, threads.write_slot);
+            run_turn(std::exchange(worker.turn, {}), threads.scratch, threads.writeme, threads.write_slot);
         }
 
         return true;
@@ -1115,6 +1195,7 @@ private:
         tr_torrent_id_t tor_id;
         std::shared_ptr<StorageDescriptor const> desc;
         TestOp op;
+        std::vector<RetainedBlocks::Block> blocks;
     };
 
     // A span of a verify the gate admitted, waiting for a worker.
@@ -1127,9 +1208,9 @@ private:
     template<typename Op>
     using Run = small::vector<Op, 1U>;
 
-    // What a worker takes in one go: a piece hash, a run of reads, a run
+    // What a worker takes in one go: a run of piece hashes, a run of reads, a run
     // of writes, or a span of a verify.
-    using Turn = std::variant<std::monostate, PendingTest, Run<PendingRead>, Run<PendingWrite>, PendingHashSpan>;
+    using Turn = std::variant<std::monostate, Run<PendingTest>, Run<PendingRead>, Run<PendingWrite>, PendingHashSpan>;
 
     [[nodiscard]] static constexpr bool is_empty(Turn const& turn) noexcept
     {
@@ -1141,6 +1222,12 @@ private:
     {
         return a.tor_id != b.tor_id ? a.tor_id < b.tor_id : a.span.begin < b.span.begin;
     }
+
+    // A write run can take a whole hold of the default size. See tr_session's write hold.
+    static auto constexpr MaxWriteRunBytes = size_t{ 16U * 1024U * 1024U };
+
+    template<typename Op>
+    static auto constexpr MaxRunBytesOf = std::is_same_v<Op, PendingWrite> ? MaxWriteRunBytes : MaxRunBytes;
 
     template<typename Op>
     [[nodiscard]] static size_t run_end(std::vector<Op> const& ops, size_t const first) noexcept
@@ -1154,7 +1241,7 @@ private:
         while (last < std::size(ops)) {
             auto const& op = ops[last];
             if (op.tor_id != tor_id || op.desc.get() != desc || op.span.begin > end ||
-                std::max(end, op.span.end) - begin > MaxRunBytes) {
+                std::max(end, op.span.end) - begin > MaxRunBytesOf<Op>) {
                 break;
             }
             end = std::max(end, op.span.end);
@@ -1164,7 +1251,7 @@ private:
     }
 
     // Sorts a staged batch in disk order and returns 0, 1, or 2 (capped at 2)
-    // runs take_run() will carve from it. Runs on the session thread outside work_mutex_.
+    // runs take_run() will carve from it. Call with sole access to `ops`.
     template<typename Op>
     [[nodiscard]] static size_t prepare_staged(std::vector<Op>& ops)
     {
@@ -1385,7 +1472,9 @@ private:
         std::mt19937 rng;
         std::vector<Worker> workers;
         std::vector<uint8_t> scratch;
+        std::vector<std::span<uint8_t const>> writeme;
         DiskActivityBoard::WriteSlot& write_slot;
+        std::unique_ptr<Timer> hold_timer;
         // guarded by work_mutex_
         bool pump_scheduled = false;
     };
@@ -1406,7 +1495,7 @@ private:
     void submit_disk_work(tr_torrent_id_t const id, std::function<bool()> body)
     {
         board_.queued_admin_count.fetch_add(1U, std::memory_order_relaxed);
-        gate_.submit(
+        submit(
             id,
             BarrierOp{ .body =
                            [this, id, body = std::move(body)] {
@@ -1416,6 +1505,14 @@ private:
                                return handed_off;
                            },
                        .span = {} });
+    }
+
+    // An op that queues may wait for a held write, so the hold ends.
+    void submit(tr_torrent_id_t const id, QueuedOp&& op)
+    {
+        if (gate_.submit(id, std::move(op))) {
+            flush_staged(false);
+        }
     }
 
     void dispatch(tr_torrent_id_t const id, QueuedOp&& op)
@@ -1511,27 +1608,110 @@ private:
     // Hand staged reads and writes to the workers. They wait until the
     // session thread is done with its current event so that ops issued in
     // one pass, from one peer or several, can be merged into larger runs.
-    void flush_staged()
+    // Staged writes join the held ones, and all go unless `may_hold`.
+    void flush_staged(bool const may_hold = true)
     {
-        if (!has_staged_ops()) {
-            return;
-        }
-
-        auto const n_runs = prepare_staged(staged_reads_) + prepare_staged(staged_writes_);
+        auto n_runs = prepare_staged(staged_reads_);
 
         auto had_backlog = false;
+        auto new_deadline = std::optional<std::chrono::steady_clock::time_point>{};
         {
             auto const lock = std::scoped_lock{ work_mutex_ };
-            had_backlog = has_waiting_work();
+            had_backlog = has_ready_work();
             reads_.append(staged_reads_);
-            writes_.append(staged_writes_);
+
+            auto const starts_hold = std::empty(held_writes_) && !std::empty(staged_writes_);
+            if (starts_hold) {
+                held_since_ = std::chrono::steady_clock::now();
+            }
+            for (auto const& write : staged_writes_) {
+                held_write_bytes_ += write.span.size();
+            }
+            held_writes_.insert(
+                std::end(held_writes_),
+                std::make_move_iterator(std::begin(staged_writes_)),
+                std::make_move_iterator(std::end(staged_writes_)));
+            staged_writes_.clear();
+
+            if (!std::empty(held_writes_) &&
+                (!may_hold || !holds_writes() || hold_is_full() || hold_is_due() || gate_.has_write_waiters())) {
+                n_runs += release_held();
+            } else if (starts_hold) {
+                new_deadline = hold_deadline();
+            }
         }
 
-        if (!had_backlog && n_runs == 1U) {
+        if (new_deadline && threadless_ && threadless_->hold_timer) {
+            arm_hold_timer(*threadless_->hold_timer, *new_deadline);
+        }
+
+        if (n_runs == 0U) {
+            // A worker times the new hold.
+            if (new_deadline && !threadless_) {
+                wake_one_worker();
+            }
+        } else if (!had_backlog && n_runs == 1U) {
             wake_one_worker();
         } else {
             wake_all_workers();
         }
+    }
+
+    // True if writes are held at all. Call with work_mutex_ held.
+    [[nodiscard]] bool holds_writes() const noexcept
+    {
+        return hold_.bytes != 0U && hold_.time != std::chrono::milliseconds::zero();
+    }
+
+    // Call with work_mutex_ held.
+    [[nodiscard]] bool hold_is_full() const noexcept
+    {
+        return held_write_bytes_ >= hold_.bytes;
+    }
+
+    // When the held writes go, if any are held. Call with work_mutex_ held.
+    [[nodiscard]] std::optional<std::chrono::steady_clock::time_point> hold_deadline() const
+    {
+        if (std::empty(held_writes_)) {
+            return {};
+        }
+        return held_since_ + hold_.time;
+    }
+
+    [[nodiscard]] bool hold_is_due() const
+    {
+        auto const deadline = hold_deadline();
+        return deadline && *deadline <= std::chrono::steady_clock::now();
+    }
+
+    static void arm_hold_timer(Timer& timer, std::chrono::steady_clock::time_point const deadline)
+    {
+        auto const delay = std::chrono::ceil<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+        timer.stop();
+        timer.start_single_shot(std::max(delay, std::chrono::milliseconds{ 1 }));
+    }
+
+    void on_hold_timer(Timer& timer)
+    {
+        auto const deadline = [this] {
+            auto const lock = std::scoped_lock{ work_mutex_ };
+            return hold_deadline();
+        }();
+        if (deadline && *deadline <= std::chrono::steady_clock::now()) {
+            schedule_pump();
+        } else if (deadline) {
+            arm_hold_timer(timer, *deadline);
+        }
+    }
+
+    // Hands the held writes to the workers, and returns as many runs as
+    // prepare_staged() does. Call with work_mutex_ held.
+    size_t release_held()
+    {
+        auto const n_runs = prepare_staged(held_writes_);
+        writes_.append(held_writes_);
+        held_write_bytes_ = 0U;
+        return n_runs;
     }
 
     void admit_test(tr_torrent_id_t const id, TestOp op)
@@ -1542,7 +1722,7 @@ private:
             return;
         }
 
-        admit_hash(pending_tests_, PendingTest{ .tor_id = id, .desc = std::move(desc), .op = std::move(op) });
+        admit_hash(pending_tests_, PendingTest{ .tor_id = id, .desc = std::move(desc), .op = std::move(op), .blocks = {} });
     }
 
     void admit_hash_span(tr_torrent_id_t const id, HashSpanOp op)
@@ -1665,14 +1845,23 @@ private:
         // queued behind it, forever.
         static auto constexpr MaxTurnsAheadOfAVerify = size_t{ 8U };
 
+        if (hold_is_due()) {
+            auto const had_backlog = has_ready_work();
+            auto const n_runs = release_held();
+            if (n_runs > 1U) {
+                work_cv_.notify_all();
+            } else if (had_backlog) {
+                work_cv_.notify_one();
+            }
+        }
+
         auto turn = Turn{};
         for (auto i = size_t{}; i < std::size(Kinds) && turns_ahead_of_verify_ < MaxTurnsAheadOfAVerify; ++i) {
             auto const kind = (next + i) % std::size(Kinds);
             switch (Kinds[kind]) {
             case Kind::Hash:
                 if (!std::empty(pending_tests_)) {
-                    turn.emplace<PendingTest>(std::move(pending_tests_.front()));
-                    pending_tests_.pop_front();
+                    turn.emplace<Run<PendingTest>>(take_tests());
                 }
                 break;
 
@@ -1710,8 +1899,46 @@ private:
         return turn;
     }
 
+    // Pieces whose blocks are all retained share a turn, up to the size of
+    // the write run that retained them. Only the first piece may read from disk.
+    [[nodiscard]] Run<PendingTest> take_tests()
+    {
+        auto tests = Run<PendingTest>{};
+        auto& first = pending_tests_.front();
+        first.blocks = retained_.take(first.tor_id, first.op.piece);
+        tests.emplace_back(std::move(first));
+        pending_tests_.pop_front();
+
+        if (std::empty(tests.front().blocks)) {
+            return tests;
+        }
+
+        auto n_bytes = tests.front().op.span.size();
+        while (!std::empty(pending_tests_) && n_bytes < MaxWriteRunBytes) {
+            auto& pending = pending_tests_.front();
+            auto const bytes = pending.op.span.size();
+            if (bytes > MaxWriteRunBytes - n_bytes) {
+                break;
+            }
+            auto blocks = retained_.take(pending.tor_id, pending.op.piece, false);
+            if (std::empty(blocks)) {
+                break;
+            }
+            pending.blocks = std::move(blocks);
+            tests.emplace_back(std::move(pending));
+            pending_tests_.pop_front();
+            n_bytes += bytes;
+        }
+        return tests;
+    }
+
     // True if take_turn() has something to give. Call with work_mutex_ held.
-    [[nodiscard]] bool has_waiting_work() const noexcept
+    [[nodiscard]] bool has_waiting_work() const
+    {
+        return has_ready_work() || hold_is_due();
+    }
+
+    [[nodiscard]] bool has_ready_work() const
     {
         return !std::empty(pending_tests_) || !reads_.empty() || writes_.has_ready() || !std::empty(pending_hash_spans_);
     }
@@ -1732,14 +1959,20 @@ private:
         }
     }
 
-    void run_turn(Turn turn, std::vector<uint8_t>& scratch, DiskActivityBoard::WriteSlot& write_slot)
+    void run_turn(
+        Turn turn,
+        std::vector<uint8_t>& scratch,
+        std::vector<std::span<uint8_t const>>& writeme,
+        DiskActivityBoard::WriteSlot& write_slot)
     {
-        if (auto* const test = std::get_if<PendingTest>(&turn); test != nullptr) {
-            exec_test(std::move(*test), scratch);
+        if (auto* const tests = std::get_if<Run<PendingTest>>(&turn); tests != nullptr) {
+            for (auto& test : *tests) {
+                exec_test(std::move(test), scratch);
+            }
         } else if (auto* const reads = std::get_if<Run<PendingRead>>(&turn); reads != nullptr) {
             exec_read_run(std::move(*reads));
         } else if (auto* const writes = std::get_if<Run<PendingWrite>>(&turn); writes != nullptr) {
-            exec_write_run(std::move(*writes), scratch, write_slot);
+            exec_write_run(std::move(*writes), writeme, write_slot);
         } else if (auto* const hash_span = std::get_if<PendingHashSpan>(&turn); hash_span != nullptr) {
             exec_hash_span(std::move(*hash_span), scratch);
         }
@@ -1748,6 +1981,7 @@ private:
     void worker_main()
     {
         auto scratch = std::vector<uint8_t>{};
+        auto writeme = std::vector<std::span<uint8_t const>>{};
         auto& write_slot = board_.add_write_slot();
         auto next = size_t{};
 
@@ -1756,21 +1990,35 @@ private:
 
             {
                 auto lock = std::unique_lock{ work_mutex_ };
-                work_cv_.wait(lock, [this, &turn, &next] {
-                    if (paused_) {
-                        return false;
+                for (;;) {
+                    if (!paused_) {
+                        turn = take_turn(next);
+                        if (!is_empty(turn) || stopping_) {
+                            break;
+                        }
                     }
 
-                    turn = take_turn(next);
-                    return !is_empty(turn) || stopping_;
-                });
+                    // One idle worker times the hold. See take_turn().
+                    if (auto const deadline = hold_deadline(); deadline && !paused_ && !timing_hold_) {
+                        timing_hold_ = true;
+                        work_cv_.wait_until(lock, *deadline);
+                        timing_hold_ = false;
+                    } else {
+                        work_cv_.wait(lock);
+                    }
+                }
+
+                // If this worker was timing the hold, another takes over.
+                if (!timing_hold_ && hold_deadline()) {
+                    work_cv_.notify_one();
+                }
             }
 
             if (is_empty(turn)) {
                 return;
             }
 
-            run_turn(std::move(turn), scratch, write_slot);
+            run_turn(std::move(turn), scratch, writeme, write_slot);
         }
     }
 
@@ -2058,6 +2306,7 @@ private:
             stopping_ = true;
             paused_ = false;
             lanes_paused_ = false;
+            release_held();
         }
         notify_all_threads();
 
@@ -2075,7 +2324,12 @@ private:
         workers_.clear();
     }
 
-    void exec_write_run(Run<PendingWrite> run, std::vector<uint8_t>& scratch, DiskActivityBoard::WriteSlot& write_slot)
+    // `writeme` is the worker's own, kept between runs so that its
+    // capacity is reused.
+    void exec_write_run(
+        Run<PendingWrite> run,
+        std::vector<std::span<uint8_t const>>& writeme,
+        DiskActivityBoard::WriteSlot& write_slot)
     {
         TR_ASSERT(!std::empty(run));
 
@@ -2102,15 +2356,10 @@ private:
         auto const begin = run.front().span.begin;
         auto const n_bytes = static_cast<size_t>(run.back().span.end - begin);
 
-        auto writeme = std::span<uint8_t const>{ *run.front().data }.first(run.front().span.size());
-        if (std::size(run) > 1U) {
-            // Adjacent blocks go to the disk as one write.
-            auto const buf = detail::scratch_bytes(scratch, n_bytes);
-            for (auto const& op : run) {
-                std::copy_n(std::data(*op.data), op.span.size(), std::data(buf) + (op.span.begin - begin));
-            }
-
-            writeme = buf;
+        // Adjacent blocks go to the disk as one write, straight from their buffers.
+        writeme.clear();
+        for (auto const& op : run) {
+            writeme.emplace_back(std::span<uint8_t const>{ *op.data }.first(op.span.size()));
         }
 
 #ifdef TR_ENABLE_BLOCK_PROFILING
@@ -2289,9 +2538,9 @@ private:
         auto hash = tr_sha1_digest_t{};
         auto error = tr_error{};
 
-        if (auto const blocks = retained_.take(pending.tor_id, op.piece); !std::empty(blocks)) {
+        if (!std::empty(pending.blocks)) {
             TR_PROFILE_SCOPE("storage.hash_retained_buffers");
-            hash = hash_retained_piece(pending.desc->block_info, op.piece, blocks);
+            hash = hash_retained_piece(pending.desc->block_info, op.piece, pending.blocks);
             hashes_from_buffers_.fetch_add(1U, std::memory_order_relaxed);
         } else {
             error = tr_ioRecalculateHash(*pending.desc, open_files_, op.piece, hash, scratch);
@@ -2325,7 +2574,7 @@ private:
 
     // --- state shared with the workers
 
-    std::mutex work_mutex_;
+    mutable std::mutex work_mutex_;
     std::condition_variable work_cv_;
 
     // Admin disk work has two threads of its own, so that it holds up no
@@ -2350,6 +2599,13 @@ private:
     size_t turns_ahead_of_verify_ = 0U;
     SweepQueue<PendingRead> reads_;
     WriteLanes writes_;
+    // Admitted writes that wait for the hold to end. See flush_staged().
+    std::vector<PendingWrite> held_writes_;
+    uint64_t held_write_bytes_ = 0U;
+    std::chrono::steady_clock::time_point held_since_;
+    LocalData::WriteHold hold_;
+    // An idle worker waits for the hold's deadline. See worker_main().
+    bool timing_hold_ = false;
     bool stopping_ = false;
     bool paused_ = false;
     bool lanes_paused_ = false;
@@ -2382,7 +2638,9 @@ std::shared_ptr<detail::ThreadedLocalData> detail::ThreadedLocalData::create(
     LocalData::Marshal marshal,
     size_t const n_workers,
     size_t const retained_bytes,
-    std::optional<uint32_t> const threadless_seed)
+    LocalData::WriteHold const write_hold,
+    std::optional<uint32_t> const threadless_seed,
+    TimerMaker* const threadless_timers)
 {
     return std::make_shared<ThreadedImpl>(
         open_files,
@@ -2391,7 +2649,9 @@ std::shared_ptr<detail::ThreadedLocalData> detail::ThreadedLocalData::create(
         std::move(marshal),
         n_workers,
         retained_bytes,
-        threadless_seed);
+        write_hold,
+        threadless_seed,
+        threadless_timers);
 }
 
 } // namespace tr

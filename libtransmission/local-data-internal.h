@@ -46,7 +46,9 @@ public:
         LocalData::Marshal marshal,
         size_t n_workers,
         size_t retained_bytes,
-        std::optional<uint32_t> threadless_seed = {});
+        LocalData::WriteHold write_hold,
+        std::optional<uint32_t> threadless_seed = {},
+        TimerMaker* threadless_timers = nullptr);
 
     virtual void read(tr_torrent_id_t id, tr_byte_span_t span, LocalData::OnRead on_read) = 0;
     virtual void test_piece(tr_torrent_id_t id, tr_piece_index_t piece, LocalData::OnTest on_test) = 0;
@@ -81,6 +83,10 @@ public:
     [[nodiscard]] virtual LocalData::Stats stats() const noexcept = 0;
     virtual void set_paused(bool paused, bool lanes_too) = 0;
     virtual void set_retained_bytes(size_t max_bytes) = 0;
+    virtual void set_write_hold(LocalData::WriteHold hold) = 0;
+    virtual void end_write_hold() = 0;
+    [[nodiscard]] virtual bool has_unheld_writes() const = 0;
+    [[nodiscard]] virtual bool has_held_writes() const = 0;
     virtual bool step(DiskThread which) = 0;
     virtual void deliver() = 0;
 };

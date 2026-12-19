@@ -78,7 +78,7 @@ namespace
 }
 
 // The first `n` bytes of `scratch`, which grows to hold them and never
-// shrinks. A read or a copy overwrites them, so zeroing them first would
+// shrinks. A read overwrites them, so zeroing them first would
 // waste a pass over up to MaxRunBytes.
 [[nodiscard]] std::span<uint8_t> scratch_bytes(std::vector<uint8_t>& scratch, size_t const n)
 {
@@ -383,7 +383,8 @@ void LocalData::start_workers(size_t worker_count, Marshal marshal)
         provider_,
         std::move(marshal),
         worker_count,
-        retained_bytes());
+        retained_bytes(),
+        write_hold_);
 }
 
 void LocalData::read(tr_torrent_id_t const id, tr_byte_span_t const byte_span, OnRead on_read)
@@ -664,6 +665,16 @@ uint64_t LocalData::enqueued_write_bytes() const noexcept
     return board_->queued_write_bytes.load(std::memory_order_relaxed);
 }
 
+bool LocalData::has_unheld_writes() const
+{
+    return threaded_ && threaded_->has_unheld_writes();
+}
+
+bool LocalData::has_held_writes() const
+{
+    return threaded_ && threaded_->has_held_writes();
+}
+
 LocalData::Stats LocalData::stats() const noexcept
 {
     return threaded_ ? threaded_->stats() : Stats{};
@@ -686,12 +697,28 @@ void LocalData::set_retained_bytes(uint64_t const bytes)
     }
 }
 
+void LocalData::set_write_hold(WriteHold const hold)
+{
+    write_hold_ = hold;
+    if (threaded_) {
+        threaded_->set_write_hold(hold);
+    }
+}
+
+void LocalData::end_write_hold()
+{
+    if (threaded_) {
+        threaded_->end_write_hold();
+    }
+}
+
 struct detail::LocalDataTestAccess {
     static void start_threadless(
         LocalData& local_data,
         size_t const worker_count,
         uint32_t const seed,
-        LocalData::Marshal marshal)
+        LocalData::Marshal marshal,
+        TimerMaker* const timers)
     {
         TR_ASSERT(!local_data.threaded_);
         TR_ASSERT(worker_count != 0U);
@@ -703,7 +730,9 @@ struct detail::LocalDataTestAccess {
             std::move(marshal),
             worker_count,
             local_data.retained_bytes(),
-            seed);
+            local_data.write_hold_,
+            seed,
+            timers);
     }
 
     static void set_workers_paused(LocalData& local_data, bool const paused, bool const lanes_too)
@@ -719,9 +748,14 @@ struct detail::LocalDataTestAccess {
     }
 };
 
-void detail::start_threadless(LocalData& local_data, size_t const worker_count, uint32_t const seed, LocalData::Marshal marshal)
+void detail::start_threadless(
+    LocalData& local_data,
+    size_t const worker_count,
+    uint32_t const seed,
+    LocalData::Marshal marshal,
+    TimerMaker* const timers)
 {
-    LocalDataTestAccess::start_threadless(local_data, worker_count, seed, std::move(marshal));
+    LocalDataTestAccess::start_threadless(local_data, worker_count, seed, std::move(marshal), timers);
 }
 
 bool detail::step(LocalData& local_data, DiskThread const which)

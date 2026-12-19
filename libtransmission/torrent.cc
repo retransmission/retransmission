@@ -772,6 +772,9 @@ void tr_torrent::stop_now()
     // The times above changed without marking the torrent dirty.
     set_dirty();
     pending_stop_close_ = true;
+    if (!blocks_pending_write_.has_none()) {
+        session->local_data.end_write_hold();
+    }
     maybe_finish_stop_close();
 
     set_is_queued(false);
@@ -2431,6 +2434,9 @@ void tr_torrent::set_files_wanted(std::span<tr_file_index_t const> files, bool w
         files_wanted_changed_(this, files, wanted);
 
         if (!is_bootstrapping) {
+            if (!wanted) {
+                maybe_end_write_hold();
+            }
             set_dirty();
             recheck_completeness();
         }
@@ -2876,6 +2882,58 @@ void tr_torrent::save_block(tr_block_index_t const block, std::unique_ptr<tr::Lo
                 tor->on_block_written(block, error);
             }
         });
+
+    maybe_end_write_hold();
+}
+
+void tr_torrent::maybe_end_write_hold()
+{
+    if (blocks_pending_write_.has_none() || !session->local_data.has_held_writes()) {
+        return;
+    }
+
+    if (pending_stop_close_ && !is_running_) {
+        session->local_data.end_write_hold();
+        return;
+    }
+
+    // Check the upper bound before counting bytes in wanted pieces.
+    auto const in_flight = uint64_t{ blocks_pending_write_.count() + std::size(blocks_awaiting_hash_) } * TrBlockSize;
+    auto const left = left_until_done();
+    if (left > in_flight) {
+        return;
+    }
+
+    auto wanted_in_flight = uint64_t{};
+    for (auto piece = tr_piece_index_t{}; piece < piece_count() && wanted_in_flight < left; ++piece) {
+        if (!piece_is_wanted(piece)) {
+            continue;
+        }
+
+        auto const blocks = block_span_for_piece(piece);
+        auto const n_pending = blocks_pending_write_.count(blocks.begin, blocks.end);
+        auto const awaiting_hash = blocks_awaiting_hash_in(blocks);
+        auto const n_in_flight = n_pending + std::size(awaiting_hash);
+        if (n_in_flight == 0U) {
+            continue;
+        }
+
+        auto const bytes = block_info().byte_span_for_piece(piece);
+        auto const first = blocks.begin;
+        auto const last = blocks.end - 1U;
+        wanted_in_flight += uint64_t{ n_in_flight } * TrBlockSize;
+        if (blocks_pending_write_.test(first) || (!std::empty(awaiting_hash) && awaiting_hash.front() == first)) {
+            wanted_in_flight -= bytes.begin % TrBlockSize;
+        }
+        if (blocks_pending_write_.test(last) || (!std::empty(awaiting_hash) && awaiting_hash.back() == last)) {
+            wanted_in_flight -= ((uint64_t{ last } + 1U) * TrBlockSize) - bytes.end;
+        }
+    }
+
+    // Every missing wanted byte is already being written or hashed.
+    if (left <= wanted_in_flight) {
+        session->local_data.end_write_hold();
+    }
 }
 
 void tr_torrent::on_block_written(tr_block_index_t const block, tr_error const& error)

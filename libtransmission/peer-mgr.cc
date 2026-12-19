@@ -1337,6 +1337,7 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
         auto const share_left = share > in_flight ? share - in_flight : size_t{ 0U };
         if (*spare == 0U) {
             budget_full.start();
+            torrent->session->local_data.end_write_hold();
         } else {
             budget_full.stop();
         }
