@@ -63,8 +63,10 @@ void tr_utp_send_to(
 
 namespace
 {
-/* Greg says 50ms works for them. */
-auto constexpr UtpInterval = 50ms;
+// utp_check_timeouts() acts only once 500 ms (libutp's TIMEOUT_CHECK_INTERVAL) have passed
+// since it last did, so a timer just past that runs a check on every wake.
+auto constexpr UtpMinInterval = 505ms;
+auto constexpr UtpMaxInterval = 550ms;
 
 void utp_on_accept(tr_session* const session, UTPSocket* const utp_sock)
 {
@@ -122,9 +124,7 @@ void restart_timer(tr_session* session)
     auto const random_percent = tr_rand_int(1000U) / 1000.0;
 
     if (session->allowsUTP()) {
-        static auto constexpr MinInterval = UtpInterval * 0.5;
-        static auto constexpr MaxInterval = UtpInterval * 1.5;
-        auto const target = MinInterval + random_percent * (MaxInterval - MinInterval);
+        auto const target = UtpMinInterval + random_percent * (UtpMaxInterval - UtpMinInterval);
         interval = std::chrono::duration_cast<std::chrono::milliseconds>(target);
     } else {
         // If somebody has disabled µTP, then we still want to run
