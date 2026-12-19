@@ -10,6 +10,8 @@ target_sources(${TR_NAME}-mac
         AddTorrentViewModel.mm
         AddWindowController.h
         AddWindowController.mm
+        AutoImportController.h
+        AutoImportController.mm
         Badger.h
         Badger.mm
         BadgeView.h
