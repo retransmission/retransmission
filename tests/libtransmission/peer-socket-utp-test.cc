@@ -52,6 +52,8 @@ protected:
         PeerSocketUtpTest* test = nullptr;
         std::deque<std::vector<std::byte>> inbox;
         size_t n_received = 0;
+        uint32_t max_window = 0; // the largest wnd_size this endpoint advertised
+        uint32_t window = 0; // the wnd_size this endpoint advertised last
     };
 
     void SetUp() override
@@ -143,7 +145,14 @@ protected:
     void writeTwiceTheWindow()
     {
         for (auto total = size_t{}; total < size_t{ 2U } * ReceiveWindow;) {
-            auto const n = utp_write(sock_, std::data(chunk_), std::size(chunk_));
+            // Packets aren't all a chunk long while libutp searches the path MTU. Fill a window
+            // with room for less than a chunk exactly: libutp sends into a closed window, but
+            // a write that doesn't fit an open one blocks until the window grows.
+            auto size = std::size(chunk_);
+            if (receiver_.window != 0U) {
+                size = std::min(size, size_t{ receiver_.window });
+            }
+            auto const n = utp_write(sock_, std::data(chunk_), size);
             ASSERT_GT(n, 0);
             total += static_cast<size_t>(n);
             deliverAll();
@@ -166,6 +175,8 @@ protected:
 
     static constexpr auto ReceiveWindow = 64 * 1024;
 
+    int receive_window_cap_ = ReceiveWindow; // the receive window accepted_ is created with
+
     Endpoint sender_;
     Endpoint receiver_;
     UTPSocket* sock_ = nullptr; // the sender's
@@ -178,9 +189,19 @@ protected:
 private:
     static uint64 onSendto(utp_callback_arguments* const args)
     {
-        auto const* const self = static_cast<Endpoint*>(utp_context_get_userdata(args->context));
+        auto* const self = static_cast<Endpoint*>(utp_context_get_userdata(args->context));
         auto const* const bytes = reinterpret_cast<std::byte const*>(args->buf);
         self->peer->inbox.emplace_back(bytes, bytes + args->len);
+
+        // BEP 29 header: wnd_size is the big-endian uint32 at offset 12
+        if (static auto constexpr WndSizeOffset = 12U; args->len >= WndSizeOffset + 4U) {
+            auto window = uint32_t{};
+            for (auto i = 0U; i < 4U; ++i) {
+                window = (window << 8U) | args->buf[WndSizeOffset + i];
+            }
+            self->max_window = std::max(self->max_window, window);
+            self->window = window;
+        }
         return 0;
     }
 
@@ -199,7 +220,11 @@ private:
         auto const* const self = static_cast<Endpoint*>(utp_context_get_userdata(args->context));
         auto* const test = self->test;
         test->accepted_sock_ = args->socket;
-        test->accepted_ = tr_peer_socket_utp::create(self->peer->address, args->socket, test->timer_maker_);
+        test->accepted_ = tr_peer_socket_utp::create(
+            self->peer->address,
+            args->socket,
+            test->timer_maker_,
+            test->receive_window_cap_);
         return 0;
     }
 };
@@ -207,7 +232,7 @@ private:
 TEST_F(PeerSocketUtpTest, reportsConnectionProgress)
 {
     tr_peer_socket_utp::init(sender_.ctx);
-    auto outgoing = tr_peer_socket_utp::create(receiver_.address, sender_.ctx, timer_maker_);
+    auto outgoing = tr_peer_socket_utp::create(receiver_.address, sender_.ctx, timer_maker_, ReceiveWindow);
     ASSERT_TRUE(outgoing);
     EXPECT_FALSE(outgoing->is_connected());
 
@@ -252,6 +277,24 @@ TEST_F(PeerSocketUtpTest, readingReopensFullReceiveWindow)
     utp_check_timeouts(sender_.ctx);
     deliverAll();
     EXPECT_GT(readAll(), size_t{});
+}
+
+// The receive window fits what the UDP socket can queue, but data already read from the
+// socket doesn't count against that: with reads stopped, UTP_RCVBUF still fills.
+TEST_F(PeerSocketUtpTest, receiveWindowCapLeavesBufferedDataOut)
+{
+    static auto constexpr Cap = ReceiveWindow / 4;
+    receive_window_cap_ = Cap;
+    ASSERT_NO_FATAL_FAILURE(connect());
+    // libutp answers the SYN before the socket exists, with all of UTP_RCVBUF. The sender's
+    // congestion window then holds one packet, and the ACK of that packet brings the cap.
+    receiver_.max_window = 0;
+
+    ASSERT_NO_FATAL_FAILURE(writeTwiceTheWindow());
+    EXPECT_EQ(uint32_t{ Cap }, receiver_.max_window);
+    auto const n_buffered = readAll();
+    EXPECT_GT(n_buffered, size_t{ ReceiveWindow } / 2U);
+    EXPECT_LE(n_buffered, size_t{ ReceiveWindow });
 }
 
 // While the window has room for a packet, the sender keeps sending, so the window update
@@ -379,7 +422,7 @@ TEST_F(PeerSocketUtpTest, overrunIsReportedAfterReadsStop)
 TEST_F(PeerSocketUtpTest, connectingWritesQueuedData)
 {
     tr_peer_socket_utp::init(sender_.ctx);
-    auto const outgoing = tr_peer_socket_utp::create(receiver_.address, sender_.ctx, timer_maker_);
+    auto const outgoing = tr_peer_socket_utp::create(receiver_.address, sender_.ctx, timer_maker_, ReceiveWindow);
     ASSERT_NE(nullptr, outgoing);
 
     auto n_writes = 0;
@@ -406,10 +449,11 @@ TEST_F(PeerSocketUtpTest, receivedDataIsReadBeforeAcking)
     });
     accepted_->set_read_enabled(true);
 
-    ASSERT_GT(utp_write(sock_, std::data(chunk_), std::size(chunk_)), 0);
+    auto const n_written = utp_write(sock_, std::data(chunk_), std::size(chunk_));
+    ASSERT_GT(n_written, 0);
     ASSERT_FALSE(std::empty(receiver_.inbox));
     deliverBatch(receiver_);
-    EXPECT_EQ(std::size(chunk_), n_read);
+    EXPECT_EQ(static_cast<size_t>(n_written), n_read);
     EXPECT_FALSE(timer_maker_.timers().front()->isRunning());
 
     // one ACK pass for the batch, and it advertises the window the read reopened
@@ -464,5 +508,27 @@ TEST_F(PeerSocketUtpTest, batchReadLeavesOtherSocketsAcksToThePass)
 
 } // namespace
 } // namespace tr::test
+
+// A whole window may arrive at once, so the receive window must fit the UDP socket's
+// receive buffer: what it holds of payload, at most libutp's 1 MiB.
+TEST(PeerSocketUtpWindowTest, fitsTheUdpSocketBuffer)
+{
+    static auto constexpr FullWindow = 1024 * 1024;
+
+    EXPECT_EQ(FullWindow, tr_peer_socket_utp::socket_window(0));
+    EXPECT_EQ(FullWindow, tr_peer_socket_utp::socket_window(-1));
+    EXPECT_EQ(1, tr_peer_socket_utp::socket_window(1));
+#ifdef __linux__
+    // getsockopt() reports twice the payload. net.core.rmem_max = 4194304: the 4 MiB request
+    EXPECT_EQ(FullWindow, tr_peer_socket_utp::socket_window(8 * 1024 * 1024));
+    // the common net.core.rmem_max = 212992
+    EXPECT_EQ(212992, tr_peer_socket_utp::socket_window(2 * 212992));
+#else
+    // getsockopt() reports the payload; a quarter stays free for DHT and tracker datagrams,
+    // e.g. of FreeBSD's default 42080-byte receive buffer
+    EXPECT_EQ(FullWindow, tr_peer_socket_utp::socket_window(4 * 1024 * 1024));
+    EXPECT_EQ(31560, tr_peer_socket_utp::socket_window(42080));
+#endif
+}
 
 #endif // WITH_UTP

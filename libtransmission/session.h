@@ -430,6 +430,12 @@ private:
         }
 #endif
 
+        // The smallest SO_RCVBUF that getsockopt() reported for the sockets; 0 if unknown.
+        [[nodiscard]] constexpr auto receive_buffer() const noexcept
+        {
+            return receive_buffer_;
+        }
+
     private:
         class SendQueue;
 
@@ -446,6 +452,7 @@ private:
         std::unique_ptr<SendQueue> send_queue4_;
         std::unique_ptr<SendQueue> send_queue6_;
         std::unique_ptr<tr::Timer> flush_timer_;
+        int receive_buffer_ = 0;
         bool is_flush_scheduled_ = false;
     };
 
@@ -1540,6 +1547,9 @@ private:
 public:
     // depends-on: udp_core_
     struct struct_utp_context* utp_context = nullptr;
+
+    // The largest receive window a new µTP connection advertises; see tr_utp_set_udp_buffers().
+    int utp_receive_window = std::numeric_limits<int>::max();
 
 private:
     // depends-on: open_files_
