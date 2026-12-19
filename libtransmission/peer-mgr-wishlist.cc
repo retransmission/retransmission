@@ -5,7 +5,9 @@
 
 #include <algorithm> // std::adjacent_find, std::sort
 #include <cstddef>
+#include <cstdint> // uint64_t
 #include <functional>
+#include <optional>
 #include <ranges>
 #include <vector>
 
@@ -52,9 +54,13 @@ Wishlist::Candidate::Candidate(tr_piece_index_t piece_in, tr_piece_index_t salt_
     , salt{ salt_in }
     , is_sequential{ mediator->is_sequential_download() }
 {
+    // A block can have requesters already: deselecting a piece drops its
+    // candidate but not its requests, and reselecting it makes a new one.
+    // reset_block() adds the block once its last requester releases it.
     unrequested.reserve(block_span.end - block_span.begin);
     for (auto [begin, i] = block_span; i > begin; --i) {
-        if (auto const block = i - 1U; !mediator->client_has_block(block)) {
+        if (auto const block = i - 1U; !mediator->client_has_block(block) && mediator->count_active_requests(block) == 0U &&
+            !mediator->is_requested_by_webseed(block)) {
             unrequested.insert(block);
         }
     }
@@ -64,7 +70,11 @@ Wishlist::Candidate::Candidate(tr_piece_index_t piece_in, tr_piece_index_t salt_
 
 std::vector<tr_block_span_t> Wishlist::next(
     size_t const n_wanted_blocks,
-    std::function<bool(tr_piece_index_t)> const& peer_has_piece)
+    std::function<bool(tr_piece_index_t)> const& peer_has_piece,
+    std::function<bool(tr_block_index_t)> const& peer_has_active_request,
+    size_t const max_endgame_duplicates,
+    uint64_t const peer_speed,
+    EndgameDuplicates const endgame_duplicates)
 {
     if (n_wanted_blocks == 0U) {
         return {};
@@ -91,10 +101,113 @@ std::vector<tr_block_span_t> Wishlist::next(
         std::copy_n(std::rbegin(candidate.unrequested), n_to_add, std::back_inserter(blocks));
     }
 
-    // Ensure the list of blocks are sorted
-    // The list needs to be unique as well, but that should come naturally
+    // Once every remaining block is already requested, let one more peer
+    // race for it instead of sitting idle. The count below is only checked
+    // here, in endgame, to keep the normal path above cheap.
+    if (max_endgame_duplicates > 0U && std::size(blocks) < n_wanted_blocks && mediator_.is_endgame()) {
+        // Duplicates are handed out first-come, so without a cap a slow
+        // peer asking early would take a second-requester slot on every
+        // remaining block and leave nothing for a fast peer asking later.
+        auto const n_held = count_endgame_duplicates_held(peer_has_piece, peer_has_active_request, max_endgame_duplicates);
+        auto const budget = max_endgame_duplicates > n_held ? max_endgame_duplicates - n_held : size_t{};
+        auto const n_max = std::size(blocks) + std::min(budget, n_wanted_blocks - std::size(blocks));
+        add_endgame_blocks(blocks, n_max, peer_has_piece, peer_has_active_request, peer_speed, endgame_duplicates);
+    }
+
+    // Endgame can append blocks out of piece order, so sort. No dedupe
+    // needed: it only considers blocks already absent from unrequested, so
+    // the two phases never pick the same one.
     std::ranges::sort(blocks);
     return make_spans(blocks);
+}
+
+void Wishlist::add_endgame_blocks(
+    small::vector<tr_block_index_t>& blocks,
+    size_t const n_max,
+    std::function<bool(tr_piece_index_t)> const& peer_has_piece,
+    std::function<bool(tr_block_index_t)> const& peer_has_active_request,
+    uint64_t const peer_speed,
+    EndgameDuplicates const endgame_duplicates) const
+{
+    // the block's slowest requester can't be displaced unless the peer is at least this fast
+    auto const outpaced_limit = peer_speed >= EndgameOutpaceMinMargin ? std::optional{ outpaced_speed_limit(peer_speed) } :
+                                                                        std::nullopt;
+    if (!outpaced_limit && endgame_duplicates == EndgameDuplicates::DisplacementsOnly) {
+        return;
+    }
+
+    // most wanted first, as in next(): candidates_ keeps them at the back
+    for (auto const& candidate : candidates_ | std::views::reverse) {
+        if (std::size(blocks) >= n_max) {
+            break;
+        }
+
+        if (candidate.replication == 0 || !peer_has_piece(candidate.piece)) {
+            continue;
+        }
+
+        for (auto [block, end] = candidate.block_span; block < end && std::size(blocks) < n_max; ++block) {
+            if (is_endgame_pick(candidate, block, peer_has_active_request, outpaced_limit, endgame_duplicates)) {
+                blocks.push_back(block);
+            }
+        }
+    }
+}
+
+bool Wishlist::is_endgame_pick(
+    Candidate const& candidate,
+    tr_block_index_t const block,
+    std::function<bool(tr_block_index_t)> const& peer_has_active_request,
+    std::optional<uint64_t> const outpaced_limit,
+    EndgameDuplicates const endgame_duplicates) const
+{
+    // cheapest checks first: a saturated block is the common case once
+    // every remaining block has its second requester. A saturated block can
+    // only be displaced; any other is a new duplicate.
+    auto const is_saturated = mediator_.count_active_requests(block) >= 2U;
+    if (is_saturated ? !outpaced_limit : endgame_duplicates == EndgameDuplicates::DisplacementsOnly) {
+        return false;
+    }
+
+    if (candidate.unrequested.contains(block) || mediator_.is_requested_by_webseed(block) ||
+        mediator_.client_has_block(block) || (peer_has_active_request && peer_has_active_request(block))) {
+        return false;
+    }
+
+    // a block at the two-requester cap only goes to a peer that outpaces its
+    // slowest requester, who is then cancelled; outpaces() the slowest
+    // requester iff any requester is at or below the limit
+    return !is_saturated || mediator_.has_requester_at_most(block, *outpaced_limit);
+}
+
+size_t Wishlist::count_endgame_duplicates_held(
+    std::function<bool(tr_piece_index_t)> const& peer_has_piece,
+    std::function<bool(tr_block_index_t)> const& peer_has_active_request,
+    size_t const max) const
+{
+    if (!peer_has_active_request) {
+        return {};
+    }
+
+    auto n_held = size_t{};
+    for (auto const& candidate : candidates_) {
+        if (n_held >= max) {
+            break;
+        }
+
+        if (!peer_has_piece(candidate.piece)) {
+            continue;
+        }
+
+        for (auto [block, end] = candidate.block_span; block < end && n_held < max; ++block) {
+            if (mediator_.count_active_requests(block) >= 2U && !candidate.unrequested.contains(block) &&
+                peer_has_active_request(block)) {
+                ++n_held;
+            }
+        }
+    }
+
+    return n_held;
 }
 
 void Wishlist::on_got_bad_piece(tr_piece_index_t const piece)

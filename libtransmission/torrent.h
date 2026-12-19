@@ -316,6 +316,12 @@ struct tr_torrent {
         return completion_.size_when_done();
     }
 
+    // O(1) after its first call, unlike left_until_done(); see tr_completion.
+    [[nodiscard]] size_t count_missing_wanted_blocks() const
+    {
+        return completion_.count_missing_wanted_blocks();
+    }
+
     [[nodiscard]] constexpr auto has_metainfo() const noexcept
     {
         return completion_.has_metainfo();
@@ -360,6 +366,21 @@ struct tr_torrent {
     [[nodiscard]] bool has_block_or_pending(tr_block_index_t const block) const
     {
         return has_block(block) || blocks_pending_write_.test(block) || blocks_awaiting_hash_.contains(block);
+    }
+
+    // Blocks has_block_or_pending() counts but has_block() does not yet:
+    // still in left_until_done(), though no longer requested from anyone.
+    [[nodiscard]] size_t count_pending_blocks() const noexcept
+    {
+        return blocks_pending_write_.count() + std::size(blocks_awaiting_hash_);
+    }
+
+    // count_pending_blocks() in wanted pieces, by is_block_wanted(). A block
+    // of a piece deselected while it was pending is in no left count.
+    // Recounted on a file selection change.
+    [[nodiscard]] constexpr size_t count_pending_wanted_blocks() const noexcept
+    {
+        return n_pending_wanted_blocks_;
     }
 
     [[nodiscard]] auto has_blocks(tr_block_span_t span) const
@@ -431,6 +452,12 @@ struct tr_torrent {
     [[nodiscard]] bool piece_is_wanted(tr_piece_index_t piece) const
     {
         return files_wanted_.piece_wanted(piece);
+    }
+
+    // a block that straddles two pieces is wanted if either is
+    [[nodiscard]] bool is_block_wanted(tr_block_index_t const block) const
+    {
+        return piece_is_wanted(block_loc(block).piece) || piece_is_wanted(block_last_loc(block).piece);
     }
 
     [[nodiscard]] constexpr bool file_is_wanted(tr_file_index_t file) const
@@ -1356,6 +1383,12 @@ private:
 
     void set_has_piece(tr_piece_index_t piece, bool has);
 
+    // Keep n_pending_wanted_blocks_ in step as a block joins or leaves
+    // blocks_pending_write_ or blocks_awaiting_hash_.
+    void on_pending_block_added(tr_block_index_t block);
+    void on_pending_block_removed(tr_block_index_t block);
+    void recount_pending_wanted_blocks();
+
     constexpr void bump_date_changed(time_t when)
     {
         date_changed_ = std::max(date_changed_, when);
@@ -1471,6 +1504,9 @@ private:
     // completion_ counts them once no piece they belong to is being
     // hashed, so it never counts a piece that might be bad.
     small::set<tr_block_index_t> blocks_awaiting_hash_;
+
+    // count_pending_wanted_blocks()
+    size_t n_pending_wanted_blocks_ = 0U;
 
     // Which version of a piece each hash is checking. An entry lives until
     // its hash's result arrives or the piece loses a block. While a verify

@@ -844,6 +844,71 @@ protected:
         return requested;
     }
 
+    // Gives a torrent its last two requests, and sets `other` up with `add_source` while nearly all
+    // of the write budget is spoken for. Then leaves less of it spare than the refill threshold, and
+    // returns how many blocks a peer is offered of the first torrent, where only duplicates are left.
+    [[nodiscard]] size_t duplicatesOfferedBeside(tr_torrent* const other, std::function<void()> const& add_source)
+    {
+        static auto constexpr LastBlocks = size_t{ 2U };
+        static auto constexpr Spare = tr_block_index_t{ 4U };
+
+        auto const n_requested = requestCount();
+        auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+        tr_torrentStart(tor);
+        EXPECT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, MaxWaitMsec));
+        std::ignore = addSendingPeer(*tor);
+        EXPECT_TRUE(waitFor([this, n_requested] { return requestCount() == n_requested + LastBlocks; }, 15000));
+
+        auto const n_held = static_cast<tr_block_index_t>(BudgetBlocks - n_requested - LastBlocks);
+        auto holder = std::unique_ptr<RequestBudgetPeer>{};
+        blockingRunInSessionThread([other, n_held, &holder] {
+            holder = std::make_unique<RequestBudgetPeer>(*other);
+            holder->set_active_requests({ .begin = 0U, .end = n_held });
+        });
+        EXPECT_EQ(0U, spareBlocks());
+        add_source();
+
+        // in one session-thread call, so that no other peer takes the spare blocks first
+        auto n_blocks = size_t{};
+        blockingRunInSessionThread([this, tor, other, &holder, &n_blocks] {
+            for (auto block = tr_block_index_t{}; block < Spare; ++block) {
+                holder->unset_active_request(block);
+            }
+            EXPECT_EQ(size_t{ Spare }, session_->spare_request_blocks());
+            EXPECT_GT(session_->request_refill_threshold_blocks(), size_t{ Spare });
+
+            auto const peer = SeedRequestPeer{ *tor };
+            for (auto const& span : tr_peerMgrGetNextRequests(tor, &peer, BudgetBlocks)) {
+                n_blocks += span.end - span.begin;
+            }
+            tr_torrentStop(other);
+            holder.reset();
+        });
+        return n_blocks;
+    }
+
+    // Starts a torrent that needs only its first two blocks, and connects a peer that both are requested from.
+    [[nodiscard]] std::pair<tr_torrent*, ConnectedPeer&> startTorrentInEndgame(std::string_view const name)
+    {
+        static auto constexpr LastBlocks = tr_block_index_t{ 2U };
+
+        auto* const tor = startBudgetTorrent(name);
+        blockingRunInSessionThread([tor] {
+            for (auto block = LastBlocks; block < tor->block_count(); ++block) {
+                tor->save_block(block, zeroBlock(tor, block));
+            }
+        });
+        EXPECT_TRUE(waitForInSessionThread(
+            [tor] {
+                return tor->count_pending_blocks() == 0U && tor->left_until_done() == uint64_t{ LastBlocks } * TrBlockSize;
+            },
+            MaxWaitMsec));
+
+        auto& peer = addSendingPeer(*tor);
+        EXPECT_TRUE(waitFor([this] { return requestCount() == LastBlocks; }, 15000));
+        return { tor, peer };
+    }
+
     static void receiveBlock(ConnectedPeer const& peer, Request const& request)
     {
         auto message = std::vector<uint8_t>{};
@@ -1830,6 +1895,38 @@ TEST_F(TorrentDiskIoTest, blockSharedWithAFailedPieceIsDownloadedAgain)
         EXPECT_TRUE(tor->has_block(0U));
         EXPECT_FALSE(tor->has_block_or_pending(1U));
         EXPECT_FALSE(tor->has_block_or_pending(2U));
+    });
+}
+
+TEST_F(TorrentDiskIoTest, pendingWriteInADeselectedPieceDoesNotStartEndgame)
+{
+    // two files of one block each, nothing on disk
+    auto* const tor = zeroPiecesTorrentInit("deselected-pending", TrBlockSize, 2U, { TrBlockSize, TrBlockSize });
+    ASSERT_NE(nullptr, tor);
+    startTorrent(tor);
+
+    blockingRunInSessionThread([this, tor] {
+        // block 1, all of file 1, waits for its write
+        tor->save_block(1U, zeroBlock(tor, 1U));
+        EXPECT_EQ(1U, tor->count_pending_wanted_blocks());
+        EXPECT_FALSE(tr_peerMgrIsEndgame(tor));
+
+        // File 1 is deselected while its write is pending. Block 0, the only
+        // one still needed, is requested from nobody, so this isn't endgame.
+        auto const file = tr_file_index_t{ 1U };
+        tor->set_files_wanted(std::span{ &file, 1U }, false);
+        EXPECT_EQ(1U, tor->count_pending_blocks());
+        EXPECT_EQ(0U, tor->count_pending_wanted_blocks());
+        EXPECT_EQ(1U, tor->count_missing_wanted_blocks());
+        EXPECT_FALSE(tr_peerMgrIsEndgame(tor));
+
+        // reselected, the pending block counts again
+        tor->set_files_wanted(std::span{ &file, 1U }, true);
+        EXPECT_EQ(1U, tor->count_pending_wanted_blocks());
+
+        // written, and maybe hashed, it leaves both counts alike
+        pump();
+        EXPECT_EQ(tor->count_pending_blocks(), tor->count_pending_wanted_blocks());
     });
 }
 
@@ -3281,6 +3378,112 @@ TEST_F(RequestBudgetTest, aWebseedBlockTheTorrentTurnsDownIsRejected)
     EXPECT_TRUE(waitFor([&state] { return state == TR_LOC_DONE; }, MaxWaitMsec));
 }
 
+// Below the refill threshold, a torrent's endgame adds no duplicates while
+// another torrent could use the budget. One that only has a peer choking us can't.
+TEST_F(RequestBudgetTest, aTorrentWhosePeersChokeUsDoesNotHoldBackEndgameDuplicates)
+{
+    auto* const other = startBudgetTorrent("choked.bin");
+    auto const add_source = [this, other] {
+        auto const& peer = addSendingPeer(*other);
+        EXPECT_EQ(2U, senderCount());
+        receive(peer, { 0U, 0U, 0U, 1U, 0U });
+        EXPECT_TRUE(waitFor([this] { return senderCount() == 1U; }, MaxWaitMsec));
+    };
+    EXPECT_EQ(1U, duplicatesOfferedBeside(other, add_source));
+}
+
+// A torrent in endgame has requested every block it needs, so it has no first
+// copies to keep the spare blocks for.
+TEST_F(RequestBudgetTest, aTorrentInEndgameDoesNotHoldBackEndgameDuplicates)
+{
+    auto* const other = startTorrentInEndgame("endgame.bin").first;
+    auto const add_source = [this] {
+        EXPECT_EQ(2U, senderCount());
+    };
+    EXPECT_EQ(1U, duplicatesOfferedBeside(other, add_source));
+}
+
+// Once its requests are released, a torrent needs first copies of those blocks
+// again, and the spare blocks are kept for it.
+TEST_F(RequestBudgetTest, aTorrentWhoseLastRequestsAreReleasedHoldsBackEndgameDuplicates)
+{
+    auto const endgame = startTorrentInEndgame("released.bin");
+    auto* const other = endgame.first;
+    auto& peer = endgame.second;
+    auto const n_released = static_cast<tr_block_index_t>(std::size(peer.requests));
+    auto holder = std::unique_ptr<RequestBudgetPeer>{};
+    auto const add_source = [this, other, &peer, n_released, &holder] {
+        // choke first, so that the rejected blocks aren't requested anew right away
+        receive(peer, { 0U, 0U, 0U, 1U, 0U });
+        EXPECT_TRUE(waitFor([this] { return senderCount() == 1U; }, MaxWaitMsec));
+        for (auto const& request : peer.requests) {
+            auto reject = std::vector<uint8_t>{ 0U, 0U, 0U, 13U, 16U };
+            appendUint32(reject, request.piece);
+            appendUint32(reject, request.offset);
+            appendUint32(reject, request.length);
+            receive(peer, reject);
+        }
+        EXPECT_TRUE(waitFor([this, n_released] { return spareBlocks() == n_released; }, MaxWaitMsec));
+
+        // with the budget spent again, the unchoke can't request them anew
+        blockingRunInSessionThread([other, n_released, &holder] {
+            holder = std::make_unique<RequestBudgetPeer>(*other);
+            holder->set_active_requests({ .begin = 0U, .end = n_released });
+        });
+        receive(peer, { 0U, 0U, 0U, 1U, 1U });
+        EXPECT_TRUE(waitFor([this] { return senderCount() == 2U; }, MaxWaitMsec));
+        collectMessages(peer);
+        EXPECT_EQ(n_released, std::size(peer.requests));
+    };
+    EXPECT_EQ(0U, duplicatesOfferedBeside(other, add_source));
+    blockingRunInSessionThread([&holder] { holder.reset(); });
+}
+
+// A torrent with nothing requested because the budget is spent is the one
+// that the spare blocks are kept for.
+TEST_F(RequestBudgetTest, aTorrentStarvedOfBudgetHoldsBackEndgameDuplicates)
+{
+    auto* const other = startBudgetTorrent("starved.bin");
+    auto const add_source = [this, other] {
+        auto const& peer = addSendingPeer(*other);
+        EXPECT_EQ(2U, senderCount());
+        EXPECT_TRUE(std::empty(peer.requests));
+    };
+    EXPECT_EQ(0U, duplicatesOfferedBeside(other, add_source));
+}
+
+TEST_F(RequestBudgetTest, aWebseedStarvedOfBudgetHoldsBackEndgameDuplicates)
+{
+    // nothing listens there, and nothing is requested from it
+    auto* const other = makeBudgetTorrent("starved-webseed.bin", "http://127.0.0.1:1/");
+    auto const add_source = [this, other] {
+        tr_torrentStart(other);
+        EXPECT_TRUE(waitForInSessionThread([other] { return other->is_running(); }, MaxWaitMsec));
+        EXPECT_FALSE(tr_torrentWebseed(other, 0U).is_downloading);
+    };
+    EXPECT_EQ(0U, duplicatesOfferedBeside(other, add_source));
+}
+
+// A block that arrives while its piece is deselected is dropped. That answers
+// the request, so reselecting the piece requests the block again right away.
+TEST_F(RequestBudgetTest, aBlockDroppedWhileDeselectedIsRequestedAgainOnceReselected)
+{
+    static auto constexpr File = tr_file_index_t{ 0U };
+    auto* const tor = zeroPiecesTorrentInit("reselect", TrBlockSize, 2U, { TrBlockSize, TrBlockSize });
+    tr_torrentStart(tor);
+    ASSERT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, MaxWaitMsec));
+    auto& peer = addPeer(*tor);
+    ASSERT_TRUE(waitFor([this] { return requestCount() == 2U; }, 15000));
+
+    tr_torrentSetFileDLs(tor, std::span{ &File, 1U }, false);
+    receiveBlock(peer, { .piece = 0U, .offset = 0U, .length = TrBlockSize });
+    EXPECT_TRUE(waitFor([this] { return spareBlocks() == BudgetBlocks - 1U; }, MaxWaitMsec));
+
+    tr_torrentSetFileDLs(tor, std::span{ &File, 1U }, true);
+    EXPECT_TRUE(waitFor([this] { return requestCount() == 3U; }, MaxWaitMsec));
+    EXPECT_EQ(0U, peer.requests.back().piece);
+}
+
 // A peer's block that the torrent turns down while a move is pending frees its
 // request and write budget right away and is re-requested once the move ends.
 TEST_F(RequestBudgetTest, aPeerBlockTheTorrentTurnsDownIsRejectedAndReRequested)
@@ -3502,7 +3705,8 @@ TEST_F(TorrentDiskIoWorkersTest, requestBudgetTracksChangesAndPeerDestruction)
             first.unset_active_request(1U);
             first.unset_active_request(1U);
             EXPECT_EQ(*budget - 5U, session_->spare_request_blocks());
-            first.set_active_requests({ .begin = 2U, .end = 4U }, false);
+            first.unset_active_request(2U);
+            first.unset_active_request(3U);
             EXPECT_EQ(*budget - 3U, session_->spare_request_blocks());
 
             second.ban();

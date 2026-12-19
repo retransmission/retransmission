@@ -912,6 +912,7 @@ void tr_torrent::on_metainfo_updated()
     checked_pieces_ = tr_bitfield{ static_cast<size_t>(piece_count()) };
     blocks_pending_write_ = tr_bitfield{ static_cast<size_t>(block_count()) };
     blocks_awaiting_hash_.clear();
+    n_pending_wanted_blocks_ = 0U;
     cancel_piece_checks();
     invalidate_storage_descriptor();
 }
@@ -2070,6 +2071,7 @@ void tr_torrent::VerifyMediator::on_verify_started()
     // the verify decides every piece from what's on disk
     tor_->hash_tokens_.clear();
     tor_->blocks_awaiting_hash_.clear();
+    tor_->recount_pending_wanted_blocks();
     tor_->cancel_piece_checks();
 }
 
@@ -2431,6 +2433,7 @@ void tr_torrent::set_files_wanted(std::span<tr_file_index_t const> files, bool w
     if (files_wanted_.set(files, wanted)) {
         invalidate_storage_descriptor();
         completion_.invalidate_size_when_done();
+        recount_pending_wanted_blocks();
         files_wanted_changed_(this, files, wanted);
 
         if (!is_bootstrapping) {
@@ -2678,6 +2681,7 @@ void tr_torrent::set_has_piece(tr_piece_index_t const piece, bool const has)
     }
 
     auto const held = blocks_awaiting_hash_in({ .begin = begin, .end = end });
+    std::ranges::for_each(held, [this](tr_block_index_t const block) { on_pending_block_removed(block); });
     blocks_awaiting_hash_.erase(std::begin(held), std::end(held));
 
     if (std::empty(hash_tokens_) && std::empty(piece_check_waiters_)) {
@@ -2813,6 +2817,7 @@ void tr_torrent::count_written_blocks(tr_block_span_t const span)
         if (blocks_awaiting_hash_.erase(block) == 0U) {
             continue;
         }
+        on_pending_block_removed(block);
 
         completion_.add_block(block);
         set_dirty();
@@ -2872,6 +2877,7 @@ void tr_torrent::save_block(tr_block_index_t const block, std::unique_ptr<tr::Lo
     TR_ASSERT(!has_block_or_pending(block));
 
     blocks_pending_write_.set(block);
+    on_pending_block_added(block);
 
     session->local_data.write(
         id(),
@@ -2941,7 +2947,10 @@ void tr_torrent::on_block_written(tr_block_index_t const block, tr_error const& 
     TR_PROFILE_SCOPE("torrent.on_block_written");
     TR_ASSERT(session->am_in_session_thread());
 
-    blocks_pending_write_.unset(block);
+    if (blocks_pending_write_.test(block)) {
+        blocks_pending_write_.unset(block);
+        on_pending_block_removed(block);
+    }
 
     if (error) {
         if (!error_.is_local_error()) {
@@ -2973,13 +2982,50 @@ void tr_torrent::on_block_written(tr_block_index_t const block, tr_error const& 
         set_dirty();
     } else {
         // Hold the block back while any piece it completes is hashed.
-        blocks_awaiting_hash_.insert(block);
+        if (blocks_awaiting_hash_.insert(block).second) {
+            on_pending_block_added(block);
+        }
         test_pieces(pieces);
     }
     maybe_finish_stop_close();
 }
 
 // ---
+
+void tr_torrent::on_pending_block_added(tr_block_index_t const block)
+{
+    if (is_block_wanted(block)) {
+        ++n_pending_wanted_blocks_;
+    }
+}
+
+void tr_torrent::on_pending_block_removed(tr_block_index_t const block)
+{
+    if (is_block_wanted(block)) {
+        // recount_pending_wanted_blocks() keeps this in step with is_block_wanted()
+        TR_ASSERT(n_pending_wanted_blocks_ > 0U);
+        if (n_pending_wanted_blocks_ > 0U) {
+            --n_pending_wanted_blocks_;
+        }
+    }
+}
+
+// One pass over the pending writes, only on a file selection change or a verify.
+void tr_torrent::recount_pending_wanted_blocks()
+{
+    auto const is_wanted = [this](tr_block_index_t const block) {
+        return is_block_wanted(block);
+    };
+
+    n_pending_wanted_blocks_ = static_cast<size_t>(std::ranges::count_if(blocks_awaiting_hash_, is_wanted));
+    if (!blocks_pending_write_.has_none()) {
+        for (auto block = tr_block_index_t{}, n_blocks = block_count(); block < n_blocks; ++block) {
+            if (blocks_pending_write_.test(block) && is_wanted(block)) {
+                ++n_pending_wanted_blocks_;
+            }
+        }
+    }
+}
 
 std::string tr_torrentFindFile(tr_torrent const* const tor, tr_file_index_t const file_num)
 {

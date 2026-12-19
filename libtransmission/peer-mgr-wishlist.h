@@ -12,14 +12,206 @@
 #include <algorithm>
 #include <compare>
 #include <cstddef> // size_t
+#include <cstdint> // uint8_t, uint64_t
 #include <functional>
+#include <limits>
+#include <optional>
 #include <vector>
 
 #include <small/set.hpp>
+#include <small/vector.hpp>
 
 #include "libtransmission/bitfield.h"
 #include "libtransmission/crypto-utils.h"
+#include "libtransmission/tr-assert.h"
 #include "libtransmission/types.h"
+
+/**
+ * How many requesters each block has, kept in step with their
+ * tr_peer::active_requests() bits so that a lookup is O(1) instead of a
+ * walk over every connected peer.
+ */
+class BlockRequesterCounts
+{
+public:
+    // Which blocks are in a piece we want.
+    struct Wanted {
+        virtual ~Wanted() = default;
+        [[nodiscard]] virtual bool is_block_wanted(tr_block_index_t block) const noexcept = 0;
+    };
+
+    BlockRequesterCounts() noexcept = default;
+
+    // Without `wanted`, every block is.
+    explicit BlockRequesterCounts(Wanted const* const wanted) noexcept
+        : wanted_{ wanted }
+    {
+    }
+
+    [[nodiscard]] uint8_t count(tr_block_index_t const block) const noexcept
+    {
+        return block < std::size(counts_) ? counts_[block] : uint8_t{};
+    }
+
+    // Blocks with at least one requester.
+    [[nodiscard]] constexpr size_t requested_block_count() const noexcept
+    {
+        return n_requested_blocks_;
+    }
+
+    // Blocks with at least one requester that are in a wanted piece. A
+    // request still in flight for a piece deselected since covers nothing
+    // we need.
+    [[nodiscard]] constexpr size_t requested_wanted_block_count() const noexcept
+    {
+        return n_requested_wanted_blocks_;
+    }
+
+    // Blocks the storage holds a count for. None until the first request,
+    // so a torrent that never downloads never allocates any.
+    [[nodiscard]] constexpr size_t storage_size() const noexcept
+    {
+        return std::size(counts_);
+    }
+
+    // `before` is the requester's bitfield before `span` was set; only the
+    // bits that change are counted.
+    void on_requested(tr_bitfield const& before, tr_block_span_t const span)
+    {
+        if (span.begin >= span.end) {
+            return;
+        }
+
+        make_room(span.end);
+        for (auto block = span.begin; block < span.end; ++block) {
+            if (!before.test(block)) {
+                increment(block);
+            }
+        }
+    }
+
+    // a requester that had requested `block` no longer does
+    void on_released(tr_block_index_t const block) noexcept
+    {
+        decrement(block);
+        maybe_release();
+    }
+
+    // a requester and all its current requests join...
+    void add(tr_bitfield const& requests)
+    {
+        // most join with none, e.g. every peer of a torrent we seed
+        if (requests.has_none()) {
+            return;
+        }
+
+        make_room(requests.size());
+        for_each_request(requests, [this](tr_block_index_t const block) { increment(block); });
+    }
+
+    // ...or leave
+    void remove(tr_bitfield const& requests) noexcept
+    {
+        for_each_request(requests, [this](tr_block_index_t const block) { decrement(block); });
+        maybe_release();
+    }
+
+    // The wanted pieces changed, so recount which requested blocks are in
+    // them. One pass over the storage, only on a file selection change.
+    void on_wanted_changed() noexcept
+    {
+        n_requested_wanted_blocks_ = 0U;
+        for (auto block = tr_block_index_t{}; block < std::size(counts_); ++block) {
+            if (counts_[block] != 0U && is_wanted(block)) {
+                ++n_requested_wanted_blocks_;
+            }
+        }
+    }
+
+    // We stopped downloading, so free the storage once no block has a
+    // requester: now, or when the last request in flight is released.
+    // The next request allocates it again.
+    void release_when_idle() noexcept
+    {
+        release_when_idle_ = true;
+        maybe_release();
+    }
+
+private:
+    template<typename Func>
+    static void for_each_request(tr_bitfield const& requests, Func const& func)
+    {
+        auto n_left = requests.count();
+        for (auto block = tr_block_index_t{}; n_left > 0U && block < requests.size(); ++block) {
+            if (requests.test(block)) {
+                func(block);
+                --n_left;
+            }
+        }
+    }
+
+    [[nodiscard]] bool is_wanted(tr_block_index_t const block) const noexcept
+    {
+        return wanted_ == nullptr || wanted_->is_block_wanted(block);
+    }
+
+    // a new request means we are downloading again, so keep the storage
+    void make_room(size_t const n_blocks)
+    {
+        release_when_idle_ = false;
+        if (std::size(counts_) < n_blocks) {
+            counts_.resize(n_blocks);
+        }
+    }
+
+    void maybe_release() noexcept
+    {
+        if (release_when_idle_ && n_requested_blocks_ == 0U && !std::empty(counts_)) {
+            std::vector<uint8_t>{}.swap(counts_); // unlike clear(), frees the storage
+            n_requested_wanted_blocks_ = 0U;
+        }
+    }
+
+    void increment(tr_block_index_t const block) noexcept
+    {
+        TR_ASSERT(block < std::size(counts_));
+        TR_ASSERT(counts_[block] < std::numeric_limits<uint8_t>::max());
+        if (block >= std::size(counts_) || counts_[block] == std::numeric_limits<uint8_t>::max()) {
+            return;
+        }
+
+        if (counts_[block]++ == 0U) {
+            ++n_requested_blocks_;
+            if (is_wanted(block)) {
+                ++n_requested_wanted_blocks_;
+            }
+        }
+    }
+
+    void decrement(tr_block_index_t const block) noexcept
+    {
+        TR_ASSERT(block < std::size(counts_));
+        TR_ASSERT(counts_[block] > 0U);
+        if (block >= std::size(counts_) || counts_[block] == 0U) {
+            return;
+        }
+
+        if (--counts_[block] == 0U) {
+            --n_requested_blocks_;
+            // on_wanted_changed() keeps this in step with is_wanted()
+            TR_ASSERT(!is_wanted(block) || n_requested_wanted_blocks_ > 0U);
+            if (is_wanted(block) && n_requested_wanted_blocks_ > 0U) {
+                --n_requested_wanted_blocks_;
+            }
+        }
+    }
+
+    Wanted const* wanted_ = nullptr;
+    std::vector<uint8_t> counts_;
+    size_t n_requested_blocks_ = 0U;
+    size_t n_requested_wanted_blocks_ = 0U;
+    bool release_when_idle_ = false;
+};
 
 /**
  * Figures out what blocks we want to request next.
@@ -33,6 +225,17 @@ public:
         [[nodiscard]] virtual bool client_has_block(tr_block_index_t block) const = 0;
         [[nodiscard]] virtual bool client_has_piece(tr_piece_index_t piece) const = 0;
         [[nodiscard]] virtual bool client_wants_piece(tr_piece_index_t piece) const = 0;
+        [[nodiscard]] virtual bool is_endgame() const = 0;
+        // Requesters among connected BitTorrent peers, capped at 2 since that's
+        // the wishlist's max. Does not count webseeds; see is_requested_by_webseed().
+        [[nodiscard]] virtual uint8_t count_active_requests(tr_block_index_t block) const = 0;
+        // Webseeds can't receive BitTorrent CANCEL messages, so a block they're
+        // holding is always treated as saturated, separate from the peer count.
+        [[nodiscard]] virtual bool is_requested_by_webseed(tr_block_index_t block) const = 0;
+        // Whether a connected BitTorrent peer downloading at no more than
+        // `max_speed` (bytes/s) is requesting this block. Only asked in endgame,
+        // for blocks already at the two-requester cap.
+        [[nodiscard]] virtual bool has_requester_at_most(tr_block_index_t block, uint64_t max_speed) const = 0;
         // True if no wanted piece is missing.
         [[nodiscard]] virtual bool client_is_done() const = 0;
         [[nodiscard]] virtual bool is_sequential_download() const = 0;
@@ -141,7 +344,7 @@ public:
         }
     }
 
-    constexpr void on_got_choke(tr_bitfield const& requests)
+    void on_got_choke(tr_bitfield const& requests)
     {
         reset_blocks_bitfield(requests);
     }
@@ -159,12 +362,12 @@ public:
         inc_replication();
     }
 
-    constexpr void on_got_reject(tr_block_index_t const block)
+    void on_got_reject(tr_block_index_t const block)
     {
         reset_block(block);
     }
 
-    constexpr void on_peer_disconnect(tr_bitfield const& have, tr_bitfield const& requests)
+    void on_peer_disconnect(tr_bitfield const& have, tr_bitfield const& requests)
     {
         dec_replication_bitfield(have);
         reset_blocks_bitfield(requests);
@@ -177,7 +380,7 @@ public:
 
     void on_priority_changed();
 
-    constexpr void on_sent_cancel(tr_block_index_t const block)
+    void on_sent_cancel(tr_block_index_t const block)
     {
         reset_block(block);
     }
@@ -197,12 +400,72 @@ public:
         recalculate_salt();
     }
 
-    // the next blocks that we should request from a peer
+    // Endgame block that is already at the two-requester cap may still go to
+    // a peer at least this many times faster than its slowest requester...
+    static auto constexpr EndgameOutpaceFactor = uint64_t{ 4U };
+    // ...and at least this many bytes/s faster, so idle peers don't trade
+    // blocks back and forth on noise.
+    static auto constexpr EndgameOutpaceMinMargin = uint64_t{ 64U } * 1024U;
+
+    // Which endgame duplicates a peer may take. Displacing a slower requester
+    // is budget-neutral, since that requester's request is cancelled; any
+    // other duplicate adds a request.
+    enum class EndgameDuplicates : uint8_t { DisplacementsOnly, Any };
+
+    // the next blocks that we should request from a peer.
+    // `max_endgame_duplicates` caps how many endgame duplicates (blocks some
+    // other peer is already requesting) the peer may hold in total, counting
+    // the ones it already holds; 0 limits it to unrequested blocks. `peer_speed`
+    // (bytes/s) lets the peer take a block that is already at the two-requester
+    // cap from a much slower requester; the caller is then expected to cancel
+    // that slower requester's request. `endgame_duplicates` can limit the
+    // peer to such displacements.
     [[nodiscard]] std::vector<tr_block_span_t> next(
         size_t n_wanted_blocks,
-        std::function<bool(tr_piece_index_t)> const& peer_has_piece);
+        std::function<bool(tr_piece_index_t)> const& peer_has_piece,
+        std::function<bool(tr_block_index_t)> const& peer_has_active_request = {},
+        size_t max_endgame_duplicates = std::numeric_limits<size_t>::max(),
+        uint64_t peer_speed = 0U,
+        EndgameDuplicates endgame_duplicates = EndgameDuplicates::Any);
+
+    // whether a peer at `peer_speed` should displace a requester at `slowest_speed`
+    [[nodiscard]] static constexpr bool outpaces(uint64_t const peer_speed, uint64_t const slowest_speed) noexcept
+    {
+        return peer_speed >= slowest_speed * EndgameOutpaceFactor && peer_speed - slowest_speed >= EndgameOutpaceMinMargin;
+    }
+
+    // The fastest requester a peer at `peer_speed` outpaces, i.e. outpaces(peer_speed, s)
+    // holds exactly for s <= this. Only meaningful if peer_speed >= EndgameOutpaceMinMargin.
+    [[nodiscard]] static constexpr uint64_t outpaced_speed_limit(uint64_t const peer_speed) noexcept
+    {
+        return std::min(peer_speed / EndgameOutpaceFactor, peer_speed - EndgameOutpaceMinMargin);
+    }
 
 private:
+    // Appends the endgame duplicates this peer may take to `blocks`, up to `n_max` in all.
+    void add_endgame_blocks(
+        small::vector<tr_block_index_t>& blocks,
+        size_t n_max,
+        std::function<bool(tr_piece_index_t)> const& peer_has_piece,
+        std::function<bool(tr_block_index_t)> const& peer_has_active_request,
+        uint64_t peer_speed,
+        EndgameDuplicates endgame_duplicates) const;
+
+    [[nodiscard]] bool is_endgame_pick(
+        Candidate const& candidate,
+        tr_block_index_t block,
+        std::function<bool(tr_block_index_t)> const& peer_has_active_request,
+        std::optional<uint64_t> outpaced_limit,
+        EndgameDuplicates endgame_duplicates) const;
+
+    // Endgame duplicates (blocks with a second requester) this peer already
+    // holds, counted up to `max` since the caller only needs to know whether
+    // the peer is under it.
+    [[nodiscard]] size_t count_endgame_duplicates_held(
+        std::function<bool(tr_piece_index_t)> const& peer_has_piece,
+        std::function<bool(tr_block_index_t)> const& peer_has_active_request,
+        size_t max) const;
+
     constexpr void dec_replication() noexcept
     {
         std::ranges::for_each(candidates_, [](Candidate& candidate) { --candidate.replication; });
@@ -264,15 +527,17 @@ private:
                 break;
             }
 
-            auto& unreq = it_p->unrequested;
+            // In endgame a block can be requested again after it left
+            // unrequested, so the piece may have nothing left to erase.
+            if (auto& unreq = it_p->unrequested; !std::empty(unreq)) {
+                auto it_b_end = std::end(unreq);
+                it_b_end = *std::prev(it_b_end) >= block_span.begin ? it_b_end : unreq.upper_bound(block_span.begin);
 
-            auto it_b_end = std::end(unreq);
-            it_b_end = *std::prev(it_b_end) >= block_span.begin ? it_b_end : unreq.upper_bound(block_span.begin);
+                auto it_b_begin = std::begin(unreq);
+                it_b_begin = *it_b_begin < block_span.end ? it_b_begin : unreq.upper_bound(block_span.end);
 
-            auto it_b_begin = std::begin(unreq);
-            it_b_begin = *it_b_begin < block_span.end ? it_b_begin : unreq.upper_bound(block_span.end);
-
-            unreq.erase(it_b_begin, it_b_end);
+                unreq.erase(it_b_begin, it_b_end);
+            }
 
             block = it_p->block_span.end;
 
@@ -280,15 +545,24 @@ private:
         }
     }
 
-    constexpr void reset_block(tr_block_index_t block)
+    // A released block goes back in the pool only if something still needs
+    // it: not the client (already has it) and, in endgame, not a second
+    // requester (see other_requester_remains()). This can't be gated on
+    // is_endgame() itself, since that can go false from unrelated peer
+    // churn while this specific block still has two real requesters.
+    void reset_block(tr_block_index_t const block)
     {
+        if (mediator_.client_has_block(block) || other_requester_remains(block, OwnRequest::Released)) {
+            return;
+        }
+
         if (auto const it_p = find_by_block(block); it_p != std::end(candidates_)) {
             it_p->unrequested.insert(block);
             resort_piece(it_p);
         }
     }
 
-    constexpr void reset_blocks_bitfield(tr_bitfield const& requests)
+    void reset_blocks_bitfield(tr_bitfield const& requests)
     {
         for (auto& candidate : candidates_) {
             auto const [begin, end] = candidate.block_span;
@@ -297,13 +571,28 @@ private:
             }
 
             for (auto i = end; i > begin; --i) {
-                if (auto const block = i - 1U; requests.test(block)) {
+                auto const block = i - 1U;
+                if (requests.test(block) && !mediator_.client_has_block(block) &&
+                    !other_requester_remains(block, OwnRequest::StillCounted)) {
                     candidate.unrequested.insert(block);
                 }
             }
         }
 
         std::ranges::sort(candidates_);
+    }
+
+    // Whether the releasing requester's own request is still in the counts:
+    // reset_block()'s caller already cleared its own bit before calling;
+    // reset_blocks_bitfield()'s has not, so it always counts as one requester.
+    enum class OwnRequest : uint8_t { Released, StillCounted };
+
+    // A webseed holding the block always counts as "other requester remains",
+    // since it can't be re-requested elsewhere anyway.
+    [[nodiscard]] bool other_requester_remains(tr_block_index_t const block, OwnRequest const own_request) const
+    {
+        auto const n_own = own_request == OwnRequest::StillCounted ? 1U : 0U;
+        return mediator_.is_requested_by_webseed(block) || mediator_.count_active_requests(block) > n_own;
     }
 
     // ---

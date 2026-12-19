@@ -719,6 +719,13 @@ void tr_peerMgrFree(tr_peerMgr const* manager);
 
 [[nodiscard]] std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_peer const* peer, size_t numwant);
 
+// Whether the swarm's per-block requester counts match its peers' and
+// webseeds' requests. A full scan, for tests.
+[[nodiscard]] bool tr_peerMgrRequesterCountsMatch(tr_torrent const* tor);
+
+// Whether `tor`'s swarm counts as in endgame. For tests.
+[[nodiscard]] bool tr_peerMgrIsEndgame(tr_torrent const* tor);
+
 // Give every downloading peer a chance to request more blocks.
 void tr_peerMgrRefillRequests(tr_peerMgr* manager);
 
