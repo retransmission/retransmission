@@ -1,0 +1,11 @@
+PRODUCT_NAME = transmission
+ENABLE_USER_SCRIPT_SANDBOXING = NO
+GCC_WARN_64_TO_32_BIT_CONVERSION = NO
+
+HEADER_SEARCH_PATHS = $(inherited) third-party/dht third-party/fast_float/include third-party/simdutf/include third-party/libwoke/include third-party/libpsl/include third-party/libutp/include third-party/rapidjson/include third-party/wildmat
+
+SYSTEM_HEADER_SEARCH_PATHS = $(inherited) third-party/dht third-party/fast_float/include third-party/fmt/include third-party/sigslot/include third-party/small/include third-party/rapidjson/include third-party/simdutf/include third-party/libwoke/include third-party/libevent/include third-party/libnatpmp/*.h third-party/libpsl/include third-party/libutp/include third-party/miniupnp/miniupnpc/include third-party/wildmat third-party/madler-crcany third-party/libarchive/libarchive
+
+USER_HEADER_SEARCH_PATHS = $(inherited) .
+
+OTHER_CFLAGS = $(inherited) -DWITH_UTP -D__TRANSMISSION__ -D__APPLE_USE_RFC_3542 -DRAPIDJSON_HAS_STDSTRING=1 -DHAVE_FLOCK -DHAVE_PWRITEV -DWITH_CCRYPTO
