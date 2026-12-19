@@ -224,7 +224,11 @@ if(NOT DEFINED TR_PEER_ID_PREFIX)
     string(APPEND TR_PEER_ID_PREFIX "-")
 endif()
 
-set(TR_VCS_REVISION_FILE "${PROJECT_SOURCE_DIR}/REVISION")
+if(APPLE AND TR_XCODE_CORE)
+    set(TR_VCS_REVISION_FILE "${PROJECT_BINARY_DIR}/REVISION")
+else()
+    set(TR_VCS_REVISION_FILE "${PROJECT_SOURCE_DIR}/REVISION")
+endif()
 
 ## Compiler standard version
 
@@ -251,7 +255,9 @@ elseif(GIT_FOUND)
     unset(TR_REFSPEC)
 endif()
 
-if("${TR_VCS_REVISION}" STREQUAL "" AND EXISTS "${TR_VCS_REVISION_FILE}")
+if(APPLE AND TR_XCODE_CORE AND "${TR_VCS_REVISION}" STREQUAL "" AND EXISTS "${PROJECT_SOURCE_DIR}/REVISION")
+    file(READ "${PROJECT_SOURCE_DIR}/REVISION" TR_VCS_REVISION)
+elseif("${TR_VCS_REVISION}" STREQUAL "" AND EXISTS "${TR_VCS_REVISION_FILE}")
     file(READ "${TR_VCS_REVISION_FILE}" TR_VCS_REVISION)
 endif()
 
@@ -570,83 +576,87 @@ if(ENABLE_MAC)
     tr_fixup_auto_option(ENABLE_MAC MAC_FOUND MAC_IS_REQUIRED)
 endif()
 
-# libarchive gives us cross-platform tar/zip/gzip decompression. Built via
-# ExternalProject (not a subdirectory) because its CMakeLists.txt mutates global
-# CMAKE_* variables. Only the tar/zip/raw formats + the gzip (zlib) filter are
-# enabled; everything else is turned off to keep it lean. Its gzip support needs
-# zlib, so forward our prefix path (where the Windows build stages zlib) to the
-# sub-build's find_package(ZLIB).
-tr_add_external_auto_library(ARCHIVE libarchive
-    LIBNAME archive
-    TARGET libarchive::libarchive
-    CMAKE_ARGS
-        "-DCMAKE_PREFIX_PATH:STRING=${CMAKE_PREFIX_PATH}"
-        -DBUILD_SHARED_LIBS:BOOL=OFF
-        -DENABLE_INSTALL:BOOL=ON
-        -DENABLE_TEST:BOOL=OFF
-        -DENABLE_COVERAGE:BOOL=OFF
-        # libarchive's own code is warning-noisy (its ENABLE_WERROR defaults ON
-        # in Debug); don't let its warnings fail our build (e.g. Android/NDK).
-        -DENABLE_WERROR:BOOL=OFF
-        -DENABLE_TAR:BOOL=OFF
-        -DENABLE_CPIO:BOOL=OFF
-        -DENABLE_CAT:BOOL=OFF
-        -DENABLE_UNZIP:BOOL=OFF
-        -DENABLE_ACL:BOOL=OFF
-        -DENABLE_XATTR:BOOL=OFF
-        -DENABLE_ICONV:BOOL=OFF
-        -DENABLE_ZLIB:BOOL=ON
-        -DENABLE_BZip2:BOOL=OFF
-        -DENABLE_LZMA:BOOL=OFF
-        -DENABLE_LZO:BOOL=OFF
-        -DENABLE_LZ4:BOOL=OFF
-        -DENABLE_ZSTD:BOOL=OFF
-        -DENABLE_LIBB2:BOOL=OFF
-        -DENABLE_OPENSSL:BOOL=OFF
-        -DENABLE_MBEDTLS:BOOL=OFF
-        -DENABLE_NETTLE:BOOL=OFF
-        -DENABLE_LIBXML2:BOOL=OFF
-        -DENABLE_EXPAT:BOOL=OFF
-        # We don't use libarchive's match/regex API; disabling POSIX regex
-        # detection avoids its libgcc-fallback FATAL on MSVC (which has no
-        # libc regex, so AUTO falls through to the PCRE/libgcc path).
-        -DPOSIX_REGEX_LIB:STRING=NONE
-        -DENABLE_PCREPOSIX:BOOL=OFF
-        -DENABLE_PCRE2POSIX:BOOL=OFF
-        -DENABLE_LIBGCC:BOOL=OFF
-        -DENABLE_CNG:BOOL=OFF
-        -DENABLE_WIN32_XMLLITE:BOOL=OFF)
+if(APPLE AND TR_XCODE_CORE)
+    include(cmake/XcodeDependencies.cmake)
+else()
+    # libarchive gives us cross-platform tar/zip/gzip decompression. Built via
+    # ExternalProject (not a subdirectory) because its CMakeLists.txt mutates global
+    # CMAKE_* variables. Only the tar/zip/raw formats + the gzip (zlib) filter are
+    # enabled; everything else is turned off to keep it lean. Its gzip support needs
+    # zlib, so forward our prefix path (where the Windows build stages zlib) to the
+    # sub-build's find_package(ZLIB).
+    tr_add_external_auto_library(ARCHIVE libarchive
+        LIBNAME archive
+        TARGET libarchive::libarchive
+        CMAKE_ARGS
+            "-DCMAKE_PREFIX_PATH:STRING=${CMAKE_PREFIX_PATH}"
+            -DBUILD_SHARED_LIBS:BOOL=OFF
+            -DENABLE_INSTALL:BOOL=ON
+            -DENABLE_TEST:BOOL=OFF
+            -DENABLE_COVERAGE:BOOL=OFF
+            # libarchive's own code is warning-noisy (its ENABLE_WERROR defaults ON
+            # in Debug); don't let its warnings fail our build (e.g. Android/NDK).
+            -DENABLE_WERROR:BOOL=OFF
+            -DENABLE_TAR:BOOL=OFF
+            -DENABLE_CPIO:BOOL=OFF
+            -DENABLE_CAT:BOOL=OFF
+            -DENABLE_UNZIP:BOOL=OFF
+            -DENABLE_ACL:BOOL=OFF
+            -DENABLE_XATTR:BOOL=OFF
+            -DENABLE_ICONV:BOOL=OFF
+            -DENABLE_ZLIB:BOOL=ON
+            -DENABLE_BZip2:BOOL=OFF
+            -DENABLE_LZMA:BOOL=OFF
+            -DENABLE_LZO:BOOL=OFF
+            -DENABLE_LZ4:BOOL=OFF
+            -DENABLE_ZSTD:BOOL=OFF
+            -DENABLE_LIBB2:BOOL=OFF
+            -DENABLE_OPENSSL:BOOL=OFF
+            -DENABLE_MBEDTLS:BOOL=OFF
+            -DENABLE_NETTLE:BOOL=OFF
+            -DENABLE_LIBXML2:BOOL=OFF
+            -DENABLE_EXPAT:BOOL=OFF
+            # We don't use libarchive's match/regex API; disabling POSIX regex
+            # detection avoids its libgcc-fallback FATAL on MSVC (which has no
+            # libc regex, so AUTO falls through to the PCRE/libgcc path).
+            -DPOSIX_REGEX_LIB:STRING=NONE
+            -DENABLE_PCREPOSIX:BOOL=OFF
+            -DENABLE_PCRE2POSIX:BOOL=OFF
+            -DENABLE_LIBGCC:BOOL=OFF
+            -DENABLE_CNG:BOOL=OFF
+            -DENABLE_WIN32_XMLLITE:BOOL=OFF)
 
-# archive.h decorates its API with __declspec(dllimport) on Windows unless this
-# is defined. We always link the static libarchive, so tell consumers not to
-# expect a DLL (harmless elsewhere; only __declspec on MSVC cares).
-target_compile_definitions(libarchive::libarchive
-    INTERFACE
-        LIBARCHIVE_STATIC)
-
-if(WIN32)
-    # libarchive's archive_util.c seeds its RNG with BCryptGenRandom (bcrypt.h),
-    # so anything linking the static archive.lib must also link bcrypt.
-    target_link_libraries(libarchive::libarchive
+    # archive.h decorates its API with __declspec(dllimport) on Windows unless this
+    # is defined. We always link the static libarchive, so tell consumers not to
+    # expect a DLL (harmless elsewhere; only __declspec on MSVC cares).
+    target_compile_definitions(libarchive::libarchive
         INTERFACE
-            bcrypt)
-endif()
+            LIBARCHIVE_STATIC)
 
-tr_add_external_auto_library(EVENT2 Libevent
-    SUBPROJECT
-    SOURCE_DIR libevent
-    COMPONENTS core extra
-    CMAKE_ARGS
-        -DEVENT__DISABLE_OPENSSL:BOOL=ON
-        -DEVENT__DISABLE_BENCHMARK:BOOL=ON
-        -DEVENT__DISABLE_TESTS:BOOL=ON
-        -DEVENT__DISABLE_REGRESS:BOOL=ON
-        -DEVENT__DISABLE_SAMPLES:BOOL=ON
-        -DEVENT__LIBRARY_TYPE:STRING=STATIC)
-# Workaround, perm fix: https://github.com/libevent/libevent/pull/1791
-if(NOT TARGET libevent::core)
-    add_library(libevent::core ALIAS event_core)
-    add_library(libevent::extra ALIAS event_extra)
+    if(WIN32)
+        # libarchive's archive_util.c seeds its RNG with BCryptGenRandom (bcrypt.h),
+        # so anything linking the static archive.lib must also link bcrypt.
+        target_link_libraries(libarchive::libarchive
+            INTERFACE
+                bcrypt)
+    endif()
+
+    tr_add_external_auto_library(EVENT2 Libevent
+        SUBPROJECT
+        SOURCE_DIR libevent
+        COMPONENTS core extra
+        CMAKE_ARGS
+            -DEVENT__DISABLE_OPENSSL:BOOL=ON
+            -DEVENT__DISABLE_BENCHMARK:BOOL=ON
+            -DEVENT__DISABLE_TESTS:BOOL=ON
+            -DEVENT__DISABLE_REGRESS:BOOL=ON
+            -DEVENT__DISABLE_SAMPLES:BOOL=ON
+            -DEVENT__LIBRARY_TYPE:STRING=STATIC)
+    # Workaround, perm fix: https://github.com/libevent/libevent/pull/1791
+    if(NOT TARGET libevent::core)
+        add_library(libevent::core ALIAS event_core)
+        add_library(libevent::extra ALIAS event_extra)
+    endif()
 endif()
 
 tr_add_external_auto_library(NATPMP libnatpmp
@@ -816,7 +826,11 @@ set(CXX_WARNING_FLAGS)
 include(CheckCCompilerFlag)
 include(CheckCXXCompilerFlag)
 
-if(MSVC)
+if(APPLE AND TR_XCODE_CORE)
+    # AppleClang supports these without per-flag compiler probes.
+    set(C_WARNING_FLAGS -Wall -Wextra)
+    set(CXX_WARNING_FLAGS -Wall -Wextra)
+elseif(MSVC)
     set(WARNING_CANDIDATES /W4)
 
     foreach(FLAG ${WARNING_CANDIDATES})
@@ -1013,6 +1027,10 @@ function(tr_install_web DST_DIR)
 endfunction()
 
 add_subdirectory(libtransmission)
+if(APPLE AND TR_XCODE_CORE)
+    include(cmake/XcodeCore.cmake)
+    return()
+endif()
 add_subdirectory(libtransmission-app)
 
 set(MAC_PROJECT_DIR macosx)

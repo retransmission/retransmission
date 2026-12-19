@@ -9,7 +9,6 @@ ENABLE_HARDENED_RUNTIME = YES
 
 // Search paths
 FRAMEWORK_SEARCH_PATHS = $(inherited) $(PROJECT_DIR)/macosx/App
-HEADER_SEARCH_PATHS = $(inherited) .
 SYSTEM_HEADER_SEARCH_PATHS = $(inherited) third-party/fmt/include third-party/sigslot/include third-party/small/include third-party/libwoke/include
 
 // Linking
