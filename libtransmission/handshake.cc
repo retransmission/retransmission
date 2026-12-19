@@ -5,7 +5,7 @@
 
 #include <algorithm>
 #include <array>
-#include <cerrno> // ECONNREFUSED, ETIMEDOUT
+#include <cerrno> // ECONNREFUSED, EHOSTUNREACH, ENETUNREACH, ETIMEDOUT
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -619,7 +619,10 @@ void tr_handshake::on_error(tr_peerIo* io, tr_error const& error, void* vhandsha
     }
 
     // Don't mark a peer as non-µTP unless it's really a connect failure.
-    if (!did_connect && io->is_utp() && (error.code() == ETIMEDOUT || error.code() == ECONNREFUSED)) {
+    // EHOSTUNREACH, ENETUNREACH: a µTP connect timed out after an ICMP report.
+    if (!did_connect && io->is_utp() &&
+        (error.code() == ETIMEDOUT || error.code() == ECONNREFUSED || error.code() == EHOSTUNREACH ||
+         error.code() == ENETUNREACH)) {
         handshake->mediator_->set_utp_failed(info_hash, io->socket_address());
     }
 
