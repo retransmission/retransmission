@@ -762,6 +762,8 @@ target_compile_definitions(transmission::small
     INTERFACE
         SMALL_DISABLE_EXCEPTIONS=1)
 
+# The bundled yyjson is never installed, so it must be static.
+set(BUILD_SHARED_LIBS OFF)
 tr_add_external_auto_library(YYJSON yyjson
     SUBPROJECT
     CMAKE_ARGS
@@ -774,6 +776,7 @@ tr_add_external_auto_library(YYJSON yyjson
         -DYYJSON_DISABLE_UTILS=ON
         -DYYJSON_DISABLE_NON_STANDARD=ON
         -DYYJSON_INSTALL=OFF)
+unset(BUILD_SHARED_LIBS)
 if(NOT TARGET transmission::yyjson)
     add_library(transmission::yyjson INTERFACE IMPORTED)
     target_link_libraries(transmission::yyjson
