@@ -303,7 +303,7 @@ std::string tr_variant_serde::to_json_string(tr_variant const& var) const
     auto err = yyjson_write_err{};
     [[maybe_unused]] auto const ptr = yyjson_mut_write_opts(
         doc,
-        compact_ ? YYJSON_WRITE_NOFLAG : YYJSON_WRITE_PRETTY,
+        (compact_ ? YYJSON_WRITE_NOFLAG : YYJSON_WRITE_PRETTY) | YYJSON_WRITE_INF_AND_NAN_AS_NULL,
         &alc,
         &len,
         &err);
