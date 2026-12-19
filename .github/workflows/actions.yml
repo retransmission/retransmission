@@ -1842,7 +1842,7 @@ jobs:
       run: |
         gradle build
 
-  ubuntu-24-04-arm64:
+  ubuntu-26-04-arm64:
     needs: [ make-source-tarball, what-to-make ]
     if: |
       needs.what-to-make.outputs.make-cli == 'true' ||
@@ -1851,7 +1851,7 @@ jobs:
       needs.what-to-make.outputs.make-qt == 'true' ||
       needs.what-to-make.outputs.make-tests == 'true' ||
       needs.what-to-make.outputs.make-utils == 'true'
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     permissions:
       contents: read
       # deletes superseded cache entries
@@ -1918,7 +1918,6 @@ jobs:
             -DUSE_SYSTEM_DHT=OFF `# Not packaged in Ubuntu` \
             -DUSE_SYSTEM_FMT=AUTO `# distro may not have fmt >= FMT_MINIMUM` \
             -DUSE_SYSTEM_SIGSLOT=OFF `# Not packaged in Ubuntu` \
-            -DUSE_SYSTEM_SIMDUTF=OFF `# TODO: YES in 26.04` \
             -DUSE_SYSTEM_SMALL=OFF `# Not packaged in Ubuntu`
       - name: Build
         run: cmake --build obj --config Release
@@ -2302,7 +2301,7 @@ jobs:
     # by main. Families that stop being produced age out through the
     # provider's 7-day unused-entry eviction.
     # Runs only on pushes to main: PR runs from forks get a read-only token.
-    needs: [ android, clang-tidy-linux, clang-tidy-windows, crypto, debian, freebsd, macos-cmake-arm64-tar-26, macos-cmake-intel-git-15, netbsd, openbsd, rhel-family, s390x, sanitizer-tests-linux, sanitizer-tests-macos-26, sanitizer-tests-windows, tsan-tests-linux, ubuntu-24-04-arm64, utp-disabled, windows ]
+    needs: [ android, clang-tidy-linux, clang-tidy-windows, crypto, debian, freebsd, macos-cmake-arm64-tar-26, macos-cmake-intel-git-15, netbsd, openbsd, rhel-family, s390x, sanitizer-tests-linux, sanitizer-tests-macos-26, sanitizer-tests-windows, tsan-tests-linux, ubuntu-26-04-arm64, utp-disabled, windows ]
     if: ${{ always() && github.event_name == 'push' }}
     runs-on: ubuntu-slim
     permissions:

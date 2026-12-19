@@ -155,6 +155,12 @@ runs:
             BASE_PACKAGES+=(libgtest-dev)
           fi
 
+          if [ ! "$DISTRO" = 'debian' ] || [ "$DISTRO_VERSION" -ge '14' ]; then
+            BASE_PACKAGES+=(
+              libsimdutf-dev
+            )
+          fi
+
           # Compiler packages
           if [[ "${INPUTS_COMPILER}" == "clang" ]]; then
             if [[ "${INPUTS_ENABLE_CLANG_TIDY}" == "false" ]]; then
