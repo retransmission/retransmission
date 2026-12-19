@@ -77,6 +77,8 @@ target_sources(${TR_NAME}-mac
         InfoWindowController.h
         InfoWindowController.mm
         main.mm
+        MainToolbarController.h
+        MainToolbarController.mm
         MenuProvider.h
         MenuProvider.mm
         MessageLogsViews.h
