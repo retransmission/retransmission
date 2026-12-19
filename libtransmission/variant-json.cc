@@ -106,7 +106,11 @@ struct Node {
                 auto* const map = var->get_if<tr_variant::Map>();
                 auto* const child = yyjson_obj_iter_get_val(key);
                 auto const key_quark = tr_quark_new({ yyjson_get_str(key), yyjson_get_len(key) });
-                stack.emplace_back(&(*map)[key_quark], child);
+
+                // A repeated key always replaces its earlier value.
+                auto& slot = (*map)[key_quark];
+                slot.clear();
+                stack.emplace_back(&slot, child);
             } else {
                 stack.pop_back();
             }
