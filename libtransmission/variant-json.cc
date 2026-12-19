@@ -212,7 +212,8 @@ struct ToMutDoc {
 
     yyjson_mut_val* operator()(std::monostate /*unused*/) const
     {
-        std::unreachable();
+        TR_ASSERT_MSG(false, "tr_variant deserialized from JSON or benc should never have this state.");
+        return yyjson_mut_null(doc);
     }
 
     yyjson_mut_val* operator()(std::nullptr_t) const
