@@ -6,7 +6,6 @@
 #include <cerrno> // E2BIG, EILSEQ, EINVAL
 #include <cstddef> // size_t
 #include <cstdint> // int64_t, uint64_t
-#include <expected>
 #include <memory>
 #include <optional>
 #include <string>
@@ -135,7 +134,7 @@ struct Node {
     }
 };
 
-[[nodiscard]] std::expected<tr_variant, tr_error> val_to_variant(yyjson_doc const& doc)
+[[nodiscard]] std::optional<tr_variant> val_to_variant(yyjson_doc const& doc, tr_error& error)
 {
     auto top = tr_variant{};
     auto stack = Stack{};
@@ -149,11 +148,13 @@ struct Node {
 
     while (!stack.empty()) {
         if (stack.size() >= MaxDepth) [[unlikely]] {
-            return std::unexpected<tr_error>{ std::in_place, E2BIG, "Max stack depth reached; unable to continue parsing"s };
+            error.set(E2BIG, "Max stack depth reached; unable to continue parsing"s);
+            return {};
         }
 
         if (auto& node = stack.back(); !node.handle_container(stack) && !node.handle_value(stack)) [[unlikely]] {
-            return std::unexpected<tr_error>{ std::in_place, EINVAL, "Unhandled data type"s };
+            error.set(EINVAL, "Unhandled data type"s);
+            return {};
         }
     }
 
@@ -193,12 +194,7 @@ std::optional<tr_variant> tr_variant_serde::parse_json(std::string_view input)
 
     end_ = input.data() + yyjson_doc_get_read_size(doc);
 
-    auto ret = parse_helpers::val_to_variant(*doc);
-    if (!ret) {
-        error_ = std::move(ret.error());
-        return {};
-    }
-    return std::move(ret.value());
+    return parse_helpers::val_to_variant(*doc, error_);
 }
 
 // ---
