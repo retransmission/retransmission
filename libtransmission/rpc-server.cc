@@ -170,7 +170,9 @@ private:
 
 namespace
 {
-int constexpr DeflateLevel = 6; // medium / default
+// zlib 1.3: 2.7x faster than `Z_DEFAULT_COMPRESSION` on a big `torrent_get` reply, ~6% bigger.
+// Not `Z_BEST_SPEED`: zlib-ng's level 1 uses static Huffman codes and comes out ~40% bigger than its level 2.
+int constexpr RpcDeflateLevel = 2;
 
 // Prevent clickjacking on the browser-facing WebUI and RPC responses.
 // https://github.com/transmission/transmission/issues/8726
@@ -386,7 +388,8 @@ void send_not_acceptable_response(struct evhttp_request* const req)
     struct evhttp_request* const req,
     std::string_view const content,
     ContentEncoding const encoding,
-    bool const identity_acceptable)
+    bool const identity_acceptable,
+    int const deflate_level)
 {
     using namespace accept_encoding_helpers;
 
@@ -397,7 +400,7 @@ void send_not_acceptable_response(struct evhttp_request* const req)
         {
             auto strm = z_stream{};
             // 15 + 16 => window bits 31 = gzip wrapper (15 alone = zlib, -15 = raw deflate)
-            deflateInit2(&strm, DeflateLevel, Z_DEFLATED, 15 + 16, 8, Z_DEFAULT_STRATEGY);
+            deflateInit2(&strm, deflate_level, Z_DEFLATED, 15 + 16, 8, Z_DEFAULT_STRATEGY);
             auto const max_compressed_len = static_cast<size_t>(deflateBound(&strm, std::size(content)));
 
             auto iov = evbuffer_iovec{};
@@ -474,7 +477,8 @@ void serve_file(struct evhttp_request* req, std::string_view const filename)
         req,
         std::string_view{ std::data(content), std::size(content) },
         encoding->encoding,
-        encoding->identity_acceptable);
+        encoding->identity_acceptable,
+        Z_DEFAULT_COMPRESSION); // browsers cache these for a day, so size beats `RpcDeflateLevel`'s speed
     if (response == nullptr) {
         return;
     }
@@ -571,7 +575,8 @@ void handle_rpc_from_json(struct evhttp_request* req, tr_rpc_server const* const
                 req,
                 tr_variant_serde::json().compact().to_string(content),
                 encoding.encoding,
-                encoding.identity_acceptable);
+                encoding.identity_acceptable,
+                RpcDeflateLevel);
             if (response == nullptr) {
                 return;
             }
