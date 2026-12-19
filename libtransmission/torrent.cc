@@ -736,6 +736,42 @@ void tr_torrent::start_in_session_thread(std::optional<bool> const has_any_local
     started_(this);
 }
 
+bool tr_torrent::stop_for_restart()
+{
+    TR_ASSERT(session->am_in_session_thread());
+
+    // a torrent with a stop pending stays stopped
+    if (!is_running() || is_stopping()) {
+        return false;
+    }
+
+    stop_now();
+    return true;
+}
+
+void tr_torrent::start_after_restart()
+{
+    TR_ASSERT(session->am_in_session_thread());
+    TR_ASSERT(!is_running());
+
+    // tr_torrentRemove() sets this on its caller's thread, at any time.
+    // Don't announce a torrent that its queued removal is about to stop.
+    if (is_deleting_) {
+        return;
+    }
+
+    // start() would re-check the queue and local data and, for a torrent
+    // that has just reached its seed ratio, disable the ratio limit. This
+    // torrent was running a moment ago, so it keeps its slot and its limits,
+    // and its files count as present without a search.
+    is_running_ = true;
+    date_started_ = tr_time();
+    ++start_token_; // a file search from an earlier start() must not start it again
+    session->add_started_torrent();
+    set_dirty();
+    start_in_session_thread(true, StartUndo{});
+}
+
 void tr_torrent::stop_now()
 {
     TR_ASSERT(session->am_in_session_thread());
