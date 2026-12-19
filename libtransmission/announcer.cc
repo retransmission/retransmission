@@ -416,6 +416,19 @@ struct tr_tier { // NOLINT(bugprone-exception-escape): falsely reports on MSVC S
         return currentTracker();
     }
 
+    // `trackers_in` must include the current tracker, which stays current.
+    void replaceTrackers(std::vector<tr_tracker> trackers_in)
+    {
+        auto const* const current = currentTracker();
+        TR_ASSERT(current != nullptr);
+        auto const current_url = current->announce_url;
+
+        trackers = std::move(trackers_in);
+        trying_order_ = tr_tracker_trying_order{ std::size(trackers) };
+        trying_order_.set_current(indexOf(current_url));
+        TR_ASSERT(currentTracker() != nullptr);
+    }
+
     [[nodiscard]] std::optional<size_t> indexOf(tr::shared_string const& announce_url) const
     {
         for (size_t i = 0, n = std::size(trackers); i < n; ++i) {
@@ -1642,48 +1655,60 @@ void tr_announcer_impl::resetTorrent(tr_torrent* tor)
 {
     using namespace announce_helpers;
 
-    // make a new tr_announcer_tier
-    auto const* const older = tor->torrent_announcer;
-    tor->torrent_announcer = new tr_torrent_announcer{ this, tor };
-    auto* const newer = tor->torrent_announcer;
+    // not added yet, or already removed
+    auto* const ta = tor->torrent_announcer;
+    if (ta == nullptr) {
+        return;
+    }
 
-    // copy the tracker counts into the new replacementa
-    if (older != nullptr) {
-        for (auto& new_tier : newer->tiers) {
-            for (auto& new_tracker : new_tier.trackers) {
-                tr_tier const* old_tier = nullptr;
-                tr_tracker const* old_tracker = nullptr;
-                if (older->findTracker(new_tracker.announce_url, &old_tier, &old_tracker)) {
-                    new_tracker.set_seeder_count(old_tracker->seeder_count());
-                    new_tracker.set_leecher_count(old_tracker->leecher_count());
-                    new_tracker.set_download_count(old_tracker->download_count());
-                    new_tracker.set_downloader_count(old_tracker->downloader_count());
+    auto fresh = tr_torrent_announcer{ this, tor };
 
-                    new_tier.announce_events = old_tier->announce_events;
-                    new_tier.announce_event_priority = old_tier->announce_event_priority;
-
-                    auto const* const old_current = old_tier->currentTracker();
-                    new_tier.trying_order_.set_current(
-                        old_current == nullptr ? std::nullopt : new_tier.indexOf(old_current->announce_url));
-                }
+    // a tracker in both lists keeps what we learned about it
+    for (auto& tier : fresh.tiers) {
+        for (auto& tracker : tier.trackers) {
+            tr_tier const* old_tier = nullptr;
+            tr_tracker const* old_tracker = nullptr;
+            if (ta->findTracker(tracker.announce_url, &old_tier, &old_tracker)) {
+                tracker.set_seeder_count(old_tracker->seeder_count());
+                tracker.set_leecher_count(old_tracker->leecher_count());
+                tracker.set_download_count(old_tracker->download_count());
+                tracker.set_downloader_count(old_tracker->downloader_count());
+                tracker.tracker_id = old_tracker->tracker_id;
+                tracker.consecutive_failures = old_tracker->consecutive_failures;
             }
         }
     }
 
-    // kickstart any tiers that didn't get started:
-    // 1. ensure every tier has a current tracker
-    // 2. if we weren't already talking to the current tracker, then say hello
+    // A tier whose current tracker is still listed carries on as it was,
+    // down to its announce schedule and any announce in flight.
+    // When one new tier lists the current trackers of several, only the first carries on.
+    // Find them all before moving any.
+    auto old_tiers = std::vector<tr_tier*>{};
+    old_tiers.reserve(std::size(fresh.tiers));
+    for (auto const& tier : fresh.tiers) {
+        auto const it = std::ranges::find_if(ta->tiers, [&tier](tr_tier const& old_tier) {
+            auto const* const current = old_tier.currentTracker();
+            return current != nullptr && tier.indexOf(current->announce_url).has_value();
+        });
+        old_tiers.push_back(it != std::ranges::end(ta->tiers) ? &*it : nullptr);
+    }
+
     auto const is_running = tor->is_running();
     auto const now = tr_time();
-    for (auto& tier : newer->tiers) {
-        if (tier.currentTracker() == nullptr) {
-            tier.useNextTracker();
+    auto tiers = std::vector<tr_tier>{};
+    tiers.reserve(std::size(fresh.tiers));
+    for (size_t i = 0, n = std::size(fresh.tiers); i < n; ++i) {
+        if (auto* const old_tier = old_tiers[i]; old_tier != nullptr) {
+            tiers.emplace_back(std::move(*old_tier)).replaceTrackers(std::move(fresh.tiers[i].trackers));
+            continue;
+        }
 
-            if (is_running) {
-                tier_announce_event_push(&tier, TR_ANNOUNCE_EVENT_STARTED, now);
-            }
+        // the tier's tracker hasn't heard from us
+        auto& tier = tiers.emplace_back(std::move(fresh.tiers[i]));
+        if (is_running) {
+            tier_announce_event_push(&tier, TR_ANNOUNCE_EVENT_STARTED, now);
         }
     }
 
-    delete older;
+    ta->tiers = std::move(tiers);
 }
