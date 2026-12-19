@@ -3,29 +3,21 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
-#include <array>
 #include <cerrno> // E2BIG, EILSEQ, EINVAL
 #include <cstddef> // size_t
 #include <cstdint> // int64_t, uint64_t
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include <fmt/format.h>
 
 #include <small/vector.hpp>
 
-#include <rapidjson/encodedstream.h>
-#include <rapidjson/encodings.h>
-#include <rapidjson/error/en.h>
-#include <rapidjson/memorystream.h>
-#include <rapidjson/prettywriter.h>
-#include <rapidjson/reader.h>
-#include <rapidjson/writer.h>
+#include <yyjson.h>
 
 #define LIBTRANSMISSION_VARIANT_MODULE
 
@@ -37,205 +29,172 @@
 #include "libtransmission/variant-common.h"
 #include "libtransmission/variant.h"
 
+using namespace std::literals;
+
 namespace
 {
 namespace parse_helpers
 {
-// NOLINTBEGIN(bugprone-derived-method-shadowing-base-method)
-struct json_to_variant_handler : public rapidjson::BaseReaderHandler<> {
-    static_assert(std::is_same_v<Ch, char>);
+// arbitrary value... this is much deeper than our code goes
+auto constexpr MaxDepth = 64U;
 
-    explicit json_to_variant_handler(tr_variant* const top)
-    {
-        stack_.push_back(top);
-    }
+struct Node;
+using Stack = small::max_size_vector<Node, MaxDepth>;
 
-    [[nodiscard]] bool Null()
+// NOLINTNEXTLINE(cppcoreguidelines-special-member-functions): Keep this type an aggregate
+struct Node {
+    tr_variant* var;
+#if YYJSON_VERSION_HEX >= 0x000D00 // 0.13.0
+    yyjson_val const* val;
+#else
+    yyjson_val* val;
+#endif
+    union {
+        yyjson_arr_iter arr_iter;
+        yyjson_obj_iter obj_iter;
+    };
+
+    // NOLINTNEXTLINE(readability-make-member-function-const)
+    [[nodiscard]] bool handle_value(Stack& stack)
     {
-        *get_leaf() = nullptr;
+        if (yyjson_is_null(val)) {
+            *var = nullptr;
+        } else if (yyjson_is_bool(val)) {
+            *var = yyjson_get_bool(val);
+        } else if (yyjson_is_uint(val)) {
+            *var = yyjson_get_uint(val);
+        } else if (yyjson_is_sint(val)) {
+            *var = yyjson_get_sint(val);
+        } else if (yyjson_is_real(val)) {
+            *var = yyjson_get_real(val);
+        } else if (yyjson_is_str(val)) {
+            *var = std::string_view{ yyjson_get_str(val), yyjson_get_len(val) };
+        } else {
+            return false;
+        }
+        stack.pop_back();
         return true;
     }
 
-    [[nodiscard]] bool Bool(bool const val)
+    [[nodiscard]] bool handle_container(Stack& stack)
     {
-        *get_leaf() = val;
-        return true;
-    }
+        if (yyjson_is_arr(val)) {
+            if (!var->holds_alternative<tr_variant::Vector>()) [[unlikely]] {
+                std::construct_at(&arr_iter);
+                yyjson_arr_iter_init(val, &arr_iter);
+                *var = tr_variant::make_vector(yyjson_arr_size(val));
+            }
 
-    [[nodiscard]] bool Int(int const val)
-    {
-        *get_leaf() = val;
-        return true;
-    }
+            if (auto* const child = yyjson_arr_iter_next(&arr_iter)) [[likely]] {
+                auto* const vec = var->get_if<tr_variant::Vector>();
+                stack.emplace_back(&vec->emplace_back(), child);
+            } else {
+                stack.pop_back();
+            }
+            return true;
+        }
 
-    [[nodiscard]] bool Uint(unsigned const val)
-    {
-        *get_leaf() = val;
-        return true;
-    }
+        if (yyjson_is_obj(val)) {
+            if (!var->holds_alternative<tr_variant::Map>()) [[unlikely]] {
+                std::construct_at(&obj_iter);
+                yyjson_obj_iter_init(val, &obj_iter);
+                *var = tr_variant::Map{ yyjson_obj_size(val) };
+            }
 
-    [[nodiscard]] bool Int64(int64_t const val)
-    {
-        *get_leaf() = val;
-        return true;
-    }
+            if (auto* const key = yyjson_obj_iter_next(&obj_iter)) [[likely]] {
+                auto* const map = var->get_if<tr_variant::Map>();
+                auto* const child = yyjson_obj_iter_get_val(key);
+                auto const key_quark = tr_quark_new({ yyjson_get_str(key), yyjson_get_len(key) });
 
-    [[nodiscard]] bool Uint64(uint64_t const val)
-    {
-        *get_leaf() = val;
-        return true;
-    }
-
-    [[nodiscard]] bool Double(double const val)
-    {
-        *get_leaf() = val;
-        return true;
-    }
-
-    // `str` points into RapidJSON's scratch buffer, which is reused for
-    // the next string, so the variant must own a copy even when
-    // tr_variant_serde::inplace() was requested.
-    [[nodiscard]] bool String(Ch const* const str, rapidjson::SizeType const len, bool /*copy*/)
-    {
-        *get_leaf() = std::string_view{ str, len };
-        return true;
-    }
-
-    [[nodiscard]] bool StartObject()
-    {
-        if (auto* node = push_stack()) {
-            *node = tr_variant::make_map(prealloc_guess());
+                // A repeated key always replaces its earlier value.
+                auto& slot = (*map)[key_quark];
+                slot.clear();
+                stack.emplace_back(&slot, child);
+            } else {
+                stack.pop_back();
+            }
             return true;
         }
 
         return false;
     }
 
-    [[nodiscard]] bool Key(Ch const* const str, rapidjson::SizeType const len, bool /*copy*/)
+    ~Node()
     {
-        key_ = tr_quark_new({ str, len });
-        return true;
-    }
-
-    [[nodiscard]] bool EndObject(rapidjson::SizeType const len)
-    {
-        pop_stack(len);
-        return true;
-    }
-
-    [[nodiscard]] bool StartArray()
-    {
-        if (auto* node = push_stack()) {
-            *node = tr_variant::make_vector(prealloc_guess());
-            return true;
+        switch (var->index()) {
+        case tr_variant::VectorIndex:
+            std::destroy_at(&arr_iter);
+            break;
+        case tr_variant::MapIndex:
+            std::destroy_at(&obj_iter);
+            break;
+        default:
+            break;
         }
-
-        return false;
     }
-
-    [[nodiscard]] bool EndArray(rapidjson::SizeType const len)
-    {
-        pop_stack(len);
-        return true;
-    }
-
-private:
-    [[nodiscard]] size_t prealloc_guess() const noexcept
-    {
-        return prealloc_guess_[std::size(stack_)];
-    }
-
-    [[nodiscard]] tr_variant* push_stack()
-    {
-        return std::size(stack_) < MaxDepth ? stack_.emplace_back(get_leaf()) : nullptr;
-    }
-
-    void pop_stack(rapidjson::SizeType const len) noexcept
-    {
-        prealloc_guess_[std::size(stack_)] = len;
-        stack_.pop_back();
-        TR_ASSERT(!std::empty(stack_));
-    }
-
-    [[nodiscard]] tr_variant* get_leaf()
-    {
-        auto* const parent = stack_.back();
-        TR_ASSERT(parent != nullptr);
-
-        if (auto* const vec = parent->get_if<tr_variant::Vector>()) {
-            return &vec->emplace_back();
-        }
-        if (auto* const map = parent->get_if<tr_variant::Map>()) {
-            return &(*map)[key_];
-        }
-
-        return parent;
-    }
-
-    /* arbitrary value... this is much deeper than our code goes */
-    static auto constexpr MaxDepth = size_t{ 64 };
-
-    /* A very common pattern is for a container's children to be similar,
-     * e.g. they may all be objects with the same set of keys. So when
-     * a container is popped off the stack, remember its size to use as
-     * a preallocation heuristic for the next container at that depth.
-     * Indexed by the stack size, which push_stack() caps at MaxDepth. */
-    std::array<size_t, MaxDepth + 1> prealloc_guess_{};
-
-    // RapidJSON reports each member's key right before its value,
-    // so this is current whenever get_leaf() finds a map on the stack.
-    tr_quark key_ = TR_KEY_NONE;
-
-    small::max_size_vector<tr_variant*, MaxDepth> stack_;
 };
-// NOLINTEND(bugprone-derived-method-shadowing-base-method)
+
+[[nodiscard]] std::optional<tr_variant> val_to_variant(yyjson_doc const& doc, tr_error& error)
+{
+    auto top = tr_variant{};
+    auto stack = Stack{};
+
+#if YYJSON_VERSION_HEX >= 0x000D00 // 0.13.0
+    auto* const root = yyjson_doc_get_root(&doc);
+#else
+    auto* const root = yyjson_doc_get_root(const_cast<yyjson_doc*>(&doc));
+#endif
+    stack.emplace_back(&top, root);
+
+    while (!stack.empty()) {
+        if (stack.size() >= MaxDepth) [[unlikely]] {
+            error.set(E2BIG, "Max stack depth reached; unable to continue parsing"s);
+            return {};
+        }
+
+        if (auto& node = stack.back(); !node.handle_container(stack) && !node.handle_value(stack)) [[unlikely]] {
+            error.set(EINVAL, "Unhandled data type"s);
+            return {};
+        }
+    }
+
+    return top;
+}
 } // namespace parse_helpers
 } // namespace
 
 std::optional<tr_variant> tr_variant_serde::parse_json(std::string_view input)
 {
-    auto* begin = input.data();
-    auto size = std::size(input);
-    if (begin == nullptr) {
-        // clang-analyzer does not know a null string_view is empty and
-        // reports MemoryStream reading through it. Give it an empty
-        // buffer instead.
-        begin = "";
-        size = 0;
+    if (input.empty()) {
+        error_.set(EINVAL, "No content"s);
+        end_ = input.data() != nullptr ? input.data() : "";
+        return {};
     }
 
-    auto top = tr_variant{};
-    auto handler = parse_helpers::json_to_variant_handler{ &top };
-    auto ms = rapidjson::MemoryStream{ begin, size };
-    auto eis = rapidjson::AutoUTFInputStream<unsigned, rapidjson::MemoryStream>{ ms };
-    auto reader = rapidjson::GenericReader<rapidjson::AutoUTF<unsigned>, rapidjson::UTF8<char>>{};
-    reader.Parse<rapidjson::kParseStopWhenDoneFlag>(eis, handler);
-
-    // Due to the nature of how AutoUTFInputStream works, when AutoUTFInputStream
-    // is used with MemoryStream, the read cursor position is always 1 ahead of
-    // the current character (unless the end of stream is reached).
-    auto const pos = eis.Peek() == '\0' ? eis.Tell() : eis.Tell() - 1U;
-    end_ = begin + pos;
-
-    if (!reader.HasParseError()) {
-        return std::optional<tr_variant>{ std::move(top) };
-    }
-    if (auto const err_code = reader.GetParseErrorCode(); err_code == rapidjson::kParseErrorDocumentEmpty) {
-        error_.set(EINVAL, "No content");
-    } else if (err_code == rapidjson::kParseErrorTermination) {
-        error_.set(E2BIG, "Max stack depth reached; unable to continue parsing");
-    } else {
+    auto err = yyjson_read_err{};
+    auto* const doc = yyjson_read_opts(
+        const_cast<char*>(input.data()),
+        input.size(),
+        YYJSON_READ_STOP_WHEN_DONE,
+        nullptr,
+        &err);
+    if (doc == nullptr) {
         error_.set(
             EILSEQ,
             fmt::format(
                 fmt::runtime(_("Couldn't parse JSON at position {position} '{text}': {error} ({error_code})")),
-                fmt::arg("position", pos),
-                fmt::arg("text", input.substr(pos, 16U)),
-                fmt::arg("error", rapidjson::GetParseError_En(err_code)),
-                fmt::arg("error_code", std::to_underlying(err_code))));
+                fmt::arg("position", err.pos),
+                fmt::arg("text", input.substr(err.pos, 16U)),
+                fmt::arg("error", err.msg),
+                fmt::arg("error_code", err.code)));
+        end_ = input.data() + err.pos;
+        return {};
     }
+    auto const doc_ptr = std::unique_ptr<yyjson_doc, decltype(&yyjson_doc_free)>{ doc, &yyjson_doc_free };
 
-    return {};
+    end_ = input.data() + yyjson_doc_get_read_size(doc);
+
+    return parse_helpers::val_to_variant(*doc, error_);
 }
 
 // ---
@@ -244,98 +203,113 @@ namespace
 {
 namespace to_string_helpers
 {
-// implements RapidJSON's write-only stream concept using fmt::memory_buffer.
-// See <rapidjson/stream.h> for details.
-struct FmtOutputStream {
-    using Ch = char;
+struct ToMutDoc {
+    yyjson_mut_doc* doc;
 
-    void Put(Ch const ch)
+    yyjson_mut_val* operator()(std::monostate /*unused*/) const
     {
-        buf_.push_back(ch);
+        TR_ASSERT_MSG(false, "tr_variant deserialized from JSON or benc should never have this state.");
+        return yyjson_mut_null(doc);
     }
 
-    void Flush()
+    yyjson_mut_val* operator()(std::nullptr_t) const
     {
+        return yyjson_mut_null(doc);
     }
 
-    [[nodiscard]] std::string to_string() const
+    yyjson_mut_val* operator()(bool const val) const
     {
-        return fmt::to_string(buf_);
+        return yyjson_mut_bool(doc, val);
     }
 
-private:
-    fmt::memory_buffer buf_;
-};
-
-template<typename WriterT>
-struct JsonWriter {
-    WriterT& writer;
-
-    void operator()(std::monostate /*unused*/) const
+    yyjson_mut_val* operator()(int64_t const val) const
     {
+        return yyjson_mut_sint(doc, val);
     }
 
-    void operator()(std::nullptr_t) const
+    yyjson_mut_val* operator()(double const val) const
     {
-        writer.Null();
+        return yyjson_mut_real(doc, val);
     }
 
-    void operator()(bool const val) const
+    yyjson_mut_val* operator()(std::string_view const val) const
     {
-        writer.Bool(val);
+        auto const utf8 = tr_strv_to_utf8_string(val);
+        return yyjson_mut_strncpy(doc, utf8.data(), utf8.size());
     }
 
-    void operator()(int64_t const val) const
+    yyjson_mut_val* operator()(tr_variant::Vector const& val) const
     {
-        writer.Int64(val);
-    }
-
-    void operator()(double const val) const
-    {
-        writer.Double(val);
-    }
-
-    void operator()(std::string_view const val) const
-    {
-        writer.String(tr_strv_to_utf8_string(val));
-    }
-
-    void operator()(tr_variant::Vector const& val) const
-    {
-        writer.StartArray();
+        auto* const arr = yyjson_mut_arr(doc);
         for (auto const& child : val) {
-            child.visit(*this);
+            auto* const v = child.visit(*this);
+            yyjson_mut_arr_append(arr, v);
         }
-        writer.EndArray();
+        return arr;
     }
 
-    void operator()(tr_variant::Map const& val) const
+    yyjson_mut_val* operator()(tr_variant::Map const& val) const
     {
-        writer.StartObject();
+        auto* const obj = yyjson_mut_obj(doc);
         for (auto const& [key, child] : tr::variant::detail::sorted_entries(val)) {
-            writer.Key(tr_strv_to_utf8_string(key));
-            child->visit(*this);
+            auto const utf8_key = tr_strv_to_utf8_string(key);
+            auto* const k = yyjson_mut_strncpy(doc, utf8_key.data(), utf8_key.size());
+            auto* const v = child->visit(*this);
+            yyjson_mut_obj_add(obj, k, v);
         }
-        writer.EndObject();
+        return obj;
     }
 };
 
-template<typename WriterT>
-[[nodiscard]] std::string to_json(tr_variant const& var)
+void* clear_and_resize_str(void* const vstr, size_t const size)
 {
-    auto buf = FmtOutputStream{};
-    auto writer = WriterT{ buf };
-    var.visit(JsonWriter<WriterT>{ writer });
-    return buf.to_string();
+    auto* const str = static_cast<std::string*>(vstr);
+    str->clear();
+    str->resize(size);
+    return str->data();
 }
 
+void* resize_str(void* const vstr, void* const /*ptr*/, size_t /*old_size*/, size_t const size)
+{
+    auto* const str = static_cast<std::string*>(vstr);
+    str->resize(size);
+    return str->data();
+}
+
+void clear_str(void* const vstr, void* const /*ptr*/)
+{
+    static_cast<std::string*>(vstr)->clear();
+}
 } // namespace to_string_helpers
 } // namespace
 
 std::string tr_variant_serde::to_json_string(tr_variant const& var) const
 {
     using namespace to_string_helpers;
-    using Out = FmtOutputStream;
 
-    return compact_ ? to_json<rapidjson::Writer<Out>>(var) : to_json<rapidjson::PrettyWriter<Out>>(var);
+    auto* const doc = yyjson_mut_doc_new(nullptr);
+    auto const doc_ptr = std::unique_ptr<yyjson_mut_doc, decltype(&yyjson_mut_doc_free)>{ doc, yyjson_mut_doc_free };
+
+    auto* const root = var.visit(ToMutDoc{ doc });
+    yyjson_mut_doc_set_root(doc, root);
+
+    auto ret = std::string{};
+    auto const alc = yyjson_alc{
+        .malloc = &clear_and_resize_str,
+        .realloc = &resize_str,
+        .free = &clear_str,
+        .ctx = &ret,
+    };
+    auto len = size_t{};
+    auto err = yyjson_write_err{};
+    [[maybe_unused]] auto const ptr = yyjson_mut_write_opts(
+        doc,
+        (compact_ ? YYJSON_WRITE_NOFLAG : YYJSON_WRITE_PRETTY) | YYJSON_WRITE_INF_AND_NAN_AS_NULL,
+        &alc,
+        &len,
+        &err);
+    TR_ASSERT(ptr != nullptr);
+    ret.resize(len);
+
+    return ret;
 }

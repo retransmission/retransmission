@@ -102,6 +102,7 @@
 		A25964A7106D73A800453B31 /* announcer.h in Headers */ = {isa = PBXBuildFile; fileRef = A25964A5106D73A800453B31 /* announcer.h */; };
 		A25BFD69167BED3B0039D1AA /* variant-benc.cc in Sources */ = {isa = PBXBuildFile; fileRef = A25BFD63167BED3B0039D1AA /* variant-benc.cc */; };
 		A25BFD6B167BED3B0039D1AA /* variant-json.cc in Sources */ = {isa = PBXBuildFile; fileRef = A25BFD65167BED3B0039D1AA /* variant-json.cc */; };
+		EE6E510C2F2A1A1000A1B2C3 /* yyjson.c in Sources */ = {isa = PBXBuildFile; fileRef = EE6E510D2F2A1A1000A1B2C3 /* yyjson.c */; };
 		A25BFD6D167BED3B0039D1AA /* variant.cc in Sources */ = {isa = PBXBuildFile; fileRef = A25BFD67167BED3B0039D1AA /* variant.cc */; };
 		A25BFD6E167BED3B0039D1AA /* variant.h in Headers */ = {isa = PBXBuildFile; fileRef = A25BFD68167BED3B0039D1AA /* variant.h */; };
 		A25BFD71167BED3B0039D1AA /* variant-common.h in Headers */ = {isa = PBXBuildFile; fileRef = A25BFD70167BED3B0039D1AA /* variant-common.h */; };
@@ -635,6 +636,8 @@
 		A25964A5106D73A800453B31 /* announcer.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = announcer.h; sourceTree = "<group>"; };
 		A25BFD63167BED3B0039D1AA /* variant-benc.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "variant-benc.cc"; sourceTree = "<group>"; };
 		A25BFD65167BED3B0039D1AA /* variant-json.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "variant-json.cc"; sourceTree = "<group>"; };
+		EE6E510D2F2A1A1000A1B2C3 /* yyjson.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = yyjson.c; sourceTree = "<group>"; };
+		EE6E510E2F2A1A1000A1B2C3 /* yyjson.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = yyjson.h; sourceTree = "<group>"; };
 		A25BFD67167BED3B0039D1AA /* variant.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = variant.cc; sourceTree = "<group>"; };
 		A25BFD68167BED3B0039D1AA /* variant.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = variant.h; sourceTree = "<group>"; };
 		A25BFD70167BED3B0039D1AA /* variant-common.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "variant-common.h"; sourceTree = "<group>"; };
@@ -1182,6 +1185,7 @@
 				BE1183410CE15DF00002D0F3 /* libminiupnp */,
 				3C7A11880D0B2E6700B5701F /* libnatpmp */,
 				C3D9061627B7E12F00EF2386 /* libpsl */,
+				EE6E510F2F2A1A1000A1B2C3 /* yyjson */,
 				51D0F7010000000000000004 /* simdutf */,
 				C0FFEE000000000000000004 /* libwoke */,
 				C1846B82294F777000A98F30 /* wildmat */,
@@ -1629,6 +1633,15 @@
 			);
 			name = libwoke;
 			path = "third-party/libwoke";
+			sourceTree = "<group>";
+		};
+		EE6E510F2F2A1A1000A1B2C3 /* yyjson */ = {
+			isa = PBXGroup;
+			children = (
+				EE6E510E2F2A1A1000A1B2C3 /* yyjson.h */,
+				EE6E510D2F2A1A1000A1B2C3 /* yyjson.c */,
+			);
+			path = "third-party/yyjson/src";
 			sourceTree = "<group>";
 		};
 		C1846B82294F777000A98F30 /* wildmat */ = {
@@ -2464,6 +2477,7 @@
 				A2AA9BE1132CAC8E00FA131E /* announcer-udp.cc in Sources */,
 				A25BFD69167BED3B0039D1AA /* variant-benc.cc in Sources */,
 				A25BFD6B167BED3B0039D1AA /* variant-json.cc in Sources */,
+				EE6E510C2F2A1A1000A1B2C3 /* yyjson.c in Sources */,
 				A25BFD6D167BED3B0039D1AA /* variant.cc in Sources */,
 				A2EA52311686AC0D00180493 /* quark.cc in Sources */,
 				A2AF23C816B44FA0003BC59E /* log.cc in Sources */,
@@ -2820,7 +2834,7 @@
 					"third-party/libwoke/include",
 					"third-party/libpsl/include",
 					"third-party/libutp/include",
-					"third-party/rapidjson/include",
+					"third-party/yyjson/src",
 					"third-party/wildmat",
 				);
 				OTHER_CFLAGS = (
@@ -2828,7 +2842,10 @@
 					"-DWITH_UTP",
 					"-D__TRANSMISSION__",
 					"-D__APPLE_USE_RFC_3542",
-					"-DRAPIDJSON_HAS_STDSTRING=1",
+					"-DYYJSON_DISABLE_INCR_READER",
+					"-DYYJSON_DISABLE_FILE",
+					"-DYYJSON_DISABLE_UTILS",
+					"-DYYJSON_DISABLE_NON_STANDARD",
 					"-DHAVE_FLOCK",
 					"-DHAVE_PWRITEV",
 					"-DWITH_CCRYPTO",
@@ -2841,7 +2858,7 @@
 					"third-party/fmt/include",
 					"third-party/sigslot/include",
 					"third-party/small/include",
-					"third-party/rapidjson/include",
+					"third-party/yyjson/src",
 					"third-party/simdutf/include",
 					"third-party/libwoke/include",
 					"third-party/libevent/include",
@@ -2919,7 +2936,7 @@
 					"third-party/libwoke/include",
 					"third-party/libpsl/include",
 					"third-party/libutp/include",
-					"third-party/rapidjson/include",
+					"third-party/yyjson/src",
 					"third-party/wildmat",
 				);
 				OTHER_CFLAGS = (
@@ -2927,7 +2944,10 @@
 					"-DWITH_UTP",
 					"-D__TRANSMISSION__",
 					"-D__APPLE_USE_RFC_3542",
-					"-DRAPIDJSON_HAS_STDSTRING=1",
+					"-DYYJSON_DISABLE_INCR_READER",
+					"-DYYJSON_DISABLE_FILE",
+					"-DYYJSON_DISABLE_UTILS",
+					"-DYYJSON_DISABLE_NON_STANDARD",
 					"-DHAVE_FLOCK",
 					"-DHAVE_PWRITEV",
 					"-DWITH_CCRYPTO",
@@ -2940,7 +2960,7 @@
 					"third-party/fmt/include",
 					"third-party/sigslot/include",
 					"third-party/small/include",
-					"third-party/rapidjson/include",
+					"third-party/yyjson/src",
 					"third-party/simdutf/include",
 					"third-party/libwoke/include",
 					"third-party/libevent/include",
@@ -3070,7 +3090,7 @@
 					"third-party/libwoke/include",
 					"third-party/libpsl/include",
 					"third-party/libutp/include",
-					"third-party/rapidjson/include",
+					"third-party/yyjson/src",
 					"third-party/wildmat",
 				);
 				OTHER_CFLAGS = (
@@ -3078,7 +3098,10 @@
 					"-DWITH_UTP",
 					"-D__TRANSMISSION__",
 					"-D__APPLE_USE_RFC_3542",
-					"-DRAPIDJSON_HAS_STDSTRING=1",
+					"-DYYJSON_DISABLE_INCR_READER",
+					"-DYYJSON_DISABLE_FILE",
+					"-DYYJSON_DISABLE_UTILS",
+					"-DYYJSON_DISABLE_NON_STANDARD",
 					"-DHAVE_FLOCK",
 					"-DHAVE_PWRITEV",
 					"-DWITH_CCRYPTO",
@@ -3091,7 +3114,7 @@
 					"third-party/fmt/include",
 					"third-party/sigslot/include",
 					"third-party/small/include",
-					"third-party/rapidjson/include",
+					"third-party/yyjson/src",
 					"third-party/simdutf/include",
 					"third-party/libwoke/include",
 					"third-party/libevent/include",
