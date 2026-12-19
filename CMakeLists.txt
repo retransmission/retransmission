@@ -230,7 +230,11 @@ if(NOT DEFINED TR_PEER_ID_PREFIX)
     string(APPEND TR_PEER_ID_PREFIX "-")
 endif()
 
-set(TR_VCS_REVISION_FILE "${PROJECT_SOURCE_DIR}/REVISION")
+if(APPLE AND TR_XCODE_CORE)
+    set(TR_VCS_REVISION_FILE "${PROJECT_BINARY_DIR}/REVISION")
+else()
+    set(TR_VCS_REVISION_FILE "${PROJECT_SOURCE_DIR}/REVISION")
+endif()
 
 ## Compiler standard version
 
@@ -1070,6 +1074,10 @@ function(tr_install_web DST_DIR)
 endfunction()
 
 add_subdirectory(libtransmission)
+if(APPLE AND TR_XCODE_CORE)
+    include(cmake/XcodeCore.cmake)
+    return()
+endif()
 add_subdirectory(libtransmission-app)
 
 set(MAC_PROJECT_DIR macosx)

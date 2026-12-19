@@ -1,3 +1,0 @@
-#include "Base.Lib.xcconfig"
-
-GCC_WARN_64_TO_32_BIT_CONVERSION = NO

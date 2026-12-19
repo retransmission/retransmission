@@ -835,19 +835,38 @@ jobs:
       - name: Remove untrusted pre-tapped Homebrew taps
         run: brew tap | grep -qx 'aws/tap' && brew untap aws/tap || true
       - name: Get Dependencies
-        run: brew install --formulae xcbeautify
+        run: brew install --formulae cmake ninja xcbeautify
       - name: Get Source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: src
           submodules: recursive
           persist-credentials: false
-      - name: Build
-        run: set -o pipefail && xcodebuild -project src/Transmission.xcodeproj -scheme Transmission -configuration 'Release+Asserts' -derivedDataPath pfx ONLY_ACTIVE_ARCH=NO build | xcbeautify --renderer github-actions
+      - name: Build and verify configuration switching
+        run: |
+          set -o pipefail
+          build_xcode() {
+            xcodebuild -project src/Transmission.xcodeproj -scheme Transmission \
+              -derivedDataPath pfx -configuration "$1" ONLY_ACTIVE_ARCH="$2" build \
+              | xcbeautify --renderer github-actions
+          }
+
+          build_xcode Release+Asserts NO
+          app=pfx/Build/Products/Release+Asserts/Retransmission.app/Contents
+          binary="$app/MacOS/Retransmission"
+          core=(pfx/Build/Intermediates.noindex/Transmission.build/Release+Asserts/Core/*/libtransmission-xcode.a)
+          before=$(stat -f %m "${core[@]}")
+          build_xcode Debug YES
+          build_xcode Release+Asserts NO
+          test "$before" = "$(stat -f %m "${core[@]}")"
+          for arch in arm64 x86_64; do
+            lipo "$binary" -verify_arch "$arch"
+            lipo "$app/PlugIns/QuickLookExtension.appex/Contents/MacOS/QuickLookExtension" -verify_arch "$arch"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
-          path: pfx/Build/Products/**/Retransmission.app*
+          path: pfx/Build/Products/Release+Asserts/Retransmission.app*
 
   macos-cmake-intel-git-15:
     env:
