@@ -843,6 +843,9 @@ jobs:
           build_xcode Debug YES
           build_xcode Release+Asserts NO
           test "$before" = "$(stat -f %m "${core[@]}")"
+          touch src/third-party/dht/dht.c
+          build_xcode Release+Asserts NO
+          test "$before" != "$(stat -f %m "${core[@]}")"
           for arch in arm64 x86_64; do
             lipo "$binary" -verify_arch "$arch"
             lipo "$app/PlugIns/QuickLookExtension.appex/Contents/MacOS/QuickLookExtension" -verify_arch "$arch"
