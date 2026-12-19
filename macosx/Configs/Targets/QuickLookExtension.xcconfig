@@ -6,6 +6,7 @@ PRODUCT_BUNDLE_IDENTIFIER = org.retransmission.retransmission.${PRODUCT_NAME:rfc
 // Info.plist and code signing
 INFOPLIST_FILE = macosx/QuickLookExtension/Info.plist
 CODE_SIGN_ENTITLEMENTS = macosx/QuickLookExtension/QuickLookExtension.entitlements
+CODE_SIGN_ENTITLEMENTS[config=Debug] = macosx/QuickLookExtension/QuickLookExtension.Debug.entitlements
 ENABLE_HARDENED_RUNTIME = YES
 
 // Search paths
