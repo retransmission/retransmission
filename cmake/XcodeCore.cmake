@@ -9,13 +9,12 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/InfoPlist.h" CONTENT
 set(core_archives
     $<TARGET_FILE:${TR_NAME}>
     $<TARGET_FILE:woke::woke>
-    $<TARGET_FILE:event_core_static>
-    $<TARGET_FILE:event_extra_static>
+    $<TARGET_FILE:event_static>
     $<TARGET_FILE:libutp::libutp>
     $<TARGET_FILE:MadlerCrcany>
     $<TARGET_FILE:yyjson>
     $<TARGET_FILE:simdutf::simdutf>
-    ${libarchive_LIBRARY}
+    $<TARGET_FILE:archive_static>
     ${dht_LIBRARY}
     ${miniupnpc_LIBRARY}
     ${libnatpmp_LIBRARY}

@@ -227,8 +227,19 @@ function(tr_add_external_auto_library ID PACKAGENAME)
             list(APPEND _TAEAL_ESCAPED_CMAKE_ARGS "${_TAEAL_ESCAPED_ARG}")
         endforeach()
 
+        if(APPLE AND TR_XCODE_CORE)
+            # The installed archive must exist before Ninja checks its timestamp.
+            set(_TAEAL_BUILD_OPTIONS
+                BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --target install
+                INSTALL_COMMAND "${CMAKE_COMMAND}" -E true)
+            list(APPEND ${PACKAGENAME}_EXT_PROJ_CMAKE_ARGS
+                "-DCMAKE_C_FLAGS_RELWITHDEBINFO:STRING=${CMAKE_C_FLAGS_RELWITHDEBINFO}"
+                "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO:STRING=${CMAKE_CXX_FLAGS_RELWITHDEBINFO}")
+        endif()
+
         ExternalProject_Add(
             ${${PACKAGENAME}_UPSTREAM_TARGET}
+            ${_TAEAL_BUILD_OPTIONS}
             PREFIX "${_TAEAL_BINARY_DIR}"
             SOURCE_DIR "${_TAEAL_SOURCE_DIR}"
             INSTALL_DIR "${${PACKAGENAME}_PREFIX}"
@@ -253,6 +264,30 @@ function(tr_add_external_auto_library ID PACKAGENAME)
                 ${${PACKAGENAME}_EXT_PROJ_CMAKE_ARGS}
                 ${_TAEAL_ESCAPED_CMAKE_ARGS}
             BUILD_BYPRODUCTS "${${PACKAGENAME}_LIBRARY}")
+
+        if(APPLE AND TR_XCODE_CORE)
+            # ExternalProject stamps do not track edits inside local submodules.
+            # Running every build unconditionally regenerates libpsl's suffix table.
+            file(GLOB_RECURSE inputs CONFIGURE_DEPENDS
+                "${_TAEAL_SOURCE_DIR}/*.c" "${_TAEAL_SOURCE_DIR}/*.h"
+                "${_TAEAL_SOURCE_DIR}/*.in" "${_TAEAL_SOURCE_DIR}/*.cmake"
+                "${_TAEAL_SOURCE_DIR}/CMakeLists.txt")
+            if(ID STREQUAL "PSL")
+                list(APPEND inputs "${_TAEAL_SOURCE_DIR}/src/psl-make-dafsa"
+                    "${_TAEAL_SOURCE_DIR}/list/public_suffix_list.dat")
+            endif()
+            ExternalProject_Add_StepDependencies(${${PACKAGENAME}_UPSTREAM_TARGET} build ${inputs})
+            if(ID STREQUAL "PSL" OR ID STREQUAL "NATPMP")
+                # Both projects read version files at configure time.
+                if(ID STREQUAL "PSL")
+                    set(version_file version.txt)
+                else()
+                    set(version_file VERSION)
+                endif()
+                ExternalProject_Add_StepDependencies(${${PACKAGENAME}_UPSTREAM_TARGET}
+                    configure "${_TAEAL_SOURCE_DIR}/${version_file}")
+            endif()
+        endif()
 
         set_property(TARGET ${${PACKAGENAME}_UPSTREAM_TARGET} PROPERTY FOLDER "${TR_THIRD_PARTY_DIR_NAME}")
 
