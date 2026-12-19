@@ -34,6 +34,7 @@
 #import "StatsWindowController.h"
 #import "InfoWindowController.h"
 #import "PrefsController.h"
+#import "RpcController.h"
 #import "PrefsRemoteTabViewController.h"
 #import "GroupsController.h"
 #import "AboutWindowController.h"
@@ -263,7 +264,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
     return settings;
 }
 
-@interface Controller ()<NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSSharingServicePickerToolbarItemDelegate, NSToolbarDelegate, NSToolbarItemValidation, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, QLPreviewPanelDataSource, QLPreviewPanelDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate>
+@interface Controller ()<NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSSharingServicePickerToolbarItemDelegate, NSToolbarDelegate, NSToolbarItemValidation, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, QLPreviewPanelDataSource, QLPreviewPanelDelegate, RpcControllerDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate>
 
 @property(nonatomic) NSLayoutConstraint* fMinHeightConstraint;
 @property(nonatomic) TorrentMainWindow* fWindow;
@@ -277,6 +278,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic, readonly) NSTextField* fTotalTorrentsField;
 
 @property(nonatomic, readonly) tr_session* fLib;
+@property(nonatomic, readonly) RpcController* fRpcController;
 
 @property(nonatomic, readonly) NSMutableArray<Torrent*>* fTorrents;
 @property(nonatomic, readonly) NSMutableArray* fDisplayedTorrents;
@@ -663,7 +665,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
         tr_sessionSetIdleLimitHitCallback(_fLib, [controller = self](tr_torrent_id_t const tor_id) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                auto* const torrent = [controller torrentForId:tor_id];
+                auto* const torrent = [Torrent torrentForId:tor_id inTorrents:controller.fTorrents];
                 [torrent idleLimitHit];
             });
         });
@@ -679,19 +681,19 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         });
         tr_sessionSetRatioLimitHitCallback(_fLib, [controller = self](tr_torrent_id_t const tor_id) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                auto* const torrent = [controller torrentForId:tor_id];
+                auto* const torrent = [Torrent torrentForId:tor_id inTorrents:controller.fTorrents];
                 [torrent ratioLimitHit];
             });
         });
         tr_sessionSetMetadataCallback(_fLib, [controller = self](tr_torrent_id_t const tor_id) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                auto* const torrent = [controller torrentForId:tor_id];
+                auto* const torrent = [Torrent torrentForId:tor_id inTorrents:controller.fTorrents];
                 [torrent metadataRetrieved];
             });
         });
         tr_sessionSetCompletenessCallback(_fLib, [controller = self](tr_torrent_id_t const tor_id, tr_completeness const status, bool const was_running) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                auto* const torrent = [controller torrentForId:tor_id];
+                auto* const torrent = [Torrent torrentForId:tor_id inTorrents:controller.fTorrents];
                 [torrent completenessChange:status wasRunning:was_running];
             });
         });
@@ -729,10 +731,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
             [_fDefaults setBool:tr_sessionUsesAltSpeed(_fLib) forKey:@"SpeedLimit"];
         }
 
-        tr_sessionSetRPCCallback(_fLib, [controller = self](tr_rpc_callback_type const type, std::optional<tr_torrent_id_t> const tor_id) {
-            [controller rpcCallback:type forTorrentId:tor_id];
-            return TR_RPC_NOREMOVE; // we'll do the remove manually
-        });
+        _fRpcController = [[RpcController alloc] initWithLib:_fLib torrents:_fTorrents delegate:self];
 
         _fQuitRequested = NO;
 
@@ -1089,6 +1088,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 - (void)applicationWillTerminate:(NSNotification*)notification
 {
     self.fQuitting = YES;
+    [self.fRpcController invalidate];
 
     [PowerManager.shared stop];
 
@@ -1349,10 +1349,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
             continue;
         }
 
-        //change the location if the group calls for it (this has to wait until after the torrent is created)
-        if (!lockDestination && [GroupsController.groups usesCustomDownloadLocationForIndex:torrent.groupValue]) {
-            location = [GroupsController.groups customDownloadLocationForIndex:torrent.groupValue];
-            [torrent changeDownloadFolderBeforeUsing:location determinationType:TorrentDeterminationAutomatic];
+        if (!lockDestination) {
+            location = [torrent applyGroupDownloadLocation] ?: location;
         }
 
         //verify the data right away if it was newly created
@@ -1437,11 +1435,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         return;
     }
 
-    //change the location if the group calls for it (this has to wait until after the torrent is created)
-    if ([GroupsController.groups usesCustomDownloadLocationForIndex:torrent.groupValue]) {
-        location = [GroupsController.groups customDownloadLocationForIndex:torrent.groupValue];
-        [torrent changeDownloadFolderBeforeUsing:location determinationType:TorrentDeterminationAutomatic];
-    }
+    location = [torrent applyGroupDownloadLocation] ?: location;
 
     if ([self.fDefaults boolForKey:@"MagnetOpenAsk"] || !location) {
         AddMagnetWindowController* addController = [[AddMagnetWindowController alloc] initWithTorrent:torrent destination:location
@@ -2503,18 +2497,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     __block Torrent* torrent = nil;
     [self.fTorrents enumerateObjectsWithOptions:NSEnumerationConcurrent usingBlock:^(Torrent* obj, NSUInteger /*idx*/, BOOL* stop) {
         if ([obj.hashString isEqualToString:hash]) {
-            torrent = obj;
-            *stop = YES;
-        }
-    }];
-    return torrent;
-}
-
-- (Torrent*)torrentForId:(tr_torrent_id_t)id
-{
-    __block Torrent* torrent = nil;
-    [self.fTorrents enumerateObjectsWithOptions:NSEnumerationConcurrent usingBlock:^(Torrent* obj, NSUInteger /*idx*/, BOOL* stop) {
-        if (obj.id == id) {
             torrent = obj;
             *stop = YES;
         }
@@ -4837,85 +4819,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:kHelpURL]];
 }
 
-- (void)rpcCallback:(tr_rpc_callback_type)type forTorrentId:(std::optional<tr_torrent_id_t>)torrentId
+- (void)rpcController:(RpcController*)controller didAddTorrent:(Torrent*)torrent
 {
-    @autoreleasepool {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            //get the torrent
-            Torrent* torrent = nil;
-            if (torrentId.has_value() && (type != TR_RPC_TORRENT_ADDED && type != TR_RPC_SESSION_CHANGED && type != TR_RPC_SESSION_CLOSE)) {
-                torrent = [self torrentForId:*torrentId];
-
-                if (!torrent) {
-                    NSLog(@"No torrent found matching the given torrent id from the RPC callback!");
-                    return;
-                }
-            }
-
-            switch (type) {
-            case TR_RPC_TORRENT_ADDED:
-                if (torrentId.has_value()) {
-                    if (auto* const torrentStruct = tr_torrentFindFromId(self.fLib, *torrentId); torrentStruct != nullptr) {
-                        [self rpcAddTorrentStruct:torrentStruct];
-                    }
-                }
-                break;
-
-            case TR_RPC_TORRENT_STARTED:
-            case TR_RPC_TORRENT_STOPPED:
-                [self rpcStartedStoppedTorrent:torrent];
-                break;
-
-            case TR_RPC_TORRENT_REMOVING:
-                [self rpcRemoveTorrent:torrent deleteData:NO];
-                break;
-
-            case TR_RPC_TORRENT_TRASHING:
-                [self rpcRemoveTorrent:torrent deleteData:YES];
-                break;
-
-            case TR_RPC_TORRENT_CHANGED:
-                [self rpcChangedTorrent:torrent];
-                break;
-
-            case TR_RPC_TORRENT_MOVED:
-                [self rpcMovedTorrent:torrent];
-                break;
-
-            case TR_RPC_SESSION_QUEUE_POSITIONS_CHANGED:
-                [self rpcUpdateQueue];
-                break;
-
-            case TR_RPC_SESSION_CHANGED:
-                [self.prefsController rpcUpdatePrefs];
-                break;
-
-            case TR_RPC_SESSION_CLOSE:
-                self.fQuitRequested = YES;
-                [NSApp terminate:self];
-                break;
-
-            default:
-                NSAssert1(NO, @"Unknown RPC command received: %d", type);
-            }
-        });
-    }
-}
-
-- (void)rpcAddTorrentStruct:(struct tr_torrent*)torrentStruct
-{
-    NSString* location = tr_strv_to_utf8_nsstring(tr_torrentGetDownloadDir(torrentStruct));
-
-    Torrent* torrent = [[Torrent alloc] initWithTorrentStruct:torrentStruct location:location lib:self.fLib];
-
-    //change the location if the group calls for it (this has to wait until after the torrent is created)
-    if ([GroupsController.groups usesCustomDownloadLocationForIndex:torrent.groupValue]) {
-        location = [GroupsController.groups customDownloadLocationForIndex:torrent.groupValue];
-        [torrent changeDownloadFolderBeforeUsing:location determinationType:TorrentDeterminationAutomatic];
-    }
-
-    [self.fTorrents addObject:torrent];
-
     if (!self.fAddingTransfers) {
         self.fAddingTransfers = [[NSMutableSet alloc] init];
     }
@@ -4924,17 +4829,17 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     [self fullUpdateUI];
 }
 
-- (void)rpcRemoveTorrent:(Torrent*)torrent deleteData:(BOOL)deleteData
+- (void)rpcController:(RpcController*)controller removeTorrent:(Torrent*)torrent deleteData:(BOOL)deleteData
 {
     [self confirmRemoveTorrents:@[ torrent ] deleteData:deleteData];
 }
 
-- (void)rpcStartedStoppedTorrent:(Torrent*)torrent
+- (void)rpcController:(RpcController*)controller didStartOrStopTorrent:(Torrent*)torrent
 {
     [self fullUpdateUI];
 }
 
-- (void)rpcChangedTorrent:(Torrent*)torrent
+- (void)rpcController:(RpcController*)controller didChangeTorrent:(Torrent*)torrent
 {
     [self requestStats:^{
         if ([self.fTableView.selectedTorrents containsObject:torrent]) {
@@ -4944,7 +4849,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }];
 }
 
-- (void)rpcMovedTorrent:(Torrent*)torrent
+- (void)rpcController:(RpcController*)controller didMoveTorrent:(Torrent*)torrent
 {
     [torrent updateTimeMachineExclude];
 
@@ -4953,9 +4858,20 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 }
 
-- (void)rpcUpdateQueue
+- (void)rpcControllerDidUpdateQueue:(RpcController*)controller
 {
     [self requestStats:nil];
+}
+
+- (void)rpcControllerDidChangeSession:(RpcController*)controller
+{
+    [self.prefsController rpcUpdatePrefs];
+}
+
+- (void)rpcControllerDidRequestSessionClose:(RpcController*)controller
+{
+    self.fQuitRequested = YES;
+    [NSApp terminate:self];
 }
 
 - (void)sortTorrentsByQueuePosition

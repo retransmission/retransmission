@@ -193,6 +193,29 @@ static tr_torrent_rename_done_func makeRenameDoneCallback(NSDictionary* contextI
     _fHandle = nullptr;
 }
 
++ (Torrent*)torrentForId:(tr_torrent_id_t)identifier inTorrents:(NSArray<Torrent*>*)torrents
+{
+    __block Torrent* torrent = nil;
+    [torrents enumerateObjectsWithOptions:NSEnumerationConcurrent usingBlock:^(Torrent* obj, NSUInteger /*idx*/, BOOL* stop) {
+        if (obj.id == identifier) {
+            torrent = obj;
+            *stop = YES;
+        }
+    }];
+    return torrent;
+}
+
+- (NSString*)applyGroupDownloadLocation
+{
+    if (![GroupsController.groups usesCustomDownloadLocationForIndex:self.groupValue]) {
+        return nil;
+    }
+
+    NSString* location = [GroupsController.groups customDownloadLocationForIndex:self.groupValue];
+    [self changeDownloadFolderBeforeUsing:location determinationType:TorrentDeterminationAutomatic];
+    return location;
+}
+
 - (void)changeDownloadFolderBeforeUsing:(NSString*)folder determinationType:(TorrentDeterminationType)determinationType
 {
     //if data existed in original download location, unexclude it before changing the location
@@ -1929,11 +1952,8 @@ static NSArray<NSDictionary*>* peerDicts(std::vector<tr_peer_stat> const& peers,
         [self setGroupValue:[GroupsController.groups groupIndexForTorrent:self] determinationType:TorrentDeterminationAutomatic];
     }
 
-    //change the location if the group calls for it and it's either not already set or was set automatically before
-    if (((self.fDownloadFolderDetermination == TorrentDeterminationAutomatic) || tr_torrentGetCurrentDir(self.fHandle).empty()) &&
-        [GroupsController.groups usesCustomDownloadLocationForIndex:self.groupValue]) {
-        NSString* location = [GroupsController.groups customDownloadLocationForIndex:self.groupValue];
-        [self changeDownloadFolderBeforeUsing:location determinationType:TorrentDeterminationAutomatic];
+    if (self.fDownloadFolderDetermination == TorrentDeterminationAutomatic || tr_torrentGetCurrentDir(self.fHandle).empty()) {
+        [self applyGroupDownloadLocation];
     }
 
     [NSNotificationCenter.defaultCenter postNotificationName:@"ResetInspector" object:self userInfo:@{ @"Torrent" : self }];
