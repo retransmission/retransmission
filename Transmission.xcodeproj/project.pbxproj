@@ -2796,67 +2796,17 @@
 /* Begin XCBuildConfiguration section */
 		0053D3D30C86774200545606 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/event.xcconfig;
 			buildSettings = {
-				CLANG_WARN_UNREACHABLE_CODE = NO;
-				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
-				GCC_WARN_UNUSED_FUNCTION = NO;
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				HEADER_SEARCH_PATHS = "third-party/libevent/include";
-				OTHER_CFLAGS = "-DHAVE_CONFIG_H";
-				PRODUCT_NAME = event;
 			};
 			name = Debug;
 		};
 		0053D3D40C86774200545606 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/libtransmission.xcconfig;
 			buildSettings = {
-				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
-				HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					"third-party/dht",
-					"third-party/fast_float/include",
-					"third-party/simdutf/include",
-					"third-party/libwoke/include",
-					"third-party/libpsl/include",
-					"third-party/libutp/include",
-					"third-party/rapidjson/include",
-					"third-party/wildmat",
-				);
-				OTHER_CFLAGS = (
-					"$(inherited)",
-					"-DWITH_UTP",
-					"-D__TRANSMISSION__",
-					"-D__APPLE_USE_RFC_3542",
-					"-DRAPIDJSON_HAS_STDSTRING=1",
-					"-DHAVE_FLOCK",
-					"-DHAVE_PWRITEV",
-					"-DWITH_CCRYPTO",
-				);
-				PRODUCT_NAME = transmission;
-				SYSTEM_HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					"third-party/dht",
-					"third-party/fast_float/include",
-					"third-party/fmt/include",
-					"third-party/sigslot/include",
-					"third-party/small/include",
-					"third-party/rapidjson/include",
-					"third-party/simdutf/include",
-					"third-party/libwoke/include",
-					"third-party/libevent/include",
-					"third-party/libnatpmp/*.h",
-					"third-party/libpsl/include",
-					"third-party/libutp/include",
-					"third-party/miniupnp/miniupnpc/include",
-					"third-party/wildmat",
-					"third-party/madler-crcany",
-					"third-party/libarchive/libarchive",
-				);
-				USER_HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					.,
-				);
 			};
 			name = Debug;
 		};
@@ -2878,84 +2828,33 @@
 		};
 		3C7A118E0D0B2EB800B5701F /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/natpmp.xcconfig;
 			buildSettings = {
-				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				OTHER_CFLAGS = "-DENABLE_STRNATPMPERR";
-				PRODUCT_NAME = natpmp;
 			};
 			name = Release;
 		};
 		3C7A118F0D0B2EB800B5701F /* Release+Asserts */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/natpmp.xcconfig;
 			buildSettings = {
-				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				OTHER_CFLAGS = "-DENABLE_STRNATPMPERR";
-				PRODUCT_NAME = natpmp;
 			};
 			name = "Release+Asserts";
 		};
 		3C7A11900D0B2EB800B5701F /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/natpmp.xcconfig;
 			buildSettings = {
-				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				OTHER_CFLAGS = "-DENABLE_STRNATPMPERR";
-				PRODUCT_NAME = natpmp;
 			};
 			name = Debug;
 		};
 		4D18389C09DEC01E0047D688 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/libtransmission.xcconfig;
 			buildSettings = {
-				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
-				HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					"third-party/dht",
-					"third-party/fast_float/include",
-					"third-party/simdutf/include",
-					"third-party/libwoke/include",
-					"third-party/libpsl/include",
-					"third-party/libutp/include",
-					"third-party/rapidjson/include",
-					"third-party/wildmat",
-				);
-				OTHER_CFLAGS = (
-					"$(inherited)",
-					"-DWITH_UTP",
-					"-D__TRANSMISSION__",
-					"-D__APPLE_USE_RFC_3542",
-					"-DRAPIDJSON_HAS_STDSTRING=1",
-					"-DHAVE_FLOCK",
-					"-DHAVE_PWRITEV",
-					"-DWITH_CCRYPTO",
-				);
-				PRODUCT_NAME = transmission;
-				SYSTEM_HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					"third-party/dht",
-					"third-party/fast_float/include",
-					"third-party/fmt/include",
-					"third-party/sigslot/include",
-					"third-party/small/include",
-					"third-party/rapidjson/include",
-					"third-party/simdutf/include",
-					"third-party/libwoke/include",
-					"third-party/libevent/include",
-					"third-party/libnatpmp/*.h",
-					"third-party/libpsl/include",
-					"third-party/libutp/include",
-					"third-party/miniupnp/miniupnpc/include",
-					"third-party/wildmat",
-					"third-party/madler-crcany",
-					"third-party/libarchive/libarchive",
-				);
-				USER_HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					.,
-				);
 			};
 			name = Release;
 		};
@@ -2977,67 +2876,49 @@
 		};
 		51D0F701000000000000000C /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/simdutf.xcconfig;
 			buildSettings = {
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					"third-party/simdutf/src",
-					"third-party/simdutf/include",
-				);
-				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Debug;
 		};
 		51D0F701000000000000000D /* Release+Asserts */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/simdutf.xcconfig;
 			buildSettings = {
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					"third-party/simdutf/src",
-					"third-party/simdutf/include",
-				);
-				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = "Release+Asserts";
 		};
 		51D0F701000000000000000E /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/simdutf.xcconfig;
 			buildSettings = {
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					"third-party/simdutf/src",
-					"third-party/simdutf/include",
-				);
-				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Release;
 		};
 		A22CFCBB0FC24F720009BD3E /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/dht.xcconfig;
 			buildSettings = {
-				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				PRODUCT_NAME = dht;
 			};
 			name = Debug;
 		};
 		A22CFCBC0FC24F720009BD3E /* Release+Asserts */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/dht.xcconfig;
 			buildSettings = {
-				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				PRODUCT_NAME = dht;
 			};
 			name = "Release+Asserts";
 		};
 		A22CFCBD0FC24F720009BD3E /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/dht.xcconfig;
 			buildSettings = {
-				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				PRODUCT_NAME = dht;
 			};
 			name = Release;
 		};
@@ -3059,272 +2940,145 @@
 		};
 		A250CFEE0CDA19680068B4B6 /* Release+Asserts */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/libtransmission.xcconfig;
 			buildSettings = {
-				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
-				HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					"third-party/dht",
-					"third-party/fast_float/include",
-					"third-party/simdutf/include",
-					"third-party/libwoke/include",
-					"third-party/libpsl/include",
-					"third-party/libutp/include",
-					"third-party/rapidjson/include",
-					"third-party/wildmat",
-				);
-				OTHER_CFLAGS = (
-					"$(inherited)",
-					"-DWITH_UTP",
-					"-D__TRANSMISSION__",
-					"-D__APPLE_USE_RFC_3542",
-					"-DRAPIDJSON_HAS_STDSTRING=1",
-					"-DHAVE_FLOCK",
-					"-DHAVE_PWRITEV",
-					"-DWITH_CCRYPTO",
-				);
-				PRODUCT_NAME = transmission;
-				SYSTEM_HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					"third-party/dht",
-					"third-party/fast_float/include",
-					"third-party/fmt/include",
-					"third-party/sigslot/include",
-					"third-party/small/include",
-					"third-party/rapidjson/include",
-					"third-party/simdutf/include",
-					"third-party/libwoke/include",
-					"third-party/libevent/include",
-					"third-party/libnatpmp/*.h",
-					"third-party/libpsl/include",
-					"third-party/libutp/include",
-					"third-party/miniupnp/miniupnpc/include",
-					"third-party/wildmat",
-					"third-party/madler-crcany",
-					"third-party/libarchive/libarchive",
-				);
-				USER_HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					.,
-				);
 			};
 			name = "Release+Asserts";
 		};
 		A250CFF20CDA19680068B4B6 /* Release+Asserts */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/event.xcconfig;
 			buildSettings = {
-				CLANG_WARN_UNREACHABLE_CODE = NO;
-				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
-				GCC_WARN_UNUSED_FUNCTION = NO;
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				HEADER_SEARCH_PATHS = "third-party/libevent/include";
-				OTHER_CFLAGS = "-DHAVE_CONFIG_H";
-				PRODUCT_NAME = event;
 			};
 			name = "Release+Asserts";
 		};
 		A2E384CF130DFB1D001F501B /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/utp.xcconfig;
 			buildSettings = {
-				GCC_PREPROCESSOR_DEFINITIONS = POSIX;
-				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				PRODUCT_NAME = utp;
 			};
 			name = Debug;
 		};
 		A2E384D0130DFB1D001F501B /* Release+Asserts */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/utp.xcconfig;
 			buildSettings = {
-				GCC_PREPROCESSOR_DEFINITIONS = POSIX;
-				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				PRODUCT_NAME = utp;
 			};
 			name = "Release+Asserts";
 		};
 		A2E384D1130DFB1D001F501B /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/utp.xcconfig;
 			buildSettings = {
-				GCC_PREPROCESSOR_DEFINITIONS = (
-					POSIX,
-					NS_BLOCK_ASSERTIONS,
-				);
-				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				PRODUCT_NAME = utp;
 			};
 			name = Release;
 		};
 		ADD1A00000000000000000FE /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/archive.xcconfig;
 			buildSettings = {
-				CLANG_WARN_UNREACHABLE_CODE = NO;
-				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				HEADER_SEARCH_PATHS = (
-					"third-party/libarchive-config",
-					"third-party/libarchive/libarchive",
-				);
-				OTHER_CFLAGS = "-DHAVE_CONFIG_H";
-				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Debug;
 		};
 		ADD1A00000000000000000FF /* Release+Asserts */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/archive.xcconfig;
 			buildSettings = {
-				CLANG_WARN_UNREACHABLE_CODE = NO;
-				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				HEADER_SEARCH_PATHS = (
-					"third-party/libarchive-config",
-					"third-party/libarchive/libarchive",
-				);
-				OTHER_CFLAGS = "-DHAVE_CONFIG_H";
-				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = "Release+Asserts";
 		};
 		ADD1A0000000000000000100 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/archive.xcconfig;
 			buildSettings = {
-				CLANG_WARN_UNREACHABLE_CODE = NO;
-				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				HEADER_SEARCH_PATHS = (
-					"third-party/libarchive-config",
-					"third-party/libarchive/libarchive",
-				);
-				OTHER_CFLAGS = "-DHAVE_CONFIG_H";
-				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Release;
 		};
 		BE1183490CE160960002D0F3 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/miniupnp.xcconfig;
 			buildSettings = {
-				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				PRODUCT_NAME = miniupnp;
 			};
 			name = Release;
 		};
 		BE11834A0CE160960002D0F3 /* Release+Asserts */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/miniupnp.xcconfig;
 			buildSettings = {
-				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				PRODUCT_NAME = miniupnp;
 			};
 			name = "Release+Asserts";
 		};
 		BE11834B0CE160960002D0F3 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/miniupnp.xcconfig;
 			buildSettings = {
-				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				PRODUCT_NAME = miniupnp;
 			};
 			name = Debug;
 		};
 		BE75C34B0C729EB600DBEFE0 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/event.xcconfig;
 			buildSettings = {
-				CLANG_WARN_UNREACHABLE_CODE = NO;
-				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
-				GCC_WARN_UNUSED_FUNCTION = NO;
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				HEADER_SEARCH_PATHS = "third-party/libevent/include";
-				OTHER_CFLAGS = "-DHAVE_CONFIG_H";
-				PRODUCT_NAME = event;
 			};
 			name = Release;
 		};
 		C0FFEE00000000000000000C /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/woke.xcconfig;
 			buildSettings = {
-				CLANG_ENABLE_OBJC_ARC = NO;
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					"third-party/libwoke/src",
-					"third-party/libwoke/include",
-				);
-				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Debug;
 		};
 		C0FFEE00000000000000000D /* Release+Asserts */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/woke.xcconfig;
 			buildSettings = {
-				CLANG_ENABLE_OBJC_ARC = NO;
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					"third-party/libwoke/src",
-					"third-party/libwoke/include",
-				);
-				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = "Release+Asserts";
 		};
 		C0FFEE00000000000000000E /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/woke.xcconfig;
 			buildSettings = {
-				CLANG_ENABLE_OBJC_ARC = NO;
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					"third-party/libwoke/src",
-					"third-party/libwoke/include",
-				);
-				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Release;
 		};
 		C3D9062327B7E3C900EF2386 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/psl.xcconfig;
 			buildSettings = {
-				CLANG_WARN_COMMA = NO;
-				GCC_PREPROCESSOR_DEFINITIONS_NOT_USED_IN_PRECOMPS = "PACKAGE_VERSION=\"\\\"0\\\"\"";
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				HEADER_SEARCH_PATHS = "third-party/libpsl/include";
-				OTHER_CFLAGS = (
-					"$(inherited)",
-					"-DENABLE_BUILTIN=1",
-				);
-				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Debug;
 		};
 		C3D9062427B7E3C900EF2386 /* Release+Asserts */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/psl.xcconfig;
 			buildSettings = {
-				CLANG_WARN_COMMA = NO;
-				GCC_PREPROCESSOR_DEFINITIONS_NOT_USED_IN_PRECOMPS = "PACKAGE_VERSION=\"\\\"0\\\"\"";
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				HEADER_SEARCH_PATHS = "third-party/libpsl/include";
-				OTHER_CFLAGS = (
-					"$(inherited)",
-					"-DENABLE_BUILTIN=1",
-				);
-				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = "Release+Asserts";
 		};
 		C3D9062527B7E3C900EF2386 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/psl.xcconfig;
 			buildSettings = {
-				CLANG_WARN_COMMA = NO;
-				GCC_PREPROCESSOR_DEFINITIONS_NOT_USED_IN_PRECOMPS = "PACKAGE_VERSION=\"\\\"0\\\"\"";
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				HEADER_SEARCH_PATHS = "third-party/libpsl/include";
-				OTHER_CFLAGS = (
-					"$(inherited)",
-					"-DENABLE_BUILTIN=1",
-				);
-				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Release;
 		};
@@ -3354,25 +3108,25 @@
 		};
 		ED91F0142CBDA5D3008388AA /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/Base.Lib.xcconfig;
 			buildSettings = {
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Debug;
 		};
 		ED91F0152CBDA5D3008388AA /* Release+Asserts */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/Base.Lib.xcconfig;
 			buildSettings = {
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = "Release+Asserts";
 		};
 		ED91F0162CBDA5D3008388AA /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 0A2C8DAD30A631B900F5D0A8 /* Configs */;
+			baseConfigurationReferenceRelativePath = Libraries/Base.Lib.xcconfig;
 			buildSettings = {
-				GENERATE_MASTER_OBJECT_FILE = YES;
-				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Release;
 		};
