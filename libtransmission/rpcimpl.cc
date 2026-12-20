@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <functional>
@@ -2701,40 +2702,65 @@ using SessionAccessors = std::pair<SessionGetter, SessionSetter>;
 
 // ---
 
+template<typename Func>
+struct MethodHandler {
+    std::string_view name;
+    Func func;
+    bool has_side_effects;
+};
+
+template<typename Func, size_t N>
+[[nodiscard]] constexpr bool handlers_are_sorted(std::array<MethodHandler<Func>, N> const& handlers)
+{
+    return std::ranges::adjacent_find(handlers, std::ranges::greater_equal{}, &MethodHandler<Func>::name) ==
+        std::ranges::end(handlers);
+}
+
+template<typename Func, size_t N>
+[[nodiscard]] constexpr MethodHandler<Func> const* find_handler(
+    std::array<MethodHandler<Func>, N> const& handlers,
+    std::string_view const name)
+{
+    auto const it = std::ranges::lower_bound(handlers, name, {}, &MethodHandler<Func>::name);
+    return it != std::ranges::end(handlers) && it->name == name ? &*it : nullptr;
+}
+
 using SyncHandler = std::pair<JsonRpc::Error::Code, std::string> (*)(tr_session*, tr_variant::Map const&, tr_variant::Map&);
 
-auto const sync_handlers = small::max_size_map<tr_quark, std::pair<SyncHandler, bool /*has_side_effects*/>, 21U>{ {
-    { TR_KEY_free_space, { freeSpace, false } },
-    { TR_KEY_group_get, { groupGet, false } },
-    { TR_KEY_group_set, { groupSet, true } },
-    { TR_KEY_queue_move_bottom, { queueMoveBottom, true } },
-    { TR_KEY_queue_move_down, { queueMoveDown, true } },
-    { TR_KEY_queue_move_top, { queueMoveTop, true } },
-    { TR_KEY_queue_move_up, { queueMoveUp, true } },
-    { TR_KEY_session_close, { sessionClose, true } },
-    { TR_KEY_session_get, { sessionGet, false } },
-    { TR_KEY_session_set, { sessionSet, true } },
-    { TR_KEY_session_stats, { sessionStats, false } },
-    { TR_KEY_session_stats_reset, { sessionStatsReset, true } },
-    { TR_KEY_torrent_get, { torrentGet, false } },
-    { TR_KEY_torrent_reannounce, { torrentReannounce, true } },
-    { TR_KEY_torrent_remove, { torrentRemove, true } },
-    { TR_KEY_torrent_set, { torrentSet, true } },
-    { TR_KEY_torrent_set_location, { torrentSetLocation, true } },
-    { TR_KEY_torrent_start, { torrentStart, true } },
-    { TR_KEY_torrent_start_now, { torrentStartNow, true } },
-    { TR_KEY_torrent_stop, { torrentStop, true } },
-    { TR_KEY_torrent_verify, { torrentVerify, true } },
-} };
+auto constexpr SyncHandlers = std::to_array<MethodHandler<SyncHandler>>({
+    { "free_space"sv, freeSpace, false },
+    { "group_get"sv, groupGet, false },
+    { "group_set"sv, groupSet, true },
+    { "queue_move_bottom"sv, queueMoveBottom, true },
+    { "queue_move_down"sv, queueMoveDown, true },
+    { "queue_move_top"sv, queueMoveTop, true },
+    { "queue_move_up"sv, queueMoveUp, true },
+    { "session_close"sv, sessionClose, true },
+    { "session_get"sv, sessionGet, false },
+    { "session_set"sv, sessionSet, true },
+    { "session_stats"sv, sessionStats, false },
+    { "session_stats_reset"sv, sessionStatsReset, true },
+    { "torrent_get"sv, torrentGet, false },
+    { "torrent_reannounce"sv, torrentReannounce, true },
+    { "torrent_remove"sv, torrentRemove, true },
+    { "torrent_set"sv, torrentSet, true },
+    { "torrent_set_location"sv, torrentSetLocation, true },
+    { "torrent_start"sv, torrentStart, true },
+    { "torrent_start_now"sv, torrentStartNow, true },
+    { "torrent_stop"sv, torrentStop, true },
+    { "torrent_verify"sv, torrentVerify, true },
+});
+static_assert(handlers_are_sorted(SyncHandlers));
 
 using AsyncHandler = void (*)(tr_session*, tr_variant::Map const&, tr_rpc_idle_data*);
 
-auto const async_handlers = small::max_size_map<tr_quark, std::pair<AsyncHandler, bool /*has_side_effects*/>, 4U>{ {
-    { TR_KEY_blocklist_update, { blocklistUpdate, true } },
-    { TR_KEY_port_test, { portTest, false } },
-    { TR_KEY_torrent_add, { torrentAdd, true } },
-    { TR_KEY_torrent_rename_path, { torrentRenamePath, true } },
-} };
+auto constexpr AsyncHandlers = std::to_array<MethodHandler<AsyncHandler>>({
+    { "blocklist_update"sv, blocklistUpdate, true },
+    { "port_test"sv, portTest, false },
+    { "torrent_add"sv, torrentAdd, true },
+    { "torrent_rename_path"sv, torrentRenamePath, true },
+});
+static_assert(handlers_are_sorted(AsyncHandlers));
 
 void noop_response_callback(tr_variant&& /*response*/)
 {
@@ -2774,7 +2800,6 @@ void tr_rpc_request_exec_impl(tr_session* session, tr_variant request, tr_rpc_re
     }
 
     auto const method_name = map->value_if<std::string_view>(TR_KEY_method).value_or(""sv);
-    auto const method_key = tr_quark_new(method_name);
 
     auto* const data = new tr_rpc_idle_data{};
     data->session = session;
@@ -2793,25 +2818,23 @@ void tr_rpc_request_exec_impl(tr_session* session, tr_variant request, tr_rpc_re
 
     auto const is_notification = is_jsonrpc && !data->id.has_value();
 
-    if (auto const handler = async_handlers.find(method_key); handler != std::end(async_handlers)) {
-        auto const& [func, has_side_effects] = handler->second;
-        if (is_notification && !has_side_effects) {
+    if (auto const* handler = find_handler(AsyncHandlers, method_name)) {
+        if (is_notification && !handler->has_side_effects) {
             tr_rpc_idle_done(data, Error::SUCCESS, {});
             return;
         }
 
-        func(session, *params, data);
+        handler->func(session, *params, data);
         return;
     }
 
-    if (auto const handler = sync_handlers.find(method_key); handler != std::end(sync_handlers)) {
-        auto const& [func, has_side_effects] = handler->second;
-        if (is_notification && !has_side_effects) {
+    if (auto const* handler = find_handler(SyncHandlers, method_name)) {
+        if (is_notification && !handler->has_side_effects) {
             tr_rpc_idle_done(data, Error::SUCCESS, {});
             return;
         }
 
-        auto const [err, errmsg] = func(session, *params, data->args_out);
+        auto const [err, errmsg] = handler->func(session, *params, data->args_out);
         tr_rpc_idle_done(data, err, errmsg);
         return;
     }
