@@ -848,7 +848,7 @@ jobs:
           build_xcode() {
             xcodebuild -project src/Transmission.xcodeproj -scheme Transmission \
               -derivedDataPath pfx -configuration "$1" ONLY_ACTIVE_ARCH="$2" build \
-              | xcbeautify --renderer github-actions
+              | tee "$RUNNER_TEMP/xcode.log" | xcbeautify --renderer github-actions
           }
 
           build_xcode Release+Asserts NO
@@ -866,6 +866,14 @@ jobs:
             lipo "$binary" -verify_arch "$arch"
             lipo "$app/PlugIns/QuickLookExtension.appex/Contents/MacOS/QuickLookExtension" -verify_arch "$arch"
           done
+
+          # A public header edit must reach a C++ consumer on the first rebuild.
+          header=src/third-party/dht/dht.h
+          cp "$header" "$RUNNER_TEMP/dht.h"
+          trap 'cat "$RUNNER_TEMP/dht.h" > "$header"' EXIT
+          printf '\n#ifdef __cplusplus\n#pragma message("DHT header reached C++")\n#endif\n' >> "$header"
+          build_xcode Debug YES
+          grep -F 'DHT header reached C++' "$RUNNER_TEMP/xcode.log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}

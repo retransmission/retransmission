@@ -15,10 +15,10 @@ set(core_archives
     $<TARGET_FILE:yyjson>
     $<TARGET_FILE:simdutf::simdutf>
     $<TARGET_FILE:archive_static>
-    ${dht_LIBRARY}
-    ${miniupnpc_LIBRARY}
-    ${libnatpmp_LIBRARY}
-    ${libpsl_LIBRARY})
+    $<TARGET_FILE:dht::dht>
+    $<TARGET_FILE:miniupnpc::miniupnpc>
+    $<TARGET_FILE:natpmp::natpmp>
+    $<TARGET_FILE:psl::psl>)
 
 add_custom_command(
     OUTPUT libtransmission-xcode.a

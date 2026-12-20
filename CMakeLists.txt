@@ -582,6 +582,7 @@ endif()
 
 if(APPLE AND TR_XCODE_CORE)
     include(cmake/XcodeDependencies.cmake)
+    add_subdirectory(third-party/libpsl EXCLUDE_FROM_ALL)
 else()
     # libarchive gives us cross-platform tar/zip/gzip decompression. Built via
     # ExternalProject (not a subdirectory) because its CMakeLists.txt mutates global
@@ -661,50 +662,50 @@ else()
         add_library(libevent::core ALIAS event_core)
         add_library(libevent::extra ALIAS event_extra)
     endif()
-endif()
 
-tr_add_external_auto_library(NATPMP libnatpmp
-    LIBNAME natpmp
-    TARGET natpmp::natpmp
-    CMAKE_ARGS
-        -DBUILD_SHARED_LIBS=OFF)
-if(NOT USE_SYSTEM_NATPMP)
-    target_compile_definitions(natpmp::natpmp
-        INTERFACE
-            NATPMP_STATICLIB)
-endif()
+    tr_add_external_auto_library(NATPMP libnatpmp
+        LIBNAME natpmp
+        TARGET natpmp::natpmp
+        CMAKE_ARGS
+            -DBUILD_SHARED_LIBS=OFF)
+    if(NOT USE_SYSTEM_NATPMP)
+        target_compile_definitions(natpmp::natpmp
+            INTERFACE
+                NATPMP_STATICLIB)
+    endif()
 
-if(WIN32)
-    # https://github.com/miniupnp/miniupnp/pull/304
-    set(TR_MINIUPNPC_LIBNAME libminiupnpc)
-else()
-    set(TR_MINIUPNPC_LIBNAME miniupnpc)
+    if(WIN32)
+        # https://github.com/miniupnp/miniupnp/pull/304
+        set(TR_MINIUPNPC_LIBNAME libminiupnpc)
+    else()
+        set(TR_MINIUPNPC_LIBNAME miniupnpc)
+    endif()
+    tr_add_external_auto_library(MINIUPNPC miniupnpc
+        LIBNAME ${TR_MINIUPNPC_LIBNAME}
+        SOURCE_DIR miniupnp/miniupnpc
+        TARGET miniupnpc::miniupnpc
+        CMAKE_ARGS
+            -DUPNPC_BUILD_STATIC=ON
+            -DUPNPC_BUILD_SHARED=OFF
+            -DUPNPC_BUILD_TESTS=OFF)
+    if(NOT USE_SYSTEM_MINIUPNPC)
+        target_compile_definitions(miniupnpc::miniupnpc
+            INTERFACE
+                MINIUPNP_STATICLIB)
+    endif()
+    unset(TR_MINIUPNPC_LIBNAME)
+
+    tr_add_external_auto_library(DHT dht
+        LIBNAME dht
+        TARGET dht::dht)
+
+    tr_add_external_auto_library(PSL libpsl
+        LIBNAME psl
+        TARGET psl::psl)
 endif()
-tr_add_external_auto_library(MINIUPNPC miniupnpc
-    LIBNAME ${TR_MINIUPNPC_LIBNAME}
-    SOURCE_DIR miniupnp/miniupnpc
-    TARGET miniupnpc::miniupnpc
-    CMAKE_ARGS
-        -DUPNPC_BUILD_STATIC=ON
-        -DUPNPC_BUILD_SHARED=OFF
-        -DUPNPC_BUILD_TESTS=OFF)
-if(NOT USE_SYSTEM_MINIUPNPC)
-    target_compile_definitions(miniupnpc::miniupnpc
-        INTERFACE
-            MINIUPNP_STATICLIB)
-endif()
-unset(TR_MINIUPNPC_LIBNAME)
 
 add_subdirectory(${TR_THIRD_PARTY_SOURCE_DIR}/madler-crcany)
 add_subdirectory(${TR_THIRD_PARTY_SOURCE_DIR}/wildmat)
-
-tr_add_external_auto_library(DHT dht
-    LIBNAME dht
-    TARGET dht::dht)
-
-tr_add_external_auto_library(PSL libpsl
-    LIBNAME psl
-    TARGET psl::psl)
 
 if(ENABLE_UTP)
     # always our libutp fork, which has performance fixes that system copies lack,
