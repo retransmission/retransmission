@@ -349,7 +349,7 @@ jobs:
       # deletes superseded cache entries
       actions: write
     needs: [ what-to-make ]
-    if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
+    if: ${{ needs.what-to-make.outputs.make-tests == 'true' || needs.what-to-make.outputs.make-mac == 'true' }}
     steps:
       - name: Show Configuration
         env:
@@ -397,11 +397,11 @@ jobs:
             -DUSE_SYSTEM_SIGSLOT=OFF `# Not packaged in Homebrew` \
             -DUSE_SYSTEM_SMALL=OFF `# Not packaged in Homebrew`
       - name: Make
-        run: cmake --build obj --config Debug --target all-tests
+        run: cmake --build obj --config Debug --target ${{ needs.what-to-make.outputs.make-tests == 'true' && 'all-tests' || 'macosx-test' }}
       - name: Test with sanitizers
         uses: $/.github/actions/run-tests
         with:
-          build-dir: obj
+          build-dir: ${{ needs.what-to-make.outputs.make-tests == 'true' && 'obj' || 'obj/tests/macosx' }}
           build-config: Debug
           enable-sanitizers: true
       - name: Finalize ccache
