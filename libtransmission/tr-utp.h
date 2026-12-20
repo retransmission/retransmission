@@ -30,6 +30,11 @@ void tr_utp_init(tr_session* session);
 
 void tr_utp_issue_deferred_acks(tr_session* ss);
 
+// Sizes µTP's receive window to what the session's UDP sockets can queue: `udp_rcvbuf` is
+// the smallest SO_RCVBUF that getsockopt() reported for them, 0 if unknown. Without a µTP
+// context yet, changes nothing.
+void tr_utp_set_udp_buffers(tr_session* session, int udp_rcvbuf);
+
 void tr_utp_close(tr_session* session);
 
 #ifdef WITH_UTP

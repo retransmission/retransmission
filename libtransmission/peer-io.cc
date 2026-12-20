@@ -94,7 +94,7 @@ std::shared_ptr<tr_peer_socket> tr_peerIo::utp_factory(
     if (!session.allowsUTP()) {
         return {};
     }
-    return tr_peer_socket_utp::create(socket_address, session.utp_context, session.timerMaker());
+    return tr_peer_socket_utp::create(socket_address, session.utp_context, session.timerMaker(), session.utp_receive_window);
 }
 
 std::shared_ptr<tr_peer_socket> tr_peerIo::tcp_factory(

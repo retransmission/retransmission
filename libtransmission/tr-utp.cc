@@ -29,6 +29,10 @@ void tr_utp_init(tr_session* /*session*/)
 {
 }
 
+void tr_utp_set_udp_buffers(tr_session* /*session*/, int /*udp_rcvbuf*/)
+{
+}
+
 bool tr_utp_packet(
     unsigned char const* /*buf*/,
     size_t /*buflen*/,
@@ -80,7 +84,8 @@ void utp_on_accept(tr_session* const session, UTPSocket* const utp_sock)
     utp_getpeername(utp_sock, from, &fromlen);
 
     if (auto addrport = tr_socket_address::from_sockaddr(reinterpret_cast<struct sockaddr*>(&from_storage)); addrport) {
-        session->addIncoming(tr_peer_socket_utp::create(*addrport, utp_sock, session->timerMaker()));
+        session->addIncoming(
+            tr_peer_socket_utp::create(*addrport, utp_sock, session->timerMaker(), session->utp_receive_window));
     } else {
         tr_logAddWarn("Unknown socket family");
         utp_close(utp_sock);
@@ -177,6 +182,34 @@ void tr_utp_init(tr_session* session)
     session->utp_context = ctx;
     session->utp_timer = session->timerMaker().create(timer_callback, session);
     restart_timer(session);
+
+    if (session->udp_core_) {
+        tr_utp_set_udp_buffers(session, session->udp_core_->receive_buffer());
+    }
+}
+
+void tr_utp_set_udp_buffers(tr_session* session, int const udp_rcvbuf)
+{
+    if (session->utp_context == nullptr) {
+        return;
+    }
+
+    auto const window = tr_peer_socket_utp::socket_window(udp_rcvbuf);
+    if (window == session->utp_receive_window) {
+        return; // the receive window is unchanged: nothing more to set or report
+    }
+
+    session->utp_receive_window = window;
+    if (window < tr_peer_socket_utp::socket_window(0)) {
+        tr_logAddInfo(
+            fmt::format("The UDP receive buffer holds {} bytes, which limits each µTP connection to that window", window));
+#ifdef __linux__
+        // the receive buffer tr-udp.cc asks for, shared by every µTP connection
+        static auto constexpr RecommendedRmemMax = 4 * 1024 * 1024;
+        tr_logAddInfo(
+            fmt::format("For faster µTP downloads, add 'net.core.rmem_max = {}' to /etc/sysctl.conf", RecommendedRmemMax));
+#endif
+    }
 }
 
 // NOLINTNEXTLINE(misc-const-correctness)
