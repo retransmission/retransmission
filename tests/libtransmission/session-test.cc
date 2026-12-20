@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -15,7 +16,9 @@
 #include <initializer_list>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -35,6 +38,11 @@
 #include <netinet/udp.h> // UDP_SEGMENT
 #endif
 
+#include <event2/http.h>
+#include <event2/util.h>
+
+#include <fmt/format.h>
+
 #include <gtest/gtest.h>
 
 #ifdef WITH_UTP
@@ -52,6 +60,7 @@
 #include <libtransmission/log.h>
 #include <libtransmission/macros.h>
 #include <libtransmission/net.h>
+#include <libtransmission/peer-mgr.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/session-id.h>
 #include <libtransmission/session.h>
@@ -63,6 +72,7 @@
 #include <libtransmission/variant.h>
 #include <libtransmission/version.h>
 
+#include "loopback-server.h"
 #include "test-fixtures.h"
 
 using namespace std::literals;
@@ -92,6 +102,18 @@ TEST_F(SessionTest, propertiesApi)
         tr_sessionSetDownloadDir(session, value);
         EXPECT_EQ(value, session->downloadDir());
         EXPECT_EQ(value, tr_sessionGetDownloadDir(session));
+    }
+
+    // bind interface
+
+    {
+        auto constexpr Value = "lo0"sv;
+        EXPECT_EQ(""sv, tr_sessionGetBindInterface(session));
+        tr_sessionSetBindInterface(session, Value);
+        EXPECT_TRUE(waitFor([session, Value] { return tr_sessionGetBindInterface(session) == Value; }, 5s));
+        EXPECT_EQ(Value, tr_sessionGetBindInterface(session));
+        tr_sessionSetBindInterface(session, ""sv);
+        EXPECT_TRUE(waitFor([session] { return tr_sessionGetBindInterface(session).empty(); }, 5s));
     }
 
     // incomplete dir
@@ -671,6 +693,255 @@ TEST_F(SessionTest, startsOnAConfigDirItCannotLock)
     tr_sessionClose(session, 1);
 }
 
+// Sockets use the setting stripped, so whitespace alone changes nothing,
+// and restarting every torrent and socket over it would be wasted.
+TEST_F(SessionTest, bindInterfaceWhitespaceIsNoChange)
+{
+    tr_sessionSetBindInterface(session_, TrBindInterfaceBlocked);
+    EXPECT_TRUE(waitFor([this] { return tr_sessionGetBindInterface(session_) == TrBindInterfaceBlocked; }, 5s));
+
+    auto const old_level = tr_logGetLevel();
+    tr_logSetLevel(TR_LOG_INFO);
+    tr_logSetQueueEnabled(true);
+    tr_logClearQueue();
+
+    // the session logs the "blocked" policy each time the binding changes
+    auto settings = tr_sessionGetSettings(session_);
+    settings.insert_or_assign(TR_KEY_bind_interface, fmt::format(" {} ", TrBindInterfaceBlocked));
+    tr_sessionSet(session_, settings);
+    for (auto const& msg : tr_logGetQueue()) {
+        EXPECT_FALSE(msg.message.contains("binding is 'blocked'"sv)) << msg.message;
+    }
+
+    tr_logSetQueueEnabled(false);
+    tr_logClearQueue();
+    tr_logSetLevel(old_level);
+}
+
+// A new UDP core binds the port the old one held, which macOS refuses while both are open.
+TEST_F(SessionTest, udpCoreSurvivesABindInterfaceChange)
+{
+#ifndef __APPLE__
+    GTEST_SKIP() << "only macOS binds sockets to an interface by name";
+#else
+    auto constexpr Loopback = "lo0"sv;
+
+    if (!is_valid_socket(udpSocket4())) {
+        GTEST_SKIP() << "the session has no IPv4 UDP socket to begin with";
+    }
+
+    tr_sessionSetBindInterface(session_, Loopback);
+    EXPECT_TRUE(waitFor([this, Loopback] { return tr_sessionGetBindInterface(session_) == Loopback; }, 5s));
+
+    EXPECT_TRUE(is_valid_socket(udpSocket4()));
+#endif
+}
+
+// "blocked" refuses every fetch made after the swap, so a tracker hears
+// "stopped" only if it went out on the binding the torrent started on.
+// More tiers than one announcer upkeep sends prove none of them wait for it.
+TEST_F(SessionTest, interfaceChangeSendsStoppedOnTheOldBinding)
+{
+    static auto constexpr NumTiers = 21U;
+
+    auto tracker = LoopbackServer::create();
+    if (!tracker) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+
+    // Tiers that sent each event, by announce path. A tier can be heard twice:
+    // newer curl sends its IPv6 announce to an IPv4 literal over IPv4.
+    auto const mutex = std::make_shared<std::mutex>();
+    auto const started = std::make_shared<std::set<std::string, std::less<>>>();
+    auto const stopped = std::make_shared<std::set<std::string, std::less<>>>();
+    tracker->setHandler([mutex, started, stopped](evhttp_request* req) {
+        auto const uri = std::string_view{ evhttp_request_get_uri(req) };
+        auto const path = std::string{ uri.substr(0, uri.find('?')) };
+        auto const lock = std::scoped_lock{ *mutex };
+        if (uri.contains("event=started"sv)) {
+            started->insert(path);
+        } else if (uri.contains("event=stopped"sv)) {
+            stopped->insert(path);
+        }
+        LoopbackServer::reply(req, HTTP_OK, "OK", "d8:intervali1800e5:peers0:e"sv);
+    });
+    auto const n_tiers = [mutex](auto const& tiers) {
+        auto const lock = std::scoped_lock{ *mutex };
+        return std::size(*tiers);
+    };
+
+    auto trackers = std::string{};
+    for (size_t i = 0U; i < NumTiers; ++i) {
+        trackers += tracker->url(fmt::format("/{:d}/announce", i));
+        trackers += "\n\n";
+    }
+
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    ASSERT_TRUE(tr_torrentSetTrackerList(tor, trackers));
+    tr_torrentStartNow(tor);
+    ASSERT_TRUE(waitFor([&n_tiers, started] { return n_tiers(started) == NumTiers; }, 10s)) << n_tiers(started);
+
+    // A tier still awaiting its "started" reply holds its "stopped" until the
+    // reply arrives, which would be after the swap.
+    auto const all_announced = [tor] {
+        for (size_t i = 0U, n = tr_announcerTrackerCount(tor); i < n; ++i) {
+            if (auto const view = tr_announcerTracker(tor, i);
+                view.announceState == TR_TRACKER_ACTIVE || !view.lastAnnounceSucceeded) {
+                return false;
+            }
+        }
+        return true;
+    };
+    ASSERT_TRUE(waitFor([this, &all_announced] { return blockingRunInSessionThread(all_announced); }, 10s));
+
+    tr_sessionSetBindInterface(session_, "blocked"sv);
+    EXPECT_TRUE(waitFor([&n_tiers, stopped] { return n_tiers(stopped) == NumTiers; }, 10s)) << n_tiers(stopped);
+    EXPECT_TRUE(blockingRunInSessionThread([tor] { return tor->is_running(); }));
+}
+
+// The flushed "stopped" reports the session's traffic, so the "started" on the
+// new binding begins a new count.
+TEST_F(SessionTest, interfaceChangeRestartsTrafficCounts)
+{
+#ifndef __APPLE__
+    GTEST_SKIP() << "only macOS binds sockets to an interface by name";
+#else
+    static auto constexpr Uploaded = uint32_t{ 12345U };
+
+    auto tracker = LoopbackServer::create();
+    if (!tracker) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+
+    auto const mutex = std::make_shared<std::mutex>();
+    auto const announces = std::make_shared<std::vector<std::string>>();
+    tracker->setHandler([mutex, announces](evhttp_request* req) {
+        if (auto uri = std::string{ evhttp_request_get_uri(req) }; uri.starts_with("/announce"sv)) {
+            auto const lock = std::scoped_lock{ *mutex };
+            announces->emplace_back(std::move(uri));
+        }
+        LoopbackServer::reply(req, HTTP_OK, "OK", "d8:intervali1800e5:peers0:e"sv);
+    });
+    // the first "stopped", and the first "started" after it
+    auto const restart_announces = [mutex, announces] -> std::optional<std::pair<std::string, std::string>> {
+        auto const lock = std::scoped_lock{ *mutex };
+        auto const stopped = std::ranges::find_if(*announces, [](auto const& uri) { return uri.contains("event=stopped"sv); });
+        auto const started = std::find_if(stopped, std::end(*announces), [](auto const& uri) {
+            return uri.contains("event=started"sv);
+        });
+        if (started == std::end(*announces)) {
+            return {};
+        }
+        return std::pair{ *stopped, *started };
+    };
+
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    ASSERT_TRUE(tr_torrentSetTrackerList(tor, tracker->url("/announce")));
+    tr_torrentStartNow(tor);
+    ASSERT_TRUE(waitFor(
+        [mutex, announces] {
+            auto const lock = std::scoped_lock{ *mutex };
+            return !std::empty(*announces);
+        },
+        10s));
+    blockingRunInSessionThread([tor] { tr_announcerAddBytes(tor, TR_ANN_UP, Uploaded); });
+
+    tr_sessionSetBindInterface(session_, "lo0"sv);
+    ASSERT_TRUE(waitFor([&restart_announces] { return restart_announces().has_value(); }, 10s));
+
+    auto const [stopped, started] = *restart_announces();
+    EXPECT_TRUE(stopped.contains(fmt::format("uploaded={:d}&", Uploaded))) << stopped;
+    EXPECT_TRUE(started.contains("uploaded=0&"sv)) << started;
+#endif
+}
+
+// A "blocked" binding refuses the DHT's sockets, but not the resolver its bootstrap uses.
+TEST_F(SessionTest, hasNoDhtWhileBlocked)
+{
+    tr_sessionSetBindInterface(session_, "blocked"sv);
+    tr_sessionSetDHTEnabled(session_, true);
+    EXPECT_FALSE(hasDht());
+
+    tr_sessionSetBindInterface(session_, ""sv);
+    EXPECT_TRUE(waitFor([this] { return hasDht(); }, 5s));
+
+    tr_sessionSetDHTEnabled(session_, false);
+}
+
+// A dial the binding refuses must not count against the peer,
+// so a known peer is dialed as soon as the binding works again.
+TEST_F(SessionTest, dialsKnownPeersRightAfterBlocked)
+{
+    // a peer that accepts connections but never answers a handshake
+    struct Listener {
+        Listener()
+            : sock{ socket(AF_INET, SOCK_STREAM, 0) }
+        {
+        }
+
+        Listener(Listener const&) = delete;
+        Listener(Listener&&) = delete;
+        Listener& operator=(Listener const&) = delete;
+        Listener& operator=(Listener&&) = delete;
+
+        ~Listener()
+        {
+            if (is_valid_socket(sock)) {
+                tr_net_close_socket(sock);
+            }
+        }
+
+        // true if a dial was waiting to be accepted
+        [[nodiscard]] bool wasDialed() const
+        {
+            auto const peer = accept(sock, nullptr, nullptr);
+            if (!is_valid_socket(peer)) {
+                return false;
+            }
+            tr_net_close_socket(peer);
+            return true;
+        }
+
+        tr_socket_t const sock;
+    };
+
+    auto const listener = Listener{};
+    auto sin = sockaddr_in{};
+    sin.sin_family = AF_INET;
+    sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    auto sinlen = socklen_t{ sizeof(sin) };
+    if (!is_valid_socket(listener.sock) || bind(listener.sock, reinterpret_cast<sockaddr*>(&sin), sinlen) != 0 ||
+        listen(listener.sock, 8) != 0 || getsockname(listener.sock, reinterpret_cast<sockaddr*>(&sin), &sinlen) != 0) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+    ASSERT_EQ(0, evutil_make_socket_nonblocking(listener.sock));
+    auto const peer = tr_socket_address::from_sockaddr(reinterpret_cast<sockaddr*>(&sin));
+    ASSERT_TRUE(peer);
+
+    // the listener answers TCP dials only
+    tr_sessionSetUTPEnabled(session_, false);
+    tr_sessionSetBindInterface(session_, "blocked"sv);
+    blockingRunInSessionThread([] {}); // the settings above apply before zeroTorrentInit() reads them
+
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    ASSERT_NE(nullptr, tor);
+    tr_torrentStartNow(tor);
+    // only a local source may name a loopback peer
+    EXPECT_EQ(1U, blockingRunInSessionThread([tor, &peer] {
+                  auto const pex = tr_pex{ *peer };
+                  return tr_peerMgrAddPex(tor, TR_PEER_FROM_LPD, std::span{ &pex, 1U });
+              }));
+
+    // let several reconnect pulses go by with the peer as a candidate
+    ASSERT_TRUE(blockingRunInSessionThread([tor] { return tor->is_running(); }));
+    EXPECT_FALSE(waitFor([&listener] { return listener.wasDialed(); }, 3s));
+
+    tr_sessionSetBindInterface(session_, ""sv);
+    EXPECT_TRUE(waitFor([&listener] { return listener.wasDialed(); }, 5s));
+}
+
 TEST_F(SessionTest, statsRatioHasNoDataUntilBytesMove)
 {
     auto const stats = tr_sessionGetStats(session_);
@@ -897,6 +1168,10 @@ public:
     [[nodiscard]] bool is_idle() const noexcept override
     {
         return true;
+    }
+
+    void reset_connections() noexcept override
+    {
     }
 
 private:
