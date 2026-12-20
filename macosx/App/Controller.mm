@@ -43,6 +43,7 @@
 #import "AddMagnetWindowController.h"
 #import "MessageWindowController.h"
 #import "GlobalOptionsPopoverViewController.h"
+#import "MainToolbarController.h"
 #import "StatusBarController.h"
 #import "FilterBarController.h"
 #import "FileRenameSheetController.h"
@@ -62,24 +63,6 @@
 #import "NSMenuAdditions.h"
 #import "TorrentMainWindow.h"
 #import "TorrentMainView.h"
-
-typedef NSString* ToolbarItemIdentifier NS_TYPED_EXTENSIBLE_ENUM;
-
-static ToolbarItemIdentifier const ToolbarItemIdentifierCreate = @"Toolbar Create";
-static ToolbarItemIdentifier const ToolbarItemIdentifierOpenFile = @"Toolbar Open";
-static ToolbarItemIdentifier const ToolbarItemIdentifierOpenWeb = @"Toolbar Open Web";
-static ToolbarItemIdentifier const ToolbarItemIdentifierRemove = @"Toolbar Remove";
-static ToolbarItemIdentifier const ToolbarItemIdentifierInfo = @"Toolbar Info";
-static ToolbarItemIdentifier const ToolbarItemIdentifierPauseResumeAll = @"Toolbar Pause / Resume All";
-static ToolbarItemIdentifier const ToolbarItemIdentifierPauseResumeSelected = @"Toolbar Pause / Resume Selected";
-static ToolbarItemIdentifier const ToolbarItemIdentifierFilter = @"Toolbar Toggle Filter";
-static ToolbarItemIdentifier const ToolbarItemIdentifierQuickLook = @"Toolbar QuickLook";
-static ToolbarItemIdentifier const ToolbarItemIdentifierShare = @"Toolbar Share";
-
-typedef NS_ENUM(NSUInteger, ToolbarGroupTag) { //
-    ToolbarGroupTagPause = 0,
-    ToolbarGroupTagResume = 1
-};
 
 typedef NSString* SortType NS_TYPED_EXTENSIBLE_ENUM;
 
@@ -264,7 +247,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
     return settings;
 }
 
-@interface Controller ()<AutoImportControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSSharingServicePickerToolbarItemDelegate, NSToolbarDelegate, NSToolbarItemValidation, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, QLPreviewPanelDataSource, QLPreviewPanelDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate>
+@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, QLPreviewPanelDataSource, QLPreviewPanelDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate>
 
 @property(nonatomic) NSLayoutConstraint* fMinHeightConstraint;
 @property(nonatomic) TorrentMainWindow* fWindow;
@@ -282,7 +265,6 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic, readonly) NSMutableArray<Torrent*>* fTorrents;
 @property(nonatomic, readonly) NSMutableArray* fDisplayedTorrents;
 @property(nonatomic, readonly) NSMutableDictionary<NSString*, Torrent*>* fTorrentHashes;
-@property(nonatomic, readonly) NSArray<Torrent*>* selectedTorrents;
 
 @property(nonatomic, readonly) InfoWindowController* fInfoController;
 @property(nonatomic) MessageWindowController* fMessageController;
@@ -298,6 +280,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic) NSTimer* fTimer;
 @property(nonatomic) BOOL fTimerStatsPending;
 
+@property(nonatomic) MainToolbarController* fToolbarController;
 @property(nonatomic) StatusBarController* fStatusBar;
 
 @property(nonatomic) FilterBarController* fFilterBar;
@@ -788,13 +771,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)configureMainWindowLayout
 {
-    NSToolbar* toolbar = [[NSToolbar alloc] initWithIdentifier:@"TRMainToolbar"];
-    toolbar.delegate = self;
-    toolbar.allowsUserCustomization = YES;
-    toolbar.autosavesConfiguration = YES;
-    toolbar.displayMode = NSToolbarDisplayModeIconOnly;
-    self.fWindow.toolbar = toolbar;
-
+    self.fToolbarController = [[MainToolbarController alloc] initWithDelegate:self];
+    self.fWindow.toolbar = self.fToolbarController.toolbar;
     self.fWindow.toolbarStyle = NSWindowToolbarStyleUnified;
     self.fWindow.titleVisibility = NSWindowTitleHidden;
 
@@ -2220,7 +2198,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         }
     }
 
-    [self.fWindow.toolbar validateVisibleItems];
+    [self.fToolbarController validate];
 }
 
 - (void)resetInfo
@@ -2360,7 +2338,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 {
     [self requestStats:^{
         [self applyFilter];
-        [self.fWindow.toolbar validateVisibleItems];
+        [self.fToolbarController validate];
         [self updateTorrentHistory];
     }];
 }
@@ -3508,7 +3486,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 - (void)torrentTableViewSelectionDidChange:(NSNotification*)notification
 {
     [self resetInfo];
-    [self.fWindow.toolbar validateVisibleItems];
+    [self.fToolbarController validate];
 }
 
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)info
@@ -3692,7 +3670,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 - (void)endPreviewPanelControl:(QLPreviewPanel*)panel
 {
     self.fPreviewPanel = nil;
-    [self.fWindow.toolbar validateVisibleItems];
+    [self.fToolbarController validate];
 }
 
 - (NSArray<Torrent*>*)quickLookableTorrents
@@ -3828,322 +3806,39 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     return self.selectedTorrentFileURLs;
 }
 
-#pragma mark - Toolbar
+#pragma mark - MainToolbarControllerDelegate
 
-- (NSToolbarItem*)toolbarItemWithIdentifier:(NSString*)identifier
+- (NSArray<Torrent*>*)mainToolbarAllTorrents
 {
-    NSToolbarItem* item = [[NSToolbarItem alloc] initWithItemIdentifier:identifier];
-    return item;
+    return self.fTorrents;
 }
 
-- (NSImage*)toolbarSymbol:(NSString*)symbolName active:(BOOL)active
+- (BOOL)mainToolbarHasSelection
 {
-    NSImage* img = [NSImage imageWithSystemSymbolName:symbolName accessibilityDescription:nil];
-    if (active) {
-        NSImageSymbolConfiguration* config = [NSImageSymbolConfiguration configurationWithHierarchicalColor:[NSColor controlAccentColor]];
-        return [img imageWithSymbolConfiguration:config];
-    }
-    return img;
+    return self.fTableView.numberOfSelectedRows > 0;
 }
 
-- (NSToolbarItem*)toolbar:(NSToolbar*)toolbar itemForItemIdentifier:(NSString*)ident willBeInsertedIntoToolbar:(BOOL)flag
+- (BOOL)mainToolbarInfoVisible
 {
-    if ([ident isEqualToString:ToolbarItemIdentifierCreate]) {
-        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
-
-        item.label = NSLocalizedString(@"Create", "Create toolbar item -> label");
-        item.paletteLabel = NSLocalizedString(@"Create Torrent File", "Create toolbar item -> palette label");
-        item.toolTip = NSLocalizedString(@"Create a new torrent", "Create toolbar item -> tooltip");
-        item.image = [NSImage imageWithSystemSymbolName:@"doc.badge.plus" accessibilityDescription:nil];
-        item.target = self;
-        item.action = @selector(createFile:);
-        item.autovalidates = NO;
-
-        return item;
-    } else if ([ident isEqualToString:ToolbarItemIdentifierOpenFile]) {
-        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
-
-        item.label = NSLocalizedString(@"Open", "Open toolbar item -> label");
-        item.paletteLabel = NSLocalizedString(@"Open Torrent Files", "Open toolbar item -> palette label");
-        item.toolTip = NSLocalizedString(@"Open a torrent", "Open toolbar item -> tooltip");
-        item.image = [NSImage imageWithSystemSymbolName:@"folder" accessibilityDescription:nil];
-        item.target = self;
-        item.action = @selector(openShowSheet:);
-        item.autovalidates = NO;
-
-        return item;
-    } else if ([ident isEqualToString:ToolbarItemIdentifierOpenWeb]) {
-        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
-
-        item.label = NSLocalizedString(@"Open URL", "Open address toolbar item -> label");
-        item.paletteLabel = NSLocalizedString(@"Open URL", "Open address toolbar item -> palette label");
-        item.toolTip = NSLocalizedString(@"Open torrent from URL", "Open address toolbar item -> tooltip");
-        item.image = [NSImage imageWithSystemSymbolName:@"globe" accessibilityDescription:nil];
-        item.target = self;
-        item.action = @selector(openURLShowSheet:);
-        item.autovalidates = NO;
-
-        return item;
-    } else if ([ident isEqualToString:ToolbarItemIdentifierRemove]) {
-        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
-
-        item.label = NSLocalizedString(@"Remove", "Remove toolbar item -> label");
-        item.paletteLabel = NSLocalizedString(@"Remove Selected", "Remove toolbar item -> palette label");
-        item.toolTip = NSLocalizedString(@"Remove torrent", "Remove toolbar item -> tooltip");
-        item.image = [NSImage imageWithSystemSymbolName:@"nosign" accessibilityDescription:nil];
-        item.target = self;
-        item.action = @selector(removeNoDelete:);
-        item.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
-
-        return item;
-    } else if ([ident isEqualToString:ToolbarItemIdentifierInfo]) {
-        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
-
-        item.label = NSLocalizedString(@"Inspector", "Inspector toolbar item -> label");
-        item.paletteLabel = NSLocalizedString(@"Inspector", "Inspector toolbar item -> palette label");
-        item.toolTip = NSLocalizedString(@"Toggle the torrent inspector", "Inspector toolbar item -> tooltip");
-        item.image = [NSImage imageWithSystemSymbolName:@"info.circle" accessibilityDescription:nil];
-        item.target = self;
-        item.action = @selector(showInfo:);
-
-        return item;
-    } else if ([ident isEqualToString:ToolbarItemIdentifierPauseResumeAll]) {
-        NSArray* images = @[
-            [NSImage imageWithSystemSymbolName:@"pause.circle.fill" accessibilityDescription:nil],
-            [NSImage imageWithSystemSymbolName:@"arrow.clockwise.circle.fill" accessibilityDescription:nil]
-        ];
-
-        NSArray* labels = @[
-            NSLocalizedString(@"Pause all torrents", "All toolbar item -> segment label"),
-            NSLocalizedString(@"Start all torrents", "All toolbar item -> segment label")
-        ];
-
-        NSToolbarItemGroup* groupItem = [NSToolbarItemGroup groupWithItemIdentifier:ident images:images
-                                                                      selectionMode:NSToolbarItemGroupSelectionModeMomentary
-                                                                             labels:labels
-                                                                             target:self
-                                                                             action:@selector(allToolbarClicked:)];
-
-        groupItem.controlRepresentation = NSToolbarItemGroupControlRepresentationExpanded;
-
-        groupItem.label = NSLocalizedString(@"Apply All", "All toolbar item -> label");
-        groupItem.paletteLabel = NSLocalizedString(@"Pause / Resume All", "All toolbar item -> palette label");
-        groupItem.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
-        groupItem.subitems[ToolbarGroupTagPause].autovalidates = NO;
-        groupItem.subitems[ToolbarGroupTagResume].autovalidates = NO;
-        groupItem.subitems[ToolbarGroupTagPause].toolTip = labels[ToolbarGroupTagPause];
-        groupItem.subitems[ToolbarGroupTagResume].toolTip = labels[ToolbarGroupTagResume];
-
-        return groupItem;
-    } else if ([ident isEqualToString:ToolbarItemIdentifierPauseResumeSelected]) {
-        NSArray* images = @[
-            [NSImage imageWithSystemSymbolName:@"pause" accessibilityDescription:nil],
-            [NSImage imageWithSystemSymbolName:@"arrow.clockwise" accessibilityDescription:nil]
-        ];
-
-        NSArray* labels = @[
-            NSLocalizedString(@"Pause torrent", "Selected toolbar item -> segment label"),
-            NSLocalizedString(@"Start torrent", "Selected toolbar item -> segment label")
-        ];
-
-        NSToolbarItemGroup* groupItem = [NSToolbarItemGroup groupWithItemIdentifier:ident images:images
-                                                                      selectionMode:NSToolbarItemGroupSelectionModeMomentary
-                                                                             labels:labels
-                                                                             target:self
-                                                                             action:@selector(selectedToolbarClicked:)];
-
-        groupItem.controlRepresentation = NSToolbarItemGroupControlRepresentationExpanded;
-
-        groupItem.label = NSLocalizedString(@"Apply Selected", "Selected toolbar item -> label");
-        groupItem.paletteLabel = NSLocalizedString(@"Pause / Resume Selected", "Selected toolbar item -> palette label");
-        groupItem.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
-        groupItem.subitems[ToolbarGroupTagPause].autovalidates = NO;
-        groupItem.subitems[ToolbarGroupTagResume].autovalidates = NO;
-        groupItem.subitems[ToolbarGroupTagPause].toolTip = labels[ToolbarGroupTagPause];
-        groupItem.subitems[ToolbarGroupTagResume].toolTip = labels[ToolbarGroupTagResume];
-
-        return groupItem;
-    } else if ([ident isEqualToString:ToolbarItemIdentifierFilter]) {
-        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
-
-        item.label = NSLocalizedString(@"Filter", "Filter toolbar item -> label");
-        item.paletteLabel = NSLocalizedString(@"Toggle Filter", "Filter toolbar item -> palette label");
-        item.toolTip = NSLocalizedString(@"Toggle the filter bar", "Filter toolbar item -> tooltip");
-        item.image = [NSImage imageWithSystemSymbolName:@"magnifyingglass" accessibilityDescription:nil];
-        item.target = self;
-        item.action = @selector(toggleFilterBar:);
-
-        return item;
-    } else if ([ident isEqualToString:ToolbarItemIdentifierQuickLook]) {
-        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
-
-        item.label = NSLocalizedString(@"Quick Look", "QuickLook toolbar item -> label");
-        item.paletteLabel = NSLocalizedString(@"Quick Look", "QuickLook toolbar item -> palette label");
-        item.toolTip = NSLocalizedString(@"Quick Look", "QuickLook toolbar item -> tooltip");
-        item.image = [NSImage imageWithSystemSymbolName:@"eye" accessibilityDescription:nil];
-        item.target = self;
-        item.action = @selector(toggleQuickLook:);
-        item.visibilityPriority = NSToolbarItemVisibilityPriorityLow;
-
-        return item;
-    } else if ([ident isEqualToString:ToolbarItemIdentifierShare]) {
-        NSSharingServicePickerToolbarItem* item = [[NSSharingServicePickerToolbarItem alloc] initWithItemIdentifier:ident];
-
-        item.delegate = self;
-
-        item.label = NSLocalizedString(@"Share", "Share toolbar item -> label");
-        item.paletteLabel = NSLocalizedString(@"Share", "Share toolbar item -> palette label");
-        item.toolTip = NSLocalizedString(@"Share torrent file", "Share toolbar item -> tooltip");
-        item.visibilityPriority = NSToolbarItemVisibilityPriorityLow;
-
-        return item;
-    } else {
-        return nil;
-    }
+    return self.fInfoController.window.visible;
 }
 
-- (void)allToolbarClicked:(NSToolbarItemGroup*)sender
+- (BOOL)mainToolbarFilterBarVisible
 {
-    NSInteger segment = sender.selectedIndex;
-    switch (segment) {
-    case ToolbarGroupTagPause:
-        [self stopAllTorrents:sender];
-        break;
-    case ToolbarGroupTagResume:
-        [self resumeAllTorrents:sender];
-        break;
-    }
+    return !(self.fFilterBar == nil || self.fFilterBar.isHidden);
 }
 
-- (void)selectedToolbarClicked:(NSToolbarItemGroup*)sender
+- (BOOL)mainToolbarQuickLookVisible
 {
-    NSInteger segment = sender.selectedIndex;
-    switch (segment) {
-    case ToolbarGroupTagPause:
-        [self stopSelectedTorrents:sender];
-        break;
-    case ToolbarGroupTagResume:
-        [self resumeSelectedTorrents:sender];
-        break;
-    }
-}
-
-- (NSArray*)toolbarAllowedItemIdentifiers:(NSToolbar*)toolbar
-{
-    return @[
-        ToolbarItemIdentifierCreate,
-        ToolbarItemIdentifierOpenFile,
-        ToolbarItemIdentifierOpenWeb,
-        ToolbarItemIdentifierRemove,
-        ToolbarItemIdentifierPauseResumeSelected,
-        ToolbarItemIdentifierPauseResumeAll,
-        ToolbarItemIdentifierShare,
-        ToolbarItemIdentifierQuickLook,
-        ToolbarItemIdentifierFilter,
-        ToolbarItemIdentifierInfo,
-        NSToolbarSpaceItemIdentifier,
-        NSToolbarFlexibleSpaceItemIdentifier
-    ];
-}
-
-- (NSArray*)toolbarDefaultItemIdentifiers:(NSToolbar*)toolbar
-{
-    return @[
-        ToolbarItemIdentifierCreate,
-        ToolbarItemIdentifierOpenFile,
-        ToolbarItemIdentifierRemove,
-        NSToolbarSpaceItemIdentifier,
-        ToolbarItemIdentifierPauseResumeAll,
-        NSToolbarFlexibleSpaceItemIdentifier,
-        ToolbarItemIdentifierShare,
-        ToolbarItemIdentifierQuickLook,
-        ToolbarItemIdentifierFilter,
-        ToolbarItemIdentifierInfo,
-    ];
+    return self.fPreviewPanel != nil;
 }
 
 - (BOOL)validateToolbarItem:(NSToolbarItem*)toolbarItem
 {
-    NSString* ident = toolbarItem.itemIdentifier;
-
-    //enable remove item
-    if ([ident isEqualToString:ToolbarItemIdentifierRemove]) {
-        return self.fTableView.numberOfSelectedRows > 0;
-    }
-
-    // enable all torrents pause/resume segment
-    if ([ident isEqualToString:ToolbarItemIdentifierPauseResumeAll]) {
-        NSToolbarItemGroup* group = (NSToolbarItemGroup*)toolbarItem;
-
-        BOOL canPauseAll = NO;
-        for (Torrent* torrent in self.fTorrents) {
-            if (torrent.active || torrent.waitingToStart) {
-                canPauseAll = YES;
-                break;
-            }
-        }
-
-        BOOL canResumeAll = NO;
-        for (Torrent* torrent in self.fTorrents) {
-            if (!torrent.active && !torrent.waitingToStart && !torrent.finishedSeeding) {
-                canResumeAll = YES;
-                break;
-            }
-        }
-
-        group.subitems[ToolbarGroupTagPause].enabled = canPauseAll;
-        group.subitems[ToolbarGroupTagResume].enabled = canResumeAll;
-
-        return canPauseAll || canResumeAll;
-    }
-
-    // enable selected torrents pause/resume segment
-    if ([ident isEqualToString:ToolbarItemIdentifierPauseResumeSelected]) {
-        NSToolbarItemGroup* group = (NSToolbarItemGroup*)toolbarItem;
-
-        BOOL canPauseSelected = NO;
-        for (Torrent* torrent in self.fTableView.selectedTorrents) {
-            if (torrent.active || torrent.waitingToStart) {
-                canPauseSelected = YES;
-                break;
-            }
-        }
-
-        BOOL canResumeSelected = NO;
-        for (Torrent* torrent in self.fTableView.selectedTorrents) {
-            if (!torrent.active && !torrent.waitingToStart) {
-                canResumeSelected = YES;
-                break;
-            }
-        }
-
-        group.subitems[ToolbarGroupTagPause].enabled = canPauseSelected;
-        group.subitems[ToolbarGroupTagResume].enabled = canResumeSelected;
-
-        return canPauseSelected || canResumeSelected;
-    }
-
-    //set info item
-    if ([ident isEqualToString:ToolbarItemIdentifierInfo]) {
-        toolbarItem.image = [self toolbarSymbol:@"info.circle" active:self.fInfoController.window.visible];
-        return YES;
-    }
-
-    //set filter item
-    if ([ident isEqualToString:ToolbarItemIdentifierFilter]) {
-        BOOL shown = !(self.fFilterBar == nil || self.fFilterBar.isHidden);
-        toolbarItem.image = [self toolbarSymbol:@"magnifyingglass" active:shown];
-        return YES;
-    }
-
-    //set quick look item
-    if ([ident isEqualToString:ToolbarItemIdentifierQuickLook]) {
-        toolbarItem.image = [self toolbarSymbol:@"eye" active:(self.fPreviewPanel != nil)];
-        return self.fTableView.numberOfSelectedRows > 0;
-    }
-
-    return YES;
+    return [self.fToolbarController validateToolbarItem:toolbarItem];
 }
+
+#pragma mark - NSMenuItemValidation
 
 - (BOOL)validateMenuItem:(NSMenuItem*)menuItem
 {
