@@ -41,12 +41,18 @@ public:
         [[nodiscard]] virtual tr_block_span_t block_span(tr_piece_index_t piece) const = 0;
         [[nodiscard]] virtual tr_piece_index_t piece_count() const = 0;
         [[nodiscard]] virtual tr_priority_t priority(tr_piece_index_t piece) const = 0;
+        // Blocks requested from any peer and not yet answered.
+        [[nodiscard]] virtual tr_bitfield active_requests() const = 0;
         virtual ~Mediator() = default;
     };
 
 private:
     struct Candidate {
-        Candidate(tr_piece_index_t piece_in, tr_piece_index_t salt_in, Mediator const* mediator);
+        Candidate(
+            tr_piece_index_t piece_in,
+            tr_piece_index_t salt_in,
+            Mediator const* mediator,
+            tr_bitfield const& active_requests);
 
         // Orders candidates from least wanted to most wanted.
         [[nodiscard]] constexpr auto operator<=>(Candidate const& that) const noexcept

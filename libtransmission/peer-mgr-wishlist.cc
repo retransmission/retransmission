@@ -43,7 +43,11 @@ namespace
 }
 } // namespace
 
-Wishlist::Candidate::Candidate(tr_piece_index_t piece_in, tr_piece_index_t salt_in, Mediator const* mediator)
+Wishlist::Candidate::Candidate(
+    tr_piece_index_t const piece_in,
+    tr_piece_index_t const salt_in,
+    Mediator const* const mediator,
+    tr_bitfield const& active_requests)
     : piece{ piece_in }
     , block_span{ mediator->block_span(piece_in) }
     , raw_block_span{ block_span }
@@ -52,9 +56,11 @@ Wishlist::Candidate::Candidate(tr_piece_index_t piece_in, tr_piece_index_t salt_
     , salt{ salt_in }
     , is_sequential{ mediator->is_sequential_download() }
 {
+    // A piece that stops being wanted keeps its requests in flight,
+    // so its blocks may already be requested when it is wanted again.
     unrequested.reserve(block_span.end - block_span.begin);
     for (auto [begin, i] = block_span; i > begin; --i) {
-        if (auto const block = i - 1U; !mediator->client_has_block(block)) {
+        if (auto const block = i - 1U; !mediator->client_has_block(block) && !active_requests.test(block)) {
             unrequested.insert(block);
         }
     }
@@ -99,11 +105,14 @@ std::vector<tr_block_span_t> Wishlist::next(
 
 void Wishlist::on_got_bad_piece(tr_piece_index_t const piece)
 {
+    // offer every block again: each was received for the hash check
+    auto const no_requests = tr_bitfield{ 0U };
+
     auto iter = find_by_piece(piece);
     if (auto const salt = get_salt(piece); iter != std::end(candidates_)) {
-        *iter = { piece, salt, &mediator_ };
+        *iter = { piece, salt, &mediator_, no_requests };
     } else {
-        iter = candidates_.emplace(iter, piece, salt, &mediator_);
+        iter = candidates_.emplace(iter, piece, salt, &mediator_, no_requests);
     }
 
     if (piece > 0U) {
@@ -174,6 +183,7 @@ void Wishlist::candidate_list_upkeep()
 
     auto n_old_c = std::size(candidates_);
     auto const n_pieces = mediator_.piece_count();
+    auto const active_requests = mediator_.active_requests();
     candidates_.reserve(n_pieces);
 
     std::ranges::sort(candidates_, [](auto const& lhs, auto const& rhs) { return lhs.piece < rhs.piece; });
@@ -201,7 +211,7 @@ void Wishlist::candidate_list_upkeep()
                 prev = &candidate;
             } else {
                 auto const salt = get_salt(piece);
-                auto& candidate = candidates_.emplace_back(piece, salt, &mediator_);
+                auto& candidate = candidates_.emplace_back(piece, salt, &mediator_, active_requests);
 
                 if (auto& begin = candidate.block_span.begin; prev != nullptr) {
                     // Shrink the block span of this candidate if the previous candidate
