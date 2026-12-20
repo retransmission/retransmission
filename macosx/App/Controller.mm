@@ -2567,42 +2567,11 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     [history writeToFile:historyFile atomically:YES];
 }
 
-- (void)setSort:(id)sender
+- (void)setSort:(NSMenuItem*)sender
 {
-    SortType sortType;
-    NSMenuItem* senderMenuItem = sender;
-    switch (senderMenuItem.tag) {
-    case SortTagOrder:
-        sortType = SortTypeOrder;
+    SortType const sortType = sender.identifier;
+    if ([sortType isEqualToString:SortTypeOrder]) {
         [self.fDefaults setBool:NO forKey:@"SortReverse"];
-        break;
-    case SortTagDate:
-        sortType = SortTypeDate;
-        break;
-    case SortTagName:
-        sortType = SortTypeName;
-        break;
-    case SortTagProgress:
-        sortType = SortTypeProgress;
-        break;
-    case SortTagState:
-        sortType = SortTypeState;
-        break;
-    case SortTagTracker:
-        sortType = SortTypeTracker;
-        break;
-    case SortTagActivity:
-        sortType = SortTypeActivity;
-        break;
-    case SortTagSize:
-        sortType = SortTypeSize;
-        break;
-    case SortTagETA:
-        sortType = SortTypeETA;
-        break;
-    default:
-        NSAssert1(NO, @"Unknown sort tag received: %ld", senderMenuItem.tag);
-        return;
     }
 
     [self.fDefaults setObject:sortType forKey:@"Sort"];
@@ -3709,41 +3678,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     //enable sort options
     if (action == @selector(setSort:)) {
-        SortType sortType;
-        switch (menuItem.tag) {
-        case SortTagOrder:
-            sortType = SortTypeOrder;
-            break;
-        case SortTagDate:
-            sortType = SortTypeDate;
-            break;
-        case SortTagName:
-            sortType = SortTypeName;
-            break;
-        case SortTagProgress:
-            sortType = SortTypeProgress;
-            break;
-        case SortTagState:
-            sortType = SortTypeState;
-            break;
-        case SortTagTracker:
-            sortType = SortTypeTracker;
-            break;
-        case SortTagActivity:
-            sortType = SortTypeActivity;
-            break;
-        case SortTagSize:
-            sortType = SortTypeSize;
-            break;
-        case SortTagETA:
-            sortType = SortTypeETA;
-            break;
-        default:
-            NSAssert1(NO, @"Unknown sort tag received: %ld", [menuItem tag]);
-            sortType = SortTypeOrder;
-        }
-
-        menuItem.state = [sortType isEqualToString:[self.fDefaults stringForKey:@"Sort"]] ? NSControlStateValueOn : NSControlStateValueOff;
+        BOOL const selected = [menuItem.identifier isEqualToString:[self.fDefaults stringForKey:@"Sort"]];
+        menuItem.state = selected ? NSControlStateValueOn : NSControlStateValueOff;
         return self.fWindow.visible;
     }
 
