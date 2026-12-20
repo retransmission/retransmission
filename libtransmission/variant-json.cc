@@ -179,15 +179,20 @@ std::optional<tr_variant> tr_variant_serde::parse_json(std::string_view input)
         nullptr,
         &err);
     if (doc == nullptr) {
-        error_.set(
-            EILSEQ,
-            fmt::format(
-                fmt::runtime(_("Couldn't parse JSON at position {position} '{text}': {error} ({error_code})")),
-                fmt::arg("position", err.pos),
-                fmt::arg("text", input.substr(err.pos, 16U)),
-                fmt::arg("error", err.msg),
-                fmt::arg("error_code", err.code)));
-        end_ = input.data() + err.pos;
+        if (err.code == YYJSON_READ_ERROR_EMPTY_CONTENT) {
+            error_.set(EINVAL, "No content"s);
+            end_ = input.data() + input.size();
+        } else {
+            error_.set(
+                EILSEQ,
+                fmt::format(
+                    fmt::runtime(_("Couldn't parse JSON at position {position} '{text}': {error} ({error_code})")),
+                    fmt::arg("position", err.pos),
+                    fmt::arg("text", input.substr(err.pos, 16U)),
+                    fmt::arg("error", err.msg),
+                    fmt::arg("error_code", err.code)));
+            end_ = input.data() + err.pos;
+        }
         return {};
     }
     auto const doc_ptr = std::unique_ptr<yyjson_doc, decltype(&yyjson_doc_free)>{ doc, &yyjson_doc_free };
