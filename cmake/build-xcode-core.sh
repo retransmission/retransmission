@@ -4,6 +4,13 @@ set -eu
 # Xcode launched from the Dock doesn't inherit the shell's Homebrew paths.
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
+for tool in cmake ninja; do
+    if ! command -v "$tool" >/dev/null; then
+        echo "error: $tool is missing from PATH. Install the build tools with 'brew install cmake ninja'." >&2
+        exit 1
+    fi
+done
+
 case "$CONFIGURATION" in
     Release+Asserts) build_type=RelWithDebInfo ;;
     *) build_type="$CONFIGURATION" ;;
@@ -15,6 +22,8 @@ if [[ ${ENABLE_THREAD_SANITIZER:-} == YES ]]; then flags+=" -fsanitize=thread"; 
 if [[ ${ENABLE_UNDEFINED_BEHAVIOR_SANITIZER:-} == YES ]]; then flags+=" -fsanitize=undefined"; fi
 
 args=(
+    -DCMAKE_C_COMPILER="$TOOLCHAIN_DIR/usr/bin/clang"
+    -DCMAKE_CXX_COMPILER="$TOOLCHAIN_DIR/usr/bin/clang++"
     -DTR_XCODE_CORE=ON -DCMAKE_BUILD_TYPE="$build_type"
     -DCMAKE_OSX_ARCHITECTURES="${ARCHS// /;}"
     -DCMAKE_OSX_SYSROOT="$SDKROOT"
@@ -37,8 +46,11 @@ done
 # Ninja tracks CMake files. Reconfigure explicitly when Xcode settings change.
 mkdir -p "$TR_CORE_DIR"
 settings="$TR_CORE_DIR/xcode-settings"
-printf '%s\0' "$SRCROOT" "${args[@]}" > "$settings.new"
-if [[ ! -f "$TR_CORE_DIR/build.ninja" ]] || ! cmp -s "$settings.new" "$settings"; then
+printf '%s\0' "$SRCROOT" "$TR_CORE_DIR" "${args[@]}" > "$settings.new"
+if [[ ! -f "$TR_CORE_DIR/build.ninja" || ! -f "$TR_CORE_DIR/CMakeCache.txt" ]] || ! cmp -s "$settings.new" "$settings"; then
+    # CMake caches absolute paths and SDK checks across reconfigurations.
+    rm -f "$settings" "$TR_CORE_DIR/CMakeCache.txt"
+    rm -rf "${TR_CORE_DIR:?}/CMakeFiles"
     cmake -S "$SRCROOT" -B "$TR_CORE_DIR" -G Ninja "${args[@]}"
     mv "$settings.new" "$settings"
 fi

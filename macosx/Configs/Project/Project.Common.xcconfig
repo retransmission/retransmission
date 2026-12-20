@@ -9,8 +9,8 @@ GCC_C_LANGUAGE_STANDARD = c11
 CLANG_ENABLE_OBJC_ARC = YES
 CLANG_ENABLE_OBJC_WEAK = YES
 
-// CMake builds a separate archive for each configuration and architecture set.
-TR_CORE_DIR = $(CONFIGURATION_TEMP_DIR)/Core/$(ARCHS:identifier)
+// Xcode and SDK upgrades can replace compilers and headers at the same paths.
+TR_CORE_DIR = $(CONFIGURATION_TEMP_DIR)/Core/$(ARCHS:identifier)-$(XCODE_PRODUCT_BUILD_VERSION)-$(SDK_PRODUCT_BUILD_VERSION)
 HEADER_SEARCH_PATHS = $(inherited) "$(TR_CORE_DIR)" .
 LIBRARY_SEARCH_PATHS = $(inherited) "$(TR_CORE_DIR)"
 OTHER_CFLAGS = $(inherited) "@$(TR_CORE_DIR)/core.rsp"
