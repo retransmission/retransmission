@@ -203,6 +203,16 @@ namespace
 {
 namespace to_string_helpers
 {
+[[nodiscard]] yyjson_mut_val* to_mut_str(yyjson_mut_doc* const doc, std::string_view const val)
+{
+    if (tr_strv_is_valid_utf8(val)) {
+        return yyjson_mut_strn(doc, val.empty() ? "" : std::data(val), std::size(val));
+    }
+
+    auto const utf8 = tr_strv_to_utf8_string(val, false);
+    return yyjson_mut_strncpy(doc, utf8.data(), utf8.size());
+}
+
 struct ToMutDoc {
     yyjson_mut_doc* doc;
 
@@ -234,8 +244,7 @@ struct ToMutDoc {
 
     yyjson_mut_val* operator()(std::string_view const val) const
     {
-        auto const utf8 = tr_strv_to_utf8_string(val, false);
-        return yyjson_mut_strncpy(doc, utf8.data(), utf8.size());
+        return to_mut_str(doc, val);
     }
 
     yyjson_mut_val* operator()(tr_variant::Vector const& val) const
@@ -252,8 +261,7 @@ struct ToMutDoc {
     {
         auto* const obj = yyjson_mut_obj(doc);
         for (auto const& [key, child] : tr::variant::detail::sorted_entries(val)) {
-            auto const utf8_key = tr_strv_to_utf8_string(key, false);
-            auto* const k = yyjson_mut_strncpy(doc, utf8_key.data(), utf8_key.size());
+            auto* const k = to_mut_str(doc, key);
             auto* const v = child->visit(*this);
             yyjson_mut_obj_add(obj, k, v);
         }

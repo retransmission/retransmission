@@ -643,6 +643,27 @@ TEST_F(VariantTest, cloneCopiesEveryType)
     }
 }
 
+TEST_F(VariantTest, jsonWritesUtf8Strings)
+{
+    auto serde = tr_variant_serde::json();
+    serde.compact();
+
+    auto const utf8 = "Letöltések 🤔"sv;
+    EXPECT_EQ(R"("Letöltések 🤔")"sv, serde.to_string(tr_variant::unmanaged_string(utf8)));
+    EXPECT_EQ(R"("")"sv, serde.to_string(tr_variant::unmanaged_string(std::string_view{})));
+    EXPECT_EQ("\"\xef\xbf\xbd\xef\xbf\xbd\""sv, serde.to_string(tr_variant{ "\x80\xff"sv }));
+    EXPECT_EQ(R"("before")"sv, serde.to_string(tr_variant::make_raw("before\0after", 12U)));
+
+    auto const serialize_key = [&serde](std::string_view const key) {
+        auto var = tr_variant::make_map(1U);
+        var.get_if<tr_variant::Map>()->try_emplace(tr_quark_new(key), 1);
+        return serde.to_string(var);
+    };
+    EXPECT_EQ(R"({"valid":1})"sv, serialize_key("valid"sv));
+    EXPECT_EQ("{\"\xef\xbf\xbdkey\":1}"sv, serialize_key("\x80key"sv));
+    EXPECT_EQ(R"({"before":1})"sv, serialize_key(std::string_view{ "before\0after", 12U }));
+}
+
 TEST_F(VariantTest, cloneCopiesVectorValues)
 {
     auto serde = tr_variant_serde::json();

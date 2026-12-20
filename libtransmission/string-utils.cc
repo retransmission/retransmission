@@ -56,6 +56,11 @@ std::string_view tr_strv_strip(std::string_view str)
 
 // ---
 
+bool tr_strv_is_valid_utf8(std::string_view sv)
+{
+    return simdutf::validate_utf8(sv.data(), sv.size());
+}
+
 #if !(defined(__APPLE__) && defined(__clang__))
 
 std::string tr_strv_to_utf8_string(std::string_view sv, bool terminating_nul)
