@@ -1184,7 +1184,7 @@ TEST_F(ApiCompatSessionTest, settingsFixturesHaveEverySettingsKey)
     ASSERT_NE(map, nullptr);
 
     for (auto const& [key, value] : tr_sessionGetSettings(session_)) {
-        EXPECT_TRUE(map->contains(key)) << tr_quark_get_string_view(key);
+        EXPECT_TRUE(map->contains(key)) << key.sv();
     }
 }
 
@@ -1237,4 +1237,28 @@ TEST_F(ApiCompatTest, canConvertBencDataFiles)
         tr::api_compat::convert(*parsed, tgt_style);
         EXPECT_EQ(expected, serde.to_string(*parsed)) << name;
     }
+}
+
+TEST_F(ApiCompatTest, preservesUnknownKeysAndTracksNestedDepth)
+{
+    using tr::api_compat::Style;
+
+    auto const baseline = tr::test::sharedStringPoolBaseline();
+
+    {
+        auto serde = tr_variant_serde::json().compact();
+        auto parsed = serde.parse(
+            R"({"sort-mode":"sort-by-name","custom_unknown":{"nested-unknown":"sort-by-name","sort-mode":"sort-by-age"},"statusbar-stats":{"custom_child":"total-ratio"}})"sv);
+        ASSERT_TRUE(parsed.has_value()) << serde.error_;
+
+        tr::api_compat::convert(*parsed, Style::Tr5);
+
+        // Top-level sort-mode converts to sort_mode/sort_by_name, nested known key under unknown parent converts its key,
+        // and strings under unknown keys (`nested-unknown`, `custom_child`) are NOT misidentified as direct values of `statusbar-stats`.
+        EXPECT_EQ(
+            R"({"custom_unknown":{"nested-unknown":"sort-by-name","sort_mode":"sort_by_age"},"sort_mode":"sort_by_name","statusbar_stats":{"custom_child":"total-ratio"}})"sv,
+            serde.to_string(*parsed));
+    }
+
+    EXPECT_EQ(baseline, tr::shared_string::pool_size());
 }

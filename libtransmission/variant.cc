@@ -3,7 +3,6 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
-#include <algorithm> // std::ranges::find
 #include <bit> // std::bit_ceil, std::has_single_bit
 #include <cstddef> // ptrdiff_t, size_t
 #include <cstdint> // uint64_t
@@ -23,7 +22,7 @@
 #include "libtransmission/error.h"
 #include "libtransmission/file-utils.h"
 #include "libtransmission/log.h"
-#include "libtransmission/siphash.h"
+#include "libtransmission/shared-string.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/utils.h"
 #include "libtransmission/variant.h"
@@ -42,16 +41,20 @@ struct tr_variant::Map::Index {
     };
 
     std::vector<size_t> slots;
-    tr::siphash_key seed = tr::process_siphash_key();
 
     [[nodiscard]] static constexpr size_t buckets_for(size_t const count) noexcept
     {
         return count <= MinBuckets / 2U ? MinBuckets : std::bit_ceil(count * 2U);
     }
 
-    [[nodiscard]] constexpr size_t hash(Key const key) const noexcept
+    [[nodiscard]] static uint64_t hash(Key const& key) noexcept
     {
-        return static_cast<size_t>(tr::siphash24(static_cast<uint64_t>(key), seed));
+        return key.pool_hash();
+    }
+
+    [[nodiscard]] static uint64_t hash(std::string_view const key) noexcept
+    {
+        return Key::pool_hash(key);
     }
 
     [[nodiscard]] constexpr size_t mask() const noexcept
@@ -64,10 +67,10 @@ struct tr_variant::Map::Index {
         return std::size(slots) / 2U;
     }
 
-    [[nodiscard]] size_t find_empty_bucket(size_t const key_hash) const noexcept
+    [[nodiscard]] size_t find_empty_bucket(uint64_t const key_hash) const noexcept
     {
         auto const m = mask();
-        auto bucket = key_hash & m;
+        auto bucket = static_cast<size_t>(key_hash) & m;
         while (slots[bucket] != Empty) {
             bucket = (bucket + 1U) & m;
         }
@@ -85,10 +88,11 @@ struct tr_variant::Map::Index {
         }
     }
 
-    [[nodiscard]] BucketLookup find_bucket(EntryVector const& vec, Key const key, size_t const key_hash) const noexcept
+    template<typename LookupKey>
+    [[nodiscard]] BucketLookup find_bucket(EntryVector const& vec, LookupKey const& key, uint64_t const key_hash) const noexcept
     {
         auto const m = mask();
-        auto bucket = key_hash & m;
+        auto bucket = static_cast<size_t>(key_hash) & m;
         for (;;) {
             auto const pos = slots[bucket];
             if (pos == Empty) {
@@ -101,9 +105,17 @@ struct tr_variant::Map::Index {
         }
     }
 
-    [[nodiscard]] BucketLookup find_bucket(EntryVector const& vec, Key const key) const noexcept
+    template<typename LookupKey>
+    [[nodiscard]] BucketLookup find_bucket(EntryVector const& vec, LookupKey const& key) const noexcept
     {
         return find_bucket(vec, key, hash(key));
+    }
+
+    template<typename LookupKey>
+    [[nodiscard]] size_t find_pos(EntryVector const& vec, LookupKey const& key) const noexcept
+    {
+        auto const [bucket, found] = find_bucket(vec, key);
+        return found ? slots[bucket] : std::size(vec);
     }
 
     // Backward-shift deletion: moves displaced slots back into the hole, so lookups need no tombstones.
@@ -112,7 +124,7 @@ struct tr_variant::Map::Index {
         auto const m = mask();
         auto cur = (hole + 1U) & m;
         while (slots[cur] != Empty) {
-            auto const ideal = hash(vec[slots[cur]].first) & m;
+            auto const ideal = static_cast<size_t>(hash(vec[slots[cur]].first)) & m;
             if (((hole - ideal) & m) < ((cur - ideal) & m)) {
                 slots[hole] = slots[cur];
                 hole = cur;
@@ -147,18 +159,22 @@ void tr_variant::Map::reserve_indexed(size_t const new_cap)
     }
 }
 
-size_t tr_variant::Map::find_indexed(Key const key) const noexcept
+size_t tr_variant::Map::find_indexed(Key const& key) const noexcept
 {
-    auto const [bucket, found] = index_->find_bucket(vec_, key);
-    return found ? index_->slots[bucket] : std::size(vec_);
+    return index_->find_pos(vec_, key);
 }
 
-tr_variant::Map::PreparedInsert tr_variant::Map::prepare_slow_insert(Key const key)
+size_t tr_variant::Map::find_indexed(std::string_view const key) const noexcept
+{
+    return index_->find_pos(vec_, key);
+}
+
+tr_variant::Map::PreparedInsert tr_variant::Map::prepare_slow_insert(Key const& key)
 {
     static_assert(std::is_nothrow_move_constructible_v<Entry>);
 
     if (index_) {
-        auto const key_hash = index_->hash(key);
+        auto const key_hash = Index::hash(key);
         auto [bucket, found] = index_->find_bucket(vec_, key, key_hash);
         if (found) {
             return { .index = index_->slots[bucket], .found = true };
@@ -172,9 +188,9 @@ tr_variant::Map::PreparedInsert tr_variant::Map::prepare_slow_insert(Key const k
         return { .index = bucket, .found = false };
     }
 
-    TR_ASSERT(std::ranges::find(vec_, key, &Entry::first) == std::end(vec_));
+    TR_ASSERT(find_linear(vec_, key) == std::end(vec_));
     index_ = Index::build(vec_, std::size(vec_) + 1U);
-    return { .index = index_->find_empty_bucket(index_->hash(key)), .found = false };
+    return { .index = index_->find_empty_bucket(Index::hash(key)), .found = false };
 }
 
 void tr_variant::Map::commit_indexed_insert(size_t const bucket) noexcept
@@ -182,7 +198,7 @@ void tr_variant::Map::commit_indexed_insert(size_t const bucket) noexcept
     index_->slots[bucket] = std::size(vec_) - 1U;
 }
 
-size_t tr_variant::Map::erase_indexed(Key const key)
+size_t tr_variant::Map::erase_indexed(Key const& key)
 {
     auto const [bucket, found] = index_->find_bucket(vec_, key);
     if (!found) {
@@ -206,9 +222,9 @@ size_t tr_variant::Map::erase_indexed(Key const key)
     return 1U;
 }
 
-bool tr_variant::Map::replace_key_indexed(Key const old_key, Key const new_key) noexcept
+bool tr_variant::Map::replace_key_indexed(Key const& old_key, Key const& new_key) noexcept
 {
-    auto const new_hash = index_->hash(new_key);
+    auto const new_hash = Index::hash(new_key);
     if (index_->find_bucket(vec_, new_key, new_hash).found) {
         return false;
     }
@@ -300,7 +316,7 @@ tr_variant::Map& tr_variant::Map::merge(Map&& that)
 
     reserve(size() + src.size());
     for (auto& [key, child] : src) {
-        try_emplace(key, std::move(child));
+        try_emplace(std::move(key), std::move(child));
     }
     return *this;
 }

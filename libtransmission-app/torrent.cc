@@ -39,7 +39,9 @@ TorrentFieldSet Torrent::update(tr_variant::Map const& row)
     auto changed = TorrentFieldSet{};
 
     for (auto const& [key, value] : row) {
-        set_field(key, value, changed);
+        if (auto const quark = tr_quark_lookup(key.sv())) {
+            set_field(*quark, value, changed);
+        }
     }
 
     finish_update(changed);

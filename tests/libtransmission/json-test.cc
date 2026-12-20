@@ -90,31 +90,31 @@ TEST_P(JSONTest, testElements)
     auto const* const map = var.get_if<tr_variant::Map>();
     ASSERT_NE(map, nullptr);
 
-    auto sv = map->value_if<std::string_view>(tr_quark_new("string"sv));
+    auto sv = map->value_if<std::string_view>("string"sv);
     ASSERT_TRUE(sv);
     EXPECT_EQ("hello world"sv, *sv);
 
-    sv = map->value_if<std::string_view>(tr_quark_new("escaped"sv));
+    sv = map->value_if<std::string_view>("escaped"sv);
     ASSERT_TRUE(sv);
     EXPECT_EQ("bell \b formfeed \f linefeed \n carriage return \r tab \t"sv, *sv);
 
-    auto i = map->value_if<int64_t>(tr_quark_new("int"sv));
+    auto i = map->value_if<int64_t>("int"sv);
     ASSERT_TRUE(i);
     EXPECT_EQ(5, *i);
 
-    auto d = map->value_if<double>(tr_quark_new("float"sv));
+    auto d = map->value_if<double>("float"sv);
     ASSERT_TRUE(d);
     EXPECT_EQ(65, int(*d * 10));
 
-    auto b = map->value_if<bool>(tr_quark_new("true"sv));
+    auto b = map->value_if<bool>("true"sv);
     ASSERT_TRUE(b);
     EXPECT_TRUE(*b);
 
-    b = map->value_if<bool>(tr_quark_new("false"sv));
+    b = map->value_if<bool>("false"sv);
     ASSERT_TRUE(b);
     EXPECT_FALSE(*b);
 
-    auto n = map->value_if<std::nullptr_t>(tr_quark_new("null"sv));
+    auto n = map->value_if<std::nullptr_t>("null"sv);
     EXPECT_TRUE(n);
 
     EXPECT_EQ(serde.to_string(var), Out);
@@ -123,13 +123,13 @@ TEST_P(JSONTest, testElements)
 TEST_P(JSONTest, testUtf8)
 {
     auto in = "{ \"key\": \"Letöltések\" }"sv;
-    tr_quark const key = tr_quark_new("key"sv);
+    static auto constexpr Key = "key"sv;
 
     auto serde = tr_variant_serde::json().inplace().compact();
     auto var = serde.parse(in).value_or(tr_variant{});
     auto* map = var.get_if<tr_variant::Map>();
     ASSERT_NE(map, nullptr);
-    auto sv = map->value_if<std::string_view>(key);
+    auto sv = map->value_if<std::string_view>(Key);
     ASSERT_TRUE(sv);
     EXPECT_EQ("Letöltések"sv, *sv);
     var.clear();
@@ -138,7 +138,7 @@ TEST_P(JSONTest, testUtf8)
     var = serde.parse(in).value_or(tr_variant{});
     map = var.get_if<tr_variant::Map>();
     ASSERT_NE(map, nullptr);
-    sv = map->value_if<std::string_view>(key);
+    sv = map->value_if<std::string_view>(Key);
     ASSERT_TRUE(sv);
     EXPECT_EQ("\\"sv, *sv);
     var.clear();
@@ -155,7 +155,7 @@ TEST_P(JSONTest, testUtf8)
     var = serde.parse(in).value_or(tr_variant{});
     map = var.get_if<tr_variant::Map>();
     ASSERT_NE(map, nullptr);
-    sv = map->value_if<std::string_view>(key);
+    sv = map->value_if<std::string_view>(Key);
     ASSERT_TRUE(sv);
     EXPECT_EQ("Letöltések"sv, *sv);
     auto json = serde.to_string(var);
@@ -166,7 +166,7 @@ TEST_P(JSONTest, testUtf8)
     var = serde.parse(json).value_or(tr_variant{});
     map = var.get_if<tr_variant::Map>();
     ASSERT_NE(map, nullptr);
-    sv = map->value_if<std::string_view>(key);
+    sv = map->value_if<std::string_view>(Key);
     ASSERT_TRUE(sv);
     EXPECT_EQ("Letöltések"sv, *sv);
 
@@ -175,13 +175,13 @@ TEST_P(JSONTest, testUtf8)
     var.clear();
     var = tr_variant::make_map(1U);
     map = var.get_if<tr_variant::Map>();
-    map->try_emplace(key, "Дыскаграфія"sv);
+    map->try_emplace(Key, "Дыскаграфія"sv);
     json = serde.to_string(var);
     EXPECT_EQ(R"({"key":"Дыскаграфія"})"sv, json);
     var = serde.parse(json).value_or(tr_variant{});
     map = var.get_if<tr_variant::Map>();
     ASSERT_NE(map, nullptr);
-    sv = map->value_if<std::string_view>(key);
+    sv = map->value_if<std::string_view>(Key);
     ASSERT_TRUE(sv);
     EXPECT_EQ("Дыскаграфія"sv, *sv);
 
@@ -189,13 +189,13 @@ TEST_P(JSONTest, testUtf8)
     var.clear();
     var = tr_variant::make_map(1U);
     map = var.get_if<tr_variant::Map>();
-    map->try_emplace(key, "\xf0\x9f\xa4\x94"sv);
+    map->try_emplace(Key, "\xf0\x9f\xa4\x94"sv);
     json = serde.to_string(var);
     EXPECT_EQ("{\"key\":\"\xf0\x9f\xa4\x94\"}"sv, json);
     var = serde.parse(json).value_or(tr_variant{});
     map = var.get_if<tr_variant::Map>();
     ASSERT_NE(map, nullptr);
-    sv = map->value_if<std::string_view>(key);
+    sv = map->value_if<std::string_view>(Key);
     ASSERT_TRUE(sv);
     EXPECT_EQ("\xf0\x9f\xa4\x94"sv, *sv);
 }
@@ -221,20 +221,20 @@ TEST_P(JSONTest, test1)
     auto* map = var.get_if<tr_variant::Map>();
     ASSERT_NE(map, nullptr);
 
-    auto* headers = map->find_if<tr_variant::Map>(tr_quark_new("headers"sv));
+    auto* headers = map->find_if<tr_variant::Map>("headers"sv);
     ASSERT_NE(headers, nullptr);
-    auto sv = headers->value_if<std::string_view>(tr_quark_new("type"sv));
+    auto sv = headers->value_if<std::string_view>("type"sv);
     ASSERT_TRUE(sv);
     EXPECT_EQ("request"sv, *sv);
     auto i = headers->value_if<int64_t>(TR_KEY_tag);
     ASSERT_TRUE(i);
     EXPECT_EQ(666, *i);
-    auto* body = map->find_if<tr_variant::Map>(tr_quark_new("body"sv));
+    auto* body = map->find_if<tr_variant::Map>("body"sv);
     ASSERT_NE(body, nullptr);
     sv = body->value_if<std::string_view>(TR_KEY_name);
     ASSERT_TRUE(sv);
     EXPECT_EQ("torrent-info"sv, *sv);
-    auto* args = body->find_if<tr_variant::Map>(tr_quark_new("arguments"sv));
+    auto* args = body->find_if<tr_variant::Map>(TR_KEY_arguments);
     ASSERT_NE(args, nullptr);
     auto* ids = args->find_if<tr_variant::Vector>(TR_KEY_ids);
     ASSERT_NE(ids, nullptr);
@@ -286,7 +286,7 @@ TEST_P(JSONTest, unescape)
     auto* map = var.get_if<tr_variant::Map>();
     ASSERT_NE(map, nullptr);
 
-    auto sv = map->value_if<std::string_view>(tr_quark_new("string-1"sv));
+    auto sv = map->value_if<std::string_view>("string-1"sv);
     ASSERT_TRUE(sv);
     EXPECT_EQ("/usr/lib"sv, *sv);
 }

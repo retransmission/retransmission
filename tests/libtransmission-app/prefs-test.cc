@@ -15,7 +15,6 @@
 
 #include <libtransmission/quark.h>
 #include <libtransmission/serializer.h>
-#include <libtransmission/session-settings.h> // tr::is_settings_key()
 #include <libtransmission/tr-assert.h> // TR_ENABLE_ASSERTS
 #include <libtransmission/transmission.h> // tr_encryption_mode, tr_sessionGetDefaultSettings()
 #include <libtransmission/values.h>
@@ -443,19 +442,18 @@ TEST_F(PrefsFileTest, saveOmitsTransientFilterText)
 
 TEST_F(PrefsFileTest, savePreservesUnrecognizedKeys)
 {
-    auto const custom_key = tr_quark_new("custom-unknown-setting"sv);
+    static auto constexpr CustomKey = "custom-unknown-setting"sv;
 
     auto existing = tr::Settings{};
-    existing.insert_or_assign(custom_key, int64_t{ 123 }); // neither a pref nor a settings key
+    existing.insert_or_assign(CustomKey, int64_t{ 123 }); // neither a pref nor a settings key
     existing.insert_or_assign(TR_KEY_download_dir, "/keep/me"sv); // recognized session key
     write_settings_file(existing);
 
-    ASSERT_FALSE(tr::app::prefs_is_core(custom_key));
-    ASSERT_FALSE(tr::is_settings_key(custom_key));
+    ASSERT_FALSE(tr_quark_lookup(CustomKey).has_value());
 
     auto const prefs = TestPrefs{};
     auto const saved = save_and_reload(prefs);
-    EXPECT_TRUE(saved.contains(custom_key)); // unrecognized: preserved
+    EXPECT_EQ(123, saved.value_if<int64_t>(CustomKey)); // unrecognized: preserved
     EXPECT_TRUE(saved.contains(TR_KEY_download_dir)); // recognized: kept
 }
 
@@ -550,14 +548,15 @@ TEST_F(PrefsFileTest, settingsFixturesHaveEverySavedKey)
     auto const prefs = TestPrefs{};
     auto const saved = save_and_reload(prefs);
     for (auto const& [key, value] : saved) {
-        EXPECT_TRUE(map->contains(key)) << tr_quark_get_string_view(key);
+        EXPECT_TRUE(map->contains(key)) << key.sv();
     }
 
     // save() leaves transient prefs keys out of every real settings.json.
     // The fixtures must leave them out too.
     for (auto const& [key, value] : *map) {
-        if (tr::serializer::has_key<tr::app::AppPrefs, tr::app::SessionPrefs>(key)) {
-            EXPECT_TRUE(saved.contains(key)) << tr_quark_get_string_view(key);
+        if (auto const quark = tr_quark_lookup(key.sv());
+            quark && tr::serializer::has_key<tr::app::AppPrefs, tr::app::SessionPrefs>(*quark)) {
+            EXPECT_TRUE(saved.contains(key)) << key.sv();
         }
     }
 }

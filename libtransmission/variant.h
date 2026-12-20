@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include <algorithm> // std::max, std::ranges::find
+#include <algorithm> // std::max, std::ranges::find_if
 #include <concepts> // std::integral
 #include <cstddef> // size_t
 #include <cstdint> // int64_t
@@ -22,6 +22,7 @@
 #include "libtransmission/error.h"
 #include "libtransmission/macros.h"
 #include "libtransmission/quark.h"
+#include "libtransmission/shared-string.h"
 
 /**
  * A variant that holds typical benc/json types: bool, int,
@@ -49,7 +50,7 @@ public:
     class Map
     {
     public:
-        using Key = tr_quark;
+        using Key = tr::shared_string;
 
         Map() = default;
 
@@ -94,25 +95,38 @@ public:
             return std::cend(vec_);
         }
 
-        [[nodiscard]] auto find(Key const key) noexcept
+        [[nodiscard]] auto find(Key const& key) noexcept
         {
-            if (index_) [[unlikely]] {
-                return std::begin(vec_) + static_cast<ptrdiff_t>(find_indexed(key));
-            }
-
-            return std::ranges::find(vec_, key, &Entry::first);
+            return find_impl(key);
         }
 
-        [[nodiscard]] auto find(Key const key) const noexcept
+        [[nodiscard]] auto find(Key const& key) const noexcept
         {
-            if (index_) [[unlikely]] {
-                return std::cbegin(vec_) + static_cast<ptrdiff_t>(find_indexed(key));
-            }
-
-            return std::ranges::find(vec_, key, &Entry::first);
+            return find_impl(key);
         }
 
-        [[nodiscard]] auto contains(Key const key) const noexcept
+        [[nodiscard]] auto find(std::string_view const key) noexcept
+        {
+            return find_impl(key);
+        }
+
+        [[nodiscard]] auto find(std::string_view const key) const noexcept
+        {
+            return find_impl(key);
+        }
+
+        [[nodiscard]] auto find(tr_quark const key) noexcept
+        {
+            return find(tr_quark_get_shared_string(key));
+        }
+
+        [[nodiscard]] auto find(tr_quark const key) const noexcept
+        {
+            return find(tr_quark_get_shared_string(key));
+        }
+
+        template<typename LookupKey>
+        [[nodiscard]] bool contains(LookupKey const& key) const noexcept
         {
             return find(key) != end(); // NOLINT(readability-container-contains)
         }
@@ -135,13 +149,13 @@ public:
             }
         }
 
-        size_t erase(Key const key)
+        size_t erase(Key const& key)
         {
             if (index_) {
                 return erase_indexed(key);
             }
 
-            if (auto const iter = std::ranges::find(vec_, key, &Entry::first); iter != end()) {
+            if (auto const iter = find_linear(vec_, key); iter != end()) {
                 vec_.erase(iter);
                 return 1U;
             }
@@ -149,7 +163,18 @@ public:
             return 0U;
         }
 
-        bool replace_key(Key const old_key, Key const new_key) noexcept
+        size_t erase(std::string_view const key)
+        {
+            auto const iter = find(key);
+            return iter != end() ? erase(Key{ iter->first }) : 0U;
+        }
+
+        size_t erase(tr_quark const key)
+        {
+            return erase(tr_quark_get_shared_string(key));
+        }
+
+        bool replace_key(Key const& old_key, Key const& new_key) noexcept
         {
             if (old_key == new_key) {
                 return false;
@@ -159,11 +184,11 @@ public:
                 return replace_key_indexed(old_key, new_key);
             }
 
-            if (std::ranges::find(vec_, new_key, &Entry::first) != end()) {
+            if (find_linear(vec_, new_key) != end()) {
                 return false;
             }
 
-            auto const iter = std::ranges::find(vec_, old_key, &Entry::first);
+            auto const iter = find_linear(vec_, old_key);
             if (iter == end()) {
                 return false;
             }
@@ -172,34 +197,51 @@ public:
             return true;
         }
 
-        [[nodiscard]] tr_variant& operator[](Key const key)
+        bool replace_key(Key const& old_key, tr_quark const new_key) noexcept
         {
-            return try_emplace(key).first;
+            return replace_key(old_key, tr_quark_get_shared_string(new_key));
+        }
+
+        bool replace_key(tr_quark const old_key, tr_quark const new_key) noexcept
+        {
+            return replace_key(tr_quark_get_shared_string(old_key), tr_quark_get_shared_string(new_key));
+        }
+
+        template<typename KeyRef>
+        [[nodiscard]] tr_variant& operator[](KeyRef&& key)
+        {
+            return try_emplace(std::forward<KeyRef>(key)).first;
         }
 
         template<typename... Args>
-        std::pair<tr_variant&, bool> try_emplace(Key const key, Args&&... args)
+        std::pair<tr_variant&, bool> try_emplace(Key const& key, Args&&... args)
         {
-            if (!index_) [[likely]] {
-                if (auto const iter = std::ranges::find(vec_, key, &Entry::first); iter != end()) {
-                    return { iter->second, false };
-                }
-                if (size() < SmallMapThreshold) [[likely]] {
-                    auto& entry = vec_.emplace_back(
-                        std::piecewise_construct,
-                        std::forward_as_tuple(key),
-                        std::forward_as_tuple(std::forward<Args>(args)...));
-                    return { entry.second, true };
-                }
-            }
-
-            return try_emplace_slow(key, std::forward<Args>(args)...);
+            return try_emplace_impl(key, std::forward<Args>(args)...);
         }
 
-        template<typename Val>
-        std::pair<tr_variant&, bool> insert_or_assign(Key const key, Val&& val)
+        template<typename... Args>
+        std::pair<tr_variant&, bool> try_emplace(Key&& key, Args&&... args)
         {
-            auto res = try_emplace(key, std::forward<Val>(val));
+            return try_emplace_impl(std::move(key), std::forward<Args>(args)...);
+        }
+
+        template<typename... Args>
+        std::pair<tr_variant&, bool> try_emplace(tr_quark const key, Args&&... args)
+        {
+            return try_emplace(tr_quark_get_shared_string(key), std::forward<Args>(args)...);
+        }
+
+        template<typename... Args>
+        std::pair<tr_variant&, bool> try_emplace(std::string_view const key, Args&&... args)
+        {
+            return try_emplace(Key{ key }, std::forward<Args>(args)...);
+        }
+
+        template<typename KeyRef, typename Val>
+        std::pair<tr_variant&, bool> insert_or_assign(KeyRef&& key, Val&& val)
+        {
+            // Not const: libc++ cannot return a const pair that holds a reference.
+            auto res = try_emplace(std::forward<KeyRef>(key), std::forward<Val>(val));
             if (!res.second) {
                 res.first = std::forward<Val>(val);
             }
@@ -208,24 +250,24 @@ public:
 
         // --- custom functions
 
-        template<typename Val>
-        [[nodiscard]] auto* find_if(Key const key) noexcept
+        template<typename Val, typename LookupKey>
+        [[nodiscard]] auto* find_if(LookupKey const& key) noexcept
         {
             auto const iter = find(key);
-            return iter != end() ? iter->second.get_if<Val>() : nullptr;
+            return iter != end() ? iter->second.template get_if<Val>() : nullptr;
         }
 
-        template<typename Val>
-        [[nodiscard]] auto const* find_if(Key const key) const noexcept
+        template<typename Val, typename LookupKey>
+        [[nodiscard]] auto const* find_if(LookupKey const& key) const noexcept
         {
             return const_cast<Map*>(this)->find_if<Val>(key);
         }
 
-        template<typename Val>
-        [[nodiscard]] std::optional<Val> value_if(Key const key) const noexcept
+        template<typename Val, typename LookupKey>
+        [[nodiscard]] std::optional<Val> value_if(LookupKey const& key) const noexcept
         {
             if (auto const it = find(key); it != end()) {
-                return it->second.value_if<Val>();
+                return it->second.template value_if<Val>();
             }
 
             return std::nullopt;
@@ -256,8 +298,53 @@ public:
         using Entry = std::pair<Key, tr_variant>;
         using EntryVector = std::vector<Entry>;
 
-        template<typename... Args>
-        std::pair<tr_variant&, bool> try_emplace_slow(Key const key, Args&&... args)
+        template<typename Vec, typename LookupKey>
+        [[nodiscard]] static constexpr auto find_linear(Vec& vec, LookupKey const& key) noexcept -> decltype(std::begin(vec))
+        {
+            return std::ranges::find_if(vec, [&key](Entry const& entry) noexcept { return entry.first == key; });
+        }
+
+        template<typename LookupKey>
+        [[nodiscard]] EntryVector::iterator find_impl(LookupKey const& key) noexcept
+        {
+            if (index_) [[unlikely]] {
+                return begin() + static_cast<ptrdiff_t>(find_indexed(key));
+            }
+
+            return find_linear(vec_, key);
+        }
+
+        template<typename LookupKey>
+        [[nodiscard]] EntryVector::const_iterator find_impl(LookupKey const& key) const noexcept
+        {
+            if (index_) [[unlikely]] {
+                return begin() + static_cast<ptrdiff_t>(find_indexed(key));
+            }
+
+            return find_linear(vec_, key);
+        }
+
+        template<typename KeyRef, typename... Args>
+        std::pair<tr_variant&, bool> try_emplace_impl(KeyRef&& key, Args&&... args)
+        {
+            if (!index_) [[likely]] {
+                if (auto const iter = find_linear(vec_, key); iter != end()) {
+                    return { iter->second, false };
+                }
+                if (size() < SmallMapThreshold) [[likely]] {
+                    auto& entry = vec_.emplace_back(
+                        std::piecewise_construct,
+                        std::forward_as_tuple(std::forward<KeyRef>(key)),
+                        std::forward_as_tuple(std::forward<Args>(args)...));
+                    return { entry.second, true };
+                }
+            }
+
+            return try_emplace_slow(std::forward<KeyRef>(key), std::forward<Args>(args)...);
+        }
+
+        template<typename KeyRef, typename... Args>
+        std::pair<tr_variant&, bool> try_emplace_slow(KeyRef&& key, Args&&... args)
         {
             auto const [index, found] = prepare_slow_insert(key);
             if (found) {
@@ -266,18 +353,19 @@ public:
 
             auto& entry = vec_.emplace_back(
                 std::piecewise_construct,
-                std::forward_as_tuple(key),
+                std::forward_as_tuple(std::forward<KeyRef>(key)),
                 std::forward_as_tuple(std::forward<Args>(args)...));
             commit_indexed_insert(index);
             return { entry.second, true };
         }
 
         void reserve_indexed(size_t new_cap);
-        [[nodiscard]] size_t find_indexed(Key key) const noexcept;
-        [[nodiscard]] PreparedInsert prepare_slow_insert(Key key);
+        [[nodiscard]] size_t find_indexed(Key const& key) const noexcept;
+        [[nodiscard]] size_t find_indexed(std::string_view key) const noexcept;
+        [[nodiscard]] PreparedInsert prepare_slow_insert(Key const& key);
         void commit_indexed_insert(size_t bucket) noexcept;
-        size_t erase_indexed(Key key);
-        bool replace_key_indexed(Key old_key, Key new_key) noexcept;
+        size_t erase_indexed(Key const& key);
+        bool replace_key_indexed(Key const& old_key, Key const& new_key) noexcept;
 
         EntryVector vec_;
         IndexPtr index_;

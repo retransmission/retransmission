@@ -2625,9 +2625,11 @@ using SessionAccessors = std::pair<SessionGetter, SessionSetter>;
     auto err = error_none;
 
     for (auto const& [key, val] : params) {
-        if (auto const iter = accessors.find(key); iter != std::end(accessors)) {
-            if (auto const& [getter, setter] = iter->second; setter) {
-                setter(*session, val, err);
+        if (auto const quark = tr_quark_lookup(key.sv())) {
+            if (auto const iter = accessors.find(*quark); iter != std::end(accessors)) {
+                if (auto const& [getter, setter] = iter->second; setter) {
+                    setter(*session, val, err);
+                }
             }
         }
 

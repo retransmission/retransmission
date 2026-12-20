@@ -156,17 +156,18 @@ auto constexpr HashString = "f0e1d2c3b4a5968778695a4b3c2d1e0f10203040"sv;
     auto values = tr_variant::Vector{};
 
     for (auto const& [key, value] : row) {
-        keys.push_back(key);
+        keys.push_back(tr_quark_lookup(key.sv()).value_or(TR_KEY_NONE));
         values.emplace_back(value.clone());
     }
 
     return { std::move(keys), std::move(values) };
 }
 
-[[nodiscard]] tr_variant::Map make_row(tr_quark const key, tr_variant value)
+template<typename Key>
+[[nodiscard]] tr_variant::Map make_row(Key&& key, tr_variant value)
 {
     auto row = tr_variant::Map{ 1U };
-    row.try_emplace(key, std::move(value));
+    row.try_emplace(std::forward<Key>(key), std::move(value));
     return row;
 }
 
@@ -397,7 +398,7 @@ TEST_F(AppTorrentTest, ignoresUnknownKeysAndWrongTypes)
     // untracked keys
     EXPECT_TRUE(tor.update(make_row(TR_KEY_id, tr_variant{ 2 })).none());
     EXPECT_TRUE(tor.update(make_row(TR_KEY_magnet_link, tr_variant{ "magnet:?xt=urn:btih:00"sv })).none());
-    EXPECT_TRUE(tor.update(make_row(tr_quark_new("a_key_from_a_newer_session"sv), tr_variant{ 2 })).none());
+    EXPECT_TRUE(tor.update(make_row("a_key_from_a_newer_session"sv, tr_variant{ 2 })).none());
     EXPECT_EQ(tor.id(), 1);
 
     // wrong types keep the old values
