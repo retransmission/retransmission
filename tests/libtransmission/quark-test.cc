@@ -45,17 +45,8 @@ TEST_F(QuarkTest, predefinedKeysSharePooledStrings)
     }
 }
 
-TEST_F(QuarkTest, newQuarkByStringView)
+TEST_F(QuarkTest, unknownStringsAreNotFound)
 {
-    auto constexpr UniqueString = std::string_view{ "this string is not a predefined quark" };
-    auto const q = tr_quark_new(UniqueString);
-    EXPECT_EQ(UniqueString, tr_quark_get_string_view(q));
-}
-
-TEST_F(QuarkTest, newQuarkWithEmbeddedNul)
-{
-    static auto constexpr UniqueString = "this string has an embedded\0NUL"sv;
-    auto const q = tr_quark_new(UniqueString);
-    EXPECT_EQ(UniqueString, tr_quark_get_string_view(q));
-    EXPECT_EQ(q, tr_quark_new(UniqueString));
+    EXPECT_FALSE(tr_quark_lookup("this string is not a predefined quark"sv).has_value());
+    EXPECT_FALSE(tr_quark_lookup("announce\0extra"sv).has_value());
 }

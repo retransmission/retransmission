@@ -542,9 +542,6 @@ TEST_F(AppTorrentListTest, tableFormatKeepsColumnsAlignedPastUnknownKeys)
     EXPECT_EQ(list_[0].id(), 1);
     EXPECT_EQ(list_[0].name(), "alpha");
     EXPECT_EQ(recorder_.last_changes().changed_fields, Torrent::fields<TR_KEY_name>());
-
-    // the unknown key wasn't interned
-    EXPECT_FALSE(tr_quark_lookup("not_a_key"sv));
 }
 
 TEST_F(AppTorrentListTest, tableWithoutIdColumnSkipsEveryRow)

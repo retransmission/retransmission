@@ -819,8 +819,6 @@ enum // NOLINT(performance-enum-size)
  * Get the string view that corresponds to the specified quark.
  *
  * Note: this view is guaranteed to be zero-terminated at view[std::size(view)]
- *
- * Note: the returned string is not guaranteed to be utf8
  */
 [[nodiscard]] std::string_view tr_quark_get_string_view(tr_quark quark) noexcept;
 
@@ -830,10 +828,3 @@ enum // NOLINT(performance-enum-size)
  * Note: the first call pools every quark's string, and terminates if that runs out of memory
  */
 [[nodiscard]] tr::shared_string const& tr_quark_get_shared_string(tr_quark quark) noexcept;
-
-/**
- * Create a new quark for the specified string. If a quark already
- * exists for that string, it is returned so that no duplicates are
- * created.
- */
-[[nodiscard]] tr_quark tr_quark_new(std::string_view str);

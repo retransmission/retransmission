@@ -1766,5 +1766,4 @@ TEST_F(VariantTest, novelParsedKeysDrainFromPoolOnDestroy)
     }
 
     EXPECT_EQ(baseline, tr::shared_string::pool_size());
-    EXPECT_FALSE(tr_quark_lookup("parsed_novel_key_000000"sv).has_value());
 }

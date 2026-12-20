@@ -9,7 +9,6 @@
 #include <iterator> // for std::distance()
 #include <optional>
 #include <string_view>
-#include <vector>
 
 #include "libtransmission/quark.h"
 #include "libtransmission/shared-string.h"
@@ -808,8 +807,6 @@ bool constexpr quarks_are_sorted()
 static_assert(quarks_are_sorted(), "Predefined quarks must be sorted by their string value");
 static_assert(std::size(MyStatic) == TR_N_KEYS);
 
-auto& my_runtime{ *new std::vector<std::string_view>{} };
-
 // Leaked on purpose so static teardown never touches the string pool.
 [[nodiscard]] auto const& make_shared_strings()
 {
@@ -822,7 +819,6 @@ auto& my_runtime{ *new std::vector<std::string_view>{} };
 
 std::optional<tr_quark> tr_quark_lookup(std::string_view const key) noexcept
 {
-    // is it in our static array?
     auto constexpr Sbegin = std::begin(MyStatic);
     auto constexpr Send = std::end(MyStatic);
 
@@ -830,35 +826,13 @@ std::optional<tr_quark> tr_quark_lookup(std::string_view const key) noexcept
         return std::distance(Sbegin, sit);
     }
 
-    /* was it added during runtime? */
-    auto const rbegin = std::begin(my_runtime);
-    auto const rend = std::end(my_runtime);
-    if (auto const rit = std::find(rbegin, rend, key); rit != rend) {
-        return TR_N_KEYS + std::distance(rbegin, rit);
-    }
-
     return {};
-}
-
-tr_quark tr_quark_new(std::string_view const str)
-{
-    if (auto const prior = tr_quark_lookup(str)) {
-        return *prior;
-    }
-
-    auto const ret = TR_N_KEYS + std::size(my_runtime);
-    auto const len = std::size(str);
-    auto* perma = new char[len + 1];
-    std::copy_n(std::begin(str), len, perma);
-    perma[len] = '\0';
-    my_runtime.emplace_back(perma, len);
-    return ret;
 }
 
 std::string_view tr_quark_get_string_view(tr_quark const q) noexcept
 {
-    TR_ASSERT(q < TR_N_KEYS + std::size(my_runtime));
-    return q < TR_N_KEYS ? MyStatic[q] : my_runtime[q - TR_N_KEYS];
+    TR_ASSERT(q < TR_N_KEYS);
+    return MyStatic[q];
 }
 
 tr::shared_string const& tr_quark_get_shared_string(tr_quark const q) noexcept

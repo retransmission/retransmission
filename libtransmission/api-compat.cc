@@ -738,7 +738,7 @@ void convert_keys(tr_variant::Map& var, State& state)
 {
     for (auto& [old_key, child] : var) {
         auto path_key = tr_quark{ TR_KEY_NONE };
-        if (auto const old_quark = tr_quark_lookup(old_key.sv()); old_quark && *old_quark < TR_N_KEYS) {
+        if (auto const old_quark = tr_quark_lookup(old_key.sv())) {
             path_key = convert_key(state, *old_quark);
 
             // maybe change the key.

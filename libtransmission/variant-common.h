@@ -29,7 +29,7 @@ namespace tr::variant::detail
         return {};
     }
 
-    if (auto const q = tr_quark_lookup(sv); q && *q < TR_N_KEYS) {
+    if (auto const q = tr_quark_lookup(sv)) {
         return tr_quark_get_shared_string(*q);
     }
 
