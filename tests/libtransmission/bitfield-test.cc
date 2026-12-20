@@ -8,6 +8,7 @@
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t
 #include <limits>
+#include <numeric> // std::iota
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -692,4 +693,119 @@ TEST(Bitfield, bitwiseOperationsWithDifferentSizes)
     EXPECT_TRUE(smaller.test(4U));
     EXPECT_TRUE(smaller.test(11U));
     EXPECT_TRUE(smaller.is_valid());
+}
+
+namespace
+{
+[[nodiscard]] std::vector<size_t> set_bits_of(tr_bitfield const& bf)
+{
+    auto bits = std::vector<size_t>{};
+    bf.for_each_set_bit([&bits](size_t const bit) { bits.push_back(bit); });
+    return bits;
+}
+
+[[nodiscard]] std::vector<size_t> set_bits_naive(tr_bitfield const& bf)
+{
+    auto bits = std::vector<size_t>{};
+    for (size_t bit = 0U; bit < bf.size(); ++bit) {
+        if (bf.test(bit)) {
+            bits.push_back(bit);
+        }
+    }
+    return bits;
+}
+} // namespace
+
+TEST(Bitfield, forEachSetBitHasAll)
+{
+    auto bf = tr_bitfield{ 70U };
+    bf.set_has_all();
+
+    auto expected = std::vector<size_t>(70U);
+    std::iota(std::begin(expected), std::end(expected), size_t{});
+    EXPECT_EQ(expected, set_bits_of(bf));
+
+    // every bit set one by one, not just the hint
+    auto bf2 = tr_bitfield{ 70U };
+    bf2.set_span(0U, 70U);
+    EXPECT_TRUE(bf2.has_all());
+    EXPECT_EQ(expected, set_bits_of(bf2));
+}
+
+TEST(Bitfield, forEachSetBitHasNone)
+{
+    auto bf = tr_bitfield{ 200U };
+    EXPECT_TRUE(bf.has_none());
+    EXPECT_TRUE(std::empty(set_bits_of(bf)));
+
+    bf.set(130U);
+    bf.unset(130U);
+    EXPECT_TRUE(bf.has_none());
+    EXPECT_TRUE(std::empty(set_bits_of(bf)));
+
+    bf.set_has_none();
+    EXPECT_TRUE(std::empty(set_bits_of(bf)));
+}
+
+TEST(Bitfield, forEachSetBitSparseAcrossWords)
+{
+    // bits on either side of each 8-bit and 64-bit boundary
+    auto const expected = std::vector<size_t>{ 0U, 7U, 8U, 63U, 64U, 65U, 127U, 128U, 191U, 192U, 1000U, 4095U };
+    auto bf = tr_bitfield{ 4096U };
+    for (auto const bit : expected) {
+        bf.set(bit);
+    }
+
+    EXPECT_EQ(expected, set_bits_of(bf));
+}
+
+TEST(Bitfield, forEachSetBitTailOfPartialWord)
+{
+    // 133 bits: two full words, then 5 bits in a 1-byte final word
+    auto bf = tr_bitfield{ 133U };
+    bf.set(128U);
+    bf.set(132U);
+    EXPECT_EQ((std::vector<size_t>{ 128U, 132U }), set_bits_of(bf));
+
+    // 77 bits: one full word, then 13 bits in a 2-byte final word
+    auto bf2 = tr_bitfield{ 77U };
+    bf2.set(3U);
+    bf2.set(71U);
+    bf2.set(76U);
+    EXPECT_EQ((std::vector<size_t>{ 3U, 71U, 76U }), set_bits_of(bf2));
+
+    // spare bits in the last byte of raw input are not visited
+    auto bf3 = tr_bitfield{ 10U };
+    auto const raw = std::array<uint8_t, 2U>{ 0x80U, 0xFFU };
+    ASSERT_TRUE(bf3.set_raw(raw));
+    EXPECT_EQ((std::vector<size_t>{ 0U, 8U, 9U }), set_bits_of(bf3));
+}
+
+TEST(Bitfield, forEachSetBitStopsEarly)
+{
+    // the callback runs once per set bit, never past the last one
+    auto bf = tr_bitfield{ 1000U };
+    bf.set(5U);
+    auto calls = size_t{};
+    bf.for_each_set_bit([&calls](size_t const /*bit*/) { ++calls; });
+    EXPECT_EQ(1U, calls);
+}
+
+TEST(Bitfield, forEachSetBitMatchesNaiveLoop)
+{
+    auto constexpr IterCount = size_t{ 1000U };
+
+    for (size_t i = 0; i < IterCount; ++i) {
+        // sizes that are and are not multiples of 8 and 64
+        auto const bit_count = 1U + tr_rand_int(700U);
+        auto bf = tr_bitfield{ bit_count };
+        auto const density = 1U + tr_rand_int(20U);
+        for (size_t idx = 0U; idx < bit_count; ++idx) {
+            if (tr_rand_int(density) == 0U) {
+                bf.set(idx);
+            }
+        }
+
+        EXPECT_EQ(set_bits_naive(bf), set_bits_of(bf)) << "bit_count " << bit_count;
+    }
 }

@@ -141,13 +141,7 @@ private:
     template<typename Func>
     static void for_each_request(tr_bitfield const& requests, Func const& func)
     {
-        auto n_left = requests.count();
-        for (auto block = tr_block_index_t{}; n_left > 0U && block < requests.size(); ++block) {
-            if (requests.test(block)) {
-                func(block);
-                --n_left;
-            }
-        }
+        requests.for_each_set_bit([&func](size_t const block) { func(static_cast<tr_block_index_t>(block)); });
     }
 
     [[nodiscard]] bool is_wanted(tr_block_index_t const block) const noexcept
