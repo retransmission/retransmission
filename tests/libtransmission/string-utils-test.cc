@@ -116,38 +116,38 @@ TEST_F(UtilsTest, trStrvStripKeepsMultibyteCharacters)
 TEST_F(UtilsTest, strvReplaceInvalid)
 {
     auto in = "hello world"sv;
-    auto out = tr_strv_replace_invalid(in);
+    auto out = tr_strv_replace_invalid(in, false);
     EXPECT_EQ(in, out);
 
     in = "hello world"sv;
-    out = tr_strv_replace_invalid(in.substr(0, 5));
+    out = tr_strv_replace_invalid(in.substr(0, 5), false);
     EXPECT_EQ("hello"sv, out);
 
     // this version is not utf-8 (but cp866)
     in = "\x92\xE0\xE3\xA4\xAD\xAE \xA1\xEB\xE2\xEC \x81\xAE\xA3\xAE\xAC"sv;
-    out = tr_strv_replace_invalid(in, '?');
+    out = tr_strv_replace_invalid(in, false, '?');
     EXPECT_EQ(17U, std::size(out));
-    EXPECT_EQ(out, tr_strv_replace_invalid(out));
+    EXPECT_EQ(out, tr_strv_replace_invalid(out, false));
 
     // same string, but utf-8 clean
     in = "Трудно быть Богом"sv;
-    out = tr_strv_replace_invalid(in);
+    out = tr_strv_replace_invalid(in, false);
     EXPECT_NE(0U, std::size(out));
-    EXPECT_EQ(out, tr_strv_replace_invalid(out));
+    EXPECT_EQ(out, tr_strv_replace_invalid(out, false));
     EXPECT_EQ(in, out);
 
     // This was a fuzzer-generated string that crashed Transmission.
     // Even invalid strings shouldn't cause a crash.
     in = "\xF4\x00\x81\x82"sv;
-    out = tr_strv_replace_invalid(in);
+    out = tr_strv_replace_invalid(in, false);
     EXPECT_NE(0U, std::size(out));
-    EXPECT_EQ(out, tr_strv_replace_invalid(out));
+    EXPECT_EQ(out, tr_strv_replace_invalid(out, false));
 
     in = "\xF4\x33\x81\x82"sv;
-    out = tr_strv_replace_invalid(in, '?');
+    out = tr_strv_replace_invalid(in, false, '?');
     EXPECT_NE(nullptr, out.data());
     EXPECT_EQ(4U, std::size(out));
-    EXPECT_EQ(out, tr_strv_replace_invalid(out));
+    EXPECT_EQ(out, tr_strv_replace_invalid(out, false));
 }
 
 TEST_F(UtilsTest, strvConvertUtf8Fuzz)

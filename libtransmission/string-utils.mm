@@ -13,14 +13,14 @@
 // macOS implementation of tr_strv_to_utf8_string() that autodetects the encoding.
 // This replaces the generic implementation of the function in utils.cc.
 
-std::string tr_strv_to_utf8_string(std::string_view sv)
+std::string tr_strv_to_utf8_string(std::string_view sv, bool terminating_nul)
 {
     // local pool for non-app tools like transmission-daemon, transmission-remote, transmission-create, ...
     @autoreleasepool {
         // UTF-8 encoding
         NSString* const utf8 = [[NSString alloc] initWithBytes:std::data(sv) length:std::size(sv) encoding:NSUTF8StringEncoding];
         if (utf8 != nil && utf8.UTF8String != nullptr) {
-            return tr_strv_to_utf8_string(utf8);
+            return tr_strv_to_utf8_string(utf8, terminating_nul);
         }
 
         // Try to make a UTF8 string from the detected encoding.
@@ -40,17 +40,22 @@ std::string tr_strv_to_utf8_string(std::string_view sv)
               usedLossyConversion:nil];
 
         if (stringEncoding && convertedString != nil && convertedString.UTF8String != nullptr) {
-            return tr_strv_to_utf8_string(convertedString);
+            return tr_strv_to_utf8_string(convertedString, terminating_nul);
         }
 
         // invalid encoding
-        return tr_strv_replace_invalid(sv);
+        return tr_strv_replace_invalid(sv, terminating_nul);
     }
 }
 
-std::string tr_strv_to_utf8_string(NSString* str)
+std::string tr_strv_to_utf8_string(NSString* str, bool terminating_nul)
 {
-    return std::string{ str.UTF8String };
+    if (terminating_nul) {
+        return { str.UTF8String };
+    }
+
+    auto const len = [str lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    return { str.UTF8String, len };
 }
 
 NSString* tr_strv_to_utf8_nsstring(std::string_view const sv)
