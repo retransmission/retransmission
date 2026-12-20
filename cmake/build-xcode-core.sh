@@ -54,4 +54,8 @@ if [[ ! -f "$TR_CORE_DIR/build.ninja" || ! -f "$TR_CORE_DIR/CMakeCache.txt" ]] |
     cmake -S "$SRCROOT" -B "$TR_CORE_DIR" -G Ninja "${args[@]}"
     mv "$settings.new" "$settings"
 fi
-cmake --build "$TR_CORE_DIR" --target xcode-core
+if [[ ${ACTION:-} == indexbuild ]]; then
+    cmake --build "$TR_CORE_DIR" --target xcode-headers
+else
+    cmake --build "$TR_CORE_DIR" --target xcode-core
+fi
