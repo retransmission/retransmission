@@ -3580,8 +3580,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)beginPreviewPanelControl:(QLPreviewPanel*)panel
 {
-    self.fQuickLookController = [[QuickLookController alloc] initWithTableView:self.fTableView
-                                                                infoController:self.fInfoController];
+    self.fQuickLookController = [[QuickLookController alloc] initWithTableView:self.fTableView infoController:self.fInfoController];
     panel.delegate = self.fQuickLookController;
     panel.dataSource = self.fQuickLookController;
 }

@@ -10,7 +10,7 @@
 @interface QuickLookController : NSObject<QLPreviewPanelDataSource, QLPreviewPanelDelegate>
 
 - (instancetype)init NS_UNAVAILABLE;
-- (instancetype)initWithTableView:(TorrentTableView*)tableView infoController:(InfoWindowController*)infoController
-    NS_DESIGNATED_INITIALIZER;
+- (instancetype)initWithTableView:(TorrentTableView*)tableView
+                   infoController:(InfoWindowController*)infoController NS_DESIGNATED_INITIALIZER;
 
 @end
