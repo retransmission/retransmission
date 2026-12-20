@@ -852,6 +852,43 @@ TEST_F(PeerMgrWishlistTest, endgameDisplacementsOnlyAddNoNewDuplicates)
     EXPECT_EQ(4U, all[0].end);
 }
 
+TEST_F(PeerMgrWishlistTest, endgameDisplacementsOnlySkipsDuplicateCountForSlowPeer)
+{
+    static auto constexpr Slow = uint64_t{ 25U } * 1024U;
+    static auto constexpr Fast = uint64_t{ 4U } * 1024U * 1024U;
+    static auto constexpr DisplacementsOnly = Wishlist::EndgameDuplicates::DisplacementsOnly;
+
+    auto mediator = MockMediator{};
+    mediator.block_span_[0] = { .begin = 0, .end = 4 };
+    mediator.piece_replication_[0] = 3;
+    mediator.client_wants_piece_.insert(0);
+    mediator.peer_requests_.emplace_back(4);
+    mediator.peer_requests_.emplace_back(4);
+    mediator.peer_requests_[0].set_span(0, 4);
+    mediator.peer_requests_[1].set_span(0, 2);
+    mediator.peer_speeds_ = { Slow, Slow };
+
+    auto wishlist = Wishlist{ mediator };
+    wishlist.on_sent_request({ .begin = 0, .end = 4 });
+    mediator.is_endgame_ = true;
+
+    // the duplicate count is the only caller of this callback when no block
+    // is picked, so a call means the count ran
+    auto n_calls = 0U;
+    auto const peer_has_active_request = [&n_calls](tr_block_index_t) {
+        ++n_calls;
+        return false;
+    };
+
+    // a peer that can't displace anyone never needs the count
+    EXPECT_TRUE(std::empty(wishlist.next(4, PeerHasAllPieces, peer_has_active_request, 4U, Slow, DisplacementsOnly)));
+    EXPECT_EQ(0U, n_calls);
+
+    // a fast peer does
+    EXPECT_FALSE(std::empty(wishlist.next(4, PeerHasAllPieces, peer_has_active_request, 4U, Fast, DisplacementsOnly)));
+    EXPECT_GT(n_calls, 0U);
+}
+
 TEST_F(PeerMgrWishlistTest, outpacedSpeedLimitMatchesOutpaces)
 {
     for (

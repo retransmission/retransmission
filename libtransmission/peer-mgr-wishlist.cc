@@ -107,7 +107,11 @@ std::vector<tr_block_span_t> Wishlist::next(
     // Once every remaining block is already requested, let one more peer
     // race for it instead of sitting idle. The count below is only checked
     // here, in endgame, to keep the normal path above cheap.
-    if (max_endgame_duplicates > 0U && std::size(blocks) < n_wanted_blocks && mediator_.is_endgame()) {
+    // A peer that can't displace anyone gets nothing in displacements-only
+    // mode (see add_endgame_blocks), so don't count what it could never use.
+    auto const can_displace = peer_speed >= EndgameOutpaceMinMargin;
+    if (max_endgame_duplicates > 0U && std::size(blocks) < n_wanted_blocks &&
+        (can_displace || endgame_duplicates != EndgameDuplicates::DisplacementsOnly) && mediator_.is_endgame()) {
         // Duplicates are handed out first-come, so without a cap a slow
         // peer asking early would take a second-requester slot on every
         // remaining block and leave nothing for a fast peer asking later.
