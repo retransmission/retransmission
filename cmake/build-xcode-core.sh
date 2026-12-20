@@ -21,9 +21,13 @@ if [[ ${ENABLE_ADDRESS_SANITIZER:-} == YES ]]; then flags+=" -fsanitize=address"
 if [[ ${ENABLE_THREAD_SANITIZER:-} == YES ]]; then flags+=" -fsanitize=thread"; fi
 if [[ ${ENABLE_UNDEFINED_BEHAVIOR_SANITIZER:-} == YES ]]; then flags+=" -fsanitize=undefined"; fi
 
+# TOOLCHAIN_DIR can point to the Metal toolchain, which has no C or C++ compiler.
+cc=$(xcrun --find clang)
+cxx=$(xcrun --find clang++)
+
 args=(
-    -DCMAKE_C_COMPILER="$TOOLCHAIN_DIR/usr/bin/clang"
-    -DCMAKE_CXX_COMPILER="$TOOLCHAIN_DIR/usr/bin/clang++"
+    -DCMAKE_C_COMPILER="$cc"
+    -DCMAKE_CXX_COMPILER="$cxx"
     -DTR_XCODE_CORE=ON -DCMAKE_BUILD_TYPE="$build_type"
     -DCMAKE_OSX_ARCHITECTURES="${ARCHS// /;}"
     -DCMAKE_OSX_SYSROOT="$SDKROOT"
