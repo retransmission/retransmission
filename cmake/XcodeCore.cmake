@@ -25,8 +25,15 @@ add_custom_command(
     COMMAND /usr/bin/libtool -static -o libtransmission-xcode.a ${core_archives}
     DEPENDS ${core_archives}
     VERBATIM)
-add_custom_target(xcode-core DEPENDS libtransmission-xcode.a)
+# Generator expressions resolve transitive definitions at generation time.
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/core-definitions.txt"
+    CONTENT "$<JOIN:$<TARGET_PROPERTY:${TR_NAME},INTERFACE_COMPILE_DEFINITIONS>,\n>\n")
 
-# Compile clients with the same public definitions as CMake consumers.
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/core.rsp"
-    CONTENT "-D$<JOIN:$<TARGET_PROPERTY:${TR_NAME},INTERFACE_COMPILE_DEFINITIONS>, -D>\n")
+set(header_script "${CMAKE_CURRENT_LIST_DIR}/XcodeCoreHeader.cmake")
+add_custom_command(
+    OUTPUT CoreConfig.h
+    COMMAND "${CMAKE_COMMAND}" -P "${header_script}"
+    DEPENDS core-definitions.txt "${header_script}"
+    VERBATIM)
+add_custom_target(xcode-headers DEPENDS CoreConfig.h)
+add_custom_target(xcode-core DEPENDS libtransmission-xcode.a CoreConfig.h)

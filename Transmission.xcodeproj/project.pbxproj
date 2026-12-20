@@ -394,7 +394,7 @@
 				"$(TR_CORE_DIR)/libtransmission-xcode.a",
 				"$(TR_CORE_DIR)/libtransmission/version.h",
 				"$(TR_CORE_DIR)/InfoPlist.h",
-				"$(TR_CORE_DIR)/core.rsp",
+				"$(TR_CORE_DIR)/CoreConfig.h",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;

@@ -867,6 +867,24 @@ jobs:
             lipo "$app/PlugIns/QuickLookExtension.appex/Contents/MacOS/QuickLookExtension" -verify_arch "$arch"
           done
 
+          # A client-only definition must invalidate both clients without a clean build.
+          build_xcode Debug YES
+          if grep '^CompileC ' "$RUNNER_TEMP/xcode.log"; then
+            echo "Unexpected client compilation before changing definitions"
+            exit 1
+          fi
+          definitions=src/cmake/XcodeCore.cmake
+          cp "$definitions" "$RUNNER_TEMP/XcodeCore.cmake"
+          trap 'mv "$RUNNER_TEMP/XcodeCore.cmake" "$definitions"' EXIT
+          printf '\ntarget_compile_definitions(${TR_NAME} INTERFACE TR_CLIENT_TEST=1)\n' >> "$definitions"
+          build_xcode Debug YES
+          grep -Fx '#define TR_CLIENT_TEST 1' pfx/Build/Intermediates.noindex/Transmission.build/Debug/Core/*/CoreConfig.h
+          for target in Transmission QuickLookExtension; do
+            grep '^CompileC ' "$RUNNER_TEMP/xcode.log" | grep -F "in target '$target'" > /dev/null
+          done
+          mv "$RUNNER_TEMP/XcodeCore.cmake" "$definitions"
+          trap - EXIT
+
           # A public header edit must reach a C++ consumer on the first rebuild.
           header=src/third-party/dht/dht.h
           cp "$header" "$RUNNER_TEMP/dht.h"
