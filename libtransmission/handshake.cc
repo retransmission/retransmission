@@ -21,6 +21,7 @@
 #include "libtransmission/error.h"
 #include "libtransmission/handshake.h"
 #include "libtransmission/log.h"
+#include "libtransmission/net.h" // tr_net_error()
 #include "libtransmission/peer-io.h"
 #include "libtransmission/peer-mse.h" // tr_message_stream_encryption::DH
 #include "libtransmission/timer.h"
@@ -608,6 +609,14 @@ void tr_handshake::on_error(tr_peerIo* io, tr_error const& error, void* vhandsha
         tr_logAddTraceHand(handshake, fmt::format("handshake socket err: {:s} ({:d})", error.message(), error.code()));
         handshake->done(false);
     };
+    // Each new socket gets its own time to connect.
+    auto const reconnect = [&](bool const keep_transport) {
+        if (!io->reconnect(keep_transport)) {
+            return false;
+        }
+        handshake->start_connect_timer();
+        return true;
+    };
 
     auto const was_mse = handshake->dh_.has_value();
     auto const transport_protocol_before = io->transport_protocol();
@@ -630,7 +639,7 @@ void tr_handshake::on_error(tr_peerIo* io, tr_error const& error, void* vhandsha
 
     if (handshake->is_state(State::AwaitingYb)) {
         if (did_connect && handshake->retried_mse_ != true && handshake->encryption_mode_ != TR_ENCRYPTION_REQUIRED &&
-            io->reconnect(true)) {
+            reconnect(true)) {
             if (!retry_plain()) {
                 return;
             }
@@ -644,7 +653,7 @@ void tr_handshake::on_error(tr_peerIo* io, tr_error const& error, void* vhandsha
             return;
         }
     } else if (handshake->is_state(State::AwaitingHandshake) && !was_mse) {
-        if (did_connect && handshake->retried_mse_ != false && io->reconnect(true)) {
+        if (did_connect && handshake->retried_mse_ != false && reconnect(true)) {
             retry_mse();
             handshake->retried_mse_ = true;
             tr_logAddTraceHand(
@@ -660,7 +669,7 @@ void tr_handshake::on_error(tr_peerIo* io, tr_error const& error, void* vhandsha
         return;
     }
 
-    if (io->reconnect(false)) {
+    if (reconnect(false)) {
         if (handshake->encryption_mode_ != TR_CLEAR_PREFERRED) {
             retry_mse();
             tr_logAddTraceHand(
@@ -789,7 +798,9 @@ uint32_t tr_handshake::crypto_provide() const noexcept
 
 bool tr_handshake::fire_done(bool is_connected)
 {
+    // Like the socket's callbacks, the connect timer must not act on a finished handshake.
     peer_io_->clear_callbacks();
+    connect_timer_->stop();
     maybe_recycle_dh();
 
     if (!on_done_) {
@@ -814,6 +825,31 @@ bool tr_handshake::fire_done(bool is_connected)
 void tr_handshake::fire_timer()
 {
     tr_logAddTraceHand(this, "timer expired");
+    fire_done(false);
+}
+
+void tr_handshake::start_connect_timer()
+{
+    // start() does nothing to a running timer
+    connect_timer_->stop();
+    connect_timer_->start_single_shot(ConnectTimeout);
+}
+
+void tr_handshake::on_connect_timeout()
+{
+    if (peer_io_->is_connected()) {
+        return;
+    }
+
+    // Handled like libutp's own connect timeout, which comes later: the dial goes on to its next
+    // transport, if one is left. Silence on µTP often means only that the peer doesn't run it.
+    if (peer_io_->is_utp()) {
+        on_error(peer_io_.get(), tr_net_error(ETIMEDOUT), this);
+        return;
+    }
+
+    // Silence on TCP means the host is down or drops our packets, so the dial ends here.
+    tr_logAddTraceHand(this, "TCP connect timed out");
     fire_done(false);
 }
 
@@ -853,10 +889,14 @@ tr_handshake::tr_handshake(Mediator* mediator, std::shared_ptr<tr_peerIo> peer_i
     : on_done_{ std::move(on_done) }
     , peer_io_{ std::move(peer_io) }
     , timeout_timer_{ mediator->timer_maker().create([this] { fire_timer(); }) }
+    , connect_timer_{ mediator->timer_maker().create([this] { on_connect_timeout(); }) }
     , mediator_{ mediator }
     , encryption_mode_{ mode }
 {
     timeout_timer_->start_single_shot(HandshakeTimeoutSec);
+    if (!is_incoming()) {
+        start_connect_timer();
+    }
 
     peer_io_->set_callbacks(&tr_handshake::can_read, nullptr, &tr_handshake::on_error, this);
 
