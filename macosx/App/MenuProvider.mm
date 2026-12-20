@@ -78,9 +78,8 @@
     NSMenuItem* open = [menu addItemWithTitle:LStr(@"Open…") action:@selector(openShowSheet:) keyEquivalent:@"o"];
     open.symbolName = @"folder";
 
-    NSMenuItem* openOpt = [menu addItemWithTitle:LStr(@"Open With Options Window…") action:@selector(openShowSheet:)
+    NSMenuItem* openOpt = [menu addItemWithTitle:LStr(@"Open With Options Window…") action:@selector(openWithOptionsShowSheet:)
                                    keyEquivalent:@"o"];
-    [openOpt setMenuItemRole:TRMenuItemRoleOpenIgnoreDownloadFolder];
     openOpt.symbolName = @"folder.badge.gear";
     [openOpt setKeyEquivalentModifierMask:(NSEventModifierFlagCommand | NSEventModifierFlagOption)];
     openOpt.alternate = YES;
@@ -162,12 +161,11 @@
 
     [sortMenu addItem:[NSMenuItem separatorItem]];
 
-    NSMenuItem* asc = [sortMenu addItemWithTitle:LStr(@"Ascending") action:@selector(setSortReverse:) keyEquivalent:@""];
+    NSMenuItem* asc = [sortMenu addItemWithTitle:LStr(@"Ascending") action:@selector(setSortAscending:) keyEquivalent:@""];
     asc.image = [NSImage imageWithSystemSymbolName:@"arrow.up" accessibilityDescription:nil];
 
-    NSMenuItem* desc = [sortMenu addItemWithTitle:LStr(@"Descending") action:@selector(setSortReverse:) keyEquivalent:@""];
+    NSMenuItem* desc = [sortMenu addItemWithTitle:LStr(@"Descending") action:@selector(setSortDescending:) keyEquivalent:@""];
     desc.image = [NSImage imageWithSystemSymbolName:@"arrow.down" accessibilityDescription:nil];
-    desc.tag = SortOrderTagDescending;
 
     return sortMenu;
 }
@@ -273,21 +271,18 @@
     [menu addItemWithTitle:LStr(@"Minimize") action:@selector(performMiniaturize:) keyEquivalent:@"m"];
     [menu addItemWithTitle:LStr(@"Zoom") action:@selector(performZoom:) keyEquivalent:@""];
     [menu addItem:[NSMenuItem separatorItem]];
-    NSMenuItem* nextInfoTab = [menu addItemWithTitle:LStr(@"Next Inspector Tab") action:@selector(setInfoTab:)
-                                       keyEquivalent:[NSString stringWithFormat:@"%C", (unichar)NSRightArrowFunctionKey]];
-    [nextInfoTab setMenuItemRole:TRMenuItemRoleNextInfo];
-    NSMenuItem* prevInfoTab = [menu addItemWithTitle:LStr(@"Previous Inspector Tab") action:@selector(setInfoTab:)
-                                       keyEquivalent:[NSString stringWithFormat:@"%C", (unichar)NSLeftArrowFunctionKey]];
-    [prevInfoTab setMenuItemRole:TRMenuItemRolePrevInfo];
+    [menu addItemWithTitle:LStr(@"Next Inspector Tab") action:@selector(selectNextInfoTab:)
+             keyEquivalent:[NSString stringWithFormat:@"%C", (unichar)NSRightArrowFunctionKey]];
+    [menu addItemWithTitle:LStr(@"Previous Inspector Tab") action:@selector(selectPreviousInfoTab:)
+             keyEquivalent:[NSString stringWithFormat:@"%C", (unichar)NSLeftArrowFunctionKey]];
 
     [menu addItem:[NSMenuItem separatorItem]];
-    NSMenuItem* nextFilter = [menu addItemWithTitle:LStr(@"Next Filter Button") action:@selector(switchFilter:)
+    NSMenuItem* nextFilter = [menu addItemWithTitle:LStr(@"Next Filter Button") action:@selector(selectNextFilter:)
                                       keyEquivalent:[NSString stringWithFormat:@"%C", (unichar)NSRightArrowFunctionKey]];
     nextFilter.target = self.controller;
-    [nextFilter setMenuItemRole:TRMenuItemRoleNextFilter];
     [nextFilter setKeyEquivalentModifierMask:(NSEventModifierFlagCommand | NSEventModifierFlagOption)];
 
-    NSMenuItem* prevFilter = [menu addItemWithTitle:LStr(@"Previous Filter Button") action:@selector(switchFilter:)
+    NSMenuItem* prevFilter = [menu addItemWithTitle:LStr(@"Previous Filter Button") action:@selector(selectPreviousFilter:)
                                       keyEquivalent:[NSString stringWithFormat:@"%C", (unichar)NSLeftArrowFunctionKey]];
     prevFilter.target = self.controller;
 

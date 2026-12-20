@@ -4,8 +4,6 @@
 
 @import AppKit;
 
-typedef NS_ENUM(NSUInteger, SortOrderTag) { SortOrderTagAscending = 0, SortOrderTagDescending = 1 };
-
 @interface MenuProvider : NSObject
 - (instancetype)initWithController:(id)controller;
 - (NSMenu*)buildMainMenu:(id)sparkleController;

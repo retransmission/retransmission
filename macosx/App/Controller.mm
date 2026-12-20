@@ -1469,6 +1469,16 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)openShowSheet:(id)sender
 {
+    [self openShowSheetWithOptions:NO];
+}
+
+- (void)openWithOptionsShowSheet:(id)sender
+{
+    [self openShowSheetWithOptions:YES];
+}
+
+- (void)openShowSheetWithOptions:(BOOL)showOptions
+{
     NSOpenPanel* panel = [NSOpenPanel openPanel];
 
     panel.allowsMultipleSelection = YES;
@@ -1485,7 +1495,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
                 [filenames addObject:url.path];
             }
 
-            BOOL const showOptions = [sender isKindOfClass:[NSMenuItem class]] && [(NSMenuItem*)sender isOpenIgnoreDownloadFolderItem];
             AddType const addType = showOptions ? AddTypeShowOptions : AddTypeManual;
             dispatch_async(dispatch_get_main_queue(), ^{
                 [self openFiles:filenames addType:addType forcePath:nil];
@@ -2211,13 +2220,14 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 }
 
-- (void)setInfoTab:(NSMenuItem*)sender
+- (void)selectNextInfoTab:(NSMenuItem*)sender
 {
-    if (sender.isNextInfoTabItem) {
-        [self.fInfoController setNextTab];
-    } else {
-        [self.fInfoController setPreviousTab];
-    }
+    [self.fInfoController setNextTab];
+}
+
+- (void)selectPreviousInfoTab:(NSMenuItem*)sender
+{
+    [self.fInfoController setPreviousTab];
 }
 
 - (MessageWindowController*)messageWindowController
@@ -2604,11 +2614,20 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     [self applyFilter];
 }
 
-- (void)setSortReverse:(id)sender
+- (void)setSortAscending:(id)sender
 {
-    BOOL const setReverse = ((NSMenuItem*)sender).tag == SortOrderTagDescending;
-    if (setReverse != [self.fDefaults boolForKey:@"SortReverse"]) {
-        [self.fDefaults setBool:setReverse forKey:@"SortReverse"];
+    [self setSortReverse:NO];
+}
+
+- (void)setSortDescending:(id)sender
+{
+    [self setSortReverse:YES];
+}
+
+- (void)setSortReverse:(BOOL)reverse
+{
+    if (reverse != [self.fDefaults boolForKey:@"SortReverse"]) {
+        [self.fDefaults setBool:reverse forKey:@"SortReverse"];
         [self sortTorrentsAndIncludeQueueOrder:NO];
     }
 }
@@ -3095,9 +3114,14 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 }
 
-- (void)switchFilter:(NSMenuItem*)sender
+- (void)selectNextFilter:(id)sender
 {
-    [self.fFilterBar switchFilter:sender.isNextFilterItem];
+    [self.fFilterBar switchFilter:YES];
+}
+
+- (void)selectPreviousFilter:(id)sender
+{
+    [self.fFilterBar switchFilter:NO];
 }
 
 - (void)showGlobalPopover:(id)sender
@@ -3689,7 +3713,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     BOOL canUseTable = self.fWindow.keyWindow || menuItem.menu.supermenu != NSApp.mainMenu;
 
     //enable open items
-    if (action == @selector(openShowSheet:) || action == @selector(openURLShowSheet:)) {
+    if (action == @selector(openShowSheet:) || action == @selector(openWithOptionsShowSheet:) || action == @selector(openURLShowSheet:)) {
         return self.fWindow.attachedSheet == nil;
     }
 
@@ -3740,7 +3764,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 
     //enable prev/next inspector tab
-    if (action == @selector(setInfoTab:)) {
+    if (action == @selector(selectNextInfoTab:) || action == @selector(selectPreviousInfoTab:)) {
         return self.fInfoController.window.visible;
     }
 
@@ -3774,7 +3798,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 
     //enable prev/next filter button
-    if (action == @selector(switchFilter:)) {
+    if (action == @selector(selectNextFilter:) || action == @selector(selectPreviousFilter:)) {
         return self.fWindow.visible && filterBarVisible;
     }
 
@@ -3971,9 +3995,9 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 
     //enable reverse sort item
-    if (action == @selector(setSortReverse:)) {
-        BOOL const isReverse = menuItem.tag == SortOrderTagDescending;
-        menuItem.state = (isReverse == [self.fDefaults boolForKey:@"SortReverse"]) ? NSControlStateValueOn : NSControlStateValueOff;
+    if (action == @selector(setSortAscending:) || action == @selector(setSortDescending:)) {
+        BOOL const isDescending = (action == @selector(setSortDescending:));
+        menuItem.state = (isDescending == [self.fDefaults boolForKey:@"SortReverse"]) ? NSControlStateValueOn : NSControlStateValueOff;
         return ![[self.fDefaults stringForKey:@"Sort"] isEqualToString:SortTypeOrder];
     }
 
