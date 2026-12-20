@@ -492,6 +492,31 @@ TEST_F(HandshakeTest, skipsAlternateModeWhenTransportDidNotConnect)
     });
 }
 
+TEST_F(HandshakeTest, retryKeepsThePeersAnswer)
+{
+    blockingRunInSessionThread([this] {
+        for (auto const did_connect : { true, false }) {
+            SCOPED_TRACE(did_connect);
+
+            auto script = RetryScript{};
+            script.connects = false;
+            auto mediator = MediatorMock{ session_ };
+            mediator.torrents.emplace(UbuntuTorrent.info_hash, UbuntuTorrent);
+            constexpr auto Transports = std::array{ tr_transport_protocol::TCP, tr_transport_protocol::UTP };
+            auto io = createRetryIo(script, Transports, did_connect);
+            auto result = std::optional<tr_handshake::Result>{};
+            auto handshake = startHandshake(result, &mediator, io, TR_ENCRYPTION_PREFERRED);
+            EXPECT_EQ(did_connect, handshake->was_answered());
+
+            script.sockets.front()->fail(did_connect ? ECONNRESET : ETIMEDOUT);
+            ASSERT_FALSE(result);
+            ASSERT_EQ(2U, script.sockets.size());
+            EXPECT_FALSE(io->is_connected());
+            EXPECT_EQ(did_connect, handshake->was_answered());
+        }
+    });
+}
+
 TEST_F(HandshakeTest, requiredEncryptionNeverRetriesPlaintext)
 {
     blockingRunInSessionThread([this] {

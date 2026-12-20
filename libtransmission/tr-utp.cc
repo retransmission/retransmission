@@ -16,7 +16,6 @@
 #include "libtransmission/log.h"
 #include "libtransmission/net.h"
 #include "libtransmission/peer-socket-utp.h"
-#include "libtransmission/peer-socket.h"
 #include "libtransmission/session.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/tr-utp.h"
@@ -76,7 +75,7 @@ void utp_on_accept(tr_session* const session, UTPSocket* const utp_sock)
     auto* const from = reinterpret_cast<sockaddr*>(&from_storage);
     socklen_t fromlen = sizeof(from_storage);
 
-    if (!session->allowsUTP() || tr_peer_socket::limit_reached(session)) {
+    if (!session->allowsUTP()) {
         utp_close(utp_sock);
         return;
     }
