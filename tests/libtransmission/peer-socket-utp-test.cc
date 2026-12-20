@@ -11,6 +11,7 @@
 #include <cstdint> // SIZE_MAX, uint32_t
 #include <deque>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -20,6 +21,8 @@
 #else
 #include <sys/socket.h>
 #endif
+
+#include <fmt/format.h>
 
 #include <gtest/gtest.h>
 
@@ -52,6 +55,7 @@ protected:
         PeerSocketUtpTest* test = nullptr;
         std::deque<std::vector<std::byte>> inbox;
         size_t n_received = 0;
+        size_t n_writable = 0;
     };
 
     void SetUp() override
@@ -69,6 +73,7 @@ protected:
             utp_set_callback(endpoint->ctx, UTP_GET_MILLISECONDS, onGetMilliseconds);
             utp_set_callback(endpoint->ctx, UTP_GET_MICROSECONDS, onGetMicroseconds);
         }
+        utp_set_callback(sender_.ctx, UTP_ON_STATE_CHANGE, onStateChange);
 
         tr_peer_socket_utp::init(receiver_.ctx);
         utp_context_set_option(receiver_.ctx, UTP_RCVBUF, ReceiveWindow);
@@ -137,14 +142,19 @@ protected:
         ASSERT_NE(nullptr, accepted_);
     }
 
-    // Writes twice the receive window, so the window fills with data still queued behind it.
-    // Writing more risks filling libutp's outgoing packet buffer with unsent packets, which
-    // blocks the socket for good.
-    void writeTwiceTheWindow()
+    // Writes until the receive window is full: utp_write() takes nothing more. A write is
+    // taken whole or not at all, so the window can stop with up to a chunk free. Writing
+    // more than twice the window risks filling libutp's outgoing packet buffer with unsent
+    // packets, which blocks the socket for good.
+    void fillReceiveWindow()
     {
         for (auto total = size_t{}; total < size_t{ 2U } * ReceiveWindow;) {
             auto const n = utp_write(sock_, std::data(chunk_), std::size(chunk_));
-            ASSERT_GT(n, 0);
+            ASSERT_GE(n, 0);
+            if (n == 0) {
+                ASSERT_GT(total, size_t{ ReceiveWindow } / 2U);
+                return;
+            }
             total += static_cast<size_t>(n);
             deliverAll();
         }
@@ -194,6 +204,16 @@ private:
         return onGetMilliseconds(args) * 1000U;
     }
 
+    static uint64 onStateChange(utp_callback_arguments* const args)
+    {
+        // libutp's callback arguments are a union
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access)
+        if (args->state == UTP_STATE_WRITABLE) {
+            ++static_cast<Endpoint*>(utp_context_get_userdata(args->context))->n_writable;
+        }
+        return 0;
+    }
+
     static uint64 onAccept(utp_callback_arguments* const args)
     {
         auto const* const self = static_cast<Endpoint*>(utp_context_get_userdata(args->context));
@@ -207,7 +227,7 @@ private:
 TEST_F(PeerSocketUtpTest, reportsConnectionProgress)
 {
     tr_peer_socket_utp::init(sender_.ctx);
-    auto outgoing = tr_peer_socket_utp::create(receiver_.address, sender_.ctx, timer_maker_);
+    auto outgoing = tr_peer_socket_utp::create(receiver_.address, sender_.ctx, timer_maker_, false);
     ASSERT_TRUE(outgoing);
     EXPECT_FALSE(outgoing->is_connected());
 
@@ -235,21 +255,23 @@ TEST_F(PeerSocketUtpTest, reportsQueuingDelaysOnceConnected)
 // A peer IO that stops reading (before its first bandwidth allocation, under a download
 // limit, or with a full buffer) lets the receive window fill. Reading again must tell the
 // sender the window reopened, because a blocked sender sends nothing to prompt an ACK
-// until its keepalive, 29 s later. The sender then sends its queued data on its next
-// timeout check, which libutp runs every 500 ms.
+// until its keepalive, 29 s later. The window update makes libutp tell the sender's
+// application that the socket is writable again.
 TEST_F(PeerSocketUtpTest, readingReopensFullReceiveWindow)
 {
     ASSERT_NO_FATAL_FAILURE(connect());
     ASSERT_FALSE(accepted_->is_read_enabled());
 
-    ASSERT_NO_FATAL_FAILURE(writeTwiceTheWindow());
+    ASSERT_NO_FATAL_FAILURE(fillReceiveWindow());
+    ASSERT_EQ(0, utp_write(sock_, std::data(chunk_), std::size(chunk_)));
+    auto const n_writable = sender_.n_writable;
     auto const n_buffered = readAll();
     EXPECT_GT(n_buffered, size_t{ ReceiveWindow } / 2U);
     EXPECT_LE(n_buffered, size_t{ ReceiveWindow });
 
     deliverAll();
-    now_msec_ += 500U;
-    utp_check_timeouts(sender_.ctx);
+    EXPECT_GT(sender_.n_writable, n_writable);
+    ASSERT_GT(utp_write(sock_, std::data(chunk_), std::size(chunk_)), 0);
     deliverAll();
     EXPECT_GT(readAll(), size_t{});
 }
@@ -272,7 +294,7 @@ TEST_F(PeerSocketUtpTest, readingWithRoomLeftSendsNoExtraAck)
 TEST_F(PeerSocketUtpTest, fullBufferWaitsForReadsEnabled)
 {
     ASSERT_NO_FATAL_FAILURE(connect());
-    ASSERT_NO_FATAL_FAILURE(writeTwiceTheWindow());
+    ASSERT_NO_FATAL_FAILURE(fillReceiveWindow());
     utp_setsockopt(accepted_sock_, UTP_RCVBUF, ReceiveWindow / 2);
 
     auto n_reads = 0;
@@ -293,7 +315,7 @@ TEST_F(PeerSocketUtpTest, fullBufferWaitsForReadsEnabled)
 TEST_F(PeerSocketUtpTest, overrunWindowClosesConnection)
 {
     ASSERT_NO_FATAL_FAILURE(connect());
-    ASSERT_NO_FATAL_FAILURE(writeTwiceTheWindow());
+    ASSERT_NO_FATAL_FAILURE(fillReceiveWindow());
     utp_setsockopt(accepted_sock_, UTP_RCVBUF, ReceiveWindow / 4);
 
     auto n_reads = 0;
@@ -311,7 +333,7 @@ TEST_F(PeerSocketUtpTest, overrunWindowClosesConnection)
 TEST_F(PeerSocketUtpTest, overrunIsReportedOnce)
 {
     ASSERT_NO_FATAL_FAILURE(connect());
-    ASSERT_NO_FATAL_FAILURE(writeTwiceTheWindow());
+    ASSERT_NO_FATAL_FAILURE(fillReceiveWindow());
     utp_setsockopt(accepted_sock_, UTP_RCVBUF, ReceiveWindow / 4);
 
     auto n_reads = 0;
@@ -333,7 +355,7 @@ TEST_F(PeerSocketUtpTest, overrunIsReportedOnce)
 TEST_F(PeerSocketUtpTest, overrunIsNotReportedAgainByLaterBatches)
 {
     ASSERT_NO_FATAL_FAILURE(connect());
-    ASSERT_NO_FATAL_FAILURE(writeTwiceTheWindow());
+    ASSERT_NO_FATAL_FAILURE(fillReceiveWindow());
     utp_setsockopt(accepted_sock_, UTP_RCVBUF, ReceiveWindow / 4);
 
     auto n_errors = 0;
@@ -359,7 +381,7 @@ TEST_F(PeerSocketUtpTest, overrunIsNotReportedAgainByLaterBatches)
 TEST_F(PeerSocketUtpTest, overrunIsReportedAfterReadsStop)
 {
     ASSERT_NO_FATAL_FAILURE(connect());
-    ASSERT_NO_FATAL_FAILURE(writeTwiceTheWindow());
+    ASSERT_NO_FATAL_FAILURE(fillReceiveWindow());
     utp_setsockopt(accepted_sock_, UTP_RCVBUF, ReceiveWindow / 4);
 
     auto error_code = 0;
@@ -379,7 +401,7 @@ TEST_F(PeerSocketUtpTest, overrunIsReportedAfterReadsStop)
 TEST_F(PeerSocketUtpTest, connectingWritesQueuedData)
 {
     tr_peer_socket_utp::init(sender_.ctx);
-    auto const outgoing = tr_peer_socket_utp::create(receiver_.address, sender_.ctx, timer_maker_);
+    auto const outgoing = tr_peer_socket_utp::create(receiver_.address, sender_.ctx, timer_maker_, false);
     ASSERT_NE(nullptr, outgoing);
 
     auto n_writes = 0;
@@ -406,10 +428,12 @@ TEST_F(PeerSocketUtpTest, receivedDataIsReadBeforeAcking)
     });
     accepted_->set_read_enabled(true);
 
-    ASSERT_GT(utp_write(sock_, std::data(chunk_), std::size(chunk_)), 0);
+    // one packet: libutp sends at its IPv4 MTU floor, 576 bytes, until the MTU search confirms more
+    static auto constexpr Payload = size_t{ 512U };
+    ASSERT_EQ(static_cast<ssize_t>(Payload), utp_write(sock_, std::data(chunk_), Payload));
     ASSERT_FALSE(std::empty(receiver_.inbox));
     deliverBatch(receiver_);
-    EXPECT_EQ(std::size(chunk_), n_read);
+    EXPECT_EQ(Payload, n_read);
     EXPECT_FALSE(timer_maker_.timers().front()->isRunning());
 
     // one ACK pass for the batch, and it advertises the window the read reopened
@@ -460,6 +484,116 @@ TEST_F(PeerSocketUtpTest, batchReadLeavesOtherSocketsAcksToThePass)
     }
     deliverAll();
     utp_close(first_sock);
+}
+
+// A "port unreachable" in each family's numbers, as the host reads it from the socket.
+struct IcmpFamily {
+    char const* name;
+    std::string_view sender;
+    std::string_view receiver;
+    std::string_view router;
+    uint32 flags;
+    uint8 type;
+    uint8 code;
+};
+
+// ICMP 3/3 and ICMPv6 1/4 are "port unreachable".
+auto constexpr IcmpFamilies = std::array{
+    IcmpFamily{ .name = "IPv4",
+                .sender = "10.0.0.1"sv,
+                .receiver = "10.0.0.2"sv,
+                .router = "10.0.0.254"sv,
+                .flags = 0U,
+                .type = 3U,
+                .code = 3U },
+    IcmpFamily{ .name = "IPv6",
+                .sender = "fd00::1"sv,
+                .receiver = "fd00::2"sv,
+                .router = "fd00::fe"sv,
+                .flags = UTP_ICMP_V6,
+                .type = 1U,
+                .code = 4U },
+};
+
+class PeerSocketUtpIcmpTest : public PeerSocketUtpTest
+{
+protected:
+    // Starts a connect from the sender in `family`'s addresses and reports "port unreachable" on
+    // its SYN, from `offender` if it is set. Returns the errors the connect got.
+    std::vector<int> reportPortUnreachableOnSyn(
+        IcmpFamily const& family,
+        bool const holepunch,
+        uint32 const flags,
+        std::optional<std::string_view> const offender)
+    {
+        sender_.address = { *tr_address::from_string(family.sender), tr_port::from_host(6881) };
+        receiver_.address = { *tr_address::from_string(family.receiver), tr_port::from_host(6882) };
+        receiver_.inbox.clear();
+
+        auto errors = std::vector<int>{};
+        auto const outgoing = tr_peer_socket_utp::create(receiver_.address, sender_.ctx, timer_maker_, holepunch);
+        EXPECT_NE(nullptr, outgoing);
+        if (outgoing == nullptr) {
+            return errors;
+        }
+        outgoing->set_error_cb([&errors](tr_error const& error) { errors.push_back(error.code()); });
+
+        EXPECT_EQ(1U, std::size(receiver_.inbox));
+        if (std::empty(receiver_.inbox)) {
+            return errors;
+        }
+        auto const& syn = receiver_.inbox.front();
+        auto const [to, tolen] = receiver_.address.to_sockaddr();
+        // An ICMP sender has no port, as SO_EE_OFFENDER gives it.
+        auto const [from, fromlen] = tr_socket_address{
+            *tr_address::from_string(offender.value_or(family.router)),
+            tr_port{}
+        }.to_sockaddr();
+        auto const report = utp_icmp_report{
+            .buffer = reinterpret_cast<byte const*>(std::data(syn)),
+            .len = std::size(syn),
+            .to = reinterpret_cast<sockaddr const*>(&to),
+            .tolen = tolen,
+            .offender = offender ? reinterpret_cast<sockaddr const*>(&from) : nullptr,
+            .offenderlen = offender ? fromlen : 0,
+            .flags = flags | (offender ? uint32{ UTP_ICMP_OFFENDER } : 0U),
+            .type = family.type,
+            .code = family.code,
+            .next_hop_mtu = 0,
+        };
+        EXPECT_EQ(1, utp_process_icmp(sender_.ctx, &report));
+        return errors;
+    }
+};
+
+// A BEP 55 hole-punch connect may reach the peer's NAT before the peer opens it, and the NAT
+// may answer "port unreachable". The connect then keeps trying; a normal connect fails at once.
+TEST_F(PeerSocketUtpIcmpTest, holepunchConnectTakesPortUnreachableAsSoft)
+{
+    tr_peer_socket_utp::init(sender_.ctx);
+    for (auto const& family : IcmpFamilies) {
+        for (auto const holepunch : { true, false }) {
+            SCOPED_TRACE(fmt::format("{} {}", family.name, holepunch ? "hole punch" : "normal"));
+            EXPECT_EQ(
+                holepunch ? std::vector<int>{} : std::vector<int>{ ECONNREFUSED },
+                reportPortUnreachableOnSyn(family, holepunch, family.flags, std::nullopt));
+        }
+    }
+}
+
+// Only the peer, or the NAT in front of it, can say that its port is closed: a report from
+// another sender does not end the connect. Type and code are ICMPv6 numbers only with
+// UTP_ICMP_V6; read as ICMPv4, ICMPv6's "port unreachable" (1/4) means nothing.
+TEST_F(PeerSocketUtpIcmpTest, portUnreachableNeedsPeerAndFamily)
+{
+    tr_peer_socket_utp::init(sender_.ctx);
+    for (auto const& family : IcmpFamilies) {
+        SCOPED_TRACE(family.name);
+        EXPECT_EQ(std::vector<int>{ ECONNREFUSED }, reportPortUnreachableOnSyn(family, false, family.flags, family.receiver));
+        EXPECT_EQ(std::vector<int>{}, reportPortUnreachableOnSyn(family, false, family.flags, family.router));
+    }
+    auto const& ipv6 = IcmpFamilies[1];
+    EXPECT_EQ(std::vector<int>{}, reportPortUnreachableOnSyn(ipv6, false, 0U, std::nullopt));
 }
 
 } // namespace

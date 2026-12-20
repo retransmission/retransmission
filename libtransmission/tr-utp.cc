@@ -39,6 +39,21 @@ bool tr_utp_packet(
     return false;
 }
 
+void tr_utp_icmp(
+    tr_session* /*ss*/,
+    unsigned char const* /*buf*/,
+    size_t /*buflen*/,
+    struct sockaddr const* /*to*/,
+    socklen_t /*tolen*/,
+    struct sockaddr const* /*offender*/,
+    socklen_t /*offenderlen*/,
+    bool /*is_icmp6*/,
+    uint8_t /*type*/,
+    uint8_t /*code*/,
+    uint32_t /*next_hop_mtu*/)
+{
+}
+
 void tr_utp_issue_deferred_acks(tr_session* /*ss*/)
 {
 }
@@ -185,6 +200,42 @@ bool tr_utp_packet(unsigned char const* buf, size_t buflen, struct sockaddr cons
     auto const ret = utp_process_udp(ss->utp_context, buf, buflen, from, fromlen);
 
     return ret != 0;
+}
+
+// NOLINTNEXTLINE(misc-const-correctness)
+void tr_utp_icmp(
+    tr_session* ss,
+    unsigned char const* buf,
+    size_t buflen,
+    struct sockaddr const* to,
+    socklen_t tolen,
+    struct sockaddr const* offender,
+    socklen_t offenderlen,
+    bool is_icmp6,
+    uint8_t type,
+    uint8_t code,
+    uint32_t next_hop_mtu)
+{
+    auto flags = uint32{};
+    if (is_icmp6) {
+        flags |= UTP_ICMP_V6;
+    }
+    if (offender != nullptr) {
+        flags |= UTP_ICMP_OFFENDER;
+    }
+    auto const report = utp_icmp_report{
+        .buffer = buf,
+        .len = buflen,
+        .to = to,
+        .tolen = tolen,
+        .offender = offender,
+        .offenderlen = offenderlen,
+        .flags = flags,
+        .type = type,
+        .code = code,
+        .next_hop_mtu = next_hop_mtu,
+    };
+    utp_process_icmp(ss->utp_context, &report);
 }
 
 // NOLINTNEXTLINE(misc-const-correctness)

@@ -60,6 +60,30 @@ tr_error tr_net_error(int const err)
     return { err, tr_net_strerror(err) };
 }
 
+// Linux's icmp_err_convert[] and icmpv6_err_convert()
+bool tr_net_is_queued_icmp_error([[maybe_unused]] int const err) noexcept
+{
+#ifdef __linux__
+    switch (err) {
+    case ECONNREFUSED:
+    case EHOSTUNREACH:
+    case ENETUNREACH:
+    case EHOSTDOWN:
+    case EPROTO:
+    case ENOPROTOOPT:
+    case EACCES:
+    case EOPNOTSUPP:
+    case ENONET:
+    case EMSGSIZE:
+        return true;
+    default:
+        return false;
+    }
+#else
+    return false;
+#endif
+}
+
 std::string_view tr_ip_protocol_to_sv(tr_address_type type)
 {
     using namespace std::literals;
