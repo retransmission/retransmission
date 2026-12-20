@@ -3,11 +3,16 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <array>
+#include <bit>
+#include <cerrno>
 #include <cstdint> // int64_t
+#include <limits>
 #include <locale>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -244,9 +249,15 @@ TEST_P(JSONTest, test1)
 
 TEST_P(JSONTest, test2)
 {
-    static auto constexpr Input = " "sv;
-    auto var = tr_variant_serde::json().inplace().parse(Input);
-    EXPECT_FALSE(var.has_value());
+    static auto constexpr Inputs = std::array{ ""sv, " "sv, " \t\r\n"sv };
+    for (auto const& input : Inputs) {
+        auto serde = tr_variant_serde::json().inplace();
+        auto var = serde.parse(input);
+        EXPECT_FALSE(var.has_value());
+        EXPECT_EQ(EINVAL, serde.error_.code());
+        EXPECT_EQ("No content"sv, serde.error_.message());
+        EXPECT_EQ(std::data(input) + std::size(input), serde.end());
+    }
 }
 
 TEST_P(JSONTest, test3)
@@ -278,6 +289,43 @@ TEST_P(JSONTest, unescape)
     auto sv = map->value_if<std::string_view>(tr_quark_new("string-1"sv));
     ASSERT_TRUE(sv);
     EXPECT_EQ("/usr/lib"sv, *sv);
+}
+
+TEST_P(JSONTest, floatingPointRoundTrip)
+{
+    static auto constexpr Expected = std::to_array<double>({
+        0.0,
+        -0.0,
+        1.0,
+        1.5,
+        0.1,
+        1.2345678901234567,
+        1e20,
+        1e21,
+        1e-6,
+        1e-7,
+        std::numeric_limits<double>::denorm_min(),
+        std::numeric_limits<double>::min(),
+        std::numeric_limits<double>::max(),
+    });
+
+    auto vec = tr_variant::Vector{};
+    for (auto const val : Expected) {
+        vec.emplace_back(val);
+    }
+
+    auto serde = tr_variant_serde::json().compact();
+    auto const json = serde.to_string(tr_variant{ std::move(vec) });
+    auto var = serde.parse(json);
+    ASSERT_TRUE(var) << json;
+    auto const* const actual = var->get_if<tr_variant::Vector>();
+    ASSERT_NE(actual, nullptr);
+    ASSERT_EQ(std::size(Expected), std::size(*actual));
+    for (size_t i = 0; i < std::size(Expected); ++i) {
+        auto const val = (*actual)[i].value_if<double>();
+        ASSERT_TRUE(val) << i;
+        EXPECT_EQ(std::bit_cast<uint64_t>(Expected[i]), std::bit_cast<uint64_t>(*val)) << i;
+    }
 }
 
 TEST_P(JSONTest, parseJsonFuzz)
