@@ -49,7 +49,7 @@
     [nc addObserver:self selector:@selector(beginCreateFile:) name:@"BeginCreateTorrentFile" object:nil];
 
     [self startAutoImportWatcher];
-    [self checkAutoImportDirectory];
+    [self handleAutoImportDirectoryChange];
 }
 
 - (nullable NSString*)autoImportPath
@@ -82,7 +82,7 @@
     [self stopAutoImportWatcher];
     [self startAutoImportWatcher];
 
-    [self checkAutoImportDirectory];
+    [self handleAutoImportDirectoryChange];
 }
 
 /// Watches the folder now at the auto-import path.
@@ -146,13 +146,13 @@
     // check again in 10 seconds in case torrent file wasn't complete
     __weak __auto_type weakSelf = self;
     self.fAutoImportTimer = [NSTimer scheduledTimerWithTimeInterval:10.0 repeats:NO block:^(NSTimer* _Nonnull) {
-        [weakSelf checkAutoImportDirectory];
+        [weakSelf checkAutoImportDirectoryAllowingRetry:NO];
     }];
 
-    [self checkAutoImportDirectory];
+    [self checkAutoImportDirectoryAllowingRetry:YES];
 }
 
-- (void)checkAutoImportDirectory
+- (void)checkAutoImportDirectoryAllowingRetry:(BOOL)allowRetry
 {
     NSString* path = [self autoImportPath];
     if (path == nil) {
@@ -195,6 +195,10 @@
 
         auto metainfo = tr_torrent_metainfo{};
         if (!metainfo.parse_torrent_file(fullFile.UTF8String)) {
+            // A download can already contain data when the folder watcher fires.
+            if (allowRetry) {
+                [self.fAutoImportedNames removeObject:file];
+            }
             continue;
         }
 
