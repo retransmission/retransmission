@@ -25,9 +25,11 @@ struct PollIntervals {
 
 // Keeps a `Session`'s torrents, stats and info fresh: every `tick` refreshes the
 // recently active torrents, the stats and the info; once per `full_list` the
-// torrent poll asks for every torrent instead, so the list also learns of
-// removals and of torrents that never showed activity. A stopped session pauses the
-// timer, and a new session source, a reconnect or a renumbering gets `refresh_now()`.
+// torrent poll asks for every torrent instead, for what `recently_active` misses:
+// removals and changes older than its window or from before a daemon restart, and
+// changes the daemon doesn't count as activity, e.g. tracker errors and peer counts.
+// A stopped session pauses the timer, and a new session source, a reconnect or a
+// renumbering gets `refresh_now()`.
 // Each `Session` owns one.
 class SessionPoller
 {
