@@ -53,6 +53,7 @@ target_sources(libtransmission-test
         remove-test.cc
         rename-test.cc
         resume-test.cc
+        rpc-server-test.cc
         rpc-test.cc
         serializer-tests.cc
         session-alt-speeds-test.cc

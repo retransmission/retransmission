@@ -10,9 +10,12 @@
 #include <cstdint>
 #include <cstring> /* for strcspn() */
 #include <ctime>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -26,8 +29,10 @@
 #endif
 
 #include <event2/buffer.h>
+#include <event2/bufferevent.h>
 #include <event2/http.h>
 #include <event2/listener.h>
+#include <event2/util.h>
 
 #include <fmt/chrono.h>
 #include <fmt/format.h>
@@ -53,6 +58,7 @@
 #include "libtransmission/timer.h"
 #include "libtransmission/tr-strbuf.h"
 #include "libtransmission/types.h"
+#include "libtransmission/utils.h"
 #include "libtransmission/variant.h"
 #include "libtransmission/web-utils.h"
 
@@ -166,6 +172,604 @@ private:
     tr_rpc_address_type type_ = TR_RPC_INET_ADDR;
     struct tr_address inet_addr_;
     class tr_unix_addr unix_addr_;
+};
+
+namespace
+{
+// Cap on the request line, headers, and trailers combined, enforced by
+// libevent while parsing before handle_request() runs.
+auto constexpr MaxRequestHeadersSize = ev_ssize_t{ 64 * 1024 };
+
+// Cap on a single chunk-size line before its CRLF (a 64-bit hex size needs at
+// most 16 hex digits).
+auto constexpr MaxChunkSizeLine = size_t{ 64 };
+
+// Idle read/write timeout on incoming HTTP connections.
+auto constexpr RequestTimeoutSeconds = 60;
+auto constexpr RequestTimeoutTv = timeval{ .tv_sec = RequestTimeoutSeconds, .tv_usec = 0 };
+
+// Minimum interval between fallback sweeps of orphaned pre-dispatch entries.
+auto constexpr InspectorSweepInterval = 10s;
+auto constexpr InspectorExpiryMargin = 5s;
+
+[[nodiscard]] constexpr ev_ssize_t clamp_max_body_size(size_t const size) noexcept
+{
+    return static_cast<ev_ssize_t>(std::min(size, static_cast<size_t>(std::numeric_limits<ev_ssize_t>::max())));
+}
+
+[[nodiscard]] constexpr char ascii_tolower(char const ch) noexcept
+{
+    return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch;
+}
+
+[[nodiscard]] constexpr bool ascii_iequals(std::string_view const lhs, std::string_view const rhs) noexcept
+{
+    return std::size(lhs) == std::size(rhs) &&
+        std::ranges::equal(lhs, rhs, [](char const a, char const b) { return ascii_tolower(a) == ascii_tolower(b); });
+}
+
+[[nodiscard]] constexpr std::string_view trim_ows(std::string_view sv) noexcept
+{
+    while (!std::empty(sv) && (sv.front() == ' ' || sv.front() == '\t')) {
+        sv.remove_prefix(1U);
+    }
+    while (!std::empty(sv) && (sv.back() == ' ' || sv.back() == '\t')) {
+        sv.remove_suffix(1U);
+    }
+    return sv;
+}
+
+// Matches libevent's evhttp_method_may_have_body() for non-CONNECT methods.
+[[nodiscard]] constexpr bool method_may_have_body(std::string_view const request_line) noexcept
+{
+    auto const method = request_line.substr(0, request_line.find(' '));
+    return method == "POST"sv || method == "PUT"sv || method == "PATCH"sv || method == "GET"sv || method == "DELETE"sv ||
+        method == "OPTIONS"sv;
+}
+
+// Returns true if the final comma-separated transfer-coding in `value` is "chunked".
+[[nodiscard]] constexpr bool transfer_encoding_ends_in_chunked(std::string_view value) noexcept
+{
+    if (auto const comma = value.rfind(','); comma != std::string_view::npos) {
+        value.remove_prefix(comma + 1U);
+    }
+    value = trim_ows(value);
+    auto const token = value.substr(0, value.find_first_of(" \t;"sv));
+    return ascii_iequals(token, "chunked"sv);
+}
+
+[[nodiscard]] std::optional<uint64_t> parse_content_length(std::string_view value) noexcept
+{
+    auto const is_c_space = [](char const ch) {
+        return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\v' || ch == '\f' || ch == '\r';
+    };
+    while (!std::empty(value) && is_c_space(value.front())) {
+        value.remove_prefix(1U);
+    }
+
+    if (!std::empty(value) && value.front() == '-') {
+        value.remove_prefix(1U);
+        auto const all_zeros = !std::empty(value) && std::ranges::all_of(value, [](char const ch) { return ch == '0'; });
+        return all_zeros ? std::optional<uint64_t>{ 0U } : std::nullopt;
+    }
+
+    if (!std::empty(value) && value.front() == '+') {
+        value.remove_prefix(1U);
+        if (std::empty(value) || value.front() < '0' || value.front() > '9') {
+            return std::nullopt;
+        }
+    }
+
+    // Strip redundant leading zeros so arbitrarily padded valid lengths fit on the stack.
+    while (std::size(value) > 1U && value.front() == '0' && value[1U] >= '0' && value[1U] <= '9') {
+        value.remove_prefix(1U);
+    }
+
+    auto buf = std::array<char, 64>{};
+    if (std::empty(value) || std::size(value) >= std::size(buf)) {
+        return std::nullopt;
+    }
+
+    std::ranges::copy(value, std::begin(buf));
+    buf[std::size(value)] = '\0';
+
+    char* endp = nullptr;
+    auto const parsed = evutil_strtoll(std::data(buf), &endp, 10);
+    if (endp == nullptr || *endp != '\0' || parsed < 0) {
+        return std::nullopt;
+    }
+    return static_cast<uint64_t>(parsed);
+}
+
+// Bounds chunk-size lines on incoming chunked requests via an evbuffer input
+// callback, keeping libevent's native socket bufferevent intact while ensuring
+// unterminated or oversized chunk-size lines are rejected regardless of
+// libevent version.
+class RpcInputInspector
+{
+public:
+    enum class ActionKind : uint8_t {
+        Keep,
+        Detach,
+        Reject,
+    };
+
+    struct Action {
+        ActionKind kind = ActionKind::Keep;
+        size_t prefix_len = 0U;
+    };
+
+    using Clock = std::chrono::steady_clock;
+
+    [[nodiscard]] Action on_input(struct evbuffer* const buf, struct evbuffer_cb_info const* const info, Clock::time_point now)
+    {
+        last_activity_ = now;
+
+        auto const cur_len = evbuffer_get_length(buf);
+        auto remaining = std::min(info->n_added, cur_len);
+        auto cur_pos = cur_len - remaining;
+
+        // Fast-path fixed-length and chunk payload bytes in O(1) without
+        // walking the evbuffer chain list via evbuffer_ptr_set().
+        if (state_ == State::BodyFixed || state_ == State::ChunkData) {
+            auto const skip = static_cast<size_t>(std::min<uint64_t>(remaining, remaining_));
+            remaining -= skip;
+            cur_pos += skip;
+            remaining_ -= skip;
+            if (remaining_ == 0U) {
+                finish_body_bytes();
+            }
+            if (remaining == 0U) {
+                return Action{};
+            }
+        }
+
+        auto ptr = evbuffer_ptr{};
+        if (evbuffer_ptr_set(buf, &ptr, cur_pos, EVBUFFER_PTR_SET) != 0) {
+            return Action{ .kind = ActionKind::Detach };
+        }
+
+        while (remaining > 0U) {
+            auto vecs = std::array<evbuffer_iovec, 8>{};
+            auto const n_extents = evbuffer_peek(
+                buf,
+                static_cast<ev_ssize_t>(remaining),
+                &ptr,
+                std::data(vecs),
+                static_cast<int>(std::size(vecs)));
+            if (n_extents <= 0) {
+                break;
+            }
+
+            auto const count = std::min(static_cast<size_t>(n_extents), std::size(vecs));
+            auto advanced = size_t{ 0U };
+            for (auto i = size_t{ 0U }; i < count && remaining > 0U; ++i) {
+                auto const chunk_len = std::min(vecs[i].iov_len, remaining);
+                auto span = std::string_view{ static_cast<char const*>(vecs[i].iov_base), chunk_len };
+                remaining -= chunk_len;
+                advanced += chunk_len;
+
+                if (auto const action = feed(span, cur_pos); action.kind != ActionKind::Keep) {
+                    return action;
+                }
+            }
+
+            if (remaining > 0U && evbuffer_ptr_set(buf, &ptr, advanced, EVBUFFER_PTR_ADD) != 0) {
+                return Action{ .kind = ActionKind::Detach };
+            }
+        }
+
+        return Action{};
+    }
+
+    void mark_has_close_cb() noexcept
+    {
+        has_close_cb_ = true;
+    }
+
+    void reset_for_keep_alive() noexcept
+    {
+        reset_for_next_request();
+        line_buf_ = {};
+        pending_header_value_ = {};
+    }
+
+    [[nodiscard]] bool is_expired(Clock::time_point const now) const noexcept
+    {
+        return !has_close_cb_ &&
+            (now - last_activity_) > (std::chrono::seconds{ RequestTimeoutSeconds } + InspectorExpiryMargin);
+    }
+
+private:
+    enum class State : uint8_t {
+        RequestLine,
+        Headers,
+        BodyFixed,
+        ChunkSize,
+        ChunkData,
+        ChunkTrailers,
+    };
+
+    enum class PendingHeader : uint8_t {
+        None,
+        TransferEncoding,
+        ContentLength,
+    };
+
+    void reset_for_next_request() noexcept
+    {
+        headers_bytes_ = 0U;
+        pending_header_ = PendingHeader::None;
+        pending_header_value_.clear();
+        line_buf_.clear();
+        state_ = State::RequestLine;
+    }
+
+    void finish_body_bytes() noexcept
+    {
+        if (state_ == State::BodyFixed) {
+            reset_for_next_request();
+        } else {
+            line_buf_.clear();
+            state_ = State::ChunkSize;
+        }
+    }
+
+    void flush_pending_header() noexcept
+    {
+        if (pending_header_ == PendingHeader::TransferEncoding) {
+            if (transfer_encoding_ends_in_chunked(pending_header_value_)) {
+                is_chunked_ = true;
+            }
+        } else if (pending_header_ == PendingHeader::ContentLength) {
+            content_length_ = parse_content_length(pending_header_value_);
+        }
+
+        pending_header_ = PendingHeader::None;
+        pending_header_value_.clear();
+    }
+
+    [[nodiscard]] Action feed(std::string_view span, size_t& cur_pos)
+    {
+        while (!std::empty(span)) {
+            switch (state_) {
+            case State::RequestLine:
+            case State::Headers:
+            case State::ChunkTrailers:
+                {
+                    auto const nl = span.find('\n');
+                    auto const part = nl == std::string_view::npos ? span : span.substr(0, nl);
+
+                    // Allow +1 byte before '\n' so a trailing '\r' split across
+                    // extents at the exact MaxRequestHeadersSize boundary does
+                    // not prematurely detach before '\r' is stripped.
+                    if (headers_bytes_ + std::size(line_buf_) + std::size(part) >
+                        static_cast<size_t>(MaxRequestHeadersSize) + 1U) {
+                        return Action{ .kind = ActionKind::Detach };
+                    }
+
+                    if (nl == std::string_view::npos) {
+                        line_buf_.append(part);
+                        cur_pos += std::size(part);
+                        return Action{};
+                    }
+
+                    auto const wire_len = std::size(line_buf_) + std::size(part) + 1U;
+                    auto raw_line = std::string_view{};
+                    if (std::empty(line_buf_)) {
+                        raw_line = part;
+                    } else {
+                        line_buf_.append(part);
+                        raw_line = line_buf_;
+                    }
+
+                    span.remove_prefix(nl + 1U);
+                    cur_pos += nl + 1U;
+
+                    // Matches libevent's EVBUFFER_EOL_CRLF (strips at most one '\r').
+                    if (!std::empty(raw_line) && raw_line.back() == '\r') {
+                        raw_line.remove_suffix(1U);
+                    }
+
+                    headers_bytes_ += std::size(raw_line);
+                    if (headers_bytes_ > static_cast<size_t>(MaxRequestHeadersSize)) {
+                        return Action{ .kind = ActionKind::Detach };
+                    }
+
+                    // Libevent counts the full binary line in headers_size, then
+                    // parses the line as a NUL-terminated C string.
+                    auto const line = raw_line.substr(0, raw_line.find('\0'));
+
+                    if (state_ == State::RequestLine) {
+                        // evhttp_is_request_connection_close() always returns 0 for
+                        // EVHTTP_REQ_CONNECT, even on error replies; reject before
+                        // libevent parses the method so the connection closes cleanly.
+                        if (line.substr(0, line.find(' ')) == "CONNECT"sv) {
+                            auto const prefix_len = cur_pos >= wire_len ? cur_pos - wire_len : size_t{ 0U };
+                            return Action{ .kind = ActionKind::Reject, .prefix_len = prefix_len };
+                        }
+
+                        may_have_body_ = method_may_have_body(line);
+                        is_chunked_ = false;
+                        seen_transfer_encoding_ = false;
+                        seen_content_length_ = false;
+                        content_length_.reset();
+                        pending_header_ = PendingHeader::None;
+                        pending_header_value_.clear();
+                        state_ = State::Headers;
+                    } else if (state_ == State::Headers) {
+                        if (std::empty(line)) {
+                            flush_pending_header();
+                            if (may_have_body_ && is_chunked_) {
+                                state_ = State::ChunkSize;
+                            } else if (may_have_body_ && content_length_ && *content_length_ > 0U) {
+                                remaining_ = *content_length_;
+                                state_ = State::BodyFixed;
+                            } else {
+                                reset_for_next_request();
+                            }
+                        } else if (!inspect_header_line(line)) {
+                            auto const prefix_len = cur_pos >= wire_len ? cur_pos - wire_len : size_t{ 0U };
+                            return Action{ .kind = ActionKind::Reject, .prefix_len = prefix_len };
+                        }
+                    } else { // State::ChunkTrailers
+                        if (std::empty(line)) {
+                            reset_for_next_request();
+                        }
+                    }
+
+                    line_buf_.clear();
+                    break;
+                }
+
+            case State::BodyFixed:
+            case State::ChunkData:
+                {
+                    auto const count = static_cast<size_t>(std::min<uint64_t>(std::size(span), remaining_));
+                    span.remove_prefix(count);
+                    cur_pos += count;
+                    remaining_ -= count;
+                    if (remaining_ == 0U) {
+                        finish_body_bytes();
+                    }
+                    break;
+                }
+
+            case State::ChunkSize:
+                {
+                    while (!std::empty(span)) {
+                        auto const ch = span.front();
+                        span.remove_prefix(1U);
+                        ++cur_pos;
+                        line_buf_.push_back(ch);
+
+                        if (line_buf_.ends_with("\r\n"sv)) {
+                            auto const raw_line = std::string_view{ line_buf_ }.substr(0, std::size(line_buf_) - 2U);
+                            auto const nul_pos = raw_line.find('\0');
+                            auto const line_len = nul_pos == std::string_view::npos ? std::size(raw_line) : nul_pos;
+
+                            if (line_len > 0U) {
+                                auto const line_wire_len = std::size(line_buf_);
+                                line_buf_.resize(line_len);
+                                char* endp = nullptr;
+                                auto const chunk_size = evutil_strtoll(line_buf_.c_str(), &endp, 16);
+                                if (endp == nullptr || (*endp != '\0' && *endp != ' ') || chunk_size < 0) {
+                                    auto const prefix_len = cur_pos >= line_wire_len ? cur_pos - line_wire_len : size_t{ 0U };
+                                    return Action{ .kind = ActionKind::Reject, .prefix_len = prefix_len };
+                                }
+                                if (chunk_size == 0) {
+                                    state_ = State::ChunkTrailers;
+                                } else {
+                                    remaining_ = static_cast<uint64_t>(chunk_size);
+                                    state_ = State::ChunkData;
+                                }
+                            }
+                            line_buf_.clear();
+                            break;
+                        }
+
+                        if (ch == '\n' || std::size(line_buf_) >= MaxChunkSizeLine + 2U) {
+                            auto const prefix_len = cur_pos >= std::size(line_buf_) ? cur_pos - std::size(line_buf_) :
+                                                                                      size_t{ 0U };
+                            return Action{ .kind = ActionKind::Reject, .prefix_len = prefix_len };
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+
+        return Action{};
+    }
+
+    [[nodiscard]] bool inspect_header_line(std::string_view const line)
+    {
+        if (line.front() == ' ' || line.front() == '\t') {
+            if (pending_header_ != PendingHeader::None) {
+                pending_header_value_.push_back(' ');
+                pending_header_value_.append(trim_ows(line));
+            }
+            return true;
+        }
+
+        flush_pending_header();
+
+        auto const parsed = tr_httpParseHeaderLine(line);
+        if (!parsed) {
+            return false;
+        }
+
+        if (ascii_iequals(parsed->first, "Transfer-Encoding"sv)) {
+            if (seen_content_length_) {
+                return false;
+            }
+            seen_transfer_encoding_ = true;
+            pending_header_ = PendingHeader::TransferEncoding;
+            pending_header_value_ = parsed->second;
+        } else if (ascii_iequals(parsed->first, "Content-Length"sv)) {
+            if (seen_content_length_ || seen_transfer_encoding_) {
+                return false;
+            }
+            seen_content_length_ = true;
+            pending_header_ = PendingHeader::ContentLength;
+            pending_header_value_ = parsed->second;
+        }
+
+        return true;
+    }
+
+    State state_ = State::RequestLine;
+    PendingHeader pending_header_ = PendingHeader::None;
+    bool may_have_body_ = false;
+    bool is_chunked_ = false;
+    bool seen_transfer_encoding_ = false;
+    bool seen_content_length_ = false;
+    bool has_close_cb_ = false;
+    size_t headers_bytes_ = 0U;
+    std::optional<uint64_t> content_length_;
+    uint64_t remaining_ = 0U;
+    Clock::time_point last_activity_ = Clock::now();
+    std::string line_buf_;
+    std::string pending_header_value_;
+};
+} // namespace
+
+class tr_rpc_input_inspectors
+{
+public:
+    void attach(struct evhttp* const httpd)
+    {
+        evhttp_set_bevcb(httpd, &make_bufferevent_cb, this);
+    }
+
+    void on_request(struct evhttp_request* const req, struct evhttp_connection* const con)
+    {
+        evhttp_connection_set_closecb(con, &on_con_close_cb, this);
+
+        auto* const bev = evhttp_connection_get_bufferevent(con);
+        if (bev == nullptr) {
+            return;
+        }
+
+        // Disable the read timeout while writing the reply so slow downloads
+        // exceeding RequestTimeoutSeconds are not aborted by evhttp_write_buffer()'s
+        // close-detection EV_READ, and cap unread pipelined bytes until the
+        // reply finishes.
+        bufferevent_set_timeouts(bev, nullptr, &RequestTimeoutTv);
+        bufferevent_setwatermark(bev, EV_READ, 0U, static_cast<size_t>(MaxRequestHeadersSize));
+        evhttp_request_set_on_complete_cb(req, &on_request_complete_cb, nullptr);
+
+        auto* const inbuf = bufferevent_get_input(bev);
+        auto const it = inspectors_.find(inbuf);
+        if (it == inspectors_.end()) {
+            // The inspector detached before dispatch (e.g. parser discrepancy
+            // or a pipelined chunk-size rejection); do not reuse the connection.
+            evhttp_add_header(evhttp_request_get_output_headers(req), "Connection", "close");
+            return;
+        }
+
+        it->second.mark_has_close_cb();
+        if (evbuffer_get_length(inbuf) == 0U) {
+            it->second.reset_for_keep_alive();
+        }
+    }
+
+    void clear() noexcept
+    {
+        inspectors_.clear();
+    }
+
+private:
+    using Clock = RpcInputInspector::Clock;
+
+    static struct bufferevent* make_bufferevent_cb(struct event_base* const base, void* const arg)
+    {
+        auto* const bev = bufferevent_socket_new(base, -1, 0);
+        if (bev == nullptr) {
+            return nullptr;
+        }
+
+        auto* const self = static_cast<tr_rpc_input_inspectors*>(arg);
+        auto* const inbuf = bufferevent_get_input(bev);
+        self->inspectors_.erase(inbuf);
+        evbuffer_add_cb(inbuf, &on_input_cb, self);
+        return bev;
+    }
+
+    static void on_input_cb(struct evbuffer* const buf, struct evbuffer_cb_info const* const info, void* const arg)
+    {
+        static_cast<tr_rpc_input_inspectors*>(arg)->on_input(buf, info);
+    }
+
+    static void on_con_close_cb(struct evhttp_connection* const con, void* const arg)
+    {
+        if (auto* const bev = evhttp_connection_get_bufferevent(con); bev != nullptr) {
+            static_cast<tr_rpc_input_inspectors*>(arg)->inspectors_.erase(bufferevent_get_input(bev));
+        }
+    }
+
+    static void on_request_complete_cb(struct evhttp_request* const req, void* /*arg*/)
+    {
+        if (auto* const con = evhttp_request_get_connection(req); con != nullptr) {
+            if (auto* const bev = evhttp_connection_get_bufferevent(con); bev != nullptr) {
+                bufferevent_set_timeouts(bev, &RequestTimeoutTv, &RequestTimeoutTv);
+                bufferevent_setwatermark(bev, EV_READ, 0U, 0U);
+            }
+        }
+    }
+
+    void on_input(struct evbuffer* const buf, struct evbuffer_cb_info const* const info)
+    {
+        if (info->n_added == 0U) {
+            return;
+        }
+
+        auto const now = Clock::now();
+        if (std::size(inspectors_) > 64U && (now - last_sweep_) >= InspectorSweepInterval) {
+            last_sweep_ = now;
+            std::erase_if(inspectors_, [now](auto const& item) { return item.second.is_expired(now); });
+        }
+
+        auto [it, inserted] = inspectors_.try_emplace(buf);
+        auto const action = it->second.on_input(buf, info, now);
+        if (action.kind == RpcInputInspector::ActionKind::Keep) {
+            return;
+        }
+
+        // Remove our callback before mutating `buf` so the rejection write
+        // cannot re-enter this callback.
+        evbuffer_remove_cb(buf, &on_input_cb, this);
+        inspectors_.erase(it);
+
+        if (action.kind == RpcInputInspector::ActionKind::Reject) {
+            inject_rejection(buf, action.prefix_len);
+        }
+    }
+
+    static void inject_rejection(struct evbuffer* const buf, size_t const prefix_len)
+    {
+        auto const buf_len = evbuffer_get_length(buf);
+        if (prefix_len > 0U && prefix_len < buf_len) {
+            if (auto* const tmp = evbuffer_new(); tmp != nullptr) {
+                evbuffer_remove_buffer(buf, tmp, prefix_len);
+                evbuffer_drain(buf, evbuffer_get_length(buf));
+                evbuffer_add_buffer(buf, tmp);
+                evbuffer_free(tmp);
+            } else {
+                evbuffer_drain(buf, buf_len);
+            }
+        } else if (prefix_len == 0U) {
+            evbuffer_drain(buf, buf_len);
+        }
+
+        // Inject an invalid line so evhttp immediately fails the request
+        // (HTTP 400 on a request or header line, HTTP 413 on a chunk-size
+        // line) and closes the connection.
+        evbuffer_add(buf, "!\r\n", 3U);
+    }
+
+    Clock::time_point last_sweep_ = Clock::now();
+    std::unordered_map<struct evbuffer*, RpcInputInspector> inspectors_;
 };
 
 namespace
@@ -710,6 +1314,7 @@ void handle_request(struct evhttp_request* req, void* arg)
     }
 
     auto* server = static_cast<tr_rpc_server*>(arg);
+    server->input_inspectors_->on_request(req, con);
 
 #if LIBEVENT_VERSION_NUMBER >= 0x02020001
     char const* remote_host = nullptr;
@@ -967,8 +1572,11 @@ void start_server(tr_rpc_server* server)
                 fmt::arg("count", ServerStartRetryCount)));
     } else {
         evhttp_set_gencb(httpd, handle_request, server);
+        server->input_inspectors_->attach(httpd);
 
-        evhttp_set_max_body_size(httpd, static_cast<ev_ssize_t>(server->get_max_request_body_size()));
+        evhttp_set_max_headers_size(httpd, MaxRequestHeadersSize);
+        evhttp_set_max_body_size(httpd, clamp_max_body_size(server->get_max_request_body_size()));
+        evhttp_set_timeout(httpd, RequestTimeoutSeconds);
         // N.B. One may be tempted to set EVHTTP_SERVER_LINGERING_CLOSE so that browsers display the
         // HTTP 413 page properly. DO NOT set this as it opens the door to DoS attacks that keeps
         // the connection alive indefinitely. Setting timeouts using evhttp_set_timeout or its siblings
@@ -996,6 +1604,7 @@ void stop_server(tr_rpc_server* server)
     auto const address = server->get_bind_address();
 
     httpd.reset();
+    server->input_inspectors_->clear();
 
     if (server->bind_address_->is_unix_addr()) {
         unlink(address.c_str() + std::size(TrUnixSocketPrefix));
@@ -1114,9 +1723,12 @@ void tr_rpc_server::set_max_request_body_size(size_t const max_request_body_size
 
     settings_.max_request_body_size = max_request_body_size;
 
-    if (httpd) {
-        evhttp_set_max_body_size(httpd.get(), static_cast<ev_ssize_t>(max_request_body_size));
-    }
+    auto const limit = clamp_max_body_size(max_request_body_size);
+    session->run_in_session_thread([this, limit] {
+        if (httpd) {
+            evhttp_set_max_body_size(httpd.get(), limit);
+        }
+    });
 }
 
 // --- LIFECYCLE
@@ -1124,6 +1736,7 @@ void tr_rpc_server::set_max_request_body_size(size_t const max_request_body_size
 tr_rpc_server::tr_rpc_server(tr_session* session_in, Settings&& settings)
     : web_client_dir_{ tr_getWebClientDir(session_in) }
     , bind_address_{ std::make_unique<class tr_rpc_address>() }
+    , input_inspectors_{ std::make_unique<class tr_rpc_input_inspectors>() }
     , session{ session_in }
 {
     load(std::move(settings));
