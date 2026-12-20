@@ -9,6 +9,8 @@
 #include <optional>
 #include <string_view>
 
+#include "libtransmission/shared-string.h"
+
 /**
  * Quarks — a 2-way association between a compile-time interned string
  * and a unique integer identifier. Used to make well-known strings
@@ -811,7 +813,7 @@ enum // NOLINT(performance-enum-size)
  *
  * @return true if the specified string exists as a quark
  */
-[[nodiscard]] std::optional<tr_quark> tr_quark_lookup(std::string_view key);
+[[nodiscard]] std::optional<tr_quark> tr_quark_lookup(std::string_view key) noexcept;
 
 /**
  * Get the string view that corresponds to the specified quark.
@@ -820,7 +822,14 @@ enum // NOLINT(performance-enum-size)
  *
  * Note: the returned string is not guaranteed to be utf8
  */
-[[nodiscard]] std::string_view tr_quark_get_string_view(tr_quark quark);
+[[nodiscard]] std::string_view tr_quark_get_string_view(tr_quark quark) noexcept;
+
+/**
+ * Get the permanently pooled string that corresponds to the specified quark.
+ *
+ * Note: the first call pools every quark's string, and terminates if that runs out of memory
+ */
+[[nodiscard]] tr::shared_string const& tr_quark_get_shared_string(tr_quark quark) noexcept;
 
 /**
  * Create a new quark for the specified string. If a quark already

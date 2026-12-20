@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "libtransmission/quark.h"
+#include "libtransmission/shared-string.h"
 #include "libtransmission/tr-assert.h"
 
 using namespace std::literals;
@@ -809,9 +810,17 @@ static_assert(std::size(MyStatic) == TR_N_KEYS);
 
 auto& my_runtime{ *new std::vector<std::string_view>{} };
 
+// Leaked on purpose so static teardown never touches the string pool.
+[[nodiscard]] auto const& make_shared_strings()
+{
+    auto& strings = *new std::array<tr::shared_string, TR_N_KEYS>{};
+    std::ranges::copy(MyStatic, std::begin(strings));
+    return strings;
+}
+
 } // namespace
 
-std::optional<tr_quark> tr_quark_lookup(std::string_view key)
+std::optional<tr_quark> tr_quark_lookup(std::string_view const key) noexcept
 {
     // is it in our static array?
     auto constexpr Sbegin = std::begin(MyStatic);
@@ -846,8 +855,16 @@ tr_quark tr_quark_new(std::string_view const str)
     return ret;
 }
 
-std::string_view tr_quark_get_string_view(tr_quark q)
+std::string_view tr_quark_get_string_view(tr_quark const q) noexcept
 {
     TR_ASSERT(q < TR_N_KEYS + std::size(my_runtime));
     return q < TR_N_KEYS ? MyStatic[q] : my_runtime[q - TR_N_KEYS];
+}
+
+tr::shared_string const& tr_quark_get_shared_string(tr_quark const q) noexcept
+{
+    static auto const& strings = make_shared_strings();
+
+    TR_ASSERT(q < TR_N_KEYS);
+    return strings[q];
 }

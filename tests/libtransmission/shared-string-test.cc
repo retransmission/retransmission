@@ -216,6 +216,15 @@ TEST_F(SharedStringTest, hashesAsItsText)
     EXPECT_EQ(1U, set.count(shared_string{ Text }));
 }
 
+TEST_F(SharedStringTest, poolHashDependsOnlyOnText)
+{
+    for (auto const text : { ""sv, "alpha"sv, "embedded\0nul"sv, "https://tracker.example.org/announce"sv }) {
+        EXPECT_EQ(shared_string::pool_hash(text), shared_string{ text }.pool_hash());
+    }
+
+    EXPECT_NE(shared_string::pool_hash("alpha"sv), shared_string::pool_hash("beta"sv));
+}
+
 TEST_F(SharedStringTest, cStrIsNulTerminated)
 {
     auto const str = shared_string{ "abc"sv };

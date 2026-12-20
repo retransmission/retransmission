@@ -7,8 +7,10 @@
 
 #include <compare>
 #include <cstddef> // size_t
+#include <cstdint> // uint64_t
 #include <functional> // std::hash
 #include <string_view>
+#include <utility> // std::exchange(), std::swap()
 
 #include "libtransmission/macros.h"
 
@@ -37,21 +39,47 @@ public:
     explicit shared_string(std::string_view sv);
     explicit shared_string(char const* c_str);
     shared_string(shared_string const& that) noexcept;
-    shared_string(shared_string&& that) noexcept;
-    shared_string& operator=(shared_string that) noexcept;
+
+    shared_string(shared_string&& that) noexcept
+        : node_{ std::exchange(that.node_, nullptr) }
+    {
+    }
+
+    // `that` holds the new node before the old one is released, so assigning
+    // a view of this string's own text stays valid throughout, and
+    // self-assignment needs no special case.
+    shared_string& operator=(shared_string that) noexcept
+    {
+        std::swap(node_, that.node_);
+        return *this;
+    }
+
     shared_string& operator=(char const* c_str);
     shared_string& operator=(std::string_view sv);
     ~shared_string();
 
     void clear() noexcept;
 
-    [[nodiscard]] bool empty() const noexcept;
+    [[nodiscard]] bool empty() const noexcept
+    {
+        return node_ == nullptr;
+    }
+
     [[nodiscard]] char const* c_str() const noexcept TR_LIFETIMEBOUND;
     [[nodiscard]] std::string_view sv() const noexcept TR_LIFETIMEBOUND;
 
     [[nodiscard]] bool operator==(std::string_view that) const noexcept;
-    [[nodiscard]] bool operator==(shared_string const& that) const noexcept;
+
+    [[nodiscard]] bool operator==(shared_string const& that) const noexcept
+    {
+        return node_ == that.node_;
+    }
     [[nodiscard]] std::strong_ordering operator<=>(shared_string const& that) const noexcept;
+
+    // The text's hash under the pool's per-process random key.
+    // Equal text gives equal hashes from both overloads; the member returns a cached one.
+    [[nodiscard]] uint64_t pool_hash() const noexcept;
+    [[nodiscard]] static uint64_t pool_hash(std::string_view sv) noexcept;
 
     // How many distinct strings are currently pooled.
     [[nodiscard]] static size_t pool_size();

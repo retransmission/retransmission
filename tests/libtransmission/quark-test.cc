@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include <libtransmission/quark.h>
+#include <libtransmission/shared-string.h>
 
 #include "test-fixtures.h"
 
@@ -21,6 +22,26 @@ TEST_F(QuarkTest, allPredefinedKeysCanBeLookedUp)
         auto const q = tr_quark_lookup(str);
         ASSERT_TRUE(q.has_value());
         EXPECT_EQ(i, *q);
+    }
+}
+
+TEST_F(QuarkTest, predefinedKeysSharePooledStrings)
+{
+    EXPECT_TRUE(tr_quark_get_shared_string(TR_KEY_NONE).empty());
+    EXPECT_EQ(""sv, tr_quark_get_shared_string(TR_KEY_NONE).sv());
+
+    for (size_t i = 0; i < TR_N_KEYS; ++i) {
+        auto const sv = tr_quark_get_string_view(i);
+        auto const& cached = tr_quark_get_shared_string(i);
+        EXPECT_EQ(&cached, &tr_quark_get_shared_string(i));
+        EXPECT_EQ(sv, cached.sv());
+
+        auto const fresh = tr::shared_string{ sv };
+        EXPECT_EQ(cached, fresh);
+        if (i != TR_KEY_NONE) {
+            EXPECT_FALSE(cached.empty());
+            EXPECT_EQ(std::data(cached.sv()), std::data(fresh.sv()));
+        }
     }
 }
 
