@@ -848,7 +848,11 @@ jobs:
           build_xcode() {
             xcodebuild -project src/Transmission.xcodeproj -scheme Transmission \
               -derivedDataPath pfx -configuration "$1" ONLY_ACTIVE_ARCH="$2" build \
-              | tee "$RUNNER_TEMP/xcode.log" | xcbeautify --renderer github-actions
+              2>&1 | tee "$RUNNER_TEMP/xcode.log" | xcbeautify --renderer github-actions || {
+              local status=$?
+              cat "$RUNNER_TEMP/xcode.log" >&2
+              return "$status"
+            }
           }
 
           build_xcode Release+Asserts NO
