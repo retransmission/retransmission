@@ -29,6 +29,7 @@
 #import "AutoImportController.h"
 #import "Torrent.h"
 #import "TorrentGroup.h"
+#import "TorrentSortDescriptors.h"
 #import "TorrentTableView.h"
 #import "TorrentContextMenuProvider.h"
 #import "CreatorWindowController.h"
@@ -64,18 +65,6 @@
 #import "NSMenuAdditions.h"
 #import "TorrentMainWindow.h"
 #import "TorrentMainView.h"
-
-typedef NSString* SortType NS_TYPED_EXTENSIBLE_ENUM;
-
-static SortType const SortTypeDate = @"Date";
-static SortType const SortTypeName = @"Name";
-static SortType const SortTypeState = @"State";
-static SortType const SortTypeProgress = @"Progress";
-static SortType const SortTypeTracker = @"Tracker";
-static SortType const SortTypeOrder = @"Order";
-static SortType const SortTypeActivity = @"Activity";
-static SortType const SortTypeSize = @"Size";
-static SortType const SortTypeETA = @"ETA";
 
 typedef NS_ENUM(NSUInteger, AddType) { //
     AddTypeManual,
@@ -2639,75 +2628,21 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)sortTorrentsAndIncludeQueueOrder:(BOOL)includeQueueOrder
 {
-    //actually sort
     [self sortTorrentsCallUpdates:YES includeQueueOrder:includeQueueOrder];
     self.fTableView.needsDisplay = YES;
 }
 
 - (void)sortTorrentsCallUpdates:(BOOL)callUpdates includeQueueOrder:(BOOL)includeQueueOrder
 {
-    BOOL const asc = ![self.fDefaults boolForKey:@"SortReverse"];
-
-    NSArray* descriptors;
-    NSSortDescriptor* nameDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"name" ascending:asc
-                                                                      selector:@selector(localizedStandardCompare:)];
-
-    NSString* sortType = [self.fDefaults stringForKey:@"Sort"];
-    if ([sortType isEqualToString:SortTypeState]) {
-        NSSortDescriptor* stateDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"stateSortKey" ascending:!asc];
-        NSSortDescriptor* progressDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"progressSortKey" ascending:!asc];
-        NSSortDescriptor* ratioDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"ratioSortKey" ascending:!asc];
-
-        descriptors = @[ stateDescriptor, progressDescriptor, ratioDescriptor, nameDescriptor ];
-    } else if ([sortType isEqualToString:SortTypeProgress]) {
-        NSSortDescriptor* progressDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"progressSortKey" ascending:asc];
-        NSSortDescriptor* ratioProgressDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"progressStopRatioSortKey" ascending:asc];
-        NSSortDescriptor* ratioDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"ratioSortKey" ascending:asc];
-
-        descriptors = @[ progressDescriptor, ratioProgressDescriptor, ratioDescriptor, nameDescriptor ];
-    } else if ([sortType isEqualToString:SortTypeETA]) {
-        NSSortDescriptor* etaDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"eta" ascending:asc];
-        // falling back on sort by progress
-        NSSortDescriptor* progressDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"progressSortKey" ascending:asc];
-        NSSortDescriptor* ratioProgressDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"progressStopRatioSortKey" ascending:asc];
-        NSSortDescriptor* ratioDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"ratioSortKey" ascending:asc];
-
-        descriptors = @[ etaDescriptor, progressDescriptor, ratioProgressDescriptor, ratioDescriptor, nameDescriptor ];
-    } else if ([sortType isEqualToString:SortTypeTracker]) {
-        NSSortDescriptor* trackerDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"trackerSortKey" ascending:asc
-                                                                             selector:@selector(localizedCaseInsensitiveCompare:)];
-
-        descriptors = @[ trackerDescriptor, nameDescriptor ];
-    } else if ([sortType isEqualToString:SortTypeActivity]) {
-        NSSortDescriptor* rateDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"totalRate" ascending:asc];
-        NSSortDescriptor* activityDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"dateActivityOrAdd" ascending:asc];
-
-        descriptors = @[ rateDescriptor, activityDescriptor, nameDescriptor ];
-    } else if ([sortType isEqualToString:SortTypeDate]) {
-        NSSortDescriptor* dateDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"dateAdded" ascending:asc];
-
-        descriptors = @[ dateDescriptor, nameDescriptor ];
-    } else if ([sortType isEqualToString:SortTypeSize]) {
-        NSSortDescriptor* sizeDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"totalSizeSelected" ascending:asc];
-
-        descriptors = @[ sizeDescriptor, nameDescriptor ];
-    } else if ([sortType isEqualToString:SortTypeName]) {
-        descriptors = @[ nameDescriptor ];
-    } else {
-        NSAssert1([sortType isEqualToString:SortTypeOrder], @"Unknown sort type received: %@", sortType);
-
-        if (!includeQueueOrder) {
-            return;
-        }
-
-        NSSortDescriptor* orderDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"queuePosition" ascending:asc];
-
-        descriptors = @[ orderDescriptor ];
+    SortType const sortType = [self.fDefaults stringForKey:@"Sort"];
+    BOOL const reverse = [self.fDefaults boolForKey:@"SortReverse"];
+    NSArray<NSSortDescriptor*>* descriptors = TorrentSortDescriptors(sortType, reverse, includeQueueOrder);
+    if (!descriptors) {
+        return;
     }
 
     BOOL beganTableUpdate = !callUpdates;
 
-    //actually sort
     if ([self.fDefaults boolForKey:@"SortByGroup"]) {
         for (TorrentGroup* group in self.fDisplayedTorrents) {
             [self rearrangeTorrentTableArray:group.torrents forParent:group withSortDescriptors:descriptors
