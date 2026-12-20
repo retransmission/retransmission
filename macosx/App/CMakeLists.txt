@@ -137,6 +137,8 @@ target_sources(${TR_NAME}-mac
         ProgressBarView.mm
         ProgressColors.h
         ProgressColors.mm
+        QuickLookController.h
+        QuickLookController.mm
         RpcController.h
         RpcController.mm
         SmallTorrentCell.h
