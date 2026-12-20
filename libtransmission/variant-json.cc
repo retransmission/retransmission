@@ -234,7 +234,7 @@ struct ToMutDoc {
 
     yyjson_mut_val* operator()(std::string_view const val) const
     {
-        auto const utf8 = tr_strv_to_utf8_string(val);
+        auto const utf8 = tr_strv_to_utf8_string(val, false);
         return yyjson_mut_strncpy(doc, utf8.data(), utf8.size());
     }
 
@@ -252,7 +252,7 @@ struct ToMutDoc {
     {
         auto* const obj = yyjson_mut_obj(doc);
         for (auto const& [key, child] : tr::variant::detail::sorted_entries(val)) {
-            auto const utf8_key = tr_strv_to_utf8_string(key);
+            auto const utf8_key = tr_strv_to_utf8_string(key, false);
             auto* const k = yyjson_mut_strncpy(doc, utf8_key.data(), utf8_key.size());
             auto* const v = child->visit(*this);
             yyjson_mut_obj_add(obj, k, v);
