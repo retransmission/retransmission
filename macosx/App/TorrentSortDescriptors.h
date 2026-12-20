@@ -18,7 +18,7 @@ extern SortType const SortTypeActivity;
 extern SortType const SortTypeSize;
 extern SortType const SortTypeETA;
 
-// Returns nil when queue order is selected but excluded from this update.
+// Returns nil when sortType is SortTypeOrder and includeQueueOrder is NO.
 NSArray<NSSortDescriptor*>* _Nullable TorrentSortDescriptors(SortType sortType, BOOL reverse, BOOL includeQueueOrder);
 
 NS_ASSUME_NONNULL_END
