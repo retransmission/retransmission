@@ -19,8 +19,12 @@ using Phrase = TrackerStatusLine::Phrase;
 
 void add_announce_lines(TrackerStat const& tracker, time_t const now, TrackerStatusLines& lines)
 {
-    // a stopped torrent's last announce is stale
-    if (tracker.has_announced && tracker.announce_state != TR_TRACKER_INACTIVE) {
+    // an inactive tracker shows its last announce only if it was an error,
+    // which may be why nothing is scheduled; a success is stale, such as a
+    // stopped torrent's, and a timeout's "will retry" contradicts the
+    // "No updates scheduled" beside it
+    auto const is_error = !tracker.last_announce_succeeded && !tracker.last_announce_timed_out;
+    if (tracker.has_announced && (tracker.announce_state != TR_TRACKER_INACTIVE || is_error)) {
         if (tracker.last_announce_succeeded) {
             lines.push_back(
                 { .phrase = Phrase::LastAnnounceGotPeers,

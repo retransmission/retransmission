@@ -7,15 +7,22 @@
 #include <array>
 #include <cassert>
 #include <cstddef> // std::byte, size_t
+#include <cstdint>
 #include <optional>
 #include <set>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #define LIBTRANSMISSION_ANNOUNCER_MODULE
 
 #include <libtransmission/announcer-common.h>
+#include <libtransmission/announcer.h>
 #include <libtransmission/net.h>
+#include <libtransmission/quark.h>
+#include <libtransmission/torrent-builder.h>
+#include <libtransmission/transmission.h>
+#include <libtransmission/types.h>
 
 #include "test-fixtures.h"
 
@@ -410,4 +417,151 @@ TEST_F(AnnouncerTest, tryingOrderEmpty)
     order.promote_current();
     order.set_current(std::nullopt);
     EXPECT_EQ(std::nullopt, order.current());
+}
+
+// --- TIER STATE
+
+namespace
+{
+// Keeps the announces and scrapes the announcer sends, for a test to answer. Session thread only.
+class FakeTrackerUdp final : public tr_announcer_udp
+{
+public:
+    struct Announce {
+        tr_announce_request request;
+        tr_announce_response_func on_response;
+    };
+
+    void announce(tr_announce_request const& request, tr_announce_response_func on_response) override
+    {
+        announces.push_back({ .request = request, .on_response = std::move(on_response) });
+    }
+
+    void scrape(tr_scrape_request const& /*request*/, tr_scrape_response_func /*on_response*/) override
+    {
+        ++scrape_count;
+    }
+
+    void upkeep() override
+    {
+    }
+
+    [[nodiscard]] bool handle_message(
+        uint8_t const* /*msg*/,
+        size_t /*msglen*/,
+        sockaddr const* /*from*/,
+        socklen_t /*fromlen*/) override
+    {
+        return false;
+    }
+
+    [[nodiscard]] bool is_idle() const noexcept override
+    {
+        return true;
+    }
+
+    std::vector<Announce> announces;
+    size_t scrape_count = 0U;
+};
+
+class AnnouncerTierTest : public ::tr::test::SessionTest
+{
+protected:
+    void SetUp() override
+    {
+        // An unanswered scrape holds back its tier's announces.
+        // Paused torrents aren't scraped then, nor are tiers that never announced successfully.
+        settings().insert_or_assign(TR_KEY_scrape_paused_torrents_enabled, false);
+        SessionTest::SetUp();
+        blockingRunInSessionThread([this] { announcer() = tr_announcer::create(session_, tracker_); });
+    }
+
+    // A started torrent whose one tracker is tracker_.
+    [[nodiscard]] tr_torrent* startTorrent()
+    {
+        auto builder = tr_torrent_builder{ session_ };
+        EXPECT_TRUE(builder.set_metainfo_from_magnet_link(
+            "magnet:?xt=urn:btih:fa5794674a18241bec985ddc3390e3cb171345e4&tr=udp%3A%2F%2Ftracker.invalid%3A6969%2Fannounce"));
+        builder.set_paused(true);
+        auto* const tor = tr_torrentNew(&builder, nullptr);
+        EXPECT_NE(nullptr, tor);
+        tr_torrentStartNow(tor);
+        return tor;
+    }
+
+    [[nodiscard]] bool waitForAnnounceCount(size_t const n)
+    {
+        return waitForInSessionThread([this, n] { return std::size(tracker_.announces) == n; }, 5000);
+    }
+
+    // Answers announce `index` with a tracker error. Session thread only.
+    void answerWithError(size_t const index, std::string_view const errmsg)
+    {
+        auto const& [request, on_response] = tracker_.announces.at(index);
+        auto response = tr_announce_response{};
+        response.info_hash = request.info_hash;
+        response.did_connect = true;
+        response.errmsg = errmsg;
+        on_response(response);
+    }
+
+    FakeTrackerUdp tracker_;
+};
+} // namespace
+
+// A tracker that doesn't know the torrent isn't asked again,
+// so it isn't shown as queued to be asked.
+TEST_F(AnnouncerTierTest, unregisteredTorrentIsNotQueued)
+{
+    auto const* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    blockingRunInSessionThread([&] {
+        answerWithError(0U, "Unregistered torrent"sv);
+
+        auto const view = tr_announcerTracker(tor, 0U);
+        EXPECT_EQ(TR_TRACKER_INACTIVE, view.announceState);
+        EXPECT_EQ(0, view.nextAnnounceTime);
+        EXPECT_TRUE(view.hasAnnounced);
+        EXPECT_FALSE(view.lastAnnounceSucceeded);
+        EXPECT_FALSE(view.lastAnnounceTimedOut);
+        EXPECT_EQ("Unregistered torrent"sv, std::string_view{ std::data(view.lastAnnounceResult) });
+
+        announcer()->upkeep();
+        EXPECT_EQ(1U, std::size(tracker_.announces));
+    });
+}
+
+// A manual reannounce, a stop, and a start each still ask the tracker.
+TEST_F(AnnouncerTierTest, unregisteredTorrentStillAnnouncesNewEvents)
+{
+    auto* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    blockingRunInSessionThread([&] {
+        answerWithError(0U, "Torrent not registered"sv);
+        tr_announcerManualAnnounce(tor);
+        EXPECT_EQ(TR_TRACKER_QUEUED, tr_announcerTracker(tor, 0U).announceState);
+
+        announcer()->upkeep();
+        ASSERT_EQ(2U, std::size(tracker_.announces));
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_NONE, tracker_.announces[1].request.event);
+        EXPECT_EQ(TR_TRACKER_ACTIVE, tr_announcerTracker(tor, 0U).announceState);
+        answerWithError(1U, "Torrent not registered"sv);
+        EXPECT_EQ(TR_TRACKER_INACTIVE, tr_announcerTracker(tor, 0U).announceState);
+    });
+
+    tr_torrentStop(tor);
+    ASSERT_TRUE(waitForAnnounceCount(3U));
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STOPPED, tracker_.announces[2].request.event);
+        answerWithError(2U, "Torrent not registered"sv);
+    });
+
+    tr_torrentStartNow(tor);
+    ASSERT_TRUE(waitForAnnounceCount(4U));
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STARTED, tracker_.announces[3].request.event);
+        EXPECT_EQ(0U, tracker_.scrape_count);
+    });
 }
