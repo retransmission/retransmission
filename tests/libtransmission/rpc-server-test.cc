@@ -1,34 +1,42 @@
-// This file Copyright © Mnemosaic LLC.
-// It may be used under GPLv2 (SPDX: GPL-2.0-only), GPLv3 (SPDX: GPL-3.0-only),
-// or any future license endorsed by Mnemosaic LLC.
-// License text can be found in the licenses/ folder.
-
+#include <algorithm>
+#include <array>
+#include <cerrno>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <future>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 
 #ifdef _WIN32
 #include <ws2tcpip.h>
 #else
+#include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #endif
 
 #include <fmt/format.h>
 
 #include <gtest/gtest.h>
 
+#include <libtransmission/constants.h>
+#include <libtransmission/macros.h>
 #include <libtransmission/net.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/rpc-server.h>
 #include <libtransmission/session.h>
+#include <libtransmission/string-utils.h>
 #include <libtransmission/transmission.h>
+#include <libtransmission/utils.h>
 #include <libtransmission/variant.h>
+#include <libtransmission/web-utils.h>
 #include <libtransmission/web.h>
 
 #include "test-fixtures.h"
@@ -163,6 +171,232 @@ void addDistinctFailures(
         attempts.add_failure(Attempts::key_for(addr), limit, now);
     }
 }
+
+
+class RpcFramingTest : public SessionTest
+{
+protected:
+    void SetUp() override
+    {
+        port_ = pickFreePort();
+        ASSERT_NE(0U, port_);
+
+        configureRpcSettings();
+        SessionTest::SetUp();
+    }
+
+    virtual void configureRpcSettings()
+    {
+        settings().insert_or_assign(TR_KEY_rpc_enabled, true);
+        settings().insert_or_assign(TR_KEY_rpc_bind_address, "127.0.0.1"sv);
+        settings().insert_or_assign(TR_KEY_rpc_port, int64_t{ port_ });
+        // Loopback is not whitelisted, so any parsed request gets 403.
+        settings().insert_or_assign(TR_KEY_rpc_whitelist_enabled, true);
+        settings().insert_or_assign(TR_KEY_rpc_whitelist, "192.0.2.1"sv);
+    }
+
+    void TearDown() override
+    {
+        closeSocket();
+        SessionTest::TearDown();
+    }
+
+    void closeSocket()
+    {
+        if (is_valid_socket(sock_)) {
+            tr_net_close_socket(sock_);
+            sock_ = TR_BAD_SOCKET;
+        }
+    }
+
+    [[nodiscard]] static uint16_t pickFreePort()
+    {
+        auto const sock = socket(AF_INET, SOCK_STREAM, 0);
+        if (!is_valid_socket(sock)) {
+            return 0U;
+        }
+
+        auto [addr, addrlen] = tr_socket_address::to_sockaddr(*tr_address::from_string("127.0.0.1"sv), {});
+        auto port = uint16_t{};
+        if (bind(sock, reinterpret_cast<sockaddr const*>(&addr), addrlen) == 0 &&
+            getsockname(sock, reinterpret_cast<sockaddr*>(&addr), &addrlen) == 0) {
+            if (auto const bound = tr_socket_address::from_sockaddr(reinterpret_cast<sockaddr const*>(&addr)); bound) {
+                port = bound->port().host();
+            }
+        }
+        tr_net_close_socket(sock);
+        return port;
+    }
+
+    [[nodiscard]] bool connectToServer()
+    {
+        closeSocket();
+        buffered_.clear();
+        auto const connected = waitFor(
+            [this] {
+                sock_ = socket(AF_INET, SOCK_STREAM, 0);
+                if (!is_valid_socket(sock_)) {
+                    return false;
+                }
+
+                auto [addr, addrlen] = tr_socket_address::to_sockaddr(
+                    *tr_address::from_string("127.0.0.1"sv),
+                    tr_port::from_host(port_));
+                if (connect(sock_, reinterpret_cast<sockaddr const*>(&addr), addrlen) == 0) {
+                    return true;
+                }
+
+                closeSocket();
+                return false;
+            },
+            15000); // the server retries a failed bind after 5 seconds
+        if (!connected) {
+            return false;
+        }
+
+        auto const timeout = TR_IF_WIN32(DWORD{ 5000U }, (timeval{ .tv_sec = 5, .tv_usec = 0 }));
+        setsockopt(sock_, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<char const*>(&timeout), sizeof(timeout));
+        setsockopt(sock_, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<char const*>(&timeout), sizeof(timeout));
+        auto const one = 1;
+        setsockopt(sock_, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char const*>(&one), sizeof(one));
+        return true;
+    }
+
+    // Sends as much of `data` as the server takes; it may close the connection part way.
+    void sendAll(std::string_view data) const
+    {
+#ifdef MSG_NOSIGNAL
+        auto constexpr Flags = MSG_NOSIGNAL;
+#else
+        auto constexpr Flags = 0;
+#endif
+        while (!std::empty(data)) {
+            auto const chunk = std::min(std::size(data), size_t{ 65536U });
+            auto const n = send(sock_, std::data(data), static_cast<int>(chunk), Flags);
+            if (n <= 0) {
+                return;
+            }
+            data.remove_prefix(static_cast<size_t>(n));
+        }
+    }
+
+    enum class Reply : uint8_t {
+        Response,
+        Closed,
+        Timeout,
+    };
+
+    // Appends the server's next bytes to `buffered_`.
+    [[nodiscard]] Reply readMore()
+    {
+        auto buf = std::array<char, 4096>{};
+        auto const n = recv(sock_, std::data(buf), static_cast<int>(std::size(buf)), 0);
+        if (n > 0) {
+            buffered_.append(std::data(buf), static_cast<size_t>(n));
+            return Reply::Response;
+        }
+        if (n == 0) {
+            return Reply::Closed;
+        }
+
+        auto const err = sockerrno;
+#ifdef _WIN32
+        auto const timed_out = err == WSAETIMEDOUT || err == WSAEWOULDBLOCK;
+#else
+        auto const timed_out = err == EAGAIN || err == EWOULDBLOCK;
+#endif
+        return timed_out ? Reply::Timeout : Reply::Closed;
+    }
+
+    // Reads one complete response that has a Content-Length header.
+    void expectResponse(std::string_view const status, std::string_view const body_substr = {})
+    {
+        while (!buffered_.contains("\r\n\r\n"sv)) {
+            ASSERT_EQ(Reply::Response, readMore()) << buffered_;
+        }
+
+        auto const headers = buffered_.substr(0U, buffered_.find("\r\n\r\n"sv));
+        auto const body_start = std::size(headers) + 4U;
+
+        auto content_length = size_t{ 0U };
+        auto walk = std::string_view{ headers };
+        auto line = std::string_view{};
+        while (tr_strv_sep(&walk, &line, '\n')) {
+            if (auto const parsed = tr_httpParseHeaderLine(line); parsed && tr_strlower(parsed->first) == "content-length"sv) {
+                content_length = tr_num_parse<size_t>(parsed->second).value_or(0U);
+            }
+        }
+
+        while (std::size(buffered_) < body_start + content_length) {
+            ASSERT_EQ(Reply::Response, readMore()) << buffered_;
+        }
+
+        auto const body = buffered_.substr(body_start, content_length);
+        buffered_.erase(0U, body_start + content_length);
+        EXPECT_TRUE(headers.starts_with(fmt::format("HTTP/1.1 {}", status))) << headers;
+        EXPECT_TRUE(body.contains(body_substr)) << body;
+    }
+
+    // The parser rejects bad input (400 or 413) before handle_request() runs (403).
+    // If the server closes with unread input, the client may only see a reset.
+    void expectParserRejection()
+    {
+        while (!buffered_.contains("\r\n"sv)) {
+            auto const reply = readMore();
+            ASSERT_NE(Reply::Timeout, reply) << "server kept the connection open";
+            if (reply == Reply::Closed) {
+                return;
+            }
+        }
+
+        EXPECT_TRUE(buffered_.starts_with("HTTP/1.1 400"sv) || buffered_.starts_with("HTTP/1.1 413"sv)) << buffered_;
+    }
+
+    [[nodiscard]] static std::string makeRequest(
+        std::string_view const request_line,
+        std::string_view const headers = {},
+        std::string_view const body = {})
+    {
+        return fmt::format("{} HTTP/1.1\r\nHost: localhost\r\n{}\r\n{}", request_line, headers, body);
+    }
+
+    [[nodiscard]] static std::string makeChunkedPost(std::string_view const body)
+    {
+        return makeRequest(PostRpc, "Transfer-Encoding: chunked\r\n"sv, body);
+    }
+
+    static auto constexpr GetRpc = "GET /transmission/rpc"sv;
+    static auto constexpr PostRpc = "POST /transmission/rpc"sv;
+
+    std::string buffered_;
+    uint16_t port_ = 0U;
+    tr_socket_t sock_ = TR_BAD_SOCKET;
+};
+
+class RpcFramingWhitelistedTest : public RpcFramingTest
+{
+protected:
+    void configureRpcSettings() override
+    {
+        RpcFramingTest::configureRpcSettings();
+        settings().insert_or_assign(TR_KEY_rpc_whitelist, "127.0.0.1"sv);
+        settings().insert_or_assign(TR_KEY_rpc_host_whitelist_enabled, false);
+    }
+
+    [[nodiscard]] std::string sessionIdHeader() const
+    {
+        return fmt::format("{}: {}\r\n", TrRpcSessionIdHeader, session_->sessionId());
+    }
+
+    [[nodiscard]] std::string makeSessionGet() const
+    {
+        auto const headers = fmt::format("{}Content-Length: {}\r\n", sessionIdHeader(), std::size(SessionGet));
+        return makeRequest(PostRpc, headers, SessionGet);
+    }
+
+    static auto constexpr SessionGet = R"({"method":"session-get"})"sv;
+    static auto constexpr Success = R"("result":"success")"sv;
+};
 
 } // namespace
 
@@ -501,6 +735,199 @@ TEST(RpcLoginAttemptsTest, handlesExtremeLimitsAndZeroEpoch)
     attempts.add_failure(a, MaxLimit, Epoch);
     EXPECT_FALSE(attempts.is_locked_out(a, MaxLimit, Epoch));
     EXPECT_FALSE(attempts.is_locked_out(b, MaxLimit, Epoch));
+}
+
+TEST_F(RpcFramingTest, smallRequestReachesWhitelistCheck)
+{
+    ASSERT_TRUE(connectToServer());
+    sendAll(makeRequest(GetRpc));
+    expectResponse("403"sv);
+}
+
+TEST_F(RpcFramingTest, oversizedInputIsRejected)
+{
+    auto const digits = std::string(size_t{ 1024U } * 1024U, '0');
+    auto many_headers = std::string{};
+    for (auto i = 0; i < 4000; ++i) {
+        many_headers.append("X-Header: 0123456789abcdef\r\n"sv);
+    }
+
+    auto const cases = std::to_array<std::pair<std::string_view, std::string>>({
+        { "unterminated request line"sv, "GET /" + digits },
+        { "unterminated header"sv, fmt::format("{} HTTP/1.1\r\nX-Pad: {}", GetRpc, digits) },
+        { "many headers"sv, makeRequest(GetRpc, many_headers) },
+        { "body"sv, makeRequest(PostRpc, "Content-Length: 1073741824\r\n"sv, "{}"sv) },
+        { "unterminated chunk-size line"sv, makeChunkedPost(digits) },
+        { "65-byte chunk-size line"sv, makeChunkedPost(std::string(64U, '0') + "5\r\nhello\r\n0\r\n\r\n") },
+        { "second chunk-size line"sv, makeChunkedPost("5\r\nhello\r\n" + digits) },
+        { "chunk-size line after a NUL"sv, makeChunkedPost("\0\r\n\r\n"s + digits) },
+        { "trailers"sv, makeChunkedPost("0\r\nX-Trailer: " + digits) },
+    });
+    for (auto const& [name, request] : cases) {
+        SCOPED_TRACE(name);
+        ASSERT_TRUE(connectToServer());
+        sendAll(request);
+        expectParserRejection();
+    }
+}
+
+TEST_F(RpcFramingTest, unterminatedChunkSizeLineInSmallWritesIsRejected)
+{
+    ASSERT_TRUE(connectToServer());
+
+    sendAll(makeChunkedPost({}));
+    for (auto i = 0; i < 6; ++i) {
+        sendAll("0000000000000000"sv);
+        std::this_thread::sleep_for(5ms);
+    }
+
+    expectParserRejection();
+}
+
+// Accepting only plain framing keeps the inspector in step with every libevent version.
+TEST_F(RpcFramingTest, unusualFramingIsRejected)
+{
+    auto const cases = std::to_array<std::string>({
+        makeRequest(PostRpc, "Transfer-Encoding: gzip, chunked\r\n"sv),
+        makeRequest(PostRpc, "Transfer-Encoding: chunked, gzip\r\n"sv),
+        makeRequest(PostRpc, "Transfer-Encoding:\tchunked\r\n"sv),
+        makeRequest(PostRpc, "Transfer-Encoding:\r\n chunked\r\n"sv),
+        makeRequest(PostRpc, "Transfer-Encoding: chunked\r\n , gzip\r\n"sv),
+        makeRequest(PostRpc, "Transfer-Encoding: chunked\r\nTransfer-Encoding: gzip\r\n"sv),
+        makeRequest(PostRpc, "Transfer-Encoding: chunked\r\nContent-Length: 5\r\n"sv),
+        makeRequest(PostRpc, "Transfer-Encoding: chunked\0, gzip\r\n"sv),
+        makeRequest(PostRpc, "Content-Length: 5\r\nTransfer-Encoding: chunked\r\n"sv),
+        makeRequest(PostRpc, "Content-Length: 5\r\nContent-Length: 5\r\n"sv),
+        makeRequest(PostRpc, "Content-Length:\r\n 5\r\n"sv),
+        makeRequest(PostRpc, "Content-Length: -0\r\n"sv),
+        makeRequest(PostRpc, "Content-Length: +5\r\n"sv),
+        makeRequest(PostRpc, "Content-Length: 5, 5\r\n"sv),
+        makeRequest(PostRpc, "Content-Length: 18446744073709551616\r\n"sv),
+        makeRequest(PostRpc, "Content-Length:\r\n"sv),
+        makeRequest(PostRpc, "Transfer-Encoding: chunked\r\n\0X: y\r\n"sv),
+        makeRequest(GetRpc, "Transfer-Encoding: chunked\r\n"sv),
+        makeRequest(GetRpc, "Content-Length: 5\r\n"sv),
+        makeRequest("PROPFIND /transmission/rpc"sv, "Transfer-Encoding: chunked\r\n"sv),
+        makeRequest("CONNECT example.com:80"sv),
+    });
+    for (auto const& request : cases) {
+        SCOPED_TRACE(request);
+        ASSERT_TRUE(connectToServer());
+        sendAll(request);
+        expectResponse("400"sv);
+    }
+
+    for (auto const body : { "5\nhello\r\n0\r\n\r\n"sv, "0x5\r\n"sv, "-0\r\n"sv, "5;ext\r\n"sv }) {
+        SCOPED_TRACE(body);
+        ASSERT_TRUE(connectToServer());
+        sendAll(makeChunkedPost(body));
+        expectResponse("413"sv);
+    }
+}
+
+TEST_F(RpcFramingTest, plainFramingIsAccepted)
+{
+    ASSERT_TRUE(connectToServer());
+
+    for (
+        auto const& request : {
+            makeRequest(GetRpc, "Content-Length: 0\r\n"sv),
+            makeRequest(PostRpc, fmt::format("Content-Length: {}6\r\n", std::string(64U, '0')), "a\r\nb\r\n"sv),
+            makeRequest(PostRpc, "transfer-encoding: CHUNKED\r\n"sv, "5 \r\nhello\r\n0\r\n\r\n"sv),
+            // A chunk that arrives in several reads
+            makeChunkedPost(fmt::format("30d40\r\n{}\r\n0\r\n\r\n", std::string(200000U, ' '))),
+            makeRequest(PostRpc, "X-Folded: a\r\n b\r\nContent-Length: 5\r\n"sv, "hello"sv),
+        }) {
+        SCOPED_TRACE(request);
+        sendAll(request);
+        expectResponse("403"sv);
+    }
+
+    // Still in step with libevent, so the limit holds.
+    sendAll(makeChunkedPost(std::string(1024U, '0')));
+    expectParserRejection();
+}
+
+TEST_F(RpcFramingTest, pipelinedRequestLargerThanReadCapIsAnswered)
+{
+    ASSERT_TRUE(connectToServer());
+
+    auto const large_body = std::string(size_t{ 1024U } * 1024U, ' ');
+    auto const large_post = makeRequest(PostRpc, fmt::format("Content-Length: {}\r\n", std::size(large_body)), large_body);
+    sendAll(makeRequest(GetRpc) + large_post + large_post);
+    expectResponse("403"sv);
+    expectResponse("403"sv);
+    expectResponse("403"sv);
+}
+
+TEST_F(RpcFramingTest, badRequestBehindPipelinedRequestIsRejected)
+{
+    ASSERT_TRUE(connectToServer());
+
+    sendAll(makeRequest(GetRpc) + makeChunkedPost(std::string(1024U, '0')));
+    expectResponse("403"sv);
+    expectParserRejection();
+}
+
+TEST_F(RpcFramingWhitelistedTest, validChunkedPostAndKeepAliveSucceed)
+{
+    ASSERT_TRUE(connectToServer());
+
+    // Two chunks and a trailer
+    auto const chunk1 = R"({"method":"session-)"sv;
+    auto const chunk2 = R"(get"})"sv;
+    sendAll(makeRequest(
+        PostRpc,
+        sessionIdHeader() + "Transfer-Encoding: chunked\r\n",
+        fmt::format(
+            "{:x}\r\n{}\r\n{:x}\r\n{}\r\n0\r\nX-Trailer: ok\r\n\r\n",
+            std::size(chunk1),
+            chunk1,
+            std::size(chunk2),
+            chunk2)));
+    expectResponse("200"sv, Success);
+
+    // Later requests on the same connection
+    sendAll(makeSessionGet());
+    expectResponse("200"sv, Success);
+
+    sendAll(makeRequest(GetRpc, sessionIdHeader()));
+    expectResponse("405"sv);
+
+    sendAll(makeChunkedPost(std::string(1024U, '0')));
+    expectParserRejection();
+}
+
+TEST_F(RpcFramingWhitelistedTest, chunkSizeLineAtExactLimitSplitAcrossWritesSucceeds)
+{
+    ASSERT_TRUE(connectToServer());
+
+    sendAll(makeRequest(
+        PostRpc,
+        sessionIdHeader() + "Transfer-Encoding: chunked\r\n",
+        fmt::format("{:064x}\r", std::size(SessionGet))));
+    std::this_thread::sleep_for(5ms);
+    sendAll(fmt::format("\n{}\r\n0\r\n\r\n", SessionGet));
+    expectResponse("200"sv, Success);
+}
+
+TEST_F(RpcFramingWhitelistedTest, runtimeMaxRequestBodySizeUpdateAndClamp)
+{
+    // Lowering the limit at runtime rejects a body above the new cap.
+    session_->set_max_request_body_size(size_t{ 8U });
+    blockingRunInSessionThread([] {});
+
+    ASSERT_TRUE(connectToServer());
+    sendAll(makeSessionGet());
+    expectParserRejection();
+
+    // Values above ev_ssize_t's maximum still allow normal requests.
+    session_->set_max_request_body_size(std::numeric_limits<size_t>::max());
+    blockingRunInSessionThread([] {});
+
+    ASSERT_TRUE(connectToServer());
+    sendAll(makeSessionGet());
+    expectResponse("200"sv, Success);
 }
 
 } // namespace tr::test
