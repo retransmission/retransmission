@@ -6,129 +6,18 @@
 #include <algorithm> // std::max()
 #include <array>
 #include <atomic>
-#include <bit> // std::bit_ceil(), std::countr_zero(), std::has_single_bit(), std::rotl()
-#include <chrono>
+#include <bit> // std::bit_ceil(), std::countr_zero(), std::has_single_bit()
 #include <compare>
 #include <cstddef> // size_t
-#include <cstdint> // uint8_t, uint64_t, uintptr_t
+#include <cstdint> // uint64_t
 #include <mutex>
 #include <new> // std::bad_alloc, placement new, ::operator new()
-#include <random>
 #include <string_view>
 #include <utility> // std::exchange(), std::swap()
 #include <vector>
 
 #include "libtransmission/shared-string.h"
-
-namespace
-{
-
-struct siphash_key {
-    uint64_t k0;
-    uint64_t k1;
-};
-
-// Reads std::random_device instead of calling tr_rand_buffer(), which logs
-// its failures: tr_log interns strings, so logging here would re-enter the
-// pool that is waiting for this key.
-[[nodiscard]] siphash_key make_siphash_key() noexcept
-{
-    try {
-        auto rd = std::random_device{};
-        auto const draw = [&rd] {
-            return (uint64_t{ rd() } << 32U) | rd();
-        };
-        return { .k0 = draw(), .k1 = draw() };
-    } catch (...) {
-        // With no entropy source, a guessable key is better than no pool.
-        // Address-space randomization makes the function address vary.
-        auto const now = std::chrono::steady_clock::now().time_since_epoch().count();
-        return { .k0 = static_cast<uint64_t>(now), .k1 = reinterpret_cast<uintptr_t>(&make_siphash_key) };
-    }
-}
-
-[[nodiscard]] constexpr uint64_t load_le64(char const* const p) noexcept
-{
-    return static_cast<uint64_t>(static_cast<uint8_t>(p[0])) |
-        (static_cast<uint64_t>(static_cast<uint8_t>(p[1])) << 8U) |
-        (static_cast<uint64_t>(static_cast<uint8_t>(p[2])) << 16U) |
-        (static_cast<uint64_t>(static_cast<uint8_t>(p[3])) << 24U) |
-        (static_cast<uint64_t>(static_cast<uint8_t>(p[4])) << 32U) |
-        (static_cast<uint64_t>(static_cast<uint8_t>(p[5])) << 40U) |
-        (static_cast<uint64_t>(static_cast<uint8_t>(p[6])) << 48U) |
-        (static_cast<uint64_t>(static_cast<uint8_t>(p[7])) << 56U);
-}
-
-constexpr void sip_round(uint64_t& v0, uint64_t& v1, uint64_t& v2, uint64_t& v3) noexcept
-{
-    v0 += v1;
-    v1 = std::rotl(v1, 13);
-    v1 ^= v0;
-    v0 = std::rotl(v0, 32);
-    v2 += v3;
-    v3 = std::rotl(v3, 16);
-    v3 ^= v2;
-    v0 += v3;
-    v3 = std::rotl(v3, 21);
-    v3 ^= v0;
-    v2 += v1;
-    v1 = std::rotl(v1, 17);
-    v1 ^= v2;
-    v2 = std::rotl(v2, 32);
-}
-
-// SipHash-2-4 keyed PRF. std::hash<std::string_view> is unseeded, so
-// untrusted peer or RPC keys could collide into a single bucket; seeding
-// SipHash per process keeps bucket chains short while leaving external
-// std::hash<tr::shared_string> compatible with std::hash<std::string_view>.
-[[nodiscard]] constexpr uint64_t siphash24(std::string_view const data, siphash_key const key) noexcept
-{
-    uint64_t v0 = uint64_t{ 0x736f6d6570736575ULL } ^ key.k0;
-    uint64_t v1 = uint64_t{ 0x646f72616e646f6dULL } ^ key.k1;
-    uint64_t v2 = uint64_t{ 0x6c7967656e657261ULL } ^ key.k0;
-    uint64_t v3 = uint64_t{ 0x7465646279746573ULL } ^ key.k1;
-
-    auto const len = std::size(data);
-    auto const* ptr = std::data(data);
-    auto const* const end = ptr + (len & ~size_t{ 7U });
-
-    for (; ptr != end; ptr += 8) {
-        uint64_t const block = load_le64(ptr);
-        v3 ^= block;
-        sip_round(v0, v1, v2, v3);
-        sip_round(v0, v1, v2, v3);
-        v0 ^= block;
-    }
-
-    uint64_t tail = static_cast<uint64_t>(len) << 56U;
-    for (size_t i = 0U; i < (len & 7U); ++i) {
-        tail |= static_cast<uint64_t>(static_cast<uint8_t>(ptr[i])) << (8U * i);
-    }
-
-    v3 ^= tail;
-    sip_round(v0, v1, v2, v3);
-    sip_round(v0, v1, v2, v3);
-    v0 ^= tail;
-
-    v2 ^= 0xffU;
-    sip_round(v0, v1, v2, v3);
-    sip_round(v0, v1, v2, v3);
-    sip_round(v0, v1, v2, v3);
-    sip_round(v0, v1, v2, v3);
-
-    return v0 ^ v1 ^ v2 ^ v3;
-}
-
-// vectors_sip64[0] and vectors_sip64[15] from the SipHash reference implementation's vectors.h.
-static_assert(
-    siphash24(std::string_view{}, siphash_key{ .k0 = 0x0706050403020100ULL, .k1 = 0x0f0e0d0c0b0a0908ULL }) ==
-    0x726fdb47dd0e0e31ULL);
-static_assert(
-    siphash24(
-        std::string_view{ "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e", 15U },
-        siphash_key{ .k0 = 0x0706050403020100ULL, .k1 = 0x0f0e0d0c0b0a0908ULL }) == 0xa129ca6149be45e5ULL);
-
-} // namespace
+#include "libtransmission/siphash.h"
 
 namespace tr::detail
 {
@@ -274,11 +163,11 @@ struct string_pool {
     static auto constexpr ShardShift = 64U - static_cast<unsigned>(std::countr_zero(NumShards));
 
     std::array<pool_shard, NumShards> shards;
-    siphash_key const seed = make_siphash_key();
+    tr::siphash_key const seed = tr::make_siphash_key();
 
     [[nodiscard]] uint64_t hash(std::string_view const key) const noexcept
     {
-        return siphash24(key, seed);
+        return tr::siphash24(key, seed);
     }
 
     [[nodiscard]] pool_shard& shard_for(uint64_t const h) noexcept

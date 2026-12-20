@@ -157,6 +157,8 @@ target_sources(${TR_NAME}
         session.h
         shared-string.cc
         shared-string.h
+        siphash.cc
+        siphash.h
         stats.cc
         stats.h
         storage-descriptor.cc
