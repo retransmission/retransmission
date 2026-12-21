@@ -2989,6 +2989,7 @@ TEST_F(RequestBudgetTest, aPeerServedShortOfSpareIsNotDeferred)
             n_blocks += span.end - span.begin;
         }
         requests_deferred_ = requestsDeferred();
+        holder.reset();
     });
 
     EXPECT_EQ(1U, n_blocks);
