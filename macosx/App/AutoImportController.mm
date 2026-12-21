@@ -17,8 +17,9 @@
 @property(nonatomic, readonly) NSUserDefaults* fDefaults;
 @property(nonatomic, weak) id<AutoImportControllerDelegate> delegate;
 @property(nonatomic) dispatch_source_t fAutoImportSource;
-@property(nonatomic) NSMutableArray<NSString*>* fAutoImportedNames;
+@property(nonatomic) NSMutableSet<NSString*>* fAutoImportedNames;
 @property(nonatomic) NSTimer* fAutoImportTimer;
+@property(nonatomic, readonly) NSMutableDictionary<NSString*, NSDate*>* fRetryDates;
 
 @end
 
@@ -29,6 +30,7 @@
     if ((self = [super init])) {
         _fDefaults = defaults;
         _delegate = delegate;
+        _fRetryDates = [NSMutableDictionary dictionary];
     }
 
     return self;
@@ -77,6 +79,7 @@
     }
 
     self.fAutoImportTimer = nil;
+    [self.fRetryDates removeAllObjects];
     self.fAutoImportedNames = nil;
 
     [self stopAutoImportWatcher];
@@ -135,25 +138,6 @@
 
 - (void)handleAutoImportDirectoryChange
 {
-    if ([self autoImportPath] == nil) {
-        return;
-    }
-
-    if (self.fAutoImportTimer.valid) {
-        [self.fAutoImportTimer invalidate];
-    }
-
-    // check again in 10 seconds in case torrent file wasn't complete
-    __weak __auto_type weakSelf = self;
-    self.fAutoImportTimer = [NSTimer scheduledTimerWithTimeInterval:10.0 repeats:NO block:^(NSTimer* _Nonnull) {
-        [weakSelf checkAutoImportDirectoryAllowingRetry:NO];
-    }];
-
-    [self checkAutoImportDirectoryAllowingRetry:YES];
-}
-
-- (void)checkAutoImportDirectoryAllowingRetry:(BOOL)allowRetry
-{
     NSString* path = [self autoImportPath];
     if (path == nil) {
         return;
@@ -164,17 +148,26 @@
         return;
     }
 
-    //only check files that have not been checked yet
-    NSMutableArray* newNames = [importedNames mutableCopy];
-
-    if (self.fAutoImportedNames) {
-        [newNames removeObjectsInArray:self.fAutoImportedNames];
-    } else {
-        self.fAutoImportedNames = [[NSMutableArray alloc] init];
+    NSSet<NSString*>* previousNames = self.fAutoImportedNames;
+    self.fAutoImportedNames = [NSMutableSet setWithArray:importedNames];
+    for (NSString* file in self.fRetryDates.allKeys) {
+        if (![self.fAutoImportedNames containsObject:file]) {
+            [self.fRetryDates removeObjectForKey:file];
+        }
     }
-    [self.fAutoImportedNames setArray:importedNames];
 
-    for (NSString* file in newNames) {
+    for (NSString* file in importedNames) {
+        // Folder activity must not postpone a file's retry or trigger extra parses.
+        NSDate* retryDate = self.fRetryDates[file];
+        if (retryDate) {
+            if (retryDate.timeIntervalSinceNow > 0) {
+                continue;
+            }
+            [self.fRetryDates removeObjectForKey:file];
+        } else if ([previousNames containsObject:file]) {
+            continue;
+        }
+
         if ([file hasPrefix:@"."]) {
             continue;
         }
@@ -187,16 +180,12 @@
 
         NSDictionary<NSFileAttributeKey, id>* fileAttributes = [NSFileManager.defaultManager attributesOfItemAtPath:fullFile
                                                                                                               error:nil];
-        if (fileAttributes.fileSize == 0) {
-            // Workaround for Firefox downloads happening in two steps: first time being an empty file
-            [self.fAutoImportedNames removeObject:file];
-            continue;
-        }
-
         auto metainfo = tr_torrent_metainfo{};
-        if (!metainfo.parse_torrent_file(fullFile.UTF8String)) {
-            // A download can already contain data when the folder watcher fires.
-            if (allowRetry) {
+        if (fileAttributes.fileSize == 0 || !metainfo.parse_torrent_file(fullFile.UTF8String)) {
+            if (!retryDate) {
+                self.fRetryDates[file] = [NSDate dateWithTimeIntervalSinceNow:10.0];
+            } else if (fileAttributes.fileSize == 0) {
+                // Firefox can leave an empty placeholder until the download finishes.
                 [self.fAutoImportedNames removeObject:file];
             }
             continue;
@@ -214,6 +203,16 @@
         UNNotificationRequest* request = [UNNotificationRequest requestWithIdentifier:identifier content:content trigger:nil];
         [UNUserNotificationCenter.currentNotificationCenter addNotificationRequest:request withCompletionHandler:nil];
     }
+
+    [self.fAutoImportTimer invalidate];
+    NSDate* nextRetry = [self.fRetryDates.allValues valueForKeyPath:@"@min.self"];
+    if (nextRetry) {
+        __weak __auto_type weakSelf = self;
+        self.fAutoImportTimer = [NSTimer scheduledTimerWithTimeInterval:nextRetry.timeIntervalSinceNow repeats:NO
+                                                                  block:^(NSTimer* _Nonnull) {
+                                                                      [weakSelf handleAutoImportDirectoryChange];
+                                                                  }];
+    }
 }
 
 - (void)beginCreateFile:(NSNotification*)notification
@@ -226,6 +225,7 @@
     NSString* location = ((NSURL*)notification.object).path;
 
     if (location && [location.stringByDeletingLastPathComponent.stringByExpandingTildeInPath isEqualToString:path]) {
+        [self.fRetryDates removeObjectForKey:location.lastPathComponent];
         [self.fAutoImportedNames addObject:location.lastPathComponent];
     }
 }
