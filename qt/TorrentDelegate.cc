@@ -408,13 +408,13 @@ QString TorrentDelegate::partText(tr::app::RowPart const part, Torrent const& to
     return {};
 }
 
-QString TorrentDelegate::lineText(tr::app::RowParts const& parts, Torrent const& tor)
+QString TorrentDelegate::lineText(tr::app::RowParts const& parts, Torrent const& tor, QString const& separator)
 {
     auto text = QString{};
 
     for (auto const part : parts) {
         if (!text.isEmpty()) {
-            text += tr(" - ");
+            text += separator;
         }
 
         text += partText(part, tor);
@@ -425,17 +425,17 @@ QString TorrentDelegate::lineText(tr::app::RowParts const& parts, Torrent const&
 
 QString TorrentDelegate::progressString(Torrent const& tor)
 {
-    return lineText(tr::app::progress_line(tor), tor);
+    return lineText(tr::app::progress_line(tor), tor, tr(" - "));
 }
 
 QString TorrentDelegate::shortStatusString(Torrent const& tor)
 {
-    return lineText(tr::app::compact_line(tor), tor);
+    return lineText(tr::app::compact_line(tor), tor, Utils::qstringFromUtf8(tr::app::CompactLineSeparator));
 }
 
 QString TorrentDelegate::statusString(Torrent const& tor)
 {
-    return lineText(tr::app::status_line(tor), tor);
+    return lineText(tr::app::status_line(tor), tor, tr(" - "));
 }
 
 QSize TorrentDelegate::itemSizeHint(QStyleOptionViewItem const& option, Item const& item) const
