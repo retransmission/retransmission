@@ -21,7 +21,7 @@
 #include "test-fixtures.h"
 
 using tr::app::LimitMenu;
-using Speed = tr::Values::Speed;
+using tr::Values::Speed;
 
 namespace
 {

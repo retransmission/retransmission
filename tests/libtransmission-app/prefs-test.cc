@@ -32,7 +32,7 @@ using namespace std::literals;
 using tr::app::ShowMode;
 using tr::app::SortMode;
 using tr::app::StatsMode;
-using Speed = tr::Values::Speed;
+using tr::Values::Speed;
 
 namespace
 {
