@@ -6,24 +6,34 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/InfoPlist.h" CONTENT
 #define BUILD_STRING_INFOPLIST @CFBUNDLE_VERSION@
 " @ONLY)
 
-set(core_archives
-    $<TARGET_FILE:${TR_NAME}>
-    $<TARGET_FILE:woke::woke>
-    $<TARGET_FILE:event_static>
-    $<TARGET_FILE:libutp::libutp>
-    $<TARGET_FILE:MadlerCrcany>
-    $<TARGET_FILE:yyjson>
-    $<TARGET_FILE:simdutf::simdutf>
-    $<TARGET_FILE:archive_static>
-    $<TARGET_FILE:dht::dht>
-    $<TARGET_FILE:miniupnpc::miniupnpc>
-    $<TARGET_FILE:natpmp::natpmp>
-    $<TARGET_FILE:psl::psl>)
+# Only project-built static libraries contribute archives. CMake follows the
+# client link graph through aliases, interface targets and private dependencies.
+function(tr_expose_xcode_archives dir)
+    get_property(targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(target IN LISTS targets)
+        get_target_property(type "${target}" TYPE)
+        if(type STREQUAL "STATIC_LIBRARY")
+            set_property(TARGET "${target}" PROPERTY INTERFACE_TR_ARCHIVES "$<TARGET_FILE:${target}>")
+        endif()
+    endforeach()
+    get_property(children DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
+    foreach(child IN LISTS children)
+        tr_expose_xcode_archives("${child}")
+    endforeach()
+endfunction()
+tr_expose_xcode_archives("${CMAKE_CURRENT_SOURCE_DIR}")
+
+# The app also uses libwoke directly.
+add_library(xcode_clients INTERFACE)
+target_link_libraries(xcode_clients INTERFACE ${TR_NAME} woke::woke)
+set_property(TARGET xcode_clients PROPERTY TRANSITIVE_LINK_PROPERTIES TR_ARCHIVES)
+set(core_archives "$<REMOVE_DUPLICATES:$<TARGET_PROPERTY:xcode_clients,INTERFACE_TR_ARCHIVES>>")
 
 add_custom_command(
     OUTPUT libtransmission-xcode.a
-    COMMAND /usr/bin/libtool -static -o libtransmission-xcode.a ${core_archives}
-    DEPENDS ${core_archives}
+    COMMAND /usr/bin/libtool -static -o libtransmission-xcode.a "${core_archives}"
+    DEPENDS "${core_archives}"
+    COMMAND_EXPAND_LISTS
     VERBATIM)
 # Generator expressions resolve transitive definitions at generation time.
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/core-definitions.txt"

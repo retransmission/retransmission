@@ -18,7 +18,7 @@ If building from source is too daunting for you, check out the [nightly builds](
 (Note: These are untested snapshots. Use them with care.)
 
 ### Building the native app with Xcode ###
-Xcode builds the core library and its dependencies with CMake and Ninja.
+Xcode builds the core library and its dependencies with CMake 3.30 or newer and Ninja.
 Install both tools before opening the project.
 
 ```bash
