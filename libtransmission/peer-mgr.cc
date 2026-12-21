@@ -14,11 +14,11 @@
 #include <deque>
 #include <iterator> // std::back_inserter
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <ranges>
 #include <tuple> // std::tie
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -130,7 +130,7 @@ private:
     tr_torrents& torrents_;
 };
 
-using Handshakes = std::unordered_map<tr_socket_address, tr_handshake>;
+using Handshakes = std::map<tr_socket_address, tr_handshake>;
 
 } // anonymous namespace
 

@@ -11,8 +11,8 @@
 #include <algorithm> // for std::copy_n
 #include <array>
 #include <compare>
-#include <cstddef> // size_t
-#include <cstdint> // uint16_t, uint32_t, uint8_t
+#include <cstddef> // std::byte
+#include <cstdint> // uint8_t
 #include <optional>
 #include <string>
 #include <string_view>
@@ -73,7 +73,6 @@ using tr_socket_t = int;
 
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/types.h"
-#include "libtransmission/utils.h" // tr_hash_combine()
 
 struct tr_error;
 
@@ -487,34 +486,6 @@ struct tr_socket_address {
     };
     static auto constexpr CompactSockAddrMaxBytes = tr_address::CompactAddrMaxBytes + tr_port::CompactPortBytes;
     static_assert(std::size(CompactSockAddrBytes) == NUM_TR_AF_INET_TYPES);
-};
-
-template<>
-struct std::hash<tr_socket_address> {
-public:
-    std::size_t operator()(tr_socket_address const& socket_address) const noexcept
-    {
-        auto const& [addr, port] = socket_address;
-        return tr_hash_combine(ip_hash(addr), PortHasher(port.host()));
-    }
-
-private:
-    [[nodiscard]] static std::size_t ip_hash(tr_address const& addr) noexcept
-    {
-        switch (addr.type) {
-        case TR_AF_INET:
-            return IPv4Hasher(addr.addr.addr4.s_addr);
-        case TR_AF_INET6:
-            return IPv6Hasher({ reinterpret_cast<char const*>(addr.addr.addr6.s6_addr), sizeof(addr.addr.addr6.s6_addr) });
-        default:
-            TR_ASSERT_MSG(false, "Invalid type");
-            return {};
-        }
-    }
-
-    constexpr static std::hash<uint32_t> IPv4Hasher{};
-    constexpr static std::hash<std::string_view> IPv6Hasher{};
-    constexpr static std::hash<uint16_t> PortHasher{};
 };
 
 // --- Sockets
