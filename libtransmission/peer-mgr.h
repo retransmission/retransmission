@@ -725,8 +725,8 @@ void tr_peerMgrFree(tr_peerMgr const* manager);
 
 [[nodiscard]] std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_peer const* peer, size_t numwant);
 
-// Give every downloading peer a chance to request more blocks.
-void tr_peerMgrRefillRequests(tr_peerMgr* manager);
+// Give the peers and webseeds of `torrents` a chance to request more blocks.
+void tr_peerMgrRefillRequests(tr_peerMgr* manager, std::span<tr_torrent_id_t const> torrents);
 
 // The peers and webseeds sending to us over all torrents, and how fast they deliver.
 struct tr_peerMgrSenders {

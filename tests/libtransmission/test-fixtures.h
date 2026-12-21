@@ -420,12 +420,12 @@ protected:
     // Whether a request refill is waiting for finished disk writes. Session thread only.
     [[nodiscard]] bool requestsDeferred() const noexcept
     {
-        return session_->requests_deferred_;
+        return !std::empty(session_->deferred_request_torrents_);
     }
 
     void clearDeferredRequests() noexcept
     {
-        session_->requests_deferred_ = false;
+        session_->deferred_request_torrents_.clear();
     }
 
     // What a finished disk write does. Session thread only.

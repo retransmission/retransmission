@@ -799,14 +799,11 @@ public:
     // While writes are queued, a deferred refill waits for this many spare blocks.
     [[nodiscard]] size_t request_refill_threshold_blocks() const noexcept;
 
-    // A request refill found the disk write budget spent, or a peer's
-    // share of it. Refill again when finished disk writes free enough of
-    // it. Budget freed any other way, such as by a disconnect, waits for
-    // the next peer manager pulse.
-    void defer_requests() noexcept
-    {
-        requests_deferred_ = true;
-    }
+    // A requester of torrent `id` found the disk write budget spent, or
+    // its share of it. Refill that torrent's requesters when finished disk
+    // writes free enough of it. Budget freed any other way, such as by a
+    // disconnect, waits for the next peer manager pulse.
+    void defer_requests(tr_torrent_id_t id);
 
     void update_active_request_count(size_t previous, size_t current) noexcept;
 
@@ -1623,7 +1620,9 @@ private:
 
     // Request accounting against the disk write budget. Session thread only.
     size_t active_request_count_ = 0U;
-    bool requests_deferred_ = false;
+    // The torrents whose requesters wait for a refill, sorted. A refill
+    // visits only these, so it costs the same however many torrents seed.
+    std::vector<tr_torrent_id_t> deferred_request_torrents_;
 
     // The budget while disk_write_budget_mib is zero.
     uint64_t const automatic_write_budget_;
