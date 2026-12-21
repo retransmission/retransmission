@@ -73,15 +73,16 @@ template <typename... Args> constexpr bool tr_strv_sep(std::string_view* sv, std
 
 [[nodiscard]] std::string_view tr_strv_strip(std::string_view str TR_LIFETIMEBOUND);
 
-[[nodiscard]] std::string tr_strv_to_utf8_string(std::string_view sv);
+[[nodiscard]] bool tr_strv_is_valid_utf8(std::string_view sv);
+[[nodiscard]] std::string tr_strv_to_utf8_string(std::string_view sv, bool terminating_nul = true);
 
 #ifdef __APPLE__
 #ifdef __OBJC__
 @class NSString;
-[[nodiscard]] std::string tr_strv_to_utf8_string(NSString* str);
+[[nodiscard]] std::string tr_strv_to_utf8_string(NSString* str, bool terminating_nul = true);
 [[nodiscard]] NSString* tr_strv_to_utf8_nsstring(std::string_view sv);
 [[nodiscard]] NSString* tr_strv_to_utf8_nsstring(std::string_view sv, NSString* key, NSString* comment);
 #endif
 #endif
 
-[[nodiscard]] std::string tr_strv_replace_invalid(std::string_view sv, char32_t replacement = 0xFFFD /*�*/);
+[[nodiscard]] std::string tr_strv_replace_invalid(std::string_view sv, bool terminating_nul, char32_t replacement = 0xFFFD /*�*/);

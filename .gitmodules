@@ -36,11 +36,6 @@
 	path = third-party/small
 	# synced with https://github.com/alandefreitas/small.git
 	url = https://github.com/retransmission/small.git
-[submodule "third-party/rapidjson"]
-	path = third-party/rapidjson
-	# synced with https://github.com/Tencent/rapidjson.git
-	url = https://github.com/retransmission/rapidjson.git
-	fetchRecurseSubmodules = false
 [submodule "third-party/rpavlik-cmake-modules"]
 	path = third-party/rpavlik-cmake-modules
 	# synced with https://github.com/rpavlik/cmake-modules.git
@@ -58,3 +53,6 @@
 [submodule "third-party/libwoke"]
 	path = third-party/libwoke
 	url = https://github.com/retransmission/libwoke.git
+[submodule "third-party/yyjson"]
+	path = third-party/yyjson
+	url = https://github.com/retransmission/yyjson.git

@@ -4,9 +4,11 @@
 // License text can be found in the licenses/ folder.
 
 #include <array>
+#include <bit>
 #include <cerrno>
 #include <cstddef> // size_t
 #include <cstdint> // int64_t
+#include <cstdlib>
 #include <limits>
 #include <map>
 #include <string>
@@ -643,6 +645,92 @@ TEST_F(VariantTest, cloneCopiesEveryType)
     }
 }
 
+TEST_F(VariantTest, jsonWritesUtf8Strings)
+{
+    auto serde = tr_variant_serde::json();
+    serde.compact();
+
+    auto const utf8 = "Letöltések 🤔"sv;
+    EXPECT_EQ(R"("Letöltések 🤔")"sv, serde.to_string(tr_variant::unmanaged_string(utf8)));
+    EXPECT_EQ(R"("")"sv, serde.to_string(tr_variant::unmanaged_string(std::string_view{})));
+    EXPECT_EQ(R"("before\u0000after")"sv, serde.to_string(tr_variant::make_raw("before\0after", 12U)));
+
+    auto const serialize_key = [&serde](std::string_view const key) {
+        auto var = tr_variant::make_map(1U);
+        var.get_if<tr_variant::Map>()->try_emplace(tr_quark_new(key), 1);
+        return serde.to_string(var);
+    };
+    EXPECT_EQ(R"({"valid":1})"sv, serialize_key("valid"sv));
+    EXPECT_EQ(R"({"before\u0000after":1})"sv, serialize_key(std::string_view{ "before\0after", 12U }));
+}
+
+TEST_F(VariantTest, jsonDuplicateKeysUseLastValue)
+{
+    static auto constexpr Tests = std::to_array<std::pair<std::string_view, std::string_view>>({
+        { R"({"x":1,"x":2})", R"({"x":2})" },
+        { R"({"x":[1],"x":[2,3]})", R"({"x":[2,3]})" },
+        { R"({"x":{"a":1},"x":{"b":2}})", R"({"x":{"b":2}})" },
+        { R"({"x":[1],"x":2})", R"({"x":2})" },
+        { R"({"x":1,"x":[2]})", R"({"x":[2]})" },
+        { R"({"x":[1],"x":{"a":2}})", R"({"x":{"a":2}})" },
+        { R"({"x":{"a":1},"x":[2]})", R"({"x":[2]})" },
+        { R"({"x":[1],"x":null})", R"({"x":null})" },
+        { R"({"x":null,"x":[1]})", R"({"x":[1]})" },
+    });
+
+    auto serde = tr_variant_serde::json().compact();
+    for (auto const& [input, expected] : Tests) {
+        auto var = serde.parse(input);
+        ASSERT_TRUE(var) << serde.error_;
+        EXPECT_EQ(expected, serde.to_string(*var)) << input;
+    }
+}
+
+TEST_F(VariantTest, jsonWritesNonFiniteRealsAsNull)
+{
+    auto vec = tr_variant::Vector{};
+    vec.emplace_back(1.5);
+    vec.emplace_back(std::numeric_limits<double>::infinity());
+    vec.emplace_back(-std::numeric_limits<double>::infinity());
+    vec.emplace_back(std::numeric_limits<double>::quiet_NaN());
+    vec.emplace_back(std::numeric_limits<double>::signaling_NaN());
+
+    auto serde = tr_variant_serde::json().compact();
+    EXPECT_EQ("[1.5,null,null,null,null]"sv, serde.to_string(tr_variant{ std::move(vec) }));
+}
+
+TEST_F(VariantTest, jsonPrettyPrints)
+{
+    auto vec = tr_variant::Vector{};
+    vec.emplace_back(1);
+    vec.emplace_back(true);
+
+    auto map = tr_variant::Map{};
+    map.try_emplace(tr_quark_new("z"sv), nullptr);
+    map.try_emplace(tr_quark_new("a"sv), std::move(vec));
+    map.try_emplace(tr_quark_new("empty"sv), tr_variant::make_map());
+
+    static auto constexpr Expected = R"json({
+    "a": [
+        1,
+        true
+    ],
+    "empty": {},
+    "z": null
+})json"sv;
+    EXPECT_EQ(Expected, tr_variant_serde::json().to_string(tr_variant{ std::move(map) }));
+}
+
+TEST_F(VariantTest, jsonParsesLargeNumbersWithCorrectRounding)
+{
+    auto serde = tr_variant_serde::json();
+    auto var = serde.parse("340282366920938463463374607431768211455"sv);
+    ASSERT_TRUE(var) << serde.error_;
+    auto const val = var->value_if<double>();
+    ASSERT_TRUE(val);
+    EXPECT_EQ(0x47F0000000000000U, std::bit_cast<uint64_t>(*val));
+}
+
 TEST_F(VariantTest, cloneCopiesVectorValues)
 {
     auto serde = tr_variant_serde::json();
@@ -679,6 +767,25 @@ TEST_F(VariantTest, stackSmashJson)
     EXPECT_FALSE(var.has_value());
     EXPECT_TRUE(serde.error_);
     EXPECT_EQ(E2BIG, serde.error_.code());
+}
+
+TEST_F(VariantTest, jsonRejectsBomAndNonUtf8Encodings)
+{
+    auto const inputs = std::array{
+        std::string{ "\xef\xbb\xbf{}" },
+        std::string{ "\xff\xfe{\0}\0", 6U },
+        std::string{ "\xfe\xff\0{\0}", 6U },
+        std::string{ "\xff\xfe\0\0{\0\0\0}\0\0\0", 12U },
+        std::string{ "\0\0\xfe\xff\0\0\0{\0\0\0}", 12U },
+        std::string{ "{\0}\0", 4U },
+    };
+
+    auto serde = tr_variant_serde::json();
+    for (auto const& input : inputs) {
+        auto var = serde.parse(input);
+        EXPECT_FALSE(var);
+        EXPECT_EQ(EILSEQ, serde.error_.code());
+    }
 }
 
 TEST_F(VariantTest, valueIfCanReadBoolsAndIntsInterchangeably)
@@ -902,7 +1009,7 @@ TEST_F(VariantTest, visitsNodesDepthFirst)
     // test that we visited the expected number of nodes.
     //
     // FIXME(ckerr): `serde.inplace()` doesn't work on JSON right now.
-    // RapidJSON always copies strings unless given mutable JSON input.
+    // yyjson always copies strings unless given mutable JSON input.
     // That's why StringViewIndex is missing two counts here.
     auto const expected_visited_count = std::map<size_t, size_t>{
         { tr_variant::BoolIndex, 1U }, //
@@ -934,6 +1041,8 @@ TEST_F(VariantTest, serdeEnd)
     static auto constexpr TestsJson = std::array{
         std::tuple{ R"({ "json1": 1 }{ "json2": 2 })"sv, '{', 14U },
         std::tuple{ R"({ "json1": 1 })"sv, '\0', 14U },
+        std::tuple{ std::string_view{ "{}\0", 3U }, '\0', 2U },
+        std::tuple{ std::string_view{ "123\0", 4U }, '\0', 3U },
     };
     static auto constexpr TestsBenc = std::array{
         std::tuple{ "d5:benc1i1eed5:benc2i2ee"sv, 'd', 12U },
@@ -943,7 +1052,7 @@ TEST_F(VariantTest, serdeEnd)
     for (auto [in, c, pos] : TestsJson) {
         auto json_serde = tr_variant_serde::json().inplace();
         auto json_var = json_serde.parse(in).value_or(tr_variant{});
-        EXPECT_TRUE(json_var.holds_alternative<tr_variant::Map>()) << json_serde.error_;
+        EXPECT_TRUE(json_var.has_value()) << json_serde.error_;
         EXPECT_EQ(*json_serde.end(), c);
         EXPECT_EQ(json_serde.end() - std::data(in), pos);
     }

@@ -74,6 +74,7 @@ set(PSL_MINIMUM 0.21.0)
 set(QT_MINIMUM 5.15)
 set(SIGSLOT_MINIMUM 1.2.3)
 set(SMALL_MINIMUM 0.2.2)
+set(YYJSON_MINIMUM 0.10.0)
 # simdutf's version file is configured with `COMPATIBILITY SameMinorVersion`
 # and does not support version range.
 # set(SIMDUTF_MINIMUM 5.2.0)
@@ -105,6 +106,7 @@ tr_auto_option(USE_SYSTEM_NATPMP "Use system natpmp library" ${USE_SYSTEM_DEFAUL
 tr_auto_option(USE_SYSTEM_SIGSLOT "Use system sigslot library" ${USE_SYSTEM_DEFAULT})
 tr_auto_option(USE_SYSTEM_SIMDUTF "Use system simdutf library" ${USE_SYSTEM_DEFAULT})
 tr_auto_option(USE_SYSTEM_SMALL "Use system small library" ${USE_SYSTEM_DEFAULT})
+tr_auto_option(USE_SYSTEM_YYJSON "Use system yyjson library" ${USE_SYSTEM_DEFAULT})
 tr_auto_option(USE_SYSTEM_PSL "Use system psl library" ${USE_SYSTEM_DEFAULT})
 tr_list_option(USE_GTK_VERSION "Use specific GTK version" AUTO 3 4)
 tr_list_option(USE_QT_VERSION "Use specific Qt version" AUTO 5 6)
@@ -324,8 +326,6 @@ endif()
 set(CMAKE_FOLDER "${TR_THIRD_PARTY_DIR_NAME}")
 
 set(SOURCE_ICONS_DIR "${PROJECT_SOURCE_DIR}/icons")
-
-find_package(RapidJSON)
 
 find_package(Threads)
 find_package(PkgConfig QUIET)
@@ -761,6 +761,29 @@ target_link_libraries(transmission::small
 target_compile_definitions(transmission::small
     INTERFACE
         SMALL_DISABLE_EXCEPTIONS=1)
+
+# The bundled yyjson is never installed, so it must be static.
+set(BUILD_SHARED_LIBS OFF)
+tr_add_external_auto_library(YYJSON yyjson
+    SUBPROJECT
+    CMAKE_ARGS
+        -DYYJSON_BUILD_TESTS=OFF
+        -DYYJSON_BUILD_FUZZER=OFF
+        -DYYJSON_BUILD_MISC=OFF
+        -DYYJSON_BUILD_DOC=OFF
+        -DYYJSON_DISABLE_INCR_READER=ON
+        -DYYJSON_DISABLE_FILE=ON
+        -DYYJSON_DISABLE_UTILS=ON
+        -DYYJSON_DISABLE_NON_STANDARD=ON
+        -DYYJSON_INSTALL=OFF)
+unset(BUILD_SHARED_LIBS)
+if(NOT TARGET transmission::yyjson)
+    add_library(transmission::yyjson INTERFACE IMPORTED)
+    target_link_libraries(transmission::yyjson
+        INTERFACE
+            $<IF:$<TARGET_EXISTS:yyjson::yyjson>,yyjson::yyjson,yyjson>
+    )
+endif()
 
 set(TR_WEB_ASSETS ${PROJECT_SOURCE_DIR}/web/public_html)
 if(REBUILD_WEB)

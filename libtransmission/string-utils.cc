@@ -56,20 +56,27 @@ std::string_view tr_strv_strip(std::string_view str)
 
 // ---
 
+bool tr_strv_is_valid_utf8(std::string_view sv)
+{
+    return simdutf::validate_utf8(sv.data(), sv.size());
+}
+
 #if !(defined(__APPLE__) && defined(__clang__))
 
-std::string tr_strv_to_utf8_string(std::string_view sv)
+std::string tr_strv_to_utf8_string(std::string_view sv, bool terminating_nul)
 {
-    return tr_strv_replace_invalid(sv);
+    return tr_strv_replace_invalid(sv, terminating_nul);
 }
 
 #endif
 
-std::string tr_strv_replace_invalid(std::string_view sv, char32_t replacement)
+std::string tr_strv_replace_invalid(std::string_view sv, bool terminating_nul, char32_t replacement)
 {
-    // stripping characters after first \0
-    if (auto const first_null = sv.find('\0'); first_null != std::string_view::npos) {
-        sv = { std::data(sv), first_null };
+    if (terminating_nul) {
+        // stripping characters after first \0
+        if (auto const first_null = sv.find('\0'); first_null != std::string_view::npos) {
+            sv = { std::data(sv), first_null };
+        }
     }
 
     // pre-encode the replacement code point as UTF-8
