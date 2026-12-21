@@ -406,7 +406,7 @@ void transmission_formatter(char* buf, size_t buflen, std::string_view name, tr_
     } else if (std::equal(&id[3], &id[5], "00")) // pre-1.0 style: -TR0072- is 0.72
     {
         *fmt::format_to_n(buf, buflen - 1, "0.{:02d}", strint(&id[5], 2)).out = '\0';
-    } else // style up through 3.00: -TR111Z- is 1.11+
+    } else // style up through 3.00: -TR111Z- is 1.11 (Dev)
     {
         *fmt::format_to_n(buf, buflen - 1, "{:s}.{:02d}{:s}", base62str(id[3]), strint(&id[4], 2), utSuffix(id[6])).out = '\0';
     }
