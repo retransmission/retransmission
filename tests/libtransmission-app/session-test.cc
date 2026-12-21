@@ -2922,7 +2922,7 @@ TEST_F(AppSessionLifecycleTest, aStopEndsAPendingFetch)
 TEST_F(AppSessionLifecycleTest, startCanLoadTheTorrentsPaused)
 {
     // whether the session's one torrent is paused, once a fetch brings it back
-    auto const fetch_paused = [this]() -> std::optional<bool> {
+    auto const fetch_paused = [this] -> std::optional<bool> {
         session_.refresh_all_torrents(TorrentKeySet::MainAll);
         if (!loop_.pump_until([this] { return session_.torrents().size() == 1U; })) {
             return {};
