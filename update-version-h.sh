@@ -120,6 +120,7 @@ cat > libtransmission/version.h.new << EOF
 #define TR_PEER_ID_PREFIX         "${peer_id_prefix}"
 #define TR_USER_AGENT_NAME        "${user_agent_name}"
 #define TR_USER_AGENT_VERSION     "${user_agent_version}"
+#define TR_USER_AGENT             "${user_agent_name}/${user_agent_version}"
 #define SHORT_VERSION_STRING      "${semver}"
 #define LONG_VERSION_STRING       "${semver} (${vcs_revision})"
 #define VERSION_STRING_INFOPLIST  ${semver}

@@ -176,7 +176,7 @@ TEST_F(MakemetaTest, anonymizeFalse)
     auto builder = tr_metainfo_builder{ filename };
     builder.set_anonymize(false);
     auto const metainfo = testBuilder(builder);
-    EXPECT_EQ(TR_USER_AGENT_NAME "/" TR_USER_AGENT_VERSION, metainfo.creator().sv());
+    EXPECT_EQ(TR_USER_AGENT, metainfo.creator().sv());
     auto const now = time(nullptr);
     EXPECT_LE(metainfo.date_created(), now);
     EXPECT_LE(now - 60, metainfo.date_created());

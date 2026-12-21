@@ -101,7 +101,7 @@ TEST_F(AppRpcClientTest, firstPostUsesDefaultStyleTr4)
 
     // headers look right
     EXPECT_NE(std::string::npos, server.last_content_type().find("application/json"));
-    EXPECT_EQ(TR_USER_AGENT_NAME "/" TR_USER_AGENT_VERSION, server.last_user_agent());
+    EXPECT_EQ(TR_USER_AGENT, server.last_user_agent());
 }
 
 TEST_F(AppRpcClientTest, firstPostUsesDefaultStyleTr5)

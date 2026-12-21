@@ -79,7 +79,7 @@ class RemoteWebMediator final : public tr_web::Mediator
 public:
     [[nodiscard]] std::optional<std::string_view> userAgent() const override
     {
-        return TR_USER_AGENT_NAME "/" TR_USER_AGENT_VERSION;
+        return TR_USER_AGENT;
     }
 };
 

@@ -273,7 +273,7 @@ std::string tr_metainfo_builder::benc(tr_error* error) const
 
     // maybe add some optional metainfo
     if (!anonymize) {
-        top.try_emplace(TR_KEY_created_by, TR_USER_AGENT_NAME "/" TR_USER_AGENT_VERSION);
+        top.try_emplace(TR_KEY_created_by, TR_USER_AGENT);
         top.try_emplace(TR_KEY_creation_date, time(nullptr));
     }
 
