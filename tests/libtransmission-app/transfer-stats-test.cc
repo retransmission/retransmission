@@ -40,6 +40,7 @@ using Phrase = StatusbarStats::Phrase;
 namespace tr::app
 {
 // so failures print the stats instead of their bytes
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(StatusbarStats const& stats, std::ostream* os)
 {
     *os << "{ phrase " << static_cast<int>(stats.phrase) << ", ratio " << stats.ratio.to_string() << ", downloaded "

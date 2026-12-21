@@ -41,6 +41,7 @@ using tr::app::WindowParts;
 namespace tr::app
 {
 // so failures name the parts instead of printing bytes
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(WindowParts const& parts, std::ostream* os)
 {
     static auto constexpr Names = std::to_array<char const*>({ "Connection", "Status", "Actions" });

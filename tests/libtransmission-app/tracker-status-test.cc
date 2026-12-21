@@ -27,6 +27,7 @@ using Phrase = TrackerStatusLine::Phrase;
 namespace tr::app
 {
 // so failures print the lines instead of their bytes
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(TrackerStatusLine const& line, std::ostream* os)
 {
     *os << "{ phrase " << static_cast<int>(line.phrase) << ", seconds " << line.seconds << ", peers " << line.peer_count

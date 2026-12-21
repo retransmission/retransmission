@@ -37,6 +37,7 @@ using Question = RemovePrompt::Question;
 namespace tr::app
 {
 // so failures print the prompt instead of its bytes
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(RemovePrompt const& prompt, std::ostream* os)
 {
     *os << "{ count " << prompt.count() << ", question " << static_cast<int>(prompt.question) << ", notes";
