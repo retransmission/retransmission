@@ -196,12 +196,12 @@ TEST_F(PeerInfoTest, holepunchAttemptFlag)
     EXPECT_FALSE(info.is_holepunch_attempt());
 
     // entering holepunch mode sets counter to 1
-    info.on_holepunch_attempt();
+    info.on_holepunch_attempt(false);
     EXPECT_TRUE(info.is_holepunch_attempt());
     EXPECT_TRUE(info.can_fast_retry_holepunch());
 
     // cannot attempt again after this one
-    info.on_holepunch_attempt();
+    info.on_holepunch_attempt(false);
     EXPECT_TRUE(info.is_holepunch_attempt());
     EXPECT_FALSE(info.can_fast_retry_holepunch());
 

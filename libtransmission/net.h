@@ -314,6 +314,12 @@ struct tr_address {
             reinterpret_cast<uint8_t const*>(&addr.addr6)[1] == 0x02U;
     }
 
+    // fc00::/7
+    [[nodiscard]] constexpr bool is_ipv6_unique_local() const noexcept
+    {
+        return is_ipv6() && (reinterpret_cast<uint8_t const*>(&addr.addr6)[0] & 0xFEU) == 0xFCU;
+    }
+
     // fe80::/64 from fe80::/10
     [[nodiscard]] constexpr bool is_ipv6_link_local() const noexcept
     {

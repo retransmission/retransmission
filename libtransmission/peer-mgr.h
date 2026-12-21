@@ -453,14 +453,23 @@ public:
         return holepunch_attempts_ < MaxHolepunchFastRetries;
     }
 
-    constexpr void on_holepunch_attempt() noexcept
+    constexpr void on_holepunch_attempt(bool const unsolicited) noexcept
     {
         ++holepunch_attempts_;
+        is_unsolicited_holepunch_ = unsolicited;
     }
 
     constexpr void reset_holepunch_attempts() noexcept
     {
         holepunch_attempts_ = {};
+        is_unsolicited_holepunch_ = false;
+    }
+
+    // whether a peer asked for the punch, or for the punch that this one retries,
+    // without answering a rendezvous of ours
+    [[nodiscard]] constexpr auto is_unsolicited_holepunch() const noexcept
+    {
+        return is_unsolicited_holepunch_;
     }
 
     [[nodiscard]] constexpr auto holepunch_attempt_count() const noexcept
@@ -618,6 +627,7 @@ private:
 
     uint8_t num_consecutive_fruitless_ = {};
     uint8_t holepunch_attempts_ = {};
+    bool is_unsolicited_holepunch_ = false;
     uint8_t pex_flags_ = {};
 
     // https://www.bittorrent.org/beps/bep_0040.html
@@ -805,7 +815,8 @@ void tr_peerMgrHandleHolepunchRendezvous(tr_torrent* tor, tr_peerMsgs& sender, t
 
 // BEP 55: Initiate an outgoing uTP-only connection to an endpoint in response
 // to a received connect message. The normal handshake, socket, blocklist, and
-// peer-limit checks still apply.
-void tr_peerMgrConnectHolepunch(tr_torrent* tor, tr_socket_address const& endpoint);
+// peer-limit checks still apply. A connect that doesn't answer one of our
+// rendezvous is unsolicited, and is held to tighter limits.
+void tr_peerMgrConnectHolepunch(tr_torrent* tor, tr_socket_address const& endpoint, bool unsolicited);
 
 /* @} */

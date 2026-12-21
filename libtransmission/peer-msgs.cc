@@ -613,6 +613,11 @@ public:
         auto payload = tr::StackBuffer<bep55::PayloadFullIPv6>{};
         if (can_ut_holepunch() && bep55::encode(payload, msg_type, addr, err_code)) {
             protocol_send_message(BtPeerMsgs::Ltep, ut_holepunch_id_, payload);
+            if (msg_type == bep55::MsgRendezvous) {
+                auto const now = tr_time();
+                prune_rendezvous_sent(now);
+                rendezvous_sent_.push_back({ .target = addr, .sent_at = now });
+            }
         }
     }
 
@@ -760,6 +765,14 @@ private:
     void parse_ut_holepunch(MessageReader& payload);
     void parse_ltep(MessageReader& payload);
 
+    void prune_rendezvous_sent(time_t now) noexcept;
+
+    // BEP 55: whether a connect to `target` answers a rendezvous we sent this peer, which it uses up
+    [[nodiscard]] bool take_rendezvous_answer(tr_socket_address const& target, time_t now) noexcept;
+
+    // BEP 55: whether this peer may have us dial one more endpoint of its choosing
+    [[nodiscard]] bool take_holepunch_connect(time_t now) noexcept;
+
     void send_ut_pex();
 
     [[nodiscard]] bool client_got_block(std::unique_ptr<tr::LocalData::BlockData> block_data, tr_block_index_t block);
@@ -859,6 +872,17 @@ private:
     uint8_t ut_metadata_id_ = 0;
     uint8_t ut_holepunch_id_ = 0;
 
+    // BEP 55: the rendezvous we sent this peer
+    struct SentRendezvous {
+        tr_socket_address target;
+        time_t sent_at;
+    };
+    std::vector<SentRendezvous> rendezvous_sent_;
+
+    // BEP 55: the unsolicited connects this peer sent since `holepunch_connects_since_`
+    time_t holepunch_connects_since_ = 0;
+    uint8_t n_holepunch_connects_ = 0U;
+
     tr_torrent& tor_;
 
     std::shared_ptr<tr_peerIo> const io_;
@@ -917,6 +941,13 @@ private:
 
     // how many seconds we expect the next piece block to arrive
     static auto constexpr RequestTimeoutSecs = time_t{ 25 };
+
+    // BEP 55: how long a relay has to answer our rendezvous with a connect
+    static auto constexpr RendezvousAnswerSecs = time_t{ 30 };
+
+    // BEP 55: how many endpoints of its choosing a peer can have us dial per period
+    static auto constexpr MaxHolepunchConnectsPerPeriod = uint8_t{ 4U };
+    static auto constexpr HolepunchConnectsPeriodSecs = time_t{ 60 };
 };
 
 // ---
@@ -1218,6 +1249,49 @@ void tr_peerMsgsImpl::parse_ut_pex(MessageReader& payload)
     }
 }
 
+// is_global_unicast() counts unique local IPv6 addresses as global
+[[nodiscard]] bool is_public(tr_address const& address) noexcept
+{
+    return address.is_global_unicast() && !address.is_ipv6_unique_local();
+}
+
+void tr_peerMsgsImpl::prune_rendezvous_sent(time_t const now) noexcept
+{
+    // a clock that went back expires them too
+    std::erase_if(rendezvous_sent_, [now](SentRendezvous const& sent) {
+        return now < sent.sent_at || now - sent.sent_at >= RendezvousAnswerSecs;
+    });
+}
+
+bool tr_peerMsgsImpl::take_rendezvous_answer(tr_socket_address const& target, time_t const now) noexcept
+{
+    prune_rendezvous_sent(now);
+
+    auto const iter = std::ranges::find(rendezvous_sent_, target, &SentRendezvous::target);
+    if (iter == std::end(rendezvous_sent_)) {
+        return false;
+    }
+
+    rendezvous_sent_.erase(iter);
+    return true;
+}
+
+bool tr_peerMsgsImpl::take_holepunch_connect(time_t const now) noexcept
+{
+    // a clock that went back starts a new period too
+    if (now < holepunch_connects_since_ || now - holepunch_connects_since_ >= HolepunchConnectsPeriodSecs) {
+        holepunch_connects_since_ = now;
+        n_holepunch_connects_ = 0U;
+    }
+
+    if (n_holepunch_connects_ >= MaxHolepunchConnectsPerPeriod) {
+        return false;
+    }
+
+    ++n_holepunch_connects_;
+    return true;
+}
+
 void tr_peerMsgsImpl::parse_ut_holepunch(MessageReader& payload)
 {
     if (!can_ut_holepunch()) {
@@ -1239,11 +1313,26 @@ void tr_peerMsgsImpl::parse_ut_holepunch(MessageReader& payload)
         break;
 
     case bep55::MsgConnect:
-        logdbg(
-            this,
-            fmt::format("got ut_holepunch connect from {} -> {}", io_->display_name(), msg->socket_address.display_name()));
-        tr_peerMgrConnectHolepunch(&tor_, msg->socket_address);
-        break;
+        {
+            auto const& target = msg->socket_address;
+            logdbg(this, fmt::format("got ut_holepunch connect from {} -> {}", io_->display_name(), target.display_name()));
+
+            // a peer on our network would reach a public relay from our public address
+            if (is_public(io_->address()) && !is_public(target.address())) {
+                logdbg(this, "ignoring ut_holepunch connect to a non-public address from a public peer");
+                break;
+            }
+
+            auto const now = tr_time();
+            auto const unsolicited = !take_rendezvous_answer(target, now);
+            if (unsolicited && !take_holepunch_connect(now)) {
+                logdbg(this, "too many ut_holepunch connects from this peer, ignoring");
+                break;
+            }
+
+            tr_peerMgrConnectHolepunch(&tor_, target, unsolicited);
+            break;
+        }
 
     case bep55::MsgError:
         // Intentionally dropping MsgError instead of failing the peer to prevent

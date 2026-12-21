@@ -245,6 +245,7 @@ void tr_peer_info::merge(tr_peer_info& that) noexcept
             outgoing_handshake_ = std::move(that.outgoing_handshake_);
             if (that.is_holepunch_attempt()) {
                 holepunch_attempts_ = that.holepunch_attempts_;
+                is_unsolicited_holepunch_ = that.is_unsolicited_holepunch_;
             }
         }
         that.reset_holepunch_attempts();
@@ -1094,6 +1095,9 @@ private:
     static auto constexpr MaxConnectionsPerSecond = size_t{ 18U };
     static auto constexpr MaxConnectionsPerPulse = size_t{ MaxConnectionsPerSecond * BandwidthTimerPeriod / 1s };
 
+    // BEP 55: how many of a pulse's connections may be unsolicited hole punches
+    static auto constexpr MaxUnsolicitedPunchesPerPulse = MaxConnectionsPerPulse / 3U;
+
     // Building a peer candidate list is expensive, so cache it across pulses.
     // We want to cache it long enough to avoid excess CPU cycles,
     // but short enough that the data isn't too stale.
@@ -1206,12 +1210,24 @@ public:
             auto const peer_info = find_unanswered(dials_.front());
             dials_.pop_front();
             if (peer_info) {
+                // a hole punch given up on isn't retried
+                peer_info->reset_holepunch_attempts();
                 peer_info->destroy_handshake();
                 return true;
             }
         }
 
         return false;
+    }
+
+    [[nodiscard]] constexpr bool can_start_unsolicited_punch() const noexcept
+    {
+        return n_unsolicited_punches_ < MaxUnsolicitedPunchesPerPulse;
+    }
+
+    constexpr void on_unsolicited_punch() noexcept
+    {
+        ++n_unsolicited_punches_;
     }
 
     tr_session* const session;
@@ -1229,7 +1245,7 @@ private:
     };
 
     // Returns the peer that `dial` still waits for, or nullptr if drop_longest_dial() must leave
-    // it alone: it is over, was answered, is a downloading torrent's, or is now a hole punch.
+    // it alone: it is over, was answered, or is a downloading torrent's.
     [[nodiscard]] std::shared_ptr<tr_peer_info> find_unanswered(Dial const& dial) const;
 
     void bandwidth_pulse();
@@ -1295,8 +1311,10 @@ private:
     OutboundCandidates outbound_candidates_;
 
     // Our dials, oldest first, some of them over.
-    // Without hole punches, as it may be the peer that asked for one.
     std::deque<Dial> dials_;
+
+    // unsolicited hole punches started since make_new_peer_connections() last ran
+    size_t n_unsolicited_punches_ = 0U;
 
     tr_peerMgrSenders senders_;
     uint64_t senders_at_msec_ = 0U;
@@ -1814,12 +1832,6 @@ std::shared_ptr<tr_peer_info> tr_peerMgr::find_unanswered(Dial const& dial) cons
 
     auto peer_info = tor->swarm->get_existing_peer_info(dial.address);
     if (!peer_info || peer_info->connection_attempt_time() != dial.started_at || !peer_info->is_dial_unanswered()) {
-        return {};
-    }
-
-    // `started_at` counts whole seconds, so if the dial failed in the second it started, a punch
-    // to the peer that starts in that second passes the checks above.
-    if (peer_info->is_holepunch_attempt()) {
         return {};
     }
 
@@ -3190,17 +3202,17 @@ void initiate_connection(tr_peerMgr* mgr, tr_swarm* s, tr_peer_info& peer_info)
 }
 } // namespace connect_helpers
 
-// Returns whether a punch was dialled.
-bool connect_holepunch(tr_torrent* tor, tr_socket_address const& endpoint)
+// Returns whether a punch was dialled. The caller holds the session lock.
+// `unsolicited` as in tr_peer_info::is_unsolicited_holepunch().
+[[nodiscard]] bool connect_holepunch(tr_torrent* const tor, tr_socket_address const& endpoint, bool const unsolicited)
 {
+    using namespace connect_helpers;
     using namespace handshake_helpers;
 
     auto* s = tor->swarm;
     if (s == nullptr || !s->is_running) {
         return false;
     }
-
-    auto const lock = s->unique_lock();
 
     auto peer_info = s->get_existing_peer_info(endpoint);
 
@@ -3222,20 +3234,33 @@ bool connect_holepunch(tr_torrent* tor, tr_socket_address const& endpoint)
         return false;
     }
 
-    if (s->peerCount() >= tor->peer_limit()) {
-        tr_logAddTraceTor(
-            tor,
-            fmt::format("BEP 55: peer limit reached, skipping holepunch connect to {}", endpoint.display_name()));
-        return false;
-    }
-
-    // A punch that a BEP 55 connect message asks for can answer a peer that wants to reach us, so
-    // a torrent that isn't downloading refuses it only at the session's limit.
-    // make_new_peer_connections() holds such a torrent's punch retries to other_torrents_can_dial().
-    if (tr_peer_socket::limit_reached(session) && !is_downloading(*tor)) {
+    if (unsolicited) {
+        // these stop where a non-downloading torrent's dials do, even for a download
+        if (!other_torrents_can_dial(*session)) {
+            tr_logAddTraceTor(
+                tor,
+                fmt::format("BEP 55: dial limit reached, skipping unsolicited punch to {}", endpoint.display_name()));
+            return false;
+        }
+    } else if (tr_peer_socket::limit_reached(session) && !is_downloading(*tor)) {
+        // The relay has the peer dial us at the same moment as a punch that answers our rendezvous,
+        // like the incoming peers that dial_limit() keeps sockets for, so a torrent that isn't
+        // downloading refuses it only at the session's limit. Its retries meet the stricter check
+        // in make_new_peer_connections() first.
         tr_logAddTraceTor(
             tor,
             fmt::format("BEP 55: session peer limit reached, skipping holepunch connect to {}", endpoint.display_name()));
+        return false;
+    }
+
+    // dials in flight count too, as each needs a slot if it connects
+    auto const n_dialing = static_cast<size_t>(std::ranges::count_if(
+        s->connectable_pool | std::views::values,
+        [](auto const& info) { return info->has_handshake(); }));
+    if (s->peerCount() + n_dialing >= tor->peer_limit()) {
+        tr_logAddTraceTor(
+            tor,
+            fmt::format("BEP 55: peer limit reached, skipping holepunch connect to {}", endpoint.display_name()));
         return false;
     }
 
@@ -3267,9 +3292,9 @@ bool connect_holepunch(tr_torrent* tor, tr_socket_address const& endpoint)
         peer_info = s->ensure_info_exists(endpoint, ADDED_F_HOLEPUNCH | ADDED_F_UTP_FLAGS, TR_PEER_FROM_HOLEPUNCH);
     }
 
-    // Note: We bypass normal outbound candidate pacing here because BEP 55 connect
-    // timing matters; admission is still bounded by existing handshake, socket,
-    // blocklist, and peer-limit checks.
+    // Note: BEP 55 connect timing matters, so a punch is dialed at once instead of
+    // waiting in the outbound candidate list. tr_peerMgrConnectHolepunch() paces
+    // unsolicited punches, and make_new_peer_connections() paces retries.
     tr_logAddDebugTor(tor, fmt::format("BEP 55: initiating uTP holepunch connect to {}", endpoint.display_name()));
 
     auto peer_io = tr_peerIo::new_outgoing_utp(session, &session->top_bandwidth_, endpoint, tor->info_hash(), tor->is_seed());
@@ -3280,7 +3305,7 @@ bool connect_holepunch(tr_torrent* tor, tr_socket_address const& endpoint)
     }
 
     // Count the attempt only once its dial starts.
-    peer_info->on_holepunch_attempt();
+    peer_info->on_holepunch_attempt(unsolicited);
     peer_info->start_handshake(
         &s->manager->handshake_mediator_,
         peer_io,
@@ -3288,13 +3313,31 @@ bool connect_holepunch(tr_torrent* tor, tr_socket_address const& endpoint)
         [mgr = s->manager](tr_handshake::Result const& result) { return on_handshake_done(mgr, result); });
 
     peer_info->set_connection_attempt_time(tr_time());
+    s->manager->add_dial(*tor, *peer_info);
     return true;
 }
 } // namespace
 
-void tr_peerMgrConnectHolepunch(tr_torrent* tor, tr_socket_address const& endpoint)
+void tr_peerMgrConnectHolepunch(tr_torrent* const tor, tr_socket_address const& endpoint, bool const unsolicited)
 {
-    connect_holepunch(tor, endpoint);
+    auto* const s = tor->swarm;
+    if (s == nullptr) {
+        return;
+    }
+
+    auto const lock = s->unique_lock();
+    auto* const mgr = s->manager;
+
+    if (unsolicited && !mgr->can_start_unsolicited_punch()) {
+        tr_logAddTraceTor(
+            tor,
+            fmt::format("BEP 55: too many unsolicited punches this pulse, skipping {}", endpoint.display_name()));
+        return;
+    }
+
+    if (connect_holepunch(tor, endpoint, unsolicited) && unsolicited) {
+        mgr->on_unsolicited_punch();
+    }
 }
 
 void tr_peerMgr::make_new_peer_connections()
@@ -3309,8 +3352,11 @@ void tr_peerMgr::make_new_peer_connections()
         get_peer_candidates(*session, torrents_, candidates);
     }
 
-    // initiate connections to the last N candidates
-    auto const n_this_pass = std::min(std::size(candidates), MaxConnectionsPerPulse);
+    // initiate connections to the last N candidates,
+    // less the unsolicited hole punches that peers had us start since the last pass
+    auto const n_budget = MaxConnectionsPerPulse - std::min(n_unsolicited_punches_, MaxConnectionsPerPulse);
+    n_unsolicited_punches_ = 0U;
+    auto const n_this_pass = std::min(std::size(candidates), n_budget);
     for (auto const& [tor_id, sock_addr] : candidates | std::views::reverse | std::views::take(n_this_pass)) {
         if (auto* const tor = torrents_.get(tor_id); tor != nullptr) {
             // A queued candidate can become connected or start a handshake before it is consumed.
@@ -3332,7 +3378,7 @@ void tr_peerMgr::make_new_peer_connections()
                 // may not dial.
                 if (!peer_info->is_holepunch_attempt()) {
                     initiate_connection(this, tor->swarm, *peer_info);
-                } else if (!connect_holepunch(tor, sock_addr)) {
+                } else if (!connect_holepunch(tor, sock_addr, peer_info->is_unsolicited_holepunch())) {
                     peer_info->reset_holepunch_attempts();
                 }
             }
