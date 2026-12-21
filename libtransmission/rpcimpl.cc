@@ -2708,7 +2708,7 @@ template<typename Func>
 struct MethodHandler {
     std::string_view name;
     Func func;
-    bool has_side_effects;
+    bool has_side_effects = false;
 };
 
 template<typename Func, size_t N>
@@ -2730,37 +2730,37 @@ template<typename Func, size_t N>
 using SyncHandler = std::pair<JsonRpc::Error::Code, std::string> (*)(tr_session*, tr_variant::Map const&, tr_variant::Map&);
 
 auto constexpr SyncHandlers = std::to_array<MethodHandler<SyncHandler>>({
-    { "free_space"sv, freeSpace, false },
-    { "group_get"sv, groupGet, false },
-    { "group_set"sv, groupSet, true },
-    { "queue_move_bottom"sv, queueMoveBottom, true },
-    { "queue_move_down"sv, queueMoveDown, true },
-    { "queue_move_top"sv, queueMoveTop, true },
-    { "queue_move_up"sv, queueMoveUp, true },
-    { "session_close"sv, sessionClose, true },
-    { "session_get"sv, sessionGet, false },
-    { "session_set"sv, sessionSet, true },
-    { "session_stats"sv, sessionStats, false },
-    { "session_stats_reset"sv, sessionStatsReset, true },
-    { "torrent_get"sv, torrentGet, false },
-    { "torrent_reannounce"sv, torrentReannounce, true },
-    { "torrent_remove"sv, torrentRemove, true },
-    { "torrent_set"sv, torrentSet, true },
-    { "torrent_set_location"sv, torrentSetLocation, true },
-    { "torrent_start"sv, torrentStart, true },
-    { "torrent_start_now"sv, torrentStartNow, true },
-    { "torrent_stop"sv, torrentStop, true },
-    { "torrent_verify"sv, torrentVerify, true },
+    { .name = "free_space"sv, .func = freeSpace, .has_side_effects = false },
+    { .name = "group_get"sv, .func = groupGet, .has_side_effects = false },
+    { .name = "group_set"sv, .func = groupSet, .has_side_effects = true },
+    { .name = "queue_move_bottom"sv, .func = queueMoveBottom, .has_side_effects = true },
+    { .name = "queue_move_down"sv, .func = queueMoveDown, .has_side_effects = true },
+    { .name = "queue_move_top"sv, .func = queueMoveTop, .has_side_effects = true },
+    { .name = "queue_move_up"sv, .func = queueMoveUp, .has_side_effects = true },
+    { .name = "session_close"sv, .func = sessionClose, .has_side_effects = true },
+    { .name = "session_get"sv, .func = sessionGet, .has_side_effects = false },
+    { .name = "session_set"sv, .func = sessionSet, .has_side_effects = true },
+    { .name = "session_stats"sv, .func = sessionStats, .has_side_effects = false },
+    { .name = "session_stats_reset"sv, .func = sessionStatsReset, .has_side_effects = true },
+    { .name = "torrent_get"sv, .func = torrentGet, .has_side_effects = false },
+    { .name = "torrent_reannounce"sv, .func = torrentReannounce, .has_side_effects = true },
+    { .name = "torrent_remove"sv, .func = torrentRemove, .has_side_effects = true },
+    { .name = "torrent_set"sv, .func = torrentSet, .has_side_effects = true },
+    { .name = "torrent_set_location"sv, .func = torrentSetLocation, .has_side_effects = true },
+    { .name = "torrent_start"sv, .func = torrentStart, .has_side_effects = true },
+    { .name = "torrent_start_now"sv, .func = torrentStartNow, .has_side_effects = true },
+    { .name = "torrent_stop"sv, .func = torrentStop, .has_side_effects = true },
+    { .name = "torrent_verify"sv, .func = torrentVerify, .has_side_effects = true },
 });
 static_assert(handlers_are_sorted(SyncHandlers));
 
 using AsyncHandler = void (*)(tr_session*, tr_variant::Map const&, tr_rpc_idle_data*);
 
 auto constexpr AsyncHandlers = std::to_array<MethodHandler<AsyncHandler>>({
-    { "blocklist_update"sv, blocklistUpdate, true },
-    { "port_test"sv, portTest, false },
-    { "torrent_add"sv, torrentAdd, true },
-    { "torrent_rename_path"sv, torrentRenamePath, true },
+    { .name = "blocklist_update"sv, .func = blocklistUpdate, .has_side_effects = true },
+    { .name = "port_test"sv, .func = portTest, .has_side_effects = false },
+    { .name = "torrent_add"sv, .func = torrentAdd, .has_side_effects = true },
+    { .name = "torrent_rename_path"sv, .func = torrentRenamePath, .has_side_effects = true },
 });
 static_assert(handlers_are_sorted(AsyncHandlers));
 
