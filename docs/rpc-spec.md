@@ -613,7 +613,8 @@ Response parameters: `path`, `name`, and `id`, holding the torrent ID integer
 | `alt_speed_time_enabled` | boolean | true means the scheduled on/off times are used
 | `alt_speed_time_end` | number | when to turn off alt speeds (units: same)
 | `alt_speed_up` | number | max global upload speed (kB/s)
-| `anti_brute_force_enabled` | boolean | true means to enable a basic brute force protection for RPC server
+| `anti_brute_force_enabled` | boolean | true means to enable per-address brute-force protection for the RPC server (turning it off clears lockout state)
+| `anti_brute_force_threshold` | number | failed authentication attempts per address (IPv6 grouped by `/64`) before a 15-minute lockout
 | `blocklist_date` | number | Unix time of the last successful blocklist update, or 0 if never (read-only)
 | `blocklist_enabled` | boolean | true means enabled
 | `blocklist_size` | number | number of rules in the blocklist
