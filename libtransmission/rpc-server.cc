@@ -11,6 +11,8 @@
 #include <cstring> /* for strcspn() */
 #include <ctime>
 #include <memory>
+#include <mutex>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -631,11 +633,6 @@ void handle_rpc(struct evhttp_request* req, tr_rpc_server const* const server)
 
 [[nodiscard]] bool isHostnameAllowed(tr_rpc_server const* server, evhttp_request* const req)
 {
-    /* If password auth is enabled, any hostname is permitted. */
-    if (server->is_password_enabled()) {
-        return true;
-    }
-
     /* If whitelist is disabled, no restrictions. */
     if (!server->settings_.is_host_whitelist_enabled) {
         return true;
@@ -672,12 +669,11 @@ void handle_rpc(struct evhttp_request* req, tr_rpc_server const* const server)
     return session_id != nullptr && server->session->sessionId() == session_id;
 }
 
-[[nodiscard]] bool is_authorized(tr_rpc_server const* server, char const* auth_header)
+[[nodiscard]] bool is_authorized(
+    std::string_view const expected_username,
+    std::string_view const expected_salted_password,
+    char const* const auth_header)
 {
-    if (!server->is_password_enabled()) {
-        return true;
-    }
-
     // https://datatracker.ietf.org/doc/html/rfc7617
     // `Basic ${base64(username)}:${base64(password)}`
 
@@ -692,7 +688,70 @@ void handle_rpc(struct evhttp_request* req, tr_rpc_server const* const server)
     auto decoded = std::string_view{ decoded_str };
     auto const username = tr_strv_sep(&decoded, ':');
     auto const password = decoded;
-    return server->username() == username && tr_ssha1_matches(server->settings().salted_password, password);
+    return expected_username == username && tr_ssha1_matches(expected_salted_password, password);
+}
+
+// Returns the salted form of `password`, which may already be salted.
+// Keeps `current_salted` if it matches, so that setting the same password again is not a change.
+[[nodiscard]] std::string to_salted(std::string_view const current_salted, std::string_view const password)
+{
+    if (tr_ssha1_test(password)) {
+        return std::string{ password };
+    }
+
+    return tr_ssha1_matches(current_salted, password) ? std::string{ current_salted } : tr_ssha1(password);
+}
+
+enum class AuthResult : uint8_t { NotRequired, Allowed, LockedOut, Unauthorized };
+
+// `auth_header` is the request's Authorization header, or nullptr if it has none.
+[[nodiscard]] AuthResult check_auth(
+    tr_rpc_server& server,
+    std::string_view const remote_host,
+    bool const is_preflight,
+    char const* const auth_header)
+{
+    auto const lock = std::scoped_lock{ server.auth_mutex_ };
+
+    auto const& settings = server.settings_;
+    if (!settings.authentication_required) {
+        return AuthResult::NotRequired;
+    }
+
+    auto const has_valid_credentials = [&settings, auth_header] {
+        return is_authorized(settings.username, settings.salted_password, auth_header);
+    };
+
+    if (!settings.is_anti_brute_force_enabled) {
+        return is_preflight || has_valid_credentials() ? AuthResult::Allowed : AuthResult::Unauthorized;
+    }
+
+    auto& attempts = server.login_attempts_;
+    auto const key = tr_rpc_login_attempts::key_for(remote_host);
+    auto const limit = settings.anti_brute_force_limit;
+    auto const now = tr_rpc_login_attempts::Clock::now();
+
+    if (attempts.is_locked_out(key, limit, now)) {
+        return AuthResult::LockedOut;
+    }
+
+    if (is_preflight) {
+        return AuthResult::Allowed;
+    }
+
+    // Browsers and curl's CURLAUTH_ANY send credentials only after a 401,
+    // so a request without any is not a failed login.
+    if (auth_header == nullptr) {
+        return AuthResult::Unauthorized;
+    }
+
+    if (!has_valid_credentials()) {
+        attempts.add_failure(key, limit, now);
+        return AuthResult::Unauthorized;
+    }
+
+    attempts.add_success(key, now);
+    return AuthResult::Allowed;
 }
 
 void handle_request(struct evhttp_request* req, void* arg)
@@ -723,13 +782,6 @@ void handle_request(struct evhttp_request* req, void* arg)
     evhttp_add_header(output_headers, "Server", MY_REALM);
     add_clickjacking_prevention_headers(output_headers);
 
-    if (server->is_anti_brute_force_enabled() && server->login_attempts_ >= server->settings().anti_brute_force_limit) {
-        tr_logAddWarn(
-            fmt::format("Rejected request from {host} (brute force protection active)", fmt::arg("host", remote_host)));
-        send_simple_response(req, HttpErrorForbidden);
-        return;
-    }
-
     if (!is_address_allowed(server, remote_host)) {
         tr_logAddWarn(fmt::format("Rejected request from {host} (IP not whitelisted)", fmt::arg("host", remote_host)));
         send_simple_response(req, HttpErrorForbidden);
@@ -737,23 +789,27 @@ void handle_request(struct evhttp_request* req, void* arg)
     }
 
     auto const* const input_headers = evhttp_request_get_input_headers(req);
-    if (auto const cmd = evhttp_request_get_command(req); cmd == EVHTTP_REQ_OPTIONS) {
+    auto const is_preflight = evhttp_request_get_command(req) == EVHTTP_REQ_OPTIONS;
+    auto const auth = check_auth(*server, remote_host, is_preflight, evhttp_find_header(input_headers, "Authorization"));
+
+    if (auth == AuthResult::LockedOut) {
+        tr_logAddWarn(
+            fmt::format("Rejected request from {host} (brute force protection active)", fmt::arg("host", remote_host)));
+        send_simple_response(req, HttpErrorForbidden);
+        return;
+    }
+
+    if (is_preflight) {
         send_simple_response(req, HTTP_OK);
         return;
     }
 
-    if (!is_authorized(server, evhttp_find_header(input_headers, "Authorization"))) {
+    if (auth == AuthResult::Unauthorized) {
         tr_logAddWarn(fmt::format("Rejected request from {host} (failed authentication)", fmt::arg("host", remote_host)));
         evhttp_add_header(output_headers, "WWW-Authenticate", "Basic realm=\"" MY_REALM "\"");
-        if (server->is_anti_brute_force_enabled()) {
-            ++server->login_attempts_;
-        }
-
         send_simple_response(req, HttpErrorUnauthorized);
         return;
     }
-
-    server->login_attempts_ = 0;
 
     // eg '/transmission/web/' and '/transmission/rpc'
     auto const& base_path = server->url();
@@ -768,7 +824,7 @@ void handle_request(struct evhttp_request* req, void* arg)
         send_simple_response(req, HTTP_MOVEPERM, nullptr);
     } else if (uri.starts_with(web_base_path)) {
         handle_web_client(req, server);
-    } else if (!isHostnameAllowed(server, req)) {
+    } else if (auth == AuthResult::NotRequired && !isHostnameAllowed(server, req)) {
         static auto constexpr Body =
             "<p>" TR_PROJ_APPNAME_TITLECASE
             " received your request, but the hostname was unrecognized.</p>"
@@ -945,7 +1001,7 @@ void start_server(tr_rpc_server* server)
     auto const port = server->port();
 
     bool const success = server->bind_address_->is_unix_addr() ?
-        bindUnixSocket(base, httpd, address.c_str(), server->settings().socket_mode) :
+        bindUnixSocket(base, httpd, address.c_str(), server->socket_mode()) :
         (tr_evhttp_bind_socket(httpd, address.c_str(), port.host()) != -1);
 
     auto const addr_port_str = server->bind_address_->to_string(port);
@@ -1071,25 +1127,60 @@ void tr_rpc_server::set_whitelist(std::string_view whitelist)
     whitelist_ = parse_whitelist(whitelist);
 }
 
+tr_rpc_server::Settings tr_rpc_server::settings() const
+{
+    auto const lock = std::scoped_lock{ auth_mutex_ };
+    return settings_;
+}
+
 // --- PASSWORD
+
+std::string tr_rpc_server::username() const
+{
+    auto const lock = std::scoped_lock{ auth_mutex_ };
+    return settings_.username;
+}
 
 void tr_rpc_server::set_username(std::string username)
 {
-    settings_.username = std::move(username);
-    tr_logAddDebug(fmt::format("setting our username to '{:s}'", settings_.username));
+    tr_logAddDebug(fmt::format("setting our username to '{:s}'", username));
+    auto const lock = std::scoped_lock{ auth_mutex_ };
+    if (settings_.username != username) {
+        settings_.username = std::move(username);
+        login_attempts_.clear();
+    }
 }
 
-void tr_rpc_server::set_password(std::string_view password)
+std::string tr_rpc_server::get_salted_password() const
 {
-    auto const is_salted = tr_ssha1_test(password);
-    settings_.salted_password = is_salted ? password : tr_ssha1(password);
-    tr_logAddDebug(fmt::format("setting our salted password to '{:s}'", settings_.salted_password));
+    auto const lock = std::scoped_lock{ auth_mutex_ };
+    return settings_.salted_password;
 }
 
-void tr_rpc_server::set_password_enabled(bool enabled)
+void tr_rpc_server::set_password(std::string_view const password)
 {
-    settings_.authentication_required = enabled;
+    auto const lock = std::scoped_lock{ auth_mutex_ };
+    if (auto salted = to_salted(settings_.salted_password, password); settings_.salted_password != salted) {
+        tr_logAddDebug(fmt::format("setting our salted password to '{:s}'", salted));
+        settings_.salted_password = std::move(salted);
+        login_attempts_.clear();
+    }
+}
+
+bool tr_rpc_server::is_password_enabled() const
+{
+    auto const lock = std::scoped_lock{ auth_mutex_ };
+    return settings_.authentication_required;
+}
+
+void tr_rpc_server::set_password_enabled(bool const enabled)
+{
     tr_logAddDebug(fmt::format("setting password-enabled to '{}'", enabled));
+    auto const lock = std::scoped_lock{ auth_mutex_ };
+    settings_.authentication_required = enabled;
+    if (!enabled) {
+        login_attempts_.clear();
+    }
 }
 
 std::string tr_rpc_server::get_bind_address() const
@@ -1097,13 +1188,145 @@ std::string tr_rpc_server::get_bind_address() const
     return bind_address_->to_string();
 }
 
-void tr_rpc_server::set_anti_brute_force_enabled(bool enabled) noexcept
+std::string tr_rpc_login_attempts::key_for(std::string_view const address)
 {
+    // Preserve any IPv6 link-local zone suffix (e.g. "fe80::1%eth0") so peers
+    // on different interfaces do not share a key.
+    auto const zone_pos = address.contains(':') ? address.find('%') : std::string_view::npos;
+    auto const host = zone_pos == std::string_view::npos ? address : address.substr(0U, zone_pos);
+    auto const zone = zone_pos == std::string_view::npos ? std::string_view{} : address.substr(zone_pos);
+
+    auto addr = tr_address::from_string(host);
+    if (!addr) {
+        return std::string{ address };
+    }
+
+    if (!addr->is_ipv6()) {
+        return addr->display_name();
+    }
+
+    if (auto const ipv4 = addr->from_ipv4_mapped(); ipv4) {
+        return ipv4->display_name();
+    }
+
+    if (!addr->is_ipv6_loopback()) {
+        std::ranges::fill(std::span{ addr->addr.addr6.s6_addr }.subspan(8U), uint8_t{ 0U });
+    }
+
+    auto result = addr->display_name();
+    result.append(zone);
+    return result;
+}
+
+bool tr_rpc_login_attempts::is_locked_out(std::string const& key, size_t const limit, TimePoint const now) const
+{
+    if (auto const iter = entries_.find(key); iter != std::end(entries_) && is_locked(iter->second, limit, now)) {
+        return true;
+    }
+
+    return is_backstop_active(limit, now) && !trusted_.contains(key);
+}
+
+tr_rpc_login_attempts::Entry* tr_rpc_login_attempts::find_or_make_room(
+    std::string const& key,
+    size_t const limit,
+    TimePoint const now)
+{
+    if (auto const iter = entries_.find(key); iter != std::end(entries_)) {
+        if (is_stale(iter->second, now)) {
+            iter->second = {};
+        }
+        return &iter->second;
+    }
+
+    if (std::size(entries_) >= MaxEntries) {
+        std::erase_if(entries_, [now](auto const& item) { return is_stale(item.second, now); });
+    }
+
+    if (std::size(entries_) >= MaxEntries) {
+        // Evict by fewest failures first, so that a flood of one-off failures
+        // cannot push out an address that is close to its limit.
+        auto const victim = std::ranges::min_element(entries_, {}, [](auto const& item) {
+            return std::pair{ item.second.failures, item.second.last_failure };
+        });
+        if (is_locked(victim->second, limit, now)) {
+            return nullptr; // it has the fewest failures, so every entry is locked
+        }
+        entries_.erase(victim);
+    }
+
+    return &entries_[key];
+}
+
+void tr_rpc_login_attempts::add_failure(std::string const& key, size_t const limit, TimePoint const now)
+{
+    auto* const entry = find_or_make_room(key, limit, now);
+    if (entry != nullptr && is_locked(*entry, limit, now)) {
+        return;
+    }
+
+    auto const was_backstop_active = is_backstop_active(limit, now);
+    if (is_global_window_expired(now)) {
+        global_window_start_ = now;
+        global_failures_ = 0U;
+    }
+    ++global_failures_;
+    if (!was_backstop_active && is_backstop_active(limit, now)) {
+        global_window_start_ = now;
+    }
+
+    if (entry == nullptr) {
+        // Cannot track this address individually while every slot is locked,
+        // so drop any backstop exemption to keep its attempts bounded.
+        trusted_.erase(key);
+        return;
+    }
+
+    entry->last_failure = now;
+    ++entry->failures;
+}
+
+void tr_rpc_login_attempts::add_success(std::string const& key, TimePoint const now)
+{
+    entries_.erase(key);
+
+    if (auto const iter = trusted_.find(key); iter != std::end(trusted_)) {
+        iter->second = now;
+        return;
+    }
+
+    if (std::size(trusted_) >= MaxEntries) {
+        trusted_.erase(std::ranges::min_element(trusted_, {}, [](auto const& item) { return item.second; }));
+    }
+    trusted_.try_emplace(key, now);
+}
+
+bool tr_rpc_server::is_anti_brute_force_enabled() const
+{
+    auto const lock = std::scoped_lock{ auth_mutex_ };
+    return settings_.is_anti_brute_force_enabled;
+}
+
+void tr_rpc_server::set_anti_brute_force_enabled(bool const enabled)
+{
+    auto const lock = std::scoped_lock{ auth_mutex_ };
     settings_.is_anti_brute_force_enabled = enabled;
 
     if (!enabled) {
-        login_attempts_ = 0;
+        login_attempts_.clear();
     }
+}
+
+size_t tr_rpc_server::get_anti_brute_force_limit() const
+{
+    auto const lock = std::scoped_lock{ auth_mutex_ };
+    return settings_.anti_brute_force_limit;
+}
+
+void tr_rpc_server::set_anti_brute_force_limit(size_t const limit)
+{
+    auto const lock = std::scoped_lock{ auth_mutex_ };
+    settings_.anti_brute_force_limit = limit;
 }
 
 void tr_rpc_server::set_max_request_body_size(size_t const max_request_body_size)
@@ -1131,31 +1354,38 @@ tr_rpc_server::tr_rpc_server(tr_session* session_in, Settings&& settings)
 
 void tr_rpc_server::load(Settings&& settings)
 {
-    settings_ = std::move(settings);
-
-    if (std::string& path = settings_.url; !path.ends_with('/')) {
+    if (std::string& path = settings.url; !path.ends_with('/')) {
         path = fmt::format("{:s}/", path);
     }
 
-    host_whitelist_ = parse_whitelist(settings_.host_whitelist_str);
-    set_password_enabled(settings_.authentication_required);
-    set_whitelist(settings_.whitelist_str);
-    set_username(settings_.username);
-    set_password(settings_.salted_password);
-
-    if (!bind_address_->from_string(settings_.bind_address_str)) {
+    if (!bind_address_->from_string(settings.bind_address_str)) {
         // NOTE: bind_address_ is default initialized to INADDR_ANY
         tr_logAddWarn(
             fmt::format(
                 "The '{key}' setting is '{value}' but must be an IPv4 or IPv6 address or a Unix socket path. Using default value '0.0.0.0'",
                 fmt::arg("key", tr_quark_get_string_view(TR_KEY_rpc_bind_address)),
-                fmt::arg("value", settings_.bind_address_str)));
+                fmt::arg("value", settings.bind_address_str)));
     }
 
     if (bind_address_->is_unix_addr()) {
-        set_whitelist_enabled(false);
-        settings_.is_host_whitelist_enabled = false;
+        settings.is_whitelist_enabled = false;
+        settings.is_host_whitelist_enabled = false;
     }
+
+    {
+        auto const lock = std::scoped_lock{ auth_mutex_ };
+        settings.salted_password = to_salted(settings_.salted_password, settings.salted_password);
+        auto const credentials_changed = settings_.username != settings.username ||
+            settings_.salted_password != settings.salted_password;
+        settings_ = std::move(settings);
+        if (credentials_changed || !settings_.is_anti_brute_force_enabled || !settings_.authentication_required) {
+            login_attempts_.clear();
+        }
+    }
+
+    host_whitelist_ = parse_whitelist(settings_.host_whitelist_str);
+    whitelist_ = parse_whitelist(settings_.whitelist_str);
+
     if (this->is_enabled()) {
         auto const& base_path = url();
         auto const rpc_uri = bind_address_->to_string(port()) + base_path;
