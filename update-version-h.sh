@@ -51,11 +51,11 @@ user_agent_version="${TR_USER_AGENT_VERSION:-${semver}}"
 # derived from above: peer-id prefix. https://www.bittorrent.org/beps/bep_0020.html
 # chars 4, 5, 6 are major, minor, patch in https://en.wikipedia.org/wiki/Base62
 # char 7 is '0' for a stable release, 'B' for a beta release, or 'Z' for a dev build
-# '-TR400B-' (4.0.0 Beta)
-# '-TR400Z-' (4.0.0 Dev)
-# '-TR4000-' (4.0.0)
+# '-RE400B-' (4.0.0 Beta)
+# '-RE400Z-' (4.0.0 Dev)
+# '-RE4000-' (4.0.0)
 BASE62=($(echo {0..9} {A..Z} {a..z}))
-peer_id_prefix="-TR${BASE62[$(( 10#$major_version ))]}${BASE62[$(( 10#$minor_version ))]}${BASE62[$(( 10#$patch_version ))]}"
+peer_id_prefix="-RE${BASE62[$(( 10#$major_version ))]}${BASE62[$(( 10#$minor_version ))]}${BASE62[$(( 10#$patch_version ))]}"
 if [ "$is_dev" = true ]; then
   peer_id_prefix="${peer_id_prefix}Z"
 elif [ -n "${beta_number}" ]; then

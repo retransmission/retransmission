@@ -202,11 +202,11 @@ endif()
 # derived from above: peer-id prefix. https://www.bittorrent.org/beps/bep_0020.html
 # chars 4, 5, 6 are major, minor, patch in https://en.wikipedia.org/wiki/Base62
 # char 7 is '0' for a stable release, 'B' for a beta release, or 'Z' for a dev build
-# '-TR400B-' (4.0.0 Beta)
-# '-TR400Z-' (4.0.0 Dev)
-# '-TR4000-' (4.0.0)
+# '-RE400B-' (4.0.0 Beta)
+# '-RE400Z-' (4.0.0 Dev)
+# '-RE4000-' (4.0.0)
 if(NOT DEFINED TR_PEER_ID_PREFIX)
-    set(TR_PEER_ID_PREFIX "-TR")
+    set(TR_PEER_ID_PREFIX "-RE")
     set(BASE62 "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
     string(SUBSTRING "${BASE62}" "${TR_VERSION_MAJOR}" 1 TMPSTR)
     string(APPEND TR_PEER_ID_PREFIX "${TMPSTR}")

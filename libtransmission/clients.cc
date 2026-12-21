@@ -385,6 +385,11 @@ constexpr void qvod_formatter(char* buf, size_t buflen, std::string_view name, t
     buf_append(buf, buflen, name, ' ', base62str(id[4]), '.', base62str(id[5]), '.', base62str(id[6]), '.', base62str(id[7]));
 }
 
+void retransmission_formatter(char* buf, size_t buflen, std::string_view name, tr_peer_id_t id)
+{
+    buf_append(buf, buflen, name, ' ', base62str(id[3]), '.', base62str(id[4]), '.', base62str(id[5]), utSuffix(id[6]));
+}
+
 void transmission_formatter(char* buf, size_t buflen, std::string_view name, tr_peer_id_t id)
 {
     std::tie(buf, buflen) = buf_append(buf, buflen, name, ' ');
@@ -542,6 +547,7 @@ auto constexpr Clients = std::to_array<Client>({
     { .begins_with = "-PI", .name = "PicoTorrent", .formatter = picotorrent_formatter },
     { .begins_with = "-QD", .name = "QQDownload", .formatter = four_digit_formatter },
     { .begins_with = "-QT", .name = "QT 4 Torrent example", .formatter = four_digit_formatter },
+    { .begins_with = "-RE", .name = "Retransmission", .formatter = retransmission_formatter },
     { .begins_with = "-RS", .name = "Rufus", .formatter = four_digit_formatter },
     { .begins_with = "-RT", .name = "Retriever", .formatter = four_digit_formatter },
     { .begins_with = "-RZ", .name = "RezTorrent", .formatter = four_digit_formatter },
