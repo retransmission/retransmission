@@ -2215,6 +2215,13 @@ void tr_torrent::recheck_completeness()
             session->onTorrentCompletenessChanged(id(), completeness_, was_running);
             set_dirty();
             mark_changed();
+
+            // Clients call this on their own threads too, but
+            // peers must be written to from the session thread.
+            run_in_session_thread_by_id(*this, [](tr_torrent* const tor) {
+                auto const lock = tor->unique_lock();
+                tor->undone_(tor);
+            });
             return;
         }
 

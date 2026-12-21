@@ -178,6 +178,10 @@ enum LtepMessageIds : uint8_t {
     // https://www.bittorrent.org/beps/bep_0009.html
     // see also MetadataMsgType below
     UT_METADATA_ID = 3,
+
+    // we support upload_only updates: a one-byte payload, 0 or 1.
+    // Not in a BEP, but libtorrent and BiglyBT send them.
+    UPLOAD_ONLY_ID = 4,
 };
 
 // https://www.bittorrent.org/beps/bep_0009.html
@@ -521,6 +525,14 @@ public:
         protocol_send_have(piece);
     }
 
+    void send_upload_only() override
+    {
+        if (auto const upload_only = tor_.is_done(); upload_only_id_ != 0U && client_sent_upload_only_ != upload_only) {
+            client_sent_upload_only_ = upload_only;
+            protocol_send_message(BtPeerMsgs::Ltep, upload_only_id_, static_cast<uint8_t>(upload_only));
+        }
+    }
+
     void set_interested(bool interested) override
     {
         if (client_is_interested() != interested) {
@@ -763,6 +775,7 @@ private:
     void parse_ut_metadata(MessageReader& payload_in);
     void parse_ut_pex(MessageReader& payload);
     void parse_ut_holepunch(MessageReader& payload);
+    void parse_upload_only(MessageReader& payload);
     void parse_ltep(MessageReader& payload);
 
     void prune_rendezvous_sent(time_t now) noexcept;
@@ -876,11 +889,15 @@ private:
     bool client_sent_ltep_handshake_ = false;
     bool peer_sent_ltep_handshake_ = false;
 
+    // what we last told the peer about being upload-only
+    bool client_sent_upload_only_ = false;
+
     size_t desired_request_count_ = 0;
 
     uint8_t ut_pex_id_ = 0;
     uint8_t ut_metadata_id_ = 0;
     uint8_t ut_holepunch_id_ = 0;
+    uint8_t upload_only_id_ = 0;
 
     // BEP 55: the rendezvous we sent this peer
     struct SentRendezvous {
@@ -1189,6 +1206,9 @@ void tr_peerMsgsImpl::parse_ltep(MessageReader& payload)
         // in the reserved bytes of the BT handshake.
         send_ltep_handshake();
 
+        // our state may have changed since our handshake
+        send_upload_only();
+
         if (can_ut_pex()) {
             pex_timer_ = session->timerMaker().create([this] { send_ut_pex(); });
             pex_timer_->start_repeating(SendPexInterval);
@@ -1200,6 +1220,8 @@ void tr_peerMsgsImpl::parse_ltep(MessageReader& payload)
         parse_ut_metadata(payload);
     } else if (ltep_msgid == UT_HOLEPUNCH_ID) {
         parse_ut_holepunch(payload);
+    } else if (ltep_msgid == UPLOAD_ONLY_ID) {
+        parse_upload_only(payload);
     } else {
         logtrace(this, fmt::format("skipping unknown ltep message ({:d})", static_cast<int>(ltep_msgid)));
     }
@@ -1361,6 +1383,16 @@ void tr_peerMsgsImpl::parse_ut_holepunch(MessageReader& payload)
         logdbg(this, fmt::format("got unknown ut_holepunch message type {:d}", static_cast<int>(msg->msg_type)));
         break;
     }
+}
+
+void tr_peerMsgsImpl::parse_upload_only(MessageReader& payload)
+{
+    if (auto const n_bytes = std::size(payload); n_bytes != sizeof(uint8_t)) {
+        logdbg(this, fmt::format("got upload_only message with {:d} bytes, ignoring", n_bytes));
+        return;
+    }
+
+    set_peer_upload_only(payload.to_uint8() != 0U);
 }
 
 void tr_peerMsgsImpl::send_ut_pex()
@@ -1532,25 +1564,25 @@ void tr_peerMsgsImpl::send_ltep_handshake()
     // the extension handshake 'upload_only'. Setting the value of this
     // key to 1 indicates that this peer is not interested in downloading
     // anything.
-    val.try_emplace(TR_KEY_upload_only, tor_.is_done());
+    client_sent_upload_only_ = tor_.is_done();
+    val.try_emplace(TR_KEY_upload_only, client_sent_upload_only_);
 
-    if (allow_metadata_xfer || allow_pex || allow_holepunch) {
-        auto m = tr_variant::Map{ 3U };
+    auto m = tr_variant::Map{ 4U };
+    m.try_emplace(TR_KEY_upload_only, UPLOAD_ONLY_ID);
 
-        if (allow_metadata_xfer) {
-            m.try_emplace(TR_KEY_ut_metadata, UT_METADATA_ID);
-        }
-
-        if (allow_pex) {
-            m.try_emplace(TR_KEY_ut_pex, UT_PEX_ID);
-        }
-
-        if (allow_holepunch) {
-            m.try_emplace(TR_KEY_ut_holepunch, UT_HOLEPUNCH_ID);
-        }
-
-        val.try_emplace(TR_KEY_m, std::move(m));
+    if (allow_metadata_xfer) {
+        m.try_emplace(TR_KEY_ut_metadata, UT_METADATA_ID);
     }
+
+    if (allow_pex) {
+        m.try_emplace(TR_KEY_ut_pex, UT_PEX_ID);
+    }
+
+    if (allow_holepunch) {
+        m.try_emplace(TR_KEY_ut_holepunch, UT_HOLEPUNCH_ID);
+    }
+
+    val.try_emplace(TR_KEY_m, std::move(m));
 
     protocol_send_message(BtPeerMsgs::Ltep, LtepMessages::Handshake, tr_variant_serde::benc().to_string(std::move(val)));
 }
@@ -1597,6 +1629,10 @@ void tr_peerMsgsImpl::parse_ltep_handshake(MessageReader& payload)
         if (auto const ut_holepunch = sub->value_if<uint8_t>(TR_KEY_ut_holepunch)) {
             ut_holepunch_id_ = *ut_holepunch;
             holepunch_supported = *ut_holepunch != 0;
+        }
+
+        if (auto const upload_only = sub->value_if<uint8_t>(TR_KEY_upload_only)) {
+            upload_only_id_ = *upload_only;
         }
     }
 

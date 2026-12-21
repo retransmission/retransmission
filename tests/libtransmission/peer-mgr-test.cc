@@ -60,6 +60,9 @@ auto constexpr MaxOutboundPeers = size_t{ 2U };
 
 auto constexpr Interested = "\0\0\0\1\2"sv;
 
+// our ID for upload_only messages
+auto constexpr UploadOnlyId = uint8_t{ 4U };
+
 // Counts against the session's socket limit and does nothing else.
 class IdleSocket final : public tr_peer_socket
 {
@@ -121,7 +124,11 @@ protected:
     }
 
     // Starts a one-block torrent of zeroes that has no trackers.
-    [[nodiscard]] tr_torrent* startTorrent(std::string_view const name, bool const finished, tr_priority_t const priority)
+    [[nodiscard]] tr_torrent* startTorrent(
+        std::string_view const name,
+        bool const finished,
+        tr_priority_t const priority,
+        bool const is_private = false)
     {
         auto const contents = std::string(TrBlockSize, '\0');
         if (finished) {
@@ -134,6 +141,7 @@ protected:
         info.try_emplace(TR_KEY_length, TrBlockSize);
         info.try_emplace(TR_KEY_piece_length, TrBlockSize);
         info.try_emplace(TR_KEY_pieces, std::string{ reinterpret_cast<char const*>(piece_hash.data()), piece_hash.size() });
+        info.try_emplace(TR_KEY_private, is_private);
         auto metainfo = tr_variant::Map{};
         metainfo.try_emplace(TR_KEY_info, std::move(info));
         auto builder = tr_torrent_builder{ session_ };
@@ -184,21 +192,56 @@ protected:
     [[nodiscard]] static std::string makeHandshake(tr_torrent const* const tor)
     {
         auto handshake = std::string{ "\023BitTorrent protocol" };
-        handshake.append(8U, '\0');
+        handshake.append("\0\0\0\0\0\20\0\0"sv); // supports LTEP
         auto const& hash = tor->info_hash();
         handshake.append(reinterpret_cast<char const*>(std::data(hash)), std::size(hash));
         handshake.append("-TEST00-000000000000");
         return handshake;
     }
 
-    // An LTEP handshake message whose payload is `dict`.
-    [[nodiscard]] static std::string makeLtepHandshake(std::string_view const dict)
+    [[nodiscard]] static std::string makeLtepMessage(uint8_t const ltep_id, std::string_view const payload)
     {
         auto message = std::string(3U, '\0');
-        message.push_back(static_cast<char>(std::size(dict) + 2U));
-        message.append("\24\0"sv);
-        message.append(dict);
+        message.push_back(static_cast<char>(std::size(payload) + 2U));
+        message.push_back('\24');
+        message.push_back(static_cast<char>(ltep_id));
+        message.append(payload);
         return message;
+    }
+
+    [[nodiscard]] static std::string makeLtepHandshake(std::string_view const dict)
+    {
+        return makeLtepMessage(0U, dict);
+    }
+
+    // Whether the peer at `remote` is sent `bytes`. Appends what it is sent to `received`.
+    [[nodiscard]] static bool waitForReceived(evutil_socket_t const remote, std::string& received, std::string_view const bytes)
+    {
+        return waitFor(
+            [remote, &received, bytes] {
+                receiveAtPeer(remote, received);
+                return received.contains(bytes);
+            },
+            MaxWaitMsec);
+    }
+
+    // Whether `tor` unchokes its only peer soon. The periodic rechoke runs only every 10 seconds.
+    [[nodiscard]] bool waitForUnchoke(tr_torrent const* const tor)
+    {
+        return waitForInSessionThread(
+            [tor] {
+                auto const peers = tr_peerMgrPeerStats(tor);
+                return std::size(peers) == 1U && !peers.front().peer_is_choked;
+            },
+            2000);
+    }
+
+    // Selects or deselects the one file of `tor`, and waits until that changes whether `tor` is done.
+    void setFileWanted(tr_torrent* const tor, bool const wanted)
+    {
+        auto const file = tr_file_index_t{};
+        tr_torrentSetFileDLs(tor, { &file, 1U }, wanted);
+        EXPECT_TRUE(waitForInSessionThread([tor, wanted] { return tor->is_done() != wanted; }, MaxWaitMsec));
     }
 
     // Has a peer that has no pieces connect to `tor`. Returns the peer's end of the connection.
@@ -280,12 +323,7 @@ protected:
 
         auto received = std::string{};
         sendFromPeer(remote, Interested);
-        EXPECT_TRUE(waitFor(
-            [remote, &received] {
-                receiveAtPeer(remote, received);
-                return received.contains(Unchoke);
-            },
-            MaxWaitMsec));
+        EXPECT_TRUE(waitForReceived(remote, received, Unchoke));
 
         received.clear();
         sendFromPeer(remote, Request);
@@ -713,14 +751,66 @@ TEST_F(PeerMgrTcpTest, handshakeWithoutUploadOnlyOverridesAnOlderHint)
     dialPeer(download, address, ADDED_F_UPLOAD_ONLY_FLAG);
     auto const remote = answerDial(download, listener);
 
-    // the timeout is a fraction of the 10 seconds between periodic rechokes
     sendFromPeer(remote, makeLtepHandshake("d1:v4:TESTe"sv) + std::string{ Interested });
-    EXPECT_TRUE(waitForInSessionThread(
-        [download] {
-            auto const peers = tr_peerMgrPeerStats(download);
-            return std::size(peers) == 1U && !peers.front().peer_is_choked;
-        },
-        2000));
+    EXPECT_TRUE(waitForUnchoke(download));
+}
+
+TEST_F(PeerMgrTest, peerThatIsNoLongerUploadOnlyIsUnchoked)
+{
+    auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
+    auto const remote = connectPeer(seed);
+
+    sendFromPeer(remote, makeLtepHandshake("d11:upload_onlyi1ee"sv) + std::string{ Interested });
+    EXPECT_TRUE(waitForInSessionThread([seed] { return tr_peerMgrPeerStats(seed).front().peer_is_interested; }, MaxWaitMsec));
+    EXPECT_TRUE(blockingRunInSessionThread([seed] { return tr_peerMgrPeerStats(seed).front().peer_is_choked; }));
+
+    sendFromPeer(remote, makeLtepMessage(UploadOnlyId, "\0"sv));
+    EXPECT_TRUE(waitForUnchoke(seed));
+}
+
+TEST_F(PeerMgrTest, privateTorrentTakesUploadOnlyUpdates)
+{
+    auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL, true);
+    auto received = std::string{};
+    EXPECT_TRUE(waitForReceived(connectPeer(seed), received, "1:md11:upload_onlyi4ee"sv));
+}
+
+TEST_F(PeerMgrTest, peersAreToldWhenWeStartOrStopBeingUploadOnly)
+{
+    static auto constexpr TheirId = uint8_t{ 7U };
+
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    auto const told = connectPeer(download);
+    auto const untold = connectPeer(download); // doesn't take updates
+    sendFromPeer(told, makeLtepHandshake("d1:md11:upload_onlyi7eee"sv));
+    sendFromPeer(untold, makeLtepHandshake("d1:v4:TESTe"sv));
+
+    auto received = std::string{};
+    EXPECT_TRUE(waitForReceived(told, received, "11:upload_onlyi0e"sv));
+
+    setFileWanted(download, false);
+    EXPECT_TRUE(waitForReceived(told, received, makeLtepMessage(TheirId, "\1"sv)));
+    EXPECT_FALSE(received.contains(makeLtepMessage(TheirId, "\0"sv)));
+
+    received.clear();
+    setFileWanted(download, true);
+    EXPECT_TRUE(waitForReceived(told, received, makeLtepMessage(TheirId, "\0"sv)));
+
+    received.clear();
+    receiveAtPeer(untold, received);
+    EXPECT_FALSE(received.contains("\0\0\0\3\24"sv));
+}
+
+TEST_F(PeerMgrTest, peerIsToldWhatChangedBeforeItsHandshake)
+{
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    auto const remote = connectPeer(download);
+    auto received = std::string{};
+    EXPECT_TRUE(waitForReceived(remote, received, "11:upload_onlyi0e"sv));
+
+    setFileWanted(download, false);
+    sendFromPeer(remote, makeLtepHandshake("d1:md11:upload_onlyi7eee"sv));
+    EXPECT_TRUE(waitForReceived(remote, received, makeLtepMessage(7U, "\1"sv)));
 }
 
 TEST_F(PeerMgrTcpTest, seedRedialsAPeerThatIsNoLongerUploadOnly)

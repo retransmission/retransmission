@@ -507,6 +507,7 @@ public:
               tor_in->started_.connect_scoped([this](tr_torrent*) { on_torrent_started(); }),
               tor_in->stopped_.connect_scoped([this](tr_torrent*) { on_torrent_stopped(); }),
               tor_in->swarm_is_all_upload_only_.connect_scoped([this](tr_torrent* /*tor*/) { on_swarm_is_all_upload_only(); }),
+              tor_in->undone_.connect_scoped([this](tr_torrent*) { send_upload_only(); }),
           } }
     {
         rebuild_webseeds();
@@ -880,7 +881,13 @@ private:
     void on_torrent_done()
     {
         std::ranges::for_each(peers, [](auto const& peer) { peer->set_interested(false); });
+        send_upload_only();
         wishlist_controller.reset(); // the next request builds another
+    }
+
+    void send_upload_only() const
+    {
+        std::ranges::for_each(peers, [](auto const& peer) { peer->send_upload_only(); });
     }
 
     void on_swarm_is_all_upload_only()
@@ -1082,7 +1089,7 @@ EXIT:
     // number of bad pieces a peer is allowed to send before we ban them
     static auto constexpr MaxBadPiecesPerPeer = 5U;
 
-    std::array<sigslot::scoped_connection, 8> const tags_;
+    std::array<sigslot::scoped_connection, 9> const tags_;
 
     mutable std::optional<bool> pool_is_all_upload_only_;
 
