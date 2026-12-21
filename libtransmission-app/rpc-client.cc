@@ -21,7 +21,7 @@
 #include <libtransmission/quark.h>
 #include <libtransmission/rpcimpl.h> // JsonRpc::Version, tr_rpc_request_exec
 #include <libtransmission/variant.h>
-#include <libtransmission/version.h> // SHORT_VERSION_STRING
+#include <libtransmission/version.h> // TR_USER_AGENT_NAME, TR_USER_AGENT_VERSION
 
 namespace tr::app
 {
@@ -360,7 +360,7 @@ void RpcClient::send_remote_request(std::string body, int64_t const id)
     options.body = std::move(body); // the closure keeps its own copy, for a resend
     options.auth_scheme = tr_web::FetchOptions::AuthScheme::Any;
     options.headers.insert_or_assign("Content-Type", "application/json; charset=UTF-8");
-    options.headers.insert_or_assign("User-Agent", TR_PROJ_APPNAME_TITLECASE "/" SHORT_VERSION_STRING);
+    options.headers.insert_or_assign("User-Agent", TR_USER_AGENT_NAME "/" TR_USER_AGENT_VERSION);
     options.max_file_size = 0U;
 
     if (!std::empty(session_id_)) {

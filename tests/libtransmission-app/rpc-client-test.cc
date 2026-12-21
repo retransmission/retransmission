@@ -24,6 +24,7 @@
 #include <libtransmission/transmission.h> // tr_sessionInit()
 #include <libtransmission/utils.h> // tr_lib_init()
 #include <libtransmission/variant.h>
+#include <libtransmission/version.h>
 #include <libtransmission/web.h>
 
 #include <libtransmission-app/rpc-client.h>
@@ -100,7 +101,7 @@ TEST_F(AppRpcClientTest, firstPostUsesDefaultStyleTr4)
 
     // headers look right
     EXPECT_NE(std::string::npos, server.last_content_type().find("application/json"));
-    EXPECT_EQ(0U, server.last_user_agent().rfind(TR_PROJ_APPNAME_TITLECASE "/", 0)); // starts with
+    EXPECT_EQ(TR_USER_AGENT_NAME "/" TR_USER_AGENT_VERSION, server.last_user_agent());
 }
 
 TEST_F(AppRpcClientTest, firstPostUsesDefaultStyleTr5)
