@@ -133,7 +133,7 @@ public:
 
             while (word != 0U) {
                 auto const offset = static_cast<size_t>(std::countl_zero(word));
-                auto const bit = byte * 8U + offset;
+                auto const bit = (byte * 8U) + offset;
                 if (bit >= bit_count_) {
                     return;
                 }
