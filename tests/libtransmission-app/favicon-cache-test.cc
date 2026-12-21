@@ -414,7 +414,7 @@ TEST_F(FaviconCacheTest, sitesQueuedForAConnectionAreAnswered)
     GTEST_SKIP() << "127.0.0.2 and up are not loopback addresses here";
 #else
     // 8 http and 8 https fetches per site; enough sites that both kinds wait
-    static auto constexpr NumSites = (tr_web::MaxTotalConnections - tr_web::MaxHostConnections) / 8U + 1U;
+    static auto constexpr NumSites = ((tr_web::MaxTotalConnections - tr_web::MaxHostConnections) / 8U) + 1U;
 
     auto urls = std::vector<std::string>{};
     auto expected = std::vector<std::string>{};
