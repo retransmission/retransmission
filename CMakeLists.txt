@@ -120,7 +120,7 @@ set(TR_NAME ${PROJECT_NAME})
 
 # The app's names, read from libtransmission/macros.h.
 # The code looks up installed data under TR_PROJ_APPNAME, e.g. <datadir>/retransmission/public_html.
-foreach(NAME IN ITEMS TR_PROJ_APPNAME TR_PROJ_APPNAME_TITLECASE TR_PROJ_DOMAIN_TLD TR_PROJ_DOMAIN_SLD)
+foreach(NAME IN ITEMS TR_PROJ_APPNAME TR_PROJ_APPNAME_TITLECASE TR_PROJ_DOMAIN_TLD TR_PROJ_DOMAIN_SLD TR_PROJ_PEER_ID_CODE)
     tr_read_header_define(${PROJECT_SOURCE_DIR}/libtransmission/macros.h ${NAME} ${NAME})
 endforeach()
 
@@ -206,7 +206,7 @@ endif()
 # '-RE400Z-' (4.0.0 Dev)
 # '-RE4000-' (4.0.0)
 if(NOT DEFINED TR_PEER_ID_PREFIX)
-    set(TR_PEER_ID_PREFIX "-RE")
+    set(TR_PEER_ID_PREFIX "-${TR_PROJ_PEER_ID_CODE}")
     set(BASE62 "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
     string(SUBSTRING "${BASE62}" "${TR_VERSION_MAJOR}" 1 TMPSTR)
     string(APPEND TR_PEER_ID_PREFIX "${TMPSTR}")

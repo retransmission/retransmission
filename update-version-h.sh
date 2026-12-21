@@ -10,6 +10,18 @@ replace_if_differs() {
   fi
 }
 
+read_header_define() {
+  local header="$1"
+  local name="$2"
+  local value
+  value=$(sed -nE "s/^#define[[:space:]]+${name}[[:space:]]+\"([^\"]+)\".*/\1/p" "$header")
+  if [ -z "$value" ]; then
+    echo "error: failed to read ${name} from ${header}" >&2
+    exit 1
+  fi
+  printf '%s' "$value"
+}
+
 echo "creating libtransmission/version.h"
 
 major_version=$(grep 'set[(]TR_VERSION_MAJOR' CMakeLists.txt | cut -d \" -f 2)
@@ -45,7 +57,11 @@ if [ "$is_dev" = true ] || [ -n "${beta_number}" ]; then
 fi
 
 # client name and version in the session's HTTP User-Agent and BEP 10 handshake
-user_agent_name="${TR_USER_AGENT_NAME:-$(sed -n 's/^#define TR_PROJ_APPNAME_TITLECASE "\(.*\)"$/\1/p' libtransmission/macros.h)}"
+if [ -n "${TR_USER_AGENT_NAME:-}" ]; then
+  user_agent_name="${TR_USER_AGENT_NAME}"
+else
+  user_agent_name="$(read_header_define libtransmission/macros.h TR_PROJ_APPNAME_TITLECASE)" || exit 1
+fi
 user_agent_version="${TR_USER_AGENT_VERSION:-${semver}}"
 
 # derived from above: peer-id prefix. https://www.bittorrent.org/beps/bep_0020.html
@@ -54,17 +70,21 @@ user_agent_version="${TR_USER_AGENT_VERSION:-${semver}}"
 # '-RE400B-' (4.0.0 Beta)
 # '-RE400Z-' (4.0.0 Dev)
 # '-RE4000-' (4.0.0)
-BASE62=($(echo {0..9} {A..Z} {a..z}))
-peer_id_prefix="-RE${BASE62[$(( 10#$major_version ))]}${BASE62[$(( 10#$minor_version ))]}${BASE62[$(( 10#$patch_version ))]}"
-if [ "$is_dev" = true ]; then
-  peer_id_prefix="${peer_id_prefix}Z"
-elif [ -n "${beta_number}" ]; then
-  peer_id_prefix="${peer_id_prefix}B"
+if [ -n "${TR_PEER_ID_PREFIX:-}" ]; then
+  peer_id_prefix="${TR_PEER_ID_PREFIX}"
 else
-  peer_id_prefix="${peer_id_prefix}0"
+  BASE62=($(echo {0..9} {A..Z} {a..z}))
+  peer_id_code="$(read_header_define libtransmission/macros.h TR_PROJ_PEER_ID_CODE)" || exit 1
+  peer_id_prefix="-${peer_id_code}${BASE62[$(( 10#$major_version ))]}${BASE62[$(( 10#$minor_version ))]}${BASE62[$(( 10#$patch_version ))]}"
+  if [ "$is_dev" = true ]; then
+    peer_id_prefix="${peer_id_prefix}Z"
+  elif [ -n "${beta_number}" ]; then
+    peer_id_prefix="${peer_id_prefix}B"
+  else
+    peer_id_prefix="${peer_id_prefix}0"
+  fi
+  peer_id_prefix="${peer_id_prefix}-"
 fi
-peer_id_prefix="${peer_id_prefix}-"
-peer_id_prefix="${TR_PEER_ID_PREFIX:-${peer_id_prefix}}"
 
 vcs_revision=
 vcs_revision_file=REVISION
