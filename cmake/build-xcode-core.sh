@@ -50,7 +50,9 @@ done
 # Ninja tracks CMake files. Reconfigure explicitly when Xcode settings change.
 mkdir -p "$TR_CORE_DIR"
 settings="$TR_CORE_DIR/xcode-settings"
-printf '%s\0' "$SRCROOT" "$TR_CORE_DIR" "${args[@]}" > "$settings.new"
+# Ninja embeds the versioned CMake path behind Homebrew's symlink.
+cmake_path=$(realpath "$(command -v cmake)")
+printf '%s\0' "$SRCROOT" "$TR_CORE_DIR" "$cmake_path" "${args[@]}" > "$settings.new"
 if [[ ! -f "$TR_CORE_DIR/build.ninja" || ! -f "$TR_CORE_DIR/CMakeCache.txt" ]] || ! cmp -s "$settings.new" "$settings"; then
     # CMake caches absolute paths and SDK checks across reconfigurations.
     rm -f "$settings" "$TR_CORE_DIR/CMakeCache.txt"
