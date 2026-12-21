@@ -79,11 +79,8 @@ class RemoteWebMediator final : public tr_web::Mediator
 public:
     [[nodiscard]] std::optional<std::string_view> userAgent() const override
     {
-        return std::string_view{ user_agent_ };
+        return TR_USER_AGENT;
     }
-
-private:
-    std::string const user_agent_ = fmt::format("{:s}/{:s}", MyName, LONG_VERSION_STRING);
 };
 
 struct RemoteConfig {

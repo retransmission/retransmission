@@ -385,8 +385,19 @@ constexpr void qvod_formatter(char* buf, size_t buflen, std::string_view name, t
     buf_append(buf, buflen, name, ' ', base62str(id[4]), '.', base62str(id[5]), '.', base62str(id[6]), '.', base62str(id[7]));
 }
 
+constexpr void retransmission_formatter(char* buf, size_t buflen, std::string_view name, tr_peer_id_t id)
+{
+    buf_append(buf, buflen, name, ' ', base62str(id[3]), '.', base62str(id[4]), '.', base62str(id[5]), utSuffix(id[6]));
+}
+
 void transmission_formatter(char* buf, size_t buflen, std::string_view name, tr_peer_id_t id)
 {
+    if (id[3] > '3') // -TR400B- is 4.0.0 (Beta), -TR400Z- is 4.0.0 (Dev)
+    {
+        retransmission_formatter(buf, buflen, name, id);
+        return;
+    }
+
     std::tie(buf, buflen) = buf_append(buf, buflen, name, ' ');
 
     if (std::equal(&id[3], &id[6], "000")) // very old client style: -TR0006- is 0.6
@@ -395,12 +406,9 @@ void transmission_formatter(char* buf, size_t buflen, std::string_view name, tr_
     } else if (std::equal(&id[3], &id[5], "00")) // pre-1.0 style: -TR0072- is 0.72
     {
         *fmt::format_to_n(buf, buflen - 1, "0.{:02d}", strint(&id[5], 2)).out = '\0';
-    } else if (id[3] <= '3') // style up through 3.00: -TR111Z- is 1.11+
+    } else // style up through 3.00: -TR111Z- is 1.11 (Dev)
     {
         *fmt::format_to_n(buf, buflen - 1, "{:s}.{:02d}{:s}", base62str(id[3]), strint(&id[4], 2), utSuffix(id[6])).out = '\0';
-    } else // -TR400X- is 4.0.0 (Beta)"
-    {
-        buf_append(buf, buflen, base62str(id[3]), '.', base62str(id[4]), '.', base62str(id[5]), utSuffix(id[6]));
     }
 }
 
@@ -542,6 +550,7 @@ auto constexpr Clients = std::to_array<Client>({
     { .begins_with = "-PI", .name = "PicoTorrent", .formatter = picotorrent_formatter },
     { .begins_with = "-QD", .name = "QQDownload", .formatter = four_digit_formatter },
     { .begins_with = "-QT", .name = "QT 4 Torrent example", .formatter = four_digit_formatter },
+    { .begins_with = "-RE", .name = "Retransmission", .formatter = retransmission_formatter },
     { .begins_with = "-RS", .name = "Rufus", .formatter = four_digit_formatter },
     { .begins_with = "-RT", .name = "Retriever", .formatter = four_digit_formatter },
     { .begins_with = "-RZ", .name = "RezTorrent", .formatter = four_digit_formatter },

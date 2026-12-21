@@ -304,7 +304,7 @@ std::optional<std::string> tr_session::WebMediator::cookieFile() const
 
 std::optional<std::string_view> tr_session::WebMediator::userAgent() const
 {
-    return TR_USER_AGENT_NAME "/" TR_USER_AGENT_VERSION;
+    return TR_USER_AGENT;
 }
 
 tr_web::BindAddresses tr_session::WebMediator::bind_addresses() const

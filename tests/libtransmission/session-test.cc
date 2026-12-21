@@ -45,6 +45,7 @@
 
 #include <libtransmission/announcer.h>
 #include <libtransmission/bandwidth.h>
+#include <libtransmission/clients.h>
 #include <libtransmission/constants.h>
 #include <libtransmission/crypto-utils.h>
 #include <libtransmission/file-utils.h> // tr_file_read(), tr_file_save()
@@ -259,6 +260,13 @@ TEST_F(SessionTest, peerId)
         }
 
         EXPECT_EQ(0, val % 36);
+    }
+
+    if (peer_id_prefix.starts_with("-" TR_PROJ_PEER_ID_CODE)) {
+        auto const peer_id = tr_peerIdInit();
+        auto client = std::array<char, 128>{};
+        tr_clientForId(client.data(), client.size(), peer_id);
+        EXPECT_TRUE(std::string_view{ client.data() }.starts_with(TR_PROJ_APPNAME_TITLECASE " "sv)) << client.data();
     }
 }
 
