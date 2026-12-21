@@ -1359,7 +1359,7 @@ TEST_F(VariantTest, mapEraseAcrossThresholdPreservesOrderAndIndex)
         expected.emplace_back(key, val);
     }
 
-    auto const verify_matches = [&]() {
+    auto const verify_matches = [&] {
         ASSERT_EQ(std::size(expected), map.size());
         size_t idx = 0U;
         for (auto const& [key, child] : map) {

@@ -90,7 +90,7 @@ TEST_F(SipHashTest, keyGeneratorsProduceConsistentProcessKeyAndDistinctFreshKeys
     auto threads = std::vector<std::thread>{};
     threads.reserve(ThreadCount);
     for (size_t i = 0U; i < ThreadCount; ++i) {
-        threads.emplace_back([&observed, i]() { observed[i] = tr::process_siphash_key(); });
+        threads.emplace_back([&observed, i] { observed[i] = tr::process_siphash_key(); });
     }
     for (auto& t : threads) {
         t.join();

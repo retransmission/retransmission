@@ -97,7 +97,7 @@ public:
         [[nodiscard]] auto find(Key const key) noexcept
         {
             if (index_) [[unlikely]] {
-                return begin() + static_cast<ptrdiff_t>(find_indexed(key));
+                return std::begin(vec_) + static_cast<ptrdiff_t>(find_indexed(key));
             }
 
             return std::ranges::find(vec_, key, &Entry::first);
@@ -106,7 +106,7 @@ public:
         [[nodiscard]] auto find(Key const key) const noexcept
         {
             if (index_) [[unlikely]] {
-                return begin() + static_cast<ptrdiff_t>(find_indexed(key));
+                return std::cbegin(vec_) + static_cast<ptrdiff_t>(find_indexed(key));
             }
 
             return std::ranges::find(vec_, key, &Entry::first);

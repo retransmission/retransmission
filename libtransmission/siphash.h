@@ -117,7 +117,7 @@ struct siphash_state {
 // SipHash-2-4 over a single 64-bit word (equivalent to hashing its 8 little-endian bytes).
 [[nodiscard]] constexpr uint64_t siphash24(uint64_t const word, siphash_key const key) noexcept
 {
-    static auto constexpr Tail = uint64_t{ sizeof(word) } << 56U;
+    auto constexpr Tail = uint64_t{ sizeof(word) } << 56U;
 
     auto state = detail::siphash_state{ key };
     state.compress(word);
