@@ -846,6 +846,15 @@ private:
         }
     }
 
+    void set_peer_upload_only(bool const upload_only)
+    {
+        auto const was_upload_only = peer_info->is_upload_only();
+        peer_info->set_upload_only(upload_only);
+        if (peer_info->is_upload_only() != was_upload_only) {
+            publish(tr_peer_event::GotUploadOnly());
+        }
+    }
+
     // Call before changing `have_`: the handler reads has().
     void publish_stale_bitfield()
     {
@@ -865,6 +874,7 @@ private:
     // ---
 
     bool client_sent_ltep_handshake_ = false;
+    bool peer_sent_ltep_handshake_ = false;
 
     size_t desired_request_count_ = 0;
 
@@ -1608,8 +1618,11 @@ void tr_peerMsgsImpl::parse_ltep_handshake(MessageReader& payload)
     }
 
     // look for upload_only (BEP 21)
-    if (auto const upload_only = map->value_if<int64_t>(TR_KEY_upload_only)) {
-        peer_info->set_upload_only(*upload_only != 0);
+    // Some peers send it only when it's true. After the first handshake,
+    // a missing key means no change.
+    auto const is_first_handshake = !std::exchange(peer_sent_ltep_handshake_, true);
+    if (auto const upload_only = map->value_if<int64_t>(TR_KEY_upload_only); upload_only || is_first_handshake) {
+        set_peer_upload_only(upload_only.value_or(0) != 0);
     }
 
     // https://www.bittorrent.org/beps/bep_0010.html

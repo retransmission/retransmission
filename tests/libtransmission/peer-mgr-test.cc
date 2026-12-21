@@ -58,6 +58,8 @@ auto constexpr PeerLimit = uint16_t{ 3U };
 // 95% of PeerLimit, rounded down, as dial_limit() computes it.
 auto constexpr MaxOutboundPeers = size_t{ 2U };
 
+auto constexpr Interested = "\0\0\0\1\2"sv;
+
 // Counts against the session's socket limit and does nothing else.
 class IdleSocket final : public tr_peer_socket
 {
@@ -178,6 +180,27 @@ protected:
         return std::size(tr_peerMgrPeerStats(tor));
     }
 
+    // What a peer of `tor` sends first.
+    [[nodiscard]] static std::string makeHandshake(tr_torrent const* const tor)
+    {
+        auto handshake = std::string{ "\023BitTorrent protocol" };
+        handshake.append(8U, '\0');
+        auto const& hash = tor->info_hash();
+        handshake.append(reinterpret_cast<char const*>(std::data(hash)), std::size(hash));
+        handshake.append("-TEST00-000000000000");
+        return handshake;
+    }
+
+    // An LTEP handshake message whose payload is `dict`.
+    [[nodiscard]] static std::string makeLtepHandshake(std::string_view const dict)
+    {
+        auto message = std::string(3U, '\0');
+        message.push_back(static_cast<char>(std::size(dict) + 2U));
+        message.append("\24\0"sv);
+        message.append(dict);
+        return message;
+    }
+
     // Has a peer that has no pieces connect to `tor`. Returns the peer's end of the connection.
     [[nodiscard]] evutil_socket_t openPeer(tr_torrent const* const tor)
     {
@@ -188,12 +211,7 @@ protected:
         auto const remote = sockets[1];
         remote_sockets_.push_back(remote);
 
-        auto handshake = std::string{ "\023BitTorrent protocol" };
-        handshake.append(8U, '\0');
-        auto const& hash = tor->info_hash();
-        handshake.append(reinterpret_cast<char const*>(std::data(hash)), std::size(hash));
-        handshake.append("-TEST00-000000000000");
-        sendFromPeer(remote, handshake);
+        sendFromPeer(remote, makeHandshake(tor));
 
         blockingRunInSessionThread([this, fd = sockets[0]] {
             auto const address = tr_socket_address{ *tr_address::from_string("127.0.0.1"), tr_port::from_host(next_port_++) };
@@ -225,10 +243,10 @@ protected:
     }
 
     // Has `tor` dial the peer at `address`, and waits for the dial to start.
-    void dialPeer(tr_torrent* const tor, tr_socket_address const& address)
+    void dialPeer(tr_torrent* const tor, tr_socket_address const& address, uint8_t const pex_flags = {})
     {
-        blockingRunInSessionThread([tor, &address] {
-            auto const pex = std::array{ tr_pex{ address } };
+        blockingRunInSessionThread([tor, &address, pex_flags] {
+            auto const pex = std::array{ tr_pex{ address, pex_flags } };
             EXPECT_EQ(1U, tr_peerMgrAddPex(tor, TR_PEER_FROM_LPD, pex));
         });
         EXPECT_TRUE(waitForInSessionThread([tor, &address] { return isDialing(tor, address); }, MaxWaitMsec));
@@ -256,7 +274,6 @@ protected:
     // Has the peer at `remote` download the one block of the seed it is connected to.
     static void downloadBlock(evutil_socket_t const remote)
     {
-        static auto constexpr Interested = "\0\0\0\1\2"sv;
         static auto constexpr Unchoke = "\0\0\0\1\1"sv;
         // piece 0, offset 0, length TrBlockSize
         static auto constexpr Request = "\0\0\0\15\6\0\0\0\0\0\0\0\0\0\0\100\0"sv;
@@ -300,6 +317,25 @@ protected:
             remote_sockets_.push_back(fd);
             ++n;
         }
+    }
+
+    // Answers the dial that `tor` made to `listener`, and waits until `tor` has the peer.
+    // Returns the peer's end of the connection.
+    [[nodiscard]] evutil_socket_t answerDial(tr_torrent const* const tor, evutil_socket_t const listener)
+    {
+        EXPECT_TRUE(waitFor([this, listener] { return acceptAll(listener) != 0U; }, MaxWaitMsec));
+        auto const remote = remote_sockets_.back();
+        EXPECT_EQ(0, evutil_make_socket_nonblocking(remote));
+        sendFromPeer(remote, makeHandshake(tor));
+        EXPECT_TRUE(waitForInSessionThread([tor] { return peerCount(tor) == 1U; }, MaxWaitMsec));
+        return remote;
+    }
+
+    // Has the peer at `remote` close its connection.
+    void hangUp(evutil_socket_t const remote)
+    {
+        std::erase(remote_sockets_, remote);
+        evutil_closesocket(remote);
     }
 
     static void sendFromPeer(evutil_socket_t const remote, std::string_view const bytes)
@@ -369,7 +405,8 @@ private:
     std::vector<evutil_socket_t> remote_sockets_;
 };
 
-// A session whose dials go out over TCP, so that one to a listening port connects at once.
+// A session whose dials go out over TCP, so that one to a listening port connects at once,
+// and in the clear, so that a test can answer them.
 class PeerMgrTcpTest : public PeerMgrTest
 {
 protected:
@@ -377,6 +414,7 @@ protected:
     {
         settings().insert_or_assign(TR_KEY_utp_enabled, false);
         PeerMgrTest::SetUp();
+        tr_sessionSetEncryption(session_, TR_CLEAR_PREFERRED);
     }
 };
 
@@ -666,6 +704,55 @@ TEST_F(PeerMgrTcpTest, dialsInFlightTakeATorrentsFreeSlots)
     // Three more of the peer manager's pulses dial nobody else.
     EXPECT_FALSE(waitFor([&count_dials] { return count_dials() > Slots; }, 1500));
     EXPECT_EQ(dials({}), dialOrder());
+}
+
+TEST_F(PeerMgrTcpTest, handshakeWithoutUploadOnlyOverridesAnOlderHint)
+{
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    auto const [listener, address] = listenOnLoopback();
+    dialPeer(download, address, ADDED_F_UPLOAD_ONLY_FLAG);
+    auto const remote = answerDial(download, listener);
+
+    // the timeout is a fraction of the 10 seconds between periodic rechokes
+    sendFromPeer(remote, makeLtepHandshake("d1:v4:TESTe"sv) + std::string{ Interested });
+    EXPECT_TRUE(waitForInSessionThread(
+        [download] {
+            auto const peers = tr_peerMgrPeerStats(download);
+            return std::size(peers) == 1U && !peers.front().peer_is_choked;
+        },
+        2000));
+}
+
+TEST_F(PeerMgrTcpTest, seedRedialsAPeerThatIsNoLongerUploadOnly)
+{
+    auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
+    auto const [listener, address] = listenOnLoopback();
+    dialPeer(seed, address);
+    auto const remote = answerDial(seed, listener);
+    auto const info = tr::detail::tr_peerMgrKnownPeer(seed, address);
+
+    // the seed now remembers that it knows only upload-only peers
+    static auto constexpr NoPieces = "\0\0\0\2\5\0"sv; // Bitfield
+    sendFromPeer(remote, makeLtepHandshake("d11:upload_onlyi1ee"sv) + std::string{ NoPieces });
+    EXPECT_TRUE(waitForInSessionThread([&info] { return info->seed_status().has_value(); }, MaxWaitMsec));
+    EXPECT_TRUE(blockingRunInSessionThread([&info] { return info->is_upload_only(); }));
+    EXPECT_EQ(dials({}), dialOrder());
+
+    sendFromPeer(remote, makeLtepHandshake("d11:upload_onlyi0ee"sv));
+    EXPECT_TRUE(waitForInSessionThread([&info] { return !info->is_upload_only(); }, MaxWaitMsec));
+    hangUp(remote);
+    EXPECT_TRUE(waitForInSessionThread([seed] { return peerCount(seed) == 0U; }, MaxWaitMsec));
+
+    auto list = std::vector<std::pair<tr_torrent_id_t, tr_socket_address>>{};
+    blockingRunInSessionThread([this, &list] {
+        tr::detail::tr_peerMgrStopBandwidthTimer(peerManager());
+        auto const now = tr_time();
+        tr_timeUpdate(now + 60); // when the peer may be dialed again
+        list = tr::detail::tr_peerMgrOutboundCandidates(peerManager());
+        tr_timeUpdate(now);
+    });
+    ASSERT_EQ(1U, std::size(list));
+    EXPECT_EQ(address, list.front().second);
 }
 
 } // namespace

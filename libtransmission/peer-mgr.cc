@@ -658,7 +658,7 @@ public:
     // than the optimistic one.
     [[nodiscard]] bool has_free_upload_slot() const;
 
-    // Unchokes a peer that just became interested if the swarm has a free upload slot.
+    // Unchokes a peer that just began to want data if the swarm has a free upload slot.
     // The unchoke locks the peer's choke for MinChokePeriodSec, and rechokeUploads()
     // lets a locked peer keep its slot until then.
     void unchoke_if_slot_free(tr_peerMsgs* msgs) const;
@@ -724,6 +724,13 @@ public:
 
         case tr_peer_event::Type::ClientGotNotInterested:
             s->unchoke_waiting_peer();
+            break;
+
+        case tr_peer_event::Type::ClientGotUploadOnly:
+            s->mark_all_upload_only_flag_dirty();
+            if (msgs->peer_is_interested()) {
+                s->unchoke_if_slot_free(msgs);
+            }
             break;
 
         case tr_peer_event::Type::ClientStaleBitfield:

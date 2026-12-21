@@ -882,6 +882,39 @@ TEST_F(PeerMsgsOneSlotTest, WaitingDownloaderIsUnchokedWhenSlotHolderDisconnects
     EXPECT_TRUE(waitForWaitingPeerUnchoke(tor));
 }
 
+TEST_F(PeerMsgsTest, firstHandshakeWithoutUploadOnlyClearsAnOlderHint)
+{
+    auto* const tor = zeroTorrentMagnetInit();
+    ASSERT_NE(nullptr, tor);
+    auto [msgs, sock] = makePeer(*tor);
+    blockingRunInSessionThread([&] { msgs->peer_info->set_upload_only(); });
+
+    // our handshake reply shows that the peer's was read
+    sendAll(sock, makeLtepMessage(0U, "d1:v4:TESTe"sv));
+    auto received = std::string{};
+    ASSERT_TRUE(waitForReceived(sock, received, "11:upload_only"sv));
+    EXPECT_FALSE(blockingRunInSessionThread([&] { return msgs->peer_info->is_upload_only(); }));
+
+    blockingRunInSessionThread([&] { msgs.reset(); });
+}
+
+TEST_F(PeerMsgsTest, laterHandshakeWithoutUploadOnlyKeepsIt)
+{
+    auto* const tor = zeroTorrentMagnetInit();
+    ASSERT_NE(nullptr, tor);
+    auto [msgs, sock] = makePeer(*tor);
+
+    sendAll(sock, makeLtepMessage(0U, "d11:upload_onlyi1ee"sv));
+    ASSERT_TRUE(waitForInSessionThread([&] { return msgs->peer_info->is_upload_only(); }, 5000));
+
+    // the new client name shows that the second handshake was read
+    sendAll(sock, makeLtepMessage(0U, "d1:v4:TESTe"sv));
+    ASSERT_TRUE(waitForInSessionThread([&] { return msgs->user_agent() == "TEST"sv; }, 5000));
+    EXPECT_TRUE(blockingRunInSessionThread([&] { return msgs->peer_info->is_upload_only(); }));
+
+    blockingRunInSessionThread([&] { msgs.reset(); });
+}
+
 TEST_F(PeerMsgsTest, wrongMetadataSizeDoesNotBlockRightSize)
 {
     auto* const tor = zeroTorrentMagnetInit();
