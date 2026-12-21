@@ -358,7 +358,10 @@ uint64 onUtpAccept(utp_callback_arguments* const args)
         return 0;
     }
 
-    startReceiver(session, *transfer, tr_peer_socket_utp::create(*address, args->socket, session->timerMaker()));
+    startReceiver(
+        session,
+        *transfer,
+        tr_peer_socket_utp::create(*address, args->socket, session->timerMaker(), session->utp_receive_window));
     return 0;
 }
 
@@ -832,7 +835,7 @@ void stopReceiver(tr_session* const session, Transfer& transfer)
                     if (transfer.receiver) {
                         return;
                     }
-                    if (auto incoming = tr_netAccept(session, listeners[i]->sock()); incoming) {
+                    if (auto incoming = tr_netAccept(listeners[i]->sock())) {
                         auto& [socket_address, sock] = *incoming;
                         startReceiver(session, transfer, tr_peer_socket_tcp::create(*session, socket_address, sock));
                     }
@@ -958,7 +961,7 @@ auto constexpr ConnectDelay = 1s;
     while (!transfer.connected && Clock::now() < accept_deadline) {
         if (transport == "tcp"sv) {
             runBlocking(session, [&] {
-                if (auto incoming = tr_netAccept(session, listener->sock()); incoming) {
+                if (auto incoming = tr_netAccept(listener->sock())) {
                     auto& [socket_address, sock] = *incoming;
                     startReceiver(session, transfer, tr_peer_socket_tcp::create(*session, socket_address, sock));
                 }
