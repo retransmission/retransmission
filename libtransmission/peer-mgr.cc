@@ -1346,7 +1346,7 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
         // count took the last of it, so it waits for writes like a peer turned away.
         auto const share_cut = share_left < std::min(numwant, *spare) &&
             *spare < torrent->session->request_refill_threshold_blocks();
-        auto const spare_cut = *spare < std::min(numwant, share_left);
+        auto const spare_cut = *spare < std::min(share_left, numwant);
         if (share_cut || spare_cut || *spare == 0U) {
             torrent->session->defer_requests(torrent->id());
         }
