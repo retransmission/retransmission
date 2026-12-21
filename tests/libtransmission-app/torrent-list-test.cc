@@ -104,8 +104,8 @@ public:
     {
         if (std::empty(changes)) {
             ADD_FAILURE() << "`changed` didn't fire";
-            static auto const None = Changes{};
-            return None;
+            static auto const none = Changes{};
+            return none;
         }
 
         return changes.back();

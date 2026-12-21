@@ -35,7 +35,7 @@ protected:
     std::vector<std::string> offered_;
 
     // A trash can that takes nothing, like one on a volume without a trash folder.
-    [[nodiscard]] tr::app::TrashFunc refusingTrash()
+    [[nodiscard]] tr::app::TrashFunc refusing_trash()
     {
         return [this](std::string_view const path, std::string& why) {
             offered_.emplace_back(path);
@@ -49,7 +49,7 @@ protected:
         return fmt::format("{:s}/{:s}", sandbox_dir(), subpath);
     }
 
-    std::string makeFile(std::string_view const subpath) const
+    std::string make_file(std::string_view const subpath) const
     {
         auto file = path(subpath);
         tr_sys_dir_create(tr_sys_path_dirname(file), TR_SYS_DIR_CREATE_PARENTS, 0700);
@@ -62,7 +62,7 @@ protected:
 
 TEST_F(TrashTest, leavesAnAcceptedPathToTheTrashCan)
 {
-    auto const file = makeFile("a.torrent");
+    auto const file = make_file("a.torrent");
     auto const trashed = path("trashed.torrent");
     auto const trash = [&trashed](std::string_view const from, std::string& /*why*/) {
         return tr_sys_path_rename(from, trashed);
@@ -77,10 +77,10 @@ TEST_F(TrashTest, leavesAnAcceptedPathToTheTrashCan)
 
 TEST_F(TrashTest, deletesAFileTheTrashCanRefuses)
 {
-    auto const file = makeFile("a.torrent");
+    auto const file = make_file("a.torrent");
 
     auto error = tr_error{};
-    EXPECT_TRUE(tr::app::trash_or_remove(file, &error, refusingTrash()));
+    EXPECT_TRUE(tr::app::trash_or_remove(file, &error, refusing_trash()));
     EXPECT_FALSE(error);
     EXPECT_FALSE(tr_sys_path_exists(file));
 }
@@ -88,12 +88,12 @@ TEST_F(TrashTest, deletesAFileTheTrashCanRefuses)
 TEST_F(TrashTest, deletesARefusedFolderWithEverythingInside)
 {
     auto const folder = path("Foo");
-    makeFile("Foo/a");
-    makeFile("Foo/.hidden");
-    makeFile("Foo/sub/b");
+    make_file("Foo/a");
+    make_file("Foo/.hidden");
+    make_file("Foo/sub/b");
 
     auto error = tr_error{};
-    EXPECT_TRUE(tr::app::trash_or_remove(folder, &error, refusingTrash()));
+    EXPECT_TRUE(tr::app::trash_or_remove(folder, &error, refusing_trash()));
     EXPECT_FALSE(error);
     EXPECT_EQ(std::vector{ folder }, offered_);
     EXPECT_FALSE(tr_sys_path_exists(folder));
@@ -103,11 +103,11 @@ TEST_F(TrashTest, deletesARefusedFolderWithEverythingInside)
 TEST_F(TrashTest, deletesASymlinkInARefusedFolderButNotItsTarget)
 {
     auto const folder = path("Foo");
-    auto const kept = makeFile("Keep/a");
+    auto const kept = make_file("Keep/a");
     tr_sys_dir_create(folder, 0, 0700);
     ASSERT_EQ(0, symlink(path("Keep").c_str(), path("Foo/link").c_str()));
 
-    EXPECT_TRUE(tr::app::trash_or_remove(folder, nullptr, refusingTrash()));
+    EXPECT_TRUE(tr::app::trash_or_remove(folder, nullptr, refusing_trash()));
     EXPECT_FALSE(tr_sys_path_exists(folder));
     EXPECT_TRUE(tr_sys_path_exists(kept));
 }
@@ -116,6 +116,6 @@ TEST_F(TrashTest, deletesASymlinkInARefusedFolderButNotItsTarget)
 TEST_F(TrashTest, reportsAFailedDelete)
 {
     auto error = tr_error{};
-    EXPECT_FALSE(tr::app::trash_or_remove(path("missing"), &error, refusingTrash()));
+    EXPECT_FALSE(tr::app::trash_or_remove(path("missing"), &error, refusing_trash()));
     EXPECT_TRUE(error);
 }
