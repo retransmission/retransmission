@@ -23,6 +23,8 @@
 
 #include <event2/util.h>
 
+#include <fmt/format.h>
+
 #include <gtest/gtest.h>
 
 #include <libtransmission/transmission.h>
@@ -301,6 +303,12 @@ protected:
         return info && info->has_handshake();
     }
 
+    [[nodiscard]] static bool isKnownUploadOnly(tr_torrent const* const tor, tr_socket_address const& address)
+    {
+        auto const info = tr::detail::tr_peerMgrKnownPeer(tor, address);
+        return info && info->is_upload_only();
+    }
+
     // Lets the session have the peer sockets that are open now and no more.
     void fillSession()
     {
@@ -364,8 +372,9 @@ protected:
         EXPECT_TRUE(waitFor([this, listener] { return acceptAll(listener) != 0U; }, MaxWaitMsec));
         auto const remote = remote_sockets_.back();
         EXPECT_EQ(0, evutil_make_socket_nonblocking(remote));
+        auto const n_peers = peerCount(tor);
         sendFromPeer(remote, makeHandshake(tor));
-        EXPECT_TRUE(waitForInSessionThread([tor] { return peerCount(tor) == 1U; }, MaxWaitMsec));
+        EXPECT_TRUE(waitForInSessionThread([tor, n_peers] { return peerCount(tor) == n_peers + 1U; }, MaxWaitMsec));
         return remote;
     }
 
@@ -811,6 +820,106 @@ TEST_F(PeerMgrTest, peerIsToldWhatChangedBeforeItsHandshake)
     setFileWanted(download, false);
     sendFromPeer(remote, makeLtepHandshake("d1:md11:upload_onlyi7eee"sv));
     EXPECT_TRUE(waitForReceived(remote, received, makeLtepMessage(7U, "\1"sv)));
+}
+
+TEST_F(PeerMgrTcpTest, pexDoesNotOverrideAConnectedPeersUploadOnly)
+{
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    auto const [listener, address] = listenOnLoopback();
+    dialPeer(download, address);
+    auto const remote = answerDial(download, listener);
+    auto const info = tr::detail::tr_peerMgrKnownPeer(download, address);
+
+    // a handshake without the key says that the peer is not upload-only
+    sendFromPeer(remote, makeLtepHandshake("d1:v4:TESTe"sv));
+    EXPECT_TRUE(waitForInSessionThread([&info] { return info->upload_only_hint().has_value(); }, MaxWaitMsec));
+
+    blockingRunInSessionThread([download, &address, &info] {
+        auto const pex = std::array{ tr_pex{ address, ADDED_F_UPLOAD_ONLY_FLAG } };
+        EXPECT_EQ(1U, tr_peerMgrAddPex(download, TR_PEER_FROM_LPD, pex));
+        EXPECT_FALSE(info->is_upload_only());
+    });
+}
+
+TEST_F(PeerMgrTcpTest, trackerCountsDoNotOverrideAConnectedPeersUploadOnly)
+{
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL, true);
+    auto const [listener, address] = listenOnLoopback();
+    dialPeer(download, address);
+    auto const remote = answerDial(download, listener);
+    auto const info = tr::detail::tr_peerMgrKnownPeer(download, address);
+
+    // the tracker of a private torrent counts no downloaders
+    auto const on_counts = [download] {
+        download->swarm_is_all_upload_only_(download);
+    };
+
+    // the peer hasn't said yet
+    blockingRunInSessionThread([&on_counts, &info] {
+        on_counts();
+        EXPECT_TRUE(info->is_upload_only());
+    });
+
+    // it has now
+    sendFromPeer(remote, makeLtepHandshake("d11:upload_onlyi1ee"sv) + makeLtepMessage(UploadOnlyId, "\0"sv));
+    EXPECT_TRUE(waitForInSessionThread([&info] { return !info->is_upload_only(); }, MaxWaitMsec));
+    blockingRunInSessionThread([&on_counts, &info] {
+        on_counts();
+        EXPECT_FALSE(info->is_upload_only());
+    });
+
+    // it said so on a connection that has ended
+    hangUp(remote);
+    EXPECT_TRUE(waitForInSessionThread([download] { return peerCount(download) == 0U; }, MaxWaitMsec));
+    blockingRunInSessionThread([&on_counts, &info] {
+        on_counts();
+        EXPECT_TRUE(info->is_upload_only());
+    });
+}
+
+TEST_F(PeerMgrTcpTest, newerUploadOnlyOutlivesItsConnection)
+{
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    auto const address = tr_socket_address{ *tr_address::from_string("127.0.0.1"), tr_port::from_host(6881) };
+    auto const incoming = connectPeer(download);
+    sendFromPeer(incoming, makeLtepHandshake("d1:pi6881e11:upload_onlyi1ee"sv));
+    EXPECT_TRUE(waitForInSessionThread([&] { return isKnownUploadOnly(download, address); }, MaxWaitMsec));
+
+    // we dial that peer at another port, where we once met a seed
+    auto const [listener, other_address] = listenOnLoopback();
+    dialPeer(download, other_address);
+    auto const info = tr::detail::tr_peerMgrKnownPeer(download, other_address);
+    blockingRunInSessionThread([&info] { info->set_seed(); });
+    auto const dialed = answerDial(download, listener);
+
+    // we keep the older connection because the peer made it
+    sendFromPeer(dialed, makeLtepHandshake("d1:pi6881e11:upload_onlyi0ee"sv));
+    EXPECT_TRUE(waitForInSessionThread([download] { return peerCount(download) == 1U; }, MaxWaitMsec));
+
+    blockingRunInSessionThread([&] {
+        EXPECT_FALSE(isKnownUploadOnly(download, address));
+
+        // it is still the peer's own word
+        auto const pex = std::array{ tr_pex{ address, ADDED_F_UPLOAD_ONLY_FLAG } };
+        EXPECT_EQ(1U, tr_peerMgrAddPex(download, TR_PEER_FROM_LPD, pex));
+        EXPECT_FALSE(isKnownUploadOnly(download, address));
+    });
+}
+
+TEST_F(PeerMgrTcpTest, newerUploadOnlyReplacesTheOneFromADroppedConnection)
+{
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    auto const [listener, address] = listenOnLoopback();
+    dialPeer(download, address);
+    auto const dialed = answerDial(download, listener);
+    sendFromPeer(dialed, makeLtepHandshake("d11:upload_onlyi1ee"sv));
+    EXPECT_TRUE(waitForInSessionThread([&] { return isKnownUploadOnly(download, address); }, MaxWaitMsec));
+
+    // a second connection to that peer: we keep it because the peer made it
+    auto const incoming = connectPeer(download);
+    sendFromPeer(incoming, makeLtepHandshake(fmt::format("d1:pi{}e11:upload_onlyi0ee", address.port().host())));
+    EXPECT_TRUE(waitForInSessionThread([download] { return peerCount(download) == 1U; }, MaxWaitMsec));
+    EXPECT_FALSE(blockingRunInSessionThread([&] { return isKnownUploadOnly(download, address); }));
 }
 
 TEST_F(PeerMgrTcpTest, seedRedialsAPeerThatIsNoLongerUploadOnly)

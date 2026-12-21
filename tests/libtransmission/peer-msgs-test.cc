@@ -890,7 +890,7 @@ TEST_F(PeerMsgsTest, firstHandshakeWithoutUploadOnlyClearsAnOlderHint)
     auto* const tor = zeroTorrentMagnetInit();
     ASSERT_NE(nullptr, tor);
     auto [msgs, sock] = makePeer(*tor);
-    blockingRunInSessionThread([&] { msgs->peer_info->set_upload_only(); });
+    blockingRunInSessionThread([&] { msgs->peer_info->hint_upload_only(); });
 
     // our handshake reply shows that the peer's was read
     sendAll(sock, makeLtepMessage(0U, "d1:v4:TESTe"sv));

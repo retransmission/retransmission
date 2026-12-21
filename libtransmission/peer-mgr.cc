@@ -229,14 +229,7 @@ void tr_peer_info::merge(tr_peer_info& that) noexcept
     }
     /* is_connected_ should already be set */
     /* keep is_seed_ as-is */
-    /* the connected peer's upload_only_ replaces any older guess, unknown included */
-    if (that.is_connected()) {
-        if (that.is_seed()) {
-            set_upload_only();
-        } else {
-            is_upload_only_ = that.is_upload_only_;
-        }
-    }
+    /* keep is_upload_only_ as-is: only the caller knows which answer is newer */
 
     if (that.outgoing_handshake_) {
         if (is_in_use()) {
@@ -895,7 +888,7 @@ private:
         auto const lock = unique_lock();
 
         for (auto const& [socket_address, peer_info] : connectable_pool) {
-            peer_info->set_upload_only();
+            peer_info->hint_upload_only();
         }
 
         mark_all_upload_only_flag_dirty();
@@ -1078,6 +1071,8 @@ EXIT:
         }
 
         info_that->merge(*info_this);
+        // the peer has just told us this, on the connection that we drop
+        info_that->set_upload_only(info_this->upload_only_hint().value_or(false));
         msgs->disconnect_soon();
         stats.known_peer_from_count[info_this->from_first()] -= connectable_pool.erase(info_this->listen_socket_address());
 
