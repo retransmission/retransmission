@@ -168,6 +168,8 @@ target_sources(${TR_NAME}-mac
         TorrentMainView.mm
         TorrentMainWindow.h
         TorrentMainWindow.mm
+        TorrentSortDescriptors.h
+        TorrentSortDescriptors.mm
         TorrentTableView.h
         TorrentTableView.mm
         TrackerIconLoader.h
