@@ -247,6 +247,12 @@ public:
     {
     }
 
+    void setHasPiece(tr_piece_index_t const piece)
+    {
+        has_.set_has_none();
+        has_.set(piece);
+    }
+
     void ban() override
     {
     }
@@ -2945,6 +2951,48 @@ TEST_F(RequestBudgetTest, aPeerGetsNoMoreThanItsShareOfTheBudget)
     // Three peers send and none has a rate yet. The requester is about to send too, so a share
     // is a quarter of the budget, though all of it is spare.
     EXPECT_EQ(BudgetBlocks / 4U, blocksOfferedOnceTheBudgetFrees(tor, { tor, tor, tor }));
+}
+
+TEST_F(RequestBudgetTest, aPeerThatTakesTheLastSpareBlocksWaitsForWrites)
+{
+    auto* const tor = startBudgetTorrent("spare-tie.bin");
+
+    // The other peer delivers nothing, so the requester's share equals the spare count, below what
+    // it asks for. Taking every spare block leaves nothing for others, so finished writes refill.
+    auto const requester = Requester{ .rate = Speed{ 10U, Speed::Units::MByps } };
+    EXPECT_EQ(BudgetBlocks - 1U, blocksOfferedOnceTheBudgetFrees(tor, { tor }, requester, 1U));
+    EXPECT_TRUE(requests_deferred_);
+}
+
+TEST_F(RequestBudgetTest, aPeerServedShortOfSpareIsNotDeferred)
+{
+    auto* const tor = startBudgetTorrent("spare-short-wishlist.bin");
+
+    auto holder = std::unique_ptr<RequestBudgetPeer>{};
+    blockingRunInSessionThread([tor, &holder] {
+        holder = std::make_unique<RequestBudgetPeer>(*tor);
+        holder->set_active_requests({ .begin = 0U, .end = BudgetBlocks });
+    });
+    std::ignore = addSendingPeer(*tor);
+    ASSERT_EQ(0U, requestCount());
+
+    auto n_blocks = size_t{};
+    blockingRunInSessionThread([this, tor, &holder, &n_blocks] {
+        tr::detail::tr_peerMgrStopBandwidthTimer(peerManager());
+        holder->clear_active_requests();
+        holder->set_active_requests({ .begin = 0U, .end = 4U });
+        EXPECT_EQ(BudgetBlocks - 4U, session_->spare_request_blocks());
+        clearDeferredRequests();
+        auto peer = SeedRequestPeer{ *tor, Speed{ 10U, Speed::Units::MByps } };
+        peer.setHasPiece(0U);
+        for (auto const& span : tr_peerMgrGetNextRequests(tor, &peer, BudgetBlocks)) {
+            n_blocks += span.end - span.begin;
+        }
+        requests_deferred_ = requestsDeferred();
+    });
+
+    EXPECT_EQ(1U, n_blocks);
+    EXPECT_FALSE(requests_deferred_);
 }
 
 TEST_F(RequestBudgetTest, aPeerCutShortByItsShareWithMostOfTheBudgetSpareWaitsForItsBlocks)
