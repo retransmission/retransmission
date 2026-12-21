@@ -146,13 +146,13 @@ TEST_F(AppWindowRefreshTest, eachSessionChangeRefreshesTheParts)
         WindowParts parts;
     };
 
-    auto const tests = std::array{
-        LocalTest{ session_.source_changed, { Connection } },
-        LocalTest{ session_.stopped, { Connection } },
-        LocalTest{ session_.connection_status_changed, { Connection } },
-        LocalTest{ session_.stats_updated, { Status, Actions } },
-        LocalTest{ session_.type_changed, { Actions } },
-    };
+    auto const tests = std::to_array<LocalTest>({
+        { .signal = session_.source_changed, .parts = { Connection } },
+        { .signal = session_.stopped, .parts = { Connection } },
+        { .signal = session_.connection_status_changed, .parts = { Connection } },
+        { .signal = session_.stats_updated, .parts = { Status, Actions } },
+        { .signal = session_.type_changed, .parts = { Actions } },
+    });
 
     for (auto const& test : tests) {
         test.signal();

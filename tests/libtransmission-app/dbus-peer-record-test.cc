@@ -67,10 +67,12 @@ TEST_F(DBusPeerRecordTest, classifiesTheErrorsThatProveAPeerGone)
 
 TEST_F(DBusPeerRecordTest, roundTrips)
 {
-    auto const written = interop::DBusPeerRecord{ ":1.42",
-                                                  "com.transmissionbt.Transmission",
-                                                  "/com/transmissionbt/Transmission",
-                                                  "9e2b56eeebe8d9263fb4cf6a6ad13153" };
+    auto const written = interop::DBusPeerRecord{
+        .bus_name = ":1.42",
+        .interface = "com.transmissionbt.Transmission",
+        .path = "/com/transmissionbt/Transmission",
+        .bus_id = "9e2b56eeebe8d9263fb4cf6a6ad13153",
+    };
     interop::write_dbus_peer_record(sandboxDir(), written);
 
     auto const read = interop::read_dbus_peer_record(sandboxDir());
@@ -85,7 +87,9 @@ TEST_F(DBusPeerRecordTest, roundTrips)
 // must not need one, and a writer with no ID to give writes none.
 TEST_F(DBusPeerRecordTest, leavesOutABusIdItDoesNotHave)
 {
-    interop::write_dbus_peer_record(sandboxDir(), { ":1.42", "org.example.Client", "/org/example/Client", {} });
+    interop::write_dbus_peer_record(
+        sandboxDir(),
+        { .bus_name = ":1.42", .interface = "org.example.Client", .path = "/org/example/Client", .bus_id = {} });
     expectContents(record_path(sandboxDir()), "bus-name=:1.42\ninterface=org.example.Client\npath=/org/example/Client\n"sv);
 
     auto const read = interop::read_dbus_peer_record(sandboxDir());
@@ -249,7 +253,10 @@ void record(std::string_view const config_dir, std::string_view const bus_name, 
 {
     interop::write_dbus_peer_record(
         config_dir,
-        { std::string{ bus_name }, TR_INTEROP_DBUS_INTERFACE_NAME, TR_INTEROP_DBUS_OBJECT_PATH, std::string{ bus_id } });
+        { .bus_name = std::string{ bus_name },
+          .interface = TR_INTEROP_DBUS_INTERFACE_NAME,
+          .path = TR_INTEROP_DBUS_OBJECT_PATH,
+          .bus_id = std::string{ bus_id } });
 }
 
 [[nodiscard]] std::optional<interop::DBusPeerRecord> select(
@@ -420,7 +427,10 @@ TEST_F(DBusPeerRecordTest, callsAPeerAtTheNamesItRecorded)
 {
     interop::write_dbus_peer_record(
         sandboxDir(),
-        { ":1.9", "org.example.Client", "/org/example/Client", std::string{ ThisBus } });
+        { .bus_name = ":1.9",
+          .interface = "org.example.Client",
+          .path = "/org/example/Client",
+          .bus_id = std::string{ ThisBus } });
 
     auto bus = Bus{};
     bus.give(":1.9", ":1.9");

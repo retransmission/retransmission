@@ -92,7 +92,7 @@ public:
                 return;
             }
 
-            auto task = Task{ std::move(func), {} };
+            auto task = Task{ .func = std::move(func), .ran = {} };
             if (wait_for_run) {
                 ran = task.ran.get_future();
             }

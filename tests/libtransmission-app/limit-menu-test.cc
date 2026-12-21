@@ -32,12 +32,18 @@ struct MenuCase {
     tr_quark limited_key;
 };
 
-constexpr auto SpeedCases = std::array{
-    MenuCase{ tr::app::DownloadSpeedLimitMenu, TR_KEY_speed_limit_down, TR_KEY_speed_limit_down_enabled },
-    MenuCase{ tr::app::UploadSpeedLimitMenu, TR_KEY_speed_limit_up, TR_KEY_speed_limit_up_enabled },
-};
+constexpr auto SpeedCases = std::to_array<MenuCase>({
+    { .menu = tr::app::DownloadSpeedLimitMenu,
+      .limit_key = TR_KEY_speed_limit_down,
+      .limited_key = TR_KEY_speed_limit_down_enabled },
+    { .menu = tr::app::UploadSpeedLimitMenu, .limit_key = TR_KEY_speed_limit_up, .limited_key = TR_KEY_speed_limit_up_enabled },
+});
 
-constexpr auto RatioCase = MenuCase{ tr::app::SeedRatioLimitMenu, TR_KEY_seed_ratio_limit, TR_KEY_seed_ratio_limited };
+constexpr auto RatioCase = MenuCase{
+    .menu = tr::app::SeedRatioLimitMenu,
+    .limit_key = TR_KEY_seed_ratio_limit,
+    .limited_key = TR_KEY_seed_ratio_limited,
+};
 
 constexpr auto MenuCases = std::array{ SpeedCases[0], SpeedCases[1], RatioCase };
 
