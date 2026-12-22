@@ -1,0 +1,3 @@
+#include "Base.Lib.xcconfig"
+
+HEADER_SEARCH_PATHS = $(inherited) third-party/simdutf/src third-party/simdutf/include
