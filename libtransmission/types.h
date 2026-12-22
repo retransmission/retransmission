@@ -281,6 +281,15 @@ enum tr_peer_from : uint8_t {
     TR_PEER_FROM_N_TYPES,
 };
 
+// what sets `tr_peer_stat::desired_reqs_to_peer`
+enum class tr_desired_reqs_reason : uint8_t {
+    None, // we can't download from the peer now
+    PeerLimit, // the most that the peer accepts
+    OurLimit, // the most we ask of a peer that gave no limit
+    Least, // the least we ask of any peer
+    Speed, // enough for the next seconds at the peer's speed, capped by our download limit
+};
+
 enum tr_priority_t : int8_t {
     TR_PRI_LOW = -1,
     TR_PRI_NORMAL = 0, /* since Normal is 0, memset initializes nicely */
@@ -494,6 +503,13 @@ struct tr_peer_stat {
 
     // how many requests we've made and are currently awaiting a response for
     size_t active_reqs_to_peer = {};
+
+    // how many requests we want to keep waiting at the peer, and what sets that number
+    size_t desired_reqs_to_peer = {};
+    tr_desired_reqs_reason desired_reqs_reason = tr_desired_reqs_reason::None;
+
+    // the most waiting requests that the peer accepts, if it said
+    std::optional<size_t> reqq;
 
     size_t bytes_to_peer = {};
     size_t bytes_to_client = {};

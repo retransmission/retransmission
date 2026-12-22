@@ -149,6 +149,8 @@ enum // NOLINT(performance-enum-size)
     TR_KEY_delete_local_data,
     TR_KEY_desired_available_camel_APICOMPAT,
     TR_KEY_desired_available,
+    TR_KEY_desired_reqs_reason,
+    TR_KEY_desired_reqs_to_peer,
     TR_KEY_destination,
     TR_KEY_details_window_height_kebab_APICOMPAT,
     TR_KEY_details_window_width_kebab_APICOMPAT,

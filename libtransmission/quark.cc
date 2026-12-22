@@ -135,6 +135,8 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "delete_local_data"sv, // rpc
     "desiredAvailable"sv, // rpc
     "desired_available"sv, // rpc
+    "desired_reqs_reason"sv, // rpc
+    "desired_reqs_to_peer"sv, // rpc
     "destination"sv, // .resume
     "details-window-height"sv, // gtk app, qt app
     "details-window-width"sv, // gtk app, qt app

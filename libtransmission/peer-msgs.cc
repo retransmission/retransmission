@@ -23,6 +23,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple> // std::tie
 #include <utility>
 #include <vector>
 
@@ -563,7 +564,7 @@ public:
         maybe_send_block_requests();
     }
 
-    [[nodiscard]] size_t max_available_reqs() const override;
+    [[nodiscard]] std::pair<size_t, tr_desired_reqs_reason> max_available_reqs() const override;
 
     void on_piece_completed(tr_piece_index_t piece) override
     {
@@ -672,6 +673,21 @@ public:
         return active;
     }
 
+    [[nodiscard]] size_t desired_request_count() const noexcept override
+    {
+        return desired_request_count_;
+    }
+
+    [[nodiscard]] tr_desired_reqs_reason desired_request_reason() const noexcept override
+    {
+        return desired_request_reason_;
+    }
+
+    [[nodiscard]] std::optional<size_t> peer_reqq() const noexcept override
+    {
+        return peer_reqq_;
+    }
+
     [[nodiscard]] bool can_ut_pex() const noexcept override
     {
         return tor_.allows_pex() && ut_pex_id_ != 0U;
@@ -766,7 +782,7 @@ private:
 
     void update_desired_request_count()
     {
-        desired_request_count_ = max_available_reqs();
+        std::tie(desired_request_count_, desired_request_reason_) = max_available_reqs();
     }
 
     void maybe_send_block_requests();
@@ -978,6 +994,7 @@ private:
     bool client_sent_upload_only_ = false;
 
     size_t desired_request_count_ = 0;
+    tr_desired_reqs_reason desired_request_reason_ = tr_desired_reqs_reason::None;
 
     uint8_t ut_pex_id_ = 0;
     uint8_t ut_metadata_id_ = 0;
@@ -2730,11 +2747,11 @@ bool tr_peerMsgsImpl::is_valid_request(peer_request const& req) const
     return true;
 }
 
-size_t tr_peerMsgsImpl::max_available_reqs() const
+std::pair<size_t, tr_desired_reqs_reason> tr_peerMsgsImpl::max_available_reqs() const
 {
     if (tor_.is_done() || !tor_.has_metainfo() || !tor_.client_can_download() || client_is_choked() ||
         !client_is_interested()) {
-        return 0;
+        return { 0U, tr_desired_reqs_reason::None };
     }
 
     // Get the rate limit we should use.
@@ -2761,7 +2778,13 @@ size_t tr_peerMsgsImpl::max_available_reqs() const
 
     // - Don't use std::clamp as `ceil` can be smaller than `Floor`
     // - Peer-supplied ReqQ should take the highest priority
-    return std::min(ceil, std::max(estimated_blocks_in_period, Floor));
+    if (ceil <= std::max(estimated_blocks_in_period, Floor)) {
+        return { ceil, peer_reqq_ ? tr_desired_reqs_reason::PeerLimit : tr_desired_reqs_reason::OurLimit };
+    }
+    if (estimated_blocks_in_period <= Floor) {
+        return { Floor, tr_desired_reqs_reason::Least };
+    }
+    return { estimated_blocks_in_period, tr_desired_reqs_reason::Speed };
 }
 
 } // namespace

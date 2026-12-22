@@ -910,7 +910,7 @@ public:
             // 1 s of requests leaves blocks for faster peers; fast peers get 2 s
             // for second copies so a long round-trip doesn't run them dry.
             auto const byps = peer->get_piece_speed(now_msec, tr_direction::PeerToClient).base_quantity();
-            auto const max_reqs = uint64_t{ peer->max_available_reqs() };
+            auto const max_reqs = uint64_t{ peer->max_available_reqs().first };
             auto const max_takeover = static_cast<size_t>(std::min(max_reqs, std::max(uint64_t{ 1U }, byps / TrBlockSize)));
             auto const max_copy = byps >= MinMarginByps ? static_cast<size_t>(std::min(max_reqs, byps / (TrBlockSize / 2U))) :
                                                           max_takeover;
@@ -2310,10 +2310,7 @@ void tr_peerMgrTorrentAvailability(tr_torrent const* tor, std::span<int8_t> cons
     }
 }
 
-bool tr_peerMgrPeerPieces(
-    tr_torrent const* tor,
-    tr_socket_address const& socket_address,
-    std::span<int8_t> const tab)
+bool tr_peerMgrPeerPieces(tr_torrent const* tor, tr_socket_address const& socket_address, std::span<int8_t> const tab)
 {
     TR_ASSERT(tr_isTorrent(tor));
 
@@ -2477,6 +2474,9 @@ namespace peer_stat_helpers
 
     stats.active_reqs_to_peer = peer->active_req_count(tr_direction::ClientToPeer);
     stats.active_reqs_to_client = peer->active_req_count(tr_direction::PeerToClient);
+    stats.desired_reqs_to_peer = peer->desired_request_count();
+    stats.desired_reqs_reason = peer->desired_request_reason();
+    stats.reqq = peer->peer_reqq();
 
     stats.flag_str.clear();
     stats.flag_str.reserve(9);

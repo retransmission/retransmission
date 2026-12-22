@@ -588,6 +588,22 @@ namespace make_torrent_field_helpers
     return tr_variant{ std::move(vec) };
 }
 
+[[nodiscard]] constexpr std::string_view desired_reqs_reason_name(tr_desired_reqs_reason const reason) noexcept
+{
+    switch (reason) {
+    case tr_desired_reqs_reason::PeerLimit:
+        return "peer_limit"sv;
+    case tr_desired_reqs_reason::OurLimit:
+        return "our_limit"sv;
+    case tr_desired_reqs_reason::Least:
+        return "least"sv;
+    case tr_desired_reqs_reason::Speed:
+        return "speed"sv;
+    default:
+        return "none"sv;
+    }
+}
+
 [[nodiscard]] constexpr std::string_view peer_from_name(tr_peer_from const from) noexcept
 {
     switch (from) {
@@ -660,7 +676,7 @@ void add_transport_keys(tr_variant::Map& peer_map, tr_peer_transport_stat const&
     auto peers_vec = tr_variant::Vector{};
     peers_vec.reserve(std::size(peers));
     for (auto const& peer : peers) {
-        auto peer_map = tr_variant::Map{ 55U };
+        auto peer_map = tr_variant::Map{ 58U };
         peer_map.try_emplace(TR_KEY_active_reqs_to_client, peer.active_reqs_to_client);
         peer_map.try_emplace(TR_KEY_active_reqs_to_peer, peer.active_reqs_to_peer);
         peer_map.try_emplace(TR_KEY_address, peer.addr);
@@ -668,6 +684,10 @@ void add_transport_keys(tr_variant::Map& peer_map, tr_peer_transport_stat const&
         peer_map.try_emplace(TR_KEY_client_is_interested, peer.client_is_interested);
         peer_map.try_emplace(TR_KEY_client_name, peer.user_agent);
         peer_map.try_emplace(TR_KEY_peer_id, tr_base64_encode(std::string_view{ peer.peer_id.data(), peer.peer_id.size() }));
+        peer_map.try_emplace(
+            TR_KEY_desired_reqs_reason,
+            tr_variant::unmanaged_string(desired_reqs_reason_name(peer.desired_reqs_reason)));
+        peer_map.try_emplace(TR_KEY_desired_reqs_to_peer, peer.desired_reqs_to_peer);
         peer_map.try_emplace(TR_KEY_flag_str, peer.flag_str);
         peer_map.try_emplace(TR_KEY_have_total, peer.have_total);
         peer_map.try_emplace(TR_KEY_is_downloading_from, peer.is_downloading_from);
@@ -683,6 +703,7 @@ void add_transport_keys(tr_variant::Map& peer_map, tr_peer_transport_stat const&
         peer_map.try_emplace(TR_KEY_progress, peer.progress.quotient());
         peer_map.try_emplace(TR_KEY_rate_to_client, peer.rate_to_client.base_quantity());
         peer_map.try_emplace(TR_KEY_rate_to_peer, peer.rate_to_peer.base_quantity());
+        peer_map.try_emplace(TR_KEY_reqq, tr::serializer::to_variant(peer.reqq));
         peer_map.try_emplace(TR_KEY_bytes_to_peer, peer.bytes_to_peer);
         peer_map.try_emplace(TR_KEY_bytes_to_client, peer.bytes_to_client);
         add_known_peer_keys(peer_map, peer.known);

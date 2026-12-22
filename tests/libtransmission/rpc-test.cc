@@ -72,7 +72,7 @@ protected:
         ASSERT_EQ(0, evutil_make_socket_nonblocking(sockets[0]));
         ASSERT_EQ(0, evutil_make_socket_nonblocking(sockets[1]));
         auto wire = std::string{ "\023BitTorrent protocol" };
-        wire.append(8, '\0');
+        wire.append("\0\0\0\0\0\x10\0\0"sv); // reserved bits: BEP 10 extensions
         auto const& hash = tor->info_hash();
         wire.append(reinterpret_cast<char const*>(std::data(hash)), std::size(hash));
         wire.append("-TEST00-000000000000");
@@ -84,6 +84,16 @@ protected:
         });
     }
 };
+
+// a BitTorrent `bitfield` message; `bitfield` must fit in a one-byte length
+[[nodiscard]] std::string bitfieldMessage(std::string_view const bitfield)
+{
+    auto message = std::string(3, '\0');
+    message += static_cast<char>(1U + std::size(bitfield));
+    message += '\5'; // message id
+    message += bitfield;
+    return message;
+}
 
 [[nodiscard]] std::string makeRequest(tr_session* session, std::string_view const jsonreq)
 {
@@ -1319,12 +1329,8 @@ TEST_F(RpcTest, torrentPeerPiecesSaysWhatThePeerHas)
     // the peer has the first two pieces; we lack only the first
     auto bitfield = std::string((n_pieces + 7U) / 8U, '\0');
     bitfield.front() = '\xC0';
-    auto message = std::string(3, '\0');
-    message += static_cast<char>(1U + std::size(bitfield));
-    message += '\5'; // BitTorrent message id: bitfield
-    message += bitfield;
     auto socket = evutil_socket_t{};
-    connectPeer(tor, message, socket);
+    connectPeer(tor, bitfieldMessage(bitfield), socket);
     ASSERT_FALSE(HasFatalFailure());
 
     auto const call = [this, tor](int64_t const port, std::optional<int64_t> const count) {
@@ -1386,6 +1392,62 @@ TEST_F(RpcTest, torrentPeerPiecesReadsTheAddress)
     EXPECT_EQ(std::nullopt, call("2001:0DB8:0::0001"sv));
     EXPECT_EQ(JsonRpc::Error::INVALID_PARAMS, call("2001:db8::2"sv));
     EXPECT_EQ(JsonRpc::Error::INVALID_PARAMS, call("not an address"sv));
+
+    // cleanup
+    tr_torrentRemove(tor, false);
+    evutil_closesocket(socket);
+}
+
+TEST_F(RpcTest, torrentGetTellsHowManyRequestsAPeerGets)
+{
+    auto* tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    ASSERT_NE(nullptr, tor);
+
+    struct Requests {
+        std::optional<int64_t> desired;
+        std::string reason;
+        std::optional<int64_t> reqq;
+        bool has_reqq = false;
+        [[nodiscard]] bool operator==(Requests const&) const = default;
+    };
+    auto const requests = [this] -> std::optional<Requests> {
+        auto torrent = torrentGetFirst(session_, { TR_KEY_peers });
+        auto* const peers = torrent.find_if<tr_variant::Vector>(TR_KEY_peers);
+        auto* const peer = peers != nullptr && !std::empty(*peers) ? peers->front().get_if<tr_variant::Map>() : nullptr;
+        return peer != nullptr ?
+            std::optional{ Requests{
+                .desired = peer->value_if<int64_t>(TR_KEY_desired_reqs_to_peer),
+                .reason = std::string{ peer->value_if<std::string_view>(TR_KEY_desired_reqs_reason).value_or(""sv) },
+                .reqq = peer->value_if<int64_t>(TR_KEY_reqq),
+                .has_reqq = peer->contains(TR_KEY_reqq) } } :
+            std::nullopt;
+    };
+
+    // a peer that has every piece and chokes us
+    auto bitfield = std::string((tor->piece_count() + 7U) / 8U, '\xFF');
+    if (auto const n_spare = (std::size(bitfield) * 8U) - tor->piece_count(); n_spare != 0U) {
+        bitfield.back() = static_cast<char>(0xFFU << n_spare);
+    }
+    auto socket = evutil_socket_t{};
+    connectPeer(tor, bitfieldMessage(bitfield), socket);
+    ASSERT_FALSE(HasFatalFailure());
+    EXPECT_TRUE(waitForInSessionThread(
+        [&requests] { return requests() == Requests{ .desired = 0, .reason = "none"s, .reqq = {}, .has_reqq = true }; },
+        2000));
+
+    // it unchokes us: the least we ask of a slow peer
+    static constexpr auto Unchoke = "\0\0\0\1\1"sv;
+    ASSERT_EQ(static_cast<int>(std::size(Unchoke)), send(socket, std::data(Unchoke), std::size(Unchoke), 0));
+    EXPECT_TRUE(waitForInSessionThread(
+        [&requests] { return requests() == Requests{ .desired = 32, .reason = "least"s, .reqq = {}, .has_reqq = true }; },
+        2000));
+
+    // it says that it accepts fewer, in a BEP 10 handshake
+    static constexpr auto Handshake = "\0\0\0\x0E\x14\0d4:reqqi20ee"sv;
+    ASSERT_EQ(static_cast<int>(std::size(Handshake)), send(socket, std::data(Handshake), std::size(Handshake), 0));
+    EXPECT_TRUE(waitForInSessionThread(
+        [&requests] { return requests() == Requests{ .desired = 20, .reason = "peer_limit"s, .reqq = 20, .has_reqq = true }; },
+        5000));
 
     // cleanup
     tr_torrentRemove(tor, false);
