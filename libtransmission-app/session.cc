@@ -29,7 +29,7 @@
 
 #include "libtransmission/constants.h" // TrHttpServerRpcRelativePath, TrHttpServerWebRelativePath
 #include "libtransmission/converters.h"
-#include "libtransmission/crypto-utils.h" // tr_base64_encode(), tr_ssha1_matches()
+#include "libtransmission/crypto-utils.h" // tr_base64_encode()
 #include "libtransmission/digest.h" // tr_sha1_digest_t
 #include "libtransmission/file.h"
 #include "libtransmission/log.h"
@@ -1608,24 +1608,9 @@ void Session::import_session_settings(tr_variant::Map const& settings)
 
     import_recent_paths(settings);
 
-    // for security, `session_get` withholds the RPC server's settings, so read them directly
-    if (embedded != nullptr) {
-        // the port the session listens on, which neither settings source above reports
-        if (pending_session_sets(TR_KEY_peer_port) == 0U) {
-            set_pref(TR_KEY_peer_port, tr_sessionGetPeerPort(embedded));
-        }
-
-        set_pref(TR_KEY_rpc_authentication_required, tr_sessionIsRPCPasswordEnabled(embedded));
-        set_pref(TR_KEY_rpc_enabled, tr_sessionIsRPCEnabled(embedded));
-        // the session holds the password salted, so a matching plaintext pref stays, e.g. as typed in an open dialog
-        if (auto const salted = tr_sessionGetRPCPassword(embedded);
-            !tr_ssha1_matches(salted, prefs_.get<std::string>(TR_KEY_rpc_password))) {
-            set_pref(TR_KEY_rpc_password, salted);
-        }
-        set_pref(TR_KEY_rpc_port, tr_sessionGetRPCPort(embedded));
-        set_pref(TR_KEY_rpc_username, tr_sessionGetRPCUsername(embedded));
-        set_pref(TR_KEY_rpc_whitelist, tr_sessionGetRPCWhitelist(embedded));
-        set_pref(TR_KEY_rpc_whitelist_enabled, tr_sessionGetRPCWhitelistEnabled(embedded));
+    // the port the session listens on, which neither settings source above reports
+    if (embedded != nullptr && pending_session_sets(TR_KEY_peer_port) == 0U) {
+        set_pref(TR_KEY_peer_port, tr_sessionGetPeerPort(embedded));
     }
 }
 

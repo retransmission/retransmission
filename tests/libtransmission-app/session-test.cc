@@ -728,36 +728,6 @@ TEST_F(AppSessionRpcTest, embeddedSettingsRequireAnEmbeddedSession)
     EXPECT_TRUE(settings->contains(TR_KEY_download_dir));
 }
 
-TEST_F(AppSessionRpcTest, importingSettingsReadsRpcServerSettingsWhenEmbedded)
-{
-    session_.set_embedded_session(core_);
-
-    tr_sessionSetRPCUsername(core_, "alice");
-    ASSERT_TRUE(loop_.pump_until([this]() { return tr_sessionGetRPCUsername(core_) == "alice"; }));
-
-    auto const rpc_port = uint16_t{ 54321 };
-    tr_sessionSetRPCPort(core_, rpc_port);
-    ASSERT_TRUE(loop_.pump_until([this]() { return tr_sessionGetRPCPort(core_) == rpc_port; }));
-
-    // session_get responses omit the RPC server's settings,
-    // so import must read them from the session directly
-    session_.import_session_settings(tr_variant::Map{});
-    EXPECT_EQ("alice", prefs_.get<std::string>(TR_KEY_rpc_username));
-    EXPECT_EQ(rpc_port, prefs_.get<uint16_t>(TR_KEY_rpc_port));
-}
-
-// e.g. what the user typed into an open Preferences dialog, which would otherwise show the salted text
-TEST_F(AppSessionRpcTest, importingSettingsKeepsAPlaintextPasswordTheSessionHoldsSalted)
-{
-    session_.set_embedded_session(core_);
-
-    prefs_.set(TR_KEY_rpc_password, "secret"s);
-    ASSERT_TRUE(loop_.pump_until([this] { return tr_ssha1_matches(tr_sessionGetRPCPassword(core_), "secret"); }));
-
-    session_.import_session_settings(tr_variant::Map{});
-    EXPECT_EQ("secret", prefs_.get<std::string>(TR_KEY_rpc_password));
-}
-
 TEST_F(AppSessionRpcTest, fetchesAMagnetLinkFromTheSession)
 {
     auto const id = add_torrent(Debian);

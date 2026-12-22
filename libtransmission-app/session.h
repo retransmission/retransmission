@@ -643,7 +643,7 @@ public:
 
     // Copies `settings` into Prefs without echoing them back to the session.
     // Skips a key with a `session_set` of ours in flight: a `session_get` sent before it has the old value.
-    // Also refreshes the blocklist info, recent paths, and an embedded session's RPC server settings.
+    // Also refreshes the blocklist info, recent paths, and an embedded session's bound peer port.
     // A recent list `settings` lacks is one the session doesn't report, so it is empty.
     void import_session_settings(tr_variant::Map const& settings);
 
