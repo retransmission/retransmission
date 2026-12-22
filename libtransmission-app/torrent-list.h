@@ -106,6 +106,12 @@ public:
         return generation_;
     }
 
+    // Whether a complete response has listed the session's torrents since the last `clear()`.
+    [[nodiscard]] constexpr bool is_loaded() const noexcept
+    {
+        return is_loaded_;
+    }
+
     [[nodiscard]] size_t size() const noexcept
     {
         return std::size(entries_);
@@ -217,6 +223,7 @@ private:
     Prefs const& prefs_;
     std::vector<Entry> entries_; // sorted by id
     uint64_t generation_ = {};
+    bool is_loaded_ = false;
     bool updating_ = false; // a slot that re-entered `update()` would corrupt the runs
     sigslot::scoped_connection prefs_connection_;
 };

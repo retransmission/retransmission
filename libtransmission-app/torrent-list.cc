@@ -455,6 +455,10 @@ bool TorrentList::update(tr_variant::Map const& args, Coverage const coverage, t
             std::back_inserter(gone));
     }
 
+    if (coverage == Coverage::Complete && torrents != nullptr) {
+        is_loaded_ = true;
+    }
+
     normalize(gone);
 
     erase_runs(gone);
@@ -492,6 +496,7 @@ void TorrentList::clear()
     TR_ASSERT(!updating_);
 
     ++generation_;
+    is_loaded_ = false;
 
     if (std::empty(entries_)) {
         return;
