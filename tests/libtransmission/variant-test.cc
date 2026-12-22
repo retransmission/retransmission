@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <limits>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -1483,6 +1484,11 @@ TEST_F(VariantTest, mapMergeCloneAndMoveAcrossThreshold)
         return m;
     };
 
+    auto const nested_id = [](tr_variant::Map const& map, tr_quark const key) -> std::optional<int64_t> {
+        auto const* const nested = map.find_if<tr_variant::Map>(key);
+        return nested != nullptr ? nested->value_if<int64_t>(TR_KEY_id) : std::nullopt;
+    };
+
     // const& merge: small -> large crossing threshold, keeping target entries on collision
     {
         auto tgt = make_counted_map(0U, 20U, 1000);
@@ -1498,7 +1504,9 @@ TEST_F(VariantTest, mapMergeCloneAndMoveAcrossThreshold)
             ASSERT_NE(nullptr, nested);
             auto const expected_id = (idx < 20U ? 1000 : 9000) + static_cast<int64_t>(idx);
             EXPECT_EQ(expected_id, nested->value_if<int64_t>(TR_KEY_id));
-            EXPECT_EQ(&child, &tgt.find(key)->second);
+            auto const found = tgt.find(key);
+            ASSERT_NE(tgt.end(), found);
+            EXPECT_EQ(&child, &found->second);
             ++idx;
         }
 
@@ -1506,8 +1514,8 @@ TEST_F(VariantTest, mapMergeCloneAndMoveAcrossThreshold)
         auto into_empty_copy = tr_variant::Map{};
         into_empty_copy.merge(tgt);
         ASSERT_EQ(130U, into_empty_copy.size());
-        EXPECT_EQ(1005, into_empty_copy.find_if<tr_variant::Map>(KeyBase + 5U)->value_if<int64_t>(TR_KEY_id));
-        EXPECT_EQ(9050, into_empty_copy.find_if<tr_variant::Map>(KeyBase + 50U)->value_if<int64_t>(TR_KEY_id));
+        EXPECT_EQ(1005, nested_id(into_empty_copy, KeyBase + 5U));
+        EXPECT_EQ(9050, nested_id(into_empty_copy, KeyBase + 50U));
     }
 
     // rvalue merge: into empty map, small -> large crossing threshold, and into populated large map
@@ -1550,9 +1558,11 @@ TEST_F(VariantTest, mapMergeCloneAndMoveAcrossThreshold)
 
         auto cloned = original.clone();
         ASSERT_EQ(140U, cloned.size());
-        cloned.find_if<tr_variant::Map>(KeyBase + 5U)->insert_or_assign(TR_KEY_id, int64_t{ -1 });
-        EXPECT_EQ(3005, original.find_if<tr_variant::Map>(KeyBase + 5U)->value_if<int64_t>(TR_KEY_id));
-        EXPECT_EQ(-1, cloned.find_if<tr_variant::Map>(KeyBase + 5U)->value_if<int64_t>(TR_KEY_id));
+        auto* const cloned_child = cloned.find_if<tr_variant::Map>(KeyBase + 5U);
+        ASSERT_NE(nullptr, cloned_child);
+        cloned_child->insert_or_assign(TR_KEY_id, int64_t{ -1 });
+        EXPECT_EQ(3005, nested_id(original, KeyBase + 5U));
+        EXPECT_EQ(-1, nested_id(cloned, KeyBase + 5U));
         EXPECT_EQ(1U, cloned.erase(KeyBase + 5U));
         EXPECT_TRUE(original.contains(KeyBase + 5U));
 
@@ -1565,7 +1575,7 @@ TEST_F(VariantTest, mapMergeCloneAndMoveAcrossThreshold)
         // NOLINTEND(bugprone-use-after-move)
 
         ASSERT_EQ(140U, move_constructed.size());
-        EXPECT_EQ(3139, move_constructed.find_if<tr_variant::Map>(KeyBase + 139U)->value_if<int64_t>(TR_KEY_id));
+        EXPECT_EQ(3139, nested_id(move_constructed, KeyBase + 139U));
 
         auto move_assigned = make_counted_map(500U, 110U, 4000);
         move_assigned = std::move(move_constructed);
@@ -1584,15 +1594,15 @@ TEST_F(VariantTest, mapMergeCloneAndMoveAcrossThreshold)
         ASSERT_NE(nullptr, child_map);
         parent = std::move(*child_map);
         ASSERT_EQ(115U, parent.size());
-        EXPECT_EQ(8200, parent.find_if<tr_variant::Map>(KeyBase + 200U)->value_if<int64_t>(TR_KEY_id));
-        EXPECT_EQ(8314, parent.find_if<tr_variant::Map>(KeyBase + 314U)->value_if<int64_t>(TR_KEY_id));
+        EXPECT_EQ(8200, nested_id(parent, KeyBase + 200U));
+        EXPECT_EQ(8314, nested_id(parent, KeyBase + 314U));
 
         parent.insert_or_assign(KeyBase + 200U, tr_variant{ make_counted_map(400U, 110U, 9000) });
         auto* const merge_child = parent.find_if<tr_variant::Map>(KeyBase + 200U);
         ASSERT_NE(nullptr, merge_child);
         parent.merge(std::move(*merge_child));
         ASSERT_EQ(225U, parent.size());
-        EXPECT_EQ(9400, parent.find_if<tr_variant::Map>(KeyBase + 400U)->value_if<int64_t>(TR_KEY_id));
-        EXPECT_EQ(9509, parent.find_if<tr_variant::Map>(KeyBase + 509U)->value_if<int64_t>(TR_KEY_id));
+        EXPECT_EQ(9400, nested_id(parent, KeyBase + 400U));
+        EXPECT_EQ(9509, nested_id(parent, KeyBase + 509U));
     }
 }
