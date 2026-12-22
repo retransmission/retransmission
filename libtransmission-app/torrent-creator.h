@@ -96,7 +96,8 @@ public:
 
     // Returns a line of `choices.trackers` that can't be taken, changing nothing. Else cancels any run
     // still hashing and starts one; `prefs` keeps `choices.destination_dir`, and the run saves
-    // `<name>.torrent` there once hashed.
+    // `<name>.torrent` there once hashed. The run fails at once, with `EEXIST`, if that is one of the
+    // torrent's own files: the new torrent would share a file that no longer matches it.
     [[nodiscard]] std::optional<tr_announce_list::ParseError> start(Choices const& choices, Prefs& prefs);
 
     [[nodiscard]] constexpr Progress const& progress() const noexcept
