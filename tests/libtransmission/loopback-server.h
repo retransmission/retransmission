@@ -204,6 +204,13 @@ private:
             handler = handler_;
         }
 
+        // Keep a proxy request's connection open after the reply, as a real proxy would.
+        // libevent silently closes it unless both request and reply have Proxy-Connection: keep-alive.
+        // curl's requests do.
+        if (auto const* const uri = evhttp_request_get_evhttp_uri(req); uri != nullptr && evhttp_uri_get_host(uri) != nullptr) {
+            evhttp_add_header(evhttp_request_get_output_headers(req), "Proxy-Connection", "keep-alive");
+        }
+
         if (handler) {
             handler(req);
         } else {
