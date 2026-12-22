@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <ctime>
+#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -71,8 +72,9 @@ public:
         is_dirty_ = true;
     }
 
-    void save() const;
-    void save_if_dirty();
+    // Both release `lock`, if it's held, before they write the file.
+    void save(std::unique_lock<std::recursive_mutex> lock = {}) const;
+    void save_if_dirty(std::unique_lock<std::recursive_mutex> lock);
 
 private:
     [[nodiscard]] static tr_session_stats add(tr_session_stats const& a, tr_session_stats const& b);

@@ -2146,6 +2146,8 @@ void tr_torrent::VerifyMediator::on_verify_done(bool const aborted)
 
 void tr_torrent::save_resume_file()
 {
+    auto lock = unique_lock();
+
     // Resume files belong to the session that holds the config dir.
     if (!is_dirty() || !session->mayWriteConfigDir()) {
         return;
@@ -2153,7 +2155,7 @@ void tr_torrent::save_resume_file()
 
     set_dirty(false);
     auto helper = ResumeHelper{ *this };
-    tr_resume::save(this, helper);
+    tr_resume::save(this, helper, std::move(lock));
 }
 
 // --- Completeness
