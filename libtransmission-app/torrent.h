@@ -648,11 +648,6 @@ public:
         return start_date_;
     }
 
-    [[nodiscard]] constexpr bool can_manual_announce_at(time_t const now) const noexcept
-    {
-        return is_ready_to_transfer() && manual_announce_time_ <= now;
-    }
-
     [[nodiscard]] constexpr auto const& peers() const noexcept
     {
         return peers_;
@@ -899,7 +894,6 @@ private:
     time_t date_created_ = 0;
     time_t edit_date_ = 0;
     time_t eta_ = TR_ETA_NOT_AVAIL;
-    time_t manual_announce_time_ = 0;
     time_t start_date_ = 0;
 
     size_t queue_position_ = 0;
@@ -965,7 +959,6 @@ public:
         Field<&Torrent::is_stalled_>{ TR_KEY_is_stalled },
         Field<&Torrent::labels_>{ TR_KEY_labels },
         Field<&Torrent::left_until_done_>{ TR_KEY_left_until_done },
-        Field<&Torrent::manual_announce_time_>{ TR_KEY_manual_announce_time },
         Field<&Torrent::metadata_have_>{ TR_KEY_metadata_have },
         Field<&Torrent::metadata_percent_complete_>{ TR_KEY_metadata_percent_complete },
         Field<&Torrent::metadata_size_>{ TR_KEY_metadata_size },

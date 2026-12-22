@@ -57,7 +57,6 @@ constexpr auto MainStatsKeys = std::to_array<tr_quark>({
     TR_KEY_is_finished,
     TR_KEY_is_stalled,
     TR_KEY_left_until_done,
-    TR_KEY_manual_announce_time,
     TR_KEY_metadata_have,
     TR_KEY_metadata_percent_complete,
     TR_KEY_metadata_size,

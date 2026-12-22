@@ -111,7 +111,6 @@ auto constexpr HashString = "f0e1d2c3b4a5968778695a4b3c2d1e0f10203040"sv;
     row.try_emplace(TR_KEY_is_stalled, true);
     row.try_emplace(TR_KEY_labels, make_list(tr_variant{ "red"sv }, tr_variant{ "green"sv }));
     row.try_emplace(TR_KEY_left_until_done, 16);
-    row.try_emplace(TR_KEY_manual_announce_time, 1'700'000'005);
     row.try_emplace(TR_KEY_metadata_have, 36);
     row.try_emplace(TR_KEY_metadata_percent_complete, 1.0);
     row.try_emplace(TR_KEY_metadata_size, 36);

@@ -6,7 +6,6 @@
 #pragma once
 
 #include <cstdint>
-#include <ctime> // time_t
 #include <functional>
 #include <span>
 #include <vector>
@@ -28,7 +27,7 @@ enum class TorrentAction : uint8_t {
     StartNow, // a selected torrent is paused or queued
     Pause, // a selected torrent isn't paused
     Verify, // a selected torrent `can_verify()`
-    Reannounce, // a selected torrent `can_manual_announce_at()` now
+    Reannounce, // a selected torrent `is_ready_to_transfer()`
     QueueMoveTop,
     QueueMoveUp,
     QueueMoveDown,
@@ -56,8 +55,8 @@ static_assert(TorrentActionCount <= 32U); // see `EnumSet`
 // the torrent actions that are enabled for a selection
 using TorrentActions = EnumSet<TorrentAction>;
 
-// skips ids that `session.torrents()` doesn't list; `now` decides Reannounce
-[[nodiscard]] TorrentActions torrent_actions(Session const& session, std::span<tr_torrent_id_t const> selected, time_t now);
+// skips ids that `session.torrents()` doesn't list
+[[nodiscard]] TorrentActions torrent_actions(Session const& session, std::span<tr_torrent_id_t const> selected);
 
 // Runs `action` only if `torrent_actions()` enables it now, and returns whether it ran: a shortcut can
 // fire before a client refreshes its menus.
@@ -66,7 +65,6 @@ bool run_torrent_action(
     Session& session,
     TorrentAction action,
     std::span<tr_torrent_id_t const> selected,
-    time_t now,
     std::function<void(std::vector<tr_torrent_id_t>)> const& run_in_client);
 
 } // namespace tr::app
