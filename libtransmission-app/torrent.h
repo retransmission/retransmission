@@ -252,26 +252,13 @@ class Torrent
         using Entries = std::remove_cvref_t<decltype(Fields)>;
         constexpr auto N = std::tuple_size_v<Entries>;
 
-        // the index of the first entry that feeds the member of entry `I`;
-        // a `Field`'s type names its member, so the entries of one member share a type
-        auto const first_entry = []<size_t I>(std::integral_constant<size_t, I> /*index*/) {
-            auto const same = []<size_t... J>(std::index_sequence<J...> /*earlier*/) {
-                return std::array<bool, I>{
-                    std::is_same_v<std::tuple_element_t<J, Entries>, std::tuple_element_t<I, Entries>>...
-                };
-            }(std::make_index_sequence<I>{});
-            return static_cast<size_t>(std::ranges::find(same, true) - std::begin(same));
-        };
-
-        auto const firsts = [&first_entry]<size_t... I>(std::index_sequence<I...> /*indices*/) {
-            return std::array{ first_entry(std::integral_constant<size_t, I>{})... };
-        }(std::make_index_sequence<N>{});
-
+        // a `Field`'s type names its member, so the entries of one member share a type; they are adjacent
         auto bits = std::array<size_t, N>{};
-        auto n_bits = size_t{};
-        for (size_t i = 0; i < N; ++i) {
-            bits[i] = firsts[i] == i ? n_bits++ : bits[firsts[i]];
-        }
+        [&bits]<size_t... I>(std::index_sequence<I...> /*indices*/) {
+            ((bits[I + 1U] = bits[I] +
+                  (std::is_same_v<std::tuple_element_t<I, Entries>, std::tuple_element_t<I + 1U, Entries>> ? 0U : 1U)),
+             ...);
+        }(std::make_index_sequence<N - 1U>{});
         return bits;
     }
 
