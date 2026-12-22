@@ -239,6 +239,12 @@ TEST_F(AddDataTest, namesAUrl)
     auto const add = AddData{ Url };
     EXPECT_EQ(Url, add.readable_name());
     EXPECT_EQ("x y.torrent"sv, add.readable_short_name());
+
+    auto constexpr NoLastSegment = "https://example.com/download/123/"sv;
+    EXPECT_EQ(NoLastSegment, AddData{ NoLastSegment }.readable_short_name());
+
+    // not UTF-8 once decoded
+    EXPECT_EQ("\xef\xbf\xbd.torrent"sv, AddData{ "https://example.com/%FF.torrent"sv }.readable_short_name());
 }
 
 TEST_F(AddDataTest, namesAMagnetByItsNameOrElseItsHash)
