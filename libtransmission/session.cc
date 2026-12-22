@@ -351,8 +351,12 @@ std::chrono::steady_clock::time_point tr_session::WebMediator::now() const
 
 void tr_sessionFetch(tr_session* const session, tr_web::FetchOptions&& options)
 {
+    // Held by pointer so that moving the lambda can't throw: MSVC's `std::map` move constructor allocates.
+    auto shared_options = std::make_shared<tr_web::FetchOptions>(std::move(options));
+
     // `tr_session::fetch()` takes the session lock to read the proxy and bind addresses
-    session->run_in_session_thread([session, options = std::move(options)] mutable { session->fetch(std::move(options)); });
+    session->run_in_session_thread(
+        [session, shared_options = std::move(shared_options)] { session->fetch(std::move(*shared_options)); });
 }
 
 // ---
