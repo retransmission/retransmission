@@ -103,11 +103,12 @@ public:
     // Blocks until an embedded session has finished closing.
     virtual ~Session();
 
-    // Connects to the session the `remote_session_*` prefs name, else an embedded one, which loads its
-    // torrents paused when `paused` and waits for an earlier close to finish, since the closing session
-    // holds the config dir until then. An embedded session reads back the settings its start changed,
-    // e.g. a random peer port, before anything can show them. Fires `source_changed`, or
-    // `config_dir_contended` if another process holds the config dir.
+    // Connects to the session the `remote_session_*` prefs name, else starts an embedded one.
+    // Fires `source_changed`, or `config_dir_contended` if another process holds the config dir.
+    // An embedded session:
+    // - loads its torrents paused when `paused`
+    // - waits for an earlier close to finish, since the closing session holds the config dir until then
+    // - reads back the settings its start changed, e.g. a random peer port, before anything can show them
     // A started Session must `stop()` before it starts again.
     void start(bool paused = false);
 
@@ -247,7 +248,7 @@ public:
         return daemon_endpoint_;
     }
 
-    // What the indicator shows: an icon for `activity`, and a sentence for `health`.
+    // What the client's network indicator shows: an icon for `activity`, and a sentence for `health`.
     struct ConnectionStatus {
         using Clock = std::chrono::steady_clock;
 
@@ -275,7 +276,7 @@ public:
         [[nodiscard]] constexpr bool operator==(ConnectionStatus const&) const noexcept = default;
     };
 
-    // Counts a daemon's requests and replies since the last `stop()`.
+    // From the last request to a daemon and its last reply, since the last `stop()`.
     [[nodiscard]] constexpr ConnectionStatus const& connection_status() const noexcept
     {
         return reported_status_;
@@ -285,8 +286,6 @@ public:
     // after a request or a reply, as the activity and then the health age past their
     // thresholds, and each second of `LastResponded`.
     sigslot::signal<> connection_status_changed;
-
-    // --- torrents
 
     // The session's torrents as last fetched. Views connect to its signals.
     // `stop()` and `renumbered` clear it.
@@ -471,8 +470,7 @@ public:
     };
 
     // On success re-fetches `DetailStats` for `ids`, then fires `torrent_set_done` with the returned tag.
-    // By then `torrents()` holds what the set changed, and a fetch in flight before the set can no
-    // longer appear to undo it, so a dialog can hold its widgets until then.
+    // By then `torrents()` holds what the set changed, so a dialog can hold its widgets until then.
     // The tag fires on failure too, without the re-fetch, but never inside this call,
     // after `stop()`, or after `shut_down()`.
     [[nodiscard]] Tag set_torrents(Ids ids, tr_variant::Map params);
@@ -524,8 +522,6 @@ public:
     {
         return session_version_;
     }
-
-    // --- blocklist
 
     // Asks the session to download its blocklist, unless an update is pending already.
     // One of the two signals below answers each update sent, unless the session stops first,
@@ -583,8 +579,8 @@ public:
 
     sigslot::signal<> port_test_changed;
 
-    // Each feature below is false while the type is unknown, e.g. until a daemon's first `session_get` reply.
-    // `stop()` makes it unknown again.
+    // The type is unknown until a daemon's first `session_get` reply, and after a `stop()`.
+    // While it is, `is_embedded()` and what follows from the type are false.
     sigslot::signal<> type_changed;
 
     // keep the machine awake: `can_inhibit_sleep()`, active transfers, and the pref allows it

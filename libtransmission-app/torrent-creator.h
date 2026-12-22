@@ -39,7 +39,7 @@ public:
 
     static constexpr auto PollInterval = std::chrono::milliseconds{ 100 };
 
-    // What the user chose besides the source and the piece size. An empty comment or source is left out.
+    // What the user chose besides the data and the piece size. An empty `comment` or `source` is left out.
     struct Choices {
         std::string destination_dir; // where the .torrent goes
         std::string trackers; // as `tr_announce_list::parse()` takes them

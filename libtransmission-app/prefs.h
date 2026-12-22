@@ -123,7 +123,7 @@ struct AppPrefs {
         Field<&AppPrefs::toolbar_>{ TR_KEY_show_toolbar });
 };
 
-// mirrors of the session's settings, held here while connected to a remote session
+// mirrors of the session's settings, embedded or remote
 struct SessionPrefs {
     SessionPrefs();
 

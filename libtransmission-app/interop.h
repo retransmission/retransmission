@@ -36,7 +36,8 @@ enum class Reply : uint8_t {
     Yes,
     No,
 
-    // the process exited, so the kernel released its config dir lock and a launch may start
+    // The process exited, so the kernel released its config dir lock and a launch may start.
+    // On D-Bus, also when this process lost the bus.
     Gone,
 
     // No answer, and no proof the instance is gone. A busy instance looks like this.
@@ -56,7 +57,7 @@ public:
 
     virtual ~Instance() = default;
 
-    // Gone requires the transport's proof that the process has exited; silence is Unanswered.
+    // Silence is Unanswered, not Gone.
     // `activation_token` lets focus follow the launch; empty when the caller has none, and the
     // instance then presents without it.
     [[nodiscard]] virtual Reply present_window(std::string_view activation_token) = 0;
@@ -161,7 +162,6 @@ private:
 // nullopt if a file can't be read
 [[nodiscard]] std::optional<std::string> encode_metainfo_arg(std::string_view arg);
 
-// The one place that decides what counts as a torrent, rather than once per client.
 // nullopt for a link, bad base64, or a non-torrent; ask is_metainfo_link() first,
 // since a link is the other form, not a malformed torrent
 [[nodiscard]] std::optional<std::string> decode_metainfo_torrent(std::string_view metainfo);

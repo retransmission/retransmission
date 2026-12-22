@@ -130,8 +130,8 @@ public:
         Sent, // `done()` fires once the session answers
         NothingNew, // Add: each torrent has each URL already
         Unchanged, // Edit: the text is the torrent's list already
-        // The list holds none of the form's torrents, e.g. while it is fetched anew after a
-        // renumbering, so the dialog keeps the text for another try.
+        // The list holds none of the form's torrents, or not yet the trackers of one, e.g. while it
+        // is fetched anew after a renumbering. The dialog keeps the text for another try.
         NotListed,
     };
 

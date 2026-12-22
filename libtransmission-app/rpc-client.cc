@@ -284,7 +284,7 @@ void RpcClient::send_remote_request(std::shared_ptr<tr_variant const> req, int64
 
                     try {
                         // A 413 first: the server may close the connection on the rest of the upload.
-                        // Take no session id or RPC style: a 413 won't carry the headers below.
+                        // Take no session id or RPC style: a 413 doesn't carry their headers.
                         if (status == 413) {
                             result.error = RequestError{ .kind = RequestError::Kind::RequestTooLarge };
                         } else {

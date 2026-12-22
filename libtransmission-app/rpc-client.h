@@ -77,7 +77,8 @@ struct RpcResponse {
     }
 };
 
-// Every response callback and signal runs on the UI thread, via the injected `run_on_ui_thread`.
+// Every response callback and signal runs on the UI thread, via the injected `run_on_ui_thread`,
+// except `data_send_progress`, which fires as each request is sent.
 class RpcClient
 {
 public:
@@ -117,7 +118,8 @@ public:
         return url_;
     }
 
-    // of the newest remote request answered; not the ones `exec()` and `stop()` answer with; empty after `stop()`
+    // The error, if any, of the newest remote request that got an answer. Empty after `stop()`.
+    // Omits the errors that `exec()` and `stop()` answer with themselves.
     [[nodiscard]] constexpr std::optional<RequestError> const& network_error() const noexcept
     {
         return network_error_;
@@ -186,7 +188,7 @@ private:
 
     std::shared_ptr<UiGate> const ui_gate_;
 
-    // last, so destroyed first: the curl thread must stop before the signals it may fire
+    // last, so destroyed first: its worker thread reads this client's members
     tr_web::Mediator web_mediator_;
     std::unique_ptr<tr_web> web_;
 };

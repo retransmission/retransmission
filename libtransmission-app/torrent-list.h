@@ -64,8 +64,8 @@ public:
         Ids completed; // `left_until_done` reached zero after downloading something
         Ids edited; // the session's copy of the metainfo changed: `edit_date` moved, or the metadata arrived
         Ids need_info; // first seen without a name, e.g. a new magnet or a stats-only row; fetch their info
-        // the rows the response's `removed` named, those a complete response omitted,
-        // and those whose torrent a row lists under another id
+        // the rows the response's `removed` named, those a complete response omitted, those whose
+        // torrent a row lists under another id, and those `remove()` dropped
         Ids removed;
 
         [[nodiscard]] bool any() const noexcept;
@@ -81,16 +81,13 @@ public:
     TorrentList& operator=(TorrentList&&) = delete;
     TorrentList& operator=(TorrentList const&) = delete;
 
+    // Returns false, changing nothing, if the response shows that the session renumbered its torrents, as
+    // a restarted daemon may. The list then needs a `clear()` and a complete fetch.
+    // `fetch` numbers the response's request, in the order they were sent: replies can overtake each other,
+    // so a complete response doesn't remove a torrent that a later fetch was the first to list.
     // Skips a row without a usable id, which also stops a complete response removing by absence,
     // and a row whose id `removed` names: the session is still closing it.
     // A slot must not call `update()` or `clear()`.
-    // Returns false, changing nothing, if a row shows that the session renumbered its torrents, as a
-    // restarted daemon may: the row's id is listed with another info hash, or the row lists a listed
-    // torrent at a lower, unlisted id. The list then needs a `clear()` and a complete fetch. A row that
-    // lists a torrent at a higher, unlisted id, e.g. one removed and added again, replaces its old row:
-    // a session lists an info hash once.
-    // `fetch` numbers the response's request, in the order they were sent: replies can overtake each other,
-    // so a complete response doesn't remove a torrent that a later fetch was the first to list.
     bool update(tr_variant::Map const& args, Coverage coverage, time_t now, uint64_t fetch = 0U);
 
     // for a removal this client asked for and the session confirmed; the rows are reported through
@@ -157,7 +154,7 @@ public:
     sigslot::signal<size_t /*row*/, size_t /*count*/> rows_removing;
     sigslot::signal<size_t /*row*/, size_t /*count*/> rows_removed;
 
-    // once per `update()` that did anything, and once per seed-ratio pref change a torrent follows
+    // once per `update()` or `remove()` that did anything, and once per seed-ratio pref change a torrent follows
     sigslot::signal<Changes const&> changed;
 
 private:
