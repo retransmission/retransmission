@@ -462,11 +462,19 @@ tr::Settings tr_sessionGetDefaultSettings()
     return ret;
 }
 
-tr::Settings tr_sessionGetSettings(tr_session const* session)
+tr::Settings tr_sessionGetSettings(tr_session* const session)
 {
-    auto settings = tr::serializer::save(session->settings_, session->alt_speeds_.settings(), session->rpc_server_->settings());
-    settings.insert_or_assign(TR_KEY_message_level, tr::serializer::to_variant(tr_logGetLevel()));
-    return settings;
+    auto settings_promise = std::promise<tr::Settings>{};
+    auto settings_future = settings_promise.get_future();
+    session->run_in_session_thread([session, &settings_promise] {
+        auto settings = tr::serializer::save(
+            session->settings_,
+            session->alt_speeds_.settings(),
+            session->rpc_server_->settings());
+        settings.insert_or_assign(TR_KEY_message_level, tr::serializer::to_variant(tr_logGetLevel()));
+        settings_promise.set_value(std::move(settings));
+    });
+    return settings_future.get();
 }
 
 std::string tr_sessionGetSettingsFilename(std::string_view const config_dir)

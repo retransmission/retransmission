@@ -67,8 +67,9 @@ namespace tr::platform
 // Get a session's default settings
 [[nodiscard]] tr::Settings tr_sessionGetDefaultSettings();
 
-// Get `session`'s current settings
-[[nodiscard]] tr::Settings tr_sessionGetSettings(tr_session const* session);
+// Get `session`'s current settings.
+// Waits for the session thread, so that changes already queued there are included.
+[[nodiscard]] tr::Settings tr_sessionGetSettings(tr_session* session);
 
 // The settings file in `config_dir`, which tr_sessionLoadSettings() reads and tr_sessionSaveSettings() writes.
 [[nodiscard]] std::string tr_sessionGetSettingsFilename(std::string_view config_dir);
