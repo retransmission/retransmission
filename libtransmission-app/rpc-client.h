@@ -138,6 +138,7 @@ public:
     void exec(tr_quark method, tr_variant::Map args, ResponseFunc on_done);
 
     // through an embedded session, for the user's proxy, bind address and cookies; else directly.
+    // Like exec(), never waits for the session.
     // `on_done` runs on the UI thread, unless `stop()` comes first.
     void fetch(std::string url, std::chrono::seconds timeout, std::function<void(tr_web::FetchResponse const&)> on_done);
 

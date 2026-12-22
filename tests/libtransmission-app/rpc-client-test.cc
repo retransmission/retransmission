@@ -18,6 +18,8 @@
 #include <utility>
 #include <vector>
 
+#include <fmt/format.h>
+
 #include <libtransmission/api-compat.h>
 #include <libtransmission/macros.h>
 #include <libtransmission/quark.h>
@@ -664,7 +666,29 @@ TEST_F(AppRpcClientTest, transportErrorNamesHowTheExchangeFailed)
 }
 
 // exec against a real tr_session, exercising the tr_rpc_request_exec_async dispatch
-using AppRpcClientSessionTest = EmbeddedSessionTest;
+class AppRpcClientSessionTest : public EmbeddedSessionTest
+{
+protected:
+    // Calls `fn` while the session thread holds the session lock.
+    // Returns whether `fn` returned without waiting for the session to let go.
+    template<typename Fn>
+    [[nodiscard]] bool returns_while_session_is_busy(Fn fn)
+    {
+        auto locked = std::promise<void>{};
+        auto release = std::promise<void>{};
+        auto released = std::promise<bool>{};
+        core_->run_in_session_thread([this, &locked, &release, &released] {
+            auto const lock = core_->unique_lock();
+            locked.set_value();
+            released.set_value(release.get_future().wait_for(5s) == std::future_status::ready);
+        });
+        locked.get_future().wait();
+
+        fn();
+        release.set_value();
+        return released.get_future().get();
+    }
+};
 
 TEST_F(AppRpcClientSessionTest, execParsesSuccessResponse)
 {
@@ -688,21 +712,27 @@ TEST_F(AppRpcClientSessionTest, execDoesNotWaitForABusySession)
     auto client = RpcClient{ loop.marshaler() };
     client.start(core_);
 
-    auto locked = std::promise<void>{};
-    auto release = std::promise<void>{};
-    auto released = std::promise<bool>{};
-    core_->run_in_session_thread([this, &locked, &release, &released] {
-        auto const lock = core_->unique_lock();
-        locked.set_value();
-        released.set_value(release.get_future().wait_for(5s) == std::future_status::ready);
-    });
-    locked.get_future().wait();
-
-    auto reply = exec_async(client, TR_KEY_session_get);
-    release.set_value();
-    EXPECT_TRUE(released.get_future().get()); // else exec() returned only after the session gave up its lock
-
+    auto reply = std::future<RpcResponse>{};
+    EXPECT_TRUE(returns_while_session_is_busy([&client, &reply] { reply = exec_async(client, TR_KEY_session_get); }));
     EXPECT_TRUE(loop.pump_until_ready(reply).success());
+}
+
+TEST_F(AppRpcClientSessionTest, fetchDoesNotWaitForABusySession)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    server.serve_on_get("contents");
+    auto const url = fmt::format("http://127.0.0.1:{:d}/x.torrent", server.port());
+
+    auto loop = UiLoop{};
+    auto client = RpcClient{ loop.marshaler() };
+    client.start(core_);
+
+    auto body = std::optional<std::string>{};
+    EXPECT_TRUE(returns_while_session_is_busy([&client, &url, &body] {
+        client.fetch(url, 10s, [&body](tr_web::FetchResponse const& response) { body = response.body; });
+    }));
+    EXPECT_TRUE(loop.pump_until([&body] { return body.has_value(); }));
+    EXPECT_EQ("contents", body);
 }
 
 // stop() answers a request whose reply is already on its way, and the reply is dropped.

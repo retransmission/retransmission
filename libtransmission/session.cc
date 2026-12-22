@@ -349,9 +349,10 @@ std::chrono::steady_clock::time_point tr_session::WebMediator::now() const
     return std::chrono::steady_clock::now();
 }
 
-void tr_sessionFetch(tr_session* session, tr_web::FetchOptions&& options)
+void tr_sessionFetch(tr_session* const session, tr_web::FetchOptions&& options)
 {
-    session->fetch(std::move(options));
+    // `tr_session::fetch()` takes the session lock to read the proxy and bind addresses
+    session->run_in_session_thread([session, options = std::move(options)] mutable { session->fetch(std::move(options)); });
 }
 
 // ---
