@@ -63,24 +63,17 @@ struct RequestError {
 };
 
 struct RpcResponse {
-    std::shared_ptr<tr_variant> args;
-    std::optional<RequestError> error; // set when the request failed
-    long http_status = 0; // HTTP status, or 0 for no response, or 200 for embedded
+    std::shared_ptr<tr_variant> args; // set when the request succeeded
+    std::optional<RequestError> error; // set when it failed
 
     [[nodiscard]] constexpr bool success() const noexcept
     {
         return !error;
     }
 
-    [[nodiscard]] tr_variant::Map const* args_map() const noexcept
-    {
-        return args ? args->get_if<tr_variant::Map>() : nullptr;
-    }
-
-    // `args` as a map if the request succeeded. An error reply can carry `args` too, its `data.result`.
     [[nodiscard]] tr_variant::Map const* result_map() const noexcept
     {
-        return success() ? args_map() : nullptr;
+        return args ? args->get_if<tr_variant::Map>() : nullptr;
     }
 };
 
@@ -139,7 +132,6 @@ public:
     // One no session can answer, e.g. after stop(), reaches `on_done` as a network error,
     // without firing signals or changing client state.
     void exec(tr_quark method, tr_variant::Map args, ResponseFunc on_done);
-    void exec(tr_quark method, tr_variant* args, ResponseFunc on_done);
 
     // through an embedded session, for the user's proxy, bind address and cookies; else directly.
     // `on_done` runs on the UI thread, unless `stop()` comes first.

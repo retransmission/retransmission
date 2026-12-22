@@ -560,7 +560,7 @@ protected:
         auto promise = std::promise<std::invoke_result_t<Read, tr_variant::Map const*>>{};
         auto future = promise.get_future();
         rpc_.exec(TR_KEY_torrent_get, std::move(params), [&promise, &read](RpcResponse const& response) {
-            auto const* const args = response.args_map();
+            auto const* const args = response.result_map();
             auto const* const torrents = args != nullptr ? args->find_if<tr_variant::Vector>(TR_KEY_torrents) : nullptr;
             auto const* const row = torrents != nullptr && !std::empty(*torrents) ?
                 torrents->front().get_if<tr_variant::Map>() :

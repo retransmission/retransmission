@@ -217,18 +217,6 @@ void RpcClient::exec(tr_quark const method, tr_variant::Map args, ResponseFunc o
     }
 }
 
-void RpcClient::exec(tr_quark const method, tr_variant* args, ResponseFunc on_done)
-{
-    if (args != nullptr) {
-        if (auto const* const args_map = args->get_if<tr_variant::Map>()) {
-            exec(method, args_map->clone(), std::move(on_done));
-            return;
-        }
-    }
-
-    exec(method, tr_variant::Map{}, std::move(on_done));
-}
-
 void RpcClient::send_embedded_request(tr_variant&& req, int64_t const id)
 {
     if (verbose_) {
@@ -293,7 +281,6 @@ void RpcClient::send_remote_request(std::shared_ptr<tr_variant const> req, int64
                     }
 
                     auto result = RpcResponse{};
-                    result.http_status = status;
 
                     try {
                         // A 413 first: the server may close the connection on the rest of the upload.
@@ -384,7 +371,6 @@ RpcResponse RpcClient::parse_response_data(tr_variant& response)
     static auto constexpr HttpOk = 200;
 
     auto ret = RpcResponse{};
-    ret.http_status = HttpOk;
 
     auto* const response_map = response.get_if<tr_variant::Map>();
     auto* const result = response_map != nullptr ? response_map->find_if<tr_variant::Map>(TR_KEY_result) : nullptr;
@@ -408,10 +394,6 @@ RpcResponse RpcClient::parse_response_data(tr_variant& response)
     if (auto* const data = error_map->find_if<tr_variant::Map>(TR_KEY_data)) {
         if (auto const errstr = data->value_if<std::string_view>(TR_KEY_error_string); errstr) {
             error.message = *errstr;
-        }
-
-        if (auto* const data_result = data->find_if<tr_variant::Map>(TR_KEY_result)) {
-            ret.args = std::make_shared<tr_variant>(std::move(*data_result));
         }
     }
 
