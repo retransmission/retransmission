@@ -161,11 +161,11 @@ void DetailsDialogTest::aPeersClientAndEncryptionFollowTheSession()
     QCOMPARE(view.topLevelItemCount(), 1);
     auto const* const row = view.topLevelItem(0);
     QCOMPARE(row->text(ClientColumn), QStringLiteral("guess"));
-    QVERIFY(row->icon(EncryptedColumn).isNull());
+    // the icon is null without the Qt SVG plugin, so check the tooltip
+    QVERIFY(row->toolTip(EncryptedColumn).isEmpty());
 
     update_peer("Example 1.2"sv, true);
     QTRY_COMPARE(row->text(ClientColumn), QStringLiteral("Example 1.2"));
-    QVERIFY(!row->icon(EncryptedColumn).isNull());
     QVERIFY(!row->toolTip(EncryptedColumn).isEmpty());
 }
 
