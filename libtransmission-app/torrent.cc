@@ -140,7 +140,10 @@ void Torrent::finish_update(TorrentFieldSet& changed)
         sitenames_.clear();
         sitenames_.reserve(std::size(trackers_));
         for (auto const& tracker : trackers_) {
-            sitenames_.push_back(!std::empty(tracker.sitename) ? tracker.sitename : derived_sitename(tracker.announce));
+            auto sitename = !std::empty(tracker.sitename) ? tracker.sitename : derived_sitename(tracker.announce);
+            if (!std::empty(sitename)) { // e.g. `udp://:6969/announce` has none
+                sitenames_.push_back(std::move(sitename));
+            }
         }
         std::ranges::sort(sitenames_);
         auto const [first, last] = std::ranges::unique(sitenames_);

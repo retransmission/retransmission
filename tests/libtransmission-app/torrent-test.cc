@@ -722,6 +722,15 @@ TEST_F(AppTorrentTest, sitenamesAreSortedUniqueAndDerivedWhenMissing)
     EXPECT_FALSE(tor.includes_tracker("example"sv));
 }
 
+TEST_F(AppTorrentTest, aTrackerWithoutAHostHasNoSitename)
+{
+    auto tor = Torrent{ prefs_, 1 };
+    tor.update(make_row(
+        TR_KEY_trackers,
+        make_list(make_tracker("udp://:6969/announce"sv, ""sv, 0), make_tracker("https://a.example.com/"sv, "a"sv, 1))));
+    EXPECT_EQ(tor.sitenames(), pooled({ "a" }));
+}
+
 TEST_F(AppTorrentTest, derivedSitenamesFollowTheirAnnounceUrls)
 {
     auto tor = Torrent{ prefs_, 1 };

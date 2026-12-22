@@ -93,7 +93,8 @@ private:
         auto const fetch_from = [this](auto const& trackers) {
             for (auto const& tracker : trackers) {
                 // The sitename names a file, so parse it here rather than trust the session's.
-                if (auto const url = tr_urlParse(tracker.announce.sv()); url && !known_.contains(url->sitename)) {
+                if (auto const url = tr_urlParse(tracker.announce.sv());
+                    url && !std::empty(url->sitename) && !known_.contains(url->sitename)) {
                     fetch(std::string{ url->sitename }, url->host, url->port);
                 }
             }
