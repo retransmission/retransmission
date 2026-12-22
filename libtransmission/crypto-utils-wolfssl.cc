@@ -6,16 +6,12 @@
 #include <mutex>
 
 #include <wolfssl/options.h>
-#include <wolfssl/wolfcrypt/error-crypt.h>
 #include <wolfssl/wolfcrypt/random.h>
 #include <wolfssl/wolfcrypt/sha.h>
 #include <wolfssl/wolfcrypt/sha256.h>
 #include <wolfssl/version.h>
 
-#include <fmt/format.h>
-
 #include "libtransmission/crypto-utils.h"
-#include "libtransmission/log.h"
 #include "libtransmission/types.h"
 
 #ifndef WITH_WOLFSSL
@@ -30,43 +26,13 @@ using TR_WC_RNG = RNG;
 
 namespace
 {
-void log_wolfssl_error(int error_code, char const* file, int line)
-{
-    if (tr_logLevelIsActive(TR_LOG_ERROR)) {
-        tr_logAddMessage(
-            file,
-            line,
-            TR_LOG_ERROR,
-            fmt::format(
-                "{crypto_library} error: {error} ({error_code})",
-                fmt::arg("crypto_library", "WolfSSL"),
-                fmt::arg("error", wc_GetErrorString(error_code)),
-                fmt::arg("error_code", error_code)));
-    }
-}
-
-bool check_wolfssl_result(int result, char const* file, int line)
-{
-    bool const ret = result == 0;
-
-    if (!ret) {
-        log_wolfssl_error(result, file, line);
-    }
-
-    return ret;
-}
-
-#define check_result(result) check_wolfssl_result((result), __FILE__, __LINE__)
-
-// ---
-
 TR_WC_RNG* get_rng()
 {
     static TR_WC_RNG rng;
     static bool rng_initialized = false;
 
     if (!rng_initialized) {
-        if (!check_result(wc_InitRng(&rng))) {
+        if (wc_InitRng(&rng) != 0) {
             return nullptr;
         }
 
@@ -147,5 +113,5 @@ bool tr_rand_buffer_crypto(std::span<std::byte> const buffer)
     }
 
     auto const lock = std::scoped_lock{ rng_mutex_ };
-    return check_result(wc_RNG_GenerateBlock(get_rng(), reinterpret_cast<byte*>(buffer.data()), buffer.size()));
+    return wc_RNG_GenerateBlock(get_rng(), reinterpret_cast<byte*>(buffer.data()), buffer.size()) == 0;
 }
