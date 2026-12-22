@@ -184,12 +184,7 @@ protected:
 
         auto* const tor = createTorrentAndWaitForVerifyDone(&builder);
         tr_torrentStartNow(tor);
-        EXPECT_TRUE(waitFor(
-            [tor]() {
-                auto const lock = tor->unique_lock();
-                return tor->is_running();
-            },
-            MaxWaitMsec));
+        EXPECT_TRUE(waitForStart(tor));
         EXPECT_EQ(finished, tor->is_done());
         return tor;
     }

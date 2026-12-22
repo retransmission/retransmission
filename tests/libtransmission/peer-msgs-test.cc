@@ -261,7 +261,7 @@ protected:
     {
         if (tor != nullptr) {
             tr_torrentStart(tor);
-            EXPECT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, 2000));
+            EXPECT_TRUE(waitForStart(tor));
         }
         return tor;
     }
@@ -339,7 +339,7 @@ protected:
     {
         if (!blockingRunInSessionThread([tor] { return tor->is_running(); })) {
             tr_torrentStart(tor);
-            ASSERT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, 2000));
+            ASSERT_TRUE(waitForStart(tor));
         }
         auto const peer_count = std::size(tr_peerMgrPeerStats(tor)) + 1U;
 
@@ -456,10 +456,7 @@ protected:
         ASSERT_NE(nullptr, tor_);
         ASSERT_FALSE(tor_->has_piece(0U));
         tr_torrentStart(tor_);
-        // The torrent drops any block that arrives before the start has found its files.
-        ASSERT_TRUE(waitForInSessionThread(
-            [this] { return tor_->is_running() && !session_->local_data.admin_op_pending(tor_->id()); },
-            5000));
+        ASSERT_TRUE(waitForStart(tor_));
 
         io_ = makeIo();
         ASSERT_TRUE(io_);
