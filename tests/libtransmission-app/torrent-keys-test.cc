@@ -35,6 +35,18 @@ TEST(TorrentKeysTest, aPollLeavesOutWhatHiddenTabsShow)
     EXPECT_FALSE(has(TorrentKeySet::DetailPollTrackers, TR_KEY_peers));
 }
 
+// the known peers can number thousands, so only a poll that shows them asks for them
+TEST(TorrentKeysTest, onlyTheKnownPeersPollAsksForTheKnownPeers)
+{
+    EXPECT_TRUE(has(TorrentKeySet::DetailPollKnownPeers, TR_KEY_known_peers));
+    EXPECT_TRUE(
+        std::ranges::includes(torrent_keys(TorrentKeySet::DetailPollKnownPeers), torrent_keys(TorrentKeySet::DetailPollPeers)));
+
+    for (auto const set : { TorrentKeySet::DetailPollPeers, TorrentKeySet::DetailAll }) {
+        EXPECT_FALSE(has(set, TR_KEY_known_peers));
+    }
+}
+
 // A poll refreshes only what changes on its own; a stats set that carried `name`
 // would ask the session to send every name every few seconds.
 TEST(TorrentKeysTest, statsSetsOmitTheInfoOnlyFields)

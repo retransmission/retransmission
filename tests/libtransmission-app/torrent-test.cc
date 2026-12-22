@@ -9,6 +9,7 @@
 #include <iterator>
 #include <optional>
 #include <string_view>
+#include <tuple> // std::ignore
 #include <utility>
 #include <vector>
 
@@ -109,6 +110,7 @@ auto constexpr HashString = "f0e1d2c3b4a5968778695a4b3c2d1e0f10203040"sv;
     row.try_emplace(TR_KEY_is_folder, true);
     row.try_emplace(TR_KEY_is_private, true);
     row.try_emplace(TR_KEY_is_stalled, true);
+    row.try_emplace(TR_KEY_known_peers, make_list(make_peer("127.0.0.2"sv, 0)));
     row.try_emplace(TR_KEY_labels, make_list(tr_variant{ "red"sv }, tr_variant{ "green"sv }));
     row.try_emplace(TR_KEY_left_until_done, 16);
     row.try_emplace(TR_KEY_metadata_have, 36);
@@ -821,6 +823,45 @@ TEST_F(AppTorrentTest, torrentsShareTheirRepeatedStrings)
     expect_shared(tor_a.peers().front().client_name, tor_b.peers().front().client_name, "Transmission 4.0.6"sv);
     expect_shared(tor_a.primary_mime_type(), tor_b.primary_mime_type(), "text/plain"sv);
     expect_shared(tor_a.tracker_list(), tor_b.tracker_list(), "https://tracker.example.com/announce\n"sv);
+}
+
+TEST_F(AppTorrentTest, knownPeersReportListChanges)
+{
+    auto peer = make_peer("10.0.0.1"sv, 0);
+    peer.try_emplace(TR_KEY_is_connected, false);
+    peer.try_emplace(TR_KEY_is_connectable, false);
+    peer.try_emplace(TR_KEY_fruitless_count, 3);
+    peer.try_emplace(TR_KEY_next_attempt_time, 1'700'000'100);
+    peer.try_emplace(TR_KEY_from_first, "dht"sv);
+
+    auto tor = Torrent{ prefs_, 1 };
+    EXPECT_EQ(tor.update(make_row(TR_KEY_known_peers, make_list(std::move(peer)))), Torrent::fields<TR_KEY_known_peers>());
+    ASSERT_EQ(std::size(tor.known_peers()), 1U);
+    auto const& known = tor.known_peers().front();
+    EXPECT_FALSE(known.is_connected);
+    EXPECT_EQ(known.is_connectable, std::optional{ false });
+    EXPECT_EQ(known.fruitless_count, 3U);
+    EXPECT_EQ(known.next_attempt_time, time_t{ 1'700'000'100 });
+    EXPECT_EQ(known.from_first, "dht"sv);
+    EXPECT_TRUE(std::empty(tor.peers()));
+
+    // another peer takes the slot, and the session does not know whether it is connectable
+    auto next = make_peer("10.0.0.2"sv, 0);
+    next.try_emplace(TR_KEY_is_connected, false);
+    next.try_emplace(TR_KEY_is_connectable, nullptr);
+    std::ignore = tor.update(make_row(TR_KEY_known_peers, make_list(std::move(next))));
+    ASSERT_EQ(std::size(tor.known_peers()), 1U);
+    EXPECT_FALSE(tor.known_peers().front().is_connectable.has_value());
+}
+
+// sessions without `known_peers` send no `is_connected` either
+TEST_F(AppTorrentTest, aPeerIsConnectedUnlessTheSessionSaysOtherwise)
+{
+    auto tor = Torrent{ prefs_, 1 };
+    std::ignore = tor.update(make_row(TR_KEY_peers, make_list(make_peer("10.0.0.1"sv, 100))));
+    ASSERT_EQ(std::size(tor.peers()), 1U);
+    EXPECT_TRUE(tor.peers().front().is_connected);
+    EXPECT_TRUE(std::empty(tor.known_peers()));
 }
 
 TEST_F(AppTorrentTest, peersAndWebseedsReportListChanges)

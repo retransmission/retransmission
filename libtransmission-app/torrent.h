@@ -55,9 +55,12 @@ struct TorrentFile {
         Field<&TorrentFile::wanted>{ TR_KEY_wanted });
 };
 
+// One entry of a torrent's `peers` or `known_peers` list.
+// An entry for a peer that is not connected has only the keys about the peer itself.
 struct Peer {
     std::string address;
     tr::shared_string client_name; // pooled: many peers run the same client
+    tr::shared_string from_first; // who first told the session about the peer, e.g. "dht"
     std::string flags; // TR_KEY_flag_str
     tr::Values::Speed rate_to_client;
     tr::Values::Speed rate_to_peer;
@@ -65,17 +68,48 @@ struct Peer {
     double progress = 0.0; // see `Torrent::peer_progress()`
     size_t active_reqs_to_client = 0;
     size_t active_reqs_to_peer = 0;
+    time_t connection_changed_time = 0;
+    time_t next_attempt_time = 0;
     uint16_t port = 0;
+    std::optional<bool> is_connectable; // nullopt until the session knows
+    std::optional<bool> is_upload_only; // nullopt until the session knows
+    uint16_t fruitless_count = 0; // connections in a row that exchanged no piece data
+    bool is_banned = false;
+    bool is_blocklisted = false;
+    bool is_connected = true; // sessions that omit this key list only connected peers
+    bool is_connecting = false;
     bool is_encrypted = false;
+    bool is_inactive = false;
+
+    // exact: any change of `progress` is a change; defaulted, so a new member can't be left out
+#ifdef __GNUC__
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wfloat-equal"
+#endif
+    [[nodiscard]] bool operator==(Peer const&) const = default;
+#ifdef __GNUC__
+#pragma GCC diagnostic pop
+#endif
 
     static constexpr auto Fields = std::make_tuple(
         Field<&Peer::active_reqs_to_client>{ TR_KEY_active_reqs_to_client },
         Field<&Peer::active_reqs_to_peer>{ TR_KEY_active_reqs_to_peer },
         Field<&Peer::address>{ TR_KEY_address },
         Field<&Peer::client_name>{ TR_KEY_client_name },
+        Field<&Peer::connection_changed_time>{ TR_KEY_connection_changed_time },
         Field<&Peer::flags>{ TR_KEY_flag_str },
+        Field<&Peer::from_first>{ TR_KEY_from_first },
+        Field<&Peer::fruitless_count>{ TR_KEY_fruitless_count },
         Field<&Peer::have_total>{ TR_KEY_have_total },
+        Field<&Peer::is_banned>{ TR_KEY_is_banned },
+        Field<&Peer::is_blocklisted>{ TR_KEY_is_blocklisted },
+        Field<&Peer::is_connectable>{ TR_KEY_is_connectable },
+        Field<&Peer::is_connected>{ TR_KEY_is_connected },
+        Field<&Peer::is_connecting>{ TR_KEY_is_connecting },
         Field<&Peer::is_encrypted>{ TR_KEY_is_encrypted },
+        Field<&Peer::is_inactive>{ TR_KEY_is_inactive },
+        Field<&Peer::is_upload_only>{ TR_KEY_is_upload_only },
+        Field<&Peer::next_attempt_time>{ TR_KEY_next_attempt_time },
         Field<&Peer::port>{ TR_KEY_port },
         Field<&Peer::progress>{ TR_KEY_progress },
         Field<&Peer::rate_to_client>{ TR_KEY_rate_to_client },
@@ -606,6 +640,18 @@ public:
         return start_date_;
     }
 
+    // every peer the session knows of, connected or not, as of the last poll that asked for them
+    [[nodiscard]] constexpr auto const& known_peers() const noexcept
+    {
+        return known_peers_;
+    }
+
+    // frees their memory, which `clear()` would keep
+    void release_known_peers() noexcept
+    {
+        known_peers_ = std::vector<Peer>{};
+    }
+
     [[nodiscard]] constexpr auto const& peers() const noexcept
     {
         return peers_;
@@ -811,6 +857,7 @@ private:
     Prefs const& prefs_;
     tr_torrent_id_t const id_;
 
+    std::vector<Peer> known_peers_;
     std::vector<Peer> peers_;
     std::vector<TorrentFile> files_;
     std::vector<Tracker> trackers_;
@@ -925,6 +972,7 @@ public:
         Field<&Torrent::is_folder_>{ TR_KEY_is_folder },
         Field<&Torrent::is_private_>{ TR_KEY_is_private },
         Field<&Torrent::is_stalled_>{ TR_KEY_is_stalled },
+        Field<&Torrent::known_peers_>{ TR_KEY_known_peers },
         Field<&Torrent::labels_>{ TR_KEY_labels },
         Field<&Torrent::left_until_done_>{ TR_KEY_left_until_done },
         Field<&Torrent::metadata_have_>{ TR_KEY_metadata_have },

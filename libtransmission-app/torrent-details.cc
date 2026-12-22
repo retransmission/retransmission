@@ -63,7 +63,7 @@ namespace
     if (shows(TorrentOptions::Fields)) {
         parts |= { DetailsPart::Options };
     }
-    if (shows(Torrent::fields<TR_KEY_peers, TR_KEY_webseeds_ex>())) {
+    if (shows(Torrent::fields<TR_KEY_known_peers, TR_KEY_peers, TR_KEY_webseeds_ex>())) {
         parts |= { DetailsPart::Peers };
     }
     if (shows(Torrent::fields<TR_KEY_tracker_list, TR_KEY_tracker_stats>())) {
@@ -119,12 +119,16 @@ TorrentDetails::TorrentDetails(Session& session, tr::TimerMaker& timer_maker)
     , torrents_connection_{ session.torrents().changed.connect_scoped(&TorrentDetails::on_torrents_changed, this) }
     , set_done_connection_{ session.torrent_set_done.connect_scoped(
           [this](Session::Tag const tag, Session::SetResult const& /*result*/) { on_set_done(tag); }) }
-    , reconnected_connection_{ session.reconnected.connect_scoped(
-          [this] { session_.refresh_torrents(ids_, TorrentKeySet::DetailAll); }) }
+    , reconnected_connection_{ session.reconnected.connect_scoped([this] { fetch_details(ids_); }) }
     , stopped_connection_{ session.stopped.connect_scoped([this] { std::ignore = set_ids({}); }) }
     , renumbered_connection_{ session.renumbered.connect_scoped([this] { std::ignore = set_ids({}); }) }
 {
     timer_->start_repeating(PollInterval);
+}
+
+TorrentDetails::~TorrentDetails()
+{
+    session_.torrents().release_known_peers(ids_);
 }
 
 bool TorrentDetails::set_ids(Ids ids, std::optional<std::string_view> const typed_labels)
@@ -138,9 +142,14 @@ bool TorrentDetails::set_ids(Ids ids, std::optional<std::string_view> const type
         set_labels(*typed_labels);
     }
 
+    // there can be thousands of known peers, and nothing else shows them
+    auto hidden = Ids{};
+    std::ranges::set_difference(ids_, ids, std::back_inserter(hidden));
+    session_.torrents().release_known_peers(hidden);
+
     ids_ = std::move(ids);
     pending_.clear(); // they edit other torrents
-    session_.refresh_torrents(ids_, TorrentKeySet::DetailAll);
+    fetch_details(ids_);
     sync_files();
     ids_changed();
     return true;
@@ -277,7 +286,7 @@ TorrentKeySet TorrentDetails::poll_keys(DetailsPart const part) const noexcept
     case DetailsPart::Files: // it shows only a single torrent's
         return std::size(ids_) == 1U ? TorrentKeySet::DetailPollFiles : TorrentKeySet::DetailPoll;
     case DetailsPart::Peers:
-        return TorrentKeySet::DetailPollPeers;
+        return show_not_connected_peers_ ? TorrentKeySet::DetailPollKnownPeers : TorrentKeySet::DetailPollPeers;
     case DetailsPart::Trackers:
         return TorrentKeySet::DetailPollTrackers;
     default:
@@ -300,6 +309,30 @@ void TorrentDetails::show_part(DetailsPart const part)
     redraw_times();
 }
 
+void TorrentDetails::show_not_connected_peers(bool const show)
+{
+    if (std::exchange(show_not_connected_peers_, show) == show) {
+        return;
+    }
+
+    if (!show) {
+        // no poll asks for them now, so they would grow old
+        session_.torrents().release_known_peers(ids_);
+    } else if (shown_part_ == DetailsPart::Peers) {
+        session_.refresh_torrents(ids_, poll_keys(shown_part_));
+    }
+
+    notify(DetailsParts{ DetailsPart::Peers });
+}
+
+void TorrentDetails::fetch_details(Ids ids)
+{
+    auto const known_peers = shown_part_ == DetailsPart::Peers && show_not_connected_peers_ ? ids : Ids{};
+    session_.refresh_torrents(std::move(ids), TorrentKeySet::DetailAll);
+    // `DetailAll` has none
+    session_.refresh_torrents(known_peers, TorrentKeySet::DetailPollKnownPeers);
+}
+
 void TorrentDetails::poll()
 {
     session_.refresh_torrents(ids_, poll_keys(shown_part_));
@@ -308,7 +341,9 @@ void TorrentDetails::poll()
 
 void TorrentDetails::redraw_times()
 {
-    if (!std::empty(ids_) && (shown_part_ == DetailsPart::Info || shown_part_ == DetailsPart::Trackers)) {
+    auto const shows_times = shown_part_ == DetailsPart::Info || shown_part_ == DetailsPart::Trackers ||
+        (shown_part_ == DetailsPart::Peers && show_not_connected_peers_);
+    if (!std::empty(ids_) && shows_times) {
         notify(DetailsParts{ shown_part_ });
     }
 }
@@ -355,7 +390,7 @@ void TorrentDetails::on_torrents_changed(TorrentList::Changes const& changes)
         }
     }
     auto const had_inserted = !std::empty(inserted);
-    session_.refresh_torrents(std::move(inserted), TorrentKeySet::DetailAll);
+    fetch_details(std::move(inserted));
 
     if (removed_shown) {
         if (std::empty(ids_)) {
