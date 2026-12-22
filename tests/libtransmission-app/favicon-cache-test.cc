@@ -495,7 +495,7 @@ TEST_F(FaviconCacheTest, fetchesWaitingForAProxyConnectionKeepTheirTimeout)
     auto first_reply = std::once_flag{};
     auto proxy = tr::test::LoopbackServer::create();
     ASSERT_TRUE(proxy);
-    proxy->setHandler([&first_reply, icon_host](evhttp_request* const req) {
+    proxy->setHandler([&first_reply, icon_host = icon_host](evhttp_request* const req) {
         if (auto const* const host = evhttp_request_get_host(req); host != nullptr && host == icon_host) {
             std::call_once(first_reply, [] { std::this_thread::sleep_for(200ms); });
             reply_icon(req);
