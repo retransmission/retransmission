@@ -457,7 +457,7 @@ msgstr[0] "属性—{torrent_count:L} 个种子"
 
 #: ../gtk/Dialogs.cc:57
 msgid "Remove torrent?"
-msgstr "移除 {count:L} 个 Torrents？"
+msgstr "移除 Torrent？"
 
 #: ../gtk/Dialogs.cc:57
 msgid "Remove {count:L} torrent?"
@@ -466,7 +466,7 @@ msgstr[0] "移除 {count:L} 个 Torrents？"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this torrent's downloaded files?"
-msgstr "删除这 {count:L} 个种子下载的文件吗？"
+msgstr "删除这个种子下载的文件吗？"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this {count:L} torrent's downloaded files?"

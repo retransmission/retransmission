@@ -431,7 +431,7 @@ msgstr[0] "內容 - {torrent_count:L} 個 Torrents"
 
 #: ../gtk/Dialogs.cc:57
 msgid "Remove torrent?"
-msgstr "移除 {count:L} 個 torrents？"
+msgstr "移除 torrent？"
 
 #: ../gtk/Dialogs.cc:57
 msgid "Remove {count:L} torrent?"
@@ -440,7 +440,7 @@ msgstr[0] "移除 {count:L} 個 torrents？"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this torrent's downloaded files?"
-msgstr "刪除這些 {count:L} torrents 已下載的檔案？"
+msgstr "刪除這個 torrent 已下載的檔案？"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this {count:L} torrent's downloaded files?"
