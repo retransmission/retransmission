@@ -238,7 +238,6 @@ void RpcClient::send_embedded_request(tr_variant&& req, int64_t const id)
     // Runs inside this call for a sync method, or later on the libtransmission thread.
     // `gate` drops the reply if this client is destroyed first.
     tr_rpc_request_exec(session_, std::move(req), [this, gate = ui_gate_, id](tr_variant response) {
-        api_compat::convert_incoming_data(response);
         auto result = parse_response_data(response);
 
         // answer() drops the reply to a request that stop() already answered

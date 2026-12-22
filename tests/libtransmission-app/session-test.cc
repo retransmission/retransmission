@@ -620,6 +620,13 @@ protected:
     std::optional<std::optional<AddData>> resolved_;
 };
 
+TEST_F(AppSessionRpcTest, aTorrentNamedLikeAnRpcKeyKeepsItsName)
+{
+    session_.add_torrent(AddData{ "magnet:?xt=urn:btih:0000000000000000000000000000000000000001&dn=peer-limit" });
+    ASSERT_TRUE(loop_.pump_until([this] { return !session_.torrents().empty() && session_.torrents()[0].has_name(); }));
+    EXPECT_EQ("peer-limit", session_.torrents()[0].name());
+}
+
 TEST_F(AppSessionRpcTest, syncsCorePrefsToTheSessionOverRpc)
 {
     auto const new_limit = size_t{ 111 };
