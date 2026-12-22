@@ -65,7 +65,6 @@ target_sources(${LIBNAME}
         session.h
         startup-coordinator.cc
         startup-coordinator.h
-        sum.h
         toolkit.h
         torrent-actions.cc
         torrent-actions.h
