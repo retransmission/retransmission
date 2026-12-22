@@ -22,12 +22,6 @@ namespace tr::app
 namespace
 {
 
-// settings.json, with gaps filled from the app's defaults and then libtransmission's.
-[[nodiscard]] auto get_fallback_settings(std::string_view const config_dir)
-{
-    return tr_sessionLoadSettings(config_dir, tr::serializer::save(AppPrefs{}, SessionPrefs{}));
-}
-
 void remove_transient_keys(tr::Settings& settings)
 {
     for (auto const key : { TR_KEY_filter_text }) {
@@ -48,7 +42,7 @@ Prefs::Prefs(tr::Settings const& settings)
 }
 
 Prefs::Prefs(std::string_view const config_dir)
-    : Prefs{ get_fallback_settings(config_dir) }
+    : Prefs{ tr_sessionLoadSettings(config_dir) }
 {
 }
 
@@ -61,7 +55,7 @@ void Prefs::save(std::string_view const config_dir, std::optional<tr::Settings> 
     }
 
     // e.g. connected to a remote session, `settings` has no session settings yet
-    settings.merge(get_fallback_settings(config_dir));
+    settings.merge(tr_sessionLoadSettings(config_dir));
 
     remove_transient_keys(settings);
 

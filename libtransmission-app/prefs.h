@@ -267,14 +267,7 @@ public:
     template<typename T>
     bool set(tr_quark const key, T const& val)
     {
-        warn_if_unregistered(key);
-
-        auto const changed = tr::serializer::set(key, val, app_prefs_, session_prefs_);
-        if (changed) {
-            changed_(key);
-        }
-
-        return changed;
+        return set(key, tr::serializer::to_variant(val));
     }
 
     template<typename T>

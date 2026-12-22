@@ -209,7 +209,6 @@ public:
 
 private:
     void stage(tr_quark key, std::function<void()> commit_edit);
-    void commit(tr_quark key);
     void on_pref_changed(tr_quark key);
 
     Prefs& prefs_;
