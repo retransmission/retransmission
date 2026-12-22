@@ -480,4 +480,14 @@ size_t shared_string::pool_size()
     return total;
 }
 
+size_t detail::string_pool_bucket_count()
+{
+    size_t total = 0U;
+    for (auto& shard : string_pool::instance().shards) {
+        auto const lock = std::scoped_lock{ shard.mutex };
+        total += std::size(shard.buckets);
+    }
+    return total;
+}
+
 } // namespace tr

@@ -18,6 +18,10 @@ namespace tr
 namespace detail
 {
 struct string_pool_node;
+
+// How many hash buckets the pool has allocated.
+// Lets tests check that the pool gives its memory back.
+[[nodiscard]] size_t string_pool_bucket_count();
 } // namespace detail
 
 /**

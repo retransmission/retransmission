@@ -285,6 +285,7 @@ TEST_F(SharedStringTest, highChurnUniqueKeysDrainToBaseline)
     static auto constexpr StreamRounds = size_t{ 2'048U };
 
     auto const baseline = poolSize();
+    auto live_buckets = size_t{};
     auto buf = std::array<char, 64U>{};
 
     // Grow shards across multiple rehashes, verify deduplication while live,
@@ -297,6 +298,7 @@ TEST_F(SharedStringTest, highChurnUniqueKeysDrainToBaseline)
         }
 
         EXPECT_EQ(baseline + BurstSize, poolSize());
+        live_buckets = tr::detail::string_pool_bucket_count();
 
         for (size_t i = 0U; i < BurstSize; i += 257U) {
             auto const expected = formatKey(buf, "burst-unique-key-{:08d}", i);
@@ -308,6 +310,7 @@ TEST_F(SharedStringTest, highChurnUniqueKeysDrainToBaseline)
     }
 
     EXPECT_EQ(baseline, poolSize());
+    EXPECT_LT(tr::detail::string_pool_bucket_count(), live_buckets / 2U);
 
     // Stream one-shot unique keys that enter and immediately leave the pool.
     for (size_t i = 0U; i < StreamRounds; ++i) {
