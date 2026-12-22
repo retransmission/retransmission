@@ -267,15 +267,15 @@ TEST_F(InteropTest, comparesConfigDirsThatDoNotResolveAsSpelled)
     EXPECT_EQ(0, coordinator->delegate(Intent::Present, {}));
 }
 
-// A release too old to have ConfigDir() names no dir, and neither does one whose call went wrong.
-TEST_F(InteropTest, takesAnInstanceThatNamesNoConfigDir)
+// e.g. a stuck client on another config dir, which would add the torrents to the wrong session
+TEST_F(InteropTest, ignoresAnInstanceThatNamesNoConfigDir)
 {
     auto script = Script{};
     auto coordinator = make_coordinator(sandboxDir(), &script);
 
-    EXPECT_EQ(0, coordinator->delegate(Intent::AddTorrents, offering({ "alpha" })));
+    EXPECT_FALSE(coordinator->delegate(Intent::AddTorrents, offering({ "alpha" })).has_value());
 
-    EXPECT_EQ(std::vector<std::string>{ "alpha" }, script.adds);
+    EXPECT_TRUE(std::empty(script.adds));
 }
 
 // A refusal still takes the launch. Preventing a second window is the point of all this.
@@ -867,26 +867,9 @@ TEST_F(InteropTest, remotePresentWithoutATokenCallsPresentWindow)
     EXPECT_EQ(std::vector<std::string>{ "PresentWindow" }, wire.calls);
 }
 
-TEST_F(InteropTest, remotePresentOffersTheTokenFirst)
+TEST_F(InteropTest, remotePresentPassesOnTheToken)
 {
-    auto wire = ScriptedWire{};
-    EXPECT_EQ(interop::Reply::Yes, wire.present_window("launch-token"));
-    EXPECT_EQ(std::vector<std::string>{ "PresentWindowWithToken launch-token" }, wire.calls);
-}
-
-// A release from before the token method leaves it unanswered, and must still present.
-TEST_F(InteropTest, remotePresentFallsBackWhenTheTokenGoesUnanswered)
-{
-    auto wire = ScriptedWire{};
-    wire.bool_answers = { interop::Reply::Unanswered, interop::Reply::Yes };
-    EXPECT_EQ(interop::Reply::Yes, wire.present_window("launch-token"));
-    EXPECT_EQ((std::vector<std::string>{ "PresentWindowWithToken launch-token", "PresentWindow" }), wire.calls);
-}
-
-// A peer that answered the token call, or is gone, gets no second call.
-TEST_F(InteropTest, remotePresentTakesAnyOtherAnswerToTheToken)
-{
-    for (auto const answer : { interop::Reply::No, interop::Reply::Gone }) {
+    for (auto const answer : { interop::Reply::Yes, interop::Reply::No, interop::Reply::Gone, interop::Reply::Unanswered }) {
         auto wire = ScriptedWire{};
         wire.bool_answers = { answer };
         EXPECT_EQ(answer, wire.present_window("launch-token"));

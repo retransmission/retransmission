@@ -127,7 +127,7 @@ private:
     return wrap(unknown);
 }
 
-// Compatibility fallback for a client that predates config-specific monikers.
+// The client registered under the class id, where older launchers look, whichever config dir it serves.
 // GetActiveObject reads the ROT and never starts a registered LocalServer32.
 [[nodiscard]] std::unique_ptr<QAxObject> connectToLegacyClient()
 {
@@ -315,13 +315,7 @@ public:
             return {};
         }
 
-        // The moniker picks out this config dir. The class id knows nothing about dirs, so
-        // tr::interop::StartupCoordinator checks whatever it finds like any other candidate.
         auto client = connectToConfigClient(moniker_item_);
-        if (client == nullptr) {
-            client = connectToLegacyClient();
-        }
-
         return client != nullptr ? std::make_unique<ComInstance>(std::move(client)) : nullptr;
     }
 

@@ -72,13 +72,8 @@ std::string ThisProcess::description() const
 
 Reply RemoteInstance::present_window(std::string_view const activation_token)
 {
-    if (!std::empty(activation_token)) {
-        if (auto const reply = call_bool(MethodPresentWindowWithToken, activation_token); reply != Reply::Unanswered) {
-            return reply;
-        }
-    }
-
-    return call_bool(MethodPresentWindow, std::nullopt);
+    return std::empty(activation_token) ? call_bool(MethodPresentWindow, std::nullopt) :
+                                          call_bool(MethodPresentWindowWithToken, activation_token);
 }
 
 Reply RemoteInstance::add_metainfo(std::string_view const metainfo)

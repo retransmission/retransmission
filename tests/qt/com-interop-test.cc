@@ -3,6 +3,7 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -64,6 +65,19 @@ private:
     std::vector<std::string> adds_;
 };
 
+// the client an older launcher finds: it looks up the class id, not the config dir
+[[nodiscard]] std::unique_ptr<QAxObject> classIdClient()
+{
+    auto* unknown = static_cast<IUnknown*>(nullptr);
+    if (::GetActiveObject(QUuid{ QStringLiteral(TR_INTEROP_COM_CLASS_ID) }, nullptr, &unknown) != S_OK || unknown == nullptr) {
+        return {};
+    }
+
+    auto client = std::make_unique<QAxObject>(unknown);
+    unknown->Release();
+    return client;
+}
+
 // The COM transport answers one question. Is a Qt client already running, and if so,
 // how do I reach it? A transport that starts a client to answer
 // leaves a stray process holding a torrent the user cannot see.
@@ -124,24 +138,19 @@ private slots:
         QVERIFY(tr::interop::make_transport("C:/gone")->find_other_instance() == nullptr);
     }
 
-    // A client that predates config-specific monikers registers under the class id alone,
-    // so a launch reaches it whatever config dir it asked about. Which dir that client
-    // actually serves is tr::interop::StartupCoordinator's question, not the transport's.
-    static void falls_back_to_the_class_id_when_nobody_claims_this_config_dir()
+    static void finds_nobody_when_nobody_claims_this_config_dir()
     {
-        auto instance = FakeInstance{ "C:/legacy" };
-        auto publisher = tr::interop::make_transport("C:/legacy");
+        auto instance = FakeInstance{ "C:/claimed" };
+        auto publisher = tr::interop::make_transport("C:/claimed");
         publisher->publish(instance);
 
-        auto const found = tr::interop::make_transport("C:/unclaimed")->find_other_instance();
-        QVERIFY(found != nullptr);
-        QCOMPARE(found->config_dir(), std::string{ "C:/legacy" });
+        QVERIFY(tr::interop::make_transport("C:/unclaimed")->find_other_instance() == nullptr);
     }
 
     // If a second object registers under a class id that already has one, COM may return
     // either. The documentation promises nothing.
-    // So the second client does not register at all. The fallback then stays with whoever
-    // was there first, rather than with whichever one a given Windows hands back.
+    // So the second client does not register at all. An older launcher then reaches whoever
+    // was there first, rather than whichever one a given Windows hands back.
     static void leaves_the_class_id_with_the_first_client_to_take_it()
     {
         auto first_instance = FakeInstance{ "C:/first" };
@@ -153,9 +162,9 @@ private slots:
         auto second_publisher = tr::interop::make_transport("C:/second");
         second_publisher->publish(second_instance);
 
-        auto const found = tr::interop::make_transport("C:/neither")->find_other_instance();
-        QVERIFY(found != nullptr);
-        QCOMPARE(found->config_dir(), std::string{ "C:/first" });
+        auto const client = classIdClient();
+        QVERIFY(client != nullptr);
+        QCOMPARE(client->dynamicCall("ConfigDir()").toString(), QStringLiteral("C:/first"));
     }
 
     // An old launcher predates config monikers. GetActiveObject() with the shared class
@@ -167,15 +176,10 @@ private slots:
         auto publisher = tr::interop::make_transport("C:/old");
         publisher->publish(instance);
 
-        auto* unknown = static_cast<IUnknown*>(nullptr);
-        QVERIFY(::GetActiveObject(QUuid{ QStringLiteral(TR_INTEROP_COM_CLASS_ID) }, nullptr, &unknown) == S_OK);
-        QVERIFY(unknown != nullptr);
-
-        auto client = QAxObject{ unknown };
-        unknown->Release();
-
-        QVERIFY(client.dynamicCall("AddMetainfo(QString)", QStringLiteral("magnet:?xt=old")).toBool());
-        QVERIFY(client.dynamicCall("PresentWindow()").toBool());
+        auto const client = classIdClient();
+        QVERIFY(client != nullptr);
+        QVERIFY(client->dynamicCall("AddMetainfo(QString)", QStringLiteral("magnet:?xt=old")).toBool());
+        QVERIFY(client->dynamicCall("PresentWindow()").toBool());
         QVERIFY(instance.adds() == std::vector<std::string>{ "magnet:?xt=old" });
     }
 };
