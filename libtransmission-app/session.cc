@@ -1073,6 +1073,17 @@ bool Session::request_add(AddData add, AddPrompt const prompt, AddOptions option
     return true;
 }
 
+bool Session::request_add_key(std::string_view const key, AddPrompt const prompt, AddOptions options)
+{
+    auto add = AddData{ key };
+    if (add.type == AddData::Type::None) {
+        report_unrecognized_add(key);
+        return false;
+    }
+
+    return request_add(std::move(add), prompt, std::move(options));
+}
+
 void Session::resolve_add(
     AddData add,
     std::weak_ptr<void const> wanted,

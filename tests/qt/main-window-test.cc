@@ -3,6 +3,7 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <cstddef> // size_t
 #include <ctime>
 #include <memory>
 #include <string>
@@ -13,13 +14,19 @@
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QCloseEvent>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QLabel>
 #include <QMessageBox>
+#include <QMimeData>
+#include <QPoint>
+#include <QPointF>
 #include <QPointer>
 #include <QSystemTrayIcon>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QUrl>
 #include <QWidget>
 
 #include <libtransmission/quark.h>
@@ -60,6 +67,7 @@ private slots:
     void aRemoveGoesToTheTorrentsThePromptAskedAbout();
     void theDetailsDialogEmptiesWhenTheSessionStops();
     void theTrayIconSaysWhatTheCloseIsWaitingFor();
+    void aDroppedFileThatIsGoneIsReported();
 
 private:
     // Built per test so neither one inherits the other's window state.
@@ -340,6 +348,31 @@ void MainWindowTest::theTrayIconSaysWhatTheCloseIsWaitingFor()
 
     client->window.setClosingStatus(Status{});
     QCOMPARE(client->window.trayIcon().toolTip(), QStringLiteral("Shutting down…"));
+}
+
+void MainWindowTest::aDroppedFileThatIsGoneIsReported()
+{
+    auto client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+
+    auto failed = std::vector<std::string>{};
+    auto const tag = client->session.torrent_add_report.connect_scoped([&failed](tr::app::Session::AddReport const& report) {
+        for (auto const& failure : report.failed) {
+            failed.push_back(failure.name);
+        }
+    });
+
+    auto const path = client->dir.filePath(QStringLiteral("gone.torrent"));
+    auto mime = QMimeData{};
+    mime.setUrls({ QUrl::fromLocalFile(path) });
+    auto enter = QDragEnterEvent{ QPoint{}, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier };
+    QApplication::sendEvent(&client->window, &enter);
+    QVERIFY(enter.isAccepted());
+    auto drop = QDropEvent{ QPointF{}, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier };
+    QApplication::sendEvent(&client->window, &drop);
+
+    QTRY_COMPARE(std::size(failed), size_t{ 1U });
+    QCOMPARE(QString::fromStdString(failed.front()), path);
 }
 
 } // namespace

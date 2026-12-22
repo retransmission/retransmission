@@ -238,7 +238,7 @@ void TorrentFileChooserDialog::onOpenDialogResponse(int response, tr::app::Sessi
         tr::app::remember_open_dialog_dir(prefs_, files.front()->get_path());
 
         for (auto const& file : files) {
-            core.request_add(tr::app::AddData{ gtr_add_key(file) }, prompt);
+            core.request_add_key(gtr_add_key(file), prompt);
         }
     }
 }

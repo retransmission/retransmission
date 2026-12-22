@@ -247,7 +247,9 @@ Application::Application(
     }
 
     for (QString const& filename : filenames) {
-        addTorrent(tr::app::AddData{ filename.toStdString() });
+        if (session_->request_add_key(filename.toStdString())) {
+            raise();
+        }
     }
 
 #ifdef QT_DBUS_LIB
