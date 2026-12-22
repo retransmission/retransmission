@@ -104,8 +104,7 @@ void OptionsDialog::Impl::addResponseCB(int const response)
 
 void OptionsDialog::Impl::on_prompt_changed()
 {
-    // a dropped source
-    if (prompt_.add().type == tr::app::AddData::Type::None) {
+    if (prompt_.should_clear_source_field()) {
         source_chooser_->set_filename({});
     }
 

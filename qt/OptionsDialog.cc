@@ -119,8 +119,7 @@ OptionsDialog::OptionsDialog(
 
 void OptionsDialog::reload()
 {
-    // a dropped source
-    if (prompt_.add().type == tr::app::AddData::Type::None) {
+    if (prompt_.should_clear_source_field()) {
         clearSource();
     }
 

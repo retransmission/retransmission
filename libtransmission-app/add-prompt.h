@@ -68,6 +68,12 @@ public:
     // typed but not yet named as the source; changes only `can_accept()`, so fires nothing
     void edit_source(std::string_view text);
 
+    // whether the source field's text is stale: there is no source, and the user isn't typing one
+    [[nodiscard]] constexpr bool should_clear_source_field() const noexcept
+    {
+        return add_.type == AddData::Type::None && !typed_;
+    }
+
     // Unless `key` names the current source, `add()` becomes it at once and again once readied
     // (a URL when its fetch ends), and `changed` fires each time.
     void set_source(std::string_view key);
