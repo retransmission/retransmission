@@ -34,6 +34,8 @@
 namespace tr::app
 {
 
+using tr::serializer::Field;
+
 class Prefs;
 
 // One entry of a torrent's `files` and `file_stats` lists.
@@ -49,9 +51,6 @@ struct TorrentFile {
     {
         return { have, size };
     }
-
-    template<auto MemberPtr>
-    using Field = tr::serializer::Field<MemberPtr>;
 
     static constexpr auto Fields = std::make_tuple(
         Field<&TorrentFile::have>{ TR_KEY_bytes_completed },
@@ -74,9 +73,6 @@ struct Peer {
     uint16_t port = 0;
     bool is_encrypted = false;
 
-    template<auto MemberPtr>
-    using Field = tr::serializer::Field<MemberPtr>;
-
     static constexpr auto Fields = std::make_tuple(
         Field<&Peer::active_reqs_to_client>{ TR_KEY_active_reqs_to_client },
         Field<&Peer::active_reqs_to_peer>{ TR_KEY_active_reqs_to_peer },
@@ -96,9 +92,6 @@ struct Tracker {
     // pooled: many torrents share a tracker
     tr::shared_string announce;
     tr::shared_string sitename; // empty from sessions older than 4.0; `Torrent::sitenames()` derives it
-
-    template<auto MemberPtr>
-    using Field = tr::serializer::Field<MemberPtr>;
 
     static constexpr auto Fields = std::make_tuple(
         Field<&Tracker::announce>{ TR_KEY_announce },
@@ -135,9 +128,6 @@ struct TrackerStat {
     bool last_scrape_succeeded = false;
     bool sitename_is_derived = false; // from `announce`; set by Torrent, not by the session
 
-    template<auto MemberPtr>
-    using Field = tr::serializer::Field<MemberPtr>;
-
     static constexpr auto Fields = std::make_tuple(
         Field<&TrackerStat::announce>{ TR_KEY_announce },
         Field<&TrackerStat::announce_state>{ TR_KEY_announce_state },
@@ -170,9 +160,6 @@ struct Webseed {
     std::string url;
     tr::Values::Speed download_speed; // TR_KEY_download_bytes_per_second
     bool is_downloading = false;
-
-    template<auto MemberPtr>
-    using Field = tr::serializer::Field<MemberPtr>;
 
     static constexpr auto Fields = std::make_tuple(
         Field<&Webseed::download_speed>{ TR_KEY_download_bytes_per_second },
@@ -938,9 +925,6 @@ private:
 
 public:
     // two keys may feed one member; see `fields()`
-    template<auto MemberPtr>
-    using Field = tr::serializer::Field<MemberPtr>;
-
     static constexpr auto Fields = std::make_tuple(
         Field<&Torrent::activity_date_>{ TR_KEY_activity_date },
         Field<&Torrent::added_date_>{ TR_KEY_added_date },
