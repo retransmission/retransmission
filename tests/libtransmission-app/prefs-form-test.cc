@@ -392,7 +392,7 @@ TEST_F(AppPrefsFormTest, seedLimitsOfferTheSharedRangesAndSteps)
 {
     auto const& ratio = PrefsForm::control(TR_KEY_seed_ratio_limit).number;
     EXPECT_DOUBLE_EQ(SeedRatioLimitRange.max, ratio.max);
-    EXPECT_DOUBLE_EQ(SeedRatioLimitStep, ratio.step);
+    EXPECT_DOUBLE_EQ(SeedRatioLimitRange.step, ratio.step);
     EXPECT_EQ(2, ratio.decimals);
 
     auto const& idle = PrefsForm::control(TR_KEY_idle_seeding_limit).number;
@@ -637,8 +637,7 @@ TEST(AppScheduleTimeTest, parsesAClockTime)
 TEST(AppScheduleTimeTest, everyTimeReadsBackAsItself)
 {
     for (
-        auto minutes = static_cast<int>(ScheduleTimeNumber.min); minutes <= static_cast<int>(ScheduleTimeNumber.max);
-        ++minutes) {
+        auto minutes = static_cast<int>(ScheduleTimeRange.min); minutes <= static_cast<int>(ScheduleTimeRange.max); ++minutes) {
         EXPECT_EQ(minutes, parse_schedule_time(schedule_time_text(minutes)));
     }
 }
