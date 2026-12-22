@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
 #include <functional>
 #include <future>
 #include <initializer_list>
@@ -387,6 +388,45 @@ TEST_F(SessionTest, loadSettingsHonorsAppDefaults)
     flag = settings.value_if<bool>(TR_KEY_peer_port_random_on_start);
     ASSERT_TRUE(flag);
     EXPECT_FALSE(*flag);
+}
+
+TEST_F(SessionTest, keepsACopyOfASettingsFileItCanNotParse)
+{
+    auto const config_dir = fmt::format("{:s}/bad-settings", sandboxDir());
+    auto const filename = tr_sessionGetSettingsFilename(config_dir);
+    auto const copy = fmt::format("{:s}.bad", filename);
+    auto const contents_of = [](std::string_view const path) {
+        auto contents = std::vector<char>{};
+        EXPECT_TRUE(tr_file_read(path, contents)) << path;
+        return std::string{ std::data(contents), std::size(contents) };
+    };
+
+    // no copy of a file that is missing, or that parses
+    EXPECT_FALSE(std::empty(tr_sessionLoadSettings(config_dir)));
+    createFileWithContents(filename, R"({ "rpc_enabled": true })"sv);
+    EXPECT_FALSE(std::empty(tr_sessionLoadSettings(config_dir)));
+    EXPECT_FALSE(tr_sys_path_exists(copy));
+
+    // no comma after `true`, then no object
+    for (auto const contents : { R"({ "rpc_enabled": true "rpc_port": 1234 })"sv, R"([ "rpc_enabled" ])"sv }) {
+        createFileWithContents(filename, contents);
+        EXPECT_FALSE(tr_sessionLoadSettings(config_dir).value_if<bool>(TR_KEY_rpc_enabled).value_or(true));
+        EXPECT_EQ(contents, contents_of(copy));
+#ifndef _WIN32
+        // it may hold a plaintext RPC password
+        using std::filesystem::perms;
+        EXPECT_EQ(perms::owner_read | perms::owner_write, std::filesystem::status(copy).permissions());
+        std::filesystem::permissions(copy, perms::others_read, std::filesystem::perm_options::add);
+#endif
+        EXPECT_EQ(contents, contents_of(filename));
+    }
+
+    // edited while the session ran, so nothing has loaded it before the save replaces it
+    static auto constexpr Edited = R"({ "rpc_enabled": )"sv;
+    createFileWithContents(tr_sessionGetSettingsFilename(sandboxDir()), Edited);
+    tr_sessionSaveSettings(session_, sandboxDir(), {});
+    EXPECT_EQ(Edited, contents_of(fmt::format("{:s}.bad", tr_sessionGetSettingsFilename(sandboxDir()))));
+    EXPECT_NE(Edited, contents_of(tr_sessionGetSettingsFilename(sandboxDir())));
 }
 
 TEST_F(SessionTest, honorsSettings)

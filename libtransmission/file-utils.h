@@ -69,12 +69,21 @@ enum class tr_file_moved : uint8_t { Renamed, Copied };
 // so cleanup can recognize one that an interrupted copy left behind.
 inline constexpr auto TrFileCopyPrefix = std::string_view{ ".tr-copy-" };
 
-bool tr_file_save(std::string_view filename, std::string_view contents, tr_error* error = nullptr);
+// `permissions`, less the umask, are the file's, even if it replaces one that had others. Windows ignores them.
+bool tr_file_save(
+    std::string_view filename,
+    std::string_view contents,
+    tr_error* error = nullptr,
+    unsigned int permissions = 0666U);
 
 template<typename ContiguousRange>
-constexpr auto tr_file_save(std::string_view filename, ContiguousRange const& x, tr_error* error = nullptr)
+constexpr auto tr_file_save(
+    std::string_view filename,
+    ContiguousRange const& x,
+    tr_error* error = nullptr,
+    unsigned int permissions = 0666U)
 {
-    return tr_file_save(filename, std::string_view{ std::data(x), std::size(x) }, error);
+    return tr_file_save(filename, std::string_view{ std::data(x), std::size(x) }, error, permissions);
 }
 
 namespace tr::detail

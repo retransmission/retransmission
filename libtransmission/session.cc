@@ -487,9 +487,45 @@ std::string tr_sessionGetSettingsFilename(std::string_view const config_dir)
     return fmt::format("{:s}/settings.json"sv, config_dir);
 }
 
+namespace
+{
+// What the settings file holds. A later save replaces a file that can't be parsed,
+// e.g. after a typo in a hand edit, so this keeps a copy of it.
+[[nodiscard]] tr::Settings load_settings_file(std::string_view const config_dir)
+{
+    auto const filename = tr_sessionGetSettingsFilename(config_dir);
+    auto error = tr_error{};
+    auto settings = tr::settings::load(filename, &error);
+
+    if (auto contents = std::vector<char>{}; error && tr_file_read(filename, contents)) {
+        auto const copy = fmt::format("{:s}.bad", filename);
+        tr_logAddError(
+            fmt::format(
+                "Couldn't parse '{path}': {error} ({error_code})",
+                fmt::arg("path", filename),
+                fmt::arg("error", error.message()),
+                fmt::arg("error_code", error.code())));
+
+        error = {};
+        if (tr_file_save(copy, contents, &error, 0600U)) { // may hold a plaintext RPC password
+            tr_logAddWarn(fmt::format("Copied '{path}' to '{copy}'", fmt::arg("path", filename), fmt::arg("copy", copy)));
+        } else {
+            tr_logAddError(
+                fmt::format(
+                    "Couldn't save '{path}': {error} ({error_code})",
+                    fmt::arg("path", copy),
+                    fmt::arg("error", error.message()),
+                    fmt::arg("error_code", error.code())));
+        }
+    }
+
+    return settings;
+}
+} // namespace
+
 tr::Settings tr_sessionLoadSettings(std::string_view const config_dir, tr::Settings const& app_defaults)
 {
-    auto settings = tr::settings::load(tr_sessionGetSettingsFilename(config_dir)); // file vals
+    auto settings = load_settings_file(config_dir); // file vals
     settings.merge(app_defaults); // fallbacks from app defaults
     settings.merge(tr_sessionGetDefaultSettings()); // fallbacks from defaults
     return settings;
@@ -504,7 +540,7 @@ void tr_sessionSaveSettings(tr_session* session, std::string_view const config_d
     auto const filename = tr_sessionGetSettingsFilename(config_dir);
     auto settings = tr_sessionGetSettings(session); // live vals
     settings.merge(app_settings); // user-provided vals
-    settings.merge(tr::settings::load(filename)); // fallbacks from pre-existing file
+    settings.merge(load_settings_file(config_dir)); // fallbacks from pre-existing file
     settings.merge(tr_sessionGetDefaultSettings()); // fallbacks from defaults
     tr::settings::save(filename, settings);
 }
