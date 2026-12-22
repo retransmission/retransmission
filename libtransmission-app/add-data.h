@@ -43,7 +43,8 @@ struct AddData {
     // one add per trimmed line, e.g. of dropped or pasted text; lines it can't classify are left out
     [[nodiscard]] static std::vector<AddData> from_text(std::string_view text);
 
-    // the primary selection's text if it names an add, else the clipboard's; trimmed
+    // The primary selection's text if it names an add, else the clipboard's; trimmed.
+    // A path names one only if it is a readable torrent file's.
     [[nodiscard]] static AddData from_clipboard(std::string_view selection, std::string_view clipboard);
 
     [[nodiscard]] std::string readable_name() const;

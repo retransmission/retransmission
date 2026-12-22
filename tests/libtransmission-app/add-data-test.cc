@@ -200,6 +200,11 @@ TEST_F(AddDataTest, fromClipboardPrefersTheSelectionIfItNamesAnAdd)
 
     EXPECT_EQ(Type::None, AddData::from_clipboard("some selected words"sv, "hello"sv).type);
     EXPECT_EQ(Type::None, AddData::from_clipboard({}, {}).type);
+
+    // a path that isn't a torrent's
+    EXPECT_EQ(Type::Url, AddData::from_clipboard(sandbox_dir(), copied).type);
+    EXPECT_EQ(Type::None, AddData::from_clipboard({}, sandbox_dir()).type);
+    EXPECT_EQ(Type::File, AddData::from_clipboard(save("ok.torrent"sv, minimal_torrent()), copied).type);
 }
 
 TEST_F(AddDataTest, openDialogStartsWhereItWasLastUsedIfThatStillExists)
