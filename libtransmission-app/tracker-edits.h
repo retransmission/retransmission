@@ -51,8 +51,7 @@ struct TrackerRef {
     std::string announce;
 };
 
-// Sessions older than 4.0 report only `tracker_stats()`, and ignore a `tracker_list` set.
-// A torrent with no trackers passes on any session: its list is empty either way.
+// Sessions older than 4.0 don't report `tracker_list`, and ignore a set of it.
 [[nodiscard]] bool can_edit_trackers(Torrent const& torrent);
 
 // Each URL in `text`, as `tr_announce_list::parse()` takes it, gets a tier of its own after the torrent's
@@ -72,7 +71,7 @@ struct TrackerActions {
     Torrent const* edit = nullptr;
 
     bool add = false; // a shown torrent `can_edit_trackers()`
-    bool remove = false; // a selected tracker's torrent `can_edit_trackers()`
+    bool remove = false; // a selected tracker is in its torrent's list, i.e. not a session default tracker
 
     [[nodiscard]] bool operator==(TrackerActions const&) const noexcept = default;
 };

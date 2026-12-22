@@ -725,9 +725,15 @@ public:
     }
 
     // the announce list in `tracker_list` format: one URL per line, tiers separated by blank lines
-    [[nodiscard]] constexpr auto const& tracker_list() const noexcept
+    [[nodiscard]] tr::shared_string tracker_list() const noexcept
     {
-        return tracker_list_;
+        return tracker_list_.value_or(tr::shared_string{});
+    }
+
+    // false until a row carries `tracker_list`, which sessions older than 4.0 never send
+    [[nodiscard]] constexpr bool has_tracker_list() const noexcept
+    {
+        return tracker_list_.has_value();
     }
 
     // the distinct sitenames of `tracker_stats()`, sorted
@@ -858,7 +864,7 @@ private:
     tr::shared_string download_dir_;
     tr::shared_string error_string_;
     tr::shared_string primary_mime_type_;
-    tr::shared_string tracker_list_;
+    std::optional<tr::shared_string> tracker_list_;
 
     tr_sha1_digest_t hash_ = {};
 

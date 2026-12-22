@@ -335,6 +335,23 @@ TEST_F(AppTrackerEditsTest, aTorrentWhoseListIsNotReportedGetsNoSet)
     EXPECT_TRUE(std::empty(tr::app::plan_tracker_remove(session_.torrents(), refs)));
 }
 
+// `tracker_stats` also lists the session's `default_trackers`, which aren't the torrent's to edit.
+TEST_F(AppTrackerEditsTest, defaultTrackersCannotBeRemoved)
+{
+    auto const selected = std::vector<TrackerRef>{ { .torrent_id = 1, .announce = std::string{ D } } };
+    add_torrent(1, A);
+    update(make_row(1, kv(TR_KEY_tracker_stats, make_list(make_tracker(A), make_tracker(D, {}, 1)))));
+    EXPECT_FALSE(tr::app::tracker_actions(shown({ 1 }), selected, false).remove);
+
+    // a torrent with no trackers of its own can get some
+    add_torrent(1, ""sv);
+    update(make_row(1, kv(TR_KEY_tracker_stats, make_list(make_tracker(D)))));
+    auto const actions = tr::app::tracker_actions(shown({ 1 }), selected, false);
+    EXPECT_TRUE(actions.add);
+    EXPECT_EQ(find(1), actions.edit);
+    EXPECT_FALSE(actions.remove);
+}
+
 // A set replaces the whole list, so a list this client can't read is left alone.
 TEST_F(AppTrackerEditsTest, aListThisClientCannotReadIsNotEdited)
 {
