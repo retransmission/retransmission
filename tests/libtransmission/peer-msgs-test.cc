@@ -318,7 +318,10 @@ protected:
         ASSERT_NE(nullptr, tor_);
         ASSERT_FALSE(tor_->has_piece(0U));
         tr_torrentStart(tor_);
-        ASSERT_TRUE(waitForInSessionThread([this] { return tor_->is_running(); }, 2000));
+        // The torrent drops any block that arrives before the start has found its files.
+        ASSERT_TRUE(waitForInSessionThread(
+            [this] { return tor_->is_running() && !session_->local_data.admin_op_pending(tor_->id()); },
+            5000));
 
         io_ = makeIo();
         ASSERT_TRUE(io_);
@@ -917,6 +920,16 @@ TEST_F(PeerMsgsPieceTest, blockSplitAcrossTwoMessages)
 
     ASSERT_NO_FATAL_FAILURE(send(wire, SmallChunk));
     EXPECT_TRUE(waitForPiece0());
+}
+
+// Both messages arrive in one read, so no later read makes up for a missed one.
+TEST_F(PeerMsgsPieceTest, messageAfterPartialBlockIsReadAtOnce)
+{
+    ASSERT_NO_FATAL_FAILURE(connect(false));
+    ASSERT_FALSE(blockingRunInSessionThread([this] { return msgs_->peer_is_interested(); }));
+
+    ASSERT_NO_FATAL_FAILURE(send(pieceMessage(0U, 0U, 1U) + makeMessage(2U, {}))); // Interested
+    EXPECT_TRUE(waitForInSessionThread([this] { return msgs_->peer_is_interested(); }, 5000));
 }
 
 // The first read ends inside a Piece message's <index><begin> header.
