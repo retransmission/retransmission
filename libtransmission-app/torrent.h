@@ -360,11 +360,6 @@ public:
         return is_folder_ || file_count_ > 1U;
     }
 
-    [[nodiscard]] static consteval TorrentFieldSet is_folder_fields() noexcept
-    {
-        return fields<TR_KEY_file_count, TR_KEY_is_folder>();
-    }
-
     [[nodiscard]] constexpr bool is_private() const noexcept
     {
         return is_private_;
@@ -425,19 +420,9 @@ public:
         return have_unchecked_;
     }
 
-    [[nodiscard]] static consteval TorrentFieldSet have_total_fields() noexcept
-    {
-        return fields<TR_KEY_have_valid, TR_KEY_have_unchecked>();
-    }
-
     [[nodiscard]] constexpr auto have_total() const noexcept
     {
         return have_valid_ + have_unchecked_;
-    }
-
-    [[nodiscard]] static consteval TorrentFieldSet is_seed_fields() noexcept
-    {
-        return fields<TR_KEY_have_valid, TR_KEY_total_size>();
     }
 
     // true iff every piece is present, not just the wanted ones
@@ -449,11 +434,6 @@ public:
     [[nodiscard]] constexpr auto desired_available() const noexcept
     {
         return desired_available_;
-    }
-
-    [[nodiscard]] static consteval TorrentFieldSet size_done_fields() noexcept
-    {
-        return fields<TR_KEY_left_until_done, TR_KEY_size_when_done>();
     }
 
     // everything on disk, wanted or not: `size_when_done` counts held unwanted data too
@@ -502,14 +482,14 @@ public:
 
     [[nodiscard]] static consteval TorrentFieldSet percent_complete_fields() noexcept
     {
-        return metadata_percent_complete_fields() | have_total_fields() | fields<TR_KEY_total_size>();
+        return metadata_percent_complete_fields() | fields<TR_KEY_have_unchecked, TR_KEY_have_valid, TR_KEY_total_size>();
     }
 
     [[nodiscard]] Percent percent_complete() const noexcept;
 
     [[nodiscard]] static consteval TorrentFieldSet percent_done_fields() noexcept
     {
-        return metadata_percent_complete_fields() | size_done_fields();
+        return metadata_percent_complete_fields() | fields<TR_KEY_left_until_done, TR_KEY_size_when_done>();
     }
 
     [[nodiscard]] Percent percent_done() const noexcept;
