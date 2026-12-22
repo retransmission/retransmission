@@ -318,7 +318,10 @@ protected:
         ASSERT_NE(nullptr, tor_);
         ASSERT_FALSE(tor_->has_piece(0U));
         tr_torrentStart(tor_);
-        ASSERT_TRUE(waitForInSessionThread([this] { return tor_->is_running(); }, 2000));
+        // The torrent drops any block that arrives before the start has found its files.
+        ASSERT_TRUE(waitForInSessionThread(
+            [this] { return tor_->is_running() && !session_->local_data.admin_op_pending(tor_->id()); },
+            5000));
 
         io_ = makeIo();
         ASSERT_TRUE(io_);
