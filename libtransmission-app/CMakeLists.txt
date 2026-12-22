@@ -1,6 +1,3 @@
-include(CheckLibraryExists)
-include(CheckSymbolExists)
-
 set(LIBNAME ${TR_NAME}-app)
 
 add_library(${LIBNAME} STATIC)
