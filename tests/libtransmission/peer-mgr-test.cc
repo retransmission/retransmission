@@ -797,6 +797,25 @@ TEST_F(PeerMgrTcpTest, handshakeWithoutUploadOnlyOverridesAnOlderHint)
     EXPECT_TRUE(waitForUnchoke(download));
 }
 
+TEST_F(PeerMgrTcpTest, interestedPeerIsNoLongerARememberedSeed)
+{
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    auto const [listener, address] = listenOnLoopback();
+    dialPeer(download, address);
+    auto const info = tr::detail::tr_peerMgrKnownPeer(download, address);
+    blockingRunInSessionThread([&info] { info->set_seed(); });
+    auto const remote = answerDial(download, listener);
+
+    // says nothing about its pieces, so it may still be a seed
+    sendFromPeer(remote, makeLtepHandshake("d1:v4:TESTe"sv));
+    EXPECT_TRUE(waitForInSessionThread([&info] { return info->upload_only_hint().has_value(); }, MaxWaitMsec));
+    EXPECT_TRUE(blockingRunInSessionThread([&info] { return info->is_upload_only(); }));
+
+    // a peer that has no pieces may skip its bitfield
+    sendFromPeer(remote, Interested);
+    EXPECT_TRUE(waitForUnchoke(download));
+}
+
 TEST_F(PeerMgrTest, peerThatIsNoLongerUploadOnlyIsUnchoked)
 {
     auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
