@@ -37,6 +37,7 @@
 #include "libtransmission/quark.h"
 #include "libtransmission/serializer.h"
 #include "libtransmission/session-id.h"
+#include "libtransmission/string-utils.h"
 #include "libtransmission/timer.h"
 #include "libtransmission/torrent-builder.h"
 #include "libtransmission/torrent-metainfo.h"
@@ -989,29 +990,13 @@ void Session::rename_torrent_path(Ids ids, std::string old_path, std::string new
 namespace
 {
 
-// no toolkit's collation is at hand here, so only ASCII case is ignored
-[[nodiscard]] bool name_precedes(std::string_view const a, std::string_view const b) noexcept
-{
-    static auto constexpr Fold = [](char const ch) constexpr noexcept {
-        return static_cast<unsigned char>(ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a' : ch);
-    };
-
-    return std::ranges::lexicographical_compare(a, b, {}, Fold, Fold);
-}
-
 template<typename Entry>
 void sort_and_dedupe(std::vector<Entry>& entries)
 {
-    std::ranges::sort(entries, [](Entry const& a, Entry const& b) {
-        if (name_precedes(a.name, b.name)) {
-            return true;
-        }
-
-        if (name_precedes(b.name, a.name)) {
-            return false;
-        }
-
-        return a < b; // so that equal entries meet
+    // No toolkit's collation is at hand here, so only ASCII case is ignored.
+    // The whole entry breaks ties, so that equal ones meet.
+    std::ranges::sort(entries, {}, [](Entry const& entry) {
+        return std::pair<std::string, Entry const&>{ tr_strlower(entry.name), entry };
     });
 
     auto const repeats = std::ranges::unique(entries);
