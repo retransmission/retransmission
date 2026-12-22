@@ -337,8 +337,6 @@ void tr_sessionSetRPCUsername(tr_session* session, std::string_view username);
 [[nodiscard]] bool tr_sessionIsRPCPasswordEnabled(tr_session const* session);
 void tr_sessionSetRPCPasswordEnabled(tr_session* session, bool is_enabled);
 
-void tr_sessionSetDefaultTrackers(tr_session* session, std::string_view trackers);
-
 /**
  * Register to be notified whenever something is changed via RPC,
  * such as a torrent being added, removed, started, stopped, etc.

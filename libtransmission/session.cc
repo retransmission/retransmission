@@ -1828,13 +1828,6 @@ void tr_session::setDefaultTrackers(std::string_view trackers)
     }
 }
 
-void tr_sessionSetDefaultTrackers(tr_session* session, std::string_view const trackers)
-{
-    TR_ASSERT(session != nullptr);
-
-    session->setDefaultTrackers(trackers);
-}
-
 // ---
 
 tr_bandwidth& tr_session::getBandwidthGroup(std::string_view name)
