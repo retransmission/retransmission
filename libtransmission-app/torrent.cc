@@ -112,12 +112,12 @@ void Torrent::finish_update(TorrentFieldSet& changed)
         for (size_t i = 0, n = std::size(files_); i < n; ++i) {
             files_[i].index = i;
         }
+    }
 
-        // sessions older than 4.0 send no `file_count`, so the files stand in once fetched
-        if (std::size(files_) > file_count_) {
-            file_count_ = static_cast<tr_file_index_t>(std::size(files_));
-            changed |= fields<TR_KEY_file_count>();
-        }
+    // sessions older than 4.0 send no `file_count`, or 0, so the files stand in once fetched
+    if (std::size(files_) > file_count_) {
+        file_count_ = static_cast<tr_file_index_t>(std::size(files_));
+        changed |= fields<TR_KEY_file_count>();
     }
 
     if ((changed & fields<TR_KEY_tracker_stats>()).any()) {

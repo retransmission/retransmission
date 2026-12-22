@@ -312,7 +312,7 @@ TEST_F(AppTorrentTest, severalFilesMakeAFolder)
     EXPECT_TRUE(tor.is_folder());
 }
 
-// sessions older than 4.0 send no `file_count`
+// sessions older than 4.0 send no `file_count`, or 0
 TEST_F(AppTorrentTest, fileCountFallsBackToTheFiles)
 {
     auto tor = Torrent{ prefs_, 1 };
@@ -325,6 +325,9 @@ TEST_F(AppTorrentTest, fileCountFallsBackToTheFiles)
     changed = tor.update(
         make_row(TR_KEY_file_stats, make_list(make_file_stat(5, TR_PRI_NORMAL, true), make_file_stat(0, TR_PRI_NORMAL, true))));
     EXPECT_EQ(changed, Torrent::fields<TR_KEY_files>());
+
+    tor.update(make_row(TR_KEY_file_count, tr_variant{ 0 }));
+    EXPECT_EQ(tor.file_count(), 2U);
 }
 
 TEST_F(AppTorrentTest, sizeDoneClampsLeftToSizeWhenDone)
