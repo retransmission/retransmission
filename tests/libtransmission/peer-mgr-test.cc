@@ -29,8 +29,10 @@
 
 #include <libtransmission/transmission.h>
 
+#include <libtransmission/block-data.h>
 #include <libtransmission/crypto-utils.h>
 #include <libtransmission/error.h>
+#include <libtransmission/local-data.h>
 #include <libtransmission/net.h>
 #include <libtransmission/peer-mgr.h>
 #include <libtransmission/peer-socket-tcp.h>
@@ -278,6 +280,17 @@ protected:
         auto const file = tr_file_index_t{};
         tr_torrentSetFileDLs(tor, { &file, 1U }, wanted);
         EXPECT_TRUE(waitForInSessionThread([tor, wanted] { return tor->is_done() != wanted; }, MaxWaitMsec));
+    }
+
+    // Stores a block of `tor` whose every byte is `value`, as if a peer had sent it.
+    void saveBlock(tr_torrent* const tor, tr_block_index_t const block, uint8_t const value)
+    {
+        blockingRunInSessionThread([tor, block, value] {
+            auto data = std::make_unique<tr::LocalData::BlockData>();
+            data->resize(tor->block_size(block));
+            std::ranges::fill(*data, value);
+            tor->save_block(block, std::move(data));
+        });
     }
 
     // Has a peer that has no pieces connect to `tor`. Returns the peer's end of the connection.
@@ -1015,6 +1028,111 @@ TEST_F(PeerMgrTest, requestsForALostPieceEndOnce)
         sendFromPeer(remote, Have0);
         EXPECT_TRUE(waitForReceived(remote, received, makeRequest(0U)));
     }
+}
+
+TEST_F(PeerMgrTest, onlyThePeerThatAskedIsToldOfAFailedRead)
+{
+    auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
+    auto const asks = connectPeer(seed, true);
+    auto const waits = connectPeer(seed, true);
+    auto const unsupported = connectPeer(seed, true); // doesn't take lt_donthave
+    sendFromPeer(asks, makeLtepHandshake("d1:md11:lt_donthavei7eee"sv) + std::string{ Interested });
+    sendFromPeer(waits, makeLtepHandshake("d1:md11:lt_donthavei7eee"sv) + std::string{ Interested });
+    sendFromPeer(unsupported, makeLtepHandshake("d1:v4:TESTe"sv) + std::string{ Interested });
+    auto received = std::string{};
+    EXPECT_TRUE(waitForReceived(asks, received, Unchoke));
+    auto received_by_waiting = std::string{};
+    EXPECT_TRUE(waitForReceived(waits, received_by_waiting, Unchoke));
+    auto received_by_unsupported = std::string{};
+    EXPECT_TRUE(waitForReceived(unsupported, received_by_unsupported, Unchoke));
+
+    // the file is cut short
+    auto const path = tr_pathbuf{ tr_sessionGetDownloadDir(session_), "/seed"sv };
+    createFileWithContents(path, ""sv);
+
+    // the reject comes last, so that the peer doesn't ask again
+    auto const dont_have = makeLtepMessage(7U, Piece0);
+    auto const reject = makeRequest(0U, true);
+    received.clear();
+    sendFromPeer(asks, makeRequest(0U));
+    EXPECT_TRUE(waitForReceived(asks, received, dont_have + reject));
+
+    received_by_unsupported.clear();
+    sendFromPeer(unsupported, makeRequest(0U));
+    EXPECT_TRUE(waitForReceived(unsupported, received_by_unsupported, reject));
+    EXPECT_FALSE(received_by_unsupported.contains("\0\0\0\6\24"sv));
+
+    // It was told that the piece is gone, so that holds even if the file comes back.
+    createFileWithContents(path, std::string(TrBlockSize, '\0'));
+    received.clear();
+    sendFromPeer(asks, makeRequest(0U));
+    EXPECT_TRUE(waitForReceived(asks, received, reject));
+    EXPECT_FALSE(received.contains(dont_have));
+
+    // the peer that wasn't told can still have it
+    receiveAtPeer(waits, received_by_waiting);
+    EXPECT_FALSE(received_by_waiting.contains(dont_have));
+    sendFromPeer(waits, makeRequest(0U));
+    EXPECT_TRUE(waitForReceived(waits, received_by_waiting, "\0\0\100\11\7"sv)); // Piece
+}
+
+TEST_F(PeerMgrTest, peersAreToldOfAPieceThatItsNeighborTookBack)
+{
+    // The middle block ends piece 0 and starts piece 1.
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL, false, TrBlockSize * 3U / 2U, 2U);
+    auto const told = connectPeer(download);
+    auto const unsupported = connectPeer(download); // doesn't take lt_donthave
+    auto const late = connectPeer(download); // sends its LTEP handshake after the loss
+    for (auto const peer : { told, unsupported, late }) {
+        // unchoked now, so that no rechoke sends anything between the messages below
+        auto received = std::string{};
+        sendFromPeer(peer, Interested);
+        EXPECT_TRUE(waitForReceived(peer, received, Unchoke));
+    }
+
+    auto const n_named_test = [download] {
+        return std::ranges::count(tr_peerMgrPeerStats(download), "TEST"sv, &tr_peer_stat::user_agent);
+    };
+    sendFromPeer(told, makeLtepHandshake("d1:md11:lt_donthavei7ee1:v4:TESTe"sv));
+    sendFromPeer(unsupported, makeLtepHandshake("d1:v4:TESTe"sv));
+    EXPECT_TRUE(waitForInSessionThread([&n_named_test] { return n_named_test() == 2; }, MaxWaitMsec));
+
+    saveBlock(download, 0U, 0U);
+    for (auto i = 0; i < 2; ++i) {
+        // piece 0 is announced each time that it completes
+        auto received = std::string{};
+        saveBlock(download, 1U, 0U);
+        EXPECT_TRUE(waitForReceived(told, received, Have0));
+        EXPECT_FALSE(received.contains(makeLtepMessage(7U, Piece0)));
+
+        // piece 1 fails its hash check and takes back the middle block
+        received.clear();
+        saveBlock(download, 2U, 1U);
+        EXPECT_TRUE(waitForReceived(told, received, makeLtepMessage(7U, Piece0)));
+        EXPECT_FALSE(received.contains(Have0));
+        EXPECT_FALSE(blockingRunInSessionThread([download] { return download->has_piece(0U); }));
+    }
+
+    // A peer that couldn't be told at the time is told when it says that it takes lt_donthave.
+    // It isn't told about piece 1, which we never announced.
+    auto received = std::string{};
+    sendFromPeer(late, makeLtepHandshake("d1:md11:lt_donthavei7eee"sv) + makeRequest(1U));
+    auto const dont_have = makeLtepMessage(7U, Piece0);
+    EXPECT_TRUE(waitForReceived(late, received, dont_have));
+    received.erase(0U, received.find(dont_have) + std::size(dont_have));
+
+    // another handshake doesn't repeat it
+    sendFromPeer(
+        late,
+        makeLtepHandshake("d1:md11:lt_donthavei0eee"sv) + makeLtepHandshake("d1:md11:lt_donthavei7ee1:v4:TESTe"sv));
+    EXPECT_TRUE(waitForInSessionThread([&n_named_test] { return n_named_test() == 3; }, MaxWaitMsec));
+    saveBlock(download, 1U, 0U);
+    EXPECT_TRUE(waitForReceived(late, received, Have0));
+    EXPECT_TRUE(received.starts_with(Have0));
+
+    // the peer that doesn't take lt_donthave is sent nothing between the announcements
+    received.clear();
+    EXPECT_TRUE(waitForReceived(unsupported, received, fmt::format("{0}{0}{0}", Have0)));
 }
 
 TEST_F(PeerMgrTcpTest, pexDoesNotOverrideAConnectedPeersUploadOnly)

@@ -499,6 +499,7 @@ public:
               tor_in->got_bad_piece_.connect_scoped([this](tr_torrent*, tr_piece_index_t p) { on_got_bad_piece(p); }),
               tor_in->got_metainfo_.connect_scoped([this](tr_torrent*) { on_got_metainfo(); }),
               tor_in->piece_completed_.connect_scoped([this](tr_torrent*, tr_piece_index_t p) { on_piece_completed(p); }),
+              tor_in->piece_lost_.connect_scoped([this](tr_torrent*, tr_piece_index_t p) { on_piece_lost(p); }),
               tor_in->started_.connect_scoped([this](tr_torrent*) { on_torrent_started(); }),
               tor_in->stopped_.connect_scoped([this](tr_torrent*) { on_torrent_stopped(); }),
               tor_in->swarm_is_all_upload_only_.connect_scoped([this](tr_torrent* /*tor*/) { on_swarm_is_all_upload_only(); }),
@@ -930,6 +931,11 @@ private:
         }
     }
 
+    void on_piece_lost(tr_piece_index_t const piece) const
+    {
+        std::ranges::for_each(peers, [piece](auto const& peer) { peer->on_piece_lost(piece); });
+    }
+
     void on_got_bad_piece(tr_piece_index_t piece)
     {
         auto const maybe_add_strike = [this, piece](tr_peer* const peer) {
@@ -1101,7 +1107,7 @@ EXIT:
     // number of bad pieces a peer is allowed to send before we ban them
     static auto constexpr MaxBadPiecesPerPeer = 5U;
 
-    std::array<sigslot::scoped_connection, 9> const tags_;
+    std::array<sigslot::scoped_connection, 10> const tags_;
 
     mutable std::optional<bool> pool_is_all_upload_only_;
 

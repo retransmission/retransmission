@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <bitset>
+#include <cerrno> // ECANCELED
 #include <cstddef>
 #include <cstdint> // uint8_t, uint32_t, int64_t
 #include <cstring> // std::memcpy
@@ -26,6 +27,7 @@
 
 #include <fmt/format.h>
 
+#include <small/set.hpp>
 #include <small/vector.hpp>
 
 #include "libtransmission/bep55-holepunch.h"
@@ -526,7 +528,15 @@ public:
 
     void on_piece_completed(tr_piece_index_t piece) override
     {
+        client_lost_pieces_.erase(piece);
         protocol_send_have(piece);
+    }
+
+    void on_piece_lost(tr_piece_index_t const piece) override
+    {
+        if (client_lost_pieces_.insert(piece).second) {
+            protocol_send_dont_have(piece);
+        }
     }
 
     void send_upload_only() override
@@ -641,6 +651,12 @@ private:
     // ---
 
     [[nodiscard]] bool is_valid_request(peer_request const& req) const;
+
+    // Whether we have the piece and the peer hasn't been told otherwise.
+    [[nodiscard]] bool can_upload_piece(tr_piece_index_t const piece) const
+    {
+        return tor_.has_piece(piece) && !client_lost_pieces_.contains(piece);
+    }
 
     void reject_all_requests()
     {
@@ -843,6 +859,13 @@ private:
         return protocol_send_message(BtPeerMsgs::Have, index);
     }
 
+    void protocol_send_dont_have(tr_piece_index_t const index) const
+    {
+        if (lt_donthave_id_ != 0U) {
+            protocol_send_message(BtPeerMsgs::Ltep, lt_donthave_id_, index);
+        }
+    }
+
     size_t protocol_send_choke(bool const choke) const // NOLINT(modernize-use-nodiscard)
     {
         return protocol_send_message(choke ? BtPeerMsgs::Choke : BtPeerMsgs::Unchoke);
@@ -903,6 +926,7 @@ private:
     uint8_t ut_metadata_id_ = 0;
     uint8_t ut_holepunch_id_ = 0;
     uint8_t upload_only_id_ = 0;
+    uint8_t lt_donthave_id_ = 0;
 
     // BEP 55: the rendezvous we sent this peer
     struct SentRendezvous {
@@ -964,6 +988,10 @@ private:
     std::unique_ptr<tr::Timer> pex_timer_;
 
     tr_bitfield have_;
+
+    // Pieces that we lost, or couldn't read for this peer, since we last announced them to it.
+    // The torrent may still have those that couldn't be read.
+    small::set<tr_piece_index_t> client_lost_pieces_;
 
     tr_peer_callback_bt const callback_;
     void* const callback_data_;
@@ -1203,6 +1231,7 @@ void tr_peerMsgsImpl::parse_ltep(MessageReader& payload)
     auto const ltep_msgid = payload.to_uint8();
 
     if (ltep_msgid == LtepMessages::Handshake) {
+        auto const is_first_handshake = !peer_sent_ltep_handshake_;
         parse_ltep_handshake(payload);
 
         // The peer most likely supports LTEP, so send our LTEP handshake in
@@ -1213,6 +1242,9 @@ void tr_peerMsgsImpl::parse_ltep(MessageReader& payload)
 
         // our state may have changed since our handshake
         send_upload_only();
+        if (is_first_handshake) {
+            std::ranges::for_each(client_lost_pieces_, [this](auto const piece) { protocol_send_dont_have(piece); });
+        }
 
         if (can_ut_pex()) {
             pex_timer_ = session->timerMaker().create([this] { send_ut_pex(); });
@@ -1680,6 +1712,10 @@ void tr_peerMsgsImpl::parse_ltep_handshake(MessageReader& payload)
 
         if (auto const upload_only = sub->value_if<uint8_t>(TR_KEY_upload_only)) {
             upload_only_id_ = *upload_only;
+        }
+
+        if (auto const lt_donthave = sub->value_if<uint8_t>(TR_KEY_lt_donthave)) {
+            lt_donthave_id_ = *lt_donthave;
         }
     }
 
@@ -2500,7 +2536,7 @@ void tr_peerMsgsImpl::check_request_timeout(time_t const now)
     auto const req = peer_requested_.front();
     peer_requested_.pop_front();
 
-    if (!is_valid_request(req) || !tor_.has_piece(req.index)) {
+    if (!is_valid_request(req) || !can_upload_piece(req.index)) {
         if (io_->supports_fext()) {
             protocol_send_reject(req);
         }
@@ -2538,10 +2574,18 @@ void tr_peerMsgsImpl::on_upload_read(peer_request const& req, tr_error const& er
     if (auto const iter = std::ranges::find(reading_, req); iter != std::ranges::end(reading_)) {
         reading_.erase(iter);
 
+        // Another read may fail too, so have the peer look elsewhere if it takes lt_donthave.
+        // Say so before the reject, or it may ask us for the block again.
+        // A canceled read says nothing about the piece, which we may still have.
+        auto const failed = error || std::size(data) < req.length;
+        if (failed && error.code() != ECANCELED && lt_donthave_id_ != 0U) {
+            on_piece_lost(req.index);
+        }
+
         // We may have lost the piece while the read was in flight. A piece
         // loses the block it shares with a neighbor that fails its hash,
         // and that block is then written again, maybe under this read.
-        if (error || std::size(data) < req.length || !tor_.has_piece(req.index)) {
+        if (failed || !can_upload_piece(req.index)) {
             if (io_->supports_fext()) {
                 protocol_send_reject(req);
             }
@@ -2595,7 +2639,7 @@ bool tr_peerMsgsImpl::is_valid_request(peer_request const& req) const
         return false;
     }
 
-    if (!tor_.has_piece(req.index)) {
+    if (!can_upload_piece(req.index)) {
         logtrace(this, "rejecting request for a piece we don't have.");
         return false;
     }
