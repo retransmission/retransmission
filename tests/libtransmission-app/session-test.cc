@@ -74,7 +74,7 @@ using SourceChange = Session::SourceChange;
 // before the caller holds the tag.
 [[nodiscard]] RpcClient::UiThreadFunc inline_marshaler()
 {
-    return [](std::function<void()> fn) {
+    return [](std::function<void()> const& fn) {
         fn();
     };
 }
