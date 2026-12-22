@@ -85,6 +85,7 @@ SessionSource SessionSource::normalized() const
 {
     auto source = *this;
     source.host = tr_strv_strip(host);
+    source.url_base_path = tr_strv_strip(url_base_path);
 
     if (!source.url_base_path.starts_with('/')) {
         source.url_base_path.insert(0U, 1U, '/');

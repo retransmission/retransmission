@@ -37,7 +37,7 @@ struct SessionSource {
     // writes every field, normalized, to the `remote_session_*` prefs
     void save(Prefs& prefs) const;
 
-    // `host` trimmed, and `url_base_path` with a leading and a trailing '/', as the daemon's `rpc_url` has
+    // `host` and `url_base_path` trimmed, the latter with a leading and a trailing '/', as the daemon's `rpc_url` has
     [[nodiscard]] SessionSource normalized() const;
 
     // The first problem of the normalized source. A source that isn't remote has none:

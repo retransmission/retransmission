@@ -87,6 +87,7 @@ TEST_F(SessionSourceTest, normalizesTheBasePathToTheDaemonsForm)
         std::pair{ "/transmission"sv, "/transmission/"sv },
         std::pair{ "transmission/"sv, "/transmission/"sv },
         std::pair{ "a/b"sv, "/a/b/"sv },
+        std::pair{ " /transmission/ "sv, "/transmission/"sv },
         std::pair{ ""sv, "/"sv },
         std::pair{ "/"sv, "/"sv },
     };
