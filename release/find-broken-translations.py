@@ -9,12 +9,14 @@
 # The GTK client would abort on such a translation;
 # the Qt client ignores it and shows English.
 # Every message whose English text contains a brace is a {fmt} format string
-# with named arguments,
-# so each of its translations must parse as one
+# with named arguments.
+# Other messages may never reach {fmt}: a field in their translations would be shown as is.
+#
+# So each translation must parse as a format string
 # and may use only the fields that its English text uses.
 # Omitting a field is fine: singular forms often drop the count.
-# Format specs such as ":L" are not checked,
-# because their validity depends on the argument type.
+# A field's format spec must be empty or one that the English text uses for that field.
+# qt/TrFormat.cc also accepts ":L" for any number, but this script can't see argument types.
 #
 # Usage: find-broken-translations.py [PO_OR_TS_FILE]...
 # With no arguments, it checks every file in po/ and qt/translations/.
@@ -29,7 +31,7 @@ KEYWORD_RE = re.compile(r'(msgctxt|msgid|msgid_plural|msgstr(?:\[\d+\])?)\s+"(.*
 
 # Escaped braces, replacement fields ({name}, {name:spec}, {0}, {}), and any other brace,
 # which {fmt} rejects.
-TOKEN_RE = re.compile(r'\{\{|\}\}|\{(?P<id>[A-Za-z_][A-Za-z0-9_]*|[0-9]*)(?::[^{}]*)?\}|(?P<stray>[{}])')
+TOKEN_RE = re.compile(r'\{\{|\}\}|\{(?P<id>[A-Za-z_][A-Za-z0-9_]*|[0-9]*)(?::(?P<spec>[^{}]*))?\}|(?P<stray>[{}])')
 
 
 def po_messages(path):
@@ -91,38 +93,41 @@ def ts_messages(path):
     return messages
 
 
-def field_ids(text):
-    """Return the ids of the replacement fields in `text`, or None if {fmt} can't parse it."""
-    ids = set()
+def fields(text):
+    """Return the (id, spec) of each replacement field in `text`, or None if {fmt} can't parse it."""
+    found = set()
     for token in TOKEN_RE.finditer(text):
         if token['stray'] is not None:
             return None
         if token['id'] is not None:
-            ids.add(token['id'])
-    return ids
+            found.add((token['id'], token['spec'] or ''))
+    return found
+
+
+def field_text(field):
+    field_id, spec = field
+    return f'{{{field_id}:{spec}}}' if spec else f'{{{field_id}}}'
 
 
 def problems(path):
     name = os.path.relpath(path)
     messages = ts_messages(path) if path.suffix == '.ts' else po_messages(path)
     for sources, translations in messages:
-        if not any(c in text for _, text in sources for c in '{}'):
-            continue
-
-        source_ids = [field_ids(text) for _, text in sources]
-        if None in source_ids:
+        source_fields = [fields(text) for _, text in sources]
+        if None in source_fields:
             yield f'{name}:{sources[0][0]}: English text is not a format string this script can parse'
             continue
-        allowed = set().union(*source_ids)
+        allowed = set().union(*source_fields)
+        allowed |= {(field_id, '') for field_id, _ in allowed}
 
         for number, text in translations:
             if not text:
                 continue
-            ids = field_ids(text)
-            if ids is None:
+            used = fields(text)
+            if used is None:
                 yield f'{name}:{number}: unmatched brace or malformed field'
-            elif unknown := sorted(ids - allowed):
-                yield f'{name}:{number}: unknown field ' + ', '.join(f'{{{field}}}' for field in unknown)
+            elif unknown := sorted(used - allowed):
+                yield f'{name}:{number}: not in the English text: ' + ', '.join(map(field_text, unknown))
 
 
 def main(args):
@@ -136,7 +141,7 @@ def main(args):
         print(problem)
     if found:
         print(f"{len(found)} translations have fields that don't fit their English text. "
-              'A translation may use only the fields in its English text.')
+              'A translation may use only the fields in its English text, with the same format specs.')
     return 1 if found else 0
 
 
