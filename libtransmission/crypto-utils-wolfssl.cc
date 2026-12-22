@@ -3,7 +3,10 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <algorithm>
+#include <cstddef>
 #include <mutex>
+#include <span>
 
 #include <wolfssl/options.h>
 #include <wolfssl/wolfcrypt/random.h>
@@ -26,23 +29,30 @@ using TR_WC_RNG = RNG;
 
 namespace
 {
-TR_WC_RNG* get_rng()
-{
-    static TR_WC_RNG rng;
-    static bool rng_initialized = false;
+std::mutex rng_mutex;
+TR_WC_RNG rng;
+bool rng_ready = false;
 
-    if (!rng_initialized) {
+// The caller must hold `rng_mutex`.
+[[nodiscard]] bool generate_block(std::span<std::byte> const block)
+{
+    if (!rng_ready) {
         if (wc_InitRng(&rng) != 0) {
-            return nullptr;
+            return false;
         }
 
-        rng_initialized = true;
+        rng_ready = true;
     }
 
-    return &rng;
-}
+    if (wc_RNG_GenerateBlock(&rng, reinterpret_cast<byte*>(block.data()), block.size()) == 0) {
+        return true;
+    }
 
-std::mutex rng_mutex_;
+    // A WC_RNG that has failed once fails forever, so let the next call make a new one.
+    wc_FreeRng(&rng);
+    rng_ready = false;
+    return false;
+}
 
 } // namespace
 
@@ -106,12 +116,20 @@ tr_sha256_digest_t tr_sha256::finish()
 
 // ---
 
-bool tr_rand_buffer_crypto(std::span<std::byte> const buffer)
+bool tr_rand_buffer_crypto(std::span<std::byte> buffer)
 {
-    if (buffer.empty()) {
-        return true;
+    // wc_RNG_GenerateBlock() rejects larger requests
+    static auto constexpr MaxBlockSize = size_t{ 64U * 1024U };
+
+    auto const lock = std::scoped_lock{ rng_mutex };
+
+    while (!buffer.empty()) {
+        auto const block = buffer.first(std::min(MaxBlockSize, buffer.size()));
+        if (!generate_block(block)) {
+            return false;
+        }
+        buffer = buffer.subspan(block.size());
     }
 
-    auto const lock = std::scoped_lock{ rng_mutex_ };
-    return wc_RNG_GenerateBlock(get_rng(), reinterpret_cast<byte*>(buffer.data()), buffer.size()) == 0;
+    return true;
 }
