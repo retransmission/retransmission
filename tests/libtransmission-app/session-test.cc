@@ -1087,10 +1087,7 @@ TEST_F(AppSessionErrorReplyTest, aReconnectingSetKeepsItsFollowUpRefetch)
     server->setHandler([srv = server.get()](evhttp_request* const req) {
         auto const body = srv->lastRequest().body;
         // only `DetailStats` asks for `peer_limit`; `MainAll` gets an empty result so it cannot mask a dropped refetch
-        auto const reply = body.find("\"peer_limit\"") != std::string::npos &&
-                body.find("\"torrent_get\"") != std::string::npos ?
-            DetailBody :
-            EmptyBody;
+        auto const reply = body.contains("\"peer_limit\"") && body.contains("\"torrent_get\"") ? DetailBody : EmptyBody;
         tr::test::LoopbackServer::reply(req, 200, "OK", reply);
     });
     rpc_.start(garbled.url());
@@ -3560,7 +3557,7 @@ TEST_F(AppSessionLifecycleTest, aPortTestWhileOneIsPendingSendsNothing)
 
     auto const bodies = server.request_bodies();
     auto const is_port_test = [](std::string const& body) {
-        return body.find(R"("port_test")") != std::string::npos;
+        return body.contains(R"("port_test")");
     };
     EXPECT_EQ(2, std::ranges::count_if(bodies, is_port_test));
 }
