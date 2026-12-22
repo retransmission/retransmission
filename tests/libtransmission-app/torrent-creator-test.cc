@@ -270,7 +270,7 @@ TEST_F(AppTorrentCreatorTest, startsNothingWithABadTracker)
 
 TEST_F(AppTorrentCreatorTest, aSecondStartReplacesTheFirstRun)
 {
-    ASSERT_TRUE(make_file(path("alpha"sv), 4U * 1024U * 1024U));
+    ASSERT_TRUE(make_file(path("alpha"sv), 4ZU * 1024U * 1024U));
     ASSERT_TRUE(tr_sys_dir_create(path("first"sv), 0, 0777));
     ASSERT_TRUE(tr_sys_dir_create(path("second"sv), 0, 0777));
 
@@ -293,7 +293,7 @@ TEST_F(AppTorrentCreatorTest, aSecondStartReplacesTheFirstRun)
 
 TEST_F(AppTorrentCreatorTest, changingPieceSizeWhileHashingCancelsTheRun)
 {
-    ASSERT_TRUE(make_file(path("alpha"sv), 4U * 1024U * 1024U));
+    ASSERT_TRUE(make_file(path("alpha"sv), 4ZU * 1024U * 1024U));
     ASSERT_TRUE(tr_sys_dir_create(path("first"sv), 0, 0777));
     ASSERT_TRUE(tr_sys_dir_create(path("second"sv), 0, 0777));
 
