@@ -191,14 +191,14 @@ public:
         return std::ranges::any_of(pending_, [part](Edit const& edit) { return edit.part == part; });
     }
 
-    // Peers and trackers cost the most to send, so a poll asks for each only while its part is shown.
-    // Until a view says, a poll asks for everything.
+    // The part the view shows, at first `Info`. Files, peers and trackers cost the most to send,
+    // so a poll asks for them only while a part that shows them is shown.
     void show_part(DetailsPart part);
 
     // Fires with the parts to redraw: those showing fields a fetch changed; every part when a shown
-    // torrent joins the list; a part when its last pending edit is answered; and info and trackers at each
-    // poll that has torrents to show, since their relative-time text goes stale. `files()` has followed
-    // by then. A slot may destroy this object.
+    // torrent joins the list; a part when its last pending edit is answered; and info or trackers, when
+    // it comes into view and at each poll while shown, since its relative-time text goes stale.
+    // `files()` has followed by then. A slot may destroy this object.
     sigslot::signal<DetailsParts> changed;
 
     // The shown torrents are others now: the view redraws all of itself.
@@ -249,6 +249,9 @@ private:
 
     void poll();
 
+    // redraws the shown part if it has text relative to now
+    void redraw_times();
+
     // the shown torrents that the list holds, which the edits go to
     [[nodiscard]] Ids listed_ids() const;
 
@@ -266,7 +269,7 @@ private:
 
     Session& session_;
     Ids ids_;
-    std::optional<DetailsPart> shown_part_;
+    DetailsPart shown_part_ = DetailsPart::Info;
     // a `Session::set_torrents()` that edits `part`
     struct Edit {
         Session::Tag tag = {};

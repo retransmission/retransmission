@@ -42,14 +42,13 @@ namespace
     return static_cast<int>(std::min(speed.count(Torrent::Speed::Units::KByps), Max));
 }
 
-// what a poll asks for while the view shows `part`; everything until the view says
-[[nodiscard]] constexpr TorrentKeySet poll_keys(std::optional<DetailsPart> const part) noexcept
+// what a poll asks for while the view shows `part`
+[[nodiscard]] constexpr TorrentKeySet poll_keys(DetailsPart const part) noexcept
 {
-    if (!part) {
-        return TorrentKeySet::DetailStats;
-    }
-
-    switch (*part) {
+    switch (part) {
+    case DetailsPart::Info:
+    case DetailsPart::Files:
+        return TorrentKeySet::DetailPollFiles;
     case DetailsPart::Peers:
         return TorrentKeySet::DetailPollPeers;
     case DetailsPart::Trackers:
@@ -271,26 +270,29 @@ TorrentDetails::Ids TorrentDetails::listed_ids() const
 
 void TorrentDetails::show_part(DetailsPart const part)
 {
-    auto const was = std::exchange(shown_part_, part);
-    if (was == part) {
+    auto const old_part = std::exchange(shown_part_, part);
+    if (old_part == part) {
         return;
     }
 
-    // what the poll skipped while the part was hidden
-    if (auto const keys = poll_keys(part); keys != TorrentKeySet::DetailPoll) {
+    // until now, the polls skipped what only this part shows
+    if (auto const keys = poll_keys(part); keys != poll_keys(old_part) && keys != TorrentKeySet::DetailPoll) {
         session_.refresh_torrents(ids_, keys);
     }
+    redraw_times();
 }
 
 void TorrentDetails::poll()
 {
-    if (std::empty(ids_)) {
-        return;
-    }
-
     session_.refresh_torrents(ids_, poll_keys(shown_part_));
+    redraw_times();
+}
 
-    notify(DetailsParts{ DetailsPart::Info, DetailsPart::Trackers });
+void TorrentDetails::redraw_times()
+{
+    if (!std::empty(ids_) && (shown_part_ == DetailsPart::Info || shown_part_ == DetailsPart::Trackers)) {
+        notify(DetailsParts{ shown_part_ });
+    }
 }
 
 void TorrentDetails::on_set_done(Session::Tag const tag)

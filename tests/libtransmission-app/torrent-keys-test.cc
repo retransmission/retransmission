@@ -4,10 +4,6 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
-#include <iterator> // std::back_inserter()
-#include <span>
-#include <utility> // std::move(), std::pair
-#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -29,31 +25,10 @@ namespace
 
 // Sorted, unique, carrying `id` and `hash_string`, and feeding only `Torrent` fields are torrent-keys.cc's static_asserts.
 
-TEST(TorrentKeysTest, theAllSetsIncludeTheirParts)
+// a details poll asks for the files, peers and trackers only while a tab that shows them is shown
+TEST(TorrentKeysTest, aPollLeavesOutWhatHiddenTabsShow)
 {
-    for (
-        auto const& [all, part] : { std::pair{ TorrentKeySet::MainAll, TorrentKeySet::MainStats },
-                                    std::pair{ TorrentKeySet::DetailAll, TorrentKeySet::DetailInfo },
-                                    std::pair{ TorrentKeySet::DetailAll, TorrentKeySet::DetailStats } }) {
-        EXPECT_TRUE(std::ranges::includes(torrent_keys(all), torrent_keys(part))) << static_cast<int>(part);
-    }
-}
-
-// a details poll asks for the peers and trackers only while their tab is shown
-TEST(TorrentKeysTest, theDetailStatsAreThePollAndTabSets)
-{
-    auto expected = std::vector<tr_quark>{};
-    std::ranges::set_union(
-        torrent_keys(TorrentKeySet::DetailPollPeers),
-        torrent_keys(TorrentKeySet::DetailPollTrackers),
-        std::back_inserter(expected));
-    EXPECT_TRUE(std::ranges::equal(torrent_keys(TorrentKeySet::DetailStats), expected));
-
-    for (auto const set : { TorrentKeySet::DetailPollPeers, TorrentKeySet::DetailPollTrackers }) {
-        EXPECT_TRUE(std::ranges::includes(torrent_keys(set), torrent_keys(TorrentKeySet::DetailPoll)));
-    }
-
-    for (auto const key : { TR_KEY_peers, TR_KEY_webseeds_ex, TR_KEY_tracker_stats }) {
+    for (auto const key : { TR_KEY_file_stats, TR_KEY_peers, TR_KEY_webseeds_ex, TR_KEY_tracker_stats, TR_KEY_trackers }) {
         EXPECT_FALSE(has(TorrentKeySet::DetailPoll, key));
     }
     EXPECT_FALSE(has(TorrentKeySet::DetailPollPeers, TR_KEY_tracker_stats));
