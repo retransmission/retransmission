@@ -204,7 +204,7 @@ TEST(AppTrackerStatusTest, lastScrapeError)
 TEST(AppTrackerStatusTest, lastScrapeWithoutCounts)
 {
     // a tracker may omit either count from its scrape response
-    for (auto const [seeders, leechers] : { std::pair{ -1, 7 }, std::pair{ 12, -1 }, std::pair{ -1, -1 } }) {
+    for (auto const& [seeders, leechers] : { std::pair{ -1, 7 }, std::pair{ 12, -1 }, std::pair{ -1, -1 } }) {
         auto st = make_tracker();
         st.seeder_count = seeders;
         st.leecher_count = leechers;
