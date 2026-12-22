@@ -49,6 +49,7 @@ protected:
         return fmt::format("{:s}/{:s}", sandbox_dir(), subpath);
     }
 
+    // NOLINTNEXTLINE(modernize-use-nodiscard)
     std::string make_file(std::string_view const subpath) const
     {
         auto file = path(subpath);
