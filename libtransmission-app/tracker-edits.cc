@@ -268,26 +268,10 @@ TrackerTextForm::TrackerTextForm(Session& session, Mode const mode, std::span<To
 std::variant<TrackerTextForm::Submitted, tr_announce_list::ParseError> TrackerTextForm::submit(std::string_view const text)
 {
     auto const& list = session_.torrents();
-    auto torrents = std::vector<Torrent const*>{};
-    for (auto const& hash : hashes_) {
-        if (hash == tr_sha1_digest_t{}) {
-            continue;
-        }
+    auto const torrents = list.find(list.ids_of(hashes_));
 
-        auto const* const torrent = list.find(hash);
-        if (torrent == nullptr) {
-            continue;
-        }
-
-        // `plan_tracker_*` or `continue` would silently skip this torrent (or report `NothingNew`/`Unchanged`) instead of waiting.
-        if (!torrent->has_tracker_list()) {
-            return Submitted::NotListed;
-        }
-
-        torrents.push_back(torrent);
-    }
-
-    if (std::empty(torrents)) {
+    // `plan_tracker_*` would silently skip a torrent whose trackers aren't known yet
+    if (std::empty(torrents) || !std::ranges::all_of(torrents, &Torrent::has_tracker_list)) {
         return Submitted::NotListed;
     }
 
