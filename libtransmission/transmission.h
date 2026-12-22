@@ -933,8 +933,6 @@ std::vector<tr_known_peer_stat> tr_torrentKnownPeers(tr_torrent const* torrent);
 
 [[nodiscard]] size_t tr_torrentFileCount(tr_torrent const* torrent);
 
-[[nodiscard]] std::string_view tr_torrentPrimaryMimeType(tr_torrent const* torrent);
-
 [[nodiscard]] struct tr_webseed_view tr_torrentWebseed(tr_torrent const* torrent, size_t nth);
 
 [[nodiscard]] size_t tr_torrentWebseedCount(tr_torrent const* torrent);
