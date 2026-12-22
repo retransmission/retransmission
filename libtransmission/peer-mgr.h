@@ -772,6 +772,9 @@ namespace tr::detail
 // sends new requests.
 void tr_peerMgrStopBandwidthTimer(tr_peerMgr* manager);
 
+// For tests. Does now what the periodic rechoke does.
+void tr_peerMgrRechoke(tr_peerMgr* manager);
+
 // For tests. Counts the senders now, instead of within the last quarter second, and keeps the
 // count for the requests that follow.
 [[nodiscard]] tr_peerMgrSenders tr_peerMgrCountSenders(tr_peerMgr* manager);

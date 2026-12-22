@@ -1163,6 +1163,8 @@ public:
         bandwidth_timer_->stop();
     }
 
+    void rechoke_pulse() const;
+
     // The peers and webseeds sending to us over all torrents, and how fast they deliver. Peer
     // rates are averaged over seconds, so the count is kept for a quarter second instead of
     // being taken on every request.
@@ -1260,7 +1262,6 @@ private:
     void bandwidth_pulse();
     void make_new_peer_connections();
     void peer_info_pulse();
-    void rechoke_pulse() const;
     void reconnect_pulse();
 
     void on_blocklists_changed() const
@@ -2426,6 +2427,9 @@ void rechokeUploads(tr_swarm* s, uint64_t const now)
         if (peer->peer_info->is_upload_only()) {
             /* choke seeds and partial seeds */
             peer->set_choke(true);
+            if (peer.get() == s->optimistic) {
+                s->optimistic = nullptr;
+            }
         } else if (choke_all) {
             /* choke everyone if we're not uploading */
             peer->set_choke(true);
@@ -2892,6 +2896,11 @@ void tr_peerMgrRefillRequests(tr_peerMgr* const manager, std::span<tr_torrent_id
 void tr::detail::tr_peerMgrStopBandwidthTimer(tr_peerMgr* const manager)
 {
     manager->stop_bandwidth_timer();
+}
+
+void tr::detail::tr_peerMgrRechoke(tr_peerMgr* const manager)
+{
+    manager->rechoke_pulse();
 }
 
 size_t tr_peerMgrRequestShareBlocks(uint64_t const requestable, tr_peerMgrSenders const& senders, uint64_t const rate_byps)

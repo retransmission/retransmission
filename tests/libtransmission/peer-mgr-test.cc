@@ -465,6 +465,17 @@ protected:
     }
 };
 
+// A session whose torrents have no upload slot but the optimistic one.
+class PeerMgrOptimisticTest : public PeerMgrTest
+{
+protected:
+    void SetUp() override
+    {
+        settings().insert_or_assign(TR_KEY_upload_slots_per_torrent, 0);
+        PeerMgrTest::SetUp();
+    }
+};
+
 TEST_F(PeerMgrTest, downloadsAreDialedFirst)
 {
     auto* const seed = startTorrent("seed", true, TR_PRI_HIGH);
@@ -775,6 +786,38 @@ TEST_F(PeerMgrTest, peerThatIsNoLongerUploadOnlyIsUnchoked)
 
     sendFromPeer(remote, makeLtepMessage(UploadOnlyId, "\0"sv));
     EXPECT_TRUE(waitForUnchoke(seed));
+}
+
+TEST_F(PeerMgrOptimisticTest, uploadOnlyPeerGivesUpTheOptimisticSlot)
+{
+    auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
+    auto const remote = connectPeer(seed);
+    sendFromPeer(remote, Interested);
+    EXPECT_TRUE(waitForInSessionThread([seed] { return tr_peerMgrPeerStats(seed).front().peer_is_interested; }, MaxWaitMsec));
+
+    // Whether the peer is choked after a rechoke `secs` from now.
+    // A peer's choke state changes at most once in 10 seconds.
+    auto const is_choked_after = [this, seed, start = tr_time()](time_t const secs) {
+        return blockingRunInSessionThread([this, seed, now = start + secs] {
+            auto const old_now = tr_time();
+            tr_timeUpdate(now);
+            tr::detail::tr_peerMgrRechoke(peerManager());
+            tr_timeUpdate(old_now);
+            return tr_peerMgrPeerStats(seed).front().peer_is_choked;
+        });
+    };
+    auto const say_upload_only = [this, seed, remote](bool const value) {
+        sendFromPeer(remote, makeLtepHandshake(fmt::format("d11:upload_onlyi{:d}ee", value)));
+        EXPECT_TRUE(waitForInSessionThread(
+            [seed, value] { return tr_peerMgrKnownPeerStats(seed).front().is_upload_only == value; },
+            MaxWaitMsec));
+    };
+
+    EXPECT_FALSE(is_choked_after(0));
+    say_upload_only(true);
+    EXPECT_TRUE(is_choked_after(20));
+    say_upload_only(false);
+    EXPECT_FALSE(is_choked_after(40));
 }
 
 TEST_F(PeerMgrTest, privateTorrentTakesUploadOnlyUpdates)
