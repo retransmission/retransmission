@@ -791,6 +791,22 @@ TEST_F(AppSessionRpcTest, importSkipsAKeyWithASessionSetInFlight)
     EXPECT_EQ(50U, prefs_.get<size_t>(TR_KEY_peer_limit_global));
 }
 
+// e.g. a text field commits its text when the imported value disables it
+TEST_F(AppSessionRpcTest, anEditMadeDuringAnImportReachesTheSession)
+{
+    auto const tag = prefs_.observe_changes([this](tr_quark const key) {
+        if (key == TR_KEY_speed_limit_up_enabled) {
+            prefs_.set(TR_KEY_peer_limit_global, size_t{ 111 });
+        }
+    });
+
+    auto settings = tr_variant::Map{ 1U };
+    settings.insert_or_assign(TR_KEY_speed_limit_up_enabled, !prefs_.get<bool>(TR_KEY_speed_limit_up_enabled));
+    session_.import_session_settings(settings);
+    EXPECT_EQ(0U, session_.pending_session_sets(TR_KEY_speed_limit_up_enabled));
+    EXPECT_EQ(1U, session_.pending_session_sets(TR_KEY_peer_limit_global));
+}
+
 // A spin box stepped twice has two sets in flight; the key stays guarded until both are answered.
 TEST_F(AppSessionRpcTest, importSkipsAKeyUntilEverySessionSetIsAnswered)
 {

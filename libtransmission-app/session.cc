@@ -264,7 +264,7 @@ Session::Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit, bool co
             web_client_changed();
         }
 
-        if (prefs_is_core(key) && !importing_settings_) {
+        if (prefs_is_core(key) && key != importing_key_) {
             sync_pref_to_session(key);
         }
     });
@@ -1610,7 +1610,13 @@ void Session::sync_pref_to_session(tr_quark const key)
 
 void Session::import_session_settings(tr_variant::Map const& settings)
 {
-    importing_settings_ = true;
+    // Setting one pref can commit an edit of another, which must still reach the session:
+    // e.g. a text field commits its text when the new value disables it.
+    auto const set_pref = [this](tr_quark const key, auto const& value) {
+        importing_key_ = key;
+        prefs_.set(key, value);
+        importing_key_ = TR_KEY_NONE;
+    };
 
     auto const* const embedded = embedded_session_;
 
@@ -1628,7 +1634,7 @@ void Session::import_session_settings(tr_variant::Map const& settings)
 
         // a reply from before our own set carries the value that set replaced
         if (prefs_is_core(*quark) && pending_session_sets(*quark) == 0U) {
-            prefs_.set(*quark, value);
+            set_pref(*quark, value);
         }
     }
 
@@ -1653,23 +1659,21 @@ void Session::import_session_settings(tr_variant::Map const& settings)
     if (embedded != nullptr) {
         // the port the session listens on, which neither settings source above reports
         if (pending_session_sets(TR_KEY_peer_port) == 0U) {
-            prefs_.set(TR_KEY_peer_port, tr_sessionGetPeerPort(embedded));
+            set_pref(TR_KEY_peer_port, tr_sessionGetPeerPort(embedded));
         }
 
-        prefs_.set(TR_KEY_rpc_authentication_required, tr_sessionIsRPCPasswordEnabled(embedded));
-        prefs_.set(TR_KEY_rpc_enabled, tr_sessionIsRPCEnabled(embedded));
+        set_pref(TR_KEY_rpc_authentication_required, tr_sessionIsRPCPasswordEnabled(embedded));
+        set_pref(TR_KEY_rpc_enabled, tr_sessionIsRPCEnabled(embedded));
         // the session holds the password salted, so a matching plaintext pref stays, e.g. as typed in an open dialog
         if (auto const salted = tr_sessionGetRPCPassword(embedded);
             !tr_ssha1_matches(salted, prefs_.get<std::string>(TR_KEY_rpc_password))) {
-            prefs_.set(TR_KEY_rpc_password, salted);
+            set_pref(TR_KEY_rpc_password, salted);
         }
-        prefs_.set(TR_KEY_rpc_port, tr_sessionGetRPCPort(embedded));
-        prefs_.set(TR_KEY_rpc_username, tr_sessionGetRPCUsername(embedded));
-        prefs_.set(TR_KEY_rpc_whitelist, tr_sessionGetRPCWhitelist(embedded));
-        prefs_.set(TR_KEY_rpc_whitelist_enabled, tr_sessionGetRPCWhitelistEnabled(embedded));
+        set_pref(TR_KEY_rpc_port, tr_sessionGetRPCPort(embedded));
+        set_pref(TR_KEY_rpc_username, tr_sessionGetRPCUsername(embedded));
+        set_pref(TR_KEY_rpc_whitelist, tr_sessionGetRPCWhitelist(embedded));
+        set_pref(TR_KEY_rpc_whitelist_enabled, tr_sessionGetRPCWhitelistEnabled(embedded));
     }
-
-    importing_settings_ = false;
 }
 
 void Session::import_recent_paths(tr_variant::Map const& settings)

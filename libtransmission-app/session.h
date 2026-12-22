@@ -836,7 +836,7 @@ private:
     ConnectionStatus reported_status_;
     std::optional<RequestError> reported_error_;
 
-    bool importing_settings_ = false;
+    tr_quark importing_key_ = TR_KEY_NONE; // the pref that `import_session_settings()` is setting
     bool shutting_down_ = false;
     bool shut_down_finished_ = false;
     bool config_dir_contended_ = false; // by the last start
