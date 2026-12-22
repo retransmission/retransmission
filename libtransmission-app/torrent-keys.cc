@@ -94,7 +94,7 @@ constexpr auto DetailInfoKeys = std::to_array<tr_quark>({
 // The details dialog's changing fields but its peers and trackers, plus these, so that a
 // `torrent_set` shows its result from its own re-fetch:
 // - `edit_date`, so a set that edits the metainfo, e.g. labels, reports `TorrentList::Changes::edited`
-// - `labels` and `tracker_list`, for when `edit_date` didn't move: two edits within a second share a date
+// - `labels`, `tracker_list` and `trackers`, for when `edit_date` didn't move: two edits within a second share a date
 // - the seed ratio keys, so the ratio widgets don't show the old limit until the next list poll
 constexpr auto DetailPollKeys = std::to_array<tr_quark>({
     TR_KEY_activity_date,
@@ -119,6 +119,7 @@ constexpr auto DetailPollKeys = std::to_array<tr_quark>({
     TR_KEY_seed_ratio_mode,
     TR_KEY_start_date,
     TR_KEY_tracker_list,
+    TR_KEY_trackers,
     TR_KEY_upload_limit,
     TR_KEY_upload_limited,
 });

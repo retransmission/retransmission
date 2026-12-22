@@ -679,22 +679,26 @@ TEST_F(AppTorrentTest, filesAndFileStatsShareOneBit)
     EXPECT_EQ(tor.files()[1].index, 1U);
 }
 
-TEST_F(AppTorrentTest, trackersAndTrackerStatsShareOneBit)
+TEST_F(AppTorrentTest, trackersAndTrackerStatsAreSeparateLists)
 {
     auto tor = Torrent{ prefs_, 1 };
 
     auto changed = tor.update(make_row(TR_KEY_trackers, make_list(make_tracker("https://a.example.com/"sv, "a"sv, 0))));
-    EXPECT_EQ(changed, Torrent::fields<TR_KEY_tracker_stats>());
-    ASSERT_EQ(std::size(tor.tracker_stats()), 1U);
-    EXPECT_EQ(tor.tracker_stats()[0].sitename, "a");
+    EXPECT_EQ(changed, Torrent::fields<TR_KEY_trackers>());
+    EXPECT_EQ(tor.sitenames(), pooled({ "a" }));
 
     EXPECT_TRUE(tor.update(make_row(TR_KEY_trackers, make_list(make_tracker("https://a.example.com/"sv, "a"sv, 0)))).none());
 
+    // the stats include the session's default trackers
     auto stats = make_tracker("https://a.example.com/"sv, "a"sv, 0);
     stats.try_emplace(TR_KEY_seeder_count, 7);
     stats.try_emplace(TR_KEY_announce_state, static_cast<int64_t>(TR_TRACKER_ACTIVE));
-    changed = tor.update(make_row(TR_KEY_tracker_stats, make_list(std::move(stats))));
+    changed = tor.update(
+        make_row(TR_KEY_tracker_stats, make_list(std::move(stats), make_tracker("https://b.example.com/"sv, "b"sv, 1))));
     EXPECT_EQ(changed, Torrent::fields<TR_KEY_tracker_stats>());
+    EXPECT_EQ(std::size(tor.trackers()), 1U);
+    EXPECT_EQ(tor.sitenames(), pooled({ "a" }));
+    ASSERT_EQ(std::size(tor.tracker_stats()), 2U);
     EXPECT_EQ(tor.tracker_stats()[0].seeder_count, 7);
     EXPECT_EQ(tor.tracker_stats()[0].announce_state, TR_TRACKER_ACTIVE);
 }
@@ -711,10 +715,8 @@ TEST_F(AppTorrentTest, sitenamesAreSortedUniqueAndDerivedWhenMissing)
             make_tracker("https://alpha.example.com/"sv, "alpha"sv, 1),
             make_tracker("https://announce.mid.org/"sv, ""sv, 1),
             make_tracker("https://mid.example.com/"sv, "mid"sv, 2))));
-    EXPECT_EQ(changed, Torrent::fields<TR_KEY_tracker_stats>());
+    EXPECT_EQ(changed, Torrent::fields<TR_KEY_trackers>());
 
-    ASSERT_EQ(std::size(tor.tracker_stats()), 4U);
-    EXPECT_EQ(tor.tracker_stats()[2].sitename, "mid");
     EXPECT_EQ(tor.sitenames(), pooled({ "alpha", "mid", "zed" }));
     EXPECT_TRUE(tor.includes_tracker("mid"sv));
     EXPECT_FALSE(tor.includes_tracker("example"sv));
@@ -733,8 +735,6 @@ TEST_F(AppTorrentTest, derivedSitenamesFollowTheirAnnounceUrls)
 
     // removing the first tracker loads the second into its entry
     EXPECT_TRUE(tor.update(make_row(TR_KEY_trackers, make_list(make_tracker("https://tracker.beta.org/"sv, ""sv, 1)))).any());
-    ASSERT_EQ(std::size(tor.tracker_stats()), 1U);
-    EXPECT_EQ(tor.tracker_stats()[0].sitename, "beta");
     EXPECT_EQ(tor.sitenames(), pooled({ "beta" }));
 }
 

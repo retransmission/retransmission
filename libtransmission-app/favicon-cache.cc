@@ -48,7 +48,7 @@ public:
         scan_file_cache();
 
         for (auto const& tor : torrents_.torrents()) {
-            fetch_sites(tor);
+            fetch_sites(tor, Torrent::all_fields());
         }
 
         torrents_connection_ = torrents.changed.connect_scoped(&Impl::on_torrents_changed, this);
@@ -79,23 +79,34 @@ private:
     void on_torrents_changed(TorrentList::Changes const& changes)
     {
         for (auto const row : changes.inserted) {
-            fetch_sites(torrents_[row]);
+            fetch_sites(torrents_[row], Torrent::all_fields());
         }
 
         for (auto const& change : changes.changed) {
-            if ((change.fields & Torrent::fields<TR_KEY_trackers>()).any()) {
-                fetch_sites(torrents_[change.row]);
-            }
+            fetch_sites(torrents_[change.row], change.fields);
         }
     }
 
-    void fetch_sites(Torrent const& tor)
+    // for the lists in `fields`
+    void fetch_sites(Torrent const& tor, TorrentFieldSet const& fields)
     {
-        for (auto const& tracker : tor.tracker_stats()) {
-            // The sitename names a file, so parse it here rather than trust the session's.
-            if (auto const url = tr_urlParse(tracker.announce.sv()); url && !known_.contains(url->sitename)) {
-                fetch(std::string{ url->sitename }, url->host, url->port);
+        auto const fetch_from = [this](auto const& trackers) {
+            for (auto const& tracker : trackers) {
+                // The sitename names a file, so parse it here rather than trust the session's.
+                if (auto const url = tr_urlParse(tracker.announce.sv()); url && !known_.contains(url->sitename)) {
+                    fetch(std::string{ url->sitename }, url->host, url->port);
+                }
             }
+        };
+
+        // the filter bar's icons
+        if ((fields & Torrent::fields<TR_KEY_trackers>()).any()) {
+            fetch_from(tor.trackers());
+        }
+
+        // the Trackers tab's, e.g. for the session's default trackers
+        if ((fields & Torrent::fields<TR_KEY_tracker_stats>()).any()) {
+            fetch_from(tor.tracker_stats());
         }
     }
 

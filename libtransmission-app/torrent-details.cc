@@ -78,7 +78,7 @@ namespace
     if (shows(Torrent::fields<TR_KEY_peers, TR_KEY_webseeds_ex>())) {
         parts |= { DetailsPart::Peers };
     }
-    if (shows(Torrent::fields<TR_KEY_tracker_stats>())) {
+    if (shows(Torrent::fields<TR_KEY_tracker_list, TR_KEY_tracker_stats>())) {
         parts |= { DetailsPart::Trackers };
     }
     if (shows(Torrent::fields<TR_KEY_files>())) {

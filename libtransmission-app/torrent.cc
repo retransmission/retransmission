@@ -61,11 +61,10 @@ TorrentFieldSet Torrent::update(std::span<tr_quark const> const keys, std::span<
     return changed;
 }
 
-// One bit per member, and no key has two entries. Two pairs of keys share a
-// member and its bit: `files`/`file_stats` and `trackers`/`tracker_stats`.
-static_assert(Torrent::all_fields().count() + 2U == std::tuple_size_v<decltype(Torrent::Fields)>);
+// One bit per member, and no key has two entries.
+// `files` and `file_stats` share a member and its bit.
+static_assert(Torrent::all_fields().count() + 1U == std::tuple_size_v<decltype(Torrent::Fields)>);
 static_assert(Torrent::fields<TR_KEY_files>() == Torrent::fields<TR_KEY_file_stats>());
-static_assert(Torrent::fields<TR_KEY_trackers>() == Torrent::fields<TR_KEY_tracker_stats>());
 static_assert(tr::serializer::has_unique_keys<Torrent>());
 
 namespace
@@ -77,6 +76,13 @@ bool set_entry(Torrent& tor, tr_variant const& value)
 {
     using Entry = std::tuple_element_t<I, std::remove_cvref_t<decltype(Torrent::Fields)>>;
     return tr::serializer::set(tor.*Entry::MemberPointer, value);
+}
+
+// for sessions older than 4.0, which don't report sitenames
+[[nodiscard]] tr::shared_string derived_sitename(tr::shared_string const& announce)
+{
+    auto const parsed = tr_urlParse(announce.sv());
+    return tr::shared_string{ parsed ? parsed->sitename : std::string_view{} };
 }
 
 } // namespace
@@ -121,20 +127,20 @@ void Torrent::finish_update(TorrentFieldSet& changed)
     }
 
     if ((changed & fields<TR_KEY_tracker_stats>()).any()) {
-        // Sessions older than 4.0 don't report sitenames, so derive those from the announce URL.
-        // Rederive them on every change, since an entry loaded in place may hold a new URL.
+        // rederive on every change, since an entry loaded in place may hold a new URL
         for (auto& tracker : tracker_stats_) {
             if (std::empty(tracker.sitename) || tracker.sitename_is_derived) {
-                auto const parsed = tr_urlParse(tracker.announce.sv());
-                tracker.sitename = parsed ? parsed->sitename : std::string_view{};
+                tracker.sitename = derived_sitename(tracker.announce);
                 tracker.sitename_is_derived = true;
             }
         }
+    }
 
+    if ((changed & fields<TR_KEY_trackers>()).any()) {
         sitenames_.clear();
-        sitenames_.reserve(std::size(tracker_stats_));
-        for (auto const& tracker : tracker_stats_) {
-            sitenames_.push_back(tracker.sitename);
+        sitenames_.reserve(std::size(trackers_));
+        for (auto const& tracker : trackers_) {
+            sitenames_.push_back(!std::empty(tracker.sitename) ? tracker.sitename : derived_sitename(tracker.announce));
         }
         std::ranges::sort(sitenames_);
         auto const [first, last] = std::ranges::unique(sitenames_);

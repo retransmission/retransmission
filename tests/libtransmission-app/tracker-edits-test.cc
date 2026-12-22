@@ -121,7 +121,8 @@ protected:
             id,
             kv(TR_KEY_hash_string, hash_string),
             kv(TR_KEY_tracker_list, tracker_list),
-            kv(TR_KEY_trackers, trackers_of(list))));
+            kv(TR_KEY_trackers, trackers_of(list)),
+            kv(TR_KEY_tracker_stats, trackers_of(list))));
     }
 
     // Lists torrent `from` again as `to`, as a restarted daemon may.
@@ -140,13 +141,13 @@ protected:
     {
         auto list = tr_announce_list{};
         ASSERT_TRUE(list.parse(tracker_list)) << tracker_list;
-        update(make_row(id, kv(TR_KEY_trackers, trackers_of(list))));
+        update(make_row(id, kv(TR_KEY_trackers, trackers_of(list)), kv(TR_KEY_tracker_stats, trackers_of(list))));
     }
 
-    // Lists a torrent whose session reports only `trackers`, in that order
+    // Lists a torrent whose session reports only `tracker_stats`, in that order
     void add_torrent_reporting(tr_torrent_id_t const id, tr_variant::Vector trackers)
     {
-        update(make_row(id, kv(TR_KEY_trackers, std::move(trackers))));
+        update(make_row(id, kv(TR_KEY_tracker_stats, std::move(trackers))));
     }
 
     // Lists a torrent whose reported `tracker_list` this client can't read, as another version's session might.

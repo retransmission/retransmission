@@ -91,7 +91,22 @@ struct Peer {
         Field<&Peer::rate_to_peer>{ TR_KEY_rate_to_peer });
 };
 
-// one entry of `tracker_stats`, or of `trackers`: announce URL, id, sitename and tier only
+// One entry of a torrent's `trackers` list: its own announce list.
+struct Tracker {
+    // pooled: many torrents share a tracker
+    tr::shared_string announce;
+    tr::shared_string sitename; // empty from sessions older than 4.0; `Torrent::sitenames()` derives it
+
+    template<auto MemberPtr>
+    using Field = tr::serializer::Field<MemberPtr>;
+
+    static constexpr auto Fields = std::make_tuple(
+        Field<&Tracker::announce>{ TR_KEY_announce },
+        Field<&Tracker::sitename>{ TR_KEY_sitename });
+};
+
+// One entry of a torrent's `tracker_stats` list: the trackers it announces to,
+// which for a public torrent include the session's `default_trackers`.
 struct TrackerStat {
     // pooled: many torrents share a tracker
     tr::shared_string announce;
@@ -719,6 +734,11 @@ public:
         return webseeds_;
     }
 
+    [[nodiscard]] constexpr auto const& trackers() const noexcept
+    {
+        return trackers_;
+    }
+
     [[nodiscard]] constexpr auto const& tracker_stats() const noexcept
     {
         return tracker_stats_;
@@ -736,7 +756,7 @@ public:
         return tracker_list_.has_value();
     }
 
-    // the distinct sitenames of `tracker_stats()`, sorted
+    // the distinct sitenames of `trackers()`, sorted
     [[nodiscard]] constexpr auto const& sitenames() const noexcept
     {
         return sitenames_;
@@ -850,6 +870,7 @@ private:
 
     std::vector<Peer> peers_;
     std::vector<TorrentFile> files_;
+    std::vector<Tracker> trackers_;
     std::vector<TrackerStat> tracker_stats_;
     std::vector<Webseed> webseeds_;
 
@@ -991,7 +1012,7 @@ public:
         Field<&Torrent::total_size_>{ TR_KEY_total_size },
         Field<&Torrent::tracker_list_>{ TR_KEY_tracker_list },
         Field<&Torrent::tracker_stats_>{ TR_KEY_tracker_stats },
-        Field<&Torrent::tracker_stats_>{ TR_KEY_trackers },
+        Field<&Torrent::trackers_>{ TR_KEY_trackers },
         Field<&Torrent::upload_limit_kbyps_>{ TR_KEY_upload_limit },
         Field<&Torrent::upload_limited_>{ TR_KEY_upload_limited },
         Field<&Torrent::upload_ratio_>{ TR_KEY_upload_ratio },

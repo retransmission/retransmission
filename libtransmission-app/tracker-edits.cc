@@ -190,9 +190,13 @@ TrackerActions tracker_actions(
     auto actions = TrackerActions{};
     actions.add = std::ranges::any_of(shown, editable);
     actions.remove = std::ranges::any_of(selected, [&](TrackerRef const& ref) {
+        // thousands of rows may be selected, so look in `trackers()` before parsing the list
         auto const* const torrent = find_shown(ref.torrent_id);
-        auto list = torrent != nullptr ? reported_list(*torrent) : std::nullopt;
-        return list && list->remove(ref.announce);
+        return torrent != nullptr &&
+            std::ranges::any_of(
+                   torrent->trackers(),
+                   [&ref](Tracker const& tracker) { return tracker.announce.sv() == ref.announce; }) &&
+            can_edit_trackers(*torrent);
     });
 
     if (std::size(shown) == 1U && editable(shown.front())) {

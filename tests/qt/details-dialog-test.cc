@@ -310,8 +310,11 @@ void DetailsDialogTest::aStopReportsNoTrackerRemovalItCutShort()
     server.answer_nothing();
     auto constexpr Announce = std::string_view{ "https://tracker.example/announce" };
     session.torrents().update(
-        make_args(
-            make_list(make_row(1, kv(TR_KEY_tracker_list, Announce), kv(TR_KEY_trackers, make_list(make_tracker(Announce)))))),
+        make_args(make_list(make_row(
+            1,
+            kv(TR_KEY_tracker_list, Announce),
+            kv(TR_KEY_tracker_stats, make_list(make_tracker(Announce))),
+            kv(TR_KEY_trackers, make_list(make_tracker(Announce)))))),
         tr::app::TorrentList::Coverage::Partial,
         std::time(nullptr));
 
