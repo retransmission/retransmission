@@ -91,14 +91,10 @@ public:
             return iter->second;
         }
 
-        auto const bytes = read_icon(sitename);
-        if (std::empty(bytes)) {
-            return {};
-        }
-
-        // Remembered even if it doesn't decode, so it is read once:
+        // Remembered even if it can't be read or decoded, so it is read once:
         // another client may share the folder and keep icons this one can't read.
-        return icons_.try_emplace(std::string{ sitename }, decode_(bytes)).first->second;
+        auto const bytes = read_icon(sitename);
+        return icons_.try_emplace(std::string{ sitename }, std::empty(bytes) ? Icon{} : decode_(bytes)).first->second;
     }
 
     using FaviconFetcher::site_answered;
