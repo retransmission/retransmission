@@ -92,7 +92,7 @@ jobs:
           # Each tidy cell only checks the directories its regex covers, so it
           # keys off just those sources -- not the wider build deps (a
           # libtransmission-only change has no gtk/qt files to re-check).
-          get_changes tidy-core-src libtransmission libtransmission-app tests/libtransmission
+          get_changes tidy-core-src libtransmission libtransmission-app tests/libtransmission tests/libtransmission-app
           get_changes tidy-daemon-src daemon
           get_changes tidy-gtk-src  gtk
           get_changes tidy-qt-src   qt tests/qt
@@ -540,7 +540,7 @@ jobs:
             enable-tests: true
             enable-utils: false
             enabled: ${{ needs.what-to-make.outputs.tidy-core }}
-            regex: '(libtransmission|libtransmission-app|tests/libtransmission)/.*'
+            regex: '(?:tests/)?libtransmission(?:-app)?/.*'
             runner: ubuntu-26.04
           - toolkit: daemon
             enable-daemon: true
@@ -688,7 +688,7 @@ jobs:
             enable-qt: 'OFF'
             enable-utils: 'OFF'
             enabled: ${{ needs.what-to-make.outputs.tidy-core }}
-            regex: '(libtransmission|libtransmission-app|tests/libtransmission)/.*'
+            regex: '(?:tests/)?libtransmission(?:-app)?/.*'
           - toolkit: daemon
             deps: CoreDeps
             enable-daemon: 'ON'
