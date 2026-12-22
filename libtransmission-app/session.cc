@@ -758,11 +758,26 @@ struct Session::TorrentScope {
     Kind kind = Kind::All;
     Ids ids; // `Listed` only; never empty
 
-    [[nodiscard]] static TorrentScope all() noexcept;
-    [[nodiscard]] static TorrentScope recently_active() noexcept;
+    [[nodiscard]] static TorrentScope all() noexcept
+    {
+        return {};
+    }
+
+    [[nodiscard]] static TorrentScope recently_active() noexcept
+    {
+        return { .kind = Kind::RecentlyActive, .ids = {} };
+    }
 
     // `ids` may be in selection order, with repeats; nullopt when none are left
-    [[nodiscard]] static std::optional<TorrentScope> of(Ids ids) noexcept;
+    [[nodiscard]] static std::optional<TorrentScope> of(Ids ids) noexcept
+    {
+        TorrentList::normalize(ids);
+        if (std::empty(ids)) {
+            return {};
+        }
+
+        return TorrentScope{ .kind = Kind::Listed, .ids = std::move(ids) };
+    }
 
     [[nodiscard]] constexpr TorrentList::Coverage coverage() const noexcept
     {
@@ -770,62 +785,29 @@ struct Session::TorrentScope {
     }
 
     // sets `ids`: omitted for `All`, "recently_active", or the list
-    void add_to(tr_variant::Map& params) const;
+    void add_to(tr_variant::Map& params) const
+    {
+        if (kind == Kind::RecentlyActive) {
+            params.insert_or_assign(TR_KEY_ids, tr_variant::unmanaged_string(TR_KEY_recently_active));
+        } else if (kind == Kind::Listed) {
+            params.insert_or_assign(TR_KEY_ids, tr::serializer::to_variant(ids));
+        }
+    }
 };
-
-Session::TorrentScope Session::TorrentScope::all() noexcept
-{
-    return {};
-}
-
-Session::TorrentScope Session::TorrentScope::recently_active() noexcept
-{
-    return { .kind = Kind::RecentlyActive, .ids = {} };
-}
-
-std::optional<Session::TorrentScope> Session::TorrentScope::of(Ids ids) noexcept
-{
-    TorrentList::normalize(ids);
-    if (std::empty(ids)) {
-        return {};
-    }
-
-    return TorrentScope{ .kind = Kind::Listed, .ids = std::move(ids) };
-}
-
-void Session::TorrentScope::add_to(tr_variant::Map& params) const
-{
-    switch (kind) {
-    case Kind::All:
-        break;
-
-    case Kind::RecentlyActive:
-        params.insert_or_assign(TR_KEY_ids, tr_variant::unmanaged_string(TR_KEY_recently_active));
-        break;
-
-    case Kind::Listed:
-        params.insert_or_assign(TR_KEY_ids, tr::serializer::to_variant(ids));
-        break;
-    }
-}
-
-tr_variant::Map Session::make_torrent_get_params(TorrentKeySet const keys, TorrentScope const& scope)
-{
-    auto params = tr_variant::Map{ 3U };
-    params.try_emplace(TR_KEY_format, tr_variant::unmanaged_string("table"sv));
-    params.try_emplace(TR_KEY_fields, make_fields(torrent_keys(keys)));
-    scope.add_to(params);
-    return params;
-}
 
 void Session::fetch_torrents(TorrentKeySet const keys, TorrentScope const& scope, RpcClient::ResponseFunc on_done)
 {
     auto const coverage = scope.coverage();
     auto const generation = torrents_.generation();
     auto const seq = ++next_fetch_seq_;
+
+    auto params = tr_variant::Map{ 3U };
+    params.try_emplace(TR_KEY_format, tr_variant::unmanaged_string("table"sv));
+    params.try_emplace(TR_KEY_fields, make_fields(torrent_keys(keys)));
+    scope.add_to(params);
     send_for_session(
         TR_KEY_torrent_get,
-        make_torrent_get_params(keys, scope),
+        std::move(params),
         [this, coverage, generation, seq, on_done = std::move(on_done)](RpcResponse response) {
             // a reply to a fetch sent before the list was cleared or reconnected may be stale or renumbered
             if (generation == torrents_.generation() && seq >= min_fetch_seq_) {
@@ -1536,50 +1518,40 @@ size_t Session::pending_session_sets(tr_quark const key) const noexcept
 
 void Session::sync_pref_to_session(tr_quark const key)
 {
-    auto* const embedded = embedded_session_;
+    auto const set = [this](auto const setter, auto const& value) {
+        if (embedded_session_ != nullptr) {
+            setter(embedded_session_, value);
+        }
+    };
 
     switch (key) {
     // for security, RPC can't change the RPC server's own settings, so apply them directly
     case TR_KEY_rpc_authentication_required:
-        if (embedded != nullptr) {
-            tr_sessionSetRPCPasswordEnabled(embedded, prefs_.get<bool>(key));
-        }
+        set(tr_sessionSetRPCPasswordEnabled, prefs_.get<bool>(key));
         break;
 
     case TR_KEY_rpc_enabled:
-        if (embedded != nullptr) {
-            tr_sessionSetRPCEnabled(embedded, prefs_.get<bool>(key));
-        }
+        set(tr_sessionSetRPCEnabled, prefs_.get<bool>(key));
         break;
 
     case TR_KEY_rpc_password:
-        if (embedded != nullptr) {
-            tr_sessionSetRPCPassword(embedded, prefs_.get<std::string>(key));
-        }
+        set(tr_sessionSetRPCPassword, prefs_.get<std::string>(key));
         break;
 
     case TR_KEY_rpc_port:
-        if (embedded != nullptr) {
-            tr_sessionSetRPCPort(embedded, static_cast<uint16_t>(prefs_.get<int>(key)));
-        }
+        set(tr_sessionSetRPCPort, static_cast<uint16_t>(prefs_.get<int>(key)));
         break;
 
     case TR_KEY_rpc_username:
-        if (embedded != nullptr) {
-            tr_sessionSetRPCUsername(embedded, prefs_.get<std::string>(key));
-        }
+        set(tr_sessionSetRPCUsername, prefs_.get<std::string>(key));
         break;
 
     case TR_KEY_rpc_whitelist:
-        if (embedded != nullptr) {
-            tr_sessionSetRPCWhitelist(embedded, prefs_.get<std::string>(key));
-        }
+        set(tr_sessionSetRPCWhitelist, prefs_.get<std::string>(key));
         break;
 
     case TR_KEY_rpc_whitelist_enabled:
-        if (embedded != nullptr) {
-            tr_sessionSetRPCWhitelistEnabled(embedded, prefs_.get<bool>(key));
-        }
+        set(tr_sessionSetRPCWhitelistEnabled, prefs_.get<bool>(key));
         break;
 
     // this process's logger, not the session's: nothing to send

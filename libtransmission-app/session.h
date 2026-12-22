@@ -738,8 +738,6 @@ private:
     // Which torrents a `torrent_get` names. Owned, so it can ride in a reply closure.
     struct TorrentScope;
 
-    [[nodiscard]] static tr_variant::Map make_torrent_get_params(TorrentKeySet keys, TorrentScope const& scope);
-
     // `torrent_get` for `scope`, applied to `torrents_`; if the reply renumbers them, the caches are
     // cleared and `renumbered` fires instead. `on_done` runs after either.
     void fetch_torrents(TorrentKeySet keys, TorrentScope const& scope, RpcClient::ResponseFunc on_done = {});
