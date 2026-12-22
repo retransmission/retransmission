@@ -7,19 +7,123 @@
 
 #include <compare>
 #include <cstddef> // size_t
+#include <ctime> // time_t
 #include <optional>
 #include <string_view>
 #include <utility> // std::move()
 
 #include <libtransmission/string-utils.h> // tr_strlower()
-#include <libtransmission/types.h> // tr_torrent_id_t
+#include <libtransmission/types.h> // tr_peer_from, tr_torrent_id_t
 #include <libtransmission/values.h>
 #include <libtransmission/web-utils.h> // tr_addressSortKey()
 
+#include "libtransmission-app/duration.h" // seconds_between()
 #include "libtransmission-app/torrent.h"
 
 namespace tr::app
 {
+
+PeerState peer_state(Peer const& peer, time_t const now) noexcept
+{
+    if (peer.is_connected) {
+        return PeerState::Connected;
+    }
+    if (peer.is_connecting) {
+        return PeerState::Connecting;
+    }
+    if (peer.is_banned) {
+        return PeerState::Banned;
+    }
+    if (peer.is_blocklisted) {
+        return PeerState::Blocked;
+    }
+    if (peer.next_attempt_time > now) {
+        return PeerState::Backoff;
+    }
+    return peer.is_inactive ? PeerState::Idle : PeerState::Waiting;
+}
+
+std::optional<tr_peer_from> peer_source(std::string_view const from) noexcept
+{
+    static constexpr auto Sources = std::to_array<std::pair<std::string_view, tr_peer_from>>({
+        { "incoming", TR_PEER_FROM_INCOMING },
+        { "lpd", TR_PEER_FROM_LPD },
+        { "tracker", TR_PEER_FROM_TRACKER },
+        { "dht", TR_PEER_FROM_DHT },
+        { "pex", TR_PEER_FROM_PEX },
+        { "resume", TR_PEER_FROM_RESUME },
+        { "ltep", TR_PEER_FROM_LTEP },
+        { "holepunch", TR_PEER_FROM_HOLEPUNCH },
+    });
+    static_assert(std::size(Sources) == TR_PEER_FROM_N_TYPES);
+
+    for (auto const& [name, source] : Sources) {
+        if (name == from) {
+            return source;
+        }
+    }
+    return {};
+}
+
+PeerStatusLines peer_status_lines(Peer const& peer, bool const torrent_is_paused, bool const torrent_is_done, time_t const now)
+{
+    using Phrase = PeerStatusLine::Phrase;
+
+    auto lines = PeerStatusLines{};
+
+    switch (peer_state(peer, now)) {
+    case PeerState::Connected:
+        break;
+
+    case PeerState::Connecting:
+        lines.push_back({ .phrase = Phrase::Handshaking });
+        break;
+
+    case PeerState::Banned:
+        lines.push_back({ .phrase = Phrase::CorruptData });
+        break;
+
+    case PeerState::Blocked:
+        lines.push_back({ .phrase = Phrase::OnBlocklist });
+        break;
+
+    case PeerState::Backoff:
+        if (peer.is_connectable == false) {
+            lines.push_back({ .phrase = Phrase::Unreachable });
+        }
+        if (peer.fruitless_count > 0U) {
+            lines.push_back({ .phrase = Phrase::Fruitless, .count = peer.fruitless_count });
+        }
+        if (std::empty(lines)) {
+            lines.push_back({ .phrase = Phrase::RecentlyDisconnected });
+        }
+        if (torrent_is_paused) {
+            lines.push_back({ .phrase = Phrase::TorrentPaused });
+        } else {
+            lines.push_back({ .phrase = Phrase::NextAttempt, .seconds = seconds_between(now, peer.next_attempt_time) });
+        }
+        break;
+
+    case PeerState::Idle:
+        if (peer.connection_changed_time != 0) {
+            lines.push_back({ .phrase = Phrase::Inactive, .seconds = seconds_between(peer.connection_changed_time, now) });
+        }
+        lines.push_back({ .phrase = Phrase::DroppedFirst });
+        break;
+
+    case PeerState::Waiting:
+        if (torrent_is_paused) {
+            lines.push_back({ .phrase = Phrase::TorrentPaused });
+        } else if (torrent_is_done && (peer.is_upload_only == true || peer.is_seed == true)) {
+            lines.push_back({ .phrase = Phrase::NothingToExchange });
+        } else {
+            lines.push_back({ .phrase = Phrase::NeedsSlot });
+        }
+        break;
+    }
+
+    return lines;
+}
 
 PeerAddressKey::PeerAddressKey(std::string_view const address)
 {

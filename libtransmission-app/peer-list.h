@@ -8,7 +8,8 @@
 #include <array>
 #include <compare>
 #include <cstddef> // size_t
-#include <cstdint> // uint16_t, uint8_t
+#include <cstdint> // int64_t, uint16_t, uint8_t
+#include <ctime> // time_t
 #include <functional> // std::invoke()
 #include <optional>
 #include <span>
@@ -16,7 +17,9 @@
 #include <string_view>
 #include <utility> // std::move(), std::pair
 
-#include <libtransmission/types.h> // tr_torrent_id_t
+#include <small/vector.hpp>
+
+#include <libtransmission/types.h> // tr_peer_from, tr_torrent_id_t
 #include <libtransmission/values.h>
 #include <libtransmission/web-utils.h> // tr_address_sort_key
 
@@ -58,6 +61,57 @@ inline constexpr auto PeerFlagLetters = std::to_array<std::pair<PeerFlag, char>>
     { PeerFlag::FromPex, 'X' },
     { PeerFlag::Incoming, 'I' },
 });
+
+// A peer's place in the swarm, in sort order: the nearest to a connection first
+enum class PeerState : uint8_t {
+    Connected,
+    Connecting,
+    Waiting, // can be tried now
+    Backoff, // must not be tried until its `next_attempt_time`
+    Idle,
+    Banned,
+    Blocked,
+};
+
+[[nodiscard]] PeerState peer_state(Peer const& peer, time_t now) noexcept;
+
+// The source that a peer's `from_first` names, or nullopt if this version does not know it
+[[nodiscard]] std::optional<tr_peer_from> peer_source(std::string_view from) noexcept;
+
+// each client maps `phrase` to its own sentence, filled from the fields that phrase names
+struct PeerStatusLine {
+    enum class Phrase : uint8_t {
+        Handshaking,
+        CorruptData,
+        OnBlocklist,
+
+        // why a peer is in backoff, and until when
+        Unreachable,
+        Fruitless, // `count` connections in a row exchanged no data
+        RecentlyDisconnected,
+        NextAttempt, // in `seconds`
+
+        // an idle peer
+        Inactive, // for `seconds`
+        DroppedFirst, // when the session trims its list of known peers
+
+        // what a waiting peer waits for
+        TorrentPaused,
+        NothingToExchange, // neither side wants data
+        NeedsSlot,
+    };
+
+    Phrase phrase = {};
+    int64_t seconds = 0;
+    int64_t count = 0;
+
+    [[nodiscard]] bool operator==(PeerStatusLine const&) const noexcept = default;
+};
+
+using PeerStatusLines = small::max_size_vector<PeerStatusLine, 3>;
+
+// why `peer` is in its `peer_state()`; none for a connected peer
+[[nodiscard]] PeerStatusLines peer_status_lines(Peer const& peer, bool torrent_is_paused, bool torrent_is_done, time_t now);
 
 // IPv4, then IPv6, each numerically, then any other address as text, ignoring ASCII case
 class PeerAddressKey

@@ -72,6 +72,7 @@ struct Peer {
     time_t next_attempt_time = 0;
     uint16_t port = 0;
     std::optional<bool> is_connectable; // nullopt until the session knows
+    std::optional<bool> is_seed; // nullopt until the session knows
     std::optional<bool> is_upload_only; // nullopt until the session knows
     uint16_t fruitless_count = 0; // connections in a row that exchanged no piece data
     bool is_banned = false;
@@ -108,6 +109,7 @@ struct Peer {
         Field<&Peer::is_connecting>{ TR_KEY_is_connecting },
         Field<&Peer::is_encrypted>{ TR_KEY_is_encrypted },
         Field<&Peer::is_inactive>{ TR_KEY_is_inactive },
+        Field<&Peer::is_seed>{ TR_KEY_is_seed },
         Field<&Peer::is_upload_only>{ TR_KEY_is_upload_only },
         Field<&Peer::next_attempt_time>{ TR_KEY_next_attempt_time },
         Field<&Peer::port>{ TR_KEY_port },

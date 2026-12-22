@@ -849,9 +849,11 @@ TEST_F(AppTorrentTest, knownPeersReportListChanges)
     auto next = make_peer("10.0.0.2"sv, 0);
     next.try_emplace(TR_KEY_is_connected, false);
     next.try_emplace(TR_KEY_is_connectable, nullptr);
+    next.try_emplace(TR_KEY_is_seed, true);
     std::ignore = tor.update(make_row(TR_KEY_known_peers, make_list(std::move(next))));
     ASSERT_EQ(std::size(tor.known_peers()), 1U);
     EXPECT_FALSE(tor.known_peers().front().is_connectable.has_value());
+    EXPECT_EQ(tor.known_peers().front().is_seed, std::optional{ true });
 }
 
 // sessions without `known_peers` send no `is_connected` either
