@@ -6,8 +6,7 @@
 #include <algorithm>
 #include <iterator> // std::back_inserter()
 #include <span>
-#include <tuple>
-#include <utility> // std::move()
+#include <utility> // std::move(), std::pair
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -30,15 +29,13 @@ namespace
 
 // Sorted, unique, carrying `id` and `hash_string`, and feeding only `Torrent` fields are torrent-keys.cc's static_asserts.
 
-TEST(TorrentKeysTest, theAllSetsAreTheUnionOfTheirInfoAndStatsSets)
+TEST(TorrentKeysTest, theAllSetsIncludeTheirParts)
 {
     for (
-        auto const& [all, info, stats] :
-        { std::tuple{ TorrentKeySet::MainAll, TorrentKeySet::MainInfo, TorrentKeySet::MainStats },
-          std::tuple{ TorrentKeySet::DetailAll, TorrentKeySet::DetailInfo, TorrentKeySet::DetailStats } }) {
-        auto expected = std::vector<tr_quark>{};
-        std::ranges::set_union(torrent_keys(info), torrent_keys(stats), std::back_inserter(expected));
-        EXPECT_TRUE(std::ranges::equal(torrent_keys(all), expected)) << static_cast<int>(all);
+        auto const& [all, part] : { std::pair{ TorrentKeySet::MainAll, TorrentKeySet::MainStats },
+                                    std::pair{ TorrentKeySet::DetailAll, TorrentKeySet::DetailInfo },
+                                    std::pair{ TorrentKeySet::DetailAll, TorrentKeySet::DetailStats } }) {
+        EXPECT_TRUE(std::ranges::includes(torrent_keys(all), torrent_keys(part))) << static_cast<int>(part);
     }
 }
 
@@ -73,13 +70,11 @@ TEST(TorrentKeysTest, statsSetsOmitTheInfoOnlyFields)
     }
 }
 
-// The GTK client shows "Stalled" and a webseed list with download speeds, and
-// keys its trackers change mask on `tracker_list`, so those keys travel with
-// the sets that refresh those views.
+// The GTK client shows "Stalled" and a webseed list with download speeds,
+// so those keys travel with the sets that refresh those views.
 TEST(TorrentKeysTest, carriesTheFieldsBothClientsShow)
 {
     EXPECT_TRUE(has(TorrentKeySet::MainStats, TR_KEY_is_stalled));
-    EXPECT_TRUE(has(TorrentKeySet::MainInfo, TR_KEY_tracker_list));
     EXPECT_TRUE(has(TorrentKeySet::DetailStats, TR_KEY_webseeds_ex));
 }
 
@@ -92,6 +87,12 @@ TEST(TorrentKeysTest, currentDirIsPolled)
     EXPECT_TRUE(has(TorrentKeySet::MainAll, TR_KEY_current_dir));
     EXPECT_TRUE(has(TorrentKeySet::DetailStats, TR_KEY_current_dir));
     EXPECT_TRUE(has(TorrentKeySet::DetailAll, TR_KEY_current_dir));
+}
+
+// Once a renumbering lists its torrent anew, an open tracker dialog can save again.
+TEST(TorrentKeysTest, aNewlyListedTorrentHasItsTrackerList)
+{
+    EXPECT_TRUE(has(TorrentKeySet::MainAll, TR_KEY_tracker_list));
 }
 
 // Renaming a file can change the torrent's primary MIME type without moving `edit_date`

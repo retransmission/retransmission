@@ -18,9 +18,8 @@ namespace tr::app
 // Every set carries `TR_KEY_id`, which `TorrentList` needs to place a row, and `TR_KEY_hash_string`,
 // which tells it that the session renumbered its torrents.
 enum class TorrentKeySet : uint8_t {
-    MainInfo, // the torrent list's fields that only an edit changes
     MainStats, // the torrent list's changing fields: what a poll and a verb re-fetch
-    MainAll, // MainInfo and MainStats: what a new or edited torrent needs
+    MainAll, // MainStats and the list's fields that only an edit changes: what a new or edited torrent needs
     DetailInfo, // the details dialog's fields that only an edit changes
     DetailStats, // the details dialog's changing fields: what a `torrent_set` re-fetches
     DetailAll, // DetailInfo and DetailStats: what a details dialog needs for a torrent it starts to show

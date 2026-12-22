@@ -179,7 +179,6 @@ template<size_t N>
         std::ranges::all_of(keys, [](tr_quark const key) { return key == TR_KEY_id || tr::serializer::has_key<Torrent>(key); });
 }
 
-static_assert(is_valid_key_set(MainInfoKeys));
 static_assert(is_valid_key_set(MainStatsKeys));
 static_assert(is_valid_key_set(MainAllKeys));
 static_assert(is_valid_key_set(DetailInfoKeys));
@@ -195,8 +194,6 @@ static_assert(is_valid_key_set(DetailPollTrackersKeys));
 std::span<tr_quark const> torrent_keys(TorrentKeySet const set) noexcept
 {
     switch (set) {
-    case TorrentKeySet::MainInfo:
-        return MainInfoKeys;
     case TorrentKeySet::MainStats:
         return MainStatsKeys;
     case TorrentKeySet::MainAll:
