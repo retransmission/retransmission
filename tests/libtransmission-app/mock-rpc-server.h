@@ -69,6 +69,13 @@ public:
         get_body_ = std::move(body);
     }
 
+    // From now on, answers 409 to every session id, as behind a proxy that drops the header.
+    void reject_session_ids()
+    {
+        auto const lock = std::scoped_lock{ mutex_ };
+        reject_session_ids_ = true;
+    }
+
     // From now on, records each request but answers none, as a server that hangs would.
     void answer_nothing()
     {
@@ -148,7 +155,7 @@ private:
             // challenge with Basic so libcurl knows how to retry with credentials
             auto const headers = Headers{ { "WWW-Authenticate", R"(Basic realm="transmission")" } };
             tr::test::LoopbackServer::reply(req, 401, "Unauthorized", {}, headers);
-        } else if (evhttp_find_header(in_headers, std::data(TrRpcSessionIdHeader)) == nullptr) {
+        } else if (reject_session_ids_ || evhttp_find_header(in_headers, std::data(TrRpcSessionIdHeader)) == nullptr) {
             // CSRF handshake: reject and hand back a session id to retry with.
             auto headers = Headers{ { std::string{ TrRpcSessionIdHeader }, std::string{ SessionId } } };
             if (advertise_tr5_) {
@@ -176,6 +183,7 @@ private:
     std::string body_override_;
     std::optional<std::deque<std::string>> next_bodies_; // nullopt: answers every request
     std::string get_body_;
+    bool reject_session_ids_ = false;
     bool saw_authorization_ = false;
     std::vector<std::string> bodies_;
     std::string content_type_;

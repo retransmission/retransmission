@@ -248,7 +248,7 @@ void RpcClient::send_embedded_request(tr_variant&& req, int64_t const id)
     });
 }
 
-void RpcClient::send_remote_request(std::string body, int64_t const id)
+void RpcClient::send_remote_request(std::string body, int64_t const id, bool const is_resend)
 {
     auto const generation = generation_;
     if (fire(data_send_progress, generation)) {
@@ -257,7 +257,7 @@ void RpcClient::send_remote_request(std::string body, int64_t const id)
 
     auto options = tr_web::FetchOptions{
         url_,
-        [this, body, generation, id, request = ++request_count_](tr_web::FetchResponse const& response) mutable {
+        [this, body, generation, id, is_resend, request = ++request_count_](tr_web::FetchResponse const& response) mutable {
             // on tr_web's worker thread: parse here, then hop to the UI thread for everything else
             auto const status = response.status;
 
@@ -282,6 +282,7 @@ void RpcClient::send_remote_request(std::string body, int64_t const id)
                 [this,
                  generation,
                  id,
+                 is_resend,
                  request,
                  body = std::move(body),
                  transport_error = std::move(transport_error),
@@ -311,11 +312,12 @@ void RpcClient::send_remote_request(std::string body, int64_t const id)
                                 network_style_ = api_compat::Style::Tr5;
                             }
 
-                            if (status == 409 && new_session_id) {
+                            // once only: behind a proxy that drops our session id, every try gets a 409
+                            if (status == 409 && new_session_id && !is_resend) {
                                 // session id expired; we've captured the new one, so resend.
                                 // The server did answer, so an older request's late error stays stale.
                                 newest_answered_ = std::max(newest_answered_, request);
-                                send_remote_request(std::move(body), id);
+                                send_remote_request(std::move(body), id, /*is_resend=*/true);
                                 return;
                             }
 

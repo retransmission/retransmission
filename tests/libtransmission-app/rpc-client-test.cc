@@ -164,6 +164,19 @@ TEST_F(AppRpcClientTest, staysTr4AfterA409WithoutTheVersionHeader)
     EXPECT_EQ(std::string::npos, bodies.back().find("jsonrpc")) << bodies.back();
 }
 
+TEST_F(AppRpcClientTest, resendsAfterA409OnlyOnce)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    server.reject_session_ids();
+    auto loop = UiLoop{};
+    auto client = RpcClient{ loop.marshaler() };
+    client.start(server.url());
+
+    auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
+    EXPECT_EQ((RequestError{ .kind = RequestError::Kind::UnexpectedReply, .http_status = 409 }), response.error);
+    EXPECT_EQ(2U, std::size(server.request_bodies()));
+}
+
 TEST_F(AppRpcClientTest, reportsNetworkErrorWhenServerIsUnreachable)
 {
     // bind a port, then shut the server down so connecting to it fails
