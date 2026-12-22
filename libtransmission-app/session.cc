@@ -333,9 +333,6 @@ void Session::start_remote()
     }
 
     forget_port_status(); // this session's port is untested
-    if (poller_) {
-        poller_->start();
-    }
     source_changed();
     web_client_changed();
 }
@@ -411,9 +408,6 @@ void Session::start_embedded(bool const paused)
     tr_sessionLoadTorrents(session, &builder);
 
     forget_port_status(); // this session's port is untested
-    if (poller_) {
-        poller_->start();
-    }
     source_changed();
     web_client_changed();
 }
