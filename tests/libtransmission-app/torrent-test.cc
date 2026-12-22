@@ -449,9 +449,23 @@ TEST_F(AppTorrentTest, metadataPercentFromCounts)
 TEST_F(AppTorrentTest, metadataSizeZeroIsUnknown)
 {
     auto tor = Torrent{ prefs_, 1 };
-    EXPECT_TRUE(tor.update(make_metadata_row(0, 0)).any());
+    tor.update(make_metadata_row(0, 0));
     EXPECT_EQ(tor.metadata_percent_complete(), Percent{});
     EXPECT_FALSE(tor.has_metadata());
+}
+
+// 3.00 answers each key it doesn't know with 0
+TEST_F(AppTorrentTest, zeroCountsFallBackToTheDoubles)
+{
+    auto row = make_metadata_row(0, 0);
+    row.try_emplace(TR_KEY_checked_bytes, 0);
+    row.try_emplace(TR_KEY_metadata_percent_complete, 1.0);
+    row.try_emplace(TR_KEY_recheck_progress, 0.25);
+
+    auto tor = Torrent{ prefs_, 1 };
+    tor.update(row);
+    EXPECT_TRUE(tor.has_metadata());
+    EXPECT_EQ(tor.recheck_progress(), (Percent{ 1U, 4U }));
 }
 
 // daemons that predate `metadata_have` and `metadata_size`
@@ -517,7 +531,7 @@ TEST_F(AppTorrentTest, percentsNeedMetadata)
     row.try_emplace(TR_KEY_checked_bytes, 0);
 
     auto tor = Torrent{ prefs_, 1 };
-    EXPECT_TRUE(tor.update(row).any());
+    tor.update(row);
     EXPECT_FALSE(tor.percent_done().is_complete());
     EXPECT_FALSE(tor.percent_complete().is_complete());
     EXPECT_FALSE(tor.recheck_progress().is_complete());
@@ -565,7 +579,7 @@ TEST_F(AppTorrentTest, peerProgressFromHaveTotal)
 TEST_F(AppTorrentTest, peerProgressBeforeMetadataUsesTheDouble)
 {
     auto tor = Torrent{ prefs_, 1 };
-    EXPECT_TRUE(tor.update(make_metadata_row(0, 0)).any());
+    tor.update(make_metadata_row(0, 0));
 
     auto peer = tr::app::Peer{};
     peer.have_total = 0U;

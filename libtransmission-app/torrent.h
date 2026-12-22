@@ -884,10 +884,10 @@ private:
     uint64_t download_limit_kbyps_ = 0;
     uint64_t upload_limit_kbyps_ = 0;
 
-    // daemons without these keys send only `metadata_percent_complete` and `recheck_progress`
-    std::optional<uint64_t> checked_bytes_;
-    std::optional<uint64_t> metadata_have_;
-    std::optional<uint64_t> metadata_size_;
+    // 0 also if the session lacks these keys: 3.00 answers an unknown key with 0
+    uint64_t checked_bytes_ = 0;
+    uint64_t metadata_have_ = 0;
+    uint64_t metadata_size_ = 0;
 
     double metadata_percent_complete_ = 0.0;
     double recheck_progress_ = 0.0;

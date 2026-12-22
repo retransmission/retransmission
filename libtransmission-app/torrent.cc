@@ -166,12 +166,7 @@ std::optional<double> Torrent::effective_seed_ratio() const
 
 tr::Values::Percent Torrent::metadata_percent_complete() const noexcept
 {
-    if (metadata_have_ && metadata_size_) {
-        // the size is 0 until a peer reports it
-        return *metadata_size_ != 0U ? Percent{ *metadata_have_, *metadata_size_ } : Percent{};
-    }
-
-    return Percent::from_double(metadata_percent_complete_);
+    return metadata_size_ != 0U ? Percent{ metadata_have_, metadata_size_ } : Percent::from_double(metadata_percent_complete_);
 }
 
 // every size is 0 until the metadata arrives
@@ -192,11 +187,8 @@ tr::Values::Percent Torrent::percent_done() const noexcept
 
 tr::Values::Percent Torrent::recheck_progress() const noexcept
 {
-    if (checked_bytes_) {
-        return progress_of(*checked_bytes_, total_size_.base_quantity());
-    }
-
-    return Percent::from_double(recheck_progress_);
+    return checked_bytes_ != 0U ? progress_of(checked_bytes_, total_size_.base_quantity()) :
+                                  Percent::from_double(recheck_progress_);
 }
 
 tr::Values::Percent Torrent::peer_progress(Peer const& peer) const noexcept
