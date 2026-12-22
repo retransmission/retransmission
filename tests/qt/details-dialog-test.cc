@@ -9,6 +9,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <QAbstractButton>
@@ -30,11 +31,13 @@
 #include <QTemporaryDir>
 #include <QTabWidget>
 #include <QTest>
+#include <QTreeWidget>
 #include <QWidget>
 
 #include <libtransmission/quark.h>
 #include <libtransmission/types.h>
 
+#include <libtransmission-app/peer-list.h>
 #include <libtransmission-app/torrent-list.h>
 
 #include "DetailsDialog.h"
@@ -67,6 +70,7 @@ private slots:
     void aStopDropsTheTextTypedIntoASpin();
     void switchingTorrentsDropsTheTextTypedIntoASpin();
     void aStopDropsTheTextTypedIntoTheLabelsField();
+    void aPeersClientAndEncryptionFollowTheSession();
 
 private:
     // a session that is never started, whose list holds torrent 1
@@ -126,6 +130,43 @@ void DetailsDialogTest::pickingARatioLimitShowsItsSpinAtOnce()
 
     combo.setCurrentIndex(combo.findData(TR_RATIOLIMIT_UNLIMITED));
     QVERIFY(spin.isHidden());
+}
+
+// e.g. once the peer's extended handshake names its client
+void DetailsDialogTest::aPeersClientAndEncryptionFollowTheSession()
+{
+    using namespace std::literals;
+
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    auto const update_peer = [&client](std::string_view const client_name, bool const is_encrypted) {
+        auto peer = tr_variant::Map{ 4U };
+        peer.try_emplace(TR_KEY_address, "10.0.0.1"sv);
+        peer.try_emplace(TR_KEY_port, int64_t{ 51413 });
+        peer.try_emplace(TR_KEY_client_name, client_name);
+        peer.try_emplace(TR_KEY_is_encrypted, is_encrypted);
+        client->session.torrents().update(
+            make_args(make_list(make_row(1, kv(TR_KEY_peers, make_list(std::move(peer)))))),
+            tr::app::TorrentList::Coverage::Partial,
+            std::time(nullptr));
+    };
+
+    update_peer("guess"sv, false);
+    auto dialog = DetailsDialog{ client->session, client->prefs };
+    dialog.setIds({ 1 });
+
+    auto const& view = child<QTreeWidget>(dialog, QStringLiteral("peersView"));
+    auto constexpr ClientColumn = static_cast<int>(tr::app::PeerColumn::Client);
+    auto constexpr EncryptedColumn = static_cast<int>(tr::app::PeerColumn::Encrypted);
+    QCOMPARE(view.topLevelItemCount(), 1);
+    auto const* const row = view.topLevelItem(0);
+    QCOMPARE(row->text(ClientColumn), QStringLiteral("guess"));
+    QVERIFY(row->icon(EncryptedColumn).isNull());
+
+    update_peer("Example 1.2"sv, true);
+    QTRY_COMPARE(row->text(ClientColumn), QStringLiteral("Example 1.2"));
+    QVERIFY(!row->icon(EncryptedColumn).isNull());
+    QVERIFY(!row->toolTip(EncryptedColumn).isEmpty());
 }
 
 // The dialog's widgets go after its TorrentDetails, so the file tree must not use the
