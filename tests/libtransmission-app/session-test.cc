@@ -2653,25 +2653,6 @@ TEST_F(AppSessionLifecycleTest, addTorrentSendsLinksByNameAndFilesByContents)
     EXPECT_FALSE(file_body.contains(R"("filename")")) << file_body;
 }
 
-TEST_F(AppSessionLifecycleTest, addTorrentDefaultsPausedFromThePrefUnlessTold)
-{
-    auto server = MockRpcServer{ /*advertise_tr5=*/true };
-    start_negotiated(server);
-
-    prefs_.set(TR_KEY_start_added_torrents, false);
-    session_.add_torrent(AddData{ MagnetLink });
-    EXPECT_TRUE(next_add_body(server).contains(R"("paused":true)"));
-
-    prefs_.set(TR_KEY_start_added_torrents, true);
-    session_.add_torrent(AddData{ MagnetLink });
-    EXPECT_TRUE(next_add_body(server).contains(R"("paused":false)"));
-
-    auto options = AddOptions{};
-    options.paused = true;
-    session_.add_torrent(AddData{ MagnetLink }, std::move(options));
-    EXPECT_TRUE(next_add_body(server).contains(R"("paused":true)"));
-}
-
 TEST_F(AppSessionLifecycleTest, addTorrentSendsOnlyTheOptionsThatAreSet)
 {
     auto server = MockRpcServer{ /*advertise_tr5=*/true };
@@ -2679,12 +2660,15 @@ TEST_F(AppSessionLifecycleTest, addTorrentSendsOnlyTheOptionsThatAreSet)
 
     session_.add_torrent(AddData{ MagnetLink });
     auto const bare = next_add_body(server);
-    for (auto const* const key : { "download_dir", "bandwidth_priority", "files_unwanted", "priority_low", "priority_high" }) {
+    for (
+        auto const* const key :
+        { "download_dir", "paused", "bandwidth_priority", "files_unwanted", "priority_low", "priority_high" }) {
         EXPECT_FALSE(bare.contains(key)) << key;
     }
 
     auto options = AddOptions{};
     options.download_dir = "/some/dir";
+    options.paused = false;
     options.bandwidth_priority = TR_PRI_HIGH;
     options.files_unwanted = { 1, 2 };
     options.priority_low = { 3 };
@@ -2692,6 +2676,7 @@ TEST_F(AppSessionLifecycleTest, addTorrentSendsOnlyTheOptionsThatAreSet)
     session_.add_torrent(AddData{ MagnetLink }, std::move(options));
     auto const full = next_add_body(server);
     EXPECT_TRUE(full.contains(R"("download_dir":"/some/dir")")) << full;
+    EXPECT_TRUE(full.contains(R"("paused":false)")) << full;
     EXPECT_TRUE(full.contains(R"("bandwidth_priority":1)")) << full;
     EXPECT_TRUE(full.contains(R"("files_unwanted":[1,2])")) << full;
     EXPECT_TRUE(full.contains(R"("priority_low":[3])")) << full;

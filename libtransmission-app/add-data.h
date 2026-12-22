@@ -78,7 +78,7 @@ void remember_open_dialog_dir(Prefs& prefs, std::string_view first_file);
 // whatever is left unset gets the session's default
 struct AddOptions {
     std::string download_dir;
-    std::optional<bool> paused; // defaults to the `start_added_torrents` pref instead
+    std::optional<bool> paused;
     std::optional<tr_priority_t> bandwidth_priority;
 
     // file indices

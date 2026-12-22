@@ -1192,7 +1192,9 @@ void Session::add_torrent(AddData add, AddOptions options)
         break;
     }
 
-    args.try_emplace(TR_KEY_paused, options.paused.value_or(!prefs_.get<bool>(TR_KEY_start_added_torrents)));
+    if (options.paused) {
+        args.try_emplace(TR_KEY_paused, *options.paused);
+    }
 
     if (!std::empty(options.download_dir)) {
         args.try_emplace(TR_KEY_download_dir, std::move(options.download_dir));
