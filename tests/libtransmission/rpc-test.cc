@@ -35,6 +35,7 @@
 #include <libtransmission/quark.h>
 #include <libtransmission/transmission.h>
 #include <libtransmission/rpcimpl.h>
+#include <libtransmission/serializer.h>
 #include <libtransmission/session.h>
 #include <libtransmission/torrent.h>
 #include <libtransmission/tr-strbuf.h>
@@ -50,10 +51,40 @@ using namespace std::literals;
 namespace tr::test
 {
 
-using RpcTest = SessionTest;
-
 namespace
 {
+class RpcTest : public SessionTest
+{
+protected:
+    // Starts `tor` and connects a peer at 127.0.0.1:48000 to it: an incoming handshake over a
+    // socket pair, then `messages`. `socket` is the peer's end.
+    void connectPeer(
+        tr_torrent* tor,
+        std::string_view const messages,
+        evutil_socket_t& socket,
+        std::string_view const peer_address = "127.0.0.1"sv)
+    {
+        tr_torrentStart(tor);
+        ASSERT_TRUE(waitForStart(tor));
+        auto sockets = std::array<evutil_socket_t, 2>{};
+        ASSERT_EQ(0, evutil_socketpair(TR_IF_WIN32(AF_INET, AF_UNIX), SOCK_STREAM, 0, std::data(sockets)));
+        socket = sockets[1];
+        ASSERT_EQ(0, evutil_make_socket_nonblocking(sockets[0]));
+        ASSERT_EQ(0, evutil_make_socket_nonblocking(sockets[1]));
+        auto wire = std::string{ "\023BitTorrent protocol" };
+        wire.append(8, '\0');
+        auto const& hash = tor->info_hash();
+        wire.append(reinterpret_cast<char const*>(std::data(hash)), std::size(hash));
+        wire.append("-TEST00-000000000000");
+        wire.append(messages);
+        ASSERT_EQ(static_cast<int>(std::size(wire)), send(sockets[1], std::data(wire), std::size(wire), 0));
+        blockingRunInSessionThread([this, fd = sockets[0], peer_address] {
+            auto const address = tr_socket_address{ *tr_address::from_string(peer_address), tr_port::from_host(48000U) };
+            tr_peerMgrAddIncoming(peerManager(), tr_peer_socket_tcp::create(*session_, address, static_cast<tr_socket_t>(fd)));
+        });
+    }
+};
+
 [[nodiscard]] std::string makeRequest(tr_session* session, std::string_view const jsonreq)
 {
     auto serde = tr_variant_serde::json().inplace();
@@ -1202,23 +1233,9 @@ TEST_F(RpcTest, torrentGetKnownPeersListsConnectedFirst)
     auto* tor = zeroTorrentInit(ZeroTorrentState::NoFiles);
     ASSERT_NE(nullptr, tor);
 
-    // a connected peer: an incoming handshake over a socket pair
-    tr_torrentStart(tor);
-    ASSERT_TRUE(waitForStart(tor));
-    auto sockets = std::array<evutil_socket_t, 2>{};
-    ASSERT_EQ(0, evutil_socketpair(TR_IF_WIN32(AF_INET, AF_UNIX), SOCK_STREAM, 0, std::data(sockets)));
-    ASSERT_EQ(0, evutil_make_socket_nonblocking(sockets[0]));
-    ASSERT_EQ(0, evutil_make_socket_nonblocking(sockets[1]));
-    auto wire = std::string{ "\023BitTorrent protocol" };
-    wire.append(8, '\0');
-    auto const& hash = tor->info_hash();
-    wire.append(reinterpret_cast<char const*>(std::data(hash)), std::size(hash));
-    wire.append("-TEST00-000000000000");
-    ASSERT_EQ(static_cast<int>(std::size(wire)), send(sockets[1], std::data(wire), std::size(wire), 0));
-    blockingRunInSessionThread([this, fd = sockets[0]] {
-        auto const address = tr_socket_address{ *tr_address::from_string("127.0.0.1"), tr_port::from_host(48000U) };
-        tr_peerMgrAddIncoming(peerManager(), tr_peer_socket_tcp::create(*session_, address, static_cast<tr_socket_t>(fd)));
-    });
+    auto socket = evutil_socket_t{};
+    connectPeer(tor, ""sv, socket);
+    ASSERT_FALSE(HasFatalFailure());
     ASSERT_TRUE(waitForInSessionThread([tor] { return std::size(tr_peerMgrPeerStats(tor)) == 1U; }, 2000));
 
     // a full swarm makes no outgoing connections, so the pool peer below is never dialed
@@ -1289,7 +1306,90 @@ TEST_F(RpcTest, torrentGetKnownPeersListsConnectedFirst)
 
     // cleanup
     tr_torrentRemove(tor, false);
-    evutil_closesocket(sockets[1]);
+    evutil_closesocket(socket);
+}
+
+TEST_F(RpcTest, torrentPeerPiecesSaysWhatThePeerHas)
+{
+    auto* tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    ASSERT_NE(nullptr, tor);
+    auto const n_pieces = tor->piece_count();
+    ASSERT_GE(n_pieces, 4U);
+
+    // the peer has the first two pieces; we lack only the first
+    auto bitfield = std::string((n_pieces + 7U) / 8U, '\0');
+    bitfield.front() = '\xC0';
+    auto message = std::string(3, '\0');
+    message += static_cast<char>(1U + std::size(bitfield));
+    message += '\5'; // BitTorrent message id: bitfield
+    message += bitfield;
+    auto socket = evutil_socket_t{};
+    connectPeer(tor, message, socket);
+    ASSERT_FALSE(HasFatalFailure());
+
+    auto const call = [this, tor](int64_t const port, std::optional<int64_t> const count) {
+        auto params = tr_variant::Map{ 4U };
+        params.try_emplace(TR_KEY_ids, tor->id());
+        params.try_emplace(TR_KEY_address, "127.0.0.1"sv);
+        params.try_emplace(TR_KEY_port, port);
+        if (count) {
+            params.try_emplace(TR_KEY_count, *count);
+        }
+        auto response = rpcCall(session_, TR_KEY_torrent_peer_pieces, std::move(params));
+        auto const* const result = response.find_if<tr_variant::Map>(TR_KEY_result);
+        return result != nullptr ? tr::serializer::to_value<std::vector<int>>(*result, TR_KEY_pieces) : std::nullopt;
+    };
+    // until the bitfield is read, the peer has nothing
+    ASSERT_TRUE(waitForInSessionThread([&call] { return call(48000, 1) == std::vector{ 2 }; }, 2000));
+
+    // a part takes its neighbouring pieces
+    EXPECT_EQ((std::vector{ 2, 0 }), call(48000, 2));
+
+    // one number per piece at most
+    auto expected = std::vector<int>(n_pieces);
+    expected[0] = 2;
+    expected[1] = 1;
+    EXPECT_EQ(expected, call(48000, n_pieces));
+    EXPECT_EQ(expected, call(48000, 1000000));
+
+    EXPECT_FALSE(call(48001, 4)); // no such peer
+    EXPECT_FALSE(call(48000, 0));
+    EXPECT_FALSE(call(48000, -1));
+    EXPECT_FALSE(call(48000, std::nullopt));
+
+    // cleanup
+    tr_torrentRemove(tor, false);
+    evutil_closesocket(socket);
+}
+
+TEST_F(RpcTest, torrentPeerPiecesReadsTheAddress)
+{
+    auto* tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    ASSERT_NE(nullptr, tor);
+    auto socket = evutil_socket_t{};
+    connectPeer(tor, ""sv, socket, "2001:db8::1"sv);
+    ASSERT_FALSE(HasFatalFailure());
+    ASSERT_TRUE(waitForInSessionThread([tor] { return std::size(tr_peerMgrPeerStats(tor)) == 1U; }, 2000));
+
+    // the error code, or nullopt on success
+    auto const call = [this, tor](std::string_view const address) -> std::optional<int64_t> {
+        auto params = tr_variant::Map{ 4U };
+        params.try_emplace(TR_KEY_ids, tor->id());
+        params.try_emplace(TR_KEY_address, address);
+        params.try_emplace(TR_KEY_port, 48000);
+        params.try_emplace(TR_KEY_count, 1);
+        auto response = rpcCall(session_, TR_KEY_torrent_peer_pieces, std::move(params));
+        auto const* const error = response.find_if<tr_variant::Map>(TR_KEY_error);
+        return error != nullptr ? error->value_if<int64_t>(TR_KEY_code) : std::nullopt;
+    };
+    EXPECT_EQ(std::nullopt, call("2001:db8::1"sv));
+    EXPECT_EQ(std::nullopt, call("2001:0DB8:0::0001"sv));
+    EXPECT_EQ(JsonRpc::Error::INVALID_PARAMS, call("2001:db8::2"sv));
+    EXPECT_EQ(JsonRpc::Error::INVALID_PARAMS, call("not an address"sv));
+
+    // cleanup
+    tr_torrentRemove(tor, false);
+    evutil_closesocket(socket);
 }
 
 TEST_F(RpcTest, recentlyActiveEmptyOnStartup)

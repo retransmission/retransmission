@@ -2693,6 +2693,45 @@ using SessionAccessors = std::pair<SessionGetter, SessionSetter>;
 
 // ---
 
+[[nodiscard]] std::pair<JsonRpc::Error::Code, std::string> torrentPeerPieces(
+    tr_session* session,
+    tr_variant::Map const& args_in,
+    tr_variant::Map& args_out)
+{
+    using namespace JsonRpc;
+
+    auto const torrents = getTorrents(session, args_in);
+    if (std::size(torrents) != 1U) {
+        return { Error::INVALID_PARAMS, "torrent_peer_pieces requires 1 torrent"s };
+    }
+
+    auto const address = args_in.value_if<std::string_view>(TR_KEY_address);
+    auto const port = args_in.value_if<uint16_t>(TR_KEY_port);
+    auto const count = args_in.value_if<int64_t>(TR_KEY_count).value_or(0);
+    if (!address || !port || count <= 0) {
+        return { Error::INVALID_PARAMS, "address, port, or a positive count is missing"s };
+    }
+
+    auto const parsed_address = tr_address::from_string(*address);
+    if (!parsed_address) {
+        return { Error::INVALID_PARAMS, "address is not an IP address"s };
+    }
+
+    auto const* const tor = torrents.front();
+    auto pieces = std::vector<int8_t>(std::min(count, static_cast<int64_t>(tor->piece_count())));
+    if (!tr_peerMgrPeerPieces(tor, { *parsed_address, tr_port::from_host(*port) }, pieces)) {
+        return { Error::INVALID_PARAMS, "no connected peer has that address and port"s };
+    }
+
+    auto vec = tr_variant::Vector{};
+    vec.reserve(std::size(pieces));
+    std::ranges::copy(pieces, std::back_inserter(vec));
+    args_out.try_emplace(TR_KEY_pieces, std::move(vec));
+    return { Error::SUCCESS, std::string{} };
+}
+
+// ---
+
 [[nodiscard]] std::pair<JsonRpc::Error::Code, std::string> sessionClose(
     tr_session* session,
     tr_variant::Map const& /*args_in*/,
@@ -2743,6 +2782,7 @@ auto constexpr SyncHandlers = std::to_array<MethodHandler<SyncHandler>>({
     { .name = "session_stats"sv, .func = sessionStats, .has_side_effects = false },
     { .name = "session_stats_reset"sv, .func = sessionStatsReset, .has_side_effects = true },
     { .name = "torrent_get"sv, .func = torrentGet, .has_side_effects = false },
+    { .name = "torrent_peer_pieces"sv, .func = torrentPeerPieces, .has_side_effects = false },
     { .name = "torrent_reannounce"sv, .func = torrentReannounce, .has_side_effects = true },
     { .name = "torrent_remove"sv, .func = torrentRemove, .has_side_effects = true },
     { .name = "torrent_set"sv, .func = torrentSet, .has_side_effects = true },

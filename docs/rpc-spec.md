@@ -602,6 +602,26 @@ Request parameters:
 
 Response parameters: `path`, `name`, and `id`, holding the torrent ID integer
 
+### 3.8 A peer's pieces
+Method name: `torrent_peer_pieces`
+
+Shows which parts of a torrent a connected peer has.
+
+Request parameters:
+
+| Key | Value Type | Description
+|:--|:--|:--
+| `ids` | array | the torrent list, as described in 3.1 (must only be 1 torrent)
+| `address` | string | the peer's `address`, as in `torrent_get`'s `peers`
+| `port` | number | the peer's `port`, as in `torrent_get`'s `peers`
+| `count` | number | how many equal parts to divide the torrent's pieces into, at least 1
+
+Response parameters:
+
+| Key | Value Type | Description
+|:--|:--|:--
+| `pieces` | array of numbers | one number for each part, and no more parts than the torrent has pieces: `0` if the peer has no piece of the part, `2` if it has one that we do not have, `1` otherwise
+
 ## 4  Session requests
 ### 4.1 Session parameters
 | Key | Value Type | Description
@@ -1239,3 +1259,4 @@ Transmission 4.2.0 (`rpc_version_semver` 6.1.0, `rpc_version`: 20)
 | `torrent_get` | new arg `peers.prefers_encryption`
 | `torrent_get` | new arg `peers.supports_pex`
 | `torrent_get` | new arg `peers.supports_utp`
+| `torrent_peer_pieces` | new method

@@ -117,6 +117,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "corrupt"sv, // .resume
     "corruptEver"sv, // rpc
     "corrupt_ever"sv, // rpc
+    "count"sv, // rpc
     "created by"sv, // .torrent
     "creation date"sv, // .torrent
     "creator"sv, // rpc
@@ -721,6 +722,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "torrent_duplicate"sv, // rpc
     "torrent_file"sv, // rpc
     "torrent_get"sv, // rpc
+    "torrent_peer_pieces"sv, // rpc
     "torrent_reannounce"sv, // rpc
     "torrent_remove"sv, // rpc
     "torrent_rename_path"sv, // rpc

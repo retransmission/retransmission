@@ -2310,6 +2310,34 @@ void tr_peerMgrTorrentAvailability(tr_torrent const* tor, std::span<int8_t> cons
     }
 }
 
+bool tr_peerMgrPeerPieces(
+    tr_torrent const* tor,
+    tr_socket_address const& socket_address,
+    std::span<int8_t> const tab)
+{
+    TR_ASSERT(tr_isTorrent(tor));
+
+    auto const lock = tor->unique_lock();
+    auto const& peers = tor->swarm->peers;
+    auto const iter = std::ranges::find_if(peers, [&socket_address](auto const& peer) {
+        return peer->socket_address() == socket_address;
+    });
+    if (iter == std::end(peers)) {
+        return false;
+    }
+
+    std::ranges::fill(tab, int8_t{});
+    auto const n_pieces = tor->piece_count();
+    TR_ASSERT(!std::empty(tab) || n_pieces == 0U); // the caller has a bin for each piece at most, and at least one
+    for (tr_piece_index_t piece = 0; piece < n_pieces; ++piece) {
+        if ((*iter)->has_piece(piece)) {
+            auto& bin = tab[piece * uint64_t{ std::size(tab) } / n_pieces];
+            bin = std::max(bin, tor->has_piece(piece) ? int8_t{ 1 } : int8_t{ 2 });
+        }
+    }
+    return true;
+}
+
 tr_swarm_stats tr_swarmGetStats(tr_swarm const* const swarm)
 {
     TR_ASSERT(swarm != nullptr);
