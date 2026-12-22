@@ -89,7 +89,9 @@ public:
     // torrent at a lower, unlisted id. The list then needs a `clear()` and a complete fetch. A row that
     // lists a torrent at a higher, unlisted id, e.g. one removed and added again, replaces its old row:
     // a session lists an info hash once.
-    bool update(tr_variant::Map const& args, Coverage coverage, time_t now);
+    // `fetch` numbers the response's request, in the order they were sent: replies can overtake each other,
+    // so a complete response doesn't remove a torrent that a later fetch was the first to list.
+    bool update(tr_variant::Map const& args, Coverage coverage, time_t now, uint64_t fetch = 0U);
 
     // for a removal this client asked for and the session confirmed; the rows are reported through
     // `changed` as `removed`, as a response naming them would
@@ -155,6 +157,7 @@ public:
 private:
     struct Entry {
         std::unique_ptr<Torrent> torrent; // heap: a `Torrent` isn't assignable, and views hold its address
+        uint64_t first_fetch = 0U; // the `fetch` that listed it first
         bool added_reported = false;
 
         [[nodiscard]] Torrent const& get() const noexcept
@@ -198,6 +201,7 @@ private:
     void apply_rows(
         std::span<Row const> rows,
         std::span<tr_quark const> keys,
+        uint64_t fetch,
         std::vector<Entry>& newcomers,
         std::vector<Seen>& seen);
 

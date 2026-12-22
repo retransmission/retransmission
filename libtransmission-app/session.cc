@@ -838,7 +838,7 @@ void Session::fetch_torrents(TorrentKeySet const keys, TorrentScope const& scope
                 // The reply, not `reconnected`, shows a renumbering: a network error can end with
                 // the daemon still running, and a daemon can restart between two polls without one.
                 if (auto const* const args = response.result_map();
-                    args != nullptr && !torrents_.update(*args, coverage, std::time(nullptr))) {
+                    args != nullptr && !torrents_.update(*args, coverage, std::time(nullptr), seq)) {
                     clear_caches();
                     renumbered();
                 }

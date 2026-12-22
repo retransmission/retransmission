@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstddef> // size_t, ptrdiff_t
+#include <cstdint> // uint64_t
 #include <ctime> // time_t
 #include <iterator> // std::back_inserter(), std::distance()
 #include <memory>
@@ -220,6 +221,7 @@ std::optional<TorrentList::Ids> TorrentList::moved(std::span<Row const> const ro
 void TorrentList::apply_rows(
     std::span<Row const> const rows,
     std::span<tr_quark const> const keys,
+    uint64_t const fetch,
     std::vector<Entry>& newcomers,
     std::vector<Seen>& seen)
 {
@@ -239,6 +241,7 @@ void TorrentList::apply_rows(
         } else {
             auto& entry = newcomers.emplace_back();
             entry.torrent = std::make_unique<Torrent>(prefs_, row.id);
+            entry.first_fetch = fetch;
             tor = entry.torrent.get();
             is_new = true;
         }
@@ -389,7 +392,7 @@ void TorrentList::report_seed_ratio_prefs_change()
     }
 }
 
-bool TorrentList::update(tr_variant::Map const& args, Coverage const coverage, time_t const now)
+bool TorrentList::update(tr_variant::Map const& args, Coverage const coverage, time_t const now, uint64_t const fetch)
 {
     TR_ASSERT(!updating_);
 
@@ -432,7 +435,7 @@ bool TorrentList::update(tr_variant::Map const& args, Coverage const coverage, t
     auto newcomers = std::vector<Entry>{};
     auto seen = std::vector<Seen>{};
     seen.reserve(std::size(parsed.rows));
-    apply_rows(parsed.rows, parsed.keys, newcomers, seen);
+    apply_rows(parsed.rows, parsed.keys, fetch, newcomers, seen);
     insert_runs(newcomers);
 
     for (auto const id : removed_ids) {
@@ -443,8 +446,11 @@ bool TorrentList::update(tr_variant::Map const& args, Coverage const coverage, t
 
     // a skipped row's torrent is unknown, so removing by absence could evict one the session still has
     if (coverage == Coverage::Complete && torrents != nullptr && parsed.n_skipped == 0U) {
+        auto const could_list = [fetch](Entry const& entry) {
+            return entry.first_fetch <= fetch;
+        };
         std::ranges::set_difference(
-            entries_ | std::views::transform(&Entry::id),
+            entries_ | std::views::filter(could_list) | std::views::transform(&Entry::id),
             seen | std::views::transform(&Seen::id),
             std::back_inserter(gone));
     }
