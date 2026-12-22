@@ -10,6 +10,7 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QFileDialog>
 #include <QLabel>
 #include <QLineEdit>
@@ -26,6 +27,7 @@
 
 #include <libtransmission/transmission.h>
 #include <libtransmission/quark.h>
+#include <libtransmission/types.h> // tr_sched_day
 
 #include "PathButton.h"
 #include <libtransmission-app/prefs.h>
@@ -97,6 +99,20 @@ private slots:
         auto& check = child<QCheckBox>(dialog, QStringLiteral("autoUpdateBlocklistCheck"));
         QVERIFY(check.isEnabled());
         verifyClickChangesPref(check, client.prefs, TR_KEY_blocklist_updates_enabled);
+    }
+
+    // e.g. set by `transmission-remote --alt-speed-days 2,4`
+    void days_that_the_menu_does_not_list_select_nothing()
+    {
+        auto client = TestClient{ sandboxDir() };
+        auto dialog = PrefsDialog{ client.session, client.prefs };
+        auto const& combo = child<QComboBox>(dialog, QStringLiteral("altSpeedLimitDaysCombo"));
+        QCOMPARE(combo.currentData().toInt(), static_cast<int>(TR_SCHED_ALL));
+
+        auto constexpr Days = TR_SCHED_MON | TR_SCHED_WED;
+        client.prefs.set(TR_KEY_alt_speed_time_day, Days);
+        QCOMPARE(combo.currentIndex(), -1);
+        QCOMPARE(client.prefs.get<int>(TR_KEY_alt_speed_time_day), Days);
     }
 
     // Each blocklist label stays hidden until the session reports its value.

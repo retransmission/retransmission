@@ -242,51 +242,13 @@ auto constexpr LogKeys = to_lookup<tr_log_level>({
 [[nodiscard]] bool to_sched_day(tr_variant const& src, tr_sched_day* tgt)
 {
     if (auto const val = src.value_if<int64_t>()) {
-        switch (*val) {
-        case TR_SCHED_SUN:
-            *tgt = TR_SCHED_SUN;
+        // any set of days, but at least one
+        if (0 < *val && *val <= TR_SCHED_ALL) {
+            *tgt = static_cast<tr_sched_day>(*val);
             return true;
-
-        case TR_SCHED_MON:
-            *tgt = TR_SCHED_MON;
-            return true;
-
-        case TR_SCHED_TUES:
-            *tgt = TR_SCHED_TUES;
-            return true;
-
-        case TR_SCHED_WED:
-            *tgt = TR_SCHED_WED;
-            return true;
-
-        case TR_SCHED_THURS:
-            *tgt = TR_SCHED_THURS;
-            return true;
-
-        case TR_SCHED_FRI:
-            *tgt = TR_SCHED_FRI;
-            return true;
-
-        case TR_SCHED_SAT:
-            *tgt = TR_SCHED_SAT;
-            return true;
-
-        case TR_SCHED_WEEKDAY:
-            *tgt = TR_SCHED_WEEKDAY;
-            return true;
-
-        case TR_SCHED_WEEKEND:
-            *tgt = TR_SCHED_WEEKEND;
-            return true;
-
-        case TR_SCHED_ALL:
-            *tgt = TR_SCHED_ALL;
-            return true;
-
-        default:
-            tr_logAddWarn(fmt::format("Invalid tr_sched_days value {val}", fmt::arg("val", *val)));
-            break;
         }
+
+        tr_logAddWarn(fmt::format("Invalid tr_sched_days value {val}", fmt::arg("val", *val)));
     }
 
     return false;
