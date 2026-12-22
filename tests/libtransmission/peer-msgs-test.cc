@@ -922,6 +922,16 @@ TEST_F(PeerMsgsPieceTest, blockSplitAcrossTwoMessages)
     EXPECT_TRUE(waitForPiece0());
 }
 
+// Both messages arrive in one read, so no later read makes up for a missed one.
+TEST_F(PeerMsgsPieceTest, messageAfterPartialBlockIsReadAtOnce)
+{
+    ASSERT_NO_FATAL_FAILURE(connect(false));
+    ASSERT_FALSE(blockingRunInSessionThread([this] { return msgs_->peer_is_interested(); }));
+
+    ASSERT_NO_FATAL_FAILURE(send(pieceMessage(0U, 0U, 1U) + makeMessage(2U, {}))); // Interested
+    EXPECT_TRUE(waitForInSessionThread([this] { return msgs_->peer_is_interested(); }, 5000));
+}
+
 // The first read ends inside a Piece message's <index><begin> header.
 TEST_F(PeerMsgsPieceTest, encryptedPieceHeaderSplitAcrossTwoReads)
 {

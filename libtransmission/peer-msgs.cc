@@ -1920,7 +1920,7 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload, std::unique_
     }
 
     if (!incoming_block.has_all()) {
-        return { ReadState::Later, len }; // we don't have the full block yet
+        return { ReadState::Now, len }; // we don't have the full block yet
     }
 
     auto block_buf = std::move(incoming_block.buf);
