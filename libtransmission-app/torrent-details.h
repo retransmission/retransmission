@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint> // uint8_t
-#include <iterator> // std::empty()
 #include <memory>
 #include <optional>
 #include <string>
@@ -209,38 +208,6 @@ public:
 
 private:
     friend class FileTreeController;
-
-    // sends nothing for no files: the session reads an empty list as every file
-    template<typename Files>
-    void set_files_wanted(Files const& files, bool const wanted)
-    {
-        if (!std::empty(files)) {
-            set_torrents(wanted ? TR_KEY_files_wanted : TR_KEY_files_unwanted, files, DetailsPart::Files);
-        }
-    }
-
-    // as above, for `priority`
-    template<typename Files>
-    void set_files_priority(Files const& files, tr_priority_t const priority)
-    {
-        if (!std::empty(files)) {
-            set_torrents(file_priority_key(priority), files, DetailsPart::Files);
-        }
-    }
-
-    [[nodiscard]] static constexpr tr_quark file_priority_key(tr_priority_t const priority) noexcept
-    {
-        switch (priority) {
-        case TR_PRI_LOW:
-            return TR_KEY_priority_low;
-        case TR_PRI_NORMAL:
-            return TR_KEY_priority_normal;
-        case TR_PRI_HIGH:
-            return TR_KEY_priority_high;
-        }
-
-        return TR_KEY_priority_normal;
-    }
 
     [[nodiscard]] bool is_shown(tr_torrent_id_t id) const noexcept;
 

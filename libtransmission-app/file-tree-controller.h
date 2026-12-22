@@ -12,6 +12,7 @@
 
 #include <sigslot/signal.hpp>
 
+#include <libtransmission/quark.h>
 #include <libtransmission/transmission.h> // tr_torrent_id_t
 #include <libtransmission/types.h> // tr_priority_t
 
@@ -117,6 +118,9 @@ private:
     // gives `files` `wanted`, and sends that to the session
     void edit_wanted(std::vector<tr_file_index_t> const& files, bool wanted);
     void edit_priority(std::vector<tr_file_index_t> const& files, tr_priority_t priority);
+
+    // sends `edit` to the session as `key`'s files, then fires `changed`
+    void send(FileTree::Edit edit, tr_quark key);
 
     // the details dialog's one torrent; nullptr unless it shows exactly one, or in a preview
     [[nodiscard]] Torrent const* torrent() const noexcept;
