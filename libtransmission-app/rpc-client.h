@@ -155,7 +155,7 @@ private:
     struct UiGate;
 
     void send_embedded_request(tr_variant&& req, int64_t id);
-    void send_remote_request(std::string body, int64_t id, bool is_resend = false);
+    void send_remote_request(std::shared_ptr<tr_variant const> req, int64_t id, bool is_resend = false);
 
     void answer(int64_t id, RpcResponse response);
 

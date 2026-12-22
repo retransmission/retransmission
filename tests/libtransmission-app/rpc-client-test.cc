@@ -164,6 +164,26 @@ TEST_F(AppRpcClientTest, staysTr4AfterA409WithoutTheVersionHeader)
     EXPECT_EQ(std::string::npos, bodies.back().find("jsonrpc")) << bodies.back();
 }
 
+// e.g. a daemon rolled back to a release that predates the version header
+TEST_F(AppRpcClientTest, returnsToTr4AfterA409WithoutTheVersionHeader)
+{
+    api_compat::set_default_style(api_compat::Style::Tr4);
+
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    auto loop = UiLoop{};
+    auto client = RpcClient{ loop.marshaler() };
+    client.start(server.url());
+    EXPECT_EQ(200, exec_and_wait(client, loop, TR_KEY_session_get).http_status);
+
+    server.restart(/*advertise_tr5=*/false);
+    EXPECT_EQ(200, exec_and_wait(client, loop, TR_KEY_session_get).http_status);
+
+    // the older daemon would refuse a resend that kept the Tr5 style
+    auto const bodies = server.request_bodies();
+    ASSERT_FALSE(std::empty(bodies));
+    EXPECT_NE(std::string::npos, bodies.back().find(R"("method":"session-get")")) << bodies.back();
+}
+
 TEST_F(AppRpcClientTest, resendsAfterA409OnlyOnce)
 {
     auto server = MockRpcServer{ /*advertise_tr5=*/true };
