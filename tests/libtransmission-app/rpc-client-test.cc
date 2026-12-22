@@ -21,6 +21,7 @@
 #include <libtransmission/api-compat.h>
 #include <libtransmission/macros.h>
 #include <libtransmission/quark.h>
+#include <libtransmission/session.h>
 #include <libtransmission/transmission.h> // tr_sessionInit()
 #include <libtransmission/utils.h> // tr_lib_init()
 #include <libtransmission/variant.h>
@@ -662,7 +663,7 @@ TEST_F(AppRpcClientTest, transportErrorNamesHowTheExchangeFailed)
     EXPECT_EQ((RequestError{ .kind = Kind::ConnectionLost }), transport_error(response));
 }
 
-// exec against a real tr_session, exercising the tr_rpc_request_exec dispatch
+// exec against a real tr_session, exercising the tr_rpc_request_exec_async dispatch
 using AppRpcClientSessionTest = EmbeddedSessionTest;
 
 TEST_F(AppRpcClientSessionTest, execParsesSuccessResponse)
@@ -680,6 +681,30 @@ TEST_F(AppRpcClientSessionTest, execParsesSuccessResponse)
     EXPECT_TRUE(args->contains(TR_KEY_version));
 }
 
+// The session can hold its lock for a while, and the UI thread mustn't freeze until it lets go.
+TEST_F(AppRpcClientSessionTest, execDoesNotWaitForABusySession)
+{
+    auto loop = UiLoop{};
+    auto client = RpcClient{ loop.marshaler() };
+    client.start(core_);
+
+    auto locked = std::promise<void>{};
+    auto release = std::promise<void>{};
+    auto released = std::promise<bool>{};
+    core_->run_in_session_thread([this, &locked, &release, &released] {
+        auto const lock = core_->unique_lock();
+        locked.set_value();
+        released.set_value(release.get_future().wait_for(5s) == std::future_status::ready);
+    });
+    locked.get_future().wait();
+
+    auto reply = exec_async(client, TR_KEY_session_get);
+    release.set_value();
+    EXPECT_TRUE(released.get_future().get()); // else exec() returned only after the session gave up its lock
+
+    EXPECT_TRUE(loop.pump_until_ready(reply).success());
+}
+
 // stop() answers a request whose reply is already on its way, and the reply is dropped.
 TEST_F(AppRpcClientSessionTest, stopDropsRepliesToEarlierRequests)
 {
@@ -687,11 +712,11 @@ TEST_F(AppRpcClientSessionTest, stopDropsRepliesToEarlierRequests)
     auto client = RpcClient{ loop.marshaler() };
     client.start(core_);
 
-    // session_get's handler replies inside exec(), so its reply is queued before stop()'s answer
     auto replies = std::vector<RpcResponse>{};
     client.exec(TR_KEY_session_get, tr_variant::Map{}, [&replies](RpcResponse response) {
         replies.push_back(std::move(response));
     });
+    ASSERT_TRUE(loop.wait_for_queued(1U)); // the reply, ahead of stop()'s answer
     client.stop();
     client.start(core_);
     loop.drain();
