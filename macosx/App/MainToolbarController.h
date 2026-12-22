@@ -14,6 +14,7 @@
 @property(nonatomic, readonly) BOOL mainToolbarInfoVisible;
 @property(nonatomic, readonly) BOOL mainToolbarFilterBarVisible;
 @property(nonatomic, readonly) BOOL mainToolbarQuickLookVisible;
+@property(nonatomic, readonly) BOOL mainToolbarSpeedLimitEnabled;
 
 - (void)createFile:(id)sender;
 - (void)openShowSheet:(id)sender;
@@ -26,6 +27,10 @@
 - (void)resumeAllTorrents:(id)sender;
 - (void)stopSelectedTorrents:(id)sender;
 - (void)resumeSelectedTorrents:(id)sender;
+
+- (void)showGlobalPopover:(id)sender;
+- (void)toggleSpeedLimit:(id)sender;
+- (void)clearCompleted:(id)sender;
 
 @end
 
