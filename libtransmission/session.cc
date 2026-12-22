@@ -642,6 +642,9 @@ void tr_session::on_queue_timer()
 {
     using namespace queue_helpers;
 
+    // clients start torrents and change their wanted files on other threads
+    auto const lock = unique_lock();
+
     for (auto const dir : { tr_direction::Up, tr_direction::Down }) {
         if (!queueEnabled(dir)) {
             continue;
