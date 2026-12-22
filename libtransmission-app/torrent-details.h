@@ -92,6 +92,15 @@ public:
         return labels_ && !labels_->mixed;
     }
 
+    [[nodiscard]] bool holds(TorrentLabels const& labels) const
+    {
+        return labels_ == labels;
+    }
+
+    // Whether `text`, the field's, names other labels than those shown or last sent. Both are compared as
+    // `parse()` reads them, so an untouched field has no edit even if a label has surrounding whitespace.
+    [[nodiscard]] bool has_typed(std::string_view text) const;
+
     // on leaving the field: the labels to send to every torrent, if any, which the field then holds
     [[nodiscard]] std::optional<std::vector<std::string>> commit(std::string_view text);
 
@@ -104,6 +113,7 @@ private:
 
 enum class DetailsPart : uint8_t {
     Title,
+    Labels,
     Info,
     Options,
     Peers,
@@ -113,8 +123,9 @@ enum class DetailsPart : uint8_t {
 
 using DetailsParts = EnumSet<DetailsPart>;
 
-inline constexpr auto AllDetailsParts = DetailsParts{ DetailsPart::Title, DetailsPart::Info,     DetailsPart::Options,
-                                                      DetailsPart::Peers, DetailsPart::Trackers, DetailsPart::Files };
+inline constexpr auto AllDetailsParts = DetailsParts{ DetailsPart::Title,   DetailsPart::Labels, DetailsPart::Info,
+                                                      DetailsPart::Options, DetailsPart::Peers,  DetailsPart::Trackers,
+                                                      DetailsPart::Files };
 
 // Knows no widgets: `ids_changed` and `changed` say when the view redraws.
 class TorrentDetails
@@ -152,9 +163,12 @@ public:
     // the shown torrents' labels, or nullopt when no shown torrent is in the list
     [[nodiscard]] std::optional<TorrentLabels> labels() const;
 
-    // sends what `field` commits for `text` to the shown torrents the list holds;
-    // unlike `set_torrents()`, it holds no part (`edits_pending()`)
+    // sends what `field` commits for `text` to the shown torrents the list holds
     void set_labels(LabelsField& field, std::string_view text);
+
+    // Shows `labels()` in `field`, unless that would undo an edit: one in `text`, the field's, or a pending one.
+    // Returns whether the view must redraw the field.
+    [[nodiscard]] bool show_labels(LabelsField& field, std::string_view text) const;
 
     // An Options tab edit: `Session::set_torrents()` for the shown torrents that the list holds.
     // A shown torrent that has left the list may have left the session, and its id may name another by then.
@@ -187,7 +201,7 @@ public:
     // by then. A slot may destroy this object.
     sigslot::signal<DetailsParts> changed;
 
-    // The shown torrents are others now: the view redraws all of itself, labels field included.
+    // The shown torrents are others now: the view redraws all of itself.
     // Fires for a `set_ids()` that changes the ids, when a shown torrent leaves the list, and when
     // the session stops or renumbers its torrents while some are shown, since their ids may name
     // others then. `files()` has followed by then. A slot may destroy this object.

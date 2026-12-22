@@ -791,10 +791,12 @@ void DetailsDialog::Impl::refreshInfo(std::vector<tr::app::Torrent const*> const
     gtr_label_set_text(*last_activity_lb_, lastActivityString(info->last_activity));
 }
 
-// Filled when the torrents are first shown, so no poll overwrites what the user types.
 void DetailsDialog::Impl::refreshLabels()
 {
-    labels_field_.show(details_.labels());
+    if (!details_.show_labels(labels_field_, labels_entry_->get_text().raw())) {
+        return;
+    }
+
     auto const mixed = labels_field_.mixed();
     labels_entry_->set_text(labels_field_.text());
     labels_entry_->set_placeholder_text(mixed ? _("Mixed") : _("None"));
@@ -806,6 +808,7 @@ void DetailsDialog::Impl::refreshLabels()
 void DetailsDialog::Impl::commitLabels()
 {
     details_.set_labels(labels_field_, labels_entry_->get_text().raw());
+    refreshLabels(); // the typed text may have held back a redraw
 }
 
 void DetailsDialog::Impl::info_page_init(Glib::RefPtr<Gtk::Builder> const& builder)
@@ -1646,6 +1649,9 @@ void DetailsDialog::Impl::refresh(tr::app::DetailsParts const& parts)
     if (parts.contains(DetailsPart::Title)) {
         refreshTitle(torrents);
     }
+    if (parts.contains(DetailsPart::Labels)) {
+        refreshLabels();
+    }
     if (parts.contains(DetailsPart::Info)) {
         refreshInfo(torrents);
     }
@@ -1837,7 +1843,6 @@ void DetailsDialog::Impl::set_torrents(std::vector<tr_torrent_id_t> ids)
 
 void DetailsDialog::Impl::reset()
 {
-    refreshLabels();
     if (options_page_->get_sensitive() && !std::empty(details_.torrents())) {
         drop_spin_typing();
     }

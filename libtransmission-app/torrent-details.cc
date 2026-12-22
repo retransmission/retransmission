@@ -69,6 +69,9 @@ namespace
     if (shows(Torrent::fields<TR_KEY_name>())) {
         parts |= { DetailsPart::Title };
     }
+    if (shows(Torrent::fields<TR_KEY_labels>())) {
+        parts |= { DetailsPart::Labels };
+    }
     if (shows(TorrentInfo::Fields)) {
         parts |= { DetailsPart::Info };
     }
@@ -100,20 +103,17 @@ std::string LabelsField::text() const
 
 std::optional<std::vector<std::string>> LabelsField::commit(std::string_view const text)
 {
-    // `editable()`, spelled out so the optional access below is visibly checked
-    if (!labels_ || labels_->mixed) {
+    if (!has_typed(text)) {
         return {};
     }
 
-    // against the held labels as `parse()` reads them, so an untouched field sends
-    // nothing even when a label has surrounding whitespace
-    auto typed = parse(text);
-    if (typed == parse(this->text())) {
-        return {};
-    }
+    labels_ = TorrentLabels{ .labels = parse(text) };
+    return labels_->labels;
+}
 
-    labels_->labels = typed;
-    return typed;
+bool LabelsField::has_typed(std::string_view const text) const
+{
+    return editable() && parse(text) != parse(this->text());
 }
 
 std::vector<std::string> LabelsField::parse(std::string_view text)
@@ -236,15 +236,24 @@ std::optional<TorrentLabels> TorrentDetails::labels() const
 
 void TorrentDetails::set_labels(LabelsField& field, std::string_view const text)
 {
-    auto ids = listed_ids();
-    if (std::empty(ids)) {
+    if (std::empty(listed_ids())) {
         return;
     }
 
     if (auto const labels = field.commit(text)) {
-        // nothing holds for it: the labels field keeps what the user typed
-        std::ignore = session_.set_torrents(std::move(ids), TR_KEY_labels, *labels);
+        set_torrents(TR_KEY_labels, *labels, DetailsPart::Labels);
     }
+}
+
+bool TorrentDetails::show_labels(LabelsField& field, std::string_view const text) const
+{
+    auto labels = this->labels();
+    if (labels && (field.holds(*labels) || field.has_typed(text) || edits_pending(DetailsPart::Labels))) {
+        return false;
+    }
+
+    field.show(std::move(labels));
+    return true;
 }
 
 TorrentDetails::Ids TorrentDetails::listed_ids() const
