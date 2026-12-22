@@ -995,6 +995,49 @@ TEST_F(PeerMgrWishlistTest, gotHaveIncrementsReplication)
     }
 }
 
+TEST_F(PeerMgrWishlistTest, gotDontHaveDecrementsReplication)
+{
+    auto const get_spans = [](size_t n_wanted) {
+        auto mediator = MockMediator{};
+
+        // setup: three pieces, all missing
+        mediator.block_span_[0] = { .begin = 0, .end = 100 };
+        mediator.block_span_[1] = { .begin = 100, .end = 200 };
+        mediator.block_span_[2] = { .begin = 200, .end = 300 };
+
+        // and we want everything
+        for (tr_piece_index_t i = 0; i < mediator.piece_count(); ++i) {
+            mediator.client_wants_piece_.insert(i);
+        }
+
+        // all pieces had the same rarity
+        mediator.piece_replication_[0] = 2;
+        mediator.piece_replication_[1] = 2;
+        mediator.piece_replication_[2] = 2;
+
+        // allow the wishlist to build its cache
+        auto wishlist = Wishlist{ mediator };
+
+        // a peer lost the second piece, so it's now the rarest
+        wishlist.on_got_dont_have(1);
+
+        return wishlist.next(n_wanted, PeerHasAllPieces);
+    };
+
+    // NB: when all other things are equal in the wishlist, pieces are
+    // picked at random so this test -could- pass even if there's a bug.
+    // So test several times to shake out any randomness
+    static auto constexpr NumRuns = 1000;
+    for (int run = 0; run < NumRuns; ++run) {
+        auto requested = tr_bitfield{ 300 };
+        for (auto const& [begin, end] : get_spans(100)) {
+            requested.set_span(begin, end);
+        }
+        EXPECT_EQ(100U, requested.count());
+        EXPECT_EQ(100U, requested.count(100, 200));
+    }
+}
+
 TEST_F(PeerMgrWishlistTest, gotChokeResetsRequestedBlocks)
 {
     auto const get_spans = [](size_t n_wanted) {

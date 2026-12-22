@@ -344,6 +344,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "location"sv, // rpc
     "lpd-enabled"sv, // daemon, rpc, tr_session::Settings
     "lpd_enabled"sv, // daemon, rpc, tr_session::Settings
+    "lt_donthave"sv, // BEP0054; BT protocol
     "m"sv, // BEP0010, BEP0011; BT protocol
     "magnetLink"sv, // rpc
     "magnet_link"sv, // rpc

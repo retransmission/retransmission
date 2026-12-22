@@ -58,6 +58,7 @@ public:
         ClientGotHave,
         ClientGotHaveAll,
         ClientGotHaveNone,
+        ClientGotDontHave,
         ClientGotInterested,
         ClientGotNotInterested,
         ClientGotUploadOnly,
@@ -71,7 +72,7 @@ public:
     Type type = Type::Error;
 
     tr_bitfield* bitfield = nullptr; // for GotBitfield
-    uint32_t pieceIndex = 0; // for GotBlock, GotHave, Cancel, Allowed, Suggest
+    uint32_t pieceIndex = 0; // for GotBlock, GotHave, GotDontHave, Cancel, Allowed, Suggest
     uint32_t offset = 0; // for GotBlock
     uint32_t length = 0; // for GotBlock, GotPieceData
     int err = 0; // errno for GotError
@@ -104,6 +105,14 @@ public:
     {
         auto event = tr_peer_event{};
         event.type = Type::ClientGotChoke;
+        return event;
+    }
+
+    [[nodiscard]] constexpr static auto GotDontHave(tr_piece_index_t const piece) noexcept
+    {
+        auto event = tr_peer_event{};
+        event.type = Type::ClientGotDontHave;
+        event.pieceIndex = piece;
         return event;
     }
 

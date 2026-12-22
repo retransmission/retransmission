@@ -381,6 +381,8 @@ public:
                       [this](tr_torrent*, tr_block_index_t block) { wishlist_.on_got_block(block); }),
                   swarm_.got_choke.connect_scoped(
                       [this](tr_torrent*, tr_bitfield const& bitfield) { wishlist_.on_got_choke(bitfield); }),
+                  swarm_.got_dont_have.connect_scoped(
+                      [this](tr_torrent*, tr_piece_index_t piece) { wishlist_.on_got_dont_have(piece); }),
                   swarm_.got_have.connect_scoped([this](tr_torrent*, tr_piece_index_t piece) { wishlist_.on_got_have(piece); }),
                   swarm_.got_have_all.connect_scoped([this](tr_torrent*) { wishlist_.on_got_have_all(); }),
                   swarm_.got_reject.connect_scoped(
@@ -480,7 +482,7 @@ public:
         tr_torrent& tor_;
         tr_swarm& swarm_;
         Wishlist wishlist_;
-        std::array<sigslot::scoped_connection, 16U> signal_tags_; // depends-on: wishlist_
+        std::array<sigslot::scoped_connection, 17U> signal_tags_; // depends-on: wishlist_
     };
 
     [[nodiscard]] auto unique_lock() const
@@ -622,6 +624,13 @@ public:
         return peer_info;
     }
 
+    // Whether we want the piece and don't have it.
+    // The piece_count() check covers magnets: until the metainfo arrives, a peer can name any index.
+    [[nodiscard]] bool needs_piece(tr_piece_index_t const piece) const
+    {
+        return piece < tor->piece_count() && tor->piece_is_wanted(piece) && !tor->has_piece(piece);
+    }
+
     // Decides interest as soon as the peer says what it has, so a new peer
     // is not left waiting for the periodic rechoke.
     void update_peer_interest(tr_peerMsgs* const msgs) const
@@ -631,7 +640,7 @@ public:
         }
 
         auto const is_useful = [this, msgs](tr_piece_index_t const piece) {
-            return tor->piece_is_wanted(piece) && !tor->has_piece(piece) && msgs->has_piece(piece);
+            return msgs->has_piece(piece) && needs_piece(piece);
         };
         auto const pieces = std::views::iota(tr_piece_index_t{}, tor->piece_count());
         msgs->set_interested(msgs->is_seed() || std::ranges::any_of(pieces, is_useful));
@@ -639,11 +648,9 @@ public:
 
     // Shows interest as soon as the peer announces a piece we want.
     // A Have only adds to what the peer offers, so the new piece is the only one to check.
-    // The piece_count() check covers magnets: until the metainfo arrives, the Have handler accepts any index.
     void update_peer_interest(tr_peerMsgs* const msgs, tr_piece_index_t const piece) const
     {
-        if (!msgs->client_is_interested() && piece < tor->piece_count() && !tor->is_done() && tor->client_can_download() &&
-            tor->piece_is_wanted(piece) && !tor->has_piece(piece)) {
+        if (!msgs->client_is_interested() && !tor->is_done() && tor->client_can_download() && needs_piece(piece)) {
             msgs->set_interested(true);
         }
     }
@@ -694,6 +701,15 @@ public:
             s->got_have(s->tor, event.pieceIndex);
             s->mark_all_upload_only_flag_dirty();
             s->update_peer_interest(msgs, event.pieceIndex);
+            break;
+
+        case tr_peer_event::Type::ClientGotDontHave:
+            s->got_dont_have(s->tor, event.pieceIndex);
+            s->mark_all_upload_only_flag_dirty();
+            // Only losing a piece that we need can end our interest, so skip the walk over every piece for others.
+            if (msgs->client_is_interested() && s->needs_piece(event.pieceIndex)) {
+                s->update_peer_interest(msgs);
+            }
             break;
 
         case tr_peer_event::Type::ClientGotHaveAll:
@@ -771,6 +787,7 @@ public:
     sigslot::signal<tr_torrent*, tr_bitfield const&> got_bitfield;
     sigslot::signal<tr_torrent*, tr_block_index_t> got_block;
     sigslot::signal<tr_torrent*, tr_bitfield const&> got_choke;
+    sigslot::signal<tr_torrent*, tr_piece_index_t> got_dont_have;
     sigslot::signal<tr_torrent*, tr_piece_index_t> got_have;
     sigslot::signal<tr_torrent*> got_have_all;
     sigslot::signal<tr_torrent*, tr_peer*, tr_block_index_t> got_reject;

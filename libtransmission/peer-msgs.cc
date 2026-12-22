@@ -182,6 +182,10 @@ enum LtepMessageIds : uint8_t {
     // we support upload_only updates: a one-byte payload, 0 or 1.
     // Not in a BEP, but libtorrent and BiglyBT send them.
     UPLOAD_ONLY_ID = 4,
+
+    // we support being told that a peer lost a piece (bep 54)
+    // https://www.bittorrent.org/beps/bep_0054.html
+    LT_DONTHAVE_ID = 5,
 };
 
 // https://www.bittorrent.org/beps/bep_0009.html
@@ -776,6 +780,7 @@ private:
     void parse_ut_pex(MessageReader& payload);
     void parse_ut_holepunch(MessageReader& payload);
     void parse_upload_only(MessageReader& payload);
+    void parse_lt_donthave(MessageReader& payload);
     void parse_ltep(MessageReader& payload);
 
     void prune_rendezvous_sent(time_t now) noexcept;
@@ -1222,6 +1227,8 @@ void tr_peerMsgsImpl::parse_ltep(MessageReader& payload)
         parse_ut_holepunch(payload);
     } else if (ltep_msgid == UPLOAD_ONLY_ID) {
         parse_upload_only(payload);
+    } else if (ltep_msgid == LT_DONTHAVE_ID) {
+        parse_lt_donthave(payload);
     } else {
         logtrace(this, fmt::format("skipping unknown ltep message ({:d})", static_cast<int>(ltep_msgid)));
     }
@@ -1393,6 +1400,45 @@ void tr_peerMsgsImpl::parse_upload_only(MessageReader& payload)
     }
 
     set_peer_upload_only(payload.to_uint8() != 0U);
+}
+
+void tr_peerMsgsImpl::parse_lt_donthave(MessageReader& payload)
+{
+    if (auto const n_bytes = std::size(payload); n_bytes != sizeof(uint32_t)) {
+        logdbg(this, fmt::format("got lt_donthave message with {:d} bytes, ignoring", n_bytes));
+        return;
+    }
+
+    auto const piece = payload.to_uint32();
+    logtrace(this, fmt::format("got lt_donthave: {:d}", piece));
+
+    // False if the piece doesn't exist or the peer already lacked it.
+    // A "have all" from before the metainfo can't lose a piece, but we drop
+    // that peer when the metainfo arrives, since the torrent stops to verify.
+    if (!have_.set(piece, false)) {
+        logdbg(this, fmt::format("ignoring lt_donthave: {:d}", piece));
+        return;
+    }
+
+    peer_info->set_seed(false);
+
+    // https://www.bittorrent.org/beps/bep_0054.html
+    // A peer with BEP 6 support rejects each of our requests for the piece.
+    // One without it drops them silently, as when it chokes us.
+    if (!io_->supports_fext()) {
+        for (auto [block, end] = tor_.block_span_for_piece(piece); block < end; ++block) {
+            if (active_requests().test(block)) {
+                unset_active_request(block);
+                publish(tr_peer_event::GotRejected(tor_.block_info(), block));
+            }
+        }
+    }
+
+    publish(tr_peer_event::GotDontHave(piece));
+
+    // make sure this is after publishing event, so that the wishlist
+    // will have the latest info when choosing blocks to request
+    maybe_send_block_requests();
 }
 
 void tr_peerMsgsImpl::send_ut_pex()
@@ -1567,8 +1613,9 @@ void tr_peerMsgsImpl::send_ltep_handshake()
     client_sent_upload_only_ = tor_.is_done();
     val.try_emplace(TR_KEY_upload_only, client_sent_upload_only_);
 
-    auto m = tr_variant::Map{ 4U };
+    auto m = tr_variant::Map{ 5U };
     m.try_emplace(TR_KEY_upload_only, UPLOAD_ONLY_ID);
+    m.try_emplace(TR_KEY_lt_donthave, LT_DONTHAVE_ID);
 
     if (allow_metadata_xfer) {
         m.try_emplace(TR_KEY_ut_metadata, UT_METADATA_ID);
