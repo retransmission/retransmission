@@ -104,6 +104,7 @@ horizontal]]></property>
         </child>
         <child>
           <object class="GtkLabel" id="filter_notice_label">
+            <!-- gtk3-parent: GtkEventBox -->
             <property name="visible">0</property>
             <style>
               <class name="tr-pad-small"/>
