@@ -53,12 +53,11 @@ using namespace tr;
 namespace
 {
 
+// selects nothing if no item has `val`
 template<typename T>
 void selectItemData(QComboBox* const combo, T const val)
 {
-    if (auto const idx = combo->findData(static_cast<int>(val)); idx >= 0) {
-        combo->setCurrentIndex(idx);
-    }
+    combo->setCurrentIndex(combo->findData(static_cast<int>(val)));
 }
 
 [[nodiscard]] QTime timeFromMinutes(int const minutes)

@@ -186,6 +186,19 @@ TEST_F(SerializerTest, usesModeAsOctalString)
     EXPECT_EQ(actual, Expected);
 }
 
+TEST_F(SerializerTest, usesAnyNonemptySetOfDays)
+{
+    for (auto days = 1; days <= TR_SCHED_ALL; ++days) {
+        auto const var = tr_variant{ days };
+        EXPECT_EQ(static_cast<tr_sched_day>(days), to_value<tr_sched_day>(var));
+        EXPECT_EQ(days, to_variant(static_cast<tr_sched_day>(days)).value_if<int64_t>());
+    }
+
+    EXPECT_FALSE(to_value<tr_sched_day>(tr_variant{ 0 }));
+    EXPECT_FALSE(to_value<tr_sched_day>(tr_variant{ TR_SCHED_ALL + 1 }));
+    EXPECT_FALSE(to_value<tr_sched_day>(tr_variant{ -1 }));
+}
+
 TEST_F(SerializerTest, usesTimeT)
 {
     static auto constexpr Expected = time_t{ 1774486600 };
