@@ -2635,7 +2635,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+6"/>
         <source>Asking for more peers in {time_span}</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>Traženje više točaka unutar {time_span}</translation>
+        <translation>Traženje više točaka za {time_span}</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -2678,7 +2678,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Dobivena greška čišćenja {markup_begin}&quot;{error}&quot;{markup_end} prije {time_span}</translation>
+        <translation>Dobivena greška pri dohvatu statistike {markup_begin}&quot;{error}&quot;{markup_end} prije {time_span}</translation>
     </message>
     <message>
         <location line="-20"/>

@@ -348,7 +348,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1808
 msgid "No updates scheduled"
-msgstr "Nema ažuriranih dopuna"
+msgstr "Nema zakazanih ažuriranja"
 
 #: ../gtk/DetailsDialog.cc:1815
 msgid "Asking for more peers {time_span_from_now}"

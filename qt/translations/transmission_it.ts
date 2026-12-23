@@ -2614,7 +2614,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+6"/>
         <source>Asking for more peers in {time_span}</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>Richiesta di più peer in {time_span}</translation>
+        <translation>Richiesta di altri peer tra {time_span}</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -2655,7 +2655,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Ricevuto un errore di raschiatura {markup_begin}&quot;{error}&quot;{markup_end} {time_span} fa</translation>
+        <translation>Ricevuto un errore di scrape {markup_begin}&quot;{error}&quot;{markup_end} {time_span} fa</translation>
     </message>
     <message>
         <location line="-20"/>

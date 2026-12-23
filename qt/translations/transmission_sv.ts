@@ -2668,7 +2668,7 @@ Lägg till en ny primär URL genom att lägga till den efter en tom rad.</transl
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Fick ett skrapning {markup_begin}&quot;{error}&quot;{markup_end} för {time_span} sedan</translation>
+        <translation>Fick ett skrapningsfel {markup_begin}&quot;{error}&quot;{markup_end} för {time_span} sedan</translation>
     </message>
     <message>
         <location line="-20"/>

@@ -1348,7 +1348,7 @@
     <message>
         <location line="+4"/>
         <source>{host} last responded {time_span} ago</source>
-        <translation>{host} legutóbb {time_span} válaszolt</translation>
+        <translation>{host} legutóbb ennyivel ezelőtt válaszolt: {time_span}</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -1430,8 +1430,8 @@
         <location line="+23"/>
         <source>To add a backup URL, add it on the line after the primary URL.
 To add another primary URL, add it after a blank line.</source>
-        <translation>Ha tartalék webcímet kívánsz hozzáadni, írd azt az elsődleges után vele egy sorba.
-Másik elsődleges webcímet egy üres sor hozzáadása után adhatsz hozzá.</translation>
+        <translation>Ha tartalék webcímet kívánsz hozzáadni, írd azt az elsődleges utáni sorba.
+Másik elsődleges webcímet egy üres sor után adhatsz hozzá.</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -2636,7 +2636,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Scrape hiba történt ennyi ideje: {markup_begin}&quot;{error}&quot;{markup_end} {time_span}</translation>
+        <translation>Scrape hiba történt: {markup_begin}&quot;{error}&quot;{markup_end}, ennyivel ezelőtt: {time_span}</translation>
     </message>
     <message>
         <location line="-20"/>

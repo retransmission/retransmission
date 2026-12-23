@@ -441,7 +441,7 @@
 "got %lu peers" = "%lu користув.";
 
 /* Tracker last announce */
-"got 1 peer" = "отримав 1 користувач";
+"got 1 peer" = "отримано 1 користувача";
 
 /* Groups -> Name */
 "Gray" = "Сіра";

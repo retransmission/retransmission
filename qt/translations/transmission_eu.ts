@@ -1443,7 +1443,7 @@
         <location line="+23"/>
         <source>To add a backup URL, add it on the line after the primary URL.
 To add another primary URL, add it after a blank line.</source>
-        <translation>Segurtasun-kopiarako URL bat gehitzeko, URL nagusiaren ondorengo errenkadan gehitu ezazu.
+        <translation>Ordezko URL bat gehitzeko, URL nagusiaren ondorengo errenkadan gehitu ezazu.
 Beste URL nagusi bat gehitzeko, errenkada huts baten ondoren gehitu ezazu.</translation>
     </message>
     <message>
@@ -1763,7 +1763,10 @@ Beste URL nagusi bat gehitzeko, errenkada huts baten ondoren gehitu ezazu.</tran
 
 To add a backup URL, add it on the next line after a primary URL.
 To add a new primary URL, add it after a blank line.</source>
-        <translation>Torrent publiko guztietan erabiltzeko aztarnariak (&apos;&apos;trackers&apos;&apos;).To add a backup URL, add it on the next line after a primary URL.URLaren babeskopia gehitzeko, gehitu hurrengo lerroan, hasierako URLaren ostean.Oinarrizko URL bat gehitzekotan, gehitu lerro zuriaren ostean.</translation>
+        <translation>Torrent publiko guztietan erabiltzeko aztarnariak.
+
+Ordezko URL bat gehitzeko, gehitu hurrengo lerroan, URL nagusiaren ondoren.
+URL nagusi berri bat gehitzeko, gehitu lerro huts baten ondoren.</translation>
     </message>
     <message>
         <location line="+109"/>
@@ -2613,7 +2616,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+8"/>
         <source>Got an error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Errorea gertatu da: {markup_begin}&quot;{error}&quot;{markup_end} {time_span}</translation>
+        <translation>Errorea gertatu da duela {time_span}: {markup_begin}&quot;{error}&quot;{markup_end}</translation>
     </message>
     <message>
         <location line="+12"/>
@@ -2665,7 +2668,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Zuriketa errorea gertatu da: {markup_begin}&quot;{error}&quot;{markup_end} {time_span}</translation>
+        <translation>Scrape errorea gertatu da duela {time_span}: {markup_begin}&quot;{error}&quot;{markup_end}</translation>
     </message>
     <message>
         <location line="-20"/>
@@ -2700,7 +2703,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>To add a backup URL, add it on the next line after a primary URL.</source>
-        <translation>URLaren babeskopia gehitzekotan, gehitu hurrengo lerroan, oinarrizko URLaren ostean.</translation>
+        <translation>Ordezko URL bat gehitzeko, gehitu hurrengo lerroan, URL nagusiaren ondoren.</translation>
     </message>
     <message>
         <location line="+7"/>

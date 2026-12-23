@@ -1515,7 +1515,7 @@ msgstr "_Editare"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:773 ../gtk/ui/gtk4/DetailsDialog.ui:587
 msgid "Show _backup trackers"
-msgstr "Arată trac_kerele pentru care există copii de rezervă"
+msgstr "Arată trac_kerele de rezervă"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:834 ../gtk/ui/gtk4/DetailsDialog.ui:627
 msgid "File listing not available for combined torrent properties"

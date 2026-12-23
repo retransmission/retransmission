@@ -1439,8 +1439,8 @@
         <location line="+23"/>
         <source>To add a backup URL, add it on the line after the primary URL.
 To add another primary URL, add it after a blank line.</source>
-        <translation>თუ მარქაფის URL-ს დამზადება გსურთ, დაამატეთ ის მთავარი URL-ს მოდმევნო ველში.
-სხვა მთავარი URL-ს დასამატებლად, მოათავსეთ ის ცარიელ ველში.</translation>
+        <translation>სარეზერვო URL-ის დასამატებლად, ჩაწერეთ ის მთავარი URL-ის მომდევნო ხაზზე.
+სხვა მთავარი URL-ის დასამატებლად, ჩაწერეთ ის ცარიელი ხაზის შემდეგ.</translation>
     </message>
     <message>
         <location line="+8"/>

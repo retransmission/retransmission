@@ -181,7 +181,7 @@
 "All Groups" = "Talde guztiak";
 
 /* Tracker last announce */
-"Announce error" = "Errorea iragarri";
+"Announce error" = "Iragartze-errorea";
 
 /* Tracker next announce */
 "Announce in progress" = "Iragarritakoa prozesuan dago";
@@ -224,7 +224,7 @@
 "Are you sure you want to remove \"%@\" from the transfer list?" = "Ziur zaude \"%@\" zure transferentzien zerrendatik kendu nahi duzula?";
 
 /* Remove trackers alert -> title */
-"Are you sure you want to remove this tracker?" = "Ziur zaude aztarnari hau ezabatu duzula?";
+"Are you sure you want to remove this tracker?" = "Ziur zaude aztarnari hau kendu nahi duzula?";
 
 /* Stats reset -> title */
 "Are you sure you want to reset usage statistics?" = "Ziur zaude erabilera-estatistikak berrabiarazi nahi dituzula?";
@@ -505,7 +505,7 @@
 "Last Announce" = "Azken Abisua";
 
 /* Tracker last scrape */
-"Last Scrape" = "Azken zuriketa";
+"Last Scrape" = "Azken scrape-a";
 
 /* Prefs -> blocklist -> message */
 "Last updated" = "Azkenengoz eguneratuta";
@@ -818,10 +818,10 @@
 "Save" = "Gorde";
 
 /* Tracker last scrape */
-"Scrape error" = "Zuriketa-errorea";
+"Scrape error" = "Scrape-errorea";
 
 /* Tracker last scrape */
-"Scrape timed out" = "Zuriketaren denbora agortu da.";
+"Scrape timed out" = "Scrape eskaeraren denbora agortu da";
 
 /* tracker peer stat */
 "Seeders" = "Igorleak";

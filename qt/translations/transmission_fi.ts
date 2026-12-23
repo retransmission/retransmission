@@ -1443,7 +1443,7 @@
         <location line="+23"/>
         <source>To add a backup URL, add it on the line after the primary URL.
 To add another primary URL, add it after a blank line.</source>
-        <translation>Jos haluat lisätä varmuuskopion verkko-osoitteen, lisää se riville ensisijaisen jälkeen.
+        <translation>Jos haluat lisätä varalla olevan verkko-osoitteen, lisää se riville ensisijaisen jälkeen.
 Jos haluat lisätä toisen ensisijaisen verkko-osoitteen, lisää se tyhjän rivin jälkeen.</translation>
     </message>
     <message>
@@ -1763,10 +1763,10 @@ Jos haluat lisätä toisen ensisijaisen verkko-osoitteen, lisää se tyhjän riv
 
 To add a backup URL, add it on the next line after a primary URL.
 To add a new primary URL, add it after a blank line.</source>
-        <translation>Seuranta käyttöön kaikissa julkisissa torrenteissa.
+        <translation>Kaikissa julkisissa torrenteissa käytettävät seurantapalvelimet.
 
-Jos haluat lisätä varalle URL-osoitteen, lisää se URL-osoitteen jälkeen
-seuraavalle riville. Lisää uusi URL-osoite lisäämällä se tyhjän rivin jälkeen.</translation>
+Jos haluat lisätä varalla olevan URL-osoitteen, lisää se ensisijaisen URL-osoitteen jälkeiselle riville.
+Jos haluat lisätä uuden ensisijaisen URL-osoitteen, lisää se tyhjän rivin jälkeen.</translation>
     </message>
     <message>
         <location line="+109"/>
@@ -2627,7 +2627,7 @@ seuraavalle riville. Lisää uusi URL-osoite lisäämällä se tyhjän rivin jä
         <location line="+6"/>
         <source>Asking for more peers in {time_span}</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>Kysytään lisää vertaisia {time_span}</translation>
+        <translation>Lisää vertaisia kysytään, kun on kulunut {time_span}</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -2662,13 +2662,13 @@ seuraavalle riville. Lisää uusi URL-osoite lisäämällä se tyhjän rivin jä
         <location line="+8"/>
         <source>Tracker had {markup_begin}no information{markup_end} on peer counts {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>Seurantapalvelimella {markup_begin}ei ollut tietoa{markup_end} jakajien määrästä {time_span} sitten</translation>
+        <translation>Seurantapalvelimella {markup_begin}ei ollut tietoa{markup_end} vertaisten määrästä {time_span} sitten</translation>
     </message>
     <message>
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Sai tähtäinvirheen {markup_begin}&quot;{error}&quot;{markup_end} {time_span} sitten</translation>
+        <translation>Saatiin scrape-virhe {markup_begin}&quot;{error}&quot;{markup_end} {time_span} sitten</translation>
     </message>
     <message>
         <location line="-20"/>
@@ -2680,7 +2680,7 @@ seuraavalle riville. Lisää uusi URL-osoite lisäämällä se tyhjän rivin jä
         <location line="+56"/>
         <source>Asking for peer counts in {time_span}</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>Vertaismäärien pyytäminen {time_span}</translation>
+        <translation>Vertaismäärät kysytään, kun on kulunut {time_span}</translation>
     </message>
     <message>
         <location line="+5"/>

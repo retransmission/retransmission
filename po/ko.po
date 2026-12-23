@@ -852,7 +852,7 @@ msgstr "초기화(_R)"
 
 #: ../gtk/StatsDialog.cc:115
 msgid "These statistics are for your information only. Resetting them doesn't affect the statistics logged by your BitTorrent trackers."
-msgstr "이 통계는 사용자 정보 만을 담고 있습니다. 초기화를 해도 사용자가 로그인 한 비트 토렌트 트래커의 통계에는 영향을 미치지 않습니다."
+msgstr "이 통계는 참고용입니다. 초기화해도 비트토렌트 트래커에 기록된 통계에는 영향을 미치지 않습니다."
 
 #: ../gtk/Torrent.cc:442
 #, no-c-format

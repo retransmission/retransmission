@@ -2557,7 +2557,7 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Got a list of{markup_begin} {peer_count:L} peer(s){markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
         <translation>
-            <numerusform>{markup_begin}의 목록을 {time_span} 전에 {peer_count:L} 피어들 {markup_end}로부터 받음</numerusform>
+            <numerusform>{time_span} 전에{markup_begin} 피어 {peer_count:L}개{markup_end}의 목록을 받음</numerusform>
         </translation>
     </message>
     <message>
@@ -2581,7 +2581,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+6"/>
         <source>Asking for more peers in {time_span}</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>{time_span} 로부터 피어를 더 받아올수 있는지 물어봄</translation>
+        <translation>{time_span} 후에 더 많은 피어 요청</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -2620,7 +2620,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>{markup_begin}&quot;{error}&quot;{markup_end} {time_span} 전에 긁어오기 오류 가져옴</translation>
+        <translation>{time_span} 전에 스크레이프 오류 {markup_begin}&quot;{error}&quot;{markup_end} 발생</translation>
     </message>
     <message>
         <location line="-20"/>
@@ -2632,7 +2632,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+56"/>
         <source>Asking for peer counts in {time_span}</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>{time_span} 에 피어 수 물어보기</translation>
+        <translation>{time_span} 후에 피어 수 요청</translation>
     </message>
     <message>
         <location line="+5"/>

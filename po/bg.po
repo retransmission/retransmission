@@ -406,7 +406,7 @@ msgstr "Поставяне на заявка за броя на участниц
 
 #: ../gtk/DetailsDialog.cc:1900
 msgid "Asked for peer counts {markup_begin}{time_span_ago}{markup_end}"
-msgstr "Пита за участници преди {markup_begin}{time_span_ago}{markup_end}"
+msgstr "Поискан е броят на участниците {markup_begin}{time_span_ago}{markup_end}"
 
 #: ../gtk/DetailsDialog.cc:2186
 msgid "{torrent_name} - Edit Trackers"

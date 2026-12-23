@@ -1227,7 +1227,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:111 ../gtk/transmission.ui:380
 msgid "Ask Tracker for _More Peers"
-msgstr "Побарај од тракерот _повеќе пријатели"
+msgstr "Побарај од тракерот _повеќе учесници"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"

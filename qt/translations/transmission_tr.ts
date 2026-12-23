@@ -209,7 +209,7 @@
     <message>
         <location line="+161"/>
         <source>Add tracker announce URLs, one per line:</source>
-        <translation>İzleyici duyuru URL&apos;si ekle:</translation>
+        <translation>Her satıra bir tane olacak şekilde izleyici duyuru URL&apos;leri ekle:</translation>
     </message>
     <message>
         <location line="+37"/>
@@ -2605,7 +2605,7 @@ Yeni bir birincil URL eklemek için, bunu boş bir satırdan sonra ekleyin.</tra
     <message>
         <location line="+5"/>
         <source>Queued to ask for more peers</source>
-        <translation>Daha çok eş sayısının sorulması için kuyruğa alındı</translation>
+        <translation>Daha çok eş sorulması için kuyruğa alındı</translation>
     </message>
     <message>
         <location line="+73"/>

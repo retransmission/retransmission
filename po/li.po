@@ -343,7 +343,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1822
 msgid "Queued to ask for more peers"
-msgstr "Op pauze gezet um mier meense te vroage"
+msgstr "In de wachrie um mier meense te vroage"
 
 #. {markup_begin} and {markup_end} should surround time_span_ago
 #: ../gtk/DetailsDialog.cc:1830
@@ -377,7 +377,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1893
 msgid "Queued to ask for peer counts"
-msgstr "Pauze um te vroage noar meense aantal"
+msgstr "In de wachrie um te vroage noar meense aantal"
 
 #: ../gtk/DetailsDialog.cc:1900
 msgid "Asked for peer counts {markup_begin}{time_span_ago}{markup_end}"
@@ -1455,7 +1455,7 @@ msgstr "_verandere"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:773 ../gtk/ui/gtk4/DetailsDialog.ui:587
 msgid "Show _backup trackers"
-msgstr "Loat _backup trekkers zeen"
+msgstr "Loat _backup trackers zeen"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:834 ../gtk/ui/gtk4/DetailsDialog.ui:627
 msgid "File listing not available for combined torrent properties"

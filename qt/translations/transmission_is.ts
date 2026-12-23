@@ -1444,7 +1444,7 @@
         <source>To add a backup URL, add it on the line after the primary URL.
 To add another primary URL, add it after a blank line.</source>
         <translation>Til að bæta við slóð til vara, bættu henni á línuna á eftir aðalslóðinni.
-Til að bæta við annarri aðalslóð, bættu henni við á nýrri auðri línu.</translation>
+Til að bæta við annarri aðalslóð, bættu henni við á eftir auðri línu.</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -2710,7 +2710,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+14"/>
         <source>Also see Default Public Trackers in Edit &gt; Preferences &gt; Network</source>
-        <translation>Skoðaðu einnig &apos;Sjálfgefnir opinberir rekjarar &gt; Kjörstillingar &gt; Netkerfi&apos;</translation>
+        <translation>Skoðaðu einnig &apos;Sjálfgefnir opinberir rekjarar&apos; í Breyta &gt; Kjörstillingar &gt; Netkerfi</translation>
     </message>
 </context>
 </TS>

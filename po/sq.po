@@ -343,7 +343,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1822
 msgid "Queued to ask for more peers"
-msgstr "U nis kërkesa për më tepër burime"
+msgstr "Në radhë për të kërkuar më tepër shokë"
 
 #. {markup_begin} and {markup_end} should surround time_span_ago
 #: ../gtk/DetailsDialog.cc:1830
@@ -377,7 +377,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1893
 msgid "Queued to ask for peer counts"
-msgstr "Në pritje për të kërkuar për burime"
+msgstr "Në radhë për të kërkuar numrin e shokëve"
 
 #: ../gtk/DetailsDialog.cc:1900
 msgid "Asked for peer counts {markup_begin}{time_span_ago}{markup_end}"

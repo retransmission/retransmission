@@ -616,7 +616,7 @@
 "Once removed, continuing the transfers will require the torrent files or magnet links." = "一旦移除，继续传输将需要 Torrent 文件或磁力链接。";
 
 /* Remove trackers alert -> message */
-"Once removed, %@ will no longer attempt to contact it. This cannot be undone." = "一旦被移除，%@ 将不再尝试联系该文件。此操作无法被撤销。";
+"Once removed, %@ will no longer attempt to contact it. This cannot be undone." = "一旦被移除，%@ 将不再尝试联系它。此操作无法被撤销。";
 
 /* Remove trackers alert -> message */
 "Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "一旦被移除，%@ 将不再尝试联系它们。此操作无法被撤销。";

@@ -368,7 +368,7 @@ msgstr "אין עדכונים מתוכננים"
 
 #: ../gtk/DetailsDialog.cc:1815
 msgid "Asking for more peers {time_span_from_now}"
-msgstr "עלתה בקשה למשיכת עמיתים נוספים {time_span_from_now}"
+msgstr "תישלח בקשה לעמיתים נוספים {time_span_from_now}"
 
 #: ../gtk/DetailsDialog.cc:1822
 msgid "Queued to ask for more peers"

@@ -181,7 +181,7 @@
 "All Groups" = "Todos os Grupos";
 
 /* Tracker last announce */
-"Announce error" = "Anúncio de erro";
+"Announce error" = "Erro de anúncio";
 
 /* Tracker next announce */
 "Announce in progress" = "Anúncio em andamento";
@@ -821,7 +821,7 @@
 "Scrape error" = "Erro de raspagem";
 
 /* Tracker last scrape */
-"Scrape timed out" = "Raspagem programada";
+"Scrape timed out" = "Tempo limite da raspagem esgotado";
 
 /* tracker peer stat */
 "Seeders" = "Semeadores";

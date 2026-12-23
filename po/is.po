@@ -857,7 +857,7 @@ msgstr "_Endurræsa"
 
 #: ../gtk/StatsDialog.cc:115
 msgid "These statistics are for your information only. Resetting them doesn't affect the statistics logged by your BitTorrent trackers."
-msgstr "Þessi tölfræði er bara fyrir þig. Það að endurræsa hana hefur engin áhrif á torrent-rekjara."
+msgstr "Þessi tölfræði er bara fyrir þig. Það að núllstilla hana hefur engin áhrif á tölfræði sem BitTorrent-rekjararnir þínir skrá."
 
 #: ../gtk/Torrent.cc:442
 #, no-c-format
@@ -1528,19 +1528,19 @@ msgstr "Valkostir"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:67 ../gtk/ui/gtk4/EditTrackersDialog.ui:20
 msgid "Tracker Announce URLs"
-msgstr "Slóðatilkynningar rekjara"
+msgstr "Tilkynningaslóðir rekjara"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:83 ../gtk/ui/gtk3/MakeDialog.ui:294 ../gtk/ui/gtk4/EditTrackersDialog.ui:32 ../gtk/ui/gtk4/MakeDialog.ui:193
 msgid ""
 "To add a backup URL, add it on the next line after a primary URL.\n"
 "To add a new primary URL, add it after a blank line."
 msgstr ""
-"Til að bæta við slóð fyrir öryggisafritun, skaltu bæta henni við á næstu línu á eftir aðalslóð.\n"
+"Til að bæta við varaslóð, skaltu bæta henni við á næstu línu á eftir aðalslóð.\n"
 "Til að bæta við nýrri aðalslóð, skaltu bæta henni við á eftir auðri línu."
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:118 ../gtk/ui/gtk4/EditTrackersDialog.ui:63
 msgid "Also see Default Public Trackers in Edit > Preferences > Network"
-msgstr "Skoðaðu einnig 'Sjálfgefnir opinberir rekjarar > Kjörstillingar > Netkerfi'"
+msgstr "Skoðaðu einnig 'Sjálfgefnir opinberir rekjarar' í Breyta > Kjörstillingar > Netkerfi"
 
 #: ../gtk/ui/gtk3/MainWindow.ui:143
 msgid "Torrent"
@@ -1875,7 +1875,7 @@ msgid ""
 msgstr ""
 "Rekjarar sem á að nota á öll opinber torrent-streymi.\n"
 "\n"
-"Til að bæta við slóð fyrir öryggisafritun, skaltu bæta henni við á næstu línu á eftir aðalslóð.\n"
+"Til að bæta við varaslóð, skaltu bæta henni við á næstu línu á eftir aðalslóð.\n"
 "Til að bæta við nýrri aðalslóð, skaltu bæta henni við á eftir auðri línu."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1487 ../gtk/ui/gtk4/PrefsDialog.ui:1095

@@ -381,7 +381,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1893
 msgid "Queued to ask for peer counts"
-msgstr "अधिक पीयर संख्या अनुरोध हेतु पंक्तिबद्ध"
+msgstr "पीयर संख्या अनुरोध हेतु पंक्तिबद्ध"
 
 #: ../gtk/DetailsDialog.cc:1900
 msgid "Asked for peer counts {markup_begin}{time_span_ago}{markup_end}"
@@ -1869,10 +1869,10 @@ msgid ""
 "To add a backup URL, add it on the next line after a primary URL.\n"
 "To add a new primary URL, add it after a blank line."
 msgstr ""
-"सभी सार्वजानिक टोरेंट पर उपयोग करने हेतु ट्रैकर।\n"
+"सभी सार्वजनिक टोरेंट पर उपयोग करने हेतु ट्रैकर।\n"
 "\n"
-"बैकअप यूआरएल जोड़ने हेतु उसे प्राथमिक यूआरएल से अगली पंक्ति में दर्ज करें।\n"
-"दूसरा प्राथमिक यूआरएल जोड़ने हेतु, उसे रिक्त पंक्ति के बाद दर्ज करें।"
+"बैकअप यूआरएल जोड़ने हेतु उसे प्राथमिक यूआरएल से अगली पंक्ति में दर्ज करें।\n"
+"दूसरा प्राथमिक यूआरएल जोड़ने हेतु, उसे रिक्त पंक्ति के बाद दर्ज करें।"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1487 ../gtk/ui/gtk4/PrefsDialog.ui:1095
 msgid "Network"

@@ -1751,8 +1751,7 @@ To add a new primary URL, add it after a blank line.</source>
         <translation>すべての公開トレントに使用するトラッカー。
 
 代替 URL を追加するには、プライマリ URL の次の行に追加します。
-新しいプライマリ URL を追加するには、空白行の後に追加します。
-</translation>
+新しいプライマリ URL を追加するには、空白行の後に追加します。</translation>
     </message>
     <message>
         <location line="+109"/>

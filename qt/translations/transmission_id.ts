@@ -870,12 +870,12 @@
     <message>
         <location line="+11"/>
         <source>Ask Tracker for &amp;More Peers</source>
-        <translation>Tanya Pelacak untuk &amp;Rekan Lebih Banyak</translation>
+        <translation>Minta Lebih Banyak &amp;Rekan dari Pelacak</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Ask tracker for more peers</source>
-        <translation>Tanya pelacak untuk rekan lebih banyak</translation>
+        <translation>Minta lebih banyak rekan dari pelacak</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -2565,7 +2565,7 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Got a list of{markup_begin} {peer_count:L} peer(s){markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
         <translation>
-            <numerusform>Telah mendapatkan daftar dari{markup_begin} {peer_count:L} rekan{markup_end} {time_span} lalu</numerusform>
+            <numerusform>Telah mendapatkan daftar berisi{markup_begin} {peer_count:L} rekan{markup_end} {time_span} lalu</numerusform>
         </translation>
     </message>
     <message>
@@ -2628,7 +2628,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Mendapat kesalahan gesekan {markup_begin}&quot;{error}&quot;{markup_end} {time_span} lalu</translation>
+        <translation>Mendapat galat scrape {markup_begin}&quot;{error}&quot;{markup_end} {time_span} lalu</translation>
     </message>
     <message>
         <location line="-20"/>

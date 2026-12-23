@@ -851,7 +851,7 @@ msgstr "_Réinitialiser"
 
 #: ../gtk/StatsDialog.cc:115
 msgid "These statistics are for your information only. Resetting them doesn't affect the statistics logged by your BitTorrent trackers."
-msgstr "Ces statistiques sont uniquement vos informations. Les réinitialiser n'affecte pas les statistiques journalisées par vos traqueurs BitTorrent."
+msgstr "Ces statistiques sont fournies uniquement à titre d'information. Les réinitialiser n'affecte pas les statistiques journalisées par vos traqueurs BitTorrent."
 
 #: ../gtk/Torrent.cc:442
 #, no-c-format

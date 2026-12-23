@@ -565,7 +565,7 @@
 "New Tier" = "Nuovo livello";
 
 /* Tracker next announce */
-"Next announce in %@" = "Prossimo annuncio in %@";
+"Next announce in %@" = "Prossimo annuncio tra %@";
 
 /* Group table row */
 "No Group" = "Nessun gruppo";

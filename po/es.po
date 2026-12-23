@@ -427,7 +427,7 @@ msgstr "No hay actualizaciones programadas"
 
 #: ../gtk/DetailsDialog.cc:1815
 msgid "Asking for more peers {time_span_from_now}"
-msgstr "Solicitando más pares en {time_span_from_now}"
+msgstr "Se solicitarán más pares {time_span_from_now}"
 
 #: ../gtk/DetailsDialog.cc:1822
 msgid "Queued to ask for more peers"
@@ -1646,8 +1646,8 @@ msgid ""
 "To add a backup URL, add it on the next line after a primary URL.\n"
 "To add a new primary URL, add it after a blank line."
 msgstr ""
-"Para añadir una copia de seguridad de URL, añádala en la siguiente línea después de la URL primaria.\n"
-"Para añadir una nueva URL primaria, añádala después de una línea en blanco. "
+"Para añadir una URL de respaldo, añádala en la línea siguiente a la URL primaria.\n"
+"Para añadir una nueva URL primaria, añádala después de una línea en blanco."
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:118 ../gtk/ui/gtk4/EditTrackersDialog.ui:63
 msgid "Also see Default Public Trackers in Edit > Preferences > Network"
@@ -1984,10 +1984,10 @@ msgid ""
 "To add a backup URL, add it on the next line after a primary URL.\n"
 "To add a new primary URL, add it after a blank line."
 msgstr ""
-"Rrastreadores a usar para todos los torrents públicos.\n"
+"Rastreadores a usar para todos los torrents públicos.\n"
 "\n"
-"Para añadir una copia de seguridad de URL, añádala en la siguiente línea después de la URL primaria.\n"
-"Para añadir una nueva URL primaria, añádala después de una línea en blanco. "
+"Para añadir una URL de respaldo, añádala en la línea siguiente a la URL primaria.\n"
+"Para añadir una nueva URL primaria, añádala después de una línea en blanco."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1487 ../gtk/ui/gtk4/PrefsDialog.ui:1095
 msgid "Network"

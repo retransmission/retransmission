@@ -2613,7 +2613,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+5"/>
         <source>Queued to ask for more peers</source>
-        <translation>Satt på pause for å etterspørre flere likemenn</translation>
+        <translation>Satt i kø for å etterspørre flere likemenn</translation>
     </message>
     <message>
         <location line="+73"/>
@@ -2649,7 +2649,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Fikk krafsefeil {markup_begin}&quot;{error}&quot;{markup_end} {time_span} siden</translation>
+        <translation>Fikk skrapefeil {markup_begin}&quot;{error}&quot;{markup_end} for {time_span} siden</translation>
     </message>
     <message>
         <location line="-20"/>

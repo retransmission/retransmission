@@ -837,7 +837,7 @@ msgstr "初期化(_R)"
 
 #: ../gtk/StatsDialog.cc:115
 msgid "These statistics are for your information only. Resetting them doesn't affect the statistics logged by your BitTorrent trackers."
-msgstr "これらの統計はあなたに関する情報のみです。これの統計を初期化してもあなたのBitTorrentのトラッカーで記録した統計には影響を及ぼしません。"
+msgstr "これらの統計は参考情報です。初期化しても、BitTorrent トラッカーに記録された統計には影響しません。"
 
 #: ../gtk/Torrent.cc:442
 #, no-c-format

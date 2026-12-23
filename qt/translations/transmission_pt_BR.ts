@@ -1766,7 +1766,7 @@ To add a new primary URL, add it after a blank line.</source>
         <translation>Rastreadores para usar em todos os torrents públicos.
 
 Para adicionar uma URL de backup, adicione-a na próxima linha após uma URL principal.
-Para adicionar uma nova URL principal, adicione-o após uma linha em branco.</translation>
+Para adicionar uma nova URL principal, adicione-a após uma linha em branco.</translation>
     </message>
     <message>
         <location line="+109"/>

@@ -443,7 +443,7 @@ msgstr[2] "leechers"
 #. {markup_begin} and {markup_end} should surround the error text
 #: ../gtk/DetailsDialog.cc:1869
 msgid "Got a scrape error '{markup_begin}{error}{markup_end}' {time_span_ago}"
-msgstr "Obtido um erro crítico '{markup_begin}{error}{markup_end}'{time_span_ago}"
+msgstr "Obtido um erro de scrape '{markup_begin}{error}{markup_end}' {time_span_ago}"
 
 #: ../gtk/DetailsDialog.cc:1886
 msgid "Asking for peer counts in {time_span_from_now}"
@@ -1969,8 +1969,9 @@ msgid ""
 "To add a new primary URL, add it after a blank line."
 msgstr ""
 "Rastreadores para usar em todos os torrents públicos.\n"
+"\n"
 "Para adicionar uma URL de backup, adicione-a na próxima linha após uma URL principal.\n"
-"Para adicionar uma nova URL principal, adicione-o após uma linha em branco."
+"Para adicionar uma nova URL principal, adicione-a após uma linha em branco."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1487 ../gtk/ui/gtk4/PrefsDialog.ui:1095
 msgid "Network"

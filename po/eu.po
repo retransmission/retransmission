@@ -380,7 +380,7 @@ msgstr[1] "izainak"
 #. {markup_begin} and {markup_end} should surround the error text
 #: ../gtk/DetailsDialog.cc:1869
 msgid "Got a scrape error '{markup_begin}{error}{markup_end}' {time_span_ago}"
-msgstr "Zuriketa errorea gertatu da '{markup_begin}{error}{markup_end}' {time_span_ago}"
+msgstr "Scrape errorea gertatu da '{markup_begin}{error}{markup_end}' {time_span_ago}"
 
 #: ../gtk/DetailsDialog.cc:1886
 msgid "Asking for peer counts in {time_span_from_now}"
@@ -1539,7 +1539,7 @@ msgid ""
 "To add a backup URL, add it on the next line after a primary URL.\n"
 "To add a new primary URL, add it after a blank line."
 msgstr ""
-"Segurtasun-kopiarako URL bat gehitzeko, URL nagusiaren ondorengo errenkadan gehitu ezazu.\n"
+"Ordezko URL bat gehitzeko, URL nagusiaren ondorengo errenkadan gehitu ezazu.\n"
 "Beste URL nagusi bat gehitzeko, errenkada huts baten ondoren gehitu ezazu."
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:118 ../gtk/ui/gtk4/EditTrackersDialog.ui:63
@@ -1879,7 +1879,7 @@ msgid ""
 msgstr ""
 "Torrent publiko guztietan erabili beharreko aztarnariak.\n"
 "\n"
-"Segurtasun-kopiarako URL bat gehitzeko, URL nagusiaren ondorengo errenkadan gehitu ezazu.\n"
+"Ordezko URL bat gehitzeko, URL nagusiaren ondorengo errenkadan gehitu ezazu.\n"
 "URL nagusi berri bat gehitzeko, errenkada huts baten ondoren gehitu ezazu."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1487 ../gtk/ui/gtk4/PrefsDialog.ui:1095

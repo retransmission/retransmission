@@ -337,7 +337,7 @@ msgstr "Eş listesi istemi {markup_begin}{time_span_ago} zaman aşımına uğrad
 #. {markup_begin} and {markup_end} should surround the error
 #: ../gtk/DetailsDialog.cc:1795
 msgid "Got an error '{markup_begin}{error}{markup_end}' {time_span_ago}"
-msgstr "{time_span_ago} önce '{markup_begin}{error}{markup_end}' hatası alındı"
+msgstr "{time_span_ago} '{markup_begin}{error}{markup_end}' hatası alındı"
 
 #: ../gtk/DetailsDialog.cc:1808
 msgid "No updates scheduled"
@@ -345,11 +345,11 @@ msgstr "Belirlenmiş güncelleştirme yok"
 
 #: ../gtk/DetailsDialog.cc:1815
 msgid "Asking for more peers {time_span_from_now}"
-msgstr "{time_span_from_now} içinde daha çok eş sorulacak"
+msgstr "{time_span_from_now} daha çok eş sorulacak"
 
 #: ../gtk/DetailsDialog.cc:1822
 msgid "Queued to ask for more peers"
-msgstr "Daha çok eş sayısının sorulması için kuyruğa alındı"
+msgstr "Daha çok eş sorulması için kuyruğa alındı"
 
 #. {markup_begin} and {markup_end} should surround time_span_ago
 #: ../gtk/DetailsDialog.cc:1830
@@ -375,7 +375,7 @@ msgstr[1] "indirici"
 #. {markup_begin} and {markup_end} should surround the error text
 #: ../gtk/DetailsDialog.cc:1869
 msgid "Got a scrape error '{markup_begin}{error}{markup_end}' {time_span_ago}"
-msgstr "{time_span_ago} önce '{markup_begin}{error}{markup_end}' istek hatası alındı"
+msgstr "{time_span_ago} '{markup_begin}{error}{markup_end}' istek hatası alındı"
 
 #: ../gtk/DetailsDialog.cc:1886
 msgid "Asking for peer counts in {time_span_from_now}"
@@ -387,7 +387,7 @@ msgstr "Eş sayısının sorulması için kuyruğa alındı"
 
 #: ../gtk/DetailsDialog.cc:1900
 msgid "Asked for peer counts {markup_begin}{time_span_ago}{markup_end}"
-msgstr "{markup_begin}{time_span_ago}{markup_end} önce eş sayısı soruldu"
+msgstr "{markup_begin}{time_span_ago}{markup_end} eş sayısı soruldu"
 
 #: ../gtk/DetailsDialog.cc:2186
 msgid "{torrent_name} - Edit Trackers"

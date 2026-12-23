@@ -616,10 +616,10 @@
 "Once removed, continuing the transfers will require the torrent files or magnet links." = "若您將其移除，需要使用 torrent 檔案或磁力連結才能繼續傳輸。";
 
 /* Remove trackers alert -> message */
-"Once removed, %@ will no longer attempt to contact it. This cannot be undone." = "若您將其移除，%@ 將停止與該節點的連線。此操作無法還原。";
+"Once removed, %@ will no longer attempt to contact it. This cannot be undone." = "若您將其移除，%@ 將不再嘗試與該追蹤器連線。此操作無法還原。";
 
 /* Remove trackers alert -> message */
-"Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "若您將其移除，%@ 將停止與這些節點的連線。此操作無法還原。";
+"Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "若您將其移除，%@ 將不再嘗試與這些追蹤器連線。此操作無法還原。";
 
 /* File Outline -> Menu */
 "Only Check Selected" = "僅勾選已選取項目";

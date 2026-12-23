@@ -1189,7 +1189,7 @@ msgstr "Mula torrent sekarang"
 
 #: ../gtk/transmission.ui:111 ../gtk/transmission.ui:380
 msgid "Ask Tracker for _More Peers"
-msgstr "Mintak Tracker untuk _membanyakkan Peer"
+msgstr "_Minta lebih banyak rakan daripada penjejak"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"

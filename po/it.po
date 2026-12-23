@@ -1923,7 +1923,7 @@ msgid ""
 msgstr ""
 "Server traccia da usare per tutti i torrent pubblici.\n"
 "\n"
-"Per aggiungere un URL di backup, aggiungerlo sulla nuova riga successivo dopo l'URL principale.\n"
+"Per aggiungere un URL di backup, aggiungerlo sulla riga successiva all'URL principale.\n"
 "Per aggiungere un nuovo URL principale, aggiungerlo dopo una riga vuota."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1487 ../gtk/ui/gtk4/PrefsDialog.ui:1095

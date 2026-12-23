@@ -1225,7 +1225,7 @@ msgstr "Aniciar el torrent agora"
 
 #: ../gtk/transmission.ui:111 ../gtk/transmission.ui:380
 msgid "Ask Tracker for _More Peers"
-msgstr "Entrugar al Rastreador por _Más Peers"
+msgstr "Pidir _más pares al rastrexador"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"

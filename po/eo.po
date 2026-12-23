@@ -420,7 +420,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:2414 ../gtk/ui/gtk3/DetailsDialog.ui:796 ../gtk/ui/gtk4/DetailsDialog.ui:597
 msgid "Trackers"
-msgstr "Ŝanĝospuriloj"
+msgstr "Spuriloj"
 
 #: ../gtk/DetailsDialog.cc:2593
 msgid "{torrent_name} Properties"
@@ -1242,7 +1242,7 @@ msgstr "Komenci torenton nun"
 
 #: ../gtk/transmission.ui:111 ../gtk/transmission.ui:380
 msgid "Ask Tracker for _More Peers"
-msgstr "Peti por pli da sa_mtavolanoj al la ŝanĝospurilo"
+msgstr "Peti pli da sa_mtavolanoj de la spurilo"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
@@ -1378,7 +1378,7 @@ msgstr "_Aldoni"
 
 #: ../gtk/ui/gtk3/AddTrackerDialog.ui:68 ../gtk/ui/gtk4/AddTrackerDialog.ui:20
 msgid "Tracker"
-msgstr "Ŝanĝospurilo"
+msgstr "Spurilo"
 
 #: ../gtk/ui/gtk3/AddTrackerDialog.ui:84 ../gtk/ui/gtk4/AddTrackerDialog.ui:32
 msgid "_Announce URL:"
@@ -1474,7 +1474,7 @@ msgstr "R_edakti"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:773 ../gtk/ui/gtk4/DetailsDialog.ui:587
 msgid "Show _backup trackers"
-msgstr "Montri ŝanĝospurilojn kun sekurkopioj"
+msgstr "Montri rezervajn spurilojn"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:834 ../gtk/ui/gtk4/DetailsDialog.ui:627
 msgid "File listing not available for combined torrent properties"
@@ -1530,7 +1530,7 @@ msgstr "Opcioj"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:67 ../gtk/ui/gtk4/EditTrackersDialog.ui:20
 msgid "Tracker Announce URLs"
-msgstr "Anonc-URL de ŝanĝospurilo"
+msgstr "Anonc-URL-oj de spuriloj"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:83 ../gtk/ui/gtk3/MakeDialog.ui:294 ../gtk/ui/gtk4/EditTrackersDialog.ui:32 ../gtk/ui/gtk4/MakeDialog.ui:193
 msgid ""
@@ -1580,7 +1580,7 @@ msgstr "Agordoj"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:249 ../gtk/ui/gtk4/MakeDialog.ui:159
 msgid "_Trackers:"
-msgstr "Ŝ_anĝospuriloj:"
+msgstr "_Spuriloj:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:312 ../gtk/ui/gtk4/MakeDialog.ui:206
 msgid "Co_mment:"
@@ -2012,7 +2012,7 @@ msgstr ""
 
 #: ../libtransmission/announcer.cc:1046 ../libtransmission/announcer.cc:1368
 msgid "Could not connect to tracker"
-msgstr "Ne povis konekti kun la ŝanĝospurilo"
+msgstr "Ne eblis konektiĝi al la spurilo"
 
 #: ../libtransmission/announcer.cc:1050 ../libtransmission/announcer.cc:1372
 msgid "Tracker did not respond"

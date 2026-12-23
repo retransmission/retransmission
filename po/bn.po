@@ -349,7 +349,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1822
 msgid "Queued to ask for more peers"
-msgstr "আরও পিয়ার সরিবদ্ধের জন্য বলা হচ্ছে"
+msgstr "আরও পিয়ার চাওয়ার জন্য সারিবদ্ধ"
 
 #. {markup_begin} and {markup_end} should surround time_span_ago
 #: ../gtk/DetailsDialog.cc:1830
@@ -383,7 +383,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1893
 msgid "Queued to ask for peer counts"
-msgstr "পিয়ার গণনার জন্য সারিবদ্ধ করতে অনুরোধ করা হয়েছে"
+msgstr "পিয়ার সংখ্যা জানার জন্য সারিবদ্ধ"
 
 #: ../gtk/DetailsDialog.cc:1900
 msgid "Asked for peer counts {markup_begin}{time_span_ago}{markup_end}"

@@ -1748,9 +1748,9 @@ To add another primary URL, add it after a blank line.</source>
 
 To add a backup URL, add it on the next line after a primary URL.
 To add a new primary URL, add it after a blank line.</source>
-        <translation>可在所有公共 Torrent 上使用的追蹤器。
+        <translation>可在所有公開 Torrent 上使用的追蹤器。
 
-若要備份 URL，請將它新增到主要 URL 之後的下一行。
+若要新增備用 URL，請將它新增到主要 URL 之後的下一行。
 若要新增主要 URL，請在空白行後新增。</translation>
     </message>
     <message>
@@ -2594,13 +2594,13 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+12"/>
         <source>No updates scheduled</source>
-        <translation>沒有排定的上傳</translation>
+        <translation>沒有排定的更新</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Asking for more peers in {time_span}</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>將於 {time_span} 內請求更多節點</translation>
+        <translation>將於 {time_span} 後請求更多節點</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -2651,7 +2651,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+56"/>
         <source>Asking for peer counts in {time_span}</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>將於 {time_span} 內請求節點數量</translation>
+        <translation>將於 {time_span} 後請求節點數量</translation>
     </message>
     <message>
         <location line="+5"/>

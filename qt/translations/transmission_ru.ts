@@ -1456,8 +1456,8 @@
         <location line="+23"/>
         <source>To add a backup URL, add it on the line after the primary URL.
 To add another primary URL, add it after a blank line.</source>
-        <translation>Чтобы добавить резервный адрес, добавьте его после основного в той же строке.
-Чтобы добавить ещё один основной адрес, добавьте пустую строку, а затем его в новой строке.</translation>
+        <translation>Чтобы добавить резервный адрес, укажите его в строке, следующей за основным адресом.
+Чтобы добавить ещё один основной адрес, укажите его после пустой строки.</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -2628,9 +2628,9 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Got a list of{markup_begin} {peer_count:L} peer(s){markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
         <translation>
-            <numerusform>Получен список от{markup_begin} {peer_count:L} пира{markup_end} {time_span} тому назад</numerusform>
-            <numerusform>Получен список от{markup_begin} {peer_count:L} пиров{markup_end} {time_span} тому назад</numerusform>
-            <numerusform>Получен список от{markup_begin} {peer_count:L} пиров{markup_end} {time_span} тому назад</numerusform>
+            <numerusform>Получен список из{markup_begin} {peer_count:L} участника{markup_end} {time_span} назад</numerusform>
+            <numerusform>Получен список из{markup_begin} {peer_count:L} участников{markup_end} {time_span} назад</numerusform>
+            <numerusform>Получен список из{markup_begin} {peer_count:L} участников{markup_end} {time_span} назад</numerusform>
         </translation>
     </message>
     <message>

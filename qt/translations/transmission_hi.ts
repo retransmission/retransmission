@@ -2670,7 +2670,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+5"/>
         <source>Queued to ask for peer counts</source>
-        <translation>अधिक पीयर संख्या अनुरोध हेतु पंक्तिबद्ध</translation>
+        <translation>पीयर संख्या अनुरोध हेतु पंक्तिबद्ध</translation>
     </message>
 </context>
 <context>

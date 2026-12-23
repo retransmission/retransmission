@@ -441,7 +441,7 @@
 "got %lu peers" = "het %lu eweknieë";
 
 /* Tracker last announce */
-"got 1 peer" = "het 1 eweknie";
+"got 1 peer" = "1 eweknie ontvang";
 
 /* Groups -> Name */
 "Gray" = "Grys";
@@ -616,10 +616,10 @@
 "Once removed, continuing the transfers will require the torrent files or magnet links." = "Sodra dit verwyder word sal die torrentlêers of magneetskakels vir voortsetting nodig wees.";
 
 /* Remove trackers alert -> message */
-"Once removed, %@ will no longer attempt to contact it. This cannot be undone." = "Sodra dit verwyder is sal %@ nie meer poog om dit te kontak nie. Dit kan nie ontdaan word nie.";
+"Once removed, %@ will no longer attempt to contact it. This cannot be undone." = "Sodra dit verwyder is sal %@ nie meer poog om dit te kontak nie. Dit kan nie ongedaan gemaak word nie.";
 
 /* Remove trackers alert -> message */
-"Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "Sodra dit verwyder is sal %@ nie meer poog om dit te kontak nie. Dit kan nie ontdaan word nie.";
+"Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "Sodra dit verwyder is sal %@ nie meer poog om dit te kontak nie. Dit kan nie ongedaan gemaak word nie.";
 
 /* File Outline -> Menu */
 "Only Check Selected" = "Merk Slegs Gekose";

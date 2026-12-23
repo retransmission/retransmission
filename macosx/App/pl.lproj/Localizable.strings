@@ -80,7 +80,7 @@
 "%lu Torrents Selected" = "%lu wybrane(-ych) torrenty(-ów)";
 
 /* Inspector -> Peers tab -> peers */
-"%lu tracker" = "%lu. serwer śledzący";
+"%lu tracker" = "%lu przez serwer śledzący";
 
 /* quicklook tracker header */
 "%lu Trackers" = "%lu serwery(-ów) śledzące(-ych)";

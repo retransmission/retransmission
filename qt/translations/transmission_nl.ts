@@ -1765,7 +1765,7 @@ To add a backup URL, add it on the next line after a primary URL.
 To add a new primary URL, add it after a blank line.</source>
         <translation>Trackers voor gebruik op alle openbare torrents.
 
-Om een ​​back-up-URL toe te voegen, voeg je deze toe op de volgende regel na een primaire URL
+Om een back-up-URL toe te voegen, voeg je deze toe op de volgende regel na een primaire URL.
 Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</translation>
     </message>
     <message>
@@ -2668,7 +2668,7 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Scrape-foutmelding {markup_begin}‘{error}{markup_end}’ {time_span} geleden</translation>
+        <translation>Scrape-foutmelding {markup_begin}‘{error}’{markup_end} {time_span} geleden</translation>
     </message>
     <message>
         <location line="-20"/>
