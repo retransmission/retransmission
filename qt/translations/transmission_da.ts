@@ -1627,7 +1627,7 @@ For at tilføje en anden primær-URL, skal du tilføje den efter en tom linje.</
     <message>
         <location line="+1"/>
         <source>Weekdays</source>
-        <translation>Ugedage</translation>
+        <translation>Hverdage</translation>
     </message>
     <message>
         <location line="+1"/>

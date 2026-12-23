@@ -775,7 +775,7 @@ msgstr "Hver dag"
 
 #: ../gtk/PrefsDialog.cc:383
 msgid "Weekdays"
-msgstr "Ugedage"
+msgstr "Hverdage"
 
 #: ../gtk/PrefsDialog.cc:384
 msgid "Weekends"

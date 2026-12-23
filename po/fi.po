@@ -581,7 +581,7 @@ msgid ""
 "Click to disable Alternative Speed Limits\n"
 " ({download_speed} down, {upload_speed} up)"
 msgstr ""
-"Napsauta poistaaksesi nopeusrajoitukset\n"
+"Napsauta poistaaksesi vaihtoehtoiset nopeusrajoitukset käytöstä\n"
 " ({download_speed} lataus, {upload_speed} lähetys)"
 
 #: ../gtk/MainWindow.cc:386
@@ -589,7 +589,7 @@ msgid ""
 "Click to enable Alternative Speed Limits\n"
 " ({download_speed} down, {upload_speed} up)"
 msgstr ""
-"Napsauta ottaaksesi nopeusrajoitukset käyttöön\n"
+"Napsauta ottaaksesi vaihtoehtoiset nopeusrajoitukset käyttöön\n"
 " ({download_speed} lataus, {upload_speed} lähetys)"
 
 #: ../gtk/MainWindow.cc:438
@@ -1707,7 +1707,7 @@ msgstr "_Määriteltyinä aikoina:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:260 ../gtk/ui/gtk4/PrefsDialog.ui:167
 msgid "_On days:"
-msgstr "_Päivisin:"
+msgstr "_Päivinä:"
 
 #. Label goes between two time selectors, e.g. "limit speeds from [time] to [time]"
 #: ../gtk/ui/gtk3/PrefsDialog.ui:317 ../gtk/ui/gtk4/PrefsDialog.ui:210

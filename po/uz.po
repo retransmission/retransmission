@@ -731,7 +731,7 @@ msgstr "Har kuni"
 
 #: ../gtk/PrefsDialog.cc:383
 msgid "Weekdays"
-msgstr "Hafta kunlari"
+msgstr "Ish kunlari"
 
 #: ../gtk/PrefsDialog.cc:384
 msgid "Weekends"

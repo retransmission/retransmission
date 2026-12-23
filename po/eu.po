@@ -570,7 +570,7 @@ msgid ""
 "Click to disable Alternative Speed Limits\n"
 " ({download_speed} down, {upload_speed} up)"
 msgstr ""
-"Egin klik Abiadura Mugak desgaitzeko\n"
+"Egin klik abiadura-muga alternatiboak desgaitzeko\n"
 " ({download_speed} deskarga, {upload_speed} igoera)"
 
 #: ../gtk/MainWindow.cc:386
@@ -578,7 +578,7 @@ msgid ""
 "Click to enable Alternative Speed Limits\n"
 " ({download_speed} down, {upload_speed} up)"
 msgstr ""
-"Egin klik Abiadura Mugak gaitzeko\n"
+"Egin klik abiadura-muga alternatiboak gaitzeko\n"
 " ({download_speed} deskarga, {upload_speed} igoera)"
 
 #: ../gtk/MainWindow.cc:438

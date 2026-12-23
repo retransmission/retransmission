@@ -1609,7 +1609,7 @@ Para adicionar outra hiperligação primária, adicione-a após a linha em branc
     <message>
         <location line="+44"/>
         <source>&amp;On days:</source>
-        <translation>&amp;Dias ligados:</translation>
+        <translation>Nos &amp;dias:</translation>
     </message>
     <message>
         <location filename="../PrefsDialog.cc" line="+380"/>

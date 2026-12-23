@@ -1658,7 +1658,7 @@ msgstr "Жылдамдықты альтернативті шектеу"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:193 ../gtk/ui/gtk4/PrefsDialog.ui:114
 msgid "Override normal speed limits manually or at scheduled times"
-msgstr "Қалыпты жылдамдық шектеулерін қолмен не жоспарланған уақытта сөндіреді"
+msgstr "Қалыпты жылдамдық шектеулерін қолмен не жоспарланған уақытта алмастыру"
 
 #. Labels a spinbutton for alternate upload speed limits
 #: ../gtk/ui/gtk3/PrefsDialog.ui:216 ../gtk/ui/gtk4/PrefsDialog.ui:130

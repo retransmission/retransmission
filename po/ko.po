@@ -1650,7 +1650,7 @@ msgstr "대체 속도 제한"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:193 ../gtk/ui/gtk4/PrefsDialog.ui:114
 msgid "Override normal speed limits manually or at scheduled times"
-msgstr "기본 속도 제한을 직접 선택하거나 예정된 시간 동안 제한합니다"
+msgstr "수동으로 또는 예정된 시간에 일반 속도 제한 대신 적용합니다"
 
 #. Labels a spinbutton for alternate upload speed limits
 #: ../gtk/ui/gtk3/PrefsDialog.ui:216 ../gtk/ui/gtk4/PrefsDialog.ui:130

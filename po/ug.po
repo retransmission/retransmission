@@ -737,7 +737,7 @@ msgstr "ھەر كۈنى"
 
 #: ../gtk/PrefsDialog.cc:383
 msgid "Weekdays"
-msgstr "بىنەپتە كۈنلەر"
+msgstr "ئىش كۈنلىرى"
 
 #: ../gtk/PrefsDialog.cc:384
 msgid "Weekends"

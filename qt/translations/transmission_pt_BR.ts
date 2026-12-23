@@ -1834,7 +1834,7 @@ Para adicionar uma nova URL principal, adicione-o após uma linha em branco.</tr
     <message>
         <location line="-372"/>
         <source>&amp;to</source>
-        <translation>para</translation>
+        <translation>até</translation>
     </message>
     <message>
         <location line="+672"/>

@@ -5,7 +5,7 @@
 "Alternative speed limits:" = "Límite de Velocidad:";
 "Override normal speed limits manually or at scheduled times" = "Cuando esté activado, el Límite de Velocidad reemplaza\nlos límites globales de ancho de banda";
 "Scheduled times:" = "Programar Límite de Velocidad:";
-"to" = "y";
+"to" = "a";
 "Every Day" = "Cada día";
 "Weekdays" = "Entre semana";
 "Weekends" = "Fines de semana";

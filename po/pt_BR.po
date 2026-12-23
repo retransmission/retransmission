@@ -647,7 +647,7 @@ msgid ""
 " ({download_speed} down, {upload_speed} up)"
 msgstr ""
 "Clique para habilitar Limites Alternativos de Velocidade\n"
-"({download_speed}, {upload_speed}up)"
+"({download_speed} de download, {upload_speed} de upload)"
 
 #: ../gtk/MainWindow.cc:438
 msgid "Unlimited"

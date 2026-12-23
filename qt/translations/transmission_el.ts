@@ -1834,7 +1834,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-372"/>
         <source>&amp;to</source>
-        <translation>&amp;σε</translation>
+        <translation>έω&amp;ς</translation>
     </message>
     <message>
         <location line="+672"/>

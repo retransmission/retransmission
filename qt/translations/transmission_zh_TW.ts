@@ -1604,7 +1604,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="+44"/>
         <source>&amp;On days:</source>
-        <translation>天數 (&amp;O)：</translation>
+        <translation>於以下日子 (&amp;O)：</translation>
     </message>
     <message>
         <location filename="../PrefsDialog.cc" line="+380"/>

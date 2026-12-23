@@ -1625,7 +1625,7 @@ una riga vuota.</translation>
     <message>
         <location line="+1"/>
         <source>Weekdays</source>
-        <translation>Settimanali</translation>
+        <translation>Giorni feriali</translation>
     </message>
     <message>
         <location line="+1"/>

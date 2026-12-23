@@ -1739,7 +1739,7 @@ msgstr "Alternativní omezení rychlosti"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:193 ../gtk/ui/gtk4/PrefsDialog.ui:114
 msgid "Override normal speed limits manually or at scheduled times"
-msgstr "Překročit normální omezení rychlosti ručně nebo v naplánovaných časech"
+msgstr "Nahradit normální omezení rychlosti ručně nebo v naplánovaných časech"
 
 #. Labels a spinbutton for alternate upload speed limits
 #: ../gtk/ui/gtk3/PrefsDialog.ui:216 ../gtk/ui/gtk4/PrefsDialog.ui:130

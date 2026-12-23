@@ -5,7 +5,7 @@
 "Alternative speed limits:" = "Λειτουργία Περιορισμού Ταχύτητας:";
 "Override normal speed limits manually or at scheduled times" = "Όταν είναι ενεργοποιημένο, το Όριο Ταχύτητας υπερκεράζει τα καθολικά όρια δικτύου";
 "Scheduled times:" = "Προγραμματισμός Ορίων Ταχύτητας:";
-"to" = "σε";
+"to" = "έως";
 "Every Day" = "Κάθε μέρα";
 "Weekdays" = "Εργάσιμες";
 "Weekends" = "Σαββατοκύριακα";

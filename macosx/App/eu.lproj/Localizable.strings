@@ -878,7 +878,7 @@
 "Share torrent file" = "Partekatu torrent fitxategia";
 
 /* Main window -> 1st bottom left button (action) tooltip */
-"Shortcuts for changing global settings." = "Ezarpen orokorretarako laster-markak.";
+"Shortcuts for changing global settings." = "Ezarpen orokorrak aldatzeko lasterbideak.";
 
 /* notification button */
 "Show" = "Erakutzi";

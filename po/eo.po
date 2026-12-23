@@ -760,7 +760,7 @@ msgstr "Ĉiutage"
 
 #: ../gtk/PrefsDialog.cc:383
 msgid "Weekdays"
-msgstr "Semajntagoj"
+msgstr "Labortagoj"
 
 #: ../gtk/PrefsDialog.cc:384
 msgid "Weekends"
@@ -1697,7 +1697,7 @@ msgstr "_La tagoj:"
 #. Label goes between two time selectors, e.g. "limit speeds from [time] to [time]"
 #: ../gtk/ui/gtk3/PrefsDialog.ui:317 ../gtk/ui/gtk4/PrefsDialog.ui:210
 msgid "_to"
-msgstr "_al"
+msgstr "ĝ_is"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:395 ../gtk/ui/gtk4/PrefsDialog.ui:262
 msgctxt "Gerund"

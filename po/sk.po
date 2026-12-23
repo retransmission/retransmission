@@ -775,7 +775,7 @@ msgstr "Každý deň"
 
 #: ../gtk/PrefsDialog.cc:383
 msgid "Weekdays"
-msgstr "Dni v týždni"
+msgstr "Pracovné dni"
 
 #: ../gtk/PrefsDialog.cc:384
 msgid "Weekends"

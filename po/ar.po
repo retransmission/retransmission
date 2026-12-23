@@ -815,7 +815,7 @@ msgstr "كل يوم"
 
 #: ../gtk/PrefsDialog.cc:383
 msgid "Weekdays"
-msgstr "أيام الأسبوع"
+msgstr "أيام العمل"
 
 #: ../gtk/PrefsDialog.cc:384
 msgid "Weekends"

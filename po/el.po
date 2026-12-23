@@ -594,7 +594,7 @@ msgid ""
 " ({download_speed} down, {upload_speed} up)"
 msgstr ""
 "Απενεργοποίηση Εναλλακτικών Ορίων Ταχύτητας\n"
-" ({download_speed} κάτω, {upload_speed} πάνω)"
+" ({download_speed} λήψη, {upload_speed} αποστολή)"
 
 #: ../gtk/MainWindow.cc:386
 msgid ""
@@ -602,7 +602,7 @@ msgid ""
 " ({download_speed} down, {upload_speed} up)"
 msgstr ""
 "Ενεργοποίηση Εναλλακτικών Ορίων Ταχύτητας\n"
-" ({download_speed} κάτω, {upload_speed} πάνω)"
+" ({download_speed} λήψη, {upload_speed} αποστολή)"
 
 #: ../gtk/MainWindow.cc:438
 msgid "Unlimited"

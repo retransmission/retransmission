@@ -747,7 +747,7 @@ msgstr "প্রতিদিন"
 
 #: ../gtk/PrefsDialog.cc:383
 msgid "Weekdays"
-msgstr "সাপ্তাহিক দিন"
+msgstr "কর্মদিবস"
 
 #: ../gtk/PrefsDialog.cc:384
 msgid "Weekends"

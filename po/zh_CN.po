@@ -597,7 +597,7 @@ msgid ""
 "Click to disable Alternative Speed Limits\n"
 " ({download_speed} down, {upload_speed} up)"
 msgstr ""
-"点击禁用速度限制\n"
+"点击禁用备用速度限制\n"
 "（{download_speed} 下载，{upload_speed} 上传）"
 
 #: ../gtk/MainWindow.cc:386
@@ -605,7 +605,7 @@ msgid ""
 "Click to enable Alternative Speed Limits\n"
 " ({download_speed} down, {upload_speed} up)"
 msgstr ""
-"点击启用速度限制\n"
+"点击启用备用速度限制\n"
 "（{download_speed} 下载，{upload_speed} 上传）"
 
 #: ../gtk/MainWindow.cc:438
@@ -1678,7 +1678,7 @@ msgstr "下载（{speed_units}）(_D)："
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:159 ../gtk/ui/gtk4/PrefsDialog.ui:93
 msgid "Alternative Speed Limits"
-msgstr "速度限制"
+msgstr "备用速度限制"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:193 ../gtk/ui/gtk4/PrefsDialog.ui:114
 msgid "Override normal speed limits manually or at scheduled times"

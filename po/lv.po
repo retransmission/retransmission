@@ -1696,7 +1696,7 @@ msgstr "Alternatīvie ātruma ierobežojumi"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:193 ../gtk/ui/gtk4/PrefsDialog.ui:114
 msgid "Override normal speed limits manually or at scheduled times"
-msgstr "Aizstāt normālo ātrumu pašrocīgi vai ieplānotajā laikā"
+msgstr "Aizstāt normālos ātruma ierobežojumus pašrocīgi vai ieplānotajā laikā"
 
 #. Labels a spinbutton for alternate upload speed limits
 #: ../gtk/ui/gtk3/PrefsDialog.ui:216 ../gtk/ui/gtk4/PrefsDialog.ui:130

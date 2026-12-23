@@ -778,7 +778,7 @@ msgstr "Zilnic"
 
 #: ../gtk/PrefsDialog.cc:383
 msgid "Weekdays"
-msgstr "Zile din săptămână"
+msgstr "Zile lucrătoare"
 
 #: ../gtk/PrefsDialog.cc:384
 msgid "Weekends"

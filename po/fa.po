@@ -1660,7 +1660,7 @@ msgstr "کران‌های سرعت جایگزین"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:193 ../gtk/ui/gtk4/PrefsDialog.ui:114
 msgid "Override normal speed limits manually or at scheduled times"
-msgstr "پایمال کردن کران‌های سرعت جایگزین به صورت دستی یا طبق زمان‌بندی"
+msgstr "نادیده گرفتن کران‌های سرعت معمولی به صورت دستی یا طبق زمان‌بندی"
 
 #. Labels a spinbutton for alternate upload speed limits
 #: ../gtk/ui/gtk3/PrefsDialog.ui:216 ../gtk/ui/gtk4/PrefsDialog.ui:130
@@ -1683,7 +1683,7 @@ msgstr "در روزهای:"
 #. Label goes between two time selectors, e.g. "limit speeds from [time] to [time]"
 #: ../gtk/ui/gtk3/PrefsDialog.ui:317 ../gtk/ui/gtk4/PrefsDialog.ui:210
 msgid "_to"
-msgstr "به"
+msgstr "تا"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:395 ../gtk/ui/gtk4/PrefsDialog.ui:262
 msgctxt "Gerund"

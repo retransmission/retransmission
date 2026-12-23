@@ -751,7 +751,7 @@ msgstr "प्रति दिन"
 
 #: ../gtk/PrefsDialog.cc:383
 msgid "Weekdays"
-msgstr "साप्ताहिक दिन"
+msgstr "सप्ताह के कार्यदिवस"
 
 #: ../gtk/PrefsDialog.cc:384
 msgid "Weekends"
@@ -1693,7 +1693,7 @@ msgstr "इन दिनों पर (_O):"
 #. Label goes between two time selectors, e.g. "limit speeds from [time] to [time]"
 #: ../gtk/ui/gtk3/PrefsDialog.ui:317 ../gtk/ui/gtk4/PrefsDialog.ui:210
 msgid "_to"
-msgstr "हेतु (_t)"
+msgstr "से (_t)"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:395 ../gtk/ui/gtk4/PrefsDialog.ui:262
 msgctxt "Gerund"

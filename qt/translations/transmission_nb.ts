@@ -1619,7 +1619,7 @@ For å legge til en primær URL, legg den til etter en tom linje.</translation>
     <message>
         <location line="+1"/>
         <source>Weekdays</source>
-        <translation>Ukedager</translation>
+        <translation>Hverdager</translation>
     </message>
     <message>
         <location line="+1"/>

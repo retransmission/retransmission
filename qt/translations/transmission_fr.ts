@@ -1900,7 +1900,7 @@ Pour ajouter une nouvelle URL primaire, placez-la après une ligne vide.</transl
     <message>
         <location line="+23"/>
         <source>Alternative Speed Limits</source>
-        <translation>Limites de vitesse possibles</translation>
+        <translation>Limites de vitesse alternatives</translation>
     </message>
     <message>
         <location line="+24"/>

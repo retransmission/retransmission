@@ -1834,7 +1834,7 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
     <message>
         <location line="-372"/>
         <source>&amp;to</source>
-        <translation>&amp;naar</translation>
+        <translation>&amp;tot</translation>
     </message>
     <message>
         <location line="+672"/>

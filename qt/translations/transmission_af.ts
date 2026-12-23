@@ -1627,7 +1627,7 @@ Voeg nog ’n primêre URL na ’n skoon lyn toe.</translation>
     <message>
         <location line="+1"/>
         <source>Weekdays</source>
-        <translation>Weekliks</translation>
+        <translation>Weeksdae</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -1831,7 +1831,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-372"/>
         <source>&amp;to</source>
-        <translation>&amp;na</translation>
+        <translation>&amp;tot</translation>
     </message>
     <message>
         <location line="+672"/>

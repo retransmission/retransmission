@@ -1623,7 +1623,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="+1"/>
         <source>Weekdays</source>
-        <translation>साप्ताहिक दिन</translation>
+        <translation>सप्ताह के कार्यदिवस</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -1827,7 +1827,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-372"/>
         <source>&amp;to</source>
-        <translation>हेतु (&amp;t)</translation>
+        <translation>से (&amp;t)</translation>
     </message>
     <message>
         <location line="+672"/>

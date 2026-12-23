@@ -750,7 +750,7 @@ msgstr "Varje dag"
 
 #: ../gtk/PrefsDialog.cc:383
 msgid "Weekdays"
-msgstr "Veckodagar"
+msgstr "Vardagar"
 
 #: ../gtk/PrefsDialog.cc:384
 msgid "Weekends"

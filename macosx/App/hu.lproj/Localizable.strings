@@ -878,7 +878,7 @@
 "Share torrent file" = "Torrent fájl megosztása";
 
 /* Main window -> 1st bottom left button (action) tooltip */
-"Shortcuts for changing global settings." = "Gyorsbillentyűk a globális beállítások módosításához.";
+"Shortcuts for changing global settings." = "Gyorselérés a globális beállítások módosításához.";
 
 /* notification button */
 "Show" = "Mutat";
