@@ -1284,10 +1284,8 @@
         <location line="+589"/>
         <source>Delete these {count:L} torrent(s)&apos; downloaded files?</source>
         <translation>
-            <numerusform>წაიშალოს ამ {count:L} ტორენტების ჩამოტვირთული ფაილები?
-</numerusform>
-            <numerusform>წაიშალოს ამ {count:L} ტორენტების ჩამოტვირთული ფაილები?
-</numerusform>
+            <numerusform>წაიშალოს ამ {count:L} ტორენტის ჩამოტვირთული ფაილები?</numerusform>
+            <numerusform>წაიშალოს ამ {count:L} ტორენტის ჩამოტვირთული ფაილები?</numerusform>
         </translation>
     </message>
     <message>

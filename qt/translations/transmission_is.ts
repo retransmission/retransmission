@@ -723,7 +723,7 @@
         <location line="+30"/>
         <source>{days:L} day(s)</source>
         <translation>
-            <numerusform>{days:L} dag</numerusform>
+            <numerusform>{days:L} dagur</numerusform>
             <numerusform>{days:L} dagar</numerusform>
         </translation>
     </message>
@@ -1284,7 +1284,7 @@
         <location line="-584"/>
         <source>Showing {visible_count:L} of {count:L} torrent(s)</source>
         <translation>
-            <numerusform>Sýni {visible_count:L} af {count:L} torrent-streymum</numerusform>
+            <numerusform>Sýni {visible_count:L} af {count:L} torrent-streymi</numerusform>
             <numerusform>Sýni {visible_count:L} af {count:L} torrent-streymum</numerusform>
         </translation>
     </message>
@@ -2515,7 +2515,7 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Downloading from {active_count:L} of {connected_count:L} connected peer(s)</source>
         <extracomment>First part of phrase &quot;Downloading from ... of ... connected peer(s) and ... web seed(s)&quot;</extracomment>
         <translation>
-            <numerusform>Sæki frá {active_count:L} af {connected_count:L} tengdum jafningjum</numerusform>
+            <numerusform>Sæki frá {active_count:L} af {connected_count:L} tengdum jafningja</numerusform>
             <numerusform>Sæki frá {active_count:L} af {connected_count:L} tengdum jafningjum</numerusform>
         </translation>
     </message>
@@ -2532,7 +2532,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+13"/>
         <source>Seeding to {active_count:L} of {connected_count:L} connected peer(s)</source>
         <translation>
-            <numerusform>Deili til {active_count:L} af {connected_count:L} tengdum jafningjum</numerusform>
+            <numerusform>Deili til {active_count:L} af {connected_count:L} tengdum jafningja</numerusform>
             <numerusform>Deili til {active_count:L} af {connected_count:L} tengdum jafningjum</numerusform>
         </translation>
     </message>

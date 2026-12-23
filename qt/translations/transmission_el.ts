@@ -54,7 +54,7 @@
         <location filename="../Application.cc" line="+313"/>
         <source>Torrent(s) Completed</source>
         <translation>
-            <numerusform>Ολοκληρωμένα Torrent</numerusform>
+            <numerusform>Ολοκληρωμένο Torrent</numerusform>
             <numerusform>Ολοκληρωμένα Torrent</numerusform>
         </translation>
     </message>

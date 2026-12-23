@@ -1674,8 +1674,8 @@ Voeg nog ’n primêre URL na ’n skoon lyn toe.</translation>
         <source>{minutes:L} minute(s)</source>
         <extracomment>Spin box format, &quot;Stop seeding if idle for: [ 5 minutes ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes:L} minuut(e)</numerusform>
-            <numerusform>{minutes:L} minuut(e)</numerusform>
+            <numerusform>{minutes:L} minuut</numerusform>
+            <numerusform>{minutes:L} minute</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -1683,8 +1683,8 @@ Voeg nog ’n primêre URL na ’n skoon lyn toe.</translation>
         <source>{minutes_ago:L} minute(s) ago</source>
         <extracomment>Spin box format, &quot;Download is inactive if data sharing stopped: [ 5 minutes ago ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes_ago:L} minuut(e) gelede</numerusform>
-            <numerusform>{minutes_ago:L} minuut(e) gelede</numerusform>
+            <numerusform>{minutes_ago:L} minuut gelede</numerusform>
+            <numerusform>{minutes_ago:L} minute gelede</numerusform>
         </translation>
     </message>
     <message>

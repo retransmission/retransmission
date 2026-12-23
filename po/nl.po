@@ -792,8 +792,8 @@ msgstr "Weekends"
 #: ../gtk/PrefsDialog.cc:567
 msgid "Blocklist has {count:L} entry"
 msgid_plural "Blocklist has {count:L} entries"
-msgstr[0] "zwarte lijst heeft {count:L} regels"
-msgstr[1] "Zwarte lijst heeft {count:L} regel"
+msgstr[0] "Zwarte lijst heeft {count:L} regel"
+msgstr[1] "Zwarte lijst heeft {count:L} regels"
 
 #: ../gtk/PrefsDialog.cc:583
 msgid "Blocklist updated!"
@@ -933,7 +933,7 @@ msgstr "Lokale fout: '{error}'"
 #, no-c-format
 msgid "Downloading metadata from {active_count:L} connected peer ({percent_done}% done)"
 msgid_plural "Downloading metadata from {active_count:L} connected peers ({percent_done}% done)"
-msgstr[0] "Metadata downloaden van {active_count:L} verbonden peers ({percent_done}% gedaan)"
+msgstr[0] "Metadata downloaden van {active_count:L} verbonden peer ({percent_done}% gedaan)"
 msgstr[1] "Metadata downloaden van {active_count:L} verbonden peers ({percent_done}% gedaan)"
 
 #: ../gtk/Torrent.cc:686
@@ -2141,7 +2141,7 @@ msgstr[1] "seconden"
 #: ../utils/remote.cc:149
 msgid "day"
 msgid_plural "days"
-msgstr[0] "dg"
+msgstr[0] "dag"
 msgstr[1] "dagen"
 
 #~ msgid "Couldn't find pending RPC request for tag {tag}"

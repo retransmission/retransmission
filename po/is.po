@@ -558,7 +558,7 @@ msgstr "{disk_space} laust"
 #: ../gtk/MainWindow.cc:377
 msgid "Showing {visible_count:L} of {count:L} torrent"
 msgid_plural "Showing {visible_count:L} of {count:L} torrents"
-msgstr[0] "Sýni {visible_count:L} af {count:L} torrent-streymum"
+msgstr[0] "Sýni {visible_count:L} af {count:L} torrent-streymi"
 msgstr[1] "Sýni {visible_count:L} af {count:L} torrent-streymum"
 
 #: ../gtk/MainWindow.cc:385

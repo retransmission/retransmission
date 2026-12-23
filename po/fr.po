@@ -329,7 +329,7 @@ msgstr "semences Web"
 msgid "Got a list of {markup_begin}{peer_count:L} peer{markup_end} {time_span_ago}"
 msgid_plural "Got a list of {markup_begin}{peer_count:L} peers{markup_end} {time_span_ago}"
 msgstr[0] "Réception d’une liste de {markup_begin}{peer_count:L} pair{markup_end} {time_span_ago}"
-msgstr[1] "Réception une liste de {markup_begin}{peer_count:L} de pairs{markup_end} {time_span_ago}"
+msgstr[1] "Réception d’une liste de {markup_begin}{peer_count:L} de pairs{markup_end} {time_span_ago}"
 msgstr[2] "Réception d’une liste de {markup_begin}{peer_count:L} pairs{markup_end} {time_span_ago}"
 
 #. {markup_begin} and {markup_end} should surround the time_span

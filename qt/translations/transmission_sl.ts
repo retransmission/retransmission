@@ -1301,9 +1301,9 @@
         <location line="-584"/>
         <source>Showing {visible_count:L} of {count:L} torrent(s)</source>
         <translation>
-            <numerusform>Prikazujem {visible_count:L} od {count:L} torrent</numerusform>
             <numerusform>Prikazujem {visible_count:L} od {count:L} torrenta</numerusform>
-            <numerusform>Prikazujem {visible_count:L} od {count:L} torrente</numerusform>
+            <numerusform>Prikazujem {visible_count:L} od {count:L} torrentov</numerusform>
+            <numerusform>Prikazujem {visible_count:L} od {count:L} torrentov</numerusform>
             <numerusform>Prikazujem {visible_count:L} od {count:L} torrentov</numerusform>
         </translation>
     </message>
@@ -2696,8 +2696,8 @@ To add a new primary URL, add it after a blank line.</source>
         <extracomment>First part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup</extracomment>
         <translation>
             <numerusform>Sledilnik je imel{markup_begin} {seeder_count:L} sejalca{markup_end}</numerusform>
-            <numerusform>Sledilnik je imel{markup_begin} {seeder_count:L} sejalcev{markup_end}</numerusform>
-            <numerusform>Sledilnik je imel{markup_begin} {seeder_count:L} sejalcev{markup_end}</numerusform>
+            <numerusform>Sledilnik je imel{markup_begin} {seeder_count:L} sejalca{markup_end}</numerusform>
+            <numerusform>Sledilnik je imel{markup_begin} {seeder_count:L} sejalce{markup_end}</numerusform>
             <numerusform>Sledilnik je imel{markup_begin} {seeder_count:L} sejalcev{markup_end}</numerusform>
         </translation>
     </message>
@@ -2706,10 +2706,10 @@ To add a new primary URL, add it after a blank line.</source>
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform> in{markup_begin} {leecher_count:L} odjemalca pred{markup_end} {time_span}</numerusform>
-            <numerusform> in{markup_begin} {leecher_count:L} odjemalcev pred{markup_end} {time_span}</numerusform>
-            <numerusform> in{markup_begin} {leecher_count:L} odjemalce pred{markup_end} {time_span}</numerusform>
-            <numerusform> in{markup_begin} {leecher_count:L} odjemalcev pred{markup_end} {time_span}</numerusform>
+            <numerusform> in{markup_begin} {leecher_count:L} odjemalca{markup_end} pred {time_span}</numerusform>
+            <numerusform> in{markup_begin} {leecher_count:L} odjemalca{markup_end} pred {time_span}</numerusform>
+            <numerusform> in{markup_begin} {leecher_count:L} odjemalce{markup_end} pred {time_span}</numerusform>
+            <numerusform> in{markup_begin} {leecher_count:L} odjemalcev{markup_end} pred {time_span}</numerusform>
         </translation>
     </message>
     <message>

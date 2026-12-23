@@ -1026,7 +1026,7 @@ msgstr[2] "Descargando desde {active_count:L} de {connected_count:L} pares conec
 #: ../gtk/Torrent.cc:714
 msgid "Seeding to {active_count:L} of {connected_count:L} connected peer"
 msgid_plural "Seeding to {active_count:L} of {connected_count:L} connected peers"
-msgstr[0] "Sembrando a {active_count:L} de {connected_count:L} pares conectados"
+msgstr[0] "Sembrando a {active_count:L} de {connected_count:L} par conectado"
 msgstr[1] "Sembrando a {active_count:L} de {connected_count:L} pares conectados"
 msgstr[2] "Sembrando a {active_count:L} de {connected_count:L} pares conectados"
 
@@ -1073,7 +1073,7 @@ msgstr[2] "hace {days_ago:L} días"
 msgid "{hours_ago:L} hour ago"
 msgid_plural "{hours_ago:L} hours ago"
 msgstr[0] "hace {hours_ago:L} hora"
-msgstr[1] "hace {hours_ago:L} hora"
+msgstr[1] "hace {hours_ago:L} horas"
 msgstr[2] "hace {hours_ago:L} horas"
 
 #: ../gtk/Utils.cc:184

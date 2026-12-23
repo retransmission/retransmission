@@ -258,8 +258,8 @@
         <source>{minutes:L} minute(s)</source>
         <extracomment>Spin box format, &quot;Stop seeding if idle for: [ 5 minutes ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes:L} Minute(n)</numerusform>
-            <numerusform>{minutes:L} Minute(n)</numerusform>
+            <numerusform>{minutes:L} Minute</numerusform>
+            <numerusform>{minutes:L} Minuten</numerusform>
         </translation>
     </message>
     <message>
@@ -1674,8 +1674,8 @@ Um eine weitere primäre URL hinzuzufügen, muss diese nach einer Leerzeile eing
         <source>{minutes:L} minute(s)</source>
         <extracomment>Spin box format, &quot;Stop seeding if idle for: [ 5 minutes ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes:L} Minute(n)</numerusform>
-            <numerusform>{minutes:L} Minute(n)</numerusform>
+            <numerusform>{minutes:L} Minute</numerusform>
+            <numerusform>{minutes:L} Minuten</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -1683,8 +1683,8 @@ Um eine weitere primäre URL hinzuzufügen, muss diese nach einer Leerzeile eing
         <source>{minutes_ago:L} minute(s) ago</source>
         <extracomment>Spin box format, &quot;Download is inactive if data sharing stopped: [ 5 minutes ago ]&quot;</extracomment>
         <translation>
-            <numerusform>vor {minutes_ago:L} Minute(n)</numerusform>
-            <numerusform>vor {minutes_ago:L} Minute(n)</numerusform>
+            <numerusform>vor {minutes_ago:L} Minute</numerusform>
+            <numerusform>vor {minutes_ago:L} Minuten</numerusform>
         </translation>
     </message>
     <message>
@@ -2296,7 +2296,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+2"/>
         <source>Unable to add {count:L} duplicate torrent(s)</source>
         <translation>
-            <numerusform>{count:L} doppelte Torrentdatei konnten nicht hinzugefügt werden</numerusform>
+            <numerusform>{count:L} doppelte Torrentdatei konnte nicht hinzugefügt werden</numerusform>
             <numerusform>{count:L} doppelte Torrentdateien konnten nicht hinzugefügt werden</numerusform>
         </translation>
     </message>

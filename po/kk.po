@@ -59,7 +59,7 @@ msgstr[1] "Зақымдалған торренттерді қосу мүмкін
 #: ../gtk/Application.cc:1071
 msgid "Couldn't add duplicate torrent"
 msgid_plural "Couldn't add duplicate torrents"
-msgstr[0] "Қайталанатын торренттерді қосу мүмкін емес"
+msgstr[0] "Қайталанатын торрентті қосу мүмкін емес"
 msgstr[1] "Қайталанатын торренттерді қосу мүмкін емес"
 
 #: ../gtk/Application.cc:1396

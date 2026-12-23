@@ -258,7 +258,7 @@
         <source>{minutes:L} minute(s)</source>
         <extracomment>Spin box format, &quot;Stop seeding if idle for: [ 5 minutes ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes:L} minuuttia</numerusform>
+            <numerusform>{minutes:L} minuutti</numerusform>
             <numerusform>{minutes:L} minuuttia</numerusform>
         </translation>
     </message>
@@ -1674,7 +1674,7 @@ Jos haluat lisätä toisen ensisijaisen verkko-osoitteen, lisää se tyhjän riv
         <source>{minutes:L} minute(s)</source>
         <extracomment>Spin box format, &quot;Stop seeding if idle for: [ 5 minutes ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes:L} minuuttia</numerusform>
+            <numerusform>{minutes:L} minuutti</numerusform>
             <numerusform>{minutes:L} minuuttia</numerusform>
         </translation>
     </message>
@@ -1683,7 +1683,7 @@ Jos haluat lisätä toisen ensisijaisen verkko-osoitteen, lisää se tyhjän riv
         <source>{minutes_ago:L} minute(s) ago</source>
         <extracomment>Spin box format, &quot;Download is inactive if data sharing stopped: [ 5 minutes ago ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes_ago:L} minuuttia sitten</numerusform>
+            <numerusform>{minutes_ago:L} minuutti sitten</numerusform>
             <numerusform>{minutes_ago:L} minuuttia sitten</numerusform>
         </translation>
     </message>
@@ -2300,7 +2300,7 @@ Jos haluat lisätä uuden ensisijaisen URL-osoitteen, lisää se tyhjän rivin j
         <source>Unable to add {count:L} duplicate torrent(s)</source>
         <translation>
             <numerusform>{count:L} torrentin kaksoiskappaletta ei voitu lisätä</numerusform>
-            <numerusform>{count:L} torrentien kaksoiskappaletta ei voitu lisätä</numerusform>
+            <numerusform>{count:L} torrentin kaksoiskappaletta ei voitu lisätä</numerusform>
         </translation>
     </message>
 </context>
@@ -2645,8 +2645,8 @@ Jos haluat lisätä uuden ensisijaisen URL-osoitteen, lisää se tyhjän rivin j
         <source>Tracker had{markup_begin} {seeder_count:L} seeder(s){markup_end}</source>
         <extracomment>First part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup</extracomment>
         <translation>
-            <numerusform>Surantapalvelimella on{markup_begin} {seeder_count:L} jakajaa{markup_end}</numerusform>
-            <numerusform>Surantapalvelimella on{markup_begin} {seeder_count:L} jakajaa{markup_end}</numerusform>
+            <numerusform>Seurantapalvelimella oli{markup_begin} {seeder_count:L} jakaja{markup_end}</numerusform>
+            <numerusform>Seurantapalvelimella oli{markup_begin} {seeder_count:L} jakajaa{markup_end}</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -2654,8 +2654,8 @@ Jos haluat lisätä uuden ensisijaisen URL-osoitteen, lisää se tyhjän rivin j
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform>ja{markup_begin} {leecher_count:L} lataajia{markup_end} {time_span} sitten</numerusform>
-            <numerusform> ja{markup_begin} {leecher_count:L} lataajia{markup_end} {time_span} sitten</numerusform>
+            <numerusform> ja{markup_begin} {leecher_count:L} lataaja{markup_end} {time_span} sitten</numerusform>
+            <numerusform> ja{markup_begin} {leecher_count:L} lataajaa{markup_end} {time_span} sitten</numerusform>
         </translation>
     </message>
     <message>

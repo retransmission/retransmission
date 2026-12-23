@@ -200,7 +200,7 @@ msgstr "Неизвестен"
 msgid "{total_size} in {file_count:L} file"
 msgid_plural "{total_size} in {file_count:L} files"
 msgstr[0] "{total_size} в {file_count:L} файл"
-msgstr[1] "{total_size} в {file_count:L} файл"
+msgstr[1] "{total_size} в {file_count:L} файла"
 
 #: ../gtk/DetailsDialog.cc:851 ../gtk/MakeDialog.cc:401
 msgid "({piece_count:L} BitTorrent piece @ {piece_size})"

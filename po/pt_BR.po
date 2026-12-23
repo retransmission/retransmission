@@ -996,22 +996,22 @@ msgstr[2] "Baixando {active_count:L} de {connected_count:L} peers e webseeds con
 #: ../gtk/Torrent.cc:697
 msgid "Downloading from {active_count:L} webseed"
 msgid_plural "Downloading from {active_count:L} webseeds"
-msgstr[0] "Baixando de {active_count:L}webseed"
-msgstr[1] "Baixando de {active_count:L}webseeds"
-msgstr[2] "Baixando de {active_count:L}webseed"
+msgstr[0] "Baixando de {active_count:L} webseed"
+msgstr[1] "Baixando de {active_count:L} webseeds"
+msgstr[2] "Baixando de {active_count:L} webseeds"
 
 #: ../gtk/Torrent.cc:705
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer"
 msgid_plural "Downloading from {active_count:L} of {connected_count:L} connected peers"
-msgstr[0] "Baixando de {active_count:L}de {connected_count:L}peers conectados"
-msgstr[1] "Baixando de {active_count:L}de {connected_count:L}peers conectados"
+msgstr[0] "Baixando de {active_count:L} de {connected_count:L} peer conectado"
+msgstr[1] "Baixando de {active_count:L} de {connected_count:L} peers conectados"
 msgstr[2] "Baixando de {active_count:L} de {connected_count:L} peers conectados"
 
 #: ../gtk/Torrent.cc:714
 msgid "Seeding to {active_count:L} of {connected_count:L} connected peer"
 msgid_plural "Seeding to {active_count:L} of {connected_count:L} connected peers"
-msgstr[0] "Enviando para {active_count:L}de {connected_count:L}peers conectados"
-msgstr[1] "Enviando para {active_count:L}de {connected_count:L}peers conectados "
+msgstr[0] "Enviando para {active_count:L} de {connected_count:L} peer conectado"
+msgstr[1] "Enviando para {active_count:L} de {connected_count:L} peers conectados"
 msgstr[2] "Enviando para {active_count:L} de {connected_count:L} peers conectados"
 
 #: ../gtk/Utils.cc:135

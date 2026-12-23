@@ -441,7 +441,7 @@ msgstr "Ezabatu torrent honek deskargatutako fitxategiak?"
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this {count:L} torrent's downloaded files?"
 msgid_plural "Delete these {count:L} torrents' downloaded files?"
-msgstr[0] "Ezabatu jeitsitako {count:L} torrent hauen agiriak?"
+msgstr[0] "Ezabatu {count:L} torrent honek deskargatutako fitxategiak?"
 msgstr[1] "Ezabatu {count:L} torrent hauek deskargatutako fitxategiak?"
 
 #: ../gtk/Dialogs.cc:68
@@ -912,8 +912,8 @@ msgstr "Errore lokala: '{error}'"
 #, no-c-format
 msgid "Downloading metadata from {active_count:L} connected peer ({percent_done}% done)"
 msgid_plural "Downloading metadata from {active_count:L} connected peers ({percent_done}% done)"
-msgstr[0] "Metadatuak deskargatzen  {active_count:L} konektatutako hartzaileatik  (%{percent_done}eginda)"
-msgstr[1] "Metadatuak deskargatzen {active_count:L} konektatu kidetatik (%{percent_done} eginda)"
+msgstr[0] "Metadatuak deskargatzen konektatutako kide {active_count:L}etik (%{percent_done} eginda)"
+msgstr[1] "Metadatuak deskargatzen konektatutako {active_count:L} kidetatik (%{percent_done} eginda)"
 
 #: ../gtk/Torrent.cc:686
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer and webseed"
@@ -930,7 +930,7 @@ msgstr[1] "Deskargatzen {active_count:L} web-igorleetatik"
 #: ../gtk/Torrent.cc:705
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer"
 msgid_plural "Downloading from {active_count:L} of {connected_count:L} connected peers"
-msgstr[0] "Deskargatzen {active_count:L} / {connected_count:L} konektatutako hartzaileatik"
+msgstr[0] "Deskargatzen {active_count:L} / {connected_count:L} konektatutako kidetik"
 msgstr[1] "Deskargatzen {active_count:L} / {connected_count:L} konektatutako kideetatik"
 
 #: ../gtk/Torrent.cc:714

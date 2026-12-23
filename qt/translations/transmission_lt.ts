@@ -1285,8 +1285,8 @@
         <location line="-584"/>
         <source>Showing {visible_count:L} of {count:L} torrent(s)</source>
         <translation>
-            <numerusform>Rodomas {visible_count:L} iš {count:L} torentų</numerusform>
-            <numerusform>Rodomi {visible_count:L} iš {count:L} torentų</numerusform>
+            <numerusform>Rodoma {visible_count:L} iš {count:L} torento</numerusform>
+            <numerusform>Rodoma {visible_count:L} iš {count:L} torentų</numerusform>
             <numerusform>Rodoma {visible_count:L} iš {count:L} torentų</numerusform>
         </translation>
     </message>

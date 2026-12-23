@@ -1293,7 +1293,7 @@
         <location line="-584"/>
         <source>Showing {visible_count:L} of {count:L} torrent(s)</source>
         <translation>
-            <numerusform>Отображается {visible_count:L} из {count:L} торрентов</numerusform>
+            <numerusform>Отображается {visible_count:L} из {count:L} торрента</numerusform>
             <numerusform>Отображается {visible_count:L} из {count:L} торрентов</numerusform>
             <numerusform>Отображается {visible_count:L} из {count:L} торрентов</numerusform>
         </translation>

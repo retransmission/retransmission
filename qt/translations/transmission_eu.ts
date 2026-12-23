@@ -1777,7 +1777,7 @@ URL nagusi berri bat gehitzeko, gehitu lerro huts baten ondoren.</translation>
         <location filename="../PrefsDialog.cc" line="+180"/>
         <source>Blocklist contains {count:L} rule(s)</source>
         <translation>
-            <numerusform>Blokeo-zerrendak ditu {count:L} arau</numerusform>
+            <numerusform>Blokeo-zerrendak arau {count:L} du</numerusform>
             <numerusform>Blokeo-zerrendak {count:L} arau ditu</numerusform>
         </translation>
     </message>
@@ -2061,7 +2061,7 @@ URL nagusi berri bat gehitzeko, gehitu lerro huts baten ondoren.</translation>
         <location line="+96"/>
         <source>&lt;b&gt;Update succeeded!&lt;/b&gt;&lt;p&gt;Blocklist now has {count:L} rule(s).&lt;/p&gt;</source>
         <translation>
-            <numerusform>&lt;b&gt;Eguneraketa ondo egin da!&lt;/b&gt;&lt;p&gt;Blokeo-zerrendak orain {count:L} arau ditu.&lt;/p&gt;</numerusform>
+            <numerusform>&lt;b&gt;Eguneraketa ondo egin da!&lt;/b&gt;&lt;p&gt;Blokeo-zerrendak orain arau {count:L} du.&lt;/p&gt;</numerusform>
             <numerusform>&lt;b&gt;Eguneraketa ondo egin da!&lt;/b&gt;&lt;p&gt;Blokeo-zerrendak orain {count:L} arau ditu.&lt;/p&gt;</numerusform>
         </translation>
     </message>
@@ -2602,8 +2602,8 @@ URL nagusi berri bat gehitzeko, gehitu lerro huts baten ondoren.</translation>
         <source>Got a list of{markup_begin} {peer_count:L} peer(s){markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
         <translation>
-            <numerusform>Zerrenda:{markup_begin} {peer_count:L} hartzaile{markup_end} {time_span}</numerusform>
-            <numerusform>Zerrendak{markup_begin} {peer_count:L} kide{markup_end} zituen orain dela {time_span}</numerusform>
+            <numerusform>Duela {time_span} {markup_begin}kide {peer_count:L}eko{markup_end} zerrenda jaso da</numerusform>
+            <numerusform>Duela {time_span} {markup_begin}{peer_count:L} kideko{markup_end} zerrenda jaso da</numerusform>
         </translation>
     </message>
     <message>

@@ -2206,7 +2206,7 @@ msgstr[3] "שניות"
 msgid "day"
 msgid_plural "days"
 msgstr[0] "יום"
-msgstr[1] "יומיים"
+msgstr[1] "ימים"
 msgstr[2] "ימים"
 msgstr[3] "ימים"
 

@@ -587,9 +587,9 @@ msgstr ""
 #: ../gtk/MainWindow.cc:377
 msgid "Showing {visible_count:L} of {count:L} torrent"
 msgid_plural "Showing {visible_count:L} of {count:L} torrents"
-msgstr[0] "Prikazujem {visible_count:L} od {count:L} torrent"
-msgstr[1] "Prikazujem {visible_count:L} od {count:L} torrenta"
-msgstr[2] "Prikazujem {visible_count:L} od {count:L} torrente"
+msgstr[0] "Prikazujem {visible_count:L} od {count:L} torrenta"
+msgstr[1] "Prikazujem {visible_count:L} od {count:L} torrentov"
+msgstr[2] "Prikazujem {visible_count:L} od {count:L} torrentov"
 msgstr[3] "Prikazujem {visible_count:L} od {count:L} torrentov"
 
 #: ../gtk/MainWindow.cc:385

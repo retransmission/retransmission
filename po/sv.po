@@ -836,8 +836,8 @@ msgstr "Tillåter skrivbordsviloläge"
 #: ../gtk/StatsDialog.cc:73
 msgid "Started {count:L} time"
 msgid_plural "Started {count:L} times"
-msgstr[0] "Startad {count:L} gånger"
-msgstr[1] "Startad {count:L} gång"
+msgstr[0] "Startad {count:L} gång"
+msgstr[1] "Startad {count:L} gånger"
 
 #: ../gtk/StatsDialog.cc:107
 msgid "Reset your statistics?"

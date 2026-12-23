@@ -261,9 +261,9 @@
         <source>{minutes:L} minute(s)</source>
         <extracomment>Spin box format, &quot;Stop seeding if idle for: [ 5 minutes ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes:L} хвилин(у)</numerusform>
-            <numerusform>{minutes:L} хвилин(у)</numerusform>
-            <numerusform>{minutes:L} хвилин(у)</numerusform>
+            <numerusform>{minutes:L} хвилину</numerusform>
+            <numerusform>{minutes:L} хвилини</numerusform>
+            <numerusform>{minutes:L} хвилин</numerusform>
         </translation>
     </message>
     <message>
@@ -1285,7 +1285,7 @@
         <source>Remove {count:L} torrent(s)?</source>
         <translation>
             <numerusform>Вилучити {count:L} торент?</numerusform>
-            <numerusform>Вилучити {count:L} торента?</numerusform>
+            <numerusform>Вилучити {count:L} торенти?</numerusform>
             <numerusform>Вилучити {count:L} торентів?</numerusform>
         </translation>
     </message>
@@ -1293,9 +1293,9 @@
         <location line="-584"/>
         <source>Showing {visible_count:L} of {count:L} torrent(s)</source>
         <translation>
-            <numerusform>Відображен {visible_count:L} з {count:L} торентів</numerusform>
-            <numerusform>Відображені {visible_count:L} з {count:L} торентів</numerusform>
-            <numerusform>Відображені {visible_count:L} з {count:L} торентів</numerusform>
+            <numerusform>Відображено {visible_count:L} з {count:L} торента</numerusform>
+            <numerusform>Відображено {visible_count:L} з {count:L} торентів</numerusform>
+            <numerusform>Відображено {visible_count:L} з {count:L} торентів</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -1399,7 +1399,7 @@
         <source>{file_count:L} File(s)</source>
         <translation>
             <numerusform>{file_count:L} файл</numerusform>
-            <numerusform>{file_count:L} файла</numerusform>
+            <numerusform>{file_count:L} файли</numerusform>
             <numerusform>{file_count:L} файлів</numerusform>
         </translation>
     </message>
@@ -1687,9 +1687,9 @@ To add another primary URL, add it after a blank line.</source>
         <source>{minutes:L} minute(s)</source>
         <extracomment>Spin box format, &quot;Stop seeding if idle for: [ 5 minutes ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes:L} хвилин(у) </numerusform>
-            <numerusform>{minutes:L} хвилин(у)</numerusform>
-            <numerusform>{minutes:L} хвилин(у)</numerusform>
+            <numerusform>{minutes:L} хвилину</numerusform>
+            <numerusform>{minutes:L} хвилини</numerusform>
+            <numerusform>{minutes:L} хвилин</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -2315,8 +2315,8 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Unable to add {count:L} duplicate torrent(s)</source>
         <translation>
             <numerusform>Не вдається додати {count:L} дубльований торент</numerusform>
-            <numerusform>Не вдається додати {count:L} дубльованих торенти</numerusform>
-            <numerusform>Не вдається додати {count:L} дубльований(х) торент(ів)</numerusform>
+            <numerusform>Не вдається додати {count:L} дубльовані торенти</numerusform>
+            <numerusform>Не вдається додати {count:L} дубльованих торентів</numerusform>
         </translation>
     </message>
 </context>
@@ -2428,7 +2428,7 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Started {count:L} time(s)</source>
         <translation>
             <numerusform>Запущено {count:L} раз</numerusform>
-            <numerusform>Запущено {count:L} раза</numerusform>
+            <numerusform>Запущено {count:L} рази</numerusform>
             <numerusform>Запущено {count:L} разів</numerusform>
         </translation>
     </message>
@@ -2680,7 +2680,7 @@ To add a new primary URL, add it after a blank line.</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
             <numerusform> і{markup_begin} {leecher_count:L} лічер{markup_end} {time_span} тому</numerusform>
-            <numerusform> і{markup_begin} {leecher_count:L} лічера{markup_end} {time_span} тому</numerusform>
+            <numerusform> і{markup_begin} {leecher_count:L} лічери{markup_end} {time_span} тому</numerusform>
             <numerusform> і{markup_begin} {leecher_count:L} лічерів{markup_end} {time_span} тому</numerusform>
         </translation>
     </message>

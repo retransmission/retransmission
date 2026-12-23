@@ -54,7 +54,7 @@
         <location filename="../Application.cc" line="+313"/>
         <source>Torrent(s) Completed</source>
         <translation>
-            <numerusform>Torrents completado</numerusform>
+            <numerusform>Torrent completado</numerusform>
             <numerusform>Torrents completados</numerusform>
         </translation>
     </message>
@@ -2651,8 +2651,8 @@ To add a new primary URL, add it after a blank line.</source>
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform> y{markup_begin} {leecher_count:L} descargando{markup_end} hace {time_span}</numerusform>
-            <numerusform> y{markup_begin} {leecher_count:L} descargandos{markup_end} hace {time_span}</numerusform>
+            <numerusform> y{markup_begin} {leecher_count:L} par descargando{markup_end} hace {time_span}</numerusform>
+            <numerusform> y{markup_begin} {leecher_count:L} pares descargando{markup_end} hace {time_span}</numerusform>
         </translation>
     </message>
     <message>

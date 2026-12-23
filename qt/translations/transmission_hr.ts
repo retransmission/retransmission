@@ -737,7 +737,7 @@
         <location line="-7"/>
         <source>{minutes:L} minute(s)</source>
         <translation>
-            <numerusform>{minutes:L} minute</numerusform>
+            <numerusform>{minutes:L} minuta</numerusform>
             <numerusform>{minutes:L} minute</numerusform>
             <numerusform>{minutes:L} minuta</numerusform>
         </translation>
@@ -746,7 +746,7 @@
         <location line="-7"/>
         <source>{seconds:L} second(s)</source>
         <translation>
-            <numerusform>{seconds:L} sekunde</numerusform>
+            <numerusform>{seconds:L} sekunda</numerusform>
             <numerusform>{seconds:L} sekunde</numerusform>
             <numerusform>{seconds:L} sekundi</numerusform>
         </translation>
@@ -2609,9 +2609,9 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Got a list of{markup_begin} {peer_count:L} peer(s){markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
         <translation>
-            <numerusform>Dobiven popis od {markup_begin} {peer_count:L} točaka{markup_end} prije {time_span}</numerusform>
-            <numerusform>Dobiven popis od {markup_begin} {peer_count:L} točaka{markup_end} prije {time_span}</numerusform>
-            <numerusform>Dobiven popis od {markup_begin} {peer_count:L} točaka{markup_end} prije {time_span}</numerusform>
+            <numerusform>Dobiven popis od{markup_begin} {peer_count:L} točke{markup_end} prije {time_span}</numerusform>
+            <numerusform>Dobiven popis od{markup_begin} {peer_count:L} točke{markup_end} prije {time_span}</numerusform>
+            <numerusform>Dobiven popis od{markup_begin} {peer_count:L} točaka{markup_end} prije {time_span}</numerusform>
         </translation>
     </message>
     <message>

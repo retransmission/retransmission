@@ -2645,8 +2645,8 @@ Lägg till en ny primär URL genom att lägga till den efter en tom rad.</transl
         <source>Tracker had{markup_begin} {seeder_count:L} seeder(s){markup_end}</source>
         <extracomment>First part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup</extracomment>
         <translation>
-            <numerusform>Spårare hade{markup_begin} {seeder_count:L} distributörer{markup_end}</numerusform>
-            <numerusform>Spårare hade{markup_begin} {seeder_count:L} distributörer{markup_end}</numerusform>
+            <numerusform>Spåraren hade{markup_begin} {seeder_count:L} distributör{markup_end}</numerusform>
+            <numerusform>Spåraren hade{markup_begin} {seeder_count:L} distributörer{markup_end}</numerusform>
         </translation>
     </message>
     <message numerus="yes">

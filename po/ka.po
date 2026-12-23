@@ -60,7 +60,7 @@ msgstr[1] "ვერ ვამატებ გაუმართავ ტორ
 msgid "Couldn't add duplicate torrent"
 msgid_plural "Couldn't add duplicate torrents"
 msgstr[0] "ვერ ვამატებ ტორენტის დუბლიკატს"
-msgstr[1] "ვერ ვამატებ ტორენტის დუბლიკატს"
+msgstr[1] "ვერ ვამატებ ტორენტის დუბლიკატებს"
 
 #: ../gtk/Application.cc:1396
 msgid "A fast and easy BitTorrent client"

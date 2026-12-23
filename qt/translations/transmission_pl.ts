@@ -1697,7 +1697,7 @@ Kolejny podstawowy adres URL należy dodać po pustym wierszu.</translation>
         <source>{minutes_ago:L} minute(s) ago</source>
         <extracomment>Spin box format, &quot;Download is inactive if data sharing stopped: [ 5 minutes ago ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes_ago:L} minuta temu</numerusform>
+            <numerusform>{minutes_ago:L} minutę temu</numerusform>
             <numerusform>{minutes_ago:L} minuty temu</numerusform>
             <numerusform>{minutes_ago:L} minut temu</numerusform>
         </translation>

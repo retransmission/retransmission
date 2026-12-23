@@ -63,8 +63,8 @@ msgstr[3] "Nepodarilo sa pridať poškodené torrenty"
 #: ../gtk/Application.cc:1071
 msgid "Couldn't add duplicate torrent"
 msgid_plural "Couldn't add duplicate torrents"
-msgstr[0] "Nepodarilo sa pridať rovnaké torrenty"
-msgstr[1] "Nepodarilo sa pridať rovnaký torrent"
+msgstr[0] "Nepodarilo sa pridať rovnaký torrent"
+msgstr[1] "Nepodarilo sa pridať rovnaké torrenty"
 msgstr[2] "Nepodarilo sa pridať rovnaké torrenty"
 msgstr[3] "Nepodarilo sa pridať rovnaké torrenty"
 

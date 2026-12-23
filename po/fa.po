@@ -60,7 +60,7 @@ msgstr[1] "نمی‌توان تورنت‌های خراب را افزود"
 #: ../gtk/Application.cc:1071
 msgid "Couldn't add duplicate torrent"
 msgid_plural "Couldn't add duplicate torrents"
-msgstr[0] "نمی‌توان تورنت‌های تکراری را افزود"
+msgstr[0] "نمی‌توان تورنت تکراری را افزود"
 msgstr[1] "نمی‌توان تورنت‌های تکراری را افزود"
 
 #: ../gtk/Application.cc:1396
