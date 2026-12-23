@@ -524,7 +524,7 @@ msgstr "Totes"
 
 #: ../gtk/FilterBar.cc:476
 msgid "Active"
-msgstr "Activa"
+msgstr "Actius"
 
 #: ../gtk/FilterBar.cc:481
 msgctxt "Verb"
@@ -1706,7 +1706,7 @@ msgstr "Fila de telecargaments"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:573 ../gtk/ui/gtk4/PrefsDialog.ui:401
 msgid "Ma_ximum active downloads:"
-msgstr "Telecargament maximum actius :"
+msgstr "Nombre maximum de telecargaments actius :"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"

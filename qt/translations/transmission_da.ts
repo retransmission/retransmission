@@ -1359,7 +1359,7 @@
     <message>
         <location line="+4"/>
         <source>{host} last responded {time_span} ago</source>
-        <translation>{host} svarede sidst {time_span} siden</translation>
+        <translation>{host} svarede sidst for {time_span} siden</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -2275,7 +2275,7 @@ For at tilføje en ny primær-URL, skal du tilføje den efter en tom linje.</tra
     </message>
     <message>
         <source>Unable to rename &quot;{old_path}&quot; as &quot;{path}&quot;: {error}.</source>
-        <translation>Kunne ikke omdøbe &quot;{old_path}&quot; som &quot;{path}&quot;: {error}.</translation>
+        <translation>Kunne ikke omdøbe &quot;{old_path}&quot; til &quot;{path}&quot;: {error}.</translation>
     </message>
     <message>
         <location line="+565"/>
@@ -2662,7 +2662,7 @@ For at tilføje en ny primær-URL, skal du tilføje den efter en tom linje.</tra
         <location line="+8"/>
         <source>Tracker had {markup_begin}no information{markup_end} on peer counts {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>Tracker havde {markup_begin}ingen information{markup_end} på modpartsantal {time_span} siden</translation>
+        <translation>Tracker havde {markup_begin}ingen information{markup_end} om modpartsantal for {time_span} siden</translation>
     </message>
     <message>
         <location line="-24"/>
@@ -2685,7 +2685,7 @@ For at tilføje en ny primær-URL, skal du tilføje den efter en tom linje.</tra
     <message>
         <location line="+5"/>
         <source>Queued to ask for peer counts</source>
-        <translation>Sat i kø til spørge om modpartsantal</translation>
+        <translation>Sat i kø til at spørge om modpartsantal</translation>
     </message>
 </context>
 <context>

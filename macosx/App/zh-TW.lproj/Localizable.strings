@@ -9,7 +9,7 @@
 /* Add torrent -> info
    Inspector -> Activity tab -> progress
    Torrent -> progress string */
-"%@ selected" = "已選取 %@ 個";
+"%@ selected" = "已選取 %@";
 
 /* Inspector -> selected torrents
    stats total */

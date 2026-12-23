@@ -15,7 +15,7 @@
 "Ratio is amount uploaded to amount downloaded" = "Рейтинг — відношення розданого до завантаженого";
 "Download with maximum of:" = "Завантажувати одночасно не більше";
 "Seeding with maximum of:" = "Роздавати одночасно не більше";
-"minutes" = "хвилини";
+"minutes" = "хвилин";
 "Torrent is stalled when inactive for:" = "В кінець у разі неактивності протягом";
 "Display a window when opening a torrent file" = "Показувати діалогове вікно під час відкриття торент-файлу";
 "When download completes:" = "Коли завантаження завершені:";

@@ -421,7 +421,7 @@ msgstr "Запит на підрахунок вузлів у {time_span_from_now
 
 #: ../gtk/DetailsDialog.cc:1893
 msgid "Queued to ask for peer counts"
-msgstr "У черзі на запит кількість вузлів"
+msgstr "У черзі на запит кількості вузлів"
 
 #: ../gtk/DetailsDialog.cc:1900
 msgid "Asked for peer counts {markup_begin}{time_span_ago}{markup_end}"

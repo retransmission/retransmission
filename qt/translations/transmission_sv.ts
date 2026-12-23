@@ -1270,7 +1270,7 @@
     <message>
         <location line="+4"/>
         <source>Delete this torrent&apos;s downloaded files?</source>
-        <translation>Ta bort denna torrentens hämtade filer?</translation>
+        <translation>Ta bort denna torrents hämtade filer?</translation>
     </message>
     <message numerus="yes">
         <location line="-4"/>
@@ -2000,7 +2000,7 @@ Lägg till en ny primär URL genom att lägga till den efter en tom rad.</transl
     <message>
         <location line="+13"/>
         <source>Use &amp;Local Peer Discovery to find more peers</source>
-        <translation>Använd &amp;upptäck lokala jämlikar för att hitta fler jämlikar</translation>
+        <translation>Använd lokal jämlike&amp;upptäckt för att hitta fler jämlikar</translation>
     </message>
     <message>
         <location line="-3"/>

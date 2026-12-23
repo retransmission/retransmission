@@ -63,7 +63,7 @@ msgstr[1] "Kundi ikki leggja tvífaldar torrentar til"
 
 #: ../gtk/Application.cc:1396
 msgid "A fast and easy BitTorrent client"
-msgstr "Ein skjótir og nemmur BitTorrent-viðskiftari"
+msgstr "Ein skjótur og nemmur BitTorrent-viðskiftari"
 
 #: ../gtk/Application.cc:1397
 msgid "Copyright © The {appname} Project"
@@ -93,7 +93,7 @@ msgstr "Sáa uttan mun til lutfall"
 
 #: ../gtk/DetailsDialog.cc:478
 msgid "Stop seeding at ratio:"
-msgstr "Steðgað sáðing við lutfallið:"
+msgstr "Steðga sáðing við lutfallið:"
 
 #: ../gtk/DetailsDialog.cc:495
 msgid "Seed regardless of activity"
@@ -135,7 +135,7 @@ msgstr "Liðugt"
 
 #: ../gtk/DetailsDialog.cc:545 ../gtk/FilterBar.cc:479 ../gtk/Torrent.cc:428
 msgid "Paused"
-msgstr "Steðga"
+msgstr "Steðgað"
 
 #: ../gtk/DetailsDialog.cc:566 ../gtk/DetailsDialog.cc:571 ../gtk/DetailsDialog.cc:688
 msgid "N/A"
@@ -875,7 +875,7 @@ msgstr "Ókend íð eftir"
 
 #: ../gtk/Torrent.cc:634
 msgid "Stalled"
-msgstr "Steðga upp"
+msgstr "Steðgað upp"
 
 #: ../gtk/Torrent.cc:645
 msgid "Tracker warning: '{warning}'"
@@ -1305,7 +1305,7 @@ msgstr "Flokka eftir _Framgongd"
 
 #: ../gtk/transmission.ui:223 ../gtk/transmission.ui:330
 msgid "Sort by _Queue"
-msgstr "Flokka eftir _Í kø"
+msgstr "Flokka eftir _kø"
 
 #: ../gtk/transmission.ui:228 ../gtk/transmission.ui:335
 msgid "Sort by Rati_o"
@@ -1513,7 +1513,7 @@ msgstr "Kostir"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:67 ../gtk/ui/gtk4/EditTrackersDialog.ui:20
 msgid "Tracker Announce URLs"
-msgstr "Leitari kunngerð URLur"
+msgstr "Kunngerðar-URLar hjá leitara"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:83 ../gtk/ui/gtk3/MakeDialog.ui:294 ../gtk/ui/gtk4/EditTrackersDialog.ui:32 ../gtk/ui/gtk4/MakeDialog.ui:193
 msgid ""

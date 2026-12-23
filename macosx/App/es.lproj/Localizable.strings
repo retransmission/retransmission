@@ -342,7 +342,7 @@
 "Download" = "Descargar";
 
 /* Torrent disk space alert -> button */
-"Download Anyway" = "Descargas de todos modos";
+"Download Anyway" = "Descargar de todos modos";
 
 /* notification title */
 "Download Complete" = "Descarga completada";

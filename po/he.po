@@ -355,7 +355,7 @@ msgstr[3] "התקבלה רשימה של {markup_begin}{peer_count:L} עמיתי�
 #. {markup_begin} and {markup_end} should surround the time_span
 #: ../gtk/DetailsDialog.cc:1786
 msgid "Peer list request {markup_begin}timed out {time_span_ago}{markup_end}; will retry"
-msgstr "הזמן שהוקצה לבקשת עמיתים {markup_begin}פג לפני {time_span_ago}{markup_end}: יתבצע ניסיון חוזר"
+msgstr "הזמן שהוקצה לבקשת רשימת העמיתים {markup_begin}פג {time_span_ago}{markup_end}; יתבצע ניסיון חוזר"
 
 #. {markup_begin} and {markup_end} should surround the error
 #: ../gtk/DetailsDialog.cc:1795
@@ -1146,7 +1146,7 @@ msgstr "איפה לחפש קובצי הגדרות"
 
 #: ../gtk/main.cc:80
 msgid "Start with all torrents paused"
-msgstr "התחלה במצב משהה של כל הטורנטים"
+msgstr "התחלה כשכל הטורנטים מושהים"
 
 #: ../gtk/main.cc:81
 msgid "Start minimized in notification area"
@@ -1555,7 +1555,7 @@ msgstr "הצגת עוקבי _גיבוי"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:834 ../gtk/ui/gtk4/DetailsDialog.ui:627
 msgid "File listing not available for combined torrent properties"
-msgstr "הצגת קבצים אינה זמינים למאפייני טורנטים משולבים"
+msgstr "הצגת קבצים אינה זמינה למאפייני טורנטים משולבים"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:851 ../gtk/ui/gtk3/MakeDialog.ui:69 ../gtk/ui/gtk4/DetailsDialog.ui:634 ../gtk/ui/gtk4/MakeDialog.ui:20
 msgid "Files"
@@ -2148,7 +2148,7 @@ msgstr "לא נמצאו נתונים! נא לוודא שהכוננים שלך מ
 
 #: ../libtransmission/torrent.cc:1560
 msgid "Paused torrent as no data was found! Ensure your drives are connected or use \"Set Location\", then use \"Verify Local Data\" again. To re-download, start the torrent."
-msgstr "הטורנטים מושהים כי לא נמצא נתונים! נא לוודא שהכוננים שלך מחוברים או להשתמש ב„הגדרות מקום”, לאחר מכן להשתמש ב„אימות נתונים מקומיים” שוב. כדי להוריד מחדש, יש להפעיל את הטורנט."
+msgstr "הטורנט הושהה כי לא נמצאו נתונים! נא לוודא שהכוננים שלך מחוברים או להשתמש ב„הגדרת מיקום”, ולאחר מכן להשתמש ב„בדיקת נתונים מקומיים” שוב. כדי להוריד מחדש, יש להפעיל את הטורנט."
 
 #: ../libtransmission/variant-json.cc:257
 msgid "Couldn't parse JSON at position {position} '{text}': {error} ({error_code})"

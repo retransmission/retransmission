@@ -919,7 +919,7 @@
     <message>
         <location line="+3"/>
         <source>Remove torrent and delete its files</source>
-        <translation>Rimuovi il torrent e cancella i suoi files</translation>
+        <translation>Rimuovi il torrent e cancella i suoi file</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -2649,7 +2649,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+8"/>
         <source>Tracker had {markup_begin}no information{markup_end} on peer counts {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>Il tracker {markup_begin}non ha informazioni{markup_end} sul conto dei peer {time_span} fa</translation>
+        <translation>Il tracker {markup_begin}non aveva informazioni{markup_end} sul numero dei peer {time_span} fa</translation>
     </message>
     <message>
         <location line="-24"/>

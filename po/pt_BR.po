@@ -160,7 +160,7 @@ msgstr "Semear independente da taxa"
 
 #: ../gtk/DetailsDialog.cc:478
 msgid "Stop seeding at ratio:"
-msgstr "Para de semear na proporção:"
+msgstr "Parar de semear na proporção:"
 
 #: ../gtk/DetailsDialog.cc:495
 msgid "Seed regardless of activity"
@@ -350,7 +350,7 @@ msgstr "Reqs. de download"
 
 #: ../gtk/DetailsDialog.cc:1601
 msgid "Up Reqs"
-msgstr "Envios reqs"
+msgstr "Reqs. de upload"
 
 #: ../gtk/DetailsDialog.cc:1608
 msgid "Dn Blocks"
@@ -398,7 +398,7 @@ msgstr[2] "Uma lista de {markup_begin} {peer_count:L} fontes{markup_end} {time_s
 #. {markup_begin} and {markup_end} should surround the time_span
 #: ../gtk/DetailsDialog.cc:1786
 msgid "Peer list request {markup_begin}timed out {time_span_ago}{markup_end}; will retry"
-msgstr "Requisição da lista peer {markup_begin}expirou {time_span_ago}{markup_end}; vou tentar novamente"
+msgstr "Requisição da lista de pares {markup_begin}expirou {time_span_ago}{markup_end}; será feita nova tentativa"
 
 #. {markup_begin} and {markup_end} should surround the error
 #: ../gtk/DetailsDialog.cc:1795
@@ -1279,7 +1279,7 @@ msgstr "Iniciar Todo_s"
 
 #: ../gtk/transmission.ui:35 ../gtk/transmission.ui:480
 msgid "Start all torrents"
-msgstr "Iniciar todos torrents"
+msgstr "Iniciar todos os torrents"
 
 #: ../gtk/transmission.ui:40 ../gtk/transmission.ui:473
 msgid "_Pause All"
@@ -1623,7 +1623,7 @@ msgstr "Opções"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:67 ../gtk/ui/gtk4/EditTrackersDialog.ui:20
 msgid "Tracker Announce URLs"
-msgstr "Anúncio de Rastreador de URL's"
+msgstr "URLs de anúncio de rastreadores"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:83 ../gtk/ui/gtk3/MakeDialog.ui:294 ../gtk/ui/gtk4/EditTrackersDialog.ui:32 ../gtk/ui/gtk4/MakeDialog.ui:193
 msgid ""
@@ -1895,7 +1895,7 @@ msgstr "_Atualizar"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1106 ../gtk/ui/gtk4/PrefsDialog.ui:801
 msgid "Listening Port"
-msgstr "Ouvindo Porta"
+msgstr "Porta de Escuta"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1122 ../gtk/ui/gtk4/PrefsDialog.ui:813
 msgid "_Port used for incoming connections:"

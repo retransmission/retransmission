@@ -1329,7 +1329,7 @@
     <message>
         <location line="+6"/>
         <source>One of these torrents is connected to peers.</source>
-        <translation>Un de ces torrent est connecté à des pairs.</translation>
+        <translation>Un de ces torrents est connecté à des pairs.</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -1915,7 +1915,7 @@ Pour ajouter une nouvelle URL primaire, placez-la après une ligne vide.</transl
     <message>
         <location line="+142"/>
         <source>Reads user clipboard content for torrents</source>
-        <translation>Lis le contenu du presse-papiers de l’utilisateur à la recherche de torrents</translation>
+        <translation>Lit le contenu du presse-papiers de l’utilisateur à la recherche de torrents</translation>
     </message>
     <message>
         <location line="+3"/>

@@ -104,7 +104,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:530
 msgid "Verifying local data"
-msgstr "Comprebar datos locals"
+msgstr "Comprebando datos locals"
 
 #: ../gtk/DetailsDialog.cc:533 ../gtk/Torrent.cc:434
 msgid "Queued for download"

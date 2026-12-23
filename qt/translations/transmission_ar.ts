@@ -1353,17 +1353,17 @@
     <message>
         <location line="+4"/>
         <source>This torrent has not finished downloading.</source>
-        <translation>هذه التورنت لم ينتهي من التنزيل.</translation>
+        <translation>هذا التورنت لم ينتهِ من التنزيل.</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>These torrents have not finished downloading.</source>
-        <translation>ملفات التورنت لم تنتهي من التنزيل.</translation>
+        <translation>ملفات التورنت لم تنتهِ من التنزيل.</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>This torrent is connected to peers.</source>
-        <translation>هذه التورنت متصلة بالأنداد.</translation>
+        <translation>هذا التورنت متصل بالأنداد.</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -1383,12 +1383,12 @@
     <message>
         <location line="+10"/>
         <source>One of these torrents has not finished downloading.</source>
-        <translation>أحد ملفات التورنت لم ينتهي من التنزيل.</translation>
+        <translation>أحد ملفات التورنت لم ينتهِ من التنزيل.</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Some of these torrents have not finished downloading.</source>
-        <translation>بعض ملفات التورنت لم تنتهي من التنزيل.</translation>
+        <translation>بعض ملفات التورنت لم تنتهِ من التنزيل.</translation>
     </message>
     <message>
         <location line="+69"/>
@@ -1495,8 +1495,8 @@
         <location line="+23"/>
         <source>To add a backup URL, add it on the line after the primary URL.
 To add another primary URL, add it after a blank line.</source>
-        <translation>لإضافة رابط احتياطية، أضفه في السطر بعد الرابط الأساسي.
-لإضافة رابط أساسي آخر، أضفه بعد سطر الفارغ.</translation>
+        <translation>لإضافة رابط احتياطي، أضفه في السطر بعد الرابط الأساسي.
+لإضافة رابط أساسي آخر، أضفه بعد سطر فارغ.</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1810,7 +1810,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="+49"/>
         <source>Incomplete</source>
-        <translation>الغير مكتمل</translation>
+        <translation>غير المكتمل</translation>
     </message>
     <message>
         <location line="+74"/>
@@ -2164,7 +2164,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+7"/>
         <source>Keep &amp;incomplete files in:</source>
-        <translation>أبقي بالملفات غير المكتملة في:</translation>
+        <translation>أبقِ الملفات غير المكتملة في:</translation>
     </message>
     <message>
         <location line="-100"/>

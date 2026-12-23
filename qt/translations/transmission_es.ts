@@ -1187,7 +1187,7 @@
     <message>
         <location line="+9"/>
         <source>Stop Seeding at Ratio</source>
-        <translation>Dejar de compartir al llegar la proporción</translation>
+        <translation>Dejar de compartir al llegar a la proporción</translation>
     </message>
     <message>
         <location line="-40"/>
@@ -1324,7 +1324,7 @@
     <message>
         <location line="+0"/>
         <source>These torrents are connected to peers.</source>
-        <translation>Estos torrent están conectados a pares.</translation>
+        <translation>Estos torrents están conectados a pares.</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1690,7 +1690,7 @@ Para añadir otra URL primaria, añádela después de una línea en blanco.</tra
     <message>
         <location line="+16"/>
         <source>Select &quot;Torrent Done Downloading&quot; Script</source>
-        <translation>Seleccionar script para torrent completa la descarga</translation>
+        <translation>Seleccionar el script para cuando termine la descarga del torrent</translation>
     </message>
     <message>
         <location filename="../PrefsDialog.ui" line="+447"/>
@@ -1715,7 +1715,7 @@ Para añadir otra URL primaria, añádela después de una línea en blanco.</tra
     <message>
         <location filename="../PrefsDialog.cc" line="-35"/>
         <source>Select &quot;Torrent Done Seeding&quot; Script</source>
-        <translation>Seleccionar script para torrent completa la siembra</translation>
+        <translation>Seleccionar el script para cuando termine la siembra del torrent</translation>
     </message>
     <message>
         <location filename="../PrefsDialog.ui" line="-520"/>

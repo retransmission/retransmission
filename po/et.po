@@ -1724,7 +1724,7 @@ msgstr "_Maksimaalselt aktiivseid allalaadimisi:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
-msgstr "Allalaadimised mis jaganud andmeid hiljuti _N minutit on aktiivsed:"
+msgstr "Viimase _N minuti jooksul andmeid jaganud allalaadimised on aktiivsed:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"

@@ -1349,7 +1349,7 @@
     </message>
     <message>
         <source>Show options dialog</source>
-        <translation>옵션 표시 대화 상자</translation>
+        <translation>옵션 대화 상자 표시</translation>
     </message>
 </context>
 <context>
@@ -1596,7 +1596,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="+44"/>
         <source>&amp;On days:</source>
-        <translation>날들 중에 (&amp;O): </translation>
+        <translation>요일 (&amp;O):</translation>
     </message>
     <message>
         <location filename="../PrefsDialog.cc" line="+380"/>

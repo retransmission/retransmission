@@ -3,7 +3,7 @@
 "KB/s" = "КБ/с";
 "Limit upload speed:" = "Обмежити відвантаження:";
 "Limit download speed:" = "Обмежити завантаження:";
-"minutes" = "хвилини";
+"minutes" = "хвилин";
 "Status of selected files" = "Стан вибраних файлів";
 "Stop seeding at ratio:" = "Припинити роздачу при співвідношенні:";
 "Stop seeding if idle for:" = "Припинити роздачу, якщо неактивний протягом:";

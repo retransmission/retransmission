@@ -426,7 +426,7 @@ msgstr "Torrent kaldırılsın mı?"
 #: ../gtk/Dialogs.cc:57
 msgid "Remove {count:L} torrent?"
 msgid_plural "Remove {count:L} torrents?"
-msgstr[0] "{count:L} torrenti kaldırılsın mı?"
+msgstr[0] "{count:L} torrent kaldırılsın mı?"
 msgstr[1] "{count:L} torrent kaldırılsın mı?"
 
 #: ../gtk/Dialogs.cc:59

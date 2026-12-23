@@ -239,7 +239,7 @@
 "Bandwidth" = "Sávszélesség";
 
 /* notification description */
-"Bandwidth settings changed" = "Sávszélesség beállítások megváltozott";
+"Bandwidth settings changed" = "Sávszélesség-beállítások megváltoztak";
 
 /* Groups -> Name */
 "Blue" = "Kék";
@@ -565,7 +565,7 @@
 "New Tier" = "Új szint";
 
 /* Tracker next announce */
-"Next announce in %@" = "Következő bejelentés %@";
+"Next announce in %@" = "Következő bejelentés %@ múlva";
 
 /* Group table row */
 "No Group" = "Nincs csoport";
@@ -859,7 +859,7 @@
 "Select the name and location for the torrent file." = "Válassza ki a torrent fájl nevét és helyét.";
 
 /* Move torrent -> select destination folder */
-"Select the new folder for %lu data files." = "Új mappa kiválasztása %lu adatfájloknak. ";
+"Select the new folder for %lu data files." = "Új mappa kiválasztása %lu adatfájlnak.";
 
 /* Move torrent -> select destination folder */
 "Select the new folder for \"%@\"." = "Új mappa választása \"%@\" számára.";

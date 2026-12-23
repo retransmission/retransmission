@@ -1268,7 +1268,7 @@
         <location line="-4"/>
         <source>Remove {count:L} torrent(s)?</source>
         <translation>
-            <numerusform>{count:L} torrenti kaldırılsın mı?</numerusform>
+            <numerusform>{count:L} torrent kaldırılsın mı?</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -1869,7 +1869,7 @@ Yeni bir birincil URL eklemek için, bunu boş bir satırdan sonra ekleyin.</tra
     <message>
         <location line="+60"/>
         <source>Only allow these IP a&amp;ddresses:</source>
-        <translation>Yalnızca şu IP a&amp;dreslerine izni ver:</translation>
+        <translation>Yalnızca şu IP a&amp;dreslerine izin ver:</translation>
     </message>
     <message>
         <location line="-969"/>
@@ -2669,7 +2669,7 @@ Yeni bir birincil URL eklemek için, bunu boş bir satırdan sonra ekleyin.</tra
     <message>
         <location line="+6"/>
         <source>Tracker Announce URLs</source>
-        <translation>İzleyici Duyuru URL</translation>
+        <translation>İzleyici Duyuru URL&apos;leri</translation>
     </message>
     <message>
         <location line="+6"/>

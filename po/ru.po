@@ -448,7 +448,7 @@ msgstr[3] "Удалить {count:L} торрентов?"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this torrent's downloaded files?"
-msgstr "Удалить эти загруженные файлы торрента?"
+msgstr "Удалить загруженные файлы этого торрента?"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this {count:L} torrent's downloaded files?"
@@ -974,34 +974,34 @@ msgstr[3] "Раздаётся {active_count:L} из {connected_count:L} подк
 #: ../gtk/Utils.cc:135
 msgid "{days_from_now:L} day from now"
 msgid_plural "{days_from_now:L} days from now"
-msgstr[0] "{days_from_now:L} день с текущего момента"
-msgstr[1] "{days_from_now:L} дня с текущего момента"
-msgstr[2] "{days_from_now:L} дней с текущего момента"
-msgstr[3] "{days_from_now:L} дней с текущего момента"
+msgstr[0] "через {days_from_now:L} день"
+msgstr[1] "через {days_from_now:L} дня"
+msgstr[2] "через {days_from_now:L} дней"
+msgstr[3] "через {days_from_now:L} дней"
 
 #: ../gtk/Utils.cc:142
 msgid "{hours_from_now:L} hour from now"
 msgid_plural "{hours_from_now:L} hours from now"
-msgstr[0] "{hours_from_now:L} час с текущего момента"
-msgstr[1] "{hours_from_now:L} часа с текущего момента"
-msgstr[2] "{hours_from_now:L} часов с текущего момента"
-msgstr[3] "{hours_from_now:L} часов с текущего момента"
+msgstr[0] "через {hours_from_now:L} час"
+msgstr[1] "через {hours_from_now:L} часа"
+msgstr[2] "через {hours_from_now:L} часов"
+msgstr[3] "через {hours_from_now:L} часов"
 
 #: ../gtk/Utils.cc:150
 msgid "{minutes_from_now:L} minute from now"
 msgid_plural "{minutes_from_now:L} minutes from now"
-msgstr[0] "{minutes_from_now:L} минуту с текущего момента"
-msgstr[1] "{minutes_from_now:L} минуты с текущего момента"
-msgstr[2] "{minutes_from_now:L} минут с текущего момента"
-msgstr[3] "{minutes_from_now:L} минут с текущего момента"
+msgstr[0] "через {minutes_from_now:L} минуту"
+msgstr[1] "через {minutes_from_now:L} минуты"
+msgstr[2] "через {minutes_from_now:L} минут"
+msgstr[3] "через {minutes_from_now:L} минут"
 
 #: ../gtk/Utils.cc:158
 msgid "{seconds_from_now:L} second from now"
 msgid_plural "{seconds_from_now:L} seconds from now"
-msgstr[0] "{seconds_from_now:L} секунду с текущего момента"
-msgstr[1] "{seconds_from_now:L} секунды с текущего момента"
-msgstr[2] "{seconds_from_now:L} секунд с текущего момента"
-msgstr[3] "{seconds_from_now:L} секунд с текущего момента"
+msgstr[0] "через {seconds_from_now:L} секунду"
+msgstr[1] "через {seconds_from_now:L} секунды"
+msgstr[2] "через {seconds_from_now:L} секунд"
+msgstr[3] "через {seconds_from_now:L} секунд"
 
 #: ../gtk/Utils.cc:162 ../gtk/Utils.cc:195 ../gtk/Utils.cc:226 ../gtk/Utils.cc:259
 msgid "now"

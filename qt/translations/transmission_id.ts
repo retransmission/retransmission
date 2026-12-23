@@ -452,12 +452,12 @@
     <message>
         <location line="+56"/>
         <source>Show &amp;more details</source>
-        <translation>Tampilan &amp;rincian lebih</translation>
+        <translation>Tampilkan &amp;rincian lebih banyak</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Show &amp;backup trackers</source>
-        <translation>Tampilan &amp;pelacak cadangan</translation>
+        <translation>Tampilkan &amp;pelacak cadangan</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1815,7 +1815,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-372"/>
         <source>&amp;to</source>
-        <translation>&amp;ke</translation>
+        <translation>hin&amp;gga</translation>
     </message>
     <message>
         <location line="+672"/>
@@ -1831,7 +1831,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-192"/>
         <source>Te&amp;st Port</source>
-        <translation>Po&amp;rt Uji</translation>
+        <translation>Uji Po&amp;rt</translation>
     </message>
     <message>
         <location line="-86"/>
@@ -2505,7 +2505,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-95"/>
         <source>Verifying local data ({percent_done}% tested)</source>
-        <translation>Memeriksa lokal data ({percent_done}% diuji)</translation>
+        <translation>Memeriksa data lokal ({percent_done}% diuji)</translation>
     </message>
     <message>
         <location filename="../Torrent.cc" line="+307"/>
@@ -2640,7 +2640,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+56"/>
         <source>Asking for peer counts in {time_span}</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>Meminta untuk jumlah rekan di {time_span}</translation>
+        <translation>Meminta jumlah rekan dalam {time_span}</translation>
     </message>
     <message>
         <location line="+5"/>

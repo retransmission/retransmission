@@ -619,7 +619,7 @@
 "Once removed, %@ will no longer attempt to contact it. This cannot be undone." = "%@ не будет пытаться подключиться к трекеру после того, как он будет удален. Это действие невозможно отменить.";
 
 /* Remove trackers alert -> message */
-"Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "%@ не будет пытаться подключиться к трекерам после того, как они будет удален. Это действие невозможно отменить.";
+"Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "%@ не будет пытаться подключиться к трекерам после того, как они будут удалены. Это действие невозможно отменить.";
 
 /* File Outline -> Menu */
 "Only Check Selected" = "Отметить только выбранные";
@@ -837,10 +837,10 @@
 "Seeding Complete" = "Раздача завершена";
 
 /* Torrent -> status string */
-"Seeding to %1$lu of %2$lu peers" = "Раздаю к %1$lu из %2$lu пользователей";
+"Seeding to %1$lu of %2$lu peers" = "Раздаю %1$lu из %2$lu пользователей";
 
 /* Torrent -> status string */
-"Seeding to %u of 1 peer" = "Раздаю к %u из 1 пользователя";
+"Seeding to %u of 1 peer" = "Раздаю %u из 1 пользователя";
 
 /* Create torrent -> location sheet -> button
    Create torrent -> select file
@@ -933,7 +933,7 @@
 "The destination directory and root data directory have the same name." = "Выбранная и корневая папки имеют одно и то же имя.";
 
 /* Create torrent -> directory doesn't exist warning -> warning */
-"The directory \"%@\" does not currently exist. Create this directory or choose a different one to create the torrent file." = "Папка «%@» не существует. Создайте папку или выберете другую чтобы создать торрент-файл.";
+"The directory \"%@\" does not currently exist. Create this directory or choose a different one to create the torrent file." = "Папка «%@» не существует. Создайте папку или выберите другую, чтобы создать торрент-файл.";
 
 /* Open duplicate magnet alert -> message */
 "The magnet link  \"%@\" cannot be added because it is a duplicate of an already existing transfer." = "Magnet-ссылка «%@» не может быть добавлена, так как является копией уже существующей раздачи.";
@@ -1083,7 +1083,7 @@
 "UL" = "Р";
 
 /* Inspector -> Peers tab -> peers */
-"UL to %lu" = "раздаю к %lu";
+"UL to %lu" = "раздаю для %lu";
 
 /* File Outline -> Menu */
 "Uncheck Selected" = "Снять выбор";

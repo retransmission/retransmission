@@ -100,7 +100,7 @@
 "%u pieces, %@ each" = "%1$u Teilstücke à %2$@";
 
 /* Inspector -> Peers tab -> peers */
-"1 Connected" = "1 Verbindungen";
+"1 Connected" = "1 Verbindung";
 
 /* Add torrent -> info
    Create torrent -> info
@@ -371,7 +371,7 @@
 "Downloading from %lu of %lu peers" = "Empfange von %1$lu von %2$lu Teilnehmern";
 
 /* Torrent -> status string */
-"Downloading from %lu of 1 peer" = "Empfange von %lu von 1 Teilnehmern";
+"Downloading from %lu of 1 peer" = "Empfange von %lu von 1 Teilnehmer";
 
 /* inspector -> peer table -> header tool tip */
 "Downloading From Peer" = "Empfange von Teilnehmer";
@@ -840,7 +840,7 @@
 "Seeding to %1$lu of %2$lu peers" = "Verteile an %1$lu von %2$lu Teilnehmern";
 
 /* Torrent -> status string */
-"Seeding to %u of 1 peer" = "Verteile an %u von 1 Teilnehmern";
+"Seeding to %u of 1 peer" = "Verteile an %u von 1 Teilnehmer";
 
 /* Create torrent -> location sheet -> button
    Create torrent -> select file

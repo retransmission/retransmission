@@ -134,7 +134,7 @@ msgstr "დასრულებულია"
 
 #: ../gtk/DetailsDialog.cc:545 ../gtk/FilterBar.cc:479 ../gtk/Torrent.cc:428
 msgid "Paused"
-msgstr "შეჩერება"
+msgstr "შეჩერებულია"
 
 #: ../gtk/DetailsDialog.cc:566 ../gtk/DetailsDialog.cc:571 ../gtk/DetailsDialog.cc:688
 msgid "N/A"

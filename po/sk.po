@@ -878,7 +878,7 @@ msgstr "_Vynulovať"
 
 #: ../gtk/StatsDialog.cc:115
 msgid "These statistics are for your information only. Resetting them doesn't affect the statistics logged by your BitTorrent trackers."
-msgstr "Tieto štatistiky sú len pre vašu informáciu. Ich znulovanie nemá vplyv na štatistiky zaznamenávanými BitTorrent trackermi."
+msgstr "Tieto štatistiky sú len pre vašu informáciu. Ich vynulovanie nemá vplyv na štatistiky zaznamenávané BitTorrent trackermi."
 
 #: ../gtk/Torrent.cc:442
 #, no-c-format

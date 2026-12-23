@@ -2698,7 +2698,7 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
     <message>
         <location line="+6"/>
         <source>Tracker Announce URLs</source>
-        <translation>Tracker aankondigings-URL</translation>
+        <translation>Tracker-aankondigings-URL&apos;s</translation>
     </message>
     <message>
         <location line="+6"/>

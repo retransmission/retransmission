@@ -484,7 +484,7 @@ msgstr "此种子尚未完成下载。"
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
-msgstr "此种子尚未完成下载。"
+msgstr "这些种子尚未完成下载。"
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
@@ -492,7 +492,7 @@ msgstr "此 Torrent 已连接到其他节点。"
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
-msgstr "此 Torrent 已连接到其他节点。"
+msgstr "这些 Torrent 已连接到其他节点。"
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
@@ -1738,7 +1738,7 @@ msgstr "最大活跃下载数(_X)："
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
-msgstr "在最近的 _N 分钟数下载共享数据则视为活跃："
+msgstr "在最近 _N 分钟内有数据传输的下载视为活跃："
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"

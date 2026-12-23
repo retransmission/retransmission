@@ -1996,7 +1996,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../PrefsDialog.cc" line="+67"/>
         <source>Select Incomplete Directory</source>
-        <translation>Válassza ki a befejezetlen fájlok könyvtárat</translation>
+        <translation>Válassza ki a befejezetlen fájlok könyvtárát</translation>
     </message>
     <message>
         <location line="-2"/>

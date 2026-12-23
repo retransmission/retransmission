@@ -9,7 +9,7 @@
 "Stop Seeding at Ratio" = "Parar no rácio";
 "Limit upload speed:" = "Limitar velocidade de envio:";
 "Limit download speed:" = "Limitar velocidade de recepção:";
-"Honor global limits" = "Manter dentro do limites globais de largura de banda";
+"Honor global limits" = "Manter dentro dos limites globais de largura de banda";
 "Priority" = "Prioridade";
 "Torrent priority:" = "Prioridade da transferência:";
 "Low" = "Baixa";

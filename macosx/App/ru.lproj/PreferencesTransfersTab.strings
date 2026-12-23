@@ -25,7 +25,7 @@
 "Add window:" = "При добавлении:";
 "Only when there are multiple files" = "Только при наличии нескольких файлов";
 "Only when adding manually" = "Только если добавлены вручную";
-"Append \".part\" to incomplete files' names" = "Добавлять .part к незавершенный файлам";
+"Append \".part\" to incomplete files' names" = "Добавлять «.part» к именам незавершённых файлов";
 "Display a window when opening a magnet link" = "Показывать окно при открытии магнит-ссылки";
 "Stop seeding if idle for:" = "После неактивности в течение";
 "When download completes, run script:" = "По завершении скачивания:";

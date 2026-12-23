@@ -59,9 +59,9 @@ msgstr[2] "Nu s-au putut adăuga torentele corupte"
 #: ../gtk/Application.cc:1071
 msgid "Couldn't add duplicate torrent"
 msgid_plural "Couldn't add duplicate torrents"
-msgstr[0] "Nu s-a putut adăugat torentul de două ori"
-msgstr[1] "Nu s-au putut adăuga torenții de două ori"
-msgstr[2] "Nu s-au putut adăuga torenții de două ori"
+msgstr[0] "Nu s-a putut adăuga torentul duplicat"
+msgstr[1] "Nu s-au putut adăuga torentele duplicate"
+msgstr[2] "Nu s-au putut adăuga torentele duplicate"
 
 #: ../gtk/Application.cc:1396
 msgid "A fast and easy BitTorrent client"
@@ -292,7 +292,7 @@ msgstr "Partenerul este o conexiune de primire"
 
 #: ../gtk/DetailsDialog.cc:1500
 msgid "Peer is connected over µTP"
-msgstr "Partenerii sunt conectați în µTP"
+msgstr "Partenerul este conectat prin µTP"
 
 #: ../gtk/DetailsDialog.cc:1570
 msgid "Address"
@@ -1885,7 +1885,7 @@ msgstr "Folosește PE_X pentru a găsi mai mulți parteneri"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1364 ../gtk/ui/gtk4/PrefsDialog.ui:1002
 msgid "PEX is a tool for exchanging peer lists with the peers you're connected to."
-msgstr "PEX este un instrument de schimb a listelor de parteneri, cu partenerii la care sunteți conectat."
+msgstr "PEX este un instrument pentru schimbul listelor de parteneri cu partenerii la care sunteți conectat."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1378 ../gtk/ui/gtk4/PrefsDialog.ui:1015
 msgid "Use _DHT to find more peers"
@@ -1893,7 +1893,7 @@ msgstr "Folosește _DHT pentru a găsi mai mulți parteneri"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1382 ../gtk/ui/gtk4/PrefsDialog.ui:1017
 msgid "DHT is a tool for finding peers without a tracker."
-msgstr "DHT este un instrument de găsire parteneri fără ajutorul trackerului."
+msgstr "DHT este un instrument de găsire a partenerilor fără ajutorul trackerului."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1396 ../gtk/ui/gtk4/PrefsDialog.ui:1030
 msgid "Use _Local Peer Discovery to find more peers"
@@ -1941,11 +1941,11 @@ msgstr "Arată o notificare când sunt a_dăugate torente"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1603 ../gtk/ui/gtk4/PrefsDialog.ui:1184
 msgid "Show a notification when torrents _finish"
-msgstr "Arată o notificare când _torenții sunt finalizați"
+msgstr "Arată o notificare când _torentele sunt finalizate"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1620 ../gtk/ui/gtk4/PrefsDialog.ui:1198
 msgid "Play a _sound when torrents finish"
-msgstr "Redă un _sunet la finalizarea torenților"
+msgstr "Redă un _sunet la finalizarea torentelor"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1675 ../gtk/ui/gtk4/PrefsDialog.ui:1235
 msgid "Remote Control"

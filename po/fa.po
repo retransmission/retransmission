@@ -153,7 +153,7 @@ msgstr "هیچ تورنتی گزیده نشده"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Private to this tracker -- DHT and PEX disabled"
-msgstr "به صورت خصوصی به این ردیاب -- DHT و PEX غیرفعّال"
+msgstr "خصوصی برای این ردیاب -- DHT و PEX غیرفعّال"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Public torrent"
@@ -1228,7 +1228,7 @@ msgstr "اکنون تورنت را شروع کن"
 
 #: ../gtk/transmission.ui:111 ../gtk/transmission.ui:380
 msgid "Ask Tracker for _More Peers"
-msgstr "درخواست جفت‌ها بیش‌تر از ردیاب"
+msgstr "درخواست جفت‌های بیش‌تر از ردیاب"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"

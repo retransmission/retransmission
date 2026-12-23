@@ -257,7 +257,7 @@ msgstr "Ligação encriptada"
 
 #: ../gtk/DetailsDialog.cc:1488
 msgid "Peer was found through Peer Exchange (PEX)"
-msgstr "O par foi descoberto através da Trocar de Pares (PEX)"
+msgstr "O par foi descoberto através da Troca de Pares (PEX)"
 
 #: ../gtk/DetailsDialog.cc:1492
 msgid "Peer was found through DHT"
@@ -322,7 +322,7 @@ msgstr "Indicadores"
 
 #: ../gtk/DetailsDialog.cc:1706
 msgid "Web Seeds"
-msgstr "Semeares da web"
+msgstr "Semeadores web"
 
 #: ../gtk/DetailsDialog.cc:1774
 msgid "Got a list of {markup_begin}{peer_count:L} peer{markup_end} {time_span_ago}"

@@ -579,7 +579,7 @@ msgstr "Jumlah Nisbah"
 
 #: ../gtk/MainWindow.cc:600
 msgid "Session Ratio"
-msgstr "Sesi Nisbah"
+msgstr "Nisbah Sesi"
 
 #: ../gtk/MainWindow.cc:601
 msgid "Total Transfer"
@@ -587,7 +587,7 @@ msgstr "Jumlah Pemindahan"
 
 #: ../gtk/MainWindow.cc:602
 msgid "Session Transfer"
-msgstr "Sesi Pemindahan"
+msgstr "Pemindahan Sesi"
 
 #: ../gtk/MainWindow.cc:767 ../gtk/MainWindow.cc:788 ../gtk/Torrent.cc:450
 msgid "Ratio: {ratio}"
@@ -1644,7 +1644,7 @@ msgstr "_Pada hari:"
 #. Label goes between two time selectors, e.g. "limit speeds from [time] to [time]"
 #: ../gtk/ui/gtk3/PrefsDialog.ui:317 ../gtk/ui/gtk4/PrefsDialog.ui:210
 msgid "_to"
-msgstr "_ke"
+msgstr "_hingga"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:395 ../gtk/ui/gtk4/PrefsDialog.ui:262
 msgctxt "Gerund"
@@ -1747,7 +1747,7 @@ msgstr "_Kemaskini"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1106 ../gtk/ui/gtk4/PrefsDialog.ui:801
 msgid "Listening Port"
-msgstr "Mendengar Port"
+msgstr "Port Dengar"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1122 ../gtk/ui/gtk4/PrefsDialog.ui:813
 msgid "_Port used for incoming connections:"

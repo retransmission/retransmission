@@ -141,7 +141,7 @@
     <message>
         <location line="+5"/>
         <source>Created on {date}</source>
-        <translation>Erstellt auf {date}</translation>
+        <translation>Erstellt am {date}</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -1437,7 +1437,7 @@
     <message>
         <location line="+6"/>
         <source>&amp;Trackers:</source>
-        <translation>&amp;Trackers:</translation>
+        <translation>&amp;Tracker:</translation>
     </message>
     <message>
         <location line="+23"/>

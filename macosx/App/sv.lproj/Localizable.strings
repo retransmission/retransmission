@@ -31,7 +31,7 @@
 "%lu cache" = "%lu cache";
 
 /* Inspector -> Peers tab -> peers */
-"%lu Connected" = "%lu ansluten";
+"%lu Connected" = "%lu anslutna";
 
 /* Inspector -> Peers tab -> peers */
 "%lu DHT" = "%lu DHT";
@@ -56,7 +56,7 @@
 "%lu IP address rules in list" = "%lu IP-adressregler i listan";
 
 /* Inspector -> Peers tab -> peers */
-"%lu Known:" = "%lu Känt:";
+"%lu Known:" = "%lu kända:";
 
 /* Inspector -> Peers tab -> peers */
 "%lu local discovery" = "%lu lokalt upptäckt";
@@ -499,7 +499,7 @@
 "KB/s" = "KB/s";
 
 /* Inspector -> Peers tab -> peers */
-"Known:" = "Känt:";
+"Known:" = "Kända:";
 
 /* Tracker last announce */
 "Last Announce" = "Senaste annonsering";

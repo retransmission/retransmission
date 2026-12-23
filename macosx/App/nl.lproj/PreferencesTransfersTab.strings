@@ -29,7 +29,7 @@
 "Display a window when opening a magnet link" = "Toon optiescherm bij toevoegen van magnet link";
 "Stop seeding if idle for:" = "Stop seeden bij geen activiteit na:";
 "When download completes, run script:" = "Voer script uit na voltooiing download:";
-"Call script:" = "Roep script:";
+"Call script:" = "Voer script uit:";
 "Remove from the torrent list when seeding completes" = "Verwijder van transfer lijst als seeden klaar is";
 "Applies to newly added torrents" = "Van toepassing op nieuwe transfers";
 "Verify data when download completes" = "Verifieer gegevens wanneer de download voltooid is";

@@ -105,7 +105,7 @@ msgstr "閒置 N 分鐘後停止播種："
 
 #: ../gtk/DetailsDialog.cc:527 ../gtk/Torrent.cc:431
 msgid "Queued for verification"
-msgstr "佇列的驗證"
+msgstr "佇列等候驗證"
 
 #: ../gtk/DetailsDialog.cc:530
 msgid "Verifying local data"
@@ -258,7 +258,7 @@ msgstr "透過 DHT 找到的用戶"
 
 #: ../gtk/DetailsDialog.cc:1496
 msgid "Peer is an incoming connection"
-msgstr "用戶是指傳入的連線"
+msgstr "此用戶為傳入的連線"
 
 #: ../gtk/DetailsDialog.cc:1500
 msgid "Peer is connected over µTP"
@@ -434,7 +434,7 @@ msgstr[0] "一旦移除，若要繼續傳輸將需要有該 torrent 檔案或 ma
 
 #: ../gtk/Dialogs.cc:75
 msgid "This torrent has not finished downloading."
-msgstr "這些 torrent 尚未完成下載。"
+msgstr "此 torrent 尚未完成下載。"
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
@@ -442,7 +442,7 @@ msgstr "這些 torrent 尚未完成下載。"
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
-msgstr "這些 torrent 已和用戶連接。"
+msgstr "此 torrent 已和用戶連接。"
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."

@@ -192,7 +192,7 @@ msgstr "En cola para verificación"
 
 #: ../gtk/DetailsDialog.cc:530
 msgid "Verifying local data"
-msgstr "Verificar datos locales"
+msgstr "Verificando datos locales"
 
 #: ../gtk/DetailsDialog.cc:533 ../gtk/Torrent.cc:434
 msgid "Queued for download"
@@ -305,7 +305,7 @@ msgstr "Activa ahora"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
-msgstr "Desahogado optimista"
+msgstr "Desahogo optimista"
 
 #: ../gtk/DetailsDialog.cc:1460
 msgid "Downloading from this peer"
@@ -992,7 +992,7 @@ msgstr "Error de rastreador: «{error}»"
 
 #: ../gtk/Torrent.cc:651
 msgid "Local error: '{error}'"
-msgstr "Error de local: «{error}»"
+msgstr "Error local: «{error}»"
 
 #: ../gtk/Torrent.cc:675
 #, no-c-format
@@ -1841,7 +1841,7 @@ msgstr "Máximas _descargas activas:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
-msgstr "Descargas compartiendo datos activas en los últimos N minutos:"
+msgstr "Las descargas que han compartido datos en los últimos N minutos están activas:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"

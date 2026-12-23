@@ -173,7 +173,7 @@
     <message>
         <location line="+4"/>
         <source>We would download from this peer if they would let us</source>
-        <translation>Bi prejemal od tega soležnika, če bi nam dovolil</translation>
+        <translation>Od tega soležnika bi prejemali, če bi nam dovolil</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -193,7 +193,7 @@
     <message>
         <location line="+4"/>
         <source>We unchoked this peer, but they&apos;re not interested</source>
-        <translation>Soležnika smo nehali zadrževati, ampak jih to ne zanima</translation>
+        <translation>Soležnika smo nehali zadrževati, ampak ga to ne zanima</translation>
     </message>
     <message>
         <location line="+8"/>

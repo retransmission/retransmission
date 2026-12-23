@@ -1262,7 +1262,7 @@
     <message>
         <location line="+4"/>
         <source>Delete this torrent&apos;s downloaded files?</source>
-        <translation>Voleu suprimir els fitxers baixats d&apos;aquests torrent?</translation>
+        <translation>Voleu suprimir els fitxers baixats d&apos;aquest torrent?</translation>
     </message>
     <message numerus="yes">
         <location line="-4"/>

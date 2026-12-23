@@ -443,7 +443,7 @@ msgstr "Torrent này chưa kết thúc quá trình tải về."
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
-msgstr "Torrent này chưa kết thúc quá trình tải về."
+msgstr "Các torrent này chưa kết thúc quá trình tải về."
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
@@ -451,7 +451,7 @@ msgstr "Torrent này đã được kết nối tới các peer."
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
-msgstr "Torrent này đã được kết nối tới các peer."
+msgstr "Các torrent này đã được kết nối tới các peer."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."

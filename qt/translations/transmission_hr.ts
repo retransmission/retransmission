@@ -125,7 +125,7 @@
     <message>
         <location line="+28"/>
         <source>Private to this tracker -- DHT and PEX disabled</source>
-        <translation>Privatno za ovaj pratitelj - DHT i PEX onemogućeno</translation>
+        <translation>Privatno za ovaj pratitelj - DHT i PEX onemogućeni</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -1332,7 +1332,7 @@
     <message>
         <location line="+6"/>
         <source>One of these torrents is connected to peers.</source>
-        <translation>Jedan od ovih torrenta su povezni s točkama.</translation>
+        <translation>Jedan od ovih torrenta je povezan s točkama.</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -1448,8 +1448,8 @@
         <location line="+23"/>
         <source>To add a backup URL, add it on the line after the primary URL.
 To add another primary URL, add it after a blank line.</source>
-        <translation>Kako bi dodali pomoćni URL, dodajte ga u redak ispod glavnog URL-a.
-Kako bi dodali novi glavni URL, dodajte ga nakon praznog retka.</translation>
+        <translation>Kako biste dodali pomoćni URL, dodajte ga u redak ispod glavnog URL-a.
+Kako biste dodali novi glavni URL, dodajte ga nakon praznog retka.</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -2672,7 +2672,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+8"/>
         <source>Tracker had {markup_begin}no information{markup_end} on peer counts {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>Pratitelj {markup_begin}nema information{markup_end} o broju točaka prije {time_span}</translation>
+        <translation>Pratitelj {markup_begin}nije imao informacija{markup_end} o broju točaka prije {time_span}</translation>
     </message>
     <message>
         <location line="-24"/>
@@ -2690,12 +2690,12 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+56"/>
         <source>Asking for peer counts in {time_span}</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>Traženje broja točke u {time_span}</translation>
+        <translation>Traženje broja točaka za {time_span}</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Queued to ask for peer counts</source>
-        <translation>Upit broja točke stavljen u red čekanja</translation>
+        <translation>Upit za broj točaka stavljen u red čekanja</translation>
     </message>
 </context>
 <context>

@@ -691,7 +691,7 @@
 "Peers" = "Modparter";
 
 /* Preferences -> Network -> port status */
-"Port check site is down" = "Port checksite er nede";
+"Port check site is down" = "Webstedet til portkontrol er nede";
 
 /* Preferences -> Network -> port status */
 "Port is closed" = "Port lukket";
@@ -859,7 +859,7 @@
 "Select the name and location for the torrent file." = "Vælg navn og placering til torrent-filen.";
 
 /* Move torrent -> select destination folder */
-"Select the new folder for %lu data files." = "Vælg den ny mappe til %lu datafiler.";
+"Select the new folder for %lu data files." = "Vælg den nye mappe til %lu datafiler.";
 
 /* Move torrent -> select destination folder */
 "Select the new folder for \"%@\"." = "Vælg ny mappe til \"%@\".";

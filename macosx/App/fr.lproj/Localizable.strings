@@ -100,7 +100,7 @@
 "%u pieces, %@ each" = "%1$u morceaux, %2$@ chacun";
 
 /* Inspector -> Peers tab -> peers */
-"1 Connected" = "1 connecté(s)";
+"1 Connected" = "1 connecté";
 
 /* Add torrent -> info
    Create torrent -> info

@@ -23,7 +23,7 @@
 "Play sound:" = "Jouer un son :";
 "Start added torrents" = "Démarrer les transferts après l’ajout";
 "Add window:" = "Fenêtre d’ajout :";
-"Only when there are multiple files" = "Seulement si il y a plusieurs fichiers";
+"Only when there are multiple files" = "Seulement s’il y a plusieurs fichiers";
 "Only when adding manually" = "Seulement lors d’un ajout manuel";
 "Append \".part\" to incomplete files' names" = "Ajouter « .part » au nom des fichiers incomplets";
 "Display a window when opening a magnet link" = "Afficher une fenêtre lors de l’ouverture d’un lien magnet";

@@ -1402,7 +1402,7 @@
     <message>
         <location line="+1"/>
         <source>{total_size} in {files}; {pieces} @ {piece_size}</source>
-        <translation>{total_size} kohteessa {files}; {pieces} @ {piece_size}</translation>
+        <translation>{total_size}, {files}; {pieces} @ {piece_size}</translation>
     </message>
     <message>
         <location filename="../MakeDialog.ui" line="+6"/>

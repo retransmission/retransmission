@@ -10,7 +10,7 @@
 "Keep incomplete files in:" = "Manter arquivos incompletos em:";
 "Queues:" = "Filas:";
 "active torrents" = "transferências ativas";
-"Stop seeding at ratio:" = "Para de semear na proporção:";
+"Stop seeding at ratio:" = "Parar de semear na proporção:";
 "Limits:" = "Limites:";
 "Ratio is amount uploaded to amount downloaded" = "A razão é a quantidade carregada para a quantidade baixada";
 "Download with maximum of:" = "Baixar com máximo de:";
@@ -21,7 +21,7 @@
 "When download completes:" = "Quando o download for concluído:";
 "When seeding completes:" = "Quando a semeadura for concluída:";
 "Play sound:" = "Tocar som:";
-"Start added torrents" = "Iniciar transferências quando adicionado";
+"Start added torrents" = "Iniciar transferências quando adicionadas";
 "Add window:" = "Adicionar janela:";
 "Only when there are multiple files" = "Somente quando há vários arquivos";
 "Only when adding manually" = "Somente ao adicionar manualmente";

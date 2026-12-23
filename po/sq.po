@@ -222,7 +222,7 @@ msgstr "Hapje optimiste"
 
 #: ../gtk/DetailsDialog.cc:1460
 msgid "Downloading from this peer"
-msgstr "Shkarko nga ky shoku"
+msgstr "Duke shkarkuar nga ky shok"
 
 #: ../gtk/DetailsDialog.cc:1464
 msgid "We would download from this peer if they would let us"
@@ -230,7 +230,7 @@ msgstr "Ne duam te shkarkojme nga ky shoku nese ai na ler"
 
 #: ../gtk/DetailsDialog.cc:1468
 msgid "Uploading to peer"
-msgstr "Ngarko tek shoku"
+msgstr "Duke ngarkuar tek shoku"
 
 #: ../gtk/DetailsDialog.cc:1472
 msgid "We would upload to this peer if they asked"
@@ -246,7 +246,7 @@ msgstr "Ne i kemi lejuar këtij shoku të shkarkojë, por ai nuk është i inter
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
-msgstr "Lidhe e enkryptuar"
+msgstr "Lidhje e kriptuar"
 
 #: ../gtk/DetailsDialog.cc:1488
 msgid "Peer was found through Peer Exchange (PEX)"
@@ -1267,7 +1267,7 @@ msgstr "Largo Torrentin"
 
 #: ../gtk/transmission.ui:172 ../gtk/transmission.ui:441
 msgid "_Delete Files and Remove"
-msgstr "_Fshij dhe Largoj Fajllat"
+msgstr "_Fshi skedarët dhe hiqe"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"

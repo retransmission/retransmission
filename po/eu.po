@@ -918,7 +918,7 @@ msgstr[1] "Metadatuak deskargatzen konektatutako {active_count:L} kidetatik (%{p
 #: ../gtk/Torrent.cc:686
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer and webseed"
 msgid_plural "Downloading from {active_count:L} of {connected_count:L} connected peers and webseeds"
-msgstr[0] "Deskargatzen {active_count:L} / {connected_count:L} konektatutako hartzaile eta web-igorleatik"
+msgstr[0] "Deskargatzen {active_count:L} / {connected_count:L} konektatutako kide eta web-igorletik"
 msgstr[1] "Deskargatzen {active_count:L} / {connected_count:L} konektatutako kide eta web-igorleetatik"
 
 #: ../gtk/Torrent.cc:697

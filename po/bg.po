@@ -263,7 +263,7 @@ msgstr "Може да качвате данни към този участник
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "Участника е съгласен да прехвърли данните, но ние вече не се интересуваме"
+msgstr "Участникът е съгласен да прехвърли данните, но ние не се интересуваме"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
@@ -275,11 +275,11 @@ msgstr "Шифрована връзка"
 
 #: ../gtk/DetailsDialog.cc:1488
 msgid "Peer was found through Peer Exchange (PEX)"
-msgstr "Участника беше намерен с помощта на обмена на участници (PEX)"
+msgstr "Участникът беше намерен с помощта на обмена на участници (PEX)"
 
 #: ../gtk/DetailsDialog.cc:1492
 msgid "Peer was found through DHT"
-msgstr "Участника беше намерен чрез DHT"
+msgstr "Участникът беше намерен чрез DHT"
 
 #: ../gtk/DetailsDialog.cc:1496
 msgid "Peer is an incoming connection"
@@ -287,7 +287,7 @@ msgstr "Участникът е входяща връзка"
 
 #: ../gtk/DetailsDialog.cc:1500
 msgid "Peer is connected over µTP"
-msgstr "Участника е свързан чрез µTP"
+msgstr "Участникът е свързан чрез µTP"
 
 #: ../gtk/DetailsDialog.cc:1570
 msgid "Address"
@@ -345,18 +345,18 @@ msgstr "Уеб участници"
 #: ../gtk/DetailsDialog.cc:1774
 msgid "Got a list of {markup_begin}{peer_count:L} peer{markup_end} {time_span_ago}"
 msgid_plural "Got a list of {markup_begin}{peer_count:L} peers{markup_end} {time_span_ago}"
-msgstr[0] "Получен е лист с {markup_begin}{peer_count:L} участник{markup_end} преди {time_span_ago}"
-msgstr[1] "Получен е лист с {markup_begin}{peer_count:L} участници{markup_end} преди{time_span_ago}"
+msgstr[0] "Получен е списък с {markup_begin}{peer_count:L} участник{markup_end} {time_span_ago}"
+msgstr[1] "Получен е списък с {markup_begin}{peer_count:L} участници{markup_end} {time_span_ago}"
 
 #. {markup_begin} and {markup_end} should surround the time_span
 #: ../gtk/DetailsDialog.cc:1786
 msgid "Peer list request {markup_begin}timed out {time_span_ago}{markup_end}; will retry"
-msgstr "Поискан е лист с участници преди {markup_begin}изтекло време{time_span_ago}{markup_end}; ще се опита отново"
+msgstr "Заявката за списък с участници {markup_begin}изтече {time_span_ago}{markup_end}; ще се опита отново"
 
 #. {markup_begin} and {markup_end} should surround the error
 #: ../gtk/DetailsDialog.cc:1795
 msgid "Got an error '{markup_begin}{error}{markup_end}' {time_span_ago}"
-msgstr "Получена е грешка '{markup_begin}{error}{markup_end}' преди {time_span_ago}"
+msgstr "Получена е грешка '{markup_begin}{error}{markup_end}' {time_span_ago}"
 
 #: ../gtk/DetailsDialog.cc:1808
 msgid "No updates scheduled"
@@ -373,7 +373,7 @@ msgstr "Заявката за допълнителни участници е п�
 #. {markup_begin} and {markup_end} should surround time_span_ago
 #: ../gtk/DetailsDialog.cc:1830
 msgid "Asked for more peers {markup_begin}{time_span_ago}{markup_end}"
-msgstr "Попита за още участници преди {markup_begin}{time_span_ago}{markup_end}"
+msgstr "Поискани са още участници {markup_begin}{time_span_ago}{markup_end}"
 
 #: ../gtk/DetailsDialog.cc:1856
 msgid "Tracker had {markup_begin}{seeder_count:L} {seeder_or_seeders} and {leecher_count:L} {leecher_or_leechers}{markup_end} {time_span_ago}"
@@ -394,7 +394,7 @@ msgstr[1] "лийчъри"
 #. {markup_begin} and {markup_end} should surround the error text
 #: ../gtk/DetailsDialog.cc:1869
 msgid "Got a scrape error '{markup_begin}{error}{markup_end}' {time_span_ago}"
-msgstr "Получена е грешка '{markup_begin}{error}{markup_end}' преди {time_span_ago}"
+msgstr "Получена е грешка '{markup_begin}{error}{markup_end}' при запитване към тракера {time_span_ago}"
 
 #: ../gtk/DetailsDialog.cc:1886
 msgid "Asking for peer counts in {time_span_from_now}"
@@ -466,7 +466,7 @@ msgstr[1] "След изтриване, за да продължите разп�
 
 #: ../gtk/Dialogs.cc:75
 msgid "This torrent has not finished downloading."
-msgstr "Торента не е завършил изтеглянето."
+msgstr "Торентът не е завършил изтеглянето."
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
@@ -1798,7 +1798,7 @@ msgstr "Черен списък"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:964 ../gtk/ui/gtk4/PrefsDialog.ui:699
 msgid "Enable _blocklist:"
-msgstr "Вкл_ючи «черният списък»:"
+msgstr "Вкл_ючи «черния списък»:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:979 ../gtk/ui/gtk4/PrefsDialog.ui:712
 msgid "Enable _automatic updates"

@@ -1957,7 +1957,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Show a notification when torrents are a&amp;dded</source>
-        <translation>&amp;Birta tilkynningu þegar torrent-streymum bætt er við</translation>
+        <translation>&amp;Birta tilkynningu þegar torrent-streymum er bætt við</translation>
     </message>
     <message>
         <location line="+7"/>

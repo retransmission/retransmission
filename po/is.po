@@ -346,7 +346,7 @@ msgstr "Engar uppfærslur á dagskrá"
 
 #: ../gtk/DetailsDialog.cc:1815
 msgid "Asking for more peers {time_span_from_now}"
-msgstr "Óska eftir fleiri jafningjum eftir {time_span_from_now}"
+msgstr "Óska eftir fleiri jafningjum {time_span_from_now}"
 
 #: ../gtk/DetailsDialog.cc:1822
 msgid "Queued to ask for more peers"
@@ -932,8 +932,8 @@ msgstr[1] "Sæki frá {active_count:L} af {connected_count:L} tengdum jafningjum
 #: ../gtk/Torrent.cc:714
 msgid "Seeding to {active_count:L} of {connected_count:L} connected peer"
 msgid_plural "Seeding to {active_count:L} of {connected_count:L} connected peers"
-msgstr[0] "Deili til {active_count:L} af {connected_count:L} tengds jafningja"
-msgstr[1] "Deili til {active_count:L} af {connected_count:L} tengdra jafningja"
+msgstr[0] "Deili til {active_count:L} af {connected_count:L} tengdum jafningja"
+msgstr[1] "Deili til {active_count:L} af {connected_count:L} tengdum jafningjum"
 
 #: ../gtk/Utils.cc:135
 msgid "{days_from_now:L} day from now"
@@ -1276,7 +1276,7 @@ msgstr "_Athuga þau gögn sem eru komin"
 
 #: ../gtk/transmission.ui:159 ../gtk/transmission.ui:428
 msgid "Copy _Magnet Link to Clipboard"
-msgstr "Afrita _segultengill á klemmuspjald "
+msgstr "Afrita _segultengil á klemmuspjald"
 
 #: ../gtk/transmission.ui:166 ../gtk/transmission.ui:435 ../gtk/ui/gtk3/MainWindow.ui:67 ../gtk/ui/gtk3/MainWindow.ui:69 ../gtk/ui/gtk4/MainWindow.ui:62 ../gtk/ui/gtk4/MainWindow.ui:64
 msgid "Remove torrent"
@@ -1572,7 +1572,7 @@ msgstr "Uppruna_skrá:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:187 ../gtk/ui/gtk4/MakeDialog.ui:113
 msgid "Piece size:"
-msgstr "Stærð bútar:"
+msgstr "Stærð búts:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:231 ../gtk/ui/gtk4/MakeDialog.ui:146
 msgid "Properties"
@@ -1900,7 +1900,7 @@ msgstr "Tilkynning"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1586 ../gtk/ui/gtk4/PrefsDialog.ui:1170
 msgid "Show a notification when torrents are a_dded"
-msgstr "_Birta tilkynningu þegar torrent-streymum bætt er við"
+msgstr "_Birta tilkynningu þegar torrent-streymum er bætt við"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1603 ../gtk/ui/gtk4/PrefsDialog.ui:1184
 msgid "Show a notification when torrents _finish"

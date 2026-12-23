@@ -226,7 +226,7 @@ msgstr "Agar ruxsat berishsa, biz bu manbadan yuklab olishni boshlaymiz"
 
 #: ../gtk/DetailsDialog.cc:1468
 msgid "Uploading to peer"
-msgstr "Manba yuklab qo‘yilmoqda"
+msgstr "Manbaga yuklab qo‘yilmoqda"
 
 #: ../gtk/DetailsDialog.cc:1472
 msgid "We would upload to this peer if they asked"
@@ -1238,7 +1238,7 @@ msgstr "Fayllarni _o‘chirish va olib tashlash"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"
-msgstr "_Yig‘ilgan holat ko‘rish"
+msgstr "_Yig‘ilgan holatda ko‘rish"
 
 #: ../gtk/transmission.ui:189
 msgid "_Toolbar"
@@ -1724,7 +1724,7 @@ msgstr "Tarqatish"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:896 ../gtk/ui/gtk3/PrefsDialog.ui:1083 ../gtk/ui/gtk4/PrefsDialog.ui:648 ../gtk/ui/gtk4/PrefsDialog.ui:783
 msgid "Privacy"
-msgstr "Maxfiy"
+msgstr "Maxfiylik"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:912 ../gtk/ui/gtk4/PrefsDialog.ui:660
 msgid "_Encryption mode:"

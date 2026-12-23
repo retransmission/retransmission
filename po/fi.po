@@ -342,13 +342,13 @@ msgstr "Verkkolähteet"
 #: ../gtk/DetailsDialog.cc:1774
 msgid "Got a list of {markup_begin}{peer_count:L} peer{markup_end} {time_span_ago}"
 msgid_plural "Got a list of {markup_begin}{peer_count:L} peers{markup_end} {time_span_ago}"
-msgstr[0] "Sain listan {markup_begin}{peer_count:L} konetta{markup_end} {time_span_ago}"
-msgstr[1] "Sain listan {markup_begin}{peer_count:L} konetta{markup_end} {time_span_ago}"
+msgstr[0] "Saatiin {markup_begin}{peer_count:L} vertaisen{markup_end} luettelo {time_span_ago}"
+msgstr[1] "Saatiin {markup_begin}{peer_count:L} vertaisen{markup_end} luettelo {time_span_ago}"
 
 #. {markup_begin} and {markup_end} should surround the time_span
 #: ../gtk/DetailsDialog.cc:1786
 msgid "Peer list request {markup_begin}timed out {time_span_ago}{markup_end}; will retry"
-msgstr "Listan pyyntö koneista {markup_begin}aikakatkaisu {time_span_ago}{markup_end}; uudestaan"
+msgstr "Vertaisluettelon pyyntö {markup_begin}aikakatkaistiin {time_span_ago}{markup_end}; yritetään uudelleen"
 
 #. {markup_begin} and {markup_end} should surround the error
 #: ../gtk/DetailsDialog.cc:1795
@@ -929,8 +929,8 @@ msgstr[1] "Ladataan metatietoja {active_count:L} yhdistetyltä vertaiselta ({per
 #: ../gtk/Torrent.cc:686
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer and webseed"
 msgid_plural "Downloading from {active_count:L} of {connected_count:L} connected peers and webseeds"
-msgstr[0] "Ladataan {active_count:L} / {connected_count:L} konetta ja siemenpalvelinta"
-msgstr[1] "Ladataan {active_count:L} / {connected_count:L} konetta ja siemenpalvelinta"
+msgstr[0] "Ladataan {active_count:L} / {connected_count:L} yhdistetyltä vertaiselta ja siemenpalvelimelta"
+msgstr[1] "Ladataan {active_count:L} / {connected_count:L} yhdistetyltä vertaiselta ja siemenpalvelimelta"
 
 #: ../gtk/Torrent.cc:697
 msgid "Downloading from {active_count:L} webseed"
@@ -2088,7 +2088,7 @@ msgstr "Torrentti on keskeytetty, koska dataa ei löytynyt! Varmista, että asem
 
 #: ../libtransmission/variant-json.cc:257
 msgid "Couldn't parse JSON at position {position} '{text}': {error} ({error_code})"
-msgstr "Ei voitu jäsentää JSON {position} '{text}': {error} ({error_code})"
+msgstr "JSON-tietoja ei voitu jäsentää kohdassa {position} '{text}': {error} ({error_code})"
 
 #: ../libtransmission/watchdir-inotify.cc:174 ../libtransmission/watchdir-win32.cc:333
 msgid "Couldn't read filename: {error} ({error_code})"

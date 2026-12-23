@@ -340,17 +340,17 @@ msgstr "網路種子"
 #: ../gtk/DetailsDialog.cc:1774
 msgid "Got a list of {markup_begin}{peer_count:L} peer{markup_end} {time_span_ago}"
 msgid_plural "Got a list of {markup_begin}{peer_count:L} peers{markup_end} {time_span_ago}"
-msgstr[0] "已於 {time_span_ago} 之前取得{markup_begin}{peer_count:L} 個節點{markup_end}的清單"
+msgstr[0] "已於 {time_span_ago}取得{markup_begin}{peer_count:L} 個節點{markup_end}的清單"
 
 #. {markup_begin} and {markup_end} should surround the time_span
 #: ../gtk/DetailsDialog.cc:1786
 msgid "Peer list request {markup_begin}timed out {time_span_ago}{markup_end}; will retry"
-msgstr "在 {time_span_ago} 之前請求節點清單{markup_begin}逾時{markup_end}，正在重試。"
+msgstr "請求節點清單{markup_begin}於 {time_span_ago}逾時{markup_end}；將會重試"
 
 #. {markup_begin} and {markup_end} should surround the error
 #: ../gtk/DetailsDialog.cc:1795
 msgid "Got an error '{markup_begin}{error}{markup_end}' {time_span_ago}"
-msgstr "在 {time_span_ago} 之前發生錯誤 '{markup_begin}{error}{markup_end}'"
+msgstr "在 {time_span_ago}發生錯誤 '{markup_begin}{error}{markup_end}'"
 
 #: ../gtk/DetailsDialog.cc:1808
 msgid "No updates scheduled"
@@ -367,11 +367,11 @@ msgstr "已排程請求更多節點"
 #. {markup_begin} and {markup_end} should surround time_span_ago
 #: ../gtk/DetailsDialog.cc:1830
 msgid "Asked for more peers {markup_begin}{time_span_ago}{markup_end}"
-msgstr "已於 {markup_begin}{time_span_ago}{markup_end} 之前請求更多節點"
+msgstr "已於 {markup_begin}{time_span_ago}{markup_end}請求更多節點"
 
 #: ../gtk/DetailsDialog.cc:1856
 msgid "Tracker had {markup_begin}{seeder_count:L} {seeder_or_seeders} and {leecher_count:L} {leecher_or_leechers}{markup_end} {time_span_ago}"
-msgstr "該追蹤器在 {time_span_ago} 前有 {markup_begin}{seeder_count:L} 個 {seeder_or_seeders} 及 {leecher_count:L} 個 {leecher_or_leechers}{markup_end} "
+msgstr "該追蹤器在 {time_span_ago}有 {markup_begin}{seeder_count:L} 個 {seeder_or_seeders} 及 {leecher_count:L} 個 {leecher_or_leechers}{markup_end}"
 
 #: ../gtk/DetailsDialog.cc:1858
 msgid "seeder"
@@ -398,7 +398,7 @@ msgstr "已排程請求節點數量"
 
 #: ../gtk/DetailsDialog.cc:1900
 msgid "Asked for peer counts {markup_begin}{time_span_ago}{markup_end}"
-msgstr "已於 {markup_begin}{time_span_ago}{markup_end} 之前請求節點數量"
+msgstr "已於 {markup_begin}{time_span_ago}{markup_end}請求節點數量"
 
 #: ../gtk/DetailsDialog.cc:2186
 msgid "{torrent_name} - Edit Trackers"
@@ -454,7 +454,7 @@ msgstr[0] "若您將其移除，需要使用 torrent 檔案或磁力連結才能
 
 #: ../gtk/Dialogs.cc:75
 msgid "This torrent has not finished downloading."
-msgstr "這些 torrents 尚未完成下載。"
+msgstr "這個 torrent 尚未完成下載。"
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
@@ -462,7 +462,7 @@ msgstr "這些 torrents 尚未完成下載。"
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
-msgstr "這些 torrents 已連線到節點。"
+msgstr "這個 torrent 已連線到節點。"
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."

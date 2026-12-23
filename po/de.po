@@ -490,7 +490,7 @@ msgstr[1] "{count:L} Torrents entfernen?"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this torrent's downloaded files?"
-msgstr "Heruntergeladene Dateien für dieses Torrent löschen?"
+msgstr "Heruntergeladene Dateien für diesen Torrent löschen?"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this {count:L} torrent's downloaded files?"

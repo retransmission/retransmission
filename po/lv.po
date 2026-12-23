@@ -253,7 +253,7 @@ msgstr "Dalībnieks ir mūs atsvabinājis, bet mēs neesam ieinteresēti"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "Mēs atsvabinājām dalībnieku, bet viņus tas neinteresē"
+msgstr "Mēs atsvabinājām dalībnieku, bet viņu tas neinteresē"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"

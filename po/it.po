@@ -443,7 +443,7 @@ msgstr "Server traccia"
 
 #: ../gtk/DetailsDialog.cc:2593
 msgid "{torrent_name} Properties"
-msgstr "{torrent_name} Proprietà"
+msgstr "Proprietà di {torrent_name}"
 
 #: ../gtk/DetailsDialog.cc:2598
 msgid "Properties - {torrent_count:L} Torrent"
@@ -884,7 +884,7 @@ msgstr "A_zzera"
 
 #: ../gtk/StatsDialog.cc:115
 msgid "These statistics are for your information only. Resetting them doesn't affect the statistics logged by your BitTorrent trackers."
-msgstr "Queste statistiche sono solo per informazione personale. Azzerandole non si modifica in alcun modo le statistiche registrate dai server traccia BitTorrent."
+msgstr "Queste statistiche sono solo per informazione personale. Azzerandole non si modificano in alcun modo le statistiche registrate dai server traccia BitTorrent."
 
 #: ../gtk/Torrent.cc:442
 #, no-c-format
@@ -1583,7 +1583,7 @@ msgid ""
 "To add a backup URL, add it on the next line after a primary URL.\n"
 "To add a new primary URL, add it after a blank line."
 msgstr ""
-"Per aggiungere un URL di backup, aggiungerlo sulla nuova riga successivo dopo l'URL principale.\n"
+"Per aggiungere un URL di backup, aggiungerlo sulla riga successiva all'URL principale.\n"
 "Per aggiungere un nuovo URL principale, aggiungerlo dopo una riga vuota."
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:118 ../gtk/ui/gtk4/EditTrackersDialog.ui:63

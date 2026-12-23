@@ -807,7 +807,7 @@ msgstr ""
 
 #: ../gtk/RelocateDialog.cc:98
 msgid "Couldn't move torrent"
-msgstr "Торренті жылжыту мүмкін емес"
+msgstr "Торрентті жылжыту мүмкін емес"
 
 #: ../gtk/RelocateDialog.cc:149
 msgid "This may take a moment…"
@@ -843,7 +843,7 @@ msgstr "_Нөлдеу"
 
 #: ../gtk/StatsDialog.cc:115
 msgid "These statistics are for your information only. Resetting them doesn't affect the statistics logged by your BitTorrent trackers."
-msgstr "Бұл статистика тек сізге мәлімет беру арналған. Оны нөлдеу кезінде BitTorrent трекерлеріндегі статистикаға әсер етілмейді."
+msgstr "Бұл статистика тек сізге мәлімет беруге арналған. Оны нөлдеу кезінде BitTorrent трекерлеріндегі статистикаға әсер етілмейді."
 
 #: ../gtk/Torrent.cc:442
 #, no-c-format
@@ -1214,7 +1214,7 @@ msgstr "Ба_стау"
 
 #: ../gtk/transmission.ui:99 ../gtk/transmission.ui:368 ../gtk/ui/gtk3/MainWindow.ui:37 ../gtk/ui/gtk4/MainWindow.ui:42
 msgid "Start torrent"
-msgstr "Торренті жіберу"
+msgstr "Торрентті жіберу"
 
 #: ../gtk/transmission.ui:104 ../gtk/transmission.ui:373
 msgid "Start _Now"
@@ -1250,7 +1250,7 @@ msgstr "А_ялдату"
 
 #: ../gtk/transmission.ui:143 ../gtk/transmission.ui:412 ../gtk/ui/gtk3/MainWindow.ui:52 ../gtk/ui/gtk4/MainWindow.ui:52
 msgid "Pause torrent"
-msgstr "Торренті аялдату"
+msgstr "Торрентті аялдату"
 
 #: ../gtk/transmission.ui:149 ../gtk/transmission.ui:418
 msgid "Set _Location…"

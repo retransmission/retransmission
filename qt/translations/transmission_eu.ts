@@ -898,7 +898,7 @@
     <message>
         <location line="+11"/>
         <source>&amp;Verify Local Data</source>
-        <translation>Egiaztatu Datuak &amp;Lokalak</translation>
+        <translation>Egiaztatu Datu &amp;Lokalak</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -2020,7 +2020,7 @@ URL nagusi berri bat gehitzeko, gehitu lerro huts baten ondoren.</translation>
     <message>
         <location line="-2"/>
         <source>Select Watch Directory</source>
-        <translation>Hautatu Ikusi Direktorioa</translation>
+        <translation>Hautatu Zaintzeko Direktorioa</translation>
     </message>
     <message>
         <location line="-210"/>
@@ -2092,7 +2092,7 @@ URL nagusi berri bat gehitzeko, gehitu lerro huts baten ondoren.</translation>
         <location line="+117"/>
         <source>Download is i&amp;nactive if data sharing stopped:</source>
         <extracomment>Please keep this phrase as short as possible, it&apos;s currently the longest and influences dialog width</extracomment>
-        <translation>Deskargatu &amp;geratuta dago datu-partekatzea geratuta badago:</translation>
+        <translation>Deskarga &amp;geldirik dago datu-partekatzea gelditu bada:</translation>
     </message>
     <message>
         <location line="-123"/>
@@ -2610,7 +2610,7 @@ URL nagusi berri bat gehitzeko, gehitu lerro huts baten ondoren.</translation>
         <location line="+8"/>
         <source>Peer list request {markup_begin}timed out{markup_end} {time_span} ago; will retry</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>Kideen zerrenda eskaera {markup_begin}denboraz kanpo{markup_end} {time_span} ; berriz saiatuko da</translation>
+        <translation>Kideen zerrendaren eskaerak {markup_begin}denbora-muga gainditu du{markup_end} duela {time_span}; berriz saiatuko da</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -2627,7 +2627,7 @@ URL nagusi berri bat gehitzeko, gehitu lerro huts baten ondoren.</translation>
         <location line="+6"/>
         <source>Asking for more peers in {time_span}</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>Kide gehiagorengatik galdetzen: {time_span}</translation>
+        <translation>Kide gehiago eskatuko dira {time_span} barru</translation>
     </message>
     <message>
         <location line="+5"/>

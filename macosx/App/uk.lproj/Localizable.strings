@@ -1132,7 +1132,7 @@
 "Web Seeds" = "Сайти Роздачі";
 
 /* Groups -> Name */
-"Yellow" = "Жовтий";
+"Yellow" = "Жовта";
 
 /* Inspector -> peer -> status */
 "You unchoked the peer, but the peer is not interested" = "Користувач не зацікавлений в наявних у вас частинах торрента";

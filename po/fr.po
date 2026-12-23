@@ -1320,7 +1320,7 @@ msgstr "_Supprimer les fichiers et le torrent"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"
-msgstr "Mode _compacte"
+msgstr "Mode _compact"
 
 #: ../gtk/transmission.ui:189
 msgid "_Toolbar"

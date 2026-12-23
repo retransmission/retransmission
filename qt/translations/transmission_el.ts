@@ -2076,7 +2076,7 @@ To add a new primary URL, add it after a blank line.</source>
     </message>
     <message>
         <source>Update Blocklist</source>
-        <translation>Ενημέρωση λίστα φραγής</translation>
+        <translation>Ενημέρωση λίστας φραγής</translation>
     </message>
     <message>
         <location line="+85"/>
@@ -2703,7 +2703,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>To add a backup URL, add it on the next line after a primary URL.</source>
-        <translation>Για την χρήση εφεδρικού συνδέσμου, προσθέστε τον στην επόμενη γραμμή έπειτα ενός κύριου συνδέσμου.</translation>
+        <translation>Για τη χρήση εφεδρικού συνδέσμου, προσθέστε τον στην επόμενη γραμμή έπειτα από έναν κύριο σύνδεσμο.</translation>
     </message>
     <message>
         <location line="+7"/>

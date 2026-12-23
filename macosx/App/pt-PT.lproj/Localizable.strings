@@ -1052,7 +1052,7 @@
 "Tracker" = "Tracker";
 
 /* Torrent -> status string */
-"Tracker returned error" = "O tracker responder com erro";
+"Tracker returned error" = "O tracker respondeu com erro";
 
 /* Torrent -> status string */
 "Tracker returned warning" = "O tracker respondeu com aviso";

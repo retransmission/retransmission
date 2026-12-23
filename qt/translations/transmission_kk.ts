@@ -800,7 +800,7 @@
     <message>
         <location line="+69"/>
         <source>Create a new torrent</source>
-        <translation>Торренті жасау</translation>
+        <translation>Жаңа торрент жасау</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -865,7 +865,7 @@
     <message>
         <location line="+3"/>
         <source>Start torrent</source>
-        <translation>Торренті жіберу</translation>
+        <translation>Торрентті жіберу</translation>
     </message>
     <message>
         <location line="+11"/>
@@ -885,7 +885,7 @@
     <message>
         <location line="+3"/>
         <source>Pause torrent</source>
-        <translation>Торренті аялдату</translation>
+        <translation>Торрентті аялдату</translation>
     </message>
     <message>
         <location line="+11"/>

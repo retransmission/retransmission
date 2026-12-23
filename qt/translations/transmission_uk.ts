@@ -1345,7 +1345,7 @@
     <message>
         <location line="+1"/>
         <source>Some of these torrents are connected to peers.</source>
-        <translation>Деякі із цих торентів підключений до вузлів.</translation>
+        <translation>Деякі із цих торентів підключені до вузлів.</translation>
     </message>
     <message>
         <location line="+10"/>
@@ -1697,9 +1697,9 @@ To add another primary URL, add it after a blank line.</source>
         <source>{minutes_ago:L} minute(s) ago</source>
         <extracomment>Spin box format, &quot;Download is inactive if data sharing stopped: [ 5 minutes ago ]&quot;</extracomment>
         <translation>
-            <numerusform> {minutes_ago:L} хвилин(у) тому</numerusform>
-            <numerusform> {minutes_ago:L} хвилин(у) тому</numerusform>
-            <numerusform> {minutes_ago:L}хвилин(у) тому</numerusform>
+            <numerusform>{minutes_ago:L} хвилину тому</numerusform>
+            <numerusform>{minutes_ago:L} хвилини тому</numerusform>
+            <numerusform>{minutes_ago:L} хвилин тому</numerusform>
         </translation>
     </message>
     <message>
@@ -2711,7 +2711,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+5"/>
         <source>Queued to ask for peer counts</source>
-        <translation>У черзі на запит кількість вузлів</translation>
+        <translation>У черзі на запит кількості вузлів</translation>
     </message>
 </context>
 <context>

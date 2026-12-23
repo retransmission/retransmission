@@ -859,7 +859,7 @@
 "Select the name and location for the torrent file." = "Torrent dosyası için ad ve konum seç.";
 
 /* Move torrent -> select destination folder */
-"Select the new folder for %lu data files." = "%lu veri dosyaları için yeni klasör seç.";
+"Select the new folder for %lu data files." = "%lu veri dosyası için yeni klasör seç.";
 
 /* Move torrent -> select destination folder */
 "Select the new folder for \"%@\"." = "“%@” için yeni klasörü seçin.";

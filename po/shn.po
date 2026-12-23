@@ -1628,7 +1628,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:22 ../gtk/ui/gtk4/PrefsDialog.ui:1471
 msgid "_Help"
-msgstr "ၵၼ်ၸွႆႈထႅမ်"
+msgstr "ၵၢၼ်ၸွႆႈထႅမ်"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:76 ../gtk/ui/gtk4/PrefsDialog.ui:29
 msgid "Speed Limits"

@@ -85,7 +85,7 @@
     <message>
         <location line="-210"/>
         <source>Finished</source>
-        <translation>הסתיימו</translation>
+        <translation>הסתיים</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -2142,7 +2142,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../PrefsDialog.cc" line="+114"/>
         <source>Not supported by remote sessions</source>
-        <translation>לא נתמך ממופעים המרוחקים</translation>
+        <translation>לא נתמך במופעים מרוחקים</translation>
     </message>
 </context>
 <context>

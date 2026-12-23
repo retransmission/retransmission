@@ -107,7 +107,7 @@ msgstr "Dijeli bez obzira na aktivnost"
 
 #: ../gtk/DetailsDialog.cc:496
 msgid "Stop seeding if idle for N minutes:"
-msgstr "Zaustavi dijeljenje pri minuta neaktivnosti:"
+msgstr "Zaustavi dijeljenje nakon N minuta neaktivnosti:"
 
 #: ../gtk/DetailsDialog.cc:527 ../gtk/Torrent.cc:431
 msgid "Queued for verification"
@@ -157,7 +157,7 @@ msgstr "Nema odabranih torrenata"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Private to this tracker -- DHT and PEX disabled"
-msgstr "Privatno za ovaj pratitelj - DHT i PEX onemogućeno"
+msgstr "Privatno za ovaj pratitelj - DHT i PEX onemogućeni"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Public torrent"
@@ -390,7 +390,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1893
 msgid "Queued to ask for peer counts"
-msgstr "Upit broja točke stavljen u red čekanja"
+msgstr "Upit za broj točaka stavljen u red čekanja"
 
 #: ../gtk/DetailsDialog.cc:1900
 msgid "Asked for peer counts {markup_begin}{time_span_ago}{markup_end}"
@@ -1565,8 +1565,8 @@ msgid ""
 "To add a backup URL, add it on the next line after a primary URL.\n"
 "To add a new primary URL, add it after a blank line."
 msgstr ""
-"Kako bi dodali pomoćni URL, dodajte ga u redak ispod glavnog URL-a.\n"
-"Kako bi dodali novi glavni URL, dodajte ga nakon praznog retka."
+"Kako biste dodali pomoćni URL, dodajte ga u redak ispod glavnog URL-a.\n"
+"Kako biste dodali novi glavni URL, dodajte ga nakon praznog retka."
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:118 ../gtk/ui/gtk4/EditTrackersDialog.ui:63
 msgid "Also see Default Public Trackers in Edit > Preferences > Network"
@@ -1760,7 +1760,7 @@ msgstr "Na_jviše aktivnih preuzimanja:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
-msgstr "Preuzimanja dijeljenja podataka u zadnjih _N minuta je aktivno:"
+msgstr "Preuzimanja koja su dijelila podatke u zadnjih _N minuta su aktivna:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"

@@ -235,7 +235,7 @@ msgstr "Descargando deste par"
 
 #: ../gtk/DetailsDialog.cc:1464
 msgid "We would download from this peer if they would let us"
-msgstr "Descargariamos deste par se nolo permite"
+msgstr "Descargariamos deste par se nolo permitise"
 
 #: ../gtk/DetailsDialog.cc:1468
 msgid "Uploading to peer"
@@ -470,7 +470,7 @@ msgstr "Un destes torrents está conectado aos seus pares."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
-msgstr "Algun destes torrents están conectados aos seus pares."
+msgstr "Algúns destes torrents están conectados aos seus pares."
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."

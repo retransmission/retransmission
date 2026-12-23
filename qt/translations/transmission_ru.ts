@@ -2343,7 +2343,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+7"/>
         <source>Connect to &amp;Remote Session</source>
-        <translation>Подключить к &amp;удалённому сеансу</translation>
+        <translation>Подключиться к &amp;удалённому сеансу</translation>
     </message>
     <message>
         <location line="+7"/>

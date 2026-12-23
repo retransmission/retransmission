@@ -169,7 +169,7 @@ msgstr "Nebyl vybrán žádný torrent"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Private to this tracker -- DHT and PEX disabled"
-msgstr "Soukromí u tohoto trackeru -- DHT a PEX zakázán"
+msgstr "Soukromý pro tento tracker -- DHT a PEX zakázány"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Public torrent"

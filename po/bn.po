@@ -584,7 +584,7 @@ msgstr "আপলোডের গতি সীমিত করুন"
 
 #: ../gtk/MainWindow.cc:545
 msgid "Stop Seeding at Ratio"
-msgstr "অনুপাত সীড করা বন্ধ করুন"
+msgstr "অনুপাতে সীড করা বন্ধ করুন"
 
 #: ../gtk/MainWindow.cc:585
 msgid "Stop at Ratio ({ratio})"
@@ -1286,7 +1286,7 @@ msgstr "টুলবার(_ট)"
 
 #: ../gtk/transmission.ui:193
 msgid "_Filterbar"
-msgstr "ফিল্টার বারে (_F)"
+msgstr "ফিল্টার বার (_F)"
 
 #: ../gtk/transmission.ui:197
 msgid "_Statusbar"

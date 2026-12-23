@@ -483,11 +483,11 @@ msgstr "Δεν έχει ολοκληρωθεί η λήψη αυτών των tor
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
-msgstr "Αυτό το torrent είναι συνδεμένο σε διαμοιραστές."
+msgstr "Αυτό το torrent είναι συνδεδεμένο σε διαμοιραστές."
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
-msgstr "Αυτά τα torrents είναι συνδεμένα σε διαμοιραστές."
+msgstr "Αυτά τα torrents είναι συνδεδεμένα σε διαμοιραστές."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
@@ -495,7 +495,7 @@ msgstr "Ένα από αυτά τα torrents είναι συνδεμένo σε �
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
-msgstr "Κάποια από αυτά τα torrents είναι συνδεμένα σε διαμοιραστές."
+msgstr "Κάποια από αυτά τα torrents είναι συνδεδεμένα σε διαμοιραστές."
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
@@ -1631,7 +1631,7 @@ msgstr "Καταγραφή μηνυμάτων"
 
 #: ../gtk/ui/gtk3/MessageLogWindow.ui:26 ../gtk/ui/gtk4/MessageLogWindow.ui:31
 msgid "Save _As"
-msgstr "Αποθήκευση_Ως"
+msgstr "Αποθήκευση _Ως"
 
 #: ../gtk/ui/gtk3/MessageLogWindow.ui:41 ../gtk/ui/gtk4/MessageLogWindow.ui:55
 msgid "Clear"

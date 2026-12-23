@@ -1270,7 +1270,7 @@
     <message>
         <location line="+4"/>
         <source>Delete this torrent&apos;s downloaded files?</source>
-        <translation>Skrap hierdie torrents se afgelaaide lêers?</translation>
+        <translation>Skrap hierdie torrent se afgelaaide lêers?</translation>
     </message>
     <message numerus="yes">
         <location line="-4"/>

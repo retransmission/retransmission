@@ -264,7 +264,7 @@ msgstr "Soležnik nas je oddušil , vendar nas ne zanima"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "Soležnik je bil oddušen, vendar jim je vseeno"
+msgstr "Soležnik je bil oddušen, vendar ga ne zanima"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
@@ -493,7 +493,7 @@ msgstr "Torrenti so povezani s soležniki."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "Eden od teh torrentov je povezanih s soležniki."
+msgstr "Eden od teh torrentov je povezan s soležniki."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
@@ -557,7 +557,7 @@ msgstr "Prednost"
 
 #: ../gtk/FilterBar.cc:332 ../gtk/FilterBar.cc:474
 msgid "All"
-msgstr "Vseh"
+msgstr "Vse"
 
 #: ../gtk/FilterBar.cc:476
 msgid "Active"
@@ -614,7 +614,7 @@ msgstr "Ne omejuj sejanja"
 
 #: ../gtk/MainWindow.cc:540
 msgid "Limit Download Speed"
-msgstr "Omeji hitrost prejemanje"
+msgstr "Omeji hitrost prejemanja"
 
 #: ../gtk/MainWindow.cc:541
 msgid "Limit Upload Speed"

@@ -59,7 +59,7 @@
 "%lu Known:" = "%lu znanych:";
 
 /* Inspector -> Peers tab -> peers */
-"%lu local discovery" = "%lu wykrywanie lokalnych";
+"%lu local discovery" = "%lu przez wykrywanie lokalne";
 
 /* Inspector -> Peers tab -> peers */
 "%lu LTEP" = " %lu przez LTEP";
@@ -930,7 +930,7 @@
 "The chosen torrent file location does not exist." = "Wybrane położenie pliku torrent nie istnieje.";
 
 /* Add torrent -> same name -> title */
-"The destination directory and root data directory have the same name." = "Katalog docelowy i główny katalog danych mają tą samą nazwę.";
+"The destination directory and root data directory have the same name." = "Katalog docelowy i główny katalog danych mają tę samą nazwę.";
 
 /* Create torrent -> directory doesn't exist warning -> warning */
 "The directory \"%@\" does not currently exist. Create this directory or choose a different one to create the torrent file." = "Katalog „%@” obecnie nie istnieje. Proszę utworzyć ten katalog lub wybrać inny, aby utworzyć plik torrent.";

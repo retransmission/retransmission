@@ -4,7 +4,7 @@
 "%@ of %@" = "%1$@ de %2$@";
 
 /* Torrent -> progress string */
-"%@ of torrent metadata retrieved" = "%@ metadados do torrent recuperados";
+"%@ of torrent metadata retrieved" = "%@ dos metadados do torrent recuperados";
 
 /* Add torrent -> info
    Inspector -> Activity tab -> progress
@@ -31,7 +31,7 @@
 "%lu cache" = "%lu cache";
 
 /* Inspector -> Peers tab -> peers */
-"%lu Connected" = "%lu Conectado";
+"%lu Connected" = "%lu Conectados";
 
 /* Inspector -> Peers tab -> peers */
 "%lu DHT" = "%lu DHT";
@@ -1034,7 +1034,7 @@
 "Torrent Inspector" = "Inspetor de Torrent";
 
 /* Torrent -> progress string */
-"torrent metadata needed" = "metadados de torrent necessário";
+"torrent metadata needed" = "metadados de torrent necessários";
 
 /* stats total */
 "Total N/A" = "Total N/D";

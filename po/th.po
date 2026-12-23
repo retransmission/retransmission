@@ -629,7 +629,7 @@ msgstr ""
 
 #: ../gtk/MakeDialog.cc:386 ../gtk/MakeDialog.cc:552 ../gtk/ui/gtk3/MakeDialog.ui:172 ../gtk/ui/gtk4/MakeDialog.ui:100
 msgid "No source selected"
-msgstr "ไม่ได้เลือกแหล่งข้อมูลที่ไว้"
+msgstr "ไม่ได้เลือกแหล่งข้อมูลไว้"
 
 #: ../gtk/MessageLogWindow.cc:104
 msgctxt "Logging level"

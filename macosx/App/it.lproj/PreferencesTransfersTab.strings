@@ -12,7 +12,7 @@
 "active torrents" = "trasferimenti";
 "Stop seeding at ratio:" = "Ferma a rapporto:";
 "Limits:" = "Limiti:";
-"Ratio is amount uploaded to amount downloaded" = "Il rapporto si calcola dividendo la quantità di dati inviati con la quantità di dati ricevuti";
+"Ratio is amount uploaded to amount downloaded" = "Il rapporto si calcola dividendo la quantità di dati inviati per la quantità di dati ricevuti";
 "Download with maximum of:" = "Ricezione contemporanea:";
 "Seeding with maximum of:" = "Distribuz. contemporanea:";
 "minutes" = "minuti";

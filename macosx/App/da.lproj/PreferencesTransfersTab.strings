@@ -23,7 +23,7 @@
 "Play sound:" = "Afspil lyd:";
 "Start added torrents" = "Start overførsler når de tilføjes";
 "Add window:" = "Vis vindue:";
-"Only when there are multiple files" = "Kun hvis der flere filer";
+"Only when there are multiple files" = "Kun hvis der er flere filer";
 "Only when adding manually" = "Kun hvis der tilføjes manuelt";
 "Append \".part\" to incomplete files' names" = "Føj .part endelse til ufuldstændige filer";
 "Display a window when opening a magnet link" = "Når der åbnes et magnetlink";
@@ -31,5 +31,5 @@
 "When download completes, run script:" = "Når en overførsel er hentet:";
 "Call script:" = "Kør script:";
 "Remove from the torrent list when seeding completes" = "Fjern fra listen når deling fuldendes";
-"Applies to newly added torrents" = "Gælder nylige tilføjede overførsler";
+"Applies to newly added torrents" = "Gælder nytilføjede overførsler";
 "Verify data when download completes" = "Verificer data, når en overførsel er hentet";

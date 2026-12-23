@@ -1331,7 +1331,7 @@
     <message>
         <location line="+10"/>
         <source>One of these torrents has not finished downloading.</source>
-        <translation>ერთ-ერთი ტორენტს ჩამოტვირთვა არ დაუსრულებია.</translation>
+        <translation>ერთ-ერთ ტორენტს ჩამოტვირთვა არ დაუსრულებია.</translation>
     </message>
     <message>
         <location line="+1"/>

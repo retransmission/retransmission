@@ -142,7 +142,7 @@
     <message>
         <location line="+5"/>
         <source>Created by {creator} on {date}</source>
-        <translation>Opprettet av {creator} på {date}</translation>
+        <translation>Opprettet av {creator} den {date}</translation>
     </message>
     <message>
         <location line="+207"/>
@@ -615,7 +615,7 @@
     <message>
         <location line="+1"/>
         <source>Uncheck Selected</source>
-        <translation>Fravelg valgt</translation>
+        <translation>Fravelg valgte</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -780,7 +780,7 @@
     <message>
         <location line="+30"/>
         <source>&amp;Edit</source>
-        <translation>&amp;Redigere</translation>
+        <translation>&amp;Rediger</translation>
     </message>
     <message>
         <location line="+11"/>
@@ -860,12 +860,12 @@
     <message>
         <location line="+11"/>
         <source>&amp;Start</source>
-        <translation>&amp;Begynne</translation>
+        <translation>St&amp;art</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Start torrent</source>
-        <translation>Begynn torrent</translation>
+        <translation>Start torrent</translation>
     </message>
     <message>
         <location line="+11"/>
@@ -890,17 +890,17 @@
     <message>
         <location line="+11"/>
         <source>&amp;Verify Local Data</source>
-        <translation>&amp;Bekreft lokal data</translation>
+        <translation>Kont&amp;roller lokale data</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Verify local data</source>
-        <translation>Kontrollerer lokale data</translation>
+        <translation>Kontroller lokale data</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>&amp;Remove</source>
-        <translation>&amp;Fjerne</translation>
+        <translation>&amp;Fjern</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -1117,7 +1117,7 @@
     <message>
         <location line="+13"/>
         <source>&amp;Donate</source>
-        <translation>&amp;Donere</translation>
+        <translation>&amp;Doner</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -1697,7 +1697,7 @@ For å legge til en primær URL, legg den til etter en tom linje.</translation>
     <message>
         <location line="+44"/>
         <source>Use UPnP or NAT-PMP port &amp;forwarding from my router</source>
-        <translation>Bruk UPnP- eller NAT-PMP-port&amp;videreføring av porter fra ruter</translation>
+        <translation>Bruk UPnP- eller NAT-PMP-port&amp;videresending fra ruter</translation>
     </message>
     <message>
         <location line="+65"/>
@@ -2235,7 +2235,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+7"/>
         <source>Local data is &amp;already there</source>
-        <translation>Lokal data &amp;finnes der allerede</translation>
+        <translation>Lokale data &amp;finnes der allerede</translation>
     </message>
 </context>
 <context>
@@ -2523,12 +2523,12 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-95"/>
         <source>Verifying local data ({percent_done}% tested)</source>
-        <translation>Bekrefter lokal data ({percent_done}% testet)</translation>
+        <translation>Kontrollerer lokale data ({percent_done}% testet)</translation>
     </message>
     <message>
         <location filename="../Torrent.cc" line="+307"/>
         <source>Verifying local data</source>
-        <translation>Bekrefter lokal data</translation>
+        <translation>Kontrollerer lokale data</translation>
     </message>
     <message>
         <location line="+6"/>

@@ -326,8 +326,8 @@ msgstr "Websade"
 #: ../gtk/DetailsDialog.cc:1774
 msgid "Got a list of {markup_begin}{peer_count:L} peer{markup_end} {time_span_ago}"
 msgid_plural "Got a list of {markup_begin}{peer_count:L} peers{markup_end} {time_span_ago}"
-msgstr[0] "Kry ’n lys van {markup_begin}{peer_count:L} eweknie{markup_end} {time_span_ago}"
-msgstr[1] "Kry ’n lys van {markup_begin}{peer_count:L} eweknieë{markup_end} {time_span_ago}"
+msgstr[0] "Het {time_span_ago} ’n lys van {markup_begin}{peer_count:L} eweknie{markup_end} gekry"
+msgstr[1] "Het {time_span_ago} ’n lys van {markup_begin}{peer_count:L} eweknieë{markup_end} gekry"
 
 #. {markup_begin} and {markup_end} should surround the time_span
 #: ../gtk/DetailsDialog.cc:1786
@@ -2064,7 +2064,7 @@ msgstr ""
 
 #: ../libtransmission/variant-json.cc:257
 msgid "Couldn't parse JSON at position {position} '{text}': {error} ({error_code})"
-msgstr "Kon nie JSON parseer op posisie nie {position} ‘{text}’: {error} ({error_code})"
+msgstr "Kon nie JSON by posisie {position} ‘{text}’ ontleed nie: {error} ({error_code})"
 
 #: ../libtransmission/watchdir-inotify.cc:174 ../libtransmission/watchdir-win32.cc:333
 msgid "Couldn't read filename: {error} ({error_code})"

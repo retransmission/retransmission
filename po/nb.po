@@ -1161,7 +1161,7 @@ msgstr "torrenter;nedlasting;opplasting;del;deling;"
 
 #: ../gtk/transmission-gtk.desktop.in:20
 msgid "Start Retransmission with All Torrents Paused"
-msgstr "Start Retransmission med Alle Torrents i Pause"
+msgstr "Start Retransmission med alle torrenter på pause"
 
 #: ../gtk/transmission-gtk.desktop.in:24
 msgid "Start Retransmission Minimized"
@@ -1425,7 +1425,7 @@ msgstr "Gjenstående tid:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:158 ../gtk/ui/gtk4/DetailsDialog.ui:108
 msgid "Last activity:"
-msgstr "Sist aktivitet:"
+msgstr "Siste aktivitet:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:170 ../gtk/ui/gtk4/DetailsDialog.ui:118
 msgid "Error:"
@@ -1713,7 +1713,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:424 ../gtk/ui/gtk4/PrefsDialog.ui:286
 msgid "Show the Torrent Options _dialog"
-msgstr "Vis Torrent Innstillinger _vindu"
+msgstr "Vis dialog_vinduet for torrentvalg"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:441 ../gtk/ui/gtk4/PrefsDialog.ui:300
 msgid "_Start added torrents"

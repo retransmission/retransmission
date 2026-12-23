@@ -454,7 +454,7 @@ msgstr "이 토렌트는 다운로드가 끝나지 않았습니다."
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
-msgstr "이 토렌트는 다운로드가 끝나지 않았습니다."
+msgstr "이 토렌트들은 다운로드가 끝나지 않았습니다."
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
@@ -462,7 +462,7 @@ msgstr "이 토렌트는 피어와 연결되어 있습니다."
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
-msgstr "이 토렌트는 피어와 연결되어 있습니다."
+msgstr "이 토렌트들은 피어와 연결되어 있습니다."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
@@ -675,7 +675,7 @@ msgstr "디버그"
 
 #: ../gtk/MessageLogWindow.cc:271
 msgid "Save Log"
-msgstr "저장 로그"
+msgstr "로그 저장"
 
 #: ../gtk/MessageLogWindow.cc:271 ../gtk/ui/gtk3/EditTrackersDialog.ui:34 ../gtk/ui/gtk4/EditTrackersDialog.ui:94
 msgid "_Save"
@@ -727,7 +727,7 @@ msgstr "열기(_O)"
 
 #: ../gtk/OptionsDialog.cc:383
 msgid "Show options dialog"
-msgstr "옵션 표시 대화 상자"
+msgstr "옵션 대화 상자 표시"
 
 #: ../gtk/PathButton.cc:152
 msgid "Select a File"
@@ -1743,7 +1743,7 @@ msgstr "N 분 대기 상태에 있으면 배포를 중지(_N):"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:806 ../gtk/ui/gtk4/PrefsDialog.ui:581
 msgid "Call scrip_t when done seeding:"
-msgstr "시드가 완료되면 호출 스크립트(_T):"
+msgstr "배포가 완료되면 스크립트 호출(_T):"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:874 ../gtk/ui/gtk4/PrefsDialog.ui:631
 msgctxt "Gerund"

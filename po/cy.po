@@ -1384,11 +1384,11 @@ msgstr "Trefnu yn ôl Cyfl_wr"
 
 #: ../gtk/transmission.ui:243 ../gtk/transmission.ui:350
 msgid "Sort by Time _Left"
-msgstr "Trefnu yn ôl _amser weddill"
+msgstr "Trefnu yn ôl _amser sy'n weddill"
 
 #: ../gtk/transmission.ui:250 ../gtk/transmission.ui:357
 msgid "Re_verse Sort Order"
-msgstr "Gwrthdroi'r Trefn"
+msgstr "Gwrthdroi'r Drefn"
 
 #: ../gtk/transmission.ui:259
 msgid "Message _Log"

@@ -1329,7 +1329,7 @@
     <message>
         <location line="+6"/>
         <source>One of these torrents is connected to peers.</source>
-        <translation>Um destes torrents estão conectados a fontes.</translation>
+        <translation>Um destes torrents está conectado a fontes.</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -1359,7 +1359,7 @@
     <message>
         <location line="+4"/>
         <source>{host} last responded {time_span} ago</source>
-        <translation>{host} última resposta {time_span} anteriormente</translation>
+        <translation>{host} respondeu pela última vez há {time_span}</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -1940,7 +1940,7 @@ Para adicionar uma nova URL principal, adicione-a após uma linha em branco.</tr
     <message>
         <location line="+3"/>
         <source>Enable µ&amp;TP for peer connections</source>
-        <translation>Habilitar µ&amp;TP para conexões pares</translation>
+        <translation>Habili&amp;tar µTP para conexões com pares</translation>
     </message>
     <message>
         <location line="+40"/>
@@ -2610,7 +2610,7 @@ Para adicionar uma nova URL principal, adicione-a após uma linha em branco.</tr
         <location line="+8"/>
         <source>Peer list request {markup_begin}timed out{markup_end} {time_span} ago; will retry</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>O pedido da lista de pares {markup_begin}esgotou há {markup_end} {time_span} atrás; será feita outra tentativa</translation>
+        <translation>O pedido da lista de pares {markup_begin}atingiu o tempo limite{markup_end} {time_span} atrás; será feita outra tentativa</translation>
     </message>
     <message>
         <location line="+8"/>

@@ -1609,7 +1609,7 @@ msgstr "_Torrent fayl"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:80 ../gtk/ui/gtk4/OptionsDialog.ui:32
 msgid "Select Source File"
-msgstr "Fayl mənbəni seç"
+msgstr "Mənbə faylını seç"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:91 ../gtk/ui/gtk4/OptionsDialog.ui:41
 msgid "_Destination folder:"
