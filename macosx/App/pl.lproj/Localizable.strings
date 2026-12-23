@@ -147,7 +147,7 @@
 "A torrent file cannot be created for files with no size." = "Nie można utworzyć pliku torrent dla plików o zerowym rozmiarze.";
 
 /* Create torrent -> file already exists warning -> title */
-"A torrent file with this name and directory cannot be created." = "Plik torrent o tej nazwie i katalog nie mogą zostać utworzone.";
+"A torrent file with this name and directory cannot be created." = "Nie można utworzyć pliku torrent o tej nazwie w tym katalogu.";
 
 /* Create torrent -> blank address -> message */
 "A transfer marked as private with no tracker addresses will be unable to connect to peers. The torrent file will only be useful if you plan to upload the file to a tracker website that will add the addresses for you." = "Przesyłanie oznaczone jako prywatne bez adresów serwerów śledzących nie będzie mogło połączyć się z partnerami. Plik torrent będzie przydatny tylko, jeśli planowane jest wysłanie go do witryny serwera śledzącego, która doda te adresy.";

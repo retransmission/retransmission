@@ -1782,7 +1782,7 @@ msgstr "Lopeta jakaminen jos jouten _N minuuttia:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:806 ../gtk/ui/gtk4/PrefsDialog.ui:581
 msgid "Call scrip_t when done seeding:"
-msgstr "Kutsu scrip_t, kun levitys on valmis:"
+msgstr "Suori_ta komentosarja, kun jakaminen on valmis:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:874 ../gtk/ui/gtk4/PrefsDialog.ui:631
 msgctxt "Gerund"
@@ -2076,7 +2076,7 @@ msgstr "Aika käynnistää turtle moodi"
 
 #: ../libtransmission/torrent.cc:139
 msgid "Couldn't use metainfo from '{path}' for '{magnet}': {error} ({error_code})"
-msgstr "Metatietoa ei voitu käyttää '{path}' kohteesta '{magnet}': {error} ({error_code})"
+msgstr "Tiedoston '{path}' metatietoja ei voitu käyttää kohteelle '{magnet}': {error} ({error_code})"
 
 #: ../libtransmission/torrent.cc:168
 msgid "No data found! Ensure your drives are connected or use \"Set Location\". To re-download, use \"Verify Local Data\" and start the torrent afterwards."

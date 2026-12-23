@@ -1215,7 +1215,7 @@
     <message>
         <location line="+6"/>
         <source>Show &amp;options dialog</source>
-        <translation>다이얼로그 설정및 보기 (&amp;O)</translation>
+        <translation>옵션 대화 상자 표시 (&amp;O)</translation>
     </message>
     <message>
         <location line="-8"/>
@@ -1401,7 +1401,7 @@
     <message>
         <location line="+14"/>
         <source>Source &amp;file:</source>
-        <translation>소스 파일 (&amp;O)</translation>
+        <translation>소스 파일 (&amp;F):</translation>
     </message>
     <message>
         <location line="+20"/>
@@ -1993,7 +1993,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-2"/>
         <source>Select Watch Directory</source>
-        <translation>주의 디렉터리 선택</translation>
+        <translation>감시 디렉터리 선택</translation>
     </message>
     <message>
         <location line="-210"/>
@@ -2218,7 +2218,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+7"/>
         <source>Local data is &amp;already there</source>
-        <translation>이미 있는 로컬 데이터 (&amp;A)</translation>
+        <translation>로컬 데이터가 이미 해당 위치에 있음 (&amp;A)</translation>
     </message>
 </context>
 <context>

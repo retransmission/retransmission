@@ -1715,7 +1715,7 @@ Jos haluat lisätä toisen ensisijaisen verkko-osoitteen, lisää se tyhjän riv
     <message>
         <location filename="../PrefsDialog.cc" line="-35"/>
         <source>Select &quot;Torrent Done Seeding&quot; Script</source>
-        <translation>Valitse &quot;Torrentin kylvö valmis&quot; -komentosarja</translation>
+        <translation>Valitse &quot;Torrentin jako valmis&quot; -komentosarja</translation>
     </message>
     <message>
         <location filename="../PrefsDialog.ui" line="-520"/>

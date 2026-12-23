@@ -2102,7 +2102,7 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
     <message>
         <location line="+158"/>
         <source>Append &quot;.&amp;part&quot; to incomplete files&apos; names</source>
-        <translation>‘._part’ aan de namen van onvoltooide bestanden toevoegen</translation>
+        <translation>‘.part’ aan de namen &amp;van onvoltooide bestanden toevoegen</translation>
     </message>
     <message>
         <location line="+7"/>

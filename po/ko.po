@@ -1604,7 +1604,7 @@ msgstr "토렌트 파일(_T):"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:80 ../gtk/ui/gtk4/OptionsDialog.ui:32
 msgid "Select Source File"
-msgstr "선택된 소스 파일"
+msgstr "소스 파일 선택"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:91 ../gtk/ui/gtk4/OptionsDialog.ui:41
 msgid "_Destination folder:"

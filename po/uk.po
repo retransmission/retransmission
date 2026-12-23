@@ -71,10 +71,10 @@ msgstr[3] "Не вдалося додати зіпсованих торенті�
 #: ../gtk/Application.cc:1071
 msgid "Couldn't add duplicate torrent"
 msgid_plural "Couldn't add duplicate torrents"
-msgstr[0] "Не вдалося додати дубляж торенту"
-msgstr[1] "Не вдалося додати дубляж торентів"
-msgstr[2] "Не вдалося додати дубляж торентів"
-msgstr[3] "Не вдалося додати дубляж торентів"
+msgstr[0] "Не вдалося додати дублікат торенту"
+msgstr[1] "Не вдалося додати дублікати торентів"
+msgstr[2] "Не вдалося додати дублікати торентів"
+msgstr[3] "Не вдалося додати дублікати торентів"
 
 #: ../gtk/Application.cc:1396
 msgid "A fast and easy BitTorrent client"

@@ -17,7 +17,7 @@
 "Seeding with maximum of:" = "Propagation avec un maximum de :";
 "minutes" = "minutes";
 "Torrent is stalled when inactive for:" = "Un transfert est considéré sans réponse si inactif depuis :";
-"Display a window when opening a torrent file" = "Afficher une fenêtre lors de l’ouverture d’un lien torrent";
+"Display a window when opening a torrent file" = "Afficher une fenêtre lors de l’ouverture d’un fichier torrent";
 "When download completes:" = "À la fin d’un téléchargement :";
 "When seeding completes:" = "Après propagation :";
 "Play sound:" = "Jouer un son :";

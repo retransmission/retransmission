@@ -1916,7 +1916,7 @@ msgstr "Торренттин _жайгашкан жери:"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:111 ../gtk/ui/gtk4/RelocateDialog.ui:55
 msgid "_Move from the current folder"
-msgstr "Учурдагы мукабадан _жылдыруу"
+msgstr "Учурдагы папкадан _жылдыруу"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:128 ../gtk/ui/gtk4/RelocateDialog.ui:68
 msgid "Local data is _already there"

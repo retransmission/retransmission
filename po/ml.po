@@ -1203,7 +1203,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:84 ../gtk/transmission.ui:295 ../gtk/ui/gtk3/MainWindow.ui:92 ../gtk/ui/gtk4/MainWindow.ui:78
 msgid "Torrent properties"
-msgstr "ടൊറന്റിന്റെ പ്രകൃതങ്ങള്‍"
+msgstr "ടൊറന്റിന്റെ സവിശേഷതകള്‍"
 
 #: ../gtk/transmission.ui:89 ../gtk/transmission.ui:300
 msgid "Open Fold_er"
@@ -1605,7 +1605,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:7 ../gtk/ui/gtk4/OptionsDialog.ui:5
 msgid "Torrent Options"
-msgstr "ടൊറന്റ്"
+msgstr "ടൊറന്റ് ഐച്ഛികങ്ങൾ"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:65 ../gtk/ui/gtk4/OptionsDialog.ui:19
 msgid "_Torrent file:"

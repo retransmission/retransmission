@@ -28,7 +28,7 @@
 "Append \".part\" to incomplete files' names" = ".part hozzáfűzése a befejezetlen fáljokhoz";
 "Display a window when opening a magnet link" = "Ablak mutatása magnet link megnyitásakor";
 "Stop seeding if idle for:" = "Seedelés befejezése, ha ennyi ideig inaktív:";
-"When download completes, run script:" = "Mikor a letöltés befejeződik:";
+"When download completes, run script:" = "Parancsfájl futtatása a letöltés befejeződésekor:";
 "Call script:" = "Script futtatása:";
 "Remove from the torrent list when seeding completes" = "Távolítsa el az átviteli listából ha a seedelés befejeződött";
 "Applies to newly added torrents" = "Újonnan hozzáadott átvitelekre vonatkozik";

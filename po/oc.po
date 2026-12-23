@@ -777,7 +777,7 @@ msgstr "verificacion..."
 #: ../gtk/PrefsDialog.cc:958
 msgctxt "Port test status"
 msgid "open"
-msgstr "dobrir"
+msgstr "dobèrt"
 
 #: ../gtk/PrefsDialog.cc:960
 msgctxt "Port test status"

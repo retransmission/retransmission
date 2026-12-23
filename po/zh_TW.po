@@ -1720,7 +1720,7 @@ msgstr "未完成"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:650 ../gtk/ui/gtk4/PrefsDialog.ui:463
 msgid "Append \"._part\" to incomplete files' names"
-msgstr "為尚未完成的檔案加上 \".&part\" 副檔名"
+msgstr "為尚未完成的檔案加上 \"._part\" 副檔名"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:667 ../gtk/ui/gtk4/PrefsDialog.ui:477
 msgid "Keep _incomplete torrents in:"
@@ -2055,7 +2055,7 @@ msgstr "因為找不到資料，已暫停 torrent！請確保您的硬碟已連�
 
 #: ../libtransmission/variant-json.cc:257
 msgid "Couldn't parse JSON at position {position} '{text}': {error} ({error_code})"
-msgstr "無法解析 JSON 中的行數 {position} '{text}'：{error} ({error_code})"
+msgstr "無法解析 JSON 中的位置 {position} '{text}'：{error} ({error_code})"
 
 #: ../libtransmission/watchdir-inotify.cc:174 ../libtransmission/watchdir-win32.cc:333
 msgid "Couldn't read filename: {error} ({error_code})"

@@ -61,10 +61,10 @@ msgstr[3] "Ni mogoče dodati okvarjenih torrentov"
 #: ../gtk/Application.cc:1071
 msgid "Couldn't add duplicate torrent"
 msgid_plural "Couldn't add duplicate torrents"
-msgstr[0] "Ni mogoče podvojiti torrenta"
-msgstr[1] "Ni mogoče podvojiti torrentov"
-msgstr[2] "Ni mogoče podvojiti torrentov"
-msgstr[3] "Ni mogoče podvojiti torrentov"
+msgstr[0] "Ni mogoče dodati podvojenega torrenta"
+msgstr[1] "Ni mogoče dodati podvojenih torrentov"
+msgstr[2] "Ni mogoče dodati podvojenih torrentov"
+msgstr[3] "Ni mogoče dodati podvojenih torrentov"
 
 #: ../gtk/Application.cc:1396
 msgid "A fast and easy BitTorrent client"
@@ -2043,7 +2043,7 @@ msgstr "_Premakni iz trenutne mape"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:128 ../gtk/ui/gtk4/RelocateDialog.ui:68
 msgid "Local data is _already there"
-msgstr "Krajevni podatki so _že prejeti"
+msgstr "Krajevni podatki so _že tam"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:70 ../gtk/ui/gtk4/StatsDialog.ui:20
 msgid "Current Session"

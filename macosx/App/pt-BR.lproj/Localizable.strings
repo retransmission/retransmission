@@ -859,7 +859,7 @@
 "Select the name and location for the torrent file." = "Selecione o nome e o local para o arquivo de torrent.";
 
 /* Move torrent -> select destination folder */
-"Select the new folder for %lu data files." = "Seleccione a nova pasta para arquivos de dados %lu .";
+"Select the new folder for %lu data files." = "Selecione a nova pasta para %lu arquivos de dados.";
 
 /* Move torrent -> select destination folder */
 "Select the new folder for \"%@\"." = "Selecione a nova pasta para \"%@\".";

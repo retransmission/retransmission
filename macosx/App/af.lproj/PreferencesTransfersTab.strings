@@ -28,7 +28,7 @@
 "Append \".part\" to incomplete files' names" = "Voeg .part agteraan onvoltooide lêers toe";
 "Display a window when opening a magnet link" = "Vertoon ’n venster wanneer ’n magneetskakel geopen word";
 "Stop seeding if idle for:" = "Hou op saai as dit onaktief is vir:";
-"When download completes, run script:" = "Wanneer aflaai klaar is:";
+"When download completes, run script:" = "Wanneer aflaai klaar is, voer skrip uit:";
 "Call script:" = "Roep skrip op:";
 "Remove from the torrent list when seeding completes" = "Verwyder uit die oordraglys wanneer klaar gesaai is";
 "Applies to newly added torrents" = "Toegepas op nuut toegevoegde oordragte";

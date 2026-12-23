@@ -1468,7 +1468,7 @@ msgstr "Mo_strar localizadores de reserva"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:834 ../gtk/ui/gtk4/DetailsDialog.ui:627
 msgid "File listing not available for combined torrent properties"
-msgstr "A lista de ficheiros non está dispoñíbel para combinar as propiedades do torrent"
+msgstr "A lista de ficheiros non está dispoñíbel para as propiedades combinadas de varios torrents"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:851 ../gtk/ui/gtk3/MakeDialog.ui:69 ../gtk/ui/gtk4/DetailsDialog.ui:634 ../gtk/ui/gtk4/MakeDialog.ui:20
 msgid "Files"
@@ -1550,7 +1550,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:85 ../gtk/ui/gtk4/MakeDialog.ui:32
 msgid "Sa_ve to:"
-msgstr "Ga_rdar como:"
+msgstr "Ga_rdar en:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:110 ../gtk/ui/gtk4/MakeDialog.ui:54
 msgid "Source F_older:"

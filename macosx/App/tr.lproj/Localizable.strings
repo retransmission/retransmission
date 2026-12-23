@@ -1025,7 +1025,7 @@
 
 /* Download not a torrent -> title
    Torrent download error -> title */
-"Torrent download failed" = "Torrent yüklemesi başarısız";
+"Torrent download failed" = "Torrent indirilemedi";
 
 /* notification title */
 "Torrent File Auto Added" = "Torrent Dosyası Kendiliğinden Eklendi";

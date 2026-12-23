@@ -25,7 +25,7 @@
 "Add window:" = "Ekleme penceresi:";
 "Only when there are multiple files" = "Yalnızca birden çok dosya varsa";
 "Only when adding manually" = "Yalnızca elle eklerken";
-"Append \".part\" to incomplete files' names" = ".part parçacıklarını bitmemiş dosyalara iliştir";
+"Append \".part\" to incomplete files' names" = "Bitmemiş dosyaların adlarına “.part” uzantısını ekle";
 "Display a window when opening a magnet link" = "Mıknatıs bağlantıları açarken pencere görüntüle";
 "Stop seeding if idle for:" = "Beslemeyi şu kadar boş kalınca durdur:";
 "When download completes, run script:" = "İndirme bittiğinde betiği çalıştır:";

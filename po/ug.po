@@ -1151,7 +1151,7 @@ msgstr "_URL ئاچ…"
 
 #: ../gtk/transmission.ui:21 ../gtk/transmission.ui:466
 msgid "Open URL…"
-msgstr "URL ئا…"
+msgstr "URL ئاچ…"
 
 #: ../gtk/transmission.ui:27
 msgid "_New…"
@@ -1247,7 +1247,7 @@ msgstr "توررېنتنى ۋاقىتلىق توختىتىدۇ"
 
 #: ../gtk/transmission.ui:149 ../gtk/transmission.ui:418
 msgid "Set _Location…"
-msgstr "يەرلىك تەڭشەك(_L)…"
+msgstr "ئورنىنى بېكىت(_L)…"
 
 #: ../gtk/transmission.ui:153 ../gtk/transmission.ui:422
 msgid "_Verify Local Data"

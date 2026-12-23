@@ -823,7 +823,7 @@
     <message>
         <location line="+11"/>
         <source>Open the torrent&apos;s folder</source>
-        <translation>Abrir el folder del torrent</translation>
+        <translation>Abrir la carpeta del torrent</translation>
     </message>
     <message>
         <location line="-161"/>
@@ -1368,7 +1368,7 @@
     </message>
     <message>
         <source>Show options dialog</source>
-        <translation>Mostrar opciones de diálogo</translation>
+        <translation>Mostrar diálogo de opciones</translation>
     </message>
 </context>
 <context>
@@ -2017,7 +2017,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-2"/>
         <source>Select Watch Directory</source>
-        <translation>Seleccionar directorio de guardia</translation>
+        <translation>Seleccionar directorio vigilado</translation>
     </message>
     <message>
         <location line="-210"/>

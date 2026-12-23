@@ -1927,7 +1927,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:128 ../gtk/ui/gtk4/RelocateDialog.ui:68
 msgid "Local data is _already there"
-msgstr "เมื่อข้อมูลเ_สร็จให้นำมาตั้งไว้ที่นี่"
+msgstr "_ข้อมูลในเครื่องอยู่ที่นั่นแล้ว"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:70 ../gtk/ui/gtk4/StatsDialog.ui:20
 msgid "Current Session"

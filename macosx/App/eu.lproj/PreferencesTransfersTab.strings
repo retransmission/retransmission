@@ -28,7 +28,7 @@
 "Append \".part\" to incomplete files' names" = "Gehitu .part osatu gabeko fitxategietan";
 "Display a window when opening a magnet link" = "Erakutsi leiho bat magnet esteka bat irekitzean";
 "Stop seeding if idle for:" = "Geratu igortzea hurrengo tarteaz inaktibo badago:";
-"When download completes, run script:" = "Deskarga amaitzen denean:";
+"When download completes, run script:" = "Deskarga amaitzen denean, exekutatu script-a:";
 "Call script:" = "Deitu script-a:";
 "Remove from the torrent list when seeding completes" = "Kendu transferentzien zerrendatik igortzeak amaitzen direnean";
 "Applies to newly added torrents" = "Gehitu berriak diren transferentzietara aplikatzen da";

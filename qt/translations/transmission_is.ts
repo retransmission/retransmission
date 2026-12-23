@@ -1422,7 +1422,7 @@
     <message>
         <location line="+14"/>
         <source>Source &amp;file:</source>
-        <translation>Upprunale&amp;g skrá:</translation>
+        <translation>Upp&amp;runaskrá:</translation>
     </message>
     <message>
         <location line="+20"/>

@@ -653,7 +653,7 @@ msgstr "Създаден: '{path}'"
 
 #: ../gtk/MakeDialog.cc:213 ../libtransmission/open-files.cc:171 ../libtransmission/session-id.cc:69
 msgid "Couldn't create '{path}': {error} ({error_code})"
-msgstr "Неуспешно прочитане на '{path}': {error} ({error_code})"
+msgstr "Неуспешно създаване на '{path}': {error} ({error_code})"
 
 #: ../gtk/MakeDialog.cc:231
 msgid "Scanned {file_size}"

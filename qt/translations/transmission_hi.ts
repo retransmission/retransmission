@@ -1413,7 +1413,7 @@
     <message>
         <location line="+13"/>
         <source>Source f&amp;older:</source>
-        <translation>स्रोत फोल्डर (_o):</translation>
+        <translation>स्रोत फोल्डर (&amp;o):</translation>
     </message>
     <message>
         <location line="+14"/>
@@ -2013,7 +2013,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-2"/>
         <source>Select Watch Directory</source>
-        <translation>कार्यरत डायरेक्टरी चुनें</translation>
+        <translation>निगरानी डायरेक्टरी चुनें</translation>
     </message>
     <message>
         <location line="-210"/>

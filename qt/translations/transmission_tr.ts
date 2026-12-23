@@ -1223,7 +1223,7 @@
     <message>
         <location line="+6"/>
         <source>Show &amp;options dialog</source>
-        <translation>&amp;Özellikler iletişim kutusunu göster</translation>
+        <translation>Seçenekler iletişim kutusunu g&amp;öster</translation>
     </message>
     <message>
         <location line="-8"/>

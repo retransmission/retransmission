@@ -1554,12 +1554,12 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="+96"/>
         <source>Select Folder</source>
-        <translation>Бумадан жасау</translation>
+        <translation>Буманы таңдау</translation>
     </message>
     <message>
         <location line="+0"/>
         <source>Select File</source>
-        <translation>Файлдан жасау</translation>
+        <translation>Файлды таңдау</translation>
     </message>
 </context>
 <context>

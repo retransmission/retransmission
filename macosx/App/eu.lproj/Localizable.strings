@@ -292,7 +292,7 @@
 
 /* Create toolbar item -> palette label
    Create torrent -> select file */
-"Create Torrent File" = "Torrent artxibo mota sortu";
+"Create Torrent File" = "Sortu Torrent Fitxategia";
 
 /* quicklook creation info */
 "Created on %@" = "%@ Sortua ";
@@ -493,7 +493,7 @@
 "IP Address" = "IP Helbidea";
 
 /* Download not a torrent -> message */
-"It appears that the file \"%@\" from %@ is not a torrent file." = "Dirudienez %2$@ direktorioko \"%1$@\" fitxategia ez da torrent fitxategia.";
+"It appears that the file \"%@\" from %@ is not a torrent file." = "Dirudienez %2$@(e)ko \"%1$@\" fitxategia ez da torrent fitxategia.";
 
 /* Transfer speed (kilobytes per second) */
 "KB/s" = "KB/s";

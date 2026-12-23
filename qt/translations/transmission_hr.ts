@@ -1569,7 +1569,7 @@ Kako bi dodali novi glavni URL, dodajte ga nakon praznog retka.</translation>
     <message>
         <location line="+96"/>
         <source>Select Folder</source>
-        <translation>Otvori mapu</translation>
+        <translation>Odaberi mapu</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -2020,7 +2020,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../PrefsDialog.cc" line="+67"/>
         <source>Select Incomplete Directory</source>
-        <translation>Odaberi nepreuzeti direktorij</translation>
+        <translation>Odaberi direktorij za nepotpune datoteke</translation>
     </message>
     <message>
         <location line="-2"/>

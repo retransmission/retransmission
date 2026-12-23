@@ -831,7 +831,7 @@
     <message>
         <location line="+11"/>
         <source>Open the torrent&apos;s folder</source>
-        <translation>Відкрити теку з торентами</translation>
+        <translation>Відкрити теку торенту</translation>
     </message>
     <message>
         <location line="-161"/>

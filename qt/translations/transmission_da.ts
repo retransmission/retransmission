@@ -2015,7 +2015,7 @@ For at tilføje en ny primær-URL, skal du tilføje den efter en tom linje.</tra
     <message>
         <location filename="../PrefsDialog.cc" line="+67"/>
         <source>Select Incomplete Directory</source>
-        <translation>Vælg ufuldstændig mappe</translation>
+        <translation>Vælg mappe til ufuldstændige filer</translation>
     </message>
     <message>
         <location line="-2"/>

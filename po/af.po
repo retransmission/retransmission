@@ -1762,7 +1762,7 @@ msgstr "Hou op saai as dit vir _N minute luier:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:806 ../gtk/ui/gtk4/PrefsDialog.ui:581
 msgid "Call scrip_t when done seeding:"
-msgstr "Roep skrip_ wanneer klaar gesaai:"
+msgstr "Roep skr_ip wanneer klaar gesaai:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:874 ../gtk/ui/gtk4/PrefsDialog.ui:631
 msgctxt "Gerund"

@@ -848,7 +848,7 @@
     <message>
         <location line="+3"/>
         <source>Open</source>
-        <translation>Offen</translation>
+        <translation>Öffnen</translation>
     </message>
     <message>
         <location line="+3"/>

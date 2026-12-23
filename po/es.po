@@ -818,7 +818,7 @@ msgstr "_Abrir"
 
 #: ../gtk/OptionsDialog.cc:383
 msgid "Show options dialog"
-msgstr "Mostrar opciones de diálogo"
+msgstr "Mostrar diálogo de opciones"
 
 #: ../gtk/PathButton.cc:152
 msgid "Select a File"

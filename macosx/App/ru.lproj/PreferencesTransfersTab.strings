@@ -29,7 +29,7 @@
 "Display a window when opening a magnet link" = "Показывать окно при открытии магнит-ссылки";
 "Stop seeding if idle for:" = "После неактивности в течение";
 "When download completes, run script:" = "По завершении скачивания:";
-"Call script:" = "Сценарий вызова:";
+"Call script:" = "Вызывать сценарий:";
 "Remove from the torrent list when seeding completes" = "Удалить из списка раздач по завершении раздачи";
 "Applies to newly added torrents" = "Применяется к новым добавленным передачам";
 "Verify data when download completes" = "Проверять данные по завершении скачивания";

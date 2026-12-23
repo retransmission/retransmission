@@ -2100,7 +2100,7 @@ msgstr "Παύση torrent καθώς δε βρέθηκαν δεδομένα! Β
 
 #: ../libtransmission/variant-json.cc:257
 msgid "Couldn't parse JSON at position {position} '{text}': {error} ({error_code})"
-msgstr "Αδυναμία προσπέλασης JSON στη θέση {position} '{text}': {error} ({error_code})"
+msgstr "Αδυναμία ανάλυσης JSON στη θέση {position} '{text}': {error} ({error_code})"
 
 #: ../libtransmission/watchdir-inotify.cc:174 ../libtransmission/watchdir-win32.cc:333
 msgid "Couldn't read filename: {error} ({error_code})"

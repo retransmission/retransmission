@@ -850,7 +850,7 @@
 "Select" = "选择";
 
 /* Create torrent -> select file */
-"Select a file or folder for the torrent file." = "选择一个文件或文件夹作为 Torrent 文件。";
+"Select a file or folder for the torrent file." = "选择要为其制作 Torrent 文件的文件或文件夹。";
 
 /* Add -> select destination folder */
 "Select the download folder for \"%@\"" = "选择“%@”的下载文件夹";
