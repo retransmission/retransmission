@@ -5,7 +5,7 @@ After=network-online.target
 Documentation=man:@TR_PROJ_APPNAME@-daemon(1)
 
 [Service]
-User=transmission
+User=retransmission
 Type=notify-reload
 ExecStart=@CMAKE_INSTALL_FULL_BINDIR@/@TR_PROJ_APPNAME@-daemon -f --log-level=error
 

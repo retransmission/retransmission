@@ -217,3 +217,6 @@ To build the project run:
 ```bat
 cmake --build build
 ```
+
+## Notes for packagers ##
+* The systemd service runs as the user `retransmission`, which the package needs to create.
