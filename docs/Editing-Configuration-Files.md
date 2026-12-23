@@ -24,13 +24,9 @@ GTK, CLI and daemon (both on a Mac and Linux) use a [JSON](https://www.json.org/
 
 ### Reload Settings
 You can make the daemon reload the settings file by sending it the `SIGHUP` signal.
-Or simply run either of the following commands:
+Or simply run:
 ```console
-$ killall -HUP transmission-daemon
-```
-Or:
-```console
-$ pkill -HUP transmission-daemon
+$ killall -HUP retransmission-daemon
 ```
 
 ### Formatting
@@ -81,9 +77,9 @@ Here is a sample of the three basic types: respectively Boolean, Number and Stri
  * **umask:** String (default = "022") Sets Retransmission's file mode creation mask. See [the umask(2) manpage](https://man7.org/linux/man-pages/man2/umask.2.html) for more information.
  * **watch_dir:** String
  * **watch_dir_enabled:** Boolean (default = false) Watch a directory for torrent files and add them to Retransmission.
-   _Note: When `watch_dir_enabled` is true, only the transmission-daemon, transmission-gtk, and transmission-qt applications will monitor `watch_dir` for new .torrent files and automatically load them._
+   _Note: When `watch_dir_enabled` is true, only the retransmission-daemon, retransmission-gtk, and retransmission-qt applications will monitor `watch_dir` for new .torrent files and automatically load them._
  * **watch_dir_force_generic**: Boolean (default = false) Force to use a watch directory implementation that does not rely on OS-specific mechanisms. Useful when your watch directory is on a network location, such as CIFS or NFS.
-   _Note: transmission-daemon only._
+   _Note: retransmission-daemon only._
 
 #### Misc
  * **cache_size_mib:** Number (default = 4) **DEPRECATED** and has no effect: Retransmission's memory cache has been removed. The key is kept only for backwards compatibility and will be removed in the future.
@@ -99,7 +95,7 @@ Here is a sample of the three basic types: respectively Boolean, Number and Stri
  * **lpd_enabled:** Boolean (default = true) Enable [Local Peer Discovery (LPD)](https://en.wikipedia.org/wiki/Local_Peer_Discovery).
  * **message_level:** Number (0 = None, 1 = Critical, 2 = Error, 3 = Warn, 4 = Info, 5 = Debug, 6 = Trace; default = 4) Set verbosity of Retransmission's log messages.
  * **pex_enabled:** Boolean (default = true) Enable [Peer Exchange (PEX)](https://en.wikipedia.org/wiki/Peer_exchange).
- * **pidfile:** String Path to file in which daemon PID will be stored (_transmission-daemon only_)
+ * **pidfile:** String Path to file in which daemon PID will be stored (_retransmission-daemon only_)
  * **proxy_url:** String? (default = null) Proxy for HTTP(S) requests (for example, requests to tracker). Format `[scheme]://[host]:[port]`, where `scheme` is one of: `http`, `https`, `socks4`, `socks4h`, `socks5`, `socks5h`. If null, Retransmission respects the CURL environment variables. If empty string, no proxy is used. For more information see [curl proxy documentation](https://curl.se/libcurl/c/CURLOPT_PROXY.html)
  * **scrape_paused_torrents_enabled:** Boolean (default = true)
  * **script_torrent_added_enabled:** Boolean (default = false) Run a script when a torrent is added to Retransmission. Environmental variables are passed in as detailed on the [Scripts](./Scripts.md) page.
@@ -108,7 +104,7 @@ Here is a sample of the three basic types: respectively Boolean, Number and Stri
  * **script_torrent_done_filename:** String (default = "") Path to script.
  * **script_torrent_done_seeding_enabled:** Boolean (default = false) Run a script when a torrent is done seeding. Environmental variables are passed in as detailed on the [Scripts](./Scripts.md) page.
  * **script_torrent_done_seeding_filename:** String (default = "") Path to script.
- * **start_paused**: Boolean (default = false) Pause the torrents when daemon starts. _Note: transmission-daemon only._
+ * **start_paused**: Boolean (default = false) Pause the torrents when daemon starts. _Note: retransmission-daemon only._
  * **tcp_enabled:** Boolean (default = true) **DEPRECATED**, use `preferred_transports` instead. Leave it at default and let Retransmission manage this value to minimize accidents.
  * **torrent_added_verify_mode:** String ("fast", "full", default: "fast") Whether newly-added torrents' local data should be fully verified when added, or wait and verify them on-demand later. See [#2626](https://github.com/transmission/transmission/pull/2626) for more discussion.
  * **torrent_complete_verify_enabled**: Boolean (default = false) Whether to verify the torrent once it finishes downloading.
@@ -147,7 +143,7 @@ Here is a sample of the three basic types: respectively Boolean, Number and Stri
  * **anti_brute_force_threshold:**: Number (default = 100) After this amount of failed authentication attempts is surpassed, the RPC server will deny any further authentication attempts until it is restarted. This is not tracked per IP but in total.
  * **rpc_authentication_required:** Boolean (default = false)
  * **rpc_bind_address:** String (default = "0.0.0.0") Where to listen for RPC connections
- * **rpc_enabled:** Boolean (default = true \[transmission-daemon\], false \[others\])
+ * **rpc_enabled:** Boolean (default = true \[retransmission-daemon\], false \[others\])
  * **rpc_host_whitelist:** String (Comma-delimited list of domain names. Wildcards allowed using '\*'. Example: "*.foo.org,example.com", Default: "", Always allowed: "localhost", "localhost.", all the IP addresses. Added in v2.93)
  * **rpc_host_whitelist_enabled:** Boolean (default = true. Added in v2.93)
  * **rpc_max_request_body_size:** Number (default = 16777216, 16 MiB) Respond with HTTP 413 if the request body is larger than this number in bytes.

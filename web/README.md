@@ -56,7 +56,7 @@ running Retransmission at your freshly built assets and open its web UI at
 [localhost:9091](http://localhost:9091/):
 
 ```sh
-$ TRANSMISSION_WEB_HOME="$PWD/public_html" transmission-daemon
+$ TRANSMISSION_WEB_HOME="$PWD/public_html" retransmission-daemon
 ```
 
 Retransmission serves these files with long-expiry cache headers, so do a
