@@ -27,6 +27,9 @@ env:
   CCACHE_COMPILERCHECK: content
   CCACHE_COMPRESSLEVEL: '5'
   CCACHE_DIR: ${{ github.workspace }}/.ccache
+  # No limit while building: a limit below what one build uses makes ccache
+  # evict entries the build has yet to reach. finalize-ccache trims instead.
+  CCACHE_MAXSIZE: '0'
   CLANG_TIDY_VERSION: 23
   GTEST_OUTPUT: xml:./
 jobs:
@@ -516,8 +519,6 @@ jobs:
           timeout: 600
       - name: Finalize ccache
         uses: $/.github/actions/finalize-ccache
-        with:
-          trim-age: 3d
 
   clang-tidy-linux:
     runs-on: ${{ matrix.runner }}
@@ -873,8 +874,6 @@ jobs:
           persist-credentials: false
       - name: Setup ccache
         uses: $/.github/actions/setup-ccache
-        with:
-          max-size: 600M
       - name: Configure
         run: |
           cmake \
@@ -917,8 +916,6 @@ jobs:
           path: pfx/**/*
       - name: Finalize ccache
         uses: $/.github/actions/finalize-ccache
-        with:
-          trim-age: 3d
 
   alpine-musl:
     needs: [ what-to-make ]
@@ -1070,8 +1067,6 @@ jobs:
       - name: Setup ccache
         uses: $/.github/actions/setup-ccache
         with:
-          # IPO's /GL objects carry IL, so this cell's build is ~2.5x the others
-          max-size: ${{ matrix.ipo == 'ON' && '1G' || '400M' }}
           key-suffix: ${{ matrix.arch }}-${{ matrix.runner }}-ipo-${{ matrix.ipo }}
       - name: Configure
         run: |
@@ -1144,8 +1139,6 @@ jobs:
           path: obj/dist/msi/*.msi
       - name: Finalize ccache
         uses: $/.github/actions/finalize-ccache
-        with:
-          trim-age: 3d
 
   make-source-tarball:
     runs-on: ubuntu-latest
@@ -1239,8 +1232,6 @@ jobs:
         run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
       - name: Setup ccache
         uses: $/.github/actions/setup-ccache
-        with:
-          max-size: 150M
       - name: Configure
         env:
           # Reuse ThinLTO codegen across the executables linked in this build
@@ -1289,8 +1280,6 @@ jobs:
           path: pfx/**/*
       - name: Finalize ccache
         uses: $/.github/actions/finalize-ccache
-        with:
-          trim-age: 3d
 
   debian:
     needs: [ make-source-tarball, what-to-make ]
@@ -1401,8 +1390,6 @@ jobs:
           path: pfx/**/*
       - name: Finalize ccache
         uses: $/.github/actions/finalize-ccache
-        with:
-          trim-age: 3d
       - name: Show ccache stats
         if: always()
         run: ccache --show-stats
@@ -1563,8 +1550,6 @@ jobs:
           GTEST_FILTER='-WatchDir/WatchDirTest.watch/0:WatchDir/WatchDirTest.offersANameAgainAfterItsFileLeaves/0' ctest -j --test-dir obj --output-on-failure --no-tests=error -E '^transport-benchmark-utp-smoke$'
       - name: Finalize ccache
         uses: $/.github/actions/finalize-ccache
-        with:
-          trim-age: 3d
 
   rhel-family:
     needs: [ make-source-tarball, what-to-make ]
@@ -1684,8 +1669,6 @@ jobs:
           path: pfx/**/*
       - name: Finalize ccache
         uses: $/.github/actions/finalize-ccache
-        with:
-          trim-age: 3d
       - name: Show ccache stats
         if: always()
         run: ccache --show-stats
@@ -1730,8 +1713,6 @@ jobs:
         run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
       - name: Setup ccache
         uses: $/.github/actions/setup-ccache
-        with:
-          max-size: 60M
       - name: Configure
         run: |
           cmake \
@@ -1893,8 +1874,6 @@ jobs:
         run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
       - name: Setup ccache
         uses: $/.github/actions/setup-ccache
-        with:
-          max-size: 150M
       - name: Configure
         run: |
           cmake \
@@ -2076,7 +2055,6 @@ jobs:
       - name: Setup ccache
         uses: $/.github/actions/setup-ccache
         with:
-          max-size: 100M
           key-suffix: ${{ matrix.crypto.cmake }}
       - name: Configure
         run: |
