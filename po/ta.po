@@ -1177,7 +1177,7 @@ msgstr "அனைத்து டொராண்ட்களையும் இ�
 
 #: ../gtk/transmission.ui:49 ../gtk/transmission.ui:493
 msgid "_Quit"
-msgstr "வெளியேற (_)"
+msgstr "வெளியேறு (_Q)"
 
 #: ../gtk/transmission.ui:59
 msgid "Select _All"

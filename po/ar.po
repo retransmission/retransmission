@@ -1217,7 +1217,7 @@ msgstr "موضع ملفات التضبيطات"
 
 #: ../gtk/main.cc:80
 msgid "Start with all torrents paused"
-msgstr "ابدأ بكل التورنتات الملبثة"
+msgstr "ابدأ وكل التورنتات ملبثة"
 
 #: ../gtk/main.cc:81
 msgid "Start minimized in notification area"

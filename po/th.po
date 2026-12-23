@@ -1253,7 +1253,7 @@ msgstr "แถบเครื่องมือ"
 
 #: ../gtk/transmission.ui:193
 msgid "_Filterbar"
-msgstr "แถบมุมมอง"
+msgstr "แถบตัวกรอง"
 
 #: ../gtk/transmission.ui:197
 msgid "_Statusbar"

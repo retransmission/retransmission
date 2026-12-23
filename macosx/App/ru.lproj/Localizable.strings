@@ -1046,7 +1046,7 @@
 "Total Transfer" = "Передано за всё время";
 
 /* Message window -> level */
-"Trace" = "Отслеживающий";
+"Trace" = "Трассировка";
 
 /* Filter Bar -> filter menu */
 "Tracker" = "Трекер";

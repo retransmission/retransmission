@@ -1790,7 +1790,7 @@ msgstr "_Actualizar"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1106 ../gtk/ui/gtk4/PrefsDialog.ui:801
 msgid "Listening Port"
-msgstr "Porto de atención"
+msgstr "Porto de escoita"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1122 ../gtk/ui/gtk4/PrefsDialog.ui:813
 msgid "_Port used for incoming connections:"
@@ -1802,7 +1802,7 @@ msgstr "Escolla un porto aleatorio cada vez que se inicia Transmission"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1151 ../gtk/ui/gtk4/PrefsDialog.ui:839
 msgid "Use UPnP or NAT-PMP port _forwarding from my router"
-msgstr "Use un porto UPnP ou NAT-PMP para  _reenviar desde o meu encamiñador"
+msgstr "Usar o _reenvío de portos UPnP ou NAT-PMP do meu encamiñador"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1213 ../gtk/ui/gtk4/PrefsDialog.ui:891
 msgid "Te_st Port"

@@ -953,7 +953,7 @@
     <message>
         <location line="+8"/>
         <source>&amp;Preferences</source>
-        <translation>&amp;Egenskaper</translation>
+        <translation>Inst&amp;ällningar</translation>
     </message>
     <message>
         <location line="+11"/>

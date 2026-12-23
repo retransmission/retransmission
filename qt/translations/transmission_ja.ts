@@ -1685,7 +1685,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>&amp;Port for incoming connections:</source>
-        <translation>応答接続用ポート(&amp;P):</translation>
+        <translation>着信接続用ポート(&amp;P):</translation>
     </message>
     <message>
         <location line="+44"/>

@@ -803,7 +803,7 @@
     <message>
         <location line="+22"/>
         <source>&amp;File</source>
-        <translation>&amp;Argief</translation>
+        <translation>&amp;Lêer</translation>
     </message>
     <message>
         <location line="+69"/>

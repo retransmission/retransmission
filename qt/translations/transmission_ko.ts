@@ -1013,7 +1013,7 @@
     <message>
         <location line="+8"/>
         <source>Message &amp;Log</source>
-        <translation>메시지 &amp; 로그</translation>
+        <translation>메시지 로그 (&amp;L)</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1023,7 +1023,7 @@
     <message>
         <location line="+5"/>
         <source>&amp;Contents</source>
-        <translation>항목 (&amp;C)</translation>
+        <translation>목차 (&amp;C)</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1538,7 +1538,7 @@ To add another primary URL, add it after a blank line.</source>
         <location filename="../PathButton.cc" line="+23"/>
         <location line="+67"/>
         <source>(None)</source>
-        <translation>(아님)</translation>
+        <translation>(없음)</translation>
     </message>
     <message>
         <location line="+96"/>
@@ -1818,7 +1818,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Show {appname} icon in the &amp;notification area</source>
-        <translation>알람 영역에 {appname} 아이콘 보이기 (&amp;N)</translation>
+        <translation>알림 영역에 {appname} 아이콘 보이기 (&amp;N)</translation>
     </message>
     <message>
         <location line="-192"/>
@@ -1923,22 +1923,22 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+61"/>
         <source>Start &amp;minimized in notification area</source>
-        <translation>시작시 알람 영역에 최소화</translation>
+        <translation>시작시 알림 영역에 최소화</translation>
     </message>
     <message>
         <location line="+10"/>
         <source>Notification</source>
-        <translation>알람</translation>
+        <translation>알림</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Show a notification when torrents are a&amp;dded</source>
-        <translation>Torrent 추가시 알람 보이기 (&amp;D)</translation>
+        <translation>Torrent 추가시 알림 보이기 (&amp;D)</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Show a notification when torrents &amp;finish</source>
-        <translation>Torrent 완료시 알람 보이기 (&amp;F)</translation>
+        <translation>Torrent 완료시 알림 보이기 (&amp;F)</translation>
     </message>
     <message>
         <location line="+7"/>

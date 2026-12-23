@@ -15,7 +15,7 @@
     </message>
     <message>
         <source>Copyright © The {appname} Project</source>
-        <translation>Todos os Direitos Reservados ® The {appname} Project</translation>
+        <translation>Copyright © The {appname} Project</translation>
     </message>
     <message>
         <location line="-10"/>

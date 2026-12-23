@@ -1039,7 +1039,7 @@
     <message>
         <location line="+5"/>
         <source>&amp;Contents</source>
-        <translation>&amp;Σχόλια</translation>
+        <translation>Πε&amp;ριεχόμενα</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1150,7 +1150,7 @@
     <message>
         <location line="+8"/>
         <source>Move &amp;Down</source>
-        <translation>Μετακίνηση &amp;Kάτω</translation>
+        <translation>&amp;Μετακίνηση Κάτω</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -2329,7 +2329,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+7"/>
         <source>&amp;Host:</source>
-        <translation>&amp;Οικοδεσπότης:</translation>
+        <translation>Κεντρικός υπ&amp;ολογιστής:</translation>
     </message>
     <message>
         <location line="+13"/>

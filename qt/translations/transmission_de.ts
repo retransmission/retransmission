@@ -1867,7 +1867,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+367"/>
         <source>Remote Control</source>
-        <translation>Entfernte Steuerung</translation>
+        <translation>Fernsteuerung</translation>
     </message>
     <message>
         <location line="+6"/>

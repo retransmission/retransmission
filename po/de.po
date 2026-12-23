@@ -1970,7 +1970,7 @@ msgstr "_Ton abspielen, wenn Torrents abgeschlossen wurden"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1675 ../gtk/ui/gtk4/PrefsDialog.ui:1235
 msgid "Remote Control"
-msgstr "Entfernte Steuerung"
+msgstr "Fernsteuerung"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1695 ../gtk/ui/gtk4/PrefsDialog.ui:1252
 msgid "Allow _remote access"

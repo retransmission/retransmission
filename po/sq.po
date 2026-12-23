@@ -1957,7 +1957,7 @@ msgstr "Të dhënat lokale janë _tashmë këtu"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:70 ../gtk/ui/gtk4/StatsDialog.ui:20
 msgid "Current Session"
-msgstr "Seksioni i Tanishëm"
+msgstr "Sesioni i Tanishëm"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:144 ../gtk/ui/gtk3/StatsDialog.ui:304 ../gtk/ui/gtk4/StatsDialog.ui:82 ../gtk/ui/gtk4/StatsDialog.ui:214
 msgid "Ratio:"

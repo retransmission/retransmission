@@ -970,7 +970,7 @@
     <message>
         <location line="+8"/>
         <source>&amp;Filterbar</source>
-        <translation>अनुक्रम पट्टी (&amp;F)</translation>
+        <translation>फ़िल्टर पट्टी (&amp;F)</translation>
     </message>
     <message>
         <location line="+8"/>

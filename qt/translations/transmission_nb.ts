@@ -930,7 +930,7 @@
     <message>
         <location line="+5"/>
         <source>&amp;Quit</source>
-        <translation>&amp;Slutte</translation>
+        <translation>Av&amp;slutt</translation>
     </message>
     <message>
         <location line="+11"/>
@@ -1569,7 +1569,7 @@ For å legge til en primær URL, legg den til etter en tom linje.</translation>
     <message>
         <location filename="../PrefsDialog.ui" line="+971"/>
         <source>Use &amp;authentication</source>
-        <translation>Bruk &amp;bekreftelse</translation>
+        <translation>&amp;Bruk autentisering</translation>
     </message>
     <message>
         <location line="+10"/>
@@ -1834,7 +1834,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Show {appname} icon in the &amp;notification area</source>
-        <translation>Vis {appname}-ikon i &amp;merknadsområde</translation>
+        <translation>Vis {appname}-ikon i varslingso&amp;mrådet</translation>
     </message>
     <message>
         <location line="-192"/>
@@ -1939,7 +1939,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+61"/>
         <source>Start &amp;minimized in notification area</source>
-        <translation>Start &amp;minimert i merknadsområde</translation>
+        <translation>Start &amp;minimert i varslingsområdet</translation>
     </message>
     <message>
         <location line="+10"/>
@@ -1949,12 +1949,12 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Show a notification when torrents are a&amp;dded</source>
-        <translation>Vis en merknad når torrenter blir &amp;lagt til</translation>
+        <translation>Vis et varsel når torrenter blir &amp;lagt til</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Show a notification when torrents &amp;finish</source>
-        <translation>Vis en merknad når torrenter &amp;fullføres</translation>
+        <translation>Vis et varsel når torrenter &amp;fullføres</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -2484,7 +2484,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+18"/>
         <source> - </source>
-        <translation>-</translation>
+        <translation> - </translation>
     </message>
     <message numerus="yes">
         <location line="-50"/>

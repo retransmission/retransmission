@@ -673,7 +673,7 @@ msgstr "Bilgi"
 #: ../gtk/MessageLogWindow.cc:108
 msgctxt "Logging level"
 msgid "Debug"
-msgstr "Ayıkla"
+msgstr "Hata Ayıklama"
 
 #: ../gtk/MessageLogWindow.cc:271
 msgid "Save Log"
@@ -1811,7 +1811,7 @@ msgstr "Transmission her başlatıldığında _rastgele bağlantı noktası seç
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1151 ../gtk/ui/gtk4/PrefsDialog.ui:839
 msgid "Use UPnP or NAT-PMP port _forwarding from my router"
-msgstr "Yönelticimden _yönlendirirken UPnP ya da NAT-PMP bağlantı noktasını kullan"
+msgstr "Yönelticimden UPnP ya da NAT-PMP bağlantı noktası _yönlendirmesini kullan"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1213 ../gtk/ui/gtk4/PrefsDialog.ui:891
 msgid "Te_st Port"

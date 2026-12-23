@@ -865,7 +865,7 @@
     <message>
         <location line="-132"/>
         <source>Options</source>
-        <translation>اعدادات</translation>
+        <translation>خيارات</translation>
     </message>
     <message>
         <location line="+83"/>

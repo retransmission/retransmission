@@ -2125,7 +2125,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../PrefsDialog.cc" line="+114"/>
         <source>Not supported by remote sessions</source>
-        <translation>不支援遠端連線</translation>
+        <translation>遠端工作階段不支援</translation>
     </message>
 </context>
 <context>

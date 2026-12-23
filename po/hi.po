@@ -1292,7 +1292,7 @@ msgstr "साधन पट्टी (_T)"
 
 #: ../gtk/transmission.ui:193
 msgid "_Filterbar"
-msgstr "अनुक्रम पट्टी (_F)"
+msgstr "फ़िल्टर पट्टी (_F)"
 
 #: ../gtk/transmission.ui:197
 msgid "_Statusbar"

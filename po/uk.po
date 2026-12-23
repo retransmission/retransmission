@@ -1449,7 +1449,7 @@ msgstr "_Підтримати фінансово"
 
 #: ../gtk/transmission.ui:276
 msgid "_Contents"
-msgstr "_Вміст"
+msgstr "Зм_іст"
 
 #: ../gtk/transmission.ui:282
 msgid "_About"
@@ -2021,7 +2021,7 @@ msgstr "_Порт HTTP:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1749 ../gtk/ui/gtk4/PrefsDialog.ui:1290
 msgid "Use _authentication"
-msgstr "Вимагати _реєстрації користувача"
+msgstr "Вико_ристовувати автентифікацію"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1769 ../gtk/ui/gtk4/PrefsDialog.ui:1304
 msgid "_Username:"
@@ -2117,7 +2117,7 @@ msgstr "Трекер не відповідає"
 
 #: ../libtransmission/announcer.cc:1110
 msgid "Success"
-msgstr "Вдачно"
+msgstr "Успішно"
 
 #. don't try to display the actual lines - it causes issues
 #: ../libtransmission/blocklist.cc:264

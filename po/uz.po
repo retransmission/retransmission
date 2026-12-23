@@ -1748,7 +1748,7 @@ msgstr "_Yangilash"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1106 ../gtk/ui/gtk4/PrefsDialog.ui:801
 msgid "Listening Port"
-msgstr "Port eshitilmoqda"
+msgstr "Tinglash porti"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1122 ../gtk/ui/gtk4/PrefsDialog.ui:813
 msgid "_Port used for incoming connections:"
@@ -1760,7 +1760,7 @@ msgstr "Transmission har safar ishga tushganda _tasodifiy portni tanlasin"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1151 ../gtk/ui/gtk4/PrefsDialog.ui:839
 msgid "Use UPnP or NAT-PMP port _forwarding from my router"
-msgstr "Kompyuterimdan UPnP yoki NAT-PMP yo‘naltirish portidan foydalanish"
+msgstr "Routerimdagi UPnP yoki NAT-PMP port yo‘naltirishidan foydalanish"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1213 ../gtk/ui/gtk4/PrefsDialog.ui:891
 msgid "Te_st Port"

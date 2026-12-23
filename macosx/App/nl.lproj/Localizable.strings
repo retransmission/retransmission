@@ -269,7 +269,7 @@
 "Clear" = "Wissen";
 
 /* inspector -> peer table -> header */
-"Client" = "Cliënt";
+"Client" = "Client";
 
 /* View menu -> Quick Look */
 "Close Quick Look" = "Quick Look sluiten";

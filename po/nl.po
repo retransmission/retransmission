@@ -339,7 +339,7 @@ msgstr "Upl."
 
 #: ../gtk/DetailsDialog.cc:1652
 msgid "Client"
-msgstr "Cliënt"
+msgstr "Client"
 
 #: ../gtk/DetailsDialog.cc:1658
 msgid "Flags"
@@ -1168,7 +1168,7 @@ msgstr "kB"
 
 #: ../gtk/transmission-gtk.desktop.in:3
 msgid "BitTorrent Client"
-msgstr "BitTorrent-cliënt"
+msgstr "BitTorrent-client"
 
 #: ../gtk/transmission-gtk.desktop.in:4
 msgid "Download and share files over BitTorrent"

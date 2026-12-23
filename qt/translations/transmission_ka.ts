@@ -2260,7 +2260,7 @@ To add a new primary URL, add it after a blank line.</source>
     </message>
     <message>
         <source>Unable to rename &quot;{old_path}&quot; as &quot;{path}&quot;: {error}.</source>
-        <translation>ვერ მოხერხდა &quot;{old_path}-ის&quot; &quot;{path}&quot;: {error}-ად გადარქმევა.</translation>
+        <translation>ვერ მოხერხდა &quot;{old_path}&quot;-ის &quot;{path}&quot;-ად გადარქმევა: {error}.</translation>
     </message>
     <message>
         <location line="+565"/>

@@ -1342,7 +1342,7 @@ msgstr "విరాళమివ్వండి (_D)"
 
 #: ../gtk/transmission.ui:276
 msgid "_Contents"
-msgstr "దత్తాంశాలు"
+msgstr "విషయ సూచిక"
 
 #: ../gtk/transmission.ui:282
 msgid "_About"

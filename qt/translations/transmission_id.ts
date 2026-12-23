@@ -1574,7 +1574,7 @@ Untuk menambahkan URL utama, tambahkan setelah baris kosong.</translation>
     <message>
         <location line="+13"/>
         <source>Pass&amp;word:</source>
-        <translation>Kata&amp; Sandi:</translation>
+        <translation>Ka&amp;ta Sandi:</translation>
     </message>
     <message>
         <location line="-53"/>

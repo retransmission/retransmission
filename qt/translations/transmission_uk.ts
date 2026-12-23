@@ -1047,7 +1047,7 @@
     <message>
         <location line="+5"/>
         <source>&amp;Contents</source>
-        <translation>&amp;Вміст</translation>
+        <translation>Зм&amp;іст</translation>
     </message>
     <message>
         <location line="+8"/>

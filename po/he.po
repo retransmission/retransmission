@@ -687,7 +687,7 @@ msgstr "לא נבחר מקור"
 #: ../gtk/MessageLogWindow.cc:104
 msgctxt "Logging level"
 msgid "Critical"
-msgstr "מהותי"
+msgstr "קריטי"
 
 #: ../gtk/MessageLogWindow.cc:105
 msgctxt "Logging level"
@@ -1150,7 +1150,7 @@ msgstr "התחלה במצב משהה של כל הטורנטים"
 
 #: ../gtk/main.cc:81
 msgid "Start minimized in notification area"
-msgstr "התחלה ממוזערת של אזור הודעות"
+msgstr "התחלה במצב ממוזער באזור ההודעות"
 
 #: ../gtk/main.cc:82
 msgid "Show version number and exit"

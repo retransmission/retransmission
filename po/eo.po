@@ -1077,7 +1077,7 @@ msgstr "Starti minimumigite en sciiga zono"
 
 #: ../gtk/main.cc:82
 msgid "Show version number and exit"
-msgstr "Montri versian nomon kaj eliri"
+msgstr "Montri versian numeron kaj eliri"
 
 #: ../gtk/main.cc:90
 msgid "[torrent files or urls]"

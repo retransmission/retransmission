@@ -35,7 +35,7 @@
     <message>
         <location line="+4"/>
         <source>C&amp;redits</source>
-        <translation>&amp;מזכים</translation>
+        <translation>&amp;תודות</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -45,7 +45,7 @@
     <message>
         <location line="+10"/>
         <source>Credits</source>
-        <translation>מזכים</translation>
+        <translation>תודות</translation>
     </message>
 </context>
 <context>
@@ -1870,7 +1870,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+367"/>
         <source>Remote Control</source>
-        <translation>שלט רחוק</translation>
+        <translation>שליטה מרחוק</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1950,7 +1950,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+61"/>
         <source>Start &amp;minimized in notification area</source>
-        <translation>התחלה ממו&amp;זערת של אזור הודעות</translation>
+        <translation>התחלה במצב ממו&amp;זער באזור ההודעות</translation>
     </message>
     <message>
         <location line="+10"/>
@@ -2319,7 +2319,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Start &amp;Local Session</source>
-        <translation>התחלת &amp;מופע נוכחי</translation>
+        <translation>התחלת &amp;מופע מקומי</translation>
     </message>
     <message>
         <location line="+7"/>

@@ -465,7 +465,7 @@
 "Hide Status Bar" = "Ocultar barra de estado";
 
 /* View menu -> Toolbar */
-"Hide Toolbar" = "Ocultar barra de tareas";
+"Hide Toolbar" = "Ocultar barra de herramientas";
 
 /* File Outline -> Priority Menu */
 "High" = "Alta";
@@ -899,7 +899,7 @@
 "Show the data file in Finder" = "Mostrar archivos en el Finder";
 
 /* View menu -> Toolbar */
-"Show Toolbar" = "Mostrar barra de tareas";
+"Show Toolbar" = "Mostrar barra de herramientas";
 
 /* Dock item
    Status Bar -> speed tooltip */

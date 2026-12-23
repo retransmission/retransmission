@@ -1862,7 +1862,7 @@ msgstr "_Абнавіць"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1106 ../gtk/ui/gtk4/PrefsDialog.ui:801
 msgid "Listening Port"
-msgstr "Назіранне за портам"
+msgstr "Порт для ўваходных злучэнняў"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1122 ../gtk/ui/gtk4/PrefsDialog.ui:813
 msgid "_Port used for incoming connections:"
@@ -2006,7 +2006,7 @@ msgstr "Адрасы:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1928 ../gtk/ui/gtk4/PrefsDialog.ui:1433
 msgid "IP addresses may use wildcards, such as 192.168.*.*"
-msgstr "IP адрас можа ўтрымліваць адвольныя значэнні, напрыклад 178.121.*.*"
+msgstr "IP-адрасы могуць утрымліваць шаблоны, напрыклад 192.168.*.*"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1959 ../gtk/ui/gtk4/PrefsDialog.ui:1454
 msgid "Remote"

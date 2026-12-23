@@ -459,7 +459,7 @@
 "Hide Filter Bar" = "隐藏筛选栏";
 
 /* View menu -> Inspector */
-"Hide Inspector" = "隐藏嗅探器";
+"Hide Inspector" = "隐藏检查器";
 
 /* View menu -> Status Bar */
 "Hide Status Bar" = "隐藏状态栏";
@@ -484,7 +484,7 @@
 "Info" = "信息";
 
 /* Inspector toolbar item -> label */
-"Inspector" = "嗅探器";
+"Inspector" = "检查器";
 
 /* URL sheet label */
 "Internet address of torrent file:" = "种子文件网址:";
@@ -514,7 +514,7 @@
 "Leechers" = "下载用户";
 
 /* About window -> license button */
-"License" = "认证";
+"License" = "许可协议";
 
 /* Save log alert panel -> title */
 "Log Could Not Be Saved" = "无法保存记录";
@@ -890,7 +890,7 @@
 "Show in Finder" = "在 Finder 中显示";
 
 /* View menu -> Inspector */
-"Show Inspector" = "显示嗅探器";
+"Show Inspector" = "显示检查器";
 
 /* View menu -> Status Bar */
 "Show Status Bar" = "显示状态栏";
@@ -946,7 +946,7 @@
 "The specified blocklist file did not contain any valid rules." = "特定的屏蔽列表不包含任何有效规则。";
 
 /* Torrent download failed -> message */
-"The torrent could not be downloaded from %@: %@." = "无法从 %1$@:%2$@下载 Torrent 文件。";
+"The torrent could not be downloaded from %@: %@." = "无法从 %1$@ 下载 Torrent 文件：%2$@。";
 
 /* Torrent file copy alert -> message */
 "The torrent file (%@) cannot be found." = "Torrent 文件（%@）找不到。";
@@ -1021,7 +1021,7 @@
 "Toggle the filter bar" = "筛选栏开关";
 
 /* Inspector toolbar item -> tooltip */
-"Toggle the torrent inspector" = "种子嗅探器开关";
+"Toggle the torrent inspector" = "种子检查器开关";
 
 /* Download not a torrent -> title
    Torrent download error -> title */

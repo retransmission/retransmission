@@ -266,7 +266,7 @@
 "Checking existing data" = "現在のデータを確認中";
 
 /* Message window -> save button */
-"Clear" = "初期化";
+"Clear" = "消去";
 
 /* inspector -> peer table -> header */
 "Client" = "クライアント";

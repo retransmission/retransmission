@@ -20,12 +20,12 @@
     <message>
         <location line="-10"/>
         <source>A fast and easy BitTorrent client</source>
-        <translation>Een eenvoudige en snelle BitTorrent-cliënt</translation>
+        <translation>Een eenvoudige en snelle BitTorrent-client</translation>
     </message>
     <message>
         <location filename="../AboutDialog.cc" line="+37"/>
         <source>Client</source>
-        <translation>Cliënt</translation>
+        <translation>Client</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -336,7 +336,7 @@
     <message>
         <location line="+0"/>
         <source>Client</source>
-        <translation>Cliënt</translation>
+        <translation>Client</translation>
     </message>
     <message>
         <location filename="../DetailsDialog.ui" line="+14"/>
@@ -1850,7 +1850,7 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
     <message>
         <location line="-192"/>
         <source>Te&amp;st Port</source>
-        <translation>Te&amp;stpoort</translation>
+        <translation>Poort te&amp;sten</translation>
     </message>
     <message>
         <location line="-86"/>

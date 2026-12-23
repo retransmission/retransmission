@@ -63,7 +63,7 @@ msgstr[1] ""
 
 #: ../gtk/Application.cc:1396
 msgid "A fast and easy BitTorrent client"
-msgstr "Daxwazkerek lez û hêsan a Bitorrent"
+msgstr "Daxwazkerek lez û hêsan a BitTorrent"
 
 #: ../gtk/Application.cc:1397
 msgid "Copyright © The {appname} Project"

@@ -1326,7 +1326,7 @@ msgstr "Çeşidləmə _sırasını tərsinə çevir"
 
 #: ../gtk/transmission.ui:259
 msgid "Message _Log"
-msgstr "Məktub _jurnalı"
+msgstr "Mesaj _jurnalı"
 
 #: ../gtk/transmission.ui:263
 msgid "_Statistics"

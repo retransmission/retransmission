@@ -853,7 +853,7 @@ msgstr "Viltu núllstilla tölfræðina?"
 
 #: ../gtk/StatsDialog.cc:113 ../gtk/ui/gtk3/StatsDialog.ui:21 ../gtk/ui/gtk4/StatsDialog.ui:276
 msgid "_Reset"
-msgstr "_Endurræsa"
+msgstr "_Núllstilla"
 
 #: ../gtk/StatsDialog.cc:115
 msgid "These statistics are for your information only. Resetting them doesn't affect the statistics logged by your BitTorrent trackers."
@@ -1288,7 +1288,7 @@ msgstr "_Eyða skrám og fjarlægja"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"
-msgstr "_Þjappa saman"
+msgstr "_Þjöppuð sýn"
 
 #: ../gtk/transmission.ui:189
 msgid "_Toolbar"

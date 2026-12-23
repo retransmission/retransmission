@@ -1759,7 +1759,7 @@ msgstr "Ambil port _rawak setiap kali Transmission dimulakan"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1151 ../gtk/ui/gtk4/PrefsDialog.ui:839
 msgid "Use UPnP or NAT-PMP port _forwarding from my router"
-msgstr "Guna port maju UPNP atau NAT dari penghala saya"
+msgstr "Guna pemajuan port UPnP atau NAT-PMP dari penghala saya"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1213 ../gtk/ui/gtk4/PrefsDialog.ui:891
 msgid "Te_st Port"

@@ -1060,7 +1060,7 @@
     <message>
         <location line="+8"/>
         <source>&amp;About</source>
-        <translation>Več o</translation>
+        <translation>O programu</translation>
     </message>
     <message>
         <location line="+11"/>

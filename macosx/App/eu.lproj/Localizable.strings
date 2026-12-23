@@ -342,7 +342,7 @@
 "Download" = "Deskargatu";
 
 /* Torrent disk space alert -> button */
-"Download Anyway" = "Edozein deskargatu";
+"Download Anyway" = "Deskargatu hala ere";
 
 /* notification title */
 "Download Complete" = "Deskarga osatu da";
@@ -1046,7 +1046,7 @@
 "Total Transfer" = "Transferentzia guztira";
 
 /* Message window -> level */
-"Trace" = "Jarraitu";
+"Trace" = "Arrastoa";
 
 /* Filter Bar -> filter menu */
 "Tracker" = "Aztarnaria";

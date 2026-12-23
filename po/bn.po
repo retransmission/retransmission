@@ -1057,11 +1057,11 @@ msgstr "কনফিগারেশন ফাইল কোথায় অনুস
 
 #: ../gtk/main.cc:80
 msgid "Start with all torrents paused"
-msgstr "সমস্ত স্হগিত টরেন্ট থেকে শুরু করুন"
+msgstr "সব টরেন্ট বিরত রেখে শুরু করুন"
 
 #: ../gtk/main.cc:81
 msgid "Start minimized in notification area"
-msgstr "বিজ্ঞপ্তি এলাকায় হ্রাস করা শুরু করুন"
+msgstr "বিজ্ঞপ্তি এলাকায় মিনিমাইজ করা অবস্থায় শুরু করুন"
 
 #: ../gtk/main.cc:82
 msgid "Show version number and exit"
@@ -1137,7 +1137,7 @@ msgstr "বিটটরেন্ট ক্লায়েন্ট"
 
 #: ../gtk/transmission-gtk.desktop.in:4
 msgid "Download and share files over BitTorrent"
-msgstr "সমস্ত BitTorrent এ ফাইল ডাউনলোড এবং অংশগ্রহন করুন"
+msgstr "BitTorrent-এর মাধ্যমে ফাইল ডাউনলোড এবং শেয়ার করুন"
 
 #. Translators: Search terms to find this application. Do NOT translate or localize the semicolons! The list MUST also end with a semicolon!
 #: ../gtk/transmission-gtk.desktop.in:6
@@ -1362,7 +1362,7 @@ msgstr "বিকল্প গতি সীমা সক্রিয় (_L)"
 
 #: ../gtk/ui/gtk3/AddTrackerDialog.ui:34 ../gtk/ui/gtk3/DetailsDialog.ui:701 ../gtk/ui/gtk3/MakeProgressDialog.ui:51 ../gtk/ui/gtk3/PrefsDialog.ui:1882 ../gtk/ui/gtk4/AddTrackerDialog.ui:75 ../gtk/ui/gtk4/DetailsDialog.ui:551 ../gtk/ui/gtk4/MakeProgressDialog.ui:52 ../gtk/ui/gtk4/PrefsDialog.ui:1403
 msgid "_Add"
-msgstr "সংযুক্ত (_A)"
+msgstr "যোগ করুন (_A)"
 
 #: ../gtk/ui/gtk3/AddTrackerDialog.ui:68 ../gtk/ui/gtk4/AddTrackerDialog.ui:20
 msgid "Tracker"
@@ -1932,7 +1932,7 @@ msgstr "ঠিকানা:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1928 ../gtk/ui/gtk4/PrefsDialog.ui:1433
 msgid "IP addresses may use wildcards, such as 192.168.*.*"
-msgstr "ওয়াল্ড কার্ডে আইপি এড্রেস ব্যবহার হতে পারে, যেমন ১৯২.১৬৮.*.*"
+msgstr "আইপি ঠিকানায় ওয়াইল্ডকার্ড ব্যবহার করা যেতে পারে, যেমন 192.168.*.*"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1959 ../gtk/ui/gtk4/PrefsDialog.ui:1454
 msgid "Remote"

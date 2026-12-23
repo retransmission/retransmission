@@ -164,7 +164,7 @@
 "Activity" = "Atividade";
 
 /* Add torrent -> same name -> button */
-"Add" = "Adicionado";
+"Add" = "Adicionar";
 
 /* Inspector view -> tracker buttons */
 "Add a tracker" = "Adicionar um rastreador";
@@ -539,7 +539,7 @@
 "Message" = "Mensagem";
 
 /* Message window -> title */
-"Message Log" = "Mensagem de Registro";
+"Message Log" = "Registro de Mensagens";
 
 /* files tab -> tooltip */
 "Multiple Priorities" = "Múltiplas Prioridades";
@@ -1012,7 +1012,7 @@
 "Tier %ld" = "Fila %ld";
 
 /* Filter toolbar item -> palette label */
-"Toggle Filter" = "Filtro de Alternância";
+"Toggle Filter" = "Alternar Filtro";
 
 /* Inspector toolbar item -> palette label */
 "Toggle Inspector" = "Inspetor de Alternância";

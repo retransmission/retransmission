@@ -1107,7 +1107,7 @@
         <location line="-15"/>
         <source>Choose Session</source>
         <extracomment>Start a local session or connect to a running session</extracomment>
-        <translation>Seçilen Oturum</translation>
+        <translation>Oturum Seç</translation>
     </message>
     <message>
         <location line="+10"/>
@@ -1690,7 +1690,7 @@ Başka ana URL eklemek için, onu boş bir satırdan sonra ekleyin.</translation
     <message>
         <location line="+44"/>
         <source>Use UPnP or NAT-PMP port &amp;forwarding from my router</source>
-        <translation>Yönelticimden &amp;yönlendirirken UPnP ya da NAT-PMP bağlantı noktasını kullan</translation>
+        <translation>Yönelticimden UPnP ya da NAT-PMP bağlantı noktası &amp;yönlendirmesini kullan</translation>
     </message>
     <message>
         <location line="+65"/>

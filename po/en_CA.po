@@ -1057,7 +1057,7 @@ msgstr "Start with all torrents paused"
 
 #: ../gtk/main.cc:81
 msgid "Start minimized in notification area"
-msgstr "Start minimised in notification area"
+msgstr "Start minimized in notification area"
 
 #: ../gtk/main.cc:82
 msgid "Show version number and exit"

@@ -1031,7 +1031,7 @@
     <message>
         <location line="+5"/>
         <source>&amp;Contents</source>
-        <translation>Құра&amp;масы</translation>
+        <translation>&amp;Мазмұны</translation>
     </message>
     <message>
         <location line="+8"/>

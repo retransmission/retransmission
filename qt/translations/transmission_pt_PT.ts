@@ -1843,7 +1843,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-192"/>
         <source>Te&amp;st Port</source>
-        <translation>Porta de &amp;Teste</translation>
+        <translation>&amp;Testar Porta</translation>
     </message>
     <message>
         <location line="-86"/>

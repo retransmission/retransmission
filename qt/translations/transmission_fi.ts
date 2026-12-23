@@ -471,7 +471,7 @@
     <message>
         <location line="+32"/>
         <source>Options</source>
-        <translation>Ominaisuudet</translation>
+        <translation>Valinnat</translation>
     </message>
     <message>
         <location line="+6"/>

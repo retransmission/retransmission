@@ -81,7 +81,7 @@ msgstr "Um cliente BitTorrent rápido e simples"
 
 #: ../gtk/Application.cc:1397
 msgid "Copyright © The {appname} Project"
-msgstr "Todos os Direitos Reservados ® The {appname} Project"
+msgstr "Copyright © The {appname} Project"
 
 #. Translators: translate "translator-credits" as your name
 #. to have it appear in the credits in the "About"
@@ -1695,7 +1695,7 @@ msgstr "Criando torrent…"
 
 #: ../gtk/ui/gtk3/MessageLogWindow.ui:6 ../gtk/ui/gtk4/MessageLogWindow.ui:5
 msgid "Message Log"
-msgstr "Mensagem de Registro"
+msgstr "Registro de Mensagens"
 
 #: ../gtk/ui/gtk3/MessageLogWindow.ui:26 ../gtk/ui/gtk4/MessageLogWindow.ui:31
 msgid "Save _As"

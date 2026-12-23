@@ -1036,7 +1036,7 @@
     <message>
         <location line="+8"/>
         <source>&amp;About</source>
-        <translation>A Transmission-&amp;ről</translation>
+        <translation>N&amp;évjegy</translation>
     </message>
     <message>
         <location line="+11"/>
@@ -2042,7 +2042,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+96"/>
         <source>&lt;b&gt;Update succeeded!&lt;/b&gt;&lt;p&gt;Blocklist now has {count:L} rule(s).&lt;/p&gt;</source>
         <translation>
-            <numerusform>&lt;b&gt;Frissítés sikeres!&lt;/b&gt;&lt;p&gt;A tiltólista most {count:L} szabályt tartalmaz.</numerusform>
+            <numerusform>&lt;b&gt;Frissítés sikeres!&lt;/b&gt;&lt;p&gt;A tiltólista most {count:L} szabályt tartalmaz.&lt;/p&gt;</numerusform>
         </translation>
     </message>
     <message>

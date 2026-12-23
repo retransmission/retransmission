@@ -700,7 +700,7 @@
 "Port is open" = "Порт відкритий";
 
 /* Inspector -> Peers tab -> table row tooltip */
-"Port: %@" = "Порт: 1%@";
+"Port: %@" = "Порт: %@";
 
 /* No comment provided by engineer. */
 "PrefWindowSize" = "PrefWindowSize";
@@ -1046,7 +1046,7 @@
 "Total Transfer" = "Усього передано";
 
 /* Message window -> level */
-"Trace" = "Відстежують";
+"Trace" = "Трасування";
 
 /* Filter Bar -> filter menu */
 "Tracker" = "Толока";

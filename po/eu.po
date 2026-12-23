@@ -1200,7 +1200,7 @@ msgstr "Pausatu torrent guztiak"
 
 #: ../gtk/transmission.ui:49 ../gtk/transmission.ui:493
 msgid "_Quit"
-msgstr "_Utzi"
+msgstr "I_rten"
 
 #: ../gtk/transmission.ui:59
 msgid "Select _All"

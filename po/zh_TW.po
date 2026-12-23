@@ -1688,7 +1688,7 @@ msgstr "加入"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:409 ../gtk/ui/gtk4/PrefsDialog.ui:274
 msgid "Automatically add torrent files _from:"
-msgstr "自動從以下位置加入 torrent 檔案 (&F)："
+msgstr "自動從以下位置加入 torrent 檔案 (_F)："
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:424 ../gtk/ui/gtk4/PrefsDialog.ui:286
 msgid "Show the Torrent Options _dialog"

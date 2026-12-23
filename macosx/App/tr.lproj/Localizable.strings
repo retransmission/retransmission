@@ -242,7 +242,7 @@
 "Bandwidth settings changed" = "Bant genişliği ayarları değiştirildi";
 
 /* Groups -> Name */
-"Blue" = "Gök";
+"Blue" = "Mavi";
 
 /* Add torrent -> same name -> button
    Blocklist -> cancel button
@@ -648,7 +648,7 @@
 "Options" = "Seçenekler";
 
 /* Groups -> Name */
-"Orange" = "Portakal";
+"Orange" = "Turuncu";
 
 /* Inspector -> Peers tab -> table row tooltip */
 "Partial Seed" = "Kısımsal Besleme";
