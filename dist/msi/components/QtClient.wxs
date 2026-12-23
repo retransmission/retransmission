@@ -33,7 +33,6 @@
         </RegistryKey>
 
         <RegistryKey Root="HKCR" Key=".torrent">
-          <RegistryValue Name="ContentType" Value="application/x-bittorrent" Type="string" />
           <RegistryValue Key="OpenWithList\retransmission-qt.exe" Value="" Type="string" />
         </RegistryKey>
         <RegistryKey Root="HKCR" Key="$(var.TrAppName).TorrentFile.1">
@@ -58,6 +57,9 @@
       <!-- Permanent, because other torrent clients still need these values after this app is uninstalled.
            Without "URL Protocol", browsers ignore magnet links. -->
       <Component Id="reg.associations.shared" Permanent="yes">
+        <RegistryKey Root="HKCR" Key=".torrent">
+          <RegistryValue Name="Content Type" Value="application/x-bittorrent" Type="string" />
+        </RegistryKey>
         <RegistryKey Root="HKCR" Key="magnet">
           <RegistryValue Value="URL:magnet" Type="string" />
           <RegistryValue Name="URL Protocol" Value="" Type="string" KeyPath="yes" />
