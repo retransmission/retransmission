@@ -151,7 +151,7 @@ msgstr "未選取 Torrent"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Private to this tracker -- DHT and PEX disabled"
-msgstr "將此 tracker 設為私人 -- 停用 DHT 與 PEX"
+msgstr "此追蹤器專用 -- 已停用 DHT 與 PEX"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Public torrent"
@@ -210,7 +210,7 @@ msgstr "無出錯"
 
 #: ../gtk/DetailsDialog.cc:1038
 msgid "Never"
-msgstr "永不"
+msgstr "從未"
 
 #: ../gtk/DetailsDialog.cc:1042
 msgid "Active now"
@@ -1653,7 +1653,7 @@ msgstr "到(_T)"
 #: ../gtk/ui/gtk3/PrefsDialog.ui:395 ../gtk/ui/gtk4/PrefsDialog.ui:262
 msgctxt "Gerund"
 msgid "Adding"
-msgstr "加入中"
+msgstr "加入"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:409 ../gtk/ui/gtk4/PrefsDialog.ui:274
 msgid "Automatically add torrent files _from:"

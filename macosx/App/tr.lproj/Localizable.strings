@@ -295,7 +295,7 @@
 "Create Torrent File" = "Torrent Dosyası Oluştur";
 
 /* quicklook creation info */
-"Created on %@" = "%@ üzerinde oluşturuldu";
+"Created on %@" = "%@ tarihinde oluşturuldu";
 
 /* quicklook creation info */
 "Created on %@ with %@" = "%1$@ üzerinde %2$@ ile oluşturuldu";

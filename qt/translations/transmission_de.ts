@@ -126,7 +126,7 @@
     <message>
         <location line="+28"/>
         <source>Private to this tracker -- DHT and PEX disabled</source>
-        <translation>Geheim auf diesem Tracker -- DHT und PEX sind deaktiviert</translation>
+        <translation>Privat für diesen Tracker -- DHT und PEX sind deaktiviert</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -1402,7 +1402,7 @@
     <message>
         <location line="+1"/>
         <source>{total_size} in {files}; {pieces} @ {piece_size}</source>
-        <translation>{total_size} von {files}; {pieces} @ {piece_size}</translation>
+        <translation>{total_size} in {files}; {pieces} @ {piece_size}</translation>
     </message>
     <message>
         <location filename="../MakeDialog.ui" line="+6"/>

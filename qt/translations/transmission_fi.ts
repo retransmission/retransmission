@@ -416,7 +416,7 @@
     <message>
         <location line="+154"/>
         <source>Labels:</source>
-        <translation>Nimi:</translation>
+        <translation>Tunnisteet:</translation>
     </message>
     <message>
         <location line="-122"/>
@@ -600,7 +600,7 @@
     <message>
         <location line="+3"/>
         <source>Progress</source>
-        <translation>Tilanne</translation>
+        <translation>Edistyminen</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -667,7 +667,7 @@
     <message>
         <location line="-1"/>
         <source>Seeding</source>
-        <translation>Kylvätään</translation>
+        <translation>Jaetaan</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -1004,7 +1004,7 @@
     <message>
         <location line="+8"/>
         <source>Sort by &amp;Progress</source>
-        <translation>Järjestä tilanteen &amp;mukaan</translation>
+        <translation>Järjestä edistymisen &amp;mukaan</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1755,7 +1755,7 @@ Jos haluat lisätä toisen ensisijaisen verkko-osoitteen, lisää se tyhjän riv
     <message>
         <location line="+74"/>
         <source>Seeding</source>
-        <translation>Kylvätään</translation>
+        <translation>Jakaminen</translation>
     </message>
     <message>
         <location line="+361"/>
@@ -2557,7 +2557,7 @@ Jos haluat lisätä uuden ensisijaisen URL-osoitteen, lisää se tyhjän rivin j
     <message>
         <location line="+6"/>
         <source>Seeding</source>
-        <translation>Kylvätään</translation>
+        <translation>Jaetaan</translation>
     </message>
     <message>
         <location line="+0"/>

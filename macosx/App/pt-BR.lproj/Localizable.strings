@@ -576,7 +576,7 @@
 /* Groups -> Button
    Groups -> Menu
    inspector -> check all */
-"None" = "Nome";
+"None" = "Nenhum";
 
 /* File Outline -> Priority Menu */
 "Normal" = "Normal";
@@ -725,7 +725,7 @@
 "Program Started" = "Programa Iniciado";
 
 /* Inspector -> Peers tab -> table row tooltip */
-"Progress: %@" = "Processo: %@";
+"Progress: %@" = "Progresso: %@";
 
 /* Inspector -> Peers tab -> table row tooltip */
 "Protocol: %@" = "Protocolo: %@";

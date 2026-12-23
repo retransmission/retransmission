@@ -23,7 +23,7 @@ msgstr ""
 
 #: ../cli/cli.cc:94 ../gtk/Utils.cc:114 ../gtk/Utils.cc:119
 msgid "None"
-msgstr "Ж/Э"
+msgstr "Жок"
 
 #: ../cli/cli.cc:99
 msgid "Inf"
@@ -475,7 +475,7 @@ msgstr "Ө_чүрүү"
 
 #: ../gtk/FileList.cc:643 ../gtk/Utils.cc:741
 msgid "High"
-msgstr "Бийик"
+msgstr "Жогорку"
 
 #: ../gtk/FileList.cc:647 ../gtk/Utils.cc:742
 msgid "Normal"
@@ -483,7 +483,7 @@ msgstr "Кадимкидей"
 
 #: ../gtk/FileList.cc:651 ../gtk/Utils.cc:743
 msgid "Low"
-msgstr "Жапыз"
+msgstr "Төмөнкү"
 
 #: ../gtk/FileList.cc:858 ../gtk/Session.cc:324
 msgid "Couldn't rename '{old_path}' as '{path}': {error} ({error_code})"

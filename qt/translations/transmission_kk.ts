@@ -1071,12 +1071,12 @@
     <message>
         <location line="+8"/>
         <source>Total Transfer</source>
-        <translation>Жалпы таратылған</translation>
+        <translation>Жалпы трафик</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Session Transfer</source>
-        <translation>Осы сессияда таратылған</translation>
+        <translation>Осы сессиядағы трафик</translation>
     </message>
     <message>
         <location line="+8"/>

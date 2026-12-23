@@ -104,7 +104,7 @@
     <message>
         <location line="+4"/>
         <source>{time_span} ago</source>
-        <translation>{time_span} óta</translation>
+        <translation>ennyivel ezelőtt: {time_span}</translation>
     </message>
     <message numerus="yes">
         <location line="+63"/>
@@ -596,7 +596,7 @@
     <message>
         <location line="+3"/>
         <source>Progress</source>
-        <translation>Folyamat</translation>
+        <translation>Készültség</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -996,7 +996,7 @@
     <message>
         <location line="+8"/>
         <source>Sort by &amp;Progress</source>
-        <translation>Rendezés &amp;folyamat szerint</translation>
+        <translation>R&amp;endezés készültség szerint</translation>
     </message>
     <message>
         <location line="+8"/>

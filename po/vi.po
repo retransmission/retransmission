@@ -215,7 +215,7 @@ msgstr "Không có lỗi"
 
 #: ../gtk/DetailsDialog.cc:1038
 msgid "Never"
-msgstr "Không bao giờ"
+msgstr "Chưa bao giờ"
 
 #: ../gtk/DetailsDialog.cc:1042
 msgid "Active now"
@@ -691,7 +691,7 @@ msgstr "Bắt đầu ngay"
 
 #: ../gtk/Notify.cc:287
 msgid "Torrent Added"
-msgstr "Đã thêm vào torrent."
+msgstr "Đã thêm torrent"
 
 #: ../gtk/OptionsDialog.cc:231
 msgid "Torrent files"

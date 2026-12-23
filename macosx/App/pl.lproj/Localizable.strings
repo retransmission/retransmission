@@ -13,7 +13,7 @@
 
 /* Inspector -> selected torrents
    stats total */
-"%@ total" = "%@ całkowicie";
+"%@ total" = "łącznie %@";
 
 /* Inspector -> Activity tab -> have */
 "%@ verified" = "%@ zweryfikowano";
@@ -940,7 +940,7 @@
 
 /* Move error alert -> message
    Move inside itself alert -> message */
-"The move operation of \"%@\" cannot be done." = "Nie można cofnąć przeniesienia „%@”.";
+"The move operation of \"%@\" cannot be done." = "Nie można wykonać przeniesienia „%@”.";
 
 /* blocklist fail message */
 "The specified blocklist file did not contain any valid rules." = "Podany plik listy blokowania nie zawiera żadnych prawidłowych reguł.";
@@ -1037,13 +1037,13 @@
 "torrent metadata needed" = "wymagane są metadane torrenta";
 
 /* stats total */
-"Total N/A" = "Całkowicie nie dotyczy";
+"Total N/A" = "Łącznie: nie dotyczy";
 
 /* Status Bar -> status menu */
 "Total Ratio" = "Udział całkowity";
 
 /* Status Bar -> status menu */
-"Total Transfer" = "Przesłano całkowicie";
+"Total Transfer" = "Przesłano łącznie";
 
 /* Message window -> level */
 "Trace" = "Śledzenie";

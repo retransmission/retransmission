@@ -2535,7 +2535,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+13"/>
         <source>Seeding to {active_count:L} of {connected_count:L} connected peer(s)</source>
         <translation>
-            <numerusform>מתבצעת זריעה ל־עמית מחובר {active_count:L} מתוך {connected_count:L}</numerusform>
+            <numerusform>מתבצעת זריעה ל־{active_count:L} מתוך עמית מחובר {connected_count:L}</numerusform>
             <numerusform>מתבצעת זריעה ל־{active_count:L} מתוך {connected_count:L} עמיתים מחוברים</numerusform>
         </translation>
     </message>

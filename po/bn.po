@@ -155,7 +155,7 @@ msgstr "কোন টরেন্ট বাছাই করা হয়নি"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Private to this tracker -- DHT and PEX disabled"
-msgstr "অনুসরনকারীকে গোপন করার জন্য --DHT এবং PEX নিষ্ক্রিয় করুন"
+msgstr "এই ট্র্যাকারের জন্য ব্যক্তিগত -- DHT এবং PEX নিষ্ক্রিয়"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Public torrent"
@@ -220,7 +220,7 @@ msgstr "কখনই নয়"
 
 #: ../gtk/DetailsDialog.cc:1042
 msgid "Active now"
-msgstr "এখনই কার্যকর"
+msgstr "এখন সক্রিয়"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
@@ -1306,7 +1306,7 @@ msgstr "নাম অনুযায়ী সাজান (_N)"
 
 #: ../gtk/transmission.ui:218 ../gtk/transmission.ui:325
 msgid "Sort by _Progress"
-msgstr "সাফল্য অনুসারে সাজাও  (_P)"
+msgstr "অগ্রগতি অনুসারে সাজাও (_P)"
 
 #: ../gtk/transmission.ui:223 ../gtk/transmission.ui:330
 msgid "Sort by _Queue"
@@ -1318,7 +1318,7 @@ msgstr "অনুপাত অনুযায়ী সাজাও (_o)"
 
 #: ../gtk/transmission.ui:233 ../gtk/transmission.ui:340
 msgid "Sort by Si_ze"
-msgstr "আকৃতি অনুযায়ী সাজাও (_z)"
+msgstr "আকার অনুযায়ী সাজাও (_z)"
 
 #: ../gtk/transmission.ui:238 ../gtk/transmission.ui:345
 msgid "Sort by Stat_e"
@@ -1378,7 +1378,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:58 ../gtk/ui/gtk4/DetailsDialog.ui:26
 msgid "Activity"
-msgstr "কার্যকারিতা"
+msgstr "কার্যকলাপ"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:74 ../gtk/ui/gtk4/DetailsDialog.ui:38
 msgid "Torrent size:"
@@ -1968,7 +1968,7 @@ msgstr "বর্তমান সেশন"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:144 ../gtk/ui/gtk3/StatsDialog.ui:304 ../gtk/ui/gtk4/StatsDialog.ui:82 ../gtk/ui/gtk4/StatsDialog.ui:214
 msgid "Ratio:"
-msgstr "সম্পর্ক"
+msgstr "অনুপাত:"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:173 ../gtk/ui/gtk3/StatsDialog.ui:333 ../gtk/ui/gtk4/StatsDialog.ui:107 ../gtk/ui/gtk4/StatsDialog.ui:239
 msgid "Duration:"

@@ -218,7 +218,7 @@ msgstr "هرگز‌"
 
 #: ../gtk/DetailsDialog.cc:1042
 msgid "Active now"
-msgstr "فعّال شدن هم‌اکنون"
+msgstr "هم‌اکنون فعّال"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"

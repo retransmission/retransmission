@@ -34,7 +34,7 @@ msgstr "Нет"
 
 #: ../cli/cli.cc:99
 msgid "Inf"
-msgstr "Инф."
+msgstr "∞"
 
 #: ../daemon/daemon.cc:243 ../gtk/Session.cc:869 ../gtk/Utils.cc:280 ../libtransmission/watchdir.cc:92
 msgid "Couldn't add torrent file '{path}'"
@@ -203,15 +203,15 @@ msgstr "{current_size} ({percent_done} %)"
 #: ../gtk/DetailsDialog.cc:903
 #, no-c-format
 msgid "{current_size} ({percent_done}% of {percent_available}% available)"
-msgstr "{current_size} (доступно {percent_done} % из {percent_available} %)"
+msgstr "{current_size} ({percent_done}% из доступных {percent_available}%)"
 
 #: ../gtk/DetailsDialog.cc:913
 msgid "{current_size} ({percent_done}% of {percent_available}% available; {unverified_size} unverified)"
-msgstr "{current_size} (доступно {percent_done} % из {percent_available} %; не проверено {unverified_size})"
+msgstr "{current_size} ({percent_done}% из доступных {percent_available}%; не проверено {unverified_size})"
 
 #: ../gtk/DetailsDialog.cc:947
 msgid "{downloaded_size} (+{discarded_size} discarded after failed checksum)"
-msgstr "{downloaded_size} (+{discarded_size} отменено после проверки контрольной суммы)"
+msgstr "{downloaded_size} (+{discarded_size} отброшено из-за ошибки контрольной суммы)"
 
 #: ../gtk/DetailsDialog.cc:977
 msgid "{uploaded_size} (Ratio: {ratio})"
@@ -908,7 +908,7 @@ msgstr "{complete_size}, отдано {uploaded_size} (Рейтинг: {ratio}, 
 
 #: ../gtk/Torrent.cc:512
 msgid "{complete_size}, uploaded {uploaded_size} (Ratio: {ratio})"
-msgstr "{complete_size}, отдано {uploaded_size} (Цель: {ratio})"
+msgstr "{complete_size}, отдано {uploaded_size} (Рейтинг: {ratio})"
 
 #: ../gtk/Torrent.cc:525
 msgid "Remaining time unknown"
@@ -1802,7 +1802,7 @@ msgstr "Считать _активными загрузки, передавав�
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"
-msgstr "Процесс загрузки"
+msgstr "Незавершённые"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:650 ../gtk/ui/gtk4/PrefsDialog.ui:463
 msgid "Append \"._part\" to incomplete files' names"

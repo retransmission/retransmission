@@ -1,10 +1,10 @@
 /* file size string
    Inspector -> Files tab -> file status string
    Status bar transfer count */
-"%@ of %@" = "%1$@ 之 %2$@";
+"%@ of %@" = "%1$@ / %2$@";
 
 /* Torrent -> progress string */
-"%@ of torrent metadata retrieved" = "已檢索 %@ 個 Torrent 的後設資料";
+"%@ of torrent metadata retrieved" = "已取得 %@ 的 torrent 後設資料";
 
 /* Add torrent -> info
    Inspector -> Activity tab -> progress
@@ -115,7 +115,7 @@
 "1 minute" = "1 分鐘";
 
 /* Create torrent -> info */
-"1 piece, %@" = "1 個區塊，共 %@ 塊";
+"1 piece, %@" = "1 個區塊，大小為 %@";
 
 /* stats window -> times opened */
 "1 time" = "1 次";
@@ -553,13 +553,13 @@
 "N/A" = "不明";
 
 /* Filter Bar -> filter menu */
-"Name" = "檔名";
+"Name" = "名稱";
 
 /* Preferences -> toolbar item title */
 "Network" = "網路";
 
 /* Prefs -> blocklist -> message */
-"Never" = "永不";
+"Never" = "從未";
 
 /* Inspector -> tracker table */
 "New Tier" = "新層級";

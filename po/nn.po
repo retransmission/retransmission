@@ -589,11 +589,11 @@ msgstr ""
 
 #: ../gtk/MainWindow.cc:599
 msgid "Total Ratio"
-msgstr "Totaltilhøve"
+msgstr "Totalt delingsforhold"
 
 #: ../gtk/MainWindow.cc:600
 msgid "Session Ratio"
-msgstr "Økttilhøve"
+msgstr "Delingsforhold denne økta"
 
 #: ../gtk/MainWindow.cc:601
 msgid "Total Transfer"
@@ -1964,7 +1964,7 @@ msgstr "Gjeldane økt"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:144 ../gtk/ui/gtk3/StatsDialog.ui:304 ../gtk/ui/gtk4/StatsDialog.ui:82 ../gtk/ui/gtk4/StatsDialog.ui:214
 msgid "Ratio:"
-msgstr "Tilhøve:"
+msgstr "Delingsforhold:"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:173 ../gtk/ui/gtk3/StatsDialog.ui:333 ../gtk/ui/gtk4/StatsDialog.ui:107 ../gtk/ui/gtk4/StatsDialog.ui:239
 msgid "Duration:"

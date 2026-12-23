@@ -1349,7 +1349,7 @@ msgstr "Poređaj po _čekanju"
 
 #: ../gtk/transmission.ui:228 ../gtk/transmission.ui:335
 msgid "Sort by Rati_o"
-msgstr "Sortiraj po _Ocjeni"
+msgstr "Sortiraj po _omjeru"
 
 #: ../gtk/transmission.ui:233 ../gtk/transmission.ui:340
 msgid "Sort by Si_ze"

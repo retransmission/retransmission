@@ -95,7 +95,7 @@
     <message>
         <location line="+109"/>
         <source>{downloaded_size} (+{discarded_size} discarded after failed checksum)</source>
-        <translation>{downloaded_size} (+{discarded_size} afskaffet efter mislykkede tjeksum)</translation>
+        <translation>{downloaded_size} (+{discarded_size} kasseret efter mislykket tjeksum)</translation>
     </message>
     <message>
         <location line="+130"/>
@@ -381,7 +381,7 @@
     <message>
         <location line="+32"/>
         <source>Running time:</source>
-        <translation>Igangværende tid:</translation>
+        <translation>Køretid:</translation>
     </message>
     <message>
         <location line="+32"/>

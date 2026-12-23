@@ -12,7 +12,7 @@
 "active torrents" = "aktiva överföringar";
 "Stop seeding at ratio:" = "Stoppa distribuering vid kvot:";
 "Limits:" = "Gränser:";
-"Ratio is amount uploaded to amount downloaded" = "Kvoten är det belopp som skickats och det hämtade beloppet";
+"Ratio is amount uploaded to amount downloaded" = "Kvoten är skickad datamängd delad med hämtad datamängd";
 "Download with maximum of:" = "Hämta med maximalt:";
 "Seeding with maximum of:" = "Distribuera med maximalt:";
 "minutes" = "minuter";

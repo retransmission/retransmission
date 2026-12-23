@@ -525,7 +525,7 @@ msgstr "Të Gjitha"
 
 #: ../gtk/FilterBar.cc:476
 msgid "Active"
-msgstr "Veprues"
+msgstr "Aktivë"
 
 #: ../gtk/FilterBar.cc:481
 msgctxt "Verb"
@@ -586,11 +586,11 @@ msgstr ""
 
 #: ../gtk/MainWindow.cc:599
 msgid "Total Ratio"
-msgstr "Shkalla e Torrentit"
+msgstr "Raporti Total"
 
 #: ../gtk/MainWindow.cc:600
 msgid "Session Ratio"
-msgstr "Shkalla e Seksionit"
+msgstr "Raporti i Sesionit"
 
 #: ../gtk/MainWindow.cc:601
 msgid "Total Transfer"
@@ -598,7 +598,7 @@ msgstr "Transferimet Totale"
 
 #: ../gtk/MainWindow.cc:602
 msgid "Session Transfer"
-msgstr "Transferimet e Seksionit"
+msgstr "Transferimet e Sesionit"
 
 #: ../gtk/MainWindow.cc:767 ../gtk/MainWindow.cc:788 ../gtk/Torrent.cc:450
 msgid "Ratio: {ratio}"
@@ -1323,7 +1323,7 @@ msgstr "Klasifiko sipas Kohës së _Ngelur"
 
 #: ../gtk/transmission.ui:250 ../gtk/transmission.ui:357
 msgid "Re_verse Sort Order"
-msgstr "Pë_rmbys Rendin e Nisjes"
+msgstr "Pë_rmbys Rendin e Klasifikimit"
 
 #: ../gtk/transmission.ui:259
 msgid "Message _Log"
@@ -1395,7 +1395,7 @@ msgstr "Gjendja:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:134 ../gtk/ui/gtk4/DetailsDialog.ui:88
 msgid "Running time:"
-msgstr "Koha e nisjes:"
+msgstr "Koha e funksionimit:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:146 ../gtk/ui/gtk4/DetailsDialog.ui:98
 msgid "Remaining time:"

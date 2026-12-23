@@ -143,7 +143,7 @@
     <message>
         <location line="+5"/>
         <source>Created by {creator} on {date}</source>
-        <translation>{creator} tarafından {date} üzerinde oluşturuldu</translation>
+        <translation>{creator} tarafından {date} tarihinde oluşturuldu</translation>
     </message>
     <message>
         <location line="+207"/>

@@ -675,7 +675,7 @@ msgstr "Mensaxe"
 
 #: ../gtk/MessageLogWindow.cc:360
 msgid "Time"
-msgstr "Tiempu"
+msgstr "Hora"
 
 #: ../gtk/Notify.cc:234
 msgid "Open File"

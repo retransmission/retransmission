@@ -559,7 +559,7 @@
 "Network" = "ネットワーク";
 
 /* Prefs -> blocklist -> message */
-"Never" = "しない";
+"Never" = "なし";
 
 /* Inspector -> tracker table */
 "New Tier" = "新規ティア";

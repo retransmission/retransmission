@@ -1760,7 +1760,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+109"/>
         <source>Remote</source>
-        <translation>Fjern</translation>
+        <translation>Fjernkontroll</translation>
     </message>
     <message numerus="yes">
         <location filename="../PrefsDialog.cc" line="+180"/>

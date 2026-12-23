@@ -868,7 +868,7 @@
 "Session Ratio" = "Рейтинг за сессию";
 
 /* Status Bar -> status menu */
-"Session Transfer" = "Роздано за сессию";
+"Session Transfer" = "Передано за сессию";
 
 /* Share toolbar item -> label
    Share toolbar item -> palette label */
@@ -1043,7 +1043,7 @@
 "Total Ratio" = "Рейтинг за все время";
 
 /* Status Bar -> status menu */
-"Total Transfer" = "Роздано за все время";
+"Total Transfer" = "Передано за всё время";
 
 /* Message window -> level */
 "Trace" = "Отслеживающий";

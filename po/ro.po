@@ -1551,7 +1551,7 @@ msgstr "Limite de seed"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1013 ../gtk/ui/gtk4/DetailsDialog.ui:761
 msgid "_Ratio:"
-msgstr "_Rație"
+msgstr "_Raport:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1027 ../gtk/ui/gtk4/DetailsDialog.ui:773
 msgid "_Idle:"

@@ -947,8 +947,8 @@ msgstr[1] "Ladataan {active_count:L} / {connected_count:L} yhdistetyltä koneelt
 #: ../gtk/Torrent.cc:714
 msgid "Seeding to {active_count:L} of {connected_count:L} connected peer"
 msgid_plural "Seeding to {active_count:L} of {connected_count:L} connected peers"
-msgstr[0] "Lähetetään {active_count:L} / {connected_count:L} koneeseen"
-msgstr[1] "Lähetetään {active_count:L}/ {connected_count:L}"
+msgstr[0] "Jaetaan {active_count:L} / {connected_count:L} yhdistetylle vertaiselle"
+msgstr[1] "Jaetaan {active_count:L} / {connected_count:L} yhdistetylle vertaiselle"
 
 #: ../gtk/Utils.cc:135
 msgid "{days_from_now:L} day from now"

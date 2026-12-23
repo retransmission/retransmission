@@ -377,7 +377,7 @@
     <message>
         <location line="+32"/>
         <source>Running time:</source>
-        <translation>გაშვებული დრო:</translation>
+        <translation>მუშაობის დრო:</translation>
     </message>
     <message>
         <location line="+32"/>
@@ -674,7 +674,7 @@
     <message>
         <location line="+1"/>
         <source>Verifying</source>
-        <translation>გადამოწმებული</translation>
+        <translation>გადამოწმება</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -2071,7 +2071,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../PrefsDialog.ui" line="-323"/>
         <source>Adding</source>
-        <translation>ემატება</translation>
+        <translation>დამატება</translation>
     </message>
     <message>
         <location line="+117"/>

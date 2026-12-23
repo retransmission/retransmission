@@ -231,13 +231,13 @@
         <location line="+8"/>
         <source>{current_size} of {complete_size} ({percent_done}%)</source>
         <extracomment>Text following the &quot;Have:&quot; label in torrent properties dialog; {current_size} is amount of downloaded and verified data, {complete_size} is overall size of torrent data, {percent_done} is percentage ({current_size}/{complete_size}*100)</extracomment>
-        <translation>{current_size} 之 {complete_size} ({percent_done}%)</translation>
+        <translation>{complete_size} 中的 {current_size} ({percent_done}%)</translation>
     </message>
     <message>
         <location line="+9"/>
         <source>{current_size} of {complete_size} ({percent_done}%), {unverified_size} Unverified</source>
         <extracomment>Text following the &quot;Have:&quot; label in torrent properties dialog; {current_size} is amount of downloaded data (both verified and unverified), {complete_size} is overall size of torrent data, {percent_done} is percentage ({current_size}/{complete_size}*100), {unverified_size} is amount of downloaded but not yet verified data</extracomment>
-        <translation>{current_size} 之 {complete_size} ({percent_done}%)， {unverified_size} 未驗證</translation>
+        <translation>{complete_size} 中的 {current_size} ({percent_done}%)，{unverified_size} 未驗證</translation>
     </message>
     <message>
         <location line="+70"/>
@@ -2069,7 +2069,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../PrefsDialog.ui" line="-323"/>
         <source>Adding</source>
-        <translation>正在加入</translation>
+        <translation>加入</translation>
     </message>
     <message>
         <location line="+117"/>
@@ -2080,7 +2080,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-123"/>
         <source>Downloading</source>
-        <translation>正在下載</translation>
+        <translation>下載</translation>
     </message>
     <message>
         <location line="+158"/>
@@ -2386,7 +2386,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-100"/>
         <source>Total</source>
-        <translation>總</translation>
+        <translation>總計</translation>
     </message>
     <message numerus="yes">
         <location filename="../StatsDialog.cc" line="+63"/>
@@ -2408,7 +2408,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+9"/>
         <source>{current_size} of {complete_size} ({percent_done}%)</source>
         <extracomment>First part of torrent progress string, {current_size} is how much we&apos;ve got, {complete_size} is how much we&apos;ll have when done, {percent_done} is a percentage of the two</extracomment>
-        <translation>{current_size} 之 {complete_size} ({percent_done}%)</translation>
+        <translation>{complete_size} 中的 {current_size} ({percent_done}%)</translation>
     </message>
     <message>
         <location line="+16"/>

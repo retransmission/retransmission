@@ -868,7 +868,7 @@
 "Session Ratio" = "Ratio total en la sesión";
 
 /* Status Bar -> status menu */
-"Session Transfer" = "Descarga total en la sesión";
+"Session Transfer" = "Transferencia de la sesión";
 
 /* Share toolbar item -> label
    Share toolbar item -> palette label */
@@ -1043,7 +1043,7 @@
 "Total Ratio" = "Ratio total";
 
 /* Status Bar -> status menu */
-"Total Transfer" = "Descarga total";
+"Total Transfer" = "Transferencia total";
 
 /* Message window -> level */
 "Trace" = "Traza";

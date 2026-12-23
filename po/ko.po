@@ -167,7 +167,7 @@ msgstr "선택한 토렌트 없음"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Private to this tracker -- DHT and PEX disabled"
-msgstr "비 공개 트래커 -- DHT와 PEX를 사용할 수 없음"
+msgstr "이 트래커 전용 -- DHT와 PEX를 사용할 수 없음"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Public torrent"
@@ -226,11 +226,11 @@ msgstr "오류 없음"
 
 #: ../gtk/DetailsDialog.cc:1038
 msgid "Never"
-msgstr "절대 안 함"
+msgstr "없음"
 
 #: ../gtk/DetailsDialog.cc:1042
 msgid "Active now"
-msgstr "지금 시작"
+msgstr "지금 활동 중"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
@@ -1364,7 +1364,7 @@ msgstr "닫기(_C)"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:58 ../gtk/ui/gtk4/DetailsDialog.ui:26
 msgid "Activity"
-msgstr "활동 중"
+msgstr "활동"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:74 ../gtk/ui/gtk4/DetailsDialog.ui:38
 msgid "Torrent size:"
@@ -1420,7 +1420,7 @@ msgstr "종류:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:404 ../gtk/ui/gtk4/DetailsDialog.ui:316
 msgid "Origin:"
-msgstr "만든 날짜:"
+msgstr "출처:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:416 ../gtk/ui/gtk4/DetailsDialog.ui:326
 msgid "Added:"

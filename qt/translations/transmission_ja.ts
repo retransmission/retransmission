@@ -123,7 +123,7 @@
     <message>
         <location line="+28"/>
         <source>Private to this tracker -- DHT and PEX disabled</source>
-        <translation>このトラッカーは非公開 -- DHT と PEX を無効化</translation>
+        <translation>このトラッカー専用 -- DHT と PEX は無効</translation>
     </message>
     <message>
         <location line="+0"/>

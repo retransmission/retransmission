@@ -148,7 +148,7 @@ msgstr "トレントファイルの選択なし"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Private to this tracker -- DHT and PEX disabled"
-msgstr "このトラッカーを非公開に -- DHT と PEX を無効化"
+msgstr "このトラッカー専用 -- DHT と PEX は無効"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Public torrent"
@@ -913,22 +913,22 @@ msgstr[0] "シード中, 全 {connected_count:L} 中 {active_count:L} 個の接�
 #: ../gtk/Utils.cc:135
 msgid "{days_from_now:L} day from now"
 msgid_plural "{days_from_now:L} days from now"
-msgstr[0] "{days_from_now:L}日"
+msgstr[0] "{days_from_now:L}日後"
 
 #: ../gtk/Utils.cc:142
 msgid "{hours_from_now:L} hour from now"
 msgid_plural "{hours_from_now:L} hours from now"
-msgstr[0] "{hours_from_now:L}時間"
+msgstr[0] "{hours_from_now:L}時間後"
 
 #: ../gtk/Utils.cc:150
 msgid "{minutes_from_now:L} minute from now"
 msgid_plural "{minutes_from_now:L} minutes from now"
-msgstr[0] "{minutes_from_now:L}分"
+msgstr[0] "{minutes_from_now:L}分後"
 
 #: ../gtk/Utils.cc:158
 msgid "{seconds_from_now:L} second from now"
 msgid_plural "{seconds_from_now:L} seconds from now"
-msgstr[0] "{seconds_from_now:L}秒"
+msgstr[0] "{seconds_from_now:L}秒後"
 
 #: ../gtk/Utils.cc:162 ../gtk/Utils.cc:195 ../gtk/Utils.cc:226 ../gtk/Utils.cc:259
 msgid "now"
@@ -1575,7 +1575,7 @@ msgstr "一時停止(_A)"
 
 #: ../gtk/ui/gtk3/MessageLogWindow.ui:96 ../gtk/ui/gtk4/MessageLogWindow.ui:100
 msgid "Level"
-msgstr "対象"
+msgstr "レベル"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:7 ../gtk/ui/gtk4/OptionsDialog.ui:5
 msgid "Torrent Options"
@@ -1661,7 +1661,7 @@ msgstr "から(_T)"
 #: ../gtk/ui/gtk3/PrefsDialog.ui:395 ../gtk/ui/gtk4/PrefsDialog.ui:262
 msgctxt "Gerund"
 msgid "Adding"
-msgstr "追加中"
+msgstr "追加"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:409 ../gtk/ui/gtk4/PrefsDialog.ui:274
 msgid "Automatically add torrent files _from:"

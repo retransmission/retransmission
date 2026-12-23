@@ -64,7 +64,7 @@
     <message>
         <location filename="../DetailsDialog.cc" line="+469"/>
         <source>None</source>
-        <translation>아님</translation>
+        <translation>없음</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -119,7 +119,7 @@
     <message>
         <location line="+28"/>
         <source>Private to this tracker -- DHT and PEX disabled</source>
-        <translation>이 트래커를 비공개로 하기 -- DHT, PEX 비활성화</translation>
+        <translation>이 트래커 전용 -- DHT, PEX 비활성화</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -503,7 +503,7 @@
     <message>
         <location line="+126"/>
         <source>Torrent &amp;priority:</source>
-        <translation>Torrent &amp; 속성 (&amp;P) :</translation>
+        <translation>Torrent 우선순위 (&amp;P):</translation>
     </message>
     <message>
         <location line="+16"/>
@@ -705,7 +705,7 @@
         <location line="+10"/>
         <location line="+19"/>
         <source>None</source>
-        <translation>아님</translation>
+        <translation>없음</translation>
     </message>
     <message numerus="yes">
         <location line="+30"/>
@@ -973,7 +973,7 @@
     <message>
         <location line="+8"/>
         <source>Sort by A&amp;ge</source>
-        <translation>받은 기한대로 정렬 (&amp;G)</translation>
+        <translation>추가한 순서대로 정렬 (&amp;G)</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1732,7 +1732,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="+74"/>
         <source>Seeding</source>
-        <translation>시딩중</translation>
+        <translation>시딩</translation>
     </message>
     <message>
         <location line="+361"/>
@@ -2050,7 +2050,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../PrefsDialog.ui" line="-323"/>
         <source>Adding</source>
-        <translation>추가중</translation>
+        <translation>추가</translation>
     </message>
     <message>
         <location line="+117"/>
@@ -2061,7 +2061,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-123"/>
         <source>Downloading</source>
-        <translation>다운로드중</translation>
+        <translation>다운로드</translation>
     </message>
     <message>
         <location line="+158"/>
@@ -2367,7 +2367,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-100"/>
         <source>Total</source>
-        <translation>총</translation>
+        <translation>총계</translation>
     </message>
     <message numerus="yes">
         <location filename="../StatsDialog.cc" line="+63"/>
@@ -2476,7 +2476,7 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Downloading from {active_count:L} of {connected_count:L} connected peer(s)</source>
         <extracomment>First part of phrase &quot;Downloading from ... of ... connected peer(s) and ... web seed(s)&quot;</extracomment>
         <translation>
-            <numerusform>{active_count:L}을 {connected_count:L} 연결된 피어로부터 다운로드 중</numerusform>
+            <numerusform>연결된 피어 {connected_count:L}개 중 {active_count:L}개로부터 다운로드 중</numerusform>
         </translation>
     </message>
     <message numerus="yes">

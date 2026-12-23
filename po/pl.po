@@ -29,7 +29,7 @@ msgstr "Brak"
 
 #: ../cli/cli.cc:99
 msgid "Inf"
-msgstr "Informacje"
+msgstr "∞"
 
 #: ../daemon/daemon.cc:243 ../gtk/Session.cc:869 ../gtk/Utils.cc:280 ../libtransmission/watchdir.cc:92
 msgid "Couldn't add torrent file '{path}'"
@@ -669,7 +669,7 @@ msgstr "Udział w sesji"
 
 #: ../gtk/MainWindow.cc:601
 msgid "Total Transfer"
-msgstr "Przesłano całkowicie"
+msgstr "Przesłano łącznie"
 
 #: ../gtk/MainWindow.cc:602
 msgid "Session Transfer"
@@ -2096,7 +2096,7 @@ msgstr "Czas trwania:"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:215 ../gtk/ui/gtk4/StatsDialog.ui:138
 msgid "Total"
-msgstr "Całkowicie"
+msgstr "Łącznie"
 
 #: ../gtk/ui/gtk3/TorrentUrlChooserDialog.ui:7 ../gtk/ui/gtk4/TorrentUrlChooserDialog.ui:5
 msgid "Open URL"

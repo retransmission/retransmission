@@ -624,7 +624,7 @@ msgstr "Activo"
 #: ../gtk/FilterBar.cc:481
 msgctxt "Verb"
 msgid "Verifying"
-msgstr "Verificado"
+msgstr "Verificando"
 
 #: ../gtk/FilterBar.cc:482 ../gtk/FreeSpaceLabel.cc:58
 msgid "Error"

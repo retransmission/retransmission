@@ -1309,7 +1309,7 @@ msgstr "விகிதாசாரம் படி ஒழுங்குபட�
 
 #: ../gtk/transmission.ui:233 ../gtk/transmission.ui:340
 msgid "Sort by Si_ze"
-msgstr "பருமன் அல்லது அளவு படி ஒழுங்குபடுத்து (_Z)"
+msgstr "அளவு படி ஒழுங்குபடுத்து (_Z)"
 
 #: ../gtk/transmission.ui:238 ../gtk/transmission.ui:345
 msgid "Sort by Stat_e"
@@ -1417,7 +1417,7 @@ msgstr "இடம்:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:380 ../gtk/ui/gtk4/DetailsDialog.ui:296
 msgid "Hash:"
-msgstr "தற்சார்பு முகவரியாக்கம்"
+msgstr "ஹேஷ்:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:392 ../gtk/ui/gtk4/DetailsDialog.ui:306
 msgid "Privacy:"
@@ -1425,7 +1425,7 @@ msgstr "அந்தரங்கம்"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:404 ../gtk/ui/gtk4/DetailsDialog.ui:316
 msgid "Origin:"
-msgstr "பிறப்பிடம் அல்லது மூலம்"
+msgstr "மூலம்:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:416 ../gtk/ui/gtk4/DetailsDialog.ui:326
 msgid "Added:"

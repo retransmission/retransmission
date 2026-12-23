@@ -1348,7 +1348,7 @@ msgstr "Or_denar por: Fila"
 
 #: ../gtk/transmission.ui:228 ../gtk/transmission.ui:335
 msgid "Sort by Rati_o"
-msgstr "Ordenar por: Percent_agem"
+msgstr "Orden_ar por: Rácio"
 
 #: ../gtk/transmission.ui:233 ../gtk/transmission.ui:340
 msgid "Sort by Si_ze"

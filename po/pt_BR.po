@@ -250,9 +250,9 @@ msgstr[2] "{total_size} em {file_count:L} arquivos"
 #: ../gtk/DetailsDialog.cc:851 ../gtk/MakeDialog.cc:401
 msgid "({piece_count:L} BitTorrent piece @ {piece_size})"
 msgid_plural "({piece_count:L} BitTorrent pieces @ {piece_size})"
-msgstr[0] "({piece_count:L} pacote BitTorrent @ {piece_size})"
-msgstr[1] "({piece_count:L} pacotes BitTorrent @ {piece_size})"
-msgstr[2] "({piece_count:L} pacotes BitTorrent @ {piece_size})"
+msgstr[0] "({piece_count:L} parte BitTorrent @ {piece_size})"
+msgstr[1] "({piece_count:L} partes BitTorrent @ {piece_size})"
+msgstr[2] "({piece_count:L} partes BitTorrent @ {piece_size})"
 
 #: ../gtk/DetailsDialog.cc:895
 msgid "{current_size} ({percent_done}%)"
@@ -762,7 +762,7 @@ msgstr "Mensagem"
 
 #: ../gtk/MessageLogWindow.cc:360
 msgid "Time"
-msgstr "Tempo"
+msgstr "Hora"
 
 #: ../gtk/Notify.cc:234
 msgid "Open File"
@@ -1667,7 +1667,7 @@ msgstr "_Arquivo de Origem:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:187 ../gtk/ui/gtk4/MakeDialog.ui:113
 msgid "Piece size:"
-msgstr "Tamanho do pacote:"
+msgstr "Tamanho da parte:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:231 ../gtk/ui/gtk4/MakeDialog.ui:146
 msgid "Properties"

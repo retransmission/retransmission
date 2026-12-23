@@ -207,7 +207,7 @@ msgstr "Sin d'errors"
 
 #: ../gtk/DetailsDialog.cc:1038
 msgid "Never"
-msgstr "Brenca"
+msgstr "Nunca"
 
 #: ../gtk/DetailsDialog.cc:1042
 msgid "Active now"

@@ -2030,7 +2030,7 @@ URL nagusi berri bat gehitzeko, gehitu lerro huts baten ondoren.</translation>
     <message>
         <location line="+2"/>
         <source>checking…</source>
-        <translation>ikuskatzen, txekeatzen...</translation>
+        <translation>egiaztatzen…</translation>
     </message>
     <message>
         <location line="+2"/>

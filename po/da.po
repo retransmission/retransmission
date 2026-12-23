@@ -222,7 +222,7 @@ msgstr "{current_size} ({percent_done}% af {percent_available}% tilgængelig; {u
 
 #: ../gtk/DetailsDialog.cc:947
 msgid "{downloaded_size} (+{discarded_size} discarded after failed checksum)"
-msgstr "{downloaded_size} (+{discarded_size} afskaffet efter mislykkede tjeksum)"
+msgstr "{downloaded_size} (+{discarded_size} kasseret efter mislykket tjeksum)"
 
 #: ../gtk/DetailsDialog.cc:977
 msgid "{uploaded_size} (Ratio: {ratio})"

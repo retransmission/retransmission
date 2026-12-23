@@ -1303,7 +1303,7 @@ msgstr "قاتار بويىچە تەرتىپلە(_Q)"
 
 #: ../gtk/transmission.ui:228 ../gtk/transmission.ui:335
 msgid "Sort by Rati_o"
-msgstr "مۇناسىۋىتى بويىچە تەرتىپلە (_O)"
+msgstr "نىسبىتى بويىچە تەرتىپلە (_O)"
 
 #: ../gtk/transmission.ui:233 ../gtk/transmission.ui:340
 msgid "Sort by Si_ze"

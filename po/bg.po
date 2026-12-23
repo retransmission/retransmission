@@ -31,7 +31,7 @@ msgstr "Няма"
 
 #: ../cli/cli.cc:99
 msgid "Inf"
-msgstr "Информация"
+msgstr "∞"
 
 #: ../daemon/daemon.cc:243 ../gtk/Session.cc:869 ../gtk/Utils.cc:280 ../libtransmission/watchdir.cc:92
 msgid "Couldn't add torrent file '{path}'"
@@ -1744,7 +1744,7 @@ msgstr "Свалянията, обменящи данни през послед�
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"
-msgstr "Процес на сваляне"
+msgstr "Незавършени"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:650 ../gtk/ui/gtk4/PrefsDialog.ui:463
 msgid "Append \"._part\" to incomplete files' names"

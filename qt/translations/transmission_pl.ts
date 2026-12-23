@@ -1087,7 +1087,7 @@
     <message>
         <location line="+8"/>
         <source>Total Transfer</source>
-        <translation>Przesłano całkowicie</translation>
+        <translation>Przesłano łącznie</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -2424,7 +2424,7 @@ Nowy podstawowy adres URL należy dodać po pustym wierszu.</translation>
     <message>
         <location line="-100"/>
         <source>Total</source>
-        <translation>Całkowicie</translation>
+        <translation>Łącznie</translation>
     </message>
     <message numerus="yes">
         <location filename="../StatsDialog.cc" line="+63"/>

@@ -147,7 +147,7 @@ msgstr "Tiada torrent Dipilih"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Private to this tracker -- DHT and PEX disabled"
-msgstr "Peribadikan penjejak ini - DHT dan PEX dilumpuhkan"
+msgstr "Peribadi kepada penjejak ini -- DHT dan PEX dilumpuhkan"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Public torrent"
@@ -210,7 +210,7 @@ msgstr "Tidak Pernah"
 
 #: ../gtk/DetailsDialog.cc:1042
 msgid "Active now"
-msgstr "Aktifkan sekarang"
+msgstr "Aktif sekarang"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
@@ -1281,7 +1281,7 @@ msgstr "Susun mengikut Sa_iz"
 
 #: ../gtk/transmission.ui:238 ../gtk/transmission.ui:345
 msgid "Sort by Stat_e"
-msgstr "Susun mengikut Stat_e"
+msgstr "Susun m_engikut Keadaan"
 
 #: ../gtk/transmission.ui:243 ../gtk/transmission.ui:350
 msgid "Sort by Time _Left"

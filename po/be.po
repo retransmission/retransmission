@@ -211,7 +211,7 @@ msgstr ""
 #: ../gtk/DetailsDialog.cc:903
 #, no-c-format
 msgid "{current_size} ({percent_done}% of {percent_available}% available)"
-msgstr "{current_size} (даступна {percent_done}% з {percent_available}%)"
+msgstr "{current_size} ({percent_done}% з даступных {percent_available}%)"
 
 #: ../gtk/DetailsDialog.cc:913
 msgid "{current_size} ({percent_done}% of {percent_available}% available; {unverified_size} unverified)"

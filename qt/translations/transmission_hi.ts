@@ -127,7 +127,7 @@
     <message>
         <location line="+0"/>
         <source>Public torrent</source>
-        <translation>सामान्य टोरेंट</translation>
+        <translation>सार्वजनिक टोरेंट</translation>
     </message>
     <message>
         <location line="+102"/>

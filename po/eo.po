@@ -168,7 +168,7 @@ msgstr "Neniu torento elektita"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Private to this tracker -- DHT and PEX disabled"
-msgstr "Privata por ĉi tiu ŝanĝospurilo -- DHT kaj PEX malŝaltitaj"
+msgstr "Privata por ĉi tiu spurilo -- DHT kaj PEX malŝaltitaj"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Public torrent"

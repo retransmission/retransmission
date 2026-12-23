@@ -1755,7 +1755,7 @@ Voeg nog ’n primêre URL na ’n skoon lyn toe.</translation>
     <message>
         <location line="+74"/>
         <source>Seeding</source>
-        <translation>Saai tans</translation>
+        <translation>Saai</translation>
     </message>
     <message>
         <location line="+361"/>
@@ -2083,7 +2083,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../PrefsDialog.ui" line="-323"/>
         <source>Adding</source>
-        <translation>Voeg tans toe</translation>
+        <translation>Toevoeging</translation>
     </message>
     <message>
         <location line="+117"/>

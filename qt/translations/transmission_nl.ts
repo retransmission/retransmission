@@ -234,13 +234,13 @@
         <location line="+8"/>
         <source>{current_size} of {complete_size} ({percent_done}%)</source>
         <extracomment>Text following the &quot;Have:&quot; label in torrent properties dialog; {current_size} is amount of downloaded and verified data, {complete_size} is overall size of torrent data, {percent_done} is percentage ({current_size}/{complete_size}*100)</extracomment>
-        <translation>{current_size} van {complete_size} ({percent_done})</translation>
+        <translation>{current_size} van {complete_size} ({percent_done}%)</translation>
     </message>
     <message>
         <location line="+9"/>
         <source>{current_size} of {complete_size} ({percent_done}%), {unverified_size} Unverified</source>
         <extracomment>Text following the &quot;Have:&quot; label in torrent properties dialog; {current_size} is amount of downloaded data (both verified and unverified), {complete_size} is overall size of torrent data, {percent_done} is percentage ({current_size}/{complete_size}*100), {unverified_size} is amount of downloaded but not yet verified data</extracomment>
-        <translation>{current_size} van {complete_size} ({percent_done}), {unverified_size} niet geverifieerd</translation>
+        <translation>{current_size} van {complete_size} ({percent_done}%), {unverified_size} niet geverifieerd</translation>
     </message>
     <message>
         <location line="+70"/>

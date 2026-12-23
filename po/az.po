@@ -1322,7 +1322,7 @@ msgstr "_Qalan vaxta görə çeşidlə"
 
 #: ../gtk/transmission.ui:250 ../gtk/transmission.ui:357
 msgid "Re_verse Sort Order"
-msgstr "Ək_s çeşid səliqəsi"
+msgstr "Çeşidləmə _sırasını tərsinə çevir"
 
 #: ../gtk/transmission.ui:259
 msgid "Message _Log"

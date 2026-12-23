@@ -210,11 +210,11 @@ msgstr "{current_size} ({percent_done}%)"
 #: ../gtk/DetailsDialog.cc:903
 #, no-c-format
 msgid "{current_size} ({percent_done}% of {percent_available}% available)"
-msgstr "{current_size} ({percent_available}% 中的 {percent_done}% 可用)"
+msgstr "{current_size} (已完成 {percent_done}%，可用 {percent_available}%)"
 
 #: ../gtk/DetailsDialog.cc:913
 msgid "{current_size} ({percent_done}% of {percent_available}% available; {unverified_size} unverified)"
-msgstr "{current_size} ({percent_available}% 中的 {percent_done}% 可用，{unverified_size} 未驗證)"
+msgstr "{current_size} (已完成 {percent_done}%，可用 {percent_available}%，{unverified_size} 未驗證)"
 
 #: ../gtk/DetailsDialog.cc:947
 msgid "{downloaded_size} (+{discarded_size} discarded after failed checksum)"
@@ -230,7 +230,7 @@ msgstr "沒有錯誤"
 
 #: ../gtk/DetailsDialog.cc:1038
 msgid "Never"
-msgstr "永不"
+msgstr "從未"
 
 #: ../gtk/DetailsDialog.cc:1042
 msgid "Active now"
@@ -1598,7 +1598,7 @@ msgstr "暫停 (_P)"
 
 #: ../gtk/ui/gtk3/MessageLogWindow.ui:96 ../gtk/ui/gtk4/MessageLogWindow.ui:100
 msgid "Level"
-msgstr "階級"
+msgstr "層級"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:7 ../gtk/ui/gtk4/OptionsDialog.ui:5
 msgid "Torrent Options"
@@ -1684,7 +1684,7 @@ msgstr "到 (_T)"
 #: ../gtk/ui/gtk3/PrefsDialog.ui:395 ../gtk/ui/gtk4/PrefsDialog.ui:262
 msgctxt "Gerund"
 msgid "Adding"
-msgstr "正在加入"
+msgstr "加入"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:409 ../gtk/ui/gtk4/PrefsDialog.ui:274
 msgid "Automatically add torrent files _from:"

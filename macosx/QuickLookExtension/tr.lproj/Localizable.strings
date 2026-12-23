@@ -17,7 +17,7 @@
 "1 Web Seed" = "1 Web Beslemesi";
 
 /* quicklook creation info */
-"Created on %@" = "%@ üzerinde oluşturuldu";
+"Created on %@" = "%@ tarihinde oluşturuldu";
 
 /* quicklook creation info */
 "Created on %@ with %@" = "%1$@ üzerinde %2$@ ile oluşturuldu";

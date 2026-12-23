@@ -597,11 +597,11 @@ msgstr "Сессия рейтингі"
 
 #: ../gtk/MainWindow.cc:601
 msgid "Total Transfer"
-msgstr "Жалпы таратылған"
+msgstr "Жалпы трафик"
 
 #: ../gtk/MainWindow.cc:602
 msgid "Session Transfer"
-msgstr "Осы сессияда таратылған"
+msgstr "Осы сессиядағы трафик"
 
 #: ../gtk/MainWindow.cc:767 ../gtk/MainWindow.cc:788 ../gtk/Torrent.cc:450
 msgid "Ratio: {ratio}"

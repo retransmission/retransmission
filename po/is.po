@@ -29,7 +29,7 @@ msgstr "Ekkert"
 
 #: ../cli/cli.cc:99
 msgid "Inf"
-msgstr "Uppl"
+msgstr "∞"
 
 #: ../daemon/daemon.cc:243 ../gtk/Session.cc:869 ../gtk/Utils.cc:280 ../libtransmission/watchdir.cc:92
 msgid "Couldn't add torrent file '{path}'"
@@ -611,11 +611,11 @@ msgstr "Hlutfall þessarar setu"
 
 #: ../gtk/MainWindow.cc:601
 msgid "Total Transfer"
-msgstr "Alls sótt"
+msgstr "Flutt alls"
 
 #: ../gtk/MainWindow.cc:602
 msgid "Session Transfer"
-msgstr "Sótt í þessari setu"
+msgstr "Flutt í þessari setu"
 
 #: ../gtk/MainWindow.cc:767 ../gtk/MainWindow.cc:788 ../gtk/Torrent.cc:450
 msgid "Ratio: {ratio}"
@@ -849,7 +849,7 @@ msgstr[1] "Byrjaði {count:L} sinnum"
 
 #: ../gtk/StatsDialog.cc:107
 msgid "Reset your statistics?"
-msgstr "Viltu endurræsa tölfræðina?"
+msgstr "Viltu núllstilla tölfræðina?"
 
 #: ../gtk/StatsDialog.cc:113 ../gtk/ui/gtk3/StatsDialog.ui:21 ../gtk/ui/gtk4/StatsDialog.ui:276
 msgid "_Reset"

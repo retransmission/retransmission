@@ -725,7 +725,7 @@
 "Program Started" = "Program elindult";
 
 /* Inspector -> Peers tab -> table row tooltip */
-"Progress: %@" = "Folyamat: %@";
+"Progress: %@" = "Készültség: %@";
 
 /* Inspector -> Peers tab -> table row tooltip */
 "Protocol: %@" = "Protokoll: %@";

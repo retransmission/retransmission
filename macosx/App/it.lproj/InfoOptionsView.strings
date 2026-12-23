@@ -11,7 +11,7 @@
 "Limit download speed:" = "Limita ricezione:";
 "Honor global limits" = "Non superare i limiti generali di banda";
 "Priority" = "Priorità";
-"Torrent priority:" = "Priorità generale:";
+"Torrent priority:" = "Priorità del torrent:";
 "Low" = "Bassa";
 "Normal" = "Normale";
 "High" = "Alta";

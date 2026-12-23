@@ -29,7 +29,7 @@ msgstr ""
 
 #: ../cli/cli.cc:94 ../gtk/Utils.cc:114 ../gtk/Utils.cc:119
 msgid "None"
-msgstr "0"
+msgstr "Κανένα"
 
 #: ../cli/cli.cc:99
 msgid "Inf"
@@ -717,7 +717,7 @@ msgstr "Μήνυμα"
 
 #: ../gtk/MessageLogWindow.cc:360
 msgid "Time"
-msgstr "Χρόνος"
+msgstr "Ώρα"
 
 #: ../gtk/Notify.cc:234
 msgid "Open File"
@@ -2096,7 +2096,7 @@ msgstr "Δε βρέθηκαν δεδομένα! Βεβαιωθείτε ότι ο
 
 #: ../libtransmission/torrent.cc:1560
 msgid "Paused torrent as no data was found! Ensure your drives are connected or use \"Set Location\", then use \"Verify Local Data\" again. To re-download, start the torrent."
-msgstr "Παύση torrent καθώς δε βρέθηκαν δεδομένα! Βεβαιωθείτε ότι οι δίσκοι σας είναι συνδεδεμένοι ή χρησιμοποιήστε «Καθορισμός Τοποθεσίας». Για επανακατέβασμα, εκκινήστε το torrent."
+msgstr "Παύση torrent καθώς δε βρέθηκαν δεδομένα! Βεβαιωθείτε ότι οι δίσκοι σας είναι συνδεδεμένοι ή χρησιμοποιήστε «Καθορισμός Τοποθεσίας» και έπειτα χρησιμοποιήστε ξανά «Επαλήθευση Τοπικών Δεδομένων». Για επανακατέβασμα, εκκινήστε το torrent."
 
 #: ../libtransmission/variant-json.cc:257
 msgid "Couldn't parse JSON at position {position} '{text}': {error} ({error_code})"

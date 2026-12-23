@@ -123,7 +123,7 @@
     <message>
         <location line="+28"/>
         <source>Private to this tracker -- DHT and PEX disabled</source>
-        <translation>当前 Tracker 设置为私有 -- DHT 和 PEX 被禁用</translation>
+        <translation>此 Tracker 的私有种子 -- DHT 和 PEX 已禁用</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -981,7 +981,7 @@
     <message>
         <location line="+8"/>
         <source>Sort by A&amp;ge</source>
-        <translation>按创建时间排序(&amp;G)</translation>
+        <translation>按添加时间排序(&amp;G)</translation>
     </message>
     <message>
         <location line="+8"/>

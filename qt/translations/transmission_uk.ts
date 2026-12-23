@@ -129,7 +129,7 @@
     <message>
         <location line="+28"/>
         <source>Private to this tracker -- DHT and PEX disabled</source>
-        <translation>Особисто до цього трекера -- DHT та PEX вимкнено</translation>
+        <translation>Лише для цього трекера — DHT та PEX вимкнено</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -2565,7 +2565,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-95"/>
         <source>Verifying local data ({percent_done}% tested)</source>
-        <translation>Очікування перевірки локальних даних ({percent_done}% перевірено)</translation>
+        <translation>Перевірка локальних даних ({percent_done}% перевірено)</translation>
     </message>
     <message>
         <location filename="../Torrent.cc" line="+307"/>

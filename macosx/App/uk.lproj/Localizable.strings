@@ -725,7 +725,7 @@
 "Program Started" = "Програму Запущено";
 
 /* Inspector -> Peers tab -> table row tooltip */
-"Progress: %@" = "Стан: %@";
+"Progress: %@" = "Хід: %@";
 
 /* Inspector -> Peers tab -> table row tooltip */
 "Protocol: %@" = "Протокол: %@";
@@ -868,7 +868,7 @@
 "Session Ratio" = "Рейтинг за сеанс";
 
 /* Status Bar -> status menu */
-"Session Transfer" = "Роздано за сеанс";
+"Session Transfer" = "Передано за сеанс";
 
 /* Share toolbar item -> label
    Share toolbar item -> palette label */
@@ -1043,7 +1043,7 @@
 "Total Ratio" = "Загальний Рейтинг";
 
 /* Status Bar -> status menu */
-"Total Transfer" = "Усього роздано";
+"Total Transfer" = "Усього передано";
 
 /* Message window -> level */
 "Trace" = "Відстежують";

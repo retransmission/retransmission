@@ -118,7 +118,7 @@
 "1 piece, %@" = "1 zati, %@";
 
 /* stats window -> times opened */
-"1 time" = "1 denbora";
+"1 time" = "Behin";
 
 /* quicklook tracker header */
 "1 Tracker" = "Aztarnari 1";
@@ -368,10 +368,10 @@
 "Downloading blocklist" = "Blokeo-zerrenda deskargatzen";
 
 /* Torrent -> status string */
-"Downloading from %lu of %lu peers" = "%1$lu %2$lu kideetatik deskargatzen";
+"Downloading from %lu of %lu peers" = "%1$lu / %2$lu kidetatik deskargatzen";
 
 /* Torrent -> status string */
-"Downloading from %lu of 1 peer" = " %lu kide batetik deskargatzen";
+"Downloading from %lu of 1 peer" = "%lu / 1 kidetik deskargatzen";
 
 /* inspector -> peer table -> header tool tip */
 "Downloading From Peer" = "Kidetik Deskargatzen";
@@ -837,10 +837,10 @@
 "Seeding Complete" = "Igortzea Amaituta";
 
 /* Torrent -> status string */
-"Seeding to %1$lu of %2$lu peers" = "%1$lu %2$lu kideetara igortzen";
+"Seeding to %1$lu of %2$lu peers" = "%1$lu / %2$lu kidetara igortzen";
 
 /* Torrent -> status string */
-"Seeding to %u of 1 peer" = " %u Igortzen kide batetara";
+"Seeding to %u of 1 peer" = "%u / 1 kidetara igortzen";
 
 /* Create torrent -> location sheet -> button
    Create torrent -> select file

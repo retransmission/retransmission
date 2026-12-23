@@ -713,7 +713,7 @@
         <location line="+10"/>
         <location line="+19"/>
         <source>None</source>
-        <translation>laisvas</translation>
+        <translation>nėra</translation>
     </message>
     <message numerus="yes">
         <location line="+30"/>

@@ -95,7 +95,7 @@
     <message>
         <location line="+109"/>
         <source>{downloaded_size} (+{discarded_size} discarded after failed checksum)</source>
-        <translation>{downloaded_size}$s (+ {discarded_size}$s descartado después de fallar la comprobación de huella)</translation>
+        <translation>{downloaded_size} (+{discarded_size} descartados después de fallar la comprobación de huella)</translation>
     </message>
     <message>
         <location line="+130"/>

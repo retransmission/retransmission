@@ -1287,7 +1287,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:197
 msgid "_Statusbar"
-msgstr "_‌സ്ഥിതിവിവര പട്ട"
+msgstr "സ്ഥിതിവിവരപ്പട്ട (_S)"
 
 #: ../gtk/transmission.ui:203 ../gtk/transmission.ui:310
 msgid "Sort by _Activity"
@@ -1965,7 +1965,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:144 ../gtk/ui/gtk3/StatsDialog.ui:304 ../gtk/ui/gtk4/StatsDialog.ui:82 ../gtk/ui/gtk4/StatsDialog.ui:214
 msgid "Ratio:"
-msgstr "തുലനം"
+msgstr "അനുപാതം:"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:173 ../gtk/ui/gtk3/StatsDialog.ui:333 ../gtk/ui/gtk4/StatsDialog.ui:107 ../gtk/ui/gtk4/StatsDialog.ui:239
 msgid "Duration:"

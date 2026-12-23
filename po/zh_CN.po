@@ -1316,7 +1316,7 @@ msgstr "按活跃度排列(_A)"
 
 #: ../gtk/transmission.ui:208 ../gtk/transmission.ui:315
 msgid "Sort by A_ge"
-msgstr "按创建时间排列(_G)"
+msgstr "按添加时间排列(_G)"
 
 #: ../gtk/transmission.ui:213 ../gtk/transmission.ui:320
 msgid "Sort by _Name"

@@ -689,7 +689,7 @@ msgstr "İleti"
 
 #: ../gtk/MessageLogWindow.cc:360
 msgid "Time"
-msgstr "Süre"
+msgstr "Zaman"
 
 #: ../gtk/Notify.cc:234
 msgid "Open File"

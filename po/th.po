@@ -214,11 +214,11 @@ msgstr "ไม่พบข้อพิดพลาด"
 
 #: ../gtk/DetailsDialog.cc:1038
 msgid "Never"
-msgstr "ไม่ต้อง"
+msgstr "ไม่เคย"
 
 #: ../gtk/DetailsDialog.cc:1042
 msgid "Active now"
-msgstr "เริ่มทำงานเดี๋ยวนี้"
+msgstr "กำลังทำงานอยู่ตอนนี้"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
@@ -1915,7 +1915,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:69 ../gtk/ui/gtk4/RelocateDialog.ui:20
 msgid "Location"
-msgstr "ที่อยู่"
+msgstr "ตำแหน่ง"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:86 ../gtk/ui/gtk4/RelocateDialog.ui:33
 msgid "Torrent _location:"

@@ -1928,7 +1928,7 @@ msgstr "Las adreças IP pòdon utilizar de jokers, coma 192.168.*.*"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1959 ../gtk/ui/gtk4/PrefsDialog.ui:1454
 msgid "Remote"
-msgstr "Suprimir"
+msgstr "A distància"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:7 ../gtk/ui/gtk4/RelocateDialog.ui:5
 msgid "Set Torrent Location"

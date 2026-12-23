@@ -159,7 +159,7 @@ msgstr "Нема изабраних торента"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Private to this tracker -- DHT and PEX disabled"
-msgstr "Приватно на овом трагачу — онемогући DHT и PEX"
+msgstr "Приватно на овом трагачу — DHT и PEX су онемогућени"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Public torrent"

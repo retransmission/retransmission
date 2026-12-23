@@ -223,7 +223,7 @@ msgstr "Nunca"
 
 #: ../gtk/DetailsDialog.cc:1042
 msgid "Active now"
-msgstr "Activar agora"
+msgstr "Activo agora"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
@@ -682,7 +682,7 @@ msgstr "Mensaxe"
 
 #: ../gtk/MessageLogWindow.cc:360
 msgid "Time"
-msgstr "Tempo"
+msgstr "Hora"
 
 #: ../gtk/Notify.cc:234
 msgid "Open File"
@@ -1400,7 +1400,7 @@ msgstr "Descargado:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:122 ../gtk/ui/gtk4/DetailsDialog.ui:78
 msgid "State:"
-msgstr "Rexión:"
+msgstr "Estado:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:134 ../gtk/ui/gtk4/DetailsDialog.ui:88
 msgid "Running time:"

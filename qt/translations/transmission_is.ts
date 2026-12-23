@@ -356,7 +356,7 @@
     <message>
         <location line="+6"/>
         <source>Have:</source>
-        <translation>Hafa:</translation>
+        <translation>Komið í hús:</translation>
     </message>
     <message>
         <location line="+32"/>
@@ -1079,12 +1079,12 @@
     <message>
         <location line="+8"/>
         <source>Total Transfer</source>
-        <translation>Alls sótt</translation>
+        <translation>Flutt alls</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Session Transfer</source>
-        <translation>Sótt í þessari setu</translation>
+        <translation>Flutt í þessari setu</translation>
     </message>
     <message>
         <location line="+8"/>

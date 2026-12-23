@@ -131,11 +131,11 @@ msgstr "Tugadi"
 
 #: ../gtk/DetailsDialog.cc:545 ../gtk/FilterBar.cc:479 ../gtk/Torrent.cc:428
 msgid "Paused"
-msgstr "Пауза қилинган"
+msgstr "Pauza qilingan"
 
 #: ../gtk/DetailsDialog.cc:566 ../gtk/DetailsDialog.cc:571 ../gtk/DetailsDialog.cc:688
 msgid "N/A"
-msgstr "Мавжуд эмас"
+msgstr "Mavjud emas"
 
 #: ../gtk/DetailsDialog.cc:580 ../gtk/FileList.cc:655
 msgid "Mixed"
@@ -1358,7 +1358,7 @@ msgstr "Yuklab olindi:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:122 ../gtk/ui/gtk4/DetailsDialog.ui:78
 msgid "State:"
-msgstr "Штат:"
+msgstr "Holati:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:134 ../gtk/ui/gtk4/DetailsDialog.ui:88
 msgid "Running time:"
@@ -1374,7 +1374,7 @@ msgstr "So‘nggi faoliyat:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:170 ../gtk/ui/gtk4/DetailsDialog.ui:118
 msgid "Error:"
-msgstr "Хато:"
+msgstr "Xato:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:352 ../gtk/ui/gtk4/DetailsDialog.ui:274
 msgid "Details"

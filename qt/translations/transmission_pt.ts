@@ -587,7 +587,7 @@
     <message>
         <location line="+3"/>
         <source>Size</source>
-        <translation>Tamanh</translation>
+        <translation>Tamanho</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -981,7 +981,7 @@
     <message>
         <location line="+8"/>
         <source>Sort by A&amp;ge</source>
-        <translation>Ordenar por &amp;Período</translation>
+        <translation>Ordenar &amp;por Idade</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1071,7 +1071,7 @@
     <message>
         <location line="+8"/>
         <source>Total Transfer</source>
-        <translation>Total de Transferências</translation>
+        <translation>Transferência Total</translation>
     </message>
     <message>
         <location line="+8"/>

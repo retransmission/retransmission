@@ -725,7 +725,7 @@
 "Program Started" = "התכנית החלה";
 
 /* Inspector -> Peers tab -> table row tooltip */
-"Progress: %@" = "תהליך: %@";
+"Progress: %@" = "התקדמות: %@";
 
 /* Inspector -> Peers tab -> table row tooltip */
 "Protocol: %@" = "פרוטוקול: %@";
