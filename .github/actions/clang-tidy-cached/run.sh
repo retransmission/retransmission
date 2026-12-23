@@ -45,7 +45,7 @@ fi
 # Files in the DB matching the regex, anchored against workspace-relative
 # paths (with backslashes normalised) so a repo-dir regex like 'gtk/.*' can
 # never match generated TUs under the build dir (e.g. obj/gtk/*-resources.c,
-# obj/qt/*_autogen/mocs_compilation.cpp), which have no .clang-tidy config.
+# obj/qt/*_autogen/mocs_compilation.cpp).
 if ! files_out="$("$PY" "$script_dir/filter-compile-commands.py" "$db" "$TIDY_REGEX" "$PWD")"; then
   echo "::error::failed to read '$db'"
   exit 1

@@ -88,7 +88,7 @@ jobs:
           get_changes daemon     CMakeLists.txt cmake third-party libtransmission daemon
           get_changes any-code   CMakeLists.txt cmake Transmission.xcodeproj libtransmission libtransmission-app cli daemon gtk macosx qt utils tests web third-party
           get_changes our-code   CMakeLists.txt cmake Transmission.xcodeproj libtransmission libtransmission-app cli daemon gtk macosx qt utils tests web
-          get_changes tidy-config daemon/.clang-tidy libtransmission/.clang-tidy libtransmission-app/.clang-tidy gtk/.clang-tidy qt/.clang-tidy tests/libtransmission/.clang-tidy tests/qt/.clang-tidy tests/utils/.clang-tidy utils/.clang-tidy
+          get_changes tidy-config .clang-tidy daemon/.clang-tidy libtransmission/.clang-tidy libtransmission-app/.clang-tidy gtk/.clang-tidy qt/.clang-tidy tests/libtransmission/.clang-tidy tests/libtransmission-app/.clang-tidy tests/qt/.clang-tidy tests/utils/.clang-tidy utils/.clang-tidy
           # Each tidy cell only checks the directories its regex covers, so it
           # keys off just those sources -- not the wider build deps (a
           # libtransmission-only change has no gtk/qt files to re-check).
