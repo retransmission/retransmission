@@ -920,6 +920,10 @@ jobs:
   alpine-musl:
     needs: [ what-to-make ]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     container:
       image: alpine:latest # zizmor: ignore[unpinned-images] tracks Alpine's current release on purpose
     if: ${{ needs.what-to-make.outputs.make-cli == 'true' || needs.what-to-make.outputs.make-daemon == 'true' || needs.what-to-make.outputs.make-gtk == 'true' || needs.what-to-make.outputs.make-qt == 'true' || needs.what-to-make.outputs.make-tests == 'true' || needs.what-to-make.outputs.make-utils == 'true' }}
@@ -940,6 +944,7 @@ jobs:
             bash \
             binutils \
             build-base \
+            ccache \
             cmake \
             curl-dev \
             fast_float \
@@ -956,6 +961,7 @@ jobs:
             ninja \
             pkgconfig \
             simdutf-dev \
+            tar `# actions/cache needs GNU tar` \
             xz \
             yyjson-dev \
             zlib-dev
@@ -970,12 +976,18 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
+      - name: Setup ccache
+        uses: $/.github/actions/setup-ccache
+        with:
+          in-container: 'true'
       - name: Configure
         run: |
           cmake \
             -S . \
             -B obj \
             -G Ninja \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=pfx \
             -DENABLE_CLI=${{ (needs.what-to-make.outputs.make-cli == 'true') && 'ON' || 'OFF' }} \
@@ -1008,6 +1020,11 @@ jobs:
         with:
           name: binaries-${{ github.job }}
           path: pfx/**/*
+      - name: Finalize ccache
+        uses: $/.github/actions/finalize-ccache
+      - name: Show ccache stats
+        if: always()
+        run: ccache --show-stats
 
   windows:
     needs: [ what-to-make ]
@@ -2284,7 +2301,7 @@ jobs:
     # by main. Families that stop being produced age out through the
     # provider's 7-day unused-entry eviction.
     # Runs only on pushes to main: PR runs from forks get a read-only token.
-    needs: [ android, clang-tidy-linux, clang-tidy-windows, crypto, debian, freebsd, macos-cmake-arm64-tar-26, macos-cmake-intel-git-15, netbsd, openbsd, rhel-family, s390x, sanitizer-tests-linux, sanitizer-tests-macos-26, sanitizer-tests-windows, tsan-tests-linux, ubuntu-26-04-arm64, utp-disabled, windows ]
+    needs: [ alpine-musl, android, clang-tidy-linux, clang-tidy-windows, crypto, debian, freebsd, macos-cmake-arm64-tar-26, macos-cmake-intel-git-15, netbsd, openbsd, rhel-family, s390x, sanitizer-tests-linux, sanitizer-tests-macos-26, sanitizer-tests-windows, tsan-tests-linux, ubuntu-26-04-arm64, utp-disabled, windows ]
     if: ${{ always() && github.event_name == 'push' }}
     runs-on: ubuntu-slim
     permissions:
