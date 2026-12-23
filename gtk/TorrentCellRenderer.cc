@@ -41,11 +41,11 @@
 namespace
 {
 
-auto const BarHeight = 12;
-auto const CompactBarWidth = 50;
-auto const SmallScale = 0.9;
-auto const CompactIconSize = Gtk::ICON_SIZE_MENU;
-auto const FullIconSize = Gtk::ICON_SIZE_DND;
+auto constexpr BarHeight = 12;
+auto constexpr CompactBarWidth = 50;
+auto constexpr SmallScale = 0.9;
+auto constexpr CompactIconSize = Gtk::ICON_SIZE_MENU;
+auto constexpr FullIconSize = Gtk::ICON_SIZE_DND;
 
 } // namespace
 
