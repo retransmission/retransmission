@@ -28,7 +28,7 @@
 #define TR_INTEROP_DBUS_INTERFACE_NAME "org.retransmission.Retransmission"
 #define TR_INTEROP_DBUS_OBJECT_PATH "/org/retransmission/Retransmission"
 
-// transmission-qt.idl and dist/msi/components/QtClient.wxs spell it out too; keep in sync
+// transmission-qt.idl spells it out too; keep in sync
 #define TR_INTEROP_COM_CLASS_ID "{0e2c952c-0597-491f-ba26-249d7e6fab49}"
 
 #define TR_INTEROP_METHOD_ADD_METAINFO "AddMetainfo"
