@@ -42,15 +42,7 @@ tr_win32_app_info(${TR_PROJ_APPNAME}-daemon
     "${TR_PROJ_APPNAME}-daemon"
     "${TR_PROJ_APPNAME}-daemon.exe")
 
-install(
-    TARGETS ${TR_PROJ_APPNAME}-daemon
-    DESTINATION ${CMAKE_INSTALL_BINDIR})
-
-if(INSTALL_DOC)
-    install(
-        FILES ${TR_PROJ_APPNAME}-daemon.1
-        DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
-endif()
+tr_install_program(${TR_PROJ_APPNAME}-daemon)
 
 if (WITH_SYSTEMD)
     configure_file("${TR_PROJ_APPNAME}-daemon.service.in" "${TR_PROJ_APPNAME}-daemon.service" @ONLY)

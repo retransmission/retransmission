@@ -14,12 +14,4 @@ tr_win32_app_info(${TR_PROJ_APPNAME}-cli
     "${TR_PROJ_APPNAME}-cli"
     "${TR_PROJ_APPNAME}-cli.exe")
 
-install(
-    TARGETS ${TR_PROJ_APPNAME}-cli
-    DESTINATION ${CMAKE_INSTALL_BINDIR})
-
-if(INSTALL_DOC)
-    install(
-        FILES ${TR_PROJ_APPNAME}-cli.1
-        DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
-endif()
+tr_install_program(${TR_PROJ_APPNAME}-cli)

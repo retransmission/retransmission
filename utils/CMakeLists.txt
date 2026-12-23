@@ -16,13 +16,5 @@ foreach(P create edit remote show)
         "${TR_PROJ_APPNAME}-${P}"
         "${TR_PROJ_APPNAME}-${P}.exe")
 
-    install(
-        TARGETS ${TR_PROJ_APPNAME}-${P}
-        DESTINATION ${CMAKE_INSTALL_BINDIR})
-
-    if(INSTALL_DOC)
-        install(
-            FILES ${TR_PROJ_APPNAME}-${P}.1
-            DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
-    endif()
+    tr_install_program(${TR_PROJ_APPNAME}-${P})
 endforeach()

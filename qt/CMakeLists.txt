@@ -239,17 +239,9 @@ tr_win32_app_info(${TR_PROJ_APPNAME}-qt
     "${TR_PROJ_APPNAME}-qt.exe"
     "${SOURCE_ICONS_DIR}/${TR_NAME}.ico")
 
-install(
-    TARGETS ${TR_PROJ_APPNAME}-qt
-    DESTINATION ${CMAKE_INSTALL_BINDIR})
+tr_install_program(${TR_PROJ_APPNAME}-qt)
 
 tr_install_app_icons(${TR_QT_ICON_NAME})
-
-if(INSTALL_DOC)
-    install(
-        FILES ${TR_PROJ_APPNAME}-qt.1
-        DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
-endif()
 
 configure_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/retransmission-qt.desktop.in"

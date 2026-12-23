@@ -229,17 +229,9 @@ tr_win32_app_info(${TR_PROJ_APPNAME}-gtk
     "${TR_PROJ_APPNAME}-gtk.exe"
     "${TR_NAME}.ico")
 
-install(
-    TARGETS ${TR_PROJ_APPNAME}-gtk
-    DESTINATION ${CMAKE_INSTALL_BINDIR})
+tr_install_program(${TR_PROJ_APPNAME}-gtk)
 
 tr_install_app_icons(${TR_GTK_ICON_NAME})
-
-if(INSTALL_DOC)
-    install(
-        FILES ${TR_PROJ_APPNAME}-gtk.1
-        DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
-endif()
 
 install(
     FILES ${DESKTOP_FILE}

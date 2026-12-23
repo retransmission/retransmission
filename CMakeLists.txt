@@ -1009,6 +1009,18 @@ set(TR_GTK_APP_ID ${TR_PROJ_APPNAME_RDNS} CACHE INTERNAL "the app id the client 
 set(TR_GTK_ICON_NAME ${TR_PROJ_APPNAME}-gtk)
 set(TR_QT_ICON_NAME ${TR_PROJ_APPNAME}-qt)
 
+# Installs a program and its man page. PROGRAM is both its target's name and its file name.
+function(tr_install_program PROGRAM)
+    install(
+        TARGETS ${PROGRAM}
+        DESTINATION ${CMAKE_INSTALL_BINDIR})
+    if(INSTALL_DOC)
+        install(
+            FILES ${PROGRAM}.1
+            DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
+    endif()
+endfunction()
+
 # Installs the app's icons into the hicolor theme, renamed to ICON_NAME.
 # Source files are named <theme>_<context>_<size>_transmission<variant>.svg.
 function(tr_install_app_icons ICON_NAME)
